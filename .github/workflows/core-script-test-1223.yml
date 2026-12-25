@@ -1,0 +1,84 @@
+name: core-script-test-1223
+on:
+  push:
+    branches: ['claude/pkg-check-126b-1223d']
+    paths: ['.github/workflows/core-script-test-1223.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Fetch the package (the head under test)
+        env:
+          TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          REF: d8e402203fb429b7572ed785f33fc8a4c89e607d
+        run: |
+          set -eu
+          b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
+          git init -q src
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 "https://github.com/${{ github.repository_owner }}/wkappbot-kih.git" "$REF" >/dev/null 2>&1
+          git -C src checkout -q FETCH_HEAD; echo "HEAD $(git -C src rev-parse --short HEAD)"
+      - name: pack, fresh install, install over 1.2.5
+        run: |
+          set +e
+          row() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2"; fi; }
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L"
+          ( cd src/wkappbot-code && npm pack --pack-destination "$RUNNER_TEMP" > "$L/pack.log" 2>&1 ); rc=$?
+          tgz="$(ls "$RUNNER_TEMP"/wkappbot-code-1.2.6.tgz 2>/dev/null)"
+          [ $rc = 0 ] && [ -n "$tgz" ]; row $? "npm pack rc=$rc"
+          [ -n "$tgz" ] || { echo "TOTAL stopped"; exit 1; }
+          [ "$(cd "$RUNNER_TEMP" && tar -tzf wkappbot-code-1.2.6.tgz | grep -c -E '^package/harness/(version.json|install.sh|wk-harness-min.tar.gz|wk-harness-min.tar.gz.sha256)$')" = 4 ]; row $? "packed harness files 4/4"
+          command -v cygpath >/dev/null && tgz="$(cygpath -m "$tgz")"
+          cat > "$RUNNER_TEMP/count.mjs" <<'JS'
+          import { createHash } from "node:crypto"; import { readdirSync, readFileSync, writeFileSync } from "node:fs"; import { join } from "node:path"; import { pathToFileURL } from "node:url";
+          const [lib, root, list] = process.argv.slice(2);
+          if (lib !== "-") writeFileSync(list, JSON.stringify((await import(pathToFileURL(lib).href)).SHIPPED));
+          const h = JSON.parse(readFileSync(list, "utf8")); let listed = 0, named = 0, inHarness = 0;
+          const walk = (d, n) => { let l = []; try { l = readdirSync(d, { withFileTypes: true }); } catch { return; }
+            for (const e of l) { const p = join(d, e.name); if (e.isDirectory()) { if (n < 8 && e.name !== ".git" && e.name !== "node_modules") walk(p, n + 1); continue; }
+              const k = e.name.endsWith(".skill.json") ? e.name.slice(0, -11) : ""; if (!h[k]) continue; named++; if (p.includes(".wk-harness")) inHarness++;
+              if (h[k].includes(createHash("sha256").update(readFileSync(p)).digest("hex"))) listed++; } };
+          walk(root, 0); console.log("listed=" + listed + " named=" + named + " in-wk-harness=" + inHarness);
+          JS
+          jsw() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
+          probe() { printf '%s' "{\"session_id\":\"p1\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$1\"}}" | bash "$HOME/.wk-harness/tools/wkharness-lite.sh" pre > "$L/probe.log" 2>&1; echo $?; }
+          newhome() {
+            export HOME="$RUNNER_TEMP/$1"; export USERPROFILE="$HOME"; export XDG_CONFIG_HOME="$HOME/.config"; mkdir -p "$HOME/.config"
+            export npm_config_prefix="$RUNNER_TEMP/$1-npm"; mkdir -p "$npm_config_prefix"
+            if command -v cygpath >/dev/null; then export USERPROFILE="$(cygpath -w "$HOME")"; export npm_config_prefix="$(cygpath -w "$npm_config_prefix")"; export PATH="$(cygpath -u "$npm_config_prefix"):$BASEPATH"; else export PATH="$npm_config_prefix/bin:$BASEPATH"; fi
+            cd "$HOME"
+          }
+          ver() { wkappbot-code --version 2>/dev/null | tail -1 | tr -cd '0-9.a-z -' | cut -c1-40; }
+          BASEPATH="$PATH"
+          newhome fresh
+          npm i -g "$tgz" > "$L/a.log" 2>&1; row $? "fresh: npm install of the tgz"
+          v="$(ver)"; case "$v" in *1.2.6*) r=0;; *) r=1;; esac; row $r "fresh: wkappbot-code --version is 1.2.6"
+          wkappbot-code install > "$L/b.log" 2>&1; row $? "fresh: wkappbot-code install"
+          wkappbot-code doctor > "$L/c.log" 2>&1; echo "fresh: doctor rc=$? fail-lines=$(grep -c -E '^FAIL ' "$L/c.log")"
+          wkappbot-code uninstall > "$L/d.log" 2>&1; row $? "fresh: wkappbot-code uninstall"
+          newhome over
+          npm i -g wkappbot-code@1.2.5 > "$L/e.log" 2>&1; row $? "over: npm install 1.2.5"
+          wkappbot-code install > "$L/f.log" 2>&1; row $? "over: 1.2.5 install"
+          case "$(ver)" in *1.2.5*) r=0;; *) r=1;; esac; row $r "over: version is 1.2.5"
+          libm="$(jsw "$(cd "$RUNNER_TEMP" && mkdir -p x && tar -xzf wkappbot-code-1.2.6.tgz -C x && echo "$RUNNER_TEMP/x/package/lib/shipped-private.js")")"
+          echo "over: check-a before-upgrade $(node "$(jsw "$RUNNER_TEMP/count.mjs")" "$libm" "$(jsw "$HOME")" "$(jsw "$RUNNER_TEMP/list.json")")"
+          npm i -g "$tgz" > "$L/g.log" 2>&1; row $? "over: npm install of the tgz over 1.2.5"
+          wkappbot-code update > "$L/h.log" 2>&1; row $? "over: wkappbot-code update"
+          case "$(ver)" in *1.2.6*) r=0;; *) r=1;; esac; row $r "over: version is 1.2.6"
+          wkappbot-code doctor > "$L/i.log" 2>&1; echo "over: doctor rc=$? fail-lines=$(grep -c -E '^FAIL ' "$L/i.log")"
+          echo "over: check-a after-upgrade $(node "$(jsw "$RUNNER_TEMP/count.mjs")" - "$(jsw "$HOME")" "$(jsw "$RUNNER_TEMP/list.json")")"
+          echo "over: hook wired lines=$(grep -c 'wkharness-lite' "$HOME/.claude/settings.json" 2>/dev/null) probe harmless-rc=$(probe 'ls /') probe risky-rc=$(probe 'git commit --no-verify -m x')"
+          wkappbot-code uninstall > "$L/j.log" 2>&1; row $? "over: wkappbot-code uninstall"
+          exit 0
