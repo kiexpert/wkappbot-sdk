@@ -61,10 +61,11 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = macOS ]; then brew install coreutils gnu-sed bash >/dev/null 2>&1; export PATH="$(brew --prefix coreutils)/libexec/gnubin:$(brew --prefix gnu-sed)/libexec/gnubin:$(brew --prefix)/bin:$PATH"; fi
-          bad=0
+          set +e; bad=0
           for s in wksh-compat wksh-bytes; do
             WKSH="$PWD/dist/wksh" timeout 900 bash core/csharp/tests/$s/run.sh > "$RUNNER_TEMP/$s.log" 2>&1; rc=$?
             [ $rc = 0 ] || bad=1
             echo "SUITE $s rc=$rc fail-rows=$(grep -c '^FAIL' "$RUNNER_TEMP/$s.log") $(grep -a -E '^(RESULT|TOTAL|pass|PASS [0-9])' "$RUNNER_TEMP/$s.log" | tail -1 | grep -o -E '[A-Za-z]+[ =:]*[0-9]+([ /,]+[A-Za-z]*[ =:]*[0-9]+)*' | tr '\n' ' ')"
+            grep -a -E '^(RESULT|TOTAL)|pass(ed)?[ =:]+[0-9]+' "$RUNNER_TEMP/$s.log" | tail -2 | tr -cd 'A-Za-z0-9 =:/,._\n-' | cut -c1-120 | sed "s/^/SUITE $s total: /"
           done
           exit $bad
