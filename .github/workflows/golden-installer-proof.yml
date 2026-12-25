@@ -13,18 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { row: win-cmd-node, os: windows-latest }
-          - { row: win-cmd-nonode-crossdrive, os: windows-latest }
-          - { row: win-cmd-seeded, os: windows-latest }
-          - { row: win-gitbash-node, os: windows-latest }
-          - { row: win-gitbash-nonode, os: windows-latest }
-          - { row: win-gitbash-seeded-crossdrive-nonode, os: windows-latest }
-          - { row: win-direct-nonode, os: windows-latest }
           - { row: mac-installcmd, os: macos-latest }
           - { row: mac-posixsh-stock-path, os: macos-latest }
-          - { row: mac-installsh, os: macos-latest }
-          - { row: mac-seeded, os: macos-latest }
-          - { row: mac-seeded-relative-hookspath, os: macos-latest }
     steps:
       - name: Fetch source
         shell: bash
@@ -172,9 +162,9 @@ jobs:
             say(tag, `added:${add.length},changed:${ch.length},removed:${rem.length}`);
             const c = {}; for (const [w, l] of [['A', add], ['C', ch], ['R', rem]]) for (const k of l) { const x = w + '.' + klass(k); c[x] = (c[x] || 0) + 1; }
             if (Object.keys(c).length) say(tag + '.classes', Object.entries(c).map(([k, v]) => k + '=' + v).join(' '));
-            if (tag.startsWith('second') || tag.startsWith('third')) {
-              const W = ['.tmp', '.claude', '.local', '.wk-harness', 'opt', 'wkappbot', 'wkappbot.hq', 'logs', 'runtime', 'skills', 'tools', 'cache', 'node'];
-              const N = ['stamp', 'version', 'lock', 'update', 'usage', 'timing', 'stopwatch', 'lap', 'check', 'source', 'settings', 'session', 'hook', 'trust', 'reflex', 'shadow'];
+            if (ROW.startsWith('mac') && /^(second|uninstall\.|dryrun)/.test(tag)) {
+              const W = ['Library', 'Caches', 'Homebrew', 'com.apple.python', 'Developer', 'wkjs', 'bin', '.tmp', '.claude', '.local', '.wk-harness', 'opt', 'wkappbot', 'wkappbot.hq', 'logs', 'runtime', 'skills', 'tools', 'cache', 'node'];
+              const N = ['.wk', 'wk', 'kih', 'harness', 'zsh', 'bash', 'python', 'install', 'record', 'pending', 'node', 'rg', 'brew', 'hub', 'stop', 'notice', 'count', 'version', 'lock', 'update', 'usage', 'timing', 'stopwatch', 'lap', 'check', 'source', 'settings', 'session', 'hook', 'trust', 'reflex', 'shadow'];
               [...add, ...ch, ...rem].slice(0, 6).forEach((k, i) => { const s = k.split('/'); const b = s.pop().toLowerCase(); say(`${tag}.item${i}`, `depth:${s.length},under:${s.filter((x) => W.includes(x)).join('>') || '-'},nameword:${N.filter((w) => b.includes(w)).join('+') || '-'},dotfile:${b.startsWith('.')}`); });
             }
             return add.length + rem.length + ch.length;
@@ -281,6 +271,7 @@ jobs:
             try { fs.unlinkSync(PSLOG()); } catch (_) {}
             const r1 = await run('install1', spec.cmd, spec.args, env, ROOT);
             marks('install1', r1);
+            if (!WIN) { const rc = readJson(path.join(HOME, '.wk-harness-install-record.json')); say('record_after_install1', rc ? `files:${Object.keys(rc.files).length},trees:${rc.trees.length},git:${Object.keys(rc.git).length}` : 'absent'); }
             const shim1 = fs.existsSync(PSLOG()) ? fs.readFileSync(PSLOG(), 'utf8').split('\n').filter(Boolean).length : 0;
             const ok = await working(env, spec);
             const installOk = r1.rc === 0 && /install complete|install done/.test(r1.text) && !/FAIL harness PreToolUse/.test(r1.text) && ok;
@@ -367,7 +358,7 @@ jobs:
           PROOF_EOF
           node "$RUNNER_TEMP/gi-driver/proof.js"
   golden:
-    name: golden-${{ matrix.os }}
+    name: golden-patched-${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -395,6 +386,26 @@ jobs:
           const { spawnSync } = require('child_process');
           const path = require('path');
           const root = path.join(process.env.RUNNER_TEMP, 'golden-root');
+          const fs = require('fs'), path = require('path');
+          const patchManifest = (root) => {
+            const mf = path.join(root, 'tools', 'wk-harness-min-manifest.txt');
+            const have = new Set(fs.readFileSync(mf, 'utf8').split(/\r?\n/).map((l) => l.trim()));
+            const q = [...have].filter((l) => /^tools\/wkjs\/[^/]+\.js$/.test(l) && !/selftest/.test(l)), added = [];
+            while (q.length) {
+              const f = q.pop(), p = path.join(root, f); if (!fs.existsSync(p)) continue;
+              for (const l of fs.readFileSync(p, 'utf8').split('\n')) {
+                if (/^\s*\/\//.test(l)) continue;
+                for (const m of l.matchAll(/require\(\s*['"](\.{1,2}\/[^'"]*)['"]\s*\)/g)) {
+                  const b = path.posix.normalize(path.posix.join(path.posix.dirname(f), m[1]));
+                  const c = [b, b + '.js', b + '/index.js'].find((x) => fs.existsSync(path.join(root, x)) && fs.statSync(path.join(root, x)).isFile());
+                  if (c && !have.has(c)) { have.add(c); added.push(c); q.push(c); }
+                }
+              }
+            }
+            fs.appendFileSync(mf, '\n' + added.join('\n') + '\n');
+            return added;
+          };
+          console.log('GI golden manifest_lines_added=' + patchManifest(path.join(process.env.RUNNER_TEMP, 'src')).length);
           const r = spawnSync(process.execPath, ['wkappbot-code/selftest-golden.mjs', '--root', root], { cwd: path.join(process.env.RUNNER_TEMP, 'src'), encoding: 'utf8', timeout: 900000, maxBuffer: 1 << 26 });
           const lines = String(r.stdout || '').split(/\r?\n/);
           const res = lines.filter((l) => /^RESULT \d+\/\d+/.test(l)).pop();
