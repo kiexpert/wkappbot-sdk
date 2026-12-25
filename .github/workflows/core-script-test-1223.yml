@@ -1,0 +1,43 @@
+name: core-script-test-1223
+on:
+  push:
+    branches:
+    - claude/q142-1223d
+    paths:
+    - .github/workflows/core-script-test-1223.yml
+permissions:
+  contents: read
+jobs:
+  hippo-win:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+    - name: Fetch the package (the head under test)
+      env:
+        TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        REF: 5be691a69d831ff9df87d367c81c7a331743dbf4
+      run: 'set -eu
+
+        b64=$(printf ''x-access-token:%s'' "$TOK" | base64 -w0); echo "::add-mask::$b64"
+
+        git init -q src; git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 "https://github.com/${{ github.repository_owner }}/wkappbot-kih.git" "$REF"
+
+        git -C src checkout -q FETCH_HEAD; echo "HEAD $(git -C src rev-parse --short HEAD)"
+
+        echo "PKGDIR=$PWD/src/wkappbot-code" >> "$GITHUB_ENV"
+
+        '
+      shell: bash
+    - name: session_find suite
+      shell: bash
+      run: 'set +e; export PYTHONUTF8=1; cd src
+
+        PY=$(command -v python3 || command -v python)
+
+        "$PY" bin/wkhippo-lib/wkhippo_session_find_selftest.py > "$RUNNER_TEMP/st.log" 2>/dev/null; rc=$?
+
+        echo "SUITE rc=$rc pass=$(grep -a -c ''^PASS'' "$RUNNER_TEMP/st.log") fail=$(grep -a -c ''^FAIL'' "$RUNNER_TEMP/st.log") $(grep -a -E ''^RESULT'' "$RUNNER_TEMP/st.log" | tail -1 | tr -d ''\r'' | cut -c1-40)"
+
+        grep -a ''^FAIL'' "$RUNNER_TEMP/st.log" | sed -E ''s/ -- .*//; s/^FAIL/SUITEFAIL/'' | head -20 | cut -c1-140
+
+        '
