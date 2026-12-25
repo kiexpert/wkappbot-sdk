@@ -25,7 +25,7 @@ The PR/dispatch runner runs 16 shards, each 33 syllables × 5 rates × one mode,
 then aggregates exactly 2,640 candidate reference rows. It records apt package
 versions and rejects mixed toolchains, duplicate/missing shards, bad spelling,
 unexpected IDs, invalid rank codes, broken lineage, or integrity failure.
-eSpeak-NG must be exactly upstream 1.52.0 and FFmpeg upstream 6.1.1 as distributed
+eSpeak-NG must be exactly upstream 1.51 and FFmpeg upstream 6.1.1 as distributed
 on the Ubuntu 24.04 runner; apt package revisions are pinned to the chosen
 candidate during each install and included in aggregate provenance.
 

@@ -65,7 +65,7 @@ def tempo(raw,r):
     return run(['ffmpeg','-nostdin','-v','error','-f','s16le','-ar','16000','-ac','1','-i','pipe:0','-af',RATES[r],'-ar','16000','-ac','1','-c:a','pcm_s16le','-f','s16le','pipe:1'],raw)
 def versions():
     es=run(['espeak-ng','--version']).decode().split(' Data at:')[0].strip()
-    if '1.52.0' not in es: raise ValueError('expected pinned eSpeak-NG 1.52.0')
+    if not es.endswith('1.51'): raise ValueError('expected runner eSpeak-NG 1.51')
     ff=run(['ffmpeg','-version']).decode().splitlines()[0]
     if not ff.startswith('ffmpeg version 6.1.1'): raise ValueError('expected Ubuntu runner FFmpeg 6.1.1')
     pkg=run(['dpkg-query','-W','-f=${Package}=${Version}\n','espeak-ng','ffmpeg']).decode().strip()
