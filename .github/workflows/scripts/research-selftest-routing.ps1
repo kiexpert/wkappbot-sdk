@@ -30,6 +30,10 @@ function Get-ResearchSelftestWorkflow([string]$File) {
             return 'tempo-pattern-search.yml'
         }
     }
+    # Android-side rank15 uses the pinned Kotlin/JUnit + NumPy/SciPy host job.
+    if ($path.StartsWith('android-appbot/experiments/dictation-next/rank15-onset/', [StringComparison]::Ordinal)) {
+        return 'rank15-onset-research.yml'
+    }
     return $null
 }
 
@@ -47,7 +51,13 @@ if ($SelfTest) {
         @('experiments/unknown/script.py', $null),
         @('scripts/normal_tts.py', $null),
         @('android-local-runner/prepare-harness.py', $null),
-        @('experimentsX/whisper-domain/script.sh', $null)
+        @('experimentsX/whisper-domain/script.sh', $null),
+        @('android-appbot/experiments/dictation-next/rank15-onset/rerank.py', 'rank15-onset-research.yml'),
+        @('android-appbot\experiments\dictation-next\rank15-onset\evaluate.py', 'rank15-onset-research.yml'),
+        @('android-appbot/experiments/dictation-next/rank15-onset/run.sh', 'rank15-onset-research.yml'),
+        @('android-appbot/experiments/dictation-next/rank15-onset-old/rerank.py', $null),
+        @('android-appbot/experiments/dictation-next/other/rerank.py', $null),
+        @('experiments/dictation-next/rank15-onset/run.sh', $null)
     )
     foreach ($case in $cases) {
         if ((Get-ResearchSelftestWorkflow $case[0]) -cne $case[1]) {

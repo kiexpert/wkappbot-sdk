@@ -1,0 +1,107 @@
+name: Rank15 onset host research
+on:
+  pull_request:
+    paths:
+      - 'android-appbot/experiments/dictation-next/rank15-onset/**'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/DeferredRecognitionQueue.kt'
+      - '.github/workflows/rank15-onset-research.yml'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
+  push:
+    branches: [main]
+    paths:
+      - 'android-appbot/experiments/dictation-next/rank15-onset/**'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/DeferredRecognitionQueue.kt'
+      - '.github/workflows/rank15-onset-research.yml'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rank15-onset-research-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  synthetic-research:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    defaults:
+      run:
+        working-directory: android-appbot/experiments/dictation-next/rank15-onset
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Prepare pinned host dependencies
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          test -x "${JAVA_HOME_21_X64}/bin/java"
+          echo "${JAVA_HOME_21_X64}/bin" >> "$GITHUB_PATH"
+          python3 -c 'import sys; assert sys.version_info[:2] == (3,12)'
+          dep="$RUNNER_TEMP/rank15-onset-deps"
+          mkdir -p "$dep/kotlin" "$dep/junit"
+          python3 -m venv "$dep/venv"
+          cat > "$dep/requirements.txt" <<'EOF'
+          numpy==2.3.5 --hash=sha256:0d8163f43acde9a73c2a33605353a4f1bc4798745a8b1d73183b28e5b435ae28
+          scipy==1.17.0 --hash=sha256:9eeb9b5f5997f75507814ed9d298ab23f62cf79f5a3ef90031b1ee2506abdb5b
+          EOF
+          "$dep/venv/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r "$dep/requirements.txt"
+          echo "$dep/venv/bin" >> "$GITHUB_PATH"
+          fetch() {
+            local path="$1" hash="$2" dest="$3"
+            curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 2 --max-time 180 \
+              "https://repo.maven.apache.org/maven2/$path" --output "$dest"
+            printf '%s  %s\n' "$hash" "$dest" | sha256sum -c -
+          }
+          for version in kotlin-compiler-embeddable:2.0.20:a3604bf350c8bcce27102158bbb383fa4d1814bc486aaed59f278eada51ff6ad kotlin-daemon-embeddable:2.0.20:5bd5113b85ab8528e192e2bb3fc197f5bc3448bcdbd058790b37fd37f4ee57af kotlin-reflect:1.6.10:3277ac102ae17aad10a55abec75ff5696c8d109790396434b496e75087854203 kotlin-script-runtime:2.0.20:fe97002a6798f7207564648919d6eeccfb338b95dc04b48886d856655bc64a4e kotlin-stdlib:2.0.20:fb169596659a518357c4b2c16f43dc75ab1c4980565ed4b4a317a050e5e39006; do
+            IFS=: read -r artifact ver hash <<< "$version"
+            file="$artifact-$ver.jar"
+            fetch "org/jetbrains/kotlin/$artifact/$ver/$file" "$hash" "$dep/kotlin/$file"
+          done
+          fetch org/jetbrains/annotations/13.0/annotations-13.0.jar ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478 "$dep/kotlin/annotations-13.0.jar"
+          fetch org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.6.4/kotlinx-coroutines-core-jvm-1.6.4.jar c24c8bb27bb320c4a93871501a7e5e0c61607638907b197aef675513d4c820be "$dep/kotlin/kotlinx-coroutines-core-jvm-1.6.4.jar"
+          fetch org/jetbrains/intellij/deps/trove4j/1.0.20200330/trove4j-1.0.20200330.jar c5fd725bffab51846bf3c77db1383c60aaaebfe1b7fe2f00d23fe1b7df0a439d "$dep/kotlin/trove4j-1.0.20200330.jar"
+          fetch junit/junit/4.13.2/junit-4.13.2.jar 8e495b634469d64fb8acfa3495a065cbacc8a0fff55ce1e31007be4c16dc57d3 "$dep/junit/junit-4.13.2.jar"
+          fetch org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar 66fdef91e9739348df7a096aa384a5685f4e875584cce89386a7a47251c4d8e9 "$dep/junit/hamcrest-core-1.3.jar"
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 2 --max-time 120 \
+            https://registry.npmjs.org/espeak-ng/-/espeak-ng-1.0.2.tgz --output "$dep/espeak-ng-1.0.2.tgz"
+          printf '%s  %s\n' 01ba93df87f0e8deefd01803a64f299a42b8ded400a5b6673b1ae226b90abc05 "$dep/espeak-ng-1.0.2.tgz" | sha256sum -c -
+      - name: Verify canonical source and unit tests
+        run: |
+          set -euo pipefail
+          java -version
+          node --version
+          python3 -c 'import numpy,scipy; print(numpy.__version__, scipy.__version__)'
+          dep="$RUNNER_TEMP/rank15-onset-deps"
+          ./run.sh --unit "$dep/kotlin" "$dep/junit"
+      - name: Run pinned synthetic benchmark and compare all aggregate counts
+        run: |
+          set -euo pipefail
+          dep="$RUNNER_TEMP/rank15-onset-deps"
+          report="$RUNNER_TEMP/rank15-onset-aggregate.json"
+          ./run.sh --benchmark "$dep/kotlin" "$dep/junit" "$dep/espeak-ng-1.0.2.tgz" "$report"
+          python3 - "$report" <<'PY'
+          import json
+          import sys
+          with open("aggregate.json", encoding="utf-8") as f:
+              expected = json.load(f)
+          with open(sys.argv[1], encoding="utf-8") as f:
+              actual = json.load(f)
+          if actual != expected or actual["n_probes"] != 432 or actual["source_count"] != 24:
+              raise SystemExit("Pinned synthetic aggregate regression or scope mismatch")
+          print("Complete aggregate matches: 432 synthetic probes; no ASR or device claim")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rank15-onset-synthetic-aggregate
+          path: ${{ runner.temp }}/rank15-onset-aggregate.json
+          if-no-files-found: error
+          retention-days: 7
