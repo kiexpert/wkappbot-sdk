@@ -12,9 +12,16 @@ class Contract(unittest.TestCase):
  def test_wav(self):
   x=b'\0\0'*20;self.assertEqual(e.decodewav(e.wav(x)),(20,x))
  def test_protocol(self):
-  h=b'WKLP'+struct.pack('>Q',12);r=struct.pack('>iIQQ',0,2,50,60)+b'ok';self.assertEqual(e.parse_output(h+r,1),(12,[dict(rc=0,text='ok',decode_us=50,wall_us=60)]))
-  for bad in (b'',h+r[:-1],h+r+b'x',h+struct.pack('>iIQQ',1,2,50,60)+b'ok',h+struct.pack('>iIQQ',0,2,70,60)+b'ok'):
+  h=b'WKLP'+struct.pack('>Q',12);r=struct.pack('>iIQQ',0,2,50,60)+b'ok';self.assertEqual(e.parse_output(h+r,1),(12,[dict(rc=0,text='ok',decode_us=50,wall_us=60,invalid_utf8=False)]))
+  for bad in (b'',h+r[:-1],h+r+b'x',h+struct.pack('>iIQQ',1,2,50,60)+b'ok',h+struct.pack('>iIQQ',0,2,70,60)+b'ok',h+struct.pack('>iIQQ',1,1,50,60)+b'\xe1',h+struct.pack('>iIQQ',0,8193,50,60)):
    with self.assertRaises(ValueError):e.parse_output(bad,1)
+ def test_invalid_utf8_row_keeps_next_frame_and_full_deletions(self):
+  h=b'WKLP'+struct.pack('>Q',12);bad=struct.pack('>iIQQ',0,3,50,60)+b'A\xe1X';good=struct.pack('>iIQQ',0,2,70,90)+b'ok'
+  _,rows=e.parse_output(h+bad+good,2);self.assertEqual(rows,[dict(rc=0,text='',decode_us=50,wall_us=60,invalid_utf8=True),dict(rc=0,text='ok',decode_us=70,wall_us=90,invalid_utf8=False)])
+  m=e.score('안녕 세계',rows[0]['text']);self.assertEqual(m['char_edits'],m['chars']);self.assertEqual(m['word_edits'],m['words']);self.assertTrue(m['abstained'])
+  a=e.agg([{**r,**e.score('안녕 세계',r['text']),'wall_rtf':.01,'excess_ms':0} for r in rows]);self.assertEqual(a['invalid_utf8_outputs'],1);self.assertEqual(a['decode_failures'],1);self.assertEqual(a['native_decode_failures'],0)
+  with self.assertRaises(ValueError):e.parse_output(h+bad,2)
+  with self.assertRaises(ValueError):e.parse_output(h+bad[:-1],1)
  def test_manifest(self):
   with tempfile.TemporaryDirectory() as t:
    p=Path(t);rows=[]
@@ -27,9 +34,16 @@ class Contract(unittest.TestCase):
   with tempfile.TemporaryDirectory() as t:
    p=Path(t);fs=[]
    for arm in e.ARMS:
-    rows=[{**s,'samples':32000,'pcm_sha256':e.sha(s['reference'].encode()),'wav_sha256':e.sha(s['reference'].encode()),'text':s['reference'],'rc':0,'wall_us':100000,'wall_rtf':.05,'excess_ms':0,**e.score(s['reference'],s['reference'])} for s in e.specs()]
-    f=p/(arm+'.json');f.write_text(json.dumps(dict(arm=arm,manifest_sha256='a'*64,model_sha256=e.MODEL_SHA,source_sha256=e.SOURCE_SHA,rows=rows)));fs.append(f)
+    rows=[{**s,'samples':32000,'pcm_sha256':e.sha(s['reference'].encode()),'wav_sha256':e.sha(s['reference'].encode()),'text':s['reference'],'rc':0,'invalid_utf8':False,'wall_us':100000,'wall_rtf':.05,'excess_ms':0,**e.score(s['reference'],s['reference'])} for s in e.specs()]
+    f=p/(arm+'.json');f.write_text(json.dumps(dict(schema=2,arm=arm,manifest_sha256='a'*64,model_sha256=e.MODEL_SHA,source_sha256=e.SOURCE_SHA,rows=rows)));fs.append(f)
    o=p/'summary.json';e.summarize(fs,o);self.assertFalse(json.loads(o.read_text())['promotion'])
+   malformed=json.loads(fs[-1].read_text());malformed['rows'][0]['invalid_utf8']=True;fs[-1].write_text(json.dumps(malformed))
+   with self.assertRaises(AssertionError):e.summarize(fs,o)
+   malformed['rows'][0]['text']='';malformed['rows'][0].update(e.score(malformed['rows'][0]['reference'],''));fs[-1].write_text(json.dumps(malformed));e.summarize(fs,o)
+   self.assertEqual(json.loads(o.read_text())['metrics']['en']['cal']['kr']['invalid_utf8_outputs'],1)
+   old=json.loads(fs[-1].read_text());old['schema']=1;fs[-1].write_text(json.dumps(old))
+   with self.assertRaises(AssertionError):e.summarize(fs,o)
+   old['schema']=2;fs[-1].write_text(json.dumps(old))
    r=json.loads(fs[-1].read_text());r['rows'][0]['pcm_sha256']='wrong';fs[-1].write_text(json.dumps(r))
    with self.assertRaises(AssertionError):e.summarize(fs,o)
 if __name__=='__main__':unittest.main()

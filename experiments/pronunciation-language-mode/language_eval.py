@@ -75,9 +75,15 @@ def parse_output(blob,n):
   if len(blob)-pos<24:raise ValueError('short native result')
   rc,length,dec,whole=struct.unpack('>iIQQ',blob[pos:pos+24]);pos+=24
   if length>8192 or len(blob)-pos<length or whole<dec:raise ValueError('bad result')
-  text=blob[pos:pos+length].decode('utf-8');pos+=length
-  if rc and text:raise ValueError('failed decode emitted text')
-  out.append(dict(rc=rc,text=text,decode_us=dec,wall_us=whole))
+  if rc and length:raise ValueError('failed decode emitted text')
+  raw=blob[pos:pos+length];pos+=length
+  invalid_utf8=False
+  try:text=raw.decode('utf-8',errors='strict')
+  except UnicodeDecodeError:
+   # Mirror production strict UTF-8 rejection: no replacement text, no lost next frame.
+   # Only a complete structurally valid native result can take this row-level path.
+   text='';invalid_utf8=True
+  out.append(dict(rc=rc,text=text,decode_us=dec,wall_us=whole,invalid_utf8=invalid_utf8))
  if pos!=len(blob):raise ValueError('trailing native output')
  return load,out
 def run(root,model,binary,arm,out):
@@ -88,23 +94,25 @@ def run(root,model,binary,arm,out):
  for (r,_),a in zip(rows,v):
   dur=r['samples']/16000
   result.append({**r,**a,**score(r['reference'],a['text']),'decode_rtf':a['decode_us']/1e6/dur,'wall_rtf':a['wall_us']/1e6/dur,'excess_ms':max(0,a['wall_us']/1000-dur*1000)})
- out.write_text(json.dumps(dict(schema=1,arm=arm,manifest_sha256=m,model_sha256=MODEL_SHA,source_sha256=SOURCE_SHA,native_sha256=filehash(binary),model_load_us=load,process_wall_us=elapsed,rows=result),ensure_ascii=False,indent=2),encoding='utf-8')
+ out.write_text(json.dumps(dict(schema=2,arm=arm,manifest_sha256=m,model_sha256=MODEL_SHA,source_sha256=SOURCE_SHA,native_sha256=filehash(binary),model_load_us=load,process_wall_us=elapsed,rows=result),ensure_ascii=False,indent=2),encoding='utf-8')
 def q(a,p):
  a=sorted(a);x=(len(a)-1)*p;i=int(x);return a[i]+(a[min(i+1,len(a)-1)]-a[i])*(x-i)
 def agg(rows):
  c=sum(r['chars'] for r in rows);w=sum(r['words'] for r in rows);ce=sum(r['char_edits'] for r in rows);we=sum(r['word_edits'] for r in rows)
- return dict(n=len(rows),chars=c,char_edits=ce,cer=ce/c if c else None,words=w,word_edits=we,wer=we/w if w else None,abstentions=sum(r['abstained'] for r in rows),decode_failures=sum(r['rc']!=0 for r in rows),false_silence_accept=sum(r['false_silence_accept'] for r in rows),p50_wall_rtf=q([r['wall_rtf'] for r in rows],.5),p95_wall_rtf=q([r['wall_rtf'] for r in rows],.95),p50_wall_ms=q([r['wall_us']/1000 for r in rows],.5),p95_wall_ms=q([r['wall_us']/1000 for r in rows],.95),sum_excess_ms=sum(r['excess_ms'] for r in rows))
+ return dict(n=len(rows),chars=c,char_edits=ce,cer=ce/c if c else None,words=w,word_edits=we,wer=we/w if w else None,abstentions=sum(r['abstained'] for r in rows),native_decode_failures=sum(r['rc']!=0 for r in rows),invalid_utf8_outputs=sum(r['invalid_utf8'] for r in rows),decode_failures=sum(r['rc']!=0 or r['invalid_utf8'] for r in rows),false_silence_accept=sum(r['false_silence_accept'] for r in rows),p50_wall_rtf=q([r['wall_rtf'] for r in rows],.5),p95_wall_rtf=q([r['wall_rtf'] for r in rows],.95),p50_wall_ms=q([r['wall_us']/1000 for r in rows],.5),p95_wall_ms=q([r['wall_us']/1000 for r in rows],.95),sum_excess_ms=sum(r['excess_ms'] for r in rows))
 def summarize(files,out):
- d=[json.loads(p.read_text(encoding='utf-8')) for p in files];assert len(d)==3 and {r['arm'] for r in d}==set(ARMS) and len({r['manifest_sha256'] for r in d})==1 and all(r['model_sha256']==MODEL_SHA and r['source_sha256']==SOURCE_SHA for r in d)
+ d=[json.loads(p.read_text(encoding='utf-8')) for p in files];assert len(d)==3 and {r['arm'] for r in d}==set(ARMS) and len({r['manifest_sha256'] for r in d})==1 and all(r['schema']==2 and r['model_sha256']==MODEL_SHA and r['source_sha256']==SOURCE_SHA for r in d)
  keys=('id','category','split','mode','samples','pcm_sha256','wav_sha256','reference')
  for r in d:
   assert len(r['rows'])==40 and all(all(x[k]==s[k] for k in ('id','category','split','mode','reference')) for x,s in zip(r['rows'],specs()))
-  for x in r['rows']:assert all(x[k]==v for k,v in score(x['reference'],x['text']).items()) and (not x['rc'] or not x['text'])
+  for x in r['rows']:
+   assert type(x['invalid_utf8']) is bool and (not x['invalid_utf8'] or (not x['text'] and x['rc']==0))
+   assert all(x[k]==v for k,v in score(x['reference'],x['text']).items()) and (not x['rc'] or not x['text'])
   assert [[x[k] for k in keys] for x in r['rows']]==[[x[k] for k in keys] for x in d[0]['rows']]
  by={r['arm']:{s:{c:agg([x for x in r['rows'] if x['split']==s and x['category']==c]) for c in ('kr','en','mixed','silence')} for s in ('cal','test')} for r in d}
  a,b=by['auto']['test'],by['ko']['test'];ok=a['kr']['cer']<=b['kr']['cer'] and a['en']['cer']<b['en']['cer'] and a['mixed']['cer']<b['mixed']['cer'] and a['silence']['false_silence_accept']<=b['silence']['false_silence_accept'] and all(a[k]['p95_wall_rtf']<=1.2*b[k]['p95_wall_rtf'] for k in ('en','mixed')) and all(a[k]['decode_failures']==0 for k in a)
  by_mode={r['arm']:{s:{c:{m:agg([x for x in r['rows'] if x['split']==s and x['category']==c and x['mode']==m]) for m in ('normal','machine_whisper')} for c in ('kr','en','mixed')} for s in ('cal','test')} for r in d}
- out.write_text(json.dumps(dict(schema=1,scope='host synthetic, no device or human accuracy claim',same_manifest_sha256=d[0]['manifest_sha256'],metrics=by,metrics_by_mode=by_mode,auto_predeclared_test_gate=ok,promotion=False),ensure_ascii=False,indent=2),encoding='utf-8')
+ out.write_text(json.dumps(dict(schema=2,scope='host synthetic, no device or human accuracy claim',same_manifest_sha256=d[0]['manifest_sha256'],metrics=by,metrics_by_mode=by_mode,auto_predeclared_test_gate=ok,promotion=False),ensure_ascii=False,indent=2),encoding='utf-8')
 def main():
  p=argparse.ArgumentParser();sub=p.add_subparsers(dest='task',required=True)
  x=sub.add_parser('generate');x.add_argument('--output',type=Path,required=True)
