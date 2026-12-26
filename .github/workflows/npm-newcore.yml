@@ -94,7 +94,8 @@ jobs:
       - name: wkappbot-code doctor
         run: |
           set -uo pipefail
-          wkappbot-code doctor 2>&1 | tee "$RUNNER_TEMP/doctor.log"; rc=${PIPESTATUS[0]}
+          # -e -o pipefail would end the step at a failing doctor before the line below: keep its code, stay red
+          rc=0; wkappbot-code doctor 2>&1 | tee "$RUNNER_TEMP/doctor.log" || rc=$?
           if grep -qE '^FAIL ' "$RUNNER_TEMP/doctor.log"; then rc=1; fi
           echo "doctor rc=$rc"; exit "$rc"
       - name: The installed hook allows ls and refuses git commit --no-verify
@@ -103,7 +104,8 @@ jobs:
           L="$HOME/.wk-harness/tools/wkharness-lite.sh"
           [ -f "$L" ] || { echo "CASE hook FAIL no installed hook at $L"; exit 1; }
           call() { node -e 'console.log(JSON.stringify({session_id:process.argv[1],hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:process.argv[2]}}))' "$1" "$2" | bash "$L" pre; }
-          call nc-allow 'ls' ; a=$?
-          call nc-refuse 'git commit --no-verify -m x'; r=$?
+          # the step shell runs with -e: the refusal's exit 2 is the expected answer, so take both codes by hand
+          a=0; call nc-allow 'ls' || a=$?
+          r=0; call nc-refuse 'git commit --no-verify -m x' || r=$?
           echo "CASE hook-allows-ls rc=$a; CASE hook-refuses-no-verify rc=$r"
           [ "$a" = 0 ] && [ "$r" = 2 ]
