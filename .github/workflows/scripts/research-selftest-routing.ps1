@@ -18,6 +18,9 @@ function Get-ResearchSelftestWorkflow([string]$File) {
     if ($path.StartsWith('experiments/pronunciation-tts/', [StringComparison]::Ordinal)) {
         return 'pronunciation-tts-experiment.yml'
     }
+    if ($path.StartsWith('experiments/pronunciation-rank15-onset-sidecar/', [StringComparison]::Ordinal)) {
+        return 'pronunciation-rank15-onset-sidecar.yml'
+    }
     foreach ($root in @(
         'tempo-pattern-search', 'whisper-domain', 'compact-token-v2',
         'anonymous-speaker-study', 'hangul-shorthand', 'noise-robust-pattern',
@@ -35,6 +38,11 @@ if ($SelfTest) {
         @('experiments/dictation-v3-pipeline/pipeline_v3.py', 'tempo-pattern-search.yml'),
         @('experiments\anonymous-speaker-study\continuity_test.py', 'tempo-pattern-search.yml'),
         @('experiments/pronunciation-tts/normal_tts.py', 'pronunciation-tts-experiment.yml'),
+        @('experiments/pronunciation-rank15-onset-sidecar/fetch_original.sh', 'pronunciation-rank15-onset-sidecar.yml'),
+        @('experiments/pronunciation-rank15-onset-sidecar/original_artifact.py', 'pronunciation-rank15-onset-sidecar.yml'),
+        @('experiments\pronunciation-rank15-onset-sidecar\sidecar.py', 'pronunciation-rank15-onset-sidecar.yml'),
+        @('experiments/pronunciation-rank15-onset-sidecar/test_sidecar.py', 'pronunciation-rank15-onset-sidecar.yml'),
+        @('experiments/pronunciation-rank15-onset-sidecar-old/test.py', $null),
         @('experiments/pronunciation-tts-old/script.py', $null),
         @('experiments/unknown/script.py', $null),
         @('scripts/normal_tts.py', $null),
