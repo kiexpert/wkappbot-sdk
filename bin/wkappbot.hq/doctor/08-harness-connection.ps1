@@ -29,7 +29,9 @@ function Install-HarnessSettings {
         # The user's own values are read before the installer runs. An unreadable file stops here, unchanged.
         $before = $null
         if (Test-Path -LiteralPath $Path) {
-            $before = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8) | ConvertFrom-Json -ErrorAction Stop
+            # the parser's own message can quote the file (and any key in it), so it is not passed on
+            try { $before = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8) | ConvertFrom-Json -ErrorAction Stop }
+            catch { throw "$Path is not readable JSON; left unchanged" }
         }
         $userMode = $null
         if ($before -and $before.PSObject.Properties['permissions'] -and $before.permissions.PSObject.Properties['defaultMode']) {

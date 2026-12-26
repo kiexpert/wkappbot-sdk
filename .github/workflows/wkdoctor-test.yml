@@ -99,6 +99,7 @@ jobs:
           Run08
           Case 'unreadable-file-unchanged' ([IO.File]::ReadAllText($settings) -ceq $bad)
           Case 'unreadable-file-reported' ([bool]($script:said -match '^fail '))
+          Case 'unreadable-content-not-echoed' (-not ($script:said -match 'deny'))
 
           Write-Host "RESULT doctor-08: $($script:fails) failed"
           if ($script:fails) { exit 1 }
