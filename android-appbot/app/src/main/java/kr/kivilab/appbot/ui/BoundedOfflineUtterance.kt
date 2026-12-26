@@ -35,7 +35,7 @@ internal class BoundedOfflineUtterance(
     private var weakStreak = 0
     private var progress: DictationLiveProgress? = null
     private val shorthand = if (onProgress != null) LiveAcousticShorthand() else null
-    private val wordBeat = livePreview?.let { WordBeatBoundaryDetector() }
+    private val wordBeat = if (livePreview != null || onProgress != null) WordBeatBoundaryDetector() else null
     private val unclassified = if (onProgress != null) UnclassifiedAcousticWindow(::publishProgress) else null
 
     override val betweenUtterances get() = partial == 0 && frames == 0
@@ -111,18 +111,23 @@ internal class BoundedOfflineUtterance(
         if (voiced) { speech++; quiet = 0 } else quiet++
         shorthand?.offer(frame)
         val wordBoundaryCue = wordBeat?.observe(frame, voiced) == true
+        // A real acoustic candidate changes display segmentation, never endpoint
+        // admission, even when optional live decoding is unavailable.
+        if (wordBoundaryCue) shorthand?.markCandidateBoundary()
         if (quiet < END_SILENCE && frames < LIMIT) {
             // Only once per 100ms, plus the first buffered frame. This preserves
             // the existing presentation cadence even when the provisional glyph changes.
             if (progress == null || progress?.stage == DictationLiveProgress.Stage.UNCLASSIFIED || frames % 5 == 0)
-                publishProgress(DictationLiveProgress.collecting(frames, shorthand?.snapshot().orEmpty()))
+                publishProgress(DictationLiveProgress.collecting(frames, shorthand?.snapshot().orEmpty(),
+                    shorthand?.boundaries().orEmpty(), wordBeat?.estimatedSyllableFrames))
             return livePreview?.observe(utterance, frames, speech, wordBoundaryCue) ?: OfflineDictationPipeline.Observation.None
         }
         return try {
             if (speech < MIN_SPEECH) return OfflineDictationPipeline.Observation.Discard
             val retained = (frames - (quiet - TAIL).coerceAtLeast(0)) * FRAME
             utterance.fill(0, retained, frames * FRAME)
-            publishProgress(DictationLiveProgress.decoding(retained, shorthand?.snapshot().orEmpty()))
+            publishProgress(DictationLiveProgress.decoding(retained, shorthand?.snapshot().orEmpty(),
+                shorthand?.boundaries().orEmpty(), wordBeat?.estimatedSyllableFrames))
             if (probe != null && onProbe != null) {
                 // One ASR call, not baseline followed by a second confidence decode.
                 val result = probe.invoke(utterance, retained) ?: return OfflineDictationPipeline.Observation.Discard

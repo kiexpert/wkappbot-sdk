@@ -60,6 +60,26 @@ internal object DictationLiveRows {
             if (showProgressSlot()) listOf(Row(null, LocalCaptionPreview.View("", ""),
                 progress, SourceState.ACTIVE)) else emptyList()
         }
+        data class UnassignedTail(val hostKey: String, val progress: DictationLiveProgress)
+        /** Layout-only placement. Do not alter provider rows, keys, text or
+         * attached source evidence. Unknown acoustic code can visually follow
+         * the last active named row until its own genuine association arrives. */
+        fun unassignedTail(): UnassignedTail? {
+            val current = renderRows()
+            val unknown = current.lastOrNull { it.displayStreamId == null && !it.hasText &&
+                it.progress?.stage == DictationLiveProgress.Stage.UNCLASSIFIED } ?: return null
+            val evidence = unknown.progress ?: return null
+            if (DictationChatPresentation.displayAcoustic(evidence) == null) return null
+            val host = current.lastOrNull { it.displayStreamId != null &&
+                it.sourceState == SourceState.ACTIVE } ?: return null
+            return UnassignedTail(host.key, evidence)
+        }
+        fun presentationRows(): List<Row> {
+            val current = renderRows()
+            if (unassignedTail() == null) return current
+            return current.filterNot { it.displayStreamId == null && !it.hasText &&
+                it.progress?.stage == DictationLiveProgress.Stage.UNCLASSIFIED }
+        }
         /** A neutral slot is present only for a real active, authorized capture.
          * Genuine text rows keep their priority and do not gain a phantom speaker. */
         fun showProgressSlot(): Boolean = displayRows().isEmpty() && (captureActive || progress != null)
@@ -105,13 +125,22 @@ internal object DictationChatPresentation {
     enum class State { FINAL, PARTIAL, WAITING, UNCLASSIFIED, COLLECTING, DECODING }
     data class Line(val stable: String, val tentative: String, val state: State, val acoustic: Boolean = false,
         val speakerLabel: String? = null) {
-        val prefix: String get() = if (state == State.WAITING) speakerLabel?.let { "$it : " }.orEmpty()
-        else if (state == State.UNCLASSIFIED && speakerLabel == null) {
-            if (acoustic) "미확정 음향 : =" else "미확정 음향 : "
-        } else if (acoustic) "${speakerLabel ?: "익명"} : =" else "${speakerLabel ?: "익명"} : "
+        // Identity is independent of recognition state. Anonymous is the existing
+        // unclassified route, not a newly identified person.
+        val prefix: String get() = "${speakerLabel ?: "익명"} : " + if (acoustic) "=" else ""
         val text: String get() = stable + tentative
     }
-    fun confirmed(text: String) = Line(text, "", State.FINAL)
+    /** Only the finalized archive presenter may request a visual sentence terminator.
+     * Original entry, review eligibility, edit value and IME content stay intact. */
+    fun confirmed(text: String, finalizedSentence: Boolean = false): Line {
+        val end = text.indexOfLast { !it.isWhitespace() }
+        val tail = if (end >= 0) text.substring(0, end + 1)
+            .trimEnd { it in "”’)]」』" || it.code == 34 || it.code == 39 } else ""
+        val punctuated = tail.lastOrNull()?.let { it in ".!?…。！？" } == true
+        val display = if (finalizedSentence && end >= 0 && !punctuated)
+            text.substring(0, end + 1) + "." + text.substring(end + 1) else text
+        return Line(display, "", State.FINAL)
+    }
     fun live(row: DictationLiveRows.Row) = Line(row.view.stable, row.view.tentative, State.PARTIAL,
         speakerLabel = row.displaySpeakerLabel())
     /** Only producer-attached current-row evidence may accompany a text hypothesis.
@@ -120,10 +149,10 @@ internal object DictationChatPresentation {
         row.progress?.takeIf { row.hasText && row.sourceState == DictationLiveRows.SourceState.ACTIVE &&
             (it.stage != DictationLiveProgress.Stage.UNCLASSIFIED ||
                 (row.displayStreamId != null && !row.trackId.isNullOrBlank())) }
-            ?.let { encodeAcoustic(it.shorthand) }
+            ?.let { displayAcoustic(it) }
     fun pending(progress: DictationLiveProgress?, speakerLabel: String? = null): Line {
         if (progress == null) return Line("", "(대기 중)…", State.WAITING, speakerLabel = speakerLabel)
-        val code = encodeAcoustic(progress.shorthand)
+        val code = displayAcoustic(progress)
         val state = when (progress.stage) {
             DictationLiveProgress.Stage.UNCLASSIFIED -> State.UNCLASSIFIED
             DictationLiveProgress.Stage.COLLECTING -> State.COLLECTING
@@ -134,6 +163,24 @@ internal object DictationChatPresentation {
             Line("", placeholder, state, speakerLabel = speakerLabel)
         } else Line("", code, state, acoustic = true, speakerLabel = speakerLabel)
     }
+
+    /** Display only two recent provisional chunks, each bounded in width. Full
+     * source-owned glyph evidence remains intact in progress.shorthand. A question
+     * mark denotes an acoustic timing candidate, never a confirmed word boundary. */
+    fun displayAcoustic(progress: DictationLiveProgress): String? {
+        val glyphs = progress.shorthand
+        if (glyphs.isEmpty() || encodeAcoustic(glyphs) == null) return null
+        val cuts = progress.candidateBreaks.filter { it in 1 until glyphs.length }.distinct().sorted()
+        val start = cuts.lastOrNull() ?: 0
+        val current = checkNotNull(encodeAcoustic(glyphs.substring(start).takeLast(12)))
+        if (start == 0) return current
+        val before = cuts.getOrNull(cuts.lastIndex - 1) ?: 0
+        val previous = checkNotNull(encodeAcoustic(glyphs.substring(before, start).takeLast(12)))
+        return "$previous ? =$current"
+    }
+
+    fun rhythmLabel(progress: DictationLiveProgress?): String? =
+        progress?.estimatedSyllableFrames?.takeIf { it in 5..23 }?.let { "추정 박자 ${it * 20}ms" }
 
     // Lossless UI-only compression of real acoustic bins; never phonetic output.
     fun encodeAcoustic(glyphs: String): String? = CompactAcousticDisplayCodec.encode(glyphs)
@@ -157,12 +204,16 @@ internal object DictationNeutralShadow {
 
 /** Endpoint recognizer's actual VAD-buffer/decode phase, not a text hypothesis or speaker ID.
  * Quantized retained buffer duration avoids a UI snapshot for every 20 ms block. */
-internal data class DictationLiveProgress(val stage: Stage, val tenths: Int, val shorthand: String = "") {
+internal data class DictationLiveProgress(val stage: Stage, val tenths: Int, val shorthand: String = "",
+    // Candidate glyph boundaries are not verified words or text timestamps.
+    val candidateBreaks: List<Int> = emptyList(), val estimatedSyllableFrames: Int? = null) {
     enum class Stage { UNCLASSIFIED, COLLECTING, DECODING }
     companion object {
         fun unclassified(shorthand: String) = DictationLiveProgress(Stage.UNCLASSIFIED, shorthand.length, shorthand)
-        fun collecting(frames: Int, shorthand: String = "") = DictationLiveProgress(Stage.COLLECTING, frames / 5, shorthand)
-        fun decoding(retainedSamples: Int, shorthand: String = "") = DictationLiveProgress(Stage.DECODING, retainedSamples / 1600, shorthand)
+        fun collecting(frames: Int, shorthand: String = "", breaks: List<Int> = emptyList(), rhythm: Int? = null) =
+            DictationLiveProgress(Stage.COLLECTING, frames / 5, shorthand, breaks, rhythm)
+        fun decoding(retainedSamples: Int, shorthand: String = "", breaks: List<Int> = emptyList(), rhythm: Int? = null) =
+            DictationLiveProgress(Stage.DECODING, retainedSamples / 1600, shorthand, breaks, rhythm)
     }
 }
 
@@ -175,6 +226,8 @@ internal data class DictationLiveProgress(val stage: Stage, val tenths: Int, val
  * (one extra partial block only when the retained lead-in is under 100ms). */
 internal class LiveAcousticShorthand {
     private val glyphs = StringBuilder(181)
+    private val candidateBreaks = ArrayList<Int>()
+    private var pendingBreak = false
     private var absolute = 0L
     private var crossings = 0
     private var samples = 0
@@ -201,8 +254,23 @@ internal class LiveAcousticShorthand {
     fun finishBlock() {
         if (frames == 0) return
         glyphs.append(glyph())
+        if (pendingBreak) recordCandidateBreak()
         absolute = 0; crossings = 0; samples = 0; frames = 0; previous = 0
     }
+
+    /** The detector's actual valley cue is projected onto the next existing
+     * completed glyph. Do not split/flush a basic measurement or alter PCM. */
+    fun markCandidateBoundary() {
+        if (frames == 0) recordCandidateBreak() else pendingBreak = true
+    }
+
+    private fun recordCandidateBreak() {
+        pendingBreak = false
+        val end = glyphs.length
+        if (end > 0 && candidateBreaks.lastOrNull() != end) candidateBreaks.add(end)
+    }
+
+    fun boundaries(): List<Int> = candidateBreaks.toList()
 
     private fun glyph(): Char {
         val mean = if (samples == 0) 0L else absolute / samples
@@ -217,6 +285,8 @@ internal class LiveAcousticShorthand {
     fun clear() {
         // Only non-linguistic display glyphs; no PCM or text retained.
         glyphs.setLength(0)
+        candidateBreaks.clear()
+        pendingBreak = false
         absolute = 0; crossings = 0; samples = 0; frames = 0; previous = 0
     }
 }

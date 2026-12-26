@@ -9,6 +9,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,10 +35,10 @@ private tailrec fun Context.findDictationOwner(): ComponentActivity? =
         baseContext.findDictationOwner() else null
 
 @Composable
-internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: Boolean = false, showStop: Boolean = false) {
+internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: Boolean = false, showStop: Boolean = false, showGuideState: Boolean = false) {
     if (!BuildConfig.OFFLINE_DICTATION) return
     if (!McpServer.offlineDictationEngineAvailable()) {
-        if (!compact) Text("이 기기에서는 받아쓰기 엔진을 사용할 수 없어요.")
+        if (!compact || showGuideState) Text("이 기기에서는 받아쓰기 엔진을 사용할 수 없어요.")
         return
     }
     val owner = LocalContext.current.findDictationOwner() ?: return
@@ -70,12 +74,39 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
     val enabled = DictationAutoStartup.enabled(owner)
     val setup = DictationAutoStartup.setup
     val preparing = setup == DictationAutoStartup.Setup.MODELS || setup == DictationAutoStartup.Setup.CONNECTION
+    val captureControl: @Composable () -> Unit = {
+        if (showStop && (phase != DictationForegroundGate.Phase.OFF || (!showGuideState && enabled))) {
+            TextButton(
+                enabled = phase != DictationForegroundGate.Phase.STOPPING,
+                onClick = { status = ""; DictationAutoStartup.stop(owner) },
+            ) { Text("받아쓰기 중지") }
+        }
+        if (!preparing && phase == DictationForegroundGate.Phase.OFF) {
+            TextButton(enabled = pendingPermissionRevision == null, onClick = {
+                status = ""
+                if (!DeviceChecks.hasNotificationPermission(owner)) {
+                    status = "받아쓰기 상태와 중지를 표시하려면 기존 앱봇 알림을 허용해 주세요."
+                } else if (owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    pendingPermissionRevision = DictationAutoStartup.revision
+                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                } else {
+                    DictationAutoStartup.setEnabled(owner, true)
+                }
+            }) { Text(if (enabled) "받아쓰기 다시 시작" else "자동 받아쓰기 켜기") }
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
         if (!compact) {
             Text("오프라인 받아쓰기", style = MaterialTheme.typography.titleMedium)
             Text("켜면 필요한 모델(약 ${DictationCanaryModels.downloadMegabytes}MB)을 한 번 받습니다. 이후 앱봇을 열면 받아쓰기가 자동 시작돼요. 음성 파일은 저장하거나 전송하지 않아요.")
         }
-        if (compact || !timelineStatus || phase == DictationForegroundGate.Phase.OFF) when (phase) {
+        if (showGuideState) {
+            DictationGuideStateLabel(phase, backlog, captureControl)
+            if (phase == DictationForegroundGate.Phase.OFF && !enabled && !preparing)
+                Text("동의 후 모델을 자동으로 준비하고 앱을 열면 시작해요", style = MaterialTheme.typography.labelMedium)
+        }
+        if ((!showGuideState || phase == DictationForegroundGate.Phase.OFF) &&
+            (compact || !timelineStatus || phase == DictationForegroundGate.Phase.OFF)) when (phase) {
             DictationForegroundGate.Phase.ACTIVE -> Text("받아쓰는 중 · 자동 음향 분석" +
                 if (acousticCandidates > 0) " · 약한 음향 단서 ${acousticCandidates}회" else "",
                 style = MaterialTheme.typography.labelMedium)
@@ -98,25 +129,9 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
             DictationBacklogMonitor.Level.KEEPING_UP -> Unit
         }
         stereoMode?.let { DictationCaptureRouteLabel(it) }
-        if (showStop && (enabled || phase != DictationForegroundGate.Phase.OFF)) {
-            TextButton(
-                enabled = phase != DictationForegroundGate.Phase.STOPPING,
-                onClick = { status = ""; DictationAutoStartup.stop(owner) },
-            ) { Text("받아쓰기 중지") }
-        }
-        if (!preparing && phase == DictationForegroundGate.Phase.OFF) {
-            TextButton(enabled = pendingPermissionRevision == null, onClick = {
-                status = ""
-                if (!DeviceChecks.hasNotificationPermission(owner)) {
-                    status = "받아쓰기 상태와 중지를 표시하려면 기존 앱봇 알림을 허용해 주세요."
-                } else if (owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    pendingPermissionRevision = DictationAutoStartup.revision
-                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
-                } else {
-                    DictationAutoStartup.setEnabled(owner, true)
-                }
-            }) { Text(if (enabled) "받아쓰기 다시 시작" else "자동 받아쓰기 켜기") }
-        }
+        if (showGuideState && phase == DictationForegroundGate.Phase.ACTIVE && stereoMode == null)
+            Text("현재 입력: 경로 미확정", style = MaterialTheme.typography.labelMedium)
+        if (!showGuideState) captureControl()
         if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -125,5 +140,29 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
 @Composable
 internal fun DictationCaptureRouteLabel(mode: DictationStereoTrial.Mode) {
     Text(mode.displayKorean(), modifier = androidx.compose.ui.Modifier.testTag("dictation_capture_route_status"),
+        style = MaterialTheme.typography.labelMedium)
+}
+
+
+/** Current authorized lifecycle/pressure, not archived phase events or model promises. */
+@Composable
+internal fun DictationGuideStateLabel(phase: DictationForegroundGate.Phase, backlog: DictationBacklogMonitor.Level,
+    control: @Composable () -> Unit = {}) {
+    val label = when (phase) {
+        DictationForegroundGate.Phase.OFF -> "마이크 비활성"
+        DictationForegroundGate.Phase.STARTING -> "마이크와 모델 준비 중"
+        DictationForegroundGate.Phase.ACTIVE -> "마이크 활성 · 모델 준비됨"
+        DictationForegroundGate.Phase.STOPPING -> "받아쓰기 중지 중"
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f).testTag("dictation_guide_current_state"),
+            style = MaterialTheme.typography.labelMedium)
+        control()
+    }
+    if (phase == DictationForegroundGate.Phase.ACTIVE) Text(when (backlog) {
+        DictationBacklogMonitor.Level.KEEPING_UP -> "처리 상태: 정상 범위"
+        DictationBacklogMonitor.Level.BEHIND -> "처리 상태: 밀림"
+        DictationBacklogMonitor.Level.LOST -> "처리 상태: 일부 입력 누락"
+    }, modifier = Modifier.testTag("dictation_guide_queue_state"),
         style = MaterialTheme.typography.labelMedium)
 }

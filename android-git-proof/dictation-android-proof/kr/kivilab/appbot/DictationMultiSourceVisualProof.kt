@@ -55,7 +55,26 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             }
             SystemClock.sleep(100)
         }
-        error("Expected three independent live rows, their exact current texts and fixed labels")
+        error("Expected live rows and fixed labels: $expected; observed synthetic fixture: ${syntheticRowsDescription()}")
+    }
+
+    private fun syntheticRowsDescription(): String {
+        val root = automation.rootInActiveWindow
+        val visible = ownedVisible(root)
+        if (root?.packageName?.toString() != app.packageName ||
+            visible.none { tag(it)?.startsWith("fixture_multi_") == true }) return "fixture not visible"
+        return visible.filter { tag(it)?.startsWith("fixture_multi_row_") == true }.joinToString(" | ") { row ->
+            val children = ownedVisible(row).mapNotNull { node ->
+                node.text?.toString()?.let { "${tag(node)}=$it" }
+            }
+            "${tag(row)} bounds=${bounds(row)} contents=$children"
+        }.take(4000)
+    }
+    private fun failureScreenshot(name: String) {
+        val visible = ownedVisible(automation.rootInActiveWindow)
+        if (visible.none { tag(it)?.startsWith("fixture_multi_") == true }) return
+        val directory = File(app.filesDir, "dictation-multi-source-visual")
+        if (directory.isDirectory) runCatching { screenshot(File(directory, name)) }
     }
 
     private fun screenshot(file: File) {
@@ -109,11 +128,12 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
                 check(!exists()); check(mkdir())
             }
             awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("화자 1 :", "첫째 준비 =Ag"),
-                "fixture-d" to ExpectedRow("화자 2 :", "셋째 확인 =EQ"),
-                "unassigned" to ExpectedRow("미확정 음향 :", "=AQ")))
+                "fixture-d" to ExpectedRow("화자 2 :", "셋째 확인 =EQ · 미확정 음향(미배정) =AQ")))
             val guide = ownedVisible(automation.rootInActiveWindow)
             check(guide.any { tag(it) == "home_dictation_card" })
             check(guide.any { tag(it) == "home_dictation_feed" })
+            check(guide.any { tag(it) == "dictation_guide_current_state" && it.text?.toString() == "마이크 활성 · 모델 준비됨" })
+            check(guide.any { tag(it) == "dictation_guide_queue_state" && it.text?.toString() == "처리 상태: 밀림" })
             check(guide.any { tag(it) == "dictation_capture_route_status" &&
                 it.text?.toString()?.contains("모노") == true })
             check(guide.count { it.text?.toString()?.contains("받아쓰기가 밀리고 있어요.") == true } == 1)
@@ -121,8 +141,7 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             screenshot(File(output, "01-unassigned.png"))
             clickFixture("fixture_full_records")
             awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("화자 1 :", "첫째 준비 =Ag"),
-                "fixture-d" to ExpectedRow("화자 2 :", "셋째 확인 =EQ"),
-                "unassigned" to ExpectedRow("미확정 음향 :", "=AQ")))
+                "fixture-d" to ExpectedRow("화자 2 :", "셋째 확인 =EQ · 미확정 음향(미배정) =AQ")))
             next()
             awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("화자 1 :", "첫째 준비 완료 =Aw"),
                 "fixture-d" to ExpectedRow("화자 2 :", "셋째 장치 점검 =Eg"),
@@ -144,6 +163,9 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             next()
             // Complete revoked snapshot clears every live row, while archive fixture survives.
             awaitRowSnapshot(emptyMap())
+        } catch (failure: Throwable) {
+            failureScreenshot("failure-manual.png")
+            throw failure
         } finally {
             instrumentation.runOnMainSync { fixture.finish() }
         }
@@ -160,17 +182,31 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             val a4 = ExpectedRow("화자 1 :", "The morning train arrives at the central station. Please keep a ticket ready. =Aw")
             val d2 = ExpectedRow("화자 2 :", "The bloomer book is lying beside =EQ")
             val d4 = ExpectedRow("화자 2 :", "The bloomer book is lying beside the open window, coated on the table. =Ew")
-            val b0 = ExpectedRow("미확정 음향 :", "=AQ")
+            val d2Unassigned = ExpectedRow("화자 2 :", "The bloomer book is lying beside =EQ · 미확정 음향(미배정) =AQ")
             val b2 = ExpectedRow("화자 3? :", "Power Engineering Project =Eg")
             val b4 = ExpectedRow("화자 3 :", "Our engineering project improves voicing speech the next =FA")
-            awaitRowSnapshot(mapOf("fixture-a" to a2, "fixture-d" to d2, "unassigned" to b0))
+            awaitRowSnapshot(mapOf("fixture-a" to a2, "fixture-d" to d2Unassigned))
             screenshot(File(output, "04-replay-initial.png"))
             awaitRowSnapshot(mapOf("fixture-a" to a2, "fixture-d" to d2, "fixture-b" to b2))
             awaitRowSnapshot(mapOf("fixture-a" to a4, "fixture-d" to d2, "fixture-b" to b2))
+            // Long live text must show a fixed ellipsis after its fixed label,
+            // not an unlabeled clipped string. Screenshot checks latest suffix.
+            val rowA = ownedVisible(automation.rootInActiveWindow).single { tag(it) == "fixture_multi_row_fixture-a" }
+            val ellipseDeadline = SystemClock.uptimeMillis() + 5_000
+            while (SystemClock.uptimeMillis() < ellipseDeadline &&
+                ownedVisible(automation.rootInActiveWindow).none { tag(it) == "dictation_left_ellipsis" }) {
+                SystemClock.sleep(50)
+            }
+            check(ownedVisible(automation.rootInActiveWindow).any { tag(it) == "dictation_left_ellipsis" &&
+                it.text?.toString() == "…" })
+            check(rowA.isVisibleToUser)
             screenshot(File(output, "05-replay-independent.png"))
             awaitRowSnapshot(mapOf("fixture-a" to a4, "fixture-d" to d4, "fixture-b" to b2))
             awaitRowSnapshot(mapOf("fixture-a" to a4, "fixture-d" to d4, "fixture-c" to b4))
             screenshot(File(output, "06-replay-confirmed.png"))
+        } catch (failure: Throwable) {
+            failureScreenshot("failure-replay.png")
+            throw failure
         } finally {
             instrumentation.runOnMainSync { fixture.finish() }
         }

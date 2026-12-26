@@ -108,7 +108,8 @@ internal fun PrivateDictationTimeline(
     }
     val snapshot = preview?.let { DictationLiveRows.Snapshot(listOf(DictationLiveRows.Row(null, it)), null) }
         ?: workerLive
-    val allLiveRows = snapshot?.renderRows().orEmpty()
+    val allLiveRows = snapshot?.presentationRows().orEmpty()
+    val unassignedTail = snapshot?.unassignedTail()
     val allLiveProgress = snapshot?.displayProgress()
     var entries by remember { mutableStateOf(emptyList<PrivateDictationArchive.Entry>()) }
     var request by remember { mutableStateOf(HistoryRequest()) }
@@ -268,7 +269,7 @@ internal fun PrivateDictationTimeline(
                 entry.spokenAt(), entry.revision())
             val uncertain = review?.uncertain == true
             val markColor = MaterialTheme.colorScheme.tertiary
-            val line = DictationChatPresentation.confirmed(entry.displayedText())
+            val line = DictationChatPresentation.confirmed(entry.displayedText(), finalizedSentence = true)
             val scroll = rememberScrollState()
             // Start at the newest sentence suffix; the fixed name stays in place.
             // A manual horizontal scroll is retained until the entry or width changes.
@@ -277,6 +278,7 @@ internal fun PrivateDictationTimeline(
                 .clickable(role = Role.Button, onClickLabel = if (uncertain) "속삭속기 검토 및 $editLabel" else editLabel) { edit = entry },
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(line.prefix, style = memoStyle.copy(shadow = neutralShadow), maxLines = 1, softWrap = false)
+                DictationLeftEllipsis(scroll, memoStyle, MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(buildAnnotatedString {
                     withStyle(SpanStyle(shadow = neutralShadow)) { append(line.text) }
                     if (uncertain) withStyle(SpanStyle(color = markColor)) { append(" ⓘ") }
@@ -288,7 +290,9 @@ internal fun PrivateDictationTimeline(
         } else if (notice != null) AiNotificationStatus(notice, timelineSummary = true)
     }
     val renderLive: @Composable (DictationLiveRows.Row) -> Unit = { row ->
-        DictationLiveSourceRow(row, memoStyle, stageLabels, acousticEvidence = visual.takeIf { row.streamId == null && !row.hasText })
+        DictationLiveSourceRow(row, memoStyle, stageLabels,
+            acousticEvidence = visual.takeIf { row.streamId == null && !row.hasText },
+            unassignedTail = unassignedTail?.takeIf { it.hostKey == row.key }?.progress)
     }
     if (compact) {
         DictationCompactFeed(liveRows, modifier.dictationOrientationBackdrop(orientation, orientationEnabled, visualColor)

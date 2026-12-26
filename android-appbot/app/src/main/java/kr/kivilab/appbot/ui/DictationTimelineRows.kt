@@ -3,6 +3,7 @@ package kr.kivilab.appbot.ui
 import android.database.sqlite.SQLiteException
 import android.os.SystemClock
 import android.os.CancellationSignal
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -86,6 +88,7 @@ internal fun DictationLiveSourceRow(
     stageLabels: List<String> = emptyList(),
     modifier: Modifier = Modifier,
     acousticEvidence: DictationAcousticEvidence.View? = null,
+    unassignedTail: DictationLiveProgress? = null,
 ) {
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     val neutralShadow = if (row.streamId == null) dictationNeutralShadow(memoStyle) else null
@@ -94,6 +97,9 @@ internal fun DictationLiveSourceRow(
     val pending = !row.hasText
     val line = if (pending) DictationChatPresentation.pending(progress, row.displaySpeakerLabel()) else DictationChatPresentation.live(row)
     val attached = DictationChatPresentation.attachedAcoustic(row)
+    val unassignedCode = unassignedTail?.takeIf { it.stage == DictationLiveProgress.Stage.UNCLASSIFIED }
+        ?.let(DictationChatPresentation::displayAcoustic)
+    val rhythm = DictationChatPresentation.rhythmLabel(row.progress)
     val running = stageLabels.takeIf { row.displayStreamId == null }.orEmpty()
     val label = when (line.state) {
         DictationChatPresentation.State.PARTIAL -> stringResource(R.string.dictation_live_unconfirmed)
@@ -106,25 +112,33 @@ internal fun DictationLiveSourceRow(
     val spatialLabel = acousticEvidence?.let { stringResource(R.string.dictation_acoustic_space_unresolved) }
     // One actual composable and scroll state for progress/partial transitions.
     val scroll = rememberScrollState()
-    LaunchedEffect(line, attached, spatialLabel, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    LaunchedEffect(line, attached, unassignedCode, rhythm, spatialLabel, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
     val tag = if (spatialLabel == null) Modifier else Modifier.testTag("dictation_acoustic_space_unresolved")
     Row(modifier.fillMaxWidth().testTag(if (pending) "local_dictation_live_progress" else "local_dictation_live_preview")
         .semantics { stateDescription = (listOfNotNull(label, "음향 속기 코드".takeIf { line.acoustic || attached != null },
-            spatialLabel) + running).distinct().joinToString(" · ") }, verticalAlignment = Alignment.CenterVertically) {
+            spatialLabel, "미확정 음향 · 화자 미배정".takeIf { unassignedCode != null }) + running).distinct().joinToString(" · ") }, verticalAlignment = Alignment.CenterVertically) {
         // The name is never part of the horizontal scroll, even while stages run.
         // Move the acoustic marker with its entire scrollable code, not the name.
         val fixedPrefix = if (line.acoustic) line.prefix.removeSuffix("=") else line.prefix
         Text(fixedPrefix, modifier = Modifier.testTag("local_dictation_live_speaker_label"),
             color = color, style = memoStyle.copy(shadow = tentativeShadow),
             maxLines = 1, softWrap = false)
+        DictationLeftEllipsis(scroll, memoStyle, color)
         Text(buildAnnotatedString {
             if (running.isNotEmpty()) withStyle(SpanStyle(color = color)) {
                 append(running.joinToString(" · ") + " · ")
             }
+            if (line.state == DictationChatPresentation.State.UNCLASSIFIED && row.displayStreamId == null) {
+                withStyle(SpanStyle(color = color)) { append("미확정 음향 · ") }
+            }
+            rhythm?.let { withStyle(SpanStyle(color = color)) { append("$it · ") } }
             withStyle(SpanStyle(shadow = neutralShadow)) { append(line.stable) }
             withStyle(SpanStyle(color = color, shadow = tentativeShadow)) {
                 append((if (line.acoustic) "=" else "") +
                     (if (attached == null) line.tentative else "${line.tentative} =$attached"))
+            }
+            if (unassignedCode != null) withStyle(SpanStyle(color = color)) {
+                append(" · 미확정 음향(미배정) =$unassignedCode")
             }
             spatialLabel?.let { withStyle(SpanStyle(fontSize = 11.sp)) { append(" · $it") } }
         }, modifier = Modifier.weight(1f).horizontalScroll(scroll).then(tag),
@@ -157,4 +171,15 @@ internal fun DictationLiveProgressRow(
     // The diagnostic fixture uses the same row renderer as the owner timeline.
     DictationLiveSourceRow(DictationLiveRows.Row(null, LocalCaptionPreview.View("", ""), progress,
         DictationLiveRows.SourceState.ACTIVE), memoStyle, stageLabels, acousticEvidence = acousticEvidence)
+}
+
+/** Fixed-width slot avoids maxValue/layout oscillation when the marker appears.
+ * Invisible at the leftmost position and absent from accessibility when hidden. */
+@Composable
+internal fun DictationLeftEllipsis(scroll: ScrollState, style: TextStyle, color: Color) {
+    val clipped = scroll.value > 0
+    Text("…", color = if (clipped) color else Color.Transparent,
+        style = style, maxLines = 1, softWrap = false,
+        modifier = if (clipped) Modifier.testTag("dictation_left_ellipsis")
+            else Modifier.clearAndSetSemantics {})
 }

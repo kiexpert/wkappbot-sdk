@@ -15,12 +15,22 @@ internal object StereoCaptureContract {
         FORMAT(false), MAPPING(false), SILENCED(false), REVOKED(false),
         ROUTE_SESSION_MISMATCH(false), ROUTE_CONFIGURATION_CHANGED(false), ROUTE_DEVICE_INVALID(false), ROUTE_DEVICE_CONFLICT(false),
         OPEN_MIN_BUFFER(false), OPEN_MIN_BUFFER_BAD_VALUE(false), OPEN_BUILD(false), OPEN_START(false), READ_ERROR(false), READ_COUNT(false),
-        DUPLICATE_CHANNELS(false)
+        DUPLICATE_CHANNELS(false), PREFERRED_DEVICE_REJECTED(false), PREFERRED_ROUTE_MISMATCH(false), OPEN_SECURITY(false)
     }
     sealed interface Probe {
         data class Ready(val route: DirectRoute) : Probe
         data class Rejected(val reason: Failure) : Probe
     }
+
+    /** A failed source may justify a distinct, supported request, never relaxed admission.
+     * Stop alternate attempts on silencing, revocation, route contradictions or permission errors. */
+    fun mayTryAlternate(reason: Failure) = reason in setOf(Failure.UNAVAILABLE, Failure.CONFIGURATION_NULL,
+        Failure.ROUTED_DEVICE_NULL, Failure.MICROPHONES_EMPTY, Failure.METADATA_IO, Failure.FORMAT, Failure.MAPPING,
+        Failure.OPEN_MIN_BUFFER, Failure.OPEN_MIN_BUFFER_BAD_VALUE, Failure.OPEN_BUILD, Failure.OPEN_START)
+    /** A preferred built-in input must not replace a known incompatible current route. */
+    fun mayPreferBuiltIn(reason: Failure) = reason in setOf(Failure.UNAVAILABLE, Failure.CONFIGURATION_NULL,
+        Failure.ROUTED_DEVICE_NULL, Failure.OPEN_MIN_BUFFER, Failure.OPEN_MIN_BUFFER_BAD_VALUE,
+        Failure.OPEN_BUILD, Failure.OPEN_START)
 
     enum class RawSourceSupport { SUPPORTED, UNSUPPORTED, UNKNOWN }
     enum class FormatKind { PCM16_STEREO_16K, PCM16_STEREO_48K, PCM16_STEREO_OTHER_RATE, OTHER }

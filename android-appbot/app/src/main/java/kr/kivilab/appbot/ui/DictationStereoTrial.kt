@@ -8,12 +8,17 @@ internal object DictationStereoTrial {
         FALLBACK_ROUTE_CONFIGURATION_CHANGED, FALLBACK_ROUTE_DEVICE_INVALID, FALLBACK_ROUTE_DEVICE_CONFLICT, FALLBACK_FORMAT, FALLBACK_MAPPING, FALLBACK_SILENCED, FALLBACK_CHANGED,
         CHECKING_CHANNELS, FALLBACK_DUPLICATE_CHANNELS, FALLBACK_OPEN_MIN_BUFFER, FALLBACK_OPEN_MIN_BUFFER_BAD_VALUE, FALLBACK_OPEN_BUILD,
         FALLBACK_OPEN_START, FALLBACK_READ_ERROR, FALLBACK_READ_COUNT, FALLBACK_READ_BAD_VALUE,
-        FALLBACK_READ_INVALID_OPERATION, FALLBACK_READ_DEAD_OBJECT, MONO_OPEN_FAILED;
+        FALLBACK_READ_INVALID_OPERATION, FALLBACK_READ_DEAD_OBJECT, MONO_OPEN_FAILED,
+        TRYING_UNPROCESSED, TRYING_PREFERRED_MIC, TRYING_PREFERRED_UNPROCESSED,
+        FALLBACK_PREFERRED_DEVICE_REJECTED, FALLBACK_PREFERRED_ROUTE_MISMATCH, INPUT_SECURITY_DENIED;
 
         /** Fixed categories only. VERIFIED_STEREO is capture evidence, not stereo ASR or physical location. */
         fun displayKorean(): String = when (this) {
             MONO -> "현재 입력: 모노"
             TRYING -> "현재 입력: 스테레오 요청 · 경로 확인 중"
+            TRYING_UNPROCESSED -> "현재 입력: 무처리 스테레오 재요청 · 경로 확인 중"
+            TRYING_PREFERRED_MIC -> "현재 입력: 내장 마이크 스테레오 재요청 · 경로 확인 중"
+            TRYING_PREFERRED_UNPROCESSED -> "현재 입력: 내장 마이크 무처리 스테레오 재요청 · 경로 확인 중"
             CHECKING_CHANNELS -> "현재 입력: DIRECT 경로 확인 · 두 채널 신호 확인 중 (인식은 채널 0)"
             VERIFIED_STEREO -> "현재 입력: DIRECT 스테레오 캡처 확인 · 인식은 채널 0"
             FALLBACK_MONO -> "현재 입력: 스테레오 확인 실패 · 모노 복귀"
@@ -41,6 +46,9 @@ internal object DictationStereoTrial {
             FALLBACK_READ_BAD_VALUE -> "현재 입력: 스테레오 읽기 ERROR_BAD_VALUE · 모노 복귀"
             FALLBACK_READ_INVALID_OPERATION -> "현재 입력: 스테레오 읽기 ERROR_INVALID_OPERATION · 모노 복귀"
             FALLBACK_READ_DEAD_OBJECT -> "현재 입력: 스테레오 읽기 ERROR_DEAD_OBJECT · 모노 복귀"
+            FALLBACK_PREFERRED_DEVICE_REJECTED -> "현재 입력: 내장 마이크 경로 요청 거부 · 모노 복귀"
+            FALLBACK_PREFERRED_ROUTE_MISMATCH -> "현재 입력: 요청한 마이크와 실제 경로 불일치 · 모노 복귀"
+            INPUT_SECURITY_DENIED -> "현재 입력: 시스템 마이크 접근 거부 · 입력 종료"
             MONO_OPEN_FAILED -> "현재 입력: 스테레오 실패 후 모노 입력도 열지 못함 · 입력 종료"
         }
     }
@@ -69,5 +77,8 @@ internal object DictationStereoTrial {
         StereoCaptureContract.Failure.READ_ERROR -> Mode.FALLBACK_READ_ERROR
         StereoCaptureContract.Failure.READ_COUNT -> Mode.FALLBACK_READ_COUNT
         StereoCaptureContract.Failure.DUPLICATE_CHANNELS -> Mode.FALLBACK_DUPLICATE_CHANNELS
+        StereoCaptureContract.Failure.PREFERRED_DEVICE_REJECTED -> Mode.FALLBACK_PREFERRED_DEVICE_REJECTED
+        StereoCaptureContract.Failure.PREFERRED_ROUTE_MISMATCH -> Mode.FALLBACK_PREFERRED_ROUTE_MISMATCH
+        StereoCaptureContract.Failure.OPEN_SECURITY -> Mode.INPUT_SECURITY_DENIED
     }
 }

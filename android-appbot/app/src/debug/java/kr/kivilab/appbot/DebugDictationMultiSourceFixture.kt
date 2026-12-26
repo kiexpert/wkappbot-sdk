@@ -27,6 +27,9 @@ import kr.kivilab.appbot.ui.DictationLiveSourceRow
 import kr.kivilab.appbot.ui.DictationLiveStrip
 import kr.kivilab.appbot.ui.DictationCompactFeed
 import kr.kivilab.appbot.ui.DictationCaptureRouteLabel
+import kr.kivilab.appbot.ui.DictationGuideStateLabel
+import kr.kivilab.appbot.ui.DictationForegroundGate
+import kr.kivilab.appbot.ui.DictationBacklogMonitor
 import kr.kivilab.appbot.ui.DictationStereoTrial
 import kr.kivilab.appbot.ui.DictationFeedOrder
 import kr.kivilab.appbot.ui.DictationStatusEvents
@@ -75,15 +78,17 @@ internal fun DebugDictationMultiSourceFixture() {
     val renderLive: @Composable (DictationLiveRows.Row) -> Unit = { row ->
         val suffix = row.displayStreamId ?: "unassigned"
         Box(Modifier.fillMaxWidth().testTag("fixture_multi_row_$suffix")) {
-            DictationLiveSourceRow(row, MaterialTheme.typography.bodyMedium)
+            DictationLiveSourceRow(row, MaterialTheme.typography.bodyMedium,
+                unassignedTail = snapshot.unassignedTail()?.takeIf { it.hostKey == row.key }?.progress)
         }
     }
     Surface {
         Column(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
             if (compact) {
                 HomeDictationCardFrame("합성 가이드 화면 QA", "실시간 수음·화자분리 아님") {
+                    DictationGuideStateLabel(DictationForegroundGate.Phase.ACTIVE, DictationBacklogMonitor.Level.BEHIND)
                     DictationCaptureRouteLabel(DictationStereoTrial.Mode.FALLBACK_ROUTED_DEVICE_NULL)
-                    DictationCompactFeed(snapshot.renderRows(), renderLive = renderLive) {
+                    DictationCompactFeed(snapshot.presentationRows(), renderLive = renderLive) {
                         val warnings = listOf(1L,2L,3L).map { id -> DictationStatusEvents.Event(id,id,
                             "받아쓰기가 밀리고 있어요.", kind = DictationStatusEvents.Kind.BACKLOG) to 1 }
                         for ((event,count) in DictationFeedOrder.coalesceCompactStatus(warnings,
@@ -102,7 +107,7 @@ internal fun DebugDictationMultiSourceFixture() {
                 LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("fixture_multi_archive")) {
                     items(100) { i -> Text("합성 기록 $i", Modifier.testTag("fixture_archive_row_$i")) }
                 }
-                DictationLiveStrip(snapshot.renderRows(), Modifier.heightIn(max = 180.dp), renderLive)
+                DictationLiveStrip(snapshot.presentationRows(), Modifier.heightIn(max = 180.dp), renderLive)
                 if (revision < 4) {
                     TextButton(onClick = { revision++ }, modifier = Modifier.testTag("fixture_multi_next")) {
                         Text("다음 합성 갱신")

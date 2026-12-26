@@ -139,7 +139,7 @@ class DictationLiveProgressTest {
         assertSame(OfflineDictationPipeline.Observation.None, r.acceptPcm16(signal, 320))
         assertEquals(DictationLiveProgress.unclassified("⠁"), now)
         val line = DictationChatPresentation.pending(now!!)
-        assertEquals("미확정 음향 : =EQ", line.prefix + line.text)
+        assertEquals("익명 : =EQ", line.prefix + line.text)
         assertEquals(DictationChatPresentation.State.UNCLASSIFIED, line.state)
         repeat(5000) { assertSame(OfflineDictationPipeline.Observation.None, r.acceptPcm16(signal, 320)) }
         assertEquals(12, now!!.shorthand.length)
