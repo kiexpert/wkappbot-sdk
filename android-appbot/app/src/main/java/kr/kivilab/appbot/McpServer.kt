@@ -1092,8 +1092,7 @@ class McpServer : Service() {
                 val reply = PublicSdkActions.call(argv)
                 return textResult(reply.toString(), !reply.optBoolean("ok"))
             }
-            if (argv.firstOrNull() == "git" &&
-                argv.getOrNull(1) in setOf("login", "status", "branch-create", "file-write", "file-edit", "commit", "push")) {
+            if (OwnerGitGate.needsOptIn(argv)) {
                 if (!BuildConfig.OWNER_GIT_RELEASE || !ownerGitOAuth) {
                     return textResult("Git changes require owner opt-in and the paired fixed Device Bridge OAuth connection", true)
                 }
