@@ -4,7 +4,7 @@
 #        code-patch-approve.sh                 (self-test; no argument)
 # Output is GITHUB_OUTPUT form: "build=yes ver=X.Y.Z sha=SHA40", or "build=no reason=TEXT". Exit 0 when a verdict
 # is printed, 2 on a usage or internal error. Nothing is built by this script.
-# A build needs all three checks, and the line must be new in the push (absent from PREVIOUS_FILE):
+# A build needs all three checks, and the line must be new in the push (it stands there more often than in PREVIOUS_FILE):
 #   1. the version is live on npm (npm view wkappbot-code@VER version prints VER)
 #   2. the sha is an ancestor of or equal to origin/main of SRC_CLONE (a clone of the package source repo)
 #   3. the line is well formed: "X.Y.Z SHA40" with no other text
@@ -23,6 +23,9 @@ sha_on_main() {  # SHA CLONE
   git -C "$2" merge-base --is-ancestor "$1" origin/main 2>/dev/null
 }
 
+# how many times LINE stands in FILE: the same line added once more is a new approval (a retry after a failed gate)
+times() { grep -cxF -- "$1" "$2" 2>/dev/null || true; }
+
 refuse() { echo "build=no"; echo "reason=$1"; return 0; }
 
 decide() {  # APPROVED PREVIOUS SRC_CLONE
@@ -31,7 +34,7 @@ decide() {  # APPROVED PREVIOUS SRC_CLONE
   [ -n "$line" ] || { refuse "no approval line"; return 0; }
   printf '%s\n' "$line" | grep -qxE '[0-9]+\.[0-9]+\.[0-9]+ [0-9a-f]{40}' || { refuse "malformed line"; return 0; }
   ver="${line% *}"; sha="${line#* }"
-  if grep -v '^#' "$2" 2>/dev/null | grep -qxF -- "$line"; then refuse "line not new in this push"; return 0; fi
+  [ "$(times "$line" "$1")" -gt "$(times "$line" "$2")" ] || { refuse "line not new in this push"; return 0; }
   npm_live "$ver" || { refuse "version $ver is not live on npm"; return 0; }
   sha_on_main "$sha" "$3" || { refuse "sha is not an ancestor of or equal to source origin/main"; return 0; }
   echo "build=yes"; echo "ver=$ver"; echo "sha=$sha"
@@ -74,6 +77,8 @@ selftest() {
   row "an unknown version builds nothing" "build=no" "$t/unk.txt" "$t/empty"
   mk same.txt "1.2.3 $sha1"
   row "an unchanged last line builds nothing" "build=no" "$t/same.txt" "$t/same.txt"
+  mk again.txt "$(printf '1.2.3 %s\n1.2.3 %s' "$sha1" "$sha1")"
+  row "the same line added once more builds" "build=yes" "$t/again.txt" "$t/same.txt"
   mk orph.txt "1.2.3 $orphan"
   row "a sha off main builds nothing" "build=no" "$t/orph.txt" "$t/empty"
   mk unknownsha.txt "1.2.3 0000000000000000000000000000000000000000"
