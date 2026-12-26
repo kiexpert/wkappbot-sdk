@@ -344,7 +344,7 @@ Execute in order when user sends `gg` or `gogo`. This is the project's recurring
    - `wkask.sh gpt "say: test" -Timeout 10` — must complete <10s else cdp open bug
    - `wkappbot taskkill /IM wkappbot-core.exe --dry-run` + `wkjobs.sh -Leaks`
    - Show ALL errors/warnings inline. Loop until 0 errors. 1-SECOND RULE: any CDP op >1s = BUG.
-0.5. **[CRITICAL] Enhanced Health Check**: `powershell -File scripts/gg-main-enhanced.ps1` (detects 8 issue categories). exit=2 → Opus emergency fix. exit=1 → log Pending, continue.
+0.5. **[CRITICAL] Health Check**: `bash scripts/gg-main.sh`. Critical red flags → Opus emergency fix; warnings → log Pending, continue.
 0.75. **[RELEASE QA] Product Smoke Test Matrix**: Execute full release QA checklist for SDK/WKAppBot/Reflex. SDK macOS: gh workflow run macos-test.yml --repo kiexpert/wkappbot-sdk. WKAppBot Windows: wkappbot ask gpt "say: test" + wkask gpt "say: test". Reflex Windows: wkappbot eye tick + wkappbot-code doctor. Update docs/qa-release-2026-10.md with run IDs and PASS/FAIL status.
 1. wkappbot skill read on-load
 2. wkappbot skill news  -- check recently updated skills before triage (context for what changed)
@@ -406,7 +406,7 @@ wkappbot skill read sdk-public-skill-index  # curated list of ~30 public skills 
 # NOTE: chrome-session-restore-position-fix skill is in Core repo -- register to HQ via skill contribute before adding here
 
 ## Gotchas
-- **CRITICAL: Zombie process accumulation under system lag** -- System lag → Eye IPC slow → suggest/ask commands hang → child wkappbot-core processes spawn but never exit → exponential accumulation overnight → system crash by morning. Mitigation: `powershell -File bin/zombie-watchdog.ps1 -MaxAge 45` runs continuously, killing processes older than 45s with no output. Root cause: Eye IPC timeout in suggest/ask flow needs timeout wrapper. Workaround: manually run `Get-Process wkappbot-core | Stop-Process -Force` to emergency-clean stale processes.
+- **CRITICAL: Zombie process accumulation under system lag** -- System lag → Eye IPC slow → suggest/ask commands hang → child wkappbot-core processes spawn but never exit → exponential accumulation overnight → system crash by morning. Mitigation: `wkappbot taskkill /IM wkappbot-core.exe --dry-run` lists the candidates; remove only the stale ones through `wkappbot taskkill`. Root cause: Eye IPC timeout in suggest/ask flow needs timeout wrapper.
 - `suggest list` crashes with JsonException if a delta-comment wrote raw JSON into a string field. Workaround: `python3 -c "import json; [print(l[:80]) for l in open('suggestions.jsonl') if json.loads(l)]"` to read valid lines.
 - `wkappbot suggest` silently drops submit when PENDING CO-RESOLVE banner shows. Use `wkappbot-core.exe suggest "..."` to bypass.
 - `skill audit` shows FILE MISSING for `csharp/src/WKAppBot.*` paths ??expected in SDK repo (files live in the WKAppBot core repo). Not broken.
@@ -464,11 +464,6 @@ wkappbot skill read wkfind-caller-hwnd-validation-3tier-pattern  # Task: ancesto
 wkappbot skill read harness-edit-write-skill-bypass  # Usage: when study-lock blocks and how to satisfy it
 wkappbot skill read wkappbot-build-verify-workflow  # Impl: publish process, hot-swap deployment
 wkappbot skill read wkharness-guards  # Task: guard reference when unblocking edits
-
-## harness:skill scripts/gg-main-enhanced.ps1
-wkappbot skill read sdk-gg-main-automation  # Usage: gg health check automation workflow
-wkappbot skill read wkharness-guards        # Impl: process kill protection rules
-wkappbot skill read wktool-pattern          # Task: taskkill routing for zombie cleanup
 
 ## harness:skill scripts/build-skill-page.py
 wkappbot skill read sdk-skill-browser-pipeline  # Usage: skill browser build process
