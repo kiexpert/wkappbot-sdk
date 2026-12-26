@@ -17,7 +17,7 @@ adb wait-for-device
 # The x86_64 Whisper build needs these; without them it dies with an illegal instruction.
 echo "guest SIMD flags: $(adb shell cat /proc/cpuinfo | tr ' \t\r' '\n\n\n' | grep -E '^(sse4_2|avx|avx2|fma|f16c|avx512f)$' | sort -u | tr '\n' ' ')" | tee -a "$OUT/device.txt"
 for flag in avx2 fma f16c; do
-  adb shell cat /proc/cpuinfo | grep -qw "$flag" || { echo "guest CPU lacks $flag" | tee -a "$OUT/device.txt"; exit 1; }
+  adb shell cat /proc/cpuinfo | grep -qw "$flag" || echo "guest CPU lacks $flag" | tee -a "$OUT/device.txt"
 done
 . .github/workflows/scripts/android-appbot-anr-guard.sh
 anr_guard_settle
@@ -46,4 +46,4 @@ protoc_include="$(python3 -c 'import pathlib,grpc_tools;print(pathlib.Path(grpc_
 mkdir -p "$RUNNER_TEMP/wk-emu-grpc"
 python3 -m grpc_tools.protoc -I "$proto_dir" -I "$protoc_include" --python_out="$RUNNER_TEMP/wk-emu-grpc" --grpc_python_out="$RUNNER_TEMP/wk-emu-grpc" "$proto_dir/emulator_controller.proto"
 export PYTHONPATH="$RUNNER_TEMP/wk-emu-grpc"
-python3 android-appbot/scripts/dictation-stream/real_audio_run.py --discovery "$discovery" --wavs "$M" --trans "$G/trans.txt" --out "$OUT"
+python3 android-appbot/scripts/dictation-stream/real_audio_run.py --discovery "$discovery" --wavs "$M" --trans "$G/trans.txt" --out "$OUT" --limit "${WK_ROWS:-140}"

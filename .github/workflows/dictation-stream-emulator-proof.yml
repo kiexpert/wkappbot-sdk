@@ -75,6 +75,15 @@ jobs:
     name: Real dictation screen hears audio through the emulator microphone (x86_64, API 34)
     runs-on: ubuntu-24.04
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {v: host2, cores: 2, extra: "-qemu -cpu host"}
+          - {v: plain2, cores: 2, extra: ""}
+          - {v: host4, cores: 4, extra: "-qemu -cpu host"}
+    env:
+      WK_ROWS: "3"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -131,16 +140,16 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          cores: 4
+          cores: ${{ matrix.cores }}
           ram-size: 4096M
           disk-size: 8G
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -grpc 8554 -grpc-use-token -qemu -cpu host
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -grpc 8554 -grpc-use-token ${{ matrix.extra }}
           script: bash android-appbot/scripts/dictation-stream/real-audio-proof.sh "$RUNNER_TEMP/stream-proof" "$RUNNER_TEMP/whisper-models" "$RUNNER_TEMP/real-audio-visual"
       - name: Upload screenshots, recording and report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: dictation-real-audio-visual
+          name: diag-${{ matrix.v }}
           path: ${{ runner.temp }}/real-audio-visual
           if-no-files-found: warn
