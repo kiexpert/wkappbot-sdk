@@ -163,7 +163,7 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         val READ_ONLY_TOOLS = setOf(
             "a11y_tree", "a11y_find", "a11y_snapshot", "a11y_windows", "a11y_window_tree", "a11y_inspect",
             "core_status", "core_check", "task_status", "ai_list", "ai_status", "ai_recv", "app_list", "app_settings_get",
-            "perm_status", "session_list", "session_read", "session_export", "ime_status", "saf_list", "saf_stat", "where",
+            "perm_status", "session_list", "session_read", "session_export", "ime_status", "saf_list", "saf_stat",
         )
 
         /** How to work this phone; the on-load briefing and the `where` tool both carry exactly these words. */
@@ -218,8 +218,10 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         fun completeSkillRead(argv: List<String>): String? =
             argv.getOrNull(2)?.takeIf { argv.size == 3 && argv[0] == "skill" && argv[1] in setOf("read", "show") && SKILL_ID.matches(it) }
 
+        /** Open before every lock: the skill reads that satisfy them, and `where` (orientation only, [Orientation]). */
         private fun isBootstrap(tool: String, argv: List<String>): Boolean =
-            tool == "wkappbot_cli" && argv.size >= 2 && argv[0] == "skill" && argv[1] in setOf("read", "show", "search", "list")
+            tool == Orientation.NAME ||
+                (tool == "wkappbot_cli" && argv.size >= 2 && argv[0] == "skill" && argv[1] in setOf("read", "show", "search", "list"))
 
         fun isReadOnly(tool: String, argv: List<String>): Boolean =
             tool in READ_ONLY_TOOLS || isBootstrap(tool, argv)

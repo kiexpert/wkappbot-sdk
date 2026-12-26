@@ -684,12 +684,11 @@ class McpServer : Service() {
         override fun toolList() = this@McpServer.toolList()
         override fun phoneFacts(): JSONObject {
             val svc = AppBotA11yService.instance
-            val open = svc?.allWindows().orEmpty().filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
-                .mapNotNull { it.root?.packageName?.toString() }.distinct()
             return JSONObject().put("model", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
                 .put("android", android.os.Build.VERSION.RELEASE).put("appVersion", serverVersion())
                 .put("distribution", if (Distribution.PLAY) "play" else "direct")
-                .put("accessibilityServiceBound", svc != null).put("openApps", JSONArray(open))
+                .put("accessibilityServiceBound", svc != null)
+                .put("appbotKeyboardActive", AppBotImeService.instance != null)
         }
         override fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?) =
             WindowCapture.activity.during { this@McpServer.callTool(name, args, ownerGitOAuth, callerKey, controlReturn) }

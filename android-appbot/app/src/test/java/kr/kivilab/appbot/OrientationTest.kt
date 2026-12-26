@@ -34,7 +34,7 @@ class OrientationTest {
         override fun coreBudget(request: String): String? = null
         override fun filesDir(): File = dir
         override fun phoneFacts() = JSONObject().put("model", "Pixel 6").put("accessibility", true)
-            .put("apps", JSONArray(listOf("com.android.settings")))
+            .put("appbotKeyboardActive", false)
     }
 
     private val registry = ClientRegistry(Store()).also { it.addWithToken(token, "test") }
@@ -67,7 +67,7 @@ class OrientationTest {
         assertFalse(result.toString(), result.getBoolean("isError"))
         val answer = JSONObject(result.getJSONArray("content").getJSONObject(0).getString("text"))
         assertEquals("Pixel 6", answer.getJSONObject("phone").getString("model"))
-        assertEquals("com.android.settings", answer.getJSONObject("phone").getJSONArray("apps").getString(0))
+        assertTrue(answer.getJSONObject("phone").getBoolean("accessibility"))
         assertEquals(McpActionGate.RULES, answer.getString("rules"))
         val next = answer.getJSONArray("next").toString()
         for (step in listOf("skill read on-load", "skill search", "a11y_windows", "a11y_tree", "app_list", "help"))
@@ -80,12 +80,30 @@ class OrientationTest {
         assertTrue(McpActionGate.BRIEFING.endsWith(McpActionGate.RULES))
     }
 
-    /** Release behaviour: `where` is read-only, not bootstrap, so it waits for the required reads like every other read. */
-    @Test fun aMandatorySkillListStillRefusesWhere() {
+    /** Release behaviour: `where` is what a lost agent calls first, so it answers with the gate closed; every other read stays refused. */
+    @Test fun whereAnswersWithTheGateClosedAndEveryOtherReadIsRefused() {
         registry.gate.listRequired = true
-        val result = where(sessions.open(SessionLog.ownerKey(token)))
-        assertTrue(result.getBoolean("isError"))
-        assertTrue(result.getJSONArray("content").getJSONObject(0).getString("text").startsWith("REFUSED[skills-lock]"))
+        val session = sessions.open(SessionLog.ownerKey(token))
+        val result = where(session)
+        assertFalse(result.toString(), result.getBoolean("isError"))
+        for (tool in McpActionGate.READ_ONLY_TOOLS) {
+            val refused = rpc("tools/call", JSONObject().put("name", tool).put("arguments", JSONObject()), session)
+            assertTrue(tool, refused.getBoolean("isError"))
+            assertTrue(tool, refused.getJSONArray("content").getJSONObject(0).getString("text").startsWith("REFUSED[skills-lock]"))
+        }
+        assertEquals(0, backend.ran)
+    }
+
+    @Test fun whereAnswersWithNoSessionToo() {
+        registry.gate.listRequired = true
+        assertFalse(where(null).getBoolean("isError"))
+    }
+
+    @Test fun whereNamesOnLoadAsTheNextCallAndExplainsTheGate() {
+        val answer = JSONObject(where(sessions.open(SessionLog.ownerKey(token))).getJSONArray("content").getJSONObject(0).getString("text"))
+        assertTrue(answer.getJSONArray("next").getString(0).contains("skill read on-load"))
+        assertTrue(answer.getString("gate").contains("REFUSED["))
+        assertTrue(answer.getJSONObject("toolFamilies").has("screen"))
     }
 
     @Test fun whereNeedsNoSkillSearchAndArmsNothing() {
