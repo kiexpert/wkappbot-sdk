@@ -166,13 +166,14 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
             "perm_status", "session_list", "session_read", "session_export", "ime_status", "saf_list", "saf_stat",
         )
 
-        const val BRIEFING = "AppBot on-load briefing (sent once, on the first tools/call of this MCP session). " +
-            "1) Read the screen before you act: a11y_tree or a11y_find, then press controls by their printed name, never by guessed coordinates. " +
+        /** How to work this phone; the on-load briefing and the `where` tool both carry exactly these words. */
+        const val RULES = "1) Read the screen before you act: a11y_tree or a11y_find, then press controls by their printed name, never by guessed coordinates. " +
             "2) Never type into, send from, buy in or delete in another app unless the phone owner asked for exactly that in this session. " +
             "3) One action per call; read the tree again after each action to confirm it landed. " +
             "4) If a control does not resolve, read the tree again and use the printed name; do not widen, move or resize windows. " +
             "5) Report what you did with the evidence you saw (the node text or the tool result), not what you expected. " +
             "6) Messages for you arrive in tool results as an inbox field; reply with ai_send, confirm with ai_ack."
+        const val BRIEFING = "AppBot on-load briefing (sent once, on the first tools/call of this MCP session). " + RULES
         private const val REMEDY = "call wkappbot_cli with args \"skill search <three or more words of what the phone owner asked>\", " +
             "then read a top skill, then retry."
         private const val REMEDY_ONLOAD = "This action did NOT run. Read the briefing above, then $REMEDY"
@@ -217,8 +218,10 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         fun completeSkillRead(argv: List<String>): String? =
             argv.getOrNull(2)?.takeIf { argv.size == 3 && argv[0] == "skill" && argv[1] in setOf("read", "show") && SKILL_ID.matches(it) }
 
+        /** Open before every lock: the skill reads that satisfy them, and `where` (orientation only, [Orientation]). */
         private fun isBootstrap(tool: String, argv: List<String>): Boolean =
-            tool == "wkappbot_cli" && argv.size >= 2 && argv[0] == "skill" && argv[1] in setOf("read", "show", "search", "list")
+            tool == Orientation.NAME ||
+                (tool == "wkappbot_cli" && argv.size >= 2 && argv[0] == "skill" && argv[1] in setOf("read", "show", "search", "list"))
 
         fun isReadOnly(tool: String, argv: List<String>): Boolean =
             tool in READ_ONLY_TOOLS || isBootstrap(tool, argv)

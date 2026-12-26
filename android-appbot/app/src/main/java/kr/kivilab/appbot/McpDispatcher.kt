@@ -132,7 +132,7 @@ internal class McpDispatcher(
             "ping" -> result(id, JSONObject())
             "tools/list" -> {
                 registry.recordActivity(token)
-                result(id, JSONObject().put("tools", backend.toolList().let { if (localHeader != null) LocalAiTools.addTools(it) else it })
+                result(id, JSONObject().put("tools", Orientation.addTool(backend.toolList()).let { if (localHeader != null) LocalAiTools.addTools(it) else it })
                     .put("_meta", JSONObject().put("wkappbot/parity", ParityTable.json()).put(ISOLATED_DIAGNOSTIC, true)))
             }
             "tools/call" -> toolsCall(id, req, token, ownerGitOAuth, publicBase, localHeader, verifiedSession, isolatedDiagnostic)
@@ -245,6 +245,7 @@ internal class McpDispatcher(
                 done ?: textResult(JSONObject().put("ok", true).put("task_id", task.id).put("status", "running")
                     .put("note", "still running: read it with task_status {task_id}, stop it with task_cancel").toString(), false)
             }
+            else if (name == Orientation.NAME) textResult(Orientation.answer(backend.phoneFacts()).toString(), false)
             else backend.callTool(name, args, ownerGitOAuth, ownerKey, controlReturn)
         flows.note("$ownerKey:${sessionKey.orEmpty()}", name, args, aim, r)
         // A projected argument or a budget-truncated response is not a complete
