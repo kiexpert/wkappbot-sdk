@@ -2418,11 +2418,23 @@ cli suggest list | grep -qF '1. [' || { echo "FAIL: suggest list does not show t
 adb shell cat /sdcard/Documents/wkappbot.hq/suggestions.jsonl | python3 -c 'import json,sys; r=[json.loads(l) for l in sys.stdin if l.strip()]; assert len(r)==1 and r[0]["from"]=="android" and r[0]["status"]=="pending" and r[0]["text"]=="cli proof: a phone suggestion", r'
 # A local emulator bearer does not have the paired owner Git OAuth context.
 GIT_STATUS="$(cli git status)"
-printf '%s' "$GIT_STATUS" | grep -qxF 'Git changes require owner opt-in and the paired fixed Device Bridge OAuth connection' || {
-  echo "FAIL: git status on an unpaired bearer did not report the owner connection requirement: $GIT_STATUS"
+printf '%s' "$GIT_STATUS" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and "state" in d and d["uncommitted_files"]==[] and d["unpushed_commits"]==[] and d["last_push"] is None, d' || {
+  echo "FAIL: git status on an unpaired bearer did not answer: $GIT_STATUS"
   exit 1
 }
-echo "PASS: git status routes to the phone owner Git handler and refuses the unpaired bearer"
+for args in "git log" "git branch" "git diff --stat"; do
+  # shellcheck disable=SC2086
+  OUT="$(cli $args)"
+  printf '%s' "$OUT" | grep -q 'github_no_matching_current_enrollment' || {
+    echo "FAIL: $args without enrollment did not name the missing sign-in: $OUT"; exit 1; }
+done
+for args in "git commit a.txt msg" "git push"; do
+  # shellcheck disable=SC2086
+  OUT="$(cli $args)"
+  printf '%s' "$OUT" | grep -qxF 'Git changes require owner opt-in and the paired fixed Device Bridge OAuth connection' || {
+    echo "FAIL: $args on an unpaired bearer did not report the owner connection requirement: $OUT"; exit 1; }
+done
+echo "PASS: git read verbs answer an unpaired bearer; write verbs stay refused"
 echo "PASS: wkappbot_cli help, file list|read|write|glob|grep, suggest and app list answer on the phone"
 # saf_read pages: a file bigger than one 256 KiB read comes back whole through offset/length (odd lengths hit the middle of Korean characters).
 python3 -c '
