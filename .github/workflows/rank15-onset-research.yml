@@ -5,12 +5,14 @@ on:
       - 'android-appbot/experiments/dictation-next/rank15-onset/**'
       - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/DeferredRecognitionQueue.kt'
       - '.github/workflows/rank15-onset-research.yml'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
   push:
     branches: [main]
     paths:
       - 'android-appbot/experiments/dictation-next/rank15-onset/**'
       - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/DeferredRecognitionQueue.kt'
       - '.github/workflows/rank15-onset-research.yml'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
   workflow_dispatch:
 permissions:
   contents: read
