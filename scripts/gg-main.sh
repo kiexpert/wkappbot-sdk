@@ -78,7 +78,9 @@ echo ""
 # ============================================================================
 echo "==[ B ] CDP / ASK QUALITY =="
 CDP_OUT=$(timeout 15 wkcdp-mon.sh 2>&1 || echo "WKCDP-TIMEOUT")
-if echo "$CDP_OUT" | grep -q "WKCDP-TIMEOUT"; then
+if ! command -v wkcdp-mon.sh >/dev/null 2>&1; then
+  echo "  [SKIP] wkcdp-mon.sh is not installed"
+elif echo "$CDP_OUT" | grep -q "WKCDP-TIMEOUT"; then
   note_warn "wkcdp-mon.sh timed out (>15s)" "wktool-pattern" "Check Eye IPC latency"
 else
   while IFS= read -r line; do
@@ -264,7 +266,9 @@ echo ""
 # ============================================================================
 echo "==[ D ] CDP LIVE MONITORING =="
 CDP_LIVE=$(timeout 20 wkcdp-mon.sh 2>/dev/null || echo "WKCDP-TIMEOUT")
-if echo "$CDP_LIVE" | grep -q "WKCDP-TIMEOUT"; then
+if ! command -v wkcdp-mon.sh >/dev/null 2>&1; then
+  echo "  [SKIP] wkcdp-mon.sh is not installed"
+elif echo "$CDP_LIVE" | grep -q "WKCDP-TIMEOUT"; then
   note_warn "wkcdp-mon timed out" "wkcdp-mon" "Restart Eye"
 else
   [[ "$CHROME_COUNT" =~ ^[0-9]+$ ]] && [ "$CHROME_COUNT" -gt 5 ] && echo "  Chrome multiplication active ($CHROME_COUNT)"
