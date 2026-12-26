@@ -145,5 +145,6 @@
   "speak",
   "task_cancel",
   "task_status",
+  "where",
   "wkappbot_cli"
 ]

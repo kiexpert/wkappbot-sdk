@@ -17,6 +17,8 @@ internal interface McpBackend {
     fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject
     /** An OAuth caller with no pairing yet (observed only; the owner approves). */
     fun observeUnpaired(token: String, publicBase: String, toolCall: Boolean)
+    /** What is on the phone right now, for the `where` tool ([Orientation]); a host that is no phone has nothing to say. */
+    fun phoneFacts(): JSONObject = JSONObject()
     /** code_wait for [owner] (pairing + session, already checked by the dispatcher): the CodeRouting JSON ({ok, code|error, ...}). */
     fun codeWait(owner: String, service: String, timeoutMs: Long): JSONObject
     /** The signed core's output budget stage (null = no core). */
