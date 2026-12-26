@@ -3451,6 +3451,23 @@ done
 mcp_tool app_launch "{\"packageName\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["action"]=="background_service" and d["launchRequested"] is False and d["foregroundVerified"] is False,d' "self-target app_launch tried to open AppBot UI"
 [[ "$(top_focus_line)" == *com.android.settings* ]] || { echo "FAIL: AppBot self-target MCP call stole focus from Settings"; exit 1; }
 echo "PASS: self-target app_launch returned background service status and left Settings focused"
+# intent: ok means a new window was seen. Only Settings is opened; no uninstall intent is sent here.
+adb shell am force-stop com.android.settings
+adb shell input keyevent KEYCODE_HOME; sleep 2
+INTENT_OPEN="$(mcp_tool intent '{"action":"android.settings.SETTINGS"}')"
+echo "intent (Settings from home) -> $INTENT_OPEN"
+printf '%s' "$INTENT_OPEN" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["verified"] is True and d["window"], d' "intent that opened Settings was not reported verified"
+mcp_tool a11y_wait '{"text":"Connected devices","package":"com.android.settings","timeoutMs":20000}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"], d' "Settings home never appeared after the intent"
+sleep 3
+# the same screen is already in front, so no new window appears
+INTENT_SAME="$(mcp_tool intent '{"action":"android.settings.SETTINGS"}')"
+echo "intent (already in front) -> $INTENT_SAME"
+printf '%s' "$INTENT_SAME" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="activity_not_observed", d' "intent with no new window was not reported activity_not_observed"
+# nothing answers this action: Android throws, and the tool says so
+INTENT_NONE="$(mcp_tool intent '{"action":"kr.kivilab.appbot.qa.NO_SUCH_ACTION"}')"
+echo "intent (no activity) -> $INTENT_NONE"
+printf '%s' "$INTENT_NONE" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"].startswith("intent failed: No Activity found"), d' "intent no activity answers did not report the failure"
+echo "PASS: intent reports a verified window, activity_not_observed, and an unanswered action"
 adb shell am start -n "$PKG/$NS.MainActivity" >/dev/null
 sleep 1
 # speak (PC parity: speak): the engine may be missing on the emulator image, so the proof is that the tool never hangs and
