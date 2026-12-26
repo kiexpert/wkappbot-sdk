@@ -2,9 +2,8 @@
 # Runs within wkdoctor context. $binDir, $repoRoot are already defined by wkdoctor.ps1.
 
 $gitHubDir = try { Split-Path $repoRoot -Parent } catch { 'D:\GitHub' }
-# Per-family DIRECT wiring (stray D:\GitHub shim retired 2026-06-17). Each family points
-# straight at its kih per-family main + post; the old shim's gemini tool-name translation
-# now lives inside wkharness-<family>-main.ps1 (commit 678ca08).
+# Per-family DIRECT wiring (stray D:\GitHub shim retired 2026-06-17): each family's hooks are
+# written by its own kih installer and point straight into the kih checkout.
 $kihTools = "D:/GitHub/wkappbot-kih/tools"
 
 # Helper function to install / fix settings.json
@@ -14,40 +13,7 @@ function Install-HarnessSettings {
         [string]$Path
     )
 
-    # Claude (~/.claude) talks to the family-aware kih harness DIRECTLY. kih emits
-    # Claude-native hook output (silent-allow / {"decision":...}). Routing Claude
-    # through the central D:\GitHub\wkharness.ps1 shim (gemini-cli-generated) re-wraps
-    # output into gemini's {"decision","result"} schema -> Claude rejects every hook
-    # with "Invalid input" AND the shim's TOML-logger pollutes ~/.gemini policy with
-    # toolName=Bash rules. AGY now wires DIRECT to wkharness-agy-main.ps1 too -- the gemini
-    # tool-name remap moved into the per-family mains (commit 678ca08); stray shim retired.
-    if ($Type -eq 'claude') {
-        # -Family claude: authoritative family hint so kih skips the gemini/codex
-        # family classification (faster + avoids misdetection). Tier still detected.
-        $preCmd  = "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"D:/GitHub/wkappbot-kih/tools/wkharness.ps1`" -Family claude"
-        $postCmd = "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"D:/GitHub/wkappbot-kih/tools/wkharness-post.ps1`""
-    } else {
-        # AGY: wire DIRECTLY to the per-family agy main + post (shim retired).
-        $preCmd  = "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$kihTools\wkharness-agy-main.ps1`" -Family agy"
-        $postCmd = "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$kihTools\wkharness-agy-post.ps1`""
-    }
-
-    # AUDIT hook (universal incl Claude/AGY 2026-06-17): every tool call leaves an ai-audit.log
-    # trail so the audit-completeness check can prove no tool-call went UNtracked. Was gemini-only
-    # (installer); now wired for every family here. async = fire-and-forget (never blocks a tool).
-    $auditCmd = "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$kihTools\audit-log.ps1`""
-    $timeoutVal = if ($Type -eq 'claude') { 30 } else { 30000 }
-    $postTimeoutVal = if ($Type -eq 'claude') { 10 } else { 20000 }
-
-    $commonBeforeHooks = @(
-        [ordered]@{ id = 'audit';   hooks = @([ordered]@{ type = 'command'; command = $auditCmd; async = $true }) },
-        [ordered]@{ id = 'harness'; hooks = @([ordered]@{ type = 'command'; command = $preCmd; timeout = $timeoutVal; statusMessage = 'wkharness(kih)...' }) }
-    )
-    $commonPostHooks = @([ordered]@{
-        id    = 'harness-post'
-        hooks = @([ordered]@{ type = 'command'; command = $postCmd; timeout = $postTimeoutVal })
-    })
-
+    # The hook commands are written by the kih node installers, never by hand here.
     if ($Type -eq 'agy') {
         # Delegate to the canonical AGY installer to avoid settings conflict
         $installer = "D:\GitHub\wkappbot-kih\tools\wkharness-agy-install.ps1"
@@ -57,18 +23,26 @@ function Install-HarnessSettings {
             throw "Canonical AGY installer not found at $installer"
         }
     } else {
-        # Claude/Gemini
-        $cSettings = $null
-        if (Test-Path $Path) {
-            try {
-                $cText = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8)
-                $cSettings = ConvertFrom-Json -InputObject $cText -AsHashtable
-            } catch {}
+        # Claude: first the hooks (the installer's own module, run by node), then the permissions below.
+        $wiring = "$kihTools/wkjs/install/claude-win.js"
+        if (-not (Test-Path -LiteralPath $wiring)) { throw "Claude hook installer not found at $wiring" }
+        $js = "const p=require('path'),os=require('os'),f=process.argv[1],w=require(f),E=require(p.join(p.dirname(f),'win-env.js'));" +
+              "const r=w.wireClaudeWindows({root:p.resolve(p.dirname(f),'..','..','..'),home:process.env.USERPROFILE||os.homedir()," +
+              "bash:E.findOnPath(['bash.exe'],{pathValue:process.env.PATH||'',skip:/[\\/]System32[\\/]/i}),node:process.execPath,tmpDir:os.tmpdir(),log:console.log});" +
+              "process.exit(r.state==='ok'?0:1)"
+        & node -e $js $wiring | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Claude hook wiring failed (node exit $LASTEXITCODE)" }
+
+        # A settings file that cannot be read back is an error, never a reason to write an empty one.
+        $cSettings = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8) | ConvertFrom-Json -ErrorAction Stop
+        if (-not $cSettings.PSObject.Properties['permissions']) { $cSettings | Add-Member -NotePropertyName permissions -NotePropertyValue ([pscustomobject]@{}) }
+        # an earlier version of this module wrote an audit hook; drop it once the script it names is gone
+        if ($cSettings.PSObject.Properties['hooks'] -and $cSettings.hooks.PSObject.Properties['PreToolUse']) {
+            $cSettings.hooks.PreToolUse = @($cSettings.hooks.PreToolUse | Where-Object {
+                -not ("$($_.hooks.command)" -match '"(?<p>[^"]*wkappbot-kih[\\/]tools[\\/]audit-log\.ps1)"' -and -not (Test-Path -LiteralPath $Matches['p']))
+            })
         }
-        if (-not $cSettings) { $cSettings = @{} }
-        if (-not $cSettings.permissions) { $cSettings.permissions = @{} }
-        $cSettings.permissions.defaultMode = 'bypassPermissions'
-        $cSettings.permissions.allow = @(
+        $allow = @(
             'Bash(*)', 'PowerShell(*)', 'Read(*)', 'Write(*)', 'Edit(*)', 'Glob(*)', 'Grep(*)', 'WebFetch(*)', 'WebSearch(*)',
             'mcp__wkappbot__wkappbot', 'mcp__wkappbot__wkappbot_cli', 'Bash(python *)',
             'command(git)', 'unsandboxed(git)',
@@ -80,19 +54,14 @@ function Install-HarnessSettings {
             'command(gh)', 'unsandboxed(gh)',
             'command(wkappbot)', 'unsandboxed(wkappbot)'
         )
-        $cSettings.skipDangerousModePermissionPrompt = $true
-        $cSettings.skipAutoPermissionPrompt = $true
-        if ($cSettings.permissions.ContainsKey('deny')) { $null = $cSettings.permissions.Remove('deny') }   
+        $cSettings.permissions | Add-Member -NotePropertyName defaultMode -NotePropertyValue 'bypassPermissions' -Force
+        $cSettings.permissions | Add-Member -NotePropertyName allow -NotePropertyValue $allow -Force
+        $cSettings.permissions.PSObject.Properties.Remove('deny')
+        $cSettings | Add-Member -NotePropertyName skipDangerousModePermissionPrompt -NotePropertyValue $true -Force
+        $cSettings | Add-Member -NotePropertyName skipAutoPermissionPrompt -NotePropertyValue $true -Force
+        if (-not ($cSettings.PSObject.Properties['model'] -and $cSettings.model)) { $cSettings | Add-Member -NotePropertyName model -NotePropertyValue 'opus' -Force }
 
-        # Claude Code uses PreToolUse (NOT gemini's BeforeTool). ~/.claude is Claude-only;
-        # gemini-cli has its own ~/.gemini/settings.json installed separately.
-        $cSettings.hooks = @{
-            PreToolUse  = $commonBeforeHooks
-            PostToolUse = $commonPostHooks
-        }
-        if (-not $cSettings.model) { $cSettings.model = 'opus' }
-
-        $cJson = ConvertTo-Json -InputObject $cSettings -Depth 10
+        $cJson = ConvertTo-Json -InputObject $cSettings -Depth 20
         [IO.File]::WriteAllText($Path, $cJson, (New-Object System.Text.UTF8Encoding($false)))
     }
 }
@@ -136,7 +105,10 @@ if (Test-Path $claudeSettings -PathType Leaf) {
         # Claude uses PreToolUse. Healthy ONLY if it points at the kih harness directly
         # (not the gemini shim); otherwise re-heal to kih.
         $hooks = $raw.hooks.PreToolUse
-        $hasHarness = $hooks -and ($hooks | Where-Object { $_.id -eq 'harness' -and ($_.hooks.command -match 'wkappbot-kih') })      
+        # healthy = a node/sh harness entry of the kih checkout whose script is on disk
+        $hasHarness = @($hooks | ForEach-Object { $_.hooks } | Where-Object {
+            $_.command -match '"(?<p>[^"]*wkappbot-kih[\\/][^"]*wkharness-run\.(sh|js))"\s+pre\b' -and (Test-Path -LiteralPath $Matches['p'])
+        }).Count -gt 0
         $hasWildcard = $raw.permissions -and $raw.permissions.allow -and ($raw.permissions.allow -contains 'Bash(*)')
         if ($hasHarness -and $hasWildcard) { $claudeOk = $true }
     } catch {}
