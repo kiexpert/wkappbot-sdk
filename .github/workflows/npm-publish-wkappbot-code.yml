@@ -183,7 +183,12 @@ jobs:
       # version). They are built from the same target checkout by scripts/make-core-pkgs.mjs (needs xz), scanned,
       # packed, and shipped in the SAME artifact under core/, so QA installs exactly these bytes and publish pushes
       # them BEFORE the CLI. A package that declares none (0.3.x, 1.0.0) skips this step. Any gap fails closed.
+      # For a version that is about to be published (NEW is not "false"), the pins, the release the binaries came from
+      # and the linux-x64 binary itself must name one version (scripts/npm-core-registry-check.sh --versions), and a
+      # package with no pins is refused. An already published version ships no core from this run: a warning only.
       - name: Build the four core packages (when the packed package declares them)
+        env:
+          NEW: ${{ steps.meta.outputs.new }}
         run: |
           set -eu
           cd "$PKGDIR"
@@ -192,7 +197,10 @@ jobs:
             const v=[...new Set(Object.entries(o).filter(([k])=>k.startsWith("wkappbot-core-")).map(([,x])=>x))];
             if(v.length>1){console.error("core optionalDependencies disagree: "+v.join(","));process.exit(3)}
             process.stdout.write(v[0]||"")')"
-          if [ -z "$CV" ]; then echo "package declares no wkappbot-core-* optionalDependencies: no core packages to build"; exit 0; fi
+          if [ -z "$CV" ]; then
+            [ "$NEW" = false ] || { echo "CORE VERSION REFUSE: a new version with no wkappbot-core-* pins: nothing shipped"; exit 1; }
+            echo "package declares no wkappbot-core-* optionalDependencies: no core packages to build"; exit 0
+          fi
           CV="${CV#[^0-9]}"; echo "core version $CV"
           [ -f scripts/make-core-pkgs.mjs ] || { echo "package declares core packages but scripts/make-core-pkgs.mjs is missing: nothing shipped"; exit 1; }
           command -v xz >/dev/null || sudo apt-get install -y xz-utils >/dev/null
@@ -201,10 +209,17 @@ jobs:
           # gives "sha256 mismatch" (run 48814038710, v7.13.20-sdk published mid-run). Retry the whole build up to 3 times.
           for i in 1 2 3; do
             rm -rf "$out"; mkdir -p "$out"
-            if node scripts/make-core-pkgs.mjs "$out" --core-version "$CV"; then break; fi
+            if node scripts/make-core-pkgs.mjs "$out" --core-version "$CV" > "$RUNNER_TEMP/make-core.log"; then cat "$RUNNER_TEMP/make-core.log"; break; fi
+            cat "$RUNNER_TEMP/make-core.log"
             [ "$i" = 3 ] && { echo "make-core-pkgs failed 3 times"; exit 1; }
             echo "make-core-pkgs failed (try $i): retrying in 60 s"; sleep 60
           done
+          # make-core-pkgs prints the release it downloaded from; the binary checked is the one inside the linux package.
+          tag="$(sed -n 's/^make-core-pkgs: release tag //p' "$RUNNER_TEMP/make-core.log" | tail -1)"
+          if ! bash "$GITHUB_WORKSPACE/scripts/npm-core-registry-check.sh" --versions "$PKGDIR/package.json" "$tag" "$out/wkappbot-core-linux-x64/core/wkappbot-linux-x64.xz"; then
+            [ "$NEW" = false ] || exit 1
+            echo "::warning::$PKG@$VER is already published; its core pins no longer match the newest release"
+          fi
           mkdir -p "$RUNNER_TEMP/tgzout/core" "$RUNNER_TEMP/core-scan"
           for plat in linux-x64 darwin-arm64 darwin-x64 win32-x64; do
             d="$out/wkappbot-core-$plat"
