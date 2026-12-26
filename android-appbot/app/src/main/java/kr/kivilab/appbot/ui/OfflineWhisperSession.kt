@@ -25,6 +25,22 @@ internal class OfflineWhisperSession private constructor(private var handle: Lon
         return OfflineDictationPipeline.Observation.Endpoint(text, OfflineDictationResults.Evidence.CONFIRMED_REVIEW)
     }
 
+    /** Genuine audio-backed prefix hypothesis. Never returns final evidence.
+     * Deadline affects this decode only, not the authorized session or final endpoint. */
+    @Synchronized
+    fun decodeLivePrefix(frame: ShortArray, count: Int): String? {
+        if (count !in 1..minOf(frame.size, 288_000)) return null
+        val ptr = synchronized(stopLock) { if (stopped) 0L else handle }
+        if (ptr == 0L) return null
+        val utf8 = WhisperPcmBridge.decodeLivePrefix(ptr, frame, count, 500) ?: return null
+        val text = try { utf8.decodeToString(throwOnInvalidSequence = true).trim() }
+            catch (_: CharacterCodingException) { return null }
+            finally { utf8.fill(0) }
+        return synchronized(stopLock) {
+            text.takeIf { !stopped && it.isNotBlank() && it.length <= 1600 }
+        }
+    }
+
     /** Advisory lexical probe; uses the same ASR settings, never activates retry.
      * Whole supplied VAD span only: lexical probabilities have no time alignment. */
     internal data class LexicalProbe(val reviewText: String, val evidence: RetryDecoderEvidence?)

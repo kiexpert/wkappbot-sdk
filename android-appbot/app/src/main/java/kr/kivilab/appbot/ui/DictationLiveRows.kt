@@ -29,7 +29,8 @@ internal object DictationLiveRows {
         working: DictationWorkerTiming.Stage?): List<RunningStage> = buildList {
         if (captureObserved || decoder?.stage == DictationLiveProgress.Stage.COLLECTING) add(RunningStage.COLLECTING)
         when (working) {
-            DictationWorkerTiming.Stage.PLAIN_ASR, DictationWorkerTiming.Stage.LEXICAL_ASR -> add(RunningStage.RECOGNIZING)
+            DictationWorkerTiming.Stage.PLAIN_ASR, DictationWorkerTiming.Stage.LEXICAL_ASR,
+            DictationWorkerTiming.Stage.LIVE_PREVIEW -> add(RunningStage.RECOGNIZING)
             DictationWorkerTiming.Stage.ACOUSTIC_HINT -> add(RunningStage.ACOUSTIC_REVIEW)
             // Fast per-frame VAD and archive timing are diagnostic-only; avoid
             // flickering existing row status labels.

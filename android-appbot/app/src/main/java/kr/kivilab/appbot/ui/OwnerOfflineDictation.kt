@@ -34,7 +34,7 @@ internal class OwnerOfflineDictation private constructor() {
 
     fun liveSnapshot(): DictationLiveRows.Snapshot? {
         if (stopping.get()) return null
-        val rows = listOfNotNull(currentPreview()?.let { DictationLiveRows.Row(null, it) })
+        val rows = listOfNotNull(currentPreview()?.let { DictationLiveRows.Row(null, it, sourceState = DictationLiveRows.SourceState.ACTIVE) })
         val progress = liveProgress.get()?.takeIf { it.first.isAuthorized() }?.second
         val graph = activeGraph.get()
         val capture = graph?.captureLiveProgress()
@@ -142,7 +142,13 @@ internal class OwnerOfflineDictation private constructor() {
                             }, retainLeadingAudio = true,
                                 onWeakCandidate = { if (graph.routeForPresentation() != null) review?.noteAcousticCandidate() },
                                 onProgress = { progress -> run.liveProgress.set(
-                                    graph.routeForPresentation()?.let { current -> progress?.let { current to it } }) }), canary,
+                                    graph.routeForPresentation()?.let { current -> progress?.let { current to it } }) },
+                                livePreview = LiveWordPreviewCadence(
+                                    decode = { pcm, count ->
+                                        measure(DictationWorkerTiming.Stage.LIVE_PREVIEW, count) { decoder.decodeLivePrefix(pcm, count) }
+                                    },
+                                    canAttempt = { permitted() && graph.canPreviewNow() },
+                                )), canary,
                             asynchronousCapture = true,
                             onBacklog = { DictationBacklog.level = it },
                             onCaptureEnded = { run.requestStop() },
