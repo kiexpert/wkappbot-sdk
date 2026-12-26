@@ -1281,7 +1281,7 @@ jobs:
         with:
           sparse-checkout: |
             README.md
-            scripts/win-python-store-stub.ps1
+            scripts/win-python-store-stub.mjs
           sparse-checkout-cone-mode: false
       - name: Check out the harness ref under test
         if: matrix.py != 'live' && env.LEG_OFF != '1'
@@ -1307,10 +1307,17 @@ jobs:
           for i in $(seq 1 40); do curl -fsS -o /dev/null http://127.0.0.1:18765/version.json 2>/dev/null && break; sleep 0.5; done
           curl -fsS -o /dev/null http://127.0.0.1:18765/version.json || { echo "FAIL the local package server does not answer"; exit 1; }
           echo "package served: sha256 ${SHA:0:12}"
+      - name: Failing control, the stub check must fail while a real python is reachable (py=stub)
+        if: matrix.py == 'stub' && env.LEG_OFF != '1'
+        shell: cmd
+        run: |
+          node scripts/win-python-store-stub.mjs --check && (echo CONTROL FAIL: the check passed with a real python& exit /b 1)
+          echo CONTROL OK: the check failed before the python was hidden
+          exit /b 0
       - name: Store python stub first on PATH, real python hidden (py=stub)
         if: matrix.py == 'stub' && env.LEG_OFF != '1'
-        shell: powershell
-        run: '& scripts/win-python-store-stub.ps1'
+        shell: cmd   # not bash: Git Bash's own PATH folders would land in the job PATH the script writes
+        run: node scripts/win-python-store-stub.mjs
       - name: Fresh HOME, no node or npm on PATH, README line extracted
         if: env.LEG_OFF != '1'
         run: |
@@ -1359,7 +1366,7 @@ jobs:
         if: always() && matrix.py == 'stub' && env.LEG_OFF != '1'
         run: |
           set +e
-          fresh="$(powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('PATH','Machine')+';'+[Environment]::GetEnvironmentVariable('PATH','User')")"
+          fresh="$(node scripts/win-python-store-stub.mjs --fresh-path | tr -d '\r')"
           np=""; IFS=:; for d in $(cygpath -p "$fresh"); do
             { [ -e "$d/node" ] || [ -e "$d/node.exe" ] || [ -e "$d/npm" ] || [ -e "$d/npm.cmd" ]; } && continue
             np="$np${np:+:}$d"; done; unset IFS
