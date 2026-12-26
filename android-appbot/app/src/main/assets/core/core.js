@@ -107,6 +107,7 @@ var CORE_CLI_VERBS = [
   "portal <url>",
   "file list [dir] | read <path> | write <path> <text> | glob <pattern> | grep <regex> <file-or-dir>   [--label name, default documents]",
   "suggest <text> | suggest list   (pending suggestions in documents/wkappbot.hq/suggestions.jsonl)",
+  "exec python3 -c <code> | exec node -e <code> | exec python3|node <script>   (run by the app, 30 s limit; python3 and node: arm64 builds)",
   "git <verb>   (owner Git and Actions are answered by the app; see their usage with `git`)",
   "skill search <words> | read <id> [--keep FRAGMENT] | list [app]   (answered by the gateway)",
   "reflex <words>   (reflex lookup over skill steps; answered by the gateway)",
