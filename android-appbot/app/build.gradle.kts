@@ -302,3 +302,20 @@ if (providers.gradleProperty("wkDictationLocalGitProof").orNull == "true") {
     else "kr.kivilab.appbot.DictationLocalGitInstrumentation"
     android.sourceSets.getByName("androidTest").java.srcDir(rootProject.projectDir.resolve("../android-git-proof/dictation-android-proof"))
 }
+
+
+// Explicit disposable selected-local-file proof only; no release or default runner changes.
+if (providers.gradleProperty("wkSelectedAudioReplayProof").orNull == "true") {
+    check(System.getenv("WK_ANDROID_CORE_GUARD_PROOF") != "1" &&
+        providers.gradleProperty("wkGitHubLoginGuardProof").orNull != "true" &&
+        providers.gradleProperty("wkDictationLocalGitProof").orNull != "true" &&
+        !ownerGitRelease && offlineDictationDir == null) { "Select only the selected-local-audio proof" }
+    val proofLibs = file(checkNotNull(providers.gradleProperty("wkSelectedAudioReplayJniDir").orNull))
+    val lib = proofLibs.resolve("x86_64/libwk_dictation_whisper.so")
+    val expected = checkNotNull(providers.gradleProperty("wkSelectedAudioReplayJniSha256").orNull)
+    check(expected.matches(Regex("[a-f0-9]{64}")) && lib.isFile)
+    check(MessageDigest.getInstance("SHA-256").digest(lib.readBytes()).joinToString("") { "%02x".format(it.toInt() and 0xff) } == expected)
+    android.sourceSets.getByName("debug").jniLibs.srcDir(proofLibs)
+    android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.SelectedAudioReplayInstrumentation"
+    android.sourceSets.getByName("androidTest").java.srcDir(rootProject.projectDir.resolve("../android-git-proof/selected-audio-replay-android-proof"))
+}

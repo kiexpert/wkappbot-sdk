@@ -1,0 +1,147 @@
+name: selected-local-audio-emulator
+# Generated speech only. No phone, personal data, credentials, or release artifacts.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/selected-local-audio-emulator.yml'
+      - '.github/workflows/scripts/selected-local-audio-emulator-ci.sh'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
+      - 'android-appbot/*.gradle.kts'
+      - 'android-appbot/gradle.properties'
+      - 'android-appbot/app/build.gradle.kts'
+      - 'android-appbot/app/src/debug/**'
+      - 'android-appbot/app/src/main/AndroidManifest.xml'
+      - 'android-appbot/app/src/main/cpp/dictation/**'
+      - 'android-appbot/app/src/offlineDictation/assets/dictation-notices/**'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/Dictation*.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/Offline*.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/Whisper*.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/WhisperPcmBridge.java'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/DeferredReviewCanary.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/ExplicitWhisperWindow.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/LocalPcmCapture.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/LocalCaptionPreview.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/DeferredRecognitionQueue.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/AsyncDictationPump.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/CompactAcousticDisplayCodec.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/AppBotImeService.kt'
+      - 'android-appbot/app/src/main/res/xml/appbot_*'
+      - 'android-appbot/runtimes/**'
+      - 'android-local-runner/prepare-harness.py'
+      - 'android-local-runner/shared/**'
+      - 'android-appbot/experiments/dictation-next/selected-local-audio-emulator/**'
+      - 'android-git-proof/selected-audio-replay-android-proof/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/selected-local-audio-emulator.yml'
+      - '.github/workflows/scripts/selected-local-audio-emulator-ci.sh'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
+      - 'android-appbot/*.gradle.kts'
+      - 'android-appbot/gradle.properties'
+      - 'android-appbot/app/build.gradle.kts'
+      - 'android-appbot/app/src/debug/**'
+      - 'android-appbot/app/src/main/AndroidManifest.xml'
+      - 'android-appbot/app/src/main/cpp/dictation/**'
+      - 'android-appbot/app/src/offlineDictation/assets/dictation-notices/**'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/Dictation*.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/Offline*.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/Whisper*.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/WhisperPcmBridge.java'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/DeferredReviewCanary.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/ExplicitWhisperWindow.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/LocalPcmCapture.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/LocalCaptionPreview.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/DeferredRecognitionQueue.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/AsyncDictationPump.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/CompactAcousticDisplayCodec.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/AppBotImeService.kt'
+      - 'android-appbot/app/src/main/res/xml/appbot_*'
+      - 'android-appbot/runtimes/**'
+      - 'android-local-runner/prepare-harness.py'
+      - 'android-local-runner/shared/**'
+      - 'android-appbot/experiments/dictation-next/selected-local-audio-emulator/**'
+      - 'android-git-proof/selected-audio-replay-android-proof/**'
+permissions:
+  contents: read
+jobs:
+  selected-local-audio:
+    name: Selected local audio DocumentsUI + offline decode proof (API 34)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Fetch pinned reviewed sources and model on host
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/selected-replay"
+          mkdir -p "$root"
+          curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --retry 3 --max-time 180 \
+            https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.6 -o "$root/whisper.tar.gz"
+          echo "7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445  $root/whisper.tar.gz" | sha256sum --check
+          curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --retry 3 --max-time 300 \
+            https://huggingface.co/ggerganov/whisper.cpp/resolve/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-small-q5_1.bin -o "$root/asr.model"
+          [[ "$(stat -c %s "$root/asr.model")" == "190085487" ]]
+          echo "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb  $root/asr.model" | sha256sum --check
+      - name: Build conservative x86_64 native library
+        id: native
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/selected-replay"
+          ndk="$ANDROID_HOME/ndk/30.0.16248370"
+          if [[ ! -d "$ndk" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370"
+          fi
+          python3 -m venv "$root/tools"
+          "$root/tools/bin/python" -m pip install cmake==3.31.6 ninja==1.11.1.1
+          export PATH="$root/tools/bin:$PATH"
+          sha="$(bash android-appbot/experiments/dictation-next/selected-local-audio-emulator/build-x86_64.sh \
+            "$ndk" "$root/whisper.tar.gz" "$root/jni")"
+          [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Assemble dedicated disposable debug and test APKs
+        working-directory: android-appbot
+        env:
+          NATIVE_SHA: ${{ steps.native.outputs.sha }}
+        run: |
+          set -euo pipefail
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon \
+            -PwkSelectedAudioReplayProof=true \
+            "-PwkSelectedAudioReplayJniDir=$RUNNER_TEMP/selected-replay/jni" \
+            "-PwkSelectedAudioReplayJniSha256=$NATIVE_SHA"
+          unzip -p app/build/outputs/apk/debug/app-debug.apk lib/x86_64/libwk_dictation_whisper.so | sha256sum | grep -Fx "$NATIVE_SHA  -"
+      - name: Prepare disposable emulator and generated speech tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -hide_banner -filters 2>/dev/null | awk '$2=="flite"{found=1} END{exit !found}'
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          for attempt in 1 2 3; do
+            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "system-images;android-34;google_apis;x86_64"; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+      - name: Run actual named instrumentation and require terminal Android result
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash .github/workflows/scripts/selected-local-audio-emulator-ci.sh
