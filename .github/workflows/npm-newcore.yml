@@ -1,6 +1,7 @@
 # The npm package people install today, with the core of one release, on every OS. platform-release calls it before it
 # marks that release latest. No retry and no skip: a leg that cannot prove it (network included) is red.
 # It publishes nothing and needs no write permission.
+# (negative proof branch: this line only makes the push run)
 # On a push to claude/npm-newcore-* that changes this file it runs against today's latest release; on
 # claude/npm-newcore-neg-* it also alters the expected sum, so that run must end red (proof that the check refuses).
 name: npm-newcore
