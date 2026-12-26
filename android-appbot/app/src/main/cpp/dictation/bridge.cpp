@@ -4,6 +4,7 @@
 #include "fixed_scrubbed.h"
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -23,6 +24,16 @@ void quiet_engine() {
     std::call_once(quiet, [] { whisper_log_set(mute,nullptr); });
 }
 bool stopped(void *p) { return static_cast<Decoder *>(p)->stop.load(); }
+struct DecodeBudget {
+    Decoder *owner;
+    bool bounded;
+    std::chrono::steady_clock::time_point deadline;
+    static bool abort(void *opaque) {
+        auto &b = *static_cast<DecodeBudget *>(opaque);
+        return stopped(b.owner) ||
+            (b.bounded && std::chrono::steady_clock::now() >= b.deadline);
+    }
+};
 Decoder *decoder(jlong n) { return reinterpret_cast<Decoder *>(static_cast<intptr_t>(n)); }
 template<typename T> struct Scrubbed : std::vector<T> {
     explicit Scrubbed(size_t len) : std::vector<T>(len) {}
@@ -47,7 +58,7 @@ Java_kr_kivilab_appbot_ui_WhisperPcmBridge_open(JNIEnv *j, jclass, jstring path)
     } catch (...) { return 0; }
 }
 namespace {
-jbyteArray decode(JNIEnv *j, jlong h, jshortArray data, jint n, jfloatArray lexical) {
+jbyteArray decode(JNIEnv *j, jlong h, jshortArray data, jint n, jfloatArray lexical, jint preview_ms = 0) {
     // Opt-in buffer layout: first float = exact count, -1 unavailable; then lexical p.
     if (lexical) {
         if (j->GetArrayLength(lexical) != wk_dictation::kLexicalCapacity + 1) return nullptr;
@@ -58,6 +69,7 @@ jbyteArray decode(JNIEnv *j, jlong h, jshortArray data, jint n, jfloatArray lexi
     }
     auto *d=decoder(h);
     if (!d || !data || n<=0 || n>288000 || n>j->GetArrayLength(data) || stopped(d)) return nullptr;
+    DecodeBudget budget{d, preview_ms > 0, std::chrono::steady_clock::now() + std::chrono::milliseconds(preview_ms)};
     try {
         Scrubbed<jshort> input(n); Scrubbed<float> samples(n);
         j->GetShortArrayRegion(data,0,n,input.data());
@@ -66,20 +78,21 @@ jbyteArray decode(JNIEnv *j, jlong h, jshortArray data, jint n, jfloatArray lexi
         auto p=whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
         p.n_threads=std::clamp(static_cast<int>(std::thread::hardware_concurrency()),2,4); p.language="ko"; p.translate=false; p.no_context=true; p.no_timestamps=true;
         p.print_special=p.print_progress=p.print_realtime=p.print_timestamps=false;
-        p.abort_callback=stopped; p.abort_callback_user_data=d;
+        p.abort_callback=DecodeBudget::abort; p.abort_callback_user_data=&budget;
         // Encode only the utterance, not the whole 30 s window: one encoder frame per 320 samples, a 64-frame margin,
-        // rounded up to 64, at most the model's 1500. Measured on arm64: several times faster, same text.
-        p.audio_ctx=std::min(1500,(static_cast<int>(n)/320+64+63)/64*64);
+        // rounded up to 64, at most the model's 1500. Final decode keeps the existing margin.
+        // Preview only: omit extra context padding; result is provisional and may retract.
+        p.audio_ctx=std::min(1500,std::max(64,(static_cast<int>(n)/320+(preview_ms > 0 ? 0 : 64)+63)/64*64));
         auto state=std::unique_ptr<whisper_state,decltype(&whisper_free_state)>(
             whisper_init_state(d->model.get()),whisper_free_state);
-        if (!state || stopped(d) || whisper_full_with_state(d->model.get(),state.get(),p,samples.data(),n) || stopped(d)) return nullptr;
+        if (!state || DecodeBudget::abort(&budget) || whisper_full_with_state(d->model.get(),state.get(),p,samples.data(),n) || DecodeBudget::abort(&budget)) return nullptr;
         std::string text;
         for(int i=0;i<whisper_full_n_segments_from_state(state.get());++i) {
             const char *s=whisper_full_get_segment_text_from_state(state.get(),i);
             if (!s || std::strlen(s)>8192-text.size()) return nullptr;
             text+=s;
         }
-        if (text.empty() || stopped(d)) return nullptr;
+        if (text.empty() || DecodeBudget::abort(&budget)) return nullptr;
         auto out=j->NewByteArray(static_cast<jsize>(text.size()));
         if (!out) return nullptr;
         j->SetByteArrayRegion(out,0,static_cast<jsize>(text.size()),reinterpret_cast<const jbyte *>(text.data()));
@@ -101,6 +114,11 @@ jbyteArray decode(JNIEnv *j, jlong h, jshortArray data, jint n, jfloatArray lexi
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_kr_kivilab_appbot_ui_WhisperPcmBridge_decode(JNIEnv *j, jclass, jlong h, jshortArray data, jint n) {
     return decode(j,h,data,n,nullptr);
+}
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_kr_kivilab_appbot_ui_WhisperPcmBridge_decodeLivePrefix(JNIEnv *j, jclass, jlong h, jshortArray data, jint n, jint budget_ms) {
+    if (budget_ms <= 0 || budget_ms > 1000) return nullptr;
+    return decode(j,h,data,n,nullptr,budget_ms);
 }
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_kr_kivilab_appbot_ui_WhisperPcmBridge_decodeWithLexicalProbabilities(JNIEnv *j, jclass, jlong h, jshortArray data, jint n, jfloatArray lexical) {

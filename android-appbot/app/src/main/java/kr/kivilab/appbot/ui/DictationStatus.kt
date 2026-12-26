@@ -42,7 +42,7 @@ internal object DictationStatus {
             .put("total_wall_us", c.totalWallUs)
         return JSONObject().put("plain_asr", counter(timing.plainAsr))
             .put("lexical_asr", counter(timing.lexicalAsr)).put("acoustic_hint", counter(timing.acousticHint))
-            .put("vad", counter(timing.vad)).put("archive", counter(timing.archive))
+            .put("vad", counter(timing.vad)).put("archive", counter(timing.archive)).put("live_preview", counter(timing.livePreview))
     }
 
     internal fun result(route: Route, available: Boolean, phase: DictationForegroundGate.Phase,

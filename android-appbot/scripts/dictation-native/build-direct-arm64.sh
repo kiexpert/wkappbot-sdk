@@ -35,7 +35,7 @@ lib="$w/build-$kind/libwk_dictation_whisper.so"
 header="$(LC_ALL=C readelf -h "$lib")"; grep -q 'Machine:.*AArch64' <<< "$header"
 LC_ALL=C readelf -lW "$lib" | awk '$1=="LOAD" { n++; if ($NF != "0x4000") bad=1 } END { exit(n<1 || bad) }'
 symbols="$(LC_ALL=C readelf --dyn-syms --wide "$lib")"
-for sym in open decode cancel close openVad probability resetVad closeVad; do
+for sym in open decode decodeLivePrefix decodeWithLexicalProbabilities cancel close openVad probability resetVad closeVad; do
   grep -Eq "GLOBAL.*DEFAULT[[:space:]]+[0-9]+[[:space:]]+Java_kr_kivilab_appbot_ui_WhisperPcmBridge_${sym}$" <<< "$symbols"
 done
 install -m 644 "$lib" "$w/stage/arm64-v8a/$name"

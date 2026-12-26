@@ -60,6 +60,9 @@ internal class OfflineDictationPipeline(
     }
     fun queueSnapshot(): DictationQueueSnapshot? = asyncPump?.snapshot()
 
+    /** Optional live partials never contend with an already queued endpoint. */
+    fun canPreviewNow(): Boolean = routeForPresentation() != null && keepingUpNow() && !backlogged
+
     /** True while queued audio is still being drained (see [LocalPcmCapture.backlogged]). */
     val backlogged: Boolean get() = asyncPump?.backlogged ?: checkNotNull(pump).backlogged
     val backlogLevel: DictationBacklogMonitor.Level get() = asyncPump?.backlogLevel ?: checkNotNull(pump).backlogLevel

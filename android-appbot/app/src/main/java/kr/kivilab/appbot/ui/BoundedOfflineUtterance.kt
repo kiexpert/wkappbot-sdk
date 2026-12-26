@@ -11,6 +11,7 @@ internal class BoundedOfflineUtterance(
     private val retainLeadingAudio: Boolean = false,
     private val onWeakCandidate: (() -> Unit)? = null,
     private val onProgress: ((DictationLiveProgress?) -> Unit)? = null,
+    private val livePreview: LiveWordPreviewCadence? = null,
 ) : OfflineDictationPipeline.Recognizer {
     constructor(detector: Detector, decode: (ShortArray, Int) -> OfflineDictationPipeline.Observation) :
         this(detector, decode, null)
@@ -34,6 +35,7 @@ internal class BoundedOfflineUtterance(
     private var weakStreak = 0
     private var progress: DictationLiveProgress? = null
     private val shorthand = if (onProgress != null) LiveAcousticShorthand() else null
+    private val wordBeat = livePreview?.let { WordBeatBoundaryDetector() }
     private val unclassified = if (onProgress != null) UnclassifiedAcousticWindow(::publishProgress) else null
 
     override val betweenUtterances get() = partial == 0 && frames == 0
@@ -108,12 +110,13 @@ internal class BoundedOfflineUtterance(
         frame.copyInto(utterance, frames++ * FRAME)
         if (voiced) { speech++; quiet = 0 } else quiet++
         shorthand?.offer(frame)
+        val wordBoundaryCue = wordBeat?.observe(frame, voiced) == true
         if (quiet < END_SILENCE && frames < LIMIT) {
             // Only once per 100ms, plus the first buffered frame. This preserves
             // the existing presentation cadence even when the provisional glyph changes.
             if (progress == null || progress?.stage == DictationLiveProgress.Stage.UNCLASSIFIED || frames % 5 == 0)
                 publishProgress(DictationLiveProgress.collecting(frames, shorthand?.snapshot().orEmpty()))
-            return OfflineDictationPipeline.Observation.None
+            return livePreview?.observe(utterance, frames, speech, wordBoundaryCue) ?: OfflineDictationPipeline.Observation.None
         }
         return try {
             if (speech < MIN_SPEECH) return OfflineDictationPipeline.Observation.Discard
@@ -148,6 +151,8 @@ internal class BoundedOfflineUtterance(
         publishProgress(null)
         shorthand?.clear()
         unclassified?.clear()
+        livePreview?.reset()
+        wordBeat?.reset()
         utterance.fill(0)
         frames = 0
         speech = 0

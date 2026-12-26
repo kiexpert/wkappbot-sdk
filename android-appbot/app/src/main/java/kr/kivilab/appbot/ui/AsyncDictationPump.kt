@@ -137,7 +137,7 @@ internal data class DictationQueueSnapshot(
  * The caller captures a route before work and rechecks its authority after work.
  * Completed work on revoked/replaced routes is not admitted. No lock spans decoding. */
 internal class DictationWorkerTiming(private val nanoTime: () -> Long = System::nanoTime) {
-    enum class Stage { PLAIN_ASR, LEXICAL_ASR, ACOUSTIC_HINT, VAD, ARCHIVE }
+    enum class Stage { PLAIN_ASR, LEXICAL_ASR, ACOUSTIC_HINT, VAD, ARCHIVE, LIVE_PREVIEW }
     data class Counter(val count: Long = 0, val lastMs: Long = 0, val lastAudioMs: Long = 0,
         val maxMs: Long = 0, val maxAudioMs: Long = 0,
         // Sum of existing admitted invocation wall/input-span ms, not capture
@@ -146,7 +146,7 @@ internal class DictationWorkerTiming(private val nanoTime: () -> Long = System::
         // Per-call microsecond sum retains sub-ms work (particularly VAD).
         val totalWallUs: Long = 0)
     data class Snapshot(val plainAsr: Counter, val lexicalAsr: Counter, val acousticHint: Counter,
-        val vad: Counter = Counter(), val archive: Counter = Counter())
+        val vad: Counter = Counter(), val archive: Counter = Counter(), val livePreview: Counter = Counter())
     private val counters = Array(Stage.entries.size) { Counter() }
     private class Activity(val stage: Stage, val current: () -> Boolean)
     private val activity = AtomicReference<Activity?>()
@@ -188,7 +188,7 @@ internal class DictationWorkerTiming(private val nanoTime: () -> Long = System::
 
     @Synchronized fun snapshot() = Snapshot(
         counters[Stage.PLAIN_ASR.ordinal], counters[Stage.LEXICAL_ASR.ordinal],
-        counters[Stage.ACOUSTIC_HINT.ordinal], counters[Stage.VAD.ordinal], counters[Stage.ARCHIVE.ordinal])
+        counters[Stage.ACOUSTIC_HINT.ordinal], counters[Stage.VAD.ordinal], counters[Stage.ARCHIVE.ordinal], counters[Stage.LIVE_PREVIEW.ordinal])
 }
 
 /** One producer owns every read and source close. Decoder remains on the original worker. */

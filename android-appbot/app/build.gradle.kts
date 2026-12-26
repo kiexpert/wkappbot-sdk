@@ -296,6 +296,9 @@ if (providers.gradleProperty("wkDictationLocalGitProof").orNull == "true") {
     val proofLibs = file(checkNotNull(providers.gradleProperty("wkDictationLocalGitProofLibDir").orNull))
     check(proofLibs.resolve("x86_64/libwk_git_android.so").isFile)
     android.sourceSets.getByName("debug").jniLibs.srcDir(proofLibs)
-    android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.DictationLocalGitInstrumentation"
+    val visualProof = providers.gradleProperty("wkDictationMultiSourceVisualProof").orNull == "true"
+    android.defaultConfig.testInstrumentationRunner = if (visualProof)
+        "kr.kivilab.appbot.DictationMultiSourceVisualInstrumentation"
+    else "kr.kivilab.appbot.DictationLocalGitInstrumentation"
     android.sourceSets.getByName("androidTest").java.srcDir(rootProject.projectDir.resolve("../android-git-proof/dictation-android-proof"))
 }
