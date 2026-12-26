@@ -76,6 +76,13 @@ internal fun AppChatBar(chat: AppChatState) {
     var text by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    // Typed or received text could carry a secret: a capture of the Guide page needs both to be empty.
+    val typed = text.isNotEmpty() || error != null
+    val lines = chat.lines.size
+    SideEffect {
+        kr.kivilab.appbot.OwnPage.current.report(kr.kivilab.appbot.OwnPage.CHAT_DRAFT, typed)
+        kr.kivilab.appbot.OwnPage.current.report(kr.kivilab.appbot.OwnPage.CHAT_LINES, lines)
+    }
     Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth().imePadding()) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (chat.peers.isEmpty()) {

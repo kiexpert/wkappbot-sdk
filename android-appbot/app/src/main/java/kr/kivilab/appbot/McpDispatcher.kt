@@ -80,8 +80,13 @@ internal class McpDispatcher(
         val meta = params.optJSONObject("_meta") ?: return Isolation.NORMAL
         if (!meta.has(ISOLATED_DIAGNOSTIC)) return Isolation.NORMAL
         if (meta.opt(ISOLATED_DIAGNOSTIC) != true || req.opt("jsonrpc") != "2.0" ||
-            req.opt("method") != "tools/call" || params.opt("name") != "wkappbot_cli") return Isolation.INVALID
+            req.opt("method") != "tools/call") return Isolation.INVALID
         val args = params.optJSONObject("arguments") ?: return Isolation.INVALID
+        // Screen reading of AppBot's own window: exactly these two calls with exactly these arguments, and nothing else.
+        if (params.opt("name") == "a11y_windows") return if (args.length() == 0) Isolation.DIAGNOSTIC else Isolation.INVALID
+        if (params.opt("name") == "a11y_screenshot")
+            return if (args.length() == 1 && ((args.opt("windowId") as? Int) ?: -1) >= 0) Isolation.DIAGNOSTIC else Isolation.INVALID
+        if (params.opt("name") != "wkappbot_cli") return Isolation.INVALID
         if (args.keys().asSequence().any { it !in setOf("args", "budget") }) return Isolation.INVALID
         if (args.has("budget")) {
             val budget = (args.opt("budget") as? Number)?.toDouble() ?: return Isolation.INVALID
@@ -155,6 +160,13 @@ internal class McpDispatcher(
             backend.refresh()
         }
         if (gate is McpGateStage.Outcome.Answer) return result(id, gate.result)
+        // An isolated a11y_windows / a11y_screenshot passed the same locks above; the phone itself limits it to AppBot's own window.
+        if (isolatedDiagnostic && name != "wkappbot_cli") {
+            val read = backend.ownWindowRead(name, args)
+            backend.noteError(if (read.optBoolean("isError")) read.optJSONArray("content")?.optJSONObject(0)?.optString("text") else null)
+            McpGateStage.appendBriefing(registry.gate, verifiedSession, read)
+            return result(id, read)
+        }
         val rawArgs = args.opt("args")
         val notificationArgv = if (name == "wkappbot_cli" && rawArgs is JSONArray &&
             (0 until rawArgs.length()).all { rawArgs.opt(it) is String }) McpArgs.argvOf(rawArgs) else emptyList()

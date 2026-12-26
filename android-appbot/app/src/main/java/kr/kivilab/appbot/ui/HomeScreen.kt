@@ -77,6 +77,8 @@ internal fun HomeScreen(
     settingsContent: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     val chat = rememberAppChat()
+    // The advanced section shows the pairing code and new tokens: a capture refuses while it is open.
+    androidx.compose.runtime.SideEffect { kr.kivilab.appbot.OwnPage.current.report(kr.kivilab.appbot.OwnPage.ADVANCED, advancedOpen) }
     Scaffold(
         bottomBar = { AppChatBar(chat) },
         topBar = {
