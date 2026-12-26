@@ -1,7 +1,7 @@
 """Host-only injection into one disposable, authenticated Android emulator microphone.
 No app hooks, no prepared transcript, no phone access. Use SDK-provided gRPC stubs.
 """
-import argparse,hashlib,os,pathlib,re,subprocess,time
+import argparse,hashlib,json,os,pathlib,re,subprocess,time
 import grpc
 from emulator_controller_pb2 import AudioFormat,AudioPacket
 from emulator_controller_pb2_grpc import EmulatorControllerStub
@@ -66,15 +66,20 @@ def main():
  try:
   if a.case=="preflight":
    print("Authenticated loopback status verified; anonymous rejected",flush=True);return
+  t_synth_start=time.monotonic_ns()
+  print(json.dumps({"event":"synthesis_start","case":a.case,"monotonic_ns":t_synth_start}),flush=True)
   if a.case=="silence":raw=bytes(32000*5)
   else:
    voice,text=PHRASES[{"english":0,"korean1":1,"korean2":2}[a.case]]
-   # 1 second silence, actual synthetic speech, 2 seconds silence for endpoint.
    raw=bytes(32000)+pcm(voice,text)+bytes(64000)
   assert len(raw)%2==0 and 32000<=len(raw)<=32000*30
-  print("case",a.case,"samples",len(raw)//2,"pcm_sha256",hashlib.sha256(raw).hexdigest(),flush=True)
+  print(json.dumps({"event":"synthesis_end","case":a.case,"monotonic_ns":time.monotonic_ns(),
+                    "samples":len(raw)//2,"sample_rate":16000,"pcm_sha256":hashlib.sha256(raw).hexdigest()}),flush=True)
+  print(json.dumps({"event":"stream_start","case":a.case,"monotonic_ns":time.monotonic_ns()}),flush=True)
   try:stub.injectAudio(frames(raw),metadata=meta,timeout=len(raw)/32000+25)
-  except grpc.RpcError as e:raise RuntimeError(f"Authenticated microphone RPC failed: {e.code().name}") from None
-  print("virtual microphone stream completed",flush=True)
+  except grpc.RpcError as e:
+   print(json.dumps({"event":"stream_failure","case":a.case,"monotonic_ns":time.monotonic_ns(),"grpc_status":e.code().name}),flush=True)
+   raise RuntimeError(f"Authenticated microphone RPC failed: {e.code().name}") from None
+  print(json.dumps({"event":"stream_end","case":a.case,"monotonic_ns":time.monotonic_ns()}),flush=True)
  finally:ch.close()
 if __name__=="__main__":main()

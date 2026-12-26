@@ -123,49 +123,112 @@ def main():
  before=rowtext(nodes)
  assert not before,"Fresh disposable emulator archive required"
  results={"scope":"actual normal r1469 Guide + external virtual microphone + production worker","apk_sha256":a.apk_sha256,"actual_capture_route":route,"before_rows":before,"cases":[],"live_progress_seen":False,"live_preview_seen":False}
+ def persist():
+  temporary=a.output/"result.json.tmp"
+  temporary.write_text(json.dumps(results,ensure_ascii=False,indent=2))
+  temporary.replace(a.output/"result.json")
+ results["scope"]="actual signed AppBot Guide + external virtual microphone + production worker"
+ results["complete"]=False
+ results["strict_pass"]=False
+ persist()
  cases=(("silence",(),"",False),
         ("korean1",("회의","서비스","배포"),"오늘 회의에서 서비스 상태와 배포 권한을 확인합니다.",True),
         ("korean2",("버스","중앙역","도착","승차권"),"지금 버스가 중앙역에 도착합니다. 승차권을 준비해 주세요.",True),
         ("english",("train","station","ticket"),"The morning train arrives at the central station. Please keep your ticket ready.",False))
  for case,wanted,expected,required in cases:
   cmd=["python3",str(pathlib.Path(__file__).with_name("inject_public_mic.py")),"--serial",s,"--discovery",str(a.discovery),"--case",case]
-  proc=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
-  with (a.output.parent/"state.txt").open("a") as state:state.write("Virtual mic subprocess started: "+case+"\n")
-  live_seen=False;preview_seen=False;progress_samples=0;caption_samples=0;preview_texts=[]
+  info={"case":case,"required":required,"expected":expected,"before_rows":before.copy(),
+        "pcm_events":[],"live_progress_seen":False,"live_preview_seen":False,
+        "live_progress_during_subprocess":False,"live_preview_during_subprocess":False,
+        "first_live_progress_ns":None,"first_nonidle_progress_ns":None,"first_live_preview_ns":None,
+        "final_row_observed_ns":None,"status_samples":[],"preview_texts":[],"progress_samples":0,"preview_samples":0,
+        "observed":"","score":None,"passed":False}
+  results["cases"].append(info);persist()
+  def sample(nodes,raw,during_subprocess=False):
+   now=time.monotonic_ns()
+   status=phrases(tagged(nodes,"dictation_status_event"))
+   if not info["status_samples"] or info["status_samples"][-1]["status"]!=status:
+    info["status_samples"].append({"monotonic_ns":now,"status":status})
+   progress=tagged(nodes,"local_dictation_live_progress")
+   preview=tagged(nodes,"local_dictation_live_preview")
+   if progress:
+    info["live_progress_seen"]=True;info["progress_samples"]+=1
+    if during_subprocess:info["live_progress_during_subprocess"]=True
+    if info["first_live_progress_ns"] is None:info["first_live_progress_ns"]=now
+    progress_text=" ".join(phrases(list(x.iter("node"))) for x in progress)
+    if progress_text and "(대기 중)" not in progress_text and info["first_nonidle_progress_ns"] is None:info["first_nonidle_progress_ns"]=now
+   if preview:
+    info["live_preview_seen"]=True;info["preview_samples"]+=1
+    if during_subprocess:info["live_preview_during_subprocess"]=True
+    if info["first_live_preview_ns"] is None:
+     info["first_live_preview_ns"]=now;save(a.output,case+"-preview-first",raw,s)
+    texts=[phrases(list(x.iter("node"))) for x in preview]
+    info["preview_texts"].extend(x for x in texts if x not in info["preview_texts"])
+   if case!="silence" and info["final_row_observed_ns"] is None and len(rowtext(nodes))>len(before):
+    info["final_row_observed_ns"]=now;save(a.output,case+"-first-final-row",raw,s)
+   if (progress or preview) and not (a.output/(case+"-live.xml")).exists():save(a.output,case+"-live",raw,s)
+  events_path=a.output/(case+"-pcm-events.jsonl")
+  errors_path=a.output/(case+"-rpc-errors.txt")
+  failure=None;proc=None
   try:
-   while proc.poll() is None:
-    n,raw=dump(s)
-    if tagged(n,"local_dictation_live_progress"):live_seen=True;progress_samples+=1
-    if tagged(n,"local_dictation_live_preview"):
-     preview_seen=True;caption_samples+=1
-     texts=[phrases(list(x.iter("node"))) for x in tagged(n,"local_dictation_live_preview")]
-     preview_texts.extend(x for x in texts if x not in preview_texts)
-    if (live_seen or preview_seen) and not (a.output/(case+"-live.xml")).exists():save(a.output,case+"-live",raw,s)
-    time.sleep(.4)
-   stdout,stderr=proc.communicate(timeout=10)
-   assert proc.returncode==0,"Microphone injection failed"
-   with (a.output.parent/"state.txt").open("a") as state:state.write("Virtual mic stream completed: "+case+"\n")
-  finally:
-   if proc.poll() is None:proc.kill();proc.wait()
-  new=[]
-  if case=="silence":
-   time.sleep(6);n,raw=dump(s);assert rowtext(n)==before,"Silence admitted a sentence"
-  elif required:
-   n,raw=wait(s,lambda n:len(rowtext(n))>len(before),120)
+   with events_path.open("w") as events,errors_path.open("w") as errors:
+    info["subprocess_start_ns"]=time.monotonic_ns()
+    proc=subprocess.Popen(cmd,stdout=events,stderr=errors,text=True)
+    with (a.output.parent/"state.txt").open("a") as state:state.write("Virtual mic subprocess started: "+case+"\n")
+    while proc.poll() is None:
+     n,raw=dump(s);sample(n,raw,during_subprocess=True)
+     time.sleep(.4)
+    rc=proc.wait(timeout=10);info["subprocess_end_ns"]=time.monotonic_ns()
+    assert rc==0,"Microphone injection failed"
+    with (a.output.parent/"state.txt").open("a") as state:state.write("Virtual mic stream completed: "+case+"\n")
+   # Stream proof must be captured even if recognition or UI assertions fail.
+   info["pcm_events"]=[json.loads(line) for line in events_path.read_text().splitlines() if line.strip()]
+   assert [x["event"] for x in info["pcm_events"]]==["synthesis_start","synthesis_end","stream_start","stream_end"],"Incomplete authenticated PCM event proof"
+   assert all(x["case"]==case for x in info["pcm_events"])
+   e={x["event"]:x for x in info["pcm_events"]}
+   assert re.fullmatch(r"[0-9a-f]{64}",e["synthesis_end"]["pcm_sha256"])
+   assert e["synthesis_end"]["samples"]>0 and e["synthesis_end"]["sample_rate"]==16000
+   info["synthesis_ms"]=(e["synthesis_end"]["monotonic_ns"]-e["synthesis_start"]["monotonic_ns"])/1e6
+   info["stream_ms"]=(e["stream_end"]["monotonic_ns"]-e["stream_start"]["monotonic_ns"])/1e6
+   if case=="silence":
+    time.sleep(6);n,raw=dump(s);sample(n,raw)
+   else:
+    # Preserve strict row gate; also sample the UI during the post-stream wait.
+    deadline=time.monotonic()+(120 if required else 30)
+    while True:
+     n,raw=dump(s);sample(n,raw)
+     if len(rowtext(n))>len(before):break
+     if time.monotonic()>=deadline:break
+     time.sleep(.5)
+   save(a.output,case+"-end",raw,s)
    new=[x for x in rowtext(n) if x not in before]
-   assert new,"New real sentence not visible"
-   assert any(w in " ".join(new).lower() for w in wanted),"Recognition did not match public Korean test speech"
-   assert live_seen or preview_seen,"No live state observed during controlled Korean speech"
-   before=rowtext(n)
-  else:
-   # Exact r1469 Whisper uses language=ko; English is a measured challenge, not a pass gate.
-   try:n,raw=wait(s,lambda n:len(rowtext(n))>len(before),30)
-   except RuntimeError:n,raw=dump(s)
-   new=[x for x in rowtext(n) if x not in before];before=rowtext(n)
-  save(a.output,case+"-end",raw,s)
-  observed=" ".join(re.sub(r"^(?:익명|화자[^:]*|잡음)\s*:\s*","",x).replace("ⓘ","") for x in new)
-  results["cases"].append({"case":case,"required":required,"injection":stdout.strip(),"live_progress":live_seen,"live_preview":preview_seen,"progress_samples":progress_samples,"caption_samples":caption_samples,"preview_texts":preview_texts,"expected":expected,"observed":observed,"score":cer(expected,observed) if expected else None,"rows":before})
-  results["live_progress_seen"]|=live_seen;results["live_preview_seen"]|=preview_seen
+   info["new_rows"]=new;info["rows"]=rowtext(n)
+   obs=" ".join(re.sub(r"^(?:익명|화자[^:]*|잡음)\s*:\s*","",x).replace("ⓘ","") for x in new)
+   info["observed"]=obs;info["score"]=cer(expected,obs) if expected else None
+   info["queue_lag_seen"]=any("밀리고 있어요" in x["status"] for x in info["status_samples"])
+   for name in ("first_live_progress_ns","first_nonidle_progress_ns","first_live_preview_ns","final_row_observed_ns"):
+    if info[name] is not None:info[name.removesuffix("_ns")+"_from_stream_start_ms"]=(info[name]-e["stream_start"]["monotonic_ns"])/1e6
+   if info["final_row_observed_ns"] is not None:
+    info["final_row_after_stream_end_ms"]=(info["final_row_observed_ns"]-e["stream_end"]["monotonic_ns"])/1e6
+   persist()
+   if case=="silence":assert rowtext(n)==before,"Silence admitted a sentence"
+   elif required:
+    assert len(rowtext(n))>len(before),"No new actual Korean sentence"
+    assert new,"New real sentence not visible"
+    assert any(w in " ".join(new).lower() for w in wanted),"Recognition did not match public Korean test speech"
+    assert info["live_progress_during_subprocess"] or info["live_preview_during_subprocess"],"No live state observed during controlled Korean speech"
+   before=rowtext(n);info["passed"]=True
+  except (AssertionError,RuntimeError,subprocess.SubprocessError,ET.ParseError) as error:
+   info["failure"]=str(error);failure=error
+   if events_path.exists():
+    try:info["pcm_events"]=[json.loads(line) for line in events_path.read_text().splitlines() if line.strip()]
+    except json.JSONDecodeError:info["pcm_event_parse_failed"]=True
+  finally:
+   if proc is not None and proc.poll() is None:proc.kill();proc.wait()
+   results["live_progress_seen"]|=info["live_progress_seen"]
+   results["live_preview_seen"]|=info["live_preview_seen"]
+   persist()
+  if failure is not None:raise failure
  # Normal history navigation button, no fixture activity.
  for _ in range(12):
   n,_=dump(s);open_node=tagged(n,"home_dictation_open")
@@ -187,5 +250,5 @@ def main():
  else:raise RuntimeError("Recognized Korean text missing in full real archive")
  results["records_rows"]=collected
  # UI visible state only; actual decoding success not per-word accuracy or physical speaker separation.
- (a.output/"result.json").write_text(json.dumps(results,ensure_ascii=False,indent=2))
+ results["complete"]=True;results["strict_pass"]=True;persist()
 if __name__=="__main__":main()

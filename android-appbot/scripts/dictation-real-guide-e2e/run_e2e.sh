@@ -63,5 +63,9 @@ printf 'APK installed; awaiting normal consent/model/native worker\n' >> "$out/s
 python3 "$script_dir/normal_onboarding.py" --serial "$serial" --evidence "$out/onboarding" | tee "$out/onboarding.log"
 printf 'Actual Guide active; route and final capture readiness verification pending\n' >> "$out/state.txt"
 python3 "$script_dir/guide_e2e.py" --serial "$serial" --discovery "$discovery" --output "$out/guide" --apk-sha256 "$WK_TEST_APK_SHA" | tee "$out/guide.log"
-test -s "$out/guide/result.json"
+python3 - "$out/guide/result.json" <<'PY'
+import json,sys
+r=json.load(open(sys.argv[1]))
+assert r.get("complete") is True and r.get("strict_pass") is True
+PY
 printf 'PASS: actual normal Guide + externally supplied PCM + native worker + archive\n' > "$out/state.txt"
