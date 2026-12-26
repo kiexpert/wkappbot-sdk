@@ -65,8 +65,7 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 - **`a11y type` and `a11y hotkey` send keys or paste only when the target has the front and the keyboard.** Otherwise nothing is sent (`NOT SENT`), the clipboard is put back, and the output names the window that has the front.
 - **Another program's ordinary window over the target no longer stops a focusless action.** The target's own popups and always-on-top windows still do.
 - **Text typed with `a11y type` and `a11y set-value` is no longer written to logs**, only its length, and the read-back shows the length and whether it matched. `--stdin` takes the text from a pipe. `cdp type` text is still logged.
-- **`declare -p NAME` and `typeset -p NAME` in wksh print only the named variables**, and an unknown name answers "not found" with exit code 1, as in bash.
-- **Output of wksh's built-in tools into a pipe is sent in blocks** instead of line by line; a line from a slow tool does not wait for the block to fill.
+- **`declare -p NAME` and `typeset -p NAME` in wksh print only the named variables**, no longer every variable of the environment, and an unknown name answers "not found" with exit code 1, as in bash.
 
 ### Fixed
 

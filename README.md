@@ -185,8 +185,7 @@ Current binary: `wkappbot --version` reports the installed build number; the pub
 - **`a11y type` and `a11y hotkey` send keys or paste only when the target has the front and the keyboard.** Otherwise nothing is sent (`NOT SENT`), the clipboard is put back, and the output names the window that has the front.
 - **Another program's ordinary window over the target no longer stops a focusless action.** The target's own popups and always-on-top windows still do.
 - **Text typed with `a11y type` and `a11y set-value` is no longer written to logs**, only its length, and the read-back shows the length and whether it matched. `--stdin` takes the text from a pipe. `cdp type` text is still logged.
-- **`declare -p NAME` and `typeset -p NAME` in wksh print only the named variables**, and an unknown name answers "not found" with exit code 1, as in bash.
-- **Output of wksh's built-in tools into a pipe is sent in blocks** instead of line by line; a line from a slow tool does not wait for the block to fill.
+- **`declare -p NAME` and `typeset -p NAME` in wksh print only the named variables**, no longer every variable of the environment, and an unknown name answers "not found" with exit code 1, as in bash.
 - **A script without a `#!` line runs in wksh as it does in bash.** A program that cannot be started now says why and ends with the status bash gives, instead of 127 with no message.
 - **wksh pipelines end when their reader leaves**, as in bash: for example a long `seq` through `uniq` into `head`, and a process substitution read only in part. On macOS a reader that leaves no longer ends the whole shell.
 - **Ending a background job by number (`kill %1`) works while its program is still starting.**
