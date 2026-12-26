@@ -1,0 +1,71 @@
+name: wksh-aot-unix
+# Builds the native-AOT wksh for Linux and macOS and measures it. Push to this branch only.
+on:
+  push:
+    branches: ['claude/wksh-aot-unix-1223d']
+    paths: ['.github/workflows/wksh-aot-unix.yml', '.github/scripts/wksh-aot-qa.sh']
+permissions:
+  contents: read
+jobs:
+  wksh:
+    name: ${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-x64, os: ubuntu-latest }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
+          - { rid: osx-arm64, os: macos-latest }
+          - { rid: osx-x64, os: macos-latest }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+        with:
+          dotnet-version: 8.0.428
+      - name: Clone core
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CORE_REF: d11336ee763e469054efe3efaef08233b86929be
+          CORE_CLONE: tree
+          CORE_REPO: kiexpert/WKAppBot
+        run: bash .github/scripts/clone-core.sh
+      - name: Publish wkappbot and wksh (native AOT; a failed AOT build fails the job)
+        shell: bash
+        run: |
+          set -eu
+          cd core/csharp/src/WKAppBot.CLI.Linux
+          dotnet publish WKAppBot.CLI.Linux.csproj -c Release -r ${{ matrix.rid }} --self-contained true -v q \
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o "$GITHUB_WORKSPACE/core-pub" > "$RUNNER_TEMP/b1.log" 2>&1 || { echo "BUILD core failed"; grep -o -E 'error [A-Z]+[0-9]+' "$RUNNER_TEMP/b1.log" | sort -u; exit 1; }
+          rm -rf bin obj
+          dotnet publish WKAppBot.CLI.Linux.csproj -c Release -r ${{ matrix.rid }} --self-contained true -v q \
+            -p:WkshAot=true -p:EnableSourceControlManagerQueries=false -o "$GITHUB_WORKSPACE/wksh-pub" > "$RUNNER_TEMP/b2.log" 2>&1 || { echo "BUILD wksh AOT failed"; grep -o -E '(error [A-Z]+[0-9]+|IL[0-9]{4})' "$RUNNER_TEMP/b2.log" | sort | uniq -c; exit 1; }
+          cd "$GITHUB_WORKSPACE"
+          # an AOT publish holds no managed assembly: anything else is a silent fallback and fails
+          [ -x wksh-pub/wkappbot ] && [ ! -e wksh-pub/wkappbot.dll ] && [ ! -e wksh-pub/System.Private.CoreLib.dll ] || { echo "FAIL wksh is not a native AOT build"; exit 1; }
+          mkdir -p dist && cp core-pub/wkappbot dist/wkappbot && cp wksh-pub/wkappbot dist/wksh
+          chmod +x dist/wkappbot dist/wksh
+          echo "SIZE wksh=$(wc -c < dist/wksh) wkappbot=$(wc -c < dist/wkappbot)"
+          echo "NATIVE beside wksh: $(cd wksh-pub && ls | grep -E '\.(so|dylib)$' | tr '\n' ' ')"
+          cp wksh-pub/*.so wksh-pub/*.dylib dist/ 2>/dev/null || true
+          ls -l dist
+      - name: QA start time and own command
+        id: qa
+        shell: bash
+        run: |
+          export PATH="$PWD/dist:$PATH"
+          bash .github/scripts/wksh-aot-qa.sh "$PWD/dist/wksh" "$PWD/dist/wkappbot"
+      - name: wksh-compat and wksh-bytes against this binary
+        if: always() && hashFiles('dist/wksh') != ''
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install coreutils gnu-sed bash >/dev/null 2>&1; export PATH="$(brew --prefix coreutils)/libexec/gnubin:$(brew --prefix gnu-sed)/libexec/gnubin:$(brew --prefix)/bin:$PATH"; fi
+          set +e; bad=0
+          for s in wksh-compat wksh-bytes; do
+            WKSH="$PWD/dist/wksh" timeout 900 bash core/csharp/tests/$s/run.sh > "$RUNNER_TEMP/$s.log" 2>&1; rc=$?
+            [ $rc = 0 ] || bad=1
+            echo "SUITE $s rc=$rc fail-rows=$(grep -c '^FAIL' "$RUNNER_TEMP/$s.log") $(grep -a -E '^(RESULT|TOTAL|pass|PASS [0-9])' "$RUNNER_TEMP/$s.log" | tail -1 | grep -o -E '[A-Za-z]+[ =:]*[0-9]+([ /,]+[A-Za-z]*[ =:]*[0-9]+)*' | tr '\n' ' ')"
+            grep -a -E '^(RESULT|TOTAL)|pass(ed)?[ =:]+[0-9]+' "$RUNNER_TEMP/$s.log" | tail -2 | tr -cd 'A-Za-z0-9 =:/,._\n-' | cut -c1-120 | sed "s/^/SUITE $s total: /"
+          done
+          exit $bad
