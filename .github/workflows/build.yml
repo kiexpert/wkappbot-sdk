@@ -44,9 +44,15 @@ jobs:
         }
         $before = '${{ github.event.before }}'
         $after  = '${{ github.sha }}'
+        # skills/** builds only on main; a new branch is compared with main, not built blindly
+        $onMain = '${{ github.ref }}' -eq 'refs/heads/main'
         if ([string]::IsNullOrWhiteSpace($before) -or $before -match '^0+$') {
-          "changed=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          exit 0
+          if ($onMain) {
+            "changed=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          $before = git merge-base origin/main $after
+          if ($LASTEXITCODE -ne 0) { throw 'no common commit with origin/main' }
         }
         # Fetch $before if not present (e.g. Dependabot branches)
         if (-not $(git cat-file -e "${before}^{commit}" 2>$null; $?)) {
@@ -54,7 +60,8 @@ jobs:
         }
         $files   = git diff --name-only $before $after 2>$null
         $changed = @($files | Where-Object {
-          $_ -match '^(csharp/|skills/|scripts/smoke-help\.ps1|\.github/workflows/build\.yml$)'
+          $_ -match '^(csharp/|skills/|scripts/smoke-help\.ps1|\.github/workflows/build\.yml$)' -and
+          ($onMain -or $_ -notmatch '^skills/')
         })
         $out = if ($changed.Count -gt 0) { 'true' } else { 'false' }
         "changed=$out" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
@@ -230,7 +237,7 @@ jobs:
 
   smoke:
     needs: [detect, build]
-    if: ${{ always() && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    if: ${{ always() && needs.detect.outputs.changed == 'true' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: windows-latest
     permissions:
       contents: write
@@ -314,26 +321,6 @@ jobs:
         ) + @($lines) | Set-Content -Path $outFile -Encoding utf8
         $lines | ForEach-Object { Write-Host $_ }
         exit $code
-
-    - name: Commit smoke sidecar
-      if: ${{ always() && github.event_name == 'push' }}
-      shell: pwsh
-      run: |
-        git config user.name  'github-actions[bot]'
-        git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-        $changed = @(git status --porcelain -- '**/*.smoke.txt')
-        if ($changed.Count -eq 0) { Write-Host 'No smoke sidecar changes.'; exit 0 }
-        git add -- '**/*.smoke.txt'
-        git commit -m 'test: update build smoke sidecar files [skip ci]'
-        $ok = $false
-        for ($i = 1; $i -le 5; $i++) {
-          git pull --rebase origin main
-          git push origin HEAD:main
-          if ($LASTEXITCODE -eq 0) { $ok = $true; Write-Host "Pushed (attempt $i)"; break }
-          Write-Host "Push attempt $i failed, retrying..."
-          Start-Sleep -Seconds (2 * $i)
-        }
-        if (-not $ok) { Write-Host 'All push attempts failed (branch protection) - skipping'; exit 0 }
 
     - name: Promote build summary to core repo
       if: ${{ always() && github.event_name == 'push' }}
