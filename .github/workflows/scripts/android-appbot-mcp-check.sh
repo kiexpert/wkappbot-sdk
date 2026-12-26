@@ -3451,12 +3451,12 @@ done
 mcp_tool app_launch "{\"packageName\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["action"]=="background_service" and d["launchRequested"] is False and d["foregroundVerified"] is False,d' "self-target app_launch tried to open AppBot UI"
 [[ "$(top_focus_line)" == *com.android.settings* ]] || { echo "FAIL: AppBot self-target MCP call stole focus from Settings"; exit 1; }
 echo "PASS: self-target app_launch returned background service status and left Settings focused"
-# intent: ok means a new window was seen. Only Settings is opened; no uninstall intent is sent here.
+# intent: verified means the resolved app came to the front. Only Settings is opened; no uninstall intent is sent here.
 adb shell am force-stop com.android.settings
 adb shell input keyevent KEYCODE_HOME; sleep 2
 INTENT_OPEN="$(mcp_tool intent '{"action":"android.settings.SETTINGS"}')"
 echo "intent (Settings from home) -> $INTENT_OPEN"
-printf '%s' "$INTENT_OPEN" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["verified"] is True and d["window"], d' "intent that opened Settings was not reported verified"
+printf '%s' "$INTENT_OPEN" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["verified"] is True and d["package"]=="com.android.settings" and d["window"].split(":")[1]=="com.android.settings", d' "intent that opened Settings was not reported verified on a com.android.settings window"
 mcp_tool a11y_wait '{"text":"Connected devices","package":"com.android.settings","timeoutMs":20000}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"], d' "Settings home never appeared after the intent"
 sleep 3
 # the same screen is already in front, so no new window appears
