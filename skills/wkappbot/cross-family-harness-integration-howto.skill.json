@@ -9,7 +9,7 @@
     "FIX 1 BUSY-FLEET (guards-infra.ps1 ~L480): exempt agy/codex from the gate -- the condition must include -not _bfIsAgy -and -not _bfIsCodex so a fresh delegate with no dispatch file is not Block-ed. DONE 2026-06-24 c443080b.",
     "FIX 2 ON-LOAD-ENFORCE (onload-enforce-demix.ps1 hard-block ~L470 AND non-demix ~L439): insert 'if ($ModelFamily -in @(agy,codex)) { return $false }' right after the Get-WkOnLoadComplianceState call and before the 'if ($state -and -not $state.compliant)' check. Inert for Claude (ModelFamily empty). The spawned subagent runs its OWN on-load, so hard-blocking the dispatch is chicken-and-egg.",
     "FIX 3 STDOUT CONTRACT: the family hook stdout must be decision-JSON only -- replace Write-Warning/Write-Host with [Console]::Error.WriteLine (a bare model-stamp line on stdout corrupts the JSON the cross-family runner parses).",
-    "FIX 4 LAUNCHER: wkagy.sh/wkcodex.sh should export wkharness_INTERNAL_SPAWN=1 before invoking the CLI, so a delegated session is recognized as a spawn (general exemption beyond the per-family ones).",
+    "FIX 4 LAUNCHER: wkagy.sh/wkcodex.sh should export wkharness_INTERNAL_SPAWN=1 before invoking the CLI, so a delegated session is recognized as a spawn (general exemption beyond the per-family ones). //why:reminded me wrappers need stale checks",
     "RELAY (D:/GitHub/wkharness.ps1) -- reads stdin JSON; if it is a tool call, maps the gemini/agy tool name to Claude format via two tables (agyMap: run_command->Bash, write_to_file->Write, replace_file_content->Edit...; geminiMap: run_shell_command->Bash, write_file->Write...); sets $isGeminiFam = (the agy 'tool' field exists) OR (the tool needed mapping); logs a usage proxy to ~/.gemini/wkgemini_usage.jsonl; pipes the adapted JSON to wkappbot-kih/tools/wkharness.ps1; captures $kihExit. wkharness-post.ps1 is the parallel AfterTool relay.",
     "QUEUED IMPL (2026-06-12): make the codex nudge-guide CONDITIONALLY surface the PowerShell-multiline-Agent.cmd pattern ONLY when isCodexSession -- active-model-scoped guidance. Codex (PowerShell-only) sees: pipe a single-quoted here-string to Agent.cmd stdin (full pattern in skill codex-opus-agent-delegation step 10). Claude/bash sessions see the existing bash-heredoc guidance instead -- do NOT show the PS pattern to Claude. Implement in the codex nudge path (Get-WkToolFirstUseNudgePendingContext or the codex nudge-guide): gate on the resolved active model = codex. Pairs with harness-active-model-scoping (scope guidance to WHO works now). NOTE: canonical queue is CLAUDE.md Pending; logged here because CLAUDE.md was edit-locked (pace) when queued -- migrate to Pending when editable."
   ],
@@ -45,6 +45,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-06-10T17:37:52.2035307Z",
-  "updated": "2026-12-26T06:13:45.770153Z",
-  "version": "1.3"
+  "updated": "2026-12-26T06:13:50.0286241Z",
+  "version": "1.4"
 }
