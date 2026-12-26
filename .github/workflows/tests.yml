@@ -22,12 +22,12 @@ jobs:
         dotnet-version: 8.0.x
 
     - name: Run unit tests
-      shell: pwsh
+      shell: bash
       run: |
         # WKAppBot.Tests project was part of the private source and is no longer
         # present in this public SDK repo. Test coverage is handled in the private
         # dev repo. This step is a no-op placeholder to keep the workflow green.
-        Write-Host "No public unit tests to run (private source removed)."
+        echo "No public unit tests to run (private source removed)."
 
     - name: Upload test results
       if: ${{ always() }}

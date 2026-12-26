@@ -20,7 +20,7 @@ jobs:
         dotnet-version: 8.0.x
 
     - name: Check formatting (launcher)
-      shell: pwsh
+      shell: bash
       run: |
-        dotnet format csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj `
+        dotnet format csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj \
           --verify-no-changes --verbosity diagnostic
