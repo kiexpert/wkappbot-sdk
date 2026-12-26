@@ -509,7 +509,7 @@ wkappbot skill read verify-tool-or-guard-synthetic-live-static  # Task: verify l
 - Treat Codex command results as rc-sensitive: rc=0 is success -> wkappbot skill read codex-cli-wkappbot-usage --keep 'Treat Codex command results as rc-sensitive: rc=0 is success'
 ## Pending
 
-## harness:skill (?i)[/\\]test-cdp-connectivity\.ps1$
+## harness:skill (?i)[/\\]test-cdp-connectivity\.mjs$
 wkappbot skill read wktool-pattern  # Usage: CDP smoke test + cdp-mon anomaly integration
 wkappbot skill read cdp-command-guide  # Impl: eval syntax, timeout handling, session lifecycle
 wkappbot skill read verify-tool-or-guard-synthetic-live-static  # Task: run-verify smoke test live
