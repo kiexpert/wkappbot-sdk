@@ -4,6 +4,13 @@ on:
     paths:
       - 'experiments/pronunciation-rank15-onset-sidecar/**'
       - '.github/workflows/pronunciation-rank15-onset-sidecar.yml'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
+  push:
+    branches: [main]
+    paths:
+      - 'experiments/pronunciation-rank15-onset-sidecar/**'
+      - '.github/workflows/pronunciation-rank15-onset-sidecar.yml'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   generate:
-    if: github.repository == 'kiexpert/wkappbot-sdk' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.repository == 'kiexpert/wkappbot-sdk' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
