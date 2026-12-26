@@ -428,7 +428,7 @@ jobs:
           . ./tools/wkharness-common-utils.ps1
           $kihBin = (Resolve-Path ./bin).Path
           $fail = 0
-          foreach ($n in @('wkhippo-reflex.py', 'wkhippo-studied-index.ps1')) {
+          foreach ($n in @('wkhippo-reflex.py', 'wkhippo.cmd')) {
             $got = Get-WkAppBotBinPath -Name $n
             $ok = ($got -like "$kihBin*") -and (Test-Path -LiteralPath $got)
             if (-not $ok) { $fail++ }
