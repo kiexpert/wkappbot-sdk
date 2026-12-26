@@ -16,15 +16,20 @@ jobs:
       contents: write
     outputs:
       tag: ${{ steps.ver.outputs.tag }}
+    defaults:
+      run:
+        shell: bash
 
     steps:
     - name: Restrict manual dispatch to admin
       if: github.event_name == 'workflow_dispatch'
+      env:
+        ACTOR: ${{ github.actor }}
       run: |
-        if ("${{ github.actor }}" -ne "kiexpert") {
-          Write-Error "ERROR: Manual release dispatch is restricted to repo admin only."
+        if [ "${ACTOR,,}" != "kiexpert" ]; then
+          echo "::error::Manual release dispatch is restricted to repo admin only."
           exit 1
-        }
+        fi
 
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
       with:
@@ -37,17 +42,13 @@ jobs:
 
     - name: Resolve tag and version
       id: ver
-      shell: pwsh
+      env:
+        TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
       run: |
-        $tag = if ('${{ github.event_name }}' -eq 'workflow_dispatch') {
-          '${{ inputs.tag }}'
-        } else {
-          '${{ github.ref_name }}'
-        }
-        $ver = $tag -replace '^v', ''
-        "tag=$tag"     | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
-        "version=$ver" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
-        Write-Host "Releasing $tag (version $ver)"
+        ver="${TAG#[vV]}"
+        echo "tag=$TAG"     >> "$GITHUB_OUTPUT"
+        echo "version=$ver" >> "$GITHUB_OUTPUT"
+        echo "Releasing $TAG (version $ver)"
 
     # ── Build ──────────────────────────────────────────────────────────────────
     - name: Restore NuGet cache
@@ -60,120 +61,109 @@ jobs:
         restore-keys: ${{ runner.os }}-nuget-
 
     - name: Build launcher
-      shell: pwsh
       run: |
-        New-Item -Force -ItemType Directory bin | Out-Null
-        dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj `
+        mkdir -p bin
+        dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj \
           --configuration Release -p:SkipDeployLauncher=true -o bin
 
     # Fetch core from private dev repo's latest release ZIP; fall back to source build.
     - name: Fetch core binary (private release)
       id: fetch_core
-      shell: pwsh
       env:
         GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
         CORE_REPO: ${{ secrets.WKAPPBOT_CORE_REPO }}
       run: |
-        if (-not $env:CORE_REPO -or -not $env:GH_TOKEN) {
-          Write-Host 'WKAPPBOT_CORE_REPO / WKAPPBOT_CORE_PAT not set -- will build from source.'
-          "fetched=false" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+        if [ -z "$CORE_REPO" ] || [ -z "$GH_TOKEN" ]; then
+          echo 'WKAPPBOT_CORE_REPO / WKAPPBOT_CORE_PAT not set -- will build from source.'
+          echo "fetched=false" >> "$GITHUB_OUTPUT"
           exit 0
-        }
-        Write-Host "Fetching core ZIP from $env:CORE_REPO latest release..."
-        try {
-          $tmp = New-TemporaryFile | ForEach-Object { Remove-Item $_; New-Item -ItemType Directory -Path "$_.d" -Force }
-          $tag = gh release list --repo $env:CORE_REPO --json tagName,createdAt `
-            | ConvertFrom-Json `
-            | Where-Object { $_.tagName -like 'core-*' } `
-            | Sort-Object createdAt -Descending `
-            | Select-Object -First 1 -ExpandProperty tagName
-          if (-not $tag) { throw "No core-* release found in $env:CORE_REPO" }
-          Write-Host "Found: $tag"
-          gh release download $tag --repo $env:CORE_REPO --pattern "wkappbot-core.exe" --dir bin --clobber
-          if (-not (Test-Path bin/wkappbot-core.exe)) { throw "wkappbot-core.exe not found in release $tag" }
-          Write-Host "Fetched: $('{0:N1} MB' -f ((Get-Item bin/wkappbot-core.exe).Length / 1MB)) from $tag"
-          "fetched=true" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
-        } catch {
-          Write-Host "Fetch failed ($_) -- falling back to source build."
-          "fetched=false" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
-        }
+        fi
+        echo "Fetching core ZIP from $CORE_REPO latest release..."
+        # A failing gh command fails the step. A repo without a core-* release, or a release without the exe, only
+        # falls back to a launcher-only release.
+        tag=$(gh release list --repo "$CORE_REPO" --json tagName,createdAt \
+          -q '[.[] | select(.tagName | test("^core-"; "i"))] | sort_by(.createdAt) | reverse | .[0].tagName // ""')
+        if [ -z "$tag" ]; then
+          echo "Fetch failed (No core-* release found in $CORE_REPO) -- falling back to source build."
+          echo "fetched=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        echo "Found: $tag"
+        gh release download "$tag" --repo "$CORE_REPO" --pattern "wkappbot-core.exe" --dir bin --clobber
+        if [ ! -f bin/wkappbot-core.exe ]; then
+          echo "Fetch failed (wkappbot-core.exe not found in release $tag) -- falling back to source build."
+          echo "fetched=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        echo "Fetched: $(awk -v b="$(stat -c %s bin/wkappbot-core.exe)" 'BEGIN{printf "%.1f", b/1048576}') MB from $tag"
+        echo "fetched=true" >> "$GITHUB_OUTPUT"
 
     - name: Note missing core (non-fatal)
       if: ${{ steps.fetch_core.outputs.fetched != 'true' }}
-      shell: pwsh
       run: |
-        Write-Host "::warning::Core binary unavailable: WKAPPBOT_CORE_PAT/WKAPPBOT_CORE_REPO not set or fetch failed."
-        Write-Host "Publishing a launcher-only release (wkappbot.exe). Set the secrets to also publish wkappbot-core.exe + the bundle zip."
+        echo "::warning::Core binary unavailable: WKAPPBOT_CORE_PAT/WKAPPBOT_CORE_REPO not set or fetch failed."
+        echo "Publishing a launcher-only release (wkappbot.exe). Set the secrets to also publish wkappbot-core.exe + the bundle zip."
 
     - name: Seed bin/wkappbot.hq
-      shell: pwsh
       run: |
-        New-Item -Force -ItemType Directory bin/wkappbot.hq/skills | Out-Null
-        if (Test-Path skills) { Copy-Item skills/* bin/wkappbot.hq/skills -Recurse -Force }
+        mkdir -p bin/wkappbot.hq/skills
+        if [ -d skills ]; then cp -rf skills/. bin/wkappbot.hq/skills/; fi
 
     - name: Verify binaries
-      shell: pwsh
       run: |
-        if (!(Test-Path bin/wkappbot.exe)) { throw 'wkappbot.exe missing' }
-        if (!(Test-Path bin/wkappbot-core.exe)) {
-          Write-Host "::warning::wkappbot-core.exe absent -- launcher-only release."
-        }
+        [ -f bin/wkappbot.exe ] || { echo "::error::wkappbot.exe missing"; exit 1; }
+        [ -f bin/wkappbot-core.exe ] || echo "::warning::wkappbot-core.exe absent -- launcher-only release."
 
     # ── Bundle & publish ────────────────────────────────────────────────────────
     - name: Create release zip
       if: ${{ steps.fetch_core.outputs.fetched == 'true' }}
-      shell: pwsh
+      env:
+        VERSION: ${{ steps.ver.outputs.version }}
       run: |
-        $zip = "wkappbot-${{ steps.ver.outputs.version }}.zip"
-        Compress-Archive `
-          -Path bin/wkappbot.exe, bin/wkappbot-core.exe `
-          -DestinationPath $zip
-        Write-Host "Bundled $zip ($('{0:N1} MB' -f ((Get-Item $zip).Length / 1MB)))"
+        zip="wkappbot-$VERSION.zip"
+        # both exes at the root of the zip
+        (cd bin && 7z a -tzip "../$zip" wkappbot.exe wkappbot-core.exe)
+        echo "Bundled $zip ($(awk -v b="$(stat -c %s "$zip")" 'BEGIN{printf "%.1f", b/1048576}') MB)"
 
     - name: Check if release exists
       id: check_release
-      shell: pwsh
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        TAG: ${{ steps.ver.outputs.tag }}
       run: |
-        $tag = '${{ steps.ver.outputs.tag }}'
-        $releaseExists = [bool](gh release view $tag 2>$null)
-        if ($releaseExists) {
-          "exists=true" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Host "Release $tag already exists"
-        } else {
-          "exists=false" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Host "Release $tag does not exist yet"
-        }
-        # gh release view exits non-zero for the (normal, expected) new-release case;
-        # reset $LASTEXITCODE so GH Actions does not fail this step based on that.
-        $global:LASTEXITCODE = 0
+        # gh release view exits non-zero for the (normal, expected) new-release case
+        if gh release view "$TAG" >/dev/null 2>&1; then
+          echo "exists=true" >> "$GITHUB_OUTPUT"
+          echo "Release $TAG already exists"
+        else
+          echo "exists=false" >> "$GITHUB_OUTPUT"
+          echo "Release $TAG does not exist yet"
+        fi
 
     - name: Create GitHub Release
       if: ${{ steps.check_release.outputs.exists != 'true' }}
-      shell: pwsh
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        TAG: ${{ steps.ver.outputs.tag }}
       run: |
-        $tag = '${{ steps.ver.outputs.tag }}'
-        gh release create $tag `
-          --title "WKAppBot $tag" `
+        gh release create "$TAG" \
+          --title "WKAppBot $TAG" \
           --generate-notes
-        Write-Host "Release created: $tag"
+        echo "Release created: $TAG"
 
     - name: Upload release assets
-      shell: pwsh
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        TAG: ${{ steps.ver.outputs.tag }}
+        VERSION: ${{ steps.ver.outputs.version }}
       run: |
-        $tag = '${{ steps.ver.outputs.tag }}'
-        $assets = @('bin/wkappbot.exe')
-        $zip = "wkappbot-${{ steps.ver.outputs.version }}.zip"
-        if (Test-Path $zip) { $assets += $zip }
+        assets=(bin/wkappbot.exe)
+        zip="wkappbot-$VERSION.zip"
+        if [ -f "$zip" ]; then assets+=("$zip"); fi
 
-        Write-Host "Uploading assets for $tag : $($assets -join ', ')"
-        gh release upload $tag @assets --clobber
-        Write-Host "Assets uploaded: https://github.com/${{ github.repository }}/releases/tag/$tag"
+        echo "Uploading assets for $TAG : ${assets[*]}"
+        gh release upload "$TAG" "${assets[@]}" --clobber
+        echo "Assets uploaded: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
 
   # Portable core binaries (linux-x64, osx-arm64, osx-x64) + SHA256SUMS for `wkappbot-code install`.
   # A release created with GITHUB_TOKEN triggers no other workflow, so it is called from here.
