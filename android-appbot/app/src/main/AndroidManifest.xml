@@ -7,8 +7,6 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- Lets the intent tool open Android's own uninstall confirmation; the owner still confirms there. -->
-    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Normal permission (auto-granted once declared); lets the SAF-grant notification actually
          pop the picker to the foreground on API 29+ instead of silently waiting for a tap. -->
@@ -28,10 +26,6 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
         <!-- intent: it names the app an intent goes to before it can report that app as verified. -->
-        <intent>
-            <action android:name="android.intent.action.DELETE" />
-            <data android:scheme="package" />
-        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
