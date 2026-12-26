@@ -21,8 +21,14 @@ function Get-ResearchSelftestWorkflow([string]$File) {
     if ($path.StartsWith('experiments/pronunciation-rank15-onset-sidecar/', [StringComparison]::Ordinal)) {
         return 'pronunciation-rank15-onset-sidecar.yml'
     }
+    if ($path.StartsWith('experiments/pronunciation-modern-finals-native/', [StringComparison]::Ordinal)) {
+        return 'pronunciation-modern-finals-native.yml'
+    }
     if ($path.StartsWith('experiments/pronunciation-basic-cv-native/', [StringComparison]::Ordinal)) {
         return 'pronunciation-basic-cv-native.yml'
+    }
+    if ($path.StartsWith('experiments/pronunciation-million-reference/', [StringComparison]::Ordinal)) {
+        return 'pronunciation-million-reference.yml'
     }
     if ($path.StartsWith('experiments/pronunciation-public-trend-asr/', [StringComparison]::Ordinal)) {
         return 'pronunciation-public-trend-asr.yml'
@@ -53,9 +59,15 @@ if ($SelfTest) {
         @('experiments\pronunciation-rank15-onset-sidecar\sidecar.py', 'pronunciation-rank15-onset-sidecar.yml'),
         @('experiments/pronunciation-rank15-onset-sidecar/test_sidecar.py', 'pronunciation-rank15-onset-sidecar.yml'),
         @('experiments/pronunciation-rank15-onset-sidecar-old/test.py', $null),
+        @('experiments/pronunciation-modern-finals-native/finals.py', 'pronunciation-modern-finals-native.yml'),
+        @('experiments\pronunciation-modern-finals-native\test_finals.py', 'pronunciation-modern-finals-native.yml'),
+        @('experiments/pronunciation-modern-finals-native-old/script.py', $null),
         @('experiments/pronunciation-basic-cv-native/basic.py', 'pronunciation-basic-cv-native.yml'),
         @('experiments\pronunciation-basic-cv-native\test_basic.py', 'pronunciation-basic-cv-native.yml'),
         @('experiments/pronunciation-basic-cv-native-old/script.py', $null),
+        @('experiments/pronunciation-million-reference/runner.py', 'pronunciation-million-reference.yml'),
+        @('experiments\pronunciation-million-reference\catalog.py', 'pronunciation-million-reference.yml'),
+        @('experiments/pronunciation-million-reference-old/runner.py', $null),
         @('experiments/pronunciation-public-trend-asr/benchmark.py', 'pronunciation-public-trend-asr.yml'),
         @('experiments/pronunciation-public-trend-asr/test_benchmark.py', 'pronunciation-public-trend-asr.yml'),
         @('experiments\pronunciation-public-trend-asr\prepare_stt.sh', 'pronunciation-public-trend-asr.yml'),

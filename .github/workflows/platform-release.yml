@@ -554,6 +554,11 @@ jobs:
           ver="${TAG#v}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "release tag: $TAG (core ${CORE_VERSION:-?} @ ${CORE_SHA:0:9})"
+          # The files of the latest release are what installers download now: they are never replaced under them.
+          if [ "$REPLACE" = true ]; then
+            latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" || { echo "::error::replace refused: the latest release could not be read"; exit 1; }
+            if [ "$latest" = "$TAG" ]; then echo "::error::replace refused: $TAG is already latest"; exit 1; fi
+          fi
           # Windows ZIP (the asset contract of build.cmd and the README install: wkappbot-<ver>.zip holding
           # wkappbot.exe + wkappbot-core.exe). The core ships .xz-compressed over 100 MB, so unpack it for the ZIP.
           zdir="$RUNNER_TEMP/winzip"; rm -rf "$zdir"; mkdir -p "$zdir"
@@ -598,9 +603,19 @@ jobs:
     with:
       release_tag: ${{ needs.release.outputs.latest_tag }}
 
+  # The npm package people install today, with the core this run is about to mark latest, on every OS.
+  npm-newcore:
+    needs: release
+    if: needs.release.outputs.latest_tag != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/npm-newcore.yml
+    with:
+      release_tag: ${{ needs.release.outputs.latest_tag }}
+
   promote-latest:
     name: mark the release latest
-    needs: [release, company-install]
+    needs: [release, company-install, npm-newcore]
     runs-on: ubuntu-latest
     permissions:
       contents: write

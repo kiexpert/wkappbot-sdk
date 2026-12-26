@@ -1,0 +1,54 @@
+{
+  "id": "appbot-android-dictation-rhythm-timing",
+  "app": "wkappbot-sdk",
+  "title": "AppBot Dictation: Syllable, word, endpoint and mono timing",
+  "title_ko": "음절·단어 박자·종료 및 모노 시간 담당",
+  "desc": "Own acoustic timing and boundary proposal quality, including actual frame/sample timestamps and explicit unknowns; not speaker identity or lexical acceptance.",
+  "steps": [
+    "RESPONSIBILITY CHECKPOINT: independently own this lane, not the entire dictation engine. The umbrella appbot-android-dictation governs consent and acceptance; use its index for routing. Read the current experiments/whisper-domain/RESEARCH_PLAN.md and RESEARCH_JOURNAL.md; record exact source/fixture revisions, baseline, hypothesis, held-out split, metrics and cost before running. Parallel lanes continue independently.",
+    "ALGORITHM: use overlap-window spectral/energy transitions, onset/offset and duration, recent reliable speech-rate history and measured source-specific uncertainty to propose syllable and word boundaries. Calibrate separately for voiced, true whisper, fast speech, pauses, code switches and noise. A biological duration prior is soft evidence, not a hard proof of not-speech; account for real measured rather than requested TTS tempo.",
+    "MEASURE: freeze speech and independent annotated timing panels with clear actual or estimated boundary provenance. Report syllable/word onset and endpoint precision/recall/F1 by tolerance, absolute-time error, signed delay, false split/merge, silence false trigger and start/end latency, RTF and backlog. Keep token timestamps distinct from ground-truth phoneme/syllable boundaries. Compare fixed window, overlapping adaptive onset and bounded alternatives using same budget; use actual PCM interval sample counts, not UI refresh.",
+    "MONO CLOCK: follow timed-mono-evidence contract. Capture frame timestamp/position must be genuine, monotonic and align with calibrated pose clock, route epoch and loss count. Callback/arrival time is not sampling time; stale/uncertain/gap/reset observations abstain. Motion/rotation on mono is not stereo or a position; no artificial spatial evidence, and never delay the normal path merely to infer it.",
+    "ENDPOINT HANDOFF: deliver causal, bounded, route-current observation intervals and candidate word/endpoint confidence to live rows and search; provisional text never equals confirmed endpoint. Test silence, ≤100 ms pre-roll if supported by actual ring, overlap, rapid rate change, cancellation, route switches and no fabricated endpoint. No new capture or persistent audio.",
+    "NEXT: compare real rhythm evidence with onset sidecar and WordBeatBoundaryDetector; do not claim a separate producer or actual handset timing from metadata fixtures. Keep timing-only wins separate from improvements in CER.",
+    "SOURCE ANCHORS (audited public main 5abfd369): android-appbot/app/src/main/java/**/WordBeatBoundaryDetector.kt (one source match in audited Git tree); android-appbot/experiments/dictation-next/rank15-onset/README.md; android-appbot/experiments/dictation-next/timed-mono-evidence/README.md; experiments/whisper-domain/DURATION-PRIOR.md. Pending experiment sources must be pinned when reviewed; this skill does not imply they are merged.",
+    "RELATED REQUIREMENTS: this lane is a foundational technical reference; no cross-track prerequisite. The umbrella is the index and governing acceptance reference, not a recursive skill requirement. RECORD AND RESUME: append the measured result, denominator, environment, failing cases, artifact SHA, source/PR/build status, decision, next smallest test and remaining blocker to the versioned research journal. Keep NOT_RUN/BLOCKED/PARTIAL/MEASURED, source-only/emulator/signed app/authorized device distinct. Never treat a green CI or installed build as accuracy proof. Advance this skill version only for a reproducible contract/evidence change; do not publish private audio, transcript, identity, credentials or private links."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-rhythm-timing",
+      "expect": "RESPONSIBILITY CHECKPOINT",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-rhythm-timing",
+      "expect": "RECORD AND RESUME",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-rhythm-timing",
+      "expect": "SOURCE ANCHORS",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "android",
+    "appbot",
+    "dictation",
+    "responsibility-track",
+    "research-journal",
+    "rhythm",
+    "syllable",
+    "word",
+    "endpoint",
+    "mono",
+    "timing"
+  ],
+  "source_refs": null,
+  "regression_script": null,
+  "author": "dot",
+  "created": "2026-12-26T08:47:52.039870Z",
+  "updated": "2026-12-26T08:47:52.039870Z",
+  "version": "1.0"
+}

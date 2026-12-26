@@ -13,7 +13,7 @@
     " python3 -c \"import json,sys; [print(t['url'][:80]) for t in json.load(sys.stdin)]\"",
     "KILL foreign Chrome: Stop-Process -Id <pid> -Force (safe -- these are NOT wkappbot-owned instances). OR close all Chrome windows manually if unsure.",
     "VERIFY clear: wkappbot cdp open <url> => OK {hwnd:..., cdp:9612}",
-    "NOTE: wkappbot-owned Chrome (launched by cdp open) appears in wkappbot a11y windows. Foreign = not in that list. Never kill wkappbot-owned Chrome -- use wkappbot cdp close instead."
+    "NOTE: verify ownership through currently advertised read-only process/window inspection and CDP metadata. Absence from a listing is not proof of foreign ownership. Retired CLI enumeration spelling is masked. Never kill wkappbot-owned Chrome -- use wkappbot cdp close instead."
   ],
   "requirements": [
     {
@@ -38,6 +38,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-05-09T03:37:26.0906696Z",
-  "updated": "2026-05-09T03:37:26.0906784Z",
-  "version": "1.0"
+  "updated": "2026-12-26T07:25:43.381304Z",
+  "version": "1.1"
 }

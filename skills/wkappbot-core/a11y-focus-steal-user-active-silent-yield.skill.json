@@ -47,11 +47,6 @@
       "cmd": "wkappbot a11y inspect",
       "expect": "no FOCUS-STEAL false positive",
       "prompt": null
-    },
-    {
-      "cmd": "wkappbot a11y windows",
-      "expect": "sentinel ignores intentional focus",
-      "prompt": null
     }
   ],
   "primary_cmd": "wkappbot a11y find {proc:nfrunlite} --depth 3",
@@ -74,6 +69,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-04-19T07:19:05.2885677Z",
-  "updated": "2026-07-02T07:47:03.4152811Z",
-  "version": "1.18"
+  "updated": "2026-12-26T07:25:43.381304Z",
+  "version": "1.19"
 }

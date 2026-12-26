@@ -15,15 +15,15 @@ on:
 permissions:
   contents: read
 
-# Shares the relay's lock: both jobs push the same gh-pages branch.
-concurrency:
-  group: harness-pages-relay
-  cancel-in-progress: false
-
+# Only a run on main publishes. As in webvm-x64.yml the lock is per job and the long build does not hold the relay's
+# lock (harness-pages-relay): image builds lock among themselves, and a rejected gh-pages push replays on the new tip.
 jobs:
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    concurrency:
+      group: ${{ github.ref == 'refs/heads/main' && 'webvm-image-publish' || format('webvm-image-{0}', github.ref) }}
+      cancel-in-progress: false
     env:
       TARGET_HASH: 23ade98d428c8527
       T1: ${{ secrets.GH_LICENSE_TOKEN }}
@@ -59,21 +59,38 @@ jobs:
           cat image/manifest.json
 
       - name: Publish beside the page
+        if: github.ref == 'refs/heads/main'
         run: |
           set -eu
-          git clone -q --depth 1 --branch gh-pages "https://x-access-token:${TOK}@github.com/${REPO}.git" pages
-          rm -rf pages/webvm/image
-          mkdir -p pages/webvm
-          cp -r image pages/webvm/image
-          cd pages
-          git config user.name "pages-relay"
-          git config user.email "pages-relay@users.noreply.github.com"
-          git add -A
-          git commit -q -m "webvm image $(date -u +%FT%TZ)" || { echo "image unchanged"; exit 0; }
-          git push -q "https://x-access-token:${TOK}@github.com/${REPO}.git" gh-pages
-          echo "image published"
+          url="https://x-access-token:${TOK}@github.com/${REPO}.git"
+          git clone -q --depth 1 --branch gh-pages "$url" pages
+          git -C pages config user.name "pages-relay"
+          git -C pages config user.email "pages-relay@users.noreply.github.com"
+          apply() { rm -rf pages/webvm/image && mkdir -p pages/webvm && cp -r image pages/webvm/image; }
+          # Other jobs push this branch too: a rejected push fetches the new tip and replays. 2 = nothing to commit
+          push_pages() {
+            for try in 1 2 3 4 5; do
+              if [ "$try" != 1 ]; then
+                sleep $((try * 5))
+                { git -C pages fetch -q --depth 1 "$url" gh-pages && git -C pages reset -q --hard FETCH_HEAD && git -C pages clean -qfdx; } || continue
+              fi
+              apply && git -C pages add -A || return 1
+              git -C pages diff --cached --quiet && return 2
+              git -C pages commit -q -m "$1" || return 1
+              git -C pages push -q "$url" HEAD:gh-pages && return 0
+              echo "push not taken (try $try), replaying on the new tip"
+            done
+            return 1
+          }
+          rc=0; push_pages "webvm image $(date -u +%FT%TZ)" || rc=$?
+          case "$rc" in
+            0) echo "image published" ;;
+            2) echo "image unchanged" ;;
+            *) echo "the image could not be pushed"; exit 1 ;;
+          esac
 
       - name: Request a Pages build
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ env.TOK }}
         run: |
