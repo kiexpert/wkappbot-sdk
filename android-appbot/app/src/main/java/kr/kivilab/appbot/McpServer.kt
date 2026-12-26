@@ -257,6 +257,15 @@ class McpServer : Service() {
             { worker.currentStereoMode() })
     }
 
+    internal fun dictationStereoSources(): List<kr.kivilab.appbot.ui.StereoSourceSelection.Tried>? {
+        val token = dictationToken ?: return null
+        val worker = dictationWorker ?: return null
+        return dictationGate.captureRead(token, { dictationNoticeVisible },
+            { checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
+            { instance === this && dictationToken === token && dictationWorker === worker },
+            { worker.currentStereoSources() })
+    }
+
     private fun dictationStereoStartupDiagnostic(): StereoCaptureContract.StartupDiagnostic? {
         val token = dictationToken ?: return null
         val worker = dictationWorker ?: return null
@@ -1001,7 +1010,8 @@ class McpServer : Service() {
                 val status = DictationStatus.read(applicationContext, scope, offlineDictationEngineAvailable(), dictationCanaryPhase,
                     if (scope == DictationStatus.Route.ALL) dictationQueueSnapshot() else null,
                     stereoMode = { dictationStereoMode() },
-                    stereoDiagnostic = { dictationStereoStartupDiagnostic() })
+                    stereoDiagnostic = { dictationStereoStartupDiagnostic() },
+                    stereoSources = { dictationStereoSources() })
                 return textResult(status.toString(), false)
             }
             // Reuse the host's APK tools when a client has not refreshed its named MCP tools.

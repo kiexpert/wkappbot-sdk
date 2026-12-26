@@ -50,7 +50,8 @@ internal object DictationStatus {
                         archive: () -> PrivateDictationArchive.StatusCounts?,
                         queue: DictationQueueSnapshot? = null,
                         stereoMode: () -> DictationStereoTrial.Mode? = { null },
-                        stereoDiagnostic: () -> StereoCaptureContract.StartupDiagnostic? = { null }): JSONObject {
+                        stereoDiagnostic: () -> StereoCaptureContract.StartupDiagnostic? = { null },
+                        stereoSources: () -> List<StereoSourceSelection.Tried>? = { null }): JSONObject {
         val out = JSONObject().put("ok", true).put("schema", 1)
         if (route == Route.ALL || route == Route.MODEL) {
             out.put("engine_available", available)
@@ -88,6 +89,9 @@ internal object DictationStatus {
                     .put("device_format", diagnostic.device.name.lowercase(Locale.ROOT))
                     .put("mapping", diagnostic.mapping.name.lowercase(Locale.ROOT))
             } ?: JSONObject.NULL)
+            out.put("stereo_source_attempts", stereoSources()?.let { tried ->
+                JSONArray(tried.map { JSONObject().put("source", it.source.wire).put("outcome", it.outcome) })
+            } ?: JSONObject.NULL)
         }
         return out
     }
@@ -95,7 +99,8 @@ internal object DictationStatus {
     fun read(context: Context, route: Route, available: Boolean, phase: DictationForegroundGate.Phase,
              queue: DictationQueueSnapshot? = null,
              stereoMode: () -> DictationStereoTrial.Mode? = { null },
-                        stereoDiagnostic: () -> StereoCaptureContract.StartupDiagnostic? = { null }): JSONObject =
+                        stereoDiagnostic: () -> StereoCaptureContract.StartupDiagnostic? = { null },
+             stereoSources: () -> List<StereoSourceSelection.Tried>? = { null }): JSONObject =
         result(route, available, phase, {
             modelState(available, phase) {
                 val root = context.noBackupFilesDir.toPath().resolve("offline-models")
@@ -104,5 +109,5 @@ internal object DictationStatus {
                     Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) == model.size
                 }
             }
-        }, { WhisperReviewStore.current.mode() }, { PrivateDictationArchive.statusCounts(context) }, queue, stereoMode, stereoDiagnostic)
+        }, { WhisperReviewStore.current.mode() }, { PrivateDictationArchive.statusCounts(context) }, queue, stereoMode, stereoDiagnostic, stereoSources)
 }

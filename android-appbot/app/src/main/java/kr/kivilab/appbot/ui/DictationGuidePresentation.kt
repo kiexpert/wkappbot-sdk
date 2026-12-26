@@ -42,7 +42,8 @@ internal object DictationGuidePresentation {
     private fun compactRoute(mode: DictationStereoTrial.Mode): String = when (mode) {
         DictationStereoTrial.Mode.MONO -> "모노"
         DictationStereoTrial.Mode.TRYING, DictationStereoTrial.Mode.TRYING_UNPROCESSED,
-        DictationStereoTrial.Mode.TRYING_PREFERRED_MIC, DictationStereoTrial.Mode.TRYING_PREFERRED_UNPROCESSED -> "스테레오 확인 중"
+        DictationStereoTrial.Mode.TRYING_PREFERRED_MIC, DictationStereoTrial.Mode.TRYING_PREFERRED_UNPROCESSED,
+        DictationStereoTrial.Mode.TRYING_VOICE_RECOGNITION -> "스테레오 확인 중"
         DictationStereoTrial.Mode.CHECKING_CHANNELS -> "채널 확인 중·인식0번"
         DictationStereoTrial.Mode.VERIFIED_STEREO -> "스테레오·인식0번"
         DictationStereoTrial.Mode.FALLBACK_MONO -> "모노(확인 실패)"
