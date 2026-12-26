@@ -5,6 +5,7 @@ final class WhisperPcmBridge {
     private WhisperPcmBridge() {}
     static native long open(String verifiedPrivatePath);
     static native byte[] decode(long handle, short[] samples, int length);
+    static native byte[] decodeLivePrefix(long handle, short[] samples, int length, int budgetMillis);
     /** Advisory metadata from the same primary decode. First float is lexical count
      * (or -1 unavailable), then completed-state probabilities in lexical-token order.
      * A null text result invalidates all metadata. No timestamps; whole VAD span only. */

@@ -13,8 +13,21 @@ internal object DictationLiveRows {
      * A null key explicitly represents unassigned sound, not a new speaker. */
     data class Row(val streamId: String?, val view: LocalCaptionPreview.View,
         val progress: DictationLiveProgress? = null,
-        val sourceState: SourceState = SourceState.UNSPECIFIED) {
-        val key: String get() = streamId?.let { "live:source:$it" } ?: "live:unclassified"
+        val sourceState: SourceState = SourceState.UNSPECIFIED,
+        // Optional provider-owned transient track ID and a real, provisional
+        // speaker association. No UI-generated IDs or last-row guesses.
+        val trackId: String? = null,
+        val provisionalStreamId: String? = null,
+        // An anonymous session-local alias from the producer, never a raw
+        // stream identifier or guessed personal identity.
+        val speakerLabel: String? = null) {
+        val displayStreamId: String? get() = streamId ?: provisionalStreamId
+        fun displaySpeakerLabel(): String? {
+            val label = speakerLabel?.takeIf { displayStreamId != null &&
+                it.isNotBlank() && it.length <= 24 && it.none { c -> c.isISOControl() } } ?: return null
+            return if (streamId == null) label.removeSuffix("?") + "?" else label
+        }
+        val key: String get() = displayStreamId?.let { "live:source:$it" } ?: "live:unclassified"
         val hasText: Boolean get() = (view.stable + view.tentative).isNotBlank()
         fun displayProgress(): DictationLiveProgress? = progress.takeUnless { hasText }
         fun showProgress(): Boolean = !hasText && (progress != null || sourceState == SourceState.ACTIVE)
@@ -29,7 +42,8 @@ internal object DictationLiveRows {
         working: DictationWorkerTiming.Stage?): List<RunningStage> = buildList {
         if (captureObserved || decoder?.stage == DictationLiveProgress.Stage.COLLECTING) add(RunningStage.COLLECTING)
         when (working) {
-            DictationWorkerTiming.Stage.PLAIN_ASR, DictationWorkerTiming.Stage.LEXICAL_ASR -> add(RunningStage.RECOGNIZING)
+            DictationWorkerTiming.Stage.PLAIN_ASR, DictationWorkerTiming.Stage.LEXICAL_ASR,
+            DictationWorkerTiming.Stage.LIVE_PREVIEW -> add(RunningStage.RECOGNIZING)
             DictationWorkerTiming.Stage.ACOUSTIC_HINT -> add(RunningStage.ACOUSTIC_REVIEW)
             // Fast per-frame VAD and archive timing are diagnostic-only; avoid
             // flickering existing row status labels.
@@ -65,11 +79,20 @@ internal object DictationLiveRows {
         // requires actual source-local end evidence. No UI cache resurrects a
         // revoked/missing source or archives/merges utterances. Last update wins,
         // but the original insertion order/row key is retained.
+        // Only a genuine stable track may move between provisional and verified
+        // speakers. Discard older snapshots for that track before row grouping.
+        val lastTrackIndex = HashMap<String, Int>()
+        input.forEachIndexed { index, row ->
+            row.trackId?.takeIf { it.isNotBlank() }?.let { lastTrackIndex[it] = index }
+        }
         val ordered = linkedMapOf<String, Row>()
-        for (row in input) {
+        for ((index, row) in input.withIndex()) {
+            if (row.trackId != null && (row.trackId.isBlank() || lastTrackIndex[row.trackId] != index)) continue
             if (row.streamId != null && row.streamId.isBlank()) continue
+            if (row.provisionalStreamId != null &&
+                (row.provisionalStreamId.isBlank() || row.trackId.isNullOrBlank())) continue
             if (row.sourceState != SourceState.ENDED && (row.hasText || row.showProgress())) ordered[row.key] = row
-            else ordered.remove(row.key)
+            else if (row.trackId == null || ordered[row.key]?.trackId == row.trackId) ordered.remove(row.key)
         }
         return ordered.values.toList()
     }
@@ -80,22 +103,26 @@ internal object DictationLiveRows {
  * not a name or proof of a person's identity. */
 internal object DictationChatPresentation {
     enum class State { FINAL, PARTIAL, WAITING, UNCLASSIFIED, COLLECTING, DECODING }
-    data class Line(val stable: String, val tentative: String, val state: State, val acoustic: Boolean = false) {
-        val prefix: String get() = if (state == State.WAITING) "" else if (state == State.UNCLASSIFIED) {
+    data class Line(val stable: String, val tentative: String, val state: State, val acoustic: Boolean = false,
+        val speakerLabel: String? = null) {
+        val prefix: String get() = if (state == State.WAITING) speakerLabel?.let { "$it : " }.orEmpty()
+        else if (state == State.UNCLASSIFIED && speakerLabel == null) {
             if (acoustic) "미확정 음향 : =" else "미확정 음향 : "
-        } else if (acoustic) "익명 : =" else "익명 : "
+        } else if (acoustic) "${speakerLabel ?: "익명"} : =" else "${speakerLabel ?: "익명"} : "
         val text: String get() = stable + tentative
     }
     fun confirmed(text: String) = Line(text, "", State.FINAL)
-    fun live(row: DictationLiveRows.Row) = Line(row.view.stable, row.view.tentative, State.PARTIAL)
+    fun live(row: DictationLiveRows.Row) = Line(row.view.stable, row.view.tentative, State.PARTIAL,
+        speakerLabel = row.displaySpeakerLabel())
     /** Only producer-attached current-row evidence may accompany a text hypothesis.
      * The global capture/worker preview may belong to a different queued utterance. */
     fun attachedAcoustic(row: DictationLiveRows.Row): String? =
         row.progress?.takeIf { row.hasText && row.sourceState == DictationLiveRows.SourceState.ACTIVE &&
-            it.stage != DictationLiveProgress.Stage.UNCLASSIFIED }
+            (it.stage != DictationLiveProgress.Stage.UNCLASSIFIED ||
+                (row.displayStreamId != null && !row.trackId.isNullOrBlank())) }
             ?.let { encodeAcoustic(it.shorthand) }
-    fun pending(progress: DictationLiveProgress?): Line {
-        if (progress == null) return Line("", "(대기 중)…", State.WAITING)
+    fun pending(progress: DictationLiveProgress?, speakerLabel: String? = null): Line {
+        if (progress == null) return Line("", "(대기 중)…", State.WAITING, speakerLabel = speakerLabel)
         val code = encodeAcoustic(progress.shorthand)
         val state = when (progress.stage) {
             DictationLiveProgress.Stage.UNCLASSIFIED -> State.UNCLASSIFIED
@@ -104,8 +131,8 @@ internal object DictationChatPresentation {
         }
         return if (code == null) {
             val placeholder = if (state == State.UNCLASSIFIED) "(대기 중)…" else "(속기 중)…"
-            Line("", placeholder, state)
-        } else Line("", code, state, acoustic = true)
+            Line("", placeholder, state, speakerLabel = speakerLabel)
+        } else Line("", code, state, acoustic = true, speakerLabel = speakerLabel)
     }
 
     // Lossless UI-only compression of real acoustic bins; never phonetic output.

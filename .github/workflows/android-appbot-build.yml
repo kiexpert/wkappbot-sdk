@@ -681,6 +681,34 @@ jobs:
         run: |
           gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -PwkDictationLocalGitProof=true \
             "-PwkDictationLocalGitProofLibDir=$RUNNER_TEMP/dictation-proof-jni"
+          mkdir -p "$RUNNER_TEMP/dictation-test-apks"
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
+            "$RUNNER_TEMP/dictation-test-apks/archive.apk"
+          # AGP generates only the configured instrumentation runner. Build a second test
+          # APK using that same supported path instead of relying on extra manifest entries.
+          gradle :app:assembleDebugAndroidTest --no-daemon -PwkDictationLocalGitProof=true \
+            -PwkDictationMultiSourceVisualProof=true \
+            "-PwkDictationLocalGitProofLibDir=$RUNNER_TEMP/dictation-proof-jni"
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
+            "$RUNNER_TEMP/dictation-test-apks/visual.apk"
+          # Inspect the produced APKs, not just the source manifest.
+          for kind in archive visual; do
+            "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print \
+              "$RUNNER_TEMP/dictation-test-apks/$kind.apk" >"$RUNNER_TEMP/dictation-test-apks/$kind.xml"
+          done
+          python3 - "$RUNNER_TEMP/dictation-test-apks" <<'PYCODE'
+          import pathlib, sys, xml.etree.ElementTree as ET
+          root = pathlib.Path(sys.argv[1])
+          namespace = "{http://schemas.android.com/apk/res/android}"
+          for kind, runner in (
+              ("archive", "DictationLocalGitInstrumentation"),
+              ("visual", "DictationMultiSourceVisualInstrumentation"),
+          ):
+              instrument = ET.parse(root / (kind + ".xml")).getroot().find("instrumentation")
+              assert instrument is not None
+              assert instrument.attrib[namespace + "name"] == "kr.kivilab.appbot." + runner
+              assert instrument.attrib[namespace + "targetPackage"] == "kr.kivilab.appbot.debug"
+          PYCODE
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -704,6 +732,12 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: bash .github/workflows/scripts/android-dictation-local-git-proof.sh
+      - name: Upload synthetic simultaneous live-speaker screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: dictation-multi-source-visual
+          path: ${{ runner.temp }}/dictation-multi-source-visual/*.png
+          if-no-files-found: error
 
   build-release-apk:
     name: Build signed release APK
