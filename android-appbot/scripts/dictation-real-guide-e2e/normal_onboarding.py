@@ -17,14 +17,14 @@ def grant(s,name):
  data=adb(s,"shell","dumpsys","package",PACKAGE)
  return bool(re.search(r"android\.permission\."+name+r": granted=true(?:[,\s]|$)",data))
 
-def main():
+def main(telemetry=None):
  p=argparse.ArgumentParser();p.add_argument("--serial",required=True);p.add_argument("--evidence",type=pathlib.Path,required=True);a=p.parse_args();s=a.serial;check_emulator(s)
  profile=from_evidence(a.evidence.parent)
  a.evidence.mkdir(parents=True,exist_ok=True)
  adb(s,"shell","am","start","-W","-n",PACKAGE+"/.MainActivity")
  deadline=time.monotonic()+180
  pressed_start=False;notification_clicked=False;notification_confirmed=False;notification_clicked_at=0
- notification_scrolls=0;start_scrolls=0
+ notification_scrolls=0;start_scrolls=0;telemetry_prepared=False
  while time.monotonic()<deadline:
   try:n,raw=ui(s)
   except (subprocess.SubprocessError,ET.ParseError,AssertionError):time.sleep(1);continue
@@ -76,11 +76,15 @@ def main():
    notification_confirmed=True
    save(a.evidence,"02-notification-os-granted",raw,s)
    print("Read-only OS POST_NOTIFICATIONS grant confirmed",flush=True)
+  if telemetry is not None and not telemetry_prepared:
+   telemetry.prepare();telemetry_prepared=True
+   continue # UI may have changed during legitimate named-token setup
   if not pressed_start:
    b=one(n,lambda x:own(x) and x.get("text")=="자동 받아쓰기 켜기")
    if b is not None:
     save(a.evidence,"02-dictation-start",raw,s)
     pressed_start=True;tap(s,b)
+    if telemetry is not None:telemetry.mark("startup")
     # Model download/native worker readiness is separate from UI consent.
     deadline=time.monotonic()+720
     print("Normal Guide dictation start selected; waiting for native model",flush=True);time.sleep(1);continue

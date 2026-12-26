@@ -54,9 +54,13 @@ cleanup() {
   trap - EXIT
   if (( rc != 0 )); then
     # This serial was proven to be the only disposable virtual guest.
-    adb -s "$serial" exec-out screencap -p > "$out/failure.png" 2>/dev/null || true
-    adb -s "$serial" shell uiautomator dump /sdcard/wk-guide-failure.xml >/dev/null 2>&1 || true
-    adb -s "$serial" exec-out cat /sdcard/wk-guide-failure.xml > "$out/failure.xml" 2>/dev/null || true
+    if [[ ! -e "$out/temporary-token-ui-sensitive" ]]; then
+      adb -s "$serial" exec-out screencap -p > "$out/failure.png" 2>/dev/null || true
+      adb -s "$serial" shell uiautomator dump /sdcard/wk-guide-failure.xml >/dev/null 2>&1 || true
+      adb -s "$serial" exec-out cat /sdcard/wk-guide-failure.xml > "$out/failure.xml" 2>/dev/null || true
+    else
+      printf 'Credential UI may be visible: screenshot/XML intentionally not retained.\n' >> "$out/state.txt"
+    fi
     printf 'FAILED_OR_BLOCKED (not a pass): see state and logs\n' >> "$out/state.txt"
   fi
   exit "$rc"
@@ -96,9 +100,14 @@ if [[ "$primary" != arm64-v8a ]]; then
   exit 5
 fi
 printf 'APK installed; awaiting normal consent/model/native worker\n' >> "$out/state.txt"
-python3 "$script_dir/normal_onboarding.py" --serial "$serial" --evidence "$out/onboarding" | tee "$out/onboarding.log"
-printf 'Actual Guide active; route and final capture readiness verification pending\n' >> "$out/state.txt"
-python3 "$script_dir/guide_e2e.py" --serial "$serial" --discovery "$discovery" --output "$out/guide" --apk-sha256 "$WK_TEST_APK_SHA" | tee "$out/guide.log"
+if [[ "${WK_GUIDE_NUMERIC_TELEMETRY:-0}" == 1 ]]; then
+  # Explicit optional diagnostic only; workflow policy requires manual exact r1503 dispatch.
+  python3 "$script_dir/telemetry_runner.py" --serial "$serial" --discovery "$discovery" --output "$out" --apk-sha256 "$WK_TEST_APK_SHA" | tee "$out/telemetry-guide.log"
+else
+  python3 "$script_dir/normal_onboarding.py" --serial "$serial" --evidence "$out/onboarding" | tee "$out/onboarding.log"
+  printf 'Actual Guide active; route and final capture readiness verification pending\n' >> "$out/state.txt"
+  python3 "$script_dir/guide_e2e.py" --serial "$serial" --discovery "$discovery" --output "$out/guide" --apk-sha256 "$WK_TEST_APK_SHA" | tee "$out/guide.log"
+fi
 python3 - "$out/guide/result.json" <<'PY'
 import json,sys
 r=json.load(open(sys.argv[1]))

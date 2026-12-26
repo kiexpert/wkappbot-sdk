@@ -17,6 +17,44 @@ def actual(state="마이크 활성 · 모델 준비됨",queue=NORMAL,stop=True,e
  if route is not None:n(card,"dictation_capture_route_status",route)
  return root,card,list(root.iter("node"))
 
+def density(state="마이크 활성 · 모노(경로 없음) · 정상",**kwargs):
+ root,card,_=actual(queue=None,route=None,**kwargs)
+ current=tagged(list(card.iter("node")),"dictation_guide_current_state")[0]
+ card.remove(current);header=n(card,"dictation_guide_header")
+ n(header,"dictation_guide_current_state",state)
+ return root,card,list(root.iter("node"))
+class DensityProfileTest(unittest.TestCase):
+ def test_exact_published_identity(self):
+  key=next(iter(DENSITY_IDENTITIES))
+  release=dict(zip(("source_commit","version_code","apk_sha256"),key));release.update(source_repository="kiexpert/wkappbot-sdk",expected_signer_sha256=SIGNER)
+  self.assertEqual(select_profile(release,release["apk_sha256"]),DENSITY)
+  for wrong in (dict(release,version_code=1504),dict(release,apk_sha256="b"*64),dict(release,source_commit="a"*40)):
+   with self.assertRaises(RuntimeError):select_profile(wrong)
+ def test_combined_active_quiet_route_and_loss(self):
+  root,card,nodes=density()
+  self.assertTrue(renderer_ready(nodes,DENSITY));self.assertTrue(quiet_ready(nodes,DENSITY))
+  self.assertFalse(renderer_ready(nodes,RENDERER));self.assertFalse(active(nodes,LEGACY))
+  self.assertTrue(onboarding_active_proof(ET.tostring(root),DENSITY))
+  self.assertTrue(capture_ready(nodes,True,True,DENSITY));self.assertFalse(capture_ready(nodes,True,False,DENSITY))
+  self.assertEqual(renderer_route(nodes,DENSITY),"Guide 입력: 모노(경로 없음)")
+  self.assertEqual(quality_sample(nodes,1,DENSITY)["queue"],NORMAL)
+  for route in DENSITY_ROUTES:
+   self.assertTrue(renderer_ready(density(state="마이크 활성 · "+route+" · 정상")[2],DENSITY))
+  lag=density(state="마이크 활성 · 모노 · 처리 중")[2]
+  self.assertTrue(renderer_ready(lag,DENSITY));self.assertFalse(quiet_ready(lag,DENSITY));self.assertEqual(queue_state(lag,DENSITY),BEHIND)
+  loss=density(state="마이크 활성 · 모노 · 입력 누락")[2]
+  self.assertFalse(renderer_ready(loss,DENSITY));self.assertEqual(quality_sample(loss,1,DENSITY)["queue"],LOST)
+ def test_reject_stale_ambiguous_unknown_foreign(self):
+  for state in ("마이크 비활성","마이크 비활성 · 입력 누락","마이크 중단 · 입력 접근 거부","마이크 활성 · 경로 미확정 · 정상","마이크 활성 · 스테레오 확인 중 · 정상","마이크 활성 · fake · 정상","받아쓰기 중지 중 · 모노 · 정상","마이크 활성 · 모노","마이크 활성 · 모노 · fake"):
+   self.assertFalse(renderer_ready(density(state=state)[2],DENSITY))
+  for kwargs in ({"stop":False},{"enabled":"false"},{"live":False}):self.assertFalse(renderer_ready(density(**kwargs)[2],DENSITY))
+  for tag,text,pkg in (("dictation_guide_header","",PACKAGE),("dictation_guide_current_state","마이크 활성 · 모노 · 정상",PACKAGE),("fixture_ui","",PACKAGE),("","", "foreign.app"),("dictation_cancel_preparation","준비 취소",PACKAGE)):
+   root,card,_=density();n(card,tag,text,package=pkg)
+   self.assertFalse(renderer_ready(list(root.iter("node")),DENSITY))
+  root,card,_=density(state="마이크 활성 · 모노 · 입력 누락")
+  n(card,"dictation_guide_queue_state",NORMAL)
+  self.assertFalse(renderer_ready(list(root.iter("node")),DENSITY))
+
 class RendererProfileTest(unittest.TestCase):
  def test_exact_version_identity_not_newer_number_or_wrong_digest(self):
   for key in LEGACY_IDENTITIES:
