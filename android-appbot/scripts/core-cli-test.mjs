@@ -66,9 +66,10 @@ test("help lists core verbs and the app's verbs", () => {
   for (const w of ["file list", "suggest <text>", "reflex <words>", "skill search", "verbs the app answers itself", "app list"]) assert.ok(r.t.includes(w), w);
 });
 
-test("help shows how to run python3, node and bash", () => {
+test("help shows how to run python3 and node, and no raw shell", () => {
   const t = load().text("help").t;
-  for (const w of ["exec python3 -c", "node -e", "exec bash -c"]) assert.ok(t.includes(w), w);
+  for (const w of ["exec python3 -c", "node -e"]) assert.ok(t.includes(w), w);
+  assert.ok(!t.includes("exec bash"), "help must not advertise a raw shell");
 });
 
 test("PR search help is sourced from Android host verbs", () => {
