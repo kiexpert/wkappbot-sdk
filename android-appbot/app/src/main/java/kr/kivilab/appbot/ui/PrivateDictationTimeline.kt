@@ -8,11 +8,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.snapshotFlow
@@ -168,11 +170,14 @@ internal fun PrivateDictationTimeline(
             // range, unless no sentence has arrived yet.
             val oldest = if (compact && loadedRequest == request && entries.isNotEmpty())
                 entries.minOf { it.spokenAt() } else Long.MIN_VALUE
+            val eligibleStatus = if (compact) DictationFeedOrder.compactStatus(statusRows) else statusRows
             val visibleStatus = if (compact && entries.isEmpty()) {
                 // A status-only home preview shows the last activity and last known loss;
                 // full status history remains in the scrollable records screen.
-                listOfNotNull(statusRows.lastOrNull { it.error }, statusRows.lastOrNull()).distinctBy { it.id }
-            } else statusRows.filter { it.at >= oldest }
+                val keys = listOfNotNull(eligibleStatus.lastOrNull { it.error }, eligibleStatus.lastOrNull())
+                    .map { it.text to it.error }.toSet()
+                eligibleStatus.filter { (it.text to it.error) in keys }
+            } else eligibleStatus.filter { it.at >= oldest }
             visibleStatus.forEach {
                 add(TimelineItem("status:${it.id}", it.at, status = it))
             }
@@ -184,9 +189,10 @@ internal fun PrivateDictationTimeline(
     }, compact) { item ->
         DictationFeedRowKey(item.id, item.at, item.entry?.session(), item.entry?.sequence())
     }
-    val rows = DictationFeedOrder.coalesceAdjacentStatus(orderedRows,
-        { item -> item.status?.let { it.text to it.error } },
-        { item, count -> item.copy(repeatCount = count) })
+    val statusKey: (TimelineItem) -> Pair<String, Boolean>? = { item -> item.status?.let { it.text to it.error } }
+    val withCount: (TimelineItem, Int) -> TimelineItem = { item, count -> item.copy(repeatCount = count) }
+    val rows = if (compact) DictationFeedOrder.coalesceCompactStatus(orderedRows, statusKey, withCount)
+        else DictationFeedOrder.coalesceAdjacentStatus(orderedRows, statusKey, withCount)
     val pageControls: @Composable () -> Unit = {
         if (!compact) {
             val ready = loadedRequest == request && !archiveUnavailable
@@ -264,6 +270,9 @@ internal fun PrivateDictationTimeline(
             val markColor = MaterialTheme.colorScheme.tertiary
             val line = DictationChatPresentation.confirmed(entry.displayedText())
             val scroll = rememberScrollState()
+            // Start at the newest sentence suffix; the fixed name stays in place.
+            // A manual horizontal scroll is retained until the entry or width changes.
+            LaunchedEffect(entry.displayedText(), scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
             Row(Modifier.fillMaxWidth().testTag("dictation_sentence_row")
                 .clickable(role = Role.Button, onClickLabel = if (uncertain) "속삭속기 검토 및 $editLabel" else editLabel) { edit = entry },
                 verticalAlignment = Alignment.CenterVertically) {
@@ -282,12 +291,11 @@ internal fun PrivateDictationTimeline(
         DictationLiveSourceRow(row, memoStyle, stageLabels, acousticEvidence = visual.takeIf { row.streamId == null && !row.hasText })
     }
     if (compact) {
-        Column(modifier.dictationOrientationBackdrop(orientation, orientationEnabled, visualColor)
-            .dictationAcousticBackdrop(visual, visualColor).testTag("home_dictation_feed")) {
-            header()
-            if (orientationEnabled) Text(stringResource(orientationLabel),
-                style = memoStyle, color = visualColor)
-            liveRows.forEach { row -> androidx.compose.runtime.key(row.key) { renderLive(row) } }
+        DictationCompactFeed(liveRows, modifier.dictationOrientationBackdrop(orientation, orientationEnabled, visualColor)
+            .dictationAcousticBackdrop(visual, visualColor), before = {
+                header()
+                if (orientationEnabled) Text(stringResource(orientationLabel), style = memoStyle, color = visualColor)
+            }, renderLive = renderLive) {
             noiseSummary?.let { renderNoiseSummary(it) }
             if (archiveUnavailable) Text(stringResource(R.string.dictation_archive_unavailable))
             else if (rows.isEmpty()) Text(stringResource(R.string.dictation_home_empty))
@@ -324,15 +332,15 @@ internal fun PrivateDictationTimeline(
         }
         // Archive rows retain their own edit IDs. Only the full timeline is chronological.
         val chronological = shownRows.asReversed()
-        val lastIndex = 1 + (if (archiveUnavailable) 1 else 0) + chronological.size + liveRows.size + (if (noiseSummary != null) 1 else 0)
+        val lastIndex = 1 + (if (archiveUnavailable) 1 else 0) + chronological.size + (if (noiseSummary != null) 1 else 0)
         LaunchedEffect(loadedRequest) {
             if (loadedRequest == request) {
                 mode = DictationFollowPolicy.Mode()
                 if (!latest) state.scrollToItem(lastIndex.coerceAtLeast(0))
             }
         }
-        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, liveRows.map { it.key }, noiseSummary, mode, latest, loadedRequest) {
-            if (latest && loadedRequest == request && mode.following && !mode.manualScroll && !state.isScrollInProgress && (chronological.isNotEmpty() || liveRows.isNotEmpty())) {
+        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, noiseSummary, mode, latest, loadedRequest) {
+            if (latest && loadedRequest == request && mode.following && !mode.manualScroll && !state.isScrollInProgress && chronological.isNotEmpty()) {
                 programmatic = true
                 try { state.scrollToItem(lastIndex) }
                 finally { programmatic = false }
@@ -343,22 +351,27 @@ internal fun PrivateDictationTimeline(
             pageControls()
             if (orientationEnabled) Text(stringResource(orientationLabel),
                 style = memoStyle, color = visualColor)
-            Box(Modifier.weight(1f).fillMaxWidth().dictationOrientationBackdrop(orientation, orientationEnabled, visualColor)
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().dictationOrientationBackdrop(orientation, orientationEnabled, visualColor)
                 .dictationAcousticBackdrop(visual, visualColor)) {
-                LazyColumn(Modifier.fillMaxSize().testTag("local_dictation_timeline"),
-                    state = state) {
-                    item(key = "header") { header() }
-                    if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
-                    items(chronological, key = { it.id }) { renderRow(it) }
-                    items(liveRows, key = { it.key }) { renderLive(it) }
-                    noiseSummary?.let { summary -> item(key = "noiseSummary") { renderNoiseSummary(summary) } }
-                    // Anchor to the true tail, even when the newest multiline row exceeds the viewport.
-                    item(key = "timelineTail") { Spacer(Modifier.height(1.dp)) }
+                val liveHeight = maxHeight * .45f
+                Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        LazyColumn(Modifier.fillMaxSize().testTag("local_dictation_timeline"), state = state) {
+                            item(key = "header") { header() }
+                            if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
+                            items(chronological, key = { it.id }) { renderRow(it) }
+                            noiseSummary?.let { summary -> item(key = "noiseSummary") { renderNoiseSummary(summary) } }
+                            item(key = "timelineTail") { Spacer(Modifier.height(1.dp)) }
+                        }
+                        if (latest && !mode.following) TextButton(
+                            onClick = { request = HistoryRequest(); mode = DictationFollowPolicy.Mode() },
+                            modifier = Modifier.align(Alignment.BottomEnd).testTag("dictation_jump_latest"),
+                        ) { Text("최신 기록으로") }
+                    }
+                    // Current live rows remain mounted through archive scrolling, and
+                    // cannot consume the full archive viewport when many tracks arrive.
+                    DictationLiveStrip(liveRows, Modifier.heightIn(max = liveHeight), renderLive)
                 }
-                if (latest && !mode.following) TextButton(
-                    onClick = { request = HistoryRequest(); mode = DictationFollowPolicy.Mode() },
-                    modifier = Modifier.align(Alignment.BottomEnd).testTag("dictation_jump_latest"),
-                ) { Text("최신 기록으로") }
             }
         }
     }

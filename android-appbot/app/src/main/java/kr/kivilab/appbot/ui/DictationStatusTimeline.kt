@@ -3,7 +3,9 @@ package kr.kivilab.appbot.ui
 /** Volatile presentation history, not a transcript or IME source. Events
  * follow sentence timestamps; a latched loss does not create repeated rows. */
 internal class DictationStatusEvents(private val now: () -> Long = System::currentTimeMillis) {
-    data class Event(val id: Long, val at: Long, val text: String, val error: Boolean = false)
+    enum class Kind { OTHER, PHASE, BACKLOG, WEAK }
+    data class Event(val id: Long, val at: Long, val text: String, val error: Boolean = false,
+        val kind: Kind = Kind.OTHER)
     private val events = ArrayDeque<Event>()
     private var sequence = 0L
     private var backlog = DictationBacklogMonitor.Level.KEEPING_UP
@@ -16,8 +18,8 @@ internal class DictationStatusEvents(private val now: () -> Long = System::curre
         if (backlog == level) return
         backlog = level
         when (level) {
-            DictationBacklogMonitor.Level.LOST -> add("받아쓰기가 너무 밀려 일부 음성이 빠졌어요.", true)
-            DictationBacklogMonitor.Level.BEHIND -> add("받아쓰기가 밀리고 있어요.")
+            DictationBacklogMonitor.Level.LOST -> add("받아쓰기가 너무 밀려 일부 음성이 빠졌어요.", true, Kind.BACKLOG)
+            DictationBacklogMonitor.Level.BEHIND -> add("받아쓰기가 밀리고 있어요.", kind = Kind.BACKLOG)
             DictationBacklogMonitor.Level.KEEPING_UP -> Unit
         }
     }
@@ -26,10 +28,10 @@ internal class DictationStatusEvents(private val now: () -> Long = System::curre
         if (phase == next) return
         phase = next
         when (next) {
-            "ACTIVE" -> add("받아쓰는 중 · 자동 음향 분석")
-            "STARTING" -> add("마이크와 모델 준비 중")
-            "STOPPING" -> add("받아쓰기 중지 중")
-            "OFF" -> add("받아쓰기 종료")
+            "ACTIVE" -> add("받아쓰는 중 · 자동 음향 분석", kind = Kind.PHASE)
+            "STARTING" -> add("마이크와 모델 준비 중", kind = Kind.PHASE)
+            "STOPPING" -> add("받아쓰기 중지 중", kind = Kind.PHASE)
+            "OFF" -> add("받아쓰기 종료", kind = Kind.PHASE)
         }
     }
 
@@ -41,7 +43,7 @@ internal class DictationStatusEvents(private val now: () -> Long = System::curre
             val index = events.indexOfFirst { it.id == weakEventId }
             val text = "약한 음향 단서 ${count}회"
             if (index >= 0) events[index] = events[index].copy(text = text)
-            else if (weakCount <= 0 || weakEventId == null) { add(text); weakEventId = sequence }
+            else if (weakCount <= 0 || weakEventId == null) { add(text, kind = Kind.WEAK); weakEventId = sequence }
         }
         weakCount = count
     }
@@ -52,8 +54,8 @@ internal class DictationStatusEvents(private val now: () -> Long = System::curre
         val loss = lastLoss
         if (loss != null && rows.none { it.id == loss.id }) listOf(loss) + rows else rows
     }
-    private fun add(text: String, error: Boolean = false) {
-        val event = Event(++sequence, now(), text, error)
+    private fun add(text: String, error: Boolean = false, kind: Kind = Kind.OTHER) {
+        val event = Event(++sequence, now(), text, error, kind)
         events.addLast(event)
         if (error) lastLoss = event
         // Volatile UI cache only; bounded independently from the durable archive.

@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kr.kivilab.appbot.BuildConfig
@@ -74,7 +75,7 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
             Text("오프라인 받아쓰기", style = MaterialTheme.typography.titleMedium)
             Text("켜면 필요한 모델(약 ${DictationCanaryModels.downloadMegabytes}MB)을 한 번 받습니다. 이후 앱봇을 열면 받아쓰기가 자동 시작돼요. 음성 파일은 저장하거나 전송하지 않아요.")
         }
-        if (!timelineStatus || phase == DictationForegroundGate.Phase.OFF) when (phase) {
+        if (compact || !timelineStatus || phase == DictationForegroundGate.Phase.OFF) when (phase) {
             DictationForegroundGate.Phase.ACTIVE -> Text("받아쓰는 중 · 자동 음향 분석" +
                 if (acousticCandidates > 0) " · 약한 음향 단서 ${acousticCandidates}회" else "",
                 style = MaterialTheme.typography.labelMedium)
@@ -96,28 +97,7 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
                 Text("받아쓰기가 밀리고 있어요. 잠시 천천히 말해 주세요.")
             DictationBacklogMonitor.Level.KEEPING_UP -> Unit
         }
-        if (!compact) {
-            stereoMode?.let { mode -> Text(when (mode) {
-                DictationStereoTrial.Mode.MONO -> "현재 입력: 모노"
-                DictationStereoTrial.Mode.TRYING -> "현재 입력: 스테레오 확인 중"
-                DictationStereoTrial.Mode.VERIFIED_STEREO -> "현재 입력: DIRECT 스테레오 · 인식은 채널 0"
-                DictationStereoTrial.Mode.FALLBACK_MONO -> "현재 입력: 스테레오 미지원 · 모노 복귀"
-                DictationStereoTrial.Mode.FALLBACK_UNAVAILABLE -> "현재 입력: 스테레오 경로 확인 불가 · 모노 복귀"
-                DictationStereoTrial.Mode.FALLBACK_CONFIGURATION_NULL -> "현재 입력: 스테레오 구성 정보 없음 · 모노 복귀"
-                DictationStereoTrial.Mode.FALLBACK_ROUTED_DEVICE_NULL -> "현재 입력: 스테레오 연결 경로 정보 없음 · 모노 복귀"
-                DictationStereoTrial.Mode.FALLBACK_MICROPHONES_EMPTY -> "현재 입력: 스테레오 마이크 정보 없음 · 모노 복귀"
-                DictationStereoTrial.Mode.FALLBACK_METADATA_IO -> "현재 입력: 스테레오 정보 읽기 오류 · 모노 복귀"
-                DictationStereoTrial.Mode.FALLBACK_METADATA_RUNTIME -> "현재 입력: 스테레오 정보 확인 오류 · 모노 복귀"
-                DictationStereoTrial.Mode.FALLBACK_ROUTE_SESSION_MISMATCH -> "현재 입력: 스테레오 세션 불일치 · 모노 복귀"
-                DictationStereoTrial.Mode.FALLBACK_ROUTE_CONFIGURATION_CHANGED -> "현재 입력: 스테레오 구성 변경 · 모노 복귀"
-                DictationStereoTrial.Mode.FALLBACK_ROUTE_DEVICE_INVALID -> "현재 입력: 스테레오 입력 경로 부적합 · 모노 복귀"
-                DictationStereoTrial.Mode.FALLBACK_ROUTE_DEVICE_CONFLICT -> "현재 입력: 스테레오 경로 정보 불일치 · 모노 복귀"
-                DictationStereoTrial.Mode.FALLBACK_FORMAT -> "현재 입력: 스테레오 형식 불일치 · 모노 복귀"
-                DictationStereoTrial.Mode.FALLBACK_MAPPING -> "현재 입력: 독립 채널 확인 불가 · 모노 복귀"
-                DictationStereoTrial.Mode.FALLBACK_SILENCED -> "현재 입력: 스테레오 입력 비활성 · 모노 복귀"
-                DictationStereoTrial.Mode.FALLBACK_CHANGED -> "현재 입력: 스테레오 경로 변경/읽기 오류 · 모노 복귀"
-            }, style = MaterialTheme.typography.labelMedium) }
-        }
+        stereoMode?.let { DictationCaptureRouteLabel(it) }
         if (showStop && (enabled || phase != DictationForegroundGate.Phase.OFF)) {
             TextButton(
                 enabled = phase != DictationForegroundGate.Phase.STOPPING,
@@ -139,4 +119,11 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
         }
         if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
     }
+}
+
+
+@Composable
+internal fun DictationCaptureRouteLabel(mode: DictationStereoTrial.Mode) {
+    Text(mode.displayKorean(), modifier = androidx.compose.ui.Modifier.testTag("dictation_capture_route_status"),
+        style = MaterialTheme.typography.labelMedium)
 }

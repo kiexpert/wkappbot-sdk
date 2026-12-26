@@ -34,7 +34,9 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             // independently exposes the production preview/progress semantics.
             val rows = visible.filter { tag(it)?.startsWith("fixture_multi_row_") == true }
             val ids = rows.map { tag(it)!!.removePrefix("fixture_multi_row_") }
-            if (ids.size == expected.size && ids.toSet() == expected.keys) {
+            if (root?.packageName?.toString() == app.packageName &&
+                ids.size == expected.size && ids.toSet() == expected.keys &&
+                (expected.isNotEmpty() || visible.any { tag(it) == "fixture_multi_archive" })) {
                 val matches = rows.all { row ->
                     val expectation = expected.getValue(tag(row)!!.removePrefix("fixture_multi_row_"))
                     val children = ownedVisible(row)
@@ -66,17 +68,37 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
         } finally { bitmap.recycle() }
     }
 
-    private fun next() {
+    private fun scrollArchiveWhileLive() {
+        fun archiveRows() = ownedVisible(automation.rootInActiveWindow).mapNotNull(::tag)
+            .filter { it.startsWith("fixture_archive_row_") }.toSet()
+        val initial = archiveRows()
+        check(initial.isNotEmpty())
+        val list = ownedVisible(automation.rootInActiveWindow).single {
+            tag(it) == "fixture_multi_archive"
+        }
+        check(list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
+        val deadline = SystemClock.uptimeMillis() + 15_000
+        while (SystemClock.uptimeMillis() < deadline) {
+            val current = archiveRows()
+            if (current.isNotEmpty() && current != initial) return
+            SystemClock.sleep(100)
+        }
+        error("Archive did not scroll independently of live strip")
+    }
+
+    private fun clickFixture(tagName: String) {
         val deadline = SystemClock.uptimeMillis() + 15_000
         while (SystemClock.uptimeMillis() < deadline) {
             val next = ownedVisible(automation.rootInActiveWindow).firstOrNull {
-                tag(it) == "fixture_multi_next"
+                tag(it) == tagName
             }
             if (next != null && next.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
             SystemClock.sleep(100)
         }
-        error("Cannot advance synthetic provider revision")
+        error("Cannot activate synthetic fixture $tagName")
     }
+
+    private fun next() = clickFixture("fixture_multi_next")
 
     fun run() {
         val fixture = instrumentation.startActivitySync(Intent().setClassName(
@@ -89,8 +111,23 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("화자 1 :", "첫째 준비 =Ag"),
                 "fixture-d" to ExpectedRow("화자 2 :", "셋째 확인 =EQ"),
                 "unassigned" to ExpectedRow("미확정 음향 :", "=AQ")))
+            val guide = ownedVisible(automation.rootInActiveWindow)
+            check(guide.any { tag(it) == "home_dictation_card" })
+            check(guide.any { tag(it) == "home_dictation_feed" })
+            check(guide.any { tag(it) == "dictation_capture_route_status" &&
+                it.text?.toString()?.contains("모노") == true })
+            check(guide.count { it.text?.toString()?.contains("받아쓰기가 밀리고 있어요.") == true } == 1)
+            check(guide.any { it.text?.toString()?.contains("×3") == true })
             screenshot(File(output, "01-unassigned.png"))
+            clickFixture("fixture_full_records")
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("화자 1 :", "첫째 준비 =Ag"),
+                "fixture-d" to ExpectedRow("화자 2 :", "셋째 확인 =EQ"),
+                "unassigned" to ExpectedRow("미확정 음향 :", "=AQ")))
             next()
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("화자 1 :", "첫째 준비 완료 =Aw"),
+                "fixture-d" to ExpectedRow("화자 2 :", "셋째 장치 점검 =Eg"),
+                "fixture-b" to ExpectedRow("화자 3? :", "둘째 연결 중 =Ag")))
+            scrollArchiveWhileLive()
             awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("화자 1 :", "첫째 준비 완료 =Aw"),
                 "fixture-d" to ExpectedRow("화자 2 :", "셋째 장치 점검 =Eg"),
                 "fixture-b" to ExpectedRow("화자 3? :", "둘째 연결 중 =Ag")))
@@ -100,6 +137,13 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
                 "fixture-d" to ExpectedRow("화자 2 :", "셋째 점검 완료 =Ew"),
                 "fixture-c" to ExpectedRow("화자 3 :", "둘째 연결 완료 =FA")))
             screenshot(File(output, "03-reassigned.png"))
+            next()
+            // A real active empty provider update keeps its speaker row; ended B is removed.
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("화자 1 :", "(대기 중)…"),
+                "fixture-d" to ExpectedRow("화자 2 :", "셋째 점검 완료 =Ew")))
+            next()
+            // Complete revoked snapshot clears every live row, while archive fixture survives.
+            awaitRowSnapshot(emptyMap())
         } finally {
             instrumentation.runOnMainSync { fixture.finish() }
         }

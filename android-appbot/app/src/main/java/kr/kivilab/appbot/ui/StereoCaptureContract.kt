@@ -13,7 +13,9 @@ internal object StereoCaptureContract {
         UNAVAILABLE(true), CONFIGURATION_NULL(true), ROUTED_DEVICE_NULL(true), MICROPHONES_EMPTY(true),
         METADATA_IO(true), METADATA_RUNTIME(true),
         FORMAT(false), MAPPING(false), SILENCED(false), REVOKED(false),
-        ROUTE_SESSION_MISMATCH(false), ROUTE_CONFIGURATION_CHANGED(false), ROUTE_DEVICE_INVALID(false), ROUTE_DEVICE_CONFLICT(false)
+        ROUTE_SESSION_MISMATCH(false), ROUTE_CONFIGURATION_CHANGED(false), ROUTE_DEVICE_INVALID(false), ROUTE_DEVICE_CONFLICT(false),
+        OPEN_MIN_BUFFER(false), OPEN_MIN_BUFFER_BAD_VALUE(false), OPEN_BUILD(false), OPEN_START(false), READ_ERROR(false), READ_COUNT(false),
+        DUPLICATE_CHANNELS(false)
     }
     sealed interface Probe {
         data class Ready(val route: DirectRoute) : Probe
@@ -210,25 +212,98 @@ internal object StereoCaptureContract {
         return mono()?.let { it to null }
     }
 
+    /** A categorical digital-channel check, not a physical microphone proof.
+     * Sum-only state across fragmented reads: no samples, spectral or speaker features retained.
+     * Quiet, constant, or highly correlated but non-identical PCM is inconclusive, not a failure.
+     * Exact varying duplicate channels across five consecutive 20ms windows are rejected.
+     * Three informative non-collinear windows supplement (never replace) strict DIRECT metadata. */
+    class ChannelEvidence {
+        enum class State { UNKNOWN, DISTINCT, DUPLICATE }
+        var state = State.UNKNOWN
+            private set
+        private var n = 0
+        private var sa = 0L; private var sb = 0L
+        private var aa = 0L; private var bb = 0L; private var ab = 0L
+        private var identical = true
+        private var distinctWindows = 0; private var duplicateWindows = 0
+        fun observe(samples: ShortArray, count: Int) {
+            require(count in 0..samples.size && count % 2 == 0)
+            if (state == State.DUPLICATE) return
+            for (at in 0 until count step 2) {
+                val a = samples[at].toLong(); val b = samples[at+1].toLong()
+                n++; sa+=a; sb+=b; aa+=a*a; bb+=b*b; ab+=a*b
+                identical = identical && a == b
+                if (n == FRAME) finishWindow()
+                if (state == State.DUPLICATE) return
+            }
+        }
+        fun reset() {
+            state=State.UNKNOWN; n=0; sa=0; sb=0; aa=0; bb=0; ab=0
+            identical=true; distinctWindows=0; duplicateWindows=0
+        }
+        private fun finishWindow() {
+            val va = aa.toDouble()/n - (sa.toDouble()/n)*(sa.toDouble()/n)
+            val vb = bb.toDouble()/n - (sb.toDouble()/n)*(sb.toDouble()/n)
+            val active = va >= 4096.0 && vb >= 4096.0
+            val cov = ab.toDouble()/n - (sa.toDouble()/n)*(sb.toDouble()/n)
+            val distinct = active && !identical && kotlin.math.abs(cov) < .999*kotlin.math.sqrt(va*vb)
+            duplicateWindows = if (active && identical) duplicateWindows+1 else 0
+            distinctWindows = if (distinct) minOf(3,distinctWindows+1) else 0
+            if (duplicateWindows >= 5) state = State.DUPLICATE
+            else if (distinctWindows >= 3) state = State.DISTINCT
+            n=0; sa=0; sb=0; aa=0; bb=0; ab=0; identical=true
+        }
+    }
+
     /** Bounded interleaved scratch, wiped for every read. Only logical channel 0 reaches
      * the single existing ASR. This is not proven equivalent to platform mono mixing. */
     class Reader {
         private val scratch = ShortArray(FRAME * 2)
+        private val evidence = ChannelEvidence()
+        val signalState get() = evidence.state
+        var lastFailure: Failure? = null
+            private set
+        var lastReadError: Int? = null
+            private set
+
+        fun reset() {
+            scratch.fill(0); evidence.reset(); lastFailure=null; lastReadError=null
+        }
+        // Compatibility for the existing host callers: Android uses the exact Probe overload.
         fun read(out: ShortArray, expected: DirectRoute, current: () -> DirectRoute?,
+            authorized: () -> Boolean, pull: (ShortArray, Int) -> Int): Int? =
+            readWithProbe(out, expected, {current()?.let { Probe.Ready(it) }
+                ?: Probe.Rejected(Failure.ROUTE_CONFIGURATION_CHANGED)}, authorized, pull)
+
+        fun readWithProbe(out: ShortArray, expected: DirectRoute, current: () -> Probe,
             authorized: () -> Boolean, pull: (ShortArray, Int) -> Int): Int? {
             var passed = false
+            lastFailure = null; lastReadError = null
+            fun reject(reason: Failure): Int? { lastFailure = reason; return null }
+            fun routeFailure(): Failure? {
+                if (!authorized()) return Failure.REVOKED
+                return when (val probe = current()) {
+                    is Probe.Rejected -> probe.reason
+                    is Probe.Ready -> if (probe.route == expected) null else Failure.ROUTE_CONFIGURATION_CHANGED
+                }
+            }
             try {
-                if (!authorized() || current() != expected || !authorized()) return null
+                routeFailure()?.let { return reject(it) }
+                if (!authorized()) return reject(Failure.REVOKED)
                 val limit = minOf(out.size, FRAME) * 2
                 val count = pull(scratch, limit)
-                if (count < 0 || count > limit || count % 2 != 0 ||
-                    !authorized() || current() != expected || !authorized()) return null
+                if (count < 0) { lastReadError = count; return reject(Failure.READ_ERROR) }
+                if (count > limit || count % 2 != 0) return reject(Failure.READ_COUNT)
+                routeFailure()?.let { return reject(it) }
+                if (!authorized()) return reject(Failure.REVOKED)
+                evidence.observe(scratch,count)
+                if (signalState == ChannelEvidence.State.DUPLICATE) return reject(Failure.DUPLICATE_CHANNELS)
                 val frames = count / 2
                 for (i in 0 until frames) out[i] = scratch[2 * i]
                 passed = authorized()
-                return frames.takeIf { passed }
+                return if (passed) frames else reject(Failure.REVOKED)
             } catch (_: RuntimeException) {
-                return null
+                return reject(Failure.READ_ERROR)
             } finally {
                 scratch.fill(0)
                 if (!passed) out.fill(0)
