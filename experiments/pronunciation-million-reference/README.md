@@ -1,73 +1,102 @@
-# Million public synthetic review references (staged runner)
-Research only. No change to production/IME/mic/device. The immutable existing rank15
-extractor is pinned by source SHA, and the exact onset experiment / extractor harness
-SHA are independently pinned. The eSpeak WASM 1.0.2 archive and compiler jars are
-verified by SHA256; one setup job compiles once, each shard receives only a small
-verified runtime. This is machine TTS, NOT human whispered or natural pronunciation.
-The feature-only generated assets are research material pending license and real-human
-holdout review, not an APK bundle.
+# Public synthetic pronunciation reference runner / qualification
+Research only: no production dictionary/IME/microphone change, no user audio,
+no automatic lexical acceptance. Existing canonical standards and historical
+verified references remain immutable. Machine TTS observations are not independent
+human speakers or true human whisper accuracy.
 
-## Stage controls
-- PR smoke: one shard, eight distinct planned slots. No automatic advance.
-- Manual smoke on main then **manual pilot** on the same exact SHA: four shards,
-  25 slots each, all 100 combinations on the *same* '나' text. Exact successful
-  official prior run ID, repo/workflow/branch/commit, source/schema and smoke quality
-  proof must match. PR evidence cannot serve as manual main predecessor.
-- **Full runner dispatch is intentionally unavailable in this first workflow**
-  (even if supplied through invalid inputs). After actual CI throughput, resource
-  budget, uniqueness and root review, a separate change may enable full with explicit
-  budget authorization, verified exact-head successful pilot, max-parallel≤16.
-  Full plan/generator/catalog source already supports 256 non-overlapping shards
-  4,364–4,365 slots each, 11,172 canonical codepoints×100 planned recipe attempts
-  =1,117,200 planned slots. Never count planned slots as generated or learned.
-  Full success must show ≥1,000,000 unique successful normalized PCM SHA values;
-  feature uniqueness/collision counts are separate. Even that proves machine
-  observations, not recognition accuracy. True independent human tests remain a
-  separate quality gate.
-- Smoke quality: 8 attempts, ≥6 successful unique PCM, ≥4 unique features,
-  ≤1.5 worker-s/attempt. Pilot:100 attempts, ≥85 successful, ≥80 unique PCM,
-  ≥50 unique features, ≤1.5 worker-s/attempt. These are resource/uniqueness
-  thresholds, never real-speech or confidence thresholds. Pilot requires source
-  same as successful prior smoke. Full is disabled even when local gate succeeds.
+## Staged runner
+- PR smoke: one shard ×8; manual main smoke → same-head manual pilot four shards
+  ×25, the same canonical 나 across all100 requested voice×rate×pitch recipes.
+- Qualification: manual main only, four actual planned residue-v2 shard IDs
+  0,65,130,195 (4,365+4,364×3=17,457 slots). Their union covers every11,172 modern
+  Hangul syllable, all19 initials/21 vowels/28 finals and all100 recipes.
+  Each stable slot ID = canonical ordinal×100+recipe. Full partition is now
+  slot modulo256, no overlap; full has never been dispatched. Qualification
+  chunks preserve planned full shard identities and may be reused by a later
+  reviewed compatible import, not automatically.
+- Qualification predecessor is frozen official pilot51922319192, exact source
+  bb954dac90186d2b898d7b59ccce5241484e1e907c8b7e20cec6cf0bd9c765f8,
+  main5abfd369bde864c1a2a8a82117fcd4847df43d7c, exact downloaded inner manifest
+  SHA5a28b592653d3b49514260783e3909f36ae6a651245e4948ad13b8339c623f28.
+  It proves 100/100 viable/distinct machine PCM+features. Workflow independently
+  verifies actual completed successful repo/workflow/main/event/head and artifact
+  before qualification. All feature-generation core AST hashes and Kotlin/JS source
+  hashes are pinned against that pilot, plus exact100 recipe tuple. Old pilot
+  proof is reusable solely for unchanged feature semantics, not human accuracy.
+- Full workflow dispatch NOT available, max parallel4, no auto advance.
+  Full1,117,200 planned attempt slots exist only as future reviewed generator plan.
+  Do not count attempts, duplicates or transformed waveforms as independent human
+  observations, or prioritize reaching an arbitrary record count over quality.
 
-## Managed logical bundle
-Per-shard SQLite is immutable after complete, with schema/recipe/script/extractor
-and engine identities. Each attempt is explicit and linked to an existing canonical
-codepoint; failure status is preserved. Within shard, features dedup by SHA; global
-catalog stores compact binary PCM/feature SHA maps and canonical linkage, points to
-first immutable content-addressed chunk instead of duplicating features into a new
-monolithic DB every version. Global duplicate PCM does not increase observation
-count; same PCM with conflicting deterministic feature digest fails closed.
-Cross-label PCM or feature collisions remain ambiguous; never become new standards.
-The catalog verifies exact expected slots, recipe IDs, every feature blob/hash,
-no orphan features, provenance, chunk SHA and schema integrity. Manifest identifies
-each chunk file/SHA and catalog SHA. It defines one managed logical dataset;
-reusing unchanged immutable chunk by content hash is the future distribution contract.
-The initial CI artifacts expire after 7 days: no durable distribution or public
-APK asset is claimed, and no complete 323MB package is assembled. Durable release
-storage, query-index compilation/mmap, quota, compaction and real-device performance
-still require root review and implementation.
+## Provisional collection → selection (before any managed import)
+Shards are temporary feature-only SQLite artifacts (2-day retention on qualification);
+WAV never on disk, only in memory transport; no user input/biometric enrollment,
+no protected music. Normalized PCM SHA and 192-byte summaries, canonical/recipe/
+source links and statuses persist provisionally. Exact digest collisions become
+one feature observation lineage, not inflated diverse references. Invalid/no-rank/
+synthesis failures and redundant region counts reported; temporary full catalog
+is not uploaded for qualification. Existing verified DB not touched.
 
-No PCM is written to disk: public generated text recipe manifests only, WAV bytes
-travel via RAM/stdout pipe, normalized samples erased after feature extraction
-(best effort, not secure memory deletion). Only hashes, 192-byte acoustic summaries,
-slot/canonical IDs, provenance, statuses and derived timing persist. No user audio
-or biometric enrollment, no secret input, no automatic accept or recognition output.
-One feature =48 bytes exact 24 sampled rank tokens,96 bytes packed **research**
-rise-only onset and48 experimental spectral summaries. No raw audio output.
-Full artifacts may only contain these schema-limited feature chunks/catalog/manifest,
-not generated speech audio.
+Per canonical, structurally plausible rank/onset/spectral evidence first; exact
+cross-label PCM/feature collisions excluded from unambiguous lexical pool but kept
+as a shared synthetic acoustic ambiguity class with all candidate canonical
+labels and counts, one valid feature blob or metadata-only when invalid. These
+are not verified human homophones or proof of noise; no forced unique label.
+The selector greedily maximizes newly covered distinct acoustic region members,
+stable tie-break by slot, no quota or artificial inflation. Exact duplicates are
+counted in covered observation metadata but do not receive multiple feature blobs.
 
-## Actual local evidence (not official runner)
-Final source_id bb954dac90186d2b898d7b59ccce5241484e1e907c8b7e20cec6cf0bd9c765f8.
-Smoke:8/8 success, 8 unique normalized PCM,8 unique features,2.267s worker wall.
-Pilot four parallel local processes:100/100 success for same '나',100 unique PCM,
-100 unique features,20.166s aggregate worker wall=.20166s/attempt. Estimated
-1,117,200 attempts ~62.6 aggregate worker-hours;16 parallel workers ideal ~3.9h,
-not guaranteed CI cost/time: startup, retries, artifact upload and data-dependent
-variance excluded. With 256 jobs×45min hypothetical timeout ceiling 192 worker-hours,
-plus setup/aggregate. Official CI smoke/pilot must confirm. Full NOT launched.
-Unit contracts cover exact partition, same-text pilot recipes, cross-label duplicate
-PCM/feature ambiguity, invalid source/feature/missing slot, conflicting PCM,
-false predecessor. Actual local smoke/pilot data and scalar manifests saved in
-private proof only, not committed as research corpus.
+Research distance proxy: .5 normalized Hamming rank15 bits across24 samples,
+.3 packed onset normalized L1, .2 six-section spectral L1. Query rejection radius
+p90 higher nearest-train score in the prior official pilot 80 train/20 dev (recipe
+mod5 split). Actual query radius0.14059436274509804, 19/20 dev positives covered.
+Predeclared coverage-radius factors1/.75/.5/.25; choose fewest representatives
+from prior train that preserves full prior dev query-radius coverage; fallback no
+prune if none. Actual train selected15/26/49/75, all19/20 prior dev, chose factor1.
+No official qualification heldout tuning. The collection yield projection is not
+a selected-representative count projection: compression is nonlinear as variants
+increase. Never duplicate features to meet 1M.
+
+Independent QA (machine only): 64 isolated labels at non-gallery requested
+rate/pitch/voice, 12 OOV multi-syllable/English/digit inputs, 4 generated nonspeech.
+Exact normalized PCM overlap excluded, results report counts. Compare all eligible
+provisional vs selected representatives: known top1 loss≤1, top5 and true-label
+radius coverage loss≤2, correct query-radius match loss≤1, strict top1 and correct
+query-radius match both ≥80%, ≥50 known and ≥12 OOV nonleak, zero wrong known
+or OOV false candidate. Aggregate quality AND selection gate must pass. Query score ties abstain,
+no forced acceptance. This is an acoustic proxy, not final transcription CER
+or calibrated confidence. Coverage of collected observations alone is not success.
+Collection gate additionally records actual uniqueness yield vs 1M projection
+and per initial/vowel/final/voice/speed/pitch counts, shard and catalog bytes.
+A failed selection gate archives candidate status only; a failed collection gate
+blocks larger-scale review but does not delete evidence. active_import_allowed=false
+always; even a passed qualification needs separate review.
+
+## Versioned current token status
+Schema v1: standard 표준 (existing immutable, new_standard_created=0);
+representative 대표 (both aggregate+independent gates pass AND the individual
+region has a unique correct independent verification_count>0, still review_only);
+collected_candidate 수집 후보 (provisional/failed quality gate); ambiguous
+모호 (exact shared synthetic class, no forced labels); excluded 제외
+(failed/invalid/covered/redundant aggregate provenance/counts only).
+Qualification final output selected-only review SQLite and manifest: each kept
+representative/candidate row carries canonical ID, recipe/slot/chunk, PCM/feature
+SHA, source/schema, covered distinct/observation counts, maximum/mean regional
+distance and independent unique correct verification count, confidence=NULL
+(uncalibrated). Shared ambiguity metadata+one valid shared blob; excluded/redundant
+new feature blobs absent in final output. Prior verified refs are unchanged.
+No production active import, publication of user recordings, or feature ambiguity
+resolution via identity.
+
+## Actual evidence before qualification
+Prior official main pilot51922319192:100/100 successful, unique normalized
+PCM/feature SHA, same text 나, 9.2886 aggregate runner-seconds; official smoke and
+all eight related checks passed. Local 64 stratified actual qualification samples:
+64/64 unique PCM/features,16 initials/18 vowels/24 finals/53 recipes, no raw.
+Local negative prior policy: 100 same-text refs→16 reps nominal100/100 collection
+coverage, but 16 novel requested 나 queries correct within query radius 12→7 and
+16 OOV/nonspeech false candidates3→2. Exploratory repeated after dev-only radius
+freeze 12→8, false3→2. BOTH FAIL independent noninferiority/OOV guard.
+Not a qualified representative set; no active import. Real all-label qualification
+will test the exact frozen policy, preserve negative outcomes, and report actual
+selected vs provisional coverage and OOV results. Full dispatch remains unavailable.
