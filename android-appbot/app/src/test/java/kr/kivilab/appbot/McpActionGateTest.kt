@@ -212,6 +212,7 @@ class McpActionGateTest {
     @Test fun guidePagePasses() {
         assertNotNull(guidePage().capturable())
         assertNotNull(guidePage { it.report(OwnPage.TRANSCRIPT_ROWS, 0) }.capturable())
+        println("PASS guidePagePasses")
     }
 
     @Test fun everyPageThatCanShowATokenCodeOrFreeTextIsRefused() {
@@ -228,7 +229,8 @@ class McpActionGateTest {
             "FLAG_SECURE" to { p -> p.secure = { true } },
             "FLAG_SECURE unknown" to { p -> p.secure = { null } },
         )
-        for ((name, change) in pages) assertNull(name, guidePage(change).capturable())
+        for ((name, change) in pages) { assertNull(name, guidePage(change).capturable()); println("PASS refused: $name") }
+        println("PASS everyPageThatCanShowATokenCodeOrFreeTextIsRefused ${pages.size}/${pages.size}")
     }
 
     @Test fun unknownOrJustChangedPageIsRefused() {
@@ -244,12 +246,14 @@ class McpActionGateTest {
         assertNull(page.capturable()) // pixels of the previous page may still be on screen
         now += OwnPage.QUIET_MS
         assertNotEquals(before, page.capturable())
+        println("PASS unknownOrJustChangedPageIsRefused")
     }
 
     @Test fun aDialogOrSecondAppBotScreenIsRefused() {
         assertTrue(OwnWindowPolicy.onlyOwnScreen(listOf(app(), app(id = 8, pkg = "com.example.other"), bar(box(0, 0, 9, 9), pkg = own))))
         assertFalse(OwnWindowPolicy.onlyOwnScreen(listOf(app(), app(id = 8, layer = 3))))
         assertFalse(OwnWindowPolicy.onlyOwnScreen(listOf(app(pkg = "com.example.other"))))
+        println("PASS aDialogOrSecondAppBotScreenIsRefused")
     }
 
     @Test fun ownWindowListKeepsNoOtherPackage() {
