@@ -122,6 +122,35 @@ class DictationLiveRowsTest {
         val a = row("A", text, " suffix")
         assertEquals(a, DictationLiveRows.project(listOf(a)).single())
     }
+
+    @Test fun genuineTrackCanMoveFromProvisionalToConfirmedSpeakerWithoutDuplicating() {
+        val active = DictationLiveRows.SourceState.ACTIVE
+        val pending = DictationLiveRows.Row(null, LocalCaptionPreview.View("", ""),
+            DictationLiveProgress.collecting(5, "▁"), active,
+            trackId = "real-track", provisionalStreamId = "speaker-a", speakerLabel = "화자 3")
+        val other = row("speaker-c", "다른 사람")
+        assertEquals("live:source:speaker-a", DictationLiveRows.project(listOf(pending)).single().key)
+        assertEquals("화자 3? : =", DictationChatPresentation.pending(pending.progress,pending.displaySpeakerLabel()).prefix)
+        val confirmed = pending.copy(streamId = "speaker-b",
+            view = LocalCaptionPreview.View("확인", ""), provisionalStreamId = null)
+        val rows = DictationLiveRows.project(listOf(pending, other, confirmed))
+        assertEquals(listOf("live:source:speaker-c", "live:source:speaker-b"), rows.map { it.key })
+        assertEquals("확인", rows.last().view.stable)
+        assertEquals("화자 3 : ", DictationChatPresentation.live(rows.last()).prefix)
+        assertEquals("화자 3 : ", DictationChatPresentation.pending(null, rows.last().displaySpeakerLabel()).prefix)
+        assertNull(rows.find { it.key == "live:source:speaker-a" })
+    }
+
+    @Test fun provisionalAssociationRequiresGenuineTrackAndEndingOneTrackDoesNotRemoveAnother() {
+        val active = DictationLiveRows.SourceState.ACTIVE
+        val bad = DictationLiveRows.Row(null, LocalCaptionPreview.View("아님",""),
+            sourceState = active, provisionalStreamId = "guessed")
+        assertTrue(DictationLiveRows.project(listOf(bad)).isEmpty())
+        val a = row("speaker-a","첫").copy(trackId = "track-a", sourceState = active)
+        val b = row("speaker-a","둘").copy(trackId = "track-b", sourceState = active)
+        val ended = a.copy(sourceState = DictationLiveRows.SourceState.ENDED)
+        assertEquals(listOf(b), DictationLiveRows.project(listOf(a,b,ended)))
+    }
 }
 
 class DictationFollowPolicyTest {
@@ -151,4 +180,5 @@ class DictationFollowPolicyTest {
         assertFalse(DictationFollowPolicy.nearTail(true, 2, 400, 20, 500, 96))
         assertFalse(DictationFollowPolicy.nearTail(true, 18, 900, 20, 500, 96))
     }
+
 }

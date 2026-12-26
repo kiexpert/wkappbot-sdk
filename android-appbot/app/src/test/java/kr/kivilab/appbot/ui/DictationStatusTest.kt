@@ -116,7 +116,7 @@ class DictationStatusTest {
         val out = DictationStatus.result(Route.ALL, true, Phase.ACTIVE, { "active_verified" },
             { WhisperReviewStore.Mode.ACTIVE }, { null }, q)
         val timing = out.getJSONObject("capture_queue").getJSONObject("worker_timing")
-        assertEquals(setOf("plain_asr", "lexical_asr", "acoustic_hint", "vad", "archive"), timing.keys().asSequence().toSet())
+        assertEquals(setOf("plain_asr", "lexical_asr", "acoustic_hint", "vad", "archive", "live_preview"), timing.keys().asSequence().toSet())
         for (name in timing.keys()) {
             val c = timing.getJSONObject(name)
             assertEquals(setOf("count", "last_ms", "last_audio_ms", "max_ms", "max_audio_ms", "total_wall_ms", "total_audio_ms", "total_wall_us"), c.keys().asSequence().toSet())
