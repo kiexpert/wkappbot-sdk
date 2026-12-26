@@ -1,7 +1,7 @@
 """Host UI proof for actual normal Guide on a fresh disposable test emulator.
 Permission onboarding must follow UI; never grant permissions or mutate app data directly.
 """
-import argparse,hashlib,json,pathlib,re,subprocess,time,unicodedata,xml.etree.ElementTree as ET
+import argparse,hashlib,json,pathlib,re,subprocess,time,unicodedata,uuid,xml.etree.ElementTree as ET
 PACKAGE="kr.kivilab.appbot"
 def adb(serial,*args,binary=False,timeout=30):
  return subprocess.check_output(["adb","-s",serial,*args],text=not binary,timeout=timeout)
@@ -11,13 +11,22 @@ def check_emulator(s):
  assert [x.split() for x in devices.splitlines()[1:] if x.strip()]==[[s,"device"]]
  assert adb(s,"shell","getprop","ro.kernel.qemu").strip()=="1"
  assert "arm64-v8a" in adb(s,"shell","getprop","ro.product.cpu.abilist").strip().split(",")
+def fresh_ui(s):
+ # Unique paths prevent reuse of stale XML; uiautomator may exit 0 on error.
+ path="/sdcard/wk-guide-"+uuid.uuid4().hex+".xml"
+ try:
+  result=adb(s,"shell","uiautomator","dump",path).strip()
+  if result!="UI hierchary dumped to: "+path:raise AssertionError("Fresh UI dump did not report success")
+  raw=adb(s,"exec-out","cat",path,binary=True)
+  if not raw:raise AssertionError("Fresh UI dump empty")
+  nodes=list(ET.fromstring(raw).iter("node"))
+  if not nodes:raise AssertionError("Fresh UI dump has no visible nodes")
+  return nodes,raw
+ finally:
+  adb(s,"shell","rm","-f",path)
 def dump(s):
- adb(s,"shell","uiautomator","dump","/sdcard/wk-guide-e2e.xml")
- raw=adb(s,"exec-out","cat","/sdcard/wk-guide-e2e.xml",binary=True)
- tree=ET.fromstring(raw)
- own=[x for x in tree.iter("node") if x.get("package")==PACKAGE]
- assert own and not any("fixture_" in x.get("resource-id","") for x in own),"Real app Guide required, not debug fixture"
- return own,raw
+ _,raw=fresh_ui(s)
+ return own_nodes(raw),raw
 def tagged(nodes,tag):
  return [n for n in nodes if n.get("resource-id","").rsplit("/",1)[-1]==tag]
 def phrases(nodes):
@@ -40,7 +49,7 @@ def rowtext(nodes):
 def active(nodes):
  return tagged(nodes,"appbot_guide_tab") and tagged(nodes,"home_dictation_card") and "받아쓰는 중 · 자동 음향 분석" in phrases(nodes)
 def returned_guide(nodes):
- # Only AFTER exact initial ACTIVE and real noncompact route verification.
+ # Only AFTER exact initial ACTIVE; real noncompact route is independently required before speech.
  # r1469's owner feed may change its status event to queue lag while its
  # capture-backed live slot remains visible. Do not equate lag with Stop.
  cards=tagged(nodes,"home_dictation_card")
@@ -53,6 +62,52 @@ def returned_guide(nodes):
  if any(x in phrases(card) for x in ("자동 받아쓰기 켜기","받아쓰기 다시 시작","받아쓰기 중지")):return False
  if "고급 설정 접기" in phrases(nodes):return False
  return bool(live) and status in ("받아쓰는 중 · 자동 음향 분석","받아쓰기가 밀리고 있어요.")
+def own_nodes(raw):
+ tree=ET.fromstring(raw)
+ own=list(tree.iter("node"))
+ if not own or any(x.get("package")!=PACKAGE or "fixture_" in x.get("resource-id","") for x in own):raise AssertionError("Only unobscured actual signed AppBot Guide evidence accepted")
+ return own
+def onboarding_active_proof(raw):
+ # This file is produced during the same isolated run by normal_onboarding.py,
+ # only after actual ACTIVE text + real OS consent. Require the genuine live slot too.
+ try:own=own_nodes(raw)
+ except AssertionError as e:raise RuntimeError(str(e)) from e
+ if not (active(own) and returned_guide(own)):raise RuntimeError("Same-run initial active Guide evidence missing")
+ return True
+def has_required_grants(package_dump):
+ # The only relevant grants are the two previously exercised ordinary OS prompts.
+ # Reject missing, false, or ambiguous/duplicate permission states.
+ for name in ("POST_NOTIFICATIONS","RECORD_AUDIO"):
+  states=re.findall(r"(?m)^\s*android\.permission\."+name+r": granted=(true|false)(?:[,\s]|$)",package_dump)
+  if states!=["true"]:return False
+ return True
+def capture_ready(nodes,initial_active,grants):
+ return bool(initial_active and grants and nodes and all(x.get("package")==PACKAGE for x in nodes)
+             and not any("fixture_" in x.get("resource-id","") for x in nodes)
+             and returned_guide(nodes))
+def wait_capture_ready(s,out,seconds=180):
+ # The strict ACTIVE label was already observed by actual onboarding. A current
+ # lag event must not force a second occurrence of that transient label.
+ proof=out.parent/"onboarding"/"04-actual-active.xml"
+ initial_active=onboarding_active_proof(proof.read_bytes())
+ deadline=time.monotonic()+seconds;consecutive=0
+ while time.monotonic()<deadline:
+  try:
+   nodes,raw=dump(s)
+   nodes=own_nodes(raw)
+   grants=has_required_grants(adb(s,"shell","dumpsys","package",PACKAGE))
+   if not grants:raise RuntimeError("Actual OS microphone or notification grant missing/revoked")
+   if capture_ready(nodes,initial_active,grants):
+    consecutive+=1
+    if consecutive>=2:
+     save(out,"00-ready-before-route",raw,s)
+     print("Actual Guide still capture-backed after onboarding; observed status: "+phrases(tagged(nodes,"dictation_status_event")),flush=True)
+     return nodes,raw
+   else:consecutive=0
+  except (subprocess.SubprocessError,ET.ParseError,AssertionError):
+   consecutive=0
+  time.sleep(.5)
+ raise RuntimeError("Timed out waiting for current capture-backed Guide after strict same-run activation")
 def dimensions(s):
  x=re.findall(r"(\d+)x(\d+)",adb(s,"shell","wm","size"))
  assert x
@@ -117,8 +172,9 @@ def main():
  a.output.mkdir(parents=True,exist_ok=False)
  # Test runner first installs a known signed APK, then normal emulator UI consent, notification and mic permission.
  # The script checks state, not bypasses the normal grant flow or directly starts the worker.
- nodes,raw=wait(s,active,180)
+ nodes,raw=wait_capture_ready(s,a.output,180)
  route,nodes,raw=inspect_route(s,a.output)
+ if not has_required_grants(adb(s,"shell","dumpsys","package",PACKAGE)):raise RuntimeError("Actual OS grant revoked after route verification")
  save(a.output,"00-ready",raw,s)
  before=rowtext(nodes)
  assert not before,"Fresh disposable emulator archive required"
