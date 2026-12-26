@@ -412,7 +412,7 @@ jobs:
     if: ${{ needs.pick.outputs.sha != '' }}
     runs-on: macos-latest
     # several wksh suites, each with its own limit: the job limit holds them all
-    timeout-minutes: 180
+    timeout-minutes: 240
     concurrency:
       group: relay-macos-${{ needs.pick.outputs.sha }}
       cancel-in-progress: true
@@ -448,7 +448,7 @@ jobs:
           if [ -f head/csharp/tests/wksh-pipe/run.sh ]; then pipe_suite=true; echo "WKSH PIPE SUITE: present"
           else echo "WKSH PIPE SUITE: not in this ref"; fi
           more=false; count=0
-          for script in head/csharp/tests/wksh-*/run.sh; do
+          for script in head/csharp/tests/wksh-*/run.sh head/csharp/tests/wksh-*/run.mjs; do
             case "$script" in (*/wksh-noshebang/run.sh|*/wksh-declare/run.sh|*/wksh-pipe/run.sh) continue;; esac
             if [ -f "$script" ]; then more=true; count=$((count+1)); fi
           done
@@ -483,24 +483,50 @@ jobs:
           grep -E '^[[:space:]]*(PASS|FAIL)|^RESULT|^== |^TABLE|^(skill|file|suggest|mcp|call) |^[[:space:]]*(direct|pipe|mcp) ' "$RUNNER_TEMP/eye-headless.log" || true
           echo "EYE-HEADLESS: done in $(( $(date +%s) - t0 )) s (rc=${rc:-0})"
           exit "${rc:-0}"
+      - uses: actions/setup-node@v4
+        if: ${{ !cancelled() && steps.eh.outputs.more == 'true' }}
+        with: { node-version: '22' }
+      - name: Reference tools for the wksh suites (bash 5, GNU tools first on PATH, signals at default)
+        if: ${{ !cancelled() && steps.publish.conclusion == 'success' && (steps.eh.outputs.wksh == 'true' || steps.eh.outputs.declare == 'true' || steps.eh.outputs.pipe == 'true' || steps.eh.outputs.more == 'true') }}
+        shell: bash
+        timeout-minutes: 15
+        run: |
+          # macOS ships bash 3.2 and BSD tools; the suites compare with bash 5 and GNU programs
+          brew install -q bash coreutils findutils grep gnu-sed gawk diffutils > "$RUNNER_TEMP/brew-wksh.log" 2>&1 || true
+          extra="$RUNNER_TEMP/wksh-ref"; mkdir -p "$extra"
+          ln -sf "$(brew --prefix gawk)/bin/gawk" "$extra/awk"
+          p="$extra"
+          for f in coreutils findutils grep gnu-sed; do p="$p:$(brew --prefix "$f")/libexec/gnubin"; done
+          export PATH="$p:$(brew --prefix diffutils)/bin:$(brew --prefix bash)/bin:$PATH"
+          echo "BASH $(bash -c 'echo $BASH_VERSION')"
+          major=$(bash -c 'echo "${BASH_VERSINFO[0]}"')
+          if [ "$major" -lt 5 ] || ! timeout 5 true; then echo "FAIL wksh suite tools (bash major $major)"; exit 1; fi
+          for tool in ls find grep sed awk diff; do
+            version=$("$tool" --version 2>/dev/null || true)
+            [[ $version == *GNU* ]] || { echo "FAIL wksh suite tools ($tool is not the GNU one)"; exit 1; }
+          done
+          # A runner can start steps with SIGPIPE ignored, and every program below inherits that. "${wrap[@]}" CMD
+          # starts CMD with the default again and says on fd 3 which signals are still ignored.
+          {
+            printf 'export PATH=%q\n' "$PATH"
+            cat <<'EOF'
+          wrap=(python3 -c 'import os, signal, sys
+          signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+          signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
+          os.execvp("bash", ["bash", "-c", "echo \"SIGNALS ignored on entry: $(bash -c trap | { grep -o \"SIG[A-Z0-9]*\" || true; } | tr \"\\n\" \" \")\" >&3; exec \"$@\" 3>&-", "bash"] + sys.argv[1:])')
+          EOF
+          } > "$RUNNER_TEMP/wksh-env.sh"
       - name: wksh suite against bash 5 (runs only when the checked-out ref has it; row ids and the summary only)
         if: ${{ !cancelled() && steps.eh.outputs.wksh == 'true' && steps.publish.conclusion == 'success' }}
         shell: bash
         timeout-minutes: 25
         working-directory: head
         run: |
-          # the reference is brew's bash 5, first on PATH; macOS has no `timeout`, coreutils ships it as gtimeout
-          brew install -q bash coreutils > "$RUNNER_TEMP/brew.log" 2>&1 || true
-          mkdir -p "$RUNNER_TEMP/wksh-tools"
-          ln -sf "$(brew --prefix)/bin/gtimeout" "$RUNNER_TEMP/wksh-tools/timeout"
-          export PATH="$RUNNER_TEMP/wksh-tools:$(brew --prefix bash)/bin:$PATH"
-          echo "BASH $(bash -c 'echo $BASH_VERSION')"
-          echo "SIGNALS ignored on entry: $(bash -c trap | { grep -o 'SIG[A-Z0-9]*' || true; } | tr '\n' ' ')"
-          major=$(bash -c 'echo "${BASH_VERSINFO[0]}"')
-          if [ "$major" -lt 5 ] || ! timeout 5 true; then echo "FAIL wksh suite tools (bash major $major)"; exit 1; fi
-          cp csharp/src/WKAppBot.CLI.Linux/publish/wkappbot "$RUNNER_TEMP/wksh-tools/wksh"
+          . "$RUNNER_TEMP/wksh-env.sh"   # no file = the tools step failed, and so does this one
+          tools="$RUNNER_TEMP/wksh-tools"; mkdir -p "$tools"
+          cp csharp/src/WKAppBot.CLI.Linux/publish/wkappbot "$tools/wksh"
           log="$RUNNER_TEMP/wksh.log"; rc=0
-          WKSH="$RUNNER_TEMP/wksh-tools/wksh" bash csharp/tests/wksh-noshebang/run.sh > "$log" 2>&1 || rc=$?
+          WKSH="$tools/wksh" "${wrap[@]}" bash csharp/tests/wksh-noshebang/run.sh 3>&1 > "$log" 2>&1 || rc=$?
           # Public log: a FAIL or KNOWN line carries the private command itself, so only a short hash of it leaves.
           LC_ALL=C grep -aE '^(FAIL|-- KNOWN) ' "$log" | while IFS= read -r line; do
             case "$line" in (FAIL\ *) mark=FAIL; rest=${line#FAIL };; (*) mark=KNOWN; rest=${line#-- KNOWN };; esac
@@ -516,20 +542,11 @@ jobs:
         timeout-minutes: 15
         working-directory: head
         run: |
-          # The reference is brew's bash 5 (macOS ships 3.2), first on PATH. The script uses GNU `sed -i -e` and
-          # `timeout`, so both are the GNU ones here too.
-          brew install -q bash coreutils gnu-sed > "$RUNNER_TEMP/brew-declare.log" 2>&1 || true
+          . "$RUNNER_TEMP/wksh-env.sh"   # no file = the tools step failed, and so does this one
           tools="$RUNNER_TEMP/declare-tools"; mkdir -p "$tools"
-          ln -sf "$(brew --prefix)/bin/gtimeout" "$tools/timeout"
-          ln -sf "$(brew --prefix)/bin/gsed" "$tools/sed"
-          export PATH="$tools:$(brew --prefix bash)/bin:$PATH"
-          echo "BASH $(bash -c 'echo $BASH_VERSION')"
-          echo "SIGNALS ignored on entry: $(bash -c trap | { grep -o 'SIG[A-Z0-9]*' || true; } | tr '\n' ' ')"
-          major=$(bash -c 'echo "${BASH_VERSINFO[0]}"')
-          if [ "$major" -lt 5 ] || ! timeout 5 true || ! sed --version >/dev/null 2>&1; then echo "FAIL wksh declare suite tools (bash major $major)"; exit 1; fi
           cp csharp/src/WKAppBot.CLI.Linux/publish/wkappbot "$tools/wksh"
           log="$RUNNER_TEMP/wksh-declare.log"; rc=0
-          WKSH="$tools/wksh" bash csharp/tests/wksh-declare/run.sh > "$log" 2>&1 || rc=$?
+          WKSH="$tools/wksh" "${wrap[@]}" bash csharp/tests/wksh-declare/run.sh 3>&1 > "$log" 2>&1 || rc=$?
           # Public log: a FAIL or KNOWN line carries the private command and output, so only a short hash of the command leaves.
           LC_ALL=C grep -aE '^(FAIL|KNOWN) ' "$log" | while IFS= read -r line; do
             case "$line" in
@@ -549,18 +566,11 @@ jobs:
         timeout-minutes: 25
         working-directory: head
         run: |
-          # the reference is brew's bash 5, first on PATH; macOS has no `timeout`, coreutils ships it as gtimeout
-          brew install -q bash coreutils > "$RUNNER_TEMP/brew-pipe.log" 2>&1 || true
+          . "$RUNNER_TEMP/wksh-env.sh"   # no file = the tools step failed, and so does this one
           tools="$RUNNER_TEMP/pipe-tools"; mkdir -p "$tools"
-          ln -sf "$(brew --prefix)/bin/gtimeout" "$tools/timeout"
-          export PATH="$tools:$(brew --prefix bash)/bin:$PATH"
-          echo "BASH $(bash -c 'echo $BASH_VERSION')"
-          echo "SIGNALS ignored on entry: $(bash -c trap | { grep -o 'SIG[A-Z0-9]*' || true; } | tr '\n' ' ')"
-          major=$(bash -c 'echo "${BASH_VERSINFO[0]}"')
-          if [ "$major" -lt 5 ] || ! timeout 5 true; then echo "FAIL wksh pipe suite tools (bash major $major)"; exit 1; fi
           cp csharp/src/WKAppBot.CLI.Linux/publish/wkappbot "$tools/wksh"
           log="$RUNNER_TEMP/wksh-pipe.log"; rc=0
-          WKSH="$tools/wksh" bash csharp/tests/wksh-pipe/run.sh > "$log" 2>&1 || rc=$?
+          WKSH="$tools/wksh" "${wrap[@]}" bash csharp/tests/wksh-pipe/run.sh 3>&1 > "$log" 2>&1 || rc=$?
           # Public log: every row line carries the private command and its output, so only a short hash of the command
           # leaves. Every row is run and counted; none is filtered out.
           LC_ALL=C grep -aE '^(FAIL|LOUD|KNOWN) ' "$log" | while IFS= read -r line; do
@@ -585,29 +595,24 @@ jobs:
       - name: every other wksh suite of the ref against bash 5 (one summary per suite; row ids and numbers only)
         if: ${{ !cancelled() && steps.eh.outputs.more == 'true' && steps.publish.conclusion == 'success' }}
         shell: bash
-        timeout-minutes: 90
+        timeout-minutes: 160
         working-directory: head
         run: |
-          # the reference is brew's bash 5, first on PATH; macOS has no `timeout`, coreutils ships it as gtimeout
-          brew install -q bash coreutils > "$RUNNER_TEMP/brew-more.log" 2>&1 || true
+          . "$RUNNER_TEMP/wksh-env.sh"   # no file = the tools step failed, and so does this one
           tools="$RUNNER_TEMP/more-tools"; mkdir -p "$tools"
-          ln -sf "$(brew --prefix)/bin/gtimeout" "$tools/timeout"
-          export PATH="$tools:$(brew --prefix bash)/bin:$PATH"
-          echo "BASH $(bash -c 'echo $BASH_VERSION')"
-          echo "SIGNALS ignored on entry: $(bash -c trap | { grep -o 'SIG[A-Z0-9]*' || true; } | tr '\n' ' ')"
-          major=$(bash -c 'echo "${BASH_VERSINFO[0]}"')
-          if [ "$major" -lt 5 ] || ! timeout 5 true; then echo "FAIL wksh suite tools (bash major $major)"; exit 1; fi
           cp csharp/src/WKAppBot.CLI.Linux/publish/wkappbot "$tools/wksh"
           ran=0; bad=0; skipped=0
-          for script in csharp/tests/wksh-*/run.sh; do
+          for script in csharp/tests/wksh-*/run.sh csharp/tests/wksh-*/run.mjs; do
             [ -f "$script" ] || continue
-            folder=${script%/run.sh}; name=${folder##*/wksh-}
-            case "$name" in (noshebang|declare|pipe) continue;; esac   # each has its own step above
+            folder=${script%/run.*}; name=${folder##*/wksh-}
+            case "$script" in (*/wksh-noshebang/run.sh|*/wksh-declare/run.sh|*/wksh-pipe/run.sh) continue;; esac   # each has its own step above
             ran=$((ran+1))
             if [[ ! $name =~ ^[A-Za-z0-9_-]+$ ]]; then echo "SUITE (name not printable): FAIL, not run"; bad=$((bad+1)); continue; fi
+            # run.sh reads the binary from WKSH; run.mjs takes it as its argument (its bash is the one on PATH)
+            case "$script" in (*.mjs) name="$name.mjs"; cmd=(node "$script" "$tools/wksh");; (*) cmd=(bash "$script");; esac
             log="$RUNNER_TEMP/wksh-more-$name.log"; rc=0
             # each suite has its own 15 minutes; output goes to a file, so a process it leaves behind holds nothing open
-            WKSH="$tools/wksh" timeout -k 10 900 bash "$script" > "$log" 2>&1 < /dev/null || rc=$?
+            WKSH="$tools/wksh" timeout -k 10 900 "${wrap[@]}" "${cmd[@]}" 3>&1 > "$log" 2>&1 < /dev/null || rc=$?
             # Public log: a row line carries the private command and its output, so only a hash of it leaves, and the
             # RESULT line is rebuilt from its numbers (the original may end in a path).
             LC_ALL=C grep -a '^FAIL ' "$log" | tr -d '\r' | while IFS= read -r line; do
