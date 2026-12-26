@@ -47,3 +47,26 @@ Each case writes PCM SHA/sample count, monotonic synthesis/stream start/end, UI 
 Run 51933748537/job160568460019, evidence artifact17906204403 SHA-256 ff0db45ef7b7c85442e38704c2d09676cb89c476f861ca7feac7858ea16db507, verified exact candidate/signer/ARM64 install and actual OS notification/mic consent. Same-run onboarding recorded strict real Guide active with live progress. At subsequent wait(s,active,180), the actual Guide was still present with current live slot and visible queue lag (받아쓰기가 밀리고 있어요.) before speech, so the repeated strict transient status label timed out. No virtual PCM was injected and no recognition score was produced. Corrected QA requires same-run strict onboarding evidence, two consecutive current normal Guide snapshots with genuine capture-backed live slot and exact active/lag event, read-only current notification/mic grants, and the existing independent actual route + return proof before speech. Lag is recorded, not treated as success or removed. No app/runtime change and no relaxation of silence/speech/preview/archive criteria.
 
 Fresh signed-app readiness snapshots now use unique disposable-emulator dump paths, require the exact uiautomator success marker and nonempty XML with nodes, reject mixed-package/fixture XML, and never reuse prior dump content. Normal OS consent UI still uses fresh snapshots but may include the expected system permission controller; initial activation evidence must exclusively contain actual AppBot nodes.
+
+## Exact signed r1499 renderer candidate profile
+Official published r1499 version7.14.544.1499, source d626782a055cd13f3819127d6bcff7266d248ace,
+artifact17911037769 / signing run51944621219, ZIP SHA3cda3aa105496b0b3804e5133c6ba5d30fa4a8d276f5bb2bf9bd4ec525411980,
+APK SHA24389ee9ffa0a54f7b2ab8c7541174943e175b1efc7666dd0b0fc83d43b91d7a.
+Seven UI/route/lifecycle blobs are byte-identical to independently audited PR #1331 head34fadf2a.
+Only this exact signed renderer identity is admitted; no unknown-source fallback. Known exact legacy artifacts retain v10
+behavior and old acceptance criteria. Unknown identities fail before the Guide
+starts; there is no selector auto-fallback or arbitrary runner override.
+New renderer readiness requires actual current ACTIVE label, enabled exact Stop,
+one real live slot, current queue and verified settled route in the compact
+ordinary Guide, exclusively actual package fresh XML and read-only grants.
+Before each case two quiet current queue/live snapshots are required. Speech
+cases get the same 120s final-row window, explicit in-stream idle/nonidle/preview
+samples and measured expected-word/latency advisories; old keyword/silence/archive
+gate unchanged. Word-preview advisory excludes raw =code/prefix/archive. Current
+MCP numeric queue probe remains NOT_RUN unless separately authenticated and
+approved. Local pure tests do not verify actual signed rendering or real speech.
+
+A measured idle-only verdict means only the *observed* PCM stream samples,
+which include leading/trailing silence padding; it never asserts uninterrupted
+idle while a voice was physically present. Each fresh sample records actual
+settled route as well as queue state, so in-case route changes remain visible.
