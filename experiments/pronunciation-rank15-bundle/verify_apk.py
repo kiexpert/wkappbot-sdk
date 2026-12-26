@@ -1,0 +1,55 @@
+"""Validate exact experimental review-bank bytes packaged in an APK; never imply live ASR."""
+import gzip
+import hashlib
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+PREFIX = "assets/dictation-candidates/"
+RANK15_SHA = "ab14ad0673471860cfe3d8a05a308ab31f76e8392677b2038e47f69fd7c0a1ff"
+WORD_GZIP_SHA = "1d3f1e8b725f6e878dc8cff69e61c08d6552e847c6b06406d6dfe05131d96d37"
+WORD_SHA = "42538c98fe7e70a29bdaee5b7f403b8f3913ee81d551b07f341e97ba64322923"
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def verify(apk, source_dir):
+    with zipfile.ZipFile(apk) as z:
+        names = z.namelist()
+        expected = {p.name for p in source_dir.iterdir() if p.is_file()}
+        actual = {n.removeprefix(PREFIX) for n in names if n.startswith(PREFIX) and not n.endswith("/")}
+        assert actual == expected, (actual, expected)
+        for filename in expected:
+            name = PREFIX + filename
+            assert names.count(name) == 1, name
+            assert z.read(name) == (source_dir / filename).read_bytes(), name
+        rank = json.loads(z.read(PREFIX + "rank15-public-syllables-v2.json"))
+        rank_bytes = z.read(PREFIX + "rank15-public-syllables-v2.bin")
+        assert rank["scope"] == "SYNTHETIC_CANDIDATE_ONLY" and rank["auto_accept"] == 0
+        assert (rank["labels"], rank["observations"]) == (619, 4770)
+        assert len(rank_bytes) == rank["size"] == 299504 and sha(rank_bytes) == rank["sha256"] == RANK15_SHA
+        print("PASS: exact 619-label/4770-rank synthetic review-only APK asset")
+        index = json.loads(z.read(PREFIX + "review-bundle-index-v1.json"))
+        assert index["schema"] == "experimental-dictation-review-bundle-v1"
+        assert not index["runtime_default_changed"] and index["auto_accept"] == 0
+        sections = index["sections"]
+        assert len(sections) == 2 and {s["id"] for s in sections} == {"rank15-syllable-v2", "public-word-review-v1"}
+        assert {(s["labels"], s["references"]) for s in sections} == {(619, 4770), (49, 1352)}
+        assert {s[k] for s in sections for k in ("asset", "manifest")} == expected - {"review-bundle-index-v1.json"}
+        word = json.loads(z.read(PREFIX + "public-word-review-v1.json"))
+        compressed = z.read(PREFIX + "public-word-review-v1.sqlite.gz")
+        assert len(compressed) == 3463680 and sha(compressed) == WORD_GZIP_SHA
+        raw = gzip.decompress(compressed)
+        assert len(raw) == word["asset_bytes"] == 7159808 and sha(raw) == word["asset_sha256"] == WORD_SHA
+        assert (word["labels"], word["references"]) == (49, 1352)
+        assert all(word[n] == 0 for n in ("auto_accept", "holdout_rows", "raw_audio_rows", "canonical_user_data_rows"))
+        assert word["default_recognition_changed"] is False
+        print("PASS: exact 49-label/1352-reference synthetic word review-only APK asset")
+
+
+if __name__ == "__main__":
+    assert len(sys.argv) == 3, "usage: verify_apk.py APK EXACT_SOURCE_ASSET_DIR"
+    verify(Path(sys.argv[1]), Path(sys.argv[2]))

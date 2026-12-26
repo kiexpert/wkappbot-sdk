@@ -13,7 +13,11 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
     private val app get() = instrumentation.targetContext
     private val automation get() = instrumentation.uiAutomation
     private fun nodes(root: AccessibilityNodeInfo?): Sequence<AccessibilityNodeInfo> = sequence {
-        if (root != null) {
+        // API 34 actual screenshot 4067fa11 displayed revision 2 correctly,
+        // but the cached accessibility child retained revision 1 text for one
+        // stable keyed row. Refresh each node from the active hierarchy; if it
+        // was removed during recomposition, this poll cannot claim it is visible.
+        if (root != null && root.refresh()) {
             yield(root)
             for (i in 0 until root.childCount) yieldAll(nodes(root.getChild(i)))
         }

@@ -237,6 +237,12 @@ jobs:
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
           ANDROID_VERSION_CODE: ${{ github.run_number }}
         run: gradle assembleDebug --no-daemon
+      - name: Verify packaged experimental dictation review assets (debug)
+        working-directory: ${{ github.workspace }}
+        run: |
+          python3 experiments/pronunciation-rank15-bundle/verify_apk.py \
+            android-appbot/app/build/outputs/apk/debug/app-debug.apk \
+            android-appbot/app/src/main/assets/dictation-candidates
       - name: The APK carries the stamped core version, never 1.0.0
         working-directory: ${{ github.workspace }}
         run: |
@@ -850,6 +856,13 @@ jobs:
           bash ../.github/workflows/scripts/android-owner-git-signed-contract.sh \
             app/build/outputs/apk/release/app-release.apk \
             "$ANDROID_HOME/build-tools/34.0.0" "$ANDROID_VERSION_CODE"
+
+      - name: Verify exact signed APK experimental dictation review assets
+        working-directory: ${{ github.workspace }}
+        run: |
+          python3 experiments/pronunciation-rank15-bundle/verify_apk.py \
+            android-appbot/app/build/outputs/apk/release/app-release.apk \
+            android-appbot/app/src/main/assets/dictation-candidates
 
       - name: The signed APK carries the built exec shell
         if: needs.fetch-cloudflared.outputs.wksh == 'true'
