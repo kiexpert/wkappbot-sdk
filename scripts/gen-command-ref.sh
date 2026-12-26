@@ -24,7 +24,7 @@ cat > "$OUT" <<HEADER
 
 Generated: $(date -u +%Y-%m-%d)
 
-## Coverage legend (smoke-help.ps1)
+## Coverage legend (smoke-help.mjs)
 
 | Symbol | Meaning |
 |--------|---------|
