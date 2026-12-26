@@ -1,0 +1,5 @@
+# Files of the wkappbot-code package that a code patch may change, one exact path inside the tarball per line.
+# Read by .github/workflows/wkappbot-code-patches.yml. Guards, hooks, templates, install scripts, package.json,
+# lockfiles, node_modules and the patch reader are refused by code-patch-check.sh even when listed here.
+package/README.md
+package/lib/skills-small.txt
