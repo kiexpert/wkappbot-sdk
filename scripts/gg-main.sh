@@ -71,13 +71,6 @@ if [[ "$CHROME_COUNT" =~ ^[0-9]+$ ]]; then
   fi
 fi
 
-if [ -f "./wkzombie.ps1" ]; then
-  if ! powershell -NoProfile -NonInteractive -File "./wkzombie.ps1" -DryRun -MaxAge 999999 >/dev/null 2>&1; then
-    note_warn "wkzombie -DryRun returned non-zero -- watchdog may be impaired" \
-      "sdk-launcher-maintenance" \
-      "powershell -File wkzombie.ps1 -DryRun -MaxAge 60  (inspect)"
-  fi
-fi
 echo ""
 
 # ============================================================================

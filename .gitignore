@@ -80,8 +80,6 @@ nul
 !scripts/*.ps1
 .bak/
 .bak/
-!setup.ps1
-!wkzombie.ps1
 !wktaskkill.ps1
 !tests/**/*.ps1
 !bin/wkappbot.cmd

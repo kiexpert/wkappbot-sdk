@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Single-entry, Linux, (mostly) tokenless harness setup for cloud ROOT sessions.
 #
-# WHY: setup.ps1 is Windows-only, so new cloud (Linux) ROOT sessions came up without the harness --
+# WHY: the earlier setup script was Windows-only, so new cloud (Linux) ROOT sessions came up without the harness --
 # no wkappbot CLI, no guards ("roots running wild"). This one script finishes EVERYTHING a root needs:
 # the PUBLIC/tokenless parts (npm deps, PATH, the tokenless wkappbot skill-reader) always, and the FULL
 # harness brain when this environment's git credentials can reach the private kih source (path B, step 6).
