@@ -31,7 +31,7 @@ class InAppIntentRouteTest {
         val src = File("src/main/java/kr/kivilab/appbot/AppLaunchTools.kt").readText()
         val fire = src.indexOf("private fun fireIntent")
         val route = src.indexOf("InAppIntentRoute.inAppUrl(action", fire)
-        val outside = src.indexOf("ctx.startActivity(intent)", fire)
+        val outside = src.indexOf("startActivity(intent)", fire)
         assertTrue("route=$route outside=$outside", route in fire until outside)
         assertTrue(src.contains("BrowserController.needHuman(ctx"))
     }

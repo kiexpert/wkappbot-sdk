@@ -524,8 +524,6 @@ object A11yLlmTools {
     private fun before(root: AccessibilityNodeInfo?): Before? =
         root?.let { r -> snapshotLines(r, 400).let { Before(it.pkg, it.windowId, it.lines) } }
 
-    private fun sig(line: String) = line.substringAfter(' ').substringBeforeLast(" [")
-
     /** Waits for the screen to settle and reports the change: a diff on the same window, the new compact tree otherwise. */
     private fun after(svc: AppBotA11yService, pkg: String?, windowId: Int?, displayId: Int?, was: Before?, how: String): JSONObject {
         val waited = settle()
@@ -537,7 +535,7 @@ object A11yLlmTools {
         // read, look again for up to 1.5 s before reporting changed:false.
         if (was != null) {
             val t1 = SystemClock.uptimeMillis()
-            while (was.pkg == now.pkg && was.windowId == now.windowId && now.lines.map { sig(it) } == was.lines.map { sig(it) } &&
+            while (was.pkg == now.pkg && was.windowId == now.windowId && !SnapshotDiff.of(was.lines, now.lines).changed &&
                 SystemClock.uptimeMillis() - t1 < 1500) {
                 Thread.sleep(150)
                 val r2 = resolveRoot(svc, pkg, windowId, displayId) ?: break
@@ -547,12 +545,13 @@ object A11yLlmTools {
         out.put("screen", JSONObject().put("package", now.pkg).put("windowId", now.windowId))
         val sameWindow = was != null && was.pkg == now.pkg && was.windowId == now.windowId
         if (sameWindow) {
-            val a = was!!.lines.map { sig(it) }.toHashSet()
-            val bnow = now.lines.map { sig(it) }.toHashSet()
-            val added = now.lines.filter { sig(it) !in a }
-            val removed = was.lines.filter { sig(it) !in bnow }
-            out.put("changed", added.isNotEmpty() || removed.isNotEmpty())
+            val diff = SnapshotDiff.of(was!!.lines, now.lines)
+            val added = diff.added
+            val removed = diff.removed
+            out.put("changed", diff.changed).put("moved", diff.moved)
             out.put("added", JSONArray(added.take(30))).put("removed", JSONArray(removed.take(30)))
+            // Unchanged means unchanged in the node tree: content drawn without nodes can still have moved.
+            if (!diff.changed) out.put("note", "no change in the node tree; a screen drawn without nodes may still have moved: check with a11y_ocr")
             if (added.size > 30 || removed.size > 30) out.put("diffTruncated", true)
         } else {
             out.put("changed", true).put("windowChanged", true)
@@ -822,8 +821,8 @@ object A11yLlmTools {
     /** Median vertical shift of rows seen before and after (positive = content moved up); null when none overlap. */
     private fun scrollDelta(before: List<String>, after: List<String>): Int? {
         fun top(line: String) = line.substringAfterLast(" [").split(',').getOrNull(1)?.trim()?.toIntOrNull()
-        val was = before.groupBy { sig(it) }.filterValues { it.size == 1 }.mapValues { top(it.value[0]) }
-        val shifts = after.groupBy { sig(it) }.filterValues { it.size == 1 }.mapNotNull { (k, v) ->
+        val was = before.groupBy { SnapshotDiff.sig(it) }.filterValues { it.size == 1 }.mapValues { top(it.value[0]) }
+        val shifts = after.groupBy { SnapshotDiff.sig(it) }.filterValues { it.size == 1 }.mapNotNull { (k, v) ->
             val a = was[k]; val b = top(v[0]); if (a != null && b != null && a != b) a - b else null
         }.sorted()
         return if (shifts.isEmpty()) null else shifts[shifts.size / 2]

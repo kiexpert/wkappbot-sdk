@@ -111,6 +111,10 @@ object AppLaunchTools {
         return JSONObject().put("ok", true).put("package", ctx.packageName).put("foregroundVerified", true).toString()
     }
 
+    private fun windowNames(svc: AppBotA11yService): Set<String> =
+        svc.allWindows().filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .map { "${it.id}:${it.root?.packageName ?: ""}:${it.title ?: ""}" }.toSet()
+
     private fun focusedWindow(svc: AppBotA11yService, pkg: String): ForegroundWindow? {
         // The globally active root must belong to the target, not just a background window
         // with per-display focus. Require Android's exact focused window to match that root.
@@ -144,8 +148,11 @@ object AppLaunchTools {
             val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (data.isNotBlank()) intent.data = Uri.parse(data)
             extras?.keys()?.forEach { k -> intent.putExtra(k, extras.optString(k)) }
-            ctx.startActivity(intent)
-            JSONObject().put("ok", true).put("action", action).toString()
+            // The accessibility service may start activities from the background; the application context may not.
+            val svc = AppBotA11yService.instance
+            val before = svc?.let(::windowNames)
+            (svc ?: ctx).startActivity(intent)
+            IntentOutcome.of(action, before, { svc?.let(::windowNames) }, { Thread.sleep(200) }).toString()
         } catch (e: Exception) {
             // ActivityNotFoundException / SecurityException (missing permission) / bad URI, all alike:
             // the OS's own permission and resolution model is the real boundary here, not this catch.

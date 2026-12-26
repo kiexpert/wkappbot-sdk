@@ -1705,6 +1705,8 @@ jobs:
           "$AAPT2" dump xmltree --file AndroidManifest.xml "$PLAY" > play.tree
           "$AAPT2" dump xmltree --file AndroidManifest.xml "$DIRECT" > direct.tree
           echo "--- play permissions"; cat play.perms
+          echo "--- direct permissions"; cat direct.perms
+          ! grep -q "REQUEST_DELETE_PACKAGES" play.perms || { echo "::error::the play APK declares REQUEST_DELETE_PACKAGES"; exit 1; }
           ! grep -q "MANAGE_EXTERNAL_STORAGE" play.perms || { echo "::error::the play APK declares MANAGE_EXTERNAL_STORAGE"; exit 1; }
           ! grep -q "REQUEST_INSTALL_PACKAGES" play.perms || { echo "::error::the play APK declares REQUEST_INSTALL_PACKAGES"; exit 1; }
           ! grep -q "UpdateInstallReceiver" play.tree || { echo "::error::the play APK still has the APK-install receiver"; exit 1; }
