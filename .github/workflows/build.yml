@@ -5,7 +5,7 @@ on:
     paths:
       - 'csharp/**'
       - 'skills/**'
-      - 'scripts/smoke-help.ps1'
+      - 'scripts/smoke-help.mjs'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 
@@ -36,35 +36,36 @@ jobs:
         fetch-depth: 0
     - name: Detect changes
       id: diff
-      shell: pwsh
+      shell: bash
       run: |
-        if ('${{ github.event_name }}' -ne 'push') {
-          "changed=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+        if [ "${{ github.event_name }}" != "push" ]; then
+          echo "changed=true" >> "$GITHUB_OUTPUT"
           exit 0
-        }
-        $before = '${{ github.event.before }}'
-        $after  = '${{ github.sha }}'
+        fi
+        before='${{ github.event.before }}'
+        after='${{ github.sha }}'
         # skills/** builds only on main; a new branch is compared with main, not built blindly
-        $onMain = '${{ github.ref }}' -eq 'refs/heads/main'
-        if ([string]::IsNullOrWhiteSpace($before) -or $before -match '^0+$') {
-          if ($onMain) {
-            "changed=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+        on_main=false
+        if [ "$GITHUB_REF" = "refs/heads/main" ]; then on_main=true; fi
+        if [[ -z "${before// /}" || "$before" =~ ^0+$ ]]; then
+          if [ "$on_main" = true ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
             exit 0
-          }
-          $before = git merge-base origin/main $after
-          if ($LASTEXITCODE -ne 0) { throw 'no common commit with origin/main' }
-        }
+          fi
+          before=$(git merge-base origin/main "$after") || { echo 'no common commit with origin/main'; exit 1; }
+        fi
         # Fetch $before if not present (e.g. Dependabot branches)
-        if (-not $(git cat-file -e "${before}^{commit}" 2>$null; $?)) {
-          git fetch origin $before 2>$null
-        }
-        $files   = git diff --name-only $before $after 2>$null
-        $changed = @($files | Where-Object {
-          $_ -match '^(csharp/|skills/|scripts/smoke-help\.ps1|\.github/workflows/build\.yml$)' -and
-          ($onMain -or $_ -notmatch '^skills/')
-        })
-        $out = if ($changed.Count -gt 0) { 'true' } else { 'false' }
-        "changed=$out" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+        if ! git cat-file -e "${before}^{commit}" 2>/dev/null; then
+          git fetch origin "$before" 2>/dev/null || true
+        fi
+        files=$(git diff --name-only "$before" "$after" 2>/dev/null)
+        hits=$(grep -iE '^(csharp/|skills/|scripts/smoke-help\.mjs|\.github/workflows/build\.yml$)' <<< "$files" || true)
+        if [ "$on_main" != true ]; then
+          hits=$(grep -iv '^skills/' <<< "$hits" || true)
+        fi
+        out=false
+        if [ -n "$hits" ]; then out=true; fi
+        echo "changed=$out" >> "$GITHUB_OUTPUT"
 
   build:
     needs: [detect]
@@ -111,28 +112,27 @@ jobs:
           ${{ runner.os }}-sdk-build-state-
 
     - name: Clean after failed build
-      shell: pwsh
+      shell: bash
       run: |
-        $marker = '.ci-state/build/last_build_failed.txt'
-        if ((Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq 'true')) {
-          Write-Host 'Previous build failed -- cleaning.'
-          if (Test-Path ./bin) { Remove-Item ./bin -Recurse -Force }
-          Get-ChildItem -Path csharp -Directory -Recurse -Filter obj |
-            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+        marker=.ci-state/build/last_build_failed.txt
+        if [ -f "$marker" ] && [ "$(tr -d '[:space:]' < "$marker")" = "true" ]; then
+          echo 'Previous build failed -- cleaning.'
+          rm -rf ./bin
+          find csharp -type d -iname obj -prune -exec rm -rf {} + || true
           dotnet clean csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj -c Release
-        }
+        fi
 
     - name: Ensure bin dir
-      shell: pwsh
-      run: New-Item -ItemType Directory -Force -Path bin | Out-Null
+      shell: bash
+      run: mkdir -p bin
 
     # --- Launcher (public source) ---
     - name: Build launcher
-      shell: pwsh
+      shell: bash
       run: |
-        dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj `
-          --configuration Release `
-          -p:SkipDeployLauncher=true `
+        dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj \
+          --configuration Release \
+          -p:SkipDeployLauncher=true \
           -o bin
 
     # --- Core: fetch pre-built binary from private repo's latest release ---
@@ -140,72 +140,68 @@ jobs:
     # private dev repo (WKAPPBOT_CORE_REPO) and downloaded here from a core-* release.
     - name: Fetch core binary (private release)
       id: fetch_core
-      shell: pwsh
+      shell: bash
       env:
         GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
         CORE_REPO: ${{ secrets.WKAPPBOT_CORE_REPO }}
       run: |
-        if (-not $env:CORE_REPO -or -not $env:GH_TOKEN) {
-          throw 'WKAPPBOT_CORE_REPO / WKAPPBOT_CORE_PAT secrets are required (core source is not in this repo).'
-        }
-        Write-Host "Fetching wkappbot-core.exe from $env:CORE_REPO (latest core-* release)..."
+        if [ -z "$CORE_REPO" ] || [ -z "$GH_TOKEN" ]; then
+          echo '::error::WKAPPBOT_CORE_REPO / WKAPPBOT_CORE_PAT secrets are required (core source is not in this repo).'
+          exit 1
+        fi
+        echo "Fetching wkappbot-core.exe from $CORE_REPO (latest core-* release)..."
         # Find the latest core-* tagged release (SDK-specific builds, not the public build-* releases)
-        $tag = gh release list --repo $env:CORE_REPO --json tagName,createdAt `
-          | ConvertFrom-Json `
-          | Where-Object { $_.tagName -like 'core-*' } `
-          | Sort-Object createdAt -Descending `
-          | Select-Object -First 1 -ExpandProperty tagName
-        if (-not $tag) {
-          throw "No core-* release found in $env:CORE_REPO."
-        }
-        Write-Host "Found: $tag"
-        gh release download $tag --repo $env:CORE_REPO --pattern "wkappbot-core.exe" --dir bin --clobber
-        if (-not (Test-Path bin/wkappbot-core.exe)) {
-          throw "wkappbot-core.exe not found in release $tag."
-        }
-        Write-Host "Fetched: $('{0:N1} MB' -f ((Get-Item bin/wkappbot-core.exe).Length / 1MB)) from $tag"
+        tag=$(gh release list --repo "$CORE_REPO" --json tagName,createdAt \
+          --jq '[.[] | select(.tagName | ascii_downcase | startswith("core-"))] | sort_by(.createdAt) | last | .tagName // empty')
+        if [ -z "$tag" ]; then
+          echo "::error::No core-* release found in $CORE_REPO."
+          exit 1
+        fi
+        echo "Found: $tag"
+        gh release download "$tag" --repo "$CORE_REPO" --pattern "wkappbot-core.exe" --dir bin --clobber
+        if [ ! -f bin/wkappbot-core.exe ]; then
+          echo "::error::wkappbot-core.exe not found in release $tag."
+          exit 1
+        fi
+        size=$(stat -c %s bin/wkappbot-core.exe)
+        echo "Fetched: $(awk -v b="$size" 'BEGIN { printf "%.1f MB", b / 1048576 }') from $tag"
 
     - name: Seed bin/wkappbot.hq
-      shell: pwsh
+      shell: bash
       run: |
-        New-Item -ItemType Directory -Force -Path bin/wkappbot.hq/skills | Out-Null
-        if (Test-Path wkappbot.hq) {
-          Copy-Item -Path wkappbot.hq/* -Destination bin/wkappbot.hq -Recurse -Force
-        }
-        if (Test-Path skills) { Copy-Item -Path skills/* -Destination bin/wkappbot.hq/skills -Recurse -Force }
+        mkdir -p bin/wkappbot.hq/skills
+        if [ -d wkappbot.hq ]; then cp -rf wkappbot.hq/. bin/wkappbot.hq/; fi
+        if [ -d skills ]; then cp -rf skills/. bin/wkappbot.hq/skills/; fi
 
     - name: Write build info
-      shell: pwsh
+      shell: bash
       run: |
-        $info = [ordered]@{
-          run_id   = "${{ github.run_id }}"
-          sha      = "${{ github.sha }}"
-          built_at = (Get-Date -AsUTC -Format o)
-        } | ConvertTo-Json -Compress
-        $info | Set-Content -Path bin/build_info.json -Encoding utf8
+        printf '{"run_id":"%s","sha":"%s","built_at":"%s"}\n' \
+          "${{ github.run_id }}" "${{ github.sha }}" "$(date -u +%Y-%m-%dT%H:%M:%S.%7NZ)" > bin/build_info.json
 
     - name: Verify binaries
-      shell: pwsh
+      shell: bash
       run: |
-        if (!(Test-Path ./bin/wkappbot.exe))      { throw 'bin/wkappbot.exe missing' }
-        if (!(Test-Path ./bin/wkappbot-core.exe)) { throw 'bin/wkappbot-core.exe missing' }
-        $v = & ./bin/wkappbot.exe --version 2>&1 | Select-String 'wkappbot v'
-        if (!$v) { throw 'wkappbot --version produced no version line' }
-        Write-Host "Binary verified: $v"
+        if [ ! -f bin/wkappbot.exe ]; then echo '::error::bin/wkappbot.exe missing'; exit 1; fi
+        if [ ! -f bin/wkappbot-core.exe ]; then echo '::error::bin/wkappbot-core.exe missing'; exit 1; fi
+        out=$(./bin/wkappbot.exe --version 2>&1)
+        v=$(grep -i 'wkappbot v' <<< "$out" || true)
+        if [ -z "$v" ]; then echo '::error::wkappbot --version produced no version line'; exit 1; fi
+        echo "Binary verified: $v"
 
     - name: Mark build success
       if: ${{ success() }}
-      shell: pwsh
+      shell: bash
       run: |
-        New-Item -ItemType Directory -Force -Path .ci-state/build | Out-Null
-        'false' | Set-Content .ci-state/build/last_build_failed.txt -Encoding ascii
+        mkdir -p .ci-state/build
+        echo false > .ci-state/build/last_build_failed.txt
 
     - name: Mark build failure
       if: ${{ failure() }}
-      shell: pwsh
+      shell: bash
       run: |
-        New-Item -ItemType Directory -Force -Path .ci-state/build | Out-Null
-        'true' | Set-Content .ci-state/build/last_build_failed.txt -Encoding ascii
+        mkdir -p .ci-state/build
+        echo true > .ci-state/build/last_build_failed.txt
 
     - name: Save build cache
       if: ${{ always() }}
@@ -268,88 +264,88 @@ jobs:
         path: bin
 
     - name: Rebuild bin if missing
-      shell: pwsh
+      shell: bash
       env:
         GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
         CORE_REPO: ${{ secrets.WKAPPBOT_CORE_REPO }}
       run: |
-        if ((Test-Path ./bin/wkappbot.exe) -and (Test-Path ./bin/wkappbot-core.exe)) {
-          Write-Host 'Bin already present.'; exit 0
-        }
-        Write-Host 'Bin missing -- fallback rebuild (launcher from source, core from private release).'
-        New-Item -ItemType Directory -Force -Path bin | Out-Null
+        if [ -f bin/wkappbot.exe ] && [ -f bin/wkappbot-core.exe ]; then
+          echo 'Bin already present.'
+          exit 0
+        fi
+        echo 'Bin missing -- fallback rebuild (launcher from source, core from private release).'
+        mkdir -p bin
         dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release -p:SkipDeployLauncher=true -o bin
-        if (-not (Test-Path ./bin/wkappbot-core.exe)) {
-          if (-not $env:CORE_REPO -or -not $env:GH_TOKEN) {
-            throw 'wkappbot-core.exe missing and WKAPPBOT_CORE_REPO / WKAPPBOT_CORE_PAT secrets not set.'
-          }
-          $tag = gh release list --repo $env:CORE_REPO --json tagName,createdAt `
-            | ConvertFrom-Json `
-            | Where-Object { $_.tagName -like 'core-*' } `
-            | Sort-Object createdAt -Descending `
-            | Select-Object -First 1 -ExpandProperty tagName
-          if (-not $tag) { throw "No core-* release found in $env:CORE_REPO." }
-          gh release download $tag --repo $env:CORE_REPO --pattern "wkappbot-core.exe" --dir bin --clobber
-        }
-        New-Item -ItemType Directory -Force -Path bin/wkappbot.hq/skills | Out-Null
-        if (Test-Path wkappbot.hq) { Copy-Item -Path wkappbot.hq/* -Destination bin/wkappbot.hq -Recurse -Force }
-        if (Test-Path skills)      { Copy-Item -Path skills/*      -Destination bin/wkappbot.hq/skills -Recurse -Force }
+        if [ ! -f bin/wkappbot-core.exe ]; then
+          if [ -z "$CORE_REPO" ] || [ -z "$GH_TOKEN" ]; then
+            echo '::error::wkappbot-core.exe missing and WKAPPBOT_CORE_REPO / WKAPPBOT_CORE_PAT secrets not set.'
+            exit 1
+          fi
+          tag=$(gh release list --repo "$CORE_REPO" --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | ascii_downcase | startswith("core-"))] | sort_by(.createdAt) | last | .tagName // empty')
+          if [ -z "$tag" ]; then echo "::error::No core-* release found in $CORE_REPO."; exit 1; fi
+          gh release download "$tag" --repo "$CORE_REPO" --pattern "wkappbot-core.exe" --dir bin --clobber
+        fi
+        mkdir -p bin/wkappbot.hq/skills
+        if [ -d wkappbot.hq ]; then cp -rf wkappbot.hq/. bin/wkappbot.hq/; fi
+        if [ -d skills ]; then cp -rf skills/. bin/wkappbot.hq/skills/; fi
 
     - name: Seed bin/wkappbot.hq
-      shell: pwsh
+      shell: bash
       run: |
-        New-Item -ItemType Directory -Force -Path bin/wkappbot.hq/skills | Out-Null
-        if (Test-Path wkappbot.hq) { Copy-Item -Path wkappbot.hq/* -Destination bin/wkappbot.hq -Recurse -Force }
-        if (Test-Path skills)      { Copy-Item -Path skills/*      -Destination bin/wkappbot.hq/skills -Recurse -Force }
+        mkdir -p bin/wkappbot.hq/skills
+        if [ -d wkappbot.hq ]; then cp -rf wkappbot.hq/. bin/wkappbot.hq/; fi
+        if [ -d skills ]; then cp -rf skills/. bin/wkappbot.hq/skills/; fi
 
     - name: User-centric smoke test
-      shell: pwsh
+      shell: bash
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # allows license status to auth as CI runner (Free tier)
       run: |
-        $file    = 'scripts/smoke-help.ps1'
-        $outFile = "$file.smoke.txt"
-        $lines   = & pwsh -NoProfile -ExecutionPolicy Bypass -File $file 2>&1
-        $code    = $LASTEXITCODE
-        @(
-          "commit: ${{ github.sha }}",
-          "workflow: build-launcher/smoke",
-          "script: $file",
-          "exitcode: $code",
-          "timestamp_utc: $(Get-Date -AsUTC -Format o)",
-          ""
-        ) + @($lines) | Set-Content -Path $outFile -Encoding utf8
-        $lines | ForEach-Object { Write-Host $_ }
-        exit $code
+        file=scripts/smoke-help.mjs
+        outFile="$file.smoke.txt"
+        code=0
+        lines=$(node "$file" 2>&1) || code=$?
+        {
+          echo "commit: ${{ github.sha }}"
+          echo "workflow: build-launcher/smoke"
+          echo "script: $file"
+          echo "exitcode: $code"
+          echo "timestamp_utc: $(date -u +%Y-%m-%dT%H:%M:%S.%7NZ)"
+          echo
+          printf '%s\n' "$lines"
+        } > "$outFile"
+        printf '%s\n' "$lines"
+        exit "$code"
 
     - name: Promote build summary to core repo
       if: ${{ always() && github.event_name == 'push' }}
-      shell: pwsh
+      shell: bash
       env:
         GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
         CORE_REPO: ${{ secrets.WKAPPBOT_CORE_REPO }}
       run: |
-        if (-not $env:CORE_REPO -or -not $env:GH_TOKEN) {
-          Write-Host '::warning::Core promotion skipped -- WKAPPBOT_CORE_REPO / WKAPPBOT_CORE_PAT not set.'
+        if [ -z "$CORE_REPO" ] || [ -z "$GH_TOKEN" ]; then
+          echo '::warning::Core promotion skipped -- WKAPPBOT_CORE_REPO / WKAPPBOT_CORE_PAT not set.'
           exit 0
-        }
+        fi
 
-        $summary = [ordered]@{
-          source_repo  = '${{ github.repository }}'
-          workflow     = '${{ github.workflow }}'
-          run_id       = '${{ github.run_id }}'
-          run_number   = '${{ github.run_number }}'
-          sha          = '${{ github.sha }}'
-          ref          = '${{ github.ref }}'
-          status       = '${{ job.status }}'
-          built_at_utc = (Get-Date -AsUTC -Format o)
-        } | ConvertTo-Json -Compress
+        # -j: no newline after the JSON (jq on Windows would otherwise end it with CRLF)
+        summary=$(jq -ncj \
+          --arg source_repo "$GITHUB_REPOSITORY" \
+          --arg workflow "$GITHUB_WORKFLOW" \
+          --arg run_id "$GITHUB_RUN_ID" \
+          --arg run_number "$GITHUB_RUN_NUMBER" \
+          --arg sha "$GITHUB_SHA" \
+          --arg ref "$GITHUB_REF" \
+          --arg status '${{ job.status }}' \
+          --arg built_at_utc "$(date -u +%Y-%m-%dT%H:%M:%S.%7NZ)" \
+          '$ARGS.named')
 
-        $content = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($summary))
-        $runId   = '${{ github.run_id }}'
-        $path    = "wkappbot.hq/promotions/public-sdk/build/$runId.json"
+        content=$(printf '%s' "$summary" | base64 -w0)
+        path="wkappbot.hq/promotions/public-sdk/build/$GITHUB_RUN_ID.json"
 
-        gh api --method PUT "repos/$env:CORE_REPO/contents/$path" `
-          -f message="ci: promote build summary from public sdk [skip ci]" `
-          -f content="$content" `
+        gh api --method PUT "repos/$CORE_REPO/contents/$path" \
+          -f message="ci: promote build summary from public sdk [skip ci]" \
+          -f content="$content" \
           -f branch="main"
