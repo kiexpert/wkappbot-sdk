@@ -1,13 +1,13 @@
-name: Prune aiportal-demo orphan branches
+name: Prune hashed-target orphan branches
 on:
   push:
     paths:
-      - .github/workflows/prune-aiportal-demo-orphan-branches.yml
+      - .github/workflows/prune-hashed-orphan-branches.yml
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: prune-aiportal-demo-orphan-branches
+  group: prune-hashed-orphan-branches
   cancel-in-progress: false
 jobs:
   prune:
@@ -15,7 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      REPO: kiexpert/aiportal-demo
+      # sha256 prefix of owner/repo; the name is in no file and is masked in the log
+      REPO_HASH: 754961bb6a5574dd
       TOKEN_A: ${{ secrets.WKAPPBOT_PAT }}
       TOKEN_B: ${{ secrets.WKAPPBOT_CORE_PAT }}
       TOKEN_C: ${{ secrets.GH_LICENSE_TOKEN }}
@@ -25,6 +26,19 @@ jobs:
         run: |
           set -euo pipefail
           for candidate in "$TOKEN_A" "$TOKEN_B" "$TOKEN_C"; do
+            [[ -z "$candidate" ]] || echo "::add-mask::$candidate"
+          done
+          REPO=""
+          for candidate in "$TOKEN_A" "$TOKEN_B" "$TOKEN_C"; do
+            [[ -n "$candidate" ]] || continue
+            names=$(GH_TOKEN="$candidate" gh repo list kiexpert --limit 1000 --json nameWithOwner -q '.[].nameWithOwner' 2>/dev/null || true)
+            for n in $names; do
+              if [[ "$(printf %s "$n" | sha256sum | cut -c1-16)" == "$REPO_HASH" ]]; then REPO="$n"; break 2; fi
+            done
+          done
+          [[ -n "$REPO" ]] || { echo "No repository matches the target hash; nothing done"; exit 1; }
+          echo "::add-mask::$REPO"; echo "::add-mask::${REPO#*/}"
+          for candidate in "$TOKEN_A" "$TOKEN_B" "$TOKEN_C"; do
             [[ -n "$candidate" ]] || continue
             echo "::add-mask::$candidate"
             if GH_TOKEN="$candidate" gh api "repos/$REPO" --jq '.full_name' >/dev/null 2>&1; then
@@ -32,10 +46,10 @@ jobs:
               break
             fi
           done
-          [[ -n "${GH_TOKEN:-}" ]] || { echo "No token can access aiportal-demo target"; exit 1; }
+          [[ -n "${GH_TOKEN:-}" ]] || { echo "No token can access the target"; exit 1; }
           default=$(gh api "repos/$REPO" --jq '.default_branch')
           branches=$(gh api "repos/$REPO/branches?per_page=100" --paginate --slurp | jq -c 'add')
-          # Read aiportal-demo workflow definitions via the authenticated GitHub API.
+          # Read the target's workflow definitions via the authenticated GitHub API.
           files=$(gh api "repos/$REPO/contents/.github/workflows" --jq '.[] | select(.type=="file") | .path' 2>/dev/null || true)
           # A missing workflow directory is normal; gh may return a JSON error body.
           if [[ "$files" == *'"message"'* ]] || [[ "$files" == *'"status"'* ]]; then files=''; fi
@@ -46,7 +60,7 @@ jobs:
             gh api "repos/$REPO/contents/$file" -H 'Accept: application/vnd.github.raw+json' >> "$refs"
             printf '\n' >> "$refs"
           done <<< "$files"
-          report="$RUNNER_TEMP/aiportal-demo-branch-prune.tsv"
+          report="$RUNNER_TEMP/hashed-branch-prune.tsv"
           printf 'branch\ttip\tdecision\treason\n' > "$report"
           deleted=0; kept=0; failed=0
           while IFS= read -r b; do

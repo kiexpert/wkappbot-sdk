@@ -107,7 +107,22 @@ jobs:
           # before and independent of the bake. RED: an unchanged stamp with a changed tools file. GREEN: the stamp moves.
           PUBV=$(curl -fsSL "https://${REPO%%/*}.github.io/${REPO#*/}/webvm/x64/harness/version.json?t=$(date +%s)" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("version",""))' 2>/dev/null || true)
           echo "harness stamp $HARNESS_HASH, published ${PUBV:-none}"
-          if [ "$HARNESS_HASH" = "$PUBV" ]; then echo "harness unchanged"; exit 0; fi
+          # The stamp covers the packed tree only. The files served beside the tarball are compared byte for byte:
+          # a different or absent (404) one means publish; any other fetch failure counts as unchanged.
+          if [ "$HARNESS_HASH" = "$PUBV" ]; then
+            page="https://${REPO%%/*}.github.io/${REPO#*/}/webvm/x64/harness"
+            differs=0
+            for f in install.sh install.ps1 wk-harness-update.sh; do
+              [ -f "harnessdist/$f" ] || continue
+              code=$(curl -sSL --max-time 60 -o "$RUNNER_TEMP/page-$f" -w '%{http_code}' "$page/$f?t=$(date +%s)" 2>/dev/null) || code=000
+              case "$code" in
+                200) cmp -s "harnessdist/$f" "$RUNNER_TEMP/page-$f" || { echo "$f differs from the page"; differs=1; } ;;
+                404) echo "$f is missing on the page"; differs=1 ;;
+                *) echo "$f not compared (HTTP $code)" ;;
+              esac
+            done
+            if [ "$differs" = 0 ]; then echo "harness unchanged"; exit 0; fi
+          fi
           git clone -q --depth 1 --branch gh-pages "https://x-access-token:${TOK}@github.com/${REPO}.git" hpages
           rm -rf hpages/webvm/x64/harness
           mkdir -p hpages/webvm/x64
@@ -130,14 +145,28 @@ jobs:
         run: |
           set -u
           gh api -X POST "repos/${REPO}/pages/builds" >/dev/null 2>&1 || true
+          built=0
           for i in $(seq 1 40); do
             s=$(gh api "repos/${REPO}/pages/builds/latest" -q .status 2>/dev/null || echo unknown)
             echo "build status: $s"
-            [ "$s" = "built" ] && exit 0
+            [ "$s" = "built" ] && { built=1; break; }
             [ "$s" = "errored" ] && exit 1
             sleep 15
           done
-          echo "build did not finish in 10 minutes"; exit 1
+          [ "$built" = 1 ] || { echo "build did not finish in 10 minutes"; exit 1; }
+          # The site must serve the three files with the bytes just packed; the CDN may lag, so retry up to 10 minutes.
+          page="https://${REPO%%/*}.github.io/${REPO#*/}/webvm/x64/harness"
+          for i in $(seq 1 40); do
+            bad=""
+            for f in install.sh install.ps1 wk-harness-update.sh; do
+              code=$(curl -sSL --max-time 30 -o "$RUNNER_TEMP/page-$f" -w '%{http_code}' "$page/$f?t=$(date +%s)" 2>/dev/null) || code=000
+              { [ "$code" = 200 ] && cmp -s "harnessdist/$f" "$RUNNER_TEMP/page-$f"; } || bad="$bad $f(HTTP $code)"
+            done
+            [ -z "$bad" ] && { echo "page serves install.sh, install.ps1, wk-harness-update.sh as packed"; exit 0; }
+            echo "not yet as packed:$bad"
+            sleep 15
+          done
+          echo "page does not serve the packed files:$bad"; exit 1
 
   x64:
     needs: harness
