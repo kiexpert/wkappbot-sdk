@@ -294,6 +294,8 @@ def main():
     page = adb("shell", "getconf", "PAGE_SIZE").strip()
     sdk = adb("shell", "getprop", "ro.build.version.sdk").strip()
     print(f"device: SDK {sdk}, page size {page}, {adb('shell', 'getprop', 'ro.product.cpu.abi').strip()}")
+    # printed before the proof so a later out-of-memory kill explains itself
+    print(adb("shell", "grep", "-E", "MemTotal|MemAvailable", "/proc/meminfo").strip())
     adb("install", "-r", "-g", str(apk))
     # the preferences of an installation from before this change: that client must not have to pair again
     pathlib.Path("old-appbot.xml").write_text(old_preferences(), encoding="utf-8")
