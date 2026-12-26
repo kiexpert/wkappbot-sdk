@@ -2,6 +2,7 @@ package kr.kivilab.appbot.research
 
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.zip.GZIPInputStream
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -27,6 +28,21 @@ class VerifiedReviewGzipTest {
                 assertTrue(runCatching { VerifiedReviewGzip.materialize(ByteArrayInputStream(input), output, pin) }.isFailure)
                 assertFalse(output.exists())
             } finally { output.delete() }
+        }
+    }
+    @Test fun exactAaptInflatedRuntimeAssetAndRawTamperRejection() {
+        val raw = GZIPInputStream(asset.inputStream()).use { it.readBytes() }
+        val output = File.createTempFile("review-raw-", ".sqlite")
+        try {
+            VerifiedReviewGzip.materializeRaw(ByteArrayInputStream(raw), output, pin.rawBytes, pin.rawSha256)
+            assertArrayEquals(raw, output.readBytes())
+        } finally { output.delete() }
+        for (bad in listOf(raw.copyOf(100), raw.copyOf().also { it[100] = (it[100].toInt() xor 1).toByte() }, raw + 0.toByte())) {
+            val temp = File.createTempFile("review-raw-bad-", ".sqlite")
+            try {
+                assertTrue(runCatching { VerifiedReviewGzip.materializeRaw(ByteArrayInputStream(bad), temp, pin.rawBytes, pin.rawSha256) }.isFailure)
+                assertFalse(temp.exists())
+            } finally { temp.delete() }
         }
     }
 }

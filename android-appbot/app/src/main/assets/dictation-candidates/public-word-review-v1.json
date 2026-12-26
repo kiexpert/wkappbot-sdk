@@ -70,7 +70,7 @@
       "decompress_sha256": "42538c98fe7e70a29bdaee5b7f403b8f3913ee81d551b07f341e97ba64322923"
     }
   },
-  "runtime_asset_expected_path": "android-appbot/app/src/main/assets/dictation-candidates/public-word-review-v1.sqlite.gz",
+  "runtime_asset_expected_path": "assets/dictation-candidates/public-word-review-v1.sqlite",
   "runtime_provider_registration": false,
-  "runtime_asset_transport": "gzip, exact verified lossless SQLite"
+  "runtime_asset_transport": "AAPT2 inflates .gz source and strips suffix; APK stores exact raw SQLite content"
 }

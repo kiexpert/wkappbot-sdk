@@ -30,22 +30,38 @@ object VerifiedReviewGzip {
             }
             val compressed = bytes.toByteArray()
             check(compressed.size == pin.compressedBytes && sha(compressed) == pin.compressedSha256)
-            val digest = MessageDigest.getInstance("SHA-256")
-            var total = 0
             GZIPInputStream(ByteArrayInputStream(compressed)).use { uncompressed ->
+                materializeRaw(uncompressed, output, pin.rawBytes, pin.rawSha256)
+            }
+        } catch (e: Exception) {
+            output.delete()
+            throw e
+        }
+    }
+
+    /** AAPT2 inflates .gz assets at packaging; the APK stream is raw, not gzip. */
+    fun materializeRaw(input: InputStream, output: File, rawBytes: Int, rawSha256: String) {
+        require(rawBytes in 1..16_000_000 && validHash(rawSha256))
+        require(output.isFile && output.length() == 0L)
+        try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(16 * 1024)
+            var total = 0
+            input.use { source ->
                 output.outputStream().use { sink ->
                     while (true) {
-                        val n = uncompressed.read(buffer)
+                        val n = source.read(buffer)
                         if (n < 0) break
                         if (n == 0) continue
                         total += n
-                        check(total <= pin.rawBytes)
-                        digest.update(buffer, 0, n); sink.write(buffer, 0, n)
+                        check(total <= rawBytes)
+                        digest.update(buffer, 0, n)
+                        sink.write(buffer, 0, n)
                     }
                 }
             }
             val hex = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
-            check(total == pin.rawBytes && output.length() == pin.rawBytes.toLong() && hex == pin.rawSha256)
+            check(total == rawBytes && output.length() == rawBytes.toLong() && hex == rawSha256)
         } catch (e: Exception) {
             output.delete()
             throw e

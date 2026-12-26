@@ -4,6 +4,6 @@
   "auto_accept": 0,
   "sections": [
     {"id":"rank15-syllable-v2","asset":"rank15-public-syllables-v2.bin","manifest":"rank15-public-syllables-v2.json","labels":619,"references":4770,"scope":"synthetic review-only syllable rank observations"},
-    {"id":"public-word-review-v1","asset":"public-word-review-v1.sqlite.gz","manifest":"public-word-review-v1.json","labels":49,"references":1352,"scope":"public synthetic word references, controlled 16-term slice plus unfinished coda/liaison; rank/rise/spectral encodings remain distinct"}
+    {"id":"public-word-review-v1","asset":"public-word-review-v1.sqlite","source_asset":"public-word-review-v1.sqlite.gz","manifest":"public-word-review-v1.json","labels":49,"references":1352,"scope":"public synthetic word references, controlled 16-term slice plus unfinished coda/liaison; rank/rise/spectral encodings remain distinct"}
   ]
 }
