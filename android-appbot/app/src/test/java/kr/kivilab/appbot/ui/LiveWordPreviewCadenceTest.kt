@@ -19,12 +19,12 @@ class LiveWordPreviewCadenceTest {
             calls += count
             if (calls.size == 1) "회의" else "회의 시작"
         }, { true }, { 0 })
-        assertSame(OfflineDictationPipeline.Observation.None, preview.observe(pcm, 59, 59))
-        assertEquals(OfflineDictationPipeline.Observation.Partial("회의"), preview.observe(pcm, 60, 60))
         assertSame(OfflineDictationPipeline.Observation.None, preview.observe(pcm, 139, 139))
-        assertEquals(OfflineDictationPipeline.Observation.Partial("회의 시작"), preview.observe(pcm, 140, 140))
-        assertSame(OfflineDictationPipeline.Observation.None, preview.observe(pcm, 220, 220))
-        assertEquals(listOf(19200,44800,70400), calls)
+        assertEquals(OfflineDictationPipeline.Observation.Partial("회의"), preview.observe(pcm, 140, 140))
+        assertSame(OfflineDictationPipeline.Observation.None, preview.observe(pcm, 219, 219))
+        assertEquals(OfflineDictationPipeline.Observation.Partial("회의 시작"), preview.observe(pcm, 220, 220))
+        assertSame(OfflineDictationPipeline.Observation.None, preview.observe(pcm, 300, 300))
+        assertEquals(listOf(44800,70400,96000), calls)
     }
 
     @Test fun previewSkipsPressureAndRetriesAfterTimeoutWithoutStoppingFinal() {
@@ -40,18 +40,18 @@ class LiveWordPreviewCadenceTest {
         preview.observe(pcm, 285, 285)
         assertEquals(2, attempts)
         preview.reset()
-        preview.observe(pcm, 60, 60)
+        preview.observe(pcm, 140, 140)
         assertEquals(3, attempts)
     }
 
     @Test fun boundaryHintAdvancesOnlyARealDecode() {
         var calls = 0
         val preview = LiveWordPreviewCadence({ _, _ -> calls++; "확인" }, { true }, { 0 })
-        assertSame(OfflineDictationPipeline.Observation.None, preview.observe(pcm, 39, 39, true))
+        assertSame(OfflineDictationPipeline.Observation.None, preview.observe(pcm, 119, 119, true))
         assertEquals(OfflineDictationPipeline.Observation.Partial("확인"),
-            preview.observe(pcm, 40, 30, true))
-        assertSame(OfflineDictationPipeline.Observation.None, preview.observe(pcm, 89, 60, true))
-        assertSame(OfflineDictationPipeline.Observation.None, preview.observe(pcm, 90, 60, true))
+            preview.observe(pcm, 120, 30, true))
+        assertSame(OfflineDictationPipeline.Observation.None, preview.observe(pcm, 169, 60, true))
+        assertSame(OfflineDictationPipeline.Observation.None, preview.observe(pcm, 170, 60, true))
         assertEquals(2, calls) // same decoded hypothesis, not fabricated words
     }
 
@@ -63,10 +63,10 @@ class LiveWordPreviewCadenceTest {
             OfflineDictationPipeline.Observation.Endpoint("정상 문장", OfflineDictationResults.Evidence.CONFIRMED_REVIEW)
         }, probe = null, livePreview = LiveWordPreviewCadence({ _, count ->
             partialDecodes++
-            assertEquals(40 * 320, count)
+            assertEquals(120 * 320, count)
             "정상"
         }, { true }, { 0 }))
-        repeat(32) { assertSame(OfflineDictationPipeline.Observation.None, r.acceptPcm16(voice, 320)) }
+        repeat(112) { assertSame(OfflineDictationPipeline.Observation.None, r.acceptPcm16(voice, 320)) }
         repeat(7) { assertSame(OfflineDictationPipeline.Observation.None, r.acceptPcm16(silence, 320)) }
         assertEquals(OfflineDictationPipeline.Observation.Partial("정상"), r.acceptPcm16(silence, 320))
         assertEquals(1, partialDecodes)
@@ -89,7 +89,7 @@ class LiveWordPreviewCadenceTest {
             if (previews.size == 1) "회의" else "회의 시작"
         }, { true }, { 0 }))
         val words = mutableListOf<String>()
-        repeat(145) {
+        repeat(225) {
             val p = r.acceptPcm16(voice, 320)
             if (p is OfflineDictationPipeline.Observation.Partial) words += p.text
         }
@@ -98,10 +98,10 @@ class LiveWordPreviewCadenceTest {
         repeat(31) { assertSame(OfflineDictationPipeline.Observation.None, r.acceptPcm16(silence, 320)) }
         val final = r.acceptPcm16(silence, 320)
         assertEquals(OfflineDictationPipeline.Observation.Endpoint("회의 시작입니다", OfflineDictationResults.Evidence.CONFIRMED_REVIEW), final)
-        assertEquals(listOf(150 * 320), decoded)
+        assertEquals(listOf(230 * 320), decoded)
         repeat(100) { assertSame(OfflineDictationPipeline.Observation.None, r.acceptPcm16(silence, 320)) }
         assertEquals(2, previews.size)
-        repeat(60) { r.acceptPcm16(voice, 320) }
+        repeat(140) { r.acceptPcm16(voice, 320) }
         assertEquals(3, previews.size)
         r.reset()
         repeat(35) { r.acceptPcm16(silence, 320) }

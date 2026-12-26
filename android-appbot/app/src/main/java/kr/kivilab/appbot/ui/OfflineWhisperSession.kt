@@ -32,7 +32,7 @@ internal class OfflineWhisperSession private constructor(private var handle: Lon
         if (count !in 1..minOf(frame.size, 288_000)) return null
         val ptr = synchronized(stopLock) { if (stopped) 0L else handle }
         if (ptr == 0L) return null
-        val utf8 = WhisperPcmBridge.decodeLivePrefix(ptr, frame, count, 500) ?: return null
+        val utf8 = WhisperPcmBridge.decodeLivePrefix(ptr, frame, count, 1000) ?: return null
         val text = try { utf8.decodeToString(throwOnInvalidSequence = true).trim() }
             catch (_: CharacterCodingException) { return null }
             finally { utf8.fill(0) }

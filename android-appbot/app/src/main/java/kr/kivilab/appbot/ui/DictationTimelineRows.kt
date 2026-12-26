@@ -92,9 +92,9 @@ internal fun DictationLiveSourceRow(
     val tentativeShadow = if (row.streamId == null) dictationNeutralShadow(memoStyle, color) else null
     val progress = row.displayProgress()
     val pending = !row.hasText
-    val line = if (pending) DictationChatPresentation.pending(progress) else DictationChatPresentation.live(row)
+    val line = if (pending) DictationChatPresentation.pending(progress, row.displaySpeakerLabel()) else DictationChatPresentation.live(row)
     val attached = DictationChatPresentation.attachedAcoustic(row)
-    val running = stageLabels.takeIf { row.streamId == null }.orEmpty()
+    val running = stageLabels.takeIf { row.displayStreamId == null }.orEmpty()
     val label = when (line.state) {
         DictationChatPresentation.State.PARTIAL -> stringResource(R.string.dictation_live_unconfirmed)
         DictationChatPresentation.State.UNCLASSIFIED -> stringResource(R.string.dictation_unclassified_live)

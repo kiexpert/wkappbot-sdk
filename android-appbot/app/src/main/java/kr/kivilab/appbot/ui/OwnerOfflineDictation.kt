@@ -23,18 +23,25 @@ internal class OwnerOfflineDictation private constructor() {
     private val activeDecoder = AtomicReference<OfflineWhisperSession?>()
     private val activeCapture = AtomicReference<DictationCaptureLifecycle.Capture?>()
     private val activeGraph = AtomicReference<OfflineDictationPipeline?>()
-    private val latestPreview = AtomicReference<Pair<OfflineDictationResults.Route, LocalCaptionPreview.View>?>()
+    // One worker publishes the recognized preview and its own current acoustic
+    // progress together. Never attach the capture pump's global queued sound.
+    private data class SourcePreview(val route: OfflineDictationResults.Route,
+        val view: LocalCaptionPreview.View, val progress: DictationLiveProgress?)
+    private val latestPreview = AtomicReference<SourcePreview?>()
     private val liveProgress = AtomicReference<Pair<OfflineDictationResults.Route, DictationLiveProgress>?>()
     private val workerTiming = DictationWorkerTiming()
     private val activeReview = AtomicReference<WhisperReviewStore.Capture?>()
 
     /** The capture source currently has one stream and no speaker labels. UI only. */
     fun currentPreview(): LocalCaptionPreview.View? =
-        latestPreview.get()?.takeIf { it.first.isAuthorized() && !stopping.get() }?.second
+        latestPreview.get()?.takeIf { it.route.isAuthorized() && !stopping.get() }?.view
 
     fun liveSnapshot(): DictationLiveRows.Snapshot? {
         if (stopping.get()) return null
-        val rows = listOfNotNull(currentPreview()?.let { DictationLiveRows.Row(null, it, sourceState = DictationLiveRows.SourceState.ACTIVE) })
+        val attached = latestPreview.get()?.takeIf { it.route.isAuthorized() }
+        val rows = listOfNotNull(attached?.let {
+            DictationLiveRows.Row(null, it.view, it.progress, DictationLiveRows.SourceState.ACTIVE)
+        })
         val progress = liveProgress.get()?.takeIf { it.first.isAuthorized() }?.second
         val graph = activeGraph.get()
         val capture = graph?.captureLiveProgress()
@@ -158,7 +165,15 @@ internal class OwnerOfflineDictation private constructor() {
                         source = null
                         var notified = false
                         while (permitted() && graph.advance() != OfflineDictationPipeline.Outcome.CLOSED) {
-                            run.latestPreview.set(graph.currentLivePreview().takeIf { permitted() })
+                            val text = graph.currentLivePreview().takeIf { permitted() }
+                            // Both observations come from this same worker advance:
+                            // the recognizer clears progress and text on endpoint/reset.
+                            val previewProgress = run.liveProgress.get()
+                            run.latestPreview.set(text?.let { (route, view) ->
+                                SourcePreview(route, view, previewProgress?.takeIf {
+                                    it.first === route && it.second.stage == DictationLiveProgress.Stage.COLLECTING
+                                }?.second)
+                            })
                             if (!notified && controller.state == DictationCaptureLifecycle.State.LISTENING) {
                                 onListening()
                                 notified = true

@@ -80,8 +80,9 @@ jbyteArray decode(JNIEnv *j, jlong h, jshortArray data, jint n, jfloatArray lexi
         p.print_special=p.print_progress=p.print_realtime=p.print_timestamps=false;
         p.abort_callback=DecodeBudget::abort; p.abort_callback_user_data=&budget;
         // Encode only the utterance, not the whole 30 s window: one encoder frame per 320 samples, a 64-frame margin,
-        // rounded up to 64, at most the model's 1500. Measured on arm64: several times faster, same text.
-        p.audio_ctx=std::min(1500,(static_cast<int>(n)/320+64+63)/64*64);
+        // rounded up to 64, at most the model's 1500. Final decode keeps the existing margin.
+        // Preview only: omit extra context padding; result is provisional and may retract.
+        p.audio_ctx=std::min(1500,std::max(64,(static_cast<int>(n)/320+(preview_ms > 0 ? 0 : 64)+63)/64*64));
         auto state=std::unique_ptr<whisper_state,decltype(&whisper_free_state)>(
             whisper_init_state(d->model.get()),whisper_free_state);
         if (!state || DecodeBudget::abort(&budget) || whisper_full_with_state(d->model.get(),state.get(),p,samples.data(),n) || DecodeBudget::abort(&budget)) return nullptr;
@@ -116,7 +117,7 @@ Java_kr_kivilab_appbot_ui_WhisperPcmBridge_decode(JNIEnv *j, jclass, jlong h, js
 }
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_kr_kivilab_appbot_ui_WhisperPcmBridge_decodeLivePrefix(JNIEnv *j, jclass, jlong h, jshortArray data, jint n, jint budget_ms) {
-    if (budget_ms <= 0 || budget_ms > 500) return nullptr;
+    if (budget_ms <= 0 || budget_ms > 1000) return nullptr;
     return decode(j,h,data,n,nullptr,budget_ms);
 }
 extern "C" JNIEXPORT jbyteArray JNICALL

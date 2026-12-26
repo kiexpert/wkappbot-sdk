@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Additional test-only instrument; generated default archive instrument remains. -->
+    <instrumentation
+        android:name="kr.kivilab.appbot.DictationMultiSourceVisualInstrumentation"
+        android:targetPackage="kr.kivilab.appbot.debug"
+        android:functionalTest="true" />
+</manifest>

@@ -704,6 +704,12 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: bash .github/workflows/scripts/android-dictation-local-git-proof.sh
+      - name: Upload synthetic simultaneous live-speaker screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: dictation-multi-source-visual
+          path: ${{ runner.temp }}/dictation-multi-source-visual/*.png
+          if-no-files-found: error
 
   build-release-apk:
     name: Build signed release APK

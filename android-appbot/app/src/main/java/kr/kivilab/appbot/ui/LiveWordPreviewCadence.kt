@@ -42,9 +42,9 @@ internal class LiveWordPreviewCadence(
 
     private companion object {
         const val FRAME = 320
-        const val FIRST_FRAME = 60 // 1.2 seconds of current buffered audio
+        const val FIRST_FRAME = 140 // 2.8s: initial host probe produced useful prefix here; shorter probes timed out
         const val MIN_VOICE = 30
-        const val FIRST_BOUNDARY_FRAME = 40
+        const val FIRST_BOUNDARY_FRAME = 120
         const val MIN_BOUNDARY_VOICE = 20
         const val BOUNDARY_INTERVAL = 50 // advisory boundary can advance a real decode by up to 600ms
         const val BASE_INTERVAL = 80 // 1.6s fresh audio, not UI animation

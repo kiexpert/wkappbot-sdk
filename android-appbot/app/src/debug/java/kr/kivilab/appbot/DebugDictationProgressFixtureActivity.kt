@@ -55,6 +55,10 @@ class DebugDictationProgressFixtureActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         check(Build.HARDWARE in listOf("ranchu", "goldfish"))
         check(checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+        if (intent.getBooleanExtra("fixture_multi_source", false)) {
+            setContent { MaterialTheme { DebugDictationMultiSourceFixture() } }
+            return
+        }
         setContent {
             MaterialTheme {
                 var progress by remember { mutableStateOf<DictationLiveProgress?>(DictationLiveProgress.unclassified("▁")) }

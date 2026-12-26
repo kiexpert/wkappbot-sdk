@@ -298,4 +298,5 @@ if (providers.gradleProperty("wkDictationLocalGitProof").orNull == "true") {
     android.sourceSets.getByName("debug").jniLibs.srcDir(proofLibs)
     android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.DictationLocalGitInstrumentation"
     android.sourceSets.getByName("androidTest").java.srcDir(rootProject.projectDir.resolve("../android-git-proof/dictation-android-proof"))
+    android.sourceSets.getByName("androidTest").manifest.srcFile(rootProject.projectDir.resolve("../android-git-proof/dictation-android-proof/AndroidManifest.xml"))
 }
