@@ -45,6 +45,7 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
     var backlog by remember { mutableStateOf(DictationBacklogMonitor.Level.KEEPING_UP) }
     var acousticCandidates by remember { mutableStateOf(0) }
     var stereoMode by remember { mutableStateOf<DictationStereoTrial.Mode?>(null) }
+    var stereoSources by remember { mutableStateOf<List<StereoSourceSelection.Tried>?>(null) }
     var pendingPermissionRevision by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(owner) {
         while (true) {
@@ -56,6 +57,7 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
             backlog = DictationBacklog.level
             acousticCandidates = WhisperReviewStore.current.candidateCount()
             stereoMode = McpServer.instance?.dictationStereoMode()
+            stereoSources = McpServer.instance?.dictationStereoSources()
             delay(250)
         }
     }
@@ -125,7 +127,7 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
         // a transcript warning. A latched loss remains visible even after Stop.
         if (!showGuideState) {
             DictationQueueStateLabel(phase, backlog)
-            stereoMode?.let { DictationCaptureRouteLabel(it) }
+            stereoMode?.let { DictationCaptureRouteLabel(it, stereoSources) }
             captureControl()
         }
         if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
@@ -147,9 +149,13 @@ internal fun DictationCaptureStopControl(showStop: Boolean, phase: DictationFore
 }
 
 @Composable
-internal fun DictationCaptureRouteLabel(mode: DictationStereoTrial.Mode) {
+internal fun DictationCaptureRouteLabel(mode: DictationStereoTrial.Mode,
+    tried: List<StereoSourceSelection.Tried>? = null) {
     Text(mode.displayKorean(), modifier = androidx.compose.ui.Modifier.testTag("dictation_capture_route_status"),
         style = MaterialTheme.typography.labelMedium)
+    if (!tried.isNullOrEmpty()) Text(StereoSourceSelection.displayKorean(tried),
+        modifier = androidx.compose.ui.Modifier.testTag("dictation_capture_source_attempts"),
+        style = MaterialTheme.typography.labelSmall)
 }
 
 

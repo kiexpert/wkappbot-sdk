@@ -12,6 +12,7 @@ import android.media.AudioDeviceInfo
 import android.media.MediaRecorder
 import android.media.MicrophoneInfo
 import android.os.Build
+import java.util.Locale
 
 /** Only for an already authorized microphone foreground service. No extra permissions or recording. */
 internal class AndroidDictationPcmSource private constructor(
@@ -19,6 +20,8 @@ internal class AndroidDictationPcmSource private constructor(
     private val authorized: () -> Boolean,
     private var direct: StereoCaptureContract.DirectRoute?,
     private val onMode: (DictationStereoTrial.Mode) -> Unit,
+    private var tried: List<StereoSourceSelection.Tried>,
+    private val onSources: (List<StereoSourceSelection.Tried>) -> Unit,
 ) : LocalPcmCapture.Source {
     private val reader = if (direct != null) StereoCaptureContract.Reader() else null
     private var closed = false
@@ -32,6 +35,13 @@ internal class AndroidDictationPcmSource private constructor(
         if (lastReported == mode) return
         lastReported = mode
         try { onMode(mode) } catch (_: RuntimeException) {}
+    }
+
+    private fun settle(outcome: String) {
+        val next = StereoSourceSelection.settle(tried, outcome)
+        if (next == tried) return
+        tried = next
+        try { onSources(next) } catch (_: RuntimeException) {}
     }
 
     override fun read(buffer: ShortArray): Int {
@@ -53,6 +63,7 @@ internal class AndroidDictationPcmSource private constructor(
             else -> reader?.lastFailure?.let(DictationStereoTrial::fallbackFor)
                 ?: DictationStereoTrial.Mode.FALLBACK_CHANGED
         }
+        settle(reader?.lastFailure?.name?.lowercase(Locale.ROOT) ?: "read_error")
         needsRestart = true
         direct = null
         reader?.reset()
@@ -61,9 +72,10 @@ internal class AndroidDictationPcmSource private constructor(
     }
 
     override fun frameAccepted() {
-        if (direct != null && authorized() && !needsRestart && !closed)
-            report(if (reader?.signalState == StereoCaptureContract.ChannelEvidence.State.DISTINCT)
-                DictationStereoTrial.Mode.VERIFIED_STEREO else DictationStereoTrial.Mode.CHECKING_CHANNELS)
+        if (direct == null || !authorized() || needsRestart || closed) return
+        val distinct = reader?.signalState == StereoCaptureContract.ChannelEvidence.State.DISTINCT
+        if (distinct) settle(StereoSourceSelection.VERIFIED)
+        report(if (distinct) DictationStereoTrial.Mode.VERIFIED_STEREO else DictationStereoTrial.Mode.CHECKING_CHANNELS)
     }
 
     override fun restartAfterDiscontinuity(): Boolean {
@@ -258,6 +270,7 @@ internal class AndroidDictationPcmSource private constructor(
         @SuppressLint("MissingPermission")
         fun open(context: Context, currentForegroundSession: () -> Boolean,
             onDiagnostic: (StereoCaptureContract.StartupDiagnostic?) -> Unit = {},
+            onSources: (List<StereoSourceSelection.Tried>) -> Unit = {},
             onMode: (DictationStereoTrial.Mode) -> Unit = {}): AndroidDictationPcmSource? {
             val authorized = {
                 context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
@@ -315,12 +328,17 @@ internal class AndroidDictationPcmSource private constructor(
                             attempt(MediaRecorder.AudioSource.MIC, preferred, DictationStereoTrial.Mode.TRYING_PREFERRED_MIC)
                         StereoSourceSelection.Source.PREFERRED_UNPROCESSED -> attempt(MediaRecorder.AudioSource.UNPROCESSED,
                             preferred, DictationStereoTrial.Mode.TRYING_PREFERRED_UNPROCESSED)
+                        StereoSourceSelection.Source.VOICE_RECOGNITION -> attempt(
+                            MediaRecorder.AudioSource.VOICE_RECOGNITION, null,
+                            DictationStereoTrial.Mode.TRYING_VOICE_RECOGNITION)
                     }
                     return StereoSourceSelection.Attempt(opened, failure)
                 }
             })
             var selection = chosen.selected
             failure = chosen.failure
+            // Reported before any early return, so a session that never starts still says why.
+            if (authorized()) try { onSources(chosen.tried) } catch (_: RuntimeException) {}
             if (selection == null) {
                 if (!authorized()) return null
                 if (failure == StereoCaptureContract.Failure.OPEN_SECURITY) {
@@ -341,7 +359,7 @@ internal class AndroidDictationPcmSource private constructor(
             val fallback = DictationStereoTrial.fallbackFor(failure)
             if (!authorized()) { release(recorder); return null }
             try { onDiagnostic(diagnostic) } catch (_: RuntimeException) {}
-            return AndroidDictationPcmSource(recorder, authorized, route, onMode).also {
+            return AndroidDictationPcmSource(recorder, authorized, route, onMode, chosen.tried, onSources).also {
                 it.report(if (route != null) DictationStereoTrial.Mode.TRYING else fallback)
             }
         }

@@ -9,7 +9,7 @@ internal object DictationStereoTrial {
         CHECKING_CHANNELS, FALLBACK_DUPLICATE_CHANNELS, FALLBACK_OPEN_MIN_BUFFER, FALLBACK_OPEN_MIN_BUFFER_BAD_VALUE, FALLBACK_OPEN_BUILD,
         FALLBACK_OPEN_START, FALLBACK_READ_ERROR, FALLBACK_READ_COUNT, FALLBACK_READ_BAD_VALUE,
         FALLBACK_READ_INVALID_OPERATION, FALLBACK_READ_DEAD_OBJECT, MONO_OPEN_FAILED,
-        TRYING_UNPROCESSED, TRYING_PREFERRED_MIC, TRYING_PREFERRED_UNPROCESSED,
+        TRYING_UNPROCESSED, TRYING_PREFERRED_MIC, TRYING_PREFERRED_UNPROCESSED, TRYING_VOICE_RECOGNITION,
         FALLBACK_PREFERRED_DEVICE_REJECTED, FALLBACK_PREFERRED_ROUTE_MISMATCH, INPUT_SECURITY_DENIED;
 
         /** Fixed categories only. VERIFIED_STEREO is capture evidence, not stereo ASR or physical location. */
@@ -19,6 +19,7 @@ internal object DictationStereoTrial {
             TRYING_UNPROCESSED -> "현재 입력: 무처리 스테레오 재요청 · 경로 확인 중"
             TRYING_PREFERRED_MIC -> "현재 입력: 내장 마이크 스테레오 재요청 · 경로 확인 중"
             TRYING_PREFERRED_UNPROCESSED -> "현재 입력: 내장 마이크 무처리 스테레오 재요청 · 경로 확인 중"
+            TRYING_VOICE_RECOGNITION -> "현재 입력: 음성 인식용 스테레오 재요청 · 경로 확인 중"
             CHECKING_CHANNELS -> "현재 입력: DIRECT 경로 확인 · 두 채널 신호 확인 중 (인식은 채널 0)"
             VERIFIED_STEREO -> "현재 입력: DIRECT 스테레오 캡처 확인 · 인식은 채널 0"
             FALLBACK_MONO -> "현재 입력: 스테레오 확인 실패 · 모노 복귀"
