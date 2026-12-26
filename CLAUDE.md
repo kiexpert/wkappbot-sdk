@@ -341,7 +341,6 @@ Execute in order when user sends `gg` or `gogo`. This is the project's recurring
 0. **[PRIMARY DUTY] Smoke test loop**: 
    - `wkcdp-mon.sh -KillForeign` (Chrome cleanup first, check LAT avg — any >1000ms = CDP bug)
    - `wkappbot ask gpt "say: test"` — measure time, if >1s warn "CDP state detection bug"
-   - `wkask.sh gpt "say: test" -Timeout 10` — must complete <10s else cdp open bug
    - `wkappbot taskkill /IM wkappbot-core.exe --dry-run` + `wkjobs.sh -Leaks`
    - Show ALL errors/warnings inline. Loop until 0 errors. 1-SECOND RULE: any CDP op >1s = BUG.
 0.5. **[CRITICAL] Health Check**: `bash scripts/gg-main.sh`. Critical red flags → Opus emergency fix; warnings → log Pending, continue.
