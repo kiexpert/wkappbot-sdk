@@ -256,14 +256,23 @@ class SelectedAudioReplayInstrumentation : Instrumentation() {
                 value.startsWith("설치된 오프라인 모델이 없거나") || value.startsWith("로컬 실험 실패")
         }
         val text=terminal.text?.toString().orEmpty()
-        // Classify known terminal result, never copy the status to logs.
+        // Fixed reason/category only, never copy the full status or any text to logs.
+        val reason=Regex("로컬 처리 분류: ([A-Z_]{1,24})/([A-Z_]{1,12})").find(text)
+        val reasonCodes=setOf("COMPLETE","LIMIT","CANCEL","GRANT","EXTRACTOR_INIT","DESCRIPTOR","SIZE","TRACK",
+            "MIME","DATA_SOURCE","CODEC_CREATE","CODEC_CONFIG","CODEC_START","INPUT_WAIT","INPUT_BUFFER",
+            "SAMPLE_READ","SAMPLE_TRACK","SAMPLE_SIZE","SAMPLE_TIMESTAMP","INPUT_QUEUE","OUTPUT_WAIT",
+            "OUTPUT_FORMAT","OUTPUT_BUFFER","OUTPUT_SIZE","PCM_CONSUME","OUTPUT_RELEASE","NO_PROGRESS",
+            "NO_PCM","CORE_FINISH","ACTIVITY")
+        val failureCodes=setOf("NONE","CODEC","SECURITY","IO","ARGUMENT","STATE","OTHER")
+        val verifiedReason=reason?.takeIf {it.groupValues[1] in reasonCodes && it.groupValues[2] in failureCodes}
+            ?.let {"${it.groupValues[1]}/${it.groupValues[2]}"}?:"UNSPECIFIED"
         stageName(when {
             text.startsWith("실험 결과: COMPLETED")->"$case validate aggregate"
             text.startsWith("로컬 파일 권한 미확인")->"$case local grant rejected"
             text.startsWith("설치된 오프라인 모델이 없거나")->"$case model unavailable"
-            else->"$case decode unavailable"
+            else->"$case decode unavailable $verifiedReason"
         })
-        check(text.startsWith("실험 결과: COMPLETED"))
+        check(text.startsWith("실험 결과: COMPLETED") && verifiedReason=="COMPLETE/NONE")
         val measurements=Regex("처리 구간: (\\d+), 비어 있지 않은 인식 구간: (\\d+)").find(text)
             ?:error("Aggregate absent")
         check(measurements.groupValues[1].toInt()>0 && measurements.groupValues[2].toInt()>0)

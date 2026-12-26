@@ -67,9 +67,9 @@ internal class SelectedAudioReplayActivity: Activity() {
                 val result=SelectedAndroidAudio.replay(applicationContext,uri,current,comparator::accept)
                 val metric=comparator.baselineMetrics()
                 if(metric==null) {
-                    publish(id,"로컬 실험 실패: 유효한 집계 없음")
+                    publish(id,"로컬 실험 실패: 유효한 집계 없음\n로컬 처리 분류: ${result.reason.name}/${result.failure.name}")
                 } else {
-                    publish(id,"실험 결과: $result\n음성 처리 시간: ${metric.inputSamples/16000.0}초\n" +
+                    publish(id,"실험 결과: ${result.outcome.name}\n로컬 처리 분류: ${result.reason.name}/${result.failure.name}\n음성 처리 시간: ${metric.inputSamples/16000.0}초\n" +
                         "처리 구간: ${metric.chunks}, 비어 있지 않은 인식 구간: ${metric.outputs}\n" +
                         "출력 문자 수: ${metric.emittedChars}, 인식 처리 시간: ${metric.wallNanos/1e9}초\n"+
                         "정답문장 미확인: 정확도 미측정. 연구 인식기·개인 학습 미연결.")
@@ -77,7 +77,7 @@ internal class SelectedAudioReplayActivity: Activity() {
             } catch(_:Exception) {
                 // An actual codec/decoder failure must terminate the visible run;
                 // never display exception contents, URI or the transcript.
-                publish(id,"로컬 실험 실패: 로컬 처리 불가")
+                publish(id,"로컬 실험 실패: 로컬 처리 불가\n로컬 처리 분류: ACTIVITY/OTHER")
             } finally {
                 decoder.compareAndSet(base,null);base.close()
             }
