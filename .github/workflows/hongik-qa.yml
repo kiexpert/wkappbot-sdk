@@ -20,6 +20,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     name: Wisdom Kernel QA
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - uses: actions/checkout@v4
@@ -48,203 +51,169 @@ jobs:
 
       - name: Build launcher
         if: ${{ steps.bin_cache.outputs.cache-hit != 'true' || hashFiles('bin/wkappbot.exe') == '' }}
-        shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path bin | Out-Null
-          dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj `
+          mkdir -p bin
+          dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj \
             --configuration Release -p:SkipDeployLauncher=true -o bin
 
       - name: Fetch core binary (private release)
         if: ${{ hashFiles('bin/wkappbot-core.exe') == '' }}
-        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           CORE_REPO: ${{ secrets.WKAPPBOT_CORE_REPO }}
         run: |
-          if (-not $env:CORE_REPO -or -not $env:GH_TOKEN) { throw 'WKAPPBOT_CORE_REPO / WKAPPBOT_CORE_PAT secrets required' }
-          $tag = gh release list --repo $env:CORE_REPO --json tagName,createdAt | ConvertFrom-Json `
-            | Where-Object { $_.tagName -like 'core-*' } | Sort-Object createdAt -Descending `
-            | Select-Object -First 1 -ExpandProperty tagName
-          if (-not $tag) { throw "No core-* release found" }
-          gh release download $tag --repo $env:CORE_REPO --pattern "wkappbot-core.exe" --dir bin --clobber
-          if (-not (Test-Path bin/wkappbot-core.exe)) { throw "wkappbot-core.exe not found" }
+          if [ -z "$CORE_REPO" ] || [ -z "$GH_TOKEN" ]; then echo "::error::WKAPPBOT_CORE_REPO / WKAPPBOT_CORE_PAT secrets required"; exit 1; fi
+          tag=$(gh release list --repo "$CORE_REPO" --json tagName,createdAt \
+            -q '[.[] | select(.tagName | test("^core-"; "i"))] | sort_by(.createdAt) | reverse | .[0].tagName // ""')
+          [ -n "$tag" ] || { echo "::error::No core-* release found"; exit 1; }
+          gh release download "$tag" --repo "$CORE_REPO" --pattern "wkappbot-core.exe" --dir bin --clobber
+          [ -f bin/wkappbot-core.exe ] || { echo "::error::wkappbot-core.exe not found"; exit 1; }
 
       - name: Seed bin/wkappbot.hq
-        shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path bin/wkappbot.hq/skills | Out-Null
-          if (Test-Path wkappbot.hq) { Copy-Item wkappbot.hq/* bin/wkappbot.hq -Recurse -Force }
-          if (Test-Path skills) { Copy-Item skills/* bin/wkappbot.hq/skills -Recurse -Force }
+          mkdir -p bin/wkappbot.hq/skills
+          if [ -d wkappbot.hq ]; then cp -rf wkappbot.hq/. bin/wkappbot.hq/; fi
+          if [ -d skills ]; then cp -rf skills/. bin/wkappbot.hq/skills/; fi
 
       - name: Add bin to PATH + verify
-        shell: pwsh
         run: |
-          echo "${{ github.workspace }}\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          if (!(Test-Path ./bin/wkappbot.exe) -or !(Test-Path ./bin/wkappbot-core.exe)) { throw 'binaries missing' }
-          $v = & ./bin/wkappbot.exe --version 2>&1 | Select-String 'wkappbot v'
-          if (!$v) { throw 'version check failed' }
-          Write-Host "Binary OK: $v"
+          printf '%s\\bin\n' "$GITHUB_WORKSPACE" >> "$GITHUB_PATH"
+          if [ ! -f bin/wkappbot.exe ] || [ ! -f bin/wkappbot-core.exe ]; then echo "::error::binaries missing"; exit 1; fi
+          rc=0; out=$(./bin/wkappbot.exe --version 2>&1 | tr -d '\r') || rc=$?
+          v=$(grep -i 'wkappbot v' <<<"$out" || true)
+          [ -n "$v" ] || { echo "$out"; echo "::error::version check failed"; exit 1; }
+          echo "Binary OK: $v"
+          exit $rc
 
       - name: "1. SDK Version and License Check"
         id: check1
-        shell: pwsh
         run: |
-          Write-Host "=== Check 1: Version, License ===" -ForegroundColor Cyan
-          $version = & ./bin/wkappbot.exe --version 2>&1 | Select-String 'wkappbot v'
-          if (-not $version) { throw "FAIL: Version check returned empty" }
-          Write-Host "✓ PASS: Version OK: $version"
+          echo "=== Check 1: Version, License ==="
+          version=$(./bin/wkappbot.exe --version 2>&1 | tr -d '\r' | grep -i 'wkappbot v' || true)
+          [ -n "$version" ] || { echo "::error::FAIL: Version check returned empty"; exit 1; }
+          echo "✓ PASS: Version OK: $version"
 
           # an unlicensed runner may exit non-zero, so the raw output is printed for the log and only its presence is asserted
-          $licenseOutput = (& ./bin/wkappbot.exe license status 2>&1) -join "`n"
-          Write-Host "  license status exit code: $LASTEXITCODE"
-          Write-Host "  license status raw output:`n$licenseOutput"
-          if ([string]::IsNullOrWhiteSpace($licenseOutput)) { throw "FAIL: License command produced no output" }
-          Write-Host "✓ PASS: License command answered with text"
-
-          $global:LASTEXITCODE = 0
+          rc=0; licenseOutput=$(./bin/wkappbot.exe license status 2>&1 | tr -d '\r') || rc=$?
+          echo "  license status exit code: $rc"
+          echo "  license status raw output:"; echo "$licenseOutput"
+          grep -q '[^[:space:]]' <<<"$licenseOutput" || { echo "::error::FAIL: License command produced no output"; exit 1; }
+          echo "✓ PASS: License command answered with text"
 
       - name: "2. Skill Read and Search"
         id: check2
-        shell: pwsh
         run: |
-          Write-Host "=== Check 2: Skill Operations ===" -ForegroundColor Cyan
+          echo "=== Check 2: Skill Operations ==="
           # raw output first, so a failing assertion always has its evidence in the log
-          $readText = (& ./bin/wkappbot.exe skill read on-load 2>&1) -join "`n"
-          Write-Host "  skill read on-load, first lines:"
-          ($readText -split "`n" | Select-Object -First 12) | ForEach-Object { Write-Host "    $_" }
+          readText=$(./bin/wkappbot.exe skill read on-load 2>&1 | tr -d '\r' || true)
+          echo "  skill read on-load, first lines:"
+          head -n 12 <<<"$readText" | sed 's/^/    /'
           # a found skill prints its record with an ID line and a Desc line, a missing one does not
-          if ($readText -notmatch '(?m)^\s*ID\s*:\s*on-load\s*$' -or $readText -notmatch '(?m)^\s*Desc\s*:') { throw "FAIL: skill read on-load did not print the on-load record" }
-          Write-Host "✓ PASS: Skill read OK"
+          if ! grep -qiE '^[[:space:]]*ID[[:space:]]*:[[:space:]]*on-load[[:space:]]*$' <<<"$readText" || ! grep -qiE '^[[:space:]]*Desc[[:space:]]*:' <<<"$readText"; then
+            echo "::error::FAIL: skill read on-load did not print the on-load record"; exit 1
+          fi
+          echo "✓ PASS: Skill read OK"
 
-          $searchText = (& ./bin/wkappbot.exe skill search session start mandatory loads routing gg trigger 2>&1) -join "`n"
-          Write-Host "  skill search, first lines:"
-          ($searchText -split "`n" | Select-Object -First 6) | ForEach-Object { Write-Host "    $_" }
-          if ($searchText -notmatch '\bon-load\b' -or $searchText -notmatch '(?m)\[SKILL\]\s+[1-9]\d* match\(es\)') { throw "FAIL: skill search did not print a match count of 1 or more together with on-load" }
-          Write-Host "✓ PASS: Skill search OK"
+          searchText=$(./bin/wkappbot.exe skill search session start mandatory loads routing gg trigger 2>&1 | tr -d '\r' || true)
+          echo "  skill search, first lines:"
+          head -n 6 <<<"$searchText" | sed 's/^/    /'
+          if ! grep -qiE '\bon-load\b' <<<"$searchText" || ! grep -qiE '\[SKILL\][[:space:]]+[1-9][0-9]* match\(es\)' <<<"$searchText"; then
+            echo "::error::FAIL: skill search did not print a match count of 1 or more together with on-load"; exit 1
+          fi
+          echo "✓ PASS: Skill search OK"
 
-          $listText = (& ./bin/wkappbot.exe skill list 2>&1) -join "`n"
-          Write-Host "  skill list length: $($listText.Length) chars"
+          listText=$(./bin/wkappbot.exe skill list 2>&1 | tr -d '\r' || true)
+          echo "  skill list length: ${#listText} chars"
           # the list output is grouped and elided, so it is judged by size and line count, not by one skill name
-          $listLines = @($listText -split "`n" | Where-Object { $_.Trim().Length -gt 0 }).Count
-          Write-Host "  skill list non-empty lines: $listLines"
-          if ($listLines -lt 50) { throw "FAIL: skill list printed only $listLines lines" }
-          Write-Host "✓ PASS: Skill list OK"
-
-          $global:LASTEXITCODE = 0
+          listLines=$(grep -c '[^[:space:]]' <<<"$listText" || true)
+          echo "  skill list non-empty lines: $listLines"
+          [ "$listLines" -ge 50 ] || { echo "::error::FAIL: skill list printed only $listLines lines"; exit 1; }
+          echo "✓ PASS: Skill list OK"
 
       - name: "3. Harness Guard Validation"
         id: check3
-        shell: pwsh
         run: |
-          Write-Host "=== Check 3: Harness Guard Tests & Mutual Exclusion ===" -ForegroundColor Cyan
-          $exOutput = (& ./bin/wkappbot.exe --only-eye --only-core --version 2>&1) -join "`n"
-          Write-Host "  mutual exclusion raw output:`n$exOutput"
-          if ($exOutput -notmatch 'mutually exclusive') { throw "FAIL: Expected mutual exclusion error when passing both --only-eye and --only-core" }
-          Write-Host "✓ PASS: Mutual exclusion guard verified"
+          echo "=== Check 3: Harness Guard Tests & Mutual Exclusion ==="
+          exOutput=$(./bin/wkappbot.exe --only-eye --only-core --version 2>&1 | tr -d '\r' || true)
+          echo "  mutual exclusion raw output:"; echo "$exOutput"
+          grep -qi 'mutually exclusive' <<<"$exOutput" || { echo "::error::FAIL: Expected mutual exclusion error when passing both --only-eye and --only-core"; exit 1; }
+          echo "✓ PASS: Mutual exclusion guard verified"
 
           # raw output printed first so a failing assertion shows evidence in the log
-          $guardText = (& ./bin/wkappbot.exe skill search harness guard rule policy 2>&1) -join "`n"
-          Write-Host "  harness guard search, first lines:"
-          ($guardText -split "`n" | Select-Object -First 10) | ForEach-Object { Write-Host "    $_" }
-          if ([string]::IsNullOrWhiteSpace($guardText) -or $guardText -notmatch '(?m)\[SKILL\]\s+[1-9]\d* match\(es\)') { throw "FAIL: guard skill search printed no [SKILL] N match(es) line with N of 1 or more (the search echoes its own keywords, so a keyword match proves nothing)" }
-          Write-Host "✓ PASS: Harness guards verified"
-
-          $global:LASTEXITCODE = 0
+          guardText=$(./bin/wkappbot.exe skill search harness guard rule policy 2>&1 | tr -d '\r' || true)
+          echo "  harness guard search, first lines:"
+          head -n 10 <<<"$guardText" | sed 's/^/    /'
+          if ! grep -qiE '\[SKILL\][[:space:]]+[1-9][0-9]* match\(es\)' <<<"$guardText"; then
+            echo "::error::FAIL: guard skill search printed no [SKILL] N match(es) line with N of 1 or more (the search echoes its own keywords, so a keyword match proves nothing)"; exit 1
+          fi
+          echo "✓ PASS: Harness guards verified"
 
       - name: "4. Eye Tick Protocol Health"
         id: check4
-        shell: pwsh
         run: |
-          Write-Host "=== Check 4: Eye tick answers with its protocol markers ===" -ForegroundColor Cyan
+          echo "=== Check 4: Eye tick answers with its protocol markers ==="
           # raw output printed first so a failing assertion shows evidence in the log
-          $pulseOutput = (& ./bin/wkappbot.exe eye tick 2>&1) -join "`n"
-          Write-Host "  eye tick raw output:`n$pulseOutput"
-          if ([string]::IsNullOrWhiteSpace($pulseOutput) -or $pulseOutput -notmatch 'result=ok|end:0|ctx=') { throw "FAIL: eye tick printed none of its protocol markers (result=ok, end:0, ctx=)" }
-          Write-Host "✓ PASS: Eye tick answered with its protocol markers"
-
-          $global:LASTEXITCODE = 0
+          pulseOutput=$(./bin/wkappbot.exe eye tick 2>&1 | tr -d '\r' || true)
+          echo "  eye tick raw output:"; echo "$pulseOutput"
+          grep -qiE 'result=ok|end:0|ctx=' <<<"$pulseOutput" || { echo "::error::FAIL: eye tick printed none of its protocol markers (result=ok, end:0, ctx=)"; exit 1; }
+          echo "✓ PASS: Eye tick answered with its protocol markers"
 
       - name: "5. CDP Port and Headless Chrome"
         id: check5
-        shell: pwsh
         run: |
-          Write-Host "=== Check 5: CDP Headless Launch ===" -ForegroundColor Cyan
-          # installed path first: where.exe chrome matches a repo folder named Chrome
-          $chromePath = "C:\Program Files\Google\Chrome\Application\chrome.exe"
-          if (-not (Test-Path -LiteralPath $chromePath -PathType Leaf)) {
-            $c = Get-Command chrome.exe -ErrorAction SilentlyContinue
-            if ($c) { $chromePath = $c.Source }
-          }
-          if (-not (Test-Path -LiteralPath $chromePath -PathType Leaf)) { throw "FAIL: Chrome not found on this runner: $chromePath" }
-          Write-Host "  Chrome: $chromePath"
+          echo "=== Check 5: CDP Headless Launch ==="
+          # installed path first: a PATH lookup can match a repo folder named Chrome
+          chromePath="/c/Program Files/Google/Chrome/Application/chrome.exe"
+          [ -f "$chromePath" ] || chromePath=$(command -v chrome.exe || true)
+          [ -f "$chromePath" ] || { echo "::error::FAIL: Chrome not found on this runner"; exit 1; }
+          echo "  Chrome: $chromePath"
 
-          $proc = Start-Process $chromePath -ArgumentList `
-            "--headless=new", "--remote-debugging-port=9222", "--remote-debugging-address=127.0.0.1", `
-            "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--user-data-dir=$env:RUNNER_TEMP\chrome-headless-hongik", `
-            "about:blank" -PassThru -WindowStyle Hidden
+          "$chromePath" --headless=new --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1 \
+            --no-sandbox --disable-gpu --disable-dev-shm-usage "--user-data-dir=$(cygpath -w "$RUNNER_TEMP/chrome-headless-hongik")" \
+            about:blank >/dev/null 2>&1 &
+          pid=$!
 
-          $sw = [System.Diagnostics.Stopwatch]::StartNew()
-          $ready = $false
-          while ($sw.Elapsed.TotalSeconds -lt 30) {
-            try {
-              $json = Invoke-RestMethod http://127.0.0.1:9222/json/version -EA Stop
-              if ($json.webSocketDebuggerUrl) { $ready = $true; break }
-            } catch { Start-Sleep -ms 250 }
-          }
+          ready=0; end=$((SECONDS + 30))
+          while [ "$SECONDS" -lt "$end" ]; do
+            if curl -fsS --max-time 2 http://127.0.0.1:9222/json/version 2>/dev/null | grep -q '"webSocketDebuggerUrl"'; then ready=1; break; fi
+            sleep 0.25
+          done
 
-          if ($ready) {
-            Write-Host "✓ PASS: Chrome CDP port 9222 ready"
-          } else {
-            throw "FAIL: Chrome CDP endpoint did not become ready"
-          }
-
-          if ($proc.HasExited -eq $false) { Stop-Process -Id $proc.Id -Force -EA SilentlyContinue }
-
-          $global:LASTEXITCODE = 0
+          [ "$ready" = 1 ] || { echo "::error::FAIL: Chrome CDP endpoint did not become ready"; exit 1; }
+          echo "✓ PASS: Chrome CDP port 9222 ready"
+          kill -9 "$pid" 2>/dev/null || true
 
       - name: "6. Skill List Count Line"
         id: check6
-        shell: pwsh
         run: |
-          Write-Host "=== Check 6: skill list prints its count line ===" -ForegroundColor Cyan
-          $recallTest = & ./bin/wkappbot.exe skill list 2>&1 | Select-String 'skill\(s\)'
-          if (-not $recallTest) { throw "FAIL: skill list printed no skill(s) count line" }
-          Write-Host "✓ PASS: Memory recall fixture verified"
-
-          $global:LASTEXITCODE = 0
+          echo "=== Check 6: skill list prints its count line ==="
+          listText=$(./bin/wkappbot.exe skill list 2>&1 || true)
+          grep -qiF 'skill(s)' <<<"$listText" || { echo "::error::FAIL: skill list printed no skill(s) count line"; exit 1; }
+          echo "✓ PASS: Memory recall fixture verified"
 
       - name: Publish Summary
         if: always()
-        shell: pwsh
         run: |
-          function Format-Status {
-            param([string]$Outcome)
-            switch ($Outcome) {
-              'success'   { return '✓' }
-              'skipped'   { return '-' }
-              'cancelled' { return '!' }
-              default     { return '✗' }
-            }
+          status() {
+            case "$1" in
+              success) echo '✓' ;;
+              skipped) echo '-' ;;
+              cancelled) echo '!' ;;
+              *) echo '✗' ;;
+            esac
           }
-
-          Write-Host "## Wisdom Kernel QA Results" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8
-          Write-Host "" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
-          Write-Host "| Check | Status |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
-          Write-Host "|-------|--------|" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
-
-          $checks = @(
-            @{ Name = 'Version/License';    Outcome = '${{ steps.check1.outcome }}' },
-            @{ Name = 'Skill Ops';          Outcome = '${{ steps.check2.outcome }}' },
-            @{ Name = 'Harness Guards';     Outcome = '${{ steps.check3.outcome }}' },
-            @{ Name = 'Eye Tick Health';    Outcome = '${{ steps.check4.outcome }}' },
-            @{ Name = 'CDP Headless';       Outcome = '${{ steps.check5.outcome }}' },
-            @{ Name = 'Skill List Count';   Outcome = '${{ steps.check6.outcome }}' }
-          )
-
-          foreach ($c in $checks) {
-            $symbol = Format-Status -Outcome $c.Outcome
-            Write-Host "| $($c.Name) | $symbol |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
-          }
+          {
+            echo "## Wisdom Kernel QA Results"
+            echo
+            echo "| Check | Status |"
+            echo "|-------|--------|"
+            echo "| Version/License | $(status '${{ steps.check1.outcome }}') |"
+            echo "| Skill Ops | $(status '${{ steps.check2.outcome }}') |"
+            echo "| Harness Guards | $(status '${{ steps.check3.outcome }}') |"
+            echo "| Eye Tick Health | $(status '${{ steps.check4.outcome }}') |"
+            echo "| CDP Headless | $(status '${{ steps.check5.outcome }}') |"
+            echo "| Skill List Count | $(status '${{ steps.check6.outcome }}') |"
+          } > "$GITHUB_STEP_SUMMARY"
 
       - name: Upload logs on failure
         if: failure()

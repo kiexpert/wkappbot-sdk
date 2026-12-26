@@ -6,8 +6,9 @@ on:
     branches: [claude/launcher-symlink-1222]
     paths:
       - 'csharp/src/WKAppBot.Launcher/**'
-      - 'scripts/qa/launcher-symlink-proof.ps1'
-      - 'scripts/qa/launcher-process-count.ps1'
+      - 'scripts/qa/launcher-symlink-proof.mjs'
+      - 'scripts/qa/launcher-process-count.mjs'
+      - 'scripts/qa/win-proc.mjs'
       - '.github/workflows/launcher-symlink-proof.yml'
   workflow_dispatch:
 
@@ -18,6 +19,9 @@ jobs:
   proof:
     runs-on: windows-latest
     timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,31 +30,23 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - name: Publish launcher (main and this branch) and the argument-echo stub
-        shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj -c Release -p:SkipDeployLauncher=true -o "$env:RUNNER_TEMP/after"
-          if ($LASTEXITCODE) { exit 1 }
-          git worktree add "$env:RUNNER_TEMP/mainsrc" origin/main
-          dotnet publish "$env:RUNNER_TEMP/mainsrc/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj" -c Release -p:SkipDeployLauncher=true -o "$env:RUNNER_TEMP/before"
-          if ($LASTEXITCODE) { exit 1 }
-          dotnet publish scripts/qa/argecho/argecho.csproj -c Release -o "$env:RUNNER_TEMP/stub"
-          if ($LASTEXITCODE) { exit 1 }
+          tmp=$(cygpath -m "$RUNNER_TEMP")
+          dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj -c Release -p:SkipDeployLauncher=true -o "$tmp/after"
+          git worktree add "$tmp/mainsrc" origin/main
+          dotnet publish "$tmp/mainsrc/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj" -c Release -p:SkipDeployLauncher=true -o "$tmp/before"
+          dotnet publish scripts/qa/argecho/argecho.csproj -c Release -o "$tmp/stub"
       - name: Fetch the released core
-        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           CORE_REPO: ${{ secrets.WKAPPBOT_CORE_REPO }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $tag = gh release list --repo $env:CORE_REPO --json tagName,createdAt | ConvertFrom-Json |
-            Where-Object { $_.tagName -like 'core-*' } | Sort-Object createdAt -Descending | Select-Object -First 1 -ExpandProperty tagName
-          if (-not $tag) { throw 'no core release found' }
-          gh release download $tag --repo $env:CORE_REPO --pattern 'wkappbot-core.exe' --dir "$env:RUNNER_TEMP/core" --clobber
+          tag=$(gh release list --repo "$CORE_REPO" --json tagName,createdAt \
+            -q '[.[] | select(.tagName | test("^core-"; "i"))] | sort_by(.createdAt) | reverse | .[0].tagName // ""')
+          [ -n "$tag" ] || { echo "::error::no core release found"; exit 1; }
+          gh release download "$tag" --repo "$CORE_REPO" --pattern 'wkappbot-core.exe' --dir "$(cygpath -m "$RUNNER_TEMP")/core" --clobber
       - name: Run the proof
-        shell: pwsh
-        run: ./scripts/qa/launcher-symlink-proof.ps1 -Before "$env:RUNNER_TEMP/before" -After "$env:RUNNER_TEMP/after" -Stub "$env:RUNNER_TEMP/stub" -Core "$env:RUNNER_TEMP/core/wkappbot-core.exe"
+        run: node scripts/qa/launcher-symlink-proof.mjs --before "$RUNNER_TEMP/before" --after "$RUNNER_TEMP/after" --stub "$RUNNER_TEMP/stub" --core "$RUNNER_TEMP/core/wkappbot-core.exe"
       - name: Count the processes each read-only command starts
         if: always()
-        shell: pwsh
-        run: ./scripts/qa/launcher-process-count.ps1 -Before "$env:RUNNER_TEMP/before" -After "$env:RUNNER_TEMP/after" -Core "$env:RUNNER_TEMP/core/wkappbot-core.exe"
+        run: node scripts/qa/launcher-process-count.mjs --before "$RUNNER_TEMP/before" --after "$RUNNER_TEMP/after" --core "$RUNNER_TEMP/core/wkappbot-core.exe"
