@@ -128,7 +128,8 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
     private fun skillsText(version: String, missing: List<String>) =
         "This action did NOT run: this session has not read the required skills (list version $version). " +
             "No read and no gateway receipt has arrived for: ${missing.joinToString(", ")}. " +
-            "Read each with wkappbot_cli args \"skill read <id>\" (the phone or the gateway answers it), then retry; the ones already received are kept."
+            "Read each with wkappbot_cli {\"args\":[\"skill\",\"read\",\"${missing.first()}\"],\"budget\":200000} (the phone or the gateway answers it; " +
+            "a read cut by the output budget does not count), then retry; the ones already received are kept."
 
     private fun notReceivedText(kept: List<String>) =
         "This action did NOT run: required skill list not received (${notReceivedReason ?: "not fetched yet"}); retrying on next call. " +
