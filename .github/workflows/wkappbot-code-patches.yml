@@ -1,7 +1,9 @@
 # Code patch for one published wkappbot-code version: the published package with a few allow-listed files replaced,
 # shipped as an asset of one fixed prerelease (wkappbot-code-patches, never "latest") next to SHA256SUMS.
-# Manual only, owner only. Order: build and check, then every gate leg, then upload (SHA256SUMS last). A red or
-# skipped leg means nothing is uploaded. It publishes no npm package.
+# Started by hand (workflow_dispatch) or by a push to main that adds a line to .github/code-patch-approved.txt; owner
+# only. The push path judges the LAST approval line with .github/scripts/code-patch-approve.sh (version live on npm,
+# sha on source main, line new in the push) and builds nothing when any check fails. Order: build and check, then
+# every gate leg, then upload (SHA256SUMS last). A red or skipped leg means nothing is uploaded. It publishes no npm package.
 # A version whose package holds no patch reader allow list cannot be built, so nothing can be uploaded for it.
 name: wkappbot-code-patches
 
@@ -16,6 +18,10 @@ on:
         description: "branch or commit of the package source to take the allow-listed files from"
         type: string
         required: true
+  push:
+    branches: [main]
+    paths:
+      - .github/code-patch-approved.txt
 
 permissions:
   contents: read
@@ -26,21 +32,69 @@ concurrency:
 
 env:
   TAG: wkappbot-code-patches
-  VER: ${{ inputs.version }}
 
 jobs:
+  approve:
+    name: judge the last approval line
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+      ver: ${{ steps.decide.outputs.ver }}
+      sha: ${{ steps.decide.outputs.sha }}
+    env:
+      TARGET_HASH: 23ade98d428c8527
+      T1: ${{ secrets.GH_LICENSE_TOKEN }}
+      T2: ${{ secrets.WKAPPBOT_PAT }}
+      T3: ${{ secrets.WKAPPBOT_CORE_PAT }}
+      BEFORE: ${{ github.event.before }}
+    steps:
+      - name: Owner only
+        env:
+          ACTOR: ${{ github.actor }}
+          TRIGGERING: ${{ github.triggering_actor }}
+        run: |
+          set -euo pipefail
+          [ "$ACTOR" = kiexpert ] && [ "$TRIGGERING" = kiexpert ] || { echo "only the owner approves a patch"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Find the package source and a token that can reach it
+        run: bash .github/scripts/npm-find-target.sh
+      - name: Clone the package source for the ancestry check (history only)
+        run: |
+          set -euo pipefail
+          git clone -q --filter=blob:none --no-checkout "https://x-access-token:${TOK}@github.com/${REPO}.git" "$RUNNER_TEMP/src"
+      - name: Decide (last line, live version, sha on source main, new in this push)
+        id: decide
+        run: |
+          set -euo pipefail
+          prev="$RUNNER_TEMP/prev.txt"
+          git show "$BEFORE:.github/code-patch-approved.txt" > "$prev" 2>/dev/null || : > "$prev"
+          bash .github/scripts/code-patch-approve.sh decide .github/code-patch-approved.txt "$prev" "$RUNNER_TEMP/src" | tee -a "$GITHUB_OUTPUT"
+          echo "--- decision above (build=yes is the only way on)"
+
   build:
     name: build and check the patch
+    needs: approve
+    if: >-
+      always() && needs.approve.result != 'failure' && needs.approve.result != 'cancelled' &&
+      (github.event_name == 'workflow_dispatch' || needs.approve.outputs.build == 'yes')
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      VER: ${{ inputs.version || needs.approve.outputs.ver }}
+      REF: ${{ inputs.ref || needs.approve.outputs.sha }}
     outputs:
       asset: ${{ steps.pack.outputs.asset }}
+      ver: ${{ inputs.version || needs.approve.outputs.ver }}
     steps:
       - name: Owner only, well-formed inputs
         env:
           ACTOR: ${{ github.actor }}
           TRIGGERING: ${{ github.triggering_actor }}
-          REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
           [ "$ACTOR" = kiexpert ] && [ "$TRIGGERING" = kiexpert ] || { echo "only the owner builds a patch"; exit 1; }
@@ -62,8 +116,6 @@ jobs:
           T3: ${{ secrets.WKAPPBOT_CORE_PAT }}
         run: bash .github/scripts/npm-find-target.sh
       - name: Build the patch from the published package and the source ref, and check it
-        env:
-          REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
           W="$RUNNER_TEMP/w"; mkdir -p "$W/base"
@@ -101,6 +153,8 @@ jobs:
   gate:
     name: gate (${{ matrix.leg }})
     needs: build
+    # on workflow_dispatch the approve job is skipped, and a skipped ancestor would skip this job without this line
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -116,6 +170,7 @@ jobs:
       run:
         shell: bash
     env:
+      VER: ${{ needs.build.outputs.ver }}
       WK_KIH_DIR: none
       WK_BIN_NO_REPO: '1'
       WK_BIN_NO_PUSH: '1'
@@ -187,6 +242,7 @@ jobs:
   publish:
     name: upload the patch
     needs: [build, gate]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.gate.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

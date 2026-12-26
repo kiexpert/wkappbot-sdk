@@ -1,2 +1,0 @@
-# Not used: nothing reads this file. The allow list is the patch reader's own, carried in the published package.
-# This file is to be deleted.

@@ -1,0 +1,5 @@
+# Code patches a human approved for building (the wkappbot-code-patches workflow).
+# One line per patch: X.Y.Z SHA40
+#   X.Y.Z  a wkappbot-code version that is already live on npm
+#   SHA40  a commit of the package source repo, on or before its origin/main
+# Only the LAST line is judged, and only when it is new in the push. Any failed check builds nothing.
