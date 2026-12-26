@@ -93,19 +93,35 @@ jobs:
           if [ "$fp" = "$old" ] && [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]; then
             echo "unchanged ($fp); nothing to publish"; echo "SKIP=1" >> "$GITHUB_ENV"; exit 0
           fi
-          mkdir -p pages/webvm
-          cp src/webvm/index.html pages/webvm/index.html
-          cp built/qa.html pages/webvm/qa.html
-          printf %s "$fp" > pages/webvm/FINGERPRINT
-          touch pages/.nojekyll
-          [ -f pages/index.html ] || printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=webvm/"><title>Harness</title><a href="webvm/">WebVM QA</a>\n' > pages/index.html
-          cd pages
-          git config user.name "pages-relay"
-          git config user.email "pages-relay@users.noreply.github.com"
-          git add -A
-          git commit -q -m "publish webvm $(date -u +%FT%TZ) fp $fp" || { echo "nothing new to commit"; exit 0; }
-          git push -q "https://x-access-token:${TOK}@github.com/${REPO}.git" gh-pages
-          echo "published fp $fp"
+          url="https://x-access-token:${TOK}@github.com/${REPO}.git"
+          git -C pages config user.name "pages-relay"
+          git -C pages config user.email "pages-relay@users.noreply.github.com"
+          apply() {
+            mkdir -p pages/webvm && cp src/webvm/index.html pages/webvm/index.html && cp built/qa.html pages/webvm/qa.html \
+              && printf %s "$fp" > pages/webvm/FINGERPRINT && touch pages/.nojekyll || return 1
+            [ -f pages/index.html ] || printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=webvm/"><title>Harness</title><a href="webvm/">WebVM QA</a>\n' > pages/index.html
+          }
+          # Other jobs push this branch too: a rejected push fetches the new tip and replays. 2 = nothing to commit
+          push_pages() {
+            for try in 1 2 3 4 5; do
+              if [ "$try" != 1 ]; then
+                sleep $((try * 5))
+                { git -C pages fetch -q --depth 1 "$url" gh-pages && git -C pages reset -q --hard FETCH_HEAD && git -C pages clean -qfdx; } || continue
+              fi
+              apply && git -C pages add -A || return 1
+              git -C pages diff --cached --quiet && return 2
+              git -C pages commit -q -m "$1" || return 1
+              git -C pages push -q "$url" HEAD:gh-pages && return 0
+              echo "push not taken (try $try), replaying on the new tip"
+            done
+            return 1
+          }
+          rc=0; push_pages "publish webvm $(date -u +%FT%TZ) fp $fp" || rc=$?
+          case "$rc" in
+            0) echo "published fp $fp" ;;
+            2) echo "nothing new to commit" ;;
+            *) echo "the page could not be pushed"; exit 1 ;;
+          esac
 
       - name: Turn on Pages from gh-pages and request a build
         if: env.SKIP != '1'
