@@ -176,6 +176,14 @@ and the chain grows from one life to the next.
 
 Current binary: `wkappbot --version` reports the installed build number; the public repo's latest tagged release is on the [Releases page](https://github.com/kiexpert/wkappbot-sdk/releases/latest) (v7.14.x-sdk, core v7.14, 2026-12-12). Curated highlights below cover through v7.14 (eye pipe hardening and a faster eye client) -- see [Releases](https://github.com/kiexpert/wkappbot-sdk/releases) and [CHANGELOG.md](CHANGELOG.md) for everything.
 
+### v7.14.310-sdk: shared output files keep every line, one Eye at a time (core v7.14)
+
+- **In wksh, commands that write to the same redirected file at the same time keep all their output**: parts of a pipeline, background jobs, or a second `>>` on one file. 7.14.309 could lose some of it.
+- **On Windows, `rg` and a screenshot or inspection sent to standard output reach the caller when the Eye answers them.**
+- **Only one Eye starts at a time**, and it uses less memory while it is idle.
+- **wksh file name patterns work in any part of a path**, and a command wksh refuses ends the script.
+- Known issues are listed in [CHANGELOG.md](CHANGELOG.md).
+
 ### v7.14.309-sdk: web flows without a model, browser control by element, wksh fixes (core v7.14)
 
 - **Flows on the desktop: do it once, run it again without a model.** `wkappbot flow save NAME --last N` turns the last changing commands into an editable file, and `flow run NAME` replays it: it waits for each target, stops at the first step that does not fit and says how to go on. Passwords and values that look like keys or tokens are saved as blanks and asked for at run time. A step that sends, pays, signs, deletes or closes needs `--confirm`, and a file that was not saved on this machine is shown first.
