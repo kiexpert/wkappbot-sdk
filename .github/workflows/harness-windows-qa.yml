@@ -5,6 +5,7 @@ name: Harness QA (Windows + macOS)
 # second time under /bin/bash 3.2, the shell a stock Mac starts hooks with.
 # Only RESULT and CASE lines are printed; nothing from the harness repo is published.
 # Proof run 2026-11-26: kih main e096cd5d (O11-O13: PRs 438-441) before wkappbot-code 0.3.61.
+# Proof run 2026-12-26: kih main f91d189a5e (web install file restored), pushed to start the run.
 
 # RESPAWN ON A BAD NETWORK (owner 2026-11-09, the scalper-runner road; the same road as wkappbot-code-os-qa.yml): every
 # job leg first probes the hosts it needs (curl --retry 6 --retry-delay 5). A leg whose runner has a dead network does
@@ -509,32 +510,40 @@ jobs:
           Write-Host "RESULT $pass/4"
           if ($pass -ne 4) { exit 1 }
 
-      - name: 5c. Agent-run ledger records a login failure (Agent.ps1 seam, owner 2026-10-28)
+      - name: 5c. Agent-run ledger records a login failure (agent.js seam, owner 2026-10-28)
         if: env.LEG_OFF != '1'
         shell: pwsh
         working-directory: kih
         run: |
           $h = Join-Path $env:RUNNER_TEMP 'ledger-home'
+          # Private kih paths and file names are sha256-masked as in the bash steps.
+          $mask = { param($t) [regex]::Replace([string]$t, '(?<![\w/\\.~:-])((?:[A-Za-z]:)?[\\/]?(?:[\w.-]+[\\/])+[\w.-]+|[\w.-]+\.(?:py|psm?1|sh|m?js))\b', { param($m) if ($m.Value -match '^[\d./]+$') { $m.Value } else { '<name sha256:' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($m.Value))).Substring(0, 8).ToLower() + '>' } }) }
           $env:WK_AGENT_RUNS_DIR = Join-Path $h '.wkharness/agent-runs'
           $env:USERPROFILE = $h; $env:XAI_API_KEY = $null; $env:WK_GROK_CMD = $null
           $pass = 0
-          . ./tools/wkharness-common-agentrun/Write-WkAgentRunRecord.ps1
           $env:WKAGENT_LOGIN_ERROR = $null
-          'all good', 'Error: Not logged in. Please run /login', 'HTTP 401 again' | ForEach-Object { Test-WkAgentLoginLine $_ }
-          $c = $env:WKAGENT_LOGIN_ERROR -eq 'Error: Not logged in. Please run /login'
-          Write-Host ("CASE first-login-line-kept {0} ({1})" -f $(if ($c) { $pass++; 'PASS' } else { 'FAIL' }), $env:WKAGENT_LOGIN_ERROR)
+          $kept = [string](node -e "const a=require('./tools/agent/agentrun.js'); for (const l of ['all good','Error: Not logged in. Please run /login','HTTP 401 again']) a.testAgentLoginLine(l); process.stdout.write(process.env.WKAGENT_LOGIN_ERROR||'')")
+          $c = $LASTEXITCODE -eq 0 -and $kept -eq 'Error: Not logged in. Please run /login'
+          Write-Host ("CASE first-login-line-kept {0} ({1})" -f $(if ($c) { $pass++; 'PASS' } else { 'FAIL' }), $kept)
           $env:WKAGENT_LOGIN_ERROR = $null
-          pwsh -NoProfile -File ./tools/Agent.ps1 -Model grok -BackendOnly 'say hi' *> (Join-Path $env:RUNNER_TEMP 'agent.txt')
+          node tools/agent/agent.js -Model grok -BackendOnly 'say hi' *> (Join-Path $env:RUNNER_TEMP 'agent.txt')
           $rc = $LASTEXITCODE
           $files = @(Get-ChildItem -Recurse -File $env:WK_AGENT_RUNS_DIR -Filter *.jsonl -ErrorAction SilentlyContinue)
           $rec = if ($files.Count -eq 1) { Get-Content -Raw $files[0].FullName | ConvertFrom-Json } else { $null }
           $c = $rec -and $rec.family -eq 'grok' -and [string]$rec.login_error -like 'GROK NEEDS:*' -and [int]$rec.rc -eq 3 -and $rec.prompt -eq 'say hi'
-          Write-Host ("CASE grok-run-ledger-line {0} (rc=$rc files=$($files.Count) {1})" -f $(if ($c) { $pass++; 'PASS' } else { 'FAIL' }), $(if ($rec) { $rec | ConvertTo-Json -Compress } else { Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'agent.txt') }))
+          Write-Host ("CASE grok-run-ledger-line {0} (rc=$rc files=$($files.Count) {1})" -f $(if ($c) { $pass++; 'PASS' } else { 'FAIL' }), $(if ($rec) { $rec | ConvertTo-Json -Compress } else { & $mask (Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'agent.txt')) }))
           $rows = if ($files.Count -eq 1) { python3 -I bin/wkhippo-reflex.py reflex $files[0].FullName --rows 2>&1 | Out-String } else { '' }
           $c = $rows -match '\|agent-login-error\|agentrun\|ok\|grok grok rc=3 login: GROK NEEDS'
           Write-Host ("CASE reflex-reads-login-error {0} ({1})" -f $(if ($c) { $pass++; 'PASS' } else { 'FAIL' }), $rows.Trim())
-          Write-Host "RESULT $pass/3"
-          if ($pass -ne 3) { exit 1 }
+          # The agent.js selftest (it holds the writeAgentRunRecord row): all of its rows must pass.
+          $st = @(node tools/agent/agent.selftest.js 2>&1 | ForEach-Object { [string]$_ })
+          $src = $LASTEXITCODE
+          $st | Where-Object { $_ -cmatch '^FAIL' } | Select-Object -First 60 | ForEach-Object { Write-Host (& $mask $_) }
+          $res = [string]($st | Where-Object { $_ -cmatch '^RESULT ' } | Select-Object -Last 1)
+          $c = $src -eq 0 -and $res -cmatch '^RESULT ([1-9]\d*)/\1$'
+          Write-Host ("CASE agent-selftest {0} (rc=$src $res)" -f $(if ($c) { $pass++; 'PASS' } else { 'FAIL' }))
+          Write-Host "RESULT $pass/4"
+          if ($pass -ne 4) { exit 1 }
 
       - name: 5d. Install the family CLIs (claude, codex, grok, muse, agy)
         if: env.LEG_OFF != '1' && inputs.skip_install != '1' && !contains(github.event.head_commit.message, '[skip-install]')
@@ -584,12 +593,102 @@ jobs:
           AI_CLI_REQUIRED: claude codex
         run: bash sdk-qa/scripts/qa/ai-cli-cases.sh
 
-      # On Windows agy answers a no-login run by opening Edge for its login; the NATIVE scan skips files Edge still holds open or removes mid-scan (run 40803302559).
-      - name: 5e. Live -- each CLI run with no login lands its login error in the agent-run ledger (NATIVE lines measure the CLI's own session file)
+      # A real CLI with no login must leave its login error in the agent-run ledger. The CLI is started here with an empty
+      # home, its lines go through the harness login-line check and ledger writer, and the hippo reflex reads the row
+      # back. Only case names, codes and marks are printed (no CLI output, paths or account text). A missing CLI fails.
+      - name: 5e. Live -- each CLI run with no login lands its login error in the agent-run ledger
         if: env.LEG_OFF != '1'
-        shell: pwsh
+        shell: bash
         working-directory: kih
-        run: ./tools/wkharness-common-agentrun/Test-WkAgentLoginLive.ps1 -Families claude,codex,grok,muse,agy -TimeoutSec 90 -Python python3
+        run: |
+          cat > "$RUNNER_TEMP/live-login.js" <<'EOF'
+          const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
+          const { testAgentLoginLine, writeAgentRunRecord } = require(path.resolve('tools/agent/agentrun.js'));
+          const win = process.platform === 'win32';
+          const which = (n) => {
+            for (const d of (process.env.PATH || '').split(path.delimiter)) {
+              for (const x of win ? ['.exe', '.cmd', '.bat'] : ['']) {
+                const p = path.join(d, n + x);
+                if (d && fs.existsSync(p) && fs.statSync(p).isFile()) return p;
+              }
+            }
+            return '';
+          };
+          const py = which('python3') || which('python');
+          const userBase = py ? String(cp.spawnSync(py, ['-m', 'site', '--user-base'], { encoding: 'utf8' }).stdout || '').trim() : '';
+          // Every output line of one CLI run, stdin closed, 90 seconds at most.
+          const run = (exe, args, env) => new Promise((done) => {
+            const opts = { env, stdio: ['pipe', 'pipe', 'pipe'], detached: !win };
+            let c;
+            if (/\.(cmd|bat)$/i.test(exe)) {
+              const line = [exe, ...args].map((a) => `"${a}"`).join(' ');
+              c = cp.spawn(env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${line}"`], { ...opts, windowsVerbatimArguments: true });
+            } else c = cp.spawn(exe, args, opts);
+            let out = '', err = '', timedOut = false, ended = false, grace;
+            const end = (rc) => {
+              if (ended) return;
+              ended = true;
+              clearTimeout(t); clearTimeout(grace);
+              c.stdout.destroy(); c.stderr.destroy();
+              done({ rc: timedOut || rc === null ? -1 : rc, timedOut, lines: (out + '\n' + err).split(/\r?\n/).filter((l) => l.trim()) });
+            };
+            const t = setTimeout(() => {
+              timedOut = true;
+              try { if (win) cp.spawnSync('taskkill', ['/T', '/F', '/PID', String(c.pid)], { stdio: 'ignore' }); else process.kill(-c.pid, 'SIGKILL'); } catch (e) { /* gone */ }
+              grace = setTimeout(() => end(-1), 5000);
+            }, 90000);
+            c.stdout.on('data', (d) => { out += d; });
+            c.stderr.on('data', (d) => { err += d; });
+            c.stdin.on('error', () => {});
+            c.stdin.end();
+            c.on('error', () => end(-1));
+            // A child of the CLI may keep a pipe open after it exits: wait 5 seconds for the rest of the output.
+            c.on('exit', (rc) => { grace = setTimeout(() => end(rc), 5000); });
+            c.on('close', (rc) => end(rc));
+          });
+          (async () => {
+            const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wk-login-live-'));
+            const runs = path.join(root, '.wkharness', 'agent-runs'); // the reflex knows a ledger by this folder
+            const specs = [
+              ['claude', 'claude', ['-p', 'say hi']],
+              ['codex', 'codex', ['exec', '--skip-git-repo-check', 'say hi']],
+              ['grok', 'grok', ['--no-auto-update', '-p', 'say hi']],
+              ['muse', '', ['-m', 'muse_cli', 'send', '--wait', '5', 'say hi']],
+              ['agy', 'agy', ['-p', 'say hi']],
+            ];
+            let pass = 0;
+            for (const [fam, name, args] of specs) {
+              const home = path.join(root, fam);
+              fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+              const env = {};
+              for (const [k, v] of Object.entries(process.env)) {
+                if (!/^(ANTHROPIC|CLAUDE|OPENAI|CODEX|XAI|GROK|GEMINI|GOOGLE|MUSE|WKAGENT|GH_|GITHUB_TOKEN)/i.test(k)) env[k] = v;
+              }
+              Object.assign(env, { HOME: home, USERPROFILE: home, CODEX_HOME: path.join(home, '.codex'),
+                XDG_CONFIG_HOME: path.join(home, '.config'), MUSE_NO_UPDATE_CHECK: '1', CI: '1' });
+              if (win) Object.assign(env, { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') });
+              if (userBase) env.PYTHONUSERBASE = userBase;
+              const exe = fam === 'muse' ? py : which(name);
+              const tool = !!exe && (fam !== 'muse' || cp.spawnSync(py, ['-c', 'import muse_cli'], { env, stdio: 'ignore' }).status === 0);
+              delete process.env.WKAGENT_LOGIN_ERROR;
+              let r = { rc: -1, timedOut: false, lines: [] };
+              if (tool) r = await run(exe, args, env);
+              for (const l of r.lines) testAgentLoginLine(l);
+              const login = !!process.env.WKAGENT_LOGIN_ERROR;
+              const file = tool ? writeAgentRunRecord({ family: fam, model: fam, rc: r.rc, signal: r.timedOut ? 'timeout' : '',
+                loginError: process.env.WKAGENT_LOGIN_ERROR, prompt: 'say hi', root: runs }) : null;
+              const rows = file && py ? String(cp.spawnSync(py, ['-I', 'bin/wkhippo-reflex.py', 'reflex', file, '--rows'], { encoding: 'utf8' }).stdout || '') : '';
+              const read = rows.includes('|agent-login-error|agentrun|ok|');
+              const ok = tool && login && read;
+              if (ok) pass++;
+              console.log(`CASE live-login-${fam} ${ok ? 'PASS' : 'FAIL'} (tool=${tool ? 'yes' : 'MISSING'} rc=${r.rc} timeout=${r.timedOut ? 'yes' : 'no'} login_error=${login ? 'yes' : 'no'} reflex-row=${read ? 'yes' : 'no'})`);
+            }
+            try { fs.rmSync(root, { recursive: true, force: true }); } catch (e) { /* a CLI may still hold a file */ }
+            console.log(`RESULT ${pass}/${specs.length}`);
+            process.exit(pass === specs.length ? 0 : 1);
+          })().catch((e) => { console.log(`FAIL live-login loop (${e.code || e.name})`); process.exit(1); });
+          EOF
+          node "$RUNNER_TEMP/live-login.js"
 
       - name: 5f. One installer -- install.cmd from bash (Linux, macOS, Git Bash) and cmd
         if: env.LEG_OFF != '1'
@@ -880,6 +979,19 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: "${{ inputs.harness_ref || 'main' }}", token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih, fetch-depth: 50 }
+      - name: Harness ref from the commit message (push runs)
+        # Same rule as the other jobs: a "harness-ref: <kih branch or sha>" line in the head commit message tests
+        # that kih head; main when there is none. Depth 50 keeps the history the bytecap gate reads.
+        if: github.event_name == 'push'
+        shell: bash
+        working-directory: kih
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          ref=$(printf '%s\n' "$MSG" | sed -n 's/^harness-ref: *//p' | head -1 | tr -d '\r ')
+          [ -n "$ref" ] || { echo "HARNESS-REF main"; exit 0; }
+          printf '%s' "$ref" | grep -qE '^[A-Za-z0-9._/-]{1,100}$' || { echo "bad harness-ref"; exit 1; }
+          git fetch --depth=50 origin "$ref" && git checkout -q FETCH_HEAD && echo "HARNESS-REF $ref $(git log -1 --format=%h)"
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
       - name: Parse-check kih harness PowerShell scripts
@@ -933,13 +1045,12 @@ jobs:
         shell: bash
         working-directory: kih
         run: bash tools/wkroot-summon-selftest.sh
-      - name: Root family selftest (pwsh only host)
+      - name: Root family selftest (node)
         shell: bash
         working-directory: kih
         run: |
-          if command -v powershell >/dev/null 2>&1; then echo "INFO powershell present"; else echo "INFO no powershell on PATH"; fi
           mask() { perl -MDigest::SHA=sha256_hex -pe 's{(?<![\w/.~:-])(/?(?:[\w.-]+/)+[\w.-]+|[\w.-]+\.(?:py|psm?1|sh|m?js))\b}{my $n=$1; ($n=~m{^[\d./]+$}) ? $n : "<name sha256:".substr(sha256_hex($n),0,8).">"}ge'; }
-          rc=0; out=$(pwsh -NoProfile -File tools/wkroot-family-selftest.ps1 2>&1) || rc=$?
+          rc=0; out=$(node tools/wkjs/root/family.selftest.js 2>&1) || rc=$?
           grep -E '^(FAIL|SKIP|RESULT)' <<<"$out" | head -60 | cut -c1-300 | mask || true
           if [ "$rc" != 0 ] || grep -q '^FAIL' <<<"$out" || ! grep -q '^RESULT \([0-9]*\)/\1' <<<"$out"; then echo "FAIL root family selftest rc=$rc"; exit 1; fi
       - name: Core skill overcap count (no rise)
@@ -1597,9 +1708,33 @@ jobs:
             if [ "$portable" = 1 ] && [ "$1" = a11y ]; then
               # Portable build: a11y is out of scope; each a11y command must fail with its own message, so a silent change stays visible.
               if [ "$rc" != 0 ] && printf '%s\n' "$out" | grep -q "Unknown command: a11y"; then ok=$((ok+1)); s=PASS; else s=FAIL; fi
-            elif [ "$rc" = 0 ] && [ "$lines" -gt 0 ]; then ok=$((ok+1)); s=PASS; else s=FAIL; fi
+            elif [ "$rc" = 0 ] && [ "$lines" -gt 0 ]; then ok=$((ok+1)); s=PASS
+            elif [ "$rc" = 1 ] && [ "$1" = a11y ] && named_refusal "$2" "$out"; then ok=$((ok+1)); s="PASS (named refusal)"
+            else s=FAIL; fi
             echo "$s $label rc=$rc lines=$lines"
             printf '%s\n' "$out" | head -8 | cut -c1-160 | sed 's/^/    /'
+          }
+          # Linux and macOS drive web pages only, and say so: windows, find and inspect name themselves as not supported
+          # and print the usage line; read without --eval-js prints the usage line. rc must be 1 (checked above).
+          named_refusal() {
+            local usage='usage (web pages only on this system): wkappbot a11y read <grap> --eval-js <expr> |'
+            case "$1" in
+              windows|find|inspect) printf '%s\n' "$2" | grep -qxF "[CDP] a11y $1 is not supported here" && printf '%s\n' "$2" | grep -qF "$usage";;
+              read) printf '%s\n' "$2" | grep -qF "[CDP] $usage";;
+              *) return 1;;
+            esac
+          }
+          # The one a11y row that has to work on this system: read the probe page over CDP and get its own text back.
+          # wkappbot drives only the browser it started itself, so the row opens the page with `cdp open` (port 9300)
+          # and closes that browser again.
+          real_read() {
+            n=$((n+1))
+            opened=$(./wkappbot cdp open http://127.0.0.1:8765/ --headless 2>&1) || printf '%s\n' "$opened" | head -4 | cut -c1-160 | sed 's/^/    open: /'
+            out=$(./wkappbot a11y read "{proc:'chrome',cdp:9300}" --eval-js 'document.querySelector("h1").textContent + "|" + document.title' 2>&1); rc=$?
+            if [ "$rc" = 0 ] && printf '%s\n' "$out" | grep -qxF 'wkappbot-probe|wkappbot-probe'; then ok=$((ok+1)); s=PASS; else s=FAIL; fi
+            echo "$s a11y read probe page --eval-js (CDP) rc=$rc"
+            printf '%s\n' "$out" | head -8 | cut -c1-160 | sed 's/^/    /'
+            ./wkappbot cdp close >/dev/null 2>&1
           }
           run "--version" --version
           run "a11y --help" a11y --help
@@ -1609,6 +1744,7 @@ jobs:
           if [ '${{ matrix.mode }}' = headless ]; then
             unset DISPLAY
             run "a11y read ${{ matrix.probe }} (page as text)" a11y read '${{ matrix.probe }}'
+            real_read
           fi
           if [ -n '${{ matrix.button }}' ]; then
             run "a11y find ${{ matrix.probe }} button ${{ matrix.button }}" a11y find '${{ matrix.probe }}#${{ matrix.button }}'
@@ -1839,18 +1975,8 @@ jobs:
             if [ "$rc" = 0 ] && [ -n "$r" ] && [ "${2%%/*}" = "${2##*/}" ]; then echo "LEG $label PASS ($r)"
             else echo "LEG $label FAIL (rc=$rc, ${r:-no RESULT line})"; printf '%s\n' "$out" | grep -v '^RESULT' | tail -8 | sed "s/^/    /"; fail=1; fi
           }
-          PS1T=tools/Get-WkRootDefaultModel-selftest.ps1
           SHT=tools/wkharness-lite-createsession-selftest.sh
-          # kih main deleted every ps1 (PR 662): the PowerShell selftest is optional now, the shell selftest stays required.
-          [ -f "$PS1T" ] || echo "NOTE $PS1T is not in the harness repo any more (ps1 files were removed upstream); PowerShell legs skipped"
           for f in "$SHT"; do [ -f "$f" ] || { echo "MISSING $f"; fail=1; }; done
-          if [ -f "$PS1T" ]; then
-            leg "pwsh $(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()')" pwsh -NoProfile -File "$PS1T"
-            if [ "$RUNNER_OS" = Windows ]; then
-              leg "PS5.1 parse" powershell -NoProfile -Command "\$e=\$null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path '$PS1T'),[ref]\$null,[ref]\$e); if(\$e){\$e|%{'FAIL parse: '+\$_.Message}; 'RESULT 0/1'; exit 1}; 'RESULT 1/1'"
-              leg "PS5.1 run" powershell -NoProfile -ExecutionPolicy Bypass -File "$PS1T"
-            fi
-          fi
           if [ -f "$SHT" ]; then
             if [ "$RUNNER_OS" = macOS ]; then
               leg "/bin/bash $(/bin/bash -c 'echo $BASH_VERSION')" /bin/bash "$SHT"
