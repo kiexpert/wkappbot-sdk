@@ -71,7 +71,7 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 ### Fixed
 
 - **A script without a `#!` line runs in wksh as it does in bash.** A program that cannot be started now says why and ends with the status bash gives, instead of 127 with no message.
-- **wksh pipelines end when their reader leaves**, as in bash: for example a long `seq` through `uniq` into `head`. Known limit on macOS: some process substitutions (`<( )`) that are read only in part do not behave as in bash.
+- **wksh pipelines end when their reader leaves**, as in bash: for example a long `seq` through `uniq` into `head`, and a process substitution read only in part. On macOS a reader that leaves no longer ends the whole shell.
 - **Ending a background job by number (`kill %1`) works while its program is still starting.**
 - **On Windows with a non-UTF-8 system code page (for example Korean), commands answered by the Eye return their output again.** Known limit on Windows: answered by the Eye, `rg`, and a screenshot or inspection sent to standard output, may not reach the caller.
 - **`eye tick` right after `eye stop` brings the Eye up** (Linux and macOS), and a failed start names its reason.

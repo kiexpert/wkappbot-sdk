@@ -188,7 +188,7 @@ Current binary: `wkappbot --version` reports the installed build number; the pub
 - **`declare -p NAME` and `typeset -p NAME` in wksh print only the named variables**, and an unknown name answers "not found" with exit code 1, as in bash.
 - **Output of wksh's built-in tools into a pipe is sent in blocks** instead of line by line; a line from a slow tool does not wait for the block to fill.
 - **A script without a `#!` line runs in wksh as it does in bash.** A program that cannot be started now says why and ends with the status bash gives, instead of 127 with no message.
-- **wksh pipelines end when their reader leaves**, as in bash: for example a long `seq` through `uniq` into `head`. Known limit on macOS: some process substitutions (`<( )`) that are read only in part do not behave as in bash.
+- **wksh pipelines end when their reader leaves**, as in bash: for example a long `seq` through `uniq` into `head`, and a process substitution read only in part. On macOS a reader that leaves no longer ends the whole shell.
 - **Ending a background job by number (`kill %1`) works while its program is still starting.**
 - **On Windows with a non-UTF-8 system code page (for example Korean), commands answered by the Eye return their output again.** Known limit on Windows: answered by the Eye, `rg`, and a screenshot or inspection sent to standard output, may not reach the caller.
 - **`eye tick` right after `eye stop` brings the Eye up** (Linux and macOS), and a failed start names its reason.
