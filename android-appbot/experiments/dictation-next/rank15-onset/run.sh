@@ -17,8 +17,8 @@ work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 stdlib="$kotlin/kotlin-stdlib-2.0.20.jar"
 cp="$stdlib:$junit/junit-4.13.2.jar:$junit/hamcrest-core-1.3.jar"
 java -cp "$kotlin/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -Werror -classpath "$cp" \
-    -d "$work/extract.jar" Rank15BandOnset.kt Rank15BandOnsetTest.kt Extract.kt "$source"
-java -cp "$work/extract.jar:$cp" org.junit.runner.JUnitCore kr.kivilab.appbot.ui.Rank15BandOnsetTest
+    -d "$work/extract.jar" Rank15BandOnset.kt Rank15BandOnsetTest.kt FallingConsensus.kt FallingConsensusTest.kt Rank15BoundaryOnsetFlow.kt Rank15BoundaryOnsetFlowTest.kt Extract.kt "$source"
+java -cp "$work/extract.jar:$cp" org.junit.runner.JUnitCore kr.kivilab.appbot.ui.Rank15BandOnsetTest kr.kivilab.appbot.ui.FallingConsensusTest kr.kivilab.appbot.ui.Rank15BoundaryOnsetFlowTest
 python3 rerank.py
 if [[ "$mode" == --benchmark ]]; then
     [[ $# == 2 ]] || exit 2

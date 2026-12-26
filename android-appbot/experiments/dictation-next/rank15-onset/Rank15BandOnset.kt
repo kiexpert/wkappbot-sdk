@@ -29,13 +29,17 @@ internal object Rank15BandOnset {
         private val re = DoubleArray(N); private val im = DoubleArray(N); private val e = DoubleArray(8)
         /** Overlapping 32ms input windows with 10ms hop as RetrySoundCode.
          * Onset timing is window-level, not precise sample alignment or linguistic boundary. */
-        fun observe(pcm: ShortArray, offset: Int): Frame {
+        fun observe(pcm: ShortArray, offset: Int): Frame = withBandEnergies(pcm, offset, ::observeEnergies)
+
+        /** Synchronous borrow for parallel acoustic evidence; one FFT regardless of
+         * hypotheses. Callers must not retain or mutate scratch energy values. */
+        internal fun <T> withBandEnergies(pcm: ShortArray, offset: Int, consume: (DoubleArray) -> T): T {
             require(offset >= 0 && offset <= pcm.size - N)
             try {
                 for (i in 0 until N) re[i] = pcm[offset+i] / 32768.0 * hann[i]
                 im.fill(0.0); fft(re, im); e.fill(0.0)
                 for (i in band.indices) if (band[i] >= 0) e[band[i]] += re[i]*re[i]+im[i]*im[i]
-                return observeEnergies(e)
+                return consume(e)
             } finally { re.fill(0.0); im.fill(0.0); e.fill(0.0) }
         }
         /** Exact same band rank/tie order, sans legacy low-power eligibility and
@@ -70,6 +74,15 @@ internal object Rank15BandOnset {
             }
             initialized = true
             return Frame(bits, code)
+        }
+        /** Clear band recurrence landmarks only, preserving noise floor and previous
+         * energy so a new credible boundary cannot erase its first positive rise. */
+        internal fun clearLandmarkHistory() { peak.fill(0.0); age.fill(12) }
+        /** Clone only bounded scalar history; no sample or spectrum buffer is copied. */
+        internal fun copyHistoryFrom(other: Detector) {
+            require(other.fallWeight == fallWeight && other.reflectAttenuation == reflectAttenuation)
+            other.floor.copyInto(floor); other.previous.copyInto(previous)
+            other.peak.copyInto(peak); other.age.copyInto(age); initialized=other.initialized
         }
         fun reset() {
             floor.fill(0.0); previous.fill(0.0); peak.fill(0.0); age.fill(0)
