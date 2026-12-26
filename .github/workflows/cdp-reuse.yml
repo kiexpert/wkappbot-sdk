@@ -6,7 +6,9 @@ on:
     - cron: '0 */6 * * *'
   push:
     paths:
-      - 'scripts/test-cdp-reuse.ps1'
+      - 'scripts/test-cdp-reuse.mjs'
+      - 'scripts/cdp-lib.mjs'
+      - 'scripts/ci-spawn.mjs'
       - '.github/workflows/cdp-reuse.yml'
 
 permissions:
@@ -22,10 +24,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Verify Chrome
+        shell: bash
         run: |
-          $c = "C:\Program Files\Google\Chrome\Application\chrome.exe"
-          if (Test-Path $c) { Write-Host "Chrome OK: $c" }
-          else { Write-Error "Chrome not found" }
+          c="/c/Program Files/Google/Chrome/Application/chrome.exe"
+          if [ -f "$c" ]; then echo "Chrome OK: $c"; else echo "Chrome not found" >&2; exit 1; fi
 
       - name: Setup .NET
         uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
@@ -51,61 +53,59 @@ jobs:
 
       - name: Build launcher
         if: ${{ steps.bin_cache.outputs.cache-hit != 'true' || hashFiles('bin/wkappbot.exe') == '' }}
-        shell: pwsh
+        shell: bash
         run: |
-          New-Item -ItemType Directory -Force -Path bin | Out-Null
-          dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj `
+          mkdir -p bin
+          dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj \
             --configuration Release -p:SkipDeployLauncher=true -o bin
 
       - name: Fetch core binary (private release)
         if: ${{ hashFiles('bin/wkappbot-core.exe') == '' }}
-        shell: pwsh
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           CORE_REPO: ${{ secrets.WKAPPBOT_CORE_REPO }}
         run: |
-          if (-not $env:CORE_REPO -or -not $env:GH_TOKEN) {
-            throw 'WKAPPBOT_CORE_REPO / WKAPPBOT_CORE_PAT secrets required'
-          }
-          $tag = gh release list --repo $env:CORE_REPO --json tagName,createdAt `
-            | ConvertFrom-Json `
-            | Where-Object { $_.tagName -like 'core-*' } `
-            | Sort-Object createdAt -Descending `
-            | Select-Object -First 1 -ExpandProperty tagName
-          if (-not $tag) { throw "No core-* release found in $env:CORE_REPO." }
-          gh release download $tag --repo $env:CORE_REPO --pattern "wkappbot-core.exe" --dir bin --clobber
-          if (-not (Test-Path bin/wkappbot-core.exe)) { throw "wkappbot-core.exe not found" }
-          Write-Host "Core fetched: $tag"
+          if [ -z "$CORE_REPO" ] || [ -z "$GH_TOKEN" ]; then
+            echo "WKAPPBOT_CORE_REPO / WKAPPBOT_CORE_PAT secrets required" >&2; exit 1
+          fi
+          tag=$(gh release list --repo "$CORE_REPO" --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | test("^core-"; "i"))] | sort_by(.createdAt) | last | .tagName // empty')
+          if [ -z "$tag" ]; then echo "No core-* release found in $CORE_REPO." >&2; exit 1; fi
+          gh release download "$tag" --repo "$CORE_REPO" --pattern "wkappbot-core.exe" --dir bin --clobber
+          if [ ! -f bin/wkappbot-core.exe ]; then echo "wkappbot-core.exe not found" >&2; exit 1; fi
+          echo "Core fetched: $tag"
 
       - name: Seed bin/wkappbot.hq
-        shell: pwsh
+        shell: bash
         run: |
-          New-Item -ItemType Directory -Force -Path bin/wkappbot.hq/skills | Out-Null
-          if (Test-Path wkappbot.hq) { Copy-Item wkappbot.hq/* bin/wkappbot.hq -Recurse -Force }
-          if (Test-Path skills) { Copy-Item skills/* bin/wkappbot.hq/skills -Recurse -Force }
+          mkdir -p bin/wkappbot.hq/skills
+          if [ -d wkappbot.hq ]; then cp -rf wkappbot.hq/. bin/wkappbot.hq/; fi
+          if [ -d skills ]; then cp -rf skills/. bin/wkappbot.hq/skills/; fi
 
       - name: Add bin to PATH
-        run: echo "${{ github.workspace }}\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+        shell: bash
+        run: echo '${{ github.workspace }}\bin' >> "$GITHUB_PATH"
 
       - name: Verify binaries
-        shell: pwsh
+        shell: bash
         run: |
-          if (!(Test-Path ./bin/wkappbot.exe))      { throw 'bin/wkappbot.exe missing' }
-          if (!(Test-Path ./bin/wkappbot-core.exe)) { throw 'bin/wkappbot-core.exe missing' }
-          $v = & ./bin/wkappbot.exe --version 2>&1 | Select-String 'wkappbot v'
-          if (!$v) { throw 'wkappbot --version produced no version line' }
-          Write-Host "Binary OK: $v"
+          if [ ! -f ./bin/wkappbot.exe ]; then echo "bin/wkappbot.exe missing" >&2; exit 1; fi
+          if [ ! -f ./bin/wkappbot-core.exe ]; then echo "bin/wkappbot-core.exe missing" >&2; exit 1; fi
+          out=$(./bin/wkappbot.exe --version 2>&1)
+          v=$(grep -i 'wkappbot v' <<<"$out") || { echo "wkappbot --version produced no version line" >&2; exit 1; }
+          echo "Binary OK: $v"
 
       - name: Start Eye
-        shell: pwsh
+        shell: bash
         run: |
-          [Diagnostics.Process]::Start('wkappbot.exe', 'eye') | Out-Null
-          Start-Sleep -Seconds 3
+          node scripts/ci-spawn.mjs wkappbot.exe eye
+          sleep 3
           wkappbot eye tick
 
       - name: CDP reuse test
-        shell: pwsh
-        run: powershell -ExecutionPolicy Bypass -File scripts/test-cdp-reuse.ps1 -Url https://example.com
+        shell: bash
+        run: node scripts/test-cdp-reuse.mjs --url https://example.com
 
       - name: Upload logs on failure
         if: always()
