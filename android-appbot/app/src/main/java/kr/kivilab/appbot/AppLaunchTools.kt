@@ -111,6 +111,17 @@ object AppLaunchTools {
         return JSONObject().put("ok", true).put("package", ctx.packageName).put("foregroundVerified", true).toString()
     }
 
+    /** Read fresh on every call: the windows, the active one, and whether an expected package is the focused window. */
+    private fun intentScreen(svc: AppBotA11yService, expected: Set<String>): IntentScreen {
+        val apps = svc.allWindows().filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        val front = svc.rootInActiveWindow?.let { root ->
+            val title = apps.firstOrNull { it.id == root.windowId }?.title ?: ""
+            "${root.windowId}:${root.packageName ?: ""}:$title"
+        }
+        return IntentScreen(apps.map { "${it.id}:${it.root?.packageName ?: ""}:${it.title ?: ""}" }.toSet(),
+            front, expected.firstNotNullOfOrNull { focusedWindow(svc, it) })
+    }
+
     private fun focusedWindow(svc: AppBotA11yService, pkg: String): ForegroundWindow? {
         // The globally active root must belong to the target, not just a background window
         // with per-display focus. Require Android's exact focused window to match that root.
@@ -144,8 +155,14 @@ object AppLaunchTools {
             val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (data.isNotBlank()) intent.data = Uri.parse(data)
             extras?.keys()?.forEach { k -> intent.putExtra(k, extras.optString(k)) }
-            ctx.startActivity(intent)
-            JSONObject().put("ok", true).put("action", action).toString()
+            // The accessibility service may start activities from the background; the application context may not.
+            val svc = AppBotA11yService.instance
+            // Which app this goes to, asked before the start; MATCH_DEFAULT_ONLY is the rule startActivity applies.
+            val expected = IntentOutcome.expectedPackages(
+                ctx.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName)
+            val before = svc?.let { intentScreen(it, expected) }
+            (svc ?: ctx).startActivity(intent)
+            IntentOutcome.of(action, expected, before, { svc?.let { intentScreen(it, expected) } }, { Thread.sleep(200) }).toString()
         } catch (e: Exception) {
             // ActivityNotFoundException / SecurityException (missing permission) / bad URI, all alike:
             // the OS's own permission and resolution model is the real boundary here, not this catch.
