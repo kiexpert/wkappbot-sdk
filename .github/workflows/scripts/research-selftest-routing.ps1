@@ -24,6 +24,15 @@ function Get-ResearchSelftestWorkflow([string]$File) {
     if ($path.StartsWith('experiments/pronunciation-basic-cv-native/', [StringComparison]::Ordinal)) {
         return 'pronunciation-basic-cv-native.yml'
     }
+    # These three scripts require the dedicated API34 emulator, NDK and pinned model.
+    # Keep exact entries: unrelated future research scripts still receive normal selftests.
+    if (@(
+        'android-appbot/experiments/dictation-next/selected-local-audio-emulator/build-x86_64.sh',
+        'android-appbot/experiments/dictation-next/selected-local-audio-emulator/run-emulator-proof.sh',
+        '.github/workflows/scripts/selected-local-audio-emulator-ci.sh'
+    ) -ccontains $path) {
+        return 'selected-local-audio-emulator.yml'
+    }
     foreach ($root in @(
         'tempo-pattern-search', 'whisper-domain', 'compact-token-v2',
         'anonymous-speaker-study', 'hangul-shorthand', 'noise-robust-pattern',
@@ -54,6 +63,13 @@ if ($SelfTest) {
         @('experiments\pronunciation-basic-cv-native\test_basic.py', 'pronunciation-basic-cv-native.yml'),
         @('experiments/pronunciation-basic-cv-native-old/script.py', $null),
         @('experiments/pronunciation-tts-old/script.py', $null),
+        @('android-appbot/experiments/dictation-next/selected-local-audio-emulator/build-x86_64.sh', 'selected-local-audio-emulator.yml'),
+        @('android-appbot/experiments/dictation-next/selected-local-audio-emulator/run-emulator-proof.sh', 'selected-local-audio-emulator.yml'),
+        @('android-appbot\experiments\dictation-next\selected-local-audio-emulator\run-emulator-proof.sh', 'selected-local-audio-emulator.yml'),
+        @('.github/workflows/scripts/selected-local-audio-emulator-ci.sh', 'selected-local-audio-emulator.yml'),
+        @('android-appbot/experiments/dictation-next/selected-local-audio-emulator/other.sh', $null),
+        @('android-appbot/experiments/dictation-next/selected-local-audio-emulator-old/build-x86_64.sh', $null),
+        @('.github/workflows/scripts/selected-local-audio-emulator-ci-old.sh', $null),
         @('experiments/unknown/script.py', $null),
         @('scripts/normal_tts.py', $null),
         @('android-local-runner/prepare-harness.py', $null),
