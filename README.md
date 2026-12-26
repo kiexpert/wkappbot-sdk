@@ -194,7 +194,8 @@ Current binary: `wkappbot --version` reports the installed build number; the pub
 - **`eye tick` right after `eye stop` brings the Eye up** (Linux and macOS), and a failed start names its reason.
 - **A command answered by the Eye no longer ends before its last output**, and a command that fails early still answers its caller.
 - **On Windows, a failed `skill` call answered without the Eye ends with the same result line** as one answered through it.
-- **After `cd` into a linked folder, wksh opens `../x` from the folder the link leads to, as bash does** (Linux and macOS): `cat ../x`, `> ../x`, `sed -i ../x` and `../*` took the link's parent before. `pwd` still shows the name you went in by, and `pwd -P` the real folder; `readlink -f` follows the same rule. Windows is unchanged. Known limit on macOS: creating or removing folders and files through `../` there (`mkdir`, `touch`, `rmdir`) is not yet the same as bash in every case.
+- **After `cd` into a linked folder, wksh opens `../x` from the folder the link leads to, as bash does** (Linux and macOS): `cat ../x`, `> ../x`, `sed -i ../x` and `../*` took the link's parent before. `pwd` still shows the name you went in by, and `pwd -P` the real folder; `readlink -f` follows the same rule. Windows is unchanged.
+- **On macOS, `mkdir -p` no longer leaves the parent folders it makes unreadable to their owner.** This includes `mkdir -p` through `../` after `cd` into a linked folder.
 
 ### v7.14.181-sdk: one command clicks once, and the click zoom no longer eats a press (core v7.14)
 
