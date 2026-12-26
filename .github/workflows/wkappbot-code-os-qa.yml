@@ -61,7 +61,8 @@ on:
       - .github/workflows/wkappbot-code-os-qa.yml
       - scripts/qa/wkappbot-code-e2e.mjs
       - scripts/qa/ai-cli-cases.sh
-      - scripts/win-python-store-stub.ps1
+      - scripts/qa/python-contract.mjs
+      - scripts/win-python-store-stub.mjs
   # Re-run after every publish of the package, and daily, so a registry release is QA'd on every OS.
   # ...and after every farm run, which refreshes releases/latest (the core asset the npm install downloads).
   workflow_run:
@@ -103,7 +104,7 @@ jobs:
       # like a company PC: real-time scanning on, nothing excluded. This changes only this throwaway runner; no
       # script we ship ever adds an exclusion or changes an antivirus setting.
       - name: Antivirus as on a company PC (this runner only)
-        shell: powershell
+        shell: powershell   # PowerShell: the Defender cmdlets (Set-MpPreference, Get-MpComputerStatus) have no other command line
         run: |
           try {
             Set-MpPreference -DisableRealtimeMonitoring $false
@@ -132,10 +133,8 @@ jobs:
           bash scripts/qa/company-install.sh
       - name: Install as a user that is not an administrator
         if: matrix.leg == 'limited-user'
-        shell: powershell
-        run: |
-          if ($env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+-sdk$') { throw 'release_tag must look like v1.2.3-sdk' }
-          & scripts/qa/company-install-limited.ps1
+        shell: cmd
+        run: node scripts/qa/company-install-limited.mjs --require-tag
       - name: Keep the table of this leg
         if: always()
         shell: bash
@@ -168,7 +167,7 @@ jobs:
         with:
           node-version: '20'
       - name: The antivirus of this runner as shipped
-        shell: powershell
+        shell: powershell   # PowerShell: Defender cmdlets
         run: |
           if ($env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+-sdk$') { throw 'release_tag must look like v1.2.3-sdk' }
           $st = Get-MpComputerStatus; $p = Get-MpPreference
@@ -193,7 +192,7 @@ jobs:
           export QA_DIR="$(cygpath -m "$RUNNER_TEMP")/company"
           bash scripts/qa/company-defender-run.sh "a as shipped"
       - name: Real-time scanning on, no exclusions
-        shell: powershell
+        shell: powershell   # PowerShell: Defender cmdlets
         run: |
           try {
             Set-MpPreference -DisableRealtimeMonitoring $false
@@ -214,7 +213,7 @@ jobs:
           export QA_DIR="$(cygpath -m "$RUNNER_TEMP")/company"
           bash scripts/qa/company-defender-run.sh "b real-time on, no exclusions"
       - name: Real-time scanning on, only our install folder excluded
-        shell: powershell
+        shell: powershell   # PowerShell: Defender cmdlets
         run: |
           try { Add-MpPreference -ExclusionPath (Join-Path $env:USERPROFILE '.local\share\wkappbot') } catch { Write-Output "the runner refused: $($_.Exception.Message)" }
           Start-Sleep 10
@@ -283,7 +282,7 @@ jobs:
         with:
           sparse-checkout: |
             scripts/qa
-            scripts/win-python-store-stub.ps1
+            scripts/win-python-store-stub.mjs
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v4
         with:
@@ -323,8 +322,8 @@ jobs:
         # and python3.exe, rc 9009 and the Store message), hides every real python (PATH entries, the py launcher, the
         # tool cache folder, the PEP 514 registry keys), and checks that python3 really does not run before install.
         if: matrix.mode == 'nopy' && env.NET_DOWN != '1'
-        shell: powershell
-        run: '& scripts/win-python-store-stub.ps1'
+        shell: cmd   # not bash: Git Bash's own PATH folders would land in the job PATH the script writes
+        run: node scripts/win-python-store-stub.mjs
 
       - name: A user's own settings, then the pre-install snapshot (uninstall must restore it)
         if: env.NET_DOWN != '1'
@@ -442,7 +441,7 @@ jobs:
         run: |
           set +e
           win=0; [ "$RUNNER_OS" = Windows ] && win=1
-          up() { if [ $win = 1 ]; then pwsh -NoProfile -Command "if ([IO.Directory]::GetFiles('\\\\.\\pipe\\') -match 'WKAppBotCmdPipe') { exit 0 } else { exit 1 }"; else wkappbot eye status 2>/dev/null | grep -q '^eye: running'; fi; }
+          up() { if [ $win = 1 ]; then node -e 'process.exit(require("fs").readdirSync("\\\\.\\pipe\\").some((n) => /WKAppBotCmdPipe/i.test(n)) ? 0 : 1)'; else wkappbot eye status 2>/dev/null | grep -q '^eye: running'; fi; }
           stop() { if [ $win = 1 ]; then taskkill //F //IM wkappbot-core.exe >/dev/null 2>&1; taskkill //F //IM wkappbot-core.new.exe >/dev/null 2>&1; else wkappbot eye stop >/dev/null 2>&1; fi; for i in $(seq 1 20); do up || return 0; sleep 0.5; done; }
           echo "wkappbot: $(command -v wkappbot || echo MISSING)"; wkappbot --version 2>&1 | tr -d '\r' | grep -m1 -E '^wkappbot v'
           tick() {  # tick LABEL -> sets ok=yes|no|unknown
@@ -491,14 +490,15 @@ jobs:
 
       - name: Windows npm core license marker (real installed binary)
         if: matrix.leg == 'win-x64'
-        shell: pwsh
         run: |
-          $core = Join-Path $env:HOME '.local/share/wkappbot/wkappbot-core.exe'
-          $marker = Join-Path (Split-Path $core) '.wkappbot-code-install'
-          if (!(Test-Path $core)) { throw "Windows Core missing: $core" }
-          if (!(Test-Path $marker)) { throw "npm license marker missing: $marker" }
-          if ((Get-Content -Raw $marker).Trim() -ne 'wkappbot-code npm install') { throw "npm marker ownership invalid" }
-          Write-Host "PASS npm license marker beside actual Windows core: $marker"
+          core="$HOME/.local/share/wkappbot/wkappbot-core.exe"
+          marker="${core%/*}/.wkappbot-code-install"
+          [ -f "$core" ] || { echo "Windows Core missing: $core"; exit 1; }
+          [ -f "$marker" ] || { echo "npm license marker missing: $marker"; exit 1; }
+          got="$(cat "$marker")"; got="${got#$'\xEF\xBB\xBF'}"
+          got="${got#"${got%%[![:space:]]*}"}"; got="${got%"${got##*[![:space:]]}"}"
+          [ "${got,,}" = 'wkappbot-code npm install' ] || { echo "npm marker ownership invalid"; exit 1; }
+          echo "PASS npm license marker beside actual Windows core: $marker"
 
       - name: Release report (postinstall marker, core version, banner, tool rows)
         if: always()
@@ -565,26 +565,8 @@ jobs:
         # sees it) runs python3 -c "print(3)"; with a real python it installs nothing. Older versions: python=na.
         id: pyc
         if: always() && runner.os == 'Windows' && env.NET_DOWN != '1' && steps.inst.outcome != 'skipped'
-        shell: powershell
-        run: |
-          $v = ((& wkappbot-code --version 2>$null) | Select-String -Pattern '\d+\.\d+\.\d+' | Select-Object -First 1).Matches.Value
-          $out = Join-Path $env:RUNNER_TEMP 'python.txt'
-          $log = Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'install.log') -ErrorAction SilentlyContinue
-          if (-not $v -or ([version]$v -lt [version]'0.3.20')) { Set-Content -Encoding ascii $out 'na'; Write-Host "python=na (wkappbot-code $v predates the python contract)"; exit 0 }
-          $why = @()
-          if ($log -notmatch '(?m)OK +python') { $why += 'no "OK python" line in the install log' }
-          if ('${{ matrix.mode }}' -eq 'nopy') {
-            $fresh = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User')
-            $env:PATH = $fresh
-            $o = try { (& python3 -c "print(3)" 2>&1 | Out-String).Trim() } catch { $_.Exception.Message }; $rc = $LASTEXITCODE
-            $where = (Get-Command python3 -ErrorAction SilentlyContinue).Source
-            Write-Host "fresh PATH: python3 -> $where, rc=$rc '$o'"
-            if ($o -ne '3') { $why += "python3 -c print(3) on a fresh PATH gave rc=$rc '$o' ($where)" }
-          } else {
-            if ($log -match '(?i)winget[^\r\n]*python|embeddable|installing python') { $why += 'python was present but the install installed one anyway' }
-          }
-          if ($why.Count) { Set-Content -Encoding ascii $out ('fail: ' + ($why -join '; ')); Write-Host ('python=FAIL: ' + ($why -join '; ')); exit 1 }
-          Set-Content -Encoding ascii $out 'ok'; Write-Host 'python=ok'
+        shell: cmd
+        run: node scripts/qa/python-contract.mjs ${{ matrix.mode }}
 
       - name: Hooks end-to-end in real OpenCode
         id: e2e
@@ -596,11 +578,10 @@ jobs:
 
       - name: Windows npm license marker removed on uninstall
         if: matrix.leg == 'win-x64' && steps.e2e.outcome == 'success'
-        shell: pwsh
         run: |
-          $marker = Join-Path $env:HOME '.local/share/wkappbot/.wkappbot-code-install'
-          if (Test-Path $marker) { throw "npm license marker survived uninstall: $marker" }
-          Write-Host "PASS npm license marker removed on uninstall"
+          marker="$HOME/.local/share/wkappbot/.wkappbot-code-install"
+          [ ! -e "$marker" ] || { echo "npm license marker survived uninstall: $marker"; exit 1; }
+          echo "PASS npm license marker removed on uninstall"
 
       - name: Gate result for this leg (read by scripts/npm-release-gate.sh)
         if: always() && env.NET_DOWN != '1'

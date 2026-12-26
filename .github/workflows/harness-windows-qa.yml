@@ -360,12 +360,9 @@ jobs:
 
       - name: python3 alias (the harness scripts call python3)
         if: (runner.os == 'Windows') && env.LEG_OFF != '1'
-        shell: pwsh
+        shell: bash
         run: |
-          if (-not (Get-Command python3 -ErrorAction SilentlyContinue)) {
-            $py = (Get-Command python).Source
-            Copy-Item $py (Join-Path (Split-Path $py) 'python3.exe')
-          }
+          command -v python3 >/dev/null || cp "$(command -v python)" "$(dirname "$(command -v python)")/python3.exe"
           python3 --version
 
       - name: Harness commit and shells under test
@@ -377,6 +374,7 @@ jobs:
           echo "BASH $(bash --version | head -1)"
           echo "PYTHON $(python3 --version 2>&1) home=$(python3 -c 'import os; print(os.path.expanduser("~"))')"
           [ -x /bin/bash ] && echo "SYSTEM-BASH $(/bin/bash --version | head -1)"
+          # PowerShell: the version of the shell that runs the ref's own .ps1 checks below.
           echo "PWSH $(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()')"
           mid=$(bash -c 'source tools/wk-hippo-archive.sh; machine_id')
           if [ -n "$mid" ]; then echo "CASE machine-id PASS ($mid)"; else echo "CASE machine-id FAIL (empty: the archive cannot file anything on this OS)"; exit 1; fi
@@ -398,7 +396,7 @@ jobs:
 
       - name: 1. PowerShell parse check of the edited hooks
         if: env.LEG_OFF != '1'
-        shell: pwsh
+        shell: pwsh   # PowerShell: parses the ref's own .ps1 files
         working-directory: kih
         run: |
           $files = @(
@@ -422,7 +420,7 @@ jobs:
 
       - name: 2. Hippo tool resolves from the harness with no WKAppBot checkout
         if: env.LEG_OFF != '1'
-        shell: pwsh
+        shell: pwsh   # PowerShell: dot-sources and calls the ref's own .ps1
         working-directory: kih
         run: |
           . ./tools/wkharness-common-utils.ps1
@@ -483,7 +481,7 @@ jobs:
 
       - name: 5b. PC installer registers the one-source stop hook (Git Bash)
         if: (runner.os == 'Windows') && env.LEG_OFF != '1'
-        shell: pwsh
+        shell: pwsh   # PowerShell: runs the ref's own .ps1 installer
         working-directory: kih
         run: |
           $s = Join-Path $env:RUNNER_TEMP 'settings.json'
@@ -512,38 +510,48 @@ jobs:
 
       - name: 5c. Agent-run ledger records a login failure (agent.js seam, owner 2026-10-28)
         if: env.LEG_OFF != '1'
-        shell: pwsh
+        shell: node {0}
         working-directory: kih
         run: |
-          $h = Join-Path $env:RUNNER_TEMP 'ledger-home'
-          # Private kih paths and file names are sha256-masked as in the bash steps.
-          $mask = { param($t) [regex]::Replace([string]$t, '(?<![\w/\\.~:-])((?:[A-Za-z]:)?[\\/]?(?:[\w.-]+[\\/])+[\w.-]+|[\w.-]+\.(?:py|psm?1|sh|m?js))\b', { param($m) if ($m.Value -match '^[\d./]+$') { $m.Value } else { '<name sha256:' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($m.Value))).Substring(0, 8).ToLower() + '>' } }) }
-          $env:WK_AGENT_RUNS_DIR = Join-Path $h '.wkharness/agent-runs'
-          $env:USERPROFILE = $h; $env:XAI_API_KEY = $null; $env:WK_GROK_CMD = $null
-          $pass = 0
-          $env:WKAGENT_LOGIN_ERROR = $null
-          $kept = [string](node -e "const a=require('./tools/agent/agentrun.js'); for (const l of ['all good','Error: Not logged in. Please run /login','HTTP 401 again']) a.testAgentLoginLine(l); process.stdout.write(process.env.WKAGENT_LOGIN_ERROR||'')")
-          $c = $LASTEXITCODE -eq 0 -and $kept -eq 'Error: Not logged in. Please run /login'
-          Write-Host ("CASE first-login-line-kept {0} ({1})" -f $(if ($c) { $pass++; 'PASS' } else { 'FAIL' }), $kept)
-          $env:WKAGENT_LOGIN_ERROR = $null
-          node tools/agent/agent.js -Model grok -BackendOnly 'say hi' *> (Join-Path $env:RUNNER_TEMP 'agent.txt')
-          $rc = $LASTEXITCODE
-          $files = @(Get-ChildItem -Recurse -File $env:WK_AGENT_RUNS_DIR -Filter *.jsonl -ErrorAction SilentlyContinue)
-          $rec = if ($files.Count -eq 1) { Get-Content -Raw $files[0].FullName | ConvertFrom-Json } else { $null }
-          $c = $rec -and $rec.family -eq 'grok' -and [string]$rec.login_error -like 'GROK NEEDS:*' -and [int]$rec.rc -eq 3 -and $rec.prompt -eq 'say hi'
-          Write-Host ("CASE grok-run-ledger-line {0} (rc=$rc files=$($files.Count) {1})" -f $(if ($c) { $pass++; 'PASS' } else { 'FAIL' }), $(if ($rec) { $rec | ConvertTo-Json -Compress } else { & $mask (Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'agent.txt')) }))
-          $rows = if ($files.Count -eq 1) { python3 -I bin/wkhippo-reflex.py reflex $files[0].FullName --rows 2>&1 | Out-String } else { '' }
-          $c = $rows -match '\|agent-login-error\|agentrun\|ok\|grok grok rc=3 login: GROK NEEDS'
-          Write-Host ("CASE reflex-reads-login-error {0} ({1})" -f $(if ($c) { $pass++; 'PASS' } else { 'FAIL' }), $rows.Trim())
-          # The agent.js selftest (it holds the writeAgentRunRecord row): all of its rows must pass.
-          $st = @(node tools/agent/agent.selftest.js 2>&1 | ForEach-Object { [string]$_ })
-          $src = $LASTEXITCODE
-          $st | Where-Object { $_ -cmatch '^FAIL' } | Select-Object -First 60 | ForEach-Object { Write-Host (& $mask $_) }
-          $res = [string]($st | Where-Object { $_ -cmatch '^RESULT ' } | Select-Object -Last 1)
-          $c = $src -eq 0 -and $res -cmatch '^RESULT ([1-9]\d*)/\1$'
-          Write-Host ("CASE agent-selftest {0} (rc=$src $res)" -f $(if ($c) { $pass++; 'PASS' } else { 'FAIL' }))
-          Write-Host "RESULT $pass/4"
-          if ($pass -ne 4) { exit 1 }
+          const fs = require('fs'), path = require('path'), crypto = require('crypto'), cp = require('child_process');
+          const h = path.join(process.env.RUNNER_TEMP, 'ledger-home');
+          // Private kih paths and file names are sha256-masked as in the bash steps.
+          const W = '\\p{L}\\p{Mn}\\p{Nd}\\p{Pc}';
+          const edge = `(?:(?<=[${W}])(?![${W}])|(?<![${W}])(?=[${W}]))`;
+          const private_ = new RegExp(`(?<![${W}/\\\\.~:\\-])((?:[A-Za-z]:)?[\\\\/]?(?:[${W}.\\-]+[\\\\/])+[${W}.\\-]+|[${W}.\\-]+\\.(?:py|psm?1|sh|m?js))${edge}`, 'giu');
+          const mask = (t) => String(t).replace(private_, (m) => /^[\d./]+$/.test(m) ? m : `<name sha256:${crypto.createHash('sha256').update(m).digest('hex').slice(0, 8)}>`);
+          try {
+            process.env.WK_AGENT_RUNS_DIR = path.join(h, '.wkharness/agent-runs');
+            process.env.USERPROFILE = h;
+            for (const k of ['XAI_API_KEY', 'WK_GROK_CMD', 'WKAGENT_LOGIN_ERROR']) delete process.env[k];
+            let pass = 0;
+            const say = (ok, name, rest) => { if (ok) pass++; console.log(`CASE ${name} ${ok ? 'PASS' : 'FAIL'}${rest}`); };
+            const first = cp.spawnSync(process.execPath, ['-e', "const a=require('./tools/agent/agentrun.js'); for (const l of ['all good','Error: Not logged in. Please run /login','HTTP 401 again']) a.testAgentLoginLine(l); process.stdout.write(process.env.WKAGENT_LOGIN_ERROR||'')"], { encoding: 'utf8' });
+            if (first.stderr) console.log(mask(first.stderr));
+            const kept = first.stdout || '';
+            say(first.status === 0 && kept.toLowerCase() === 'error: not logged in. please run /login', 'first-login-line-kept', ` (${kept})`);
+            const agentOut = path.join(process.env.RUNNER_TEMP, 'agent.txt');
+            const fd = fs.openSync(agentOut, 'w');
+            const rc = cp.spawnSync(process.execPath, ['tools/agent/agent.js', '-Model', 'grok', '-BackendOnly', 'say hi'], { stdio: ['inherit', fd, fd] }).status;
+            fs.closeSync(fd);
+            const walk = (d) => fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]) : [];
+            const files = walk(process.env.WK_AGENT_RUNS_DIR).filter((f) => /\.jsonl$/i.test(f));
+            let rec = null;
+            if (files.length === 1) { try { rec = JSON.parse(fs.readFileSync(files[0], 'utf8')); } catch (e) { /* not one JSON record: FAIL below */ } }
+            const recOk = !!rec && /^grok$/i.test(rec.family) && /^GROK NEEDS:/i.test(String(rec.login_error)) && Number(rec.rc) === 3 && /^say hi$/i.test(rec.prompt);
+            say(recOk, 'grok-run-ledger-line', ` (rc=${rc} files=${files.length} ${rec ? JSON.stringify(rec) : mask(fs.readFileSync(agentOut, 'utf8'))})`);
+            let rows = '';
+            if (files.length === 1) { const r = cp.spawnSync('python3', ['-I', 'bin/wkhippo-reflex.py', 'reflex', files[0], '--rows'], { encoding: 'utf8' }); rows = `${r.stdout || ''}${r.stderr || ''}`; }
+            say(/\|agent-login-error\|agentrun\|ok\|grok grok rc=3 login: GROK NEEDS/i.test(rows), 'reflex-reads-login-error', ` (${rows.trim()})`);
+            // The agent.js selftest (it holds the writeAgentRunRecord row): all of its rows must pass.
+            const t = cp.spawnSync(process.execPath, ['tools/agent/agent.selftest.js'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+            const st = `${t.stdout || ''}${t.stderr || ''}`.split(/\r?\n/);
+            for (const l of st.filter((l) => /^FAIL/.test(l)).slice(0, 60)) console.log(mask(l));
+            const res = st.filter((l) => /^RESULT /.test(l)).pop() || '';
+            say(t.status === 0 && /^RESULT ([1-9]\d*)\/\1$/.test(res), 'agent-selftest', ` (rc=${t.status} ${res})`);
+            console.log(`RESULT ${pass}/4`);
+            process.exitCode = pass === 4 ? 0 : 1;
+          } catch (e) { console.log(mask(`FAIL agent-run ledger check: ${e.message}`)); process.exitCode = 1; }
 
       - name: 5d. Install the family CLIs (claude, codex, grok, muse, agy)
         if: env.LEG_OFF != '1' && inputs.skip_install != '1' && !contains(github.event.head_commit.message, '[skip-install]')
@@ -562,6 +570,7 @@ jobs:
           npm i -g @openai/codex@latest >> "$RUNNER_TEMP/npm.log" 2>&1 || tail -5 "$RUNNER_TEMP/npm.log"
           python3 -m pip install -q muse-cli || true
           if [ "$win" -eq 1 ]; then
+            # PowerShell: these are the vendors' documented Windows installers (irm ... | iex).
             pwsh -NoProfile -Command "irm https://x.ai/cli/install.ps1 | iex" > "$RUNNER_TEMP/grok.log" 2>&1 || tail -5 "$RUNNER_TEMP/grok.log"
             pwsh -NoProfile -Command "irm https://antigravity.google/cli/install.ps1 | iex" > "$RUNNER_TEMP/agy.log" 2>&1 \
               || pwsh -NoProfile -Command "irm https://antigravity.google/install.ps1 | iex" >> "$RUNNER_TEMP/agy.log" 2>&1 || tail -5 "$RUNNER_TEMP/agy.log"
@@ -708,7 +717,7 @@ jobs:
 
       - name: 5g. One installer -- install.cmd from PowerShell
         if: (runner.os == 'Windows') && env.LEG_OFF != '1'
-        shell: pwsh
+        shell: pwsh   # PowerShell: proves install.cmd works for a user who runs it from PowerShell
         working-directory: kih
         run: |
           & ./install.cmd *> (Join-Path $env:RUNNER_TEMP 'inst-ps.txt'); $rc = $LASTEXITCODE
@@ -995,7 +1004,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
       - name: Parse-check kih harness PowerShell scripts
-        shell: pwsh
+        shell: pwsh   # PowerShell: parses the ref's own .ps1 files
         working-directory: kih
         run: |
           $bad = 0; $checked = 0
@@ -1131,6 +1140,7 @@ jobs:
         run: |
           echo "HARNESS $(git log -1 --format='%h %cs')"
           echo "NODE $(node --version)"
+          # PowerShell: versions of the hosts the parity run compares the ref's .ps1 guards under.
           echo "PWSH $(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()' 2>/dev/null || echo none)"
           [ "$RUNNER_OS" = Windows ] && echo "WINPS $(powershell -NoProfile -Command '$PSVersionTable.PSVersion.ToString()')"
           for f in tools/wkjs/parity.js tools/wkjs/registry.json tools/wkjs/contract.js tools/wkjs/hub.js; do
@@ -1281,7 +1291,7 @@ jobs:
         with:
           sparse-checkout: |
             README.md
-            scripts/win-python-store-stub.ps1
+            scripts/win-python-store-stub.mjs
           sparse-checkout-cone-mode: false
       - name: Check out the harness ref under test
         if: matrix.py != 'live' && env.LEG_OFF != '1'
@@ -1309,8 +1319,8 @@ jobs:
           echo "package served: sha256 ${SHA:0:12}"
       - name: Store python stub first on PATH, real python hidden (py=stub)
         if: matrix.py == 'stub' && env.LEG_OFF != '1'
-        shell: powershell
-        run: '& scripts/win-python-store-stub.ps1'
+        shell: cmd   # not bash: Git Bash's own PATH folders would land in the job PATH the script writes
+        run: node scripts/win-python-store-stub.mjs
       - name: Fresh HOME, no node or npm on PATH, README line extracted
         if: env.LEG_OFF != '1'
         run: |
@@ -1343,7 +1353,7 @@ jobs:
           sh -c "$(cat "$RUNNER_TEMP/readme-line.txt")"; echo "INSTALL rc=$?"
       - name: Run the README line (Windows PowerShell 5.1)
         if: (runner.os == 'Windows') && env.LEG_OFF != '1'
-        shell: powershell
+        shell: powershell   # PowerShell: the documented `irm ... | iex` installer, as a Windows user runs it
         run: |
           $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and -not ((Test-Path (Join-Path $_ 'node.exe')) -or (Test-Path (Join-Path $_ 'npm.cmd'))) }) -join ';'
           if ((Get-Command node -ErrorAction SilentlyContinue) -or (Get-Command npm -ErrorAction SilentlyContinue)) { Write-Host 'node or npm still on PATH'; exit 1 }
@@ -1359,7 +1369,7 @@ jobs:
         if: always() && matrix.py == 'stub' && env.LEG_OFF != '1'
         run: |
           set +e
-          fresh="$(powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('PATH','Machine')+';'+[Environment]::GetEnvironmentVariable('PATH','User')")"
+          fresh="$(node scripts/win-python-store-stub.mjs --fresh-path | tr -d '\r')"
           np=""; IFS=:; for d in $(cygpath -p "$fresh"); do
             { [ -e "$d/node" ] || [ -e "$d/node.exe" ] || [ -e "$d/npm" ] || [ -e "$d/npm.cmd" ]; } && continue
             np="$np${np:+:}$d"; done; unset IFS
@@ -1512,6 +1522,7 @@ jobs:
           n=0; ok=0
           chk() { n=$((n+1)); if [ "$1" = 0 ]; then ok=$((ok+1)); echo "PASS $2"; else echo "FAIL $2 (rc=$1)"; fi; }
           if [ -f tools/Agent.routing-selftest.ps1 ]; then
+            # PowerShell: the ref's own .ps1 selftest.
             out=$(pwsh -NoProfile -File tools/Agent.routing-selftest.ps1 2>&1); rc=$?
             printf '%s\n' "$out" | grep -E '^(RESULT|FAIL)' | head -20 | sed 's/^/  [routing] /'
             chk $rc "Agent.routing-selftest.ps1 (pwsh)"

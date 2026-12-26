@@ -53,7 +53,8 @@ on:
       - '.github/scripts/version-guard.sh'
       - '.github/scripts/kih-match-release.sh'
       - '.github/scripts/release-upload.sh'
-      - '.github/scripts/win-gui-qa.ps1'
+      - '.github/scripts/win-gui-qa.mjs'
+      - '.github/scripts/pe-version.mjs'
       - 'install.sh'
       - 'csharp/src/WKAppBot.Launcher/**'
 
@@ -178,47 +179,47 @@ jobs:
           CORE_CLONE: tree
         run: bash .github/scripts/clone-core.sh
       - name: Build wkappbot-core.exe
-        shell: pwsh
+        shell: bash
         env:
           WKAPPBOT_PATCH: ${{ needs.resolve.outputs.patch }}
         run: |
-          dotnet publish core/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj --configuration Release `
+          dotnet publish core/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj --configuration Release \
             -p:WKAppBotPatch=${{ needs.resolve.outputs.patch }} --verbosity minimal -p:PublishSingleFile=true -p:SkipDeployCore=true -o core-publish
-          if (!(Test-Path core-publish/wkappbot-core.exe)) { throw 'wkappbot-core.exe missing after publish' }
+          [ -f core-publish/wkappbot-core.exe ] || { echo 'wkappbot-core.exe missing after publish'; exit 1; }
       - name: Build wkappbot.exe (launcher)
-        shell: pwsh
+        shell: bash
         run: |
           # SAME SOURCE, SAME BYTES, as wksh.exe below: exact SDK, fixed version stamp, /Brepro. Needs core 27eaec7c or newer:
           # that launcher takes the installed version from wkappbot-core.exe (an older one would report an update forever).
-          '{"sdk":{"version":"8.0.428","rollForward":"disable"}}' | Set-Content global.json
-          '<Project><ItemGroup><LinkerArg Include="/Brepro" /></ItemGroup></Project>' | Set-Content "$env:RUNNER_TEMP/brepro.targets"
+          echo '{"sdk":{"version":"8.0.428","rollForward":"disable"}}' > global.json
+          echo '<Project><ItemGroup><LinkerArg Include="/Brepro" /></ItemGroup></Project>' > "$RUNNER_TEMP/brepro.targets"
           # 2026-12-18: the CORE's launcher source (cloned above into core/), not this repo's own diverged csharp/src/WKAppBot.Launcher tree: it carries the git lane, raw frames and the 4.4 MB build
-          dotnet publish core/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release `
-            -p:WKAppBotPatch=0 -p:EnableSourceControlManagerQueries=false "-p:CustomAfterMicrosoftCommonTargets=$env:RUNNER_TEMP/brepro.targets" `
+          dotnet publish core/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release \
+            -p:WKAppBotPatch=0 -p:EnableSourceControlManagerQueries=false "-p:CustomAfterMicrosoftCommonTargets=$RUNNER_TEMP/brepro.targets" \
             -p:SkipDeployLauncher=true -o launcher-publish
-          if (!(Test-Path launcher-publish/wkappbot.exe)) { throw 'wkappbot.exe missing after publish' }
-          Write-Host "wkappbot.exe sha256=$((Get-FileHash launcher-publish/wkappbot.exe).Hash.ToLower()) sdk=$(dotnet --version)"
+          [ -f launcher-publish/wkappbot.exe ] || { echo 'wkappbot.exe missing after publish'; exit 1; }
+          echo "wkappbot.exe sha256=$(sha256sum launcher-publish/wkappbot.exe | cut -d' ' -f1) sdk=$(dotnet --version | tr -d '\r')"
       - name: Build wksh.exe (the bash-compatible shell; the portable core under another name, precompiled for its start time)
-        shell: pwsh
+        shell: bash
         run: |
           # SAME SOURCE, SAME BYTES, release to release (an antivirus scanner remembers a file by its hash). So, for wksh.exe only:
           # an exact SDK, a fixed version stamp (7.minor.0, no commit hash: it moves with every core commit) and /Brepro (the
           # linker then writes no build time or random id). Always compiled from the current source. A runner image update can
           # still change the bytes (its linker). The release version is the release tag's and wkappbot-core.exe's.
-          '{"sdk":{"version":"8.0.428","rollForward":"disable"}}' | Set-Content global.json
-          '<Project><ItemGroup><LinkerArg Include="/Brepro" /></ItemGroup></Project>' | Set-Content "$env:RUNNER_TEMP/brepro.targets"
-          dotnet publish core/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj --configuration Release -r win-x64 --self-contained true `
-            -p:WKAppBotPatch=0 -p:EnableSourceControlManagerQueries=false "-p:CustomAfterMicrosoftCommonTargets=$env:RUNNER_TEMP/brepro.targets" `
+          echo '{"sdk":{"version":"8.0.428","rollForward":"disable"}}' > global.json
+          echo '<Project><ItemGroup><LinkerArg Include="/Brepro" /></ItemGroup></Project>' > "$RUNNER_TEMP/brepro.targets"
+          dotnet publish core/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj --configuration Release -r win-x64 --self-contained true \
+            -p:WKAppBotPatch=0 -p:EnableSourceControlManagerQueries=false "-p:CustomAfterMicrosoftCommonTargets=$RUNNER_TEMP/brepro.targets" \
             --verbosity minimal -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishReadyToRun=true -o wksh-publish
-          if (!(Test-Path wksh-publish/wkappbot.exe)) { throw 'the portable core is missing after publish' }
-          Write-Host "wksh.exe sha256=$((Get-FileHash wksh-publish/wkappbot.exe).Hash.ToLower()) sdk=$(dotnet --version)"
+          [ -f wksh-publish/wkappbot.exe ] || { echo 'the portable core is missing after publish'; exit 1; }
+          echo "wksh.exe sha256=$(sha256sum wksh-publish/wkappbot.exe | cut -d' ' -f1) sdk=$(dotnet --version | tr -d '\r')"
       - name: Stage
-        shell: pwsh
+        shell: bash
         run: |
-          New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item core-publish/wkappbot-core.exe, launcher-publish/wkappbot.exe out/
-          Copy-Item wksh-publish/wkappbot.exe out/wksh.exe
-          Get-ChildItem out | Format-Table Name, Length
+          mkdir -p out
+          cp core-publish/wkappbot-core.exe launcher-publish/wkappbot.exe out/
+          cp wksh-publish/wkappbot.exe out/wksh.exe
+          ls -l out
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
         with:
           name: bin-win-x64
@@ -378,10 +379,10 @@ jobs:
           name: bin-win-x64
           path: bin
       - name: Seed skills
-        shell: pwsh
+        shell: bash
         run: |
-          New-Item -ItemType Directory -Force bin/wkappbot.hq/skills/wkappbot-workflow | Out-Null
-          Copy-Item skills/wkappbot-workflow/on-load*.skill.json bin/wkappbot.hq/skills/wkappbot-workflow/
+          mkdir -p bin/wkappbot.hq/skills/wkappbot-workflow
+          cp skills/wkappbot-workflow/on-load*.skill.json bin/wkappbot.hq/skills/wkappbot-workflow/
       - name: REQUIRED one patch number (core --version ends in .${{ needs.resolve.outputs.patch }})
         shell: bash
         run: |
@@ -389,21 +390,8 @@ jobs:
           echo "$v" | grep -qE "v[0-9]+\.[0-9]+\.${{ needs.resolve.outputs.patch }}( |$)" \
             || { echo "::error::win-x64 core prints '$v', want patch ${{ needs.resolve.outputs.patch }}"; exit 1; }
       - name: REQUIRED core --version and skill read on-load (120 s budget each)
-        shell: pwsh
-        run: |
-          function Invoke-Budget([string[]]$cmdArgs, [string]$name) {
-            $p = Start-Process bin/wkappbot-core.exe -ArgumentList $cmdArgs -NoNewWindow -PassThru `
-              -RedirectStandardOutput "$name.out" -RedirectStandardError "$name.err"
-            if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "wkappbot-core $($cmdArgs -join ' ') hung > 120 s" }
-            $out = Get-Content "$name.out" -Raw
-            Write-Host "---- $name (rc=$($p.ExitCode))"; Write-Host $out; Get-Content "$name.err" | Write-Host
-            if ($p.ExitCode -ne 0) { throw "$name rc=$($p.ExitCode)" }
-            if (-not $out) { throw "$name printed nothing" }
-            return $out
-          }
-          Invoke-Budget @('--version') 'version' | Out-Null
-          $s = Invoke-Budget @('skill', 'read', 'on-load') 'skill-read'
-          if ($s -notmatch 'on-load') { throw 'skill read on-load did not print the skill' }
+        shell: cmd
+        run: node .github/scripts/win-gui-qa.mjs --core bin/wkappbot-core.exe --suite smoke
       - name: REQUIRED kih harness install + QA (installer wires the runner, then wk-harness-qa.sh)
         timeout-minutes: 25   # ~14 min on a healthy run; osx-arm64 once hung 46 min (2026-12-19) with no timeout(1) on macOS
         shell: bash
@@ -415,14 +403,12 @@ jobs:
           bash .github/scripts/kih-install.sh
           bash .github/scripts/kih-harness-qa.sh bin/wkappbot-core.exe
       - name: REQUIRED file + skill series (file write/read/edit/new folder, skill read/search/list)
-        shell: pwsh
-        run: pwsh -NoProfile -File .github/scripts/win-gui-qa.ps1 -Core bin/wkappbot-core.exe -Skills skills -Suite required
+        shell: cmd
+        run: node .github/scripts/win-gui-qa.mjs --core bin/wkappbot-core.exe --skills skills --suite required
       - name: ADVISORY live GUI QA (windows, a11y read, exec lifetime, cdp open, license, skill edit fork)
-        shell: pwsh
+        shell: cmd
         continue-on-error: true
-        run: |
-          pwsh -NoProfile -File .github/scripts/win-gui-qa.ps1 -Core bin/wkappbot-core.exe -Skills skills
-          if ($LASTEXITCODE -ne 0) { Write-Host "::warning::advisory GUI QA had failures (non-blocking) -- see the FAIL lines above"; exit 1 }
+        run: node .github/scripts/win-gui-qa.mjs --core bin/wkappbot-core.exe --skills skills
       - name: ADVISORY core wktest-smoke with WKTEST_GUI=1
         shell: bash
         continue-on-error: true
@@ -441,11 +427,8 @@ jobs:
           got="$(bin/wksh.exe -c 'n=0; for w in a b c; do n=$((n+1)); done; printf "%s\n" "$n $(echo hi | tr a-z A-Z)" | cat; exit 7')" && rc=0 || rc=$?
           echo "wksh: $got rc=$rc"; [ "$got" = "3 HI" ] && [ "$rc" = 7 ] || { echo "::error::wksh printed '$got' rc $rc, want '3 HI' rc 7"; exit 1; }
       - name: Launcher present and versioned
-        shell: pwsh
-        run: |
-          $v = (Get-Item bin/wkappbot.exe).VersionInfo
-          Write-Host "wkappbot.exe FileVersion=$($v.FileVersion) ProductVersion=$($v.ProductVersion)"
-          if (-not $v.FileVersion) { throw 'wkappbot.exe has no file version' }
+        shell: bash
+        run: node .github/scripts/pe-version.mjs bin/wkappbot.exe
       - name: REQUIRED eye tick brings the AppBot eye up (also when only wkappbot-core.new.exe is on disk)
         # Owner 2026-12-15: "check in QA that the AppBot eye comes up from the eye tick command line", and from the work PC:
         # "with only the new exe the eye does not come up -- fill it, even by a copy". Through the launcher, as a user runs it.

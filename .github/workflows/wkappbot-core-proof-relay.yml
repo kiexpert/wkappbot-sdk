@@ -109,17 +109,18 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
       - name: Build main and the picked core (single-file publish; output to files, one line each)
-        shell: pwsh
+        shell: bash
         run: |
-          foreach ($t in @(@('base','out/base'), @('head','out/head'))) {
-            dotnet publish "$($t[0])/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" -c Release -r win-x64 -p:SkipLauncherPublish=true -p:SkipDeployCore=true -o $t[1] *> "build-$($t[0]).log"
-            $rc = $LASTEXITCODE
-            $errs = @(Select-String -Path "build-$($t[0]).log" -Pattern ' error ' -SimpleMatch).Count
-            Write-Host ("BUILD {0}: {1} (errors={2})" -f $t[0].ToUpper(), $(if ($rc -eq 0) { 'PASS' } else { 'FAIL' }), $errs)
-            if ($rc -ne 0) { exit 1 }
-          }
+          for t in base head; do
+            rc=0
+            dotnet publish "$t/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" -c Release -r win-x64 -p:SkipLauncherPublish=true -p:SkipDeployCore=true -o "out/$t" > "build-$t.log" 2>&1 || rc=$?
+            errs=$(grep -aciF ' error ' "build-$t.log" || true)
+            verdict=PASS; [ "$rc" = 0 ] || verdict=FAIL
+            echo "BUILD ${t^^}: $verdict (errors=$errs)"
+            [ "$rc" = 0 ] || exit 1
+          done
       - name: Size and cold start, main vs picked (same script as pr-core-qa; summary lines only)
-        shell: pwsh
+        shell: pwsh   # PowerShell: runs the checked-out ref's own .ps1 check when it has no .py
         run: |
           # The QA script runs in its own pwsh so $LASTEXITCODE is THE SCRIPT's exit code: a script that ends normally never resets
           # it, so after an in-process run a stale non-zero code from an inner native call failed a green QA (warm pool 8/8, then exit 1).
@@ -131,7 +132,7 @@ jobs:
           $o | Where-Object { "$_" -match '^(PASS|FAIL|== |\||size|cold|main|head|base|bytes)' } | ForEach-Object { Write-Host $_ }
           if ($rc -ne 0) { Write-Host "script exit code $rc"; exit 1 }
       - name: Hot-swap QA cases 3-5 (eye logs filtered, pass/fail lines only)
-        shell: pwsh
+        shell: pwsh   # PowerShell: runs the checked-out ref's own .ps1 check when it has no .py
         run: |
           $headDir = (Resolve-Path out/head).Path; $otherCore = (Resolve-Path out/base/wkappbot-core.exe).Path
           $s = './head/.github/scripts/eye-hotswap-qa'
@@ -142,7 +143,7 @@ jobs:
           if ($rc -ne 0) { Write-Host "script exit code $rc"; exit 1 }
       - name: Warm core pool QA (E3; runs only when the checked-out ref has the script)
         if: ${{ !cancelled() && hashFiles('head/.github/scripts/warm-pool-qa.ps1', 'head/.github/scripts/warm-pool-qa.py') != '' }}
-        shell: pwsh
+        shell: pwsh   # PowerShell: runs the checked-out ref's own .ps1 check when it has no .py
         run: |
           $headDir = (Resolve-Path out/head).Path; $otherCore = (Resolve-Path out/base/wkappbot-core.exe).Path
           $s = './head/.github/scripts/warm-pool-qa'
@@ -153,7 +154,7 @@ jobs:
           if ($rc -ne 0) { Write-Host "script exit code $rc"; exit 1 }
       - name: In-process rg / git vs native (E4; runs only when the checked-out ref has the script)
         if: ${{ !cancelled() && hashFiles('head/.github/scripts/inproc-bench.ps1', 'head/.github/scripts/inproc-bench.py') != '' }}
-        shell: pwsh
+        shell: pwsh   # PowerShell: runs the checked-out ref's own .ps1 check when it has no .py
         run: |
           choco install ripgrep -y --no-progress *> $null
           $core = (Resolve-Path out/head/wkappbot-core.exe).Path; $repo = (Resolve-Path head).Path
@@ -163,14 +164,14 @@ jobs:
             Where-Object { "$_" -match '^(\||runs per cell)' } | ForEach-Object { Write-Host $_ }
       - name: Build the picked ref's launcher, once (launcher timing and the Eye suites use it; output to a file)
         if: ${{ !cancelled() && (hashFiles('head/.github/scripts/launcher-timing.ps1', 'head/.github/scripts/launcher-timing.py') != '' || hashFiles('head/csharp/tests/eye-*/run.py') != '') }}
-        shell: pwsh
+        shell: bash
         run: |
-          dotnet publish head/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj -c Release -p:SkipDeployLauncher=true -o out/launcher-head *> build-launcher-head.log
-          if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD launcher: FAIL'; exit 1 }
-          Write-Host 'BUILD launcher: PASS'
+          dotnet publish head/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj -c Release -p:SkipDeployLauncher=true -o out/launcher-head > build-launcher-head.log 2>&1 \
+            || { echo 'BUILD launcher: FAIL'; exit 1; }
+          echo 'BUILD launcher: PASS'
       - name: Launcher timing, eye warm / cold / absent (the picked ref's launcher beside the picked core)
         if: ${{ !cancelled() && hashFiles('head/.github/scripts/launcher-timing.ps1', 'head/.github/scripts/launcher-timing.py') != '' }}
-        shell: pwsh
+        shell: pwsh   # PowerShell: runs the checked-out ref's own .ps1 check when it has no .py
         run: |
           # a folder of its own, so the launcher does not land beside the core that the later steps run
           $stage = 'out/timing-stage'; New-Item -ItemType Directory -Force $stage | Out-Null
@@ -186,17 +187,18 @@ jobs:
           if ($rc -ne 0) { Write-Host "script exit code $rc"; exit 1 }
       - name: CJK font for Edge (Korean glyphs must not be tofu)
         if: ${{ !cancelled() }}
-        shell: pwsh
+        shell: bash
         run: |
-          $u = 'https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/Korean/NotoSansCJKkr-Regular.otf'
-          Invoke-WebRequest $u -OutFile NotoSansCJKkr-Regular.otf
-          $dest = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'; New-Item -ItemType Directory -Force $dest | Out-Null
-          Copy-Item NotoSansCJKkr-Regular.otf $dest -Force
-          New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts' -Name 'Noto Sans CJK KR (OpenType)' -Value (Join-Path $dest 'NotoSansCJKkr-Regular.otf') -PropertyType String -Force | Out-Null
-          Write-Host 'FONT: Noto Sans CJK KR installed for the current user'
+          curl -fsSL --retry 3 -o NotoSansCJKkr-Regular.otf https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/Korean/NotoSansCJKkr-Regular.otf
+          dest="$(cygpath -u "$LOCALAPPDATA")/Microsoft/Windows/Fonts"; mkdir -p "$dest"
+          cp -f NotoSansCJKkr-Regular.otf "$dest/"
+          # MSYS_NO_PATHCONV: keeps Git Bash from rewriting reg.exe's /v /t /d /f switches into file paths
+          MSYS_NO_PATHCONV=1 reg add 'HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts' /v 'Noto Sans CJK KR (OpenType)' \
+            /t REG_SZ /d "$(cygpath -w "$dest/NotoSansCJKkr-Regular.otf")" /f > /dev/null
+          echo 'FONT: Noto Sans CJK KR installed for the current user'
       - name: a11y inspect html on the real WinForms form (keep/budget/labels/computed style/font size, side-by-side png)
         if: ${{ !cancelled() }}
-        shell: pwsh
+        shell: pwsh   # PowerShell: runs the checked-out ref's own .ps1 check when it has no .py
         run: |
           $coreExe = (Resolve-Path out/head/wkappbot-core.exe).Path
           $s = './head/.github/scripts/a11y-inspect-html-qa'
@@ -207,11 +209,13 @@ jobs:
           if ($rc -ne 0) { Write-Host "script exit code $rc"; exit 1 }
       - name: phone selftest (fake phone MCP, WPF render)
         if: ${{ !cancelled() }}
-        shell: pwsh
+        shell: node {0}
         run: |
-          $o = & (Resolve-Path out/head/wkappbot-core.exe).Path phone selftest --out phone-selftest 2>&1 | Out-String
-          ($o -split "`n") | Where-Object { $_ -match '^(PASS|FAIL|PHONE)' } | ForEach-Object { Write-Host $_.TrimEnd() }
-          if ($LASTEXITCODE -ne 0 -or $o -notmatch 'PHONE SELFTEST (\d+)/\1') { exit 1 }
+          const cp = require('child_process'), path = require('path');
+          const r = cp.spawnSync(path.resolve('out/head/wkappbot-core.exe'), ['phone', 'selftest', '--out', 'phone-selftest'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+          const o = `${r.stdout || ''}${r.stderr || ''}`;
+          for (const l of o.split('\n')) if (/^(PASS|FAIL|PHONE)/i.test(l)) console.log(l.trimEnd());
+          process.exitCode = r.status === 0 && /PHONE SELFTEST (\d+)\/\1(?!\d)/i.test(o) ? 0 : 1;
       - name: Upload sanitized artifacts only (test-form pages and rendered pngs)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
@@ -225,7 +229,7 @@ jobs:
           if-no-files-found: warn
       - name: wksh suite against Git Bash (runs only when the checked-out ref has it; case names and the summary only)
         if: ${{ !cancelled() && hashFiles('head/csharp/tests/wksh-win/run.ps1', 'head/csharp/tests/wksh-win/run.py') != '' }}
-        shell: pwsh
+        shell: pwsh   # PowerShell: runs the checked-out ref's own .ps1 check when it has no .py
         timeout-minutes: 25
         run: |
           # the suite starts its own Eye and refuses to run beside one: stop what earlier steps left behind
@@ -265,56 +269,71 @@ jobs:
           exit 0
       - name: every Eye suite of the ref with a run.py (runs only when the checked-out ref has one; row names and results only)
         if: ${{ !cancelled() && hashFiles('head/csharp/tests/eye-*/run.py') != '' }}
-        shell: pwsh
+        shell: node {0}
         timeout-minutes: 60
         run: |
-          # the picked core with the launcher built from the same ref beside it, in a folder of its own
-          $stage = 'out/eye-stage'; New-Item -ItemType Directory -Force $stage | Out-Null
-          Copy-Item out/head/* $stage -Recurse -Force
-          Copy-Item out/launcher-head/wkappbot.exe $stage -Force
-          if (-not (Test-Path "$stage/wkappbot.exe")) { Write-Host 'FAIL no launcher was built'; exit 1 }
-          $ran = 0; $failed = 0; $skipped = 0
-          foreach ($dir in @(Get-ChildItem head/csharp/tests -Directory -Filter 'eye-*' | Sort-Object Name)) {
-            $script = Join-Path $dir.FullName 'run.py'
-            if (-not (Test-Path $script)) { continue }
-            $ran++; $name = $dir.Name
-            if ($name -cnotmatch '^[A-Za-z0-9_-]+$') { Write-Host 'SUITE (name not printable): FAIL, not run'; $failed++; continue }
-            # an Eye left by an earlier step or suite would answer instead of this suite's own (ephemeral runner)
-            foreach ($round in 1..5) {
-              $left = @(Get-Process -Name 'wkappbot*', 'wksh' -ErrorAction SilentlyContinue)
-              if (-not $left) { break }
-              $left | Stop-Process -Force -ErrorAction SilentlyContinue
-              Start-Sleep -Seconds 2
+          const fs = require('fs'), path = require('path'), cp = require('child_process');
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          // an Eye left by an earlier step or suite would answer instead of this suite's own (ephemeral runner)
+          async function stopLeftovers() {
+            for (let round = 0; round < 5; round++) {
+              const t = cp.spawnSync('tasklist', ['/FO', 'CSV', '/NH'], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+              if (t.status !== 0) throw new Error('tasklist failed');
+              const left = t.stdout.split('\n').map((l) => /^"((?:wkappbot[^"]*|wksh)\.exe)","(\d+)"/i.exec(l)).filter(Boolean);
+              if (!left.length) return;
+              for (const m of left) cp.spawnSync('taskkill', ['/F', '/PID', m[2]], { stdio: 'ignore' });
+              await sleep(2000);
             }
-            $log = Join-Path $env:RUNNER_TEMP "eye-suite-$name.log"
-            $p = Start-Process python -ArgumentList $script, $stage -PassThru -NoNewWindow -RedirectStandardOutput $log -RedirectStandardError "$log.err"
-            $null = $p.Handle
-            # each suite has its own 8 minutes
-            if ($p.WaitForExit(480000)) { $code = "$($p.ExitCode)" } else { $p.Kill($true); $p.WaitForExit(); $code = 'timeout' }
-            $ok = 0; $bad = 0; $result = ''
-            $lines = @(Get-Content $log, "$log.err" -ErrorAction SilentlyContinue)
-            foreach ($line in $lines) {
-              if ($line -cmatch '^RESULT \d+/\d+$') { $result = $line; continue }
-              if ($line -cmatch '^(ok  |FAIL) (.+?)(  |$)') {
-                if ($Matches[1] -ceq 'FAIL') { $bad++; $mark = 'FAIL' } else { $ok++; $mark = 'ok  ' }
-                $row = $Matches[2].Trim()
-                Write-Host "  $mark $($row.Substring(0, [Math]::Min(30, $row.Length)))"
-              }
-            }
-            # every FAIL line counts, also one the row filter did not print; n/m means m - n rows failed
-            $fails = @($lines -cmatch '^FAIL ').Count
-            # a suite for another system says so: exit 0, no FAIL row, no RESULT line, a line that starts "skipped"
-            if ($code -eq '0' -and -not $fails -and -not $result -and @($lines -cmatch '^skipped').Count) {
-              $ran--; $skipped++; Write-Host "SUITE ${name}: skipped by itself"; continue
-            }
-            $full = $result -cmatch '^RESULT ([1-9]\d*)/\1$'
-            $verdict = 'PASS'
-            if (-not $full -or $fails -or $code -ne '0') { $verdict = 'FAIL'; $failed++ }
-            Write-Host "SUITE ${name}: $(if ($result) { $result } else { 'no RESULT line' }), rows ok $ok FAIL $fails, exit code ${code}: $verdict"
           }
-          Write-Host "eye suites: $ran run, $failed failed, $skipped skipped"
-          if ($failed -or -not ($ran + $skipped)) { exit 1 }
-          exit 0
+          (async () => {
+            // the picked core with the launcher built from the same ref beside it, in a folder of its own
+            const stage = 'out/eye-stage';
+            fs.cpSync('out/head', stage, { recursive: true, force: true });
+            fs.copyFileSync('out/launcher-head/wkappbot.exe', `${stage}/wkappbot.exe`);
+            let ran = 0, failed = 0, skipped = 0;
+            const dirs = fs.readdirSync('head/csharp/tests', { withFileTypes: true }).filter((d) => d.isDirectory() && /^eye-/i.test(d.name))
+              .map((d) => d.name).sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+            for (const name of dirs) {
+              const script = path.resolve('head/csharp/tests', name, 'run.py');
+              if (!fs.existsSync(script)) continue;
+              ran++;
+              if (!/^[A-Za-z0-9_-]+$/.test(name)) { console.log('SUITE (name not printable): FAIL, not run'); failed++; continue; }
+              await stopLeftovers();
+              const log = path.join(process.env.RUNNER_TEMP, `eye-suite-${name}.log`);
+              const out = fs.openSync(log, 'w'), err = fs.openSync(`${log}.err`, 'w');
+              const p = cp.spawn('python', [script, stage], { stdio: ['inherit', out, err] });
+              // each suite has its own 8 minutes
+              const code = await new Promise((done, fail) => {
+                const t = setTimeout(() => {
+                  cp.spawnSync('taskkill', ['/T', '/F', '/PID', String(p.pid)], { stdio: 'ignore' });
+                  p.kill(); p.unref(); done('timeout');
+                }, 480000);
+                p.on('error', fail);
+                p.on('exit', (c) => { clearTimeout(t); done(String(c ?? 'signal')); });
+              });
+              fs.closeSync(out); fs.closeSync(err);
+              let ok = 0, result = '';
+              const lines = [log, `${log}.err`].flatMap((f) => fs.readFileSync(f, 'utf8').split(/\r?\n/));
+              for (const line of lines) {
+                if (/^RESULT \d+\/\d+$/.test(line)) { result = line; continue; }
+                const m = /^(ok  |FAIL) (.+?)(  |$)/.exec(line);
+                if (!m) continue;
+                if (m[1] !== 'FAIL') ok++;
+                console.log(`  ${m[1] === 'FAIL' ? 'FAIL' : 'ok  '} ${m[2].trim().slice(0, 30)}`);
+              }
+              // every FAIL line counts, also one the row filter did not print; n/m means m - n rows failed
+              const fails = lines.filter((l) => /^FAIL /.test(l)).length;
+              // a suite for another system says so: exit 0, no FAIL row, no RESULT line, a line that starts "skipped"
+              if (code === '0' && !fails && !result && lines.some((l) => /^skipped/.test(l))) {
+                ran--; skipped++; console.log(`SUITE ${name}: skipped by itself`); continue;
+              }
+              let verdict = 'PASS';
+              if (!/^RESULT ([1-9]\d*)\/\1$/.test(result) || fails || code !== '0') { verdict = 'FAIL'; failed++; }
+              console.log(`SUITE ${name}: ${result || 'no RESULT line'}, rows ok ${ok} FAIL ${fails}, exit code ${code}: ${verdict}`);
+            }
+            console.log(`eye suites: ${ran} run, ${failed} failed, ${skipped} skipped`);
+            process.exit(failed || !(ran + skipped) ? 1 : 0);
+          })().catch((e) => { console.log(`FAIL eye suites runner (${e.code || e.message})`); process.exit(1); });
       - name: Eye start gate rows (runs only when the checked-out ref has them; row names and the result only)
         if: ${{ !cancelled() && hashFiles('head/csharp/tests/eye-start-gate/run.sh') != '' }}
         shell: bash
