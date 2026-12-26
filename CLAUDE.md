@@ -381,7 +381,7 @@ Execute in order when user sends `gg` or `gogo`. This is the project's recurring
 | Skill health | `wkappbot skill read repo-health-doctor` -- [LITE] steps each session, [FULL] before release |
 | **Public skill curation** | Before each release: select non-confidential skills from all apps ??register under `wkappbot-sdk` with `audience:user` or `audience:developer` via `wkappbot skill contribute`. Criteria: useful to global SDK users, no business secrets, no internal-ops content. Maintain `sdk-public-skill-index` as the canonical list. |
 | MD self-healing | `wkappbot skill read claude-md-guide` -- apply situation A-H as they arise |
-| SDK user skill distribution | `setup.ps1` auto-install `wkappbot-workflow` skills on first run (suggest filed: 2026-05-08) |
+| SDK user skill distribution | the npm package (`npm i -g wkappbot-code`) installs the core with its skills; a source checkout gets them from `build.cmd` |
 | Session recovery | `wkappbot session list --claude --cwd` after compaction |
 | Release prep | CHANGELOG + VERSIONING + CLAUDE.md header + gh issue comment on launch checklist |
 | **CDP anomaly response** | Red flags: off-screen TGT-POS (x<-100), LAT=DEAD, DUP tabs >3, MEM>2GB/session, >4 Chrome same CWD. **DIRECT FIX via wktool -- NO suggest filing for Chrome position/cookie bugs.** Fix: wkcdp auto-moves off-screen Chrome, wkask aborts if caller off-screen. |
