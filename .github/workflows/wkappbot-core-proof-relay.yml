@@ -71,6 +71,8 @@ jobs:
     concurrency:
       group: relay-windows-${{ needs.pick.outputs.sha }}
       cancel-in-progress: true
+    env:
+      PYTHONUTF8: '1'   # the ported checks print the same non-ASCII text the .ps1 ones did
     steps:
       - name: Check out the private core at the picked sha
         shell: bash
@@ -121,7 +123,10 @@ jobs:
         run: |
           # The QA script runs in its own pwsh so $LASTEXITCODE is THE SCRIPT's exit code: a script that ends normally never resets
           # it, so after an in-process run a stale non-zero code from an inner native call failed a green QA (warm pool 8/8, then exit 1).
-          $o = & pwsh -NoProfile -File ./head/.github/scripts/core-size-coldstart.ps1 -BaseDir out/base -HeadDir out/head 2>&1
+          # A check the ref has ported to Python runs that; else its .ps1. Neither there = this step fails.
+          $s = './head/.github/scripts/core-size-coldstart'
+          if (Test-Path "$s.py") { Write-Host 'RUN core-size-coldstart.py'; $o = & python "$s.py" -BaseDir out/base -HeadDir out/head 2>&1 }
+          else { $o = & pwsh -NoProfile -File "$s.ps1" -BaseDir out/base -HeadDir out/head 2>&1 }
           $rc = $LASTEXITCODE
           $o | Where-Object { "$_" -match '^(PASS|FAIL|== |\||size|cold|main|head|base|bytes)' } | ForEach-Object { Write-Host $_ }
           if ($rc -ne 0) { Write-Host "script exit code $rc"; exit 1 }
@@ -129,35 +134,42 @@ jobs:
         shell: pwsh
         run: |
           $headDir = (Resolve-Path out/head).Path; $otherCore = (Resolve-Path out/base/wkappbot-core.exe).Path
-          $o = & pwsh -NoProfile -File ./head/.github/scripts/eye-hotswap-qa.ps1 -HeadDir $headDir -OtherCore $otherCore 2>&1
+          $s = './head/.github/scripts/eye-hotswap-qa'
+          if (Test-Path "$s.py") { Write-Host 'RUN eye-hotswap-qa.py'; $o = & python "$s.py" --head-dir $headDir --other-core $otherCore 2>&1 }
+          else { $o = & pwsh -NoProfile -File "$s.ps1" -HeadDir $headDir -OtherCore $otherCore 2>&1 }
           $rc = $LASTEXITCODE
           $o | Where-Object { "$_" -match '^(PASS|FAIL|== )' } | ForEach-Object { Write-Host $_ }
           if ($rc -ne 0) { Write-Host "script exit code $rc"; exit 1 }
       - name: Warm core pool QA (E3; runs only when the checked-out ref has the script)
-        if: ${{ !cancelled() && hashFiles('head/.github/scripts/warm-pool-qa.ps1') != '' }}
+        if: ${{ !cancelled() && hashFiles('head/.github/scripts/warm-pool-qa.ps1', 'head/.github/scripts/warm-pool-qa.py') != '' }}
         shell: pwsh
         run: |
           $headDir = (Resolve-Path out/head).Path; $otherCore = (Resolve-Path out/base/wkappbot-core.exe).Path
-          $o = & pwsh -NoProfile -File ./head/.github/scripts/warm-pool-qa.ps1 -HeadDir $headDir -OtherCore $otherCore 2>&1
+          $s = './head/.github/scripts/warm-pool-qa'
+          if (Test-Path "$s.py") { Write-Host 'RUN warm-pool-qa.py'; $o = & python "$s.py" --head-dir $headDir --other-core $otherCore 2>&1 }
+          else { $o = & pwsh -NoProfile -File "$s.ps1" -HeadDir $headDir -OtherCore $otherCore 2>&1 }
           $rc = $LASTEXITCODE
           $o | Where-Object { "$_" -match '^(PASS|FAIL|WARM POOL|TIMING|hand-off)' } | ForEach-Object { Write-Host $_ }
           if ($rc -ne 0) { Write-Host "script exit code $rc"; exit 1 }
       - name: In-process rg / git vs native (E4; runs only when the checked-out ref has the script)
-        if: ${{ !cancelled() && hashFiles('head/.github/scripts/inproc-bench.ps1') != '' }}
+        if: ${{ !cancelled() && hashFiles('head/.github/scripts/inproc-bench.ps1', 'head/.github/scripts/inproc-bench.py') != '' }}
         shell: pwsh
         run: |
           choco install ripgrep -y --no-progress *> $null
-          ./head/.github/scripts/inproc-bench.ps1 -Core (Resolve-Path out/head/wkappbot-core.exe).Path -Repo (Resolve-Path head).Path -Runs 20 *>&1 |
+          $core = (Resolve-Path out/head/wkappbot-core.exe).Path; $repo = (Resolve-Path head).Path
+          $s = './head/.github/scripts/inproc-bench'
+          if (Test-Path "$s.py") { Write-Host 'RUN inproc-bench.py' }
+          & { if (Test-Path "$s.py") { python "$s.py" --core $core --repo $repo --runs 20 } else { & "$s.ps1" -Core $core -Repo $repo -Runs 20 } } *>&1 |
             Where-Object { "$_" -match '^(\||runs per cell)' } | ForEach-Object { Write-Host $_ }
       - name: Build the picked ref's launcher, once (launcher timing and the Eye suites use it; output to a file)
-        if: ${{ !cancelled() && (hashFiles('head/.github/scripts/launcher-timing.ps1') != '' || hashFiles('head/csharp/tests/eye-*/run.py') != '') }}
+        if: ${{ !cancelled() && (hashFiles('head/.github/scripts/launcher-timing.ps1', 'head/.github/scripts/launcher-timing.py') != '' || hashFiles('head/csharp/tests/eye-*/run.py') != '') }}
         shell: pwsh
         run: |
           dotnet publish head/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj -c Release -p:SkipDeployLauncher=true -o out/launcher-head *> build-launcher-head.log
           if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD launcher: FAIL'; exit 1 }
           Write-Host 'BUILD launcher: PASS'
       - name: Launcher timing, eye warm / cold / absent (the picked ref's launcher beside the picked core)
-        if: ${{ !cancelled() && hashFiles('head/.github/scripts/launcher-timing.ps1') != '' }}
+        if: ${{ !cancelled() && hashFiles('head/.github/scripts/launcher-timing.ps1', 'head/.github/scripts/launcher-timing.py') != '' }}
         shell: pwsh
         run: |
           # a folder of its own, so the launcher does not land beside the core that the later steps run
@@ -166,7 +178,9 @@ jobs:
           Copy-Item out/launcher-head/wkappbot.exe $stage -Force
           if (-not (Test-Path "$stage/wkappbot.exe")) { Write-Host 'FAIL no launcher was built'; exit 1 }
           $launcher = (Resolve-Path "$stage/wkappbot.exe").Path; $coreExe = (Resolve-Path "$stage/wkappbot-core.exe").Path
-          $o = & pwsh -NoProfile -File ./head/.github/scripts/launcher-timing.ps1 -Launcher $launcher -Core $coreExe -Runs 10 -Label after 2>&1
+          $s = './head/.github/scripts/launcher-timing'
+          if (Test-Path "$s.py") { Write-Host 'RUN launcher-timing.py'; $o = & python "$s.py" --launcher $launcher --core $coreExe --runs 10 --label after 2>&1 }
+          else { $o = & pwsh -NoProfile -File "$s.ps1" -Launcher $launcher -Core $coreExe -Runs 10 -Label after 2>&1 }
           $rc = $LASTEXITCODE
           $o | Where-Object { "$_" -match '^(PASS|FAIL|RESULT|TIMING|\||==|eye|launcher|label)' } | ForEach-Object { Write-Host $_ }
           if ($rc -ne 0) { Write-Host "script exit code $rc"; exit 1 }
@@ -185,7 +199,9 @@ jobs:
         shell: pwsh
         run: |
           $coreExe = (Resolve-Path out/head/wkappbot-core.exe).Path
-          $o = & pwsh -NoProfile -File ./head/.github/scripts/a11y-inspect-html-qa.ps1 -Core $coreExe -Out html-qa 2>&1
+          $s = './head/.github/scripts/a11y-inspect-html-qa'
+          if (Test-Path "$s.py") { Write-Host 'RUN a11y-inspect-html-qa.py'; $o = & python "$s.py" --core $coreExe --out html-qa 2>&1 }
+          else { $o = & pwsh -NoProfile -File "$s.ps1" -Core $coreExe -Out html-qa 2>&1 }
           $rc = $LASTEXITCODE
           $o | Where-Object { "$_" -match '^(PASS|FAIL|== |bytes:|label 7 computed style)' } | ForEach-Object { Write-Host $_ }
           if ($rc -ne 0) { Write-Host "script exit code $rc"; exit 1 }
@@ -208,7 +224,7 @@ jobs:
             phone-selftest/*.html
           if-no-files-found: warn
       - name: wksh suite against Git Bash (runs only when the checked-out ref has it; case names and the summary only)
-        if: ${{ !cancelled() && hashFiles('head/csharp/tests/wksh-win/run.ps1') != '' }}
+        if: ${{ !cancelled() && hashFiles('head/csharp/tests/wksh-win/run.ps1', 'head/csharp/tests/wksh-win/run.py') != '' }}
         shell: pwsh
         timeout-minutes: 25
         run: |
@@ -221,7 +237,10 @@ jobs:
           }
           $log = Join-Path $env:RUNNER_TEMP 'wksh-win.log'
           # output goes to files, not pipes: a process the suite leaves behind cannot hold this step open
-          $p = Start-Process pwsh -ArgumentList '-NoProfile', '-File', 'head/csharp/tests/wksh-win/run.ps1' -PassThru -NoNewWindow -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+          $suite = 'head/csharp/tests/wksh-win/run'
+          if (Test-Path "$suite.py") { Write-Host 'RUN wksh-win/run.py'; $exe = 'python'; $argl = @("$suite.py") }
+          else { $exe = 'pwsh'; $argl = @('-NoProfile', '-File', "$suite.ps1") }
+          $p = Start-Process $exe -ArgumentList $argl -PassThru -NoNewWindow -RedirectStandardOutput $log -RedirectStandardError "$log.err"
           $null = $p.Handle
           $p.WaitForExit()
           # Public log: only PASS / FAIL, the 30-wide case name and the final count. Build output and the protocol
