@@ -18,6 +18,10 @@
 # so no root is ever "wild" for skills.
 set -euo pipefail
 
+# npm postinstall runs this with nobody to answer: a git call that wants credentials must fail, not wait
+# (terminal prompt and Git Credential Manager window). Stored credentials keep working.
+export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
+
 REPO_ROOT="${1:-}"
 [ -n "$REPO_ROOT" ] || REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="$REPO_ROOT/bin"
