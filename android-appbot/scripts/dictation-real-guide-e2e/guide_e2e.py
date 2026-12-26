@@ -39,6 +39,20 @@ def rowtext(nodes):
  return [phrases(list(n.iter("node"))) for n in tagged(nodes,"dictation_sentence_row")]
 def active(nodes):
  return tagged(nodes,"appbot_guide_tab") and tagged(nodes,"home_dictation_card") and "받아쓰는 중 · 자동 음향 분석" in phrases(nodes)
+def returned_guide(nodes):
+ # Only AFTER exact initial ACTIVE and real noncompact route verification.
+ # r1469's owner feed may change its status event to queue lag while its
+ # capture-backed live slot remains visible. Do not equate lag with Stop.
+ cards=tagged(nodes,"home_dictation_card")
+ if len(cards)!=1 or not tagged(nodes,"appbot_guide_tab"):return False
+ card=list(cards[0].iter("node"))
+ live=tagged(card,"local_dictation_live_progress") or tagged(card,"local_dictation_live_preview")
+ status=phrases(tagged(card,"dictation_status_event"))
+ # No stopped/revoked/error condition is admitted, and the visible control
+ # cannot be the start/restart prompt or the expanded settings view.
+ if any(x in phrases(card) for x in ("자동 받아쓰기 켜기","받아쓰기 다시 시작","받아쓰기 중지")):return False
+ if "고급 설정 접기" in phrases(nodes):return False
+ return bool(live) and status in ("받아쓰는 중 · 자동 음향 분석","받아쓰기가 밀리고 있어요.")
 def dimensions(s):
  x=re.findall(r"(\d+)x(\d+)",adb(s,"shell","wm","size"))
  assert x
@@ -67,11 +81,19 @@ def inspect_route(s,out):
   scroll(s,True)
  if route is None:raise RuntimeError("Actual r1469 noncompact capture route not observed")
  tap(s,advanced_toggle(s))
+ consecutive=0
  for _ in range(18):
   time.sleep(.4);n,raw=dump(s)
-  if active(n):return route,n,raw
+  if returned_guide(n):
+   consecutive+=1
+   if consecutive>=2:
+    save(out,"00-normal-guide-return",raw,s)
+    print("Actual Guide returned; observed status: "+phrases(tagged(n,"dictation_status_event")),flush=True)
+    return route,n,raw
+   continue
+  consecutive=0
   scroll(s,False)
- raise RuntimeError("Could not return to normal Guide")
+ raise RuntimeError("Could not return to capture-backed normal Guide")
 def cer(expected,observed):
  def norm(x):return "".join(c.lower() for c in unicodedata.normalize("NFC",x) if c.isalnum())
  a,b=norm(expected),norm(observed);prev=list(range(len(b)+1))
@@ -108,6 +130,7 @@ def main():
  for case,wanted,expected,required in cases:
   cmd=["python3",str(pathlib.Path(__file__).with_name("inject_public_mic.py")),"--serial",s,"--discovery",str(a.discovery),"--case",case]
   proc=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+  with (a.output.parent/"state.txt").open("a") as state:state.write("Virtual mic subprocess started: "+case+"\n")
   live_seen=False;preview_seen=False;progress_samples=0;caption_samples=0;preview_texts=[]
   try:
    while proc.poll() is None:
@@ -121,6 +144,7 @@ def main():
     time.sleep(.4)
    stdout,stderr=proc.communicate(timeout=10)
    assert proc.returncode==0,"Microphone injection failed"
+   with (a.output.parent/"state.txt").open("a") as state:state.write("Virtual mic stream completed: "+case+"\n")
   finally:
    if proc.poll() is None:proc.kill();proc.wait()
   new=[]

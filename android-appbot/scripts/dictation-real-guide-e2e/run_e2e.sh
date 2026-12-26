@@ -61,7 +61,7 @@ if [[ "$primary" != arm64-v8a ]]; then
 fi
 printf 'APK installed; awaiting normal consent/model/native worker\n' >> "$out/state.txt"
 python3 "$script_dir/normal_onboarding.py" --serial "$serial" --evidence "$out/onboarding" | tee "$out/onboarding.log"
-printf 'Actual Guide active; microphone injection in progress\n' >> "$out/state.txt"
+printf 'Actual Guide active; route and final capture readiness verification pending\n' >> "$out/state.txt"
 python3 "$script_dir/guide_e2e.py" --serial "$serial" --discovery "$discovery" --output "$out/guide" --apk-sha256 "$WK_TEST_APK_SHA" | tee "$out/guide.log"
 test -s "$out/guide/result.json"
 printf 'PASS: actual normal Guide + externally supplied PCM + native worker + archive\n' > "$out/state.txt"

@@ -67,7 +67,7 @@ jobs:
             sudo "$fw" -I INPUT 1 ! -i lo -p tcp --dport 8554 -j DROP
             sudo "$fw" -C INPUT ! -i lo -p tcp --dport 8554 -j DROP
           done
-          python -m unittest discover -s android-appbot/scripts/dictation-real-guide-e2e -p test_discovery.py
+          python -m unittest discover -s android-appbot/scripts/dictation-real-guide-e2e -p "test_*.py"
       - name: Real signed APK on disposable API34 AVD, with actual virtual mic
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
