@@ -1,5 +1,7 @@
 package kr.kivilab.appbot.ui
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import android.Manifest
 import android.content.Context
 import android.content.ContextWrapper
@@ -129,7 +131,38 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
             captureControl()
         }
         if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
+        if (DictationStreamEngine.packaged) DictationStreamDownloadRow()
     }
+}
+
+/** The live word model: one tap downloads it, with the percent shown here. Says so once the files are on the phone. */
+@Composable
+private fun DictationStreamDownloadRow() {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var present by remember { mutableStateOf(DictationModelDownload.streamingPresent(context)) }
+    var percent by remember { mutableStateOf<Int?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    if (present) {
+        Text("실시간 단어 모델 준비됨", style = MaterialTheme.typography.labelMedium)
+        return
+    }
+    val running = percent
+    if (running != null) {
+        Text("실시간 단어 모델 받는 중 $running%", style = MaterialTheme.typography.labelMedium)
+        return
+    }
+    TextButton(onClick = {
+        failed = false
+        percent = 0
+        scope.launch {
+            val ok = DictationModelDownload.prepareStreaming(context) { value -> percent = value }
+            present = ok
+            failed = !ok
+            percent = null
+        }
+    }) { Text("실시간 단어 모델 받기 (약 ${DictationCanaryModels.streamMegabytes}MB)") }
+    if (failed) Text("모델을 받지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.", style = MaterialTheme.typography.bodySmall)
 }
 
 

@@ -25,8 +25,9 @@ internal object DictationCanaryModels {
         OfflineWhisperSession.Model(60_246, "016bdf0965029263b7ad01b742366ee542ef0bef38261510e8176ff6f2e9e668") to
             URI(STREAM + "tokens.txt"),
     )
-    val downloadMegabytes: Long get() =
-        (asr.size + vad.size + (if (DictationStreamEngine.packaged) stream.sumOf { it.first.size } else 0L) + 999_999) / 1_000_000
+    val downloadMegabytes: Long get() = (asr.size + vad.size + 999_999) / 1_000_000
+    /** Only fetched when the owner taps the button ([DictationStreamDownloadRow]). */
+    val streamMegabytes: Long get() = (stream.sumOf { it.first.size } + 999_999) / 1_000_000
 
     suspend fun prepareInstalled(context: Context): Boolean = DictationModelDownload.prepare(context)
 }
