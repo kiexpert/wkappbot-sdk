@@ -1505,7 +1505,7 @@ jobs:
       - name: Launcher self-install selftest (result line only)
         if: env.LEG_OFF != '1'
         working-directory: kih
-        run: node tools/agent/selfinstall.selftest.js | grep -E "^RESULT"
+        run: node tools/agent/selfinstall.selftest.js | grep -E "^RESULT" && node tools/agent/executor.selftest.js | grep -E "^RESULT"
 
       - name: Agent routing selftest and Agent.cmd --help
         if: env.LEG_OFF != '1'
