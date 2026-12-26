@@ -465,6 +465,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/wksh-tools"
           ln -sf "$(brew --prefix)/bin/gtimeout" "$RUNNER_TEMP/wksh-tools/timeout"
           export PATH="$RUNNER_TEMP/wksh-tools:$(brew --prefix bash)/bin:$PATH"
+          echo "BASH $(bash -c 'echo $BASH_VERSION')"
+          echo "SIGNALS ignored on entry: $(bash -c trap | { grep -o 'SIG[A-Z0-9]*' || true; } | tr '\n' ' ')"
           major=$(bash -c 'echo "${BASH_VERSINFO[0]}"')
           if [ "$major" -lt 5 ] || ! timeout 5 true; then echo "FAIL wksh suite tools (bash major $major)"; exit 1; fi
           cp csharp/src/WKAppBot.CLI.Linux/publish/wkappbot "$RUNNER_TEMP/wksh-tools/wksh"
@@ -492,6 +494,8 @@ jobs:
           ln -sf "$(brew --prefix)/bin/gtimeout" "$tools/timeout"
           ln -sf "$(brew --prefix)/bin/gsed" "$tools/sed"
           export PATH="$tools:$(brew --prefix bash)/bin:$PATH"
+          echo "BASH $(bash -c 'echo $BASH_VERSION')"
+          echo "SIGNALS ignored on entry: $(bash -c trap | { grep -o 'SIG[A-Z0-9]*' || true; } | tr '\n' ' ')"
           major=$(bash -c 'echo "${BASH_VERSINFO[0]}"')
           if [ "$major" -lt 5 ] || ! timeout 5 true || ! sed --version >/dev/null 2>&1; then echo "FAIL wksh declare suite tools (bash major $major)"; exit 1; fi
           cp csharp/src/WKAppBot.CLI.Linux/publish/wkappbot "$tools/wksh"
@@ -521,6 +525,8 @@ jobs:
           tools="$RUNNER_TEMP/pipe-tools"; mkdir -p "$tools"
           ln -sf "$(brew --prefix)/bin/gtimeout" "$tools/timeout"
           export PATH="$tools:$(brew --prefix bash)/bin:$PATH"
+          echo "BASH $(bash -c 'echo $BASH_VERSION')"
+          echo "SIGNALS ignored on entry: $(bash -c trap | { grep -o 'SIG[A-Z0-9]*' || true; } | tr '\n' ' ')"
           major=$(bash -c 'echo "${BASH_VERSINFO[0]}"')
           if [ "$major" -lt 5 ] || ! timeout 5 true; then echo "FAIL wksh pipe suite tools (bash major $major)"; exit 1; fi
           cp csharp/src/WKAppBot.CLI.Linux/publish/wkappbot "$tools/wksh"
