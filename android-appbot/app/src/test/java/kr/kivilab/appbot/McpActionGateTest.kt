@@ -197,6 +197,61 @@ class McpActionGateTest {
         assertEquals(box(0, 0, 1000, 2000), OwnWindowPolicy.crop(windows, 7))
     }
 
+    /** The bare Guide page, reported as the screens report it, two quiet seconds ago. */
+    private fun guidePage(change: (OwnPage) -> Unit = {}): OwnPage {
+        now = 0
+        val page = OwnPage { now }
+        page.secure = { false }
+        page.report(OwnPage.RESUMED, true); page.report(OwnPage.SCREEN, "HOME"); page.report(OwnPage.GUIDE_TAB, true)
+        page.report(OwnPage.ADVANCED, false); page.report(OwnPage.CHAT_LINES, 0); page.report(OwnPage.CHAT_DRAFT, false)
+        change(page)
+        now = 2_000
+        return page
+    }
+
+    @Test fun guidePagePasses() {
+        assertNotNull(guidePage().capturable())
+        assertNotNull(guidePage { it.report(OwnPage.TRANSCRIPT_ROWS, 0) }.capturable())
+    }
+
+    @Test fun everyPageThatCanShowATokenCodeOrFreeTextIsRefused() {
+        val pages = mapOf<String, (OwnPage) -> Unit>(
+            "settings: pairing code and new token" to { p -> p.report(OwnPage.ADVANCED, true) },
+            "SDK and web tabs" to { p -> p.report(OwnPage.GUIDE_TAB, false) },
+            "sign-in code, consent and browser activities cover MainActivity" to { p -> p.report(OwnPage.RESUMED, false) },
+            "AI notifications" to { p -> p.report(OwnPage.SCREEN, "AI_NOTIFICATIONS") },
+            "dictation records" to { p -> p.report(OwnPage.SCREEN, "DICTATION_RECORDS") },
+            "chat lines" to { p -> p.report(OwnPage.CHAT_LINES, 1) },
+            "chat input" to { p -> p.report(OwnPage.CHAT_DRAFT, true) },
+            "transcripts on the Guide page" to { p -> p.report(OwnPage.TRANSCRIPT_ROWS, 2) },
+            "transcripts still loading" to { p -> p.report(OwnPage.TRANSCRIPT_ROWS, -1) },
+            "FLAG_SECURE" to { p -> p.secure = { true } },
+            "FLAG_SECURE unknown" to { p -> p.secure = { null } },
+        )
+        for ((name, change) in pages) assertNull(name, guidePage(change).capturable())
+    }
+
+    @Test fun unknownOrJustChangedPageIsRefused() {
+        now = 5_000
+        assertNull(OwnPage { now }.capturable())
+        assertNull(guidePage { it.report(OwnPage.SCREEN, "SOMETHING_NEW") }.capturable())
+        val partial = OwnPage { now }.apply { secure = { false }; report(OwnPage.RESUMED, true); report(OwnPage.SCREEN, "HOME") }
+        now = 9_000
+        assertNull(partial.capturable())
+        val page = guidePage()
+        val before = page.capturable()!!
+        page.report(OwnPage.ADVANCED, true); page.report(OwnPage.ADVANCED, false)
+        assertNull(page.capturable()) // pixels of the previous page may still be on screen
+        now += OwnPage.QUIET_MS
+        assertNotEquals(before, page.capturable())
+    }
+
+    @Test fun aDialogOrSecondAppBotScreenIsRefused() {
+        assertTrue(OwnWindowPolicy.onlyOwnScreen(listOf(app(), app(id = 8, pkg = "com.example.other"), bar(box(0, 0, 9, 9), pkg = own))))
+        assertFalse(OwnWindowPolicy.onlyOwnScreen(listOf(app(), app(id = 8, layer = 3))))
+        assertFalse(OwnWindowPolicy.onlyOwnScreen(listOf(app(pkg = "com.example.other"))))
+    }
+
     @Test fun ownWindowListKeepsNoOtherPackage() {
         fun w(pkg: Any, id: Int) = JSONObject().put("packageName", pkg).put("windowId", id)
         val inventory = JSONObject().put("windows", JSONArray().put(w(own, 7)).put(w("com.example.other", 8)).put(w(JSONObject.NULL, 9)))

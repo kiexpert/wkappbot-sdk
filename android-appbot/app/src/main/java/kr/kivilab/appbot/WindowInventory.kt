@@ -199,13 +199,15 @@ internal object OwnWindowRead {
     private fun cropNow(svc: AppBotA11yService, windowId: Int): Pair<Int, OwnWindowPolicy.Box>? {
         val target = svc.allWindows().firstOrNull { it.id == windowId } ?: return null
         val display = svc.displayOf(target)
-        val windows = svc.windowsOfDisplay(display).map { w ->
-            val bounds = Rect().also { w.getBoundsInScreen(it) }
-            val root = w.root?.takeIf { it.windowId == w.id }
-            OwnWindowPolicy.Win(w.id, root?.packageName?.toString(), w.type == AccessibilityWindowInfo.TYPE_APPLICATION, w.layer,
-                OwnWindowPolicy.Box(bounds.left, bounds.top, bounds.right, bounds.bottom))
-        }
-        return OwnWindowPolicy.crop(windows, windowId)?.let { display to it }
+        if (!OwnWindowPolicy.onlyOwnScreen(svc.allWindows().map(::facts))) return null
+        return OwnWindowPolicy.crop(svc.windowsOfDisplay(display).map(::facts), windowId)?.let { display to it }
+    }
+
+    private fun facts(w: AccessibilityWindowInfo): OwnWindowPolicy.Win {
+        val bounds = Rect().also { w.getBoundsInScreen(it) }
+        val root = w.root?.takeIf { it.windowId == w.id }
+        return OwnWindowPolicy.Win(w.id, root?.packageName?.toString(), w.type == AccessibilityWindowInfo.TYPE_APPLICATION, w.layer,
+            OwnWindowPolicy.Box(bounds.left, bounds.top, bounds.right, bounds.bottom))
     }
 
     private fun screenshot(windowId: Int?): JSONObject {
@@ -213,14 +215,16 @@ internal object OwnWindowRead {
         val svc = AppBotA11yService.instance ?: return fail("accessibility_unavailable", "The AppBot accessibility service is not running.")
         if (windowId == null) return refused()
         return try {
+            val page = OwnPage.current.capturable() ?: return fail("page_refused",
+                "Only AppBot's Guide page is captured, with advanced settings closed and no chat or transcript text, unchanged for a second.")
             val before = cropNow(svc, windowId) ?: return refused()
             val (display, box) = before
             val cap = A11yLlmTools.capture(svc, display, Rect(box.left, box.top, box.right, box.bottom))
             val bitmap = cap.bitmap ?: return fail("screenshot_failed", "No image.")
             // The image is released only if the phone still sees the same uncovered window after Android returned it.
-            if (cropNow(svc, windowId) != before) {
+            if (cropNow(svc, windowId) != before || OwnPage.current.capturable() != page) {
                 bitmap.recycle()
-                return fail("window_changed", "The window changed or was covered during the capture.")
+                return fail("window_changed", "The window or its page changed or was covered during the capture.")
             }
             A11yLlmTools.image(bitmap, MAX_EDGE, JSONObject().put("ok", true).put("displayId", display).put("windowId", windowId)
                 .put("package", OwnWindowPolicy.PACKAGE).put("crop", JSONArray(cap.cropUsed.toList())))
