@@ -1,7 +1,7 @@
 """Host-only injection into one disposable, authenticated Android emulator microphone.
 No app hooks, no prepared transcript, no phone access. Use SDK-provided gRPC stubs.
 """
-import argparse,hashlib,json,os,pathlib,re,subprocess,sys,time
+import argparse,hashlib,json,os,pathlib,re,subprocess,sys,time,wave
 # No arguments is the self-test: it brings its own stand-in transport, so it needs no gRPC and no device.
 if __name__=="__main__" and len(sys.argv)==1:
  import types
@@ -72,16 +72,39 @@ def frames(raw):
   delay=due-time.monotonic()
   if delay>0:time.sleep(delay)
   yield AudioPacket(format=format,timestamp=epoch+off*1000000//32000,audio=raw[off:off+640])
+def load_table_rows(path):
+ rows=json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+ if not isinstance(rows,list) or not rows or any(not isinstance(r,dict) or set(r)!={"id","text"} for r in rows):raise RuntimeError("Table rows must be a non-empty list of exactly id and text")
+ return rows
+def event(name,**fields):
+ print(json.dumps({"event":name,"monotonic_ns":time.monotonic_ns(),**fields}),flush=True)
+def run_table(stub,meta,a):
+ """One injectAudio stream per row, synthetic Korean voice; table_row_start and table_row events bracket each."""
+ for row in load_table_rows(a.rows):
+  raw=bytes(32000)+pcm("ko",row["text"])+bytes(64000)
+  start=time.monotonic_ns();event("table_row_start",id=row["id"],samples=len(raw)//2)
+  try:stub.injectAudio(frames(raw),metadata=meta,timeout=len(raw)/32000+25)
+  except grpc.RpcError as e:
+   event("stream_failure",case="table",id=row["id"],grpc_status=e.code().name)
+   raise
+  event("table_row",id=row["id"],start_ns=start,end_ns=time.monotonic_ns())
+  time.sleep(a.gap)
+def wav_pcm(path):
+ with wave.open(str(path),"rb") as f:
+  if (f.getnchannels(),f.getsampwidth(),f.getframerate())!=(1,2,16000):raise RuntimeError("Fixture wav must be mono 16 kHz PCM16")
+  return f.readframes(f.getnframes())
 def main():
- p=argparse.ArgumentParser();p.add_argument("--serial",required=True);p.add_argument("--discovery",type=pathlib.Path,required=True);p.add_argument("--case",choices=("preflight","silence","english","korean1","korean2"),required=True);a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument("--serial",required=True);p.add_argument("--discovery",type=pathlib.Path,required=True);p.add_argument("--case",choices=("preflight","silence","english","korean1","korean2","table","wav"),required=True);p.add_argument("--rows",type=pathlib.Path);p.add_argument("--gap",type=float,default=2.0);p.add_argument("--wav",type=pathlib.Path);a=p.parse_args()
  validate_emulator(a.serial)
  ch,stub,meta=get_client(a.discovery,a.serial)
  try:
   if a.case=="preflight":
    print("Authenticated loopback status verified; anonymous rejected",flush=True);return
+  if a.case=="table":run_table(stub,meta,a);return
   t_synth_start=time.monotonic_ns()
   print(json.dumps({"event":"synthesis_start","case":a.case,"monotonic_ns":t_synth_start}),flush=True)
   if a.case=="silence":raw=bytes(32000*5)
+  elif a.case=="wav":raw=bytes(32000)+wav_pcm(a.wav)+bytes(64000)
   else:
    voice,text=PHRASES[{"english":0,"korean1":1,"korean2":2}[a.case]]
    raw=bytes(32000)+pcm(voice,text)+bytes(64000)
@@ -122,6 +145,11 @@ def self_test():
   row("another emulator's discovery file is refused",lambda:get_client(ini,"emulator-5556"),"discovery mismatch")
   server(True);row("an endpoint that answers anonymous is refused",lambda:get_client(ini,"emulator-5554"),"Unexpected anonymous")
   server(False,booted=False);row("an emulator that has not booted is refused",lambda:get_client(ini,"emulator-5554"),"not booted")
+ with tempfile.TemporaryDirectory() as d:
+  f=pathlib.Path(d)/"rows.json";f.write_text('[{"id":"c01v01","text":"a"}]')
+  row("a table of id and text rows loads",lambda:load_table_rows(f),"")
+  f.write_text('[{"id":"c01v01"}]')
+  row("a table row without text is refused",lambda:load_table_rows(f),"exactly id and text")
  sizes=[len(p["audio"]) for p in frames(bytes(1500))]
  rows+=1;bad+=sizes!=[640,640,220];print(("ok   " if sizes==[640,640,220] else "FAIL ")+"PCM is sent in 640-byte frames")
  print(f"RESULT {rows-bad}/{rows}")
