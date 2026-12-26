@@ -1781,6 +1781,9 @@ with open(sys.argv[1], "w") as f:
     json.dump(dict(versionCode=int(sys.argv[2]), versionName="mcp-proof",
                    sha256=sys.argv[3], url=f"http://10.0.2.2:{sys.argv[4]}/mcp-proof.apk"), f)
 MCPJSON
+# Separate real N+1 automatic staging proof; never touches a physical phone.
+source android-appbot/scripts/auto-update-stage-proof.sh
+run_auto_stage_proof "$BEFORE" "$PROOF_CODE" "$PROOF_SHA" "$UPDATE_PORT" "$UPDATE_DIR"
 adb shell am start -n $PKG/$NS.MainActivity --es debug_update_base_url "http://10.0.2.2:$UPDATE_PORT/mcp.json" --ez debug_update_metadata_only true
 dismiss_anr_and_relaunch
 settings_open_required

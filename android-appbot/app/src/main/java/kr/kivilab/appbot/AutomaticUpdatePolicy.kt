@@ -1,0 +1,39 @@
+package kr.kivilab.appbot
+
+import kr.kivilab.appbot.ui.DictationForegroundGate
+
+/** Pure background preparation policy. Automatic code never commits an installer session. */
+internal object AutomaticUpdatePolicy {
+    fun defer(automatic: Boolean, phase: DictationForegroundGate.Phase?, preparing: Boolean) =
+        automatic && (preparing || (phase != null && phase != DictationForegroundGate.Phase.OFF))
+
+    fun exactCandidate(installed: Long, published: Long, digest: String, url: String,
+                       officialUrl: String, debugOverride: Boolean, force: Boolean): Boolean =
+        published > 0 && (published > installed || (force && published == installed)) &&
+            digest.matches(Regex("[a-f0-9]{64}")) && (debugOverride || url == officialUrl)
+
+    fun canEnter(verifying: Boolean, awaitingConfirmation: Boolean, explicitPermissionPending: Boolean) =
+        !verifying && !awaitingConfirmation && !explicitPermissionPending
+
+    fun archiveMatches(installed: Long, published: Long, candidate: Long, force: Boolean) =
+        candidate == published && (candidate > installed || (force && candidate == installed))
+
+    fun matchesCached(version: Long, sha: String, expectedVersion: Long, expectedSha: String) =
+        version > 0 && version == expectedVersion && sha.matches(Regex("[a-f0-9]{64}")) && sha == expectedSha
+}
+
+/** One attempt across UI/MCP launch and WorkManager, including an exact release token. */
+internal class UpdateAttemptGate {
+    private var next = 0L
+    private var owner: Long? = null
+    @Synchronized fun claim(): Long? {
+        if (owner != null) return null
+        return (++next).also { owner = it }
+    }
+    @Synchronized fun busy() = owner != null
+    @Synchronized fun release(token: Long): Boolean {
+        if (owner != token) return false
+        owner = null
+        return true
+    }
+}
