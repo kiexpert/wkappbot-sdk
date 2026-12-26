@@ -20,7 +20,6 @@ Workflows must promote only sanitized summaries back to the private core repo an
 ## Artifacts
 
 Every `build-launcher` run uploads `wkappbot-bin-{run_id}` containing `bin/**` (90-day retention).
-`find-stable-release.ps1` downloads these artifacts, runs smoke tests locally, and tags a release.
 
 ## Version scheme
 
