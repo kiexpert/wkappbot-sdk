@@ -84,7 +84,7 @@ class DictationStreamLiveInstrumentation : Instrumentation() {
         DictationStreamEngine.load(targetContext)
         while (DictationStreamEngine.current() == null && SystemClock.uptimeMillis() - loadStart < 120_000) SystemClock.sleep(50)
         checkNotNull(DictationStreamEngine.current()) { "engine did not open the four model files within 120 s" }
-        say("device: ${Build.SUPPORTED_ABIS.first()} API ${Build.VERSION.SDK_INT}, ${Runtime.getRuntime().availableProcessors()} CPUs; " +
+        say("device: ${Build.SUPPORTED_ABIS.first()} API ${Build.VERSION.SDK_INT}, ${java.lang.Runtime.getRuntime().availableProcessors()} CPUs; " +
             "engine loaded in ${SystemClock.uptimeMillis() - loadStart} ms")
 
         val activity = startActivitySync(Intent().setClassName(targetContext,
