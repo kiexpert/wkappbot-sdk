@@ -21,6 +21,12 @@ const ANDROID_SYNTAX_ONLY = [
   'android-local-runner/emulator-qa.sh',
 ];
 const HOST_GIT_SYNTAX_ONLY = ['android-git-proof/owner-host-qa.py', 'android-git-proof/owner-host-stress.py'];
+// Live reports and installers, not tests: they need a live repo state, a desktop session or a real machine.
+const LIVE_REPORT_SYNTAX_ONLY = [
+  '.github/scripts/runner-desktop/snapshot.sh',
+  'scripts/bootstrap-harness.sh', // installer: edits PATH and shell profiles, clones, can wait for credentials
+  'scripts/gg-main.sh',
+];
 const PY_SYNTAX = 'import ast, sys, tokenize; ast.parse(tokenize.open(sys.argv[1]).read(), filename=sys.argv[1])';
 
 // Run a command with stdout and stderr interleaved into one text, as 2>&1 does.
@@ -60,6 +66,10 @@ export function selfTestOne(file) {
   }
   if (ANDROID_SYNTAX_ONLY.includes(normalized)) {
     return scoped('Scope: Windows syntax only; Android workflow performs emulator QA.', capture('bash', ['-n', file]));
+  }
+  if (LIVE_REPORT_SYNTAX_ONLY.includes(normalized)) {
+    return scoped('Scope: Windows syntax only; a live report or installer, not a test.',
+      capture('bash', ['-n', file]));
   }
   if (HOST_GIT_SYNTAX_ONLY.includes(normalized)) {
     return scoped('Scope: Windows syntax only; it needs the native libgit2 host build, which android-appbot-build runs (owner Git host QA step).',
@@ -137,6 +147,13 @@ function runnerSelfTest() {
     assert.deepEqual(runSelfTests(['bad.py', 'later.sh'], 'abc', { label: 'w', failFast: true }), ['bad.py']);
     assert.match(fs.readFileSync('bad.py.self-test.txt', 'utf8'), /\nworkflow: w\n/);
     assert.equal(fs.existsSync('later.sh.self-test.txt'), false);
+    // Live reports are parsed, never run: exit 9 passes, a broken .sh fails.
+    fs.mkdirSync('scripts');
+    fs.writeFileSync('scripts/gg-main.sh', 'exit 9\n');
+    assert.deepEqual(runSelfTests(['scripts/gg-main.sh'], 'abc'), []);
+    assert.match(fs.readFileSync('scripts/gg-main.sh.self-test.txt', 'utf8'), /\nScope: Windows syntax only; a live report/);
+    fs.writeFileSync('scripts/gg-main.sh', 'if true; then\n');
+    assert.deepEqual(runSelfTests(['scripts/gg-main.sh'], 'abc'), ['scripts/gg-main.sh']);
   } finally {
     process.chdir(before);
     fs.rmSync(dir, { recursive: true, force: true });

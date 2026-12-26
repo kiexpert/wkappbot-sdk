@@ -304,7 +304,7 @@ Current binary: `wkappbot --version` reports the installed build number; the pub
 ### v7.4 highlights (still active)
 
 - **`wkdoctor`** flutter-doctor-style SDK health check (10 checks, self-healing, `-Json`).
-- **Bootstrap auto-build** -- `setup.ps1` auto-builds the launcher from source on first clone.
+- **Build from source** -- `build.cmd` builds the launcher in a clone; `npm i -g wkappbot-code` installs without one.
 - **`cdp open` auth-wall hang fixed (CRITICAL)** -- `NavigateAsync` capped at 3s, no more 6-minute stalls on auth-wall sites.
 
 ---
