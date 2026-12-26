@@ -1,5 +1,6 @@
 package kr.kivilab.appbot
 
+import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.Instrumentation
@@ -56,12 +57,19 @@ class DictationRealAudioObserver : Instrumentation() {
         check(McpServer.offlineDictationEngineAvailable()) { "this build or device refuses offline dictation" }
         startActivitySync(Intent().setClassName(targetContext, "kr.kivilab.appbot.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         var deadline = SystemClock.uptimeMillis() + 300_000
-        var startTapped = false
+        var tappedAt = -60_000L
         while (McpServer.instance?.dictationCanaryPhase != DictationForegroundGate.Phase.ACTIVE) {
             check(SystemClock.uptimeMillis() < deadline) { "dictation never became active: ${texts()}" }
+            val front = uiAutomation.rootInActiveWindow?.packageName?.toString()
             val consent = first { tag(it) == "consent_continue_button" }
-            if (consent != null) click(consent)
-            else if (!startTapped) first { it.text?.toString() == "자동 받아쓰기 켜기" }?.let { click(it); startTapped = true; event("start-tapped") }
+            // The first launch opens the system accessibility settings once; dictation does not need it, so go back.
+            if (front != null && front != targetContext.packageName) uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            else if (consent != null) click(consent)
+            else if (SystemClock.uptimeMillis() - tappedAt > 30_000) first { it.text?.toString() == "자동 받아쓰기 켜기" }?.let {
+                click(it)
+                tappedAt = SystemClock.uptimeMillis()
+                event("start-tapped")
+            }
             SystemClock.sleep(1000)
         }
         event("active")
