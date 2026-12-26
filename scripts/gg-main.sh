@@ -237,7 +237,7 @@ echo ""
 # ============================================================================
 echo "==[ N ] RELEASE NOTES QUALITY =="
 if command -v gh >/dev/null 2>&1; then
-  LATEST_TAG=$(gh release list --limit 1 --repo kiexpert/wkappbot-sdk --json tagName --jq '.[0].tagName' 2>/dev/null || echo "")
+  LATEST_TAG=$(gh release view --repo kiexpert/wkappbot-sdk --json tagName --jq .tagName 2>/dev/null || echo "")
   if [ -n "$LATEST_TAG" ]; then
     NOTES=$(gh release view "$LATEST_TAG" --repo kiexpert/wkappbot-sdk --json body --jq '.body' 2>/dev/null || echo "")
     NOTES_LEN=${#NOTES}
