@@ -13,6 +13,19 @@ permissions:
   contents: read
 
 jobs:
+  tracked-name-check:
+    name: Tracked name check
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      with:
+        persist-credentials: false
+    - name: Self-test, then scan the tracked files
+      run: |
+        set -eu
+        bash scripts/private-name-check-selftest.sh
+        python3 scripts/private-name-check.py . --owner kiexpert --hash 754961bb6a5574dd
+
   trufflehog:
     name: TruffleHog secret scan
     runs-on: ubuntu-latest
