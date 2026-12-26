@@ -10,4 +10,4 @@ Public inputs, no audio included in the source archive:
 
 16 real-recording synthetic mixtures, -10/-5/0/+5 dB, 2 fan-only 4 lengths, 2 clean controls. Noise is looped with crossfade, normalized to common RMS. At 0 dB, fan 0 whisper 95 broad clip coverage increased 24.89% to 92.66%; same fan whisper 93 46.57% to 13.11%; fan 1 whisper 93 0 to 3.08%, whisper 95 4.11% to 3.14%. Zero speech endpoints for four fan-only controls on either path. Preserve VAD boundary and do not enable the experiment by default: inconsistent across clips. No ASR/transcript accuracy measurement. Production unclassified acoustic shorthand is not speech. No private audio or device changes.
 
-Run from this directory with above assets, FFmpeg, numpy, scipy and built pinned whisper.cpp shared libs at whispercpp/build/bin. `LD_LIBRARY_PATH=$PWD/whispercpp/build/bin python fan_vad_test.py`.
+Run from this directory with above assets, FFmpeg, numpy, scipy and built pinned whisper.cpp shared libs at whispercpp/build/bin. `LD_LIBRARY_PATH=$PWD/whispercpp/build/bin python fan_vad_test.py --run` (in a scratch copy).
