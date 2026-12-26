@@ -61,7 +61,7 @@ on:
       - .github/workflows/wkappbot-code-os-qa.yml
       - scripts/qa/wkappbot-code-e2e.mjs
       - scripts/qa/ai-cli-cases.sh
-      - scripts/win-python-store-stub.ps1
+      - scripts/win-python-store-stub.mjs
   # Re-run after every publish of the package, and daily, so a registry release is QA'd on every OS.
   # ...and after every farm run, which refreshes releases/latest (the core asset the npm install downloads).
   workflow_run:
@@ -283,7 +283,7 @@ jobs:
         with:
           sparse-checkout: |
             scripts/qa
-            scripts/win-python-store-stub.ps1
+            scripts/win-python-store-stub.mjs
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v4
         with:
@@ -323,8 +323,11 @@ jobs:
         # and python3.exe, rc 9009 and the Store message), hides every real python (PATH entries, the py launcher, the
         # tool cache folder, the PEP 514 registry keys), and checks that python3 really does not run before install.
         if: matrix.mode == 'nopy' && env.NET_DOWN != '1'
-        shell: powershell
-        run: '& scripts/win-python-store-stub.ps1'
+        shell: cmd   # not bash: Git Bash's own PATH folders would land in the job PATH the script writes
+        run: |
+          node scripts/win-python-store-stub.mjs --check && (echo CONTROL FAIL: the check passed with a real python& exit /b 1)
+          echo CONTROL OK: the check failed before the python was hidden
+          node scripts/win-python-store-stub.mjs
 
       - name: A user's own settings, then the pre-install snapshot (uninstall must restore it)
         if: env.NET_DOWN != '1'
