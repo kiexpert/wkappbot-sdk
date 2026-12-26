@@ -5,7 +5,7 @@
 #   Chrome        cookies of every domain via CDP (HttpOnly included) + open tabs + the profile (extensions, bookmarks,
 #                 local storage); the machine-bound Cookies / Login Data DBs are not copied (they cannot be decrypted
 #                 on another machine) -- the CDP cookie export replaces them. See chrome.py.
-#   software      installed since boot. Windows: footprint-win.ps1 (Program Files / ProgramData dirs, uninstall + Run
+#   software      installed since boot. Windows: footprint-win.mjs (Program Files / ProgramData dirs, uninstall + Run
 #                 keys, services). macOS: new /Applications bundles, new LaunchAgents / LaunchDaemons plists.
 #   apps          the open GUI apps (and their window rectangles on Windows), relaunched after the restore
 # NOT kept: RAM / unsaved in-app state; kernel drivers / kernel or system extensions; machine-bound licences
@@ -27,8 +27,8 @@ case "$(uname -s)" in Darwin) OSN=macos;; *) OSN=windows;; esac
 # Windows: GNU tar reads "D:\..." as host:path, so keep bash-side paths in /d/... form; native tools get wp() paths
 if [ $OSN = windows ]; then SNAP_DIR=$(cygpath -u "$SNAP_DIR"); WORK=$(cygpath -u "$WORK"); fi
 wp() { if [ $OSN = windows ]; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
-fp()  { powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$HERE/footprint-win.ps1")" "$@"; }
-win() { powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$HERE/snapshot-win.ps1")" "$@"; }
+fp()  { node "$(cygpath -w "$HERE/footprint-win.mjs")" "$@"; }
+win() { "$PY" "$(cygpath -w "$HERE/snapshot-win.py")" "$@"; }
 envout() { echo "$1" >> "${GITHUB_ENV:-/dev/null}"; }
 MAC_SW_DIRS=(/Applications "$HOME/Library/LaunchAgents" /Library/LaunchAgents /Library/LaunchDaemons /Library/Extensions /Library/SystemExtensions)
 
@@ -104,7 +104,9 @@ case "$cmd" in
         "$PY" -c 'import json,sys;a=sys.argv[1:];i=a.index("--");print(json.dumps({"restored":a[:i],"failed":a[i+1:]}))' \
           "${ok[@]+"${ok[@]}"}" -- "${fail[@]+"${fail[@]}"}" > "$SNAP_DIR/restore.json"
       else
-        fp restore "$(cygpath -w "$st/sw")" | tr -d '\r' | tail -1 > "$SNAP_DIR/restore.json"
+        # to a file first: restore starts programs, and a started program must not hold a pipe open
+        fp restore "$(cygpath -w "$st/sw")" > "$SNAP_DIR/restore.out"
+        tr -d '\r' < "$SNAP_DIR/restore.out" | tail -1 > "$SNAP_DIR/restore.json"
       fi
       "$PY" -c 'import json,sys;r=json.load(open(sys.argv[1],encoding="utf-8-sig"));r={k:(v if isinstance(v,list) else ([v] if v else [])) for k,v in r.items()};json.dump(r,open(sys.argv[1],"w"));print("software restored:",len(r["restored"]),"failed:",len(r["failed"]));[print("  OK",x) for x in r["restored"]];[print("  FAILED",f) for f in r["failed"]]' "$(wp "$SNAP_DIR/restore.json")"
     fi
@@ -116,7 +118,8 @@ case "$cmd" in
     if [ $OSN = macos ]; then
       while IFS= read -r a; do [ -n "$a" ] && open -a "$a" 2>/dev/null && n=$((n+1)); done < "$st/apps.txt" || true
     else
-      n=$(win restore "$(cygpath -w "$st/apps.json")" | tr -d '\r' | tail -1)
+      win restore "$(cygpath -w "$st/apps.json")" > "$SNAP_DIR/apps.out"
+      n=$(tr -d '\r' < "$SNAP_DIR/apps.out" | tail -1)
     fi
     rm -rf "$st"
     echo "restored: work folder ($(find "$WORK" -type f | wc -l | tr -d ' ') files), $n apps relaunched, all in $(( $(date +%s) - t0 ))s"

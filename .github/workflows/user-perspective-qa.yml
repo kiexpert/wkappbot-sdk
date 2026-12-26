@@ -20,6 +20,9 @@ jobs:
     permissions:
       contents: read
       issues: write
+    defaults:
+      run:
+        shell: bash
 
     steps:
     # ── 0. Checkout ───────────────────────────────────────────────────────
@@ -45,142 +48,120 @@ jobs:
 
     # ── 3. Add bin to PATH (README step) ─────────────────────────────────
     - name: Add bin to PATH
-      shell: pwsh
       run: |
-        $bin = Join-Path $env:GITHUB_WORKSPACE "bin"
-        echo "$bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-        Write-Host "Added to PATH: $bin"
+        bin="$GITHUB_WORKSPACE\\bin"
+        printf '%s\n' "$bin" >> "$GITHUB_PATH"
+        echo "Added to PATH: $bin"
 
     # ── 4. README verify: wkappbot --version ─────────────────────────────
+    # wkappbot.exe is named in full: bin/ also holds an extensionless bash shim called wkappbot.
     - name: Verify install (wkappbot --version)
-      shell: pwsh
       run: |
-        $out = & wkappbot --version 2>&1
-        $out | Out-File -FilePath qa-version.txt -Encoding utf8
-        Write-Host "=== wkappbot --version ==="
-        Get-Content qa-version.txt
-        if (-not ($out -match '\d+\.\d+\.\d+')) {
-          Write-Error "::error::wkappbot --version did not print a version number"
-          exit 1
-        }
-        Write-Host "PASS: version string found"
+        rc=0; wkappbot.exe --version > qa-version.txt 2>&1 || rc=$?
+        echo "=== wkappbot --version ==="
+        cat qa-version.txt
+        grep -qE '[0-9]+\.[0-9]+\.[0-9]+' qa-version.txt || { echo "::error::wkappbot --version did not print a version number"; exit 1; }
+        echo "PASS: version string found"
+        # Windows users type the command in PowerShell, so prove it also starts from there.
+        pwsh -NoProfile -Command 'wkappbot --version; exit $LASTEXITCODE'
+        exit $rc
 
     # ── 5. README verify: wkappbot skill list ────────────────────────────
     - name: Verify skill list (wkappbot skill list)
-      shell: pwsh
       run: |
-        $out = & wkappbot skill list 2>&1
-        $code = $LASTEXITCODE   # the native exit code, before any other command can touch it
-        $out | Out-File -FilePath qa-skill-list.txt -Encoding utf8
-        Write-Host "=== wkappbot skill list (first 20 lines) ==="
-        Get-Content qa-skill-list.txt | Select-Object -First 20
-        if ($code -ne 0) {
+        # through a pipe (not straight to a file): the incomplete-pipe failure below shows on a pipe
+        code=0; wkappbot.exe skill list 2>&1 | cat > qa-skill-list.txt || code=$?
+        echo "=== wkappbot skill list (first 20 lines) ==="
+        head -n 20 qa-skill-list.txt
+        if [ "$code" -ne 0 ]; then
           # Red since 2026-12-18 (run 50237260327): the list prints, the command logs result=ok, then the launcher reports
-          # "[PIPE] incomplete -- pipe closed without EndMarker" and exits -1, the marker's first byte missing ("...ND 0").
-          # Keep the evidence the core team needs: the tail bytes of the output and the core's own raw log of this call.
-          Write-Host "=== last lines of the output ==="
-          Get-Content qa-skill-list.txt | Select-Object -Last 8
-          Write-Host "=== last 96 bytes of the output (hex) ==="
-          $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path qa-skill-list.txt))
-          $bytes[([Math]::Max(0, $bytes.Length - 96))..($bytes.Length - 1)] | Format-Hex | Out-String | Write-Host
-          $rawLogs = Get-ChildItem -Path (Join-Path $env:GITHUB_WORKSPACE "bin\wkappbot.hq\logs") -Recurse -Filter "*skill*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 3
-          foreach ($l in $rawLogs) {
-            Write-Host "=== core raw log: $($l.FullName) (last 20 lines) ==="
-            Get-Content $l.FullName -Tail 20
-            Copy-Item $l.FullName -Destination ("qa-core-" + $l.Name) -ErrorAction SilentlyContinue
-          }
-          Write-Error "::error::wkappbot skill list exited $code"
+          # "[PIPE] incomplete -- pipe closed without EndMarker" and exits -1 (bash shows 255), the marker's first byte
+          # missing ("...ND 0"). Keep the evidence the core team needs: the tail bytes of the output and the core's own
+          # raw log of this call.
+          echo "=== last lines of the output ==="
+          tail -n 8 qa-skill-list.txt
+          echo "=== last 96 bytes of the output (hex) ==="
+          tail -c 96 qa-skill-list.txt | od -A x -t x1z
+          while IFS= read -r l; do
+            [ -n "$l" ] || continue
+            echo "=== core raw log: $l (last 20 lines) ==="
+            tail -n 20 "$l"
+            cp "$l" "qa-core-$(basename "$l")" || true
+          done < <(find bin/wkappbot.hq/logs -type f -iname '*skill*.log' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n 3 | cut -d' ' -f2- || true)
+          echo "::error::wkappbot skill list exited $code"
           exit 1
-        }
-        Write-Host "PASS: skill list returned"
+        fi
+        echo "PASS: skill list returned"
 
     # ── 6. README verify: wkappbot --help ────────────────────────────────
     - name: Verify help output (wkappbot --help)
-      shell: pwsh
       run: |
-        $out = & wkappbot --help 2>&1
-        $out | Out-File -FilePath qa-help.txt -Encoding utf8
-        Write-Host "=== wkappbot --help (first 30 lines) ==="
-        Get-Content qa-help.txt | Select-Object -First 30
+        rc=0; wkappbot.exe --help > qa-help.txt 2>&1 || rc=$?
+        echo "=== wkappbot --help (first 30 lines) ==="
+        head -n 30 qa-help.txt
         # README documents these subcommands -- verify they appear in --help
-        $required = @('a11y', 'skill', 'eye', 'ask', 'chat', 'file')
-        $helpText = Get-Content qa-help.txt -Raw
-        $missing = $required | Where-Object { $helpText -notmatch [regex]::Escape($_) }
-        if ($missing) {
-          $missing | ForEach-Object { Write-Host "::error::Subcommand '$_' missing from --help" }
-          exit 1
-        }
-        Write-Host "PASS: all documented subcommands present in --help"
+        missing=0
+        for sub in a11y skill eye ask chat file; do
+          grep -qiF -- "$sub" qa-help.txt || { echo "::error::Subcommand '$sub' missing from --help"; missing=1; }
+        done
+        [ "$missing" = 0 ] || exit 1
+        echo "PASS: all documented subcommands present in --help"
+        exit $rc
 
     # ── 7. Version consistency: README vs VERSIONING.md vs CHANGELOG ─────
     - name: Version consistency check
-      shell: pwsh
+      env:
+        PLANT_MISMATCH: ${{ github.event.inputs.plant_mismatch }}
       run: |
-        $plant = '${{ github.event.inputs.plant_mismatch }}' -eq 'true'
-
-        # Read current version from VERSIONING.md
-        $versioningContent = Get-Content VERSIONING.md -Raw -ErrorAction SilentlyContinue
-        $verMatch = [regex]::Match($versioningContent, 'v(\d+\.\d+\.\d+(?:-sdk)?)')
-        $verVersion = if ($verMatch.Success) { $verMatch.Groups[1].Value } else { "" }
-
-        # Read version from README
-        $readmeContent = Get-Content README.md -Raw
-        $readmeMatch = [regex]::Match($readmeContent, 'v(\d+\.\d+\.\d+-sdk)')
-        $readmeVersion = if ($readmeMatch.Success) { $readmeMatch.Groups[1].Value } else { "" }
-
-        # Read top version from CHANGELOG
-        $changelogContent = Get-Content CHANGELOG.md -Raw -ErrorAction SilentlyContinue
-        $clMatch = [regex]::Match($changelogContent, '##\s+\[(\d+\.\d+\.\d+(?:-sdk)?)\]')
-        $clVersion = if ($clMatch.Success) { $clMatch.Groups[1].Value } else { "" }
-
-        if ($plant) {
-          # Simulate a mismatch by injecting a fake version
-          Write-Host "::notice::PLANT MODE: injecting fake version to verify detection"
-          $verVersion = "9.99.99"
+        node - <<'EOF'
+        const fs = require('node:fs');
+        const read = f => fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+        const first = (text, re) => re.exec(text)?.[1] ?? '';
+        let verVersion = first(read('VERSIONING.md'), /v(\d+\.\d+\.\d+(?:-sdk)?)/);
+        const readmeVersion = first(fs.readFileSync('README.md', 'utf8'), /v(\d+\.\d+\.\d+-sdk)/);
+        const clVersion = first(read('CHANGELOG.md'), /##\s+\[(\d+\.\d+\.\d+(?:-sdk)?)\]/);
+        if ((process.env.PLANT_MISMATCH || '').toLowerCase() === 'true') {
+          // Simulate a mismatch by injecting a fake version
+          console.log('::notice::PLANT MODE: injecting fake version to verify detection');
+          verVersion = '9.99.99';
         }
-
-        Write-Host "VERSIONING.md: $verVersion"
-        Write-Host "README.md:     $readmeVersion"
-        Write-Host "CHANGELOG.md:  $clVersion"
-
-        $fail = 0
-        if ($verVersion -and $readmeVersion -and ($verVersion -replace '-sdk','') -ne ($readmeVersion -replace '-sdk','')) {
-          Write-Host "::error::Version mismatch: VERSIONING=$verVersion README=$readmeVersion"
-          $fail++
+        console.log(`VERSIONING.md: ${verVersion}`);
+        console.log(`README.md:     ${readmeVersion}`);
+        console.log(`CHANGELOG.md:  ${clVersion}`);
+        const bare = v => v.replace(/-sdk/i, '');
+        let fail = 0;
+        if (verVersion && readmeVersion && bare(verVersion) !== bare(readmeVersion)) {
+          console.log(`::error::Version mismatch: VERSIONING=${verVersion} README=${readmeVersion}`);
+          fail++;
         }
-        if ($clVersion -and $readmeVersion -and ($clVersion -replace '-sdk','') -ne ($readmeVersion -replace '-sdk','')) {
-          Write-Host "::error::Version mismatch: CHANGELOG=$clVersion README=$readmeVersion"
-          $fail++
+        if (clVersion && readmeVersion && bare(clVersion) !== bare(readmeVersion)) {
+          console.log(`::error::Version mismatch: CHANGELOG=${clVersion} README=${readmeVersion}`);
+          fail++;
         }
-        if ($fail -gt 0) { exit 1 }
-        Write-Host "PASS: version strings consistent"
+        if (fail) process.exit(1);
+        console.log('PASS: version strings consistent');
+        EOF
 
     # ── 8. Secret hygiene: no internal paths in public docs ──────────────
     - name: Secret / internal-path hygiene scan
-      shell: pwsh
       run: |
-        $PATTERNS_ALL = @(
-          'D:\\GitHub\\', 'D:/GitHub/', 'C:\\Program Files\\dotnet',
-          'C:/Program Files/dotnet', 'WkAutoQuant', 'WkFeedQuant', 'personal-docs'
-        )
-        $PATTERNS_TECH = @('kiexpert@', 'kivilab\.co\.kr')
-        $TOP_DOCS  = @('README.md','AGENTS.md','CLAUDE.md','CHANGELOG.md','SECURITY.md','VERSIONING.md','SUBSCRIBE.md','PRICING.md')
-        $TECH_DOCS = @('CLAUDE.md','AGENTS.md','CHANGELOG.md','SECURITY.md','VERSIONING.md')
-        $allFiles  = $TOP_DOCS  | Where-Object { Test-Path $_ } | ForEach-Object { Get-Item $_ }
-        $techFiles = $TECH_DOCS | Where-Object { Test-Path $_ } | ForEach-Object { Get-Item $_ }
-        $hits = 0
-        foreach ($pat in $PATTERNS_ALL) {
-          $allFiles | Select-String -Pattern $pat -EA SilentlyContinue | ForEach-Object {
-            Write-Host "::error::Internal reference in $($_.Filename):$($_.LineNumber): $pat"; $hits++
-          }
+        PATTERNS_ALL=('D:\\GitHub\\' 'D:/GitHub/' 'C:\\Program Files\\dotnet' 'C:/Program Files/dotnet' 'WkAutoQuant' 'WkFeedQuant' 'personal-docs')
+        PATTERNS_TECH=('kiexpert@' 'kivilab\.co\.kr')
+        all=(); tech=()
+        for f in README.md AGENTS.md CLAUDE.md CHANGELOG.md SECURITY.md VERSIONING.md SUBSCRIBE.md PRICING.md; do [ -f "$f" ] && all+=("$f"); done
+        for f in CLAUDE.md AGENTS.md CHANGELOG.md SECURITY.md VERSIONING.md; do [ -f "$f" ] && tech+=("$f"); done
+        hits=0
+        scan() { # pattern files...
+          local pat=$1 file line rest; shift
+          while IFS=: read -r file line rest; do
+            [ -n "$file" ] || continue
+            echo "::error::Internal reference in $file:$line: $pat"; hits=$((hits+1))
+          done < <(grep -HniE -- "$pat" "$@" || true)
         }
-        foreach ($pat in $PATTERNS_TECH) {
-          $techFiles | Select-String -Pattern $pat -EA SilentlyContinue | ForEach-Object {
-            Write-Host "::error::Internal reference in $($_.Filename):$($_.LineNumber): $pat"; $hits++
-          }
-        }
-        if ($hits -gt 0) { exit 1 }
-        Write-Host "PASS: no internal references found ($($allFiles.Count) files scanned)"
+        for pat in "${PATTERNS_ALL[@]}"; do scan "$pat" "${all[@]}"; done
+        for pat in "${PATTERNS_TECH[@]}"; do scan "$pat" "${tech[@]}"; done
+        [ "$hits" = 0 ] || exit 1
+        echo "PASS: no internal references found (${#all[@]} files scanned)"
 
     # ── 9. Upload all QA outputs as artifact ─────────────────────────────
     - name: Upload QA artifacts
@@ -198,21 +179,22 @@ jobs:
     # ── 10. Job summary ───────────────────────────────────────────────────
     - name: Write job summary
       if: always()
-      shell: pwsh
+      env:
+        RUN_ID: ${{ github.run_id }}
+        REF_NAME: ${{ github.ref_name }}
       run: |
-        $lines = @(
-          "## User-Perspective QA Results",
-          "",
-          "Run: ${{ github.run_id }} | Ref: ${{ github.ref_name }} | $(Get-Date -Format 'yyyy-MM-dd HH:mm UTC')",
-          "",
-          "| Step | Notes |",
-          "|---|---|",
-          "| Build from source | build.cmd |",
-          "| wkappbot --version | see qa-version.txt artifact |",
-          "| wkappbot skill list | see qa-skill-list.txt artifact |",
-          "| wkappbot --help | all documented subcommands checked |",
-          "| Version consistency | VERSIONING / README / CHANGELOG |",
-          "| Secret hygiene | internal paths in public docs |",
-          ""
-        )
-        $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+        {
+          echo "## User-Perspective QA Results"
+          echo
+          echo "Run: $RUN_ID | Ref: $REF_NAME | $(date -u '+%Y-%m-%d %H:%M UTC')"
+          echo
+          echo "| Step | Notes |"
+          echo "|---|---|"
+          echo "| Build from source | build.cmd |"
+          echo "| wkappbot --version | see qa-version.txt artifact |"
+          echo "| wkappbot skill list | see qa-skill-list.txt artifact |"
+          echo "| wkappbot --help | all documented subcommands checked |"
+          echo "| Version consistency | VERSIONING / README / CHANGELOG |"
+          echo "| Secret hygiene | internal paths in public docs |"
+          echo
+        } >> "$GITHUB_STEP_SUMMARY"
