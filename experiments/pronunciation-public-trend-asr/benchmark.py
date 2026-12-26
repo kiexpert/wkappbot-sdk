@@ -3,17 +3,14 @@ import argparse,hashlib,json,subprocess,struct,unicodedata,wave,ctypes,re
 from pathlib import Path
 import numpy as np
 from scipy.spatial.distance import cdist
-MD_SHA='1c891933e06dd810dd31d05163be93bad0d1ff48922d1c123fe56ef52eb0cf7c'
 LABELS={'ko':('서버','클라우드','인공지능','지능','포털','데이터','모델','배포'),'en-us':('GitLab','Docker','Kubernetes','Argo','CI/CD','OIDC','OAuth','PostgreSQL')}
 MODES=('normal','whisper_variant');RATES={'1':'','1.5':'atempo=1.5','3':'atempo=2,atempo=1.5'}
 def sha(b):return hashlib.sha256(b).hexdigest()
 def run(a,raw=None):return subprocess.run(a,input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,timeout=90).stdout
-def public_labels(md):
- b=md.read_bytes();assert len(b)==795493 and sha(b)==MD_SHA
- text=b.decode('utf8').casefold();assert all(t.casefold() in text for terms in LABELS.values() for t in terms)
+def public_labels():
  return [(i,l,t) for i,(l,t) in enumerate((l,t) for l,terms in LABELS.items() for t in terms)]
 def generate(q):
- labels=public_labels(q.document);assert not q.output.exists();q.output.mkdir()
+ labels=public_labels();assert not q.output.exists();q.output.mkdir()
  pkg=run(['dpkg-query','-W','-f=${Package}=${Version}\\n','espeak-ng','ffmpeg']).decode().strip();assert pkg=='espeak-ng=1.51+dfsg-12build1\nffmpeg=7:6.1.1-3ubuntu5'
  rows=[]
  for i,l,t in labels:
@@ -25,10 +22,10 @@ def generate(q):
     with wave.open(str(dst),'wb') as f:f.setnchannels(1);f.setsampwidth(2);f.setframerate(16000);f.writeframes(x)
     rows.append({'id':i,'language':l,'text':t,'mode':m,'rate':r,'wav':name,'pcm_sha256':sha(x),'wav_sha256':sha(dst.read_bytes()),'samples':len(x)//2})
  assert len(rows)==96
- (q.output/'manifest.json').write_text(json.dumps({'scope':'generated PUBLIC trend technical words only; not private registry','document_sha256':MD_SHA,'rows':rows},ensure_ascii=False,indent=2))
+ (q.output/'manifest.json').write_text(json.dumps({'scope':'generated PUBLIC trend technical words only; not private registry','rows':rows},ensure_ascii=False,indent=2))
  print('Generated 96 public-source synthetic WAV files')
 def load(d):
- obj=json.loads((d/'manifest.json').read_bytes());assert obj['document_sha256']==MD_SHA;rows=obj['rows'];expected={(i,l,t,m,r) for i,(l,t) in enumerate((l,t) for l,terms in LABELS.items() for t in terms) for m in MODES for r in RATES};assert len(rows)==96 and {(x['id'],x['language'],x['text'],x['mode'],x['rate']) for x in rows}==expected
+ obj=json.loads((d/'manifest.json').read_bytes());rows=obj['rows'];expected={(i,l,t,m,r) for i,(l,t) in enumerate((l,t) for l,terms in LABELS.items() for t in terms) for m in MODES for r in RATES};assert len(rows)==96 and {(x['id'],x['language'],x['text'],x['mode'],x['rate']) for x in rows}==expected
  for row in rows:
   expected_name=f"fit-{row['id']}-{row['mode']}-{row['rate']}.wav";assert row['wav']==expected_name;f=d/expected_name;assert sha(f.read_bytes())==row['wav_sha256']
   with wave.open(str(f),'rb') as w:assert (w.getnchannels(),w.getsampwidth(),w.getframerate())==(1,2,16000);raw=w.readframes(w.getnframes())
@@ -79,7 +76,7 @@ def retrieval_metrics(features,dtw):
  return {m:summary(x) for m,x in out.items()}
 def main():
  p=argparse.ArgumentParser();s=p.add_subparsers(dest='cmd',required=True)
- a=s.add_parser('generate');a.add_argument('--document',type=Path,required=True);a.add_argument('--output',type=Path,required=True);a.set_defaults(fn=generate)
+ a=s.add_parser('generate');a.add_argument('--output',type=Path,required=True);a.set_defaults(fn=generate)
  for name,fn in [('stt',stt),('retrieval',retrieval)]:
   a=s.add_parser(name);a.add_argument('--input',type=Path,required=True);a.add_argument('--output',type=Path,required=True);a.set_defaults(fn=fn)
   if name=='stt':

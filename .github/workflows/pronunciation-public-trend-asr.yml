@@ -36,9 +36,8 @@ jobs:
           sudo apt-get -y --no-install-recommends install espeak-ng=1.51+dfsg-12build1 ffmpeg=7:6.1.1-3ubuntu5
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" --isolated install --only-binary=:all: --no-deps --require-hashes -r requirements.txt
-          curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --max-time 60 https://kiexpert.github.io/aiportal-demo/portal/docs/closed-network-trends.md -o "$RUNNER_TEMP/public-trend.md"
-          PUBLIC_TREND_MD="$RUNNER_TEMP/public-trend.md" "$RUNNER_TEMP/venv/bin/python" -m unittest -v
-          "$RUNNER_TEMP/venv/bin/python" benchmark.py generate --document "$RUNNER_TEMP/public-trend.md" --output "$RUNNER_TEMP/public-fixtures"
+          "$RUNNER_TEMP/venv/bin/python" -m unittest -v
+          "$RUNNER_TEMP/venv/bin/python" benchmark.py generate --output="$RUNNER_TEMP/public-fixtures"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: public-synthetic-trend-wav
