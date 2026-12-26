@@ -162,13 +162,14 @@ internal class AndroidDictationPcmSource private constructor(
                 { microphones(record) },
             )
 
-        private fun rawSourceSupported(context: Context, authorized: () -> Boolean): Boolean {
-            if (!authorized()) return false
+        private fun rawSourceSupport(context: Context, authorized: () -> Boolean): StereoCaptureContract.RawSourceSupport {
+            if (!authorized()) return StereoCaptureContract.RawSourceSupport.UNKNOWN
             return try {
                 val property = context.getSystemService(AudioManager::class.java)
                     ?.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED)
-                authorized() && StereoCaptureContract.rawSupport(property) == StereoCaptureContract.RawSourceSupport.SUPPORTED
-            } catch (_: RuntimeException) { false }
+                if (authorized()) StereoCaptureContract.rawSupport(property)
+                else StereoCaptureContract.RawSourceSupport.UNKNOWN
+            } catch (_: RuntimeException) { StereoCaptureContract.RawSourceSupport.UNKNOWN }
         }
 
         /** Request only one unambiguous currently enumerated built-in input. Capability
@@ -297,27 +298,29 @@ internal class AndroidDictationPcmSource private constructor(
                         }
                     }, ::release, { null }, authorized)
             }
-            var selection = attempt(MediaRecorder.AudioSource.MIC, null, DictationStereoTrial.Mode.TRYING)
-            var rawSupported = false
-            if (selection == null && authorized() && StereoCaptureContract.mayTryAlternate(failure)) {
-                rawSupported = rawSourceSupported(context, authorized)
-                if (rawSupported) selection = attempt(MediaRecorder.AudioSource.UNPROCESSED, null,
-                    DictationStereoTrial.Mode.TRYING_UNPROCESSED)
-            }
-            if (selection == null && authorized() && StereoCaptureContract.mayPreferBuiltIn(failure)) {
-                val preferred = preferredBuiltIn(context, authorized)
-                if (preferred != null) {
-                    selection = attempt(MediaRecorder.AudioSource.MIC, preferred, DictationStereoTrial.Mode.TRYING_PREFERRED_MIC)
-                    if (selection == null && rawSupported && authorized() && StereoCaptureContract.mayTryAlternate(failure) &&
-                        rawSourceSupported(context, authorized)) {
-                        // Re-enumerate immediately before a fresh preferred request. A
-                        // hot-unplug or newly ambiguous catalog must not reuse a stale input.
-                        val current = preferredBuiltIn(context, authorized)
-                        if (current?.id == preferred.id) selection = attempt(MediaRecorder.AudioSource.UNPROCESSED,
-                            current, DictationStereoTrial.Mode.TRYING_PREFERRED_UNPROCESSED)
+            val chosen = StereoSourceSelection.select(object :
+                StereoSourceSelection.Sources<Pair<AudioRecord, StereoCaptureContract.DirectRoute?>, AudioDeviceInfo> {
+                override fun authorized() = authorized.invoke()
+                override fun rawSupport() = rawSourceSupport(context, authorized)
+                override fun preferred() = preferredBuiltIn(context, authorized)
+                override fun samePreferred(first: AudioDeviceInfo, second: AudioDeviceInfo) = first.id == second.id
+                override fun attempt(source: StereoSourceSelection.Source, preferred: AudioDeviceInfo?):
+                    StereoSourceSelection.Attempt<Pair<AudioRecord, StereoCaptureContract.DirectRoute?>> {
+                    val opened = when (source) {
+                        StereoSourceSelection.Source.MIC ->
+                            attempt(MediaRecorder.AudioSource.MIC, null, DictationStereoTrial.Mode.TRYING)
+                        StereoSourceSelection.Source.UNPROCESSED ->
+                            attempt(MediaRecorder.AudioSource.UNPROCESSED, null, DictationStereoTrial.Mode.TRYING_UNPROCESSED)
+                        StereoSourceSelection.Source.PREFERRED_MIC ->
+                            attempt(MediaRecorder.AudioSource.MIC, preferred, DictationStereoTrial.Mode.TRYING_PREFERRED_MIC)
+                        StereoSourceSelection.Source.PREFERRED_UNPROCESSED -> attempt(MediaRecorder.AudioSource.UNPROCESSED,
+                            preferred, DictationStereoTrial.Mode.TRYING_PREFERRED_UNPROCESSED)
                     }
+                    return StereoSourceSelection.Attempt(opened, failure)
                 }
-            }
+            })
+            var selection = chosen.selected
+            failure = chosen.failure
             if (selection == null) {
                 if (!authorized()) return null
                 if (failure == StereoCaptureContract.Failure.OPEN_SECURITY) {
