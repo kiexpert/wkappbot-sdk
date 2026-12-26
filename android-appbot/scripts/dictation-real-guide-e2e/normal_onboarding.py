@@ -1,11 +1,9 @@
 """Fresh disposable AVD only; ordinary AppBot consent and OS notification/mic UI."""
 import argparse,pathlib,re,subprocess,time,xml.etree.ElementTree as ET
-from guide_e2e import check_emulator,adb,PACKAGE,tap,scroll,save
+from guide_e2e import check_emulator,adb,PACKAGE,tap,scroll,save,fresh_ui,active,returned_guide
 
 def ui(s):
- adb(s,"shell","uiautomator","dump","/sdcard/wk-guide-onboarding.xml")
- raw=adb(s,"exec-out","cat","/sdcard/wk-guide-onboarding.xml",binary=True)
- return list(ET.fromstring(raw).iter("node")),raw
+ return fresh_ui(s)
 def tag(n):return n.get("resource-id","").rsplit("/",1)[-1]
 def one(nodes,pred):
  hits=[n for n in nodes if pred(n) and n.get("enabled")=="true"]
@@ -27,9 +25,9 @@ def main():
  notification_scrolls=0;start_scrolls=0
  while time.monotonic()<deadline:
   try:n,raw=ui(s)
-  except (subprocess.SubprocessError,ET.ParseError):time.sleep(1);continue
+  except (subprocess.SubprocessError,ET.ParseError,AssertionError):time.sleep(1);continue
   owntext=" ".join(x.get("text","") for x in n if own(x))
-  if ("받아쓰는 중" in owntext or "마이크 활성" in owntext) and any(own(x) and tag(x)=="home_dictation_card" for x in n):
+  if all(own(x) and "fixture_" not in x.get("resource-id","") for x in n) and active(n) and returned_guide(n):
    if not (grant(s,"POST_NOTIFICATIONS") and grant(s,"RECORD_AUDIO")):raise RuntimeError("Active state without required OS grants")
    save(a.evidence,"04-actual-active",raw,s);print("Actual normal capture active",flush=True);return
   if any(permission_controller(x) for x in n):
@@ -97,7 +95,11 @@ def self_test():
  import sys,tempfile
  real=(check_emulator,adb,ui,tap,save)
  def node(**a):return ET.Element("node",a)
- card=node(package=PACKAGE,text="받아쓰는 중",**{"resource-id":"home_dictation_card"})
+ card=node(package=PACKAGE,**{"resource-id":"home_dictation_card"})
+ card.append(node(package=PACKAGE,text="받아쓰는 중 · 자동 음향 분석",**{"resource-id":"dictation_status_event"}))
+ card.append(node(package=PACKAGE,text="(대기 중)…",**{"resource-id":"local_dictation_live_progress"}))
+ guide=node(package=PACKAGE,**{"resource-id":"appbot_guide_tab"})
+ active_screen=[guide,*card.iter("node")]
  def run(screen,granted):
   g=globals();saved=[]
   g.update(check_emulator=lambda s:None,tap=lambda s,n:None,ui=lambda s:(screen,b"<x/>"),save=lambda o,name,raw,s:saved.append(name),
@@ -108,8 +110,8 @@ def self_test():
    except RuntimeError as e:return str(e),saved
    finally:sys.argv=sys.argv[:1];g.update(zip(("check_emulator","adb","ui","tap","save"),real))
  asker=node(package="com.android.permissioncontroller",text="Allow OtherApp to send notifications?")
- rows=(("active screen with both grants is accepted",run([card],"true"),"active"),
-       ("active screen without the microphone grant is refused",run([card],"false"),"Active state without required OS grants"),
+ rows=(("active screen with both grants is accepted",run(active_screen,"true"),"active"),
+       ("active screen without the microphone grant is refused",run(active_screen,"false"),"Active state without required OS grants"),
        ("a prompt for another app is refused",run([asker],"true"),"Unexpected permission requester"))
  bad=0
  for name,(got,_),want in rows:
