@@ -233,5 +233,5 @@
 1.2.6
 # 1.2.7: kih main 86d551784ad4732122f003786af6f0c33c537fe5 (core 7.14.181; full suite 801/801; packed-tgz check green on win-x64 and osx-arm64, run 51738260512 on a head that differs in one test file)
 1.2.7
-# 1.2.8: kih PR 938, head 1ba0bdaa6d
+# 1.2.8: kih main b3defe9b39 (PR 938)
 1.2.8
