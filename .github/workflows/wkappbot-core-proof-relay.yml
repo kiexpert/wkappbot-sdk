@@ -254,7 +254,7 @@ jobs:
           Copy-Item out/head/* $stage -Recurse -Force
           Copy-Item out/launcher-head/wkappbot.exe $stage -Force
           if (-not (Test-Path "$stage/wkappbot.exe")) { Write-Host 'FAIL no launcher was built'; exit 1 }
-          $ran = 0; $failed = 0
+          $ran = 0; $failed = 0; $skipped = 0
           foreach ($dir in @(Get-ChildItem head/csharp/tests -Directory -Filter 'eye-*' | Sort-Object Name)) {
             $script = Join-Path $dir.FullName 'run.py'
             if (-not (Test-Path $script)) { continue }
@@ -273,7 +273,8 @@ jobs:
             # each suite has its own 8 minutes
             if ($p.WaitForExit(480000)) { $code = "$($p.ExitCode)" } else { $p.Kill($true); $p.WaitForExit(); $code = 'timeout' }
             $ok = 0; $bad = 0; $result = ''
-            foreach ($line in @(Get-Content $log, "$log.err" -ErrorAction SilentlyContinue)) {
+            $lines = @(Get-Content $log, "$log.err" -ErrorAction SilentlyContinue)
+            foreach ($line in $lines) {
               if ($line -cmatch '^RESULT \d+/\d+$') { $result = $line; continue }
               if ($line -cmatch '^(ok  |FAIL) (.+?)(  |$)') {
                 if ($Matches[1] -ceq 'FAIL') { $bad++; $mark = 'FAIL' } else { $ok++; $mark = 'ok  ' }
@@ -281,13 +282,19 @@ jobs:
                 Write-Host "  $mark $($row.Substring(0, [Math]::Min(30, $row.Length)))"
               }
             }
+            # every FAIL line counts, also one the row filter did not print; n/m means m - n rows failed
+            $fails = @($lines -cmatch '^FAIL ').Count
+            # a suite for another system says so: exit 0, no FAIL row, no RESULT line, a line that starts "skipped"
+            if ($code -eq '0' -and -not $fails -and -not $result -and @($lines -cmatch '^skipped').Count) {
+              $ran--; $skipped++; Write-Host "SUITE ${name}: skipped by itself"; continue
+            }
             $full = $result -cmatch '^RESULT ([1-9]\d*)/\1$'
             $verdict = 'PASS'
-            if (-not $full -or $bad -or $code -ne '0') { $verdict = 'FAIL'; $failed++ }
-            Write-Host "SUITE ${name}: $(if ($result) { $result } else { 'no RESULT line' }), rows ok $ok FAIL $bad, exit code ${code}: $verdict"
+            if (-not $full -or $fails -or $code -ne '0') { $verdict = 'FAIL'; $failed++ }
+            Write-Host "SUITE ${name}: $(if ($result) { $result } else { 'no RESULT line' }), rows ok $ok FAIL $fails, exit code ${code}: $verdict"
           }
-          Write-Host "eye suites: $ran run, $failed failed"
-          if ($failed -or -not $ran) { exit 1 }
+          Write-Host "eye suites: $ran run, $failed failed, $skipped skipped"
+          if ($failed -or -not ($ran + $skipped)) { exit 1 }
           exit 0
       - name: Eye start gate rows (runs only when the checked-out ref has them; row names and the result only)
         if: ${{ !cancelled() && hashFiles('head/csharp/tests/eye-start-gate/run.sh') != '' }}
@@ -591,7 +598,7 @@ jobs:
           major=$(bash -c 'echo "${BASH_VERSINFO[0]}"')
           if [ "$major" -lt 5 ] || ! timeout 5 true; then echo "FAIL wksh suite tools (bash major $major)"; exit 1; fi
           cp csharp/src/WKAppBot.CLI.Linux/publish/wkappbot "$tools/wksh"
-          ran=0; bad=0
+          ran=0; bad=0; skipped=0
           for script in csharp/tests/wksh-*/run.sh; do
             [ -f "$script" ] || continue
             folder=${script%/run.sh}; name=${folder##*/wksh-}
@@ -609,7 +616,7 @@ jobs:
             result=$(LC_ALL=C grep -aE '^RESULT ([0-9]+/[0-9]+|[0-9]+ pass, [0-9]+ known, [0-9]+ fail|pass [0-9]+ +fail [0-9]+)' "$log" | tail -1 | tr -d '\r' || true)
             summary=""; total=0; failed=0
             if [[ $result =~ ^RESULT\ ([0-9]+)/([0-9]+) ]]; then
-              total=$((10#${BASH_REMATCH[2]})); summary="RESULT $((10#${BASH_REMATCH[1]}))/$total"
+              p=$((10#${BASH_REMATCH[1]})); total=$((10#${BASH_REMATCH[2]})); failed=$((total-p)); summary="RESULT $p/$total"
             elif [[ $result =~ ^RESULT\ ([0-9]+)\ pass,\ ([0-9]+)\ known,\ ([0-9]+)\ fail ]]; then
               p=$((10#${BASH_REMATCH[1]})); k=$((10#${BASH_REMATCH[2]})); failed=$((10#${BASH_REMATCH[3]}))
               total=$((p+k+failed)); summary="RESULT $p pass, $k known, $failed fail"
@@ -619,12 +626,17 @@ jobs:
               if [[ $result =~ \ known-limit\ ([0-9]+) ]]; then limit=$((10#${BASH_REMATCH[1]})); fi
               total=$((p+failed+loud+limit)); summary="RESULT pass $p fail $failed loud $loud known-limit $limit"
             fi
+            rows=$(LC_ALL=C grep -ac '^FAIL ' "$log" || true)
+            # a suite for another system says so: exit 0, no FAIL row, no RESULT line, a line that starts "skipped"
+            if [ "$rc" = 0 ] && [ "$rows" = 0 ] && [ -z "$result" ] && LC_ALL=C grep -aq '^skipped' "$log"; then
+              ran=$((ran-1)); skipped=$((skipped+1)); echo "SUITE $name: skipped by itself"; continue
+            fi
             verdict=PASS
-            if [ "$rc" != 0 ] || [ "$total" = 0 ] || [ "$failed" != 0 ]; then verdict=FAIL; bad=$((bad+1)); fi
-            echo "SUITE $name: ${summary:-no RESULT line}, exit code $rc: $verdict"
+            if [ "$rc" != 0 ] || [ "$total" = 0 ] || [ "$failed" != 0 ] || [ "$rows" != 0 ]; then verdict=FAIL; bad=$((bad+1)); fi
+            echo "SUITE $name: ${summary:-no RESULT line}, FAIL rows $rows, exit code $rc: $verdict"
           done
-          echo "wksh other suites: $ran run, $bad failed"
-          [ "$ran" -gt 0 ] && [ "$bad" = 0 ]
+          echo "wksh other suites: $ran run, $bad failed, $skipped skipped"
+          [ $((ran+skipped)) -gt 0 ] && [ "$bad" = 0 ]
 
   report:
     needs: [pick, windows, emulator, macos]
