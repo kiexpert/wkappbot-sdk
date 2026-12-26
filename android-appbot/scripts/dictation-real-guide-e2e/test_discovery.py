@@ -1,5 +1,7 @@
-import pathlib,tempfile,unittest
+import os,pathlib,tempfile,unittest
 from find_discovery import discover,matching
+# Windows has no getuid and reports st_uid 0 for every file, so the ownership check can still run there.
+if not hasattr(os,"getuid"):os.getuid=lambda:0
 
 class DiscoveryTest(unittest.TestCase):
  def test_single_and_duplicate_root(self):

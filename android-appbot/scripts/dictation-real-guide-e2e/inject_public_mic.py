@@ -1,7 +1,20 @@
 """Host-only injection into one disposable, authenticated Android emulator microphone.
 No app hooks, no prepared transcript, no phone access. Use SDK-provided gRPC stubs.
 """
-import argparse,hashlib,json,os,pathlib,re,subprocess,time
+import argparse,hashlib,json,os,pathlib,re,subprocess,sys,time
+# No arguments is the self-test: it brings its own stand-in transport, so it needs no gRPC and no device.
+if __name__=="__main__" and len(sys.argv)==1:
+ import types
+ class _Rpc(Exception):
+  def __init__(self,code):self._code=code
+  def code(self):return self._code
+ _codes=types.SimpleNamespace(UNAVAILABLE="UNAVAILABLE",UNAUTHENTICATED="UNAUTHENTICATED",PERMISSION_DENIED="PERMISSION_DENIED")
+ _record=lambda **k:types.SimpleNamespace(**k)
+ _record.Mono=_record.AUD_FMT_S16=_record.MODE_UNSPECIFIED=0
+ for _name,_members in (("grpc",{"RpcError":_Rpc,"StatusCode":_codes}),("google",{}),("google.protobuf",{}),
+   ("google.protobuf.empty_pb2",{"Empty":object}),("emulator_controller_pb2",{"AudioFormat":_record,"AudioPacket":lambda **k:k}),
+   ("emulator_controller_pb2_grpc",{"EmulatorControllerStub":None})):
+  sys.modules[_name]=types.ModuleType(_name);sys.modules[_name].__dict__.update(_members)
 import grpc
 from emulator_controller_pb2 import AudioFormat,AudioPacket
 from emulator_controller_pb2_grpc import EmulatorControllerStub
@@ -82,4 +95,37 @@ def main():
    raise RuntimeError(f"Authenticated microphone RPC failed: {e.code().name}") from None
   print(json.dumps({"event":"stream_end","case":a.case,"monotonic_ns":time.monotonic_ns()}),flush=True)
  finally:ch.close()
-if __name__=="__main__":main()
+def self_test():
+ """Discovery, the authenticated-loopback checks and PCM framing against a stand-in server."""
+ import tempfile,types
+ closed=[]
+ def server(anonymous_allowed,booted=True):
+  class Stub:
+   def __init__(self,channel):pass
+   def getStatus(self,_,metadata=None,timeout=None):
+    if metadata is None and not anonymous_allowed:raise grpc.RpcError(grpc.StatusCode.UNAUTHENTICATED)
+    return types.SimpleNamespace(booted=booted)
+  globals()["EmulatorControllerStub"]=Stub
+  grpc.insecure_channel=lambda address:types.SimpleNamespace(close=lambda:closed.append(address))
+ bad=rows=0
+ def row(name,call,want):
+  nonlocal bad,rows
+  try:call();got=""
+  except RuntimeError as e:got=str(e)
+  rows+=1;ok=got==want if not want else want in got;bad+=not ok
+  print(("ok   " if ok else "FAIL ")+name+("" if ok else ": "+got))
+ with tempfile.TemporaryDirectory() as d:
+  ini=pathlib.Path(d)/"pid_1.ini";ini.write_text("port.serial=5554\ngrpc.port="+PORT+"\ngrpc.token=synthetic-fixture-only\n")
+  if not hasattr(os,"getuid"):os.getuid=lambda:0
+  row("a non-emulator serial is refused",lambda:validate_emulator("R3CN70PHYSICAL"),"Refusing non-emulator serial")
+  server(False);row("authenticated endpoint that rejects anonymous is accepted",lambda:get_client(ini,"emulator-5554"),"")
+  row("another emulator's discovery file is refused",lambda:get_client(ini,"emulator-5556"),"discovery mismatch")
+  server(True);row("an endpoint that answers anonymous is refused",lambda:get_client(ini,"emulator-5554"),"Unexpected anonymous")
+  server(False,booted=False);row("an emulator that has not booted is refused",lambda:get_client(ini,"emulator-5554"),"not booted")
+ sizes=[len(p["audio"]) for p in frames(bytes(1500))]
+ rows+=1;bad+=sizes!=[640,640,220];print(("ok   " if sizes==[640,640,220] else "FAIL ")+"PCM is sent in 640-byte frames")
+ print(f"RESULT {rows-bad}/{rows}")
+ return 1 if bad else 0
+if __name__=="__main__":
+ if len(sys.argv)==1:sys.exit(self_test())
+ main()

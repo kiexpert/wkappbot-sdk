@@ -1,5 +1,5 @@
 """Fail-closed exact artifact provenance; no raw API response or credentials in evidence."""
-import argparse,hashlib,json,os,pathlib,re,zipfile
+import argparse,hashlib,json,os,pathlib,re,sys,zipfile
 
 REPO_ID=1217003782
 REPO="kiexpert/wkappbot-sdk"
@@ -48,4 +48,15 @@ def main():
   extract_exact(d/"candidate.zip",d/"candidate.apk",proof)
   (d/"real-guide-e2e-evidence"/"signed-candidate-provenance.json").write_text(json.dumps(proof,indent=2))
  print("Exact same-repository signing provenance verified"+("" if a.metadata_only else "; downloaded ZIP/APK digests and ARM64 libraries verified"))
-if __name__=="__main__":main()
+CANDIDATE_ENV=("ARTIFACT_ID","BUILD_RUN_ID","VERSION_CODE","SOURCE_COMMIT","ZIP_SHA","APK_SHA")
+def self_test():
+ """No arguments and no candidate variable at all: run the provenance and archive tests."""
+ import unittest
+ suite=unittest.defaultTestLoader.loadTestsFromName("test_candidate")
+ result=unittest.TextTestRunner(verbosity=2).run(suite)
+ return 0 if result.testsRun and result.wasSuccessful() and not result.skipped else 1
+if __name__=="__main__":
+ # The real road also takes no argument; it is told apart by its variables, even empty ones.
+ if len(sys.argv)==1 and not any(k in os.environ for k in CANDIDATE_ENV):
+  print("SELF-TEST: no candidate variables are set, no candidate is verified");sys.exit(self_test())
+ main()
