@@ -1,0 +1,26 @@
+name: bootstrap no-prompt
+
+'on':
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/bootstrap-harness.sh'
+      - 'scripts/qa/bootstrap-noprompt-check.mjs'
+      - '.github/workflows/bootstrap-noprompt.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - name: No git call of the postinstall bootstrap can prompt
+        shell: bash
+        run: node scripts/qa/bootstrap-noprompt-check.mjs
