@@ -176,3 +176,60 @@ internal object WindowInventory {
             .put("maxNodes", maxNodes).put("maxDepth", maxDepth).put("structureOnly", true)
     }
 }
+
+/** The Android side of [OwnWindowPolicy]: a11y_windows and a11y_screenshot of AppBot's own window, for the explicit continuation only. */
+internal object OwnWindowRead {
+    private const val MAX_EDGE = 1280
+
+    fun call(name: String, args: JSONObject): JSONObject = when (name) {
+        "a11y_windows" -> OwnWindowPolicy.ownWindows(WindowInventory.read()).let { text(it, it.has("error")) }
+        "a11y_screenshot" -> screenshot(args.opt("windowId") as? Int)
+        else -> fail("window_refused", "Only a11y_windows and a11y_screenshot run here.")
+    }
+
+    private fun text(o: JSONObject, isError: Boolean) = JSONObject()
+        .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", o.toString()))).put("isError", isError)
+
+    private fun fail(code: String, message: String) = text(JSONObject().put("error", code).put("message", message), true)
+
+    private fun refused() = fail("window_refused",
+        "Only a fully uncovered AppBot application window is captured on this path; this window is not one, or another window covers it.")
+
+    /** What the phone sees now: the display of [windowId] and the crop that holds only that window, or null. */
+    private fun cropNow(svc: AppBotA11yService, windowId: Int): Pair<Int, OwnWindowPolicy.Box>? {
+        val target = svc.allWindows().firstOrNull { it.id == windowId } ?: return null
+        val display = svc.displayOf(target)
+        if (!OwnWindowPolicy.onlyOwnScreen(svc.allWindows().map(::facts))) return null
+        return OwnWindowPolicy.crop(svc.windowsOfDisplay(display).map(::facts), windowId)?.let { display to it }
+    }
+
+    private fun facts(w: AccessibilityWindowInfo): OwnWindowPolicy.Win {
+        val bounds = Rect().also { w.getBoundsInScreen(it) }
+        val root = w.root?.takeIf { it.windowId == w.id }
+        return OwnWindowPolicy.Win(w.id, root?.packageName?.toString(), w.type == AccessibilityWindowInfo.TYPE_APPLICATION, w.layer,
+            OwnWindowPolicy.Box(bounds.left, bounds.top, bounds.right, bounds.bottom))
+    }
+
+    private fun screenshot(windowId: Int?): JSONObject {
+        if (Build.VERSION.SDK_INT < 30) return fail("unsupported", "a11y_screenshot needs Android 11 (API 30) or newer.")
+        val svc = AppBotA11yService.instance ?: return fail("accessibility_unavailable", "The AppBot accessibility service is not running.")
+        if (windowId == null) return refused()
+        return try {
+            val page = OwnPage.current.capturable() ?: return fail("page_refused",
+                "Only AppBot's Guide page is captured, with advanced settings closed and no chat or transcript text, unchanged for a second.")
+            val before = cropNow(svc, windowId) ?: return refused()
+            val (display, box) = before
+            val cap = A11yLlmTools.capture(svc, display, Rect(box.left, box.top, box.right, box.bottom))
+            val bitmap = cap.bitmap ?: return fail("screenshot_failed", "No image.")
+            // The image is released only if the phone still sees the same uncovered window after Android returned it.
+            if (cropNow(svc, windowId) != before || OwnPage.current.capturable() != page) {
+                bitmap.recycle()
+                return fail("window_changed", "The window or its page changed or was covered during the capture.")
+            }
+            A11yLlmTools.image(bitmap, MAX_EDGE, JSONObject().put("ok", true).put("displayId", display).put("windowId", windowId)
+                .put("package", OwnWindowPolicy.PACKAGE).put("crop", JSONArray(cap.cropUsed.toList())))
+        } catch (e: Exception) {
+            fail("internal_error", e.javaClass.simpleName)
+        }
+    }
+}

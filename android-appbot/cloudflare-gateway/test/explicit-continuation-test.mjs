@@ -15,7 +15,7 @@ const state=new Map();
 let now=10000, activeSocket, socket;
 const ctx={getWebSockets:()=>[activeSocket]};
 let doInstance=new DeviceConnection(ctx,{}); doInstance.continuations=new ContinuationVault(()=>now);
-let forwards=[], receipts=[], receiptMode='recorded', grantPaths=[], searchRecorded=true, isolatedSupported=true, revoked=false, race=null;
+let forwards=[], receipts=[], receiptMode='recorded', grantPaths=[], searchRecorded=true, isolatedSupported=true, revoked=false, race=null, listChanged=false;
 function makeSocket(){
   const ws={readyState:1};
   ws.send=text=>{
@@ -34,9 +34,11 @@ function makeSocket(){
     const sid=f.headers['mcp-session-id'];
     const valid=!revoked&&sessions.get(sid)===f.headers.authorization;
     const isolated=msg.params?._meta?.['appbot/isolatedDiagnostic']===true;
-    const good=state.get(sid)?.read&&state.get(sid)?.search;
+    const good=!listChanged&&state.get(sid)?.read&&state.get(sid)?.search;
+    const otherWindow=msg.params?.name==='a11y_screenshot'&&msg.params.arguments?.windowId===99;
     const status=valid?200:404;
     const body=valid?{jsonrpc:'2.0',id:msg.id,result:msg.method==='tools/list'?{tools:[],_meta:{'appbot/isolatedDiagnostic':isolatedSupported}}:
+      good&&otherWindow?{isError:true,content:[{type:'text',text:'{"error":"window_refused"}'}]}:
       good?{content:[{type:'text',text:'fixture status'}],...(!isolated?{inbox:['fixture private session notice']}:{})}:{isError:true,content:[{type:'text',text:'REFUSED[skills-lock]: fixture'}]}}:
       {jsonrpc:'2.0',id:msg.id,error:{code:-32001,message:'session not found'}};
     queueMicrotask(()=>doInstance.webSocketMessage(ws,JSON.stringify({type:'http_response',id:f.id,status,headers:{'content-type':'application/json'},body:JSON.stringify(body)})));
@@ -206,5 +208,58 @@ await test('a refused request is answered under its own id, never under an id th
   assert.equal((await send(t)).id,null);
   assert.equal((await send(7,{DEVICE_ORIGIN:'https://fixture.trycloudflare.com'})).id,7);
   assert.equal(forwards.length,n);
+});
+
+// ---- the two screen reads of the last stage (a11y_windows, a11y_screenshot) ----
+const screens=[['a11y_windows'],['a11y_screenshot','7']];
+const proof=async()=>{const t=ticket(await search(ticket(await begin())));assert.ok(t);return t;};
+const read=(t,cmd,sid=S3,auth=own)=>call(['--gate-continuation',t,...cmd],sid,auth);
+const toolCalls=()=>forwards.filter(x=>x.msg.method==='tools/call').length;
+// No tool call reaches the phone for a refused row.
+const refused=async(run)=>{const n=toolCalls();const r=await run();assert.match(result(r),/unavailable/);assert.equal(toolCalls(),n);};
+await test('screen read passes: exact tool call, isolation marker, original session, no ticket forwarded',async()=>{
+  for(const cmd of screens){
+    const t=await proof(), r=await read(t,cmd), sent=forwards.at(-1);
+    assert.equal(result(r),'fixture status');assert.equal(r.result.inbox,undefined);assert.equal(ticket(r),undefined);
+    assert.equal(sent.msg.params.name,cmd[0]);
+    assert.deepEqual(sent.msg.params.arguments,cmd.length===1?{}:{windowId:7});
+    assert.equal(sent.msg.params._meta['appbot/isolatedDiagnostic'],true);
+    assert.equal(sent.headers['mcp-session-id'],S1);assert.ok(!JSON.stringify(sent).includes(t));
+  }
+});
+await test('screen read: unrelated client is refused and cannot consume the ticket',async()=>{
+  for(const cmd of screens){const t=await proof();await refused(()=>read(t,cmd,OTHER,foreign));assert.equal(result(await read(t,cmd)),'fixture status');}
+});
+await test('screen read: rotated or revoked bearer is refused',async()=>{
+  const rotated='Bearer fixture-owner-rotated';
+  for(const cmd of screens){
+    let t=await proof();sessions.set(S3,rotated);await refused(()=>read(t,cmd,S3,rotated));sessions.set(S3,own);
+    t=await proof();revoked=true;await refused(()=>read(t,cmd));revoked=false;
+  }
+});
+await test('screen read: expired ticket is refused',async()=>{
+  for(const cmd of screens){const t=await proof();now+=5*60_000;await refused(()=>read(t,cmd));}
+});
+await test('screen read: replayed ticket is refused',async()=>{
+  for(const cmd of screens){const t=await proof();assert.equal(result(await read(t,cmd)),'fixture status');await refused(()=>read(t,cmd));}
+});
+await test('screen read: replaced device connection is refused',async()=>{
+  const old=activeSocket;
+  for(const cmd of screens){const t=await proof();activeSocket=makeSocket();await refused(()=>read(t,cmd));activeSocket=old;}
+});
+await test('screen read: changed skill list version, the phone refusal reaches the caller unchanged (rule: McpActionGateTest)',async()=>{
+  for(const cmd of screens){const t=await proof();listChanged=true;assert.match(result(await read(t,cmd)),/REFUSED\[skills-lock\]/);listChanged=false;}
+});
+await test('screen read: other package, the gateway forwards only the id and the phone refusal reaches the caller (rule: McpActionGateTest)',async()=>{
+  const r=await read(await proof(),['a11y_screenshot','99']);
+  assert.equal(r.result.isError,true);assert.match(result(r),/window_refused/);
+});
+await test('screen read: any third command or extra word is refused and keeps the ticket',async()=>{
+  const t=await proof();
+  for(const cmd of [['a11y_tree'],['a11y_window_tree'],['a11y_ocr','7'],['a11y_click'],['a11y','windows'],['a11y_windows','7'],['a11y_screenshot'],
+      ['a11y_screenshot','-1'],['a11y_screenshot','07'],['a11y_screenshot','7.5'],['a11y_screenshot','2147483648'],['a11y_screenshot','7','windowOnly'],['a11y_screenshot','--displayId=0']])
+    await refused(()=>read(t,cmd));
+  await refused(()=>call(['--gate-continuation',t,'a11y_windows'],S3,own,{'appbot/isolatedDiagnostic':true}));
+  assert.equal(result(await read(t,['a11y_windows'])),'fixture status');
 });
 console.log(`EXPLICIT CONTINUATION RESULT ${passed}/${passed}`);

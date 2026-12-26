@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +32,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kr.kivilab.appbot.BrowserController
 import kr.kivilab.appbot.GitHubOwnerPrompt
+import kr.kivilab.appbot.OwnPage
 
 /** Keep the existing home flow and only attach the browser after choosing the SDK tab. */
 @Composable
@@ -54,6 +56,8 @@ internal fun HomeSdkTabs(
         -1 -> 1
         else -> if (extraIndex >= 0) extraIndex + 2 else 1
     }
+    val onGuide = selected == 0
+    SideEffect { OwnPage.current.report(OwnPage.GUIDE_TAB, onGuide) }
     BackHandler(selected != 0) { selected = 0 }
     Column(Modifier.fillMaxSize()) {
         ScrollableTabRow(selectedTabIndex = selectedIndex, edgePadding = 0.dp) {

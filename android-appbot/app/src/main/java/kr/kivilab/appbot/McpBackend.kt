@@ -40,4 +40,8 @@ internal interface McpBackend {
     fun flowSeal(data: String): String? = null
     fun flowLocked(): Boolean = false
     fun flowAwait(words: List<String>, timeoutMs: Long): String? = null
+    /** a11y_windows / a11y_screenshot on the explicit continuation, limited to AppBot's own window ([OwnWindowPolicy]). A host without windows refuses. */
+    fun ownWindowRead(name: String, args: JSONObject): JSONObject = JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text")
+        .put("text", JSONObject().put("error", "window_refused").put("message", "This host cannot read AppBot's own window.").toString())))
+        .put("isError", true)
 }
