@@ -135,7 +135,7 @@ jobs:
           ram-size: 4096M
           disk-size: 8G
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -grpc 8554 -grpc-use-token
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -grpc 8554 -grpc-use-token -qemu -cpu host
           script: bash android-appbot/scripts/dictation-stream/real-audio-proof.sh "$RUNNER_TEMP/stream-proof" "$RUNNER_TEMP/whisper-models" "$RUNNER_TEMP/real-audio-visual"
       - name: Upload screenshots, recording and report
         if: always()
