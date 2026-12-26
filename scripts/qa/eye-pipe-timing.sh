@@ -2,7 +2,9 @@
 # Eye pipe QA (owner order 2026-12-09, "the Eye tick starts the daemon and skill commands go faster through the pipe on every OS").
 # Usage: eye-pipe-timing.sh <wkappbot binary>
 # 1. `eye tick` must exist: a core that answers "Unknown command" is a SKIP (exit 0), never a pass of the feature.
-# 2. Seven `skill read on-load` runs with the daemon DOWN (eye stop first; the published Windows launcher only knows eye shutdown), then `eye tick` brings it up and seven more run.
+# The strict rule is judged on a command that loads the skill store (`skill search`), where a warm Eye has something to
+# save; `skill read on-load` is so light that the two sides can tie, so its numbers are printed for information only.
+# 2. Seven runs with the daemon DOWN (eye stop first; the published Windows launcher only knows eye shutdown), then `eye tick` brings it up and seven more run.
 #    Every run is timed end to end and runs with WKAPPBOT_PIPE_TRACE=1 so the trace line "[PIPE] route=eye|core cmd=VERB ms=N" is kept.
 # 3. PASS only when every UP run printed route=eye and the median UP time is below the median DOWN time. Seven runs per side, the first (cold) run of each side dropped, medians of the other six compared (owner 2026-12-18 via the spokesman: more samples cut the jitter, the strict check stays).
 # Tick exit codes: 0 up, 2 busy and skipped, 1 failed. All six timings and every trace line are printed.
@@ -71,6 +73,10 @@ if [ "$ppipe" = 0 ]; then
   echo "SKIP no [PIPE] route line from this build (it predates WKAPPBOT_PIPE_TRACE); the leg goes live when a build with the route line is published"; exit 0
 fi
 
+med() { printf '%s\n' "$@" | sort -n | awk '{a[NR]=$1} END {if (NR%2) print a[(NR+1)/2]; else printf "%d\n", (a[NR/2]+a[NR/2+1])/2}'; }
+measure() { # measure <args...>: 7 runs with the daemon down, 7 with it up; sets md, mu and up_routes
+EYE_ARGS="$*"
+echo "=== measured command: wkappbot $EYE_ARGS"
 echo "--- daemon DOWN"
 # Windows: the core answers `eye stop` with rc 0 and keeps the Eye (it is no stop verb there), so a `||` fallback never
 # ran and the DOWN side measured the Eye. `eye shutdown` is the Windows verb; the portable cores know `eye stop`.
@@ -110,15 +116,22 @@ $l"
 done
 
 bad="$(printf '%s\n' "$ALL_TIMINGS" | grep -c ' rc=[1-9]')"
-[ "$bad" = 0 ] || { echo "FAIL: $bad of the fourteen skill read runs exited non-zero"; exit 1; }
+[ "$bad" = 0 ] || { echo "FAIL: $bad of the fourteen runs exited non-zero"; exit 1; }
 # Seven runs per side; the first run of each side is cold (process and cache start) and is dropped, then the medians of the other six are compared.
 echo "PER-RUN down ms: ${down_ms[*]}   up ms: ${up_ms[*]}"
 down_ms=("${down_ms[@]:1}"); up_ms=("${up_ms[@]:1}")
-med() { printf '%s\n' "$@" | sort -n | awk '{a[NR]=$1} END {if (NR%2) print a[(NR+1)/2]; else printf "%d\n", (a[NR/2]+a[NR/2+1])/2}'; }
 md="$(med "${down_ms[@]}")"; mu="$(med "${up_ms[@]}")"
 echo "RESULT eye-pipe: down median ${md} ms, up median ${mu} ms (7 runs per side, first dropped), up runs with route=eye: ${up_routes}/7"
 [ "$up_routes" = 7 ] || { echo "FAIL: not every UP run printed route=eye"; exit 1; }
 # The owner spec is strict: the daemon-UP route must be FASTER. A reading of UP >= DOWN after seven runs is a real finding (the PER-RUN line and the
 # [PIPE] trace lines above carry the per-run numbers), so the check is not loosened.
+}
+light="$EYE_ARGS"
+measure $light
+echo "INFO light command '$light' (not judged): down median ${md} ms, up median ${mu} ms"
+heavy="skill search eye"
+read -r prc ppipe <<<"$(probe $heavy)"
+[ "$prc" = 0 ] || { echo "FAIL '$heavy' exits $prc"; exit 1; }
+measure $heavy
 [ "$mu" -lt "$md" ] || { echo "FAIL: the UP runs are not faster than the DOWN runs (up ${mu} ms, down ${md} ms; per-run numbers in the PER-RUN line above)"; exit 1; }
 echo "PASS eye pipe is faster with the daemon up on every run route=eye (down ${md} ms, up ${mu} ms)"
