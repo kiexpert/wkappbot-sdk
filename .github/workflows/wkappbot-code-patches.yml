@@ -195,7 +195,8 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then echo "$P" >> "$GITHUB_PATH"; else echo "$P/bin" >> "$GITHUB_PATH"; fi
           echo "$H/.local/bin" >> "$GITHUB_PATH"
           printf '%s\n' '{"permissions":{"allow":["Bash(ls)"]},"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"/usr/local/bin/my-own-linter.sh"}]}]}}' > "$H/.claude/settings.json"
-          HOME="$H" USERPROFILE="$H" node scripts/qa/wkappbot-code-e2e.mjs --snapshot "$RUNNER_TEMP/before.txt"
+          # GITHUB_ENV starts with the next step, so the snapshot gets the prefix here
+          HOME="$H" USERPROFILE="$H" npm_config_prefix="$P" node scripts/qa/wkappbot-code-e2e.mjs --snapshot "$RUNNER_TEMP/before.txt"
       - name: PowerShell is present or gone, as the leg says
         env:
           WANT: ${{ matrix.pwsh }}
