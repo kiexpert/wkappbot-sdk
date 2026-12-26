@@ -88,4 +88,18 @@ internal object StereoSourceSelection {
             attempt(Source.VOICE_RECOGNITION, null)
         return Selection(selected, failure, tried.toList())
     }
+
+    /** Capture frames proved the passed source duplicates one channel: ask voice recognition,
+     * once per session, before mono. Any other failure, or lost permission, goes straight to mono. */
+    fun <S : Any> afterDuplicate(failure: StereoCaptureContract.Failure?, tried: List<Tried>,
+        authorized: () -> Boolean, voice: () -> Attempt<S>): Selection<S> {
+        val reason = failure ?: StereoCaptureContract.Failure.OPEN_BUILD
+        if (reason != StereoCaptureContract.Failure.DUPLICATE_CHANNELS ||
+            tried.any { it.source == Source.VOICE_RECOGNITION } || !authorized())
+            return Selection(null, reason, tried)
+        val result = voice()
+        val outcome = if (result.selected != null) CHECKING else result.failure.name.lowercase(Locale.ROOT)
+        return Selection(result.selected, if (result.selected != null) reason else result.failure,
+            tried + Tried(Source.VOICE_RECOGNITION, outcome))
+    }
 }

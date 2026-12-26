@@ -121,4 +121,34 @@ class StereoSourceSelectionTest {
         assertEquals(listOf("routed_device_null", "support_unknown", "duplicate_channels"),
             StereoSourceSelection.settle(tried, "duplicate_channels").map { it.outcome })
     }
+
+    private val passed = listOf(StereoSourceSelection.Tried(StereoSourceSelection.Source.MIC, "duplicate_channels"))
+
+    @Test fun duplicateDuringCaptureTriesVoiceRecognitionOnce() {
+        var asked = 0
+        val voice = { asked++; StereoSourceSelection.Attempt<String>("voice", Failure.OPEN_BUILD) }
+        val result = StereoSourceSelection.afterDuplicate(Failure.DUPLICATE_CHANNELS, passed, { true }, voice)
+        assertEquals("voice", result.selected)
+        assertEquals("voice_recognition=checking_channels", result.tried.last().let { "${it.source.wire}=${it.outcome}" })
+        val again = StereoSourceSelection.afterDuplicate(Failure.DUPLICATE_CHANNELS,
+            StereoSourceSelection.settle(result.tried, "duplicate_channels"), { true }, voice)
+        assertNull(again.selected)
+        assertEquals(1, asked)
+    }
+
+    @Test fun rejectedRetryKeepsItsReason() {
+        val result = StereoSourceSelection.afterDuplicate(Failure.DUPLICATE_CHANNELS, passed, { true }) {
+            StereoSourceSelection.Attempt<String>(null, Failure.MAPPING) }
+        assertNull(result.selected)
+        assertEquals(Failure.MAPPING, result.failure)
+        assertEquals("mapping", result.tried.last().outcome)
+    }
+
+    @Test fun otherFailuresAndRevokedPermissionNeverReopen() {
+        var asked = 0
+        val voice = { asked++; StereoSourceSelection.Attempt<String>("voice", Failure.OPEN_BUILD) }
+        StereoSourceSelection.afterDuplicate(Failure.SILENCED, passed, { true }, voice)
+        StereoSourceSelection.afterDuplicate(Failure.DUPLICATE_CHANNELS, passed, { false }, voice)
+        assertEquals(0, asked)
+    }
 }

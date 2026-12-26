@@ -22,7 +22,9 @@ internal class AndroidDictationPcmSource private constructor(
     private val onMode: (DictationStereoTrial.Mode) -> Unit,
     private var tried: List<StereoSourceSelection.Tried>,
     private val onSources: (List<StereoSourceSelection.Tried>) -> Unit,
+    private val voiceRetry: () -> StereoSourceSelection.Attempt<Pair<AudioRecord, StereoCaptureContract.DirectRoute?>>,
 ) : LocalPcmCapture.Source {
+    private var endedBy: StereoCaptureContract.Failure? = null
     private val reader = if (direct != null) StereoCaptureContract.Reader() else null
     private var closed = false
     private var pendingFallback = DictationStereoTrial.Mode.FALLBACK_CHANGED
@@ -63,7 +65,8 @@ internal class AndroidDictationPcmSource private constructor(
             else -> reader?.lastFailure?.let(DictationStereoTrial::fallbackFor)
                 ?: DictationStereoTrial.Mode.FALLBACK_CHANGED
         }
-        settle(reader?.lastFailure?.name?.lowercase(Locale.ROOT) ?: "read_error")
+        endedBy = reader?.lastFailure
+        settle(endedBy?.name?.lowercase(Locale.ROOT) ?: "read_error")
         needsRestart = true
         direct = null
         reader?.reset()
@@ -83,6 +86,21 @@ internal class AndroidDictationPcmSource private constructor(
         val old = recorder
         recorder = null
         old?.let(::release)
+        if (!authorized()) return false
+        val again = StereoSourceSelection.afterDuplicate(endedBy, tried, authorized, voiceRetry)
+        endedBy = null
+        if (again.tried != tried) {
+            tried = again.tried
+            try { onSources(tried) } catch (_: RuntimeException) {}
+            pendingFallback = DictationStereoTrial.fallbackFor(again.failure)
+        }
+        again.selected?.let { (next, route) ->
+            if (!authorized()) { release(next); return false }
+            recorder = next
+            direct = route
+            needsRestart = false
+            return true
+        }
         if (!authorized()) return false
         recorder = openStarted(AudioFormat.CHANNEL_IN_MONO, authorized)
         needsRestart = false
@@ -359,7 +377,12 @@ internal class AndroidDictationPcmSource private constructor(
             val fallback = DictationStereoTrial.fallbackFor(failure)
             if (!authorized()) { release(recorder); return null }
             try { onDiagnostic(diagnostic) } catch (_: RuntimeException) {}
-            return AndroidDictationPcmSource(recorder, authorized, route, onMode, chosen.tried, onSources).also {
+            val voiceRetry = {
+                val opened = attempt(MediaRecorder.AudioSource.VOICE_RECOGNITION, null,
+                    DictationStereoTrial.Mode.TRYING_VOICE_RECOGNITION)
+                StereoSourceSelection.Attempt(opened, failure)
+            }
+            return AndroidDictationPcmSource(recorder, authorized, route, onMode, chosen.tried, onSources, voiceRetry).also {
                 it.report(if (route != null) DictationStereoTrial.Mode.TRYING else fallback)
             }
         }
