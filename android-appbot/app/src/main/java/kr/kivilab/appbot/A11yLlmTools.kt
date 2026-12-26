@@ -1046,7 +1046,7 @@ object A11yLlmTools {
     }
 
     /** Scales [soft] to [maxEdge], adds the PNG's size to [res] and returns both as the tool result; recycles [soft]. */
-    private fun image(soft: Bitmap, maxEdge: Int, res: JSONObject): JSONObject {
+    internal fun image(soft: Bitmap, maxEdge: Int, res: JSONObject): JSONObject {
         val longEdge = maxOf(soft.width, soft.height)
         val scale = if (longEdge > maxEdge) maxEdge.toFloat() / longEdge else 1f
         val nw = maxOf(1, (soft.width * scale).toInt()); val nh = maxOf(1, (soft.height * scale).toInt())

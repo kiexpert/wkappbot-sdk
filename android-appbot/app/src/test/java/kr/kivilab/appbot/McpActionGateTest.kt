@@ -164,4 +164,60 @@ class McpActionGateTest {
         System.out.println("RESULT $pass/6")
         assertEquals(6, pass)
     }
+
+    // ---- screen reading on the explicit continuation: AppBot's own window only (OwnWindowPolicy) ----
+
+    private val own = OwnWindowPolicy.PACKAGE
+    private fun box(l: Int, t: Int, r: Int, b: Int) = OwnWindowPolicy.Box(l, t, r, b)
+    private fun app(id: Int = 7, pkg: String? = own, layer: Int = 1, at: OwnWindowPolicy.Box = box(0, 0, 1000, 2000)) =
+        OwnWindowPolicy.Win(id, pkg, true, layer, at)
+    private fun bar(at: OwnWindowPolicy.Box, pkg: String? = "com.android.systemui") = OwnWindowPolicy.Win(90, pkg, false, 5, at)
+
+    @Test fun ownWindowOtherPackageAndNonApplicationAreRefused() {
+        assertEquals(box(0, 0, 1000, 2000), OwnWindowPolicy.crop(listOf(app()), 7))
+        for (pkg in listOf("com.example.other", "kr.kivilab.appbot.other", null)) assertNull(OwnWindowPolicy.crop(listOf(app(pkg = pkg)), 7))
+        assertNull(OwnWindowPolicy.crop(listOf(OwnWindowPolicy.Win(7, own, false, 1, box(0, 0, 100, 100))), 7))
+        assertNull(OwnWindowPolicy.crop(listOf(app()), 8))
+        assertNull(OwnWindowPolicy.crop(emptyList(), 7))
+    }
+
+    @Test fun ownWindowEdgeBarsAreCutOffAndAnythingElseOnTopIsRefused() {
+        val bars = listOf(app(), bar(box(0, 0, 1000, 80)), OwnWindowPolicy.Win(91, null, false, 6, box(0, 1900, 1000, 2000)))
+        assertEquals(box(0, 80, 1000, 1900), OwnWindowPolicy.crop(bars, 7))
+        val dialog = app(id = 8, pkg = "com.example.other", layer = 3, at = box(100, 500, 900, 900))
+        assertNull(OwnWindowPolicy.crop(listOf(app(), dialog), 7))
+        assertNull(OwnWindowPolicy.crop(listOf(app(), bar(box(960, 800, 1000, 900))), 7)) // side handle
+        assertNull(OwnWindowPolicy.crop(listOf(app(), bar(box(0, 0, 1000, 2000))), 7)) // full shade
+        assertNull(OwnWindowPolicy.crop(listOf(app(), bar(box(0, 900, 1000, 1100))), 7)) // band across the middle
+    }
+
+    @Test fun ownWindowIgnoresWindowsBelowBesideOrItsOwn() {
+        val windows = listOf(app(), app(id = 8, pkg = "com.example.other", layer = 0),
+            app(id = 9, pkg = "com.example.other", layer = 3, at = box(1000, 0, 2000, 2000)), bar(box(100, 100, 200, 200), pkg = own))
+        assertEquals(box(0, 0, 1000, 2000), OwnWindowPolicy.crop(windows, 7))
+    }
+
+    @Test fun ownWindowListKeepsNoOtherPackage() {
+        fun w(pkg: Any, id: Int) = JSONObject().put("packageName", pkg).put("windowId", id)
+        val inventory = JSONObject().put("windows", JSONArray().put(w(own, 7)).put(w("com.example.other", 8)).put(w(JSONObject.NULL, 9)))
+            .put("displaySummary", JSONArray().put(JSONObject().put("osApplicationWindows", 3))).put("truncated", false)
+        val out = OwnWindowPolicy.ownWindows(inventory)
+        assertEquals(1, out.getJSONArray("windows").length())
+        assertEquals(7, out.getJSONArray("windows").getJSONObject(0).getInt("windowId"))
+        assertFalse(out.has("displaySummary"))
+        assertFalse(out.toString().contains("com.example.other"))
+        assertTrue(OwnWindowPolicy.ownWindows(JSONObject().put("error", "accessibility_unavailable")).has("error"))
+    }
+
+    @Test fun aChangedSkillListVersionLocksBothScreenReadsAgain() {
+        val g = gate().apply { listRequired = true }
+        fun list(version: String) = RequiredSkills(version, mapOf("on-load" to "h"))
+        g.setRequired(list("v1"))
+        assertTrue(g.recordRead("s1", "on-load", null, null))
+        assertTrue(g.recordSearch("s1", 3))
+        val shot = JSONObject().put("windowId", 7)
+        allowed(g.check("s1", "a11y_screenshot", shot)); allowed(g.check("s1", "a11y_windows", JSONObject()))
+        g.setRequired(list("v2"))
+        refused(g.check("s1", "a11y_screenshot", shot), "skills"); refused(g.check("s1", "a11y_windows", JSONObject()), "skills")
+    }
 }

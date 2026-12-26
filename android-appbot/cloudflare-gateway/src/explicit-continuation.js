@@ -57,7 +57,18 @@ export function parseContinuation(body) {
     return { stage: 'search', ticket: token, body: plain, id: msg.id };
   if (command.length === 2 && DIAGNOSTICS.has(command.join(' ')))
     return { stage: 'status', ticket: token, id: msg.id, body: JSON.stringify({ ...msg, params: { ...p, _meta: { ...p._meta, [ISOLATED_DIAGNOSTIC_META]: true }, arguments: { ...a, args: command } } }) };
+  const screen = screenRead(command);
+  if (screen) return { stage: 'status', ticket: token, id: msg.id, body: JSON.stringify({ ...msg, params: { ...p, ...screen, _meta: { ...p._meta, [ISOLATED_DIAGNOSTIC_META]: true } } }) };
   return invalid;
+}
+
+// The only two screen reads of the last stage. The gateway cannot know which package a window id belongs to:
+// the phone checks that itself and refuses every window that is not AppBot's own.
+function screenRead(command) {
+  if (command.length === 1 && command[0] === 'a11y_windows') return { name: 'a11y_windows', arguments: {} };
+  if (command.length === 2 && command[0] === 'a11y_screenshot' && /^(0|[1-9][0-9]{0,9})$/.test(command[1]) && Number(command[1]) <= 2147483647)
+    return { name: 'a11y_screenshot', arguments: { windowId: Number(command[1]) } };
+  return null;
 }
 export async function continuationOwner(auth) {
   const token = typeof auth === 'string' ? auth.match(/^Bearer (\S+)$/)?.[1] : null;
