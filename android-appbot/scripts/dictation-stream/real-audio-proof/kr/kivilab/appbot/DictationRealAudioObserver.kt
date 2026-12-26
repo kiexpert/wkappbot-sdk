@@ -85,7 +85,7 @@ class DictationRealAudioObserver : Instrumentation() {
         var saved = 0
         var phase = ""
         var archiveAt = 0L
-        deadline = SystemClock.uptimeMillis() + 45 * 60_000
+        deadline = SystemClock.uptimeMillis() + 90 * 60_000
         while (!File(dir, "stop").exists() && SystemClock.uptimeMillis() < deadline) {
             val shown = JSONArray()
             walk(uiAutomation.rootInActiveWindow) { node ->
@@ -107,7 +107,7 @@ class DictationRealAudioObserver : Instrumentation() {
                     saved = entries.size
                 }
             }
-            SystemClock.sleep(80)
+            SystemClock.sleep(150)
         }
         event("stopped", "screen" to texts().toString())
     }

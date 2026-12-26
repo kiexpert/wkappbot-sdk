@@ -17,7 +17,7 @@ adb wait-for-device
 # The x86_64 Whisper build needs these; without them it dies with an illegal instruction.
 echo "guest SIMD flags: $(adb shell cat /proc/cpuinfo | tr ' \t\r' '\n\n\n' | grep -E '^(sse4_2|avx|avx2|fma|f16c|avx512f)$' | sort -u | tr '\n' ' ')" | tee -a "$OUT/device.txt"
 for flag in avx2 fma f16c; do
-  adb shell cat /proc/cpuinfo | grep -qw "$flag" || echo "guest CPU lacks $flag" | tee -a "$OUT/device.txt"
+  adb shell cat /proc/cpuinfo | grep -qw "$flag" || { echo "guest CPU lacks $flag" | tee -a "$OUT/device.txt"; exit 1; }
 done
 . .github/workflows/scripts/android-appbot-anr-guard.sh
 anr_guard_settle

@@ -41,24 +41,50 @@ def onset_seconds(pcm):
     return 0.0
 
 
+def words_of(event):
+    """Recognized words in one live state. The row's other text (waiting, acoustic shorthand) is not recognition."""
+    return " ".join(lane["text"] for lane in event["lanes"] if lane["tag"].startswith("dictation_live_lane_"))
+
+
+def merge(words, shown):
+    """A lane shows only its last words after an ellipsis; splice them onto what was shown before."""
+    new = shown.split()
+    if not new or new[0] != "…":
+        return new
+    new = new[1:]
+    for i in range(len(words) - 1, -1, -1):
+        if new and words[i] == new[0]:
+            return words[:i] + new
+    return words + new
+
+
+def busy(events):
+    """Whether the live row still says it is collecting or decoding."""
+    for e in reversed(events):
+        if e["kind"] == "live":
+            text = " ".join(lane["text"] for lane in e["lanes"])
+            return "인식 중" in text or "음향 수집 중" in text
+    return False
+
+
 def score(fixtures, events):
     """Attribute live and saved text to each fixture by device-clock time window."""
     for n, f in enumerate(fixtures):
         lo = f["start"]
         hi = fixtures[n + 1]["start"] if n + 1 < len(fixtures) else float("inf")
         f["final"] = " ".join(e["text"].strip() for e in events if e["kind"] == "final" and lo <= e["spokenAt"] < hi)
-        states = []
-        for e in events:
-            if e["kind"] == "live" and lo <= e["at"] < hi:
-                text = " ".join(lane["text"] for lane in e["lanes"])
-                states.append((e["at"], text))
+        saved = [e["at"] for e in events if e["kind"] == "final" and lo <= e["spokenAt"] < hi]
+        f["final_after_stream_end"] = (max(saved) - f["end"]) / 1000 if saved and f.get("end") else None
+        states = [(e["at"], words_of(e)) for e in events if e["kind"] == "live" and lo <= e["at"] < hi]
         # One utterance's live text grows until it is cleared; keep the last text of each.
-        finished, last = [], ""
+        finished, words = [], []
         for _, text in states:
-            if not text and last:
-                finished.append(last)
-            last = text
-        f["live"] = " / ".join(finished + ([last] if last else []))
+            if text:
+                words = merge(words, text)
+            elif words:
+                finished.append(" ".join(words))
+                words = []
+        f["live"] = " / ".join(finished + ([" ".join(words)] if words else []))
         texts = []
         for _, text in states:
             if text and (not texts or texts[-1] != text):
@@ -83,7 +109,11 @@ def report(fixtures, head):
                       f"  live : {f['live'] or '(nothing)'}",
                       f"  final: {f['final'] or '(nothing)'}",
                       f"  syllable hits: live {hits(f['expected'], f['live'])}/{size}, final {hits(f['expected'], f['final'])}/{size}",
-                      f"  first word on screen after voice onset was sent: {delay}; live text changes: {len(f['live_updates'])}"]
+                      f"  first word on screen after voice onset was sent: {delay}; live text changes: {len(f['live_updates'])}",
+                      "  saved sentence after the audio ended: " + ("none" if f.get("final_after_stream_end") is None
+                                                               else f"{f['final_after_stream_end']:.1f} s")]
+            if f.get("problem"):
+                lines.append(f"  NOT DELIVERED: {f['problem']}")
             if group == "wav":
                 lines += [f"    live step: {t}" for t in f["live_updates"]]
         delays = sorted(f["first_word_delay"] for f in rows if f["first_word_delay"] is not None)
@@ -178,7 +208,7 @@ def run(a):
                                     stdout=(out / "observer.log").open("w"), stderr=subprocess.STDOUT)
         adb("shell", "rm -f /sdcard/wk-stop /sdcard/wk-part-*.mp4")
         recorder = subprocess.Popen(["adb", "-s", SERIAL, "shell",
-                                     "i=10; while [ $i -lt 30 ] && [ ! -e /sdcard/wk-stop ]; do "
+                                     "i=10; while [ $i -lt 60 ] && [ ! -e /sdcard/wk-stop ]; do "
                                      "screenrecord --time-limit 180 --size 360x800 --bit-rate 700000 /sdcard/wk-part-$i.mp4; i=$((i+1)); done"])
         deadline = time.time() + 420
         while not any(e["kind"] == "ready" for e in device_events()):
@@ -187,22 +217,44 @@ def run(a):
             time.sleep(3)
         offset = clock_offset()
         shot(out, "00-ready")
-        # (a) the table, one stream per row.
-        by_id = {r["id"]: r["text"] for r in rows}
-        for at, e in play(a.discovery, ["--case", "table", "--rows", str(out / "table-rows.json"), "--gap", "2.0"], out):
-            name = f"table-{e.get('id')}-{by_id.get(e.get('id'), '')}"
-            if e["event"] == "table_row_start":
-                # 1 s of silence leads each row; a single syllable is short, so onset is taken as the end of that lead.
-                fixtures.append({"group": "table", "id": e["id"], "expected": by_id[e["id"]],
-                                 "start": at + offset, "onset": at + offset + 1000})
-                pause_until(at + 1200)
-                shot(out, f"{name}-1early")
-                pause_until(at + 2400)
-                shot(out, f"{name}-2middle")
-            elif e["event"] == "table_row":
-                pause_until(at + 1300)
-                shot(out, f"{name}-3end")
-        time.sleep(8)
+
+        def wait_for_app(start):
+            """Next fixture only after this one is saved and the row is idle (or gave up), so decoding cannot pile up."""
+            begun = time.time()
+            while time.time() - begun < 45:
+                time.sleep(1)
+                events = device_events()
+                done = any(e["kind"] == "final" and e["spokenAt"] >= start for e in events)
+                if not busy(events) and time.time() - begun > (2 if done else 8):
+                    return
+        # (a) the table in order, one stream per row.
+        failures = 0
+        for r in rows:
+            name = f"table-{r['id']}-{r['text']}"
+            single = out / "row.json"
+            single.write_text(json.dumps([r], ensure_ascii=False), encoding="utf-8")
+            fixture = {"group": "table", "id": r["id"], "expected": r["text"], "start": time.time() * 1000 + offset}
+            fixtures.append(fixture)
+            try:
+                for at, e in play(a.discovery, ["--case", "table", "--rows", str(single), "--gap", "0"], out):
+                    if e["event"] == "table_row_start":
+                        # 1 s of silence leads each row; a single syllable is short, so onset is taken as the end of that lead.
+                        fixture.update(start=at + offset, onset=at + offset + 1000)
+                        pause_until(at + 1200)
+                        shot(out, f"{name}-1early")
+                        pause_until(at + 2400)
+                        shot(out, f"{name}-2middle")
+                    elif e["event"] == "table_row":
+                        fixture["end"] = at + offset
+                failures = 0
+            except (RuntimeError, queue.Empty) as failure:
+                fixture["problem"] = str(failure)[-200:]
+                failures += 1
+                if failures == 3:
+                    raise
+            wait_for_app(fixture["start"])
+            shot(out, f"{name}-3end")
+        (out / "row.json").unlink(missing_ok=True)
         # (b) the four human recordings.
         for i in range(4):
             path = a.wavs / f"{i}.wav"
@@ -217,7 +269,9 @@ def run(a):
                     shot(out, f"human-{i}-1early")
                     pause_until(at + (1 + seconds / 2 + 0.5) * 1000)
                     shot(out, f"human-{i}-2middle")
-            time.sleep(7)
+                elif e["event"] == "stream_end":
+                    fixtures[-1]["end"] = at + offset
+            wait_for_app(fixtures[-1]["start"])
             shot(out, f"human-{i}-3end")
     except Exception as failure:  # upload what did run, with the exact error
         problem = f"{type(failure).__name__}: {failure}"
@@ -281,14 +335,17 @@ def self_test():
     ]
     fixtures = [{"group": "wav", "id": "0.wav", "expected": "가나", "start": 1000, "onset": 2000},
                 {"group": "table", "id": "c01v01", "expected": "가", "start": 9000, "onset": 10000}]
-    events = [{"kind": "live", "at": 2500, "lanes": [{"tag": "t", "text": "가"}]},
-              {"kind": "live", "at": 2900, "lanes": [{"tag": "t", "text": "가나"}]},
+    lane = "dictation_live_lane_center"
+    events = [{"kind": "live", "at": 2100, "lanes": [{"tag": "dictation_live_horizontal_body", "text": "(음향 수집 중) · =Aw"}]},
+              {"kind": "live", "at": 2500, "lanes": [{"tag": lane, "text": "가"}]},
+              {"kind": "live", "at": 2900, "lanes": [{"tag": lane, "text": "가나"}]},
               {"kind": "live", "at": 3000, "lanes": []},
               {"kind": "final", "at": 4000, "spokenAt": 2100, "text": "가나."},
               {"kind": "final", "at": 11000, "spokenAt": 10100, "text": "다"}]
     score(fixtures, events)
     checks.append(("text is attributed by time window", fixtures[0]["live"] == "가나" and fixtures[0]["final"] == "가나."
                    and fixtures[0]["first_word_delay"] == 0.5 and fixtures[1]["final"] == "다" and fixtures[1]["first_word_delay"] is None))
+    checks.append(("an elided lane is spliced onto earlier words", merge(["a", "b", "c"], "… b c d") == ["a", "b", "c", "d"]))
     checks.append(("report states the numbers", "final 2/2" in report(fixtures, []) and "exactly the one syllable: 0/1" in report(fixtures, [])))
     for name, ok in checks:
         print(("ok   " if ok else "FAIL ") + name)
