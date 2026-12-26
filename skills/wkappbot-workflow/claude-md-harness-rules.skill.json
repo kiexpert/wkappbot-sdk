@@ -1,10 +1,18 @@
 {
   "id": "claude-md-harness-rules",
   "app": "wkappbot-workflow",
-  "title": "claude-md-harness-rules",
+  "title": "CLAUDE.md harness rules (T1 core): syntax + study-lock + score",
   "title_ko": null,
-  "desc": "How to configure per-repo harness rules in CLAUDE.md: harness:safe/block/warn/done/skill syntax, tInput format, body lines, template injection. Includes the harness:skill study-lock (principle/implementation/usage): isEditOp recognition, file-path-only patterns, 4-condition block matrix, executed-read detection.",
+  "desc": "How to configure per-repo CLAUDE.md harness rules: harness:safe/block/warn/done/skill syntax, tInput format, body lines, the study-lock principle, the TIER0/1/2 exemption ladder, and the skill-currency SCORE formula. T1 core -- recipes in -howto, dated impl history + gemini dynamic-deny internals in -ref, full pre-2026-07-09 step archive in git history.",
   "steps": [
+    "STUDY-LOCK (a harness:skill block with FILE-PATH-ONLY regex and 3 or more skill read lines): force the editor to STUDY the governing skills before editing a sensitive file. VALID skill = exists, fresh, and score 60 or more; 3 VALID needed. Score = StructScore times 0.99 to the power of age days; StructScore is 100 for 10 steps or fewer, and a fat skill starts at 0 and earns +40 for an id-howto, +40 for an id-ref, +20 for a NAVIGATION step (cap 85). The three entries of a lock follow the three-tier questions (Usage, Impl, Task) and are labelled in the body so they do not drift (owner 2026-09-10). A lock must MOVE WITH THE FILE on rename (the lock list is already the protected-file set). A lock harvests skill ids from a file own output strings, so a message-building file demands many reads. ROAD seat 1130: a new key in a scan-and-carry lock joins the carry key list too, or a read counts for one call //why:ps1 compliance twin keeps its seven study locks on promotion //why:paid before the ps1 twin list edit //why:will follow: study-lock (a harness:skill block",
+    "SYNTAX: a rule is one header line, harness:ACTION REGEX (actions safe, block, warn, done, skill), plus body lines (plain text shown in the block message; a line starting with ! runs as PowerShell and its output is appended). The CWD project CLAUDE.md, the edited file repo-root CLAUDE.md and the global CLAUDE.md are all read at session start. The regex matches the rendered text of ToolName(cmd), so ALWAYS anchor a block or warn pattern to ToolName with an open paren (Bash\\( or Edit\\() and never an incidental substring; an exact-equality filename test misses path variants. Put safe BEFORE block, keep regex simple, validate with wkharness.ps1 -Test, and every skill read id named in a body MUST resolve in the catalog (an unknown id makes an unsatisfiable lock). Recipes: claude-md-harness-rules-howto; history: claude-md-harness-rules-ref. //why:wave six bare reads accepted this core clean //why:wave six bare reads accepted this core clean-unknown //why:Header line keeps rules readable //why:Keep safe rules before block rules //why:Keep safe rules before block rules //why:no CLAUDE md rule changed here //why:syntax rule read for the nudge seam",
+    "DECISION: THE EXEMPTION LADDER IS SACRED: TIER0 (never blockable, never stall-counted) = the Skill tool, wkappbot skill read, search, list, edit, contribute, and Edit or Write of any .md file. A guard meant to fire on a .md or CLAUDE.md edit must sit BEFORE the TIER0 exit in wkharness-guards.ps1. Knowledge-ification and harness self-repair must never be blockable. //why:self repair path stayed reachable through locks //why:my on-load allow let a piped head-60 read pass the lock //why:my on-load allow let a piped head-60 read pass the lock-unknown //why:refusal text must name the trail it accepts //why:turn key helper stays fail-open never blocks //why:dispatcher crash on Linux blocks every root sector, so fix first //why:wiring edit blocked by study lock //why:skill reads stay tier zero while guarded edits wait",
+    "RULE: harness:safe is WRITTEN BUT NOT WIRED for the general early exit (wkharness-guards-rules.ps1 lines 120-129 branch only on allow, block, warn); only Test-WkBusyFleetNarrowedWhitelist category 4 consumes it. Exempt an operation with a negative-lookahead in the block pattern (see harness-family-identity-and-edit-scope-order step 3). A plain block rule on a bare git subcommand is unreachable because bare git is classified TIER0 and exits before the rules module loads; block git through the git guards instead. Declarative block patterns must name every shell tool alternation (Bash|PowerShell|shell_command) or a Codex bypass results.",
+    "RULE: reading credit is fragile. A --like BUMPS the skill version and so voids your own read credit for it (pay the pulse on a skill you did not just read). Prose MINTS phantom read credit because the credit regex in wkharness-common-skillscore.ps1 scans prompt and command text alike: never write a skill read example line in prose. Forced study is collected at exactly TWO seams and a commit-hook refusal reaches neither, so a commit gate that names a skill is advice nobody must take.",
+    "RULE: the lock COUNT is a per-tool-call cost; when harness:slow fires or an auto-registrar adds yet another harness:skill block, count first (grep -c) and extract the logic into its own module with its own small lock (harness-source-edit-requires-skill-lock-howto). A CLAUDE.md at the BLOATED diet floor (score 60) hard-blocks every session on the next paragraph: move paragraphs into skills first. A diet destination must exist (docs/harness-rules.md never did). A commit-time POINTER GATE (tools/wkharness-common-pointergate/) refuses a newly added skill read pointer naming an unresolvable id, one MSVC-shaped diagnostic per pointer. //why:tier skip fix touches two twins //why:paid before wkharness ps1 twin edit",
+    "RULE: a LANDED MODULE WITH NO CASES IS NOT A FEATURE: commit a delegate sector staged module rather than discard it unread, label it UNVERIFIED in the message, or cite the bare-read proof when you ran it and name what you did NOT do (ran it, wrote cases, checked a call site). Full text of every dropped step: git show 5fa6a80~1:skills/wkappbot-workflow/claude-md-harness-rules.skill.json //why:feature modules need cases before landing //why:stall window module lands with its thirteen case selftest beside it //why:hook flock change needs a measured case",
+    "DECISION: THE LOCK-REPOINT DEADLOCK: a file whose own lock names a sub-60 skill cannot be repaired by editing that lock. UNION DOES NOT DILUTE: adding a repo-level lock for the same path keeps the weak entry. TODO: exempt an edit whose ONLY change lies inside the file own harness:skill block from the score floor (compare the lock block before and after in the skill-currency check). Keep every lock of a catch-all pattern at score 60 or more.",
     "WHAT: Per-repo CLAUDE.md declarative rules that the harness (wkharness-guards.ps1) enforces on every tool call. Parsed at session start from the project CLAUDE.md.",
     "SYNTAX: One rule = one ## header line + optional body lines. Header: '## harness:<action> <regex>'. Body: plain text shown in message; lines starting with ! run as PowerShell and output is appended.",
     "ACTIONS: safe = whitelist (skip all block/warn if tInput matches). block = Block() the tool call with message. warn = write to stderr (no block). done = PostToolUse only (completion detector).",
@@ -48,17 +56,22 @@
   "requirements": [
     {
       "cmd": "wkappbot skill read claude-md-harness-rules",
-      "expect": "shows harness rule syntax",
+      "expect": "harness rule syntax",
       "prompt": null
     },
     {
-      "cmd": "wkappbot skill search harness block safe",
-      "expect": "finds this skill",
+      "cmd": "wkappbot skill read claude-md-harness-rules",
+      "expect": "STUDY-LOCK",
       "prompt": null
     },
     {
-      "cmd": "wkappbot skill read wkharness-guards",
-      "expect": "shows all guards including self-harness section",
+      "cmd": "wkappbot skill read claude-md-harness-rules",
+      "expect": "SCORE FORMULA",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read reflex-md",
+      "expect": "ADMISSION RULE",
       "prompt": null
     }
   ],
@@ -75,12 +88,18 @@
     "study-lock",
     "iseditop",
     "per-repo",
-    "config"
+    "config",
+    "규칙",
+    "차단",
+    "스터디락",
+    "잠금",
+    "점수",
+    "다이어트"
   ],
   "source_refs": null,
   "regression_script": null,
   "author": "claude",
   "created": "2026-05-22T12:36:25.9805228Z",
-  "updated": "2026-06-12T13:17:23.7099862Z",
-  "version": "1.38"
+  "updated": "2026-12-26T06:14:10.4933135Z",
+  "version": "1.180"
 }
