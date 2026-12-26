@@ -5,7 +5,6 @@ name: Harness QA (Windows + macOS)
 # second time under /bin/bash 3.2, the shell a stock Mac starts hooks with.
 # Only RESULT and CASE lines are printed; nothing from the harness repo is published.
 # Proof run 2026-11-26: kih main e096cd5d (O11-O13: PRs 438-441) before wkappbot-code 0.3.61.
-# The Node self-tests named below are on kih main from wkappbot-code 1.2.8.
 
 # RESPAWN ON A BAD NETWORK (owner 2026-11-09, the scalper-runner road; the same road as wkappbot-code-os-qa.yml): every
 # job leg first probes the hosts it needs (curl --retry 6 --retry-delay 5). A leg whose runner has a dead network does
@@ -1708,9 +1707,33 @@ jobs:
             if [ "$portable" = 1 ] && [ "$1" = a11y ]; then
               # Portable build: a11y is out of scope; each a11y command must fail with its own message, so a silent change stays visible.
               if [ "$rc" != 0 ] && printf '%s\n' "$out" | grep -q "Unknown command: a11y"; then ok=$((ok+1)); s=PASS; else s=FAIL; fi
-            elif [ "$rc" = 0 ] && [ "$lines" -gt 0 ]; then ok=$((ok+1)); s=PASS; else s=FAIL; fi
+            elif [ "$rc" = 0 ] && [ "$lines" -gt 0 ]; then ok=$((ok+1)); s=PASS
+            elif [ "$rc" = 1 ] && [ "$1" = a11y ] && named_refusal "$2" "$out"; then ok=$((ok+1)); s="PASS (named refusal)"
+            else s=FAIL; fi
             echo "$s $label rc=$rc lines=$lines"
             printf '%s\n' "$out" | head -8 | cut -c1-160 | sed 's/^/    /'
+          }
+          # Linux and macOS drive web pages only, and say so: windows, find and inspect name themselves as not supported
+          # and print the usage line; read without --eval-js prints the usage line. rc must be 1 (checked above).
+          named_refusal() {
+            local usage='usage (web pages only on this system): wkappbot a11y read <grap> --eval-js <expr> |'
+            case "$1" in
+              windows|find|inspect) printf '%s\n' "$2" | grep -qxF "[CDP] a11y $1 is not supported here" && printf '%s\n' "$2" | grep -qF "$usage";;
+              read) printf '%s\n' "$2" | grep -qF "[CDP] $usage";;
+              *) return 1;;
+            esac
+          }
+          # The one a11y row that has to work on this system: read the probe page over CDP and get its own text back.
+          # wkappbot drives only the browser it started itself, so the row opens the page with `cdp open` (port 9300)
+          # and closes that browser again.
+          real_read() {
+            n=$((n+1))
+            opened=$(./wkappbot cdp open http://127.0.0.1:8765/ --headless 2>&1) || printf '%s\n' "$opened" | head -4 | cut -c1-160 | sed 's/^/    open: /'
+            out=$(./wkappbot a11y read "{proc:'chrome',cdp:9300}" --eval-js 'document.querySelector("h1").textContent + "|" + document.title' 2>&1); rc=$?
+            if [ "$rc" = 0 ] && printf '%s\n' "$out" | grep -qxF 'wkappbot-probe|wkappbot-probe'; then ok=$((ok+1)); s=PASS; else s=FAIL; fi
+            echo "$s a11y read probe page --eval-js (CDP) rc=$rc"
+            printf '%s\n' "$out" | head -8 | cut -c1-160 | sed 's/^/    /'
+            ./wkappbot cdp close >/dev/null 2>&1
           }
           run "--version" --version
           run "a11y --help" a11y --help
@@ -1720,6 +1743,7 @@ jobs:
           if [ '${{ matrix.mode }}' = headless ]; then
             unset DISPLAY
             run "a11y read ${{ matrix.probe }} (page as text)" a11y read '${{ matrix.probe }}'
+            real_read
           fi
           if [ -n '${{ matrix.button }}' ]; then
             run "a11y find ${{ matrix.probe }} button ${{ matrix.button }}" a11y find '${{ matrix.probe }}#${{ matrix.button }}'
