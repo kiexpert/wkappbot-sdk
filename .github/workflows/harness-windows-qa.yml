@@ -1502,7 +1502,7 @@ jobs:
           printf '%s' "$ref" | grep -qE '^[A-Za-z0-9._/-]{1,100}$' || { echo "bad harness-ref"; exit 1; }
           git fetch --depth=1 origin "$ref" && git checkout -q FETCH_HEAD && echo "HARNESS-REF $ref $(git log -1 --format=%h)"
 
-      - name: Launcher self-install selftest (result line only)
+      - name: Launcher self-install selftest (result lines only)
         if: env.LEG_OFF != '1'
         working-directory: kih
         run: node tools/agent/selfinstall.selftest.js | grep -E "^RESULT" && node tools/agent/executor.selftest.js | grep -E "^RESULT"
