@@ -14,13 +14,14 @@ SCHEMA='''CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL) WITHOUT RO
 def read(p,n):x=p.stdout.read(n);assert len(x)==n;return x
 def save(path,rows,scope):
  assert not path.exists();c=sqlite3.connect(path);c.executescript(SCHEMA);c.executemany('insert into meta values(?,?)',sorted({'scope':scope,'schema':'basic_CV_native_synthetic_v1','onset_version':VERSION,'packages':PKG,'auto_accept':'0','complete':'1'}.items()));c.executemany('insert into cv_reference values(?,?,?,?,?,?,?,?,?,?,?,?)',rows);c.commit();assert c.execute('pragma integrity_check').fetchone()==('ok',);c.close()
-def gen(q):
+def generate_rows(q,indexed_labels,holdout_for):
  assert sha(RECIPE.read_bytes())=='65030540806a48e6409717ba6adedcd29560ac4db2e223ac027a9ebc3ff0d63d';r=module(RECIPE,'recipe');o=module(ONSET,'pool');assert o.VERSION==VERSION;_,_,pkg=r.versions();assert pkg==PKG;voice=r.VOICES[q.mode]
  proc=subprocess.Popen(['java','-cp',str(q.jar)+':'+str(q.stdlib),'kr.kivilab.appbot.ui.ExtractKt'],stdin=subprocess.PIPE,stdout=subprocess.PIPE);rows=[]
  try:
-  for i,x in enumerate(CV):
-   if i%8!=q.shard:continue
-   for kind,params,rates in [('REFERENCE',['-s','160'],RATES),('HOLDOUT',['-s','173','-p','67'],(RATES[(i+(q.mode=='whisper_variant'))%3],))]:
+  for i,x in indexed_labels:
+   variants=[('REFERENCE',['-s','160'],RATES)]
+   if holdout_for(i):variants.append(('HOLDOUT',['-s','173','-p','67'],(RATES[(i+(q.mode=='whisper_variant'))%3],)))
+   for kind,params,rates in variants:
     w=r.run(['espeak-ng','--stdout','-v',voice]+params+[x]);raw=r.pcm_from_wav(w);assert raw and any(raw);base=bytes(6400)+raw+bytes(6400)
     for rate in rates:
      pcm=r.tempo(base,rate);rank=r.sketch(pcm);n=len(pcm)//2;assert rank and 512<=n<=288000
@@ -29,6 +30,9 @@ def gen(q):
      rows.append((ord(x),q.mode,rate,kind,sha(base),sha(pcm),n,rank,sha(rank),packed,sha(packed),0))
   proc.stdin.close();assert proc.wait(timeout=30)==0
  except BaseException:proc.kill();proc.wait();raise
+ return rows
+def gen(q):
+ rows=generate_rows(q,((i,x) for i,x in enumerate(CV) if i%8==q.shard),lambda i:True)
  assert {r[:4] for r in rows}==expected(q.shard,q.mode);save(q.output,rows,f'{q.mode}-{q.shard}');print('Exact native parity rows',len(rows))
 def dtw24(query,refs,pop):
  # Exact same constrained weighted path rule as prior 24-point research comparator.
