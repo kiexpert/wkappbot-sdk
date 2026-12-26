@@ -228,6 +228,17 @@ jobs:
           assert len(cases) == 16, len(cases)
           assert all(c.find("failure") is None and c.find("error") is None and c.find("skipped") is None for c in cases)
           print("PASS: 16 YouTube rotation policy cases, including confirmed ad-end transitions")
+          # the live-word tests must be seen to run: print each class's counts and refuse none-ran or any failure
+          bad = []
+          for name in ("LiveWordStreamTest", "LiveModelTapOnlyTest"):
+              found = glob.glob("app/build/test-results/testDebugUnitTest/TEST-*." + name + ".xml")
+              assert len(found) == 1, (name, found)
+              suite = ET.parse(found[0]).getroot()
+              tests, failures, errors, skipped = (int(suite.get(k, "0")) for k in ("tests", "failures", "errors", "skipped"))
+              print(f"{name}: tests={tests} failures={failures} errors={errors} skipped={skipped}")
+              if tests - skipped <= 0 or failures or errors:
+                  bad.append(name)
+          assert not bad, bad
           PY
 
       - name: Test the JS core's wkappbot_cli verbs (help, file, suggest) against a mock host
