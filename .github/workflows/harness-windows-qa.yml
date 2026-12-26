@@ -6,7 +6,7 @@ name: Harness QA (Windows + macOS)
 # Only RESULT and CASE lines are printed; nothing from the harness repo is published.
 # Proof run 2026-11-26: kih main e096cd5d (O11-O13: PRs 438-441) before wkappbot-code 0.3.61.
 # Proof run 2026-12-26: kih main f91d189a5e (web install file restored), pushed to start the run.
-# Proof run 2026-12-26: kih 4045be60b29aa0c6d0 (small fixes before the next patch), pushed to start the run.
+# Proof run 2026-12-26: kih aa7858aa74a1389226 (next small batch), pushed to start the run.
 
 # RESPAWN ON A BAD NETWORK (owner 2026-11-09, the scalper-runner road; the same road as wkappbot-code-os-qa.yml): every
 # job leg first probes the hosts it needs (curl --retry 6 --retry-delay 5). A leg whose runner has a dead network does
