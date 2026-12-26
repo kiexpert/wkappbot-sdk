@@ -66,7 +66,8 @@ jobs:
     needs: pick
     if: ${{ needs.pick.outputs.sha != '' }}
     runs-on: windows-latest
-    timeout-minutes: 60
+    # several suites, each with its own limit: the job limit holds them all
+    timeout-minutes: 150
     concurrency:
       group: relay-windows-${{ needs.pick.outputs.sha }}
       cancel-in-progress: true
@@ -103,9 +104,6 @@ jobs:
           git fetch -q origin "$CLONE_REF" || { echo "CLONE base: fetch failed"; exit 1; }
           git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD 2>/dev/null || { echo "CLONE base: checkout failed"; exit 1; }
           echo "CLONE base: $(git rev-parse --short=12 HEAD)"
-      - name: Check out this SDK (launcher source)
-        uses: actions/checkout@v4
-        with: { path: sdk, persist-credentials: false }
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
       - name: Build main and the picked core (single-file publish; output to files, one line each)
@@ -151,14 +149,23 @@ jobs:
           choco install ripgrep -y --no-progress *> $null
           ./head/.github/scripts/inproc-bench.ps1 -Core (Resolve-Path out/head/wkappbot-core.exe).Path -Repo (Resolve-Path head).Path -Runs 20 *>&1 |
             Where-Object { "$_" -match '^(\||runs per cell)' } | ForEach-Object { Write-Host $_ }
-      - name: Launcher timing, eye warm / cold / absent (SDK launcher from this checkout + the picked core)
+      - name: Build the picked ref's launcher, once (launcher timing and the Eye suites use it; output to a file)
+        if: ${{ !cancelled() && (hashFiles('head/.github/scripts/launcher-timing.ps1') != '' || hashFiles('head/csharp/tests/eye-*/run.py') != '') }}
+        shell: pwsh
+        run: |
+          dotnet publish head/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj -c Release -p:SkipDeployLauncher=true -o out/launcher-head *> build-launcher-head.log
+          if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD launcher: FAIL'; exit 1 }
+          Write-Host 'BUILD launcher: PASS'
+      - name: Launcher timing, eye warm / cold / absent (the picked ref's launcher beside the picked core)
         if: ${{ !cancelled() && hashFiles('head/.github/scripts/launcher-timing.ps1') != '' }}
         shell: pwsh
         run: |
-          dotnet publish sdk/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release -p:SkipDeployLauncher=true -o out/launcher *> build-launcher.log
-          if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD launcher: FAIL'; exit 1 }
-          Write-Host 'BUILD launcher: PASS'
-          $launcher = (Resolve-Path out/launcher/wkappbot.exe).Path; $coreExe = (Resolve-Path out/head/wkappbot-core.exe).Path
+          # a folder of its own, so the launcher does not land beside the core that the later steps run
+          $stage = 'out/timing-stage'; New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item out/head/* $stage -Recurse -Force
+          Copy-Item out/launcher-head/wkappbot.exe $stage -Force
+          if (-not (Test-Path "$stage/wkappbot.exe")) { Write-Host 'FAIL no launcher was built'; exit 1 }
+          $launcher = (Resolve-Path "$stage/wkappbot.exe").Path; $coreExe = (Resolve-Path "$stage/wkappbot-core.exe").Path
           $o = & pwsh -NoProfile -File ./head/.github/scripts/launcher-timing.ps1 -Launcher $launcher -Core $coreExe -Runs 10 -Label after 2>&1
           $rc = $LASTEXITCODE
           $o | Where-Object { "$_" -match '^(PASS|FAIL|RESULT|TIMING|\||==|eye|launcher|label)' } | ForEach-Object { Write-Host $_ }
@@ -237,42 +244,50 @@ jobs:
           Write-Host "wksh suite exit code $($p.ExitCode)"
           if (-not $result -or $p.ExitCode -ne 0) { exit 1 }
           exit 0
-      - name: Eye request at console code page 949 (runs only when the checked-out ref has it; row names and the result only)
-        if: ${{ !cancelled() && hashFiles('head/csharp/tests/eye-console-949/run.py') != '' }}
+      - name: every Eye suite of the ref with a run.py (runs only when the checked-out ref has one; row names and results only)
+        if: ${{ !cancelled() && hashFiles('head/csharp/tests/eye-*/run.py') != '' }}
         shell: pwsh
-        timeout-minutes: 8
+        timeout-minutes: 60
         run: |
           # the picked core with the launcher built from the same ref beside it, in a folder of its own
-          $stage = 'out/eye949'; New-Item -ItemType Directory -Force $stage | Out-Null
+          $stage = 'out/eye-stage'; New-Item -ItemType Directory -Force $stage | Out-Null
           Copy-Item out/head/* $stage -Recurse -Force
-          dotnet publish head/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj -c Release -p:SkipDeployLauncher=true -o out/launcher-head *> build-launcher-head.log
-          if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD launcher: FAIL'; exit 1 }
           Copy-Item out/launcher-head/wkappbot.exe $stage -Force
-          # an Eye left by an earlier step would answer instead of the suite's own (ephemeral runner)
-          foreach ($round in 1..5) {
-            $left = @(Get-Process -Name 'wkappbot*', 'wksh' -ErrorAction SilentlyContinue)
-            if (-not $left) { break }
-            $left | Stop-Process -Force -ErrorAction SilentlyContinue
-            Start-Sleep -Seconds 2
-          }
-          $log = Join-Path $env:RUNNER_TEMP 'eye-949.log'
-          $p = Start-Process python -ArgumentList 'head/csharp/tests/eye-console-949/run.py', $stage -PassThru -NoNewWindow -RedirectStandardOutput $log -RedirectStandardError "$log.err"
-          $null = $p.Handle
-          $p.WaitForExit()
-          $ok = 0; $bad = 0; $result = ''
-          foreach ($line in @(Get-Content $log, "$log.err" -ErrorAction SilentlyContinue)) {
-            if ($line -cmatch '^RESULT \d+/\d+$') { $result = $line; continue }
-            if ($line -cmatch '^(ok  |FAIL) (.+?)(  |$)') {
-              if ($Matches[1] -ceq 'FAIL') { $bad++; $mark = 'FAIL' } else { $ok++; $mark = 'ok  ' }
-              $name = $Matches[2].Trim()
-              Write-Host "$mark $($name.Substring(0, [Math]::Min(30, $name.Length)))"
+          if (-not (Test-Path "$stage/wkappbot.exe")) { Write-Host 'FAIL no launcher was built'; exit 1 }
+          $ran = 0; $failed = 0
+          foreach ($dir in @(Get-ChildItem head/csharp/tests -Directory -Filter 'eye-*' | Sort-Object Name)) {
+            $script = Join-Path $dir.FullName 'run.py'
+            if (-not (Test-Path $script)) { continue }
+            $ran++; $name = $dir.Name
+            if ($name -cnotmatch '^[A-Za-z0-9_-]+$') { Write-Host 'SUITE (name not printable): FAIL, not run'; $failed++; continue }
+            # an Eye left by an earlier step or suite would answer instead of this suite's own (ephemeral runner)
+            foreach ($round in 1..5) {
+              $left = @(Get-Process -Name 'wkappbot*', 'wksh' -ErrorAction SilentlyContinue)
+              if (-not $left) { break }
+              $left | Stop-Process -Force -ErrorAction SilentlyContinue
+              Start-Sleep -Seconds 2
             }
+            $log = Join-Path $env:RUNNER_TEMP "eye-suite-$name.log"
+            $p = Start-Process python -ArgumentList $script, $stage -PassThru -NoNewWindow -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+            $null = $p.Handle
+            # each suite has its own 8 minutes
+            if ($p.WaitForExit(480000)) { $code = "$($p.ExitCode)" } else { $p.Kill($true); $p.WaitForExit(); $code = 'timeout' }
+            $ok = 0; $bad = 0; $result = ''
+            foreach ($line in @(Get-Content $log, "$log.err" -ErrorAction SilentlyContinue)) {
+              if ($line -cmatch '^RESULT \d+/\d+$') { $result = $line; continue }
+              if ($line -cmatch '^(ok  |FAIL) (.+?)(  |$)') {
+                if ($Matches[1] -ceq 'FAIL') { $bad++; $mark = 'FAIL' } else { $ok++; $mark = 'ok  ' }
+                $row = $Matches[2].Trim()
+                Write-Host "  $mark $($row.Substring(0, [Math]::Min(30, $row.Length)))"
+              }
+            }
+            $full = $result -cmatch '^RESULT ([1-9]\d*)/\1$'
+            $verdict = 'PASS'
+            if (-not $full -or $bad -or $code -ne '0') { $verdict = 'FAIL'; $failed++ }
+            Write-Host "SUITE ${name}: $(if ($result) { $result } else { 'no RESULT line' }), rows ok $ok FAIL $bad, exit code ${code}: $verdict"
           }
-          Write-Host "eye-console-949 rows: ok $ok, FAIL $bad"
-          Write-Host $(if ($result) { $result } else { 'FAIL eye-console-949 printed no RESULT line' })
-          Write-Host "eye-console-949 exit code $($p.ExitCode)"
-          $full = $result -cmatch '^RESULT ([1-9]\d*)/\1$'
-          if (-not $full -or $bad -or $p.ExitCode -ne 0) { exit 1 }
+          Write-Host "eye suites: $ran run, $failed failed"
+          if ($failed -or -not $ran) { exit 1 }
           exit 0
       - name: Eye start gate rows (runs only when the checked-out ref has them; row names and the result only)
         if: ${{ !cancelled() && hashFiles('head/csharp/tests/eye-start-gate/run.sh') != '' }}
@@ -389,7 +404,8 @@ jobs:
     needs: pick
     if: ${{ needs.pick.outputs.sha != '' }}
     runs-on: macos-latest
-    timeout-minutes: 40
+    # several wksh suites, each with its own limit: the job limit holds them all
+    timeout-minutes: 180
     concurrency:
       group: relay-macos-${{ needs.pick.outputs.sha }}
       cancel-in-progress: true
@@ -424,8 +440,14 @@ jobs:
           else echo "WKSH DECLARE SUITE: not in this ref"; fi
           if [ -f head/csharp/tests/wksh-pipe/run.sh ]; then pipe_suite=true; echo "WKSH PIPE SUITE: present"
           else echo "WKSH PIPE SUITE: not in this ref"; fi
-          if [ "$eye" = true ] || [ "$wksh" = true ] || [ "$declare_suite" = true ] || [ "$pipe_suite" = true ]; then ran=true; else echo "macos job not applicable"; fi
-          { echo "eye=$eye"; echo "wksh=$wksh"; echo "declare=$declare_suite"; echo "pipe=$pipe_suite"; echo "ran=$ran"; } >> "$GITHUB_OUTPUT"
+          more=false; count=0
+          for script in head/csharp/tests/wksh-*/run.sh; do
+            case "$script" in (*/wksh-noshebang/run.sh|*/wksh-declare/run.sh|*/wksh-pipe/run.sh) continue;; esac
+            if [ -f "$script" ]; then more=true; count=$((count+1)); fi
+          done
+          echo "OTHER WKSH SUITES: $count"
+          if [ "$eye" = true ] || [ "$wksh" = true ] || [ "$declare_suite" = true ] || [ "$pipe_suite" = true ] || [ "$more" = true ]; then ran=true; else echo "macos job not applicable"; fi
+          { echo "eye=$eye"; echo "wksh=$wksh"; echo "declare=$declare_suite"; echo "pipe=$pipe_suite"; echo "more=$more"; echo "ran=$ran"; } >> "$GITHUB_OUTPUT"
       - uses: actions/setup-dotnet@v4
         if: ${{ steps.eh.outputs.ran == 'true' }}
         with: { dotnet-version: '8.0.x' }
@@ -553,6 +575,56 @@ jobs:
           echo "${result:-FAIL wksh pipe suite printed no RESULT line}"
           echo "wksh pipe suite exit code $rc"
           [ "$rc" = 0 ] && [[ $result =~ ^RESULT\ [1-9][0-9]*/[0-9]+\ pass,\ 0\ fail, ]]
+      - name: every other wksh suite of the ref against bash 5 (one summary per suite; row ids and numbers only)
+        if: ${{ !cancelled() && steps.eh.outputs.more == 'true' && steps.publish.conclusion == 'success' }}
+        shell: bash
+        timeout-minutes: 90
+        working-directory: head
+        run: |
+          # the reference is brew's bash 5, first on PATH; macOS has no `timeout`, coreutils ships it as gtimeout
+          brew install -q bash coreutils > "$RUNNER_TEMP/brew-more.log" 2>&1 || true
+          tools="$RUNNER_TEMP/more-tools"; mkdir -p "$tools"
+          ln -sf "$(brew --prefix)/bin/gtimeout" "$tools/timeout"
+          export PATH="$tools:$(brew --prefix bash)/bin:$PATH"
+          echo "BASH $(bash -c 'echo $BASH_VERSION')"
+          echo "SIGNALS ignored on entry: $(bash -c trap | { grep -o 'SIG[A-Z0-9]*' || true; } | tr '\n' ' ')"
+          major=$(bash -c 'echo "${BASH_VERSINFO[0]}"')
+          if [ "$major" -lt 5 ] || ! timeout 5 true; then echo "FAIL wksh suite tools (bash major $major)"; exit 1; fi
+          cp csharp/src/WKAppBot.CLI.Linux/publish/wkappbot "$tools/wksh"
+          ran=0; bad=0
+          for script in csharp/tests/wksh-*/run.sh; do
+            [ -f "$script" ] || continue
+            folder=${script%/run.sh}; name=${folder##*/wksh-}
+            case "$name" in (noshebang|declare|pipe) continue;; esac   # each has its own step above
+            ran=$((ran+1))
+            if [[ ! $name =~ ^[A-Za-z0-9_-]+$ ]]; then echo "SUITE (name not printable): FAIL, not run"; bad=$((bad+1)); continue; fi
+            log="$RUNNER_TEMP/wksh-more-$name.log"; rc=0
+            # each suite has its own 15 minutes; output goes to a file, so a process it leaves behind holds nothing open
+            WKSH="$tools/wksh" timeout -k 10 900 bash "$script" > "$log" 2>&1 < /dev/null || rc=$?
+            # Public log: a row line carries the private command and its output, so only a hash of it leaves, and the
+            # RESULT line is rebuilt from its numbers (the original may end in a path).
+            LC_ALL=C grep -a '^FAIL ' "$log" | tr -d '\r' | while IFS= read -r line; do
+              echo "  FAIL row-$(printf '%s' "${line#FAIL }" | shasum -a 256 | cut -c1-12)"
+            done || true
+            result=$(LC_ALL=C grep -aE '^RESULT ([0-9]+/[0-9]+|[0-9]+ pass, [0-9]+ known, [0-9]+ fail|pass [0-9]+ +fail [0-9]+)' "$log" | tail -1 | tr -d '\r' || true)
+            summary=""; total=0; failed=0
+            if [[ $result =~ ^RESULT\ ([0-9]+)/([0-9]+) ]]; then
+              total=$((10#${BASH_REMATCH[2]})); summary="RESULT $((10#${BASH_REMATCH[1]}))/$total"
+            elif [[ $result =~ ^RESULT\ ([0-9]+)\ pass,\ ([0-9]+)\ known,\ ([0-9]+)\ fail ]]; then
+              p=$((10#${BASH_REMATCH[1]})); k=$((10#${BASH_REMATCH[2]})); failed=$((10#${BASH_REMATCH[3]}))
+              total=$((p+k+failed)); summary="RESULT $p pass, $k known, $failed fail"
+            elif [[ $result =~ ^RESULT\ pass\ ([0-9]+)\ +fail\ ([0-9]+) ]]; then
+              p=$((10#${BASH_REMATCH[1]})); failed=$((10#${BASH_REMATCH[2]})); loud=0; limit=0
+              if [[ $result =~ \ loud\ ([0-9]+) ]]; then loud=$((10#${BASH_REMATCH[1]})); fi
+              if [[ $result =~ \ known-limit\ ([0-9]+) ]]; then limit=$((10#${BASH_REMATCH[1]})); fi
+              total=$((p+failed+loud+limit)); summary="RESULT pass $p fail $failed loud $loud known-limit $limit"
+            fi
+            verdict=PASS
+            if [ "$rc" != 0 ] || [ "$total" = 0 ] || [ "$failed" != 0 ]; then verdict=FAIL; bad=$((bad+1)); fi
+            echo "SUITE $name: ${summary:-no RESULT line}, exit code $rc: $verdict"
+          done
+          echo "wksh other suites: $ran run, $bad failed"
+          [ "$ran" -gt 0 ] && [ "$bad" = 0 ]
 
   report:
     needs: [pick, windows, emulator, macos]
