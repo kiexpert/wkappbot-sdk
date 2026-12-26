@@ -345,7 +345,7 @@ Execute in order when user sends `gg` or `gogo`. This is the project's recurring
    - `wkappbot taskkill /IM wkappbot-core.exe --dry-run` + `wkjobs.sh -Leaks`
    - Show ALL errors/warnings inline. Loop until 0 errors. 1-SECOND RULE: any CDP op >1s = BUG.
 0.5. **[CRITICAL] Enhanced Health Check**: `powershell -File scripts/gg-main-enhanced.ps1` (detects 8 issue categories). exit=2 → Opus emergency fix. exit=1 → log Pending, continue.
-0.75. **[RELEASE QA] Product Smoke Test Matrix**: Execute full release QA checklist for SDK/WKAppBot/Reflex. SDK macOS: gh workflow run macos-test.yml --repo kiexpert/wkappbot-sdk. WKAppBot Windows: wkappbot ask gpt "say: test" + wkask gpt "say: test". Reflex Windows: wkappbot eye tick + wkdoctor. Update docs/qa-release-2026-10.md with run IDs and PASS/FAIL status.
+0.75. **[RELEASE QA] Product Smoke Test Matrix**: Execute full release QA checklist for SDK/WKAppBot/Reflex. SDK macOS: gh workflow run macos-test.yml --repo kiexpert/wkappbot-sdk. WKAppBot Windows: wkappbot ask gpt "say: test" + wkask gpt "say: test". Reflex Windows: wkappbot eye tick + wkappbot-code doctor. Update docs/qa-release-2026-10.md with run IDs and PASS/FAIL status.
 1. wkappbot skill read on-load
 2. wkappbot skill news  -- check recently updated skills before triage (context for what changed)
 3. wkappbot suggest list
@@ -370,7 +370,7 @@ Execute in order when user sends `gg` or `gogo`. This is the project's recurring
 
 | Duty | How |
 |------|-----|
-| **wkdoctor healing (PRIMARY, user-perspective)** | wkdoctor is the SDK-distributed user-facing heal tool -- run `wkdoctor` each session to VERIFY operation AND HEAL bad states. Coverage: harness pace/guard health (catch the false-brick -- pace.json over-target vs real `claude /usage` anchor -> recalibrate), CLI + symlink integrity (claude / wkappbot busybox / codex / agy auto-repair), per-family pace dashboard (Claude/Codex/Gemini usage), Eye + harness connection, Defender sanctuary. Any wkdoctor `[x]`/`[!]` = friction a paying user would hit -> direct-fix or suggest. Plugins drop into `bin/wkappbot.hq/doctor/*.ps1` (Add-Check/Emit pattern). See: `harness-self-heal-incident-2026-06-10`, `wkdoctor-system-physician`. |
+| **Doctor (PRIMARY, user-perspective)** | `wkappbot-code doctor` is the user-facing health check of the npm package -- run it each session. Any warning or failure it prints is friction a paying user would hit -> direct-fix or suggest. |
 | **Product quality (PRIMARY)** | While using wkappbot: note slow responses, confusing errors, bad UX ??`wkappbot suggest` immediately. Use wkask/wkcdp for QA-first bug detection. |
 | **Ask QA** | For SDK ask/latency debugging, `wkask` is the default live-monitoring tool. If the rule is not already written in CLAUDE.md, use `wkask` first, then add the rule here in the same session. |
 | **User-perspective QA** | For public SDK regressions, start from `sdk-user-perspective-test-playbook` and the matching `wkask`/`wkcdp` smoke first; the user path is the truth source. |
@@ -503,19 +503,6 @@ wkappbot skill read emergency-write-freeze-escape-ladder-for-non-pro-new-file-cr
 wkappbot skill read wk-read-image  # Usage: thin launcher for bin/wkread_image.py
 wkappbot skill read willkim-tool-harness-independence-install-location  # Impl: bare-name verification mandate
 wkappbot skill read verify-tool-or-guard-synthetic-live-static  # Task: verify launcher forwards args correctly
-
-## harness:skill bin/wkappbot.hq/doctor/*harness*
-wkappbot skill read cross-family-harness-integration       # Usage: the cross-family harness map and integration patterns
-wkappbot skill read cross-family-harness-integration-howto # Impl: relay, induce, autonomy.toml, doctor repair guards
-wkappbot skill read wkdoctor-system-physician              # Task: doctor module patterns + repair-vehicle governance
-
-## harness:skill bin/wkappbot.hq/doctor/*.ps1
-# Doctor code is harness-tier (ROOT proxy-code): editing ANY doctor module requires studying the
-# core guard model first, so a heal never ships blind. ROOT pace is lifted (Test-WkIsHarnessSourceEdit)
-# but this study-lock and stall-guard still apply.
-wkappbot skill read wkharness-guards            # Usage: guard/study-lock model before editing harness-tier code
-wkappbot skill read wkdoctor-system-physician   # Impl: doctor module Add-Check/Emit 4-phase pattern
-wkappbot skill read claude-md-harness-rules     # Task: harness:skill rule + study-lock wiring
 
 ## Liked reflexes [ALL]
 
