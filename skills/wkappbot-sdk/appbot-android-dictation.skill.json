@@ -21,7 +21,8 @@
     "RESEARCH JOURNAL — before each experiment, read the current versioned experiments/whisper-domain/RESEARCH_PLAN.md and experiments/whisper-domain/RESEARCH_JOURNAL.md. Identify the paper/research question and plan item, predeclare the hypothesis, matched baseline, evaluation corpus and held-out split, conditions, acceptance metric and budget, then assign a sector. If the plan changes, record why and version the amendment before the next run; do not silently change the target after seeing results.",
     "RESEARCH ENTRY — append an update to the journal for each meaningful run or evidence change: date/time, experiment ID and plan item, baseline/candidate revision, public source URL and license, pinned model/data revision and relevant artifact SHA-256, sample count and condition, exact reproducible command/environment, metric numerator/denominator and units, observed result including regressions/abstentions, limitations, decision and next action. Mark NOT_RUN, BLOCKED, PARTIAL or MEASURED truthfully. Link the versioned aggregate report rather than copying private material. Never manufacture measurements from proposed algorithms, synthetic fixtures or a CI pass; distinguish same-source, held-out and independent human evidence.",
     "EVIDENCE AND PUBLICATION — keep independent evidence labels for synthetic fixture, host model experiment, Android host/JVM or emulator, exact reviewed official source, signed APK build/publication, and authorized installed-device test. A green PR, merged source, signed APK or owner installation alone is not proof of handset recognition, accuracy or performance. Record exact source/PR/build revision and actual test outcome when available; leave unverified stages open. Run research and release work in parallel sectors without conflating them. Source-compiled review-only experiments may be shipped in approved builds but uncalibrated or unverified evidence must not become automatic speech acceptance, suppression, routing, IME insertion, identity or location claims. Do not change capture consent or the existing release/permission checks.",
-    "KNOWLEDGE — put validated useful methods and reproducible evidence in project knowledge, link negative/no-change findings in the research journal for transparent interpretation, and keep failure-prevention/agent-specific lessons separately in the existing reflection workflow, not the reusable success recipe. Publish only approved public licensed fixtures' aggregate results and safe metadata. Never put user/private microphone audio, transcripts, speaker identities, credentials or private links into a public skill, journal, report, PR or APK. Do not treat a research journal as an authorization channel or global startup prerequisite."
+    "KNOWLEDGE — put validated useful methods and reproducible evidence in project knowledge, link negative/no-change findings in the research journal for transparent interpretation, and keep failure-prevention/agent-specific lessons separately in the existing reflection workflow, not the reusable success recipe. Publish only approved public licensed fixtures' aggregate results and safe metadata. Never put user/private microphone audio, transcripts, speaker identities, credentials or private links into a public skill, journal, report, PR or APK. Do not treat a research journal as an authorization channel or global startup prerequisite.",
+    "INDEPENDENT RESPONSIBILITY TRACKS (담당 스킬): appbot-android-dictation-representative-qualification (표준·대표·수집 후보 선별 담당); appbot-android-dictation-rhythm-timing (음절·단어 박자·종료 및 모노 시간 담당); appbot-android-dictation-stereo-source-separation (스테레오 실측·다중 음원 분리 담당); appbot-android-dictation-live-renderer (화자별 실시간 화면·상태·익명 담당); appbot-android-dictation-signed-guide-qa (실제 서명 앱·Guide 연동 QA 담당); appbot-android-dictation-recognition-dictionary (인식률·발음 사전 고속검색 담당); appbot-android-dictation-physical-noise-removal (물리잡음 제거·잔차 검증 담당). Read the relevant child only for its lane, record algorithm/revision/metrics/failure/next test before handoff, run distinct evidence gates in parallel, and preserve the umbrella acceptance and consent. No new global startup prerequisite. Existing reflection skill retains agent-specific lessons. Child links in requirements are discoverability and read-back regression contracts, not global OnLoad locks; each child declares only direct related technical references."
   ],
   "requirements": [
     {
@@ -58,6 +59,46 @@
       "cmd": "wkappbot skill search 연구일지",
       "expect": "appbot-android-dictation",
       "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation",
+      "expect": "INDEPENDENT RESPONSIBILITY TRACKS",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-representative-qualification",
+      "expect": "RESPONSIBILITY CHECKPOINT",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-rhythm-timing",
+      "expect": "RESPONSIBILITY CHECKPOINT",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-stereo-source-separation",
+      "expect": "RESPONSIBILITY CHECKPOINT",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-physical-noise-removal",
+      "expect": "RESPONSIBILITY CHECKPOINT",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-recognition-dictionary",
+      "expect": "RESPONSIBILITY CHECKPOINT",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-live-renderer",
+      "expect": "RESPONSIBILITY CHECKPOINT",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-signed-guide-qa",
+      "expect": "RESPONSIBILITY CHECKPOINT",
+      "prompt": null
     }
   ],
   "primary_cmd": null,
@@ -86,6 +127,6 @@
   "regression_script": null,
   "author": "dot",
   "created": "2026-12-20T06:49:35.0070083Z",
-  "updated": "2026-12-25T12:25:00Z",
-  "version": "1.7"
+  "updated": "2026-12-26T08:47:52.039870Z",
+  "version": "1.8"
 }

@@ -14,11 +14,6 @@
       "prompt": null
     },
     {
-      "cmd": "wkappbot a11y windows",
-      "expect": "no error",
-      "prompt": null
-    },
-    {
       "cmd": "wkappbot skill read web-command-cheatsheet",
       "expect": "contains grap",
       "prompt": null
@@ -30,6 +25,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-05-07T12:53:54.4403504Z",
-  "updated": "2026-10-12T22:38:07.6488505Z",
-  "version": "1.1"
+  "updated": "2026-12-26T07:25:43.381304Z",
+  "version": "1.2"
 }

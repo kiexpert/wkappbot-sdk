@@ -14,11 +14,6 @@
   ],
   "requirements": [
     {
-      "cmd": "wkappbot a11y windows",
-      "expect": "no ToastForm",
-      "prompt": null
-    },
-    {
       "cmd": "python scripts/run_local_ai_news_collect.py",
       "expect": "spam dismissed",
       "prompt": null
@@ -44,6 +39,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-04-26T06:00:59.6344864Z",
-  "updated": "2026-05-01T05:00:39.3191258Z",
-  "version": "1.1"
+  "updated": "2026-12-26T07:25:43.381304Z",
+  "version": "1.2"
 }

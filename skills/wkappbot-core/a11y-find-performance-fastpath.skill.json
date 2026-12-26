@@ -26,11 +26,6 @@
       "prompt": null
     },
     {
-      "cmd": "wkappbot a11y windows",
-      "expect": "read-only FastExit path skips TeeWriter/eye tick",
-      "prompt": null
-    },
-    {
       "cmd": "wkappbot a11y invoke hwnd:0x002A1578",
       "expect": "OK not 15s timeout",
       "prompt": "Fixed: IsChild ancestor check --skill a11y-find-performance-fastpath --commit eb9b52e0 --class skill-only"
@@ -60,6 +55,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-04-24T09:58:47.6987375Z",
-  "updated": "2026-05-07T19:56:59.9271468Z",
-  "version": "1.9"
+  "updated": "2026-12-26T07:25:43.381304Z",
+  "version": "1.10"
 }

@@ -16,11 +16,6 @@
       "prompt": null
     },
     {
-      "cmd": "wkappbot a11y windows",
-      "expect": "FOCUS",
-      "prompt": null
-    },
-    {
       "cmd": "wkappbot skill list",
       "expect": "a11y-ancestor-blocker-bypass",
       "prompt": null
@@ -32,6 +27,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-05-01T06:44:09.9851294Z",
-  "updated": "2026-05-04T07:33:20.9447219Z",
-  "version": "1.13"
+  "updated": "2026-12-26T07:25:43.381304Z",
+  "version": "1.14"
 }

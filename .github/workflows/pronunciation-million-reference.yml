@@ -1,0 +1,206 @@
+name: Million public synthetic review references (staged)
+on:
+  pull_request:
+    paths:
+      - 'experiments/pronunciation-million-reference/**'
+      - '.github/workflows/pronunciation-million-reference.yml'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Smoke / pilot / qualification (full dispatch intentionally disabled pending review)
+        type: choice
+        options: [smoke, pilot, qualification]
+        default: smoke
+        required: true
+      previous_run:
+        description: Successful exact-head smoke ID (pilot) or frozen official pilot ID (qualification)
+        type: string
+        default: ''
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: million-reference-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  plan:
+    if: github.repository == 'kiexpert/wkappbot-sdk' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      stage: ${{ steps.plan.outputs.stage }}
+      shards: ${{ steps.plan.outputs.shards }}
+    defaults:
+      run:
+        working-directory: experiments/pronunciation-million-reference
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Determine bounded stage and predecessor identity
+        id: plan
+        env:
+          STAGE: ${{ inputs.stage || 'smoke' }}
+          PREVIOUS_RUN: ${{ inputs.previous_run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          case "$STAGE" in smoke) n=1;; pilot|qualification) n=4;; *) echo "Full dispatch disabled pending runner evidence and review"; exit 1;; esac
+          if [[ "$STAGE" != smoke ]]; then
+            [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]]
+            [[ "$PREVIOUS_RUN" =~ ^[1-9][0-9]{0,15}$ ]]
+            export EXPECTED_PREDECESSOR_SHA="$GITHUB_SHA"
+            if [[ "$STAGE" == qualification ]]; then
+              [[ "$PREVIOUS_RUN" == 51922319192 ]]
+              export EXPECTED_PREDECESSOR_SHA=5abfd369bde864c1a2a8a82117fcd4847df43d7c
+            fi
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PREVIOUS_RUN" > "$RUNNER_TEMP/previous-run.json"
+            python - <<'PY'
+          import json,os
+          r=json.load(open(os.environ['RUNNER_TEMP']+'/previous-run.json'))
+          assert r['conclusion']=='success' and r['status']=='completed'
+          assert r['head_sha']==os.environ['EXPECTED_PREDECESSOR_SHA'] and r['head_branch']=='main'
+          assert r['path']=='.github/workflows/pronunciation-million-reference.yml'
+          assert r['repository']['full_name']==os.environ['GITHUB_REPOSITORY']
+          assert r['event']=='workflow_dispatch'
+          PY
+          fi
+          echo "stage=$STAGE" >> "$GITHUB_OUTPUT"
+          python -c "import json; print('shards='+json.dumps(list(range($n)),separators=(',',':')))" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: steps.plan.outputs.stage != 'smoke'
+        with:
+          name: million-reference-manifest
+          path: ${{ runner.temp }}/previous
+          run-id: ${{ inputs.previous_run }}
+          github-token: ${{ github.token }}
+      - name: Verify staged quality gate, test invariants and build one exact runtime
+        env:
+          STAGE: ${{ steps.plan.outputs.stage }}
+        run: |
+          set -euo pipefail
+          export PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          python -m pip install --disable-pip-version-check numpy==2.3.5 scipy==1.17.0
+          python -m unittest -v test_contract test_selection
+          if [[ "$STAGE" != smoke ]]; then python catalog.py verify-previous --stage "$STAGE" --manifest "$RUNNER_TEMP/previous/manifest.json"; fi
+          bash setup_runtime.sh "$RUNNER_TEMP/compiler" ../../android-appbot/app/src/main/java/kr/kivilab/appbot/ui/DeferredRecognitionQueue.kt "$RUNNER_TEMP/runtime"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: million-reference-runtime
+          path: ${{ runner.temp }}/runtime/
+          if-no-files-found: error
+          retention-days: 2
+  generate:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    env:
+      STAGE: ${{ needs.plan.outputs.stage }}
+      SHARD: ${{ matrix.shard }}
+      OPENBLAS_NUM_THREADS: '1'
+    defaults:
+      run:
+        working-directory: experiments/pronunciation-million-reference
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: '24.24.0'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: million-reference-runtime
+          path: ${{ runner.temp }}/runtime
+      - name: Verify prepared runtime and execute one bounded feature-only shard
+        run: |
+          set -euo pipefail
+          export PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          (cd "$RUNNER_TEMP/runtime"; sha256sum -c SHA256SUMS; tar -xzf espeak.tgz)
+          python -m pip install --disable-pip-version-check numpy==2.3.5 scipy==1.17.0
+          python runner.py --stage "$STAGE" --shard "$SHARD" --deps "$RUNNER_TEMP/runtime" --output "$RUNNER_TEMP/million-$STAGE-$SHARD.sqlite"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: million-${{ env.STAGE }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/million-${{ env.STAGE }}-${{ matrix.shard }}.sqlite
+          if-no-files-found: error
+          retention-days: ${{ env.STAGE == 'qualification' && 2 || 7 }}
+  aggregate:
+    needs: [plan,generate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      STAGE: ${{ needs.plan.outputs.stage }}
+    defaults:
+      run:
+        working-directory: experiments/pronunciation-million-reference
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: million-${{ env.STAGE }}-*
+          path: ${{ runner.temp }}/shards
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        if: env.STAGE == 'qualification'
+        with:
+          node-version: '24.24.0'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: env.STAGE == 'qualification'
+        with:
+          name: million-reference-runtime
+          path: ${{ runner.temp }}/qualification-runtime
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: env.STAGE == 'qualification'
+        with:
+          pattern: million-pilot-*
+          path: ${{ runner.temp }}/frozen-dev-chunks
+          run-id: '51922319192'
+          github-token: ${{ github.token }}
+      - name: Verify inventory and build managed logical catalog
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check numpy==2.3.5 scipy==1.17.0
+          python catalog.py aggregate --stage "$STAGE" --input "$RUNNER_TEMP/shards" --output "$RUNNER_TEMP/aggregate"
+          if [[ "$STAGE" == qualification ]]; then
+            export PATH="$JAVA_HOME_21_X64/bin:$PATH"
+            (cd "$RUNNER_TEMP/qualification-runtime"; sha256sum -c SHA256SUMS; tar -xzf espeak.tgz)
+            python selection.py --shards "$RUNNER_TEMP/shards" --catalog "$RUNNER_TEMP/aggregate/catalog.sqlite" --manifest "$RUNNER_TEMP/aggregate/manifest.json" --dev-manifest qualification-pilot-manifest.json --dev-chunks "$RUNNER_TEMP/frozen-dev-chunks" --deps "$RUNNER_TEMP/qualification-runtime" --output "$RUNNER_TEMP/aggregate/representatives.sqlite"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: million-reference-manifest
+          path: ${{ runner.temp }}/aggregate/manifest.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success() && env.STAGE != 'qualification'
+        with:
+          name: million-reference-catalog
+          path: ${{ runner.temp }}/aggregate/catalog.sqlite
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success() && env.STAGE == 'qualification'
+        with:
+          name: million-reference-selected-review-candidate
+          path: ${{ runner.temp }}/aggregate/representatives.sqlite
+          if-no-files-found: error
+          retention-days: 7

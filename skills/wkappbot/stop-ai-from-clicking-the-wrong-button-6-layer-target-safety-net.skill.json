@@ -11,11 +11,6 @@
   ],
   "requirements": [
     {
-      "cmd": "wkappbot a11y windows",
-      "expect": "hwnd",
-      "prompt": null
-    },
-    {
       "cmd": "wkappbot skill read stop-ai-from-clicking-the-wrong-button-6-layer-target-safety-net",
       "expect": "safety",
       "prompt": null
@@ -41,6 +36,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-04-07T04:53:02.3505015Z",
-  "updated": "2026-05-04T07:35:21.488311Z",
-  "version": "1.2"
+  "updated": "2026-12-26T07:25:43.381304Z",
+  "version": "1.3"
 }

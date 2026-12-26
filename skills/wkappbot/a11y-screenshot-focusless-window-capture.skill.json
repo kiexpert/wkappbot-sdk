@@ -43,11 +43,6 @@
       "cmd": "wkappbot a11y find *element*",
       "expect": "element found (AppScanner scan logic intact)",
       "prompt": "AppScanner.cs split into 5 partial files --skill a11y-screenshot-focusless-window-capture --commit f2a6be5ac67e494926a5f70e1d2fd572fcc5d571 --class AppScanner"
-    },
-    {
-      "cmd": "wkappbot a11y windows",
-      "expect": "window list returned (AppScanner window enum intact)",
-      "prompt": "AppScanner.cs split into 5 partial files --skill a11y-screenshot-focusless-window-capture --commit f2a6be5ac67e494926a5f70e1d2fd572fcc5d571 --class AppScanner"
     }
   ],
   "primary_cmd": "wkappbot a11y screenshot {hwnd} --out D:/tmp/snap.png",
@@ -56,6 +51,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-04-23T07:20:37.6920151Z",
-  "updated": "2026-04-24T06:34:51.7182114Z",
-  "version": "1.13"
+  "updated": "2026-12-26T07:25:43.381304Z",
+  "version": "1.14"
 }

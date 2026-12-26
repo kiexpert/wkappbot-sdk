@@ -32,11 +32,6 @@
       "cmd": "wkappbot a11y find --help",
       "expect": "find",
       "prompt": null
-    },
-    {
-      "cmd": "wkappbot a11y windows --help",
-      "expect": "windows",
-      "prompt": null
     }
   ],
   "primary_cmd": null,
@@ -57,6 +52,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-04-08T13:48:27.1734429Z",
-  "updated": "2026-05-17T19:38:26.4931675Z",
-  "version": "1.27"
+  "updated": "2026-12-26T07:25:43.381304Z",
+  "version": "1.28"
 }

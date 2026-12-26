@@ -20,6 +20,51 @@ if [ $# -eq 0 ]; then
     out="$(cd "$t" && bash "$self" dist 2>&1)" && grep -q "$2" <<<"$out" || { echo "FAIL build $1"; echo "$out"; exit 1; }
     echo "ok build $1 over kih 7.14.61: ${2//./ }"
   done
+  # A stand-in acquire that really commits, and a bare "remote", for the size limit and the push rows.
+  export HOME="$t" USERPROFILE="$t"
+  cat > "$t/acquire.sh" <<'STUB'
+src="$2"; plat="$4"; name="${src##*/}"; case "$name" in wkappbot-linux-x64|wkappbot-osx-*) name=wkappbot ;; esac
+mkdir -p "bin/$plat"; cp "$src" "bin/$plat/$name"; rel="$plat/$name"
+{ grep -vF "| $rel |" bin/MANIFEST.md || true; echo "| $rel | - | - | - | $(sha256sum "$src" | cut -d' ' -f1) |"; } > bin/M.tmp && mv bin/M.tmp bin/MANIFEST.md
+git add "bin/$rel" bin/MANIFEST.md && git commit -qm "stub $rel"
+STUB
+  fresh() {  # fresh NAME -> $t/NAME/{kih,dist,remote.git}: kih holds an old osx-arm64 core and its row
+    local d="$t/$1" n; mkdir -p "$d/dist" "$d/kih/tools" "$d/kih/bin/osx-arm64"
+    cp "$t/acquire.sh" "$d/kih/tools/wk-bin-acquire.sh"
+    echo old > "$d/kih/bin/osx-arm64/wkappbot"
+    echo "| osx-arm64/wkappbot | - | - | - | $(sha256sum "$d/kih/bin/osx-arm64/wkappbot" | cut -d' ' -f1) |" > "$d/kih/bin/MANIFEST.md"
+    git init -q "$d/kih"; git -C "$d/kih" symbolic-ref HEAD refs/heads/main; git -C "$d/kih" add -A
+    git -C "$d/kih" -c user.name=t -c user.email=t@example.invalid commit -qm i
+    git clone -q --bare "$d/kih" "$d/remote.git"; git -C "$d/kih" remote add origin "$d/remote.git"
+    for n in wkappbot-osx-arm64 wkappbot-osx-x64 wkappbot.exe wkappbot-core.exe; do echo "$n" > "$d/dist/$n"; done
+    printf '#!/bin/sh\necho "wkappbot v7.14.62"\n' > "$d/dist/wkappbot-linux-x64"
+  }
+  fail() { echo "FAIL $1"; echo "$out"; exit 1; }
+
+  fresh big; d="$t/big"; head -c 104857601 /dev/zero > "$d/dist/wkappbot-osx-arm64"
+  oldrow="$(grep -F '| osx-arm64/wkappbot |' "$d/kih/bin/MANIFEST.md")"
+  out="$(cd "$d" && bash "$self" dist 2>&1)" || fail "too-large file: the others did not publish"
+  grep -q '::warning::NOT published: bin/osx-arm64/wkappbot is 104857601 bytes' <<<"$out" || fail "too-large file: no warning naming file and size"
+  [ "$(git -C "$d/remote.git" show main:bin/osx-arm64/wkappbot)" = old ] || fail "too-large file: kih lost the old file"
+  git -C "$d/remote.git" show main:bin/MANIFEST.md | grep -qxF "$oldrow" || fail "too-large file: the MANIFEST row changed"
+  git -C "$d/remote.git" cat-file -e main:bin/linux-x64/wkappbot && git -C "$d/remote.git" cat-file -e main:bin/osx-x64/wkappbot || fail "too-large file: another platform is missing"
+  echo "ok a file over 100 MB is skipped with a warning; the other platforms publish; its old file and row stay"
+
+  fresh declined; d="$t/declined"
+  printf '#!/bin/sh\necho x >> "%s"\necho "error: File bin/x exceeds the size limit"\nexit 1\n' "$d/attempts" > "$d/remote.git/hooks/pre-receive"
+  chmod +x "$d/remote.git/hooks/pre-receive"
+  if out="$(cd "$d" && bash "$self" dist 2>&1)"; then fail "declined push ended green"; fi
+  [ "$(wc -l < "$d/attempts" | tr -d ' ')" = 1 ] || fail "declined push was retried"
+  grep -q 'no retry' <<<"$out" || fail "declined push: no reason printed"
+  echo "ok a pre-receive refusal ends at once, one attempt"
+
+  fresh behind; d="$t/behind"
+  git clone -q "$d/remote.git" "$d/other"; echo y > "$d/other/other.txt"; git -C "$d/other" add other.txt
+  git -C "$d/other" -c user.name=t -c user.email=t@example.invalid commit -qm other; git -C "$d/other" push -q origin main
+  out="$(cd "$d" && bash "$self" dist 2>&1)" || fail "non-fast-forward was not retried"
+  grep -q 'push rejected (attempt 1)' <<<"$out" || fail "non-fast-forward: no retry line"
+  git -C "$d/remote.git" cat-file -e main:other.txt && git -C "$d/remote.git" cat-file -e main:bin/linux-x64/wkappbot || fail "non-fast-forward: a commit is missing"
+  echo "ok a real non-fast-forward is rebased and pushed"
   exit 0
 fi
 dist="$(cd "${1:?usage: publish-to-kih.sh DIST}" && pwd)"
@@ -62,6 +107,14 @@ echo "publish guard: build core ${newv:-unknown}, kih bin/ core ${kihv:-none}"
 
 published=0
 base="$(git rev-parse HEAD)"
+MAX_BYTES=104857600  # GitHub refuses a push that holds a larger file
+too_big() {  # too_big FROM -> "path bytes" for every file added or changed since FROM that is over the limit
+  local f n
+  git diff --name-only --diff-filter=d "$1" HEAD | while IFS= read -r f; do
+    n="$(git cat-file -s "HEAD:$f")"
+    if [ "$n" -gt "$MAX_BYTES" ]; then echo "$f $n"; fi
+  done
+}
 present() {  # present SHA PLATFORM -> 0 when any file under bin/PLATFORM/ already holds that content
   local want="$1" f got
   for f in bin/"$2"/*; do
@@ -96,6 +149,15 @@ pub() {  # pub SRC PLATFORM REL
     echo "::error::wk-bin-acquire publish failed for $src"; return 1
   fi
   [ "$(git rev-parse HEAD)" = "$before" ] && { echo "note: no new commit for $src"; return 0; }
+  local big f n
+  big="$(too_big "$before")"
+  if [ -n "$big" ]; then
+    while read -r f n; do
+      echo "::warning::NOT published: $f is $n bytes, over the $MAX_BYTES byte (100 MB) limit; kih keeps the old file and MANIFEST row"
+    done <<<"$big"
+    git reset -q --hard "$before"   # the file and its row go back together; the other platforms still publish
+    return 0
+  fi
   published=$((published + 1))
 }
 
@@ -116,9 +178,17 @@ git commit -q -m "bin: platform binaries from WKAppBot@${CORE_SHA:-unknown}" \
   -m "$published binary file(s) published by wkappbot-sdk platform-release ${RUN_URL:-}" -m "Files: $(git diff --cached --name-only "$base" | tr '\n' ' ')"
 git log --stat -1 | head -20
 for i in 1 2 3 4 5; do
-  if git push origin HEAD:main; then
+  big="$(too_big "$base")"
+  [ -z "$big" ] || { echo "::error::refusing to push a file over the $MAX_BYTES byte limit: $big"; exit 1; }
+  if out="$(git push origin HEAD:main 2>&1)"; then
+    echo "$out"
     echo "pushed 1 commit ($published binary file(s)) to kih main: $(git rev-parse --short HEAD)"
     exit 0
+  fi
+  echo "$out"
+  # Only "someone else pushed first" can succeed on a second try. A hook or size refusal answers the same every time.
+  if grep -qiE 'pre-receive hook declined|exceeds' <<<"$out" || ! grep -qE '\((non-fast-forward|fetch first)\)' <<<"$out"; then
+    echo "::error::kih push refused, not a non-fast-forward: no retry"; exit 1
   fi
   echo "push rejected (attempt $i) -- rebasing on kih main"
   git fetch --quiet origin main

@@ -14,7 +14,7 @@
     "For Codex-facing workflows expose the minimum state-changing options needed to keep actions safe and reproducible",
     "Keep the grap short quoted and paste-ready for both Claude and Codex; if ambiguity remains rerun inspect/find before acting",
     "AMBIGUOUS GRAP AUTO-RESOLUTION: action commands (type/click/invoke/...) given an ambiguous grap auto-switch to a11y find first (L1 TargetAmbiguityGuard). [OK] Nms in errors.jsonl fields = find step resolved grap; exit:1 = action after resolution failed. Two independent outcomes recorded together.",
-    "Discovery sub-actions (read-only safe): inspect (UIA dump) find (copy-paste TARGET line) windows (enumerate top-level) screenshot (PNG of window) ocr (Tesseract on pixels)",
+    "Windows PC discovery reference only (read-only): inspect (UIA dump) find (copy-paste TARGET line) [legacy window-enumeration CLI command masked; do not reconstruct or invoke] screenshot (PNG of window) ocr (Tesseract on pixels). Android is separate: the currently advertised named MCP inventory a11y_windows lists IDs, bounds and focus only; use only after normal authorization and session gates.",
     "Window-state sub-actions: close (WM_CLOSE focusless) minimize maximize restore focus move resize. Use focus sparingly -- it steals foreground. Use a11y invoke on Close-button control instead of a11y close when close button lives in a nested scope",
     "Invoke/select sub-actions: click (best-tier auto) invoke (pure UIA no focus) toggle expand collapse select scroll. invoke is the safest verb for buttons exposing InvokePattern",
     "Input sub-actions: type (SendKeys + focus) type --hotkey (Hotkey for modifiers e.g. ctrl c) set-value (ValuePattern focusless) set-range (RangeValuePattern focusless)",
@@ -73,6 +73,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-04-07T13:00:00Z",
-  "updated": "2026-05-26T01:47:45.7889646Z",
-  "version": "2.14"
+  "updated": "2026-12-26T07:25:43.381304Z",
+  "version": "2.15"
 }

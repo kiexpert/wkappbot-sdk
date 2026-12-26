@@ -1,0 +1,193 @@
+name: Stage modern Hangul final consonants (research)
+on:
+  pull_request:
+    paths:
+      - 'experiments/pronunciation-modern-finals-native/**'
+      - 'experiments/pronunciation-basic-cv-native/basic.py'
+      - '.github/workflows/pronunciation-modern-finals-native.yml'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
+  push:
+    branches: [main]
+    paths:
+      - 'experiments/pronunciation-modern-finals-native/**'
+      - 'experiments/pronunciation-basic-cv-native/basic.py'
+      - '.github/workflows/pronunciation-modern-finals-native.yml'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: Nine final-consonant groups per batch; smoke for CI
+        type: choice
+        options: [smoke, all, "1-9", "10-18", "19-27"]
+        default: smoke
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: pronunciation-modern-finals-native-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      batches: ${{ steps.select.outputs.batches }}
+      full: ${{ steps.select.outputs.full }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+          EXPECTED_SHA: ${{ github.sha }}
+          BATCH: ${{ inputs.batch || '' }}
+        run: |
+          set -euo pipefail
+          python3 experiments/pronunciation-modern-finals-native/plan.py
+  prepare-kotlin:
+    needs: plan
+    if: github.repository == 'kiexpert/wkappbot-sdk' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch and verify pinned compiler once for all selected shards
+        run: |
+          set -euo pipefail
+          bash experiments/pronunciation-modern-finals-native/pinned_kotlin.sh --fetch "$RUNNER_TEMP/onset-kotlin"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: modern-finals-pinned-kotlin
+          path: ${{ runner.temp }}/onset-kotlin/*.jar
+          if-no-files-found: error
+          retention-days: 1
+  generate:
+    needs: [plan, prepare-kotlin]
+    if: github.repository == 'kiexpert/wkappbot-sdk' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      MODE: ${{ matrix.mode }}
+      UNIT: ${{ matrix.unit }}
+      BATCH: ${{ matrix.batch }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    defaults:
+      run:
+        working-directory: experiments/pronunciation-modern-finals-native
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate public final grid and pinned test dependencies
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/basic-venv"
+          "$RUNNER_TEMP/basic-venv/bin/pip" --isolated install --only-binary=:all: --no-deps --require-hashes -r ../pronunciation-basic-cv-native/requirements.txt
+          "$RUNNER_TEMP/basic-venv/bin/python" -m unittest -v
+      - name: Install exact historical runner packages
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=45 update -qq
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=45 install -y --no-install-recommends espeak-ng=1.51+dfsg-12build1 ffmpeg=7:6.1.1-3ubuntu5
+          [[ "$(dpkg-query -W -f='${Package}=${Version}\n' espeak-ng ffmpeg)" == $'espeak-ng=1.51+dfsg-12build1\nffmpeg=7:6.1.1-3ubuntu5' ]]
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: modern-finals-pinned-kotlin
+          path: ${{ runner.temp }}/onset-kotlin
+      - name: Re-verify pinned compiler and compile exact sources
+        run: |
+          set -euo pipefail
+          dep="$RUNNER_TEMP/onset-kotlin"
+          export PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          bash pinned_kotlin.sh --verify "$dep"
+          source=../../android-appbot/app/src/main/java/kr/kivilab/appbot/ui/DeferredRecognitionQueue.kt
+          printf '%s  %s\n' a970dc7e2d7327233264c13d23b1057f1774710e7057c86a4c6bf32cfd998ec4 "$source" | sha256sum -c -
+          printf '%s  %s\n' ad8d5476bf16a35e8c82b8af56728832ea9f280fe41fb240acd460309a867f0e ../pronunciation-rank15-onset-sidecar/Rank15BandOnset.kt | sha256sum -c -
+          printf '%s  %s\n' 71c496839c5bc4507ec378deee5a34dd0d3ce5a1a10cfbf21ce8beef0ad2e5ca ../pronunciation-rank15-onset-sidecar/Extract.kt | sha256sum -c -
+          java -cp "$dep/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -Werror -no-stdlib -no-reflect -classpath "$dep/kotlin-stdlib-2.0.20.jar" -d "$dep/extract.jar" ../pronunciation-rank15-onset-sidecar/Extract.kt ../pronunciation-rank15-onset-sidecar/Rank15BandOnset.kt "$source"
+      - name: Generate and verify exact synthetic shard in RAM
+        run: |
+          set -euo pipefail
+          export PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          dep="$RUNNER_TEMP/onset-kotlin"
+          "$RUNNER_TEMP/basic-venv/bin/python" finals.py generate --batch "$BATCH" --mode "$MODE" --unit "$UNIT" --jar "$dep/extract.jar" --stdlib "$dep/kotlin-stdlib-2.0.20.jar" --output "$RUNNER_TEMP/final-$UNIT-$MODE.sqlite"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: final-shard-${{ matrix.batch }}-${{ matrix.unit }}-${{ matrix.mode }}
+          path: ${{ runner.temp }}/final-${{ matrix.unit }}-${{ matrix.mode }}.sqlite
+          if-no-files-found: error
+          retention-days: 7
+  aggregate:
+    needs: [plan, generate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.batches) }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: final-shard-${{ matrix.batch }}-*
+          path: ${{ runner.temp }}/basic-shards
+      - name: Aggregate exact selected final-consonant batch
+        working-directory: experiments/pronunciation-modern-finals-native
+        env:
+          BATCH: ${{ matrix.batch }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/basic-venv"
+          "$RUNNER_TEMP/basic-venv/bin/pip" --isolated install --only-binary=:all: --no-deps --require-hashes -r ../pronunciation-basic-cv-native/requirements.txt
+          "$RUNNER_TEMP/basic-venv/bin/python" finals.py aggregate --batch "$BATCH" --input "$RUNNER_TEMP/basic-shards" --output "$RUNNER_TEMP/final-batch.sqlite" --report "$RUNNER_TEMP/final-report.json"
+          sha256sum "$RUNNER_TEMP/final-batch.sqlite" "$RUNNER_TEMP/final-report.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: final-batch-${{ matrix.batch }}
+          path: |
+            ${{ runner.temp }}/final-batch.sqlite
+            ${{ runner.temp }}/final-report.json
+          if-no-files-found: error
+          retention-days: 7
+  inventory:
+    needs: [plan, aggregate]
+    if: needs.plan.outputs.full == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: final-batch-*
+          path: ${{ runner.temp }}/final-batches
+      - name: Verify all three independent batch inventories
+        working-directory: experiments/pronunciation-modern-finals-native
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/basic-venv"
+          "$RUNNER_TEMP/basic-venv/bin/pip" --isolated install --only-binary=:all: --no-deps --require-hashes -r ../pronunciation-basic-cv-native/requirements.txt
+          "$RUNNER_TEMP/basic-venv/bin/python" finals.py inventory --input "$RUNNER_TEMP/final-batches" --report "$RUNNER_TEMP/final-inventory.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: final-inventory
+          path: ${{ runner.temp }}/final-inventory.json
+          if-no-files-found: error
+          retention-days: 7
