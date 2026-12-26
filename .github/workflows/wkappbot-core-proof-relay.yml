@@ -67,7 +67,7 @@ jobs:
     if: ${{ needs.pick.outputs.sha != '' }}
     runs-on: windows-latest
     # several suites, each with its own limit: the job limit holds them all
-    timeout-minutes: 150
+    timeout-minutes: 240
     concurrency:
       group: relay-windows-${{ needs.pick.outputs.sha }}
       cancel-in-progress: true
@@ -162,7 +162,7 @@ jobs:
           & { if (Test-Path "$s.py") { python "$s.py" --core $core --repo $repo --runs 20 } else { & "$s.ps1" -Core $core -Repo $repo -Runs 20 } } *>&1 |
             Where-Object { "$_" -match '^(\||runs per cell)' } | ForEach-Object { Write-Host $_ }
       - name: Build the picked ref's launcher, once (launcher timing and the Eye suites use it; output to a file)
-        if: ${{ !cancelled() && (hashFiles('head/.github/scripts/launcher-timing.ps1', 'head/.github/scripts/launcher-timing.py') != '' || hashFiles('head/csharp/tests/eye-*/run.py') != '') }}
+        if: ${{ !cancelled() && (hashFiles('head/.github/scripts/launcher-timing.ps1', 'head/.github/scripts/launcher-timing.py') != '' || hashFiles('head/csharp/tests/eye-*/run.py') != '' || hashFiles('head/csharp/tests/_safety/common.py') != '') }}
         shell: pwsh
         run: |
           dotnet publish head/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj -c Release -p:SkipDeployLauncher=true -o out/launcher-head *> build-launcher-head.log
@@ -333,6 +333,75 @@ jobs:
           echo "${result:-FAIL eye-start-gate printed no RESULT line}"
           echo "eye-start-gate exit code $rc"
           [ "$rc" = 0 ] && [[ $result =~ ^RESULT\ ([1-9][0-9]*)/([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ]
+      - name: Build the picked core as a folder of dlls (no-console-kill loads it; output to a file)
+        if: ${{ !cancelled() && hashFiles('head/csharp/tests/_safety/common.py') != '' }}
+        shell: pwsh
+        run: |
+          dotnet publish head/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -r win-x64 -p:PublishSingleFile=false -p:SkipLauncherPublish=true -p:SkipDeployCore=true -p:SkipDeployLauncher=true -o out/head-dll *> build-head-dll.log
+          $rc = $LASTEXITCODE
+          $errs = @(Select-String -Path build-head-dll.log -Pattern ' error ' -SimpleMatch).Count
+          Write-Host ("BUILD HEAD-DLL: {0} (errors={1})" -f $(if ($rc -eq 0) { 'PASS' } else { 'FAIL' }), $errs)
+          if ($rc -ne 0) { exit 1 }
+      - name: safety suites of the ref - refusing to kill or elevate (runs only when the checked-out ref has them; row names and results only)
+        if: ${{ !cancelled() && hashFiles('head/csharp/tests/_safety/common.py') != '' }}
+        shell: pwsh
+        timeout-minutes: 90
+        run: |
+          # the picked core with the launcher built from the same ref beside it: single file, and as a folder of dlls
+          foreach ($pair in @(@('out/head', 'out/safety-stage'), @('out/head-dll', 'out/safety-stage-dll'))) {
+            New-Item -ItemType Directory -Force $pair[1] | Out-Null
+            Copy-Item "$($pair[0])/*" $pair[1] -Recurse -Force -ErrorAction SilentlyContinue
+            Copy-Item out/launcher-head/wkappbot.exe $pair[1] -Force -ErrorAction SilentlyContinue
+            if (-not (Test-Path "$($pair[1])/wkappbot.exe") -or -not (Test-Path "$($pair[1])/wkappbot-core.exe")) { Write-Host 'FAIL safety suites: no core and launcher to test'; exit 1 }
+          }
+          # --disposable-runner: this machine is thrown away after the job, so the rows that make a local user (spare-guard)
+          # or may close any window (no-console-kill) run. sudo-rights/person.py needs a person, so it is not run here.
+          $suites = @(
+            @{ Name = 'kill-protect';     Minutes = 8;  Argv = @('--stage', 'out/safety-stage') },
+            @{ Name = 'taskkill-refused'; Minutes = 8;  Argv = @('--stage', 'out/safety-stage') },
+            @{ Name = 'spare-guard';      Minutes = 10; Argv = @('--stage', 'out/safety-stage', '--disposable-runner') },
+            @{ Name = 'no-console-kill';  Minutes = 12; Argv = @('--stage', 'out/safety-stage-dll', '--disposable-runner') },
+            @{ Name = 'sudo-rights';      Minutes = 45; Argv = @('--stage', 'out/safety-stage') })
+          $ran = 0; $failed = 0; $skipped = 0; $absent = 0
+          foreach ($suite in $suites) {
+            $name = $suite.Name; $script = "head/csharp/tests/$name/run.py"
+            if (-not (Test-Path $script)) { Write-Host "SUITE ${name}: skipped, not in this ref"; $absent++; continue }
+            $ran++
+            # an Eye left by an earlier step or suite would answer instead of this suite's own (ephemeral runner)
+            foreach ($round in 1..5) {
+              $left = @(Get-Process -Name 'wkappbot*', 'wksh' -ErrorAction SilentlyContinue)
+              if (-not $left) { break }
+              $left | Stop-Process -Force -ErrorAction SilentlyContinue
+              Start-Sleep -Seconds 2
+            }
+            $log = Join-Path $env:RUNNER_TEMP "safety-suite-$name.log"
+            # output goes to files, not pipes: a process the suite leaves behind cannot hold this step open
+            $p = Start-Process python -ArgumentList (@($script) + $suite.Argv) -PassThru -NoNewWindow -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+            $null = $p.Handle
+            if ($p.WaitForExit($suite.Minutes * 60000)) { $code = "$($p.ExitCode)" } else { $p.Kill($true); $p.WaitForExit(); $code = 'timeout' }
+            # Public log: only the row name (up to the first double space) and the count; details and notes stay in the file.
+            $ok = 0; $bad = 0; $result = ''
+            $lines = @(Get-Content $log, "$log.err" -Encoding utf8 -ErrorAction SilentlyContinue)
+            foreach ($line in $lines) {
+              if ($line -cmatch '^RESULT \d+/\d+$') { $result = $line; continue }
+              if ($line -cmatch '^(ok  |FAIL|skipped) (.+?)(  | -- |$)') {
+                $mark = $Matches[1]; $row = $Matches[2].Trim()
+                if ($mark -ceq 'FAIL') { $bad++ } elseif ($mark -ceq 'ok  ') { $ok++ }
+                if ($row -cnotmatch '^[A-Za-z0-9 ,.:;''()\[\]/_+=#-]+$') { $row = '(row name withheld)' }
+                Write-Host "  $($mark.PadRight(4)) $($row.Substring(0, [Math]::Min(100, $row.Length)))"
+              }
+            }
+            # a suite for another system says so: exit 0, no FAIL row, no RESULT line, a line that starts "skipped"
+            if ($code -eq '0' -and -not $bad -and -not $result -and @($lines -cmatch '^skipped').Count) {
+              $ran--; $skipped++; Write-Host "SUITE ${name}: skipped by itself"; continue
+            }
+            $verdict = 'PASS'
+            if ($result -cnotmatch '^RESULT ([1-9]\d*)/\1$' -or $bad -or $code -ne '0') { $verdict = 'FAIL'; $failed++ }
+            Write-Host "SUITE ${name}: $(if ($result) { $result } else { 'no RESULT line' }), rows ok $ok FAIL $bad, exit code ${code}: $verdict"
+          }
+          Write-Host "safety suites: $ran run, $failed failed, $skipped skipped, $absent not in this ref"
+          if ($failed -or -not ($ran + $skipped)) { exit 1 }
+          exit 0
 
   emulator:
     needs: pick
