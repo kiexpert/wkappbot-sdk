@@ -2,7 +2,7 @@
 # shipped as an asset of one fixed prerelease (wkappbot-code-patches, never "latest") next to SHA256SUMS.
 # Manual only, owner only. Order: build and check, then every gate leg, then upload (SHA256SUMS last). A red or
 # skipped leg means nothing is uploaded. It publishes no npm package.
-# The patch reader rows are not wired yet, so every gate leg is red on purpose and nothing can be uploaded.
+# The shared allow list is not wired yet, so the build stops on purpose and nothing can be uploaded.
 name: wkappbot-code-patches
 
 on:
@@ -72,6 +72,10 @@ jobs:
           tar -xzf "$W/base.tgz" -C "$W/out"
           git clone -q --filter=blob:none --no-checkout "https://x-access-token:${TOK}@github.com/${REPO}.git" "$W/src"
           git -C "$W/src" checkout -q --detach "origin/$REF" 2>/dev/null || git -C "$W/src" checkout -q --detach "$REF"
+          # The builder and the reader must use one allow list, kept with the source. Its line format is not wired
+          # here yet, so this step always stops; nothing below it runs until that is done.
+          [ -f "$W/src/tools/wk-self-patch-allow.txt" ] || { echo "the shared allow list is not in this ref yet: nothing built"; exit 1; }
+          echo "the shared allow list is not wired here yet: nothing built"; exit 1
           n=0
           while IFS= read -r p; do
             case "$p" in ''|'#'*) continue ;; esac
@@ -180,17 +184,14 @@ jobs:
           echo "CASE pwsh-mode PASS $WANT"
       - name: Base install of the published version
         timeout-minutes: 20
+        env:
+          WK_FSU_PATCH: '0'
         run: |
           set -euo pipefail
           npm i -g "wkappbot-code@$VER"
           wkappbot-code install
-      - name: The patch reader takes this patch (and refuses a wrong sum, ignores another version, prefers p10 to p2)
-        env:
-          ASSET: ${{ needs.build.outputs.asset }}
-        run: |
-          # Fails closed until the reader command and its base-address variable are wired here.
-          echo "CASE patch-reader FAIL not wired yet: $ASSET was not applied"
-          exit 1
+      - name: The installed reader refuses a wrong sum, ignores another version and takes p10 over p2
+        run: bash .github/scripts/code-patch-check.sh --rows "$RUNNER_TEMP/patch" "$VER"
       - name: wkappbot-code doctor
         run: |
           set -uo pipefail
