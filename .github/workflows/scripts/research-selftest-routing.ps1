@@ -27,6 +27,9 @@ function Get-ResearchSelftestWorkflow([string]$File) {
     if ($path.StartsWith('experiments/pronunciation-basic-cv-native/', [StringComparison]::Ordinal)) {
         return 'pronunciation-basic-cv-native.yml'
     }
+    if ($path.StartsWith('experiments/pronunciation-million-reference/', [StringComparison]::Ordinal)) {
+        return 'pronunciation-million-reference.yml'
+    }
     foreach ($root in @(
         'tempo-pattern-search', 'whisper-domain', 'compact-token-v2',
         'anonymous-speaker-study', 'hangul-shorthand', 'noise-robust-pattern',
@@ -59,6 +62,9 @@ if ($SelfTest) {
         @('experiments/pronunciation-basic-cv-native/basic.py', 'pronunciation-basic-cv-native.yml'),
         @('experiments\pronunciation-basic-cv-native\test_basic.py', 'pronunciation-basic-cv-native.yml'),
         @('experiments/pronunciation-basic-cv-native-old/script.py', $null),
+        @('experiments/pronunciation-million-reference/runner.py', 'pronunciation-million-reference.yml'),
+        @('experiments\pronunciation-million-reference\catalog.py', 'pronunciation-million-reference.yml'),
+        @('experiments/pronunciation-million-reference-old/runner.py', $null),
         @('experiments/pronunciation-tts-old/script.py', $null),
         @('experiments/unknown/script.py', $null),
         @('scripts/normal_tts.py', $null),
