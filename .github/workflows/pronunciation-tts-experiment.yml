@@ -5,12 +5,12 @@ on:
     paths:
       - 'experiments/pronunciation-tts/**'
       - '.github/workflows/pronunciation-tts-experiment.yml'
-      - '.github/workflows/scripts/research-selftest-routing.ps1'
+      - '.github/workflows/scripts/research-selftest-routing.mjs'
   pull_request:
     paths:
       - 'experiments/pronunciation-tts/**'
       - '.github/workflows/pronunciation-tts-experiment.yml'
-      - '.github/workflows/scripts/research-selftest-routing.ps1'
+      - '.github/workflows/scripts/research-selftest-routing.mjs'
   workflow_dispatch:
 permissions:
   contents: read

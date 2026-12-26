@@ -9,7 +9,7 @@ class PlanTests(unittest.TestCase):
   p=self.repo/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text);self.git('add',name);self.git('commit','-qm',text);return self.git('rev-parse','HEAD')
  def choose(self,a,b,expected=None):return plan.select(self.repo,'push','refs/heads/main',a,b,expected or b,'')
  def test_route_only_smoke(self):
-  after=self.commit('.github/workflows/scripts/research-selftest-routing.ps1','route');self.assertEqual(self.choose(self.base,after),'smoke');self.assertEqual(len(json.loads(plan.output('smoke')['matrix'])['include']),2)
+  after=self.commit('.github/workflows/scripts/research-selftest-routing.mjs','route');self.assertEqual(self.choose(self.base,after),'smoke');self.assertEqual(len(json.loads(plan.output('smoke')['matrix'])['include']),2)
  def test_actual_generator_and_multi_commit_full(self):
   mid=self.commit(plan.FULL_PATHS[0],'final code');after=self.commit('README.md','docs');self.assertEqual(self.choose(self.base,after),'all');self.assertEqual(self.choose(mid,after),'smoke');self.assertEqual(len(json.loads(plan.output('all')['matrix'])['include']),54)
  def test_basic_or_workflow_full(self):

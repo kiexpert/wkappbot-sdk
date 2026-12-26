@@ -4,13 +4,13 @@ on:
     paths:
       - 'experiments/pronunciation-public-trend-asr/**'
       - '.github/workflows/pronunciation-public-trend-asr.yml'
-      - '.github/workflows/scripts/research-selftest-routing.ps1'
+      - '.github/workflows/scripts/research-selftest-routing.mjs'
   push:
     branches: [main]
     paths:
       - 'experiments/pronunciation-public-trend-asr/**'
       - '.github/workflows/pronunciation-public-trend-asr.yml'
-      - '.github/workflows/scripts/research-selftest-routing.ps1'
+      - '.github/workflows/scripts/research-selftest-routing.mjs'
   workflow_dispatch:
 permissions:
   contents: read

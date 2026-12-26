@@ -4,13 +4,13 @@ on:
     paths:
       - 'experiments/pronunciation-rank15-onset-sidecar/**'
       - '.github/workflows/pronunciation-rank15-onset-sidecar.yml'
-      - '.github/workflows/scripts/research-selftest-routing.ps1'
+      - '.github/workflows/scripts/research-selftest-routing.mjs'
   push:
     branches: [main]
     paths:
       - 'experiments/pronunciation-rank15-onset-sidecar/**'
       - '.github/workflows/pronunciation-rank15-onset-sidecar.yml'
-      - '.github/workflows/scripts/research-selftest-routing.ps1'
+      - '.github/workflows/scripts/research-selftest-routing.mjs'
   workflow_dispatch:
 permissions:
   contents: read

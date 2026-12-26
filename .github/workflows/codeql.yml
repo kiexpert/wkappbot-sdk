@@ -33,10 +33,11 @@ jobs:
         languages: csharp
 
     - name: Build
-      shell: pwsh
+      shell: bash
       run: |
-        dotnet build csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj `
-          --configuration Release /p:EnableWindowsTargeting=true
+        # -p: rather than /p:, which Git bash would rewrite as a path.
+        dotnet build csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj \
+          --configuration Release -p:EnableWindowsTargeting=true
 
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@ed410739ba306e4ebe5e123421a6bd694e494a2b  # v4
