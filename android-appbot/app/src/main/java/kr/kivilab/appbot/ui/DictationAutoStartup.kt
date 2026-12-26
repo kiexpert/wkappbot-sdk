@@ -55,6 +55,7 @@ internal object DictationAutoStartup {
                     return@LaunchedEffect
                 }
                 setup = Setup.MODELS
+                DictationModelDownload.prepareStreamingLater(owner.applicationContext)
                 if (!DictationCanaryModels.prepareInstalled(owner.applicationContext)) {
                     if (revision == request && enabled(owner)) setup = Setup.FAILED_MODEL
                     return@LaunchedEffect

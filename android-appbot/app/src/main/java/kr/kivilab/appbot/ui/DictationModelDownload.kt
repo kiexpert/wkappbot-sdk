@@ -14,8 +14,11 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
 import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -35,6 +38,25 @@ internal object DictationModelDownload {
                     ensure(root, DictationCanaryModels.vad, DictationCanaryModels.vadSource, check)
             } catch (_: IOException) { false }
             catch (_: SecurityException) { false }
+        }
+    }
+
+    private val optional = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** The live word model, fetched beside dictation (never awaited by it) and loaded once verified. */
+    fun prepareStreamingLater(context: Context) {
+        if (!DictationStreamEngine.packaged) return
+        val app = context.applicationContext
+        optional.launch {
+            val root = app.noBackupFilesDir.toPath().resolve("offline-models")
+            val ready = try {
+                Files.createDirectories(root)
+                DictationCanaryModels.stream.all { (model, source) ->
+                    lock.withLock { ensure(root, model, source) { coroutineContext.ensureActive() } }
+                }
+            } catch (_: IOException) { false }
+            catch (_: SecurityException) { false }
+            if (ready) DictationStreamEngine.load(app)
         }
     }
 

@@ -12,6 +12,7 @@ internal class BoundedOfflineUtterance(
     private val onWeakCandidate: (() -> Unit)? = null,
     private val onProgress: ((DictationLiveProgress?) -> Unit)? = null,
     private val livePreview: LiveWordPreviewCadence? = null,
+    private val liveStream: LiveWordStream? = null,
 ) : OfflineDictationPipeline.Recognizer {
     constructor(detector: Detector, decode: (ShortArray, Int) -> OfflineDictationPipeline.Observation) :
         this(detector, decode, null)
@@ -35,6 +36,8 @@ internal class BoundedOfflineUtterance(
     private var weakStreak = 0
     private var idleQuietFrames = 0
     private var progress: DictationLiveProgress? = null
+    private var balance: Float? = null
+    private var streaming = false
     private val shorthand = if (onProgress != null) LiveAcousticShorthand() else null
     private val wordBeat = if (livePreview != null || onProgress != null) WordBeatBoundaryDetector() else null
     private val unclassified = if (onProgress != null) UnclassifiedAcousticWindow(::publishProgress) else null
@@ -70,6 +73,8 @@ internal class BoundedOfflineUtterance(
         return result
     }
 
+    override fun frameBalance(db: Float?) { balance = db }
+
     private fun endpoint(onProbe: ((ShortArray, Int, OfflineWhisperSession.LexicalProbe) -> Unit)?): OfflineDictationPipeline.Observation {
         val voiced = detector.speech(frame)
         if (voiced || frames != 0) idleQuietFrames = 0
@@ -83,6 +88,7 @@ internal class BoundedOfflineUtterance(
                 }
             } else weakStreak = 0
         }
+        var leadWords: OfflineDictationPipeline.Observation.Partial? = null
         if (frames == 0) {
             if (!voiced) {
                 unclassified?.offer(frame)
@@ -100,11 +106,13 @@ internal class BoundedOfflineUtterance(
                 return OfflineDictationPipeline.Observation.None
             }
             unclassified?.clear()
+            streaming = liveStream?.begin() == true
             if (retainLeadingAudio) {
                 val oldest = (leadNext - leadCount + LEAD) % LEAD
                 repeat(leadCount) { i ->
                     val at = ((oldest + i) % LEAD) * FRAME
                     lead.copyInto(utterance, frames++ * FRAME, at, at + FRAME)
+                    if (streaming) leadWords = liveStream?.frame(utterance, (frames - 1) * FRAME, FRAME, null) ?: leadWords
                     // Existing lead audio is already copied into the utterance. Only
                     // the last <=100ms contributes to the display glyph, after VAD
                     // has actually accepted this first frame. No idle display.
@@ -115,6 +123,8 @@ internal class BoundedOfflineUtterance(
             }
         }
         frame.copyInto(utterance, frames++ * FRAME)
+        val words = if (streaming) liveStream?.frame(utterance, (frames - 1) * FRAME, FRAME, balance) else null
+        if (liveStream?.failed == true) streaming = false
         if (voiced) { speech++; quiet = 0 } else quiet++
         shorthand?.offer(frame)
         val wordBoundaryCue = wordBeat?.observe(frame, voiced) == true
@@ -127,6 +137,7 @@ internal class BoundedOfflineUtterance(
             if (progress == null || progress?.stage == DictationLiveProgress.Stage.UNCLASSIFIED || frames % 5 == 0)
                 publishProgress(DictationLiveProgress.collecting(frames, shorthand?.snapshot().orEmpty(),
                     shorthand?.boundaries().orEmpty(), wordBeat?.estimatedSyllableFrames))
+            if (streaming) return words ?: leadWords ?: OfflineDictationPipeline.Observation.None
             return livePreview?.observe(utterance, frames, speech, wordBoundaryCue) ?: OfflineDictationPipeline.Observation.None
         }
         return try {
@@ -164,6 +175,8 @@ internal class BoundedOfflineUtterance(
         shorthand?.clear()
         unclassified?.clear()
         livePreview?.reset()
+        liveStream?.reset()
+        streaming = false
         wordBeat?.reset()
         utterance.fill(0)
         frames = 0
