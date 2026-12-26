@@ -3,7 +3,7 @@ import argparse,base64,hashlib,io,json,os,sqlite3,struct,subprocess,tempfile,tim
 from pathlib import Path
 import numpy as np
 from scipy.signal import resample_poly,stft
-from recipe_plan import RECIPES,LABELS,N,bounds
+from recipe_plan import RECIPES,LABELS,N,shard_slots,qualification_slots,QUALIFICATION_RESIDUES
 ROOT=Path(__file__).resolve().parent
 VERSION='million-review-v1'
 RANK_SHA='a970dc7e2d7327233264c13d23b1057f1774710e7057c86a4c6bf32cfd998ec4'
@@ -18,7 +18,7 @@ def file_sha(p):
   for b in iter(lambda:f.read(1<<20),b''):h.update(b)
  return h.hexdigest()
 def source_id():
- files=('runner.py','recipe_plan.py','synth.mjs','Extract.kt','Rank15BandOnset.kt','catalog.py')
+ files=('runner.py','recipe_plan.py','synth.mjs','Extract.kt','Rank15BandOnset.kt','catalog.py','selection.py')
  return sha('\n'.join(x+':'+file_sha(ROOT/x) for x in files).encode())
 def ids(stage,j):
  if stage=='smoke':
@@ -28,8 +28,9 @@ def ids(stage,j):
   assert 0<=j<4
   # Same common canonical text across all 100 recipes; distinguishes actual acoustic variation from different labels. Disjoint from smoke.
   return [(ord('나')-0xac00)*100+j*25+i for i in range(25)]
+ if stage=='qualification':return list(qualification_slots(j))
  assert stage=='full' and 0<=j<256
- a,b=bounds(j,256);return list(range(a,b))
+ return list(shard_slots(j))
 def recipe(i):
  label,k=divmod(i,100);v,s,p=RECIPES[k]
  return {'id':i,'text':chr(0xac00+label),'voice':v,'speed':s,'pitch':p}
@@ -104,7 +105,7 @@ def generate(stage,j,dep,dst):
  if dst.exists():raise RuntimeError('immutable completed shard already exists')
  for name,h in [('espeak.tgz',ESPEAK_SHA),('kotlin-stdlib-2.0.20.jar',STDLIB_SHA)]:
   if file_sha(dep/name)!=h:raise RuntimeError('dependency hash mismatch')
- provenance={'schema':VERSION,'source_id':source_id(),'stage':stage,'shard':str(j),'rank_source_sha':RANK_SHA,'onset_source_sha':ONSET_SHA,'extract_source_sha':EXTRACT_SHA,'engine_sha':ESPEAK_SHA,'extract_binary_sha':file_sha(dep/'extract.jar'),'review_only':'true','raw_output':'0','promotion':'0','license':'GPL-3.0-or-later tool; generated feature licensing review required before product distribution'}
+ provenance={'partition':'residue-v2','planned_full_shard':str(QUALIFICATION_RESIDUES[j] if stage=='qualification' else j) if stage in ('qualification','full') else 'not_applicable','schema':VERSION,'source_id':source_id(),'stage':stage,'shard':str(j),'rank_source_sha':RANK_SHA,'onset_source_sha':ONSET_SHA,'extract_source_sha':EXTRACT_SHA,'engine_sha':ESPEAK_SHA,'extract_binary_sha':file_sha(dep/'extract.jar'),'review_only':'true','raw_output':'0','promotion':'0','license':'GPL-3.0-or-later tool; generated feature licensing review required before product distribution'}
  partial=dst.with_suffix('.partial')
  db=sqlite3.connect(partial);db.execute('PRAGMA foreign_keys=ON')
  if not db.execute("SELECT name FROM sqlite_master WHERE name='metadata'").fetchone():
@@ -140,6 +141,6 @@ def generate(stage,j,dep,dst):
  assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
  db.close();os.replace(partial,dst)
 def main():
- a=argparse.ArgumentParser();a.add_argument('--stage',choices=['smoke','pilot','full'],required=True);a.add_argument('--shard',type=int,required=True);a.add_argument('--deps',type=Path,required=True);a.add_argument('--output',type=Path,required=True);q=a.parse_args()
+ a=argparse.ArgumentParser();a.add_argument('--stage',choices=['smoke','pilot','qualification','full'],required=True);a.add_argument('--shard',type=int,required=True);a.add_argument('--deps',type=Path,required=True);a.add_argument('--output',type=Path,required=True);q=a.parse_args()
  generate(q.stage,q.shard,q.deps,q.output)
 if __name__=='__main__':main()
