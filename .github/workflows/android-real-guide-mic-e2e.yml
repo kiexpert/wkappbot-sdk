@@ -116,9 +116,7 @@ jobs:
           apk="$RUNNER_TEMP/candidate.apk"
           tools="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1 | xargs dirname)"
           "$tools/apksigner" verify --print-certs "$apk" > "$out/signer.txt"
-          actual="$(sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' "$out/signer.txt")"
-          [[ "$actual" == 25ba015503b7de8e55a018d0756923afbf17a851aa0d461825ddb75926519f02 ]]
-          [[ "$(grep -c 'certificate SHA-256 digest:' "$out/signer.txt")" == 1 ]]
+          python android-appbot/scripts/dictation-real-guide-e2e/verify_candidate.py --signer-file "$out/signer.txt"
           "$tools/aapt" dump badging "$apk" | sed -n '1p' > "$out/apk-identity.txt"
           grep -F "package: name='kr.kivilab.appbot' versionCode='$VERSION_CODE'" "$out/apk-identity.txt"
           echo "WK_TEST_APK=$apk" >> "$GITHUB_ENV"

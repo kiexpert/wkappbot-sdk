@@ -92,4 +92,34 @@ def main():
   if "기존 앱봇 알림을 허용해 주세요" in owntext:raise RuntimeError("Notification gate still blocks capture after grant")
   time.sleep(1)
  raise RuntimeError("Normal onboarding/model never reached active capture; no fake state")
-if __name__=="__main__":main()
+def self_test():
+ """No arguments: drive main() against a scripted screen; no device is touched."""
+ import sys,tempfile
+ real=(check_emulator,adb,ui,tap,save)
+ def node(**a):return ET.Element("node",a)
+ card=node(package=PACKAGE,text="받아쓰는 중",**{"resource-id":"home_dictation_card"})
+ def run(screen,granted):
+  g=globals();saved=[]
+  g.update(check_emulator=lambda s:None,tap=lambda s,n:None,ui=lambda s:(screen,b"<x/>"),save=lambda o,name,raw,s:saved.append(name),
+           adb=lambda s,*a,**k:"android.permission.POST_NOTIFICATIONS: granted=true\nandroid.permission.RECORD_AUDIO: granted="+granted+"\n")
+  with tempfile.TemporaryDirectory() as d:
+   sys.argv=[sys.argv[0],"--serial","emulator-5554","--evidence",d]
+   try:main();return "active",saved
+   except RuntimeError as e:return str(e),saved
+   finally:sys.argv=sys.argv[:1];g.update(zip(("check_emulator","adb","ui","tap","save"),real))
+ asker=node(package="com.android.permissioncontroller",text="Allow OtherApp to send notifications?")
+ rows=(("active screen with both grants is accepted",run([card],"true"),"active"),
+       ("active screen without the microphone grant is refused",run([card],"false"),"Active state without required OS grants"),
+       ("a prompt for another app is refused",run([asker],"true"),"Unexpected permission requester"))
+ bad=0
+ for name,(got,_),want in rows:
+  bad+=got!=want;print(("ok   " if got==want else "FAIL ")+name+("" if got==want else ": "+got))
+ try:one([node(enabled="true"),node(enabled="true")],lambda n:True)
+ except RuntimeError:print("ok   two matching controls are refused")
+ else:bad+=1;print("FAIL two matching controls were accepted")
+ print(f"RESULT {len(rows)+1-bad}/{len(rows)+1}")
+ return 1 if bad else 0
+if __name__=="__main__":
+ import sys
+ if len(sys.argv)==1:sys.exit(self_test())
+ main()

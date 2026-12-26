@@ -198,6 +198,23 @@ normal = call(SECOND, D, "wkappbot_cli", {"args": ["dictation", "status"]})
 normal_after = js(call(TOK, A, "ai_list", {}))["delivery"]["fetched"]
 check("unmarked diagnostic still collects normal inbox, including the exact previously untouched note",
       any(n.get("text") == private for n in normal.get("inbox", [])) and normal_after == after + 1)
+
+# Screen reading on the explicit continuation: only two exact shapes pass the marker, behind the same locks. This host has no
+# windows, so an accepted call answers window_refused; the own-package rule itself is proved by OwnWindowPolicyTest.
+screen_bad = [("a11y_windows", {"windowId": 1}), ("a11y_windows", {"budget": 20000}), ("a11y_screenshot", {}),
+              ("a11y_screenshot", {"windowId": -1}), ("a11y_screenshot", {"windowId": "7"}), ("a11y_screenshot", {"windowId": 7.5}),
+              ("a11y_screenshot", {"windowId": 7, "windowOnly": False}), ("a11y_screenshot", {"displayId": 0}),
+              ("a11y_tree", {}), ("a11y_window_tree", {"windowId": 7}), ("a11y_ocr", {"windowId": 7})]
+check("any third screen command or extra argument under the marker is refused before dispatch",
+      all(call_raw(TOK, A, name, args, MARK).get("error", {}).get("code") == -32602 for name, args in screen_bad))
+accepted = [call(TOK, A, "a11y_windows", {}, MARK), call(TOK, A, "a11y_screenshot", {"windowId": 7}, MARK)]
+check("the two exact screen reads reach only the own-window reader, with no inbox",
+      all(r.get("isError") and js(r).get("error") == "window_refused" and "inbox" not in r for r in accepted))
+E = init(TOK, "screen-unread")
+check("a screen read on a session without the required read is refused by the skills lock",
+      all(text(call(TOK, E, n, a, MARK)).startswith("REFUSED[skills-lock]") for n, a in (("a11y_windows", {}), ("a11y_screenshot", {"windowId": 7}))))
+check("a marked screen read with no verified session is refused",
+      call_raw(TOK, None, "a11y_screenshot", {"windowId": 7}, MARK).get("error", {}).get("code") == -32602)
 # Receipts proof runs last and configures its own mandatory list.
 req("/admin/list-required", {"on": False}, TOK)
 

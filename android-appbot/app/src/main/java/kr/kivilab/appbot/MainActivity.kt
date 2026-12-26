@@ -145,6 +145,8 @@ class MainActivity : ComponentActivity() {
                 this@MainActivity,
                 dictationForeground && screen != Screen.CONSENT && screen != Screen.PLAY_DISCLOSURE,
             )
+            val shownScreen = screen.name
+            androidx.compose.runtime.SideEffect { OwnPage.current.report(OwnPage.SCREEN, shownScreen) }
             AppBotTheme {
                 Surface(modifier = Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
                     when (screen) {
@@ -241,6 +243,8 @@ class MainActivity : ComponentActivity() {
         dictationForeground = true
         topResumed = true
         homeTextVisible = true
+        OwnPage.current.secure = { window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0 }
+        OwnPage.current.report(OwnPage.RESUMED, true)
         AppReplacedReceiver.clearRelaunchPending(this)
         // The update button opens Settings' "install unknown apps" screen when that permission is
         // missing (see onInstallUpdate); refreshAll() below re-reads the real permission state, so
@@ -290,6 +294,7 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         topResumed = false
         homeTextVisible = false
+        OwnPage.current.report(OwnPage.RESUMED, false)
         ticking = false
         mainHandler.removeCallbacksAndMessages(null)
     }

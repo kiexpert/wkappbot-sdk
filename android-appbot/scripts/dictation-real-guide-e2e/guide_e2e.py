@@ -251,4 +251,17 @@ def main():
  results["records_rows"]=collected
  # UI visible state only; actual decoding success not per-word accuracy or physical speaker separation.
  results["complete"]=True;results["strict_pass"]=True;persist()
-if __name__=="__main__":main()
+def self_test():
+ """No arguments: the guide state tests, the error-rate scorer and the refusal of a physical device."""
+ import sys,unittest
+ sys.modules.setdefault("guide_e2e",sys.modules[__name__])
+ result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromName("test_guide_state"))
+ assert cer("abc","abc")["cer"]==0 and cer("abc","abd")=={"edits":1,"reference_chars":3,"cer":1/3}
+ try:check_emulator("R3CN70PHYSICAL")
+ except AssertionError:print("ok   physical device serial refused")
+ else:print("FAIL physical device serial accepted");return 1
+ return 0 if result.testsRun and result.wasSuccessful() and not result.skipped else 1
+if __name__=="__main__":
+ import sys
+ if len(sys.argv)==1:sys.exit(self_test())
+ main()

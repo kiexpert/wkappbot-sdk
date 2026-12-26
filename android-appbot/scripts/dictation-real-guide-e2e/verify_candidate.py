@@ -1,5 +1,5 @@
 """Fail-closed exact artifact provenance; no raw API response or credentials in evidence."""
-import argparse,hashlib,json,os,pathlib,re,zipfile
+import argparse,hashlib,json,os,pathlib,re,sys,zipfile
 
 REPO_ID=1217003782
 REPO="kiexpert/wkappbot-sdk"
@@ -40,12 +40,35 @@ def extract_exact(path,apk,proof):
  with zipfile.ZipFile(apk) as z:
   for name in NATIVE:
    require(z.namelist().count(name)==1 and z.getinfo(name).file_size>0,"Required real ARM64 native engine absent")
+def verify_signer(text):
+ # apksigner itself must have exited successfully before this check.
+ # SDK 34 emits "Signer #1 certificate...", newer SDK emits "V2 Signer: certificate...".
+ # Permit one well-formed certificate digest only; reject additional/malformed
+ # signer lines (even identical digests), and retain the pinned release identity.
+ digest_lines=[line for line in text.splitlines() if "certificate sha-256 digest" in line.lower()]
+ require(len(digest_lines)==1,"Missing or ambiguous signer SHA-256 digest")
+ match=re.fullmatch(r"(?:Signer #1|V2 Signer:) certificate SHA-256 digest: ([a-f0-9]{64})",digest_lines[0])
+ require(match is not None and match.group(1)==SIGNER,"Unexpected signed APK certificate identity or format")
+ return match.group(1)
 def main():
- p=argparse.ArgumentParser();p.add_argument("--metadata-only",action="store_true");a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument("--metadata-only",action="store_true");p.add_argument("--signer-file",type=pathlib.Path);a=p.parse_args()
+ if a.signer_file is not None:
+  verify_signer(a.signer_file.read_text());print("Exact stable signing certificate verified");return
  d=pathlib.Path(os.environ["RUNNER_TEMP"])
  proof=provenance(*(json.loads((d/f"candidate-{k}.json").read_text()) for k in ("artifact","run","jobs")),os.environ)
  if not a.metadata_only:
   extract_exact(d/"candidate.zip",d/"candidate.apk",proof)
   (d/"real-guide-e2e-evidence"/"signed-candidate-provenance.json").write_text(json.dumps(proof,indent=2))
  print("Exact same-repository signing provenance verified"+("" if a.metadata_only else "; downloaded ZIP/APK digests and ARM64 libraries verified"))
-if __name__=="__main__":main()
+CANDIDATE_ENV=("ARTIFACT_ID","BUILD_RUN_ID","VERSION_CODE","SOURCE_COMMIT","ZIP_SHA","APK_SHA")
+def self_test():
+ """No arguments and no candidate variable at all: run the provenance and archive tests."""
+ import unittest
+ suite=unittest.defaultTestLoader.loadTestsFromName("test_candidate")
+ result=unittest.TextTestRunner(verbosity=2).run(suite)
+ return 0 if result.testsRun and result.wasSuccessful() and not result.skipped else 1
+if __name__=="__main__":
+ # The real road also takes no argument; it is told apart by its variables, even empty ones.
+ if len(sys.argv)==1 and not any(k in os.environ for k in CANDIDATE_ENV):
+  print("SELF-TEST: no candidate variables are set, no candidate is verified");sys.exit(self_test())
+ main()

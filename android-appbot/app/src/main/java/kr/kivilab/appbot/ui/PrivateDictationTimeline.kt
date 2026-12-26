@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collect
 import kr.kivilab.appbot.McpServer
+import kr.kivilab.appbot.OwnPage
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -31,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -196,6 +198,12 @@ internal fun PrivateDictationTimeline(
     val withCount: (TimelineItem, Int) -> TimelineItem = { item, count -> item.copy(repeatCount = count) }
     val rows = if (compact) DictationFeedOrder.coalesceCompactStatus(orderedRows, statusKey, withCount)
         else DictationFeedOrder.coalesceAdjacentStatus(orderedRows, statusKey, withCount)
+    if (compact) {
+        // Free text on the Guide page. -1 while the archive is still loading, so an unknown list refuses a capture.
+        val textRows = if (loadedRequest == request && !archiveUnavailable) rows.count { it.status == null } + liveRows.size else -1
+        SideEffect { OwnPage.current.report(OwnPage.TRANSCRIPT_ROWS, textRows) }
+        DisposableEffect(Unit) { onDispose { OwnPage.current.report(OwnPage.TRANSCRIPT_ROWS, 0) } }
+    }
     val pageControls: @Composable () -> Unit = {
         if (!compact) {
             val ready = loadedRequest == request && !archiveUnavailable
