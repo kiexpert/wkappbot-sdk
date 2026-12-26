@@ -108,6 +108,7 @@ internal class OwnerOfflineDictation private constructor() {
                             root, model, permitted,
                         ) ?: return@execute
                         run.activeDecoder.set(decoder)
+                        DictationStreamEngine.load(app)
                         if (!permitted()) return@execute
                         val results = privateOfflineDictationResults(app)
                         val controller = DictationCaptureLifecycle(results)
@@ -160,7 +161,9 @@ internal class OwnerOfflineDictation private constructor() {
                                         measure(DictationWorkerTiming.Stage.LIVE_PREVIEW, count) { decoder.decodeLivePrefix(pcm, count) }
                                     },
                                     canAttempt = { permitted() && graph.canPreviewNow() },
-                                )), canary,
+                                ),
+                                // Word-by-word row while the model is present; the Whisper preview above stays the fallback.
+                                liveStream = StreamingLiveWords { DictationStreamEngine.current().takeIf { permitted() } }), canary,
                             asynchronousCapture = true,
                             onBacklog = { DictationBacklog.level = it },
                             onCaptureEnded = { run.requestStop() },

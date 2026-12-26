@@ -2,6 +2,7 @@ package kr.kivilab.appbot.ui
 
 import android.content.Context
 import java.io.FileOutputStream
+import java.io.FilterOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -38,6 +39,32 @@ internal object DictationModelDownload {
         }
     }
 
+    fun streamingPresent(context: Context): Boolean {
+        val root = context.noBackupFilesDir.resolve("offline-models")
+        return DictationCanaryModels.stream.all { (model, _) -> root.resolve(model.sha256 + ".model").let { it.isFile && it.length() == model.size } }
+    }
+
+    /** The live word model, only on the owner's tap. [progress] is 0..100 of all four files; loads the engine once verified. */
+    suspend fun prepareStreaming(context: Context, progress: (Int) -> Unit): Boolean = withContext(Dispatchers.IO) {
+        val check = { coroutineContext.ensureActive() }
+        val root = context.noBackupFilesDir.toPath().resolve("offline-models")
+        val total = DictationCanaryModels.stream.sumOf { it.first.size }
+        var done = 0L
+        val ready = try {
+            Files.createDirectories(root)
+            DictationCanaryModels.stream.all { (model, source) ->
+                val ok = lock.withLock {
+                    ensure(root, model, source, check) { bytes -> progress(((done + bytes) * 100 / total).toInt()) }
+                }
+                if (ok) { done += model.size; progress((done * 100 / total).toInt()) }
+                ok
+            }
+        } catch (_: IOException) { false }
+        catch (_: SecurityException) { false }
+        if (ready) DictationStreamEngine.load(context.applicationContext)
+        ready
+    }
+
     internal fun allowed(url: URI): Boolean {
         val host = url.host?.lowercase(Locale.ROOT) ?: return false
         return url.scheme == "https" && url.rawUserInfo == null && (url.port == -1 || url.port == 443) &&
@@ -45,7 +72,8 @@ internal object DictationModelDownload {
                 host == "cas-bridge.xethub.hf.co" || host == "cdn-lfs.huggingface.co")
     }
 
-    private fun ensure(root: Path, model: OfflineWhisperSession.Model, start: URI, check: () -> Unit): Boolean {
+    private fun ensure(root: Path, model: OfflineWhisperSession.Model, start: URI, check: () -> Unit,
+        received: (Long) -> Unit = {}): Boolean {
         val target = root.resolve(model.sha256 + ".model")
         if (Files.isRegularFile(target, NOFOLLOW_LINKS) && Files.size(target) == model.size &&
             Files.newInputStream(target).use { verify(it, model, null, check) }) return true
@@ -76,7 +104,11 @@ internal object DictationModelDownload {
                             if (conn.contentLengthLong != -1L && conn.contentLengthLong != model.size) return false
                             if (!conn.inputStream.use { input ->
                                 FileOutputStream(partial.toFile()).use { out ->
-                                    verify(input, model, out, bounded).also { if (it) out.fd.sync() }
+                                    var count = 0L
+                                    val counted = object : FilterOutputStream(out) {
+                                        override fun write(b: ByteArray, off: Int, len: Int) { out.write(b, off, len); count += len; received(count) }
+                                    }
+                                    verify(input, model, counted, bounded).also { if (it) out.fd.sync() }
                                 }
                             }) return false
                             bounded()

@@ -1,5 +1,6 @@
 package kr.kivilab.appbot.ui
 
+import androidx.compose.ui.text.style.TextAlign
 import android.database.sqlite.SQLiteException
 import android.os.SystemClock
 import android.os.CancellationSignal
@@ -122,31 +123,73 @@ internal fun DictationLiveSourceRow(
         Text(fixedPrefix, modifier = Modifier.testTag("local_dictation_live_speaker_label"),
             color = color, style = memoStyle.copy(shadow = tentativeShadow),
             maxLines = 1, softWrap = false)
-        DictationLeftEllipsis(scroll, memoStyle, color)
-        Text(buildAnnotatedString {
-            if (running.isNotEmpty()) withStyle(SpanStyle(color = color)) {
-                append(running.joinToString(" · ", prefix = "(", postfix = ") · "))
-            }
-            if (line.state == DictationChatPresentation.State.UNCLASSIFIED && !row.hasSpeakerHint) {
-                withStyle(SpanStyle(color = color)) { append("미확정 음향 · ") }
-            }
-            rhythm?.let { withStyle(SpanStyle(color = color)) { append("$it · ") } }
-            withStyle(SpanStyle(shadow = neutralShadow)) { append(line.stable) }
-            withStyle(SpanStyle(color = color, shadow = tentativeShadow)) {
-                append((if (line.acoustic) "=" else "") +
-                    (if (attached == null) line.tentative else "${line.tentative} =$attached"))
-            }
-            if (unassignedCode != null) withStyle(SpanStyle(color = color)) {
-                append(" · 미확정 음향(미배정) =$unassignedCode")
-            }
-            spatialLabel?.let { withStyle(SpanStyle(fontSize = 11.sp)) { append(" · $it") } }
-        }, modifier = Modifier.weight(1f).testTag("dictation_live_horizontal_body")
-            .horizontalScroll(scroll).semantics {
-                stateDescription = if (scroll.value >= scroll.maxValue) "최신 부분" else "이전 부분"
-            }.then(tag),
-            style = memoStyle, maxLines = 1, softWrap = false)
+        if (row.view.words.isNotEmpty()) {
+            DictationLiveLanes(row.view.words, memoStyle, color, neutralShadow, tentativeShadow, Modifier.weight(1f))
+        } else {
+            DictationLeftEllipsis(scroll, memoStyle, color)
+            Text(buildAnnotatedString {
+                if (running.isNotEmpty()) withStyle(SpanStyle(color = color)) {
+                    append(running.joinToString(" · ", prefix = "(", postfix = ") · "))
+                }
+                if (line.state == DictationChatPresentation.State.UNCLASSIFIED && !row.hasSpeakerHint) {
+                    withStyle(SpanStyle(color = color)) { append("미확정 음향 · ") }
+                }
+                rhythm?.let { withStyle(SpanStyle(color = color)) { append("$it · ") } }
+                withStyle(SpanStyle(shadow = neutralShadow)) { append(line.stable) }
+                withStyle(SpanStyle(color = color, shadow = tentativeShadow)) {
+                    append((if (line.acoustic) "=" else "") +
+                        (if (attached == null) line.tentative else "${line.tentative} =$attached"))
+                }
+                if (unassignedCode != null) withStyle(SpanStyle(color = color)) {
+                    append(" · 미확정 음향(미배정) =$unassignedCode")
+                }
+                spatialLabel?.let { withStyle(SpanStyle(fontSize = 11.sp)) { append(" · $it") } }
+            }, modifier = Modifier.weight(1f).testTag("dictation_live_horizontal_body")
+                .horizontalScroll(scroll).semantics {
+                    stateDescription = if (scroll.value >= scroll.maxValue) "최신 부분" else "이전 부분"
+                }.then(tag),
+                style = memoStyle, maxLines = 1, softWrap = false)
+        }
     }
 }
+
+/**
+ * Streaming words, one line per logical capture-channel lane: start, centre or end aligned. A lane is the louder input channel
+ * while the word was spoken, not a measured position and not a speaker identity. Mono stays in the centre lane, aligned to the start.
+ */
+@Composable
+private fun DictationLiveLanes(words: List<LiveWord>, style: TextStyle, color: Color, stableShadow: Shadow?,
+    tentativeShadow: Shadow?, modifier: Modifier) {
+    val lanes = words.map { it.lane }.distinct().sorted()
+    val mono = lanes == listOf(LiveWordLane.CENTER)
+    Column(modifier.testTag("dictation_live_horizontal_body")) {
+        lanes.forEach { lane ->
+            val own = words.filter { it.lane == lane }
+            val shown = own.takeLast(LIVE_LANE_WORDS)
+            val description = when (lane) {
+                LiveWordLane.LEFT -> "왼쪽 입력 채널"
+                LiveWordLane.CENTER -> if (mono) "실시간 단어" else "가운데 입력 채널"
+                LiveWordLane.RIGHT -> "오른쪽 입력 채널"
+            }
+            Text(buildAnnotatedString {
+                if (own.size > shown.size) withStyle(SpanStyle(color = color)) { append("… ") }
+                shown.forEachIndexed { i, word ->
+                    if (i > 0) append(" ")
+                    if (word.stable) withStyle(SpanStyle(shadow = stableShadow)) { append(word.text) }
+                    else withStyle(SpanStyle(color = color, shadow = tentativeShadow)) { append(word.text) }
+                }
+            }, modifier = Modifier.fillMaxWidth().testTag("dictation_live_lane_${lane.name.lowercase()}")
+                .semantics { stateDescription = description },
+                style = style, textAlign = when {
+                    mono || lane == LiveWordLane.LEFT -> TextAlign.Start
+                    lane == LiveWordLane.CENTER -> TextAlign.Center
+                    else -> TextAlign.End
+                })
+        }
+    }
+}
+
+private const val LIVE_LANE_WORDS = 8
 
 @Composable
 internal fun dictationNeutralShadow(style: TextStyle, foreground: Color =
