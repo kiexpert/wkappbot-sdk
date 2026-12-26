@@ -18,6 +18,12 @@ function Get-ResearchSelftestWorkflow([string]$File) {
     if ($path.StartsWith('experiments/pronunciation-tts/', [StringComparison]::Ordinal)) {
         return 'pronunciation-tts-experiment.yml'
     }
+    if ($path.StartsWith('experiments/pronunciation-rank15-onset-sidecar/', [StringComparison]::Ordinal)) {
+        return 'pronunciation-rank15-onset-sidecar.yml'
+    }
+    if ($path.StartsWith('experiments/pronunciation-basic-cv-native/', [StringComparison]::Ordinal)) {
+        return 'pronunciation-basic-cv-native.yml'
+    }
     foreach ($root in @(
         'tempo-pattern-search', 'whisper-domain', 'compact-token-v2',
         'anonymous-speaker-study', 'hangul-shorthand', 'noise-robust-pattern',
@@ -27,6 +33,10 @@ function Get-ResearchSelftestWorkflow([string]$File) {
             return 'tempo-pattern-search.yml'
         }
     }
+    # Android-side rank15 uses the pinned Kotlin/JUnit + NumPy/SciPy host job.
+    if ($path.StartsWith('android-appbot/experiments/dictation-next/rank15-onset/', [StringComparison]::Ordinal)) {
+        return 'rank15-onset-research.yml'
+    }
     return $null
 }
 
@@ -35,11 +45,25 @@ if ($SelfTest) {
         @('experiments/dictation-v3-pipeline/pipeline_v3.py', 'tempo-pattern-search.yml'),
         @('experiments\anonymous-speaker-study\continuity_test.py', 'tempo-pattern-search.yml'),
         @('experiments/pronunciation-tts/normal_tts.py', 'pronunciation-tts-experiment.yml'),
+        @('experiments/pronunciation-rank15-onset-sidecar/fetch_original.sh', 'pronunciation-rank15-onset-sidecar.yml'),
+        @('experiments/pronunciation-rank15-onset-sidecar/original_artifact.py', 'pronunciation-rank15-onset-sidecar.yml'),
+        @('experiments\pronunciation-rank15-onset-sidecar\sidecar.py', 'pronunciation-rank15-onset-sidecar.yml'),
+        @('experiments/pronunciation-rank15-onset-sidecar/test_sidecar.py', 'pronunciation-rank15-onset-sidecar.yml'),
+        @('experiments/pronunciation-rank15-onset-sidecar-old/test.py', $null),
+        @('experiments/pronunciation-basic-cv-native/basic.py', 'pronunciation-basic-cv-native.yml'),
+        @('experiments\pronunciation-basic-cv-native\test_basic.py', 'pronunciation-basic-cv-native.yml'),
+        @('experiments/pronunciation-basic-cv-native-old/script.py', $null),
         @('experiments/pronunciation-tts-old/script.py', $null),
         @('experiments/unknown/script.py', $null),
         @('scripts/normal_tts.py', $null),
         @('android-local-runner/prepare-harness.py', $null),
-        @('experimentsX/whisper-domain/script.sh', $null)
+        @('experimentsX/whisper-domain/script.sh', $null),
+        @('android-appbot/experiments/dictation-next/rank15-onset/rerank.py', 'rank15-onset-research.yml'),
+        @('android-appbot\experiments\dictation-next\rank15-onset\evaluate.py', 'rank15-onset-research.yml'),
+        @('android-appbot/experiments/dictation-next/rank15-onset/run.sh', 'rank15-onset-research.yml'),
+        @('android-appbot/experiments/dictation-next/rank15-onset-old/rerank.py', $null),
+        @('android-appbot/experiments/dictation-next/other/rerank.py', $null),
+        @('experiments/dictation-next/rank15-onset/run.sh', $null)
     )
     foreach ($case in $cases) {
         if ((Get-ResearchSelftestWorkflow $case[0]) -cne $case[1]) {
