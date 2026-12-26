@@ -93,7 +93,8 @@ jobs:
       - name: wkappbot-code doctor
         run: |
           set -uo pipefail
-          wkappbot-code doctor 2>&1 | tee "$RUNNER_TEMP/doctor.log"; rc=${PIPESTATUS[0]}
+          # -e -o pipefail would end the step at a failing doctor before the line below: keep its code, stay red
+          rc=0; wkappbot-code doctor 2>&1 | tee "$RUNNER_TEMP/doctor.log" || rc=$?
           if grep -qE '^FAIL ' "$RUNNER_TEMP/doctor.log"; then rc=1; fi
           echo "doctor rc=$rc"; exit "$rc"
       - name: The installed hook allows ls and refuses git commit --no-verify
