@@ -125,7 +125,7 @@ jobs:
           # it, so after an in-process run a stale non-zero code from an inner native call failed a green QA (warm pool 8/8, then exit 1).
           # A check the ref has ported to Python runs that; else its .ps1. Neither there = this step fails.
           $s = './head/.github/scripts/core-size-coldstart'
-          if (Test-Path "$s.py") { Write-Host 'RUN core-size-coldstart.py'; $o = & python "$s.py" -BaseDir out/base -HeadDir out/head 2>&1 }
+          if (Test-Path "$s.py") { Write-Host 'RUN core-size-coldstart.py'; $o = & python "$s.py" --base-dir out/base --head-dir out/head 2>&1 }
           else { $o = & pwsh -NoProfile -File "$s.ps1" -BaseDir out/base -HeadDir out/head 2>&1 }
           $rc = $LASTEXITCODE
           $o | Where-Object { "$_" -match '^(PASS|FAIL|== |\||size|cold|main|head|base|bytes)' } | ForEach-Object { Write-Host $_ }
