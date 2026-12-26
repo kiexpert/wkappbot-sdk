@@ -9,9 +9,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,9 +32,10 @@ private tailrec fun Context.findDictationOwner(): ComponentActivity? =
         baseContext.findDictationOwner() else null
 
 @Composable
-internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: Boolean = false, showStop: Boolean = false, showGuideState: Boolean = false) {
+internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: Boolean = false, showStop: Boolean = false, showGuideState: Boolean = false, guideTitle: String? = null) {
     if (!BuildConfig.OFFLINE_DICTATION) return
     if (!McpServer.offlineDictationEngineAvailable()) {
+        if (showGuideState && guideTitle != null) Text(guideTitle, style = MaterialTheme.typography.titleLarge)
         if (!compact || showGuideState) Text("이 기기에서는 받아쓰기 엔진을 사용할 수 없어요.")
         return
     }
@@ -98,7 +96,13 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
             Text("켜면 필요한 모델(약 ${DictationCanaryModels.downloadMegabytes}MB)을 한 번 받습니다. 이후 앱봇을 열면 받아쓰기가 자동 시작돼요. 음성 파일은 저장하거나 전송하지 않아요.")
         }
         if (showGuideState) {
-            DictationGuideStateLabel(phase, backlog, captureControl)
+            val preparation = when (setup) {
+                DictationAutoStartup.Setup.MODELS -> "모델 준비 중"
+                DictationAutoStartup.Setup.CONNECTION -> "연결 준비 중"
+                else -> null
+            }
+            DictationCompactGuideHeader(guideTitle ?: "받아쓰기",
+                DictationGuidePresentation.summary(phase, backlog, stereoMode, preparation), captureControl)
             if (phase == DictationForegroundGate.Phase.OFF && !enabled && !preparing)
                 Text("동의 후 모델을 자동으로 준비하고 앱을 열면 시작해요", style = MaterialTheme.typography.labelMedium)
         }
@@ -110,8 +114,8 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
             DictationForegroundGate.Phase.STARTING -> Text("마이크와 모델 준비 중")
             DictationForegroundGate.Phase.STOPPING -> Text("받아쓰기 중지 중")
             DictationForegroundGate.Phase.OFF -> when (setup) {
-                DictationAutoStartup.Setup.MODELS -> Text("받아쓰기 모델 준비 중")
-                DictationAutoStartup.Setup.CONNECTION -> Text("받아쓰기 연결 준비 중")
+                DictationAutoStartup.Setup.MODELS -> if (!showGuideState) Text("받아쓰기 모델 준비 중")
+                DictationAutoStartup.Setup.CONNECTION -> if (!showGuideState) Text("받아쓰기 연결 준비 중")
                 DictationAutoStartup.Setup.FAILED_MODEL -> Text("모델을 받지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.")
                 DictationAutoStartup.Setup.FAILED_START -> Text("받아쓰기를 시작하지 못했어요. 앱봇 연결과 권한을 확인해 주세요.")
                 else -> Unit
@@ -119,11 +123,11 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
         }
         // Routine capture/decoder pressure is one current technical state, never
         // a transcript warning. A latched loss remains visible even after Stop.
-        if (!showGuideState) DictationQueueStateLabel(phase, backlog)
-        stereoMode?.let { DictationCaptureRouteLabel(it) }
-        if (showGuideState && phase == DictationForegroundGate.Phase.ACTIVE && stereoMode == null)
-            Text("현재 입력: 경로 미확정", style = MaterialTheme.typography.labelMedium)
-        if (!showGuideState) captureControl()
+        if (!showGuideState) {
+            DictationQueueStateLabel(phase, backlog)
+            stereoMode?.let { DictationCaptureRouteLabel(it) }
+            captureControl()
+        }
         if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -148,24 +152,6 @@ internal fun DictationCaptureRouteLabel(mode: DictationStereoTrial.Mode) {
         style = MaterialTheme.typography.labelMedium)
 }
 
-
-/** Current authorized lifecycle/pressure, not archived phase events or model promises. */
-@Composable
-internal fun DictationGuideStateLabel(phase: DictationForegroundGate.Phase, backlog: DictationBacklogMonitor.Level,
-    control: @Composable () -> Unit = {}) {
-    val label = when (phase) {
-        DictationForegroundGate.Phase.OFF -> "마이크 비활성"
-        DictationForegroundGate.Phase.STARTING -> "마이크와 모델 준비 중"
-        DictationForegroundGate.Phase.ACTIVE -> "마이크 활성 · 모델 준비됨"
-        DictationForegroundGate.Phase.STOPPING -> "받아쓰기 중지 중"
-    }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, modifier = Modifier.weight(1f).testTag("dictation_guide_current_state"),
-            style = MaterialTheme.typography.labelMedium)
-        control()
-    }
-    DictationQueueStateLabel(phase, backlog)
-}
 
 @Composable
 internal fun DictationQueueStateLabel(phase: DictationForegroundGate.Phase, backlog: DictationBacklogMonitor.Level) {

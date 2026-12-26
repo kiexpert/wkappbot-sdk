@@ -10,6 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 
 /** Current source rows are presentation snapshots, not archive content or historic
  * cached identity. Their scroll container is independent of the archive viewport;
@@ -40,8 +42,14 @@ internal fun DictationCompactFeed(
 ) {
     Column(modifier.fillMaxWidth().testTag("home_dictation_feed")) {
         before()
-        if (rows.isNotEmpty()) LiveSectionLabel()
-        for (row in rows) key(row.key) { renderLive(row) }
+        if (rows.isNotEmpty()) {
+            // Keep the section navigable for accessibility without spending a
+            // visible line on a heading above already-labelled live rows.
+            Column(Modifier.fillMaxWidth().testTag("dictation_live_section_label")
+                .semantics { stateDescription = "실시간 속기" }) {
+                for (row in rows) key(row.key) { renderLive(row) }
+            }
+        }
         archive()
     }
 }
