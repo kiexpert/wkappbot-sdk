@@ -11,13 +11,19 @@ class DictationLiveProgressTest {
         override fun reset() {}
     }
 
-    @Test fun currentCapturePrecedesOldDecodeOnlyWhenBackloggedAndActuallyUnclassified() {
+    @Test fun currentCaptureIsNeutralBeforeVadOrWhenDecodeBackloggedAndActuallyUnclassified() {
         val collecting = DictationLiveProgress.collecting(5, "▃")
         val decoding = DictationLiveProgress.decoding(3200, "▃")
         val candidate = DictationLiveProgress.unclassified("▁")
         assertSame(decoding, DictationLiveRows.selectProgress(decoding, false) { error("no optional read") })
         assertSame(collecting, DictationLiveRows.selectProgress(collecting, true) { error("no optional read") })
-        assertNull(DictationLiveRows.selectProgress(null, true) { error("no optional read") })
+        // No VAD-approved utterance yet: accept only real unclassified capture evidence.
+        for (backlogged in listOf(false, true)) {
+            assertSame(candidate, DictationLiveRows.selectProgress(null, backlogged) { candidate })
+            assertNull(DictationLiveRows.selectProgress(null, backlogged) { null })
+            assertNull(DictationLiveRows.selectProgress(null, backlogged) { collecting })
+            assertNull(DictationLiveRows.selectProgress(null, backlogged) { decoding })
+        }
         assertSame(candidate, DictationLiveRows.selectProgress(decoding, true) { candidate })
         assertSame(decoding, DictationLiveRows.selectProgress(decoding, true) { null })
         assertSame(decoding, DictationLiveRows.selectProgress(decoding, true) { collecting })

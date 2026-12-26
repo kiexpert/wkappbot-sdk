@@ -291,9 +291,14 @@ internal fun PrivateDictationTimeline(
         } else if (notice != null) AiNotificationStatus(notice, timelineSummary = true)
     }
     val renderLive: @Composable (DictationLiveRows.Row) -> Unit = { row ->
-        DictationLiveSourceRow(row, memoStyle, stageLabels,
-            acousticEvidence = visual.takeIf { row.streamId == null && !row.hasText },
-            unassignedTail = unassignedTail?.takeIf { it.hostKey == row.key }?.progress)
+        val body: @Composable () -> Unit = {
+            DictationLiveSourceRow(row, memoStyle, stageLabels,
+                acousticEvidence = visual.takeIf { row.streamId == null && !row.hasText },
+                unassignedTail = unassignedTail?.takeIf { it.hostKey == row.key }?.progress)
+        }
+        row.utteranceOrdinal?.takeIf { it > 0 }?.let { ordinal ->
+            Box(Modifier.fillMaxWidth().testTag("dictation_live_utterance_$ordinal")) { body() }
+        } ?: body()
     }
     if (compact) {
         val orientationDescription = if (orientationEnabled) stringResource(orientationLabel) else null

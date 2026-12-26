@@ -25,7 +25,10 @@ internal object DictationLiveRows {
         // acoustic/noise track. Only an explicit actual hint opens another row.
         val speakerCandidate: Boolean = false,
         // Presentation-only ordinal; never written into archive/IME/provider IDs.
-        val unknownOrdinal: Int? = null) {
+        val unknownOrdinal: Int? = null,
+        // A worker-observed VAD utterance ordinal, not a speaker/route identity.
+        // Only the actual single-route utterance adapter supplies this field.
+        val utteranceOrdinal: Long? = null) {
         val displayStreamId: String? get() = streamId ?: provisionalStreamId
         val hasSpeakerHint: Boolean get() = displayStreamId != null || (speakerCandidate && !trackId.isNullOrBlank())
         fun providerSpeakerLabel(): String? {
@@ -36,6 +39,7 @@ internal object DictationLiveRows {
         fun displaySpeakerLabel(): String = providerSpeakerLabel() ?: if (unknownOrdinal == 0) "언논" else "언논 ${unknownOrdinal ?: 1}"
         val key: String get() = displayStreamId?.let { "live:source:$it" }
             ?: trackId?.takeIf { hasSpeakerHint }?.let { "live:track:$it" }
+            ?: utteranceOrdinal?.takeIf { it > 0 && trackId == null }?.let { "live:utterance:$it" }
             // One unassigned acoustic slot must not share an actual single-route
             // text row key when an independent acoustic-only track arrives later.
             ?: "live:unassigned-acoustic".takeIf { !trackId.isNullOrBlank() && !hasText }
@@ -67,7 +71,13 @@ internal object DictationLiveRows {
     data class Snapshot(val rows: List<Row>, val progress: DictationLiveProgress?, val captureActive: Boolean = false,
         val stages: List<RunningStage> = emptyList()) {
         fun displayRows(): List<Row> = project(rows)
-        fun displayProgress(): DictationLiveProgress? = progress.takeIf { displayRows().isEmpty() }
+        fun displayProgress(): DictationLiveProgress? {
+            val current = displayRows()
+            if (current.isEmpty()) return progress
+            // Preserve the existing non-text acoustic backdrop for the real
+            // single VAD utterance, never global queued/unassigned evidence.
+            return current.singleOrNull()?.takeIf { it.utteranceOrdinal != null && !it.hasText }?.progress
+        }
         /** Render the fallback through the very same keyed row as a current preview,
          * not a second composable slot. Never join global queue progress to text. */
         fun renderRows(): List<Row> = displayRows().ifEmpty {
@@ -126,11 +136,12 @@ internal object DictationLiveRows {
         }
     }
 
-    // Current capture observation is UI-only; keep authoritative decoder
-    // progress when it is collecting or no newer accepted frame is queued.
+    // Current capture observation is UI-only and explicitly unclassified.
+    // Before the first VAD decision it may populate only the neutral slot.
+    // Once collecting, keep the authoritative source-local decoder progress.
     fun selectProgress(decoder: DictationLiveProgress?, backlogged: Boolean,
         capture: () -> DictationLiveProgress?): DictationLiveProgress? =
-        if (decoder?.stage == DictationLiveProgress.Stage.DECODING && backlogged)
+        if (decoder == null || (decoder.stage == DictationLiveProgress.Stage.DECODING && backlogged))
             capture()?.takeIf { it.stage == DictationLiveProgress.Stage.UNCLASSIFIED } ?: decoder
         else decoder
 

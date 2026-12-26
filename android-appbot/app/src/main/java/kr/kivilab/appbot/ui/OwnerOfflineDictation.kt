@@ -23,33 +23,37 @@ internal class OwnerOfflineDictation private constructor() {
     private val activeDecoder = AtomicReference<OfflineWhisperSession?>()
     private val activeCapture = AtomicReference<DictationCaptureLifecycle.Capture?>()
     private val activeGraph = AtomicReference<OfflineDictationPipeline?>()
-    // One worker publishes the recognized preview and its own current acoustic
-    // progress together. Never attach the capture pump's global queued sound.
-    private data class SourcePreview(val route: OfflineDictationResults.Route,
-        val view: LocalCaptionPreview.View, val progress: DictationLiveProgress?)
-    private val latestPreview = AtomicReference<SourcePreview?>()
-    private val presentationRoute = AtomicReference<OfflineDictationResults.Route?>()
-    private val liveProgress = AtomicReference<Pair<OfflineDictationResults.Route, DictationLiveProgress>?>()
+    // Actual VAD progress and recognized prefixes share one utterance snapshot.
+    private val presentation = SingleRouteLivePresentation<OfflineDictationResults.Route>()
     private val workerTiming = DictationWorkerTiming()
     private val activeReview = AtomicReference<WhisperReviewStore.Capture?>()
 
     /** The capture source currently has one stream and no speaker labels. UI only. */
-    fun currentPreview(): LocalCaptionPreview.View? =
-        latestPreview.get()?.takeIf { it.route.isAuthorized() && !stopping.get() }?.view
+    fun currentPreview(): LocalCaptionPreview.View? {
+        val observed = presentation.current() ?: return null
+        return observed.view?.takeIf {
+            observed.route.isAuthorized() && !stopping.get() && presentation.isCurrent(observed)
+        }
+    }
 
     fun liveSnapshot(): DictationLiveRows.Snapshot? {
-        if (stopping.get()) return null
-        val attached = latestPreview.get()?.takeIf { it.route.isAuthorized() }
-        val rows = listOfNotNull(attached?.let {
-            DictationLiveRows.Row(null, it.view, it.progress, DictationLiveRows.SourceState.ACTIVE)
-        })
-        val progress = liveProgress.get()?.takeIf { it.first.isAuthorized() }?.second
-        val graph = activeGraph.get()
-        val capture = graph?.captureLiveProgress()
-        val display = DictationLiveRows.selectProgress(progress, graph?.backlogged == true) { capture }
-        val stages = DictationLiveRows.runningStages(progress, capture != null, workerTiming.activeStage())
-        if (stopping.get()) return null
-        return DictationLiveRows.Snapshot(rows, display, captureActive = presentationRoute.get()?.isAuthorized() == true, stages = stages)
+        // The route can remain authorized across an endpoint/new utterance.
+        // A bounded second read rejects a stale exact utterance observation.
+        repeat(2) {
+            if (stopping.get()) return null
+            val observed = presentation.current()
+            if (observed != null && !observed.route.isAuthorized()) return null
+            val rows = listOfNotNull(observed?.row())
+            val progress = observed?.progress
+            val graph = activeGraph.get()
+            val capture = graph?.captureLiveProgress()
+            val display = DictationLiveRows.selectProgress(progress, graph?.backlogged == true) { capture }
+            val stages = DictationLiveRows.runningStages(progress, capture != null, workerTiming.activeStage())
+            if (stopping.get() || observed?.route?.isAuthorized() == false) return null
+            if (presentation.isCurrent(observed))
+                return DictationLiveRows.Snapshot(rows, display, captureActive = observed != null, stages = stages)
+        }
+        return null
     }
 
     fun captureQueueSnapshot(): DictationQueueSnapshot? {
@@ -62,9 +66,7 @@ internal class OwnerOfflineDictation private constructor() {
         stopping.set(true)
         activeCapture.get()?.revoke() // nonblocking result admission cutoff before native cancellation
         activeGraph.get()?.requestStop()
-        latestPreview.set(null)
-        presentationRoute.set(null)
-        liveProgress.set(null)
+        presentation.stop()
         activeReview.getAndSet(null)?.close()
         activeDecoder.get()?.stop()
     }
@@ -151,9 +153,7 @@ internal class OwnerOfflineDictation private constructor() {
                             }, retainLeadingAudio = true,
                                 onWeakCandidate = { if (graph.routeForPresentation() != null) review?.noteAcousticCandidate() },
                                 onProgress = { progress ->
-                                    val current = graph.routeForPresentation()
-                                    run.presentationRoute.set(current)
-                                    run.liveProgress.set(current?.let { route -> progress?.let { route to it } })
+                                    run.presentation.progress(graph.routeForPresentation(), progress)
                                 },
                                 livePreview = LiveWordPreviewCadence(
                                     decode = { pcm, count ->
@@ -170,18 +170,12 @@ internal class OwnerOfflineDictation private constructor() {
                         source = null
                         var notified = false
                         while (permitted() && graph.advance() != OfflineDictationPipeline.Outcome.CLOSED) {
-                            // Worker publishes the currently authorized route even between
-                            // actual utterances. UI never reads the worker-confined route field.
-                            run.presentationRoute.set(graph.waitingRouteForPresentation().takeIf { permitted() })
-                            val text = graph.currentLivePreview().takeIf { permitted() }
-                            // Both observations come from this same worker advance:
-                            // the recognizer clears progress and text on endpoint/reset.
-                            val previewProgress = run.liveProgress.get()
-                            run.latestPreview.set(text?.let { (route, view) ->
-                                SourcePreview(route, view, previewProgress?.takeIf {
-                                    it.first === route && it.second.stage == DictationLiveProgress.Stage.COLLECTING
-                                }?.second)
-                            })
+                            // Same-route decoder result is attached only to an already
+                            // observed VAD utterance. A reset/end cannot resurrect old preview.
+                            run.presentation.advanced(
+                                graph.waitingRouteForPresentation().takeIf { permitted() },
+                                graph.currentLivePreview().takeIf { permitted() },
+                            )
                             if (!notified && controller.state == DictationCaptureLifecycle.State.LISTENING) {
                                 onListening()
                                 notified = true

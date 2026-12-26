@@ -141,7 +141,7 @@ class AsyncDictationPipelineTest {
 
     @Test fun captureAcousticPreviewNeverCrossesRouteOrStop() = Fixture(capacity = 12).use { f ->
         repeat(5) { f.add(1400) }
-        until { f.graph.captureLiveProgress()?.shorthand == "▃" }
+        until { f.source.reads.get() == 5 && f.graph.captureLiveProgress()?.shorthand == "▃" }
         f.source.device.set(null)
         until { f.lifecycle.state == DictationCaptureLifecycle.State.INTERRUPTED }
         check(f.graph.captureLiveProgress() == null)

@@ -1,0 +1,131 @@
+package kr.kivilab.appbot.ui
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class SingleRouteLivePresentationTest {
+    @Test fun actualPipelineFirstVadRowPrecedesWordsAndEndpointThenNewUtterance() {
+        val saved = mutableListOf<String>()
+        val results = OfflineDictationResults(sink = { _, _, _, text, _ ->
+            saved.add(text); OfflineDictationResults.Write.INSERTED
+        })
+        val lifecycle = DictationCaptureLifecycle(results)
+        val capture = checkNotNull(lifecycle.start(true, true, true, true))
+        val display = SingleRouteLivePresentation<OfflineDictationResults.Route>()
+        var pcm = ShortArray(320)
+        var calls = 0
+        lateinit var graph: OfflineDictationPipeline
+        val detector = object : BoundedOfflineUtterance.Detector {
+            override fun speech(frame: ShortArray) = frame.first() != 0.toShort()
+            override fun reset() = Unit
+        }
+        val recognizer = BoundedOfflineUtterance(detector, { _, _ ->
+            val row = checkNotNull(display.current()?.row())
+            assertEquals(DictationLiveProgress.Stage.DECODING, row.progress?.stage)
+            assertEquals("첫째 문장", row.view.stable + row.view.tentative)
+            OfflineDictationPipeline.Observation.Endpoint("첫째 문장 종료",
+                OfflineDictationResults.Evidence.CONFIRMED_REVIEW)
+        }, null, onProgress = { display.progress(graph.routeForPresentation(), it) },
+            livePreview = LiveWordPreviewCadence({ _, _ ->
+                if (++calls == 1) "첫째" else "첫째 문장"
+            }, { true }, { 0 }))
+        graph = OfflineDictationPipeline(results, lifecycle, capture, object : LocalPcmCapture.Source {
+            override fun read(buffer: ShortArray): Int { pcm.copyInto(buffer); return pcm.size }
+            override fun activeDeviceId(): Int = 9
+            override fun close() = Unit
+        }, { true }, recognizer)
+        fun tick() {
+            graph.advance()
+            display.advanced(graph.waitingRouteForPresentation(), graph.currentLivePreview())
+        }
+        try {
+            repeat(6) { tick() }
+            assertNull(display.current()?.row()) // quiet frames cannot create speaker/utterance rows
+            pcm = ShortArray(320) { 1400 }
+            tick()
+            val initial = checkNotNull(display.current()?.row())
+            assertFalse(initial.hasText)
+            assertNull(initial.streamId); assertFalse(initial.hasSpeakerHint)
+            assertEquals("live:utterance:1", initial.key)
+            assertEquals("언논 1", initial.displaySpeakerLabel())
+            assertNotNull(DictationChatPresentation.displayAcoustic(checkNotNull(initial.progress)))
+            val initialSnapshot = DictationLiveRows.Snapshot(listOf(initial), DictationLiveProgress.unclassified("▄"))
+            assertSame(initial.progress, initialSnapshot.displayProgress())
+            assertTrue(saved.isEmpty())
+            repeat(139) { tick() }
+            val first = checkNotNull(display.current()?.row())
+            assertEquals(initial.key, first.key)
+            assertEquals("첫째", first.view.stable + first.view.tentative)
+            assertNotNull(DictationChatPresentation.attachedAcoustic(first))
+            repeat(80) { tick() }
+            val second = checkNotNull(display.current()?.row())
+            assertEquals(initial.key, second.key)
+            assertEquals("첫째 문장", second.view.stable + second.view.tentative)
+            assertTrue(saved.isEmpty())
+            pcm = ShortArray(320)
+            repeat(32) { tick() }
+            assertNull(display.current()?.row())
+            assertEquals(listOf("첫째 문장 종료"), saved)
+            pcm = ShortArray(320) { 1800 }
+            tick()
+            val next = checkNotNull(display.current()?.row())
+            assertEquals("live:utterance:2", next.key)
+            assertEquals(initial.displaySpeakerLabel(), next.displaySpeakerLabel())
+            assertFalse(next.hasText)
+            assertEquals(listOf("첫째 문장 종료"), saved)
+        } finally { graph.close(); display.stop() }
+    }
+
+    @Test fun actualCaptureIngressBeforeVadIsNeutralAndCannotReplaceCollecting() {
+        val ingress = DictationLiveProgress.unclassified("▂")
+        val fallback = DictationLiveRows.selectProgress(null, false) { ingress }
+        val neutral = DictationLiveRows.Snapshot(emptyList(), fallback, true).renderRows().single()
+        assertEquals("live:unclassified", neutral.key)
+        assertNull(neutral.utteranceOrdinal)
+        assertFalse(neutral.hasSpeakerHint)
+        val accepted = DictationLiveProgress.collecting(1, "▃")
+        assertSame(accepted, DictationLiveRows.selectProgress(accepted, true) { ingress })
+        assertNull(DictationLiveRows.selectProgress(null, false) { accepted })
+    }
+
+    @Test fun noOpAdvancePreservesSnapshotIdentityAndRealChangeRetiresIt() {
+        val display = SingleRouteLivePresentation<Any>()
+        val route = Any()
+        val firstProgress = DictationLiveProgress.collecting(1, "▃")
+        display.progress(route, firstProgress)
+        val first = checkNotNull(display.current())
+        repeat(10) { display.advanced(route, null); display.progress(route, firstProgress.copy()) }
+        assertSame(first, display.current()); assertTrue(display.isCurrent(first))
+        display.advanced(route, route to LocalCaptionPreview.View("", "첫째"))
+        val preview = checkNotNull(display.current())
+        assertFalse(display.isCurrent(first)); assertTrue(display.isCurrent(preview))
+        display.progress(route, null)
+        assertFalse(display.isCurrent(preview))
+        display.progress(route, firstProgress)
+        assertFalse(display.isCurrent(preview))
+        display.stop()
+        assertFalse(display.isCurrent(null))
+    }
+
+    @Test fun unclassifiedNoiseAndStalePreviewCannotCreateOrRelocatePhysicalSpeaker() {
+        val display = SingleRouteLivePresentation<Any>()
+        val route = Any()
+        display.progress(route, DictationLiveProgress.unclassified("▂"))
+        assertNull(display.current()?.row())
+        display.progress(route, DictationLiveProgress.collecting(1, "▂"))
+        val first = checkNotNull(display.current()?.row())
+        display.progress(route, null)
+        display.advanced(route, route to LocalCaptionPreview.View("", "old"))
+        assertNull(display.current()?.row())
+        val nextRoute = Any()
+        display.progress(nextRoute, DictationLiveProgress.collecting(1, "▃"))
+        display.advanced(nextRoute, route to LocalCaptionPreview.View("", "old"))
+        val second = checkNotNull(display.current()?.row())
+        assertNotEquals(first.key, second.key)
+        assertFalse(second.hasText); assertFalse(second.hasSpeakerHint)
+        display.stop()
+        display.progress(nextRoute, DictationLiveProgress.collecting(2, "▄"))
+        display.advanced(nextRoute, nextRoute to LocalCaptionPreview.View("", "late"))
+        assertNull(display.current())
+    }
+}

@@ -235,7 +235,7 @@ internal class AsyncDictationPump(
         var platformLoss = 0L
         val pressureTracker = DictationQueuePressure()
         var previewRoute: OfflineDictationResults.Route? = null
-        val previewWindow = UnclassifiedAcousticWindow { progress ->
+        val previewWindow = CaptureIngressAcoustic { progress ->
             val route = previewRoute
             capturePreview.set(if (route != null && progress != null &&
                 authorized() && route.isAuthorized() && ring.isCurrent(route)) {
