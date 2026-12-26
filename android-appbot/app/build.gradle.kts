@@ -236,6 +236,18 @@ providers.gradleProperty("wkDictationStreamLibDir").orNull?.let { directory ->
     android.sourceSets.getByName("release").jniLibs.srcDir(file(directory))
 }
 
+// Emulator proof of the live word row only (.github/workflows/dictation-stream-emulator-proof.yml). Off unless the property
+// is given; adds the x86_64 engine to DEBUG and picks the instrumentation. Never touches release.
+providers.gradleProperty("wkDictationStreamProofLibDir").orNull?.let { directory ->
+    check(System.getenv("WK_ANDROID_CORE_GUARD_PROOF") != "1" && !ownerGitRelease &&
+        providers.gradleProperty("wkGitHubLoginGuardProof").orNull != "true" &&
+        providers.gradleProperty("wkDictationLocalGitProof").orNull != "true") { "Select a single instrumentation proof" }
+    check(file(directory).resolve("x86_64/libwk_dictation_stream.so").isFile) { "wkDictationStreamProofLibDir lacks the bridge" }
+    android.sourceSets.getByName("debug").jniLibs.srcDir(file(directory))
+    android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.DictationStreamLiveInstrumentation"
+    android.sourceSets.getByName("androidTest").java.srcDir(rootProject.projectDir.resolve("scripts/dictation-stream/emulator-proof"))
+}
+
 // Offline dictation ships in the existing direct release APK, not in a second package.
 offlineDictationDir?.let { directory ->
     val root = file(directory)
