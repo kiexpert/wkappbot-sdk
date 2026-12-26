@@ -86,6 +86,7 @@ jobs:
     timeout-minutes: 20
     env:
       VER: ${{ inputs.version || needs.approve.outputs.ver }}
+      REF: ${{ inputs.ref || needs.approve.outputs.sha }}
     outputs:
       asset: ${{ steps.pack.outputs.asset }}
       ver: ${{ inputs.version || needs.approve.outputs.ver }}
@@ -94,7 +95,6 @@ jobs:
         env:
           ACTOR: ${{ github.actor }}
           TRIGGERING: ${{ github.triggering_actor }}
-          REF: ${{ inputs.ref || needs.approve.outputs.sha }}
         run: |
           set -euo pipefail
           [ "$ACTOR" = kiexpert ] && [ "$TRIGGERING" = kiexpert ] || { echo "only the owner builds a patch"; exit 1; }
@@ -116,8 +116,6 @@ jobs:
           T3: ${{ secrets.WKAPPBOT_CORE_PAT }}
         run: bash .github/scripts/npm-find-target.sh
       - name: Build the patch from the published package and the source ref, and check it
-        env:
-          REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
           W="$RUNNER_TEMP/w"; mkdir -p "$W/base"
