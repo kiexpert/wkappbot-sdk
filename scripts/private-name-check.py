@@ -120,4 +120,8 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # The script self-test job runs every changed script with no argument: there that means "test yourself".
+    if len(sys.argv) == 1 and os.environ.get("GITHUB_ACTIONS") == "true":
+        here = os.path.dirname(os.path.abspath(__file__))
+        sys.exit(subprocess.run(["bash", os.path.join(here, "private-name-check-selftest.sh")], check=False).returncode)
     sys.exit(main())
