@@ -6,13 +6,14 @@
 # codex (~/.codex/hooks.json), and agy (~/.gemini/antigravity-cli/settings.json).
 #
 # THE 5 INVARIANTS PER FAMILY (codified from manual-review 2026-06-16):
-#   (1) PreHook targets the PER-FAMILY main wkharness-<family>-main.ps1
-#       (codex routes via CodexPreToolUseAdapter.ps1 -> per-family main; that adapter is accepted)
+#   (1) PreHook targets the family's entry: the node/sh hook the harness installer writes
+#       (a ps1 entry of an older install is accepted only while the script it names exists)
 #   (2) no reference to a retired stray hub (e.g. D:\GitHub\wkharness.ps1)
 #   (3) no literal TAB in the hook command path (JSON \t-escape corruption)
-#   (4) timeout in the family's correct UNIT + sane (gemini/codex/agy ms >= 3000; claude sec >= 5)
-#   (5) PostHook exists and targets a per-family wkharness(-<family>)?-post.ps1
-#       (codex routes via CodexPostToolUseAdapter.ps1; that adapter is accepted)
+#   (4) timeout in the family's correct UNIT + sane (gemini/agy ms >= 3000; claude/codex sec >= 5)
+#   (5) PostHook exists and targets the family's post entry
+#       (not asked of gemini: the installer wires no AfterTool hook for it)
+# Every script a hook command names by drive path must exist.
 #
 # FAIL-SAFE: read-only checks + soft-fail on errors (n/a, never crash doctor).
 # Settings hook structure is { PreToolUse|BeforeTool: [ { id, hooks: [ { command, timeout } ] } ] }
@@ -21,8 +22,8 @@
 
 try {
     # Define per-family configuration.
-    #   PreMainPattern  : regex the PreHook command must match (per-family main, OR codex adapter)
-    #   PostPattern     : regex the PostHook command must match (per-family post, OR codex adapter)
+    #   PreMainPattern  : regex the PreHook command (with its args) must match
+    #   PostPattern     : regex the PostHook command must match; $null = the family has no post hook
     $families = @(
         @{
             Name                = 'claude'
@@ -31,8 +32,8 @@ try {
             PostHookKey         = 'PostToolUse'
             TimeoutUnit         = 'seconds'
             TimeoutMin          = 5
-            PreMainPattern      = 'wkharness(-claude)?-main\.ps1'
-            PostPattern         = 'wkharness(-claude)?-post\.ps1'
+            PreMainPattern      = 'wkharness-(run\.(sh|js)|lite\.sh)"?\s+pre\b|lite-pre\.js|wkharness(-claude)?(-main)?\.ps1'
+            PostPattern         = 'wkharness-(run\.(sh|js)|lite\.sh)"?\s+post\b|lite-post\.js|wkharness(-claude)?-post\.ps1'
         },
         @{
             Name                = 'gemini'
@@ -41,8 +42,8 @@ try {
             PostHookKey         = 'AfterTool'
             TimeoutUnit         = 'milliseconds'
             TimeoutMin          = 3000
-            PreMainPattern      = 'wkharness(-gemini)?-main\.ps1'
-            PostPattern         = 'wkharness(-gemini)?-post\.ps1'
+            PreMainPattern      = 'wkharness-lite-gemini\.sh"?\s+pre\b|wkharness(-gemini)?-main\.ps1'
+            PostPattern         = $null
         },
         @{
             Name                = 'codex'
@@ -53,9 +54,9 @@ try {
             # NOT ms (the proto's guess). Treat like claude to avoid a false fail-open warning.
             TimeoutUnit         = 'seconds'
             TimeoutMin          = 5
-            # codex wires through adapters that re-dispatch into the per-family main/post.
-            PreMainPattern      = 'wkharness(-codex)?-main\.ps1|CodexPreToolUseAdapter\.ps1'
-            PostPattern         = 'wkharness(-codex)?-post\.ps1|CodexPostToolUseAdapter\.ps1'
+            # node hook (or the sh lite arm); CodexHookAdapter.ps1 is what the ps1 installer writes without node.
+            PreMainPattern      = 'codex-hook\.js"?\s+PreToolUse\b|wkharness-lite\.sh"?\s+pre\b|CodexHookAdapter\.ps1"?\s+-Mode\s+PreToolUse\b'
+            PostPattern         = 'codex-hook\.js"?\s+PostToolUse\b|wkharness-lite\.sh"?\s+post\b|CodexHookAdapter\.ps1"?\s+-Mode\s+PostToolUse\b'
         },
         @{
             Name                = 'agy'
@@ -64,8 +65,8 @@ try {
             PostHookKey         = 'PostToolUse'
             TimeoutUnit         = 'milliseconds'
             TimeoutMin          = 3000
-            PreMainPattern      = 'wkharness(-agy)?-main\.ps1'
-            PostPattern         = 'wkharness(-agy)?-post\.ps1'
+            PreMainPattern      = 'agy-hook\.js"?\s+pre\b|wkharness(-agy)?-main\.ps1'
+            PostPattern         = 'agy-hook\.js"?\s+post\b|wkharness(-agy)?-post\.ps1'
         }
     )
 
@@ -87,6 +88,22 @@ try {
             }
         } catch {}
         return $inner
+    }
+
+    # The command and, in exec form (command "node" + args), its arguments.
+    function Get-WkHookText {
+        param($Hook)
+        $parts = @()
+        if ($Hook.PSObject.Properties['command']) { $parts += [string]$Hook.command }
+        if ($Hook.PSObject.Properties['args']) { $parts += @($Hook.args | ForEach-Object { [string]$_ }) }
+        return ($parts -join ' ')
+    }
+
+    # Scripts the hook names by drive path that are not on disk (a hook on a deleted script gates nothing).
+    function Get-WkMissingHookScripts {
+        param([string]$Text)
+        $found = [regex]::Matches($Text, '"(?<p>[A-Za-z]:[\\/][^"]*?\.(?:ps1|sh|js))"|(?<![\w"])(?<p>[A-Za-z]:[\\/][^\s"]*?\.(?:ps1|sh|js))(?=\s|$)')
+        return @($found | ForEach-Object { $_.Groups['p'].Value } | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -Unique)
     }
 
     function Test-FamilyHarnessWiring {
@@ -122,21 +139,30 @@ try {
             return $result
         }
 
-        # PreHook: the inner entry whose command references wkharness OR the codex adapter.
-        $preInner  = Get-WkInnerHooks -SettingsHooks $settings.hooks -Key $FamilyDef.PreHookKey
-        $preHook   = $preInner | Where-Object { $_.command -and ($_.command -match 'wkharness' -or $_.command -match 'CodexPreToolUseAdapter') } | Select-Object -First 1
-        $postInner = Get-WkInnerHooks -SettingsHooks $settings.hooks -Key $FamilyDef.PostHookKey
-        $postHook  = $postInner | Where-Object { $_.command -and ($_.command -match 'wkharness-(\w+-)?post' -or $_.command -match 'CodexPostToolUseAdapter') } | Select-Object -First 1
+        # Our hook: the first entry on the wanted target, else any entry that looks like a harness hook
+        # (so a stale one is reported as "does not target" rather than "not found").
+        $ours = 'wkharness|codex-hook\.js|agy-hook\.js|lite-(pre|post)\.js|Codex(Hook|PreToolUse|PostToolUse)Adapter'
+        $preInner  = @(Get-WkInnerHooks -SettingsHooks $settings.hooks -Key $FamilyDef.PreHookKey)
+        $preHook   = @(@($preInner | Where-Object { (Get-WkHookText $_) -match $FamilyDef.PreMainPattern }) + @($preInner | Where-Object { (Get-WkHookText $_) -match $ours })) | Select-Object -First 1
+        $postHook  = $null
+        if ($FamilyDef.PostPattern) {
+            $postInner = @(Get-WkInnerHooks -SettingsHooks $settings.hooks -Key $FamilyDef.PostHookKey)
+            $postHook  = @(@($postInner | Where-Object { (Get-WkHookText $_) -match $FamilyDef.PostPattern }) + @($postInner | Where-Object { (Get-WkHookText $_) -match $ours })) | Select-Object -First 1
+        }
 
         # INVARIANT 1-4 on the PreHook
         if ($preHook) {
             $result.PreHookFound   = $true
-            $preCmd                = [string]$preHook.command
+            $preCmd                = Get-WkHookText $preHook
             $result.PreHookCommand = $preCmd
 
             if ($preCmd -notmatch $FamilyDef.PreMainPattern) {
                 $result.Status = 'warn'
                 $result.Issues += "INVARIANT 1: PreHook does not target $($FamilyDef.PreMainPattern); found: $preCmd"
+            }
+            foreach ($gone in (Get-WkMissingHookScripts $preCmd)) {
+                $result.Status = 'warn'
+                $result.Issues += "INVARIANT 1: PreHook names a script that is not there: $gone"
             }
             # INVARIANT 2: retired stray hub D:\GitHub\wkharness.ps1 (NOT the -family- variants).
             if ($preCmd -match '(?i)github[\\/]+wkharness\.ps1(?![-\w])') {
@@ -162,9 +188,15 @@ try {
         }
 
         # INVARIANT 5 on the PostHook
-        if ($postHook) {
+        if (-not $FamilyDef.PostPattern) {
+            # nothing to ask of this family
+        } elseif ($postHook) {
             $result.PostHookFound   = $true
-            $postCmd                = [string]$postHook.command
+            $postCmd                = Get-WkHookText $postHook
+            foreach ($gone in (Get-WkMissingHookScripts $postCmd)) {
+                $result.Status = 'warn'
+                $result.Issues += "INVARIANT 5: PostHook names a script that is not there: $gone"
+            }
             $result.PostHookCommand = $postCmd
             if ($postCmd -notmatch $FamilyDef.PostPattern) {
                 $result.Status = 'warn'
