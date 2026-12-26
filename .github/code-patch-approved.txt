@@ -3,3 +3,4 @@
 #   X.Y.Z  a wkappbot-code version that is already live on npm
 #   SHA40  a commit of the package source repo, on or before its origin/main
 # Only the LAST line is judged, and only when it is new in the push. Any failed check builds nothing.
+1.2.9 417bb604b07eee61cd64c53ebad870025a18dfa0
