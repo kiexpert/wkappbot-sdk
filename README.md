@@ -176,6 +176,25 @@ and the chain grows from one life to the next.
 
 Current binary: `wkappbot --version` reports the installed build number; the public repo's latest tagged release is on the [Releases page](https://github.com/kiexpert/wkappbot-sdk/releases/latest) (v7.14.x-sdk, core v7.14, 2026-12-12). Curated highlights below cover through v7.14 (eye pipe hardening and a faster eye client) -- see [Releases](https://github.com/kiexpert/wkappbot-sdk/releases) and [CHANGELOG.md](CHANGELOG.md) for everything.
 
+### v7.14.N-sdk: web flows without a model, browser control by element, wksh fixes (core v7.14)
+
+- **Flows on the desktop: do it once, run it again without a model.** `wkappbot flow save NAME --last N` turns the last changing commands into an editable file, and `flow run NAME` replays it: it waits for each target, stops at the first step that does not fit and says how to go on. Passwords and values that look like keys or tokens are saved as blanks and asked for at run time. A step that sends, pays, signs, deletes or closes needs `--confirm`, and a file that was not saved on this machine is shown first.
+- **A journal for `flow save`**: successful changing commands are kept per session, without secrets, at most 500 steps, and removed after two quiet days.
+- **`cdp snapshot`** prints a page as a short tree with references such as `e23`. `cdp click e23`, `cdp type e23 TEXT`, or `--role` and `--name` with `--wait`, act on that element and nothing else. A reference from a page that has changed is refused. A word like `e23` after `cdp click` or `cdp type` is now read as a reference.
+- **Browser control on Linux and macOS** (`cdp open`, `tabs`, `navigate`, `click`, `type`, `snapshot`, `close`), with its own browser profile. macOS has had limited testing.
+- **`a11y type` and `a11y hotkey` send keys or paste only when the target has the front and the keyboard.** Otherwise nothing is sent (`NOT SENT`), the clipboard is put back, and the output names the window that has the front.
+- **Another program's ordinary window over the target no longer stops a focusless action.** The target's own popups and always-on-top windows still do.
+- **Text typed with `a11y type` and `a11y set-value` is no longer written to logs**, only its length, and the read-back shows the length and whether it matched. `--stdin` takes the text from a pipe. `cdp type` text is still logged.
+- **`declare -p NAME` and `typeset -p NAME` in wksh print only the named variables**, and an unknown name answers "not found" with exit code 1, as in bash.
+- **A script without a `#!` line runs in wksh as it does in bash.** A program that cannot be started now says why and ends with the status bash gives, instead of 127 with no message.
+- **wksh pipelines end when their reader leaves**, as in bash: for example a long `seq` through `uniq` into `head`, and process substitutions read only in part.
+- **Ending a background job by number (`kill %1`) works while its program is still starting.**
+- **On Windows with a non-UTF-8 system code page (for example Korean), commands answered by the Eye return their output again.**
+- **`eye tick` right after `eye stop` brings the Eye up** (Linux and macOS), and a failed start names its reason.
+- **A command answered by the Eye no longer ends before its last output**, and a command that fails early still answers its caller.
+- **On Windows, a failed `skill` call answered without the Eye ends with the same result line** as one answered through it.
+<!-- ADD WHEN MERGED: After `cd` through a linked folder, wksh opens `../x` from the folder the link leads to, as bash does (Linux and macOS). -->
+
 ### v7.14.181-sdk: one command clicks once, and the click zoom no longer eats a press (core v7.14)
 
 - **The zoom highlight of a click no longer swallows the press** it is drawn over.
