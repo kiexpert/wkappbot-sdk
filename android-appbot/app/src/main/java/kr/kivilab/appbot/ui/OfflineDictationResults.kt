@@ -92,13 +92,14 @@ internal class OfflineDictationResults(
         return Utterance().also { utterance = ActiveUtterance(it, active.next++, at) }
     }
 
-    @Synchronized fun partial(key: Utterance, decoderStep: Long, hypothesis: String, audioBacked: Boolean): Boolean {
+    @Synchronized fun partial(key: Utterance, decoderStep: Long, hypothesis: String, audioBacked: Boolean,
+        words: List<LiveWord> = emptyList()): Boolean {
         val state = utterance ?: return false
         val current = route ?: return false
         if (!current.key.isAuthorized() || session?.key?.isAuthorized() != true || state.key !== key || decoderStep <= state.lastUpdate || !audioBacked) return false
         state.lastUpdate = decoderStep
         // Invalid, blank or overlarge preview breaks prefix agreement without archiving any text.
-        return preview.update(current.epoch, decoderStep, hypothesis) != null
+        return preview.update(current.epoch, decoderStep, hypothesis, words) != null
     }
 
     /** Pull on render. A closed or replaced route cannot retrieve the current session's preview. */

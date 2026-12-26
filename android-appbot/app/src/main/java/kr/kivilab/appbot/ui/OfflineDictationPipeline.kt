@@ -27,13 +27,15 @@ internal class OfflineDictationPipeline(
         ): Observation = acceptPcm16(pcm, length)
         val betweenUtterances: Boolean get() = false
         val presentationIdleSettled: Boolean get() = false
+        /** Channel balance (dB) of the frame about to be accepted; null for mono. */
+        fun frameBalance(db: Float?) {}
         fun reset()
     }
 
     sealed interface Observation {
         data object None : Observation
         data object Discard : Observation
-        data class Partial(val text: String) : Observation
+        data class Partial(val text: String, val words: List<LiveWord> = emptyList()) : Observation
         data class Endpoint(val text: String, val evidence: OfflineDictationResults.Evidence) : Observation
     }
 
@@ -51,7 +53,7 @@ internal class OfflineDictationPipeline(
             frameObservedAt = observedAt
             consume(current, frame, length)
         },
-        onBacklog, onCaptureEnded, capacityFrames) else null
+        onBacklog, onCaptureEnded, capacityFrames, onBalance = { recognizer.frameBalance(it) }) else null
 
     private fun routeCurrent(current: OfflineDictationResults.Route) =
         authorized() && current.isAuthorized() && (asyncPump?.isCurrentRoute(current) ?: true)
@@ -144,7 +146,7 @@ internal class OfflineDictationPipeline(
             Observation.Discard -> endUtterance()
             is Observation.Partial -> {
                 val key = currentUtterance(current) ?: return
-                if (results.partial(key, step++, obs.text, audioBacked = true)) outcome = Outcome.PREVIEW
+                if (results.partial(key, step++, obs.text, audioBacked = true, words = obs.words)) outcome = Outcome.PREVIEW
             }
             is Observation.Endpoint -> { archiveEndpoint(current, obs, needIdentity = false) }
         }

@@ -276,7 +276,12 @@ internal object StereoCaptureContract {
         var lastReadError: Int? = null
             private set
 
+        /** Channel 0 over channel 1 of the last read frame, only once the channels proved distinct. */
+        var lastBalanceDb: Float? = null
+            private set
+
         fun reset() {
+            lastBalanceDb = null
             scratch.fill(0); evidence.reset(); lastFailure=null; lastReadError=null
         }
         // Compatibility for the existing host callers: Android uses the exact Probe overload.
@@ -288,7 +293,7 @@ internal object StereoCaptureContract {
         fun readWithProbe(out: ShortArray, expected: DirectRoute, current: () -> Probe,
             authorized: () -> Boolean, pull: (ShortArray, Int) -> Int): Int? {
             var passed = false
-            lastFailure = null; lastReadError = null
+            lastFailure = null; lastReadError = null; lastBalanceDb = null
             fun reject(reason: Failure): Int? { lastFailure = reason; return null }
             fun routeFailure(): Failure? {
                 if (!authorized()) return Failure.REVOKED
@@ -310,6 +315,7 @@ internal object StereoCaptureContract {
                 if (signalState == ChannelEvidence.State.DUPLICATE) return reject(Failure.DUPLICATE_CHANNELS)
                 val frames = count / 2
                 for (i in 0 until frames) out[i] = scratch[2 * i]
+                if (signalState == ChannelEvidence.State.DISTINCT) lastBalanceDb = StereoLaneClassifier.balanceDb(scratch, count)
                 passed = authorized()
                 return if (passed) frames else reject(Failure.REVOKED)
             } catch (_: RuntimeException) {

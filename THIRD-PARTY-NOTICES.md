@@ -25,6 +25,13 @@ Run `dotnet list package --include-transitive` in `csharp/` for the full depende
 The Android APK ships CPython (PSF) and Node.js (MIT) with their libraries. Full list and texts:
 `android-appbot/runtimes/licenses/`.
 
+## Android live dictation words (direct release APK, arm64)
+
+- sherpa-onnx 2.0.4 (`libsherpa-onnx-c-api.so`), Apache-2.0, https://github.com/k2-fsa/sherpa-onnx
+- ONNX Runtime (`libonnxruntime.so`, as shipped with sherpa-onnx), MIT, https://github.com/microsoft/onnxruntime
+- Model, downloaded on the phone and digest-checked: `k2-fsa/sherpa-onnx-streaming-zipformer-korean-2024-06-16`
+  (model card: Apache-2.0; converted from an icefall model trained on KsponSpeech)
+
 ## Core binary
 
 `wkappbot-core.exe` is closed-source and distributed as a pre-built binary.

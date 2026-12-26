@@ -7,7 +7,7 @@ package kr.kivilab.appbot.ui
  * or persist anything: even the emphasized prefix can retract.
  */
 internal class LocalCaptionPreview {
-    data class View(val stable: String, val tentative: String)
+    data class View(val stable: String, val tentative: String, val words: List<LiveWord> = emptyList())
 
     private var routeEpoch = -1L
     private var enabled = false
@@ -43,7 +43,7 @@ internal class LocalCaptionPreview {
     }
 
     /** Each sequence identifies a new audio-backed decoder update, never a duplicated UI render. */
-    @Synchronized fun update(epoch: Long, step: Long, hypothesis: String): View? {
+    @Synchronized fun update(epoch: Long, step: Long, hypothesis: String, live: List<LiveWord> = emptyList()): View? {
         if (!enabled || epoch != routeEpoch || step < 0 || step <= sequence) return null
         sequence = step
         // Suppress an unbounded pathological preview, not the archived ASR result.
@@ -54,6 +54,12 @@ internal class LocalCaptionPreview {
             previous = emptyList()
             rendered = null
             return null
+        }
+        if (live.isNotEmpty()) {
+            // Streaming words carry their own stability; [hypothesis] is those words joined by single spaces.
+            previous = emptyList()
+            val split = live.takeWhile { it.stable }.joinToString(" ") { it.text }.length
+            return View(hypothesis.substring(0, split), hypothesis.substring(split), live).also { rendered = it }
         }
         val units = UNIT.findAll(hypothesis).toList()
         val words = units.map { it.value }

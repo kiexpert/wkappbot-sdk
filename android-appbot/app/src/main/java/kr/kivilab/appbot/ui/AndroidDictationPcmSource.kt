@@ -60,6 +60,8 @@ internal class AndroidDictationPcmSource private constructor(
         return 0
     }
 
+    override fun frameBalanceDb(): Float? = if (direct != null) reader?.lastBalanceDb else null
+
     override fun frameAccepted() {
         if (direct != null && authorized() && !needsRestart && !closed)
             report(if (reader?.signalState == StereoCaptureContract.ChannelEvidence.State.DISTINCT)

@@ -230,6 +230,12 @@ val prepareShellPrograms by tasks.registering(Copy::class) {
 android.sourceSets.getByName("main").jniLibs.srcDir(shellPrograms)
 tasks.named("preBuild") { dependsOn(prepareShellPrograms) }
 
+// Streaming live words (scripts/dictation-stream/prepare.sh): without these libraries the app keeps the Whisper preview.
+providers.gradleProperty("wkDictationStreamLibDir").orNull?.let { directory ->
+    check(file(directory).resolve("arm64-v8a/libwk_dictation_stream.so").isFile) { "wkDictationStreamLibDir lacks the bridge" }
+    android.sourceSets.getByName("release").jniLibs.srcDir(file(directory))
+}
+
 // Offline dictation ships in the existing direct release APK, not in a second package.
 offlineDictationDir?.let { directory ->
     val root = file(directory)

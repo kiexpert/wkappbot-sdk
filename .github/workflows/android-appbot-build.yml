@@ -825,6 +825,10 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "dotprod=$dotprod" >> "$GITHUB_OUTPUT"
 
+      - name: Stage the pinned streaming live-word engine (arm64)
+        if: (vars.WK_ANDROID_OFFLINE_DICTATION || 'true') == 'true'
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370" bash scripts/dictation-stream/prepare.sh "$RUNNER_TEMP/dictation-stream-jni" arm64-v8a
+
       - name: Decode the release keystore (GitHub masks secrets.* automatically; nothing extra to mask)
         run: echo "${{ secrets.ANDROID_RELEASE_KEYSTORE }}" | base64 -d > "$RUNNER_TEMP/release.keystore"
 
@@ -853,7 +857,8 @@ jobs:
             [[ "$OFFLINE_DICTATION_SHA" =~ ^[a-f0-9]{64}$ ]]
             extra+=("-PwkOfflineDictationJniDir=$RUNNER_TEMP/offline-dictation-jni"
                     "-PwkOfflineDictationJniSha256=$OFFLINE_DICTATION_SHA"
-                    "-PwkOfflineDictationDotprodJniSha256=$OFFLINE_DICTATION_DOTPROD_SHA")
+                    "-PwkOfflineDictationDotprodJniSha256=$OFFLINE_DICTATION_DOTPROD_SHA"
+                    "-PwkDictationStreamLibDir=$RUNNER_TEMP/dictation-stream-jni")
           fi
           gradle :app:assembleRelease --no-daemon -PwkOwnerGitRelease=true \
             "-PwkOwnerGitReleaseLibDir=$RUNNER_TEMP/owner-git-jni" "${extra[@]}"
@@ -1052,6 +1057,24 @@ jobs:
             DEBUG_V1_APK=$RUNNER_TEMP/upgrade-debug-v1.apk
             DEBUG_V2_APK=$RUNNER_TEMP/upgrade-debug-v2.apk
             bash .github/workflows/scripts/android-appbot-upgrade-proof-check.sh
+
+  # The live-word bridge on real Korean wavs (prints measured first-word latency and word counts), and its Android compile.
+  dictation-stream-proof:
+    name: Dictation streaming host proof + Android bridge compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Stream the Korean test wavs through the app's own JNI bridge
+        run: bash android-appbot/scripts/dictation-stream/host-proof.sh "$RUNNER_TEMP/stream-proof"
+      - name: Compile the bridge with the NDK against the pinned Android libraries
+        run: |
+          set -euo pipefail
+          ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash android-appbot/scripts/dictation-stream/prepare.sh "$RUNNER_TEMP/stream-jni" arm64-v8a x86_64
 
   jvm-host-gate:
     name: JVM host gate proof (shared gate code, no emulator)
