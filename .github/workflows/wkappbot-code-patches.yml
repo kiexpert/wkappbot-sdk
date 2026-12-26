@@ -2,7 +2,7 @@
 # shipped as an asset of one fixed prerelease (wkappbot-code-patches, never "latest") next to SHA256SUMS.
 # Manual only, owner only. Order: build and check, then every gate leg, then upload (SHA256SUMS last). A red or
 # skipped leg means nothing is uploaded. It publishes no npm package.
-# The shared allow list is not wired yet, so the build stops on purpose and nothing can be uploaded.
+# A version whose package holds no patch reader allow list cannot be built, so nothing can be uploaded for it.
 name: wkappbot-code-patches
 
 on:
@@ -61,52 +61,23 @@ jobs:
           T2: ${{ secrets.WKAPPBOT_PAT }}
           T3: ${{ secrets.WKAPPBOT_CORE_PAT }}
         run: bash .github/scripts/npm-find-target.sh
-      - name: The published package, and the allow-listed files from the source
+      - name: Build the patch from the published package and the source ref, and check it
         env:
           REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
-          W="$RUNNER_TEMP/w"; mkdir -p "$W/base" "$W/stage" "$W/out"
+          W="$RUNNER_TEMP/w"; mkdir -p "$W/base"
           (cd "$W/base" && npm pack -s "wkappbot-code@$VER" >/dev/null)
-          mv "$W/base/wkappbot-code-$VER.tgz" "$W/base.tgz"
-          tar -xzf "$W/base.tgz" -C "$W/out"
           git clone -q --filter=blob:none --no-checkout "https://x-access-token:${TOK}@github.com/${REPO}.git" "$W/src"
           git -C "$W/src" checkout -q --detach "origin/$REF" 2>/dev/null || git -C "$W/src" checkout -q --detach "$REF"
-          # The builder and the reader must use one allow list, kept with the source. Its line format is not wired
-          # here yet, so this step always stops; nothing below it runs until that is done.
-          [ -f "$W/src/tools/wk-self-patch-allow.txt" ] || { echo "the shared allow list is not in this ref yet: nothing built"; exit 1; }
-          echo "the shared allow list is not wired here yet: nothing built"; exit 1
-          n=0
-          while IFS= read -r p; do
-            case "$p" in ''|'#'*) continue ;; esac
-            case "$p" in package/*) ;; *) echo "allow list path outside the package: $p"; exit 1 ;; esac
-            case "/$p/" in */../*) echo "allow list path climbs out: $p"; exit 1 ;; esac
-            from="$W/src/wkappbot-code/${p#package/}"
-            [ -f "$W/out/$p" ] && [ ! -L "$W/out/$p" ] || { echo "not a file of the published package: $p"; exit 1; }
-            [ -f "$from" ] && [ ! -L "$from" ] || { echo "not a file of the source: $p"; exit 1; }
-            mkdir -p "$W/stage/$(dirname "$p")"
-            cp "$from" "$W/stage/$p"
-            n=$((n + 1))
-          done < .github/code-patch-allow.txt
-          [ "$n" -gt 0 ] || { echo "the allow list names no file"; exit 1; }
-          # the same scrub, mask and gate as the npm publish, on the files that come from the source
-          SCRUB=$(sed -n "s/^SCRUB='\\(.*\\)'$/\\1/p" "$W/src/tools/wk-harness-min-copy.sh")
-          [ -n "$SCRUB" ] || { echo "scrub pattern not found: nothing built"; exit 1; }
-          hits=$(grep -r -i -E -l -- "$SCRUB" "$W/stage" | wc -l)
-          echo "SCRUB GATE hits=$hits"
-          [ "$hits" = 0 ] || { echo "scrub gate failed: nothing built"; exit 1; }
-          python3 -I scripts/public-safety-mask.py "$W/stage"
-          bash scripts/public-safety-scan.sh "$W/stage"
-      - name: Pack, check, number and sum
+          bash .github/scripts/code-patch-check.sh --build "$W/base/wkappbot-code-$VER.tgz" "$W/src" "$W/patch.tgz"
+      - name: Number and sum
         id: pack
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           W="$RUNNER_TEMP/w"; D="$W/dist"; mkdir -p "$D"
-          cp -R "$W/stage/package/." "$W/out/package/"
-          tar -czf "$W/patch.tgz" -C "$W/out" package
-          bash .github/scripts/code-patch-check.sh "$W/base.tgz" "$W/patch.tgz" .github/code-patch-allow.txt
           # no release yet is N=1; any other failure to read it stops here
           : > "$W/names"; : > "$D/SHA256SUMS"
           if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[].name' > "$W/names" 2> "$W/err"; then
