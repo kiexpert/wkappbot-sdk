@@ -37,7 +37,11 @@ if adb -s "$serial" shell pm path kr.kivilab.appbot | grep -q '^package:'; then
   printf 'NOT_RUN: test APK already installed, fresh AVD required\n' > "$out/state.txt"
   exit 4
 fi
-discovery="$(python3 "$script_dir/find_discovery.py" "$serial")"
+# Verify non-loopback traffic remains blocked and discovery emits only counts.
+for fw in iptables ip6tables; do
+  sudo "$fw" -C INPUT ! -i lo -p tcp --dport 8554 -j DROP
+done
+discovery="$(python3 "$script_dir/find_discovery.py" "$serial" 2> "$out/discovery-counts.txt")"
 # Use actual emulator SDK proto; generated files are temporary.
 proto_dir="${ANDROID_HOME:?}/emulator/lib"
 proto="$proto_dir/emulator_controller.proto"
@@ -46,6 +50,7 @@ protoc_include="$(python3 -c 'import pathlib,grpc_tools;print(pathlib.Path(grpc_
 mkdir -p "$RUNNER_TEMP/wk-emu-grpc"
 python3 -m grpc_tools.protoc -I "$proto_dir" -I "$protoc_include" --python_out="$RUNNER_TEMP/wk-emu-grpc" --grpc_python_out="$RUNNER_TEMP/wk-emu-grpc" "$proto"
 export PYTHONPATH="$RUNNER_TEMP/wk-emu-grpc"
+python3 "$script_dir/inject_public_mic.py" --serial "$serial" --discovery "$discovery" --case preflight | tee -a "$out/preflight.txt"
 # No -g, no pm grant, no private preferences.
 adb -s "$serial" install --abi arm64-v8a "$WK_TEST_APK"
 primary="$(adb -s "$serial" shell dumpsys package kr.kivilab.appbot | sed -n 's/^[[:space:]]*primaryCpuAbi=//p' | tr -d '\r')"

@@ -61,6 +61,13 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          # Explicit gRPC address may bind wildcard; restrict this test-only port
+          # to the isolated runner loopback before launching the AVD.
+          for fw in iptables ip6tables; do
+            sudo "$fw" -I INPUT 1 ! -i lo -p tcp --dport 8554 -j DROP
+            sudo "$fw" -C INPUT ! -i lo -p tcp --dport 8554 -j DROP
+          done
+          python -m unittest discover -s android-appbot/scripts/dictation-real-guide-e2e -p test_discovery.py
       - name: Real signed APK on disposable API34 AVD, with actual virtual mic
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
@@ -68,7 +75,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -grpc-use-token
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -grpc 8554 -grpc-use-token
           script: bash android-appbot/scripts/dictation-real-guide-e2e/run_e2e.sh
       - name: Upload synthetic-only evidence even on failure
         if: always()

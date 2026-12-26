@@ -6,6 +6,7 @@ import grpc
 from emulator_controller_pb2 import AudioFormat,AudioPacket
 from emulator_controller_pb2_grpc import EmulatorControllerStub
 from google.protobuf.empty_pb2 import Empty
+from find_discovery import matching,PORT
 PHRASES=(
  ("en-us","The morning train arrives at the central station. Please keep your ticket ready."),
  ("ko","오늘 회의에서 서비스 상태와 배포 권한을 확인합니다."),
@@ -22,17 +23,10 @@ def validate_emulator(serial):
  if "arm64-v8a" not in adb(serial,"shell","getprop","ro.product.cpu.abilist").strip().split(","):
   raise RuntimeError("Actual production ARM64 engine admission is unavailable")
 def get_client(discovery,serial):
- props={}
- for l in discovery.read_text().splitlines():
-  if "=" in l:
-   k,v=l.split("=",1);props[k.strip()]=v.strip()
- expected=serial.split("-",1)[1]
- # SDK discovery metadata varies. Accept only a matching declared serial/console port.
- if props.get("port.serial") not in (serial,expected) and props.get("port.console")!=expected:
-  raise RuntimeError("Discovery file does not match designated emulator")
- port=int(props["grpc.port"]);assert 1<=port<=65535
- token=props.get("grpc.token")
- if not token:raise RuntimeError("Authenticated gRPC token missing; do not disable authentication")
+ props=matching(discovery,serial)
+ if not props:raise RuntimeError("Authenticated discovery mismatch; no fallback")
+ port=int(PORT)
+ token=props["grpc.token"]
  metadata=(("authorization","Bearer "+token),)
  for ip in ("[::1]","127.0.0.1"):
   channel=grpc.insecure_channel(ip+":"+str(port))
@@ -41,9 +35,17 @@ def get_client(discovery,serial):
    status=stub.getStatus(Empty(),metadata=metadata,timeout=10)
   except grpc.RpcError as e:
    channel.close()
-   if e.code()!=grpc.StatusCode.UNAVAILABLE:raise
+   if e.code()!=grpc.StatusCode.UNAVAILABLE:raise RuntimeError(f"Authenticated gRPC status rejected: {e.code().name}") from None
    continue
   if not status.booted:channel.close();raise RuntimeError("Emulator not booted")
+  # The restricted port must reject credential-free status access.
+  try:
+   stub.getStatus(Empty(),timeout=5)
+  except grpc.RpcError as e:
+   if e.code() not in (grpc.StatusCode.UNAUTHENTICATED,grpc.StatusCode.PERMISSION_DENIED):
+    channel.close();raise RuntimeError(f"gRPC anonymous check inconclusive: {e.code().name}") from None
+  else:
+   channel.close();raise RuntimeError("Unexpected anonymous gRPC status access")
   return channel,stub,metadata
  raise RuntimeError("Authenticated loopback gRPC endpoint unavailable")
 def pcm(voice,text):
@@ -58,10 +60,12 @@ def frames(raw):
   if delay>0:time.sleep(delay)
   yield AudioPacket(format=format,timestamp=epoch+off*1000000//32000,audio=raw[off:off+640])
 def main():
- p=argparse.ArgumentParser();p.add_argument("--serial",required=True);p.add_argument("--discovery",type=pathlib.Path,required=True);p.add_argument("--case",choices=("silence","english","korean1","korean2"),required=True);a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument("--serial",required=True);p.add_argument("--discovery",type=pathlib.Path,required=True);p.add_argument("--case",choices=("preflight","silence","english","korean1","korean2"),required=True);a=p.parse_args()
  validate_emulator(a.serial)
  ch,stub,meta=get_client(a.discovery,a.serial)
  try:
+  if a.case=="preflight":
+   print("Authenticated loopback status verified; anonymous rejected",flush=True);return
   if a.case=="silence":raw=bytes(32000*5)
   else:
    voice,text=PHRASES[{"english":0,"korean1":1,"korean2":2}[a.case]]
@@ -69,7 +73,8 @@ def main():
    raw=bytes(32000)+pcm(voice,text)+bytes(64000)
   assert len(raw)%2==0 and 32000<=len(raw)<=32000*30
   print("case",a.case,"samples",len(raw)//2,"pcm_sha256",hashlib.sha256(raw).hexdigest(),flush=True)
-  stub.injectAudio(frames(raw),metadata=meta,timeout=len(raw)/32000+25)
+  try:stub.injectAudio(frames(raw),metadata=meta,timeout=len(raw)/32000+25)
+  except grpc.RpcError as e:raise RuntimeError(f"Authenticated microphone RPC failed: {e.code().name}") from None
   print("virtual microphone stream completed",flush=True)
  finally:ch.close()
 if __name__=="__main__":main()
