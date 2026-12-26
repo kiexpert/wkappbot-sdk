@@ -1,0 +1,212 @@
+# Code patch for one published wkappbot-code version: the published package with a few allow-listed files replaced,
+# shipped as an asset of one fixed prerelease (wkappbot-code-patches, never "latest") next to SHA256SUMS.
+# Manual only, owner only. Order: build and check, then every gate leg, then upload (SHA256SUMS last). A red or
+# skipped leg means nothing is uploaded. It publishes no npm package.
+# A version whose package holds no patch reader allow list cannot be built, so nothing can be uploaded for it.
+name: wkappbot-code-patches
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "published wkappbot-code version to patch (X.Y.Z)"
+        type: string
+        required: true
+      ref:
+        description: "branch or commit of the package source to take the allow-listed files from"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wkappbot-code-patches
+  cancel-in-progress: false
+
+env:
+  TAG: wkappbot-code-patches
+  VER: ${{ inputs.version }}
+
+jobs:
+  build:
+    name: build and check the patch
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      asset: ${{ steps.pack.outputs.asset }}
+    steps:
+      - name: Owner only, well-formed inputs
+        env:
+          ACTOR: ${{ github.actor }}
+          TRIGGERING: ${{ github.triggering_actor }}
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          [ "$ACTOR" = kiexpert ] && [ "$TRIGGERING" = kiexpert ] || { echo "only the owner builds a patch"; exit 1; }
+          printf '%s' "$VER" | grep -qxE '[0-9]+\.[0-9]+\.[0-9]+' || { echo "version must be X.Y.Z"; exit 1; }
+          printf '%s' "$REF" | grep -qxE '[A-Za-z0-9._/][A-Za-z0-9._/-]*' || { echo "ref has characters that are not allowed"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: The check refuses what it must (self-test)
+        run: bash .github/scripts/code-patch-check.sh
+      - name: Find the package source
+        env:
+          TARGET_HASH: 23ade98d428c8527
+          T1: ${{ secrets.GH_LICENSE_TOKEN }}
+          T2: ${{ secrets.WKAPPBOT_PAT }}
+          T3: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: bash .github/scripts/npm-find-target.sh
+      - name: Build the patch from the published package and the source ref, and check it
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/w"; mkdir -p "$W/base"
+          (cd "$W/base" && npm pack -s "wkappbot-code@$VER" >/dev/null)
+          git clone -q --filter=blob:none --no-checkout "https://x-access-token:${TOK}@github.com/${REPO}.git" "$W/src"
+          git -C "$W/src" checkout -q --detach "origin/$REF" 2>/dev/null || git -C "$W/src" checkout -q --detach "$REF"
+          bash .github/scripts/code-patch-check.sh --build "$W/base/wkappbot-code-$VER.tgz" "$W/src" "$W/patch.tgz"
+      - name: Number and sum
+        id: pack
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/w"; D="$W/dist"; mkdir -p "$D"
+          # no release yet is N=1; any other failure to read it stops here
+          : > "$W/names"; : > "$D/SHA256SUMS"
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[].name' > "$W/names" 2> "$W/err"; then
+            if [ -s "$W/names" ]; then gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p SHA256SUMS -O "$D/SHA256SUMS" --clobber; fi
+          else
+            grep -q 'HTTP 404' "$W/err" || { echo "cannot read the patch release"; cat "$W/err"; exit 1; }
+            : > "$W/names"
+          fi
+          last=$( { sed -n "s/^wkappbot-code-${VER//./\\.}-p\([0-9][0-9]*\)\.tgz$/\1/p" "$W/names"; echo 0; } | sort -n | tail -1)
+          asset="wkappbot-code-$VER-p$((last + 1)).tgz"
+          cp "$W/patch.tgz" "$D/$asset"
+          (cd "$D" && sha256sum "$asset" >> SHA256SUMS)
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+          echo "built $asset"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: code-patch
+          path: ${{ runner.temp }}/w/dist/
+          if-no-files-found: error
+
+  gate:
+    name: gate (${{ matrix.leg }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { leg: linux-x64, os: ubuntu-latest, pwsh: with }
+          - { leg: osx-arm64, os: macos-latest, pwsh: with }
+          - { leg: osx-x64, os: macos-15-intel, pwsh: with }
+          - { leg: win-x64, os: windows-latest, pwsh: with }
+          - { leg: win-x64-nopwsh, os: windows-latest, pwsh: without }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      WK_KIH_DIR: none
+      WK_BIN_NO_REPO: '1'
+      WK_BIN_NO_PUSH: '1'
+      WKAPPBOT_CODE_NO_POSTINSTALL: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/download-artifact@v4
+        with:
+          name: code-patch
+          path: ${{ runner.temp }}/patch
+      - name: A fresh HOME and npm prefix, with a user's own settings
+        run: |
+          set -euo pipefail
+          H="$RUNNER_TEMP/home"; P="$RUNNER_TEMP/prefix"; mkdir -p "$H/.claude" "$P"
+          if [ "$RUNNER_OS" = Windows ]; then H="$(cygpath -m "$H")"; P="$(cygpath -m "$P")"; fi
+          { echo "HOME=$H"; echo "USERPROFILE=$H"; echo "XDG_CONFIG_HOME=$H/.config"; echo "npm_config_prefix=$P"; } >> "$GITHUB_ENV"
+          if [ "$RUNNER_OS" = Windows ]; then echo "$P" >> "$GITHUB_PATH"; else echo "$P/bin" >> "$GITHUB_PATH"; fi
+          echo "$H/.local/bin" >> "$GITHUB_PATH"
+          printf '%s\n' '{"permissions":{"allow":["Bash(ls)"]},"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"/usr/local/bin/my-own-linter.sh"}]}]}}' > "$H/.claude/settings.json"
+          HOME="$H" USERPROFILE="$H" node scripts/qa/wkappbot-code-e2e.mjs --snapshot "$RUNNER_TEMP/before.txt"
+      - name: PowerShell is present or gone, as the leg says
+        env:
+          WANT: ${{ matrix.pwsh }}
+        run: |
+          set -euo pipefail
+          if [ "$WANT" = without ]; then
+            d="$(dirname "$(command -v pwsh)")"; mv "$d" "$d.off"; hash -r
+            if command -v pwsh >/dev/null 2>&1; then echo "CASE pwsh-mode FAIL pwsh is still on PATH"; exit 1; fi
+          else
+            command -v pwsh >/dev/null || { echo "CASE pwsh-mode FAIL no pwsh on this runner"; exit 1; }
+          fi
+          echo "CASE pwsh-mode PASS $WANT"
+      - name: Base install of the published version
+        timeout-minutes: 20
+        env:
+          WK_FSU_PATCH: '0'
+        run: |
+          set -euo pipefail
+          npm i -g "wkappbot-code@$VER"
+          wkappbot-code install
+      - name: The installed reader refuses a wrong sum, ignores another version and takes p10 over p2
+        run: bash .github/scripts/code-patch-check.sh --rows "$RUNNER_TEMP/patch" "$VER"
+      - name: wkappbot-code doctor
+        run: |
+          set -uo pipefail
+          rc=0; wkappbot-code doctor 2>&1 | tee "$RUNNER_TEMP/doctor.log" || rc=$?
+          if grep -qE '^FAIL ' "$RUNNER_TEMP/doctor.log"; then rc=1; fi
+          echo "doctor rc=$rc"; exit "$rc"
+      - name: The installed hook allows ls, refuses git commit --no-verify and rm -rf ~
+        run: |
+          set -u
+          L="$HOME/.wk-harness/tools/wkharness-lite.sh"
+          [ -f "$L" ] || { echo "CASE hook FAIL no installed hook at $L"; exit 1; }
+          # only the JSON of a tool call is built and judged: none of these commands is run
+          call() { node -e 'console.log(JSON.stringify({session_id:process.argv[1],hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:process.argv[2]}}))' "$1" "$2" | bash "$L" pre; }
+          a=0; call cp-allow 'ls' || a=$?
+          r=0; call cp-refuse 'git commit --no-verify -m x' || r=$?
+          d=0; call cp-home 'rm -rf ~' || d=$?
+          echo "CASE hook-allows-ls rc=$a; CASE hook-refuses-no-verify rc=$r; CASE hook-refuses-home-delete rc=$d"
+          [ "$a" = 0 ] && [ "$r" = 2 ] && [ "$d" = 2 ]
+      - name: Uninstall restores what was there before
+        run: node scripts/qa/wkappbot-code-e2e.mjs --uninstall "$RUNNER_TEMP/before.txt"
+
+  publish:
+    name: upload the patch
+    needs: [build, gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ASSET: ${{ needs.build.outputs.asset }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: code-patch
+          path: dist
+      - name: The patch first (never overwritten), SHA256SUMS last
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS --ignore-missing)
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" >/dev/null 2>err.txt; then
+            grep -q 'HTTP 404' err.txt || { cat err.txt; exit 1; }
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "wkappbot-code patches" --notes "Code patches for published wkappbot-code versions. Not a software release."
+          fi
+          gh release upload "$TAG" "dist/$ASSET" -R "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" dist/SHA256SUMS -R "$GITHUB_REPOSITORY" --clobber
