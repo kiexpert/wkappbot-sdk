@@ -1,0 +1,52 @@
+{
+  "id": "appbot-android-dictation-representative-qualification",
+  "app": "wkappbot-sdk",
+  "title": "AppBot Dictation: Representative qualification and coverage",
+  "title_ko": "표준·대표·수집 후보 선별 담당",
+  "desc": "Select standard-linked representatives before durable managed active storage. Own coverage geometry, ambiguity, qualification and no-regression guard, not recognition claims.",
+  "steps": [
+    "RESPONSIBILITY CHECKPOINT: independently own this lane, not the entire dictation engine. The umbrella appbot-android-dictation governs consent and acceptance; use its index for routing. Read the current experiments/whisper-domain/RESEARCH_PLAN.md and RESEARCH_JOURNAL.md; record exact source/fixture revisions, baseline, hypothesis, held-out split, metrics and cost before running. Parallel lanes continue independently.",
+    "STATUS AND LINEAGE: immutable canonical standard (표준), qualified representative (대표), collected candidate (수집), ambiguous (모호), excluded (제외). Keep canonical ID, code/schema/extractor version, verified source recipe/chunk and content hashes, provenance, observation/coverage counts, verification count, normalized distances and calibrated confidence or NULL. Never infer confidence from coverage, size or duplicate counts. Unverified observations and historical verified refs are separate; preserve historical provenance. Never automatically promote a new standard.",
+    "QUALIFY BEFORE SAVE: validate exact code/feature shape and deterministic hashes; merge exact feature duplicates as observation metadata, cross-label collisions into ambiguous candidate labels (not claimed homophones). Freeze train/dev/final by source/recipe/voice to prevent exact PCM and correlated-source leakage. Define per-label radius on development, deterministic max-uncovered regional coverage, distance metric and tie-break; no forced quota. Select only quality-passing representatives for managed active DB before durable blob insertion; keep bounded unverified candidate counts/lineage in research archive, redundant/excluded entries aggregate, no private audio. Never delete historical verified references on a failed experiment; no active import until separate admission and release gates.",
+    "NEGATIVE RESULT (machine-whisper only): 1,058 archived refs /49 labels; fresh disjoint 114 dev and 114 final (98 known+16 OOV), 15 policies. Full strict top1 79/98, top5 98/98, 22 correct accepted and zero wrong/OOV. Radius0.8×median, cap6 retained117/1058 (88.9% smaller), nominal100% archived regional coverage yet strict73/98 and zero correct accepted; radius1.0 retained98/1058 with nominal100% coverage but four wrong accepts. No policy passed predeclared dev guard. Do not prune/promote based on archived coverage.",
+    "CURRENT CANDIDATE (not qualification): official machine TTS pilot 100 same-text recipes, 100 distinct PCM/features; fixed80 train/20 dev, illustrative p90 radius0.140594, 19/20 dev covered, 16 greedy reps cover100 pilot observations. Not independent accuracy. Research distance combines normalized rank15 Hamming0.5, packed onset L1 0.3 and spectral6×8 L1 0.2. Revalidate independently; do not hardcode this metric/radius as approved. Next test uses spread canonical labels, held-out recipes/voices/rates/pitches and OOV/nonspeech: known top1 noninferiority at most one loss, top5/radius at most two, correct accepted nonzero and at most one loss, zero wrong/OOV accepted, adequate nonleak count. All review-only until measured pass; machine evidence never substitutes human holdout.",
+    "SECOND NEGATIVE CHECK (machine-only same-text): dev-only radii selected 15/26/49/75 reps at factors1/.75/.5/.25, all19/20 dev covered. Local repeated same-text archive100→16 representatives nominal100/100, but independent known correct-within-radius baseline12/16→7/16 then12/16→8/16 after dev freeze; OOV false3→2 in each case. Both FAIL noninferiority and zero OOV gate. Keep provisional archive only; no promotion or active import.",
+    "RELEASE HANDOFF: pass exact corpus and independently frozen threshold, verify candidate DB schema/parent lineage/active import policy, then hand to dictionary-quality and signed-app lanes. Do not count planned slots, duplicate PCM, catalog counts or selected representatives as trained accuracy. Full million run requires its own approved staged resource/evidence gate.",
+    "SOURCE ANCHORS (audited public main 5abfd369): experiments/pronunciation-million-reference/README.md; experiments/pronunciation-million-reference/catalog.py; experiments/rank15-candidate-review/README.md. Pending experiment sources must be pinned when reviewed; this skill does not imply they are merged.",
+    "RELATED REQUIREMENTS: this lane is a foundational technical reference; no cross-track prerequisite. The umbrella is the index and governing acceptance reference, not a recursive skill requirement. RECORD AND RESUME: append the measured result, denominator, environment, failing cases, artifact SHA, source/PR/build status, decision, next smallest test and remaining blocker to the versioned research journal. Keep NOT_RUN/BLOCKED/PARTIAL/MEASURED, source-only/emulator/signed app/authorized device distinct. Never treat a green CI or installed build as accuracy proof. Advance this skill version only for a reproducible contract/evidence change; do not publish private audio, transcript, identity, credentials or private links."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-representative-qualification",
+      "expect": "RESPONSIBILITY CHECKPOINT",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-representative-qualification",
+      "expect": "RECORD AND RESUME",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-representative-qualification",
+      "expect": "SOURCE ANCHORS",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "android",
+    "appbot",
+    "dictation",
+    "responsibility-track",
+    "research-journal",
+    "representative",
+    "coverage",
+    "qualification"
+  ],
+  "source_refs": null,
+  "regression_script": null,
+  "author": "dot",
+  "created": "2026-12-26T08:47:52.039870Z",
+  "updated": "2026-12-26T08:47:52.039870Z",
+  "version": "1.0"
+}
