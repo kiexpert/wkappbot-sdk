@@ -31,10 +31,10 @@ Bump minor version by editing `<WKAppBotBaseVersion>` — no tags needed.
 
 ```powershell
 # Smoke test
-node scripts/smoke-help.mjs
+pwsh -File scripts/smoke-help.ps1
 
 # Extended smoke (full 188 tests)
-node scripts/smoke-help.mjs -Extended
+pwsh -File scripts/smoke-help.ps1 -Extended
 
 # Format check
 dotnet format csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --verify-no-changes

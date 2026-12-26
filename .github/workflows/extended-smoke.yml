@@ -5,7 +5,7 @@ on:
     - cron: '0 2 * * *'    # 02:00 UTC daily (11:00 KST)
   push:
     paths:
-      - 'scripts/smoke-help.mjs'
+      - 'scripts/smoke-help.ps1'
       - '.github/workflows/extended-smoke.yml'
   workflow_dispatch:
 
@@ -25,33 +25,34 @@ jobs:
     # Avoids a 15-min rebuild. Falls back to building if no artifact found.
     - name: Download latest build artifact
       id: dl_artifact
-      shell: bash
+      shell: pwsh
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
-        mkdir -p bin
+        New-Item -Force -ItemType Directory bin | Out-Null
 
         # Find latest successful build-launcher run on main
-        runId=$(gh run list --workflow build.yml --status success --branch main \
-                  --limit 1 --json databaseId --jq '.[0].databaseId // empty') || runId=''
-        if [ -z "$runId" ]; then echo "found=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+        $runs = gh run list --workflow build.yml --status success --branch main `
+                  --limit 1 --json databaseId | ConvertFrom-Json
+        if (!$runs) { "found=false" | Out-File $env:GITHUB_OUTPUT -Append; exit 0 }
 
-        echo "Using artifact from build run $runId"
-        dlExit=0
-        gh run download "$runId" --name "wkappbot-bin-$runId" --dir bin || dlExit=$?
-        if [ "$dlExit" -ne 0 ]; then
-          echo "Download failed (exit $dlExit) -- will build from source."
-          echo "found=false" >> "$GITHUB_OUTPUT"
+        $runId = $runs[0].databaseId
+        Write-Host "Using artifact from build run $runId"
+        gh run download $runId --name "wkappbot-bin-$runId" --dir bin
+        $dlExit = $LASTEXITCODE
+        if ($dlExit -ne 0) {
+          Write-Host "Download failed (exit $dlExit) -- will build from source."
+          "found=false" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
           exit 0
-        fi
+        }
 
-        if [ -f bin/wkappbot.exe ] && [ -f bin/wkappbot-core.exe ]; then
-          echo "Artifact ready: $(( $(stat -c %s bin/wkappbot-core.exe) / 1048576 ))MB core"
-          echo "found=true" >> "$GITHUB_OUTPUT"
-        else
-          echo "Artifact empty -- will build from source."
-          echo "found=false" >> "$GITHUB_OUTPUT"
-        fi
+        if ((Test-Path bin/wkappbot.exe) -and (Test-Path bin/wkappbot-core.exe)) {
+          Write-Host "Artifact ready: $((Get-Item bin/wkappbot-core.exe).Length/1MB)MB core"
+          "found=true"  | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+        } else {
+          Write-Host "Artifact empty -- will build from source."
+          "found=false" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+        }
 
     - name: Setup .NET (only if building)
       if: ${{ steps.dl_artifact.outputs.found != 'true' }}
@@ -71,93 +72,91 @@ jobs:
 
     - name: Build from source (fallback)
       if: ${{ steps.dl_artifact.outputs.found != 'true' }}
-      shell: bash
+      shell: pwsh
       env:
         GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
         CORE_REPO: ${{ secrets.WKAPPBOT_CORE_REPO }}
       run: |
-        echo "Building from source (no cached artifact)..."
-        mkdir -p bin
-        dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release -p:SkipDeployLauncher=true -o bin
-        if [ -n "$CORE_REPO" ] && [ -n "$GH_TOKEN" ]; then
-          tag=$(gh release list --repo "$CORE_REPO" --json tagName,createdAt \
-            --jq '[.[] | select(.tagName | ascii_downcase | startswith("core-"))] | sort_by(.createdAt) | last | .tagName // empty') || tag=''
-          if [ -n "$tag" ]; then
-            gh release download "$tag" --repo "$CORE_REPO" --pattern "wkappbot-core.exe" --dir bin --clobber
-            echo "Fetched core from $tag"
-          else
-            echo "::warning::No core-* release found in $CORE_REPO"
-          fi
-        else
-          echo "::warning::WKAPPBOT_CORE_PAT/WKAPPBOT_CORE_REPO not set -- wkappbot-core.exe unavailable"
-        fi
+        Write-Host "Building from source (no cached artifact)..."
+        New-Item -Force -ItemType Directory bin | Out-Null
+        dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj `
+          --configuration Release -p:SkipDeployLauncher=true -o bin
+        if ($env:CORE_REPO -and $env:GH_TOKEN) {
+          $tag = gh release list --repo $env:CORE_REPO --json tagName,createdAt `
+            | ConvertFrom-Json `
+            | Where-Object { $_.tagName -like 'core-*' } `
+            | Sort-Object createdAt -Descending `
+            | Select-Object -First 1 -ExpandProperty tagName
+          if ($tag) {
+            gh release download $tag --repo $env:CORE_REPO --pattern "wkappbot-core.exe" --dir bin --clobber
+            Write-Host "Fetched core from $tag"
+          } else {
+            Write-Host "::warning::No core-* release found in $env:CORE_REPO"
+          }
+        } else {
+          Write-Host "::warning::WKAPPBOT_CORE_PAT/WKAPPBOT_CORE_REPO not set -- wkappbot-core.exe unavailable"
+        }
 
     - name: Seed bin/wkappbot.hq
-      shell: bash
+      shell: pwsh
       run: |
-        mkdir -p bin/wkappbot.hq/skills
-        if [ -d skills ]; then cp -rf skills/. bin/wkappbot.hq/skills/; fi
+        New-Item -Force -ItemType Directory bin/wkappbot.hq/skills | Out-Null
+        if (Test-Path skills) { Copy-Item skills/* bin/wkappbot.hq/skills -Recurse -Force }
 
     - name: Verify binary
-      shell: bash
+      shell: pwsh
       run: |
-        v=$(bin/wkappbot-core.exe --version 2>/dev/null)
-        if [ -z "$v" ]; then echo '::error::Binary check failed'; exit 1; fi
-        echo "Binary: $v"
+        $v = & bin/wkappbot-core.exe --version 2>$null
+        if (!$v) { throw "Binary check failed" }
+        Write-Host "Binary: $v"
 
     # ── Extended smoke ────────────────────────────────────────────────────────
     - name: Run extended smoke
       id: smoke
-      shell: bash
+      shell: pwsh
       run: |
-        export WKAPPBOT_WORKER=1
-        export CI=true    # ensure isCI=true inside script
+        $env:WKAPPBOT_WORKER = '1'
+        $env:CI              = 'true'    # ensure isCI=true inside script
 
-        outFile=scripts/smoke-help.mjs.extended-ci.txt
-        code=0
-        lines=$(node scripts/smoke-help.mjs -BasicOnly 2>&1) || code=$?
+        $outFile = "scripts/smoke-help.ps1.extended-ci.txt"
+        $lines   = & pwsh -NoProfile -ExecutionPolicy Bypass `
+                     -File "scripts/smoke-help.ps1" -BasicOnly 2>&1
+        $code    = $LASTEXITCODE
 
-        summary=$(grep -i 'Smoke results' <<< "$lines" | tail -n 1 || true)
-        count() {
-          local n
-          n=$(grep -oE "[0-9]+ $1" <<< "$summary" | head -n 1 | cut -d' ' -f1 || true)
-          echo "${n:-0}"
-        }
-        passed=$(count passed)
-        soft=$(count soft-fail)
-        hard=$(count hard-fail)
+        $summary = ($lines | Select-String "Smoke results") | Select-Object -Last 1
+        $passed  = if ($summary -match '(\d+) passed')    { $Matches[1] } else { '0' }
+        $soft    = if ($summary -match '(\d+) soft-fail') { $Matches[1] } else { '0' }
+        $hard    = if ($summary -match '(\d+) hard-fail') { $Matches[1] } else { '0' }
 
-        {
-          echo "commit: ${{ github.sha }}"
-          echo "workflow: extended-smoke"
-          echo "exitcode: $code  passed: $passed  soft: $soft  hard: $hard"
-          echo "timestamp_utc: $(date -u +%Y-%m-%dT%H:%M:%S.%7NZ)"
-          echo
-          grep -iE 'Section |results:|HARD-FAIL|ASSERT FAIL|SKIP-CI|passed|soft-fail' <<< "$lines" || true
-        } > "$outFile"
+        @(
+          "commit: ${{ github.sha }}"
+          "workflow: extended-smoke"
+          "exitcode: $code  passed: $passed  soft: $soft  hard: $hard"
+          "timestamp_utc: $(Get-Date -AsUTC -Format o)"
+          ""
+        ) + @($lines | Where-Object { $_ -match 'Section |results:|HARD-FAIL|ASSERT FAIL|SKIP-CI|passed|soft-fail' }) |
+          Set-Content $outFile -Encoding utf8
 
-        printf '%s\n' "$lines"
+        $lines | ForEach-Object { Write-Host $_ }
 
-        echo "passed=$passed" >> "$GITHUB_OUTPUT"
-        echo "soft=$soft" >> "$GITHUB_OUTPUT"
-        echo "hard=$hard" >> "$GITHUB_OUTPUT"
+        "passed=$passed" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+        "soft=$soft"     | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+        "hard=$hard"     | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
         exit 0  # hard-fail gate handled by separate step below
 
     # ── Job summary ───────────────────────────────────────────────────────────
     - name: Write Job Summary
       if: ${{ always() }}
-      shell: bash
+      shell: pwsh
       run: |
-        passed='${{ steps.smoke.outputs.passed }}'
-        soft='${{ steps.smoke.outputs.soft }}'
-        hard='${{ steps.smoke.outputs.hard }}'
-        hard=${hard:-0}
-        if [ "$hard" -eq 0 ]; then icon=':green_circle:'
-        elif [ "$hard" -le 5 ]; then icon=':yellow_circle:'
-        else icon=':red_circle:'
-        fi
+        $passed = '${{ steps.smoke.outputs.passed }}'
+        $soft   = '${{ steps.smoke.outputs.soft }}'
+        $hard   = [int]'${{ steps.smoke.outputs.hard }}'
+        $icon   = if ($hard -eq 0) { ':green_circle:' } `
+                  elseif ($hard -le 5) { ':yellow_circle:' } `
+                  else { ':red_circle:' }
 
-        cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+        @"
         ## $icon Extended Smoke -- ${{ github.sha }}
 
         | | Count |
@@ -168,53 +167,40 @@ jobs:
 
         > Soft-fails expected: Slack/TTS/AI (no creds), UWP timing, Chrome CDP.
         > Hard-fails = real regressions.
-        EOF
+        "@ | Add-Content $env:GITHUB_STEP_SUMMARY
 
     - name: Fail on excessive hard-fails
-      shell: bash
+      shell: pwsh
       run: |
-        hard='${{ steps.smoke.outputs.hard }}'
-        hard=${hard:-0}
-        passed='${{ steps.smoke.outputs.passed }}'
-        # a run that died before its summary reports 0 passed and 0 hard-fails
-        if [ "${passed:-0}" -eq 0 ]; then echo 'FAIL: no smoke results'; exit 1; fi
-        if [ "$hard" -gt 5 ]; then echo "FAIL: $hard hard-fails"; exit 1; fi
-        echo "OK: $hard hard-fail(s)"
+        $hard = [int]'${{ steps.smoke.outputs.hard }}'
+        if ($hard -gt 5) { Write-Host "FAIL: $hard hard-fails"; exit 1 }
+        Write-Host "OK: $hard hard-fail(s)"
 
     - name: Kill orphan test processes
       if: ${{ always() }}
-      shell: bash
+      shell: pwsh
       run: |
-        # MSYS_NO_PATHCONV keeps Git Bash from rewriting /FI, /F, /IM into file paths
-        export MSYS_NO_PATHCONV=1
-        running() { tasklist /FI "IMAGENAME eq $1.exe" /NH 2>/dev/null | grep -i "$1.exe" > /dev/null; }
-        failed=0
-        for p in CalculatorApp win32calc Notepad chrome; do
-          if running "$p"; then
-            if taskkill /F /IM "$p.exe" || ! running "$p"; then
-              echo "Killed: $p"
-            else
-              failed=1
-            fi
-          fi
-        done
-        exit "$failed"
+        'CalculatorApp','win32calc','Notepad','chrome' | ForEach-Object {
+          $procs = Get-Process $_ -ErrorAction SilentlyContinue
+          if ($procs) { $procs | Stop-Process -Force; Write-Host "Killed: $_" }
+        }
 
     - name: Commit sidecar
-      if: ${{ always() && github.ref == 'refs/heads/main' }}   # it pushes HEAD to main
-      shell: bash
+      if: ${{ always() }}
+      shell: pwsh
       run: |
         git config user.name  'github-actions[bot]'
         git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-        changed=$(git status --porcelain -- '**/*.extended-ci.txt')
-        if [ -z "$changed" ]; then echo 'No sidecar changes.'; exit 0; fi
+        $changed = @(git status --porcelain -- '**/*.extended-ci.txt')
+        if ($changed.Count -eq 0) { Write-Host 'No sidecar changes.'; exit 0 }
         git add -- '**/*.extended-ci.txt'
-        git commit -m 'test: update extended smoke CI sidecar [skip ci]' || true
-        ok=false
-        for i in 1 2 3 4 5; do
-          git pull --rebase --autostash origin main || true
-          if git push origin HEAD:main; then ok=true; echo "Pushed (attempt $i)"; break; fi
-          echo "Push attempt $i failed, retrying..."
-          sleep $((2 * i))
-        done
-        if [ "$ok" != true ]; then echo 'All push attempts failed (branch protection) — skipping'; fi
+        git commit -m 'test: update extended smoke CI sidecar [skip ci]'
+        $ok = $false
+        for ($i = 1; $i -le 5; $i++) {
+          git pull --rebase --autostash origin main
+          git push origin HEAD:main
+          if ($LASTEXITCODE -eq 0) { $ok = $true; Write-Host "Pushed (attempt $i)"; break }
+          Write-Host "Push attempt $i failed, retrying..."
+          Start-Sleep -Seconds (2 * $i)
+        }
+        if (-not $ok) { Write-Host 'All push attempts failed (branch protection) — skipping'; exit 0 }

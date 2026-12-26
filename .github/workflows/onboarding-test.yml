@@ -13,23 +13,21 @@ jobs:
     runs-on: windows-latest
     steps:
     - name: Download latest wkappbot release
-      shell: bash
+      shell: pwsh
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
-        asset=$(gh release view --repo kiexpert/wkappbot-sdk --json assets \
-          --jq '[.assets[] | select(.name | ascii_downcase | endswith(".zip"))][0] // empty | .name + "\t" + .url')
-        if [[ -z "$asset" ]]; then
-          echo 'No zip asset found in latest release.' >&2
-          exit 1
-        fi
-        IFS=$'\t' read -r name url <<<"$asset"
-        echo "Downloading: $name"
-        curl -fsSL -o release.zip "$url"
-        python -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" release.zip release
+        $asset = gh release view --repo kiexpert/wkappbot-sdk --json assets `
+          | ConvertFrom-Json `
+          | Select-Object -ExpandProperty assets `
+          | Where-Object { $_.name -like '*.zip' } `
+          | Select-Object -First 1
+        if (-not $asset) { throw 'No zip asset found in latest release.' }
+        Write-Host "Downloading: $($asset.name)"
+        Invoke-WebRequest -Uri $asset.url -OutFile release.zip
+        Expand-Archive release.zip -DestinationPath release -Force
 
     - name: Run wkappbot help
-      # Stays in PowerShell on purpose: proves a downloaded wkappbot.exe starts from it for users who have it.
       shell: pwsh
       id: help
       run: |
