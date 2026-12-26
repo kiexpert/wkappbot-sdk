@@ -1,0 +1,76 @@
+{
+  "schema": "public-word-review-v1",
+  "asset_sha256": "42538c98fe7e70a29bdaee5b7f403b8f3913ee81d551b07f341e97ba64322923",
+  "asset_bytes": 7159808,
+  "labels": 49,
+  "references": 1352,
+  "approved_trend16_view_refs": 96,
+  "normalizer_rows": 690,
+  "source_counts": {
+    "label_slices": {
+      "coda21": 21,
+      "liaison12": 12,
+      "trend16": 16
+    },
+    "reference_sources": {
+      "base": 588,
+      "grouped": 368,
+      "targeted": 396
+    },
+    "reference_slices": {
+      "coda21": 680,
+      "liaison12": 480,
+      "trend16": 192
+    },
+    "feature_objects": {
+      "band-onset-pooled24x8-source-e78b33fd": 1256,
+      "rank15-original-source-a970dc7e": 1257,
+      "spectral-landmark-324-f64-v1": 1257
+    }
+  },
+  "slices": {
+    "trend16": "controlled 32/32 strict on two independent synthetic holdouts, review only",
+    "coda21": "unfinished transformed candidates",
+    "liaison12": "unfinished transformed candidates"
+  },
+  "encoding_versions": [
+    "rank15-original-source-a970dc7e",
+    "band-onset-pooled24x8-source-e78b33fd",
+    "spectral-landmark-324-f64-v1"
+  ],
+  "source_public_document_sha256": "1c891933e06dd810dd31d05163be93bad0d1ff48922d1c123fe56ef52eb0cf7c",
+  "source_checkpoints": {
+    "base": "9fe03e9b27f1f246fbfc37f6523001edc4927b9d833b387533323c9ab27452c7",
+    "targeted": "8c6289507c412a7c95b54075d67a0afd79a7ed8ed1dbc4e0536fa3d96f6f2a3a",
+    "grouped": "1733ee8206a8d7ec66d3e8b21f5f2de7b7249fe1d48aa7efdc3eebd43c8da590"
+  },
+  "source_reports": {
+    "base": "4f77f565d160c8445bfa2d02e7038b356f93e2b9c5e6f5e3557b2ba1421c6f79",
+    "targeted": "52c04a7bc6c1b475ec6ef07f9c2311131c20b91fec61d399af30e51ac4d33f76",
+    "grouped": "577668e6118f665e3c024bb1e79a7a48c01287b108e9ee9e98eaa3331e5cf9cc"
+  },
+  "holdout_verification_report_separate": "f5df95a6f4841857297b3b775aa1dec4fca32cda6d1862ffe5ff9bb0c6adaa5a",
+  "auto_accept": 0,
+  "holdout_rows": 0,
+  "raw_audio_rows": 0,
+  "canonical_user_data_rows": 0,
+  "default_recognition_changed": false,
+  "scope": "one versioned public synthetic word review SQLite; exact version-specific feature dedup; all provenance links retained; rank/rise/spectral separate; no canonical replacement",
+  "lossless_transport_variants": {
+    "gzip": {
+      "file": "public-word-review-v1.sqlite.gz",
+      "bytes": 3463680,
+      "sha256": "1d3f1e8b725f6e878dc8cff69e61c08d6552e847c6b06406d6dfe05131d96d37",
+      "decompress_sha256": "42538c98fe7e70a29bdaee5b7f403b8f3913ee81d551b07f341e97ba64322923"
+    },
+    "xz": {
+      "file": "public-word-review-v1.sqlite.xz",
+      "bytes": 3014376,
+      "sha256": "89310d96426c7df091aff5b5f8b38337a0fafbba3547ecdbcb0207b1fa99ce5d",
+      "decompress_sha256": "42538c98fe7e70a29bdaee5b7f403b8f3913ee81d551b07f341e97ba64322923"
+    }
+  },
+  "runtime_asset_expected_path": "assets/dictation-candidates/public-word-review-v1.sqlite",
+  "runtime_provider_registration": false,
+  "runtime_asset_transport": "AAPT2 inflates .gz source and strips suffix; APK stores exact raw SQLite content"
+}

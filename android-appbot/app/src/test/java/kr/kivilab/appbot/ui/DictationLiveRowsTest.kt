@@ -181,4 +181,38 @@ class DictationFollowPolicyTest {
         assertFalse(DictationFollowPolicy.nearTail(true, 18, 900, 20, 500, 96))
     }
 
+    @Test fun genuineUnknownHintGetsStableAliasNotNoiseOrEveryEndpoint() {
+        val aliases = DictationLiveRows.UnknownAliases()
+        val active = DictationLiveRows.SourceState.ACTIVE
+        val empty = LocalCaptionPreview.View("", "")
+        val primary = DictationLiveRows.Row(null, LocalCaptionPreview.View("첫 문장", ""), sourceState=active)
+        fun labels(rows: List<DictationLiveRows.Row>) = rows.map { it.displaySpeakerLabel() }
+        assertEquals(listOf("언논 1"),labels(aliases.project(DictationLiveRows.Snapshot(listOf(primary),null))))
+        val candidate = DictationLiveRows.Row(null, empty, DictationLiveProgress.collecting(5,"▁"),
+            active, trackId="candidate-track", speakerCandidate=true)
+        val noise = DictationLiveRows.Row(null, empty, DictationLiveProgress.unclassified("▂"),
+            active, trackId="noise-track")
+        // Genuine hint produces another line; generic unclassified noise is not a
+        // physical speaker and must not overwrite the primary/confirmed candidate.
+        val snapshot = DictationLiveRows.Snapshot(listOf(primary,candidate,noise),null)
+        val shown = aliases.project(snapshot)
+        assertEquals(listOf("언논 1","언논 2"),labels(shown))
+        assertEquals(2,shown.map { it.key }.distinct().size)
+        assertEquals("첫 문장",shown.first().view.stable)
+        assertEquals(candidate.key,snapshot.unassignedTail()?.hostKey)
+        assertEquals(listOf("언논 1"),labels(aliases.project(snapshot.copy(rows=listOf(primary,noise)))))
+        assertEquals(primary.key,snapshot.copy(rows=listOf(primary,noise)).unassignedTail()?.hostKey)
+        assertEquals(listOf("언논 1","언논 2"),labels(aliases.project(snapshot.copy(rows=listOf(primary,candidate,noise.copy(progress=null))))))
+        val gap = candidate.copy(progress=null)
+        assertEquals(listOf("언논 1","언논 2"),labels(aliases.project(snapshot.copy(rows=listOf(primary,gap)))))
+        val moved = candidate.copy(provisionalStreamId="actual-hint-source",progress=null)
+        assertEquals(listOf("언논 1","언논 2"),labels(aliases.project(snapshot.copy(rows=listOf(primary,candidate,moved)))))
+        val confirmed = moved.copy(streamId="confirmed-source")
+        assertEquals(listOf("언논 1","언논 2"),labels(aliases.project(snapshot.copy(rows=listOf(primary,moved,confirmed)))))
+        // Endpoint is a new utterance on the same route, not a new person.
+        assertEquals(listOf("언논 1"),labels(aliases.project(DictationLiveRows.Snapshot(emptyList(),null,captureActive=true))))
+        assertEquals(listOf("언논 1"),labels(aliases.project(DictationLiveRows.Snapshot(listOf(primary.copy(view=LocalCaptionPreview.View("다음 문장",""))),null))))
+        assertTrue(aliases.project(null).isEmpty())
+        assertEquals(listOf("언논 1"),labels(aliases.project(DictationLiveRows.Snapshot(listOf(candidate),null))))
+    }
 }

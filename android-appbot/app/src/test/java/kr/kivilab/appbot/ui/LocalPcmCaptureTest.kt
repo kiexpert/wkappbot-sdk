@@ -6,6 +6,7 @@ import org.junit.Test
 class LocalPcmCaptureTest {
     private class Fake : LocalPcmCapture.Source {
         var device: Int? = 1
+        var deviceProbe: () -> Int? = { device }
         var duringRead: () -> Unit = {}
         var reads = 0
         var releases = 0
@@ -17,7 +18,7 @@ class LocalPcmCaptureTest {
             duringRead()
             return 1
         }
-        override fun activeDeviceId() = device
+        override fun activeDeviceId() = deviceProbe()
         override fun close() { releases++ }
     }
     private val results = OfflineDictationResults(sink = { _, _, _, _, _ ->
@@ -43,6 +44,60 @@ class LocalPcmCaptureTest {
         assertEquals(LocalPcmCapture.Tick.FRAME, pump.tick())
         assertNotSame(routes[0], routes[1])
         assertFalse(results.partial(old, 0, "옛 음성", true))
+    }
+
+    @Test fun monoMissingPrimaryAdmitsOnlyCorroboratedSameSessionInput() {
+        data class Recording(val session: Int = 7, val muted: Boolean = false)
+        var config = Recording()
+        var configured: StereoCaptureContract.InputDevice? = StereoCaptureContract.InputDevice(11, true)
+        var primary: StereoCaptureContract.InputDevice? = null
+        var changeDuringProbe = false
+        var queried = 0
+        source.device = null // Baseline: primary-only mono route discards the read.
+        capture().use { pump ->
+            assertEquals(LocalPcmCapture.Tick.WAIT, pump.tick())
+            assertTrue(routes.isEmpty())
+            assertTrue(source.lent!!.all { it == 0.toShort() })
+
+            // Exact route corroboration used by AndroidDictationPcmSource,
+            // exercised through the production LocalPcmCapture admission path.
+            source.deviceProbe = {
+                val result = StereoCaptureContract.corroborateDevice(
+                    config, { 7 }, { true }, { it.session }, { it.muted },
+                    { if (changeDuringProbe && queried++ > 0) StereoCaptureContract.InputDevice(12, true) else primary },
+                    { configured }, { config },
+                )
+                (result as? StereoCaptureContract.DeviceProbe.Ready)?.id
+            }
+            assertEquals(LocalPcmCapture.Tick.FRAME, pump.tick())
+            assertEquals(1, routes.size)
+            val old = routes.single()
+
+            configured = null
+            assertEquals(LocalPcmCapture.Tick.WAIT, pump.tick())
+            assertFalse(old.isAuthorized())
+            configured = StereoCaptureContract.InputDevice(11, false)
+            assertEquals(LocalPcmCapture.Tick.WAIT, pump.tick())
+            configured = StereoCaptureContract.InputDevice(11, true)
+            config = Recording(session = 8)
+            assertEquals(LocalPcmCapture.Tick.WAIT, pump.tick())
+            config = Recording(muted = true)
+            assertEquals(LocalPcmCapture.Tick.WAIT, pump.tick())
+            config = Recording()
+            changeDuringProbe = true
+            queried = 0
+            // First probe sees null primary then conflicting primary; later
+            // lookup may see that new primary but the crossing read is dropped.
+            assertEquals(LocalPcmCapture.Tick.WAIT, pump.tick())
+            assertEquals(1, routes.size)
+            assertTrue(source.lent!!.all { it == 0.toShort() })
+
+            changeDuringProbe = false
+            primary = StereoCaptureContract.InputDevice(11, true)
+            assertEquals(LocalPcmCapture.Tick.FRAME, pump.tick())
+            assertEquals(2, routes.size)
+            assertNotSame(old, routes.last())
+        }
     }
 
     @Test fun muteOrDeviceChangeDuringReadDropsFrame() {

@@ -71,10 +71,12 @@ internal fun DebugDictationTimedReplayFixture() {
         Column(Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }) {
             Text("합성 원음 디코더 후보 자동 재생 QA")
             Text("실시간 수음·화자분리 아님")
-            for (row in DictationLiveRows.Snapshot(observations, null).renderRows()) key(row.key) {
+            val snapshot = DictationLiveRows.Snapshot(observations, null)
+            for (row in snapshot.presentationRows()) key(row.key) {
                 val suffix = row.displayStreamId ?: "unassigned"
                 Box(Modifier.fillMaxWidth().testTag("fixture_multi_row_$suffix")) {
-                    DictationLiveSourceRow(row, MaterialTheme.typography.bodyMedium)
+                    DictationLiveSourceRow(row, MaterialTheme.typography.bodyMedium,
+                        unassignedTail = snapshot.unassignedTail()?.takeIf { it.hostKey == row.key }?.progress)
                 }
             }
         }

@@ -24,7 +24,7 @@ import kr.kivilab.appbot.R
 import kr.kivilab.appbot.BuildConfig
 
 @Composable
-internal fun HomeDictationCard(visible: Boolean, draft: AiNotificationDraft, onOpen: () -> Unit) {
+internal fun HomeDictationCardFrame(title: String, subtitle: String?, content: @Composable () -> Unit) {
     Card(
         Modifier.fillMaxWidth().testTag("home_dictation_card"),
         colors = CardDefaults.cardColors(
@@ -32,16 +32,23 @@ internal fun HomeDictationCard(visible: Boolean, draft: AiNotificationDraft, onO
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ),
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(stringResource(R.string.dictation_home_title), style = MaterialTheme.typography.titleLarge)
-            val subtitle = if (BuildConfig.OFFLINE_DICTATION) "동의 후 모델을 자동으로 준비하고 앱을 열면 시작해요"
-                else stringResource(R.string.dictation_home_archive_only)
-            Text(subtitle, style = MaterialTheme.typography.labelMedium)
-            DictationCanaryControls(compact = true, timelineStatus = visible)
-            if (visible) PrivateDictationTimeline(draft, Modifier.fillMaxWidth(), compact = true) {}
-            TextButton(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp).testTag("home_dictation_open")) {
-                Text(stringResource(R.string.dictation_home_open), color = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+            content()
+        }
+    }
+}
+
+@Composable
+internal fun HomeDictationCard(visible: Boolean, draft: AiNotificationDraft, onOpen: () -> Unit) {
+    val subtitle = if (BuildConfig.OFFLINE_DICTATION) null
+        else stringResource(R.string.dictation_home_archive_only)
+    HomeDictationCardFrame(stringResource(R.string.dictation_home_title), subtitle) {
+        DictationCanaryControls(compact = true, timelineStatus = visible, showStop = true, showGuideState = true)
+        if (visible) PrivateDictationTimeline(draft, Modifier.fillMaxWidth(), compact = true) {}
+        TextButton(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp).testTag("home_dictation_open")) {
+            Text(stringResource(R.string.dictation_home_open), color = MaterialTheme.colorScheme.onPrimaryContainer)
         }
     }
 }
@@ -65,9 +72,9 @@ internal fun DictationRecordsScreen(visible: Boolean, draft: AiNotificationDraft
             // recycling when new dictation rows arrive and the timeline follows its tail.
             Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 8.dp, vertical = 4.dp)) {
                 DictationLocalGitControls()
-                PrivateDictationTimeline(draft, Modifier.weight(1f).fillMaxWidth(), followTranscript = true) {
-                    DictationCanaryControls(compact = true, timelineStatus = true)
-                }
+                // Keep capture-route/fallback status visible while archive rows scroll.
+                DictationCanaryControls(compact = true, timelineStatus = true)
+                PrivateDictationTimeline(draft, Modifier.weight(1f).fillMaxWidth(), followTranscript = true) {}
             }
         } else if (BuildConfig.OFFLINE_DICTATION) {
             // Stop is available under Home > Advanced > Offline dictation and the microphone notification.

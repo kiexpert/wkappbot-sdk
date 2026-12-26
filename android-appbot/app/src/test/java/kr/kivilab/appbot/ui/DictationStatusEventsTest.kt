@@ -67,4 +67,26 @@ class DictationStatusEventsTest {
         assertEquals(9, rows.count { it.isSentence })
         assertEquals(1, rows.count { !it.isSentence })
     }
+    @Test fun routineQueuePressureNeverCreatesTranscriptRowsButLossRemains() {
+        val status = DictationStatusEvents { 42L }
+        repeat(1000) {
+            status.backlog(DictationBacklogMonitor.Level.BEHIND)
+            status.backlog(DictationBacklogMonitor.Level.KEEPING_UP)
+        }
+        assertTrue(status.snapshot().isEmpty())
+        repeat(1000) { status.backlog(DictationBacklogMonitor.Level.LOST) }
+        assertEquals(1, status.snapshot().size)
+        assertTrue(status.snapshot().single().error)
+        status.backlog(DictationBacklogMonitor.Level.KEEPING_UP)
+        status.backlog(DictationBacklogMonitor.Level.BEHIND)
+        assertEquals(1, status.snapshot().size)
+    }
+
+    @Test fun technicalQueueLabelIsQuietAndLossPersistsAfterStop() {
+        assertEquals("처리 상태: 순차 처리 중", DictationQueuePresentation.label(DictationBacklogMonitor.Level.BEHIND,true))
+        assertEquals("처리 상태: 정상 범위", DictationQueuePresentation.label(DictationBacklogMonitor.Level.KEEPING_UP,true))
+        assertEquals(null, DictationQueuePresentation.label(DictationBacklogMonitor.Level.BEHIND,false))
+        assertEquals(null, DictationQueuePresentation.label(DictationBacklogMonitor.Level.KEEPING_UP,false))
+        assertEquals("처리 상태: 일부 입력 누락", DictationQueuePresentation.label(DictationBacklogMonitor.Level.LOST,false))
+    }
 }

@@ -55,6 +55,10 @@ class DebugDictationProgressFixtureActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         check(Build.HARDWARE in listOf("ranchu", "goldfish"))
         check(checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+        if (intent.getBooleanExtra("fixture_multi_follow", false)) {
+            setContent { MaterialTheme { DebugDictationFollowFixture() } }
+            return
+        }
         if (intent.getBooleanExtra("fixture_multi_replay", false)) {
             setContent { MaterialTheme { DebugDictationTimedReplayFixture() } }
             return
@@ -110,10 +114,10 @@ class DebugDictationProgressFixtureActivity : ComponentActivity() {
         val a = DictationLiveRows.Row("synthetic-a",
             if (step == 2) LocalCaptionPreview.View("", "첫째 테스트 " + "아주 긴 발언 ".repeat(12).trim()) else empty,
             if (step >= 3) null else DictationLiveProgress.collecting(5, if (step >= 1) "▁▂" else "▁"),
-            if (step == 4) DictationLiveRows.SourceState.ENDED else active)
+            if (step == 4) DictationLiveRows.SourceState.ENDED else active, unknownOrdinal = 1)
         val b = DictationLiveRows.Row("synthetic-b",
             if (step >= 2) empty else LocalCaptionPreview.View("", "둘째 테스트"),
-            DictationLiveProgress.collecting(5, "▃"), active)
+            DictationLiveProgress.collecting(5, "▃"), active, unknownOrdinal = 2)
         val unknown = DictationLiveRows.Row(null, empty, DictationLiveProgress.unclassified("▄"), active)
         val snapshot = DictationLiveRows.Snapshot(if (step >= 5) emptyList() else listOf(a,b,unknown),
             null, captureActive = step < 5)

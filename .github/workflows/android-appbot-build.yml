@@ -237,6 +237,12 @@ jobs:
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
           ANDROID_VERSION_CODE: ${{ github.run_number }}
         run: gradle assembleDebug --no-daemon
+      - name: Verify packaged experimental dictation review assets (debug)
+        working-directory: ${{ github.workspace }}
+        run: |
+          python3 experiments/pronunciation-rank15-bundle/verify_apk.py \
+            android-appbot/app/build/outputs/apk/debug/app-debug.apk \
+            android-appbot/app/src/main/assets/dictation-candidates
       - name: The APK carries the stamped core version, never 1.0.0
         working-directory: ${{ github.workspace }}
         run: |
@@ -740,11 +746,12 @@ jobs:
           disable-animations: true
           script: bash .github/workflows/scripts/android-dictation-local-git-proof.sh
       - name: Upload synthetic simultaneous live-speaker screenshots
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: dictation-multi-source-visual
           path: ${{ runner.temp }}/dictation-multi-source-visual/*.png
-          if-no-files-found: error
+          if-no-files-found: warn
 
   build-release-apk:
     name: Build signed release APK
@@ -863,6 +870,13 @@ jobs:
           python3 experiments/pronunciation-finals-projection/verify_apk.py \
             android-appbot/app/build/outputs/apk/release/app-release.apk \
             android-appbot/app/src/main/assets/dictation-finals-experimental/finals-public-experimental-compact-v1.zip
+
+      - name: Verify exact signed APK experimental dictation review assets
+        working-directory: ${{ github.workspace }}
+        run: |
+          python3 experiments/pronunciation-rank15-bundle/verify_apk.py \
+            android-appbot/app/build/outputs/apk/release/app-release.apk \
+            android-appbot/app/src/main/assets/dictation-candidates
 
       - name: The signed APK carries the built exec shell
         if: needs.fetch-cloudflared.outputs.wksh == 'true'

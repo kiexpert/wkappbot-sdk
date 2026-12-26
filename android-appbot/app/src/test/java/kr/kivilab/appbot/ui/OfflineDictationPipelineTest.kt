@@ -104,4 +104,53 @@ class OfflineDictationPipelineTest {
         assertEquals(0L, timing.snapshot().archive.totalAudioMs)
         assertNull(worker.currentPreview())
     }
+    @Test fun realEndpointSavesOnceThenObservedQuietSettlesWithoutRetryOrDuplicateSave() {
+        val entries = mutableListOf<String>()
+        val actualResults = OfflineDictationResults(sink = { _,_,_,text,eligible ->
+            assertFalse("ordinary local Bounded decode remains review-only",eligible); entries += text; OfflineDictationResults.Write.INSERTED
+        })
+        val gate = DictationCaptureLifecycle(actualResults)
+        var speech = false
+        var reads = true
+        var decoded = 0
+        var permitted = true
+        val detector = object : BoundedOfflineUtterance.Detector {
+            override fun speech(frame: ShortArray) = frame[0] != 0.toShort()
+            override fun reset() = Unit
+        }
+        val recognizer = BoundedOfflineUtterance(detector, decode = { _,_ ->
+            Observation.Endpoint("문장 ${++decoded}", CONFIRMED_CAPTION)
+        }, probe = null)
+        val graph = OfflineDictationPipeline(actualResults,gate,gate.start(true,true,true,true)!!,
+            object : LocalPcmCapture.Source {
+                override fun read(buffer: ShortArray): Int {
+                    buffer.fill(if(speech) 1200.toShort() else 0.toShort())
+                    return if(reads) 320 else 0
+                }
+                override fun activeDeviceId(): Int? = 9
+                override fun close() = Unit
+            }, { permitted },recognizer)
+        graph.use {
+            fun say() {
+                speech = true;repeat(8){ graph.advance() }
+                speech = false;repeat(32){ graph.advance() }
+            }
+            say()
+            assertEquals(listOf("문장 1"),entries)
+            assertNotNull(graph.waitingRouteForPresentation())
+            reads=false;repeat(200){ graph.advance() };reads=true
+            assertNotNull("missing samples do not establish quiet",graph.waitingRouteForPresentation())
+            repeat(124){ graph.advance() }
+            assertNotNull(graph.waitingRouteForPresentation())
+            graph.advance()
+            assertNull(graph.waitingRouteForPresentation())
+            assertEquals(listOf("문장 1"),entries)
+            say()
+            assertEquals(listOf("문장 1","문장 2"),entries)
+            assertNotNull(graph.waitingRouteForPresentation())
+            permitted = false;graph.advance()
+            assertNull(graph.waitingRouteForPresentation())
+            assertEquals(2,entries.size)
+        }
+    }
 }

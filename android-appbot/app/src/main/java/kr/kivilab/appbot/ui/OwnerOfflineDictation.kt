@@ -28,6 +28,7 @@ internal class OwnerOfflineDictation private constructor() {
     private data class SourcePreview(val route: OfflineDictationResults.Route,
         val view: LocalCaptionPreview.View, val progress: DictationLiveProgress?)
     private val latestPreview = AtomicReference<SourcePreview?>()
+    private val presentationRoute = AtomicReference<OfflineDictationResults.Route?>()
     private val liveProgress = AtomicReference<Pair<OfflineDictationResults.Route, DictationLiveProgress>?>()
     private val workerTiming = DictationWorkerTiming()
     private val activeReview = AtomicReference<WhisperReviewStore.Capture?>()
@@ -48,7 +49,7 @@ internal class OwnerOfflineDictation private constructor() {
         val display = DictationLiveRows.selectProgress(progress, graph?.backlogged == true) { capture }
         val stages = DictationLiveRows.runningStages(progress, capture != null, workerTiming.activeStage())
         if (stopping.get()) return null
-        return DictationLiveRows.Snapshot(rows, display, stages = stages)
+        return DictationLiveRows.Snapshot(rows, display, captureActive = presentationRoute.get()?.isAuthorized() == true, stages = stages)
     }
 
     fun captureQueueSnapshot(): DictationQueueSnapshot? {
@@ -62,6 +63,7 @@ internal class OwnerOfflineDictation private constructor() {
         activeCapture.get()?.revoke() // nonblocking result admission cutoff before native cancellation
         activeGraph.get()?.requestStop()
         latestPreview.set(null)
+        presentationRoute.set(null)
         liveProgress.set(null)
         activeReview.getAndSet(null)?.close()
         activeDecoder.get()?.stop()
@@ -148,8 +150,11 @@ internal class OwnerOfflineDictation private constructor() {
                                 measure(DictationWorkerTiming.Stage.LEXICAL_ASR, count) { decoder.probeLexicalReview(pcm, count) }
                             }, retainLeadingAudio = true,
                                 onWeakCandidate = { if (graph.routeForPresentation() != null) review?.noteAcousticCandidate() },
-                                onProgress = { progress -> run.liveProgress.set(
-                                    graph.routeForPresentation()?.let { current -> progress?.let { current to it } }) },
+                                onProgress = { progress ->
+                                    val current = graph.routeForPresentation()
+                                    run.presentationRoute.set(current)
+                                    run.liveProgress.set(current?.let { route -> progress?.let { route to it } })
+                                },
                                 livePreview = LiveWordPreviewCadence(
                                     decode = { pcm, count ->
                                         measure(DictationWorkerTiming.Stage.LIVE_PREVIEW, count) { decoder.decodeLivePrefix(pcm, count) }
@@ -165,6 +170,9 @@ internal class OwnerOfflineDictation private constructor() {
                         source = null
                         var notified = false
                         while (permitted() && graph.advance() != OfflineDictationPipeline.Outcome.CLOSED) {
+                            // Worker publishes the currently authorized route even between
+                            // actual utterances. UI never reads the worker-confined route field.
+                            run.presentationRoute.set(graph.waitingRouteForPresentation().takeIf { permitted() })
                             val text = graph.currentLivePreview().takeIf { permitted() }
                             // Both observations come from this same worker advance:
                             // the recognizer clears progress and text on endpoint/reset.

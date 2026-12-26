@@ -33,12 +33,14 @@ internal class BoundedOfflineUtterance(
     private var speech = 0
     private var quiet = 0
     private var weakStreak = 0
+    private var idleQuietFrames = 0
     private var progress: DictationLiveProgress? = null
     private val shorthand = if (onProgress != null) LiveAcousticShorthand() else null
-    private val wordBeat = livePreview?.let { WordBeatBoundaryDetector() }
+    private val wordBeat = if (livePreview != null || onProgress != null) WordBeatBoundaryDetector() else null
     private val unclassified = if (onProgress != null) UnclassifiedAcousticWindow(::publishProgress) else null
 
     override val betweenUtterances get() = partial == 0 && frames == 0
+    override val presentationIdleSettled get() = betweenUtterances && idleQuietFrames >= IDLE_SETTLE_FRAMES
 
     override fun acceptPcm16(pcm: ShortArray, length: Int): OfflineDictationPipeline.Observation =
         acceptPcm16(pcm, length, null)
@@ -70,6 +72,7 @@ internal class BoundedOfflineUtterance(
 
     private fun endpoint(onProbe: ((ShortArray, Int, OfflineWhisperSession.LexicalProbe) -> Unit)?): OfflineDictationPipeline.Observation {
         val voiced = detector.speech(frame)
+        if (voiced || frames != 0) idleQuietFrames = 0
         // Advisory only: actual fresh 32ms scores may mark a candidate, not classify
         // a speaker or admit text. Preserve the normal VAD decision.
         detector.probabilityUpdate?.let { probability ->
@@ -83,6 +86,10 @@ internal class BoundedOfflineUtterance(
         if (frames == 0) {
             if (!voiced) {
                 unclassified?.offer(frame)
+                // Count only complete observed VAD-negative frames, never waiting
+                // time, missing capture, a decode gap, or unresolved acoustic evidence.
+                idleQuietFrames = if (progress == null && weakStreak == 0)
+                    (idleQuietFrames + 1).coerceAtMost(IDLE_SETTLE_FRAMES) else 0
                 // Retain only a short, worker-owned lead-in while every frame still reaches VAD.
                 // Never treat a VAD-negative frame as verified speech or decode it on its own.
                 if (retainLeadingAudio) {
@@ -111,18 +118,23 @@ internal class BoundedOfflineUtterance(
         if (voiced) { speech++; quiet = 0 } else quiet++
         shorthand?.offer(frame)
         val wordBoundaryCue = wordBeat?.observe(frame, voiced) == true
+        // A real acoustic candidate changes display segmentation, never endpoint
+        // admission, even when optional live decoding is unavailable.
+        if (wordBoundaryCue) shorthand?.markCandidateBoundary()
         if (quiet < END_SILENCE && frames < LIMIT) {
             // Only once per 100ms, plus the first buffered frame. This preserves
             // the existing presentation cadence even when the provisional glyph changes.
             if (progress == null || progress?.stage == DictationLiveProgress.Stage.UNCLASSIFIED || frames % 5 == 0)
-                publishProgress(DictationLiveProgress.collecting(frames, shorthand?.snapshot().orEmpty()))
+                publishProgress(DictationLiveProgress.collecting(frames, shorthand?.snapshot().orEmpty(),
+                    shorthand?.boundaries().orEmpty(), wordBeat?.estimatedSyllableFrames))
             return livePreview?.observe(utterance, frames, speech, wordBoundaryCue) ?: OfflineDictationPipeline.Observation.None
         }
         return try {
             if (speech < MIN_SPEECH) return OfflineDictationPipeline.Observation.Discard
             val retained = (frames - (quiet - TAIL).coerceAtLeast(0)) * FRAME
             utterance.fill(0, retained, frames * FRAME)
-            publishProgress(DictationLiveProgress.decoding(retained, shorthand?.snapshot().orEmpty()))
+            publishProgress(DictationLiveProgress.decoding(retained, shorthand?.snapshot().orEmpty(),
+                shorthand?.boundaries().orEmpty(), wordBeat?.estimatedSyllableFrames))
             if (probe != null && onProbe != null) {
                 // One ASR call, not baseline followed by a second confidence decode.
                 val result = probe.invoke(utterance, retained) ?: return OfflineDictationPipeline.Observation.Discard
@@ -169,11 +181,13 @@ internal class BoundedOfflineUtterance(
         clearUtterance()
         clearLead()
         weakStreak = 0
+        idleQuietFrames = 0
         detector.reset()
     }
 
     private companion object {
         const val FRAME = 320
+        const val IDLE_SETTLE_FRAMES = 125 // 2.5 seconds of actual complete 20 ms quiet frames
         const val LEAD = 10 // at most 200 ms, kept only in volatile worker memory
         const val LIMIT = 900
         const val MIN_SPEECH = 5

@@ -26,6 +26,7 @@ internal class OfflineDictationPipeline(
             onProbe: ((ShortArray, Int, OfflineWhisperSession.LexicalProbe) -> Unit)?,
         ): Observation = acceptPcm16(pcm, length)
         val betweenUtterances: Boolean get() = false
+        val presentationIdleSettled: Boolean get() = false
         fun reset()
     }
 
@@ -89,6 +90,11 @@ internal class OfflineDictationPipeline(
     }
 
     fun routeForPresentation(): OfflineDictationResults.Route? = route?.takeIf(::routeCurrent)
+
+    /** UI-only: after observed genuine quiet, collapse an empty waiting line.
+     * Endpoint archive admission already happened exactly once. No save/flush here. */
+    fun waitingRouteForPresentation(): OfflineDictationResults.Route? =
+        routeForPresentation()?.takeUnless { recognizer.presentationIdleSettled }
 
     fun currentLivePreview(): Pair<OfflineDictationResults.Route, LocalCaptionPreview.View>? =
         routeForPresentation()?.let { current -> results.currentPreview(current)?.let { current to it } }

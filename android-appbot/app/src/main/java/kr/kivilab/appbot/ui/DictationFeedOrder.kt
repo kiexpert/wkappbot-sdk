@@ -24,6 +24,33 @@ internal object DictationFeedOrder {
         }
     }
 
+    /** Compact preview is a summary, not an event audit. Merge equal warnings
+     * even across sentence boundaries at their newest visible position.
+     * Never merge or deduplicate any sentence or notice. Full history still
+     * uses adjacent-only compaction. */
+    fun <T> coalesceCompactStatus(items: List<T>, status: (T) -> Pair<String, Boolean>?,
+        repeated: (T, Int) -> T): List<T> {
+        val counts = items.mapNotNull(status).groupingBy { it }.eachCount()
+        val seen = HashSet<Pair<String, Boolean>>()
+        return items.mapNotNull { item ->
+            val identity = status(item)
+            when {
+                identity == null -> item
+                !seen.add(identity) -> null
+                counts.getValue(identity) > 1 -> repeated(item, counts.getValue(identity))
+                else -> item
+            }
+        }
+    }
+
+    /** Even older in-memory snapshots cannot reintroduce routine queue pressure rows.
+     * A confirmed loss is still a historical event, not silently filtered. */
+    fun visibleStatus(events: List<DictationStatusEvents.Event>) =
+        events.filter { it.kind != DictationStatusEvents.Kind.BACKLOG || it.error }
+
+    fun compactStatus(events: List<DictationStatusEvents.Event>) =
+        visibleStatus(events).filter { it.kind != DictationStatusEvents.Kind.PHASE }
+
 
     fun <T> rows(items: List<T>, compact: Boolean, key: (T) -> DictationFeedRowKey): List<T> {
         val comparator = compareByDescending<DictationFeedRowKey> { it.at }

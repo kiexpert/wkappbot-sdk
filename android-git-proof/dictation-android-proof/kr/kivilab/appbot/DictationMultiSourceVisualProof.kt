@@ -13,7 +13,11 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
     private val app get() = instrumentation.targetContext
     private val automation get() = instrumentation.uiAutomation
     private fun nodes(root: AccessibilityNodeInfo?): Sequence<AccessibilityNodeInfo> = sequence {
-        if (root != null) {
+        // API 34 actual screenshot 4067fa11 displayed revision 2 correctly,
+        // but the cached accessibility child retained revision 1 text for one
+        // stable keyed row. Refresh each node from the active hierarchy; if it
+        // was removed during recomposition, this poll cannot claim it is visible.
+        if (root != null && root.refresh()) {
             yield(root)
             for (i in 0 until root.childCount) yieldAll(nodes(root.getChild(i)))
         }
@@ -34,7 +38,9 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             // independently exposes the production preview/progress semantics.
             val rows = visible.filter { tag(it)?.startsWith("fixture_multi_row_") == true }
             val ids = rows.map { tag(it)!!.removePrefix("fixture_multi_row_") }
-            if (ids.size == expected.size && ids.toSet() == expected.keys) {
+            if (root?.packageName?.toString() == app.packageName &&
+                ids.size == expected.size && ids.toSet() == expected.keys &&
+                (expected.isNotEmpty() || visible.any { tag(it) == "fixture_multi_archive" })) {
                 val matches = rows.all { row ->
                     val expectation = expected.getValue(tag(row)!!.removePrefix("fixture_multi_row_"))
                     val children = ownedVisible(row)
@@ -53,7 +59,26 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             }
             SystemClock.sleep(100)
         }
-        error("Expected three independent live rows, their exact current texts and fixed labels")
+        error("Expected live rows and fixed labels: $expected; observed synthetic fixture: ${syntheticRowsDescription()}")
+    }
+
+    private fun syntheticRowsDescription(): String {
+        val root = automation.rootInActiveWindow
+        val visible = ownedVisible(root)
+        if (root?.packageName?.toString() != app.packageName ||
+            visible.none { tag(it)?.startsWith("fixture_multi_") == true }) return "fixture not visible"
+        return visible.filter { tag(it)?.startsWith("fixture_multi_row_") == true }.joinToString(" | ") { row ->
+            val children = ownedVisible(row).mapNotNull { node ->
+                node.text?.toString()?.let { "${tag(node)}=$it" }
+            }
+            "${tag(row)} bounds=${bounds(row)} contents=$children"
+        }.take(4000)
+    }
+    private fun failureScreenshot(name: String) {
+        val visible = ownedVisible(automation.rootInActiveWindow)
+        if (visible.none { tag(it)?.startsWith("fixture_multi_") == true }) return
+        val directory = File(app.filesDir, "dictation-multi-source-visual")
+        if (directory.isDirectory) runCatching { screenshot(File(directory, name)) }
     }
 
     private fun screenshot(file: File) {
@@ -66,17 +91,37 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
         } finally { bitmap.recycle() }
     }
 
-    private fun next() {
+    private fun scrollArchiveWhileLive() {
+        fun archiveRows() = ownedVisible(automation.rootInActiveWindow).mapNotNull(::tag)
+            .filter { it.startsWith("fixture_archive_row_") }.toSet()
+        val initial = archiveRows()
+        check(initial.isNotEmpty())
+        val list = ownedVisible(automation.rootInActiveWindow).single {
+            tag(it) == "fixture_multi_archive"
+        }
+        check(list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
+        val deadline = SystemClock.uptimeMillis() + 15_000
+        while (SystemClock.uptimeMillis() < deadline) {
+            val current = archiveRows()
+            if (current.isNotEmpty() && current != initial) return
+            SystemClock.sleep(100)
+        }
+        error("Archive did not scroll independently of live strip")
+    }
+
+    private fun clickFixture(tagName: String) {
         val deadline = SystemClock.uptimeMillis() + 15_000
         while (SystemClock.uptimeMillis() < deadline) {
             val next = ownedVisible(automation.rootInActiveWindow).firstOrNull {
-                tag(it) == "fixture_multi_next"
+                tag(it) == tagName
             }
             if (next != null && next.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
             SystemClock.sleep(100)
         }
-        error("Cannot advance synthetic provider revision")
+        error("Cannot activate synthetic fixture $tagName")
     }
+
+    private fun next() = clickFixture("fixture_multi_next")
 
     fun run() {
         val fixture = instrumentation.startActivitySync(Intent().setClassName(
@@ -86,20 +131,47 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             val output = File(app.filesDir, "dictation-multi-source-visual").apply {
                 check(!exists()); check(mkdir())
             }
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("화자 1 :", "첫째 준비 =Ag"),
-                "fixture-d" to ExpectedRow("화자 2 :", "셋째 확인 =EQ"),
-                "unassigned" to ExpectedRow("미확정 음향 :", "=AQ")))
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 =Ag"),
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 확인 =EQ · 미확정 음향(미배정) =AQ")))
+            val guide = ownedVisible(automation.rootInActiveWindow)
+            check(guide.any { tag(it) == "home_dictation_card" })
+            check(guide.any { tag(it) == "home_dictation_feed" })
+            check(guide.any { tag(it) == "dictation_guide_current_state" && it.text?.toString() == "마이크 활성 · 모델 준비됨" })
+            check(guide.any { tag(it) == "dictation_guide_queue_state" && it.text?.toString() == "처리 상태: 순차 처리 중" })
+            check(guide.any { tag(it) == "dictation_capture_route_status" &&
+                it.text?.toString()?.contains("모노") == true })
+            check(guide.count { tag(it) == "dictation_guide_queue_state" } == 1)
+            check(guide.none { it.text?.toString()?.contains("받아쓰기가 밀리고 있어요.") == true })
+            check(guide.count { it.text?.toString()?.contains("일부 음성이 빠졌어요.") == true } == 1)
+            check(guide.none { it.text?.toString()?.contains("교정중") == true })
             screenshot(File(output, "01-unassigned.png"))
+            clickFixture("fixture_full_records")
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 =Ag"),
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 확인 =EQ · 미확정 음향(미배정) =AQ")))
             next()
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("화자 1 :", "첫째 준비 완료 =Aw"),
-                "fixture-d" to ExpectedRow("화자 2 :", "셋째 장치 점검 =Eg"),
-                "fixture-b" to ExpectedRow("화자 3? :", "둘째 연결 중 =Ag")))
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 완료 =Aw"),
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 장치 점검 =Eg"),
+                "fixture-b" to ExpectedRow("언논 3 :", "둘째 연결 중 =Ag")))
+            scrollArchiveWhileLive()
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 완료 =Aw"),
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 장치 점검 =Eg"),
+                "fixture-b" to ExpectedRow("언논 3 :", "둘째 연결 중 =Ag")))
             screenshot(File(output, "02-provisional.png"))
             next()
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("화자 1 :", "첫째 전송 시작 =BA"),
-                "fixture-d" to ExpectedRow("화자 2 :", "셋째 점검 완료 =Ew"),
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 전송 시작 =BA"),
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 점검 완료 =Ew"),
                 "fixture-c" to ExpectedRow("화자 3 :", "둘째 연결 완료 =FA")))
             screenshot(File(output, "03-reassigned.png"))
+            next()
+            // A real active empty provider update keeps its speaker row; ended B is removed.
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "(대기 중)…"),
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 점검 완료 =Ew")))
+            next()
+            // Complete revoked snapshot clears every live row, while archive fixture survives.
+            awaitRowSnapshot(emptyMap())
+        } catch (failure: Throwable) {
+            failureScreenshot("failure-manual.png")
+            throw failure
         } finally {
             instrumentation.runOnMainSync { fixture.finish() }
         }
@@ -116,20 +188,122 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             val a4 = ExpectedRow("화자 1 :", "The morning train arrives at the central station. Please keep a ticket ready. =Aw")
             val d2 = ExpectedRow("화자 2 :", "The bloomer book is lying beside =EQ")
             val d4 = ExpectedRow("화자 2 :", "The bloomer book is lying beside the open window, coated on the table. =Ew")
-            val b0 = ExpectedRow("미확정 음향 :", "=AQ")
+            val d2Unassigned = ExpectedRow("화자 2 :", "The bloomer book is lying beside =EQ · 미확정 음향(미배정) =AQ")
             val b2 = ExpectedRow("화자 3? :", "Power Engineering Project =Eg")
             val b4 = ExpectedRow("화자 3 :", "Our engineering project improves voicing speech the next =FA")
-            awaitRowSnapshot(mapOf("fixture-a" to a2, "fixture-d" to d2, "unassigned" to b0))
+            awaitRowSnapshot(mapOf("fixture-a" to a2, "fixture-d" to d2Unassigned))
             screenshot(File(output, "04-replay-initial.png"))
             awaitRowSnapshot(mapOf("fixture-a" to a2, "fixture-d" to d2, "fixture-b" to b2))
             awaitRowSnapshot(mapOf("fixture-a" to a4, "fixture-d" to d2, "fixture-b" to b2))
+            // Long live text must show a fixed ellipsis after its fixed label,
+            // not an unlabeled clipped string. Screenshot checks latest suffix.
+            val rowA = ownedVisible(automation.rootInActiveWindow).single { tag(it) == "fixture_multi_row_fixture-a" }
+            val ellipseDeadline = SystemClock.uptimeMillis() + 5_000
+            while (SystemClock.uptimeMillis() < ellipseDeadline &&
+                ownedVisible(automation.rootInActiveWindow).none { tag(it) == "dictation_left_ellipsis" }) {
+                SystemClock.sleep(50)
+            }
+            check(ownedVisible(automation.rootInActiveWindow).any { tag(it) == "dictation_left_ellipsis" &&
+                it.text?.toString() == "…" })
+            check(rowA.isVisibleToUser)
             screenshot(File(output, "05-replay-independent.png"))
             awaitRowSnapshot(mapOf("fixture-a" to a4, "fixture-d" to d4, "fixture-b" to b2))
             awaitRowSnapshot(mapOf("fixture-a" to a4, "fixture-d" to d4, "fixture-c" to b4))
             screenshot(File(output, "06-replay-confirmed.png"))
+        } catch (failure: Throwable) {
+            failureScreenshot("failure-replay.png")
+            throw failure
         } finally {
             instrumentation.runOnMainSync { fixture.finish() }
         }
     }
 
+    /** Real scroll interaction and actual production pending control. The
+     * model/connection stages are explicit synthetic inputs, not mic startup. */
+    fun runFollowAndCancel() {
+        val fixture = instrumentation.startActivitySync(Intent().setClassName(
+            app, "kr.kivilab.appbot.DebugDictationProgressFixtureActivity")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("fixture_multi_follow", true))
+        try {
+            val output = File(app.filesDir, "dictation-multi-source-visual")
+            fun current(tagName: String) = ownedVisible(automation.rootInActiveWindow).firstOrNull { tag(it) == tagName }
+            fun await(detail: String, predicate: () -> Boolean) {
+                val deadline = SystemClock.uptimeMillis() + 15_000
+                while (SystemClock.uptimeMillis() < deadline) {
+                    if (predicate()) return
+                    SystemClock.sleep(100)
+                }
+                error("Synthetic UX proof failed: $detail")
+            }
+            fun bodyContains(expected: String) = current("dictation_live_horizontal_body")?.let { node ->
+                ownedVisible(node).any { it.text?.toString()?.contains(expected) == true }
+            } == true
+            fun tail() = current("dictation_live_horizontal_body")?.stateDescription?.toString() == "최신 부분"
+            fun earlier() = current("dictation_live_horizontal_body")?.stateDescription?.toString() == "이전 부분"
+            fun left() = earlier() && current("dictation_left_ellipsis") == null
+            fun scrollStep(forward: Boolean) {
+                val node = requireNotNull(current("dictation_live_horizontal_body"))
+                val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                // Horizontal-specific actions are advertised on some Android builds.
+                val alternate = if (forward) AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT.id
+                    else AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.id
+                check(node.performAction(action) || node.performAction(alternate)) { "Cannot scroll actual Compose row" }
+            }
+            fun scrollToEnd(forward: Boolean, goal: () -> Boolean) {
+                repeat(30) {
+                    if (goal()) return
+                    scrollStep(forward)
+                    SystemClock.sleep(450)
+                }
+                error("Actual horizontal scroll did not reach requested end")
+            }
+            fun assertName() {
+                val name = requireNotNull(current("local_dictation_live_speaker_label"))
+                check(name.text?.toString()?.trim() == "화자 1 :" && bounds(name).left == bounds(requireNotNull(current("fixture_multi_follow"))).left)
+            }
+            await("initial actual tail") { tail() && current("dictation_left_ellipsis") != null }
+            assertName()
+            // A delayed real fixture revision overlaps an accessibility scroll.
+            // The host test independently forces the exact single-sample race.
+            clickFixture("fixture_follow_overlap")
+            scrollStep(false)
+            await("overlapping revision keeps earlier position") { bodyContains("최신 끝 1") && earlier() }
+            SystemClock.sleep(750)
+            check(earlier() && bodyContains("최신 끝 1"))
+            screenshot(File(output, "07-overlap-manual.png"))
+            scrollToEnd(false, ::left)
+            screenshot(File(output, "07-horizontal-manual.png"))
+            clickFixture("fixture_follow_next")
+            await("new revision delivered without losing manual anchor") {
+                bodyContains("최신 끝 2") && left()
+            }
+            assertName()
+            screenshot(File(output, "08-horizontal-anchor-preserved.png"))
+            scrollToEnd(true, ::tail)
+            clickFixture("fixture_follow_next")
+            await("return to tail resumes latest suffix") {
+                bodyContains("최신 끝 3") && tail() &&
+                    current("dictation_left_ellipsis") != null
+            }
+            assertName()
+            screenshot(File(output, "09-horizontal-follow-resumed.png"))
+            for ((stage, button) in listOf("MODELS" to "fixture_prepare_models", "CONNECTION" to "fixture_prepare_connection")) {
+                clickFixture(button)
+                await("visible cancel during $stage") { current("fixture_prepare_stage")?.text?.toString() == stage &&
+                    current("dictation_cancel_preparation")?.isEnabled == true }
+                screenshot(File(output, "10-cancel-$stage.png"))
+                clickFixture("dictation_cancel_preparation")
+                await("cancel returns to idle") { current("fixture_prepare_stage")?.text?.toString() == "IDLE" &&
+                    current("dictation_cancel_preparation") == null }
+                clickFixture("fixture_prepare_late")
+                await("old startup revision refused") { current("fixture_prepare_late_result")?.text?.toString() == "BLOCKED" }
+            }
+            screenshot(File(output, "11-late-start-blocked.png"))
+        } catch (failure: Throwable) {
+            failureScreenshot("failure-follow-cancel.png")
+            throw failure
+        } finally {
+            instrumentation.runOnMainSync { fixture.finish() }
+        }
+    }
 }
