@@ -248,6 +248,26 @@ providers.gradleProperty("wkDictationStreamProofLibDir").orNull?.let { directory
     android.sourceSets.getByName("androidTest").java.srcDir(rootProject.projectDir.resolve("scripts/dictation-stream/emulator-proof"))
 }
 
+// Emulator proof of the real dictation screen on real audio (job real-audio in dictation-stream-emulator-proof.yml). Off unless
+// the property is given; gives DEBUG the x86_64 Whisper and streaming engines, the offline capture flag and its microphone
+// permissions, and picks a passive screen observer. Never touches release.
+providers.gradleProperty("wkDictationRealAudioProofLibDir").orNull?.let { directory ->
+    check(System.getenv("WK_ANDROID_CORE_GUARD_PROOF") != "1" && !ownerGitRelease &&
+        providers.gradleProperty("wkGitHubLoginGuardProof").orNull != "true" &&
+        providers.gradleProperty("wkDictationStreamProofLibDir").orNull == null &&
+        providers.gradleProperty("wkDictationLocalGitProof").orNull != "true") { "Select a single instrumentation proof" }
+    for (name in listOf("libwk_dictation_stream.so", "libwk_dictation_whisper.so")) {
+        check(file(directory).resolve("x86_64/$name").isFile) { "wkDictationRealAudioProofLibDir lacks $name" }
+    }
+    android.sourceSets.getByName("debug").jniLibs.srcDir(file(directory))
+    android.buildTypes.getByName("debug").buildConfigField("boolean", "OFFLINE_DICTATION", "true")
+    androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+        variant.sources.manifests.addStaticManifestFile("src/offlineDictation/AndroidManifest.xml")
+    }
+    android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.DictationRealAudioObserver"
+    android.sourceSets.getByName("androidTest").java.srcDir(rootProject.projectDir.resolve("scripts/dictation-stream/real-audio-proof"))
+}
+
 // Offline dictation ships in the existing direct release APK, not in a second package.
 offlineDictationDir?.let { directory ->
     val root = file(directory)
