@@ -18,6 +18,9 @@ jobs:
           - { os: ubuntu-latest, file: slowpc-linux-selftest.mjs }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
