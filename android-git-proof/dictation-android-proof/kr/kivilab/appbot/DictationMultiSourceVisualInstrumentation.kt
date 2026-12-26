@@ -29,7 +29,10 @@ class DictationMultiSourceVisualInstrumentation : Instrumentation() {
                 AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
             automation.serviceInfo = info
             check(automation.serviceInfo.flags and AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS != 0)
-            DictationMultiSourceVisualProof(this).run()
+            DictationMultiSourceVisualProof(this).apply {
+                run()
+                runTimedReplay()
+            }
             result.putString("stream", "\nPASS: three simultaneous synthetic speaker revisions and screenshot proof\n")
             finish(Activity.RESULT_OK, result)
         } catch (failure: Throwable) {

@@ -104,4 +104,32 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             instrumentation.runOnMainSync { fixture.finish() }
         }
     }
+    /** Timed independent replay. No input events: assert each individual source revision. */
+    fun runTimedReplay() {
+        val fixture = instrumentation.startActivitySync(Intent().setClassName(
+            app, "kr.kivilab.appbot.DebugDictationProgressFixtureActivity")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("fixture_multi_replay", true))
+        try {
+            val output = File(app.filesDir, "dictation-multi-source-visual")
+            check(output.isDirectory)
+            val a2 = ExpectedRow("화자 1 :", "The morning dream arrived at the center =Ag")
+            val a4 = ExpectedRow("화자 1 :", "The morning train arrives at the central station. Please keep a ticket ready. =Aw")
+            val d2 = ExpectedRow("화자 2 :", "The bloomer book is lying beside =EQ")
+            val d4 = ExpectedRow("화자 2 :", "The bloomer book is lying beside the open window, coated on the table. =Ew")
+            val b0 = ExpectedRow("미확정 음향 :", "=AQ")
+            val b2 = ExpectedRow("화자 3? :", "Power Engineering Project =Eg")
+            val b4 = ExpectedRow("화자 3 :", "Our engineering project improves voicing speech the next =FA")
+            awaitRowSnapshot(mapOf("fixture-a" to a2, "fixture-d" to d2, "unassigned" to b0))
+            screenshot(File(output, "04-replay-initial.png"))
+            awaitRowSnapshot(mapOf("fixture-a" to a2, "fixture-d" to d2, "fixture-b" to b2))
+            awaitRowSnapshot(mapOf("fixture-a" to a4, "fixture-d" to d2, "fixture-b" to b2))
+            screenshot(File(output, "05-replay-independent.png"))
+            awaitRowSnapshot(mapOf("fixture-a" to a4, "fixture-d" to d4, "fixture-b" to b2))
+            awaitRowSnapshot(mapOf("fixture-a" to a4, "fixture-d" to d4, "fixture-c" to b4))
+            screenshot(File(output, "06-replay-confirmed.png"))
+        } finally {
+            instrumentation.runOnMainSync { fixture.finish() }
+        }
+    }
+
 }
