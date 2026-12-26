@@ -1,6 +1,17 @@
 """Research-only bounded rank15 advisory reranking; no acceptance/ASR decision."""
 import unittest
+from collections.abc import Sequence
 import numpy as np
+
+
+def _onset_array(value):
+    try:
+        array = np.asarray(value, dtype=float)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if array.shape != (24, 8) or not np.all(np.isfinite(array)) or not np.all((0 <= array) & (array <= 1)):
+        return None
+    return array
 
 
 def rerank_candidates(baseline, query_onset, candidate_onsets, weight, shortlist=8):
@@ -17,18 +28,22 @@ def rerank_candidates(baseline, query_onset, candidate_onsets, weight, shortlist
         raise ValueError('invalid advisory weight or shortlist')
     if weight == 0 or query_onset is None or candidate_onsets is None:
         return base.copy()
-    q = np.asarray(query_onset, dtype=float)
-    if q.shape != (24, 8) or not np.all(np.isfinite(q)) or not np.all((0 <= q) & (q <= 1)):
+    q = _onset_array(query_onset)
+    if q is None or not isinstance(candidate_onsets, (Sequence, np.ndarray)) or isinstance(candidate_onsets, (str, bytes)):
         return base.copy()
-    if len(candidate_onsets) != len(base):
+    try:
+        if len(candidate_onsets) != len(base):
+            return base.copy()
+    except (TypeError, ValueError, OverflowError):
         return base.copy()
     eligible = np.argsort(base, kind='stable')[:shortlist]
     data = []
     for i in eligible:
-        if candidate_onsets[i] is None:
+        try:
+            c = _onset_array(candidate_onsets[int(i)])
+        except (TypeError, ValueError, OverflowError, IndexError, KeyError):
             return base.copy()
-        c = np.asarray(candidate_onsets[i], dtype=float)
-        if c.shape != q.shape or not np.all(np.isfinite(c)) or not np.all((0 <= c) & (c <= 1)):
+        if c is None:
             return base.copy()
         data.append(c)
     scores = np.full(base.shape, np.inf)
@@ -46,6 +61,25 @@ class RerankTest(unittest.TestCase):
         q = np.zeros((24, 8))
         for candidates in (None, [q, None], [q], [q, np.zeros((24, 4))], [q, q + np.nan]):
             self.assertTrue(np.array_equal(base, rerank_candidates(base, q, candidates, 0.5)))
+
+    def test_malformed_evidence_falls_back_with_ties(self):
+        base = np.array([0.2, 0.2, 0.4])
+        q = np.zeros((24, 8))
+        cases = [('bad', [q, q, q]), (q, [q, 'bad', q]), (q, 42),
+                 (q, np.array(42)), (q, {0: q, 1: q, 2: q}),
+                 (q, [q, [[10**1000] * 8] * 24, q]), ([[1], ['bad']], [q, q, q])]
+        for query, candidates in cases:
+            actual = rerank_candidates(base, query, candidates, 0.5)
+            np.testing.assert_array_equal(base, actual)
+            self.assertFalse(np.shares_memory(base, actual))
+
+    def test_invalid_baseline_and_weight_not_hidden(self):
+        with self.assertRaises(ValueError):
+            rerank_candidates([np.nan], 'bad', 42, 0.5)
+        with self.assertRaises(ValueError):
+            rerank_candidates(['bad'], 'bad', 42, 0.5)
+        with self.assertRaises(ValueError):
+            rerank_candidates([0.2], 'bad', 42, 1.0)
 
     def test_soft_rerank_and_shortlist(self):
         q = np.zeros((24, 8))
