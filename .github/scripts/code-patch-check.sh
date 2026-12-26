@@ -16,7 +16,8 @@ HARNESS=harness/wk-harness-min.tar.gz
 LIST_IN_SOURCE=tools/wk-self-patch-allow.txt
 
 refuse() { echo "REFUSED: $*"; return 1; }
-sum256() { { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi; } | cut -c1-64; }
+# read from stdin: for a path with a backslash (a Windows runner path) sha256sum puts a backslash before the sum
+sum256() { { if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi; } | cut -c1-64; }
 
 load_rules() {
   local line
@@ -314,6 +315,13 @@ selftest() {
   copy hsame; tar -czf "$t/hsame/package/$HARNESS" -C "$t/inner" tools; echo new > "$t/hsame/package/$HARNESS.sha256"; pack hsame
   row "rewritten harness with no change refused" 1 "no change inside" "$t/hsame.tgz" "$t/list"
 
+  # The sum of a file whose path has a backslash is the plain sum (the text "x").
+  n='a\b'; mkdir -p "$t/bs"
+  if command -v cygpath >/dev/null 2>&1; then printf x > "$t/bs/f"; n="$(cygpath -w "$t/bs/f")"; else n="$t/bs/$n"; printf x > "$n"; fi
+  rows=$((rows + 1))
+  if [ "$(sum256 "$n")" = 2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881 ]; then ok=$((ok + 1)); echo "ok   sum of a path with a backslash"
+  else echo "FAIL sum of a path with a backslash"; fi
+
   # An allowed file replaced by a symlink. A host that cannot make a symlink counts as a failed row.
   copy link
   if MSYS=winsymlinks:nativestrict ln -sf rmguard.js "$t/link/package/lib/a.js" && [ -L "$t/link/package/lib/a.js" ]; then
@@ -331,6 +339,8 @@ selftest() {
 # it did, so every row asserts what it printed and its status file, never the exit code.
 rows_gate() {
   local dist="$1" ver="$2" dest="${WK_HARNESS_DIR:-$HOME/.wk-harness}" reader pkg asset t p r out st sum zeros ok=0 n=0
+  # a POSIX path: tar reads D:\dir as a host name
+  dist="$(cd "$dist" && pwd)" || { echo "CASE patch-asset FAIL no folder $1"; return 1; }
   reader="$dest/tools/wk-self-patch.sh"
   [ -f "$reader" ] || { echo "CASE patch-reader FAIL no reader at $reader"; return 1; }
   pkg="${WK_PATCH_PKG:-$(npm root -g)/wkappbot-code}"
