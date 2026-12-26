@@ -77,7 +77,8 @@ jobs:
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
-        RELEASE=$(gh release list --repo kiexpert/wkappbot-sdk --limit 1 --json tagName,body -q '.[0]' 2>/dev/null || echo "")
+        # no tag = the release marked latest; the newest of the list can be a phone build or the patch channel (and list has no body field)
+        RELEASE=$(gh release view --repo kiexpert/wkappbot-sdk --json tagName,body 2>/dev/null || echo "")
         if [ -z "$RELEASE" ] || [ "$RELEASE" = "null" ] || [ "$RELEASE" = "[]" ]; then
           echo "⚠️  No SDK release yet — skipping release notes check"
           exit 0
@@ -105,8 +106,8 @@ jobs:
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
-        # the rolling android-appbot-* releases are APK-only: audit the latest SDK/CLI release instead
-        TAG=$(gh release list --repo kiexpert/wkappbot-sdk --limit 100 --json tagName -q '[.[].tagName | select(startswith("android-appbot") | not)][0]' 2>/dev/null || echo "")
+        # the release marked latest: the phone builds and the wkappbot-code patch channel never take that mark
+        TAG=$(gh release view --repo kiexpert/wkappbot-sdk --json tagName -q .tagName 2>/dev/null || echo "")
         if [ -z "$TAG" ] || [ "$TAG" = "null" ]; then
           echo "⚠️  No SDK release yet — skipping zip check"
           exit 0

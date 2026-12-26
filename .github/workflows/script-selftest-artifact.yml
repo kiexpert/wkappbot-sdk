@@ -8,6 +8,9 @@ on:
       - '**/*.sh'
       - '.github/workflows/script-selftest.yml'
       - '.github/workflows/script-selftest-artifact.yml'
+      - '.github/workflows/scripts/research-selftest-routing.mjs'
+      - '.github/workflows/scripts/run-script-selftests.mjs'
+      - 'scripts/get-latest-script-files.mjs'
   workflow_dispatch:
 
 permissions:
@@ -37,115 +40,55 @@ jobs:
           ${{ runner.os }}-wkappbot-bin-
           ${{ runner.os }}-wkappbot-build-
     - name: Prepare repo-local helper cache
-      shell: pwsh
+      shell: bash
       run: |
-        $pipCacheDir = Join-Path $PWD 'bin/pip-cache'
-        $pythonUserBase = Join-Path $PWD 'bin/py-user'
-        New-Item -ItemType Directory -Force -Path bin | Out-Null
-        New-Item -ItemType Directory -Force -Path $pipCacheDir | Out-Null
-        New-Item -ItemType Directory -Force -Path $pythonUserBase | Out-Null
-        $pyScripts = Join-Path $pythonUserBase 'Scripts'
-        New-Item -ItemType Directory -Force -Path $pyScripts | Out-Null
-        "PATH=$PWD/bin;$pyScripts;$env:PATH" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-        "PIP_CACHE_DIR=$pipCacheDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-        "PYTHONUSERBASE=$pythonUserBase" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-        "PIP_DISABLE_PIP_VERSION_CHECK=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        # GITHUB_WORKSPACE is a native Windows path; $PWD in Git bash is not, and later steps need native ones.
+        pipCacheDir="$GITHUB_WORKSPACE/bin/pip-cache"
+        pythonUserBase="$GITHUB_WORKSPACE/bin/py-user"
+        mkdir -p "$pipCacheDir" "$pythonUserBase/Scripts"
+        # The last GITHUB_PATH line is searched first.
+        printf '%s\n' "$pythonUserBase/Scripts" "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
+        {
+          echo "PIP_CACHE_DIR=$pipCacheDir"
+          echo "PYTHONUSERBASE=$pythonUserBase"
+          echo "PIP_DISABLE_PIP_VERSION_CHECK=1"
+        } >> "$GITHUB_ENV"
     - name: Run latest script self-test and persist sidecar
-      shell: pwsh
+      shell: bash
       env:
         GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
         WKAPPBOT_CORE_REPO: ${{ secrets.WKAPPBOT_CORE_REPO }}
+        EVENT_NAME: ${{ github.event_name }}
       run: |
-        if ('${{ github.event_name }}' -ne 'push') {
-          Write-Host 'Skip script self-test on workflow_dispatch.'
+        if [[ "$EVENT_NAME" != push ]]; then
+          echo 'Skip script self-test on workflow_dispatch.'
           exit 0
-        }
-        $json = & pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/get-latest-script-files.ps1
-        $result = $json | ConvertFrom-Json
-        if (-not $result.selectedCommit -or -not $result.files -or $result.files.Count -eq 0) {
-          Write-Host 'No changed .py/.ps1/.sh files in recent commits.'
+        fi
+        selection=$(node scripts/get-latest-script-files.mjs)
+        if [[ "$selection" == *'"files":[]'* ]]; then
+          echo 'No changed .py/.ps1/.sh files in recent commits.'
           exit 0
-        }
-        $files = @($result.files)
-        Write-Host "Selected commit: $($result.selectedCommit)"
-        $files | ForEach-Object { Write-Host "SCRIPT: $_" }
-        if (!((Test-Path ./bin/wkappbot.exe) -and (Test-Path ./bin/wkappbot-core.exe))) {
-          Write-Host 'Official bin missing. Rebuilding fallback bin in artifact workflow.'
-          New-Item -ItemType Directory -Force -Path bin | Out-Null
+        fi
+        echo "Selected: $selection"
+        if [[ ! -f ./bin/wkappbot.exe || ! -f ./bin/wkappbot-core.exe ]]; then
+          echo 'Official bin missing. Rebuilding fallback bin in artifact workflow.'
+          mkdir -p bin
           dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release -p:SkipDeployLauncher=true -o bin
-          $coreRepo = $env:WKAPPBOT_CORE_REPO
-          $ghToken  = $env:GH_TOKEN
-          if ($coreRepo -and $ghToken) {
-            $tag = gh release list --repo $coreRepo --json tagName,createdAt `
-              | ConvertFrom-Json `
-              | Where-Object { $_.tagName -like 'core-*' } `
-              | Sort-Object createdAt -Descending `
-              | Select-Object -First 1 -ExpandProperty tagName
-            if ($tag) {
-              gh release download $tag --repo $coreRepo --pattern "wkappbot-core.exe" --dir bin --clobber
-              Write-Host "Fetched core from $tag"
-            }
-          }
-        }
-        if (!((Test-Path ./bin/wkappbot.exe) -and (Test-Path ./bin/wkappbot-core.exe))) { throw 'bin restore/rebuild failed for script self-test artifact workflow' }
-        $bash = Get-Command bash -ErrorAction SilentlyContinue
-        . .github/workflows/scripts/research-selftest-routing.ps1 -SelfTest
-        foreach ($file in $files) {
-          Write-Host "== SCRIPT SELF-TEST $file =="
-          $outFile = "$file.self-test.txt"
-          $outDir = Split-Path -Parent $outFile
-          if ($outDir) { New-Item -ItemType Directory -Force -Path $outDir | Out-Null }
-          # These files require APK arguments or an Android emulator. Their full
-          # executions stay in android-appbot-build and android-local-runner.
-          $androidSyntaxOnly = @(
-            '.github/workflows/scripts/android-appbot-signed-core-check.sh',
-            'android-local-runner/core-proof-qa.sh',
-            'android-local-runner/emulator-qa.sh'
-          )
-          $path = $file.Replace('\', '/')
-          $researchWorkflow = Get-ResearchSelftestWorkflow $path
-          if ($researchWorkflow) {
-            # Retain a Windows syntax smoke; actual research tests run in the
-            # dedicated workflow with its own explicit fixtures/dependencies.
-            $lines = @("Scope: Windows syntax only; full research QA: $researchWorkflow.")
-            if ($file.EndsWith('.py')) {
-              $lines += & python -c "import ast, sys, tokenize; ast.parse(tokenize.open(sys.argv[1]).read(), filename=sys.argv[1])" $file 2>&1
-            } elseif ($file.EndsWith('.sh')) {
-              if (-not $bash) { throw 'bash not found on runner' }
-              $lines += & bash -n $file 2>&1
-            } elseif ($file.EndsWith('.ps1')) {
-              $lines += & pwsh -NoProfile -ExecutionPolicy Bypass -File .github/workflows/scripts/research-selftest-routing.ps1 -SyntaxFile $file 2>&1
-            }
-          } elseif ($androidSyntaxOnly -ccontains $path) {
-            if (-not $bash) { throw 'bash not found on runner' }
-            $lines = @('Scope: Windows syntax only; Android workflow performs emulator QA.')
-            $lines += & bash -n $file 2>&1
-          } elseif (@('android-git-proof/owner-host-qa.py', 'android-git-proof/owner-host-stress.py') -ccontains $path) {
-            $lines = @('Scope: Windows syntax only; it needs the native libgit2 host build, which android-appbot-build runs (owner Git host QA step).')
-            $lines += & python -c "import ast, sys, tokenize; ast.parse(tokenize.open(sys.argv[1]).read(), filename=sys.argv[1])" $file 2>&1
-          } elseif ($path -ceq 'android-local-runner/prepare-harness.py') {
-            $lines = @('Scope: Windows syntax only; Android workflow verifies the pinned hook.')
-            $lines += & python -c "import ast, sys, tokenize; ast.parse(tokenize.open(sys.argv[1]).read(), filename=sys.argv[1])" $file 2>&1
-          } elseif ($file.EndsWith('.ps1')) {
-            $lines = & pwsh -NoProfile -ExecutionPolicy Bypass -File $file 2>&1
-          } elseif ($file.EndsWith('.py')) {
-            $lines = & python $file 2>&1
-          } elseif ($file.EndsWith('.sh')) {
-            if (-not $bash) { throw 'bash not found on runner' }
-            $lines = & bash $file 2>&1
-          }
-          $code = $LASTEXITCODE
-          @(
-            "commit: $($result.selectedCommit)",
-            "workflow: script-selftest-sidecar-artifact",
-            "script: $file",
-            "exitcode: $code",
-            "timestamp_utc: $(Get-Date -AsUTC -Format o)",
-            ""
-          ) + @($lines) | Set-Content -Path $outFile -Encoding utf8
-          $lines | ForEach-Object { Write-Host $_ }
-          if ($code -ne 0) { throw "Script self-test failed: $file" }
-        }
+          if [[ -n "${WKAPPBOT_CORE_REPO:-}" && -n "${GH_TOKEN:-}" ]]; then
+            tag=$(gh release list --repo "$WKAPPBOT_CORE_REPO" --json tagName,createdAt \
+              --jq '[.[] | select(.tagName | startswith("core-"))] | sort_by(.createdAt) | reverse | .[0].tagName // empty')
+            if [[ -n "$tag" ]]; then
+              gh release download "$tag" --repo "$WKAPPBOT_CORE_REPO" --pattern "wkappbot-core.exe" --dir bin --clobber
+              echo "Fetched core from $tag"
+            fi
+          fi
+        fi
+        if [[ ! -f ./bin/wkappbot.exe || ! -f ./bin/wkappbot-core.exe ]]; then
+          echo 'bin restore/rebuild failed for script self-test artifact workflow' >&2
+          exit 1
+        fi
+        SELFTEST_SELECTION="$selection" node .github/workflows/scripts/run-script-selftests.mjs run \
+          --label script-selftest-sidecar-artifact --fail-fast
     - name: Upload self-test sidecar artifact
       if: ${{ always() }}
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7

@@ -341,11 +341,10 @@ Execute in order when user sends `gg` or `gogo`. This is the project's recurring
 0. **[PRIMARY DUTY] Smoke test loop**: 
    - `wkcdp-mon.sh -KillForeign` (Chrome cleanup first, check LAT avg — any >1000ms = CDP bug)
    - `wkappbot ask gpt "say: test"` — measure time, if >1s warn "CDP state detection bug"
-   - `wkask.sh gpt "say: test" -Timeout 10` — must complete <10s else cdp open bug
    - `wkappbot taskkill /IM wkappbot-core.exe --dry-run` + `wkjobs.sh -Leaks`
    - Show ALL errors/warnings inline. Loop until 0 errors. 1-SECOND RULE: any CDP op >1s = BUG.
-0.5. **[CRITICAL] Enhanced Health Check**: `powershell -File scripts/gg-main-enhanced.ps1` (detects 8 issue categories). exit=2 → Opus emergency fix. exit=1 → log Pending, continue.
-0.75. **[RELEASE QA] Product Smoke Test Matrix**: Execute full release QA checklist for SDK/WKAppBot/Reflex. SDK macOS: gh workflow run macos-test.yml --repo kiexpert/wkappbot-sdk. WKAppBot Windows: wkappbot ask gpt "say: test" + wkask gpt "say: test". Reflex Windows: wkappbot eye tick + wkdoctor. Update docs/qa-release-2026-10.md with run IDs and PASS/FAIL status.
+0.5. **[CRITICAL] Health Check**: `bash scripts/gg-main.sh`. Critical red flags → Opus emergency fix; warnings → log Pending, continue.
+0.75. **[RELEASE QA] Product Smoke Test Matrix**: Execute full release QA checklist for SDK/WKAppBot/Reflex. SDK macOS: gh workflow run macos-test.yml --repo kiexpert/wkappbot-sdk. WKAppBot Windows: wkappbot ask gpt "say: test" + wkask gpt "say: test". Reflex Windows: wkappbot eye tick + wkappbot-code doctor. Update docs/qa-release-2026-10.md with run IDs and PASS/FAIL status.
 1. wkappbot skill read on-load
 2. wkappbot skill news  -- check recently updated skills before triage (context for what changed)
 3. wkappbot suggest list
@@ -370,7 +369,7 @@ Execute in order when user sends `gg` or `gogo`. This is the project's recurring
 
 | Duty | How |
 |------|-----|
-| **wkdoctor healing (PRIMARY, user-perspective)** | wkdoctor is the SDK-distributed user-facing heal tool -- run `wkdoctor` each session to VERIFY operation AND HEAL bad states. Coverage: harness pace/guard health (catch the false-brick -- pace.json over-target vs real `claude /usage` anchor -> recalibrate), CLI + symlink integrity (claude / wkappbot busybox / codex / agy auto-repair), per-family pace dashboard (Claude/Codex/Gemini usage), Eye + harness connection, Defender sanctuary. Any wkdoctor `[x]`/`[!]` = friction a paying user would hit -> direct-fix or suggest. Plugins drop into `bin/wkappbot.hq/doctor/*.ps1` (Add-Check/Emit pattern). See: `harness-self-heal-incident-2026-06-10`, `wkdoctor-system-physician`. |
+| **Doctor (PRIMARY, user-perspective)** | `wkappbot-code doctor` is the user-facing health check of the npm package -- run it each session. Any warning or failure it prints is friction a paying user would hit -> direct-fix or suggest. |
 | **Product quality (PRIMARY)** | While using wkappbot: note slow responses, confusing errors, bad UX ??`wkappbot suggest` immediately. Use wkask/wkcdp for QA-first bug detection. |
 | **Ask QA** | For SDK ask/latency debugging, `wkask` is the default live-monitoring tool. If the rule is not already written in CLAUDE.md, use `wkask` first, then add the rule here in the same session. |
 | **User-perspective QA** | For public SDK regressions, start from `sdk-user-perspective-test-playbook` and the matching `wkask`/`wkcdp` smoke first; the user path is the truth source. |
@@ -381,7 +380,7 @@ Execute in order when user sends `gg` or `gogo`. This is the project's recurring
 | Skill health | `wkappbot skill read repo-health-doctor` -- [LITE] steps each session, [FULL] before release |
 | **Public skill curation** | Before each release: select non-confidential skills from all apps ??register under `wkappbot-sdk` with `audience:user` or `audience:developer` via `wkappbot skill contribute`. Criteria: useful to global SDK users, no business secrets, no internal-ops content. Maintain `sdk-public-skill-index` as the canonical list. |
 | MD self-healing | `wkappbot skill read claude-md-guide` -- apply situation A-H as they arise |
-| SDK user skill distribution | `setup.ps1` auto-install `wkappbot-workflow` skills on first run (suggest filed: 2026-05-08) |
+| SDK user skill distribution | the npm package (`npm i -g wkappbot-code`) installs the core with its skills; a source checkout gets them from `build.cmd` |
 | Session recovery | `wkappbot session list --claude --cwd` after compaction |
 | Release prep | CHANGELOG + VERSIONING + CLAUDE.md header + gh issue comment on launch checklist |
 | **CDP anomaly response** | Red flags: off-screen TGT-POS (x<-100), LAT=DEAD, DUP tabs >3, MEM>2GB/session, >4 Chrome same CWD. **DIRECT FIX via wktool -- NO suggest filing for Chrome position/cookie bugs.** Fix: wkcdp auto-moves off-screen Chrome, wkask aborts if caller off-screen. |
@@ -406,7 +405,7 @@ wkappbot skill read sdk-public-skill-index  # curated list of ~30 public skills 
 # NOTE: chrome-session-restore-position-fix skill is in Core repo -- register to HQ via skill contribute before adding here
 
 ## Gotchas
-- **CRITICAL: Zombie process accumulation under system lag** -- System lag → Eye IPC slow → suggest/ask commands hang → child wkappbot-core processes spawn but never exit → exponential accumulation overnight → system crash by morning. Mitigation: `powershell -File bin/zombie-watchdog.ps1 -MaxAge 45` runs continuously, killing processes older than 45s with no output. Root cause: Eye IPC timeout in suggest/ask flow needs timeout wrapper. Workaround: manually run `Get-Process wkappbot-core | Stop-Process -Force` to emergency-clean stale processes.
+- **CRITICAL: Zombie process accumulation under system lag** -- System lag → Eye IPC slow → suggest/ask commands hang → child wkappbot-core processes spawn but never exit → exponential accumulation overnight → system crash by morning. Mitigation: `wkappbot taskkill /IM wkappbot-core.exe --dry-run` lists the candidates; remove only the stale ones through `wkappbot taskkill`. Root cause: Eye IPC timeout in suggest/ask flow needs timeout wrapper.
 - `suggest list` crashes with JsonException if a delta-comment wrote raw JSON into a string field. Workaround: `python3 -c "import json; [print(l[:80]) for l in open('suggestions.jsonl') if json.loads(l)]"` to read valid lines.
 - `wkappbot suggest` silently drops submit when PENDING CO-RESOLVE banner shows. Use `wkappbot-core.exe suggest "..."` to bypass.
 - `skill audit` shows FILE MISSING for `csharp/src/WKAppBot.*` paths ??expected in SDK repo (files live in the WKAppBot core repo). Not broken.
@@ -465,11 +464,6 @@ wkappbot skill read harness-edit-write-skill-bypass  # Usage: when study-lock bl
 wkappbot skill read wkappbot-build-verify-workflow  # Impl: publish process, hot-swap deployment
 wkappbot skill read wkharness-guards  # Task: guard reference when unblocking edits
 
-## harness:skill scripts/gg-main-enhanced.ps1
-wkappbot skill read sdk-gg-main-automation  # Usage: gg health check automation workflow
-wkappbot skill read wkharness-guards        # Impl: process kill protection rules
-wkappbot skill read wktool-pattern          # Task: taskkill routing for zombie cleanup
-
 ## harness:skill scripts/build-skill-page.py
 wkappbot skill read sdk-skill-browser-pipeline  # Usage: skill browser build process
 wkappbot skill read skill-migration-3tier  # Impl: tier suffix detection for parent skills
@@ -504,19 +498,6 @@ wkappbot skill read wk-read-image  # Usage: thin launcher for bin/wkread_image.p
 wkappbot skill read willkim-tool-harness-independence-install-location  # Impl: bare-name verification mandate
 wkappbot skill read verify-tool-or-guard-synthetic-live-static  # Task: verify launcher forwards args correctly
 
-## harness:skill bin/wkappbot.hq/doctor/*harness*
-wkappbot skill read cross-family-harness-integration       # Usage: the cross-family harness map and integration patterns
-wkappbot skill read cross-family-harness-integration-howto # Impl: relay, induce, autonomy.toml, doctor repair guards
-wkappbot skill read wkdoctor-system-physician              # Task: doctor module patterns + repair-vehicle governance
-
-## harness:skill bin/wkappbot.hq/doctor/*.ps1
-# Doctor code is harness-tier (ROOT proxy-code): editing ANY doctor module requires studying the
-# core guard model first, so a heal never ships blind. ROOT pace is lifted (Test-WkIsHarnessSourceEdit)
-# but this study-lock and stall-guard still apply.
-wkappbot skill read wkharness-guards            # Usage: guard/study-lock model before editing harness-tier code
-wkappbot skill read wkdoctor-system-physician   # Impl: doctor module Add-Check/Emit 4-phase pattern
-wkappbot skill read claude-md-harness-rules     # Task: harness:skill rule + study-lock wiring
-
 ## Liked reflexes [ALL]
 
 - To trigger: gh workflow run macos-test.yml --repo kiexpert/wkappbot-sdk -> wkappbot skill read macos-ci-via-sdk-relay --keep 'To trigger: gh workflow run macos-test.yml --repo kiexpert/wkappbot-sdk'
@@ -527,7 +508,7 @@ wkappbot skill read claude-md-harness-rules     # Task: harness:skill rule + stu
 - Treat Codex command results as rc-sensitive: rc=0 is success -> wkappbot skill read codex-cli-wkappbot-usage --keep 'Treat Codex command results as rc-sensitive: rc=0 is success'
 ## Pending
 
-## harness:skill (?i)[/\\]test-cdp-connectivity\.ps1$
+## harness:skill (?i)[/\\]test-cdp-connectivity\.mjs$
 wkappbot skill read wktool-pattern  # Usage: CDP smoke test + cdp-mon anomaly integration
 wkappbot skill read cdp-command-guide  # Impl: eval syntax, timeout handling, session lifecycle
 wkappbot skill read verify-tool-or-guard-synthetic-live-static  # Task: run-verify smoke test live

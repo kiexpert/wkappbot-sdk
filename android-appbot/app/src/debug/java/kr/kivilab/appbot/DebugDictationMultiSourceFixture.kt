@@ -26,8 +26,9 @@ import kr.kivilab.appbot.ui.DictationLiveRows
 import kr.kivilab.appbot.ui.DictationLiveSourceRow
 import kr.kivilab.appbot.ui.DictationLiveStrip
 import kr.kivilab.appbot.ui.DictationCompactFeed
-import kr.kivilab.appbot.ui.DictationCaptureRouteLabel
-import kr.kivilab.appbot.ui.DictationGuideStateLabel
+import kr.kivilab.appbot.ui.DictationCompactGuideHeader
+import kr.kivilab.appbot.ui.DictationGuidePresentation
+import kr.kivilab.appbot.ui.dictationMemoStyle
 import kr.kivilab.appbot.ui.DictationForegroundGate
 import kr.kivilab.appbot.ui.DictationBacklogMonitor
 import kr.kivilab.appbot.ui.DictationStereoTrial
@@ -80,16 +81,19 @@ internal fun DebugDictationMultiSourceFixture() {
     val renderLive: @Composable (DictationLiveRows.Row) -> Unit = { row ->
         val suffix = row.displayStreamId ?: "unassigned"
         Box(Modifier.fillMaxWidth().testTag("fixture_multi_row_$suffix")) {
-            DictationLiveSourceRow(row, MaterialTheme.typography.bodyMedium,
+            DictationLiveSourceRow(row, dictationMemoStyle(compact),
                 unassignedTail = snapshot.unassignedTail()?.takeIf { it.hostKey == row.key }?.progress)
         }
     }
     Surface {
         Column(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
             if (compact) {
-                HomeDictationCardFrame("합성 가이드 화면 QA", "실시간 수음·화자분리 아님") {
-                    DictationGuideStateLabel(DictationForegroundGate.Phase.ACTIVE, DictationBacklogMonitor.Level.BEHIND)
-                    DictationCaptureRouteLabel(DictationStereoTrial.Mode.FALLBACK_ROUTED_DEVICE_NULL)
+                HomeDictationCardFrame("합성 가이드 화면 QA", null, header = {
+                    DictationCompactGuideHeader("합성 가이드 화면 QA", DictationGuidePresentation.summary(
+                        DictationForegroundGate.Phase.ACTIVE, DictationBacklogMonitor.Level.BEHIND,
+                        DictationStereoTrial.Mode.FALLBACK_ROUTED_DEVICE_NULL))
+                }) {
+                    Text("실시간 수음·화자분리 아님", style = MaterialTheme.typography.labelMedium)
                     DictationCompactFeed(displayRows, renderLive = renderLive) {
                         val status = DictationStatusEvents { 1L }
                         repeat(3) {

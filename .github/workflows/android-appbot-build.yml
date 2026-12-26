@@ -31,6 +31,8 @@ on:
       - "android-appbot/**"
       # The Worker has its own deploy and test workflows; nothing in the APK reads it, so it must not publish a new APK.
       - "!android-appbot/cloudflare-gateway/**"
+      # Standalone signed Guide QA has its own source check; changes cannot alter the APK.
+      - "!android-appbot/scripts/dictation-real-guide-e2e/**"
       - "android-git-proof/**"
       - ".github/workflows/scripts/android-owner-git-signed-contract.sh"
       - ".github/workflows/scripts/android-dictation-local-git-proof.sh"

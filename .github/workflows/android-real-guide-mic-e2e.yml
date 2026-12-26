@@ -26,6 +26,11 @@ on:
         description: Exact APK versionCode
         required: true
         type: string
+      numeric_telemetry:
+        description: Opt-in disposable r1503 numeric telemetry (ordinary in-app MCP consent)
+        required: false
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       same_run:
@@ -97,6 +102,7 @@ jobs:
           SOURCE_COMMIT: ${{ inputs.source_commit }}
           VERSION_CODE: ${{ inputs.version_code }}
           SAME_RUN: ${{ inputs.same_run || github.workflow != 'Actual release Guide virtual microphone' }}
+          NUMERIC_TELEMETRY_REQUESTED: ${{ inputs.numeric_telemetry }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/real-guide-e2e-evidence"
@@ -121,6 +127,10 @@ jobs:
           grep -F "package: name='kr.kivilab.appbot' versionCode='$VERSION_CODE'" "$out/apk-identity.txt"
           echo "WK_TEST_APK=$apk" >> "$GITHUB_ENV"
           echo "WK_TEST_APK_SHA=$APK_SHA" >> "$GITHUB_ENV"
+          # Only explicit manual main dispatch of the verified exact published r1503.
+          telemetry="$(python android-appbot/scripts/dictation-real-guide-e2e/telemetry_dispatch.py --verified-proof "$out/signed-candidate-provenance.json")"
+          [[ "$telemetry" == 0 || "$telemetry" == 1 ]]
+          echo "WK_GUIDE_NUMERIC_TELEMETRY=$telemetry" >> "$GITHUB_ENV"
       - name: Prepare authenticated emulator client and synthetic public audio
         run: |
           set -euo pipefail

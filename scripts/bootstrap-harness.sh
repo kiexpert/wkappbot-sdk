@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Single-entry, Linux, (mostly) tokenless harness setup for cloud ROOT sessions.
 #
-# WHY: setup.ps1 is Windows-only, so new cloud (Linux) ROOT sessions came up without the harness --
+# WHY: the earlier setup script was Windows-only, so new cloud (Linux) ROOT sessions came up without the harness --
 # no wkappbot CLI, no guards ("roots running wild"). This one script finishes EVERYTHING a root needs:
 # the PUBLIC/tokenless parts (npm deps, PATH, the tokenless wkappbot skill-reader) always, and the FULL
 # harness brain when this environment's git credentials can reach the private kih source (path B, step 6).
@@ -12,11 +12,15 @@
 #
 # Idempotent. Optional steps are best-effort and never fatal; only a missing bin/ is fatal.
 #
-# NOTE: the FULL harness (eye/cdp/wkdoctor) needs the PowerShell brain bin/wkwrap.ps1, which lives in the
+# NOTE: the FULL harness (eye/cdp) needs the PowerShell brain bin/wkwrap.ps1, which lives in the
 # PRIVATE kih source and is NEVER vendored into the public SDK. Step 6 installs it from kih when reachable;
 # otherwise every root still gets a working `wkappbot skill read/list/search` via the tokenless fallback,
 # so no root is ever "wild" for skills.
 set -euo pipefail
+
+# npm postinstall runs this with nobody to answer: a git call that wants credentials must fail, not wait
+# (terminal prompt and Git Credential Manager window). Stored credentials keep working.
+export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
 
 REPO_ROOT="${1:-}"
 [ -n "$REPO_ROOT" ] || REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -71,14 +75,6 @@ else
   echo "[note] bin/wkwrap.ps1 (private kih brain) absent -- skipping pwsh; skill CLI works via the tokenless fallback"
 fi
 
-# 4) Self-heal via the real doctor only when the brain can actually run.
-if [ -f "$BIN/wkwrap.ps1" ] && command -v powershell >/dev/null 2>&1 && [ -x "$BIN/wkdoctor.sh" ]; then
-  echo "[..] wkdoctor self-heal"
-  bash "$BIN/wkdoctor.sh" && echo "[ok] wkdoctor done" || echo "[warn] wkdoctor reported issues (non-fatal)"
-else
-  echo "[note] skipping wkdoctor (needs pwsh + private bin/wkwrap.ps1)"
-fi
-
 # 5) Sanity: the skill CLI must work on every root, brain or not.
 if [ -x "$BIN/wkappbot" ]; then
   n="$("$BIN/wkappbot" skill list 2>/dev/null | wc -l | tr -d ' ')"
@@ -107,4 +103,4 @@ else
   echo "[wk-boot] private harness unreachable: tokenless skills only"
 fi
 
-echo "[OK] harness setup complete. Skills always work via the tokenless CLI; the full harness (eye/cdp/wkdoctor) activates in step 6 whenever this environment can reach the private kih brain."
+echo "[OK] harness setup complete. Skills always work via the tokenless CLI; the full harness (eye/cdp) activates in step 6 whenever this environment can reach the private kih brain."

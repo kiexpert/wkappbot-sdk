@@ -33,8 +33,9 @@ class DictationMultiSourceVisualInstrumentation : Instrumentation() {
                 run()
                 runTimedReplay()
                 runFollowAndCancel()
+                runDensity()
             }
-            result.putString("stream", "\nPASS: three simultaneous synthetic speaker revisions and screenshot proof\nPASS: horizontal reading anchor and pending preparation cancellation proof\n")
+            result.putString("stream", "\nPASS: three simultaneous synthetic speaker revisions and screenshot proof\nPASS: horizontal reading anchor and pending preparation cancellation proof\nPASS: same-width compact Guide density and accessible stop proof\n")
             finish(Activity.RESULT_OK, result)
         } catch (failure: Throwable) {
             result.putString("stream", "\nFAIL: synthetic multi-source proof: ${failure.stackTraceToString()}\n")

@@ -1,0 +1,94 @@
+import unittest,xml.etree.ElementTree as E
+from unittest.mock import patch,MagicMock
+from telemetry_ui import *
+def node(parent,tag="",txt="",pkg=PACKAGE,**attrs):
+ return E.SubElement(parent,"node",{"resource-id":tag,"text":txt,"package":pkg,"enabled":"true",**attrs})
+def card(parent,name,secret):
+ c=node(parent)
+ node(c,txt=name);node(c,txt=secret);node(c,txt="지금만 보여요. 복사해 두세요.")
+ node(c,"token_copy_"+name);node(c,"token_revoke_"+name)
+ return c
+class TestTokenScene(unittest.TestCase):
+ def test_exact_own_card_not_unrelated_secret(self):
+  root=E.Element("node",{"package":PACKAGE})
+  name=NAME_PREFIX+"a"*12
+  card(root,"기본","b"*48);card(root,name,"c"*48)
+  self.assertEqual(token_from_named_card(nodes_of(root),name),"c"*48)
+ def test_ambiguous_or_foreign_or_missing_secret_fails(self):
+  root=E.Element("node",{"package":PACKAGE});name=NAME_PREFIX+"a"*12
+  c=card(root,name,"c"*48);node(c,txt="d"*48)
+  with self.assertRaises(Blocked):token_from_named_card(nodes_of(root),name)
+  root=E.Element("node",{"package":PACKAGE});card(root,name,"c"*48);node(root,pkg="other.app")
+  with self.assertRaises(Blocked):token_from_named_card(nodes_of(root),name)
+  root=E.Element("node",{"package":PACKAGE});card(root,name,"hidden")
+  with self.assertRaises(Blocked):token_from_named_card(nodes_of(root),name)
+ def test_switch_state_never_guessed(self):
+  root=E.Element("node",{"package":PACKAGE});n=node(root,checkable="true",checked="false")
+  self.assertFalse(checked(root));n.set("checked","true");self.assertTrue(checked(root))
+  node(root,checkable="true",checked="false")
+  with self.assertRaises(Blocked):checked(root)
+ def test_exact_listener_only_ipv4_ipv6_loopback(self):
+  good="State Recv-Q Send-Q Local Address:Port Peer Address:Port"+chr(10)+"LISTEN 0 10 127.0.0.1:23456 0.0.0.0:*"+chr(10)+"LISTEN 0 10 [::1]:23456 [::]:*"
+  self.assertTrue(loopback_listeners_only(good,23456))
+  for local in ("0.0.0.0:23456","*:23456","[::]:23456","192.168.1.1:23456","127.0.0.2:23456"):
+   self.assertFalse(loopback_listeners_only(good+chr(10)+"LISTEN 0 10 "+local+" 0.0.0.0:*",23456))
+  self.assertFalse(loopback_listeners_only("",23456))
+  self.assertFalse(loopback_listeners_only("LISTEN unexpected",23456))
+  self.assertFalse(loopback_listeners_only("LISTEN 0 10 [::1]:23456 [::]:*",23456))
+ def test_unsafe_forward_is_removed_before_use(self):
+  u=DisposableUI.__new__(DisposableUI);u.serial="emulator-5554";u.port=None
+  u.adb=MagicMock(side_effect=["23456","emulator-5554 tcp:23456 tcp:8765"+chr(10),"",""])
+  with patch("telemetry_ui.subprocess.check_output",return_value="LISTEN 0 10 0.0.0.0:23456 0.0.0.0:*"):
+   with self.assertRaisesRegex(Blocked,"unverified_and_removed"):u._forward()
+  u.adb.assert_any_call("emulator-5554","forward","--remove","tcp:23456")
+  self.assertIsNone(u.port)
+ def test_density_stop_uses_actual_stop_even_after_latched_loss(self):
+  from test_renderer_profile import density
+  active=density(state="마이크 활성 · 모노(경로 없음) · 입력 누락")[2]
+  off=density(state="마이크 비활성 · 입력 누락",stop=False,live=False)[2]
+  u=DisposableUI.__new__(DisposableUI);u.profile=DENSITY;u.serial="emulator-5554"
+  u.ensure_guide=MagicMock();u.snapshot=MagicMock(side_effect=[active,off]);u.tap=MagicMock()
+  stop=unique(active,"dictation_stop_capture");u.find=MagicMock(return_value=stop)
+  with patch("telemetry_ui.time.sleep"):u.stop_capture()
+  u.tap.assert_called_once_with(u.serial,stop)
+  u=DisposableUI.__new__(DisposableUI);u.profile=DENSITY;u.serial="emulator-5554"
+  u.ensure_guide=MagicMock();u.snapshot=MagicMock(return_value=density(state="마이크 활성 · fake · 정상")[2]);u.tap=MagicMock()
+  with self.assertRaisesRegex(Blocked,"lifecycle_unverified"):u.stop_capture()
+  u.tap.assert_not_called()
+ def test_cleanup_requires_fresh_mcp_switch_off_and_preserves_marker(self):
+  def trial(restored):
+   u=DisposableUI.__new__(DisposableUI);u.serial="emulator-5554";u.created=False;u.port=None;u.client=None
+   u.safe=True;u.mcp_changed=True;u.marker=MagicMock();u.revoke_tapped=False;u.revocation_verified=False
+   u.open_advanced=MagicMock();u.tap=MagicMock()
+   a=E.Element("node",{"package":PACKAGE,"resource-id":"home_mcp_switch","enabled":"true"})
+   node(a,checked="true",checkable="true")
+   b=E.Element("node",{"package":PACKAGE,"resource-id":"home_mcp_switch","enabled":"true"})
+   node(b,checked="false" if restored else "true",checkable="true")
+   u.find=MagicMock(side_effect=[a,b])
+   def safe_return():u.safe=True
+   u.close_advanced=MagicMock(side_effect=safe_return)
+   with patch("telemetry_ui.time.sleep"):
+    if restored:u.cleanup()
+    else:
+     with self.assertRaisesRegex(Blocked,"credential_scene_not_cleared"):u.cleanup()
+   self.assertEqual(u.find.call_count,2);u.tap.assert_called_once_with(u.serial,a)
+   self.assertEqual(u.mcp_changed,not restored);self.assertEqual(u.safe,restored)
+   if restored:u.marker.unlink.assert_called_once_with(missing_ok=True)
+   else:u.marker.unlink.assert_not_called()
+  trial(True);trial(False)
+ def test_timeout_cleanup_revokes_ui_without_session_call(self):
+  u=DisposableUI.__new__(DisposableUI);u.serial="emulator-5554";u.name=NAME_PREFIX+"a"*12
+  u.created=True;u.port=None;u.client=MagicMock();u.safe=True;u.mcp_changed=False
+  u.revoke_tapped=False;u.revocation_verified=False;u.marker=MagicMock()
+  u.ensure_guide=MagicMock();u.open_advanced=MagicMock();u.tap=MagicMock()
+  u.find=MagicMock(return_value="exact revoke")
+  def close():u.safe=True
+  u.close_advanced=MagicMock(side_effect=close)
+  with patch("telemetry_ui.time.sleep"):
+   with self.assertRaisesRegex(Blocked,"revocation_unconfirmed"):u.cleanup(verify_session=False,close_session=False)
+  u.find.assert_called_once_with("token_revoke_"+u.name,down=True)
+  u.tap.assert_called_once_with(u.serial,"exact revoke")
+  u.client.verify_revoked.assert_not_called();u.client.close.assert_not_called()
+  self.assertTrue(u.revoke_tapped);self.assertFalse(u.revocation_verified)
+  u.marker.unlink.assert_called_once_with(missing_ok=True)
+if __name__=="__main__":unittest.main()

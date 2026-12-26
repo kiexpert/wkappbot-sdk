@@ -138,8 +138,8 @@ echo ""
 
 # ── R. RELEASE ───────────────────────────────────────────────────────
 echo "## R. SDK Release"
-gh release list --repo "$REPO" --limit 1 2>/dev/null \
-  | awk '{printf "  Latest: %s (%s)\n", $1, $3}' || true
+gh release view --repo "$REPO" --json tagName,publishedAt --jq '[.tagName, .publishedAt] | join(" ")' 2>/dev/null \
+  | awk '{printf "  Latest: %s (%s)\n", $1, $2}' || true
 echo ""
 
 # ── X. CROSS-REPO AUDIT ──────────────────────────────────────────────
@@ -192,7 +192,7 @@ echo ""
 
 # X4. Releases — latest tag matches expected pattern
 echo "### X4. Releases"
-SDK_REL=$(gh release list --repo "kiexpert/wkappbot-sdk" --limit 1 2>/dev/null | awk '{print $1}' || echo "?")
+SDK_REL=$(gh release view --repo "kiexpert/wkappbot-sdk" --json tagName --jq .tagName 2>/dev/null || echo "?")
 CORE_REL=$(gh release list --repo "kiexpert/WKAppBot" --limit 1 2>/dev/null | awk '{print $1}' || echo "?")
 echo "  wkappbot-sdk latest : $SDK_REL"
 echo "  WKAppBot latest     : $CORE_REL"

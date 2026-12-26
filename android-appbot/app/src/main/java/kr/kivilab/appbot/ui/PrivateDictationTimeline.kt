@@ -54,10 +54,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.PlatformTextStyle
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import kotlinx.coroutines.Dispatchers
@@ -236,11 +233,7 @@ internal fun PrivateDictationTimeline(
     // Memo-like density: text's intrinsic measured height, not an action-sized
     // box. Font scale and line wrapping still apply; every sentence is a separate
     // accessible edit action keyed by its original archive row.
-    val memoStyle = MaterialTheme.typography.bodyMedium.copy(
-        fontSize = 14.sp, lineHeight = 16.sp, letterSpacing = 0.sp,
-        platformStyle = PlatformTextStyle(includeFontPadding = false),
-        lineHeightStyle = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.Both),
-    )
+    val memoStyle = dictationMemoStyle(compact)
     val neutralShadow = dictationNeutralShadow(memoStyle)
     val editLabel = stringResource(R.string.dictation_edit_title)
     // Match exact visible rows after the recent-nine/page selection. Hints are
@@ -303,14 +296,16 @@ internal fun PrivateDictationTimeline(
             unassignedTail = unassignedTail?.takeIf { it.hostKey == row.key }?.progress)
     }
     if (compact) {
-        DictationCompactFeed(liveRows, modifier.dictationOrientationBackdrop(orientation, orientationEnabled, visualColor)
-            .dictationAcousticBackdrop(visual, visualColor), before = {
-                header()
-                if (orientationEnabled) Text(stringResource(orientationLabel), style = memoStyle, color = visualColor)
-            }, renderLive = renderLive) {
+        val orientationDescription = if (orientationEnabled) stringResource(orientationLabel) else null
+        val compactModifier = modifier.dictationOrientationBackdrop(orientation, orientationEnabled, visualColor)
+            .dictationAcousticBackdrop(visual, visualColor)
+        DictationCompactFeed(liveRows, if (orientationDescription != null) compactModifier.semantics {
+            stateDescription = orientationDescription
+        } else compactModifier, before = header, renderLive = renderLive) {
             noiseSummary?.let { renderNoiseSummary(it) }
             if (archiveUnavailable) Text(stringResource(R.string.dictation_archive_unavailable))
-            else if (rows.isEmpty()) Text(stringResource(R.string.dictation_home_empty))
+            else if (DictationGuidePresentation.showEmptyArchive(rows.isNotEmpty(), liveRows.isNotEmpty()))
+                Text(stringResource(R.string.dictation_home_empty))
             shownRows.forEach { row -> androidx.compose.runtime.key(row.id) { renderRow(row) } }
         }
     } else if (!followTranscript) {

@@ -75,6 +75,7 @@
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wkdr-emergency-doctor-wkappbot-core-spawn-storm-kill.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wkjobs-ai-process-monitor.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-physical-noise-removal.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-signed-guide-qa.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-recognition-dictionary.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-representative-qualification.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-webbot/ask-gpt-editor-wait-tag-and-rescue-fallback.html</loc></url>
@@ -270,7 +271,6 @@
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wt-terminal-a11y-type-read-design.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/youtube-ad-skipper.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-stereo-source-separation.html</loc></url>
-<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-signed-guide-qa.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-rhythm-timing.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-live-renderer.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-webbot/cdp-appbot-sleep.html</loc></url>

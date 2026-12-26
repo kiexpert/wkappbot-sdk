@@ -4,7 +4,7 @@ on:
     paths:
       - 'experiments/pronunciation-million-reference/**'
       - '.github/workflows/pronunciation-million-reference.yml'
-      - '.github/workflows/scripts/research-selftest-routing.ps1'
+      - '.github/workflows/scripts/research-selftest-routing.mjs'
   workflow_dispatch:
     inputs:
       stage:

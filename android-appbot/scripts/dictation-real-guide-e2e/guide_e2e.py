@@ -2,6 +2,7 @@
 Permission onboarding must follow UI; never grant permissions or mutate app data directly.
 """
 import argparse,hashlib,json,pathlib,re,subprocess,time,unicodedata,uuid,xml.etree.ElementTree as ET
+from renderer_profile import LEGACY,RENDERER,MODERN_PROFILES,from_evidence,renderer_ready,renderer_route,quiet_ready,quality_sample,quality_verdict,queue_state,LOST
 PACKAGE="kr.kivilab.appbot"
 def adb(serial,*args,binary=False,timeout=30):
  return subprocess.check_output(["adb","-s",serial,*args],text=not binary,timeout=timeout)
@@ -46,9 +47,11 @@ def tap(s,node):
  adb(s,"shell","input","tap",str((a+c)//2),str((b+d)//2))
 def rowtext(nodes):
  return [phrases(list(n.iter("node"))) for n in tagged(nodes,"dictation_sentence_row")]
-def active(nodes):
+def active(nodes,profile=LEGACY):
+ if profile in MODERN_PROFILES:return renderer_ready(nodes,profile)
  return tagged(nodes,"appbot_guide_tab") and tagged(nodes,"home_dictation_card") and "받아쓰는 중 · 자동 음향 분석" in phrases(nodes)
-def returned_guide(nodes):
+def returned_guide(nodes,profile=LEGACY):
+ if profile in MODERN_PROFILES:return renderer_ready(nodes,profile)
  # Only AFTER exact initial ACTIVE; real noncompact route is independently required before speech.
  # r1469's owner feed may change its status event to queue lag while its
  # capture-backed live slot remains visible. Do not equate lag with Stop.
@@ -67,12 +70,12 @@ def own_nodes(raw):
  own=list(tree.iter("node"))
  if not own or any(x.get("package")!=PACKAGE or "fixture_" in x.get("resource-id","") for x in own):raise AssertionError("Only unobscured actual signed AppBot Guide evidence accepted")
  return own
-def onboarding_active_proof(raw):
+def onboarding_active_proof(raw,profile=LEGACY):
  # This file is produced during the same isolated run by normal_onboarding.py,
  # only after actual ACTIVE text + real OS consent. Require the genuine live slot too.
  try:own=own_nodes(raw)
  except AssertionError as e:raise RuntimeError(str(e)) from e
- if not (active(own) and returned_guide(own)):raise RuntimeError("Same-run initial active Guide evidence missing")
+ if not (active(own,profile) and returned_guide(own,profile)):raise RuntimeError("Same-run initial active Guide evidence missing")
  return True
 def has_required_grants(package_dump):
  # The only relevant grants are the two previously exercised ordinary OS prompts.
@@ -81,15 +84,15 @@ def has_required_grants(package_dump):
   states=re.findall(r"(?m)^\s*android\.permission\."+name+r": granted=(true|false)(?:[,\s]|$)",package_dump)
   if states!=["true"]:return False
  return True
-def capture_ready(nodes,initial_active,grants):
+def capture_ready(nodes,initial_active,grants,profile=LEGACY):
  return bool(initial_active and grants and nodes and all(x.get("package")==PACKAGE for x in nodes)
              and not any("fixture_" in x.get("resource-id","") for x in nodes)
-             and returned_guide(nodes))
-def wait_capture_ready(s,out,seconds=180):
+             and returned_guide(nodes,profile))
+def wait_capture_ready(s,out,seconds=180,profile=LEGACY):
  # The strict ACTIVE label was already observed by actual onboarding. A current
  # lag event must not force a second occurrence of that transient label.
  proof=out.parent/"onboarding"/"04-actual-active.xml"
- initial_active=onboarding_active_proof(proof.read_bytes())
+ initial_active=onboarding_active_proof(proof.read_bytes(),profile)
  deadline=time.monotonic()+seconds;consecutive=0
  while time.monotonic()<deadline:
   try:
@@ -97,17 +100,31 @@ def wait_capture_ready(s,out,seconds=180):
    nodes=own_nodes(raw)
    grants=has_required_grants(adb(s,"shell","dumpsys","package",PACKAGE))
    if not grants:raise RuntimeError("Actual OS microphone or notification grant missing/revoked")
-   if capture_ready(nodes,initial_active,grants):
+   if capture_ready(nodes,initial_active,grants,profile) and (profile==LEGACY or renderer_route(nodes,profile)):
     consecutive+=1
     if consecutive>=2:
      save(out,"00-ready-before-route",raw,s)
-     print("Actual Guide still capture-backed after onboarding; observed status: "+phrases(tagged(nodes,"dictation_status_event")),flush=True)
+     print("Actual Guide still capture-backed after onboarding; observed status: "+(queue_state(nodes,profile) if profile in MODERN_PROFILES else phrases(tagged(nodes,"dictation_status_event"))),flush=True)
      return nodes,raw
    else:consecutive=0
   except (subprocess.SubprocessError,ET.ParseError,AssertionError):
    consecutive=0
   time.sleep(.5)
  raise RuntimeError("Timed out waiting for current capture-backed Guide after strict same-run activation")
+def ensure_quiet_renderer(s,out,name,previous,seconds=90,profile=RENDERER):
+ deadline=time.monotonic()+seconds; consecutive=0
+ while time.monotonic()<deadline:
+  try:
+   nodes,raw=dump(s)
+   if not has_required_grants(adb(s,"shell","dumpsys","package",PACKAGE)):raise RuntimeError("OS grant revoked")
+   if queue_state(nodes,profile)==LOST:raise RuntimeError("Current input loss")
+   if quiet_ready(nodes,profile) and rowtext(nodes)==previous:
+    consecutive+=1
+    if consecutive>=2:save(out,name,raw,s);return nodes,raw
+   else:consecutive=0
+  except (subprocess.SubprocessError,ET.ParseError,AssertionError):consecutive=0
+  time.sleep(.5)
+ raise RuntimeError("Current renderer quiet state/backlog not independently established")
 def dimensions(s):
  x=re.findall(r"(\d+)x(\d+)",adb(s,"shell","wm","size"))
  assert x
@@ -160,7 +177,7 @@ def cer(expected,observed):
 def save(out,name,raw,s):
  (out/(name+".xml")).write_bytes(raw)
  (out/(name+".png")).write_bytes(adb(s,"exec-out","screencap","-p",binary=True))
-def main():
+def main(telemetry=None):
  p=argparse.ArgumentParser();p.add_argument("--serial",required=True);p.add_argument("--discovery",type=pathlib.Path,required=True);p.add_argument("--output",type=pathlib.Path,required=True);p.add_argument("--apk-sha256",required=True);a=p.parse_args();s=a.serial;check_emulator(s)
  assert re.fullmatch(r"[0-9a-f]{64}",a.apk_sha256)
  # Verify installed APK bytes via ADB read-only, not merely claim supplied hash.
@@ -172,8 +189,12 @@ def main():
  a.output.mkdir(parents=True,exist_ok=False)
  # Test runner first installs a known signed APK, then normal emulator UI consent, notification and mic permission.
  # The script checks state, not bypasses the normal grant flow or directly starts the worker.
- nodes,raw=wait_capture_ready(s,a.output,180)
- route,nodes,raw=inspect_route(s,a.output)
+ profile=from_evidence(a.output.parent,a.apk_sha256)
+ nodes,raw=wait_capture_ready(s,a.output,180,profile)
+ if profile in MODERN_PROFILES:
+  route=renderer_route(nodes,profile);assert route
+  save(a.output,"00-real-route",raw,s)
+ else:route,nodes,raw=inspect_route(s,a.output)
  if not has_required_grants(adb(s,"shell","dumpsys","package",PACKAGE)):raise RuntimeError("Actual OS grant revoked after route verification")
  save(a.output,"00-ready",raw,s)
  before=rowtext(nodes)
@@ -184,6 +205,7 @@ def main():
   temporary.write_text(json.dumps(results,ensure_ascii=False,indent=2))
   temporary.replace(a.output/"result.json")
  results["scope"]="actual signed AppBot Guide + external virtual microphone + production worker"
+ results["profile"]=profile
  results["complete"]=False
  results["strict_pass"]=False
  persist()
@@ -192,6 +214,9 @@ def main():
         ("korean2",("버스","중앙역","도착","승차권"),"지금 버스가 중앙역에 도착합니다. 승차권을 준비해 주세요.",True),
         ("english",("train","station","ticket"),"The morning train arrives at the central station. Please keep your ticket ready.",False))
  for case,wanted,expected,required in cases:
+  if telemetry is not None:telemetry.mark("quiet")
+  if profile in MODERN_PROFILES:ensure_quiet_renderer(s,a.output,case+"-quiet-before",before,profile=profile)
+  observation=[]
   cmd=["python3",str(pathlib.Path(__file__).with_name("inject_public_mic.py")),"--serial",s,"--discovery",str(a.discovery),"--case",case]
   info={"case":case,"required":required,"expected":expected,"before_rows":before.copy(),
         "pcm_events":[],"live_progress_seen":False,"live_preview_seen":False,
@@ -202,7 +227,11 @@ def main():
   results["cases"].append(info);persist()
   def sample(nodes,raw,during_subprocess=False):
    now=time.monotonic_ns()
-   status=phrases(tagged(nodes,"dictation_status_event"))
+   if profile in MODERN_PROFILES:
+    if not has_required_grants(adb(s,"shell","dumpsys","package",PACKAGE)):raise RuntimeError("OS grant revoked during speech")
+    observation.append(quality_sample(nodes,now,profile))
+    if not renderer_ready(nodes,profile) or not renderer_route(nodes,profile):raise RuntimeError("Current capture loss/inactive/route unverified during speech")
+   status=queue_state(nodes,profile) if profile in MODERN_PROFILES else phrases(tagged(nodes,"dictation_status_event"))
    if not info["status_samples"] or info["status_samples"][-1]["status"]!=status:
     info["status_samples"].append({"monotonic_ns":now,"status":status})
    progress=tagged(nodes,"local_dictation_live_progress")
@@ -228,6 +257,7 @@ def main():
   failure=None;proc=None
   try:
    with events_path.open("w") as events,errors_path.open("w") as errors:
+    if telemetry is not None:telemetry.mark(case)
     info["subprocess_start_ns"]=time.monotonic_ns()
     proc=subprocess.Popen(cmd,stdout=events,stderr=errors,text=True)
     with (a.output.parent/"state.txt").open("a") as state:state.write("Virtual mic subprocess started: "+case+"\n")
@@ -235,6 +265,7 @@ def main():
      n,raw=dump(s);sample(n,raw,during_subprocess=True)
      time.sleep(.4)
     rc=proc.wait(timeout=10);info["subprocess_end_ns"]=time.monotonic_ns()
+    if telemetry is not None:telemetry.mark("recovery")
     assert rc==0,"Microphone injection failed"
     with (a.output.parent/"state.txt").open("a") as state:state.write("Virtual mic stream completed: "+case+"\n")
    # Stream proof must be captured even if recognition or UI assertions fail.
@@ -250,7 +281,7 @@ def main():
     time.sleep(6);n,raw=dump(s);sample(n,raw)
    else:
     # Preserve strict row gate; also sample the UI during the post-stream wait.
-    deadline=time.monotonic()+(120 if required else 30)
+    deadline=time.monotonic()+(120 if profile in MODERN_PROFILES or required else 30)
     while True:
      n,raw=dump(s);sample(n,raw)
      if len(rowtext(n))>len(before):break
@@ -261,11 +292,14 @@ def main():
    info["new_rows"]=new;info["rows"]=rowtext(n)
    obs=" ".join(re.sub(r"^(?:익명|화자[^:]*|잡음)\s*:\s*","",x).replace("ⓘ","") for x in new)
    info["observed"]=obs;info["score"]=cer(expected,obs) if expected else None
-   info["queue_lag_seen"]=any("밀리고 있어요" in x["status"] for x in info["status_samples"])
+   info["queue_lag_seen"]=any(("순차 처리 중" if profile in MODERN_PROFILES else "밀리고 있어요") in x["status"] for x in info["status_samples"])
    for name in ("first_live_progress_ns","first_nonidle_progress_ns","first_live_preview_ns","final_row_observed_ns"):
     if info[name] is not None:info[name.removesuffix("_ns")+"_from_stream_start_ms"]=(info[name]-e["stream_start"]["monotonic_ns"])/1e6
    if info["final_row_observed_ns"] is not None:
     info["final_row_after_stream_end_ms"]=(info["final_row_observed_ns"]-e["stream_end"]["monotonic_ns"])/1e6
+   if profile in MODERN_PROFILES:
+    info["quality_samples"]=observation
+    info["advisory_quality"]=quality_verdict(observation,e["stream_start"]["monotonic_ns"],e["stream_end"]["monotonic_ns"],info["final_row_observed_ns"],wanted)
    persist()
    if case=="silence":assert rowtext(n)==before,"Silence admitted a sentence"
    elif required:
@@ -275,12 +309,14 @@ def main():
     assert info["live_progress_during_subprocess"] or info["live_preview_during_subprocess"],"No live state observed during controlled Korean speech"
    before=rowtext(n);info["passed"]=True
   except (AssertionError,RuntimeError,subprocess.SubprocessError,ET.ParseError) as error:
+   if telemetry is not None:telemetry.mark("loss")
    info["failure"]=str(error);failure=error
    if events_path.exists():
     try:info["pcm_events"]=[json.loads(line) for line in events_path.read_text().splitlines() if line.strip()]
     except json.JSONDecodeError:info["pcm_event_parse_failed"]=True
   finally:
    if proc is not None and proc.poll() is None:proc.kill();proc.wait()
+   if profile in MODERN_PROFILES:info["quality_samples"]=observation
    results["live_progress_seen"]|=info["live_progress_seen"]
    results["live_preview_seen"]|=info["live_preview_seen"]
    persist()
