@@ -718,13 +718,31 @@ jobs:
           Write-Host ("CASE pwsh-install-cmd {0} (rc=$rc)" -f $(if ($ok) { 'PASS' } else { 'FAIL' }))
           if (-not $ok) { exit 1 }
 
+      - name: 5h. Polyglot launcher batch half from cmd and PowerShell
+        if: (runner.os == 'Windows') && env.LEG_OFF != '1'
+        shell: pwsh
+        working-directory: kih
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'poly'; New-Item -ItemType Directory -Force "$d\tools\agent" | Out-Null
+          Copy-Item tools\Agent.cmd "$d\tools\Agent.cmd"
+          Set-Content "$d\tools\agent\agent.js" "console.log('ARGS ' + JSON.stringify(process.argv.slice(2))); process.exit(7)"
+          $want = 'ARGS ["-model","haiku","-file","brief.md"]'
+          $o1 = (cmd /c "$d\tools\Agent.cmd --model haiku --file brief.md") -join "`n"; $r1 = $LASTEXITCODE
+          $o2 = (& "$d\tools\Agent.cmd" --model haiku --file brief.md) -join "`n"; $r2 = $LASTEXITCODE
+          $pass = 0
+          foreach ($c in @(@('cmd-batch-half', $o1, $r1), @('pwsh-batch-half', $o2, $r2))) {
+            if ($c[1].Trim() -eq $want -and $c[2] -eq 7) { $pass++; Write-Host "CASE $($c[0]) PASS" } else { Write-Host "CASE $($c[0]) FAIL rc=$($c[2]) out=$($c[1])" }
+          }
+          Write-Host "RESULT $pass/2"
+          if ($pass -ne 2) { exit 1 }
+
       - name: 6. Bash self-tests
         if: env.LEG_OFF != '1'
         shell: bash
         working-directory: kih
         run: |
           fail=0
-          for t in "tools/wk-hippo-archive-selftest.sh $FX" tools/wk-hippo-backfill-all-selftest.sh tools/wk-haiku-seat-nudge-selftest.sh tools/wk-allows-learn-prompt-selftest.sh tools/wk-stop-archive-e2e-selftest.sh tools/wk-agent-families-history-selftest.sh tools/wk-harness-heal-selftest.sh; do
+          for t in tools/wk-polyglot-selftest.sh "tools/wk-hippo-archive-selftest.sh $FX"tools/wk-hippo-backfill-all-selftest.sh tools/wk-haiku-seat-nudge-selftest.sh tools/wk-allows-learn-prompt-selftest.sh tools/wk-stop-archive-e2e-selftest.sh tools/wk-agent-families-history-selftest.sh tools/wk-harness-heal-selftest.sh; do
             out=$(bash $t 2>&1) || true
             echo "== $t"; printf '%s\n' "$out" | grep -E '^CASE .* FAIL|^RESULT' || true
             r=$(printf '%s\n' "$out" | grep '^RESULT' | tail -1 || true); set -- $r
