@@ -36,13 +36,15 @@ jobs:
       fail-fast: false
       matrix:
         ps: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.ps }}   # a step's own shell key cannot read the matrix
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
         with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: main, token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih, persist-credentials: false }
 
       - name: Doctor 08 on a scratch profile
-        shell: ${{ matrix.ps }}
         run: |
           $ErrorActionPreference = 'Continue'
           $kihAt = 'D:\GitHub\wkappbot-kih'   # the path module 08 names
@@ -104,7 +106,6 @@ jobs:
 
       - name: codex.cmd with and without the harness checkout beside it
         if: always()
-        shell: ${{ matrix.ps }}
         run: |
           $ErrorActionPreference = 'Continue'
           $box = Join-Path $env:RUNNER_TEMP 'codexbox'
