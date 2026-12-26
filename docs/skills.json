@@ -3661,31 +3661,6 @@
     "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=claude-md-diet-score-deadlock-reflex&label=daily"
   },
   {
-    "id": "claude-md-harness-rules",
-    "title": "claude-md-harness-rules",
-    "desc": "How to configure per-repo harness rules in CLAUDE.md: harness:safe/block/warn/done/skill syntax, tInput format, body lines, template injection. Includes the harness:skill study-lock (principle/implementation/usage): isEditOp recognition, file-path-only patterns, 4-condition block matrix, executed-read detection.",
-    "tags": [
-      "harness",
-      "claude-md",
-      "rules",
-      "safe",
-      "block",
-      "warn",
-      "done",
-      "skill",
-      "study-lock",
-      "iseditop",
-      "per-repo",
-      "config"
-    ],
-    "repo": "kiexpert/wkappbot-sdk",
-    "command": "wkappbot skill run claude-md-harness-rules",
-    "status": "public",
-    "sourcePath": "skills/wkappbot-workflow/claude-md-harness-rules.skill.json",
-    "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-workflow/claude-md-harness-rules.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=claude-md-harness-rules&label=daily"
-  },
-  {
     "id": "claude-named-tool-shim-symlink-install-non-wkwrap-tools",
     "title": "Claude-named tool shim symlink install (non-wkwrap tools)",
     "desc": "How to manually install Claude-named .cmd shims into WKAppBot/bin/ when wkwrap --install does not cover them.",
@@ -3782,6 +3757,37 @@
     "sourcePath": "skills/personal-docs/claude-md-guide-ref.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/personal-docs/claude-md-guide-ref.skill.json",
     "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=CLAUDE.md%20Guide%20Reference%3A%20History%2C%20incidents%2C%20and%20precedents&label=daily"
+  },
+  {
+    "id": "claude-md-harness-rules",
+    "title": "CLAUDE.md harness rules (T1 core): syntax + study-lock + score",
+    "desc": "How to configure per-repo CLAUDE.md harness rules: harness:safe/block/warn/done/skill syntax, tInput format, body lines, the study-lock principle, the TIER0/1/2 exemption ladder, and the skill-currency SCORE formula. T1 core -- recipes in -howto, dated impl history + gemini dynamic-deny internals in -ref, full pre-2026-07-09 step archive in git history.",
+    "tags": [
+      "harness",
+      "claude-md",
+      "rules",
+      "safe",
+      "block",
+      "warn",
+      "done",
+      "skill",
+      "study-lock",
+      "iseditop",
+      "per-repo",
+      "config",
+      "규칙",
+      "차단",
+      "스터디락",
+      "잠금",
+      "점수",
+      "다이어트"
+    ],
+    "repo": "kiexpert/wkappbot-sdk",
+    "command": "wkappbot skill run claude-md-harness-rules",
+    "status": "public",
+    "sourcePath": "skills/wkappbot-workflow/claude-md-harness-rules.skill.json",
+    "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-workflow/claude-md-harness-rules.skill.json",
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=CLAUDE.md%20harness%20rules%20(T1%20core)%3A%20syntax%20%2B%20study-lock%20%2B%20score&label=daily"
   },
   {
     "id": "claude-md-guide-howto",
@@ -4934,8 +4940,8 @@
   },
   {
     "id": "cross-family-harness-integration",
-    "title": "Cross-family harness integration (Claude / gemini / agy / codex)",
-    "desc": "How the wkharness guard stack reaches each AI family, why gemini showed false 'Hook failed' + permission prompts, and how to hard-enforce guards on gemini precisely. The hard-won 2026-06-11 playbook. Read before touching D:/GitHub/wkharness.ps1, autonomy.toml, or any cross-family hook. Cluster: -howto (implementation), -ref (the v0->v2 evolution + discoveries). Related: [[claude-md-harness-rules]].",
+    "title": "Cross-Family Harness Integration",
+    "desc": "Cross-family harness integration guidelines and compatibility practices",
     "tags": [
       "harness",
       "gemini",
@@ -4945,14 +4951,16 @@
       "autonomy-toml",
       "hook",
       "dynamic-deny",
-      "verification"
+      "verification",
+      "남은-파워쉘-노드변환후-삭제=powershell-to-node-js-port-migration-delete-ps1-wkjs",
+      "파워쉘-아직-활약한다-소문-있는데-사실인가?=pwsh-flip-powershell-to-node-hook-runtime-migration"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run cross-family-harness-integration",
     "status": "public",
     "sourcePath": "skills/wkappbot/cross-family-harness-integration.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot/cross-family-harness-integration.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Cross-family%20harness%20integration%20(Claude%20%2F%20gemini%20%2F%20agy%20%2F%20codex)&label=daily"
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Cross-Family%20Harness%20Integration&label=daily"
   },
   {
     "id": "cross-family-harness-integration-howto",
