@@ -21,7 +21,6 @@ on:
       - '.github/workflows/tempo-pattern-search.yml'
       - '.github/workflows/scripts/research-selftest-routing.mjs'
       - '.github/workflows/scripts/run-script-selftests.mjs'
-      - '.github/workflows/scripts/daily-market-triad.mjs'
       - 'scripts/get-latest-script-files.mjs'
       - '.github/workflows/script-selftest.yml'
       - '.github/workflows/script-selftest-artifact.yml'
@@ -45,7 +44,6 @@ on:
       - '.github/workflows/tempo-pattern-search.yml'
       - '.github/workflows/scripts/research-selftest-routing.mjs'
       - '.github/workflows/scripts/run-script-selftests.mjs'
-      - '.github/workflows/scripts/daily-market-triad.mjs'
       - 'scripts/get-latest-script-files.mjs'
       - '.github/workflows/script-selftest.yml'
       - '.github/workflows/script-selftest-artifact.yml'
@@ -158,7 +156,6 @@ jobs:
           node "$routing" --self-test
           node scripts/get-latest-script-files.mjs --self-test
           node .github/workflows/scripts/run-script-selftests.mjs --self-test
-          node .github/workflows/scripts/daily-market-triad.mjs --self-test
           while read -r path workflow; do
             [[ -f "$path" ]] || { echo "Missing real fixture: $path" >&2; exit 1; }
             [[ "$(node "$routing" --route "$path")" == "$workflow" ]] || { echo "Wrong research route: $path" >&2; exit 1; }

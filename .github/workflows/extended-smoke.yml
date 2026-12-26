@@ -201,7 +201,7 @@ jobs:
         exit "$failed"
 
     - name: Commit sidecar
-      if: ${{ always() }}
+      if: ${{ always() && github.ref == 'refs/heads/main' }}   # it pushes HEAD to main
       shell: bash
       run: |
         git config user.name  'github-actions[bot]'
