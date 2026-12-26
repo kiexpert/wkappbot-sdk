@@ -40,8 +40,20 @@ def extract_exact(path,apk,proof):
  with zipfile.ZipFile(apk) as z:
   for name in NATIVE:
    require(z.namelist().count(name)==1 and z.getinfo(name).file_size>0,"Required real ARM64 native engine absent")
+def verify_signer(text):
+ # apksigner itself must have exited successfully before this check.
+ # SDK 34 emits "Signer #1 certificate...", newer SDK emits "V2 Signer: certificate...".
+ # Permit one well-formed certificate digest only; reject additional/malformed
+ # signer lines (even identical digests), and retain the pinned release identity.
+ digest_lines=[line for line in text.splitlines() if "certificate sha-256 digest" in line.lower()]
+ require(len(digest_lines)==1,"Missing or ambiguous signer SHA-256 digest")
+ match=re.fullmatch(r"(?:Signer #1|V2 Signer:) certificate SHA-256 digest: ([a-f0-9]{64})",digest_lines[0])
+ require(match is not None and match.group(1)==SIGNER,"Unexpected signed APK certificate identity or format")
+ return match.group(1)
 def main():
- p=argparse.ArgumentParser();p.add_argument("--metadata-only",action="store_true");a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument("--metadata-only",action="store_true");p.add_argument("--signer-file",type=pathlib.Path);a=p.parse_args()
+ if a.signer_file is not None:
+  verify_signer(a.signer_file.read_text());print("Exact stable signing certificate verified");return
  d=pathlib.Path(os.environ["RUNNER_TEMP"])
  proof=provenance(*(json.loads((d/f"candidate-{k}.json").read_text()) for k in ("artifact","run","jobs")),os.environ)
  if not a.metadata_only:

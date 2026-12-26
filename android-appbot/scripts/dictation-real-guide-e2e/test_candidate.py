@@ -1,5 +1,5 @@
 import hashlib,pathlib,tempfile,unittest,zipfile
-from verify_candidate import provenance,extract_exact,digest,NATIVE,REPO,REPO_ID,WORKFLOW,ARTIFACT_NAME
+from verify_candidate import provenance,extract_exact,digest,verify_signer,SIGNER,NATIVE,REPO,REPO_ID,WORKFLOW,ARTIFACT_NAME
 class CandidateTest(unittest.TestCase):
  def setUp(self):
   self.p={"ARTIFACT_ID":"123","BUILD_RUN_ID":"456","VERSION_CODE":"789","SOURCE_COMMIT":"a"*40,"ZIP_SHA":"b"*64,"APK_SHA":"c"*64}
@@ -37,4 +37,15 @@ class CandidateTest(unittest.TestCase):
    with zipfile.ZipFile(apk,"w") as z:z.writestr(NATIVE[0],b"synthetic-unit-fixture")
    with zipfile.ZipFile(outer,"w") as z:z.write(apk,"app-release.apk")
    with self.assertRaisesRegex(ValueError,"native engine"):extract_exact(outer,d/"out.apk",{"zip_sha256":digest(outer),"apk_sha256":digest(apk)})
+ def test_signer_old_and_current_v2_format(self):
+  for prefix in ("Signer #1","V2 Signer:"):
+   output=prefix+" certificate DN: CN=AppBot\n"+prefix+" certificate SHA-256 digest: "+SIGNER+"\n"+prefix+" certificate SHA-1 digest: abcd\n"
+   self.assertEqual(verify_signer(output),SIGNER)
+ def test_signer_wrong_missing_malformed_or_multiple(self):
+  valid="V2 Signer: certificate SHA-256 digest: "+SIGNER
+  for output in ("","Signer #2 certificate SHA-256 digest: "+SIGNER,
+                 valid.replace(SIGNER,"0"*64),valid+" extra",valid+"\n"+valid,
+                 valid+"\nSigner #2 certificate SHA-256 digest: "+"0"*64,
+                 valid+"\nmalformed certificate SHA-256 digest: ?"):
+   with self.assertRaises(ValueError):verify_signer(output)
 if __name__=="__main__":unittest.main()
