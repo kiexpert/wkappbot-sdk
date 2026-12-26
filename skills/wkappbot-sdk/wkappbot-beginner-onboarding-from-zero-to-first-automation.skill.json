@@ -13,7 +13,7 @@
     "Verify install: open a fresh terminal and run 'wkappbot --version' - it should print the version string and exit 0.",
     "Check license: 'wkappbot license status' - on a fresh install this shows tier=Free with no pending invites; all base features (a11y, inspect, run, scenario, skill, speak, file, logcat) are already usable.",
     "Upgrade (optional): follow SUBSCRIBE.md - bank-transfer 100k KRW (CDP) or 500k KRW (Sudo) to KIS with your GitHub username as the memo, wait up to 1 hour, accept the GitHub collaborator invite at github.com/notifications, re-run 'wkappbot license status' to confirm tier upgrade.",
-    "First automation: 'wkappbot windows' or 'wkappbot a11y windows' shows wkappbot-related windows (default filter: wkappbot*). Use 'wkappbot windows *' or 'wkappbot a11y find *' to list ALL visible top-level windows. Confirms the Win32/UIA pipeline is working end-to-end.",
+    "First automation: on Windows PC consult current advertised CLI help, then read-only find or inspect to discover a visible permitted target and verify its grap. Retired CLI window-enumeration spelling is masked; do not reconstruct or invoke it. Verify the Win32/UIA path using only supported commands.",
     "Correct default behavior: 'wkappbot windows' (no args) = wkappbot* filter. Use 'wkappbot windows *' to list all windows. Old docs said 'lists all' which was incorrect.",
     "[AUDIT 2026-06-03] source_refs broken: missing SUBSCRIBE.md, PRICING.md and README patterns Installation/Activate License."
   ],
@@ -26,11 +26,6 @@
     {
       "cmd": "gh auth status",
       "expect": "Logged in to github.com as <user>",
-      "prompt": null
-    },
-    {
-      "cmd": "wkappbot a11y windows",
-      "expect": "lists at least one window with a grap address",
       "prompt": null
     }
   ],
@@ -72,6 +67,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-04-28T18:32:49.5461204Z",
-  "updated": "2026-06-02T19:49:19.3919543Z",
-  "version": "1.3"
+  "updated": "2026-12-26T07:25:43.381304Z",
+  "version": "1.4"
 }

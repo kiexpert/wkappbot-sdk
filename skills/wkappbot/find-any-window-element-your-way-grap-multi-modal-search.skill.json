@@ -12,11 +12,6 @@
   ],
   "requirements": [
     {
-      "cmd": "wkappbot a11y windows",
-      "expect": "hwnd",
-      "prompt": null
-    },
-    {
       "cmd": "wkappbot a11y find '*calc*'",
       "expect": "TARGET",
       "prompt": null
@@ -41,6 +36,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-04-07T04:52:43.2106717Z",
-  "updated": "2026-05-18T05:34:08.0270843Z",
-  "version": "1.4"
+  "updated": "2026-12-26T07:25:43.381304Z",
+  "version": "1.5"
 }
