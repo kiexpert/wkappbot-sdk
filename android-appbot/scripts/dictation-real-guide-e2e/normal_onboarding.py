@@ -1,5 +1,6 @@
 """Fresh disposable AVD only; ordinary AppBot consent and OS notification/mic UI."""
 import argparse,pathlib,re,subprocess,time,xml.etree.ElementTree as ET
+from renderer_profile import from_evidence,LEGACY
 from guide_e2e import check_emulator,adb,PACKAGE,tap,scroll,save,fresh_ui,active,returned_guide
 
 def ui(s):
@@ -18,6 +19,7 @@ def grant(s,name):
 
 def main():
  p=argparse.ArgumentParser();p.add_argument("--serial",required=True);p.add_argument("--evidence",type=pathlib.Path,required=True);a=p.parse_args();s=a.serial;check_emulator(s)
+ profile=from_evidence(a.evidence.parent)
  a.evidence.mkdir(parents=True,exist_ok=True)
  adb(s,"shell","am","start","-W","-n",PACKAGE+"/.MainActivity")
  deadline=time.monotonic()+180
@@ -27,7 +29,7 @@ def main():
   try:n,raw=ui(s)
   except (subprocess.SubprocessError,ET.ParseError,AssertionError):time.sleep(1);continue
   owntext=" ".join(x.get("text","") for x in n if own(x))
-  if all(own(x) and "fixture_" not in x.get("resource-id","") for x in n) and active(n) and returned_guide(n):
+  if all(own(x) and "fixture_" not in x.get("resource-id","") for x in n) and active(n,profile) and returned_guide(n,profile):
    if not (grant(s,"POST_NOTIFICATIONS") and grant(s,"RECORD_AUDIO")):raise RuntimeError("Active state without required OS grants")
    save(a.evidence,"04-actual-active",raw,s);print("Actual normal capture active",flush=True);return
   if any(permission_controller(x) for x in n):
@@ -93,7 +95,7 @@ def main():
 def self_test():
  """No arguments: drive main() against a scripted screen; no device is touched."""
  import sys,tempfile
- real=(check_emulator,adb,ui,tap,save)
+ real=(check_emulator,adb,ui,tap,save,from_evidence)
  def node(**a):return ET.Element("node",a)
  card=node(package=PACKAGE,**{"resource-id":"home_dictation_card"})
  card.append(node(package=PACKAGE,text="받아쓰는 중 · 자동 음향 분석",**{"resource-id":"dictation_status_event"}))
@@ -102,13 +104,13 @@ def self_test():
  active_screen=[guide,*card.iter("node")]
  def run(screen,granted):
   g=globals();saved=[]
-  g.update(check_emulator=lambda s:None,tap=lambda s,n:None,ui=lambda s:(screen,b"<x/>"),save=lambda o,name,raw,s:saved.append(name),
+  g.update(from_evidence=lambda p:LEGACY,check_emulator=lambda s:None,tap=lambda s,n:None,ui=lambda s:(screen,b"<x/>"),save=lambda o,name,raw,s:saved.append(name),
            adb=lambda s,*a,**k:"android.permission.POST_NOTIFICATIONS: granted=true\nandroid.permission.RECORD_AUDIO: granted="+granted+"\n")
   with tempfile.TemporaryDirectory() as d:
    sys.argv=[sys.argv[0],"--serial","emulator-5554","--evidence",d]
    try:main();return "active",saved
    except RuntimeError as e:return str(e),saved
-   finally:sys.argv=sys.argv[:1];g.update(zip(("check_emulator","adb","ui","tap","save"),real))
+   finally:sys.argv=sys.argv[:1];g.update(zip(("check_emulator","adb","ui","tap","save","from_evidence"),real))
  asker=node(package="com.android.permissioncontroller",text="Allow OtherApp to send notifications?")
  rows=(("active screen with both grants is accepted",run(active_screen,"true"),"active"),
        ("active screen without the microphone grant is refused",run(active_screen,"false"),"Active state without required OS grants"),
