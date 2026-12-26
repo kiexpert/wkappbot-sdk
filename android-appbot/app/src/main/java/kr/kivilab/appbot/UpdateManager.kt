@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
 import android.os.SystemClock
+import kr.kivilab.appbot.ui.DictationAutoStartup
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -61,7 +62,8 @@ object UpdateManager {
     internal const val UPDATE_NOTICE_ID = 7741
     internal const val EXTRA_MCP_UPDATE = "wkappbotMcpUpdate"
     internal const val ACTION_DISMISS_UPDATE = "kr.kivilab.appbot.DISMISS_MCP_UPDATE"
-    private val workerLock = Any()
+    private val attempts = UpdateAttemptGate()
+    @Volatile private var explicitPermissionPending = false
     private var lastMcpRequestMs: Long? = null
     private data class Expected(val versionCode: Long, val sha256: String)
     private const val DOWNLOAD_ROOT = "https://github.com/kiexpert/wkappbot-sdk/releases/download/android-appbot-v0.1.0-debug/"
@@ -72,8 +74,6 @@ object UpdateManager {
     private const val RELEASE_VERSION_ASSET_NAME = "appbot-version.json"
     private const val DEBUG_VERSION_ASSET_NAME = "appbot-debug-version.json"
 
-    @Volatile
-    private var checking = false
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -173,12 +173,15 @@ object UpdateManager {
             .put("latestSha256", p.getString(KEY_LATEST_SHA256, null) ?: JSONObject.NULL)
             .put("mcpInstallEnabled", mcpInstallEnabled(ctx))
             .put("installPhase", installPhase.name)
-            .put("downloadPercent", downloadPercent)
+            .put("downloadPercent", downloadPercent).also { out ->
+                if (DeviceChecks.isDebugBuild(ctx)) out.put("debugOwnInstallSessionCount",
+                    runCatching { ctx.packageManager.packageInstaller.mySessions.size }.getOrNull() ?: JSONObject.NULL)
+            }
     }
 
     /** Fire-and-forget: spawns a background thread. Safe to call from the main thread. */
-    fun checkNow(ctx: Context, force: Boolean = false) {
-        launchCheck(ctx, force, metadataOnly = false, expected = null)
+    fun checkNow(ctx: Context, force: Boolean = false, automatic: Boolean = false) {
+        launchCheck(ctx, force, metadataOnly = false, expected = null, automatic = automatic)
     }
 
     fun checkMetadata(ctx: Context): Boolean =
@@ -201,19 +204,18 @@ object UpdateManager {
     }
 
     @Synchronized
-    private fun launchCheck(ctx: Context, force: Boolean, metadataOnly: Boolean, expected: Expected?): Boolean {
-        if (Distribution.PLAY) return false // Google Play is the only update channel of the Play build
-        if (checking || installPhase in setOf(InstallPhase.VERIFYING, InstallPhase.AWAITING_CONFIRMATION)) return false
-        checking = true
-        installPhase = InstallPhase.CHECKING
+    private fun launchCheck(ctx: Context, force: Boolean, metadataOnly: Boolean, expected: Expected?, automatic: Boolean = false): Boolean {
+        if (Distribution.PLAY) return false
+        if (!canEnterPreparation()) { if (automatic && explicitPermissionPending) UpdateCheckWorker.retryWhenIdle(ctx); return false }
+        val attempt = attempts.claim() ?: run { if (automatic) UpdateCheckWorker.retryWhenIdle(ctx); return false }
         val appCtx = ctx.applicationContext
-        thread(name = "appbot-update-check") {
+        try { thread(name = "appbot-update-check") {
             try {
-                synchronized(workerLock) { performCheckLocked(appCtx, force, metadataOnly, expected) }
-            } finally {
-                checking = false
-            }
-        }
+                if (enterPreparation()) {
+                    if (performCheckLocked(appCtx, force, metadataOnly, expected, automatic)) UpdateCheckWorker.retryWhenIdle(appCtx)
+                } else if (automatic && explicitPermissionPending) UpdateCheckWorker.retryWhenIdle(appCtx)
+            } finally { attempts.release(attempt) }
+        } } catch (e: Exception) { attempts.release(attempt); throw e }
         return true
     }
 
@@ -224,17 +226,25 @@ object UpdateManager {
      * MainActivity's own onResume calls this again automatically once the owner grants it and
      * comes back, so the flow actually resumes rather than silently staying stuck at CHECKING.
      */
-    fun installNow(ctx: Context) {
-        if (Distribution.PLAY) return
+    @Synchronized fun installNow(ctx: Context) {
+        if (Distribution.PLAY || attempts.busy()) return
         if (installPhase == InstallPhase.AWAITING_CONFIRMATION) {
             reopenConfirmation(ctx)
             return
         }
         if (!DeviceChecks.canInstallUnknownApps(ctx)) {
+            explicitPermissionPending = true
             installPhase = InstallPhase.AWAITING_PERMISSION
             return
         }
+        explicitPermissionPending = false
         checkNow(ctx, force = true)
+    }
+
+    @Synchronized fun consumeExplicitPermissionReturn(ctx: Context): Boolean {
+        if (!explicitPermissionPending) return false
+        explicitPermissionPending = false
+        return DeviceChecks.canInstallUnknownApps(ctx)
     }
 
     /** A successful same-package replacement can consume this once, without persisting a launch loop. */
@@ -256,14 +266,37 @@ object UpdateManager {
     }
 
     /** Synchronous -- call off the main thread (WorkManager's Worker already runs off it). */
-    fun performCheck(ctx: Context, force: Boolean = false) {
-        synchronized(workerLock) {
-            if (!checking) performCheckLocked(ctx, force, metadataOnly = false, expected = null)
-        }
+    @Synchronized private fun canEnterPreparation() = AutomaticUpdatePolicy.canEnter(
+        installPhase == InstallPhase.VERIFYING, installPhase == InstallPhase.AWAITING_CONFIRMATION, explicitPermissionPending)
+
+    @Synchronized private fun enterPreparation(): Boolean {
+        if (!canEnterPreparation()) return false
+        installPhase = InstallPhase.CHECKING
+        return true
     }
 
-    private fun performCheckLocked(ctx: Context, force: Boolean, metadataOnly: Boolean, expected: Expected?) {
-        if (installPhase in setOf(InstallPhase.VERIFYING, InstallPhase.AWAITING_CONFIRMATION)) return
+    /** true means automatic preparation was deferred, not a successful installation. */
+    fun performCheck(ctx: Context): Boolean {
+        if (Distribution.PLAY) return false
+        if (!canEnterPreparation()) return explicitPermissionPending
+        val attempt = attempts.claim() ?: return true
+        try {
+            if (!enterPreparation()) return explicitPermissionPending
+            return performCheckLocked(ctx, false, metadataOnly = false, expected = null, automatic = true)
+        } finally { attempts.release(attempt) }
+    }
+
+    private class DeferredAutomaticUpdate : RuntimeException()
+    private fun requireIdleForAutomatic(automatic: Boolean) {
+        if (!automatic) return
+        val setup = DictationAutoStartup.setup
+        if (AutomaticUpdatePolicy.defer(true, McpServer.instance?.dictationCanaryPhase,
+                setup == DictationAutoStartup.Setup.MODELS || setup == DictationAutoStartup.Setup.CONNECTION))
+            throw DeferredAutomaticUpdate()
+    }
+
+    private fun performCheckLocked(ctx: Context, force: Boolean, metadataOnly: Boolean, expected: Expected?, automatic: Boolean): Boolean {
+        if (installPhase in setOf(InstallPhase.VERIFYING, InstallPhase.AWAITING_CONFIRMATION)) return false
         val p = prefs(ctx)
         p.edit().putLong(KEY_LAST_CHECK_MS, System.currentTimeMillis()).apply()
         try {
@@ -287,7 +320,8 @@ object UpdateManager {
                         break
                     }
                 }
-                httpGetJson(assetUrl ?: throw Exception("no $assetName asset on the latest release"))
+                check(assetUrl == DOWNLOAD_ROOT + assetName) { "unexpected_release_metadata_asset" }
+                httpGetJson(requireNotNull(assetUrl))
             }
             val latestCode = versionJson.getLong("versionCode")
             val latestName = versionJson.optString("versionName")
@@ -299,26 +333,57 @@ object UpdateManager {
                 .apply()
             if (metadataOnly) {
                 installPhase = InstallPhase.IDLE
-                return
+                return false
             }
             if (expected != null) {
                 if (!mcpInstallEnabled(ctx)) throw Exception("owner_opt_in_required")
                 if (latestCode != expected.versionCode || versionJson.optString("sha256") != expected.sha256 ||
                     latestCode <= installedVersionCode(ctx)) throw Exception("published_build_changed")
-                val asset = if (DeviceChecks.isDebugBuild(ctx)) "appbot-debug.apk" else "appbot-release.apk"
-                if (debugOverride == null && versionJson.optString("url") != DOWNLOAD_ROOT + asset)
-                    throw Exception("unexpected_release_asset")
             }
+            if (automatic && latestCode <= installedVersionCode(ctx)) AutoUpdateStage.discard(ctx)
             if (latestCode > installedVersionCode(ctx) || (force && latestCode == installedVersionCode(ctx))) {
-                downloadAndInstall(ctx, versionJson.getString("url"), versionJson.getString("sha256"), expected)
+                val url = versionJson.getString("url")
+                val digest = versionJson.getString("sha256")
+                val asset = if (DeviceChecks.isDebugBuild(ctx)) "appbot-debug.apk" else "appbot-release.apk"
+                check(AutomaticUpdatePolicy.exactCandidate(installedVersionCode(ctx), latestCode, digest, url,
+                    DOWNLOAD_ROOT + asset, debugOverride != null, force)) { "unexpected_release_candidate" }
+                if (automatic) {
+                    requireIdleForAutomatic(true)
+                    // Never compete with an existing owner PackageInstaller session after process death.
+                    if (ctx.packageManager.packageInstaller.mySessions.isNotEmpty()) {
+                        installPhase = InstallPhase.IDLE
+                        return false
+                    }
+                    if (!canNotifyOwner(ctx)) throw Exception("owner_notifications_required")
+                    val cached = AutoUpdateStage.cached(ctx, latestCode, digest)
+                    if (cached != null) {
+                        try { verifyCandidate(ctx, cached, latestCode, digest, false, true) }
+                        catch (e: DeferredAutomaticUpdate) { throw e }
+                        catch (e: Exception) { AutoUpdateStage.discard(ctx); throw e }
+                    } else {
+                        val downloaded = downloadCandidate(ctx, url, latestCode, digest, false, true)
+                        try {
+                            requireIdleForAutomatic(true)
+                            AutoUpdateStage.store(ctx, downloaded, latestCode, digest)
+                        } finally { downloaded.delete() }
+                    }
+                    requireIdleForAutomatic(true)
+                    AutoUpdateStage.notifyPrepared(ctx, latestCode, digest)
+                    installPhase = InstallPhase.IDLE
+                } else downloadAndInstall(ctx, url, latestCode, digest, force, expected, debugOverride != null && expected == null)
             } else {
                 if (force) throw Exception("Refusing to install an older version")
                 installPhase = InstallPhase.IDLE
             }
+        } catch (_: DeferredAutomaticUpdate) {
+            recordError(ctx, "update_deferred_dictation_busy")
+            installPhase = InstallPhase.IDLE
+            return true
         } catch (e: Exception) {
             recordError(ctx, e.message ?: e.toString())
             installPhase = InstallPhase.ERROR
         }
+        return false
     }
 
     private fun httpGetJson(url: String): JSONObject {
@@ -333,75 +398,90 @@ object UpdateManager {
         return JSONObject(body)
     }
 
-    private fun downloadAndInstall(ctx: Context, apkUrl: String, expectedSha256: String, expected: Expected?) {
+    private fun downloadAndInstall(ctx: Context, url: String, published: Long, digest: String,
+                                   force: Boolean, expected: Expected?, debugLegacyReinstall: Boolean) {
         if (!DeviceChecks.canInstallUnknownApps(ctx)) {
-            recordError(ctx, "update available but \"install unknown apps\" is not granted for WKAppBot")
-            installPhase = InstallPhase.AWAITING_PERMISSION
+            recordError(ctx, "update available but install unknown apps is not granted for WKAppBot")
+            installPhase = InstallPhase.IDLE
             return
         }
+        val cached = AutoUpdateStage.cached(ctx, published, digest)
+        val file = cached ?: downloadCandidate(ctx, url, published, digest, force, false,
+            strictVersion = !debugLegacyReinstall)
+        try {
+            if (cached != null) verifyCandidate(ctx, file, published, digest, force, false)
+            if (expected != null && (!mcpInstallEnabled(ctx) || !canNotifyOwner(ctx)))
+                throw Exception("owner_update_controls_unavailable")
+            AutoUpdateStage.cancelNotice(ctx)
+            installApk(ctx, file, fromMcp = expected != null)
+        } finally {
+            if (cached != null) AutoUpdateStage.discard(ctx) else file.delete()
+        }
+    }
+
+    private fun downloadCandidate(ctx: Context, url: String, published: Long, digest: String,
+                                  force: Boolean, automatic: Boolean, strictVersion: Boolean = true): File {
+        requireIdleForAutomatic(automatic)
         installPhase = InstallPhase.DOWNLOADING
         downloadPercent = 0
         val file = File(ctx.cacheDir, "appbot-update.apk")
-        val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 30_000
         }
-        val totalBytes = conn.contentLengthLong
-        var downloadedBytes = 0L
-        conn.inputStream.use { input ->
-            file.outputStream().use { output ->
-                val buf = ByteArray(8192)
-                var n: Int
-                while (input.read(buf).also { n = it } >= 0) {
-                    output.write(buf, 0, n)
-                    downloadedBytes += n
-                    if (totalBytes > 0) downloadPercent = ((downloadedBytes * 100) / totalBytes).toInt()
+        var complete = false
+        try {
+            val totalBytes = conn.contentLengthLong
+            var downloadedBytes = 0L
+            conn.inputStream.use { input ->
+                file.outputStream().use { output ->
+                    val buf = ByteArray(8192)
+                    var n: Int
+                    while (input.read(buf).also { n = it } >= 0) {
+                        requireIdleForAutomatic(automatic)
+                        output.write(buf, 0, n)
+                        downloadedBytes += n
+                        if (totalBytes > 0) downloadPercent = ((downloadedBytes * 100) / totalBytes).toInt()
+                    }
                 }
             }
+            verifyCandidate(ctx, file, published, digest, force, automatic, strictVersion)
+            complete = true
+            return file
+        } finally {
+            conn.disconnect()
+            if (!complete) file.delete()
         }
+    }
 
+    private fun verifyCandidate(ctx: Context, file: File, published: Long, digest: String,
+                                force: Boolean, automatic: Boolean, strictVersion: Boolean = true) {
+        requireIdleForAutomatic(automatic)
         installPhase = InstallPhase.VERIFYING
-        val digest = MessageDigest.getInstance("SHA-256")
+        val md = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buf = ByteArray(8192)
             var n: Int
-            while (input.read(buf).also { n = it } >= 0) digest.update(buf, 0, n)
+            while (input.read(buf).also { n = it } >= 0) {
+                requireIdleForAutomatic(automatic)
+                md.update(buf, 0, n)
+            }
         }
-        val actual = digest.digest().joinToString("") { "%02x".format(it) }
-        if (!actual.equals(expectedSha256, ignoreCase = true)) {
-            file.delete()
-            recordError(ctx, "sha256 mismatch: expected $expectedSha256, got $actual -- refusing to install")
-            installPhase = InstallPhase.ERROR
-            return
-        }
-        // PackageInstaller can reject an incompatible package only after a large
-        // download and owner approval. Reject it before asking the owner instead.
-        // This also prevents a debug build downloading the release package and
-        // losing its existing package identity, settings and accessibility grants.
+        val actual = md.digest().joinToString("") { "%02x".format(it) }
+        check(actual == digest) { "update APK sha256 mismatch" }
         val archive = ctx.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
             ?: throw Exception("Downloaded file is not a valid APK")
-        if (archive.packageName != ctx.packageName) {
-            file.delete()
-            throw Exception("Update package differs from installed app: refusing uninstall/reinstall")
-        }
+        check(archive.packageName == ctx.packageName) { "Update package differs from installed app" }
         val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
             archive.longVersionCode else archive.versionCode.toLong()
-        if (archiveCode < installedVersionCode(ctx)) {
-            file.delete()
-            throw Exception("Update APK would downgrade the installed app")
-        }
-        if (expected != null) {
-            if (archiveCode != expected.versionCode) {
-                file.delete()
-                throw Exception("APK version differs from the requested build")
-            }
-            if (!mcpInstallEnabled(ctx) || !canNotifyOwner(ctx)) {
-                file.delete()
-                throw Exception("owner_update_controls_unavailable")
-            }
+        // The existing explicit debug fixture reuses its installed APK with fake
+        // higher metadata to test the real reinstall confirmation. No production,
+        // MCP, automatic or cached route may use that fixture allowance.
+        check(if (strictVersion) AutomaticUpdatePolicy.archiveMatches(installedVersionCode(ctx), published, archiveCode, force)
+            else DeviceChecks.isDebugBuild(ctx) && !automatic && archiveCode >= installedVersionCode(ctx)) {
+            "Update APK version differs from published build"
         }
         checkSameSigner(ctx, file)
-        try { installApk(ctx, file, fromMcp = expected != null) } finally { file.delete() }
     }
 
     @Suppress("DEPRECATION")
