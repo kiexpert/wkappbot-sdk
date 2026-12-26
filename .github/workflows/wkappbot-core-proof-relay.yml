@@ -634,7 +634,11 @@ jobs:
             WKSH="$tools/wksh" timeout -k 10 900 "${wrap[@]}" "${cmd[@]}" 3>&1 > "$log" 2>&1 < /dev/null || rc=$?
             # Public log: a row line carries the private command and its output, so only a hash of it leaves, and the
             # RESULT line is rebuilt from its numbers (the original may end in a path).
+            # "FAIL row N WORDS": the number and the words of this list are printed, up to the first other word.
+            words='small|mid|big|differs|rc|out|err|files|time|always|sometimes|slow|late|stdin|piped|form|outside'
+            shape="^FAIL (row [0-9]+(( |,)($words))*)( |\$)"
             LC_ALL=C grep -a '^FAIL ' "$log" | tr -d '\r' | while IFS= read -r line; do
+              if [[ $line =~ $shape ]]; then echo "  FAIL ${BASH_REMATCH[1]}"; continue; fi
               echo "  FAIL row-$(printf '%s' "${line#FAIL }" | shasum -a 256 | cut -c1-12)"
             done || true
             result=$(LC_ALL=C grep -aE '^RESULT ([0-9]+/[0-9]+|[0-9]+ pass, [0-9]+ known, [0-9]+ fail|pass [0-9]+ +fail [0-9]+)' "$log" | tail -1 | tr -d '\r' || true)
