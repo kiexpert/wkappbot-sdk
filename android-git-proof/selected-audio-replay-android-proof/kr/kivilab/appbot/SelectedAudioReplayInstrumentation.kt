@@ -9,6 +9,9 @@ import android.app.Instrumentation
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
+import android.view.MotionEvent
+import android.view.InputDevice
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -30,6 +33,11 @@ class SelectedAudioReplayInstrumentation : Instrumentation() {
     private val docs=setOf("com.android.documentsui","com.google.android.documentsui")
     private val media=mutableListOf<Uri>()
     private var phase="preflight"
+    /** Fixed test-stage identifiers only: never URI, transcript, node text or screenshot. */
+    private fun stageName(name:String) {
+        phase=name
+        sendStatus(0,Bundle().apply { putString("stream","\nSTAGE selected-local-audio: $name\n") })
+    }
     override fun onCreate(arguments:Bundle?) {super.onCreate(arguments);start()}
     override fun onStart() {
         val result=Bundle()
@@ -41,14 +49,15 @@ class SelectedAudioReplayInstrumentation : Instrumentation() {
             val ime=Settings.Secure.getString(app.contentResolver,Settings.Secure.DEFAULT_INPUT_METHOD)
             val info=ui.serviceInfo
             info.flags=info.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
-                AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+                AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS or
+                AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             ui.serviceInfo=info
-            phase="fixture staging"
+            stageName("fixture staging")
             stage("wk-replay-qa.wav","audio/wav")
             stage("wk-replay-qa.m4a","audio/mp4")
-            phase="URI prechecks"
+            stageName("URI prechecks")
             policyRejectedUri()
-            phase="DocumentsUI and decode"
+            stageName("launch")
             runFixture(ime)
             assertPrivateState()
             check(ime==Settings.Secure.getString(app.contentResolver,Settings.Secure.DEFAULT_INPUT_METHOD))
@@ -58,7 +67,10 @@ class SelectedAudioReplayInstrumentation : Instrumentation() {
         } catch(t:Throwable) {
             runCatching { cleanup() }
             // Do not output URI, transcript, provider paths or user data.
-            result.putString("stream","\nFAIL: selected local audio proof: ${t::class.simpleName} at $phase\n")
+            val own=t.stackTrace.firstOrNull {it.className.startsWith(SelectedAudioReplayInstrumentation::class.java.name)}
+            val site=own?.let {"${it.methodName}:${it.lineNumber}"}?:"unknown"
+            val state=runCatching { fixedState() }.getOrDefault("unavailable")
+            result.putString("stream","\nFAIL: selected local audio proof: ${t::class.simpleName} at $phase ($site; $state)\n")
             finish(Activity.RESULT_CANCELED,result)
         }
     }
@@ -110,50 +122,148 @@ class SelectedAudioReplayInstrumentation : Instrumentation() {
             for(i in 0 until root.childCount)yieldAll(nodes(root.getChild(i)))
         }
     }
+    // Stock DocumentsUI can transfer focus between active and focused windows;
+    // never search background windows and never click a different package.
+    private fun foregroundRoots():List<AccessibilityNodeInfo> {
+        val roots=mutableListOf<AccessibilityNodeInfo>()
+        ui.rootInActiveWindow?.let(roots::add)
+        ui.windows.filter {it.isActive || it.isFocused}.mapNotNullTo(roots) {it.root}
+        return roots.distinctBy {it.windowId}
+    }
     private fun find(packages:Set<String>, predicate:(AccessibilityNodeInfo)->Boolean):AccessibilityNodeInfo? =
-        nodes(ui.rootInActiveWindow).firstOrNull {it.isVisibleToUser && it.packageName?.toString() in packages && predicate(it)}
-    private fun await(packages:Set<String>,timeout:Long=20_000,
-        predicate:(AccessibilityNodeInfo)->Boolean):AccessibilityNodeInfo {
+        foregroundRoots().asSequence().filter {it.packageName?.toString() in packages}
+            .flatMap(::nodes).firstOrNull {it.isVisibleToUser && it.packageName?.toString() in packages && predicate(it)}
+    private fun awaitOrNull(packages:Set<String>,timeout:Long,
+        predicate:(AccessibilityNodeInfo)->Boolean):AccessibilityNodeInfo? {
         val end=SystemClock.uptimeMillis()+timeout
         while(SystemClock.uptimeMillis()<end) {
             find(packages,predicate)?.let {return it}
             SystemClock.sleep(100)
         }
-        error("Expected UI state not found")
+        return null
     }
+    private fun await(packages:Set<String>,timeout:Long=20_000,
+        predicate:(AccessibilityNodeInfo)->Boolean):AccessibilityNodeInfo =
+        awaitOrNull(packages,timeout,predicate)?:error("Expected UI state not found")
     private fun click(node:AccessibilityNodeInfo) {
+        val pkg=node.packageName?.toString()
+        check(pkg==app.packageName || pkg in docs)
         var n:AccessibilityNodeInfo?=node
-        while(n!=null) {
-            if(n.isClickable && n.performAction(AccessibilityNodeInfo.ACTION_CLICK))return
+        // Only the exact matched node or a clickable ancestor in its window.
+        while(n!=null && n.packageName?.toString()==pkg && n.windowId==node.windowId) {
+            if(n.isVisibleToUser && n.isEnabled && n.isClickable &&
+                n.performAction(AccessibilityNodeInfo.ACTION_CLICK))return
             n=n.parent
+        }
+        // Some DocumentsUI list rows expose text but no accessible click action.
+        // Only a still-visible exact matched stock picker node can use its actual
+        // bounds for a physical tap; no guessed coordinates or background app.
+        if(pkg in docs && node.refresh() && node.isVisibleToUser && node.isEnabled &&
+            foregroundRoots().any {it.packageName?.toString()==pkg && it.windowId==node.windowId}) {
+            val rect=Rect();node.getBoundsInScreen(rect)
+            val display=app.resources.displayMetrics
+            if(!rect.isEmpty && rect.centerX() in 0 until display.widthPixels &&
+                rect.centerY() in 0 until display.heightPixels) {
+                val now=SystemClock.uptimeMillis()
+                val down=MotionEvent.obtain(now,now,MotionEvent.ACTION_DOWN,rect.exactCenterX(),rect.exactCenterY(),0)
+                val up=MotionEvent.obtain(now,now+30,MotionEvent.ACTION_UP,rect.exactCenterX(),rect.exactCenterY(),0)
+                down.source=InputDevice.SOURCE_TOUCHSCREEN
+                up.source=InputDevice.SOURCE_TOUCHSCREEN
+                try {
+                    check(ui.injectInputEvent(down,true))
+                    check(ui.injectInputEvent(up,true));return
+                } finally {down.recycle();up.recycle()}
+            }
         }
         error("Expected accessible click unavailable")
     }
     private fun tapApp(text:String) = click(await(setOf(app.packageName)) {it.text?.toString()==text && it.isEnabled})
     private fun awaitApp(prefix:String,timeout:Long=20_000):String =
         checkNotNull(await(setOf(app.packageName),timeout) {it.text?.toString()?.startsWith(prefix)==true}.text).toString()
-    private fun openPicker() {
+
+    private fun drawerButton(node:AccessibilityNodeInfo):Boolean =
+        node.contentDescription?.toString() in setOf("Show roots","Open navigation drawer")
+    private fun rootList(node:AccessibilityNodeInfo):Boolean =
+        node.viewIdResourceName?.endsWith(":id/roots_list")==true
+    private fun downloadsRoot(node:AccessibilityNodeInfo):Boolean {
+        if(node.text?.toString()!="Downloads")return false
+        // Do not confuse the Downloads toolbar title with the actual root item.
+        var n:AccessibilityNodeInfo?=node
+        while(n!=null && n.packageName?.toString() in docs && n.windowId==node.windowId) {
+            if(rootList(n))return true
+            n=n.parent
+        }
+        return false
+    }
+    private fun fileNode(node:AccessibilityNodeInfo,name:String):Boolean =
+        node.text?.toString()==name || node.contentDescription?.toString()==name
+
+    private fun fixedState():String {
+        val roots=foregroundRoots()
+        val appVisible=roots.any {it.packageName?.toString()==app.packageName}
+        val docsVisible=roots.any {it.packageName?.toString() in docs}
+        return "app=$appVisible,docs=$docsVisible,roots=${find(docs,::downloadsRoot)!=null}," +
+            "drawer=${find(docs,::drawerButton)!=null},wav=${find(docs) {fileNode(it,"wk-replay-qa.wav")}!=null}," +
+            "m4a=${find(docs) {fileNode(it,"wk-replay-qa.m4a")}!=null}"
+    }
+    private fun openPicker(case:String) {
+        stageName("$case open button")
         tapApp("내 기기의 음성 파일 선택")
+        stageName("$case picker foreground")
         await(docs) {true}
     }
-    private fun chooseFile(name:String) {
-        openPicker()
-        // Fresh API34 DocumentsUI may use Recent or restore the previous folder.
-        // Select only the exact generated fixture name and official DocumentsUI package.
-        var node=find(docs) {it.text?.toString()==name}
-        if(node==null) {
-            val drawer=await(docs) {
-                val d=it.contentDescription?.toString().orEmpty()
-                d=="Show roots" || d=="Open navigation drawer"
-            }
-            click(drawer)
-            click(await(docs) {it.text?.toString()=="Downloads"})
-            node=await(docs) {it.text?.toString()==name}
+    private fun cancelPicker() {
+        openPicker("cancel picker")
+        // For nonvisual first use, the system may open its roots drawer.
+        // One BACK can close only that drawer; never send BACK outside DocumentsUI.
+        repeat(4) {attempt ->
+            stageName("cancel picker back ${attempt+1}")
+            if(find(docs) {true}==null &&
+                find(setOf(app.packageName)) {it.text?.toString()?.startsWith("로컬 파일 실험:")==true}!=null)return
+            check(find(docs) {true}!=null)
+            check(ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+            if(awaitOrNull(setOf(app.packageName),2500) {
+                    it.text?.toString()?.startsWith("로컬 파일 실험:")==true && find(docs) {true}==null
+                }!=null)return
         }
-        click(node)
+        error("Picker did not return to original app")
     }
-    private fun assertAggregate() {
-        val text=awaitApp("실험 결과: COMPLETED",180_000)
+    private fun chooseFile(case:String,name:String) {
+        openPicker(case)
+        stageName("$case fixture or navigation")
+        // Wait for actual UI: Recent may contain file, or drawer may already be
+        // open on first ACTION_OPEN_DOCUMENT for audio. Prefer visible root.
+        val item=await(docs) {fileNode(it,name) || downloadsRoot(it) || rootList(it) || drawerButton(it)}
+        if(fileNode(item,name) && find(docs,::rootList)==null) {
+            stageName("$case direct fixture click")
+            click(item);return
+        }
+        if(drawerButton(item)) {
+            stageName("$case show roots")
+            // The drawer can populate during the preceding await; recheck before opening.
+            if(find(docs,::downloadsRoot)==null && find(docs,::rootList)==null)click(item)
+        }
+        stageName("$case Downloads root")
+        click(await(docs,15_000,::downloadsRoot))
+        stageName("$case exact fixture")
+        click(await(docs,20_000) {fileNode(it,name)})
+    }
+    private fun assertAggregate(case:String) {
+        stageName("$case wait actual decode")
+        val terminal=await(setOf(app.packageName),180_000) {
+            val value=it.text?.toString().orEmpty()
+            value.startsWith("실험 결과:") || value.startsWith("로컬 파일 권한 미확인") ||
+                value.startsWith("설치된 오프라인 모델이 없거나") || value.startsWith("로컬 실험 실패")
+        }
+        val text=terminal.text?.toString().orEmpty()
+        // Classify known terminal result, never copy the status to logs.
+        stageName(when {
+            text.startsWith("실험 결과: COMPLETED")->"$case validate aggregate"
+            text.startsWith("로컬 파일 권한 미확인")->"$case local grant rejected"
+            text.startsWith("설치된 오프라인 모델이 없거나")->"$case model unavailable"
+            else->"$case decode unavailable"
+        })
+        check(text.startsWith("실험 결과: COMPLETED"))
         val measurements=Regex("처리 구간: (\\d+), 비어 있지 않은 인식 구간: (\\d+)").find(text)
             ?:error("Aggregate absent")
         check(measurements.groupValues[1].toInt()>0 && measurements.groupValues[2].toInt()>0)
@@ -165,31 +275,37 @@ class SelectedAudioReplayInstrumentation : Instrumentation() {
         val activity=startActivitySync(Intent().setClassName(app,"kr.kivilab.appbot.ui.SelectedAudioReplayActivity")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         try {
+            stageName("launch original app")
             awaitApp("로컬 파일 실험:")
-            // Back out of system picker without choosing: no run.
-            openPicker()
-            check(ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+            // Back out of actual system picker without selecting a file.
+            cancelPicker()
+            stageName("cancel picker same app")
             awaitApp("로컬 파일 실험:")
             assertPrivateState()
-            chooseFile("wk-replay-qa.wav")
-            assertAggregate()
-            chooseFile("wk-replay-qa.m4a")
-            assertAggregate()
+            chooseFile("wav","wk-replay-qa.wav")
+            assertAggregate("wav")
+            chooseFile("m4a","wk-replay-qa.m4a")
+            assertAggregate("m4a")
             // A third selection deliberately cancels while model/codec work is in flight.
-            chooseFile("wk-replay-qa.m4a")
+            chooseFile("cancel running","wk-replay-qa.m4a")
+            stageName("cancel running expected model check")
             awaitApp("기존 로컬 받아쓰기 모델 검사 중")
+            stageName("cancel running click")
             tapApp("실험 취소")
             awaitApp("취소됨")
             SystemClock.sleep(2_000)
             awaitApp("취소됨")
             // Backgrounding an active selected-file run must cancel; explicitly
             // reorder the same nonexported activity rather than start MainActivity.
-            chooseFile("wk-replay-qa.m4a")
+            chooseFile("background running","wk-replay-qa.m4a")
+            stageName("background running expected model check")
             awaitApp("기존 로컬 받아쓰기 모델 검사 중")
+            stageName("background running home")
             check(ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
             SystemClock.sleep(1_000)
             app.startActivity(Intent().setClassName(app,"kr.kivilab.appbot.ui.SelectedAudioReplayActivity")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            stageName("background running verify canceled")
             awaitApp("화면 전환으로 로컬 실험 취소됨")
             SystemClock.sleep(2_000)
             awaitApp("화면 전환으로 로컬 실험 취소됨")
