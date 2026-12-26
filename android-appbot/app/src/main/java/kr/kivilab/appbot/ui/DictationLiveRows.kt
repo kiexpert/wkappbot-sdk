@@ -207,6 +207,17 @@ internal object DictationChatPresentation {
             (it.stage != DictationLiveProgress.Stage.UNCLASSIFIED ||
                 (row.hasSpeakerHint && !row.trackId.isNullOrBlank())) }
             ?.let { displayAcoustic(it) }
+    /** One channel lane of the streaming row; [token] sits at the in-progress position, index [words].size. */
+    data class Lane(val lane: LiveWordLane, val words: List<LiveWord>, val token: String?)
+
+    /** [words] are in time order. The "=" token of [attachedAcoustic] has no word index or channel of its own: it follows
+     * the latest word, on that word's lane, so a word that resolves it takes exactly that index. */
+    fun lanes(words: List<LiveWord>, attached: String?): List<Lane> {
+        val latest = words.lastOrNull()?.lane
+        return words.map { it.lane }.distinct().sorted().map { lane ->
+            Lane(lane, words.filter { it.lane == lane }, attached?.takeIf { lane == latest }?.let { "=$it" })
+        }
+    }
     fun pending(progress: DictationLiveProgress?, speakerLabel: String? = "언논 1"): Line {
         if (progress == null) return Line("", "(대기 중)…", State.WAITING, speakerLabel = speakerLabel)
         val code = displayAcoustic(progress)

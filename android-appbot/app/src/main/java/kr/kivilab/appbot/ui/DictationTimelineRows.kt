@@ -124,7 +124,10 @@ internal fun DictationLiveSourceRow(
             color = color, style = memoStyle.copy(shadow = tentativeShadow),
             maxLines = 1, softWrap = false)
         if (row.view.words.isNotEmpty()) {
-            DictationLiveLanes(row.view.words, memoStyle, color, neutralShadow, tentativeShadow, Modifier.weight(1f))
+            val before = (if (running.isEmpty()) "" else running.joinToString(" · ", prefix = "(", postfix = ") · ")) +
+                rhythm?.let { "$it · " }.orEmpty()
+            DictationLiveLanes(row.view.words, attached, before, unassignedCode, memoStyle, color, neutralShadow,
+                tentativeShadow, Modifier.weight(1f))
         } else {
             DictationLeftEllipsis(scroll, memoStyle, color)
             Text(buildAnnotatedString {
@@ -158,13 +161,12 @@ internal fun DictationLiveSourceRow(
  * while the word was spoken, not a measured position and not a speaker identity. Mono stays in the centre lane, aligned to the start.
  */
 @Composable
-private fun DictationLiveLanes(words: List<LiveWord>, style: TextStyle, color: Color, stableShadow: Shadow?,
-    tentativeShadow: Shadow?, modifier: Modifier) {
-    val lanes = words.map { it.lane }.distinct().sorted()
-    val mono = lanes == listOf(LiveWordLane.CENTER)
+private fun DictationLiveLanes(words: List<LiveWord>, attached: String?, before: String, unassignedCode: String?,
+    style: TextStyle, color: Color, stableShadow: Shadow?, tentativeShadow: Shadow?, modifier: Modifier) {
+    val lanes = DictationChatPresentation.lanes(words, attached)
+    val mono = lanes.map { it.lane } == listOf(LiveWordLane.CENTER)
     Column(modifier.testTag("dictation_live_horizontal_body")) {
-        lanes.forEach { lane ->
-            val own = words.filter { it.lane == lane }
+        lanes.forEachIndexed { index, (lane, own, token) ->
             val shown = own.takeLast(LIVE_LANE_WORDS)
             val description = when (lane) {
                 LiveWordLane.LEFT -> "왼쪽 입력 채널"
@@ -172,12 +174,14 @@ private fun DictationLiveLanes(words: List<LiveWord>, style: TextStyle, color: C
                 LiveWordLane.RIGHT -> "오른쪽 입력 채널"
             }
             Text(buildAnnotatedString {
+                if (index == 0 && before.isNotEmpty()) withStyle(SpanStyle(color = color)) { append(before) }
                 if (own.size > shown.size) withStyle(SpanStyle(color = color)) { append("… ") }
                 shown.forEachIndexed { i, word ->
                     if (i > 0) append(" ")
                     if (word.stable) withStyle(SpanStyle(shadow = stableShadow)) { append(word.text) }
                     else withStyle(SpanStyle(color = color, shadow = tentativeShadow)) { append(word.text) }
                 }
+                if (token != null) withStyle(SpanStyle(color = color, shadow = tentativeShadow)) { append(" $token") }
             }, modifier = Modifier.fillMaxWidth().testTag("dictation_live_lane_${lane.name.lowercase()}")
                 .semantics { stateDescription = description },
                 style = style, textAlign = when {
@@ -186,6 +190,8 @@ private fun DictationLiveLanes(words: List<LiveWord>, style: TextStyle, color: C
                     else -> TextAlign.End
                 })
         }
+        // Unassigned sound belongs to no channel lane: its own line under them.
+        if (unassignedCode != null) Text("미확정 음향(미배정) =$unassignedCode", color = color, style = style)
     }
 }
 
