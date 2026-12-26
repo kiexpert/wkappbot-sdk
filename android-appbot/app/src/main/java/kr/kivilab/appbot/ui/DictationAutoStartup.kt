@@ -60,13 +60,13 @@ internal object DictationAutoStartup {
                     return@LaunchedEffect
                 }
 
-                if (revision != request || !enabled(owner)) return@LaunchedEffect
+                if (!DictationStartupPolicy.mayContinue(request, revision, enabled(owner))) return@LaunchedEffect
                 setup = Setup.CONNECTION
                 var requestedService = false
                 // Allow the activity to regain focus after the normal Android permission dialogue.
                 // Do not start from a receiver, a background worker, a remote command or a different app.
                 repeat(40) {
-                    if (revision != request || !enabled(owner) ||
+                    if (!DictationStartupPolicy.mayContinue(request, revision, enabled(owner)) ||
                         owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
                         !DeviceChecks.hasNotificationPermission(owner)
                     ) return@LaunchedEffect

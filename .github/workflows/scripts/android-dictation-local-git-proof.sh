@@ -48,10 +48,11 @@ if adb shell am instrument -w -r kr.kivilab.appbot.debug.test/kr.kivilab.appbot.
 awk '
   { sub(/\r$/, "", $0) }
   $0 == "PASS: three simultaneous synthetic speaker revisions and screenshot proof" { passes++ }
+  $0 == "PASS: horizontal reading anchor and pending preparation cancellation proof" { uxpasses++ }
   /FAIL: synthetic multi-source proof:|^INSTRUMENTATION_FAILED:|^onError:|^INSTRUMENTATION_RESULT: shortMsg=/ { failed=1 }
   /^INSTRUMENTATION_CODE:/ { codes++; if ($0 != "INSTRUMENTATION_CODE: -1") failed=1 }
   NF { last=$0 }
-  END { exit !(passes==1 && codes==1 && !failed && last=="INSTRUMENTATION_CODE: -1") }
+  END { exit !(passes==1 && uxpasses==1 && codes==1 && !failed && last=="INSTRUMENTATION_CODE: -1") }
 ' /tmp/wk-multi-source-proof.log; then
   visual_success=true
 fi
@@ -60,7 +61,9 @@ visual="${RUNNER_TEMP:-/tmp}/dictation-multi-source-visual"
 mkdir -p "$visual"
 for png in 01-unassigned.png 02-provisional.png 03-reassigned.png \
     04-replay-initial.png 05-replay-independent.png 06-replay-confirmed.png \
-    failure-manual.png failure-replay.png; do
+    07-overlap-manual.png 07-horizontal-manual.png 08-horizontal-anchor-preserved.png 09-horizontal-follow-resumed.png \
+    10-cancel-MODELS.png 10-cancel-CONNECTION.png 11-late-start-blocked.png \
+    failure-manual.png failure-replay.png failure-follow-cancel.png; do
   if adb exec-out run-as kr.kivilab.appbot.debug cat "files/dictation-multi-source-visual/$png" >"$visual/$png" 2>/dev/null &&
      python3 -c 'import sys; assert open(sys.argv[1], "rb").read(8) == b"\x89PNG\r\n\x1a\n"' "$visual/$png"; then
     continue

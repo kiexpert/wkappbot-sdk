@@ -218,4 +218,92 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
         }
     }
 
+    /** Real scroll interaction and actual production pending control. The
+     * model/connection stages are explicit synthetic inputs, not mic startup. */
+    fun runFollowAndCancel() {
+        val fixture = instrumentation.startActivitySync(Intent().setClassName(
+            app, "kr.kivilab.appbot.DebugDictationProgressFixtureActivity")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("fixture_multi_follow", true))
+        try {
+            val output = File(app.filesDir, "dictation-multi-source-visual")
+            fun current(tagName: String) = ownedVisible(automation.rootInActiveWindow).firstOrNull { tag(it) == tagName }
+            fun await(detail: String, predicate: () -> Boolean) {
+                val deadline = SystemClock.uptimeMillis() + 15_000
+                while (SystemClock.uptimeMillis() < deadline) {
+                    if (predicate()) return
+                    SystemClock.sleep(100)
+                }
+                error("Synthetic UX proof failed: $detail")
+            }
+            fun bodyContains(expected: String) = current("dictation_live_horizontal_body")?.let { node ->
+                ownedVisible(node).any { it.text?.toString()?.contains(expected) == true }
+            } == true
+            fun tail() = current("dictation_live_horizontal_body")?.stateDescription?.toString() == "최신 부분"
+            fun earlier() = current("dictation_live_horizontal_body")?.stateDescription?.toString() == "이전 부분"
+            fun left() = earlier() && current("dictation_left_ellipsis") == null
+            fun scrollStep(forward: Boolean) {
+                val node = requireNotNull(current("dictation_live_horizontal_body"))
+                val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                // Horizontal-specific actions are advertised on some Android builds.
+                val alternate = if (forward) AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT.id
+                    else AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.id
+                check(node.performAction(action) || node.performAction(alternate)) { "Cannot scroll actual Compose row" }
+            }
+            fun scrollToEnd(forward: Boolean, goal: () -> Boolean) {
+                repeat(30) {
+                    if (goal()) return
+                    scrollStep(forward)
+                    SystemClock.sleep(450)
+                }
+                error("Actual horizontal scroll did not reach requested end")
+            }
+            fun assertName() {
+                val name = requireNotNull(current("local_dictation_live_speaker_label"))
+                check(name.text?.toString()?.trim() == "화자 1 :" && bounds(name).left == bounds(requireNotNull(current("fixture_multi_follow"))).left)
+            }
+            await("initial actual tail") { tail() && current("dictation_left_ellipsis") != null }
+            assertName()
+            // A delayed real fixture revision overlaps an accessibility scroll.
+            // The host test independently forces the exact single-sample race.
+            clickFixture("fixture_follow_overlap")
+            scrollStep(false)
+            await("overlapping revision keeps earlier position") { bodyContains("최신 끝 1") && earlier() }
+            SystemClock.sleep(750)
+            check(earlier() && bodyContains("최신 끝 1"))
+            screenshot(File(output, "07-overlap-manual.png"))
+            scrollToEnd(false, ::left)
+            screenshot(File(output, "07-horizontal-manual.png"))
+            clickFixture("fixture_follow_next")
+            await("new revision delivered without losing manual anchor") {
+                bodyContains("최신 끝 2") && left()
+            }
+            assertName()
+            screenshot(File(output, "08-horizontal-anchor-preserved.png"))
+            scrollToEnd(true, ::tail)
+            clickFixture("fixture_follow_next")
+            await("return to tail resumes latest suffix") {
+                bodyContains("최신 끝 3") && tail() &&
+                    current("dictation_left_ellipsis") != null
+            }
+            assertName()
+            screenshot(File(output, "09-horizontal-follow-resumed.png"))
+            for ((stage, button) in listOf("MODELS" to "fixture_prepare_models", "CONNECTION" to "fixture_prepare_connection")) {
+                clickFixture(button)
+                await("visible cancel during $stage") { current("fixture_prepare_stage")?.text?.toString() == stage &&
+                    current("dictation_cancel_preparation")?.isEnabled == true }
+                screenshot(File(output, "10-cancel-$stage.png"))
+                clickFixture("dictation_cancel_preparation")
+                await("cancel returns to idle") { current("fixture_prepare_stage")?.text?.toString() == "IDLE" &&
+                    current("dictation_cancel_preparation") == null }
+                clickFixture("fixture_prepare_late")
+                await("old startup revision refused") { current("fixture_prepare_late_result")?.text?.toString() == "BLOCKED" }
+            }
+            screenshot(File(output, "11-late-start-blocked.png"))
+        } catch (failure: Throwable) {
+            failureScreenshot("failure-follow-cancel.png")
+            throw failure
+        } finally {
+            instrumentation.runOnMainSync { fixture.finish() }
+        }
+    }
 }

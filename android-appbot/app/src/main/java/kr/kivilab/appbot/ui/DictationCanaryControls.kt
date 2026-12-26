@@ -75,11 +75,8 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
     val setup = DictationAutoStartup.setup
     val preparing = setup == DictationAutoStartup.Setup.MODELS || setup == DictationAutoStartup.Setup.CONNECTION
     val captureControl: @Composable () -> Unit = {
-        if (showStop && (phase != DictationForegroundGate.Phase.OFF || (!showGuideState && enabled))) {
-            TextButton(
-                enabled = phase != DictationForegroundGate.Phase.STOPPING,
-                onClick = { status = ""; DictationAutoStartup.stop(owner) },
-            ) { Text("받아쓰기 중지") }
+        DictationCaptureStopControl(showStop, phase, preparing, enabled, showGuideState) {
+            status = ""; DictationAutoStartup.stop(owner)
         }
         if (!preparing && phase == DictationForegroundGate.Phase.OFF) {
             TextButton(enabled = pendingPermissionRevision == null, onClick = {
@@ -131,6 +128,19 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
     }
 }
 
+
+/** In the compact Guide, preparation can be cancelled before mic activation. */
+@Composable
+internal fun DictationCaptureStopControl(showStop: Boolean, phase: DictationForegroundGate.Phase,
+    preparing: Boolean, enabled: Boolean, guide: Boolean, onStop: () -> Unit) {
+    val off = phase == DictationForegroundGate.Phase.OFF
+    if (!DictationStartupPolicy.showStop(showStop, off, preparing, enabled, guide)) return
+    val pending = off && preparing
+    TextButton(enabled = phase != DictationForegroundGate.Phase.STOPPING, onClick = onStop,
+        modifier = Modifier.testTag(if (pending) "dictation_cancel_preparation" else "dictation_stop_capture")) {
+        Text(if (pending) "준비 취소" else "받아쓰기 중지")
+    }
+}
 
 @Composable
 internal fun DictationCaptureRouteLabel(mode: DictationStereoTrial.Mode) {

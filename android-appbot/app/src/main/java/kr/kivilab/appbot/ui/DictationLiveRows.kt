@@ -368,18 +368,3 @@ internal class UnclassifiedAcousticWindow(private val publish: (DictationLivePro
         frames = 0
     }
 }
-
-/** Pure follow-mode reducer. A growing tail alone never disables following. */
-internal object DictationFollowPolicy {
-    data class Mode(val following: Boolean = true, val manualScroll: Boolean = false)
-    fun observe(mode: Mode, scrolling: Boolean, near: Boolean, automatic: Boolean): Mode = when {
-        automatic -> mode
-        scrolling -> Mode(near, manualScroll = true)
-        mode.manualScroll -> Mode(near, manualScroll = false)
-        else -> mode
-    }
-    fun nearTail(canScrollForward: Boolean, lastIndex: Int?, lastEnd: Int?, count: Int,
-                 viewportEnd: Int, distance: Int): Boolean =
-        !canScrollForward || (lastIndex != null && lastEnd != null &&
-            lastIndex >= count - 2 && lastEnd <= viewportEnd + distance)
-}

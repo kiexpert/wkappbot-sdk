@@ -111,8 +111,7 @@ internal fun DictationLiveSourceRow(
     }
     val spatialLabel = acousticEvidence?.let { stringResource(R.string.dictation_acoustic_space_unresolved) }
     // One actual composable and scroll state for progress/partial transitions.
-    val scroll = rememberScrollState()
-    LaunchedEffect(line, attached, unassignedCode, rhythm, spatialLabel, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    val scroll = rememberDictationTailScroll()
     val tag = if (spatialLabel == null) Modifier else Modifier.testTag("dictation_acoustic_space_unresolved")
     Row(modifier.fillMaxWidth().testTag(if (pending) "local_dictation_live_progress" else "local_dictation_live_preview")
         .semantics { stateDescription = (listOfNotNull(label, "음향 속기 코드".takeIf { line.acoustic || attached != null },
@@ -141,7 +140,10 @@ internal fun DictationLiveSourceRow(
                 append(" · 미확정 음향(미배정) =$unassignedCode")
             }
             spatialLabel?.let { withStyle(SpanStyle(fontSize = 11.sp)) { append(" · $it") } }
-        }, modifier = Modifier.weight(1f).horizontalScroll(scroll).then(tag),
+        }, modifier = Modifier.weight(1f).testTag("dictation_live_horizontal_body")
+            .horizontalScroll(scroll).semantics {
+                stateDescription = if (scroll.value >= scroll.maxValue) "최신 부분" else "이전 부분"
+            }.then(tag),
             style = memoStyle, maxLines = 1, softWrap = false)
     }
 }

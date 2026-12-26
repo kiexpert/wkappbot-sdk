@@ -280,10 +280,8 @@ internal fun PrivateDictationTimeline(
             val uncertain = review?.uncertain == true
             val markColor = MaterialTheme.colorScheme.tertiary
             val line = DictationChatPresentation.confirmed(entry.displayedText(), finalizedSentence = true)
-            val scroll = rememberScrollState()
-            // Start at the newest sentence suffix; the fixed name stays in place.
-            // A manual horizontal scroll is retained until the entry or width changes.
-            LaunchedEffect(entry.displayedText(), scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+            // Start at the newest suffix; retain a manual reading anchor.
+            val scroll = rememberDictationTailScroll()
             Row(Modifier.fillMaxWidth().testTag("dictation_sentence_row")
                 .clickable(role = Role.Button, onClickLabel = if (uncertain) "속삭속기 검토 및 $editLabel" else editLabel) { edit = entry },
                 verticalAlignment = Alignment.CenterVertically) {
