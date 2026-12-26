@@ -2,6 +2,7 @@
 import argparse,hashlib,json,subprocess,struct,unicodedata,wave,ctypes,re
 from pathlib import Path
 import numpy as np
+from scipy.spatial.distance import cdist
 MD_SHA='1c891933e06dd810dd31d05163be93bad0d1ff48922d1c123fe56ef52eb0cf7c'
 LABELS={'ko':('서버','클라우드','인공지능','지능','포털','데이터','모델','배포'),'en-us':('GitLab','Docker','Kubernetes','Argo','CI/CD','OIDC','OAuth','PostgreSQL')}
 MODES=('normal','whisper_variant');RATES={'1':'','1.5':'atempo=1.5','3':'atempo=2,atempo=1.5'}
@@ -65,14 +66,17 @@ def retrieval(q):
    proc.stdin.write(struct.pack('>I',r['samples']));proc.stdin.write(raw);proc.stdin.flush();n=struct.unpack('>I',read(proc,4))[0];assert 0<n<=128;rank=np.frombuffer(read(proc,2*n),dtype='>u2').astype('u2');k=struct.unpack('>I',read(proc,4))[0];assert k==(r['samples']-512)//160+1;on=np.frombuffer(read(proc,k*8),dtype='>u4').reshape(-1,2);rise=((on[:,0,None]>>(np.arange(8,dtype='uint32')*4))&15).astype('u1');pooled=np.stack([g.max(axis=0) if len(g) else np.zeros(8,dtype='u1') for g in np.array_split(rise,24)]).ravel();features.append((r,rank[np.rint(np.linspace(0,len(rank)-1,24)).astype(int)],pooled))
   proc.stdin.close();assert proc.wait(timeout=30)==0
  except BaseException:proc.kill();proc.wait();raise
- dll=ctypes.CDLL(str(q.dtw.resolve()));pt=np.ctypeslib.ndpointer(dtype=np.uint16,flags='C_CONTIGUOUS');dll.dtw24.argtypes=[pt,pt,ctypes.c_int,pt];dll.dtw24.restype=None
+ metrics=retrieval_metrics(features,q.dtw)
+ q.output.write_text(json.dumps({'scope':'closed-set 16-term synthetic retrieval; NOT unrestricted STT; no private canonical rank parity claim','metrics':metrics},indent=2))
+def retrieval_metrics(features,dtw):
+ dll=ctypes.CDLL(str(dtw.resolve()));pt=np.ctypeslib.ndpointer(dtype=np.uint16,flags='C_CONTIGUOUS');dll.dtw24.argtypes=[pt,pt,ctypes.c_int,pt];dll.dtw24.restype=None
  out={m:[] for m in ('old_rank_dtw','rise','hybrid')}
  for r,rank,rise in features:
   # Opposite mode all-speed gallery; no identical source mode.
   g=sorted((x for x in features if x[0]['mode']!=r['mode']),key=lambda x:x[0]['id']);gids=np.array([x[0]['id'] for x in g]);starts=np.r_[0,np.flatnonzero(np.diff(gids))+1];assert len(starts)==16;rr=np.stack([x[1] for x in g]);dd=np.empty(len(g),dtype='u2');dll.dtw24(np.ascontiguousarray(rank),np.ascontiguousarray(rr),len(g),dd);rd=cdist(rise[None,:],np.stack([x[2] for x in g]),metric='cityblock')[0].astype('u2')
   for method,cost in [('old_rank_dtw',dd),('rise',rd),('hybrid',rd+4*dd)]:
    v=np.minimum.reduceat(cost,starts);best=gids[starts][v==v.min()];h=next(x[0]['text'] for x in g if x[0]['id']==best[0]) if len(best)==1 else '';out[method].append((r,h,0))
- q.output.write_text(json.dumps({'scope':'closed-set 16-term synthetic retrieval; NOT unrestricted STT; no private canonical rank parity claim','metrics':{m:summary(x) for m,x in out.items()}},indent=2))
+ return {m:summary(x) for m,x in out.items()}
 def main():
  p=argparse.ArgumentParser();s=p.add_subparsers(dest='cmd',required=True)
  a=s.add_parser('generate');a.add_argument('--document',type=Path,required=True);a.add_argument('--output',type=Path,required=True);a.set_defaults(fn=generate)
