@@ -51,7 +51,7 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
-## [7.14.N-sdk] - RELEASE_DATE
+## [7.14.308-sdk] - 2026-12-26
 
 ### Added
 
@@ -76,7 +76,7 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 - **`eye tick` right after `eye stop` brings the Eye up** (Linux and macOS), and a failed start names its reason.
 - **A command answered by the Eye no longer ends before its last output**, and a command that fails early still answers its caller.
 - **On Windows, a failed `skill` call answered without the Eye ends with the same result line** as one answered through it.
-<!-- ADD WHEN MERGED: After `cd` through a linked folder, wksh opens `../x` from the folder the link leads to, as bash does (Linux and macOS). -->
+- **After `cd` into a linked folder, wksh opens `../x` from the folder the link leads to, as bash does** (Linux and macOS): `cat ../x`, `> ../x`, `sed -i ../x` and `../*` took the link's parent before. `pwd` still shows the name you went in by, and `pwd -P` the real folder; `readlink -f` follows the same rule. Windows is unchanged.
 
 ---
 

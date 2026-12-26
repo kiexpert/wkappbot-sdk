@@ -176,7 +176,7 @@ and the chain grows from one life to the next.
 
 Current binary: `wkappbot --version` reports the installed build number; the public repo's latest tagged release is on the [Releases page](https://github.com/kiexpert/wkappbot-sdk/releases/latest) (v7.14.x-sdk, core v7.14, 2026-12-12). Curated highlights below cover through v7.14 (eye pipe hardening and a faster eye client) -- see [Releases](https://github.com/kiexpert/wkappbot-sdk/releases) and [CHANGELOG.md](CHANGELOG.md) for everything.
 
-### v7.14.N-sdk: web flows without a model, browser control by element, wksh fixes (core v7.14)
+### v7.14.308-sdk: web flows without a model, browser control by element, wksh fixes (core v7.14)
 
 - **Flows on the desktop: do it once, run it again without a model.** `wkappbot flow save NAME --last N` turns the last changing commands into an editable file, and `flow run NAME` replays it: it waits for each target, stops at the first step that does not fit and says how to go on. Passwords and values that look like keys or tokens are saved as blanks and asked for at run time. A step that sends, pays, signs, deletes or closes needs `--confirm`, and a file that was not saved on this machine is shown first.
 - **A journal for `flow save`**: successful changing commands are kept per session, without secrets, at most 500 steps, and removed after two quiet days.
@@ -193,7 +193,7 @@ Current binary: `wkappbot --version` reports the installed build number; the pub
 - **`eye tick` right after `eye stop` brings the Eye up** (Linux and macOS), and a failed start names its reason.
 - **A command answered by the Eye no longer ends before its last output**, and a command that fails early still answers its caller.
 - **On Windows, a failed `skill` call answered without the Eye ends with the same result line** as one answered through it.
-<!-- ADD WHEN MERGED: After `cd` through a linked folder, wksh opens `../x` from the folder the link leads to, as bash does (Linux and macOS). -->
+- **After `cd` into a linked folder, wksh opens `../x` from the folder the link leads to, as bash does** (Linux and macOS): `cat ../x`, `> ../x`, `sed -i ../x` and `../*` took the link's parent before. `pwd` still shows the name you went in by, and `pwd -P` the real folder; `readlink -f` follows the same rule. Windows is unchanged.
 
 ### v7.14.181-sdk: one command clicks once, and the click zoom no longer eats a press (core v7.14)
 
