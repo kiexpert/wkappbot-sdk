@@ -30,6 +30,9 @@ function Get-ResearchSelftestWorkflow([string]$File) {
     if ($path.StartsWith('experiments/pronunciation-million-reference/', [StringComparison]::Ordinal)) {
         return 'pronunciation-million-reference.yml'
     }
+    if ($path.StartsWith('experiments/pronunciation-public-trend-asr/', [StringComparison]::Ordinal)) {
+        return 'pronunciation-public-trend-asr.yml'
+    }
     foreach ($root in @(
         'tempo-pattern-search', 'whisper-domain', 'compact-token-v2',
         'anonymous-speaker-study', 'hangul-shorthand', 'noise-robust-pattern',
@@ -65,6 +68,11 @@ if ($SelfTest) {
         @('experiments/pronunciation-million-reference/runner.py', 'pronunciation-million-reference.yml'),
         @('experiments\pronunciation-million-reference\catalog.py', 'pronunciation-million-reference.yml'),
         @('experiments/pronunciation-million-reference-old/runner.py', $null),
+        @('experiments/pronunciation-public-trend-asr/benchmark.py', 'pronunciation-public-trend-asr.yml'),
+        @('experiments/pronunciation-public-trend-asr/test_benchmark.py', 'pronunciation-public-trend-asr.yml'),
+        @('experiments\pronunciation-public-trend-asr\prepare_stt.sh', 'pronunciation-public-trend-asr.yml'),
+        @('experiments/pronunciation-public-trend-asr/prepare_kotlin.sh', 'pronunciation-public-trend-asr.yml'),
+        @('experiments/pronunciation-public-trend-asr-old/script.py', $null),
         @('experiments/pronunciation-tts-old/script.py', $null),
         @('experiments/unknown/script.py', $null),
         @('scripts/normal_tts.py', $null),
