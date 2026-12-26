@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Builds app/src/main/cpp/dictation-stream/bridge.cpp for this Linux host and runs HostProof on the model's own Korean test wavs.
-# Usage: host-proof.sh [WORKDIR]. Needs g++, a JDK, curl, unzip. Downloads about 150 MB, every file digest-checked.
+# Usage: host-proof.sh WORKDIR (no argument: offline self-check). Needs g++, a JDK, curl, unzip. Downloads about 150 MB, every file digest-checked.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/fetch.sh"
-W="${1:-$(mktemp -d)}"; mkdir -p "$W/model" "$W/classes"
+if [ $# -eq 0 ]; then pins_ok; echo "self-check ok: usage: host-proof.sh WORKDIR"; exit 0; fi
+W="$1"; mkdir -p "$W/model" "$W/classes"
 M=https://huggingface.co/k2-fsa/sherpa-onnx-streaming-zipformer-korean-2024-06-16/resolve/84fd200583460a3adb7f68b8dd6a740359a775ff
 get() { [ -f "$W/model/$(basename "$1")" ] && echo "$2  $W/model/$(basename "$1")" | sha256sum -c - >/dev/null 2>&1 || fetch "$M/$1" "$2" "$W/model/$(basename "$1")"; }
 get encoder-epoch-99-avg-1.int8.onnx 8d0b1aa24fbedd4e3948564ab7facd151b8ce9b0c48fc987c541de2de3af5697

@@ -11,6 +11,18 @@ struct Session {
     const SherpaOnnxOnlineStream *stream;
 };
 
+// True when [s] ends inside a UTF-8 character: the model can spell one Korean letter across two tokens.
+bool Unfinished(const std::string &s) {
+    size_t i = s.size();
+    for (int back = 0; back < 4 && i > 0; back++) {
+        unsigned char c = static_cast<unsigned char>(s[--i]);
+        if ((c & 0xC0) == 0x80) continue;
+        size_t need = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+        return s.size() - i < need;
+    }
+    return false;
+}
+
 struct Utf {
     JNIEnv *env; jstring text; const char *chars;
     Utf(JNIEnv *e, jstring s) : env(e), text(s), chars(s ? e->GetStringUTFChars(s, nullptr) : nullptr) {}
@@ -55,12 +67,18 @@ extern "C" JNIEXPORT jbyteArray JNICALL WK(feed)(JNIEnv *env, jclass, jlong hand
     std::string out;
     const SherpaOnnxOnlineRecognizerResult *r = SherpaOnnxGetOnlineStreamResult(s->recognizer, s->stream);
     if (r) {
+        std::string piece;
+        float at = 0.0f;
         for (int i = 0; i < r->count; i++) {
+            if (piece.empty()) at = r->timestamps ? r->timestamps[i] : 0.0f;
+            piece += r->tokens_arr[i];
+            if (Unfinished(piece)) continue; // the rest of the letter comes in the next token; a cut-off tail is not shown
             char start[32];
-            std::snprintf(start, sizeof start, "%.2f\t", r->timestamps ? r->timestamps[i] : 0.0f);
+            std::snprintf(start, sizeof start, "%.2f\t", at);
             out += start;
-            out += r->tokens_arr[i];
+            out += piece;
             out += '\n';
+            piece.clear();
         }
         SherpaOnnxDestroyOnlineRecognizerResult(r);
     }

@@ -4,6 +4,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/fetch.sh"
+if [ $# -eq 0 ]; then pins_ok; echo "self-check ok: usage: prepare.sh OUTDIR ABI..."; exit 0; fi
 OUT="$1"; shift
 NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:?set ANDROID_NDK_HOME}}"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT

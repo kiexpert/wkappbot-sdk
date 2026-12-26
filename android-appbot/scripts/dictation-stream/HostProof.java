@@ -67,6 +67,7 @@ public final class HostProof {
             System.out.printf("%s audio=%.2fs first_word_after_voice=%.2fs first_token_start=%.2fs words=%d max_update_gap=%.2fs compute=%.2fs worst_frame=%dms :: %s%n",
                 new File(args[f]).getName(), pcm.length / 16000.0, firstAudio, firstStart, words, gap, computeNanos / 1e9, worstNanos / 1_000_000, last);
             // token start times must restart with each utterance (the lane of a word is read from them)
+            ok &= last.indexOf('\uFFFD') < 0; // no half letter
             ok &= words > 0 && firstStart >= 0 && firstStart < pcm.length / 16000.0;
         }
         // nothing of an earlier utterance may leak into the next one: the first wav, after all the others, reads as it did alone
@@ -75,7 +76,7 @@ public final class HostProof {
         first = transcript(handle, read(args[1]));
         ok &= first.equals(again);
         DictationStreamNative.destroy(handle);
-        if (!ok) throw new AssertionError("an utterance produced no words, a start time outside itself, or carried audio over");
+        if (!ok) throw new AssertionError("an utterance produced no words, a start time outside itself, carried audio over, or showed half a letter");
         System.out.println("PASS: streaming host proof on " + (args.length - 1) + " wavs");
     }
 }
