@@ -1,0 +1,52 @@
+{
+  "id": "appbot-android-dictation-stereo-source-separation",
+  "app": "wkappbot-sdk",
+  "title": "AppBot Dictation: Verified stereo and source separation",
+  "title_ko": "스테레오 실측·다중 음원 분리 담당",
+  "desc": "Own stereo capture validity and causal source separation as separate measured contracts, not anonymous display or physical identity.",
+  "steps": [
+    "RESPONSIBILITY CHECKPOINT: independently own this lane, not the entire dictation engine. The umbrella appbot-android-dictation governs consent and acceptance; use its index for routing. Read the current experiments/whisper-domain/RESEARCH_PLAN.md and RESEARCH_JOURNAL.md; record exact source/fixture revisions, baseline, hypothesis, held-out split, metrics and cost before running. Parallel lanes continue independently.",
+    "CAPTURE GATE: one authorized recorder; keep visible mic/Stop, route/permission checks. Accept stereo only with actual positive PCM frames, verified format, stable same-recorder route and distinct DIRECT mappings. Route-null, missing/changed or synthetic dual-mono metadata must fail closed to mono; mark exact observed fallback. Capture proof is not independent physical channels, ASR equivalence or source separation. Never force a restart merely to prove stereo.",
+    "SEPARATION GATE: evaluate actual distinct generated or licensed speech waveforms mixed into known independent tracks; causal bounded 20 ms delivery, no future samples, known source labels for scoring only. Compare same clean vs noisy mixtures, degree of overlap/source movement, stationary reverberation, SNR and same-source/different-source confusion. Inspect actual per-source masks and residual target conservation; report SI-SDR improvement, leakage, permutation-aware CER/DER/coverage, abstention, queue memory/latency and RTF. No synthetic IDs passed as real or claimed from a renderer replay.",
+    "TRACKS: use only session-scoped anonymous hypothesis IDs supported by source evidence and revisions. Separate channel capture gate, separation mask/track confidence, ASR decode outputs and renderer proof. Collisions/low confidence remain unknown; retire on route/Stop and discard old results. No persistent speaker biometric or external upload, tracking of people or guessed geometry.",
+    "CURRENT SOURCE LIMITATION: stereo QA says only logical channel0 reaches existing single ASR; second channel acquired/checked then wiped. Actual verified route and independent multi-source production are not established by host or synthetic fixture. Research may compare gated multi-source provider and bounded parallel decoders, but no active runtime wiring until exact real evidence, latency and authorized signed-app validation.",
+    "NEXT: reproduce actual route metadata failures with injectable source tests and independently run three genuine speech-source fixture masks; pass separate source token/row handoff on current route. Distinguish host, emulator and Fold actual capture.",
+    "SOURCE ANCHORS (audited public main 5abfd369): android-appbot/STEREO-TRIAL-QA.md; android-appbot/app/src/main/java/kr/kivilab/appbot/ui/StereoCaptureContract.kt; experiments/whisper-domain/korean_overlap_separation.py; android-appbot/experiments/dictation-next/spatial/map-background/multisource_hypotheses.md. Pending experiment sources must be pinned when reviewed; this skill does not imply they are merged.",
+    "RELATED REQUIREMENTS: this lane is a foundational technical reference; no cross-track prerequisite. The umbrella is the index and governing acceptance reference, not a recursive skill requirement. RECORD AND RESUME: append the measured result, denominator, environment, failing cases, artifact SHA, source/PR/build status, decision, next smallest test and remaining blocker to the versioned research journal. Keep NOT_RUN/BLOCKED/PARTIAL/MEASURED, source-only/emulator/signed app/authorized device distinct. Never treat a green CI or installed build as accuracy proof. Advance this skill version only for a reproducible contract/evidence change; do not publish private audio, transcript, identity, credentials or private links."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-stereo-source-separation",
+      "expect": "RESPONSIBILITY CHECKPOINT",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-stereo-source-separation",
+      "expect": "RECORD AND RESUME",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-stereo-source-separation",
+      "expect": "SOURCE ANCHORS",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "android",
+    "appbot",
+    "dictation",
+    "responsibility-track",
+    "research-journal",
+    "stereo",
+    "capture",
+    "source",
+    "separation"
+  ],
+  "source_refs": null,
+  "regression_script": null,
+  "author": "dot",
+  "created": "2026-12-26T08:47:52.039870Z",
+  "updated": "2026-12-26T08:47:52.039870Z",
+  "version": "1.0"
+}

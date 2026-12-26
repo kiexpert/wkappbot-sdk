@@ -1,0 +1,57 @@
+{
+  "id": "appbot-android-dictation-physical-noise-removal",
+  "app": "wkappbot-sdk",
+  "title": "AppBot Dictation: Physical noise suppression and residue proof",
+  "title_ko": "물리잡음 제거·잔차 검증 담당",
+  "desc": "Own target-preserving noise suppression and honest residual verification; no source-location or targeting claims.",
+  "steps": [
+    "RESPONSIBILITY CHECKPOINT: independently own this lane, not the entire dictation engine. The umbrella appbot-android-dictation governs consent and acceptance; use its index for routing. Read the current experiments/whisper-domain/RESEARCH_PLAN.md and RESEARCH_JOURNAL.md; record exact source/fixture revisions, baseline, hypothesis, held-out split, metrics and cost before running. Parallel lanes continue independently.",
+    "ALGORITHM: compare actual baseline against bounded noise-type evidence, temporal periodicity, transients and stationary/slow-changing noise estimates, residual masks and dereverberation. Use licensed nonmusical traffic, bus, fan, water and room ambience with distinct known speech stem. Noise labels represent acoustic conditions only; no people or sensitive location tracking, no hidden mic, no raw retention. No exact position or waveform claim from ambiguous observations.",
+    "CONSERVATION GATE: compare raw mixture vs matched suppression on same clean reference, same independent speech clips and decode budget. Report CER/WER (including low-level and whisper condition), target-absent false text, SI-SDR and residual target loss, clipping, distortion, latency/RTF and queue pressure, and clean-speech regression. Separate pure noise classification from removal. Reject aggressive subtraction of target/other speech when unverified, prefer bounded abstention/fallback; never use clean reference at inference.",
+    "NEGATIVE RESULT: kitchen FLEURS ordinary four new clips, 132 reference characters, clean10 edits, +10dB raw19 vs fixed Wiener22, 0dB raw48 vs Wiener54. Filter worsened both mixtures despite occasional speed wins. Digital -18dB is not genuine whisper. Keep rejected method and test disjoint profile/calibration rather than claiming denoising or suppressing new acoustic hints automatically.",
+    "HANDOFF: stereo/separation lane controls verified channel input, source mask evidence and independent tracks; noise lane supplies conservative residual diagnostics and target-preserving candidates. Recognizer baseline is unchanged until paired evidence supports a gain; no new permission or user audio upload. Noise token hints may be indexed as non-speech evidence with bounded confidence, not recognized words or canonical speech.",
+    "NEXT: independently benchmark periodic road/engine/fan, impulsive clatter and room echo, then combined moving noise with true speech; use matched clean/target-absent and actual signed-app Guide quality gate. Keep uncertainty, target retention and cost as primary limits.",
+    "SOURCE ANCHORS (audited public main 5abfd369): experiments/whisper-domain/kitchen-noise-pilot/README.md; experiments/noise-robust-pattern/README.md; android-appbot/experiments/dictation-next/spatial/commute/road/README.md; android-appbot/experiments/dictation-next/spatial/map-background/weak_audio_stages.py. Pending experiment sources must be pinned when reviewed; this skill does not imply they are merged.",
+    "RELATED REQUIREMENTS: read the following direct technical references when following this evidence handoff: appbot-android-dictation-stereo-source-separation. Links are lane-local learning/contract references, not global startup locks; only apply the prerequisite relevant to the experiment. RECORD AND RESUME: append the measured result, denominator, environment, failing cases, artifact SHA, source/PR/build status, decision, next smallest test and remaining blocker to the versioned research journal. Keep NOT_RUN/BLOCKED/PARTIAL/MEASURED, source-only/emulator/signed app/authorized device distinct. Never treat a green CI or installed build as accuracy proof. Advance this skill version only for a reproducible contract/evidence change; do not publish private audio, transcript, identity, credentials or private links."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-physical-noise-removal",
+      "expect": "RESPONSIBILITY CHECKPOINT",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-physical-noise-removal",
+      "expect": "RECORD AND RESUME",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-physical-noise-removal",
+      "expect": "SOURCE ANCHORS",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation-stereo-source-separation",
+      "expect": "RESPONSIBILITY CHECKPOINT",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "android",
+    "appbot",
+    "dictation",
+    "responsibility-track",
+    "research-journal",
+    "physical",
+    "noise",
+    "removal",
+    "residue"
+  ],
+  "source_refs": null,
+  "regression_script": null,
+  "author": "dot",
+  "created": "2026-12-26T08:47:52.039870Z",
+  "updated": "2026-12-26T08:47:52.039870Z",
+  "version": "1.0"
+}
