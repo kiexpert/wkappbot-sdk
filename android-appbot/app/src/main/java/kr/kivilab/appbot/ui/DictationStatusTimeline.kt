@@ -18,9 +18,9 @@ internal class DictationStatusEvents(private val now: () -> Long = System::curre
         if (backlog == level) return
         backlog = level
         when (level) {
-            DictationBacklogMonitor.Level.LOST -> add("받아쓰기가 너무 밀려 일부 음성이 빠졌어요.", true, Kind.BACKLOG)
-            DictationBacklogMonitor.Level.BEHIND -> add("받아쓰기가 밀리고 있어요.", kind = Kind.BACKLOG)
-            DictationBacklogMonitor.Level.KEEPING_UP -> Unit
+            DictationBacklogMonitor.Level.LOST -> add("일부 음성이 빠졌어요.", true, Kind.BACKLOG)
+            // Routine pressure is current UI state, not another transcript/history row.
+            DictationBacklogMonitor.Level.BEHIND, DictationBacklogMonitor.Level.KEEPING_UP -> Unit
         }
     }
 
@@ -60,6 +60,15 @@ internal class DictationStatusEvents(private val now: () -> Long = System::curre
         if (error) lastLoss = event
         // Volatile UI cache only; bounded independently from the durable archive.
         if (events.size > 64) events.removeFirst()
+    }
+}
+
+/** Human-readable instantaneous queue state. Never implies per-utterance correction. */
+internal object DictationQueuePresentation {
+    fun label(level: DictationBacklogMonitor.Level, active: Boolean): String? = when (level) {
+        DictationBacklogMonitor.Level.LOST -> "처리 상태: 일부 입력 누락"
+        DictationBacklogMonitor.Level.BEHIND -> if (active) "처리 상태: 순차 처리 중" else null
+        DictationBacklogMonitor.Level.KEEPING_UP -> if (active) "처리 상태: 정상 범위" else null
     }
 }
 

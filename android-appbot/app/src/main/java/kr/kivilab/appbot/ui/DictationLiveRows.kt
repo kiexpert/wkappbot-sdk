@@ -20,14 +20,28 @@ internal object DictationLiveRows {
         val provisionalStreamId: String? = null,
         // An anonymous session-local alias from the producer, never a raw
         // stream identifier or guessed personal identity.
-        val speakerLabel: String? = null) {
+        val speakerLabel: String? = null,
+        // Provider-confirmed speech candidate identity, not merely a fluctuating
+        // acoustic/noise track. Only an explicit actual hint opens another row.
+        val speakerCandidate: Boolean = false,
+        // Presentation-only ordinal; never written into archive/IME/provider IDs.
+        val unknownOrdinal: Int? = null) {
         val displayStreamId: String? get() = streamId ?: provisionalStreamId
-        fun displaySpeakerLabel(): String? {
+        val hasSpeakerHint: Boolean get() = displayStreamId != null || (speakerCandidate && !trackId.isNullOrBlank())
+        fun providerSpeakerLabel(): String? {
             val label = speakerLabel?.takeIf { displayStreamId != null &&
                 it.isNotBlank() && it.length <= 24 && it.none { c -> c.isISOControl() } } ?: return null
             return if (streamId == null) label.removeSuffix("?") + "?" else label
         }
-        val key: String get() = displayStreamId?.let { "live:source:$it" } ?: "live:unclassified"
+        fun displaySpeakerLabel(): String = providerSpeakerLabel() ?: if (unknownOrdinal == 0) "언논" else "언논 ${unknownOrdinal ?: 1}"
+        val key: String get() = displayStreamId?.let { "live:source:$it" }
+            ?: trackId?.takeIf { hasSpeakerHint }?.let { "live:track:$it" }
+            // One unassigned acoustic slot must not share an actual single-route
+            // text row key when an independent acoustic-only track arrives later.
+            ?: "live:unassigned-acoustic".takeIf { !trackId.isNullOrBlank() && !hasText }
+            ?: "live:unclassified"
+        val unknownIdentity: String get() = if (hasSpeakerHint)
+            trackId?.takeIf { it.isNotBlank() }?.let { "track:$it" } ?: key else "unclassified"
         val hasText: Boolean get() = (view.stable + view.tentative).isNotBlank()
         fun displayProgress(): DictationLiveProgress? = progress.takeUnless { hasText }
         fun showProgress(): Boolean = !hasText && (progress != null || sourceState == SourceState.ACTIVE)
@@ -66,23 +80,50 @@ internal object DictationLiveRows {
          * the last active named row until its own genuine association arrives. */
         fun unassignedTail(): UnassignedTail? {
             val current = renderRows()
-            val unknown = current.lastOrNull { it.displayStreamId == null && !it.hasText &&
+            val unknown = current.lastOrNull { !it.hasSpeakerHint && !it.hasText &&
                 it.progress?.stage == DictationLiveProgress.Stage.UNCLASSIFIED } ?: return null
             val evidence = unknown.progress ?: return null
             if (DictationChatPresentation.displayAcoustic(evidence) == null) return null
-            val host = current.lastOrNull { it.displayStreamId != null &&
+            val host = current.lastOrNull { (it.hasSpeakerHint || it.hasText) &&
                 it.sourceState == SourceState.ACTIVE } ?: return null
             return UnassignedTail(host.key, evidence)
         }
         fun presentationRows(): List<Row> {
             val current = renderRows()
-            if (unassignedTail() == null) return current
-            return current.filterNot { it.displayStreamId == null && !it.hasText &&
-                it.progress?.stage == DictationLiveProgress.Stage.UNCLASSIFIED }
+            if (unassignedTail() == null &&
+                current.none { (it.hasSpeakerHint || it.hasText) && it.sourceState == SourceState.ACTIVE }) return current
+            return current.filterNot { !it.hasSpeakerHint && !it.hasText &&
+                (it.progress?.stage == DictationLiveProgress.Stage.UNCLASSIFIED ||
+                    it.key == "live:unassigned-acoustic") }
         }
         /** A neutral slot is present only for a real active, authorized capture.
          * Genuine text rows keep their priority and do not gain a phantom speaker. */
         fun showProgressSlot(): Boolean = displayRows().isEmpty() && (captureActive || progress != null)
+    }
+
+    /** Session-local display aliases; they never establish physical speaker identity.
+     * Track identity wins over temporary source keys so a provisional relocation
+     * keeps its ordinal. A missing snapshot resets this UI-only session cache. */
+    class UnknownAliases {
+        private val assigned = linkedMapOf<String, Int>()
+        fun project(snapshot: Snapshot?): List<Row> {
+            if (snapshot == null) {
+                assigned.clear()
+                return emptyList()
+            }
+            return snapshot.presentationRows().map { row ->
+                if (row.providerSpeakerLabel() != null) row else {
+                    val ordinal = assigned[row.unknownIdentity] ?: run {
+                        // Bounded cache: never invent/reuse a distinct ordinal after
+                        // exhaustion; use unnumbered existing provider label instead.
+                        if (assigned.size >= 1024) 0 else (assigned.size + 1).also {
+                            assigned[row.unknownIdentity] = it
+                        }
+                    }
+                    row.copy(unknownOrdinal = ordinal)
+                }
+            }
+        }
     }
 
     // Current capture observation is UI-only; keep authoritative decoder
@@ -124,7 +165,12 @@ internal object DictationLiveRows {
 internal object DictationChatPresentation {
     enum class State { FINAL, PARTIAL, WAITING, UNCLASSIFIED, COLLECTING, DECODING }
     data class Line(val stable: String, val tentative: String, val state: State, val acoustic: Boolean = false,
-        val speakerLabel: String? = null) {
+        val speakerLabel: String? = null,
+        // Provider-confirmed speech candidate identity, not merely a fluctuating
+        // acoustic/noise track. Only an explicit actual hint opens another row.
+        val speakerCandidate: Boolean = false,
+        // Presentation-only ordinal; never written into archive/IME/provider IDs.
+        val unknownOrdinal: Int? = null) {
         // Identity is independent of recognition state. Anonymous is the existing
         // unclassified route, not a newly identified person.
         val prefix: String get() = "${speakerLabel ?: "익명"} : " + if (acoustic) "=" else ""
@@ -148,9 +194,9 @@ internal object DictationChatPresentation {
     fun attachedAcoustic(row: DictationLiveRows.Row): String? =
         row.progress?.takeIf { row.hasText && row.sourceState == DictationLiveRows.SourceState.ACTIVE &&
             (it.stage != DictationLiveProgress.Stage.UNCLASSIFIED ||
-                (row.displayStreamId != null && !row.trackId.isNullOrBlank())) }
+                (row.hasSpeakerHint && !row.trackId.isNullOrBlank())) }
             ?.let { displayAcoustic(it) }
-    fun pending(progress: DictationLiveProgress?, speakerLabel: String? = null): Line {
+    fun pending(progress: DictationLiveProgress?, speakerLabel: String? = "언논 1"): Line {
         if (progress == null) return Line("", "(대기 중)…", State.WAITING, speakerLabel = speakerLabel)
         val code = displayAcoustic(progress)
         val state = when (progress.stage) {

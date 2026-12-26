@@ -131,39 +131,41 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             val output = File(app.filesDir, "dictation-multi-source-visual").apply {
                 check(!exists()); check(mkdir())
             }
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("화자 1 :", "첫째 준비 =Ag"),
-                "fixture-d" to ExpectedRow("화자 2 :", "셋째 확인 =EQ · 미확정 음향(미배정) =AQ")))
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 =Ag"),
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 확인 =EQ · 미확정 음향(미배정) =AQ")))
             val guide = ownedVisible(automation.rootInActiveWindow)
             check(guide.any { tag(it) == "home_dictation_card" })
             check(guide.any { tag(it) == "home_dictation_feed" })
             check(guide.any { tag(it) == "dictation_guide_current_state" && it.text?.toString() == "마이크 활성 · 모델 준비됨" })
-            check(guide.any { tag(it) == "dictation_guide_queue_state" && it.text?.toString() == "처리 상태: 밀림" })
+            check(guide.any { tag(it) == "dictation_guide_queue_state" && it.text?.toString() == "처리 상태: 순차 처리 중" })
             check(guide.any { tag(it) == "dictation_capture_route_status" &&
                 it.text?.toString()?.contains("모노") == true })
-            check(guide.count { it.text?.toString()?.contains("받아쓰기가 밀리고 있어요.") == true } == 1)
-            check(guide.any { it.text?.toString()?.contains("×3") == true })
+            check(guide.count { tag(it) == "dictation_guide_queue_state" } == 1)
+            check(guide.none { it.text?.toString()?.contains("받아쓰기가 밀리고 있어요.") == true })
+            check(guide.count { it.text?.toString()?.contains("일부 음성이 빠졌어요.") == true } == 1)
+            check(guide.none { it.text?.toString()?.contains("교정중") == true })
             screenshot(File(output, "01-unassigned.png"))
             clickFixture("fixture_full_records")
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("화자 1 :", "첫째 준비 =Ag"),
-                "fixture-d" to ExpectedRow("화자 2 :", "셋째 확인 =EQ · 미확정 음향(미배정) =AQ")))
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 =Ag"),
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 확인 =EQ · 미확정 음향(미배정) =AQ")))
             next()
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("화자 1 :", "첫째 준비 완료 =Aw"),
-                "fixture-d" to ExpectedRow("화자 2 :", "셋째 장치 점검 =Eg"),
-                "fixture-b" to ExpectedRow("화자 3? :", "둘째 연결 중 =Ag")))
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 완료 =Aw"),
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 장치 점검 =Eg"),
+                "fixture-b" to ExpectedRow("언논 3 :", "둘째 연결 중 =Ag")))
             scrollArchiveWhileLive()
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("화자 1 :", "첫째 준비 완료 =Aw"),
-                "fixture-d" to ExpectedRow("화자 2 :", "셋째 장치 점검 =Eg"),
-                "fixture-b" to ExpectedRow("화자 3? :", "둘째 연결 중 =Ag")))
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 완료 =Aw"),
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 장치 점검 =Eg"),
+                "fixture-b" to ExpectedRow("언논 3 :", "둘째 연결 중 =Ag")))
             screenshot(File(output, "02-provisional.png"))
             next()
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("화자 1 :", "첫째 전송 시작 =BA"),
-                "fixture-d" to ExpectedRow("화자 2 :", "셋째 점검 완료 =Ew"),
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 전송 시작 =BA"),
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 점검 완료 =Ew"),
                 "fixture-c" to ExpectedRow("화자 3 :", "둘째 연결 완료 =FA")))
             screenshot(File(output, "03-reassigned.png"))
             next()
             // A real active empty provider update keeps its speaker row; ended B is removed.
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("화자 1 :", "(대기 중)…"),
-                "fixture-d" to ExpectedRow("화자 2 :", "셋째 점검 완료 =Ew")))
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "(대기 중)…"),
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 점검 완료 =Ew")))
             next()
             // Complete revoked snapshot clears every live row, while archive fixture survives.
             awaitRowSnapshot(emptyMap())

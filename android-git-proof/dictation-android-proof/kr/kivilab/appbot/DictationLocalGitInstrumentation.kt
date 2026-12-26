@@ -362,20 +362,20 @@ class DictationLocalGitInstrumentation : Instrumentation() {
             error("Expected exact synthetic acoustic prefix and feature code")
         }
         try {
-            val initial = assertRow("익명 :", "미확정 음향 · =AQ")
+            val initial = assertRow("언논 1 :", "미확정 음향 · =AQ")
             fun sameSlot(bounds: Rect) {
                 check(bounds.top == initial.top && bounds.height() == initial.height()) {
                     "Live slot moved or changed height"
                 }
             }
             click("fixture VAD transition")
-            sameSlot(assertRow("익명 :", "=Aw"))
+            sameSlot(assertRow("언논 1 :", "=Aw"))
             click("fixture show mono evidence")
-            sameSlot(assertRow("익명 :", "미확정 음향 · =AQ · 세기 · 공간 미확정"))
+            sameSlot(assertRow("언논 1 :", "미확정 음향 · =AQ · 세기 · 공간 미확정"))
             click("fixture processing empty")
-            sameSlot(assertRow("익명 :", "(속기 중)…"))
+            sameSlot(assertRow("언논 1 :", "(속기 중)…"))
             click("fixture clear progress")
-            sameSlot(assertRow("익명 :", "(대기 중)…"))
+            sameSlot(assertRow("언논 1 :", "(대기 중)…"))
             click("fixture stop capture")
             val clearUntil = SystemClock.uptimeMillis() + 15_000
             while (SystemClock.uptimeMillis() < clearUntil) {
@@ -386,7 +386,7 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                             it.text?.toString() == "fixture clear progress" } &&
                         visible.none { it.viewIdResourceName?.substringAfterLast('/') == "local_dictation_live_progress" ||
                             it.viewIdResourceName?.substringAfterLast('/') == "local_dictation_live_speaker_label" ||
-                            it.text?.toString()?.contains("익명 : =") == true ||
+                            it.text?.toString()?.contains("언논 1 : =") == true ||
                             it.text?.toString()?.contains("미확정 음향 : =") == true ||
                             it.text?.toString()?.contains("(대기 중)…") == true }) {
                         click("fixture shadow samples")
@@ -434,23 +434,23 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                             }
                             error("Expected exact synthetic source row ($tag)")
                         }
-                        val first = checkSource("a", "익명 :", "=AQ")
+                        val first = checkSource("a", "언논 1 :", "=AQ")
                         // The active b producer supplies its own ▃ acoustic feature alongside text.
                         // Keep exact text+canonical Base64 equality; it must not take a's token.
-                        val second = checkSource("b", "익명 :", "둘째 테스트 =Aw")
-                        val unknown = checkSource("unknown", "익명 :", "음향 수집 중 · 인식 중 · 미확정 음향 · =BA")
+                        val second = checkSource("b", "언논 2 :", "둘째 테스트 =Aw")
+                        val unknown = checkSource("unknown", "언논 1 :", "(음향 수집 중 · 인식 중) · 미확정 음향 · =BA")
                         check(first.top < second.top && second.top < unknown.top)
                         click("fixture update first")
-                        check(checkSource("a", "익명 :", "=AQI") == first)
-                        check(checkSource("b", "익명 :", "둘째 테스트 =Aw") == second)
-                        check(checkSource("unknown", "익명 :", "음향 수집 중 · 인식 중 · 미확정 음향 · =BA") == unknown)
+                        check(checkSource("a", "언논 1 :", "=AQI") == first)
+                        check(checkSource("b", "언논 2 :", "둘째 테스트 =Aw") == second)
+                        check(checkSource("unknown", "언논 1 :", "(음향 수집 중 · 인식 중) · 미확정 음향 · =BA") == unknown)
                         click("fixture text and token swap")
-                        check(checkSource("a", "익명 :", "첫째 테스트 " + "아주 긴 발언 ".repeat(12).trim() + " =AQI") == first)
-                        check(checkSource("b", "익명 :", "=Aw") == second)
-                        check(checkSource("unknown", "익명 :", "음향 수집 중 · 인식 중 · 미확정 음향 · =BA") == unknown)
+                        check(checkSource("a", "언논 1 :", "첫째 테스트 " + "아주 긴 발언 ".repeat(12).trim() + " =AQI") == first)
+                        check(checkSource("b", "언논 2 :", "=Aw") == second)
+                        check(checkSource("unknown", "언논 1 :", "(음향 수집 중 · 인식 중) · 미확정 음향 · =BA") == unknown)
                         click("fixture first token gap")
-                        check(checkSource("a", "익명 :", "(대기 중)…") == first)
-                        check(checkSource("b", "익명 :", "=Aw") == second)
+                        check(checkSource("a", "언논 1 :", "(대기 중)…") == first)
+                        check(checkSource("b", "언논 2 :", "=Aw") == second)
                         click("fixture first source ends")
                         val endUntil = SystemClock.uptimeMillis() + 15_000
                         var firstEnded = false
@@ -462,9 +462,9 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                             if (!firstEnded) SystemClock.sleep(100)
                         }
                         check(firstEnded) { "Explicitly ended source row remains visible" }
-                        val afterEnd = checkSource("b", "익명 :", "=Aw")
+                        val afterEnd = checkSource("b", "언논 2 :", "=Aw")
                         check(afterEnd.height() == second.height() && afterEnd.top == first.top)
-                        check(checkSource("unknown", "익명 :", "음향 수집 중 · 인식 중 · 미확정 음향 · =BA").height() == unknown.height())
+                        check(checkSource("unknown", "언논 1 :", "(음향 수집 중 · 인식 중) · 미확정 음향 · =BA").height() == unknown.height())
                         val afterEndRoot = uiAutomation.rootInActiveWindow
                         check(owned(afterEndRoot) && nodes(afterEndRoot).none {
                             it.isVisibleToUser && it.viewIdResourceName?.substringAfterLast('/') == "fixture_source_a"

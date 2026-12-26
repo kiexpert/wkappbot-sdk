@@ -139,7 +139,7 @@ class DictationLiveProgressTest {
         assertSame(OfflineDictationPipeline.Observation.None, r.acceptPcm16(signal, 320))
         assertEquals(DictationLiveProgress.unclassified("⠁"), now)
         val line = DictationChatPresentation.pending(now!!)
-        assertEquals("익명 : =EQ", line.prefix + line.text)
+        assertEquals("언논 1 : =EQ", line.prefix + line.text)
         assertEquals(DictationChatPresentation.State.UNCLASSIFIED, line.state)
         repeat(5000) { assertSame(OfflineDictationPipeline.Observation.None, r.acceptPcm16(signal, 320)) }
         assertEquals(12, now!!.shorthand.length)
@@ -238,14 +238,15 @@ class DictationLiveProgressTest {
         val progress = DictationLiveProgress.collecting(5, "▃")
         val snapshot = DictationLiveRows.Snapshot(listOf(a,b), progress)
         assertNull(snapshot.displayProgress())
-        val lines = snapshot.displayRows().map(DictationChatPresentation::live)
-        assertEquals(listOf("익명 : 첫 발화", "익명 : 둘째 발화"), lines.map { it.prefix + it.text })
+        val aliases = DictationLiveRows.UnknownAliases()
+        val lines = aliases.project(snapshot).map(DictationChatPresentation::live)
+        assertEquals(listOf("언논 1 : 첫 발화", "언논 2 : 둘째 발화"), lines.map { it.prefix + it.text })
         assertEquals(listOf("첫", ""), lines.map { it.stable })
         assertTrue(lines.all { it.state == DictationChatPresentation.State.PARTIAL && !it.acoustic })
         assertNotEquals(a.key, b.key)
         val changed = snapshot.copy(rows = listOf(a.copy(view = LocalCaptionPreview.View("첫", " 발화 갱신")), b))
-        assertEquals(listOf("익명 : 첫 발화 갱신", "익명 : 둘째 발화"),
-            changed.displayRows().map { DictationChatPresentation.live(it).let { line -> line.prefix + line.text } })
+        assertEquals(listOf("언논 1 : 첫 발화 갱신", "언논 2 : 둘째 발화"),
+            aliases.project(changed).map { DictationChatPresentation.live(it).let { line -> line.prefix + line.text } })
     }
 
     @Test fun chatPendingCodesAreCanonicalBase64ActualBinsNotGlyphsOrPhonemes() {
@@ -259,7 +260,7 @@ class DictationLiveProgressTest {
         assertEquals(glyphs, DictationChatPresentation.decodeAcoustic("AAECAwQREhMU"))
         assertEquals(glyphs, DictationChatPresentation.decodeAcoustic(ascii!!))
         val line = DictationChatPresentation.pending(DictationLiveProgress.collecting(45, glyphs))
-        assertEquals("익명 : =8QEjRWeP", line.prefix + line.text)
+        assertEquals("언논 1 : =8QEjRWeP", line.prefix + line.text)
         assertTrue(line.acoustic)
         assertEquals(DictationChatPresentation.State.COLLECTING, line.state)
         assertTrue(line.text.all { it in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" })
@@ -267,7 +268,7 @@ class DictationLiveProgressTest {
             DictationChatPresentation.pending(DictationLiveProgress.decoding(28800, "▁")).state)
         for (bad in listOf("", "▁X", "unknown", "ㅏ")) {
             val pending = DictationChatPresentation.pending(DictationLiveProgress.collecting(5,bad))
-            assertEquals("익명 : (속기 중)…", pending.prefix + pending.text)
+            assertEquals("언논 1 : (속기 중)…", pending.prefix + pending.text)
             assertFalse(pending.acoustic)
         }
         assertNull(DictationChatPresentation.decodeAcoustic("A"))

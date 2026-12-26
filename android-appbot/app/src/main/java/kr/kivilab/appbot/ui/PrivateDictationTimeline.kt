@@ -108,7 +108,8 @@ internal fun PrivateDictationTimeline(
     }
     val snapshot = preview?.let { DictationLiveRows.Snapshot(listOf(DictationLiveRows.Row(null, it)), null) }
         ?: workerLive
-    val allLiveRows = snapshot?.presentationRows().orEmpty()
+    val aliases = remember { DictationLiveRows.UnknownAliases() }
+    val allLiveRows = aliases.project(snapshot)
     val unassignedTail = snapshot?.unassignedTail()
     val allLiveProgress = snapshot?.displayProgress()
     var entries by remember { mutableStateOf(emptyList<PrivateDictationArchive.Entry>()) }
@@ -171,7 +172,8 @@ internal fun PrivateDictationTimeline(
             // range, unless no sentence has arrived yet.
             val oldest = if (compact && loadedRequest == request && entries.isNotEmpty())
                 entries.minOf { it.spokenAt() } else Long.MIN_VALUE
-            val eligibleStatus = if (compact) DictationFeedOrder.compactStatus(statusRows) else statusRows
+            val eligibleStatus = if (compact) DictationFeedOrder.compactStatus(statusRows)
+                else DictationFeedOrder.visibleStatus(statusRows)
             val visibleStatus = if (compact && entries.isEmpty()) {
                 // A status-only home preview shows the last activity and last known loss;
                 // full status history remains in the scrollable records screen.

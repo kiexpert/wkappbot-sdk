@@ -52,17 +52,17 @@ internal fun DebugDictationMultiSourceFixture() {
         1 -> view("첫째 준비", " 완료")
         2 -> view("첫째 전송", " 시작")
         else -> view("")
-    }, if (revision < 3) progress("▂", "▃", "▄") else null, active, trackId = "track-a", speakerLabel = "화자 1")
+    }, if (revision < 3) progress("▂", "▃", "▄") else null, active, trackId = "track-a")
     val d = DictationLiveRows.Row("fixture-d", when (revision) {
         0 -> view("셋째 확인")
         1 -> view("셋째 장치", " 점검")
         else -> view("셋째 점검", " 완료")
-    }, if (revision < 3) progress("⠁", "⠃", "⠇") else DictationLiveProgress.collecting(5, "⠇"), active, trackId = "track-d", speakerLabel = "화자 2")
+    }, if (revision < 3) progress("⠁", "⠃", "⠇") else DictationLiveProgress.collecting(5, "⠇"), active, trackId = "track-d")
     val unknown = DictationLiveRows.Row(null, view(""),
         DictationLiveProgress.unclassified("▁"), active, trackId = "track-b")
     val provisional = DictationLiveRows.Row(null, view("둘째 연결", " 중"),
         progress = DictationLiveProgress.collecting(5, "▂"), sourceState = active,
-        trackId = "track-b", provisionalStreamId = "fixture-b", speakerLabel = "화자 3")
+        trackId = "track-b", provisionalStreamId = "fixture-b", speakerCandidate = true)
     val confirmed = DictationLiveRows.Row("fixture-c", view("둘째 연결", " 완료"),
         progress = DictationLiveProgress.collecting(5, "⡇"), sourceState = active,
         trackId = "track-b", provisionalStreamId = "fixture-b", speakerLabel = "화자 3")
@@ -75,6 +75,8 @@ internal fun DebugDictationMultiSourceFixture() {
         else -> emptyList()
     }
     val snapshot = DictationLiveRows.Snapshot(rows, null)
+    val aliases = remember { DictationLiveRows.UnknownAliases() }
+    val displayRows = aliases.project(snapshot)
     val renderLive: @Composable (DictationLiveRows.Row) -> Unit = { row ->
         val suffix = row.displayStreamId ?: "unassigned"
         Box(Modifier.fillMaxWidth().testTag("fixture_multi_row_$suffix")) {
@@ -88,12 +90,20 @@ internal fun DebugDictationMultiSourceFixture() {
                 HomeDictationCardFrame("합성 가이드 화면 QA", "실시간 수음·화자분리 아님") {
                     DictationGuideStateLabel(DictationForegroundGate.Phase.ACTIVE, DictationBacklogMonitor.Level.BEHIND)
                     DictationCaptureRouteLabel(DictationStereoTrial.Mode.FALLBACK_ROUTED_DEVICE_NULL)
-                    DictationCompactFeed(snapshot.presentationRows(), renderLive = renderLive) {
-                        val warnings = listOf(1L,2L,3L).map { id -> DictationStatusEvents.Event(id,id,
-                            "받아쓰기가 밀리고 있어요.", kind = DictationStatusEvents.Kind.BACKLOG) to 1 }
-                        for ((event,count) in DictationFeedOrder.coalesceCompactStatus(warnings,
-                            { it.first.text to it.first.error }, { item,n -> item.first to n })) {
-                            DictationStatusEventRow(event,count,MaterialTheme.typography.bodyMedium)
+                    DictationCompactFeed(displayRows, renderLive = renderLive) {
+                        val status = DictationStatusEvents { 1L }
+                        repeat(3) {
+                            status.backlog(DictationBacklogMonitor.Level.BEHIND)
+                            status.backlog(DictationBacklogMonitor.Level.KEEPING_UP)
+                        }
+                        // Simulated prior session loss; normal queue pressure in the
+                        // current session must remain a single technical status.
+                        status.backlog(DictationBacklogMonitor.Level.LOST)
+                        repeat(10) { status.backlog(DictationBacklogMonitor.Level.LOST) }
+                        status.backlog(DictationBacklogMonitor.Level.KEEPING_UP)
+                        status.backlog(DictationBacklogMonitor.Level.BEHIND)
+                        for (event in DictationFeedOrder.compactStatus(status.snapshot())) {
+                            DictationStatusEventRow(event,1,MaterialTheme.typography.bodyMedium)
                         }
                         Text("합성 기록 1")
                         Text("합성 기록 2")
@@ -107,7 +117,7 @@ internal fun DebugDictationMultiSourceFixture() {
                 LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("fixture_multi_archive")) {
                     items(100) { i -> Text("합성 기록 $i", Modifier.testTag("fixture_archive_row_$i")) }
                 }
-                DictationLiveStrip(snapshot.presentationRows(), Modifier.heightIn(max = 180.dp), renderLive)
+                DictationLiveStrip(displayRows, Modifier.heightIn(max = 180.dp), renderLive)
                 if (revision < 4) {
                     TextButton(onClick = { revision++ }, modifier = Modifier.testTag("fixture_multi_next")) {
                         Text("다음 합성 갱신")

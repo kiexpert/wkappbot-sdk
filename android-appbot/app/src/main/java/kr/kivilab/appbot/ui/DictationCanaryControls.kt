@@ -120,14 +120,9 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
                 else -> Unit
             }
         }
-        // Never drop speech silently: "lost" stays on screen after Stop, until the next session.
-        if (!timelineStatus) when (backlog) {
-            DictationBacklogMonitor.Level.LOST ->
-                Text("받아쓰기가 너무 밀려 일부 음성이 빠졌어요.", color = MaterialTheme.colorScheme.error)
-            DictationBacklogMonitor.Level.BEHIND -> if (phase == DictationForegroundGate.Phase.ACTIVE)
-                Text("받아쓰기가 밀리고 있어요. 잠시 천천히 말해 주세요.")
-            DictationBacklogMonitor.Level.KEEPING_UP -> Unit
-        }
+        // Routine capture/decoder pressure is one current technical state, never
+        // a transcript warning. A latched loss remains visible even after Stop.
+        if (!showGuideState) DictationQueueStateLabel(phase, backlog)
         stereoMode?.let { DictationCaptureRouteLabel(it) }
         if (showGuideState && phase == DictationForegroundGate.Phase.ACTIVE && stereoMode == null)
             Text("현재 입력: 경로 미확정", style = MaterialTheme.typography.labelMedium)
@@ -159,10 +154,15 @@ internal fun DictationGuideStateLabel(phase: DictationForegroundGate.Phase, back
             style = MaterialTheme.typography.labelMedium)
         control()
     }
-    if (phase == DictationForegroundGate.Phase.ACTIVE) Text(when (backlog) {
-        DictationBacklogMonitor.Level.KEEPING_UP -> "처리 상태: 정상 범위"
-        DictationBacklogMonitor.Level.BEHIND -> "처리 상태: 밀림"
-        DictationBacklogMonitor.Level.LOST -> "처리 상태: 일부 입력 누락"
-    }, modifier = Modifier.testTag("dictation_guide_queue_state"),
-        style = MaterialTheme.typography.labelMedium)
+    DictationQueueStateLabel(phase, backlog)
+}
+
+@Composable
+internal fun DictationQueueStateLabel(phase: DictationForegroundGate.Phase, backlog: DictationBacklogMonitor.Level) {
+    DictationQueuePresentation.label(backlog, phase == DictationForegroundGate.Phase.ACTIVE)?.let { label ->
+        Text(label, modifier = Modifier.testTag("dictation_guide_queue_state"),
+            color = if (backlog == DictationBacklogMonitor.Level.LOST) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelMedium)
+    }
 }

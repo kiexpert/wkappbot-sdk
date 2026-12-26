@@ -36,7 +36,8 @@ class DictationPinnedLiveLifecycleTest {
         assertEquals(listOf(a,c), current.renderRows())
         assertTrue(current.copy(rows = emptyList(), captureActive = false).renderRows().isEmpty())
         val stillListening = current.copy(rows = emptyList()).renderRows().single()
-        assertNull(stillListening.displaySpeakerLabel())
+        assertNull(stillListening.providerSpeakerLabel())
+        assertEquals("언논 1",stillListening.displaySpeakerLabel())
         assertFalse(stillListening.hasText)
     }
 

@@ -100,7 +100,7 @@ internal fun DictationLiveSourceRow(
     val unassignedCode = unassignedTail?.takeIf { it.stage == DictationLiveProgress.Stage.UNCLASSIFIED }
         ?.let(DictationChatPresentation::displayAcoustic)
     val rhythm = DictationChatPresentation.rhythmLabel(row.progress)
-    val running = stageLabels.takeIf { row.displayStreamId == null }.orEmpty()
+    val running = stageLabels.takeIf { !row.hasSpeakerHint }.orEmpty()
     val label = when (line.state) {
         DictationChatPresentation.State.PARTIAL -> stringResource(R.string.dictation_live_unconfirmed)
         DictationChatPresentation.State.UNCLASSIFIED -> stringResource(R.string.dictation_unclassified_live)
@@ -126,9 +126,9 @@ internal fun DictationLiveSourceRow(
         DictationLeftEllipsis(scroll, memoStyle, color)
         Text(buildAnnotatedString {
             if (running.isNotEmpty()) withStyle(SpanStyle(color = color)) {
-                append(running.joinToString(" · ") + " · ")
+                append(running.joinToString(" · ", prefix = "(", postfix = ") · "))
             }
-            if (line.state == DictationChatPresentation.State.UNCLASSIFIED && row.displayStreamId == null) {
+            if (line.state == DictationChatPresentation.State.UNCLASSIFIED && !row.hasSpeakerHint) {
                 withStyle(SpanStyle(color = color)) { append("미확정 음향 · ") }
             }
             rhythm?.let { withStyle(SpanStyle(color = color)) { append("$it · ") } }
