@@ -19,7 +19,9 @@ on:
       - 'android-appbot/experiments/dictation-next/async-capture/test_source_worker.py'
       - 'android-appbot/experiments/dictation-next/async-capture/SOURCE_WORKER_RESEARCH.md'
       - '.github/workflows/tempo-pattern-search.yml'
-      - '.github/workflows/scripts/research-selftest-routing.ps1'
+      - '.github/workflows/scripts/research-selftest-routing.mjs'
+      - '.github/workflows/scripts/run-script-selftests.mjs'
+      - 'scripts/get-latest-script-files.mjs'
       - '.github/workflows/script-selftest.yml'
       - '.github/workflows/script-selftest-artifact.yml'
   pull_request:
@@ -40,7 +42,9 @@ on:
       - 'android-appbot/experiments/dictation-next/async-capture/test_source_worker.py'
       - 'android-appbot/experiments/dictation-next/async-capture/SOURCE_WORKER_RESEARCH.md'
       - '.github/workflows/tempo-pattern-search.yml'
-      - '.github/workflows/scripts/research-selftest-routing.ps1'
+      - '.github/workflows/scripts/research-selftest-routing.mjs'
+      - '.github/workflows/scripts/run-script-selftests.mjs'
+      - 'scripts/get-latest-script-files.mjs'
       - '.github/workflows/script-selftest.yml'
       - '.github/workflows/script-selftest-artifact.yml'
 permissions:
@@ -144,28 +148,35 @@ jobs:
         with:
           python-version: '3.x'
       - name: Verify research routing and syntax on Windows
-        shell: pwsh
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          # Exercise the same dot-sourced classifier the generic Windows jobs use.
-          . .github/workflows/scripts/research-selftest-routing.ps1 -SelfTest
-          $cases = @(
-            @{ Path = 'experiments/dictation-v3-pipeline/pipeline_v3.py'; Workflow = 'tempo-pattern-search.yml' },
-            @{ Path = 'experiments/anonymous-speaker-study/continuity_test.py'; Workflow = 'tempo-pattern-search.yml' },
-            @{ Path = 'experiments/whisper-domain/korean_overlap_frequency_ab.py'; Workflow = 'tempo-pattern-search.yml' },
-            @{ Path = 'experiments/pronunciation-tts/normal_tts.py'; Workflow = 'pronunciation-tts-experiment.yml' }
-          )
-          foreach ($case in $cases) {
-            $path = $case.Path
-            if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing real fixture: $path" }
-            if ((Get-ResearchSelftestWorkflow $path) -cne $case.Workflow) { throw "Wrong research route: $path" }
+          set -euo pipefail
+          routing=.github/workflows/scripts/research-selftest-routing.mjs
+          # Exercise the same classifier the generic Windows jobs import.
+          node "$routing" --self-test
+          node scripts/get-latest-script-files.mjs --self-test
+          node .github/workflows/scripts/run-script-selftests.mjs --self-test
+          while read -r path workflow; do
+            [[ -f "$path" ]] || { echo "Missing real fixture: $path" >&2; exit 1; }
+            [[ "$(node "$routing" --route "$path")" == "$workflow" ]] || { echo "Wrong research route: $path" >&2; exit 1; }
             # Parse, do not import or execute fixtures; no speech assets or libraries needed.
-            & python -c "import ast, sys, tokenize; ast.parse(tokenize.open(sys.argv[1]).read(), filename=sys.argv[1])" $path
-            if ($LASTEXITCODE -ne 0) { throw "Python syntax smoke failed: $path" }
-          }
-          $production = 'scripts/get-latest-script-files.ps1'
-          if (!(Test-Path -LiteralPath $production -PathType Leaf)) { throw 'Missing real production fixture' }
-          if (Get-ResearchSelftestWorkflow $production) { throw 'Production script was incorrectly routed to research' }
-          & pwsh -NoProfile -ExecutionPolicy Bypass -File .github/workflows/scripts/research-selftest-routing.ps1 -SyntaxFile $production
-          if ($LASTEXITCODE -ne 0) { throw 'PowerShell syntax smoke failed' }
-          Write-Host 'Windows research and production routing smoke PASS'
+            python -c "import ast, sys, tokenize; ast.parse(tokenize.open(sys.argv[1]).read(), filename=sys.argv[1])" "$path"
+          done <<'CASES'
+          experiments/dictation-v3-pipeline/pipeline_v3.py tempo-pattern-search.yml
+          experiments/anonymous-speaker-study/continuity_test.py tempo-pattern-search.yml
+          experiments/whisper-domain/korean_overlap_frequency_ab.py tempo-pattern-search.yml
+          experiments/pronunciation-tts/normal_tts.py pronunciation-tts-experiment.yml
+          CASES
+          production=scripts/get-latest-script-files.mjs
+          [[ -f "$production" ]] || { echo 'Missing real production fixture' >&2; exit 1; }
+          [[ -z "$(node "$routing" --route "$production")" ]] || { echo 'Production script was incorrectly routed to research' >&2; exit 1; }
+          node --check "$production"
+          # .ps1 files can still be committed: prove the parse-only check passes good syntax and fails bad.
+          printf 'param([string]$a)\nWrite-Output $a\n' > "$RUNNER_TEMP/good.ps1"
+          printf 'if (\n' > "$RUNNER_TEMP/bad.ps1"
+          node "$routing" --syntax-file "$RUNNER_TEMP/good.ps1" || { echo 'PowerShell syntax smoke failed' >&2; exit 1; }
+          if node "$routing" --syntax-file "$RUNNER_TEMP/bad.ps1"; then
+            echo 'PowerShell syntax check accepted a broken file' >&2
+            exit 1
+          fi
+          echo 'Windows research and production routing smoke PASS'

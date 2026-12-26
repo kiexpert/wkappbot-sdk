@@ -5,14 +5,14 @@ on:
       - 'experiments/pronunciation-modern-finals-native/**'
       - 'experiments/pronunciation-basic-cv-native/basic.py'
       - '.github/workflows/pronunciation-modern-finals-native.yml'
-      - '.github/workflows/scripts/research-selftest-routing.ps1'
+      - '.github/workflows/scripts/research-selftest-routing.mjs'
   push:
     branches: [main]
     paths:
       - 'experiments/pronunciation-modern-finals-native/**'
       - 'experiments/pronunciation-basic-cv-native/basic.py'
       - '.github/workflows/pronunciation-modern-finals-native.yml'
-      - '.github/workflows/scripts/research-selftest-routing.ps1'
+      - '.github/workflows/scripts/research-selftest-routing.mjs'
   workflow_dispatch:
     inputs:
       batch:

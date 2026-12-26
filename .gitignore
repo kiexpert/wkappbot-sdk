@@ -80,12 +80,8 @@ nul
 !scripts/*.ps1
 .bak/
 .bak/
-!setup.ps1
-!wkzombie.ps1
 !wktaskkill.ps1
 !tests/**/*.ps1
-!bin/wkdoctor.ps1
-!bin/wkdoctor-runlog.ps1
 !bin/wkappbot.cmd
 *.png
 tmp/
@@ -119,5 +115,4 @@ _provider_probe_*/
 bin/_append_test*/
 resolve-24-output.txt
 resolve-output.txt
-!bin/wkappbot.hq/doctor/*.ps1
 android-appbot/.gradle/

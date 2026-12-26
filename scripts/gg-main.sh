@@ -71,13 +71,6 @@ if [[ "$CHROME_COUNT" =~ ^[0-9]+$ ]]; then
   fi
 fi
 
-if [ -f "./wkzombie.ps1" ]; then
-  if ! powershell -NoProfile -NonInteractive -File "./wkzombie.ps1" -DryRun -MaxAge 999999 >/dev/null 2>&1; then
-    note_warn "wkzombie -DryRun returned non-zero -- watchdog may be impaired" \
-      "sdk-launcher-maintenance" \
-      "powershell -File wkzombie.ps1 -DryRun -MaxAge 60  (inspect)"
-  fi
-fi
 echo ""
 
 # ============================================================================
@@ -85,7 +78,9 @@ echo ""
 # ============================================================================
 echo "==[ B ] CDP / ASK QUALITY =="
 CDP_OUT=$(timeout 15 wkcdp-mon.sh 2>&1 || echo "WKCDP-TIMEOUT")
-if echo "$CDP_OUT" | grep -q "WKCDP-TIMEOUT"; then
+if ! command -v wkcdp-mon.sh >/dev/null 2>&1; then
+  echo "  [SKIP] wkcdp-mon.sh is not installed"
+elif echo "$CDP_OUT" | grep -q "WKCDP-TIMEOUT"; then
   note_warn "wkcdp-mon.sh timed out (>15s)" "wktool-pattern" "Check Eye IPC latency"
 else
   while IFS= read -r line; do
@@ -123,14 +118,6 @@ else
   echo "$CDP_OUT" | tail -3
 fi
 
-WKASK_SH="$(command -v wkask.sh 2>/dev/null || echo D:/GitHub/WKAppBot/bin/wkask.sh)"
-if [ -f "$WKASK_SH" ]; then
-  if grep -qE 'Bypass.*\\n.*-File' "$WKASK_SH" 2>/dev/null; then
-    note_crit "wkask.sh contains literal \\n between Bypass and -File (exec broken)" \
-      "wktool-pattern" \
-      "Edit wkask.sh: collapse to single-line exec"
-  fi
-fi
 echo ""
 
 # ============================================================================
@@ -237,7 +224,7 @@ echo ""
 # ============================================================================
 echo "==[ N ] RELEASE NOTES QUALITY =="
 if command -v gh >/dev/null 2>&1; then
-  LATEST_TAG=$(gh release list --limit 1 --repo kiexpert/wkappbot-sdk --json tagName --jq '.[0].tagName' 2>/dev/null || echo "")
+  LATEST_TAG=$(gh release view --repo kiexpert/wkappbot-sdk --json tagName --jq '.tagName' 2>/dev/null || echo "")
   if [ -n "$LATEST_TAG" ]; then
     NOTES=$(gh release view "$LATEST_TAG" --repo kiexpert/wkappbot-sdk --json body --jq '.body' 2>/dev/null || echo "")
     NOTES_LEN=${#NOTES}
@@ -279,7 +266,9 @@ echo ""
 # ============================================================================
 echo "==[ D ] CDP LIVE MONITORING =="
 CDP_LIVE=$(timeout 20 wkcdp-mon.sh 2>/dev/null || echo "WKCDP-TIMEOUT")
-if echo "$CDP_LIVE" | grep -q "WKCDP-TIMEOUT"; then
+if ! command -v wkcdp-mon.sh >/dev/null 2>&1; then
+  echo "  [SKIP] wkcdp-mon.sh is not installed"
+elif echo "$CDP_LIVE" | grep -q "WKCDP-TIMEOUT"; then
   note_warn "wkcdp-mon timed out" "wkcdp-mon" "Restart Eye"
 else
   [[ "$CHROME_COUNT" =~ ^[0-9]+$ ]] && [ "$CHROME_COUNT" -gt 5 ] && echo "  Chrome multiplication active ($CHROME_COUNT)"
