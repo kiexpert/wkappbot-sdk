@@ -51,7 +51,7 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
-## [7.14.N-sdk] - RELEASE_DATE
+## [7.14.309-sdk] - 2026-12-26
 
 ### Added
 
