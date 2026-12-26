@@ -1289,8 +1289,9 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          # the default is too little for the API 36 images: Android was killing system apps right after boot
-          ram-size: 4096M
+          # the default is too little for the API 36 images: Android was killing system apps right after boot.
+          # 4096M was still not enough: lowmemorykiller took the app itself on the 16 KB image (run 52001405895, 273 MB free).
+          ram-size: 6144M
           script: python3 android-appbot/scripts/runtimes-ci.py apk
 
   ui-screenshots:

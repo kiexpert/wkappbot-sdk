@@ -294,6 +294,13 @@ def main():
     page = adb("shell", "getconf", "PAGE_SIZE").strip()
     sdk = adb("shell", "getprop", "ro.build.version.sdk").strip()
     print(f"device: SDK {sdk}, page size {page}, {adb('shell', 'getprop', 'ro.product.cpu.abi').strip()}")
+    # printed before the proof so a later out-of-memory kill explains itself
+    # best effort, filtered here: a "|" sent to adb shell is a pipe on the device and hung this step
+    try:
+        meminfo = subprocess.run(["adb", "shell", "cat", "/proc/meminfo"], capture_output=True, text=True, timeout=15).stdout
+        print("\n".join(line for line in meminfo.splitlines() if line.startswith(("MemTotal", "MemAvailable"))))
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"memory: not read ({type(error).__name__})")
     adb("install", "-r", "-g", str(apk))
     # the preferences of an installation from before this change: that client must not have to pair again
     pathlib.Path("old-appbot.xml").write_text(old_preferences(), encoding="utf-8")
