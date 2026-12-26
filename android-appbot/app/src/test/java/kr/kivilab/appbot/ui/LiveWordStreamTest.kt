@@ -60,6 +60,10 @@ class LiveWordStreamTest {
         override fun reset() { resets++; fed = 0 }
     }
 
+    /** The engine runs on the calling thread here, so these frame-exact expectations are deterministic. */
+    private fun live(engine: () -> StreamingAsr?) =
+        StreamingLiveWords(thread = { java.util.concurrent.Executor { task -> task.run() } }) { engine() }
+
     private fun utterance(stream: LiveWordStream, whisper: MutableList<Int>): BoundedOfflineUtterance {
         var voiced = 0
         val detector = object : BoundedOfflineUtterance.Detector {
@@ -76,7 +80,7 @@ class LiveWordStreamTest {
     @Test fun everyFrameReachesTheEngineAndTheEndpointStillDecides() {
         val asr = FakeAsr { n -> if (n < 10) emptyList() else tok(0f to " 안녕") }
         val whisper = mutableListOf<Int>()
-        val out = run(utterance(StreamingLiveWords { asr }, whisper), 232)
+        val out = run(utterance(live { asr }, whisper), 232)
         val partials = out.filterIsInstance<OfflineDictationPipeline.Observation.Partial>()
         assertEquals("안녕", partials.first().text)
         assertEquals(9, out.indexOfFirst { it is OfflineDictationPipeline.Observation.Partial })
@@ -87,7 +91,7 @@ class LiveWordStreamTest {
 
     @Test fun withoutAnEngineTheWhisperPreviewIsUnchanged() {
         val whisper = mutableListOf<Int>()
-        val out = run(utterance(StreamingLiveWords { null }, whisper), 160)
+        val out = run(utterance(live { null }, whisper), 160)
         assertEquals(listOf(140 * 320), whisper)
         assertEquals("위스퍼", out.filterIsInstance<OfflineDictationPipeline.Observation.Partial>().single().text)
     }
@@ -95,7 +99,7 @@ class LiveWordStreamTest {
     @Test fun aFailingEngineFallsBackToTheWhisperPreview() {
         val asr = FakeAsr { n -> if (n == 5) error("native") else emptyList() }
         val whisper = mutableListOf<Int>()
-        run(utterance(StreamingLiveWords { asr }, whisper), 160)
+        run(utterance(live { asr }, whisper), 160)
         assertEquals(listOf(140 * 320), whisper)
     }
 

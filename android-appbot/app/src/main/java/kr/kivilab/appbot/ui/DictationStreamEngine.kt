@@ -21,7 +21,8 @@ internal object DictationStreamEngine {
     private val ready = AtomicReference<StreamingAsr?>()
     @Volatile private var loading = false
 
-    fun current(): StreamingAsr? = ready.get()
+    /** Korean is the only model here; the English lane has no engine yet. */
+    fun current(language: LiveLanguage): StreamingAsr? = if (language == LiveLanguage.KOREAN) ready.get() else null
 
     /** Loads off the capture worker; the first utterances may still use the earlier preview. */
     fun load(context: Context) {
