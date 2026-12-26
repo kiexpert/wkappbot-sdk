@@ -55,4 +55,12 @@ def main():
  print("discovery roots=%d existing=%d files=%d serial_match=%d expected_port=%d token_present=%d valid=%d"%counts,file=sys.stderr)
  if len(found)!=1:raise SystemExit("Authenticated discovery is unavailable or ambiguous")
  print(next(iter(found)))
-if __name__=="__main__":main()
+def self_test():
+ """No arguments: run the discovery tests."""
+ import unittest
+ suite=unittest.defaultTestLoader.loadTestsFromName("test_discovery")
+ result=unittest.TextTestRunner(verbosity=2).run(suite)
+ return 0 if result.testsRun and result.wasSuccessful() and not result.skipped else 1
+if __name__=="__main__":
+ if len(sys.argv)==1:sys.exit(self_test())
+ main()

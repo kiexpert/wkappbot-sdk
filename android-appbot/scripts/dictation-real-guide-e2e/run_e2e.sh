@@ -1,6 +1,42 @@
 #!/usr/bin/env bash
 set -euo pipefail
 script_dir="$(cd "$(dirname "$0")" && pwd)"
+# No argument and neither candidate variable set at all: self-test. It runs this script against a stand-in adb
+# and asserts that each preflight refusal stops it; no device, APK install or firewall is touched.
+if [[ $# == 0 && -z "${WK_TEST_APK+x}" && -z "${WK_TEST_APK_SHA+x}" ]]; then
+  t="$(mktemp -d)"; rows=0; ok=0
+  mkdir -p "$t/bin"
+  cat > "$t/bin/adb" <<'ADB'
+#!/usr/bin/env bash
+case "$*" in
+  devices) printf 'List of devices attached\n'; for s in $FAKE_SERIALS; do printf '%s\tdevice\n' "$s"; done ;;
+  *"getprop ro.kernel.qemu") echo "$FAKE_QEMU" ;;
+  *"getprop ro.product.cpu.abilist") echo "$FAKE_ABI" ;;
+  *"pm path "*) echo "$FAKE_INSTALLED" ;;
+  *" install "*) echo "UNEXPECTED install" >&2; exit 99 ;;
+esac
+ADB
+  chmod +x "$t/bin/adb"
+  echo synthetic > "$t/app.apk"
+  sum="$(sha256sum "$t/app.apk" | cut -d' ' -f1)"
+  # row NAME WANT_EXIT STATE_TEXT DIGEST SERIALS QEMU ABI INSTALLED
+  row() {
+    local got=0
+    rows=$((rows + 1)); mkdir -p "$t/$rows"
+    PATH="$t/bin:$PATH" RUNNER_TEMP="$t/$rows" WK_TEST_APK="$t/app.apk" WK_TEST_APK_SHA="$4" \
+      FAKE_SERIALS="$5" FAKE_QEMU="$6" FAKE_ABI="$7" FAKE_INSTALLED="$8" bash "$0" > "$t/$rows/out" 2>&1 || got=$?
+    if [[ $got == "$2" ]] && grep -q -- "$3" "$t/$rows/real-guide-e2e-evidence/state.txt"; then ok=$((ok + 1)); echo "ok   $1"
+    else echo "FAIL $1 (exit $got, want $2)"; cat "$t/$rows/out"; fi
+  }
+  row "a wrong digest is refused" 1 "NOT_RUN: preflight started" "$(printf '%064d' 0)" emulator-5554 1 arm64-v8a ""
+  row "two devices are refused" 1 "NOT_RUN: preflight started" "$sum" "emulator-5554 emulator-5556" 1 arm64-v8a ""
+  row "a physical device is refused" 1 "NOT_RUN: preflight started" "$sum" R3CN70PHYSICAL 0 arm64-v8a ""
+  row "a guest without ARM64 stops as not run" 3 "NOT_RUN: production ARM64 native gate failed" "$sum" emulator-5554 1 x86_64 ""
+  row "an already installed app stops as not run" 4 "NOT_RUN: test APK already installed" "$sum" emulator-5554 1 arm64-v8a package:/x.apk
+  echo "RESULT $ok/$rows"
+  [[ $ok == "$rows" ]]
+  exit
+fi
 : "${RUNNER_TEMP:?disposable CI workspace required}"
 : "${WK_TEST_APK:?pinned release APK required}"
 : "${WK_TEST_APK_SHA:?pinned release digest required}"
