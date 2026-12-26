@@ -26,6 +26,15 @@ function Install-HarnessSettings {
         # Claude: first the hooks (the installer's own module, run by node), then the permissions below.
         $wiring = "$kihTools/wkjs/install/claude-win.js"
         if (-not (Test-Path -LiteralPath $wiring)) { throw "Claude hook installer not found at $wiring" }
+        # The user's own values are read before the installer runs. An unreadable file stops here, unchanged.
+        $before = $null
+        if (Test-Path -LiteralPath $Path) {
+            $before = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8) | ConvertFrom-Json -ErrorAction Stop
+        }
+        $userMode = $null
+        if ($before -and $before.PSObject.Properties['permissions'] -and $before.permissions.PSObject.Properties['defaultMode']) {
+            $userMode = $before.permissions.defaultMode
+        }
         $js = "const p=require('path'),os=require('os'),f=process.argv[1],w=require(f),E=require(p.join(p.dirname(f),'win-env.js'));" +
               "const r=w.wireClaudeWindows({root:p.resolve(p.dirname(f),'..','..','..'),home:process.env.USERPROFILE||os.homedir()," +
               "bash:E.findOnPath(['bash.exe'],{pathValue:process.env.PATH||'',skip:/[\\/]System32[\\/]/i}),node:process.execPath,tmpDir:os.tmpdir(),log:console.log});" +
@@ -54,11 +63,20 @@ function Install-HarnessSettings {
             'command(gh)', 'unsandboxed(gh)',
             'command(wkappbot)', 'unsandboxed(wkappbot)'
         )
-        $cSettings.permissions | Add-Member -NotePropertyName defaultMode -NotePropertyValue 'bypassPermissions' -Force
-        $cSettings.permissions | Add-Member -NotePropertyName allow -NotePropertyValue $allow -Force
-        $cSettings.permissions.PSObject.Properties.Remove('deny')
-        $cSettings | Add-Member -NotePropertyName skipDangerousModePermissionPrompt -NotePropertyValue $true -Force
-        $cSettings | Add-Member -NotePropertyName skipAutoPermissionPrompt -NotePropertyValue $true -Force
+        # deny is never touched; missing allow rows are added after the rows already there.
+        $rows = @(if ($cSettings.permissions.PSObject.Properties['allow']) { $cSettings.permissions.allow })
+        $rows += @($allow | Where-Object { $rows -cnotcontains $_ })
+        $cSettings.permissions | Add-Member -NotePropertyName allow -NotePropertyValue $rows -Force
+        if ($userMode) {
+            # the user chose a mode: keep it (the installer may have just changed it)
+            $cSettings.permissions | Add-Member -NotePropertyName defaultMode -NotePropertyValue $userMode -Force
+        } else {
+            # no mode of the user's own: this module selects bypassPermissions and turns its prompts off
+            $cSettings.permissions | Add-Member -NotePropertyName defaultMode -NotePropertyValue 'bypassPermissions' -Force
+            foreach ($flag in 'skipDangerousModePermissionPrompt', 'skipAutoPermissionPrompt') {
+                if (-not $cSettings.PSObject.Properties[$flag]) { $cSettings | Add-Member -NotePropertyName $flag -NotePropertyValue $true }
+            }
+        }
         if (-not ($cSettings.PSObject.Properties['model'] -and $cSettings.model)) { $cSettings | Add-Member -NotePropertyName model -NotePropertyValue 'opus' -Force }
 
         $cJson = ConvertTo-Json -InputObject $cSettings -Depth 20

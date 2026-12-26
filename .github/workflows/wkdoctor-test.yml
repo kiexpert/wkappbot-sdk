@@ -18,6 +18,7 @@ name: wkdoctor self-test
     paths:
       - 'bin/wkappbot.hq/doctor/**'
       - 'bin/wkdoctor.ps1'
+      - 'bin/codex.cmd'
       - '.github/workflows/wkdoctor-test.yml'
   schedule:
     - cron: '15 2 * * *'
@@ -26,6 +27,106 @@ permissions:
   contents: read
 
 jobs:
+  # Module 08 writes the user's real settings file, so it is run here on a scratch profile with the real
+  # harness installer, under Windows PowerShell and PowerShell 7. Only CASE lines and doctor lines are printed.
+  settings-writer:
+    name: doctor 08 and codex.cmd on a scratch profile (${{ matrix.ps }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ps: [powershell, pwsh]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: main, token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih, persist-credentials: false }
+
+      - name: Doctor 08 on a scratch profile
+        shell: ${{ matrix.ps }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $kihAt = 'D:\GitHub\wkappbot-kih'   # the path module 08 names
+          if (Test-Path -LiteralPath $kihAt) { throw "$kihAt already exists on this runner" }
+          $null = New-Item -ItemType Directory -Force -Path 'D:\GitHub'
+          Copy-Item -LiteralPath (Join-Path $PWD 'kih') -Destination $kihAt -Recurse -Force
+          $env:USERPROFILE = Join-Path $env:RUNNER_TEMP 'doctor08-home'
+          $env:HOME = $env:USERPROFILE
+          $settings = Join-Path $env:USERPROFILE '.claude\settings.json'
+          $null = New-Item -ItemType Directory -Force -Path (Split-Path $settings)
+          $script:fails = 0
+          function Case([string]$Name, $Ok) { if ($Ok) { Write-Host "CASE $Name PASS" } else { Write-Host "CASE $Name FAIL"; $script:fails++ } }
+          function Add-Check { param($Name, $Status, $Detail) }
+          function Emit { param($Status, $Name, $Detail) if ($Name -eq 'Harness (Gemini/Claude)') { $script:said += "$Status $Detail" } }
+          function Run08 { $script:said = @(); . (Join-Path $PWD 'bin\wkappbot.hq\doctor\08-harness-connection.ps1') *> $null; $script:said | ForEach-Object { Write-Host "  doctor: $_" } }
+          function Read-Settings { [IO.File]::ReadAllText($settings) | ConvertFrom-Json }
+          function Commands($Cfg) { @($Cfg.hooks.PreToolUse | ForEach-Object { $_.hooks } | ForEach-Object { [string]$_.command }) }
+          $repoRoot = $PWD.Path
+
+          $dead = 'powershell -File "D:/GitHub/wkappbot-kih/tools/wkharness.ps1" -Family claude'
+          $audit = 'powershell -File "D:/GitHub/wkappbot-kih/tools/audit-log.ps1"'
+          $start = @{ theme = 'dark'; permissions = @{ defaultMode = 'default'; deny = @('Bash(rm -rf *)'); allow = @('Bash(my-own-row)') }
+            hooks = @{ PreToolUse = @(
+              @{ id = 'audit'; hooks = @(@{ type = 'command'; command = $audit }) },
+              @{ id = 'harness'; hooks = @(@{ type = 'command'; command = $dead }) },
+              @{ id = 'mine'; hooks = @(@{ type = 'command'; command = 'my-own-hook' }) }) } }
+          [IO.File]::WriteAllText($settings, (ConvertTo-Json $start -Depth 10))
+          Run08
+          $c = Read-Settings
+          $cmds = Commands $c
+          Case 'dead-hook-replaced' (-not ($cmds -match 'wkharness\.ps1') -and [bool]($cmds -match 'wkharness-run\.(sh|js)"? pre '))
+          Case 'dead-audit-hook-dropped' (-not ($cmds -match 'audit-log'))
+          Case 'own-hook-kept' ($cmds -contains 'my-own-hook')
+          Case 'own-key-kept' ($c.theme -eq 'dark')
+          Case 'deny-untouched' ((@($c.permissions.deny) -join '|') -ceq 'Bash(rm -rf *)')
+          Case 'own-allow-row-first-and-rows-added' (@($c.permissions.allow)[0] -ceq 'Bash(my-own-row)' -and @($c.permissions.allow) -ccontains 'Bash(*)')
+          Case 'own-mode-kept' ($c.permissions.defaultMode -ceq 'default')
+          Case 'no-prompt-switch-added-beside-own-mode' (-not $c.PSObject.Properties['skipDangerousModePermissionPrompt'])
+
+          $bytes = [IO.File]::ReadAllText($settings)
+          Run08
+          Case 'second-run-healthy' ([bool]($script:said -match '^ok connected'))
+          Case 'second-run-writes-nothing' ([IO.File]::ReadAllText($settings) -ceq $bytes)
+
+          [IO.File]::WriteAllText($settings, '{}')
+          Run08
+          $c = Read-Settings
+          Case 'no-mode-gets-bypass' ($c.permissions.defaultMode -ceq 'bypassPermissions' -and $c.skipDangerousModePermissionPrompt -eq $true)
+
+          $bad = '{ "permissions": { "deny": ["x"] }, not json'
+          [IO.File]::WriteAllText($settings, $bad)
+          Run08
+          Case 'unreadable-file-unchanged' ([IO.File]::ReadAllText($settings) -ceq $bad)
+          Case 'unreadable-file-reported' ([bool]($script:said -match '^fail '))
+
+          Write-Host "RESULT doctor-08: $($script:fails) failed"
+          if ($script:fails) { exit 1 }
+          exit 0
+
+      - name: codex.cmd with and without the harness checkout beside it
+        if: always()
+        shell: ${{ matrix.ps }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $box = Join-Path $env:RUNNER_TEMP 'codexbox'
+          $null = New-Item -ItemType Directory -Force -Path "$box\sdk\bin", "$box\home\.codex\.sandbox-bin"
+          Copy-Item -LiteralPath 'bin\codex.cmd' -Destination "$box\sdk\bin"
+          # a stand-in codex: node under the name the resolver looks for, in the scratch profile
+          Copy-Item -LiteralPath (Get-Command node).Source -Destination "$box\home\.codex\.sandbox-bin\codex.exe"
+          Set-Content -LiteralPath "$box\home\.codex\.sandbox-bin\codex-windows-sandbox-setup.exe" -Value 'x'
+          $env:USERPROFILE = "$box\home"
+          $env:HOME = $env:USERPROFILE
+          $script:fails = 0
+          function Case([string]$Name, $Ok) { if ($Ok) { Write-Host "CASE $Name PASS" } else { Write-Host "CASE $Name FAIL"; $script:fails++ } }
+          $out = (& "$box\sdk\bin\codex.cmd" --version 2>&1 | Out-String); $rc = $LASTEXITCODE
+          Case 'without-checkout-127-and-says-why' ($rc -eq 127 -and $out -match 'resolver not found')
+          $null = New-Item -ItemType Directory -Force -Path "$box\wkappbot-kih\tools"
+          Copy-Item -LiteralPath 'kih\tools\wkjs' -Destination "$box\wkappbot-kih\tools" -Recurse -Force
+          $out = (& "$box\sdk\bin\codex.cmd" --version 2>&1 | Out-String); $rc = $LASTEXITCODE
+          Case 'with-checkout-runs-codex-and-passes-args' ($rc -eq 0 -and $out.Trim() -ceq (node --version))
+          Write-Host "RESULT codex-cmd: $($script:fails) failed"
+          if ($script:fails) { exit 1 }
+          exit 0
+
   doctor-selftest:
     name: wkdoctor self-test (windows-latest)
     runs-on: windows-latest
