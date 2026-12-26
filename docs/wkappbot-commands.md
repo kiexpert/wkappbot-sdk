@@ -5,7 +5,7 @@
 
 Generated: 2026-04-28
 
-## Coverage legend (smoke-help.ps1)
+## Coverage legend (smoke-help.mjs)
 
 | Symbol | Meaning |
 |--------|---------|

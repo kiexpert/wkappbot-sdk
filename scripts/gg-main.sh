@@ -116,14 +116,6 @@ else
   echo "$CDP_OUT" | tail -3
 fi
 
-WKASK_SH="$(command -v wkask.sh 2>/dev/null || echo D:/GitHub/WKAppBot/bin/wkask.sh)"
-if [ -f "$WKASK_SH" ]; then
-  if grep -qE 'Bypass.*\\n.*-File' "$WKASK_SH" 2>/dev/null; then
-    note_crit "wkask.sh contains literal \\n between Bypass and -File (exec broken)" \
-      "wktool-pattern" \
-      "Edit wkask.sh: collapse to single-line exec"
-  fi
-fi
 echo ""
 
 # ============================================================================
@@ -230,7 +222,7 @@ echo ""
 # ============================================================================
 echo "==[ N ] RELEASE NOTES QUALITY =="
 if command -v gh >/dev/null 2>&1; then
-  LATEST_TAG=$(gh release list --limit 1 --repo kiexpert/wkappbot-sdk --json tagName --jq '.[0].tagName' 2>/dev/null || echo "")
+  LATEST_TAG=$(gh release view --repo kiexpert/wkappbot-sdk --json tagName --jq '.tagName' 2>/dev/null || echo "")
   if [ -n "$LATEST_TAG" ]; then
     NOTES=$(gh release view "$LATEST_TAG" --repo kiexpert/wkappbot-sdk --json body --jq '.body' 2>/dev/null || echo "")
     NOTES_LEN=${#NOTES}

@@ -27,7 +27,7 @@ build.cmd
 ## Before submitting a PR
 
 1. Run `dotnet format --verify-no-changes` — fix any formatting issues
-2. Run smoke tests: `pwsh -File scripts/smoke-help.ps1`
+2. Run smoke tests: `node scripts/smoke-help.mjs`
 3. Check the [PR template](.github/pull_request_template.md)
 
 ## Code conventions
