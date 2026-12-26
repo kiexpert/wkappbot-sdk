@@ -51,6 +51,30 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
+## [7.14.310-sdk] - 2026-12-26
+
+### Fixed
+
+- **In wksh, commands that write to the same redirected file at the same time keep all their output.** Parts of a pipeline, background jobs, or a second `>>` on one file could lose output or leave NUL bytes in it. 7.14.309 has this fault.
+- **On Windows, `rg` and a screenshot or inspection sent to standard output reach the caller when the Eye answers them.** This was a known limit of 7.14.309.
+- **Only one Eye starts at a time**, also when several commands ask for it at once.
+- **wksh file name patterns work in any part of a path**, for example `*/../*.c`, and `LINENO` gives the line number.
+- **A command wksh refuses ends the script** instead of going on with the next line.
+- **`wait` in wksh forgets a finished background job as bash does**, and `wc` no longer pads its columns for a plain file.
+
+### Changed
+
+- **The Eye uses less memory while it is idle.**
+- **An error on opening a redirected file uses the system's words**, and a redirection no longer takes a file lock.
+
+### Known issues
+
+- A group that mixes a process substitution with a redirected file, such as `{ cat <(echo p); echo b; } > file`, can hang on rare runs (12 of 2000 in a test).
+- `exec 3</dev/null; echo hi >&3` returns 0; bash returns 1.
+- On macOS, `cut -c`, `uniq -s` and `uniq -w` count bytes where the system's tools count characters, and `wc -w`, `wc -m` and `${#x}` can count differently from bash on text that is not UTF-8.
+
+---
+
 ## [7.14.309-sdk] - 2026-12-26
 
 ### Added
