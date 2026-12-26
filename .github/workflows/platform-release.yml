@@ -598,9 +598,91 @@ jobs:
     with:
       release_tag: ${{ needs.release.outputs.latest_tag }}
 
+  # The npm package people install today, with the core this run is about to mark latest, on every OS. No retry and no
+  # skip: a leg that cannot prove it (network included) is red, and latest stays where it is.
+  npm-newcore:
+    name: npm package with the new core (${{ matrix.leg }})
+    needs: release
+    if: needs.release.outputs.latest_tag != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { leg: linux-x64, os: ubuntu-latest }
+          - { leg: osx-arm64, os: macos-latest }
+          - { leg: osx-x64, os: macos-15-intel }
+          - { leg: win-x64, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      WK_BIN_BASE: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ needs.release.outputs.latest_tag }}
+      WK_KIH_DIR: none
+      WK_BIN_NO_REPO: '1'
+      WK_BIN_NO_PUSH: '1'
+      WK_CORE_PKG_OFF: '1'
+      WKAPPBOT_CODE_NO_POSTINSTALL: '1'
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Fresh HOME and npm prefix
+        run: |
+          set -eu
+          H="$RUNNER_TEMP/home"; P="$RUNNER_TEMP/prefix"; mkdir -p "$H" "$P"
+          { echo "HOME=$H"; echo "USERPROFILE=$H"; echo "XDG_CONFIG_HOME=$H/.config"; echo "npm_config_prefix=$P"; } >> "$GITHUB_ENV"
+          if [ "$RUNNER_OS" = Windows ]; then echo "$P" >> "$GITHUB_PATH"; else echo "$P/bin" >> "$GITHUB_PATH"; fi
+          echo "$H/.local/bin" >> "$GITHUB_PATH"
+      - name: npm i -g wkappbot-code, then install with the new release as the core source
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          npm i -g wkappbot-code
+          wkappbot-code --version
+          wkappbot-code install
+      - name: The installed files are the bytes of that release
+        run: |
+          set -euo pipefail
+          sum() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1; }
+          case "${{ matrix.leg }}" in
+            win-x64) pairs="wkappbot.exe:wkappbot.exe wkappbot-core.exe.xz:wkappbot-core.exe" ;;
+            *) pairs="wkappbot-${{ matrix.leg }}:wkappbot" ;;
+          esac
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "$WK_BIN_BASE/SHA256SUMS" -o SHA256SUMS
+          for pair in $pairs; do
+            asset="${pair%%:*}"; file="$HOME/.local/share/wkappbot/${pair##*:}"
+            curl -fsSL --retry 3 "$WK_BIN_BASE/$asset" -o "$asset"
+            listed="$(awk -v n="$asset" '$2==n || $2=="*"n {print $1}' SHA256SUMS)"
+            [ -n "$listed" ] && [ "$(sum < "$asset")" = "$listed" ] || { echo "CASE release-sum FAIL $asset"; exit 1; }
+            case "$asset" in *.xz) want="$(xz -dc "$asset" | sum)" ;; *) want="$listed" ;; esac
+            [ "$(sum < "$file")" = "$want" ] || { echo "CASE installed-bytes FAIL $file differs from $asset"; exit 1; }
+            echo "CASE installed-bytes PASS $asset"
+          done
+      - name: wkappbot-code doctor
+        run: |
+          set -uo pipefail
+          wkappbot-code doctor 2>&1 | tee "$RUNNER_TEMP/doctor.log"; rc=${PIPESTATUS[0]}
+          if grep -qE '^FAIL ' "$RUNNER_TEMP/doctor.log"; then rc=1; fi
+          echo "doctor rc=$rc"; exit "$rc"
+      - name: The installed hook allows ls and refuses git commit --no-verify
+        run: |
+          set -u
+          L="$HOME/.wk-harness/tools/wkharness-lite.sh"
+          [ -f "$L" ] || { echo "CASE hook FAIL no installed hook at $L"; exit 1; }
+          call() { node -e 'console.log(JSON.stringify({session_id:process.argv[1],hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:process.argv[2]}}))' "$1" "$2" | bash "$L" pre; }
+          call nc-allow 'ls' ; a=$?
+          call nc-refuse 'git commit --no-verify -m x'; r=$?
+          echo "CASE hook-allows-ls rc=$a; CASE hook-refuses-no-verify rc=$r"
+          [ "$a" = 0 ] && [ "$r" = 2 ]
+
   promote-latest:
     name: mark the release latest
-    needs: [release, company-install]
+    needs: [release, company-install, npm-newcore]
     runs-on: ubuntu-latest
     permissions:
       contents: write
