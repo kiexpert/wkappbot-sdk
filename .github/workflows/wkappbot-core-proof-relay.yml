@@ -415,15 +415,17 @@ jobs:
         id: eh
         shell: bash
         run: |
-          eye=false; wksh=false; declare_suite=false; ran=false
+          eye=false; wksh=false; declare_suite=false; pipe_suite=false; ran=false
           if [ -f head/.github/scripts/eye-headless.py ] && [ -f head/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj ]; then eye=true; echo "EYE-HEADLESS: present"
           else echo "EYE-HEADLESS: not in this ref"; fi
           if [ -f head/csharp/tests/wksh-noshebang/run.sh ]; then wksh=true; echo "WKSH SUITE: present"
           else echo "WKSH SUITE: not in this ref"; fi
           if [ -f head/csharp/tests/wksh-declare/run.sh ]; then declare_suite=true; echo "WKSH DECLARE SUITE: present"
           else echo "WKSH DECLARE SUITE: not in this ref"; fi
-          if [ "$eye" = true ] || [ "$wksh" = true ] || [ "$declare_suite" = true ]; then ran=true; else echo "macos job not applicable"; fi
-          { echo "eye=$eye"; echo "wksh=$wksh"; echo "declare=$declare_suite"; echo "ran=$ran"; } >> "$GITHUB_OUTPUT"
+          if [ -f head/csharp/tests/wksh-pipe/run.sh ]; then pipe_suite=true; echo "WKSH PIPE SUITE: present"
+          else echo "WKSH PIPE SUITE: not in this ref"; fi
+          if [ "$eye" = true ] || [ "$wksh" = true ] || [ "$declare_suite" = true ] || [ "$pipe_suite" = true ]; then ran=true; else echo "macos job not applicable"; fi
+          { echo "eye=$eye"; echo "wksh=$wksh"; echo "declare=$declare_suite"; echo "pipe=$pipe_suite"; echo "ran=$ran"; } >> "$GITHUB_OUTPUT"
       - uses: actions/setup-dotnet@v4
         if: ${{ steps.eh.outputs.ran == 'true' }}
         with: { dotnet-version: '8.0.x' }
@@ -508,6 +510,43 @@ jobs:
           echo "RESULT ${result:-FAIL wksh declare suite printed no summary line}"
           echo "wksh declare suite exit code $rc"
           [ "$rc" = 0 ] && [[ $result =~ ^pass\ [1-9][0-9]*\ fail\ 0\  ]]
+      - name: wksh pipe suite against bash 5 (runs only when the checked-out ref has it; row ids, counts and the result only)
+        if: ${{ !cancelled() && steps.eh.outputs.pipe == 'true' && steps.publish.conclusion == 'success' }}
+        shell: bash
+        timeout-minutes: 25
+        working-directory: head
+        run: |
+          # the reference is brew's bash 5, first on PATH; macOS has no `timeout`, coreutils ships it as gtimeout
+          brew install -q bash coreutils > "$RUNNER_TEMP/brew-pipe.log" 2>&1 || true
+          tools="$RUNNER_TEMP/pipe-tools"; mkdir -p "$tools"
+          ln -sf "$(brew --prefix)/bin/gtimeout" "$tools/timeout"
+          export PATH="$tools:$(brew --prefix bash)/bin:$PATH"
+          major=$(bash -c 'echo "${BASH_VERSINFO[0]}"')
+          if [ "$major" -lt 5 ] || ! timeout 5 true; then echo "FAIL wksh pipe suite tools (bash major $major)"; exit 1; fi
+          cp csharp/src/WKAppBot.CLI.Linux/publish/wkappbot "$tools/wksh"
+          log="$RUNNER_TEMP/wksh-pipe.log"; rc=0
+          WKSH="$tools/wksh" bash csharp/tests/wksh-pipe/run.sh > "$log" 2>&1 || rc=$?
+          # Public log: every row line carries the private command and its output, so only a short hash of the command
+          # leaves. Every row is run and counted; none is filtered out.
+          LC_ALL=C grep -aE '^(FAIL|LOUD|KNOWN) ' "$log" | while IFS= read -r line; do
+            case "$line" in
+              ("FAIL (outer) "*) mark="FAIL outer"; rest=${line#"FAIL (outer) "};;
+              ("FAIL (endless in bash) "*) mark="FAIL endless"; rest=${line#"FAIL (endless in bash) "};;
+              ("FAIL (does not end) "*) mark="FAIL does-not-end"; rest=${line#"FAIL (does not end) "};;
+              ("FAIL (no longer differs, move it to the rows) "*) mark="FAIL known-now-passes"; rest=${line#"FAIL (no longer differs, move it to the rows) "};;
+              ("FAIL memory: "*) mark="FAIL memory"; rest=${line#*"  "};;
+              (FAIL\ *) mark=FAIL; rest=${line#FAIL };;
+              (LOUD\ *) mark=LOUD; rest=${line#LOUD };;
+              (*) mark=KNOWN; rest=${line#KNOWN };;
+            esac
+            echo "$mark row-$(printf '%s' "${rest%% :: *}" | shasum -a 256 | cut -c1-12)"
+          done || true
+          count() { LC_ALL=C grep -acE "$1" "$log" || true; }
+          echo "wksh pipe lines: FAIL $(count '^FAIL '), LOUD $(count '^LOUD '), KNOWN $(count '^KNOWN '), memory passes $(count '^memory: ')"
+          result=$(LC_ALL=C grep -aE '^RESULT [0-9]+/[0-9]+ pass, [0-9]+ fail, [0-9]+ refused by name, [0-9]+ known differences$' "$log" | tail -1 || true)
+          echo "${result:-FAIL wksh pipe suite printed no RESULT line}"
+          echo "wksh pipe suite exit code $rc"
+          [ "$rc" = 0 ] && [[ $result =~ ^RESULT\ [1-9][0-9]*/[0-9]+\ pass,\ 0\ fail, ]]
 
   report:
     needs: [pick, windows, emulator, macos]
