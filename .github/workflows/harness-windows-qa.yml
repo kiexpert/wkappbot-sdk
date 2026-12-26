@@ -1502,6 +1502,11 @@ jobs:
           printf '%s' "$ref" | grep -qE '^[A-Za-z0-9._/-]{1,100}$' || { echo "bad harness-ref"; exit 1; }
           git fetch --depth=1 origin "$ref" && git checkout -q FETCH_HEAD && echo "HARNESS-REF $ref $(git log -1 --format=%h)"
 
+      - name: Polyglot launcher selftest (ids and counts only)
+        if: env.LEG_OFF != '1'
+        working-directory: kih
+        run: bash tools/polyglot-launcher-selftest.sh
+
       - name: Agent routing selftest and Agent.cmd --help
         if: env.LEG_OFF != '1'
         working-directory: kih
