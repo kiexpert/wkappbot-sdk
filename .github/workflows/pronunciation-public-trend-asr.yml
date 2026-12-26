@@ -1,0 +1,112 @@
+name: Public trend synthetic STT comparison (research)
+on:
+  pull_request:
+    paths:
+      - 'experiments/pronunciation-public-trend-asr/**'
+      - '.github/workflows/pronunciation-public-trend-asr.yml'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
+  push:
+    branches: [main]
+    paths:
+      - 'experiments/pronunciation-public-trend-asr/**'
+      - '.github/workflows/pronunciation-public-trend-asr.yml'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pronunciation-public-trend-asr-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  generate:
+    if: github.repository == 'kiexpert/wkappbot-sdk' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: experiments/pronunciation-public-trend-asr
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Generate verified public technical terms only
+        run: |
+          set -euo pipefail
+          sudo apt-get -q update
+          sudo apt-get -y --no-install-recommends install espeak-ng=1.51+dfsg-12build1 ffmpeg=7:6.1.1-3ubuntu5
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" --isolated install --only-binary=:all: --no-deps --require-hashes -r requirements.txt
+          curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --max-time 60 https://kiexpert.github.io/aiportal-demo/portal/docs/closed-network-trends.md -o "$RUNNER_TEMP/public-trend.md"
+          PUBLIC_TREND_MD="$RUNNER_TEMP/public-trend.md" "$RUNNER_TEMP/venv/bin/python" -m unittest -v
+          "$RUNNER_TEMP/venv/bin/python" benchmark.py generate --document "$RUNNER_TEMP/public-trend.md" --output "$RUNNER_TEMP/public-fixtures"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: public-synthetic-trend-wav
+          path: ${{ runner.temp }}/public-fixtures
+          if-no-files-found: error
+          retention-days: 7
+  retrieval:
+    needs: generate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: experiments/pronunciation-public-trend-asr
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: public-synthetic-trend-wav
+          path: ${{ runner.temp }}/public-fixtures
+      - name: Exact shared onset extractor and retrieval benchmark
+        run: |
+          set -euo pipefail
+          export PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" --isolated install --only-binary=:all: --no-deps --require-hashes -r requirements.txt
+          bash prepare_kotlin.sh "$RUNNER_TEMP/kotlin"
+          "$RUNNER_TEMP/venv/bin/python" benchmark.py retrieval --input "$RUNNER_TEMP/public-fixtures" --output "$RUNNER_TEMP/retrieval.json" --jar "$RUNNER_TEMP/kotlin/extract.jar" --stdlib "$RUNNER_TEMP/kotlin/kotlin-stdlib-2.0.20.jar" --dtw "$RUNNER_TEMP/kotlin/dtw.so"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: public-trend-retrieval
+          path: ${{ runner.temp }}/retrieval.json
+          if-no-files-found: error
+          retention-days: 7
+  offline-stt:
+    needs: generate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [small, turbo]
+        mode: [normal, whisper_variant]
+    env:
+      MODEL: ${{ matrix.model }}
+      MODE: ${{ matrix.mode }}
+    defaults:
+      run:
+        working-directory: experiments/pronunciation-public-trend-asr
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: public-synthetic-trend-wav
+          path: ${{ runner.temp }}/public-fixtures
+      - name: Pinned offline STT model on same synthetic waveform
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" --isolated install --only-binary=:all: --no-deps --require-hashes -r requirements.txt
+          bash prepare_stt.sh "$RUNNER_TEMP/stt" "$MODEL"
+          "$RUNNER_TEMP/venv/bin/python" benchmark.py stt --input "$RUNNER_TEMP/public-fixtures" --output "$RUNNER_TEMP/stt-$MODEL-$MODE.json" --decoder "$RUNNER_TEMP/stt/stt-pipe" --model "$RUNNER_TEMP/stt/$MODEL.bin" --mode "$MODE"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: public-trend-stt-${{ matrix.model }}-${{ matrix.mode }}
+          path: ${{ runner.temp }}/stt-${{ matrix.model }}-${{ matrix.mode }}.json
+          if-no-files-found: error
+          retention-days: 7
