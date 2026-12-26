@@ -24,7 +24,8 @@ import kr.kivilab.appbot.R
 import kr.kivilab.appbot.BuildConfig
 
 @Composable
-internal fun HomeDictationCardFrame(title: String, subtitle: String?, content: @Composable () -> Unit) {
+internal fun HomeDictationCardFrame(title: String, subtitle: String?, header: (@Composable () -> Unit)? = null,
+                                    content: @Composable () -> Unit) {
     Card(
         Modifier.fillMaxWidth().testTag("home_dictation_card"),
         colors = CardDefaults.cardColors(
@@ -33,8 +34,10 @@ internal fun HomeDictationCardFrame(title: String, subtitle: String?, content: @
         ),
     ) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+            if (header != null) header() else {
+                Text(title, style = MaterialTheme.typography.titleLarge)
+                subtitle?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+            }
             content()
         }
     }
@@ -44,8 +47,12 @@ internal fun HomeDictationCardFrame(title: String, subtitle: String?, content: @
 internal fun HomeDictationCard(visible: Boolean, draft: AiNotificationDraft, onOpen: () -> Unit) {
     val subtitle = if (BuildConfig.OFFLINE_DICTATION) null
         else stringResource(R.string.dictation_home_archive_only)
-    HomeDictationCardFrame(stringResource(R.string.dictation_home_title), subtitle) {
-        DictationCanaryControls(compact = true, timelineStatus = visible, showStop = true, showGuideState = true)
+    val title = stringResource(R.string.dictation_home_title)
+    val header: (@Composable () -> Unit)? = if (BuildConfig.OFFLINE_DICTATION) {
+        { DictationCanaryControls(compact = true, timelineStatus = visible, showStop = true,
+            showGuideState = true, guideTitle = title) }
+    } else null
+    HomeDictationCardFrame(title, subtitle, header) {
         if (visible) PrivateDictationTimeline(draft, Modifier.fillMaxWidth(), compact = true) {}
         TextButton(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp).testTag("home_dictation_open")) {
             Text(stringResource(R.string.dictation_home_open), color = MaterialTheme.colorScheme.onPrimaryContainer)

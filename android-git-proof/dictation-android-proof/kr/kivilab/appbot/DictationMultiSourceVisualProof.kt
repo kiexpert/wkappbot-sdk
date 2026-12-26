@@ -136,11 +136,11 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             val guide = ownedVisible(automation.rootInActiveWindow)
             check(guide.any { tag(it) == "home_dictation_card" })
             check(guide.any { tag(it) == "home_dictation_feed" })
-            check(guide.any { tag(it) == "dictation_guide_current_state" && it.text?.toString() == "마이크 활성 · 모델 준비됨" })
-            check(guide.any { tag(it) == "dictation_guide_queue_state" && it.text?.toString() == "처리 상태: 순차 처리 중" })
-            check(guide.any { tag(it) == "dictation_capture_route_status" &&
-                it.text?.toString()?.contains("모노") == true })
-            check(guide.count { tag(it) == "dictation_guide_queue_state" } == 1)
+            val compactState = guide.single { tag(it) == "dictation_guide_current_state" }
+            check(compactState.text?.toString() == "마이크 활성 · 모노(경로 없음) · 처리 중")
+            check(compactState.stateDescription?.toString()?.contains("스테레오 연결 경로 정보 없음") == true)
+            check(guide.none { tag(it) == "dictation_guide_queue_state" || tag(it) == "dictation_capture_route_status" })
+            check(guide.none { it.text?.toString() == "실시간 속기" })
             check(guide.none { it.text?.toString()?.contains("받아쓰기가 밀리고 있어요.") == true })
             check(guide.count { it.text?.toString()?.contains("일부 음성이 빠졌어요.") == true } == 1)
             check(guide.none { it.text?.toString()?.contains("교정중") == true })
@@ -301,6 +301,88 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             screenshot(File(output, "11-late-start-blocked.png"))
         } catch (failure: Throwable) {
             failureScreenshot("failure-follow-cancel.png")
+            throw failure
+        } finally {
+            instrumentation.runOnMainSync { fixture.finish() }
+        }
+    }
+    /** Same 360dp and same font scale; inspect actual accessible bounds, not
+     * a theoretical font pixel count. Compare the r1499 legacy composition
+     * against shared production compact header/row typography. */
+    fun runDensity() {
+        val fixture = instrumentation.startActivitySync(Intent().setClassName(
+            app, "kr.kivilab.appbot.DebugDictationProgressFixtureActivity")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("fixture_multi_density", true))
+        try {
+            val output = File(app.filesDir, "dictation-multi-source-visual")
+            fun current(tagName: String) = ownedVisible(automation.rootInActiveWindow).firstOrNull { tag(it) == tagName }
+            fun awaitVariant(variant: String, scale: String) {
+                val deadline = SystemClock.uptimeMillis() + 15_000
+                while (SystemClock.uptimeMillis() < deadline) {
+                    if (current("fixture_density_variant")?.text?.toString() == variant &&
+                        current("fixture_density_scale")?.text?.toString() == scale &&
+                        current("fixture_density_row_density-a") != null) {
+                        instrumentation.waitForIdleSync(); return
+                    }
+                    SystemClock.sleep(100)
+                }
+                error("Density comparison not ready: $variant scale $scale")
+            }
+            data class Metrics(val width: Int, val header: Int, val pitch: Int, val rowHeight: Int,
+                val stopHeight: Int, val statusHeight: Int, val density: Float)
+            fun measure(compact: Boolean): Metrics {
+                val card = bounds(requireNotNull(current("home_dictation_card")))
+                val a = bounds(requireNotNull(current("fixture_density_row_density-a")))
+                val b = bounds(requireNotNull(current("fixture_density_row_density-b")))
+                val stop = bounds(requireNotNull(current("dictation_stop_capture")))
+                val density = requireNotNull(current("fixture_density_dpi")?.text).toString().toFloat()
+                val state = current("dictation_guide_current_state")
+                if (compact) {
+                    check(state?.text?.toString() == "마이크 활성 · 모노(경로 없음) · 처리 중")
+                    check(state?.stateDescription?.toString()?.contains("스테레오 연결 경로 정보 없음") == true)
+                    check(current("dictation_guide_queue_state") == null && current("dictation_capture_route_status") == null)
+                    check(current("fixture_density_empty") == null)
+                } else check(current("fixture_density_empty") != null)
+                check(kotlin.math.abs(card.width() - 360 * density) <= 2 * density) { "Expected identical 360dp card" }
+                check(stop.height() + 1 >= 48 * density) { "Stop target smaller than 48dp: $stop" }
+                check(a.height() > 0 && b.height() > 0 && b.top >= a.bottom) { "CJK rows overlap" }
+                return Metrics(card.width(), a.top - card.top, b.top - a.top, a.height(), stop.height(),
+                    state?.let { bounds(it).height() } ?: 0, density)
+            }
+            for ((scale, suffix) in listOf("1.0" to "100", "1.3" to "130")) {
+                if (scale == "1.3") clickFixture("fixture_density_scale_large")
+                awaitVariant("R1499", scale)
+                val old = measure(false)
+                screenshot(File(output, "12-density-old-$suffix.png"))
+                clickFixture("fixture_density_toggle")
+                awaitVariant("COMPACT", scale)
+                val now = measure(true)
+                screenshot(File(output, "13-density-new-$suffix.png"))
+                check(old.width == now.width && old.density == now.density)
+                check(now.header + 36 * now.density < old.header) { "Header did not materially compact: $old -> $now" }
+                check(now.pitch < old.pitch && now.rowHeight <= now.pitch) { "CJK pitch did not reduce: $old -> $now" }
+                // Default size must fit a single natural label line. Larger
+                // accessibility scales may wrap, never clip mandatory status.
+                if (scale == "1.0") check(now.statusHeight <= 20 * now.density) { "Default status wrapped: $now" }
+                instrumentation.sendStatus(0, android.os.Bundle().apply {
+                    putString("stream", "\nDENSITY: fontScale=$scale old=$old new=$now\n")
+                })
+            }
+            for ((reason, suffix) in listOf("입력 접근 거부" to "denied", "모노 열기 실패" to "mono")) {
+                clickFixture("fixture_density_failure")
+                val deadline = SystemClock.uptimeMillis() + 15_000
+                while (SystemClock.uptimeMillis() < deadline &&
+                    current("dictation_guide_current_state")?.text?.toString()?.contains("직전 실패: $reason") != true) {
+                    SystemClock.sleep(100)
+                }
+                val state = requireNotNull(current("dictation_guide_current_state"))
+                check(state.text?.toString() == "마이크 비활성 · 직전 실패: $reason · 입력 누락")
+                check(state.stateDescription?.toString()?.contains("직전 시도:") == true)
+                check(current("dictation_stop_capture") == null)
+                screenshot(File(output, "14-density-terminal-$suffix.png"))
+            }
+        } catch (failure: Throwable) {
+            failureScreenshot("failure-density.png")
             throw failure
         } finally {
             instrumentation.runOnMainSync { fixture.finish() }
