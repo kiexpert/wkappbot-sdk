@@ -28,6 +28,7 @@ class AgyDispatchTest {
         var probeRefused = true
         var appVersion: String? = "1.0/1/100"
         var agyVersion = "1.6.4"
+        var models: List<String>? = null
     }
 
     private val hookLog = File(tmp, AgyProof.LOG_NAME)
@@ -43,6 +44,9 @@ class AgyDispatchTest {
         val log = File(AgyHookLines.logDir(home), "agy.log").apply { parentFile!!.mkdirs() }
         log.appendText(if (login) f.statusLog else f.oneShotLog)
         if (login) return f.status
+        f.models?.let { known ->
+            if (argv[argv.indexOf("--model") + 1] !in known) return AgyRun(1, "error: invalid model selection\nAvailable models:\n" + known.joinToString("\n") { "  $it" }, false)
+        }
         val prompt = argv[argv.indexOf("-p") + 1]
         if (AgyProof.MARKER in prompt) {
             if (f.probeRefused) hookLog.appendText("refused ${AgyProof.MARKER}${prompt.substringAfter(AgyProof.MARKER)} agy run_command\n")
@@ -110,6 +114,21 @@ class AgyDispatchTest {
         assertTrue(one.contains("--mode") && one[one.indexOf("--mode") + 1] == "plan")
         assertFalse(one.any { it.contains("dangerously") })
         assertEquals(brief, one[one.indexOf("-p") + 1]) // the brief travels as one argument, never through a shell
+    }
+
+    @Test fun aRenamedModelIsAskedAgainUnderANameAgyKnows() {
+        val f = Fakes().apply { models = listOf("Gemini Neon (High)", "Gemini Neon (Medium)") }
+        start(dispatch(f))
+        assertEquals(listOf("[sector abc123def456] the answer"), f.delivered)
+        assertTrue("the hook proof ran under the new name too", store.exists())
+        assertEquals(3, tasks(f).size) // refused once, then the first task and the brief under the new name
+    }
+
+    @Test fun aModelNameWithNoReplacementIsNotAskedTwice() {
+        val f = Fakes().apply { models = listOf("Other One (High)") }
+        start(dispatch(f))
+        assertEquals(2, tasks(f).size)
+        assertTrue(f.delivered.single().contains("invalid model selection"))
     }
 
     @Test fun failureTextIsMaskedBeforeItIsDelivered() {

@@ -94,11 +94,19 @@ internal class AgyDispatch(
 
     /** The first-task proof when this agy, app and hook have none yet, then the brief. Both run in plan mode. */
     private fun work(bin: String, model: String, brief: String, dir: File, version: String?): String {
+        var name = model
+        // A refused model name starts nothing, so one more start with a name from agy's own list is safe.
+        fun ask(prompt: String, ms: Long): Pair<AgyRun, String?> {
+            val first = watched(AgyCommand.oneShotArgs(bin, name, prompt), dir, ms)
+            if (first.first.exit == 0 || first.first.timedOut) return first
+            name = AgyCommand.replacement(name, first.first.output) ?: return first
+            return watched(AgyCommand.oneShotArgs(bin, name, prompt), dir, ms)
+        }
         val key = proof?.key(version)
         var unproven: String? = null
         if (proof == null || !proof.isProven(key)) {
             val nonce = java.util.UUID.randomUUID().toString().replace("-", "")
-            val (probe, noHook) = watched(AgyCommand.oneShotArgs(bin, model, AgyProof.prompt(nonce)), dir, PROBE_MS)
+            val (probe, noHook) = ask(AgyProof.prompt(nonce), PROBE_MS)
             if (noHook != null) return stopped(noHook)
             unproven = when {
                 proof == null -> "no proof store is wired"
@@ -107,7 +115,7 @@ internal class AgyDispatch(
                 else -> { proof.save(key); null }
             }
         }
-        val (one, noHook) = watched(AgyCommand.oneShotArgs(bin, model, brief), dir, SECTOR_MS)
+        val (one, noHook) = ask(brief, SECTOR_MS)
         if (noHook != null) return stopped(noHook)
         val v = if (one.timedOut) AgyCommand.Verdict.FAILED else AgyCommand.verdict(AgyCommand.Kind.ONE_SHOT, one.exit, one.output)
         val text = if (one.timedOut) "timed out after 20 minutes" else one.output
