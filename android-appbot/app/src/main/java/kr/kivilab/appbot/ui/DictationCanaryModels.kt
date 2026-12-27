@@ -29,8 +29,17 @@ internal object DictationCanaryModels {
     val speaker: Pair<OfflineWhisperSession.Model, URI> =
         OfflineWhisperSession.Model(28_281_165, "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b") to
             URI("https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/7829dca2f727a909e19d85983779c16db91a8f98/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx")
-    /** Everything the live lines use: words, then speakers. The same instances each time: Model compares by identity. */
-    val live: List<Pair<OfflineWhisperSession.Model, URI>> = stream + speaker
+    /** SenseVoice small int8 (FunAudioLLM / Alibaba Group, FunASR Model License 1.1): reads the utterance so far as a whole, so
+     * far and echoing speech still gives live words where the streaming model above stays silent. Model, tokens. Optional. */
+    private const val WINDOW = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/"
+    val window: List<Pair<OfflineWhisperSession.Model, URI>> = listOf(
+        OfflineWhisperSession.Model(239_233_841, "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51") to
+            URI(WINDOW + "model.int8.onnx"),
+        OfflineWhisperSession.Model(315_894, "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc") to
+            URI(WINDOW + "tokens.txt"),
+    )
+    /** Everything the live lines use: words, then speakers, then the whole-clip words. The same instances each time: Model compares by identity. */
+    val live: List<Pair<OfflineWhisperSession.Model, URI>> = stream + speaker + window
     val downloadMegabytes: Long get() = (asr.size + vad.size + 999_999) / 1_000_000
     /** Only fetched when the owner taps the button ([DictationStreamDownloadRow]). */
     fun megabytes(models: List<Pair<OfflineWhisperSession.Model, URI>>): Long = (models.sumOf { it.first.size } + 999_999) / 1_000_000

@@ -143,7 +143,8 @@ internal object DictationLiveReport {
         else -> null
     }
 
-    data class Model(val downloadingBytes: Long?, val presentBytes: Long, val totalBytes: Long, val ready: Boolean)
+    data class Model(val downloadingBytes: Long?, val presentBytes: Long, val totalBytes: Long, val ready: Boolean,
+        val id: String = MODEL_ID)
     data class Sentence(val atMs: Long, val text: String)
     data class Inputs(val model: Model, val engineLoaded: Boolean, val active: Boolean, val mode: DictationStereoTrial.Mode?,
         val backlog: DictationBacklogMonitor.Level, val queueLost: Boolean, val stats: DictationLiveStats.Snapshot,
@@ -165,7 +166,7 @@ internal object DictationLiveReport {
         return JSONObject()
             .put("live_model", JSONObject()
                 .put("state", when { downloading != null -> "downloading"; i.model.ready -> "ready"; else -> "absent" })
-                .put("id", MODEL_ID)
+                .put("id", i.model.id)
                 .put("percent", downloading?.let { it * 100 / i.model.totalBytes } ?: JSONObject.NULL)
                 .put("bytes", downloading ?: i.model.presentBytes).put("total_bytes", i.model.totalBytes))
             .put("live_engine_loaded", i.engineLoaded)

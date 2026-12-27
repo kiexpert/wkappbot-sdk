@@ -116,6 +116,7 @@ internal class OwnerOfflineDictation private constructor() {
                         ) ?: return@execute
                         run.activeDecoder.set(decoder)
                         DictationStreamEngine.load(app)
+                        DictationWindowEngine.load(app)
                         SpeakerEmbeddingEngine.load(app)
                         if (!permitted()) return@execute
                         val results = privateOfflineDictationResults(app)
@@ -171,7 +172,10 @@ internal class OwnerOfflineDictation private constructor() {
                                     canAttempt = { permitted() && graph.canPreviewNow() },
                                 ),
                                 // Word-by-word row while the model is present; the Whisper preview above stays the fallback.
-                                liveStream = CountedLiveWordStream(StreamingLiveWords { DictationStreamEngine.current().takeIf { permitted() } },
+                                liveStream = CountedLiveWordStream(StreamingLiveWords {
+                                    // A model downloaded while listening is picked up at one of the next utterances.
+                                    if (permitted()) DictationWindowEngine.current(app) ?: DictationStreamEngine.current() else null
+                                },
                                     DictationLiveStats.current),
                                 deferFinals = true,
                                 onLiveTail = { tail ->

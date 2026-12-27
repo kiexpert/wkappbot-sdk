@@ -30,6 +30,7 @@ import kr.kivilab.appbot.ui.DictationLiveReport
 import kr.kivilab.appbot.ui.DictationLiveStats
 import kr.kivilab.appbot.ui.DictationModelDownload
 import kr.kivilab.appbot.ui.DictationStreamEngine
+import kr.kivilab.appbot.ui.DictationWindowEngine
 import kr.kivilab.appbot.ui.PrivateDictationArchive
 import kr.kivilab.appbot.ui.DictationStatus
 import kr.kivilab.appbot.ui.DictationStereoTrial
@@ -293,7 +294,8 @@ class McpServer : Service() {
     /** Recognized words follow the owner's one content-reading switch, "MCP 창 캡처 허용" ([WindowCapture]); off by default. */
     private fun dictationDetail(sentences: Int, queueLost: Boolean): JSONObject {
         val ctx = applicationContext
-        val models = DictationCanaryModels.stream.map { it.first }
+        val window = DictationWindowEngine.current() != null
+        val models = (if (window) DictationCanaryModels.window else DictationCanaryModels.stream).map { it.first }
         val root = ctx.noBackupFilesDir.resolve("offline-models")
         val present = models.sumOf { m -> root.resolve(m.sha256 + ".model").takeIf { it.isFile && it.length() == m.size }?.length() ?: 0L }
         val total = models.sumOf { it.size }
@@ -302,8 +304,9 @@ class McpServer : Service() {
                 .map { DictationLiveReport.Sentence(it.spokenAt(), it.displayedText()) }
         }.getOrNull()
         val inputs = DictationLiveReport.Inputs(
-            DictationLiveReport.Model(DictationModelDownload.streamingBytes, present, total, present == total),
-            DictationStreamEngine.current() != null, dictationCanaryPhase == DictationForegroundGate.Phase.ACTIVE, dictationStereoMode(),
+            DictationLiveReport.Model(DictationModelDownload.streamingBytes, present, total, present == total,
+                if (window) DictationWindowEngine.MODEL_ID else DictationLiveReport.MODEL_ID),
+            window || DictationStreamEngine.current() != null, dictationCanaryPhase == DictationForegroundGate.Phase.ACTIVE, dictationStereoMode(),
             DictationBacklog.level, queueLost, DictationLiveStats.current.snapshot(), saved, BuildConfig.VERSION_CODE.toLong(),
             System.currentTimeMillis())
         return DictationLiveReport.json(inputs) { if (WindowCapture.enabled(ctx)) WindowCapture.generation(ctx) else null }

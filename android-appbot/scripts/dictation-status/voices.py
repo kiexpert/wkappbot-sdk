@@ -158,7 +158,7 @@ def evidence(out, name, words=False):
 def button(out):
     """With the word model present and no voice model: the download button's words, a tap, and the file's digest."""
     out.mkdir(parents=True, exist_ok=True)
-    wanted = "화자 구분 모델 받기 (약 29MB)"
+    wanted = "실시간 단어·화자 모델 받기 (약 268MB)"
     report, ok = [], False
     try:
         at, text = find_text("모델 받기 (약")

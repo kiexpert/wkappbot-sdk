@@ -31,6 +31,9 @@ The Android APK ships CPython (PSF) and Node.js (MIT) with their libraries. Full
 - ONNX Runtime (`libonnxruntime.so`, as shipped with sherpa-onnx), MIT, https://github.com/microsoft/onnxruntime
 - Model, downloaded on the phone and digest-checked: `k2-fsa/sherpa-onnx-streaming-zipformer-korean-2024-06-16`
   (model card: Apache-2.0; converted from an icefall model trained on KsponSpeech)
+- Model, downloaded on the phone and digest-checked: SenseVoiceSmall by FunAudioLLM (Alibaba Group), FunASR Model Open Source
+  License 1.1, https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE, converted to ONNX int8 as
+  `csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17`
 
 ## Core binary
 
