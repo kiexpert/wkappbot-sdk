@@ -61,6 +61,12 @@ permissions:
   contents: read
   actions: write   # a leg on a dead network dispatches a fresh run of itself (GITHUB_TOKEN may start workflow_dispatch)
 
+env:
+  # A git transfer under 1 KB/s for 90 s ends itself, so the checkout action's own retry gets a turn. Without it one
+  # silent fetch ate a whole 10-minute leg (run 52175451119).
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '90'
+
 jobs:
   # Read-only daily tools of the owner's docs repo on both desktop platforms (owner 2026-11-05).
   # The repo is found by sha256 prefix and never named. No live IMAP, no calendar writes, no browser.
