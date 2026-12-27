@@ -23,6 +23,8 @@ internal class OfflineDictationPipeline(
     /** A sentence ended and awaits its decode, then left that state: for the on-screen row. */
     private val onFinalWaiting: (Any, OfflineDictationResults.Route, LocalCaptionPreview.View?) -> Unit = { _, _, _ -> },
     private val onFinalDone: (Any) -> Unit = {},
+    /** The decoded text of a sentence, handed over before its live row is released. */
+    private val onFinalText: (Any, String) -> Unit = { _, _ -> },
     finalBoundSamples: Int = DictationFinalQueue.BOUND_SAMPLES,
     /** One call for each sentence offered to the archive: whether it was saved, and whether its text is the live words. */
     private val onSubmitted: (archived: Boolean, fromLive: Boolean) -> Unit = { _, _ -> },
@@ -223,6 +225,7 @@ internal class OfflineDictationPipeline(
     private fun applyFinal(final: DictationFinalQueue.Final, decoded: Decoded?) {
         val current = final.route
         if (decoded == null || !routeCurrent(current)) { finished(final); return }
+        onFinalText(final.key, decoded.endpoint.text)
         val probe = decoded.probe
         val identity = if (probe != null) results.retryIdentity(final.key) else null
         val result = try { submitToArchive(current, final.key, final.order, decoded.endpoint) }
@@ -251,6 +254,12 @@ internal class OfflineDictationPipeline(
     /** Archive admission remains synchronous with the existing route guard. Null: the route was lost. */
     private fun submitToArchive(current: OfflineDictationResults.Route, key: OfflineDictationResults.Utterance,
         order: Long, obs: Observation.Endpoint, fromLive: Boolean = false): OfflineDictationResults.Outcome? {
+        // A final that is only a bracketed remark is not speech: it is dropped and counted like a discarded clip.
+        if (isBracketRemarkOnly(obs.text)) {
+            outcome = Outcome.FINAL_NOT_SAVED
+            onSubmitted(false, fromLive)
+            return OfflineDictationResults.Outcome.REJECTED
+        }
         // No audio is consumed here: the measured input span is explicitly zero.
         fun tryArchive(): OfflineDictationResults.Outcome {
             val work = { results.submitFinal(key, order, obs.text, obs.evidence) }
@@ -317,4 +326,13 @@ internal class OfflineDictationPipeline(
             }
         }
     }
+}
+
+private val BRACKET_REMARK = Regex("""\([^()]*\)|\[[^\[\]]*\]""")
+
+/** True when the final holds at least one bracketed remark and nothing else, such as "(끝)" or "[음악]".
+ * A final that mixes words and brackets is kept unchanged; a blank final is not a remark. */
+internal fun isBracketRemarkOnly(text: String): Boolean {
+    if (text.isBlank()) return false
+    return BRACKET_REMARK.containsMatchIn(text) && BRACKET_REMARK.replace(text, "").isBlank()
 }

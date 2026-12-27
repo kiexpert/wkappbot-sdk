@@ -187,6 +187,7 @@ internal class OwnerOfflineDictation private constructor() {
                             asyncFinals = true,
                             onFinalWaiting = run.presentation::hold,
                             onFinalDone = run.presentation::release,
+                            onFinalText = run.presentation::finalized,
                             onSubmitted = DictationLiveStats.current::submitted,
                             onBacklog = { DictationBacklog.level = it },
                             onCaptureEnded = { run.requestStop() },

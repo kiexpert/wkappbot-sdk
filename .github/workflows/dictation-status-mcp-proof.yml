@@ -30,8 +30,10 @@ jobs:
             base=391915e69a566e73192e85ac98cbb03eccbef47f
             harness=9b6a7e4cbca6efb0be433e82929d7575298e76da
             git fetch --no-tags origin refs/pull/1386/head
-            git diff "$base" "$harness" -- android-appbot/app/build.gradle.kts android-appbot/scripts/dictation-real-guide-e2e/inject_public_mic.py \
+            git diff "$base" "$harness" -- android-appbot/app/build.gradle.kts \
               android-appbot/scripts/dictation-stream/real-audio-proof/build-whisper-x86_64.sh | git apply --3way
+            # The injector is taken whole: a patch of it collides with every edit of the same lines on main.
+            git checkout "$harness" -- android-appbot/scripts/dictation-real-guide-e2e/inject_public_mic.py
           fi
       - uses: actions/setup-python@v5
         with:
@@ -110,8 +112,10 @@ jobs:
             base=391915e69a566e73192e85ac98cbb03eccbef47f
             harness=9b6a7e4cbca6efb0be433e82929d7575298e76da
             git fetch --no-tags origin refs/pull/1386/head
-            git diff "$base" "$harness" -- android-appbot/app/build.gradle.kts android-appbot/scripts/dictation-real-guide-e2e/inject_public_mic.py \
+            git diff "$base" "$harness" -- android-appbot/app/build.gradle.kts \
               android-appbot/scripts/dictation-stream/real-audio-proof/build-whisper-x86_64.sh | git apply --3way
+            # The injector is taken whole: a patch of it collides with every edit of the same lines on main.
+            git checkout "$harness" -- android-appbot/scripts/dictation-real-guide-e2e/inject_public_mic.py
           fi
       - uses: actions/setup-python@v5
         with:

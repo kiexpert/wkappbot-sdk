@@ -23,7 +23,8 @@ internal class SingleRouteLivePresentation<R : Any> {
     private val waiting = LinkedHashMap<Any, Pair<R, DictationLiveRows.Row>>()
     private var waitingRows = emptyList<Pair<R, DictationLiveRows.Row>>()
 
-    /** The sentence awaits its decode: keep it as its own row, in spoken order, with its last live words. */
+    /** The sentence awaits its decode: keep it as its own row, in spoken order, with its last live words.
+     * A sentence that ended without any live word has nothing to show, so it gets no row. */
     @Synchronized fun hold(key: Any, route: R, view: LocalCaptionPreview.View?) {
         if (stopped) return
         val last = ended?.takeIf { it.route === route }
@@ -32,10 +33,14 @@ internal class SingleRouteLivePresentation<R : Any> {
         val shown = (view ?: last?.view)?.tagged(ordinal)
         val text = shown?.let { it.stable + it.tentative }.orEmpty()
         val words = shown?.words.orEmpty()
-        val correcting = if (words.isEmpty()) LocalCaptionPreview.View("", if (text.isBlank()) CORRECTING else "$text $CORRECTING")
-            else LocalCaptionPreview.View(shown!!.stable, "${shown.tentative} $CORRECTING",
+        if (words.isEmpty() && text.isBlank()) return
+        val waitingView = when {
+            words.isEmpty() -> LocalCaptionPreview.View("", if (REVIEWER_ON) "$text $CORRECTING" else text)
+            REVIEWER_ON -> LocalCaptionPreview.View(shown!!.stable, "${shown.tentative} $CORRECTING",
                 words + words.last().copy(text = CORRECTING, stable = false))
-        waiting[key] = route to DictationLiveRows.Row(null, correcting, null, DictationLiveRows.SourceState.ACTIVE,
+            else -> shown!!
+        }
+        waiting[key] = route to DictationLiveRows.Row(null, waitingView, null, DictationLiveRows.SourceState.ACTIVE,
             utteranceOrdinal = ordinal)
         waitingRows = waiting.values.toList()
     }
@@ -43,6 +48,18 @@ internal class SingleRouteLivePresentation<R : Any> {
     /** That exact sentence was archived or discarded. */
     @Synchronized fun release(key: Any) {
         if (waiting.remove(key) != null) waitingRows = waiting.values.toList()
+    }
+
+    /** The final text of that exact sentence replaces its preview words on the same utterance row. Other rows are untouched,
+     * and a blank or unknown final changes nothing, so no recognized word vanishes in between. */
+    @Synchronized fun finalized(key: Any, text: String) {
+        if (stopped) return
+        val (route, row) = waiting[key] ?: return
+        val spoken = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (spoken.isEmpty()) return
+        val words = spoken.map { LiveWord(it, true, utterance = row.utteranceOrdinal ?: 0) }
+        waiting[key] = route to row.copy(view = LocalCaptionPreview.View(spoken.joinToString(" "), "", words))
+        waitingRows = waiting.values.toList()
     }
 
     private fun LocalCaptionPreview.View.tagged(ordinal: Long) =
@@ -95,5 +112,9 @@ internal class SingleRouteLivePresentation<R : Any> {
         stopped = true; state = null; ended = null; waiting.clear(); waitingRows = emptyList()
     }
 
-    companion object { const val CORRECTING = "(교정중...)" }
+    companion object {
+        const val CORRECTING = "(교정중...)"
+        // No language model reviews sentences yet, so the label is not drawn. Set true when a reviewer exists.
+        const val REVIEWER_ON = false
+    }
 }
