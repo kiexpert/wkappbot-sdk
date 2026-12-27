@@ -23,10 +23,11 @@ internal interface McpBackend {
     fun coreBudget(request: String): String?
     /** The app's files folder for `--file` briefs (null = none). */
     fun filesDir(): File?
-    /** A bundled asset as text (null = not in this build). The default refuses, so a backend that does not supply assets cannot start agy. */
-    fun assetText(name: String): String? = null
-    /** Names this installed build; it changes on an install or update (null = unknown, so no first-task proof is kept). */
-    fun appVersion(): String? = null
+    /** True when this host itself runs sectors for [model]; the default host runs none, so the call goes to a paired AI. */
+    fun runsLocally(model: String): Boolean = false
+    /** Starts one local sector and returns its receipt ({ok, sectorId | error, ...}); the answer comes later through [deliver]. */
+    fun localSector(model: String, brief: String, deliver: (String) -> Unit): JSONObject =
+        JSONObject().put("ok", false).put("error", "no_local_sectors").put("message", "this host runs no local sectors")
     /** UI/status hooks of the foreground service. */
     fun noteCall(name: String) {}
     fun noteError(text: String?) {}

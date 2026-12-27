@@ -328,7 +328,11 @@ internal class McpDispatcher(
             is AgentDispatch.Parsed.Ok -> p.request
         }
         AgentDispatch.guard(req.brief)?.let { return fail("brief_guard", it) }
-        if (AgyCommand.isLocal(req.model)) return agyLocal(req, token, base, session)
+        if (backend.runsLocally(req.model)) {
+            val me = notify.withCaller(token, base) { it.id } ?: return fail("pairing_required", "this client has no pairing to answer on")
+            val r = backend.localSector(req.model, req.brief) { text -> notify.mailbox.notice(me, session, "sector_answer", text) }
+            return textResult(r.toString(), !r.optBoolean("ok"))
+        }
         val out = notify.withCaller(token, base) { me ->
             val mailbox = notify.mailbox
             val peers = mailbox.peers()
@@ -342,68 +346,6 @@ internal class McpDispatcher(
                 .put("note", "the answer returns through ai_recv").toString(), false)
         } ?: fail("pairing_required", "this client has no pairing to send a sector task from")
         return out
-    }
-
-    /** `--model agy*`: the local Antigravity CLI answers under a sector id; the answer comes back through ai_recv on this caller's pairing. */
-    private fun agyLocal(req: AgentDispatch.Request, token: String, base: String?, session: String?): JSONObject {
-        fun fail(code: String, message: String) = textResult(JSONObject().put("ok", false).put("error", code).put("message", message).toString(), true)
-        val files = backend.filesDir() ?: return fail("agy_unavailable", "the app files folder is not reachable")
-        val me = notify.withCaller(token, base) { it.id } ?: return fail("pairing_required", "this client has no pairing to answer on")
-        val agy = AgyDispatch(
-            play = Distribution.PLAY,
-            program = File(files, "agy/antigravity"),
-            workRoot = File(files, "agy/work"),
-            home = ExecTool.home(files),
-            install = { AgyRuntime.install(it) },
-            run = { argv, cwd, home, ms, watch -> AgyRuntime.run(argv, cwd, home, ms, watch) },
-            deliver = { text -> notify.mailbox.notice(me, session, "sector_answer", text) },
-            alternate = File(ExecTool.home(files), "agy/antigravity"),
-            hooks = { agyHooks(files, ExecTool.home(files)) },
-            proof = AgyProof(
-                store = File(files, "agy/${AgyProof.STORE_NAME}"),
-                hookLog = File(files, "agy/${AgyProof.LOG_NAME}"),
-                appVersion = backend.appVersion(),
-                hookFiles = listOf(
-                    File(files, "agy/${FamilyHookSetup.SCRIPT_NAME}"),
-                    File(files, "agy/wkharness-lite.sh"),
-                    File(ExecTool.home(files), ".gemini/config/hooks.json"),
-                ),
-            ),
-        )
-        var reply: JSONObject? = null
-        agy.start(req.model, req.brief) { r ->
-            reply = when (r) {
-                is AgyDispatch.Reply.Started -> textResult(JSONObject().put("ok", true).put("sectorId", r.sector).put("to", "agy")
-                    .put("state", "running").put("note", "the answer returns through ai_recv").toString(), false)
-                is AgyDispatch.Reply.NeedsLogin -> fail("needs_login", AgyCommand.NEEDS_LOGIN_LINE)
-                is AgyDispatch.Reply.Refused -> fail(r.code, r.message)
-            }
-        }
-        return reply ?: fail("agy_unavailable", "the agy road gave no answer")
-    }
-
-    /** The agy and codex PreToolUse hook. The bundled gate and script are written under the app files, then merged and read back. */
-    private fun agyHooks(files: File, home: File): FamilyHookResult {
-        val script = backend.assetText(FamilyHookSetup.SCRIPT_NAME)
-            ?: return FamilyHookResult.NotReady("${FamilyHookSetup.SCRIPT_NAME} is not in this build")
-        val gate = backend.assetText("wkharness-lite.sh") ?: return FamilyHookResult.NotReady("the shell gate is not in this build")
-        val gateFile = File(files, "agy/wkharness-lite.sh")
-        try {
-            gateFile.parentFile?.mkdirs()
-            gateFile.writeText(gate, Charsets.UTF_8)
-        } catch (e: java.io.IOException) {
-            return FamilyHookResult.NotReady("the shell gate could not be written: ${e.message}")
-        }
-        return FamilyHookSetup.ensureReady(
-            FamilyHookPaths(
-                hookScript = File(files, "agy/${FamilyHookSetup.SCRIPT_NAME}"),
-                shellGate = gateFile,
-                workDir = File(files, "agy/work"),
-                agyHooksJson = File(home, ".gemini/config/hooks.json"),
-                codexHooksJson = File(home, ".codex/hooks.json"),
-            ),
-            script,
-        )
     }
 
     // Bind an existing authenticated notification inbox, not a caller-supplied recipient/display name.

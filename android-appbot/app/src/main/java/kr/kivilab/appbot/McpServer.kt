@@ -725,12 +725,16 @@ class McpServer : Service() {
         override fun codeWait(owner: String, service: String, timeoutMs: Long) = CodeRouting.wait(applicationContext, owner, service, timeoutMs)
         override fun coreBudget(request: String) = CoreHost.budget(applicationContext, request)
         override fun filesDir() = this@McpServer.filesDir
-        override fun assetText(name: String): String? = try {
+        override fun runsLocally(model: String) = AgyCommand.isLocal(model)
+        override fun localSector(model: String, brief: String, deliver: (String) -> Unit) =
+            AgyLocal(this@McpServer.filesDir, ::assetText, ::installedVersion).start(model, brief, deliver)
+        private fun assetText(name: String): String? = try {
             applicationContext.assets.open(name).bufferedReader(Charsets.UTF_8).use { it.readText() }
         } catch (e: java.io.IOException) {
             null
         }
-        override fun appVersion(): String? = try {
+        /** Names this installed build; it changes on an install or update (null = unknown, so no first-task proof is kept). */
+        private fun installedVersion(): String? = try {
             "${BuildConfig.VERSION_NAME}/${BuildConfig.VERSION_CODE}/${packageManager.getPackageInfo(packageName, 0).lastUpdateTime}"
         } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
             null
