@@ -28,18 +28,21 @@ def main():
                           mode=mic.AudioFormat.MODE_UNSPECIFIED)
     rng = random.Random(5)
 
+    begun = time.monotonic()
+
     def stream():
         start, epoch = time.monotonic(), time.time_ns() // 1000
-        for n in range(1500):  # 30 s per stream
+        for n in range(300):  # 6 s per stream: a call made before any recorder is open must not block for long
             delay = start + n * 0.02 - time.monotonic()
             if delay > 0:
                 time.sleep(delay)
-            yield mic.AudioPacket(format=fmt, timestamp=epoch + n * 20000, audio=packet(int(n * 0.02 // 3) % 3, rng))
+            phase = int((start - begun + n * 0.02) // 3) % 3
+            yield mic.AudioPacket(format=fmt, timestamp=epoch + n * 20000, audio=packet(phase, rng))
 
     with channel:
         while True:
             try:
-                stub.injectAudio(stream(), metadata=meta, timeout=60)
+                stub.injectAudio(stream(), metadata=meta, timeout=15)
                 print("stream accepted", flush=True)
             except mic.grpc.RpcError as e:
                 print("stream failed", e.code().name, flush=True)

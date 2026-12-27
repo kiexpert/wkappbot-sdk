@@ -58,7 +58,7 @@ jobs:
           cores: 2
           ram-size: 4096M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -grpc 8554 -grpc-use-token
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -grpc 8554 -grpc-use-token -qemu -cpu host
           script: bash android-appbot/scripts/dictation-stereo/stereo-proof.sh "$RUNNER_TEMP/stream-proof/model" "$RUNNER_TEMP/stereo-numbers"
       - name: Upload the numbers
         if: always()

@@ -40,6 +40,9 @@ class DictationStereoProofInstrumentation : Instrumentation() {
     private val report = StringBuilder()
     private val row = mutableStateOf<DictationLiveRows.Row?>(null)
     private var failures = 0
+    /** Start times of the last replay's words, and the stream frame where its voice began. */
+    private var wordStarts = emptyList<Float>()
+    private var onsetFrame = 0
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
@@ -198,6 +201,12 @@ class DictationStereoProofInstrumentation : Instrumentation() {
         val mix = pairs.toShortArray()
 
         val stereo = replay(mix, Feed.STEREO)
+        // Speaker changes in stream seconds: the stream begins 10 lead frames before the first voiced frame.
+        val origin = (onsetFrame - 10) * .02
+        var sample = 8_000
+        val begins = clips.map { clip -> (sample / 16_000.0 - origin).also { sample += clip.size + 6_400 } }
+        say("lanes: speaker_begin_s=${begins.map { "%.2f".format(java.util.Locale.ROOT, it) }} " +
+            "words=${stereo.mapIndexed { i, w -> w.lane.name.take(1) + "@" + "%.2f".format(java.util.Locale.ROOT, wordStarts.getOrElse(i) { -1f }) }}")
         val counts = LiveWordLane.entries.map { lane -> stereo.count { it.lane == lane } }
         val order = stereo.zipWithNext().count { (a, b) -> a.lane > b.lane }
         say("lanes: stereo words=${stereo.size} left,centre,right=$counts positioned=${stereo.count { it.positioned }} " +
@@ -263,16 +272,29 @@ class DictationStereoProofInstrumentation : Instrumentation() {
         val lifecycle = DictationCaptureLifecycle(results)
         val owner = checkNotNull(lifecycle.start(true, true, true, true))
         var voiced = false
+        var heard = 0
+        val recording = object : StreamingAsr {
+            override fun feed(pcm: ShortArray, offset: Int, count: Int): List<StreamingAsr.Token> =
+                checkNotNull(DictationStreamEngine.current()).feed(pcm, offset, count).also { tokens ->
+                    val starts = tokens.filterIndexed { i, t -> i == 0 || t.text.startsWith(" ") || t.text.startsWith("▁") }
+                    if (starts.isNotEmpty()) wordStarts = starts.map { it.startSeconds }
+                }
+            override fun reset() { DictationStreamEngine.current()?.reset() }
+        }
         val detector = object : BoundedOfflineUtterance.Detector {
             // One utterance for the whole mix, so all three speakers stay in the live row together.
             override fun speech(frame: ShortArray): Boolean {
-                voiced = voiced || kotlin.math.sqrt(frame.sumOf { it.toDouble() * it } / frame.size) > 400
+                if (!voiced) {
+                    voiced = kotlin.math.sqrt(frame.sumOf { it.toDouble() * it } / frame.size) > 400
+                    heard++
+                    if (voiced) onsetFrame = heard - 1
+                }
                 return voiced
             }
             override fun reset() { voiced = false }
         }
         val utterance = BoundedOfflineUtterance(detector, { _, _ -> OfflineDictationPipeline.Observation.Discard },
-            null, retainLeadingAudio = true, liveStream = StreamingLiveWords { DictationStreamEngine.current() })
+            null, retainLeadingAudio = true, liveStream = StreamingLiveWords { recording })
         var latest: LocalCaptionPreview.View? = null
         OfflineDictationPipeline(results, lifecycle, owner, source, { true }, utterance, asynchronousCapture = true).use { graph ->
             var idleSince = 0L
