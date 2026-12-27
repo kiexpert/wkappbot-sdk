@@ -5,7 +5,7 @@ import sys,argparse,pathlib,json,time,hashlib
 import guide_e2e as guide
 import normal_onboarding as onboarding
 from numeric_telemetry import Blocked,NumericPoller
-from telemetry_ui import DisposableUI
+from telemetry_ui import DisposableUI,safe_ui_stage
 class Diagnostic:
  def __init__(self,serial,out,profile):
   self.out=out;self.status={"scope":"disposable signed emulator numeric only","result":"NOT_RUN"}
@@ -21,10 +21,11 @@ class Diagnostic:
    self.poller=NumericPoller(self.client,self.out/"numeric-telemetry.jsonl")
    self.poller.start();time.sleep(2)
   except Blocked as e:
-   self.status.update(result="BLOCKED",category=str(e))
+   self.status.update(result="BLOCKED",category=str(e),ui_stage=safe_ui_stage(self.ui.stage))
    try:self.ui.cleanup()
    except Exception:
     self.status["cleanup"]="BLOCKED"
+    self.status["cleanup_ui_stage"]=safe_ui_stage(self.ui.cleanup_failure_stage)
     if not self.ui.safe:self.record();raise RuntimeError("Credential UI not safely cleared; do not capture") from None
    self.poller=None
   self.record()
@@ -61,7 +62,9 @@ class Diagnostic:
    try:
     self.ui.cleanup(verify_session=poller_joined and not transport_interrupted,close_session=poller_joined)
     self.status["cleanup"]="revoked_and_forward_removed" if self.ui.revocation_verified else "BLOCKED"
-   except Exception:self.status["cleanup"]="BLOCKED"
+   except Exception:
+    self.status["cleanup"]="BLOCKED"
+    self.status["cleanup_ui_stage"]=safe_ui_stage(self.ui.cleanup_failure_stage)
    self.status["revoke_tapped"]=self.ui.revoke_tapped
    self.status["revocation_401_verified"]=self.ui.revocation_verified
    if not self.ui.safe:self.record();raise RuntimeError("Credential UI not safely cleared; do not capture") from None
