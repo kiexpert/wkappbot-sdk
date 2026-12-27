@@ -32,10 +32,23 @@ on:
         type: boolean
         default: false
       streaming_model:
-        description: Opt-in exact r1546 disposable optional public streaming model download
+        description: Opt-in exact reviewed r1546/r1593 disposable optional public model download
         required: false
         type: boolean
         default: false
+      elementary_case:
+        description: "Optional one-case synthetic CV sequence QA; fresh signed AVD (not human whisper)"
+        required: false
+        type: choice
+        default: none
+        options:
+          - none
+          - cv-normal-connected
+          - cv-whisper-variant-connected
+          - cv-normal-irregular
+          - cv-whisper-variant-irregular
+          - cv-normal-holdout
+          - cv-whisper-variant-holdout
   workflow_call:
     inputs:
       same_run:
@@ -109,6 +122,7 @@ jobs:
           SAME_RUN: ${{ inputs.same_run || github.workflow != 'Actual release Guide virtual microphone' }}
           NUMERIC_TELEMETRY_REQUESTED: ${{ inputs.numeric_telemetry }}
           STREAM_MODEL_REQUESTED: ${{ inputs.streaming_model }}
+          ELEMENTARY_CASE: ${{ inputs.elementary_case }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/real-guide-e2e-evidence"
@@ -140,6 +154,12 @@ jobs:
           stream_model="$(python android-appbot/scripts/dictation-real-guide-e2e/telemetry_dispatch.py --stream-model --verified-proof "$out/signed-candidate-provenance.json")"
           [[ "$stream_model" == 0 || "$stream_model" == 1 ]]
           echo "WK_GUIDE_STREAM_MODEL=$stream_model" >> "$GITHUB_ENV"
+          elementary="$(python android-appbot/scripts/dictation-real-guide-e2e/elementary_cases.py --verified-proof "$out/signed-candidate-provenance.json")"
+          case "$elementary" in
+            none|cv-normal-connected|cv-whisper-variant-connected|cv-normal-irregular|cv-whisper-variant-irregular|cv-normal-holdout|cv-whisper-variant-holdout) ;;
+            *) exit 1 ;;
+          esac
+          echo "WK_GUIDE_ELEMENTARY_CASE=$elementary" >> "$GITHUB_ENV"
       - name: Prepare authenticated emulator client and synthetic public audio
         run: |
           set -euo pipefail

@@ -1,0 +1,36 @@
+# Signed Guide elementary pronunciation QA (research-only)
+One explicit elementary case on a fresh disposable AVD using the same actual signed release / ordinary consent / authenticated virtual microphone as the existing Guide QA. Default case `none` leaves the original silence, two Korean phrases and English diagnostic completely unchanged. This does not modify product, models, review DB, renderer, release signing, or permissions.
+
+## Exact execution eligibility
+
+Only a direct manual main dispatch of `.github/workflows/android-real-guide-mic-e2e.yml` on the authorized repository may select one of the six elementary cases, with the exact verified signed artifact ID, Android signing run ID, ZIP SHA, APK SHA, source commit, versionCode and existing signing certificate. No reusable workflow, version threshold, unknown source profile or caller-supplied expected text is admitted. Numeric telemetry and elementary mode cannot be combined. The separately existing optional streaming-model gate is unchanged; file readiness is **not** native load or stream proof.
+
+**Latest-app blocker:** The existing exact profile allowlist at source 138a47ae5e989b9385e2d16ab342dad5e39b84d1 (unchanged in the QA files at 3f7e24dc07f313213ca46bd4e900534468649f88) admits only earlier audited signatures through r1546, not the newer #1397 release. Prepare a separate reviewed source/identity update after that APK is signed and its source is audited. #1397 changed the actual Guide row and model-readiness UI; this patch intentionally does not widen the old single-utterance parser or weaken its assertions. The elementary runner refuses missing/ambiguous VAD evidence. It relies on the exact profile's authentic VAD and lexical observer when newer support is implemented. No run on a rolling latest or invented identity.
+
+## Six frozen tests
+
+| case | recipe | sequence |
+|---|---|---|
+| cv-normal-connected | ko, 160, pitch 50, one whole sequence | 가나다라마바사아자차카타파하 |
+| cv-whisper-variant-connected | ko+whisper, same connected recipe | same |
+| cv-normal-irregular | ko, individual CV clips, variable tempo | same |
+| cv-whisper-variant-irregular | ko+whisper, same variable tempo | same |
+| cv-normal-holdout | ko, 173, pitch 67, different order/rates/gaps | 하사차나파가아다타바자카라마 |
+| cv-whisper-variant-holdout | ko+whisper, independent recipe/order | same reordered holdout |
+
+Mix of 0.75–3x requested FFmpeg atempo, pitch-preserving by method (not measured perceptual equivalence), 0–80ms gaps, leading 1s and trailing 2s silence, 16k mono S16. Requested speed is not actual speed: duration ratios and base/retimed sample counts are recorded per segment. Whole connected sequence is a separate eSpeak synthesis, not stitched CV. Holdout is disjoint by synthesis recipe and order plus exact base/retimed PCM hashes; no claim of unseen human speaker, natural human whisper or generalization across TTS engines. Use existing CI eSpeak-NG 1.51+dfsg and FFmpeg 6.1.1 package gates (record exact versions). `ko+whisper` is the same existing machine whisper variant (not a recording of whisper). Raw synthetic PCM stays in memory only; hashes and durations are evidence; no external user audio, keys or DB transferred. No music.
+
+## Scoring and fail-closed boundaries
+
+- Each case requires its own fresh disposable AVD and empty actual archive. First inject independent silence, prove no VAD/lexical/row admission; then stream only the fixed synthetic case through the existing authenticated virtual microphone. Preserve all PCM event metadata even if scoring fails.
+- Poll actual Guide before/during/after injection. Genuine lexical preview is source-profile parsed, never raw acoustic code or rendered placeholder. Record timing from actual PCM start to first lexical preview and first visible archive row; these are UI poll observation bounds (not decoder/physical mic latency). Do not infer a word or native engine load from file readiness.
+- Wait for actual queue normal/quiet and unchanged archive for at least 4 seconds (bounded wait; no expected syllable count or single-row assumption). Confirm ordinary Stop; then inspect real records, not app DB. Compute CER and exact sequence after NFC/alphanumeric normalization (whitespace/punctuation ignored, no spelling correction). Display-only known anonymous prefix/ellipsis/review mark removed. Exact sequence and **literal exact** reported separately.
+- Strict archive completeness requires fewer than nine visible compact archive rows, matching full chronological records (multiplicity preserved, not set), no pagination navigation and explicitly non-scrollable records timeline. Truncation, clipping, scrolling, history mismatch or unsupported profile leaves score **advisory**, never 100% qualification. This is intentionally conservative until real full-archive identity evidence is available. Do not force expected number of VAD segments or infer missing text.
+- Individual `recognition_pass` requires complete observable archive and exact CV sequence. Separate `real_time_lexical_pass` requires actual parsed lexical preview during the stream. `strict_pass` is their conjunction after successful silence test. Missing preview stays false even if endpoint text is exact.
+- Six separate result files from the **same exact APK, profile and optional model readiness state** can be summarized locally with `python elementary_summary.py <six result.json paths>`. The summary refuses partial/mixed/duplicate results and any exact base/retimed holdout overlap prevents qualification. Verifies structured recorded scores, not new cryptographic provenance; inspect signed evidence separately. Controlled 14-syllable sequence exactness never graduates all 399 CV or human whisper. Other source-only and actual human qualifications remain separate.
+
+## Verification status
+
+Source only. Local unit tests exercise the dispatch/receipt/score gates and mocked entry-point outcomes, not actual device or speech recognition. Actual local six synthetic generation smoke used eSpeak-NG 1.52.0 and FFmpeg 7.1.6 (not the CI-pinned toolchain), 5.78–10.86s audio, no holdout base hash overlap. No raw PCM saved, no actual AVD or recognition run. Do not dispatch until current-profile source and exact signed candidate are enrolled, and separate owner-authorized test dispatch is approved.
+
+Exact r1593 (source 138a47ae5e989b9385e2d16ab342dad5e39b84d1, published APK SHA 37b4b9fe919fa17e9f544862d1aef19fc935d2424d122e6039b2c83c5e02e667) adds a separate actual multirow profile. Latest row ordinal can identify a source-observed row, not every word merged in that row, and never a person. Only exact tagged lexical evidence is counted. Old profiles retain prior tests. The new profile requires explicit elementary dispatch; the historical single-row verdict is not audited for r1593. Optional model readiness is files-only and uses actual latest word/speaker UI labels; no inference of model loading or speaker correctness. During-stream lexical gate requires a correct contiguous fragment of at least two normalized syllables, separately from final exact sequence. Compact or history clipping, noise fold or missing observation proof cannot qualify. No actual r1593 AVD run performed by the source tests.

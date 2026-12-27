@@ -1,6 +1,6 @@
 """Fresh disposable AVD only; ordinary AppBot consent and OS notification/mic UI."""
 import argparse,hashlib,json,os,pathlib,re,subprocess,time,xml.etree.ElementTree as ET
-from renderer_profile import from_evidence,LEGACY,R1546,card_nodes
+from renderer_profile import from_evidence,LEGACY,R1546,R1593,card_nodes
 from guide_e2e import check_emulator,adb,PACKAGE,tap,scroll,save,fresh_ui,active,returned_guide
 
 def ui(s):
@@ -19,17 +19,20 @@ def grant(s,name):
 
 STREAM_BUTTON="실시간 단어 모델 받기 (약 133MB)"
 STREAM_READY="실시간 단어 모델 준비됨"
-def stream_model_control(nodes):
+def stream_model_control(nodes,profile=R1546):
  # Exact visible ordinary Guide card only, no unrelated or foreign UI.
  card=card_nodes(nodes)
  if not card:return "unavailable",None
- matches=[x for x in card if x.get("text") in (STREAM_BUTTON,STREAM_READY)
-          or re.fullmatch(r"실시간 단어 모델 받는 중 (?:100|[0-9]{1,2})%",x.get("text",""))]
+ ready="실시간 단어·화자 모델 준비됨" if profile==R1593 else STREAM_READY
+ names=r"(?:실시간 단어·화자 모델|화자 구분 모델)" if profile==R1593 else "실시간 단어 모델"
+ button=r"(?:실시간 단어·화자 모델 받기 \(약 (?:[1-9][0-9]?|1[0-6][0-9]|170)MB\)|화자 구분 모델 받기 \(약 29MB\))" if profile==R1593 else re.escape(STREAM_BUTTON)
+ matches=[x for x in card if x.get("text")==ready or re.fullmatch(button,x.get("text",""))
+          or re.fullmatch(names+r" 받는 중 (?:100|[0-9]{1,2})%",x.get("text",""))]
  if len(matches)!=1:return "unavailable",None
  leaf=matches[0];label=leaf.get("text")
  if any("모델을 받지 못했어요." in x.get("text","") for x in card):return "failed",None
- if label==STREAM_READY:return "files_ready",None
- if label!=STREAM_BUTTON:return "downloading",None
+ if label==ready:return "files_ready",None
+ if not re.fullmatch(button,label or ""):return "downloading",None
  parents=[x for x in card if x.get("enabled")=="true" and x.get("clickable")=="true"
           and any(y is leaf for y in x.iter("node"))]
  if not parents:return "unavailable",None
@@ -41,7 +44,7 @@ def prepare_stream_model(s,evidence,profile,timeout=720):
  # before any ordinary public model download tap, with no credential UI active.
  from telemetry_dispatch import authorized_profile
  proof=json.loads((evidence.parent/"signed-candidate-provenance.json").read_text())
- if profile!=R1546 or authorized_profile(proof)!=R1546:raise RuntimeError("Streaming model requires exact r1546 proof")
+ if profile not in (R1546,R1593) or authorized_profile(proof,allow_latest=profile==R1593)!=profile:raise RuntimeError("Streaming model requires exact reviewed proof")
  path=adb(s,"shell","pm","path",PACKAGE).strip()
  if not path.startswith("package:") or "\n" in path:raise RuntimeError("Require single signed release APK")
  data=adb(s,"exec-out","cat",path[len("package:"):],binary=True,timeout=120)
@@ -62,7 +65,7 @@ def prepare_stream_model(s,evidence,profile,timeout=720):
   card=card_nodes(nodes)
   if active(nodes,profile) or any(tag(x)=="dictation_stop_capture" or (tag(x)=="dictation_guide_current_state" and x.get("text","").startswith("마이크 활성")) for x in card):
    record("NOT_OBSERVABLE","capture_already_active");raise RuntimeError("Optional model preparation requires capture to be off")
-  state,button=stream_model_control(nodes)
+  state,button=stream_model_control(nodes,profile)
   if state=="failed":
    record("NOT_OBSERVABLE","download_failed");raise RuntimeError("Optional streaming model did not become ready")
   if state=="files_ready":
