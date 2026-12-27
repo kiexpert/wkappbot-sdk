@@ -52,7 +52,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -110,12 +109,17 @@ internal fun DictationLiveSourceRow(
         else -> stringResource(R.string.dictation_decoding_live)
     }
     val spatialLabel = acousticEvidence?.let { stringResource(R.string.dictation_acoustic_space_unresolved) }
+    // Visible text carries only the newest acoustic code; every status word stays in stateDescription.
+    val tail = DictationChatPresentation.liveTail(row, unassignedTail)
+    val visibleTentative = when {
+        pending -> tail?.let { "=$it" } ?: if (line.acoustic) "=${line.tentative}" else line.tentative
+        else -> line.tentative + (tail?.let { " =$it" } ?: "")
+    }
     // One actual composable and scroll state for progress/partial transitions.
     val scroll = rememberDictationTailScroll()
     val tag = if (spatialLabel == null) Modifier else Modifier.testTag("dictation_acoustic_space_unresolved")
     Row(modifier.fillMaxWidth().testTag(if (pending) "local_dictation_live_progress" else "local_dictation_live_preview")
-        .semantics { stateDescription = (listOfNotNull(label, "음향 속기 코드".takeIf { line.acoustic || attached != null },
-            spatialLabel, "미확정 음향 · 화자 미배정".takeIf { unassignedCode != null }) + running).distinct().joinToString(" · ") }, verticalAlignment = Alignment.CenterVertically) {
+        .semantics { stateDescription = (listOfNotNull(label, "음향 속기 코드".takeIf { line.acoustic || attached != null }, spatialLabel, "미확정 음향 · 화자 미배정".takeIf { unassignedCode != null }, rhythm, "미확정 음향".takeIf { line.state == DictationChatPresentation.State.UNCLASSIFIED && !row.hasSpeakerHint }) + running).distinct().joinToString(" · ") }, verticalAlignment = Alignment.CenterVertically) {
         // The name is never part of the horizontal scroll, even while stages run.
         // Move the acoustic marker with its entire scrollable code, not the name.
         val fixedPrefix = if (line.acoustic) line.prefix.removeSuffix("=") else line.prefix
@@ -123,26 +127,12 @@ internal fun DictationLiveSourceRow(
             color = color, style = memoStyle.copy(shadow = tentativeShadow),
             maxLines = 1, softWrap = false)
         if (row.view.words.isNotEmpty()) {
-            DictationLiveLanes(row.view.words, memoStyle, color, neutralShadow, tentativeShadow, Modifier.weight(1f))
+            DictationLiveLanes(row.view.words, memoStyle, color, neutralShadow, tentativeShadow, Modifier.weight(1f), tail)
         } else {
             DictationLeftEllipsis(scroll, memoStyle, color)
             Text(buildAnnotatedString {
-                if (running.isNotEmpty()) withStyle(SpanStyle(color = color)) {
-                    append(running.joinToString(" · ", prefix = "(", postfix = ") · "))
-                }
-                if (line.state == DictationChatPresentation.State.UNCLASSIFIED && !row.hasSpeakerHint) {
-                    withStyle(SpanStyle(color = color)) { append("미확정 음향 · ") }
-                }
-                rhythm?.let { withStyle(SpanStyle(color = color)) { append("$it · ") } }
                 withStyle(SpanStyle(shadow = neutralShadow)) { append(line.stable) }
-                withStyle(SpanStyle(color = color, shadow = tentativeShadow)) {
-                    append((if (line.acoustic) "=" else "") +
-                        (if (attached == null) line.tentative else "${line.tentative} =$attached"))
-                }
-                if (unassignedCode != null) withStyle(SpanStyle(color = color)) {
-                    append(" · 미확정 음향(미배정) =$unassignedCode")
-                }
-                spatialLabel?.let { withStyle(SpanStyle(fontSize = 11.sp)) { append(" · $it") } }
+                withStyle(SpanStyle(color = color, shadow = tentativeShadow)) { append(visibleTentative) }
             }, modifier = Modifier.weight(1f).testTag("dictation_live_horizontal_body")
                 .horizontalScroll(scroll).semantics {
                     stateDescription = if (scroll.value >= scroll.maxValue) "최신 부분" else "이전 부분"

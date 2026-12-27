@@ -95,5 +95,5 @@ internal class SingleRouteLivePresentation<R : Any> {
         stopped = true; state = null; ended = null; waiting.clear(); waitingRows = emptyList()
     }
 
-    private companion object { const val CORRECTING = "교정중..." }
+    companion object { const val CORRECTING = "교정중..." }
 }
