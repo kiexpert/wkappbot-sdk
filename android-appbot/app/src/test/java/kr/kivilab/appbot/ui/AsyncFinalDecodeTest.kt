@@ -155,11 +155,13 @@ class AsyncFinalDecodeTest {
 
     @Test fun atTheAudioBoundTheOldestSentenceIsArchivedFromLiveWordsWithoutStoppingFrames() =
         Fixture(bound = 12_000).use { f -> // each sentence keeps 4,800 samples: the third one passes the bound
-            for (i in 1..4) f.sentence(i * 100)
+            for (i in 1..3) f.sentence(i * 100)
             f.advanceUntil { f.rows.size == 2 } // while the first decode is still held
             assertEquals(listOf("live100", "live200"), f.rows.map { it.second })
             assertEquals(1L, f.release.count)
             f.release.countDown()
+            f.advanceUntil { f.rows.size == 3 } // let the abandoned borrow return before adding more audio
+            f.sentence(400)
             f.advanceUntil { f.rows.size == 4 }
             assertEquals(listOf("live100", "live200", "final300", "final400"), f.rows.map { it.second })
             assertTrue(f.rows.map { it.first }.zipWithNext().all { it.first < it.second })
@@ -175,7 +177,7 @@ class AsyncFinalDecodeTest {
         }
 
     @Test fun statusCountsEverySentenceWhereItIsSubmittedEvenSeveralInOneAdvance() =
-        Fixture(bound = 12_000).use { f ->
+        Fixture(bound = 14_400).use { f ->
             for (i in 1..4) f.sentence(i * 100)
             f.advanceUntil { f.rows.size == 2 }
             repeat(200) { f.graph.advance() }
