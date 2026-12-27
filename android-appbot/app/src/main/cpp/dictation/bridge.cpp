@@ -87,7 +87,7 @@ jbyteArray decode(JNIEnv *j, jlong h, jshortArray data, jint n, jfloatArray lexi
         p.abort_callback=DecodeBudget::abort; p.abort_callback_user_data=&budget;
         // Upstream only stops a repeating decode at 220 tokens, then repeats that at up to five temperatures with
         // five samplers each. Scale the limit with the audio: 48 plus 16 per started second (speech uses about 8 at most).
-        // Kept above 32 so whisper's own repetition (entropy) check still applies to a capped loop.
+        // Reaching the limit fails the pass (see CMakeLists.txt), so it falls back exactly as upstream's loop guard does.
         p.max_tokens=48+16*((static_cast<int>(n)+15999)/16000);
         int passes=0;
         p.logits_filter_callback=count_pass; p.logits_filter_callback_user_data=&passes;

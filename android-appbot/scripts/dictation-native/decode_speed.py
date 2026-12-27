@@ -29,7 +29,7 @@ def clips(wav_dir, out):
             audio = array.array("h", source.readframes(source.getnframes()))
         write(f"full{i}", audio)
         level = math.sqrt(sum(x * x for x in audio) / len(audio))
-        for snr in (10, 0):
+        for snr in (20, 10, 5, 0, -5):
             write(f"full{i}_snr{snr}", noisy(audio, level / 10 ** (snr / 20)))
         for tenths in (0, 3, 6, 9, 12, 15, 20):
             for ms in (480, 800, 1260):
