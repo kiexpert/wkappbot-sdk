@@ -136,6 +136,7 @@ internal data class DictationQueueSnapshot(
     val currentPressure: DictationBacklogMonitor.Level, val historicalLoss: Boolean,
     val workerTiming: DictationWorkerTiming.Snapshot? = null,
     val finalBacklog: DictationFinalQueue.Backlog? = null,
+    val streamRecognition: StreamRecognitionDiagnostics.Snapshot? = null,
 ) {
     val queuedMillis get() = pendingSamples.toLong() * 1000 / 16_000
     val peakMillis get() = peakSamples.toLong() * 1000 / 16_000
