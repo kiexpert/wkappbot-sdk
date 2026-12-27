@@ -126,7 +126,10 @@ class MainActivity : ComponentActivity() {
         applyDebugIntentOverrides(intent)
         scheduleUpdateChecks()
         GateClient.resume(this) // the app gate, when the owner turned it on earlier
-        UpdateManager.checkNow(this)
+        // Automatic path prepares a verified cache and ordinary notice only.
+        UpdateManager.checkNow(this, automatic = !(DeviceChecks.isDebugBuild(this) &&
+            intent.hasExtra("debug_update_base_url")) || (DeviceChecks.isDebugBuild(this) &&
+            intent.getBooleanExtra("debug_update_automatic_stage", false)))
         scheduleCoreUpdateChecks()
         // Delayed, not fired straight from onCreate: this check's own network timeout (CoreHost's
         // 8s connect / 15s read) would otherwise run concurrently with UpdateManager's own
@@ -250,8 +253,7 @@ class MainActivity : ComponentActivity() {
         // missing (see onInstallUpdate); refreshAll() below re-reads the real permission state, so
         // this resumes the install the owner was already trying to do, rather than leaving it
         // stuck at AWAITING_PERMISSION until they notice and tap the button again.
-        val resumingInstall = UpdateManager.installPhase == UpdateManager.InstallPhase.AWAITING_PERMISSION &&
-            DeviceChecks.canInstallUnknownApps(this)
+        val resumingInstall = UpdateManager.consumeExplicitPermissionReturn(this)
         refreshAll()
         if (resumingInstall) UpdateManager.installNow(this)
         startTicking()
@@ -313,7 +315,7 @@ class MainActivity : ComponentActivity() {
         applyDebugIntentOverrides(intent)
         if (hasDebugUpdateOverride && DeviceChecks.isDebugBuild(this)) {
             if (intent.getBooleanExtra("debug_update_metadata_only", false)) UpdateManager.checkMetadata(this)
-            else UpdateManager.checkNow(this)
+            else UpdateManager.checkNow(this, automatic = intent.getBooleanExtra("debug_update_automatic_stage", false))
         }
         refreshAll()
     }
@@ -490,7 +492,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun onRecheckUpdate() {
-        UpdateManager.checkNow(this)
+        // Refresh is not consent to install. Keep the same cache-only preparation path.
+        UpdateManager.checkNow(this, automatic = true)
         refreshAll()
     }
 
