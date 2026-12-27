@@ -70,7 +70,7 @@ class TestTokenScene(unittest.TestCase):
    with patch("telemetry_ui.time.sleep"):
     if restored:u.cleanup()
     else:
-     with self.assertRaisesRegex(Blocked,"credential_scene_not_cleared"):u.cleanup()
+     with self.assertRaisesRegex(Blocked,"ordinary_token_cleanup_unconfirmed"):u.cleanup()
    self.assertEqual(u.find.call_count,2);u.tap.assert_called_once_with(u.serial,a)
    self.assertEqual(u.mcp_changed,not restored);self.assertEqual(u.safe,restored)
    if restored:u.marker.unlink.assert_called_once_with(missing_ok=True)
@@ -90,5 +90,59 @@ class TestTokenScene(unittest.TestCase):
   u.tap.assert_called_once_with(u.serial,"exact revoke")
   u.client.verify_revoked.assert_not_called();u.client.close.assert_not_called()
   self.assertTrue(u.revoke_tapped);self.assertFalse(u.revocation_verified)
-  u.marker.unlink.assert_called_once_with(missing_ok=True)
+  u.marker.unlink.assert_not_called()
+  self.assertFalse(u.safe)
+ def test_stage_allowlist_never_emits_dynamic_tag_or_secret(self):
+  self.assertEqual(safe_ui_stage("new_token_copy"),"new_token_copy")
+  for value in (NAME_PREFIX+"a"*12,"b"*48,"token_copy_"+NAME_PREFIX+"c"*12,None,[]):
+   self.assertEqual(safe_ui_stage(value),"unknown")
+ def test_find_bounded_both_directions_fresh_snapshots(self):
+  u=DisposableUI.__new__(DisposableUI);u.serial="emulator-5554";u.scroll=MagicMock()
+  hit=E.Element("node",{"package":PACKAGE,"resource-id":"target","enabled":"true"})
+  u.snapshot=MagicMock(side_effect=[[],[],[],[hit]])
+  with patch("telemetry_ui.time.sleep"):self.assertIs(u.find("target",down=True,limit=1),hit)
+  self.assertEqual([args.args[1] for args in u.scroll.call_args_list],[True,False])
+  u.snapshot=MagicMock(return_value=[]);u.scroll.reset_mock()
+  with patch("telemetry_ui.time.sleep"):
+   with self.assertRaisesRegex(Blocked,"^ordinary_control_not_visible$"):u.find("token_copy_"+NAME_PREFIX+"a"*12,limit=2)
+  self.assertEqual([args.args[1] for args in u.scroll.call_args_list],[True,True,False,False])
+ def test_advanced_requires_fresh_expanded_label(self):
+  u=DisposableUI.__new__(DisposableUI);u.serial="emulator-5554";u.tap=MagicMock()
+  b=E.Element("node",{"package":PACKAGE,"text":"고급 설정","enabled":"true"})
+  u.find=MagicMock(return_value=b)
+  with patch("telemetry_ui.time.sleep"):
+   with self.assertRaisesRegex(Blocked,"advanced_open_unconfirmed"):u.open_advanced()
+  self.assertEqual(u.find.call_count,2)
+ def test_missing_add_field_produces_exact_static_stage(self):
+  u=DisposableUI.__new__(DisposableUI);u.serial="emulator-5554";u.marker=MagicMock()
+  u.open_advanced=MagicMock()
+  switch=E.Element("node",{"package":PACKAGE,"checkable":"true","checked":"true"})
+  u.find=MagicMock(side_effect=[switch,Blocked("ordinary_control_not_visible")])
+  with self.assertRaisesRegex(Blocked,"ordinary_control_not_visible"):u.provision()
+  self.assertEqual(safe_ui_stage(u.stage),"add_field")
+  u.marker.unlink.assert_not_called()
+ def test_post_dispatch_switch_timeout_retains_cleanup_obligation(self):
+  u=DisposableUI.__new__(DisposableUI);u.serial="emulator-5554";u.marker=MagicMock()
+  u.open_advanced=MagicMock();u.mcp_changed=False
+  u.created=False;u.port=None;u.client=None;u.revoke_tapped=False;u.revocation_verified=False
+  u.safe=True
+  off=E.Element("node",{"package":PACKAGE,"checkable":"true","checked":"false"})
+  on=E.Element("node",{"package":PACKAGE,"checkable":"true","checked":"true"})
+  u.find=MagicMock(side_effect=[off,on,on]);u.tap=MagicMock(side_effect=[TimeoutError("post-dispatch"),None])
+  with patch("telemetry_ui.time.sleep"):
+   with self.assertRaisesRegex(Blocked,"ordinary_token_setup_failed"):u.provision()
+   self.assertTrue(u.mcp_changed);u.marker.unlink.assert_not_called()
+   def safe_return():u.safe=True
+   u.close_advanced=MagicMock(side_effect=safe_return)
+   with self.assertRaisesRegex(Blocked,"ordinary_token_cleanup_unconfirmed"):u.cleanup()
+  self.assertTrue(u.mcp_changed);self.assertFalse(u.safe)
+  u.marker.unlink.assert_not_called()
+ def test_advanced_failed_collapse_never_claims_safe(self):
+  u=DisposableUI.__new__(DisposableUI);u.serial="emulator-5554";u.tap=MagicMock()
+  u.safe=False
+  b=E.Element("node",{"package":PACKAGE,"text":"고급 설정 접기","enabled":"true"})
+  u.find=MagicMock(return_value=b)
+  with patch("telemetry_ui.time.sleep"):
+   with self.assertRaisesRegex(Blocked,"advanced_close_unconfirmed"):u.close_advanced()
+  self.assertFalse(u.safe);self.assertEqual(u.find.call_count,2)
 if __name__=="__main__":unittest.main()

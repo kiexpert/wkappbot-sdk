@@ -109,3 +109,20 @@ unknown, mismatched, or wrong caller true requests fail before AVD.
 False or missing input explicitly writes 0. No secret or token input,
 no PR/push/release opt-in. The actual normal Guide strict gates and
 cleanup evidence remain independent of optional numeric observations.
+
+### Numeric UI stage diagnosis, source-only follow-up
+Actual r1503 job 160927771584 reported `ordinary_control_not_visible` and
+cleanup BLOCKED, without a stage. No previous missing control can be
+identified from credential-redacted evidence. This follow-up logs only fixed
+allowlisted stage names in the existing numeric summary. It performs bounded
+fresh ordinary own-app UI searches in both directions, positively verifies the
+expanded Advanced label, and neither records dynamic token tags nor secret UI.
+Unconfirmed revocation/switch/transport cleanup retains the privacy marker and
+blocks any further normal Guide evidence on that disposable AVD. It does not
+change speech gates, auth or current exact r1503-only opt-in policy. A later
+explicit signed profile and authorized actual run are required.
+
+The optional switch is marked as requiring restoration before dispatching its
+ordinary tap, so a post-dispatch timeout cannot silently discharge cleanup.
+The Advanced panel must also be freshly confirmed collapsed before marker
+clearance; an absent offscreen label is not evidence of collapse.

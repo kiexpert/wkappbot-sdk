@@ -9,6 +9,15 @@ from renderer_profile import RENDERER,DENSITY,DENSITY_ROUTES,density_parts
 NAME_PREFIX="wkGuideNumericQA"
 PACKAGE="kr.kivilab.appbot"
 MARKER="temporary-token-ui-sensitive"
+# Fixed stage labels only; never derive a label from a UI tag, token name or exception.
+UI_STAGES=frozenset(("not_started","advanced_open","mcp_switch","mcp_start_verify",
+ "add_field","name_entry","add_button","new_token_copy","named_secret","forward",
+ "return_guide","provision_complete","cleanup_open","cleanup_revoke",
+ "cleanup_revoke_verify","cleanup_switch","cleanup_return","cleanup_transport",
+ "cleanup_complete"))
+def safe_ui_stage(value):
+ return value if isinstance(value,str) and value in UI_STAGES else "unknown"
+
 def tag(n):return n.get("resource-id","").rsplit("/",1)[-1]
 def text(n):return n.get("text","")
 def nodes_of(root):return list(root.iter("node"))
@@ -67,18 +76,22 @@ class DisposableUI:
   self.created=False;self.port=None;self.client=None;self.safe=False;self.mcp_changed=False
   self.revoke_tapped=False;self.revocation_verified=False
   self.marker=self.out/MARKER
+  self.stage="not_started";self.cleanup_stage="not_started";self.cleanup_failure_stage="not_started"
  def snapshot(self):
   try:n,_=self.ui(self.serial)
   except Exception:raise Blocked("ordinary_ui_snapshot_unavailable") from None
   if not only_app(n):raise Blocked("ordinary_ui_not_unobscured")
   return n
  def find(self,name,down=True,limit=18):
-  for _ in range(limit):
-   n=self.snapshot();hit=unique(n,name)
-   if hit is not None:
-    if hit.get("enabled")!="true":raise Blocked("ordinary_control_disabled")
-    return hit
-   self.scroll(self.serial,down);time.sleep(.4)
+  # Each direction is bounded. Match exact ordinary enabled tag in fresh own UI.
+  # Do not return a stale object after scrolling, or log the dynamic tag.
+  for direction in (down,not down):
+   for i in range(limit+1):
+    n=self.snapshot();hit=unique(n,name)
+    if hit is not None:
+     if hit.get("enabled")!="true":raise Blocked("ordinary_control_disabled")
+     return hit
+    if i<limit:self.scroll(self.serial,direction);time.sleep(.4)
   raise Blocked("ordinary_control_not_visible")
  def open_advanced(self):
   b=self.find("home_advanced_toggle",down=False)
@@ -86,6 +99,9 @@ class DisposableUI:
   if any("고급 설정 접기" in x for x in labels):return
   if "고급 설정" not in labels:raise Blocked("advanced_toggle_unverified")
   self.tap(self.serial,b);time.sleep(.6)
+  b=self.find("home_advanced_toggle",down=False)
+  if not any("고급 설정 접기" in text(x) for x in nodes_of(b)):
+   raise Blocked("advanced_open_unconfirmed")
  def ensure_guide(self):
   n=self.snapshot();back=unique(n,"dictation_records_back")
   if back is not None:
@@ -95,6 +111,11 @@ class DisposableUI:
   b=self.find("home_advanced_toggle",down=False)
   if any("고급 설정 접기" in text(x) for x in nodes_of(b)):self.tap(self.serial,b);time.sleep(.6)
   elif not any(text(x)=="고급 설정" for x in nodes_of(b)):raise Blocked("advanced_toggle_unverified")
+  # A dispatched tap may fail or the panel may remain open; prove fresh collapse.
+  b=self.find("home_advanced_toggle",down=False)
+  labels=[text(x) for x in nodes_of(b)]
+  if "고급 설정" not in labels or any("고급 설정 접기" in x for x in labels):
+   raise Blocked("advanced_close_unconfirmed")
   # Scroll to actual Guide card, then positively prove no secret-bearing UI.
   self.find("home_dictation_card",down=False)
   n=self.snapshot()
@@ -132,26 +153,28 @@ class DisposableUI:
   # token-scene navigation, including unknown errors or process interruption.
   self.marker.touch(exist_ok=False)
   try:
-   self.open_advanced()
-   control=self.find("home_mcp_switch",down=True)
+   self.stage="advanced_open";self.open_advanced()
+   self.stage="mcp_switch";control=self.find("home_mcp_switch",down=True)
    if not checked(control):
-    self.tap(self.serial,control);self.mcp_changed=True;time.sleep(.6)
+    self.mcp_changed=True;self.tap(self.serial,control);time.sleep(.6)
+    self.stage="mcp_start_verify"
     if not checked(self.find("home_mcp_switch",down=False)):raise Blocked("ordinary_mcp_start_unverified")
-   field=self.find("settings_add_token_field",down=True)
-   self.tap(self.serial,field)
+   self.stage="add_field";field=self.find("settings_add_token_field",down=True)
+   self.stage="name_entry";self.tap(self.serial,field)
    # This string is only the synthetic display NAME, not a secret.
    self.adb(self.serial,"shell","input","text",self.name)
    n=self.snapshot();entered=unique(n,"settings_add_token_field")
    if entered is None or self.name not in " ".join(text(x) for x in nodes_of(entered)):raise Blocked("token_name_not_confirmed")
-   add=unique(n,"settings_add_token_button")
+   self.stage="add_button";add=unique(n,"settings_add_token_button")
    if add is None or add.get("enabled")!="true":raise Blocked("add_token_button_unverified")
    self.created=True;self.tap(self.serial,add);time.sleep(.6)
-   self.find("token_copy_"+self.name,down=False)
-   token=token_from_named_card(self.snapshot(),self.name)
-   self._forward()
+   self.stage="new_token_copy";self.find("token_copy_"+self.name,down=False)
+   self.stage="named_secret";token=token_from_named_card(self.snapshot(),self.name)
+   self.stage="forward";self._forward()
    self.client=Session(self.port,token);del token
-   self.close_advanced()
+   self.stage="return_guide";self.close_advanced()
    self.marker.unlink()
+   self.stage="provision_complete"
    return self.client
   except Blocked:raise
   except Exception:raise Blocked("ordinary_token_setup_failed") from None
@@ -190,32 +213,43 @@ class DisposableUI:
    self.marker.touch(exist_ok=True);self.safe=False
    try:
     if self.created:
-     self.ensure_guide();self.open_advanced()
-     revoke=self.find("token_revoke_"+self.name,down=True)
+     self.cleanup_stage="cleanup_open";self.ensure_guide();self.open_advanced()
+     self.cleanup_stage="cleanup_revoke";revoke=self.find("token_revoke_"+self.name,down=True)
      self.tap(self.serial,revoke);self.revoke_tapped=True;self.created=False;time.sleep(.6)
+     self.cleanup_stage="cleanup_revoke_verify"
      if verify_session and self.client is not None and self.port is not None:
       try:self.revocation_verified=self.client.verify_revoked()
       except Exception:self.revocation_verified=False
-     if not self.revocation_verified:error="temporary_token_revocation_unconfirmed"
+     if not self.revocation_verified:
+      error="temporary_token_revocation_unconfirmed";self.cleanup_failure_stage=self.cleanup_stage
     if self.mcp_changed:
-     self.open_advanced()
+     self.cleanup_stage="cleanup_switch";self.open_advanced()
      ctrl=self.find("home_mcp_switch",down=False)
      if checked(ctrl):self.tap(self.serial,ctrl);time.sleep(.5)
      # Restore the exact ordinary switch only after a freshly visible false.
      # A failed UI tap/uncertain state must not be claimed as cleanup.
      if checked(self.find("home_mcp_switch",down=False)):raise Blocked("ordinary_mcp_restore_unconfirmed")
      self.mcp_changed=False
-   except Exception:error="ordinary_token_cleanup_unconfirmed"
+   except Exception:
+    error="ordinary_token_cleanup_unconfirmed";self.cleanup_failure_stage=self.cleanup_stage
    finally:
+    self.cleanup_stage="cleanup_return"
     try:self.close_advanced()
-    except Exception:self.safe=False
-    if self.mcp_changed:self.safe=False
-    if self.safe:self.marker.unlink(missing_ok=True)
+    except Exception:
+     self.safe=False;self.cleanup_failure_stage=self.cleanup_stage
+    if self.mcp_changed or self.created or (self.revoke_tapped and not self.revocation_verified):self.safe=False
+    # Retain marker on uncertainty; normal Guide must not continue through it.
+    # The marker stays until transport and credential cleanup both finish.
   if close_session and self.client is not None:
    try:self.client.close()
-   except Exception:error="session_close_unconfirmed"
+   except Exception:error="session_close_unconfirmed";self.cleanup_failure_stage="cleanup_transport"
   if self.port is not None:
    try:self.disconnect_forward()
-   except Exception:error="forward_removal_unconfirmed"
-  if not self.safe:raise Blocked("credential_scene_not_cleared")
-  if error:raise Blocked(error)
+   except Exception:error="forward_removal_unconfirmed";self.cleanup_failure_stage="cleanup_transport"
+  if self.port is not None or error:
+   self.safe=False
+   self.marker.touch(exist_ok=True)
+   if not error: self.cleanup_failure_stage="cleanup_transport"
+  if not self.safe:raise Blocked(error or "credential_scene_not_cleared")
+  self.marker.unlink(missing_ok=True)
+  self.cleanup_stage="cleanup_complete"
