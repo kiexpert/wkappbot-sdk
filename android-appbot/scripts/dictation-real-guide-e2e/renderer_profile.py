@@ -1,9 +1,12 @@
 """Exact-source signed Guide profile and advisory quality observations (QA only)."""
 import json,re,pathlib
+from utterance_observation import observe as observe_utterance
 LEGACY="legacy-v10"
 RENDERER="renderer-34fadf2a"
 DENSITY="density-da34c4316"
-MODERN_PROFILES=(RENDERER,DENSITY)
+VAD="vad-dfe3d9e1"
+DENSITY_PROFILES=(DENSITY,VAD)
+MODERN_PROFILES=(RENDERER,DENSITY,VAD)
 PACKAGE="kr.kivilab.appbot"
 SIGNER="25ba015503b7de8e55a018d0756923afbf17a851aa0d461825ddb75926519f02"
 # Only exact known signed artifacts; no version threshold or observed-label fallback.
@@ -22,6 +25,10 @@ RENDERER_IDENTITIES=frozenset({
 DENSITY_IDENTITIES=frozenset({
  ("da34c4316f94eda9cfa4b207e59887f11cfe439f",1503,"5691b5563e04d56ef536784efca88aea64f62d947cb6231c74a8900c3e7d995c"),
 })
+# Exact official r1510, signed artifact17923380644/run51975110890; audited VAD wrapper source.
+VAD_IDENTITIES=frozenset({
+ ("dfe3d9e1a2722b2c5f995234d9929419ca005c12",1510,"9443d8cdfc346735b6d912ee1e80ac8691d1b03fdf704103dc1309895066d056"),
+})
 def select_profile(proof,expected_apk=None):
  if proof.get("source_repository")!="kiexpert/wkappbot-sdk" or proof.get("expected_signer_sha256")!=SIGNER:
   raise RuntimeError("Wrong signed candidate repository/signer")
@@ -30,6 +37,7 @@ def select_profile(proof,expected_apk=None):
  if key in LEGACY_IDENTITIES:return LEGACY
  if key in RENDERER_IDENTITIES:return RENDERER
  if key in DENSITY_IDENTITIES:return DENSITY
+ if key in VAD_IDENTITIES:return VAD
  raise RuntimeError("Unsupported exact signed Guide profile; audit source and artifact first")
 def from_evidence(parent,expected_apk=None):
  return select_profile(json.loads((pathlib.Path(parent)/"signed-candidate-provenance.json").read_text()),expected_apk)
@@ -48,7 +56,7 @@ def card_nodes(nodes):
      "고급 설정 접기" in phrases(nodes)):return []
  return descendants(cards[0])
 def queue_state(nodes,profile=RENDERER):
- if profile==DENSITY:
+ if profile in DENSITY_PROFILES:
   parts=density_parts(nodes)
   return {"정상":NORMAL,"처리 중":BEHIND,"입력 누락":LOST}.get(parts[-1]) if parts else None
  return single_label(card_nodes(nodes),"dictation_guide_queue_state")
@@ -76,13 +84,16 @@ def density_parts(nodes):
 def renderer_ready(nodes,profile=RENDERER):
  card=card_nodes(nodes)
  if not card:return False
- if profile==DENSITY:
+ if profile in DENSITY_PROFILES:
   parts=density_parts(nodes)
   if not parts or parts[0]!="마이크 활성" or parts[1] not in DENSITY_ROUTES:return False
  elif single_label(card,"dictation_guide_current_state")!="마이크 활성 · 모델 준비됨":return False
  stop=tagged(card,"dictation_stop_capture")
  if len(stop)!=1 or stop[0].get("enabled")!="true" or single_label(card,"dictation_stop_capture")!="받아쓰기 중지":return False
  if tagged(card,"dictation_cancel_preparation") or any(x in phrases(card) for x in ("자동 받아쓰기 켜기","받아쓰기 다시 시작","받아쓰기 중지 중")):return False
+ # r1510 genuine idle settle can collapse the waiting slot while the actual
+ # current ACTIVE header, route and enabled Stop remain authoritative.
+ if profile==VAD:return observe_utterance(card)["kind"]!="ambiguous" and queue_state(nodes,profile) in (NORMAL,BEHIND)
  return bool(tagged(card,"local_dictation_live_progress") or tagged(card,"local_dictation_live_preview")) and queue_state(nodes,profile) in (NORMAL,BEHIND)
 # Exact labels from DictationStereoTrial.kt at audited renderer source. These indicate
 # route state only: not stereo ASR or source location. Terminal denial/open-failure excluded.
@@ -97,13 +108,15 @@ FALLBACKS=(
  "내장 마이크 경로 요청 거부","요청한 마이크와 실제 경로 불일치")
 ROUTES={"현재 입력: 모노","현재 입력: DIRECT 스테레오 캡처 확인 · 인식은 채널 0"}|{"현재 입력: "+v+" · 모노 복귀" for v in FALLBACKS}
 def renderer_route(nodes,profile=RENDERER):
- if profile==DENSITY:
+ if profile in DENSITY_PROFILES:
   parts=density_parts(nodes)
   return "Guide 입력: "+parts[1] if parts and parts[0]=="마이크 활성" and parts[1] in DENSITY_ROUTES else None
  v=single_label(card_nodes(nodes),"dictation_capture_route_status")
  return v if v in ROUTES else None
 def quiet_ready(nodes,profile=RENDERER):
  card=card_nodes(nodes)
+ if profile==VAD:return bool(renderer_ready(nodes,profile) and renderer_route(nodes,profile) and
+    queue_state(nodes,profile)==NORMAL and observe_utterance(card)["kind"] in ("quiet","waiting"))
  progress=tagged(card,"local_dictation_live_progress")
  return bool(renderer_ready(nodes,profile) and renderer_route(nodes,profile) and queue_state(nodes,profile)==NORMAL and
    len(progress)==1 and single_label(descendants(progress[0]),"dictation_live_horizontal_body")=="(대기 중)…" and
@@ -118,8 +131,13 @@ def quality_sample(nodes,now,profile=RENDERER):
   body=single_label(descendants(row),"dictation_live_horizontal_body")
   if body:bodies.append(body)
  idle=bool(progress) and all(single_label(descendants(x),"dictation_live_horizontal_body")=="(대기 중)…" for x in progress) and not previews
- return {"ns":now,"idle":idle,"nonidle":bool(progress or previews) and not idle,
+ result={"ns":now,"idle":idle,"nonidle":bool(progress or previews) and not idle,
          "preview_bodies":bodies,"queue":queue_state(nodes,profile),"route":renderer_route(nodes,profile)}
+ if profile==VAD:
+  result["utterance"]=observe_utterance(card)
+  result["idle"]=result["utterance"]["kind"] in ("quiet","waiting")
+  result["nonidle"]=result["utterance"]["kind"] in ("neutral","progress","preview")
+ return result
 def expected_word(body,wanted):
  # Remove opaque base64/hex after the explicit acoustic marker, and parenthetical
  # stage text. Latin expected words need word boundaries; Korean permits particles.
