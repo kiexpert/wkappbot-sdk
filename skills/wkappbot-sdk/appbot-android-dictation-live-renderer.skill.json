@@ -9,6 +9,7 @@
     "ROW CONTRACT: a keyed session-local source/utterance row, stable speaker prefix and one horizontally scrolling active line; update authentic word/segment text and unresolved acoustic shorthand without layout jitter. Unknown stays unknown and anonymous/noise gray. No fabricated person, direction or enrollment. Use actual source association to move provisional text; no text migration by string similarity alone.",
     "STATUS CONTRACT: stable line when no text, truthful waiting/producing/scoring/separating/review/queue status only when actual stage exists. Coalesce duplicate advisory status by count, never dialogue; keep status scroll behavior compact and no repeated blocking popup. Display actual active/queued clocks; no simulated progress, fake LLM or fake speaker lanes. Preserve visible permission indicators and accessible Stop.",
     "EVENT HANDOFF: independent rows only from verified source events, revision/route/utterance keys; reject stale/deduplicate without stealing another row. Latest provisional preview can change; only real endpoint finalizes; Stop/cancel/route change retires. Main/UI thread render and immutable snapshot only, all ASR/DB/review work off main; bounded workers and measured pressure/loss.",
+    "CURRENT SOURCE CHECKPOINT (r1546 source39af0c13, OwnerOfflineDictation.kt:26–51,148–180, BoundedOfflineUtterance.kt:109–141, LiveWordStream.kt:64–76): actual VAD session-local utterance ordinal is same row for progress and optional words. Single route; channel-balance center/left/right presentation is not independent actual speakers; default fallback may produce only acoustic progress. Actual signed emulator run52062448536 observed two ordinals and three distinct acoustic revisions each, no lexical preview/lane words, final lag51–66s after stream end; optional model absent. Do not treat UI fixture, source or debug preview as signed real stream proof.",
     "QA: actual accessibility tree and screenshots on relevant device widths and both UI modes, layout stability, fixed prefix, line count/scroll/caret, unknown transitions, multiple overlapping true producer rows, no raw duplication and no false archive/IME. Distinguish synthetic row contract fixture from live actual decoder, and from signed real Guide camera-free audio path. Do not report simultaneous lexical rendering from fabricated fixture IDs.",
     "NEXT: use actual producer word revisions where supplied; when absent show truthful acoustic progress, not hallucinated words. Validate 3 concurrent real sourced events separately from screenshot fixture; preserve original audio-backed archive semantics.",
     "SOURCE ANCHORS (audited public main 5abfd369): android-appbot/DICTATION-LIVE-PROGRESS-QA.md; android-appbot/app/src/main/java/**/DictationLiveRows.kt (one source match in audited Git tree); android-appbot/app/src/main/java/**/DictationStatusTimeline.kt (one source match in audited Git tree); experiments/whisper-domain/dictation-ui-contracts/DICTATION-SOURCE-PSEUDONYMS.md. Pending experiment sources must be pinned when reviewed; this skill does not imply they are merged.",
@@ -59,6 +60,6 @@
   "regression_script": null,
   "author": "dot",
   "created": "2026-12-26T08:47:52.039870Z",
-  "updated": "2026-12-26T08:47:52.039870Z",
-  "version": "1.0"
+  "updated": "2026-12-27T06:00:00Z",
+  "version": "1.1"
 }
