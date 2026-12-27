@@ -65,6 +65,7 @@ internal class OwnerOfflineDictation private constructor() {
     fun requestStop() {
         stopping.set(true)
         activeCapture.get()?.revoke() // nonblocking result admission cutoff before native cancellation
+        DictationLiveStats.current.stop()
         activeGraph.get()?.requestStop()
         presentation.stop()
         activeReview.getAndSet(null)?.close()
@@ -163,7 +164,8 @@ internal class OwnerOfflineDictation private constructor() {
                                     canAttempt = { permitted() && graph.canPreviewNow() },
                                 ),
                                 // Word-by-word row while the model is present; the Whisper preview above stays the fallback.
-                                liveStream = StreamingLiveWords { DictationStreamEngine.current().takeIf { permitted() } }), canary,
+                                liveStream = CountedLiveWordStream(StreamingLiveWords { DictationStreamEngine.current().takeIf { permitted() } },
+                                    DictationLiveStats.current)), canary,
                             asynchronousCapture = true,
                             onBacklog = { DictationBacklog.level = it },
                             onCaptureEnded = { run.requestStop() },
@@ -172,13 +174,18 @@ internal class OwnerOfflineDictation private constructor() {
                         run.activeGraph.set(graph)
                         source = null
                         var notified = false
-                        while (permitted() && graph.advance() != OfflineDictationPipeline.Outcome.CLOSED) {
+                        DictationLiveStats.current.start()
+                        while (permitted()) {
+                            val outcome = graph.advance()
+                            if (outcome == OfflineDictationPipeline.Outcome.CLOSED) break
+                            DictationLiveStats.current.outcome(outcome)
                             // Same-route decoder result is attached only to an already
                             // observed VAD utterance. A reset/end cannot resurrect old preview.
                             run.presentation.advanced(
                                 graph.waitingRouteForPresentation().takeIf { permitted() },
                                 graph.currentLivePreview().takeIf { permitted() },
                             )
+                            DictationLiveStats.current.observe(run.presentation.current()?.view.takeIf { permitted() })
                             if (!notified && controller.state == DictationCaptureLifecycle.State.LISTENING) {
                                 onListening()
                                 notified = true

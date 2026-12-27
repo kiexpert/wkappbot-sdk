@@ -44,23 +44,29 @@ internal object DictationModelDownload {
         return DictationCanaryModels.stream.all { (model, _) -> root.resolve(model.sha256 + ".model").let { it.isFile && it.length() == model.size } }
     }
 
+    /** Bytes received so far while the live word model downloads, else null (read by dictation_status). */
+    @Volatile var streamingBytes: Long? = null
+        private set
+
     /** The live word model, only on the owner's tap. [progress] is 0..100 of all four files; loads the engine once verified. */
     suspend fun prepareStreaming(context: Context, progress: (Int) -> Unit): Boolean = withContext(Dispatchers.IO) {
         val check = { coroutineContext.ensureActive() }
         val root = context.noBackupFilesDir.toPath().resolve("offline-models")
         val total = DictationCanaryModels.stream.sumOf { it.first.size }
         var done = 0L
+        streamingBytes = 0L
         val ready = try {
             Files.createDirectories(root)
             DictationCanaryModels.stream.all { (model, source) ->
                 val ok = lock.withLock {
-                    ensure(root, model, source, check) { bytes -> progress(((done + bytes) * 100 / total).toInt()) }
+                    ensure(root, model, source, check) { bytes -> streamingBytes = done + bytes; progress(((done + bytes) * 100 / total).toInt()) }
                 }
-                if (ok) { done += model.size; progress((done * 100 / total).toInt()) }
+                if (ok) { done += model.size; streamingBytes = done; progress((done * 100 / total).toInt()) }
                 ok
             }
         } catch (_: IOException) { false }
         catch (_: SecurityException) { false }
+        finally { streamingBytes = null }
         if (ready) DictationStreamEngine.load(context.applicationContext)
         ready
     }
