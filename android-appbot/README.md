@@ -338,7 +338,9 @@ switch and in `/health`.
 | `global_action` | `back`, `home`, `recents`, `notifications`, `quick_settings`, `power_dialog`, `lock_screen` |
 | `browser_open` | Open an http(s) URL in the in-app browser (offscreen Chromium WebView, logins persist); returns status, title, `hasTextarea` |
 | `browser_eval` | Run JavaScript in the in-app browser page |
-| `browser_screenshot` | Base64 PNG of the in-app browser page |
+| `browser_snapshot` | Numbered refs for the page's links, buttons and fields (password, one-time code and card values hidden); `delta: true` returns only what changed |
+| `browser_act` | Act on a ref from `browser_snapshot`: `op` click, type, press, scroll, or expect (wait for text, text_gone or url) |
+| `browser_screenshot` | Base64 PNG of the in-app browser page; refused while a password, one-time code or card field is on it |
 | `browser_type` / `browser_click` | Type into / click the element matching a CSS selector |
 | `browser_need_human` | Bring the browser to the front so the owner can do a login, captcha or SMS-code step; tap Done to send it back offscreen |
 

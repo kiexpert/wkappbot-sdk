@@ -64,7 +64,7 @@ class McpServer : Service() {
 
         val TOOLS = listOf(
             "wkappbot_cli", "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action", "open_portal", "ime_type", "ime_key", AccessibilityImeStatus.NAME, DictationLiveReport.TOOL,
-            "browser_open", "browser_eval", "browser_screenshot", "browser_type", "browser_click", "browser_need_human"
+            "browser_open", "browser_eval", "browser_screenshot", "browser_snapshot", "browser_act", "browser_type", "browser_click", "browser_need_human"
         )
 
         @Volatile
