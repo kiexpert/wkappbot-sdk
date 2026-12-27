@@ -103,6 +103,32 @@ def verify(apk, source_dir):
         print("PASS: exact source gzip and materialized APK SQLite (49 labels/1352 refs), schema/integrity/FK verified")
 
 
+def self_test():
+    """No arguments: check the committed assets in an APK-shaped zip, then prove that a damaged copy is refused."""
+    source_dir = Path(__file__).resolve().parents[2] / "android-appbot/app/src/main" / PREFIX
+    files = {p.name: p.read_bytes() for p in source_dir.iterdir() if p.is_file()}
+    files[WORD_ASSET] = gzip.decompress(files.pop(WORD_SOURCE))
+    with tempfile.TemporaryDirectory() as d:
+        def pack(name, damaged=None):
+            path = Path(d) / name
+            with zipfile.ZipFile(path, "w") as z:
+                for asset, data in files.items():
+                    z.writestr(PREFIX + asset, data[:-1] + bytes([data[-1] ^ 1]) if asset == damaged else data)
+            return path
+
+        verify(pack("good.zip"), source_dir)
+        for asset in (OBS_ASSET, WORD_ASSET):
+            try:
+                verify(pack("bad.zip", asset), source_dir)
+            except AssertionError:
+                print(f"PASS: a damaged {asset} is refused")
+            else:
+                raise SystemExit(f"FAIL: a damaged {asset} was accepted")
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 1:
+        self_test()
+        sys.exit(0)
     assert len(sys.argv) == 3, "usage: verify_apk.py APK EXACT_SOURCE_ASSET_DIR"
     verify(Path(sys.argv[1]), Path(sys.argv[2]))
