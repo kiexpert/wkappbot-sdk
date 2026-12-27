@@ -2042,6 +2042,22 @@ UPDATE_REOPENED="$(mcp_tool apk_update_status '{}')"
 python3 -c 'import json,sys; a,b=map(json.loads,sys.argv[1:]); assert b["installPhase"]=="AWAITING_CONFIRMATION" and b["lastCheckAtEpochMs"]==a["lastCheckAtEpochMs"] and b["installedVersionCode"]==a["installedVersionCode"], (a,b)' "$UPDATE_BEFORE" "$UPDATE_REOPENED"
 echo "PASS: Settings reopened the existing system confirmation without a new update check or an unapproved install"
 
+# A release published while that confirmation is still open must become visible, and must leave the confirmation alone.
+fixture_version() { # fixture_version <code>: publish that code from the fixture server
+  python3 -c 'import json,os,sys; p=sys.argv[1]; d=json.load(open(p)); d["versionCode"]=int(sys.argv[2]); json.dump(d,open(p+".next","w")); os.replace(p+".next",p)' "$UPDATE_DIR/version.json" "$1"
+}
+fixture_version 1000000
+mcp_tool apk_update_check '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
+BESIDE=""
+for i in $(seq 1 20); do
+  STATE="$(mcp_tool apk_update_status '{}')"
+  if printf '%s' "$STATE" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["latestVersionCode"]==1000000 and d["installPhase"]=="AWAITING_CONFIRMATION" else 1)'; then BESIDE=1; break; fi
+  sleep 1
+done
+fixture_version 999999
+[ -n "$BESIDE" ] || { echo "FAIL: a newer release stayed invisible while the install confirmation was open: $STATE"; exit 1; }
+echo "PASS: a newer release is seen while the install confirmation is open, and the confirmation stays"
+
 # The already-staged APK and the owner's existing confirmation are unchanged.
 # Retire only the disposable HTTP fixture's artificial 999999 metadata BEFORE
 # confirming the real reinstall: AppReplacedReceiver may reopen a fresh Activity
