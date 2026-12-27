@@ -1,0 +1,24 @@
+# Linux measurement (no verdict): how long the final sentence decode takes beside busy threads, by thread count, priority and
+# the way its threads wait for each other. Public wav; logs hold numbers only.
+name: android-dictation-final-contend
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/final-contend-*"]
+    paths:
+      - "android-appbot/scripts/dictation-stream/contention/contend.*"
+      - ".github/workflows/android-dictation-final-contend.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  contend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y ninja-build
+      - run: bash android-appbot/scripts/dictation-stream/contention/contend.sh "$RUNNER_TEMP/contend"
+      - run: cat "$RUNNER_TEMP/contend/contend.log" >> "$GITHUB_STEP_SUMMARY"
