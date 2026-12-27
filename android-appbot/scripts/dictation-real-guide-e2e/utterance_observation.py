@@ -10,6 +10,8 @@ PROGRESS = "local_dictation_live_progress"
 PREVIEW = "local_dictation_live_preview"
 BODY = "dictation_live_horizontal_body"
 SPEAKER = "local_dictation_live_speaker_label"
+LANE_PREFIX = "dictation_live_lane_"
+LANES = ("left", "center", "right")
 RUNNING = r"(?:음향 수집 중|인식 중|음향 검토 중)"
 CODE = r"[A-Za-z0-9_-]+"
 PAIR = re.compile(r"(?<!\S)=(" + CODE + r")(?: \? =(" + CODE + r"))?(?!\S)")
@@ -82,7 +84,33 @@ def body_evidence(body, preview):
     return body if preview else "", [list(c) for c in codes]
 
 
-def observe(card):
+def lane_evidence(card, row):
+    """Actual tagged word layout only; lanes are not speaker identities."""
+    bodies = tagged(list(row.iter("node")), BODY)
+    lanes = [n for n in card if tag(n).startswith(LANE_PREFIX)]
+    if not lanes:
+        return None
+    if len(bodies) != 1 or tag(row) != PREVIEW:
+        return False
+    body = bodies[0]
+    if body.get("text", "").strip():
+        return False  # mixed flat/stream layout is not positive proof
+    parts = {}
+    for n in lanes:
+        if any(x is not n and tag(x).startswith(LANE_PREFIX) for x in n.iter("node")):
+            return False
+        name = tag(n)[len(LANE_PREFIX):]
+        if name not in LANES or name in parts or not any(x is n for x in body.iter("node")):
+            return False
+        raw = " ".join(x.get("text", "") for x in n.iter("node") if x.get("text")).strip()
+        text = " ".join(unicodedata.normalize("NFC", raw.removeprefix("… ")).split())
+        if not text or not any(c.isalnum() for c in text) or "=" in text or text.startswith(("(", "미확정 음향")):
+            return False
+        parts[name] = text
+    return {name: parts[name] for name in LANES if name in parts}
+
+
+def observe(card, allow_lanes=False):
     """Only one genuine ordinal ancestor with one corresponding actual child row."""
     ambiguous = {"kind": "ambiguous", "ordinal": None, "text": "", "codes": []}
     quiet = {"kind": "quiet", "ordinal": None, "text": "", "codes": []}
@@ -91,6 +119,8 @@ def observe(card):
     wrappers = [n for n in card if tag(n).startswith(PREFIX)]
     rows = tagged(card, PROGRESS) + tagged(card, PREVIEW)
     if not wrappers:
+        if allow_lanes and any(tag(n).startswith(LANE_PREFIX) for n in card):
+            return ambiguous
         if not rows:
             return quiet
         if len(rows) != 1 or tag(rows[0]) != PROGRESS:
@@ -114,6 +144,13 @@ def observe(card):
     if body is None:
         return ambiguous
     preview = tag(rows[0]) == PREVIEW
+    if allow_lanes:
+        lanes = lane_evidence(card, rows[0])
+        if lanes is False:
+            return ambiguous
+        if lanes:
+            return {"kind": "preview", "ordinal": int(suffix), "text": " ".join(lanes.values()),
+                    "codes": [], "lanes": lanes}
     recognized, codes = body_evidence(body, preview)
     return {"kind": "preview" if preview else "progress", "ordinal": int(suffix),
             "text": recognized, "codes": codes}
@@ -131,7 +168,7 @@ def added_archive_rows(before, after):
     return added
 
 
-def verdict(samples, start, end, final, wanted, expected_word, prior=None, require_next=False, silence=False, new_rows=()):
+def verdict(samples, start, end, final, wanted, expected_word, prior=None, require_next=False, silence=False, new_rows=(), require_lanes=False):
     """Monotonic observation bounds; never infer a missing VAD/preview/archive identity."""
     eligible = [s for s in samples if s["ns"] >= start and "utterance" in s]
     inside = [s for s in eligible if s["ns"] <= end]
@@ -192,6 +229,15 @@ def verdict(samples, start, end, final, wanted, expected_word, prior=None, requi
             "ordinal_retired_after_final": retired and not stale,
             "next_utterance_ordinal": next_ok,
             "nonduplicate_new_archive_rows": bool(new_rows) and len(set(new_rows)) == len(new_rows)})
+    if require_lanes and not silence:
+        lane_samples = [s for s in previews if s["utterance"].get("lanes")]
+        # Ignore mere side/centre relocation and spatial ordering as new lexical text.
+        lane_revisions = {tuple(sorted(" ".join(s["utterance"]["lanes"].values()).split()))
+                          for s in lane_samples}
+        criteria["streaming_lane_word_revisions"] = len(lane_revisions) >= 2
+        criteria["streaming_lane_expected_word"] = any(
+            expected_word(text, wanted) for s in lane_samples for text in s["utterance"]["lanes"].values())
+        criteria["streaming_lane_during_stream"] = any(s["ns"] <= end for s in lane_samples)
     delta = lambda t: None if t is None else (t - start) / 1e6
     return {"pass": all(criteria.values()), "criteria": criteria, "ordinals": ordinals,
         "first_ordinal": first, "prior_ordinal": prior, "canonical_code_revisions": len(codes),

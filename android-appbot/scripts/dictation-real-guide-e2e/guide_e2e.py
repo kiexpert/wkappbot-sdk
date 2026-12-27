@@ -2,7 +2,7 @@
 Permission onboarding must follow UI; never grant permissions or mutate app data directly.
 """
 import argparse,hashlib,json,pathlib,re,subprocess,time,unicodedata,uuid,xml.etree.ElementTree as ET
-from renderer_profile import LEGACY,RENDERER,VAD,MODERN_PROFILES,from_evidence,renderer_ready,renderer_route,quiet_ready,quality_sample,quality_verdict,queue_state,LOST,expected_word,single_label,card_nodes
+from renderer_profile import LEGACY,RENDERER,VAD,R1546,VAD_PROFILES,MODERN_PROFILES,from_evidence,renderer_ready,renderer_route,quiet_ready,quality_sample,quality_verdict,queue_state,LOST,expected_word,single_label,card_nodes
 from utterance_observation import verdict as utterance_verdict,added_archive_rows
 PACKAGE="kr.kivilab.appbot"
 def adb(serial,*args,binary=False,timeout=30):
@@ -232,7 +232,7 @@ def main(telemetry=None):
    if profile in MODERN_PROFILES:
     if not has_required_grants(adb(s,"shell","dumpsys","package",PACKAGE)):raise RuntimeError("OS grant revoked during speech")
     observation.append(quality_sample(nodes,now,profile))
-    if profile==VAD:
+    if profile in VAD_PROFILES:
      u=observation[-1]["utterance"]
      stem=case+"-vad-"+str(u["ordinal"])
      if u["kind"]=="progress" and u["codes"] and not (a.output/(stem+"-first.xml")).exists():
@@ -298,13 +298,13 @@ def main(telemetry=None):
      if len(rowtext(n))>len(before):break
      if time.monotonic()>=deadline:break
      time.sleep(.5)
-    if profile==VAD and info["final_row_observed_ns"] is not None:
+    if profile in VAD_PROFILES and info["final_row_observed_ns"] is not None:
      # Observe actual retirement after archive; no inferred identity from the final text.
      for _ in range(3):
       if observation[-1]["utterance"]["ordinal"] is None:break
       time.sleep(.5);n,raw=dump(s);sample(n,raw)
    save(a.output,case+"-end",raw,s)
-   new=added_archive_rows(before,rowtext(n)) if profile==VAD else [x for x in rowtext(n) if x not in before]
+   new=added_archive_rows(before,rowtext(n)) if profile in VAD_PROFILES else [x for x in rowtext(n) if x not in before]
    info["new_rows"]=new;info["rows"]=rowtext(n)
    obs=" ".join(re.sub(r"^(?:익명|화자[^:]*|잡음)\s*:\s*","",x).replace("ⓘ","") for x in new)
    info["observed"]=obs;info["score"]=cer(expected,obs) if expected else None
@@ -316,9 +316,9 @@ def main(telemetry=None):
    if profile in MODERN_PROFILES:
     info["quality_samples"]=observation
     info["advisory_quality"]=quality_verdict(observation,e["stream_start"]["monotonic_ns"],e["stream_end"]["monotonic_ns"],info["final_row_observed_ns"],wanted)
-   if profile==VAD:
+   if profile in VAD_PROFILES:
     v=utterance_verdict(observation,e["stream_start"]["monotonic_ns"],e["stream_end"]["monotonic_ns"],
-      info["final_row_observed_ns"],wanted,expected_word,prior_ordinal,case=="korean2",case=="silence",new)
+      info["final_row_observed_ns"],wanted,expected_word,prior_ordinal,case=="korean2",case=="silence",new,require_lanes=profile==R1546)
     info["vad_quality"]=v
     if (case=="silence" or required) and not v["pass"]:vad_failures.append(case+":"+",".join(k for k,passed in v["criteria"].items() if not passed))
     if v["ordinals"]:prior_ordinal=max(v["ordinals"])
@@ -363,7 +363,7 @@ def main(telemetry=None):
   scroll(s,False);time.sleep(.4);n,raw=dump(s)
  else:raise RuntimeError("Recognized Korean text missing in full real archive")
  results["records_rows"]=collected
- if profile==VAD:
+ if profile in VAD_PROFILES:
   # Ordinary Stop on the disposable signed app, after real archive navigation.
   tap(s,tagged(n,"dictation_records_back")[0])
   n,raw=wait(s,lambda n:renderer_ready(n,profile),30)
@@ -372,7 +372,8 @@ def main(telemetry=None):
    c=card_nodes(nodes);status=single_label(c,"dictation_guide_current_state") or ""
    return bool(c and status.startswith("마이크 비활성") and not tagged(c,"dictation_stop_capture") and
      not any(x.get("resource-id","").rsplit("/",1)[-1].startswith("dictation_live_utterance_") for x in c) and
-     not tagged(c,"local_dictation_live_progress") and not tagged(c,"local_dictation_live_preview"))
+     not tagged(c,"local_dictation_live_progress") and not tagged(c,"local_dictation_live_preview") and
+     (profile!=R1546 or not any(x.get("resource-id","").rsplit("/",1)[-1].startswith("dictation_live_lane_") for x in c)))
   n,raw=wait(s,stopped,30);save(a.output,"vad-stop",raw,s)
   results["vad_stop_observed"]=True;results["vad_failures"]=vad_failures
  # UI visible state only; actual decoding success not per-word accuracy or physical speaker separation.

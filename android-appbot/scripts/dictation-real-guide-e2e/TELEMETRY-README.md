@@ -126,3 +126,27 @@ The optional switch is marked as requiring restoration before dispatching its
 ordinary tap, so a post-dispatch timeout cannot silently discharge cleanup.
 The Advanced panel must also be freshly confirmed collapsed before marker
 clearance; an absent offscreen label is not evidence of collapse.
+
+### Exact r1546 additive numeric opt-in (review-only)
+Signed release source 39af0c138c15fdd79ab954791a0ca27d39cafc79, version1546;
+artifact17952458290/build52050472674/signed160940785531. APK SHA256
+fbc49edbf65ff0a0439e92e14ce9a2992f97f913fb3f417e7ffb99e92c1aa324,
+ZIP SHA256 96ef17a2af56f5f139757babb2239a1bf63822b0d0cf9abc2ff08b3244fd09f2.
+The separately reviewed R1546 lane-aware source profile must match exactly.
+Existing r1503 pin remains, historical r1510 is not numeric-enabled. The
+runner also rechecks full artifact proof and installed hash before token UI.
+Only explicit normal direct-main manual opt-in is eligible, still OFF by
+default; no workflow_call/PR/push or generic future version. Stop requires
+fresh current OFF state with no lingering ordinal/lane. All ordinary
+credential setup, bounded diagnostic, privacy marker, exact session,
+authenticated admission and cleanup gates remain. No owner phone or
+actual signed run yet; source tests are not acoustic evidence.
+
+The exact r1546 McpActionGate now returns a versioned mandatory-read refusal
+with a repeated first ID and budget200000. The numeric session uses only its
+own validated fixed read argv with that budget (skill reads only), verifies
+the exact response grammar and first ID, refuses changed list versions,
+repeated/uncredited IDs, malformed or arbitrary tool instructions, and
+observable truncation/over-budget. Same session transport and successful
+ordinary numeric status remain mandatory; the server credits only full
+unchanged pre/post-budget responses. No actual admission claim from host mocks.

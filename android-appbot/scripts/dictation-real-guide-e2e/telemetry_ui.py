@@ -4,7 +4,7 @@ or raw UI artifacts while a temporary credential may be visible.
 """
 import re,uuid,time,pathlib,subprocess
 from numeric_telemetry import Blocked,Session
-from renderer_profile import RENDERER,DENSITY,DENSITY_ROUTES,density_parts
+from renderer_profile import RENDERER,DENSITY,R1546,DENSITY_ROUTES,R1546_ROUTES,density_parts
 
 NAME_PREFIX="wkGuideNumericQA"
 PACKAGE="kr.kivilab.appbot"
@@ -171,7 +171,7 @@ class DisposableUI:
    self.stage="new_token_copy";self.find("token_copy_"+self.name,down=False)
    self.stage="named_secret";token=token_from_named_card(self.snapshot(),self.name)
    self.stage="forward";self._forward()
-   self.client=Session(self.port,token);del token
+   self.client=Session(self.port,token,modern=(self.profile==R1546));del token
    self.stage="return_guide";self.close_advanced()
    self.marker.unlink()
    self.stage="provision_complete"
@@ -185,9 +185,10 @@ class DisposableUI:
   if state is None:raise Blocked("stop_current_lifecycle_unverified")
   labels=" ".join(text(x) for x in nodes_of(state)).strip()
   def lifecycle(nodes,label):
-   if self.profile==DENSITY:
+   if self.profile in (DENSITY,R1546):
     parts=density_parts(nodes)
-    if parts and parts[0]=="마이크 활성" and parts[1] in DENSITY_ROUTES and parts[2] in ("정상","처리 중","입력 누락"):return "active"
+    valid_routes=R1546_ROUTES if self.profile==R1546 else DENSITY_ROUTES
+    if parts and parts[0]=="마이크 활성" and parts[1] in valid_routes and parts[2] in ("정상","처리 중","입력 누락"):return "active"
     if label in ("마이크 비활성","마이크 비활성 · 입력 누락"):return "off"
     return None
    return {"마이크 활성 · 모델 준비됨":"active","마이크 비활성":"off"}.get(label)
@@ -201,6 +202,8 @@ class DisposableUI:
    n=self.snapshot();state=unique(n,"dictation_guide_current_state")
    if state is not None and lifecycle(n," ".join(text(x) for x in nodes_of(state)).strip())=="off":
     if not tagged(n,"local_dictation_live_preview") and not tagged(n,"local_dictation_live_progress"):
+     if self.profile==R1546 and any(tag(x).startswith(("dictation_live_utterance_","dictation_live_lane_")) for x in n):
+      time.sleep(.5);continue
      return
    time.sleep(.5)
   raise Blocked("normal_stop_not_observed")

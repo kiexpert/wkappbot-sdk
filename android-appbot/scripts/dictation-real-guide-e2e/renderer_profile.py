@@ -5,8 +5,10 @@ LEGACY="legacy-v10"
 RENDERER="renderer-34fadf2a"
 DENSITY="density-da34c4316"
 VAD="vad-dfe3d9e1"
-DENSITY_PROFILES=(DENSITY,VAD)
-MODERN_PROFILES=(RENDERER,DENSITY,VAD)
+R1546="stream-39af0c13"
+VAD_PROFILES=(VAD,R1546)
+DENSITY_PROFILES=(DENSITY,VAD,R1546)
+MODERN_PROFILES=(RENDERER,DENSITY,VAD,R1546)
 PACKAGE="kr.kivilab.appbot"
 SIGNER="25ba015503b7de8e55a018d0756923afbf17a851aa0d461825ddb75926519f02"
 # Only exact known signed artifacts; no version threshold or observed-label fallback.
@@ -29,6 +31,10 @@ DENSITY_IDENTITIES=frozenset({
 VAD_IDENTITIES=frozenset({
  ("dfe3d9e1a2722b2c5f995234d9929419ca005c12",1510,"9443d8cdfc346735b6d912ee1e80ac8691d1b03fdf704103dc1309895066d056"),
 })
+# Exact published r1546, signed artifact17952458290/run52050472674.
+R1546_IDENTITIES=frozenset({
+ ("39af0c138c15fdd79ab954791a0ca27d39cafc79",1546,"fbc49edbf65ff0a0439e92e14ce9a2992f97f913fb3f417e7ffb99e92c1aa324"),
+})
 def select_profile(proof,expected_apk=None):
  if proof.get("source_repository")!="kiexpert/wkappbot-sdk" or proof.get("expected_signer_sha256")!=SIGNER:
   raise RuntimeError("Wrong signed candidate repository/signer")
@@ -38,6 +44,7 @@ def select_profile(proof,expected_apk=None):
  if key in RENDERER_IDENTITIES:return RENDERER
  if key in DENSITY_IDENTITIES:return DENSITY
  if key in VAD_IDENTITIES:return VAD
+ if key in R1546_IDENTITIES:return R1546
  raise RuntimeError("Unsupported exact signed Guide profile; audit source and artifact first")
 def from_evidence(parent,expected_apk=None):
  return select_profile(json.loads((pathlib.Path(parent)/"signed-candidate-provenance.json").read_text()),expected_apk)
@@ -70,6 +77,8 @@ DENSITY_ROUTES=frozenset(("모노","스테레오·인식0번","모노(확인 실
  "모노(경로 부적합)","모노(경로 불일치)","모노(형식 불일치)","모노(채널 미확인)","모노(입력 비활성)",
  "모노(경로 변경/오류)","모노(채널 복제)","모노(버퍼 오류)","모노(초기화 실패)","모노(시작 실패)",
  "모노(읽기 오류)","모노(마이크 거부)","모노(요청경로 불일치)"))
+# New TRYING_VOICE_RECOGNITION maps to the same non-ready compact label.
+R1546_ROUTES=DENSITY_ROUTES
 def density_parts(nodes):
  card=card_nodes(nodes)
  if not card:return None
@@ -93,7 +102,7 @@ def renderer_ready(nodes,profile=RENDERER):
  if tagged(card,"dictation_cancel_preparation") or any(x in phrases(card) for x in ("자동 받아쓰기 켜기","받아쓰기 다시 시작","받아쓰기 중지 중")):return False
  # r1510 genuine idle settle can collapse the waiting slot while the actual
  # current ACTIVE header, route and enabled Stop remain authoritative.
- if profile==VAD:return observe_utterance(card)["kind"]!="ambiguous" and queue_state(nodes,profile) in (NORMAL,BEHIND)
+ if profile in VAD_PROFILES:return observe_utterance(card,allow_lanes=profile==R1546)["kind"]!="ambiguous" and queue_state(nodes,profile) in (NORMAL,BEHIND)
  return bool(tagged(card,"local_dictation_live_progress") or tagged(card,"local_dictation_live_preview")) and queue_state(nodes,profile) in (NORMAL,BEHIND)
 # Exact labels from DictationStereoTrial.kt at audited renderer source. These indicate
 # route state only: not stereo ASR or source location. Terminal denial/open-failure excluded.
@@ -115,8 +124,8 @@ def renderer_route(nodes,profile=RENDERER):
  return v if v in ROUTES else None
 def quiet_ready(nodes,profile=RENDERER):
  card=card_nodes(nodes)
- if profile==VAD:return bool(renderer_ready(nodes,profile) and renderer_route(nodes,profile) and
-    queue_state(nodes,profile)==NORMAL and observe_utterance(card)["kind"] in ("quiet","waiting"))
+ if profile in VAD_PROFILES:return bool(renderer_ready(nodes,profile) and renderer_route(nodes,profile) and
+    queue_state(nodes,profile)==NORMAL and observe_utterance(card,allow_lanes=profile==R1546)["kind"] in ("quiet","waiting"))
  progress=tagged(card,"local_dictation_live_progress")
  return bool(renderer_ready(nodes,profile) and renderer_route(nodes,profile) and queue_state(nodes,profile)==NORMAL and
    len(progress)==1 and single_label(descendants(progress[0]),"dictation_live_horizontal_body")=="(대기 중)…" and
@@ -133,8 +142,11 @@ def quality_sample(nodes,now,profile=RENDERER):
  idle=bool(progress) and all(single_label(descendants(x),"dictation_live_horizontal_body")=="(대기 중)…" for x in progress) and not previews
  result={"ns":now,"idle":idle,"nonidle":bool(progress or previews) and not idle,
          "preview_bodies":bodies,"queue":queue_state(nodes,profile),"route":renderer_route(nodes,profile)}
- if profile==VAD:
-  result["utterance"]=observe_utterance(card)
+ if profile in VAD_PROFILES:
+  result["utterance"]=observe_utterance(card,allow_lanes=profile==R1546)
+  if profile==R1546:
+   u=result["utterance"]
+   result["preview_bodies"]=list(u["lanes"].values()) if u.get("lanes") else ([u["text"]] if u["kind"]=="preview" and u["text"] else [])
   result["idle"]=result["utterance"]["kind"] in ("quiet","waiting")
   result["nonidle"]=result["utterance"]["kind"] in ("neutral","progress","preview")
  return result
