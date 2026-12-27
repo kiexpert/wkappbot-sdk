@@ -1181,6 +1181,16 @@ jobs:
         working-directory: kih
         run: |
           node tools/wkjs/selftest.js
+      - name: Seat inbox selftest (node, fixed data, no network)
+        if: (!cancelled()) && env.LEG_OFF != '1'
+        shell: bash
+        working-directory: kih
+        run: |
+          t=tools/seat-inbox.selftest.js
+          [ -f "$t" ] || { echo "SKIP not in this head"; exit 0; }
+          rc=0; out=$(node "$t" 2>&1) || rc=$?
+          printf '%s\n' "$out" | grep -E '^(FAIL|RESULT)' || true
+          exit "$rc"
       - name: Remove pwsh from PATH (none leg)
         # Runs after a red selftest too, so one red row never hides the suites below.
         if: (!cancelled()) && (matrix.ps == 'none') && env.LEG_OFF != '1'
