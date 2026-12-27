@@ -1634,6 +1634,11 @@ jobs:
           echo "using the core main binary ($art from run $id)"
       - name: Eye pipe timing (3 runs daemon down, 3 runs daemon up)
         run: bash scripts/qa/eye-pipe-timing.sh "$BIN"
+      - name: Where the daemon stands when the check failed (macOS)
+        if: failure() && runner.os == 'macOS'
+        run: |
+          set +e
+          for p in $(pgrep -f 'wkappbot.*eye'); do ps -o pid,ppid,stat,etime,command -p "$p"; sample "$p" 2 -mayDie 2>/dev/null | sed -n '/Call graph/,/Total number/p' | cut -c1-180 | head -120; done
 
   # Owner 2026-11-07: a11y support per platform, measured before it is advertised. Downloads the published portable
   # binary for the runner (releases/latest, sha256-checked against SHA256SUMS) and runs the a11y discovery commands a
