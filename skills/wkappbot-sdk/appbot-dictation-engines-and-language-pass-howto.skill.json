@@ -1,0 +1,63 @@
+{
+  "id": "appbot-dictation-engines-and-language-pass-howto",
+  "app": "wkappbot-sdk",
+  "title": "AppBot dictation engines howto: exact bridge parameters, SenseVoice result fields, read-only status and journal checks",
+  "title_ko": null,
+  "desc": "T2 howto for appbot-dictation-engines-and-language-pass. Where the parameters live (dictation/bridge.cpp, dictation-stream/window.cpp, LiveWindowAsr.kt), how to read them from the repo or over MCP github_fetch_file, how to check dictation_status and how to verify the PR state of the dot/ and claude/ dictation branches.",
+  "steps": [
+    "WHISPER FINAL PARAMETERS: android-appbot/app/src/main/cpp/dictation/bridge.cpp, decode(): auto p=whisper_full_default_params(WHISPER_SAMPLING_GREEDY); p.n_threads=2; p.language=\"ko\"; p.translate=false; p.no_context=true; p.no_timestamps=true; p.greedy.best_of=1; p.abort_callback=DecodeBudget::abort; p.audio_ctx=min(1500, max(64, (n/320 + (preview?0:64) + 63)/64*64)). The lexical probability array is opt-in (kLexicalCapacity + 1 floats, first value exact count or -1).",
+    "WHISPER VERSION PIN: the build pins whisper.cpp v1.9.6 (android-appbot/DICTATION-LIVE-PROGRESS-QA.md records commit 96ec4d9823e9d0211944172da35f9f29134af990; android-appbot/scripts/dictation-native/README.md says Build the same pinned whisper.cpp v1.9.6). The canary model is ggml-small-q5_1.bin from whisper.cpp revision fb5ed9369c26eaf08392504d8446da431e0fffb9 (DictationCanaryModels.kt).",
+    "SENSEVOICE WINDOW PARAMETERS: android-appbot/app/src/main/cpp/dictation-stream/window.cpp, create(): SherpaOnnxOfflineRecognizerConfig with feat sample_rate 16000, feature_dim 80, sense_voice.model=<model>, sense_voice.language=\"ko\", sense_voice.use_itn=1, tokens=<tokens>, num_threads=<threads>, provider cpu, decoding_method greedy_search. decode(): clips over 480000 samples return null; result r->lang is compared to <|nospeech|> only; tokens whose text starts with <| are skipped; each output line is %.2f<TAB>token. r->event is not read anywhere in the file.",
+    "STREAMING ENGINE AND FALLBACK: DictationStreamEngine.kt loads lib wk_dictation_stream only when its libraries are packaged and the four pinned model files exist; otherwise callers keep the earlier Whisper preview. LiveWindowAsr.kt wraps a recognizer that reads whole clips: the utterance so far is decoded again on the worker executor, feed() only hands over the newest answer, and after each decode it rests as long as the decode took (at most 1 s). A quietest-level gate (levels / quietest) blocks reads in pure noise.",
+    "READ THE SOURCE WITHOUT A CHECKOUT: over AppBot MCP call github_fetch_file {\"repository_full_name\":\"kiexpert/wkappbot-sdk\",\"path\":\"android-appbot/app/src/main/cpp/dictation-stream/window.cpp\",\"ref\":\"main\"} (encoding utf-8 default; README.md returned 2026-12-28). With a local clone: git fetch origin main && git show origin/main:android-appbot/app/src/main/cpp/dictation/bridge.cpp | grep -n 'n_threads\\|best_of\\|language'.",
+    "PHONE STATUS: AppBot MCP dictation_status {} (read-only; never starts the microphone, returns no audio). 2026-12-28 07:44 KST: engine_available true, phase active, model_status active_verified, whisper_review_mode active, archive_status ready, latest_count 9, review_count 9, ime_count 0, native_variant dotprod, capture_queue pressure keeping_up and dropped_frames 0. Worker timing counters appear as plain_asr, lexical_asr, acoustic_hint, vad, archive, live_preview.",
+    "RESEARCH JOURNAL CHECK: read experiments/whisper-domain/RESEARCH_PLAN.md and RESEARCH_JOURNAL.md before any experiment. The journal is the only citable source for forced-ko vs auto numbers (entries for HiKE mixed 8, native-host-speech, early-lid-sector, second-prefix-sector); each entry carries its report SHA and states No automatic switch.",
+    "PR STATE CHECK: gh pr list -R kiexpert/wkappbot-sdk --state open --json number,title,headRefName,mergeable,mergeStateStatus,statusCheckRollup; gh pr view 1418 -R kiexpert/wkappbot-sdk --json state,mergeable,mergeStateStatus,statusCheckRollup --jq '{state,mergeable,mergeStateStatus,fails:[.statusCheckRollup[]|select((.conclusion // \"\")|test(\"FAILURE|ERROR|TIMED_OUT\"))|.name]}'. Over the phone the public PR search is wkappbot_cli {\"args\":[\"git\",\"pr\",\"search\",\"kiexpert/wkappbot-sdk\",\"per-track final foundation\",\"--state\",\"open\"]}."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-dictation-engines-and-language-pass-howto",
+      "expect": "source lines, parameters and read-only verification calls",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-dictation-engines-and-language-pass",
+      "expect": "owner separate fixed-language pass rule and the two dictation engines",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation",
+      "expect": "AppBot Android dictation acceptance rules",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "appbot",
+    "dictation",
+    "howto",
+    "3tier",
+    "whisper",
+    "sensevoice",
+    "sherpa-onnx",
+    "language-pass",
+    "dictation_status"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/cpp/dictation/bridge.cpp",
+    "android-appbot/app/src/main/cpp/dictation-stream/window.cpp",
+    "android-appbot/app/src/main/cpp/dictation-stream/bridge.cpp",
+    "android-appbot/app/src/main/java/**/ui/LiveWindowAsr.kt",
+    "android-appbot/app/src/main/java/**/ui/DictationStreamEngine.kt",
+    "android-appbot/app/src/main/java/**/ui/DictationWindowEngine.kt",
+    "experiments/whisper-domain/RESEARCH_PLAN.md",
+    "experiments/whisper-domain/RESEARCH_JOURNAL.md",
+    "android-appbot/DICTATION-LIVE-PROGRESS-QA.md",
+    "android-appbot/scripts/dictation-native/README.md"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-28",
+  "updated": "2026-12-28",
+  "version": "1.0"
+}

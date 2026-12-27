@@ -1,0 +1,64 @@
+{
+  "id": "appbot-dictation-engines-and-language-pass-ref",
+  "app": "wkappbot-sdk",
+  "title": "AppBot dictation engines ref: 2026-12-27/28 source evidence, measured numbers, dot/ and claude/ PR state",
+  "title_ko": null,
+  "desc": "T3 ref for appbot-dictation-engines-and-language-pass. Dated evidence: #1430 parameters live in dictation/bridge.cpp, SenseVoice window fields, owner 2026-12-26 rule, journal numbers for forced ko vs auto, and the 2026-12-28 PR state of the dot/ (4 open) and claude/ (merged) dictation tracks.",
+  "steps": [
+    "2026-12-26 owner design rule (recorded from the owner's instruction): Korean and English dictation keep separate threads and separate fixed-language passes; do not merge them into a single auto pass; do not put an LLM on the real-time path. The repository state matches the fixed-pass half: dictation/bridge.cpp pins p.language=\"ko\" and window.cpp pins sense_voice.language=\"ko\"; RESEARCH_JOURNAL.md closes each language-switch experiment with No automatic switch.",
+    "2026-12-27 UTC PR #1430 fix(android-appbot): slow sentence reads: two threads and one sample per re-read, merged 18:57:35Z, all 34 checks passing. Its source in dictation/bridge.cpp: p.n_threads=2 and p.greedy.best_of=1, with the comment that beside the live engine a one-second decode took 32 s with four threads and 1.7 s with two. No max_tokens is set (a loop cut there counts as finished).",
+    "2026-12-28 source read (main 953c60d): dictation/bridge.cpp lines 86-93 = WHISPER_SAMPLING_GREEDY, n_threads=2, language ko, translate false, no_context true, no_timestamps true, greedy.best_of=1; line 158 = the VAD context uses n_threads=1, use_gpu=false. dictation-stream/window.cpp line 29 sense_voice.language ko, line 31 use_itn 1, line 54 speech = !r->lang || strcmp(r->lang,\"<|nospeech|>\") != 0; no r->event reference exists in the file.",
+    "2026-12-28 PR state (gh pr view, kiexpert/wkappbot-sdk): dot/ open 4 - #1413 Expose bounded current-route stream recognition diagnostics (dot/stream-current-route-diagnostics-20261227, CONFLICTING/DIRTY, 2 failing checks: dictation_status while speech plays (x86_64, API 34) and Two voices, light and dark pictures of the live rows (x86_64, API 34)); #1415 Separate aligned Rank15 advisory recognition module (disabled) (dot/rank15-advisory-module-base, MERGEABLE/BLOCKED, 1 failing check: Two voices, light and dark pictures of the live rows (x86_64, API 34)); #1418 Add bounded per-track final recognition foundation (legacy default) (dot/per-track-final-foundation, MERGEABLE/BLOCKED, 0 failing checks of 34); #1420 Add eSpeak-only synthetic Rank15 observation archive (dot/rank15-espeak-observation-archive, MERGEABLE/BLOCKED, 2 failing checks: selftest_sidecar and script_selftest; overlaps the merged #1426).",
+    "2026-12-27 merged claude/ dictation PRs (UTC): #1416 fix(android): live words for quiet sound, no empty correcting rows (09:40:56Z); #1422 Android dictation: keep the speaker number on a finished sentence (13:13:13Z); #1426 Android: package the Rank15 observation archive (1420 with its checks fixed) (16:01:24Z); #1428 Live rows: closing marks, one row per sentence, no lost words (17:36:35Z); #1430 slow sentence reads (18:57:35Z); #1435 browser_snapshot and browser_act (20:05:18Z); #1437 name the sender on the local road (20:56:07Z). All green.",
+    "Measured numbers to cite (all host experiments, not phone acceptance): HiKE mixed 8 real utterances, 237 normalized MER units: forced-ko greedy/beam 312/198 errors (131.65/83.54%) vs auto 94/96 (39.66/40.51%); the whole gain is EN-dominant ordinal 545 (221/19 -> 3/19), Korean-dominant 4 identical. Native host path: English forced-ko caption disagreement 16/28, 28/28, 28/28 at 1.0/1.5/2.0x, host RTF 5.22/3.24/3.22, worst single JNI 37.711 s; Korean 1.0/1.5/2.0x CER 5/9/14 of 78 chars. Early LID classifier: median 0.876 s vs 6.493 s for 1500 frames (7.41x), 9 correct of 11 pure-language conditions, all short/silence/noise conditions abstained.",
+    "Reading a hint proposal safely (2026-12-28 analysis, not shipped): window.cpp already receives r->lang and r->event from SenseVoice but drops them (r->lang only for the nospeech check); bridge.cpp fixes p.language=\"ko\". Any reuse (language hint, BGM/laughter event gate, initial_prompt parameterization) stays opt-in behind the default ko path and requires host measurement before code.",
+    "SOURCE EVIDENCE: android-appbot/app/src/main/cpp/dictation/bridge.cpp; android-appbot/app/src/main/cpp/dictation-stream/window.cpp; android-appbot/app/src/main/java/**/ui/LiveWindowAsr.kt; DictationStreamEngine.kt; experiments/whisper-domain/RESEARCH_JOURNAL.md (HiKE mixed 8, native-host-speech, early-lid-sector, second-prefix-sector entries); android-appbot/DICTATION-LIVE-PROGRESS-QA.md (pinned whisper.cpp v1.9.6 commit); android-appbot/scripts/dictation-native/README.md.",
+    "RECURRENCE CHECKLIST: never merge Korean and English into one auto pass; never add an LLM to the real-time path; never change the default language or n_threads without host measurement and a journal entry; never cite host numbers as phone acceptance; never touch the canonical Rank15 bank for an experiment; check dictation_status after a change instead of assuming a merged PR is live."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-dictation-engines-and-language-pass-ref",
+      "expect": "dated evidence for dictation engines and language passes",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-dictation-engines-and-language-pass",
+      "expect": "owner separate fixed-language pass rule and the two dictation engines",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-dictation-engines-and-language-pass-howto",
+      "expect": "source lines, parameters and read-only verification calls",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "appbot",
+    "dictation",
+    "ref",
+    "3tier",
+    "whisper",
+    "sensevoice",
+    "dot-pr",
+    "language-pass",
+    "research-journal"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/cpp/dictation/bridge.cpp",
+    "android-appbot/app/src/main/cpp/dictation-stream/window.cpp",
+    "android-appbot/app/src/main/cpp/dictation-stream/bridge.cpp",
+    "android-appbot/app/src/main/java/**/ui/LiveWindowAsr.kt",
+    "android-appbot/app/src/main/java/**/ui/DictationStreamEngine.kt",
+    "android-appbot/app/src/main/java/**/ui/DictationWindowEngine.kt",
+    "experiments/whisper-domain/RESEARCH_PLAN.md",
+    "experiments/whisper-domain/RESEARCH_JOURNAL.md",
+    "android-appbot/DICTATION-LIVE-PROGRESS-QA.md",
+    "android-appbot/app/src/main/java/**/ui/DictationStatus.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-28",
+  "updated": "2026-12-28",
+  "version": "1.0"
+}

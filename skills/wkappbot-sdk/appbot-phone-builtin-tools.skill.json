@@ -1,0 +1,70 @@
+{
+  "id": "appbot-phone-builtin-tools",
+  "app": "wkappbot-sdk",
+  "title": "AppBot phone built-in tools: installed version first, GitHub reads vs enrollment writes, browser_snapshot refs, data-only CDP seam",
+  "title_ko": null,
+  "desc": "What the AppBot phone app actually exposes over MCP as measured on 2026-12-28 (build 7.14.657.1655, 150 tools): browser_snapshot and browser_act from #1435, 77 GitHub tools of which 39 are not_implemented placeholders, owner Git write verbs blocked at owner_approval_required, and the virtual CDP seam that reaches data:text/html pages only.",
+  "steps": [
+    "TRIGGER: you are about to promise or rely on an AppBot phone feature (Git, GitHub, browser, CDP) and have not checked the installed build. ACTION: call core_status and apk_update_status (2026-12-28: core and APK 7.14.657.1655, latest 1655, uptodate) and tools/list; a merged PR is live only when the installed build carries it (browser_snapshot and browser_act from #1435 are present and work in 7.14.657.1655, and the tool count rose from 148 to 150).",
+    "TRIGGER: an AppBot MCP GitHub tool answers {\"ok\":false,\"error\":\"not_implemented\",\"tool\":\"...\"}. ACTION: that tool is a declared placeholder in this build (39 of the 77 github_* tools, e.g. github_list_repositories, github_get_profile, github_get_user_login, github_list_installations, github_search). Do not retry it; use an implemented tool (github_fetch_issue, github_fetch_pr, github_fetch_pr_patch, github_fetch_file, github_fetch_commit, github_get_repo, github_search_issues, github_list_pr_changed_filenames, github_list_recent_issues, github_fetch_pr_comments and others) or the gh CLI.",
+    "TRIGGER: an AppBot GitHub read works while a GitHub write (github_create_issue, github_create_pull_request) is refused. ACTION: reads try the anonymous public GitHub API first and only fall back to the paired owner enrollment; writes need the paired MCP session plus the owner's GitHub sign-in for the exact repository on the phone's second tab (GitHubAccess.kt, GitHubReadRouter.kt). A refusal with github_no_matching_current_enrollment means that repository is not enrolled: do not loop it; hand the write to the gh CLI and verify the result with github_fetch_issue or github_fetch_pr.",
+    "TRIGGER: you plan an owner Git write on the phone (wkappbot_cli git branch-create, file-write, file-edit, commit, push). ACTION: run wkappbot_cli [\"git\",\"login\"] first. The answer {\"ok\":false,\"state\":\"owner_approval_required\"} with a Korean error message asking the owner to sign in to GitHub on the second tab of the AppBot app (measured 2026-12-28) means the owner has not opted in; stop, report the state value and the message, and do not push. git pr search OWNER/REPO QUERY is public, needs no enrollment, and works.",
+    "TRIGGER: you are about to act on the AppBot in-app browser page. ACTION: call browser_snapshot first (returns numbered refs e1, e2 ... for visible links, buttons and fields only, not headings or paragraphs), then browser_act with that ref and op click, type, press, scroll or expect (kind text, text_gone or url, timeoutMs at most 10000). An unknown op answers {\"ok\":false,\"error\":\"unknown op: ...; use click, type, press, scroll or expect\"}. Use browser_eval only for reading values the snapshot does not carry.",
+    "TRIGGER: you clicked or typed with browser_act and immediately need the new page. ACTION: a delta snapshot taken at once can still return the old title and url with empty added, changed and removed lists (measured after a click on example.com). Wait for the navigation with browser_act expect kind url (or read location.href with browser_eval), then call browser_snapshot again (delta false for the new page's own refs).",
+    "TRIGGER: you need browser_screenshot or the page shows a password, one-time code or card field. ACTION: the app refuses a screenshot on such a page and names browser_need_human; do not try to work around it. When a login, captcha or SMS step is the owner's, call browser_need_human so the page comes to the foreground for the owner.",
+    "TRIGGER: you plan to use wkappbot_cli [\"cdp\", ...] on the phone. ACTION: the CDP seam is virtual only (ports 9221..9229 = WebView slots 1..9, no debugging socket, no network) and reaches data:text/html pages only. Slot 1 is the SDK tab and answers {\"ok\":false,\"error\":\"the cdp seam serves data:text/html pages only (slot 1 is not one)\"}. Open your own data page with cdp open <percent-encoded data:text/html URL> --tab 2..9, then cdp eval, click, type or screenshot --tab N, and cdp close --tab N when done.",
+    "TRIGGER: cdp open is refused with a message that the URL has a space or control character (Korean, ending with a %20 encoding hint). ACTION: percent-encode the HTML first (%3C, %3E, %20, %23) and pass it as one argument; the URL is never echoed back.",
+    "TRIGGER: an AppBot GitHub tool answers TOOLERROR invalid_arguments although the repository name looks right. ACTION: the argument schema is strict (additionalProperties false); send only the declared fields, for example github_list_recent_issues takes repository_full_name and top_k (not topn), and github_fetch_pr takes repo_full_name and pr_number."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-phone-builtin-tools",
+      "expect": "installed-version-first rules for AppBot phone Git, GitHub, browser and CDP tools",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-phone-builtin-tools-howto",
+      "expect": "exact MCP calls and measured answers for the phone built-in tools",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-phone-builtin-tools-ref",
+      "expect": "dated 2026-12-28 measurements and source evidence",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": "wkappbot_cli",
+  "tags": [
+    "appbot",
+    "android",
+    "mcp",
+    "github",
+    "browser_snapshot",
+    "browser_act",
+    "cdp",
+    "owner-git",
+    "owner_approval_required",
+    "not_implemented",
+    "inner-browser",
+    "앱봇",
+    "내장도구",
+    "브라우저",
+    "깃허브"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/BrowserTools.kt",
+    "android-appbot/app/src/main/java/**/appbot/BrowserController.kt",
+    "android-appbot/app/src/main/java/**/appbot/CdpAdapter.kt",
+    "android-appbot/app/src/main/java/**/appbot/GitHubPendingTools.kt",
+    "android-appbot/app/src/main/java/**/appbot/GitHubAccess.kt",
+    "android-appbot/app/src/main/java/**/appbot/GitHubReadRouter.kt",
+    "android-appbot/app/src/main/java/**/appbot/GitHubWriteTools.kt",
+    "android-appbot/app/src/main/java/**/appbot/OwnerGitCliDispatch.kt",
+    "android-appbot/app/src/main/java/**/appbot/HostCliVerbs.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-28",
+  "updated": "2026-12-28",
+  "version": "1.0"
+}
