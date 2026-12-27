@@ -54,7 +54,10 @@ internal class OfflineDictationPipeline(
             private val probe: ((ShortArray, Int) -> OfflineWhisperSession.LexicalProbe?)?,
             private val plain: (ShortArray, Int) -> Observation,
         ) : Observation {
-            fun decode(): Decoded? {
+            /** Set by the pipeline just before the hand-off: this decode's time limit, 0 = none. */
+            var limitMs: Int = 0
+            fun decode(): Decoded? = FinalDecodeLimit.within(limitMs) { decodeNow() }
+            private fun decodeNow(): Decoded? {
                 if (probe != null) return probe.invoke(pcm, pcm.size)?.let {
                     Decoded(Endpoint(it.reviewText, OfflineDictationResults.Evidence.CONFIRMED_REVIEW), it)
                 }
@@ -206,7 +209,10 @@ internal class OfflineDictationPipeline(
         utterance = null
         step = 0L
         onFinalWaiting(key, current, view)
-        queue.submit(DictationFinalQueue.Final(current, key, order, pending, view?.let { it.stable + it.tentative }),
+        val liveText = view?.let { it.stable + it.tentative }
+        // Live words on screen bound the decode in time; without them the decode is unlimited, so no speech is lost.
+        pending.limitMs = if (liveText.isNullOrBlank()) 0 else finalTimeLimitMs(pending.pcm.size)
+        queue.submit(DictationFinalQueue.Final(current, key, order, pending, liveText),
             { routeCurrent(current) }, ::applyFinal, ::archiveFromLive)
     }
 
@@ -227,7 +233,12 @@ internal class OfflineDictationPipeline(
 
     private fun applyFinal(final: DictationFinalQueue.Final, decoded: Decoded?) {
         val current = final.route
-        if (decoded == null || !routeCurrent(current)) { finished(final); return }
+        if (!routeCurrent(current)) { finished(final); return }
+        // No text from the decode (time limit reached, or nothing heard): live words on screen still become the entry.
+        if (decoded == null) {
+            if (final.liveText.isNullOrBlank()) finished(final) else archiveFromLive(final)
+            return
+        }
         // Words that were recognized and shown live are not thrown away for an empty final or a remark such as "(music)".
         if (!final.liveText.isNullOrBlank() && decoded.endpoint.text.let { it.isBlank() || isBracketRemarkOnly(it) }) {
             archiveFromLive(final)
@@ -345,4 +356,18 @@ private val BRACKET_REMARK = Regex("""\([^()]*\)|\[[^\[\]]*\]""")
 internal fun isBracketRemarkOnly(text: String): Boolean {
     if (text.isBlank()) return false
     return BRACKET_REMARK.containsMatchIn(text) && BRACKET_REMARK.replace(text, "").isBlank()
+}
+
+/** Time limit of a final decode in ms: 5 s, or 1.5 times its audio at 16 samples per ms, whichever is longer. */
+internal fun finalTimeLimitMs(samples: Int): Int = maxOf(5_000L, samples * 3L / 32).toInt()
+
+/** Time limit of the final decode running on the final thread; the native decode reads it per call. 0 = none. */
+internal object FinalDecodeLimit {
+    private val current = ThreadLocal.withInitial { 0 }
+    fun ms(): Int = current.get()
+    fun <T> within(ms: Int, block: () -> T): T {
+        val previous = current.get()
+        current.set(ms)
+        try { return block() } finally { current.set(previous) }
+    }
 }
