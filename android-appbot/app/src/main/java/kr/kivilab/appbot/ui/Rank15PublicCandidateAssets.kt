@@ -6,10 +6,14 @@ import kotlinx.coroutines.withContext
 
 /** Optional offline review bank. Deliberately not connected to the live capture path. */
 internal object Rank15PublicCandidateAssets {
-    suspend fun load(context: Context): Rank15PublicCandidateBundle? = withContext(Dispatchers.IO) {
+    suspend fun load(context: Context, approvedDataOverlay: Boolean = false): Rank15PublicCandidateBundle? = withContext(Dispatchers.IO) {
+        if (approvedDataOverlay) return@withContext AndroidRecognizerData.loadRankReview(context, explicitReviewApproved = true)
         try {
             Rank15PublicCandidateBundle.load(context.assets.open(Rank15PublicCandidateBundle.ASSET_PATH))
-        } catch (_: java.io.IOException) { null }
+        } catch (interrupted: java.nio.channels.ClosedByInterruptException) { throw interrupted }
+        catch (interrupted: java.nio.channels.FileLockInterruptionException) { throw interrupted }
+        catch (interrupted: java.io.InterruptedIOException) { throw interrupted }
+        catch (_: java.io.IOException) { null } catch (_: SecurityException) { null }
     }
 
     suspend fun reviewAlignedSequence(
