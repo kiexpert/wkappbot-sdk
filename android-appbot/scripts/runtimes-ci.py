@@ -342,6 +342,10 @@ def main():
     out = run("python3", "-c", "import json, ssl, hashlib, zlib, lzma, bz2, decimal, os\n"
               "c = ssl.create_default_context()\nprint(len(c.get_ca_certs()) >= 0, os.getcwd())")
     check(out["ok"] and out["workDir"] in out["stdout"], "python3 stdlib extension modules load; same work folder", out)
+    out = run("python3", "-c", "import ssl; print(len(ssl.create_default_context().get_ca_certs()) > 50)")
+    check(out["stdout"].strip() == "True", "python3 trusts the phone's system certificates", out)
+    out = run("node", "-e", "console.log(require('tls').getCACertificates('default').length > 50)")
+    check(out["stdout"].strip() == "true", "node trusts the phone's system certificates", out)
     limits(run)
     rules(run)
     out = run("node", "-e", "const fs=require('fs'); fs.writeFileSync('rt-proof.txt','ok'); "
