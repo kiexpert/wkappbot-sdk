@@ -105,6 +105,13 @@ internal class OfflineDictationPipeline(
 
     fun captureLiveProgress(): DictationLiveProgress? = asyncPump?.captureLiveProgress()
 
+    /** Worker only, from inside the recognizer's end of utterance: show the last live words before the final decode blocks. */
+    fun publishTail(partial: Observation.Partial) {
+        val current = route?.takeIf(::routeCurrent) ?: return
+        val key = currentUtterance(current) ?: return
+        results.partial(key, step++, partial.text, audioBacked = true, words = partial.words)
+    }
+
     private fun consume(current: OfflineDictationResults.Route, frame: ShortArray, length: Int) {
         if (!routeCurrent(current)) return
         if (route !== current) {

@@ -13,6 +13,8 @@ internal class BoundedOfflineUtterance(
     private val onProgress: ((DictationLiveProgress?) -> Unit)? = null,
     private val livePreview: LiveWordPreviewCadence? = null,
     private val liveStream: LiveWordStream? = null,
+    /** Words that became readable only when the utterance ended; called before the slow final decode. */
+    private val onLiveTail: ((OfflineDictationPipeline.Observation.Partial) -> Unit)? = null,
 ) : OfflineDictationPipeline.Recognizer {
     constructor(detector: Detector, decode: (ShortArray, Int) -> OfflineDictationPipeline.Observation) :
         this(detector, decode, null)
@@ -144,6 +146,10 @@ internal class BoundedOfflineUtterance(
             if (speech < MIN_SPEECH) return OfflineDictationPipeline.Observation.Discard
             val retained = (frames - (quiet - TAIL).coerceAtLeast(0)) * FRAME
             utterance.fill(0, retained, frames * FRAME)
+            if (streaming) {
+                val tail = liveStream?.finish()
+                (tail ?: words)?.let { onLiveTail?.invoke(it) }
+            }
             publishProgress(DictationLiveProgress.decoding(retained, shorthand?.snapshot().orEmpty(),
                 shorthand?.boundaries().orEmpty(), wordBeat?.estimatedSyllableFrames))
             if (probe != null && onProbe != null) {
