@@ -19,7 +19,7 @@ object AppLaunchTools {
 
     val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
         Triple("app_list", "List launchable apps (label, package)", JSONObject()),
-        Triple("app_launch", "Launch an external app by exact package name or unique visible label; AppBot itself stays in the background", JSONObject()
+        Triple("app_launch", "Launch an external app by exact package name or unique visible label; AppBot itself stays in the background. With displayId, opening on that second display moves keyboard focus to it", JSONObject()
             .put("packageName", str("Exact package name, e.g. com.android.settings"))
             .put("label", str("Visible app label to match when packageName is not given"))
             .put("displayId", JSONObject().put("type", "integer").put("description",
