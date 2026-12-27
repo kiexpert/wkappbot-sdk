@@ -305,7 +305,8 @@ internal fun PrivateDictationTimeline(
         val orientationDescription = if (orientationEnabled) stringResource(orientationLabel) else null
         val compactModifier = modifier.dictationOrientationBackdrop(orientation, orientationEnabled, visualColor)
             .dictationAcousticBackdrop(visual, visualColor)
-        DictationCompactFeed(liveRows, if (orientationDescription != null) compactModifier.semantics {
+        // Newest first, like the saved sentences below it.
+        DictationCompactFeed(liveRows.asReversed(), if (orientationDescription != null) compactModifier.semantics {
             stateDescription = orientationDescription
         } else compactModifier, before = header, renderLive = renderLive) {
             noiseSummary?.let { renderNoiseSummary(it) }
@@ -320,7 +321,7 @@ internal fun PrivateDictationTimeline(
             pageControls()
             LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("local_dictation_timeline")) {
                 item(key = "header") { header() }
-                items(liveRows, key = { it.key }) { renderLive(it) }
+                items(liveRows.asReversed(), key = { it.key }) { renderLive(it) }
                 noiseSummary?.let { summary -> item(key = "noiseSummary") { renderNoiseSummary(summary) } }
                 if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
                 items(shownRows, key = { it.id }) { renderRow(it) }

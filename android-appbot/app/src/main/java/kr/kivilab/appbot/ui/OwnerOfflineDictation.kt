@@ -47,8 +47,7 @@ internal class OwnerOfflineDictation private constructor() {
             if (observed != null && !observed.route.isAuthorized()) return null
             val held = presentation.held()
             val utterances = held.filter { it.first.isAuthorized() }.map { it.second } + listOfNotNull(observed?.row())
-            // Without the speaker model nobody can be told apart: keep one row per utterance.
-            val rows = if (SpeakerEmbeddingEngine.ready) LiveSpeakerRows.merge(utterances, speakers::of) else utterances
+            val rows = if (SpeakerEmbeddingEngine.ready) LiveSpeakerRows.named(utterances, speakers::of) else utterances
             val progress = observed?.progress
             val graph = activeGraph.get()
             val capture = graph?.captureLiveProgress()

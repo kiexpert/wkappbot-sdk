@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collect
 
-/** Shared horizontal tail follow for current and archived speaker lines.
+/** Shared tail follow for current and archived speaker lines, and for the strip of live rows.
  * A gesture or accessibility scroll away from the suffix keeps the reading
  * anchor. The user regains automatic follow by scrolling back to the suffix. */
 @Composable

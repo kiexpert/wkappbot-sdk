@@ -53,7 +53,7 @@ internal class SingleRouteLivePresentation<R : Any> {
             else -> shown!!
         }
         waiting[key] = route to DictationLiveRows.Row(null, waitingView, null, DictationLiveRows.SourceState.ACTIVE,
-            utteranceOrdinal = ordinal)
+            utteranceOrdinal = ordinal, finished = true)
         waitingRows = waiting.values.toList()
     }
 

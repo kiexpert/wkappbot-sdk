@@ -234,6 +234,11 @@ def saved_labels(shown):
             for m in [re.match(r"(화자 \d+|익명) : ", t)] if m]
 
 
+def sound_codes(shown):
+    """How many rows end with a sound code, alone or after the state word: only the row being spoken may."""
+    return sum(bool(re.search(r"[( ]=[A-Za-z0-9+/_-]+\)$", t)) for _, t, _ in shown)
+
+
 def seen_rows():
     """Speaker labels on screen now (fixed words only) and whether a sound code is shown."""
     try:
@@ -241,7 +246,7 @@ def seen_rows():
     except (ET.ParseError, subprocess.CalledProcessError, ValueError):
         return None
     return {"saved": saved_labels(shown), "labels": [t.strip(" :=") for tag, t, _ in shown if tag == "local_dictation_live_speaker_label"],
-            "sound_code": any(re.search(r"\(=[A-Za-z0-9+/_-]+\)$", t) for _, t, _ in shown)}
+            "sound_codes": sound_codes(shown)}
 
 
 def shoot(discovery, wavs, out, theme):
@@ -281,7 +286,7 @@ def two_voices(discovery, wavs, out, only):
         player = threading.Thread(target=play, daemon=True)
         player.start()
         taken = {"two": 0, "other": 0}  # each kind waits on its own, so an "other" picture never hides a "two" moment
-        speakers, most, finished, last, duplicated, codes, labelled = set(), 0, None, {"two": 0.0, "other": 0.0}, 0, 0, 0
+        speakers, most, finished, last, crowded, codes, labelled = set(), 0, None, {"two": 0.0, "other": 0.0}, 0, 0, 0
         while True:
             moment = reduce(mcp.status())
             words = speaker_words(moment)
@@ -299,9 +304,10 @@ def two_voices(discovery, wavs, out, only):
                 (out / f"{base}.json").write_text(json.dumps({"status_before_picture": moment, "screen_after_picture": rows,
                                                               "status_after": after}, indent=1), encoding="utf-8")
                 if rows:
-                    labelled += sum(t.startswith("화자 ") and t[3:].isdigit() for t in rows["labels"]) == 2 and kind == "two"
-                    duplicated += len(rows["labels"]) != len(set(rows["labels"]))
-                    codes += rows["sound_code"]
+                    # One row per sentence: a speaker who talks again has a second row, so count names, not rows.
+                    labelled += len({t for t in rows["labels"] if re.fullmatch(r"화자 \d+", t)}) == 2 and kind == "two"
+                    crowded += rows["sound_codes"] > 1
+                    codes += rows["sound_codes"] > 0
             if not player.is_alive():
                 finished = finished or time.time()
                 if time.time() - finished > 60:
@@ -315,11 +321,11 @@ def two_voices(discovery, wavs, out, only):
             bad.append(theme + ": the saved lines do not name both speakers")
         report.append(f"{theme}: pictures with two speakers speaking {taken['two']} (screen showed two numbered rows right after "
                       f"{labelled}), other {taken['other']}, speaker numbers {sorted(speakers)}, most at once {most}, "
-                      f"screens with a sound code {codes}, screens with a repeated row {duplicated}")
+                      f"screens with a sound code {codes}, screens with it on two rows {crowded}")
         if failed or not taken["two"] or not labelled:
             bad.append(theme + ": no picture of two speaker rows with one still speaking")
-        if duplicated or len(speakers) != 2:
-            bad.append(theme + ": not exactly one row per speaker")
+        if crowded or len(speakers) != 2:
+            bad.append(theme + ": not two speakers, or a finished row still drawn as spoken")
     poll.adb("shell", "cmd", "uimode", "night", "no")
     text = "\n".join(report + (["FAIL: " + b for b in bad] or ["PASS"])) + "\n"
     with (out / "report.txt").open("a", encoding="utf-8") as file:
@@ -345,6 +351,8 @@ def self_test():
               ("a saved line gives its speaker, a live label and a sentence do not",
                saved_labels([("", "화자 2 : ", 0), ("", "익명 : ", 0), ("local_dictation_live_speaker_label", "화자 1 : ", 0),
                              ("", "화자 확인 중 : ", 0), ("", "낱말", 0)]) == ["화자 2", "익명"]),
+              ("a sound code counts alone and after the state word, a finished row does not",
+               sound_codes([("", "낱말 (미확정 =AxQ)", 0), ("", "(=AQ)", 0), ("", "낱말 (미확정)", 0), ("", "a=b", 0)]) == 2),
               ("a written moment holds no words", "낱말" not in json.dumps(reduce({"dictation_active": True, "input_mode": "mono",
                "live_engine_loaded": True, "live_stream": {}, "text_access": "granted", "counters": {},
                "live_lines": [{"text": "낱말 둘", "chars": 4}]}), ensure_ascii=False)),

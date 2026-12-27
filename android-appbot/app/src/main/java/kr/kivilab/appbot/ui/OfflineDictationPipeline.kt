@@ -210,7 +210,8 @@ internal class OfflineDictationPipeline(
             { routeCurrent(current) }, ::applyFinal, ::archiveFromLive)
     }
 
-    /** The waiting audio reached its bound: keep the sentence as a review-only entry of its live words. */
+    /** The waiting audio reached its bound, or the final decode heard no words: keep the sentence as a review-only entry of
+     * its live words. */
     private fun archiveFromLive(final: DictationFinalQueue.Final) {
         try {
             val text = final.liveText ?: return
@@ -227,6 +228,11 @@ internal class OfflineDictationPipeline(
     private fun applyFinal(final: DictationFinalQueue.Final, decoded: Decoded?) {
         val current = final.route
         if (decoded == null || !routeCurrent(current)) { finished(final); return }
+        // Words that were recognized and shown live are not thrown away for an empty final or a remark such as "(music)".
+        if (!final.liveText.isNullOrBlank() && decoded.endpoint.text.let { it.isBlank() || isBracketRemarkOnly(it) }) {
+            archiveFromLive(final)
+            return
+        }
         onFinalText(final.key, decoded.endpoint.text)
         val probe = decoded.probe
         val identity = if (probe != null) results.retryIdentity(final.key) else null

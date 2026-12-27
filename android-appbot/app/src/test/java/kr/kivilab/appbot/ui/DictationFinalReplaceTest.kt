@@ -65,9 +65,9 @@ class DictationFinalReplaceTest {
         hold(p, "a", "가", "나")
         hold(p, "b", "다")
         p.finalized("a", "가 나 라")
-        val merged = LiveSpeakerRows.merge(rows(p)) { 1 }
-        assertEquals(1, merged.size)
-        assertEquals("가 나 라 다", merged[0].view.stable + merged[0].view.tentative)
+        val named = LiveSpeakerRows.named(rows(p)) { 1 }
+        assertTrue("a waiting sentence is finished", named.all { it.finished })
+        assertEquals("가 나 라 다", named.joinToString(" ") { it.view.stable + it.view.tentative })
     }
 
     @Test fun tenEndedSentencesWithoutWordsLeaveNoWaitingRow() {

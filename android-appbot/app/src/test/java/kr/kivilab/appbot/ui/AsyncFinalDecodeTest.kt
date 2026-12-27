@@ -36,7 +36,8 @@ class AsyncFinalDecodeTest {
         override fun reset() {}
     }
     private class Fixture(bound: Int = DictationFinalQueue.BOUND_SAMPLES, private val words: Boolean = true,
-        write: OfflineDictationResults.Write = OfflineDictationResults.Write.INSERTED) : AutoCloseable {
+        write: OfflineDictationResults.Write = OfflineDictationResults.Write.INSERTED,
+        private val heard: (Short) -> String = { "final$it" }) : AutoCloseable {
         val stats = DictationLiveStats().also { it.start() }
         val rows = mutableListOf<Pair<Long, String>>()
         val links = mutableListOf<Pair<Long, Long?>>()
@@ -59,7 +60,7 @@ class AsyncFinalDecodeTest {
                 pcm.add(audio)
                 val value = audio.take(count).first { it.toInt() != 0 }
                 if (decodes.incrementAndGet() == 1) check(release.await(30, TimeUnit.SECONDS))
-                OfflineDictationPipeline.Observation.Endpoint("final$value", OfflineDictationResults.Evidence.CONFIRMED_REVIEW)
+                OfflineDictationPipeline.Observation.Endpoint(heard(value), OfflineDictationResults.Evidence.CONFIRMED_REVIEW)
             }, null, liveStream = if (words) Live() else null, deferFinals = true,
                 onProgress = { presentation.progress(route(), it) }),
             asynchronousCapture = true, asyncFinals = true, onFinalWaiting = presentation::hold,
@@ -203,6 +204,17 @@ class AsyncFinalDecodeTest {
             assertEquals(2L, counted.finalsFromLive)
             assertEquals(0L, counted.droppedClips)
         }
+
+    @Test fun wordsShownLiveAreSavedWhenTheFinalHeardNone() {
+        for (words in listOf(true, false)) Fixture(words = words,
+            heard = { if (it.toInt() == 100) "(음악)" else if (it.toInt() == 200) " " else "final$it" }).use { f ->
+            f.release.countDown()
+            for (i in 1..3) f.sentence(i * 100)
+            f.advanceUntil { f.stats.snapshot().let { it.finals + it.finalsFromLive + it.droppedClips } == 3L }
+            assertEquals(if (words) listOf("live100", "live200", "final300") else listOf("final300"), f.rows.map { it.second })
+            assertEquals(if (words) 0L else 2L, f.stats.snapshot().droppedClips)
+        }
+    }
 
     @Test fun aRefusedWriteIsADroppedClip() = Fixture(write = OfflineDictationResults.Write.ALREADY_EXISTS).use { f ->
         f.sentence(100)

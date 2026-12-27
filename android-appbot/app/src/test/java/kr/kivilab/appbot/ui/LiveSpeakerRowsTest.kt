@@ -16,52 +16,51 @@ class LiveSpeakerRowsTest {
             progress, DictationLiveRows.SourceState.ACTIVE, utteranceOrdinal = utterance)
     private fun texts(rows: List<DictationLiveRows.Row>) = rows.map { it.speakerLabel to it.view.stable + it.view.tentative }
 
-    @Test fun eachSpeakerHasOneLineWithAllOfTheirWords() {
-        val speakers = mapOf(1L to 1, 2L to 2, 3L to 1, 4L to 2)
-        val rows = LiveSpeakerRows.merge(listOf(row(1, "가", "나"), row(2, "다"), row(3, "라", "마"), row(4, "바")), speakers::get)
-        assertEquals(listOf("화자 1" to "가 나 라 마", "화자 2" to "다 바"), texts(rows))
+    @Test fun aSpeakerWhoTalksAgainGetsANewRowAndTheFinishedOneIsUntouched() {
+        val speakers = mapOf(1L to 1, 2L to 2, 3L to 1)
+        val first = row(1, "가", "나").copy(finished = true)
+        val before = LiveSpeakerRows.named(listOf(first, row(2, "다")), speakers::get)
+        val rows = LiveSpeakerRows.named(listOf(first, row(2, "다").copy(finished = true), row(3, "라", "마")), speakers::get)
+        assertEquals(listOf("화자 1" to "가 나", "화자 2" to "다", "화자 1" to "라 마"), texts(rows))
+        assertEquals(before[0], rows[0])
+        assertEquals(3, rows.map { it.key }.distinct().size)
         assertTrue("one line, not one per input channel", rows.all { r -> r.view.words.all { it.lane == LiveWordLane.CENTER } })
         // the screen shows exactly these lines, by that name, without inventing another speaker
         val shown = DictationLiveRows.UnknownAliases().project(DictationLiveRows.Snapshot(rows, null, captureActive = true))
-        assertEquals(listOf("화자 1 : ", "화자 2 : "), shown.map { DictationChatPresentation.live(it).prefix })
+        assertEquals(listOf("화자 1 : ", "화자 2 : ", "화자 1 : "), shown.map { DictationChatPresentation.live(it).prefix })
     }
 
-    @Test fun aThousandWordsStayOnTheLine() {
-        val rows = LiveSpeakerRows.merge((1L..100L).map { u -> row(u, *Array(10) { "w$u-$it" }) }) { 1 }
-        assertEquals(1, rows.size)
-        assertEquals(1000, rows[0].view.words.size)
-        assertEquals("w100-9", rows[0].view.words.last().text)
-    }
-
-    @Test fun anUnknownVoiceWaitsOnTheLastLineThenItsWordsMoveWithoutACopy() {
+    @Test fun aRowStaysInPlaceWhenItsVoiceIsRecognized() {
         val spoken = listOf(row(1, "먼저"), row(2, "나중"))
-        assertEquals(listOf("화자 2" to "나중", "화자 확인 중" to "먼저"), texts(LiveSpeakerRows.merge(spoken) { if (it == 2L) 2 else null }))
-        val known = LiveSpeakerRows.merge(spoken) { if (it == 2L) 2 else 1 }
+        val unknown = LiveSpeakerRows.named(spoken) { if (it == 2L) 2 else null }
+        assertEquals(listOf("화자 확인 중" to "먼저", "화자 2" to "나중"), texts(unknown))
+        val known = LiveSpeakerRows.named(spoken) { if (it == 2L) 2 else 1 }
         assertEquals(listOf("화자 1" to "먼저", "화자 2" to "나중"), texts(known))
-        assertEquals(listOf("live:source:speaker-1", "live:source:speaker-2"), known.map { it.key })
+        assertEquals(unknown.map { it.key }, known.map { it.key })
     }
 
-    @Test fun onlyTheSpeakingLineEndsWithTheSoundCode() {
-        val waiting = DictationLiveRows.Row(null, LocalCaptionPreview.View("", "끝 ${SingleRouteLivePresentation.CORRECTING}",
-            listOf(LiveWord("끝", false, utterance = 1), LiveWord(SingleRouteLivePresentation.CORRECTING, false, utterance = 1))),
-            null, DictationLiveRows.SourceState.ACTIVE, utteranceOrdinal = 1)
+    @Test fun onlyTheRowBeingSpokenCarriesTheSoundCode() {
         val sound = DictationLiveProgress.collecting(5, "\u2581\u2582")
+        val noise = DictationLiveProgress.unclassified("\u2581")
+        val done = row(1, "끝").copy(finished = true)
         // speaker 1 talks again before the first sentence was saved, with no word yet
-        val again = LiveSpeakerRows.merge(listOf(waiting, row(2, "옆"), row(3, progress = sound))) { if (it == 2L) 2 else 1 }
-        assertNotNull(DictationChatPresentation.liveTail(again[0], null))
-        assertNull(DictationChatPresentation.liveTail(again[1], null))
-        assertEquals("끝 ${SingleRouteLivePresentation.CORRECTING}", texts(again)[0].second)
-        val done = LiveSpeakerRows.merge(listOf(waiting)) { 1 }
-        assertNull(DictationChatPresentation.liveTail(done[0], sound))
+        val rows = LiveSpeakerRows.named(listOf(done, row(2, progress = sound))) { 1 }
+        assertNull(DictationChatPresentation.liveTail(rows[0], noise))
+        assertNotNull(DictationChatPresentation.liveTail(rows[1], null))
+        assertEquals(2, DictationLiveRows.Snapshot(rows, null).presentationRows().size)
+        // a sound nobody owns is not drawn on a finished row either
+        val loose = DictationLiveRows.Row(null, LocalCaptionPreview.View("", ""), noise, DictationLiveRows.SourceState.ACTIVE)
+        assertNull(DictationLiveRows.Snapshot(listOf(rows[0], loose), null).unassignedTail())
+        assertNotNull(DictationLiveRows.Snapshot(listOf(rows[0].copy(finished = false), loose), null).unassignedTail())
     }
 
     @Test fun whisperTextWithoutWordsIsKeptAndTheStablePartIsAPrefix() {
         val text = DictationLiveRows.Row(null, LocalCaptionPreview.View("첫 ", "문장"), null,
             DictationLiveRows.SourceState.ACTIVE, utteranceOrdinal = 2)
-        val rows = LiveSpeakerRows.merge(listOf(row(1, "가", "나", stable = true), text)) { 1 }
-        assertEquals("가 나", rows[0].view.stable)
-        assertEquals(" 첫 문장", rows[0].view.tentative)
-        assertEquals(emptyList<DictationLiveRows.Row>(), LiveSpeakerRows.merge(emptyList()) { 1 })
+        val rows = LiveSpeakerRows.named(listOf(row(1, "가", "나", stable = true), text)) { 1 }
+        assertEquals(listOf("가 나", ""), rows.map { it.view.stable })
+        assertEquals("첫 문장", rows[1].view.tentative)
+        assertEquals(emptyList<DictationLiveRows.Row>(), LiveSpeakerRows.named(emptyList()) { 1 })
     }
 
     @Test fun voicesAreNumberedInOrderAndALookAheadLearnsNothing() {

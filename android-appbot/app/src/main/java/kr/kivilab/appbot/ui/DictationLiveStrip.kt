@@ -2,7 +2,6 @@ package kr.kivilab.appbot.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,8 +22,9 @@ internal fun DictationLiveStrip(
     render: @Composable (DictationLiveRows.Row) -> Unit,
 ) {
     if (rows.isEmpty()) return
+    // The row being spoken is the last one: follow it unless the reader scrolled away.
     Column(modifier.fillMaxWidth().testTag("dictation_live_source_strip")
-        .verticalScroll(rememberScrollState())) {
+        .verticalScroll(rememberDictationTailScroll())) {
         LiveSectionLabel()
         for (row in rows) key(row.key) { render(row) }
     }
