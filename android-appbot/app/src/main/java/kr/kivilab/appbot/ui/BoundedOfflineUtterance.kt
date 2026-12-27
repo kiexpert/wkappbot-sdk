@@ -147,7 +147,7 @@ internal class BoundedOfflineUtterance(
             val retained = (frames - (quiet - TAIL).coerceAtLeast(0)) * FRAME
             utterance.fill(0, retained, frames * FRAME)
             if (streaming) {
-                val tail = liveStream?.finish(utterance, retained)
+                val tail = liveStream?.finish()
                 (tail ?: words)?.let { onLiveTail?.invoke(it) }
             }
             publishProgress(DictationLiveProgress.decoding(retained, shorthand?.snapshot().orEmpty(),

@@ -69,14 +69,25 @@ def busy(events):
 
 
 def score(fixtures, events):
-    """Attribute live and saved text to each fixture by device-clock time window."""
+    """Attribute live and saved text to each fixture by device-clock time window. Live text counts only from the row's own
+    voice onset, and not while words that were already on the screen at that moment are still there."""
     for n, f in enumerate(fixtures):
         lo = f["start"]
         hi = fixtures[n + 1]["start"] if n + 1 < len(fixtures) else float("inf")
         f["final"] = " ".join(e["text"].strip() for e in events if e["kind"] == "final" and lo <= e["spokenAt"] < hi)
         saved = [e["at"] for e in events if e["kind"] == "final" and lo <= e["spokenAt"] < hi]
         f["final_after_stream_end"] = (max(saved) - f["end"]) / 1000 if saved and f.get("end") else None
-        states = [(e["at"], words_of(e)) for e in events if e["kind"] == "live" and lo <= e["at"] < hi]
+        since = f.get("onset") or lo
+        earlier = [words_of(e) for e in events if e["kind"] == "live" and e["at"] < since]
+        f["stale_at_onset"] = stale = bool(earlier and earlier[-1])
+        states = []
+        for e in events:
+            if e["kind"] != "live" or not since <= e["at"] < hi:
+                continue
+            text = words_of(e)
+            stale = stale and bool(text)
+            if not stale:
+                states.append((e["at"], text))
         # One utterance's live text grows until it is cleared; keep the last text of each.
         finished, words = [], []
         for _, text in states:
@@ -133,7 +144,9 @@ def report(fixtures, head):
                              f"final {hits(f['expected'], f['final'])}/{size}; live text changes {len(f['live_updates'])}")
         delays = sorted(f["first_word_delay"] for f in rows if f["first_word_delay"] is not None)
         saved = sorted(f["final_after_stream_end"] for f in rows if f.get("final_after_stream_end") is not None)
-        lines += [f"TOTAL {group}: syllable hits live {sum(hits(f['expected'], f['live']) for f in rows)}/{total}, "
+        lines += [f"rows that began with earlier words still on screen (those words not counted): "
+                  f"{sum(f.get('stale_at_onset', False) for f in rows)}/{len(rows)}",
+                  f"TOTAL {group}: syllable hits live {sum(hits(f['expected'], f['live']) for f in rows)}/{total}, "
                   f"final {sum(hits(f['expected'], f['final']) for f in rows)}/{total}; "
                   f"fixtures with live text {sum(bool(f['live']) for f in rows)}/{len(rows)}, "
                   f"with final text {sum(bool(f['final']) for f in rows)}/{len(rows)}; "
@@ -146,6 +159,8 @@ def report(fixtures, head):
                              f"{sum(hangul(f[key]) == f['expected'] for f in rows)}/{len(rows)}; "
                              f"first Hangul syllable right: {sum(hangul(f[key])[:1] == f['expected'] for f in rows)}/{len(rows)}")
                 lines += confusion(rows, key)
+            lines.append("final exact, one digit per row in table order (for comparing runs): "
+                         + "".join("1" if hangul(f["final"]) == f["expected"] else "0" for f in rows))
     lines += ["", "Synthetic voices cannot show graduation of the table: no human read it.",
               "NOT PROVEN: arm64 code, a phone microphone or room acoustics, human reading of the table, "
               "the release APK or the release signing. x86_64 debug build on an emulator only."]
@@ -322,6 +337,11 @@ def self_test():
     score(fixtures, events)
     checks.append(("text is attributed by time window", fixtures[0]["live"] == "가나" and fixtures[0]["final"] == "가나."
                    and fixtures[0]["first_word_delay"] == 0.5 and fixtures[1]["final"] == "다" and fixtures[1]["first_word_delay"] is None))
+    held = [{"group": "table", "id": "c01v02", "expected": "갸", "start": 20000, "onset": 21000}]
+    old = [{"kind": "live", "at": t, "lanes": [{"tag": lane, "text": w}] if w else []}
+           for t, w in ((19000, "가"), (21200, "가"), (21500, ""), (22000, "갸"))]
+    checks.append(("words from before the onset are not this row's", score(held, old)[0]["live"] == "갸"
+                   and held[0]["stale_at_onset"] and held[0]["first_word_delay"] == 1.0))
     checks.append(("an elided lane is spliced onto earlier words", merge(["a", "b", "c"], "… b c d") == ["a", "b", "c", "d"]))
     checks.append(("report states the numbers", "final 2/2" in report(fixtures, []) and "exactly the one syllable: 0/1" in report(fixtures, [])))
     checks.append(("report carries no recognized text", "가나" not in report(fixtures, []) and "consonant ㄱ: 0/1 right; ㄷx1" in report(fixtures, [])))

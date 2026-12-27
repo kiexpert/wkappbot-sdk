@@ -24,7 +24,7 @@ public final class HostProof {
     public static void main(String[] args) throws Exception {
         String m = args[0];
         long handle = DictationStreamNative.create(m + "/encoder-epoch-99-avg-1.int8.onnx", m + "/decoder-epoch-99-avg-1.int8.onnx",
-            m + "/joiner-epoch-99-avg-1.int8.onnx", m + "/tokens.txt", 2, 0f);
+            m + "/joiner-epoch-99-avg-1.int8.onnx", m + "/tokens.txt", 2);
         if (handle == 0) throw new IllegalStateException("engine did not open");
         boolean ok = true;
         String first = null, again;

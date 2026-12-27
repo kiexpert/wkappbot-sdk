@@ -74,8 +74,7 @@ struct Utf {
 #define WK(name) Java_kr_kivilab_appbot_ui_DictationStreamNative_##name
 
 extern "C" JNIEXPORT jlong JNICALL WK(create)(JNIEnv *env, jclass, jstring encoder, jstring decoder,
-                                              jstring joiner, jstring tokens, jint threads,
-                                              jfloat blankPenalty) {
+                                              jstring joiner, jstring tokens, jint threads) {
     Utf e(env, encoder), d(env, decoder), j(env, joiner), t(env, tokens);
     if (!e.chars || !d.chars || !j.chars || !t.chars) return 0;
     SherpaOnnxOnlineRecognizerConfig config = {};
@@ -88,7 +87,6 @@ extern "C" JNIEXPORT jlong JNICALL WK(create)(JNIEnv *env, jclass, jstring encod
     config.model_config.num_threads = threads;
     config.model_config.provider = "cpu";
     config.decoding_method = "greedy_search";
-    config.blank_penalty = blankPenalty;
     const SherpaOnnxOnlineRecognizer *recognizer = SherpaOnnxCreateOnlineRecognizer(&config);
     if (!recognizer) return 0;
     const SherpaOnnxOnlineStream *stream = Open(recognizer);

@@ -5,7 +5,7 @@ final class DictationStreamNative {
     private DictationStreamNative() {}
 
     /** 0 when the model files cannot be opened. */
-    static native long create(String encoder, String decoder, String joiner, String tokens, int threads, float blankPenalty);
+    static native long create(String encoder, String decoder, String joiner, String tokens, int threads);
 
     /** UTF-8 lines "startSeconds\ttoken\n" for every token of the current utterance. */
     static native byte[] feed(long handle, short[] pcm, int offset, int count);

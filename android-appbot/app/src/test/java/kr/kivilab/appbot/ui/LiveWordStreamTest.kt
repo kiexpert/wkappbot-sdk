@@ -54,13 +54,10 @@ class LiveWordStreamTest {
     }
 
     private class FakeAsr(private val flushed: List<StreamingAsr.Token> = emptyList(),
-        private val forced: List<StreamingAsr.Token> = emptyList(),
         private val script: (Int) -> List<StreamingAsr.Token>) : StreamingAsr {
         var fed = 0
         var resets = 0
-        var rescues = 0
         override fun finish() = flushed
-        override fun rescue(pcm: ShortArray, count: Int): List<StreamingAsr.Token> { rescues++; return forced }
         override fun feed(pcm: ShortArray, offset: Int, count: Int) = script(++fed)
         override fun reset() { resets++; fed = 0 }
     }
@@ -108,22 +105,15 @@ class LiveWordStreamTest {
         val stream = StreamingLiveWords { asr }
         check(stream.begin())
         stream.frame(ShortArray(320), 0, 320, null)
-        return listOfNotNull(stream.finish(ShortArray(320), 320)?.text)
+        return listOfNotNull(stream.finish()?.text)
     }
 
     @Test fun theEndOfAnUtteranceShowsWhatTheFlushReads() {
-        val asr = FakeAsr(flushed = tok(0f to " 가"), forced = tok(0f to " 나")) { emptyList() }
-        assertEquals(listOf("가"), endOfShortUtterance(asr))
-        assertEquals(0, asr.rescues)
+        assertEquals(listOf("가"), endOfShortUtterance(FakeAsr(flushed = tok(0f to " 가")) { emptyList() }))
     }
 
-    @Test fun onlyAnUtteranceThatShowedNothingIsReadAgain() {
-        val silent = FakeAsr(forced = tok(0f to " 나")) { emptyList() }
-        assertEquals(listOf("나"), endOfShortUtterance(silent))
-        assertEquals(1, silent.rescues)
-        val heard = FakeAsr(forced = tok(0f to " 나")) { tok(0f to " 가") }
-        assertTrue(endOfShortUtterance(heard).isEmpty())
-        assertEquals(0, heard.rescues)
+    @Test fun aBlankResultStaysBlank() {
+        assertTrue(endOfShortUtterance(FakeAsr { emptyList() }).isEmpty())
     }
 
     @Test fun wordsFoundAtTheEndAreHandedOverBeforeTheFinalDecode() {

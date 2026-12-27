@@ -73,13 +73,27 @@ jobs:
           path: ${{ runner.temp }}/live-row-proof
           if-no-files-found: warn
   real-audio:
-    name: Real dictation screen hears audio through the emulator microphone (x86_64, API 34)
+    name: Real dictation screen on emulator microphone audio (${{ matrix.arm }}, run ${{ matrix.rep }})
     runs-on: ubuntu-24.04
     timeout-minutes: 110
+    # Same checkout and fixtures; "before" restores the app sources the live-word fix started from. Repeats show the
+    # run-to-run spread, so a difference between the arms is not read into noise.
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [before, after]
+        rep: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: Restore the app sources from before the fix
+        if: matrix.arm == 'before'
+        run: |
+          git checkout 9b6a7e4cbca6efb0be433e82929d7575298e76da -- android-appbot/app/src/main
+          git diff --cached --stat
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -143,6 +157,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: dictation-real-audio-visual
+          name: dictation-real-audio-visual-${{ matrix.arm }}-${{ matrix.rep }}
           path: ${{ runner.temp }}/real-audio-visual
           if-no-files-found: warn
