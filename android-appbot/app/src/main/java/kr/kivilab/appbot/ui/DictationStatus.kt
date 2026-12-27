@@ -79,6 +79,8 @@ internal object DictationStatus {
                 .put("current_pressure", q.currentPressure.name.lowercase(Locale.ROOT))
                 .put("historical_loss", q.historicalLoss)
                 .put("worker_timing", q.workerTiming?.let(::timingJson) ?: JSONObject.NULL)
+                .apply { q.finalBacklog?.let { put("finals_archived_from_live", it.archivedFromLive)
+                    .put("finals_waited_at_bound", it.waitedAtBound) } }
             } ?: JSONObject.NULL)
             // Only the authorized current capture may supply this enum; never the next preference.
             out.put("stereo_mode", stereoMode()?.name?.lowercase(Locale.ROOT) ?: JSONObject.NULL)

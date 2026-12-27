@@ -43,14 +43,15 @@ internal class OwnerOfflineDictation private constructor() {
             if (stopping.get()) return null
             val observed = presentation.current()
             if (observed != null && !observed.route.isAuthorized()) return null
-            val rows = listOfNotNull(observed?.row())
+            val held = presentation.held()
+            val rows = held.filter { it.first.isAuthorized() }.map { it.second } + listOfNotNull(observed?.row())
             val progress = observed?.progress
             val graph = activeGraph.get()
             val capture = graph?.captureLiveProgress()
             val display = DictationLiveRows.selectProgress(progress, graph?.backlogged == true) { capture }
             val stages = DictationLiveRows.runningStages(progress, capture != null, workerTiming.activeStage())
             if (stopping.get() || observed?.route?.isAuthorized() == false) return null
-            if (presentation.isCurrent(observed))
+            if (presentation.isCurrent(observed) && presentation.held() === held)
                 return DictationLiveRows.Snapshot(rows, display, captureActive = observed != null, stages = stages)
         }
         return null
@@ -165,8 +166,17 @@ internal class OwnerOfflineDictation private constructor() {
                                 ),
                                 // Word-by-word row while the model is present; the Whisper preview above stays the fallback.
                                 liveStream = CountedLiveWordStream(StreamingLiveWords { DictationStreamEngine.current().takeIf { permitted() } },
-                                    DictationLiveStats.current)), canary,
+                                    DictationLiveStats.current),
+                                deferFinals = true,
+                                onLiveTail = { tail ->
+                                    graph.publishTail(tail)
+                                    run.presentation.advanced(graph.waitingRouteForPresentation(), graph.currentLivePreview())
+                                }), canary,
                             asynchronousCapture = true,
+                            asyncFinals = true,
+                            onFinalWaiting = run.presentation::hold,
+                            onFinalDone = run.presentation::release,
+                            onSubmitted = DictationLiveStats.current::submitted,
                             onBacklog = { DictationBacklog.level = it },
                             onCaptureEnded = { run.requestStop() },
                             workerTiming = run.workerTiming)
@@ -175,17 +185,14 @@ internal class OwnerOfflineDictation private constructor() {
                         source = null
                         var notified = false
                         DictationLiveStats.current.start()
-                        while (permitted()) {
-                            val outcome = graph.advance()
-                            if (outcome == OfflineDictationPipeline.Outcome.CLOSED) break
-                            DictationLiveStats.current.outcome(outcome)
+                        while (permitted() && graph.advance() != OfflineDictationPipeline.Outcome.CLOSED) {
                             // Same-route decoder result is attached only to an already
                             // observed VAD utterance. A reset/end cannot resurrect old preview.
                             run.presentation.advanced(
                                 graph.waitingRouteForPresentation().takeIf { permitted() },
                                 graph.currentLivePreview().takeIf { permitted() },
                             )
-                            DictationLiveStats.current.observe(run.presentation.current()?.view.takeIf { permitted() })
+                            DictationLiveStats.current.observe(run.presentation, permitted())
                             if (!notified && controller.state == DictationCaptureLifecycle.State.LISTENING) {
                                 onListening()
                                 notified = true

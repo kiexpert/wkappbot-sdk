@@ -46,6 +46,8 @@ internal object DictationStreamEngine {
         @Synchronized override fun feed(pcm: ShortArray, offset: Int, count: Int): List<StreamingAsr.Token> =
             parse(checkNotNull(DictationStreamNative.feed(handle, pcm, offset, count)))
         @Synchronized override fun reset() = DictationStreamNative.reset(handle)
+        @Synchronized override fun finish(): List<StreamingAsr.Token> =
+            parse(checkNotNull(DictationStreamNative.finish(handle)))
     }
 
     internal fun parse(bytes: ByteArray): List<StreamingAsr.Token> = bytes.toString(Charsets.UTF_8).split('\n')

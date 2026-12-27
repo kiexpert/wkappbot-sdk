@@ -18,8 +18,8 @@ def reduce(status):
     """One answer as it may be written down: no recognized words."""
     counters = status.get("counters") or {}
     return {"active": status["dictation_active"], "access": status["text_access"], "input": status.get("input_mode"),
-            "stream": status["live_stream"], "counters": {k: counters.get(k) for k in ("live_updates", "finals", "dropped_clips")},
-            "lines": [[line["lane"], line["revision"], line["chars"], digest(line["text"])] for line in status["live_lines"]],
+            "stream": status["live_stream"], "counters": {k: counters.get(k) for k in ("live_updates", "finals", "finals_from_live_words", "dropped_clips")},
+            "lines": [[line["lane"], line["revision"], line["chars"], digest(line["text"]), line["state"]] for line in status["live_lines"]],
             "saved": [[s["chars"], digest(s["text"])] for s in status.get("saved_sentences") or []]}
 
 
@@ -158,6 +158,7 @@ def run(a):
     head += [f"answers: {len(samples)}", f"input mode: {last['input']}",
              f"distinct live row states: {len({tuple(x[:3]) for s in samples for x in s['lines']})}",
              f"distinct live text hashes: {len({x[3] for s in samples for x in s['lines'] if x[3]})}",
+             f"answers with a row awaiting its final: {sum(any(x[4] == 'correcting' for x in s['lines']) for s in samples)}",
              f"counters: {last['counters']}", "streaming: %s" % {k: last["stream"][k] for k in ("streams_begun", "word_updates", "failures")},
              f"saved sentences returned: {len(last['saved'])}", f"checked transcript+logcat against {len(seen)} strings, found {leaked}"]
     head += ["FAIL: " + b for b in bad] or ["PASS"]
@@ -171,7 +172,7 @@ def self_test():
     def answer(n, text):
         return {"dictation_active": True, "text_access": "granted" if text else "owner_switch_off", "input_mode": "mono",
                 "live_stream": {"streams_begun": 1, "word_updates": n, "failures": 0}, "counters": {"finals": 0},
-                "live_lines": [{"lane": "center", "revision": n, "chars": n, "text": text}], "saved_sentences": []}
+                "live_lines": [{"state": "live", "lane": "center", "revision": n, "chars": n, "text": text}], "saved_sentences": []}
     off = [reduce(answer(n, None)) for n in (1, 2, 3)]
     on = [reduce(answer(n, "word%d" % n)) for n in (1, 2, 3)]
     checks = [("changing counts pass with the switch off", judge("off", off) == []),

@@ -6,6 +6,10 @@
 #include "sherpa-onnx/c-api/c-api.h"
 
 namespace {
+// The model reads audio in chunks with look-ahead: a short clip needs silence around it or its last chunk is never decoded.
+constexpr int kLead = 8000;  // 500 ms of zeros ahead of every utterance
+constexpr int kTail = 10240; // 640 ms of zeros behind it, then end of input
+
 struct Session {
     const SherpaOnnxOnlineRecognizer *recognizer;
     const SherpaOnnxOnlineStream *stream;
@@ -21,6 +25,43 @@ bool Unfinished(const std::string &s) {
         return s.size() - i < need;
     }
     return false;
+}
+
+void Silence(const SherpaOnnxOnlineStream *stream, int count) {
+    std::vector<float> zeros(count, 0.0f);
+    SherpaOnnxOnlineStreamAcceptWaveform(stream, 16000, zeros.data(), count);
+}
+
+const SherpaOnnxOnlineStream *Open(const SherpaOnnxOnlineRecognizer *recognizer) {
+    const SherpaOnnxOnlineStream *stream = SherpaOnnxCreateOnlineStream(recognizer);
+    if (stream) Silence(stream, kLead);
+    return stream;
+}
+
+// Decodes what is ready and returns "startSeconds\ttoken\n" lines, times counted from the first real sample.
+jbyteArray Tokens(JNIEnv *env, Session *s) {
+    while (SherpaOnnxIsOnlineStreamReady(s->recognizer, s->stream)) SherpaOnnxDecodeOnlineStream(s->recognizer, s->stream);
+    std::string out;
+    const SherpaOnnxOnlineRecognizerResult *r = SherpaOnnxGetOnlineStreamResult(s->recognizer, s->stream);
+    if (r) {
+        std::string piece;
+        float at = 0.0f;
+        for (int i = 0; i < r->count; i++) {
+            if (piece.empty()) at = r->timestamps ? r->timestamps[i] - kLead / 16000.0f : 0.0f;
+            piece += r->tokens_arr[i];
+            if (Unfinished(piece)) continue; // the rest of the letter comes in the next token; a cut-off tail is not shown
+            char start[32];
+            std::snprintf(start, sizeof start, "%.2f\t", at > 0.0f ? at : 0.0f);
+            out += start;
+            out += piece;
+            out += '\n';
+            piece.clear();
+        }
+        SherpaOnnxDestroyOnlineRecognizerResult(r);
+    }
+    jbyteArray bytes = env->NewByteArray(static_cast<jsize>(out.size()));
+    if (bytes) env->SetByteArrayRegion(bytes, 0, static_cast<jsize>(out.size()), reinterpret_cast<const jbyte *>(out.data()));
+    return bytes;
 }
 
 struct Utf {
@@ -48,7 +89,7 @@ extern "C" JNIEXPORT jlong JNICALL WK(create)(JNIEnv *env, jclass, jstring encod
     config.decoding_method = "greedy_search";
     const SherpaOnnxOnlineRecognizer *recognizer = SherpaOnnxCreateOnlineRecognizer(&config);
     if (!recognizer) return 0;
-    const SherpaOnnxOnlineStream *stream = SherpaOnnxCreateOnlineStream(recognizer);
+    const SherpaOnnxOnlineStream *stream = Open(recognizer);
     if (!stream) { SherpaOnnxDestroyOnlineRecognizer(recognizer); return 0; }
     return reinterpret_cast<jlong>(new Session{recognizer, stream});
 }
@@ -63,35 +104,23 @@ extern "C" JNIEXPORT jbyteArray JNICALL WK(feed)(JNIEnv *env, jclass, jlong hand
     env->GetShortArrayRegion(pcm, offset, count, raw.data());
     for (int i = 0; i < count; i++) samples[i] = raw[i] / 32768.0f;
     SherpaOnnxOnlineStreamAcceptWaveform(s->stream, 16000, samples.data(), count);
-    while (SherpaOnnxIsOnlineStreamReady(s->recognizer, s->stream)) SherpaOnnxDecodeOnlineStream(s->recognizer, s->stream);
-    std::string out;
-    const SherpaOnnxOnlineRecognizerResult *r = SherpaOnnxGetOnlineStreamResult(s->recognizer, s->stream);
-    if (r) {
-        std::string piece;
-        float at = 0.0f;
-        for (int i = 0; i < r->count; i++) {
-            if (piece.empty()) at = r->timestamps ? r->timestamps[i] : 0.0f;
-            piece += r->tokens_arr[i];
-            if (Unfinished(piece)) continue; // the rest of the letter comes in the next token; a cut-off tail is not shown
-            char start[32];
-            std::snprintf(start, sizeof start, "%.2f\t", at);
-            out += start;
-            out += piece;
-            out += '\n';
-            piece.clear();
-        }
-        SherpaOnnxDestroyOnlineRecognizerResult(r);
-    }
-    jbyteArray bytes = env->NewByteArray(static_cast<jsize>(out.size()));
-    if (bytes) env->SetByteArrayRegion(bytes, 0, static_cast<jsize>(out.size()), reinterpret_cast<const jbyte *>(out.data()));
-    return bytes;
+    return Tokens(env, s);
+}
+
+// End of the utterance: pad the tail so the last chunk is decoded. The stream takes no more audio until reset.
+extern "C" JNIEXPORT jbyteArray JNICALL WK(finish)(JNIEnv *env, jclass, jlong handle) {
+    Session *s = reinterpret_cast<Session *>(handle);
+    if (!s) return nullptr;
+    Silence(s->stream, kTail);
+    SherpaOnnxOnlineStreamInputFinished(s->stream);
+    return Tokens(env, s);
 }
 
 extern "C" JNIEXPORT void JNICALL WK(reset)(JNIEnv *, jclass, jlong handle) {
     Session *s = reinterpret_cast<Session *>(handle);
     if (!s) return;
     // A fresh stream, not SherpaOnnxOnlineStreamReset: that keeps buffered audio, which leaked the previous utterance's last word.
-    const SherpaOnnxOnlineStream *next = SherpaOnnxCreateOnlineStream(s->recognizer);
+    const SherpaOnnxOnlineStream *next = Open(s->recognizer);
     if (!next) return;
     SherpaOnnxDestroyOnlineStream(s->stream);
     s->stream = next;

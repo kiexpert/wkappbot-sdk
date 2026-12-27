@@ -7,9 +7,11 @@ import java.util.Locale
 /** What the current capture shows and counts. The capture worker publishes a new immutable [Snapshot]; readers never touch
  * the worker or the UI. Memory only: nothing here is stored or logged. */
 internal class DictationLiveStats(private val now: () -> Long = System::currentTimeMillis) {
-    data class Line(val lane: LiveWordLane, val text: String, val revision: Long, val changedAtMs: Long)
+    /** [correcting]: the sentence ended and its row waits for the final decode. */
+    data class Line(val utterance: Long, val lane: LiveWordLane, val text: String, val correcting: Boolean,
+        val revision: Long, val changedAtMs: Long)
     data class Snapshot(val lines: List<Line> = emptyList(), val liveUpdates: Long = 0, val finals: Long = 0,
-        val droppedClips: Long = 0, val startedAtMs: Long? = null,
+        val finalsFromLive: Long = 0, val droppedClips: Long = 0, val startedAtMs: Long? = null,
         // The streaming recognizer only; worker_timing.live_preview times the Whisper prefix decoder instead.
         val streamOpen: Boolean = false, val streamsBegun: Long = 0, val wordUpdates: Long = 0,
         val streamFailures: Long = 0, val lastStreamFailed: Boolean = false)
@@ -19,26 +21,46 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
 
     @Synchronized fun start() { state = Snapshot(startedAtMs = now()) }
 
-    /** The current live row, or null when there is none. One line per input-channel lane, as the screen lays it out. */
-    @Synchronized fun observe(view: LocalCaptionPreview.View?) {
-        val shown: Map<LiveWordLane, String> = when {
-            view == null -> emptyMap()
-            view.words.isEmpty() -> mapOf(LiveWordLane.CENTER to view.stable + view.tentative)
-            else -> view.words.groupBy { it.lane }.toSortedMap().mapValues { (_, words) -> words.joinToString(" ") { it.text } }
-        }.filterValues { it.isNotBlank() }
-        var changed = 0L
-        val lines = shown.map { (lane, text) ->
-            val old = state.lines.firstOrNull { it.lane == lane }
-            if (old != null && old.text == text) old
-            else Line(lane, text, (old?.revision ?: 0) + 1, now()).also { changed++ }
-        }
-        if (changed != 0L || lines.size != state.lines.size) state = state.copy(lines = lines, liveUpdates = state.liveUpdates + changed)
+    /** What the screen holds: the rows awaiting their final, then the current one. */
+    fun observe(presentation: SingleRouteLivePresentation<OfflineDictationResults.Route>, permitted: Boolean) {
+        val current = presentation.current()?.takeIf { permitted && it.route.isAuthorized() }
+        val held = if (permitted) presentation.held().filter { it.first.isAuthorized() }.map { it.second } else emptyList()
+        observe(current?.view, current?.ordinal ?: 0, held)
     }
 
-    /** A clip is one decoded sentence; it is dropped when it could not be saved. */
-    @Synchronized fun outcome(outcome: OfflineDictationPipeline.Outcome) {
-        if (outcome == OfflineDictationPipeline.Outcome.ARCHIVED) state = state.copy(finals = state.finals + 1)
-        if (outcome == OfflineDictationPipeline.Outcome.FINAL_NOT_SAVED) state = state.copy(droppedClips = state.droppedClips + 1)
+    /** One line per row and input-channel lane, as the screen lays them out, without the waiting label. */
+    @Synchronized fun observe(view: LocalCaptionPreview.View?, utterance: Long = 0,
+        held: List<DictationLiveRows.Row> = emptyList()) {
+        var changed = 0L
+        val rows = held.map { Triple(it.utteranceOrdinal ?: 0, it.view, true) } +
+            listOfNotNull(view?.let { Triple(utterance, it, false) })
+        val lines = rows.flatMap { (id, row, correcting) ->
+            lanes(row, correcting).map { (lane, text) ->
+                val old = state.lines.firstOrNull { it.utterance == id && it.lane == lane }
+                if (old != null && old.text == text) old.copy(correcting = correcting)
+                else Line(id, lane, text, correcting, (old?.revision ?: 0) + 1, now()).also { changed++ }
+            }
+        }
+        if (lines != state.lines) state = state.copy(lines = lines, liveUpdates = state.liveUpdates + changed)
+    }
+
+    private fun lanes(view: LocalCaptionPreview.View, correcting: Boolean): Map<LiveWordLane, String> {
+        val label = SingleRouteLivePresentation.CORRECTING
+        val words = if (correcting) view.words.filterNot { it.text == label && !it.stable } else view.words
+        val text = view.stable + view.tentative
+        val shown = if (view.words.isEmpty()) mapOf(LiveWordLane.CENTER to
+            if (correcting) text.removeSuffix(label).trim() else text)
+        else words.groupBy { it.lane }.toSortedMap().mapValues { (_, own) -> own.joinToString(" ") { it.text } }
+        // A waiting row is listed even without words.
+        return if (correcting) shown.ifEmpty { mapOf(LiveWordLane.CENTER to "") } else shown.filterValues { it.isNotBlank() }
+    }
+
+    @Synchronized fun submitted(archived: Boolean, fromLive: Boolean) {
+        state = when {
+            !archived -> state.copy(droppedClips = state.droppedClips + 1)
+            fromLive -> state.copy(finalsFromLive = state.finalsFromLive + 1)
+            else -> state.copy(finals = state.finals + 1)
+        }
     }
 
     @Synchronized fun streamBegun() {
@@ -61,8 +83,13 @@ internal class CountedLiveWordStream(private val inner: LiveWordStream, private 
     override val failed: Boolean get() = inner.failed
     override fun begin(): Boolean = inner.begin().also { if (it) stats.streamBegun() }
     override fun frame(pcm: ShortArray, offset: Int, count: Int, balanceDb: Float?): OfflineDictationPipeline.Observation.Partial? {
+        return counted { inner.frame(pcm, offset, count, balanceDb) }
+    }
+    // The interface defaults to null: without this the tail flush would never run.
+    override fun finish() = counted { inner.finish() }
+    private fun counted(read: () -> OfflineDictationPipeline.Observation.Partial?): OfflineDictationPipeline.Observation.Partial? {
         val failedBefore = inner.failed
-        return inner.frame(pcm, offset, count, balanceDb).also {
+        return read().also {
             if (it != null) stats.streamWords()
             if (!failedBefore && inner.failed) stats.streamFailed()
         }
@@ -143,13 +170,15 @@ internal object DictationLiveReport {
             .put("input_loss", if (started) i.queueLost || i.backlog == DictationBacklogMonitor.Level.LOST else JSONObject.NULL)
             .put("text_access", if (words) "granted" else "owner_switch_off")
             .put("live_lines", JSONArray(i.stats.lines.takeIf { i.active }.orEmpty().map {
-                spoken(JSONObject().put("lane", it.lane.name.lowercase(Locale.ROOT)), it.text)
+                spoken(JSONObject().put("lane", it.lane.name.lowercase(Locale.ROOT)).put("utterance", it.utterance)
+                    .put("state", if (it.correcting) "correcting" else "live"), it.text)
                     .put("revision", it.revision).put("age_ms", (i.nowMs - it.changedAtMs).coerceAtLeast(0))
             }))
             .put("saved_sentences", i.saved?.let { saved -> JSONArray(saved.map { spoken(JSONObject().put("at_ms", it.atMs), it.text) }) }
                 ?: JSONObject.NULL)
             .put("counters", if (!started) JSONObject.NULL else JSONObject().put("since_ms", i.stats.startedAtMs)
-                .put("live_updates", i.stats.liveUpdates).put("finals", i.stats.finals).put("dropped_clips", i.stats.droppedClips))
+                .put("live_updates", i.stats.liveUpdates).put("finals", i.stats.finals).put("finals_from_live_words", i.stats.finalsFromLive)
+                .put("dropped_clips", i.stats.droppedClips))
             .put("version_code", i.versionCode)
     }
 }

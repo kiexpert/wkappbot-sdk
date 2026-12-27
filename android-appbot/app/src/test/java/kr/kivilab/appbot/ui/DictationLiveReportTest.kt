@@ -28,9 +28,8 @@ class DictationLiveReportTest {
         clock = 1_500
         stats.observe(words("하나" to LiveWordLane.LEFT, "둘" to LiveWordLane.RIGHT, "셋" to LiveWordLane.RIGHT)) // unchanged
         assertSame(held, stats.snapshot())
-        stats.outcome(OfflineDictationPipeline.Outcome.ARCHIVED)
-        stats.outcome(OfflineDictationPipeline.Outcome.FINAL_NOT_SAVED)
-        stats.outcome(OfflineDictationPipeline.Outcome.PREVIEW)
+        stats.submitted(archived = true, fromLive = false)
+        stats.submitted(archived = false, fromLive = false)
         assertEquals(0L, held.finals) // a published snapshot never changes
 
         val out = DictationLiveReport.json(inputs()) { 1L }
@@ -139,6 +138,30 @@ class DictationLiveReportTest {
         assertEquals(1L, after.getLong("failures"))
         stream.reset()
         assertEquals("idle", read().getString("state"))
+    }
+
+    @Test fun theTailFlushReachesTheRecognizerThroughTheCounter() {
+        var fail = false
+        val asr = object : StreamingAsr {
+            override fun feed(pcm: ShortArray, offset: Int, count: Int) = listOf(StreamingAsr.Token(0f, " 앞"))
+            override fun finish(): List<StreamingAsr.Token> {
+                if (fail) error("native failure")
+                return listOf(StreamingAsr.Token(0f, " 앞"), StreamingAsr.Token(0.1f, " 끝"))
+            }
+            override fun reset() {}
+        }
+        val stream = CountedLiveWordStream(StreamingLiveWords { asr }, stats)
+        stats.start()
+        stream.begin()
+        stream.frame(ShortArray(320), 0, 320, null)
+        assertEquals("앞 끝", stream.finish()?.text)
+        assertEquals(2L, stats.snapshot().wordUpdates)
+        stream.reset()
+        stream.begin()
+        stream.frame(ShortArray(320), 0, 320, null)
+        fail = true
+        assertNull(stream.finish())
+        assertEquals(1L, stats.snapshot().streamFailures)
     }
 
     @Test fun toolArgumentsAndTheCliShapeStayNarrow() {

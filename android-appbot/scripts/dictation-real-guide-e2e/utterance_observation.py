@@ -96,6 +96,7 @@ def lane_evidence(card, row):
     if body.get("text", "").strip():
         return False  # mixed flat/stream layout is not positive proof
     parts = {}
+    tails = 0
     for n in lanes:
         if any(x is not n and tag(x).startswith(LANE_PREFIX) for x in n.iter("node")):
             return False
@@ -104,7 +105,12 @@ def lane_evidence(card, row):
             return False
         raw = " ".join(x.get("text", "") for x in n.iter("node") if x.get("text")).strip()
         text = " ".join(unicodedata.normalize("NFC", raw.removeprefix("… ")).split())
-        if not text or not any(c.isalnum() for c in text) or "=" in text or text.startswith(("(", "미확정 음향")):
+        # One canonical acoustic tail may follow the newest word, in one lane only. It is never a word.
+        tail = re.search(r" =(" + CODE + r")$", text)
+        if tail and acoustic(tail.group(1)):
+            tails += 1
+            text = text[:tail.start()]
+        if tails > 1 or not text or not any(c.isalnum() for c in text) or "=" in text or text.startswith(("(", "미확정 음향")):
             return False
         parts[name] = text
     return {name: parts[name] for name in LANES if name in parts}
