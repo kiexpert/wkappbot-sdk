@@ -13,6 +13,8 @@ internal class BoundedOfflineUtterance(
     private val onProgress: ((DictationLiveProgress?) -> Unit)? = null,
     private val livePreview: LiveWordPreviewCadence? = null,
     private val liveStream: LiveWordStream? = null,
+    /** Hand each finished sentence to the pipeline undecoded, so this thread keeps reading frames. */
+    private val deferFinals: Boolean = false,
 ) : OfflineDictationPipeline.Recognizer {
     constructor(detector: Detector, decode: (ShortArray, Int) -> OfflineDictationPipeline.Observation) :
         this(detector, decode, null)
@@ -146,6 +148,8 @@ internal class BoundedOfflineUtterance(
             utterance.fill(0, retained, frames * FRAME)
             publishProgress(DictationLiveProgress.decoding(retained, shorthand?.snapshot().orEmpty(),
                 shorthand?.boundaries().orEmpty(), wordBeat?.estimatedSyllableFrames))
+            if (deferFinals) return OfflineDictationPipeline.Observation.PendingFinal(utterance.copyOf(retained),
+                probe.takeIf { onProbe != null }, decode)
             if (probe != null && onProbe != null) {
                 // One ASR call, not baseline followed by a second confidence decode.
                 val result = probe.invoke(utterance, retained) ?: return OfflineDictationPipeline.Observation.Discard
