@@ -120,10 +120,20 @@ echo "--- in-app browser: snapshot and act by ref ---"
 b_snap() { mcp_tool browser_snapshot "${1:-$NO_ARGS}"; }
 NO_ARGS="{}"
 b_act() { mcp_tool browser_act "$1"; }
+# The members of an answer come in no fixed order: name each line as "ref role label", under its list.
+b_lines() { python3 -c '
+import json, sys
+raw = sys.argv[1]
+try:
+    page = json.loads(json.loads(raw)["result"])
+    print(" ".join(k + "[" + "; ".join(" ".join((l["ref"], l["role"], l["label"])) if isinstance(l, dict) else str(l) for l in page[k]) + "]" for k in ("lines", "added", "changed", "removed") if k in page))
+except (ValueError, KeyError, TypeError):
+    print(raw)
+' "$1"; }
 b_open 'data:text/html,%3Cinput%20aria-label=Name%3E%3Cbutton%20onclick=%22document.title=document.querySelector(String.fromCharCode(105,110,112,117,116)).value%22%3Ego%3C/button%3E' >/dev/null
-says "a snapshot numbers the field and the button" "$(b_snap || true)" 'e1.*Name.*e2.*button.*go'
+says "a snapshot numbers the field and the button" "$(b_lines "$(b_snap || true)")" '^lines\[e1 textbox Name; e2 button go\]$'
 says "typing by ref reads the value back" "$(b_act '{"op":"type","ref":"e1","text":"by \"ref\" 한글"}' || true)" 'by .*ref.* 한글'
-says "a delta snapshot names only the changed field" "$(b_snap '{"delta":true}' || true)" 'delta.*changed.*e1.*removed'
+says "a delta snapshot names only the changed field" "$(b_lines "$(b_snap '{"delta":true}' || true)")" '^added\[\] changed\[e1 textbox Name\] removed\[\]$'
 says "a click by ref runs the page's handler" "$(b_act '{"op":"click","ref":"e2"}' >/dev/null; b_eval 'document.title' || true)" 'by .*ref'
 says "expect waits for a text" "$(b_eval 'setTimeout(function(){document.body.append("arrived")},500); null' >/dev/null; b_act '{"op":"expect","kind":"text","value":"arrived","timeoutMs":5000}' || true)" 'result.*:.*"seen'
 says "a ref that is gone says so" "$(b_act '{"op":"click","ref":"e99"}' || true)" 'stale_ref'
