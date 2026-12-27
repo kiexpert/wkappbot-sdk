@@ -16,6 +16,11 @@ class McpSessionRecorder(
 ) {
     class Rec(val request: () -> Unit, val reply: (JSONObject?) -> Unit, val verdict: HarnessVerdict = HarnessVerdict("allow"))
 
+    private fun fromCoveredCache(result: JSONObject): Boolean {
+        val content = result.optJSONArray("content") ?: return false
+        return (0 until content.length()).any { content.optJSONObject(it)?.optString("text")?.contains("\"obtained\":\"cached\"") == true }
+    }
+
     fun begin(req: JSONObject, token: String, uid: Int?, pkg: String?, header: String?): Rec? {
         val method = req.optString("method")
         if (method != "initialize" && method != "tools/call") return null
@@ -50,7 +55,10 @@ class McpSessionRecorder(
                         if (v.verdict != "allow") runCatching { transcript.recordVerdict(caller, sid, id, v.verdict, v.text, v.skill, v.source, v.coreVersion) }
                     }, { r -> r?.optJSONObject("result")?.let { res0 ->
                         // a one-time code never enters a transcript
-                        val res = if (name == "code_wait") JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "[code_wait result: code redacted]")))
+                        // a one-time code never enters a transcript, and neither does text kept from a covered app
+                        val hidden = if (name == "code_wait") "[code_wait result: code redacted]"
+                            else if (fromCoveredCache(res0)) "[cached tree of a covered app: not logged]" else null
+                        val res = if (hidden != null) JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", hidden)))
                             .put("isError", res0.optBoolean("isError")) else AgentCliNotices.redactResult(res0)
                         runCatching { transcript.recordToolResult(caller, sid, id, res) } } }, v)
                 }

@@ -29,6 +29,11 @@ class DebugCoveredProbeReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         val case = intent.getStringExtra("case").orEmpty()
         val display = intent.getIntExtra("display", -1)
+        // the MCP server for the CI proof of the answers themselves
+        if (case == "serve") {
+            app.startForegroundService(Intent(app, McpServer::class.java))
+            return
+        }
         val pending = goAsync()
         thread {
             try {

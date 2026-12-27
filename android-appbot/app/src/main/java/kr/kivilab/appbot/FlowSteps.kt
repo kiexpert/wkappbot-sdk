@@ -54,6 +54,8 @@ internal object FlowSteps {
             tool == "a11y_click" -> aimed("click", null)
             tool == "a11y_type" -> aimed("type", args.optString("text"))
             tool == "a11y_scroll_to" -> aimed("scroll-to", null)
+            // a replay would open it on the phone screen instead, over whatever the owner is doing
+            tool == "app_launch" && args.optInt("displayId", 0) != 0 -> FlowBook.Done(null, why = "a launch on a second display is not recorded")
             tool == "app_launch" -> args.optString("packageName").ifEmpty { null }?.let { FlowBook.Done(listOf("app", "launch", it)) }
                 ?: FlowBook.Done(null, why = "launch the app by packageName to record it")
             tool == "browser_open" -> open(listOf("browser", "open", args.optString("url")))

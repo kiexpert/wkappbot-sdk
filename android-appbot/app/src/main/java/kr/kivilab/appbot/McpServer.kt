@@ -183,6 +183,7 @@ class McpServer : Service() {
 
     override fun onDestroy() {
         dictationWorker?.requestStop()
+        CoveredTrees.store.clear()
         running = false
         instance = null
         AiLifecycleHost.stopping(this, "stopped") // no-op when exit/update already notified in this process
@@ -1176,7 +1177,7 @@ class McpServer : Service() {
             "open_portal" -> return boolResult(svc.openPortal(a.optString("url")), "invalid url")
         }
         val ok: Any = when (name) {
-            "a11y_tree" -> svc.dumpTree()
+            "a11y_tree" -> svc.dumpTree().also { svc.activeOrTopRoot()?.let { root -> A11yLlmTools.remember(svc, root) } }
             "a11y_find" -> svc.findByText(a.optString("query"))
                 ?: return textResult(NO_ACTIVE_A11Y_WINDOW, true)
             else -> return textResult("unknown tool: $name", true)

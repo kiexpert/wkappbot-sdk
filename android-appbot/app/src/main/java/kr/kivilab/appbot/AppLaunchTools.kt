@@ -21,7 +21,9 @@ object AppLaunchTools {
         Triple("app_list", "List launchable apps (label, package)", JSONObject()),
         Triple("app_launch", "Launch an external app by exact package name or unique visible label; AppBot itself stays in the background", JSONObject()
             .put("packageName", str("Exact package name, e.g. com.android.settings"))
-            .put("label", str("Visible app label to match when packageName is not given"))),
+            .put("label", str("Visible app label to match when packageName is not given"))
+            .put("displayId", JSONObject().put("type", "integer").put("description",
+                "Open on this empty second display instead (Android 11+), to read a covered app's tree with a11y_tree displayId"))),
         Triple("app_focus", "Bring AppBot's own screen to the front (owner-approved, explicit: REORDER_TO_FRONT of MainActivity) and verify it is the top resumed activity. Return the owner to the previous app with global_action back", JSONObject()),
         Triple("intent", "Fire a generic intent (deep link): an action, optional data URI, optional string extras. ACTION_VIEW of an http(s) URL opens inside AppBot's own browser (the owner taps Done to return); extras.external=\"true\" or any non-web intent uses the outside app", JSONObject()
             .put("action", str("e.g. android.intent.action.VIEW, android.intent.action.DIAL"))
@@ -34,7 +36,7 @@ object AppLaunchTools {
 
     fun call(ctx: Context, name: String, a: JSONObject): String? = when (name) {
         "app_list" -> list(ctx)
-        "app_launch" -> launch(ctx, a.optString("packageName"), a.optString("label"))
+        "app_launch" -> launch(ctx, a.optString("packageName"), a.optString("label"), a.optInt("displayId", 0))
         "app_focus" -> focusSelf(ctx)
         "intent" -> fireIntent(ctx, a.optString("action"), a.optString("data"), a.optJSONObject("extras"))
         else -> null
@@ -54,7 +56,7 @@ object AppLaunchTools {
         return JSONObject().put("ok", true).put("apps", out).toString()
     }
 
-    private fun launch(ctx: Context, packageName: String, label: String): String {
+    private fun launch(ctx: Context, packageName: String, label: String, displayId: Int = 0): String {
         val pkg = when {
             packageName.isNotBlank() -> packageName
             label.isNotBlank() -> {
@@ -80,6 +82,7 @@ object AppLaunchTools {
             ?: return refused("accessibility_unavailable", "cannot verify the foreground window")
         val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
             ?: return refused("not_launchable", "Android has no visible launcher activity for the package")
+        if (displayId != 0) return SecondDisplayLaunch.run(svc, pkg, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), displayId)
         try {
             // Only the normal OS launcher intent. No coordinate guess, URL, or access bypass.
             svc.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

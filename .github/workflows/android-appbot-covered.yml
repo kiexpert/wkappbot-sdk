@@ -3,12 +3,16 @@ name: android-appbot-covered
 
 on:
   workflow_dispatch:
-  push:
-    branches: ["claude/a11y-covered-app-*"]
+  pull_request:
     paths:
       - ".github/workflows/android-appbot-covered.yml"
       - ".github/workflows/scripts/android-appbot-covered-*"
-      - "android-appbot/**"
+      - "android-appbot/app/src/**/*Covered*"
+      - "android-appbot/app/src/main/java/kr/kivilab/appbot/SecondDisplayLaunch.kt"
+      - "android-appbot/app/src/main/java/kr/kivilab/appbot/AppLaunchTools.kt"
+      - "android-appbot/app/src/main/java/kr/kivilab/appbot/A11yLlmTools.kt"
+      - "android-appbot/app/src/main/java/kr/kivilab/appbot/WindowInventory.kt"
+      - "android-appbot/kakao-fixture/**"
 
 permissions:
   contents: read
@@ -56,4 +60,4 @@ jobs:
           profile: pixel_6
           ram-size: 4096M
           disable-animations: true
-          script: bash .github/workflows/scripts/android-appbot-covered-probe.sh
+          script: bash .github/workflows/scripts/android-appbot-covered-probe.sh && bash .github/workflows/scripts/android-appbot-covered-proof.sh
