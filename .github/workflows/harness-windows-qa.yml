@@ -529,7 +529,7 @@ jobs:
           fs.mkdirSync(path.dirname(off), { recursive: true });
           fs.writeFileSync(off, '');
           const res = process.platform === 'win32'
-            ? cp.spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', stopCmd], { input: '{}', encoding: 'utf8' })
+            ? cp.spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', '"' + stopCmd + '"'], { input: '{}', encoding: 'utf8', windowsVerbatimArguments: true })
             : cp.spawnSync('/bin/sh', ['-c', stopCmd], { input: '{}', encoding: 'utf8' });
           fs.unlinkSync(off);
           line('registered-command-launches', res.status === 0, 'rc=' + res.status);
