@@ -53,8 +53,8 @@
     "앱봇"
   ],
   "source_refs": [
-    "android-appbot/app/src/main/java/kr/kivilab/appbot/ChatGptOAuth.kt",
-    "android-appbot/app/src/main/java/kr/kivilab/appbot/McpActionGate.kt",
+    "android-appbot/app/src/main/java/**/appbot/ChatGptOAuth.kt",
+    "android-appbot/app/src/main/java/**/appbot/McpActionGate.kt",
     "android-appbot/cloudflare-gateway/src/required-skills.js",
     "android-appbot/cloudflare-gateway/src/gateway-shared.js",
     "android-appbot/scripts/phone-pair.py",

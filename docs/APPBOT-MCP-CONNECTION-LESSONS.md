@@ -138,11 +138,11 @@ live delivery.
 
 | Fact | Public source |
 | --- | --- |
-| owner code `hex(12)`, 5 minutes, 5 attempts, `owner_code` field | `android-appbot/app/src/main/java/kr/kivilab/appbot/ChatGptOAuth.kt` |
+| owner code `hex(12)`, 5 minutes, 5 attempts, `owner_code` field | `android-appbot/app/src/main/java/**/appbot/ChatGptOAuth.kt` |
 | device id is 24 hex (`hexDigest(token).slice(0, 24)`) | `android-appbot/cloudflare-gateway/src/gateway-shared.js` |
-| `REFUSED[skills-lock]` / `REFUSED[intent-lock]`, 3-word search, 30-minute re-arm | `android-appbot/app/src/main/java/kr/kivilab/appbot/McpActionGate.kt` |
+| `REFUSED[skills-lock]` / `REFUSED[intent-lock]`, 3-word search, 30-minute re-arm | `android-appbot/app/src/main/java/**/appbot/McpActionGate.kt` |
 | required list `["on-load"]`, session-bound read receipt | `android-appbot/cloudflare-gateway/src/required-skills.js` |
 | pairing script that walks the same OAuth road | `android-appbot/scripts/phone-pair.py` |
 | 401 / 503 / 404 handling, hosted session continuity | `android-appbot/MCP-WHITEPAPER.md`, `android-appbot/cloudflare-gateway/CHATGPT-CONNECT.md` |
-| `github_no_matching_current_enrollment` | `android-appbot/app/src/main/java/kr/kivilab/appbot/GitHubReadRouter.kt` |
+| `github_no_matching_current_enrollment` | `android-appbot/app/src/main/java/**/appbot/GitHubReadRouter.kt` |
 | `ai_list` `canReceive`, inbox on next tool result | `docs/guide/android-ai-notifications.md` |

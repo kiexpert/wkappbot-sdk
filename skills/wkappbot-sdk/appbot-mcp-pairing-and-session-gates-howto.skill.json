@@ -51,14 +51,14 @@
     "gate"
   ],
   "source_refs": [
-    "android-appbot/app/src/main/java/kr/kivilab/appbot/ChatGptOAuth.kt",
-    "android-appbot/app/src/main/java/kr/kivilab/appbot/McpActionGate.kt",
+    "android-appbot/app/src/main/java/**/appbot/ChatGptOAuth.kt",
+    "android-appbot/app/src/main/java/**/appbot/McpActionGate.kt",
     "android-appbot/cloudflare-gateway/src/required-skills.js",
     "android-appbot/cloudflare-gateway/src/gateway-shared.js",
     "android-appbot/scripts/phone-pair.py",
     "android-appbot/MCP-WHITEPAPER.md",
     "android-appbot/cloudflare-gateway/CHATGPT-CONNECT.md",
-    "android-appbot/app/src/main/java/kr/kivilab/appbot/GitHubReadRouter.kt",
+    "android-appbot/app/src/main/java/**/appbot/GitHubReadRouter.kt",
     "docs/guide/android-ai-notifications.md"
   ],
   "regression_script": null,
