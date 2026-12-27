@@ -82,6 +82,7 @@ class AppBotA11yService : AccessibilityService() {
     override fun onDestroy() {
         secondarySkip.stop()
         youtubeRotation.stop()
+        CoveredTrees.store.clear()
         super.onDestroy()
     }
 
@@ -89,6 +90,7 @@ class AppBotA11yService : AccessibilityService() {
         secondarySkip.stop()
         youtubeRotation.stop()
         instance = null
+        CoveredTrees.store.clear()
         return super.onUnbind(intent)
     }
 

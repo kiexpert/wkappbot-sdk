@@ -99,6 +99,7 @@ internal object WindowInventory {
             .put("displaySummary", summary)
             .put("allDisplaysSupported", Build.VERSION.SDK_INT >= 30).put("limit", MAX_WINDOWS)
             .put("truncated", truncated)
+            .also { out -> CoveredTrees.covered(svc).takeIf { it.length() > 0 }?.let { out.put("covered", it) } }
     }
 
     private fun walk(node: AccessibilityNodeInfo, w: Window, depth: Int, state: Walk): JSONObject? {

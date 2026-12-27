@@ -566,14 +566,19 @@ object A11yLlmTools {
     private fun needService(): AppBotA11yService? = AppBotA11yService.instance
 
     private fun snapshot(svc: AppBotA11yService, a: JSONObject, defaultCompact: Boolean): JSONObject {
-        val root = resolveRoot(svc, argStr(a, "package"), argInt(a, "windowId"), argInt(a, "displayId"))
-            ?: return err("no_window", "No readable window for that package or windowId: the app is not on screen (Android only exposes windows that are visible); use split screen or display 1, or ask the phone owner to bring it up. This tool never launches apps by itself.")
+        val pkg = argStr(a, "package"); val win = argInt(a, "windowId"); val disp = argInt(a, "displayId")
+        val root = resolveRoot(svc, pkg, win, disp)
+            // a covered app: only a bare package request may be answered from the kept tree, never a named window or display
+            ?: return (if (pkg != null && win == null && disp == null) CoveredTrees.answer(svc, pkg) else null)
+                ?: err("no_window", "No readable window for that package or windowId: the app is not on screen (Android only exposes windows that are visible); use split screen, open it on an empty second display (app_launch with displayId), or ask the phone owner to bring it up. This tool never launches apps by itself.")
+        remember(svc, root)
+        val obtained = CoveredTrees.obtained(svc, root.windowId)
         val max = (argInt(a, "maxNodes") ?: 400).coerceIn(1, 1500)
         val compact = if (a.has("compact")) a.optBoolean("compact", defaultCompact) else defaultCompact
         if (compact) {
             val snap = snapshotLines(root, max)
             val out = JSONObject().put("ok", true).put("package", snap.pkg).put("windowId", snap.windowId)
-                .put("nodes", snap.lines.size).put("truncated", snap.truncated).put("lines", JSONArray(snap.lines))
+                .putOpt("obtained", obtained).put("nodes", snap.lines.size).put("truncated", snap.truncated).put("lines", JSONArray(snap.lines))
             // an empty read says why instead of looking like a broken tool
             if (snap.lines.isEmpty()) EmptyTreeReason.of(countFacts(root))?.let { out.put("reason", EmptyTreeReason.reason(it)) }
             return out
@@ -581,7 +586,7 @@ object A11yLlmTools {
         val left = intArrayOf(max)
         val tree = jsonNode("0", root, 0, left)
         val out = JSONObject().put("ok", true).put("package", root.packageName?.toString().orEmpty()).put("windowId", root.windowId)
-            .put("nodes", max - left[0]).put("truncated", left[0] <= 0).put("tree", tree)
+            .putOpt("obtained", obtained).put("nodes", max - left[0]).put("truncated", left[0] <= 0).put("tree", tree)
         // a tree with nothing usable in it (root only, nothing visible, nothing labelled) says why, like the empty snapshot does
         EmptyTreeReason.of(countFacts(root))?.let { out.put("reason", EmptyTreeReason.reason(it)) }
         return out
@@ -1058,6 +1063,25 @@ object A11yLlmTools {
         soft.recycle()
         res.put("width", width).put("height", height).put("bytes", bytes.size)
         return toolResult(res.toString(), false, bytes)
+    }
+
+    // ---- covered apps ----------------------------------------------------------------------------------------------
+
+    /** Keeps this application window's lines for when it is covered. A password or secret field keeps no text at all. */
+    internal fun remember(svc: AppBotA11yService, root: AccessibilityNodeInfo) {
+        val pkg = root.packageName?.toString() ?: return
+        if (pkg == svc.packageName) return
+        val window = svc.allWindows().firstOrNull { it.id == root.windowId } ?: return
+        if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) return
+        val lines = ArrayList<String>()
+        val truncated = walk(root, 2500) { ref, n ->
+            compactLine(ref, n)?.let { line ->
+                // the ref is dropped: a stale ref must not look usable
+                lines.add(if (secretNode(n)) "${role(n)} (secret field, content not kept)" else line.substringAfter(' '))
+            }
+            lines.size < CoveredTreeStore.MAX_LINES
+        }
+        CoveredTrees.store.put(pkg, svc.displayOf(window), lines, truncated)
     }
 
     // ---- dispatch --------------------------------------------------------------------------------------------------
