@@ -83,6 +83,11 @@ def battery_saver_on():
         time.sleep(0.5)
 
 
+def same_folder(left, right):
+    """Android shows the app data of the first user as /data/data and as /data/user/0: the same folder."""
+    return left.replace("/data/user/0/", "/data/data/") == right.replace("/data/user/0/", "/data/data/")
+
+
 def limits(run):
     """Writes stay in the work and temp folders, and no file in the library folder gives an unlimited runtime."""
     data = f"/data/data/{PKG}"
@@ -101,15 +106,15 @@ def limits(run):
     reads = {"python3": ["python3", "-c", f"print(open({k}).read())"],
              "node": ["node", "-e", f"console.log(require('fs').readFileSync({k}, 'utf8'))"],
              "a link made by bash": ["python3", "-c", "print(open('peek').read())"],
-             "a script path": ["python3", "../../shared_prefs/wk-keep"]}
+             "a script path": ["python3", "../../../../shared_prefs/wk-keep"]}
     run("bash", "-c", f"ln -sf /data/da''ta/{PKG}/shared''_prefs/wk-keep peek")
     for name, args in reads.items():
         out = cli("exec", *args)
         check(value not in out, f"the app's private data cannot be read: {name}", out)
     work = run("python3", "-c", "import os; print(os.getcwd())")
     folder = work["stdout"].strip()
-    check(folder == work["workDir"] and (folder.endswith("/Documents") or folder.endswith("/files/work")),
-          "the work folder is Documents, else files/work, never the app's whole files folder", work)
+    check(same_folder(folder, work["workDir"]) and folder.endswith("/files/work/home/work"),
+          "the work folder is the private folder under HOME, never the app's whole files folder", work)
     out = run("python3", "-c", "open('wk-proof.txt', 'w').write('ok'); print(open('wk-proof.txt').read())")
     check(out["stdout"] == "ok\n", "python3 writes in that work folder: the binaries agree with the app about it", out)
     python = {"write": f"open({k}, 'w').write('x')", "append": f"open({k}, 'a').write('x')",
@@ -341,7 +346,11 @@ def main():
     check(out["exitCode"] == 7 and out["stdout"] == "한글 ✓\n" and out["stderr"] == "err\n", "node: UTF-8, stderr, exit code", out)
     out = run("python3", "-c", "import json, ssl, hashlib, zlib, lzma, bz2, decimal, os\n"
               "c = ssl.create_default_context()\nprint(len(c.get_ca_certs()) >= 0, os.getcwd())")
-    check(out["ok"] and out["workDir"] in out["stdout"], "python3 stdlib extension modules load; same work folder", out)
+    check(out["ok"] and same_folder(out["stdout"].split()[-1], out["workDir"]), "python3 stdlib extension modules load; same work folder", out)
+    out = run("python3", "-c", "import ssl; print(len(ssl.create_default_context().get_ca_certs()) > 50)")
+    check(out["stdout"].strip() == "True", "python3 trusts the phone's system certificates", out)
+    out = run("node", "-e", "console.log(require('tls').getCACertificates('default').length > 50)")
+    check(out["stdout"].strip() == "true", "node trusts the phone's system certificates", out)
     limits(run)
     rules(run)
     out = run("node", "-e", "const fs=require('fs'); fs.writeFileSync('rt-proof.txt','ok'); "

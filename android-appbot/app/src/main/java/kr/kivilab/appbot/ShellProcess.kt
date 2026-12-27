@@ -153,6 +153,14 @@ object ShellProcess {
         return collect(process, timeoutMs, exact) { killTree(call, kill) }
     }
 
+    /** Ends everything a process started elsewhere left running, found by the [MARKER] its environment was given. */
+    internal fun endMarked(process: Process, argv: List<String>, marker: String, kill: (Int) -> Unit) {
+        val own = stat(runCatching { File("/proc/self/stat").readText() }.getOrNull())
+        val child = pidOf(process)
+        val born = child?.let { stat(runCatching { File("/proc/$it/stat").readText() }.getOrNull())?.started } ?: Long.MAX_VALUE
+        killTree(Call(marker, null, false, own?.group, child, argv.joinToString("") { it + "\u0000" }, born), kill)
+    }
+
     /**
      * One call as the cleanup knows it: [ownSession] says [session] holds this call alone, [child] is the shell's pid, [shellLine]
      * its command line as /proc shows it, [born] its start time.

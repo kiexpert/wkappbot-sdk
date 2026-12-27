@@ -57,7 +57,11 @@ internal class SingleRouteLivePresentation<R : Any> {
         val (route, row) = waiting[key] ?: return
         val spoken = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (spoken.isEmpty()) return
-        val words = spoken.map { LiveWord(it, true, utterance = row.utteranceOrdinal ?: 0) }
+        // Keep each live word's input-channel lane when the final has the same word count; otherwise centre it.
+        val lanes = row.view.words.map { it.lane }.takeIf { it.size == spoken.size }
+        val words = spoken.mapIndexed { i, word ->
+            LiveWord(word, true, lane = lanes?.get(i) ?: LiveWordLane.CENTER, utterance = row.utteranceOrdinal ?: 0)
+        }
         waiting[key] = route to row.copy(view = LocalCaptionPreview.View(spoken.joinToString(" "), "", words))
         waitingRows = waiting.values.toList()
     }

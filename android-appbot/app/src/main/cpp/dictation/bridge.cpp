@@ -12,6 +12,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <sys/resource.h>
 namespace {
 struct Decoder {
     explicit Decoder(whisper_context *ptr) : model(ptr, whisper_free) {}
@@ -33,6 +34,13 @@ struct DecodeBudget {
         return stopped(b.owner) ||
             (b.bounded && std::chrono::steady_clock::now() >= b.deadline);
     }
+};
+// The sentence decode gives way to the live words: whisper's helper threads start inside the decode and take over this
+// thread's nice value. 5 is below the default and above the background group, which would move it to the small cores.
+struct GiveWay {
+    int before = getpriority(PRIO_PROCESS, 0);
+    explicit GiveWay(bool on) { if (on && before < 5) setpriority(PRIO_PROCESS, 0, 5); }
+    ~GiveWay() { setpriority(PRIO_PROCESS, 0, before); }
 };
 Decoder *decoder(jlong n) { return reinterpret_cast<Decoder *>(static_cast<intptr_t>(n)); }
 template<typename T> struct Scrubbed : std::vector<T> {
@@ -69,6 +77,7 @@ jbyteArray decode(JNIEnv *j, jlong h, jshortArray data, jint n, jfloatArray lexi
     }
     auto *d=decoder(h);
     if (!d || !data || n<=0 || n>288000 || n>j->GetArrayLength(data) || stopped(d)) return nullptr;
+    GiveWay give_way(preview_ms == 0);
     DecodeBudget budget{d, preview_ms > 0, std::chrono::steady_clock::now() + std::chrono::milliseconds(preview_ms)};
     try {
         Scrubbed<jshort> input(n); Scrubbed<float> samples(n);

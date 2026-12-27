@@ -272,25 +272,5 @@ internal object OwnerGitWorkspace {
             .put("error", "앱봇의 두 번째 탭에서 GitHub 로그인을 진행해 주세요.")
     }
 
-    private fun createSystemCa(ca: File) {
-        val source = File("/system/etc/security/cacerts")
-        val platform = File("/apex/com.android.conscrypt/cacerts")
-        val dir = if (!platform.list().isNullOrEmpty()) platform else source
-        val entries = dir.listFiles().orEmpty().filter { it.isFile && it.length() in 20..16_384 }.sortedBy { it.name }
-        check(entries.isNotEmpty() && entries.size <= 512)
-        val tmp = File(ca.parentFile, "certificates-${UUID.randomUUID()}.tmp")
-        try {
-            tmp.outputStream().use { output ->
-                for (cert in entries) {
-                    val pem = cert.readBytes()
-                    check(pem.size <= 16_384 && pem.toString(Charsets.US_ASCII).contains("-----BEGIN CERTIFICATE-----"))
-                    output.write(pem)
-                    output.write('\n'.code)
-                }
-            }
-            check(tmp.renameTo(ca))
-        } finally {
-            tmp.delete()
-        }
-    }
+    private fun createSystemCa(ca: File) = SystemCaBundle.write(ca)
 }

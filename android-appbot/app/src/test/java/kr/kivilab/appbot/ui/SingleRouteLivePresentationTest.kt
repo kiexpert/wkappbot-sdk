@@ -4,6 +4,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SingleRouteLivePresentationTest {
+    @Test fun aFinalSentenceKeepsEachWordsLaneWhenTheWordCountMatches() {
+        val p = SingleRouteLivePresentation<String>()
+        val live = listOf(LiveWord("안녕", false, LiveWordLane.LEFT, 1), LiveWord("하세요", false, LiveWordLane.RIGHT, 1))
+        p.hold("k", "route", LocalCaptionPreview.View("", "안녕 하세요", live))
+        p.finalized("k", "안녕 하세요")
+        assertEquals(listOf(LiveWordLane.LEFT, LiveWordLane.RIGHT), p.held().single().second.view.words.map { it.lane })
+        p.finalized("k", "안녕")
+        assertEquals(listOf(LiveWordLane.CENTER), p.held().single().second.view.words.map { it.lane })
+    }
+
+    @Test fun anUtteranceWithoutAReadyStreamIsCounted() {
+        val stats = DictationLiveStats().also { it.start() }
+        val absent = object : LiveWordStream {
+            override fun begin() = false
+            override fun frame(pcm: ShortArray, offset: Int, count: Int, balanceDb: Float?): OfflineDictationPipeline.Observation.Partial? = null
+            override val failed = false
+            override fun reset() = Unit
+        }
+        assertFalse(CountedLiveWordStream(absent, stats).begin())
+        assertEquals(1L, stats.snapshot().streamsNotBegun)
+        assertEquals(0L, stats.snapshot().streamsBegun)
+    }
+
     @Test fun actualPipelineFirstVadRowPrecedesWordsAndEndpointThenNewUtterance() {
         val saved = mutableListOf<String>()
         val results = OfflineDictationResults(sink = { _, _, _, text, _ ->

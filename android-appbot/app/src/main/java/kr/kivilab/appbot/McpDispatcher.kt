@@ -1,5 +1,6 @@
 package kr.kivilab.appbot
 
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -170,6 +171,10 @@ internal class McpDispatcher(
         val rawArgs = args.opt("args")
         val notificationArgv = if (name == "wkappbot_cli" && rawArgs is JSONArray &&
             (0 until rawArgs.length()).all { rawArgs.opt(it) is String }) McpArgs.argvOf(rawArgs) else emptyList()
+        // A string is split on whitespace, which breaks the brief: refuse it here, before the background and foreground roads.
+        if (name == "wkappbot_cli" && AgentDispatch.sentAsString(rawArgs))
+            return result(id, textResult(JSONObject().put("ok", false).put("error", "agent_args_must_be_array")
+                .put("message", "send Agent.cmd as an argv array in args, not a string; nothing was started").toString(), true))
         val ownerKey = SessionLog.ownerKey(token)
         val sessionKey = verifiedSession?.let(LocalAiTools::journalId)
         val opensBrowser = name == "browser_open" || notificationArgv.take(2) == listOf("cdp", "open") ||
@@ -323,6 +328,11 @@ internal class McpDispatcher(
             is AgentDispatch.Parsed.Ok -> p.request
         }
         AgentDispatch.guard(req.brief)?.let { return fail("brief_guard", it) }
+        if (backend.runsLocally(req.model)) {
+            val me = notify.withCaller(token, base) { it.id } ?: return fail("pairing_required", "this client has no pairing to answer on")
+            val r = backend.localSector(req.model, req.brief) { text -> notify.mailbox.notice(me, session, "sector_answer", text) }
+            return textResult(r.toString(), !r.optBoolean("ok"))
+        }
         val out = notify.withCaller(token, base) { me ->
             val mailbox = notify.mailbox
             val peers = mailbox.peers()

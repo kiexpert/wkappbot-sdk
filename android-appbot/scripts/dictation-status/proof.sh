@@ -14,6 +14,8 @@ E2E=android-appbot/scripts/dictation-real-guide-e2e
 M="$S/model"
 test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
 adb wait-for-device
+# A failed run keeps the crash buffer: stack traces only, so a crash while dictation starts names its cause.
+trap 'rc=$?; [ $rc = 0 ] || adb logcat -b crash -d > "$OUT/crash.txt" 2>/dev/null || true; exit $rc' EXIT
 . .github/workflows/scripts/android-appbot-anr-guard.sh
 anr_guard_settle
 adb shell svc power stayon true
@@ -56,12 +58,12 @@ mkdir -p "$RUNNER_TEMP/wk-emu-grpc"
 python3 -m grpc_tools.protoc -I "$proto_dir" -I "$protoc_include" --python_out="$RUNNER_TEMP/wk-emu-grpc" --grpc_python_out="$RUNNER_TEMP/wk-emu-grpc" "$proto_dir/emulator_controller.proto"
 export PYTHONPATH="$RUNNER_TEMP/wk-emu-grpc"
 adb forward tcp:8765 tcp:8765
-run_phase() { # off|on
+run_phase() { # off|on|light|dark
   adb shell am start -W -n "$APP/$NS.MainActivity" >/dev/null
   TOKEN="$(adb shell am broadcast -n "$APP/$NS.DebugTokenReceiver" | tr -d '\r' | sed -n 's/.*data="\([0-9a-f]*\)".*/\1/p')"
   [ -n "$TOKEN" ] || { echo "FAIL: the debug build gave no client token"; exit 1; }
-  if [ "$1" = voices ]; then
-    TOKEN="$TOKEN" python3 android-appbot/scripts/dictation-status/voices.py shoot "$discovery" "$WK_VOICES" "$OUT"
+  if [ "$1" = light ] || [ "$1" = dark ]; then
+    TOKEN="$TOKEN" python3 android-appbot/scripts/dictation-status/voices.py shoot "$discovery" "$WK_VOICES" "$OUT" "$1"
   else
     TOKEN="$TOKEN" python3 android-appbot/scripts/dictation-status/poll.py --phase "$1" --discovery "$discovery" --wavs "$M" --out "$OUT"
   fi
@@ -69,7 +71,12 @@ run_phase() { # off|on
 if [ -n "${WK_VOICES:-}" ]; then
   # the switch on, so the status answers carry what the pictures show
   prefs appbot_window_capture '<boolean name="enabled" value="true" /><long name="generation" value="1" />'
-  run_phase voices
+  # A fresh start for each theme (see two_voices), and both run even if the first one fails.
+  shots=0
+  run_phase light || shots=1
+  adb shell am force-stop $APP
+  run_phase dark || shots=1
+  [ "$shots" = 0 ] || { echo "FAIL: two-voice pictures (see report.txt)"; exit 1; }
   [ "$button" = 0 ] || { echo "FAIL: the voice model button step (see button.txt)"; exit 1; }
   exit 0
 fi

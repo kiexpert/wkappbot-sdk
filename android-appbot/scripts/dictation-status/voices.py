@@ -158,7 +158,7 @@ def evidence(out, name, words=False):
 def button(out):
     """With the word model present and no voice model: the download button's words, a tap, and the file's digest."""
     out.mkdir(parents=True, exist_ok=True)
-    wanted = "화자 구분 모델 받기 (약 29MB)"
+    wanted = "실시간 단어·화자 모델 받기 (약 268MB)"
     report, ok = [], False
     try:
         at, text = find_text("모델 받기 (약")
@@ -238,16 +238,19 @@ def seen_rows():
             "sound_code": any(re.search(r"\(=[A-Za-z0-9+/_-]+\)$", t) for _, t, _ in shown)}
 
 
-def shoot(discovery, wavs, out):
+def shoot(discovery, wavs, out, theme):
     out.mkdir(parents=True, exist_ok=True)
     try:
-        return two_voices(discovery, wavs, out)
+        return two_voices(discovery, wavs, out, theme)
     except Exception:
-        evidence(out, "voices-failure")
+        evidence(out, f"{theme}-voices-failure")
         raise
 
 
-def two_voices(discovery, wavs, out):
+def two_voices(discovery, wavs, out, only):
+    """One theme per app start. A row leaves the live list when its final sentence is ready; while the sentence model is still
+    loading, both rows stay long enough for a picture. In a second round without a restart that depended on how fast the
+    machine was."""
     mcp = poll.wait("MCP server", 120, lambda: poll.Mcp(os.environ["TOKEN"]))
     mcp.call("wkappbot_cli", {"args": "skill search check phone dictation status"})
 
@@ -256,7 +259,7 @@ def two_voices(discovery, wavs, out):
         return s["dictation_active"] and s["live_engine_loaded"]
     poll.wait("active dictation", 600, ready)
     report, bad = [], []
-    for theme, night in (("light", "no"), ("dark", "yes")):
+    for theme, night in ((only, {"light": "no", "dark": "yes"}[only]),):
         poll.adb("shell", "cmd", "uimode", "night", night)
         time.sleep(3)
         open_records()
@@ -271,20 +274,20 @@ def two_voices(discovery, wavs, out):
                     failed.append(name)
         player = threading.Thread(target=play, daemon=True)
         player.start()
-        taken = {"two": 0, "other": 0}
-        speakers, most, finished, last, duplicated, codes, labelled = set(), 0, None, 0.0, 0, 0, 0
+        taken = {"two": 0, "other": 0}  # each kind waits on its own, so an "other" picture never hides a "two" moment
+        speakers, most, finished, last, duplicated, codes, labelled = set(), 0, None, {"two": 0.0, "other": 0.0}, 0, 0, 0
         while True:
             moment = reduce(mcp.status())
             words = speaker_words(moment)
             speakers.update(words)
             most = max(most, len(words))
             kind = "two" if two_speaking(moment) else "other" if len(moment["live_lines"]) >= 2 else None
-            if kind and taken[kind] < (6 if kind == "two" else 4) and time.time() - last > 3:
+            if kind and taken[kind] < (6 if kind == "two" else 4) and time.time() - last[kind] > 3:
                 png = picture()
                 rows = seen_rows()
                 after = reduce(mcp.status())
                 taken[kind] += 1
-                last = time.time()
+                last[kind] = time.time()
                 base = f"{theme}-{kind}-{taken[kind]:02d}"
                 (out / f"{base}.png").write_bytes(png)
                 (out / f"{base}.json").write_text(json.dumps({"status_before_picture": moment, "screen_after_picture": rows,
@@ -307,7 +310,8 @@ def two_voices(discovery, wavs, out):
             bad.append(theme + ": not exactly one row per speaker")
     poll.adb("shell", "cmd", "uimode", "night", "no")
     text = "\n".join(report + (["FAIL: " + b for b in bad] or ["PASS"])) + "\n"
-    (out / "report.txt").write_text(text, encoding="utf-8")
+    with (out / "report.txt").open("a", encoding="utf-8") as file:
+        file.write(text)
     print(text)
     return 1 if bad else 0
 
@@ -344,5 +348,5 @@ if __name__ == "__main__":
     if sys.argv[1] == "button":
         sys.exit(button(pathlib.Path(sys.argv[2])))
     if sys.argv[1] == "shoot":
-        sys.exit(shoot(*map(pathlib.Path, sys.argv[2:5])))
-    sys.exit("usage: voices.py [fetch DIR | button OUTDIR | shoot DISCOVERY WAVDIR OUTDIR]")
+        sys.exit(shoot(*map(pathlib.Path, sys.argv[2:5]), sys.argv[5]))
+    sys.exit("usage: voices.py [fetch DIR | button OUTDIR | shoot DISCOVERY WAVDIR OUTDIR light|dark]")
