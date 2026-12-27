@@ -130,6 +130,21 @@ class StereoLanePipelineTest {
         assertEquals(listOf("a" to LiveWordLane.LEFT), lanes(result))
     }
 
+    /** Seen on the emulator: the next word is timed well after the next speaker began. */
+    @Test fun theNextSpeakerDoesNotTakeThePreviousWord() {
+        val r = room()
+        val result = run(r.quiet(15) + r.speech(20, loud, soft) + r.quiet(5) + r.speech(40, soft, loud),
+            listOf(10 to "a", 55 to "b"))
+        assertEquals(listOf("a" to LiveWordLane.LEFT, "b" to LiveWordLane.RIGHT), lanes(result))
+    }
+
+    /** Seen on the emulator: the last word is timed after its sound ended. */
+    @Test fun aWordTimedAfterItsSoundStaysWithThatSound() {
+        val r = room()
+        val result = run(r.quiet(15) + r.speech(20, soft, loud) + r.quiet(25), listOf(10 to "a", 36 to "b"))
+        assertEquals(listOf("a" to LiveWordLane.RIGHT, "b" to LiveWordLane.RIGHT), lanes(result))
+    }
+
     /** The first word can start inside the retained lead-in, before the voice detector fires. */
     @Test fun leadInFramesKeepTheirPosition() {
         val r = room()

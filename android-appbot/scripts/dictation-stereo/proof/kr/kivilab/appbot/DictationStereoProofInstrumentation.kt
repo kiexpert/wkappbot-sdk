@@ -108,6 +108,11 @@ class DictationStereoProofInstrumentation : Instrumentation() {
             record.startRecording()
             say("mic: raw stereo recorder channels=${record.channelCount} rate=${record.sampleRate} state=${record.recordingState}")
             val scratch = ShortArray(640)
+            // The same reads through the app's channel reader and lane classifier. The route gate is NOT involved here.
+            val reader = StereoCaptureContract.Reader()
+            val route = StereoCaptureContract.DirectRoute(1, 1, 2, "synthetic-first", "synthetic-second")
+            val mono = ShortArray(320)
+            var energy: ChannelEnergy? = null
             var meter = StereoCaptureContract.SignalMeter()
             var second = 0
             val begun = SystemClock.uptimeMillis()
@@ -115,8 +120,17 @@ class DictationStereoProofInstrumentation : Instrumentation() {
                 val count = record.read(scratch, 0, scratch.size)
                 check(count >= 0) { "read failed" }
                 meter.observe(scratch, count)
+                reader.read(mono, route, { route }, { true }) { out, limit ->
+                    minOf(count, limit).also { scratch.copyInto(out, 0, 0, it) }
+                }
+                reader.lastEnergy?.let { energy = energy?.plus(it) ?: it }
                 if (meter.frames >= 16_000 || SystemClock.uptimeMillis() - begun > 60_000) {
-                    say("mic: raw second ${++second} ${figures(meter.result())}")
+                    val signal = meter.result()
+                    val lane = energy?.balanceDb()?.let { StereoLaneClassifier.lane(listOf(it)).name }
+                    // Seconds that carried injected audio only; the rest is the idle noise floor.
+                    say("mic: raw second ${++second} ${figures(signal)} channels=${reader.signalState} " +
+                        "lane=${if (signal != null && signal.firstRms > 200) lane else "idle"}")
+                    energy = null
                     meter = StereoCaptureContract.SignalMeter()
                 }
             }
