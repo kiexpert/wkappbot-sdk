@@ -164,10 +164,8 @@ internal class OwnerOfflineDictation private constructor() {
                                     canAttempt = { permitted() && graph.canPreviewNow() },
                                 ),
                                 // Word-by-word row while the model is present; the Whisper preview above stays the fallback.
-                                liveStream = StreamingLiveWords { DictationStreamEngine.current().takeIf { permitted() } },
-                                deferFinals = true), canary,
+                                liveStream = StreamingLiveWords { DictationStreamEngine.current().takeIf { permitted() } }), canary,
                             asynchronousCapture = true,
-                            asyncFinals = true,
                             onBacklog = { DictationBacklog.level = it },
                             onCaptureEnded = { run.requestStop() },
                             workerTiming = run.workerTiming)

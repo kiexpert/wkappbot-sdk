@@ -52,8 +52,6 @@ internal class OfflineDictationResults(
     private var session: ActiveSession? = null
     private var route: ActiveRoute? = null
     private var utterance: ActiveUtterance? = null
-    /** Ended sentences awaiting their decode; each keeps its sequence and time. Bounded by the caller's queue. */
-    private val deferred = HashMap<Utterance, ActiveUtterance>()
     private var routeEpoch = -1L
 
     /** Called only by the authorization owner after explicit session-start consent. */
@@ -104,18 +102,6 @@ internal class OfflineDictationResults(
         return preview.update(current.epoch, decoderStep, hypothesis, words) != null
     }
 
-    /** The sentence ended but its text is not decoded yet: the next sentence may begin. */
-    @Synchronized fun defer(key: Utterance): Boolean {
-        val state = utterance?.takeIf { it.key === key } ?: return false
-        deferred[key] = state
-        endUtterance()
-        return true
-    }
-
-    private fun find(key: Utterance) = deferred[key] ?: utterance?.takeIf { it.key === key }
-
-    private fun finish(key: Utterance) { if (deferred.remove(key) == null) endUtterance() }
-
     /** Pull on render. A closed or replaced route cannot retrieve the current session's preview. */
     @Synchronized fun currentPreview(key: Route): LocalCaptionPreview.View? =
         if (route?.key === key && key.isAuthorized()) preview.current() else null
@@ -123,23 +109,22 @@ internal class OfflineDictationResults(
     /** Only for the optional review-only canary, while the exact original utterance is current.
      * A caller must admit PCM only after ARCHIVED, never on rejected/duplicate writes. */
     @Synchronized fun retryIdentity(key: Utterance): DeferredRecognitionQueue.Key? {
-        val state = find(key) ?: return null
+        val state = utterance ?: return null
         val active = session ?: return null
-        if (!active.key.isAuthorized() || route?.key?.isAuthorized() != true) return null
+        if (state.key !== key || !active.key.isAuthorized() || route?.key?.isAuthorized() != true) return null
         return DeferredRecognitionQueue.Key(active.storageId, state.sequence, state.spokenAt)
     }
 
     @Synchronized fun discard(key: Utterance): Boolean {
-        if (deferred.remove(key) != null) return true
         if (utterance?.key !== key) return false
         endUtterance()
         return true
     }
 
     @Synchronized fun submitFinal(key: Utterance, decoderStep: Long, text: String, evidence: Evidence): Outcome {
-        val state = find(key) ?: return Outcome.REJECTED
+        val state = utterance ?: return Outcome.REJECTED
         val active = session ?: return Outcome.REJECTED
-        if (!active.key.isAuthorized() || route?.key?.isAuthorized() != true || decoderStep <= state.lastUpdate ||
+        if (!active.key.isAuthorized() || route?.key?.isAuthorized() != true || state.key !== key || decoderStep <= state.lastUpdate ||
             evidence == Evidence.UNVERIFIED || !validFinalText(text)) return Outcome.REJECTED
 
         // This authorization read is the archive admission linearization point.
@@ -148,8 +133,8 @@ internal class OfflineDictationResults(
         val result = sink.appendFinal(active.storageId, state.sequence, state.spokenAt, text,
             evidence == Evidence.CONFIRMED_CAPTION)
         return when (result) {
-            Write.INSERTED -> { finish(key); Outcome.ARCHIVED }
-            Write.ALREADY_EXISTS -> { finish(key); Outcome.REJECTED }
+            Write.INSERTED -> { endUtterance(); Outcome.ARCHIVED }
+            Write.ALREADY_EXISTS -> { endUtterance(); Outcome.REJECTED }
             // Do not hold final text in the adapter; caller may resubmit exactly while route is active.
             Write.TEMPORARILY_UNAVAILABLE -> Outcome.RETRY_REQUIRED
         }
@@ -183,6 +168,5 @@ internal class OfflineDictationResults(
         route?.let { it.key.revoke(); preview.clear(it.epoch) }
         route = null
         utterance = null
-        deferred.clear()
     }
 }

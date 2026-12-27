@@ -1,7 +1,7 @@
 package kr.kivilab.appbot.ui
 
 /**
- * Runs only on the frame worker (only a [Observation.PendingFinal] decodes beside it, with [asyncFinals]). The trusted installed recognizer is synchronous and
+ * Runs only on the decoder worker. The trusted installed recognizer is synchronous and
  * offline, never retains the borrowed PCM array, and discards all acoustic context on reset.
  * This class does not choose a recognizer or start Android capture by itself.
  */
@@ -19,7 +19,6 @@ internal class OfflineDictationPipeline(
     onCaptureEnded: () -> Unit = {},
     capacityFrames: Int = 4_500,
     private val workerTiming: DictationWorkerTiming? = null,
-    asyncFinals: Boolean = false,
 ) : AutoCloseable {
     interface Recognizer {
         fun acceptPcm16(pcm: ShortArray, length: Int): Observation
@@ -38,32 +37,11 @@ internal class OfflineDictationPipeline(
         data object Discard : Observation
         data class Partial(val text: String, val words: List<LiveWord> = emptyList()) : Observation
         data class Endpoint(val text: String, val evidence: OfflineDictationResults.Evidence) : Observation
-        /** A finished sentence whose decode has not run yet. Owns its PCM copy until [wipe]. */
-        class PendingFinal(
-            val pcm: ShortArray,
-            private val probe: ((ShortArray, Int) -> OfflineWhisperSession.LexicalProbe?)?,
-            private val plain: (ShortArray, Int) -> Observation,
-        ) : Observation {
-            fun decode(): Decoded? {
-                if (probe != null) return probe.invoke(pcm, pcm.size)?.let {
-                    Decoded(Endpoint(it.reviewText, OfflineDictationResults.Evidence.CONFIRMED_REVIEW), it)
-                }
-                val result = plain(pcm, pcm.size) as? Endpoint ?: return null
-                return Decoded(if (result.evidence == OfflineDictationResults.Evidence.CONFIRMED_CAPTION)
-                    result.copy(evidence = OfflineDictationResults.Evidence.CONFIRMED_REVIEW) else result, null)
-            }
-            fun wipe() { pcm.fill(0) }
-        }
     }
-
-    /** What one final decode produced; [probe] is present only for the lexical review path. */
-    data class Decoded(val endpoint: Observation.Endpoint, val probe: OfflineWhisperSession.LexicalProbe?)
 
     enum class Outcome { QUIET, PREVIEW, ARCHIVED, FINAL_NOT_SAVED, CLOSED }
 
-    private val finals = if (asyncFinals) DictationFinalQueue() else null
-    /** Written by the frame worker; the final-decode thread reads it for timing admission only. */
-    @Volatile private var route: OfflineDictationResults.Route? = null
+    private var route: OfflineDictationResults.Route? = null
     private var utterance: OfflineDictationResults.Utterance? = null
     private var step = 0L
     private var outcome = Outcome.QUIET
@@ -86,8 +64,7 @@ internal class OfflineDictationPipeline(
     fun queueSnapshot(): DictationQueueSnapshot? = asyncPump?.snapshot()
 
     /** Optional live partials never contend with an already queued endpoint. */
-    fun canPreviewNow(): Boolean = routeForPresentation() != null && keepingUpNow() && !backlogged &&
-        finals?.idle != false // a preview would wait for the final decode on the shared decoder
+    fun canPreviewNow(): Boolean = routeForPresentation() != null && keepingUpNow() && !backlogged
 
     /** True while queued audio is still being drained (see [LocalPcmCapture.backlogged]). */
     val backlogged: Boolean get() = asyncPump?.backlogged ?: checkNotNull(pump).backlogged
@@ -95,7 +72,6 @@ internal class OfflineDictationPipeline(
 
     fun advance(): Outcome {
         outcome = Outcome.QUIET
-        finals?.drain(::applyFinal)
         return when (asyncPump?.tick() ?: checkNotNull(pump).tick()) {
             LocalPcmCapture.Tick.CLOSED -> {
                 clearRoute()
@@ -109,7 +85,7 @@ internal class OfflineDictationPipeline(
                 ) {
                     if (whisperWindow?.tryStart(freshBoundary = true) == true) recognizer.reset()
                 }
-                outcome
+                Outcome.QUIET
             }
             LocalPcmCapture.Tick.FRAME -> outcome
         }
@@ -173,35 +149,6 @@ internal class OfflineDictationPipeline(
                 if (results.partial(key, step++, obs.text, audioBacked = true, words = obs.words)) outcome = Outcome.PREVIEW
             }
             is Observation.Endpoint -> { archiveEndpoint(current, obs, needIdentity = false) }
-            is Observation.PendingFinal -> deferFinal(current, obs)
-        }
-    }
-
-    /** Reserves the sentence's place in the archive order, then hands its decode to the second thread. */
-    private fun deferFinal(current: OfflineDictationResults.Route, pending: Observation.PendingFinal) {
-        val queue = finals
-        val key = if (queue == null) null else currentUtterance(current)
-        if (queue == null || key == null || !results.defer(key)) {
-            pending.wipe(); endUtterance(); return
-        }
-        val order = step
-        utterance = null
-        step = 0L
-        queue.submit(DictationFinalQueue.Final(current, key, order, pending), { routeCurrent(current) }, ::applyFinal)
-    }
-
-    private fun applyFinal(final: DictationFinalQueue.Final, decoded: Decoded?) {
-        val current = final.route
-        if (decoded == null || !routeCurrent(current)) { results.discard(final.key); return }
-        val probe = decoded.probe
-        val identity = if (probe != null) results.retryIdentity(final.key) else null
-        val result = submitToArchive(current, final.key, final.order, decoded.endpoint)
-        results.discard(final.key) // no-op once archived; a refused sentence is dropped, never retried later
-        if (result != OfflineDictationResults.Outcome.ARCHIVED || identity == null || probe == null) return
-        if (routeCurrent(current) && canary?.mayProbe() == true) {
-            canary.admit(identity, final.pending.pcm, final.pending.pcm.size, probe,
-                allowAcousticHint = keepingUpNow(refresh = true),
-                optionalCurrent = { routeCurrent(current) && keepingUpNow() })
         }
     }
 
@@ -213,14 +160,8 @@ internal class OfflineDictationPipeline(
         }
         val key = currentUtterance(current) ?: return null
         val identity = if (needIdentity) results.retryIdentity(key) else null
-        val result = submitToArchive(current, key, step++, obs)
-        endUtterance()
-        return if (result == OfflineDictationResults.Outcome.ARCHIVED) identity else null
-    }
-
-    /** Archive admission remains synchronous with the existing route guard. Null: the route was lost. */
-    private fun submitToArchive(current: OfflineDictationResults.Route, key: OfflineDictationResults.Utterance,
-        order: Long, obs: Observation.Endpoint): OfflineDictationResults.Outcome? {
+        val order = step++
+        // Archive admission remains synchronous with the existing route guard.
         // No audio is consumed here: the measured input span is explicitly zero.
         fun tryArchive(): OfflineDictationResults.Outcome {
             val work = { results.submitFinal(key, order, obs.text, obs.evidence) }
@@ -230,11 +171,12 @@ internal class OfflineDictationPipeline(
         var result = tryArchive()
         if (result == OfflineDictationResults.Outcome.RETRY_REQUIRED) {
             check(authorized())
-            if (!routeCurrent(current)) return null
+            if (!routeCurrent(current)) { endUtterance(); return null }
             result = tryArchive()
         }
         outcome = if (result == OfflineDictationResults.Outcome.ARCHIVED) Outcome.ARCHIVED else Outcome.FINAL_NOT_SAVED
-        return result
+        endUtterance()
+        return if (result == OfflineDictationResults.Outcome.ARCHIVED) identity else null
     }
 
     /** Internal canary seam only. Calling code must guarantee no new live capture PCM
@@ -281,9 +223,7 @@ internal class OfflineDictationPipeline(
         try {
             asyncPump?.close() ?: pump?.close()
         } finally {
-            try { finals?.close() } finally {
-                try { clearRoute() } finally { try { canary?.close() } finally { whisperWindow?.close() } }
-            }
+            try { clearRoute() } finally { try { canary?.close() } finally { whisperWindow?.close() } }
         }
     }
 }
