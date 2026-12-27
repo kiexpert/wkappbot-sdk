@@ -1180,7 +1180,8 @@ jobs:
         run: |
           node tools/wkjs/selftest.js
       - name: Remove pwsh from PATH (none leg)
-        if: (matrix.ps == 'none') && env.LEG_OFF != '1'
+        # Runs after a red selftest too, so one red row never hides the suites below.
+        if: (!cancelled()) && (matrix.ps == 'none') && env.LEG_OFF != '1'
         run: |
           np=""; IFS=:; for d in $PATH; do { [ -e "$d/pwsh" ] || [ -e "$d/pwsh.exe" ]; } && continue; np="$np${np:+:}$d"; done; unset IFS
           # Kept as a bash-side PATH: on Windows GITHUB_ENV wants a Windows-style PATH, so the run step applies it inline.
@@ -1197,7 +1198,7 @@ jobs:
             s=s.replace(/(["\x27])(allow|deny|block)\1/g,(m,q,v)=>q+(v==="allow"?"deny":"allow")+q);fs.writeFileSync(f,s)' "$g"
           echo "BROKEN guard <sha256:$(printf '%s' "$(basename "$g")" | perl -MDigest::SHA=sha256_hex -ne 'print substr(sha256_hex($_),0,8)')>"
       - name: Parity run (node suites; the PowerShell oracles are gone)
-        if: env.LEG_OFF != '1'
+        if: (!cancelled()) && env.LEG_OFF != '1'
         working-directory: kih
         run: |
           # Every suite listed in tools/wkjs/suites.json runs under node on this OS and leg. Strict: exit 1 on any red
