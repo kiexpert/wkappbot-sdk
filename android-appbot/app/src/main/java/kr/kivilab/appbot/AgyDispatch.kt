@@ -50,14 +50,16 @@ internal class AgyDispatch(
             if (!PROCESS.tryAcquire()) return answer(Reply.Refused("agy_busy", "an agy process is running; one runs at a time so its log lines are its own"))
             val version: String?
             try {
-                val (st, noHook) = watched(AgyCommand.statusArgs(bin), workRoot, STATUS_MS)
+                // agy 1.6.4 writes no log for `login --status` (measured on a phone), so a missing line says nothing here;
+                // every run that can use a tool still needs its own line, see work().
+                val (st, badHook) = watched(AgyCommand.statusArgs(bin), workRoot, STATUS_MS, lineRequired = false)
                 val v = if (st.timedOut) AgyCommand.Verdict.FAILED else AgyCommand.verdict(AgyCommand.Kind.STATUS, st.exit, st.output)
                 // A not-signed-in answer starts nothing, so it is reported as such even when no hook line came with it.
                 if (st.stopped == null && v == AgyCommand.Verdict.NEEDS_LOGIN) return answer(Reply.NeedsLogin)
                 if (st.stopped == null && v == AgyCommand.Verdict.FAILED) {
                     return answer(Reply.Refused("status_failed", AgyCommand.reply(AgyCommand.Verdict.FAILED, st.output)))
                 }
-                if (noHook != null) return answer(Reply.Refused("hooks_not_logged", "$noHook; no sector was started"))
+                if (badHook != null) return answer(Reply.Refused("hooks_not_logged", "$badHook; no sector was started"))
                 version = run(AgyCommand.versionArgs(bin), workRoot, home, STATUS_MS, null)
                     .takeIf { it.exit == 0 && !it.timedOut }?.output?.lines()?.lastOrNull { it.isNotBlank() }
             } finally {
@@ -83,9 +85,9 @@ internal class AgyDispatch(
         }
     }
 
-    /** One watched agy process. The second value is null only when this start's own lines show a loaded hook and no failure. */
-    private fun watched(argv: List<String>, cwd: File, ms: Long): Pair<AgyRun, String?> {
-        val watch = AgyHookWatch(AgyHookLines.logDir(home), hookLineMs)
+    /** One watched agy process. With [lineRequired] the second value is null only when this start's own lines show a loaded hook and no failure. */
+    private fun watched(argv: List<String>, cwd: File, ms: Long, lineRequired: Boolean = true): Pair<AgyRun, String?> {
+        val watch = AgyHookWatch(AgyHookLines.logDir(home), hookLineMs, lineRequired)
         val r = run(argv, cwd, home, ms, watch)
         return r to (r.stopped ?: watch.check(r.output, 0, true))
     }

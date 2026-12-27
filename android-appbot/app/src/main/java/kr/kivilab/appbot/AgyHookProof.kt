@@ -71,8 +71,11 @@ internal class AgyLogMark(private val root: File) {
     private companion object { const val MAX_READ = 1_000_000L }
 }
 
-/** Watches one agy process. [check] returns the reason to stop it, or null to let it run. Create it BEFORE the process starts. */
-internal class AgyHookWatch(root: File, private val limitMs: Long) {
+/**
+ * Watches one agy process. [check] returns the reason to stop it, or null to let it run. Create it BEFORE the process starts.
+ * [lineRequired] is false only for a command that runs no tool and writes no log (`login --status`): it then stops on a bad line alone.
+ */
+internal class AgyHookWatch(root: File, private val limitMs: Long, private val lineRequired: Boolean = true) {
     private val mark = AgyLogMark(root)
     private var live = false
 
@@ -81,7 +84,7 @@ internal class AgyHookWatch(root: File, private val limitMs: Long) {
             is AgyHookLines.Verdict.Bad -> v.reason
             AgyHookLines.Verdict.Live -> { live = true; null }
             AgyHookLines.Verdict.None ->
-                if (live || (!ended && elapsedMs < limitMs)) null else "agy did not log a loaded hook for this start"
+                if (!lineRequired || live || (!ended && elapsedMs < limitMs)) null else "agy did not log a loaded hook for this start"
         }
 }
 
