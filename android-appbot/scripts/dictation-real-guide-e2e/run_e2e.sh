@@ -24,7 +24,8 @@ ADB
     local got=0
     rows=$((rows + 1)); mkdir -p "$t/$rows"
     PATH="$t/bin:$PATH" RUNNER_TEMP="$t/$rows" WK_TEST_APK="$t/app.apk" WK_TEST_APK_SHA="$4" \
-      FAKE_SERIALS="$5" FAKE_QEMU="$6" FAKE_ABI="$7" FAKE_INSTALLED="$8" bash "$0" > "$t/$rows/out" 2>&1 || got=$?
+      FAKE_SERIALS="$5" FAKE_QEMU="$6" FAKE_ABI="$7" FAKE_INSTALLED="$8" \
+      WK_GUIDE_ELEMENTARY_CASE="${9:-none}" WK_GUIDE_NUMERIC_TELEMETRY="${10:-0}" bash "$0" > "$t/$rows/out" 2>&1 || got=$?
     if [[ $got == "$2" ]] && grep -q -- "$3" "$t/$rows/real-guide-e2e-evidence/state.txt"; then ok=$((ok + 1)); echo "ok   $1"
     else echo "FAIL $1 (exit $got, want $2)"; cat "$t/$rows/out"; fi
   }
@@ -33,6 +34,8 @@ ADB
   row "a physical device is refused" 1 "NOT_RUN: preflight started" "$sum" R3CN70PHYSICAL 0 arm64-v8a ""
   row "a guest without ARM64 stops as not run" 3 "NOT_RUN: production ARM64 native gate failed" "$sum" emulator-5554 1 x86_64 ""
   row "an already installed app stops as not run" 4 "NOT_RUN: test APK already installed" "$sum" emulator-5554 1 arm64-v8a package:/x.apk
+  row "unknown elementary case refused in preflight" 1 "NOT_RUN: preflight started" "$sum" emulator-5554 1 arm64-v8a "" bogus
+  row "mixed elementary and numeric modes refused in preflight" 1 "NOT_RUN: preflight started" "$sum" emulator-5554 1 arm64-v8a "" cv-normal-connected 1
   echo "RESULT $ok/$rows"
   [[ $ok == "$rows" ]]
   exit
@@ -43,6 +46,15 @@ fi
 out="$RUNNER_TEMP/real-guide-e2e-evidence"
 mkdir -p "$out"
 printf 'NOT_RUN: preflight started\n' > "$out/state.txt"
+elementary="${WK_GUIDE_ELEMENTARY_CASE:-none}"
+case "$elementary" in
+  none|cv-normal-connected|cv-whisper-variant-connected|cv-normal-irregular|cv-whisper-variant-irregular|cv-normal-holdout|cv-whisper-variant-holdout) ;;
+  *) exit 1 ;;
+esac
+if [[ "$elementary" != none ]]; then
+  [[ "${WK_GUIDE_NUMERIC_TELEMETRY:-0}" == 0 ]]
+fi
+
 [[ "$WK_TEST_APK_SHA" =~ ^[a-f0-9]{64}$ ]]
 printf '%s  %s\n' "$WK_TEST_APK_SHA" "$WK_TEST_APK" | sha256sum -c -
 mapfile -t serials < <(adb devices | awk 'NR>1 && NF {print $1}')
@@ -106,11 +118,21 @@ if [[ "${WK_GUIDE_NUMERIC_TELEMETRY:-0}" == 1 ]]; then
 else
   python3 "$script_dir/normal_onboarding.py" --serial "$serial" --evidence "$out/onboarding" | tee "$out/onboarding.log"
   printf 'Actual Guide active; route and final capture readiness verification pending\n' >> "$out/state.txt"
-  python3 "$script_dir/guide_e2e.py" --serial "$serial" --discovery "$discovery" --output "$out/guide" --apk-sha256 "$WK_TEST_APK_SHA" | tee "$out/guide.log"
+  if [[ "$elementary" == none ]]; then
+    python3 "$script_dir/guide_e2e.py" --serial "$serial" --discovery "$discovery" --output "$out/guide" --apk-sha256 "$WK_TEST_APK_SHA" | tee "$out/guide.log"
+  else
+    # Authorization and exact profile were checked after signed provenance, in
+    # the direct-main workflow. This branch still rechecks installed APK/AVD.
+    python3 "$script_dir/elementary_guide.py" --serial "$serial" --discovery "$discovery" --output "$out/guide" --apk-sha256 "$WK_TEST_APK_SHA" --case "$elementary" | tee "$out/guide.log"
+  fi
 fi
 python3 - "$out/guide/result.json" <<'PY'
 import json,sys
 r=json.load(open(sys.argv[1]))
 assert r.get("complete") is True and r.get("strict_pass") is True
 PY
-printf 'PASS: actual normal Guide + externally supplied PCM + native worker + archive\n' > "$out/state.txt"
+if [[ "${WK_GUIDE_ELEMENTARY_CASE:-none}" == none ]]; then
+  printf 'PASS: actual normal Guide + externally supplied PCM + native worker + archive\n' > "$out/state.txt"
+else
+  printf 'PASS: one actual signed Guide synthetic elementary case (not human/399-CV graduation)\n' > "$out/state.txt"
+fi

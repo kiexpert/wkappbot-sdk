@@ -20,6 +20,7 @@ from emulator_controller_pb2 import AudioFormat,AudioPacket
 from emulator_controller_pb2_grpc import EmulatorControllerStub
 from google.protobuf.empty_pb2 import Empty
 from find_discovery import matching,PORT
+from elementary_cases import CASES,synthesize
 PHRASES=(
  ("en-us","The morning train arrives at the central station. Please keep your ticket ready."),
  ("ko","오늘 회의에서 서비스 상태와 배포 권한을 확인합니다."),
@@ -73,7 +74,7 @@ def frames(raw):
   if delay>0:time.sleep(delay)
   yield AudioPacket(format=format,timestamp=epoch+off*1000000//32000,audio=raw[off:off+640])
 def main():
- p=argparse.ArgumentParser();p.add_argument("--serial",required=True);p.add_argument("--discovery",type=pathlib.Path,required=True);p.add_argument("--case",choices=("preflight","silence","english","korean1","korean2"),required=True);a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument("--serial",required=True);p.add_argument("--discovery",type=pathlib.Path,required=True);p.add_argument("--case",choices=("preflight","silence","english","korean1","korean2",*CASES),required=True);a=p.parse_args()
  validate_emulator(a.serial)
  ch,stub,meta=get_client(a.discovery,a.serial)
  try:
@@ -81,13 +82,16 @@ def main():
    print("Authenticated loopback status verified; anonymous rejected",flush=True);return
   t_synth_start=time.monotonic_ns()
   print(json.dumps({"event":"synthesis_start","case":a.case,"monotonic_ns":t_synth_start}),flush=True)
+  manifest=None
   if a.case=="silence":raw=bytes(32000*5)
+  elif a.case in CASES:raw,manifest=synthesize(a.case)
   else:
    voice,text=PHRASES[{"english":0,"korean1":1,"korean2":2}[a.case]]
    raw=bytes(32000)+pcm(voice,text)+bytes(64000)
   assert len(raw)%2==0 and 32000<=len(raw)<=32000*30
   print(json.dumps({"event":"synthesis_end","case":a.case,"monotonic_ns":time.monotonic_ns(),
-                    "samples":len(raw)//2,"sample_rate":16000,"pcm_sha256":hashlib.sha256(raw).hexdigest()}),flush=True)
+                    "samples":len(raw)//2,"sample_rate":16000,"pcm_sha256":hashlib.sha256(raw).hexdigest(),
+                    **({"elementary_recipe":manifest} if manifest else {})}),flush=True)
   print(json.dumps({"event":"stream_start","case":a.case,"monotonic_ns":time.monotonic_ns()}),flush=True)
   try:stub.injectAudio(frames(raw),metadata=meta,timeout=len(raw)/32000+25)
   except grpc.RpcError as e:
