@@ -145,4 +145,21 @@ class TestTokenScene(unittest.TestCase):
   with patch("telemetry_ui.time.sleep"):
    with self.assertRaisesRegex(Blocked,"advanced_close_unconfirmed"):u.close_advanced()
   self.assertFalse(u.safe);self.assertEqual(u.find.call_count,2)
+ def test_r1546_stop_rejects_remaining_utterance_or_lane(self):
+  from test_renderer_profile import density
+  active=density(state="마이크 활성 · 모노(경로 없음) · 입력 누락")[2]
+  off=density(state="마이크 비활성 · 입력 누락",stop=False,live=False)[2]
+  for name in ("dictation_live_utterance_1","dictation_live_lane_center"):
+   stale=list(off)+[E.Element("node",{"package":PACKAGE,"resource-id":name})]
+   u=DisposableUI.__new__(DisposableUI);u.profile=R1546;u.serial="emulator-5554"
+   u.ensure_guide=MagicMock();u.snapshot=MagicMock(side_effect=[active]+[stale]*20)
+   u.tap=MagicMock();stop=unique(active,"dictation_stop_capture");u.find=MagicMock(return_value=stop)
+   with patch("telemetry_ui.time.sleep"):
+    with self.assertRaisesRegex(Blocked,"normal_stop_not_observed"):u.stop_capture()
+   u.tap.assert_called_once_with(u.serial,stop)
+  u=DisposableUI.__new__(DisposableUI);u.profile=R1546;u.serial="emulator-5554"
+  u.ensure_guide=MagicMock();u.snapshot=MagicMock(side_effect=[active,off])
+  u.tap=MagicMock();u.find=MagicMock(return_value=stop)
+  with patch("telemetry_ui.time.sleep"):u.stop_capture()
+  u.tap.assert_called_once_with(u.serial,stop)
 if __name__=="__main__":unittest.main()

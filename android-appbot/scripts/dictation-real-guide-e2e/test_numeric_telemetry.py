@@ -74,4 +74,38 @@ class TestTelemetry(unittest.TestCase):
   c._active_conn=None
   with self.assertRaisesRegex(Blocked,"interrupted"):c._post("initialize",initial=True)
   c.close()
+ def test_modern_exact_refusal_and_budget_only_on_skill_read(self):
+  msg='REFUSED[skills-lock]: This action did NOT run: this session has not read the required skills (list version abcd). No read and no gateway receipt has arrived for: on-load, intent-lock. Read each with wkappbot_cli {"args":["skill","read","on-load"],"budget":200000} (the phone or the gateway answers it; a read cut by the output budget does not count), then retry; the ones already received are kept.'
+  self.assertEqual(modern_refusal(msg),("abcd",["on-load","intent-lock"]))
+  self.assertIsNone(refusal_missing(msg))
+  for bad in (msg+" arbitrary",msg.replace("200000","200001"),msg.replace('"skill","read"','"exec","bash"'),msg.replace("version abcd","version x/y")):
+   self.assertIsNone(modern_refusal(bad))
+  for bad in (msg.replace('"on-load"','"other"'),msg.replace("intent-lock","on-load"),msg.replace("intent-lock","../bad/skill"),msg.replace("intent-lock","..")):
+   with self.assertRaises(Blocked):modern_refusal(bad)
+  c=Session(12345,"a"*48,modern=True)
+  with patch.object(c,"_post",return_value={"content":[{"type":"text","text":"full"}]}) as post:
+   c.read("on-load");self.assertEqual(post.call_args.args[1]["arguments"],{"args":["skill","read","on-load"],"budget":200000})
+   c._call(INTENT);self.assertNotIn("budget",post.call_args.args[1]["arguments"])
+   c._call(("dictation","status"));self.assertNotIn("budget",post.call_args.args[1]["arguments"])
+   with self.assertRaises(Blocked):c._call(("exec","bash"))
+  c=Session(12345,"a"*48)
+  with patch.object(c,"_post",return_value={"content":[{"type":"text","text":"full"}]}) as post:
+   c.read("on-load");self.assertNotIn("budget",post.call_args.args[1]["arguments"])
+ def test_modern_full_read_same_session_and_changed_list_blocked(self):
+  def msg(version,id):
+   return f'REFUSED[skills-lock]: This action did NOT run: this session has not read the required skills (list version {version}). No read and no gateway receipt has arrived for: {id}. Read each with wkappbot_cli {{"args":["skill","read","{id}"],"budget":200000}} (the phone or the gateway answers it; a read cut by the output budget does not count), then retry; the ones already received are kept.'
+  for tail,category in (((True,msg("efgh","intent-lock")),"version_changed"),((True,msg("abcd","on-load")),"receipt_unverified")):
+   c=Session(12345,"a"*48,modern=True)
+   with patch.object(c,"initialize"),patch.object(c,"_call",side_effect=[(False,RELEVANT),(False,"full skill"),(True,msg("abcd","on-load")),(False,"full onload"),tail]):
+    with self.assertRaisesRegex(Blocked,category):c.admit()
+   self.assertFalse(c.bootstrapped)
+  c=Session(12345,"a"*48,modern=True)
+  with patch.object(c,"initialize"),patch.object(c,"_call",side_effect=[(False,RELEVANT),(False,"full skill"),(True,msg("abcd","on-load")),(False,"full onload"),(False,json.dumps(status(counters()))) ]):
+   self.assertEqual(c.admit()["capture_queue"]["capacity_frames"],4500)
+  self.assertTrue(c.bootstrapped)
+  for bad in ("","x"*200001,"data [budget: kept 1 of 2 parts]","…[3 items dropped]",'{"_dropped_keys":3}',"text…[+5]","…[2 chars]text"):
+   c=Session(12345,"a"*48,modern=True)
+   with patch.object(c,"_call",return_value=(False,bad)):
+    with self.assertRaises(Blocked):c.read("on-load")
+   self.assertEqual(c.skills_read,0)
 if __name__=="__main__":unittest.main()

@@ -74,3 +74,22 @@ settled route as well as queue state, so in-case route changes remain visible.
 ### Exact r1510 VAD-row profile (source-only until real run)
 
 The profile binds published source `dfe3d9e1a2722b2c5f995234d9929419ca005c12`, versionCode 1510, exact APK SHA-256 `9443d8cdfc346735b6d912ee1e80ac8691d1b03fdf704103dc1309895066d056` and existing signer (official run 51975110890, artifact 17923380644). Its actual compact Guide may have no row after genuine quiet settle; readiness still requires the authoritative active header, route, queue and enabled Stop. A live untagged neutral acoustic slot is not VAD or a recognized word. Only the source-audited `dictation_live_utterance_<N>` ancestor with its actual progress/preview child is accepted as a genuine positive session-local utterance ordinal. Each required Korean case records canonical acoustic-bin changes, tagged progress before actual preview, two distinct recognized text hypotheses under the same ordinal, expected word, temporal archive handoff and retirement. Distinct next-case ordinal, silence without VAD ordinal and ordinary Stop are required. Missing/ambiguous observations fail rather than infer; separate old strict archive/recognition/loss gates remain. Actual XML and nearby PNG are evidence, not a synchronized exact timestamp. The report uses UI observation bounds, not the 20ms producer frame as measured end-to-end latency. Source tests only; no r1510 actual Guide success or physical Fold/whisper/multi-speaker claim.
+
+### Exact signed r1546 streaming words (source-only profile)
+
+The fixed r1546 source and APK identity add the real streaming-word branch without
+changing the r1510 historical criteria. The VAD ordinal wrapper and anonymous
+speaker prefix are unchanged. The actual row keeps its legacy progress/preview
+tag; recognized streaming words appear under its horizontal-body Column as
+unique left, centre or right lane tags. Lanes are channel-energy classifications,
+not speaker identities or measured positions. The compact route labels are
+unchanged; pending stereo attempts are still not a ready route.
+
+A required speech case must meet the earlier VAD/code/preview/retirement and
+archive gates, and additionally show two distinct lexical streaming lane
+revisions (mere channel relocation is insufficient), an expected word in one
+lane, and a streaming lane observation during input. Missing stream model or
+early acoustic observations fail the applicable quality proof, rather than
+claiming the fallback is real streaming. No claim of measured device latency,
+actual speaker separation, or signed emulator success follows from these host
+tests.

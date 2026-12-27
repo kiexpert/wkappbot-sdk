@@ -1,7 +1,7 @@
 """Pure opt-in policy controls. No emulator, credentials, or network."""
 import unittest
 from telemetry_dispatch import *
-from renderer_profile import DENSITY_IDENTITIES,SIGNER,RENDERER_IDENTITIES
+from renderer_profile import DENSITY_IDENTITIES,SIGNER,RENDERER_IDENTITIES,VAD_IDENTITIES
 def proof():
  key=next(iter(DENSITY_IDENTITIES));return dict(EXACT,source_repository="kiexpert/wkappbot-sdk",
  expected_signer_sha256=SIGNER,source_commit=key[0],version_code=key[1],apk_sha256=key[2])
@@ -28,4 +28,18 @@ class DispatchTest(unittest.TestCase):
    with self.assertRaises((ValueError,RuntimeError)):numeric_mode(env(),dict(proof(),**{k:v}))
   old=next(iter(RENDERER_IDENTITIES))
   with self.assertRaises(ValueError):numeric_mode(env(),dict(proof(),source_commit=old[0],version_code=old[1],apk_sha256=old[2]))
+ def test_r1546_only_exact_additive_id_and_provenance(self):
+  p=dict(EXACT_R1546,source_repository="kiexpert/wkappbot-sdk",expected_signer_sha256=SIGNER,
+      source_commit="39af0c138c15fdd79ab954791a0ca27d39cafc79",version_code=1546,
+      apk_sha256="fbc49edbf65ff0a0439e92e14ce9a2992f97f913fb3f417e7ffb99e92c1aa324")
+  self.assertEqual(numeric_mode(env(),p),1)
+  self.assertEqual(authorized_profile(p),R1546)
+  for k,v in (("artifact_id",EXACT["artifact_id"]),("build_run_id",EXACT["build_run_id"]),
+   ("signed_job_id",EXACT["signed_job_id"]),("zip_sha256",EXACT["zip_sha256"]),
+   ("artifact_name","wrong"),("version_code",1547),("source_commit","0"*40),
+   ("expected_signer_sha256","0"*64),("apk_sha256","0"*64)):
+   with self.assertRaises((ValueError,RuntimeError)):numeric_mode(env(),dict(p,**{k:v}))
+  for key in VAD_IDENTITIES:
+   with self.assertRaises((ValueError,RuntimeError)):numeric_mode(env(),dict(p,source_commit=key[0],version_code=key[1],apk_sha256=key[2]))
+  with self.assertRaises(ValueError):numeric_mode(env(GITHUB_EVENT_NAME="pull_request"),p)
 if __name__=="__main__":unittest.main()
