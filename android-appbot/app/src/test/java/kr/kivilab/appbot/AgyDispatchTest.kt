@@ -163,11 +163,21 @@ class AgyDispatchTest {
         return r.message
     }
 
-    @Test fun aStatusRunWithoutTheHookLineStopsBeforeAnySector() {
+    /** agy 1.6.4 on a phone writes no log for `login --status`; its one-shots do write the line. */
+    @Test fun aStatusRunWithoutALogStillStartsTheSector() {
         val f = Fakes().apply { statusLog = "" }
-        assertTrue(refusedAtStatus(f).contains("did not log"))
-        assertEquals(1, f.runs.size)
+        assertTrue(start(dispatch(f)).single() is AgyDispatch.Reply.Started)
+        assertEquals(listOf("[sector abc123def456] the answer"), f.delivered)
     }
+
+    /** The first-task run is the first one that can use a tool: without its own line the brief never starts. */
+    private fun stoppedAtFirstTask(f: Fakes, d: AgyDispatch = dispatch(f)) {
+        assertTrue(start(d).single() is AgyDispatch.Reply.Started)
+        assertEquals(1, tasks(f).size); assertTrue(AgyProof.MARKER in tasks(f).single())
+        assertTrue(f.delivered.single().contains("did not log")); assertFalse(store.exists())
+    }
+
+    @Test fun noHookLineAnywhereStopsBeforeTheBrief() = stoppedAtFirstTask(Fakes().apply { statusLog = ""; oneShotLog = "" })
 
     @Test fun zeroHooksStartNothing() {
         assertTrue(refusedAtStatus(Fakes().apply { statusLog = ZERO }).contains("0 named hooks"))
@@ -186,14 +196,14 @@ class AgyDispatchTest {
     }
 
     @Test fun plainTextWithoutTheLogShapeProvesNothing() {
-        refusedAtStatus(Fakes().apply { statusLog = "loaded 1 named hooks\n" })
+        stoppedAtFirstTask(Fakes().apply { statusLog = ""; oneShotLog = "loaded 1 named hooks\n" })
     }
 
     @Test fun aLineFromAnEarlierStartIsStale() {
-        val f = Fakes().apply { statusLog = "" }
+        val f = Fakes().apply { statusLog = ""; oneShotLog = "" }
         val d = dispatch(f)
         File(AgyHookLines.logDir(File(tmp, "home")), "agy.log").apply { parentFile!!.mkdirs(); writeText(ONE) }
-        refusedAtStatus(f, d)
+        stoppedAtFirstTask(f, d)
     }
 
     @Test fun aRenamedOldLogIsStillStale() {
@@ -252,9 +262,9 @@ class AgyDispatchTest {
         assertTrue(f.runs.filter { it.contains("-p") }.all { it[it.indexOf("--mode") + 1] == "plan" })
     }
 
-    private fun shell(script: String, limit: Long): Pair<AgyRun, Long> {
+    private fun shell(script: String, limit: Long, lineRequired: Boolean = true): Pair<AgyRun, Long> {
         val home = File(tmp, "real-${System.nanoTime()}").apply { mkdirs() }
-        val watch = AgyHookWatch(AgyHookLines.logDir(home), limit)
+        val watch = AgyHookWatch(AgyHookLines.logDir(home), limit, lineRequired)
         val began = System.currentTimeMillis()
         val r = AgyRuntime.run(listOf("/bin/sh", "-c", "mkdir -p .gemini/antigravity-cli/log; $script"), home, home, 20_000, watch)
         return r to (System.currentTimeMillis() - began)
@@ -268,6 +278,13 @@ class AgyDispatchTest {
     @Test fun aRealProcessWithNoHookLineIsStoppedAtTheLimit() {
         val (r, ms) = shell("exec sleep 15", 500)
         assertTrue(r.stopped!!.contains("did not log")); assertTrue(ms < 8_000)
+    }
+
+    @Test fun aSlowStatusWithNoLineRunsOnButZeroHooksStillKillsIt() {
+        val (quiet, _) = shell("sleep 2; echo signed in", 300, lineRequired = false)
+        assertNull(quiet.stopped); assertEquals("signed in", quiet.output.trim())
+        val (zero, ms) = shell("echo '${ZERO.trim()}' > .gemini/antigravity-cli/log/a.log; exec sleep 15", 300, lineRequired = false)
+        assertTrue(zero.stopped!!.contains("0 named hooks")); assertTrue(ms < 8_000)
     }
 
     @Test fun aRealProcessWithALiveLineRunsOn() {
