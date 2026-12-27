@@ -446,6 +446,12 @@ object BrowserController {
         Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
     }
 
+    /** The screenshot, refused while a sensitive field is on the page. */
+    fun guardedScreenshot(ctx: Context): String {
+        SensitivePage.refusal(runCatching { evalRaw(ctx, SensitivePage.PROBE, 5_000) }.getOrNull())?.let { error(it) }
+        return screenshot(ctx)
+    }
+
     /** Pop the browser to the foreground for a login / captcha / SMS step the owner does himself. */
     fun needHuman(ctx: Context, reason: String, touchToTakeover: Boolean = false): String = onMain {
         check(humanReason == null) { "이미 사용자가 브라우저를 조작 중이에요." }

@@ -116,4 +116,22 @@ says "a rejected promise is a failure that says why" "$(b_eval 'Promise.reject(n
 says "a promise that never settles is given up on" "$(b_eval 'new Promise(function(){})' || true)" '"ok":false,.*not settled'
 says "a promise kept in a variable is not waited for" "$(b_eval 'var kept = new Promise(function(){}); 5' || true)" '"result":"5"'
 says "cdp eval waits for a promise too" "$(cdp open 'data:text/html,%3Ctitle%3Eq%3C/title%3E' --tab 2 >/dev/null; cdp eval 'Promise.resolve("done")' --tab 2 || true)" '"result":"done"'
+echo "--- in-app browser: snapshot and act by ref ---"
+b_snap() { mcp_tool browser_snapshot "${1:-$NO_ARGS}"; }
+NO_ARGS="{}"
+b_act() { mcp_tool browser_act "$1"; }
+b_open 'data:text/html,%3Cinput%20aria-label=Name%3E%3Cbutton%20onclick=%22document.title=document.querySelector(String.fromCharCode(105,110,112,117,116)).value%22%3Ego%3C/button%3E' >/dev/null
+says "a snapshot numbers the field and the button" "$(b_snap || true)" 'e1.*Name.*e2.*button.*go'
+says "typing by ref reads the value back" "$(b_act '{"op":"type","ref":"e1","text":"by \"ref\" 한글"}' || true)" 'by .*ref.* 한글'
+says "a delta snapshot names only the changed field" "$(b_snap '{"delta":true}' || true)" 'delta.*changed.*e1.*removed'
+says "a click by ref runs the page's handler" "$(b_act '{"op":"click","ref":"e2"}' >/dev/null; b_eval 'document.title' || true)" 'by .*ref'
+says "expect waits for a text" "$(b_eval 'setTimeout(function(){document.body.append("arrived")},500); null' >/dev/null; b_act '{"op":"expect","kind":"text","value":"arrived","timeoutMs":5000}' || true)" 'result.*:.*"seen'
+says "a ref that is gone says so" "$(b_act '{"op":"click","ref":"e99"}' || true)" 'stale_ref'
+says "an unknown op is refused" "$(b_act '{"op":"drag","ref":"e1"}' || true)" '"ok":false,.*unknown op'
+b_open 'data:text/html,%3Cinput%20id=k%20type=password%3E' >/dev/null
+b_eval 'document.getElementById("k").value = "wk-leak-5512"; document.getElementById("k").type = "password"; null' >/dev/null
+HIDDEN="$(b_snap || true)"
+says "a password value is hidden in the snapshot" "$HIDDEN" 'hidden'
+if printf '%s' "$HIDDEN" | grep -q 'wk-leak-5512'; then echo "FAIL: the snapshot shows the password value"; WRONG=1; fi
+says "a screenshot of a page with a password field is refused" "$(mcp_tool browser_screenshot '{}' || true)" '"ok":false,.*browser_need_human'
 [ "$WRONG" = 0 ] || { adb logcat -d | grep -E 'AppBotBrowser|CONSOLE' | tail -20; exit 1; }
