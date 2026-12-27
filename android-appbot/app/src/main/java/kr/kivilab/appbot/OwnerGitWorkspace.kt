@@ -116,16 +116,16 @@ internal object OwnerGitWorkspace {
         fun bad(message: String) = JSONObject().put("ok", false).put("error", message)
         if (!BuildConfig.OWNER_GIT_RELEASE || !loaded) return bad("Native owner Git is not available in this build")
         val verb = argv.getOrNull(1)
-        if (verb == "login" || verb == "status") return if (argv.size == 2) {
-            login(ctx, requestOwner = verb == "login")
-        } else bad("usage: wkappbot git $verb (no token, path, or arguments)")
+        if (verb == "login") return if (argv.size == 2) {
+            login(ctx, requestOwner = true)
+        } else bad("usage: wkappbot git login (no token, path, or arguments)")
         val operation = when {
             verb == "branch-create" && argv.size in 2..3 -> 0
             verb == "file-write" && argv.size == 4 -> 1
             verb == "file-edit" && argv.size == 5 -> 2
             verb == "commit" && argv.size == 4 -> 3
             verb == "push" && argv.size in 2..3 -> 4
-            else -> return bad("usage: wkappbot git login | status | branch-create [BRANCH] | file-write FILE CONTENT | file-edit FILE OLD NEW | commit FILE MESSAGE | push [BRANCH]")
+            else -> return bad("usage: wkappbot git login | branch-create [BRANCH] | file-write FILE CONTENT | file-edit FILE OLD NEW | commit FILE MESSAGE | push [BRANCH]")
         }
         val selectedBranch = argv.getOrNull(2)?.takeIf { operation == 0 || operation == 4 }
         if (selectedBranch != null && !OwnerGitBranch.valid(selectedBranch)) return bad("Invalid Git branch name")
@@ -196,6 +196,11 @@ internal object OwnerGitWorkspace {
                 ca.path, file, value, replace).map { it?.toByteArray(Charsets.UTF_8) }.toTypedArray()
             val result = try { nativeOperation(operation, inputs) } finally { inputs[2]?.fill(0) }
             val code = result?.substringBefore(':')?.toIntOrNull() ?: 9
+            fun note(ok: Boolean, error: String?) = runCatching {
+                writeJournal(ctx, repository, OwnerGitJournal.record(readJournal(ctx, repository), verb!!, file,
+                    result?.substringAfter(':', "")?.takeIf { operation == 3 && it.isNotEmpty() }, ok, error,
+                    branch, System.currentTimeMillis()))
+            }
             if (code != 0) return bad(when (code) {
                 1 -> "Invalid Git operation"
                 2 -> "Select a branch with git branch-create first"
@@ -208,7 +213,8 @@ internal object OwnerGitWorkspace {
                 10 -> "GitHub credential authentication failed; check wkappbot git status and reconnect using wkappbot git login if needed"
                 11 -> "Git HTTPS certificate verification failed; check the trusted connection before retrying"
                 else -> "Native Git operation failed"
-            })
+            }.also { note(false, it) })
+            note(true, null)
             if (operation == 0 && (branch != previous || !exact)) {
                 if (!state.edit().putString("branch", branch).putBoolean(EXACT_BRANCH, true)
                     .putString(LEGACY_CHECKOUT_BRANCH, legacy).commit()) return bad("Could not save the selected branch")
@@ -222,6 +228,27 @@ internal object OwnerGitWorkspace {
         } catch (_: LinkageError) {
             bad("Native owner Git bridge is not included in this build")
         }
+    }
+
+    /** Read-only view for the git read verbs: login state, enrolled repository and branch, journal. */
+    fun held(ctx: Context): OwnerGitReads.Held = synchronized(lock) {
+        val state = if (BuildConfig.OWNER_GIT_RELEASE) runCatching { prefs(ctx) }.getOrNull() else null
+        val login = if (!BuildConfig.OWNER_GIT_RELEASE) JSONObject().put("state", "owner_git_not_in_this_build")
+            else login(ctx, requestOwner = false)
+        val repository = runCatching { state?.getString("repo", null) }.getOrNull()?.takeIf(repositoryPattern::matches)
+        val branch = runCatching { state?.let {
+            OwnerGitBranch.stored(it.getString("branch", null), it.getBoolean(EXACT_BRANCH, false)) } }.getOrNull()
+        OwnerGitReads.Held(login, repository, branch, repository?.let { readJournal(ctx, it) } ?: JSONObject())
+    }
+
+    private fun journalFile(ctx: Context) = File(ctx.noBackupFilesDir, "wk-owner-git-journal.json")
+
+    private fun readJournal(ctx: Context, repository: String): JSONObject =
+        runCatching { JSONObject(journalFile(ctx).readText()).getJSONObject(repository) }.getOrDefault(JSONObject())
+
+    private fun writeJournal(ctx: Context, repository: String, journal: JSONObject) {
+        val all = runCatching { JSONObject(journalFile(ctx).readText()) }.getOrDefault(JSONObject())
+        journalFile(ctx).writeText(all.put(repository, journal).toString())
     }
 
     private fun login(ctx: Context, requestOwner: Boolean): JSONObject {

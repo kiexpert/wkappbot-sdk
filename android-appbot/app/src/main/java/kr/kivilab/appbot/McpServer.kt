@@ -835,7 +835,7 @@ class McpServer : Service() {
             .put(tool("core_status", "Report the active Android runtime version and origin"))
             .also { arr -> (updateTools() + AppSettingsTools.schemas() + GitHubTools.schemas()).forEach { arr.put(it) } }
             .also { arr -> TASK_TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
-            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Read-only dictation diagnostics: dictation status, model-status, review-status, archive-status. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI.", JSONObject()
+            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Read-only dictation diagnostics: dictation status, model-status, review-status, archive-status. Read-only git: status (what the app holds), log, branch, show SHA --stat, diff --stat; none needs the write opt-in or opens the login UI.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
                     .put(JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))))))
@@ -1092,8 +1092,15 @@ class McpServer : Service() {
                 val reply = PublicSdkActions.call(argv)
                 return textResult(reply.toString(), !reply.optBoolean("ok"))
             }
-            if (argv.firstOrNull() == "git" &&
-                argv.getOrNull(1) in setOf("login", "status", "branch-create", "file-write", "file-edit", "commit", "push")) {
+            // Read verbs change nothing and need no write opt-in; the harness and session checks above still applied.
+            if (OwnerGitReads.owns(argv)) {
+                val reply = OwnerGitReads.call(argv, OwnerGitWorkspace.held(applicationContext),
+                    BuildConfig.OWNER_GIT_RELEASE, ownerGitOAuth, OwnerGitWorkspace.githubReads(applicationContext))
+                return textResult(reply.toString(), !reply.optBoolean("ok")).also {
+                    if (reply.optBoolean("ok")) it.put("structuredContent", reply)
+                }
+            }
+            if (OwnerGitGate.needsOptIn(argv)) {
                 if (!BuildConfig.OWNER_GIT_RELEASE || !ownerGitOAuth) {
                     return textResult("Git changes require owner opt-in and the paired fixed Device Bridge OAuth connection", true)
                 }
