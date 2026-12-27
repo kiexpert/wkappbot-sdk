@@ -25,9 +25,11 @@ jobs:
       - name: Compile QA-only APK with exact existing capture contract
         run: |
           d=experiments/stereo-44100-device-qa
-          python3 -m py_compile "$d/run.py" "$d/stage-contract.py"
+          python3 -m py_compile "$d/run.py" "$d/stage-contract.py" "$d/prepare-client.py"
           python3 "$d/run.py"
           python3 "$d/stage-contract.py"
+          python3 "$d/prepare-client.py"
+          bash "$d/run-avd.sh"
           python3 "$d/stage-contract.py" --repo . --dest "$d/app/build/exact-contract"
           gradle -p "$d" :app:assembleDebug :app:testDebugUnitTest --no-daemon
   actual-avd:
@@ -53,14 +55,11 @@ jobs:
           set -euo pipefail
           d=experiments/stereo-44100-device-qa
           guide=android-appbot/scripts/dictation-real-guide-e2e
+          mkdir -p "$RUNNER_TEMP/qa441-evidence"
+          printf '%s\n' '{"research_only":true,"stage":"not_run","reason":"emulator_preflight_not_completed","physical_stereo_proven":false}' > "$RUNNER_TEMP/qa441-evidence/result.json"
           python3 "$d/stage-contract.py" --repo . --dest "$d/app/build/exact-contract"
           gradle -p "$d" :app:assembleDebug :app:testDebugUnitTest --no-daemon
           timeout 180 python -m pip install --timeout 30 --retries 2 -r "$guide/requirements.txt"
-          proto_dir="$ANDROID_HOME/emulator/lib"; proto="$proto_dir/emulator_controller.proto"
-          test -s "$proto"
-          include="$(python -c 'import pathlib,grpc_tools;print(pathlib.Path(grpc_tools.__file__).parent/"_proto")')"
-          mkdir -p "$RUNNER_TEMP/qa441-grpc" "$RUNNER_TEMP/qa441-evidence"
-          python -m grpc_tools.protoc -I "$proto_dir" -I "$include" --python_out="$RUNNER_TEMP/qa441-grpc" --grpc_python_out="$RUNNER_TEMP/qa441-grpc" "$proto"
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
@@ -76,16 +75,8 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -grpc 8554 -grpc-use-token
-          script: |
-            set -euo pipefail
-            d=experiments/stereo-44100-device-qa
-            guide=android-appbot/scripts/dictation-real-guide-e2e
-            mapfile -t serials < <(adb devices | awk 'NR>1 && NF {print $1}')
-            [[ ${#serials[@]} == 1 && "${serials[0]}" =~ ^emulator-[0-9]+$ ]]
-            [[ "$(adb -s "${serials[0]}" shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
-            for fw in iptables ip6tables; do sudo "$fw" -C INPUT ! -i lo -p tcp --dport 8554 -j DROP; done
-            discovery="$(python3 "$guide/find_discovery.py" "${serials[0]}")"
-            PYTHONPATH="$RUNNER_TEMP/qa441-grpc" python3 "$d/run.py" --apk "$d/app/build/outputs/apk/debug/app-debug.apk" --output "$RUNNER_TEMP/qa441-evidence" --guide-tools "$guide" --discovery "$discovery"
+          # Pinned runner splits lines and executes each through sh -c.
+          script: bash experiments/stereo-44100-device-qa/run-avd.sh --actual
       - name: Upload only numeric report, never APK/audio/XML
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
