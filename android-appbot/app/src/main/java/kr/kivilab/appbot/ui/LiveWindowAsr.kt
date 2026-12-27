@@ -118,7 +118,8 @@ internal class LiveWindowAsr(
         }
         // Outside the lock: the receiver has a lock of its own.
         if (tail != null && !tokens.isNullOrEmpty()) try {
-            tail.tell(tail.fixed + placed(tokens, tail.cut, tail.fixed))
+            val said = marked(tokens, null)
+            if (said.isNotEmpty()) tail.tell(tail.fixed + placed(said, tail.cut, tail.fixed))
         } catch (_: RuntimeException) {} // display only
     }
 
@@ -127,8 +128,18 @@ internal class LiveWindowAsr(
         StreamingAsr.Token(cut / RATE.toFloat() + t.startSeconds, if (i == 0 && fixed.isNotEmpty() && !opens(t)) " " + t.text else t.text)
     }
 
-    private fun accept(tokens: List<StreamingAsr.Token>, samples: Int) {
+    /** The model ends every read with a sentence mark, also in the middle of a word. The last mark stays only after
+     * [MARK_REST] seconds without a new syllable, or when the sentence is over ([seconds] null). Marks alone are no words. */
+    private fun marked(tokens: List<StreamingAsr.Token>, seconds: Float?): List<StreamingAsr.Token> {
+        val plain = tokens.map { t -> MARKS[t.text.trim()]?.let { StreamingAsr.Token(t.startSeconds, it) } ?: t }
+        val word = plain.indexOfLast { it.text !in MARKS.values }
+        if (word < 0) return emptyList()
+        return if (seconds == null || seconds - plain[word].startSeconds >= MARK_REST) plain else plain.take(word + 1)
+    }
+
+    private fun accept(heard: List<StreamingAsr.Token>, samples: Int) {
         read = samples
+        val tokens = marked(heard, samples / RATE.toFloat())
         if (tokens.isEmpty()) return // a blank answer never takes shown words away
         val here = placed(tokens, cut, fixed)
         shown = fixed + here
@@ -160,6 +171,11 @@ internal class LiveWindowAsr(
         const val WINDOW = RATE * 8
         const val KEPT = RATE * 4
         private const val EARLY_SECONDS = 0.06f
+        /** Just under the 640 ms of quiet that end a sentence. With 0.3 s, marks came up inside running speech. */
+        const val MARK_REST = 0.6f
+        /** Every mark the model writes, as it is shown. */
+        private val MARKS = mapOf("." to ".", "," to ",", "?" to "?", "!" to "!",
+            "\u3002" to ".", "\uff0c" to ",", "\u3001" to ",", "\uff1f" to "?", "\uff01" to "!")
         /** 6 dB over the quietest frame, for this many 20 ms frames. */
         private const val STANDS_OUT = 2.0
         const val HEARD = 15

@@ -97,6 +97,19 @@ class LiveWindowAsrTest {
         assertTrue(reads.size > 2)
     }
 
+    @Test fun theLastMarkComesWhenTheVoiceRestsAndNotInsideRunningSpeech() {
+        // a new syllable every 0.2 s for 1.2 s, then quiet; every read ends in a mark
+        val a = asr { _, n -> (0 until minOf(6, n / 3200)).map { StreamingAsr.Token(it * 0.2f, "가") } + tok(n / 16_000f to "\u3002") }
+        assertEquals("가가가가가가", a.speak(75).text()) // 1.5 s heard, last syllable at 1.0 s
+        assertEquals("가가가가가가.", a.speak(30, 75).text())
+    }
+
+    @Test fun marksInsideTheSentenceStayAndMarksAloneAreNoWords() {
+        val a = asr { _, n -> if (n < 16_000) tok(0.1f to "。") else tok(0f to "네", 0.1f to ",", 0.9f to " 좋아요", 1f to "!") }
+        assertTrue(a.speak(40).isEmpty())
+        assertEquals("네, 좋아요", a.speak(30, 40).text())
+    }
+
     @Test fun aLongUtteranceKeepsEveryWordOnceWhileReadsStayShort() {
         // one syllable-word every half second; the sample value names the word, so a cut clip is read as what it holds
         var spoken = 0
@@ -142,7 +155,7 @@ class LiveWindowAsrTest {
         val told = java.util.Collections.synchronizedList(mutableListOf<String>())
         val done = CountDownLatch(1)
         try {
-            val real = LiveWindowAsr({ _, _ -> gate.await(10, TimeUnit.SECONDS); tok(0f to "늦은", 0.4f to " 말") }, pool)
+            val real = LiveWindowAsr({ _, _ -> gate.await(10, TimeUnit.SECONDS); tok(0f to "늦은", 0.4f to " 말", 0.5f to ".") }, pool)
             for (i in 0 until 40) real.feed(ShortArray(FRAME) { if (i < 5) 10 else 1000 }, 0, FRAME)
             assertTrue(real.finish { told.add(it.text()); done.countDown() }.isEmpty())
             real.reset()
@@ -151,7 +164,7 @@ class LiveWindowAsrTest {
             assertTrue(real.feed(ShortArray(FRAME) { 10 }, 0, FRAME).isEmpty())
             for (i in 0 until 40) real.feed(ShortArray(FRAME) { if (i < 5) 10 else 1000 }, 0, FRAME)
             real.finish()
-            assertEquals(listOf("늦은 말"), told.toList())
+            assertEquals(listOf("늦은 말."), told.toList())
         } finally { gate.countDown(); pool.shutdownNow() }
     }
 

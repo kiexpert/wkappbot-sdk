@@ -72,6 +72,8 @@ public final class WindowProof {
             int first = 0;
             for (int n = 9600; n <= far.length && first == 0; n += 3200)
                 if (!text(DictationWindowNative.decode(handle, far, n)).isEmpty()) first = n / 16;
+            String said = text(DictationWindowNative.decode(handle, pcm, pcm.length));
+            ok &= said.matches("(?s).*[.?!\u3002\uff1f\uff01]"); // a whole sentence ends with its mark
             letters += clean.length();
             kept += common(clean, room);
             System.out.printf("%s audio=%.2fs letters=%d far_room_same=%d first_words_by=%dms read=%dms%n",
