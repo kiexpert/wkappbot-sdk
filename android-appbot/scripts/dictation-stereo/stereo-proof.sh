@@ -26,7 +26,7 @@ for f in encoder-epoch-99-avg-1.int8.onnx decoder-epoch-99-avg-1.int8.onnx joine
   put "$M/$f" "no_backup/offline-models/$(sha256sum "$M/$f" | cut -d' ' -f1).model"
 done
 for f in 0 1 2; do put "$M/$f.wav" "files/stereo-proof/$f.wav"; done
-discovery="$(python3 "$E2E/find_discovery.py" emulator-5554 2>/dev/null)"
+discovery="$(python3 "$E2E/find_discovery.py" emulator-5554 2> "$OUT/discovery-counts.txt")" || { cat "$OUT/discovery-counts.txt"; exit 1; }
 proto_dir="${ANDROID_HOME:?}/emulator/lib"
 protoc_include="$(python3 -c 'import pathlib,grpc_tools;print(pathlib.Path(grpc_tools.__file__).parent/"_proto")')"
 mkdir -p "$RUNNER_TEMP/wk-emu-grpc"
@@ -35,6 +35,11 @@ PYTHONPATH="$RUNNER_TEMP/wk-emu-grpc" python3 android-appbot/scripts/dictation-s
 injector=$!
 trap 'kill "$injector" 2>/dev/null || true' EXIT
 adb shell am instrument -w -r $APP.test/kr.kivilab.appbot.DictationStereoProofInstrumentation | tr -d '\r' > "$OUT/instrument.log" || true
-grep -E '^(mic|lanes|PASS|FAIL|RESULT)' "$OUT/instrument.log" | awk '!seen[$0]++' | tee "$OUT/numbers.txt"
+{ grep -E '^(mic|lanes|PASS|FAIL|RESULT)' "$OUT/instrument.log" || echo "FAIL: the instrumentation reported nothing"; } | awk '!seen[$0]++' | tee "$OUT/numbers.txt"
+# Why it stopped, if it did: the instrumentation verdict and crash frames only, never exception messages.
+if ! grep -q '^RESULT ' "$OUT/numbers.txt"; then
+  grep -E '^INSTRUMENTATION_(CODE|RESULT: shortMsg)|^INSTRUMENTATION_FAILED' "$OUT/instrument.log" || head -c 600 "$OUT/instrument.log"
+  adb logcat -b crash -d | grep -oE '([a-zA-Z_.]+(Exception|Error))|at [A-Za-z0-9_.$]+\([A-Za-z0-9_.:]*\)' | head -30 || true
+fi
 echo "injector: $(sort "$OUT/inject.log" | uniq -c | tr '\n' ' ')" | tee -a "$OUT/numbers.txt"
 grep -qx 'RESULT failures=0' "$OUT/numbers.txt"
