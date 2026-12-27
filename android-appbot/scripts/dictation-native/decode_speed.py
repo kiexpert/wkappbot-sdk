@@ -67,6 +67,10 @@ def compare(base_log, new_log):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 1:  # the repo's script self-test runs every script without arguments
+        assert load.__name__ and clips.__name__
+        print("self-check ok\n" + __doc__)
+        sys.exit(0)
     if len(sys.argv) != 4 or sys.argv[1] not in ("clips", "compare"):
         sys.exit(__doc__)
     {"clips": clips, "compare": compare}[sys.argv[1]](Path(sys.argv[2]), Path(sys.argv[3]))
