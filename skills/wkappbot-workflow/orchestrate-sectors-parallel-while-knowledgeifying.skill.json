@@ -5,10 +5,10 @@
   "title_ko": null,
   "desc": "Orchestration pattern for an Opus session with many independent work units: split into disjoint-file sectors, parallel-delegate all to background executors, and spend the wait on knowledge-ification plus reflex-wiring instead of idling. Verify each agent by actual output not rc=0.",
   "steps": [
-    "WHEN: orchestrator (especially Opus) has multiple independent work units AND cheap executors available. The pattern: split into non-conflicting sectors, delegate all in parallel to the background, and spend the wait on knowledge-ification plus reflex-wiring rather than idling.",
+    "CONDUCTOR KNOWLEDGE COMPLETION GATE (FIRST): the leader must read the applicable existing responsibility skill before dispatch, and verify actual output before accepting a sector. ALWAYS preserve each verified successful path and previously undocumented useful knowledge as a concrete wisdom reflex in that skill: trigger, working steps or commands, relevant constraints, and the actual check that proved them. Strengthen an existing step instead of duplicating it; re-read the saved update and record the evidence before closing the sector or starting the next dependent delegation. A skill read, plan, report or exit code alone is not proof of completion or a saved knowledge update. Only save information and perform writes in an authorized visibility/scope; private or denied material remains private, and the completion gate never grants permission or bypasses review. Read-only research must likewise preserve verified new useful findings; if nothing new was learned, confirm the existing reusable step and record that outcome rather than inventing a lesson. Failure narratives are noise; do not copy them into task skills. Only a concise trigger/action/check for recurrence prevention belongs in the appropriate reflection skill (Dot: wkappbot skill read dot-app-reflection). This is the leader's completion obligation, not a reason to hold unrelated parallel sectors. WHEN: orchestrator (especially Opus) has multiple independent work units AND cheap executors available. The pattern: split into non-conflicting sectors, delegate all in parallel to the background, and spend the wait on knowledge-ification plus reflex-wiring rather than idling.",
     "SECTOR SPLIT: partition so sectors touch DISJOINT files (zero edit conflict). Source-edit, refactor/split, and chore (suggest filing, skill ops) sectors are naturally disjoint. Confirm the file-sets do not overlap before launching.",
     "ROUTE PER SECTOR: source edits and C-sharp splits go to codex (wkcodex) or a Sonnet-grade Agent. NEVER Haiku or Flash for C-sharp splits: they silently drop code (CLAUDE.md MANDATORY). Chores go to Agent.cmd --model auto. Launch every delegation with run_in_background true (Opus parallel policy requires background).",
-    "CONCURRENT KNOWLEDGE-IFICATION: while sectors run, the orchestrator performs jisikhwa: capture this session incidents into skills (LAYER 1 add-step), wire CLAUDE.md Emergency Reflexes rows (LAYER 2), and correct any wrong memory. The wait is the encode window, not idle time.",
+    "CONCURRENT KNOWLEDGE-IFICATION: while sectors run, use the waiting time to find and strengthen the correct existing responsibility skill, correct stale knowledge, and prepare the successful procedure or newly learned useful knowledge for verification. On return, check actual evidence, save and re-read the verified wisdom reflex and wire the existing authorized knowledge links where appropriate. Keep failure stories out of task skills; preserve only the concise recurrence-prevention trigger/action/check in the appropriate reflection skill. Use the CONDUCTOR KNOWLEDGE COMPLETION GATE above; a prepared note without verified evidence and an actual saved update is not completed knowledge-ification.",
     "VERIFY ON COMPLETION, NEVER TRUST rc=0: background codex or agents can false-succeed with rc=0, EMPTY output, and ZERO changes. On every completion read the actual output bytes plus git show --stat HEAD plus file mtime or diff before believing it. On false-success switch executor (do not third-retry the same mechanism) and re-dispatch.",
     "AGENT-BRIEF GUARD: every Agent call needs 3 or more skill reads PLUS Goal, Files, Approach, Constraints, Exit sections or the PreToolUse hook blocks the dispatch.",
     "CONCURRENCY CAP ON RAM-CONSTRAINED HOSTS (e.g. ***): parallelize non-conflicting sectors in ONE message for speed, BUT cap simultaneous background agents low enough that the RAM watchdog does not spike and kill the always-on feed daemons (wkwave_daemon/hts_realtime_watcher) -- see ram-watchdog-daemon-kill-pattern. Balance: do NOT over-serialize out of RAM fear (wastes wall-clock); do NOT over-parallelize (kills daemons). Group disjoint tasks into a few parallel sectors, not dozens.",
@@ -42,6 +42,16 @@
       "cmd": "wkappbot skill search parallel sector delegation",
       "expect": "orchestrate",
       "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read orchestrate-sectors-parallel-while-knowledgeifying",
+      "expect": "CONDUCTOR KNOWLEDGE COMPLETION GATE",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read dot-app-reflection",
+      "expect": "not repeated failure stories",
+      "prompt": null
     }
   ],
   "primary_cmd": null,
@@ -57,12 +67,15 @@
     "workflow",
     "wait",
     "false-success",
-    "background"
+    "background",
+    "지휘",
+    "지식화",
+    "지혜반사"
   ],
   "source_refs": null,
   "regression_script": null,
   "author": "claude",
   "created": "2026-06-12T04:45:20.2789182Z",
-  "updated": "2026-07-02T14:49:24.0531289Z",
-  "version": "1.29"
+  "updated": "2026-12-27T08:34:00Z",
+  "version": "1.30"
 }
