@@ -18,7 +18,9 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
         val streamOpen: Boolean = false, val streamsBegun: Long = 0, val wordUpdates: Long = 0,
         val streamFailures: Long = 0, val lastStreamFailed: Boolean = false,
         // Levels and counts only, never sound: the last utterance and the utterances that ended with no word.
-        val inputDbfs: Int? = null, val liftDb: Int? = null, val silentStreams: Long = 0)
+        val inputDbfs: Int? = null, val liftDb: Int? = null, val silentStreams: Long = 0,
+        // Utterances that began while no streaming engine was ready (or the grant was off): they got no live words.
+        val streamsNotBegun: Long = 0)
 
     @Volatile private var state = Snapshot()
     fun snapshot(): Snapshot = state
@@ -76,6 +78,7 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
         state = state.copy(streamOpen = false, streamFailures = state.streamFailures + 1, lastStreamFailed = true)
     }
     @Synchronized fun streamEnded() { if (state.streamOpen) state = state.copy(streamOpen = false) }
+    @Synchronized fun streamNotBegun() { state = state.copy(streamsNotBegun = state.streamsNotBegun + 1) }
 
     /** One begun stream ended: its input level and lift replace the last values; [words] false counts a silent stream. */
     @Synchronized fun streamUtterance(levels: LiftReadout?, words: Boolean) {
@@ -97,7 +100,7 @@ internal class CountedLiveWordStream(private val inner: LiveWordStream, private 
     private var begun = false
     private var words = false
     override fun begin(): Boolean = inner.begin().also {
-        if (it) { stats.streamBegun(); begun = true; words = false }
+        if (it) { stats.streamBegun(); begun = true; words = false } else stats.streamNotBegun()
     }
     override fun frame(pcm: ShortArray, offset: Int, count: Int, balanceDb: Float?): OfflineDictationPipeline.Observation.Partial? {
         return counted { inner.frame(pcm, offset, count, balanceDb) }
@@ -184,7 +187,8 @@ internal object DictationLiveReport {
                 .put("failures", if (started) i.stats.streamFailures else JSONObject.NULL)
                 .put("input_level_dbfs", i.stats.inputDbfs ?: JSONObject.NULL)
                 .put("lift_db", i.stats.liftDb ?: JSONObject.NULL)
-                .put("silent_streams", if (started) i.stats.silentStreams else JSONObject.NULL))
+                .put("silent_streams", if (started) i.stats.silentStreams else JSONObject.NULL)
+                .put("streams_not_begun", if (started) i.stats.streamsNotBegun else JSONObject.NULL))
             .put("dictation_active", i.active)
             .put("input_mode", when {
                 mode == null -> null

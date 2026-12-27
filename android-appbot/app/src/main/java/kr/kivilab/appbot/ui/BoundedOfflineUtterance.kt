@@ -44,6 +44,8 @@ internal class BoundedOfflineUtterance(
     private var progress: DictationLiveProgress? = null
     private var balance: Float? = null
     private var streaming = false
+    // True once this utterance's live stream has shown a word; until then the Whisper prefix stays the fallback.
+    private var streamShown = false
     private val shorthand = if (onProgress != null) LiveAcousticShorthand() else null
     private val wordBeat = if (livePreview != null || onProgress != null) WordBeatBoundaryDetector() else null
     private val unclassified = if (onProgress != null) UnclassifiedAcousticWindow(::publishProgress) else null
@@ -113,6 +115,7 @@ internal class BoundedOfflineUtterance(
             }
             unclassified?.clear()
             streaming = liveStream?.begin() == true
+            streamShown = false
             if (retainLeadingAudio) {
                 val oldest = (leadNext - leadCount + LEAD) % LEAD
                 repeat(leadCount) { i ->
@@ -145,7 +148,9 @@ internal class BoundedOfflineUtterance(
                     shorthand?.boundaries().orEmpty(), wordBeat?.estimatedSyllableFrames))
             if (voiced && (speech == LiveUtteranceSpeakers.FIRST_FRAMES || speech == LiveUtteranceSpeakers.SECOND_FRAMES))
                 offerVoice(frames * FRAME, ended = false)
-            if (streaming) return words ?: leadWords ?: OfflineDictationPipeline.Observation.None
+            // A stream that has shown no word yet leaves the Whisper prefix as its fallback, so the row is never blank.
+            if (streaming && (words != null || leadWords != null)) streamShown = true
+            if (streaming && streamShown) return words ?: leadWords ?: OfflineDictationPipeline.Observation.None
             return livePreview?.observe(utterance, frames, speech, wordBoundaryCue) ?: OfflineDictationPipeline.Observation.None
         }
         return try {
@@ -197,6 +202,7 @@ internal class BoundedOfflineUtterance(
         livePreview?.reset()
         liveStream?.reset()
         streaming = false
+        streamShown = false
         wordBeat?.reset()
         utterance.fill(0)
         frames = 0

@@ -14,6 +14,8 @@ E2E=android-appbot/scripts/dictation-real-guide-e2e
 M="$S/model"
 test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
 adb wait-for-device
+# A failed run keeps the crash buffer: stack traces only, so a crash while dictation starts names its cause.
+trap 'rc=$?; [ $rc = 0 ] || adb logcat -b crash -d > "$OUT/crash.txt" 2>/dev/null || true; exit $rc' EXIT
 . .github/workflows/scripts/android-appbot-anr-guard.sh
 anr_guard_settle
 adb shell svc power stayon true

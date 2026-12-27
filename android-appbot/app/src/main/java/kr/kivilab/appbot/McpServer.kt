@@ -725,6 +725,16 @@ class McpServer : Service() {
         override fun codeWait(owner: String, service: String, timeoutMs: Long) = CodeRouting.wait(applicationContext, owner, service, timeoutMs)
         override fun coreBudget(request: String) = CoreHost.budget(applicationContext, request)
         override fun filesDir() = this@McpServer.filesDir
+        override fun assetText(name: String): String? = try {
+            applicationContext.assets.open(name).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } catch (e: java.io.IOException) {
+            null
+        }
+        override fun appVersion(): String? = try {
+            "${BuildConfig.VERSION_NAME}/${BuildConfig.VERSION_CODE}/${packageManager.getPackageInfo(packageName, 0).lastUpdateTime}"
+        } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
+            null
+        }
         override fun noteCall(name: String) { lastToolCallAtMs = System.currentTimeMillis(); lastToolName = name }
         override fun noteError(text: String?) { lastToolCallError = text }
         override fun refresh() = refreshNotification()
@@ -872,7 +882,7 @@ class McpServer : Service() {
             .put(tool("core_status", "Report the active Android runtime version and origin"))
             .also { arr -> (updateTools() + AppSettingsTools.schemas() + GitHubTools.schemas()).forEach { arr.put(it) } }
             .also { arr -> TASK_TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
-            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Read-only dictation diagnostics: dictation status, model-status, review-status, archive-status. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI.", JSONObject()
+            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Read-only dictation diagnostics: dictation status, model-status, review-status, archive-status. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI. To start a sector send an ARGV ARRAY with background true: [\"exec\",\"Agent.cmd\",\"--model\",\"agy\",\"--brief\",\"<text holding three wkappbot skill read lines>\"]; it returns a task_id at once, read it with task_status, then the answer with ai_recv.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
                     .put(JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))))))
@@ -1028,9 +1038,17 @@ class McpServer : Service() {
             }
             val execRun = exec as? ExecTool.Parsed.Run
             val judged = (exec as? ExecTool.Parsed.Code)?.let(ExecTool::guardedArgv) ?: argv
-            val shellText = shell ?: execRun?.command ?: (exec as? ExecTool.Parsed.Code)?.code
+            val shellText = shell ?: execRun?.command ?: (exec as? ExecTool.Parsed.Code)?.let { c -> (listOf(c.code) + c.args).joinToString(" ") }
             CoreCommandGate.refusal(applicationContext, CoreCommandGate.cliLine(judged, shell ?: execRun?.command), shellText)
                 ?.let { return textResult(it, true) }
+            // Every local file the judged node script loads is judged on its own, with the same gate, before anything runs.
+            (exec as? ExecTool.Parsed.Code)?.let { code ->
+                for (module in code.modules) {
+                    val own = ExecTool.Parsed.Code(code.runtime, module.text)
+                    CoreCommandGate.refusal(applicationContext, CoreCommandGate.cliLine(ExecTool.guardedArgv(own), null), module.text)
+                        ?.let { return textResult(it, true) }
+                }
+            }
             // Dictation diagnostics use the existing ordinary tool + harness guards.
             // A misspelled or action-shaped command must not fall through to the core.
             if (argv.first().equals("dictation", ignoreCase = true)) {

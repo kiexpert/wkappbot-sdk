@@ -5,10 +5,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.system.Os
 import android.util.Log
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
@@ -110,25 +112,35 @@ object RuntimeHost {
     fun environment(ctx: Context, workDir: File): Map<String, String> {
         if (!installed(ctx)) return emptyMap()
         val root = prepare(ctx)
-        val certs = listOf("/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts").first { File(it).isDirectory }
+        val bundle = SystemCaBundle.ensure(ctx.filesDir, build = buildStamp(ctx))
         return mapOf(
             "PATH" to File(root, "bin").path + ":" + (System.getenv("PATH") ?: "/system/bin"),
             "WKRT_HOME" to File(root, "python").path,
-            "SSL_CERT_DIR" to certs,
             "HOME" to ExecTool.home(ctx.filesDir).path,
             "WK_PROC" to ProcBroker.name(ctx),
-        )
+        ) + SystemCaBundle.environmentFor(bundle)
     }
 
-    private fun spawn(ctx: Context, runtime: Runtime): Process {
+    /** The phone build and the app's last install time: a new build or an app update rewrites the certificate bundle. */
+    private fun buildStamp(ctx: Context): String = runCatching {
+        Build.FINGERPRINT + " " + ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime
+    }.getOrDefault(Build.FINGERPRINT)
+
+    private fun spawn(ctx: Context, runtime: Runtime, script: Map<String, String> = emptyMap()): Process {
         val dir = ExecTool.workDir(ctx)
         val builder = ProcessBuilder(File(nativeDir(ctx), runtime.launcher).path, "--wait").directory(dir)
         builder.environment().putAll(environment(ctx, dir))
+        builder.environment().putAll(script)
         return builder.start()
     }
 
-    /** Runs already harness-approved code in a process of its own; the answer is ShellTool's JSON plus how it started. */
-    fun execute(ctx: Context, runtime: Runtime, code: String, dir: File, timeoutSec: Long): JSONObject {
+    /**
+     * Runs already harness-approved code in a process of its own; the answer is ShellTool's JSON plus how it started.
+     * A script ([file] set) always gets a fresh process that is told its path and arguments: a waiting one cannot be.
+     */
+    fun execute(ctx: Context, runtime: Runtime, code: String, dir: File, timeoutSec: Long,
+                args: List<String> = emptyList(), file: String? = null,
+                modules: List<ExecModules.Module> = emptyList()): JSONObject {
         app = ctx.applicationContext
         if (!enabled(ctx)) return JSONObject().put("ok", false)
             .put("error", "${runtime.command} is switched off in the app's settings; nothing was run")
@@ -143,9 +155,19 @@ object RuntimeHost {
             null
         }
         var how = "waiting"
-        val process = slots.getValue(runtime).take()?.let(::send) ?: run {
+        val waiting = if (file == null) slots.getValue(runtime).take() else null
+        val process = waiting?.let(::send) ?: run {
             how = "fresh"
-            val fresh = runCatching { spawn(ctx, runtime) }.getOrElse {
+            val script = if (file == null) emptyMap()
+                else buildMap {
+                    put("WKRT_FILE", file)
+                    put("WKRT_ARGV", ExecTool.encodeArgs(args))
+                    // the judged bytes of each local module, as JSON: node-boot.js serves these instead of the disk
+                    if (modules.isNotEmpty()) put("WKRT_MODULES", JSONArray(modules.map {
+                        JSONObject().put("path", it.path).put("text", it.text)
+                    }).toString())
+                }
+            val fresh = runCatching { spawn(ctx, runtime, script) }.getOrElse {
                 return JSONObject().put("ok", false).put("error", "could not start ${runtime.command}: ${it.message}")
             }
             send(fresh) ?: return JSONObject().put("ok", false).put("error", "${runtime.command} did not take the request")

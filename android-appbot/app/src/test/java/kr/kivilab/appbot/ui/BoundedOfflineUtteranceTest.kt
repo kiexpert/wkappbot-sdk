@@ -54,6 +54,34 @@ class BoundedOfflineUtteranceTest {
         assertEquals(1, closed)
     }
 
+    private class OpenLiveStream(private val word: String?) : LiveWordStream {
+        override fun begin() = true
+        override fun frame(pcm: ShortArray, offset: Int, count: Int, balanceDb: Float?) =
+            word?.let { OfflineDictationPipeline.Observation.Partial(it) }
+        override val failed = false
+        override fun reset() = Unit
+    }
+
+    private fun previewsWhile(stream: LiveWordStream): Pair<Int, List<String>> {
+        var decodes = 0
+        val r = BoundedOfflineUtterance(Fixture(), { _, _ -> error("no endpoint yet") }, null,
+            livePreview = LiveWordPreviewCadence({ _, _ -> decodes++; "회의 API" }, { true }, { 0L }), liveStream = stream)
+        val shown = (1..150).mapNotNull { (r.acceptPcm16(voice, 320) as? OfflineDictationPipeline.Observation.Partial)?.text }
+        return decodes to shown.distinct()
+    }
+
+    @Test fun aStreamThatStaysSilentLeavesTheWhisperPreviewRunning() {
+        val (decodes, shown) = previewsWhile(OpenLiveStream(null))
+        assertTrue(decodes >= 1)
+        assertEquals(listOf("회의 API"), shown)
+    }
+
+    @Test fun aStreamThatShowsWordsKeepsTheWhisperPreviewOff() {
+        val (decodes, shown) = previewsWhile(OpenLiveStream("안녕"))
+        assertEquals(0, decodes)
+        assertEquals(listOf("안녕"), shown)
+    }
+
     @Test fun resetCannotLeakAudioIntoNextUtterance() {
         val r = BoundedOfflineUtterance(Fixture()) { _, _ -> error("not a segment") }
         repeat(5) { r.acceptPcm16(voice, 320) }

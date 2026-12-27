@@ -23,6 +23,10 @@ internal interface McpBackend {
     fun coreBudget(request: String): String?
     /** The app's files folder for `--file` briefs (null = none). */
     fun filesDir(): File?
+    /** A bundled asset as text (null = not in this build). The default refuses, so a backend that does not supply assets cannot start agy. */
+    fun assetText(name: String): String? = null
+    /** Names this installed build; it changes on an install or update (null = unknown, so no first-task proof is kept). */
+    fun appVersion(): String? = null
     /** UI/status hooks of the foreground service. */
     fun noteCall(name: String) {}
     fun noteError(text: String?) {}
