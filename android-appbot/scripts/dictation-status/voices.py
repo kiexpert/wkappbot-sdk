@@ -35,6 +35,21 @@ def pcm16(raw):
     return array.array("h", (max(-32768, min(32767, int(v * 32767))) for v in floats)).tobytes()
 
 
+def conversation(first, second):
+    """Two voices one second apart in one clip, like people answering each other. Separate clips left more than four seconds of
+    silence (injector start, lead and tail), so a phone that finished the first sentence quickly never had two rows to show.
+    The injector takes at most 30 s with its own 3 s of silence."""
+    return (first + bytes(32000) + second)[:27 * 32000]
+
+
+def write_wav(path, pcm):
+    with wave.open(str(path), "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(16000)
+        out.writeframes(pcm)
+
+
 def fetch(directory):
     directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temp:
@@ -42,16 +57,15 @@ def fetch(directory):
         urllib.request.urlretrieve(TAR_URL, archive)
         if hashlib.sha256(archive.read_bytes()).hexdigest() != TAR_SHA:
             raise RuntimeError("speech archive digest differs")
+        voices = {}
         with tarfile.open(archive) as tar:
             for name, (member, digest) in CLIPS.items():
                 raw = tar.extractfile(member).read()
                 if hashlib.sha256(raw).hexdigest() != digest:
                     raise RuntimeError("speech clip digest differs: " + name)
-                with wave.open(str(directory / f"{name}.wav"), "wb") as out:
-                    out.setnchannels(1)
-                    out.setsampwidth(2)
-                    out.setframerate(16000)
-                    out.writeframes(pcm16(raw))
+                voices[name] = pcm16(raw)
+                print("%s clip: %.1f s" % (name, len(voices[name]) / 32000))
+        write_wav(directory / "pair.wav", conversation(voices["male"], voices["female"]))
     print("fetched 2 clips")
 
 
@@ -249,7 +263,7 @@ def two_voices(discovery, wavs, out):
         failed = []
 
         def play():
-            for name in ("male", "female", "male", "female"):
+            for name in ("pair", "pair"):
                 done = subprocess.run([sys.executable, str(poll.INJECT), "--serial", poll.SERIAL, "--discovery", str(discovery),
                                        "--case", "wav", "--wav", str(wavs / f"{name}.wav")], stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL, timeout=300).returncode
@@ -304,6 +318,9 @@ def self_test():
     raw = b"RIFF" + bytes(4) + b"WAVE" + head + b"data" + struct.pack("<I", len(floats)) + floats
     xml = '<hierarchy><node resource-id="a:id/home_dictation_open" bounds="[0,10][20,30]"/></hierarchy>'
     checks = [("float audio becomes clipped PCM16", array.array("h", pcm16(raw)).tolist() == [0, 16383, -32768]),
+              ("the second voice starts one second after the first, within the injector's limit",
+               conversation(b"\1" * 64000, b"\2" * 64000) == b"\1" * 64000 + bytes(32000) + b"\2" * 64000
+               and len(conversation(bytes(20 * 32000), bytes(20 * 32000))) == 27 * 32000),
               ("a tagged node gives its centre", centre_of(xml, "home_dictation_open") == (10, 20)),
               ("a missing node gives nothing", centre_of(xml, "dictation_records_back") is None),
               ("two speakers with several words, one speaking, qualify",
