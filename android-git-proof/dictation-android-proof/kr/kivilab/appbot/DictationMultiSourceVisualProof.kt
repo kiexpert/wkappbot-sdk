@@ -28,7 +28,8 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
     private fun tag(node: AccessibilityNodeInfo) = node.viewIdResourceName?.substringAfterLast('/')
     private fun bounds(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)
 
-    private data class ExpectedRow(val label: String, val text: String)
+    /** [said] is a status that the row no longer shows as text but must still say (stateDescription). */
+    private data class ExpectedRow(val label: String, val text: String, val said: String? = null)
     private fun awaitRowSnapshot(expected: Map<String, ExpectedRow>) {
         val deadline = SystemClock.uptimeMillis() + 15_000
         while (SystemClock.uptimeMillis() < deadline) {
@@ -47,6 +48,7 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
                     val labels = children.filter { tag(it) == "local_dictation_live_speaker_label" }
                     labels.size == 1 && labels.single().text?.toString()?.trim() == expectation.label &&
                         children.any { it.text?.toString()?.trim() == expectation.text } &&
+                        (expectation.said == null || children.any { it.stateDescription?.toString()?.contains(expectation.said) == true }) &&
                         bounds(labels.single()).left == bounds(row).left && bounds(row).height() > 0
                 }
                 if (matches) {
@@ -132,7 +134,7 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
                 check(!exists()); check(mkdir())
             }
             awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 =Ag"),
-                "fixture-d" to ExpectedRow("언논 2 :", "셋째 확인 =EQ · 미확정 음향(미배정) =AQ")))
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 확인 =EQ", "미확정 음향 · 화자 미배정")))
             val guide = ownedVisible(automation.rootInActiveWindow)
             check(guide.any { tag(it) == "home_dictation_card" })
             check(guide.any { tag(it) == "home_dictation_feed" })
@@ -147,7 +149,7 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             screenshot(File(output, "01-unassigned.png"))
             clickFixture("fixture_full_records")
             awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 =Ag"),
-                "fixture-d" to ExpectedRow("언논 2 :", "셋째 확인 =EQ · 미확정 음향(미배정) =AQ")))
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 확인 =EQ", "미확정 음향 · 화자 미배정")))
             next()
             awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 완료 =Aw"),
                 "fixture-d" to ExpectedRow("언논 2 :", "셋째 장치 점검 =Eg"),
@@ -188,7 +190,8 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             val a4 = ExpectedRow("화자 1 :", "The morning train arrives at the central station. Please keep a ticket ready. =Aw")
             val d2 = ExpectedRow("화자 2 :", "The bloomer book is lying beside =EQ")
             val d4 = ExpectedRow("화자 2 :", "The bloomer book is lying beside the open window, coated on the table. =Ew")
-            val d2Unassigned = ExpectedRow("화자 2 :", "The bloomer book is lying beside =EQ · 미확정 음향(미배정) =AQ")
+            val d2Unassigned = ExpectedRow("화자 2 :", "The bloomer book is lying beside =EQ",
+                "미확정 음향 · 화자 미배정")
             val b2 = ExpectedRow("화자 3? :", "Power Engineering Project =Eg")
             val b4 = ExpectedRow("화자 3 :", "Our engineering project improves voicing speech the next =FA")
             awaitRowSnapshot(mapOf("fixture-a" to a2, "fixture-d" to d2Unassigned))
