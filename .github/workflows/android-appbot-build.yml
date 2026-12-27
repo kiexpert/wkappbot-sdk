@@ -1292,7 +1292,11 @@ jobs:
           # the default is too little for the API 36 images: Android was killing system apps right after boot.
           # 4096M was still not enough: lowmemorykiller took the app itself on the 16 KB image (run 52001405895, 273 MB free).
           ram-size: 6144M
-          script: python3 android-appbot/scripts/runtimes-ci.py apk
+          # The second line runs only after every check passed. Run 52146153425 passed all 145 checks, then the emulator ignored
+          # `emu kill` and the job sat there until its 30 minute limit; what is still alive a minute later is ended here.
+          script: |
+            python3 android-appbot/scripts/runtimes-ci.py apk
+            setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
 
   ui-screenshots:
     name: Compose UI screenshots (light/dark, 360dp)

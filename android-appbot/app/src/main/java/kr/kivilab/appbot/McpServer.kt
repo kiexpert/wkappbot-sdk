@@ -153,6 +153,7 @@ class McpServer : Service() {
         super.onCreate()
         ClientSessions.ensureAtLeastOne(this)
         thread(name = "appbot-shell-check", isDaemon = true) { ShellTool.shell(applicationContext) } // self-check only, no shell kept running
+        AiMailboxFile.open(this) // before the notice below: messages queued before the restart come back first
         AiLifecycleHost.started(this) // one "back online" notice to the pairings the last graceful stop saved
         startTimeMs = System.currentTimeMillis()
         instance = this
@@ -690,11 +691,17 @@ class McpServer : Service() {
         }
     }
 
-    private val sessionIds = McpSessionIds()
+    private val sessionIds by lazy {
+        McpSessionIds(store = object : McpSessionIds.Store {
+            private val prefs = applicationContext.getSharedPreferences("mcp_sessions", MODE_PRIVATE)
+            override fun load() = prefs.getString("ids", null)
+            override fun save(text: String) = prefs.edit().putString("ids", text).apply()
+        })
+    }
 
     internal fun gatewayReceiptRejection(frame: JSONObject): String? =
         GateReceipts.sessionRejection(sessionIds, frame)
-    private val localAi = LocalAiTools(sessionIds::isLocal, { DeviceBridgeKeys.id(applicationContext).takeLast(8) }).also { t -> AppChat.tools = t; t.onIncoming = { id, name, text -> if (!MainActivity.topResumed) AiReplyNotification.post(applicationContext, id, name, text) } }
+    private val localAi = LocalAiTools({ owner, id -> sessionIds.isLocal(owner, id) }, { DeviceBridgeKeys.id(applicationContext).takeLast(8) }).also { t -> AppChat.tools = t; t.onIncoming = { id, name, text -> if (!MainActivity.topResumed) AiReplyNotification.post(applicationContext, id, name, text) } }
 
     private fun respond(w: BufferedWriter, code: Int, body: String, type: String = "text/plain", headers: Map<String, String> = emptyMap()) {
         val reason = when (code) { 200 -> "OK"; 201 -> "Created"; 202 -> "Accepted"; 302 -> "Found"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 404 -> "Not Found"; 405 -> "Method Not Allowed"; 429 -> "Too Many Requests"; 503 -> "Service Unavailable"; else -> "Not Found" }
@@ -983,7 +990,8 @@ class McpServer : Service() {
         // Version is host-owned: never let an old or hot-swapped core shadow its own identity.
         if (name == "core_status") return textResult(CoreHost.status(applicationContext)
             .put("shell", ShellTool.status(applicationContext))
-            .put("runtimes", RuntimeHost.status(applicationContext)).toString(), false)
+            .put("runtimes", RuntimeHost.status(applicationContext))
+            .put("refusedConnections", OAuthClientRules.refusedReport()).toString(), false)
         // Core-first: an accessibility verb the core exports is answered by the core, not by the app's temporary copy (CoreRoute).
         if (CoreRoute.routable(name)) {
             val listed = CoreHost.toolsListJson(applicationContext)

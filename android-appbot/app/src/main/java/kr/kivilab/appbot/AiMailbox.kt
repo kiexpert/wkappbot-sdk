@@ -1,9 +1,12 @@
 package kr.kivilab.appbot
 
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 
 /**
- * In-process, bounded mailbox. A receipt means the receiving client explicitly acknowledged.
+ * Bounded mailbox. A receipt means the receiving client explicitly acknowledged. What is still queued survives a restart of the
+ * app through [snapshot] and [restore] ([AiMailboxFile] on the phone).
  *
  * Seats (owner 2026-12-14: a subscription lets the AIs connected to the app notify each other):
  *  - a pairing seat per credential (named token or OAuth pairing), addressed by its pairingId;
@@ -36,6 +39,9 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
     private val arrivals = Object() as java.lang.Object
 
+    /** Told after a change that [snapshot] would show; called with the mailbox lock held, so it must only schedule the write. */
+    @Volatile var onChange: (() -> Unit)? = null
+
     private fun seatKey(owner: String, session: String?) = if (session == null) owner else "$owner\u0000$session"
 
     @Synchronized fun seen(token: String, name: String, address: String = UUID.randomUUID().toString()) {
@@ -62,7 +68,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         if (token !in seats) return
         val now = clock()
         val seat = seats.getOrPut(seatKey(token, session)) { Seat(UUID.randomUUID().toString(), token, session, "", now) }
-        if (seat.name.isEmpty()) seat.name = subscriberName(label, seat.id)
+        if (seat.name.isEmpty()) { seat.name = subscriberName(label, seat.id); onChange?.invoke() }
         seat.seen = now
     }
 
@@ -80,6 +86,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     @Synchronized fun revoke(token: String) {
         seats.values.removeAll { it.owner == token }
         entries.values.removeAll { it.target == token || it.sender == token }
+        onChange?.invoke()
     }
 
     @Synchronized fun peers(): List<Peer> {
@@ -114,6 +121,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         val entry = Entry(sender, target.owner, note, key, receiverSession = target.session,
             senderSession = senderSession.takeIf { sender != null })
         entries[note.id] = entry
+        onChange?.invoke()
         wake()
         return state(entry)
     }
@@ -176,7 +184,10 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         val seat = if (session == null) pairing else seats.getOrPut(seatKey(token, session)) {
             Seat(UUID.randomUUID().toString(), token, session, "", now)
         }
-        if (seat !== pairing && (label != null || seat.name.isEmpty())) seat.name = subscriberName(label ?: pairing.name, seat.id)
+        if (seat !== pairing && (label != null || seat.name.isEmpty())) {
+            val shown = subscriberName(label ?: pairing.name, seat.id)
+            if (shown != seat.name) { seat.name = shown; onChange?.invoke() }
+        }
         seat.seen = now
         seat.receiveUntil = now + LEASE_MS
         if (wake != null) seat.wake = wake
@@ -213,8 +224,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     @Synchronized fun ack(token: String, id: String, session: String? = null, alsoSession: String? = null): Result {
         purge(clock())
         val e = entries[id]?.takeIf { it.isForSeat(token, session, alsoSession) && it.fetched } ?: return Result("not_found")
-        if (!e.delivered) ackedCount++
-        e.delivered = true
+        if (!e.delivered) { ackedCount++; e.delivered = true; onChange?.invoke() }
         return state(e)
     }
 
@@ -230,6 +240,57 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         val now = clock()
         val ready = if (seat.session == null) seats.values.any { it.owner == seat.owner && it.receiveUntil > now } else seat.receiveUntil > now
         return if (ready) null else target
+    }
+
+    /**
+     * The AI messages and the recipients they are addressed to, for the next start of the app. [wall] is the wall clock now: ages are
+     * stored, because the mailbox clock starts again. Left out: receive leases and wake targets (a recipient registers those again
+     * itself), and the device's own notices, which describe the process that is ending.
+     */
+    @Synchronized fun snapshot(wall: Long): String {
+        val now = clock()
+        purge(now)
+        val people = JSONArray()
+        seats.values.filter { it.session != null }.forEach {
+            people.put(JSONObject().put("id", it.id).put("owner", it.owner).put("session", it.session).put("name", it.name).put("age", now - it.seen))
+        }
+        val notes = JSONArray()
+        entries.values.filter { it.note.kind == null && it.note.tabSlot == null }.forEach {
+            notes.put(JSONObject().put("id", it.note.id).put("from", it.note.from).put("text", it.note.text).put("age", now - it.note.createdAt)
+                .putOpt("fromId", it.note.fromId).putOpt("sender", it.sender).put("target", it.target).put("key", it.key)
+                .put("delivered", it.delivered).put("fetched", it.fetched)
+                .putOpt("receiverSession", it.receiverSession).putOpt("senderSession", it.senderSession))
+        }
+        return JSONObject().put("v", 1).put("wall", wall).put("seats", people).put("notes", notes).toString()
+    }
+
+    /** Loads [snapshot] into a mailbox that just started. Time the app was off counts toward the retention. Damaged text changes nothing. */
+    @Synchronized fun restore(json: String, wall: Long): Boolean {
+        val now = clock()
+        val people = ArrayList<Seat>()
+        val notes = ArrayList<Entry>()
+        try {
+            val root = JSONObject(json)
+            if (root.getInt("v") != 1) return false
+            val off = (wall - root.getLong("wall")).coerceAtLeast(0)
+            fun at(o: JSONObject) = now - o.getLong("age").coerceAtLeast(0) - off
+            fun text(o: JSONObject, key: String) = if (o.has(key)) o.getString(key) else null
+            val s = root.getJSONArray("seats")
+            for (i in 0 until s.length()) s.getJSONObject(i).let {
+                people.add(Seat(it.getString("id"), it.getString("owner"), it.getString("session"), it.getString("name"), at(it)))
+            }
+            val n = root.getJSONArray("notes")
+            for (i in 0 until n.length()) n.getJSONObject(i).let {
+                notes.add(Entry(text(it, "sender"), it.getString("target"),
+                    Note(it.getString("id"), it.getString("from"), it.getString("text").take(MAX_TEXT), at(it), fromId = text(it, "fromId")),
+                    it.getString("key"), it.getBoolean("delivered"), it.getBoolean("fetched"), text(it, "receiverSession"), text(it, "senderSession")))
+            }
+        } catch (_: org.json.JSONException) { return false }
+        for (seat in people) if (seats.values.none { it.id == seat.id }) seats.putIfAbsent(seatKey(seat.owner, seat.session), seat)
+        for (entry in notes.takeLast(256)) entries.putIfAbsent(entry.note.id, entry)
+        purge(now)
+        wake()
+        return true
     }
 
     private fun wake() = synchronized(arrivals) { arrivals.notifyAll() }
