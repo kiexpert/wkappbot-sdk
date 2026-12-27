@@ -9,6 +9,8 @@ import java.io.File
  */
 internal object AgentDispatch {
     const val MIN_SKILL_READS = 3
+    /** What one command of a local sector may return, and the budget asked for it: a skill read cut on the way never counts as read. */
+    const val SECTOR_OUTPUT = 60_000
     private val skillRead = Regex("""(?m)\bskill\s+read\s+\S+""")
 
     class Request(val model: String, val brief: String)

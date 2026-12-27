@@ -265,7 +265,8 @@ internal class McpDispatcher(
             originalSkillContent == r.optJSONArray("content")?.toString() &&
             r.optJSONArray("content")?.optJSONObject(0)?.optString("text")?.isNotBlank() == true)
             registry.gate.recordRead(verifiedSession, readId, null, null)
-        if (!isolatedDiagnostic) loginNotices(token, publicBase, verifiedSession, r)
+        val sector = verifiedSession != null && verifiedSession in sectorSessions
+        if (!isolatedDiagnostic && !sector) loginNotices(token, publicBase, verifiedSession, r)
         backend.noteError(if (r.optBoolean("isError", false)) r.optJSONArray("content")?.optJSONObject(0)?.optString("text") else null)
         // On-load lock: append the on-load briefing on the first tools/call of this verified session.
         // Appended LAST, so content[0] stays the tool's own result (clients and local-ai-smoke.py parse
@@ -273,7 +274,7 @@ internal class McpDispatcher(
         // cut nor the last-error text ever sees the briefing. A null session id fails open (no briefing).
         McpGateStage.appendBriefing(registry.gate, verifiedSession, r)
         // INBOX (item 15): a registered session never has to call ai_recv; its queued messages ride on its next tool result.
-        if (!isolatedDiagnostic && verifiedSession != null && localHeader == null && !notify.owns(name)) {
+        if (!isolatedDiagnostic && !sector && verifiedSession != null && localHeader == null && !notify.owns(name)) {
             notify.inboxFor(token, publicBase, verifiedSession)?.let { inbox ->
                 r.put("inbox", inbox)
                 (r.optJSONArray("content") ?: JSONArray().also { r.put("content", it) }).put(JSONObject().put("type", "text")
@@ -330,7 +331,11 @@ internal class McpDispatcher(
         AgentDispatch.guard(req.brief)?.let { return fail("brief_guard", it) }
         if (backend.runsLocally(req.model)) {
             val me = notify.withCaller(token, base) { it.id } ?: return fail("pairing_required", "this client has no pairing to answer on")
-            val r = backend.localSector(req.model, req.brief) { text -> notify.mailbox.notice(me, session, "sector_answer", text) }
+            val road = SectorRoad(token, base)
+            val r = backend.localSector(req.model, req.brief, road::run) { text ->
+                road.close()
+                notify.mailbox.notice(me, session, "sector_answer", text)
+            }
             return textResult(r.toString(), !r.optBoolean("ok"))
         }
         val out = notify.withCaller(token, base) { me ->
@@ -346,6 +351,26 @@ internal class McpDispatcher(
                 .put("note", "the answer returns through ai_recv").toString(), false)
         } ?: fail("pairing_required", "this client has no pairing to send a sector task from")
         return out
+    }
+
+    /** Sessions of this phone's own sectors: every lock applies to them, but they hold no mailbox seat, so no sector takes its caller's messages. */
+    private val sectorSessions = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** The commands of one local sector: ordinary tools/call requests of a session of its own, through [dispatch], while its caller stays paired. */
+    private inner class SectorRoad(private val token: String, private val base: String?) {
+        private val opened = lazy { sessionIds.open(SessionLog.ownerKey(token)).also { sectorSessions.add(it) } }
+
+        fun run(words: List<String>): Pair<String, Boolean> {
+            if (notify.withCaller(token, base) { true } != true) return "the pairing that started this sector has ended" to true
+            val call = JSONObject().put("jsonrpc", "2.0").put("id", "sector-step").put("method", "tools/call").put("params", JSONObject()
+                .put("name", "wkappbot_cli")
+                .put("arguments", JSONObject().put("args", JSONArray(words)).put("budget", AgentDispatch.SECTOR_OUTPUT)))
+            val done = dispatch(call.toString(), token, false, base, null, null, opened.value)?.optJSONObject("result") ?: return "no answer" to true
+            val parts = done.optJSONArray("content") ?: JSONArray()
+            return (0 until parts.length()).joinToString("\n") { parts.optJSONObject(it)?.optString("text").orEmpty() } to done.optBoolean("isError")
+        }
+
+        fun close() { if (opened.isInitialized()) sectorSessions.remove(opened.value) }
     }
 
     // Bind an existing authenticated notification inbox, not a caller-supplied recipient/display name.
