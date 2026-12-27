@@ -1,0 +1,74 @@
+# Times the real dictation bridge.cpp (host JNI, arm64 runner) before and after a change, on public Korean fixtures
+# fetched at run time. Logs hold timings, pass counts and digests only; no audio or recognized text is kept.
+name: android-dictation-decode-speed
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "android-appbot/app/src/main/cpp/dictation/**"
+      - "android-appbot/scripts/dictation-native/DecodeSpeedProof.java"
+      - "android-appbot/scripts/dictation-native/decode_speed.py"
+      - ".github/workflows/android-dictation-decode-speed.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-dictation-decode-speed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  decode-speed:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    env:
+      MODEL_SHA256: ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb
+      FIXTURES: https://huggingface.co/k2-fsa/sherpa-onnx-streaming-zipformer-korean-2024-06-16/resolve/84fd200583460a3adb7f68b8dd6a740359a775ff/test_wavs
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/model
+          key: whisper-small-q5_1-${{ env.MODEL_SHA256 }}
+      - name: Fetch pinned engine, model and fixtures
+        run: |
+          set -eu
+          fetch() { curl --proto '=https' --proto-redir '=https' -fsSL --retry 6 --retry-delay 30 --retry-all-errors -o "$2" "$1"; }
+          mkdir -p "$RUNNER_TEMP/model" "$RUNNER_TEMP/wav" "$RUNNER_TEMP/whisper"
+          [ -f "$RUNNER_TEMP/model/asr.bin" ] || fetch https://huggingface.co/ggerganov/whisper.cpp/resolve/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-small-q5_1.bin "$RUNNER_TEMP/model/asr.bin"
+          echo "$MODEL_SHA256  $RUNNER_TEMP/model/asr.bin" | sha256sum -c -
+          fetch https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.6 "$RUNNER_TEMP/source.tgz"
+          echo "7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445  $RUNNER_TEMP/source.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/source.tgz" --strip-components=1 -C "$RUNNER_TEMP/whisper"
+          for i in 0 1 2 3; do fetch "$FIXTURES/$i.wav" "$RUNNER_TEMP/wav/$i.wav"; done
+          python3 android-appbot/scripts/dictation-native/decode_speed.py clips "$RUNNER_TEMP/wav" "$RUNNER_TEMP/clips"
+      - name: Build the bridge before and after
+        run: |
+          set -eu
+          # "Before" is the first parent: the base branch for a pull request's merge commit.
+          git worktree add "$RUNNER_TEMP/base" HEAD^1
+          build() {
+            cmake -G Ninja -S "$1/android-appbot/app/src/main/cpp/dictation" -B "$2" -DCMAKE_BUILD_TYPE=Release \
+              -DWK_WHISPER_SOURCE="$RUNNER_TEMP/whisper" -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16
+            cmake --build "$2" --target wk_dictation_whisper
+          }
+          build "$RUNNER_TEMP/base" "$RUNNER_TEMP/build-before"
+          build . "$RUNNER_TEMP/build-after"
+          javac -d "$RUNNER_TEMP/classes" android-appbot/app/src/main/java/kr/kivilab/appbot/ui/WhisperPcmBridge.java \
+            android-appbot/scripts/dictation-native/DecodeSpeedProof.java
+      - name: Decode every clip, before and after
+        run: |
+          set -euo pipefail
+          nproc
+          for side in before after; do
+            java -cp "$RUNNER_TEMP/classes" kr.kivilab.appbot.ui.DecodeSpeedProof \
+              "$RUNNER_TEMP/build-$side/libwk_dictation_whisper.so" "$RUNNER_TEMP/model/asr.bin" "$RUNNER_TEMP"/clips/*.pcm | tee "$RUNNER_TEMP/$side.log"
+          done
+          python3 android-appbot/scripts/dictation-native/decode_speed.py compare "$RUNNER_TEMP/before.log" "$RUNNER_TEMP/after.log" | tee -a "$GITHUB_STEP_SUMMARY"

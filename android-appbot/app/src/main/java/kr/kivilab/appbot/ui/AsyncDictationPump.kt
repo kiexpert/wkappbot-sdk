@@ -129,12 +129,16 @@ internal class DictationQueuePressure {
     }
 }
 
+/** Whisper temperature passes for final decodes; passes above decodes means fallback re-decoding. */
+internal data class DictationDecodePasses(val decodes: Long, val passes: Long, val maxPasses: Long)
+
 /** Read-only capture counters; no PCM, text, endpoint contents, or device identity. */
 internal data class DictationQueueSnapshot(
     val pendingSamples: Int, val peakSamples: Int, val droppedFrames: Long,
     val droppedSamples: Long, val routeDiscardedSamples: Long, val platformEstimatedLostSamples: Long, val capacityFrames: Int,
     val currentPressure: DictationBacklogMonitor.Level, val historicalLoss: Boolean,
     val workerTiming: DictationWorkerTiming.Snapshot? = null,
+    val decodePasses: DictationDecodePasses? = null,
 ) {
     val queuedMillis get() = pendingSamples.toLong() * 1000 / 16_000
     val peakMillis get() = peakSamples.toLong() * 1000 / 16_000
@@ -156,20 +160,25 @@ internal class DictationWorkerTiming(private val nanoTime: () -> Long = System::
         val vad: Counter = Counter(), val archive: Counter = Counter(), val livePreview: Counter = Counter())
     private val counters = Array(Stage.entries.size) { Counter() }
     private class Activity(val stage: Stage, val current: () -> Boolean)
+    // Final decodes may run beside the frame worker: they keep their own slot, so per-frame VAD cannot clear it.
+    private val decoding = AtomicReference<Activity?>()
     private val activity = AtomicReference<Activity?>()
 
-    fun activeStage(): Stage? {
-        val observed = activity.get() ?: return null
-        return observed.stage.takeIf { observed.current() && activity.get() === observed }
+    fun activeStage(): Stage? = activeIn(decoding) ?: activeIn(activity)
+
+    private fun activeIn(slot: AtomicReference<Activity?>): Stage? {
+        val observed = slot.get() ?: return null
+        return observed.stage.takeIf { observed.current() && slot.get() === observed }
     }
 
     fun <T> measure(stage: Stage, samples: Int, current: () -> Boolean, work: () -> T): T {
         val eligible = current()
         val start = if (eligible) nanoTime() else 0L
-        val operation = if (eligible) Activity(stage, current).also(activity::set) else null
+        val slot = if (stage == Stage.PLAIN_ASR || stage == Stage.LEXICAL_ASR) decoding else activity
+        val operation = if (eligible) Activity(stage, current).also(slot::set) else null
         try { return work() }
         finally {
-            if (operation != null) activity.compareAndSet(operation, null)
+            if (operation != null) slot.compareAndSet(operation, null)
             if (eligible) {
                 val elapsed = (nanoTime() - start).coerceAtLeast(0L)
                 val duration = elapsed / 1_000_000

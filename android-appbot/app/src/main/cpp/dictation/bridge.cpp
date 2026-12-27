@@ -17,7 +17,13 @@ struct Decoder {
     explicit Decoder(whisper_context *ptr) : model(ptr, whisper_free) {}
     std::unique_ptr<whisper_context, decltype(&whisper_free)> model;
     std::atomic<bool> stop{false};
+    // Read-only counters for final (not preview) decodes: calls, temperature passes, worst call.
+    std::atomic<int64_t> decodes{0}, passes{0}, max_passes{0};
 };
+// Every temperature pass starts with exactly one logits callback for an empty token sequence.
+void count_pass(whisper_context *, whisper_state *, const whisper_token_data *, int n_tokens, float *, void *opaque) {
+    if (n_tokens == 0) ++*static_cast<int *>(opaque);
+}
 void mute(enum ggml_log_level, const char *, void *) {}
 void quiet_engine() {
     static std::once_flag quiet;
@@ -79,13 +85,25 @@ jbyteArray decode(JNIEnv *j, jlong h, jshortArray data, jint n, jfloatArray lexi
         p.n_threads=std::clamp(static_cast<int>(std::thread::hardware_concurrency()),2,4); p.language="ko"; p.translate=false; p.no_context=true; p.no_timestamps=true;
         p.print_special=p.print_progress=p.print_realtime=p.print_timestamps=false;
         p.abort_callback=DecodeBudget::abort; p.abort_callback_user_data=&budget;
+        // Upstream only stops a repeating decode at 220 tokens, then repeats that at up to five temperatures with
+        // five samplers each. Scale the limit with the audio: 48 plus 16 per started second (speech uses about 8 at most).
+        // Kept above 32 so whisper's own repetition (entropy) check still applies to a capped loop.
+        p.max_tokens=48+16*((static_cast<int>(n)+15999)/16000);
+        int passes=0;
+        p.logits_filter_callback=count_pass; p.logits_filter_callback_user_data=&passes;
         // Encode only the utterance, not the whole 30 s window: one encoder frame per 320 samples, a 64-frame margin,
         // rounded up to 64, at most the model's 1500. Final decode keeps the existing margin.
         // Preview only: omit extra context padding; result is provisional and may retract.
         p.audio_ctx=std::min(1500,std::max(64,(static_cast<int>(n)/320+(preview_ms > 0 ? 0 : 64)+63)/64*64));
         auto state=std::unique_ptr<whisper_state,decltype(&whisper_free_state)>(
             whisper_init_state(d->model.get()),whisper_free_state);
-        if (!state || DecodeBudget::abort(&budget) || whisper_full_with_state(d->model.get(),state.get(),p,samples.data(),n) || DecodeBudget::abort(&budget)) return nullptr;
+        if (!state || DecodeBudget::abort(&budget)) return nullptr;
+        const int failed = whisper_full_with_state(d->model.get(),state.get(),p,samples.data(),n);
+        if (preview_ms == 0) { // one decoder thread writes; status only reads
+            d->decodes.fetch_add(1); d->passes.fetch_add(passes);
+            if (passes > d->max_passes.load()) d->max_passes.store(passes);
+        }
+        if (failed || DecodeBudget::abort(&budget)) return nullptr;
         std::string text;
         for(int i=0;i<whisper_full_n_segments_from_state(state.get());++i) {
             const char *s=whisper_full_get_segment_text_from_state(state.get(),i);
@@ -124,6 +142,15 @@ extern "C" JNIEXPORT jbyteArray JNICALL
 Java_kr_kivilab_appbot_ui_WhisperPcmBridge_decodeWithLexicalProbabilities(JNIEnv *j, jclass, jlong h, jshortArray data, jint n, jfloatArray lexical) {
     if (!lexical) return nullptr;
     return decode(j,h,data,n,lexical);
+}
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_kr_kivilab_appbot_ui_WhisperPcmBridge_passCounts(JNIEnv *j, jclass, jlong h) {
+    auto *d=decoder(h);
+    if (!d) return nullptr;
+    const jlong values[3]={d->decodes.load(), d->passes.load(), d->max_passes.load()};
+    auto out=j->NewLongArray(3);
+    if (out) j->SetLongArrayRegion(out,0,3,values);
+    return out;
 }
 extern "C" JNIEXPORT void JNICALL
 Java_kr_kivilab_appbot_ui_WhisperPcmBridge_cancel(JNIEnv *, jclass, jlong h) {

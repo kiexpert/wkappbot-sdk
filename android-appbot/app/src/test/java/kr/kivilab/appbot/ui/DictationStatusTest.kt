@@ -92,6 +92,14 @@ class DictationStatusTest {
         assertEquals(loadedBefore, DictationNativeLibrary.loadedVariant)
         assertEquals(loadedBefore.name.lowercase(java.util.Locale.ROOT), out.getString("native_variant"))
     }
+    @Test fun decodePassCountsAreThreeNumbers() {
+        val q = DictationQueueSnapshot(0, 0, 0, 0, 0, 0, 4500, DictationBacklogMonitor.Level.KEEPING_UP, false,
+            decodePasses = DictationDecodePasses(10, 25, 6))
+        val c = DictationStatus.result(Route.ALL, true, Phase.ACTIVE, { "active_verified" },
+            { WhisperReviewStore.Mode.ACTIVE }, { null }, q).getJSONObject("capture_queue").getJSONObject("decode_passes")
+        assertEquals(setOf("decodes", "passes", "max_passes"), c.keys().asSequence().toSet())
+        assertEquals(10L, c.getLong("decodes")); assertEquals(25L, c.getLong("passes")); assertEquals(6L, c.getLong("max_passes"))
+    }
     @Test fun timingStagesAreIndependentAndKeepAudioSpanAtSlowestCall() {
         var now = 0L
         val t = DictationWorkerTiming { now }

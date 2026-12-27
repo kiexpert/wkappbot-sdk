@@ -58,7 +58,8 @@ internal class OwnerOfflineDictation private constructor() {
 
     fun captureQueueSnapshot(): DictationQueueSnapshot? {
         if (stopping.get()) return null
-        return activeGraph.get()?.queueSnapshot()?.copy(workerTiming = workerTiming.snapshot())
+        return activeGraph.get()?.queueSnapshot()?.copy(workerTiming = workerTiming.snapshot(),
+            decodePasses = activeDecoder.get()?.passCounts())
             ?.takeUnless { stopping.get() }
     }
 
@@ -163,8 +164,10 @@ internal class OwnerOfflineDictation private constructor() {
                                     canAttempt = { permitted() && graph.canPreviewNow() },
                                 ),
                                 // Word-by-word row while the model is present; the Whisper preview above stays the fallback.
-                                liveStream = StreamingLiveWords { DictationStreamEngine.current().takeIf { permitted() } }), canary,
+                                liveStream = StreamingLiveWords { DictationStreamEngine.current().takeIf { permitted() } },
+                                deferFinals = true), canary,
                             asynchronousCapture = true,
+                            asyncFinals = true,
                             onBacklog = { DictationBacklog.level = it },
                             onCaptureEnded = { run.requestStop() },
                             workerTiming = run.workerTiming)

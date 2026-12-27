@@ -55,6 +55,17 @@ The existing signed release job enables this stage only when the owner-approved
 repository setting `WK_ANDROID_OFFLINE_DICTATION` is true. Leave it off until
 the integrated build passes device QA and review.
 
+### Decode time (token limit, final decode beside the frame reader)
+
+Each decode is limited to 48 tokens plus 16 per started second of audio, so a
+repeating decode on a short or unclear clip ends early. `dictation status`
+reports `capture_queue.decode_passes` (final decodes, temperature passes, most
+passes in one decode). Only the whisper call for a finished sentence runs on its
+own thread; live words keep reading, sentences are archived in order, and at most
+three wait. `decode_speed.py` with `DecodeSpeedProof.java` compares the real
+bridge before and after on public fixtures (workflow
+`android-dictation-decode-speed`); it says nothing about phone speed.
+
 ### Streaming VAD fresh-state proof (host JNI)
 
 Build the same pinned whisper.cpp v1.9.6 and `bridge.cpp` as a host JNI

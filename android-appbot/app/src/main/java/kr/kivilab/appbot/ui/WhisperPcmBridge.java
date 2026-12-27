@@ -11,6 +11,8 @@ final class WhisperPcmBridge {
      * A null text result invalidates all metadata. No timestamps; whole VAD span only. */
     static final int LEXICAL_METADATA_SIZE = 2049;
     static native byte[] decodeWithLexicalProbabilities(long handle, short[] samples, int length, float[] metadata);
+    /** {final decodes, temperature passes, most passes in one decode}; counters only, never audio or text. */
+    static native long[] passCounts(long handle);
     static native void cancel(long handle);
     static native void close(long handle);
     static native long openVad(String verifiedPrivatePath);
