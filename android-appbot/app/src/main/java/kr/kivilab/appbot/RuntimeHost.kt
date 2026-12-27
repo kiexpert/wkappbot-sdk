@@ -112,7 +112,8 @@ object RuntimeHost {
     fun environment(ctx: Context, workDir: File): Map<String, String> {
         if (!installed(ctx)) return emptyMap()
         val root = prepare(ctx)
-        val bundle = SystemCaBundle.ensure(ctx.filesDir, build = buildStamp(ctx))
+        // Under the runtimes folder: wkfs.c lets node and python read there and never write; the rest of files/ is refused.
+        val bundle = SystemCaBundle.ensure(root, build = buildStamp(ctx))
         return mapOf(
             "PATH" to File(root, "bin").path + ":" + (System.getenv("PATH") ?: "/system/bin"),
             "WKRT_HOME" to File(root, "python").path,

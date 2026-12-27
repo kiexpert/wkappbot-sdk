@@ -4,7 +4,7 @@ import java.io.File
 import java.util.UUID
 
 /**
- * The phone's system roots as one PEM file in the app's private files, so node and python trust what the phone
+ * The phone's system roots as one PEM file in a folder of the app, so node and python trust what the phone
  * trusts. OpenSSL looks up roots in a folder by hash name, which the Android folder does not match, so node and
  * python read this single file instead. Only the system folders are read; user-added certificates are never copied.
  * The file is rewritten when a folder, the app build or the system changes. With no certificate found nothing is
