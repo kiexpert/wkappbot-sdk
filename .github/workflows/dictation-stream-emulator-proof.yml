@@ -1,6 +1,7 @@
 name: dictation-stream-emulator-proof
 # Debug APK on an x86_64 emulator only. live-row: the live word row in a test activity. real-audio: the app's own dictation screen
 # hearing audio through the emulator microphone. Public pinned models and test speech; no secrets, no release artifact.
+# Uploads and logs carry counts, timings and jamo tables only: no audio, pictures or recognized text.
 on:
   workflow_dispatch:
   pull_request:
@@ -64,7 +65,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: bash android-appbot/scripts/dictation-stream/emulator-proof.sh "$RUNNER_TEMP/stream-proof/model" "$RUNNER_TEMP/live-row-proof"
-      - name: Upload screenshots, recording and timings
+      - name: Upload timings (recognized text blanked)
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -138,7 +139,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -grpc 8554 -grpc-use-token -qemu -cpu host
           script: bash android-appbot/scripts/dictation-stream/real-audio-proof.sh "$RUNNER_TEMP/stream-proof" "$RUNNER_TEMP/whisper-models" "$RUNNER_TEMP/real-audio-visual"
-      - name: Upload screenshots, recording and report
+      - name: Upload the counts report
         if: always()
         uses: actions/upload-artifact@v4
         with:

@@ -53,9 +53,14 @@ class LiveWordStreamTest {
         assertEquals(listOf(LiveWordLane.LEFT, LiveWordLane.RIGHT), words.map { it.lane })
     }
 
-    private class FakeAsr(private val script: (Int) -> List<StreamingAsr.Token>) : StreamingAsr {
+    private class FakeAsr(private val flushed: List<StreamingAsr.Token> = emptyList(),
+        private val forced: List<StreamingAsr.Token> = emptyList(),
+        private val script: (Int) -> List<StreamingAsr.Token>) : StreamingAsr {
         var fed = 0
         var resets = 0
+        var rescues = 0
+        override fun finish() = flushed
+        override fun rescue(pcm: ShortArray, count: Int): List<StreamingAsr.Token> { rescues++; return forced }
         override fun feed(pcm: ShortArray, offset: Int, count: Int) = script(++fed)
         override fun reset() { resets++; fed = 0 }
     }
@@ -97,6 +102,44 @@ class LiveWordStreamTest {
         val whisper = mutableListOf<Int>()
         run(utterance(StreamingLiveWords { asr }, whisper), 160)
         assertEquals(listOf(140 * 320), whisper)
+    }
+
+    private fun endOfShortUtterance(asr: FakeAsr): List<String> {
+        val stream = StreamingLiveWords { asr }
+        check(stream.begin())
+        stream.frame(ShortArray(320), 0, 320, null)
+        return listOfNotNull(stream.finish(ShortArray(320), 320)?.text)
+    }
+
+    @Test fun theEndOfAnUtteranceShowsWhatTheFlushReads() {
+        val asr = FakeAsr(flushed = tok(0f to " 가"), forced = tok(0f to " 나")) { emptyList() }
+        assertEquals(listOf("가"), endOfShortUtterance(asr))
+        assertEquals(0, asr.rescues)
+    }
+
+    @Test fun onlyAnUtteranceThatShowedNothingIsReadAgain() {
+        val silent = FakeAsr(forced = tok(0f to " 나")) { emptyList() }
+        assertEquals(listOf("나"), endOfShortUtterance(silent))
+        assertEquals(1, silent.rescues)
+        val heard = FakeAsr(forced = tok(0f to " 나")) { tok(0f to " 가") }
+        assertTrue(endOfShortUtterance(heard).isEmpty())
+        assertEquals(0, heard.rescues)
+    }
+
+    @Test fun wordsFoundAtTheEndAreHandedOverBeforeTheFinalDecode() {
+        val order = mutableListOf<String>()
+        var voiced = 0
+        val detector = object : BoundedOfflineUtterance.Detector {
+            override fun speech(frame: ShortArray) = voiced++ < 10
+            override fun reset() { voiced = 0 }
+        }
+        val recognizer = BoundedOfflineUtterance(detector, { _, _ ->
+            order.add("decode")
+            OfflineDictationPipeline.Observation.Discard
+        }, null, liveStream = StreamingLiveWords { FakeAsr(flushed = tok(0f to " 가")) { emptyList() } },
+            onLiveTail = { order.add(it.text) })
+        run(recognizer, 60)
+        assertEquals(listOf("가", "decode"), order)
     }
 
     @Test fun thePreviewKeepsTheWordsAndSplitsAtTheStablePrefix() {

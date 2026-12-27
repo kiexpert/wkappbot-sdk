@@ -4,6 +4,9 @@
 set -euo pipefail
 if [ $# -eq 0 ]; then echo "self-check ok: usage: emulator-proof.sh MODELDIR OUTDIR"; exit 0; fi
 M="$1"; OUT="$2"; mkdir -p "$OUT"
+# Screenshots and raw logs show recognized text: they stay here. Only a log with every Hangul run blanked goes to OUT.
+P="$(mktemp -d)"
+scrub() { perl -CSD -pe 's/\p{Hangul}+/#/g'; }
 APP=kr.kivilab.appbot.debug
 test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
 adb wait-for-device
@@ -26,15 +29,11 @@ for f in encoder-epoch-99-avg-1.int8.onnx decoder-epoch-99-avg-1.int8.onnx joine
   put "$M/$f" "no_backup/offline-models/$(sha256sum "$M/$f" | cut -d' ' -f1).model"
 done
 for f in "$M"/{0,1,2,3}.wav; do put "$f" "files/dictation-stream-proof/$(basename "$f")"; done
-adb shell screenrecord --time-limit 180 --size 540x1200 /sdcard/wk-live-row.mp4 >/dev/null 2>&1 &
-recorder=$!
-adb shell am instrument -w -r $APP.test/kr.kivilab.appbot.DictationStreamLiveInstrumentation | tee "$OUT/instrument.log"
-adb shell pkill -INT screenrecord || true
-wait "$recorder" || true
-adb pull /sdcard/wk-live-row.mp4 "$OUT/" || echo "no screen recording"
-adb exec-out run-as $APP tar -C files/dictation-stream-proof/out -cf - . | tar -xf - -C "$OUT"
-log="$(tr -d '\r' < "$OUT/instrument.log")"
+adb shell am instrument -w -r $APP.test/kr.kivilab.appbot.DictationStreamLiveInstrumentation > "$P/instrument.log" || true
+scrub < "$P/instrument.log" | tee "$OUT/instrument.log"
+adb exec-out run-as $APP tar -C files/dictation-stream-proof/out -cf - . | tar -xf - -C "$P"
+log="$(tr -d '\r' < "$P/instrument.log")"
 grep -qx 'INSTRUMENTATION_CODE: -1' <<<"$log"
 grep -qx 'PASS: live words arrived one by one in the real live row' <<<"$log"
 if grep -q 'FAIL: live word proof:' <<<"$log"; then exit 1; fi
-test "$(ls "$OUT"/*.png | wc -l)" -ge 3
+test "$(ls "$P"/*.png | wc -l)" -ge 3

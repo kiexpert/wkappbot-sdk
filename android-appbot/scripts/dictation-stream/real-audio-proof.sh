@@ -2,6 +2,7 @@
 # Usage: real-audio-proof.sh STREAMDIR WHISPERDIR OUTDIR (no argument: offline self-check). Inside a disposable emulator only,
 # started with -grpc 8554 -grpc-use-token and with sound on: installs the debug APK pair built with
 # -PwkDictationRealAudioProofLibDir, pushes the pinned models, then real_audio_run.py feeds audio into the microphone.
+# OUTDIR is uploaded and holds counts only; recognized text stays in a private directory on the runner.
 set -euo pipefail
 if [ $# -eq 0 ]; then echo "self-check ok: usage: real-audio-proof.sh STREAMDIR WHISPERDIR OUTDIR"; exit 0; fi
 S="$1"; G="$2"; OUT="$3"; mkdir -p "$OUT"
@@ -46,4 +47,4 @@ protoc_include="$(python3 -c 'import pathlib,grpc_tools;print(pathlib.Path(grpc_
 mkdir -p "$RUNNER_TEMP/wk-emu-grpc"
 python3 -m grpc_tools.protoc -I "$proto_dir" -I "$protoc_include" --python_out="$RUNNER_TEMP/wk-emu-grpc" --grpc_python_out="$RUNNER_TEMP/wk-emu-grpc" "$proto_dir/emulator_controller.proto"
 export PYTHONPATH="$RUNNER_TEMP/wk-emu-grpc"
-python3 android-appbot/scripts/dictation-stream/real_audio_run.py --discovery "$discovery" --wavs "$M" --trans "$G/trans.txt" --out "$OUT" --limit "${WK_ROWS:-140}"
+python3 android-appbot/scripts/dictation-stream/real_audio_run.py --discovery "$discovery" --wavs "$M" --trans "$G/trans.txt" --out "$OUT" --work "$RUNNER_TEMP/wk-real-audio-private" --limit "${WK_ROWS:-140}"

@@ -35,17 +35,42 @@ internal object DictationStreamEngine {
                 }
                 if (files.all { it != null }) {
                     val path = files.map { checkNotNull(it).absolutePath }
-                    val handle = DictationStreamNative.create(path[0], path[1], path[2], path[3], 2)
-                    if (handle != 0L) ready.set(Native(handle))
+                    val handle = DictationStreamNative.create(path[0], path[1], path[2], path[3], 2, 0f)
+                    if (handle != 0L) ready.set(Native(handle) {
+                        DictationStreamNative.create(path[0], path[1], path[2], path[3], 2, RESCUE_BLANK_PENALTY)
+                    })
                 }
             } finally { loading = false }
         }, "appbot-dictation-stream-load").start()
     }
 
-    private class Native(private val handle: Long) : StreamingAsr {
+    /**
+     * The model answers most isolated syllables with blanks only. Only for a short utterance that would otherwise show
+     * nothing, a second recognizer that penalises blank reads it again. Its words are a guess for the live row, never saved.
+     */
+    private const val RESCUE_BLANK_PENALTY = 5f
+
+    private class Native(private val handle: Long, private val openRescue: () -> Long) : StreamingAsr {
+        /** Opened on the first rescue: it costs a second copy of the model in memory. */
+        private var rescueHandle = 0L
         @Synchronized override fun feed(pcm: ShortArray, offset: Int, count: Int): List<StreamingAsr.Token> =
             parse(checkNotNull(DictationStreamNative.feed(handle, pcm, offset, count)))
         @Synchronized override fun reset() = DictationStreamNative.reset(handle)
+        @Synchronized override fun finish(): List<StreamingAsr.Token> =
+            parse(checkNotNull(DictationStreamNative.finish(handle)))
+        @Synchronized override fun rescue(pcm: ShortArray, count: Int): List<StreamingAsr.Token> {
+            if (rescueHandle == 0L) rescueHandle = openRescue()
+            if (rescueHandle == 0L) return emptyList()
+            try {
+                var at = 0
+                while (at < count) {
+                    val take = minOf(16_000, count - at)
+                    DictationStreamNative.feed(rescueHandle, pcm, at, take)
+                    at += take
+                }
+                return parse(checkNotNull(DictationStreamNative.finish(rescueHandle)))
+            } finally { DictationStreamNative.reset(rescueHandle) }
+        }
     }
 
     internal fun parse(bytes: ByteArray): List<StreamingAsr.Token> = bytes.toString(Charsets.UTF_8).split('\n')

@@ -10,6 +10,10 @@ internal data class LiveWord(val text: String, val stable: Boolean, val lane: Li
 internal interface StreamingAsr {
     data class Token(val startSeconds: Float, val text: String)
     fun feed(pcm: ShortArray, offset: Int, count: Int): List<Token>
+    /** End of the utterance: every token once the model's look-ahead is flushed. No [feed] again before [reset]. */
+    fun finish(): List<Token> = emptyList()
+    /** A forced second reading of a short whole utterance that produced no token at all. */
+    fun rescue(pcm: ShortArray, count: Int): List<Token> = emptyList()
     fun reset()
 }
 
@@ -22,6 +26,8 @@ internal interface LiveWordStream {
     fun begin(): Boolean
     /** One 20 ms frame. [balanceDb] is channel 0 over channel 1 in dB, null for mono. Null = nothing changed. */
     fun frame(pcm: ShortArray, offset: Int, count: Int, balanceDb: Float?): OfflineDictationPipeline.Observation.Partial?
+    /** The utterance ended: the words that only now became readable, from [count] samples of it. Null = nothing changed. */
+    fun finish(pcm: ShortArray, count: Int): OfflineDictationPipeline.Observation.Partial? = null
     /** True after a failure in this utterance: the caller falls back to its own preview. */
     val failed: Boolean
     fun reset()
@@ -79,6 +85,8 @@ internal class LiveWordDeltaReducer {
         return next
     }
 
+    val isEmpty get() = shown.isEmpty()
+
     fun reset() { previous = emptyList(); shown = emptyList() }
 
     private fun frameOf(seconds: Float) = (seconds * 50).toInt()
@@ -117,16 +125,29 @@ internal class StreamingLiveWords(private val engine: () -> StreamingAsr?) : Liv
     override fun frame(pcm: ShortArray, offset: Int, count: Int, balanceDb: Float?): OfflineDictationPipeline.Observation.Partial? {
         val asr = active ?: return null
         balances.add(balanceDb)
-        return try {
-            val words = reducer.update(asr.feed(pcm, offset, count), balances.size) { from, to ->
-                balances.subList(from, to).filterNotNull()
-            } ?: return null
-            OfflineDictationPipeline.Observation.Partial(words.joinToString(" ") { it.text }, words)
-        } catch (_: RuntimeException) {
-            failed = true
-            release()
-            null
+        return guarded { show(asr.feed(pcm, offset, count)) }
+    }
+
+    override fun finish(pcm: ShortArray, count: Int): OfflineDictationPipeline.Observation.Partial? {
+        val asr = active ?: return null
+        return guarded {
+            val flushed = show(asr.finish())
+            if (reducer.isEmpty && count <= RESCUE_MAX_SAMPLES) show(asr.rescue(pcm, count)) else flushed
         }
+    }
+
+    private fun show(tokens: List<StreamingAsr.Token>): OfflineDictationPipeline.Observation.Partial? {
+        val words = reducer.update(tokens, balances.size) { from, to -> balances.subList(from, to).filterNotNull() }
+            ?: return null
+        return OfflineDictationPipeline.Observation.Partial(words.joinToString(" ") { it.text }, words)
+    }
+
+    private fun guarded(read: () -> OfflineDictationPipeline.Observation.Partial?) = try {
+        read()
+    } catch (_: RuntimeException) {
+        failed = true
+        release()
+        null
     }
 
     override fun reset() {
@@ -135,6 +156,8 @@ internal class StreamingLiveWords(private val engine: () -> StreamingAsr?) : Liv
         balances.clear()
         reducer.reset()
     }
+
+    private companion object { const val RESCUE_MAX_SAMPLES = 3 * 16_000 }
 
     private fun release() {
         try { active?.reset() } catch (_: RuntimeException) { failed = true }

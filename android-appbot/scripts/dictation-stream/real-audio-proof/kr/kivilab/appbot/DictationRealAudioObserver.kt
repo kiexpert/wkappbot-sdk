@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import kr.kivilab.appbot.ui.DictationForegroundGate
+import kr.kivilab.appbot.ui.DictationQueueSnapshot
 import kr.kivilab.appbot.ui.DictationStreamEngine
 import kr.kivilab.appbot.ui.PrivateDictationArchive
 import org.json.JSONArray
@@ -85,6 +86,7 @@ class DictationRealAudioObserver : Instrumentation() {
         var saved = 0
         var phase = ""
         var archiveAt = 0L
+        var queueAt = 0L
         deadline = SystemClock.uptimeMillis() + 90 * 60_000
         while (!File(dir, "stop").exists() && SystemClock.uptimeMillis() < deadline) {
             val shown = JSONArray()
@@ -97,6 +99,10 @@ class DictationRealAudioObserver : Instrumentation() {
             if (shown.toString() != live) { live = shown.toString(); event("live", "lanes" to shown) }
             val now = McpServer.instance?.dictationCanaryPhase?.name ?: "NO_SERVICE"
             if (now != phase) { phase = now; event("phase", "phase" to now) }
+            if (SystemClock.uptimeMillis() - queueAt >= 2000) {
+                queueAt = SystemClock.uptimeMillis()
+                queueCounts()?.let { (counts, lost) -> event("queue", "counts" to counts, "lost" to lost) }
+            }
             if (SystemClock.uptimeMillis() - archiveAt >= 500) {
                 archiveAt = SystemClock.uptimeMillis()
                 val entries = PrivateDictationArchive.openExisting(targetContext)?.use { it.recent(500) }.orEmpty()
@@ -110,6 +116,15 @@ class DictationRealAudioObserver : Instrumentation() {
             SystemClock.sleep(150)
         }
         event("stopped", "screen" to texts().toString())
+    }
+
+    /** The app's own capture counters (numbers only): which kind of loss raised its "input missing" notice. */
+    private fun queueCounts(): Pair<String, Boolean>? {
+        val server = McpServer.instance ?: return null
+        val read = McpServer::class.java.getDeclaredMethod("dictationQueueSnapshot").apply { isAccessible = true }
+        val q = read.invoke(server) as? DictationQueueSnapshot ?: return null
+        return "ring dropped samples ${q.droppedSamples}, route-discarded samples ${q.routeDiscardedSamples}, " +
+            "platform estimated lost samples ${q.platformEstimatedLostSamples}, peak queued ${q.peakMillis} ms" to q.historicalLoss
     }
 
     private fun tag(node: AccessibilityNodeInfo) = node.viewIdResourceName?.substringAfterLast('/').orEmpty()
