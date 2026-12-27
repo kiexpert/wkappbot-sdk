@@ -39,29 +39,46 @@ internal object DictationModelDownload {
         }
     }
 
-    fun streamingPresent(context: Context): Boolean {
+    /** The live-line files (words, speakers) not on this phone yet. */
+    fun liveMissing(context: Context): List<Pair<OfflineWhisperSession.Model, URI>> {
         val root = context.noBackupFilesDir.resolve("offline-models")
-        return DictationCanaryModels.stream.all { (model, _) -> root.resolve(model.sha256 + ".model").let { it.isFile && it.length() == model.size } }
+        return DictationCanaryModels.live.filterNot { (model, _) -> root.resolve(model.sha256 + ".model").let { it.isFile && it.length() == model.size } }
     }
 
-    /** The live word model, only on the owner's tap. [progress] is 0..100 of all four files; loads the engine once verified. */
+    /** Bytes received so far while the live word model downloads, else null (read by dictation_status). */
+    @Volatile var streamingBytes: Long? = null
+        private set
+
+    /** The live word and speaker models, only on the owner's tap. [progress] is 0..100 of what was missing; loads the engines once
+     * verified. The words come first, so they work even when the speaker file fails. */
     suspend fun prepareStreaming(context: Context, progress: (Int) -> Unit): Boolean = withContext(Dispatchers.IO) {
         val check = { coroutineContext.ensureActive() }
         val root = context.noBackupFilesDir.toPath().resolve("offline-models")
-        val total = DictationCanaryModels.stream.sumOf { it.first.size }
+        val missing = liveMissing(context)
+        val total = missing.sumOf { it.first.size }.coerceAtLeast(1)
+        val words = DictationCanaryModels.stream
+        // streamingBytes is of the word model alone, whose files may partly be here already.
+        val here = words.filterNot { it in missing }.sumOf { it.first.size }
         var done = 0L
         val ready = try {
             Files.createDirectories(root)
-            DictationCanaryModels.stream.all { (model, source) ->
-                val ok = lock.withLock {
-                    ensure(root, model, source, check) { bytes -> progress(((done + bytes) * 100 / total).toInt()) }
+            missing.all { (model, source) ->
+                val word = words.any { it.first == model }
+                fun report(bytes: Long) {
+                    streamingBytes = if (word) here + bytes else null
+                    progress((bytes * 100 / total).toInt())
                 }
-                if (ok) { done += model.size; progress((done * 100 / total).toInt()) }
+                report(done)
+                val ok = lock.withLock { ensure(root, model, source, check) { bytes -> report(done + bytes) } }
+                if (ok) { done += model.size; report(done) }
                 ok
             }
         } catch (_: IOException) { false }
         catch (_: SecurityException) { false }
-        if (ready) DictationStreamEngine.load(context.applicationContext)
+        finally { streamingBytes = null }
+        // Each loads only when its own files are complete.
+        DictationStreamEngine.load(context.applicationContext)
+        SpeakerEmbeddingEngine.load(context.applicationContext)
         ready
     }
 

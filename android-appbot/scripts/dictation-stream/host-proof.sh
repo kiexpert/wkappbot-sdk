@@ -20,7 +20,7 @@ fetch "$CORE_WHEEL_URL" "$CORE_WHEEL_SHA" "$W/core.whl"
 unzip -qo "$W/core.whl" 'sherpa_onnx/include/*' 'sherpa_onnx/lib/*' -d "$W/wheel"
 JAVA_HOME="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}"
 g++ -std=c++17 -shared -fPIC -O2 -I "$JAVA_HOME/include" -I "$JAVA_HOME/include/linux" -I "$W/wheel/sherpa_onnx/include" \
-  "$HERE/../../app/src/main/cpp/dictation-stream/bridge.cpp" -L "$W/wheel/sherpa_onnx/lib" -lsherpa-onnx-c-api \
+  "$HERE"/../../app/src/main/cpp/dictation-stream/{bridge,speaker}.cpp -L "$W/wheel/sherpa_onnx/lib" -lsherpa-onnx-c-api \
   -Wl,-rpath,"$W/wheel/sherpa_onnx/lib" -o "$W/libwk_dictation_stream.so"
 javac -encoding UTF-8 -d "$W/classes" "$HERE/../../app/src/main/java/kr/kivilab/appbot/ui/DictationStreamNative.java" "$HERE/HostProof.java"
 cat > "$W/Main.java" <<'JAVA'

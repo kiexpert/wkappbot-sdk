@@ -13,6 +13,12 @@ internal class BoundedOfflineUtterance(
     private val onProgress: ((DictationLiveProgress?) -> Unit)? = null,
     private val livePreview: LiveWordPreviewCadence? = null,
     private val liveStream: LiveWordStream? = null,
+    /** Hand each finished sentence to the pipeline undecoded, so this thread keeps reading frames. */
+    private val deferFinals: Boolean = false,
+    /** Words that became readable only when the utterance ended; called before the final decode. */
+    private val onLiveTail: ((OfflineDictationPipeline.Observation.Partial) -> Unit)? = null,
+    /** A copy of the speech so far, for telling voices apart: while it is spoken and once when it ended. The receiver wipes it. */
+    private val onVoice: ((pcm: ShortArray, ended: Boolean) -> Unit)? = null,
 ) : OfflineDictationPipeline.Recognizer {
     constructor(detector: Detector, decode: (ShortArray, Int) -> OfflineDictationPipeline.Observation) :
         this(detector, decode, null)
@@ -137,6 +143,8 @@ internal class BoundedOfflineUtterance(
             if (progress == null || progress?.stage == DictationLiveProgress.Stage.UNCLASSIFIED || frames % 5 == 0)
                 publishProgress(DictationLiveProgress.collecting(frames, shorthand?.snapshot().orEmpty(),
                     shorthand?.boundaries().orEmpty(), wordBeat?.estimatedSyllableFrames))
+            if (voiced && (speech == LiveUtteranceSpeakers.FIRST_FRAMES || speech == LiveUtteranceSpeakers.SECOND_FRAMES))
+                offerVoice(frames * FRAME, ended = false)
             if (streaming) return words ?: leadWords ?: OfflineDictationPipeline.Observation.None
             return livePreview?.observe(utterance, frames, speech, wordBoundaryCue) ?: OfflineDictationPipeline.Observation.None
         }
@@ -144,8 +152,15 @@ internal class BoundedOfflineUtterance(
             if (speech < MIN_SPEECH) return OfflineDictationPipeline.Observation.Discard
             val retained = (frames - (quiet - TAIL).coerceAtLeast(0)) * FRAME
             utterance.fill(0, retained, frames * FRAME)
+            if (streaming) {
+                val tail = liveStream?.finish()
+                (tail ?: words)?.let { onLiveTail?.invoke(it) }
+            }
             publishProgress(DictationLiveProgress.decoding(retained, shorthand?.snapshot().orEmpty(),
                 shorthand?.boundaries().orEmpty(), wordBeat?.estimatedSyllableFrames))
+            if (speech >= LiveUtteranceSpeakers.FIRST_FRAMES) offerVoice(retained, ended = true)
+            if (deferFinals) return OfflineDictationPipeline.Observation.PendingFinal(utterance.copyOf(retained),
+                probe.takeIf { onProbe != null }, decode)
             if (probe != null && onProbe != null) {
                 // One ASR call, not baseline followed by a second confidence decode.
                 val result = probe.invoke(utterance, retained) ?: return OfflineDictationPipeline.Observation.Discard
@@ -168,6 +183,11 @@ internal class BoundedOfflineUtterance(
         progress = next
         // A display-only observer must not interrupt the recognizer or its PCM wipe.
         try { onProgress?.invoke(next) } catch (_: RuntimeException) {}
+    }
+
+    private fun offerVoice(samples: Int, ended: Boolean) {
+        // Display only, like onProgress: it must not interrupt the recognizer.
+        try { onVoice?.invoke(utterance.copyOf(samples), ended) } catch (_: RuntimeException) {}
     }
 
     private fun clearUtterance() {

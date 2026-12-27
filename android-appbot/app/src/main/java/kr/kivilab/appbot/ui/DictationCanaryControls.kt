@@ -140,16 +140,17 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
 private fun DictationStreamDownloadRow() {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    var present by remember { mutableStateOf(DictationModelDownload.streamingPresent(context)) }
+    var missing by remember { mutableStateOf(DictationModelDownload.liveMissing(context)) }
     var percent by remember { mutableStateOf<Int?>(null) }
     var failed by remember { mutableStateOf(false) }
-    if (present) {
-        Text("실시간 단어 모델 준비됨", style = MaterialTheme.typography.labelMedium)
+    if (missing.isEmpty()) {
+        Text("실시간 단어·화자 모델 준비됨", style = MaterialTheme.typography.labelMedium)
         return
     }
+    val name = if (missing == listOf(DictationCanaryModels.speaker)) "화자 구분 모델" else "실시간 단어·화자 모델"
     val running = percent
     if (running != null) {
-        Text("실시간 단어 모델 받는 중 $running%", style = MaterialTheme.typography.labelMedium)
+        Text("$name 받는 중 $running%", style = MaterialTheme.typography.labelMedium)
         return
     }
     TextButton(onClick = {
@@ -157,11 +158,11 @@ private fun DictationStreamDownloadRow() {
         percent = 0
         scope.launch {
             val ok = DictationModelDownload.prepareStreaming(context) { value -> percent = value }
-            present = ok
+            missing = DictationModelDownload.liveMissing(context)
             failed = !ok
             percent = null
         }
-    }) { Text("실시간 단어 모델 받기 (약 ${DictationCanaryModels.streamMegabytes}MB)") }
+    }) { Text("$name 받기 (약 ${DictationCanaryModels.megabytes(missing)}MB)") }
     if (failed) Text("모델을 받지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.", style = MaterialTheme.typography.bodySmall)
 }
 

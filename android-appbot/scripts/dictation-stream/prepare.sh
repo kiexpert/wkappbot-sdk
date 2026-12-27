@@ -21,7 +21,7 @@ for abi in "$@"; do
   mkdir -p "$OUT/$abi"
   cp "$WORK/android/jniLibs/$abi/libonnxruntime.so" "$WORK/android/jniLibs/$abi/libsherpa-onnx-c-api.so" "$OUT/$abi/"
   "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/$triple-clang++" -std=c++17 -shared -fPIC -O2 -static-libstdc++ \
-    -Wl,-z,max-page-size=16384 -I "$WORK/wheel/sherpa_onnx/include" "$HERE/../../app/src/main/cpp/dictation-stream/bridge.cpp" \
+    -Wl,-z,max-page-size=16384 -I "$WORK/wheel/sherpa_onnx/include" "$HERE"/../../app/src/main/cpp/dictation-stream/{bridge,speaker}.cpp \
     -L "$OUT/$abi" -lsherpa-onnx-c-api -o "$OUT/$abi/libwk_dictation_stream.so"
 done
 ls -l "$OUT"/*/

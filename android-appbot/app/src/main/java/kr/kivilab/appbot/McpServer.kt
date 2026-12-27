@@ -24,7 +24,13 @@ import android.content.pm.ServiceInfo
 import android.content.pm.PackageManager
 import kr.kivilab.appbot.ui.DictationAutoStartup
 import kr.kivilab.appbot.ui.DictationCanaryModels
+import kr.kivilab.appbot.ui.DictationBacklog
 import kr.kivilab.appbot.ui.DictationForegroundGate
+import kr.kivilab.appbot.ui.DictationLiveReport
+import kr.kivilab.appbot.ui.DictationLiveStats
+import kr.kivilab.appbot.ui.DictationModelDownload
+import kr.kivilab.appbot.ui.DictationStreamEngine
+import kr.kivilab.appbot.ui.PrivateDictationArchive
 import kr.kivilab.appbot.ui.DictationStatus
 import kr.kivilab.appbot.ui.DictationStereoTrial
 import kr.kivilab.appbot.ui.StereoCaptureContract
@@ -56,7 +62,7 @@ class McpServer : Service() {
         val GLOBAL_ACTIONS = listOf("back", "home", "recents", "notifications", "quick_settings", "power_dialog", "lock_screen")
 
         val TOOLS = listOf(
-            "wkappbot_cli", "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action", "open_portal", "ime_type", "ime_key", AccessibilityImeStatus.NAME,
+            "wkappbot_cli", "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action", "open_portal", "ime_type", "ime_key", AccessibilityImeStatus.NAME, DictationLiveReport.TOOL,
             "browser_open", "browser_eval", "browser_screenshot", "browser_type", "browser_click", "browser_need_human"
         )
 
@@ -273,6 +279,34 @@ class McpServer : Service() {
             { checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
             { instance === this && dictationToken === token && dictationWorker === worker },
             { worker.captureQueueSnapshot() })
+    }
+
+    /** `dictation status` and the dictation_status tool: one JSON, built on the calling thread from published snapshots only. */
+    private fun dictationStatus(scope: DictationStatus.Route, sentences: Int): JSONObject {
+        val all = scope == DictationStatus.Route.ALL
+        val queue = if (all) dictationQueueSnapshot() else null
+        return DictationStatus.read(applicationContext, scope, offlineDictationEngineAvailable(), dictationCanaryPhase, queue,
+            stereoMode = { dictationStereoMode() }, stereoDiagnostic = { dictationStereoStartupDiagnostic() },
+            detail = { dictationDetail(sentences, queue?.historicalLoss == true) })
+    }
+
+    /** Recognized words follow the owner's one content-reading switch, "MCP 창 캡처 허용" ([WindowCapture]); off by default. */
+    private fun dictationDetail(sentences: Int, queueLost: Boolean): JSONObject {
+        val ctx = applicationContext
+        val models = DictationCanaryModels.stream.map { it.first }
+        val root = ctx.noBackupFilesDir.resolve("offline-models")
+        val present = models.sumOf { m -> root.resolve(m.sha256 + ".model").takeIf { it.isFile && it.length() == m.size }?.length() ?: 0L }
+        val total = models.sumOf { it.size }
+        val saved = runCatching {
+            if (sentences == 0) emptyList() else PrivateDictationArchive.openExisting(ctx)?.use { it.recent(sentences) }.orEmpty()
+                .map { DictationLiveReport.Sentence(it.spokenAt(), it.displayedText()) }
+        }.getOrNull()
+        val inputs = DictationLiveReport.Inputs(
+            DictationLiveReport.Model(DictationModelDownload.streamingBytes, present, total, present == total),
+            DictationStreamEngine.current() != null, dictationCanaryPhase == DictationForegroundGate.Phase.ACTIVE, dictationStereoMode(),
+            DictationBacklog.level, queueLost, DictationLiveStats.current.snapshot(), saved, BuildConfig.VERSION_CODE.toLong(),
+            System.currentTimeMillis())
+        return DictationLiveReport.json(inputs) { if (WindowCapture.enabled(ctx)) WindowCapture.generation(ctx) else null }
     }
 
     /** Called only from the visible, opted-in owner UI, never an intent or MCP tool. */
@@ -784,10 +818,10 @@ class McpServer : Service() {
             .put("name", name).put("description", desc)
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
             .put("annotations", JSONObject()
-                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || name == AccessibilityImeStatus.NAME || name in windowInventoryTools || MediaTools.NAMES.contains(name) || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list" || name == "core_status")
+                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || name == AccessibilityImeStatus.NAME || name in windowInventoryTools || MediaTools.NAMES.contains(name) || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list" || name == "core_status" || name == DictationLiveReport.TOOL)
                 .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name) || BrowserTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
-                .put("openWorldHint", name != "a11y_tree" && name != "a11y_find" && name != AccessibilityImeStatus.NAME && name != "core_status"))
+                .put("openWorldHint", name != "a11y_tree" && name != "a11y_find" && name != AccessibilityImeStatus.NAME && name != "core_status" && name != DictationLiveReport.TOOL))
         fun guardedTypeTool() = tool("a11y_type", "Set text on one editable node. Pass `ref` from a11y_snapshot, or an exact target (resource ID or content description) with packageName and windowId from a fresh inspection. If several nodes match, nothing is written: pass `ref` instead.", JSONObject()
             .put("text", JSONObject().put("type", "string"))
             .put("target", JSONObject().put("type", "string"))
@@ -803,6 +837,8 @@ class McpServer : Service() {
             .put("required", JSONArray(listOf("packageName", "displayId", "windowId")))
             .put("additionalProperties", false) }
         val imeStatusTool = tool(AccessibilityImeStatus.NAME, AccessibilityImeStatus.DESCRIPTION)
+        val dictationTool = tool(DictationLiveReport.TOOL, DictationLiveReport.DESCRIPTION,
+            JSONObject().put("limit", intType(0, DictationLiveReport.MAX_SENTENCES)))
         CoreHost.toolsListJson(applicationContext)?.let { cs -> runCatching { JSONArray(cs) }.getOrNull()?.let { arr ->
             for (i in arr.length() - 1 downTo 0) {
                 val name = arr.optJSONObject(i)?.optString("name")
@@ -821,6 +857,7 @@ class McpServer : Service() {
             (StorageTools.TOOLS.filter { it.first == "saf_stat" } + KakaoTools.TOOLS).filter { it.first !in have }
                 .forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             if (AccessibilityImeStatus.NAME !in have) arr.put(imeStatusTool)
+            if (DictationLiveReport.TOOL !in have) arr.put(dictationTool)
             // Host-owned app launch / intent tools: advertised next to the core's list so the parity table is true.
             AppLaunchTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             SpeakTool.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
@@ -853,6 +890,7 @@ class McpServer : Service() {
                 .put("url", JSONObject().put("type", "string")
                     .put("enum", JSONArray(listOf("https://chatgpt.com/plugins", "https://platform.openai.com/apps", "https://platform.openai.com/plugins"))))))
             .put(imeStatusTool)
+            .put(dictationTool)
             .put(tool("ime_type", "Type text via AppBot IME (requires IME to be active keyboard)", JSONObject()
                 .put("text", JSONObject().put("type", "string"))
                 .put("compose", JSONObject().put("type", "boolean").put("default", false))))
@@ -998,11 +1036,7 @@ class McpServer : Service() {
             if (argv.first().equals("dictation", ignoreCase = true)) {
                 val scope = DictationStatus.Route.parse(raw, a.length())
                     ?: return textResult(DictationStatus.Route.USAGE, true)
-                val status = DictationStatus.read(applicationContext, scope, offlineDictationEngineAvailable(), dictationCanaryPhase,
-                    if (scope == DictationStatus.Route.ALL) dictationQueueSnapshot() else null,
-                    stereoMode = { dictationStereoMode() },
-                    stereoDiagnostic = { dictationStereoStartupDiagnostic() })
-                return textResult(status.toString(), false)
+                return textResult(dictationStatus(scope, DictationLiveReport.DEFAULT_SENTENCES).toString(), false)
             }
             // Reuse the host's APK tools when a client has not refreshed its named MCP tools.
             // Keep the same signed channel, owner opt-in and Android installation confirmation.
@@ -1110,6 +1144,10 @@ class McpServer : Service() {
         } else a
 
         if (name == AccessibilityImeStatus.NAME) return imeStatusResult()
+        if (name == DictationLiveReport.TOOL) {
+            val limit = DictationLiveReport.limit(a) ?: return textResult("dictation_status takes only an integer limit", true)
+            return textResult(dictationStatus(DictationStatus.Route.ALL, limit).toString(), false)
+        }
         // A call that names its exact node identity (text, target, packageName, windowId) takes the exact-identity write with readback. Every other
         // a11y_type call (a ref, a package, a unique target) takes A11yLlmTools: a unique match types, several matches answer "pass ref from a11y_snapshot".
         if (name == "a11y_type" && !a.has("ref") && NodeTextWrite.parse(a) != null) return guardedNodeWrite(a)

@@ -27,8 +27,10 @@ internal class OwnerOfflineDictation private constructor() {
     private val presentation = SingleRouteLivePresentation<OfflineDictationResults.Route>()
     private val workerTiming = DictationWorkerTiming()
     private val activeReview = AtomicReference<WhisperReviewStore.Capture?>()
+    /** Anonymous voice numbers of this capture only; forgotten when it stops. */
+    private val speakers = LiveUtteranceSpeakers(embed = SpeakerEmbeddingEngine::embed)
 
-    /** The capture source currently has one stream and no speaker labels. UI only. */
+    /** The words being spoken now, without a speaker. UI only. */
     fun currentPreview(): LocalCaptionPreview.View? {
         val observed = presentation.current() ?: return null
         return observed.view?.takeIf {
@@ -43,14 +45,17 @@ internal class OwnerOfflineDictation private constructor() {
             if (stopping.get()) return null
             val observed = presentation.current()
             if (observed != null && !observed.route.isAuthorized()) return null
-            val rows = listOfNotNull(observed?.row())
+            val held = presentation.held()
+            val utterances = held.filter { it.first.isAuthorized() }.map { it.second } + listOfNotNull(observed?.row())
+            // Without the speaker model nobody can be told apart: keep one row per utterance.
+            val rows = if (SpeakerEmbeddingEngine.ready) LiveSpeakerRows.merge(utterances, speakers::of) else utterances
             val progress = observed?.progress
             val graph = activeGraph.get()
             val capture = graph?.captureLiveProgress()
             val display = DictationLiveRows.selectProgress(progress, graph?.backlogged == true) { capture }
             val stages = DictationLiveRows.runningStages(progress, capture != null, workerTiming.activeStage())
             if (stopping.get() || observed?.route?.isAuthorized() == false) return null
-            if (presentation.isCurrent(observed))
+            if (presentation.isCurrent(observed) && presentation.held() === held)
                 return DictationLiveRows.Snapshot(rows, display, captureActive = observed != null, stages = stages)
         }
         return null
@@ -65,8 +70,10 @@ internal class OwnerOfflineDictation private constructor() {
     fun requestStop() {
         stopping.set(true)
         activeCapture.get()?.revoke() // nonblocking result admission cutoff before native cancellation
+        DictationLiveStats.current.stop()
         activeGraph.get()?.requestStop()
         presentation.stop()
+        speakers.close()
         activeReview.getAndSet(null)?.close()
         activeDecoder.get()?.stop()
     }
@@ -109,6 +116,7 @@ internal class OwnerOfflineDictation private constructor() {
                         ) ?: return@execute
                         run.activeDecoder.set(decoder)
                         DictationStreamEngine.load(app)
+                        SpeakerEmbeddingEngine.load(app)
                         if (!permitted()) return@execute
                         val results = privateOfflineDictationResults(app)
                         val controller = DictationCaptureLifecycle(results)
@@ -163,8 +171,23 @@ internal class OwnerOfflineDictation private constructor() {
                                     canAttempt = { permitted() && graph.canPreviewNow() },
                                 ),
                                 // Word-by-word row while the model is present; the Whisper preview above stays the fallback.
-                                liveStream = StreamingLiveWords { DictationStreamEngine.current().takeIf { permitted() } }), canary,
+                                liveStream = CountedLiveWordStream(StreamingLiveWords { DictationStreamEngine.current().takeIf { permitted() } },
+                                    DictationLiveStats.current),
+                                deferFinals = true,
+                                onLiveTail = { tail ->
+                                    graph.publishTail(tail)
+                                    run.presentation.advanced(graph.waitingRouteForPresentation(), graph.currentLivePreview())
+                                },
+                                onVoice = { pcm, ended ->
+                                    val utterance = run.presentation.current()?.ordinal
+                                    if (utterance != null && permitted() && SpeakerEmbeddingEngine.ready) run.speakers.voice(utterance, pcm, ended)
+                                    else pcm.fill(0)
+                                }), canary,
                             asynchronousCapture = true,
+                            asyncFinals = true,
+                            onFinalWaiting = run.presentation::hold,
+                            onFinalDone = run.presentation::release,
+                            onSubmitted = DictationLiveStats.current::submitted,
                             onBacklog = { DictationBacklog.level = it },
                             onCaptureEnded = { run.requestStop() },
                             workerTiming = run.workerTiming)
@@ -172,6 +195,7 @@ internal class OwnerOfflineDictation private constructor() {
                         run.activeGraph.set(graph)
                         source = null
                         var notified = false
+                        DictationLiveStats.current.start()
                         while (permitted() && graph.advance() != OfflineDictationPipeline.Outcome.CLOSED) {
                             // Same-route decoder result is attached only to an already
                             // observed VAD utterance. A reset/end cannot resurrect old preview.
@@ -179,6 +203,7 @@ internal class OwnerOfflineDictation private constructor() {
                                 graph.waitingRouteForPresentation().takeIf { permitted() },
                                 graph.currentLivePreview().takeIf { permitted() },
                             )
+                            DictationLiveStats.current.observe(run.presentation, permitted(), run.speakers::of)
                             if (!notified && controller.state == DictationCaptureLifecycle.State.LISTENING) {
                                 onListening()
                                 notified = true
