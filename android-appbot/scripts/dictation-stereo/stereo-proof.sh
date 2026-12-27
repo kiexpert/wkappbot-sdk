@@ -35,7 +35,7 @@ PYTHONPATH="$RUNNER_TEMP/wk-emu-grpc" python3 android-appbot/scripts/dictation-s
 injector=$!
 trap 'kill "$injector" 2>/dev/null || true' EXIT
 adb shell am instrument -w -r $APP.test/kr.kivilab.appbot.DictationStereoProofInstrumentation | tr -d '\r' > "$OUT/instrument.log" || true
-{ grep -E '^(mic|lanes|PASS|FAIL|RESULT)' "$OUT/instrument.log" || echo "FAIL: the instrumentation reported nothing"; } | awk '!seen[$0]++' | tee "$OUT/numbers.txt"
+{ grep -E '^(start|mic|lanes|PASS|FAIL|RESULT)' "$OUT/instrument.log" || echo "FAIL: the instrumentation reported nothing"; } | awk '!seen[$0]++' | tee "$OUT/numbers.txt"
 # Why it stopped, if it did: the instrumentation verdict and crash frames only, never exception messages.
 if ! grep -q '^RESULT ' "$OUT/numbers.txt"; then
   grep -E '^INSTRUMENTATION_(CODE|RESULT: shortMsg)|^INSTRUMENTATION_FAILED' "$OUT/instrument.log" || head -c 600 "$OUT/instrument.log"

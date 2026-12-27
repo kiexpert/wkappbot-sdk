@@ -83,6 +83,7 @@ class DictationStereoProofInstrumentation : Instrumentation() {
                 }
             }
             waitForIdleSync()
+            startTiming()
             rawRecorder()
             appSource()
             lanes()
@@ -97,6 +98,41 @@ class DictationStereoProofInstrumentation : Instrumentation() {
     private fun figures(s: StereoCaptureContract.Signal?) = if (s == null) "no frames" else
         "frames=${s.frames} identical_permille=${s.identicalPermille} correlation_permille=${s.correlationPermille} " +
             "rms_first=${s.firstRms} rms_second=${s.secondRms}"
+
+    /** App capture open to the first frame the capture lifecycle admits, for successive dictation starts in one process. */
+    @SuppressLint("MissingPermission")
+    private fun startTiming() {
+        // One plain mono open first, so the audio HAL's cold start is not charged to the first app start.
+        val warm = AudioRecord(MediaRecorder.AudioSource.MIC, 16_000, AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT, 64_000)
+        try { warm.startRecording(); warm.read(ShortArray(3_200), 0, 3_200) } finally { warm.release() }
+        for (start in 1..4) {
+            val results = OfflineDictationResults({ _, _, _, _, _ -> OfflineDictationResults.Write.INSERTED })
+            val lifecycle = DictationCaptureLifecycle(results)
+            val owner = checkNotNull(lifecycle.start(true, true, true, true))
+            val modes = mutableListOf<DictationStereoTrial.Mode>()
+            var diagnostic: StereoCaptureContract.StartupDiagnostic? = null
+            val begun = SystemClock.elapsedRealtimeNanos()
+            val source = checkNotNull(AndroidDictationPcmSource.open(targetContext, { true }, { diagnostic = it }) { modes.add(it) })
+            val opened = SystemClock.elapsedRealtimeNanos()
+            var admitted = 0L
+            LocalPcmCapture(lifecycle, owner, source, { true }) { _, _, _ ->
+                if (admitted == 0L) admitted = SystemClock.elapsedRealtimeNanos()
+            }.use { capture ->
+                val end = SystemClock.uptimeMillis() + 10_000
+                while (admitted == 0L && SystemClock.uptimeMillis() < end &&
+                    capture.tick() != LocalPcmCapture.Tick.CLOSED) Thread.sleep(2)
+            }
+            expect(admitted != 0L, "start $start admitted a frame")
+            say("start: $start open_ms=${(opened - begun) / 1_000_000} first_admitted_frame_ms=${(admitted - begun) / 1_000_000} " +
+                "mode=${modes.lastOrNull()} status=${diagnosticJson(diagnostic)}")
+        }
+    }
+
+    private fun diagnosticJson(diagnostic: StereoCaptureContract.StartupDiagnostic?) =
+        DictationStatus.result(DictationStatus.Route.ALL, true, DictationForegroundGate.Phase.ACTIVE, { "not_read" },
+            { WhisperReviewStore.Mode.OFF }, { null }, stereoDiagnostic = { diagnostic })
+            .optJSONObject("stereo_startup_diagnostic")?.optJSONObject("detail")?.opt("signal")
 
     /** The platform's own answer, outside the app's gate. */
     @SuppressLint("MissingPermission")
