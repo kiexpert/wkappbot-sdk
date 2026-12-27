@@ -272,7 +272,8 @@ internal fun PrivateDictationTimeline(
                 entry.spokenAt(), entry.revision())
             val uncertain = review?.uncertain == true
             val markColor = MaterialTheme.colorScheme.tertiary
-            val line = DictationChatPresentation.confirmed(entry.displayedText(), finalizedSentence = true)
+            val line = DictationChatPresentation.confirmed(entry.displayedText(), finalizedSentence = true,
+                speakerLabel = SavedSentenceSpeakers.current.label(DeferredRecognitionQueue.Key(entry.session(), entry.sequence(), entry.spokenAt())))
             // Start at the newest suffix; retain a manual reading anchor.
             val scroll = rememberDictationTailScroll()
             Row(Modifier.fillMaxWidth().testTag("dictation_sentence_row")

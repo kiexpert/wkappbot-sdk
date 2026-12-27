@@ -73,6 +73,7 @@ internal class OwnerOfflineDictation private constructor() {
         DictationLiveStats.current.stop()
         activeGraph.get()?.requestStop()
         presentation.stop()
+        SavedSentenceSpeakers.current.settle() // before the voices are forgotten
         speakers.close()
         activeReview.getAndSet(null)?.close()
         activeDecoder.get()?.stop()
@@ -192,6 +193,11 @@ internal class OwnerOfflineDictation private constructor() {
                             onFinalWaiting = run.presentation::hold,
                             onFinalDone = run.presentation::release,
                             onFinalText = run.presentation::finalized,
+                            onSaved = { key, saved ->
+                                run.presentation.ordinalOf(key)?.let { utterance ->
+                                    SavedSentenceSpeakers.current.link(saved) { run.speakers.of(utterance) }
+                                }
+                            },
                             onSubmitted = DictationLiveStats.current::submitted,
                             onBacklog = { DictationBacklog.level = it },
                             onCaptureEnded = { run.requestStop() },

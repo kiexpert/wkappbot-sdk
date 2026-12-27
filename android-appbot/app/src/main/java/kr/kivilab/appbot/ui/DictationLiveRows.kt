@@ -189,14 +189,14 @@ internal object DictationChatPresentation {
     }
     /** Only the finalized archive presenter may request a visual sentence terminator.
      * Original entry, review eligibility, edit value and IME content stay intact. */
-    fun confirmed(text: String, finalizedSentence: Boolean = false): Line {
+    fun confirmed(text: String, finalizedSentence: Boolean = false, speakerLabel: String? = null): Line {
         val end = text.indexOfLast { !it.isWhitespace() }
         val tail = if (end >= 0) text.substring(0, end + 1)
             .trimEnd { it in "”’)]」』" || it.code == 34 || it.code == 39 } else ""
         val punctuated = tail.lastOrNull()?.let { it in ".!?…。！？" } == true
         val display = if (finalizedSentence && end >= 0 && !punctuated)
             text.substring(0, end + 1) + "." + text.substring(end + 1) else text
-        return Line(display, "", State.FINAL)
+        return Line(display, "", State.FINAL, speakerLabel = speakerLabel)
     }
     fun live(row: DictationLiveRows.Row) = Line(row.view.stable, row.view.tentative, State.PARTIAL,
         speakerLabel = row.displaySpeakerLabel())

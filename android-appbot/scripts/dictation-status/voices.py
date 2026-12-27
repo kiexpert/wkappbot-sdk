@@ -228,13 +228,19 @@ def two_speaking(moment):
         x["state"] == "live" and x["speaker"] is not None for x in moment["live_lines"])
 
 
+def saved_labels(shown):
+    """The fixed speaker words that begin the saved lines: "화자 N" or "익명". The live rows' labels carry their own tag."""
+    return [m.group(1) for tag, t, _ in shown if tag != "local_dictation_live_speaker_label"
+            for m in [re.match(r"(화자 \d+|익명) : ", t)] if m]
+
+
 def seen_rows():
     """Speaker labels on screen now (fixed words only) and whether a sound code is shown."""
     try:
         shown = list(nodes(screen()))
     except (ET.ParseError, subprocess.CalledProcessError, ValueError):
         return None
-    return {"labels": [t.strip(" :=") for tag, t, _ in shown if tag == "local_dictation_live_speaker_label"],
+    return {"saved": saved_labels(shown), "labels": [t.strip(" :=") for tag, t, _ in shown if tag == "local_dictation_live_speaker_label"],
             "sound_code": any(re.search(r"\(=[A-Za-z0-9+/_-]+\)$", t) for _, t, _ in shown)}
 
 
@@ -301,6 +307,12 @@ def two_voices(discovery, wavs, out, only):
                 if time.time() - finished > 60:
                     break
             time.sleep(0.4)
+        (out / f"{theme}-saved.png").write_bytes(picture())
+        rows = poll.wait("the saved lines", 30, seen_rows)
+        saved = {n: rows["saved"].count(n) for n in sorted(set(rows["saved"]))}
+        report.append(f"{theme}: saved lines on screen by speaker {saved}")
+        if not {"화자 1", "화자 2"} <= set(saved):
+            bad.append(theme + ": the saved lines do not name both speakers")
         report.append(f"{theme}: pictures with two speakers speaking {taken['two']} (screen showed two numbered rows right after "
                       f"{labelled}), other {taken['other']}, speaker numbers {sorted(speakers)}, most at once {most}, "
                       f"screens with a sound code {codes}, screens with a repeated row {duplicated}")
@@ -330,6 +342,9 @@ def self_test():
               ("two speakers with several words, one speaking, qualify",
                two_speaking({"live_lines": [{"speaker": 1, "words": 5, "state": "correcting"}, {"speaker": 2, "words": 3, "state": "live"}]})
                and not two_speaking({"live_lines": [{"speaker": 1, "words": 5, "state": "live"}]})),
+              ("a saved line gives its speaker, a live label and a sentence do not",
+               saved_labels([("", "화자 2 : ", 0), ("", "익명 : ", 0), ("local_dictation_live_speaker_label", "화자 1 : ", 0),
+                             ("", "화자 확인 중 : ", 0), ("", "낱말", 0)]) == ["화자 2", "익명"]),
               ("a written moment holds no words", "낱말" not in json.dumps(reduce({"dictation_active": True, "input_mode": "mono",
                "live_engine_loaded": True, "live_stream": {}, "text_access": "granted", "counters": {},
                "live_lines": [{"text": "낱말 둘", "chars": 4}]}), ensure_ascii=False)),

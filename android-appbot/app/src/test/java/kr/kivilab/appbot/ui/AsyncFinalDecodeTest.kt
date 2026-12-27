@@ -39,6 +39,7 @@ class AsyncFinalDecodeTest {
         write: OfflineDictationResults.Write = OfflineDictationResults.Write.INSERTED) : AutoCloseable {
         val stats = DictationLiveStats().also { it.start() }
         val rows = mutableListOf<Pair<Long, String>>()
+        val links = mutableListOf<Pair<Long, Long?>>()
         val results = OfflineDictationResults({ _, sequence, _, text, _ ->
             rows.add(sequence to text); write
         })
@@ -62,7 +63,8 @@ class AsyncFinalDecodeTest {
             }, null, liveStream = if (words) Live() else null, deferFinals = true,
                 onProgress = { presentation.progress(route(), it) }),
             asynchronousCapture = true, asyncFinals = true, onFinalWaiting = presentation::hold,
-            onFinalDone = presentation::release, finalBoundSamples = bound, onSubmitted = stats::submitted)
+            onFinalDone = presentation::release, finalBoundSamples = bound, onSubmitted = stats::submitted,
+            onSaved = { key, saved -> links.add(saved.sequence to presentation.ordinalOf(key)) })
         private fun route(): OfflineDictationResults.Route? = graph.routeForPresentation()
         /** Advances as the owner's loop does, then returns the on-screen live rows' text. */
         fun screen(): List<String> {
@@ -103,6 +105,16 @@ class AsyncFinalDecodeTest {
         assertEquals(listOf("final100", "final200"), f.rows.map { it.second })
         assertTrue(f.rows[0].first < f.rows[1].first)
         assertTrue(f.pcm.all { audio -> audio.all { it.toInt() == 0 } })
+    }
+
+    @Test fun everySavedSentenceNamesTheUtteranceItCameFrom() {
+        for (words in listOf(true, false)) Fixture(words = words).use { f ->
+            f.release.countDown()
+            for (i in 1..3) f.sentence(i * 100)
+            f.screenUntil { f.links.size == 3 }
+            assertEquals(f.rows.map { it.first }, f.links.map { it.first })
+            assertEquals(listOf<Long?>(1, 2, 3), f.links.map { it.second }) // also without live words
+        }
     }
 
     @Test fun stopWhileDecodingArchivesNothingAndWipesAudio() {
