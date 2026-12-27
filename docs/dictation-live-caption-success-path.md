@@ -2,7 +2,7 @@
 
 This note separates an honest live display from a finalized transcript. The goal is a compact, continuously updated line while speaking, then a confirmed sentence when recognition finishes. Multiple lines are useful once a real provider supplies distinct, session-local streams; a speaker label is not inferred from the layout. This is not a new model activation.
 
-## Product path already established
+## Historical endpoint-only product path (#1116)
 
 [PR #1116](https://github.com/kiexpert/wkappbot-sdk/pull/1116), merged at SDK main `78cbc1eac0cd99d6e2f83aef62f074e7eb2476e1`, preserves the automatic offline capture and endpoint decoder. The recognizer consumes 20 ms frames, reports **actual retained speech-buffer duration** while collecting, then reports **decoding** during the one existing endpoint decode/probe. This is a progress indicator, not a text hypothesis or wall-clock timer. The current Whisper JNI path obtains complete text after the native call returns; do not label it token streaming.
 
@@ -11,6 +11,12 @@ This note separates an honest live display from a finalized transcript. The goal
 **Only a finalized recognition event may enter the existing evidence/review pipeline.** A provisional update is display-only: no archive row, no learning, clipboard, IME insertion or send. Final owner-selected IME insertion retains its current editor/connection and sensitive-field checks. Clear stale previews on session, route, endpoint, reset or stop; do not leave old text on a new source.
 
 Reproduce the actual current path using [the live progress QA note](../android-appbot/DICTATION-LIVE-PROGRESS-QA.md) and the existing framework test script. Its host API34/Kotlin check reported 94/94 JVM tests and 20/20 SQLite regression tests. The dedicated tests cover speech/silence, one decode, quantized progress, short candidate discard, reset, callback exceptions and independent synthetic row replacement. Source/unit evidence is distinct from signed APK and physical Fold5 behavior.
+
+## Current r1546 scope (2026-12-27)
+
+The source at `39af0c138c15fdd79ab954791a0ca27d39cafc79` now includes cadence-/queue-gated Whisper fallback prefix previews and an optional downloaded streaming model when the native engine is loaded. Both feed the same actual VAD ordinal, same worker, and remain display-only; optional channel-balance lanes do not prove independent sources. See `OwnerOfflineDictation.kt:159–166`, `BoundedOfflineUtterance.kt:109–141`, `DictationStreamEngine.kt:21–42`, `LiveWordStream.kt:64–76`.
+
+[Actual signed Guide run 52062448536](https://github.com/kiexpert/wkappbot-sdk/actions/runs/52062448536) used the default fallback; optional download button remained visible, no observed live lexical preview/lane words, both Korean final rows CER17/46, first VAD ordinal about4.53s from stream start, final latency66.016s/51.044s after stream end. Numeric telemetry blocked, no measured queue/stage root cause, no Fold5 result. Optional model files-ready is not native-loaded proof; test separately with actual words.
 
 ## Real provisional-text providers: measured experiments
 
@@ -43,7 +49,7 @@ A practical candidate scheduler is single-flight per bounded inference executor:
 
 [PR #1115](https://github.com/kiexpert/wkappbot-sdk/pull/1115) establishes [isolated Nemotron diarization research](../android-appbot/experiments/nemotron-diarization/README.md), not product activation. Its host, music and Android build smoke experiments provide anonymous activity candidates and reproducible source/rights pins. Diarization is not waveform separation or personal identity. A music or singing candidate remains distinct from a target speech candidate; if source or style is uncertain, retain the original and leave it unclassified rather than deleting or auto-inserting it.
 
-Before enabling a genuine preview provider or extra source rows:
+Before further default activation or extra independent source rows:
 
 1. Verify actual model output at each event; compare append/revision stability **and** strict reference accuracy for held-out Korean, natural code-switching, normal voice, whisper, overlap, real noise/music and exact silence. No generated text or inference from UI phase.
 2. Verify per-source anonymous stream continuity across movement, overlap and reset; measure assignment quality independently from ASR and abstain when the source is unknown. Stereo is a possible cue, not an identity proof; retain mono fallback when independent microphone routes are not established.
