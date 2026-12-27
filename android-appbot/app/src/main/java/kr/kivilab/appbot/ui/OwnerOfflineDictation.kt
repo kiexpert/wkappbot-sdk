@@ -26,6 +26,9 @@ internal class OwnerOfflineDictation private constructor() {
     // Actual VAD progress and recognized prefixes share one utterance snapshot.
     private val presentation = SingleRouteLivePresentation<OfflineDictationResults.Route>()
     private val workerTiming = DictationWorkerTiming()
+    private val streamDiagnostics = StreamRecognitionDiagnostics(currentRoute = {
+        activeGraph.get()?.routeForPresentation()?.takeUnless { stopping.get() }
+    })
     private val activeReview = AtomicReference<WhisperReviewStore.Capture?>()
     /** Anonymous voice numbers of this capture only; forgotten when it stops. */
     private val speakers = LiveUtteranceSpeakers(embed = SpeakerEmbeddingEngine::embed)
@@ -63,7 +66,8 @@ internal class OwnerOfflineDictation private constructor() {
 
     fun captureQueueSnapshot(): DictationQueueSnapshot? {
         if (stopping.get()) return null
-        return activeGraph.get()?.queueSnapshot()?.copy(workerTiming = workerTiming.snapshot())
+        return activeGraph.get()?.queueSnapshot()?.copy(workerTiming = workerTiming.snapshot(),
+            streamRecognition = streamDiagnostics.snapshot())
             ?.takeUnless { stopping.get() }
     }
 
@@ -168,10 +172,10 @@ internal class OwnerOfflineDictation private constructor() {
                                     decode = { pcm, count ->
                                         measure(DictationWorkerTiming.Stage.LIVE_PREVIEW, count) { decoder.decodeLivePrefix(pcm, count) }
                                     },
-                                    canAttempt = { permitted() && graph.canPreviewNow() },
+                                    canAttempt = { (permitted() && graph.canPreviewNow()).also(run.streamDiagnostics::fallbackCheck) },
                                 ),
                                 // Word-by-word row while the model is present; the Whisper preview above stays the fallback.
-                                liveStream = CountedLiveWordStream(StreamingLiveWords { DictationStreamEngine.current().takeIf { permitted() } },
+                                liveStream = CountedLiveWordStream(StreamingLiveWords(run.streamDiagnostics) { DictationStreamEngine.current().takeIf { permitted() } },
                                     DictationLiveStats.current),
                                 deferFinals = true,
                                 onLiveTail = { tail ->

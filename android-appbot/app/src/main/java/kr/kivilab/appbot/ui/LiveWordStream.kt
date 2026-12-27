@@ -110,7 +110,10 @@ internal class LiveWordDeltaReducer {
 }
 
 /** [LiveWordStream] over a [StreamingAsr] that may still be loading (or absent): [engine] is asked at each utterance start. */
-internal class StreamingLiveWords(private val engine: () -> StreamingAsr?) : LiveWordStream {
+internal class StreamingLiveWords(
+    private val diagnostics: StreamRecognitionDiagnostics? = null,
+    private val engine: () -> StreamingAsr?,
+) : LiveWordStream {
     private var active: StreamingAsr? = null
     private val reducer = LiveWordDeltaReducer()
     private val balances = ArrayList<Float?>()
@@ -119,19 +122,25 @@ internal class StreamingLiveWords(private val engine: () -> StreamingAsr?) : Liv
 
     override fun begin(): Boolean {
         reset()
+        val mark = diagnostics?.mark()
         active = engine()
-        return active != null
+        return (active != null).also { diagnostics?.begin(mark, it) }
     }
 
     override fun frame(pcm: ShortArray, offset: Int, count: Int, balanceDb: Float?): OfflineDictationPipeline.Observation.Partial? {
         val asr = active ?: return null
         balances.add(balanceDb)
-        return guarded { show(asr.feed(pcm, offset, count)) }
+        return guarded {
+            show(if (diagnostics == null) asr.feed(pcm, offset, count)
+                else diagnostics.tokens(count, finish = false) { asr.feed(pcm, offset, count) })
+        }
     }
 
     override fun finish(): OfflineDictationPipeline.Observation.Partial? {
         val asr = active ?: return null
-        return guarded { show(asr.finish()) }
+        return guarded {
+            show(if (diagnostics == null) asr.finish() else diagnostics.tokens(0, finish = true) { asr.finish() })
+        }
     }
 
     private fun show(tokens: List<StreamingAsr.Token>): OfflineDictationPipeline.Observation.Partial? {
