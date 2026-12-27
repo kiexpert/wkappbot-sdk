@@ -27,6 +27,11 @@ internal object StereoCaptureContract {
     fun mayTryAlternate(reason: Failure) = reason in setOf(Failure.UNAVAILABLE, Failure.CONFIGURATION_NULL,
         Failure.ROUTED_DEVICE_NULL, Failure.MICROPHONES_EMPTY, Failure.METADATA_IO, Failure.FORMAT, Failure.MAPPING,
         Failure.OPEN_MIN_BUFFER, Failure.OPEN_MIN_BUFFER_BAD_VALUE, Failure.OPEN_BUILD, Failure.OPEN_START)
+    /** Android documents VOICE_RECOGNITION as the non-raw alternative when
+     * UNPROCESSED is unsupported. This is a fresh request only: all route,
+     * format, DIRECT mapping and sample evidence checks remain unchanged. */
+    fun mayTryVoiceRecognition(rawSupport: RawSourceSupport?, reason: Failure): Boolean =
+        rawSupport != null && rawSupport != RawSourceSupport.SUPPORTED && mayTryAlternate(reason)
     /** A preferred built-in input must not replace a known incompatible current route. */
     fun mayPreferBuiltIn(reason: Failure) = reason in setOf(Failure.UNAVAILABLE, Failure.CONFIGURATION_NULL,
         Failure.ROUTED_DEVICE_NULL, Failure.OPEN_MIN_BUFFER, Failure.OPEN_MIN_BUFFER_BAD_VALUE,
