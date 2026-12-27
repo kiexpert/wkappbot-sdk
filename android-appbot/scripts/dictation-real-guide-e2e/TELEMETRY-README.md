@@ -150,3 +150,9 @@ repeated/uncredited IDs, malformed or arbitrary tool instructions, and
 observable truncation/over-budget. Same session transport and successful
 ordinary numeric status remain mandatory; the server credits only full
 unchanged pre/post-budget responses. No actual admission claim from host mocks.
+
+Actual r1546 run52062448536 reported numeric BLOCKED ordinary_mcp_start_unverified at
+mcp_start_verify. Fresh normal switch may reflect the actual service only after startup.
+QA now observes two consecutive checked readings within a bounded interval without
+repeated taps; authenticated admission remains mandatory. Cleanup uses the same bounded
+fresh OFF confirmation, retaining all privacy-marker obligations on uncertainty.

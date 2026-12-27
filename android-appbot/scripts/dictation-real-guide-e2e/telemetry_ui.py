@@ -93,6 +93,18 @@ class DisposableUI:
      return hit
     if i<limit:self.scroll(self.serial,direction);time.sleep(.4)
   raise Blocked("ordinary_control_not_visible")
+ def wait_mcp_switch(self,wanted,attempts=20):
+  # The normal service may need time to start/stop. Observe two independent
+  # fresh ordinary UI readings, never issue another tap during the wait.
+  consecutive=0
+  for _ in range(attempts):
+   ctrl=unique(self.snapshot(),"home_mcp_switch")
+   if ctrl is not None and checked(ctrl)==wanted:
+    consecutive+=1
+    if consecutive==2:return
+   else:consecutive=0
+   time.sleep(.5)
+  raise Blocked("ordinary_mcp_start_unverified" if wanted else "ordinary_mcp_restore_unconfirmed")
  def open_advanced(self):
   b=self.find("home_advanced_toggle",down=False)
   labels=[text(x) for x in nodes_of(b)]
@@ -158,7 +170,7 @@ class DisposableUI:
    if not checked(control):
     self.mcp_changed=True;self.tap(self.serial,control);time.sleep(.6)
     self.stage="mcp_start_verify"
-    if not checked(self.find("home_mcp_switch",down=False)):raise Blocked("ordinary_mcp_start_unverified")
+    self.wait_mcp_switch(True)
    self.stage="add_field";field=self.find("settings_add_token_field",down=True)
    self.stage="name_entry";self.tap(self.serial,field)
    # This string is only the synthetic display NAME, not a secret.
@@ -231,7 +243,7 @@ class DisposableUI:
      if checked(ctrl):self.tap(self.serial,ctrl);time.sleep(.5)
      # Restore the exact ordinary switch only after a freshly visible false.
      # A failed UI tap/uncertain state must not be claimed as cleanup.
-     if checked(self.find("home_mcp_switch",down=False)):raise Blocked("ordinary_mcp_restore_unconfirmed")
+     self.wait_mcp_switch(False)
      self.mcp_changed=False
    except Exception:
     error="ordinary_token_cleanup_unconfirmed";self.cleanup_failure_stage=self.cleanup_stage
