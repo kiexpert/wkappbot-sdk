@@ -22,3 +22,6 @@
 # Normalize line endings and encoding
 *.md      text eol=lf working-tree-encoding=UTF-8 diff=markdown
 CLAUDE.md text eol=lf working-tree-encoding=UTF-8 diff=markdown
+
+# Exact rank observation binary: never normalize PCM-derived code bytes.
+android-appbot/app/src/main/assets/dictation-candidates/rank15-observations-v1.bin binary

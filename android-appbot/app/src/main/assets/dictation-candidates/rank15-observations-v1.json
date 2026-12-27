@@ -1,0 +1,50 @@
+{
+  "ambiguous_cross_label_objects": 44,
+  "archive_only_links": 164,
+  "auto_accept": 0,
+  "duplicate_code_links": 68,
+  "exact_review_cross_label_keys": 44,
+  "exact_review_keys": 752,
+  "excluded": {},
+  "generator_archive_sha256": "01ba93df87f0e8deefd01803a64f299a42b8ded400a5b6673b1ae226b90abc05",
+  "generator_package": "https://www.npmjs.com/package/espeak-ng",
+  "generator_repository": "https://github.com/ianmarmour/espeak-ng.js",
+  "generator_upstream": "https://github.com/espeak-ng/espeak-ng",
+  "labels": 399,
+  "observations": 962,
+  "old_bank_exact_label_code_links": 0,
+  "pinned_original_rank_bank_sha256": "ab14ad0673471860cfe3d8a05a308ab31f76e8392677b2038e47f69fd7c0a1ff",
+  "private_user_rows": 0,
+  "raw_audio_rows": 0,
+  "schema": "WK15OBS1",
+  "scope": "SYNTHETIC_REVIEW_ARCHIVE_ONLY",
+  "sha256": "a9c7ceaa93fdc41cd54cd5f8de9fdbaa7deb31669374e15f121894ab7c14803f",
+  "size": 117034,
+  "source_code_version": "exact RetrySoundCode rank15 u16le v1",
+  "source_models": [
+    "eSpeak-NG npm1.0.2 GPL-3.0-or-later"
+  ],
+  "source_observation_counts": [
+    962
+  ],
+  "split_policy": "Only reference may be exact reviewed; calibration/heldout/sequence all archival and permanently consumed for evaluation; no active/decode/autoaccept",
+  "status_counts": {
+    "0|calibration|0|correct": 14,
+    "0|calibration|0|wrong_or_unknown": 3,
+    "0|calibration|1|correct": 14,
+    "0|calibration|1|wrong_or_unknown": 3,
+    "0|heldout|0|correct": 27,
+    "0|heldout|0|wrong_or_unknown": 24,
+    "0|heldout|1|correct": 32,
+    "0|heldout|1|wrong_or_unknown": 19,
+    "0|reference|0|reference_candidate": 399,
+    "0|reference|1|reference_candidate": 399,
+    "0|sequence_observation|0|correct": 7,
+    "0|sequence_observation|0|wrong_or_unknown": 7,
+    "0|sequence_observation|1|correct": 10,
+    "0|sequence_observation|1|wrong_or_unknown": 4
+  },
+  "synthetic_pcm_hashes_only": true,
+  "training_gallery_links": 798,
+  "unique_code_objects": 894
+}
