@@ -63,7 +63,7 @@ int main(int argc, char **argv) {
         for (float db : {0.f, -5.f, -10.f}) set.push_back({at + "-noise" + std::to_string(int(db)), noisy(c[i], db), i});
         set.push_back({at + "-voice", plus(c[i], c[(i + 1) % 4]), i});  // another speaker as loud
     }
-    const Mode modes[] = {{"five", .2f, 5, false}, {"one", .2f, 1, false}, {"in-app", .2f, 1, true}};
+    const Mode modes[] = {{"five", .2f, 5, false}, {"in-app", .2f, 1, false}, {"token-limit", .2f, 1, true}};
     std::string said[4], whole;  // the clean clips as decoded today are the reference
     int part = atoi(argv[3]), parts = atoi(argv[4]);
     for (size_t k = 0; k < set.size(); ++k) if (k < 4 || (int)k % parts == part) for (auto &m : modes) {
