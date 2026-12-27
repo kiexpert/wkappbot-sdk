@@ -32,6 +32,18 @@ internal object AgyCommand {
     /** An alias from the agy model table maps to its display name; any other model name passes through unchanged. */
     fun mapModel(model: String): String = MODELS[model.trim().lowercase()] ?: model.trim()
 
+    /** agy renames its models without notice and then refuses the old name with the list of the names it knows. This picks
+     * from that list: the same family (Claude: Opus or Sonnet too) with the same effort, else that family's first. Null: no such refusal or family. */
+    fun replacement(model: String, output: String): String? {
+        if (!output.contains("invalid model selection")) return null
+        val known = output.substringAfter("Available models:", "").lines().dropWhile { it.isBlank() }
+            .takeWhile { it.isNotBlank() }.map { it.trim() }
+        val words = mapModel(model).split(' ')
+        val family = words.take(if (words[0] == "Claude") 2 else 1).joinToString(" ") + " "
+        val same = known.filter { it.startsWith(family) }
+        return same.firstOrNull { it.endsWith(" " + words.last()) } ?: same.firstOrNull()
+    }
+
     /** Only `agy` and `agy-*` run the local CLI; the bare words (pro, flash, mini, lite) stay on the paired-AI path, so no peer name is hijacked. */
     fun isLocal(model: String): Boolean = model.trim().lowercase().let { it == "agy" || it.startsWith("agy-") }
 

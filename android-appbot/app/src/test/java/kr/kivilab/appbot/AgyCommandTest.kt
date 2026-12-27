@@ -31,6 +31,16 @@ class AgyCommandTest {
         assertEquals("some-new-model", AgyCommand.mapModel("some-new-model"))
     }
 
+    @Test fun aRefusedModelNameIsReplacedFromTheListAgyPrints() {
+        val out = "error: invalid model selection (--model \"x\"): not recognized\nAvailable models:\n  Gemini Neon (High)\n" +
+            "  Gemini Neon (Medium)\n  Gemini Neon (Low)\n  Claude Opus 5.5 (Low)\n  Claude Sonnet 5.5 (Low)\n\nGemini tail\n"
+        assertEquals("Gemini Neon (Medium)", AgyCommand.replacement("agy", out))
+        assertEquals("Gemini Neon (Low)", AgyCommand.replacement("agy-mini", out))
+        assertEquals("Claude Sonnet 5.5 (Low)", AgyCommand.replacement("agy-sonnet", out))
+        assertNull("another family is never put in its place", AgyCommand.replacement("agy-gpt", out))
+        assertNull(AgyCommand.replacement("agy", "error: quota reached"))
+    }
+
     @Test fun onlyTheAgyPrefixRunsTheLocalCliAndTheBareAliasesStayOnThePairedPath() {
         assertTrue(AgyCommand.isLocal("agy")); assertTrue(AgyCommand.isLocal(" AGY-sonnet "))
         for (m in listOf("pro", "flash", "mini", "codex", "gemini-flash", "claude")) assertFalse(m, AgyCommand.isLocal(m))
