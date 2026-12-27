@@ -236,6 +236,21 @@ providers.gradleProperty("wkDictationStreamLibDir").orNull?.let { directory ->
     android.sourceSets.getByName("release").jniLibs.srcDir(file(directory))
 }
 
+// Emulator proof of stereo capture and lanes only (.github/workflows/dictation-stereo-proof.yml). Off unless the property is
+// given; adds the x86_64 streaming engine and the microphone permissions to DEBUG. Never touches release.
+providers.gradleProperty("wkDictationStereoProofLibDir").orNull?.let { directory ->
+    check(System.getenv("WK_ANDROID_CORE_GUARD_PROOF") != "1" && !ownerGitRelease &&
+        providers.gradleProperty("wkGitHubLoginGuardProof").orNull != "true" &&
+        providers.gradleProperty("wkDictationLocalGitProof").orNull != "true") { "Select a single instrumentation proof" }
+    check(file(directory).resolve("x86_64/libwk_dictation_stream.so").isFile) { "wkDictationStereoProofLibDir lacks the bridge" }
+    android.sourceSets.getByName("debug").jniLibs.srcDir(file(directory))
+    androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+        variant.sources.manifests.addStaticManifestFile("src/offlineDictation/AndroidManifest.xml")
+    }
+    android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.DictationStereoProofInstrumentation"
+    android.sourceSets.getByName("androidTest").java.srcDir(rootProject.projectDir.resolve("scripts/dictation-stereo/proof"))
+}
+
 // Offline dictation ships in the existing direct release APK, not in a second package.
 offlineDictationDir?.let { directory ->
     val root = file(directory)

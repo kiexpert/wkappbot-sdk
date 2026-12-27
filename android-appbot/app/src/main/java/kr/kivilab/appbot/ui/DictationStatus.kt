@@ -45,6 +45,21 @@ internal object DictationStatus {
             .put("vad", counter(timing.vad)).put("archive", counter(timing.archive)).put("live_preview", counter(timing.livePreview))
     }
 
+    /** Counts, flags and level figures only; no microphone id, description, sample or word. */
+    private fun detailJson(d: StereoCaptureContract.Detail) = JSONObject()
+        .put("reason", d.reason.name.lowercase(Locale.ROOT)).put("probes", d.probes).put("waited_ms", d.waitedMs)
+        .put("routed_device", d.routedDevice).put("configured_device", d.configuredDevice)
+        .put("microphones", d.microphones).put("distinct_ids", d.distinctIds)
+        .put("distinct_descriptions", d.distinctDescriptions).put("blank_descriptions", d.blankDescriptions)
+        .put("channel_mappings", org.json.JSONArray(d.mics.map {
+            JSONObject().put("direct", org.json.JSONArray(it.direct)).put("processed", org.json.JSONArray(it.processed))
+        }))
+        .put("signal", d.signal?.let { s ->
+            JSONObject().put("frames", s.frames).put("identical_permille", s.identicalPermille)
+                .put("correlation_permille", s.correlationPermille ?: JSONObject.NULL)
+                .put("first_rms", s.firstRms).put("second_rms", s.secondRms)
+        } ?: JSONObject.NULL)
+
     internal fun result(route: Route, available: Boolean, phase: DictationForegroundGate.Phase,
                         model: () -> String, review: () -> WhisperReviewStore.Mode,
                         archive: () -> PrivateDictationArchive.StatusCounts?,
@@ -87,6 +102,7 @@ internal object DictationStatus {
                     .put("client_format", diagnostic.client.name.lowercase(Locale.ROOT))
                     .put("device_format", diagnostic.device.name.lowercase(Locale.ROOT))
                     .put("mapping", diagnostic.mapping.name.lowercase(Locale.ROOT))
+                    .also { out -> diagnostic.detail?.let { out.put("detail", detailJson(it)) } }
             } ?: JSONObject.NULL)
         }
         return out

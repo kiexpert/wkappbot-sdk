@@ -3,8 +3,34 @@ package kr.kivilab.appbot.ui
 /** A logical capture-channel lane (channel 0 = left, 1 = right), never a measured position or a speaker identity. */
 internal enum class LiveWordLane { LEFT, CENTER, RIGHT }
 
-/** One word of the live row. [stable] words are no longer expected to change; the tail may be rewritten. */
-internal data class LiveWord(val text: String, val stable: Boolean, val lane: LiveWordLane = LiveWordLane.CENTER)
+/** One word of the live row. [stable] words are no longer expected to change; the tail may be rewritten.
+ * [positioned] is true only when verified stereo frames backed [lane]; false means no position is known (mono). */
+internal data class LiveWord(val text: String, val stable: Boolean, val lane: LiveWordLane = LiveWordLane.CENTER,
+    val positioned: Boolean = false)
+
+/** Summed sample energy of the two verified capture channels over some span. Adding spans weights them by loudness,
+ * so a pause inside or after a word does not pull its lane to the centre. */
+internal data class ChannelEnergy(val first: Double, val second: Double) {
+    operator fun plus(other: ChannelEnergy) = ChannelEnergy(first + other.first, second + other.second)
+    fun scaled(share: Double) = ChannelEnergy(first * share, second * share)
+    /** dB of channel 0 over channel 1; null when both are silent. */
+    fun balanceDb(): Float? =
+        if (first + second <= 0.0) null else (10.0 * kotlin.math.log10((first + 1.0) / (second + 1.0))).toFloat()
+
+    companion object {
+        fun of(interleaved: ShortArray, count: Int): ChannelEnergy {
+            var a = 0.0
+            var b = 0.0
+            var i = 0
+            while (i + 1 < count) {
+                a += interleaved[i].toDouble() * interleaved[i]
+                b += interleaved[i + 1].toDouble() * interleaved[i + 1]
+                i += 2
+            }
+            return ChannelEnergy(a, b)
+        }
+    }
+}
 
 /** The streaming recognizer seam: [feed] takes 16 kHz mono and returns every token of the current utterance with its start time. */
 internal interface StreamingAsr {
@@ -20,8 +46,8 @@ internal interface StreamingAsr {
 internal interface LiveWordStream {
     /** Called at the first frame of an utterance. False = no streaming engine; the caller keeps its own preview for this utterance. */
     fun begin(): Boolean
-    /** One 20 ms frame. [balanceDb] is channel 0 over channel 1 in dB, null for mono. Null = nothing changed. */
-    fun frame(pcm: ShortArray, offset: Int, count: Int, balanceDb: Float?): OfflineDictationPipeline.Observation.Partial?
+    /** One 20 ms frame. [energy] is the two verified channels' energy, null without verified stereo. Null = nothing changed. */
+    fun frame(pcm: ShortArray, offset: Int, count: Int, energy: ChannelEnergy?): OfflineDictationPipeline.Observation.Partial?
     /** True after a failure in this utterance: the caller falls back to its own preview. */
     val failed: Boolean
     fun reset()
@@ -42,18 +68,7 @@ internal object StereoLaneClassifier {
     }
 
     /** dB of channel 0 over channel 1 for interleaved stereo; null when both are silent. */
-    fun balanceDb(interleaved: ShortArray, count: Int): Float? {
-        var a = 0.0
-        var b = 0.0
-        var i = 0
-        while (i + 1 < count) {
-            a += interleaved[i].toDouble() * interleaved[i]
-            b += interleaved[i + 1].toDouble() * interleaved[i + 1]
-            i += 2
-        }
-        if (a + b <= 0.0) return null
-        return (10.0 * kotlin.math.log10((a + 1.0) / (b + 1.0))).toFloat()
-    }
+    fun balanceDb(interleaved: ShortArray, count: Int): Float? = ChannelEnergy.of(interleaved, count).balanceDb()
 }
 
 /** Turns successive token lists into words: a stable prefix that matched the previous update, and a tentative tail. */
@@ -72,7 +87,8 @@ internal class LiveWordDeltaReducer {
         val next = words.mapIndexed { i, (start, text) ->
             val from = frameOf(start).coerceIn(0, framesHeard)
             val to = (words.getOrNull(i + 1)?.let { frameOf(it.first) } ?: framesHeard).coerceIn(from, framesHeard)
-            LiveWord(text, i < same, StereoLaneClassifier.lane(balanceAt(from, maxOf(to, minOf(from + 1, framesHeard)))))
+            val heard = balanceAt(from, maxOf(to, minOf(from + 1, framesHeard)))
+            LiveWord(text, i < same, StereoLaneClassifier.lane(heard), heard.isNotEmpty())
         }
         if (next == shown) return null
         shown = next
@@ -104,7 +120,7 @@ internal class LiveWordDeltaReducer {
 internal class StreamingLiveWords(private val engine: () -> StreamingAsr?) : LiveWordStream {
     private var active: StreamingAsr? = null
     private val reducer = LiveWordDeltaReducer()
-    private val balances = ArrayList<Float?>()
+    private val energies = ArrayList<ChannelEnergy?>()
     override var failed = false
         private set
 
@@ -114,12 +130,13 @@ internal class StreamingLiveWords(private val engine: () -> StreamingAsr?) : Liv
         return active != null
     }
 
-    override fun frame(pcm: ShortArray, offset: Int, count: Int, balanceDb: Float?): OfflineDictationPipeline.Observation.Partial? {
+    override fun frame(pcm: ShortArray, offset: Int, count: Int, energy: ChannelEnergy?): OfflineDictationPipeline.Observation.Partial? {
         val asr = active ?: return null
-        balances.add(balanceDb)
+        energies.add(energy)
         return try {
-            val words = reducer.update(asr.feed(pcm, offset, count), balances.size) { from, to ->
-                balances.subList(from, to).filterNotNull()
+            val words = reducer.update(asr.feed(pcm, offset, count), energies.size) { from, to ->
+                // One value for the whole span, weighted by energy.
+                listOfNotNull(energies.subList(from, to).filterNotNull().reduceOrNull(ChannelEnergy::plus)?.balanceDb())
             } ?: return null
             OfflineDictationPipeline.Observation.Partial(words.joinToString(" ") { it.text }, words)
         } catch (_: RuntimeException) {
@@ -132,7 +149,7 @@ internal class StreamingLiveWords(private val engine: () -> StreamingAsr?) : Liv
     override fun reset() {
         release()
         failed = false
-        balances.clear()
+        energies.clear()
         reducer.reset()
     }
 

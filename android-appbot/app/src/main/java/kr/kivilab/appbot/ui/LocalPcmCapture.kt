@@ -17,8 +17,8 @@ internal class LocalPcmCapture(
         fun activeDeviceId(): Int?
         val needsRestart: Boolean get() = false
         fun restartAfterDiscontinuity(): Boolean = false
-        /** Verified stereo only: channel balance (dB) of the frame [read] last returned. */
-        fun frameBalanceDb(): Float? = null
+        /** Verified stereo only: both channels' energy in the frame [read] last returned. */
+        fun frameEnergy(): ChannelEnergy? = null
         fun frameAccepted() {}
         /** How many samples can wait unread before the platform drops them. */
         val capacitySamples: Int get() = DictationRecordBuffer.BACKLOG_BYTES / 2

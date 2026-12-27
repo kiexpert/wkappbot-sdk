@@ -60,7 +60,7 @@ internal class AndroidDictationPcmSource private constructor(
         return 0
     }
 
-    override fun frameBalanceDb(): Float? = if (direct != null) reader?.lastBalanceDb else null
+    override fun frameEnergy(): ChannelEnergy? = if (direct != null) reader?.lastEnergy else null
 
     override fun frameAccepted() {
         if (direct != null && authorized() && !needsRestart && !closed)
@@ -152,17 +152,47 @@ internal class AndroidDictationPcmSource private constructor(
             })
         }
 
-        private fun diagnoseRouteNull(context: Context, record: AudioRecord, authorized: () -> Boolean) =
-            StereoCaptureContract.diagnoseRouteNull(
+        /** One nonblocking pull of a not-yet-admitted stereo recorder: counted, then wiped at once. */
+        private fun drain(record: AudioRecord, scratch: ShortArray, meter: StereoCaptureContract.SignalMeter) {
+            try {
+                val count = record.read(scratch, 0, scratch.size, AudioRecord.READ_NON_BLOCKING)
+                if (count > 0) meter.observe(scratch, count)
+            } finally { scratch.fill(0) }
+        }
+
+        /** Counts and flags about a rejected stereo recorder, for the owner's status readback. Admits nothing. */
+        private fun describeRejected(context: Context, record: AudioRecord, authorized: () -> Boolean,
+            reason: StereoCaptureContract.Failure, probes: Int, startedAt: Long,
+            meter: StereoCaptureContract.SignalMeter): StereoCaptureContract.StartupDiagnostic? {
+            val waited = (System.nanoTime() - startedAt) / 1_000_000
+            val scratch = ShortArray(StereoCaptureContract.FRAME * 2)
+            var pulls = 0
+            // Up to half a second more, only to see whether the two channels differ at all.
+            while (authorized() && meter.frames < StereoCaptureContract.RATE / 2 && pulls++ < 25) {
+                drain(record, scratch, meter)
+                Thread.sleep(20)
+            }
+            val base = StereoCaptureContract.diagnoseRouteNull(
                 authorized, { record.activeRecordingConfiguration },
                 {
-                    corroborateDevice(record, it) == StereoCaptureContract.DeviceProbe.Rejected(
-                        StereoCaptureContract.Failure.ROUTED_DEVICE_NULL)
+                    reason != StereoCaptureContract.Failure.ROUTED_DEVICE_NULL ||
+                        corroborateDevice(record, it) == StereoCaptureContract.DeviceProbe.Rejected(
+                            StereoCaptureContract.Failure.ROUTED_DEVICE_NULL)
                 },
                 { context.getSystemService(AudioManager::class.java)?.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) },
                 { format(record.format) }, { format(it.clientFormat) }, { format(it.format) },
                 { microphones(record) },
-            )
+            ) ?: return null
+            val detail = try {
+                val mics = microphones(record)
+                StereoCaptureContract.Detail(reason, probes, waited, record.routedDevice != null,
+                    record.activeRecordingConfiguration?.audioDevice != null, mics.size,
+                    mics.map { it.id }.distinct().size, mics.map { it.description }.distinct().size,
+                    mics.count { it.description.isBlank() }, StereoCaptureContract.micShapes(mics), meter.result())
+            } catch (_: java.io.IOException) { null }
+            catch (_: RuntimeException) { null }
+            return if (authorized()) base.copy(detail = detail) else null
+        }
 
         private fun rawSourceSupported(context: Context, authorized: () -> Boolean): Boolean {
             if (!authorized()) return false
@@ -282,19 +312,30 @@ internal class AndroidDictationPcmSource private constructor(
                     { openStarted(AudioFormat.CHANNEL_IN_STEREO, authorized, audioSource, preferred) { failure = it } },
                     { candidate ->
                         failure = StereoCaptureContract.Failure.METADATA_RUNTIME
+                        val scratch = ShortArray(StereoCaptureContract.FRAME * 2)
+                        val meter = StereoCaptureContract.SignalMeter()
+                        val startedAt = System.nanoTime()
+                        var probes = 0
+                        fun rejected(): StereoCaptureContract.DirectRoute? {
+                            if (failure != StereoCaptureContract.Failure.REVOKED &&
+                                failure != StereoCaptureContract.Failure.SILENCED)
+                                diagnostic = describeRejected(context, candidate, authorized, failure, probes, startedAt, meter)
+                            return null
+                        }
+                        // Some devices attach the input route only once the stream is pulled, so read while waiting.
                         when (val probe = StereoCaptureContract.awaitStartup(authorized,
-                            { probeDirectRoute(candidate) }, { Thread.sleep(20) })) {
+                            { probes++; probeDirectRoute(candidate) },
+                            { drain(candidate, scratch, meter); Thread.sleep(20) },
+                            StereoCaptureContract.STARTUP_PROBES)) {
                             is StereoCaptureContract.Probe.Ready -> {
                                 if (preferred != null && probe.route.device != preferred.id) {
                                     failure = StereoCaptureContract.Failure.PREFERRED_ROUTE_MISMATCH
-                                    null
+                                    rejected()
                                 } else probe.route
                             }
                             is StereoCaptureContract.Probe.Rejected -> {
                                 failure = probe.reason
-                                if (probe.reason == StereoCaptureContract.Failure.ROUTED_DEVICE_NULL)
-                                    diagnostic = diagnoseRouteNull(context, candidate, authorized)
-                                null
+                                rejected()
                             }
                         }
                     }, ::release, { null }, authorized)

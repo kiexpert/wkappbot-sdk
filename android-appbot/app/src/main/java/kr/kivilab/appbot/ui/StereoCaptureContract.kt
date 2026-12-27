@@ -36,7 +36,55 @@ internal object StereoCaptureContract {
     enum class FormatKind { PCM16_STEREO_16K, PCM16_STEREO_48K, PCM16_STEREO_OTHER_RATE, OTHER }
     enum class MappingKind { EMPTY, INDEPENDENT_DIRECT, NON_INDEPENDENT, UNAVAILABLE }
     data class StartupDiagnostic(val rawSource: RawSourceSupport, val record: FormatKind,
-        val client: FormatKind, val device: FormatKind, val mapping: MappingKind)
+        val client: FormatKind, val device: FormatKind, val mapping: MappingKind, val detail: Detail? = null)
+
+    /** Channel indices one reported microphone feeds, by mapping kind. No id or description. */
+    data class MicShape(val direct: List<Int>, val processed: List<Int>)
+    /** Aggregate level figures of the rejected recorder's two channels. No samples are retained. */
+    data class Signal(val frames: Int, val identicalPermille: Int, val correlationPermille: Int?,
+        val firstRms: Int, val secondRms: Int)
+    /** Why the last stereo request was rejected, as counts and flags only. Never grants stereo. */
+    data class Detail(val reason: Failure, val probes: Int, val waitedMs: Long, val routedDevice: Boolean,
+        val configuredDevice: Boolean, val microphones: Int, val distinctIds: Int, val distinctDescriptions: Int,
+        val blankDescriptions: Int, val mics: List<MicShape>, val signal: Signal?)
+
+    /** At most this many reported microphones are described. */
+    private const val MAX_SHAPES = 8
+    fun micShapes(mics: List<Mic>): List<MicShape> = mics.take(MAX_SHAPES).map { mic ->
+        val (direct, processed) = mic.mapping.partition { it.direct }
+        MicShape(direct.map { it.index }, processed.map { it.index })
+    }
+
+    /** Running sums over interleaved stereo reads. Samples are read, never stored. */
+    class SignalMeter {
+        var frames = 0
+            private set
+        private var same = 0
+        private var sa = 0.0; private var sb = 0.0
+        private var aa = 0.0; private var bb = 0.0; private var ab = 0.0
+        fun observe(interleaved: ShortArray, count: Int) {
+            var i = 0
+            while (i + 1 < minOf(count, interleaved.size)) {
+                val a = interleaved[i].toDouble(); val b = interleaved[i + 1].toDouble()
+                if (a == b) same++
+                sa += a; sb += b; aa += a * a; bb += b * b; ab += a * b
+                frames++
+                i += 2
+            }
+        }
+        fun result(): Signal? {
+            if (frames == 0) return null
+            val va = aa / frames - (sa / frames) * (sa / frames)
+            val vb = bb / frames - (sb / frames) * (sb / frames)
+            val cov = ab / frames - (sa / frames) * (sb / frames)
+            val correlation = if (va > 0.0 && vb > 0.0) (cov / kotlin.math.sqrt(va * vb) * 1000).toInt() else null
+            return Signal(frames, (same * 1000L / frames).toInt(), correlation,
+                kotlin.math.sqrt(aa / frames).toInt(), kotlin.math.sqrt(bb / frames).toInt())
+        }
+    }
+
+    /** Startup probes on the Android recorder: one per 20 ms, so about one second in all. */
+    const val STARTUP_PROBES = 50
 
     fun rawSupport(property: String?): RawSourceSupport = when (property) {
         "true" -> RawSourceSupport.SUPPORTED
@@ -172,12 +220,13 @@ internal object StereoCaptureContract {
     /** No reads, no second recorder, only worker-owned metadata probes. Only
      * unavailable startup metadata may be retried; explicit format/mapping
      * failure and silenced/revoked routes are never retried. */
-    fun awaitStartup(authorized: () -> Boolean, probe: () -> Probe, pause: () -> Unit): Probe {
-        repeat(5) { attempt ->
+    fun awaitStartup(authorized: () -> Boolean, probe: () -> Probe, pause: () -> Unit, attempts: Int = 5): Probe {
+        require(attempts in 1..STARTUP_PROBES)
+        repeat(attempts) { attempt ->
             if (!authorized()) return Probe.Rejected(Failure.REVOKED)
             val result = probe()
             if (!authorized()) return Probe.Rejected(Failure.REVOKED)
-            if (result !is Probe.Rejected || !result.reason.startupUnavailable || attempt == 4)
+            if (result !is Probe.Rejected || !result.reason.startupUnavailable || attempt == attempts - 1)
                 return result
             pause()
         }
@@ -279,9 +328,12 @@ internal object StereoCaptureContract {
         /** Channel 0 over channel 1 of the last read frame, only once the channels proved distinct. */
         var lastBalanceDb: Float? = null
             private set
+        /** Both channels' energy behind [lastBalanceDb]; same gate. */
+        var lastEnergy: ChannelEnergy? = null
+            private set
 
         fun reset() {
-            lastBalanceDb = null
+            lastBalanceDb = null; lastEnergy = null
             scratch.fill(0); evidence.reset(); lastFailure=null; lastReadError=null
         }
         // Compatibility for the existing host callers: Android uses the exact Probe overload.
@@ -293,7 +345,7 @@ internal object StereoCaptureContract {
         fun readWithProbe(out: ShortArray, expected: DirectRoute, current: () -> Probe,
             authorized: () -> Boolean, pull: (ShortArray, Int) -> Int): Int? {
             var passed = false
-            lastFailure = null; lastReadError = null; lastBalanceDb = null
+            lastFailure = null; lastReadError = null; lastBalanceDb = null; lastEnergy = null
             fun reject(reason: Failure): Int? { lastFailure = reason; return null }
             fun routeFailure(): Failure? {
                 if (!authorized()) return Failure.REVOKED
@@ -315,7 +367,10 @@ internal object StereoCaptureContract {
                 if (signalState == ChannelEvidence.State.DUPLICATE) return reject(Failure.DUPLICATE_CHANNELS)
                 val frames = count / 2
                 for (i in 0 until frames) out[i] = scratch[2 * i]
-                if (signalState == ChannelEvidence.State.DISTINCT) lastBalanceDb = StereoLaneClassifier.balanceDb(scratch, count)
+                if (signalState == ChannelEvidence.State.DISTINCT) {
+                    lastEnergy = ChannelEnergy.of(scratch, count)
+                    lastBalanceDb = lastEnergy?.balanceDb()
+                }
                 passed = authorized()
                 return if (passed) frames else reject(Failure.REVOKED)
             } catch (_: RuntimeException) {

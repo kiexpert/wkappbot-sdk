@@ -155,13 +155,14 @@ internal fun DictationLiveSourceRow(
 
 /**
  * Streaming words, one line per logical capture-channel lane: start, centre or end aligned. A lane is the louder input channel
- * while the word was spoken, not a measured position and not a speaker identity. Mono stays in the centre lane, aligned to the start.
+ * while the word was spoken, not a measured position and not a speaker identity. Words without verified stereo stay in the
+ * centre lane, aligned to the start; a verified centre word is centre-aligned.
  */
 @Composable
 private fun DictationLiveLanes(words: List<LiveWord>, style: TextStyle, color: Color, stableShadow: Shadow?,
     tentativeShadow: Shadow?, modifier: Modifier) {
     val lanes = words.map { it.lane }.distinct().sorted()
-    val mono = lanes == listOf(LiveWordLane.CENTER)
+    val mono = lanes == listOf(LiveWordLane.CENTER) && words.none { it.positioned }
     Column(modifier.testTag("dictation_live_horizontal_body")) {
         lanes.forEach { lane ->
             val own = words.filter { it.lane == lane }
