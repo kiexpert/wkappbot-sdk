@@ -3,6 +3,8 @@
 # with -grpc 8554 -grpc-use-token and sound on. Polls the dictation_status MCP tool while test speech goes into the emulator
 # microphone and AppBot is not in front: first with the owner's text switch off (default), then with it on.
 # Nothing written here holds recognized words or audio: hashes, lengths and counts only.
+# With WK_VOICES=<dir of voices.py's clips> it instead pictures the live rows for two voices (voices.py; those pictures do show
+# the words recognized from the public clips). WK_EXTRA_MODELS=<dir> pushes further model files the build under test needs.
 set -euo pipefail
 if [ $# -eq 0 ]; then echo "self-check ok: usage: proof.sh STREAMDIR WHISPERDIR OUTDIR"; exit 0; fi
 S="$1"; G="$2"; OUT="$3"; mkdir -p "$OUT"
@@ -26,12 +28,21 @@ adb shell run-as $APP mkdir -p no_backup/offline-models shared_prefs
 for f in "$M"/{encoder-epoch-99-avg-1.int8.onnx,decoder-epoch-99-avg-1.int8.onnx,joiner-epoch-99-avg-1.int8.onnx,tokens.txt} "$G"/{whisper.bin,vad.bin}; do
   put "$f" "no_backup/offline-models/$(sha256sum "$f" | cut -d' ' -f1).model"
 done
+for f in ${WK_EXTRA_MODELS:+"$WK_EXTRA_MODELS"/*}; do put "$f" "no_backup/offline-models/$(sha256sum "$f" | cut -d' ' -f1).model"; done
 prefs() { # file name, XML body
   printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>%s</map>\n' "$2" > "$RUNNER_TEMP/wk-prefs.xml"
   put "$RUNNER_TEMP/wk-prefs.xml" "shared_prefs/$1.xml"
 }
 # Seen consent, no first-run Settings detour, and "start dictation when the app opens": the app's own start path does the rest.
 prefs appbot '<boolean name="disclosure_shown" value="true" /><boolean name="first_setup_screen_opened" value="true" />'
+if [ -n "${WK_VOICES:-}" ]; then
+  # Word model present, voice model not: the app's own button is read and tapped before dictation starts.
+  adb shell wm size 720x1600
+  adb shell wm density 280
+  adb shell am start -W -n "$APP/$NS.MainActivity" >/dev/null
+  python3 android-appbot/scripts/dictation-status/voices.py button "$OUT"
+  adb shell am force-stop $APP
+fi
 prefs dictation_preferences '<boolean name="start_on_open" value="true" />'
 discovery="$(python3 "$E2E/find_discovery.py" emulator-5554 2> "$OUT/discovery-counts.txt")"
 proto_dir="${ANDROID_HOME:?}/emulator/lib"
@@ -44,8 +55,18 @@ run_phase() { # off|on
   adb shell am start -W -n "$APP/$NS.MainActivity" >/dev/null
   TOKEN="$(adb shell am broadcast -n "$APP/$NS.DebugTokenReceiver" | tr -d '\r' | sed -n 's/.*data="\([0-9a-f]*\)".*/\1/p')"
   [ -n "$TOKEN" ] || { echo "FAIL: the debug build gave no client token"; exit 1; }
-  TOKEN="$TOKEN" python3 android-appbot/scripts/dictation-status/poll.py --phase "$1" --discovery "$discovery" --wavs "$M" --out "$OUT"
+  if [ "$1" = voices ]; then
+    TOKEN="$TOKEN" python3 android-appbot/scripts/dictation-status/voices.py shoot "$discovery" "$WK_VOICES" "$OUT"
+  else
+    TOKEN="$TOKEN" python3 android-appbot/scripts/dictation-status/poll.py --phase "$1" --discovery "$discovery" --wavs "$M" --out "$OUT"
+  fi
 }
+if [ -n "${WK_VOICES:-}" ]; then
+  # the switch on, so the status answers carry what the pictures show
+  prefs appbot_window_capture '<boolean name="enabled" value="true" /><long name="generation" value="1" />'
+  run_phase voices
+  exit 0
+fi
 run_phase off
 # The switch's stored state, as its lock-screen-verified toggle writes it (the toggle UI itself is not exercised here).
 adb shell am force-stop $APP
