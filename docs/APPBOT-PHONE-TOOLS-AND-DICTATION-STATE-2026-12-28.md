@@ -4,7 +4,7 @@ Read-only field notes taken on the owner's Android phone through the AppBot MCP 
 (`https://wkappbot-mcp.kiexpert.workers.dev/mcp`) on 2026-12-28 07:39–07:47 KST, and from the
 public repository `kiexpert/wkappbot-sdk` at `main` commit `953c60d` (PR #1437).
 
-Companion skills (3-tier sets):
+Companion skills (3-tier sets, added by the same PR):
 
 - `appbot-phone-builtin-tools` (+ `-howto`, `-ref`)
 - `appbot-dictation-engines-and-language-pass` (+ `-howto`, `-ref`)
@@ -92,7 +92,52 @@ git pr search OWNER/REPO QUERY [--state open|closed|all] [--limit N]
 - Raw spaces in the data URL are refused: a Korean message says the URL has a space or control character and to encode it like `%20`.
 - Source: `CdpAdapter.kt` (`PORT_BASE = 9220`, `isDataPage` only `data:text/html`); `BrowserController.kt` (`target(..., dataOnly)` refuses any other page).
 
-### 1.5 Dictation status (read-only)
+### 1.5 Convenience wrappers: AppBot routing, harness gate, PC compatibility
+
+**Owner instruction (2026-12-28):** temporary / convenience wrapper functions such as
+`browser_snapshot` and `browser_act` must also be **routed through AppBot** and must pass the
+**harness** (`skills-lock` / `intent-lock` gate verification). PC (Windows WKAppBot) compatibility
+requires the shared **`a11y` + `cdp` command path**, not Android-only MCP wrappers.
+
+Verified in source and on the phone:
+
+| Layer | What happens | Evidence |
+| --- | --- | --- |
+| Gate stage | Every MCP `tools/call` — `browser_*`, `a11y_*`, `github_*`, `wkappbot_cli` — passes `McpGateStage.before(registry.gate, …)` → `McpActionGate.check` (skills-lock required reads, then intent-lock 3+ word skill search) | `McpDispatcher.kt` `toolsCall`, `McpGateStage.kt`, `McpActionGate.kt` |
+| Phone probe | Fresh `mcp-session-id`, `initialize` 200, `notifications/initialized` 202, then `browser_snapshot {}` and `browser_act {"op":"expect",…}` with no skill read → both `isError`, text starts `REFUSED[skills-lock]: This action did NOT run: this session has not read the required skills (list version 802dd8bad516). No read and no gateway receipt has arrived for: on-load.` | measured 2026-12-28 07:56 KST |
+| Wrapper routing | `browser_snapshot` / `browser_act` → `BrowserTools.call` → `BrowserController.eval(slot 1)` running `assets/browser/snapshot.js` / `act.js` | `BrowserTools.kt` (`MCP face of BrowserController… Independent of the a11y service`) |
+| CLI routing | `wkappbot_cli ["browser", …]` → `BrowserTools.cli` → `BrowserTools.call`; `wkappbot_cli ["cdp", …]` → `CdpAdapter.run` → `BrowserController` (slot N, `dataOnly`) | `BrowserTools.kt`, `CdpAdapter.kt`, `HostCliVerbs.kt` |
+
+PC (Windows WKAppBot) vs phone — shared `a11y` + `cdp` command path:
+
+| Purpose | PC (Windows `wkappbot`, README v7.14.309) | Phone (`wkappbot_cli …`, build 7.14.657.1655) |
+| --- | --- | --- |
+| open a page | `cdp open <url>` (reuses/launches Chrome, project-hashed port) | `cdp open <url> [--tab 0..9 \| --new-tab]` — virtual slot, `data:text/html` only |
+| page snapshot with refs | `cdp snapshot` → refs such as `e23` | not implemented: `cdp snapshot` → `unsupported command: cdp snapshot`; the Android-only `browser_snapshot` MCP tool returns refs `e1…` |
+| click / type by ref | `cdp click e23`, `cdp type e23 TEXT`, `--role` / `--name` with `--wait` | `cdp click <css-selector>`, `cdp type <css-selector> <text> [--tab N]`; `browser_act` takes `ref` from `browser_snapshot` |
+| tabs / navigate | `cdp tabs`, `cdp navigate` (README Linux/macOS list) | `cdp tabs` → `unsupported command: cdp tabs`; slots via `cdp ports`, `--tab N`, `cdp close --tab N` |
+| JS in page | `a11y read GRAP#Doc_RootWebArea --eval-js "<js>"`, `cdp eval` | `cdp eval <js> [--tab N]` (data pages only); no `a11y … --eval-js` |
+| a11y tree / node actions | `a11y read "{domain:'site.com',cdp:9740}#*node*"` (node list / node content), `a11y invoke "{grap}#*name*"`, `a11y type "{grap}#*placeholder*" INPUT` | `a11y tree\|find\|click\|type\|scroll`; host `a11y windows`, `a11y click\|scroll-to "phone:<pkg>#<name>"`, `a11y type "phone:<pkg>#<field>" <text>`; `a11y read …` and `a11y invoke …` → `unsupported command` |
+
+Relevant public skills for the `a11y` + CDP path: `a11y-node-first-content-gating` (window-grap
+node list vs node-scoped content, `cdp:PORT` in grap), `cdp-console-log-stderr-forwarding`
+(`a11y read GRAP#Doc_RootWebArea --eval-js`), `cdp-tab-identity-design` (tab identity),
+`cdp-open-reuse-existing-chrome-tab` (reuse / launch), `cdp-health-check`.
+
+Routing gaps found in source (improvement candidates, not fixed here):
+
+1. `BrowserTools.kt` describes `browser_*` as the MCP face of `BrowserController`, **independent
+   of the a11y service**; the 8 `browser_*` tools exist only on Android, and `ParityTable.kt`
+   (`tools/list` `_meta["wkappbot/parity"]`) has no browser/cdp family row — a caller cannot see
+   from parity that the wrapper has no desktop counterpart.
+2. The phone `cdp` seam (`CdpAdapter.VERBS` = ports, eval, click, type, screenshot, close) lacks
+   the PC `cdp snapshot` / `tabs` / `navigate` verbs and the `e23` ref grammar.
+3. On Android a logged-in http(s) page is reachable only through the Android-only `browser_*`
+   wrapper (WebView slot 1); the `cdp` seam is limited to `data:text/html` opaque-origin pages by
+   design (never runs script in a logged-in site).
+4. `snapshot.js` / `act.js` are assets evaluated in the same WebView slot 1 that the SDK tab uses.
+
+### 1.6 Dictation status (read-only)
 
 `dictation_status {}` at 07:44 KST: `engine_available: true`, `phase: active`, `model_status: active_verified`,
 `whisper_review_mode: active`, `archive_status: ready`, `latest_count: 9`, `review_count: 9`,
@@ -155,6 +200,42 @@ A proposal to reuse `r->lang` (language hint) or `r->event` (BGM/laughter gate) 
 not shipped behaviour** — and must stay opt-in behind the default `ko` path with host measurement
 first.
 
+### 2.4 R&D findings and improvement candidates (2026-12-28)
+
+Source-verified observations (no code changed):
+
+1. **`window.cpp` (SenseVoice) discards `r->lang` and `r->event`.** `r->lang` is read only for the
+   `<|nospeech|>` check (`speech = !r->lang || strcmp(r->lang, "<|nospeech|>") != 0`); `r->event`
+   has no reference in the file. Meanwhile `bridge.cpp` (Whisper) fixes `p.language = "ko"` and
+   leaves `p.initial_prompt` unset.
+2. **`LiveWindowAsr.kt` noise gate is RMS-only.** A read starts only when at least `HEARD = 15`
+   of the 20 ms level frames reach `max(quietest, 1.0) * STANDS_OUT` (`STANDS_OUT = 2.0`, 6 dB
+   over the quietest frame); `FIRST = 0.6 s`, `STEP = 0.2 s`, `WINDOW = 8 s`, `KEPT = 4 s`,
+   `MIN_GAP_MS = 300`, `MAX_REST_MS = 1000`, `FINISH_MS = 250`, `MARK_REST = 0.6 s`. It never
+   consults SenseVoice event tags.
+3. **Candidate ideas (hypothesis only, not shipped):**
+   - use SenseVoice `r->lang` as an opt-in language hint to the fixed pass;
+   - use SenseVoice `r->event` (`<|BGM|>`, `<|Laughter|>`, `<|Applause|>`, …) to skip hopeless
+     final Whisper decodes instead of the RMS gate alone;
+   - parameterize `bridge.cpp` language / domain hint (`initial_prompt`) inputs.
+   Every one of these stays **inside the owner's 2026-12-26 rule**: Korean and English keep
+   separate threads and separate fixed-language passes (no single `auto` merge), default `ko`
+   remains the live path, and no LLM enters the real-time path. Measure on host data
+   (`experiments/whisper-domain`) and record a journal entry before any opt-in code.
+
+### 2.5 Parallel Rank15 / whisper-token DB expansion track (internal workspace)
+
+Running in parallel on 2026-12-28 (internal notes under `experiments/rank15-expansion/`, report
+at `notes/dictation-rank15-experiment-report.md` in the workspace — not part of this repo):
+
+- canonical `android-appbot/app/src/main/assets/dictation-candidates/rank15-public-syllables-v2.bin`
+  **byte-for-byte unchanged** (SHA256 `ab14ad0673471860cfe3d8a05a308ab31f76e8392677b2038e47f69fd7c0a1ff`,
+  619 labels / 4,770 observations);
+- a **separate experimental observation database** fills gaps across the 11,172 Hangul syllables
+  and the first-grade pronunciation table (coverage audit, collision buckets, top-1 / top-5
+  holdout metrics, synthetic/espeak sources clearly labelled);
+- outcome links to the report when the track finishes.
+
 ## 3. PR state snapshot — 2026-12-28 (gh pr view, `kiexpert/wkappbot-sdk`)
 
 Open `dot/` PRs (4):
@@ -190,6 +271,8 @@ Related open PR: #1434 (`skill/appbot-mcp-pairing-and-session-gates`) — OPEN, 
 - [ ] After a `browser_act` click, wait for the URL (or re-snapshot) before trusting a delta.
 - [ ] Percent-encode `data:text/html` URLs for `cdp open`; close the `cdp` tab when done.
 - [ ] Dictation: never merge Korean and English into one auto pass; no LLM on the real-time path; default `ko` stays unless measured; cite journal numbers with their host/phone evidence label.
+- [ ] Temporary/convenience wrappers (`browser_*`, `a11y_*`) stay routed through the AppBot app and pass McpGateStage (skills-lock + intent-lock); PC-portable flows use the shared `a11y` + `cdp` command path.
+- [ ] SenseVoice `r->lang`/`r->event` and RMS-gate ideas stay opt-in hypotheses; never merge Korean and English into one auto pass; no LLM on the real-time path; never modify the canonical Rank15 bank.
 - [ ] Zero-leak rule: no tokens, pairing codes, or personal data in logs, docs, or commits.
 
 ## 5. Source evidence
@@ -206,3 +289,7 @@ Related open PR: #1434 (`skill/appbot-mcp-pairing-and-session-gates`) — OPEN, 
 | Worker model | `android-appbot/app/src/main/java/**/ui/LiveWindowAsr.kt`, `DictationStreamEngine.kt`, `DictationWindowEngine.kt` |
 | Journal numbers | `experiments/whisper-domain/RESEARCH_PLAN.md`, `RESEARCH_JOURNAL.md` |
 | whisper.cpp pin | `android-appbot/DICTATION-LIVE-PROGRESS-QA.md`, `android-appbot/scripts/dictation-native/README.md` |
+| gate stage on every tool | `McpDispatcher.kt`, `McpGateStage.kt`, `McpActionGate.kt` |
+| parity table | `ParityTable.kt` |
+| PC `cdp snapshot` / refs | `README.md` (What's New v7.14.309) |
+| a11y + CDP skills | `skills/wkappbot-core/a11y-node-first-content-gating.skill.json`, `skills/wkappbot-core/cdp-console-log-stderr-forwarding.skill.json`, `skills/wkappbot-sdk/cdp-tab-identity-design.skill.json`, `skills/wkappbot-webbot/cdp-open-reuse-existing-chrome-tab.skill.json` |
