@@ -61,8 +61,9 @@ internal fun DictationLiveLanes(words: List<LiveWord>, style: TextStyle, color: 
                                 if (word.stable) withStyle(SpanStyle(shadow = stableShadow)) { append(display) }
                                 else withStyle(SpanStyle(color = color, shadow = tentativeShadow)) { append(display) }
                             }
-                            if (tail != null && lane == newestLane) {
-                                withStyle(SpanStyle(color = color, shadow = tentativeShadow)) { append(" " + DictationChatPresentation.shownCode(tail)) }
+                            // A sentence awaiting its final keeps its own correcting label as the last word.
+                            if (lane == newestLane && words.last().text != SingleRouteLivePresentation.CORRECTING) {
+                                withStyle(SpanStyle(color = color, shadow = tentativeShadow)) { append(" " + DictationChatPresentation.wordsState(tail)) }
                             }
                         }, modifier = Modifier.fillMaxWidth().testTag("dictation_live_lane_${lane.name.lowercase()}")
                             .horizontalScroll(scroll).widthIn(min = maxWidth).semantics {

@@ -16,7 +16,9 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
         val finalsFromLive: Long = 0, val droppedClips: Long = 0, val startedAtMs: Long? = null,
         // The streaming recognizer only; worker_timing.live_preview times the Whisper prefix decoder instead.
         val streamOpen: Boolean = false, val streamsBegun: Long = 0, val wordUpdates: Long = 0,
-        val streamFailures: Long = 0, val lastStreamFailed: Boolean = false)
+        val streamFailures: Long = 0, val lastStreamFailed: Boolean = false,
+        // Levels and counts only, never sound: the last utterance and the utterances that ended with no word.
+        val inputDbfs: Int? = null, val liftDb: Int? = null, val silentStreams: Long = 0)
 
     @Volatile private var state = Snapshot()
     fun snapshot(): Snapshot = state
@@ -75,6 +77,12 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
     }
     @Synchronized fun streamEnded() { if (state.streamOpen) state = state.copy(streamOpen = false) }
 
+    /** One begun stream ended: its input level and lift replace the last values; [words] false counts a silent stream. */
+    @Synchronized fun streamUtterance(levels: LiftReadout?, words: Boolean) {
+        state = state.copy(inputDbfs = levels?.inputDbfs, liftDb = levels?.liftDb,
+            silentStreams = state.silentStreams + if (words) 0 else 1)
+    }
+
     /** The row is gone with the capture; the counters stay readable until the next start. */
     @Synchronized fun stop() { state = state.copy(lines = emptyList(), streamOpen = false) }
 
@@ -84,7 +92,13 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
 /** Counts what the streaming recognizer did, without changing what the utterance sees. */
 internal class CountedLiveWordStream(private val inner: LiveWordStream, private val stats: DictationLiveStats) : LiveWordStream {
     override val failed: Boolean get() = inner.failed
-    override fun begin(): Boolean = inner.begin().also { if (it) stats.streamBegun() }
+    override val levels: LiftReadout? get() = inner.levels
+    // Per utterance: whether its stream began and whether it showed any word.
+    private var begun = false
+    private var words = false
+    override fun begin(): Boolean = inner.begin().also {
+        if (it) { stats.streamBegun(); begun = true; words = false }
+    }
     override fun frame(pcm: ShortArray, offset: Int, count: Int, balanceDb: Float?): OfflineDictationPipeline.Observation.Partial? {
         return counted { inner.frame(pcm, offset, count, balanceDb) }
     }
@@ -93,11 +107,18 @@ internal class CountedLiveWordStream(private val inner: LiveWordStream, private 
     private fun counted(read: () -> OfflineDictationPipeline.Observation.Partial?): OfflineDictationPipeline.Observation.Partial? {
         val failedBefore = inner.failed
         return read().also {
-            if (it != null) stats.streamWords()
+            if (it != null) { stats.streamWords(); words = true }
             if (!failedBefore && inner.failed) stats.streamFailed()
         }
     }
-    override fun reset() { inner.reset(); stats.streamEnded() }
+    override fun reset() {
+        // Read the levels before the inner reset clears the utterance's energy count.
+        if (begun) stats.streamUtterance(inner.levels, words)
+        begun = false
+        words = false
+        inner.reset()
+        stats.streamEnded()
+    }
 }
 
 /** The `dictation_status` additions to `dictation status`. Recognized words appear only while [json]'s grant holds. */
@@ -160,7 +181,10 @@ internal object DictationLiveReport {
                 } ?: JSONObject.NULL)
                 .put("streams_begun", if (started) i.stats.streamsBegun else JSONObject.NULL)
                 .put("word_updates", if (started) i.stats.wordUpdates else JSONObject.NULL)
-                .put("failures", if (started) i.stats.streamFailures else JSONObject.NULL))
+                .put("failures", if (started) i.stats.streamFailures else JSONObject.NULL)
+                .put("input_level_dbfs", i.stats.inputDbfs ?: JSONObject.NULL)
+                .put("lift_db", i.stats.liftDb ?: JSONObject.NULL)
+                .put("silent_streams", if (started) i.stats.silentStreams else JSONObject.NULL))
             .put("dictation_active", i.active)
             .put("input_mode", when {
                 mode == null -> null
