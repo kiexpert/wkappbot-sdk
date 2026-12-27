@@ -79,7 +79,11 @@ private class HostBackend(private val sessionsRoot: File, private val briefs: Fi
 }
 
 private class Host(mainToken: String, sessionsRoot: File, briefs: File) {
-    val registry = ClientRegistry(MemStore()).also { it.addWithToken(mainToken, "기본") }
+    /** Wired as the phone's ClientSessions is: a revoked token leaves the AI mailbox too, or its old seat stays listed under the same name. */
+    val registry = ClientRegistry(MemStore(),
+        onSeen = { notifyCore.observe(it) },
+        onRevoke = { notifyCore.mailbox.revoke(it) },
+        onRotate = { notifyCore.mailbox.disconnect(it) }).also { it.addWithToken(mainToken, "기본") }
     val sessions = McpSessionIds()
     private lateinit var notifyCore: AiNotificationCore
     private val backend = HostBackend(sessionsRoot, briefs) { notifyCore }
