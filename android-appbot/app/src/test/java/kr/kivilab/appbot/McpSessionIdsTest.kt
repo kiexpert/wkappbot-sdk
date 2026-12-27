@@ -32,6 +32,47 @@ class McpSessionIdsTest {
         assertTrue(s.check("o", s.open("o")))
     }
 
+    private class Disk(var text: String? = null) : McpSessionIds.Store {
+        override fun load() = text
+        override fun save(text: String) { this.text = text }
+    }
+    private fun started(disk: McpSessionIds.Store) = McpSessionIds(clock = { now }, store = disk)
+
+    @Test fun anIdOutlivesAnAppRestartForItsOwnerOnly() {
+        val disk = Disk(); val id = started(disk).open("owner-a")
+        val next = started(disk)
+        assertTrue(next.check("owner-a", id)); assertNull(next.rejection("owner-a", id))
+        assertFalse(next.check("owner-b", id)); assertEquals("session_other_owner", next.rejection("owner-b", id))
+        now += McpSessionIds.TTL_MS + 1
+        assertFalse(next.check("owner-a", id)); assertFalse("a restart does not extend it", started(disk).check("owner-a", id))
+    }
+
+    @Test fun theStorageHoldsNoIdAndNoDirectLocalOne() {
+        val disk = Disk(); val s = started(disk); val id = s.open("o"); val local = s.open("o", local = true); s.open("o")
+        assertFalse(disk.text!!.contains(id)); assertTrue(s.isLocal("o", local))
+        val next = started(disk)
+        assertTrue(next.check("o", id)); assertFalse(next.check("o", local)); assertFalse(next.isLocal("o", id))
+    }
+
+    @Test fun theCapHoldsAcrossARestart() {
+        val disk = Disk(); val first = started(disk).open("o")
+        repeat(McpSessionIds.MAX_LIVE_PER_OWNER - 1) { started(disk).open("o") }
+        assertTrue(started(disk).check("o", first))
+        started(disk).open("o")
+        assertFalse(started(disk).check("o", first))
+    }
+
+    @Test fun damagedOrFailingStorageOnlyForgets() {
+        val disk = Disk(); val id = started(disk).open("o")
+        disk.text = "junk\n\n" + "f".repeat(64) + " never o\n" + "e".repeat(64) + " ${now + 10 * McpSessionIds.TTL_MS} o\n" + disk.text
+        assertTrue(started(disk).check("o", id))
+        val broken = started(object : McpSessionIds.Store {
+            override fun load(): String? = throw IllegalStateException()
+            override fun save(text: String) = throw IllegalStateException()
+        })
+        assertTrue(broken.check("o", broken.open("o")))
+    }
+
     @Test fun theNotFoundAnswersAreFixedJsonRpcErrors() {
         assertTrue(McpSessionIds.NOT_FOUND_BODY.contains("\"code\":-32001"))
         assertTrue(McpSessionIds.UNAVAILABLE_BODY.contains("\"code\":-32002"))
