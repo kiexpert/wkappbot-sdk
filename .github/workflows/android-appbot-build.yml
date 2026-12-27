@@ -13,6 +13,7 @@ on:
       - "android-git-proof/**"
       - ".github/workflows/scripts/android-owner-git-signed-contract.sh"
       - ".github/workflows/scripts/android-dictation-local-git-proof.sh"
+      - ".github/workflows/scripts/android-stream-model-identity-proof.sh"
       - ".github/workflows/android-appbot-build.yml"
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
       - ".github/workflows/scripts/android-appbot-browser-check.sh"
@@ -36,6 +37,7 @@ on:
       - "android-git-proof/**"
       - ".github/workflows/scripts/android-owner-git-signed-contract.sh"
       - ".github/workflows/scripts/android-dictation-local-git-proof.sh"
+      - ".github/workflows/scripts/android-stream-model-identity-proof.sh"
       - ".github/workflows/android-appbot-build.yml"
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
       - ".github/workflows/scripts/android-appbot-browser-check.sh"
@@ -765,6 +767,47 @@ jobs:
           name: dictation-multi-source-visual
           path: ${{ runner.temp }}/dictation-multi-source-visual/*.png
           if-no-files-found: warn
+
+  stream-model-platform-proof:
+    name: Stream-model storage identity capability (API ${{ matrix.api }})
+    needs: [fetch-cloudflared]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudflared-jniLibs
+          path: android-appbot/app/src/main/jniLibs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build disposable debug app and separate platform proof APK
+        working-directory: android-appbot
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -PwkStreamModelIdentityProof=true
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Probe private file identity and fail-closed corruption handling
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          ram-size: 6144M
+          script: bash .github/workflows/scripts/android-stream-model-identity-proof.sh ${{ matrix.api }}
 
   build-release-apk:
     name: Build signed release APK
