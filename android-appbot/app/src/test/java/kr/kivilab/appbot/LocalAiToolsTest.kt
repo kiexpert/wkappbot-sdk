@@ -35,6 +35,7 @@ class LocalAiToolsTest {
         val note = call(b, "ai_receive").getJSONArray("messages").getJSONObject(0)
         assertEquals("data", note.getString("trust"))
         assertEquals(self(a), note.getString("from"))
+        assertEquals("A", note.getString("fromName"))
         assertEquals("not_found", call(c, "ai_ack", mid(messageId)).getString("error"))
         assertEquals("delivered", call(b, "ai_ack", mid(messageId)).getString("state"))
         assertEquals("delivered", call(a, "ai_status", mid(messageId)).getString("state"))
@@ -63,6 +64,18 @@ class LocalAiToolsTest {
         assertEquals(0, call(replacement, "ai_receive").getJSONArray("messages").length())
         assertTrue(LocalAiTools.journalId(b).matches(Regex("local-[a-f0-9]{32}")))
         assertFalse(LocalAiTools.journalId(b).contains(b))
+    }
+
+    @Test fun anOldMessageIsExpiredForItsSenderOnly() {
+        val a = open("A"); val b = open("B")
+        val id = send(a, self(b)).getString("messageId")
+        now = 599_999
+        assertEquals("queued", call(a, "ai_status", mid(id)).getString("state"))
+        call(b, "ai_list")
+        now++
+        assertEquals("expired", call(a, "ai_status", mid(id)).getString("error"))
+        assertEquals("not_found", call(b, "ai_status", mid(id)).getString("error"))
+        assertEquals("not_found", call(a, "ai_status", mid("never-sent")).getString("error"))
     }
 
     @Test fun systemBrowserReturnUsesOnlyTheOpeningLocalSession() {
