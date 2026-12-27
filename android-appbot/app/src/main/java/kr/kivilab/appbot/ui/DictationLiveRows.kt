@@ -240,8 +240,9 @@ internal object DictationChatPresentation {
      * has no progress of its own. Null for an ended row or without evidence. UI-only; never counted as a word. */
     fun liveTail(row: DictationLiveRows.Row, unassigned: DictationLiveProgress?): String? {
         // A sentence awaiting its final shows its label after its words, never a code.
-        if (row.view.tentative.endsWith(SingleRouteLivePresentation.CORRECTING)) return null
+        // A speaker's line may hold one and also be speaking again: its own progress says so.
         val own = row.progress
+        if (own == null && row.view.tentative.endsWith(SingleRouteLivePresentation.CORRECTING)) return null
         val source = if (own != null) own.takeIf { row.sourceState == DictationLiveRows.SourceState.ACTIVE }
             else unassigned.takeIf { row.sourceState != DictationLiveRows.SourceState.ENDED }
         val glyphs = source?.shorthand?.takeIf { it.isNotEmpty() } ?: return null

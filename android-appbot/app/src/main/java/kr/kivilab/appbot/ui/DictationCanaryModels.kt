@@ -25,9 +25,15 @@ internal object DictationCanaryModels {
         OfflineWhisperSession.Model(60_246, "016bdf0965029263b7ad01b742366ee542ef0bef38261510e8176ff6f2e9e668") to
             URI(STREAM + "tokens.txt"),
     )
+    /** CAM++ voice embeddings (3D-Speaker, Apache-2.0 model card), to give each voice its own live line. Optional. */
+    val speaker: Pair<OfflineWhisperSession.Model, URI> get() =
+        OfflineWhisperSession.Model(28_281_165, "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b") to
+            URI("https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/7829dca2f727a909e19d85983779c16db91a8f98/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx")
+    /** Everything the live lines use: words, then speakers. */
+    val live: List<Pair<OfflineWhisperSession.Model, URI>> get() = stream + speaker
     val downloadMegabytes: Long get() = (asr.size + vad.size + 999_999) / 1_000_000
     /** Only fetched when the owner taps the button ([DictationStreamDownloadRow]). */
-    val streamMegabytes: Long get() = (stream.sumOf { it.first.size } + 999_999) / 1_000_000
+    fun megabytes(models: List<Pair<OfflineWhisperSession.Model, URI>>): Long = (models.sumOf { it.first.size } + 999_999) / 1_000_000
 
     suspend fun prepareInstalled(context: Context): Boolean = DictationModelDownload.prepare(context)
 }

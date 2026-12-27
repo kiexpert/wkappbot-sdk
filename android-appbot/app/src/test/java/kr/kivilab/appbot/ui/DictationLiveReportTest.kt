@@ -60,6 +60,16 @@ class DictationLiveReportTest {
         assertEquals(1L, stopped.getJSONObject("counters").getLong("finals"))
     }
 
+    @Test fun aLineNamesItsSpeakerNumberOnceTheVoiceIsKnown() {
+        stats.start()
+        stats.observe(words("하나" to LiveWordLane.CENTER), 4)
+        fun line() = DictationLiveReport.json(inputs()) { 1L }.getJSONArray("live_lines").getJSONObject(0)
+        assertTrue(line().isNull("speaker"))
+        stats.observe(words("하나" to LiveWordLane.CENTER), 4) { if (it == 4L) 2 else null }
+        assertEquals(2, line().getInt("speaker"))
+        assertEquals(1L, line().getLong("revision")) // the words did not change
+    }
+
     @Test fun switchOffOrRevokedCarriesNoRecognizedText() {
         stats.start()
         stats.observe(LocalCaptionPreview.View("비밀", "이야기"))

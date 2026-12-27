@@ -9,7 +9,9 @@ import java.util.Locale
 internal class DictationLiveStats(private val now: () -> Long = System::currentTimeMillis) {
     /** [correcting]: the sentence ended and its row waits for the final decode. */
     data class Line(val utterance: Long, val lane: LiveWordLane, val text: String, val correcting: Boolean,
-        val revision: Long, val changedAtMs: Long)
+        val revision: Long, val changedAtMs: Long,
+        /** The anonymous number of the screen line these words are on; null while the voice is not told apart. */
+        val speaker: Int? = null)
     data class Snapshot(val lines: List<Line> = emptyList(), val liveUpdates: Long = 0, val finals: Long = 0,
         val finalsFromLive: Long = 0, val droppedClips: Long = 0, val startedAtMs: Long? = null,
         // The streaming recognizer only; worker_timing.live_preview times the Whisper prefix decoder instead.
@@ -22,23 +24,24 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
     @Synchronized fun start() { state = Snapshot(startedAtMs = now()) }
 
     /** What the screen holds: the rows awaiting their final, then the current one. */
-    fun observe(presentation: SingleRouteLivePresentation<OfflineDictationResults.Route>, permitted: Boolean) {
+    fun observe(presentation: SingleRouteLivePresentation<OfflineDictationResults.Route>, permitted: Boolean,
+        speakerOf: (Long) -> Int? = { null }) {
         val current = presentation.current()?.takeIf { permitted && it.route.isAuthorized() }
         val held = if (permitted) presentation.held().filter { it.first.isAuthorized() }.map { it.second } else emptyList()
-        observe(current?.view, current?.ordinal ?: 0, held)
+        observe(current?.view, current?.ordinal ?: 0, held, speakerOf)
     }
 
-    /** One line per row and input-channel lane, as the screen lays them out, without the waiting label. */
+    /** One line per utterance and input-channel lane, without the waiting label. The screen joins those of one speaker. */
     @Synchronized fun observe(view: LocalCaptionPreview.View?, utterance: Long = 0,
-        held: List<DictationLiveRows.Row> = emptyList()) {
+        held: List<DictationLiveRows.Row> = emptyList(), speakerOf: (Long) -> Int? = { null }) {
         var changed = 0L
         val rows = held.map { Triple(it.utteranceOrdinal ?: 0, it.view, true) } +
             listOfNotNull(view?.let { Triple(utterance, it, false) })
         val lines = rows.flatMap { (id, row, correcting) ->
             lanes(row, correcting).map { (lane, text) ->
                 val old = state.lines.firstOrNull { it.utterance == id && it.lane == lane }
-                if (old != null && old.text == text) old.copy(correcting = correcting)
-                else Line(id, lane, text, correcting, (old?.revision ?: 0) + 1, now()).also { changed++ }
+                if (old != null && old.text == text) old.copy(correcting = correcting, speaker = speakerOf(id))
+                else Line(id, lane, text, correcting, (old?.revision ?: 0) + 1, now(), speakerOf(id)).also { changed++ }
             }
         }
         if (lines != state.lines) state = state.copy(lines = lines, liveUpdates = state.liveUpdates + changed)
@@ -130,7 +133,7 @@ internal object DictationLiveReport {
     }
 
     private fun build(i: Inputs, words: Boolean): JSONObject {
-        fun spoken(line: JSONObject, text: String) = line.put("speaker", JSONObject.NULL)
+        fun spoken(line: JSONObject, text: String, speaker: Int? = null) = line.put("speaker", speaker ?: JSONObject.NULL)
             .put("text", if (words) text.take(MAX_TEXT) else JSONObject.NULL).put("chars", text.length)
         val downloading = i.model.downloadingBytes
         val started = i.stats.startedAtMs != null
@@ -171,7 +174,7 @@ internal object DictationLiveReport {
             .put("text_access", if (words) "granted" else "owner_switch_off")
             .put("live_lines", JSONArray(i.stats.lines.takeIf { i.active }.orEmpty().map {
                 spoken(JSONObject().put("lane", it.lane.name.lowercase(Locale.ROOT)).put("utterance", it.utterance)
-                    .put("state", if (it.correcting) "correcting" else "live"), it.text)
+                    .put("state", if (it.correcting) "correcting" else "live"), it.text, it.speaker)
                     .put("revision", it.revision).put("age_ms", (i.nowMs - it.changedAtMs).coerceAtLeast(0))
             }))
             .put("saved_sentences", i.saved?.let { saved -> JSONArray(saved.map { spoken(JSONObject().put("at_ms", it.atMs), it.text) }) }
