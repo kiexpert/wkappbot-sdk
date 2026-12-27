@@ -22,6 +22,7 @@ internal class SingleRouteLivePresentation<R : Any> {
     private var ended: Current<R>? = null
     private val waiting = LinkedHashMap<Any, Pair<R, DictationLiveRows.Row>>()
     private var waitingRows = emptyList<Pair<R, DictationLiveRows.Row>>()
+    private val ordinals = HashMap<Any, Long>()
 
     /** The sentence awaits its decode: keep it as its own row, in spoken order, with its last live words.
      * A sentence that ended without any live word has nothing to show, so it gets no row. */
@@ -30,6 +31,7 @@ internal class SingleRouteLivePresentation<R : Any> {
         val last = ended?.takeIf { it.route === route }
         ended = null
         val ordinal = last?.ordinal ?: ++nextOrdinal
+        ordinals[key] = ordinal
         val shown = (view ?: last?.view)?.tagged(ordinal)
         val text = shown?.let { it.stable + it.tentative }.orEmpty()
         val words = shown?.words.orEmpty()
@@ -45,8 +47,12 @@ internal class SingleRouteLivePresentation<R : Any> {
         waitingRows = waiting.values.toList()
     }
 
+    /** The utterance number of a sentence that still awaits its decode, also when it had no live word. */
+    @Synchronized fun ordinalOf(key: Any): Long? = ordinals[key]
+
     /** That exact sentence was archived or discarded. */
     @Synchronized fun release(key: Any) {
+        ordinals.remove(key)
         if (waiting.remove(key) != null) waitingRows = waiting.values.toList()
     }
 
@@ -113,7 +119,7 @@ internal class SingleRouteLivePresentation<R : Any> {
 
     /** Revocation wins even if a late worker callback reaches this adapter. */
     @Synchronized fun stop() {
-        stopped = true; state = null; ended = null; waiting.clear(); waitingRows = emptyList()
+        stopped = true; state = null; ended = null; waiting.clear(); waitingRows = emptyList(); ordinals.clear()
     }
 
     companion object {

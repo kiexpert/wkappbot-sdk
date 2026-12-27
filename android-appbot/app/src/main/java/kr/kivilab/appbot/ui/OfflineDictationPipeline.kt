@@ -25,6 +25,8 @@ internal class OfflineDictationPipeline(
     private val onFinalDone: (Any) -> Unit = {},
     /** The decoded text of a sentence, handed over before its live row is released. */
     private val onFinalText: (Any, String) -> Unit = { _, _ -> },
+    /** The sentence is in the archive under this identity; called before [onFinalDone]. */
+    private val onSaved: (Any, DeferredRecognitionQueue.Key) -> Unit = { _, _ -> },
     finalBoundSamples: Int = DictationFinalQueue.BOUND_SAMPLES,
     /** One call for each sentence offered to the archive: whether it was saved, and whether its text is the live words. */
     private val onSubmitted: (archived: Boolean, fromLive: Boolean) -> Unit = { _, _ -> },
@@ -260,6 +262,7 @@ internal class OfflineDictationPipeline(
             onSubmitted(false, fromLive)
             return OfflineDictationResults.Outcome.REJECTED
         }
+        val identity = results.retryIdentity(key) // read before the write ends this utterance
         // No audio is consumed here: the measured input span is explicitly zero.
         fun tryArchive(): OfflineDictationResults.Outcome {
             val work = { results.submitFinal(key, order, obs.text, obs.evidence) }
@@ -273,6 +276,7 @@ internal class OfflineDictationPipeline(
             result = tryArchive()
         }
         outcome = if (result == OfflineDictationResults.Outcome.ARCHIVED) Outcome.ARCHIVED else Outcome.FINAL_NOT_SAVED
+        if (result == OfflineDictationResults.Outcome.ARCHIVED) identity?.let { onSaved(key, it) }
         onSubmitted(result == OfflineDictationResults.Outcome.ARCHIVED, fromLive)
         return result
     }
