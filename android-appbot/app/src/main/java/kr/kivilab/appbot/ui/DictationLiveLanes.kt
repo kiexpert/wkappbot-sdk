@@ -32,7 +32,8 @@ import androidx.compose.ui.text.withStyle
 internal fun DictationLiveLanes(words: List<LiveWord>, style: TextStyle, color: Color, stableShadow: Shadow?,
     tentativeShadow: Shadow?, modifier: Modifier) {
     val lanes = words.map { it.lane }.distinct().sorted()
-    val mono = lanes == listOf(LiveWordLane.CENTER)
+    // Words without verified stereo sit start-aligned; a verified centre word is centred.
+    val mono = lanes == listOf(LiveWordLane.CENTER) && words.none { it.positioned }
     Column(modifier.testTag("dictation_live_horizontal_body")) {
         lanes.forEach { lane ->
             key(lane) {

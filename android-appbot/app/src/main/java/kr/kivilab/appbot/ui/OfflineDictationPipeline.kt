@@ -27,8 +27,8 @@ internal class OfflineDictationPipeline(
         ): Observation = acceptPcm16(pcm, length)
         val betweenUtterances: Boolean get() = false
         val presentationIdleSettled: Boolean get() = false
-        /** Channel balance (dB) of the frame about to be accepted; null for mono. */
-        fun frameBalance(db: Float?) {}
+        /** Channel energy of the samples about to be accepted; null without verified stereo. */
+        fun frameEnergy(energy: ChannelEnergy?) {}
         fun reset()
     }
 
@@ -53,7 +53,7 @@ internal class OfflineDictationPipeline(
             frameObservedAt = observedAt
             consume(current, frame, length)
         },
-        onBacklog, onCaptureEnded, capacityFrames, onBalance = { recognizer.frameBalance(it) }) else null
+        onBacklog, onCaptureEnded, capacityFrames, onEnergy = { recognizer.frameEnergy(it) }) else null
 
     private fun routeCurrent(current: OfflineDictationResults.Route) =
         authorized() && current.isAuthorized() && (asyncPump?.isCurrentRoute(current) ?: true)

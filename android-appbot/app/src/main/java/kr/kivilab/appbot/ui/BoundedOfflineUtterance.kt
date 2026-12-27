@@ -36,7 +36,9 @@ internal class BoundedOfflineUtterance(
     private var weakStreak = 0
     private var idleQuietFrames = 0
     private var progress: DictationLiveProgress? = null
-    private var balance: Float? = null
+    private var incoming: ChannelEnergy? = null
+    private var energy: ChannelEnergy? = null
+    private val leadEnergy = arrayOfNulls<ChannelEnergy>(if (retainLeadingAudio) LEAD else 0)
     private var streaming = false
     private val shorthand = if (onProgress != null) LiveAcousticShorthand() else null
     private val wordBeat = if (livePreview != null || onProgress != null) WordBeatBoundaryDetector() else null
@@ -55,6 +57,10 @@ internal class BoundedOfflineUtterance(
         val take = minOf(FRAME - partial, length)
         pcm.copyInto(frame, partial, 0, take)
         partial += take
+        // A read may straddle two 20 ms frames: share its energy by sample count.
+        val read = incoming
+        incoming = null
+        if (read != null && length > 0) energy = plus(energy, read.scaled(take.toDouble() / length))
         if (partial < FRAME) return OfflineDictationPipeline.Observation.None
         val result = try {
             endpoint(onProbe)
@@ -67,13 +73,17 @@ internal class BoundedOfflineUtterance(
         } finally {
             frame.fill(0)
             partial = 0
+            energy = null
         }
         if (take < length) pcm.copyInto(frame, 0, take, length)
+        if (take < length && read != null) energy = read.scaled((length - take).toDouble() / length)
         partial = length - take
         return result
     }
 
-    override fun frameBalance(db: Float?) { balance = db }
+    override fun frameEnergy(energy: ChannelEnergy?) { incoming = energy }
+
+    private fun plus(a: ChannelEnergy?, b: ChannelEnergy) = if (a == null) b else a + b
 
     private fun endpoint(onProbe: ((ShortArray, Int, OfflineWhisperSession.LexicalProbe) -> Unit)?): OfflineDictationPipeline.Observation {
         val voiced = detector.speech(frame)
@@ -100,6 +110,7 @@ internal class BoundedOfflineUtterance(
                 // Never treat a VAD-negative frame as verified speech or decode it on its own.
                 if (retainLeadingAudio) {
                     frame.copyInto(lead, leadNext * FRAME)
+                    leadEnergy[leadNext] = energy
                     leadNext = (leadNext + 1) % LEAD
                     leadCount = minOf(LEAD, leadCount + 1)
                 }
@@ -112,7 +123,7 @@ internal class BoundedOfflineUtterance(
                 repeat(leadCount) { i ->
                     val at = ((oldest + i) % LEAD) * FRAME
                     lead.copyInto(utterance, frames++ * FRAME, at, at + FRAME)
-                    if (streaming) leadWords = liveStream?.frame(utterance, (frames - 1) * FRAME, FRAME, null) ?: leadWords
+                    if (streaming) leadWords = liveStream?.frame(utterance, (frames - 1) * FRAME, FRAME, leadEnergy[at / FRAME]) ?: leadWords
                     // Existing lead audio is already copied into the utterance. Only
                     // the last <=100ms contributes to the display glyph, after VAD
                     // has actually accepted this first frame. No idle display.
@@ -123,7 +134,7 @@ internal class BoundedOfflineUtterance(
             }
         }
         frame.copyInto(utterance, frames++ * FRAME)
-        val words = if (streaming) liveStream?.frame(utterance, (frames - 1) * FRAME, FRAME, balance) else null
+        val words = if (streaming) liveStream?.frame(utterance, (frames - 1) * FRAME, FRAME, energy) else null
         if (liveStream?.failed == true) streaming = false
         if (voiced) { speech++; quiet = 0 } else quiet++
         shorthand?.offer(frame)
@@ -185,12 +196,14 @@ internal class BoundedOfflineUtterance(
     }
 
     private fun clearLead() {
-        lead.fill(0); leadCount = 0; leadNext = 0
+        lead.fill(0); leadEnergy.fill(null); leadCount = 0; leadNext = 0
     }
 
     override fun reset() {
         frame.fill(0)
         partial = 0
+        incoming = null
+        energy = null
         clearUtterance()
         clearLead()
         weakStreak = 0

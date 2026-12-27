@@ -11,7 +11,7 @@ internal class DictationPcmRing(private val capacity: Int) {
     data class Frame(
         val route: OfflineDictationResults.Route, val sequence: Long, val count: Int,
         val readAtMillis: Long, val gapBefore: Boolean,
-        val balanceDb: Float? = null,
+        val energy: ChannelEnergy? = null,
     )
     data class Metrics(val pendingFrames: Int, val lostSamples: Long, val invalidatedSamples: Long,
         val pendingSamples: Int, val peakSamples: Int, val droppedFrames: Long)
@@ -19,7 +19,8 @@ internal class DictationPcmRing(private val capacity: Int) {
     private val lengths = IntArray(capacity)
     private val sequences = LongArray(capacity)
     private val timestamps = LongArray(capacity)
-    private val balances = FloatArray(capacity) { Float.NaN }
+    private val firstEnergy = DoubleArray(capacity) { Double.NaN }
+    private val secondEnergy = DoubleArray(capacity)
     private var currentRoute: OfflineDictationResults.Route? = null
     private var next = 0L
     private var expected = 0L
@@ -33,7 +34,7 @@ internal class DictationPcmRing(private val capacity: Int) {
     private var closed = false
 
     @Synchronized fun offer(route: OfflineDictationResults.Route, source: ShortArray, count: Int, readAtMillis: Long, platformGap: Boolean = false,
-        balanceDb: Float? = null): Offer {
+        energy: ChannelEnergy? = null): Offer {
         require(count in 1..minOf(FRAME_SAMPLES, source.size))
         if (closed) return Offer.CLOSED
         if (currentRoute !== route) {
@@ -51,7 +52,8 @@ internal class DictationPcmRing(private val capacity: Int) {
         source.copyInto(pcm, idx * FRAME_SAMPLES, 0, count)
         lengths[idx] = count
         timestamps[idx] = readAtMillis
-        balances[idx] = balanceDb ?: Float.NaN
+        firstEnergy[idx] = energy?.first ?: Double.NaN
+        secondEnergy[idx] = energy?.second ?: 0.0
         sequences[idx] = sequence
         size++
         pendingSamples += count
@@ -70,8 +72,8 @@ internal class DictationPcmRing(private val capacity: Int) {
         pcm.copyInto(destination, 0, offset, offset + count)
         pcm.fill(0, offset, offset + FRAME_SAMPLES)
         val frame = Frame(route, sequence, count, timestamps[head], sequence != expected,
-            balances[head].takeUnless(Float::isNaN))
-        balances[head] = Float.NaN
+            firstEnergy[head].takeUnless(Double::isNaN)?.let { ChannelEnergy(it, secondEnergy[head]) })
+        firstEnergy[head] = Double.NaN; secondEnergy[head] = 0.0
         lengths[head] = 0
         timestamps[head] = 0L
         sequences[head] = 0L
@@ -104,7 +106,7 @@ internal class DictationPcmRing(private val capacity: Int) {
         lengths.fill(0)
         sequences.fill(0)
         timestamps.fill(0)
-        balances.fill(Float.NaN)
+        firstEnergy.fill(Double.NaN); secondEnergy.fill(0.0)
         currentRoute = null
         head = 0; size = 0; next = 0; expected = 0
     }
@@ -208,7 +210,7 @@ internal class AsyncDictationPump(
     private val onBacklog: (DictationBacklogMonitor.Level) -> Unit,
     private val onCaptureEnded: () -> Unit,
     private val capacityFrames: Int = 4_500,
-    private val onBalance: (Float?) -> Unit = {},
+    private val onEnergy: (ChannelEnergy?) -> Unit = {},
 ) : AutoCloseable {
     private val ring = DictationPcmRing(capacityFrames)
     private val stopping = AtomicBoolean(false)
@@ -262,7 +264,7 @@ internal class AsyncDictationPump(
                     val gap = observedLoss > platformLoss
                     if (previewRoute !== route || gap || count != DictationPcmRing.FRAME_SAMPLES ||
                         pcm.size != count) clearCapturePreview()
-                    val offered = ring.offer(route, pcm, count, System.currentTimeMillis(), gap, source.frameBalanceDb())
+                    val offered = ring.offer(route, pcm, count, System.currentTimeMillis(), gap, source.frameEnergy())
                     platformLoss = observedLoss
                     // Observe only whole, accepted frames from the original synchronous
                     // borrowed buffer. Optional presentation cannot change capture admission.
@@ -332,7 +334,7 @@ internal class AsyncDictationPump(
         try {
             val frame = ring.poll(destination) ?: return LocalPcmCapture.Tick.WAIT
             if (!isCurrentRoute(frame.route)) return LocalPcmCapture.Tick.WAIT
-            onBalance(frame.balanceDb)
+            onEnergy(frame.energy)
             consume(frame.route, destination, frame.count, frame.gapBefore, frame.readAtMillis)
             return if (authorized()) LocalPcmCapture.Tick.FRAME else LocalPcmCapture.Tick.CLOSED
         } catch (_: RuntimeException) {
