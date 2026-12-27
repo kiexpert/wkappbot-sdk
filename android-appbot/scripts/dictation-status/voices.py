@@ -271,20 +271,20 @@ def two_voices(discovery, wavs, out):
                     failed.append(name)
         player = threading.Thread(target=play, daemon=True)
         player.start()
-        taken = {"two": 0, "other": 0}
-        speakers, most, finished, last, duplicated, codes, labelled = set(), 0, None, 0.0, 0, 0, 0
+        taken = {"two": 0, "other": 0}  # each kind waits on its own, so an "other" picture never hides a "two" moment
+        speakers, most, finished, last, duplicated, codes, labelled = set(), 0, None, {"two": 0.0, "other": 0.0}, 0, 0, 0
         while True:
             moment = reduce(mcp.status())
             words = speaker_words(moment)
             speakers.update(words)
             most = max(most, len(words))
             kind = "two" if two_speaking(moment) else "other" if len(moment["live_lines"]) >= 2 else None
-            if kind and taken[kind] < (6 if kind == "two" else 4) and time.time() - last > 3:
+            if kind and taken[kind] < (6 if kind == "two" else 4) and time.time() - last[kind] > 3:
                 png = picture()
                 rows = seen_rows()
                 after = reduce(mcp.status())
                 taken[kind] += 1
-                last = time.time()
+                last[kind] = time.time()
                 base = f"{theme}-{kind}-{taken[kind]:02d}"
                 (out / f"{base}.png").write_bytes(png)
                 (out / f"{base}.json").write_text(json.dumps({"status_before_picture": moment, "screen_after_picture": rows,

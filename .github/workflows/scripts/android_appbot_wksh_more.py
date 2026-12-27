@@ -25,7 +25,8 @@ def runtimes(app):
 
 
 def work_folder(path):
-    return path.endswith("/Documents") or path.endswith("/files/work")
+    """The default work folder is a private folder under HOME (ExecTool.pickWorkDir)."""
+    return path.endswith("/files/work/home/work")
 
 
 def processes(app, text):
