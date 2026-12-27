@@ -58,7 +58,10 @@ class AiMailboxTest {
         assertFalse(box.peers().single().listening)
         assertEquals("queued", box.send(null, before, "new", "next").state)
         now += AiMailbox.RETAIN_MS
-        assertEquals("not_found", box.status(null, id).state)
+        assertEquals("expired", box.status(null, id).state)
+        assertFalse(box.status(null, id).ok)
+        assertEquals("not_found", box.status("alice", id).state) // only the sender learns that it existed
+        assertEquals("not_found", box.status(null, "never-sent").state)
         assertTrue(box.receive("alice").isEmpty())
         box.revoke("alice")
         assertEquals("unknown_recipient", box.send(null, before, "new", "next").state)

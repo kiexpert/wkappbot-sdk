@@ -138,7 +138,7 @@ internal fun AiNotificationStatus(record: AiMailbox.Result, timelineSummary: Boo
     val message = when (record.state) {
         "queued" -> R.string.ai_notify_queued
         "delivered" -> R.string.ai_notify_delivered
-        "not_found" -> R.string.ai_notify_expired
+        "expired", "not_found" -> R.string.ai_notify_expired
         "mailbox_full" -> R.string.ai_notify_full
         else -> R.string.ai_notify_failed
     }

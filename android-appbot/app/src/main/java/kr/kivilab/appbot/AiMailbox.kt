@@ -36,6 +36,8 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
 
     private val seats = mutableMapOf<String, Seat>()
     private val entries = linkedMapOf<String, Entry>()
+    /** Ids that reached the end of the retention, with their sender, so [status] can tell "too old" from "never existed". Newest 256, not kept over a restart. */
+    private val expired = linkedMapOf<String, String?>()
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
     private val arrivals = Object() as java.lang.Object
 
@@ -86,6 +88,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     @Synchronized fun revoke(token: String) {
         seats.values.removeAll { it.owner == token }
         entries.values.removeAll { it.target == token || it.sender == token }
+        expired.values.removeAll { it == token }
         onChange?.invoke()
     }
 
@@ -230,7 +233,8 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
 
     @Synchronized fun status(sender: String?, id: String): Result {
         purge(clock())
-        return entries[id]?.takeIf { it.sender == sender }?.let(::state) ?: Result("not_found")
+        return entries[id]?.takeIf { it.sender == sender }?.let(::state)
+            ?: Result(if (id in expired && expired[id] == sender) "expired" else "not_found")
     }
 
     /** The wake target of recipient [to] when it exists and the recipient is not polling right now, else null. */
@@ -296,7 +300,8 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     private fun wake() = synchronized(arrivals) { arrivals.notifyAll() }
 
     private fun purge(now: Long) {
-        entries.values.removeAll { now - it.note.createdAt >= RETAIN_MS }
+        entries.values.removeAll { e -> (now - e.note.createdAt >= RETAIN_MS).also { if (it) expired[e.note.id] = e.sender } }
+        while (expired.size > 256) expired.remove(expired.keys.first())
         // Subscription seats are bounded: drop stale ones, then the least recently seen beyond the cap.
         seats.values.removeAll { it.session != null && now - it.seen >= RETAIN_MS }
         val subs = seats.values.filter { it.session != null }
