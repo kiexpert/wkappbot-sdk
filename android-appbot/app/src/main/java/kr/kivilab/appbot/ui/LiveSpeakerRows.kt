@@ -116,25 +116,21 @@ internal class LiveUtteranceSpeakers(
     }
 }
 
-/** One row per speaker holding every word of that speaker's utterances still on screen, in spoken order. */
+/** One row per utterance, in spoken order, named by its speaker. A finished sentence keeps its own row; when that speaker talks
+ * again the words start a new one, so only a row that is being spoken now ever changes. */
 internal object LiveSpeakerRows {
     fun label(speaker: Int?): String = if (speaker == null) "화자 확인 중" else "화자 $speaker"
 
-    /** [rows] are single utterances in spoken order. Speakers keep the order of their numbers, so a line never jumps when another
-     * line's sentence is saved; voices not told apart yet share the last line. */
-    fun merge(rows: List<DictationLiveRows.Row>, speakerOf: (Long) -> Int?): List<DictationLiveRows.Row> = rows
-        .groupBy { row -> row.utteranceOrdinal?.let(speakerOf) }
-        .toSortedMap(compareBy { it ?: Int.MAX_VALUE })
-        .map { (speaker, own) ->
-            // The input channel is not a speaker: a speaker's words are one line, not one per channel.
-            val words = own.flatMap(::words).map { it.copy(lane = LiveWordLane.CENTER) }
-            val text = words.joinToString(" ") { it.text }
-            val split = words.takeWhile { it.stable }.joinToString(" ") { it.text }.length
-            DictationLiveRows.Row("speaker-${speaker ?: "pending"}",
-                LocalCaptionPreview.View(text.substring(0, split), text.substring(split), words),
-                own.lastOrNull { it.progress != null }?.progress, DictationLiveRows.SourceState.ACTIVE,
-                speakerLabel = label(speaker), utteranceOrdinal = own.last().utteranceOrdinal)
-        }
+    /** The row is keyed by its utterance, so it stays in place when its speaker becomes known. */
+    fun named(rows: List<DictationLiveRows.Row>, speakerOf: (Long) -> Int?): List<DictationLiveRows.Row> = rows.map { row ->
+        // The input channel is not a speaker: the words are one line, not one per channel.
+        val words = words(row).map { it.copy(lane = LiveWordLane.CENTER) }
+        val text = words.joinToString(" ") { it.text }
+        val split = words.takeWhile { it.stable }.joinToString(" ") { it.text }.length
+        row.copy(streamId = "utterance-${row.utteranceOrdinal}",
+            view = LocalCaptionPreview.View(text.substring(0, split), text.substring(split), words),
+            speakerLabel = label(row.utteranceOrdinal?.let(speakerOf)))
+    }
 
     /** The Whisper preview has text without words; it becomes one word so nothing recognized is left out. */
     private fun words(row: DictationLiveRows.Row): List<LiveWord> = row.view.words.ifEmpty {

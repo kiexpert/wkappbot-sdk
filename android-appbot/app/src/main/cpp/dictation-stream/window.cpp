@@ -27,7 +27,8 @@ extern "C" JNIEXPORT jlong JNICALL WK(create)(JNIEnv *env, jclass, jstring model
     config.feat_config.feature_dim = 80;
     config.model_config.sense_voice.model = m.chars;
     config.model_config.sense_voice.language = "ko";
-    config.model_config.sense_voice.use_itn = 0;
+    // Sentence marks come only with this on; LiveWindowAsr decides when the last one is shown.
+    config.model_config.sense_voice.use_itn = 1;
     config.model_config.tokens = t.chars;
     config.model_config.num_threads = threads;
     config.model_config.provider = "cpu";

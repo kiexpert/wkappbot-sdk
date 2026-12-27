@@ -41,7 +41,7 @@ class DictationLiveTailTest {
 
     @Test fun aSentenceAwaitingItsFinalShowsNoCode() {
         val waiting = DictationLiveRows.Row(null, LocalCaptionPreview.View("", SingleRouteLivePresentation.CORRECTING),
-            null, DictationLiveRows.SourceState.ACTIVE)
+            null, DictationLiveRows.SourceState.ACTIVE, finished = true)
         assertNull(DictationChatPresentation.liveTail(waiting, progress("\u2581")))
     }
 }

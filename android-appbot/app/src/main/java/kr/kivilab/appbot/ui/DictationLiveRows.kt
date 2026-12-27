@@ -28,7 +28,9 @@ internal object DictationLiveRows {
         val unknownOrdinal: Int? = null,
         // A worker-observed VAD utterance ordinal, not a speaker/route identity.
         // Only the actual single-route utterance adapter supplies this field.
-        val utteranceOrdinal: Long? = null) {
+        val utteranceOrdinal: Long? = null,
+        /** The sentence ended and only awaits its final text: nothing spoken after it may be drawn on this row. */
+        val finished: Boolean = false) {
         val displayStreamId: String? get() = streamId ?: provisionalStreamId
         val hasSpeakerHint: Boolean get() = displayStreamId != null || (speakerCandidate && !trackId.isNullOrBlank())
         fun providerSpeakerLabel(): String? {
@@ -95,13 +97,13 @@ internal object DictationLiveRows {
             val evidence = unknown.progress ?: return null
             if (DictationChatPresentation.displayAcoustic(evidence) == null) return null
             val host = current.lastOrNull { (it.hasSpeakerHint || it.hasText) &&
-                it.sourceState == SourceState.ACTIVE } ?: return null
+                it.sourceState == SourceState.ACTIVE && !it.finished } ?: return null
             return UnassignedTail(host.key, evidence)
         }
         fun presentationRows(): List<Row> {
             val current = renderRows()
             if (unassignedTail() == null &&
-                current.none { (it.hasSpeakerHint || it.hasText) && it.sourceState == SourceState.ACTIVE }) return current
+                current.none { (it.hasSpeakerHint || it.hasText) && it.sourceState == SourceState.ACTIVE && !it.finished }) return current
             return current.filterNot { !it.hasSpeakerHint && !it.hasText &&
                 (it.progress?.stage == DictationLiveProgress.Stage.UNCLASSIFIED ||
                     it.key == "live:unassigned-acoustic") }
@@ -243,12 +245,10 @@ internal object DictationChatPresentation {
     fun wordsState(code: String?): String = if (code == null) "(미확정)" else "(미확정 =$code)"
 
     /** Code of the newest acoustic chunk only, at most 6 glyphs. The unassigned tail is used only when the row
-     * has no progress of its own. Null for an ended row or without evidence. UI-only; never counted as a word. */
+     * has no progress of its own. Null for a finished or ended row or without evidence. UI-only; never counted as a word. */
     fun liveTail(row: DictationLiveRows.Row, unassigned: DictationLiveProgress?): String? {
-        // A sentence awaiting its final shows its label after its words, never a code.
-        // A speaker's line may hold one and also be speaking again: its own progress says so.
+        if (row.finished) return null
         val own = row.progress
-        if (own == null && row.view.tentative.endsWith(SingleRouteLivePresentation.CORRECTING)) return null
         val source = if (own != null) own.takeIf { row.sourceState == DictationLiveRows.SourceState.ACTIVE }
             else unassigned.takeIf { row.sourceState != DictationLiveRows.SourceState.ENDED }
         val glyphs = source?.shorthand?.takeIf { it.isNotEmpty() } ?: return null
