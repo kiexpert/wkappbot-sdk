@@ -88,7 +88,7 @@ class DebugCoveredProbeReceiver : BroadcastReceiver() {
                 held = svc.rootOfPackage(FIXTURE)
                 emit(c, case, "held", held?.let { "nodes=${count(it)}" })
                 val t0 = System.nanoTime()
-                val dump = held?.let { svc.dumpTree() }
+                val dump = held?.let { svc.dumpTree().toString() }
                 emit(c, case, "dumpTree", "chars=${dump?.length} ms=${(System.nanoTime() - t0) / 1_000_000}")
             }
             "covered" -> {
