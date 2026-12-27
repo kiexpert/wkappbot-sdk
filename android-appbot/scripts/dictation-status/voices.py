@@ -12,7 +12,7 @@ import poll
 TAR_URL = "https://huggingface.co/datasets/google/fleurs/resolve/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/ko_kr/audio/dev.tar.gz"
 TAR_SHA = "496edcb5323e75b4a2830f5b5623684a0baf86d3728101853fd4fe503372157c"
 CLIPS = {"male": ("dev/14210782776581992695.wav", "71962f6595f0e9f4fdffe13cf32915b9a4ae436b162beb38f3fc11aafe3750be"),
-         "female": ("dev/962804827140334596.wav", "b044c19f1b0dd866978683ed2007619457c54bf89e1a3c864f9159dd6f45635f")}
+         "female": ("dev/11675359828477317375.wav", "fbcb8eb4659447878fe6c0838aa9c46c8c15afa0399592a63780bfe328f0b217")}
 
 
 # CAM++ voice model (3D-Speaker), the app's own pin (DictationCanaryModels.speaker).
