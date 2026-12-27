@@ -65,6 +65,32 @@ class LiveWindowAsrTest {
         assertTrue(a.speak(20).isEmpty())
     }
 
+    @Test fun aSlowReadOfOneUtteranceNeverSilencesTheNext() {
+        var cost = 8_000L
+        val a = asr { _, _ -> clock += cost; tok(0f to "말") }
+        a.speak(40)
+        a.reset()
+        cost = 0
+        assertEquals("말", a.speak(40).text())
+    }
+
+    @Test fun aLateReadOfTheLastUtteranceNeverSilencesTheNext() {
+        var cost = 8_000L
+        val a = asr { _, _ -> clock += cost; tok(0f to "말") }
+        a.speak(40, work = false)
+        a.reset()
+        waiting.removeFirst().run()
+        cost = 0
+        assertEquals("말", a.speak(40).text())
+    }
+
+    @Test fun oneSlowReadPausesTheWordsForASecondAtMost() {
+        var cost = 8_000L
+        val a = asr { _, n -> clock += cost; cost = 0; tok(0f to "말$n") }
+        val first = a.speak(40).text()
+        assertNotEquals(first, a.speak(60, 40).text())
+    }
+
     @Test fun aBlankAnswerKeepsTheWords() {
         val a = asr { _, n -> if (n < 16_000) tok(0f to "가") else emptyList() }
         assertEquals("가", a.speak(100).text())

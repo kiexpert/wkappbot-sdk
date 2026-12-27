@@ -1,6 +1,7 @@
 package kr.kivilab.appbot.ui
 
 import android.content.Context
+import android.os.Process
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -29,11 +30,19 @@ internal object DictationWindowEngine {
         }
         if (files.size < DictationCanaryModels.window.size || !tried.compareAndSet(false, true)) return
         Thread({
+            // The recognizer's own threads take over the priority of the thread that makes them. The words on screen go
+            // before the sentence decode, which uses every core for many seconds (see cpp/dictation/bridge.cpp).
+            Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
             val handle = try {
                 DictationWindowNative.create(files[0].absolutePath, files[1].absolutePath, 2)
             } catch (_: LinkageError) { 0L } // an older library without this part
             if (handle != 0L) {
-                val worker = Executors.newSingleThreadExecutor { Thread(it, "appbot-dictation-window").apply { isDaemon = true } }
+                val worker = Executors.newSingleThreadExecutor { work ->
+                    Thread({
+                        Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
+                        work.run()
+                    }, "appbot-dictation-window").apply { isDaemon = true }
+                }
                 ready.set(LiveWindowAsr({ pcm, count ->
                     DictationStreamEngine.parse(checkNotNull(DictationWindowNative.decode(handle, pcm, count)))
                 }, worker))

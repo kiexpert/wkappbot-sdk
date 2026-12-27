@@ -7,7 +7,7 @@ import kotlin.math.sqrt
 /**
  * Live words from a recognizer that reads whole clips: the utterance so far is decoded again and again on [worker], and
  * [feed] only hands over the newest answer, so the frame worker never waits for the model. A slow phone gets fewer
- * updates, not a queue: the next decode starts no sooner than twice the time the last one took.
+ * updates, not a queue: after each decode it rests as long as that decode took, one second at most.
  */
 internal class LiveWindowAsr(
     private val decode: (ShortArray, Int) -> List<StreamingAsr.Token>,
@@ -65,6 +65,7 @@ internal class LiveWindowAsr(
         utterance++
         pcm.fill(0, 0, count)
         count = 0; cut = 0; read = 0
+        nextAt = 0 // a slow read of one speaker never silences the next one
         fixed = emptyList(); shown = emptyList()
         failure = null
         quietest = Double.MAX_VALUE
@@ -94,8 +95,9 @@ internal class LiveWindowAsr(
         clip.fill(0)
         synchronized(lock) {
             running = false
-            nextAt = began + max(MIN_GAP_MS, 2 * (nowMs() - began))
             if (mine == utterance) {
+                val took = nowMs() - began
+                nextAt = began + max(MIN_GAP_MS, took + minOf(took, MAX_REST_MS))
                 failure = failed
                 if (tokens != null) accept(tokens, clip.size)
             }
@@ -134,6 +136,8 @@ internal class LiveWindowAsr(
         /** New sound needed before the next read. */
         const val STEP = RATE / 5
         const val MIN_GAP_MS = 300L
+        /** Longest rest after a read, so one starved read cannot stop the words for long. */
+        const val MAX_REST_MS = 1_000L
         const val FINISH_MS = 250L
         const val WINDOW = RATE * 8
         const val KEPT = RATE * 4
