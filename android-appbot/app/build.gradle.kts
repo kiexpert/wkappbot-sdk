@@ -246,6 +246,7 @@ providers.gradleProperty("wkDictationStereoProofLibDir").orNull?.let { directory
     android.sourceSets.getByName("debug").jniLibs.srcDir(file(directory))
     androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
         variant.sources.manifests.addStaticManifestFile("src/offlineDictation/AndroidManifest.xml")
+        variant.sources.manifests.addStaticManifestFile("../scripts/dictation-stereo/AndroidManifest.xml")
     }
     android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.DictationStereoProofInstrumentation"
     android.sourceSets.getByName("androidTest").java.srcDir(rootProject.projectDir.resolve("scripts/dictation-stereo/proof"))

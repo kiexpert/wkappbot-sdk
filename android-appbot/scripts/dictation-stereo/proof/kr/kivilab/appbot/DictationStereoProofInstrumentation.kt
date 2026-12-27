@@ -67,7 +67,7 @@ class DictationStereoProofInstrumentation : Instrumentation() {
             }
             // A foreground activity: Android silences a background recorder.
             val activity = startActivitySync(Intent().setClassName(targetContext,
-                "kr.kivilab.appbot.DebugDictationProgressFixtureActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as ComponentActivity
+                ComponentActivity::class.java.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as ComponentActivity
             runOnMainSync {
                 activity.setContent {
                     MaterialTheme {
