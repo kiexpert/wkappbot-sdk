@@ -87,10 +87,27 @@ internal object DictationStatus {
                     .put("client_format", diagnostic.client.name.lowercase(Locale.ROOT))
                     .put("device_format", diagnostic.device.name.lowercase(Locale.ROOT))
                     .put("mapping", diagnostic.mapping.name.lowercase(Locale.ROOT))
+                    .apply { diagnostic.detail?.let { put("detail", stereoRejectedJson(it)) } }
             } ?: JSONObject.NULL)
         }
         return out
     }
+
+    private fun stereoRejectedJson(d: StereoRejectedDiagnostic.Detail) = JSONObject()
+        .put("rejection", d.rejection.name.lowercase(Locale.ROOT))
+        .put("requested_source", d.requested.name.lowercase(Locale.ROOT))
+        .put("client_source", d.clientSource.name.lowercase(Locale.ROOT))
+        .put("effective_source", d.effectiveSource.name.lowercase(Locale.ROOT))
+        .put("client_silenced", d.clientSilenced)
+        .put("primary_route", d.primaryRoute.name.lowercase(Locale.ROOT))
+        .put("configured_route", d.configuredRoute.name.lowercase(Locale.ROOT))
+        .put("record_channels", d.recordChannels).put("client_channels", d.clientChannels)
+        .put("device_channels", d.deviceChannels).put("mapping_shape", d.shape?.let { s ->
+            JSONObject().put("microphone_count", s.microphones).put("distinct_ids", s.distinctIds)
+                .put("distinct_descriptions", s.distinctDescriptions).put("blank_descriptions", s.blankDescriptions)
+                .put("direct_channel_0", s.direct0).put("direct_channel_1", s.direct1)
+                .put("other_mappings", s.otherMappings)
+        } ?: JSONObject.NULL)
 
     fun read(context: Context, route: Route, available: Boolean, phase: DictationForegroundGate.Phase,
              queue: DictationQueueSnapshot? = null,
