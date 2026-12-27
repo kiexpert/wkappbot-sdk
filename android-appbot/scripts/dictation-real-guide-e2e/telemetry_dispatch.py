@@ -14,20 +14,22 @@ def authorized_profile(proof):
  if expected is None or any(proof.get(k)!=v for k,v in expected.items()):
   raise ValueError("Numeric telemetry only authorized for the exact published r1503/r1546 artifact")
  return profile
-def numeric_mode(env,proof):
- requested=env.get("NUMERIC_TELEMETRY_REQUESTED","")
+def request_mode(env,proof,field,allowed):
+ requested=env.get(field,"")
  if requested in ("","false"):return 0
- if requested!="true":raise ValueError("Invalid telemetry boolean")
+ if requested!="true":raise ValueError("Invalid optional QA boolean")
  if (env.get("GITHUB_EVENT_NAME")!="workflow_dispatch" or
      env.get("GITHUB_REPOSITORY")!="kiexpert/wkappbot-sdk" or
      env.get("GITHUB_REF")!="refs/heads/main" or env.get("GITHUB_WORKFLOW_REF")!=WORKFLOW_REF or
      env.get("SAME_RUN")!="false"):
   raise ValueError("Numeric telemetry requires explicit direct main workflow dispatch")
- authorized_profile(proof)
+ if authorized_profile(proof) not in allowed:raise ValueError("Optional QA mode not authorized for exact profile")
  return 1
+def numeric_mode(env,proof):return request_mode(env,proof,"NUMERIC_TELEMETRY_REQUESTED",(DENSITY,R1546))
+def streaming_mode(env,proof):return request_mode(env,proof,"STREAM_MODEL_REQUESTED",(R1546,))
 def main():
- p=argparse.ArgumentParser();p.add_argument("--verified-proof",required=True,type=pathlib.Path);a=p.parse_args()
- print(numeric_mode(os.environ,json.loads(a.verified_proof.read_text())))
+ p=argparse.ArgumentParser();p.add_argument("--verified-proof",required=True,type=pathlib.Path);p.add_argument("--stream-model",action="store_true");a=p.parse_args()
+ print((streaming_mode if a.stream_model else numeric_mode)(os.environ,json.loads(a.verified_proof.read_text())))
 def self_test():
  import unittest
  sys.modules.setdefault("telemetry_dispatch",sys.modules[__name__])

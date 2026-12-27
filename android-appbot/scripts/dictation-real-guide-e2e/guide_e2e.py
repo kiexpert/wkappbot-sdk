@@ -1,7 +1,7 @@
 """Host UI proof for actual normal Guide on a fresh disposable test emulator.
 Permission onboarding must follow UI; never grant permissions or mutate app data directly.
 """
-import argparse,hashlib,json,pathlib,re,subprocess,time,unicodedata,uuid,xml.etree.ElementTree as ET
+import os,argparse,hashlib,json,pathlib,re,subprocess,time,unicodedata,uuid,xml.etree.ElementTree as ET
 from renderer_profile import LEGACY,RENDERER,VAD,R1546,VAD_PROFILES,MODERN_PROFILES,from_evidence,renderer_ready,renderer_route,quiet_ready,quality_sample,quality_verdict,queue_state,LOST,expected_word,single_label,card_nodes
 from utterance_observation import verdict as utterance_verdict,added_archive_rows
 PACKAGE="kr.kivilab.appbot"
@@ -188,8 +188,7 @@ def main(telemetry=None):
  assert hashlib.sha256(installed).hexdigest()==a.apk_sha256,"Installed release digest mismatch"
  del installed
  a.output.mkdir(parents=True,exist_ok=False)
- # Test runner first installs a known signed APK, then normal emulator UI consent, notification and mic permission.
- # The script checks state, not bypasses the normal grant flow or directly starts the worker.
+ # Signed install and ordinary consents precede this read-only readiness check.
  profile=from_evidence(a.output.parent,a.apk_sha256)
  nodes,raw=wait_capture_ready(s,a.output,180,profile)
  if profile in MODERN_PROFILES:
@@ -200,16 +199,22 @@ def main(telemetry=None):
  save(a.output,"00-ready",raw,s)
  before=rowtext(nodes)
  assert not before,"Fresh disposable emulator archive required"
- results={"scope":"actual normal r1469 Guide + external virtual microphone + production worker","apk_sha256":a.apk_sha256,"actual_capture_route":route,"before_rows":before,"cases":[],"live_progress_seen":False,"live_preview_seen":False}
+ results={"scope":"actual signed AppBot Guide + external virtual microphone + production worker","apk_sha256":a.apk_sha256,"actual_capture_route":route,"before_rows":before,"cases":[],"live_progress_seen":False,"live_preview_seen":False}
  def persist():
   temporary=a.output/"result.json.tmp"
   temporary.write_text(json.dumps(results,ensure_ascii=False,indent=2))
   temporary.replace(a.output/"result.json")
- results["scope"]="actual signed AppBot Guide + external virtual microphone + production worker"
  results["profile"]=profile
- results["complete"]=False
- results["strict_pass"]=False
- persist()
+ stream_requested=os.environ.get("WK_GUIDE_STREAM_MODEL","0")
+ if stream_requested not in ("0","1"):raise RuntimeError("Invalid model opt-in")
+ require_lanes=stream_requested=="1"
+ if require_lanes:
+  proof=json.loads((a.output.parent/"stream-model-readiness.json").read_text())
+  if profile!=R1546 or proof.get("result")!="READY_FILES_ONLY" or proof.get("requested") is not True:
+   raise RuntimeError("Optional streaming model readiness not proven")
+ results["optional_streaming_model"]={"requested":require_lanes,"files_ready":require_lanes,
+   "native_lane_words":"NOT_OBSERVABLE" if require_lanes else "NOT_RUN"}
+ results.update(complete=False,strict_pass=False);persist()
  cases=(("silence",(),"",False),
         ("korean1",("회의","서비스","배포"),"오늘 회의에서 서비스 상태와 배포 권한을 확인합니다.",True),
         ("korean2",("버스","중앙역","도착","승차권"),"지금 버스가 중앙역에 도착합니다. 승차권을 준비해 주세요.",True),
@@ -245,8 +250,7 @@ def main(telemetry=None):
    status=queue_state(nodes,profile) if profile in MODERN_PROFILES else phrases(tagged(nodes,"dictation_status_event"))
    if not info["status_samples"] or info["status_samples"][-1]["status"]!=status:
     info["status_samples"].append({"monotonic_ns":now,"status":status})
-   progress=tagged(nodes,"local_dictation_live_progress")
-   preview=tagged(nodes,"local_dictation_live_preview")
+   progress=tagged(nodes,"local_dictation_live_progress");preview=tagged(nodes,"local_dictation_live_preview")
    if progress:
     info["live_progress_seen"]=True;info["progress_samples"]+=1
     if during_subprocess:info["live_progress_during_subprocess"]=True
@@ -318,8 +322,9 @@ def main(telemetry=None):
     info["advisory_quality"]=quality_verdict(observation,e["stream_start"]["monotonic_ns"],e["stream_end"]["monotonic_ns"],info["final_row_observed_ns"],wanted)
    if profile in VAD_PROFILES:
     v=utterance_verdict(observation,e["stream_start"]["monotonic_ns"],e["stream_end"]["monotonic_ns"],
-      info["final_row_observed_ns"],wanted,expected_word,prior_ordinal,case=="korean2",case=="silence",new,require_lanes=profile==R1546)
+      info["final_row_observed_ns"],wanted,expected_word,prior_ordinal,case=="korean2",case=="silence",new,require_lanes=require_lanes)
     info["vad_quality"]=v
+    if any(s.get("utterance",{}).get("lanes") for s in observation):results["optional_streaming_model"]["native_lane_words"]="OBSERVED"
     if (case=="silence" or required) and not v["pass"]:vad_failures.append(case+":"+",".join(k for k,passed in v["criteria"].items() if not passed))
     if v["ordinals"]:prior_ordinal=max(v["ordinals"])
    persist()
@@ -343,7 +348,7 @@ def main(telemetry=None):
    results["live_preview_seen"]|=info["live_preview_seen"]
    persist()
   if failure is not None:raise failure
- # Normal history navigation button, no fixture activity.
+ # Normal history navigation, not a fixture.
  for _ in range(12):
   n,_=dump(s);open_node=tagged(n,"home_dictation_open")
   if len(open_node)==1:break
@@ -365,8 +370,7 @@ def main(telemetry=None):
  results["records_rows"]=collected
  if profile in VAD_PROFILES:
   # Ordinary Stop on the disposable signed app, after real archive navigation.
-  tap(s,tagged(n,"dictation_records_back")[0])
-  n,raw=wait(s,lambda n:renderer_ready(n,profile),30)
+  tap(s,tagged(n,"dictation_records_back")[0]);n,raw=wait(s,lambda n:renderer_ready(n,profile),30)
   tap(s,tagged(card_nodes(n),"dictation_stop_capture")[0])
   def stopped(nodes):
    c=card_nodes(nodes);status=single_label(c,"dictation_guide_current_state") or ""

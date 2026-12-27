@@ -27,7 +27,12 @@ on:
         required: true
         type: string
       numeric_telemetry:
-        description: Opt-in disposable r1503 numeric telemetry (ordinary in-app MCP consent)
+        description: Opt-in disposable exact-profile numeric telemetry (ordinary in-app MCP consent)
+        required: false
+        type: boolean
+        default: false
+      streaming_model:
+        description: Opt-in exact r1546 disposable optional public streaming model download
         required: false
         type: boolean
         default: false
@@ -103,6 +108,7 @@ jobs:
           VERSION_CODE: ${{ inputs.version_code }}
           SAME_RUN: ${{ inputs.same_run || github.workflow != 'Actual release Guide virtual microphone' }}
           NUMERIC_TELEMETRY_REQUESTED: ${{ inputs.numeric_telemetry }}
+          STREAM_MODEL_REQUESTED: ${{ inputs.streaming_model }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/real-guide-e2e-evidence"
@@ -131,6 +137,9 @@ jobs:
           telemetry="$(python android-appbot/scripts/dictation-real-guide-e2e/telemetry_dispatch.py --verified-proof "$out/signed-candidate-provenance.json")"
           [[ "$telemetry" == 0 || "$telemetry" == 1 ]]
           echo "WK_GUIDE_NUMERIC_TELEMETRY=$telemetry" >> "$GITHUB_ENV"
+          stream_model="$(python android-appbot/scripts/dictation-real-guide-e2e/telemetry_dispatch.py --stream-model --verified-proof "$out/signed-candidate-provenance.json")"
+          [[ "$stream_model" == 0 || "$stream_model" == 1 ]]
+          echo "WK_GUIDE_STREAM_MODEL=$stream_model" >> "$GITHUB_ENV"
       - name: Prepare authenticated emulator client and synthetic public audio
         run: |
           set -euo pipefail
