@@ -95,14 +95,36 @@ object UpdateManager {
         return nm.areNotificationsEnabled() && nm.getNotificationChannel(UPDATE_CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
     }
 
-    private data class PendingConfirmation(val sessionId: Int, val intent: Intent)
+    private data class PendingConfirmation(val sessionId: Int, val intent: Intent, val versionCode: Long)
+
+    /** Build of the installer session committed last; read when its confirmation arrives. */
+    @Volatile private var committedVersion = -1L
+    private val supersededSessions = java.util.Collections.synchronizedSet(HashSet<Int>())
+
+    /** The installer still reports the end of a session we withdrew; that report says nothing about the newer one. */
+    internal fun isSuperseded(sessionId: Int) = sessionId in supersededSessions
+
+    /** Withdraw an unanswered confirmation of an older build so that the newer published one can be offered. */
+    @Synchronized private fun supersedePending(ctx: Context, requested: Long): Boolean {
+        val pending = pendingConfirmation ?: return false
+        if (installPhase != InstallPhase.AWAITING_CONFIRMATION || attempts.busy()) return false
+        val published = prefs(ctx).getLong(KEY_LATEST_VERSION_CODE, -1)
+        if (!AutomaticUpdatePolicy.supersedes(pending.versionCode, requested, published)) return false
+        supersededSessions.add(pending.sessionId)
+        pendingConfirmation = null
+        installPhase = InstallPhase.IDLE
+        clearOpenAfterUpdate(ctx)
+        ctx.getSystemService(NotificationManager::class.java).cancel(UPDATE_NOTICE_ID)
+        runCatching { ctx.packageManager.packageInstaller.abandonSession(pending.sessionId) }
+        return true
+    }
 
     @Volatile
     private var pendingConfirmation: PendingConfirmation? = null
 
     internal fun rememberConfirmation(sessionId: Int, confirmIntent: Intent) {
         require(sessionId >= 0) { "install confirmation session was missing" }
-        pendingConfirmation = PendingConfirmation(sessionId, Intent(confirmIntent))
+        pendingConfirmation = PendingConfirmation(sessionId, Intent(confirmIntent), committedVersion)
         installPhase = InstallPhase.AWAITING_CONFIRMATION
     }
 
@@ -200,6 +222,7 @@ object UpdateManager {
         if (!canNotifyOwner(ctx)) return "owner_notifications_required"
         val now = SystemClock.elapsedRealtime()
         if (lastMcpRequestMs?.let { now - it < 60_000 } == true) return "request_throttled"
+        supersedePending(ctx, versionCode)
         if (!launchCheck(ctx, false, false, Expected(versionCode, sha256))) return "update_already_in_progress"
         lastMcpRequestMs = now
         return null
@@ -208,12 +231,14 @@ object UpdateManager {
     @Synchronized
     private fun launchCheck(ctx: Context, force: Boolean, metadataOnly: Boolean, expected: Expected?, automatic: Boolean = false): Boolean {
         if (Distribution.PLAY) return false
-        if (!canEnterPreparation()) { if (automatic && explicitPermissionPending) UpdateCheckWorker.retryWhenIdle(ctx); return false }
+        if (metadataOnly && !canCheckMetadata()) return false
+        if (!metadataOnly && !canEnterPreparation()) { if (automatic && explicitPermissionPending) UpdateCheckWorker.retryWhenIdle(ctx); return false }
         val attempt = attempts.claim() ?: run { if (automatic) UpdateCheckWorker.retryWhenIdle(ctx); return false }
         val appCtx = ctx.applicationContext
         try { thread(name = "appbot-update-check") {
             try {
-                if (enterPreparation()) {
+                if (metadataOnly && installPhase == InstallPhase.AWAITING_CONFIRMATION) refreshMetadata(appCtx)
+                else if (enterPreparation()) {
                     if (performCheckLocked(appCtx, force, metadataOnly, expected, automatic)) UpdateCheckWorker.retryWhenIdle(appCtx)
                 } else if (automatic && explicitPermissionPending) UpdateCheckWorker.retryWhenIdle(appCtx)
             } finally { attempts.release(attempt) }
@@ -230,7 +255,8 @@ object UpdateManager {
      */
     @Synchronized fun installNow(ctx: Context) {
         if (Distribution.PLAY || attempts.busy()) return
-        if (installPhase == InstallPhase.AWAITING_CONFIRMATION) {
+        if (installPhase == InstallPhase.AWAITING_CONFIRMATION &&
+            !supersedePending(ctx, prefs(ctx).getLong(KEY_LATEST_VERSION_CODE, -1))) {
             reopenConfirmation(ctx)
             return
         }
@@ -271,6 +297,9 @@ object UpdateManager {
     @Synchronized private fun canEnterPreparation() = AutomaticUpdatePolicy.canEnter(
         installPhase == InstallPhase.VERIFYING, installPhase == InstallPhase.AWAITING_CONFIRMATION, explicitPermissionPending)
 
+    @Synchronized private fun canCheckMetadata() = AutomaticUpdatePolicy.canCheckMetadata(
+        installPhase == InstallPhase.VERIFYING, explicitPermissionPending)
+
     @Synchronized private fun enterPreparation(): Boolean {
         if (!canEnterPreparation()) return false
         installPhase = InstallPhase.CHECKING
@@ -297,42 +326,59 @@ object UpdateManager {
             throw DeferredAutomaticUpdate()
     }
 
+    private fun debugOverride(ctx: Context): String? =
+        if (DeviceChecks.isDebugBuild(ctx)) prefs(ctx).getString(KEY_DEBUG_BASE_URL, null) else null
+
+    /** The check beside an open confirmation: new metadata only, the install phase stays what it is. */
+    private fun refreshMetadata(ctx: Context) {
+        try { fetchMetadata(ctx) } catch (e: Exception) { recordError(ctx, e.message ?: e.toString()) }
+    }
+
+    /** Reads the published build and stores it for the status. */
+    private fun fetchMetadata(ctx: Context): JSONObject {
+        val p = prefs(ctx)
+        p.edit().putLong(KEY_LAST_CHECK_MS, System.currentTimeMillis()).apply()
+        val debugOverride = debugOverride(ctx)
+        // The debug override points straight at a version.json-shaped response, skipping the
+        // real GitHub "latest release" asset-list hop entirely -- that hop is plain JSON
+        // parsing, not Android-specific; what the emulator leg needs to prove is the
+        // Android-side mechanics below (compare, download, verify, install-trigger).
+        val versionJson = if (debugOverride != null) {
+            httpGetJson(debugOverride)
+        } else {
+            val assetName = if (DeviceChecks.isDebugBuild(ctx)) DEBUG_VERSION_ASSET_NAME
+                            else RELEASE_VERSION_ASSET_NAME
+            val releaseJson = httpGetJson(RELEASES_API)
+            val assets = releaseJson.optJSONArray("assets") ?: throw Exception("latest release has no assets")
+            var assetUrl: String? = null
+            for (i in 0 until assets.length()) {
+                val a = assets.getJSONObject(i)
+                if (a.optString("name") == assetName) {
+                    assetUrl = a.optString("browser_download_url")
+                    break
+                }
+            }
+            check(assetUrl == DOWNLOAD_ROOT + assetName) { "unexpected_release_metadata_asset" }
+            httpGetJson(requireNotNull(assetUrl))
+        }
+        val latestCode = versionJson.getLong("versionCode")
+        val latestName = versionJson.optString("versionName")
+        p.edit()
+            .putLong(KEY_LATEST_VERSION_CODE, latestCode)
+            .putString(KEY_LATEST_VERSION_NAME, latestName)
+            .putString(KEY_LATEST_SHA256, versionJson.optString("sha256").takeIf { it.matches(Regex("[a-f0-9]{64}")) })
+            .putString(KEY_LAST_ERROR, null)
+            .apply()
+        return versionJson
+    }
+
     private fun performCheckLocked(ctx: Context, force: Boolean, metadataOnly: Boolean, expected: Expected?, automatic: Boolean): Boolean {
         if (installPhase in setOf(InstallPhase.VERIFYING, InstallPhase.AWAITING_CONFIRMATION)) return false
         val p = prefs(ctx)
-        p.edit().putLong(KEY_LAST_CHECK_MS, System.currentTimeMillis()).apply()
         try {
-            val debugOverride = if (DeviceChecks.isDebugBuild(ctx)) p.getString(KEY_DEBUG_BASE_URL, null) else null
-            // The debug override points straight at a version.json-shaped response, skipping the
-            // real GitHub "latest release" asset-list hop entirely -- that hop is plain JSON
-            // parsing, not Android-specific; what the emulator leg needs to prove is the
-            // Android-side mechanics below (compare, download, verify, install-trigger).
-            val versionJson = if (debugOverride != null) {
-                httpGetJson(debugOverride)
-            } else {
-                val assetName = if (DeviceChecks.isDebugBuild(ctx)) DEBUG_VERSION_ASSET_NAME
-                                else RELEASE_VERSION_ASSET_NAME
-                val releaseJson = httpGetJson(RELEASES_API)
-                val assets = releaseJson.optJSONArray("assets") ?: throw Exception("latest release has no assets")
-                var assetUrl: String? = null
-                for (i in 0 until assets.length()) {
-                    val a = assets.getJSONObject(i)
-                    if (a.optString("name") == assetName) {
-                        assetUrl = a.optString("browser_download_url")
-                        break
-                    }
-                }
-                check(assetUrl == DOWNLOAD_ROOT + assetName) { "unexpected_release_metadata_asset" }
-                httpGetJson(requireNotNull(assetUrl))
-            }
+            val debugOverride = debugOverride(ctx)
+            val versionJson = fetchMetadata(ctx)
             val latestCode = versionJson.getLong("versionCode")
-            val latestName = versionJson.optString("versionName")
-            p.edit()
-                .putLong(KEY_LATEST_VERSION_CODE, latestCode)
-                .putString(KEY_LATEST_VERSION_NAME, latestName)
-                .putString(KEY_LATEST_SHA256, versionJson.optString("sha256").takeIf { it.matches(Regex("[a-f0-9]{64}")) })
-                .putString(KEY_LAST_ERROR, null)
-                .apply()
             if (metadataOnly) {
                 installPhase = InstallPhase.IDLE
                 return false
@@ -415,7 +461,7 @@ object UpdateManager {
             if (expected != null && (!mcpInstallEnabled(ctx) || !canNotifyOwner(ctx)))
                 throw Exception("owner_update_controls_unavailable")
             AutoUpdateStage.cancelNotice(ctx)
-            installApk(ctx, file, fromMcp = expected != null)
+            installApk(ctx, file, published, fromMcp = expected != null)
         } finally {
             if (cached != null) AutoUpdateStage.discard(ctx) else file.delete()
         }
@@ -503,7 +549,7 @@ object UpdateManager {
         }
     }
 
-    private fun installApk(ctx: Context, file: File, fromMcp: Boolean) {
+    private fun installApk(ctx: Context, file: File, versionCode: Long, fromMcp: Boolean) {
         val installer = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
             .apply {
@@ -533,6 +579,7 @@ object UpdateManager {
             // Tell the subscribed AIs before PackageManager replaces (and kills) this process; best effort, bounded to 1.5 s.
             AiLifecycleHost.stopping(ctx, "update")
             try {
+                committedVersion = versionCode
                 session.commit(pi.intentSender)
             } catch (e: Exception) {
                 clearOpenAfterUpdate(ctx)

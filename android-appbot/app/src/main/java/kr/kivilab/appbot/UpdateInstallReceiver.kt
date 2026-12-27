@@ -22,6 +22,7 @@ class UpdateInstallReceiver : BroadcastReceiver() {
             UpdateManager.clearOpenAfterUpdate(context)
             return
         }
+        if (UpdateManager.isSuperseded(intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1))) return
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")

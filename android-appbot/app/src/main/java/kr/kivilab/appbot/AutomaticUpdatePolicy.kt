@@ -15,6 +15,13 @@ internal object AutomaticUpdatePolicy {
     fun canEnter(verifying: Boolean, awaitingConfirmation: Boolean, explicitPermissionPending: Boolean) =
         !verifying && !awaitingConfirmation && !explicitPermissionPending
 
+    /** A metadata check only reads: it may run beside an open confirmation, and must leave that confirmation alone. */
+    fun canCheckMetadata(verifying: Boolean, explicitPermissionPending: Boolean) = !verifying && !explicitPermissionPending
+
+    /** An unanswered confirmation gives way only to a newer build that the published metadata already names. */
+    fun supersedes(offered: Long, requested: Long, published: Long) =
+        offered > 0 && requested > offered && requested == published
+
     fun archiveMatches(installed: Long, published: Long, candidate: Long, force: Boolean) =
         candidate == published && (candidate > installed || (force && candidate == installed))
 
