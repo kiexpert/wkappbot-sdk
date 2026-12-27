@@ -195,4 +195,35 @@ class AsyncFinalDecodeTest {
         assertEquals(tokens.map { it.text.trim() } + "교정중...", held.view.words.map { it.text })
         assertTrue(held.view.words.all { it.utterance == held.utteranceOrdinal })
     }
+
+    @Test fun flushingTheLiveStreamLeavesTheAudioHandedToTheFinalDecodeUnchanged() {
+        fun decodedAudio(tail: Boolean): List<Short> {
+            var heard = emptyList<Short>()
+            var flushed = 0
+            val live = object : LiveWordStream {
+                override fun begin() = true
+                override fun frame(pcm: ShortArray, offset: Int, count: Int, balanceDb: Float?) = null
+                override fun finish(): OfflineDictationPipeline.Observation.Partial? {
+                    flushed++
+                    return if (tail) OfflineDictationPipeline.Observation.Partial("tail") else null
+                }
+                override val failed = false
+                override fun reset() {}
+            }
+            val utterance = BoundedOfflineUtterance(object : BoundedOfflineUtterance.Detector {
+                override fun speech(frame: ShortArray) = frame[0].toInt() != 0
+                override fun reset() {}
+            }, { audio, count ->
+                heard = audio.take(count)
+                OfflineDictationPipeline.Observation.Discard
+            }, null, liveStream = live)
+            repeat(10) { utterance.acceptPcm16(ShortArray(320) { 100 }, 320) }
+            repeat(32) { utterance.acceptPcm16(ShortArray(320), 320) }
+            assertEquals(1, flushed)
+            return heard
+        }
+        val without = decodedAudio(false)
+        assertTrue(without.isNotEmpty())
+        assertEquals(without, decodedAudio(true))
+    }
 }

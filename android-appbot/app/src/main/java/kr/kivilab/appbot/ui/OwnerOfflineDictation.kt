@@ -165,7 +165,11 @@ internal class OwnerOfflineDictation private constructor() {
                                 ),
                                 // Word-by-word row while the model is present; the Whisper preview above stays the fallback.
                                 liveStream = StreamingLiveWords { DictationStreamEngine.current().takeIf { permitted() } },
-                                deferFinals = true), canary,
+                                deferFinals = true,
+                                onLiveTail = { tail ->
+                                    graph.publishTail(tail)
+                                    run.presentation.advanced(graph.waitingRouteForPresentation(), graph.currentLivePreview())
+                                }), canary,
                             asynchronousCapture = true,
                             asyncFinals = true,
                             onFinalWaiting = run.presentation::hold,
