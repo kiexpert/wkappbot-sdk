@@ -1,5 +1,6 @@
 """One disposable emulator only; ordinary visible permission; numeric result only."""
-import argparse,json,math,os,pathlib,re,struct,subprocess,sys,time,xml.etree.ElementTree as ET
+import argparse,hashlib,json,math,os,pathlib,re,struct,subprocess,sys,time,xml.etree.ElementTree as ET
+from result_schema import PROTOCOL,EMULATOR_VERSION,EMULATOR_BUILD,PINS,RPC_CODES,valid_report,case_pass
 
 PACKAGE="kr.kivilab.appbot.stereo441qa"
 ACTIVITY=PACKAGE+"/kr.kivilab.appbot.ui.Stereo441QaActivity"
@@ -74,69 +75,87 @@ def audio_packets(case,fmt,packet,paced=True):
             r=l if case=="duplicate" else round(8500*math.sin(2*math.pi*rf*i/RATE))
             raw.extend(struct.pack("<hh",l,r))
         yield packet(format=fmt,timestamp=epoch+a*1000000//RATE,audio=bytes(raw))
-def main():
-    p=argparse.ArgumentParser();p.add_argument("--apk",required=True,type=pathlib.Path);p.add_argument("--output",required=True,type=pathlib.Path);p.add_argument("--guide-tools",required=True,type=pathlib.Path);p.add_argument("--discovery",required=True,type=pathlib.Path);a=p.parse_args()
-    s=checked_serial();a.output.mkdir(parents=True,exist_ok=True)
+def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
+def identity(s,sdk):
+    run,attempt,source=(os.environ[k] for k in ("GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT","GITHUB_SHA"))
+    if not re.fullmatch(r"\d+",run) or not re.fullmatch(r"\d+",attempt) or not re.fullmatch(r"[a-f0-9]{40}",source):
+        raise RuntimeError("workflow identity invalid")
+    tool=subprocess.run([str(sdk/"emulator"/"emulator"),"-version"],capture_output=True,text=True,timeout=20,check=True)
+    match=re.search(r"Android emulator version ([0-9.]+) \(build_id (\d+)\)",tool.stdout+tool.stderr)
+    if not match or match.groups()!=(EMULATOR_VERSION,EMULATOR_BUILD):raise RuntimeError("pinned emulator identity mismatch")
+    api=adb(s,"shell","getprop","ro.build.version.sdk").strip()
+    abi=adb(s,"shell","getprop","ro.product.cpu.abi").strip()
+    guest=adb(s,"shell","getprop","ro.build.fingerprint").strip()
+    if api!="34" or abi!="x86_64" or not guest:raise RuntimeError("pinned guest identity mismatch")
+    return {"run_id":run,"run_attempt":attempt,"source_sha":source,"protocol":PROTOCOL,"pins":PINS,
+            "emulator_version":EMULATOR_VERSION,"emulator_build":EMULATOR_BUILD,"api":34,"abi":abi,
+            "proto_sha256":sha(sdk/"emulator"/"lib"/"emulator_controller.proto"),
+            "guest_sha256":hashlib.sha256(guest.encode()).hexdigest()}
+def inject_once(stub,packets,metadata,rpc_error,status_code):
+    # Never retry. Only a recognized grpc enum name is written, never details or metadata.
+    try:stub.injectAudio(packets,metadata=metadata,timeout=15);return "OK"
+    except rpc_error as exc:
+        try:
+            code=exc.code()
+            return code.name if isinstance(code,status_code) and code.name in RPC_CODES and code.name!="OK" else None
+        except Exception:return None
+    except Exception:return None
+def fresh(s):
     existing=subprocess.run(["adb","-s",s,"shell","pm","path",PACKAGE],text=True,capture_output=True,timeout=20)
     if existing.returncode not in (0,1) or existing.stderr.strip() or existing.stdout.strip():raise RuntimeError("fresh QA APK required")
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--apk",required=True,type=pathlib.Path);p.add_argument("--output",required=True,type=pathlib.Path)
+    p.add_argument("--guide-tools",required=True,type=pathlib.Path);p.add_argument("--discovery",required=True,type=pathlib.Path)
+    p.add_argument("--sdk",required=True,type=pathlib.Path);p.add_argument("--case",required=True,choices=("distinct","duplicate"));a=p.parse_args()
+    s=checked_serial();a.output.mkdir(parents=True,exist_ok=True)
+    out=a.output/"result.json";case=a.case
+    result={"research_only":True,"physical_stereo_proven":False,"fixture":case,"identity":identity(s,a.sdk),
+            "apk_sha256":sha(a.apk),"stage":"not_run","rpc_status":None,"rpc_attempts":0,
+            "injection_start_ms":0,"injection_end_ms":0,"cleanup_complete":False,"report":None}
+    def save():out.write_text(json.dumps(result,indent=2))
+    save();fresh(s)
     sys.path.insert(0,str(a.guide_tools))
+    import grpc
     from inject_public_mic import get_client
     from emulator_controller_pb2 import AudioFormat,AudioPacket
-    channel,stub,metadata=get_client(a.discovery,s) # exact authenticated loopback, anonymous denied
-    installed=False;reports=[]
+    channel,stub,metadata=get_client(a.discovery,s)
+    installed=False
     try:
         adb(s,"install",str(a.apk.resolve()),timeout=60);installed=True
-        for case in ("distinct","duplicate"):
-            prepare(s)
-            # A rejected route is a real diagnostic, not a timeout or success.
-            end=time.monotonic()+25;capturing=False
-            while time.monotonic()<end:
-                n=nodes(s)
-                if any(x.get("package")==PACKAGE and x.get("text")=="QA COMPLETE" for x in n):break
-                if any(x.get("package")==PACKAGE and x.get("text")=="QA CAPTURING" for x in n):
-                    capturing=True;break
-                time.sleep(.2)
-            else:raise RuntimeError("QA capture or completion not observed")
-            marker_start=marker_end=0
-            if capturing:
-                fmt=AudioFormat(samplingRate=RATE,channels=AudioFormat.Stereo,
-                    format=AudioFormat.AUD_FMT_S16,mode=AudioFormat.MODE_UNSPECIFIED)
-                marker_start=uptime_ms(s)
-                try:stub.injectAudio(audio_packets(case,fmt,AudioPacket),metadata=metadata,timeout=15)
-                except Exception:raise RuntimeError("Authenticated virtual stereo injection failed") from None
-                marker_end=uptime_ms(s)
-                wait(s,"QA COMPLETE",{PACKAGE},25)
-            report=json.loads(adb(s,"exec-out","run-as",PACKAGE,"cat","files/report.json"))
-            # Explicitly project only known numeric/categorical fields.
-            keys={"requested_rate","requested_channels","source","production","physical_stereo",
-                "raw_pcm_retained","completed","released","record_rate","client_rate","device_rate",
-                "record_channels","client_channels","device_channels","device_pcm16","mic_count","mapping",
-                "virtual_direct_contract","reason","positive_reads","zero_reads","invalid_reads",
-                "actual_input_pairs","output_pairs","digital_evidence","fixture_windows",
-                "fixture_distinct_received","fixture_duplicate_received","fixture_distinct_first_ms",
-                "fixture_distinct_second_ms","fixture_duplicate_first_ms","fixture_duplicate_second_ms",
-                "fixture_distinct_first_start_ms","fixture_distinct_second_start_ms",
-                "fixture_duplicate_first_start_ms","fixture_duplicate_second_start_ms",
-                "fixture_phase0_distinct_windows",
-                "fixture_phase1_distinct_windows","fixture_phase0_duplicate_windows","fixture_phase1_duplicate_windows"}
-            if not set(report)<=keys:raise RuntimeError("unexpected report fields")
-            assert report["physical_stereo"] is False and report["raw_pcm_retained"] is False and report["released"] is True
-            reports.append({"fixture":case,"report":report,"injection_start_ms":marker_start,"injection_end_ms":marker_end})
-            (a.output/"result.json").write_text(json.dumps({"research_only":True,"cases":reports},indent=2))
-            assert capturing and report["completed"] is True and report["actual_input_pairs"]>0 and report["invalid_reads"]==0
-            assert report["output_pairs"]==(report["actual_input_pairs"]*160+440)//441
-            adb(s,"shell","am","force-stop",PACKAGE)
-        discrimination = discrimination_pass(reports)
-        (a.output/"result.json").write_text(json.dumps({"research_only":True,"cases":reports,
-            "numeric_observation_complete":True,"digital_discrimination_pass":discrimination,
-            "physical_stereo_proven":False},indent=2))
-        if not discrimination:raise RuntimeError("Digital independent/duplicate test not satisfied; numeric evidence preserved")
-        print("Actual 44.1k disposable digital discrimination complete; physical stereo is not proven")
+        prepare(s);result["stage"]="capture_readiness";save()
+        end=time.monotonic()+25;capturing=False
+        while time.monotonic()<end:
+            n=nodes(s)
+            if any(x.get("package")==PACKAGE and x.get("text")=="QA COMPLETE" for x in n):break
+            if any(x.get("package")==PACKAGE and x.get("text")=="QA CAPTURING" for x in n):
+                capturing=True;break
+            time.sleep(.2)
+        else:raise RuntimeError("QA capture or completion not observed")
+        if capturing:
+            fmt=AudioFormat(samplingRate=RATE,channels=AudioFormat.Stereo,
+                format=AudioFormat.AUD_FMT_S16,mode=AudioFormat.MODE_UNSPECIFIED)
+            result["injection_start_ms"]=uptime_ms(s);result["rpc_attempts"]=1;result["stage"]="injecting";save()
+            result["rpc_status"]=inject_once(stub,audio_packets(case,fmt,AudioPacket),metadata,grpc.RpcError,grpc.StatusCode)
+            result["stage"]="injection_returned" if result["rpc_status"]=="OK" else "injection_failed"
+            save();result["injection_end_ms"]=uptime_ms(s);save()
+            wait(s,"QA COMPLETE",{PACKAGE},25)
+        report=json.loads(adb(s,"exec-out","run-as",PACKAGE,"cat","files/report.json"))
+        if not valid_report(report):raise RuntimeError("invalid numeric report")
+        result["report"]=report
+        if not capturing:result["stage"]="route_rejected"
+        elif result["rpc_status"]=="OK":result["stage"]="observed"
+        save()
     finally:
-        channel.close()
-        if installed:
-            adb(s,"shell","am","force-stop",PACKAGE)
-            adb(s,"uninstall",PACKAGE,timeout=30)
+        try:channel.close()
+        finally:
+            if installed:
+                adb(s,"shell","am","force-stop",PACKAGE)
+                adb(s,"uninstall",PACKAGE,timeout=30)
+                fresh(s)
+                result["cleanup_complete"]=True;save()
+    if not case_pass(result):raise RuntimeError("Disposable digital fixture not satisfied; numeric evidence preserved")
+    print("Actual disposable digital fixture completed; physical stereo not proven")
 def overlap_receipt(case):
     report=case["report"];kind=case["fixture"]
     start,end=case["injection_start_ms"],case["injection_end_ms"]
@@ -184,7 +203,31 @@ def self_test():
         except RuntimeError:pass
         else:raise AssertionError("physical serial not rejected")
     finally:command=original
-    print("PASS distinct/duplicate packet semantics, physical serial rejection; no device")
+    from types import SimpleNamespace
+    original_run=subprocess.run
+    try:
+        subprocess.run=lambda *args,**kwargs:SimpleNamespace(returncode=0,stdout="package:/fixture.apk",stderr="")
+        try:fresh("emulator-5554")
+        except RuntimeError:pass
+        else:raise AssertionError("existing QA package accepted")
+        subprocess.run=lambda *args,**kwargs:SimpleNamespace(returncode=1,stdout="",stderr="")
+        fresh("emulator-5554")
+    finally:subprocess.run=original_run
+    from enum import Enum
+    class Code(Enum):FAILED_PRECONDITION=9;OK=0
+    class Err(Exception):
+        def code(self):return Code.FAILED_PRECONDITION
+        def details(self):raise AssertionError("must not read details")
+    class Stub:
+        def __init__(self,fail):self.calls=0;self.fail=fail
+        def injectAudio(self,*args,**kwargs):
+            self.calls+=1
+            if self.fail:raise Err("private text not returned")
+    for fail in (True,False):
+        stub=Stub(fail)
+        assert inject_once(stub,iter(()),(),Err,Code)==("FAILED_PRECONDITION" if fail else "OK")
+        assert stub.calls==1
+    print("PASS distinct/duplicate packet semantics, one RPC and enum-only failure, physical serial rejection; no device")
 if __name__=="__main__":
     if len(sys.argv)==1:self_test()
     else:main()

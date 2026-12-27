@@ -29,6 +29,8 @@ jobs:
           python3 "$d/run.py"
           python3 "$d/stage-contract.py"
           python3 "$d/prepare-client.py"
+          python3 "$d/result_schema.py"
+          python3 "$d/aggregate.py"
           bash "$d/run-avd.sh"
           python3 "$d/stage-contract.py" --repo . --dest "$d/app/build/exact-contract"
           gradle -p "$d" :app:assembleDebug :app:testDebugUnitTest --no-daemon
@@ -36,6 +38,10 @@ jobs:
     if: github.repository == 'kiexpert/wkappbot-sdk' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [distinct, duplicate]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -73,15 +79,47 @@ jobs:
           api-level: 34
           target: google_apis
           arch: x86_64
+          emulator-build: '16970787'
+          avd-name: stereo441-${{ matrix.fixture }}
+          force-avd-creation: true
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -grpc 8554 -grpc-use-token
           # Pinned runner splits lines and executes each through sh -c.
-          script: bash experiments/stereo-44100-device-qa/run-avd.sh --actual
+          script: bash experiments/stereo-44100-device-qa/run-avd.sh --actual ${{ matrix.fixture }}
       - name: Upload only numeric report, never APK/audio/XML
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: stereo-44100-numeric
+          name: stereo-44100-numeric-${{ matrix.fixture }}
           path: ${{ runner.temp }}/qa441-evidence/result.json
+          if-no-files-found: warn
+          retention-days: 14
+  aggregate:
+    if: always() && github.repository == 'kiexpert/wkappbot-sdk' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [source-build, actual-avd]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: stereo-44100-numeric-*
+          path: ${{ runner.temp }}/qa441-cases
+          merge-multiple: false
+      - name: Require both independent same-run digital cases
+        if: always()
+        env:
+          SOURCE_BUILD_RESULT: ${{ needs.source-build.result }}
+          ARM_JOBS_RESULT: ${{ needs.actual-avd.result }}
+        run: |
+          python3 experiments/stereo-44100-device-qa/aggregate.py --input "$RUNNER_TEMP/qa441-cases" --output "$RUNNER_TEMP/qa441-summary/result.json"
+      - name: Upload numeric aggregate only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stereo-44100-summary
+          path: ${{ runner.temp }}/qa441-summary/result.json
           if-no-files-found: warn
           retention-days: 14

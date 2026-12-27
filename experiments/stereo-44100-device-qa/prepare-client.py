@@ -60,8 +60,13 @@ def workflow_order(text,entry):
     assert "emulator_controller.proto" not in pre and "prepare-client.py" not in pre
     assert 'sudo "$fw" -I INPUT' in pre and 'sudo "$fw" -C INPUT' in pre
     commands=[x.strip() for x in post.splitlines() if x.strip().startswith("script:")]
-    assert commands==["script: bash experiments/stereo-44100-device-qa/run-avd.sh --actual"]
-    assert entry.index('[[ $# -eq 1 && "$1" == --actual ]]')<entry.index("adb devices")
+    assert commands==["script: bash experiments/stereo-44100-device-qa/run-avd.sh --actual ${{ matrix.fixture }}"]
+    assert "fixture: [distinct, duplicate]" in text and "fail-fast: false" in text
+    aggregate=text[text.index("  aggregate:",end):]
+    assert "needs: [source-build, actual-avd]" in aggregate and "pattern: stereo-44100-numeric-*" in aggregate
+    assert "run-id:" not in aggregate and "repository:" not in aggregate
+    assert "emulator-build: '16970787'" in post and "force-avd-creation: true" in post and '--case "$case_kind"' in entry
+    assert entry.index('[[ $# -eq 2 && "$1" == --actual')<entry.index("adb devices")
     assert entry.index("ro.kernel.qemu")<entry.index('sudo "$fw" -C INPUT')<entry.index("prepare-client.py")<entry.index("find_discovery.py")<entry.index("run.py")
 
 def self_test():
@@ -101,11 +106,15 @@ def self_test():
     try:workflow_order(bad,entry)
     except AssertionError:pass
     else:raise AssertionError("preboot SDK regression accepted")
-    bad=text.replace("script: bash experiments/stereo-44100-device-qa/run-avd.sh --actual","script: |\n            set -euo pipefail")
+    bad=text.replace("script: bash experiments/stereo-44100-device-qa/run-avd.sh --actual ${{ matrix.fixture }}","script: |\n            set -euo pipefail")
     try:workflow_order(bad,entry)
     except AssertionError:pass
     else:raise AssertionError("multiline sh runner regression accepted")
-    print("PASS SDK-proto preparation follows boot/QEMU proof; missing/empty/physical rejected; single Bash runner order; no device")
+    bad=text.replace("fixture: [distinct, duplicate]","fixture: [distinct]")
+    try:workflow_order(bad,entry)
+    except AssertionError:pass
+    else:raise AssertionError("missing matrix arm accepted")
+    print("PASS SDK-proto preparation follows boot/QEMU proof; missing/empty/physical rejected; single Bash runner and fresh matrix order; no device")
 
 if __name__=="__main__":
     if len(sys.argv)==1:self_test()
