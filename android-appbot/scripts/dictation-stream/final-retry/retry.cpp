@@ -57,7 +57,7 @@ int main(int argc, char **argv) {
     std::vector<std::pair<std::string, V>> set = {{"clip0", c[0]}, {"clip1", c[1]}, {"clip2", c[2]}, {"clip3", c[3]}, {"long", all},
         {"long-quiet30", gain(all, -30)}, {"long-noise10", noisy(all, 10)}, {"long-noise0", noisy(all, 0)}, {"long-noise-5", noisy(all, -5)},
         {"long-music", plus(all, music(16000 * 8))}, {"music-only", music(160000)}, {"noise-only", noisy(V(96000, 0.02f), 0)}};
-    const Mode modes[] = {{"now", .2f, 5}, {"one-sample", .2f, 1}, {"two-passes", 1.f, 1}, {"no-retry", 0, 1}};
+    const Mode modes[] = {{"five", .2f, 5}, {"in-app", .2f, 1}, {"two-passes", 1.f, 1}, {"no-retry", 0, 1}};
     std::string said[4], whole;  // the clean clips as decoded today are the reference
     int part = atoi(argv[3]), parts = atoi(argv[4]);
     for (size_t k = 0; k < set.size(); ++k) if (k < 4 || (int)k % parts == part) for (auto &m : modes) {
