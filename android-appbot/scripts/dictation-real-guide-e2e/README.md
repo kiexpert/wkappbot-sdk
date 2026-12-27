@@ -93,3 +93,15 @@ early acoustic observations fail the applicable quality proof, rather than
 claiming the fallback is real streaming. No claim of measured device latency,
 actual speaker separation, or signed emulator success follows from these host
 tests.
+
+### Optional streaming model on exact r1546
+The prior actual signed r1546 run52062448536 displayed the model-download button throughout,
+so its no-lane outcome did not establish a failure of the optional streaming engine.
+Manual direct-main dispatch can separately request streaming_model=true only after exact
+signed artifact validation. In the fresh disposable AVD, ordinary own Guide button is
+tapped at most once before Start; bounded UI progress waits for two fresh file-ready labels.
+This is not engine-loaded proof: only actual lane words in the synthetic speech test establish it.
+No owner-phone download, arbitrary file copy, permission bypass, or model default change.
+Default baseline still requires genuine speech/ordinal progression/preview and archive as
+before, but marks the optional lane test NOT_RUN. Requested model readiness failure records
+NOT_OBSERVABLE and does not begin a mislabeled speech test.

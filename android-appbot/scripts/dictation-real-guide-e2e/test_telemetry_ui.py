@@ -64,14 +64,14 @@ class TestTokenScene(unittest.TestCase):
    node(a,checked="true",checkable="true")
    b=E.Element("node",{"package":PACKAGE,"resource-id":"home_mcp_switch","enabled":"true"})
    node(b,checked="false" if restored else "true",checkable="true")
-   u.find=MagicMock(side_effect=[a,b])
+   u.find=MagicMock(return_value=a);u.snapshot=MagicMock(return_value=[b])
    def safe_return():u.safe=True
    u.close_advanced=MagicMock(side_effect=safe_return)
    with patch("telemetry_ui.time.sleep"):
     if restored:u.cleanup()
     else:
      with self.assertRaisesRegex(Blocked,"ordinary_token_cleanup_unconfirmed"):u.cleanup()
-   self.assertEqual(u.find.call_count,2);u.tap.assert_called_once_with(u.serial,a)
+   self.assertEqual(u.find.call_count,1);u.tap.assert_called_once_with(u.serial,a)
    self.assertEqual(u.mcp_changed,not restored);self.assertEqual(u.safe,restored)
    if restored:u.marker.unlink.assert_called_once_with(missing_ok=True)
    else:u.marker.unlink.assert_not_called()
@@ -127,8 +127,8 @@ class TestTokenScene(unittest.TestCase):
   u.created=False;u.port=None;u.client=None;u.revoke_tapped=False;u.revocation_verified=False
   u.safe=True
   off=E.Element("node",{"package":PACKAGE,"checkable":"true","checked":"false"})
-  on=E.Element("node",{"package":PACKAGE,"checkable":"true","checked":"true"})
-  u.find=MagicMock(side_effect=[off,on,on]);u.tap=MagicMock(side_effect=[TimeoutError("post-dispatch"),None])
+  on=E.Element("node",{"package":PACKAGE,"resource-id":"home_mcp_switch","checkable":"true","checked":"true"})
+  u.find=MagicMock(side_effect=[off,on]);u.snapshot=MagicMock(return_value=[on]);u.tap=MagicMock(side_effect=[TimeoutError("post-dispatch"),None])
   with patch("telemetry_ui.time.sleep"):
    with self.assertRaisesRegex(Blocked,"ordinary_token_setup_failed"):u.provision()
    self.assertTrue(u.mcp_changed);u.marker.unlink.assert_not_called()
@@ -162,4 +162,16 @@ class TestTokenScene(unittest.TestCase):
   u.tap=MagicMock();u.find=MagicMock(return_value=stop)
   with patch("telemetry_ui.time.sleep"):u.stop_capture()
   u.tap.assert_called_once_with(u.serial,stop)
+ def test_mcp_wait_requires_two_fresh_reads_without_repeated_tap(self):
+  u=DisposableUI.__new__(DisposableUI);u.serial="emulator-5554";u.tap=MagicMock()
+  def control(v):
+   e=E.Element("node",{"package":PACKAGE,"resource-id":"home_mcp_switch","checkable":"true","checked":v})
+   return [e]
+  u.snapshot=MagicMock(side_effect=[control("false"),control("true"),control("false"),control("true"),control("true")])
+  with patch("telemetry_ui.time.sleep"):u.wait_mcp_switch(True,5)
+  self.assertEqual(u.snapshot.call_count,5);u.tap.assert_not_called()
+  u.snapshot=MagicMock(return_value=control("false"))
+  with patch("telemetry_ui.time.sleep"):
+   with self.assertRaisesRegex(Blocked,"ordinary_mcp_start_unverified"):u.wait_mcp_switch(True,3)
+  u.tap.assert_not_called()
 if __name__=="__main__":unittest.main()

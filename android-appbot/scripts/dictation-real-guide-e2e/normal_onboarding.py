@@ -1,6 +1,6 @@
 """Fresh disposable AVD only; ordinary AppBot consent and OS notification/mic UI."""
-import argparse,pathlib,re,subprocess,time,xml.etree.ElementTree as ET
-from renderer_profile import from_evidence,LEGACY
+import argparse,hashlib,json,os,pathlib,re,subprocess,time,xml.etree.ElementTree as ET
+from renderer_profile import from_evidence,LEGACY,R1546,card_nodes
 from guide_e2e import check_emulator,adb,PACKAGE,tap,scroll,save,fresh_ui,active,returned_guide
 
 def ui(s):
@@ -17,6 +17,76 @@ def grant(s,name):
  data=adb(s,"shell","dumpsys","package",PACKAGE)
  return bool(re.search(r"android\.permission\."+name+r": granted=true(?:[,\s]|$)",data))
 
+STREAM_BUTTON="실시간 단어 모델 받기 (약 133MB)"
+STREAM_READY="실시간 단어 모델 준비됨"
+def stream_model_control(nodes):
+ # Exact visible ordinary Guide card only, no unrelated or foreign UI.
+ card=card_nodes(nodes)
+ if not card:return "unavailable",None
+ matches=[x for x in card if x.get("text") in (STREAM_BUTTON,STREAM_READY)
+          or re.fullmatch(r"실시간 단어 모델 받는 중 (?:100|[0-9]{1,2})%",x.get("text",""))]
+ if len(matches)!=1:return "unavailable",None
+ leaf=matches[0];label=leaf.get("text")
+ if any("모델을 받지 못했어요." in x.get("text","") for x in card):return "failed",None
+ if label==STREAM_READY:return "files_ready",None
+ if label!=STREAM_BUTTON:return "downloading",None
+ parents=[x for x in card if x.get("enabled")=="true" and x.get("clickable")=="true"
+          and any(y is leaf for y in x.iter("node"))]
+ if not parents:return "unavailable",None
+ smallest=min(len(list(x.iter("node"))) for x in parents)
+ buttons=[x for x in parents if len(list(x.iter("node")))==smallest]
+ return ("download",buttons[0]) if len(buttons)==1 else ("unavailable",None)
+def prepare_stream_model(s,evidence,profile,timeout=720):
+ # Explicit fixture-only opt-in. Exact signed proof + installed bytes rechecked
+ # before any ordinary public model download tap, with no credential UI active.
+ from telemetry_dispatch import authorized_profile
+ proof=json.loads((evidence.parent/"signed-candidate-provenance.json").read_text())
+ if profile!=R1546 or authorized_profile(proof)!=R1546:raise RuntimeError("Streaming model requires exact r1546 proof")
+ path=adb(s,"shell","pm","path",PACKAGE).strip()
+ if not path.startswith("package:") or "\n" in path:raise RuntimeError("Require single signed release APK")
+ data=adb(s,"exec-out","cat",path[len("package:"):],binary=True,timeout=120)
+ if hashlib.sha256(data).hexdigest()!=proof["apk_sha256"]:raise RuntimeError("Installed signed APK mismatch")
+ del data
+ outcome=evidence.parent/"stream-model-readiness.json"
+ def record(result,stage):
+  outcome.write_text(json.dumps({"requested":True,"result":result,"stage":stage,
+    "native_loaded":"NOT_OBSERVABLE: requires actual lane word evidence"},indent=2))
+ record("NOT_OBSERVABLE","locating")
+ deadline=time.monotonic()+timeout;clicked=False;seen=0;scrolls=0;pending_button=0;download_seen=False
+ while time.monotonic()<deadline:
+  nodes,raw=ui(s)
+  if not nodes or any(not own(x) or "fixture_" in tag(x) for x in nodes):
+   record("NOT_OBSERVABLE","ordinary_guide_not_unobscured");raise RuntimeError("Optional model requires unobscured own Guide")
+  # A fresh optional-model run must precede capture; reject even an active
+  # Guide whose route, queue or credentials are not sufficient for readiness.
+  card=card_nodes(nodes)
+  if active(nodes,profile) or any(tag(x)=="dictation_stop_capture" or (tag(x)=="dictation_guide_current_state" and x.get("text","").startswith("마이크 활성")) for x in card):
+   record("NOT_OBSERVABLE","capture_already_active");raise RuntimeError("Optional model preparation requires capture to be off")
+  state,button=stream_model_control(nodes)
+  if state=="failed":
+   record("NOT_OBSERVABLE","download_failed");raise RuntimeError("Optional streaming model did not become ready")
+  if state=="files_ready":
+   seen+=1
+   if seen>=2:
+    save(evidence,"stream-model-ready",raw,s)
+    record("READY_FILES_ONLY","files_ready");return
+  else:seen=0
+  if state=="download":
+   if clicked:
+    pending_button+=1
+    if download_seen or pending_button>8:
+     record("NOT_OBSERVABLE","download_returned_unready");raise RuntimeError("Optional model download did not start or complete")
+   else:
+    save(evidence,"stream-model-before",raw,s);clicked=True
+    record("NOT_OBSERVABLE","download_requested");tap(s,button)
+  elif state=="downloading":
+   clicked=True;download_seen=True;record("NOT_OBSERVABLE","downloading")
+  elif state=="unavailable":
+   if clicked or scrolls>=16:
+    record("NOT_OBSERVABLE","ordinary_model_control_unavailable");raise RuntimeError("Optional model readiness is unobservable")
+   scroll(s,scrolls<8);scrolls+=1
+  time.sleep(1)
+ record("NOT_OBSERVABLE","deadline");raise RuntimeError("Optional model readiness deadline")
 def main(telemetry=None):
  p=argparse.ArgumentParser();p.add_argument("--serial",required=True);p.add_argument("--evidence",type=pathlib.Path,required=True);a=p.parse_args();s=a.serial;check_emulator(s)
  profile=from_evidence(a.evidence.parent)
@@ -25,11 +95,14 @@ def main(telemetry=None):
  deadline=time.monotonic()+180
  pressed_start=False;notification_clicked=False;notification_confirmed=False;notification_clicked_at=0
  notification_scrolls=0;start_scrolls=0;telemetry_prepared=False
+ stream_requested=os.environ.get("WK_GUIDE_STREAM_MODEL","0")
+ if stream_requested not in ("0","1"):raise RuntimeError("Invalid model opt-in")
+ stream_prepared=stream_requested=="0"
  while time.monotonic()<deadline:
   try:n,raw=ui(s)
   except (subprocess.SubprocessError,ET.ParseError,AssertionError):time.sleep(1);continue
   owntext=" ".join(x.get("text","") for x in n if own(x))
-  if all(own(x) and "fixture_" not in x.get("resource-id","") for x in n) and active(n,profile) and returned_guide(n,profile):
+  if stream_prepared and all(own(x) and "fixture_" not in x.get("resource-id","") for x in n) and active(n,profile) and returned_guide(n,profile):
    if not (grant(s,"POST_NOTIFICATIONS") and grant(s,"RECORD_AUDIO")):raise RuntimeError("Active state without required OS grants")
    save(a.evidence,"04-actual-active",raw,s);print("Actual normal capture active",flush=True);return
   if any(permission_controller(x) for x in n):
@@ -76,6 +149,10 @@ def main(telemetry=None):
    notification_confirmed=True
    save(a.evidence,"02-notification-os-granted",raw,s)
    print("Read-only OS POST_NOTIFICATIONS grant confirmed",flush=True)
+  if not stream_prepared:
+   prepare_stream_model(s,a.evidence,profile)
+   stream_prepared=True;deadline=time.monotonic()+180
+   continue # fresh ordinary Guide after public model preparation
   if telemetry is not None and not telemetry_prepared:
    telemetry.prepare();telemetry_prepared=True
    continue # UI may have changed during legitimate named-token setup
