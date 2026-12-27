@@ -14,6 +14,49 @@ class SingleRouteLivePresentationTest {
         assertEquals(listOf(LiveWordLane.CENTER), p.held().single().second.view.words.map { it.lane })
     }
 
+    private fun spoken(p: SingleRouteLivePresentation<String>, frames: Int = 10) =
+        p.progress("route", DictationLiveProgress.collecting(frames, "", emptyList(), null))
+    private fun late(vararg t: String) = OfflineDictationPipeline.Observation.Partial(t.joinToString(" "), t.map { LiveWord(it, false) })
+    private fun SingleRouteLivePresentation<String>.texts() = held().map { (_, r) -> r.view.stable + r.view.tentative }
+
+    @Test fun lateWordsGiveAWordlessSentenceItsRowButNeverTheNextOne() {
+        val p = SingleRouteLivePresentation<String>()
+        spoken(p)
+        val tell = p.lateWords()
+        p.progress("route", null)
+        p.hold("k", "route", null)
+        assertTrue(p.held().isEmpty())
+        spoken(p)
+        tell(late("늦은", "말"))
+        assertEquals(listOf("늦은 말"), p.texts())
+        assertEquals(1L, p.held().single().second.utteranceOrdinal)
+        assertNull("the next utterance stays empty", p.current()?.view)
+    }
+
+    @Test fun lateWordsThatComeBeforeTheHoldAreKeptForIt() {
+        val p = SingleRouteLivePresentation<String>()
+        spoken(p)
+        val tell = p.lateWords()
+        tell(late("늦은", "말"))
+        p.progress("route", null)
+        p.hold("k", "route", null)
+        assertEquals(listOf("늦은 말"), p.texts())
+    }
+
+    @Test fun lateWordsNeverReplaceAFinalTextAndDoNothingAfterItsRelease() {
+        val p = SingleRouteLivePresentation<String>()
+        spoken(p)
+        val tell = p.lateWords()
+        p.progress("route", null)
+        p.hold("k", "route", LocalCaptionPreview.View("", "늦은", listOf(LiveWord("늦은", false))))
+        p.finalized("k", "늦은 말입니다")
+        tell(late("늦은", "말"))
+        assertEquals(listOf("늦은 말입니다"), p.texts())
+        p.release("k")
+        tell(late("늦은", "말"))
+        assertTrue(p.held().isEmpty())
+    }
+
     @Test fun anUtteranceWithoutAReadyStreamIsCounted() {
         val stats = DictationLiveStats().also { it.start() }
         val absent = object : LiveWordStream {

@@ -24,6 +24,7 @@ internal class LiveWindowAsr(
     private var cut = 0
     private var shown = emptyList<StreamingAsr.Token>()
     private var running = false
+    private var reading = -1L // the utterance of the read that runs now
     private var read = 0
     private var nextAt = 0L
     private var failure: RuntimeException? = null
@@ -47,8 +48,15 @@ internal class LiveWindowAsr(
         shown
     }
 
-    /** One last read of the whole utterance, for at most [FINISH_MS]; the newest words are returned either way. */
-    override fun finish(): List<StreamingAsr.Token> = synchronized(lock) {
+    /** A read still running when its utterance ended: the caller moved on, so its words go to [tell]. */
+    private class Late(val utterance: Long, val cut: Int, val fixed: List<StreamingAsr.Token>, val tell: (List<StreamingAsr.Token>) -> Unit)
+    private var late: Late? = null
+
+    override fun finish(): List<StreamingAsr.Token> = finish {}
+
+    /** One last read of the whole utterance, for at most [FINISH_MS]; the newest words are returned either way. A read of
+     * this utterance that takes longer hands its words to [late] on [worker], so a slow phone does not lose them. */
+    override fun finish(late: (List<StreamingAsr.Token>) -> Unit): List<StreamingAsr.Token> = synchronized(lock) {
         rethrow()
         val until = nowMs() + FINISH_MS
         while (read < count) {
@@ -58,6 +66,7 @@ internal class LiveWindowAsr(
             lock.wait(left)
             rethrow()
         }
+        if (running && reading == utterance) this.late = Late(utterance, cut, fixed, late)
         shown
     }
 
@@ -78,6 +87,7 @@ internal class LiveWindowAsr(
         val clip = pcm.copyOf(count)
         val mine = utterance
         running = true
+        reading = mine
         try {
             worker.execute { read(clip, mine) }
         } catch (e: RuntimeException) {
@@ -93,8 +103,10 @@ internal class LiveWindowAsr(
         var failed: RuntimeException? = null
         try { tokens = decode(clip, clip.size) } catch (e: RuntimeException) { failed = e }
         clip.fill(0)
-        synchronized(lock) {
+        val tail = synchronized(lock) {
             running = false
+            val asked = late?.takeIf { it.utterance == mine }
+            if (asked != null) late = null
             if (mine == utterance) {
                 val took = nowMs() - began
                 nextAt = began + max(MIN_GAP_MS, took + minOf(took, MAX_REST_MS))
@@ -102,17 +114,23 @@ internal class LiveWindowAsr(
                 if (tokens != null) accept(tokens, clip.size)
             }
             lock.notifyAll()
+            asked
         }
+        // Outside the lock: the receiver has a lock of its own.
+        if (tail != null && !tokens.isNullOrEmpty()) try {
+            tail.tell(tail.fixed + placed(tokens, tail.cut, tail.fixed))
+        } catch (_: RuntimeException) {} // display only
+    }
+
+    /** Clip times moved to utterance times. The first token of a clip has no word mark, yet after a cut it does open a new word. */
+    private fun placed(tokens: List<StreamingAsr.Token>, cut: Int, fixed: List<StreamingAsr.Token>) = tokens.mapIndexed { i, t ->
+        StreamingAsr.Token(cut / RATE.toFloat() + t.startSeconds, if (i == 0 && fixed.isNotEmpty() && !opens(t)) " " + t.text else t.text)
     }
 
     private fun accept(tokens: List<StreamingAsr.Token>, samples: Int) {
         read = samples
         if (tokens.isEmpty()) return // a blank answer never takes shown words away
-        val base = cut / RATE.toFloat()
-        // The first token of a clip has no word mark, yet after a cut it does open a new word.
-        val here = tokens.mapIndexed { i, t ->
-            StreamingAsr.Token(base + t.startSeconds, if (i == 0 && fixed.isNotEmpty() && !opens(t)) " " + t.text else t.text)
-        }
+        val here = placed(tokens, cut, fixed)
         shown = fixed + here
         if (samples < WINDOW) return
         // Keep the reads short: words older than the last KEPT samples are fixed and their sound is dropped.

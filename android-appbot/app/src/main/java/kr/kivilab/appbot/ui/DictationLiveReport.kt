@@ -107,6 +107,8 @@ internal class CountedLiveWordStream(private val inner: LiveWordStream, private 
     }
     // The interface defaults to null: without this the tail flush would never run.
     override fun finish() = counted { inner.finish() }
+    override fun finish(late: (OfflineDictationPipeline.Observation.Partial) -> Unit) =
+        counted { inner.finish { stats.streamWords(); late(it) } }
     private fun counted(read: () -> OfflineDictationPipeline.Observation.Partial?): OfflineDictationPipeline.Observation.Partial? {
         val failedBefore = inner.failed
         return read().also {

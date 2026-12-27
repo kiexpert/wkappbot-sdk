@@ -16,6 +16,8 @@ internal interface StreamingAsr {
     fun feed(pcm: ShortArray, offset: Int, count: Int): List<Token>
     /** End of the utterance: every token once the model's look-ahead is flushed. No [feed] again before [reset]. */
     fun finish(): List<Token> = emptyList()
+    /** The same; words that are ready only after this returned go to [late], once, on another thread. */
+    fun finish(late: (List<Token>) -> Unit): List<Token> = finish()
     fun reset()
 }
 
@@ -30,6 +32,8 @@ internal interface LiveWordStream {
     fun frame(pcm: ShortArray, offset: Int, count: Int, balanceDb: Float?): OfflineDictationPipeline.Observation.Partial?
     /** The utterance ended: the words that only now became readable. Null = nothing changed. */
     fun finish(): OfflineDictationPipeline.Observation.Partial? = null
+    /** The same; all words of the utterance go to [late], once and on another thread, when the last read outlasts this call. */
+    fun finish(late: (OfflineDictationPipeline.Observation.Partial) -> Unit): OfflineDictationPipeline.Observation.Partial? = finish()
     /** True after a failure in this utterance: the caller falls back to its own preview. */
     val failed: Boolean
     /** Input level and lift of the utterance, for the status report only; null when this stream has none. */
@@ -140,15 +144,26 @@ internal class StreamingLiveWords(private val engine: () -> StreamingAsr?) : Liv
         return guarded { show(asr.feed(lifted, 0, count)) }
     }
 
-    override fun finish(): OfflineDictationPipeline.Observation.Partial? {
+    override fun finish(): OfflineDictationPipeline.Observation.Partial? = finish {}
+
+    override fun finish(late: (OfflineDictationPipeline.Observation.Partial) -> Unit): OfflineDictationPipeline.Observation.Partial? {
         val asr = active ?: return null
-        return guarded { show(asr.finish()) }
+        val heard = balances.toList() // the next utterance clears [balances] before late words come
+        return guarded {
+            show(asr.finish { tokens ->
+                LiveWordDeltaReducer().update(tokens, heard.size) { from, to -> heard.subList(from, to).filterNotNull() }
+                    ?.let { words -> late(partial(words)) }
+            })
+        }
     }
+
+    private fun partial(words: List<LiveWord>) =
+        OfflineDictationPipeline.Observation.Partial(words.joinToString(" ") { it.text }, words)
 
     private fun show(tokens: List<StreamingAsr.Token>): OfflineDictationPipeline.Observation.Partial? {
         val words = reducer.update(tokens, balances.size) { from, to -> balances.subList(from, to).filterNotNull() }
             ?: return null
-        return OfflineDictationPipeline.Observation.Partial(words.joinToString(" ") { it.text }, words)
+        return partial(words)
     }
 
     private fun guarded(read: () -> OfflineDictationPipeline.Observation.Partial?) = try {

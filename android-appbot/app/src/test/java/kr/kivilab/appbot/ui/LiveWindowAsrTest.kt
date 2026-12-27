@@ -136,6 +136,25 @@ class LiveWindowAsrTest {
         } finally { pool.shutdownNow() }
     }
 
+    @Test fun aReadSlowerThanTheEndHandsItsWordsOverOnceAndNeverToTheNextUtterance() {
+        val pool = Executors.newSingleThreadExecutor()
+        val gate = CountDownLatch(1)
+        val told = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val done = CountDownLatch(1)
+        try {
+            val real = LiveWindowAsr({ _, _ -> gate.await(10, TimeUnit.SECONDS); tok(0f to "늦은", 0.4f to " 말") }, pool)
+            for (i in 0 until 40) real.feed(ShortArray(FRAME) { if (i < 5) 10 else 1000 }, 0, FRAME)
+            assertTrue(real.finish { told.add(it.text()); done.countDown() }.isEmpty())
+            real.reset()
+            gate.countDown()
+            assertTrue(done.await(5, TimeUnit.SECONDS))
+            assertTrue(real.feed(ShortArray(FRAME) { 10 }, 0, FRAME).isEmpty())
+            for (i in 0 until 40) real.feed(ShortArray(FRAME) { if (i < 5) 10 else 1000 }, 0, FRAME)
+            real.finish()
+            assertEquals(listOf("늦은 말"), told.toList())
+        } finally { gate.countDown(); pool.shutdownNow() }
+    }
+
     @Test fun theEndNeverWaitsLongForASlowModel() {
         val pool = Executors.newSingleThreadExecutor()
         val gate = CountDownLatch(1)

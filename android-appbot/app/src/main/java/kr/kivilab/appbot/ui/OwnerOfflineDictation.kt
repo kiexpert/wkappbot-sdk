@@ -187,7 +187,8 @@ internal class OwnerOfflineDictation private constructor() {
                                     val utterance = run.presentation.current()?.ordinal
                                     if (utterance != null && permitted() && SpeakerEmbeddingEngine.ready) run.speakers.voice(utterance, pcm, ended)
                                     else pcm.fill(0)
-                                }), canary,
+                                },
+                                lateWords = run.presentation::lateWords), canary,
                             asynchronousCapture = true,
                             asyncFinals = true,
                             onFinalWaiting = run.presentation::hold,

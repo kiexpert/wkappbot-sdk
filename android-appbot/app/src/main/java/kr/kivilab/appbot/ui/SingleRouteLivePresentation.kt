@@ -23,6 +23,10 @@ internal class SingleRouteLivePresentation<R : Any> {
     private val waiting = LinkedHashMap<Any, Pair<R, DictationLiveRows.Row>>()
     private var waitingRows = emptyList<Pair<R, DictationLiveRows.Row>>()
     private val ordinals = HashMap<Any, Long>()
+    /** Route of every sentence that awaits its decode; a key leaves when its final text came, so late live words never replace it. */
+    private val open = HashMap<Any, R>()
+    /** Late words that came before [hold] of their utterance. */
+    private var early: Pair<Long, LocalCaptionPreview.View>? = null
 
     /** The sentence awaits its decode: keep it as its own row, in spoken order, with its last live words.
      * A sentence that ended without any live word has nothing to show, so it gets no row. */
@@ -32,7 +36,13 @@ internal class SingleRouteLivePresentation<R : Any> {
         ended = null
         val ordinal = last?.ordinal ?: ++nextOrdinal
         ordinals[key] = ordinal
-        val shown = (view ?: last?.view)?.tagged(ordinal)
+        open[key] = route
+        val late = early?.takeIf { it.first == ordinal }?.second
+        early = null
+        show(key, route, ordinal, (late ?: view ?: last?.view)?.tagged(ordinal))
+    }
+
+    private fun show(key: Any, route: R, ordinal: Long, shown: LocalCaptionPreview.View?) {
         val text = shown?.let { it.stable + it.tentative }.orEmpty()
         val words = shown?.words.orEmpty()
         if (words.isEmpty() && text.isBlank()) return
@@ -47,12 +57,30 @@ internal class SingleRouteLivePresentation<R : Any> {
         waitingRows = waiting.values.toList()
     }
 
+    /** Ask while the utterance is current: the receiver of its words that are read only after it ended. */
+    @Synchronized fun lateWords(): (OfflineDictationPipeline.Observation.Partial) -> Unit {
+        val ordinal = state?.ordinal ?: return {}
+        return { late(ordinal, it.words) }
+    }
+
+    /** All words of an ended utterance. They go to its own row only, also when it had none, and never over its final text. */
+    @Synchronized private fun late(ordinal: Long, words: List<LiveWord>) {
+        if (stopped || words.isEmpty()) return
+        val text = words.joinToString(" ") { it.text }
+        val split = words.takeWhile { it.stable }.joinToString(" ") { it.text }.length
+        val view = LocalCaptionPreview.View(text.substring(0, split), text.substring(split), words)
+        val key = ordinals.entries.firstOrNull { it.value == ordinal }?.key
+        if (key != null) open[key]?.let { show(key, it, ordinal, view.tagged(ordinal)) }
+        else if (ended?.ordinal == ordinal || state?.ordinal == ordinal) early = ordinal to view
+    }
+
     /** The utterance number of a sentence that still awaits its decode, also when it had no live word. */
     @Synchronized fun ordinalOf(key: Any): Long? = ordinals[key]
 
     /** That exact sentence was archived or discarded. */
     @Synchronized fun release(key: Any) {
         ordinals.remove(key)
+        open.remove(key)
         if (waiting.remove(key) != null) waitingRows = waiting.values.toList()
     }
 
@@ -60,9 +88,10 @@ internal class SingleRouteLivePresentation<R : Any> {
      * and a blank or unknown final changes nothing, so no recognized word vanishes in between. */
     @Synchronized fun finalized(key: Any, text: String) {
         if (stopped) return
-        val (route, row) = waiting[key] ?: return
         val spoken = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (spoken.isEmpty()) return
+        open.remove(key)
+        val (route, row) = waiting[key] ?: return
         // Keep each live word's input-channel lane when the final has the same word count; otherwise centre it.
         val lanes = row.view.words.map { it.lane }.takeIf { it.size == spoken.size }
         val words = spoken.mapIndexed { i, word ->
@@ -120,6 +149,7 @@ internal class SingleRouteLivePresentation<R : Any> {
     /** Revocation wins even if a late worker callback reaches this adapter. */
     @Synchronized fun stop() {
         stopped = true; state = null; ended = null; waiting.clear(); waitingRows = emptyList(); ordinals.clear()
+        open.clear(); early = null
     }
 
     companion object {
