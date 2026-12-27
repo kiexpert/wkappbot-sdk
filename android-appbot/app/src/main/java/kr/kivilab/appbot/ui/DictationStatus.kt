@@ -47,6 +47,7 @@ internal object DictationStatus {
 
     /** Counts, flags and level figures only; no microphone id, description, sample or word. */
     private fun detailJson(d: StereoCaptureContract.Detail) = JSONObject()
+        .put("source", d.source).put("preferred_device", d.preferredDevice)
         .put("reason", d.reason.name.lowercase(Locale.ROOT)).put("probes", d.probes).put("waited_ms", d.waitedMs)
         .put("routed_device", d.routedDevice).put("configured_device", d.configuredDevice)
         .put("microphones", d.microphones).put("distinct_ids", d.distinctIds)

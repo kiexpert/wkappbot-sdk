@@ -27,6 +27,11 @@ internal object StereoCaptureContract {
     fun mayTryAlternate(reason: Failure) = reason in setOf(Failure.UNAVAILABLE, Failure.CONFIGURATION_NULL,
         Failure.ROUTED_DEVICE_NULL, Failure.MICROPHONES_EMPTY, Failure.METADATA_IO, Failure.FORMAT, Failure.MAPPING,
         Failure.OPEN_MIN_BUFFER, Failure.OPEN_MIN_BUFFER_BAD_VALUE, Failure.OPEN_BUILD, Failure.OPEN_START)
+    /** Android documents VOICE_RECOGNITION as the non-raw alternative when
+     * UNPROCESSED is unsupported. This is a fresh request only: all route,
+     * format, DIRECT mapping and sample evidence checks remain unchanged. */
+    fun mayTryVoiceRecognition(rawSupport: RawSourceSupport?, reason: Failure): Boolean =
+        rawSupport != null && rawSupport != RawSourceSupport.SUPPORTED && mayTryAlternate(reason)
     /** A preferred built-in input must not replace a known incompatible current route. */
     fun mayPreferBuiltIn(reason: Failure) = reason in setOf(Failure.UNAVAILABLE, Failure.CONFIGURATION_NULL,
         Failure.ROUTED_DEVICE_NULL, Failure.OPEN_MIN_BUFFER, Failure.OPEN_MIN_BUFFER_BAD_VALUE,
@@ -46,7 +51,8 @@ internal object StereoCaptureContract {
     /** Why the last stereo request was rejected, as counts and flags only. Never grants stereo. */
     data class Detail(val reason: Failure, val probes: Int, val waitedMs: Long, val routedDevice: Boolean,
         val configuredDevice: Boolean, val microphones: Int, val distinctIds: Int, val distinctDescriptions: Int,
-        val blankDescriptions: Int, val mics: List<MicShape>, val signal: Signal?)
+        val blankDescriptions: Int, val mics: List<MicShape>, val signal: Signal?, val source: String = "mic",
+        val preferredDevice: Boolean = false)
 
     /** At most this many reported microphones are described. */
     private const val MAX_SHAPES = 8

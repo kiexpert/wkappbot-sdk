@@ -59,10 +59,11 @@ class DictationStatusTest {
                 StereoCaptureContract.StartupDiagnostic(StereoCaptureContract.RawSourceSupport.UNSUPPORTED,
                     format, format, format, StereoCaptureContract.MappingKind.NON_INDEPENDENT, detail)
             }).getJSONObject("stereo_startup_diagnostic").getJSONObject("detail")
-        assertEquals(setOf("reason", "probes", "waited_ms", "routed_device", "configured_device", "microphones",
+        assertEquals(setOf("source", "preferred_device", "reason", "probes", "waited_ms", "routed_device", "configured_device", "microphones",
             "distinct_ids", "distinct_descriptions", "blank_descriptions", "channel_mappings", "signal"),
             out.keys().asSequence().toSet())
         assertEquals("mapping", out.getString("reason"))
+        assertEquals("mic", out.getString("source"))
         assertEquals(2, out.getJSONArray("channel_mappings").getJSONObject(0).getJSONArray("processed").length())
         assertEquals(8000, out.getJSONObject("signal").getInt("frames"))
         assertTrue(out.getJSONObject("signal").isNull("correlation_permille"))

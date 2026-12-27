@@ -163,7 +163,7 @@ internal class AndroidDictationPcmSource private constructor(
         /** Counts and flags about a rejected stereo recorder, for the owner's status readback. Admits nothing. */
         private fun describeRejected(context: Context, record: AudioRecord, authorized: () -> Boolean,
             reason: StereoCaptureContract.Failure, probes: Int, startedAt: Long,
-            meter: StereoCaptureContract.SignalMeter): StereoCaptureContract.StartupDiagnostic? {
+            meter: StereoCaptureContract.SignalMeter, audioSource: Int, preferred: Boolean): StereoCaptureContract.StartupDiagnostic? {
             val waited = (System.nanoTime() - startedAt) / 1_000_000
             val scratch = ShortArray(StereoCaptureContract.FRAME * 2)
             var pulls = 0
@@ -188,20 +188,28 @@ internal class AndroidDictationPcmSource private constructor(
                 StereoCaptureContract.Detail(reason, probes, waited, record.routedDevice != null,
                     record.activeRecordingConfiguration?.audioDevice != null, mics.size,
                     mics.map { it.id }.distinct().size, mics.map { it.description }.distinct().size,
-                    mics.count { it.description.isBlank() }, StereoCaptureContract.micShapes(mics), meter.result())
+                    mics.count { it.description.isBlank() }, StereoCaptureContract.micShapes(mics), meter.result(),
+                    when (audioSource) {
+                        MediaRecorder.AudioSource.MIC -> "mic"
+                        MediaRecorder.AudioSource.UNPROCESSED -> "unprocessed"
+                        else -> "voice_recognition"
+                    }, preferred)
             } catch (_: java.io.IOException) { null }
             catch (_: RuntimeException) { null }
             return if (authorized()) base.copy(detail = detail) else null
         }
 
-        private fun rawSourceSupported(context: Context, authorized: () -> Boolean): Boolean {
-            if (!authorized()) return false
+        private fun rawSourceSupport(context: Context, authorized: () -> Boolean): StereoCaptureContract.RawSourceSupport? {
+            if (!authorized()) return null
             return try {
-                val property = context.getSystemService(AudioManager::class.java)
-                    ?.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED)
-                authorized() && StereoCaptureContract.rawSupport(property) == StereoCaptureContract.RawSourceSupport.SUPPORTED
-            } catch (_: RuntimeException) { false }
+                val manager = context.getSystemService(AudioManager::class.java) ?: return null
+                val property = manager.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED)
+                if (authorized()) StereoCaptureContract.rawSupport(property) else null
+            } catch (_: RuntimeException) { null }
         }
+
+        private fun rawSourceSupported(context: Context, authorized: () -> Boolean): Boolean =
+            rawSourceSupport(context, authorized) == StereoCaptureContract.RawSourceSupport.SUPPORTED
 
         /** Request only one unambiguous currently enumerated built-in input. Capability
          * arrays may be empty (Android documents arbitrary support); a known contradiction
@@ -233,7 +241,7 @@ internal class AndroidDictationPcmSource private constructor(
                 return null
             }
             if (!authorized()) return null
-            // These two alternatives are confined to this owner-authorized stereo attempt.
+            // Alternate sources are confined to this owner-authorized stereo attempt.
             require(mask == AudioFormat.CHANNEL_IN_STEREO ||
                 (audioSource == MediaRecorder.AudioSource.MIC && preferred == null))
             val channels = if (mask == AudioFormat.CHANNEL_IN_STEREO) 2 else 1
@@ -304,7 +312,6 @@ internal class AndroidDictationPcmSource private constructor(
                 Pair<AudioRecord, StereoCaptureContract.DirectRoute?>? {
                 if (!authorized()) return null
                 mode(trying)
-                diagnostic = null
                 failure = StereoCaptureContract.Failure.OPEN_BUILD
                 // Every rejected recorder is stopped/released by the same strict helper
                 // before this function returns. The null fallback never opens another mic.
@@ -319,7 +326,8 @@ internal class AndroidDictationPcmSource private constructor(
                         fun rejected(): StereoCaptureContract.DirectRoute? {
                             if (failure != StereoCaptureContract.Failure.REVOKED &&
                                 failure != StereoCaptureContract.Failure.SILENCED)
-                                diagnostic = describeRejected(context, candidate, authorized, failure, probes, startedAt, meter)
+                                diagnostic = describeRejected(context, candidate, authorized, failure, probes, startedAt, meter,
+                                    audioSource, preferred != null) ?: diagnostic
                             return null
                         }
                         // Some devices attach the input route only once the stream is pulled, so read while waiting.
@@ -343,9 +351,13 @@ internal class AndroidDictationPcmSource private constructor(
             var selection = attempt(MediaRecorder.AudioSource.MIC, null, DictationStereoTrial.Mode.TRYING)
             var rawSupported = false
             if (selection == null && authorized() && StereoCaptureContract.mayTryAlternate(failure)) {
-                rawSupported = rawSourceSupported(context, authorized)
+                val rawSupport = rawSourceSupport(context, authorized)
+                rawSupported = rawSupport == StereoCaptureContract.RawSourceSupport.SUPPORTED
                 if (rawSupported) selection = attempt(MediaRecorder.AudioSource.UNPROCESSED, null,
                     DictationStereoTrial.Mode.TRYING_UNPROCESSED)
+                else if (StereoCaptureContract.mayTryVoiceRecognition(rawSupport, failure))
+                    selection = attempt(MediaRecorder.AudioSource.VOICE_RECOGNITION, null,
+                        DictationStereoTrial.Mode.TRYING_VOICE_RECOGNITION)
             }
             if (selection == null && authorized() && StereoCaptureContract.mayPreferBuiltIn(failure)) {
                 val preferred = preferredBuiltIn(context, authorized)
@@ -380,7 +392,7 @@ internal class AndroidDictationPcmSource private constructor(
             val (recorder, route) = selection
             val fallback = DictationStereoTrial.fallbackFor(failure)
             if (!authorized()) { release(recorder); return null }
-            try { onDiagnostic(diagnostic) } catch (_: RuntimeException) {}
+            try { onDiagnostic(diagnostic.takeIf { route == null }) } catch (_: RuntimeException) {}
             return AndroidDictationPcmSource(recorder, authorized, route, onMode).also {
                 it.report(if (route != null) DictationStereoTrial.Mode.TRYING else fallback)
             }
