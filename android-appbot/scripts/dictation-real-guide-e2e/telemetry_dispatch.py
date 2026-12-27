@@ -1,10 +1,19 @@
 """Pure workflow opt-in policy, after exact APK/signer verification."""
 import argparse,json,os,pathlib,sys
-from renderer_profile import DENSITY,select_profile
+from renderer_profile import DENSITY,R1546,select_profile
 WORKFLOW_REF="kiexpert/wkappbot-sdk/.github/workflows/android-real-guide-mic-e2e.yml@refs/heads/main"
 EXACT={"artifact_id":17916078641,"build_run_id":51958772881,
  "zip_sha256":"ca21ea4b33025390882e48d84d8fb6dc01e5c93819cd570fef032883960d66c8",
  "artifact_name":"android-appbot-release-apk","signed_job_id":160647867809}
+EXACT_R1546={"artifact_id":17952458290,"build_run_id":52050472674,
+ "zip_sha256":"96ef17a2af56f5f139757babb2239a1bf63822b0d0cf9abc2ff08b3244fd09f2",
+ "artifact_name":"android-appbot-release-apk","signed_job_id":160940785531}
+def authorized_profile(proof):
+ profile=select_profile(proof)
+ expected={DENSITY:EXACT,R1546:EXACT_R1546}.get(profile)
+ if expected is None or any(proof.get(k)!=v for k,v in expected.items()):
+  raise ValueError("Numeric telemetry only authorized for the exact published r1503/r1546 artifact")
+ return profile
 def numeric_mode(env,proof):
  requested=env.get("NUMERIC_TELEMETRY_REQUESTED","")
  if requested in ("","false"):return 0
@@ -14,8 +23,7 @@ def numeric_mode(env,proof):
      env.get("GITHUB_REF")!="refs/heads/main" or env.get("GITHUB_WORKFLOW_REF")!=WORKFLOW_REF or
      env.get("SAME_RUN")!="false"):
   raise ValueError("Numeric telemetry requires explicit direct main workflow dispatch")
- if select_profile(proof)!=DENSITY or any(proof.get(k)!=v for k,v in EXACT.items()):
-  raise ValueError("Numeric telemetry only authorized for the exact published r1503 artifact")
+ authorized_profile(proof)
  return 1
 def main():
  p=argparse.ArgumentParser();p.add_argument("--verified-proof",required=True,type=pathlib.Path);a=p.parse_args()

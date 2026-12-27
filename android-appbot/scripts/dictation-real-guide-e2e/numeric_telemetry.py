@@ -59,11 +59,30 @@ def refusal_missing(text):
  if not 0<len(ids)<=32 or len(set(ids))!=len(ids) or not all(SKILL_ID.fullmatch(x) for x in ids):raise Blocked("required_skills_invalid")
  return ids
 
+def modern_refusal(text):
+ # Exact r1546 McpActionGate grammar. The repeated first ID is corroboration,
+ # not a command to execute. Construct only our own bounded read argv.
+ m=re.fullmatch(r'REFUSED\[skills-lock\]: This action did NOT run: this session has not read the required skills \(list version ([A-Za-z0-9._-]{1,120})\)\. No read and no gateway receipt has arrived for: (.+?)\. Read each with wkappbot_cli \{"args":\["skill","read","([A-Za-z0-9._-]{1,120})"\],"budget":200000\} \(the phone or the gateway answers it; a read cut by the output budget does not count\), then retry; the ones already received are kept\.',text,re.S)
+ if not m:return None
+ version,ids,first=m.groups()
+ ids=ids.split(", ")
+ if not 0<len(ids)<=32 or len(set(ids))!=len(ids) or not all(SKILL_ID.fullmatch(x) and x not in (".","..") for x in ids) or ids[0]!=first:
+  raise Blocked("required_skills_invalid")
+ return version,ids
+
+def complete_modern_skill_text(body):
+ # The server itself compares the full pre/post-budget content and credits
+ # only an unchanged response. We additionally reject locally observable
+ # truncation markers and over-budget/empty first text. Successful ordinary
+ # same-session status remains mandatory; absence of a marker alone is no proof.
+ return bool(body.strip()) and len(body.encode("utf-8"))<=200000 and not any(
+  marker in body for marker in ("[budget: kept "," items dropped]","_dropped_keys","…[+")) and not re.search(r"…\[\d+ chars\]",body)
+
 class Session:
- def __init__(self,port,token):
+ def __init__(self,port,token,modern=False):
   if type(port) is not int or not 1024<=port<=65535 or not isinstance(token,str) or re.fullmatch(r"[a-f0-9]{48}",token) is None:
    raise Blocked("local_temporary_token_invalid")
-  self.port=port;self._token=token;self._session=None;self._id=0
+  self.port=port;self._token=token;self._session=None;self._id=0;self._modern=modern is True
   self.skills_read=0;self.bootstrapped=False
   self._transport_lock=threading.Lock();self._active_conn=None;self._interrupted=False
  def _post(self,method,params=None,notification=False,initial=False,revoked=False):
@@ -135,7 +154,9 @@ class Session:
   # reads, the actual named intent search and foreground dictation/status.
   if tuple(argv) not in (INTENT,("dictation","status")) and not (len(argv)==3 and tuple(argv[:2])==("skill","read") and SKILL_ID.fullmatch(argv[2])):
    raise Blocked("unexpected_telemetry_command")
-  r=self._post("tools/call",{"name":"wkappbot_cli","arguments":{"args":list(argv)}})
+  args={"args":list(argv)}
+  if self._modern and tuple(argv[:2])==("skill","read"):args["budget"]=200000
+  r=self._post("tools/call",{"name":"wkappbot_cli","arguments":args})
   c=r.get("content")
   if not isinstance(c,list) or not c or not isinstance(c[0],dict) or c[0].get("type")!="text" or not isinstance(c[0].get("text"),str):
    raise Blocked("mcp_content_invalid")
@@ -143,6 +164,7 @@ class Session:
  def read(self,id):
   bad,body=self._call(("skill","read",id))
   if bad or not body.strip():raise Blocked("skill_read_refused")
+  if self._modern and not complete_modern_skill_text(body):raise Blocked("skill_read_truncated_or_unverified")
   # Complete response requested and received, not a projected quote. The
   # server itself validates/credits the exact read; do not fabricate receipt.
   self.skills_read+=1
@@ -152,15 +174,22 @@ class Session:
   bad,body=self._call(INTENT)
   if bad or not re.search(r"(?<![A-Za-z0-9._-])"+re.escape(RELEVANT)+r"(?![A-Za-z0-9._-])",body):raise Blocked("relevant_skill_search_not_proven")
   self.read(RELEVANT)
-  seen=set()
+  seen=set();version=None
   for _ in range(4):
    bad,body=self._call(("dictation","status"))
    if not bad:
     try:sample=project_status(json.loads(body))
     except (ValueError,TypeError):raise Blocked("status_json_invalid") from None
     self.bootstrapped=True;return sample
-   missing=refusal_missing(body)
-   if missing is None:raise Blocked("required_catalog_or_harness_refused")
+   if self._modern:
+    parsed=modern_refusal(body)
+    if parsed is None:raise Blocked("required_catalog_or_harness_refused")
+    current_version,missing=parsed
+    if version is not None and current_version!=version:raise Blocked("required_skills_version_changed")
+    version=current_version
+   else:
+    missing=refusal_missing(body)
+    if missing is None:raise Blocked("required_catalog_or_harness_refused")
    if any(k in seen for k in missing):raise Blocked("required_skill_receipt_unverified")
    seen.update(missing)
    for skill in missing:self.read(skill)
