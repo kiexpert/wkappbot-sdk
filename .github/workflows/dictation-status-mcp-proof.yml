@@ -137,6 +137,9 @@ jobs:
         run: |
           cd android-appbot/scripts/dictation-status
           python3 voices.py fetch "$RUNNER_TEMP/voices"
+          . ../dictation-stream/fetch.sh
+          fetch https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/7829dca2f727a909e19d85983779c16db91a8f98/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx \
+            53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b "$RUNNER_TEMP/speaker.onnx"
       - name: Install the emulator gRPC client
         run: |
           set -euo pipefail
@@ -169,7 +172,7 @@ jobs:
           disk-size: 8G
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -grpc 8554 -grpc-use-token -qemu -cpu host
-          script: WK_VOICES="$RUNNER_TEMP/voices" bash android-appbot/scripts/dictation-status/proof.sh "$RUNNER_TEMP/stream-proof" "$RUNNER_TEMP/whisper-models" "$RUNNER_TEMP/voices-proof"
+          script: WK_VOICES="$RUNNER_TEMP/voices" WK_SPEAKER_MODEL="$RUNNER_TEMP/speaker.onnx" bash android-appbot/scripts/dictation-status/proof.sh "$RUNNER_TEMP/stream-proof" "$RUNNER_TEMP/whisper-models" "$RUNNER_TEMP/voices-proof"
       - name: Upload the pictures and report
         if: always()
         uses: actions/upload-artifact@v4

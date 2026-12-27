@@ -88,49 +88,101 @@ def nodes(xml):
         yield node.get("resource-id", "").split("/")[-1], node.get("text", ""), ((left + right) // 2, (top + bottom) // 2)
 
 
-def find_text(prefix):
-    """Centre and text of the first node starting with `prefix`, scrolling down a few pages to find it."""
-    for _ in range(14):
-        for _, text, at in nodes(screen()):
-            if text.startswith(prefix):
+def find_text(part):
+    """Centre and text of the first node containing `part`: first where Home opens (its dictation card may draw late), then
+    scrolling down, then back up past the top."""
+    def look():
+        try:
+            shown = list(nodes(screen()))
+        except (ET.ParseError, subprocess.CalledProcessError, ValueError):
+            return None, None, False
+        for _, text, at in shown:
+            if part in text:
+                return at, text, True
+        return None, None, any(tag == "home_dictation_card" for tag, _, _ in shown)
+    deadline, seen = time.time() + 90, False
+    while time.time() < deadline and not seen:
+        at, text, seen = look()
+        if at:
+            return at, text
+        time.sleep(3)
+    for start, end, pages in ((1200, 500, 14), (500, 1200, 28)):
+        for _ in range(pages):
+            poll.adb("shell", "input", "swipe", "360", str(start), "360", str(end), "300")
+            time.sleep(1)
+            at, text, _ = look()
+            if at:
                 return at, text
-        poll.adb("shell", "input", "swipe", "360", "1200", "360", "500", "300")
-        time.sleep(1)
     return None, None
+
+
+def redacted(xml):
+    """The same UI tree with every text reduced to its length."""
+    tree = ET.fromstring(xml)
+    for node in tree.iter("node"):
+        for name in ("text", "content-desc"):
+            if node.get(name):
+                node.set(name, "len=%d" % len(node.get(name)))
+    return ET.tostring(tree, encoding="unicode")
+
+
+def evidence(out, name, words=False):
+    """Screenshot, UI dump and the activity in front, for a failure. `words` keeps the dump's text (only before any speech)."""
+    def keep(file, make):
+        try:
+            data = make()
+            (out / f"{name}-{file}").write_bytes(data if isinstance(data, bytes) else data.encode("utf-8"))
+        except Exception as error:  # evidence must not hide the failure it describes
+            print("evidence %s not saved: %s" % (file, type(error).__name__))
+    keep("screen.png", picture)
+    keep("ui.xml", lambda: screen() if words else redacted(screen()))
+    keep("activity.txt", lambda: "".join(line + "\n" for kind in ("activity", "window")
+                                         for line in poll.adb("shell", "dumpsys", kind).splitlines()
+                                         if "ResumedActivity" in line or "mCurrentFocus" in line))
 
 
 def button(out):
     """With the word model present and no voice model: the download button's words, a tap, and the file's digest."""
     out.mkdir(parents=True, exist_ok=True)
     wanted = "화자 구분 모델 받기 (약 29MB)"
-    at, text = find_text("화자 구분 모델 받기")
-    if at is None:
-        raise RuntimeError("no voice model button on screen")
-    (out / "button.png").write_bytes(picture())
-    report = ["button reads as expected: %s" % (text == wanted), "button text: " + text]
-    path = f"no_backup/offline-models/{MODEL_SHA}.model"
-    for attempt in range(1, 4):
-        poll.adb("shell", "input", "tap", str(at[0]), str(at[1]))
-        deadline = time.time() + 420
-        state = None
-        while time.time() < deadline and state is None:
-            time.sleep(5)
-            shown = [t for _, t, _ in nodes(screen())]
-            if any(t.endswith("화자 모델 준비됨") for t in shown):
-                state = "ready"
-            elif any(t.startswith("모델을 받지 못했어요") for t in shown):
-                state = "failed"
-        report.append(f"download attempt {attempt}: {state or 'timed out'}")
-        if state == "ready":
-            break
-        time.sleep(30)
-        at, _ = find_text("화자 구분 모델 받기")
-    digest = poll.adb("shell", "run-as", poll.APP, "sha256sum", path).split()[0]
-    report.append("voice model sha256 on the phone matches the pin: %s (%s)" % (digest == MODEL_SHA, digest))
-    text_out = "\n".join(report) + "\n"
+    report, ok = [], False
+    try:
+        at, text = find_text("모델 받기 (약")
+        if at is None:
+            raise RuntimeError("no voice model button on screen")
+        (out / "button.png").write_bytes(picture())
+        report += ["button reads as expected: %s" % (text == wanted), "button text: " + text]
+        for attempt in range(1, 4):
+            poll.adb("shell", "input", "tap", str(at[0]), str(at[1]))
+            deadline = time.time() + 420
+            state = None
+            while time.time() < deadline and state is None:
+                time.sleep(5)
+                shown = [t for _, t, _ in nodes(screen())]
+                if any(t.endswith("화자 모델 준비됨") for t in shown):
+                    state = "ready"
+                elif any(t.startswith("모델을 받지 못했어요") for t in shown):
+                    state = "failed"
+            report.append(f"download attempt {attempt}: {state or 'timed out'}")
+            if state == "ready" or attempt == 3:
+                break
+            time.sleep(30)
+            at, _ = find_text("모델 받기 (약")
+            if at is None:
+                break
+        digest = poll.adb("shell", "run-as", poll.APP, "sha256sum",
+                          f"no_backup/offline-models/{MODEL_SHA}.model").split()[0]
+        report.append("voice model sha256 on the phone matches the pin: %s (%s)" % (digest == MODEL_SHA, digest))
+        ok = text == wanted and digest == MODEL_SHA
+    except Exception as error:
+        report.append("button step stopped: %s: %s" % (type(error).__name__, error))
+    finally:
+        if not ok:
+            evidence(out, "button-failure", words=True)
+    text_out = "\n".join(report + ["PASS" if ok else "FAIL: the app's own voice model download"]) + "\n"
     (out / "button.txt").write_text(text_out, encoding="utf-8")
     print(text_out)
-    return 0 if report[0].endswith("True") and digest == MODEL_SHA else 1
+    return 0 if ok else 1
 
 
 def picture():
@@ -174,6 +226,14 @@ def seen_rows():
 
 def shoot(discovery, wavs, out):
     out.mkdir(parents=True, exist_ok=True)
+    try:
+        return two_voices(discovery, wavs, out)
+    except Exception:
+        evidence(out, "voices-failure")
+        raise
+
+
+def two_voices(discovery, wavs, out):
     mcp = poll.wait("MCP server", 120, lambda: poll.Mcp(os.environ["TOKEN"]))
     mcp.call("wkappbot_cli", {"args": "skill search check phone dictation status"})
 
@@ -252,6 +312,7 @@ def self_test():
               ("a written moment holds no words", "낱말" not in json.dumps(reduce({"dictation_active": True, "input_mode": "mono",
                "live_engine_loaded": True, "live_stream": {}, "text_access": "granted", "counters": {},
                "live_lines": [{"text": "낱말 둘", "chars": 4}]}), ensure_ascii=False)),
+              ("a redacted dump holds no words", "낱말" not in redacted('<h><node text="낱말" content-desc="낱말"/></h>')),
               ("two clips, both pinned", len(CLIPS) == 2 and all(len(d) == 64 for _, d in CLIPS.values()) and len(TAR_SHA) == 64)]
     for name, ok in checks:
         print(("ok   " if ok else "FAIL ") + name)

@@ -40,8 +40,13 @@ if [ -n "${WK_VOICES:-}" ]; then
   adb shell wm size 720x1600
   adb shell wm density 280
   adb shell am start -W -n "$APP/$NS.MainActivity" >/dev/null
-  python3 android-appbot/scripts/dictation-status/voices.py button "$OUT"
+  button=0
+  python3 android-appbot/scripts/dictation-status/voices.py button "$OUT" || button=1
   adb shell am force-stop $APP
+  if [ "$button" != 0 ]; then
+    # The job still ends red; the file the job fetched and checked lets the two-voice pictures be taken anyway.
+    put "$WK_SPEAKER_MODEL" "no_backup/offline-models/$(sha256sum "$WK_SPEAKER_MODEL" | cut -d' ' -f1).model"
+  fi
 fi
 prefs dictation_preferences '<boolean name="start_on_open" value="true" />'
 discovery="$(python3 "$E2E/find_discovery.py" emulator-5554 2> "$OUT/discovery-counts.txt")"
@@ -65,6 +70,7 @@ if [ -n "${WK_VOICES:-}" ]; then
   # the switch on, so the status answers carry what the pictures show
   prefs appbot_window_capture '<boolean name="enabled" value="true" /><long name="generation" value="1" />'
   run_phase voices
+  [ "$button" = 0 ] || { echo "FAIL: the voice model button step (see button.txt)"; exit 1; }
   exit 0
 fi
 run_phase off
