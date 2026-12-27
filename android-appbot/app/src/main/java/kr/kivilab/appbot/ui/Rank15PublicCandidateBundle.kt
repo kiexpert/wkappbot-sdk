@@ -16,6 +16,7 @@ internal class Rank15PublicCandidateBundle private constructor(
     val labelCount get() = labels.size
     val observationCount get() = OBSERVATIONS
     fun labelFor(spelling: Char): Label? = labels.firstOrNull { it.spelling == spelling }
+    internal fun sameReviewLabels(other: Rank15PublicCandidateBundle): Boolean = labels.toSet() == other.labels.toSet()
     fun reviewAlignedSequence(rank15: IntArray): Review {
         val result = search.query(rank15)
         // Inner engine IDs are strictly bundle-local 1-based review ordinals, not canonical IDs.
@@ -28,21 +29,30 @@ internal class Rank15PublicCandidateBundle private constructor(
         private const val OBSERVATIONS = 4770
         private const val SHA256 = "ab14ad0673471860cfe3d8a05a308ab31f76e8392677b2038e47f69fd7c0a1ff"
 
-        fun load(input: InputStream): Rank15PublicCandidateBundle? = try {
+        fun load(input: InputStream): Rank15PublicCandidateBundle? = loadSignedReview(input, SIZE, SHA256)
+
+        /** Only for an already authenticated, compatible review-only package. No auto-accept or new identifiers. */
+        internal fun loadSignedReview(input: InputStream, expectedSize: Int, expectedSha: String): Rank15PublicCandidateBundle? = try {
             input.use {
-                val bytes = ByteArray(SIZE)
+                if (expectedSize !in 12..(12 + OBSERVATIONS * 264) || !expectedSha.matches(Regex("[a-f0-9]{64}"))) return null
+                val bytes = ByteArray(expectedSize)
                 var offset = 0
-                while (offset < SIZE) {
-                    val n = it.read(bytes, offset, SIZE - offset)
+                while (offset < expectedSize) {
+                    val n = it.read(bytes, offset, expectedSize - offset)
                     if (n <= 0) return null
                     offset += n
                 }
                 if (it.read() != -1) return null
-                val expected = SHA256.chunked(2).map { h -> h.toInt(16).toByte() }.toByteArray()
+                val expected = expectedSha.chunked(2).map { h -> h.toInt(16).toByte() }.toByteArray()
                 if (!MessageDigest.isEqual(expected, MessageDigest.getInstance("SHA-256").digest(bytes))) return null
                 parse(bytes)
             }
-        } catch (_: Exception) { null }
+        } catch (cancel: java.util.concurrent.CancellationException) { throw cancel }
+        catch (interrupted: java.nio.channels.ClosedByInterruptException) { throw interrupted }
+        catch (interrupted: java.nio.channels.FileLockInterruptionException) { throw interrupted }
+        catch (interrupted: java.io.InterruptedIOException) { throw interrupted }
+        catch (interrupted: InterruptedException) { throw interrupted }
+        catch (_: Exception) { null }
 
         private fun parse(bytes: ByteArray): Rank15PublicCandidateBundle? {
             val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)

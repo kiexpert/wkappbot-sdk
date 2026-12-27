@@ -1,0 +1,90 @@
+package kr.kivilab.appbot.ui
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
+import android.os.Looper
+import kr.kivilab.appbot.ui.recognizerdata.ApprovedRecognizerFormats
+import kr.kivilab.appbot.ui.recognizerdata.Entry
+import kr.kivilab.appbot.ui.recognizerdata.Kind
+import kr.kivilab.appbot.ui.recognizerdata.ManifestTrust
+import kr.kivilab.appbot.ui.recognizerdata.RecognizerDataStore
+import kr.kivilab.appbot.ui.recognizerdata.RecognizerDataTrustRoot
+import kr.kivilab.appbot.ui.recognizerdata.ReviewDataFallback
+import kr.kivilab.appbot.ui.recognizerdata.expectedDataOrNull
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
+
+/** Integration candidate: no network, activation UI, capture control or installed caller.
+ * All functions must run on an explicit IO worker and only within existing owner-approved review scope. */
+internal object AndroidRecognizerData {
+    private const val SCHEMA = 1
+    private const val ENGINE_API = 1
+    private const val PACKAGE_CAP = 800_000_000L
+    private const val DISK_CAP = 1_600_000_000L
+    private const val RESERVE = 256_000_000L
+
+    /** Trust root exists only if an intentionally approved app build provisions the dedicated DER public key. */
+    fun open(context: Context, includeOwnerApprovedOptionalStream: Boolean = false): RecognizerDataStore? {
+        check(Looper.myLooper() != Looper.getMainLooper())
+        val key = RecognizerDataTrustRoot.fromPackagedAsset {
+            context.assets.open(RecognizerDataTrustRoot.APK_ASSET)
+        } ?: return null
+        val formats = formats(includeOwnerApprovedOptionalStream)
+        val rankPolicy = SignedRankReviewPolicy {
+            Rank15PublicCandidateBundle.load(context.assets.open(Rank15PublicCandidateBundle.ASSET_PATH))
+        }
+        return expectedDataOrNull {
+            RecognizerDataStore(context.noBackupFilesDir.toPath().toRealPath().resolve("recognizer-data-v1"),
+                ManifestTrust(key, SCHEMA, ENGINE_API, formats.allowed(), PACKAGE_CAP),
+                formats::validates, DISK_CAP, RESERVE, validateBundle = rankPolicy::validates)
+        }
+    }
+
+    private fun formats(optionalStream: Boolean): ApprovedRecognizerFormats {
+        fun entry(kind: Kind, model: OfflineWhisperSession.Model) = Entry(kind, model.size, model.sha256)
+        val entries = listOf(
+            entry(Kind.ASR, DictationCanaryModels.asr), entry(Kind.VAD, DictationCanaryModels.vad),
+            Entry(Kind.RANK15_BANK, 299504, "ab14ad0673471860cfe3d8a05a308ab31f76e8392677b2038e47f69fd7c0a1ff"),
+            Entry(Kind.RANK15_INDEX, 675, "835e41c89e080f1cc7ca25164add6e79eedd6992c59633df6dbfbd6356c5e9ed"),
+            Entry(Kind.LEXICON, 7159808, "42538c98fe7e70a29bdaee5b7f403b8f3913ee81d551b07f341e97ba64322923"),
+        ) + if (optionalStream) listOf(Kind.STREAM_ENCODER,Kind.STREAM_DECODER,Kind.STREAM_JOINER,Kind.STREAM_TOKENS)
+            .zip(DictationCanaryModels.stream).map { (k, model) -> entry(k,model.first) } else emptyList()
+        return ApprovedRecognizerFormats(entries.associateBy { it.kind },
+            { p -> Rank15PublicCandidateBundle.load(Files.newInputStream(p, NOFOLLOW_LINKS)) != null },
+            ::validateExactWordReview, allowSignedRankRevision = true)
+    }
+
+    /** Only after exact pinned raw SHA check in ApprovedRecognizerFormats; never executes supplied SQL. */
+    private fun validateExactWordReview(path: Path): Boolean = try {
+        SQLiteDatabase.openDatabase(path.toString(), null, SQLiteDatabase.OPEN_READONLY or
+            SQLiteDatabase.NO_LOCALIZED_COLLATORS).use { db ->
+            db.isReadOnly &&
+                db.rawQuery("PRAGMA user_version",null).use { it.moveToFirst() && it.getInt(0)==1 } &&
+                db.rawQuery("SELECT value FROM metadata WHERE key='auto_accept'",null)
+                    .use { it.moveToFirst() && it.getString(0)=="0" } &&
+                db.rawQuery("SELECT count(*),sum(auto_accept),sum(human_confirmed) FROM reference",null)
+                    .use { it.moveToFirst() && it.getInt(0)==1352 && it.getInt(1)==0 && it.getInt(2)==0 }
+        }
+    } catch (_: SQLiteException) { false }
+
+    /** Actual existing review loader, under an immutable leased snapshot, only if future explicit caller approves.
+     * If not configured, lock busy, corrupt, or no rank overlay, existing bundled asset is used unchanged. */
+    fun loadRankReview(context: Context, explicitReviewApproved: Boolean): Rank15PublicCandidateBundle? {
+        check(Looper.myLooper() != Looper.getMainLooper())
+        if (!explicitReviewApproved) return null
+        return ReviewDataFallback.load(approvedOverlay = true, overlay = {
+            open(context)?.use { store ->
+                store.acquire().use { lease ->
+                    val entry = lease.descriptor(Kind.RANK15_BANK)
+                    val file = lease.file(Kind.RANK15_BANK)
+                    if (entry == null || file == null) null else
+                        SignedRankReviewPolicy { null }.load(entry, file)
+                }
+            }
+        }, legacy = {
+            Rank15PublicCandidateBundle.load(context.assets.open(Rank15PublicCandidateBundle.ASSET_PATH))
+        })
+    }
+}
