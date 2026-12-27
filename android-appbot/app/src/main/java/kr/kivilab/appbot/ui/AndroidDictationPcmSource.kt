@@ -152,17 +152,35 @@ internal class AndroidDictationPcmSource private constructor(
             })
         }
 
-        private fun diagnoseRouteNull(context: Context, record: AudioRecord, authorized: () -> Boolean) =
-            StereoCaptureContract.diagnoseRouteNull(
-                authorized, { record.activeRecordingConfiguration },
-                {
-                    corroborateDevice(record, it) == StereoCaptureContract.DeviceProbe.Rejected(
-                        StereoCaptureContract.Failure.ROUTED_DEVICE_NULL)
-                },
-                { context.getSystemService(AudioManager::class.java)?.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) },
-                { format(record.format) }, { format(it.clientFormat) }, { format(it.format) },
-                { microphones(record) },
-            )
+        private fun sourceKind(value: Int) = when (value) {
+            MediaRecorder.AudioSource.MIC -> StereoRejectedDiagnostic.Source.MIC
+            MediaRecorder.AudioSource.UNPROCESSED -> StereoRejectedDiagnostic.Source.UNPROCESSED
+            MediaRecorder.AudioSource.VOICE_RECOGNITION -> StereoRejectedDiagnostic.Source.VOICE_RECOGNITION
+            else -> StereoRejectedDiagnostic.Source.OTHER
+        }
+
+        private fun diagnoseRejected(context: Context, record: AudioRecord, authorized: () -> Boolean,
+            failure: StereoCaptureContract.Failure, requested: Int): StereoCaptureContract.StartupDiagnostic? =
+            StereoRejectedDiagnostic.inspect(authorized, { record.activeRecordingConfiguration },
+                { record.audioSessionId }, { it.clientAudioSessionId },
+                { record.recordingState == AudioRecord.RECORDSTATE_RECORDING },
+                { corroborateDevice(record, it) }, failure, { probeDirectRoute(record) }) { c ->
+                fun presence(get: () -> AudioDeviceInfo?): StereoRejectedDiagnostic.Presence = try {
+                    if (get() != null) StereoRejectedDiagnostic.Presence.PRESENT else StereoRejectedDiagnostic.Presence.ABSENT
+                } catch (_: RuntimeException) { StereoRejectedDiagnostic.Presence.UNKNOWN }
+                val rf = format(record.format); val cf = format(c.clientFormat); val df = format(c.format)
+                val mics = try { microphones(record) } catch (_: java.io.IOException) { null }
+                    catch (_: RuntimeException) { null }
+                StereoCaptureContract.StartupDiagnostic(
+                    rawSourceSupport(context, authorized) ?: StereoCaptureContract.RawSourceSupport.UNKNOWN,
+                    StereoCaptureContract.formatKind(rf), StereoCaptureContract.formatKind(cf),
+                    StereoCaptureContract.formatKind(df), mics?.let(StereoCaptureContract::mappingKind)
+                        ?: StereoCaptureContract.MappingKind.UNAVAILABLE,
+                    StereoRejectedDiagnostic.Detail(failure, sourceKind(requested), sourceKind(c.clientAudioSource),
+                        sourceKind(c.audioSource), c.isClientSilenced, presence { record.routedDevice },
+                        presence { c.audioDevice }, rf.channels, cf.channels, df.channels,
+                        mics?.let(StereoRejectedDiagnostic::shape)))
+            }
 
         private fun rawSourceSupport(context: Context, authorized: () -> Boolean): StereoCaptureContract.RawSourceSupport? {
             if (!authorized()) return null
@@ -277,7 +295,6 @@ internal class AndroidDictationPcmSource private constructor(
                 Pair<AudioRecord, StereoCaptureContract.DirectRoute?>? {
                 if (!authorized()) return null
                 mode(trying)
-                diagnostic = null
                 failure = StereoCaptureContract.Failure.OPEN_BUILD
                 // Every rejected recorder is stopped/released by the same strict helper
                 // before this function returns. The null fallback never opens another mic.
@@ -295,8 +312,10 @@ internal class AndroidDictationPcmSource private constructor(
                             }
                             is StereoCaptureContract.Probe.Rejected -> {
                                 failure = probe.reason
-                                if (probe.reason == StereoCaptureContract.Failure.ROUTED_DEVICE_NULL)
-                                    diagnostic = diagnoseRouteNull(context, candidate, authorized)
+                                if (probe.reason in setOf(StereoCaptureContract.Failure.ROUTED_DEVICE_NULL,
+                                    StereoCaptureContract.Failure.MAPPING, StereoCaptureContract.Failure.FORMAT,
+                                    StereoCaptureContract.Failure.SILENCED, StereoCaptureContract.Failure.MICROPHONES_EMPTY))
+                                    diagnostic = diagnoseRejected(context, candidate, authorized, probe.reason, audioSource) ?: diagnostic
                                 null
                             }
                         }
@@ -346,7 +365,7 @@ internal class AndroidDictationPcmSource private constructor(
             val (recorder, route) = selection
             val fallback = DictationStereoTrial.fallbackFor(failure)
             if (!authorized()) { release(recorder); return null }
-            try { onDiagnostic(diagnostic) } catch (_: RuntimeException) {}
+            try { onDiagnostic(diagnostic.takeIf { route == null }) } catch (_: RuntimeException) {}
             return AndroidDictationPcmSource(recorder, authorized, route, onMode).also {
                 it.report(if (route != null) DictationStereoTrial.Mode.TRYING else fallback)
             }

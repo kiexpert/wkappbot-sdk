@@ -68,6 +68,30 @@ class DictationStatusTest {
             {WhisperReviewStore.Mode.OFF},{null}).isNull("stereo_startup_diagnostic"))
     }
 
+    @Test fun stereoRejectedDetailReportsCategoriesWithoutIdentity() {
+        val f = StereoCaptureContract.FormatKind.PCM16_STEREO_16K
+        val snapshot = StereoCaptureContract.StartupDiagnostic(
+            StereoCaptureContract.RawSourceSupport.UNSUPPORTED, f,f,f,
+            StereoCaptureContract.MappingKind.NON_INDEPENDENT,
+            StereoRejectedDiagnostic.Detail(StereoCaptureContract.Failure.MAPPING,
+                StereoRejectedDiagnostic.Source.MIC, StereoRejectedDiagnostic.Source.MIC,
+                StereoRejectedDiagnostic.Source.OTHER, false,
+                StereoRejectedDiagnostic.Presence.PRESENT, StereoRejectedDiagnostic.Presence.ABSENT,
+                2,2,2,StereoRejectedDiagnostic.Shape(1,1,1,0,1,1,0)))
+        val out = DictationStatus.result(Route.ALL,true,Phase.ACTIVE,{"active_verified"},
+            {WhisperReviewStore.Mode.ACTIVE},{null}, stereoDiagnostic = {snapshot})
+        val detail = out.getJSONObject("stereo_startup_diagnostic").getJSONObject("detail")
+        assertEquals("mapping",detail.getString("rejection"))
+        assertEquals("mic",detail.getString("requested_source"))
+        assertFalse(detail.has("audio_mode"))
+        assertFalse(detail.getBoolean("client_silenced"))
+        assertEquals(2,detail.getInt("device_channels"))
+        assertEquals(1,detail.getJSONObject("mapping_shape").getInt("microphone_count"))
+        assertFalse(detail.has("device_id"))
+        assertFalse(detail.has("session_id"))
+        assertFalse(detail.has("application"))
+    }
+
     @Test fun unknownArchiveDoesNotLieWithZero() {
         val missing = DictationStatus.result(Route.ALL,false,Phase.OFF,{"unsupported"},{WhisperReviewStore.Mode.OFF},{null})
         assertEquals("unavailable", missing.getString("archive_status"))
