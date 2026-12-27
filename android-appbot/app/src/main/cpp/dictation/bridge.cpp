@@ -90,6 +90,8 @@ jbyteArray decode(JNIEnv *j, jlong h, jshortArray data, jint n, jfloatArray lexi
         // A sentence the engine doubts is read up to five more times. One sample per re-read, not five: the same text on every
         // clip it can read, half the time on the ones it cannot. No re-read at all loops one phrase (scripts/dictation-stream/final-retry).
         p.greedy.best_of=1;
+        // A loop ends after what a fast speaker can say in this time, not at the engine's 220 tokens: speech takes 4 to 5 per second.
+        p.max_tokens=40+static_cast<int>(n)/1600;
         p.abort_callback=DecodeBudget::abort; p.abort_callback_user_data=&budget;
         // Encode only the utterance, not the whole 30 s window: one encoder frame per 320 samples, a 64-frame margin,
         // rounded up to 64, at most the model's 1500. Final decode keeps the existing margin.

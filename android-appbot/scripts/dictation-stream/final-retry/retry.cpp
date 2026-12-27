@@ -46,7 +46,8 @@ static int wrong(const std::string &x, const std::string &y) {
         for (size_t j = 1; j <= b.size(); ++j) { int old = d[j]; d[j] = std::min({d[j] + 1, d[j - 1] + 1, up + (a[i - 1] != b[j - 1])}); up = old; } }
     return d[b.size()];
 }
-struct Mode { const char *name; float inc; int best; };
+struct Mode { const char *name; float inc; int best; bool cap; };
+struct Clip { std::string name; V pcm; int ref; };  // ref: clean clip 0..3, 4 all of them, -1 no words
 int main(int argc, char **argv) {
     whisper_log_set([](ggml_log_level, const char *, void *) {}, nullptr);
     auto cp = whisper_context_default_params(); cp.use_gpu = false;
@@ -54,20 +55,25 @@ int main(int argc, char **argv) {
     if (!ctx) return 2;
     std::string d = argv[2]; std::vector<V> c; for (int i = 0; i < 4; ++i) c.push_back(wav(d + "/" + std::to_string(i) + ".wav"));
     V all = join({c[0], c[2], c[1], c[3]});
-    std::vector<std::pair<std::string, V>> set = {{"clip0", c[0]}, {"clip1", c[1]}, {"clip2", c[2]}, {"clip3", c[3]}, {"long", all},
-        {"long-quiet30", gain(all, -30)}, {"long-noise10", noisy(all, 10)}, {"long-noise0", noisy(all, 0)}, {"long-noise-5", noisy(all, -5)},
-        {"long-music", plus(all, music(16000 * 8))}, {"music-only", music(160000)}, {"noise-only", noisy(V(96000, 0.02f), 0)}};
-    const Mode modes[] = {{"five", .2f, 5}, {"in-app", .2f, 1}, {"two-passes", 1.f, 1}, {"no-retry", 0, 1}};
+    std::vector<Clip> set = {{"clip0", c[0], 0}, {"clip1", c[1], 1}, {"clip2", c[2], 2}, {"clip3", c[3], 3}, {"long", all, 4},
+        {"long-quiet30", gain(all, -30), 4}, {"long-noise10", noisy(all, 10), 4}, {"long-noise0", noisy(all, 0), 4}, {"long-noise-5", noisy(all, -5), 4},
+        {"long-music", plus(all, music(16000 * 8)), 4}, {"music-only", music(160000), -1}, {"noise-only", noisy(V(96000, 0.02f), 0), -1}};
+    for (int i = 0; i < 4; ++i) {
+        std::string at = "clip" + std::to_string(i);
+        for (float db : {0.f, -5.f, -10.f}) set.push_back({at + "-noise" + std::to_string(int(db)), noisy(c[i], db), i});
+        set.push_back({at + "-voice", plus(c[i], c[(i + 1) % 4]), i});  // another speaker as loud
+    }
+    const Mode modes[] = {{"five", .2f, 5, false}, {"one", .2f, 1, false}, {"in-app", .2f, 1, true}};
     std::string said[4], whole;  // the clean clips as decoded today are the reference
     int part = atoi(argv[3]), parts = atoi(argv[4]);
     for (size_t k = 0; k < set.size(); ++k) if (k < 4 || (int)k % parts == part) for (auto &m : modes) {
         if (k < 4 && part && m.best != 5) continue;
-        V &v = set[k].second; int n = v.size(); int steps = 0;
+        V &v = set[k].pcm; int n = v.size(); int steps = 0;
         auto p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
         p.n_threads = 2; p.language = "ko"; p.no_context = true; p.no_timestamps = true;
         p.print_special = p.print_progress = p.print_realtime = p.print_timestamps = false;
         p.audio_ctx = std::min(1500, std::max(64, (n / 320 + 64 + 63) / 64 * 64));
-        p.temperature_inc = m.inc; p.greedy.best_of = m.best;
+        p.temperature_inc = m.inc; p.greedy.best_of = m.best; if (m.cap) p.max_tokens = 40 + n / 1600;
         p.logits_filter_callback = [](whisper_context *, whisper_state *, const whisper_token_data *, int, float *, void *u) { ++*static_cast<int *>(u); };
         p.logits_filter_callback_user_data = &steps;
         auto *s = whisper_init_state(ctx); auto t = std::chrono::steady_clock::now();
@@ -75,8 +81,8 @@ int main(int argc, char **argv) {
         double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
         std::string text; for (int i = 0; i < whisper_full_n_segments_from_state(s); ++i) text += whisper_full_get_segment_text_from_state(s, i);
         if (k < 4 && m.best == 5) { said[k] = text; if (k == 3) whole = said[0] + said[2] + said[1] + said[3]; }
-        const std::string ref = k < 4 ? said[k] : k < 10 ? whole : std::string();
-        if (k >= 4 || !part) printf("%-13s %-10s rc=%d audio=%5.1f sec=%6.2f x=%.2f steps=%4d letters=%3zu of %3zu wrong=%3d\n", set[k].first.c_str(), m.name, rc,
+        const std::string ref = set[k].ref < 0 ? std::string() : set[k].ref == 4 ? whole : said[set[k].ref];
+        if (k >= 4 || !part) printf("%-13s %-10s rc=%d audio=%5.1f sec=%6.2f x=%.2f steps=%4d letters=%3zu of %3zu wrong=%3d\n", set[k].name.c_str(), m.name, rc,
             n / 16000., sec, sec / (n / 16000.), steps, letters(text).size(), letters(ref).size(), wrong(text, ref));
         fflush(stdout); whisper_free_state(s);
     }
