@@ -1,5 +1,5 @@
 // Live-word delay and update gaps of the streaming engine, alone and while a whisper final decodes beside it.
-// Engine-level measurement with the app's settings (streaming 2 threads, whisper 4); NOT the app itself.
+// Engine-level measurement with the app's settings (streaming 2 threads, whisper 2); NOT the app itself.
 // Usage: contention STREAM_DIR WHISPER_MODEL RUNS WAV...   Prints numbers only, never recognized text.
 #include "sherpa-onnx/c-api/c-api.h"
 #include <whisper.h>
@@ -66,7 +66,7 @@ int main(int argc, char **argv) {
             while (!stop.load()) {
                 const int n = static_cast<int>(final_clip.size());
                 auto p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-                p.n_threads = std::max(2, std::min(4, static_cast<int>(std::thread::hardware_concurrency())));
+                p.n_threads = 2;
                 p.language = "ko"; p.no_context = true; p.no_timestamps = true;
                 p.print_special = p.print_progress = p.print_realtime = p.print_timestamps = false;
                 p.audio_ctx = std::min(1500, std::max(64, (n / 320 + 64 + 63) / 64 * 64));

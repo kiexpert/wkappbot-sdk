@@ -10,7 +10,6 @@
 #include <memory>
 #include <mutex>
 #include <string>
-#include <thread>
 #include <vector>
 #include <sys/resource.h>
 namespace {
@@ -85,7 +84,9 @@ jbyteArray decode(JNIEnv *j, jlong h, jshortArray data, jint n, jfloatArray lexi
         if (j->ExceptionCheck()) return nullptr;
         for (int i=0;i<n;++i) samples[i]=input[i]/32768.0f;
         auto p=whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-        p.n_threads=std::clamp(static_cast<int>(std::thread::hardware_concurrency()),2,4); p.language="ko"; p.translate=false; p.no_context=true; p.no_timestamps=true;
+        // Two threads. The engine's threads spin at every step until the slowest arrives, and the live engine holds two cores:
+        // beside it a one-second decode took 32 s with four threads and 1.7 s with two (1.0 and 1.1 s on idle cores).
+        p.n_threads=2; p.language="ko"; p.translate=false; p.no_context=true; p.no_timestamps=true;
         p.print_special=p.print_progress=p.print_realtime=p.print_timestamps=false;
         // A sentence the engine doubts is read up to five more times. One sample per re-read, not five: the same text on every
         // clip it can read, half the time on the ones it cannot. No re-read at all loops one phrase (scripts/dictation-stream/final-retry).
