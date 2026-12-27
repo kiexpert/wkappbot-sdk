@@ -2,6 +2,8 @@ name: dictation-status-mcp-proof
 # Debug APK on an x86_64 emulator only: the dictation_status MCP tool is polled while public test speech goes into the emulator
 # microphone and AppBot is not in front. No secrets, no release artifact; uploaded files hold hashes, lengths and counts only.
 on:
+  push:
+    branches: [claude/dictation-two-voices-1227c]
   workflow_dispatch:
   pull_request:
     paths:
@@ -14,6 +16,7 @@ permissions:
   contents: read
 jobs:
   emulator:
+    if: github.event_name != 'push'
     name: dictation_status while speech plays (x86_64, API 34)
     runs-on: ubuntu-24.04
     timeout-minutes: 70
