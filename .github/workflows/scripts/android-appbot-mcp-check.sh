@@ -1833,6 +1833,13 @@ GOOD_REQUEST="{\"args\":[\"apk-update\",\"request\",\"$PROOF_CODE\",\"$PROOF_SHA
 mcp_tool wkappbot_cli "$GOOD_REQUEST" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
 check_update_stays_background
 echo "PASS: connected MCP CLI checks and prepares the APK without taking focus"
+# Require the exact confirmation notification, not a collapsed auto-group summary.
+NOTICE_GROUP_OK=""
+for _ in $(seq 1 20); do
+  if adb shell dumpsys notification --noredact | grep -E 'NotificationRecord\([^:]+: pkg=kr\.kivilab\.appbot\.debug user=[^ ]+ id=7741 tag=null ' | grep -E 'groupKey=owner-apk-confirmation([[:space:])]|$)' >/dev/null; then NOTICE_GROUP_OK=1; break; fi
+  sleep 1
+done
+[ "$NOTICE_GROUP_OK" = 1 ] || { echo "FAIL: exact confirmation notification did not use its distinct owner group"; exit 1; }
 # uiautomator can fail to dump (the window never idles) and leaves the previous file behind: remove it first, so an old
 # screen is never read as the current one. A failed dump leaves $1 absent.
 fresh_dump() {
@@ -1847,21 +1854,16 @@ tap_update_notice() {
   adb shell cmd statusbar expand-notifications
   for _ in 1 2 3 4 5 6; do
     fresh_dump notice.xml
-    cur="$(python3 - <<'PY'
-import re, xml.etree.ElementTree as ET
-try:
-    for n in ET.parse("notice.xml").iter("node"):
-        if n.get("package") == "com.android.systemui" and (n.get("text") or "").strip() == "WKAppBot 업데이트하시겠습니까?":
-            l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
-            print((l + r) // 2, (t + b) // 2)
-            break
-except Exception:
-    pass
-PY
-)"
+    cur="$(python3 android-appbot/scripts/owner-update-notice-target.py notice.xml)"
+    if [[ "$cur" == expand\ * ]]; then
+      adb shell input tap ${cur#expand }
+      prev=""
+      sleep 0.5
+      continue
+    fi
     if [ -n "$cur" ] && [ "$cur" = "$prev" ]; then
-      adb shell input tap $cur
-      echo "update notice tapped at $cur"
+      adb shell input tap ${cur#tap }
+      echo "exact update child tapped at ${cur#tap }"
       return 0
     fi
     prev="$cur"

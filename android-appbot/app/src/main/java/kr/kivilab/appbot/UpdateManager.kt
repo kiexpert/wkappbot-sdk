@@ -133,6 +133,8 @@ object UpdateManager {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
         val notification = Notification.Builder(ctx, UPDATE_CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            // Keep this distinct owner action out of Android auto-group summaries.
+            .setGroup("owner-apk-confirmation")
             .setContentTitle("WKAppBot 업데이트하시겠습니까?")
             .setContentText("눌러서 Android 설치 확인을 여세요. 자동으로 설치되지 않습니다.")
             .setContentIntent(pending).setDeleteIntent(dismiss).setAutoCancel(true).build()

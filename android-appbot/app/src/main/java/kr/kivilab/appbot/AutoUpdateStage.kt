@@ -61,6 +61,8 @@ internal object AutoUpdateStage {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         nm.notify(NOTICE_ID, Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            // Keep this distinct owner action out of Android auto-group summaries.
+            .setGroup("owner-apk-prepared")
             .setContentTitle("WKAppBot 새 버전 준비 완료")
             .setContentText("앱에서 새 버전 설치를 선택하고 Android 설치 확인을 해 주세요.")
             .setContentIntent(open).setAutoCancel(true).build())
