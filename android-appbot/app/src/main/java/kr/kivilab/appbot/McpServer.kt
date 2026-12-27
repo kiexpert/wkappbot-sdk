@@ -153,6 +153,7 @@ class McpServer : Service() {
         super.onCreate()
         ClientSessions.ensureAtLeastOne(this)
         thread(name = "appbot-shell-check", isDaemon = true) { ShellTool.shell(applicationContext) } // self-check only, no shell kept running
+        AiMailboxFile.open(this) // before the notice below: messages queued before the restart come back first
         AiLifecycleHost.started(this) // one "back online" notice to the pairings the last graceful stop saved
         startTimeMs = System.currentTimeMillis()
         instance = this
@@ -989,7 +990,8 @@ class McpServer : Service() {
         // Version is host-owned: never let an old or hot-swapped core shadow its own identity.
         if (name == "core_status") return textResult(CoreHost.status(applicationContext)
             .put("shell", ShellTool.status(applicationContext))
-            .put("runtimes", RuntimeHost.status(applicationContext)).toString(), false)
+            .put("runtimes", RuntimeHost.status(applicationContext))
+            .put("refusedConnections", OAuthClientRules.refusedReport()).toString(), false)
         // Core-first: an accessibility verb the core exports is answered by the core, not by the app's temporary copy (CoreRoute).
         if (CoreRoute.routable(name)) {
             val listed = CoreHost.toolsListJson(applicationContext)

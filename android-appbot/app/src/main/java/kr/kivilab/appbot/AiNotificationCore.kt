@@ -75,12 +75,16 @@ internal class AiNotificationCore(
 
     /** At initialize: a session of a paired credential becomes its own recipient. An unpaired OAuth client is NOT paired here (owner approval). */
     fun registerSession(token: String, base: String?, session: String) {
-        withCaller(token, base) { p -> mailbox.register(p.id, session, clientOf(session) ?: p.name) }
+        withCaller(token, base) { p ->
+            observe(p) // after a restart the pairing itself has no seat yet, and register() needs one
+            mailbox.register(p.id, session, clientOf(session) ?: p.name)
+        }
     }
 
     /** Pending messages for this session, to ride on its next tool result of any kind; null when none or unpaired. */
     fun inboxFor(token: String, base: String?, session: String): JSONArray? {
         val notes = withCaller(token, base) { p ->
+            observe(p)
             mailbox.register(p.id, session, clientOf(session) ?: p.name)
             mailbox.collect(p.id, session)
         } ?: return null
