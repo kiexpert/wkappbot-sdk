@@ -21,6 +21,7 @@ internal class OwnerOfflineDictation private constructor() {
     fun currentStereoStartupDiagnostic(): StereoCaptureContract.StartupDiagnostic? =
         startupDiagnostic.get().takeUnless { stopping.get() }
     private val activeDecoder = AtomicReference<OfflineWhisperSession?>()
+    private val activeFinalPool = AtomicReference<TrackFinalPool?>()
     private val activeCapture = AtomicReference<DictationCaptureLifecycle.Capture?>()
     private val activeGraph = AtomicReference<OfflineDictationPipeline?>()
     // Actual VAD progress and recognized prefixes share one utterance snapshot.
@@ -76,6 +77,7 @@ internal class OwnerOfflineDictation private constructor() {
         speakers.close()
         activeReview.getAndSet(null)?.close()
         activeDecoder.get()?.stop()
+        activeFinalPool.get()?.cancel()
     }
 
     companion object {
@@ -89,6 +91,7 @@ internal class OwnerOfflineDictation private constructor() {
             worker: Executor,
             onListening: () -> Unit,
             afterClose: () -> Unit,
+            trackProof: TrackFinalPool.DeviceProof? = null,
         ): OwnerOfflineDictation? {
             val app = context.applicationContext
             val run = OwnerOfflineDictation()
@@ -115,6 +118,8 @@ internal class OwnerOfflineDictation private constructor() {
                             root, model, permitted,
                         ) ?: return@execute
                         run.activeDecoder.set(decoder)
+                        val trackPool = trackProof?.let { TrackFinalPool.open(app,root,model,permitted,it) }
+                        run.activeFinalPool.set(trackPool)
                         DictationStreamEngine.load(app)
                         SpeakerEmbeddingEngine.load(app)
                         if (!permitted()) return@execute
@@ -190,7 +195,10 @@ internal class OwnerOfflineDictation private constructor() {
                             onSubmitted = DictationLiveStats.current::submitted,
                             onBacklog = { DictationBacklog.level = it },
                             onCaptureEnded = { run.requestStop() },
-                            workerTiming = run.workerTiming)
+                            workerTiming = run.workerTiming,
+                            trackFinalConfig = trackPool?.config { key ->
+                                run.presentation.heldOrdinal(key)?.let(run.speakers::confirmedOf)
+                            })
                         pipeline = graph
                         run.activeGraph.set(graph)
                         source = null
@@ -226,7 +234,9 @@ internal class OwnerOfflineDictation private constructor() {
                                     capture?.let { lifecycle?.stop(it) }
                                     run.activeCapture.set(null)
                                 } finally {
-                                    run.activeDecoder.getAndSet(null)?.close()
+                                    try { run.activeFinalPool.getAndSet(null)?.close() } finally {
+                                        run.activeDecoder.getAndSet(null)?.close()
+                                    }
                                 }
                             } finally {
                                 try { ownedDetector?.close() } finally { afterClose() }
