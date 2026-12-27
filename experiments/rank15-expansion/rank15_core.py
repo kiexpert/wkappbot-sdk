@@ -15,7 +15,10 @@ import hashlib
 import math
 import struct
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:  # numpy is only needed by sketch() and the batch DTW helpers
+    np = None
 
 N, HOP, MAX_CODES = 512, 160, 128
 EDGES = (70, 1021, 1397, 1699, 2647, 3557, 4919, 7507, 11197)
@@ -29,12 +32,20 @@ CAN2_SIZE = 299504
 OBS1_SHA = 'a9c7ceaa93fdc41cd54cd5f8de9fdbaa7deb31669374e15f121894ab7c14803f'
 OBS1_SIZE = 117034
 
-HANN = np.array([.5 - .5 * math.cos(2 * math.pi * i / (N - 1)) for i in range(N)], dtype=np.float64)
+def _require_numpy():
+    if np is None:
+        raise RuntimeError('numpy is required for the rank15 sketch and batch DTW helpers')
+
+
 _BAND = [next((b for b in range(8) if EDGES[b] <= i * 16000.0 / N < EDGES[b + 1]), -1)
          for i in range(N // 2 + 1)]
-BAND_BINS = [np.array([i for i, b in enumerate(_BAND) if b == k], dtype=np.int64) for k in range(8)]
 POWER_FLOOR = N * 1e-6
-POPCOUNT = np.array([i.bit_count() for i in range(32768)], dtype=np.uint8)
+if np is not None:
+    HANN = np.array([.5 - .5 * math.cos(2 * math.pi * i / (N - 1)) for i in range(N)], dtype=np.float64)
+    BAND_BINS = [np.array([i for i, b in enumerate(_BAND) if b == k], dtype=np.int64) for k in range(8)]
+    POPCOUNT = np.array([i.bit_count() for i in range(32768)], dtype=np.uint8)
+else:  # no-arg import check (e.g. script self-test on a runner without numpy)
+    HANN = BAND_BINS = POPCOUNT = None
 
 # Elementary grade-1 basic Hangul table: 19 initials x 21 vowels x (no coda + 7
 # representative codas ㄱ ㄴ ㄷ ㄹ ㅁ ㅂ ㅇ; Unicode coda indices 1,4,7,8,16,17,21).
@@ -80,6 +91,7 @@ def sketch(pcm):
     float64 rFFT; parity with the pure-Python radix-2 port is exercised by the
     `parity` evaluation check.
     """
+    _require_numpy()
     if len(pcm) % 2 or len(pcm) < 1024:
         raise ValueError('invalid pcm')
     x = np.frombuffer(pcm, dtype='<i2').astype(np.float64) / 32768.0
@@ -280,6 +292,7 @@ def dtw24_scalar(q, ref):
 
 def dtw24_batch(q, refs):
     """Vectorised identical rule. q: (24,), refs: (M,24) -> (M,) int32."""
+    _require_numpy()
     m = refs.shape[0]
     prev = np.full((m, 25), INF, dtype=np.int32)
     prev[:, 0] = 0
@@ -295,3 +308,8 @@ def dtw24_batch(q, refs):
                                        cur[:, j - 1] + d)
         prev = cur
     return prev[:, 24]
+
+
+if __name__ == '__main__':
+    print('rank15_core: library module (rank15 sketch port, WK15CAN2/WK15OBS1/WK15OBS2 parsers, '
+          'Rank15CandidateSearch port); numpy available: %s' % (np is not None))

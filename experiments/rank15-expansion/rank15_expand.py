@@ -28,7 +28,13 @@ import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import rank15_core as core  # noqa: E402
+try:
+    import rank15_core as core  # noqa: E402
+except ImportError as _core_error:  # numpy absent on a bare runner: still allow no-arg usage
+    core = None
+    CORE_IMPORT_ERROR = _core_error
+else:
+    CORE_IMPORT_ERROR = None
 
 NODE = os.environ.get('NODE', 'node')
 FFMPEG = os.environ.get('FFMPEG', 'ffmpeg')
@@ -814,6 +820,8 @@ def main():
     q = p.parse_args()
     if not hasattr(q, 'func'):
         p.print_usage(); return
+    if core is None:
+        raise SystemExit(f'rank15_core is unavailable ({CORE_IMPORT_ERROR}); install numpy first (pip install numpy)')
     q.func(q)
 
 
