@@ -50,10 +50,11 @@ awk '
   $0 == "PASS: three simultaneous synthetic speaker revisions and screenshot proof" { passes++ }
   $0 == "PASS: horizontal reading anchor and pending preparation cancellation proof" { uxpasses++ }
   $0 == "PASS: same-width compact Guide density and accessible stop proof" { densitypasses++ }
+  $0 == "PASS: actual streaming lane one-line tail and reading anchor proof" { lanepasses++ }
   /FAIL: synthetic multi-source proof:|^INSTRUMENTATION_FAILED:|^onError:|^INSTRUMENTATION_RESULT: shortMsg=/ { failed=1 }
   /^INSTRUMENTATION_CODE:/ { codes++; if ($0 != "INSTRUMENTATION_CODE: -1") failed=1 }
   NF { last=$0 }
-  END { exit !(passes==1 && uxpasses==1 && densitypasses==1 && codes==1 && !failed && last=="INSTRUMENTATION_CODE: -1") }
+  END { exit !(passes==1 && uxpasses==1 && densitypasses==1 && lanepasses==1 && codes==1 && !failed && last=="INSTRUMENTATION_CODE: -1") }
 ' /tmp/wk-multi-source-proof.log; then
   visual_success=true
 fi
@@ -66,7 +67,9 @@ for png in 01-unassigned.png 02-provisional.png 03-reassigned.png \
     10-cancel-MODELS.png 10-cancel-CONNECTION.png 11-late-start-blocked.png \
     12-density-old-100.png 13-density-new-100.png 12-density-old-130.png 13-density-new-130.png \
     14-density-terminal-denied.png 14-density-terminal-mono.png \
-    failure-manual.png failure-replay.png failure-follow-cancel.png failure-density.png; do
+    15-lane-short-100.png 16-lane-tail-100.png 17-lane-manual-100.png 18-lane-return-100.png \
+    15-lane-short-130.png 16-lane-tail-130.png 17-lane-manual-130.png 18-lane-return-130.png \
+    failure-manual.png failure-replay.png failure-follow-cancel.png failure-density.png failure-lane-scroll.png; do
   if adb exec-out run-as kr.kivilab.appbot.debug cat "files/dictation-multi-source-visual/$png" >"$visual/$png" 2>/dev/null &&
      python3 -c 'import sys; assert open(sys.argv[1], "rb").read(8) == b"\x89PNG\r\n\x1a\n"' "$visual/$png"; then
     continue
