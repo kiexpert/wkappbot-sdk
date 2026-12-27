@@ -14,6 +14,8 @@ internal class ChatGptLocal(files: File) {
     private val vault = ChatGptTokenVault(File(files, "chatgpt-plan/sign-in.bin"), ::key)
     private val signIn = ChatGptSignIn(network, vault, File(files, "chatgpt-plan/host-id"))
 
+    fun ready(): Boolean = !Distribution.PLAY && vault.load() != null
+
     fun start(brief: String, cli: SectorCli, deliver: (String) -> Unit): JSONObject = ChatGptDispatch(
         play = Distribution.PLAY,
         signedIn = { vault.load() != null },

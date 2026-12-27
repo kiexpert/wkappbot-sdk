@@ -729,6 +729,7 @@ class McpServer : Service() {
         override fun coreBudget(request: String) = CoreHost.budget(applicationContext, request)
         override fun filesDir() = this@McpServer.filesDir
         override fun runsLocally(model: String) = AgyCommand.isLocal(model) || ChatGptDispatch.isLocal(model)
+        override fun localReady(model: String) = !ChatGptDispatch.isLocal(model) || chatGpt.ready()
         private val chatGpt by lazy { ChatGptLocal(this@McpServer.filesDir) }
         override fun localSector(model: String, brief: String, cli: SectorCli, deliver: (String) -> Unit) =
             if (ChatGptDispatch.isLocal(model)) chatGpt.start(brief, cli, deliver)

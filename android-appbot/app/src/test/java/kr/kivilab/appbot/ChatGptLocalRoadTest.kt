@@ -178,6 +178,30 @@ class ChatGptLocalRoadTest {
         assertEquals("nothing runs once the pairing is gone", 1, host.backend.ran("git"))
     }
 
+    @Test
+    fun aPairedCodexKeepsItsWorkUntilThisPhoneCanRunTheSector() {
+        val host = Host(tmp.newFolder())
+        val caller = host.initialize()
+        val brief = "wkappbot skill read a\nwkappbot skill read b\nwkappbot skill read c\nreview"
+        fun send(): String {
+            host.call(caller, "skill", "search", "three", "word", "intent")
+            return host.call(caller, "exec", "Agent.cmd", "--model", "codex", "--brief", brief)
+        }
+        host.backend.ready = false
+        send()
+        assertNotNull("nobody of that name is paired: the phone answers, with its sign-in request", host.backend.cli)
+
+        host.backend.cli = null
+        host.pair("Codex")
+        val sent = send()
+        assertTrue(sent, sent.contains("sectorId") && sent.contains("Codex"))
+        assertNull(host.backend.cli)
+
+        host.backend.ready = true
+        send()
+        assertNotNull("signed in: the phone runs it", host.backend.cli)
+    }
+
     private class Kept : ChatGptTokenStore {
         @Volatile var kept: ChatGptToken? = null
         override fun load() = kept
@@ -230,6 +254,11 @@ class ChatGptLocalRoadTest {
             dispatcher.dispatch("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"caller\"}}}", token, sessionHeader = it)
         }
 
+        fun pair(name: String) {
+            registry.addWithToken("other-token-9876543210", name)
+            for (t in listOf(token, "other-token-9876543210")) notify.withCaller(t, null) { notify.observe(it) }
+        }
+
         fun call(session: String, vararg words: String): String = dispatcher.dispatch(JSONObject().put("jsonrpc", "2.0").put("id", 2)
             .put("method", "tools/call").put("params", JSONObject().put("name", "wkappbot_cli")
                 .put("arguments", JSONObject().put("args", JSONArray(words.toList())))).toString(), token, sessionHeader = session).toString()
@@ -252,7 +281,9 @@ class ChatGptLocalRoadTest {
         override fun codeWait(owner: String, service: String, timeoutMs: Long) = JSONObject()
         override fun coreBudget(request: String): String? = null
         override fun filesDir() = dir
+        var ready = true
         override fun runsLocally(model: String) = ChatGptDispatch.isLocal(model)
+        override fun localReady(model: String) = ready
         override fun localSector(model: String, brief: String, cli: SectorCli, deliver: (String) -> Unit): JSONObject {
             this.cli = cli
             return JSONObject().put("ok", true).put("sectorId", "s")

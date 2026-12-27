@@ -329,7 +329,11 @@ internal class McpDispatcher(
             is AgentDispatch.Parsed.Ok -> p.request
         }
         AgentDispatch.guard(req.brief)?.let { return fail("brief_guard", it) }
-        if (backend.runsLocally(req.model)) {
+        // A sector of this phone goes first once it can run; before that a paired AI of the same name keeps its work.
+        val toPaired = backend.runsLocally(req.model) && !backend.localReady(req.model) && notify.withCaller(token, base) { me ->
+            notify.mailbox.peers().let { peers -> AgentDispatch.pick(peers, req.model, peers.firstOrNull { it.name == me.name }?.id) } != null
+        } == true
+        if (backend.runsLocally(req.model) && !toPaired) {
             val me = notify.withCaller(token, base) { it.id } ?: return fail("pairing_required", "this client has no pairing to answer on")
             val road = SectorRoad(token, base)
             val r = backend.localSector(req.model, req.brief, road::run) { text ->

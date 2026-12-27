@@ -28,6 +28,8 @@ internal interface McpBackend {
     fun filesDir(): File?
     /** True when this host itself runs sectors for [model]; the default host runs none, so the call goes to a paired AI. */
     fun runsLocally(model: String): Boolean = false
+    /** False while that sector could only answer with a sign-in request or a refusal. */
+    fun localReady(model: String): Boolean = true
     /** Starts one local sector and returns its receipt ({ok, sectorId | error, ...}); the answer comes later through [deliver]. */
     fun localSector(model: String, brief: String, cli: SectorCli, deliver: (String) -> Unit): JSONObject =
         JSONObject().put("ok", false).put("error", "no_local_sectors").put("message", "this host runs no local sectors")
