@@ -58,7 +58,8 @@ internal class OwnerOfflineDictation private constructor() {
 
     fun captureQueueSnapshot(): DictationQueueSnapshot? {
         if (stopping.get()) return null
-        return activeGraph.get()?.queueSnapshot()?.copy(workerTiming = workerTiming.snapshot())
+        return activeGraph.get()?.queueSnapshot()?.copy(workerTiming = workerTiming.snapshot(),
+            decodePasses = activeDecoder.get()?.passCounts())
             ?.takeUnless { stopping.get() }
     }
 

@@ -129,12 +129,16 @@ internal class DictationQueuePressure {
     }
 }
 
+/** Whisper temperature passes for final decodes; passes above decodes means fallback re-decoding. */
+internal data class DictationDecodePasses(val decodes: Long, val passes: Long, val maxPasses: Long)
+
 /** Read-only capture counters; no PCM, text, endpoint contents, or device identity. */
 internal data class DictationQueueSnapshot(
     val pendingSamples: Int, val peakSamples: Int, val droppedFrames: Long,
     val droppedSamples: Long, val routeDiscardedSamples: Long, val platformEstimatedLostSamples: Long, val capacityFrames: Int,
     val currentPressure: DictationBacklogMonitor.Level, val historicalLoss: Boolean,
     val workerTiming: DictationWorkerTiming.Snapshot? = null,
+    val decodePasses: DictationDecodePasses? = null,
 ) {
     val queuedMillis get() = pendingSamples.toLong() * 1000 / 16_000
     val peakMillis get() = peakSamples.toLong() * 1000 / 16_000

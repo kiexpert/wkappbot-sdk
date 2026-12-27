@@ -68,6 +68,12 @@ internal class OfflineWhisperSession private constructor(private var handle: Lon
         } finally { metadata.fill(0f) }
     }
 
+    /** Never waits for a running decode. Null once stopped or closed. */
+    fun passCounts(): DictationDecodePasses? = synchronized(stopLock) {
+        if (stopped || handle == 0L) return@synchronized null
+        WhisperPcmBridge.passCounts(handle)?.let { DictationDecodePasses(it[0], it[1], it[2]) }
+    }
+
     fun stop() = synchronized(stopLock) {
         if (stopped) return@synchronized
         stopped = true
