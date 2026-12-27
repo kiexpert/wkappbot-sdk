@@ -46,6 +46,11 @@
         <activity android:name=".DebugDictationProgressFixtureActivity" android:exported="false" />
         <!-- CI-only: screens for recorded flows; see DebugFlowFixtureActivity. -->
         <activity android:name=".DebugFlowFixtureActivity" android:exported="true" />
+        <!-- CI-only: measures what this app's uid may do to reach a covered app; only adb shell holds DUMP. -->
+        <receiver
+            android:name=".DebugCoveredProbeReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
         <!-- CI-only: hands the emulator scripts a client token; only adb shell holds DUMP. -->
         <receiver
             android:name=".DebugTokenReceiver"

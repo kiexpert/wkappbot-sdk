@@ -1,0 +1,59 @@
+# Emulator proof for reading a covered app (API 34 and 36): which platform roads exist, and what AppBot answers.
+name: android-appbot-covered
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/a11y-covered-app-*"]
+    paths:
+      - ".github/workflows/android-appbot-covered.yml"
+      - ".github/workflows/scripts/android-appbot-covered-*"
+      - "android-appbot/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-appbot-covered-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  covered:
+    name: Covered app tree (API ${{ matrix.api }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build the debug APK and the second-app fixture
+        working-directory: android-appbot
+        run: |
+          set -eu
+          gradle :app:assembleDebug :kakao-fixture:assembleDebug --no-daemon
+          mkdir -p ../apk
+          cp app/build/outputs/apk/debug/app-debug.apk kakao-fixture/build/outputs/apk/debug/kakao-fixture-debug.apk ../apk/
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          script: bash .github/workflows/scripts/android-appbot-covered-probe.sh
