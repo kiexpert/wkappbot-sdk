@@ -39,13 +39,13 @@ internal object DictationModelDownload {
         }
     }
 
-    fun streamingPresent(context: Context): Boolean {
-        val root = context.noBackupFilesDir.resolve("offline-models")
-        return DictationCanaryModels.stream.all { (model, _) -> root.resolve(model.sha256 + ".model").let { it.isFile && it.length() == model.size } }
+    /** The files are digest-verified off the UI thread; not a native-load claim. */
+    suspend fun streamingPresent(context: Context): StreamModelIntegrity.FilesState = withContext(Dispatchers.IO) {
+        DictationStreamEngine.verifiedFiles(context)
     }
 
     /** The live word model, only on the owner's tap. [progress] is 0..100 of all four files; loads the engine once verified. */
-    suspend fun prepareStreaming(context: Context, progress: (Int) -> Unit): Boolean = withContext(Dispatchers.IO) {
+    suspend fun prepareStreaming(context: Context, progress: (Int) -> Unit): StreamModelIntegrity.FilesState = withContext(Dispatchers.IO) {
         val check = { coroutineContext.ensureActive() }
         val root = context.noBackupFilesDir.toPath().resolve("offline-models")
         val total = DictationCanaryModels.stream.sumOf { it.first.size }
@@ -61,8 +61,10 @@ internal object DictationModelDownload {
             }
         } catch (_: IOException) { false }
         catch (_: SecurityException) { false }
-        if (ready) DictationStreamEngine.load(context.applicationContext)
-        ready
+        val verified = if (ready) DictationStreamEngine.verifiedFiles(context)
+            else StreamModelIntegrity.FilesState.INVALID_OR_MISSING
+        if (verified == StreamModelIntegrity.FilesState.VERIFIED) DictationStreamEngine.load(context.applicationContext)
+        verified
     }
 
     internal fun allowed(url: URI): Boolean {

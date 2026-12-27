@@ -2,6 +2,7 @@ package kr.kivilab.appbot.ui
 
 import android.content.Context
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The on-device streaming recognizer. Present only when its libraries are packaged AND the four pinned model files were
@@ -19,26 +20,32 @@ internal object DictationStreamEngine {
     }
 
     private val ready = AtomicReference<StreamingAsr?>()
-    @Volatile private var loading = false
+    private val loading = AtomicBoolean(false)
+    private val integrity = StreamModelIntegrity()
+
+    // This checks files only, off-main by the caller; current() is native readiness.
+    fun verifiedFiles(context: Context): StreamModelIntegrity.FilesState = integrity.filesState(
+        context.noBackupFilesDir.toPath().resolve("offline-models"), DictationCanaryModels.stream.map { it.first })
 
     fun current(): StreamingAsr? = ready.get()
 
     /** Loads off the capture worker; the first utterances may still use the earlier preview. */
     fun load(context: Context) {
-        if (ready.get() != null || loading || !packaged) return
-        loading = true
+        if (ready.get() != null || !packaged || !loading.compareAndSet(false, true)) return
+        // The previous load may have published after our first readiness read.
+        if (ready.get() != null) { loading.set(false); return }
         val root = context.applicationContext.noBackupFilesDir.resolve("offline-models")
         Thread({
             try {
-                val files = DictationCanaryModels.stream.map { (model, _) ->
-                    root.resolve(model.sha256 + ".model").takeIf { it.isFile && it.length() == model.size }
-                }
-                if (files.all { it != null }) {
-                    val path = files.map { checkNotNull(it).absolutePath }
-                    val handle = DictationStreamNative.create(path[0], path[1], path[2], path[3], 2)
-                    if (handle != 0L) ready.set(Native(handle))
-                }
-            } finally { loading = false }
+                val handle = integrity.createVerified(root.toPath(), DictationCanaryModels.stream.map { it.first },
+                    create = { files ->
+                        val path = files.map { it.toAbsolutePath().toString() }
+                        DictationStreamNative.create(path[0], path[1], path[2], path[3], 2)
+                    }, discard = { if (it != 0L) DictationStreamNative.destroy(it) })
+                if (handle != null && handle != 0L) ready.set(Native(handle))
+            } catch (_: RuntimeException) { /* Keep the existing Whisper fallback. */ }
+            catch (_: LinkageError) { /* Engine unavailable; no native readiness claim. */ }
+            finally { loading.set(false) }
         }, "appbot-dictation-stream-load").start()
     }
 

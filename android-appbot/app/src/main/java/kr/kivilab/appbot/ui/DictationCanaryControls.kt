@@ -140,11 +140,20 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
 private fun DictationStreamDownloadRow() {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    var present by remember { mutableStateOf(DictationModelDownload.streamingPresent(context)) }
+    var present by remember { mutableStateOf<StreamModelIntegrity.FilesState?>(null) }
+    LaunchedEffect(context) { present = DictationModelDownload.streamingPresent(context) }
     var percent by remember { mutableStateOf<Int?>(null) }
     var failed by remember { mutableStateOf(false) }
-    if (present) {
-        Text("실시간 단어 모델 준비됨", style = MaterialTheme.typography.labelMedium)
+    if (present == null) {
+        Text("실시간 단어 모델 확인 중", style = MaterialTheme.typography.labelMedium)
+        return
+    }
+    if (present == StreamModelIntegrity.FilesState.VERIFIED) {
+        Text("실시간 단어 모델 파일 확인됨", style = MaterialTheme.typography.labelMedium)
+        return
+    }
+    if (present == StreamModelIntegrity.FilesState.VERIFIED_IDENTITY_UNAVAILABLE) {
+        Text("실시간 단어 모델 파일 확인됨 · 안전한 로드 검증 불가", style = MaterialTheme.typography.labelMedium)
         return
     }
     val running = percent
@@ -156,9 +165,9 @@ private fun DictationStreamDownloadRow() {
         failed = false
         percent = 0
         scope.launch {
-            val ok = DictationModelDownload.prepareStreaming(context) { value -> percent = value }
-            present = ok
-            failed = !ok
+            val state = DictationModelDownload.prepareStreaming(context) { value -> percent = value }
+            present = state
+            failed = state == StreamModelIntegrity.FilesState.INVALID_OR_MISSING
             percent = null
         }
     }) { Text("실시간 단어 모델 받기 (약 ${DictationCanaryModels.streamMegabytes}MB)") }
