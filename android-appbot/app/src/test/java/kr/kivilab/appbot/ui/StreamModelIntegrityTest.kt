@@ -112,4 +112,61 @@ class StreamModelIntegrityTest {
         assertNull(handle)
         assertEquals(42, discarded)
     }
+
+    private fun speakerFixture(root: Path): Pair<OfflineWhisperSession.Model, java.net.URI> {
+        val bytes = "campplus-fixture".toByteArray()
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        val model = OfflineWhisperSession.Model(bytes.size.toLong(), digest)
+        Files.write(root.resolve(digest + ".model"), bytes)
+        return model to java.net.URI("https://huggingface.co/synthetic-proof-only")
+    }
+
+    @Test fun optionalGroupsAreIndependentAndOnlyCorruptBytesAreMissing() = withModels { root ->
+        val speaker = speakerFixture(root)
+        val words = StreamModelIntegrity()
+        val voice = StreamModelIntegrity()
+        val voicePath = root.resolve(speaker.first.sha256 + ".model")
+        val wordsFiles = models.map { it to java.net.URI("https://huggingface.co/synthetic-proof-only") }
+        assertEquals(StreamModelIntegrity.FilesState.VERIFIED, words.filesState(root, models))
+        assertEquals(StreamModelIntegrity.FilesState.VERIFIED, voice.filesState(root, listOf(speaker.first)))
+        val original = Files.getLastModifiedTime(voicePath)
+        Thread.sleep(20)
+        Files.write(voicePath, "CAMPPLUS-FIXTURE".toByteArray())
+        Files.setLastModifiedTime(voicePath, original)
+        val bad = voice.filesState(root, listOf(speaker.first))
+        assertEquals(StreamModelIntegrity.FilesState.INVALID_OR_MISSING, bad)
+        assertEquals(listOf(speaker), missingLiveFiles(root, listOf(speaker), bad))
+        val good = words.filesState(root, models)
+        assertTrue(missingLiveFiles(root, wordsFiles, good).isEmpty())
+        assertEquals(7, words.createVerified(root, models, { 7 }, { fail() }))
+        assertNull(voice.createVerified(root, listOf(speaker.first), { fail("corrupt speaker reached native"); 1 }, { fail() }))
+        // A corrupt word file likewise cannot mark all four for unnecessary download.
+        Files.write(path(root, 0), "ENCODER".toByteArray())
+        assertEquals(listOf(wordsFiles.first()), missingLiveFiles(root, wordsFiles, words.filesState(root, models)))
+    }
+
+    @Test fun weakSpeakerIdentityDoesNotBecomeDownloadOrNativeReadiness() = withModels { root ->
+        val speaker = speakerFixture(root)
+        for (gate in listOf(StreamModelIntegrity(fileKey = { null }), StreamModelIntegrity(readChangedTime = { null }))) {
+            val state = gate.filesState(root, listOf(speaker.first))
+            assertEquals(StreamModelIntegrity.FilesState.VERIFIED_IDENTITY_UNAVAILABLE, state)
+            assertTrue(missingLiveFiles(root, listOf(speaker), state).isEmpty())
+            assertNull(gate.createVerified(root, listOf(speaker.first), { fail("unbound speaker reached native"); 1 }, { fail() }))
+        }
+    }
+
+    @Test fun replacementDuringSpeakerCreateDiscardsOnlyItsHandle() = withModels { root ->
+        val speaker = speakerFixture(root)
+        val path = root.resolve(speaker.first.sha256 + ".model")
+        val gate = StreamModelIntegrity()
+        var discarded = 0
+        assertNull(gate.createVerified(root, listOf(speaker.first), {
+            val replacement = root.resolve("replacement-speaker")
+            Files.write(replacement, "campplus-fixture".toByteArray())
+            Files.move(replacement, path, REPLACE_EXISTING)
+            19
+        }, { discarded = it }))
+        assertEquals(19, discarded)
+        assertEquals(23, StreamModelIntegrity().createVerified(root, models, { 23 }, { fail() }))
+    }
 }

@@ -98,3 +98,25 @@ internal class StreamModelIntegrity(
         catch (_: IOException) { false }
         catch (_: SecurityException) { false }
 }
+
+/** Separate byte proof from native readiness; unavailable identity is not a missing download. */
+internal data class LiveModelFiles(
+    val words: StreamModelIntegrity.FilesState,
+    val speaker: StreamModelIntegrity.FilesState,
+    val missing: List<Pair<OfflineWhisperSession.Model, java.net.URI>>,
+) {
+    val needsCheck get() = words == StreamModelIntegrity.FilesState.INVALID_OR_MISSING ||
+        speaker == StreamModelIntegrity.FilesState.INVALID_OR_MISSING
+}
+
+/** Only exact invalid/missing bytes are candidates for the existing explicit owner download. */
+internal fun missingLiveFiles(root: Path, files: List<Pair<OfflineWhisperSession.Model, java.net.URI>>,
+    state: StreamModelIntegrity.FilesState, authorized: () -> Boolean = { true },
+): List<Pair<OfflineWhisperSession.Model, java.net.URI>> {
+    if (state != StreamModelIntegrity.FilesState.INVALID_OR_MISSING) return emptyList()
+    return files.filter { (model, _) ->
+        try { OfflineWhisperSession.verifiedModelPath(root, model, authorized) == null }
+        catch (_: IOException) { true }
+        catch (_: SecurityException) { true }
+    }
+}

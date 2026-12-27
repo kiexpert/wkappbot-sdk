@@ -1,6 +1,7 @@
 # Dictation processing stages: evidence contract
 
-Source audit: official SDK main `70b3d3b4786900f8d2965c11ce5fc6b311d1ecd3` (#1291).
+Historical source audit: official SDK main `70b3d3b4786900f8d2965c11ce5fc6b311d1ecd3` (#1291).
+Current update (2026-12-27): signed r1546 source `39af0c138c15fdd79ab954791a0ca27d39cafc79`.
 The table distinguishes measured production paths from proposed independent stages.
 The proposed changes below are not runtime claims. Keep the stable live row and microphone foreground notification,
 permission checks, and stop controls unchanged.
@@ -11,7 +12,7 @@ permission checks, and stop controls unchanged.
 | --- | --- | --- |
 | 대기 중 | Current owner-authorized capture, no text or usable acoustic token | Existing stable-row design; no assertion that speech exists |
 | 구간 수집 중 / 속기 중 | `BoundedOfflineUtterance` → `DictationLiveProgress.COLLECTING` | Existing actual VAD observation; not syllable identity |
-| 인식 중 | `DictationLiveProgress.DECODING` | Existing actual endpoint decoder; includes the single lexical-probe path where applicable |
+| 인식 중 | `DictationLiveProgress.DECODING` is endpoint progress only; `DictationWorkerTiming.Stage.LIVE_PREVIEW` separately maps to `RunningStage.RECOGNIZING` | Endpoint plain/lexical and fallback prefix are separate observed operations (`BoundedOfflineUtterance.kt:147`, `DictationLiveRows.kt:62–64`); optional streaming feed is not individually measured by the fallback counter |
 | 미확정 음향 | `DictationLiveProgress.UNCLASSIFIED` | Existing real acoustic features only; never a speaker or phoneme |
 | 밀림 / 일부 손실 | `AsyncDictationPump`, `DictationBacklogMonitor`, `DictationStatusEvents` | Existing actual queue/history; keep loss visible and distinguish current pressure |
 | 채점 중 | `OfflineWhisperSession.probeLexicalReview` returns measured lexical probability evidence; `WhisperReviewStore.recordArchived` records it | Do not show a separate running stage today: lexical metadata is part of the same ASR call. A future actual independent scoring call may own an explicit state. Probability is not correctness or ground truth. |
@@ -24,7 +25,7 @@ permission checks, and stop controls unchanged.
 
 Existing `DictationWorkerTiming` gives capture-lifetime count, last/max wall and
 associated audio spans plus accumulated wall/audio spans for completed
-PLAIN_ASR, LEXICAL_ASR and ACOUSTIC_HINT invocations. Its separate
+PLAIN_ASR, LEXICAL_ASR and ACOUSTIC_HINT invocations (historical #1291); r1546 adds VAD, ARCHIVE and fallback LIVE_PREVIEW. Its separate
 `activeStage()` uses current route and operation identity; the counters alone
 do not prove that a stage is running. `WhisperReviewStore`
 candidate counts and archive revision changes are likewise results, not active
@@ -36,15 +37,16 @@ work. Public research/simulation does not make a production stage available.
   capture preview. Its consumer is the original decoder worker. The owner UI
   separately polls the live snapshot; current capture/decoding/acoustic hint
   labels only represent independently observed active operations.
-- The serial consumer executes VAD and bounded utterance assembly, one endpoint
+- The serial consumer executes VAD and bounded utterance assembly, optional live preview, one endpoint
   decode (plain or lexical review), canonical archive admission, then optional
   metadata review/acoustic hint. The acoustic pass can cancel under queue pressure;
   the existing main path does not retain deferred PCM. It is not a denoiser.
   No LLM correction stage is established.
-- The bounded decoder currently returns no lexical partial during collection;
-  shorthand is a non-linguistic feature code. A streaming provider could send
-  audio-backed text with the current utterance identity, but it is not installed
-  by this document. The current single route is not a proved speaker track.
+- Shorthand remains a non-linguistic feature code. r1546 has a same-worker,
+  cadence-/queue-gated optional fallback prefix decode and an optional downloaded
+  on-device streaming model, when its native engine is ready at utterance start.
+  Neither preview is archive/IME text. The single route is not a proved speaker
+  track; channel-balance word lanes are not independent speech decoding.
   Keep the anonymous live line continuous without creating guessed identities.
   Attach shorthand to text only with current same-utterance evidence, never
   from a globally queued capture which may be newer. A genuine endpoint and
@@ -75,9 +77,9 @@ and losses under matched input duration and workload. Use per-stage counts,
 audio span, wall-time distribution and real-time factor (wall/audio duration).
 Do not add overlapping durations to claim end-to-end latency; measure
 capture-to-visible and capture-to-final separately with a defined monotonic
-clock and valid capture time. The audited official counters measure ASR/acoustic work only. The separate
-VAD/archive timing candidate adds route-current completed detector and archive
-invocation counts, wall/input spans and accumulated microsecond wall totals
+clock and valid capture time. The historical #1291 source measured ASR/acoustic work only. r1546
+adds route-current completed VAD, archive and fallback live-prefix invocation
+counts, wall/input spans and accumulated microsecond wall totals
 (archive input span is explicitly zero). These are diagnostic counters, not
 new visible running-stage indicators. Calls are not a count of successful saves
 or recognized syllables. Confirm the exact reviewed revision before treating
@@ -85,6 +87,12 @@ these counters as available; actual installed-device timings, review queue and
 end-to-end measurements remain NOT_RUN until measured. Compare serial and
 bounded concurrent variants with exact same fixtures to check throughput,
 latency, quality, cancellation, memory and no regression of required work.
+
+## Actual signed baseline (2026-12-27)
+
+- [Run 52062448536](https://github.com/kiexpert/wkappbot-sdk/actions/runs/52062448536): actual r1546 normal Guide, public synthetic virtual mic, CER 17/46, both Korean final rows, first actual VAD ordinal about 4.53s from stream start, finals 66.016s/51.044s after stream end; no live lexical preview/lane words. Optional model was not downloaded.
+- Lag observed, no LOST marker observed; numeric diagnostics BLOCKED at ordinary MCP start verification. Actual queue/drop/route-discard/platform estimates and stage wall times unavailable. Do not infer zero loss or assign the delay to a particular stage. The fixed 4,500-entry ring can contain partial samples; entry capacity is not a guaranteed 90s of audio. Optional streaming model readiness and actual word output are separate checks.
+- Exact implementation anchors: `OwnerOfflineDictation.kt:148–170`, `BoundedOfflineUtterance.kt:109–141`, `LiveWordPreviewCadence.kt:18–34,45–52`, `OfflineDictationPipeline.kt:67,155–179`, `AsyncDictationPump.kt:132–199`. No Fold5 proof.
 
 ## Further presentation instrumentation (separate future patch)
 

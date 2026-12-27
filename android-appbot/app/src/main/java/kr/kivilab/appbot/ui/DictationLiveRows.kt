@@ -236,6 +236,24 @@ internal object DictationChatPresentation {
         return "$previous ? =$current"
     }
 
+    /** The code as the row shows it: status words and sound codes stand in parentheses, recognized words do not. */
+    fun shownCode(code: String): String = "(=$code)"
+
+    /** Code of the newest acoustic chunk only, at most 6 glyphs. The unassigned tail is used only when the row
+     * has no progress of its own. Null for an ended row or without evidence. UI-only; never counted as a word. */
+    fun liveTail(row: DictationLiveRows.Row, unassigned: DictationLiveProgress?): String? {
+        // A sentence awaiting its final shows its label after its words, never a code.
+        // A speaker's line may hold one and also be speaking again: its own progress says so.
+        val own = row.progress
+        if (own == null && row.view.tentative.endsWith(SingleRouteLivePresentation.CORRECTING)) return null
+        val source = if (own != null) own.takeIf { row.sourceState == DictationLiveRows.SourceState.ACTIVE }
+            else unassigned.takeIf { row.sourceState != DictationLiveRows.SourceState.ENDED }
+        val glyphs = source?.shorthand?.takeIf { it.isNotEmpty() } ?: return null
+        val cuts = checkNotNull(source).candidateBreaks.filter { it in 1 until glyphs.length }.distinct().sorted()
+        val start = cuts.lastOrNull() ?: 0
+        return encodeAcoustic(glyphs.substring(start).takeLast(6))
+    }
+
     fun rhythmLabel(progress: DictationLiveProgress?): String? =
         progress?.estimatedSyllableFrames?.takeIf { it in 5..23 }?.let { "추정 박자 ${it * 20}ms" }
 

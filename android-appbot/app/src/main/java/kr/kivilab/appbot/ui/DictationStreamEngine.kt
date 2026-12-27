@@ -31,12 +31,13 @@ internal object DictationStreamEngine {
 
     /** Loads off the capture worker; the first utterances may still use the earlier preview. */
     fun load(context: Context) {
-        if (ready.get() != null || !packaged || !loading.compareAndSet(false, true)) return
+        if (ready.get() != null || !loading.compareAndSet(false, true)) return
         // The previous load may have published after our first readiness read.
         if (ready.get() != null) { loading.set(false); return }
         val root = context.applicationContext.noBackupFilesDir.resolve("offline-models")
         Thread({
             try {
+                if (!packaged) return@Thread
                 val handle = integrity.createVerified(root.toPath(), DictationCanaryModels.stream.map { it.first },
                     create = { files ->
                         val path = files.map { it.toAbsolutePath().toString() }
@@ -53,6 +54,8 @@ internal object DictationStreamEngine {
         @Synchronized override fun feed(pcm: ShortArray, offset: Int, count: Int): List<StreamingAsr.Token> =
             parse(checkNotNull(DictationStreamNative.feed(handle, pcm, offset, count)))
         @Synchronized override fun reset() = DictationStreamNative.reset(handle)
+        @Synchronized override fun finish(): List<StreamingAsr.Token> =
+            parse(checkNotNull(DictationStreamNative.finish(handle)))
     }
 
     internal fun parse(bytes: ByteArray): List<StreamingAsr.Token> = bytes.toString(Charsets.UTF_8).split('\n')

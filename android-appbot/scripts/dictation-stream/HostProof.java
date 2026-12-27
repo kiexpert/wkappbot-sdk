@@ -64,8 +64,8 @@ public final class HostProof {
                 last = now;
             }
             int words = last.isEmpty() ? 0 : last.split("\\s+").length;
-            System.out.printf("%s audio=%.2fs first_word_after_voice=%.2fs first_token_start=%.2fs words=%d max_update_gap=%.2fs compute=%.2fs worst_frame=%dms :: %s%n",
-                new File(args[f]).getName(), pcm.length / 16000.0, firstAudio, firstStart, words, gap, computeNanos / 1e9, worstNanos / 1_000_000, last);
+            System.out.printf("%s audio=%.2fs first_word_after_voice=%.2fs first_token_start=%.2fs words=%d max_update_gap=%.2fs compute=%.2fs worst_frame=%dms%n",
+                new File(args[f]).getName(), pcm.length / 16000.0, firstAudio, firstStart, words, gap, computeNanos / 1e9, worstNanos / 1_000_000);
             // token start times must restart with each utterance (the lane of a word is read from them)
             ok &= last.indexOf('\uFFFD') < 0; // no half letter
             ok &= words > 0 && firstStart >= 0 && firstStart < pcm.length / 16000.0;

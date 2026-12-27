@@ -41,7 +41,8 @@ internal object StereoCaptureContract {
     enum class FormatKind { PCM16_STEREO_16K, PCM16_STEREO_48K, PCM16_STEREO_OTHER_RATE, OTHER }
     enum class MappingKind { EMPTY, INDEPENDENT_DIRECT, NON_INDEPENDENT, UNAVAILABLE }
     data class StartupDiagnostic(val rawSource: RawSourceSupport, val record: FormatKind,
-        val client: FormatKind, val device: FormatKind, val mapping: MappingKind)
+        val client: FormatKind, val device: FormatKind, val mapping: MappingKind,
+        val detail: StereoRejectedDiagnostic.Detail? = null)
 
     fun rawSupport(property: String?): RawSourceSupport = when (property) {
         "true" -> RawSourceSupport.SUPPORTED

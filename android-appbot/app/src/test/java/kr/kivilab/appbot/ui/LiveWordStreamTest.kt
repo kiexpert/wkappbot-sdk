@@ -53,9 +53,11 @@ class LiveWordStreamTest {
         assertEquals(listOf(LiveWordLane.LEFT, LiveWordLane.RIGHT), words.map { it.lane })
     }
 
-    private class FakeAsr(private val script: (Int) -> List<StreamingAsr.Token>) : StreamingAsr {
+    private class FakeAsr(private val flushed: List<StreamingAsr.Token> = emptyList(),
+        private val script: (Int) -> List<StreamingAsr.Token>) : StreamingAsr {
         var fed = 0
         var resets = 0
+        override fun finish() = flushed
         override fun feed(pcm: ShortArray, offset: Int, count: Int) = script(++fed)
         override fun reset() { resets++; fed = 0 }
     }
@@ -97,6 +99,37 @@ class LiveWordStreamTest {
         val whisper = mutableListOf<Int>()
         run(utterance(StreamingLiveWords { asr }, whisper), 160)
         assertEquals(listOf(140 * 320), whisper)
+    }
+
+    private fun endOfShortUtterance(asr: FakeAsr): List<String> {
+        val stream = StreamingLiveWords { asr }
+        check(stream.begin())
+        stream.frame(ShortArray(320), 0, 320, null)
+        return listOfNotNull(stream.finish()?.text)
+    }
+
+    @Test fun theEndOfAnUtteranceShowsWhatTheFlushReads() {
+        assertEquals(listOf("가"), endOfShortUtterance(FakeAsr(flushed = tok(0f to " 가")) { emptyList() }))
+    }
+
+    @Test fun aBlankResultStaysBlank() {
+        assertTrue(endOfShortUtterance(FakeAsr { emptyList() }).isEmpty())
+    }
+
+    @Test fun wordsFoundAtTheEndAreHandedOverBeforeTheFinalDecode() {
+        val order = mutableListOf<String>()
+        var voiced = 0
+        val detector = object : BoundedOfflineUtterance.Detector {
+            override fun speech(frame: ShortArray) = voiced++ < 10
+            override fun reset() { voiced = 0 }
+        }
+        val recognizer = BoundedOfflineUtterance(detector, { _, _ ->
+            order.add("decode")
+            OfflineDictationPipeline.Observation.Discard
+        }, null, liveStream = StreamingLiveWords { FakeAsr(flushed = tok(0f to " 가")) { emptyList() } },
+            onLiveTail = { order.add(it.text) })
+        run(recognizer, 60)
+        assertEquals(listOf("가", "decode"), order)
     }
 
     @Test fun thePreviewKeepsTheWordsAndSplitsAtTheStablePrefix() {

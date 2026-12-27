@@ -30,9 +30,11 @@ import androidx.compose.ui.text.withStyle
  */
 @Composable
 internal fun DictationLiveLanes(words: List<LiveWord>, style: TextStyle, color: Color, stableShadow: Shadow?,
-    tentativeShadow: Shadow?, modifier: Modifier) {
+    tentativeShadow: Shadow?, modifier: Modifier, tail: String? = null) {
     val lanes = words.map { it.lane }.distinct().sorted()
     val mono = lanes == listOf(LiveWordLane.CENTER)
+    // The newest acoustic code follows the newest word, in that word's lane only.
+    val newestLane = words.lastOrNull()?.lane
     Column(modifier.testTag("dictation_live_horizontal_body")) {
         lanes.forEach { lane ->
             key(lane) {
@@ -58,6 +60,9 @@ internal fun DictationLiveLanes(words: List<LiveWord>, style: TextStyle, color: 
                                 val display = word.text.replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
                                 if (word.stable) withStyle(SpanStyle(shadow = stableShadow)) { append(display) }
                                 else withStyle(SpanStyle(color = color, shadow = tentativeShadow)) { append(display) }
+                            }
+                            if (tail != null && lane == newestLane) {
+                                withStyle(SpanStyle(color = color, shadow = tentativeShadow)) { append(" " + DictationChatPresentation.shownCode(tail)) }
                             }
                         }, modifier = Modifier.fillMaxWidth().testTag("dictation_live_lane_${lane.name.lowercase()}")
                             .horizontalScroll(scroll).widthIn(min = maxWidth).semantics {
