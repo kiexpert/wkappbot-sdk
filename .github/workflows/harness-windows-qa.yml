@@ -1212,7 +1212,7 @@ jobs:
             echo "pwsh on PATH: $(command -v pwsh || echo none)"
           fi
           out=$(node tools/wkjs/suites.js 2>&1); rc=$?
-          printf '%s\n' "$out" | grep -E '^(RESULT|PASS|FAIL|  DETAIL)' | perl -MDigest::SHA=sha256_hex -pe 's{(?<![\w/.~:-])(/?(?:[\w.-]+/)+[\w.-]+|[\w.-]+\.(?:py|psm?1|sh|m?js))\b}{my $n=$1; ($n=~m{^[\d./]+$}) ? $n : "<name sha256:".substr(sha256_hex($n),0,8).">"}ge' | cut -c1-400 > "$out_f"
+          printf '%s\n' "$out" | grep -E '^(RESULT|PASS|FAIL|  DETAIL)' | perl -MDigest::SHA=sha256_hex -pe 's{(?<![\w/.~:-])(/?(?:[\w.-]+/)+[\w.-]+|[\w.-]+\.(?:py|psm?1|sh|m?js))\b}{my $n=$1; ($n=~m{^[\d./]+$}) ? $n : "<name sha256:".substr(sha256_hex($n),0,8).">"}ge' | cut -c1-900 > "$out_f"
           cat "$out_f"
           { echo "### node suites ${{ runner.os }} / ${{ matrix.ps }} (rc=$rc)"; echo '```'; cat "$out_f"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           [ "$rc" = 0 ] || { echo "a suite is red (rc=$rc)"; exit 1; }
