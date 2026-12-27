@@ -236,6 +236,9 @@ internal object DictationChatPresentation {
         return "$previous ? =$current"
     }
 
+    /** The code as the row shows it: status words and sound codes stand in parentheses, recognized words do not. */
+    fun shownCode(code: String): String = "(=$code)"
+
     /** Code of the newest acoustic chunk only, at most 6 glyphs. The unassigned tail is used only when the row
      * has no progress of its own. Null for an ended row or without evidence. UI-only; never counted as a word. */
     fun liveTail(row: DictationLiveRows.Row, unassigned: DictationLiveProgress?): String? {

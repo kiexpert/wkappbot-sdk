@@ -133,8 +133,8 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             val output = File(app.filesDir, "dictation-multi-source-visual").apply {
                 check(!exists()); check(mkdir())
             }
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 =Ag"),
-                "fixture-d" to ExpectedRow("언논 2 :", "셋째 확인 =EQ", "미확정 음향 · 화자 미배정")))
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 (=Ag)"),
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 확인 (=EQ)", "미확정 음향 · 화자 미배정")))
             val guide = ownedVisible(automation.rootInActiveWindow)
             check(guide.any { tag(it) == "home_dictation_card" })
             check(guide.any { tag(it) == "home_dictation_feed" })
@@ -148,26 +148,26 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             check(guide.none { it.text?.toString()?.contains("교정중") == true })
             screenshot(File(output, "01-unassigned.png"))
             clickFixture("fixture_full_records")
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 =Ag"),
-                "fixture-d" to ExpectedRow("언논 2 :", "셋째 확인 =EQ", "미확정 음향 · 화자 미배정")))
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 (=Ag)"),
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 확인 (=EQ)", "미확정 음향 · 화자 미배정")))
             next()
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 완료 =Aw"),
-                "fixture-d" to ExpectedRow("언논 2 :", "셋째 장치 점검 =Eg"),
-                "fixture-b" to ExpectedRow("언논 3 :", "둘째 연결 중 =Ag")))
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 완료 (=Aw)"),
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 장치 점검 (=Eg)"),
+                "fixture-b" to ExpectedRow("언논 3 :", "둘째 연결 중 (=Ag)")))
             scrollArchiveWhileLive()
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 완료 =Aw"),
-                "fixture-d" to ExpectedRow("언논 2 :", "셋째 장치 점검 =Eg"),
-                "fixture-b" to ExpectedRow("언논 3 :", "둘째 연결 중 =Ag")))
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 완료 (=Aw)"),
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 장치 점검 (=Eg)"),
+                "fixture-b" to ExpectedRow("언논 3 :", "둘째 연결 중 (=Ag)")))
             screenshot(File(output, "02-provisional.png"))
             next()
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 전송 시작 =BA"),
-                "fixture-d" to ExpectedRow("언논 2 :", "셋째 점검 완료 =Ew"),
-                "fixture-c" to ExpectedRow("화자 3 :", "둘째 연결 완료 =FA")))
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 전송 시작 (=BA)"),
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 점검 완료 (=Ew)"),
+                "fixture-c" to ExpectedRow("화자 3 :", "둘째 연결 완료 (=FA)")))
             screenshot(File(output, "03-reassigned.png"))
             next()
             // A real active empty provider update keeps its speaker row; ended B is removed.
             awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "(대기 중)…"),
-                "fixture-d" to ExpectedRow("언논 2 :", "셋째 점검 완료 =Ew")))
+                "fixture-d" to ExpectedRow("언논 2 :", "셋째 점검 완료 (=Ew)")))
             next()
             // Complete revoked snapshot clears every live row, while archive fixture survives.
             awaitRowSnapshot(emptyMap())
@@ -186,14 +186,14 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
         try {
             val output = File(app.filesDir, "dictation-multi-source-visual")
             check(output.isDirectory)
-            val a2 = ExpectedRow("화자 1 :", "The morning dream arrived at the center =Ag")
-            val a4 = ExpectedRow("화자 1 :", "The morning train arrives at the central station. Please keep a ticket ready. =Aw")
-            val d2 = ExpectedRow("화자 2 :", "The bloomer book is lying beside =EQ")
-            val d4 = ExpectedRow("화자 2 :", "The bloomer book is lying beside the open window, coated on the table. =Ew")
-            val d2Unassigned = ExpectedRow("화자 2 :", "The bloomer book is lying beside =EQ",
+            val a2 = ExpectedRow("화자 1 :", "The morning dream arrived at the center (=Ag)")
+            val a4 = ExpectedRow("화자 1 :", "The morning train arrives at the central station. Please keep a ticket ready. (=Aw)")
+            val d2 = ExpectedRow("화자 2 :", "The bloomer book is lying beside (=EQ)")
+            val d4 = ExpectedRow("화자 2 :", "The bloomer book is lying beside the open window, coated on the table. (=Ew)")
+            val d2Unassigned = ExpectedRow("화자 2 :", "The bloomer book is lying beside (=EQ)",
                 "미확정 음향 · 화자 미배정")
-            val b2 = ExpectedRow("화자 3? :", "Power Engineering Project =Eg")
-            val b4 = ExpectedRow("화자 3 :", "Our engineering project improves voicing speech the next =FA")
+            val b2 = ExpectedRow("화자 3? :", "Power Engineering Project (=Eg)")
+            val b4 = ExpectedRow("화자 3 :", "Our engineering project improves voicing speech the next (=FA)")
             awaitRowSnapshot(mapOf("fixture-a" to a2, "fixture-d" to d2Unassigned))
             screenshot(File(output, "04-replay-initial.png"))
             awaitRowSnapshot(mapOf("fixture-a" to a2, "fixture-d" to d2, "fixture-b" to b2))

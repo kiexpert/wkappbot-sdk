@@ -19,6 +19,12 @@ class LiveModelTapOnlyTest {
         assertTrue(row.contains("$" + "running%"))
     }
 
+    @Test fun aMissingSpeakerModelIsRecognizedAsSuch() {
+        // Model compares by identity: the button's name and the download percent compare entries of these lists
+        assertEquals(listOf(DictationCanaryModels.speaker), DictationCanaryModels.live - DictationCanaryModels.stream.toSet())
+        assertTrue(DictationCanaryModels.live.any { it.first == DictationCanaryModels.stream[0].first })
+    }
+
     @Test fun nothingElseFetchesTheStreamModel() {
         // the files' addresses are read by the downloader alone, and the dictation setup never touches them
         assertEquals(listOf("DictationModelDownload.kt"), using("missing.all { (model, source)"))

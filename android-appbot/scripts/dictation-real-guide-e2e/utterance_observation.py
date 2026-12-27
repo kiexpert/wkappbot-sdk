@@ -18,6 +18,11 @@ PAIR = re.compile(r"(?<!\S)=(" + CODE + r")(?: \? =(" + CODE + r"))?(?!\S)")
 GLYPHS = "·▁▂▃▄⠁⠃⠇⡇"
 
 
+def unwrapped(text):
+    """The app shows a code as (=CODE); older builds showed =CODE. Both read as =CODE here."""
+    return re.sub(r"(?<!\S)\((=[^()]*)\)(?!\S)", r"\1", text)
+
+
 def tag(node):
     return node.get("resource-id", "").rsplit("/", 1)[-1]
 
@@ -30,7 +35,7 @@ def label(row, resource):
     matches = tagged(list(row.iter("node")), resource)
     if len(matches) != 1:
         return None
-    return " ".join(n.get("text", "") for n in matches[0].iter("node") if n.get("text")).strip()
+    return unwrapped(" ".join(n.get("text", "") for n in matches[0].iter("node") if n.get("text")).strip())
 
 
 def acoustic(code):
@@ -104,7 +109,7 @@ def lane_evidence(card, row):
         if name not in LANES or name in parts or not any(x is n for x in body.iter("node")):
             return False
         raw = " ".join(x.get("text", "") for x in n.iter("node") if x.get("text")).strip()
-        text = " ".join(unicodedata.normalize("NFC", raw.removeprefix("… ")).split())
+        text = " ".join(unicodedata.normalize("NFC", unwrapped(raw.removeprefix("… "))).split())
         # One canonical acoustic tail may follow the newest word, in one lane only. It is never a word.
         tail = re.search(r" =(" + CODE + r")$", text)
         if tail and acoustic(tail.group(1)):

@@ -62,7 +62,7 @@ internal fun DictationLiveLanes(words: List<LiveWord>, style: TextStyle, color: 
                                 else withStyle(SpanStyle(color = color, shadow = tentativeShadow)) { append(display) }
                             }
                             if (tail != null && lane == newestLane) {
-                                withStyle(SpanStyle(color = color, shadow = tentativeShadow)) { append(" =$tail") }
+                                withStyle(SpanStyle(color = color, shadow = tentativeShadow)) { append(" " + DictationChatPresentation.shownCode(tail)) }
                             }
                         }, modifier = Modifier.fillMaxWidth().testTag("dictation_live_lane_${lane.name.lowercase()}")
                             .horizontalScroll(scroll).widthIn(min = maxWidth).semantics {

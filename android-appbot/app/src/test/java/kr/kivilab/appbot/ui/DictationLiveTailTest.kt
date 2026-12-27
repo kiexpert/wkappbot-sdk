@@ -34,6 +34,8 @@ class DictationLiveTailTest {
 
     @Test fun unassignedEvidenceOnlyWithoutOwnProgress() {
         assertEquals("AQ", DictationChatPresentation.liveTail(row(null), progress("\u2581")))
+        assertEquals("(=AQ)", DictationChatPresentation.shownCode("AQ"))
+        assertEquals("(교정중...)", SingleRouteLivePresentation.CORRECTING)
         assertEquals("AxE", DictationChatPresentation.liveTail(row(progress("\u2583\u2801")), progress("\u2581")))
     }
 

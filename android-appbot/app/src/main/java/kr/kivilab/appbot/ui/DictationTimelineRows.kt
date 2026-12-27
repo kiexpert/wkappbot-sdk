@@ -112,8 +112,9 @@ internal fun DictationLiveSourceRow(
     // Visible text carries only the newest acoustic code; every status word stays in stateDescription.
     val tail = DictationChatPresentation.liveTail(row, unassignedTail)
     val visibleTentative = when {
-        pending -> tail?.let { "=$it" } ?: if (line.acoustic) "=${line.tentative}" else line.tentative
-        else -> line.tentative + (tail?.let { " =$it" } ?: "")
+        pending -> tail?.let(DictationChatPresentation::shownCode)
+            ?: if (line.acoustic) DictationChatPresentation.shownCode(line.tentative) else line.tentative
+        else -> line.tentative + (tail?.let { " " + DictationChatPresentation.shownCode(it) } ?: "")
     }
     // One actual composable and scroll state for progress/partial transitions.
     val scroll = rememberDictationTailScroll()

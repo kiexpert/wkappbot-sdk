@@ -221,7 +221,7 @@ def seen_rows():
     except (ET.ParseError, subprocess.CalledProcessError, ValueError):
         return None
     return {"labels": [t.strip(" :=") for tag, t, _ in shown if tag == "local_dictation_live_speaker_label"],
-            "sound_code": any(re.search(r"=[A-Za-z0-9+/_-]+$", t) for _, t, _ in shown)}
+            "sound_code": any(re.search(r"\(=[A-Za-z0-9+/_-]+\)$", t) for _, t, _ in shown)}
 
 
 def shoot(discovery, wavs, out):

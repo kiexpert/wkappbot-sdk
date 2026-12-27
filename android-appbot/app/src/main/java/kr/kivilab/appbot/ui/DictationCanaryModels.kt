@@ -15,7 +15,7 @@ internal object DictationCanaryModels {
     val vadSource = URI("https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin")
     /** Streaming Korean zipformer (Apache-2.0 model card) for the live word row: encoder, decoder, joiner, tokens. Optional. */
     private const val STREAM = "https://huggingface.co/k2-fsa/sherpa-onnx-streaming-zipformer-korean-2024-06-16/resolve/84fd200583460a3adb7f68b8dd6a740359a775ff/"
-    val stream: List<Pair<OfflineWhisperSession.Model, URI>> get() = listOf(
+    val stream: List<Pair<OfflineWhisperSession.Model, URI>> = listOf(
         OfflineWhisperSession.Model(126_968_852, "8d0b1aa24fbedd4e3948564ab7facd151b8ce9b0c48fc987c541de2de3af5697") to
             URI(STREAM + "encoder-epoch-99-avg-1.int8.onnx"),
         OfflineWhisperSession.Model(2_844_692, "68ea197936aabd249f38b53a87c775422bca64428ad4427d0e6e8092593e71fb") to
@@ -26,11 +26,11 @@ internal object DictationCanaryModels {
             URI(STREAM + "tokens.txt"),
     )
     /** CAM++ voice embeddings (3D-Speaker, Apache-2.0 model card), to give each voice its own live line. Optional. */
-    val speaker: Pair<OfflineWhisperSession.Model, URI> get() =
+    val speaker: Pair<OfflineWhisperSession.Model, URI> =
         OfflineWhisperSession.Model(28_281_165, "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b") to
             URI("https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/7829dca2f727a909e19d85983779c16db91a8f98/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx")
-    /** Everything the live lines use: words, then speakers. */
-    val live: List<Pair<OfflineWhisperSession.Model, URI>> get() = stream + speaker
+    /** Everything the live lines use: words, then speakers. The same instances each time: Model compares by identity. */
+    val live: List<Pair<OfflineWhisperSession.Model, URI>> = stream + speaker
     val downloadMegabytes: Long get() = (asr.size + vad.size + 999_999) / 1_000_000
     /** Only fetched when the owner taps the button ([DictationStreamDownloadRow]). */
     fun megabytes(models: List<Pair<OfflineWhisperSession.Model, URI>>): Long = (models.sumOf { it.first.size } + 999_999) / 1_000_000
