@@ -728,9 +728,12 @@ class McpServer : Service() {
         override fun codeWait(owner: String, service: String, timeoutMs: Long) = CodeRouting.wait(applicationContext, owner, service, timeoutMs)
         override fun coreBudget(request: String) = CoreHost.budget(applicationContext, request)
         override fun filesDir() = this@McpServer.filesDir
-        override fun runsLocally(model: String) = AgyCommand.isLocal(model)
-        override fun localSector(model: String, brief: String, deliver: (String) -> Unit) =
-            AgyLocal(this@McpServer.filesDir, ::assetText, ::installedVersion).start(model, brief, deliver)
+        override fun runsLocally(model: String) = AgyCommand.isLocal(model) || ChatGptDispatch.isLocal(model)
+        override fun localReady(model: String) = !ChatGptDispatch.isLocal(model) || chatGpt.ready()
+        private val chatGpt by lazy { ChatGptLocal(this@McpServer.filesDir) }
+        override fun localSector(model: String, brief: String, cli: SectorCli, deliver: (String) -> Unit) =
+            if (ChatGptDispatch.isLocal(model)) chatGpt.start(brief, cli, deliver)
+            else AgyLocal(this@McpServer.filesDir, ::assetText, ::installedVersion).start(model, brief, deliver)
         private fun assetText(name: String): String? = try {
             applicationContext.assets.open(name).bufferedReader(Charsets.UTF_8).use { it.readText() }
         } catch (e: java.io.IOException) {
