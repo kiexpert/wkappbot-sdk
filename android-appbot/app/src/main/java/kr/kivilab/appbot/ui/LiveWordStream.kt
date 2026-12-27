@@ -4,7 +4,11 @@ package kr.kivilab.appbot.ui
 internal enum class LiveWordLane { LEFT, CENTER, RIGHT }
 
 /** One word of the live row. [stable] words are no longer expected to change; the tail may be rewritten. */
-internal data class LiveWord(val text: String, val stable: Boolean, val lane: LiveWordLane = LiveWordLane.CENTER)
+internal data class LiveWord(val text: String, val stable: Boolean, val lane: LiveWordLane = LiveWordLane.CENTER,
+    /** The on-screen utterance ordinal, so a later decision can move a whole utterance; 0 until a row has one. */
+    val utterance: Long = 0,
+    /** Start within its utterance, from the recognizer's token time. */
+    val startSeconds: Float = 0f)
 
 /** The streaming recognizer seam: [feed] takes 16 kHz mono and returns every token of the current utterance with its start time. */
 internal interface StreamingAsr {
@@ -72,7 +76,8 @@ internal class LiveWordDeltaReducer {
         val next = words.mapIndexed { i, (start, text) ->
             val from = frameOf(start).coerceIn(0, framesHeard)
             val to = (words.getOrNull(i + 1)?.let { frameOf(it.first) } ?: framesHeard).coerceIn(from, framesHeard)
-            LiveWord(text, i < same, StereoLaneClassifier.lane(balanceAt(from, maxOf(to, minOf(from + 1, framesHeard)))))
+            LiveWord(text, i < same, StereoLaneClassifier.lane(balanceAt(from, maxOf(to, minOf(from + 1, framesHeard)))),
+                startSeconds = start)
         }
         if (next == shown) return null
         shown = next

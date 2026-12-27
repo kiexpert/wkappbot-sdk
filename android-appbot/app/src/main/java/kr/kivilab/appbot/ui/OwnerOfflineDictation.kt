@@ -43,14 +43,15 @@ internal class OwnerOfflineDictation private constructor() {
             if (stopping.get()) return null
             val observed = presentation.current()
             if (observed != null && !observed.route.isAuthorized()) return null
-            val rows = listOfNotNull(observed?.row())
+            val held = presentation.held()
+            val rows = held.filter { it.first.isAuthorized() }.map { it.second } + listOfNotNull(observed?.row())
             val progress = observed?.progress
             val graph = activeGraph.get()
             val capture = graph?.captureLiveProgress()
             val display = DictationLiveRows.selectProgress(progress, graph?.backlogged == true) { capture }
             val stages = DictationLiveRows.runningStages(progress, capture != null, workerTiming.activeStage())
             if (stopping.get() || observed?.route?.isAuthorized() == false) return null
-            if (presentation.isCurrent(observed))
+            if (presentation.isCurrent(observed) && presentation.held() === held)
                 return DictationLiveRows.Snapshot(rows, display, captureActive = observed != null, stages = stages)
         }
         return null
@@ -167,6 +168,8 @@ internal class OwnerOfflineDictation private constructor() {
                                 deferFinals = true), canary,
                             asynchronousCapture = true,
                             asyncFinals = true,
+                            onFinalWaiting = run.presentation::hold,
+                            onFinalDone = run.presentation::release,
                             onBacklog = { DictationBacklog.level = it },
                             onCaptureEnded = { run.requestStop() },
                             workerTiming = run.workerTiming)

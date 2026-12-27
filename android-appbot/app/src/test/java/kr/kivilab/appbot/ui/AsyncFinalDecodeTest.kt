@@ -35,7 +35,7 @@ class AsyncFinalDecodeTest {
         override val failed = false
         override fun reset() {}
     }
-    private class Fixture : AutoCloseable {
+    private class Fixture(bound: Int = DictationFinalQueue.BOUND_SAMPLES, private val words: Boolean = true) : AutoCloseable {
         val rows = mutableListOf<Pair<Long, String>>()
         val results = OfflineDictationResults({ _, sequence, _, text, _ ->
             rows.add(sequence to text); OfflineDictationResults.Write.INSERTED
@@ -47,6 +47,7 @@ class AsyncFinalDecodeTest {
         val release = CountDownLatch(1)
         val decodes = AtomicInteger()
         val pcm = ConcurrentLinkedQueue<ShortArray>()
+        val presentation = SingleRouteLivePresentation<OfflineDictationResults.Route>()
         val graph = OfflineDictationPipeline(results, lifecycle, owner, source, { true },
             BoundedOfflineUtterance(object : BoundedOfflineUtterance.Detector {
                 override fun speech(frame: ShortArray) = frame[0].toInt() != 0
@@ -54,10 +55,24 @@ class AsyncFinalDecodeTest {
             }, { audio, count ->
                 pcm.add(audio)
                 val value = audio.take(count).first { it.toInt() != 0 }
-                if (decodes.incrementAndGet() == 1) check(release.await(10, TimeUnit.SECONDS))
+                if (decodes.incrementAndGet() == 1) check(release.await(30, TimeUnit.SECONDS))
                 OfflineDictationPipeline.Observation.Endpoint("final$value", OfflineDictationResults.Evidence.CONFIRMED_REVIEW)
-            }, null, liveStream = Live(), deferFinals = true),
-            asynchronousCapture = true, asyncFinals = true)
+            }, null, liveStream = if (words) Live() else null, deferFinals = true,
+                onProgress = { presentation.progress(route(), it) }),
+            asynchronousCapture = true, asyncFinals = true, onFinalWaiting = presentation::hold,
+            onFinalDone = presentation::release, finalBoundSamples = bound)
+        private fun route(): OfflineDictationResults.Route? = graph.routeForPresentation()
+        /** Advances as the owner's loop does, then returns the on-screen live rows' text. */
+        fun screen(): List<String> {
+            graph.advance()
+            presentation.advanced(graph.waitingRouteForPresentation(), graph.currentLivePreview())
+            return (presentation.held().map { it.second } + listOfNotNull(presentation.current()?.row()))
+                .map { it.view.stable + it.view.tentative }
+        }
+        fun screenUntil(done: (List<String>) -> Boolean) {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
+            while (!done(screen())) { check(System.nanoTime() < deadline); Thread.sleep(1) }
+        }
         fun sentence(value: Int) {
             repeat(10) { source.frames.add(value.toShort()) }
             repeat(32) { source.frames.add(0) }
@@ -101,11 +116,83 @@ class AsyncFinalDecodeTest {
         assertTrue(f.pcm.all { audio -> audio.all { it.toInt() == 0 } })
     }
 
-    @Test fun waitingFinalsAreBoundedAndNoneIsDropped() = Fixture().use { f ->
-        val last = DictationFinalQueue.CAPACITY + 2
-        for (i in 1..last) f.sentence(i * 100)
-        Thread { Thread.sleep(300); f.release.countDown() }.start()
-        f.advanceUntil { f.rows.size == last }
-        assertEquals((1..last).map { "final${it * 100}" }, f.rows.map { it.second })
+    @Test fun endedSentenceStaysOnScreenDuringATenSecondFinalAndBecomesOneArchiveEntry() = Fixture().use { f ->
+        repeat(10) { f.source.frames.add(100) }
+        f.screenUntil { it == listOf("live100") }
+        repeat(32) { f.source.frames.add(0) }
+        f.screenUntil { it == listOf("live100 교정중...") }
+        repeat(10) { f.source.frames.add(200) }
+        f.screenUntil { it == listOf("live100 교정중...", "live200") }
+        val rows = f.presentation.held().map { it.second } + listOfNotNull(f.presentation.current()?.row())
+        assertEquals(2, DictationLiveRows.project(rows).map { it.key }.distinct().size)
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10) // the fake final takes this long
+        while (System.nanoTime() < end) {
+            assertEquals(listOf("live100 교정중...", "live200"), f.screen())
+            assertTrue(f.rows.isEmpty())
+            Thread.sleep(50)
+        }
+        f.release.countDown()
+        f.screenUntil { it == listOf("live200") }
+        assertEquals(listOf("final100"), f.rows.map { it.second })
+    }
+
+    @Test fun withoutLiveWordsTheRowShowsOnlyTheLabel() = Fixture(words = false).use { f ->
+        f.sentence(100)
+        f.screenUntil { it == listOf("교정중...") }
+        f.release.countDown()
+        f.screenUntil { it.isEmpty() }
+        assertEquals(listOf("final100"), f.rows.map { it.second })
+    }
+
+    @Test fun revocationClearsWaitingRows() = Fixture().use { f ->
+        f.sentence(100)
+        f.screenUntil { it.size == 1 }
+        f.presentation.stop()
+        assertTrue(f.presentation.held().isEmpty())
+    }
+
+    @Test fun atTheAudioBoundTheOldestSentenceIsArchivedFromLiveWordsWithoutStoppingFrames() =
+        Fixture(bound = 12_000).use { f -> // each sentence keeps 4,800 samples: the third one passes the bound
+            for (i in 1..4) f.sentence(i * 100)
+            f.advanceUntil { f.rows.size == 2 } // while the first decode is still held
+            assertEquals(listOf("live100", "live200"), f.rows.map { it.second })
+            assertEquals(1L, f.release.count)
+            f.release.countDown()
+            f.advanceUntil { f.rows.size == 4 }
+            assertEquals(listOf("live100", "live200", "final300", "final400"), f.rows.map { it.second })
+            assertTrue(f.rows.map { it.first }.zipWithNext().all { it.first < it.second })
+            assertTrue(f.pcm.all { audio -> audio.all { it.toInt() == 0 } })
+        }
+
+    @Test fun atTheBoundASentenceWithoutLiveWordsIsWaitedForNotDropped() =
+        Fixture(bound = 12_000, words = false).use { f ->
+            for (i in 1..5) f.sentence(i * 100)
+            Thread { Thread.sleep(300); f.release.countDown() }.start()
+            f.advanceUntil { f.rows.size == 5 }
+            assertEquals((1..5).map { "final${it * 100}" }, f.rows.map { it.second })
+        }
+
+    @Test fun everyLiveWordStaysInOrderWithItsUtteranceAndStartTime() {
+        val results = OfflineDictationResults({ _, _, _, _, _ -> OfflineDictationResults.Write.INSERTED })
+        val route = checkNotNull(results.openRoute(checkNotNull(results.startAuthorizedSession())))
+        val key = checkNotNull(results.beginUtterance(route))
+        val tokens = (0 until 900).map { StreamingAsr.Token(it / 50f, " w$it") }
+        val words = checkNotNull(LiveWordDeltaReducer().update(tokens, 900) { _, _ -> emptyList() })
+        val text = words.joinToString(" ") { it.text }
+        assertTrue(text.length > 1600)
+        assertTrue(results.partial(key, 0, text, audioBacked = true, words = words))
+        val presentation = SingleRouteLivePresentation<OfflineDictationResults.Route>()
+        presentation.progress(route, DictationLiveProgress.collecting(1))
+        presentation.advanced(route, route to checkNotNull(results.currentPreview(route)))
+        val shown = checkNotNull(checkNotNull(presentation.current()).row())
+        assertEquals(tokens.map { it.text.trim() }, shown.view.words.map { it.text })
+        assertEquals(tokens.map { it.startSeconds }, shown.view.words.map { it.startSeconds })
+        assertEquals(setOf(shown.utteranceOrdinal), shown.view.words.map { it.utterance as Long? }.toSet())
+        presentation.progress(route, null)
+        presentation.hold(key, route, results.currentPreview(route))
+        val held = presentation.held().single().second
+        assertEquals(shown.utteranceOrdinal, held.utteranceOrdinal)
+        assertEquals(tokens.map { it.text.trim() } + "교정중...", held.view.words.map { it.text })
+        assertTrue(held.view.words.all { it.utterance == held.utteranceOrdinal })
     }
 }

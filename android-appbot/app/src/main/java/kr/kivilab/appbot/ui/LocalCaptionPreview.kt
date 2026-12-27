@@ -47,7 +47,8 @@ internal class LocalCaptionPreview {
         if (!enabled || epoch != routeEpoch || step < 0 || step <= sequence) return null
         sequence = step
         // Suppress an unbounded pathological preview, not the archived ASR result.
-        if (hypothesis.isBlank() || hypothesis.length > MAX_PREVIEW_CHARS || hypothesis.any {
+        // Streamed words are never cut or dropped for length: the owner keeps every word of the current speech.
+        if (hypothesis.isBlank() || (live.isEmpty() && hypothesis.length > MAX_PREVIEW_CHARS) || hypothesis.any {
                 it.isISOControl() && it != '\n' && it != '\t'
             }
         ) {

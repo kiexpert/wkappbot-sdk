@@ -135,6 +135,7 @@ internal data class DictationQueueSnapshot(
     val droppedSamples: Long, val routeDiscardedSamples: Long, val platformEstimatedLostSamples: Long, val capacityFrames: Int,
     val currentPressure: DictationBacklogMonitor.Level, val historicalLoss: Boolean,
     val workerTiming: DictationWorkerTiming.Snapshot? = null,
+    val finalBacklog: DictationFinalQueue.Backlog? = null,
 ) {
     val queuedMillis get() = pendingSamples.toLong() * 1000 / 16_000
     val peakMillis get() = peakSamples.toLong() * 1000 / 16_000

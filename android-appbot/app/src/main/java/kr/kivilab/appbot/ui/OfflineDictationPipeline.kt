@@ -20,6 +20,10 @@ internal class OfflineDictationPipeline(
     capacityFrames: Int = 4_500,
     private val workerTiming: DictationWorkerTiming? = null,
     asyncFinals: Boolean = false,
+    /** A sentence ended and awaits its decode, then left that state: for the on-screen row. */
+    private val onFinalWaiting: (Any, OfflineDictationResults.Route, LocalCaptionPreview.View?) -> Unit = { _, _, _ -> },
+    private val onFinalDone: (Any) -> Unit = {},
+    finalBoundSamples: Int = DictationFinalQueue.BOUND_SAMPLES,
 ) : AutoCloseable {
     interface Recognizer {
         fun acceptPcm16(pcm: ShortArray, length: Int): Observation
@@ -61,7 +65,7 @@ internal class OfflineDictationPipeline(
 
     enum class Outcome { QUIET, PREVIEW, ARCHIVED, FINAL_NOT_SAVED, CLOSED }
 
-    private val finals = if (asyncFinals) DictationFinalQueue() else null
+    private val finals = if (asyncFinals) DictationFinalQueue(finalBoundSamples) else null
     /** Written by the frame worker; the final-decode thread reads it for timing admission only. */
     @Volatile private var route: OfflineDictationResults.Route? = null
     private var utterance: OfflineDictationResults.Utterance? = null
@@ -83,7 +87,7 @@ internal class OfflineDictationPipeline(
         if (refresh) pump?.refreshBacklogEstimate()
         return (asyncPump?.currentPressureLevel ?: backlogLevel) == DictationBacklogMonitor.Level.KEEPING_UP
     }
-    fun queueSnapshot(): DictationQueueSnapshot? = asyncPump?.snapshot()
+    fun queueSnapshot(): DictationQueueSnapshot? = asyncPump?.snapshot()?.copy(finalBacklog = finals?.backlog)
 
     /** Optional live partials never contend with an already queued endpoint. */
     fun canPreviewNow(): Boolean = routeForPresentation() != null && keepingUpNow() && !backlogged &&
@@ -181,22 +185,39 @@ internal class OfflineDictationPipeline(
     private fun deferFinal(current: OfflineDictationResults.Route, pending: Observation.PendingFinal) {
         val queue = finals
         val key = if (queue == null) null else currentUtterance(current)
+        val view = results.currentPreview(current) // read before defer() clears the preview
         if (queue == null || key == null || !results.defer(key)) {
             pending.wipe(); endUtterance(); return
         }
         val order = step
         utterance = null
         step = 0L
-        queue.submit(DictationFinalQueue.Final(current, key, order, pending), { routeCurrent(current) }, ::applyFinal)
+        onFinalWaiting(key, current, view)
+        queue.submit(DictationFinalQueue.Final(current, key, order, pending, view?.let { it.stable + it.tentative }),
+            { routeCurrent(current) }, ::applyFinal, ::archiveFromLive)
+    }
+
+    /** The waiting audio reached its bound: keep the sentence as a review-only entry of its live words. */
+    private fun archiveFromLive(final: DictationFinalQueue.Final) {
+        try {
+            val text = final.liveText ?: return
+            if (routeCurrent(final.route)) submitToArchive(final.route, final.key, final.order,
+                Observation.Endpoint(text, OfflineDictationResults.Evidence.CONFIRMED_REVIEW))
+        } finally { finished(final) }
+    }
+
+    private fun finished(final: DictationFinalQueue.Final) {
+        results.discard(final.key) // no-op once archived; a refused sentence is dropped, never retried later
+        onFinalDone(final.key)
     }
 
     private fun applyFinal(final: DictationFinalQueue.Final, decoded: Decoded?) {
         val current = final.route
-        if (decoded == null || !routeCurrent(current)) { results.discard(final.key); return }
+        if (decoded == null || !routeCurrent(current)) { finished(final); return }
         val probe = decoded.probe
         val identity = if (probe != null) results.retryIdentity(final.key) else null
-        val result = submitToArchive(current, final.key, final.order, decoded.endpoint)
-        results.discard(final.key) // no-op once archived; a refused sentence is dropped, never retried later
+        val result = try { submitToArchive(current, final.key, final.order, decoded.endpoint) }
+        finally { finished(final) } // the live row goes in the same step as the archive entry arrives
         if (result != OfflineDictationResults.Outcome.ARCHIVED || identity == null || probe == null) return
         if (routeCurrent(current) && canary?.mayProbe() == true) {
             canary.admit(identity, final.pending.pcm, final.pending.pcm.size, probe,
