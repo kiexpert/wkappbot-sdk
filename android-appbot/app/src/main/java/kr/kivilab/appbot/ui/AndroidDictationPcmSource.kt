@@ -167,11 +167,23 @@ internal class AndroidDictationPcmSource private constructor(
             val waited = (System.nanoTime() - startedAt) / 1_000_000
             val scratch = ShortArray(StereoCaptureContract.FRAME * 2)
             var pulls = 0
-            // Up to half a second more, only to see whether the two channels differ at all.
-            while (authorized() && meter.frames < StereoCaptureContract.RATE / 2 && pulls++ < 25) {
+            // Up to half a second more, only to see whether the two channels differ at all. Once per process: it delays
+            // the mono recorder, so later starts report what the startup waits already read.
+            val memory = StereoStartupMemory.process
+            val sampling = memory.claimSample()
+            while (sampling && authorized() && meter.frames < StereoCaptureContract.RATE / 2 && pulls++ < 25) {
                 drain(record, scratch, meter)
                 Thread.sleep(20)
             }
+            val source = when (audioSource) {
+                MediaRecorder.AudioSource.MIC -> "mic"
+                MediaRecorder.AudioSource.UNPROCESSED -> "unprocessed"
+                else -> "voice_recognition"
+            }
+            val measured = meter.result()
+            if (sampling && measured != null) memory.keep(StereoStartupMemory.Sample(measured, source))
+            // With nothing read this time, report the process's one sample and name the source it came from.
+            val shown = measured?.let { StereoStartupMemory.Sample(it, source) } ?: memory.kept()
             val base = StereoCaptureContract.diagnoseRouteNull(
                 authorized, { record.activeRecordingConfiguration },
                 {
@@ -188,12 +200,8 @@ internal class AndroidDictationPcmSource private constructor(
                 StereoCaptureContract.Detail(reason, probes, waited, record.routedDevice != null,
                     record.activeRecordingConfiguration?.audioDevice != null, mics.size,
                     mics.map { it.id }.distinct().size, mics.map { it.description }.distinct().size,
-                    mics.count { it.description.isBlank() }, StereoCaptureContract.micShapes(mics), meter.result(),
-                    when (audioSource) {
-                        MediaRecorder.AudioSource.MIC -> "mic"
-                        MediaRecorder.AudioSource.UNPROCESSED -> "unprocessed"
-                        else -> "voice_recognition"
-                    }, preferred)
+                    mics.count { it.description.isBlank() }, StereoCaptureContract.micShapes(mics), shown?.signal,
+                    source, preferred, shown?.source)
             } catch (_: java.io.IOException) { null }
             catch (_: RuntimeException) { null }
             return if (authorized()) base.copy(detail = detail) else null
@@ -210,6 +218,11 @@ internal class AndroidDictationPcmSource private constructor(
 
         private fun rawSourceSupported(context: Context, authorized: () -> Boolean): Boolean =
             rawSourceSupport(context, authorized) == StereoCaptureContract.RawSourceSupport.SUPPORTED
+
+        private fun inputSet(context: Context): String? = try {
+            StereoStartupMemory.deviceKey(context.getSystemService(AudioManager::class.java)
+                ?.getDevices(AudioManager.GET_DEVICES_INPUTS)?.map { it.id to it.type })
+        } catch (_: RuntimeException) { null }
 
         /** Request only one unambiguous currently enumerated built-in input. Capability
          * arrays may be empty (Android documents arbitrary support); a known contradiction
@@ -303,6 +316,10 @@ internal class AndroidDictationPcmSource private constructor(
                     currentForegroundSession()
             }
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !authorized()) return null
+            val memory = StereoStartupMemory.process
+            memory.observeDevices(inputSet(context))
+            // Read once: a rejection during this start shortens the wait from the next start on.
+            val startupProbes = memory.startupProbes()
             var failure = StereoCaptureContract.Failure.OPEN_BUILD
             var diagnostic: StereoCaptureContract.StartupDiagnostic? = null
             fun mode(value: DictationStereoTrial.Mode) {
@@ -324,6 +341,7 @@ internal class AndroidDictationPcmSource private constructor(
                         val startedAt = System.nanoTime()
                         var probes = 0
                         fun rejected(): StereoCaptureContract.DirectRoute? {
+                            if (failure == StereoCaptureContract.Failure.MAPPING) memory.mappingRejected()
                             if (failure != StereoCaptureContract.Failure.REVOKED &&
                                 failure != StereoCaptureContract.Failure.SILENCED)
                                 diagnostic = describeRejected(context, candidate, authorized, failure, probes, startedAt, meter,
@@ -334,7 +352,7 @@ internal class AndroidDictationPcmSource private constructor(
                         when (val probe = StereoCaptureContract.awaitStartup(authorized,
                             { probes++; probeDirectRoute(candidate) },
                             { drain(candidate, scratch, meter); Thread.sleep(20) },
-                            StereoCaptureContract.STARTUP_PROBES)) {
+                            startupProbes)) {
                             is StereoCaptureContract.Probe.Ready -> {
                                 if (preferred != null && probe.route.device != preferred.id) {
                                     failure = StereoCaptureContract.Failure.PREFERRED_ROUTE_MISMATCH

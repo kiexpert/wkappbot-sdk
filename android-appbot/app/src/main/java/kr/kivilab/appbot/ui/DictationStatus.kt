@@ -59,6 +59,7 @@ internal object DictationStatus {
             JSONObject().put("frames", s.frames).put("identical_permille", s.identicalPermille)
                 .put("correlation_permille", s.correlationPermille ?: JSONObject.NULL)
                 .put("first_rms", s.firstRms).put("second_rms", s.secondRms)
+                .put("source", d.signalSource ?: d.source)
         } ?: JSONObject.NULL)
 
     internal fun result(route: Route, available: Boolean, phase: DictationForegroundGate.Phase,

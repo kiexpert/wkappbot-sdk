@@ -52,7 +52,7 @@ internal object StereoCaptureContract {
     data class Detail(val reason: Failure, val probes: Int, val waitedMs: Long, val routedDevice: Boolean,
         val configuredDevice: Boolean, val microphones: Int, val distinctIds: Int, val distinctDescriptions: Int,
         val blankDescriptions: Int, val mics: List<MicShape>, val signal: Signal?, val source: String = "mic",
-        val preferredDevice: Boolean = false)
+        val preferredDevice: Boolean = false, val signalSource: String? = null)
 
     /** At most this many reported microphones are described. */
     private const val MAX_SHAPES = 8
