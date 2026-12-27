@@ -16,6 +16,15 @@ class McpSessionRecorder(
 ) {
     class Rec(val request: () -> Unit, val reply: (JSONObject?) -> Unit, val verdict: HarnessVerdict = HarnessVerdict("allow"))
 
+    companion object {
+        /** Dictation state can carry what was said (dictation_status, `dictation status`): it never enters a transcript. */
+        fun dictationRedacted(name: String, args: JSONObject, result: JSONObject): JSONObject =
+            if (name != "dictation_status" &&
+                !(name == "wkappbot_cli" && McpArgs.argvOf(args.opt("args")).firstOrNull().equals("dictation", ignoreCase = true))) result
+            else JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "[dictation status: not recorded]")))
+                .put("isError", result.optBoolean("isError"))
+    }
+
     fun begin(req: JSONObject, token: String, uid: Int?, pkg: String?, header: String?): Rec? {
         val method = req.optString("method")
         if (method != "initialize" && method != "tools/call") return null
@@ -51,7 +60,7 @@ class McpSessionRecorder(
                     }, { r -> r?.optJSONObject("result")?.let { res0 ->
                         // a one-time code never enters a transcript
                         val res = if (name == "code_wait") JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "[code_wait result: code redacted]")))
-                            .put("isError", res0.optBoolean("isError")) else AgentCliNotices.redactResult(res0)
+                            .put("isError", res0.optBoolean("isError")) else AgentCliNotices.redactResult(dictationRedacted(name, args, res0))
                         runCatching { transcript.recordToolResult(caller, sid, id, res) } } }, v)
                 }
             }

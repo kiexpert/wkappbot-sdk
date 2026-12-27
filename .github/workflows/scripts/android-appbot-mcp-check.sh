@@ -528,7 +528,7 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","a11y_ocr","app_list","ai_list","ai_status") or tool["name"] in github_read), (tool["name"], a)
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","a11y_ocr","app_list","ai_list","ai_status","dictation_status") or tool["name"] in github_read), (tool["name"], a)
     if tool["name"].startswith("github_"):
         n = tool["name"]
         assert a["destructiveHint"] == (n == "github_merge_pull_request"), (n, a)
@@ -2401,7 +2401,11 @@ done
 printf '%s' "$CLI_HELP" | grep -q 'unsupported command' && { echo "FAIL: help was refused: $CLI_HELP"; exit 1; }
 printf '%s' "$CLI_HELP" | grep -q 'exec bash' && { echo "FAIL: help advertises a raw shell (exec bash -c)"; exit 1; }
 # Status commands return only bounded metadata, never transcript or capture actions.
-cli dictation status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","engine_available","phase","model_status","whisper_review_mode","archive_status","latest_count","review_count","ime_count","native_variant","capture_queue","stereo_mode","stereo_startup_diagnostic"} and d["ok"] is True and d["schema"]==1 and d["capture_queue"] is None and d["stereo_mode"] is None and d["stereo_startup_diagnostic"] is None and d["native_variant"] in ("not_loaded","baseline","dotprod") and all(d[k] is None or 0<=d[k]<=9 for k in ("latest_count","review_count","ime_count")), d'
+cli dictation status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","engine_available","phase","model_status","whisper_review_mode","archive_status","latest_count","review_count","ime_count","native_variant","capture_queue","stereo_mode","stereo_startup_diagnostic","live_model","live_engine_loaded","live_stream","dictation_active","input_mode","input_note","processing_status","input_loss","text_access","live_lines","saved_sentences","counters","version_code"} and d["ok"] is True and d["schema"]==1 and d["capture_queue"] is None and d["stereo_mode"] is None and d["stereo_startup_diagnostic"] is None and d["native_variant"] in ("not_loaded","baseline","dotprod") and all(d[k] is None or 0<=d[k]<=9 for k in ("latest_count","review_count","ime_count")), d'
+# The named tool answers the same fields; idle, it has no live row, no counters and nothing recognized.
+mcp_tool dictation_status '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["dictation_active"] is False and d["live_lines"]==[] and d["saved_sentences"]==[] and d["counters"] is None and d["input_mode"] is None and d["input_loss"] is None and d["live_stream"]["idle_reason"]=="dictation_off" and d["live_model"]["state"]=="absent" and d["version_code"]>0, d'
+[ "$(cli dictation status | python3 -c 'import json,sys; print(sorted(json.load(sys.stdin)))')" = "$(mcp_tool dictation_status '{}' | python3 -c 'import json,sys; print(sorted(json.load(sys.stdin)))')" ] || { echo "FAIL: dictation_status and dictation status answer different fields"; exit 1; }
+mcp_tool dictation_status '{"start":true}' | grep -qF 'dictation_status takes only an integer limit'
 cli dictation model-status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","engine_available","phase","model_status"} and d["ok"] is True,d'
 cli dictation review-status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","whisper_review_mode"} and d["ok"] is True,d'
 cli dictation archive-status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","archive_status","latest_count","review_count","ime_count"} and d["ok"] is True,d'

@@ -4,12 +4,18 @@ package kr.kivilab.appbot.ui
 internal enum class LiveWordLane { LEFT, CENTER, RIGHT }
 
 /** One word of the live row. [stable] words are no longer expected to change; the tail may be rewritten. */
-internal data class LiveWord(val text: String, val stable: Boolean, val lane: LiveWordLane = LiveWordLane.CENTER)
+internal data class LiveWord(val text: String, val stable: Boolean, val lane: LiveWordLane = LiveWordLane.CENTER,
+    /** The on-screen utterance ordinal, so a later decision can move a whole utterance; 0 until a row has one. */
+    val utterance: Long = 0,
+    /** Start within its utterance, from the recognizer's token time. */
+    val startSeconds: Float = 0f)
 
 /** The streaming recognizer seam: [feed] takes 16 kHz mono and returns every token of the current utterance with its start time. */
 internal interface StreamingAsr {
     data class Token(val startSeconds: Float, val text: String)
     fun feed(pcm: ShortArray, offset: Int, count: Int): List<Token>
+    /** End of the utterance: every token once the model's look-ahead is flushed. No [feed] again before [reset]. */
+    fun finish(): List<Token> = emptyList()
     fun reset()
 }
 
@@ -22,6 +28,8 @@ internal interface LiveWordStream {
     fun begin(): Boolean
     /** One 20 ms frame. [balanceDb] is channel 0 over channel 1 in dB, null for mono. Null = nothing changed. */
     fun frame(pcm: ShortArray, offset: Int, count: Int, balanceDb: Float?): OfflineDictationPipeline.Observation.Partial?
+    /** The utterance ended: the words that only now became readable. Null = nothing changed. */
+    fun finish(): OfflineDictationPipeline.Observation.Partial? = null
     /** True after a failure in this utterance: the caller falls back to its own preview. */
     val failed: Boolean
     fun reset()
@@ -72,7 +80,8 @@ internal class LiveWordDeltaReducer {
         val next = words.mapIndexed { i, (start, text) ->
             val from = frameOf(start).coerceIn(0, framesHeard)
             val to = (words.getOrNull(i + 1)?.let { frameOf(it.first) } ?: framesHeard).coerceIn(from, framesHeard)
-            LiveWord(text, i < same, StereoLaneClassifier.lane(balanceAt(from, maxOf(to, minOf(from + 1, framesHeard)))))
+            LiveWord(text, i < same, StereoLaneClassifier.lane(balanceAt(from, maxOf(to, minOf(from + 1, framesHeard)))),
+                startSeconds = start)
         }
         if (next == shown) return null
         shown = next
@@ -117,16 +126,26 @@ internal class StreamingLiveWords(private val engine: () -> StreamingAsr?) : Liv
     override fun frame(pcm: ShortArray, offset: Int, count: Int, balanceDb: Float?): OfflineDictationPipeline.Observation.Partial? {
         val asr = active ?: return null
         balances.add(balanceDb)
-        return try {
-            val words = reducer.update(asr.feed(pcm, offset, count), balances.size) { from, to ->
-                balances.subList(from, to).filterNotNull()
-            } ?: return null
-            OfflineDictationPipeline.Observation.Partial(words.joinToString(" ") { it.text }, words)
-        } catch (_: RuntimeException) {
-            failed = true
-            release()
-            null
-        }
+        return guarded { show(asr.feed(pcm, offset, count)) }
+    }
+
+    override fun finish(): OfflineDictationPipeline.Observation.Partial? {
+        val asr = active ?: return null
+        return guarded { show(asr.finish()) }
+    }
+
+    private fun show(tokens: List<StreamingAsr.Token>): OfflineDictationPipeline.Observation.Partial? {
+        val words = reducer.update(tokens, balances.size) { from, to -> balances.subList(from, to).filterNotNull() }
+            ?: return null
+        return OfflineDictationPipeline.Observation.Partial(words.joinToString(" ") { it.text }, words)
+    }
+
+    private fun guarded(read: () -> OfflineDictationPipeline.Observation.Partial?) = try {
+        read()
+    } catch (_: RuntimeException) {
+        failed = true
+        release()
+        null
     }
 
     override fun reset() {

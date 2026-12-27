@@ -10,6 +10,13 @@ android {
         minSdk = 29; targetSdk = 34
         versionCode = 1; versionName = "research"
     }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
     sourceSets.getByName("debug").java.srcDir(layout.buildDirectory.dir("exact-contract").get().asFile)
 }
 // No production AppBot Gradle changes. Independent disposable APK only.

@@ -17,9 +17,12 @@ def main():
     a.dest.mkdir(parents=True,exist_ok=True)
     contract=(source/"StereoCaptureContract.kt").read_text()
     lane=(source/"LiveWordStream.kt").read_text()
-    assert blob(contract)=="2bac52e73052879d4412faaf3c25c998aee6e569"
-    assert blob(lane)=="2949341ec7ccf02e90ea1580a7a76a7902ea5f13"
+    diagnostic=(source/"StereoRejectedDiagnostic.kt").read_text()
+    assert blob(contract)=="06256d0aa7399f57d7b0fcdcb74d1288445f2760"
+    assert blob(lane)=="ebaac008b3cea5d669d95ac87c04d87d5af2ab1d"
+    assert blob(diagnostic)=="7f50836d66b056db9cbe151eb7c38df43c1e00e5"
     (a.dest/"StereoCaptureContract.kt").write_text(contract)
+    (a.dest/"StereoRejectedDiagnostic.kt").write_text(diagnostic)
     enum=next(line for line in lane.splitlines() if line.startswith("internal enum class LiveWordLane "))
     (a.dest/"StereoLaneClassifier.kt").write_text("package kr.kivilab.appbot.ui\n\n"+enum+"\n"+extract(lane)+"\n")
 def self_test():

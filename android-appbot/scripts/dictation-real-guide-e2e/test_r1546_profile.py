@@ -51,6 +51,14 @@ class SignedStreamProfileTest(unittest.TestCase):
         self.assertEqual(observe(list(card.iter("node")),allow_lanes=True)["kind"],"ambiguous")
         _,card=lane_guide([("center","회의")],ordinal=None)
         self.assertEqual(observe(list(card.iter("node")),allow_lanes=True)["kind"],"ambiguous")
+    def test_one_acoustic_tail_follows_the_newest_word_and_is_not_a_word(self):
+        _,card=lane_guide([("left","회의"),("right","서비스 =Aw")])
+        u=observe(list(card.iter("node")),allow_lanes=True)
+        self.assertEqual(u["lanes"],{"left":"회의","right":"서비스"});self.assertEqual(u["text"],"회의 서비스")
+        for ls in ([("left","회의 =Aw"),("right","서비스 =Aw")],[("center","회의 =invalid")],[("center","=Aw 회의")]):
+            with self.subTest(lanes=ls):
+                _,card=lane_guide(ls)
+                self.assertEqual(observe(list(card.iter("node")),allow_lanes=True)["kind"],"ambiguous")
     def proof(self,samples):
         return verdict(samples,10,70,80,("회의",),expected_word,1,True,False,("언논 1 : 회의 서비스",),require_lanes=True)
     def test_actual_streaming_lexical_revisions_and_retirement(self):

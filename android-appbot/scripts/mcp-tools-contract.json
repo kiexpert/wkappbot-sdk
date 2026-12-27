@@ -42,6 +42,7 @@
   "code_wait",
   "core_check",
   "core_status",
+  "dictation_status",
   "github_add_comment_to_issue",
   "github_add_issue_assignees",
   "github_add_issue_labels",
