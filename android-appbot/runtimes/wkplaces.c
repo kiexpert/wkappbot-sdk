@@ -60,7 +60,7 @@ const wk_places *wk_places_get(void) {
     if (!roots(files, temp, documents, places.package_name)) return NULL;
     /* mkdir(2) directly: our own mkdir asks this function first */
     syscall_mkdir(temp);
-    /* the same rule as ExecTool.pickWorkDir: Documents when writable, else a folder of its own under files */
+    /* folders a program may write: Documents when writable, and HOME, which holds the default work folder of ExecTool.pickWorkDir */
     snprintf(own, sizeof own, "%s/work", files);
     int shared = documents[0] && stat(documents, &st) == 0 && S_ISDIR(st.st_mode) && access(documents, W_OK) == 0;
     syscall_mkdir(own); /* also holds HOME, so it is made whichever the work folder is */

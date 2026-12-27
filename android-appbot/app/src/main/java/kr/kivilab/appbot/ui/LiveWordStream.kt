@@ -32,8 +32,13 @@ internal interface LiveWordStream {
     fun finish(): OfflineDictationPipeline.Observation.Partial? = null
     /** True after a failure in this utterance: the caller falls back to its own preview. */
     val failed: Boolean
+    /** Input level and lift of the utterance, for the status report only; null when this stream has none. */
+    val levels: LiftReadout? get() = null
     fun reset()
 }
+
+/** Whole-number dBFS of the utterance input and dB of the lift applied to it; null where not measured. */
+internal data class LiftReadout(val inputDbfs: Int?, val liftDb: Int?)
 
 internal object StereoLaneClassifier {
     /** Level difference needed to leave the centre lane. */
@@ -114,11 +119,15 @@ internal class StreamingLiveWords(private val engine: () -> StreamingAsr?) : Liv
     private var active: StreamingAsr? = null
     private val reducer = LiveWordDeltaReducer()
     private val balances = ArrayList<Float?>()
+    // One per capture: the gain carries across utterances and this object is dropped when the capture stops.
+    private val lift = LiveLevelLift()
     override var failed = false
         private set
+    override val levels: LiftReadout get() = LiftReadout(lift.inputDbfs(), lift.liftDb())
 
     override fun begin(): Boolean {
         reset()
+        lift.beginUtterance()
         active = engine()
         return active != null
     }
@@ -126,7 +135,9 @@ internal class StreamingLiveWords(private val engine: () -> StreamingAsr?) : Liv
     override fun frame(pcm: ShortArray, offset: Int, count: Int, balanceDb: Float?): OfflineDictationPipeline.Observation.Partial? {
         val asr = active ?: return null
         balances.add(balanceDb)
-        return guarded { show(asr.feed(pcm, offset, count)) }
+        // The lift copies into its own buffer; the caller's PCM stays untouched for the endpoint and voice paths.
+        val lifted = lift.frame(pcm, offset, count)
+        return guarded { show(asr.feed(lifted, 0, count)) }
     }
 
     override fun finish(): OfflineDictationPipeline.Observation.Partial? {

@@ -4,6 +4,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
+/** Runs one wkappbot_cli argv of a local sector through the app's own front door; the second value is true for a refusal or an error. */
+internal typealias SectorCli = (List<String>) -> Pair<String, Boolean>
+
 /** Everything [McpDispatcher] needs from its host that is not shared code: the phone's Android services, or the JVM host's fixtures. */
 internal interface McpBackend {
     /** A debuggable build: `__gate_probe` decides without running the tool. */
@@ -23,6 +26,13 @@ internal interface McpBackend {
     fun coreBudget(request: String): String?
     /** The app's files folder for `--file` briefs (null = none). */
     fun filesDir(): File?
+    /** True when this host itself runs sectors for [model]; the default host runs none, so the call goes to a paired AI. */
+    fun runsLocally(model: String): Boolean = false
+    /** False while that sector could only answer with a sign-in request or a refusal. */
+    fun localReady(model: String): Boolean = true
+    /** Starts one local sector and returns its receipt ({ok, sectorId | error, ...}); the answer comes later through [deliver]. */
+    fun localSector(model: String, brief: String, cli: SectorCli, deliver: (String) -> Unit): JSONObject =
+        JSONObject().put("ok", false).put("error", "no_local_sectors").put("message", "this host runs no local sectors")
     /** UI/status hooks of the foreground service. */
     fun noteCall(name: String) {}
     fun noteError(text: String?) {}

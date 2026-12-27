@@ -68,4 +68,17 @@ class AutomaticUpdatePolicyTest {
         assertFalse(AutomaticUpdatePolicy.canEnter(false, false, true))
         assertFalse(AutomaticUpdatePolicy.canEnter(true, true, true))
     }
+
+    @Test fun aNewerPublishedBuildReplacesAnUnansweredConfirmation() {
+        assertTrue(AutomaticUpdatePolicy.supersedes(offered = 1618, requested = 1621, published = 1621))
+        assertFalse(AutomaticUpdatePolicy.supersedes(offered = 1618, requested = 1618, published = 1618))
+        assertFalse(AutomaticUpdatePolicy.supersedes(offered = 1618, requested = 1621, published = 1618))
+        assertFalse(AutomaticUpdatePolicy.supersedes(offered = -1, requested = 1621, published = 1621))
+    }
+
+    @Test fun metadataIsReadBesideAnOpenConfirmation() {
+        assertFalse(AutomaticUpdatePolicy.canEnter(false, true, false))
+        assertTrue(AutomaticUpdatePolicy.canCheckMetadata(verifying = false, explicitPermissionPending = false))
+        assertFalse(AutomaticUpdatePolicy.canCheckMetadata(verifying = true, explicitPermissionPending = false))
+    }
 }

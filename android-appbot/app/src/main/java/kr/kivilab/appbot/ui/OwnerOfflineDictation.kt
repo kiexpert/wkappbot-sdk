@@ -73,6 +73,7 @@ internal class OwnerOfflineDictation private constructor() {
         DictationLiveStats.current.stop()
         activeGraph.get()?.requestStop()
         presentation.stop()
+        SavedSentenceSpeakers.current.settle() // before the voices are forgotten
         speakers.close()
         activeReview.getAndSet(null)?.close()
         activeDecoder.get()?.stop()
@@ -116,6 +117,7 @@ internal class OwnerOfflineDictation private constructor() {
                         ) ?: return@execute
                         run.activeDecoder.set(decoder)
                         DictationStreamEngine.load(app)
+                        DictationWindowEngine.load(app)
                         SpeakerEmbeddingEngine.load(app)
                         if (!permitted()) return@execute
                         val results = privateOfflineDictationResults(app)
@@ -171,7 +173,10 @@ internal class OwnerOfflineDictation private constructor() {
                                     canAttempt = { permitted() && graph.canPreviewNow() },
                                 ),
                                 // Word-by-word row while the model is present; the Whisper preview above stays the fallback.
-                                liveStream = CountedLiveWordStream(StreamingLiveWords { DictationStreamEngine.current().takeIf { permitted() } },
+                                liveStream = CountedLiveWordStream(StreamingLiveWords {
+                                    // A model downloaded while listening is picked up at one of the next utterances.
+                                    if (permitted()) DictationWindowEngine.current(app) ?: DictationStreamEngine.current() else null
+                                },
                                     DictationLiveStats.current),
                                 deferFinals = true,
                                 onLiveTail = { tail ->
@@ -187,6 +192,12 @@ internal class OwnerOfflineDictation private constructor() {
                             asyncFinals = true,
                             onFinalWaiting = run.presentation::hold,
                             onFinalDone = run.presentation::release,
+                            onFinalText = run.presentation::finalized,
+                            onSaved = { key, saved ->
+                                run.presentation.ordinalOf(key)?.let { utterance ->
+                                    SavedSentenceSpeakers.current.link(saved) { run.speakers.of(utterance) }
+                                }
+                            },
                             onSubmitted = DictationLiveStats.current::submitted,
                             onBacklog = { DictationBacklog.level = it },
                             onCaptureEnded = { run.requestStop() },

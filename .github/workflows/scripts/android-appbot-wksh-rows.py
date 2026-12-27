@@ -194,12 +194,11 @@ def main():
     def work_dir():
         a = exec_("echo made > wksh-row.txt && echo ok")
         folder = a.get("workDir", "")
-        seen = adb("shell", "cat", folder + "/wksh-row.txt") if folder.endswith("/Documents") else \
-            adb("exec-out", "run-as", PKG, "cat", "files/work/wksh-row.txt")
+        seen = adb("exec-out", "run-as", PKG, "cat", "files/work/home/work/wksh-row.txt")
         if not more_rows.work_folder(folder) or seen != b"made\n":
             return a
         print("     work folder: %s" % folder)
-    row("cwd is the work folder (Documents, else files/work)", work_dir)
+    row("cwd is the private work folder under HOME", work_dir)
 
     def parallel():
         with ThreadPoolExecutor(20) as pool:

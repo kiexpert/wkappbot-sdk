@@ -35,6 +35,21 @@ def pcm16(raw):
     return array.array("h", (max(-32768, min(32767, int(v * 32767))) for v in floats)).tobytes()
 
 
+def conversation(first, second):
+    """Two voices one second apart in one clip, like people answering each other. Separate clips left more than four seconds of
+    silence (injector start, lead and tail), so a phone that finished the first sentence quickly never had two rows to show.
+    The injector takes at most 30 s with its own 3 s of silence."""
+    return (first + bytes(32000) + second)[:27 * 32000]
+
+
+def write_wav(path, pcm):
+    with wave.open(str(path), "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(16000)
+        out.writeframes(pcm)
+
+
 def fetch(directory):
     directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temp:
@@ -42,16 +57,15 @@ def fetch(directory):
         urllib.request.urlretrieve(TAR_URL, archive)
         if hashlib.sha256(archive.read_bytes()).hexdigest() != TAR_SHA:
             raise RuntimeError("speech archive digest differs")
+        voices = {}
         with tarfile.open(archive) as tar:
             for name, (member, digest) in CLIPS.items():
                 raw = tar.extractfile(member).read()
                 if hashlib.sha256(raw).hexdigest() != digest:
                     raise RuntimeError("speech clip digest differs: " + name)
-                with wave.open(str(directory / f"{name}.wav"), "wb") as out:
-                    out.setnchannels(1)
-                    out.setsampwidth(2)
-                    out.setframerate(16000)
-                    out.writeframes(pcm16(raw))
+                voices[name] = pcm16(raw)
+                print("%s clip: %.1f s" % (name, len(voices[name]) / 32000))
+        write_wav(directory / "pair.wav", conversation(voices["male"], voices["female"]))
     print("fetched 2 clips")
 
 
@@ -144,7 +158,7 @@ def evidence(out, name, words=False):
 def button(out):
     """With the word model present and no voice model: the download button's words, a tap, and the file's digest."""
     out.mkdir(parents=True, exist_ok=True)
-    wanted = "화자 구분 모델 받기 (약 29MB)"
+    wanted = "실시간 단어·화자 모델 받기 (약 268MB)"
     report, ok = [], False
     try:
         at, text = find_text("모델 받기 (약")
@@ -214,26 +228,35 @@ def two_speaking(moment):
         x["state"] == "live" and x["speaker"] is not None for x in moment["live_lines"])
 
 
+def saved_labels(shown):
+    """The fixed speaker words that begin the saved lines: "화자 N" or "익명". The live rows' labels carry their own tag."""
+    return [m.group(1) for tag, t, _ in shown if tag != "local_dictation_live_speaker_label"
+            for m in [re.match(r"(화자 \d+|익명) : ", t)] if m]
+
+
 def seen_rows():
     """Speaker labels on screen now (fixed words only) and whether a sound code is shown."""
     try:
         shown = list(nodes(screen()))
     except (ET.ParseError, subprocess.CalledProcessError, ValueError):
         return None
-    return {"labels": [t.strip(" :=") for tag, t, _ in shown if tag == "local_dictation_live_speaker_label"],
+    return {"saved": saved_labels(shown), "labels": [t.strip(" :=") for tag, t, _ in shown if tag == "local_dictation_live_speaker_label"],
             "sound_code": any(re.search(r"\(=[A-Za-z0-9+/_-]+\)$", t) for _, t, _ in shown)}
 
 
-def shoot(discovery, wavs, out):
+def shoot(discovery, wavs, out, theme):
     out.mkdir(parents=True, exist_ok=True)
     try:
-        return two_voices(discovery, wavs, out)
+        return two_voices(discovery, wavs, out, theme)
     except Exception:
-        evidence(out, "voices-failure")
+        evidence(out, f"{theme}-voices-failure")
         raise
 
 
-def two_voices(discovery, wavs, out):
+def two_voices(discovery, wavs, out, only):
+    """One theme per app start. A row leaves the live list when its final sentence is ready; while the sentence model is still
+    loading, both rows stay long enough for a picture. In a second round without a restart that depended on how fast the
+    machine was."""
     mcp = poll.wait("MCP server", 120, lambda: poll.Mcp(os.environ["TOKEN"]))
     mcp.call("wkappbot_cli", {"args": "skill search check phone dictation status"})
 
@@ -242,14 +265,14 @@ def two_voices(discovery, wavs, out):
         return s["dictation_active"] and s["live_engine_loaded"]
     poll.wait("active dictation", 600, ready)
     report, bad = [], []
-    for theme, night in (("light", "no"), ("dark", "yes")):
+    for theme, night in ((only, {"light": "no", "dark": "yes"}[only]),):
         poll.adb("shell", "cmd", "uimode", "night", night)
         time.sleep(3)
         open_records()
         failed = []
 
         def play():
-            for name in ("male", "female", "male", "female"):
+            for name in ("pair", "pair"):
                 done = subprocess.run([sys.executable, str(poll.INJECT), "--serial", poll.SERIAL, "--discovery", str(discovery),
                                        "--case", "wav", "--wav", str(wavs / f"{name}.wav")], stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL, timeout=300).returncode
@@ -257,20 +280,20 @@ def two_voices(discovery, wavs, out):
                     failed.append(name)
         player = threading.Thread(target=play, daemon=True)
         player.start()
-        taken = {"two": 0, "other": 0}
-        speakers, most, finished, last, duplicated, codes, labelled = set(), 0, None, 0.0, 0, 0, 0
+        taken = {"two": 0, "other": 0}  # each kind waits on its own, so an "other" picture never hides a "two" moment
+        speakers, most, finished, last, duplicated, codes, labelled = set(), 0, None, {"two": 0.0, "other": 0.0}, 0, 0, 0
         while True:
             moment = reduce(mcp.status())
             words = speaker_words(moment)
             speakers.update(words)
             most = max(most, len(words))
             kind = "two" if two_speaking(moment) else "other" if len(moment["live_lines"]) >= 2 else None
-            if kind and taken[kind] < (6 if kind == "two" else 4) and time.time() - last > 3:
+            if kind and taken[kind] < (6 if kind == "two" else 4) and time.time() - last[kind] > 3:
                 png = picture()
                 rows = seen_rows()
                 after = reduce(mcp.status())
                 taken[kind] += 1
-                last = time.time()
+                last[kind] = time.time()
                 base = f"{theme}-{kind}-{taken[kind]:02d}"
                 (out / f"{base}.png").write_bytes(png)
                 (out / f"{base}.json").write_text(json.dumps({"status_before_picture": moment, "screen_after_picture": rows,
@@ -284,6 +307,12 @@ def two_voices(discovery, wavs, out):
                 if time.time() - finished > 60:
                     break
             time.sleep(0.4)
+        (out / f"{theme}-saved.png").write_bytes(picture())
+        rows = poll.wait("the saved lines", 30, seen_rows)
+        saved = {n: rows["saved"].count(n) for n in sorted(set(rows["saved"]))}
+        report.append(f"{theme}: saved lines on screen by speaker {saved}")
+        if not {"화자 1", "화자 2"} <= set(saved):
+            bad.append(theme + ": the saved lines do not name both speakers")
         report.append(f"{theme}: pictures with two speakers speaking {taken['two']} (screen showed two numbered rows right after "
                       f"{labelled}), other {taken['other']}, speaker numbers {sorted(speakers)}, most at once {most}, "
                       f"screens with a sound code {codes}, screens with a repeated row {duplicated}")
@@ -293,7 +322,8 @@ def two_voices(discovery, wavs, out):
             bad.append(theme + ": not exactly one row per speaker")
     poll.adb("shell", "cmd", "uimode", "night", "no")
     text = "\n".join(report + (["FAIL: " + b for b in bad] or ["PASS"])) + "\n"
-    (out / "report.txt").write_text(text, encoding="utf-8")
+    with (out / "report.txt").open("a", encoding="utf-8") as file:
+        file.write(text)
     print(text)
     return 1 if bad else 0
 
@@ -304,11 +334,17 @@ def self_test():
     raw = b"RIFF" + bytes(4) + b"WAVE" + head + b"data" + struct.pack("<I", len(floats)) + floats
     xml = '<hierarchy><node resource-id="a:id/home_dictation_open" bounds="[0,10][20,30]"/></hierarchy>'
     checks = [("float audio becomes clipped PCM16", array.array("h", pcm16(raw)).tolist() == [0, 16383, -32768]),
+              ("the second voice starts one second after the first, within the injector's limit",
+               conversation(b"\1" * 64000, b"\2" * 64000) == b"\1" * 64000 + bytes(32000) + b"\2" * 64000
+               and len(conversation(bytes(20 * 32000), bytes(20 * 32000))) == 27 * 32000),
               ("a tagged node gives its centre", centre_of(xml, "home_dictation_open") == (10, 20)),
               ("a missing node gives nothing", centre_of(xml, "dictation_records_back") is None),
               ("two speakers with several words, one speaking, qualify",
                two_speaking({"live_lines": [{"speaker": 1, "words": 5, "state": "correcting"}, {"speaker": 2, "words": 3, "state": "live"}]})
                and not two_speaking({"live_lines": [{"speaker": 1, "words": 5, "state": "live"}]})),
+              ("a saved line gives its speaker, a live label and a sentence do not",
+               saved_labels([("", "화자 2 : ", 0), ("", "익명 : ", 0), ("local_dictation_live_speaker_label", "화자 1 : ", 0),
+                             ("", "화자 확인 중 : ", 0), ("", "낱말", 0)]) == ["화자 2", "익명"]),
               ("a written moment holds no words", "낱말" not in json.dumps(reduce({"dictation_active": True, "input_mode": "mono",
                "live_engine_loaded": True, "live_stream": {}, "text_access": "granted", "counters": {},
                "live_lines": [{"text": "낱말 둘", "chars": 4}]}), ensure_ascii=False)),
@@ -327,5 +363,5 @@ if __name__ == "__main__":
     if sys.argv[1] == "button":
         sys.exit(button(pathlib.Path(sys.argv[2])))
     if sys.argv[1] == "shoot":
-        sys.exit(shoot(*map(pathlib.Path, sys.argv[2:5])))
-    sys.exit("usage: voices.py [fetch DIR | button OUTDIR | shoot DISCOVERY WAVDIR OUTDIR]")
+        sys.exit(shoot(*map(pathlib.Path, sys.argv[2:5]), sys.argv[5]))
+    sys.exit("usage: voices.py [fetch DIR | button OUTDIR | shoot DISCOVERY WAVDIR OUTDIR light|dark]")

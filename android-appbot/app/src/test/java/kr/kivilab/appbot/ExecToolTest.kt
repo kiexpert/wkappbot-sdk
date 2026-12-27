@@ -37,8 +37,40 @@ class ExecToolTest {
     @Test fun anyOtherWayIntoARuntimeIsRefused() {
         for (argv in listOf(listOf("exec", "python3"), listOf("exec", "python3", "-c"), listOf("exec", "python3", "-c", " "),
                 listOf("exec", "python3", "-m", "http.server"), listOf("exec", "python3", "-"), listOf("exec", "node", "-p", "1"),
-                listOf("exec", "node", "-c", "x"), listOf("exec", "node", "a.js", "b")))
+                listOf("exec", "node", "-c", "x"), listOf("exec", "node", "-p", "a.js")))
             assertTrue(argv.toString(), ExecTool.parse(argv) is ExecTool.Parsed.Refuse)
+    }
+
+    @Test fun aScriptTakesItsArgumentsAndTheyAreJudgedWithItsText() {
+        val dir = java.nio.file.Files.createTempDirectory("scripts").toFile()
+        val file = java.io.File(dir, "a.js").apply { writeText("console.log(process.argv)") }
+        val parsed = ExecTool.parse(listOf("exec", "node", "a.js", "b", "-x", "c d", "")) as ExecTool.Parsed.Script
+        assertEquals(listOf("b", "-x", "c d", ""), parsed.args)
+        val loaded = ExecTool.load(parsed, dir) as ExecTool.Parsed.Code
+        assertEquals(listOf("b", "-x", "c d", ""), loaded.args)
+        assertEquals(file.canonicalPath, loaded.file)
+        assertEquals(listOf("exec", "node", "-e", "console.log(process.argv)", "b", "-x", "c d", ""), ExecTool.guardedArgv(loaded))
+    }
+
+    @Test fun aScriptWithNoArgumentsIsJudgedAsBefore() {
+        val dir = java.nio.file.Files.createTempDirectory("scripts").toFile()
+        java.io.File(dir, "a.py").writeText("print(1)")
+        val loaded = ExecTool.load(ExecTool.parse(listOf("exec", "python3", "a.py")) as ExecTool.Parsed.Script, dir) as ExecTool.Parsed.Code
+        assertTrue(loaded.args.isEmpty())
+        assertEquals(listOf("exec", "python3", "-c", "print(1)"), ExecTool.guardedArgv(loaded))
+    }
+
+    @Test fun aControlCharacterInAnArgumentIsRefusedAndTheArgumentsKeepAnEmptyOne() {
+        assertTrue(refuse("exec", "python3", "a.py", "x\u0001y").contains("control character"))
+        assertEquals("\u0001b\u0001", ExecTool.encodeArgs(listOf("b", "")))
+        assertEquals("", ExecTool.encodeArgs(emptyList()))
+    }
+
+    @Test fun aScriptOfTwoMegabytesIsRefusedBeforeItIsJudged() {
+        val dir = java.nio.file.Files.createTempDirectory("scripts").toFile()
+        java.io.File(dir, "big.py").writeBytes(ByteArray(2 * 1024 * 1024) { 0x31 })
+        val why = (ExecTool.load(ExecTool.Parsed.Script(Runtime.PYTHON, "big.py"), dir) as ExecTool.Parsed.Refuse).message
+        assertTrue(why, why.contains("longer than"))
     }
 
     @Test fun aScriptFileIsReadOnceAndThatTextIsWhatIsJudgedAndRun() {
@@ -51,13 +83,11 @@ class ExecToolTest {
         assertEquals(listOf("exec", "python3", "-c", "print('한글')\n"), ExecTool.guardedArgv(loaded))
     }
 
-    @Test fun theFallbackWorkFolderIsASubfolderNotTheAppsWholeFilesFolder() {
+    @Test fun theDefaultWorkFolderIsAPrivateFolderUnderHomeEvenWhenDocumentsIsWritable() {
         val files = java.nio.file.Files.createTempDirectory("files").toFile()
-        val work = ExecTool.pickWorkDir(null, files)
-        assertEquals(java.io.File(files, "work"), work)
+        val work = ExecTool.pickWorkDir(files)
+        assertEquals(java.io.File(files, "work/home/work"), work)
         assertTrue(work.isDirectory)
-        val documents = java.nio.file.Files.createTempDirectory("documents").toFile()
-        assertEquals(documents, ExecTool.pickWorkDir(documents, files))
     }
 
     @Test fun homeIsAFolderOfTheUsersOwnUnderFilesWorkAndItsScriptsRun() {

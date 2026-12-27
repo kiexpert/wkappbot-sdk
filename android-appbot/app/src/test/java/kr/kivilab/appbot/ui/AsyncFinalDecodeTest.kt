@@ -39,6 +39,7 @@ class AsyncFinalDecodeTest {
         write: OfflineDictationResults.Write = OfflineDictationResults.Write.INSERTED) : AutoCloseable {
         val stats = DictationLiveStats().also { it.start() }
         val rows = mutableListOf<Pair<Long, String>>()
+        val links = mutableListOf<Pair<Long, Long?>>()
         val results = OfflineDictationResults({ _, sequence, _, text, _ ->
             rows.add(sequence to text); write
         })
@@ -62,7 +63,8 @@ class AsyncFinalDecodeTest {
             }, null, liveStream = if (words) Live() else null, deferFinals = true,
                 onProgress = { presentation.progress(route(), it) }),
             asynchronousCapture = true, asyncFinals = true, onFinalWaiting = presentation::hold,
-            onFinalDone = presentation::release, finalBoundSamples = bound, onSubmitted = stats::submitted)
+            onFinalDone = presentation::release, finalBoundSamples = bound, onSubmitted = stats::submitted,
+            onSaved = { key, saved -> links.add(saved.sequence to presentation.ordinalOf(key)) })
         private fun route(): OfflineDictationResults.Route? = graph.routeForPresentation()
         /** Advances as the owner's loop does, then returns the on-screen live rows' text. */
         fun screen(): List<String> {
@@ -105,6 +107,16 @@ class AsyncFinalDecodeTest {
         assertTrue(f.pcm.all { audio -> audio.all { it.toInt() == 0 } })
     }
 
+    @Test fun everySavedSentenceNamesTheUtteranceItCameFrom() {
+        for (words in listOf(true, false)) Fixture(words = words).use { f ->
+            f.release.countDown()
+            for (i in 1..3) f.sentence(i * 100)
+            f.screenUntil { f.links.size == 3 }
+            assertEquals(f.rows.map { it.first }, f.links.map { it.first })
+            assertEquals(listOf<Long?>(1, 2, 3), f.links.map { it.second }) // also without live words
+        }
+    }
+
     @Test fun stopWhileDecodingArchivesNothingAndWipesAudio() {
         val f = Fixture()
         f.sentence(100)
@@ -122,14 +134,14 @@ class AsyncFinalDecodeTest {
         repeat(10) { f.source.frames.add(100) }
         f.screenUntil { it == listOf("live100") }
         repeat(32) { f.source.frames.add(0) }
-        f.screenUntil { it == listOf("live100 (교정중...)") }
+        f.screenUntil { f.presentation.held().size == 1 }
         repeat(10) { f.source.frames.add(200) }
-        f.screenUntil { it == listOf("live100 (교정중...)", "live200") }
+        f.screenUntil { it == listOf("live100", "live200") }
         val rows = f.presentation.held().map { it.second } + listOfNotNull(f.presentation.current()?.row())
         assertEquals(2, DictationLiveRows.project(rows).map { it.key }.distinct().size)
         val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10) // the fake final takes this long
         while (System.nanoTime() < end) {
-            assertEquals(listOf("live100 (교정중...)", "live200"), f.screen())
+            assertEquals(listOf("live100", "live200"), f.screen())
             assertTrue(f.rows.isEmpty())
             Thread.sleep(50)
         }
@@ -138,9 +150,10 @@ class AsyncFinalDecodeTest {
         assertEquals(listOf("final100"), f.rows.map { it.second })
     }
 
-    @Test fun withoutLiveWordsTheRowShowsOnlyTheLabel() = Fixture(words = false).use { f ->
+    @Test fun withoutLiveWordsNoRowIsShownWhileItWaits() = Fixture(words = false).use { f ->
         f.sentence(100)
-        f.screenUntil { it == listOf("(교정중...)") }
+        f.advanceUntil { f.decodes.get() == 1 }
+        repeat(20) { assertEquals(emptyList<String>(), f.screen()) }
         f.release.countDown()
         f.screenUntil { it.isEmpty() }
         assertEquals(listOf("final100"), f.rows.map { it.second })
@@ -204,9 +217,9 @@ class AsyncFinalDecodeTest {
         f.screenUntil { it == listOf("live100") }
         f.stats.observe(f.presentation, true)
         repeat(32) { f.source.frames.add(0) }
-        f.screenUntil { it == listOf("live100 (교정중...)") }
+        f.screenUntil { f.presentation.held().size == 1 }
         repeat(10) { f.source.frames.add(200) }
-        f.screenUntil { it == listOf("live100 (교정중...)", "live200") }
+        f.screenUntil { it == listOf("live100", "live200") }
         f.stats.observe(f.presentation, true)
         fun lines(grant: Long?) = DictationLiveReport.json(DictationLiveReport.Inputs(
             DictationLiveReport.Model(null, 1, 1, true), true, true, null, DictationBacklogMonitor.Level.KEEPING_UP, false,
@@ -243,7 +256,7 @@ class AsyncFinalDecodeTest {
         presentation.hold(key, route, results.currentPreview(route))
         val held = presentation.held().single().second
         assertEquals(shown.utteranceOrdinal, held.utteranceOrdinal)
-        assertEquals(tokens.map { it.text.trim() } + "(교정중...)", held.view.words.map { it.text })
+        assertEquals(tokens.map { it.text.trim() }, held.view.words.map { it.text })
         assertTrue(held.view.words.all { it.utterance == held.utteranceOrdinal })
     }
 

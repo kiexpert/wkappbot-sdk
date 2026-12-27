@@ -26,6 +26,16 @@
 
 static char libdir[PATH_MAX];
 
+/* Run before a script's own code, only when the app names a script file (WKRT_FILE): sets __file__ and sys.argv as
+ * python3 does for a file. WKRT_ARGV holds each argument preceded by ^A (ExecTool.encodeArgs). The code itself is the
+ * judged text from stdin, never read from the path. */
+static const char script_prelude[] =
+    "import os as _wk_os, sys as _wk_sys\n"
+    "_wk_file = _wk_os.environ.pop('WKRT_FILE')\n"
+    "_wk_sys.argv = [_wk_file] + _wk_os.environ.pop('WKRT_ARGV', '').split('\\x01')[1:]\n"
+    "__file__ = _wk_file\n"
+    "del _wk_os, _wk_sys, _wk_file\n";
+
 static int refuse(const char *what) {
     PyErr_Format(PyExc_PermissionError,
                  "refused on the phone: %s is not available to python3 (run shell commands with exec bash -c, "
@@ -169,6 +179,10 @@ int main(int argc, char **argv) {
         if (chdir(request) != 0) {
             perror("python3: cannot enter the work folder");
             return 70;
+        }
+        if (getenv("WKRT_FILE") && PyRun_SimpleString(script_prelude) != 0) {
+            Py_FinalizeEx();
+            return 1;
         }
         return run(request + cwd + 1);
     }

@@ -21,7 +21,8 @@ class LiveModelTapOnlyTest {
 
     @Test fun aMissingSpeakerModelIsRecognizedAsSuch() {
         // Model compares by identity: the button's name and the download percent compare entries of these lists
-        assertEquals(listOf(DictationCanaryModels.speaker), DictationCanaryModels.live - DictationCanaryModels.stream.toSet())
+        assertEquals(listOf(DictationCanaryModels.speaker) + DictationCanaryModels.window,
+            DictationCanaryModels.live - DictationCanaryModels.stream.toSet())
         assertTrue(DictationCanaryModels.live.any { it.first == DictationCanaryModels.stream[0].first })
     }
 

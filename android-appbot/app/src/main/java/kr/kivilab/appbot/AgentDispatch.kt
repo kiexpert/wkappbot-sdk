@@ -9,6 +9,8 @@ import java.io.File
  */
 internal object AgentDispatch {
     const val MIN_SKILL_READS = 3
+    /** What one command of a local sector may return, and the budget asked for it: a skill read cut on the way never counts as read. */
+    const val SECTOR_OUTPUT = 60_000
     private val skillRead = Regex("""(?m)\bskill\s+read\s+\S+""")
 
     class Request(val model: String, val brief: String)
@@ -17,6 +19,9 @@ internal object AgentDispatch {
     fun matches(argv: List<String>): Boolean =
         argv.firstOrNull()?.lowercase() == "agent" ||
             (argv.firstOrNull()?.lowercase() == "exec" && argv.getOrNull(1)?.substringAfterLast('/')?.lowercase()?.let { it == "agent.cmd" || it == "agent" } == true)
+
+    /** True for a sector call sent as ONE string: it would be split on whitespace, which breaks the brief. */
+    fun sentAsString(rawArgs: Any?): Boolean = rawArgs is String && matches(McpArgs.argvOf(rawArgs))
 
     /** [readFile] resolves --file (the app reads it from its own files folder only). */
     fun parse(argv: List<String>, readFile: (String) -> String?): Parsed {

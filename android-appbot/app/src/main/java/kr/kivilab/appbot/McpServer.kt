@@ -30,6 +30,7 @@ import kr.kivilab.appbot.ui.DictationLiveReport
 import kr.kivilab.appbot.ui.DictationLiveStats
 import kr.kivilab.appbot.ui.DictationModelDownload
 import kr.kivilab.appbot.ui.DictationStreamEngine
+import kr.kivilab.appbot.ui.DictationWindowEngine
 import kr.kivilab.appbot.ui.PrivateDictationArchive
 import kr.kivilab.appbot.ui.DictationStatus
 import kr.kivilab.appbot.ui.DictationStereoTrial
@@ -293,7 +294,8 @@ class McpServer : Service() {
     /** Recognized words follow the owner's one content-reading switch, "MCP 창 캡처 허용" ([WindowCapture]); off by default. */
     private fun dictationDetail(sentences: Int, queueLost: Boolean): JSONObject {
         val ctx = applicationContext
-        val models = DictationCanaryModels.stream.map { it.first }
+        val window = DictationWindowEngine.current() != null
+        val models = (if (window) DictationCanaryModels.window else DictationCanaryModels.stream).map { it.first }
         val root = ctx.noBackupFilesDir.resolve("offline-models")
         val present = models.sumOf { m -> root.resolve(m.sha256 + ".model").takeIf { it.isFile && it.length() == m.size }?.length() ?: 0L }
         val total = models.sumOf { it.size }
@@ -302,8 +304,9 @@ class McpServer : Service() {
                 .map { DictationLiveReport.Sentence(it.spokenAt(), it.displayedText()) }
         }.getOrNull()
         val inputs = DictationLiveReport.Inputs(
-            DictationLiveReport.Model(DictationModelDownload.streamingBytes, present, total, present == total),
-            DictationStreamEngine.current() != null, dictationCanaryPhase == DictationForegroundGate.Phase.ACTIVE, dictationStereoMode(),
+            DictationLiveReport.Model(DictationModelDownload.streamingBytes, present, total, present == total,
+                if (window) DictationWindowEngine.MODEL_ID else DictationLiveReport.MODEL_ID),
+            window || DictationStreamEngine.current() != null, dictationCanaryPhase == DictationForegroundGate.Phase.ACTIVE, dictationStereoMode(),
             DictationBacklog.level, queueLost, DictationLiveStats.current.snapshot(), saved, BuildConfig.VERSION_CODE.toLong(),
             System.currentTimeMillis())
         return DictationLiveReport.json(inputs) { if (WindowCapture.enabled(ctx)) WindowCapture.generation(ctx) else null }
@@ -725,6 +728,23 @@ class McpServer : Service() {
         override fun codeWait(owner: String, service: String, timeoutMs: Long) = CodeRouting.wait(applicationContext, owner, service, timeoutMs)
         override fun coreBudget(request: String) = CoreHost.budget(applicationContext, request)
         override fun filesDir() = this@McpServer.filesDir
+        override fun runsLocally(model: String) = AgyCommand.isLocal(model) || ChatGptDispatch.isLocal(model)
+        override fun localReady(model: String) = !ChatGptDispatch.isLocal(model) || chatGpt.ready()
+        private val chatGpt by lazy { ChatGptLocal(this@McpServer.filesDir) }
+        override fun localSector(model: String, brief: String, cli: SectorCli, deliver: (String) -> Unit) =
+            if (ChatGptDispatch.isLocal(model)) chatGpt.start(brief, cli, deliver)
+            else AgyLocal(this@McpServer.filesDir, ::assetText, ::installedVersion).start(model, brief, deliver)
+        private fun assetText(name: String): String? = try {
+            applicationContext.assets.open(name).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } catch (e: java.io.IOException) {
+            null
+        }
+        /** Names this installed build; it changes on an install or update (null = unknown, so no first-task proof is kept). */
+        private fun installedVersion(): String? = try {
+            "${BuildConfig.VERSION_NAME}/${BuildConfig.VERSION_CODE}/${packageManager.getPackageInfo(packageName, 0).lastUpdateTime}"
+        } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
+            null
+        }
         override fun noteCall(name: String) { lastToolCallAtMs = System.currentTimeMillis(); lastToolName = name }
         override fun noteError(text: String?) { lastToolCallError = text }
         override fun refresh() = refreshNotification()
@@ -872,7 +892,7 @@ class McpServer : Service() {
             .put(tool("core_status", "Report the active Android runtime version and origin"))
             .also { arr -> (updateTools() + AppSettingsTools.schemas() + GitHubTools.schemas()).forEach { arr.put(it) } }
             .also { arr -> TASK_TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
-            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Read-only dictation diagnostics: dictation status, model-status, review-status, archive-status. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI.", JSONObject()
+            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Read-only dictation diagnostics: dictation status, model-status, review-status, archive-status. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI. To start a sector send an ARGV ARRAY with background true: [\"exec\",\"Agent.cmd\",\"--model\",\"agy\",\"--brief\",\"<text holding three wkappbot skill read lines>\"]; it returns a task_id at once, read it with task_status, then the answer with ai_recv.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
                     .put(JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))))))
@@ -1028,9 +1048,17 @@ class McpServer : Service() {
             }
             val execRun = exec as? ExecTool.Parsed.Run
             val judged = (exec as? ExecTool.Parsed.Code)?.let(ExecTool::guardedArgv) ?: argv
-            val shellText = shell ?: execRun?.command ?: (exec as? ExecTool.Parsed.Code)?.code
+            val shellText = shell ?: execRun?.command ?: (exec as? ExecTool.Parsed.Code)?.let { c -> (listOf(c.code) + c.args).joinToString(" ") }
             CoreCommandGate.refusal(applicationContext, CoreCommandGate.cliLine(judged, shell ?: execRun?.command), shellText)
                 ?.let { return textResult(it, true) }
+            // Every local file the judged node script loads is judged on its own, with the same gate, before anything runs.
+            (exec as? ExecTool.Parsed.Code)?.let { code ->
+                for (module in code.modules) {
+                    val own = ExecTool.Parsed.Code(code.runtime, module.text)
+                    CoreCommandGate.refusal(applicationContext, CoreCommandGate.cliLine(ExecTool.guardedArgv(own), null), module.text)
+                        ?.let { return textResult(it, true) }
+                }
+            }
             // Dictation diagnostics use the existing ordinary tool + harness guards.
             // A misspelled or action-shaped command must not fall through to the core.
             if (argv.first().equals("dictation", ignoreCase = true)) {

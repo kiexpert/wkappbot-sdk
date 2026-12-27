@@ -1834,12 +1834,13 @@ mcp_tool wkappbot_cli "$GOOD_REQUEST" | python3 -c 'import json,sys; d=json.load
 check_update_stays_background
 echo "PASS: connected MCP CLI checks and prepares the APK without taking focus"
 # Require the exact confirmation notification, not a collapsed auto-group summary.
+# This notice was missing after 20 s on three branches with no word why (runs 52061086108, 52081410014, 52096546838):
+# the slow emulator gets a minute, and a miss below prints the updater state and the notices that are there.
 NOTICE_GROUP_OK=""
-for _ in $(seq 1 20); do
+for _ in $(seq 1 60); do
   if adb shell dumpsys notification --noredact | grep -E 'NotificationRecord\([^:]+: pkg=kr\.kivilab\.appbot\.debug user=[^ ]+ id=7741 tag=null ' | grep -E 'groupKey=owner-apk-confirmation([[:space:])]|$)' >/dev/null; then NOTICE_GROUP_OK=1; break; fi
   sleep 1
 done
-[ "$NOTICE_GROUP_OK" = 1 ] || { echo "FAIL: exact confirmation notification did not use its distinct owner group"; exit 1; }
 # uiautomator can fail to dump (the window never idles) and leaves the previous file behind: remove it first, so an old
 # screen is never read as the current one. A failed dump leaves $1 absent.
 fresh_dump() {
@@ -1883,6 +1884,12 @@ for line in sys.stdin:
   echo "--- notifications posted by the app ---"
   adb shell dumpsys notification --noredact | grep -E "NotificationRecord\(.*kr\.kivilab\.appbot|android\.title=|groupKey=.*kr\.kivilab\.appbot" | head -40 || true
   adb exec-out screencap -p > update-notice-fail.png || true
+}
+[ "$NOTICE_GROUP_OK" = 1 ] || {
+  echo "FAIL: exact confirmation notification did not use its distinct owner group"
+  echo "update status: $(mcp_tool apk_update_status '{}' 2>&1 | head -c 700)"
+  update_notice_diag
+  exit 1
 }
 FOUND_NOTICE=""
 for i in $(seq 1 20); do
@@ -2034,6 +2041,22 @@ done
 UPDATE_REOPENED="$(mcp_tool apk_update_status '{}')"
 python3 -c 'import json,sys; a,b=map(json.loads,sys.argv[1:]); assert b["installPhase"]=="AWAITING_CONFIRMATION" and b["lastCheckAtEpochMs"]==a["lastCheckAtEpochMs"] and b["installedVersionCode"]==a["installedVersionCode"], (a,b)' "$UPDATE_BEFORE" "$UPDATE_REOPENED"
 echo "PASS: Settings reopened the existing system confirmation without a new update check or an unapproved install"
+
+# A release published while that confirmation is still open must become visible, and must leave the confirmation alone.
+fixture_version() { # fixture_version <code>: publish that code from the fixture server
+  python3 -c 'import json,os,sys; p=sys.argv[1]; d=json.load(open(p)); d["versionCode"]=int(sys.argv[2]); json.dump(d,open(p+".next","w")); os.replace(p+".next",p)' "$UPDATE_DIR/version.json" "$1"
+}
+fixture_version 1000000
+mcp_tool apk_update_check '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
+BESIDE=""
+for i in $(seq 1 20); do
+  STATE="$(mcp_tool apk_update_status '{}')"
+  if printf '%s' "$STATE" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["latestVersionCode"]==1000000 and d["installPhase"]=="AWAITING_CONFIRMATION" else 1)'; then BESIDE=1; break; fi
+  sleep 1
+done
+fixture_version 999999
+[ -n "$BESIDE" ] || { echo "FAIL: a newer release stayed invisible while the install confirmation was open: $STATE"; exit 1; }
+echo "PASS: a newer release is seen while the install confirmation is open, and the confirmation stays"
 
 # The already-staged APK and the owner's existing confirmation are unchanged.
 # Retire only the disposable HTTP fixture's artificial 999999 metadata BEFORE
