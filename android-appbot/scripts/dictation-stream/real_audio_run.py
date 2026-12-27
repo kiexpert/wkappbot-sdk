@@ -7,6 +7,8 @@ import argparse, array, collections, json, pathlib, queue, re, subprocess, sys, 
 HERE = pathlib.Path(__file__).resolve().parent
 INJECT = HERE.parent / "dictation-real-guide-e2e" / "inject_public_mic.py"
 APP = "kr.kivilab.appbot.debug"
+VOICES = {"espeak": "espeak-ng ko", "supertonic": "Supertonic 3 int8, speaker 0, OpenRAIL-M model"}
+CARRIER = ("이글자는", "입니다")  # the fixed words around the syllable in the carrier form, without spaces
 SERIAL = "emulator-5554"
 
 
@@ -31,6 +33,17 @@ def hits(expected, got):
         for j, other in enumerate(b, 1):
             previous, row[j] = row[j], previous + 1 if ch == other else max(row[j], row[j - 1])
     return row[-1]
+
+
+def answer(text, form):
+    """What was recognized for the syllable itself: the Hangul, less the carrier words that were recognized."""
+    got = hangul(text)
+    return got.removeprefix(CARRIER[0]).removesuffix(CARRIER[1]) if form == "carrier" else got
+
+
+def right(f, key, form):
+    """Exact: the syllable and nothing else (twice: the syllable twice)."""
+    return answer(f[key], form) == f["expected"] * (2 if form == "twice" else 1)
 
 
 def onset_seconds(pcm):
@@ -116,9 +129,9 @@ def jamo(syllable):
     return INITIALS[n // 588], VOWELS[n % 588 // 28], n % 28
 
 
-def confusion(rows, key):
+def confusion(rows, key, form):
     """Per-consonant and per-vowel outcome of the first syllable shown for each one-syllable row."""
-    pairs = [(jamo(f["expected"][0]), jamo(hangul(f[key])[0]) if hangul(f[key]) else None) for f in rows]
+    pairs = [(jamo(f["expected"][0]), jamo(answer(f[key], form)[0]) if answer(f[key], form) else None) for f in rows]
     lines = [f"  [{key}] rows {len(rows)}: no Hangul {sum(g is None for _, g in pairs)}, consonant right "
              f"{sum(g is not None and g[0] == e[0] for e, g in pairs)}, vowel right "
              f"{sum(g is not None and g[1] == e[1] for e, g in pairs)}"]
@@ -130,11 +143,13 @@ def confusion(rows, key):
     return lines
 
 
-def report(fixtures, head):
+def report(fixtures, head, voice="espeak", form="bare"):
     lines = list(head)
-    for group, title in (("table", "PRONUNCIATION TABLE (SYNTHETIC VOICE, espeak-ng ko; rows built by rule)"),
+    for group, title in (("table", f"PRONUNCIATION TABLE (SYNTHETIC VOICE, {VOICES[voice]}; form: {form}; rows built by rule)"),
                          ("wav", "HUMAN SPEECH (the streaming model repository's test_wavs)")):
         rows = [f for f in fixtures if f["group"] == group]
+        if not rows:
+            continue
         total = sum(len(hangul(f["expected"])) for f in rows)
         lines += ["", f"== {title}", f"fixtures played: {len(rows)}, not delivered: {sum('problem' in f for f in rows)}"]
         if group == "wav":
@@ -153,14 +168,16 @@ def report(fixtures, head):
                   + (f"first-word delay median {delays[len(delays) // 2]:.2f} s, min {delays[0]:.2f}, max {delays[-1]:.2f}"
                      if delays else "no first-word delay measured")
                   + (f"; saved after audio end median {saved[len(saved) // 2]:.1f} s, max {saved[-1]:.1f}" if saved else "")]
-        if group == "table" and rows:
+        if group == "table":
             for key in ("live", "final"):
-                lines.append(f"TOTAL table rows whose {key} text is exactly the one syllable: "
-                             f"{sum(hangul(f[key]) == f['expected'] for f in rows)}/{len(rows)}; "
-                             f"first Hangul syllable right: {sum(hangul(f[key])[:1] == f['expected'] for f in rows)}/{len(rows)}")
-                lines += confusion(rows, key)
+                answers = [answer(f[key], form) for f in rows]
+                lines.append(f"TOTAL table rows whose {key} text is exactly the {form} form: "
+                             f"{sum(right(f, key, form) for f in rows)}/{len(rows)}; first syllable right: "
+                             f"{sum(a[:1] == f['expected'] for a, f in zip(answers, rows))}/{len(rows)}; syllable anywhere: "
+                             f"{sum(f['expected'] in a for a, f in zip(answers, rows))}/{len(rows)}")
+                lines += confusion(rows, key, form)
             lines.append("final exact, one digit per row in table order (for comparing runs): "
-                         + "".join("1" if hangul(f["final"]) == f["expected"] else "0" for f in rows))
+                         + "".join("1" if right(f, "final", form) else "0" for f in rows))
     lines += ["", "Synthetic voices cannot show graduation of the table: no human read it.",
               "NOT PROVEN: arm64 code, a phone microphone or room acoustics, human reading of the table, "
               "the release APK or the release signing. x86_64 debug build on an emulator only."]
@@ -254,19 +271,27 @@ def run(a):
                 done = any(e["kind"] == "final" and e["spokenAt"] >= start for e in events)
                 if not busy(events) and time.time() - begun > (2 if done else 8):
                     return
-        # (a) the table in order, one stream per row.
+        # (a) the table in order, one stream per row. The bare espeak row is synthesized by the injector itself; every
+        # other condition is a wav made beforehand.
         failures = 0
         for r in rows:
             single = out / "row.json"
             single.write_text(json.dumps([r], ensure_ascii=False), encoding="utf-8")
+            if a.rowwavs:
+                path = a.rowwavs / f"{r['id']}.wav"
+                with wave.open(str(path), "rb") as f:
+                    lead = onset_seconds(f.readframes(f.getnframes()))
+                extra = ["--case", "wav", "--wav", str(path)]
+            else:
+                lead, extra = 0, ["--case", "table", "--rows", str(single), "--gap", "0"]
             fixture = {"group": "table", "id": r["id"], "expected": r["text"], "start": time.time() * 1000 + offset}
             fixtures.append(fixture)
             try:
-                for at, e in play(a.discovery, ["--case", "table", "--rows", str(single), "--gap", "0"], out):
-                    if e["event"] == "table_row_start":
+                for at, e in play(a.discovery, extra, out):
+                    if e["event"] in ("table_row_start", "stream_start"):
                         # 1 s of silence leads each row; a single syllable is short, so onset is taken as the end of that lead.
-                        fixture.update(start=at + offset, onset=at + offset + 1000)
-                    elif e["event"] == "table_row":
+                        fixture.update(start=at + offset, onset=at + offset + (1 + lead) * 1000)
+                    elif e["event"] in ("table_row", "stream_end"):
                         fixture["end"] = at + offset
                 failures = 0
             except (RuntimeError, queue.Empty) as failure:
@@ -277,7 +302,7 @@ def run(a):
             wait_for_app(fixture["start"])
         (out / "row.json").unlink(missing_ok=True)
         # (b) the four human recordings.
-        for i in range(4):
+        for i in range(4 if a.human else 0):
             path = a.wavs / f"{i}.wav"
             with wave.open(str(path), "rb") as f:
                 pcm = f.readframes(f.getnframes())
@@ -310,10 +335,10 @@ def run(a):
             f"table rows planned: {len(rows)}; dictation phases seen: {[e['phase'] for e in events if e['kind'] == 'phase']}"]
     if problem:
         head.append("RUN DID NOT COMPLETE: " + re.sub(r"[가-힣]+", "#", problem)[:600])
-    text = report(fixtures, head)
+    text = report(fixtures, head, a.voice, a.form)
     (a.out / "report.txt").write_text(text, encoding="utf-8")
     print(text)
-    live = sum(bool(f["live"]) for f in fixtures if f["group"] == "wav")
+    live = sum(bool(f["live"]) for f in fixtures if f["group"] == "wav") if a.human else 1
     # Accuracy is reported, not gated. The job fails only if the run broke or no human recording produced any live text.
     return 1 if problem or live == 0 else 0
 
@@ -343,8 +368,11 @@ def self_test():
     checks.append(("words from before the onset are not this row's", score(held, old)[0]["live"] == "갸"
                    and held[0]["stale_at_onset"] and held[0]["first_word_delay"] == 1.0))
     checks.append(("an elided lane is spliced onto earlier words", merge(["a", "b", "c"], "… b c d") == ["a", "b", "c", "d"]))
-    checks.append(("report states the numbers", "final 2/2" in report(fixtures, []) and "exactly the one syllable: 0/1" in report(fixtures, [])))
+    checks.append(("report states the numbers", "final 2/2" in report(fixtures, []) and "exactly the bare form: 0/1" in report(fixtures, [])))
     checks.append(("report carries no recognized text", "가나" not in report(fixtures, []) and "consonant ㄱ: 0/1 right; ㄷx1" in report(fixtures, [])))
+    checks.append(("carrier words are taken off before scoring", right({"final": "이 글자는 가 입니다.", "expected": "가"}, "final", "carrier")
+                   and right({"final": "가 가", "expected": "가"}, "final", "twice")
+                   and not right({"final": "가 가", "expected": "가"}, "final", "bare")))
     for name, ok in checks:
         print(("ok   " if ok else "FAIL ") + name)
     print(f"RESULT {sum(ok for _, ok in checks)}/{len(checks)}")
@@ -361,4 +389,8 @@ if __name__ == "__main__":
     p.add_argument("--out", type=pathlib.Path, required=True)
     p.add_argument("--work", type=pathlib.Path, required=True)
     p.add_argument("--limit", type=int, default=140)
+    p.add_argument("--voice", choices=tuple(VOICES), default="espeak")
+    p.add_argument("--form", choices=("bare", "twice", "carrier"), default="bare")
+    p.add_argument("--rowwavs", type=pathlib.Path)
+    p.add_argument("--human", type=int, default=1)
     sys.exit(run(p.parse_args()))

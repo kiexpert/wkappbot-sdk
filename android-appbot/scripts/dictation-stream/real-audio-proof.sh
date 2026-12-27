@@ -47,4 +47,7 @@ protoc_include="$(python3 -c 'import pathlib,grpc_tools;print(pathlib.Path(grpc_
 mkdir -p "$RUNNER_TEMP/wk-emu-grpc"
 python3 -m grpc_tools.protoc -I "$proto_dir" -I "$protoc_include" --python_out="$RUNNER_TEMP/wk-emu-grpc" --grpc_python_out="$RUNNER_TEMP/wk-emu-grpc" "$proto_dir/emulator_controller.proto"
 export PYTHONPATH="$RUNNER_TEMP/wk-emu-grpc"
-python3 android-appbot/scripts/dictation-stream/real_audio_run.py --discovery "$discovery" --wavs "$M" --trans "$G/trans.txt" --out "$OUT" --work "$RUNNER_TEMP/wk-real-audio-private" --limit "${WK_ROWS:-140}"
+condition=(--voice "${WK_VOICE:-espeak}" --form "${WK_FORM:-bare}")
+# The bare espeak table with the human wavs is the reference run; other conditions play only their 140 rows.
+if [ "${WK_VOICE:-espeak}/${WK_FORM:-bare}" != espeak/bare ]; then condition+=(--rowwavs "$RUNNER_TEMP/wk-row-wavs" --human 0); fi
+python3 android-appbot/scripts/dictation-stream/real_audio_run.py --discovery "$discovery" --wavs "$M" --trans "$G/trans.txt" --out "$OUT" --work "$RUNNER_TEMP/wk-real-audio-private" --limit "${WK_ROWS:-140}" "${condition[@]}"
