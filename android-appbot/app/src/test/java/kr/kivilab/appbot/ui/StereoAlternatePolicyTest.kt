@@ -12,6 +12,16 @@ class StereoAlternatePolicyTest {
             StereoCaptureContract.Failure.OPEN_BUILD,StereoCaptureContract.Failure.OPEN_START)
         for(reason in StereoCaptureContract.Failure.entries) assertEquals(reason.name,reason in retryable,StereoCaptureContract.mayTryAlternate(reason))
     }
+    @Test fun voiceRecognitionIsOneAlternativeOnlyWhenRawUnsupportedAndFailureRetryable() {
+        for (reason in StereoCaptureContract.Failure.entries) {
+            for (raw in StereoCaptureContract.RawSourceSupport.entries) {
+                assertEquals(reason.name, raw != StereoCaptureContract.RawSourceSupport.SUPPORTED &&
+                    StereoCaptureContract.mayTryAlternate(reason),
+                    StereoCaptureContract.mayTryVoiceRecognition(raw, reason))
+            }
+            assertFalse(reason.name, StereoCaptureContract.mayTryVoiceRecognition(null, reason))
+        }
+    }
     @Test fun knownIncompatibleOrConflictingRouteDoesNotJustifyForcingPreferredInput() {
         for(reason in listOf(StereoCaptureContract.Failure.FORMAT,StereoCaptureContract.Failure.MAPPING,
             StereoCaptureContract.Failure.ROUTE_DEVICE_CONFLICT,StereoCaptureContract.Failure.ROUTE_CONFIGURATION_CHANGED,

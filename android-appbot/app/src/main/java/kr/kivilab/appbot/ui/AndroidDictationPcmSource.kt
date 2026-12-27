@@ -164,14 +164,17 @@ internal class AndroidDictationPcmSource private constructor(
                 { microphones(record) },
             )
 
-        private fun rawSourceSupported(context: Context, authorized: () -> Boolean): Boolean {
-            if (!authorized()) return false
+        private fun rawSourceSupport(context: Context, authorized: () -> Boolean): StereoCaptureContract.RawSourceSupport? {
+            if (!authorized()) return null
             return try {
-                val property = context.getSystemService(AudioManager::class.java)
-                    ?.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED)
-                authorized() && StereoCaptureContract.rawSupport(property) == StereoCaptureContract.RawSourceSupport.SUPPORTED
-            } catch (_: RuntimeException) { false }
+                val manager = context.getSystemService(AudioManager::class.java) ?: return null
+                val property = manager.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED)
+                if (authorized()) StereoCaptureContract.rawSupport(property) else null
+            } catch (_: RuntimeException) { null }
         }
+
+        private fun rawSourceSupported(context: Context, authorized: () -> Boolean): Boolean =
+            rawSourceSupport(context, authorized) == StereoCaptureContract.RawSourceSupport.SUPPORTED
 
         /** Request only one unambiguous currently enumerated built-in input. Capability
          * arrays may be empty (Android documents arbitrary support); a known contradiction
@@ -203,7 +206,7 @@ internal class AndroidDictationPcmSource private constructor(
                 return null
             }
             if (!authorized()) return null
-            // These two alternatives are confined to this owner-authorized stereo attempt.
+            // Alternate sources are confined to this owner-authorized stereo attempt.
             require(mask == AudioFormat.CHANNEL_IN_STEREO ||
                 (audioSource == MediaRecorder.AudioSource.MIC && preferred == null))
             val channels = if (mask == AudioFormat.CHANNEL_IN_STEREO) 2 else 1
@@ -302,9 +305,13 @@ internal class AndroidDictationPcmSource private constructor(
             var selection = attempt(MediaRecorder.AudioSource.MIC, null, DictationStereoTrial.Mode.TRYING)
             var rawSupported = false
             if (selection == null && authorized() && StereoCaptureContract.mayTryAlternate(failure)) {
-                rawSupported = rawSourceSupported(context, authorized)
+                val rawSupport = rawSourceSupport(context, authorized)
+                rawSupported = rawSupport == StereoCaptureContract.RawSourceSupport.SUPPORTED
                 if (rawSupported) selection = attempt(MediaRecorder.AudioSource.UNPROCESSED, null,
                     DictationStereoTrial.Mode.TRYING_UNPROCESSED)
+                else if (StereoCaptureContract.mayTryVoiceRecognition(rawSupport, failure))
+                    selection = attempt(MediaRecorder.AudioSource.VOICE_RECOGNITION, null,
+                        DictationStereoTrial.Mode.TRYING_VOICE_RECOGNITION)
             }
             if (selection == null && authorized() && StereoCaptureContract.mayPreferBuiltIn(failure)) {
                 val preferred = preferredBuiltIn(context, authorized)
