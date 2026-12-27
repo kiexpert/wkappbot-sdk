@@ -85,11 +85,7 @@ object ChatGptOAuth {
     }
     private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;")
         .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
-    private fun redirectAllowed(uri: String) =
-        uri == "https://claude.ai/api/mcp/auth_callback" ||
-        uri == "https://claude.com/api/mcp/auth_callback" ||
-        uri == "https://chatgpt.com/connector_platform_oauth_redirect" ||
-        Regex("^https://chatgpt[.]com/connector/oauth/[A-Za-z0-9_-]{8,160}$").matches(uri)
+    private fun redirectAllowed(uri: String) = OAuthClientRules.redirectAllowed(uri)
     private fun resourceAllowed(resource: String, base: String) =
         resource == base || resource == "$base/mcp"
 
@@ -179,8 +175,10 @@ object ChatGptOAuth {
         if (method == "POST" && path == "/register") {
             val d = try { JSONObject(body) } catch (_: Exception) { return error(400, "invalid_client_metadata") }
             val uris = d.optJSONArray("redirect_uris") ?: return error(400, "invalid_redirect_uri")
-            if (uris.length() !in 1..4 || !(0 until uris.length()).all { redirectAllowed(uris.optString(it)) })
+            if (uris.length() !in 1..4 || !(0 until uris.length()).all { redirectAllowed(uris.optString(it)) }) {
+                OAuthClientRules.noteRefused(uris, d.optString("client_name"), System.currentTimeMillis())
                 return error(400, "invalid_redirect_uri")
+            }
             if (d.optString("token_endpoint_auth_method", "none") != "none")
                 return error(400, "invalid_client_metadata")
             val all = arr(ctx, CLIENTS)
@@ -296,7 +294,8 @@ else{document.getElementById("s").textContent="This request was "+j.state+". Sta
                 tokens.put(withAccess(JSONObject().put("client_id", id).put("refresh_hash", hash(refreshOut))
                     .put("resource", resource).put("expires", REFRESH_NEVER)
                     .put("pairing_id", matched.optString("pairing_id"))
-                    .put("pairing_label", if (matched.optString("redirect_uri").startsWith("https://claude")) "Claude" else "ChatGPT"),
+                    .put("pairing_label", OAuthClientRules.label(matched.optString("redirect_uri"),
+                        client(ctx, id)?.optString("client_name").orEmpty())),
                     hash(access), issuedAt + ACCESS_MS))
                 put(ctx, TOKENS, tokens)
             }
