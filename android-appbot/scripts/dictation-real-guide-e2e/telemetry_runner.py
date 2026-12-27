@@ -79,9 +79,11 @@ def main():
  data=guide.adb(a.serial,"exec-out","cat",path[len("package:"):],binary=True,timeout=120)
  if hashlib.sha256(data).hexdigest()!=a.apk_sha256:raise RuntimeError("Installed signed APK mismatch")
  del data
- from renderer_profile import DENSITY,from_evidence
- profile=from_evidence(a.output,a.apk_sha256)
- if profile!=DENSITY:raise RuntimeError("Numeric telemetry only authorized for exact published r1503")
+ from telemetry_dispatch import authorized_profile
+ from renderer_profile import from_evidence
+ proof=json.loads((a.output/"signed-candidate-provenance.json").read_text())
+ profile=authorized_profile(proof)
+ if profile!=from_evidence(a.output,a.apk_sha256):raise RuntimeError("Numeric telemetry exact profile mismatch")
  d=Diagnostic(a.serial,a.output,profile);args=sys.argv[:]
  try:
   sys.argv=[args[0],"--serial",a.serial,"--evidence",str(a.output/"onboarding")]

@@ -1,6 +1,5 @@
 package kr.kivilab.appbot.ui
 
-import androidx.compose.ui.text.style.TextAlign
 import android.database.sqlite.SQLiteException
 import android.os.SystemClock
 import android.os.CancellationSignal
@@ -152,45 +151,6 @@ internal fun DictationLiveSourceRow(
         }
     }
 }
-
-/**
- * Streaming words, one line per logical capture-channel lane: start, centre or end aligned. A lane is the louder input channel
- * while the word was spoken, not a measured position and not a speaker identity. Words without verified stereo stay in the
- * centre lane, aligned to the start; a verified centre word is centre-aligned.
- */
-@Composable
-private fun DictationLiveLanes(words: List<LiveWord>, style: TextStyle, color: Color, stableShadow: Shadow?,
-    tentativeShadow: Shadow?, modifier: Modifier) {
-    val lanes = words.map { it.lane }.distinct().sorted()
-    val mono = lanes == listOf(LiveWordLane.CENTER) && words.none { it.positioned }
-    Column(modifier.testTag("dictation_live_horizontal_body")) {
-        lanes.forEach { lane ->
-            val own = words.filter { it.lane == lane }
-            val shown = own.takeLast(LIVE_LANE_WORDS)
-            val description = when (lane) {
-                LiveWordLane.LEFT -> "왼쪽 입력 채널"
-                LiveWordLane.CENTER -> if (mono) "실시간 단어" else "가운데 입력 채널"
-                LiveWordLane.RIGHT -> "오른쪽 입력 채널"
-            }
-            Text(buildAnnotatedString {
-                if (own.size > shown.size) withStyle(SpanStyle(color = color)) { append("… ") }
-                shown.forEachIndexed { i, word ->
-                    if (i > 0) append(" ")
-                    if (word.stable) withStyle(SpanStyle(shadow = stableShadow)) { append(word.text) }
-                    else withStyle(SpanStyle(color = color, shadow = tentativeShadow)) { append(word.text) }
-                }
-            }, modifier = Modifier.fillMaxWidth().testTag("dictation_live_lane_${lane.name.lowercase()}")
-                .semantics { stateDescription = description },
-                style = style, textAlign = when {
-                    mono || lane == LiveWordLane.LEFT -> TextAlign.Start
-                    lane == LiveWordLane.CENTER -> TextAlign.Center
-                    else -> TextAlign.End
-                })
-        }
-    }
-}
-
-private const val LIVE_LANE_WORDS = 8
 
 @Composable
 internal fun dictationNeutralShadow(style: TextStyle, foreground: Color =
