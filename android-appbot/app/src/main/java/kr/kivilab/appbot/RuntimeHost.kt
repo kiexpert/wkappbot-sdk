@@ -102,6 +102,10 @@ object RuntimeHost {
         link(File(root, "bin/python3"), Runtime.PYTHON.launcher)
         link(File(root, "bin/python"), Runtime.PYTHON.launcher)
         link(File(root, "bin/node"), Runtime.NODE.launcher)
+        // the small command line tools (runtimes/tools.py): each name is a link to its file in the native library folder
+        index.optJSONObject("tools")?.optJSONObject(abi(ctx))?.let { tools ->
+            tools.keys().forEach { link(File(root, it), tools.getString(it)) }
+        }
         ready.writeText(stamp)
         unpackMs = SystemClock.elapsedRealtime() - began
         Log.i(TAG, "unpacked the runtimes in $unpackMs ms")
@@ -119,8 +123,11 @@ object RuntimeHost {
             "WKRT_HOME" to File(root, "python").path,
             "HOME" to ExecTool.home(ctx.filesDir).path,
             "WK_PROC" to ProcBroker.name(ctx),
-        ) + SystemCaBundle.environmentFor(bundle)
+        ) + SystemCaBundle.environmentFor(bundle) + toolEnvironment()
     }
+
+    /** openssl was built for another app's folders; less may start a program unless it is told not to. */
+    private fun toolEnvironment(): Map<String, String> = mapOf("OPENSSL_CONF" to "/dev/null", "LESSSECURE" to "1")
 
     /** The phone build and the app's last install time: a new build or an app update rewrites the certificate bundle. */
     private fun buildStamp(ctx: Context): String = runCatching {

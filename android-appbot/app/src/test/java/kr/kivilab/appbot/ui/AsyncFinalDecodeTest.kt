@@ -157,6 +157,7 @@ class AsyncFinalDecodeTest {
         repeat(20) { assertEquals(emptyList<String>(), f.screen()) }
         f.release.countDown()
         f.screenUntil { it.isEmpty() }
+        f.advanceUntil { f.rows.size == 1 } // without live words the screen is empty before the final too
         assertEquals(listOf("final100"), f.rows.map { it.second })
     }
 

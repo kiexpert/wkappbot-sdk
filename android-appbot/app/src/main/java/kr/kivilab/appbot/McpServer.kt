@@ -1046,6 +1046,16 @@ class McpServer : Service() {
                     (0 until raw.length()).any { raw.opt(it) !is String })) {
                 return textResult("사용법: wkappbot git login (옵션이나 토큰 없음)", true)
             }
+            // A typed gh: the floor judges the line as typed (a repository or ref deletion, a forced ref update), then it
+            // becomes the app's own operation and takes the same road, locks and verdict as the github_* tool for it.
+            if (argv.first() == "gh") {
+                if (raw !is JSONArray || (0 until raw.length()).any { raw.opt(it) !is String })
+                    return textResult("gh requires typed string argv", true)
+                CoreCommandGate.ghRefusal(applicationContext, CoreCommandGate.cliLine(argv, null).removePrefix("wkappbot "))
+                    ?.let { return textResult(it, true) }
+                val own = GhShape.typed(argv) ?: return textResult("not available: this gh command is not one the app has", true)
+                return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(own)), ownerGitOAuth, callerKey, controlReturn)
+            }
             val shell = shCommand(raw)
             // exec bash -c "<cmd>": the harness judges the command text itself, exactly like `sh <cmd>`
             // python3 / node: the harness judges the code text; a script file is read here once and only that text runs
@@ -1057,9 +1067,15 @@ class McpServer : Service() {
             val execRun = exec as? ExecTool.Parsed.Run
             val judged = (exec as? ExecTool.Parsed.Code)?.let(ExecTool::guardedArgv) ?: argv
             val shellText = shell ?: execRun?.command ?: (exec as? ExecTool.Parsed.Code)?.let { c -> (listOf(c.code) + c.args).joinToString(" ") }
-            CoreCommandGate.refusal(applicationContext, CoreCommandGate.cliLine(judged, shell ?: execRun?.command), shellText)
+            // A GitHub write is judged once, as its gh command (below): its JSON argv says nothing the gh line does not.
+            val githubWrite = GitHubWriteTools.owns(argv) || GitHubReviewLifecycle.owns(argv)
+            if (!githubWrite) CoreCommandGate.refusal(applicationContext, CoreCommandGate.cliLine(judged, shell ?: execRun?.command), shellText)
                 ?.let { return textResult(it, true) }
             // Every local file the judged node script loads is judged on its own, with the same gate, before anything runs.
+            // Every GitHub write is also judged as the gh command that means the same, whole.
+            val gh = GitHubWriteTools.parse(argv)?.let { GhShape.line(it.method, it.route, it.body) }
+                ?: GitHubReviewLifecycle.parse(argv)?.let { GhShape.lifecycle(it.verb, it.repo, it.number) }
+            gh?.let { line -> CoreCommandGate.ghRefusal(applicationContext, line)?.let { return textResult(it, true) } }
             (exec as? ExecTool.Parsed.Code)?.let { code ->
                 for (module in code.modules) {
                     val own = ExecTool.Parsed.Code(code.runtime, module.text)

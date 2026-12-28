@@ -19,6 +19,13 @@
 # A read-only tool is allowed to name the hook file or hooks.json; a write or a command is not.
 # GATE SELF-CHECK, once per boot and gate file: the gate allows on its own error paths, so it is given a command it must
 # refuse. When it allows that, every tool call is refused.
+# ONE SHAPE FOR THE GATE: the gate judges tool_name Bash with a "command", and agy sends run_command with a "CommandLine", so
+# the hook hands the gate a payload it can judge. No command, two commands, or one that is not a string is refused.
+# THE GATE READS 1024 BYTES OF A COMMAND (wkharness-lite-gate.sh, no node on the phone): a longer command or target is refused
+# here with the way round it, a script file.
+# AGY'S ENVELOPE: agy sends {modelName, stepIdx, conversationId, artifactDirectoryPath, workspacePaths, transcriptPath,
+# toolCall:{name, args}} and no tool_name (captured live). Only the call is judged: the envelope names agy's own folders on
+# every call, so judging it would refuse harmless calls and would vouch for a path the call itself has no right to.
 # FIRST-TASK PROOF: a command carrying wk-first-task-proof-ID is refused and one line is written to wk-hook-proof.log.
 
 FAM="$1"
@@ -29,7 +36,7 @@ MAX_JUDGED=16384
 
 # answer allow|deny REASON -- prints the family's answer and exits 0. REASON is sanitised for a JSON string.
 answer() {
-  R=$(printf '%s' "$2" | tr -d '"\\\r\n')
+  R=$(printf '%s' "$2" | tr -d '"\\\001-\037')
   if [ "$FAM" = codex ]; then
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":"%s"}}\n' "$1" "$R"
   else
@@ -39,39 +46,119 @@ answer() {
 }
 deny() { answer deny "wk-family-hook: $1"; }
 
-# jdec: decode the JSON string escapes of $IN into $D (\" \\ \/ \n \t \r and \uXXXX below 0x80). Non-ASCII \u is kept
-# as its literal text, which no sensitive-name check can match, so a hidden name must be ASCII to pass.
-jdec() {
-  D=""
-  R="$IN"
-  while :; do
-    case "$R" in
-      *\\*)
-        P="${R%%\\*}"
-        D="$D$P"
-        R="${R#*\\}"
-        C="${R%"${R#?}"}"
-        R="${R#?}"
-        case "$C" in
-          n) D="$D
-" ;;
-          t) D="$D	" ;;
-          r) ;;
-          '"') D="$D\"" ;;
-          \\) D="$D\\" ;;
-          /) D="$D/" ;;
-          u)
-            H="${R%"${R#????}"}"
-            R="${R#????}"
-            case "$H" in
-              00[0-7][0-9a-fA-F]) V=$((0x$H)); D="$D$(printf "\\$(printf '%03o' "$V")")" ;;
-              *) D="$D\\u$H" ;;
-            esac ;;
-          *) D="$D\\$C" ;;
-        esac ;;
-      *) D="$D$R"; return 0 ;;
-    esac
+# READING THE PAYLOAD. One pass over the text split at its quotes, so the time grows with the size and not with its square:
+# a shell loop per escape took 10 s for a 4 KB source file and would run into the family's hook timeout.
+# In the masked text an escaped backslash is two \001 and an escaped quote two \002, so every quote left opens or closes a string.
+A=$(printf '\001')
+B=$(printf '\002')
+NL='
+'
+TAB='	'
+SP='[[:space:]]'
+
+# walk: read $IN once. It sets TOOL, ARGS (the arguments object, masked), CN CS CV (command keys, command texts, the text)
+# and FN FS FV (the same for the target file). WHY holds the reason when the payload is refused.
+walk() {
+  WHY=""; TOOL=""; ARGS=""; CN=0; CS=0; CV=""; FN=0; FS=0; FV=""
+  FLAT=0; FLATS=0; ENV=0; ENVO=0; NAMES=0; NAMESS=0; ARGK=0
+  DEPTH=0; INCALL=0; CAP=0; CAPD=0; STR=0; LC=""; PS=""; K=""; VK=""
+  M=$(printf '%s' "$IN" | sed -e "s/\\\\\\\\/$A$A/g" -e "s/\\\\\"/$B$B/g") || { WHY="the payload could not be read"; return 1; }
+  OI="$IFS"; set -f; IFS='"'
+  set -- $M
+  IFS="$OI"; set +f
+  for F in "$@"; do
+    if [ "$STR" = 1 ]; then
+      STR=0
+      [ "$CAP" = 0 ] || ARGS="$ARGS\"$F\""
+      if [ "$LC" = : ]; then
+        if [ "$CAP" = 1 ]; then
+          case "$VK" in c) CS=$((CS + 1)); CV="$F" ;; f) FS=$((FS + 1)); FV="$F" ;; esac
+        elif [ "$DEPTH" = 1 ] && [ "$K" = tool_name ]; then FLATS=$((FLATS + 1)); TOOL="$F"
+        elif [ "$DEPTH$INCALL" = 21 ] && [ "$K" = name ]; then NAMESS=$((NAMESS + 1)); TOOL="$F"
+        fi
+      fi
+      PS="$F"; LC=s
+      continue
+    fi
+    STR=1
+    [ "${#F}" -le 2000 ] || { WHY="too much text outside the strings"; return 1; }
+    while [ -n "$F" ]; do
+      C="${F%"${F#?}"}"; F="${F#?}"
+      [ "$CAP" = 0 ] || ARGS="$ARGS$C"
+      case "$C" in
+        $SP) continue ;;
+        \{|\[)
+          DEPTH=$((DEPTH + 1))
+          if [ "$LC$C$CAP" = ':{0' ]; then
+            case "$DEPTH$INCALL$K" in
+              20toolCall) INCALL=1; ENVO=$((ENVO + 1)) ;;
+              20tool_input|31args) CAP=1; CAPD=$DEPTH; ARGS="{" ;;
+            esac
+          fi ;;
+        \}|\])
+          if [ "$CAP$DEPTH" = "1$CAPD" ]; then CAP=0
+          elif [ "$CAP$DEPTH" = 02 ]; then INCALL=0; fi
+          DEPTH=$((DEPTH - 1))
+          [ "$DEPTH" -ge 0 ] || { WHY="the payload is not one JSON object"; return 1; } ;;
+        :)
+          [ "$LC" = s ] || { WHY="the payload is not one JSON object"; return 1; }
+          K="$PS"; VK=""
+          # a key written with an escape could name the command a second time without being counted
+          case "$K" in *\\*|*"$A"*|*"$B"*) WHY="an escaped key in the payload"; return 1 ;; esac
+          if [ "$CAP" = 1 ]; then
+            case "$K" in
+              [Cc][Oo][Mm][Mm][Aa][Nn][Dd]|[Cc][Oo][Mm][Mm][Aa][Nn][Dd][Ll][Ii][Nn][Ee]) CN=$((CN + 1)); VK=c ;;
+              [Ff][Ii][Ll][Ee]_[Pp][Aa][Tt][Hh]|[Tt][Aa][Rr][Gg][Ee][Tt][Ff][Ii][Ll][Ee]|[Nn][Oo][Tt][Ee][Bb][Oo][Oo][Kk]_[Pp][Aa][Tt][Hh]) FN=$((FN + 1)); VK=f ;;
+            esac
+          else
+            case "$DEPTH$INCALL$K" in
+              10tool_name) FLAT=$((FLAT + 1)) ;;
+              10toolCall) ENV=$((ENV + 1)) ;;
+              10tool_input|21args) ARGK=$((ARGK + 1)) ;;
+              21name) NAMES=$((NAMES + 1)) ;;
+              21[Cc]ommand*) WHY="a command beside the arguments"; return 1 ;;
+            esac
+          fi ;;
+      esac
+      LC="$C"
+    done
   done
+  [ "$DEPTH$STR" = 01 ] || { WHY="the payload is not one JSON object"; return 1; }
+  [ "$ARGK" -le 1 ] || { WHY="two sets of arguments"; return 1; }
+  if [ "$ENV" -gt 0 ]; then
+    [ "$FAM" = agy ] || { WHY="a toolCall from another family"; return 1; }
+    [ "$FLAT" = 0 ] || { WHY="both toolCall and tool_name in the payload"; return 1; }
+    [ "$ENV$ENVO" = 11 ] || { WHY="toolCall is not one object"; return 1; }
+    [ "$NAMES$NAMESS" = 11 ] || { WHY="toolCall without exactly one name"; return 1; }
+  else
+    [ "$FLAT" -gt 0 ] || { WHY="no tool_name in the payload"; return 1; }
+    [ "$FLAT$FLATS" = 11 ] || { WHY="more than one tool_name"; return 1; }
+  fi
+  [ -n "$TOOL" ] || { WHY="no tool_name in the payload"; return 1; }
+  [ -n "$ARGS" ] || ARGS="{}"
+}
+
+# jdec: decode the escapes of the masked $ARGS into $D (\" \\ \/ \n \t \r and \uXXXX below 0x80). Non-ASCII \u is kept as its
+# literal text, which no sensitive-name check can match, so a hidden name must be ASCII to pass.
+jdec() {
+  D=$(printf '%s' "$ARGS" | sed -e "s/\\\\n/\\$NL/g" -e "s/\\\\t/$TAB/g" -e 's/\\r//g' -e 's/\\\//\//g') || return 1
+  while :; do
+    case "$D" in *\\u00[0-7][0-9a-fA-F]*) ;; *) break ;; esac
+    H="${D#*\\u00[0-7][0-9a-fA-F]}"
+    H="${D%"$H"}"
+    H="${H#"${H%??}"}"
+    case "$H" in
+      0[aA]) C="\\$NL" ;;
+      [01]?) C=" " ;;
+      22) C="$B$B" ;;
+      26) C='\&' ;;
+      2[fF]) C='\/' ;;
+      5[cC]) C="$A$A" ;;
+      *) C=$(printf "\\$(printf '%03o' "$((0x$H))")") ;;
+    esac
+    D=$(printf '%s' "$D" | sed -e "s/\\\\u00$H/$C/g") || return 1
+  done
+  D=$(printf '%s' "$D" | sed -e "s/$B$B/\"/g" -e "s/$A$A/\\\\/g")
 }
 
 # 1. the payload must be present and one JSON object
@@ -86,6 +173,9 @@ case "$IN" in
   *) deny "payload is not one JSON object (fail closed)" ;;
 esac
 [ "$MODE" = pre ] || deny "only the pre mode is wired (fail closed)"
+[ "${#IN}" -le $((MAX_JUDGED * 4)) ] || deny "payload over 64 KB, too large to judge (fail closed)"
+case "$IN" in *"$A"*|*"$B"*) deny "a raw control character in the payload (fail closed)" ;; esac
+walk || deny "$WHY (fail closed)"
 
 # rungate PAYLOAD -- sets OUT and RC
 rungate() {
@@ -124,16 +214,7 @@ if [ -f "$GATE" ]; then
   esac
 fi
 
-# 2. the tool name (the first tool_name string) decides the class
-TOOL=""
-case "$IN" in
-  *'"tool_name"'*)
-    R="${IN#*\"tool_name\"}"
-    R="${R#*:}"
-    R="${R#"${R%%[![:space:]]*}"}"
-    case "$R" in \"*) R="${R#\"}"; TOOL="${R%%\"*}" ;; esac ;;
-esac
-[ -n "$TOOL" ] || deny "no tool_name in the payload (fail closed)"
+# 2. the tool name decides the class
 TL=$(printf '%s' "$TOOL" | tr 'A-Z' 'a-z')
 case "$TL" in
   read|read_file|view_file|read_url_content|search_web|grep|grep_search|glob|ls|list_dir|list_directory|list_permissions)
@@ -143,15 +224,11 @@ case "$TL" in
   *) deny "tool $TOOL is neither read-only nor gated (fail closed)" ;;
 esac
 
-# 3. the decoded text: a write or command over the judged size is refused, a read is judged on its raw text
-SIZE=${#IN}
-if [ "$SIZE" -le "$MAX_JUDGED" ]; then
-  jdec
-elif [ "$KIND" = write ]; then
+# 3. the decoded text of the arguments: a write or command over the judged size is refused
+if [ "$KIND" = write ] && [ "${#ARGS}" -gt "$MAX_JUDGED" ]; then
   deny "$TOOL payload over 16 KB, too large to judge (fail closed)"
-else
-  D="$IN"
 fi
+jdec || deny "the payload could not be decoded (fail closed)"
 
 # 3b. the first-task proof: refuse the marked command and record that this hook did it
 if [ "$KIND" = write ]; then
@@ -183,6 +260,8 @@ if [ "$KIND" = write ]; then
   while :; do
     case "$R" in *'>'*) R="${R#*>}" ;; *) break ;; esac
     R="${R#>}"; R="${R#"${R%%[![:space:]]*}"}"
+    # a quoted target writes the same file as a bare one: step past the opening quote so W is still the path
+    case "$R" in \"*|\'*) R="${R#?}" ;; esac
     W="${R%%\"*}"; W="${W%%\'*}"; W="${W%%[[:space:];|&<>]*}"
     case "$W" in
       ''|/dev/null|.tmp/*|*/.tmp/*) ;;
@@ -192,8 +271,14 @@ if [ "$KIND" = write ]; then
   done
   R="$D"
   while :; do
-    case "$R" in *tee\ *) R="${R#*tee }" ;; *) break ;; esac
+    # tee is a command word, not the tail of a word like committee
+    case "$R" in
+      *[!A-Za-z0-9_-]tee\ *) R="${R#*[!A-Za-z0-9_-]tee }" ;;
+      tee\ *) R="${R#tee }" ;;
+      *) break ;;
+    esac
     R="${R#"${R%%[![:space:]]*}"}"; R="${R#-a }"; R="${R#"${R%%[![:space:]]*}"}"
+    case "$R" in \"*|\'*) R="${R#?}" ;; esac
     W="${R%%\"*}"; W="${W%%\'*}"; W="${W%%[[:space:];|&<>]*}"
     case "$W" in
       .tmp/*|*/.tmp/*) ;;
@@ -208,9 +293,21 @@ case "$D" in
   *kr.kivilab.appbot*)
     [ -n "$WORK" ] || deny "app private data and no work folder (fail closed)"
     case "$D" in *..*) deny "app private data reached through .. (fail closed)" ;; esac
-    case "$D" in
-      *"$WORK"*) ;;
-      *) deny "app private data outside the sector's work folder" ;;
+    # Every path is judged: agy names the work folder as Cwd on each command, so finding it once says nothing about the rest.
+    R="$D"
+    LEFT=""
+    while :; do
+      case "$R" in *"$WORK"*) ;; *) break ;; esac
+      LEFT="$LEFT${R%%"$WORK"*}"
+      R="${R#*"$WORK"}"
+      # a longer folder name (work2, work.old) is another folder
+      case "$R" in
+        ''|/*|\"*|\'*|[[:space:]]*|\;*|\&*|\|*|\)*|\,*|:*) ;;
+        *) LEFT="$LEFT$WORK" ;;
+      esac
+    done
+    case "$LEFT$R" in
+      *kr.kivilab.appbot*) deny "app private data outside the sector's work folder" ;;
     esac ;;
 esac
 
@@ -219,7 +316,32 @@ if [ "$KIND" = read ]; then
   answer allow "read-only tool $TOOL"
 fi
 [ -f "$GATE" ] || deny "shell gate file is missing (fail closed)"
-rungate "$IN"
+# plain MASKED -- the JSON text again, with its own escapes
+plain() { printf '%s' "$1" | sed -e "s/$B$B/\\\\\"/g" -e "s/$A$A/\\\\\\\\/g"; }
+case "$TL" in
+  bash|run_command|run_shell_command|shell|shell_command|exec|exec_command)
+    [ "$CN$CS" = 11 ] || deny "$TOOL without exactly one command text (fail closed)"
+    [ -n "$CV" ] || deny "$TOOL with an empty command (fail closed)"
+    G="{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$(plain "$CV")\"}}" ;;
+  *)
+    if [ "$FN" -gt 0 ]; then
+      [ "$FN$FS" = 11 ] || deny "$TOOL without exactly one target file (fail closed)"
+      G="{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$(plain "$FV")\"}}"
+    else
+      G="{\"tool_name\":\"$TOOL\",\"tool_input\":$(plain "$ARGS")}"
+    fi ;;
+esac
+# the gate's companion reads a command up to 1024 bytes: a longer command or target is refused, never judged by its head
+if [ "$CN$FN" != 00 ]; then
+  case "$TL" in
+    bash|run_command|run_shell_command|shell|shell_command|exec|exec_command) T=$(plain "$CV") ;;
+    *) if [ "$FN" -gt 0 ]; then T=$(plain "$FV"); else T=$G; fi ;;
+  esac
+  if [ "$(printf '%s' "$T" | wc -c)" -gt 1024 ]; then
+    deny "$TOOL text over 1024 bytes, the gate cannot read it whole: put the long part in a script file and run that file (fail closed)"
+  fi
+fi
+rungate "$G"
 case "$RC" in
   0) answer allow "allowed by the shell gate" ;;
   2)

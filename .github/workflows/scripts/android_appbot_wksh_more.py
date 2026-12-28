@@ -147,7 +147,15 @@ def runtime_rows(app):
         "echo 5 | python3 -c 'import sys; print(int(sys.stdin.read()) * 2)' | "
         "node -e 'process.stdin.on(\"data\", d => console.log(Number(d) + 1))'", "11\n"))
     app.row("python3 writes what the shell reads", app.says(
-        "python3 -c 'open(\"wksh-py.txt\", \"w\").write(\"made\")' && cat wksh-py.txt", "made"))
+        "python3 -c 'print(\"made\")' > wksh-py.txt && cat wksh-py.txt", "made\n"))
+
+    def inline_write_refused():
+        """From wkappbot-code 1.2.9 on, the gate refuses an inline python3 that writes a file; nothing may be written."""
+        a = app.exec_("python3 -c 'open(\"wksh-inline.txt\", \"w\").write(\"made\")'")
+        there = app.exec_("[ -e wksh-inline.txt ] && echo there || echo absent").get("stdout")
+        if "harness refused" not in a.get("refused", "") or there != "absent\n":
+            return "file %r: %s" % (there, a)
+    app.row("an inline python3 write in the shell is refused and writes nothing", inline_write_refused)
 
     def waiting_survives():
         waiting = {}
@@ -164,6 +172,69 @@ def runtime_rows(app):
         if not a.get("timedOut") or before != after:
             return "waiting processes %s became %s" % (before, after)
     app.row("the waiting python3 and node survive another call's cleanup", waiting_survives)
+
+
+def long_rows(app):
+    """Commands over the shell reader's 1024 bytes: judged whole, and the harmless ones run. Times are printed."""
+    def timed(body):
+        def check():
+            started = time.time()
+            problem = body()
+            print("     %d ms" % ((time.time() - started) * 1000))
+            return problem
+        return check
+
+    def allowed(source, stdout):
+        def body():
+            a = app.exec_(source)
+            if a.get("stdout") != stdout:
+                return a
+        return timed(body)
+
+    def refused(danger):
+        def body():
+            a = app.exec_("echo ok; " * 240 + danger)
+            if "harness refused" not in a.get("refused", ""):
+                return a
+        return timed(body)
+
+    app.row("a harmless 3 KB bash -c runs", allowed("echo step >/dev/null\n" * 150 + "echo done", "done\n"))
+    app.row("a here-document over 1 KB runs", allowed(
+        "cat > long-here.txt <<'EOF'\n" + "plain line, git push --force is only written here\n" * 60
+        + "EOF\nwc -l < long-here.txt", "60\n"))
+
+    def python_file():
+        code = "x = 'quoted'  # only text\n" * 290 + "print(6*7)\n"
+        AppShell(app).put("work/long-gate.py", code.encode())
+        a = json.loads(app.call("wkappbot_cli", {"args": ["exec", "python3", "long-gate.py"]}))
+        if a.get("stdout") != "42\n" or not a.get("ok"):
+            return a
+    app.row("a harmless 8 KB python file runs", timed(python_file))
+
+    app.row("a forced push past byte 2000 is refused", refused("git push --force"))
+    app.row("rm -r / in backquotes past byte 2000 is refused", refused("echo `rm -r /`"))
+    app.row("a secrets read in $( ) past byte 2000 is refused", refused("echo \"$(cat .env)\""))
+    app.row("an inline python3 write past byte 2000 is refused",
+            refused("python3 -c 'open(\"wk-long.txt\", \"w\").write(\"x\")'"))
+
+
+def gh_rows(app):
+    """A typed gh takes the same road as the github_* tools. No request leaves: this build holds no paired repository."""
+    def says(args, text):
+        def check():
+            answer = app.call("wkappbot_cli", {"args": args})
+            if text not in answer:
+                return answer[:300]
+        return check
+
+    refused, paired = "harness refused", "paired owner repository connection"
+    app.row("gh repo delete is refused", says(["gh", "repo", "delete", "octo/demo"], refused))
+    app.row("gh api DELETE of a ref is refused", says(["gh", "api", "-X", "DELETE", "repos/octo/demo/git/refs/heads/x"], refused))
+    app.row("a forced ref update is refused", says(
+        ["gh", "api", "-X", "PATCH", "repos/octo/demo/git/refs/heads/x", "-F", "force=true"], refused))
+    app.row("a typed merge passes the gate as the merge tool does", says(
+        ["gh", "api", "-X", "PUT", "repos/octo/demo/pulls/1/merge", "-f", "sha=" + "a" * 40], paired))
+    app.row("an unknown gh route is not available", says(["gh", "api", "user"], "not available"))
 
 
 def home_rows(app):
@@ -211,3 +282,5 @@ def run(app):
     data_rows.run_rows(AppShell(app), app.row)
     detached_rows(app)
     runtime_rows(app)
+    long_rows(app)
+    gh_rows(app)

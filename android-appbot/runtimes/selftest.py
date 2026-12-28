@@ -10,6 +10,7 @@ import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import prepare  # noqa: E402
+import tools  # noqa: E402
 
 
 def check(condition, label):
@@ -55,6 +56,8 @@ def icu_library(names):
 
 
 def run():
+    check(tools.plain("libncursesw.so.6") == "libncursesw.so" and tools.plain("libbz2.so.1.0") == "libbz2.so"
+          and tools.plain("libevent_core-2.1.so") == "libevent_core-2.1.so", "a versioned library loses only its version")
     renamed, done = prepare.rename_dynamic(
         elf_with_dynamic(["libz.so.1", "libother.so", prepare.TERMUX_RUNPATH]), prepare.RENAMES)
     check(b"\0libwkz.so\0" in renamed and b"libz.so.1" not in renamed, "a needed name is rewritten in place")

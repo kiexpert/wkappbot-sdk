@@ -19,6 +19,7 @@ val guardAssets = layout.buildDirectory.dir("generated/harness-assets")
 val prepareHarness by tasks.registering(Exec::class) {
     inputs.file("prepare-harness.py")
     outputs.file(guardAssets.map { it.file("wkharness-lite.sh") })
+    outputs.file(guardAssets.map { it.file("wkharness-lite-gate.sh") })
     commandLine("python3", file("prepare-harness.py"), guardAssets.get().asFile)
 }
 android.sourceSets.getByName("main").assets.srcDir(guardAssets)

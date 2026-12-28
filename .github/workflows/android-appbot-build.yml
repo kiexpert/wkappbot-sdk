@@ -11,6 +11,7 @@ on:
       # The Worker has its own deploy and test workflows; nothing in the APK reads it, so it must not publish a new APK.
       - "!android-appbot/cloudflare-gateway/**"
       - "android-git-proof/**"
+      - "android-local-runner/prepare-harness.py"
       - ".github/workflows/scripts/android-owner-git-signed-contract.sh"
       - ".github/workflows/scripts/android-dictation-local-git-proof.sh"
       - ".github/workflows/android-appbot-build.yml"
@@ -34,6 +35,7 @@ on:
       # Standalone signed Guide QA has its own source check; changes cannot alter the APK.
       - "!android-appbot/scripts/dictation-real-guide-e2e/**"
       - "android-git-proof/**"
+      - "android-local-runner/prepare-harness.py"
       - ".github/workflows/scripts/android-owner-git-signed-contract.sh"
       - ".github/workflows/scripts/android-dictation-local-git-proof.sh"
       - ".github/workflows/android-appbot-build.yml"
@@ -1103,6 +1105,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Phone hook proof (the shipped hook with the shell gate this build pins)
+        working-directory: .
+        run: |
+          set -eu
+          python3 -I android-local-runner/prepare-harness.py "$RUNNER_TEMP/phone-gate"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mksh toybox libc++1
+          for s in /bin/sh "$(command -v mksh)"; do # mksh is the shell on Android
+            HOOK_SH="$s" node android-appbot/scripts/family-hook-gate-proof.mjs android-appbot/app/src/main/assets/wk-family-hook.sh "$RUNNER_TEMP/phone-gate/wkharness-lite.sh"
+            HOOK_TOYBOX="$(command -v toybox)" HOOK_SH="$s" node android-appbot/scripts/family-hook-gate-proof.mjs android-appbot/app/src/main/assets/wk-family-hook.sh "$RUNNER_TEMP/phone-gate/wkharness-lite.sh"
+          done
+          # the whole command is judged: long filler and command substitution (the hook's companion file)
+          python3 -I android-local-runner/gate-rows.py "$RUNNER_TEMP/phone-gate" /bin/sh "$(command -v mksh)"
+          # over 1024 bytes: the same class and QuickJS version as the app, with a missing, broken and hanging engine
+          sh android-appbot/long-gate-proof/run.sh "$RUNNER_TEMP/phone-gate"
       - name: Build the JVM host (compiles the app's McpActionGate, McpSessionIds and McpGateStage sources)
         run: gradle :jvmhost:installDist --no-daemon
       - name: On-load + intent lock proof and the item 13 replay against the host (same script as the emulator job)

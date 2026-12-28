@@ -200,6 +200,8 @@ val preparePublicGuard by tasks.registering(Exec::class) {
     val prepareScript = guardProject.resolve("prepare-harness.py")
     inputs.file(prepareScript)
     outputs.file(packagedGuard.map { it.file("wkharness-lite.sh") })
+    outputs.file(packagedGuard.map { it.file("wkharness-lite-gate.sh") })
+    outputs.file(packagedGuard.map { it.file("wkharness-long.js") })
     commandLine("python3", prepareScript, packagedGuard.get().asFile)
 }
 // Python and Node on the phone: pinned, sha256-checked downloads plus our two launchers (runtimes/prepare.py).
