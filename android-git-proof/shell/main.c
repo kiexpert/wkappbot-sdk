@@ -54,6 +54,21 @@ static const struct { const char *name; int (*run)(int, char **); } verbs[] = {
     {"fetch", cmd_fetch}, {"push", cmd_push}, {"ls-remote", cmd_ls_remote},
 };
 
+/* verbs that change references or the index: git would also run these hooks, which this program cannot */
+static int unrunnable_hooks(const char *verb) {
+    static const char *const writing[] = {"add", "rm", "mv", "commit", "switch", "checkout", "merge", "stash", "fetch",
+                                          "push", "branch", "tag"};
+    static const char *const names[] = {"reference-transaction", "post-index-change", NULL};
+    for (size_t i = 0; i < sizeof writing / sizeof writing[0]; i++)
+        if (!strcmp(verb, writing[i])) {
+            git_repository *repo = NULL;
+            int found = !git_repository_open_ext(&repo, ".", 0, NULL) && wk_hook_refuse(repo, names);
+            git_repository_free(repo);
+            return found;
+        }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     int at = 1;
     while (at + 1 < argc && !strcmp(argv[at], "-C")) {
@@ -64,7 +79,7 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < sizeof verbs / sizeof verbs[0]; i++)
         if (!strcmp(argv[at], verbs[i].name)) {
             git_libgit2_init();
-            int rc = verbs[i].run(argc - at, argv + at);
+            int rc = unrunnable_hooks(argv[at]) ? 1 : verbs[i].run(argc - at, argv + at);
             git_libgit2_shutdown();
             return rc;
         }

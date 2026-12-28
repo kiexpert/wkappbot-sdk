@@ -326,6 +326,9 @@ static int do_commit(git_repository *repo, git_index *ix, const char *text) {
     const char *br = "HEAD";
     char sid[8];
     int has_head = !git_reference_name_to_id(&hid, repo, "HEAD"), rc = 0;
+    char *final = NULL;
+    if (wk_hook(repo, "pre-commit", NULL, NULL)) return 1;
+    git_index_read(ix, 0); /* the hook may have staged something */
     if (git_index_write_tree(&tid, ix) || git_tree_lookup(&tree, repo, &tid)) rc = wk_fail("cannot write the tree");
     else if (has_head && git_commit_lookup(&parent, repo, &hid)) rc = wk_fail("cannot read HEAD");
     else if (has_head ? git_oid_equal(git_commit_tree_id(parent), &tid) : !git_index_entrycount(ix)) { fputs("nothing to commit\n", stdout); rc = 1; }
@@ -333,11 +336,14 @@ static int do_commit(git_repository *repo, git_index *ix, const char *text) {
     else {
         pa[0] = parent;
         if ((rc = ident(cfg, "AUTHOR", &au)) == 0) rc = ident(cfg, "COMMITTER", &cm);
-        if (!rc && git_commit_create(&cid, repo, "HEAD", au, cm, NULL, text, tree, has_head, pa)) rc = wk_fail("cannot create the commit");
+        if (!rc && !(final = wk_commit_message(repo, text, "message"))) rc = 1;
+        if (!rc && git_commit_create(&cid, repo, "HEAD", au, cm, NULL, final, tree, has_head, pa)) rc = wk_fail("cannot create the commit");
         if (!rc) {
+            text = final;
             git_oid_tostr(sid, sizeof sid, &cid);
             if (!git_repository_head(&head, repo)) br = git_reference_shorthand(head);
             printf("[%s%s %s] %.*s\n", br, has_head ? "" : " (root-commit)", sid, (int)strcspn(text, "\n"), text);
+            (void)wk_hook(repo, "post-commit", NULL, NULL); /* git ignores its result */
         }
     }
     if (head) git_reference_free(head);
@@ -346,6 +352,7 @@ static int do_commit(git_repository *repo, git_index *ix, const char *text) {
     if (au) git_signature_free(au);
     if (cm) git_signature_free(cm);
     if (cfg) git_config_free(cfg);
+    free(final);
     return rc;
 }
 

@@ -1,6 +1,6 @@
 /* A small `git` for the phone shell, on the libgit2 the app already ships. It answers like git for the verbs and options
- * it has; anything else prints one "unsupported" line and exits non-zero. It never runs a hook and never skips a
- * certificate check. */
+ * it has; anything else prints one "unsupported" line and exits non-zero. It never skips a hook or a certificate
+ * check. */
 #ifndef WKGIT_H
 #define WKGIT_H
 #include <git2.h>
@@ -40,4 +40,9 @@ int wk_fail(const char *message);                            /* prints "fatal: m
 git_repository *wk_repo(void);                               /* the repository of the current folder, or NULL after wk_fail */
 /* paths typed by the user are relative to the current folder; libgit2 wants them relative to the work tree */
 int wk_repo_path(git_repository *repo, const char *typed, char *out, size_t size);
+/* hooks.c: 0 when there is no such hook or it passed; otherwise the command must not go on */
+int wk_hook(git_repository *repo, const char *name, const char *const *args, const char *input);
+/* the message after prepare-commit-msg and commit-msg, to be freed; NULL when a hook stopped the commit */
+char *wk_commit_message(git_repository *repo, const char *text, const char *source);
+int wk_hook_refuse(git_repository *repo, const char *const *names);
 #endif

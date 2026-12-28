@@ -59,6 +59,8 @@ static int merge_ff(git_repository *repo, const git_annotated_commit *theirs, co
     TRY(git_object_lookup(&obj, repo, id, GIT_OBJECT_COMMIT), "bad merge target");
     TRY(git_checkout_tree(repo, obj, &co), "cannot update the work tree");
     TRY(git_repository_head(&head, repo) || git_reference_set_target(&moved, head, id, msg), "cannot move HEAD");
+    const char *squash[] = {"0", NULL};
+    (void)wk_hook(repo, "post-merge", squash, NULL);
 out:
     git_object_free(obj); git_reference_free(head); git_reference_free(moved);
     return rc;
@@ -69,7 +71,7 @@ static int merge_normal(git_repository *repo, const git_annotated_commit **heads
     git_checkout_options co; git_checkout_options_init(&co, GIT_CHECKOUT_OPTIONS_VERSION);
     git_index *idx = NULL; git_commit *ours = NULL, *theirs = NULL;
     const git_commit *parents[2];
-    git_oid tree_id, commit_id; char text[512]; int rc = 0;
+    git_oid tree_id, commit_id; char text[512], *final = NULL; int rc = 0;
     co.checkout_strategy = GIT_CHECKOUT_SAFE | GIT_CHECKOUT_ALLOW_CONFLICTS;
     co.our_label = "HEAD"; co.their_label = src;
     TRY(git_merge(repo, heads, 1, &mo, &co), "merge failed");
@@ -81,14 +83,16 @@ static int merge_normal(git_repository *repo, const git_annotated_commit **heads
     parents[0] = ours; parents[1] = theirs;
     if (msg) snprintf(text, sizeof text, "%s\n", msg);
     else snprintf(text, sizeof text, "Merge branch '%s'\n", src);
-    TRY(commit_as(repo, "HEAD", &tree_id, parents, 2, text, &commit_id), "cannot create the merge commit");
+    if (wk_hook(repo, "pre-merge-commit", NULL, NULL) || !(final = wk_commit_message(repo, text, "merge"))) { rc = 1; goto out; }
+    TRY(commit_as(repo, "HEAD", &tree_id, parents, 2, final, &commit_id), "cannot create the merge commit");
     TRY(git_repository_state_cleanup(repo), "cannot clear the merge state");
+    const char *squash[] = {"0", NULL};
+    (void)wk_hook(repo, "post-merge", squash, NULL);
 out:
-    git_commit_free(ours); git_commit_free(theirs); git_index_free(idx);
+    git_commit_free(ours); git_commit_free(theirs); git_index_free(idx); free(final);
     return rc;
 }
 
-/* Hard reset to HEAD. Unlike git's reset --merge, local edits to unrelated files are lost too. */
 /* Like `reset --merge`: only the paths the merge changed in the index go back to HEAD. An edit to any other file stays. */
 static int merge_abort(git_repository *repo) {
     git_object *commit = NULL; git_tree *tree = NULL; git_index *index = NULL; git_diff *diff = NULL;
@@ -316,11 +320,19 @@ static int open_remote(git_repository *repo, const char *name, git_remote **out)
 int cmd_clone(int argc, char **argv) {
     git_repository *repo = NULL;
     git_clone_options opts; git_clone_options_init(&opts, GIT_CLONE_OPTIONS_VERSION);
+    int rc = 0;
     if (argc != 3 || argv[1][0] == '-' || argv[2][0] == '-') return wk_unsupported(argv[0], "(needs exactly: URL DIR)");
     opts.checkout_opts.checkout_strategy = GIT_CHECKOUT_SAFE;
     if (git_clone(&repo, argv[1], argv[2], &opts)) return wk_fail("clone failed");
+    git_oid head;
+    char now[GIT_OID_SHA1_HEXSIZE + 1];
+    if (!git_reference_name_to_id(&head, repo, "HEAD")) { /* runs only a hook of the user's own core.hooksPath */
+        git_oid_tostr(now, sizeof now, &head);
+        const char *args[] = {"0000000000000000000000000000000000000000", now, "1", NULL};
+        rc = wk_hook(repo, "post-checkout", args, NULL) != 0;
+    }
     git_repository_free(repo);
-    return 0;
+    return rc;
 }
 
 int cmd_fetch(int argc, char **argv) {
@@ -362,6 +374,17 @@ out:
     return rc;
 }
 
+/* git runs these in a repository on this machine that is pushed into; this program cannot, so it does not push past them */
+static int receiving_hooks(const char *url) {
+    static const char *const names[] = {"pre-receive", "update", "post-receive", "post-update", NULL};
+    git_repository *to = NULL;
+    if (strstr(url, "://") && strncmp(url, "file://", 7)) return 0;
+    if (git_repository_open(&to, strncmp(url, "file://", 7) ? url : url + 7)) return 0;
+    int found = wk_hook_refuse(to, names);
+    git_repository_free(to);
+    return found;
+}
+
 int cmd_push(int argc, char **argv) {
     git_repository *repo = NULL; git_remote *remote = NULL;
     const git_remote_head **heads = NULL; size_t hn = 0;
@@ -392,6 +415,15 @@ int cmd_push(int argc, char **argv) {
         const char *rname = git_remote_name(remote);
         char track[1200];
         git_reference *r = NULL;
+        {
+            char was[GIT_OID_SHA1_HEXSIZE + 1], now[GIT_OID_SHA1_HEXSIZE + 1], lines[2600];
+            git_oid_tostr(now, sizeof now, &local);
+            git_oid_tostr(was, sizeof was, &theirs);
+            snprintf(lines, sizeof lines, "%.*s %s %s %s\n", (int)strcspn(spec, ":"), spec, now, dst, was);
+            const char *args[] = {rname ? rname : git_remote_url(remote), git_remote_url(remote), NULL};
+            if (wk_hook(repo, "pre-push", args, lines)) { rc = 1; goto out; }
+            if (receiving_hooks(git_remote_url(remote))) { rc = 1; goto out; }
+        }
         TRY(git_remote_upload(remote, &sa, &po), "push failed");
         if (rname && !strncmp(dst, "refs/heads/", 11)) {  /* keep the remote-tracking ref in step, as git does */
             snprintf(track, sizeof track, "refs/remotes/%s/%s", rname, dst + 11);

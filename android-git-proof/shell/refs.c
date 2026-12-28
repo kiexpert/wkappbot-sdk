@@ -209,6 +209,9 @@ static int switch_to(git_repository *repo, const git_oid *commit_id, const char 
     git_object *tobj = NULL;
     git_checkout_options o;
     int rc = 0, e;
+    git_oid before = {{0}};
+    char was[GIT_OID_SHA1_HEXSIZE + 1], now[GIT_OID_SHA1_HEXSIZE + 1];
+    (void)git_reference_name_to_id(&before, repo, "HEAD");
     if (git_commit_lookup(&c, repo, commit_id) || git_commit_tree(&t, c)) rc = wk_fail("cannot read commit");
     else if ((rc = guard_tree(repo, t, "checkout")) == 0 && git_object_lookup(&tobj, repo, git_tree_id(t), GIT_OBJECT_TREE))
         rc = wk_fail("cannot read tree");
@@ -219,7 +222,13 @@ static int switch_to(git_repository *repo, const git_oid *commit_id, const char 
         if (e == GIT_ECONFLICT) rc = err(1, "error: Your local changes would be overwritten by checkout\nAborting\n");
         else if (e) rc = wk_fail("checkout failed");
         else if (git_repository_set_head(repo, refname)) rc = wk_fail("cannot update HEAD");
-        else show_changes(repo, t);
+        else {
+            show_changes(repo, t);
+            git_oid_tostr(was, sizeof was, &before);
+            git_oid_tostr(now, sizeof now, commit_id);
+            const char *args[] = {was, now, "1", NULL};
+            if (wk_hook(repo, "post-checkout", args, NULL)) rc = 1;
+        }
     }
     git_object_free(tobj), git_tree_free(t), git_commit_free(c);
     return rc;
@@ -336,6 +345,14 @@ static int restore_paths(const char *spec, int n, char **paths) {
         o.checkout_strategy = GIT_CHECKOUT_FORCE | GIT_CHECKOUT_DISABLE_PATHSPEC_MATCH;
         o.paths.strings = rel, o.paths.count = (size_t)n;
         if (t ? git_checkout_tree(repo, tobj, &o) : git_checkout_index(repo, NULL, &o)) rc = wk_fail("unable to restore paths");
+        else {
+            git_oid head = {{0}};
+            char now[GIT_OID_SHA1_HEXSIZE + 1];
+            (void)git_reference_name_to_id(&head, repo, "HEAD");
+            git_oid_tostr(now, sizeof now, &head);
+            const char *args[] = {now, now, "0", NULL};
+            if (wk_hook(repo, "post-checkout", args, NULL)) rc = 1;
+        }
     }
     for (int i = 0; rel && i < n; i++) free(rel[i]);
     free(rel), git_object_free(tobj), git_tree_free(t), git_index_free(idx), git_repository_free(repo);
