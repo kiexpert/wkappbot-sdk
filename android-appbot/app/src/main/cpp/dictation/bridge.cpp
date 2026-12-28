@@ -65,7 +65,7 @@ Java_kr_kivilab_appbot_ui_WhisperPcmBridge_open(JNIEnv *j, jclass, jstring path)
     } catch (...) { return 0; }
 }
 namespace {
-jbyteArray decode(JNIEnv *j, jlong h, jshortArray data, jint n, jfloatArray lexical, jint preview_ms = 0) {
+jbyteArray decode(JNIEnv *j, jlong h, jshortArray data, jint n, jfloatArray lexical, jint preview_ms = 0, jint limit_ms = 0) {
     // Opt-in buffer layout: first float = exact count, -1 unavailable; then lexical p.
     if (lexical) {
         if (j->GetArrayLength(lexical) != wk_dictation::kLexicalCapacity + 1) return nullptr;
@@ -75,9 +75,11 @@ jbyteArray decode(JNIEnv *j, jlong h, jshortArray data, jint n, jfloatArray lexi
         if (j->ExceptionCheck()) return nullptr;
     }
     auto *d=decoder(h);
-    if (!d || !data || n<=0 || n>288000 || n>j->GetArrayLength(data) || stopped(d)) return nullptr;
+    if (!d || !data || n<=0 || n>288000 || n>j->GetArrayLength(data) || stopped(d) || limit_ms < 0) return nullptr;
     GiveWay give_way(preview_ms == 0);
-    DecodeBudget budget{d, preview_ms > 0, std::chrono::steady_clock::now() + std::chrono::milliseconds(preview_ms)};
+    // The preview budget, or the final decode's own time limit (0 = none). It ends this decode only, never Decoder.stop.
+    const jint budget_ms = preview_ms > 0 ? preview_ms : limit_ms;
+    DecodeBudget budget{d, budget_ms > 0, std::chrono::steady_clock::now() + std::chrono::milliseconds(budget_ms)};
     try {
         Scrubbed<jshort> input(n); Scrubbed<float> samples(n);
         j->GetShortArrayRegion(data,0,n,input.data());
@@ -126,8 +128,8 @@ jbyteArray decode(JNIEnv *j, jlong h, jshortArray data, jint n, jfloatArray lexi
 }
 }
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_kr_kivilab_appbot_ui_WhisperPcmBridge_decode(JNIEnv *j, jclass, jlong h, jshortArray data, jint n) {
-    return decode(j,h,data,n,nullptr);
+Java_kr_kivilab_appbot_ui_WhisperPcmBridge_decode(JNIEnv *j, jclass, jlong h, jshortArray data, jint n, jint limit_ms) {
+    return decode(j,h,data,n,nullptr,0,limit_ms);
 }
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_kr_kivilab_appbot_ui_WhisperPcmBridge_decodeLivePrefix(JNIEnv *j, jclass, jlong h, jshortArray data, jint n, jint budget_ms) {
@@ -135,9 +137,9 @@ Java_kr_kivilab_appbot_ui_WhisperPcmBridge_decodeLivePrefix(JNIEnv *j, jclass, j
     return decode(j,h,data,n,nullptr,budget_ms);
 }
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_kr_kivilab_appbot_ui_WhisperPcmBridge_decodeWithLexicalProbabilities(JNIEnv *j, jclass, jlong h, jshortArray data, jint n, jfloatArray lexical) {
+Java_kr_kivilab_appbot_ui_WhisperPcmBridge_decodeWithLexicalProbabilities(JNIEnv *j, jclass, jlong h, jshortArray data, jint n, jfloatArray lexical, jint limit_ms) {
     if (!lexical) return nullptr;
-    return decode(j,h,data,n,lexical);
+    return decode(j,h,data,n,lexical,0,limit_ms);
 }
 extern "C" JNIEXPORT void JNICALL
 Java_kr_kivilab_appbot_ui_WhisperPcmBridge_cancel(JNIEnv *, jclass, jlong h) {

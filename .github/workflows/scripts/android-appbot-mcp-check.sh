@@ -1292,9 +1292,12 @@ focus_add_field() {
 FOUND_ADD_FIELD=""
 # The list keeps whatever position an earlier step left it at ("open" only says the pinned toggle shows), and a swipe can
 # fling past a row: search downward from here, then once more from the top. Each miss prints the rows on screen.
-for from in here top; do
-  [ "$from" = here ] || { echo "add field not below the start; searching again from the top"; scroll_home_top; }
-  for i in $(seq 1 12); do
+# With an AI connected the chat bar grows by its row of names, and both flings can jump the same row: last, walk down from the top
+# in the short slow drags of tap_scroll_resid.
+for from in here top slow; do
+  [ "$from" = here ] || { echo "add field not found yet; searching from the top ($from)"; scroll_home_top; }
+  looks=12; [ "$from" != slow ] || looks=30
+  for i in $(seq 1 $looks); do
     if tap_by_resid "settings_add_token_field"; then FOUND_ADD_FIELD=1; echo "add field found: from $from, look $i"; break 2; fi
     python3 - "$from $i" <<'PY_ROWS'
 import re, sys, xml.etree.ElementTree as ET
@@ -1305,7 +1308,7 @@ try:
 except Exception as e:
     print("add field look %s: no dump (%s)" % (sys.argv[1], e))
 PY_ROWS
-    adb shell input swipe 540 1650 540 500 300
+    if [ "$from" = slow ]; then adb shell input swipe 540 1400 540 1000 900; else adb shell input swipe 540 1650 540 500 300; fi
     sleep 1
   done
 done

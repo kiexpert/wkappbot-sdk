@@ -17,7 +17,7 @@ internal class OfflineWhisperSession private constructor(private var handle: Lon
         if (count !in 1..minOf(frame.size, 288_000)) return OfflineDictationPipeline.Observation.Discard
         val ptr = synchronized(stopLock) { if (stopped) 0L else handle }
         if (ptr == 0L) return OfflineDictationPipeline.Observation.Discard
-        val utf8 = WhisperPcmBridge.decode(ptr, frame, count) ?: return OfflineDictationPipeline.Observation.Discard
+        val utf8 = WhisperPcmBridge.decode(ptr, frame, count, FinalDecodeLimit.ms()) ?: return OfflineDictationPipeline.Observation.Discard
         val text = try { utf8.decodeToString(throwOnInvalidSequence = true).trim() }
             catch (_: CharacterCodingException) { return OfflineDictationPipeline.Observation.Discard }
             finally { utf8.fill(0) }
@@ -52,7 +52,7 @@ internal class OfflineWhisperSession private constructor(private var handle: Lon
         if (ptr == 0L) return null
         val metadata = FloatArray(WhisperPcmBridge.LEXICAL_METADATA_SIZE)
         try {
-            val utf8 = WhisperPcmBridge.decodeWithLexicalProbabilities(ptr, frame, count, metadata)
+            val utf8 = WhisperPcmBridge.decodeWithLexicalProbabilities(ptr, frame, count, metadata, FinalDecodeLimit.ms())
                 ?: return null
             val text = try { utf8.decodeToString(throwOnInvalidSequence = true).trim() }
                 catch (_: CharacterCodingException) { return null }
