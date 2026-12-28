@@ -46,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kr.kivilab.appbot.R
+import kr.kivilab.appbot.MediaCodecPcmProbe
 import kr.kivilab.appbot.UpdateManager
 import kr.kivilab.appbot.WindowCapture
 
@@ -96,6 +97,7 @@ fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
             }
             item { ConnectionInfoCard(endpoint, eventsEndpoint) }
             item { CoreCard() }
+            item { PcmProbeCard() }
             item { ChatGptPairingCard(chatGptPairingCode, chatGptPairingSeconds, onGenerateChatGptCode, onRevokeChatGpt) }
             item { DeviceBridgeCard(deviceBridgeEnabled, deviceBridgeState, deviceBridgeId, deviceBridgeError, onDeviceBridgeToggle, onCopyDeviceBridgeKey) }
             item { Text(stringResource(R.string.settings_tokens_title), style = MaterialTheme.typography.titleMedium) }
@@ -473,6 +475,26 @@ private fun WindowCaptureCard() {
                 style = MaterialTheme.typography.bodySmall)
             Text("켤 때는 휴대폰 잠금 확인이 필요해요.", style = MaterialTheme.typography.bodySmall)
             notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("settings_window_capture_notice")) }
+        }
+    }
+}
+
+/** The only place the on-device PCM probe opt-in is set (default off). No tool can turn it on. */
+@Composable
+private fun PcmProbeCard() {
+    val ctx = LocalContext.current.applicationContext
+    var enabled by remember { mutableStateOf(MediaCodecPcmProbe.ownerEnabled(ctx)) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("통화녹음 PCM 분석 (온디바이스)", modifier = Modifier.weight(1f))
+                Switch(checked = enabled, onCheckedChange = { on ->
+                    MediaCodecPcmProbe.setOwnerEnabled(ctx, on)
+                    enabled = on
+                }, modifier = Modifier.testTag("settings_pcm_probe_switch"))
+            }
+            Text("켜면 AI가 이 폰의 오디오 파일을 읽기 전용으로 디코딩해 길이·음량·음절 리듬·Rank15 요약 숫자만 볼 수 있어요. 파일명·전화번호·원음은 응답에도 로그에도 남기지 않고 폰 밖으로 보내지 않아요.",
+                style = MaterialTheme.typography.bodySmall)
         }
     }
 }

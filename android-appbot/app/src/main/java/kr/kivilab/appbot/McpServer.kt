@@ -847,10 +847,10 @@ class McpServer : Service() {
             .put("name", name).put("description", desc)
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
             .put("annotations", JSONObject()
-                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || name == AccessibilityImeStatus.NAME || name in windowInventoryTools || MediaTools.NAMES.contains(name) || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list" || name == "core_status" || name == DictationLiveReport.TOOL)
+                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || name == AccessibilityImeStatus.NAME || name in windowInventoryTools || MediaTools.NAMES.contains(name) || name == PcmProbePolicy.TOOL || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list" || name == "core_status" || name == DictationLiveReport.TOOL)
                 .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name) || BrowserTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
-                .put("openWorldHint", name != "a11y_tree" && name != "a11y_find" && name != AccessibilityImeStatus.NAME && name != "core_status" && name != DictationLiveReport.TOOL))
+                .put("openWorldHint", name != "a11y_tree" && name != "a11y_find" && name != AccessibilityImeStatus.NAME && name != "core_status" && name != DictationLiveReport.TOOL && name != PcmProbePolicy.TOOL))
         fun guardedTypeTool() = tool("a11y_type", "Set text on one editable node. Pass `ref` from a11y_snapshot, or an exact target (resource ID or content description) with packageName and windowId from a fresh inspection. If several nodes match, nothing is written: pass `ref` instead.", JSONObject()
             .put("text", JSONObject().put("type", "string"))
             .put("target", JSONObject().put("type", "string"))
@@ -891,6 +891,7 @@ class McpServer : Service() {
             // Host-owned app launch / intent tools: advertised next to the core's list so the parity table is true.
             AppLaunchTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             SpeakTool.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
+            MediaCodecPcmProbe.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             SessionTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             TASK_TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             A11yLlmTools.extendSchemas(arr)
@@ -928,6 +929,7 @@ class McpServer : Service() {
                 .put("key", JSONObject().put("type", "string"))))
             .also { arr -> StorageTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> MediaTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
+            .also { arr -> MediaCodecPcmProbe.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> AppLaunchTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> SpeakTool.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> SessionTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
@@ -1043,6 +1045,8 @@ class McpServer : Service() {
             val raw = a.opt("args")
             val argv = argvOf(raw)
             if (argv.isEmpty()) return textResult("usage: wkappbot <command>", true)
+            // No command form: answer with fixed text, so a path typed here is never echoed back by the core or "unsupported command".
+            if (PcmProbePolicy.commandWords(argv) != null) return textResult("media_pcm_probe is an MCP tool; it has no command form", true)
             // Never pass credentials or extra inputs to the login harness.
             val gitLogin = argv.take(2) == listOf("git", "login")
             if (gitLogin && (raw !is JSONArray || raw.length() != 2 ||
@@ -1215,6 +1219,8 @@ class McpServer : Service() {
         SpeakTool.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         // media_list / media_read are host tools too: behind the core they answered "unknown tool"
         MediaTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        // media_pcm_probe is a host tool too (PR #1480): answer it before the signed core does.
+        MediaCodecPcmProbe.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         SessionTools.call(SessionLogs.root(applicationContext), name, a, callerKey)?.let { j ->
             // session_pull gate:true also starts the app gate with the same pairing (scope gate.answer); gate:false stops it and clears the stored token
             if (name == "session_pull" && a.has("gate")) j.put("gate", if (a.optBoolean("gate")) GateClient.start(applicationContext, a.optString("baseUrl"), a.optString("token")) else GateClient.stop(applicationContext))
