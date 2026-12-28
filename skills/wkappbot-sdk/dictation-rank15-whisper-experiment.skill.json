@@ -11,7 +11,7 @@
     "TRIGGER: you build a gallery that mixes normal and whisper observations. ACTION: do not — cross-mode search is near random (round-1 H2 normal->whisper top-1 1.779%, H2r 2.062%). Use a mode-split gallery (same-mode rate-1 observations only): H1 +0.67pp top-1 (37.250/56.899) and H4 +0.65pp with half the gallery.",
     "TRIGGER: the shortlist loses the correct label as the gallery grows past the 619-label bank. ACTION: the round-1 shortlist (8-point Hamming, top-24 labels, cap 40) only recalled 60.4% on H1 and overflowed 155 times. Switch to hamm32 k96 cap192 (32-point sampled Hamming coarse, top 96 labels with ties, cap 192; fine = 24-point +-4-band weighted Hamming DTW): recall 93.991%, top-1 47.596%, top-5 79.860% at 1.75 ms/query host, average 99.9 candidates, 0 overflow (vs 37.250/56.899 at 1.64 ms with h8 k24 cap40).",
     "TRIGGER: you choose the rate templates of a gallery for held-out speeds. ACTION: add the 2.0x template: G{1,2} (rates 1 and 2, 12,314 observations, x1.89 of G{1}) lifts held-out 1.5x/3x/4x top-1 to 63.821%/71.437%/58.187% (+3.35/+29.19/+25.44pp vs G{1}; close to the 4-speed LOSO 64.819/70.516/59.393). Adding 4.0x (G{1,2,4}) does not help 1.5x/3x and adds 48% observations; 4x queries need the 2x template (G{1,1.5,3} only 50.8% at 4x).",
-    "TRIGGER: you consider wiring WK15OBS2 or a 3,256-label gallery into the app. ACTION: do not — Rank15CandidateSearch has MAX_LABELS = 897 and MAX_OBS_PER_LABEL = 10 (Rank15CandidateSearch.kt lines 48-49), top-24 shortlist and overflow at 40; Kotlin/device latency is unmeasured; PR #1440 is merged (bcd947a, 2026-12-28T00:30:49Z) but release r1658 (7.14.658.1658, commit 5281e137) does not include it, and PR #1442 is open (merge state DIRTY at 09:52 KST). Keep the experiment DB unwired.",
+    "TRIGGER: you consider wiring WK15OBS2 or a 3,256-label gallery into the app. ACTION: do not — Rank15CandidateSearch has MAX_LABELS = 897 and MAX_OBS_PER_LABEL = 10 (Rank15CandidateSearch.kt lines 48-49), top-24 shortlist and overflow at 40; Kotlin/device latency is unmeasured; PR #1440 is merged (bcd947a) but release r1658 (7.14.658.1658, commit 5281e137) does not include it, and PR #1442 is open. Keep the experiment DB unwired.",
     "TRIGGER: you decide where the next gain comes from. ACTION: from the fine score, not the shortlist — the mode-split gallery exhaustive nearest-label ceiling is 48.75%/80.75% (sample 400) and hamm32 k192 already reaches 47.767/80.632. The remaining weak spots are normal mode (34.9% top-1 at k96) and 4x speed (32.7%).",
     "TRIGGER: you report a table or graph of these experiments. ACTION: state the denominator (24,628 H1 queries, 21,096 H4, 15,570 H2, 27,884 H3), 'strict' = ties rejected, overflow and shortlist misses count as failures, latency is host Python/numpy on a 4-core container (not Android), sample seed 20261228; cite PR numbers as merged (#1440) vs open (#1442) and say that r1658 lacks #1440.",
     "NAVIGATION: formats, generator recipe, reproduction commands and file hashes are in dictation-rank15-whisper-experiment-howto; dated 2026-12-28 round-1 and round-2 measurements, PR states and the native-1.51 parity block are in dictation-rank15-whisper-experiment-ref. Cross: appbot-android-dictation, appbot-android-dictation-recognition-dictionary, knowledge-ification-procedure-jisikhwa, agent-cmd-parallel-sectors-and-gates."
@@ -82,12 +82,9 @@
   "source_refs": [
     "experiments/rank15-expansion/README.md",
     "experiments/rank15-expansion/REPORT.md",
-    "experiments/rank15-expansion/ROUND2-REPORT.md",
     "experiments/rank15-expansion/rank15_expand.py",
     "experiments/rank15-expansion/rank15_core.py",
-    "experiments/rank15-expansion/rank15_round2.py",
     "experiments/rank15-expansion/metrics.json",
-    "experiments/rank15-expansion/round2-metrics.json",
     "experiments/whisper-domain/RESEARCH_JOURNAL.md",
     "android-appbot/app/src/main/java/**/appbot/ui/Rank15CandidateSearch.kt",
     "android-appbot/app/src/main/java/**/appbot/ui/Rank15ObservationArchive.kt",
@@ -101,5 +98,5 @@
   "author": "claude",
   "created": "2026-12-28",
   "updated": "2026-12-28",
-  "version": "1.0"
+  "version": "1.1"
 }

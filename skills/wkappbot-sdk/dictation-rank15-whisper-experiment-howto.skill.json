@@ -8,7 +8,7 @@
     "AUDIT: cd experiments/rank15-expansion && python3 rank15_expand.py audit --sdk ../.. — writes coverage-audit.json. Elementary grade-1 basic table = 19 initials x 21 medials x (no coda + ㄱ·ㄴ·ㄷ·ㄹ·ㅁ·ㅂ·ㅇ = Unicode coda indices 1,4,7,8,16,17,21) = 3,192; WK15CAN2 covered 555 (17.387%), gap 2,637. Representative coda forms 2,793 -> 156 (5.585%), gap 2,637; basic CV 399 -> 399 (100%).",
     "SYNTH: npm ci (npm espeak-ng@1.0.2, tarball sha256 01ba93df87f0e8deefd01803a64f299a42b8ded400a5b6673b1ae226b90abc05, reports eSpeak NG 1.52-dev), then python3 rank15_expand.py synth --sdk ../.. --workers 4 --time-budget 240 (resumable until SYNTH_COMPLETE; measured 5,274 tasks = 2,637 x 2 modes in ~255 s, 0 errors; PCM in memory only, only digests stored; NODE / FFMPEG env vars override PATH). Recipe: voices normal=ko, whisper_variant=ko+whisper; -s 160 -p 50; FFmpeg n9.0.2-17-g2a571b6068-20260930 WAV -> 16 kHz mono s16le; pad 200 ms zeros each side once; atempo 1, 1.5 (atempo=1.5), 2 (atempo=2), 3 (atempo=2,atempo=1.5), 4 (atempo=2,atempo=2).",
     "BUILD: python3 rank15_expand.py build --sdk ../.. — writes rank15-observations-exp-v2.bin (WK15OBS2, 3,061,566 B, sha256 a7a5984ad3ef7c7374fb7a5e147b9a79d8381925071ee81816598f991d463f37), rank15-observations-exp-v2.sqlite (14,024,704 B, sha256 8048e450…509b, excluded from git) and rank15-observations-exp-v2.json (manifest sha256 711cc6ef…92ea). Check: 26,370 rows / 2,637 labels / 25,070 objects, 10 observations per label, no duplicate keys, all codes valid.",
-    "EVALUATE: python3 rank15_expand.py evaluate --sdk ../.. -> metrics.json; python3 probe_parity.py ../.. 24; python3 finals_crosscheck.py ../..; round 2: python3 rank15_round2.py part-b3 (parts A, B1-B3, C1-C2) -> round2-metrics.json. Seed 20261228 everywhere.",
+    "EVALUATE: python3 rank15_expand.py evaluate --sdk ../.. -> metrics.json; python3 probe_parity.py ../.. 24; python3 finals_crosscheck.py ../... Seed 20261228 everywhere. The round-2 shortlist and template tables in this skill were measured in PR #1442 (open).",
     "WK15OBS2 LAYOUT (little endian): magic 8s 'WK15OBS2'; u16 object count 25,070; u16 row count 26,370; objects: u8 code count (1..128) + count x u16 rank15 codes; rows (62 bytes): u32 ordinal (1-based), u16 codepoint, u16 canonical_id (0 for all new labels; 1..897 untouched), u16 object_index, u8 mode (0 normal, 1 whisper_variant), u8 rate_index (0..4 -> 1, 1.5, 2, 3, 4), u8 outcome (0 reference_candidate), u8 reserved (0), f64 requested_rate, f64 observed_rate (base_samples / derived_samples), 32-byte SHA256 of derived 16 kHz PCM. Sorted by (codepoint, mode, rate); exactly 10 observations per label.",
     "RANK15 CODE: 16-bit LE code = five 3-bit band digits (bits 14..0, strongest first); 512-sample Hann frame 0.5-0.5*cos(2*pi*i/511), hop 160, at most 128 decimated frames, power floor 512*1e-6, 8 band edges (70,1021,1397,1699,2647,3557,4919,7507,11197) Hz, top-5 bands by descending energy, ties by ascending index; code = (code<<3)|b. WK15CAN2 row: u16 canonical_id, u16 codepoint, u8 mode, u8 rate, u8 count, u8 source + count x u16; source 1=subset (264 labels, 2,640 rows), 2=basic CV (399 labels, 2,394 rows), 3=overlap (264 rows); provenance [0,2376,2130,264]. WK15OBS1: magic + u16 objects 894 + u16 rows 962; row 62 bytes ending in a 32-byte PCM SHA.",
     "SEARCH PORT (Rank15CandidateSearch.kt as measured): round 1 = 8-point sample Hamming -> top-24 labels with ties, >40 -> SHORTLIST_OVERFLOW -> 24-point +-4-band weighted Hamming DTW over the selected labels' observations -> top 5 with ties. Round-2 candidates: h8 / mk3 (min over 3 phase-shifted 8-point samples) / hamm32 (32-point sampled Hamming) / dtw12 (12-point +-3-band DTW) as coarse; fine fixed at dtw24. Coarse score per label = min over its rate-1 observation; top k labels with ties; cap = overflow limit (use cap = 2k).",
@@ -48,7 +48,6 @@
     "모드 분리",
     "mode-split",
     "rank15_expand.py",
-    "rank15_round2.py",
     "eSpeak-NG",
     "eSpeak 1.0.2",
     "1.52-dev",
@@ -83,12 +82,9 @@
   "source_refs": [
     "experiments/rank15-expansion/README.md",
     "experiments/rank15-expansion/REPORT.md",
-    "experiments/rank15-expansion/ROUND2-REPORT.md",
     "experiments/rank15-expansion/rank15_expand.py",
     "experiments/rank15-expansion/rank15_core.py",
-    "experiments/rank15-expansion/rank15_round2.py",
     "experiments/rank15-expansion/metrics.json",
-    "experiments/rank15-expansion/round2-metrics.json",
     "experiments/whisper-domain/RESEARCH_JOURNAL.md",
     "android-appbot/app/src/main/java/**/appbot/ui/Rank15CandidateSearch.kt",
     "android-appbot/app/src/main/java/**/appbot/ui/Rank15ObservationArchive.kt",
@@ -102,5 +98,5 @@
   "author": "claude",
   "created": "2026-12-28",
   "updated": "2026-12-28",
-  "version": "1.0"
+  "version": "1.1"
 }

@@ -1242,8 +1242,8 @@
   },
   {
     "id": "agent-cmd-parallel-sectors-and-gates-howto",
-    "title": "Agent.cmd parallel sectors and gates howto: phone dispatch calls, 584/597-character sector briefs, wk-family-hook gate self-check reproduction, prepare-harness 1.2.9 pin, gh api fallback",
-    "desc": "T2 howto for agent-cmd-parallel-sectors-and-gates. Paste-ready wkappbot_cli exec Agent.cmd calls for --model agy and --model codex, the measured 584-character and 597-character sector briefs, task_status and ai_recv sector_answer handling, the wk-family-hook gate self-check reproduction with wkharness-lite.sh rc codes, the prepare-harness.py pin patch to wkappbot-code 1.2.9, the loopback listener probe, and the gh api Git Data API fallback when AppBot MCP writes answer github_no_matching_current_enrollment.",
+    "title": "Agent.cmd parallel sectors and gates howto: phone dispatch calls, 584/597-character sector briefs, wk-family-hook gate self-check reproduction, prepare-harness 1.2.10 pin, gh api fallback",
+    "desc": "T2 howto for agent-cmd-parallel-sectors-and-gates. Paste-ready wkappbot_cli exec Agent.cmd calls for --model agy and --model codex, the measured 584-character and 597-character sector briefs, task_status and ai_recv sector_answer handling, the wk-family-hook gate self-check reproduction with wkharness-lite.sh rc codes, the prepare-harness.py pin patch to wkappbot-code 1.2.10 (1.2.9 is not the pin: its gate's grep crashes on Hangul on Android 14/15), the loopback listener probe, and the gh api Git Data API fallback when AppBot MCP writes answer github_no_matching_current_enrollment.",
     "tags": [
       "agent-cmd",
       "howto",
@@ -1263,7 +1263,7 @@
       "git checkout -- .",
       "prepare-harness.py",
       "wkappbot-code 1.0.19",
-      "wkappbot-code 1.2.9",
+      "wkappbot-code 1.2.10",
       "PR #1445",
       "needs_login",
       "Agent registration session changed",
@@ -1276,19 +1276,23 @@
       "Git Data API",
       "fallback",
       "앱봇",
-      "게이트"
+      "게이트",
+      "1.2.9",
+      "grep SIGSEGV",
+      "Hangul",
+      "PR #1448"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run agent-cmd-parallel-sectors-and-gates-howto",
     "status": "public",
     "sourcePath": "skills/wkappbot-sdk/agent-cmd-parallel-sectors-and-gates-howto.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/agent-cmd-parallel-sectors-and-gates-howto.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Agent.cmd%20parallel%20sectors%20and%20gates%20howto%3A%20phone%20dispatch%20calls%2C%20584%2F597-character%20sector%20briefs%2C%20wk-family-hook%20gate%20self-check%20reproduction%2C%20prepare-harness%201.2.9%20pin%2C%20gh%20api%20fallback&label=daily"
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Agent.cmd%20parallel%20sectors%20and%20gates%20howto%3A%20phone%20dispatch%20calls%2C%20584%2F597-character%20sector%20briefs%2C%20wk-family-hook%20gate%20self-check%20reproduction%2C%20prepare-harness%201.2.10%20pin%2C%20gh%20api%20fallback&label=daily"
   },
   {
     "id": "agent-cmd-parallel-sectors-and-gates-ref",
-    "title": "Agent.cmd parallel sectors and gates ref: 2026-12-28 KST measurements, codex needs_login timeline, agy hook self-check denial, gate hashes, PR #1445/#1443 state, expanded briefs",
-    "desc": "T3 ref for agent-cmd-parallel-sectors-and-gates: dated 2026-12-28 KST evidence — the codex (ChatGPT plan) needs_login timeline and OpenAI consent errors 'Agent registration session changed; restart sign-in' and 'Operation timed out', the agy sector's wk-family-hook gate self-check denial, wkappbot-code 1.0.19 vs 1.2.9 gate hashes and rc table, PR #1445 and PR #1443 state, build 7.14.657.1655 / r1658 7.14.658.1658, the AppBot MCP vs gh fallback record, and the two expanded sector briefs.",
+    "title": "Agent.cmd parallel sectors and gates ref: 2026-12-28 measurements, codex needs_login and consent timeline, agy hook self-check denial, gate hashes, PR #1445/#1443/#1448 state, expanded briefs",
+    "desc": "T3 ref for agent-cmd-parallel-sectors-and-gates: dated 2026-12-28 evidence — the codex (ChatGPT account) needs_login and consent timeline and the OpenAI consent errors 'Agent registration session changed; restart sign-in' and 'Operation timed out', the one-clean-link sign-in success (issue #1450), the agy sector's wk-family-hook gate self-check denial, wkappbot-code 1.0.19 vs 1.2.9 gate hashes and rc table, the 1.2.9 Android 14/15 grep SIGSEGV that makes 1.2.10 the pin, PR #1445/#1443/#1448 state, build 7.14.657.1655 / r1658 7.14.658.1658, the AppBot MCP vs gh fallback record, and the two expanded sector briefs.",
     "tags": [
       "agent-cmd",
       "ref",
@@ -1309,7 +1313,7 @@
       "gate self-check failed",
       "git checkout -- .",
       "wkappbot-code 1.0.19",
-      "wkappbot-code 1.2.9",
+      "wkappbot-code 1.2.10",
       "prepare-harness.py",
       "PR #1445",
       "PR #1443",
@@ -1324,19 +1328,25 @@
       "d407ff5",
       "measurement",
       "앱봇",
-      "게이트"
+      "게이트",
+      "1.2.9",
+      "grep SIGSEGV",
+      "Hangul",
+      "PR #1448",
+      "issue #1450",
+      "1.2.10"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run agent-cmd-parallel-sectors-and-gates-ref",
     "status": "public",
     "sourcePath": "skills/wkappbot-sdk/agent-cmd-parallel-sectors-and-gates-ref.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/agent-cmd-parallel-sectors-and-gates-ref.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Agent.cmd%20parallel%20sectors%20and%20gates%20ref%3A%202026-12-28%20KST%20measurements%2C%20codex%20needs_login%20timeline%2C%20agy%20hook%20self-check%20denial%2C%20gate%20hashes%2C%20PR%20%231445%2F%231443%20state%2C%20expanded%20briefs&label=daily"
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Agent.cmd%20parallel%20sectors%20and%20gates%20ref%3A%202026-12-28%20measurements%2C%20codex%20needs_login%20and%20consent%20timeline%2C%20agy%20hook%20self-check%20denial%2C%20gate%20hashes%2C%20PR%20%231445%2F%231443%2F%231448%20state%2C%20expanded%20briefs&label=daily"
   },
   {
     "id": "agent-cmd-parallel-sectors-and-gates",
-    "title": "Agent.cmd parallel sectors on the AppBot phone: agy (Antigravity) and codex model paths, the wk-family-hook gate self-check failure, wkappbot-code 1.0.19 vs 1.2.9 pin, needs_login",
-    "desc": "Agent.cmd (wkappbot_cli exec) parallel local sectors on the AppBot Android phone and the family-hook gate. Covers --model agy (아쥐, Antigravity CLI, Gemini 3.8 Flash Medium) and --model codex (코덱스, ChatGPT plan) sector dispatch, task_status, sector_answer via ai_recv, the 20-minute sector limit, the 584/597-character sector briefs, the wk-family-hook gate self-check failed denial on build 7.14.657.1655 (prepare-harness.py pinned wkappbot-code 1.0.19 whose gate allows 'git checkout -- .'), the 1.2.9 pin fix (PR #1445, PR #1443), and the codex needs_login block at OpenAI consent ('Agent registration session changed; restart sign-in', 'Operation timed out', ext_agent_host_id). Korean keywords: 병렬 섹터, 아쥐, 코덱스, 게이트 자기점검, 가족 훅, 브리프.",
+    "title": "Agent.cmd parallel sectors on the AppBot phone: agy (Antigravity) and codex model paths, the wk-family-hook gate self-check failure, wkappbot-code 1.0.19 vs 1.2.10 pin, needs_login",
+    "desc": "Agent.cmd (wkappbot_cli exec) parallel local sectors on the AppBot Android phone and the family-hook gate. Covers --model agy (아쥐, Antigravity CLI, Gemini 3.8 Flash Medium) and --model codex (코덱스, ChatGPT account) sector dispatch, task_status, sector_answer via ai_recv, the 20-minute sector limit, the 584/597-character sector briefs, the wk-family-hook gate self-check failed denial on build 7.14.657.1655 (prepare-harness.py pinned wkappbot-code 1.0.19 whose gate allows 'git checkout -- .'), the wkappbot-code 1.2.10 gate fix (PR #1443, PR #1448; 1.2.9 is not the final pin because its gate calls system grep, which crashes on Hangul on Android 14 and 15), the one-clean-link codex sign-in success (issue #1450), and the AppBot MCP vs gh fallback. Korean keywords: 병렬 섹터, 아쥐, 코덱스, 게이트 자기점검, 가족 훅, 브리프.",
     "tags": [
       "agent-cmd",
       "Agent.cmd",
@@ -1353,7 +1363,7 @@
       "Gemini 3.8 Flash",
       "codex",
       "코덱스",
-      "ChatGPT plan",
+      "ChatGPT account",
       "ChatGptSector",
       "ChatGptSignIn",
       "needs_login",
@@ -1363,9 +1373,9 @@
       "gate self-check failed",
       "git checkout -- .",
       "wkappbot-code 1.0.19",
-      "wkappbot-code 1.2.9",
+      "wkappbot-code 1.2.10",
       "prepare-harness.py",
-      "PR #1445",
+      "PR #1448",
       "PR #1443",
       "issue #1432",
       "Agent registration session changed",
@@ -1376,14 +1386,18 @@
       "앱봇",
       "게이트",
       "섹터",
-      "가족 훅"
+      "가족 훅",
+      "1.2.9",
+      "grep SIGSEGV",
+      "Hangul",
+      "issue #1450"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run agent-cmd-parallel-sectors-and-gates",
     "status": "public",
     "sourcePath": "skills/wkappbot-sdk/agent-cmd-parallel-sectors-and-gates.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/agent-cmd-parallel-sectors-and-gates.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Agent.cmd%20parallel%20sectors%20on%20the%20AppBot%20phone%3A%20agy%20(Antigravity)%20and%20codex%20model%20paths%2C%20the%20wk-family-hook%20gate%20self-check%20failure%2C%20wkappbot-code%201.0.19%20vs%201.2.9%20pin%2C%20needs_login&label=daily"
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Agent.cmd%20parallel%20sectors%20on%20the%20AppBot%20phone%3A%20agy%20(Antigravity)%20and%20codex%20model%20paths%2C%20the%20wk-family-hook%20gate%20self-check%20failure%2C%20wkappbot-code%201.0.19%20vs%201.2.10%20pin%2C%20needs_login&label=daily"
   },
   {
     "id": "agent-cmd-ref",
@@ -11138,7 +11152,6 @@
       "모드 분리",
       "mode-split",
       "rank15_expand.py",
-      "rank15_round2.py",
       "eSpeak-NG",
       "eSpeak 1.0.2",
       "1.52-dev",
