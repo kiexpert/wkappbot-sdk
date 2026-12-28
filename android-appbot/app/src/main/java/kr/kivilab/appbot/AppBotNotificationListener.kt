@@ -28,7 +28,9 @@ class AppBotNotificationListener : NotificationListenerService() {
         val text = allText(extras)
         // Never the text: only the package, whether a code shape was seen and the pending-flow count.
         android.util.Log.i("AppBotCode", "posted from ${sbn.packageName}: code_shape=${PendingCodeFlows.extractCode("$title $text") != null} keys=${extras.keySet().filter { extras.get(it) is CharSequence || extras.get(it) is Array<*> }.joinToString(",") { it.removePrefix("android.") + ":" + (extras.get(it)?.toString()?.length ?: 0) }} pending=${CodeRouting.flows(applicationContext).pending()}")
-        val flow = CodeRouting.flows(applicationContext).offer(PendingCodeFlows.Notice(sbn.packageName.orEmpty(), title, text)) ?: return
+        val flow = CodeRouting.flows(applicationContext).offer(PendingCodeFlows.Notice(sbn.packageName.orEmpty(), title, text))
+        runCatching { NotificationEventGate.record(sbn.packageName.orEmpty()) } // package name only: event facts, never title/text
+        if (flow == null) return
         android.util.Log.i("AppBotCode", "routed a code for flow ${flow.id} (${flow.service}) from ${sbn.packageName}: ${PendingCodeFlows.redacted(flow.code)}")
         runCatching { cancelNotification(sbn.key) }
     }
