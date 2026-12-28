@@ -209,7 +209,13 @@ tap_scroll_required() {
   cat ui.xml >&2 2>/dev/null
   exit 1
 }
-scroll_home_top() { for _ in 1 2 3 4 5 6; do adb shell input swipe 540 600 540 1800 200; done; sleep 1; }
+scroll_home_top() {
+  for _ in 1 2 3 4 5 6; do adb shell input swipe 540 600 540 1800 200; done; sleep 1
+  # says where the list stopped: nothing checks that six swipes reach the top of a longer list
+  adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  echo "NOTE: scroll_home_top left on screen: $(adb shell cat /sdcard/ui.xml 2>/dev/null | grep -o 'resource-id="[^"]\+"' | cut -d'"' -f2 | head -8 | tr '\n' ' ' || true)" >&2
+}
 # The old Settings screen is now Home's "고급 설정" section (owner 2026-12-18: one screen only). The toggle's own text says the state: "접기" = expanded.
 advanced_state() {
   adb shell rm -f /sdcard/ui.xml; rm -f ui.xml   # a failed dump must not leave the previous screen to be read again
