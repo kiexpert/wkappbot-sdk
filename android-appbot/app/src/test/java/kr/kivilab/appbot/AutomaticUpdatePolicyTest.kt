@@ -81,4 +81,20 @@ class AutomaticUpdatePolicyTest {
         assertTrue(AutomaticUpdatePolicy.canCheckMetadata(verifying = false, explicitPermissionPending = false))
         assertFalse(AutomaticUpdatePolicy.canCheckMetadata(verifying = true, explicitPermissionPending = false))
     }
+
+    /** After a publish the rolling address can still name the older build: that is "not yet", not "changed". */
+    @Test fun aViewOlderThanTheExactRequestIsBehind() {
+        assertTrue(AutomaticUpdatePolicy.isBehind(seen = 1669, requested = 1670))
+        assertFalse(AutomaticUpdatePolicy.isBehind(seen = 1670, requested = 1670))
+        assertFalse(AutomaticUpdatePolicy.isBehind(seen = 1671, requested = 1670))
+        assertFalse(AutomaticUpdatePolicy.isBehind(seen = 0, requested = 1670))
+    }
+
+    /** An older offer is open and the view has not caught up: keep the offer and say "retry", never drop it. */
+    @Test fun aNewerRequestBesideAnOpenOfferWaitsForTheView() {
+        assertTrue(AutomaticUpdatePolicy.waitsForView(offered = 1669, requested = 1670, published = 1669))
+        assertFalse(AutomaticUpdatePolicy.waitsForView(offered = 1669, requested = 1670, published = 1670))
+        assertFalse(AutomaticUpdatePolicy.waitsForView(offered = 0, requested = 1670, published = 1669))
+        assertFalse(AutomaticUpdatePolicy.waitsForView(offered = 1670, requested = 1670, published = 1669))
+    }
 }

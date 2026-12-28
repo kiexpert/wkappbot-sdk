@@ -70,6 +70,8 @@ object UpdateManager {
 
     private const val KEY_DEBUG_BASE_URL = "debugBaseUrlOverride"
 
+    /** One release per build, never replaced: what it serves cannot be stale. */
+    private const val NUMBERED_ROOT = "https://github.com/kiexpert/wkappbot-sdk/releases/download/android-appbot-r"
     private const val RELEASES_API = "https://api.github.com/repos/kiexpert/wkappbot-sdk/releases/tags/android-appbot-v0.1.0-debug"
     private const val RELEASE_VERSION_ASSET_NAME = "appbot-version.json"
     private const val DEBUG_VERSION_ASSET_NAME = "appbot-debug-version.json"
@@ -222,7 +224,12 @@ object UpdateManager {
         if (!canNotifyOwner(ctx)) return "owner_notifications_required"
         val now = SystemClock.elapsedRealtime()
         if (lastMcpRequestMs?.let { now - it < 60_000 } == true) return "request_throttled"
-        supersedePending(ctx, versionCode)
+        val offered = pendingConfirmation?.versionCode ?: 0
+        if (!supersedePending(ctx, versionCode) && installPhase == InstallPhase.AWAITING_CONFIRMATION &&
+            AutomaticUpdatePolicy.waitsForView(offered, versionCode, prefs(ctx).getLong(KEY_LATEST_VERSION_CODE, -1))) {
+            launchCheck(ctx, false, true, null) // read the view again; not counted against the request throttle
+            return "published_build_not_visible_yet_retry"
+        }
         if (!launchCheck(ctx, false, false, Expected(versionCode, sha256))) return "update_already_in_progress"
         lastMcpRequestMs = now
         return null
@@ -377,8 +384,17 @@ object UpdateManager {
         val p = prefs(ctx)
         try {
             val debugOverride = debugOverride(ctx)
-            val versionJson = fetchMetadata(ctx)
-            val latestCode = versionJson.getLong("versionCode")
+            var versionJson = fetchMetadata(ctx)
+            var latestCode = versionJson.getLong("versionCode")
+            // where this build's files are read from; the numbered release when the rolling one is behind an exact request
+            var root = DOWNLOAD_ROOT
+            if (expected != null && debugOverride == null && AutomaticUpdatePolicy.isBehind(latestCode, expected.versionCode)) {
+                root = "$NUMBERED_ROOT${expected.versionCode}/"
+                val asset = if (DeviceChecks.isDebugBuild(ctx)) DEBUG_VERSION_ASSET_NAME else RELEASE_VERSION_ASSET_NAME
+                versionJson = try { httpGetJson(root + asset) }
+                    catch (_: Exception) { throw Exception("published_build_not_visible_yet_retry") }
+                latestCode = versionJson.getLong("versionCode")
+            }
             if (metadataOnly) {
                 installPhase = InstallPhase.IDLE
                 return false
@@ -390,11 +406,12 @@ object UpdateManager {
             }
             if (automatic && latestCode <= installedVersionCode(ctx)) AutoUpdateStage.discard(ctx)
             if (latestCode > installedVersionCode(ctx) || (force && latestCode == installedVersionCode(ctx))) {
-                val url = versionJson.getString("url")
-                val digest = versionJson.getString("sha256")
                 val asset = if (DeviceChecks.isDebugBuild(ctx)) "appbot-debug.apk" else "appbot-release.apk"
+                // the metadata names the rolling address; a build read from its numbered release is downloaded from there
+                val url = if (root == DOWNLOAD_ROOT) versionJson.getString("url") else root + asset
+                val digest = versionJson.getString("sha256")
                 check(AutomaticUpdatePolicy.exactCandidate(installedVersionCode(ctx), latestCode, digest, url,
-                    DOWNLOAD_ROOT + asset, debugOverride != null, force)) { "unexpected_release_candidate" }
+                    root + asset, debugOverride != null, force)) { "unexpected_release_candidate" }
                 if (automatic) {
                     requireIdleForAutomatic(true)
                     // Never compete with an existing owner PackageInstaller session after process death.
