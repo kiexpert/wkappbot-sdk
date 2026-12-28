@@ -57,4 +57,29 @@ class DictationStatusBadgeTest {
         clock = 13_000
         assertEquals(0L, wait.observe(8))
     }
+
+    @Test fun aSecondWaitingSentenceKeepsItsOwnWaitWhenTheFirstOneLeaves() {
+        var clock = 20_000L
+        val wait = DictationStatusBadge.CorrectingWait { clock }
+        assertEquals(0L, wait.observe(listOf(7L)))
+        clock = 20_600
+        assertEquals(600L, wait.observe(listOf(7L, 8L))) // the next sentence ended while the first still waits
+        clock = 21_500
+        assertEquals(1_500L, wait.observe(listOf(7L, 8L)))
+        clock = 22_000
+        assertEquals(1_400L, wait.observe(listOf(8L))) // the first row left; the second is timed from its own first sighting
+        clock = 23_000
+        assertEquals(2_400L, wait.observe(listOf(8L)))
+        assertNull(wait.observe(emptyList()))
+        clock = 24_000
+        assertEquals(0L, wait.observe(listOf(8L))) // cleared, then a new wait starts again
+    }
+
+    @Test fun oneWaitFunctionDoesNotResetASentenceWhenTheLinesAreListedAgain() {
+        var clock = 5_000L
+        val wait = DictationStatusBadge.CorrectingWait { clock }
+        assertEquals(0L, wait.observe(listOf(3L, 3L))) // two lanes of the same sentence are one wait
+        clock = 5_250
+        assertEquals(250L, wait.observe(listOf(3L, 3L)))
+    }
 }

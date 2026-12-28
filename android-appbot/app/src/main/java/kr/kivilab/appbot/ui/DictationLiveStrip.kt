@@ -33,12 +33,14 @@ internal fun DictationLiveStrip(
 }
 
 /** One compact line of numbers the live snapshot already holds: live tracks, capture queue, drops and
- * worker RTF. Presentation only; no recognized text, audio or identity is involved. */
+ * worker RTF. Presentation only; no recognized text, audio or identity is involved.
+ * Wraps instead of clipping its tail (the correcting wait) at unusually large font scale or narrow
+ * window widths, like the guide status line; at normal scale it stays a single compact line. */
 @Composable
 internal fun DictationStatusBadgeLine(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier = modifier.fillMaxWidth().testTag("dictation_status_badge"),
         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1, softWrap = false)
+        softWrap = true)
 }
 
 /** Both the guide card and debug compact fixture use this exact presentation
