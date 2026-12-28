@@ -30,14 +30,15 @@ object ShellTool {
         PhoneShell.environment(ExecTool.home(ctx.filesDir), ctx.cacheDir, path(ctx, inherited ?: System.getenv("PATH")), shellPath)
 
     /**
-     * What a command-line agent the app starts (agy) gets: exec's own PATH, SHELL and TMPDIR, plus `bash` in that PATH.
-     * Not the python3 / node folder: exec has the harness read the code they run, and an agent's own shell would not.
+     * What a command-line agent the app starts (agy) gets: exec's own PATH, SHELL and TMPDIR, plus `bash` and `wkappbot`
+     * in that PATH. Not the python3 / node folder: exec has the harness read the code they run, and an agent's own shell
+     * would not. `wkappbot` is only the bridge to [CliBroker] (read-only skill catalogue verbs), not an interpreter.
      */
     fun childEnvironment(ctx: Context): Map<String, String?> {
         val shell = shell(ctx)
         val env = environment(ctx, shell.path)
         PhoneShell.linkShell(File(ctx.filesDir, "shell-bin"), shell.path)
-        return env
+        return env + CliBroker.environment(ctx)
     }
 
     /** The exec shell of this app start; the first caller runs the self-check (McpServer does so when it starts). */
@@ -60,8 +61,9 @@ object ShellTool {
         if (cmd.isBlank()) return JSONObject().put("ok", false).put("error", "usage: sh <command>").toString()
         Log.i("AppBotShell", "wkappbot_cli sh: $cmd")
         val path = shell?.path ?: PhoneShell.SYSTEM_PATH
-        // "sh" keeps the app's own environment but for HOME and `nohup`; exec adds python3 and node ([runtimes]) under its own HOME and TMPDIR
-        val env = if (shell == null) mapOf("HOME" to ExecTool.home(ctx.filesDir).path, "PATH" to path(ctx, System.getenv("PATH"))) else runtimes + environment(ctx, path, runtimes["PATH"])
+        // "sh" keeps the app's own environment but for HOME and `nohup`; exec adds python3 and node ([runtimes]) under its own HOME and TMPDIR.
+        // Both get WKAPPBOT_CLI_SOCKET: the `wkappbot` link in PATH talks to CliBroker (read-only skill catalogue verbs).
+        val env = (if (shell == null) mapOf("HOME" to ExecTool.home(ctx.filesDir).path, "PATH" to path(ctx, System.getenv("PATH"))) else runtimes + environment(ctx, path, runtimes["PATH"])) + CliBroker.environment(ctx)
         return try {
             ShellProcess.run(listOf(path, "-c", prefix + cmd), dir, env, timeoutSec * 1000, ::kill, started, exact).toString()
         } catch (e: java.io.IOException) {
