@@ -44,7 +44,7 @@ jobs:
             case "$INPUT_REF" in (*[!0-9A-Za-z._/-]*|"") echo "bad core_ref"; exit 1;; esac
             sha=$(gh api "repos/$core/commits/$INPUT_REF" --jq .sha 2>/dev/null || true)
           elif [ "$EVENT" = "push" ]; then
-            sha=98beeaf0a3d7a45082399bf470c91c49abb66b0a
+            sha=47f40d175b10510a8c2bd2dd71c9d646a9f389b0
           else
             # poll: open PRs whose head lives in the core repo itself (never a fork), first one with no sdk-relay status
             for s in $(gh api "repos/$core/pulls?state=open&per_page=100" --jq '.[] | select(.head.repo.full_name == "'"$core"'") | .head.sha' 2>/dev/null || true); do
@@ -711,6 +711,9 @@ jobs:
               # the row label alone (letters-letters, no command or output) and the two exit codes
               label=${line#FAIL }; label=${label%% *}; codes=""; mark="bash rc=([0-9]+) .* :: wksh rc=([0-9]+) "
               if [[ $line =~ $mark ]]; then codes=" bash rc ${BASH_REMATCH[1]} wksh rc ${BASH_REMATCH[2]}"; fi
+              # an output is printed only when it is digits and line marks
+              mark="out=\[([0-9|]*)\] :: wksh .*out=\[([0-9|]*)\]"
+              if [[ $line =~ $mark ]]; then codes="$codes bash out ${BASH_REMATCH[1]} wksh out ${BASH_REMATCH[2]}"; fi
               if [[ $label =~ ^[a-z]{1,2}-[A-Za-z0-9-]{1,24}$ ]]; then echo "  FAIL label $label$codes"; continue; fi
               echo "  FAIL row-$(printf '%s' "${line#FAIL }" | shasum -a 256 | cut -c1-12)"
             done || true
