@@ -3,9 +3,13 @@
 // One event -> one flat JSON line with exactly eight scalar keys:
 //   seq, ts_ms, source, kind, track_id, echo_suppressed, tempo_delta, status
 //
-// Privacy: rows contain event numbers and two fixed/generated ASCII strings
-// ("wk-shorthand", "wk:syl:<candidate-id>") only.  No PCM, no path, no text,
-// no device or account identifier is ever copied into a row.
+// Opt-in fingerprint extension (wk_pipe_set_fingerprints, default OFF): when
+// enabled the same eight keys stay in place and twelve scalar keys are appended
+// (speaker_hint, rhythm_hz, noise_mask, echo_parent, bc1..bc6, vtl_est, rps_delta).
+//
+// Privacy: rows contain event numbers, two fixed/generated ASCII strings
+// ("wk-shorthand", "wk:syl:<candidate-id>") and small scalar fingerprints only.
+// No PCM, no path, no text, no device or account identifier is ever copied.
 #include "wk_shorthand_pipe.h"
 
 #include <cmath>
@@ -22,6 +26,18 @@ struct Retired {
     int64_t id = -1;
 };
 
+// Scalar fingerprint packet appended to a row when the extension is enabled.
+struct FpOut {
+    int speaker_hint = 0;
+    double rhythm_hz = 0.0;
+    int noise_mask = 0;
+    bool has_echo_parent = false;
+    int64_t echo_parent = -1;
+    double bc[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    double vtl_est = 0.0;
+    double rps_delta = 0.0;
+};
+
 void append_u64(std::string& out, uint64_t v) {
     char buf[32];
     std::snprintf(buf, sizeof(buf), "%llu", (unsigned long long)v);
@@ -31,6 +47,17 @@ void append_u64(std::string& out, uint64_t v) {
 void append_i64(std::string& out, int64_t v) {
     char buf[32];
     std::snprintf(buf, sizeof(buf), "%lld", (long long)v);
+    out += buf;
+}
+
+// Fixed-precision real with a '.' decimal point (a host locale must not break JSON).
+void append_fixed(std::string& out, double v, int prec) {
+    if (!std::isfinite(v)) v = 0.0;
+    char buf[48];
+    std::snprintf(buf, sizeof(buf), "%.*f", prec, v == 0.0 ? 0.0 : v);
+    for (char* c = buf; *c; ++c) {
+        if (*c == ',') *c = '.';
+    }
     out += buf;
 }
 
@@ -87,6 +114,18 @@ struct WkPipe {
 
     Retired ring[kRingSize]{};
     int ring_next = 0;
+
+    // ---- opt-in fingerprint extension (default OFF) ----
+    bool fingerprints = false;
+    int n_syll = 0;
+    double sum_bc1 = 0.0;
+    double sum_bc2 = 0.0;
+    int hint = 0;               // anonymous 0..255 session tag
+    bool has_rhythm = false;
+    double last_rhythm_hz = 0.0;
+    int last_mask = 0;
+    double last_bc[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    double last_vtl = 0.0;
 };
 
 namespace {
@@ -100,10 +139,36 @@ void write_line(WkPipe* p, const std::string& line) {
     }
 }
 
+void append_fingerprints(std::string& line, const FpOut& fp) {
+    line += ",\"speaker_hint\":";
+    append_i64(line, fp.speaker_hint);
+    line += ",\"rhythm_hz\":";
+    append_fixed(line, fp.rhythm_hz, 3);
+    line += ",\"noise_mask\":";
+    append_i64(line, fp.noise_mask);
+    line += ",\"echo_parent\":";
+    if (fp.has_echo_parent) {
+        append_i64(line, fp.echo_parent);
+    } else {
+        line += "null";
+    }
+    static const char* kBcKeys[6] = {"bc1", "bc2", "bc3", "bc4", "bc5", "bc6"};
+    for (int k = 0; k < 6; ++k) {
+        line += ",\"";
+        line += kBcKeys[k];
+        line += "\":";
+        append_fixed(line, fp.bc[k], 3);
+    }
+    line += ",\"vtl_est\":";
+    append_fixed(line, fp.vtl_est, 2);
+    line += ",\"rps_delta\":";
+    append_fixed(line, fp.rps_delta, 3);
+}
+
 void emit_row(WkPipe* p, int64_t ts_ms, const char* kind, bool has_track, int64_t track_id,
-              bool echo_suppressed, double tempo_delta, const char* status) {
+              bool echo_suppressed, double tempo_delta, const char* status, const FpOut* fp) {
     std::string line;
-    line.reserve(160);
+    line.reserve(fp ? 360 : 160);
     line += "{\"seq\":";
     append_u64(line, p->seq);
     line += ",\"ts_ms\":";
@@ -121,14 +186,10 @@ void emit_row(WkPipe* p, int64_t ts_ms, const char* kind, bool has_track, int64_
     line += ",\"echo_suppressed\":";
     line += echo_suppressed ? "true" : "false";
     line += ",\"tempo_delta\":";
-    {
-        char buf[32];
-        std::snprintf(buf, sizeof(buf), "%.3f", tempo_delta == 0.0 ? 0.0 : tempo_delta);
-        for (char* c = buf; *c; ++c) if (*c == ',') *c = '.';  // a host locale must not break the JSON
-        line += buf;
-    }
+    append_fixed(line, tempo_delta, 3);
     line += ",\"status\":";
     append_json_string(line, status);
+    if (fp) append_fingerprints(line, *fp);
     line += "}\n";
 
     write_line(p, line);
@@ -165,9 +226,54 @@ double round3(double x) {
     return r == 0.0 ? 0.0 : r;
 }
 
+double round2(double x) {
+    if (!std::isfinite(x)) return 0.0;
+    const double r = std::round(x * 100.0) / 100.0;
+    return r == 0.0 ? 0.0 : r;
+}
+
 int64_t to_ms(double time_s) {
     if (!std::isfinite(time_s) || time_s <= 0.0) return 0;
     return (int64_t)std::llround(time_s * 1000.0);
+}
+
+// Anonymous 4-bit x 4-bit session grid over the running mean bc1 / bc2.
+// bc1 ~ [8, 24] -> q1 = round(m1 - 8); bc2 ~ [-12, -4] -> q2 = round((m2 + 12) * 2).
+// Values outside the grid saturate at an edge.  Not an identity.
+int hint_from_means(double m1, double m2) {
+    int q1 = (int)std::lround(m1 - 8.0);
+    int q2 = (int)std::lround((m2 + 12.0) * 2.0);
+    if (q1 < 0) q1 = 0;
+    if (q1 > 15) q1 = 15;
+    if (q2 < 0) q2 = 0;
+    if (q2 > 15) q2 = 15;
+    return (q1 << 4) | q2;
+}
+
+// Carried scalar state (what the next row shows until a frame replaces it).
+FpOut fp_carried(const WkPipe* p) {
+    FpOut f;
+    f.speaker_hint = p->hint;
+    f.rhythm_hz = p->last_rhythm_hz;
+    f.noise_mask = p->last_mask;
+    for (int k = 0; k < 6; ++k) f.bc[k] = p->last_bc[k];
+    f.vtl_est = p->last_vtl;
+    return f;
+}
+
+void fp_take_frame(const WkCapiEvent* ev, FpOut& f) {
+    for (int k = 0; k < 6; ++k) f.bc[k] = round3(ev->bc[k]);
+    f.vtl_est = round2(ev->vtl_est);
+}
+
+// noise_mask bits: 1 low energy (rms < 0.001), 2 noise-like (valley >= 0.70),
+// 4 masked event (rejected / echo-suppressed).
+void fp_take_mask(const WkCapiEvent* ev, FpOut& f) {
+    int mask = 0;
+    if (ev->rms < 0.001) mask |= 1;
+    if (ev->valley >= 0.70) mask |= 2;
+    if (ev->kind == WK_CAPI_EV_REJECTED || ev->kind == WK_CAPI_EV_ECHO_SUPPRESSED) mask |= 4;
+    f.noise_mask = mask;
 }
 
 }  // namespace
@@ -203,6 +309,13 @@ void wk_pipe_set_sink(WkPipe* p, WkPipeSink sink, void* user) {
     p->user = user;
 }
 
+void wk_pipe_set_fingerprints(WkPipe* p, int enabled) {
+    if (!p) return;
+    p->fingerprints = enabled != 0;
+}
+
+int wk_pipe_fingerprints_enabled(const WkPipe* p) { return p && p->fingerprints ? 1 : 0; }
+
 void wk_pipe_reset(WkPipe* p) {
     if (!p) return;
     p->seq = 0;
@@ -215,6 +328,15 @@ void wk_pipe_reset(WkPipe* p) {
     p->finished = false;
     for (int i = 0; i < kRingSize; ++i) p->ring[i] = Retired{};
     p->ring_next = 0;
+    p->n_syll = 0;
+    p->sum_bc1 = 0.0;
+    p->sum_bc2 = 0.0;
+    p->hint = 0;
+    p->has_rhythm = false;
+    p->last_rhythm_hz = 0.0;
+    p->last_mask = 0;
+    for (int k = 0; k < 6; ++k) p->last_bc[k] = 0.0;
+    p->last_vtl = 0.0;
 }
 
 int wk_pipe_push_event(WkPipe* p, const WkCapiEvent* ev) {
@@ -226,7 +348,28 @@ int wk_pipe_push_event(WkPipe* p, const WkCapiEvent* ev) {
         case WK_CAPI_EV_SYLLABLE: {
             if (!p->cfg.emit_syllable) { ++p->filtered; return 0; }
             const int64_t id = ev->id;
-            emit_row(p, ts_ms, "syllable", true, id, false, 0.0, "active");
+            FpOut fp;
+            if (p->fingerprints) {
+                fp = fp_carried(p);
+                const double rh = ev->period_s > 0.0 ? round3(1.0 / ev->period_s) : p->last_rhythm_hz;
+                fp.rhythm_hz = rh;
+                fp.rps_delta = p->has_rhythm ? round3(rh - p->last_rhythm_hz) : 0.0;
+                ++p->n_syll;
+                p->sum_bc1 += ev->bc[0];
+                p->sum_bc2 += ev->bc[1];
+                p->hint = hint_from_means(p->sum_bc1 / (double)p->n_syll, p->sum_bc2 / (double)p->n_syll);
+                fp.speaker_hint = p->hint;
+                fp_take_frame(ev, fp);
+                fp_take_mask(ev, fp);
+                fp.has_echo_parent = false;
+                p->has_rhythm = true;
+                p->last_rhythm_hz = rh;
+                p->last_mask = fp.noise_mask;
+                for (int k = 0; k < 6; ++k) p->last_bc[k] = fp.bc[k];
+                p->last_vtl = fp.vtl_est;
+            }
+            emit_row(p, ts_ms, "syllable", true, id, false, 0.0, "active",
+                     p->fingerprints ? &fp : nullptr);
             remember_syllable(p, ev->time_s, id);
             p->last_track_id = id;
             p->has_syllable = true;
@@ -234,7 +377,17 @@ int wk_pipe_push_event(WkPipe* p, const WkCapiEvent* ev) {
         }
         case WK_CAPI_EV_REJECTED: {
             if (!p->cfg.emit_rejected) { ++p->filtered; return 0; }
-            emit_row(p, ts_ms, "rejected", true, ev->id, false, 0.0, "ignored");
+            FpOut fp;
+            if (p->fingerprints) {
+                fp = fp_carried(p);
+                fp_take_frame(ev, fp);
+                fp_take_mask(ev, fp);
+                p->last_mask = fp.noise_mask;
+                for (int k = 0; k < 6; ++k) p->last_bc[k] = fp.bc[k];
+                p->last_vtl = fp.vtl_est;
+            }
+            emit_row(p, ts_ms, "rejected", true, ev->id, false, 0.0, "ignored",
+                     p->fingerprints ? &fp : nullptr);
             p->last_rejected_ts = ts_ms;
             return 1;
         }
@@ -242,14 +395,35 @@ int wk_pipe_push_event(WkPipe* p, const WkCapiEvent* ev) {
             if (!p->cfg.emit_echo) { ++p->filtered; return 0; }
             int64_t parent_id = -1;
             const bool has_parent = resolve_parent(p, ev->parent_t, &parent_id);
-            emit_row(p, ts_ms, "echo_suppressed", has_parent, parent_id, true, 0.0, "ignored");
+            FpOut fp;
+            if (p->fingerprints) {
+                fp = fp_carried(p);
+                fp_take_frame(ev, fp);
+                fp.noise_mask = 4;
+                fp.has_echo_parent = has_parent;
+                fp.echo_parent = parent_id;
+                p->last_mask = fp.noise_mask;
+                for (int k = 0; k < 6; ++k) p->last_bc[k] = fp.bc[k];
+                p->last_vtl = fp.vtl_est;
+            }
+            emit_row(p, ts_ms, "echo_suppressed", has_parent, parent_id, true, 0.0, "ignored",
+                     p->fingerprints ? &fp : nullptr);
             return 1;
         }
         case WK_CAPI_EV_TEMPO_HINT: {
             if (!p->cfg.emit_tempo) { ++p->filtered; return 0; }
             // ratio_est = older_interval / recent_interval: > 1 means faster speech.
             const double delta = round3(ev->ratio_est - 1.0);
-            emit_row(p, ts_ms, "tempo_hint", false, 0, false, delta, "active");
+            FpOut fp;
+            if (p->fingerprints) {
+                fp = fp_carried(p);
+                fp_take_frame(ev, fp);
+                fp.has_echo_parent = false;
+                for (int k = 0; k < 6; ++k) p->last_bc[k] = fp.bc[k];
+                p->last_vtl = fp.vtl_est;
+            }
+            emit_row(p, ts_ms, "tempo_hint", false, 0, false, delta, "active",
+                     p->fingerprints ? &fp : nullptr);
             return 1;
         }
         default:
@@ -262,7 +436,10 @@ int wk_pipe_finish(WkPipe* p) {
     if (!p || p->finished) return 0;
     p->finished = true;
     if (!p->cfg.emit_ended || !p->has_syllable) return 0;
-    emit_row(p, p->last_ts_ms, "syllable", p->last_track_id >= 0, p->last_track_id, false, 0.0, "ended");
+    FpOut fp;
+    if (p->fingerprints) fp = fp_carried(p);
+    emit_row(p, p->last_ts_ms, "syllable", p->last_track_id >= 0, p->last_track_id, false, 0.0, "ended",
+             p->fingerprints ? &fp : nullptr);
     return 1;
 }
 

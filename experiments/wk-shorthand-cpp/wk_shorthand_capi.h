@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define WK_SHORTHAND_ABI_VERSION 1
+#define WK_SHORTHAND_ABI_VERSION 2
 
 /* Event kinds (match WkEventKind in lattice_runner.hpp). */
 enum WkCapiEventKind {
@@ -53,6 +53,9 @@ typedef struct WkCapiEvent {
     double env_ratio;      /* echo: envelope ratio */
     double ratio_est;      /* tempo hint: tempo ratio estimate */
     int32_t direction;     /* tempo hint: +1 faster, -1 slower */
+    /* ABI 2 (appended): opt-in fingerprint scalars from the same 8-band energies. */
+    double bc[6];          /* 8-band log-energy DCT-II k=1..6 (r10 definition) */
+    double vtl_est;        /* uncalibrated 8-band centroid VTL proxy (cm, 0 = no frame) */
 } WkCapiEvent;
 
 typedef void (*WkEventCallback)(const WkCapiEvent* ev, void* user);

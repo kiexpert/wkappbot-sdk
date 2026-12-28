@@ -1,0 +1,75 @@
+{
+  "schema": "wkhush-cli-contract-v1",
+  "date": "2026-12-29",
+  "platform": "x86_64-linux (host container)",
+  "compiler": "zig c++ 0.17.1 (clang frontend) -O3 -std=c++20 -pthread -ffp-contract=off",
+  "cli_version": "0.1.0",
+  "abi_version": 2,
+  "pipe_schema_version": 1,
+  "fingerprint_schema_version": 1,
+  "flags": ["--shorthand", "--jsonl", "--fingerprints", "--speak"],
+  "base_row_keys": ["seq", "ts_ms", "source", "kind", "track_id", "echo_suppressed", "tempo_delta", "status"],
+  "fingerprint_row_keys": ["speaker_hint", "rhythm_hz", "noise_mask", "echo_parent", "bc1", "bc2", "bc3", "bc4", "bc5", "bc6", "vtl_est", "rps_delta"],
+  "synthetic_runs": {
+    "train_clean": {"base_rows": 25, "syllable_active": 24, "ended": 1, "max_base_line_bytes": 151,
+                    "fp_rows": 25, "max_fp_line_bytes": 333},
+    "train_tau140": {"base_rows": 41, "syllable_active": 23, "rejected": 2, "echo_suppressed": 11,
+                     "tempo_hint": 4, "ended": 1, "max_base_line_bytes": 158,
+                     "fp_rows": 41, "echo_parent_resolved": 11, "max_fp_line_bytes": 337},
+    "vowel_a170": {"base_rows": 13, "syllable_active": 1, "rejected": 11, "ended": 1,
+                   "max_fp_line_bytes": 333}
+  },
+  "tests": {
+    "wk_wkhush_contract_test": {"checks": 221, "failed": 0, "status": "PASS"},
+    "tests/test_wkhush_cli.py": {"checks": 108, "failed": 0, "status": "PASS"},
+    "regression": {
+      "wk_pipe_contract_test": {"checks": 105, "failed": 0, "status": "PASS"},
+      "wk_jni_contract_test": {"checks": 14, "failed": 0, "status": "PASS"},
+      "wk_reset_carry_test": "PASS",
+      "wk_shorthand_bench_capi": "PASS (ABI v2: events=38 syl=24 echo=11 rej=0 hints=3)",
+      "check_pipe_fixtures": {"files": 3, "rows": 82, "errors": 0, "status": "PASS"},
+      "python_parity": {"runs": 36, "checks": 972, "mismatched": 0, "status": "PASS"}
+    },
+    "cli_checks": [
+      "base --jsonl: exact 8-key schema, <=158 B, ASCII, seq 0..n-1, ts_ms monotonic, ended last",
+      "text mode: [mm:ss.mmm] one line per event, no JSON/ANSI, end line",
+      "--fingerprints: 8 base keys byte-identical to base run + 12 appended scalar keys in range",
+      "echo_parent integer on every echo row (train_tau140); tempo_delta non-zero on tempo rows",
+      "--speak default OFF (no WKHUSH_SPEAK, no BEL); with --speak 24 stderr hook lines, stdout byte-identical",
+      "SIGINT on --synth loop: exit 0, stop=signal, terminal ended row, seq contiguous",
+      "parse errors fail-closed: 11 cases exit 2, stdout 0 bytes",
+      "WAV mono/stereo 16 kHz PCM16 accepted (stereo down-mixed equal to mono); 44.1 kHz / 24-bit / non-RIFF exit 2",
+      "stdin raw s16le 16 kHz matches WAV stream byte for byte"
+    ]
+  },
+  "timing": {
+    "note": "includes process start and NDJSON output; --fast (no real-time pacing); 5 runs, min",
+    "train_clean_8.66s_base_ms": 35.6,
+    "train_clean_8.66s_fp_ms": 35.6,
+    "train_clean_rtf": 0.004108,
+    "train_clean_x_realtime": 243,
+    "train_tau140_8.66s_base_ms": 37.4,
+    "train_tau140_8.66s_fp_ms": 37.5,
+    "loop_fast_10s_wall": {"audio_s": 33307.30, "x_realtime": 3331, "rows": 134096,
+                            "syl": 45419, "rej": 60559, "echo": 15140, "tempo": 12977,
+                            "ended": 1, "crashed": false}
+  },
+  "windows_ci": {
+    "workflow": "Script Self-Test (script_selftest), windows-latest",
+    "compiler": "mingw g++ 15.2.0",
+    "build_sh": "built all targets including wkhush.exe",
+    "cpp_contract_checks": 221,
+    "cpp_contract_failed": 0,
+    "cli_contract_checks": 102,
+    "cli_contract_failed": 0,
+    "skipped": "posix-only SIGINT checks (6)",
+    "fix": "_setmode(_fileno(stdin/stdout), _O_BINARY) on _WIN32 so raw PCM stdin is not CRLF/Ctrl-Z translated and NDJSON rows keep a bare \\n"
+  },
+  "platforms": {
+    "linux_x86_64": "built and tested (host)",
+    "android_arm64_v8a": "NDK guide + CMake target (not built; no NDK)",
+    "windows_x64_csharp": "CI script_selftest (windows-latest, mingw g++ 15.2.0): build.sh built wkhush.exe + all targets, wk_wkhush_contract_test 221/0 PASS, tests/test_wkhush_cli.py 102/0 PASS (6 posix-only SIGINT checks skipped); C# bridge ABI 2 not compiled (no .NET in container)",
+    "macos_arm64_x64": "clang++ command/CMake (not built; no macOS host)",
+    "web_miniapp": "existing offline HTML analyzer + pickle miniapp (unchanged)"
+  }
+}

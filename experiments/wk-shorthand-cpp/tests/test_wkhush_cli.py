@@ -1,0 +1,384 @@
+#!/usr/bin/env python3
+"""Contract tests for the wkhush CLI (--shorthand --jsonl --fingerprints --speak).
+
+Run from anywhere:  python3 tests/test_wkhush_cli.py
+The binary is built by build.sh next to this file's parent directory.  When it
+is not built (for example a CI runner without a C++ compiler) the script prints
+a skip line and exits 0, so a no-argument run is always safe.
+
+Checks:
+  - --shorthand --jsonl base rows: exact 8-key schema, <= 158 B, ASCII, seq/ts order
+  - --fingerprints: 8 base keys unchanged + 12 appended scalar fingerprint keys
+  - default text mode: plain one-line-per-event shorthand record (no JSON, no ANSI)
+  - --speak: default OFF; only when given it writes WKHUSH_SPEAK lines to stderr
+    while stdout (text or JSONL) stays byte-identical
+  - SIGINT ends a loop stream cleanly with the terminal "ended" row
+  - parse errors are fail-closed (exit 2, nothing on stdout)
+  - WAV (mono/stereo 16 kHz PCM16) and stdin raw PCM input
+
+On Windows the CLI switches stdin/stdout to binary mode (_O_BINARY); the stdin
+raw-PCM check below is what catches CRT text-mode translation (CRLF / Ctrl-Z).
+The SIGINT check is posix-only and skipped on Windows.
+"""
+import json
+import math
+import os
+import random
+import re
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+BIN = os.path.join(ROOT, "wkhush.exe" if os.name == "nt" else "wkhush")
+
+BASE_KEYS = ["seq", "ts_ms", "source", "kind", "track_id", "echo_suppressed", "tempo_delta", "status"]
+FP_KEYS = ["speaker_hint", "rhythm_hz", "noise_mask", "echo_parent",
+           "bc1", "bc2", "bc3", "bc4", "bc5", "bc6", "vtl_est", "rps_delta"]
+
+checks = 0
+failed = 0
+
+
+def check(ok, what):
+    global checks, failed
+    checks += 1
+    if not ok:
+        failed += 1
+        print("  FAIL: %s" % what)
+
+
+def run(args, **kw):
+    kw.setdefault("capture_output", True)
+    kw.setdefault("text", True)
+    return subprocess.run([BIN] + args, **kw)
+
+
+def run_bytes(args, **kw):
+    kw.setdefault("capture_output", True)
+    return subprocess.run([BIN] + args, **kw)
+
+
+def lines_of(text):
+    return text.splitlines()
+
+
+def check_base_rows(rows, expect_ended=1):
+    check(len(rows) > 0, "base run emits rows")
+    violations = 0
+    for i, line in enumerate(rows):
+        try:
+            row = json.loads(line)
+        except Exception:
+            violations += 1
+            continue
+        if list(row.keys()) != BASE_KEYS:
+            violations += 1
+        if len(line) + 1 > 158:  # + trailing newline
+            violations += 1
+        if any(ord(c) >= 0x7F or c == "\x1b" for c in line):
+            violations += 1
+        if any(t in line for t in ("/", "\\", "@", ".raw", ".wav")):
+            violations += 1
+        if row.get("seq") != i:
+            violations += 1
+        if row.get("source") != "wk-shorthand":
+            violations += 1
+    check(violations == 0, "every base row is the exact 8-key schema (<= 158 B, ASCII, seq 0..n-1)")
+    parsed = [json.loads(l) for l in rows]
+    for a, b in zip(parsed, parsed[1:]):
+        check(b["ts_ms"] >= a["ts_ms"], "ts_ms is monotonic")
+    check(parsed[-1]["status"] == "ended", "last row is the terminal ended row")
+    check(sum(1 for r in parsed if r["status"] == "ended") == expect_ended, "one ended row")
+    return parsed
+
+
+def test_version_help():
+    print("== version/help")
+    r = run(["--version"])
+    check(r.returncode == 0 and r.stdout.startswith("wkhush ") and "ABI 2" in r.stdout, "--version prints the CLI/ABI")
+    r = run(["--help"])
+    check(r.returncode == 0 and "--shorthand" in r.stdout and "--fingerprints" in r.stdout, "--help prints the usage")
+
+
+def test_base_jsonl():
+    print("== --shorthand --jsonl (base schema v1)")
+    r = run(["--shorthand", "--jsonl", "--synth", "train_clean", "--fast"])
+    check(r.returncode == 0, "train_clean exits 0")
+    check(r.stderr.count("rows=25") == 1, "stderr summary reports 25 rows")
+    rows = lines_of(r.stdout)
+    parsed = check_base_rows(rows)
+    check(len(parsed) == 25, "train_clean has 25 rows (24 syllable + ended)")
+    check(sum(1 for x in parsed if x["kind"] == "syllable" and x["status"] == "active") == 24, "24 active syllables")
+    check(r.stdout.count("\x1b") == 0, "no ANSI escapes on stdout")
+    check("\r" not in r.stdout, "NDJSON stdout keeps bare \\n line endings")
+    # determinism
+    r2 = run(["--shorthand", "--jsonl", "--synth", "train_clean", "--fast"])
+    check(r.stdout == r2.stdout, "same input gives byte-identical NDJSON")
+    return rows
+
+
+def test_fingerprints(base_rows):
+    print("== --fingerprints (opt-in extension)")
+    r = run(["--shorthand", "--jsonl", "--fingerprints", "--synth", "train_clean", "--fast"])
+    check(r.returncode == 0, "fingerprint run exits 0")
+    rows = lines_of(r.stdout)
+    parsed = [json.loads(l) for l in rows]
+    check(len(parsed) == len(base_rows), "same row count as base run")
+    violations = 0
+    for i, (line, row) in enumerate(zip(rows, parsed)):
+        if list(row.keys()) != BASE_KEYS + FP_KEYS:
+            violations += 1
+            continue
+        # the 8 base values must be identical to the non-fingerprint run
+        base = json.loads(base_rows[i])
+        if any(row[k] != base[k] for k in BASE_KEYS):
+            violations += 1
+        if not (isinstance(row["speaker_hint"], int) and 0 <= row["speaker_hint"] <= 255):
+            violations += 1
+        if not (isinstance(row["rhythm_hz"], (int, float)) and row["rhythm_hz"] >= 0):
+            violations += 1
+        if not (isinstance(row["noise_mask"], int) and 0 <= row["noise_mask"] <= 7):
+            violations += 1
+        if not (row["echo_parent"] is None or isinstance(row["echo_parent"], int)):
+            violations += 1
+        for k in ("bc1", "bc2", "bc3", "bc4", "bc5", "bc6"):
+            if not isinstance(row[k], (int, float)) or not math.isfinite(row[k]):
+                violations += 1
+        if not (isinstance(row["vtl_est"], (int, float)) and (row["vtl_est"] == 0 or 8 <= row["vtl_est"] <= 32)):
+            violations += 1
+        if not isinstance(row["rps_delta"], (int, float)):
+            violations += 1
+        if any(ord(c) >= 0x7F for c in line):
+            violations += 1
+        if any(t in line for t in ("/", "\\", "@")):
+            violations += 1
+    check(violations == 0, "every fingerprint row has 8 base + 12 appended scalar keys in range")
+    check(len(set(x["speaker_hint"] for x in parsed)) >= 1, "speaker_hint is populated")
+
+    r2 = run(["--shorthand", "--jsonl", "--fingerprints", "--synth", "train_tau140", "--fast"])
+    check(r2.returncode == 0, "train_tau140 fingerprint run exits 0")
+    p2 = [json.loads(l) for l in lines_of(r2.stdout)]
+    echo = [x for x in p2 if x["kind"] == "echo_suppressed"]
+    tempo = [x for x in p2 if x["kind"] == "tempo_hint"]
+    check(len(echo) > 0 and all(isinstance(x["echo_parent"], int) for x in echo), "echo rows resolve an integer echo_parent")
+    check(len(tempo) > 0 and all(x["tempo_delta"] != 0 for x in tempo), "tempo_hint rows carry tempo_delta")
+    check(all(x["noise_mask"] == 4 for x in echo), "echo rows set the masked noise_mask bit")
+    check(p2[-1]["status"] == "ended", "fingerprint ended row is last")
+    max_len = max(len(l) for l in lines_of(r.stdout) + lines_of(r2.stdout))
+    print("  fingerprint rows: train_clean=%d train_tau140=%d max_line=%d B" % (len(parsed), len(p2), max_len))
+
+
+def test_text_mode():
+    print("== text mode (default, no --jsonl)")
+    r = run(["--shorthand", "--synth", "train_clean", "--fast"])
+    check(r.returncode == 0, "text run exits 0")
+    lines = lines_of(r.stdout)
+    check(len(lines) == 25, "24 event lines + end line")
+    pat = re.compile(r"^\[\d\d:\d\d\.\d\d\d\] ")
+    check(all(pat.match(l) for l in lines), "every line starts with [mm:ss.mmm]")
+    check(all("{" not in l for l in lines), "text mode is not JSON")
+    check(lines[-1].endswith("] end"), "text stream ends with an end line")
+    check("\x1b" not in r.stdout, "no ANSI escapes in text mode")
+    check(r.stderr.count("rows=25") == 1, "stderr summary reports 25 rows")
+
+
+def test_speak():
+    print("== --speak default OFF")
+    base = run(["--shorthand", "--jsonl", "--synth", "train_clean", "--fast"])
+    check("WKHUSH_SPEAK" not in base.stderr and "\x07" not in base.stderr, "no speak hook without --speak")
+    sp = run(["--shorthand", "--jsonl", "--speak", "--synth", "train_clean", "--fast"])
+    check(sp.returncode == 0, "--speak run exits 0")
+    check(sp.stderr.count("WKHUSH_SPEAK") == 24, "--speak emits one hook line per accepted syllable")
+    check(sp.stdout == base.stdout, "--speak leaves JSONL stdout byte-identical")
+    tbase = run(["--shorthand", "--synth", "train_clean", "--fast"])
+    tsp = run(["--shorthand", "--speak", "--synth", "train_clean", "--fast"])
+    check(tsp.stdout == tbase.stdout, "--speak leaves text stdout byte-identical")
+    check(tsp.stderr.count("WKHUSH_SPEAK") == 24, "text mode --speak also hooks the 24 syllables")
+
+
+def test_parse_errors():
+    print("== parse errors fail-closed")
+    cases = [
+        [],
+        ["--bogus"],
+        ["--jsonl", "--synth", "train_clean"],
+        ["--shorthand", "--fingerprints", "--synth", "train_clean"],
+        ["--shorthand", "--wav"],
+        ["--shorthand", "--wav", "/nonexistent/wkhush-missing.wav"],
+        ["--shorthand", "--config", "bogus", "--synth", "train_clean"],
+        ["--shorthand", "--synth", "bogus"],
+        ["--shorthand", "--synth", "train_clean", "--wav", "/nonexistent/x.wav"],
+        ["--shorthand", "--chunk", "0", "--synth", "train_clean"],
+        ["--shorthand", "--chunk", "nan", "--synth", "train_clean"],
+    ]
+    for args in cases:
+        r = run(args, stdin=subprocess.DEVNULL)
+        check(r.returncode == 2, "exit 2 for %r" % (args,))
+        check(r.stdout == "", "stdout stays empty for %r" % (args,))
+        check(len(r.stderr.strip()) > 0, "stderr explains %r" % (args,))
+
+
+def make_bursts(n=16, spacing=0.34, dur=0.22, sr=16000, seed=7):
+    """Harmonic syllable-like bursts (rich harmonics + formants) as s16le mono."""
+    total = int((n * spacing + 0.5) * sr)
+    y = [0.0] * total
+    rng = random.Random(seed)
+    forms = [(800, 250, 0.6), (1300, 300, 0.4), (2600, 400, 0.2)]
+    for i in range(n):
+        a = int((0.25 + i * spacing + rng.uniform(-0.01, 0.01)) * sr)
+        length = int(dur * sr)
+        f0 = rng.uniform(140, 200)
+        hs = []
+        for k in range(1, 30):
+            f = k * f0
+            if f > 7000:
+                break
+            w = 0.04 + sum(g * math.exp(-0.5 * ((f - fc) / bw) ** 2) for fc, bw, g in forms)
+            hs.append((f, w, rng.uniform(0, 2 * math.pi)))
+        ph = [0.0] * length
+        mx = 1e-9
+        for j in range(length):
+            t = j / sr
+            s = sum(w * math.sin(2 * math.pi * f * t + p) for f, w, p in hs)
+            e = math.sin(math.pi * j / length) ** 2
+            ph[j] = s * e
+            mx = max(mx, abs(ph[j]))
+        amp = rng.uniform(0.14, 0.24)
+        for j in range(length):
+            if a + j < total:
+                y[a + j] += ph[j] / mx * amp
+    return b"".join(struct.pack("<h", int(max(-1.0, min(1.0, v)) * 32768)) for v in y)
+
+
+def wav_bytes(pcm, channels=1, rate=16000, bits=16):
+    frames = pcm if channels == 1 else pcm
+    block = channels * bits // 8
+    fmt = struct.pack("<HHIIHH", 1, channels, rate, rate * block, block, bits)
+    return b"RIFF" + struct.pack("<I", 36 + len(frames)) + b"WAVEfmt " + struct.pack("<I", len(fmt)) + fmt \
+        + b"data" + struct.pack("<I", len(frames)) + frames
+
+
+def test_wav_stdin():
+    print("== WAV and stdin input")
+    raw = make_bursts()
+    rb_in = run_bytes(["--shorthand", "--jsonl", "--stdin"], input=raw)
+    r = subprocess.CompletedProcess(rb_in.args, rb_in.returncode, rb_in.stdout.decode("utf-8"), rb_in.stderr.decode("utf-8"))
+    check(r.returncode == 0, "stdin raw PCM exits 0")
+    rows = lines_of(r.stdout)
+    check(len(rows) >= 2, "stdin stream produces events")
+    if rows:
+        parsed = [json.loads(l) for l in rows]
+        check(all(list(x.keys()) == BASE_KEYS for x in parsed), "stdin rows use the base schema")
+        check(parsed[-1]["status"] == "ended", "stdin stream ends with the ended row")
+    with tempfile.TemporaryDirectory() as d:
+        mono = os.path.join(d, "mono.wav")
+        with open(mono, "wb") as f:
+            f.write(wav_bytes(raw))
+        rw = run(["--shorthand", "--jsonl", "--wav", mono, "--fast"])
+        check(rw.returncode == 0, "mono 16 kHz WAV exits 0")
+        check(rw.stdout == r.stdout, "WAV stream matches the same PCM on stdin")
+        stereo = bytearray()
+        for i in range(0, len(raw), 2):
+            s = struct.unpack("<h", raw[i:i + 2])[0]
+            stereo += struct.pack("<hh", s, s)
+        st = os.path.join(d, "stereo.wav")
+        with open(st, "wb") as f:
+            f.write(wav_bytes(bytes(stereo), channels=2))
+        rs = run(["--shorthand", "--jsonl", "--wav", st, "--fast"])
+        check(rs.returncode == 0 and rs.stdout == r.stdout, "stereo 16 kHz WAV is down-mixed to the same rows")
+        bad = os.path.join(d, "rate44k.wav")
+        with open(bad, "wb") as f:
+            f.write(wav_bytes(raw, rate=44100))
+        rb = run(["--shorthand", "--jsonl", "--wav", bad, "--fast"])
+        check(rb.returncode == 2 and rb.stdout == "", "44.1 kHz WAV is rejected fail-closed")
+        bad2 = os.path.join(d, "bits24.wav")
+        with open(bad2, "wb") as f:
+            f.write(wav_bytes(raw, bits=24))
+        rb2 = run(["--shorthand", "--jsonl", "--wav", bad2, "--fast"])
+        check(rb2.returncode == 2 and rb2.stdout == "", "24-bit WAV is rejected fail-closed")
+        notwav = os.path.join(d, "x.wav")
+        with open(notwav, "wb") as f:
+            f.write(b"not a wave file")
+        rn = run(["--shorthand", "--jsonl", "--wav", notwav, "--fast"])
+        check(rn.returncode == 2 and rn.stdout == "", "non-RIFF file is rejected fail-closed")
+
+
+def test_wav_chunks_and_names():
+    print("== WAV chunk bounds and no names in errors")
+    raw = make_bursts()
+    with tempfile.TemporaryDirectory() as d:
+        def write(name, data):
+            p = os.path.join(d, name)
+            with open(p, "wb") as f:
+                f.write(data)
+            return p
+        clean = run(["--shorthand", "--jsonl", "--wav", write("clean.wav", wav_bytes(raw)), "--fast"])
+        tail = wav_bytes(raw) + b"LIST" + struct.pack("<I", len(raw)) + raw
+        r = run(["--shorthand", "--jsonl", "--wav", write("tail.wav", tail), "--fast"])
+        check(r.returncode == 0 and r.stdout == clean.stdout, "a chunk after data is not decoded as audio")
+        head = wav_bytes(raw)[:36]
+        for size in (0xFFFFFFF8, 0xFFFFFFFF):
+            p = write("huge.wav", head + b"JUNK" + struct.pack("<I", size) + b"data" + struct.pack("<I", 2) + b"ab")
+            h = run(["--shorthand", "--jsonl", "--wav", p, "--fast"], timeout=30)
+            check(h.returncode == 2 and h.stdout == "", "a chunk size of %#x is refused" % size)
+        for args in (["--shorthand", "--wav", os.path.join(d, "secret-name.wav")],
+                     ["--shorthand", "--wav", write("secret-name-bad.wav", b"not a wave file")],
+                     ["--shorthand", os.path.join(d, "secret-name.wav")],
+                     ["--shorthand", "--synth", os.path.join(d, "secret-name")],
+                     ["--shorthand", "--config", os.path.join(d, "secret-name"), "--synth", "train_clean"]):
+            e = run(args, stdin=subprocess.DEVNULL)
+            check(e.returncode == 2 and "secret-name" not in e.stderr + e.stdout, "no name in the error for %r" % (args[1:2],))
+
+
+def test_sigint():
+    print("== SIGINT graceful stop")
+    if os.name != "posix":
+        print("  skip (non-posix signal delivery)")
+        return
+    p = subprocess.Popen([BIN, "--shorthand", "--jsonl", "--fingerprints", "--synth", "loop"],
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    time.sleep(1.5)
+    p.send_signal(signal.SIGINT)
+    try:
+        out, err = p.communicate(timeout=10)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        out, err = p.communicate()
+        check(False, "CLI ended within 10 s of SIGINT")
+        return
+    check(p.returncode == 0, "SIGINT ends the loop stream with exit 0")
+    check("stop=signal" in err, "stderr summary marks stop=signal")
+    rows = lines_of(out)
+    check(len(rows) >= 1, "rows were emitted before SIGINT")
+    if rows:
+        parsed = [json.loads(l) for l in rows]
+        check(all(list(x.keys()) == BASE_KEYS + FP_KEYS for x in parsed), "SIGINT rows keep the fingerprint schema")
+        check(parsed[-1]["status"] == "ended", "SIGINT emits the terminal ended row")
+        check([x["seq"] for x in parsed] == list(range(len(parsed))), "seq stays contiguous across SIGINT")
+
+
+def main():
+    if not os.path.isfile(BIN):
+        print("wkhush binary not built (%s) - skip (run build.sh first)" % BIN)
+        return 0
+    print("wkhush CLI contract test: binary=%s platform=%s" % (BIN, sys.platform))
+    test_version_help()
+    base_rows = test_base_jsonl()
+    test_fingerprints(base_rows)
+    test_text_mode()
+    test_speak()
+    test_parse_errors()
+    test_wav_stdin()
+    test_wav_chunks_and_names()
+    test_sigint()
+    print("wkhush CLI contract test: checks=%d failed=%d -> %s" % (checks, failed, "PASS" if failed == 0 else "FAIL"))
+    return 0 if failed == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

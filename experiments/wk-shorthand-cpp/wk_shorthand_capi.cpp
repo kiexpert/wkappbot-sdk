@@ -41,6 +41,8 @@ void capi_trampoline(const wk::WkEvent& e, void* ctx) {
     ce.env_ratio = e.env_ratio;
     ce.ratio_est = e.ratio_est;
     ce.direction = e.direction;
+    for (int k = 0; k < 6; ++k) ce.bc[k] = e.bc[k];
+    ce.vtl_est = e.vtl_est;
     if (h->pipe) wk_pipe_push_event(h->pipe, &ce);
     if (h->cb) h->cb(&ce, h->user);
 }
@@ -201,5 +203,10 @@ int wk_runner_finish_pipe(WkRunnerHandle* h) {
 }
 
 WkPipe* wk_runner_pipe(WkRunnerHandle* h) { return h ? h->pipe : nullptr; }
+
+void wk_runner_set_pipe_fingerprints(WkRunnerHandle* h, int enabled) {
+    if (!h || !h->pipe) return;
+    wk_pipe_set_fingerprints(h->pipe, enabled);
+}
 
 }  // extern "C"

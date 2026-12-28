@@ -22,7 +22,12 @@ Python 기준본(`syllable-lattice-echo/lattice_lib.py` + `ThetaPLLBezierLong` r
 | `tools/compare_parity.py` | Python 기준본 `py_ref.json` 대비 27필드×36런=972 체크 비교기 | 159 |
 | `tools/time_py.py` · `tools/time_js.js` | 같은 6×6 입력으로 Python/JS 기준본 처리 시간 계측 | 71 / 58 |
 | `tests/test_theta_rebase.cpp` | 127칸 deque rebase 발동·overflow 0 단위 테스트 (상승 램프 5000프레임 → rebase 9757회, overflow 0 PASS) | 21 |
-| `build.sh` · `CMakeLists.txt` | 빌드 스크립트 | — |
+| `wk_shorthand_pipe.h/.cpp` | 옵트인 NDJSON 파이프(기본 8키) + `--fingerprints` 지문 확장 12키 | 118 / 451 |
+| `tools/wkhush_cli.cpp` | **`wkhush` CLI** (`--shorthand --jsonl --fingerprints --speak`, stdin/WAV/RAW/synth, SIGINT, fail-closed) | 652 |
+| `tests/test_wkhush_contract.cpp` | C++ 파이프/지문 계약 테스트 (합성 내장, 인자 불필요) | 295 |
+| `tests/test_wkhush_cli.py` | CLI 계약 테스트 (무인자 안전: 바이너리 없으면 skip → exit 0) | 351 |
+| `PLATFORMS.md` | 5개 플랫폼 빌드/문서 매트릭스 | 136 |
+| `build.sh` · `CMakeLists.txt` | 빌드 스크립트 (`wkhush`, `wk_wkhush_contract_test` 타깃 포함) | — |
 
 ## 빌드
 
@@ -207,6 +212,100 @@ java -Dwk.pipe.fixtures=tests/fixtures -cp out:junit.jar:hamcrest.jar:kotlin-std
 | `check_pipe_fixtures.py` | 3파일 82행, errors 0 → PASS |
 | 최대 NDJSON 행 길이 | 158 B (8키 고정) |
 
+## `wkhush` CLI — 멀티플랫폼 프로토타입 (2026-12-29)
+
+확정 인터페이스는 **ASCII 영문 플래그 전용**이다: **`wkhush --shorthand --jsonl --fingerprints --speak`**.
+기존 C ABI(`wk_shorthand_capi`)와 파이프(`wk_shorthand_pipe`)를 그대로 감싸는 얇은 실행 파일이며,
+기존 이벤트 수치(패리티 972/972)는 변경하지 않았다.
+
+### 사용법
+
+```sh
+wkhush --shorthand [--jsonl] [--fingerprints] [--speak]
+       [--wav FILE | --raw FILE | --synth NAME | --stdin]
+       [--config NAME] [--chunk SAMPLES] [--fast]
+wkhush --version
+wkhush --help
+```
+
+| 플래그 | 뜻 |
+|---|---|
+| `--shorthand` | 입력 EOF 또는 **`Ctrl+C`까지** 실시간 속기 스트림 (기본: 사람용 1줄 속기록) |
+| `--jsonl` | `stdout`에 1줄 NDJSON 스트리밍 (기본 파이프 schema v1 8키, <= 158 B) — 파이프 안전, 배너/색상 0 |
+| `--fingerprints` | 옵트인 지문 확장 12키 추가 (**`--jsonl` 필수**; 없으면 fail-closed exit 2) |
+| `--speak` | **명시할 때만** 속삭임 TTS/훅 (`WKHUSH_SPEAK` stderr 줄; 기본 OFF). stdout은 그대로라 파이프 안전 |
+| `--wav FILE` | 16 kHz PCM16 WAV (모노, 스테레오는 다운믹스). 44.1 kHz·24 bit·비RIFF는 exit 2 |
+| `--raw FILE` | raw `s16le` 16 kHz 모노 PCM |
+| `--synth NAME` | `train_clean` \| `train_tau140` \| `vowel_a170` \| `loop`(Ctrl+C까지 반복) |
+| `--stdin` | stdin raw `s16le` 16 kHz 모노 (파이프로 넣으면 입력 미지정 시 자동) |
+| `--config NAME` | `lattice5_echo_on`(기본) \| `lattice5_echo_off` \| `lattice3_echo_off` \| `lattice2_echo_off` \| `baseline_echo_on` \| `baseline_echo_off` |
+| `--chunk N` | 한 번에 넣는 샘플 수 (기본 1600 = 100 ms) |
+| `--fast` | 파일/합성 입력의 실시간 페이싱 끄기 (테스트·벤치용) |
+
+- **종료 코드**: 정상 EOF 또는 `Ctrl+C` → **0** (마지막 승인 트랙에 `status:"ended"` 행 1개) / 사용·입력 오류 → **2** (stdout에 아무것도 쓰지 않음, fail-closed) / 런타임 실패 → 1.
+- **파싱 오류 fail-closed 예**: 알 수 없는 플래그, `--shorthand` 없음, `--fingerprints` without `--jsonl`, 값 없는 `--wav`, 없는 파일, 모르는 `--config`/`--synth`, 입력 소스 2개 — 모두 exit 2 + stderr 한 줄, stdout 0 B.
+- 요약 한 줄은 stderr로만 나간다 (`wkhush: source=… rows=… (syl=… rej=… echo=… tempo=… ended=…) audio=…s stop=eof|signal`).
+
+### 예시
+
+```sh
+wkhush --shorthand --synth train_clean --fast                  # 사람용 1줄
+wkhush --shorthand --jsonl --synth train_clean --fast | jq .kind
+wkhush --shorthand --jsonl --fingerprints --synth train_tau140 --fast > meeting.jsonl
+wkhush --shorthand --jsonl --speak --synth loop                # Ctrl+C까지
+arecord -f S16_LE -r 16000 -c 1 -t raw | wkhush --shorthand --jsonl --stdin
+```
+
+### 기본 NDJSON (schema v1, 정확히 8키 — 기존 파이프 그대로)
+
+```json
+{"seq":0,"ts_ms":360,"source":"wk-shorthand","kind":"syllable","track_id":"wk:syl:0","echo_suppressed":false,"tempo_delta":0.000,"status":"active"}
+```
+
+### `--fingerprints` 옵트인 확장 (기본 8키 + 12키, 스칼라만)
+
+기본 8키는 **순서·값 모두 그대로** 두고 뒤에 12키를 붙인다 (프레임당 추가 FFT 0 — 코어가 이미 계산한 8밴드 에너지를 재사용).
+`--fingerprints` 런은 기본 런과 비교해 앞 8키가 바이트 단위로 동일함을 계약 테스트가 확인한다.
+
+| 키 | 정의 (프로토타입 스칼라) |
+|---|---|
+| `speaker_hint` | 승인 음절의 러닝 평균 `bc1`/`bc2`를 4bit×4bit 격자(0..255)로 양자화한 **익명 세션 태그** (신원 아님) |
+| `rhythm_hz` | `1 / period_s` (Hz). 경계 주기가 없는 행(에코·템포·ended)은 직전 값 유지 |
+| `noise_mask` | 비트0 낮은 에너지(`rms < 0.001`), 비트1 잡음성(`valley >= 0.70`), 비트2 마스킹된 이벤트(`rejected`/`echo_suppressed`) |
+| `echo_parent` | 에코 억제 행이 가리키는 부모 승인 후보 `id` 정수, 아니면 `null` |
+| `bc1`..`bc6` | 경계 프레임 8밴드 로그에너지 DCT-II `k=1..6` (r10 보코더 지문과 같은 산식: `r_b=E_b/ΣE`, `ln(r_b+1e-6)`, 밴드 평균 제거) |
+| `vtl_est` | 8밴드 에너지 가중 스펙트럴 중심 `c`(Hz)로 만든 **미보정** 성도 길이 프록시 `clamp(17.0*1200/c, 8, 32)` cm (프레임 없으면 0) |
+| `rps_delta` | 직전 승인 음절 대비 `rhythm_hz` 변화 (Hz). 음절 행만, 아니면 0 |
+
+- `tempo_delta` 는 기본 8키에 이미 있으므로 확장에서 중복하지 않는다.
+- 여전히 스칼라만 — 원음·파일명·텍스트·기기/계정 식별자 0. 최대 지문 행 길이 337 B (`train_tau140`).
+- `wk_pipe_set_fingerprints(pipe, 1)` / `wk_runner_set_pipe_fingerprints(h, 1)` 로 호스트에서도 켤 수 있다 (기본 OFF).
+
+### `--speak` 훅 (기본 OFF)
+
+- `--speak` 를 **명시할 때만** 승인 음절마다 stderr에 `WKHUSH_SPEAK syl id=0 t=0.360 votes=0` 한 줄을 쓰고, stderr가 터미널이면 짧은 BEL(`\a`)을 울린다. stdout은 `--speak` 유무와 **바이트 단위로 동일**하다(파이프 안전).
+- 실제 속삭임 TTS는 플랫폼 어댑터 자리다 (Android `SpeakTool` 프로토, Windows SAPI/Beep, macOS `say`). 이번 프로토타입은 훅 줄까지만 구현·검증했다.
+
+### 빌드 · 테스트 (Linux x86_64 실측)
+
+```sh
+CXX="zig c++" ./build.sh              # -> ./wkhush, ./wk_wkhush_contract_test
+./wk_wkhush_contract_test              # C++ 파이프/지문 계약 테스트
+python3 tests/test_wkhush_cli.py       # CLI 계약 테스트 (무인자 안전: 바이너리 없으면 skip exit 0)
+```
+
+| 검사 | 결과 |
+|---|---|
+| `wk_wkhush_contract_test` | **221 checks, 0 failed → PASS** (기본 OFF 8키·<=158 B, 지문 20키, 기본 8키 값 동일, `echo_parent` 11/11, 새 러너 재현성) |
+| `tests/test_wkhush_cli.py` | **108 checks, 0 failed → PASS** (`--shorthand/--jsonl/--fingerprints/--speak` 기본 OFF, 텍스트 1줄, SIGINT exit 0 + ended 행, 파싱 오류 11종 fail-closed, WAV 모노·스테레오·44.1 kHz·24 bit, stdin, bare `\n` NDJSON) |
+| 기존 회귀 | `wk_pipe_contract_test --dir` **105/0 PASS** · `wk_jni_contract_test` **14/0 PASS** · `wk_reset_carry_test` PASS · `wk_shorthand_bench capi` PASS (ABI v2) · `check_pipe_fixtures.py` 82행 errors 0 · Python 패리티 **972/972 불일치 0** |
+| CLI 처리 시간 (`--fast`, 프로세스 기동 포함) | `train_clean` 8.66 s 오디오 → 최소 **35.6 ms** (RTF 0.0041, 약 243× 실시간); 지문 ON도 35.6 ms로 동일 |
+| 무페이싱 루프 10초 (`--synth loop --fast`, SIGINT 종료) | 33,307.30 s 오디오 → **3,331× 실시간**, 134,096행, 크래시 0, `ended=1` |
+| Windows x64 CI (`script_selftest`, mingw g++ 15.2.0) | `build.sh`로 전 타깃 + `wkhush.exe` 빌드 OK, `wk_wkhush_contract_test` **221/0 PASS**, `tests/test_wkhush_cli.py` **102/0 PASS** (posix 전용 SIGINT 검사 6개만 skip). Windows stdin PCM은 `_setmode(_O_BINARY)`로 텍스트 모드 손상 방지 |
+
+5개 플랫폼 빌드/문서 매트릭스는 [`PLATFORMS.md`](PLATFORMS.md) 참조
+(Linux x86_64 호스트 실측 · Windows x64 CI 빌드/계약 테스트 · Android arm64-v8a NDK 가이드 · macOS 가이드 · Web/미니앱).
+
 ## 정직한 한계
 
 - 모든 RTF/메모리는 **호스트 x86_64 컨테이너 수치**다. Android NDK/ART 실기기 수치는 이 환경에 NDK 가 없어 측정하지 않았다.
@@ -220,3 +319,10 @@ java -Dwk.pipe.fixtures=tests/fixtures -cp out:junit.jar:hamcrest.jar:kotlin-std
 - Kotlin 어댑터는 실제 계약 소스 8개 파일을 그대로 컴파일했으나, Android 워커 그래프에 있는 `DictationWorkerTiming`·
   `DictationBacklogMonitor`·`OfflineDictationPipeline.Observation` 모양만 `ContractStubs.kt` 로 대체했다. 앱 UI/아카이브/IME/실제
   마이크 경로에는 아직 연결하지 않았고(기본 경로 무변경), 실기기 화면 검증은 하지 않았다.
+- `wkhush` CLI는 **Linux x86_64 호스트**와 **Windows x64 CI(`script_selftest`, mingw g++)** 에서 빌드·계약 테스트를 거쳤다.
+  Android NDK arm64-v8a · macOS 실빌드와 C# 브리지 컴파일(.NET 없음)은 하지 않았고, 같은 소스·같은 CMake 타깃을 쓰는
+  가이드만 두었다(PLATFORMS.md).
+- `--speak` 는 **stderr 훅 줄(+TTY BEL)** 까지의 프로토타입이며 실제 속삭임 TTS(모바일/데스크톱 음성)는 어댑터 몫이다.
+- `--fingerprints` 12키는 기존 이벤트·8밴드 에너지에서 뽑은 **프로토타입 스칼라**다. `bc[1..6]`은 r10 산식 그대로지만 단일 경계 프레임 값(발화 평균 토큰 아님),
+  `vtl_est`·`speaker_hint`·`noise_mask`는 보정·검증 전 프록시이며 화자 식별·의학적 추정·인식률 주장이 아니다.
+- ABI를 2로 올렸다(`WkCapiEvent` 끝에 `bc[6]`, `vtl_est` 추가). `results/bench_all.json`의 `abi_version: 1`은 그 저장 기록 당시 값이다.
