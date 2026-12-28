@@ -89,12 +89,20 @@ void append_json_string(std::string& out, const char* s) {
     out += '"';
 }
 
-void append_track_id(std::string& out, int64_t id) {
+void append_track_id(std::string& out, int64_t id, bool self_track = false) {
     // Provider-owned transient track id: candidate index from the runner.
     char buf[48];
-    std::snprintf(buf, sizeof(buf), "wk:syl:%lld", (long long)id);
+    std::snprintf(buf, sizeof(buf), self_track ? "wk:self:%lld" : "wk:syl:%lld", (long long)id);
     append_json_string(out, buf);
 }
+
+struct SelfOut {
+    bool suppressed = false;
+    double lag_ms = 0.0;
+    double sim = 0.0;
+    bool has_ref = false;
+    int64_t ref = -1;
+};
 
 }  // namespace
 
@@ -114,6 +122,9 @@ struct WkPipe {
 
     Retired ring[kRingSize]{};
     int ring_next = 0;
+
+    // ---- opt-in self-voice extension (default OFF) ----
+    bool self_voice = false;
 
     // ---- opt-in fingerprint extension (default OFF) ----
     bool fingerprints = false;
@@ -166,20 +177,21 @@ void append_fingerprints(std::string& line, const FpOut& fp) {
 }
 
 void emit_row(WkPipe* p, int64_t ts_ms, const char* kind, bool has_track, int64_t track_id,
-              bool echo_suppressed, double tempo_delta, const char* status, const FpOut* fp) {
+              bool echo_suppressed, double tempo_delta, const char* status, const FpOut* fp,
+              const char* source = WK_PIPE_SOURCE_ID, const SelfOut* self = nullptr) {
     std::string line;
-    line.reserve(fp ? 360 : 160);
+    line.reserve(fp ? 480 : 260);
     line += "{\"seq\":";
     append_u64(line, p->seq);
     line += ",\"ts_ms\":";
     append_i64(line, ts_ms);
     line += ",\"source\":";
-    append_json_string(line, WK_PIPE_SOURCE_ID);
+    append_json_string(line, source);
     line += ",\"kind\":";
     append_json_string(line, kind);
     line += ",\"track_id\":";
     if (has_track) {
-        append_track_id(line, track_id);
+        append_track_id(line, track_id, std::strcmp(kind, "self_voice") == 0);
     } else {
         line += "null";
     }
@@ -189,6 +201,21 @@ void emit_row(WkPipe* p, int64_t ts_ms, const char* kind, bool has_track, int64_
     append_fixed(line, tempo_delta, 3);
     line += ",\"status\":";
     append_json_string(line, status);
+    if (p->self_voice) {
+        const SelfOut so = self ? *self : SelfOut{};
+        line += ",\"self_suppressed\":";
+        line += so.suppressed ? "true" : "false";
+        line += ",\"self_lag_ms\":";
+        append_fixed(line, so.lag_ms, 1);
+        line += ",\"self_sim\":";
+        append_fixed(line, so.sim, 3);
+        line += ",\"self_ref\":";
+        if (so.has_ref) {
+            append_i64(line, so.ref);
+        } else {
+            line += "null";
+        }
+    }
     if (fp) append_fingerprints(line, *fp);
     line += "}\n";
 
@@ -287,6 +314,7 @@ void wk_pipe_config_default(WkPipeConfig* cfg) {
     cfg->emit_echo = 1;
     cfg->emit_tempo = 1;
     cfg->emit_ended = 1;
+    cfg->emit_self_voice = 1;
 }
 
 WkPipe* wk_pipe_create(const WkPipeConfig* cfg, WkPipeSink sink, void* user) {
@@ -315,6 +343,13 @@ void wk_pipe_set_fingerprints(WkPipe* p, int enabled) {
 }
 
 int wk_pipe_fingerprints_enabled(const WkPipe* p) { return p && p->fingerprints ? 1 : 0; }
+
+void wk_pipe_set_self_voice(WkPipe* p, int enabled) {
+    if (!p) return;
+    p->self_voice = enabled != 0;
+}
+
+int wk_pipe_self_voice_enabled(const WkPipe* p) { return p && p->self_voice ? 1 : 0; }
 
 void wk_pipe_reset(WkPipe* p) {
     if (!p) return;
@@ -426,6 +461,24 @@ int wk_pipe_push_event(WkPipe* p, const WkCapiEvent* ev) {
                      p->fingerprints ? &fp : nullptr);
             return 1;
         }
+        case WK_CAPI_EV_SELF_VOICE: {
+            if (!p->cfg.emit_self_voice) { ++p->filtered; return 0; }
+            FpOut fp;
+            if (p->fingerprints) {
+                fp = fp_carried(p);
+                fp.noise_mask = 4;
+                fp.has_echo_parent = false;
+            }
+            SelfOut so;
+            so.suppressed = true;
+            so.lag_ms = ev->delay_ms;
+            so.sim = ev->sim;
+            so.has_ref = true;
+            so.ref = ev->id;
+            emit_row(p, ts_ms, "self_voice", true, ev->id, false, 0.0, "ignored",
+                     p->fingerprints ? &fp : nullptr, WK_PIPE_SELF_SOURCE_ID, &so);
+            return 1;
+        }
         default:
             ++p->filtered;
             return 0;
@@ -435,11 +488,13 @@ int wk_pipe_push_event(WkPipe* p, const WkCapiEvent* ev) {
 int wk_pipe_finish(WkPipe* p) {
     if (!p || p->finished) return 0;
     p->finished = true;
-    if (!p->cfg.emit_ended || !p->has_syllable) return 0;
+    if (!p->cfg.emit_ended) return 0;
+    if (!p->has_syllable && !p->self_voice) return 0;
     FpOut fp;
     if (p->fingerprints) fp = fp_carried(p);
-    emit_row(p, p->last_ts_ms, "syllable", p->last_track_id >= 0, p->last_track_id, false, 0.0, "ended",
-             p->fingerprints ? &fp : nullptr);
+    const bool has_track = p->has_syllable && p->last_track_id >= 0;
+    emit_row(p, p->last_ts_ms, "syllable", has_track, p->last_track_id, false, 0.0, "ended",
+             p->fingerprints ? &fp : nullptr, WK_PIPE_SOURCE_ID, nullptr);
     return 1;
 }
 

@@ -22,12 +22,15 @@ Python 기준본(`syllable-lattice-echo/lattice_lib.py` + `ThetaPLLBezierLong` r
 | `tools/compare_parity.py` | Python 기준본 `py_ref.json` 대비 27필드×36런=972 체크 비교기 | 159 |
 | `tools/time_py.py` · `tools/time_js.js` | 같은 6×6 입력으로 Python/JS 기준본 처리 시간 계측 | 71 / 58 |
 | `tests/test_theta_rebase.cpp` | 127칸 deque rebase 발동·overflow 0 단위 테스트 (상승 램프 5000프레임 → rebase 9757회, overflow 0 PASS) | 21 |
-| `wk_shorthand_pipe.h/.cpp` | 옵트인 NDJSON 파이프(기본 8키) + `--fingerprints` 지문 확장 12키 | 118 / 451 |
-| `tools/wkhush_cli.cpp` | **`wkhush` CLI** (`--shorthand --jsonl --fingerprints --speak`, stdin/WAV/RAW/synth, SIGINT, fail-closed) | 652 |
+| `wk_shorthand_pipe.h/.cpp` | 옵트인 NDJSON 파이프(기본 8키) + `--fingerprints` 지문 확장 12키 + `--self-echo` 자가음성 확장 4키 | 137 / 506 |
+| `self_voice.hpp` | **Self-Echo Suppressor** — `--speak` 자기 목소리 참조 마커 링버퍼(메모리 전용)·20~400 ms 지연 정규화 상관·파형 대조 게이트 | 640 |
+| `self_voice_scenarios.hpp` | 무음 합성 루프백 시나리오 6종 (`self_loop_060/140/250`, `self_mix_alternate`, `self_mix_overlap`, `self_user_only`) + 기준 라벨 | 297 |
+| `tools/wkhush_cli.cpp` | **`wkhush` CLI** (`--shorthand --jsonl --fingerprints --speak --self-echo`, stdin/WAV/RAW/synth, SIGINT, fail-closed) | 862 |
 | `tests/test_wkhush_contract.cpp` | C++ 파이프/지문 계약 테스트 (합성 내장, 인자 불필요) | 295 |
-| `tests/test_wkhush_cli.py` | CLI 계약 테스트 (무인자 안전: 바이너리 없으면 skip → exit 0) | 351 |
-| `PLATFORMS.md` | 5개 플랫폼 빌드/문서 매트릭스 | 136 |
-| `build.sh` · `CMakeLists.txt` | 빌드 스크립트 (`wkhush`, `wk_wkhush_contract_test` 타깃 포함) | — |
+| `tests/test_self_voice_contract.cpp` | C++ Self-Echo Suppressor 계약 테스트 (케이스 ①②③, 무음 합성 루프백, 인자 불필요) | 455 |
+| `tests/test_wkhush_cli.py` | CLI 계약 테스트 (무인자 안전: 바이너리 없으면 skip → exit 0) | 461 |
+| `PLATFORMS.md` | 5개 플랫폼 빌드/문서 매트릭스 | 149 |
+| `build.sh` · `CMakeLists.txt` | 빌드 스크립트 (`wkhush`, `wk_wkhush_contract_test`, `wk_self_voice_contract_test` 타깃 포함) | — |
 
 ## 빌드
 
@@ -214,14 +217,14 @@ java -Dwk.pipe.fixtures=tests/fixtures -cp out:junit.jar:hamcrest.jar:kotlin-std
 
 ## `wkhush` CLI — 멀티플랫폼 프로토타입 (2026-12-29)
 
-확정 인터페이스는 **ASCII 영문 플래그 전용**이다: **`wkhush --shorthand --jsonl --fingerprints --speak`**.
+확정 인터페이스는 **ASCII 영문 플래그 전용**이다: **`wkhush --shorthand --jsonl --fingerprints --speak --self-echo`**.
 기존 C ABI(`wk_shorthand_capi`)와 파이프(`wk_shorthand_pipe`)를 그대로 감싸는 얇은 실행 파일이며,
 기존 이벤트 수치(패리티 972/972)는 변경하지 않았다.
 
 ### 사용법
 
 ```sh
-wkhush --shorthand [--jsonl] [--fingerprints] [--speak]
+wkhush --shorthand [--jsonl] [--fingerprints] [--speak] [--self-echo]
        [--wav FILE | --raw FILE | --synth NAME | --stdin]
        [--config NAME] [--chunk SAMPLES] [--fast]
 wkhush --version
@@ -234,17 +237,18 @@ wkhush --help
 | `--jsonl` | `stdout`에 1줄 NDJSON 스트리밍 (기본 파이프 schema v1 8키, <= 158 B) — 파이프 안전, 배너/색상 0 |
 | `--fingerprints` | 옵트인 지문 확장 12키 추가 (**`--jsonl` 필수**; 없으면 fail-closed exit 2) |
 | `--speak` | **명시할 때만** 속삭임 TTS/훅 (`WKHUSH_SPEAK` stderr 줄; 기본 OFF). stdout은 그대로라 파이프 안전 |
+| `--self-echo` | **명시할 때만** `--speak` 자기 목소리가 마이크로 돌아온 것을 인지해 `[wkhush 목소리]` 태그(`self_voice`)로 출력하고 사용자 음절 전사에서 제거 (**`--speak` 필수**; 기본 OFF) |
 | `--wav FILE` | 16 kHz PCM16 WAV (모노, 스테레오는 다운믹스). 44.1 kHz·24 bit·비RIFF는 exit 2 |
 | `--raw FILE` | raw `s16le` 16 kHz 모노 PCM |
-| `--synth NAME` | `train_clean` \| `train_tau140` \| `vowel_a170` \| `loop`(Ctrl+C까지 반복) |
+| `--synth NAME` | `train_clean` \| `train_tau140` \| `vowel_a170` \| `loop`(Ctrl+C까지 반복) \| `self_loop_060` \| `self_loop_140` \| `self_loop_250` \| `self_mix_alternate` \| `self_mix_overlap` \| `self_user_only` (무음 합성 루프백 시나리오) |
 | `--stdin` | stdin raw `s16le` 16 kHz 모노 (파이프로 넣으면 입력 미지정 시 자동) |
 | `--config NAME` | `lattice5_echo_on`(기본) \| `lattice5_echo_off` \| `lattice3_echo_off` \| `lattice2_echo_off` \| `baseline_echo_on` \| `baseline_echo_off` |
 | `--chunk N` | 한 번에 넣는 샘플 수 (기본 1600 = 100 ms) |
 | `--fast` | 파일/합성 입력의 실시간 페이싱 끄기 (테스트·벤치용) |
 
 - **종료 코드**: 정상 EOF 또는 `Ctrl+C` → **0** (마지막 승인 트랙에 `status:"ended"` 행 1개) / 사용·입력 오류 → **2** (stdout에 아무것도 쓰지 않음, fail-closed) / 런타임 실패 → 1.
-- **파싱 오류 fail-closed 예**: 알 수 없는 플래그, `--shorthand` 없음, `--fingerprints` without `--jsonl`, 값 없는 `--wav`, 없는 파일, 모르는 `--config`/`--synth`, 입력 소스 2개 — 모두 exit 2 + stderr 한 줄, stdout 0 B.
-- 요약 한 줄은 stderr로만 나간다 (`wkhush: source=… rows=… (syl=… rej=… echo=… tempo=… ended=…) audio=…s stop=eof|signal`).
+- **파싱 오류 fail-closed 예**: 알 수 없는 플래그, `--shorthand` 없음, `--fingerprints` without `--jsonl`, `--self-echo` without `--speak`, 값 없는 `--wav`, 없는 파일, 모르는 `--config`/`--synth`, 입력 소스 2개 — 모두 exit 2 + stderr 한 줄, stdout 0 B.
+- 요약 한 줄은 stderr로만 나간다 (`wkhush: source=… rows=… (syl=… rej=… echo=… tempo=… ended=…) audio=…s stop=eof|signal`). `--self-echo` 면 둘째 줄 `wkhush-self: refs_added=… refs_in_ring=… self_tags=… self_drop=… self_keep=… span_masked=… feature_cand=… wave_rej=…` 가 추가된다.
 
 ### 예시
 
@@ -286,23 +290,76 @@ arecord -f S16_LE -r 16000 -c 1 -t raw | wkhush --shorthand --jsonl --stdin
 - `--speak` 를 **명시할 때만** 승인 음절마다 stderr에 `WKHUSH_SPEAK syl id=0 t=0.360 votes=0` 한 줄을 쓰고, stderr가 터미널이면 짧은 BEL(`\a`)을 울린다. stdout은 `--speak` 유무와 **바이트 단위로 동일**하다(파이프 안전).
 - 실제 속삭임 TTS는 플랫폼 어댑터 자리다 (Android `SpeakTool` 프로토, Windows SAPI/Beep, macOS `say`). 이번 프로토타입은 훅 줄까지만 구현·검증했다.
 
+### `--self-echo` — 자기 목소리 인지·태그(`[wkhush 목소리]`)·제거 (기본 OFF)
+
+주인님 아이디어("스픽으로 말하고 인지해서 제거해봐 ㅋ wkhush 목소리라고 태그출력하고")의 프로토타입이다.
+`--speak` 가 (가상의 TTS 어댑터를 통해) 내보낸 **wkhush 자기 목소리**가 방 에코(20~400 ms 지연·감쇠·간단 반사)로 마이크에 되돌아오면,
+그것을 인지해 **`[wkhush 목소리]`**(JSONL `kind:"self_voice"`, `source:"wkhush_voice"`, `self_suppressed:true`)로 태그만 남기고
+사용자 음절 전사(`kind:"syllable", status:"active"`)에서는 **제거**한다. 재발명 없이 기존 C ABI·파이프·`wk_tables()` 8밴드를 재사용한다.
+
+**동작 (메모리 전용 — 파일·경로·PII·원음 저장 0)**
+1. **참조 마커 링버퍼** (`self_voice.hpp`, 슬롯 64개 고정 링): `--speak` 훅이 발화할 때 그 목소리 토큰의 PCM 참조 창(최대 640 ms)과 10 ms마다의 8밴드 특징·에너지를
+   **메모리 링**에 기록한다. 디스크에 쓰지 않는다. 실제 TTS 어댑터는 방금 합성한 PCM 창을 같은 `add_reference()` 로 넘기면 된다.
+2. **지연 정규화 상관**: 입력 10 ms 특징 이력을 참조마다 지연 20~400 ms(10 ms 격자, ±1 프레임 셔플)로 스캔해
+   (a) 로그 RMS 엔벨로프 상관 ≥ 0.55, (b) 8밴드 스펙트럼 코사인 ≥ 0.80, (c) 감쇠 게인 0.04~1.50 을 통과한 후보를 찾고,
+   (d) 표본 정확 파형 상호상관(±10 ms 세밀 탐색)으로 최적 지연을 확정한다 — 파형 상관 ≥ 0.70, 미설명 에너지 `1-wcorr²` ≤ 0.50.
+3. **대조 검증(false suppress 방지)**: 사용자 음절 이벤트가 검출 구간 안에 있어도, 그 이벤트 주변 160 ms 창(참조는 구간 밖에서 0)의
+   국소 파형 상관이 0.65 미만이거나 미설명 에너지가 0.55 초과하면 **사용자 발화로 보고 그대로 유지**한다. 겹친 다른 목소리는 절대 오제거하지 않는다.
+4. **태그 출력**: 검출마다 1회 `self_voice` 행(또는 텍스트 모드 `[mm:ss.mmm] [wkhush 목소리] ref=… lag=…ms sim=… wcorr=…`).
+   사용자 음절로 분류된 행은 `self_voice` 태그로 대체되어 `kind:"syllable", status:"active"` 로 나가지 않는다. 검출 구간 안의 기존 에코·기각·템포 행도 태그로 흡수한다.
+
+**JSONL 자가음성 확장 (기본 8키 + 4키, `--self-echo` 일 때만)**
+
+```json
+{"seq":0,"ts_ms":440,"source":"wkhush_voice","kind":"self_voice","track_id":"wk:self:1000","echo_suppressed":false,"tempo_delta":0.000,"status":"ignored","self_suppressed":true,"self_lag_ms":140.0,"self_sim":1.000,"self_ref":1000}
+```
+
+| 키 | 정의 |
+|---|---|
+| `self_suppressed` | `true` 는 `kind:"self_voice"` 행뿐(사용자 전사에서 제거됨). 다른 행은 `false` |
+| `self_lag_ms` | 검출한 루프백 지연(ms). 다른 행은 0.0 |
+| `self_sim` | 특징 정합 점수 0..1 (0.45·엔벨로프 상관 + 0.55·스펙트럼 코사인). 다른 행은 0.000 |
+| `self_ref` | `self_voice` 행이 가리키는 참조(발화) id 정수, 아니면 `null` |
+
+- 텍스트 모드 태그는 `[wkhush 목소리]` (UTF-8). JSONL은 ASCII만 유지한다.
+- 신규 C ABI 이벤트 `WK_CAPI_EV_SELF_VOICE = 5`(기존 echo 필드 재사용: `parent_t`=발화 시각, `delay_ms`=지연, `sim`=점수, `wcorr`, `gain`, `id`=참조 id)와
+  `wk_pipe_set_self_voice(pipe, 1)` / `wk_runner_set_pipe_self_voice(h, 1)` 로 호스트에서도 켤 수 있다 (기본 OFF → 기존 8키 그대로).
+- 실시간 스트림에서는 검출이 끝날 때까지(최대 1.10 s) 코어 이벤트를 버퍼링한 뒤 분류해 순서대로 출력한다. `--fast` 합성 검증에는 벽시계 지연 없음.
+
+**무음 합성 루프백 검증 (폰 스피커·마이크 호출 0 — 전부 메모리 합성)**
+
+`self_voice_scenarios.hpp` 가 wkhush 목소리 토큰(결정적 합성)·사용자 목소리 토큰(다른 포먼트·높은 피치)을 만들어 지연·감쇠·반사 루프백을 메모리에서 합성한다.
+
+| 케이스 | 시나리오 | 결과 (실측) |
+|---|---|---|
+| ① 깨끗한 자기 목소리 루프백 | `self_loop_060` (τ=60 ms, 6 ms 반사) | 12/12 태그 · 자기 제거율 **100%** · 검출 지연 **60.0 ms** (오차 0.0 ms) · 사용자 활성 음절 0 |
+| ① | `self_loop_140` (τ=140 ms, 8 ms 반사) | 12/12 태그 · **100%** · **140.0 ms** (0.0 ms) · 사용자 활성 0 |
+| ① | `self_loop_250` (τ=250 ms, 10 ms 반사) | 12/12 태그 · **100%** · **250.0 ms** (0.0 ms) · 사용자 활성 0 |
+| ② 자기+사용자 교대 | `self_mix_alternate` (τ=140 ms) | 10/10 자기 태그·제거 · 사용자 10/10 유지 · **오제거 0/10 (0.0%)** |
+| ② 자기+사용자 겹침 | `self_mix_overlap` (τ=140 ms, 사용자 음절이 자기 꼬리에 겹침) | 10/10 자기 태그 · 자기 경계 5/5 제거 · 사용자 경계 5/5 유지 · **오제거 0/5 (0.0%)** · 지연 정확 8/10, 최대 오차 19.9 ms |
+| ③ 순수 사용자 발화 (자기 0, 참조 6개 존재) | `self_user_only` | 자기 태그 **0** · 사용자 12/12 활성 · **오제거 0/12 (0.0%)** · 특징 후보 45개 전부 파형 대조에서 기각 |
+| ③' 마른 사용자 발화 + `--speak` | `train_clean` (참조 24개 생성, 루프백 0) | 자기 태그 **0** · 사용자 24/24 유지 · 특징 후보 141개 전부 파형 대조에서 기각 |
+
 ### 빌드 · 테스트 (Linux x86_64 실측)
 
 ```sh
-CXX="zig c++" ./build.sh              # -> ./wkhush, ./wk_wkhush_contract_test
+CXX="zig c++" ./build.sh              # -> ./wkhush, ./wk_wkhush_contract_test, ./wk_self_voice_contract_test
 ./wk_wkhush_contract_test              # C++ 파이프/지문 계약 테스트
+./wk_self_voice_contract_test          # C++ 자기 목소리 계약 테스트 (케이스 ①②③)
 python3 tests/test_wkhush_cli.py       # CLI 계약 테스트 (무인자 안전: 바이너리 없으면 skip exit 0)
 ```
 
 | 검사 | 결과 |
 |---|---|
 | `wk_wkhush_contract_test` | **221 checks, 0 failed → PASS** (기본 OFF 8키·<=158 B, 지문 20키, 기본 8키 값 동일, `echo_parent` 11/11, 새 러너 재현성) |
-| `tests/test_wkhush_cli.py` | **108 checks, 0 failed → PASS** (`--shorthand/--jsonl/--fingerprints/--speak` 기본 OFF, 텍스트 1줄, SIGINT exit 0 + ended 행, 파싱 오류 11종 fail-closed, WAV 모노·스테레오·44.1 kHz·24 bit, stdin, bare `\n` NDJSON) |
-| 기존 회귀 | `wk_pipe_contract_test --dir` **105/0 PASS** · `wk_jni_contract_test` **14/0 PASS** · `wk_reset_carry_test` PASS · `wk_shorthand_bench capi` PASS (ABI v2) · `check_pipe_fixtures.py` 82행 errors 0 · Python 패리티 **972/972 불일치 0** |
+| `wk_self_voice_contract_test` | **37 checks, 0 failed → PASS** (케이스 ①τ 3종·②교대/겹침·③순수 사용자, 셀프 파이프 스키마 8+4키·기본 OFF 8키 회귀) |
+| `tests/test_wkhush_cli.py` | **163 checks, 0 failed → PASS** (기존 108 + `--self-echo` 55: 케이스 ①②③, `[wkhush 목소리]` 텍스트 태그, `--self-echo` without `--speak` exit 2, `--fingerprints` 결합 24키) |
+| 기존 회귀 | `wk_pipe_contract_test` PASS · `wk_jni_contract_test` PASS · `wk_reset_carry_test` PASS · `check_pipe_fixtures.py` 82행 errors 0 · 패리티 972/972 불일치 0 (코어 기본 경로 무변경) |
 | CLI 처리 시간 (`--fast`, 프로세스 기동 포함) | `train_clean` 8.66 s 오디오 → 최소 **35.6 ms** (RTF 0.0041, 약 243× 실시간); 지문 ON도 35.6 ms로 동일 |
 | 무페이싱 루프 10초 (`--synth loop --fast`, SIGINT 종료) | 33,307.30 s 오디오 → **3,331× 실시간**, 134,096행, 크래시 0, `ended=1` |
-| Windows x64 CI (`script_selftest`, mingw g++ 15.2.0) | `build.sh`로 전 타깃 + `wkhush.exe` 빌드 OK, `wk_wkhush_contract_test` **221/0 PASS**, `tests/test_wkhush_cli.py` **102/0 PASS** (posix 전용 SIGINT 검사 6개만 skip). Windows stdin PCM은 `_setmode(_O_BINARY)`로 텍스트 모드 손상 방지 |
+| Windows x64 CI (`script_selftest`, mingw g++ 15.2.0) | #1505 시점: `build.sh`로 전 타깃 + `wkhush.exe` 빌드 OK, 221/0·102/0 PASS (SIGINT 6개만 skip). 이 스택 PR의 Windows CI는 별도 확인 필요 |
 
+결과 JSON: `results/wkhush_self_voice_contract.json` (이 스택 PR), `results/wkhush_cli_contract.json` (#1505 기록).
 5개 플랫폼 빌드/문서 매트릭스는 [`PLATFORMS.md`](PLATFORMS.md) 참조
 (Linux x86_64 호스트 실측 · Windows x64 CI 빌드/계약 테스트 · Android arm64-v8a NDK 가이드 · macOS 가이드 · Web/미니앱).
 
@@ -323,6 +380,9 @@ python3 tests/test_wkhush_cli.py       # CLI 계약 테스트 (무인자 안전:
   Android NDK arm64-v8a · macOS 실빌드와 C# 브리지 컴파일(.NET 없음)은 하지 않았고, 같은 소스·같은 CMake 타깃을 쓰는
   가이드만 두었다(PLATFORMS.md).
 - `--speak` 는 **stderr 훅 줄(+TTY BEL)** 까지의 프로토타입이며 실제 속삭임 TTS(모바일/데스크톱 음성)는 어댑터 몫이다.
+- `--self-echo` 는 **무음 합성 루프백**으로만 검증했다(폰 스피커·마이크 실재생 0). wkhush 자기 목소리는 합성 토큰(결정적 wkhush 음성 대역)이고, 실제 TTS 목소리·실기기 스피커-마이크
+  루프백 지연 분포·실방 잔향에서는 보정이 필요하다. 참조 마커는 메모리 링(64슬롯)에만 있어 장시간 스트림에서는 오래된 참조가 덮어써진다(지연 검출 창 20~400 ms 밖이면 불필요).
+  겹침 시 사용자 보호는 국소 파형 대조 기반의 보수적 휴리스틱이며, 겹침이 심하면 자기 목소리 일부를 놓칠 수 있다(오제거보다 미검출을 택함).
 - `--fingerprints` 12키는 기존 이벤트·8밴드 에너지에서 뽑은 **프로토타입 스칼라**다. `bc[1..6]`은 r10 산식 그대로지만 단일 경계 프레임 값(발화 평균 토큰 아님),
   `vtl_est`·`speaker_hint`·`noise_mask`는 보정·검증 전 프록시이며 화자 식별·의학적 추정·인식률 주장이 아니다.
 - ABI를 2로 올렸다(`WkCapiEvent` 끝에 `bc[6]`, `vtl_est` 추가). `results/bench_all.json`의 `abi_version: 1`은 그 저장 기록 당시 값이다.

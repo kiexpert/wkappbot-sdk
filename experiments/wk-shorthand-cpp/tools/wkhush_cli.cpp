@@ -36,6 +36,8 @@
 #define WKHUSH_ISATTY(fd) isatty(fd)
 #endif
 
+#include "self_voice.hpp"
+#include "self_voice_scenarios.hpp"
 #include "synth.hpp"
 #include "wk_shorthand_capi.h"
 #include "wk_shorthand_pipe.h"
@@ -60,7 +62,7 @@ void install_signal_handlers() {
 #endif
 }
 
-constexpr const char* kWkhushVersion = "0.1.0";
+constexpr const char* kWkhushVersion = "0.2.0";
 
 struct Config {
     const char* name;
@@ -84,7 +86,7 @@ const Config* find_config(const char* name) {
     return nullptr;
 }
 
-enum class SynthKind { TrainClean, TrainTau140, VowelA170, Loop };
+enum class SynthKind { TrainClean, TrainTau140, VowelA170, Loop, Scenario };
 
 bool find_synth(const std::string& name, SynthKind* out) {
     if (name == "train_clean") {
@@ -103,10 +105,14 @@ bool find_synth(const std::string& name, SynthKind* out) {
         *out = SynthKind::Loop;
         return true;
     }
+    if (wk::sv::scenario::exists(name)) {
+        *out = SynthKind::Scenario;
+        return true;
+    }
     return false;
 }
 
-std::vector<int16_t> build_synth(SynthKind kind) {
+std::vector<int16_t> build_synth(SynthKind kind, const std::string& name) {
     switch (kind) {
         case SynthKind::TrainClean:
             return wk::synth::make_syllable_train(24, 0.34, 1, {}, 0.22).pcm;
@@ -116,6 +122,8 @@ std::vector<int16_t> build_synth(SynthKind kind) {
             return wk::synth::synth_vowel(3.2, 170.0, 'a', 103, 5.0, 0.3);
         case SynthKind::Loop:
             return wk::synth::make_syllable_train(5, 0.34, 5, {{140.0, 0.55}}, 0.24).pcm;
+        case SynthKind::Scenario:
+            return wk::sv::scenario::build(name).input;
     }
     return {};
 }
@@ -126,7 +134,7 @@ void print_usage(FILE* f) {
         "wkhush %s - whisper-ready shorthand stream CLI (WK Shorthand C++20 core)\n"
         "\n"
         "usage:\n"
-        "  wkhush --shorthand [--jsonl] [--fingerprints] [--speak]\n"
+        "  wkhush --shorthand [--jsonl] [--fingerprints] [--speak] [--self-echo]\n"
         "         [--wav FILE | --raw FILE | --synth NAME | --stdin]\n"
         "         [--config NAME] [--chunk SAMPLES] [--fast]\n"
         "  wkhush --version\n"
@@ -137,9 +145,14 @@ void print_usage(FILE* f) {
         "  --jsonl         NDJSON rows on stdout (8 scalar keys, pipe-safe)\n"
         "  --fingerprints  opt-in scalar fingerprint keys (requires --jsonl)\n"
         "  --speak         opt-in speak hook on stderr; default OFF\n"
+        "  --self-echo     detect the spoken self voice returning to the mic and tag it\n"
+        "                  [wkhush 목소리] (kind self_voice, removed from user syllables);\n"
+        "                  requires --speak, default OFF\n"
         "  --wav FILE      16 kHz PCM16 WAV (mono, or stereo down-mixed)\n"
         "  --raw FILE      raw s16le 16 kHz mono PCM\n"
-        "  --synth NAME    train_clean | train_tau140 | vowel_a170 | loop\n"
+        "  --synth NAME    train_clean | train_tau140 | vowel_a170 | loop |\n"
+        "                  self_loop_060 | self_loop_140 | self_loop_250 | self_mix_alternate |\n"
+        "                  self_mix_overlap | self_user_only (silent synthetic loopback)\n"
         "  --stdin         raw s16le 16 kHz mono PCM from stdin (default when piped)\n"
         "  --config NAME   lattice5_echo_on (default) | lattice5_echo_off | lattice3_echo_off |\n"
         "                  lattice2_echo_off | baseline_echo_on | baseline_echo_off\n"
@@ -153,6 +166,7 @@ struct Options {
     bool jsonl = false;
     bool fingerprints = false;
     bool speak = false;
+    bool self_echo = false;
     bool fast = false;
     bool help = false;
     bool version = false;
@@ -205,6 +219,8 @@ int parse_args(int argc, char** argv, Options* o) {
             o->fingerprints = true;
         } else if (a == "--speak") {
             o->speak = true;
+        } else if (a == "--self-echo") {
+            o->self_echo = true;
         } else if (a == "--fast") {
             o->fast = true;
         } else if (a == "--stdin") {
@@ -247,6 +263,10 @@ int parse_args(int argc, char** argv, Options* o) {
     }
     if (o->fingerprints && !o->jsonl) {
         std::fprintf(stderr, "wkhush: --fingerprints requires --jsonl\n");
+        return 2;
+    }
+    if (o->self_echo && !o->speak) {
+        std::fprintf(stderr, "wkhush: --self-echo requires --speak\n");
         return 2;
     }
     if (!find_config(o->config_name.c_str())) {
@@ -384,7 +404,27 @@ struct CliCtx {
     double last_time_s = 0.0;
 };
 
-void speak_hook(const WkCapiEvent* ev, CliCtx* ctx) {
+// Self-Echo Suppressor pipeline state (opt-in --self-echo):
+// core events are held for kSelfHoldS so the self-voice detection can finish
+// before they are classified and emitted.
+constexpr double kSelfHoldS = 1.10;
+
+struct SelfEchoCtx {
+    bool enabled = false;
+    bool scenario_refs = false;  // scenario preloaded its own reference markers
+    CliCtx* cli = nullptr;
+    WkPipe* pipe = nullptr;
+    wk::sv::SelfVoiceSuppressor sv;
+    std::vector<WkCapiEvent> pending;
+    size_t det_tags = 0;
+    int self_tags = 0;
+    int self_drops = 0;
+    int self_keeps = 0;
+    int span_masked = 0;
+    int events_out = 0;
+};
+
+void speak_hook(const WkCapiEvent* ev, CliCtx* ctx, SelfEchoCtx* sc) {
     if (!ev || ev->kind != WK_CAPI_EV_SYLLABLE) return;
     std::fprintf(stderr, "WKHUSH_SPEAK syl id=%lld t=%.3f votes=%d\n", (long long)ev->id, ev->time_s,
                  (int)ev->votes);
@@ -393,38 +433,142 @@ void speak_hook(const WkCapiEvent* ev, CliCtx* ctx) {
         std::fputc('\a', stderr);  // soft cue only when stderr is a terminal
     }
     std::fflush(stderr);
+    if (sc && sc->enabled && !sc->scenario_refs) {
+        // The speak adapter starts playing the wkhush voice now.  Keep its
+        // memory-only reference window in the ring buffer for loopback matching
+        // (never written to a file; no path / PII).
+        const std::vector<int16_t> tok = wk::sv::scenario::make_self_token(ev->id);
+        sc->sv.add_reference(ev->id, sc->sv.stream_time_s(), tok.data(), tok.size());
+    }
+}
+
+void note_event(const WkCapiEvent* ev, CliCtx* ctx) {
+    ++ctx->events;
+    if (ev->time_s > ctx->last_time_s) ctx->last_time_s = ev->time_s;
+    if (ev->kind == WK_CAPI_EV_SYLLABLE) ctx->has_syllable = true;
+}
+
+void print_text_event(const WkCapiEvent* ev, CliCtx* ctx) {
+    char tbuf[32];
+    print_time(tbuf, sizeof(tbuf), ev->time_s);
+    switch (ev->kind) {
+        case WK_CAPI_EV_SYLLABLE:
+            std::fprintf(ctx->out, "[%s] syl #%lld votes=%d beat=%.3fs%s\n", tbuf, (long long)ev->id,
+                         (int)ev->votes, ev->period_s, ev->bootstrap ? " boot" : "");
+            break;
+        case WK_CAPI_EV_REJECTED:
+            std::fprintf(ctx->out, "[%s] rej #%lld votes=%d\n", tbuf, (long long)ev->id, (int)ev->votes);
+            break;
+        case WK_CAPI_EV_ECHO_SUPPRESSED:
+            std::fprintf(ctx->out, "[%s] echo parent=%.3fs +%.0fms sim=%.3f\n", tbuf, ev->parent_t,
+                         ev->delay_ms, ev->sim);
+            break;
+        case WK_CAPI_EV_TEMPO_HINT:
+            std::fprintf(ctx->out, "[%s] tempo %+.3f\n", tbuf, ev->ratio_est - 1.0);
+            break;
+        default:
+            break;
+    }
 }
 
 void cli_event(const WkCapiEvent* ev, void* user) {
     if (!ev || !user) return;
     CliCtx* ctx = static_cast<CliCtx*>(user);
-    ++ctx->events;
-    if (ev->time_s > ctx->last_time_s) ctx->last_time_s = ev->time_s;
-    if (ev->kind == WK_CAPI_EV_SYLLABLE) ctx->has_syllable = true;
+    note_event(ev, ctx);
     if (ctx->text) {
-        char tbuf[32];
-        print_time(tbuf, sizeof(tbuf), ev->time_s);
-        switch (ev->kind) {
-            case WK_CAPI_EV_SYLLABLE:
-                std::fprintf(ctx->out, "[%s] syl #%lld votes=%d beat=%.3fs%s\n", tbuf, (long long)ev->id,
-                             (int)ev->votes, ev->period_s, ev->bootstrap ? " boot" : "");
-                break;
-            case WK_CAPI_EV_REJECTED:
-                std::fprintf(ctx->out, "[%s] rej #%lld votes=%d\n", tbuf, (long long)ev->id, (int)ev->votes);
-                break;
-            case WK_CAPI_EV_ECHO_SUPPRESSED:
-                std::fprintf(ctx->out, "[%s] echo parent=%.3fs +%.0fms sim=%.3f\n", tbuf, ev->parent_t,
-                             ev->delay_ms, ev->sim);
-                break;
-            case WK_CAPI_EV_TEMPO_HINT:
-                std::fprintf(ctx->out, "[%s] tempo %+.3f\n", tbuf, ev->ratio_est - 1.0);
-                break;
-            default:
-                break;
-        }
+        print_text_event(ev, ctx);
         std::fflush(ctx->out);
     }
-    if (ctx->speak) speak_hook(ev, ctx);
+    if (ctx->speak) speak_hook(ev, ctx, nullptr);
+}
+
+// ---- self-echo pipeline ----------------------------------------------------
+void self_emit_user_event(SelfEchoCtx* sc, const WkCapiEvent* ev) {
+    ++sc->events_out;
+    if (sc->pipe) wk_pipe_push_event(sc->pipe, ev);
+    CliCtx* cli = sc->cli;
+    if (!cli) return;
+    note_event(ev, cli);
+    if (cli->text) {
+        print_text_event(ev, cli);
+        std::fflush(cli->out);
+    }
+    if (cli->speak) speak_hook(ev, cli, sc);
+}
+
+void self_emit_tag(SelfEchoCtx* sc, const wk::sv::Detection& d) {
+    WkCapiEvent sev{};
+    sev.kind = WK_CAPI_EV_SELF_VOICE;
+    sev.id = d.ref_id;
+    sev.frame = -1;
+    sev.time_s = std::round(d.span_start_s * 1000.0) / 1000.0;
+    sev.parent_t = std::round(d.speak_onset_s * 1000.0) / 1000.0;
+    sev.delay_ms = std::round(d.lag_ms * 10.0) / 10.0;
+    sev.sim = std::round(d.score * 1000.0) / 1000.0;
+    sev.wcorr = std::round(d.wcorr * 1000.0) / 1000.0;
+    sev.gain = std::round(d.gain * 1000.0) / 1000.0;
+    sev.env = std::round(d.env_corr * 1000.0) / 1000.0;
+    ++sc->events_out;
+    if (sc->pipe) wk_pipe_push_event(sc->pipe, &sev);
+    CliCtx* cli = sc->cli;
+    if (cli) {
+        note_event(&sev, cli);
+        if (cli->text) {
+            char tbuf[32];
+            print_time(tbuf, sizeof(tbuf), sev.time_s);
+            std::fprintf(cli->out, "[%s] [wkhush 목소리] ref=%lld lag=%.1fms sim=%.3f wcorr=%.3f\n",
+                         tbuf, (long long)sev.id, sev.delay_ms, sev.sim, sev.wcorr);
+            std::fflush(cli->out);
+        }
+    }
+    ++sc->self_tags;
+}
+
+void self_drain_tags(SelfEchoCtx* sc, double cutoff_s) {
+    const std::vector<wk::sv::Detection>& dets = sc->sv.detections();
+    while (sc->det_tags < dets.size() && dets[sc->det_tags].span_start_s <= cutoff_s + 1e-9) {
+        self_emit_tag(sc, dets[sc->det_tags]);
+        ++sc->det_tags;
+    }
+}
+
+void self_handle_event(SelfEchoCtx* sc, const WkCapiEvent* ev) {
+    if (ev->kind == WK_CAPI_EV_SYLLABLE) {
+        const int span = sc->sv.span_at(ev->time_s);
+        if (span >= 0) {
+            const int d = sc->sv.classify_event(ev->time_s);
+            if (d >= 0) {
+                ++sc->self_drops;  // wkhush voice removed from the user syllables
+                return;
+            }
+            ++sc->self_keeps;  // another voice overlapping the echo: keep it
+        }
+        self_emit_user_event(sc, ev);
+        return;
+    }
+    if (ev->kind == WK_CAPI_EV_ECHO_SUPPRESSED || ev->kind == WK_CAPI_EV_REJECTED ||
+        ev->kind == WK_CAPI_EV_TEMPO_HINT) {
+        if (sc->sv.span_at(ev->time_s) >= 0) {
+            ++sc->span_masked;  // covered by the self_voice tag
+            return;
+        }
+    }
+    self_emit_user_event(sc, ev);
+}
+
+void self_flush(SelfEchoCtx* sc, double cutoff_s, bool all) {
+    while (!sc->pending.empty() && (all || sc->pending.front().time_s <= cutoff_s)) {
+        const WkCapiEvent ev = sc->pending.front();
+        sc->pending.erase(sc->pending.begin());
+        self_drain_tags(sc, ev.time_s);
+        self_handle_event(sc, &ev);
+    }
+    self_drain_tags(sc, all ? 1e30 : cutoff_s);
+}
+
+void self_raw_event(const WkCapiEvent* ev, void* user) {
+    if (!ev || !user) return;
+    static_cast<SelfEchoCtx*>(user)->pending.push_back(*ev);
 }
 
 void jsonl_sink(const char* line, size_t len, void* user) {
@@ -497,18 +641,39 @@ int main(int argc, char** argv) {
     // text mode (so both modes share the same stats/seq path).
     WkPipeConfig pc;
     wk_pipe_config_default(&pc);
-    if (!wk_runner_enable_pipe(h, &pc, opt.jsonl ? &jsonl_sink : &quiet_sink, nullptr)) {
-        std::fprintf(stderr, "wkhush: enable pipe failed\n");
-        wk_runner_destroy(h);
-        return 1;
+    SelfEchoCtx sc;
+    sc.enabled = opt.self_echo;
+    sc.cli = &ctx;
+    WkPipe* manual_pipe = nullptr;
+    if (opt.self_echo) {
+        // Self-echo mode: core events are buffered in the CLI so the suppressor
+        // can classify them before a row is written; the pipe is driven by hand.
+        manual_pipe = wk_pipe_create(&pc, opt.jsonl ? &jsonl_sink : &quiet_sink, nullptr);
+        if (!manual_pipe) {
+            std::fprintf(stderr, "wkhush: pipe create failed\n");
+            wk_runner_destroy(h);
+            return 1;
+        }
+        wk_pipe_set_self_voice(manual_pipe, 1);
+        if (opt.fingerprints) wk_pipe_set_fingerprints(manual_pipe, 1);
+        sc.pipe = manual_pipe;
+        wk_runner_set_callback(h, &self_raw_event, &sc);
+    } else {
+        if (!wk_runner_enable_pipe(h, &pc, opt.jsonl ? &jsonl_sink : &quiet_sink, nullptr)) {
+            std::fprintf(stderr, "wkhush: enable pipe failed\n");
+            wk_runner_destroy(h);
+            return 1;
+        }
+        if (opt.fingerprints) wk_runner_set_pipe_fingerprints(h, 1);
+        if (ctx.text || ctx.speak) wk_runner_set_callback(h, &cli_event, &ctx);
     }
-    if (opt.fingerprints) wk_runner_set_pipe_fingerprints(h, 1);
-    if (ctx.text || ctx.speak) wk_runner_set_callback(h, &cli_event, &ctx);
 
     // ---- source setup -----------------------------------------------------
     std::string source_desc;
     std::vector<int16_t> synth_pcm;
     bool synth_loop = false;
+    bool scenario_mode = false;
+    wk::sv::scenario::Scenario scenario;
     FILE* in = nullptr;
     uint64_t wav_remaining = 0;  // bytes; 0 = read until EOF
     int wav_channels = 1;
@@ -518,7 +683,13 @@ int main(int argc, char** argv) {
         case Options::Source::Synth: {
             SynthKind kind;
             find_synth(opt.synth_name, &kind);
-            synth_pcm = build_synth(kind);
+            if (kind == SynthKind::Scenario) {
+                scenario = wk::sv::scenario::build(opt.synth_name);
+                synth_pcm = scenario.input;
+                scenario_mode = true;
+            } else {
+                synth_pcm = build_synth(kind, opt.synth_name);
+            }
             synth_loop = kind == SynthKind::Loop;
             source_desc = "synth:" + opt.synth_name;
             break;
@@ -566,6 +737,16 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    // Scenario mode: the silent loopback scenario already knows what wkhush
+    // spoke; load those reference markers through the same memory-only ring the
+    // --speak hook uses (no auto reference from accepted user syllables here).
+    if (opt.self_echo && scenario_mode) {
+        for (const auto& sp : scenario.speaks) {
+            sc.sv.add_reference(sp.id, sp.onset_s, sp.pcm.data(), sp.pcm.size());
+        }
+        sc.scenario_refs = true;
+    }
+
     // ---- stream -----------------------------------------------------------
     std::vector<int16_t> buf(chunk);
     std::vector<int16_t> wav_buf(chunk * 2);  // stereo frames = 2 samples per channel
@@ -574,14 +755,22 @@ int main(int argc, char** argv) {
     const bool realtime = !opt.fast && opt.source != Options::Source::Stdin;
     const auto t0 = std::chrono::steady_clock::now();
 
+    auto feed_chunk = [&](const int16_t* pcm, size_t n) {
+        wk_runner_feed(h, pcm, n);
+        fed_samples += n;
+        if (opt.self_echo) {
+            sc.sv.feed(pcm, n);
+            self_flush(&sc, sc.sv.stream_time_s() - kSelfHoldS, false);
+        }
+    };
+
     if (opt.source == Options::Source::Synth) {
         size_t off = 0;
         while (!g_stop && (synth_loop || off < synth_pcm.size())) {
             size_t n = synth_pcm.size() - off;
             if (n > chunk) n = chunk;
-            wk_runner_feed(h, synth_pcm.data() + off, n);
+            feed_chunk(synth_pcm.data() + off, n);
             off += n;
-            fed_samples += n;
             if (synth_loop && off >= synth_pcm.size()) off = 0;
             if (realtime) pace_to_realtime(t0, fed_samples);
         }
@@ -601,8 +790,7 @@ int main(int argc, char** argv) {
                 wav_remaining = wav_remaining > got_bytes ? wav_remaining - got_bytes : 0;
             }
             if (wav_channels == 1) {
-                wk_runner_feed(h, wav_buf.data(), got);
-                fed_samples += got;
+                feed_chunk(wav_buf.data(), got);
             } else {
                 downmix.resize(got);
                 for (size_t i = 0; i < got; ++i) {
@@ -610,8 +798,7 @@ int main(int argc, char** argv) {
                     const int32_t r = wav_buf[2 * i + 1];
                     downmix[i] = (int16_t)((l + r) / 2);
                 }
-                wk_runner_feed(h, downmix.data(), got);
-                fed_samples += got;
+                feed_chunk(downmix.data(), got);
             }
             if (realtime) pace_to_realtime(t0, fed_samples);
         }
@@ -620,8 +807,7 @@ int main(int argc, char** argv) {
         while (!g_stop) {
             const size_t got = std::fread(buf.data(), sizeof(int16_t), chunk, in);
             if (got == 0) break;
-            wk_runner_feed(h, buf.data(), got);
-            fed_samples += got;
+            feed_chunk(buf.data(), got);
             if (realtime) pace_to_realtime(t0, fed_samples);
         }
     }
@@ -629,10 +815,18 @@ int main(int argc, char** argv) {
     const bool stopped_by_signal = g_stop != 0;
 
     wk_runner_flush_partial(h);
-    const int ended = wk_runner_finish_pipe(h);
+    int ended = 0;
+    if (opt.self_echo) {
+        sc.sv.flush_partial();
+        sc.sv.finalize_pending();
+        self_flush(&sc, 0.0, true);
+        ended = wk_pipe_finish(manual_pipe);
+    } else {
+        ended = wk_runner_finish_pipe(h);
+    }
 
     if (ctx.text) {
-        if (ctx.has_syllable) {
+        if (ctx.has_syllable || (opt.self_echo && ctx.events > 0)) {
             char tbuf[32];
             print_time(tbuf, sizeof(tbuf), ctx.last_time_s);
             std::fprintf(stdout, "[%s] end\n", tbuf);
@@ -642,7 +836,7 @@ int main(int argc, char** argv) {
 
     WkRunnerStats st;
     wk_runner_get_stats(h, &st);
-    const WkPipe* pipe = wk_runner_pipe(h);
+    const WkPipe* pipe = opt.self_echo ? manual_pipe : wk_runner_pipe(h);
     const uint64_t rows = wk_pipe_rows_emitted(pipe);
 
     std::fprintf(stderr,
@@ -651,9 +845,18 @@ int main(int argc, char** argv) {
                  source_desc.c_str(), cfg->name, (unsigned long long)rows, (long long)st.accepted,
                  (long long)st.rejected_votes, (long long)st.echo_suppressed, (long long)st.n_tempo_hints,
                  ended, (double)fed_samples / 16000.0, stopped_by_signal ? "signal" : "eof");
+    if (opt.self_echo) {
+        std::fprintf(stderr,
+                     "wkhush-self: refs_added=%lld refs_in_ring=%d self_tags=%d self_drop=%d self_keep=%d "
+                     "span_masked=%d feature_cand=%lld wave_rej=%lld\n",
+                     (long long)sc.sv.refs_added(), sc.sv.refs_in_ring(), sc.self_tags, sc.self_drops,
+                     sc.self_keeps, sc.span_masked, (long long)sc.sv.feature_candidates(),
+                     (long long)sc.sv.wave_rejected());
+    }
     std::fflush(stderr);
 
     if (in && in != stdin) std::fclose(in);
+    if (manual_pipe) wk_pipe_destroy(manual_pipe);
     wk_runner_destroy(h);
     return 0;
 }
