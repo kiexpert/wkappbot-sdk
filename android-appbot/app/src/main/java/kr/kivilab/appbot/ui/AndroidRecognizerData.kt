@@ -12,12 +12,14 @@ import kr.kivilab.appbot.ui.recognizerdata.RecognizerDataStore
 import kr.kivilab.appbot.ui.recognizerdata.RecognizerDataTrustRoot
 import kr.kivilab.appbot.ui.recognizerdata.ReviewDataFallback
 import kr.kivilab.appbot.ui.recognizerdata.expectedDataOrNull
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 
-/** Integration candidate: no network, activation UI, capture control or installed caller.
- * All functions must run on an explicit IO worker and only within existing owner-approved review scope. */
+/** Store and format wiring for signed recognizer data (Rank15 bank/index + closed-schema policy).
+ * No network here: [DictationEngineOta] owns the signed channel and swap/rollback state machine;
+ * no capture control or automatic acceptance. All functions run on an explicit IO worker. */
 internal object AndroidRecognizerData {
     private const val SCHEMA = 1
     private const val ENGINE_API = 1
@@ -28,17 +30,30 @@ internal object AndroidRecognizerData {
     /** Trust root exists only if an intentionally approved app build provisions the dedicated DER public key. */
     fun open(context: Context, includeOwnerApprovedOptionalStream: Boolean = false): RecognizerDataStore? {
         check(Looper.myLooper() != Looper.getMainLooper())
-        val key = RecognizerDataTrustRoot.fromPackagedAsset {
-            context.assets.open(RecognizerDataTrustRoot.APK_ASSET)
-        } ?: return null
+        return openKeyed(
+            openKey = { context.assets.open(RecognizerDataTrustRoot.APK_ASSET) },
+            root = { context.noBackupFilesDir.toPath().toRealPath().resolve("recognizer-data-v1") },
+            legacyRank = { Rank15PublicCandidateBundle.load(context.assets.open(Rank15PublicCandidateBundle.ASSET_PATH)) },
+            includeOwnerApprovedOptionalStream = includeOwnerApprovedOptionalStream,
+        )
+    }
+
+    /** The key gate, free of Android types so it runs in JVM tests: without a usable packaged public key
+     * this returns null before [root] is even resolved, so nothing is created or written. */
+    fun openKeyed(
+        openKey: () -> InputStream?,
+        root: () -> Path,
+        legacyRank: () -> Rank15PublicCandidateBundle?,
+        includeOwnerApprovedOptionalStream: Boolean = false,
+    ): RecognizerDataStore? {
+        val key = RecognizerDataTrustRoot.fromPackagedAsset(openKey) ?: return null
         val formats = formats(includeOwnerApprovedOptionalStream)
-        val rankPolicy = SignedRankReviewPolicy {
-            Rank15PublicCandidateBundle.load(context.assets.open(Rank15PublicCandidateBundle.ASSET_PATH))
-        }
+        val rankPolicy = SignedRankReviewPolicy(legacyRank)
         return expectedDataOrNull {
-            RecognizerDataStore(context.noBackupFilesDir.toPath().toRealPath().resolve("recognizer-data-v1"),
+            RecognizerDataStore(root(),
                 ManifestTrust(key, SCHEMA, ENGINE_API, formats.allowed(), PACKAGE_CAP),
-                formats::validates, DISK_CAP, RESERVE, validateBundle = rankPolicy::validates)
+                formats::validates, DISK_CAP, RESERVE,
+                validateBundle = { m, dir -> rankPolicy.validates(m, dir) && Rank15EnginePolicy.validates(m, dir) })
         }
     }
 
@@ -53,7 +68,9 @@ internal object AndroidRecognizerData {
             .zip(DictationCanaryModels.stream).map { (k, model) -> entry(k,model.first) } else emptyList()
         return ApprovedRecognizerFormats(entries.associateBy { it.kind },
             { p -> Rank15PublicCandidateBundle.load(Files.newInputStream(p, NOFOLLOW_LINKS)) != null },
-            ::validateExactWordReview, allowSignedRankRevision = true)
+            ::validateExactWordReview, allowSignedRankRevision = true,
+            validatePolicy = { p -> Rank15EnginePolicy.parse(Files.readAllBytes(p)) != null },
+            extraAllowed = setOf(Kind.RANK15_POLICY))
     }
 
     /** Only after exact pinned raw SHA check in ApprovedRecognizerFormats; never executes supplied SQL. */

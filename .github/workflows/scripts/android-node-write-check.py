@@ -42,22 +42,29 @@ def transient_transport(error):
     return isinstance(error, (TimeoutError, http.client.RemoteDisconnected, ConnectionResetError))
 
 
-def wait_snapshot(desc, predicate, timeout, per_read=12):
+def wait_snapshot(desc, predicate, timeout, per_read=12, times=None):
     deadline = time.monotonic() + timeout
     last = "no matching editor"
     while (remaining := deadline - time.monotonic()) > 0:
+        started = time.monotonic()
         try:
             matches = find(desc, min(per_read, remaining))
             last = f"{len(matches)} matching editors"
+            if times is not None:
+                times.append(round(time.monotonic() - started, 2))
             if time.monotonic() <= deadline and predicate(matches):
                 return matches
         except (KeyError, ValueError) as error:
             # Accessibility may return a non-JSON snapshot during an Activity switch.
             last = type(error).__name__
+            if times is not None:
+                times.append(round(time.monotonic() - started, 2))
         except (OSError, http.client.HTTPException) as error:
             if not transient_transport(error):
                 raise
             last = type(error).__name__
+            if times is not None:
+                times.append(round(time.monotonic() - started, 2))
         time.sleep(min(0.25, max(0, deadline - time.monotonic())))
     raise AssertionError(f"{desc}: guarded fixture snapshot not ready ({last})")
 
@@ -68,10 +75,15 @@ def wait_for_editor(desc, old_window=None, timeout=30, per_read=12):
                          timeout, per_read)
 
 
-def expect_readback(desc, expected):
+def expect_readback(desc, expected, total=15, per_read=6):
     # A separate inspection may briefly see the previous snapshot. Never replay
-    # the write; give only the read a bounded deadline and require exact text.
-    wait_snapshot(desc, lambda nodes: [n["text"] for n in nodes] == [expected], 3)
+    # the write; each read has its own limit, the readback a bounded total, and
+    # the text must be exact. Only times are printed, never editor text.
+    times = []
+    try:
+        wait_snapshot(desc, lambda nodes: [n["text"] for n in nodes] == [expected], total, per_read, times)
+    finally:
+        print(f"readback of {desc}: snapshot seconds {times}", flush=True)
 
 
 def expect(code, args, tool="a11y_type"):

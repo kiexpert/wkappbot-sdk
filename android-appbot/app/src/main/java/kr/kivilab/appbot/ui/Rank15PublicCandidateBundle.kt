@@ -9,10 +9,13 @@ import java.security.MessageDigest
 internal class Rank15PublicCandidateBundle private constructor(
     private val labels: List<Label>,
     private val search: Rank15CandidateSearch,
+    private val observations: List<Rank15CandidateSearch.Observation>,
 ) {
     data class Label(val spelling: Char, val publicCanonicalId: Int?)
     data class Candidate(val label: Label, val distance: Int)
     data class Review(val status: Rank15CandidateSearch.Status, val candidates: List<Candidate>, val topTied: Boolean)
+    data class PolicyCandidate(val label: Label, val distance: Double)
+    data class PolicyReview(val status: Rank15PolicySearch.Status, val candidates: List<PolicyCandidate>, val topTied: Boolean)
     val labelCount get() = labels.size
     val observationCount get() = OBSERVATIONS
     fun labelFor(spelling: Char): Label? = labels.firstOrNull { it.spelling == spelling }
@@ -22,6 +25,28 @@ internal class Rank15PublicCandidateBundle private constructor(
         // Inner engine IDs are strictly bundle-local 1-based review ordinals, not canonical IDs.
         return Review(result.status, result.candidates.map { Candidate(labels[it.canonicalSyllableId - 1], it.distance) }, result.topTied)
     }
+
+    @Volatile private var policyCache: Pair<Rank15EnginePolicy, Rank15PolicySearch>? = null
+
+    /**
+     * Opt-in policy-scored search for this bundle (round-4 engine); null when the policy is not
+     * supported by this engine or exceeds the bundle's label bounds. The legacy [reviewAlignedSequence]
+     * path above is untouched. Built once per policy instance.
+     */
+    fun policySearch(policy: Rank15EnginePolicy): Rank15PolicySearch? {
+        policyCache?.let { if (it.first === policy) return it.second }
+        val built = Rank15PolicySearch.build(observations, policy) ?: return null
+        policyCache = policy to built
+        return built
+    }
+
+    /** Policy-scored review; [mode] 0 = normal, 1 = whisper variant (mode-split gallery). Null when unsupported. */
+    fun policyReviewAlignedSequence(rank15: IntArray, policy: Rank15EnginePolicy, mode: Int = 0): PolicyReview? =
+        policySearch(policy)?.query(rank15, mode)?.let { result ->
+            PolicyReview(result.status, result.candidates.map {
+                PolicyCandidate(labels[it.canonicalSyllableId - 1], it.distance)
+            }, result.topTied)
+        }
     companion object {
         const val ASSET_PATH = "dictation-candidates/rank15-public-syllables-v2.bin"
         private const val SIZE = 299504
@@ -87,11 +112,12 @@ internal class Rank15PublicCandidateBundle private constructor(
                     labels.size.also { ordinals[spelling] = it }
                 }
                 if (labels[ordinal - 1] != label || !seen.add((ordinal - 1) * 10 + mode * 5 + rate)) return null
-                observations.add(Rank15CandidateSearch.Observation(ordinal, IntArray(count) { u16() }))
+                observations.add(Rank15CandidateSearch.Observation(ordinal, IntArray(count) { u16() }, mode, rate))
             }
             if (b.hasRemaining() || labels.size != LABELS || canonical.size != 264 ||
                 !provenance.contentEquals(intArrayOf(0,2376,2130,264))) return null
-            return Rank15PublicCandidateBundle(labels.toList(), Rank15CandidateSearch.build(observations) ?: return null)
+            return Rank15PublicCandidateBundle(labels.toList(), Rank15CandidateSearch.build(observations) ?: return null,
+                observations.toList())
         }
     }
 }

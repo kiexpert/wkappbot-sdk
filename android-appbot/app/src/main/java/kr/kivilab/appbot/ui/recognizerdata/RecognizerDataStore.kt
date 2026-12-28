@@ -201,6 +201,19 @@ internal class RecognizerDataStore(
 
     @Synchronized fun current(): State { openCheck(); return readState() }
 
+    /** True when no engine holds a lease; a swap or rollback only happens in such an idle window. */
+    @Synchronized fun idle(): Boolean { openCheck(); return leases == 0 }
+
+    /** Roll back to the immediately prior verified bundle (or the baked default when none); high water never decreases. */
+    @Synchronized fun rollbackPrevious(): Mutation = try {
+        openCheck()
+        require(leases == 0)
+        val old = readState()
+        require(old.active != 0L)
+        if (old.previous != 0L) require(verifyStored(old.previous) != null)
+        commit(old, State(old.previous, 0, old.highest))
+    } catch (failure: Exception) { if (!expectedDataFailure(failure)) throw failure; Mutation.REJECTED }
+
     private fun verifyStored(version: Long): Manifest? = expectedDataOrNull {
         val p = directory(version)
         require(Files.isDirectory(p, NOFOLLOW_LINKS))

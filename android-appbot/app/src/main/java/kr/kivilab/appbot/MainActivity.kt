@@ -32,6 +32,7 @@ import androidx.work.WorkManager
 import kr.kivilab.appbot.ui.AiNotificationDraft
 import kr.kivilab.appbot.ui.AiNotificationsScreen
 import kr.kivilab.appbot.ui.DictationAutoStartup
+import kr.kivilab.appbot.ui.DictationEngineOta
 import kr.kivilab.appbot.ui.DictationRecordsScreen
 import kr.kivilab.appbot.ui.ChecklistRowUi
 import kr.kivilab.appbot.ui.ConsentScreen
@@ -131,11 +132,14 @@ class MainActivity : ComponentActivity() {
             intent.hasExtra("debug_update_base_url")) || (DeviceChecks.isDebugBuild(this) &&
             intent.getBooleanExtra("debug_update_automatic_stage", false)))
         scheduleCoreUpdateChecks()
+        scheduleDictationEngineUpdateChecks()
         // Delayed, not fired straight from onCreate: this check's own network timeout (CoreHost's
         // 8s connect / 15s read) would otherwise run concurrently with UpdateManager's own
         // just-above and with the UI still settling from a cold start -- extra thread/socket
         // contention right when a CI emulator is already tightest on resources.
         mainHandler.postDelayed({ CoreHost.checkNowAsync(this) }, 5000)
+        // Signed dictation-engine data (Rank15 bank + policy): data only, no APK reinstall.
+        mainHandler.postDelayed({ DictationEngineOta.checkNowAsync(this) }, 8000)
         refreshAll()
         // A same-signer update kills this process and its foreground service.
         // Restore only the owner's previously enabled fixed bridge.
@@ -708,5 +712,15 @@ class MainActivity : ComponentActivity() {
             .build()
         WorkManager.getInstance(this)
             .enqueueUniquePeriodicWork("appbot-core-update-check", ExistingPeriodicWorkPolicy.KEEP, request)
+    }
+
+    /** Signed dictation-engine data (Rank15 bank + policy): data only, no APK reinstall. */
+    private fun scheduleDictationEngineUpdateChecks() {
+        if (Distribution.PLAY) return
+        val request = PeriodicWorkRequestBuilder<DictationEngineOtaWorker>(12, TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(this)
+            .enqueueUniquePeriodicWork("appbot-dictation-engine-update-check", ExistingPeriodicWorkPolicy.KEEP, request)
     }
 }

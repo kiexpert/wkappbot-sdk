@@ -53,6 +53,11 @@ jobs:
           tar xzf package/harness/wk-harness-min.tar.gz ./tools/wkharness-lite.sh
           test -s "$work/tools/wkharness-lite.sh"
           echo "GATE_FILE=$work/tools/wkharness-lite.sh" >> "$GITHUB_ENV"
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
+        run: |
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "${{ matrix.api }}" "google_apis" x86_64
+
       - name: Gate QA on Android API ${{ matrix.api }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
