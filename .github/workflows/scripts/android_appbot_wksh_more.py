@@ -174,6 +174,50 @@ def runtime_rows(app):
     app.row("the waiting python3 and node survive another call's cleanup", waiting_survives)
 
 
+def long_rows(app):
+    """Commands over the shell reader's 1024 bytes: judged whole, and the harmless ones run. Times are printed."""
+    def timed(body):
+        def check():
+            started = time.time()
+            problem = body()
+            print("     %d ms" % ((time.time() - started) * 1000))
+            return problem
+        return check
+
+    def allowed(source, stdout):
+        def body():
+            a = app.exec_(source)
+            if a.get("stdout") != stdout:
+                return a
+        return timed(body)
+
+    def refused(danger):
+        def body():
+            a = app.exec_("echo ok; " * 240 + danger)
+            if "harness refused" not in a.get("refused", ""):
+                return a
+        return timed(body)
+
+    app.row("a harmless 3 KB bash -c runs", allowed("echo step >/dev/null\n" * 150 + "echo done", "done\n"))
+    app.row("a here-document over 1 KB runs", allowed(
+        "cat > long-here.txt <<'EOF'\n" + "plain line, git push --force is only written here\n" * 60
+        + "EOF\nwc -l < long-here.txt", "60\n"))
+
+    def python_file():
+        code = "x = 'quoted'  # only text\n" * 290 + "print(6*7)\n"
+        AppShell(app).put("work/long-gate.py", code.encode())
+        a = json.loads(app.call("wkappbot_cli", {"args": ["exec", "python3", "long-gate.py"]}))
+        if a.get("stdout") != "42\n" or not a.get("ok"):
+            return a
+    app.row("a harmless 8 KB python file runs", timed(python_file))
+
+    app.row("a forced push past byte 2000 is refused", refused("git push --force"))
+    app.row("rm -r / in backquotes past byte 2000 is refused", refused("echo `rm -r /`"))
+    app.row("a secrets read in $( ) past byte 2000 is refused", refused("echo \"$(cat .env)\""))
+    app.row("an inline python3 write past byte 2000 is refused",
+            refused("python3 -c 'open(\"wk-long.txt\", \"w\").write(\"x\")'"))
+
+
 def home_rows(app):
     def listing():
         a = app.exec_("bash -c 'cd \"$HOME\" && pwd && ls -A ..'")
@@ -219,3 +263,4 @@ def run(app):
     data_rows.run_rows(AppShell(app), app.row)
     detached_rows(app)
     runtime_rows(app)
+    long_rows(app)
