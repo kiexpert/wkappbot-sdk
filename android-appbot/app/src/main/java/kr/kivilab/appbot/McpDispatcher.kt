@@ -229,6 +229,11 @@ internal class McpDispatcher(
         val aim = flows.aim(name, args)
         if (name == "wkappbot_cli" && AgentDispatch.matches(notificationArgv))
             return result(id, agentDispatch(notificationArgv, token, publicBase, verifiedSession).also { backend.refresh() })
+        // The gateway answers `skill search|read|list` and `reflex <words>` itself before a remote call reaches the phone. A session
+        // that lives inside the phone (a local sector, a loopback client) never meets it, so the host asks the public catalogue here.
+        // The locks already judged this call above; below, only a whole answer returned to this verified session counts as its read.
+        val localSkill = if (name == "wkappbot_cli" && McpActionGate.gatewayVerb(McpArgs.argvOf(rawArgs)))
+            backend.skillCommand(McpArgs.argvOf(rawArgs)) else null
         // The local mailbox shares the short ai_* names; a caller without a local session gets the pairing tools.
         val localMessage = if (localHeader == null && notify.owns(name)) null
             else localAi.call(ownerKey, localHeader, name, args)
@@ -236,7 +241,8 @@ internal class McpDispatcher(
             else if (notificationArgv.firstOrNull() == "ai") notify.cli(token, publicBase, notificationArgv, sessionKey, verifiedSession)
             else notify.call(token, publicBase, name, args, sessionKey, verifiedSession)
         var budgeted = false // a call that may detach bounds its own result, so the task's stored result is bounded too
-        val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok")).also {
+        val r = if (localSkill != null) textResult(localSkill.first, localSkill.second)
+            else if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok")).also {
                 // Only the stable error code: no mailbox data or auth detail.
                 if (notification.optString("error") == "pairing_required")
                     it.put("structuredContent", JSONObject().put("error", "pairing_required"))
