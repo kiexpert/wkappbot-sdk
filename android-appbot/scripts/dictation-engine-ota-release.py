@@ -87,19 +87,20 @@ def cmd_pubkey(args) -> int:
 
 
 def cmd_build(args) -> int:
-    hashes, _, ec = _load_crypto()
-    key = None
-    if args.private_key:
-        _, serialization, _ = _load_crypto()
-        key = serialization.load_pem_private_key(pathlib.Path(args.private_key).read_bytes(), password=None)
-        if not isinstance(key, ec.EllipticCurvePrivateKey) or key.curve.name != "secp256r1":
-            raise SystemExit("the release key must be an ECDSA P-256 (secp256r1) key")
+    # A release is always signed: the phone refuses anything else.
+    if not args.private_key:
+        raise SystemExit("build needs --private-key: an unsigned release is never written")
     policy = json.loads(pathlib.Path(args.policy).read_text(encoding="utf-8"))
     if policy.get("schema") != "WK15ENGINE1":
         raise SystemExit("policy schema must be WK15ENGINE1")
     # Review gate: never publish a policy that claims auto-accept or names local data.
-    if policy.get("localJoin", {}).get("enabled") not in (True, False):
+    local_join = policy.get("localJoin")
+    if not isinstance(local_join, dict) or not isinstance(local_join.get("enabled"), bool):
         raise SystemExit("policy localJoin.enabled must be a boolean")
+    hashes, serialization, ec = _load_crypto()
+    key = serialization.load_pem_private_key(pathlib.Path(args.private_key).read_bytes(), password=None)
+    if not isinstance(key, ec.EllipticCurvePrivateKey) or key.curve.name != "secp256r1":
+        raise SystemExit("the release key must be an ECDSA P-256 (secp256r1) key")
     payloads = {
         "RANK15_BANK": pathlib.Path(args.bank).read_bytes(),
         "RANK15_INDEX": pathlib.Path(args.index).read_bytes(),
@@ -112,20 +113,19 @@ def cmd_build(args) -> int:
     manifest = canonical_manifest(args.version, args.schema, args.engine_api, entries)
     if len(manifest) > 4096:
         raise SystemExit("canonical manifest exceeds 4096 bytes")
+    sig = key.sign(manifest, ec.ECDSA(hashes.SHA256()))
+    if len(sig) > 144:
+        raise SystemExit("DER signature exceeds the 144-byte manifest bound")
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "manifest.bin").write_bytes(manifest)
-    if key is not None:
-        sig = key.sign(manifest, ec.ECDSA(hashes.SHA256()))
-        if len(sig) > 144:
-            raise SystemExit("DER signature exceeds the 144-byte manifest bound")
-        (out / "manifest.sig").write_bytes(sig)
+    (out / "manifest.sig").write_bytes(sig)
     for kind, filename, _ in ENTRIES:
         (out / f"v{args.version}-{filename}").write_bytes(payloads[kind])
     print(json.dumps({
         "version": args.version, "schema": args.schema, "engineApi": args.engine_api,
-        "manifestBytes": len(manifest), "signed": key is not None,
-        "assets": ["manifest.bin"] + (["manifest.sig"] if key is not None else []) +
+        "manifestBytes": len(manifest), "signed": True,
+        "assets": ["manifest.bin", "manifest.sig"] +
                   [f"v{args.version}-{fn}" for _, fn, _ in ENTRIES],
         "entries": [{"kind": k, "size": s, "sha256": h} for k, s, h in entries],
     }, indent=2))
@@ -146,7 +146,7 @@ def main(argv: list[str]) -> int:
     p_build.add_argument("--bank", required=True)
     p_build.add_argument("--index", required=True)
     p_build.add_argument("--policy", required=True)
-    p_build.add_argument("--private-key", default=None)
+    p_build.add_argument("--private-key", required=True)
     p_build.add_argument("--schema", type=int, default=1)
     p_build.add_argument("--engine-api", type=int, default=1)
     p_build.add_argument("--out", required=True)

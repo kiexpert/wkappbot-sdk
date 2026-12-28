@@ -3,6 +3,7 @@ package kr.kivilab.appbot.ui
 import android.content.Context
 import kr.kivilab.appbot.Distribution
 import kr.kivilab.appbot.ui.recognizerdata.Kind
+import kr.kivilab.appbot.ui.recognizerdata.RecognizerDataStore
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
@@ -28,6 +29,9 @@ internal object DictationEngineOta {
     private const val CONNECT_MS = 8000
     private const val READ_MS = 15000
 
+    /** A non-200 channel response; carries the status code only. */
+    class ChannelHttpException(code: Int) : IOException("HTTP $code")
+
     @Volatile private var lastCheck: JSONObject = JSONObject().put("outcome", "never")
     private val lock = Any()
 
@@ -48,20 +52,33 @@ internal object DictationEngineOta {
     /** Fetch the signed channel and switch atomically or refuse with the reason; worker thread only. */
     fun checkNow(ctx: Context): JSONObject = synchronized(lock) {
         if (Distribution.PLAY) return remember(DictationEngineSwap.result("disabled", null, Distribution.OTA_OFF_REASON))
-        val store = AndroidRecognizerData.open(ctx.applicationContext)
-            ?: return remember(DictationEngineSwap.result(
-                "unavailable", null, "the APK carries no recognizer-data release key"))
+        check({ AndroidRecognizerData.open(ctx.applicationContext) }, ::getBytes, ::openStream)
+    }
+
+    /**
+     * One channel check, free of Android types for JVM tests. The store is opened first: [openStore]
+     * returns null when the APK carries no release key, and then neither [fetch] nor [openPayload] runs.
+     */
+    fun check(
+        openStore: () -> RecognizerDataStore?,
+        fetch: (url: String, cap: Int) -> ByteArray,
+        openPayload: (url: String) -> InputStream,
+    ): JSONObject = synchronized(lock) {
         try {
+            val store = openStore()
+                ?: return remember(DictationEngineSwap.result(
+                    "unavailable", null, "the APK carries no recognizer-data release key"))
             store.use {
                 val base = DEFAULT_UPDATE_URL.trimEnd('/')
-                val manifestBytes = getBytes("$base/manifest.bin", MANIFEST_CAP)
-                val signature = getBytes("$base/manifest.sig", SIGNATURE_CAP)
+                val manifestBytes = fetch("$base/manifest.bin", MANIFEST_CAP)
+                val signature = fetch("$base/manifest.sig", SIGNATURE_CAP)
                 remember(DictationEngineSwap.apply(store, manifestBytes, signature,
-                    openEntry = { version, kind -> openStream("$base/v$version-${kind.filename}") }))
+                    openEntry = { version, kind -> openPayload("$base/v$version-${kind.filename}") }))
             }
         } catch (e: Exception) {
-            remember(DictationEngineSwap.result("error", null,
-                "check failed: " + (e.message ?: e.javaClass.simpleName)))
+            // Only the error kind: exception messages can carry the channel URL, and status() reports this.
+            val kind = if (e is ChannelHttpException) e.message else e.javaClass.simpleName
+            remember(DictationEngineSwap.result("error", null, "check failed: $kind"))
         }
     }
 
@@ -109,7 +126,7 @@ internal object DictationEngineOta {
         }
         if (code != 200) {
             c.disconnect()
-            throw IOException("HTTP $code for $url")
+            throw ChannelHttpException(code)
         }
         return object : FilterInputStream(c.inputStream) {
             private var closed = false
@@ -126,7 +143,7 @@ internal object DictationEngineOta {
         c.connectTimeout = CONNECT_MS
         c.readTimeout = READ_MS
         try {
-            if (c.responseCode != 200) throw IOException("HTTP ${c.responseCode} for $url")
+            if (c.responseCode != 200) throw ChannelHttpException(c.responseCode)
             return c.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
                 val buf = ByteArray(1024)

@@ -78,7 +78,7 @@ class DictationEngineSwapTest {
     }
 
     /** Same wiring as AndroidRecognizerData.formats/open, with a throwaway test key pair. */
-    private fun store(root: Path): RecognizerDataStore {
+    private fun store(root: Path, crash: (String) -> Unit = {}): RecognizerDataStore {
         val entries = listOf(
             Entry(Kind.RANK15_BANK, oldBank.size.toLong(), sha256(oldBank)),
             Entry(Kind.RANK15_INDEX, oldIndex.size.toLong(), sha256(oldIndex)),
@@ -90,7 +90,7 @@ class DictationEngineSwapTest {
             extraAllowed = setOf(Kind.RANK15_POLICY))
         val rank = SignedRankReviewPolicy { Rank15PublicCandidateBundle.load(oldBank.inputStream()) }
         return RecognizerDataStore(root, ManifestTrust(key.public, 1, 1, formats.allowed(), 2_000_000),
-            formats::validates, 4_000_000, 0,
+            formats::validates, 4_000_000, 0, crash,
             validateBundle = { m, dir -> rank.validates(m, dir) && Rank15EnginePolicy.validates(m, dir) })
     }
 
@@ -278,6 +278,97 @@ class DictationEngineSwapTest {
             }
             assertEquals("switched", DictationEngineSwap.apply(s, v2.manifest.canonical(), v2.sig, openEntry = open(v2)).getString("outcome"))
             assertEquals(RecognizerDataStore.State(2, 1, 2), s.current())
+        }
+    }
+
+    @Test fun unconfirmedRollbackIsNotReportedAsRolledBack() {
+        // The pointer write fails either before the rename (not applied) or after it (durability unknown).
+        for (failAt in listOf("before_state_rename", "after_state_rename_before_fsync")) temp { root ->
+            var failing = false
+            store(root) { point -> if (failing && point == failAt) throw java.io.IOException("injected") }.use { s ->
+                val v1 = bundle(1)
+                val r = DictationEngineSwap.apply(s, v1.manifest.canonical(), v1.sig,
+                    smoke = { _, _ -> failing = true; false }, openEntry = open(v1))
+                assertEquals(failAt, "rollback_unconfirmed", r.getString("outcome"))
+            }
+        }
+    }
+
+    /** Runs the device check path with a counting network: returns the result and the URLs that were asked for. */
+    private fun check(openStore: () -> RecognizerDataStore?, b: Bundle, sig: ByteArray = b.sig,
+                      served: Map<Kind, ByteArray> = b.bytes): Pair<JSONObject, List<String>> {
+        val asked = ArrayList<String>()
+        val r = DictationEngineOta.check(openStore,
+            fetch = { url, _ -> asked += url; if (url.endsWith("manifest.bin")) b.manifest.canonical() else sig },
+            openPayload = { url ->
+                asked += url
+                served.entries.first { url.endsWith(it.key.filename) }.value.inputStream()
+            })
+        return r to asked
+    }
+
+    @Test fun missingOrEmptyKeyRefusesBeforeAnyDownloadOrWrite() {
+        val noKey: List<Pair<String, () -> InputStream?>> = listOf(
+            "missing asset" to { throw java.io.FileNotFoundException("no such asset") },
+            "null stream" to { null },
+            "empty key" to { ByteArray(0).inputStream() },
+        )
+        for ((label, openKey) in noKey) temp { dir ->
+            val root = dir.resolve("recognizer-data-v1")
+            var rootAsked = false
+            val (r, asked) = check({
+                AndroidRecognizerData.openKeyed(openKey, { rootAsked = true; root },
+                    { Rank15PublicCandidateBundle.load(oldBank.inputStream()) })
+            }, bundle(1))
+            assertEquals(label, "unavailable", r.getString("outcome"))
+            assertEquals(label, emptyList<String>(), asked)
+            assertFalse(label, rootAsked)
+            Files.list(dir).use { assertEquals(label, 0L, it.count()) }
+        }
+    }
+
+    @Test fun packagedKeyOpensTheStore() = temp { dir ->
+        val root = dir.resolve("recognizer-data-v1")
+        val opened = AndroidRecognizerData.openKeyed({ key.public.encoded.inputStream() }, { root },
+            { Rank15PublicCandidateBundle.load(oldBank.inputStream()) })
+        requireNotNull(opened).use { assertEquals(RecognizerDataStore.State(), it.current()) }
+    }
+
+    @Test fun wrongSignatureChangedBytesAndOlderVersionKeepTheCurrentEngine() = temp { root ->
+        val v1 = bundle(1)
+        val changedPolicy = v1.bytes + (Kind.RANK15_POLICY to policyBytes(9))
+        fun builtInKept(label: String, b: Bundle, sig: ByteArray = b.sig, served: Map<Kind, ByteArray> = b.bytes,
+                        payloadMayBeRead: Boolean = false) {
+            val (r, asked) = check({ store(root) }, b, sig, served)
+            assertEquals(label, "refused", r.getString("outcome"))
+            if (!payloadMayBeRead) assertEquals(label, 2, asked.size) // manifest.bin and manifest.sig only
+            store(root).use { assertEquals(label, RecognizerDataStore.State(), it.current()) }
+            assertFalse(label, Files.exists(root.resolve("v${b.manifest.version}")))
+        }
+        builtInKept("wrong signature", v1, sign(v1.manifest, otherKey))
+        builtInKept("right signature over a changed manifest", v1.copy(manifest = v1.manifest.copy(version = 3)))
+        builtInKept("right signature over changed payload bytes", v1, served = changedPolicy, payloadMayBeRead = true)
+
+        val v2 = bundle(2, policy = policyBytes(2))
+        assertEquals("switched", check({ store(root) }, v2).first.getString("outcome"))
+        val (older, asked) = check({ store(root) }, v1)
+        assertEquals("uptodate", older.getString("outcome"))
+        assertEquals(2, asked.size)
+        store(root).use { assertEquals(RecognizerDataStore.State(2, 0, 2), it.current()) }
+    }
+
+    @Test fun lastCheckKeepsOnlyTheErrorKindNeverTheUrl() {
+        val r = DictationEngineOta.check({ throw java.io.IOException("HTTP 404 for https://example.invalid/x") },
+            { _, _ -> error("unused") }, { error("unused") })
+        assertEquals("error", r.getString("outcome"))
+        assertEquals("check failed: IOException", r.getString("reason"))
+        temp { root ->
+            val offline = DictationEngineOta.check({ store(root) },
+                { url, _ -> throw java.net.UnknownHostException(url) }, { error("unused") })
+            assertEquals("check failed: UnknownHostException", offline.getString("reason"))
+            val http = DictationEngineOta.check({ store(root) },
+                { url, _ -> throw DictationEngineOta.ChannelHttpException(404) }, { error("unused") })
+            assertEquals("check failed: HTTP 404", http.getString("reason"))
         }
     }
 

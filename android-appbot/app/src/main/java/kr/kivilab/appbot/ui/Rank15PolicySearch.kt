@@ -308,9 +308,10 @@ internal class Rank15PolicySearch private constructor(
                     for (i in 0 until p) qn[i] = norm8(qf, i)
                     for (j in 0 until p) rn[j] = norm8(refFeat, j)
                     for (i in 0 until p) for (j in 0 until p) {
-                        // Same accumulation order as the numpy reference (einsum norm tree + FMA dot).
+                        // Same accumulation order as the numpy reference (einsum norm tree + FMA dot),
+                        // done in Double: Math.fma(float) is not available at minSdk.
                         var dot = 0f
-                        for (d in 0..7) dot = Math.fma(qf[i * 8 + d], refFeat[j * 8 + d], dot)
+                        for (d in 0..7) dot = (qf[i * 8 + d].toDouble() * refFeat[j * 8 + d] + dot).toFloat()
                         var v = qn[i] + rn[j] - 2f * dot
                         if (v < 0f) v = 0f
                         cost[i * p + j] = v

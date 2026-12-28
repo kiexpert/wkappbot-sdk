@@ -82,7 +82,7 @@ internal object DictationEngineSwap {
         return if (rollback.confirmed)
             result("rolled_back", ver, "smoke check failed; restored the previous verified bundle or the APK-bundled default")
         else
-            result("rolled_back", ver, "smoke check failed and rollback was not confirmed (${rollback.name})")
+            result("rollback_unconfirmed", ver, "smoke check failed and rollback was not confirmed (${rollback.name})")
     }
 
     /** Re-verifies the active bundle and runs the policy smoke query on a leased snapshot (read-only). */

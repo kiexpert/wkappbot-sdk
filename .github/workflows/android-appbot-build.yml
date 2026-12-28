@@ -718,6 +718,7 @@ jobs:
         run: |
           python3 android-git-proof/dictation-stream-archive-host-test.py "$RUNNER_TEMP/owner-git-host/owner-qa.so"
           python3 android-appbot/scripts/test-dictation-stream-snapshot.py
+          python3 android-appbot/scripts/test-dictation-engine-ota-release.py
       - name: 200 commits + concurrent status poll, then SIGKILL mid-commit (prints RESULT n/n)
         run: |
           proof="$RUNNER_TEMP/owner-git-host"
