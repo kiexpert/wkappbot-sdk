@@ -228,6 +228,50 @@ def two_speaking(moment):
         x["state"] == "live" and x["speaker"] is not None for x in moment["live_lines"])
 
 
+def both_rows(before, rows, after):
+    """True when the screen shows two different numbered speaker labels and either status, the one that chose the picture
+    or the one read after it, has two speakers with one still being spoken. The dump is taken about 3 s after the status
+    that chose the moment, so judging the picture by that one status alone turned a fast sentence into a false red. A failed
+    dump (None) is False."""
+    if rows is None:
+        return False
+    names = {t for t in rows["labels"] if re.fullmatch(r"화자 \d+", t)}
+    return len(names) == 2 and (two_speaking(before) or two_speaking(after))
+
+
+def finals_of(moment):
+    """The two final-sentence counters of one status: (finals, finals_from_live_words)."""
+    counters = moment.get("counters") or {}
+    return counters.get("finals", 0), counters.get("finals_from_live_words", 0)
+
+
+def picture_passes(failed, labelled, watch):
+    """The picture part of one theme: nothing failed to inject, and either two numbered rows were seen together on screen, or
+    both speakers spoke and no numbered row left the list before its sentence became final."""
+    return not failed and bool(labelled or (watch.spoken >= {1, 2} and not watch.lost))
+
+
+class RowWatch:
+    """Fed every polled status in time order: the moment at the top of the loop, then the status after each picture.
+    `spoken` holds the speaker numbers seen on a live line of three words or more. `lost` counts numbered lines that were listed
+    in one status and gone from the next, minus the larger rise of finals or finals_from_live_words between them (a final
+    explains one vanished row). A line without a speaker number is never counted."""
+
+    def __init__(self):
+        self.spoken, self.lost, self.previous = set(), 0, None
+
+    def see(self, moment):
+        for line in moment["live_lines"]:
+            if line["speaker"] is not None and line["state"] == "live" and (line["words"] or 0) >= 3:
+                self.spoken.add(line["speaker"])
+        if self.previous is not None:
+            listed = {line["utterance"] for line in moment["live_lines"]}
+            gone = sum(line["speaker"] is not None and line["utterance"] not in listed for line in self.previous["live_lines"])
+            rose = max(0, *(now - before for before, now in zip(finals_of(self.previous), finals_of(moment))))
+            self.lost += max(0, gone - rose)
+        self.previous = moment
+
+
 def saved_labels(shown):
     """The fixed speaker words that begin the saved lines: "화자 N" or "익명". The live rows' labels carry their own tag."""
     return [m.group(1) for tag, t, _ in shown if tag != "local_dictation_live_speaker_label"
@@ -275,6 +319,7 @@ def two_voices(discovery, wavs, out, only):
         time.sleep(3)
         open_records()
         failed = []
+        watch = RowWatch()
 
         def play():
             for name in ("pair", "pair"):
@@ -289,6 +334,7 @@ def two_voices(discovery, wavs, out, only):
         speakers, most, finished, last, crowded, codes, labelled = set(), 0, None, {"two": 0.0, "other": 0.0}, 0, 0, 0
         while True:
             moment = reduce(mcp.status())
+            watch.see(moment)
             words = speaker_words(moment)
             speakers.update(words)
             most = max(most, len(words))
@@ -297,15 +343,16 @@ def two_voices(discovery, wavs, out, only):
                 png = picture()
                 rows = seen_rows()
                 after = reduce(mcp.status())
+                watch.see(after)
                 taken[kind] += 1
                 last[kind] = time.time()
                 base = f"{theme}-{kind}-{taken[kind]:02d}"
                 (out / f"{base}.png").write_bytes(png)
                 (out / f"{base}.json").write_text(json.dumps({"status_before_picture": moment, "screen_after_picture": rows,
                                                               "status_after": after}, indent=1), encoding="utf-8")
+                # One row per sentence: a speaker who talks again has a second row, so both_rows counts names, not rows.
+                labelled += both_rows(moment, rows, after)
                 if rows:
-                    # One row per sentence: a speaker who talks again has a second row, so count names, not rows.
-                    labelled += len({t for t in rows["labels"] if re.fullmatch(r"화자 \d+", t)}) == 2 and kind == "two"
                     crowded += rows["sound_codes"] > 1
                     codes += rows["sound_codes"] > 0
             if not player.is_alive():
@@ -319,11 +366,14 @@ def two_voices(discovery, wavs, out, only):
         report.append(f"{theme}: saved lines on screen by speaker {saved}")
         if not {"화자 1", "화자 2"} <= set(saved):
             bad.append(theme + ": the saved lines do not name both speakers")
-        report.append(f"{theme}: pictures with two speakers speaking {taken['two']} (screen showed two numbered rows right after "
-                      f"{labelled}), other {taken['other']}, speaker numbers {sorted(speakers)}, most at once {most}, "
+        report.append(f"{theme}: pictures with two speakers speaking {taken['two']} (screen showed two numbered speaker rows with two "
+                      f"speaking in the status before or after the picture: {labelled}), other {taken['other']}, "
+                      f"speaker numbers {sorted(speakers)}, most at once {most}, "
                       f"screens with a sound code {codes}, screens with it on two rows {crowded}")
-        if failed or not taken["two"] or not labelled:
-            bad.append(theme + ": no picture of two speaker rows with one still speaking")
+        report.append(f"THEME: {theme}: spoken {sorted(watch.spoken)}, rows lost without a final {watch.lost}, "
+                      f"rows seen together {'yes' if labelled else 'no'}")
+        if not picture_passes(failed, labelled, watch):
+            bad.append(theme + ": no picture of two speaker rows, and a speaker was never seen live or a row went without its final sentence")
         if crowded or len(speakers) != 2:
             bad.append(theme + ": not two speakers, or a finished row still drawn as spoken")
     poll.adb("shell", "cmd", "uimode", "night", "no")
@@ -357,7 +407,45 @@ def self_test():
                "live_engine_loaded": True, "live_stream": {}, "text_access": "granted", "counters": {},
                "live_lines": [{"text": "낱말 둘", "chars": 4}]}), ensure_ascii=False)),
               ("a redacted dump holds no words", "낱말" not in redacted('<h><node text="낱말" content-desc="낱말"/></h>')),
-              ("two clips, both pinned", len(CLIPS) == 2 and all(len(d) == 64 for _, d in CLIPS.values()) and len(TAR_SHA) == 64)]
+              ("two clips, both pinned", len(CLIPS) == 2 and all(len(d) == 64 for _, d in CLIPS.values()) and len(TAR_SHA) == 64),
+              ("the failed light moment, one name on screen, is not both rows",
+               both_rows({"live_lines": [{"speaker": 1, "state": "correcting", "words": 9}, {"speaker": 2, "state": "live", "words": 9}]},
+                         {"labels": ["화자 2"]},
+                         {"live_lines": [{"speaker": 2, "state": "correcting", "words": 10}]}) is False),
+              ("two names on screen, the status before the picture has two speakers with one live, is both rows",
+               both_rows({"live_lines": [{"speaker": 1, "state": "correcting", "words": 9}, {"speaker": None, "state": "live", "words": 2}]},
+                         {"labels": ["화자 1", "화자 2"]},
+                         {"live_lines": [{"speaker": 1, "state": "correcting", "words": 9}, {"speaker": 2, "state": "live", "words": 7}]}) is True),
+              ("two names on screen, no live named speaker in either status, is not both rows",
+               both_rows({"live_lines": [{"speaker": 1, "state": "correcting", "words": 5}, {"speaker": 2, "state": "correcting", "words": 3}]},
+                         {"labels": ["화자 1", "화자 2"]},
+                         {"live_lines": [{"speaker": None, "state": "live", "words": 2}, {"speaker": 2, "state": "correcting", "words": 3}]}) is False),
+              ("a missing dump is not both rows",
+               both_rows({"live_lines": [{"speaker": 1, "state": "correcting", "words": 9}, {"speaker": 2, "state": "live", "words": 9}]},
+                         None,
+                         {"live_lines": [{"speaker": 2, "state": "correcting", "words": 10}]}) is False)]
+    def moment_of(lines, finals=0):
+        return {"live_lines": [{"speaker": s, "state": st, "utterance": u, "words": w} for s, st, u, w in lines],
+                "counters": {"finals": finals, "finals_from_live_words": 0}}
+
+    def watched(*moments):
+        watch = RowWatch()
+        for moment in moments:
+            watch.see(moment)
+        return watch
+    two_live = [(1, "live", 101, 4), (2, "live", 102, 4)]
+    vanish = watched(moment_of(two_live), moment_of([(2, "live", 102, 5)]))
+    lost_for_final = watched(moment_of(two_live), moment_of([], finals=1))
+    checks += [
+        ("both speakers spoke, no overlap, no row lost: the picture passes",
+         picture_passes(False, 0, watched(moment_of(two_live), moment_of([(1, "live", 101, 5), (2, "live", 102, 6)]))) is True),
+        ("only one speaker spoke, no overlap: the picture fails",
+         picture_passes(False, 0, watched(moment_of([(1, "live", 101, 5), (2, "correcting", 102, 5)]))) is False),
+        ("a numbered row vanishes while the counters stand still: lost 1, fails without overlap",
+         vanish.lost == 1 and picture_passes(False, 0, vanish) is False),
+        ("two rows vanish while finals rises by one: lost 1", lost_for_final.lost == 1),
+        ("a line without a speaker number that vanishes is not counted",
+         watched(moment_of([(None, "live", 103, 4), (1, "live", 101, 4)]), moment_of([(1, "live", 101, 4)])).lost == 0)]
     for name, ok in checks:
         print(("ok   " if ok else "FAIL ") + name)
     return 0 if all(ok for _, ok in checks) else 1
