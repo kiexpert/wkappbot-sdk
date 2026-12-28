@@ -29,6 +29,17 @@ object ShellTool {
     private fun environment(ctx: Context, shellPath: String, inherited: String? = null) =
         PhoneShell.environment(ExecTool.home(ctx.filesDir), ctx.cacheDir, path(ctx, inherited ?: System.getenv("PATH")), shellPath)
 
+    /**
+     * What a command-line agent the app starts (agy) gets: exec's own PATH, SHELL and TMPDIR, plus `bash` in that PATH.
+     * Not the python3 / node folder: exec has the harness read the code they run, and an agent's own shell would not.
+     */
+    fun childEnvironment(ctx: Context): Map<String, String?> {
+        val shell = shell(ctx)
+        val env = environment(ctx, shell.path)
+        PhoneShell.linkShell(File(ctx.filesDir, "shell-bin"), shell.path)
+        return env
+    }
+
     /** The exec shell of this app start; the first caller runs the self-check (McpServer does so when it starts). */
     fun shell(ctx: Context): PhoneShell.Choice = chosen ?: synchronized(this) {
         chosen ?: PhoneShell.choose(Build.VERSION.SDK_INT, binary(ctx)) { file ->
