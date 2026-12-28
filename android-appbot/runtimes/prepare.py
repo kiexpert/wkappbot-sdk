@@ -318,6 +318,14 @@ def main():
         index["tools"][abi], tool_licences, index["toolFiles"][abi] = tools.stage(
             abi, libs, package, lambda data, renames: rename_dynamic(data, {**RENAMES, **renames})[0])
         licences.update(tool_licences)
+        with zipfile.ZipFile(io.BytesIO(fetch(tools.SQLITE, cache))) as source:
+            for member in ("sqlite3.c", "shell.c", "sqlite3.h", "sqlite3ext.h"):
+                (build / member).write_bytes(source.read(f"sqlite-amalgamation-3550000/{member}"))
+        subprocess.run([str(clang(ndk, abi_pins["triple"])), "-O2", "-fPIE", "-pie", "-Wl,-z,max-page-size=16384",
+                        *tools.SQLITE_FLAGS, str(build / "shell.c"), str(build / "sqlite3.c"), "-o",
+                        str(libs / "libwkt_sqlite3.so"), "-lm", "-ldl"], check=True)
+        index["tools"][abi]["bin/sqlite3"] = "libwkt_sqlite3.so"
+        index["toolFiles"][abi].append("libwkt_sqlite3.so")
 
         cc = [str(clang(ndk, abi_pins["triple"])), "-O2", "-Wall", "-Werror", "-Wl,-z,max-page-size=16384",
               f"-I{build}", f"-I{HERE}"]

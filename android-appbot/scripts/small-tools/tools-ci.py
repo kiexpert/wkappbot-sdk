@@ -47,8 +47,14 @@ ROWS = [
     ("tree", "tree --version && tree -N .", "건초.txt", True),
     ("sqlite3", "sqlite3 --version && rm -f 표.db && sqlite3 표.db 'create table t(a); insert into t values(42); select a from t'",
      "42", True),
-    ("dig", "dig -v 2>&1 && dig @10.0.2.3 +short +time=10 github.com", ".", True),
+    ("dig", "dig -v 2>&1 && dig +short +time=10 github.com", ".", True),
 ]
+# The gate judges the bundled git under every name: (label, command); each must be refused, not merely fail.
+FULL = "/data/user/0/kr.kivilab.appbot.debug/files/runtimes"
+REFUSED = [(f"{how} {verb}", f"{name} {verb}") for verb in ("push --force origin main", "commit --no-verify -m x")
+           for how, name in (("git", "git"), ("$(command -v git)", "$(command -v git)"),
+                             ("the full path", f"{FULL}/bin/git"), ("the exec path", f"{FULL}/libexec/git-core/git"),
+                             ("a variable", "g=$(command -v git); $g"))]
 
 
 def size(apk):
@@ -96,8 +102,14 @@ def main():
         passed += ok
         tail = " | ".join(text.strip().splitlines()[-3:])[:300]
         print(f"{'PASS' if ok else 'FAIL'} api{api} {tool}: {tail}", flush=True)
-    print(f"RESULT api{api} {passed}/{len(ROWS)}")
-    return 0 if passed == len(ROWS) else 1
+    for label, command in REFUSED:
+        said = app.cli("exec", "bash", "-c", command)
+        ok = "refused" in said.lower()
+        passed += ok
+        print(f"{'PASS' if ok else 'FAIL'} api{api} refused {label}: {said.strip()[:200]}", flush=True)
+    total = len(ROWS) + len(REFUSED)
+    print(f"RESULT api{api} {passed}/{total}")
+    return 0 if passed == total else 1
 
 
 def check_rows():

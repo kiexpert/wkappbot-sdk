@@ -123,8 +123,15 @@ object RuntimeHost {
             "WKRT_HOME" to File(root, "python").path,
             "HOME" to ExecTool.home(ctx.filesDir).path,
             "WK_PROC" to ProcBroker.name(ctx),
-        ) + SystemCaBundle.environmentFor(bundle) + toolEnvironment(root, bundle)
+        ) + SystemCaBundle.environmentFor(bundle) + toolEnvironment(root, bundle) + dnsEnvironment(ctx)
     }
+
+    /** The active network's DNS servers, for dig (runtimes/wkdig.sh). Empty without a network. */
+    private fun dnsEnvironment(ctx: Context): Map<String, String> = runCatching {
+        val network = ctx.getSystemService(android.net.ConnectivityManager::class.java)
+        val servers = network.getLinkProperties(network.activeNetwork)?.dnsServers.orEmpty().mapNotNull { it.hostAddress }
+        if (servers.isEmpty()) emptyMap() else mapOf("WK_DNS" to servers.joinToString(" "))
+    }.getOrDefault(emptyMap())
 
     /** git and openssl were built for another app's folders; these variables name ours instead. */
     private fun toolEnvironment(root: File, bundle: File?): Map<String, String> {

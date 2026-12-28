@@ -12,7 +12,13 @@ import re
 import struct
 
 HERE = pathlib.Path(__file__).resolve().parent
-PENDING_NOTICE = frozenset({"git", "wget", "rsync", "nano", "make", "tree", "sqlite3", "dig"})
+PENDING_NOTICE = frozenset({"git", "wget", "rsync", "nano", "make", "tree", "dig"})
+# sqlite3 is built here from the public domain source: the Termux program links GPL readline. prepare.py compiles it.
+SQLITE = {"name": "sqlite-amalgamation", "version": "3.55.0",
+          "url": "https://sqlite.org/2026/sqlite-amalgamation-3550000.zip",
+          "sha256": "c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782"}
+# .shell/.system would run a program and .load a library that the judged command text does not name
+SQLITE_FLAGS = ("-DSQLITE_NOHAVE_SYSTEM", "-DSQLITE_OMIT_LOAD_EXTENSION", "-DSQLITE_ENABLE_FTS5")
 ARCH = {"arm64-v8a": "aarch64", "x86_64": "x86_64"}
 # libraries the app already ships: their names are in prepare.RENAMES
 SHIPPED = frozenset({"libc++", "openssl", "c-ares", "libicu", "libsqlite", "zlib"})
@@ -80,6 +86,10 @@ def stage(abi, libs, package, rename):
         (libs / "libwkssh.so").write_bytes((HERE / "wkssh.sh").read_bytes())
         links["bin/ssh"] = "libwkssh.so"
         written.add("libwkssh.so")
+    if "bin/dig" in links:
+        (libs / "libwkdig.so").write_bytes((HERE / "wkdig.sh").read_bytes())
+        links["bin/dig"] = "libwkdig.so"
+        written.add("libwkdig.so")
     if "bin/git" in links:
         remote = links.pop("bin/git-remote-http")
         links["libexec/git-core/git"] = links["bin/git"]

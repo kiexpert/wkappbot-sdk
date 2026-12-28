@@ -226,11 +226,6 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/pcre2/pcre2_10.50_aarch64.deb",
     "version": "10.50"
    },
-   "readline": {
-    "sha256": "616cc73009bc0223f61caed8dd09455714455aa5ea5e180126e2f69c4c775136",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/r/readline/readline_8.3.6_aarch64.deb",
-    "version": "8.3.6"
-   },
    "ripgrep": {
     "sha256": "b24d44fd66baf62aeee78c12fabe9dcac6424add0daa271645312d4276be9f59",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/r/ripgrep/ripgrep_16.0.0_aarch64.deb",
@@ -240,11 +235,6 @@
     "sha256": "42ecffc2dd7b6f43bdc3209b353791b148714065a472341fb3a35d4bbd5ba5ea",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/r/rsync/rsync_3.5.2-1_aarch64.deb",
     "version": "3.5.2-1"
-   },
-   "sqlite": {
-    "sha256": "b287917d2ccf5aa1427c45d4284d7a655e7d2e29ce9ce46e965242ed139680fe",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/s/sqlite/sqlite_3.55.0_aarch64.deb",
-    "version": "3.55.0"
    },
    "tmux": {
     "sha256": "4bbd937372fc414d0c478dfce7c24de5ff583e8bac9e74c634d9af9ec3781c25",
@@ -647,31 +637,6 @@
     },
     "missing": [],
     "package": "rsync"
-   },
-   "sqlite3": {
-    "bins": [
-     "bin/sqlite3"
-    ],
-    "libs": {
-     "libandroid-support.so": [
-      "libandroid-support",
-      "lib/libandroid-support.so"
-     ],
-     "libncursesw.so.6": [
-      "ncurses",
-      "lib/libncursesw.so.6.5"
-     ],
-     "libreadline.so.8": [
-      "readline",
-      "lib/libreadline.so.8.3"
-     ],
-     "libz.so.1": [
-      "zlib",
-      "lib/libz.so.1.4"
-     ]
-    },
-    "missing": [],
-    "package": "sqlite"
    },
    "ssh": {
     "bins": [
@@ -1133,11 +1098,6 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/pcre2/pcre2_10.50_x86_64.deb",
     "version": "10.50"
    },
-   "readline": {
-    "sha256": "e9684798d13ede05f785315f68d3ff739563db2abef0e73db4dc9b8e17ded368",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/r/readline/readline_8.3.6_x86_64.deb",
-    "version": "8.3.6"
-   },
    "ripgrep": {
     "sha256": "b7cdac7b0d739a2d27777b6f33aae0c11c331424f98e99ff3ca3c09c82f5a56d",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/r/ripgrep/ripgrep_16.0.0_x86_64.deb",
@@ -1147,11 +1107,6 @@
     "sha256": "ea4da577e2c1523ff16cf17f03c37df737210209af683d3d1c0f237c6963b694",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/r/rsync/rsync_3.5.2-1_x86_64.deb",
     "version": "3.5.2-1"
-   },
-   "sqlite": {
-    "sha256": "045deed0e5648436cfac2c728f2a75faf479aca2e26815edf04ff702be3b3cc3",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/s/sqlite/sqlite_3.55.0_x86_64.deb",
-    "version": "3.55.0"
    },
    "tmux": {
     "sha256": "7fb7662aea1b428d1c4daf4015bb2a4bca4c8e3631439e0f5e0fb3496b33157a",
@@ -1554,31 +1509,6 @@
     },
     "missing": [],
     "package": "rsync"
-   },
-   "sqlite3": {
-    "bins": [
-     "bin/sqlite3"
-    ],
-    "libs": {
-     "libandroid-support.so": [
-      "libandroid-support",
-      "lib/libandroid-support.so"
-     ],
-     "libncursesw.so.6": [
-      "ncurses",
-      "lib/libncursesw.so.6.5"
-     ],
-     "libreadline.so.8": [
-      "readline",
-      "lib/libreadline.so.8.3"
-     ],
-     "libz.so.1": [
-      "zlib",
-      "lib/libz.so.1.4"
-     ]
-    },
-    "missing": [],
-    "package": "sqlite"
    },
    "ssh": {
     "bins": [

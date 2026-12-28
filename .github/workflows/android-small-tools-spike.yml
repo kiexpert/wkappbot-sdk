@@ -9,6 +9,7 @@ on:
       - "android-appbot/scripts/small-tools/**"
       - "android-appbot/runtimes/**"
       - "android-appbot/app/src/main/java/kr/kivilab/appbot/RuntimeHost.kt"
+      - "android-appbot/app/src/main/AndroidManifest.xml"
       - ".github/workflows/android-small-tools-spike.yml"
 
 permissions:
@@ -62,6 +63,8 @@ jobs:
         run: gradle :app:assembleDebug --no-daemon
       - name: One APK folder
         run: mkdir -p apk && cp "$(find android-appbot/app/build/outputs/apk -name '*.apk' | grep -v androidTest | head -1)" apk/
+      - name: arm64 tool files (readelf) and APK size
+        run: python3 android-appbot/scripts/small-tools/check-apk.py apk/*.apk
       - uses: actions/upload-artifact@v4
         with:
           name: small-tools-debug-apk
