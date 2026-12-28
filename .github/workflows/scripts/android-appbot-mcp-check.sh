@@ -154,6 +154,7 @@ PY
   [ -n "$coords" ] || return 1
   adb shell input tap $coords
 }
+source "$(dirname "$0")/android-appbot-tap-retry.sh"
 tap_by_resid_required() {
   tap_by_resid "$1" && return 0
   echo "FAIL: resource-id not found in UI: $1" >&2
@@ -397,10 +398,10 @@ if [ "$MCP_CHECK_FAST" = 1 ]; then
   # green run). Accept the first-run consent and let the adb settings put below enable the service; the shared
   # block after it confirms Home is loaded without the guide. The wizard deep links stay covered by the full suite.
   echo "FAST: skipping the accessibility wizard proof (full suite only)"
-  tap_by_resid "consent_continue_button" && FRESH_TAPS=$((FRESH_TAPS+1)) || true
+  tap_until_gone "consent_continue_button" && FRESH_TAPS=$((FRESH_TAPS+1)) || true
   sleep 1
 else
-tap_by_resid "consent_continue_button" && FRESH_TAPS=$((FRESH_TAPS+1)) || true
+tap_until_gone "consent_continue_button" && FRESH_TAPS=$((FRESH_TAPS+1)) || true
 sleep 1
 wake_and_unlock
 # Accepting consent opens the first missing permission's exact screen once (accessibility details), unasked.
@@ -599,7 +600,7 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","a11y_ocr","app_list","ai_list","ai_status","dictation_status") or tool["name"] in github_read), (tool["name"], a)
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","a11y_ocr","app_list","ai_list","ai_status","dictation_status","media_list","media_read") or tool["name"] in github_read), (tool["name"], a)
     if tool["name"].startswith("github_"):
         n = tool["name"]
         assert a["destructiveHint"] == (n == "github_merge_pull_request"), (n, a)
@@ -1114,6 +1115,9 @@ if ! tap_by_resid "settings_skip_ad_switch"; then
   settings_close_required
 fi
 sleep 1
+# A lost tap looks exactly like a missed press below, so the switch itself is checked first.
+curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; assert json.load(sys.stdin)["skipAd"]["enabled"] is True' \
+  || { echo "FAIL: the skip-ad switch is not on after the tap"; exit 1; }
 # Real failure, PR 667's own run 46261076351: measuring from the `am start` command itself
 # included Activity cold-launch overhead (2493ms total) having nothing to do with how fast
 # AppBotA11yService reacts -- the "<1s" proof is about accessibility-event detection-to-click
@@ -1153,6 +1157,7 @@ if (( ! SKIP_AD_MATCHED )); then
   else
     echo "FAIL: newly shown skip-ad fixture had no matching press (shown=$SKIP_AD_SHOWN_AT_MS, observed=$SKIP_AD_PRESSED_AT_MS, previous=$SKIP_AD_PREV_PRESS_MS)"
   fi
+  adb logcat -d -s AppBotSkipAd | tail -n 20 || true
   exit 1
 fi
 SKIP_AD_ELAPSED_MS=$((SKIP_AD_PRESSED_AT_MS - SKIP_AD_SHOWN_AT_MS))
@@ -1344,7 +1349,7 @@ adb shell am start -n "$PKG/$NS.MainActivity" --ez debug_skip_ad_fixture_mode fa
 remove_secondary_display
 sleep 1
 dismiss_anr_and_relaunch
-tap_by_resid "consent_continue_button" || true
+tap_until_gone "consent_continue_button" || true
 sleep 1
 [ -z "$SKIP_AD_QA_FAILED" ] || { echo "FAIL: the Skip Ad fixture suite did not pass (exit $SKIP_AD_QA_RC)"; exit 1; }
 
@@ -2221,7 +2226,7 @@ dismiss_anr_and_relaunch
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 2
 dismiss_anr_and_relaunch
-tap_by_resid "consent_continue_button" || true
+tap_until_gone "consent_continue_button" || true
 sleep 1
 retired_health_alive() {
   curl -fsS --max-time 3 http://127.0.0.1:8765/health 2>/dev/null | python3 -c '

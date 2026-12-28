@@ -26,6 +26,8 @@ internal class OwnerOfflineDictation private constructor() {
     private val activeGraph = AtomicReference<OfflineDictationPipeline?>()
     // Actual VAD progress and recognized prefixes share one utterance snapshot.
     private val presentation = SingleRouteLivePresentation<OfflineDictationResults.Route>()
+    // Wall time the ended row waits for its final decode; shown in the live status badge only.
+    private val correctingWait = DictationStatusBadge.CorrectingWait()
     private val workerTiming = DictationWorkerTiming()
     private val streamDiagnostics = StreamRecognitionDiagnostics(currentRoute = {
         activeGraph.get()?.routeForPresentation()?.takeUnless { stopping.get() }
@@ -58,9 +60,17 @@ internal class OwnerOfflineDictation private constructor() {
             val capture = graph?.captureLiveProgress()
             val display = DictationLiveRows.selectProgress(progress, graph?.backlogged == true) { capture }
             val stages = DictationLiveRows.runningStages(progress, capture != null, workerTiming.activeStage())
+            // Numbers dictation_status already publishes: live rows, queue, silent streams, lexical-probe timing.
+            val queue = graph?.queueSnapshot()
+            val lexical = workerTiming.snapshot().lexicalAsr
+            val stats = DictationLiveStats.current.snapshot()
+            val correctingMs = correctingWait.observe(stats.lines.firstOrNull { it.correcting }?.utterance)
+            val badge = DictationStatusBadge.from(rows.size, queue?.pendingSamples ?: 0,
+                queue?.droppedFrames ?: 0L, queue?.droppedSamples ?: 0L, stats.silentStreams,
+                lexical.totalWallUs, lexical.totalAudioMs, correctingMs)
             if (stopping.get() || observed?.route?.isAuthorized() == false) return null
             if (presentation.isCurrent(observed) && presentation.held() === held)
-                return DictationLiveRows.Snapshot(rows, display, captureActive = observed != null, stages = stages)
+                return DictationLiveRows.Snapshot(rows, display, captureActive = observed != null, stages = stages, badge = badge)
         }
         return null
     }
@@ -226,7 +236,9 @@ internal class OwnerOfflineDictation private constructor() {
                             workerTiming = run.workerTiming,
                             trackFinalConfig = trackPool?.config { key ->
                                 run.presentation.heldOrdinal(key)?.let(run.speakers::confirmedOf)
-                            })
+                            },
+                            // A timed-out final falls back to the row's words as they show now, late words included.
+                            liveTextNow = run.presentation::waitingText)
                         pipeline = graph
                         run.activeGraph.set(graph)
                         source = null

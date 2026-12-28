@@ -20,14 +20,25 @@ internal fun DictationLiveStrip(
     rows: List<DictationLiveRows.Row>,
     modifier: Modifier = Modifier,
     render: @Composable (DictationLiveRows.Row) -> Unit,
+    badge: String? = null,
 ) {
-    if (rows.isEmpty()) return
+    if (rows.isEmpty() && badge == null) return
     // The row being spoken is the last one: follow it unless the reader scrolled away.
     Column(modifier.fillMaxWidth().testTag("dictation_live_source_strip")
         .verticalScroll(rememberDictationTailScroll())) {
         LiveSectionLabel()
+        badge?.let { DictationStatusBadgeLine(it) }
         for (row in rows) key(row.key) { render(row) }
     }
+}
+
+/** One compact line of numbers the live snapshot already holds: live tracks, capture queue, drops and
+ * worker RTF. Presentation only; no recognized text, audio or identity is involved. */
+@Composable
+internal fun DictationStatusBadgeLine(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier = modifier.fillMaxWidth().testTag("dictation_status_badge"),
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1, softWrap = false)
 }
 
 /** Both the guide card and debug compact fixture use this exact presentation
@@ -38,10 +49,12 @@ internal fun DictationCompactFeed(
     modifier: Modifier = Modifier,
     before: @Composable () -> Unit = {},
     renderLive: @Composable (DictationLiveRows.Row) -> Unit,
+    badge: String? = null,
     archive: @Composable () -> Unit,
 ) {
     Column(modifier.fillMaxWidth().testTag("home_dictation_feed")) {
         before()
+        badge?.let { DictationStatusBadgeLine(it) }
         if (rows.isNotEmpty()) {
             // Keep the section navigable for accessibility without spending a
             // visible line on a heading above already-labelled live rows.

@@ -122,12 +122,13 @@ object YoutubeSkipAd {
             // Debug fixture mode: this debug app and the debug kakao fixture APK (background Skip Ad QA) only, not any package.
             (debugFixtureMode(ctx) && (packageName == ctx.packageName || packageName == KakaoTools.PKG))
 
-    /** Scans the event's exact window for a clickable "skip ad" node and clicks it. True if one was pressed. */
-    fun maybeSkip(ctx: Context, service: AppBotA11yService, packageName: String, windowId: Int): Boolean {
-        if (!isEnabled(ctx)) return false
-        val pressed = service.clickSkipAdForEvent(packageName, windowId)
-        if (pressed) recordPress(ctx)
-        return pressed
+    /** Scans the event's exact window for a clickable "skip ad" node and clicks it. */
+    internal fun maybeSkip(ctx: Context, service: AppBotA11yService, packageName: String, windowId: Int): YoutubeSkipRescan.Result {
+        if (!isEnabled(ctx)) return YoutubeSkipRescan.Result.SwitchOff
+        val stage = service.clickSkipAdForEvent(packageName, windowId)
+        if (stage != "action_dispatched") return YoutubeSkipRescan.Result.NoPress(stage)
+        recordPress(ctx)
+        return YoutubeSkipRescan.Result.Pressed
     }
 
     private val SKIP_WORDS = listOf("skip ad", "skip ads", "skip", "건너뛰기", "광고 건너뛰기")
