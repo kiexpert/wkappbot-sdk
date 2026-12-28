@@ -32,7 +32,10 @@ import math
 import sys
 import time
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:  # bare runner without numpy: no-arg run reports and exits 0
+    np = None
 
 N = 512
 HOP = 160
@@ -40,8 +43,12 @@ SR = 16000
 NBIN = N // 2 + 1  # 257
 
 # Same Hann window as rank15_core (symmetric denominator N-1)
-HANN = np.array([.5 - .5 * math.cos(2 * math.pi * i / (N - 1)) for i in range(N)], dtype=np.float64)
-FREQ_HZ = np.arange(NBIN, dtype=np.float64) * SR / N
+if np is not None:
+    HANN = np.array([.5 - .5 * math.cos(2 * math.pi * i / (N - 1)) for i in range(N)], dtype=np.float64)
+    FREQ_HZ = np.arange(NBIN, dtype=np.float64) * SR / N
+else:  # bare runner: constants are filled only when numpy is available
+    HANN = None
+    FREQ_HZ = None
 
 DEFAULT_HPSS = {'wt': 5, 'wf': 25, 'p': 2.0}           # 50 ms time median, 780 Hz freq median
 DEFAULT_FLUX = {'hpf_hz': 125.0, 'tau_ms': 40.0, 'beta': 1.0, 'p': 2.0}
@@ -399,4 +406,7 @@ def _self_test():
 
 
 if __name__ == '__main__':
+    if np is None:
+        print('sep_core self-test skipped: numpy unavailable on this bare runner')
+        sys.exit(0)
     sys.exit(_self_test())

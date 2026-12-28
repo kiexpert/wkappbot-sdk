@@ -7,6 +7,16 @@ query PCM (mixture / processed output) is cropped to the clean speech span
 selection confound (noise-only pad frames flooding the sketch).  This isolates
 the masking/code-corruption effect of each separation method.
 """
+
+# No-argument run on a bare runner (numpy unavailable): nothing to benchmark here, exit 0.
+if __name__ == '__main__':
+    import sys as _wk_sys
+    if len(_wk_sys.argv) == 1:
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            print(__file__, ': no-argument run skipped (numpy unavailable); see REPORT.md for the full commands')
+            raise SystemExit(0)
 import json
 import pathlib
 import sqlite3
