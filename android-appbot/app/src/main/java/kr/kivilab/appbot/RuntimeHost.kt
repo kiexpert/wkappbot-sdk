@@ -102,6 +102,10 @@ object RuntimeHost {
         link(File(root, "bin/python3"), Runtime.PYTHON.launcher)
         link(File(root, "bin/python"), Runtime.PYTHON.launcher)
         link(File(root, "bin/node"), Runtime.NODE.launcher)
+        // the small command line tools (runtimes/tools.py): each name is a link to its file in the native library folder
+        index.optJSONObject("tools")?.optJSONObject(abi(ctx))?.let { tools ->
+            tools.keys().forEach { link(File(root, it), tools.getString(it)) }
+        }
         ready.writeText(stamp)
         unpackMs = SystemClock.elapsedRealtime() - began
         Log.i(TAG, "unpacked the runtimes in $unpackMs ms")
@@ -119,8 +123,12 @@ object RuntimeHost {
             "WKRT_HOME" to File(root, "python").path,
             "HOME" to ExecTool.home(ctx.filesDir).path,
             "WK_PROC" to ProcBroker.name(ctx),
-        ) + SystemCaBundle.environmentFor(bundle)
+        ) + SystemCaBundle.environmentFor(bundle) + toolEnvironment(root)
     }
+
+    /** openssl and tmux were built for another app's folders; these variables name ours instead. */
+    private fun toolEnvironment(root: File): Map<String, String> =
+        mapOf("OPENSSL_CONF" to "/dev/null", "LESSSECURE" to "1", "TMUX_TMPDIR" to File(root, "tmp").apply { mkdirs() }.path)
 
     /** The phone build and the app's last install time: a new build or an app update rewrites the certificate bundle. */
     private fun buildStamp(ctx: Context): String = runCatching {
