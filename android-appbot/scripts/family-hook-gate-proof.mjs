@@ -179,7 +179,7 @@ function decide(family, stdout) {
     const h = obj.hookSpecificOutput || {};
     return { decision: h.permissionDecision, reason: h.permissionDecisionReason };
   }
-  return { decision: obj.decision, reason: obj.reason };
+  return { decision: obj.decision, reason: obj.reason, grants: obj.permissionOverrides };
 }
 
 function runCase(c) {
@@ -212,11 +212,22 @@ function runCase(c) {
     });
     if (r.error) return { error: 'spawn failed: ' + r.error.message };
     const stdout = r.stdout || '';
-    const { decision, reason } = decide(c.family, stdout);
+    const { decision, reason, grants } = decide(c.family, stdout);
     const ms = Date.now() - started;
     // half of the shortest family timeout (20 s); most of a long command's time is the shell gate's own
     const extraErr = ms > 10000 ? `took ${ms} ms, want under 10000` : c.extra ? c.extra(app) : null;
-    return { rc: r.status, decision, reason, stdout, extraErr };
+    // agy's per-call grant: exactly the one command of an allowed shell call, and nothing for anything else
+    let call = null;
+    try {
+      const sent = JSON.parse(input);
+      call = sent.toolCall ? { tool_name: sent.toolCall.name, tool_input: sent.toolCall.args } : sent;
+    } catch { /* an unreadable payload grants nothing */ }
+    const shell = call && /^(run_command|bash)$/i.test(call.tool_name || '') && call.tool_input;
+    const command = shell ? call.tool_input.CommandLine ?? call.tool_input.command : undefined;
+    const want = c.family === 'agy' && decision === 'allow' && command !== undefined ? [`command(${command})`] : undefined;
+    const grantErr = JSON.stringify(grants) === JSON.stringify(want) ? null
+      : `permissionOverrides ${JSON.stringify(grants)}, want ${JSON.stringify(want)}`;
+    return { rc: r.status, decision, reason, stdout, extraErr: extraErr || grantErr };
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

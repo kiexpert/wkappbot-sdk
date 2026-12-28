@@ -99,6 +99,9 @@ def main():
             done = subprocess.run(["sh", app / "wk-family-hook.sh", family, "pre", app / "wkharness-lite.sh", work],
                                   input=payload.encode(), capture_output=True, env=env, timeout=30)
             out = json.loads(done.stdout)
+            if family == "agy":  # the per-call grant goes with an allow and with nothing else
+                want = [f"command({command})"] if out["decision"] == "allow" else None
+                check(out.get("permissionOverrides") == want, f"agy: the grant matches the {out['decision']}")
             return out.get("decision") or out["hookSpecificOutput"]["permissionDecision"]
 
         for family in ("agy", "codex"):

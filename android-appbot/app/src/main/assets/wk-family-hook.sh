@@ -29,6 +29,7 @@
 # FIRST-TASK PROOF: a command carrying wk-first-task-proof-ID is refused and one line is written to wk-hook-proof.log.
 
 FAM="$1"
+GRANT="" # set only after the gate allowed a command
 MODE="$2"
 GATE="$3"
 WORK="$4"
@@ -40,7 +41,13 @@ answer() {
   if [ "$FAM" = codex ]; then
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":"%s"}}\n' "$1" "$R"
   else
-    printf '{"decision":"%s","reason":"%s"}\n' "$1" "$R"
+    if [ "$1" = allow ] && [ -n "$GRANT" ]; then
+      # agy headless cannot ask: its documented per-call grant, for this one command text and only when the gate allowed it.
+      # A refusal, or a hook that never answers, grants nothing.
+      printf '{"decision":"allow","reason":"%s","permissionOverrides":["command(%s)"]}\n' "$R" "$GRANT"
+    else
+      printf '{"decision":"%s","reason":"%s"}\n' "$1" "$R"
+    fi
   fi
   exit 0
 }
@@ -343,7 +350,7 @@ if [ "$CN$FN" != 00 ]; then
       bash|run_command|run_shell_command|shell|shell_command|exec|exec_command)
         if [ -n "$WK_JUDGE" ] && [ -x "$WK_JUDGE" ] && [ -n "$WK_JUDGE_SOCKET" ]; then
           if printf '"%s"' "$T" | "$WK_JUDGE" "$WK_JUDGE_SOCKET" 8 >/dev/null 2>&1; then
-            answer allow "allowed by the app's gate"
+            GRANT=$T; answer allow "allowed by the app's gate"
           fi
           deny "$TOOL text over 1024 bytes and the app did not allow it (fail closed)"
         fi ;;
@@ -353,7 +360,11 @@ if [ "$CN$FN" != 00 ]; then
 fi
 rungate "$G"
 case "$RC" in
-  0) answer allow "allowed by the shell gate" ;;
+  0)
+    case "$TL" in
+      bash|run_command|run_shell_command|shell|shell_command|exec|exec_command) GRANT=$(plain "$CV") ;;
+    esac
+    answer allow "allowed by the shell gate" ;;
   2)
     L="${OUT%%
 *}"
