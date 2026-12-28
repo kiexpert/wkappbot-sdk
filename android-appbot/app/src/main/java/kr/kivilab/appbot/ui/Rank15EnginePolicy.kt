@@ -16,9 +16,11 @@ import java.nio.file.Path
  * equivalence classes, local collected DB join weights and the dynamic label ceiling).
  *
  * It arrives only inside a signed [Manifest] entry ([Kind.RANK15_POLICY]) and is never
- * executable: a closed JSON schema with fixed key sets, strict JSON types and bounded ranges.
- * A bundle with a policy that does not parse fails closed; bundles without one keep the
- * APK-built-in defaults. The local collected DB is never named, written or deleted here:
+ * executable: a closed JSON schema (the required base key sets plus the declared optional
+ * round-4 keys `fine.huberDelta`, `fine.setrankWeight` and `cascade`), strict JSON types and
+ * bounded ranges. A bundle with a policy that does not parse fails closed; bundles without one
+ * keep the APK-built-in defaults, and a policy without the optional keys keeps the round-3
+ * behaviour. The local collected DB is never named, written or deleted here:
  * [compatibleWithLocalDb] only tells the caller whether its own local DB schema can still be
  * joined against this policy version.
  */
@@ -45,7 +47,18 @@ internal data class Rank15EnginePolicy(
     val localDbSchemaMax: Int,
     val smokeSequence: IntArray,
     val smokeExpect: Char,
+    /**
+     * Round-4 optional fine-stage fields. Absent keys keep the round-3 defaults (Huber delta 1.0,
+     * no set+rank hybrid, no cascade), so an older WK15ENGINE1 policy parses exactly as before.
+     */
+    val fineHuberDelta: Double = 1.0,
+    val fineSetrankWeight: Double = 0.0,
+    /** Optional cheap stage-1 prefix: rank the shortlist with [resample]/[band] L2, rerank the best [topM]. */
+    val cascade: Cascade? = null,
 ) {
+    /** Round-4 cascade parameters (stage 1 = same feature, L2, [resample] points, +/-[band] DTW band). */
+    data class Cascade(val resample: Int, val band: Int, val topM: Int)
+
     /** Read-only compatibility check for the phone's own local collected DB schema; never mutates it. */
     fun compatibleWithLocalDb(schemaVersion: Int): Boolean = schemaVersion in localDbSchemaMin..localDbSchemaMax
 
@@ -66,13 +79,16 @@ internal data class Rank15EnginePolicy(
         private const val MAX_EQUIVALENCE_GROUP_SIZE = 64
         private val TOP_KEYS = setOf("schema", "policyVersion", "modeSplit", "maxLabels", "coarse", "fine", "aggregate",
             "equivalenceClasses", "localJoin", "localDbSchemaMin", "localDbSchemaMax", "smoke")
+        private val TOP_OPTIONAL_KEYS = setOf("cascade")
         private val COARSE_KEYS = setOf("bits", "topK", "cap")
         private val FINE_KEYS = setOf("resample", "feature", "distance", "band", "slope")
+        private val FINE_OPTIONAL_KEYS = setOf("huberDelta", "setrankWeight")
+        private val CASCADE_KEYS = setOf("resample", "band", "topM")
         private val AGGREGATE_KEYS = setOf("softminTau")
         private val LOCAL_JOIN_KEYS = setOf("enabled", "personalWeight", "publicFallback", "minObservations")
         private val SMOKE_KEYS = setOf("sequence", "expect")
         private val FEATURES = setOf("hamming24", "band_rank", "band_rank_cmvn")
-        private val DISTANCES = setOf("l1", "l2")
+        private val DISTANCES = setOf("l1", "l2", "huber")
         private val SLOPES = setOf("none", "p1")
         private val RESAMPLES = setOf(16, 24, 32, 48, 64)
 
@@ -85,10 +101,10 @@ internal data class Rank15EnginePolicy(
         }
 
         private fun parseRoot(root: JSONObject): Rank15EnginePolicy? {
-            exactKeys(root, TOP_KEYS)
+            keysIn(root, TOP_KEYS, TOP_OPTIONAL_KEYS)
             if (string(root, "schema") != SCHEMA) return null
             val coarse = obj(root, "coarse").also { exactKeys(it, COARSE_KEYS) }
-            val fine = obj(root, "fine").also { exactKeys(it, FINE_KEYS) }
+            val fine = obj(root, "fine").also { keysIn(it, FINE_KEYS, FINE_OPTIONAL_KEYS) }
             val aggregate = obj(root, "aggregate").also { exactKeys(it, AGGREGATE_KEYS) }
             val localJoin = obj(root, "localJoin").also { exactKeys(it, LOCAL_JOIN_KEYS) }
             val smoke = obj(root, "smoke").also { exactKeys(it, SMOKE_KEYS) }
@@ -103,6 +119,18 @@ internal data class Rank15EnginePolicy(
             require(distance in DISTANCES)
             val slope = string(fine, "slope")
             require(slope in SLOPES)
+            // Round-4 optional fields: absent = the original round-3 behaviour.
+            val huberDelta = if (fine.has("huberDelta")) {
+                require(distance == "huber")
+                decimal(fine, "huberDelta", 0.25, 8.0)
+            } else 1.0
+            val setrankWeight = if (fine.has("setrankWeight")) decimal(fine, "setrankWeight", 0.0, 4.0) else 0.0
+            val cascade = if (root.has("cascade")) {
+                val c = obj(root, "cascade").also { exactKeys(it, CASCADE_KEYS) }
+                val cascadeResample = int(c, "resample", 1, 64)
+                require(cascadeResample in RESAMPLES)
+                Cascade(resample = cascadeResample, band = int(c, "band", 1, 24), topM = int(c, "topM", 1, topK))
+            } else null
             val schemaMin = int(root, "localDbSchemaMin", 1, 100_000)
             val schemaMax = int(root, "localDbSchemaMax", schemaMin, 100_000)
             val groups = equivalenceClasses(root.get("equivalenceClasses"))
@@ -122,6 +150,7 @@ internal data class Rank15EnginePolicy(
                 localDbSchemaMin = schemaMin, localDbSchemaMax = schemaMax,
                 smokeSequence = smokeSequence(smoke.get("sequence")),
                 smokeExpect = smokeExpect(smoke.get("expect")),
+                fineHuberDelta = huberDelta, fineSetrankWeight = setrankWeight, cascade = cascade,
             )
             return policy
         }
@@ -166,6 +195,12 @@ internal data class Rank15EnginePolicy(
         private fun exactKeys(o: JSONObject, expected: Set<String>) {
             val actual = o.keys().asSequence().toSet()
             require(actual == expected) { "unexpected keys: $actual" }
+        }
+
+        /** Closed key set with declared optional round-4 keys: required keys must be present, nothing else allowed. */
+        private fun keysIn(o: JSONObject, required: Set<String>, optional: Set<String>) {
+            val actual = o.keys().asSequence().toSet()
+            require(actual.containsAll(required) && (required + optional).containsAll(actual)) { "unexpected keys: $actual" }
         }
 
         private fun obj(o: JSONObject, key: String): JSONObject {
