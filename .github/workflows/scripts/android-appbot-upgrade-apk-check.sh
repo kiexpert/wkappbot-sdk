@@ -3,7 +3,7 @@
 # `run` needs ANDROID_HOME and RUNNER_TEMP; with no argument it checks itself with stand-in build-tools.
 set -eu
 
-# apksigner words its certificate line "Signer #1 certificate ..." (build-tools 34) or "V2 Signer: certificate ..." (37).
+# apksigner is pinned to build-tools 34 ("Signer #1 certificate ..."); the wording of 37 ("V2 Signer: certificate ...") is read too.
 signer() {
   "$BT/apksigner" verify --print-certs "$RUNNER_TEMP/$1.apk" \
     | sed -nE 's/^(Signer #1|V[0-9.]+ Signer:) certificate SHA-256 digest: ([0-9a-f]{64})$/\2/p' | sort -u
@@ -12,7 +12,7 @@ code() { "$BT/aapt2" dump badging "$RUNNER_TEMP/$1.apk" | sed -n "s/^package:.* 
 
 check() {
   local pair got stable v2 control
-  BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+  BT="$ANDROID_HOME/build-tools/34.0.0" # pinned, as the signing steps of the other jobs are
   for pair in upgrade-v1:1 upgrade-v2:2 upgrade-control:3 upgrade-debug-v1:1 upgrade-debug-v2:2; do
     got="$(code "${pair%:*}")"
     [ "$got" = "${pair#*:}" ] || { echo "FAIL: ${pair%:*} has versionCode '$got', wanted ${pair#*:}"; return 1; }
@@ -28,19 +28,19 @@ check() {
 self_test() {
   local d a b
   d="$(mktemp -d)"; a="$(printf 'a%.0s' $(seq 64))"; b="$(printf 'b%.0s' $(seq 64))"
-  mkdir -p "$d/sdk/build-tools/37.0.0"
+  mkdir -p "$d/sdk/build-tools/34.0.0"
   # a stand-in APK is one line: versionCode, wording, digest
-  cat > "$d/sdk/build-tools/37.0.0/aapt2" <<'STUB'
+  cat > "$d/sdk/build-tools/34.0.0/aapt2" <<'STUB'
 #!/bin/sh
 read -r code wording digest < "$3"; echo "package: name='x' versionCode='$code' versionName='1'"
 STUB
-  cat > "$d/sdk/build-tools/37.0.0/apksigner" <<'STUB'
+  cat > "$d/sdk/build-tools/34.0.0/apksigner" <<'STUB'
 #!/bin/sh
 read -r code wording digest < "$3"
 case "$wording" in old) p="Signer #1" ;; new) p="V2 Signer:" ;; *) exit 0 ;; esac
 echo "$p certificate DN: CN=x"; echo "$p certificate SHA-256 digest: $digest"
 STUB
-  chmod +x "$d"/sdk/build-tools/37.0.0/*
+  chmod +x "$d"/sdk/build-tools/34.0.0/*
   row() { # row <what> <text expected> <v1 wording digest> <v2 wording digest> <control wording digest>
     local out
     echo "1 $3" > "$d/upgrade-v1.apk"; echo "2 $4" > "$d/upgrade-v2.apk"; echo "3 $5" > "$d/upgrade-control.apk"
