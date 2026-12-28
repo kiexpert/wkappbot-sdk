@@ -1,0 +1,95 @@
+{
+  "id": "appbot-dictation-speaker-rhythm-noise-tokens-ref",
+  "app": "wkappbot-sdk",
+  "title": "AppBot dictation speaker/rhythm/noise token REF: 2026-12-28 measured numbers, papers and PR record",
+  "title_ko": "화자지문·음절리듬·노이즈 토큰 실측 기록(2026-12-28)",
+  "desc": "T3 ref for appbot-dictation-speaker-rhythm-noise-tokens. Dated 2026-12-28 evidence: source-verified status matrix, papers (Dataflow/MillWheel, ROVER, confusion networks/MBR, d-vector/x-vector/CAM++, modulation spectrum, P-center, spectral flatness/HNR/minimum statistics, AudioSet), synthetic eSpeak panel numbers for speaker fingerprint (CAM++ AUC 0.981 vs MFCC 0.867), syllable rhythm (MAPE 0.05-0.14 vs WordBeat 0.40-0.78, tempo change 4/4, 0/4 false alarms), noise tokens (pure-noise block 0.84-1.00, clean keep 0.977, wind RMS gate 2/2 -> token 0/2) and the real-time sort/merge stress (DictationFeedOrder.kt:58 flush 0.17 ms bounded vs 5.8-21 ms at 16k rows, 50k rows 33.7 ms; DeferredRecognitionQueue guard 92.7% reject under 1 ms+300 ms jitter; LiveWordDeltaReducer stable demotions 2,666; final queue 56 archived-from-live, 5 waited-at-bound). Keywords: speaker fingerprint, 음절리듬, syllable rhythm, 노이즈간섭 토큰, noise token, interference token, 실시간 소팅, 실시간 병합, real-time sort, merge, watermark, out-of-order, ROVER, confusion network, bounded min-heap, backpressure, 한/영 분리 레인, Rank15 연동, 화자지문, 음절 리듬, 발화속도, 노이즈 토큰, 스펙트럼 평탄도, spectral flatness, ZCR, HNR, wind, clip, impulse, hum, CAM++",
+  "steps": [
+    "2026-12-28 SCOPE: synthetic TTS only (eSpeak-NG WASM 1.52-dev ko/ko+whisper, FFmpeg atempo 1/1.5/2/3, synthetic white/pink/wind/hum/impulse/silence, clipped speech), seed 20261228, host CPython 3.12 / numpy 2.5.4 / node 22.14 / ffmpeg n9.0.2; CAM++ baseline via sherpa-onnx 2.0.4 wheel + the app model sha256 53cab20b...574b. No human recordings; timings are host CPython ports (no JVM/ART) — not phone latency.",
+    "SPEAKER NUMBERS (36 clips = 6 eSpeak voices x 2 sentences x clean/1.5x/10 dB white): pairwise AUC/EER — mfcc_meanstd 0.858/0.175 clean, 0.856/0.175 1.5x, 0.469/0.492 10 dB; mfcc_cmvn 0.647/0.375; mfcc_tilt 0.867/0.167, 10 dB 0.672/0.333; mfcc_tilt_session 0.847/0.167, 10 dB 0.728/0.208; app campplus_192 0.981/0.025 clean, 1.000/0.000 1.5x, 0.956/0.033 10 dB. TAR/FAR@.45 clean: mfcc 1.0/1.0 (everything accepted), mfcc_tilt_session 0.67/0.13, CAM++ 1.0/0.633. Online numbering via the app's LiveSpeakerTurns(.45, max 6): cheap vectors -> 1 number (all merged), CAM++ -> 2 numbers (3+3). eSpeak +modifier applies only one (ko+m2+whisper == ko+f3+whisper, identical bytes) so no synthetic whisper speaker panel. Host ms/clip: mfcc 8-12 ms, CAM++ 44 ms.",
+    "RHYTHM NUMBERS (32 clips): WordBeat port MAPE 0.271/0.232/0.398/0.500/0.663/0.614/0.783 (ko 1x..3x, whisper 1x..3x; whisper 3x invalid 0/4) vs improved 0.072/0.261/0.051/0.135/0.054/0.051/0.143/0.219; valid 4/4 in 31/32 cells; bucket accuracy improved 1.0/0.5/1.0/1.0/0.5/0.5/0.5/0.25 vs WordBeat 1.0/1.0/0/0/0/0/0/0. Noise-only abstain 0/6 vs WordBeat 2/6 (wind 5.0, impulse 4.5 syl/s). Tempo change: 4/4 splices (B 1->2 0.5 s, B 1->3 0.0 s, D 1->2 0.4 s, D 1->3 0.9 s), constant controls 0/4. Host ms/clip: improved 1.09 vs WordBeat 2.07.",
+    "NOISE TOKEN NUMBERS (calibration 2,687 frames; test 7 clips x 8 spans): clean keep 0.977 (accuracy 0.859); white 10 dB keep 0.829 block 0.994; pink 10 dB keep 0.949 block 0.786; white 0 dB keep 0.273 block 1.0; pink 0 dB keep 0.948 block 0.649; clipped speech 0.897; pure noise accuracy white 0.973, pink 0.960, wind 0.747, hum 0.993, impulse 1.000, silence 1.000; pure noise block 1.00/0.96/0.84/0.99/1.00. Host 18 us per 20 ms frame; 2.89 ms per 3 s clip median. Existing RMS gate fired on pure wind 2/2 (token gate 0/2); existing WhisperSoundCode.hint gave NONE on wind/hum/impulse/pink (DIFFUSE white 2/2, SILENT silence 2/2). <crosstalk> UNMEASURED. Thresholds: pink_sf .2497, white_sf .44, white_high .16, low_wind .6244, low_hum .9818, wind_zcr .0235, imp_burst .9876, imp_crest 13.0, silence -60 dBFS, clip >=2 samples >=32000.",
+    "SORT/MERGE STRESS (rt_stress.py, ports of existing Kotlin; host CPython): burst 40k events -> DictationFeedOrder.rows flush p50 5.8 ms / p95 21.0 ms / max 35.3 ms at <=15,985 rows; multi-source 6 lanes 50,200 events with feed bound 300 -> flush p50 0.17 ms, 0 inversions; out-of-order jitter 300 ms -> 0 order inversions but 75.4% late rows inserted above already-shown, DeferredRecognitionQueue.offer rejects 92.7% (1 ms sequence spacing stress); duplicates 10k (2k duplicate deliveries) -> LiveRows.project 0 duplicate keys but LiveWordDeltaReducer demotes 2,666 previously stable words (LiveWordStream.kt:86-92); noise storm 100k -> DictationPcmRing drops 93.5% (50x slower consumer), status 64 bound evicts 1,936; if noise tokens go into rows(): 1k 0.32 ms, 5k 1.12 ms, 10k 9.0 ms, 20k 9.9 ms, 50k 33.7 ms per flush; speaker named update 24.6 us (cap 256); final queue slow stretch -> max waiting 47 (117.5 s), 56 archived-from-live, 5 waited-at-bound (80 s worker block total).",
+    "PAPERS (all verified by live search, full table in experiments/audio-tokens-v2/PAPERS.md): Akidau 2015 Dataflow Model (PVLDB 8(12):1792), Akidau 2013 MillWheel (PVLDB 6(11):1033), Fiscus 1997 ROVER (ASRU), Mangu/Brill/Stolcke 2000 confusion networks, Povey 2011 MBR/CNC, Variani 2014 d-vector, Snyder 2017/2018 x-vector, Wang 2023 CAM++ (arXiv 2303.00332), Dehak 2011 cosine, Ravanelli 2021 ECAPA-TDNN, Kanda 2013 CMVN/DCN, Sigmund 2006 long-term spectrum, Espy-Wilson 2006 spectral tilt, Davis & Mermelstein 1980 MFCC, Zhang/Zou/Ding 2023 modulation spectrum vs local envelope (arXiv 2301.05898), de Jong & Wempe 2009 syllable nuclei (BRM 41:385), Elvira-Garcia 2022 Loquens e090, Morton/Marcus/Frankish 1976 P-center, Marcus 1981, Parthasarathi 2010 privacy-sensitive SND features, Moattar 2009 SF VAD, Sohn 1999 LR VAD, Martin 2001 minimum statistics, Nelke 2016/2014 wind, Rhodes 2017, Eaton & Naylor 2014 clipping, Hansen 2021 ClipDaT, Malucha & Sigmund 2022 HNR, Qi & Hillman 1997 HNR, Gemmeke 2017 AudioSet.",
+    "ARTIFACTS: experiments/audio-tokens-v2/{audio_tokens_v2.py, rt_stress.py, results-synthetic.json, results-rt-stress.json, README.md, PAPERS.md, REPORT.md}; skills skills/wkappbot-sdk/appbot-dictation-speaker-rhythm-noise-tokens{,-howto,-ref}.skill.json; PR on branch exp/audio-tokens-v2-20261228 (base main; merge forbidden; CI script_selftest / selftest_sidecar no-arg PASS; skill-check validate_skills + validate_skill_chain); workspace report notes/dictation-speaker-rhythm-noise-report.md. AppBot MCP used for skill search/read (deviceOnline true, build 7.14.658.1658); gh CLI used for PR/files/CI after MCP read tools.",
+    "NEGATIVE RESULTS TO REMEMBER: lightweight MFCC cosine cannot replace CAM++ (10 dB AUC 0.47-0.73, everything accepted at .45); eSpeak whisper erases the voice modifier; modulation-spectrum peak alone is not a syllable rate for short clips (Zhang 2023); WordBeat 10 syl/s cap; 3x syllable rate is undercounted (MAPE 0.14-0.22); wind token accuracy only 0.747; 0 dB speech keep collapses for white noise (0.27); hard rate-bucket routing not justified; never put noise tokens in the rows list."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-dictation-speaker-rhythm-noise-tokens-ref",
+      "expect": "dated 2026-12-28 measured numbers and limitations",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-dictation-speaker-rhythm-noise-tokens",
+      "expect": "core rules for speaker/rhythm/noise and the existing sort/merge",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-dictation-speaker-rhythm-noise-tokens-howto",
+      "expect": "fields, thresholds and validation commands",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill search noise token speaker fingerprint 2026-12-28 measured",
+      "expect": "appbot-dictation-speaker-rhythm-noise-tokens-ref in the top hits",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "appbot",
+    "dictation",
+    "ref",
+    "3tier",
+    "speaker-fingerprint",
+    "화자지문",
+    "syllable-rhythm",
+    "음절리듬",
+    "noise-token",
+    "노이즈간섭",
+    "campplus",
+    "wordbeat",
+    "spectral-flatness",
+    "hnr",
+    "watermark",
+    "real-time-sort",
+    "rover",
+    "confusion-network",
+    "measured",
+    "2026-12-28",
+    "papers",
+    "appbot-dictation-speaker-rhythm-noise-tokens"
+  ],
+  "source_refs": [
+    "experiments/audio-tokens-v2/README.md",
+    "experiments/audio-tokens-v2/PAPERS.md",
+    "experiments/audio-tokens-v2/REPORT.md",
+    "experiments/audio-tokens-v2/audio_tokens_v2.py",
+    "experiments/audio-tokens-v2/rt_stress.py",
+    "experiments/audio-tokens-v2/results-synthetic.json",
+    "experiments/audio-tokens-v2/results-rt-stress.json",
+    "android-appbot/app/src/main/cpp/dictation-stream/speaker.cpp",
+    "android-appbot/app/src/main/java/**/ui/SpeakerEmbeddingEngine.kt",
+    "android-appbot/app/src/main/java/**/ui/LiveSpeakerRows.kt",
+    "android-appbot/app/src/main/java/**/ui/SavedSentenceSpeakers.kt",
+    "android-appbot/app/src/main/java/**/ui/WordBeatBoundaryDetector.kt",
+    "android-appbot/app/src/main/java/**/ui/BoundedOfflineUtterance.kt",
+    "android-appbot/app/src/main/java/**/ui/DictationLiveRows.kt",
+    "android-appbot/app/src/main/java/**/ui/WhisperSoundCode.kt",
+    "android-appbot/app/src/main/java/**/ui/LiveWindowAsr.kt",
+    "android-appbot/app/src/main/java/**/ui/DictationFeedOrder.kt",
+    "android-appbot/app/src/main/java/**/ui/LiveWordStream.kt",
+    "android-appbot/app/src/main/java/**/ui/AsyncDictationPump.kt",
+    "android-appbot/app/src/main/java/**/ui/DictationFinalQueue.kt",
+    "android-appbot/app/src/main/java/**/ui/DeferredRecognitionQueue.kt",
+    "android-appbot/app/src/main/java/**/ui/DictationStatusTimeline.kt",
+    "android-appbot/app/src/main/cpp/dictation-stream/window.cpp",
+    "android-appbot/app/src/main/cpp/dictation/bridge.cpp"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-28",
+  "updated": "2026-12-28",
+  "version": "1.0"
+}

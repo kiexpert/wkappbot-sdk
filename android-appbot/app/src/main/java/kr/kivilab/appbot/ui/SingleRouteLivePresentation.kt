@@ -107,6 +107,9 @@ internal class SingleRouteLivePresentation<R : Any> {
     /** The same list instance until a row is added or removed. */
     @Synchronized fun held(): List<Pair<R, DictationLiveRows.Row>> = waitingRows
 
+    // Read the genuine producer ordinal for this exact final key, only while held.
+    @Synchronized fun heldOrdinal(key: Any): Long? = waiting[key]?.second?.utteranceOrdinal
+
     /** The real BoundedOfflineUtterance first COLLECTING update follows VAD acceptance.
      * Unknown acoustic noise/ordinary waiting never allocates an utterance ordinal. */
     @Synchronized fun progress(route: R?, evidence: DictationLiveProgress?) {

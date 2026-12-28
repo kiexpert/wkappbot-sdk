@@ -89,6 +89,45 @@ class BoundedOfflineUtteranceTest {
         repeat(35) { assertSame(OfflineDictationPipeline.Observation.None, r.acceptPcm16(silence, 320)) }
     }
 
+    private inner class MaskedRun(mask: NoiseTokenMask?) {
+        var previews = 0
+        var decodeCalls = 0
+        var decoded: ShortArray? = null
+        val recognizer = BoundedOfflineUtterance(Fixture(), { data, count ->
+            decodeCalls++; decoded = data.copyOf(count)
+            OfflineDictationPipeline.Observation.Discard
+        }, null, livePreview = LiveWordPreviewCadence({ _, _ -> previews++; "회의 API" }, { true }, { 0L }), noiseMask = mask)
+        fun run(): MaskedRun {
+            repeat(150) { recognizer.acceptPcm16(voice, 320) }
+            repeat(32) { recognizer.acceptPcm16(silence, 320) }
+            return this
+        }
+    }
+
+    @Test fun withoutANoiseMaskTheLivePreviewAndTheFinalAudioAreUnchanged() {
+        val run = MaskedRun(null).run()
+        assertEquals(1, run.previews)
+        assertEquals(1, run.decodeCalls)
+        assertNotNull(run.decoded)
+    }
+
+    @Test fun aNonSpeechNoiseTokenIsOptInAndSkipsOnlyThePreviewAttempt() {
+        val baseline = MaskedRun(null).run()
+        var asked = 0
+        val masked = MaskedRun(NoiseTokenMask { _, _, _ -> asked++; NoiseToken.WIND }).run()
+        assertTrue(asked >= 150)
+        assertEquals(0, masked.previews)
+        assertEquals(1, masked.decodeCalls)
+        assertArrayEquals(baseline.decoded, masked.decoded)
+    }
+
+    @Test fun aSpeechNoiseTokenLetsThePreviewThrough() {
+        val baseline = MaskedRun(null).run()
+        val masked = MaskedRun(NoiseTokenMask { _, _, _ -> NoiseToken.SPEECH }).run()
+        assertEquals(baseline.previews, masked.previews)
+        assertEquals(1, masked.previews)
+    }
+
     @Test fun weakResultStaysUnverified() {
         val r = BoundedOfflineUtterance(Fixture()) { _, _ ->
             OfflineDictationPipeline.Observation.Endpoint("미확인", OfflineDictationResults.Evidence.UNVERIFIED)

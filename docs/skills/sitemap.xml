@@ -55,7 +55,9 @@
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-core/file-as-scheduler-pending-prompts-pattern.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-kih/codex-hook-wiring.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-kih/skill-edit-failure-fallback-recovery.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wisdom-reflex-field-lessons.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-phone-builtin-tools.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/cdp-tab-identity-design.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/sdk-gg-main-automation.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/sdk-launcher-maintenance.html</loc></url>
@@ -75,6 +77,7 @@
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wkdr-emergency-doctor-wkappbot-core-spawn-storm-kill.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wkjobs-ai-process-monitor.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-physical-noise-removal.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/dictation-rank15-whisper-experiment.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-signed-guide-qa.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-rhythm-timing.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-recognition-dictionary.html</loc></url>
@@ -252,7 +255,10 @@
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-kih/gemini-harness-decoupling-lessons.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-kih/harness-approval-ledger-callee-side-enforcement.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-kih/harness-omega-guard.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/agent-cmd-parallel-sectors-and-gates.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-dictation-engines-and-language-pass.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-mcp-gateway.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-mcp-pairing-and-session-gates.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/placement-port-pid-filter.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/cross-repo-claude-notify.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/gmail-support-bot.html</loc></url>
@@ -273,6 +279,7 @@
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/youtube-ad-skipper.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-stereo-source-separation.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-live-renderer.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-dictation-speaker-rhythm-noise-tokens.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-webbot/cdp-appbot-sleep.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-webbot/cdp-abnormal-tab-remediation.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-webbot/cdp-latency-over-1s-is-a-state-detection-bug-not-a-cdp-block.html</loc></url>

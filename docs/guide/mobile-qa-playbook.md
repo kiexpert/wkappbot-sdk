@@ -217,5 +217,7 @@ How to read it: open the failing job log, search for `FAIL: command failed (exit
 
 Fix and rule: a debug build loads and fetches the required list only when `files/required-skills-enforce` exists in the app's files dir (`RequiredSkillsSync`); release and play builds always require a list and fail closed with `required skill list not received (<reason>); retrying on next call`. The fail-closed path is proven on the JVM host (`host-receipts-proof.py`, `HOST RECEIPTS RESULT 12/12`), not on the emulator. Fixed by PR 1061 (main a25046e4): `android-appbot-build` run 50596537505 passed and published release `android-appbot-r1107`.
 
+See also (2026-12-27, live gateway connection): the owner pairing code exchange, the skills-lock then intent-lock order on a fresh `mcp-session-id`, the Cloudflare Error 1010 User-Agent block, and the `github_no_matching_current_enrollment` fallback are recorded in `docs/APPBOT-MCP-CONNECTION-LESSONS.md` and the public skill `appbot-mcp-pairing-and-session-gates` (with `-howto` and `-ref`).
+
 Second recipe, same day (PR 1063 job 156128282703): `FAIL: the foreground changed from 'X' to 'X X'` in the update-stays-in-background check. `dumpsys window` prints one `mCurrentFocus` line per display that has a focus; compare only the first (`| head -n 1`).
 
