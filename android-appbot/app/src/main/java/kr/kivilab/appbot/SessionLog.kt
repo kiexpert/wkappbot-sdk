@@ -53,6 +53,24 @@ class SessionLog(private val root: File, private val appVersion: String, private
                  private val clock: () -> Long = { System.currentTimeMillis() },
                  private val newUuid: () -> String = { UUID.randomUUID().toString() }) {
     private val lastUuid = HashMap<String, String?>()
+    private val taken = LinkedHashSet<String>()
+
+    /**
+     * Keeps [values] (secrets taken out of a typing call) out of every row written from now on, whatever call shows them again:
+     * a later screen read, a task's result, a notice. Held in memory only, the newest [HELD].
+     */
+    @Synchronized fun hide(values: List<String>) {
+        values.filter { it.length >= 4 }.forEach { taken.remove(it); taken.add(it) }
+        while (taken.size > HELD) taken.remove(taken.first())
+    }
+
+    // ids and hashes are ours, not text: they stay
+    private fun scrub(v: Any): Any = when (v) {
+        is JSONObject -> JSONObject().also { o -> v.keys().forEach { k -> o.put(k, if (k in KEPT) v.get(k) else scrub(v.get(k))) } }
+        is JSONArray -> JSONArray().also { a -> for (i in 0 until v.length()) a.put(scrub(v.get(i))) }
+        is String -> taken.fold(v) { text, secret -> text.replace(secret, "***") }
+        else -> if (v.toString() in taken) "***" else v
+    }
 
     private fun iso(ms: Long): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(ms))
     private fun dir(c: Caller) = File(root, c.folder).also { it.mkdirs() }
@@ -91,8 +109,8 @@ class SessionLog(private val root: File, private val appVersion: String, private
         val row = JSONObject().put("type", type).put("uuid", uuid).put("parentUuid", parent ?: JSONObject.NULL)
             .put("sessionId", sessionId).put("timestamp", iso(clock())).put("cwd", "appbot://" + (c.pkg ?: c.name ?: "unknown"))
             .put("version", appVersion).put("appbotClient", c.json())
-        if (role != null && content != null) row.put("message", JSONObject().put("role", role).put("content", content))
-        extra?.keys()?.forEach { row.put(it, extra.get(it)) }
+        if (role != null && content != null) row.put("message", JSONObject().put("role", role).put("content", scrub(content)))
+        extra?.keys()?.forEach { row.put(it, if (it in KEPT) extra.get(it) else scrub(extra.get(it))) }
         file.appendText(row.toString() + "\n")
         lastUuid[key] = uuid
     }
@@ -137,6 +155,9 @@ class SessionLog(private val root: File, private val appVersion: String, private
     private fun bodyText(args: JSONObject): String? = listOf("text", "prompt", "body", "message").firstNotNullOfOrNull { k -> args.optString(k).takeIf { it.isNotEmpty() } }
 
     companion object {
+        private const val HELD = 64
+        private val KEPT = setOf("type", "id", "tool_use_id", "toolUseId", "claudeToolUseId", "argsSha256")
+
         /** A stable UUID for a caller session when the client sends no Mcp-Session-Id. */
         fun derivedSessionId(token: String, clientName: String?): String =
             UUID.nameUUIDFromBytes(("appbot-session|" + sha(token) + "|" + (clientName ?: "")).toByteArray()).toString()

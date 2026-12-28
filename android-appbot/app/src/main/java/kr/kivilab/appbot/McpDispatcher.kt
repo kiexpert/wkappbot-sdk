@@ -42,6 +42,7 @@ internal class McpDispatcher(
         val issuedLocal = verifiedSession?.takeIf { sessionIds.isLocal(owner, it) }
         val journalHeader = issuedLocal?.let(LocalAiTools::journalId) ?: sessionHeader
         val logged = parsed?.let { flows.forLog(it) }
+        logged?.let { recorder.hide(it.secrets) }
         val rec = logged?.let { recorder.begin(it.request, token, callerUid, callerPackage, journalHeader) }
         rec?.request()
         // Google Play build: one explicit user-requested action per request, never a batch and never two at once (the Accessibility API policy)

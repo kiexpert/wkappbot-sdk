@@ -12,6 +12,8 @@ internal class AgyLocal(
     private val files: File,
     private val assetText: (String) -> String?,
     private val appVersion: () -> String?,
+    /** How the family hook asks the app about a command too long for its shell gate (JudgeBroker). */
+    private val judge: () -> Map<String, String>,
 ) {
     /** Starts one sector and returns its receipt; the answer comes later through [deliver] under the sector id. */
     fun start(model: String, brief: String, deliver: (String) -> Unit): JSONObject {
@@ -22,7 +24,7 @@ internal class AgyLocal(
             workRoot = File(files, "agy/work"),
             home = home,
             install = { AgyRuntime.install(it) },
-            run = { argv, cwd, h, ms, watch -> AgyRuntime.run(argv, cwd, h, ms, watch) },
+            run = { argv, cwd, h, ms, watch -> AgyRuntime.run(argv, cwd, h, ms, watch, env = judge()) },
             deliver = deliver,
             alternate = File(home, "agy/antigravity"),
             hooks = { hooks(home) },

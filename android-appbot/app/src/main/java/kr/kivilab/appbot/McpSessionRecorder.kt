@@ -25,6 +25,9 @@ class McpSessionRecorder(
                 .put("isError", result.optBoolean("isError"))
     }
 
+    /** Secrets just taken out of a request: no later row may carry them. */
+    fun hide(secrets: List<String>) { if (secrets.isNotEmpty()) runCatching { log().hide(secrets) } }
+
     fun begin(req: JSONObject, token: String, uid: Int?, pkg: String?, header: String?): Rec? {
         val method = req.optString("method")
         if (method != "initialize" && method != "tools/call") return null
