@@ -1,0 +1,18 @@
+diff --git a/tools/wkharness-lite.sh b/tools/wkharness-lite.sh
+index 500c30f6..32bdceea 100755
+--- a/tools/wkharness-lite.sh
++++ b/tools/wkharness-lite.sh
+@@ -476,7 +476,12 @@ cls_crash() { command -v wk_stopwatch_lap >/dev/null 2>&1 && wk_stopwatch_lap "l
+     *[Ww][Kk][Aa][Pp][Pp][Bb][Oo][Tt]*|*[Ss][Kk][Ii][Ll][Ll]*|*[Mm][Vv]*|*[Mm][Oo][Vv][Ee]*|*[Rr][Ee][Nn]*|*[Cc][Oo][Pp][Yy]*|*[Cc][Pp]*|*[Kk][Ii][Ll][Ll]*|*[Pp][Rr][Oo][Cc][Ee][Ss][Ss]*|*[Bb][Aa][Ss][Ee]64*|*[Ii][Ee][Xx]*|*[Ii][Nn][Vv][Oo][Kk][Ee]*|*[Pp][Yy]*|*[Nn][Oo][Dd][Ee]*|*[Rr][Uu][Bb][Yy]*|*[Pp][Ee][Rr][Ll]*|*[Pp][Hh][Pp]*|*[Dd][Ee][Nn][Oo]*|*[Bb][Uu][Nn]*|*[Cc][Hh][Ee][Cc][Kk][Oo][Uu][Tt]*|*[Rr][Ee][Ss][Tt][Oo][Rr][Ee]*|*[Ss][Tt][Aa][Ss][Hh]*|*[Ss][Uu][Gg][Gg][Ee][Ss][Tt]*|*[Rr][Mm]*|*[Dd][Ee][Ll]*|*[Ee][Rr][Aa][Ss][Ee]*|*[Uu][Nn][Ll][Ii][Nn][Kk]*|*[Tt][Rr][Uu][Nn][Cc][Aa][Tt][Ee]*|*[Cc][Ll][Ee][Aa][Rr]*|*[Nn][Ee][Ww]-*|*'>'*|*-[Ee]*) ;;
+     *) return 0 ;;
+   esac
+-  ckCXJ="$(printf '%s' "$1" | tr '\n\r' '  ')"
++  # Every byte outside printable ASCII becomes a percent sign in this matching copy only: the system grep of Android 14
++  # and 15 crashes (SIGSEGV in libc regexec) when a bracket expression meets a Hangul character. All class patterns are
++  # ASCII and a percent sign is no word, path, space or separator character for them, so no verdict changes. An empty
++  # copy means tr failed, and the call is refused.
++  ckCXJ="$(printf '%s' "$1" | LC_ALL=C tr '\n\r\t\v\f' '     ' | LC_ALL=C tr -c ' -~' '%')"; ckRC=$?
++  { [ "$ckRC" -eq 0 ] && [ -n "$ckCXJ" ]; } || deny "[emergency9] BLOCKED (fail-closed): the shell floor could not make its matching copy of the command (tr failed)."
+   # Second filter on the lower-cased text (decided before any grep or sed runs): a command that names none of the class
+   # words gets no class check, so ls, cat, Read and friends pass with no sed or grep. A class word that is present
+   # runs the checks, and a missing grep, sed or tr then refuses (fail-closed), never passes.
