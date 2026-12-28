@@ -28,6 +28,7 @@
 #include <vector>
 
 #ifdef _WIN32
+#include <fcntl.h>
 #include <io.h>
 #define WKHUSH_ISATTY(fd) _isatty(fd)
 #else
@@ -450,6 +451,12 @@ void pace_to_realtime(std::chrono::steady_clock::time_point t0, uint64_t samples
 }  // namespace
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    // Binary mode: raw PCM on stdin must not be CRLF-translated or truncated at
+    // Ctrl-Z, and NDJSON rows on stdout must keep a bare '\n' terminator.
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
     Options opt;
     const int pr = parse_args(argc, argv, &opt);
     if (pr != 0) return pr;
