@@ -60,6 +60,8 @@ internal class FlowDispatch(private val backend: McpBackend) {
         val secrets: List<String>,
         /** A typing call, secret or not, answers with the screen's changes, which hold what was in the field before. */
         private val typing: Boolean = false,
+        /** What the record keeps of the request; [request] is what the harness judges. They differ for a shell command. */
+        val record: JSONObject = request,
     ) {
         /** The answer as it may be written to a log; the caller's own answer is never touched, and this never throws. */
         fun reply(reply: JSONObject?): JSONObject? = when {
@@ -98,6 +100,15 @@ internal class FlowDispatch(private val backend: McpBackend) {
         if (argv.take(2) == listOf("flow", "run")) return with(JSONObject(args.toString()).put("args",
             JSONArray(argv.map { if ('=' in it) it.substringBefore('=') + "=***" else it })),
             argv.filter { '=' in it }.map { it.substringAfter('=') }.filter { it.length >= 4 })
+        if (argv.firstOrNull()?.lowercase() in setOf("sh", "exec")) {
+            // the judge keeps the whole command (the rest of it has to be judged); only the record loses the typed words
+            val raw = args.opt("args")
+            val (safeLine, words) = FlowSteps.hideInCommand(if (raw is JSONArray) argv.drop(1).joinToString(" ") else raw.toString())
+            if (words.isEmpty()) return kept
+            val safe = JSONObject(args.toString()).put("args", if (raw is JSONArray) JSONArray(listOf(argv[0], safeLine)) else safeLine)
+            val record = JSONObject(request.toString()).also { it.getJSONObject("params").put("arguments", safe) }
+            return Logged(request, words.filter { it.length >= 4 }, record = record)
+        }
         val text = FlowSteps.typed(name, args, argv) ?: return kept
         // whatever is typed now, the answer can show what was typed before: no typing call's answer is logged
         val plain = Logged(request, emptyList(), typing = true)

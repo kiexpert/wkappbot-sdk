@@ -22,8 +22,9 @@ internal object FlowSteps {
     fun typedAt(argv: List<String>): List<Int> {
         if (argv.getOrNull(1)?.lowercase() != "type") return emptyList()
         val from = when (argv[0].lowercase()) {
-            // `a11y type "phone:..#field" <text>`; every other form takes the text first: `a11y type <text> [target [package windowId]]`
-            "a11y" -> if (cliTargeted(argv)) 3 else return listOfNotNull(2.takeIf { it < argv.size })
+            // every word but a phone target and the known flags: which of them is the text depends on the form, and a
+            // badly written call is recorded too
+            "a11y" -> return (2 until argv.size).filter { argv[it] !in PhoneSteps.FLAGS && !argv[it].startsWith("phone:") }
             "browser", "cdp" -> 3
             "ime" -> 2
             else -> return emptyList()
@@ -34,7 +35,48 @@ internal object FlowSteps {
     /** The text a call types, for every road that types; null when it types nothing. */
     fun typed(tool: String, args: JSONObject, argv: List<String>): String? =
         if (tool == "a11y_type" || tool == "browser_type" || tool == "ime_type") args.optString("text")
-        else typedAt(argv).takeIf { it.isNotEmpty() }?.joinToString(" ") { argv[it] }
+        else typedAt(argv).takeIf { it.isNotEmpty() }?.let { at ->
+            // without a phone target the text is the first word: `a11y type <text> [target [package windowId]]`
+            if (argv[0].lowercase() == "a11y" && argv.none { it.startsWith("phone:") }) argv[at[0]] else at.joinToString(" ") { argv[it] }
+        }
+
+    private val TYPING_IN_COMMAND = Regex("(?i)\\b(?:input\\s+(?:[^\\s;&|]+\\s+)*?text|(?:a11y|ime|browser|cdp)\\s+type)\\s+")
+
+    /** Where the simple command starting at [from] ends: the next `; & |` or line end outside quotes. */
+    private fun commandEnd(command: String, from: Int): Int {
+        var quote = ' '
+        for (i in from until command.length) {
+            val c = command[i]
+            if (quote != ' ') { if (c == quote) quote = ' ' } else if (c == '"' || c == '\'') quote = c else if (c in ";&|\n") return i
+        }
+        return command.length
+    }
+
+    /** A shell command line as it may be recorded, and the words it types. */
+    fun hideInCommand(command: String): Pair<String, List<String>> {
+        val out = StringBuilder()
+        val typed = mutableListOf<String>()
+        var done = 0
+        for (m in TYPING_IN_COMMAND.findAll(command)) {
+            val from = m.range.last + 1
+            if (from < done) continue
+            val end = commandEnd(command, from)
+            if (end == from) continue
+            val words = McpArgs.argvOf(command.substring(from, end)).map { it.trim('"', '\'') }
+                .filter { it !in PhoneSteps.FLAGS && !it.startsWith("phone:") }
+            val verb = m.value.trim().lowercase()
+            typed += when {
+                verb.startsWith("a11y") -> words.take(1)
+                verb.startsWith("browser") || verb.startsWith("cdp") -> words.drop(1) // the first is the selector
+                else -> words
+            }
+            out.append(command, done, from).append("***")
+            if (command[end - 1] == ' ') out.append(' ')
+            done = end
+        }
+        out.append(command, done, command.length)
+        return out.toString() to typed
+    }
 
     fun browserTyping(tool: String, argv: List<String>) =
         tool == "browser_type" || argv.take(2) == listOf("browser", "type") || argv.take(2) == listOf("cdp", "type")
