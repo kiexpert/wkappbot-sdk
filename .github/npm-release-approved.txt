@@ -237,3 +237,5 @@
 1.2.8
 # 1.2.9: kih main aad96194702d5657ad1fc14b9360b8d002ca3465 (PR 941, core 7.14.309)
 1.2.9
+# 1.2.10: kih main ebbe4781d1a0583e8976f6ccaf12a5db4a1086bc (approval line from scripts/npm-approve-line.sh)
+1.2.10
