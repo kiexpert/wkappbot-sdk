@@ -28,7 +28,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Publish the program as one file per ABI (trimming with single-file fails on this pack: IL1007)
+      - name: Publish the program as one file per ABI (untrimmed; trimming fails here with IL1007)
         working-directory: android-appbot/managed-tools
         run: |
           set -eu
