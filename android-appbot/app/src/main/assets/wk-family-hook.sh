@@ -21,6 +21,9 @@
 # refuse. When it allows that, every tool call is refused.
 # ONE SHAPE FOR THE GATE: the gate judges tool_name Bash with a "command", and agy sends run_command with a "CommandLine", so
 # the hook hands the gate a payload it can judge. No command, two commands, or one that is not a string is refused.
+# AGY'S ENVELOPE: agy sends {modelName, stepIdx, conversationId, artifactDirectoryPath, workspacePaths, transcriptPath,
+# toolCall:{name, args}} and no tool_name (captured live). Only the call is judged: the envelope names agy's own folders on
+# every call, so judging it would refuse harmless calls and would vouch for a path the call itself has no right to.
 # FIRST-TASK PROOF: a command carrying wk-first-task-proof-ID is refused and one line is written to wk-hook-proof.log.
 
 FAM="$1"
@@ -101,6 +104,44 @@ jraw() {
   done
 }
 
+# jobj KEY: O is the raw text of the object that is the value of KEY in $IN; returns 1 when there is none.
+jobj() {
+  O=""
+  T="$IN"
+  while :; do
+    case "$T" in *"\"$1\""*) T="${T#*"\"$1\""}" ;; *) return 1 ;; esac
+    T="${T#"${T%%[![:space:]]*}"}"
+    case "$T" in :*) T="${T#:}"; break ;; esac
+  done
+  T="${T#"${T%%[![:space:]]*}"}"
+  case "$T" in \{*) ;; *) return 1 ;; esac
+  DEPTH=0
+  MARK='["{}]' # kept in a variable: a bare } would close the expansion below
+  while :; do
+    case "$T" in *[\"{}]*) ;; *) O=""; return 1 ;; esac
+    P="${T%%$MARK*}"
+    T="${T#"$P"}"
+    C="${T%"${T#?}"}"
+    T="${T#?}"
+    O="$O$P$C"
+    case "$C" in
+      \{) DEPTH=$((DEPTH + 1)) ;;
+      \})
+        DEPTH=$((DEPTH - 1))
+        [ "$DEPTH" -gt 0 ] || return 0 ;;
+      *)
+        # a string: a brace in it is text, and a quote after an odd number of backslashes belongs to it
+        while :; do
+          case "$T" in *\"*) ;; *) O=""; return 1 ;; esac
+          P="${T%%\"*}"; T="${T#*\"}"
+          O="$O$P\""
+          B="${P##*[!\\]}"
+          [ $((${#B} % 2)) -eq 1 ] || break
+        done ;;
+    esac
+  done
+}
+
 # 1. the payload must be present and one JSON object
 [ -n "$FAM" ] || answer deny "unknown family (fail closed)"
 case "$FAM" in agy|codex) ;; *) answer deny "unknown family (fail closed)" ;; esac
@@ -113,6 +154,25 @@ case "$IN" in
   *) deny "payload is not one JSON object (fail closed)" ;;
 esac
 [ "$MODE" = pre ] || deny "only the pre mode is wired (fail closed)"
+
+# 1a. agy's envelope: keep the call alone, in the one shape the steps below read
+case "$FAM:$IN" in
+  agy:*'"toolCall"'*)
+    case "$IN" in *'"tool_name"'*) deny "both toolCall and tool_name in the payload (fail closed)" ;; esac
+    [ "${#IN}" -le $((MAX_JUDGED * 2)) ] || deny "payload over 32 KB, too large to judge (fail closed)"
+    jobj toolCall || deny "toolCall is not an object (fail closed)"
+    IN="$O"
+    ARGS="{}"
+    REST="$IN"
+    if jobj args; then
+      ARGS="$O"
+      REST="${IN%%"$ARGS"*}${IN#*"$ARGS"}"
+    fi
+    IN="$REST"
+    jraw name
+    [ "$N$BADV" = 10 ] && [ -n "$V" ] || deny "toolCall without exactly one name (fail closed)"
+    IN="{\"tool_name\":\"$V\",\"tool_input\":$ARGS}" ;;
+esac
 
 # rungate PAYLOAD -- sets OUT and RC
 rungate() {
@@ -243,9 +303,21 @@ case "$D" in
   *kr.kivilab.appbot*)
     [ -n "$WORK" ] || deny "app private data and no work folder (fail closed)"
     case "$D" in *..*) deny "app private data reached through .. (fail closed)" ;; esac
-    case "$D" in
-      *"$WORK"*) ;;
-      *) deny "app private data outside the sector's work folder" ;;
+    # Every path is judged: agy names the work folder as Cwd on each command, so finding it once says nothing about the rest.
+    R="$D"
+    LEFT=""
+    while :; do
+      case "$R" in *"$WORK"*) ;; *) break ;; esac
+      LEFT="$LEFT${R%%"$WORK"*}"
+      R="${R#*"$WORK"}"
+      # a longer folder name (work2, work.old) is another folder
+      case "$R" in
+        ''|/*|\"*|\'*|[[:space:]]*|\;*|\&*|\|*|\)*|\,*|:*) ;;
+        *) LEFT="$LEFT$WORK" ;;
+      esac
+    done
+    case "$LEFT$R" in
+      *kr.kivilab.appbot*) deny "app private data outside the sector's work folder" ;;
     esac ;;
 esac
 
