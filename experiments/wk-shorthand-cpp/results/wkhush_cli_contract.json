@@ -54,10 +54,15 @@
                             "syl": 45419, "rej": 60559, "echo": 15140, "tempo": 12977,
                             "ended": 1, "crashed": false}
   },
+  "windows_ci": {
+    "workflow": "Script Self-Test (script_selftest), windows-latest",
+    "compiler": "mingw g++ 15.2.0",
+    "fix": "_setmode(_fileno(stdin/stdout), _O_BINARY) on _WIN32 so raw PCM stdin is not CRLF/Ctrl-Z translated and NDJSON rows keep a bare \\n"
+  },
   "platforms": {
     "linux_x86_64": "built and tested (host)",
     "android_arm64_v8a": "NDK guide + CMake target (not built; no NDK)",
-    "windows_x64_csharp": "MSVC guide + C# P/Invoke bridge ABI 2 (not compiled; no .NET/MSVC)",
+    "windows_x64_csharp": "CI script_selftest (windows-latest, mingw g++ 15.2.0): build.sh built wkhush.exe + all targets and tests/test_wkhush_cli.py PASS (SIGINT test posix-only skip); C# bridge ABI 2 not compiled (no .NET in container)",
     "macos_arm64_x64": "clang++ command/CMake (not built; no macOS host)",
     "web_miniapp": "existing offline HTML analyzer + pickle miniapp (unchanged)"
   }

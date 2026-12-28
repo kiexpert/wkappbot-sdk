@@ -15,6 +15,10 @@ Checks:
   - SIGINT ends a loop stream cleanly with the terminal "ended" row
   - parse errors are fail-closed (exit 2, nothing on stdout)
   - WAV (mono/stereo 16 kHz PCM16) and stdin raw PCM input
+
+On Windows the CLI switches stdin/stdout to binary mode (_O_BINARY); the stdin
+raw-PCM check below is what catches CRT text-mode translation (CRLF / Ctrl-Z).
+The SIGINT check is posix-only and skipped on Windows.
 """
 import json
 import math

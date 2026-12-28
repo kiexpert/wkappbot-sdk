@@ -7,13 +7,16 @@
 | --- | --- | --- | --- |
 | Linux `x86_64` | `wkhush` CLI (`C++20 -O3`) | 실제 빌드 + 계약 테스트 PASS | **실측 완료** |
 | Android `arm64-v8a` | NDK `wkhush` 실행 파일 + `libwk_shorthand_jni.so` + Kotlin 어댑터 | CMake 타깃/NDK 명령 추가, 문서화 | 빌드 가이드 (NDK 없음, 미빌드) |
-| Windows `x64` | `wkhush.exe` + C# P/Invoke (`WkShorthandNative.cs`, ABI 2) | C# 브리지에 ABI 2 필드·fingerprint API 반영, MSVC 명령 문서화 | 미컴파일 (.NET/MSVC 없음) |
+| Windows `x64` | `wkhush.exe` + C# P/Invoke (`WkShorthandNative.cs`, ABI 2) | CI `script_selftest`(Windows runner, mingw g++ 15.2.0)에서 `build.sh`로 `wkhush.exe` 포함 전 타깃 빌드 + CLI 계약 테스트 PASS. C# 브리지 ABI 2 반영·MSVC 명령 문서화 | **CLI 빌드/테스트 CI 완료** · C# 미컴파일 (.NET 없음) |
 | macOS `arm64 / x64` | `wkhush` CLI (`clang++ -std=c++20`) | 같은 소스(`unistd.h` isatty 분기) + CMake, 명령 문서화 | 미빌드 (macOS 호스트 없음) |
 | Web / 오프라인 미니앱 | `wk-shorthand-local.html` + 피클 미니앱 `🤫 wkhush` | 기존 웹 분석기/미니앱 유지, CLI와 같은 JSONL 계약 문서화 | 기존 완료 (변경 없음) |
 
 > 정직한 범위: 이 컨테이너에는 Linux x86_64 + `zig c++`(0.17.1, clang 프런트엔드)만 있다.
-> Android NDK · MSVC/.NET · macOS 호스트에서는 **빌드/실행하지 않았고**, 아래 명령은 같은 소스·같은
-> CMake 타깃을 그대로 쓰는 재현 가이드다. 실기기 수치(지연·배터리·TTS)는 측정하지 않았다.
+> **Windows x64는 PR의 CI `script_selftest`(windows-latest, mingw g++ 15.2.0)가 `build.sh`로 `wkhush.exe`·
+> `wk_wkhush_contract_test`를 빌드하고 `tests/test_wkhush_cli.py` 계약 테스트를 실행**해 PASS를 확인했다
+> (SIGINT 테스트만 posix 전용이라 skip). Windows에서 stdin PCM이 CRT 텍스트 모드로 손상되던 문제는
+> `_setmode(_O_BINARY)`로 고쳤다. Android NDK · C#(.NET) · macOS 호스트에서는 **빌드/실행하지 않았고**,
+> 아래 명령은 같은 소스·같은 CMake 타깃을 그대로 쓰는 재현 가이드다. 실기기 수치(지연·배터리·TTS)는 측정하지 않았다.
 
 ---
 
@@ -80,7 +83,12 @@ adb shell "chmod +x /data/local/tmp/wkhush && /data/local/tmp/wkhush --shorthand
 
 ---
 
-## 3) Windows `x64` — MSVC + C# P/Invoke 가이드 (미컴파일)
+## 3) Windows `x64` — mingw/MSVC + C# P/Invoke
+
+- **CI 실측**: `script_selftest`(windows-latest, mingw g++ 15.2.0)에서 `bash build.sh`가 `wkhush.exe` 와
+  `wk_wkhush_contract_test` 포함 전 타깃을 빌드했고, `python tests/test_wkhush_cli.py` 계약 테스트가 PASS
+  (base/fp/text/speak/오류/WAV/stdin; SIGINT 테스트는 posix 전용이라 Windows에서 skip).
+- C++ CLI는 `_WIN32`에서 `stdin/stdout`을 `_O_BINARY`로 열어 raw PCM과 NDJSON `\n`을 바이트 그대로 다룬다.
 
 C++ CLI (`wkhush.exe`):
 

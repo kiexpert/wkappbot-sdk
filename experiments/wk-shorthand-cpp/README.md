@@ -301,9 +301,10 @@ python3 tests/test_wkhush_cli.py       # CLI 계약 테스트 (무인자 안전:
 | 기존 회귀 | `wk_pipe_contract_test --dir` **105/0 PASS** · `wk_jni_contract_test` **14/0 PASS** · `wk_reset_carry_test` PASS · `wk_shorthand_bench capi` PASS (ABI v2) · `check_pipe_fixtures.py` 82행 errors 0 · Python 패리티 **972/972 불일치 0** |
 | CLI 처리 시간 (`--fast`, 프로세스 기동 포함) | `train_clean` 8.66 s 오디오 → 최소 **35.6 ms** (RTF 0.0041, 약 243× 실시간); 지문 ON도 35.6 ms로 동일 |
 | 무페이싱 루프 10초 (`--synth loop --fast`, SIGINT 종료) | 33,307.30 s 오디오 → **3,331× 실시간**, 134,096행, 크래시 0, `ended=1` |
+| Windows x64 CI (`script_selftest`, mingw g++ 15.2.0) | `build.sh`로 `wkhush.exe`·`wk_wkhush_contract_test` 빌드 OK + `tests/test_wkhush_cli.py` PASS (SIGINT 테스트만 posix 전용 skip). Windows stdin PCM은 `_setmode(_O_BINARY)`로 텍스트 모드 손상 방지 |
 
 5개 플랫폼 빌드/문서 매트릭스는 [`PLATFORMS.md`](PLATFORMS.md) 참조
-(Linux x86_64 실측 완료 · Android arm64-v8a NDK 가이드 · Windows x64/C# ABI 2 · macOS · Web/미니앱).
+(Linux x86_64 호스트 실측 · Windows x64 CI 빌드/계약 테스트 · Android arm64-v8a NDK 가이드 · macOS 가이드 · Web/미니앱).
 
 ## 정직한 한계
 
@@ -318,8 +319,9 @@ python3 tests/test_wkhush_cli.py       # CLI 계약 테스트 (무인자 안전:
 - Kotlin 어댑터는 실제 계약 소스 8개 파일을 그대로 컴파일했으나, Android 워커 그래프에 있는 `DictationWorkerTiming`·
   `DictationBacklogMonitor`·`OfflineDictationPipeline.Observation` 모양만 `ContractStubs.kt` 로 대체했다. 앱 UI/아카이브/IME/실제
   마이크 경로에는 아직 연결하지 않았고(기본 경로 무변경), 실기기 화면 검증은 하지 않았다.
-- `wkhush` CLI는 **Linux x86_64 호스트에서만 빌드·실행**했다. Android NDK arm64-v8a · Windows x64/MSVC/.NET · macOS는
-  같은 소스·같은 CMake 타깃을 쓰는 가이드만 두었고(PLATFORMS.md) 실빌드는 하지 않았다.
+- `wkhush` CLI는 **Linux x86_64 호스트**와 **Windows x64 CI(`script_selftest`, mingw g++)** 에서 빌드·계약 테스트를 거쳤다.
+  Android NDK arm64-v8a · macOS 실빌드와 C# 브리지 컴파일(.NET 없음)은 하지 않았고, 같은 소스·같은 CMake 타깃을 쓰는
+  가이드만 두었다(PLATFORMS.md).
 - `--speak` 는 **stderr 훅 줄(+TTY BEL)** 까지의 프로토타입이며 실제 속삭임 TTS(모바일/데스크톱 음성)는 어댑터 몫이다.
 - `--fingerprints` 12키는 기존 이벤트·8밴드 에너지에서 뽑은 **프로토타입 스칼라**다. `bc[1..6]`은 r10 산식 그대로지만 단일 경계 프레임 값(발화 평균 토큰 아님),
   `vtl_est`·`speaker_hint`·`noise_mask`는 보정·검증 전 프록시이며 화자 식별·의학적 추정·인식률 주장이 아니다.
