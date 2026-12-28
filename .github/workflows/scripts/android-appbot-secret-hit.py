@@ -31,7 +31,18 @@ def hits(data, secret):
                 yield field, text[max(0, at - 12):at + len(secret) + 12]
 
 
+def self_test():
+    """With no argument: an id hit is not a leak, a text hit is."""
+    rows = list(hits('{"uuid":"a123456","message":{"text":"is 123456"}}', "123456"))
+    assert [field for field, _ in rows] == ["uuid", "text"], rows
+    assert rows[0][0] in OURS and rows[1][0] not in OURS
+    print("PASS: a hit is named by its field")
+
+
 if __name__ == "__main__":
+    if len(sys.argv) < 3:
+        self_test()
+        sys.exit(0)
     for field, around in hits(sys.stdin.buffer.read().decode("utf-8", "replace"), sys.argv[1]):
         kind = "NOTE" if field in OURS else "LEAK"
         print(f"{kind}: {sys.argv[2]}: field {field}: {around!r}")
