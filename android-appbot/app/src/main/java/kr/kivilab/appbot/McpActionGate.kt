@@ -20,6 +20,8 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
     private class State {
         @Volatile var lastSkillSearchAtMs: Long? = null; @Volatile var refusals: Int = 0
         val read = ConcurrentHashMap<String, String>()
+        /** Every skill this session read, required or not: a comment may name any of them (GhCommentRule). */
+        val seen: MutableSet<String> = ConcurrentHashMap.newKeySet()
         /** Reads that arrived while no list was held (id -> hash, version as the receipt gave them): kept, and counted once the list arrives. */
         val pending = ConcurrentHashMap<String, Pair<String?, String?>>()
     }
@@ -41,6 +43,7 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
      * (a receipt with the list version and the content hash it served). Counts only for the current list version and, when given, the list's own hash.
      */
     fun recordRead(session: String, id: String, hash: String?, version: String?): Boolean {
+        if (id.matches(SKILL_ID)) state(session).seen.add(id.lowercase())
         val r = required
         if (r == null) { // no list yet: keep what arrived, it counts the moment the list does
             if (!id.matches(SKILL_ID)) return false
@@ -113,6 +116,9 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
             return refuse(session, "on-load", "$BRIEFING\n\n$REMEDY_ONLOAD")
         val last = state(session).lastSkillSearchAtMs
         if (last == null || clock() - last >= INTENT_IDLE_MS) return refuse(session, "intent", INTENT_TEXT)
+        GhCommentRule.body(tool, args, argv)?.let { body ->
+            GhCommentRule.refusal(body, state(session).seen)?.let { return refuse(session, "comment-skill", it) }
+        }
         return Decision.Allow
     }
 

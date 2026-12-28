@@ -45,6 +45,27 @@ internal object CoreCommandGate {
         else -> null
     }
 
+    /** The longest comment GitHub takes is 65536 characters; its gh line with quotes written out stays under this. */
+    private const val MAX_GH_BYTES = 512 * 1024
+
+    /**
+     * Why a gh line may not run, or null. The JS risk floor judges it at every length, because only it holds the gh
+     * classes (deleting a repository or ref, forcing a ref); the shell hook then runs its other checks.
+     */
+    fun ghRefusal(ctx: Context, line: String): String? {
+        if ('\u0000' in line || line.toByteArray(Charsets.UTF_8).size > MAX_GH_BYTES) {
+            return "WKAppBot harness refused the command or could not verify it."
+        }
+        LongCommandGate.refusal({ ctx.assets.open(LongCommandGate.ASSET) }, line, ctx.filesDir.path, LONG_TIMEOUT_MS)
+            ?.let { return "WKAppBot harness refused the command: $it" }
+        return try {
+            LiteShellGate.evaluate(ctx.cacheDir, asset(ctx), companion(ctx), line, ctx.filesDir, true)
+                ?.let { "WKAppBot harness refused the command or could not verify it." }
+        } catch (_: Exception) {
+            "WKAppBot harness refused the command or could not verify it."
+        }
+    }
+
     private fun asset(ctx: Context) = LiteShellGate.Asset { ctx.assets.open("wkharness-lite.sh") }
     private fun companion(ctx: Context) = LiteShellGate.Asset { ctx.assets.open(LiteShellGate.COMPANION) }
 
