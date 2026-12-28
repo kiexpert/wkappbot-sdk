@@ -1,0 +1,118 @@
+DRAFT - THIRD-PARTY NOTICES AND WRITTEN SOURCE OFFER (GPL / LGPL / GFDL COMPONENTS)
+DRAFT - owner decision pending. Not for distribution until approved.
+
+Scope: Termux aarch64 packages pinned in android-appbot/runtimes/tools-pins.json.
+Excluded as already shipped by the app: libc++, openssl (the package; see openssl-tool below), zlib, sqlite (the package carries libsqlite; treated as excluded - owner to confirm), c-ares and libicu (not present in pins).
+openssl-tool (4.1.1) is listed because it is a separate package name; owner to confirm whether it ships.
+
+This draft lists only components whose licence file was read from the upstream source archive named below (sha256 of the archive as downloaded).
+
+1. GPL / LGPL / GFDL components with licence files read
+
+- git 2.98.0
+  Licence (as read): GPL-2.0
+  Licence files in this tree: git-2.98.0-COPYING, git-2.98.0-reftable_LICENSE, git-2.98.0-sha1dc_LICENSE.txt
+  Corresponding source: https://www.kernel.org/pub/software/scm/git/git-2.98.0.tar.xz
+  Archive sha256: e47d8a27b093a7f1c3bb7dd0b11af9a9f187b14b62349033f45e7e3c7ad15725
+- libuuid 2.42.4
+  Licence (as read): GPL-2.0 (util-linux COPYING); libuuid part Modified BSD
+  Licence files in this tree: libuuid-2.42.4-COPYING, libuuid-2.42.4-libuuid_COPYING
+  Corresponding source: https://mirrors.edge.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-2.42.4.tar.xz
+  Archive sha256: fbd62a100ab7bb8746ba0661255c3c48185b1e9021507c624da01fbc696330ec
+- tree 2.3.2
+  Licence (as read): GPL-2.0
+  Licence files in this tree: tree-2.3.2-LICENSE
+  Corresponding source: https://github.com/Old-Man-Programmer/tree/archive/refs/tags/2.3.2.tar.gz
+  Archive sha256: 22cf32e84e3eb508d97a9e991c2c3cc006b9dcf4afed201d96311c5c57d08fcf
+- zstd 1.6.0
+  Licence (as read): GPL-2.0 text present alongside BSD LICENSE (dual choice not verified in files read)
+  Licence files in this tree: zstd-1.6.0-COPYING, zstd-1.6.0-LICENSE
+  Corresponding source: https://github.com/facebook/zstd/archive/refs/tags/v1.6.0.tar.gz
+  Archive sha256: 289bb207935e5b4f241239f9832e665fa6b9636c3f87f479e125371e13842b8e
+- xxhash 0.8.4
+  Licence (as read): GPL-2.0 (cli/COPYING only; library is BSD-2-Clause)
+  Licence files in this tree: xxhash-0.8.4-LICENSE, xxhash-0.8.4-cli_COPYING
+  Corresponding source: https://github.com/Cyan4973/xxHash/archive/refs/tags/v0.8.4.tar.gz
+  Archive sha256: 5738270935e7c3d38a79b3adf7c9692566ce7895a25f67de43ad52ab504acd32
+- liblz4 1.12.0
+  Licence (as read): GPL-2.0-or-later for non-lib files (programs/tests/examples); lib/ is BSD-2-Clause
+  Licence files in this tree: liblz4-1.12.0-LICENSE, liblz4-1.12.0-lib_LICENSE
+  Corresponding source: https://github.com/lz4/lz4/archive/refs/tags/v1.12.0.tar.gz
+  Archive sha256: 90da509d3f0e5d4c6457ab1046a32c986a8e0785ab899086df1cffbcc2220954
+- less 710
+  Licence (as read): GPL-3.0 text (COPYING); LICENSE states the Less License
+  Licence files in this tree: less-710-COPYING, less-710-LICENSE
+  Corresponding source: https://www.greenwoodsoftware.com/less/less-710.tar.gz
+  Archive sha256: d1008fb78dcae1323ddab664bcb352a61f022b1b131bd8018548e021d975ec7a
+- libiconv 1.19.1
+  Licence (as read): GPL-3.0 (COPYING); LGPL-2.1 (COPYING.LIB)
+  Licence files in this tree: libiconv-1.19.1-COPYING, libiconv-1.19.1-COPYING.LIB
+  Corresponding source: https://ftp.gnu.org/gnu/libiconv/libiconv-1.19.1.tar.gz
+  Archive sha256: 9a06844846d664d7122161700c10a64480d7c7bcead3091925a785b38c91edab
+- libidn2 2.3.8
+  Licence (as read): GPL-3.0 (COPYING), GPL-2.0 (COPYINGv2), LGPL-3.0 (COPYING.LESSERv3)
+  Licence files in this tree: libidn2-2.3.8-COPYING, libidn2-2.3.8-COPYING.LESSERv3, libidn2-2.3.8-COPYINGv2, libidn2-2.3.8-COPYING.unicode
+  Corresponding source: https://ftp.gnu.org/gnu/libidn/libidn2-2.3.8.tar.gz
+  Archive sha256: f557911bf6171621e1f72ff35f5b1825bb35b52ed45325dcdee931e5d3c0787a
+- libunistring 1.5
+  Licence (as read): GPL-3.0 (COPYING); LGPL-3.0 (COPYING.LIB)
+  Licence files in this tree: libunistring-1.5-COPYING, libunistring-1.5-COPYING.LIB
+  Corresponding source: https://ftp.gnu.org/gnu/libunistring/libunistring-1.5.tar.xz
+  Archive sha256: fe89007a8a414ae4790b816b86859e877d3ab135db3c37f06541ff7e85ac344b
+- liburcu 0.15.7
+  Licence (as read): LGPL-2.1-or-later (library part)
+  Licence files in this tree: liburcu-0.15.7-LICENSE.md, liburcu-0.15.7-LICENSES_LicenseRef-Autoconf-exception-macro.txt, liburcu-0.15.7-LICENSES_LicenseRef-Boehm-GC.txt
+  Corresponding source: https://lttng.org/files/urcu/userspace-rcu-0.15.7.tar.bz2
+  Archive sha256: 2556b83adc0f9b3ac8024e613e17d014d04c4c49110604ce55fcb14eae32edd3
+- liblzma 5.8.5
+  Licence (as read): Not copyleft for liblzma (0BSD). Copyleft applies only to scripts (GPL-2.0+) and bundled getopt_long (LGPL-2.1+) per COPYING
+  Licence files in this tree: liblzma-5.8.5-COPYING, liblzma-5.8.5-COPYING.0BSD, liblzma-5.8.5-COPYING.GPLv2, liblzma-5.8.5-COPYING.GPLv3, liblzma-5.8.5-COPYING.LGPLv2.1
+  Corresponding source: https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz
+  Archive sha256: 7393bd41ebac79c9817547f27b599a55db5574978f5902453f5a9e6665fec789
+- xz-utils 5.8.5
+  Licence (as read): Same as liblzma (0BSD tools; GPL-2.0+ scripts; LGPL-2.1+ getopt_long)
+  Licence files in this tree: xz-utils-5.8.5-COPYING, xz-utils-5.8.5-COPYING.0BSD, xz-utils-5.8.5-COPYING.GPLv2, xz-utils-5.8.5-COPYING.GPLv3, xz-utils-5.8.5-COPYING.LGPLv2.1
+  Corresponding source: https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz
+  Archive sha256: 7393bd41ebac79c9817547f27b599a55db5574978f5902453f5a9e6665fec789
+- make 4.4.1
+  Licence (as read): GPL-3.0
+  Licence files in this tree: make-4.4.1-COPYING
+  Corresponding source: https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz
+  Archive sha256: dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3
+- nano 9.4
+  Licence (as read): GPL-3.0 (COPYING); GFDL-1.2 (COPYING.DOC, documentation)
+  Licence files in this tree: nano-9.4-COPYING, nano-9.4-COPYING.DOC
+  Corresponding source: https://ftp.gnu.org/gnu/nano/nano-9.4.tar.xz
+  Archive sha256: f3b688f50d7458cd6cfcea1200a8dad7405fe92da7036200eb7ecf42480c99be
+- rsync 3.5.2
+  Licence (as read): GPL-3.0
+  Licence files in this tree: rsync-3.5.2-COPYING
+  Corresponding source: https://download.samba.org/pub/rsync/src/rsync-3.5.2.tar.gz
+  Archive sha256: a10d591825251e070f74c98df3daad195def4ed81b4a2de16169026aea33f6c8
+- wget 1.25.0
+  Licence (as read): GPL-3.0
+  Licence files in this tree: wget-1.25.0-COPYING
+  Corresponding source: https://ftp.gnu.org/gnu/wget/wget-1.25.0.tar.gz
+  Archive sha256: 766e48423e79359ea31e41db9e5c289675947a7fcf2efdcedb726ac9d0da3784
+
+2. COMPONENTS WITH LICENCE FILE NOT FETCHED (must be resolved before release)
+
+- NOT FETCHED: readline 8.3.6 - Pinned version not fetched (no release found). Base readline-8.3 COPYING read: GPL-3.0. Unverified for 8.3.6.
+- NOT FETCHED: libandroid-execinfo 0.1-3 - Not fetched. Licence unknown; not claimed to be GPL/LGPL.
+- NOT FETCHED: libandroid-glob 0.6-3 - Not fetched. Licence unknown; not claimed to be GPL/LGPL.
+- NOT FETCHED: libandroid-posix-semaphore 0.1-4 - Not fetched. Licence unknown; not claimed to be GPL/LGPL.
+- NOT FETCHED: libandroid-spawn 0.3 - Not fetched. Licence unknown; not claimed to be GPL/LGPL.
+- NOT FETCHED: libevent 2.1.13 - Not fetched. Licence unknown here; not claimed to be GPL/LGPL.
+- NOT FETCHED: ncurses 6.6.20260307+really6.5.20250830 - Not fetched. Licence unknown here; not claimed to be GPL/LGPL.
+
+3. Written offer for source (draft wording)
+
+For the GPL, LGPL and GFDL components listed in section 1, the complete corresponding source code is available from the upstream URLs above, which are the exact archives this notice was checked against.
+On request, and for at least three years after the last distribution of the relevant binary, the distributor will provide a copy of the corresponding source on a medium customarily used for software interchange, at no more than the cost of physically performing that distribution.
+Contact for source requests: <CONTACT>
+
+4. Notes for the owner
+- Termux packages are rebuilt from upstream; if Termux patches exist, the patched source must be offered too. Termux patch sets were not inspected (no access to termux-packages build files).
+- liblzma/xz: the 0BSD licence covers the library and xz command line tools; the GPL/LGPL parts are limited to the scripts and the optional bundled getopt_long, as stated in the COPYING file.
+- Copyright holder names are intentionally not reproduced here; see the licence files in out/licenses/.
+- Licence files are verbatim copies in out/licenses/ named <package>-<version>-<path inside archive with / replaced by _>.
