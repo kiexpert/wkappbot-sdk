@@ -1,5 +1,7 @@
 # 앱봇 내장 초압축 속기툴 (`dictation_log` / 가칭) MVP 스펙 초안
 
+> **English summary.** Draft MVP spec for an on-device shorthand dictation log, off by default. Sections 7 and 8 add the N-track layout and echo suppression; the per-syllable lattice exists as a host build in `experiments/wk-shorthand-cpp/`, with no phone measurement.
+
 - 작성일: 2026-12-28
 - 원칙: **실시간 경로 LLM 0 · 한/영 별도 고정 패스 · 원본 `rank15-public-syllables-v2.bin` 불변 · 기본 OFF 옵트인 · 대외 문서 공개는 완성 후**
 
@@ -28,7 +30,7 @@
 
 ## 4. 앱봇 내장 인터페이스 (기본 OFF)
 - **MCP 도구(초안)**: `shorthand_start`, `shorthand_stop`, `shorthand_status`, `shorthand_export` (원음 외부 전송 0, 로컬 파일만 저장!)
-- **기존 재사용**: `RetrySoundCode.sketch()`, `Rank15PolicySearch.kt`(`1d0921c`), `DictationEngineOta`(`73c3ca3`), `MainPool` 태그 규칙(`"무노이즈"`/`"잡음포함"`).
+- **기존 재사용**: `RetrySoundCode.sketch()`, `Rank15PolicySearch.kt`, `DictationEngineOta`, `MainPool` (세 항목은 로컬, 미공개: 저장소에 없음), 태그 규칙(`"무노이즈"`/`"잡음포함"`).
 - **스위치 계약**: 기본 OFF 시 기존 받아쓰기/음성 경로 **100% 무변경** (단위 테스트 1줄 필수).
 
 ## 5. 아직 미측정 / 선결 과제 (정직 목록)
@@ -46,3 +48,15 @@
   - **성대/목 컨디션 델타(감기·목 부음·코막힘)**: 기준선 대비 `R0`(주기성) 저하 · `LPF`(기식 잡음) 상승 · `bc[1]`(틸트) 변화 · 저역 비음 대역(`200–300 Hz`) 눌림을 **화자 변경이 아닌 세션 보정 오프셋**으로 분리!
   - *(주의: 의학적 진단 기능이 아니라, 같은 화자의 목소리 변화를 오인하지 않기 위한 음향 보정 힌트!)*
 
+## 7. `N-트랙` 병렬 아키텍처 (주인님 확정 방향)
+- **진화**: 기존 `화자 수 × 2(ko/en)` → **`화자 N × 언어(ko/en 고정 패스) × VTLN/속도 가설`** 병렬 해석 + 최고 확신도 채택.
+- **음원/잡음 종류별 전용 트랙**: 드럼(`135 BPM` 등)·바람·타건·코드 반주 등 간섭원을 **각각 전용 1트랙**으로 감지/마스킹해 메인 음성 트랙의 오경보(`Δ템포` 등)와 코드 오염을 차단.
+- **예산**: 프런트엔드 단일 트랙 `RTF 0.0016`(호스트 CPython, 출처가 저장소에 없어 재계산 불가) 기준 이론 상한 ~600트랙, 폰 캐시·검색·배터리 감안 **실전 권장 `50~100트랙`** (Android 실기기 수치 별도 측정 예정).
+
+## 8. 동적 반사음 그림자 트랙 (`Echo Shadow Track`)
+*(주인님 아이디어: 음절 생성 시 하나씩 달고 벽 반사음까지 커버)*
+- **생성**: 유효 음절 이벤트가 `t₀`에서 발화되면, 감쇠 반사 기대 창(`[t₀ + τ_min, t₀ + τ_max]`)을 갖는 초경량 **그림자 트랙**을 동적 생성(조용할 땐 비용 `0`).
+- **소거 판정**: 창 안에 원 음절과 높은 스펙트럴 유사도 + 감쇠 에너지(`α < 1`)를 가진 쌍둥이 피크가 들어오면 새 음절/유령으로 기록하지 않고 **`echo`(벽 반사)**로 마스킹·소거.
+- **확장**: 반복 `τ` 히스토그램으로 공간 잔향 시간(`RT60` 근사) 및 벽 거리 추정에 재활용 가능(미측정 가설).
+- **수명 정책 (`N-Word Hangover Window`)**: 시작 음절마다 트래킹을 생성해 **이후 단어 `2개` 기본 (최대 `N=2~5개` 가변!) 완료 시점**까지 지속 유지(연음·동화·역방향 문맥 보정 + 반사음 소거 통합). 트랙 폭주 방지를 위해 **`max_ttl` 강제 만료 + 동시 트랙 캡** 적용.
+- **교차검증 (`Overlapping Per-Syllable Lattice`)**: 음절마다 생성된 트랙들이 서로 포개지면서 동일 음절이 **복수(`3~8개`) 슬라이딩 트랙에서 동시 투표**를 받아 오분할·유령 음절·벽 반사를 다수결로 소거(호스트 구현: `experiments/wk-shorthand-cpp/`, 폰 실측 없음).

@@ -1,5 +1,7 @@
 # 🎙️ 보코더·발성합성 → 속삭임·음절·화자 지문탐지 미니 서베이 (검증 논문 9편)
 
+> **English summary.** Survey of vocoder and speech-synthesis papers that may help whisper, syllable and speaker detection; the suggestions are unmeasured on our data. The checking scripts are local and not published.
+
 작성: 2026-12-28 KST
 대상: 속삭속기 **`Rank15` + `F3(C_onset01)` + `θ-PLL`** (LLM 0, 초경량 온디바이스 경로)
 질문: **"발성합성/보코더(TTS/Vocoder) 논문의 고전·실용 기법 중, 속삭임(whisper)·음절·화자 지문 탐지에 바로 쓸 수 있는 게 있나?"**
@@ -173,4 +175,4 @@
 8. Morise, M. (2016). D4C, a band-aperiodicity estimator for high-quality speech synthesis. *Speech Communication*, 84, 57–65. https://doi.org/10.1016/j.specom.2016.09.001
 9. Phapatanaburi, K., Pathonsuwan, W., Wang, L., Anchuen, P., Jumphoo, T., Buayai, P., Uthansakul, M., & Uthansakul, P. (2022). Whispered Speech Detection Using Glottal Flow-Based Features. *Symmetry*, 14(4), 777. https://doi.org/10.3390/sym14040777
 
-*(표 외 보조 문헌은 §6 표의 DOI/URL 그대로. 검증 스크립트: `tmp-vocoder-survey/cr_query.py`, `cr_doi.py`, `oa_doi.py`, `s2_doi.py`)*
+*(표 외 보조 문헌은 §6 표의 DOI/URL 그대로. 검증 스크립트(로컬, 미공개): `tmp-vocoder-survey/cr_query.py`, `cr_doi.py`, `oa_doi.py`, `s2_doi.py`)*

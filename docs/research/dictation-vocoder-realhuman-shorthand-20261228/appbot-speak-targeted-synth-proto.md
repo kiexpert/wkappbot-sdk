@@ -1,8 +1,10 @@
 # 🎙️ SpeakTool.kt 교차엔진 집중합성 프로토 설계 (읽기 전용 점검 + 최소 설계안)
 
+> **English summary.** Design note for targeted synthesis of weak syllable pairs through the Android speak tool; nothing is implemented. `experiments/rank15-pool/`, `experiments/rank15-english/` and `notes/` referred to below are local and not published.
+
 작성: 2026-12-28 KST
 대상: `kiexpert/wkappbot-sdk` **`origin/main` `90a339a1717653a88d3947ae4ef746391b52dcc9`** (읽기 전용 `git show`만 사용)
-사용자 지시: “앱봇 스핔에 필요한만큼만 넣어보던가 일단 프로토 ㅋ” (약점 음절/쌍 집중 합성 + eSpeak 외 교차 엔진 검증셋)
+요구: 앱의 speak 도구에 꼭 필요한 만큼의 합성 기능을 넣는 프로토타입 (약점 음절/쌍 집중 합성 + eSpeak 외 교차 엔진 검증셋)
 
 > **절대 규칙 준수**: 이번 작업에서 폰의 `speak`(스피커 재생) 호출 **0회**, 프로덕션 코드·`rank15` 자산 **무변경**, `git push` **없음**. 저장소는 `git show origin/main:<path>` 읽기만 했고 워킹트리 `git status` 깨끗함(작업 트리는 `exp/rank15-round4-20261228` 브랜치 그대로).
 
@@ -56,8 +58,8 @@
   - `FRAME=512`, `HOP=160`, `MAX_CODES=128`(`:15-17`), 8밴드 경계 `70..11197 Hz`(`:18-19`), Hann `0.5-0.5cos(2πi/511)`(`:19`)
   - `fun sketch(pcm: ShortArray, count: Int): List<Int>`(`:27`): `count in 1..minOf(pcm.size, 288000)`(`:28`), `count < 512` → 빈 리스트(`:29`), 파워 < `FRAME*1e-6` 프레임 스킵(`:46`), 상위 5밴드 3비트×5 u16 코드
   - **`rank15_core.py`(`experiments/rank15-expansion/rank15_core.py:23-42,86-114`)와 동일 산술**(512/160/128/floor `512e-6`/동일 밴드 경계). `internal`은 같은 앱 모듈이면 패키지 무관 접근 가능 → `kr.kivilab.appbot.SpeakSynth`에서 그대로 호출 가능.
-- **풀 적재 헬퍼**: `experiments/rank15-pool/pool_ingest.py` — `sha_key()`, `tags_for()`, `insert_rows()`(INSERT OR IGNORE), `connect()`(WAL·busy_timeout 15000), 스키마는 `experiments/rank15-pool/SCHEMA.md`.
-- **영어 라벨/최소쌍 메타**: `experiments/rank15-english/en_labels.json` (358라벨, 85 최소쌍 `pair_id`·`contrast` 포함) — 영어 배치를 그대로 뽑아 쓸 수 있음.
+- **풀 적재 헬퍼** (로컬, 미공개): `experiments/rank15-pool/pool_ingest.py` — `sha_key()`, `tags_for()`, `insert_rows()`(INSERT OR IGNORE), `connect()`(WAL·busy_timeout 15000), 스키마는 `experiments/rank15-pool/SCHEMA.md`.
+- **영어 라벨/최소쌍 메타** (로컬, 미공개): `experiments/rank15-english/en_labels.json` (358라벨, 85 최소쌍 `pair_id`·`contrast` 포함) — 영어 배치를 그대로 뽑아 쓸 수 있음.
 
 ---
 
@@ -467,7 +469,7 @@ internal object SpeakSynth {
 - `AndroidManifest.xml:40-43` — `TTS_SERVICE` `<queries>` 존재. `app/build.gradle.kts:44,48,49` — compileSdk 34 / minSdk 26 / targetSdk 34.
 - `DeferredRecognitionQueue.kt:14-70` — `RetrySoundCode`(512/160/128, 8밴드 70..11197 Hz, power floor `FRAME*1e-6`, `sketch(pcm,count)`).
 - `experiments/rank15-expansion/rank15_core.py:23-42,86-114` — `sketch()` 동일 산술(512 Hann, hop 160, max 128, floor `N*1e-6`).
-- `experiments/rank15-pool/SCHEMA.md`, `pool_ingest.py` — `tokens` 스키마, `sha_key`/`tags_for`/`insert_rows`/`connect`.
+- (로컬, 미공개) `experiments/rank15-pool/SCHEMA.md`, `pool_ingest.py` — `tokens` 스키마, `sha_key`/`tags_for`/`insert_rows`/`connect`.
 - `main_pool.sqlite` 읽기 전용 스냅샷(2026-12-28 17:24 KST): 총 82,970행, `espeak-wasm` ko 74,620 / `espeak-native` ko 4,770 / `espeak-wasm` en-us 3,580. `pool_meta.schema_version=rank15-pool-v1`.
-- 8차 리포트 `notes/dictation-rank15-r8-f3-scale-report.md` §3.1–3.2 (상위 초성 혼동·종성 난이도), 7차 리포트 §(ㅅ/ㅆ eSpeak normal 바이트 동일 6쌍), 영어 리포트 `notes/dictation-en-study-abroad-report.md` §5 (영어 최소쌍 혼동).
+- (로컬, 미공개) 8차 리포트 `notes/dictation-rank15-r8-f3-scale-report.md` §3.1–3.2 (상위 초성 혼동·종성 난이도), 7차 리포트 §(ㅅ/ㅆ eSpeak normal 바이트 동일 6쌍), 영어 리포트 `notes/dictation-en-study-abroad-report.md` §5 (영어 최소쌍 혼동).
 - 웹 근거: Android Developers `TextToSpeech` (`synthesizeToFile(CharSequence, Bundle, File, String)` API 21+, 비동기, `UtteranceProgressListener` 권장, `getVoices/setVoice/setSpeechRate/setPitch`), AOSP `core/java/android/speech/tts/FileSynthesisCallback.java` (44바이트 RIFF/WAVE PCM 헤더 기록, 스피커 재생 없음), StackOverflow 실측 예(22050 Hz mono 16-bit WAV, Google/Samsung 엔진 `.wav`).

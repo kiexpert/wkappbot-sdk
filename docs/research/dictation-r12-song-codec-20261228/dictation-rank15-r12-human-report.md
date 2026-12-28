@@ -1,10 +1,12 @@
-# 🎧 Rank15 12차 — 실제 사람 human→human 표현 돌파 + VTLN 14병렬 가설 (한·영·속삭임)
+# 🎧 Rank15 12차 — 실제 사람 human→human 표현 비교 + VTLN 14병렬 가설 (한·영·속삭임)
+
+> **English summary.** Real human speech, human-to-human syllable retrieval (Korean and English) with three candidate features and VTLN warping. **Held-out result: no significant gain** (Korean MFCC candidate B: p=0.18 top-1, p=0.48 top-5 against the baseline), and B was not the candidate the tuning split picked. Larger figures and smaller p-values in the text include the tuning queries and are tuning numbers. The headline and Axis 1 figures were recomputed from `experiments/rank15-round12/results/summary.json`; the VTLN and eSpeak sections are quoted as written and were not recomputed. The raw inputs (speech database, segments, `work/*.npz`) are not in this repository, so the scripts cannot be rerun from it.
 
 작성: 2026-12-28 KST
-(사용자 추가 지시: **"최소 열두개 가자. 한영 두트랙에서 수십트랙 병렬 ㅋ"** → VTLN **14갈래** × **한국어 FLEURS ko_kr / 영어 FLEURS en_us / 가능하면 Hebrish 실제 사람 속삭임**)
-실험 디렉터리: `experiments/rank15-round12/` · 원자료: `results/*.json`, `work/*.npz`
+(확장 요구: VTLN 가설을 12갈래 이상, 한국어·영어 두 트랙에서 병렬로) → VTLN **14갈래** × **한국어 FLEURS ko_kr / 영어 FLEURS en_us / 가능하면 Hebrish 실제 사람 속삭임**
+실험 디렉터리: `experiments/rank15-round12/` · 원자료: `results/*.json` (`work/*.npz`와 아래 원본 입력은 **저장소에 없음: 로컬, 미공개**)
 원천 데이터: `experiments/real-human-smoke/data/real_human.sqlite` (FLEURS ko_kr 226클립, FLEURS en_us 80클립, Hebrish Whispered-Sentences 99클립; 모두 CC-BY-4.0/공개, **원음 재배포 0**).
-**원본 불변**: `wkappbot-sdk` HEAD `020e9d5`, worktree clean; `rank15_core.py b3ce35dc…`, `rank15_round4.py 71ac7964…`, `axis2_human_human.py 4f20914e…`, `remix_lib.py e7e0f967…` 재확인. 프로덕션 코드·`rank15-public-syllables-v2.bin`·`WK15OBS2` 무변경, `git push` 없음.
+**원본 불변**: `wkappbot-sdk` HEAD `020e9d5`, worktree clean; `rank15_core.py b3ce35dc…`, `rank15_round4.py 71ac7964…`, `axis2_human_human.py 4f20914e…`, `remix_lib.py e7e0f967…` 재확인. 프로덕션 코드·`rank15-public-syllables-v2.bin`·`WK15OBS2` 무변경, `git push` 없음. (이 커밋 해시와 확인 대상 파일은 로컬 기록이며 저장소에서 확인할 수 없음)
 
 ---
 
@@ -16,7 +18,8 @@
 | 후보 A: 24-band log-mel+CMVN+DTW | 0.59% / 2.77% | 0.95% / 2.62% | 0.74% / 5.17% |
 | 후보 B: MFCC13+Δ+CMVN+DTW | **1.58% / 2.77%** | **0.95% / 3.57%** | 0.99% / 4.68% |
 | 후보 C: 3-segment summary vector | 0.89% / 2.27% | 0.95% / 2.86% | 0.74% / 4.43% |
-| **최고 human→human (단일 패스)** | **B: top-1 1.58% / top-5 2.77%** (기준선 대비 +0.89pp/+1.28pp, McNemar p=.022/.024) | **B: top-1 0.95% / top-5 3.57%** (기준선 대비 +0.24pp/+2.14pp, p=1.0/.078) | 기준선 Rank15가 top-1 우세(2.22%) — A/B/C는 top-5 4.4–5.2%로 동률~소폭 열위 |
+| **human→human: held-out(test) 결과** | **B: top-1 1.48% / top-5 2.37%** (n=675), 기준선 0.74% / 1.78% 대비 McNemar **p=.18 / .48, 유의하지 않음**. B는 dev가 고른 후보가 아님(dev 선택은 A: test 0.74% / 2.07%, p=1.0 / .82) | **dev 선택 C: test 0.76% / 1.89%**, 기준선 0.76% / 1.89%와 동일(p=1.0 / 1.0). B(사후 선택): 1.14% / 3.41%, p=1.0 / .42 | 기준선 test 1.84% / 5.88%가 A/B/C보다 높음 |
+| 참고: 튜닝(dev) 질의를 포함한 전체 집합 (**튜닝 수치**, B는 사후 선택) | B: 1.58% / 2.77% (p=.022 / .024) | B: 0.95% / 3.57% (p=1.0 / .078) | 기준선 top-1 2.22% 우세, A/B/C top-5 4.4–5.2% |
 | **VTLN 14병렬 (α=0.82…1.21)** | A raw-min: **0.69%/3.06%**, cross-gender top-5 2.03→**2.63%** (+0.60pp, p=.0625). B dev-selected(minmax) top-5 **3.36%** (+0.59pp vs α=1, p=.263), cross top-5 **1.43%** (+1.19pp, p=.00635) but top-1 0.40%로 하락 | A dev-selected(minmax) **1.43%/2.86%** (α=1 대비 +0.48/+0.24pp, p=.5/1.0); B raw-min top-5 하락(3.57→2.38%) | B raw-min top-1 0.99→**1.48%** (+0.49pp, p=.6875), test top-1 1.10→2.21%; B dev-selected top-5 4.68→**5.42%** (+0.74pp, p=.549) |
 | **VTLN 오라클 α 상한 진단** | B 기준 **2.77% / 7.51%** | B 기준 **2.14% / 7.14%** | B 기준 **4.43% / 14.53%** |
 | **eSpeak → human (한국어, 3,256 갤러리)** | A: **0.40% / 0.59%** (4/1012, 6/1012) vs 기준 0.10%/0.49%; B: 0.00%/0.30% | — | — |
@@ -25,7 +28,7 @@
 | **갤러리 저장량 (float16 템플릿)** | 기준선 17.3KB · A 338.2KB · B 549.7KB · C **68.7KB** | 기준선 10.6KB · A 199.5KB · B 216.1KB · C 62.3KB | 기준선 6.7KB · A 216.0KB · B 58.5KB · C 27.0KB |
 
 **한 줄 정직 판정**
-- **표현 자체의 돌파는 "부분적"**: 한국어 top-1은 0.69→1.58%(약 2.3배), top-5는 1.48→2.77~3.36%(약 1.9~2.3배). 영어도 top-5 1.43→3.57%(2.5배). 그러나 절대 수치는 여전히 우연(top-1 0.22~0.52%, top-5 1.1~2.6%)의 **2~7배 수준**이며 실용 문턱은 아니다.
+- **held-out(test)에서는 유의한 개선이 확인되지 않음**: 한국어 B top-1 0.74→1.48% (p=.18), top-5 1.78→2.37% (p=.48). 아래 약 2.3배 수치(top-1 0.69→1.58%, top-5 1.48→2.77~3.36%, 영어 top-5 1.43→3.57%)는 **dev(튜닝) 질의를 포함한 전체 집합**의 것이며 B는 결과를 본 뒤의 선택이다. 절대 수치는 우연(top-1 0.22~0.52%, top-5 1.1~2.6%) 수준에 가깝고 실용 문턱이 아니다.
 - **가장 큰 새 발견 — MFCC B의 전체 이득은 동성(same-gender) 타임브레이트 매칭에 집중**됐다. 한국어 B full top-5 2.77% 중 같은 성별 14.86%(26/175) vs **교차성별 0.24%(2/837, 우연 1.11%보다 낮음)**. 즉 B는 "음절"보다 "화자/성도 성별"을 맞히고 있다. log-mel A는 교차성별 top-5 2.03%로 덜 편향적이다.
 - **VTLN 14병렬은 "최소거리 채택(raw min)"만으로는 대체로 무이득~소폭 이득**이었고, 정규화 조합(minmax/z/rank)은 경우에 따라 top-5·교차성별을 올리지만 top-1을 깨뜨린다. **오라클 α 진단은 큰 여지**(한국어 2.77%/7.51%, 영어 2.14%/7.14%, 속삭임 4.43%/14.53%)를 보여주지만, **라벨 없이 α를 고르는 것이 진짜 병목**이다.
 - **eSpeak → human 브리지**는 A에서 top-1 0.10→0.40%(4/1012)로 4배지만 top-5 0.49→0.59%(5→6)로 사실상 그대로, B는 오히려 0.00%/0.30%로 악화 — **"의미 있게 끌어올렸다"고 하기 어렵다**.
@@ -53,7 +56,7 @@
 - 하이퍼파라미터(프레임 수·CMVN·trim·preemph·metric·summary split/content·VTLN 조합규칙)는 **dev에서만** 선택. test/full은 선택된 설정으로만 채점. 다만 하이퍼파라미터 그리드가 넓지 않고 dev 표본이 작아(특히 EN dev 156질의) 선택 분산이 큼 — §6 한계 참조.
 
 ### 1.3 후보 정의 (구현 `r12_lib.py`)
-- **전처리 공통**: 16kHz int16, 25ms Hamming(400샘플) / 10ms hop / 512-pt rFFT 파워, 24-band log-mel(70–7,600Hz), 에너지 기준 leading/trailing trim 옵션, CMVN(프레임 축 평균·분산 정규화), 선형 시간 보간으로 N프레임 리샘플.
+- **전처리 공통**: 16kHz int16, 25ms Hann(400샘플) / 10ms hop / 512-pt rFFT 파워, 24-band log-mel(70–7,600Hz), 에너지 기준 leading/trailing trim 옵션, CMVN(프레임 축 평균·분산 정규화), 선형 시간 보간으로 N프레임 리샘플.
 - **A (log-mel)**: 24-band log-mel → CMVN → N프레임 → DTW(국소 L2 또는 cosine), 경로길이 정규화.
 - **B (MFCC13+Δ)**: 24-band log-mel → DCT-II 13 → Δ(회귀창 2) → 26차원 → CMVN → N프레임 → DTW.
 - **C (3-segment 요약)**: 프레임 시퀀스를 onset/vowel/coda 3구간(`count3`, `time3`, `dur25`)으로 나눠 구간별 평균(+구간 간 차이 또는 표준편차)을 이어붙인 고정 벡터 → cosine 또는 gallery 표준화 L2. DTW 없음.
@@ -73,7 +76,7 @@
 | **B MFCC13+Δ** (24f, CMVN, trim off, preemph, cos) | 549.7 | **1.58% / 2.77%** (16 / 28) | **1.48% / 2.37%** | 0.12% / 0.24% | top1 **p=.0225** (+0.89pp, 11↑/2↓) / top5 **p=.0241** (+1.28pp, 21↑/8↓) |
 | **C 3-seg summary** (MFCC, dur25, mean, CMVN, L2) | **68.7** | 0.89% / 2.27% (9 / 23) | 0.74% / 1.78% | 0.12% / 1.08% | top1 p=.7539 / top5 p=.1686 |
 
-- **B가 전체 top-1 1.58%로 최고**; A와 B가 top-5 2.77% 동률. B의 개선은 McNemar에서 top-1/top-5 모두 명목 p<.05 (다중비교 보정 전).
+- **B가 전체 top-1 1.58%로 최고**; A와 B가 top-5 2.77% 동률. B의 개선은 McNemar에서 top-1/top-5 모두 명목 p<.05 (다중비교 보정 전). **이는 dev 질의를 포함한 튜닝 수치이며, test에서는 p=.18/.48로 유의하지 않고 dev의 선택은 A였다.**
 - **그러나 성별 내역**: B는 same-gender top-5 **14.86%(26/175)**, cross-gender **0.24%(2/837)**; A는 same 6.29%(11/175), cross **2.03%(17/837)**; C는 cross 1.08%. B의 전체 상승은 **동성 질의에서의 화자 타임브레이트 매칭**이 주도. 교차성별만 보면 A가 B보다 8배 이상 낫다.
 - B의 cross-gender top-5 0.24%는 우연 1.11% **미만** — 질의와 같은 성별(같은 음색) 후보가 정답(반대 성별 갤러리)을 밀어낸다는 뜻.
 - C는 저장량 68.7KB(기준선 17.3KB의 4배, A/B의 1/5~1/8)로 가장 작고 top-5 2.27%지만 B/A에 못 미침.
@@ -120,7 +123,7 @@
 
 > `dev-selected 조합`은 dev에서 top-5→top-1→MRR 순으로 고른 규칙(ko B=minmax_min, en A=minmax_min, en B=avg_rank, hebrish=top5_vote_then_z). α=1 열은 고정 α=1.0. **오라클 α 상한**은 정답 라벨을 보고 질의별 최적 α를 고른 비배포 진단치(헤드룸).
 - **raw-min(최소거리 채택)과 정규화 조합의 트레이드오프**: raw-min은 대체로 α=1보다 크게 손해 보지 않거나 소폭 이득이지만 통계적으로 유의한 이득은 거의 없음. 반면 `minmax_min`(ko B)처럼 top-5·cross-gender를 유의하게 올리는 규칙(top5 +0.59, cross5 +1.19, p=.006)은 top-1을 크게 깨뜨림(p=.004). **어느 한 규칙도 top-1과 top-5를 동시에 개선하지 못했다.**
-- **vs 기준선 Rank15**: ko A raw-min top-5 3.06% vs 1.48% (+1.58pp, McNemar p=.0113), cross top-5 2.63% vs 0.84% (+1.79pp, p=.00813). ko B 조합 top-5 3.36% vs 1.48% (+1.88pp, p=.00188) but top-1 0.40% vs 0.69% (p=.5488). en A 조합 top-1 1.43% vs 0.71% (p=.508), top-5 2.86% vs 1.43% (p=.238).
+- **vs 기준선 Rank15** (전체 집합, dev 질의 포함: 튜닝 수치): ko A raw-min top-5 3.06% vs 1.48% (+1.58pp, McNemar p=.0113), cross top-5 2.63% vs 0.84% (+1.79pp, p=.00813). ko B 조합 top-5 3.36% vs 1.48% (+1.88pp, p=.00188) but top-1 0.40% vs 0.69% (p=.5488). en A 조합 top-1 1.43% vs 0.71% (p=.508), top-5 2.86% vs 1.43% (p=.238).
 - **오라클 α 진단이 보여주는 것**: ko B 2.77%/7.51%, en B 2.14%/7.14%, hebrish B 4.43%/14.53% — α를 질의마다 잘 고르면 큰 이득이 가능하지만, **비지도 최소거리/정규화 규칙은 그 α를 못 고른다**(그래서 실전 이득이 작다).
 
 ### 3.2 14개 병렬 트랙 전체 표 — 기본 후보 B (ko / en_fleurs / en_hebrish)
@@ -185,7 +188,7 @@
 **보조 후보 A (log-mel)의 VTLN 요지** (전체 14 α 표는 `results/axis2_vtln_*_A.json`)
 - ko A: 14 α 중 최고 단일 top-1은 1.15/1.18/1.21의 0.89%, top-5는 0.97의 2.87%; **raw-min이 top-5 3.06%, cross top-5 2.63%**로 A 단일 α=1.0(2.77/2.03) 대비 소폭 상승. 14가설 합 30.38ms/q(평균 트랙 2.17ms), RTF 0.1195. 저장 338.2KB.
 - en A: 단일 α 중 0.82가 top-1 1.19%, 0.85도 1.19%; dev-selected minmax 조합이 **1.43%/2.86%**, cross top-1 1.25%로 가장 높음. raw-min은 0.95/2.38%. 14가설 합 19.44ms/q, RTF 0.0485. 저장 199.5KB.
-- hebrish A: 단일 α 0.94/1.00/1.06/1.03이 top-5 4.93~5.67%; top-1 최고 1.03의 1.23%. raw-min 0.49/3.69%, dev-selected 조합 0.25/5.17%. 14가설 합 30.92ms/q, RTF 0.1759. 저장 216.0KB.
+- hebrish A: 단일 α 0.94/1.00/1.03/1.06의 top-5는 3.94/5.17/4.93/5.17%; top-1 최고 1.03의 1.23%. raw-min 0.49/3.69%, dev-selected 조합 0.25/5.17%. 14가설 합 30.92ms/q, RTF 0.1759. 저장 216.0KB.
 
 ### 3.3 "총 24+ 병렬 트랙" 집계
 - **기본 후보 B 기준 3개 트랙 × 14α = 42개 병렬 트랙 실측** (한/영만 28개, 요구 24+ 충족; Hebrish 포함 42개). 추가로 A 후보 14α×3=42개도 측정 → **A+B 합계 84개 워핑 트랙 실행**.
