@@ -1743,7 +1743,12 @@ jobs:
           grep -q 'text-recognition' android-appbot/app/build.gradle.kts
           echo "PASS: all 4 disclosure files name a11y_ocr and say it runs on the device"
       - name: Build both distributions (direct = release, play = the play build type)
-        run: gradle :app:assembleRelease :app:assemblePlay --no-daemon
+        # Both variants are packaged in one Gradle run, and packageRelease has failed with no cause printed: print the
+        # disk and memory around it and the full trace, and give the daemon more than gradle.properties' 2 GB.
+        run: |
+          df -h . /tmp; free -h
+          gradle :app:assembleRelease :app:assemblePlay --no-daemon --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" || { df -h . /tmp; free -h; exit 1; }
       - name: Manifest proof (play has no MANAGE_EXTERNAL_STORAGE, no REQUEST_INSTALL_PACKAGES, no APK-install receiver; direct keeps its own)
         working-directory: ${{ github.workspace }}
         run: |
