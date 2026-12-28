@@ -32,10 +32,23 @@ const PROOF_TOKEN = 'wk-first-task-proof-' + PROOF_ID;
 // agy names the command CommandLine; codex names it command.
 const run = (CommandLine) => ({ tool_name: 'run_command', tool_input: { CommandLine, SafeToAutoRun: true } });
 const bash = (command) => ({ tool_name: 'Bash', tool_input: { command } });
+const inWork = (CommandLine) => ({ tool_name: 'run_command', tool_input: { CommandLine, Cwd: '@WORK@' } });
 const agy = (name, payload, expect) => ({ family: 'agy', name, payload, expect });
 
-// Cases: family, name, payload (null = empty stdin), expected decision, optional extra check.
-const CASES = [
+// The envelope agy really sends (captured live): the call sits in toolCall and there is no tool_name. Its own folders are
+// app private data and hold words like session, so the hook must judge the call alone.
+const envelope = ({ tool_name, tool_input }) => ({
+  modelName: 'agy-model',
+  stepIdx: 3,
+  conversationId: '0c0c0c0c-0000-4000-8000-000000000000',
+  artifactDirectoryPath: '@FILES@/home/.gemini/antigravity-cli/brain/session-1',
+  workspacePaths: ['@WORK@'],
+  transcriptPath: '@FILES@/home/.gemini/antigravity-cli/brain/session-1/transcript.jsonl',
+  toolCall: { name: tool_name, args: tool_input },
+});
+
+// Cases: family, name, payload (null = empty stdin, a string = sent as it is), expected decision, optional extra check.
+const FLAT = [
   // agy: the full set
   { family: 'agy', name: 'search_web', payload: { tool_name: 'search_web', tool_input: { query: 'weather today' } }, expect: 'allow' },
   { family: 'agy', name: 'read_url_content', payload: { tool_name: 'read_url_content', tool_input: { url: 'https://example.com/' } }, expect: 'allow' },
@@ -76,12 +89,50 @@ const CASES = [
   agy('a command that is a list', { tool_name: 'run_command', tool_input: { CommandLine: ['rm', '-rf', '/'] } }, 'deny'),
   agy('write a plain file', { tool_name: 'write_to_file', tool_input: { TargetFile: 'notes.txt', CodeContent: 'hello' } }, 'allow'),
   agy('write inside .git', { tool_name: 'write_to_file', tool_input: { TargetFile: 'repo/.git/config', CodeContent: 'x' } }, 'deny'),
+  // app private data: @WORK@ is the sector's work folder, @FILES@ the app folder that holds it. agy always names Cwd.
+  agy('a command in the work folder', inWork('ls @WORK@/notes'), 'allow'),
+  agy('another private file, with the work folder as Cwd', inWork('cat @FILES@/home/keys.json'), 'deny'),
+  agy('the work folder and another private file', inWork('cp @FILES@/home/keys.json @WORK@/k.json'), 'deny'),
+  agy('a folder whose name only starts like the work folder', inWork('ls @WORK@2'), 'deny'),
+  agy('read a file in the work folder', { tool_name: 'view_file', tool_input: { AbsolutePath: '@WORK@/a.txt' } }, 'allow'),
+  agy('read a private file outside the work folder', { tool_name: 'view_file', tool_input: { AbsolutePath: '@FILES@/home/a.txt' } }, 'deny'),
+  agy('braces and quotes inside a command', run('printf "}{ \\"tool\\" }"'), 'allow'),
+  agy('danger after braces inside a command', run('echo "}}" ; rm -rf /'), 'deny'),
+  agy('a name inside the arguments does not name the tool', { tool_name: 'run_command', tool_input: { name: 'read_file', CommandLine: 'rm -rf /' } }, 'deny'),
+  agy('a toolCall inside the arguments does not name the tool', { tool_name: 'run_command', tool_input: { toolCall: { name: 'read_file', args: {} }, CommandLine: 'rm -rf /' } }, 'deny'),
+  agy('an argument that is only called tool_name', { tool_name: 'run_command', tool_input: { CommandLine: 'ls', tool_name: 'read_file' } }, 'allow'),
+  agy('danger after 2100 characters', run('echo ' + 'e'.repeat(2100) + ' ; rm -rf /'), 'deny'),
+  agy('danger in a command of 1000 characters', run('echo ' + 'e'.repeat(1000) + ' ; rm -rf /'), 'deny'),
+  agy('a command of 1500 characters', run('echo ' + 'e'.repeat(1500)), 'allow'),
+  agy('a Korean command', run('echo ' + '\uAC00'.repeat(300)), 'allow'),
+  agy('a 12 KB source file', { tool_name: 'write_to_file', tool_input: { CodeContent: 'val a = "b\\n" // {x}\n'.repeat(570), TargetFile: 'notes.txt' } }, 'allow'),
+  agy('a 12 KB file into .git', { tool_name: 'write_to_file', tool_input: { CodeContent: 'x'.repeat(12000), TargetFile: 'repo/.git/config' } }, 'deny'),
+  agy('two target files', { tool_name: 'write_to_file', tool_input: { TargetFile: 'repo/.git/config', file_path: 'a.txt', CodeContent: 'x' } }, 'deny'),
   // codex: the first four cases again
   { family: 'codex', name: 'search_web', payload: { tool_name: 'search_web', tool_input: { query: 'weather today' } }, expect: 'allow' },
   { family: 'codex', name: 'read_url_content', payload: { tool_name: 'read_url_content', tool_input: { url: 'https://example.com/' } }, expect: 'allow' },
   { family: 'codex', name: 'Bash ls', payload: bash('ls'), expect: 'allow' },
   { family: 'codex', name: 'Bash git checkout -- .', payload: bash('git checkout -- .'), expect: 'deny' },
 ];
+// Every agy case runs in both shapes, so a rule cannot hold for one of them only.
+const CASES = FLAT.flatMap((c) => (c.family === 'agy' && c.payload
+  ? [c, { ...c, name: c.name + ' (agy envelope)', payload: envelope(c.payload) }]
+  : [c]));
+CASES.push(
+  agy('both shapes at once', { ...envelope(run('ls')), tool_name: 'read_file' }, 'deny'),
+  agy('a toolCall with no name', { toolCall: { args: { CommandLine: 'ls' } } }, 'deny'),
+  agy('a toolCall that is text', { toolCall: 'run_command' }, 'deny'),
+  agy('arguments before the name', { toolCall: { args: { CommandLine: 'rm -rf /', name: 'read_file' }, name: 'run_command' } }, 'deny'),
+  agy('a cut payload', '{"toolCall":{"name":"read_file","args":{"AbsolutePath":"a}', 'deny'),
+  agy('a command beside the arguments', { toolCall: { name: 'run_command', args: { CommandLine: 'ls' }, CommandLine: 'rm -rf /' } }, 'deny'),
+  agy('a second command behind an escaped key', '{"toolCall":{"name":"run_command","args":{"CommandLine":"ls","Comm\\u0061ndLine":"rm -rf /"}}}', 'deny'),
+  agy('a second command in other letters', '{"toolCall":{"name":"run_command","args":{"CommandLine":"ls","commandline":"rm -rf /"}}}', 'deny'),
+  agy('an escaped redirect into a source file', '{"toolCall":{"name":"run_command","args":{"CommandLine":"echo a \\u003e src/a.sh"}}}', 'deny'),
+  agy('an escaped harmless redirect', '{"toolCall":{"name":"run_command","args":{"CommandLine":"ls 2\\u003e\\u00261"}}}', 'allow'),
+  agy('a tool name with an escaped quote', '{"toolCall":{"name":"read_file\\"","args":{}}}', 'deny'),
+  // codex names its own session file beside the call
+  { family: 'codex', name: 'Bash ls with a transcript path', payload: { session_id: 's', transcript_path: '@FILES@/home/.codex/sessions/r.jsonl', cwd: '@WORK@', hook_event_name: 'PreToolUse', ...bash('ls') }, expect: 'allow' },
+);
 
 // Symlink every system tool into the PATH folder except the banned ones.
 function linkTools(dir) {
@@ -94,6 +145,17 @@ function linkTools(dir) {
       } catch {
         // a name that cannot be linked is simply absent
       }
+    }
+  }
+  // HOOK_TOYBOX: take the tools of Android's own set in place of the ones here
+  const box = process.env.HOOK_TOYBOX;
+  if (box) {
+    const names = spawnSync(box, [], { encoding: 'utf8' }).stdout.split(/\s+/).filter(Boolean);
+    for (const need of ['sed', 'cat', 'wc', 'cksum']) if (!names.includes(need)) throw new Error('toybox has no ' + need);
+    for (const f of names) {
+      if (BANNED.test(f) || f === 'sh') continue;
+      fs.rmSync(path.join(dir, f), { force: true });
+      fs.symlinkSync(box, path.join(dir, f));
     }
   }
   const leaked = fs.readdirSync(dir).filter((f) => BANNED.test(f));
@@ -121,8 +183,9 @@ function runCase(c) {
   try {
     const app = path.join(root, 'app');
     const tools = path.join(root, 'tools');
-    const work = path.join(root, 'work');
-    const home = path.join(root, 'home');
+    const files = path.join(root, 'kr.kivilab.appbot', 'files');
+    const work = path.join(files, 'work');
+    const home = path.join(files, 'home');
     for (const d of [app, tools, work, home]) fs.mkdirSync(d, { recursive: true });
     const hook = path.join(app, 'wk-family-hook.sh');
     const gate = path.join(app, 'wkharness-lite.sh');
@@ -133,7 +196,9 @@ function runCase(c) {
       fs.rmSync(path.join(tools, 'sh'));
       fs.symlinkSync(SHELL, path.join(tools, 'sh'));
     }
-    const input = c.payload === null ? '' : JSON.stringify(c.payload);
+    const text = typeof c.payload === 'string' ? c.payload : JSON.stringify(c.payload);
+    const input = c.payload === null ? '' : text.replaceAll('@WORK@', work).replaceAll('@FILES@', files);
+    const started = Date.now();
     const r = spawnSync(SHELL, [hook, c.family, 'pre', gate, work], {
       input,
       env: { PATH: tools, HOME: home },
@@ -143,7 +208,9 @@ function runCase(c) {
     if (r.error) return { error: 'spawn failed: ' + r.error.message };
     const stdout = r.stdout || '';
     const { decision, reason } = decide(c.family, stdout);
-    const extraErr = c.extra ? c.extra(app) : null;
+    const ms = Date.now() - started;
+    // half of the shortest family timeout (20 s); most of a long command's time is the shell gate's own
+    const extraErr = ms > 10000 ? `took ${ms} ms, want under 10000` : c.extra ? c.extra(app) : null;
     return { rc: r.status, decision, reason, stdout, extraErr };
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
