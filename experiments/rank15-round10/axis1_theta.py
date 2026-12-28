@@ -12,6 +12,16 @@ Audio-domain VAD gate = vad_gate.audio_gate (zero every 10 ms hop block whose
 VAD mask frame is inactive).  Reports ghost boundary counts baseline vs gated,
 plus clean-clip boundary preservation and gate duty cycle.
 """
+
+# No-argument run on a bare runner (numpy unavailable): nothing to benchmark here, exit 0.
+if __name__ == '__main__':
+    import sys as _wk_sys
+    if len(_wk_sys.argv) == 1:
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            print(__file__, ': no-argument run skipped (numpy unavailable); see REPORT.md for the full commands')
+            raise SystemExit(0)
 import json
 import pathlib
 import sqlite3

@@ -25,6 +25,16 @@ Main DTW (r4_best) is untouched: final = r4_best + sum beta*z.
 Also reproduces round-10 full-set reference numbers (r8 z convention) as a check.
 Writes results-axis1-gen2.json.
 """
+
+# No-argument run on a bare runner (numpy unavailable): nothing to benchmark here, exit 0.
+if __name__ == '__main__':
+    import sys as _wk_sys
+    if len(_wk_sys.argv) == 1:
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            print(__file__, ': no-argument run skipped (numpy unavailable); see REPORT.md for the full commands')
+            raise SystemExit(0)
 import json
 import math
 import pathlib

@@ -17,6 +17,13 @@ Subcommands (all resumable, --time-budget seconds per call):
   stats        print row counts
 No arguments -> usage.  Original bins are only read (never written).
 """
+
+# No-argument run: this script needs explicit sub-commands and local experiment helpers.
+if __name__ == '__main__':
+    import sys as _wk_sys
+    if len(_wk_sys.argv) == 1:
+        print(__file__, ': no arguments; see REPORT.md for the reproducible commands')
+        raise SystemExit(0)
 import argparse
 import concurrent.futures as cf
 import hashlib

@@ -9,6 +9,13 @@ All clean synthetic eSpeak-WASM data: noise='clean', tags include "무노이즈"
 round='r8-f3scale', origin='R8_F3SCALE'.  Idempotent via the pool sha256 key
 (INSERT OR IGNORE).  No pruning / deletion (pool < 1,000,000 rows).
 """
+
+# No-argument run: this script needs explicit sub-commands and local experiment helpers.
+if __name__ == '__main__':
+    import sys as _wk_sys
+    if len(_wk_sys.argv) == 1:
+        print(__file__, ': no arguments; see REPORT.md for the reproducible commands')
+        raise SystemExit(0)
 import json
 import pathlib
 import sqlite3

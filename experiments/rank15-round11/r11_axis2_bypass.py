@@ -21,6 +21,16 @@ Reuses the round-10 axis-1 raw records (r10_axis1_raw_{a,b,c}.jsonl, 19,760
 records incl. baseline and vad front-end results) unchanged.
 Writes results-axis2-bypass.json, work/axis2_proxy.npz.
 """
+
+# No-argument run on a bare runner (numpy unavailable): nothing to benchmark here, exit 0.
+if __name__ == '__main__':
+    import sys as _wk_sys
+    if len(_wk_sys.argv) == 1:
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            print(__file__, ': no-argument run skipped (numpy unavailable); see REPORT.md for the full commands')
+            raise SystemExit(0)
 import argparse
 import json
 import math

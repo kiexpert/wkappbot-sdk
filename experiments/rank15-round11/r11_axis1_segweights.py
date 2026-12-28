@@ -6,6 +6,16 @@ dur25 split segment bc[1..6] treated as three separate 6-dim aux costs
 single 18-dim cost.  DEV only for selection; best candidate re-scored on TEST.
 Writes results-axis1-segweights.json.
 """
+
+# No-argument run on a bare runner (numpy unavailable): nothing to benchmark here, exit 0.
+if __name__ == '__main__':
+    import sys as _wk_sys
+    if len(_wk_sys.argv) == 1:
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            print(__file__, ': no-argument run skipped (numpy unavailable); see REPORT.md for the full commands')
+            raise SystemExit(0)
 import json
 import pathlib
 import sys

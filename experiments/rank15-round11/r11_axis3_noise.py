@@ -21,6 +21,16 @@ axis-2 clean/noise detector: clean -> (betaF3=128, beta_bc), noise ->
 (betaF3=16, beta_bc) selected on dev.
 Writes results-axis3-noise.json, work/axis3_bc.npz.
 """
+
+# No-argument run on a bare runner (numpy unavailable): nothing to benchmark here, exit 0.
+if __name__ == '__main__':
+    import sys as _wk_sys
+    if len(_wk_sys.argv) == 1:
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            print(__file__, ': no-argument run skipped (numpy unavailable); see REPORT.md for the full commands')
+            raise SystemExit(0)
 import argparse
 import json
 import math

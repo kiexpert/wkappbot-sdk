@@ -13,6 +13,16 @@ Frame label: speech-present iff the CLEAN clip's frame power >= POWER_FLOOR
 
 Writes work/vad_model.json: w, b, mu, sd, thr=0.5, minrun=2, hang=3 + meta.
 """
+
+# No-argument run on a bare runner (numpy unavailable): nothing to benchmark here, exit 0.
+if __name__ == '__main__':
+    import sys as _wk_sys
+    if len(_wk_sys.argv) == 1:
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            print(__file__, ': no-argument run skipped (numpy unavailable); see REPORT.md for the full commands')
+            raise SystemExit(0)
 import json
 import pathlib
 import sqlite3

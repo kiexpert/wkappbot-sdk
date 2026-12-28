@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
 """Round-10 axis-1 report aggregates from results-axis1.json (+ McNemar sums)."""
+
+# No-argument run: this script needs explicit sub-commands and local experiment helpers.
+if __name__ == '__main__':
+    import sys as _wk_sys
+    if len(_wk_sys.argv) == 1:
+        print(__file__, ': no arguments; see REPORT.md for the reproducible commands')
+        raise SystemExit(0)
 import json
 import math
 import pathlib

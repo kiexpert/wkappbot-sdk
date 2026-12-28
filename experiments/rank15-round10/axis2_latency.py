@@ -9,6 +9,16 @@ Measures on the first 400 r8_base PCM clips (same sample as r8_features.latency)
   * candidate distance: mean L1 z-cost over 250 candidates (6-dim bc, 3-dim LPF+R0, 1-dim R0)
   * subsampled variant: max 16 active frames (p=10 LPC / R0 on 16 evenly spaced frames)
 """
+
+# No-argument run on a bare runner (numpy unavailable): nothing to benchmark here, exit 0.
+if __name__ == '__main__':
+    import sys as _wk_sys
+    if len(_wk_sys.argv) == 1:
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            print(__file__, ': no-argument run skipped (numpy unavailable); see REPORT.md for the full commands')
+            raise SystemExit(0)
 import json
 import math
 import pathlib
