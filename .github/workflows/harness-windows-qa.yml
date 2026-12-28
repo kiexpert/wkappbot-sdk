@@ -344,6 +344,19 @@ jobs:
           ref: ${{ inputs.harness_ref || 'main' }}
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
+          # blobs on demand, without the session archive and the platform binaries (about 500 MB a leg);
+          # bin/linux-x64/wkappbot stays, the harness package manifest names it
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/history/
+            !/skills.zip
+            !/bin/osx-arm64/
+            !/bin/osx-x64/
+            !/bin/win-x64/
+            !/bin/linux-x64/*
+            /bin/linux-x64/wkappbot
       - name: Harness ref from the commit message (push runs)
         # A push whose head commit message has a line "harness-ref: <kih branch or sha>" tests that kih head
         # instead of main, so a kih branch can be proven here before it merges.
@@ -1144,6 +1157,19 @@ jobs:
           ref: ${{ inputs.harness_ref || 'main' }}
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
+          # blobs on demand, without the session archive and the platform binaries (about 500 MB a leg);
+          # bin/linux-x64/wkappbot stays, the harness package manifest names it
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/history/
+            !/skills.zip
+            !/bin/osx-arm64/
+            !/bin/osx-x64/
+            !/bin/win-x64/
+            !/bin/linux-x64/*
+            /bin/linux-x64/wkappbot
       - name: Harness ref from the commit message (push runs)
         # A push whose head commit message has a line "harness-ref: <kih branch or sha>" tests that kih head
         # instead of main, so a kih branch can be proven here before it merges.
@@ -1319,7 +1345,24 @@ jobs:
       - name: Check out the harness ref under test
         if: matrix.py != 'live' && env.LEG_OFF != '1'
         uses: actions/checkout@v5
-        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: "${{ inputs.harness_ref || 'main' }}", token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih }
+        with:
+          repository: '${{ github.repository_owner }}/wkappbot-kih'
+          ref: "${{ inputs.harness_ref || 'main' }}"
+          token: '${{ secrets.WKAPPBOT_CORE_PAT }}'
+          path: kih
+          # blobs on demand, without the session archive and the platform binaries (about 500 MB a leg);
+          # bin/linux-x64/wkappbot stays, the harness package manifest names it
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/history/
+            !/skills.zip
+            !/bin/osx-arm64/
+            !/bin/osx-x64/
+            !/bin/win-x64/
+            !/bin/linux-x64/*
+            /bin/linux-x64/wkappbot
       - name: Pack that ref's harness package and serve it on this machine
         if: matrix.py != 'live' && env.LEG_OFF != '1'
         run: |
@@ -1521,6 +1564,19 @@ jobs:
           ref: ${{ inputs.harness_ref || 'main' }}
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
+          # blobs on demand, without the session archive and the platform binaries (about 500 MB a leg);
+          # bin/linux-x64/wkappbot stays, the harness package manifest names it
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/history/
+            !/skills.zip
+            !/bin/osx-arm64/
+            !/bin/osx-x64/
+            !/bin/win-x64/
+            !/bin/linux-x64/*
+            /bin/linux-x64/wkappbot
       - name: Harness ref from the commit message (push runs)
         # A push whose head commit message has a line "harness-ref: <kih branch or sha>" tests that kih head
         # instead of main, so a kih branch can be proven here before it merges.
@@ -1984,6 +2040,19 @@ jobs:
           ref: ${{ inputs.harness_ref || 'main' }}
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
+          # blobs on demand, without the session archive and the platform binaries (about 500 MB a leg);
+          # bin/linux-x64/wkappbot stays, the harness package manifest names it
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/history/
+            !/skills.zip
+            !/bin/osx-arm64/
+            !/bin/osx-x64/
+            !/bin/win-x64/
+            !/bin/linux-x64/*
+            /bin/linux-x64/wkappbot
       - name: Harness ref from the commit message (push runs)
         # A push whose head commit message has a line "harness-ref: <kih branch or sha>" tests that kih head
         # instead of main, so a kih branch can be proven here before it merges.
@@ -2098,6 +2167,19 @@ jobs:
           ref: ${{ inputs.harness_ref || 'main' }}   # named: without it checkout asks the API for the default branch, on the account's quota
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
+          # blobs on demand, without the session archive and the platform binaries (about 500 MB a leg);
+          # bin/linux-x64/wkappbot stays, the harness package manifest names it
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/history/
+            !/skills.zip
+            !/bin/osx-arm64/
+            !/bin/osx-x64/
+            !/bin/win-x64/
+            !/bin/linux-x64/*
+            /bin/linux-x64/wkappbot
       - name: Harness ref from the commit message (push runs)
         if: (github.event_name == 'push') && env.LEG_OFF != '1'
         working-directory: kih
