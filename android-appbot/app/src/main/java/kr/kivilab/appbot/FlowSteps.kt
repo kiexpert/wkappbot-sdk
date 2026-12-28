@@ -18,13 +18,117 @@ internal object FlowSteps {
 
     private val KEY_IN_ADDRESS = Regex("(?i)[?&#](access_token|token|api_?key|key|secret|password|auth|code|sig)=|://[^/?#\\s]*:[^/?#\\s]*@")
 
+    /** Where the typed words sit in a command line, for every form the command line takes; empty when it types nothing. */
+    fun typedAt(argv: List<String>): List<Int> {
+        if (argv.getOrNull(1)?.lowercase() != "type") return emptyList()
+        val from = when (argv[0].lowercase()) {
+            // every word but a phone target and the known flags: which of them is the text depends on the form, and a
+            // badly written call is recorded too
+            "a11y" -> return (2 until argv.size).filter { argv[it] !in PhoneSteps.FLAGS && !argv[it].startsWith("phone:") }
+            "browser", "cdp" -> 3
+            "ime" -> 2
+            else -> return emptyList()
+        }
+        return (from until argv.size).filter { argv[it] !in PhoneSteps.FLAGS }
+    }
+
     /** The text a call types, for every road that types; null when it types nothing. */
-    fun typed(tool: String, args: JSONObject, argv: List<String>): String? = when {
-        tool == "a11y_type" || tool == "browser_type" || tool == "ime_type" -> args.optString("text")
-        argv.size >= 3 && argv[0] == "ime" && argv[1] == "type" -> argv.drop(2).joinToString(" ")
-        argv.size >= 4 && argv[0] in setOf("a11y", "browser", "cdp") && argv[1] == "type" ->
-            argv.drop(3).filter { it !in PhoneSteps.FLAGS }.joinToString(" ")
-        else -> null
+    fun typed(tool: String, args: JSONObject, argv: List<String>): String? =
+        if (tool == "a11y_type" || tool == "browser_type" || tool == "ime_type") args.optString("text")
+        else typedAt(argv).takeIf { it.isNotEmpty() }?.let { at ->
+            // without a phone target the text is the first word: `a11y type <text> [target [package windowId]]`
+            if (argv[0].lowercase() == "a11y" && argv.none { it.startsWith("phone:") }) argv[at[0]] else at.joinToString(" ") { argv[it] }
+        }
+
+    private val TYPING_IN_COMMAND = Regex("(?i)\\b(?:input\\s+(?:[^\\s;&|]+\\s+)*?text|(?:a11y|ime|browser|cdp)\\s+type)\\s+")
+
+    /** The quote [at] sits inside, or a space. */
+    private fun quoteAt(command: String, at: Int): Char {
+        var quote = ' '
+        var i = 0
+        while (i < at) {
+            val c = command[i]
+            if (c == '\\' && quote != '\'') i++
+            else if (quote != ' ') { if (c == quote) quote = ' ' } else if (c == '"' || c == '\'') quote = c
+            i++
+        }
+        return quote
+    }
+
+    /** Past the `$(...)` or backtick part that opens at [at]; [at] itself when none opens there. */
+    private fun substitutionEnd(command: String, at: Int): Int {
+        if (command[at] == '`') return command.indexOf('`', at + 1).let { if (it < 0) command.length else it + 1 }
+        if (!command.startsWith("$(", at)) return at
+        var depth = 0
+        for (i in at + 1 until command.length) {
+            if (command[i] == '(') depth++ else if (command[i] == ')' && --depth == 0) return i + 1
+        }
+        return command.length
+    }
+
+    /**
+     * The simple command from [from]: where it ends (the next `; & |`, line end, or the quote [outer] that the whole of it sits
+     * in) and the substitutions on the way, which are commands of their own.
+     */
+    private fun typedSegment(command: String, from: Int, outer: Char): Pair<Int, List<IntRange>> {
+        val commands = mutableListOf<IntRange>()
+        var quote = ' '
+        var i = from
+        while (i < command.length) {
+            val c = command[i]
+            val past = if (quote == '\'') i else substitutionEnd(command, i)
+            if (past > i) { commands.add(i until past); i = past; continue }
+            if (c == '\\' && quote != '\'') i++
+            else if (quote != ' ') { if (c == quote) quote = ' ' }
+            else if ((outer != ' ' && c == outer) || c in ";&|\n") break
+            else if (c == '"' || c == '\'') quote = c
+            i++
+        }
+        return minOf(i, command.length) to commands
+    }
+
+    /** A shell command line as it may be recorded, and the words it types. Other commands in it stay readable. */
+    fun hideInCommand(command: String): Pair<String, List<String>> {
+        val out = StringBuilder()
+        val typed = mutableListOf<String>()
+        var done = 0
+        for (m in TYPING_IN_COMMAND.findAll(command)) {
+            val from = m.range.last + 1
+            if (from < done) continue
+            val (end, commands) = typedSegment(command, from, quoteAt(command, m.range.first))
+            if (end == from) continue
+            out.append(command, done, from)
+            val plain = StringBuilder()
+            fun hide(a: Int, b: Int) {
+                val part = command.substring(a, b)
+                if (part.isBlank()) { out.append(part); return }
+                plain.append(part).append(' ')
+                out.append(part.takeWhile { it.isWhitespace() }).append("***").append(part.takeLastWhile { it.isWhitespace() })
+            }
+            var at = from
+            for (range in commands) {
+                hide(at, range.first)
+                // a typing command inside the substitution is hidden the same way
+                val open = if (command[range.first] == '`') 1 else 2
+                val close = if (range.last > range.first + open - 1 && command[range.last] in ")`") range.last else range.last + 1
+                val (inner, words) = hideInCommand(command.substring(range.first + open, close))
+                out.append(command, range.first, range.first + open).append(inner).append(command, close, range.last + 1)
+                typed += words
+                at = range.last + 1
+            }
+            hide(at, end)
+            val words = McpArgs.argvOf(plain.toString()).map { it.trim('"', '\'') }
+                .filter { it.isNotEmpty() && it !in PhoneSteps.FLAGS && !it.startsWith("phone:") }
+            val verb = m.value.trim().lowercase()
+            typed += when {
+                verb.startsWith("a11y") -> words.take(1)
+                verb.startsWith("browser") || verb.startsWith("cdp") -> words.drop(1) // the first is the selector
+                else -> words
+            }
+            done = end
+        }
+        out.append(command, done, command.length)
+        return out.toString() to typed
     }
 
     fun browserTyping(tool: String, argv: List<String>) =

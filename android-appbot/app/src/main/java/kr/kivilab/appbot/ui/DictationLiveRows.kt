@@ -71,7 +71,9 @@ internal object DictationLiveRows {
         }
     }
     data class Snapshot(val rows: List<Row>, val progress: DictationLiveProgress?, val captureActive: Boolean = false,
-        val stages: List<RunningStage> = emptyList()) {
+        val stages: List<RunningStage> = emptyList(),
+        /** One-line numbers badge from the same capture; null when the producer has none. */
+        val badge: DictationStatusBadge.Model? = null) {
         fun displayRows(): List<Row> = project(rows)
         fun displayProgress(): DictationLiveProgress? {
             val current = displayRows()

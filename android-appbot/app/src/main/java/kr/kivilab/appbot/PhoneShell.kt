@@ -53,16 +53,23 @@ object PhoneShell {
     /** [bin]/nohup points at the APK's script; redone when an update moved the native library folder. Returns [bin]. */
     @Synchronized
     fun linkPrograms(bin: File, shipped: File): File {
-        val link = File(bin, "nohup").toPath()
-        val target = File(shipped, "libwknohup.so").toPath()
+        link(File(bin, "nohup"), File(shipped, "libwknohup.so"))
+        return bin
+    }
+
+    /** [bin]/bash is [shellPath], for a program that looks up `bash` in PATH itself (agy does); the phone has none. */
+    @Synchronized
+    fun linkShell(bin: File, shellPath: String) = link(File(bin, "bash"), File(shellPath))
+
+    private fun link(at: File, target: File) {
         runCatching {
-            if (!java.nio.file.Files.isSymbolicLink(link) || java.nio.file.Files.readSymbolicLink(link) != target) {
-                bin.mkdirs()
+            val link = at.toPath()
+            if (!java.nio.file.Files.isSymbolicLink(link) || java.nio.file.Files.readSymbolicLink(link) != target.toPath()) {
+                at.parentFile?.mkdirs()
                 java.nio.file.Files.deleteIfExists(link)
-                java.nio.file.Files.createSymbolicLink(link, target)
+                java.nio.file.Files.createSymbolicLink(link, target.toPath())
             }
         }
-        return bin
     }
 
     /** PATH with the app's own programs first (its `nohup`), then what it was, /system/bin and what the app ships. */

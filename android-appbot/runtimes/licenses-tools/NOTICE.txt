@@ -50,3 +50,19 @@ tools-deps-fzf.txt, tools-deps-yq.txt, tools-deps-rg.txt and tools-deps-fd.txt b
 offers a choice, the MIT or Apache-2.0 option is taken.
 yq links github.com/hashicorp/hcl/v2 v2.25.0 under the Mozilla Public License 2.0, unmodified. Its source:
   https://proxy.golang.org/github.com/hashicorp/hcl/v2/@v/v2.25.0.zip
+
+openssh, krb5, ldns, libedit, libandroid-glob, libresolv-wrapper and kubectl (ssh, scp, ssh-keygen, kubectl):
+krb5 1.22.5: MIT-style (NOTICE); doc/copyright.rst points to the MIT licence text
+  source: https://kerberos.org/dist/krb5/1.22/krb5-1.22.5.tar.gz
+kubectl 1.38.0: Apache-2.0 (LICENSE); the Go modules linked into it are in tools-deps-kubectl.txt
+  source: https://github.com/kubernetes/kubernetes/archive/refs/tags/v1.38.0.tar.gz
+ldns 1.9.2: BSD-style (LICENSE)
+  source: https://www.nlnetlabs.nl/downloads/ldns/ldns-1.9.2.tar.gz
+libandroid-glob 0.6-3: BSD-3-Clause (copyright file inside the pinned package)
+  source: https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-glob/libandroid-glob_0.6-3_aarch64.deb
+libedit 20260512-3.1: BSD-style (COPYING)
+  source: https://thrysoee.dk/editline/libedit-20260512-3.1.tar.gz
+libresolv-wrapper 1.1.8: BSD-style (LICENSE)
+  source: https://packages.termux.dev/apt/termux-main/pool/main/libr/libresolv-wrapper/libresolv-wrapper_1.1.8_aarch64.deb
+openssh 10.6p2: mixed BSD-style / ISC / MIT notices (LICENCE)
+  source: https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.6p2.tar.gz

@@ -80,7 +80,16 @@ adb shell locksettings clear --old 1234 >/dev/null
 adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
 
 # -- what must never reach a file or a transcript: a web password, a one-time code, a card number
-absent() { silent "$1 is in no flow and no transcript" "$(adb shell "run-as $PKG grep -rlF '$2' files/flows files/sessions" 2>/dev/null || true)" 'files'; }
+# a hit prints the field it sits in; only one outside our own id and hash fields fails (the secrets are made up)
+absent() {
+  local f out leak=""
+  for f in $(adb shell "run-as $PKG grep -rlF '$2' files/flows files/sessions" 2>/dev/null | tr -d '\r' || true); do
+    out="$(adb exec-out run-as "$PKG" cat "$f" 2>/dev/null | python3 -I "$(dirname "$0")/android-appbot-secret-hit.py" "$2" "$1" || true)"
+    printf '%s\n' "$out" "in $f"
+    case "$out" in *LEAK:*|"") leak="$leak $f" ;; esac # nothing to show for a matched file counts as a leak
+  done
+  silent "$1 is in no flow and no transcript" "$leak" 'files'
+}
 web() { mcp_tool "$1" "$(python3 -c 'import json,sys; print(json.dumps(dict(zip(sys.argv[1::2], sys.argv[2::2]))))' "${@:2}")"; }
 web browser_open url 'data:text/html,%3Cinput%20id=pw%20type=password%3E%3Cinput%20id=otp%20autocomplete=one-time-code%3E%3Cinput%20id=q%3E' >/dev/null
 web browser_type selector '#pw' text 'wk-web-secret-7731' >/dev/null

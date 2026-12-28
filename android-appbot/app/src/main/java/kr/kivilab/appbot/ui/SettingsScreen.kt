@@ -107,6 +107,7 @@ fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
             } else {
                 items(sessions) { SessionCard(it) }
             }
+            item { SessionRecordsCard() }
             item { Text(stringResource(R.string.settings_automations_title), style = MaterialTheme.typography.titleMedium) }
             item {
                 VideoAdCard(
@@ -115,6 +116,8 @@ fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                     onSkipToggle = onSkipAdToggle,
                 )
             }
+            item { Text(stringResource(R.string.settings_devtools_title), style = MaterialTheme.typography.titleMedium) }
+            item { WkadbCard() }
             item { RuntimeCard() }
             if (android.os.Build.VERSION.SDK_INT >= 34) item { WindowCaptureCard() }
 }

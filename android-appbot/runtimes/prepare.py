@@ -341,6 +341,7 @@ def main():
         subprocess.run(cc + ["-fPIE", "-pie", f"-I{build}/include/python3.14", str(HERE / "wkpython.c"), *sources,
                              "-Wl,--export-dynamic", "-o", str(libs / "libwkpython.so"), f"-L{libs}", "-lpython3.14",
                              "-ldl", "-Wl,-rpath,$ORIGIN"], check=True)
+        subprocess.run(cc + ["-fPIE", "-pie", str(HERE / "wkjudge.c"), "-o", str(libs / "libwkjudge.so")], check=True)
         subprocess.run(cc + ["-fPIE", "-pie", str(HERE / "wknode.c"), str(HERE / "wkplaces.c"),
                              "-o", str(libs / "libwknode_run.so")], check=True)
         index["abis"][abi] = links

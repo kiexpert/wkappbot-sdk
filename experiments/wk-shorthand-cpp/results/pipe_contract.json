@@ -1,0 +1,95 @@
+{
+  "schema": "wk-shorthand-pipe-contract-v1",
+  "pipe_schema_version": 1,
+  "source_id": "wk-shorthand",
+  "row_keys": [
+    "seq",
+    "ts_ms",
+    "source",
+    "kind",
+    "track_id",
+    "echo_suppressed",
+    "tempo_delta",
+    "status"
+  ],
+  "samples": {
+    "train_clean": {
+      "config": "lattice5_echo_on",
+      "rows": 25,
+      "syllable_active": 24,
+      "rejected_ignored": 0,
+      "echo_suppressed_ignored": 0,
+      "tempo_hint_active": 0,
+      "ended": 1,
+      "max_line_bytes": 151,
+      "bytes": 3752,
+      "sha256": "700fd69e14f63c32c86422f8b66e566b18ad5aac7afca3a8a30880f38f3232dd"
+    },
+    "vowel_a170": {
+      "config": "lattice5_echo_on",
+      "rows": 13,
+      "syllable_active": 1,
+      "rejected_ignored": 11,
+      "echo_suppressed_ignored": 0,
+      "tempo_hint_active": 0,
+      "ended": 1,
+      "max_line_bytes": 152,
+      "bytes": 1948,
+      "sha256": "b92db33591d8e340c9ebfc84f284df5a76c4e9a02d8ad311e06b77aa370c54fb"
+    },
+    "train_tau140": {
+      "config": "lattice5_echo_on",
+      "rows": 44,
+      "syllable_active": 24,
+      "rejected_ignored": 0,
+      "echo_suppressed_ignored": 17,
+      "tempo_hint_active": 2,
+      "ended": 1,
+      "max_line_bytes": 158,
+      "bytes": 6731,
+      "sha256": "233e79e0f8d36475dfecebad482450d849923cc24e470b2245a501e381aa43ce"
+    }
+  },
+  "tests": {
+    "cpp_pipe_contract": {
+      "checks": 105,
+      "failed": 0,
+      "status": "PASS",
+      "command": "./wk_pipe_contract_test --dir <raw folder>"
+    },
+    "jni_host_stub_contract": {
+      "samples": 3,
+      "checks": 42,
+      "failed": 0,
+      "status": "PASS",
+      "command": "./wk_jni_contract_test --raw <file.raw> --expect-rows <n>"
+    },
+    "kotlin_junit": {
+      "tests": 11,
+      "failures": 0,
+      "status": "OK",
+      "command": "JUnitCore kr.kivilab.appbot.ui.ShorthandPipeAdapterTest"
+    },
+    "fixture_validator": {
+      "files": 3,
+      "rows": 82,
+      "errors": 0,
+      "status": "PASS",
+      "command": "python3 tools/check_pipe_fixtures.py"
+    },
+    "capi_selftest": {
+      "status": "PASS",
+      "events": 38,
+      "syl": 24,
+      "echo": 11,
+      "rej": 0,
+      "hints": 3
+    }
+  },
+  "environment": "host x86_64 linux container; zig 0.17.1 c++ frontend; JDK 17 JRE + kotlinc + JUnit 4.13.2",
+  "not_measured": [
+    "Android NDK real jni.h compile and ART/device execution (no NDK in container; host stub jni.h used)",
+    "C# bridge compilation (no .NET SDK in container)",
+    "Android app UI/archive/IME wiring and on-device live renderer screenshots"
+  ]
+}

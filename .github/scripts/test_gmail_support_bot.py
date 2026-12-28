@@ -63,5 +63,45 @@ class SupportMailTest(unittest.TestCase):
             {"auto-submitted": "auto-generated"}, self.subject, self.text, "person@example.com"))
 
 
+    def test_npm_platform_mail_is_never_answered(self):
+        # npm rejects mail to its support address; a reply only creates a bounce.
+        for sender in ("npm <support@npmjs.com>", "npm <noreply@npmjs.com>",
+                       "npm <support@mail.npmjs.com>"):
+            with self.subTest(sender=sender):
+                self.assertFalse(bot.support_eligible({}, self.subject, self.text, sender))
+        self.assertFalse(bot.support_eligible(
+            {}, "Successfully published wkappbot-code@1.0.18",
+            "A new version of the package wkappbot-code (1.0.18) was published. "
+            "If you did not publish it, please contact support.",
+            "npm <support@npmjs.com>"))
+
+    def test_delivery_failure_notices_are_never_answered(self):
+        bounce = ("Your message to support@npmjs.com has been blocked. "
+                  "WKAppBot installation failed; please help with the error.")
+        self.assertFalse(bot.support_eligible(
+            {}, "Delivery Status Notification (Failure)", bounce,
+            "Mail Delivery Subsystem <mailer-daemon@googlemail.com>"))
+        self.assertFalse(bot.support_eligible(
+            {"content-type": "multipart/report; report-type=delivery-status"},
+            "WKAppBot installation failed", self.text, "relay@example.com"))
+        self.assertFalse(bot.support_eligible(
+            {"return-path": "<>"}, "WKAppBot installation failed", self.text,
+            "relay@example.com"))
+
+    def test_bulk_notification_mailboxes_are_never_answered(self):
+        for sender in ("updates@email.api.example.com", "notifications@example.com",
+                       "newsletter@example.com", "marketing+promo@example.com",
+                       "bounce+1234@mail.example.com", "Update <update.team@example.com>"):
+            with self.subTest(sender=sender):
+                self.assertFalse(bot.support_eligible(
+                    {}, "WKAppBot installation failed", self.text, sender))
+
+    def test_people_with_similar_mailbox_names_still_get_help(self):
+        for sender in ("updater.kim@example.com", "notifyme@example.com",
+                       "marketingkim@example.com"):
+            with self.subTest(sender=sender):
+                self.assertTrue(bot.support_eligible(
+                    {}, "WKAppBot installation failed", self.text, sender))
+
 if __name__ == "__main__":
     unittest.main()

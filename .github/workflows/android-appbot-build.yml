@@ -6,6 +6,8 @@ name: android-appbot-build
 on:
   workflow_dispatch:
   pull_request:
+    # labeled: adding mcp-full starts a run with the full MCP suite
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "android-appbot/**"
       # The Worker has its own deploy and test workflows; nothing in the APK reads it, so it must not publish a new APK.
@@ -17,10 +19,20 @@ on:
       - ".github/workflows/scripts/android-stream-model-identity-proof.sh"
       - ".github/workflows/android-appbot-build.yml"
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
+      - ".github/workflows/scripts/android-appbot-live-focus*"
       - ".github/workflows/scripts/android-appbot-browser-check.sh"
       - ".github/workflows/scripts/android-appbot-flow-check.sh"
+      - ".github/workflows/scripts/android-appbot-secret-hit.py"
+      - ".github/workflows/scripts/android-appbot-media-check.sh"
+      - ".github/workflows/scripts/android-appbot-agy-shell-check.sh"
+      - ".github/workflows/scripts/android-appbot-scroll-home.sh"
+      - ".github/workflows/scripts/android-appbot-core-check.sh"
+      - ".github/workflows/scripts/android-appbot-tap-retry.sh"
+      - ".github/workflows/scripts/android-appbot-tested-tree.py"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
       - ".github/workflows/scripts/android-appbot-upgrade-proof-check.sh"
+      - ".github/workflows/scripts/android-appbot-upgrade-apk-check.sh"
+      - ".github/workflows/scripts/android-emulator-preinstall.sh"
       - ".github/workflows/scripts/android-appbot-wksh-*"
       - ".github/workflows/scripts/android_appbot_wksh_*"
       - ".github/workflows/scripts/android-appbot-arm64-sysroot.sh"
@@ -42,10 +54,20 @@ on:
       - ".github/workflows/scripts/android-stream-model-identity-proof.sh"
       - ".github/workflows/android-appbot-build.yml"
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
+      - ".github/workflows/scripts/android-appbot-live-focus*"
       - ".github/workflows/scripts/android-appbot-browser-check.sh"
       - ".github/workflows/scripts/android-appbot-flow-check.sh"
+      - ".github/workflows/scripts/android-appbot-secret-hit.py"
+      - ".github/workflows/scripts/android-appbot-media-check.sh"
+      - ".github/workflows/scripts/android-appbot-agy-shell-check.sh"
+      - ".github/workflows/scripts/android-appbot-scroll-home.sh"
+      - ".github/workflows/scripts/android-appbot-core-check.sh"
+      - ".github/workflows/scripts/android-appbot-tap-retry.sh"
+      - ".github/workflows/scripts/android-appbot-tested-tree.py"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
       - ".github/workflows/scripts/android-appbot-upgrade-proof-check.sh"
+      - ".github/workflows/scripts/android-appbot-upgrade-apk-check.sh"
+      - ".github/workflows/scripts/android-emulator-preinstall.sh"
       - ".github/workflows/scripts/android-appbot-wksh-*"
       - ".github/workflows/scripts/android_appbot_wksh_*"
       - ".github/workflows/scripts/android-appbot-arm64-sysroot.sh"
@@ -61,6 +83,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A push to main whose tree a merged pull request already passed skips the emulator jobs that ran there; signed build,
+  # upgrade proof and signed smoke still run before publishing. Any doubt answers false and everything runs.
+  tested-tree:
+    name: Is this main tree already tested?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    outputs:
+      tested: ${{ steps.tree.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I .github/workflows/scripts/android-appbot-tested-tree.py
+          python3 -I .github/workflows/scripts/android-appbot-tested-tree.py run
+
   # Fetches the official cloudflared release once per run, verifies each binary's sha256 against
   # the hash the release itself publishes, and hands both architectures to build-apk /
   # build-release-apk as a jniLibs tree. Fails the build on any mismatch -- never a silent swap.
@@ -681,8 +724,9 @@ jobs:
           python3 android-git-proof/owner-host-stress.py "$proof/owner-qa.so" android-git-proof/owner-host-fixture.py "$proof/test-cert.pem" "$proof/test-key.pem"
 
   dictation-local-git-android-proof:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: Private dictation Git Android UI + native archive (synthetic)
-    needs: [fetch-cloudflared]
+    needs: [fetch-cloudflared, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -744,15 +788,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Pre-install the emulator system image (retry download)
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
         run: |
-          for attempt in 1 2 3; do
-            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "system-images;android-34;google_apis;x86_64"; then
-              exit 0
-            fi
-            sleep 10
-          done
-          exit 1
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
+
       - name: Prove owner confirmation and actual Android private Git history
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -771,8 +811,9 @@ jobs:
           if-no-files-found: warn
 
   stream-model-platform-proof:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: Stream-model storage identity capability (API ${{ matrix.api }})
-    needs: [fetch-cloudflared]
+    needs: [fetch-cloudflared, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -800,6 +841,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
+        run: |
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "${{ matrix.api }}" "google_apis" x86_64
+
       - name: Probe private file identity and fail-closed corruption handling
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1023,8 +1069,13 @@ jobs:
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
           ANDROID_VERSION_CODE: "1"
         run: |
-          gradle clean assembleRelease assembleDebug --no-daemon
+          # one package at a time: two 180 MB packages at once ran the runner out (packageDebug failed)
+          df -h . "$RUNNER_TEMP"; free -h
+          gradle clean assembleRelease --no-daemon --stacktrace
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/upgrade-v1.apk"
+          rm -rf app/build/outputs/apk
+          df -h . "$RUNNER_TEMP"; free -h
+          gradle assembleDebug --no-daemon --stacktrace
           cp app/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/upgrade-debug-v1.apk"
 
       - name: Build v2 (stable key, versionCode 2 -- the real upgrade build)
@@ -1033,8 +1084,15 @@ jobs:
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
           ANDROID_VERSION_CODE: "2"
         run: |
-          gradle clean assembleRelease assembleDebug --no-daemon
+          # one package at a time: two 180 MB packages at once ran the runner out (packageDebug failed)
+          df -h . "$RUNNER_TEMP"; free -h
+          # no clean: only the versionCode differs from v1, so Gradle redoes what depends on it (checked below)
+          rm -rf app/build/outputs/apk
+          gradle assembleRelease --no-daemon --stacktrace
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/upgrade-v2.apk"
+          rm -rf app/build/outputs/apk
+          df -h . "$RUNNER_TEMP"; free -h
+          gradle assembleDebug --no-daemon --stacktrace
           cp app/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/upgrade-debug-v2.apk"
 
       - name: Generate a throwaway control keystore (never a repo secret, never printed)
@@ -1057,8 +1115,14 @@ jobs:
           ANDROID_RELEASE_KEY_PASSWORD: ${{ env.CONTROL_PW }}
           ANDROID_VERSION_CODE: "3"
         run: |
-          gradle clean assembleRelease --no-daemon
+          rm -rf app/build/outputs/apk
+          gradle assembleRelease --no-daemon
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/upgrade-control.apk"
+
+      # the builds above reuse each other's outputs: each APK must carry its own versionCode and the right signer
+      - name: Each APK has its own versionCode and signer
+        working-directory: ${{ github.workspace }}
+        run: bash .github/workflows/scripts/android-appbot-upgrade-apk-check.sh run
 
       - name: Clean up all key material
         if: always()
@@ -1070,34 +1134,11 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Pre-install the emulator system image (retry on download flake)
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
         run: |
-          # sdkmanager is usually not on PATH on the runner image: look for the SDK command-line tools by full path
-          # first. Only the "Premature EOF" download flake is retried (3 tries, 20 s pause, loud failure after the
-          # third); anything else is logged and left to the emulator runner's own install.
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          SDKM=""
-          for c in "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager" "${ANDROID_SDK_ROOT:-}/cmdline-tools/latest/bin/sdkmanager" \
-                   "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager "$SDK_ROOT/tools/bin/sdkmanager"; do
-            [ -x "$c" ] && { SDKM="$c"; break; }
-          done
-          [ -n "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
-          IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
-          echo "sdkmanager: ${SDKM:-not found}; SDK root: $SDK_ROOT; image dir: $IMG"
-          if [ -z "$SDKM" ]; then echo "no sdkmanager found; leaving the system image to the emulator runner"; exit 0; fi
-          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
-          for try in 1 2 3; do
-            OUT="$(yes | "$SDKM" --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
-            echo "$OUT" | tail -5
-            if echo "$OUT" | grep -q "Premature EOF"; then
-              echo "system image download hit Premature EOF (try $try of 3); retrying in 20 s"; sleep 20; continue
-            fi
-            echo "system image install ran with $SDKM (try $try); image dir listing:"
-            ls -la "$IMG" 2>&1 | head -8
-            exit 0
-          done
-          echo "::error::system-images;android-34;google_apis;x86_64 hit Premature EOF on all 3 tries (sdkmanager network failure, not a code failure)"
-          exit 1
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
+
       - name: Run emulator and prove the upgrade install
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1148,6 +1189,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Keep the long-gate proof's pinned jar between runs
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/wk-quickjs
+          key: quickjs-jvm-69dd85591cd54bc1c725d21814767e759fc9c438f972857f5224cc5d26d106ec
       - name: Phone hook proof (the shipped hook with the shell gate this build pins)
         working-directory: .
         run: |
@@ -1163,6 +1209,11 @@ jobs:
           python3 -I android-local-runner/gate-rows.py "$RUNNER_TEMP/phone-gate" /bin/sh "$(command -v mksh)"
           # over 1024 bytes: the same class and QuickJS version as the app, with a missing, broken and hanging engine
           sh android-appbot/long-gate-proof/run.sh "$RUNNER_TEMP/phone-gate"
+          # the hook's road to the app for a long command: the native client, alone and inside the hook
+          python3 -I android-appbot/scripts/wkjudge-test.py android-appbot/app/src/main/assets/wk-family-hook.sh "$RUNNER_TEMP/phone-gate/wkharness-lite.sh"
+      - name: The emulator check reads only the live input focus
+        working-directory: .
+        run: sh .github/workflows/scripts/android-appbot-live-focus-test.sh
       - name: Build the JVM host (compiles the app's McpActionGate, McpSessionIds and McpGateStage sources)
         run: gradle :jvmhost:installDist --no-daemon
       - name: On-load + intent lock proof and the item 13 replay against the host (same script as the emulator job)
@@ -1196,8 +1247,10 @@ jobs:
           echo "PASS: JVM host gate proof $(grep -c '^PASS' proof.log) PASS lines, RESULT 6/6 replay"
 
   emulator-mcp:
-    name: Emulator MCP check (API 34)
-    needs: [build-apk, jvm-host-gate]
+    if: needs.tested-tree.outputs.tested != 'true'
+    # the name says what ran: android-appbot-tested-tree.py counts only the full suite
+    name: Emulator MCP ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'mcp-full') && 'fast smoke' || 'full suite' }} (API 34)
+    needs: [build-apk, jvm-host-gate, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -1225,36 +1278,17 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Pre-install the emulator system image (retry on download flake)
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
         run: |
-          # sdkmanager is usually not on PATH on the runner image: look for the SDK command-line tools by full path
-          # first. Only the "Premature EOF" download flake is retried (3 tries, 20 s pause, loud failure after the
-          # third); anything else is logged and left to the emulator runner's own install.
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          SDKM=""
-          for c in "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager" "${ANDROID_SDK_ROOT:-}/cmdline-tools/latest/bin/sdkmanager" \
-                   "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager "$SDK_ROOT/tools/bin/sdkmanager"; do
-            [ -x "$c" ] && { SDKM="$c"; break; }
-          done
-          [ -n "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
-          IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
-          echo "sdkmanager: ${SDKM:-not found}; SDK root: $SDK_ROOT; image dir: $IMG"
-          if [ -z "$SDKM" ]; then echo "no sdkmanager found; leaving the system image to the emulator runner"; exit 0; fi
-          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
-          for try in 1 2 3; do
-            OUT="$(yes | "$SDKM" --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
-            echo "$OUT" | tail -5
-            if echo "$OUT" | grep -q "Premature EOF"; then
-              echo "system image download hit Premature EOF (try $try of 3); retrying in 20 s"; sleep 20; continue
-            fi
-            echo "system image install ran with $SDKM (try $try); image dir listing:"
-            ls -la "$IMG" 2>&1 | head -8
-            exit 0
-          done
-          echo "::error::system-images;android-34;google_apis;x86_64 hit Premature EOF on all 3 tries (sdkmanager network failure, not a code failure)"
-          exit 1
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
+
       - name: Run emulator and check MCP
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # pull_request: fast smoke (~2 min, the script's own default for pull_request); push to main / workflow_dispatch: full suite.
+          # A PR carrying the label mcp-full runs the whole suite.
+          MCP_CHECK_MODE: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'mcp-full') && 'fast' || 'full' }}
         with:
           api-level: 34
           target: google_apis
@@ -1319,8 +1353,9 @@ jobs:
 
   # python3 and node on the phone (scripts/runtimes-ci.py): SDK 36, with 4 KB and 16 KB memory pages.
   emulator-runtimes:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: Emulator python3 and node (API 36, ${{ matrix.target }})
-    needs: build-apk
+    needs: [build-apk, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -1341,6 +1376,11 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
+        run: |
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "36" "${{ matrix.target }}" x86_64
+
       - name: Prove the runtimes through the app's MCP server
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1359,8 +1399,9 @@ jobs:
             setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
 
   ui-screenshots:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: Compose UI screenshots (light/dark, 360dp)
-    needs: build-apk
+    needs: [build-apk, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -1377,34 +1418,11 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Pre-install the emulator system image (retry on download flake)
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
         run: |
-          # sdkmanager is usually not on PATH on the runner image: look for the SDK command-line tools by full path
-          # first. Only the "Premature EOF" download flake is retried (3 tries, 20 s pause, loud failure after the
-          # third); anything else is logged and left to the emulator runner's own install.
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          SDKM=""
-          for c in "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager" "${ANDROID_SDK_ROOT:-}/cmdline-tools/latest/bin/sdkmanager" \
-                   "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager "$SDK_ROOT/tools/bin/sdkmanager"; do
-            [ -x "$c" ] && { SDKM="$c"; break; }
-          done
-          [ -n "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
-          IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
-          echo "sdkmanager: ${SDKM:-not found}; SDK root: $SDK_ROOT; image dir: $IMG"
-          if [ -z "$SDKM" ]; then echo "no sdkmanager found; leaving the system image to the emulator runner"; exit 0; fi
-          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
-          for try in 1 2 3; do
-            OUT="$(yes | "$SDKM" --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
-            echo "$OUT" | tail -5
-            if echo "$OUT" | grep -q "Premature EOF"; then
-              echo "system image download hit Premature EOF (try $try of 3); retrying in 20 s"; sleep 20; continue
-            fi
-            echo "system image install ran with $SDKM (try $try); image dir listing:"
-            ls -la "$IMG" 2>&1 | head -8
-            exit 0
-          done
-          echo "::error::system-images;android-34;google_apis;x86_64 hit Premature EOF on all 3 tries (sdkmanager network failure, not a code failure)"
-          exit 1
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
+
       - name: Run emulator and capture screenshots
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1422,8 +1440,9 @@ jobs:
           if-no-files-found: error
 
   dex-window:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: DeX / freeform window check (API 34)
-    needs: build-apk
+    needs: [build-apk, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -1440,34 +1459,11 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Pre-install the emulator system image (retry on download flake)
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
         run: |
-          # sdkmanager is usually not on PATH on the runner image: look for the SDK command-line tools by full path
-          # first. Only the "Premature EOF" download flake is retried (3 tries, 20 s pause, loud failure after the
-          # third); anything else is logged and left to the emulator runner's own install.
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          SDKM=""
-          for c in "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager" "${ANDROID_SDK_ROOT:-}/cmdline-tools/latest/bin/sdkmanager" \
-                   "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager "$SDK_ROOT/tools/bin/sdkmanager"; do
-            [ -x "$c" ] && { SDKM="$c"; break; }
-          done
-          [ -n "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
-          IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
-          echo "sdkmanager: ${SDKM:-not found}; SDK root: $SDK_ROOT; image dir: $IMG"
-          if [ -z "$SDKM" ]; then echo "no sdkmanager found; leaving the system image to the emulator runner"; exit 0; fi
-          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
-          for try in 1 2 3; do
-            OUT="$(yes | "$SDKM" --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
-            echo "$OUT" | tail -5
-            if echo "$OUT" | grep -q "Premature EOF"; then
-              echo "system image download hit Premature EOF (try $try of 3); retrying in 20 s"; sleep 20; continue
-            fi
-            echo "system image install ran with $SDKM (try $try); image dir listing:"
-            ls -la "$IMG" 2>&1 | head -8
-            exit 0
-          done
-          echo "::error::system-images;android-34;google_apis;x86_64 hit Premature EOF on all 3 tries (sdkmanager network failure, not a code failure)"
-          exit 1
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
+
       - name: Run emulator and check DeX/freeform windowing
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1488,8 +1484,8 @@ jobs:
   # The arm64 shell (phones are arm64 only) really run: qemu-user with bionic from Google's arm64 system image.
   wksh-arm64:
     name: Exec shell on arm64 (qemu)
-    needs: fetch-cloudflared
-    if: needs.fetch-cloudflared.outputs.wksh == 'true'
+    needs: [fetch-cloudflared, tested-tree]
+    if: needs.fetch-cloudflared.outputs.wksh == 'true' && needs.tested-tree.outputs.tested != 'true'
     runs-on: ubuntu-24.04 # ubuntu-latest has no qemu-user-static package
     timeout-minutes: 20
     steps:
@@ -1510,8 +1506,9 @@ jobs:
   # The arm64 python3 (phones are arm64 only) really run, from the debug APK, natively on an arm64 machine with Android's
   # bionic. Not under qemu: its stand-in files for /proc/self are exactly what python3's own file guard refuses.
   python-arm64:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: python3 on arm64
-    needs: build-apk
+    needs: [build-apk, tested-tree]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
@@ -1533,8 +1530,9 @@ jobs:
   # `exec bash -c` / `exec sh -c` on the emulator: on the APK's shell from API 34, on /system/bin/sh below it.
   # The rows take a client token from the debug build's receiver, as the other emulator scripts do.
   wksh-rows:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: Exec shell rows (API ${{ matrix.api }})
-    needs: [fetch-cloudflared, build-apk]
+    needs: [fetch-cloudflared, build-apk, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -1552,13 +1550,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Pre-install the emulator system image (retry download)
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
         run: |
-          for attempt in 1 2 3; do
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "system-images;android-${{ matrix.api }};google_apis;x86_64" >/dev/null && exit 0
-            sleep 15
-          done
-          exit 1
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "${{ matrix.api }}" "google_apis" x86_64
+
       - name: Run the rows
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1592,6 +1588,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
+        run: |
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
+
       - name: Open Settings and read the actual core in the signed app
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1604,14 +1605,17 @@ jobs:
 
   release-apk:
     name: Publish debug (+ release, once signed) APK asset
-    needs: [build-apk, emulator-mcp, emulator-runtimes, python-arm64, wksh-rows, wksh-arm64, build-release-apk, upgrade-proof, ui-screenshots, guarded-core-proof, signed-core-smoke, sign-core]
+    needs: [tested-tree, build-apk, emulator-mcp, emulator-runtimes, python-arm64, wksh-rows, wksh-arm64, build-release-apk, upgrade-proof, ui-screenshots, guarded-core-proof, signed-core-smoke, sign-core]
     if: >-
       always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-      needs.build-apk.result == 'success' && needs.emulator-mcp.result == 'success' &&
-      needs.emulator-runtimes.result == 'success' &&
+      needs.build-apk.result == 'success' &&
+      (needs.emulator-mcp.result == 'success' || (needs.tested-tree.outputs.tested == 'true' && needs.emulator-mcp.result == 'skipped')) &&
+      (needs.emulator-runtimes.result == 'success' || (needs.tested-tree.outputs.tested == 'true' && needs.emulator-runtimes.result == 'skipped')) &&
       needs.build-release-apk.result == 'success' &&
       needs.upgrade-proof.result == 'success' && needs.guarded-core-proof.result == 'success' &&
-      needs.signed-core-smoke.result == 'success' && needs.wksh-rows.result == 'success' && needs.wksh-arm64.result == 'success'
+      needs.signed-core-smoke.result == 'success' &&
+      (needs.wksh-rows.result == 'success' || (needs.tested-tree.outputs.tested == 'true' && needs.wksh-rows.result == 'skipped')) &&
+      (needs.wksh-arm64.result == 'success' || (needs.tested-tree.outputs.tested == 'true' && needs.wksh-arm64.result == 'skipped'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1791,7 +1795,12 @@ jobs:
           grep -q 'text-recognition' android-appbot/app/build.gradle.kts
           echo "PASS: all 4 disclosure files name a11y_ocr and say it runs on the device"
       - name: Build both distributions (direct = release, play = the play build type)
-        run: gradle :app:assembleRelease :app:assemblePlay --no-daemon
+        # Both variants are packaged in one Gradle run, and packageRelease has failed with no cause printed: print the
+        # disk and memory around it and the full trace, and give the daemon more than gradle.properties' 2 GB.
+        run: |
+          df -h . /tmp; free -h
+          gradle :app:assembleRelease :app:assemblePlay --no-daemon --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" || { df -h . /tmp; free -h; exit 1; }
       - name: Manifest proof (play has no MANAGE_EXTERNAL_STORAGE, no REQUEST_INSTALL_PACKAGES, no APK-install receiver; direct keeps its own)
         working-directory: ${{ github.workspace }}
         run: |
@@ -1831,8 +1840,9 @@ jobs:
           retention-days: 7
 
   emulator-play:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: Emulator Play build disclosure check (API 34)
-    needs: play-build
+    needs: [play-build, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -1846,6 +1856,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
+        run: |
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
+
       - name: Run emulator and prove the disclosure screen shows first
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1857,8 +1872,9 @@ jobs:
           script: bash .github/workflows/scripts/android-appbot-play-check.sh
 
   emulator-core:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: Emulator core hot-swap check (API 34)
-    needs: build-apk
+    needs: [build-apk, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -1875,34 +1891,11 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Pre-install the emulator system image (retry on download flake)
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
         run: |
-          # sdkmanager is usually not on PATH on the runner image: look for the SDK command-line tools by full path
-          # first. Only the "Premature EOF" download flake is retried (3 tries, 20 s pause, loud failure after the
-          # third); anything else is logged and left to the emulator runner's own install.
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          SDKM=""
-          for c in "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager" "${ANDROID_SDK_ROOT:-}/cmdline-tools/latest/bin/sdkmanager" \
-                   "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager "$SDK_ROOT/tools/bin/sdkmanager"; do
-            [ -x "$c" ] && { SDKM="$c"; break; }
-          done
-          [ -n "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
-          IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
-          echo "sdkmanager: ${SDKM:-not found}; SDK root: $SDK_ROOT; image dir: $IMG"
-          if [ -z "$SDKM" ]; then echo "no sdkmanager found; leaving the system image to the emulator runner"; exit 0; fi
-          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
-          for try in 1 2 3; do
-            OUT="$(yes | "$SDKM" --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
-            echo "$OUT" | tail -5
-            if echo "$OUT" | grep -q "Premature EOF"; then
-              echo "system image download hit Premature EOF (try $try of 3); retrying in 20 s"; sleep 20; continue
-            fi
-            echo "system image install ran with $SDKM (try $try); image dir listing:"
-            ls -la "$IMG" 2>&1 | head -8
-            exit 0
-          done
-          echo "::error::system-images;android-34;google_apis;x86_64 hit Premature EOF on all 3 tries (sdkmanager network failure, not a code failure)"
-          exit 1
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
+
       - name: Run emulator and prove the core hot-swap
         uses: reactivecircus/android-emulator-runner@v2
         with:
