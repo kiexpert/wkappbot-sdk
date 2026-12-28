@@ -19,7 +19,7 @@ def runtimes(app):
     for line in app.adb("shell", "ps", "-A", "-o", "PID,ARGS").decode(errors="replace").splitlines():
         pid, _, args = line.strip().partition(" ")
         args = args.strip()
-        if pid.isdigit() and ("libwkpython.so" in args or "libwknode.so" in args or args.startswith("node ")):
+        if pid.isdigit() and ("libwkpython.so" in args or "libwknode.so" in args or "libwknode_run.so" in args or args.startswith("node ")):
             found.append(int(pid))
     return sorted(found)
 

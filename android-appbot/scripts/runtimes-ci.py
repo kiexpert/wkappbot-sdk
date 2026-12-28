@@ -240,7 +240,10 @@ def runtime_lines(listing):
     found = {}
     for line in listing.splitlines():
         parts = line.split(None, 1)
-        if len(parts) == 2 and ("libwkpython.so" in parts[1] or "libwknode.so" in parts[1] or parts[1].startswith("node ")):
+        # libwknode_run.so is the node launcher before it execs libwknode.so (wknode.c): same pid, and the app already counts
+        # it as the waiting process, so a kill that skips it leaves a live one to answer the next call
+        names = ("libwkpython.so", "libwknode.so", "libwknode_run.so")
+        if len(parts) == 2 and (any(name in parts[1] for name in names) or parts[1].startswith("node ")):
             found[parts[0]] = parts[1][:80]
     return found
 
@@ -263,8 +266,9 @@ def selftest():
     loop = by_path_loop("/x", "a*.so", "-c 'print(1)'")
     check("cd /x && { for f in a*.so;" in loop and loop.endswith("grep 'uid='; echo DONE"), "the by-path loop is one short line")
     check(OLD_TOKEN in old_preferences() and "named_tokens" in old_preferences(), "the old preferences sample holds the token")
-    listing = "PID ARGS\n10 /data/app/x/lib/arm64/libwkpython.so --wait\n11 node --permission\n12 sh\n"
-    check(list(runtime_lines(listing)) == ["10", "11"], "the waiting processes are found in ps")
+    listing = ("PID ARGS\n10 /data/app/x/lib/arm64/libwkpython.so --wait\n11 node --permission\n12 sh\n"
+               "13 /data/app/x/lib/arm64/libwknode_run.so --wait\n")
+    check(list(runtime_lines(listing)) == ["10", "11", "13"], "the waiting processes are found in ps, the node launcher too")
     check(pss_from("        TOTAL    12345     1") == 12345 and pss_from("TOTAL PSS:   99") == 99 and pss_from("") is None,
           "memory is read from meminfo")
 
