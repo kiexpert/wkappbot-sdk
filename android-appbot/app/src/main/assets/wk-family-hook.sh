@@ -338,6 +338,16 @@ case "$TL" in
       G="{\"tool_name\":\"$TOOL\",\"tool_input\":$(plain "$ARGS")}"
     fi ;;
 esac
+# grant -- GRANT is the whole command text, never its first word, for command(...). A command the rule syntax may not
+# carry as written gets none: a parenthesis ends the rule, * is its wildcard, and any escape left in the masked text is a
+# line break, a tab or a \u form. agy headless then refuses that call itself.
+grant() {
+  # agy writes < > & as \u003c \u003e \u0026: those three are the characters themselves, not something to leave out
+  case "$(printf '%s' "$CV" | sed -e 's/\\u003[cCeE]//g' -e 's/\\u0026//g')" in
+    *'('*|*')'*|*'*'*|*\\*) GRANT="" ;;
+    *) GRANT=$(plain "$CV") ;;
+  esac
+}
 # the gate's companion reads a command up to 1024 bytes: a longer command or target is refused, never judged by its head
 if [ "$CN$FN" != 00 ]; then
   case "$TL" in
@@ -350,7 +360,7 @@ if [ "$CN$FN" != 00 ]; then
       bash|run_command|run_shell_command|shell|shell_command|exec|exec_command)
         if [ -n "$WK_JUDGE" ] && [ -x "$WK_JUDGE" ] && [ -n "$WK_JUDGE_SOCKET" ]; then
           if printf '"%s"' "$T" | "$WK_JUDGE" "$WK_JUDGE_SOCKET" 8 >/dev/null 2>&1; then
-            GRANT=$T; answer allow "allowed by the app's gate"
+            grant; answer allow "allowed by the app's gate"
           fi
           deny "$TOOL text over 1024 bytes and the app did not allow it (fail closed)"
         fi ;;
@@ -362,7 +372,7 @@ rungate "$G"
 case "$RC" in
   0)
     case "$TL" in
-      bash|run_command|run_shell_command|shell|shell_command|exec|exec_command) GRANT=$(plain "$CV") ;;
+      bash|run_command|run_shell_command|shell|shell_command|exec|exec_command) grant ;;
     esac
     answer allow "allowed by the shell gate" ;;
   2)

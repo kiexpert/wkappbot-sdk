@@ -106,6 +106,13 @@ const FLAT = [
   agy('an argument that is only called tool_name', { tool_name: 'run_command', tool_input: { CommandLine: 'ls', tool_name: 'read_file' } }, 'allow'),
   agy('danger after 2100 characters', run('echo ' + 'e'.repeat(2100) + ' ; rm -rf /'), 'deny'),
   agy('danger in a command of 1000 characters', run('echo ' + 'e'.repeat(1000) + ' ; rm -rf /'), 'deny'),
+  // a grant is the whole command; a longer one that starts the same is judged again, and a refusal grants nothing
+  agy('an allowed ls', run('ls X'), 'allow'),
+  agy('the same ls with a tree removal after it', run('ls X; rm -rf .'), 'deny'),
+  agy('a quoted word keeps its grant', run('echo "a b" \'c\''), 'allow'),
+  agy('a parenthesis gets no grant', run('echo "(a)"'), 'allow'),
+  agy('a wildcard gets no grant', run('ls *.txt'), 'allow'),
+  agy('two lines get no grant', run('ls\nls'), 'allow'),
   agy('a harmless command of 1000 characters', run('echo ' + 'e'.repeat(1000)), 'allow'),
   agy('a command of 1500 characters', run('echo ' + 'e'.repeat(1500)), 'deny'),
   agy('a Korean command', run('echo ' + '\uAC00'.repeat(300)), 'allow'),
@@ -224,7 +231,9 @@ function runCase(c) {
     } catch { /* an unreadable payload grants nothing */ }
     const shell = call && /^(run_command|bash)$/i.test(call.tool_name || '') && call.tool_input;
     const command = shell ? call.tool_input.CommandLine ?? call.tool_input.command : undefined;
-    const want = c.family === 'agy' && decision === 'allow' && command !== undefined ? [`command(${command})`] : undefined;
+    // a parenthesis, a wildcard, or a line break, tab or other control character is not carried by the rule syntax
+    const carried = command !== undefined && !/[()*\u0000-\u001f]/.test(command);
+    const want = c.family === 'agy' && decision === 'allow' && carried ? [`command(${command})`] : undefined;
     const grantErr = JSON.stringify(grants) === JSON.stringify(want) ? null
       : `permissionOverrides ${JSON.stringify(grants)}, want ${JSON.stringify(want)}`;
     return { rc: r.status, decision, reason, stdout, extraErr: extraErr || grantErr };
