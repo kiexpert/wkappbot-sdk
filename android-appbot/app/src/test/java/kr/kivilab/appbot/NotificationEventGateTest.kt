@@ -53,7 +53,10 @@ class NotificationEventGateTest {
 
     @Test fun payloadHasEventFactsOnlyAndNoTitleTextOrContentField() {
         // The event class itself carries no field that could hold a title, text or screen content.
-        val fields = NotificationEventGate.Event::class.java.declaredFields.map { it.name }.toSet()
+        // The Compose compiler plugin adds a static `$stable` int field to public classes, so look at the instance fields only.
+        val fields = NotificationEventGate.Event::class.java.declaredFields
+            .filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) || it.isSynthetic }
+            .map { it.name }.toSet()
         assertEquals(setOf("packageName", "ruleId", "seq", "ts"), fields)
 
         val g = gate()
