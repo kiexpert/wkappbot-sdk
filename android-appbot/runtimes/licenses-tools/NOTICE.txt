@@ -36,8 +36,8 @@ zip 3.0: Info-ZIP licence (LICENSE)
   source: https://downloads.sourceforge.net/infozip/zip30.tar.gz
 zstd 1.6.0: BSD License
   source: https://github.com/facebook/zstd/archive/refs/tags/v1.6.0.tar.gz
-ncurses 6.6.20260307+really6.5.20250830: MIT (X11 style) (copyright file inside the pinned package)
-  source: https://packages.termux.dev/apt/termux-main/pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830_aarch64.deb
+ncurses 6.6.20260307+really6.5.20250830-1: MIT (X11 style) (copyright file inside the pinned package)
+  source: https://packages.termux.dev/apt/termux-main/pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830-1_aarch64.deb
 openssl 1:4.1.1 (libssl, libcrypto): Apache-2.0 (the text of the openssl tool below, and Apache-2.0.txt)
   source: https://www.openssl.org/source/openssl-4.1.1.tar.gz
 zlib 1.4 (libz): zlib License (zlib.txt)
