@@ -154,6 +154,7 @@ PY
   [ -n "$coords" ] || return 1
   adb shell input tap $coords
 }
+source "$(dirname "$0")/android-appbot-tap-retry.sh"
 tap_by_resid_required() {
   tap_by_resid "$1" && return 0
   echo "FAIL: resource-id not found in UI: $1" >&2
@@ -397,10 +398,10 @@ if [ "$MCP_CHECK_FAST" = 1 ]; then
   # green run). Accept the first-run consent and let the adb settings put below enable the service; the shared
   # block after it confirms Home is loaded without the guide. The wizard deep links stay covered by the full suite.
   echo "FAST: skipping the accessibility wizard proof (full suite only)"
-  tap_by_resid "consent_continue_button" && FRESH_TAPS=$((FRESH_TAPS+1)) || true
+  tap_until_gone "consent_continue_button" && FRESH_TAPS=$((FRESH_TAPS+1)) || true
   sleep 1
 else
-tap_by_resid "consent_continue_button" && FRESH_TAPS=$((FRESH_TAPS+1)) || true
+tap_until_gone "consent_continue_button" && FRESH_TAPS=$((FRESH_TAPS+1)) || true
 sleep 1
 wake_and_unlock
 # Accepting consent opens the first missing permission's exact screen once (accessibility details), unasked.
@@ -1344,7 +1345,7 @@ adb shell am start -n "$PKG/$NS.MainActivity" --ez debug_skip_ad_fixture_mode fa
 remove_secondary_display
 sleep 1
 dismiss_anr_and_relaunch
-tap_by_resid "consent_continue_button" || true
+tap_until_gone "consent_continue_button" || true
 sleep 1
 [ -z "$SKIP_AD_QA_FAILED" ] || { echo "FAIL: the Skip Ad fixture suite did not pass (exit $SKIP_AD_QA_RC)"; exit 1; }
 
@@ -2221,7 +2222,7 @@ dismiss_anr_and_relaunch
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 2
 dismiss_anr_and_relaunch
-tap_by_resid "consent_continue_button" || true
+tap_until_gone "consent_continue_button" || true
 sleep 1
 retired_health_alive() {
   curl -fsS --max-time 3 http://127.0.0.1:8765/health 2>/dev/null | python3 -c '
