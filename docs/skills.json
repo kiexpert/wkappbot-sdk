@@ -3628,7 +3628,7 @@
     "status": "public",
     "sourcePath": "skills/wkappbot-sdk/appbot-github-ci-runner-playbook-20261228-howto.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/appbot-github-ci-runner-playbook-20261228-howto.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=AppBot%20GitHub%20CI%20runner%20howto%3A%20proxy-env%20git%20push%2C%20workflow%20patch%20in%20PR%20%3Cdetails%3E%2C%20pronunciation%20workflow_dispatch%20and%20gh%20run%20download%2C%20job%2Fstep%20timing%20extraction%2C%20script%20selftest%20guards%20and%20attempt%202%20rerun&label=daily"
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=AppBot%20GitHub%20CI%20runner%20howto%3A%20git%20push%20refusal%20handling%2C%20workflow%20patch%20in%20PR%20%3Cdetails%3E%2C%20pronunciation%20workflow_dispatch%20and%20gh%20run%20download%2C%20job%2Fstep%20timing%20extraction%2C%20script%20selftest%20guards%20and%20attempt%202%20rerun&label=daily"
   },
   {
     "id": "appbot-github-ci-runner-playbook-20261228",
@@ -3704,7 +3704,7 @@
     "status": "public",
     "sourcePath": "skills/wkappbot-sdk/appbot-github-ci-runner-playbook-20261228.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/appbot-github-ci-runner-playbook-20261228.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=AppBot%20GitHub%20CI%20runner%20playbook%202026-12-28%3A%20push-owner-gate%20401%20proxy%20env%20fix%2C%20GitHub%20App%20workflows%20403%20details%20patch%2C%20pronunciation%20synthetic%20STT%20runner%2C%20android-appbot-build%20emulator%20bottleneck%2C%20script%20selftest%20tips&label=daily"
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=AppBot%20GitHub%20CI%20runner%20playbook%202026-12-28%3A%20push%20gate%20refusal%20handling%2C%20GitHub%20App%20workflows%20403%20details%20patch%2C%20pronunciation%20synthetic%20STT%20runner%2C%20android-appbot-build%20emulator%20bottleneck%2C%20script%20selftest%20tips&label=daily"
   },
   {
     "id": "appbot-github-ci-runner-playbook-20261228-ref",
@@ -19218,7 +19218,7 @@
     "status": "public",
     "sourcePath": "skills/wkappbot-sdk/wkhush-cpp-pipe-and-r1738-notes-ref.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/wkhush-cpp-pipe-and-r1738-notes-ref.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=wkhush%20notes%20ref%3A%202026-12-28%2F29%20JSON%20evidence%20%E2%80%94%20parity_report%20972%2F0%2C%20stress_3600%201.155%20s%2C%20multi_100%200.252%20s%2C%20pipe_contract%20105%2F42%2F11%2C%20r1738%20dictation_status%20values%2C%20PR%20%231486%2F%231487%20OPEN%20states%2C%20Crossref-verified%20DOIs&label=daily"
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=wkhush%20notes%20ref%3A%202026-12-28%2F29%20JSON%20evidence%20%E2%80%94%20parity_report%20972%2F0%2C%20stress_3600%201.155%20s%2C%20multi_100%200.252%20s%2C%20pipe_contract%20105%2F42%2F11%2C%20r1738%20dictation_status%20values%2C%20PR%20%231486%2F%231487%20states%20on%202026-12-29%2C%20Crossref-verified%20DOIs&label=daily"
   },
   {
     "id": "wkinject-focusless-console-keystroke-injector-exe",
