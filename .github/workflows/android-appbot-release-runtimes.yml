@@ -90,5 +90,5 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          ram-size: 4096M
+          ram-size: ${{ matrix.target == 'google_apis_ps16k' && '6144M' || '4096M' }}
           script: python3 android-appbot/scripts/runtimes-ci.py apk
