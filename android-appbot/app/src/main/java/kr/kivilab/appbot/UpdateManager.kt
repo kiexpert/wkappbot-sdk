@@ -224,7 +224,12 @@ object UpdateManager {
         if (!canNotifyOwner(ctx)) return "owner_notifications_required"
         val now = SystemClock.elapsedRealtime()
         if (lastMcpRequestMs?.let { now - it < 60_000 } == true) return "request_throttled"
-        supersedePending(ctx, versionCode)
+        val offered = pendingConfirmation?.versionCode ?: 0
+        if (!supersedePending(ctx, versionCode) && installPhase == InstallPhase.AWAITING_CONFIRMATION &&
+            AutomaticUpdatePolicy.waitsForView(offered, versionCode, prefs(ctx).getLong(KEY_LATEST_VERSION_CODE, -1))) {
+            launchCheck(ctx, false, true, null) // read the view again; not counted against the request throttle
+            return "published_build_not_visible_yet_retry"
+        }
         if (!launchCheck(ctx, false, false, Expected(versionCode, sha256))) return "update_already_in_progress"
         lastMcpRequestMs = now
         return null

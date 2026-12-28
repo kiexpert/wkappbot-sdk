@@ -18,6 +18,13 @@ internal object AutomaticUpdatePolicy {
      */
     fun isBehind(seen: Long, requested: Long) = seen in 1 until requested
 
+    /**
+     * An open offer for an older build, and a newer one asked for that the stored view does not name yet: the offer is
+     * kept, and the answer is to retry after the view has been read again, not that an update is already running.
+     */
+    fun waitsForView(offered: Long, requested: Long, published: Long) =
+        offered > 0 && requested > offered && published < requested
+
     fun canEnter(verifying: Boolean, awaitingConfirmation: Boolean, explicitPermissionPending: Boolean) =
         !verifying && !awaitingConfirmation && !explicitPermissionPending
 
