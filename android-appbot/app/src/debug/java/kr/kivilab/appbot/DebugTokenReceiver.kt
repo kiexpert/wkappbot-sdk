@@ -11,7 +11,7 @@ import android.content.Intent
  * `--es add N` makes sure a client of that name exists, then picks it.
  * `--es name N` picks the client (default: the first). `--es runtimes on|off` only sets the python3 / node switch:
  * it hands out no token, because making one for a client that has one already would lock that client out.
- * `--es agyshell 1` starts a child the way agy is started and has it look up `bash` in PATH; no token either.
+ * `--es agyshell 1` starts a child the way agy is started and has it look up `bash` and `wkappbot` in PATH; no token either.
  */
 class DebugTokenReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -23,7 +23,7 @@ class DebugTokenReceiver : BroadcastReceiver() {
         if (intent.getStringExtra("agyshell") != null) {
             val files = context.filesDir
             val run = AgyRuntime.run(
-                listOf(PhoneShell.SYSTEM_PATH, "-c", "command -v bash; bash -c 'ls /system/bin/toybox'"),
+                listOf(PhoneShell.SYSTEM_PATH, "-c", "command -v bash; command -v wkappbot; bash -c 'ls /system/bin/toybox'; wkappbot --help"),
                 java.io.File(files, "agy/probe"), ExecTool.home(files), 8_000,
                 env = ShellTool.childEnvironment(context),
             )
