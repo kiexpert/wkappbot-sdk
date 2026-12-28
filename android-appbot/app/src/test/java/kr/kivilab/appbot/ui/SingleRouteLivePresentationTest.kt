@@ -43,6 +43,30 @@ class SingleRouteLivePresentationTest {
         assertEquals(listOf("늦은 말"), p.texts())
     }
 
+    @Test fun waitingTextGivesTheRowsLiveWordsLateOnesIncludedUntilAFinalReplacesThem() {
+        val p = SingleRouteLivePresentation<String>()
+        spoken(p)
+        val tell = p.lateWords()
+        p.progress("route", null)
+        p.hold("k", "route", LocalCaptionPreview.View("live", "", listOf(LiveWord("live", true))))
+        assertEquals("live", p.waitingText("k"))
+        tell(late("live", "꼬리", "말")) // the whole utterance as the window read returns it at the end
+        assertEquals("live 꼬리 말", p.waitingText("k"))
+        p.finalized("k", "live 꼬리 말입니다")
+        assertEquals("live 꼬리 말입니다", p.waitingText("k"))
+        p.release("k")
+        assertNull(p.waitingText("k"))
+        assertNull(p.waitingText("unknown"))
+    }
+
+    @Test fun waitingTextIsNullForARowWithNothingShown() {
+        val p = SingleRouteLivePresentation<String>()
+        spoken(p)
+        p.progress("route", null)
+        p.hold("k", "route", null)
+        assertNull(p.waitingText("k"))
+    }
+
     @Test fun lateWordsNeverReplaceAFinalTextAndDoNothingAfterItsRelease() {
         val p = SingleRouteLivePresentation<String>()
         spoken(p)
