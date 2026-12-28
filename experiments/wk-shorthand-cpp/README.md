@@ -297,11 +297,11 @@ python3 tests/test_wkhush_cli.py       # CLI 계약 테스트 (무인자 안전:
 | 검사 | 결과 |
 |---|---|
 | `wk_wkhush_contract_test` | **221 checks, 0 failed → PASS** (기본 OFF 8키·<=158 B, 지문 20키, 기본 8키 값 동일, `echo_parent` 11/11, 새 러너 재현성) |
-| `tests/test_wkhush_cli.py` | **107 checks, 0 failed → PASS** (`--shorthand/--jsonl/--fingerprints/--speak` 기본 OFF, 텍스트 1줄, SIGINT exit 0 + ended 행, 파싱 오류 11종 fail-closed, WAV 모노·스테레오·44.1 kHz·24 bit, stdin) |
+| `tests/test_wkhush_cli.py` | **108 checks, 0 failed → PASS** (`--shorthand/--jsonl/--fingerprints/--speak` 기본 OFF, 텍스트 1줄, SIGINT exit 0 + ended 행, 파싱 오류 11종 fail-closed, WAV 모노·스테레오·44.1 kHz·24 bit, stdin, bare `\n` NDJSON) |
 | 기존 회귀 | `wk_pipe_contract_test --dir` **105/0 PASS** · `wk_jni_contract_test` **14/0 PASS** · `wk_reset_carry_test` PASS · `wk_shorthand_bench capi` PASS (ABI v2) · `check_pipe_fixtures.py` 82행 errors 0 · Python 패리티 **972/972 불일치 0** |
 | CLI 처리 시간 (`--fast`, 프로세스 기동 포함) | `train_clean` 8.66 s 오디오 → 최소 **35.6 ms** (RTF 0.0041, 약 243× 실시간); 지문 ON도 35.6 ms로 동일 |
 | 무페이싱 루프 10초 (`--synth loop --fast`, SIGINT 종료) | 33,307.30 s 오디오 → **3,331× 실시간**, 134,096행, 크래시 0, `ended=1` |
-| Windows x64 CI (`script_selftest`, mingw g++ 15.2.0) | `build.sh`로 `wkhush.exe`·`wk_wkhush_contract_test` 빌드 OK + `tests/test_wkhush_cli.py` PASS (SIGINT 테스트만 posix 전용 skip). Windows stdin PCM은 `_setmode(_O_BINARY)`로 텍스트 모드 손상 방지 |
+| Windows x64 CI (`script_selftest`, mingw g++ 15.2.0) | `build.sh`로 전 타깃 + `wkhush.exe` 빌드 OK, `wk_wkhush_contract_test` **221/0 PASS**, `tests/test_wkhush_cli.py` **102/0 PASS** (posix 전용 SIGINT 검사 6개만 skip). Windows stdin PCM은 `_setmode(_O_BINARY)`로 텍스트 모드 손상 방지 |
 
 5개 플랫폼 빌드/문서 매트릭스는 [`PLATFORMS.md`](PLATFORMS.md) 참조
 (Linux x86_64 호스트 실측 · Windows x64 CI 빌드/계약 테스트 · Android arm64-v8a NDK 가이드 · macOS 가이드 · Web/미니앱).

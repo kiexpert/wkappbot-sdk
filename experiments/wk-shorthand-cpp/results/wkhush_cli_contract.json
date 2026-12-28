@@ -21,7 +21,7 @@
   },
   "tests": {
     "wk_wkhush_contract_test": {"checks": 221, "failed": 0, "status": "PASS"},
-    "tests/test_wkhush_cli.py": {"checks": 107, "failed": 0, "status": "PASS"},
+    "tests/test_wkhush_cli.py": {"checks": 108, "failed": 0, "status": "PASS"},
     "regression": {
       "wk_pipe_contract_test": {"checks": 105, "failed": 0, "status": "PASS"},
       "wk_jni_contract_test": {"checks": 14, "failed": 0, "status": "PASS"},
@@ -57,12 +57,18 @@
   "windows_ci": {
     "workflow": "Script Self-Test (script_selftest), windows-latest",
     "compiler": "mingw g++ 15.2.0",
+    "build_sh": "built all targets including wkhush.exe",
+    "cpp_contract_checks": 221,
+    "cpp_contract_failed": 0,
+    "cli_contract_checks": 102,
+    "cli_contract_failed": 0,
+    "skipped": "posix-only SIGINT checks (6)",
     "fix": "_setmode(_fileno(stdin/stdout), _O_BINARY) on _WIN32 so raw PCM stdin is not CRLF/Ctrl-Z translated and NDJSON rows keep a bare \\n"
   },
   "platforms": {
     "linux_x86_64": "built and tested (host)",
     "android_arm64_v8a": "NDK guide + CMake target (not built; no NDK)",
-    "windows_x64_csharp": "CI script_selftest (windows-latest, mingw g++ 15.2.0): build.sh built wkhush.exe + all targets and tests/test_wkhush_cli.py PASS (SIGINT test posix-only skip); C# bridge ABI 2 not compiled (no .NET in container)",
+    "windows_x64_csharp": "CI script_selftest (windows-latest, mingw g++ 15.2.0): build.sh built wkhush.exe + all targets, wk_wkhush_contract_test 221/0 PASS, tests/test_wkhush_cli.py 102/0 PASS (6 posix-only SIGINT checks skipped); C# bridge ABI 2 not compiled (no .NET in container)",
     "macos_arm64_x64": "clang++ command/CMake (not built; no macOS host)",
     "web_miniapp": "existing offline HTML analyzer + pickle miniapp (unchanged)"
   }
