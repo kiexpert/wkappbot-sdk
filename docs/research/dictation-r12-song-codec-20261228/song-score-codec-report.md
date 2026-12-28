@@ -1,7 +1,12 @@
 # 🎼 노래·악보 초압축 토큰 코덱(WSSC1) + 드럼/코드 지문 프로토 벤치 리포트
 
+> **English summary:** A compact song/score token codec, a drum beat-grid fingerprint, a vibrato stress test and a 1-hour medley,
+> all on self-composed, synthesised audio. This folder alone does not reproduce the results.
+
+**To rerun** (folders under `experiments/`): in this repo: `song-score-codec`, `speech-sep-light`, `rhythm-bezier-pll`, `rank15-round10`, `rank15-expansion`; local, not published: `real-human-stream-remix`, `rank15-pool` (and every `work/` data folder). `remix_lib` (in `real-human-stream-remix`) and `pool_ingest` (in `rank15-pool`) are not published; `sep_core` is in `speech-sep-light`.
+
 작성: 2026-12-28 KST
-(+ 사용자 추가 지시: **"겁나긴 메들리로 해봐 한시간짜리? ㅋ"** → §5 **1시간 메들리 스트리밍 스트레스**)
+(추가 범위 → §5 **1시간 메들리 스트리밍 스트레스**)
 실험 디렉터리: `experiments/song-score-codec/` · 원자료: `results/*.json`, `work/*.bin`
 
 > **전부 자체 합성(저작권 음원·가사 0%)**: 멜로디·가사(한글 음절)·코드 진행(Am–F–C–G)·드럼(135 BPM 4-on-floor, 킥/스네어/하이햇)·베이스는 이 실험에서 새로 작곡·합성했고, 보컬은 eSpeak-NG WASM `ko` 합성 음절을 rubberband(포먼트 보존)로 피치 시프트·시간 신장 + 오토튠 평탄화 + 5~6 Hz ±40 cent 비브라토(시간가변 리샘플)로 만들었다. **외부 음원·기존 곡·기존 가사는 한 글자도 쓰지 않았다.** 모든 수치는 **합성 테스트** 결과다(사람 가창·실제 음반 아님).
@@ -174,9 +179,9 @@
 
 ---
 
-## 5. 1시간 메들리 스트리밍 스트레스 (사용자 추가 지시)
+## 5. 1시간 메들리 스트리밍 스트레스 (추가 범위)
 
-> 지시: *"겁나긴 메들리로 해봐 한시간짜리? ㅋ"* — **디스크에 거대 WAV 저장 없이 청크 온더플라이 스트리밍으로 1시간(3,600초) 메들리를 흘려 ① 최종 바이너리 크기 ② 총 처리시간/RTF ③ 메모리 증가/드리프트/크래시 0건(특히 81.4 s류 장시간 버그!)을 실측.**
+> 목표: **디스크에 거대 WAV 저장 없이 청크 온더플라이 스트리밍으로 1시간(3,600초) 메들리를 흘려 ① 최종 바이너리 크기 ② 총 처리시간/RTF ③ 메모리 증가/드리프트/크래시 0건(특히 81.4 s류 장시간 버그!)을 실측.**
 
 **구성** (`axis4_medley1h.py`): 섹션을 하나씩 즉석 합성(`song_lib.medley_chunk_section`, 보컬 캐시 171개로 한정)해 **10 s 청크 360개**로 잘라 흘림. 메들리 내용은 **템포 순환 [135, 120, 150, 90, 135] BPM × 종류 [verse, chorus, intro, verse, chorus, bridge]**(4마디, bridge 2마디) + 각 템포 사이클 뒤 **2 s 디지털 무음** → **568섹션 · 정답 음절 6,794 · 정답 템포 전환 379회**, 드럼·코드·베이스·긴 모음·비브라토·무음 모두 포함. 디스크에 쓰는 것은 **이벤트 바이너리(278 KB) 한 개뿐**(WAV 0개; 청크는 메모리에서 버려짐).
 
@@ -284,7 +289,7 @@ python3 axis2_drumfp.py     # ~25 s
 python3 axis3_vibrato.py    # ~40 s
 python3 axis4_medley1h.py   # ~62 s  (1시간 메들리, 360 청크)
 python3 make_preview.py     # 2 s
-python3 pool_ingest_song.py # 2 s (멱등)
+python3 pool_ingest_song.py --ingest # 2 s (멱등)
 ```
 
 **검증 요약**

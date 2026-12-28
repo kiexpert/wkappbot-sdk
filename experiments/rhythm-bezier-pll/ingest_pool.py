@@ -11,11 +11,11 @@ Rules (SCHEMA.md / rank15-main-pool-spec.md):
   * origin='RHYTHM_PLL', round='rr1'.
 """
 
-# No-argument run: this script needs explicit sub-commands and local experiment helpers.
+# Writes to the shared pool database only with an explicit --ingest.
 if __name__ == '__main__':
     import sys as _wk_sys
-    if len(_wk_sys.argv) == 1:
-        print(__file__, ': no arguments; see REPORT.md for the reproducible commands')
+    if '--ingest' not in _wk_sys.argv[1:]:
+        print('usage: python3 ingest_pool.py --ingest  (nothing is written without --ingest)')
         raise SystemExit(0)
 import hashlib
 import json

@@ -15,15 +15,12 @@ Idempotent: sha256 key includes origin + origin_row (INSERT OR IGNORE).
 No pruning / representative selection / deletion.  Release originals untouched.
 """
 
-# No-argument run on a bare runner (numpy unavailable): nothing to benchmark here, exit 0.
+# Writes to the shared pool database only with an explicit --ingest.
 if __name__ == '__main__':
     import sys as _wk_sys
-    if len(_wk_sys.argv) == 1:
-        try:
-            import numpy  # noqa: F401
-        except ImportError:
-            print(__file__, ': no-argument run skipped (numpy unavailable); see REPORT.md for the full commands')
-            raise SystemExit(0)
+    if '--ingest' not in _wk_sys.argv[1:]:
+        print('usage: python3 pool_ingest_r10.py --ingest  (nothing is written without --ingest)')
+        raise SystemExit(0)
 import json
 import pathlib
 import sqlite3

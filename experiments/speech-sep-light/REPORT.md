@@ -1,5 +1,10 @@
 # ⚡ 초경량 말/충격·135BPM 비트·바람 분리 벤치 리포트
 
+> **English summary:** Three very light speech/beat/wind separation methods, measured on synthetic speech.
+> Only the high-pass plus spectral-flux gate is kept, as an optional front end for beat noise; active-frame selection matters more.
+
+**To rerun** (folders under `experiments/`): in this repo: `audio-tokens-v2`, `rank15-expansion`, `rank15-round8`, `rhythm-bezier-pll`, `speech-sep-light`; local, not published: `rank15-pool` (and every `work/` data folder).
+
 작성: 2026-12-28 KST
 실험 디렉터리: `experiments/speech-sep-light/`
 원본 `rank15-public-syllables-v2.bin`·`WK15OBS2`·프로덕션 코드 **무변경**(읽기만). `git push` 없음.
@@ -7,9 +12,9 @@
 
 > **한 줄 요약**: LLM 0 · 초경량 3기법(512/160 Hann STFT, 호스트 **31~203 µs/프레임**)을 **135 BPM 퍼커시브 비트 / 불규칙 타건 / 저역 바람 돌풍**(0/5/10 dB, 일반·2×·3×·whisper 문장 15클립→135믹스 + 음절 믹스 20,800질의)에 정면 실측했다.
 > ① **A(HPSS)는 기각** — 깨끗한 말에서도 Rank15 top-1_equiv **−9.5pp(일반)/−10.5pp(whisper)**, SI-SDR 개선 전 조건 음수(–0.05~–2.6 dB), whisper에서는 −2.5~−3.3 dB로 더 나빠 "속삭임에 HPSS 해롭다"는 우려가 확인됐다.
-> ② **B(125 Hz 고역통과 + 빈별 스펙트럴 플럭스 감쇠 게이트)는 조건부 채택** — 135 BPM 비트에서 **ΔSI-SDR +4.91 dB**(0 dB에서 +7.07, 5 dB +5.31, 10 dB +2.35), 바람 +1.61 dB(0 dB +2.63), 타건 +0.35 dB. Rank15 생존율도 **비트@10 dB에서 top-1_equiv 3.0→17.0%(+14.0pp), top-5_equiv 6.0→34.5%(+28.5pp), shortlist recall 23.0→64.5%**로 회복. 단 **깨끗한 말 top-1_equiv −4.0pp(일반)/−4.5pp(whisper)** 손실이 있고, **타건에서는 기준선(무처리)이 더 좋고**, 바람은 회복 0. 그래서 **"비트·광대역 반복 충격이 있을 때만 켜는 선택적 프런트엔드"**로 한정 채택, 상시 ON은 기각.
+> ② **B(125 Hz 고역통과 + 빈별 스펙트럴 플럭스 감쇠 게이트)는 조건부 채택** (합성 음성(synthetic speech) 기준) — 135 BPM 비트에서 **ΔSI-SDR +4.91 dB**(0 dB에서 +7.07, 5 dB +5.31, 10 dB +2.35), 바람 +1.61 dB(0 dB +2.63), 타건 +0.35 dB. Rank15 생존율도 **비트@10 dB에서 top-1_equiv 3.0→17.0%(+14.0pp), top-5_equiv 6.0→34.5%(+28.5pp), shortlist recall 23.0→64.5%**로 회복. 단 **깨끗한 말 top-1_equiv −4.0pp(일반)/−4.5pp(whisper)** 손실이 있고, **타건에서는 기준선(무처리)이 더 좋고**, 바람은 회복 0. 그래서 **"비트·광대역 반복 충격이 있을 때만 켜는 선택적 프런트엔드"**로 한정 채택, 상시 ON은 기각.
 > ③ **C(A+B)는 기각** — 비트는 B와 비슷하지만 깨끗한 말 top-1_equiv −18.0pp/−15.5pp로 A의 해악이 지배.
-> ④ **핵심 구조 발견**: 연속 잡음에서 Rank15가 무너지는 **1차 원인은 마스킹이 아니라 프레임 선택**이다 — `POWER_FLOOR(-60 dBFS)` 때문에 잡음 전용 패드 프레임이 코드열에 들어가 **질의 코드 수 42.4 → 98~114(2.3~2.7×)** 로 부풀고 DTW 정렬이 붕괴한다(바람은 3 SNR 모두 top-1 0%). **정답 구간으로 강제 크롭(oracle VAD)** 후에는 바람@10 dB 일반 top-1 56.7%까지 살아나지만, 그 상태에서도 분리 이득은 +7~10pp 일부 조건뿐. → **VAD/활성 프레임 게이트(또는 스케치 프레임 선택)가 분리보다 선행 조건**.
+> ④ **핵심 구조 발견** (합성 음성(synthetic speech)): 연속 잡음에서 Rank15가 무너지는 **1차 원인은 마스킹이 아니라 프레임 선택**이다 — `POWER_FLOOR(-60 dBFS)` 때문에 잡음 전용 패드 프레임이 코드열에 들어가 **질의 코드 수 42.4 → 98~114(2.3~2.7×)** 로 부풀고 DTW 정렬이 붕괴한다(바람은 3 SNR 모두 top-1 0%). **정답 구간으로 강제 크롭(oracle VAD)** 후에는 바람@10 dB 일반 top-1 56.7%까지 살아나지만, 그 상태에서도 분리 이득은 +7~10pp 일부 조건뿐. → **VAD/활성 프레임 게이트(또는 스케치 프레임 선택)가 분리보다 선행 조건**.
 > ⑤ **`F3(C_onset01)`는 잡음에서 앵커가 잡음에 물려 역효과** (예: 비트@10 dB B의 top-1_equiv 10.2→5.0%) — 깨끗한 whisper에서는 정상 작동(76.0→88.0%)하므로 원인은 앵커(첫 비영 샘플=잡음). 잡음 환경용 F3는 **활성 구간 앵커/VAD 후**에만 가능.
 > ⑥ **θ-PLL 유령 음절은 악화**(간섭 단독 클립 135개 합계: 기준선 182 → A 85(감소) / B 454 / C 469). HPF·게이트가 바람·비트를 2~8 Hz 포락선 변조로 바꿔 PLL을 깨워 유령을 늘린다.
 > ⑦ `main_pool.sqlite`에 **19,795행** 적재(`origin=R9_SPEECH_SEP`, `round='r9-sep-light'`) → **총 102,765행**.
@@ -42,7 +47,7 @@ python3 eval_rank15.py b            # 200 라벨 whisper 1× (~161 s)
 python3 eval_rank15.py c            # 60 라벨 3× × 2모드   (~91 s)
 python3 eval_rank15.py summarize    # results-rank15.json
 python3 eval_rank15_trim.py         # 보충(30 라벨) results-rank15-trim.json
-python3 pool_ingest_sep.py          # main_pool.sqlite INSERT OR IGNORE (43 s)
+python3 pool_ingest_sep.py --ingest          # main_pool.sqlite INSERT OR IGNORE (43 s)
 python3 ../rank15-pool/pool_ingest.py stats
 ```
 
@@ -139,7 +144,7 @@ python3 ../rank15-pool/pool_ingest.py stats
 | 바람 \| normal / whisper | +0.27 / −1.32 | +2.86 / −0.26 | +2.45 / −1.28 |
 
 - **B는 normal 비트에 강하고(+6.67), whisper에서는 이득이 크게 줄거나(타건·바람 음수) 마이너스.** 즉 "말만 분리"는 whisper에서 거의 성립하지 않는다.
-- **A(HPSS)는 whisper에서 전 조건 음수**(−1.32~−3.25 dB) — **가설("무성·고조파 약한 whisper에 HPSS 해로움") 확인**.
+- **A(HPSS)는 whisper에서 전 조건 음수** (합성 음성(synthetic speech))(−1.32~−3.25 dB) — **가설("무성·고조파 약한 whisper에 HPSS 해로움") 확인**.
 
 ### 3.3 깨끗한 말에 대한 왜곡 (처리 후 SI-SDR vs 원본, dB; 클수록 무손실 — 기준선은 동일 신호라 ∞)
 

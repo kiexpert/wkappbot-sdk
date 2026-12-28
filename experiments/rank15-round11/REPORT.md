@@ -1,5 +1,10 @@
 # 🎚️ 속삭토큰(Rank15) 11차 — 3구간 `bc`(초/중/종)·`Δbc` + `k512` | VAD 자동 바이패스 | 잡음에서 `F3(active)+bc` 적응 β
 
+> **English summary:** Round 11 splits the band-energy feature into three segments, bypasses the VAD gate on clean input,
+> and adapts feature weights in noise. All numbers come from synthetic speech with synthetic interference.
+
+**To rerun** (folders under `experiments/`): in this repo: `rank15-expansion`, `rank15-round8`, `rank15-round10`, `rank15-round11`, `speech-sep-light`; local, not published: `rank15-pool`, `rank15-round5`, `rank15-round6` (and every `work/` data folder).
+
 작성: 2026-12-28 KST
 실험 디렉터리: `experiments/rank15-round11/`
 공용 풀: `experiments/rank15-pool/main_pool.sqlite` (WAL, `busy_timeout=15000`)
@@ -265,7 +270,7 @@ python3 r11_axis1_segweights.py                                # results-axis1-s
 python3 r11_axis1_betatune.py                                  # results-axis1-betatune.json (~12 s)
 python3 r11_axis2_bypass.py proxy && python3 r11_axis2_bypass.py eval   # results-axis2-bypass.json (~11 s)
 python3 r11_axis3_noise.py feats && python3 r11_axis3_noise.py eval     # results-axis3-noise.json (~30 s)
-python3 pool_ingest_r11.py                                     # 멱등 (재실행 inserted 0)
+python3 pool_ingest_r11.py --ingest                                     # 멱등 (재실행 inserted 0)
 ```
 
 ### 검증

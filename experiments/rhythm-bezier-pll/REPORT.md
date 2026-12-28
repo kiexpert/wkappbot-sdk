@@ -1,10 +1,15 @@
 # 📐 가변주기사인파(θ-PLL) + 3차 베지어 프로토타입·벤치 리포트
 
+> **English summary:** A theta-PLL with cubic-Bezier period curve works for 1x syllable rhythm on synthetic speech,
+> but is rejected for 2x/3x speed. The 4-point Bezier prefilter is rejected; its tangent-continuity filter is usable.
+
+**To rerun** (folders under `experiments/`): in this repo: `audio-tokens-v2`, `rank15-expansion`, `rank15-round8`, `rhythm-bezier-pll`; local, not published: `rank15-pool` (and every `work/` data folder).
+
 작성: 2026-12-28 KST
 실험 디렉터리: `experiments/rhythm-bezier-pll/`
 원본·프로덕션 코드·`rank15-public-syllables-v2.bin`·`WK15OBS2` **무변경** (읽기만). `git push` 없음.
 
-> **한 줄 요약**: 에너지 게이트 θ-PLL(정면 비교: 경계 0.074/0.048 MAPE@1x, 유령 음절 **0**, 돌발 충격 0/80, 호스트 2.54 µs/프레임)은 **1× 저속 음절리듬/박자 추적에는 채택 가능**하고, 3차 베지어 주기 곡선(`bezier_step`)은 **주기 급변(프레임 간 최대 2.54→0.25 Hz)을 10배 억제**한다. 반면 **2×/3×는 브리프의 `2–8 Hz` 클램프·100 ms 불응기 때문에 PR #1454 개선 추정기(0.054~0.143)에 크게 밀린다(0.23~0.52) — 정직하게 기각**. 2D 베지어 4제어점은 **접선 연속성 필터(충격 93.8%·바람 73.3% 검출, 음절 오탐 0.3%)로는 유효**하지만, **4제어점 L2 프리필러는 16점 평탄 포락선 L2보다 recall이 일관되게 낮아 프리필터로 기각**한다.
+> **한 줄 요약** — 아래 수치는 모두 합성 음성(synthetic speech) 기준: 에너지 게이트 θ-PLL(정면 비교: 경계 0.074/0.048 MAPE@1x, 유령 음절 **0**, 돌발 충격 0/80, 호스트 2.54 µs/프레임)은 **1× 저속 음절리듬/박자 추적에는 채택 가능**하고, 3차 베지어 주기 곡선(`bezier_step`)은 **주기 급변(프레임 간 최대 2.54→0.25 Hz)을 10배 억제**한다. 반면 **2×/3×는 브리프의 `2–8 Hz` 클램프·100 ms 불응기 때문에 PR #1454 개선 추정기(0.054~0.143)에 크게 밀린다(0.23~0.52) — 정직하게 기각**. 2D 베지어 4제어점은 **접선 연속성 필터(충격 93.8%·바람 73.3% 검출, 음절 오탐 0.3%)로는 유효**하지만, **4제어점 L2 프리필러는 16점 평탄 포락선 L2보다 recall이 일관되게 낮아 프리필터로 기각**한다.
 
 ---
 
@@ -26,7 +31,7 @@ cd experiments/rhythm-bezier-pll
 python3 theta_pll_bezier.py          # self-test PASS
 python3 bezier2d_prefilter.py        # self-test PASS
 python3 run_bench.py                 # 122 s, results-rhythm-bezier-pll.json
-python3 ingest_pool.py               # main_pool.sqlite INSERT OR IGNORE
+python3 ingest_pool.py --ingest               # main_pool.sqlite INSERT OR IGNORE
 ```
 
 **공통 스트레스 세트(PR #1454과 동일)**: eSpeak-NG WASM 1.52-dev `ko` / `ko+whisper`, 문장 A–D, FFmpeg atempo 1/1.5/2/3×, 합성 노이즈(white/pink/wind/hum/impulse/silence, 0.3 스케일), 시드 20261228. 정답 박자 = 한글 음절 수 ÷ 에너지 VAD 활성 시간(PR #1454과 동일 정의). **전부 합성 TTS·호스트 수치이며 사람 음성·폰 지연이 아니다.**
@@ -52,7 +57,7 @@ python3 ingest_pool.py               # main_pool.sqlite INSERT OR IGNORE
 
 \* 고정 주기 OFF 수치는 **PLL 출력 주기(`rate_pll_out`)** 기준 MAPE(θ-PLL 기본은 `rate_pll_out` 0.096/0.157/0.301/0.534, whisper 0.064/0.109/0.291/0.532). † whisper는 eSpeak 호흡 노이즈 비결정성으로 PR #1454 원 리포트(0.261)와 회차 차이.
 
-- **1× normal**: θ-PLL 0.074 ≈ PR #1454 0.072, whisper 0.048 < PR 0.405(이번 회차) — 박자 추적기로 채택 가능.
+- **1× normal** (합성 음성(synthetic speech)): θ-PLL 0.074 ≈ PR #1454 0.072, whisper 0.048 < PR 0.405(이번 회차) — 박자 추적기로 채택 가능.
 - **1.5× normal**: θ-PLL 0.167 vs PR 0.051 — **나쁘다(기각)**. whisper 1.5× 0.120 vs PR 0.100 — 근접.
 - **2×/3×**: 정답 박자가 8.5–15.5 syl/s로 **브리프의 `2–8 Hz` 클램프 밖**이다. 경계 수(4클립) 2× ko [7,8,6,12] vs 음절 10–18, 3× [3,7,2,7]. 클램프를 2–16 Hz/60 ms로 풀어도 2× 0.148·3× 0.258로 PR #1454(0.054/0.143)보다 여전히 나쁘다 — **고속 박자 추정기로는 기각**, PR #1454 핵 검출기 유지.
 - WordBeat는 2×부터 유효 1–2/4, 3× whisper 0/4 — 기존 상한 10 syl/s 한계 재확인.
@@ -106,7 +111,7 @@ python3 ingest_pool.py               # main_pool.sqlite INSERT OR IGNORE
 | 바람 200 ms 의사구간 180개 | — | — | — | **132/180 = 73.3%** 검출 (max_turn p50 59.5°, p90 78.5° vs 음절 p90 25.7°) |
 
 - `impact_score = max(짧은 버스트(dur < 90 ms), 접선 급변(max_turn ≥ 50°))`. 충격은 모듈1에서 이미 0 유령이지만, 모듈2는 **발화에 섞인/연속 열에 들어온 충격·바람 궤적을 형태로** 걸러낸다. 다만 문장 경계로 자른 짧은 구간(중앙 160 ms, 10%가 <100 ms)에서는 오탐 9.4%라 **그대로 스트림 전체에 적용하면 과차단** — 고립 궤적/후보 검증에만 쓰거나 dur 문턱을 70–80 ms로 낮춰야 한다.
-- 임펄스 트레인 잡음에서 WordBeat가 매번 4.2–4.6 syl/s 가짜 박자를 냈고 θ-PLL은 0 — 최우선 지표 개선 확인.
+- (합성 음성(synthetic speech)) 임펄스 트레인 잡음에서 WordBeat가 매번 4.2–4.6 syl/s 가짜 박자를 냈고 θ-PLL은 0 — 최우선 지표 개선 확인.
 
 ---
 

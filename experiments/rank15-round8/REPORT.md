@@ -1,5 +1,10 @@
 # 속삭토큰(Rank15) 8차 — F3 첫 상승 스펙트라 대규모 라벨·독립 실현(gen2) 검증
 
+> **English summary:** Round 8 re-tests the F3 first-rise spectral helper feature on 3,256 labels of synthetic speech,
+> including an independently synthesised set. F3 (C_onset01) keeps a small gain; the extra baseline-zeroing variant is not adopted.
+
+**To rerun** (folders under `experiments/`): in this repo: `rank15-expansion`, `rank15-round8`; local, not published: `rank15-pool`, `rank15-round5`, `rank15-round6`, `rank15-round7` (and every `work/` data folder).
+
 작성: 2026-12-28 KST
 대상: `wkappbot-sdk` 저장소 (읽기 전용 로컬 실험; **원본 `rank15-public-syllables-v2.bin`·`WK15OBS2`·프로덕션 코드 무변경, 커밋·푸시·PR 없음**)
 실험 작업본: `experiments/rank15-round8/` · 공용 풀: `experiments/rank15-pool/main_pool.sqlite`
@@ -63,7 +68,7 @@
 | **`C_onset01`** (본문 채택) | **패딩 제거 후 첫 2프레임(0,1)** — 패딩을 벗기고 첫 비영(non-zero) 샘플에서 그리드를 시작해 frames 0,1 (첫 32 ms) | **"첫 여백(패딩) 시작에너지 0" 실천안**; 7차 본문 추출기와 동치 |
 | `C_above` | 패딩 제거 speech 그리드의 첫 above-floor 프레임 t0,t0+1 | 전 라벨에서 t0=0 → **C_onset01과 완전 동일**(base·gen2 max diff 0.0); 7차 `r7_features.extract_features`와 **비트 동치**(max diff 1.7e-16) |
 | **`B_rise`** | 패딩 제거 그리드의 **t10..t90 평균**(프레임 파워 10%→90% 상승 구간) | 7차 §8 정의 "B" |
-| **`L0_zerobase`** (주인님 원안 확인 항목) | **첫 상승 직전 기준선을 0으로 맞춘 앵커**: 프레임 t10 이전(pre-rise leading margin) 프레임들의 밴드에너지 평균 b를 구해, 첫 상승 프레임 t0,t0+1의 밴드에너지에서 **b를 빼고 0으로 클립**(ΔE=max(E−b,0)) → Δ로 F3 계산 | "noise floor/baseline = 0" 정규화 |
+| **`L0_zerobase`** (초기안 확인 항목) | **첫 상승 직전 기준선을 0으로 맞춘 앵커**: 프레임 t10 이전(pre-rise leading margin) 프레임들의 밴드에너지 평균 b를 구해, 첫 상승 프레임 t0,t0+1의 밴드에너지에서 **b를 빼고 0으로 클립**(ΔE=max(E−b,0)) → Δ로 F3 계산 | "noise floor/baseline = 0" 정규화 |
 | `A_padgrid` | **패딩 격자**(zero padding 포함 전체 PCM의 512/160 그리드) 첫 above-floor 프레임 t0,t0+1 | 7차 §8 "A"; 패딩 경계 프레임이 창을 물어 붕괴하던 대조군 |
 
 - 앵커 평탄도(라벨 안정성 실측): normal 기준 3,256라벨 중 **서로 다른 피처 행 수** — `C_onset01` **832**, `A_padgrid` **183**, `B_rise` **2,505**, `L0_zerobase` **1,516** (whisper: 1,159 / 448 / 2,868 / 1,276). C는 초성+첫 모음 전이까지 반영해 초성 19그룹(~171라벨)보다 잘게 나뉘고, A는 초성 수준으로 뭉갠다.
@@ -86,7 +91,7 @@ OBS2 2,637라벨(21모음×7종성)로 21모음을 하나씩 빼고 초성 19-cl
 
 ### 1.2 첫 여백 시작에너지 0 기준점 정규화 (leading-margin zero-start anchor) 확인 항목 ★
 
->> **주인님 맥락**: "첫여백 시작에너지를 영으로 해달라 주문했었는데 닷이 토큰리밋 기절하는 바람에 못살렸지." → 8차에서 **패딩 격자 대신 첫 상승 직전 기준선을 0으로 맞춘 앵커**를 대규모 F3 안정성에서 직접 대조.
+>> **배경**: 첫여백 시작 에너지를 영점으로 두는 방안은 이전 회차에서 완료하지 못했다. → 8차에서 **패딩 격자 대신 첫 상승 직전 기준선을 0으로 맞춘 앵커**를 대규모 F3 안정성에서 직접 대조.
 
 - **두 가지 영점 해석을 모두 실측**했다.
   1. **여백(패딩) 제거·첫 상승 시작 0 기준 = `C_onset01`**: 합성 PCM의 200 ms leading pad는 **정확한 디지털 0**이므로 패딩 구간 에너지는 원래 0이고, 문제는 그리드가 패딩 경계를 무는 `A_padgrid`였다. 패딩을 벗기고 첫 비영 샘플에서 그리드를 시작하면 "첫 여백 시작에너지 = 0"이 보장된다. → **gen2 최강 앵커(82.00 at β128)**, 압도적.
@@ -107,7 +112,7 @@ OBS2 2,637라벨(21모음×7종성)로 21모음을 하나씩 빼고 초성 19-cl
 
 - **해석(정직)**: "실제 첫 상승 직전 기준선을 0으로" 차감하는 L0는 **소형 β(4~8)에서 C와 동률이거나 미세 우위**(β4 75.837 vs 75.822, β8 76.497 vs 76.229)지만, **β≥32부터 급격히 붕괴**(β64 74.00, β128 69.34 — 기준선 75.054보다 낮음; flip loss 1,045/1,703). 원인은 (a) Δ의 0-클립이 2~4.5% 라벨을 상수 0으로 퇴화시키고 (b) 정상 발화에서 상승 직전 마진에 이미 기식/마찰 에너지가 상당히 들어 있어(ㅅ·ㅈ·ㅊ 등) 그걸 빼면 초성 스펙트럼 정보 자체가 깎이기 때문(LOVO normal 21.6 vs C 68.5).
 - **atempo G1(누수 상한)에서는 L0가 가장 좋아 보인다**(k256 β4 82.167 · β16 84.599 · β128 88.075 vs C 81.176/82.114/85.248). **이것은 착시다**: 누수 조건에서는 정답 거리가 0이라 "기준선을 빼서 정답만 더 깎아내는" 방향이 무조건 이득이 된다. 독립실현에서 무너지는 것이 그 증거.
-- **결론**: 주인님 원안의 핵심("**패딩 격자를 쓰지 말고, 실제 첫 상승 시작을 영점 기준으로**")은 **C_onset01로 정확히 실현되며 대규모·독립실현에서 가장 안정적으로 재현**된다. 반면 "첫 상승 직전 마진 에너지를 빼서 0으로"라는 추가 정규화(L0)는 **대규모에서는 채택하지 않는다**(소형 β 한정 미세 이득, 고β·퇴화 취약).
+- **결론**: 초기안의 핵심(**패딩 격자 대신 실제 첫 상승 시작을 영점 기준으로 사용**)은 **C_onset01로 정확히 실현되며 대규모·독립실현에서 가장 안정적으로 재현**된다. 반면 "첫 상승 직전 마진 에너지를 빼서 0으로"라는 추가 정규화(L0)는 **대규모에서는 채택하지 않는다**(소형 β 한정 미세 이득, 고β·퇴화 취약).
 
 ---
 
@@ -346,7 +351,7 @@ python3 r8_eval.py sweep --resume --time-budget 240 # G1 220 configs
 python3 r8_gen2.py dump --rule k96 --mode 0 ; ... (k96/192/256 × mode0/1)
 python3 r8_gen2.py sweep --resume --time-budget 240 # gen2 225 configs
 python3 r8_analyze.py                               # marginal·분해
-python3 r8_pool_ingest.py                           # 멱등
+python3 r8_pool_ingest.py --ingest                           # 멱등
 ```
 
 ### 검증

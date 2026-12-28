@@ -24,15 +24,12 @@ Same evaluation set as speech-sep-light (round 9) `eval_rank15.py`:
 Subcommands: run a|b|c | summarize
 """
 
-# No-argument run on a bare runner (numpy unavailable): nothing to benchmark here, exit 0.
+# No-argument run: a sub-command is required, so there is nothing to do.
 if __name__ == '__main__':
     import sys as _wk_sys
     if len(_wk_sys.argv) == 1:
-        try:
-            import numpy  # noqa: F401
-        except ImportError:
-            print(__file__, ': no-argument run skipped (numpy unavailable); see REPORT.md for the full commands')
-            raise SystemExit(0)
+        print(__file__, ': a sub-command is required (see --help and REPORT.md)')
+        raise SystemExit(0)
 import json
 import pathlib
 import sqlite3

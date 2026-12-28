@@ -1,5 +1,10 @@
 # 🎚️ 속삭토큰(Rank15) 10차 — VAD 선행 활성 프레임 게이트 + F0-독립 보코더 피처 Top 3
 
+> **English summary:** Round 10 adds a lightweight VAD active-frame gate and F0-independent band-energy features to Rank15.
+> On synthetic speech with synthetic interference, both recover or improve recognition; no human recordings are used.
+
+**To rerun** (folders under `experiments/`): in this repo: `rank15-expansion`, `rank15-round8`, `rank15-round10`, `speech-sep-light`; local, not published: `rank15-pool`, `rank15-round5`, `rank15-round6` (and every `work/` data folder).
+
 작성: 2026-12-28 KST
 실험 디렉터리: `experiments/rank15-round10/`
 공용 풀: `experiments/rank15-pool/main_pool.sqlite` (WAL, `busy_timeout=15000`)
@@ -11,7 +16,7 @@
 
 ---
 
-## 0. 최종 확정 코드 기준본 (재사용·실인용 · 사용자 지시 반영)
+## 0. 최종 확정 코드 기준본 (재사용·실인용)
 
 모든 실험은 아래 **최신 확정 코드를 import/호출 그대로 재사용**했다(재발명 0). `wkappbot-sdk` 로컬 HEAD = `020e9d59948b1d1ee115311e992109c7ea410268` (worktree clean). 참고로 `origin/main`(`90a339a1…`)은 rank-4 커밋(`69cf8d6`) 이전이라 `rank15_round4.py`가 없으므로, 확정 기준본은 **HEAD `020e9d5`의 파일 내용**이다(`git diff HEAD -- <file>` 없음 = worktree와 동일).
 
@@ -300,7 +305,7 @@ python3 vocoder_feats.py extract base && python3 vocoder_feats.py extract gen2
 python3 axis2_gen2_eval.py                    # results-axis2-gen2.json (12 s)
 python3 axis2_gate.py                         # results-axis2-gate.json (~2 min)
 python3 axis2_latency.py                      # results-axis2-latency.json
-python3 pool_ingest_r10.py                    # 멱등 (재실행 inserted 0)
+python3 pool_ingest_r10.py --ingest                    # 멱등 (재실행 inserted 0)
 ```
 
 ### 검증

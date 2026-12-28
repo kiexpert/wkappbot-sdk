@@ -12,14 +12,18 @@ Subcommands:
   assemble --mode 0|1
 """
 
-# No-argument run on a bare runner (numpy unavailable): nothing to benchmark here, exit 0.
+# No-argument run: skip cleanly when local (unpublished) inputs or packages are missing.
 if __name__ == '__main__':
     import sys as _wk_sys
     if len(_wk_sys.argv) == 1:
-        try:
-            import numpy  # noqa: F401
-        except ImportError:
-            print(__file__, ': no-argument run skipped (numpy unavailable); see REPORT.md for the full commands')
+        import importlib.util as _wk_util
+        import pathlib as _wk_path
+        _wk_exp = _wk_path.Path(__file__).resolve().parents[1]
+        _wk_missing = [m for m in ['numpy'] if _wk_util.find_spec(m) is None]
+        _wk_missing += [f for f in ['rank15-round5', 'rank15-round6', 'rank15-round8/work/r8_base.sqlite']
+                        if not (_wk_exp / f).exists()]
+        if _wk_missing:
+            print(__file__, ': no-argument run skipped, missing:', ', '.join(_wk_missing))
             raise SystemExit(0)
 import argparse
 import multiprocessing as mp

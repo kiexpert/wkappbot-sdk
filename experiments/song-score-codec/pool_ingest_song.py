@@ -16,15 +16,23 @@ Writes results/pool-ingest-song.json.
 """
 from __future__ import annotations
 
-# No-argument run on a bare runner (numpy unavailable): nothing to run here, exit 0.
+# Writes to the shared pool database only with an explicit --ingest.
 if __name__ == '__main__':
     import sys as _wk_sys
-    if len(_wk_sys.argv) == 1:
-        try:
-            import numpy  # noqa: F401
-        except ImportError:
-            print(__file__, ': no-argument run skipped (numpy unavailable); see docs/research/dictation-r12-song-codec-20261228/ for the full commands')
-            raise SystemExit(0)
+    if '--ingest' not in _wk_sys.argv[1:]:
+        print('usage: python3 pool_ingest_song.py --ingest  (nothing is written without --ingest)')
+        print('would write: 2 rows per vocal note (clean solo syllable, noisy full-mix cut) to the '
+              'tokens table of experiments/rank15-pool/main_pool.sqlite (origin SONG_CODEC_R1), '
+              'one pool_meta timestamp, and results/pool-ingest-song.json')
+        import json as _wk_json
+        import pathlib as _wk_path
+        _wk_truth = _wk_path.Path(__file__).resolve().parent / 'work' / 'song_truth.json'
+        if _wk_truth.is_file():
+            _wk_n = len(_wk_json.loads(_wk_truth.read_text(encoding='utf-8'))['vocal'])
+            print(f'vocal notes: {_wk_n} -> up to {2 * _wk_n} rows')
+        else:
+            print('row count unknown: work/song_truth.json is local, not published')
+        raise SystemExit(0)
 
 import hashlib
 import json
