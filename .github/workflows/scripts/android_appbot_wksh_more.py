@@ -147,7 +147,15 @@ def runtime_rows(app):
         "echo 5 | python3 -c 'import sys; print(int(sys.stdin.read()) * 2)' | "
         "node -e 'process.stdin.on(\"data\", d => console.log(Number(d) + 1))'", "11\n"))
     app.row("python3 writes what the shell reads", app.says(
-        "python3 -c 'open(\"wksh-py.txt\", \"w\").write(\"made\")' && cat wksh-py.txt", "made"))
+        "python3 -c 'print(\"made\")' > wksh-py.txt && cat wksh-py.txt", "made\n"))
+
+    def inline_write_refused():
+        """From wkappbot-code 1.2.9 on, the gate refuses an inline python3 that writes a file; nothing may be written."""
+        a = app.exec_("python3 -c 'open(\"wksh-inline.txt\", \"w\").write(\"made\")'")
+        there = app.exec_("[ -e wksh-inline.txt ] && echo there || echo absent").get("stdout")
+        if "harness refused" not in a.get("refused", "") or there != "absent\n":
+            return "file %r: %s" % (there, a)
+    app.row("an inline python3 write in the shell is refused and writes nothing", inline_write_refused)
 
     def waiting_survives():
         waiting = {}

@@ -501,8 +501,16 @@ def main():
             check(out["ok"] and out["started"] == "waiting", f"{name} timed call used the waiting process", out)
             warm.append(out["runtimeMs"])
             wait_until(True, "refill before killing")
-            for pid in runtime_pids():
-                adb("shell", "kill", "-9", pid, check=False)
+            # kill until ps lists no runtime process: the state the row needs, bounded at 10 s; a single snapshot
+            # missed a process the app had just refilled, and a kill that had not landed yet was still served
+            end = time.time() + 10
+            pids = runtime_pids()
+            while pids and time.time() < end:
+                for pid in pids:
+                    adb("shell", "kill", "-9", pid, check=False)
+                time.sleep(0.2)
+                pids = runtime_pids()
+            check(not pids, f"{name}: no waiting process is left before the call", pids)
             began = time.time()
             out = run(*args)
             cold_wall.append((time.time() - began) * 1000)

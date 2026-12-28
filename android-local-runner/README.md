@@ -19,7 +19,7 @@ Only a button in the on-device UI triggers execution. Use only commands you trus
   use. Do not execute binaries fetched into writable app storage or provision tooling silently.
   Signed companion install/updates require Android's own confirmation.
 
-The build pins wkappbot-code 1.0.19 and verifies both the npm archive and the embedded
+The build pins wkappbot-code 1.2.10 and verifies both the npm archive and the embedded
 hook digest. Android calls the real shell PreToolUse hook before a command and refuses
 if no clean verdict is received. This first stage is the Bash/sh risk-floor arm only,
 not the full JavaScript/PowerShell harness or a boundary against untrusted scripts.
