@@ -103,6 +103,16 @@ class TypedSecretRoadsTest {
         assertTrue("removed ***" in written())
     }
 
+    @Test fun theOwnersClearRemovesEveryRecord() {
+        call("a11y_type", JSONObject().put("text", "plain words"))
+        assertEquals(1, log.recordCount())
+        assertEquals(1, log.clearRecords())
+        assertEquals(0, log.recordCount())
+        assertEquals("", written())
+        call("a11y_tree", JSONObject(), "after")
+        assertTrue("after" in written())
+    }
+
     @Test fun whatIsNotASecretStaysReadable() {
         call("a11y_type", JSONObject().put("text", "plain words"))
         call("a11y_tree", JSONObject(), "plain words")
