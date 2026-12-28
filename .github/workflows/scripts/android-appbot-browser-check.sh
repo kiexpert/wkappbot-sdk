@@ -155,8 +155,9 @@ python3 browser-site.py >> browser-site.log 2>&1 &
 SITE_PID=$!
 for i in $(seq 1 50); do curl -s -o /dev/null http://127.0.0.1:8791/ready && break; sleep 0.2; done
 b_open "$SITE_URL/start" >/dev/null
-b_eval "document.body.innerHTML='<button>go</button>';document.querySelector('button').onclick=function(){var n=0,t=setInterval(function(){document.body.append('.');if(++n===6){clearInterval(t);location.href='/late'}},100)};null" >/dev/null
+b_eval "document.body.innerHTML='<button>go</button>';document.querySelector('button').onclick=function(){var n=0,t=setInterval(function(){document.body.append('.');if(++n===15){clearInterval(t);location.href='/late'}},40)};null" >/dev/null
 b_snap >/dev/null
+# the page changes every 40 ms for 600 ms: past the 300 ms grace wait, and never quiet for the 150 ms that counts as settled
 says "a navigation that begins after the grace wait is reported" "$(b_act '{"op":"click","ref":"e1"}' || true)" 'navigated[^a-z]*true'
 kill "$SITE_PID" 2>/dev/null || true
 b_open 'data:text/html,%3Cinput%20id=k%20type=password%3E' >/dev/null
