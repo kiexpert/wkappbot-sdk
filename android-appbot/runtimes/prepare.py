@@ -350,7 +350,7 @@ def main():
     # most of the tools' packages carry no licence text: the files read from their sources ship with the app
     for file in (HERE / "licenses-tools" / "licenses").iterdir():
         licences[f"tools-{file.name}"] = file.read_bytes()
-    licences["tools-NOTICE.txt"] = (HERE / "licenses-tools" / "NOTICE.draft.txt").read_bytes()
+    licences["tools-NOTICE.txt"] = (HERE / "licenses-tools" / "NOTICE.txt").read_bytes()
     write_zip(assets / "python-stdlib.zip", stdlib)
     write_zip(assets / "licenses/all.zip", licences)
     index["stamp"] = hashlib.sha256((assets / "python-stdlib.zip").read_bytes()

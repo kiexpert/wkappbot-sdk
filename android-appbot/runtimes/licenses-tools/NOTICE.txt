@@ -1,85 +1,66 @@
-DRAFT - third-party notices for the small tools. Every row below was read at the source it names.
-No GPL or LGPL program is included; where a component offers a choice, the permissive licence is taken
-(less: the Less License; zstd: BSD; xz and liblzma: 0BSD).
+Third-party notices for the small command line tools
+
+No GPL or LGPL program is included. Where a component offers a choice, the permissive licence is taken
+(less: the Less License; zstd: BSD; xz and liblzma: 0BSD). The licence texts sit beside this file, named
+tools-<package>-<version>-<file>.
 
 ca-certificates 2026.12.03: MPL-2.0 (bundle header: 'subject to the terms of the Mozilla Public License 2.0'); data bundle, not source code
   source: https://curl.se/ca/cacert-2026-12-03.pem
-  status: FETCHED
 fd 10.5.2: Apache-2.0 OR MIT (LICENSE-APACHE, LICENSE-MIT)
   source: https://github.com/sharkdp/fd/archive/refs/tags/v10.5.2.tar.gz
-  status: FETCHED
 fzf 0.77.0: MIT (LICENSE)
   source: https://github.com/junegunn/fzf/archive/refs/tags/v0.77.0.tar.gz
-  status: FETCHED
 jq 1.8.2: MIT (COPYING, phrase match)
   source: https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-1.8.2.tar.gz
-  status: FETCHED
 krb5 1.22.5: MIT-style (NOTICE); doc/copyright.rst points to the MIT licence text
   source: https://kerberos.org/dist/krb5/1.22/krb5-1.22.5.tar.gz
-  status: FETCHED
 kubectl 1.38.0: Apache-2.0 (LICENSE)
   source: https://github.com/kubernetes/kubernetes/archive/refs/tags/v1.38.0.tar.gz
-  status: FETCHED
 ldns 1.9.2: BSD-style, 'Redistribution and use in source and binary forms' (LICENSE)
   source: https://www.nlnetlabs.nl/downloads/ldns/ldns-1.9.2.tar.gz
-  status: FETCHED
-less 710: Less License (LICENSE: 'Less License', BSD-style text); COPYING is GPL-3.0 text
+less 710: the Less License
   source: https://www.greenwoodsoftware.com/less/less-710.tar.gz
-  status: FETCHED
 libandroid-support 29: Apache-2.0 (LICENSE.txt; file also carries MIT and CC0 notices)
   source: https://github.com/termux/libandroid-support/archive/refs/tags/v29.tar.gz
-  status: FETCHED
 libbz2 1.0.8: bzip2 BSD-style licence (LICENSE)
   source: https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz
-  status: FETCHED
 libedit 20260512-3.1: BSD-style (COPYING)
   source: https://thrysoee.dk/editline/libedit-20260512-3.1.tar.gz
-  status: FETCHED
-liblzma 5.8.5: 0BSD for liblzma (COPYING); GPL-2.0 and GPL-3.0 and LGPL-2.1 texts shipped
+liblzma 5.8.5: 0BSD
   source: https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz
-  status: FETCHED
 libresolv-wrapper 1.1.8: BSD-style (LICENSE)
   source: https://ftp.samba.org/pub/cwrap/resolv_wrapper-1.1.8.tar.gz
-  status: FETCHED
 oniguruma 6.9.10: BSD-style 2-clause (COPYING)
   source: https://github.com/kkos/oniguruma/releases/download/v6.9.10/onig-6.9.10.tar.gz
-  status: FETCHED
 openssh 10.6p2: Mixed BSD-style / ISC / MIT notices (LICENCE)
   source: https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.6p2.tar.gz
-  status: FETCHED
 openssl-tool 4.1.1: Apache-2.0 (LICENSE.txt)
   source: https://www.openssl.org/source/openssl-4.1.1.tar.gz
-  status: FETCHED
 pcre2 10.50: BSD-3-style (LICENCE.md)
   source: https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.50/pcre2-10.50.tar.gz
-  status: FETCHED
 ripgrep 16.0.0: Unlicense OR MIT (COPYING pointer; UNLICENSE; LICENSE-MIT)
   source: https://github.com/BurntSushi/ripgrep/archive/refs/tags/16.0.0.tar.gz
-  status: FETCHED
 tmux 3.8a: ISC-style (COPYING: 'Permission to use, copy, modify, and distribute...')
   source: https://github.com/tmux/tmux/releases/download/3.8a/tmux-3.8a.tar.gz
-  status: FETCHED
 utf8proc 2.12.0: MIT (LICENSE.md)
   source: https://github.com/JuliaStrings/utf8proc/archive/refs/tags/v2.12.0.tar.gz
-  status: FETCHED
-xz-utils 5.8.5: 0BSD for liblzma and xz/xzdec/lzmadec/lzmainfo; GPL-2.0+ for xzgrep/xzdiff/xzless/xzmore; LGPL-2.1+ for bundled getopt_long (COPYING)
+xz-utils 5.8.5: 0BSD. Only the xz program ships; none of the GPL scripts (xzgrep, xzdiff, xzless, xzmore)
   source: https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz
-  status: FETCHED
 yq 4.55.1: MIT (LICENSE)
   source: https://github.com/mikefarah/yq/archive/refs/tags/v4.55.1.tar.gz
-  status: FETCHED
 zip 3.0: Info-ZIP licence (LICENSE)
   source: https://downloads.sourceforge.net/infozip/zip30.tar.gz
-  status: FETCHED
-zstd 1.6.0: LICENSE: BSD License (Meta copyright); COPYING: GPL-2.0 text
+zstd 1.6.0: BSD License
   source: https://github.com/facebook/zstd/archive/refs/tags/v1.6.0.tar.gz
-  status: FETCHED
 libandroid-glob 0.6-3: BSD-3-Clause (copyright file inside the pinned package)
   source: https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-glob/libandroid-glob_0.6-3_aarch64.deb
-  status: FETCHED
 libevent 2.1.13: BSD-3-Clause
   source: https://github.com/libevent/libevent/releases/download/release-2.1.13-stable/libevent-2.1.13-stable.tar.gz
-  status: FETCHED
 ncurses 6.6.20260307+really6.5.20250830: MIT (X11 style) (copyright file inside the pinned package)
   source: https://packages.termux.dev/apt/termux-main/pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830_aarch64.deb
-  status: FETCHED
+openssl 1:4.1.1 (libssl, libcrypto): Apache-2.0 (the text of the openssl tool below, and Apache-2.0.txt)
+  source: https://www.openssl.org/source/openssl-4.1.1.tar.gz
+zlib 1.4 (libz): zlib License (zlib.txt)
+  source: https://zlib.net/
+sqlite 3.55.0 (the sqlite3 program, built here from the amalgamation): public domain, the authors disclaim copyright
+  source: https://sqlite.org/2026/sqlite-amalgamation-3550000.zip
