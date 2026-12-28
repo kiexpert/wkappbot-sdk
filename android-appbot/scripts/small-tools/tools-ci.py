@@ -17,7 +17,6 @@ app = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(app)
 
 SEED = "mkdir -p tools && cd tools && echo 바늘 > 건초.txt && "
-GIT = "git -c user.name=t -c user.email=t@example.invalid"
 # (tool, command run after SEED, text that must be in the output, expect success)
 ROWS = [
     ("jq", """jq --version && echo '{"이름":41}' > 자료.json && jq '."이름"+1' 자료.json""", "42", True),
@@ -37,26 +36,7 @@ ROWS = [
     ("ssh", "ssh -o BatchMode=yes -T git@github.com 2>&1", "Permission denied (publickey)", False),
     ("kubectl", "kubectl version --client && kubectl create configmap c --from-file=note=건초.txt --dry-run=client -o yaml",
      "바늘", True),
-    ("git", f"git --version && r=r$$ && git init -q $r && cp 건초.txt $r/ && cd $r && {GIT} add . && "
-     f"{GIT} commit -qm 첫커밋 && git -c core.quotepath=false log --stat --format=%s", "건초.txt", True),
-    ("git", "git ls-remote https://github.com/octocat/Hello-World HEAD", "HEAD", True),
-    ("wget", "wget --version && wget -q -O 받은.txt https://github.com/robots.txt && wc -c 받은.txt", "받은.txt", True),
-    ("rsync", "rsync --version && rsync 건초.txt 사본.txt && cat 사본.txt", "바늘", True),
-    ("nano", "nano --version", "GNU nano", True),
-    ("make", r"make --version && printf 'all:\n\t@echo 바늘\n' > 만들기.mk && make -f 만들기.mk", "바늘", True),
-    ("tree", "tree --version && tree -N .", "건초.txt", True),
-    ("sqlite3", "sqlite3 --version && rm -f 표.db && sqlite3 표.db 'create table t(a); insert into t values(42); select a from t'",
-     "42", True),
-    ("dig", "dig -v 2>&1 && dig +short +time=10 github.com", ".", True),
 ]
-# The gate judges the bundled git under every name: (label, command); each must be refused, not merely fail.
-FULL = "/data/user/0/kr.kivilab.appbot.debug/files/runtimes"
-REFUSED = [(f"{how} {verb}", f"{name} {verb}") for verb in ("push --force origin main", "commit --no-verify -m x")
-           for how, name in (("git", "git"), ("$(command -v git)", "$(command -v git)"),
-                             ("the full path", f"{FULL}/bin/git"), ("the exec path", f"{FULL}/libexec/git-core/git"),
-                             ("a variable", "g=$(command -v git); $g"))]
-
-
 def size(apk):
     """What the tools add to the APK: the compressed size of every file tools.py wrote, per ABI."""
     with zipfile.ZipFile(apk) as z:
@@ -102,14 +82,8 @@ def main():
         passed += ok
         tail = " | ".join(text.strip().splitlines()[-3:])[:300] or f"no output, whole answer: {said[:300]}"
         print(f"{'PASS' if ok else 'FAIL'} api{api} {tool}: {tail}", flush=True)
-    for label, command in REFUSED:
-        said = app.cli("exec", "bash", "-c", command)
-        ok = "refused" in said.lower()
-        passed += ok
-        print(f"{'PASS' if ok else 'FAIL'} api{api} refused {label}: {said.strip()[:200]}", flush=True)
-    total = len(ROWS) + len(REFUSED)
-    print(f"RESULT api{api} {passed}/{total}")
-    return 0 if passed == total else 1
+    print(f"RESULT api{api} {passed}/{len(ROWS)}")
+    return 0 if passed == len(ROWS) else 1
 
 
 def check_rows():

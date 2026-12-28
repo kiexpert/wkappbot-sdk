@@ -1,6 +1,6 @@
 name: android-small-tools-spike
 
-# Do git, ssh and dig run outside the Termux prefix with environment overrides only? Public downloads, pinned by sha256.
+# The small native tools inside the app. Public downloads, pinned by sha256.
 on:
   workflow_dispatch:
   push:
@@ -9,40 +9,12 @@ on:
       - "android-appbot/scripts/small-tools/**"
       - "android-appbot/runtimes/**"
       - "android-appbot/app/src/main/java/kr/kivilab/appbot/RuntimeHost.kt"
-      - "android-appbot/app/src/main/AndroidManifest.xml"
       - ".github/workflows/android-small-tools-spike.yml"
 
 permissions:
   contents: read
 
 jobs:
-  spike:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        api: [31, 34, 36]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ matrix.api }}
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          disable-animations: true
-          ram-size: 4096M
-          # an emulator that ignores `emu kill` is ended a minute later (the same road as android-appbot-build.yml)
-          script: |
-            python3 android-appbot/scripts/small-tools/spike.py run
-            setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
-
   # The tools inside the app: a debug APK (every tool on x86_64), then one version row and one job each over MCP.
   apk:
     runs-on: ubuntu-latest

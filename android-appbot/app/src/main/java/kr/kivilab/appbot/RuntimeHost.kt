@@ -123,29 +123,12 @@ object RuntimeHost {
             "WKRT_HOME" to File(root, "python").path,
             "HOME" to ExecTool.home(ctx.filesDir).path,
             "WK_PROC" to ProcBroker.name(ctx),
-        ) + SystemCaBundle.environmentFor(bundle) + toolEnvironment(root, bundle) + dnsEnvironment(ctx)
+        ) + SystemCaBundle.environmentFor(bundle) + toolEnvironment(root)
     }
 
-    /** The active network's DNS servers, for dig (runtimes/wkdig.sh). Empty without a network. */
-    private fun dnsEnvironment(ctx: Context): Map<String, String> = runCatching {
-        val network = ctx.getSystemService(android.net.ConnectivityManager::class.java)
-        val servers = network.getLinkProperties(network.activeNetwork)?.dnsServers.orEmpty().mapNotNull { it.hostAddress }
-        if (servers.isEmpty()) emptyMap() else mapOf("WK_DNS" to servers.joinToString(" "))
-    }.getOrDefault(emptyMap())
-
-    /** git and openssl were built for another app's folders; these variables name ours instead. */
-    private fun toolEnvironment(root: File, bundle: File?): Map<String, String> {
-        val exec = File(root, "libexec/git-core")
-        val base = mapOf("OPENSSL_CONF" to "/dev/null", "TMUX_TMPDIR" to File(root, "tmp").apply { mkdirs() }.path)
-        if (!exec.isDirectory) return base
-        val templates = File(root, "git-templates").apply { mkdirs() }
-        return base + buildMap {
-            put("GIT_EXEC_PATH", exec.path)
-            put("GIT_TEMPLATE_DIR", templates.path)
-            put("GIT_CONFIG_NOSYSTEM", "1")
-            if (bundle != null) put("GIT_SSL_CAINFO", bundle.path)
-        }
-    }
+    /** openssl and tmux were built for another app's folders; these variables name ours instead. */
+    private fun toolEnvironment(root: File): Map<String, String> =
+        mapOf("OPENSSL_CONF" to "/dev/null", "TMUX_TMPDIR" to File(root, "tmp").apply { mkdirs() }.path)
 
     /** The phone build and the app's last install time: a new build or an app update rewrites the certificate bundle. */
     private fun buildStamp(ctx: Context): String = runCatching {

@@ -6,11 +6,6 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/c/ca-certificates/ca-certificates_1:2026.12.03_all.deb",
     "version": "1:2026.12.03"
    },
-   "dnsutils": {
-    "sha256": "247d7eddda858d04dfe26681acb0b2269a161ef0f9b131d6a7076609e6f47d2c",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/d/dnsutils/dnsutils_9.20.32_aarch64.deb",
-    "version": "9.20.32"
-   },
    "fd": {
     "sha256": "8578ee6a7aeb457b0c2f7fd7657c3f11191970cdf09699fc268577c5d5ca3d7a",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/f/fd/fd_10.5.2_aarch64.deb",
@@ -21,20 +16,10 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/f/fzf/fzf_0.77.0_aarch64.deb",
     "version": "0.77.0"
    },
-   "git": {
-    "sha256": "0ee2a62781abe2e85e2268d3eeae3d9478b60ebdf9639447b731c7b4ec3b8fe7",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/g/git/git_2.98.0_aarch64.deb",
-    "version": "2.98.0"
-   },
    "jq": {
     "sha256": "0eac323797c5d70c35f5fb935c58b5fd7528937584a1aebbd5c5b965d1663afa",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/j/jq/jq_1.8.2_aarch64.deb",
     "version": "1.8.2"
-   },
-   "json-c": {
-    "sha256": "894fef1e1001807e862f909cd5645dbb51bc77434779124f69178efe13690655",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/j/json-c/json-c_0.19_aarch64.deb",
-    "version": "0.19"
    },
    "krb5": {
     "sha256": "768a2d00180a2409a896e7bccb847e8edf0bb41c310806bfffc58a081b032a61",
@@ -56,25 +41,10 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/l/less/less_710_aarch64.deb",
     "version": "710"
    },
-   "libandroid-execinfo": {
-    "sha256": "725dd2c6da7fc96e860fcc928e18aa9fb0e85e0bdcaf4f8ce0f0654ca6860fc2",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-execinfo/libandroid-execinfo_0.1-3_aarch64.deb",
-    "version": "0.1-3"
-   },
    "libandroid-glob": {
     "sha256": "2276ae8adedf0db76c2f4ffc94cc4cceb2f4f5d78e021b54e2e046d1233e7826",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-glob/libandroid-glob_0.6-3_aarch64.deb",
     "version": "0.6-3"
-   },
-   "libandroid-posix-semaphore": {
-    "sha256": "0efa8677a0166315ba4e685863712eba0ca0a1732827492f38226e2723730c7a",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-posix-semaphore/libandroid-posix-semaphore_0.1-4_aarch64.deb",
-    "version": "0.1-4"
-   },
-   "libandroid-spawn": {
-    "sha256": "7988fa788ef48ab5da9660443905a2e4099ac36221739d72f5c39acc644b4d1c",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-spawn/libandroid-spawn_0.3_aarch64.deb",
-    "version": "0.3"
    },
    "libandroid-support": {
     "sha256": "f2f145d6135ad4843ac9670153be3e3944dc1e6f1736d46d2306c28f2b86f517",
@@ -86,16 +56,6 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libb/libbz2/libbz2_1.0.8-8_aarch64.deb",
     "version": "1.0.8-8"
    },
-   "libc++": {
-    "sha256": "53d0b84a7ba7459024257cb94d5b136fe13ef858567f65a8064b35950799f2ca",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libc/libc++/libc++_30_aarch64.deb",
-    "version": "30"
-   },
-   "libcurl": {
-    "sha256": "b3c1eda3d9a32abeb81086e795cddfb61d97158d3fa167b894718922e29179e0",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libc/libcurl/libcurl_8.24.0-1_aarch64.deb",
-    "version": "8.24.0-1"
-   },
    "libedit": {
     "sha256": "728da8f45e9c0027f0c5844346dd8cea153a43394bceee36a257972acf0ed440",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libe/libedit/libedit_20260512-3.1-0_aarch64.deb",
@@ -106,95 +66,15 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libe/libevent/libevent_2.1.13_aarch64.deb",
     "version": "2.1.13"
    },
-   "libiconv": {
-    "sha256": "a1c6323eff4f660e16ae6f5832356444b3269c19a4f61146355a49e7c4be5ed1",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libi/libiconv/libiconv_1.19.1_aarch64.deb",
-    "version": "1.19.1"
-   },
-   "libidn2": {
-    "sha256": "a450a1ba25759ebf78738484a3efee316c51a1fe7bafb0b01a68e2c058a91020",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libi/libidn2/libidn2_2.3.8-1_aarch64.deb",
-    "version": "2.3.8-1"
-   },
-   "liblz4": {
-    "sha256": "b7798db45541b223480d2552dd7ab4b7408788d12b82322c572e129ef5a3928b",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libl/liblz4/liblz4_1.12.0_aarch64.deb",
-    "version": "1.12.0"
-   },
    "liblzma": {
     "sha256": "941f2d822b81dd649ff921d14c024f7823ae55d9ddb085292634a9eb430b0de7",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libl/liblzma/liblzma_5.8.5_aarch64.deb",
     "version": "5.8.5"
    },
-   "libmagic": {
-    "sha256": "e1ea626c31ac38e31023a61a1b1d347c60caaa860ff4e68f176e3a88806af2cb",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libm/libmagic/libmagic_5.48-3_aarch64.deb",
-    "version": "5.48-3"
-   },
-   "libnghttp2": {
-    "sha256": "59107923beae72abd5f11fed7172b427e107aa9bff83e9a484ce68a49a1e1043",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libn/libnghttp2/libnghttp2_1.72.0_aarch64.deb",
-    "version": "1.72.0"
-   },
-   "libnghttp3": {
-    "sha256": "92a887d0df5ad3a725dd79d6c7c24319ca47b8e1c3d33539136bccaac17b4cfa",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libn/libnghttp3/libnghttp3_1.20.0_aarch64.deb",
-    "version": "1.20.0"
-   },
-   "libngtcp2": {
-    "sha256": "a5a6697fb3c4f7b69fd56f389f7a833ded929fffd49f28552c9564e7d735c493",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libn/libngtcp2/libngtcp2_1.27.1_aarch64.deb",
-    "version": "1.27.1"
-   },
-   "libpopt": {
-    "sha256": "8de7d28d5bb749fa1e38d229638e2f0b8c15bddd9d0eae3217b7a52fe5668145",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libp/libpopt/libpopt_1.19-3_aarch64.deb",
-    "version": "1.19-3"
-   },
    "libresolv-wrapper": {
     "sha256": "41c989a4c6f85575ac542ab5d710fead6fec4cb41941f634666a68a765c13370",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libr/libresolv-wrapper/libresolv-wrapper_1.1.8_aarch64.deb",
     "version": "1.1.8"
-   },
-   "libssh2": {
-    "sha256": "7116d89d473ea508412204f9ee3cb318274bacd96b49218b3d4193778aa3e0f8",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libs/libssh2/libssh2_1.11.1-3_aarch64.deb",
-    "version": "1.11.1-3"
-   },
-   "libunistring": {
-    "sha256": "8853ca1421d6472046a0683d53084b26db1caa50a3aa2bf6422a1276c7dba69b",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libu/libunistring/libunistring_1.5_aarch64.deb",
-    "version": "1.5"
-   },
-   "liburcu": {
-    "sha256": "f9eeb3441851502d5be5e159eec1582917d355c75e69e0fab7dea46b187f1aa9",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libu/liburcu/liburcu_0.15.7_aarch64.deb",
-    "version": "0.15.7"
-   },
-   "libuuid": {
-    "sha256": "2ca3f3f53dbd7d6639d65c57112e1aaaa9a9a54f5aa3d04764313cac2a330310",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libu/libuuid/libuuid_2.42.4-1_aarch64.deb",
-    "version": "2.42.4-1"
-   },
-   "libuv": {
-    "sha256": "781b74829af29e16f054de5b469ef1816b66d82d11baeb8beb98749d2f1de2dd",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libu/libuv/libuv_1.53.0_aarch64.deb",
-    "version": "1.53.0"
-   },
-   "libxml2": {
-    "sha256": "d315861bbcf716cfb088f53cddab9fb6a96430cc66769f79774cc69c2f53bcff",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libx/libxml2/libxml2_2.15.4-1_aarch64.deb",
-    "version": "2.15.4-1"
-   },
-   "make": {
-    "sha256": "beb7ac00ee4f9958ec8e584ac1b2e1612c549425674ab2aa197d343594bcc5a3",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/m/make/make_4.4.1-1_aarch64.deb",
-    "version": "4.4.1-1"
-   },
-   "nano": {
-    "sha256": "d65bdc78bd9e6aef6658c506257d492bb091e791569efc19a219a3a669f5c91d",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/n/nano/nano_9.4_aarch64.deb",
-    "version": "9.4"
    },
    "ncurses": {
     "sha256": "f44bbfdc3d42ec0217bffa978309390e59cea5a48a9a83226d4a496c42ad0b99",
@@ -231,20 +111,10 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/r/ripgrep/ripgrep_16.0.0_aarch64.deb",
     "version": "16.0.0"
    },
-   "rsync": {
-    "sha256": "42ecffc2dd7b6f43bdc3209b353791b148714065a472341fb3a35d4bbd5ba5ea",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/r/rsync/rsync_3.5.2-1_aarch64.deb",
-    "version": "3.5.2-1"
-   },
    "tmux": {
     "sha256": "4bbd937372fc414d0c478dfce7c24de5ff583e8bac9e74c634d9af9ec3781c25",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/t/tmux/tmux_3.8a_aarch64.deb",
     "version": "3.8a"
-   },
-   "tree": {
-    "sha256": "77bf9ef3035a18e3b6fb5d833b7d452733e7e0cff889bd2b71e5071c58a54867",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/t/tree/tree_2.3.2_aarch64.deb",
-    "version": "2.3.2"
    },
    "unzip": {
     "sha256": "ec0d9f0413f7f0807544ae35dc45a0e651b91bcf0758c1ae5598a03321da01d4",
@@ -255,16 +125,6 @@
     "sha256": "2b5886b04030e957e1b6522faa10a8170ab203d40b60b06cf8c7f9a1ff2c24d1",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/u/utf8proc/utf8proc_2.12.0_aarch64.deb",
     "version": "2.12.0"
-   },
-   "wget": {
-    "sha256": "6d916d43df1bd3fb6d4cd4c7046dc5aafaa96d7f4c0bf7d288ceeea5bf1026ac",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/w/wget/wget_1.25.0-2_aarch64.deb",
-    "version": "1.25.0-2"
-   },
-   "xxhash": {
-    "sha256": "e747c95589d887156db013c7d198a83fc539315bb6ac52f0e6e204eb740443c6",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/x/xxhash/xxhash_0.8.4_aarch64.deb",
-    "version": "0.8.4"
    },
    "xz-utils": {
     "sha256": "a072317e6bfcd3924c4d308c74913fc09662cbdc3c4772fe8aaf2e6b67cfc354",
@@ -293,119 +153,6 @@
    }
   },
   "tools": {
-   "dig": {
-    "bins": [
-     "bin/dig"
-    ],
-    "libs": {
-     "libandroid-execinfo.so": [
-      "libandroid-execinfo",
-      "lib/libandroid-execinfo.so"
-     ],
-     "libandroid-glob.so": [
-      "libandroid-glob",
-      "lib/libandroid-glob.so"
-     ],
-     "libandroid-spawn.so": [
-      "libandroid-spawn",
-      "lib/libandroid-spawn.so"
-     ],
-     "libandroid-support.so": [
-      "libandroid-support",
-      "lib/libandroid-support.so"
-     ],
-     "libc++_shared.so": [
-      "libc++",
-      "lib/libc++_shared.so"
-     ],
-     "libcom_err.so.3": [
-      "krb5",
-      "lib/libcom_err.so.3.0"
-     ],
-     "libcrypto.so.4": [
-      "openssl",
-      "lib/libcrypto.so.4"
-     ],
-     "libdns-9.20.32.so": [
-      "dnsutils",
-      "lib/libdns-9.20.32.so"
-     ],
-     "libgssapi_krb5.so.2": [
-      "krb5",
-      "lib/libgssapi_krb5.so.2.2"
-     ],
-     "libiconv.so": [
-      "libiconv",
-      "lib/libiconv.so"
-     ],
-     "libisc-9.20.32.so": [
-      "dnsutils",
-      "lib/libisc-9.20.32.so"
-     ],
-     "libisccfg-9.20.32.so": [
-      "dnsutils",
-      "lib/libisccfg-9.20.32.so"
-     ],
-     "libjson-c.so": [
-      "json-c",
-      "lib/libjson-c.so"
-     ],
-     "libk5crypto.so.3": [
-      "krb5",
-      "lib/libk5crypto.so.3.1"
-     ],
-     "libkrb5.so.3": [
-      "krb5",
-      "lib/libkrb5.so.3.3"
-     ],
-     "libkrb5support.so.0": [
-      "krb5",
-      "lib/libkrb5support.so.0.1"
-     ],
-     "libnghttp2.so": [
-      "libnghttp2",
-      "lib/libnghttp2.so"
-     ],
-     "libns-9.20.32.so": [
-      "dnsutils",
-      "lib/libns-9.20.32.so"
-     ],
-     "libresolv_wrapper.so": [
-      "libresolv-wrapper",
-      "lib/libresolv_wrapper.so"
-     ],
-     "libssl.so.4": [
-      "openssl",
-      "lib/libssl.so.4"
-     ],
-     "liburcu-cds.so": [
-      "liburcu",
-      "lib/liburcu-cds.so"
-     ],
-     "liburcu-common.so": [
-      "liburcu",
-      "lib/liburcu-common.so"
-     ],
-     "liburcu-qsbr.so": [
-      "liburcu",
-      "lib/liburcu-qsbr.so"
-     ],
-     "libuv.so": [
-      "libuv",
-      "lib/libuv.so"
-     ],
-     "libxml2.so.16": [
-      "libxml2",
-      "lib/libxml2.so.16.1.4"
-     ],
-     "libz.so.1": [
-      "zlib",
-      "lib/libz.so.1.4"
-     ]
-    },
-    "missing": [],
-    "package": "dnsutils"
-   },
    "fd": {
     "bins": [
      "bin/fd"
@@ -421,64 +168,6 @@
     "libs": {},
     "missing": [],
     "package": "fzf"
-   },
-   "git": {
-    "bins": [
-     "bin/git",
-     "libexec/git-core/git-remote-http"
-    ],
-    "libs": {
-     "libcrypto.so.4": [
-      "openssl",
-      "lib/libcrypto.so.4"
-     ],
-     "libcurl.so": [
-      "libcurl",
-      "lib/libcurl.so"
-     ],
-     "libiconv.so": [
-      "libiconv",
-      "lib/libiconv.so"
-     ],
-     "libnghttp2.so": [
-      "libnghttp2",
-      "lib/libnghttp2.so"
-     ],
-     "libnghttp3.so": [
-      "libnghttp3",
-      "lib/libnghttp3.so"
-     ],
-     "libngtcp2.so": [
-      "libngtcp2",
-      "lib/libngtcp2.so"
-     ],
-     "libngtcp2_crypto_ossl.so": [
-      "libngtcp2",
-      "lib/libngtcp2_crypto_ossl.so"
-     ],
-     "libpcre2-8.so": [
-      "pcre2",
-      "lib/libpcre2-8.so"
-     ],
-     "libssh2.so": [
-      "libssh2",
-      "lib/libssh2.so"
-     ],
-     "libssl.so.4": [
-      "openssl",
-      "lib/libssl.so.4"
-     ],
-     "libz.so.1": [
-      "zlib",
-      "lib/libz.so.1.4"
-     ],
-     "libzstd.so.1": [
-      "zstd",
-      "lib/libzstd.so.1.6.0"
-     ]
-    },
-    "missing": [],
-    "package": "git"
    },
    "jq": {
     "bins": [
@@ -522,39 +211,6 @@
     "missing": [],
     "package": "less"
    },
-   "make": {
-    "bins": [
-     "bin/make"
-    ],
-    "libs": {},
-    "missing": [],
-    "package": "make"
-   },
-   "nano": {
-    "bins": [
-     "bin/nano"
-    ],
-    "libs": {
-     "libandroid-support.so": [
-      "libandroid-support",
-      "lib/libandroid-support.so"
-     ],
-     "libmagic.so": [
-      "libmagic",
-      "lib/libmagic.so"
-     ],
-     "libncursesw.so.6": [
-      "ncurses",
-      "lib/libncursesw.so.6.5"
-     ],
-     "libz.so.1": [
-      "zlib",
-      "lib/libz.so.1.4"
-     ]
-    },
-    "missing": [],
-    "package": "nano"
-   },
    "openssl": {
     "bins": [
      "bin/openssl"
@@ -584,59 +240,6 @@
     },
     "missing": [],
     "package": "ripgrep"
-   },
-   "rsync": {
-    "bins": [
-     "bin/rsync"
-    ],
-    "libs": {
-     "libandroid-glob.so": [
-      "libandroid-glob",
-      "lib/libandroid-glob.so"
-     ],
-     "libandroid-support.so": [
-      "libandroid-support",
-      "lib/libandroid-support.so"
-     ],
-     "libcrypto.so.4": [
-      "openssl",
-      "lib/libcrypto.so.4"
-     ],
-     "libiconv.so": [
-      "libiconv",
-      "lib/libiconv.so"
-     ],
-     "libidn2.so": [
-      "libidn2",
-      "lib/libidn2.so"
-     ],
-     "liblz4.so": [
-      "liblz4",
-      "lib/liblz4.so"
-     ],
-     "libpopt.so": [
-      "libpopt",
-      "lib/libpopt.so"
-     ],
-     "libunistring.so": [
-      "libunistring",
-      "lib/libunistring.so"
-     ],
-     "libxxhash.so.0": [
-      "xxhash",
-      "lib/libxxhash.so.0.8.4"
-     ],
-     "libz.so.1": [
-      "zlib",
-      "lib/libz.so.1.4"
-     ],
-     "libzstd.so.1": [
-      "zstd",
-      "lib/libzstd.so.1.6.0"
-     ]
-    },
-    "missing": [],
-    "package": "rsync"
    },
    "ssh": {
     "bins": [
@@ -735,19 +338,6 @@
     "missing": [],
     "package": "tmux"
    },
-   "tree": {
-    "bins": [
-     "bin/tree"
-    ],
-    "libs": {
-     "libandroid-support.so": [
-      "libandroid-support",
-      "lib/libandroid-support.so"
-     ]
-    },
-    "missing": [],
-    "package": "tree"
-   },
    "unzip": {
     "bins": [
      "bin/unzip"
@@ -760,55 +350,6 @@
     },
     "missing": [],
     "package": "unzip"
-   },
-   "wget": {
-    "bins": [
-     "bin/wget"
-    ],
-    "libs": {
-     "libandroid-posix-semaphore.so": [
-      "libandroid-posix-semaphore",
-      "lib/libandroid-posix-semaphore.so"
-     ],
-     "libandroid-support.so": [
-      "libandroid-support",
-      "lib/libandroid-support.so"
-     ],
-     "libcrypto.so.4": [
-      "openssl",
-      "lib/libcrypto.so.4"
-     ],
-     "libiconv.so": [
-      "libiconv",
-      "lib/libiconv.so"
-     ],
-     "libidn2.so": [
-      "libidn2",
-      "lib/libidn2.so"
-     ],
-     "libpcre2-8.so": [
-      "pcre2",
-      "lib/libpcre2-8.so"
-     ],
-     "libssl.so.4": [
-      "openssl",
-      "lib/libssl.so.4"
-     ],
-     "libunistring.so": [
-      "libunistring",
-      "lib/libunistring.so"
-     ],
-     "libuuid.so": [
-      "libuuid",
-      "lib/libuuid.so"
-     ],
-     "libz.so.1": [
-      "zlib",
-      "lib/libz.so.1.4"
-     ]
-    },
-    "missing": [],
-    "package": "wget"
    },
    "xz": {
     "bins": [
@@ -878,11 +419,6 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/c/ca-certificates/ca-certificates_1:2026.12.03_all.deb",
     "version": "1:2026.12.03"
    },
-   "dnsutils": {
-    "sha256": "7bc7a05d9d65e783b66afd83f0a96542f28b3a813a5acce3a58501584a9c61b4",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/d/dnsutils/dnsutils_9.20.32_x86_64.deb",
-    "version": "9.20.32"
-   },
    "fd": {
     "sha256": "7e63a1d99c5fb87465217d3e57a3dc8deae6c692626ef1f349d44762b9247d6e",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/f/fd/fd_10.5.2_x86_64.deb",
@@ -893,20 +429,10 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/f/fzf/fzf_0.77.0_x86_64.deb",
     "version": "0.77.0"
    },
-   "git": {
-    "sha256": "5a3e71d510c2d8a2c3072b8cdc8da7f5cf9dbd8942f6744d5939c1adb0159dbc",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/g/git/git_2.98.0_x86_64.deb",
-    "version": "2.98.0"
-   },
    "jq": {
     "sha256": "b0a35244083a79ff4263b85e9219361d06988d63317eaa52afee92448ae10e1b",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/j/jq/jq_1.8.2_x86_64.deb",
     "version": "1.8.2"
-   },
-   "json-c": {
-    "sha256": "3817e1da4df01e43bf471ece32a8ae36327a3e56e293ec140a722de9aeb3d672",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/j/json-c/json-c_0.19_x86_64.deb",
-    "version": "0.19"
    },
    "krb5": {
     "sha256": "891804bd24ed0d73e4705f2bd027e954257effb96528c1cd0b3cc0a21cc82835",
@@ -928,25 +454,10 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/l/less/less_710_x86_64.deb",
     "version": "710"
    },
-   "libandroid-execinfo": {
-    "sha256": "348582b47b4b6dec8c13147437d8bd93d029239bc95f30635074cad08efb6220",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-execinfo/libandroid-execinfo_0.1-3_x86_64.deb",
-    "version": "0.1-3"
-   },
    "libandroid-glob": {
     "sha256": "33b5d2ce934e89d50363e7ea267cea697da937d14de9fcea78cc7271956ef86e",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-glob/libandroid-glob_0.6-3_x86_64.deb",
     "version": "0.6-3"
-   },
-   "libandroid-posix-semaphore": {
-    "sha256": "4bde3f8bc00fa59761544593f0606a05e4b449801f1c79038c42ce66988d0eb0",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-posix-semaphore/libandroid-posix-semaphore_0.1-4_x86_64.deb",
-    "version": "0.1-4"
-   },
-   "libandroid-spawn": {
-    "sha256": "778b109cb78719faaae0643eee943146a5ab1056bf607036c5ea258636d11868",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-spawn/libandroid-spawn_0.3_x86_64.deb",
-    "version": "0.3"
    },
    "libandroid-support": {
     "sha256": "665900760c05959ec076082a0941f05bd452f301e5a70bdfa7383fd3404d44d5",
@@ -958,16 +469,6 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libb/libbz2/libbz2_1.0.8-8_x86_64.deb",
     "version": "1.0.8-8"
    },
-   "libc++": {
-    "sha256": "c9bcd9a8067a19c9c0e4893a72d314a2e37d6b67ce8dd05c67b9bbacad044b4f",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libc/libc++/libc++_30_x86_64.deb",
-    "version": "30"
-   },
-   "libcurl": {
-    "sha256": "6fb567937225f570865d9c2ed9c9cf298ae816a20299435a0a6d3d50814d575a",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libc/libcurl/libcurl_8.24.0-1_x86_64.deb",
-    "version": "8.24.0-1"
-   },
    "libedit": {
     "sha256": "e241cb0b61b4501b8d401ffa9712958de25af3ad9d2d07241ab79812c99b8ed2",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libe/libedit/libedit_20260512-3.1-0_x86_64.deb",
@@ -978,95 +479,15 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libe/libevent/libevent_2.1.13_x86_64.deb",
     "version": "2.1.13"
    },
-   "libiconv": {
-    "sha256": "3eb0c454676ad24d26c79601721b2eb3f9485c611ad0179fb86b17229344f46d",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libi/libiconv/libiconv_1.19.1_x86_64.deb",
-    "version": "1.19.1"
-   },
-   "libidn2": {
-    "sha256": "4f4f91f5bc8b7b215f153fb96808f75b55a86c6e8ec66ff3286b859cb6048500",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libi/libidn2/libidn2_2.3.8-1_x86_64.deb",
-    "version": "2.3.8-1"
-   },
-   "liblz4": {
-    "sha256": "bde54bff4ef64ec1e2734cbf2b03023de8d6cfcac70851a60059b26f165bc51a",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libl/liblz4/liblz4_1.12.0_x86_64.deb",
-    "version": "1.12.0"
-   },
    "liblzma": {
     "sha256": "20dc2c751cea414312fb1e06c9835e0c31f7ad7a57643745d78fe133878c49f7",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libl/liblzma/liblzma_5.8.5_x86_64.deb",
     "version": "5.8.5"
    },
-   "libmagic": {
-    "sha256": "21d3bdc1434435745cfd4d964452f061a405b7e56bf28b99113926872b0bcb4f",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libm/libmagic/libmagic_5.48-3_x86_64.deb",
-    "version": "5.48-3"
-   },
-   "libnghttp2": {
-    "sha256": "6a6d7a32dbbd1f24ee06cfd721a73cfbea0889cf149f9a208908bd5e253022d1",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libn/libnghttp2/libnghttp2_1.72.0_x86_64.deb",
-    "version": "1.72.0"
-   },
-   "libnghttp3": {
-    "sha256": "f9d960d7211ae097a30b98e4060bf680499b18fba2a6f00851c77c8e2505c19d",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libn/libnghttp3/libnghttp3_1.20.0_x86_64.deb",
-    "version": "1.20.0"
-   },
-   "libngtcp2": {
-    "sha256": "9fdb76e3c376ad57b256880c55f7e13f02d7846b5c786dc5a0e1964f1f81219f",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libn/libngtcp2/libngtcp2_1.27.1_x86_64.deb",
-    "version": "1.27.1"
-   },
-   "libpopt": {
-    "sha256": "c77c2c3f810ef36e28728114dba97e0ec8b2b92ca799fb8b630319d0bfa683ef",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libp/libpopt/libpopt_1.19-3_x86_64.deb",
-    "version": "1.19-3"
-   },
    "libresolv-wrapper": {
     "sha256": "0d4456f8ffb58f8fc072ae00c5317739428e02d65e46d0bdb057ed3053013079",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libr/libresolv-wrapper/libresolv-wrapper_1.1.8_x86_64.deb",
     "version": "1.1.8"
-   },
-   "libssh2": {
-    "sha256": "8b02b130eaeba13498e41af58144a196cebe68b87fd2b07024bfe3d0c5d839bc",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libs/libssh2/libssh2_1.11.1-3_x86_64.deb",
-    "version": "1.11.1-3"
-   },
-   "libunistring": {
-    "sha256": "261efedb55f20f18ea943a78f35d89791a4805e80684bdab39dc15a8f9a93af8",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libu/libunistring/libunistring_1.5_x86_64.deb",
-    "version": "1.5"
-   },
-   "liburcu": {
-    "sha256": "34382514ea10c58967cec630238c9741d031187c3f99d89dd8b13da54c603157",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libu/liburcu/liburcu_0.15.7_x86_64.deb",
-    "version": "0.15.7"
-   },
-   "libuuid": {
-    "sha256": "a8b5de52f16b22261c45c99e8ac7916ba76f97a76c55a65f3429fb92338a34ce",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libu/libuuid/libuuid_2.42.4-1_x86_64.deb",
-    "version": "2.42.4-1"
-   },
-   "libuv": {
-    "sha256": "2cfde47421f464cd6d9796004a97338169719ff460cb5ee65ef1c4ab57566f42",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libu/libuv/libuv_1.53.0_x86_64.deb",
-    "version": "1.53.0"
-   },
-   "libxml2": {
-    "sha256": "b25b5b18185b4d9f61fc63d2d8ec11fadb5755b42e01c6afef9f5ad2abd6fb78",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libx/libxml2/libxml2_2.15.4-1_x86_64.deb",
-    "version": "2.15.4-1"
-   },
-   "make": {
-    "sha256": "c9e19246851d1c1aec6b29ac0d5c4dc851cf01158f8b7e0593f72855180e906d",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/m/make/make_4.4.1-1_x86_64.deb",
-    "version": "4.4.1-1"
-   },
-   "nano": {
-    "sha256": "7c9a8101b5176c3c2be113d3b3ae44cdc4e67d2335a0ef933ad1dc16e131c496",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/n/nano/nano_9.4_x86_64.deb",
-    "version": "9.4"
    },
    "ncurses": {
     "sha256": "3f30f53c6a41c8450d146d4d42611a44be6ba0a8de1e8bb4dc903109a5fc3ff1",
@@ -1103,20 +524,10 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/r/ripgrep/ripgrep_16.0.0_x86_64.deb",
     "version": "16.0.0"
    },
-   "rsync": {
-    "sha256": "ea4da577e2c1523ff16cf17f03c37df737210209af683d3d1c0f237c6963b694",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/r/rsync/rsync_3.5.2-1_x86_64.deb",
-    "version": "3.5.2-1"
-   },
    "tmux": {
     "sha256": "7fb7662aea1b428d1c4daf4015bb2a4bca4c8e3631439e0f5e0fb3496b33157a",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/t/tmux/tmux_3.8a_x86_64.deb",
     "version": "3.8a"
-   },
-   "tree": {
-    "sha256": "7615c55f869d7c84fe64c261d7098443b9a0750db2cbff6309cb86bde601e873",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/t/tree/tree_2.3.2_x86_64.deb",
-    "version": "2.3.2"
    },
    "unzip": {
     "sha256": "28d3235ce0141ae6604de926d3c85bf455f73b25be90bad2567a2ba925c01d99",
@@ -1127,16 +538,6 @@
     "sha256": "0493a015d104e2f2d424b42ef387c70bcbc215bc7a67ec20ff2cba2a8b2eaa6c",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/u/utf8proc/utf8proc_2.12.0_x86_64.deb",
     "version": "2.12.0"
-   },
-   "wget": {
-    "sha256": "801e998d2640c50bf685190f75ae08b62e6b4cc5c6f6f62b50db58fdfd59568c",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/w/wget/wget_1.25.0-2_x86_64.deb",
-    "version": "1.25.0-2"
-   },
-   "xxhash": {
-    "sha256": "4fed04df9e8e8f38aac8c21afcba2cf1856113a975b580b25cffdf3083f47e65",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/x/xxhash/xxhash_0.8.4_x86_64.deb",
-    "version": "0.8.4"
    },
    "xz-utils": {
     "sha256": "959100d064193cf80e9590bf93e60b9647c33eb96575a8ffc9098cdba15fdd3c",
@@ -1165,119 +566,6 @@
    }
   },
   "tools": {
-   "dig": {
-    "bins": [
-     "bin/dig"
-    ],
-    "libs": {
-     "libandroid-execinfo.so": [
-      "libandroid-execinfo",
-      "lib/libandroid-execinfo.so"
-     ],
-     "libandroid-glob.so": [
-      "libandroid-glob",
-      "lib/libandroid-glob.so"
-     ],
-     "libandroid-spawn.so": [
-      "libandroid-spawn",
-      "lib/libandroid-spawn.so"
-     ],
-     "libandroid-support.so": [
-      "libandroid-support",
-      "lib/libandroid-support.so"
-     ],
-     "libc++_shared.so": [
-      "libc++",
-      "lib/libc++_shared.so"
-     ],
-     "libcom_err.so.3": [
-      "krb5",
-      "lib/libcom_err.so.3.0"
-     ],
-     "libcrypto.so.4": [
-      "openssl",
-      "lib/libcrypto.so.4"
-     ],
-     "libdns-9.20.32.so": [
-      "dnsutils",
-      "lib/libdns-9.20.32.so"
-     ],
-     "libgssapi_krb5.so.2": [
-      "krb5",
-      "lib/libgssapi_krb5.so.2.2"
-     ],
-     "libiconv.so": [
-      "libiconv",
-      "lib/libiconv.so"
-     ],
-     "libisc-9.20.32.so": [
-      "dnsutils",
-      "lib/libisc-9.20.32.so"
-     ],
-     "libisccfg-9.20.32.so": [
-      "dnsutils",
-      "lib/libisccfg-9.20.32.so"
-     ],
-     "libjson-c.so": [
-      "json-c",
-      "lib/libjson-c.so"
-     ],
-     "libk5crypto.so.3": [
-      "krb5",
-      "lib/libk5crypto.so.3.1"
-     ],
-     "libkrb5.so.3": [
-      "krb5",
-      "lib/libkrb5.so.3.3"
-     ],
-     "libkrb5support.so.0": [
-      "krb5",
-      "lib/libkrb5support.so.0.1"
-     ],
-     "libnghttp2.so": [
-      "libnghttp2",
-      "lib/libnghttp2.so"
-     ],
-     "libns-9.20.32.so": [
-      "dnsutils",
-      "lib/libns-9.20.32.so"
-     ],
-     "libresolv_wrapper.so": [
-      "libresolv-wrapper",
-      "lib/libresolv_wrapper.so"
-     ],
-     "libssl.so.4": [
-      "openssl",
-      "lib/libssl.so.4"
-     ],
-     "liburcu-cds.so": [
-      "liburcu",
-      "lib/liburcu-cds.so"
-     ],
-     "liburcu-common.so": [
-      "liburcu",
-      "lib/liburcu-common.so"
-     ],
-     "liburcu-qsbr.so": [
-      "liburcu",
-      "lib/liburcu-qsbr.so"
-     ],
-     "libuv.so": [
-      "libuv",
-      "lib/libuv.so"
-     ],
-     "libxml2.so.16": [
-      "libxml2",
-      "lib/libxml2.so.16.1.4"
-     ],
-     "libz.so.1": [
-      "zlib",
-      "lib/libz.so.1.4"
-     ]
-    },
-    "missing": [],
-    "package": "dnsutils"
-   },
    "fd": {
     "bins": [
      "bin/fd"
@@ -1293,64 +581,6 @@
     "libs": {},
     "missing": [],
     "package": "fzf"
-   },
-   "git": {
-    "bins": [
-     "bin/git",
-     "libexec/git-core/git-remote-http"
-    ],
-    "libs": {
-     "libcrypto.so.4": [
-      "openssl",
-      "lib/libcrypto.so.4"
-     ],
-     "libcurl.so": [
-      "libcurl",
-      "lib/libcurl.so"
-     ],
-     "libiconv.so": [
-      "libiconv",
-      "lib/libiconv.so"
-     ],
-     "libnghttp2.so": [
-      "libnghttp2",
-      "lib/libnghttp2.so"
-     ],
-     "libnghttp3.so": [
-      "libnghttp3",
-      "lib/libnghttp3.so"
-     ],
-     "libngtcp2.so": [
-      "libngtcp2",
-      "lib/libngtcp2.so"
-     ],
-     "libngtcp2_crypto_ossl.so": [
-      "libngtcp2",
-      "lib/libngtcp2_crypto_ossl.so"
-     ],
-     "libpcre2-8.so": [
-      "pcre2",
-      "lib/libpcre2-8.so"
-     ],
-     "libssh2.so": [
-      "libssh2",
-      "lib/libssh2.so"
-     ],
-     "libssl.so.4": [
-      "openssl",
-      "lib/libssl.so.4"
-     ],
-     "libz.so.1": [
-      "zlib",
-      "lib/libz.so.1.4"
-     ],
-     "libzstd.so.1": [
-      "zstd",
-      "lib/libzstd.so.1.6.0"
-     ]
-    },
-    "missing": [],
-    "package": "git"
    },
    "jq": {
     "bins": [
@@ -1394,39 +624,6 @@
     "missing": [],
     "package": "less"
    },
-   "make": {
-    "bins": [
-     "bin/make"
-    ],
-    "libs": {},
-    "missing": [],
-    "package": "make"
-   },
-   "nano": {
-    "bins": [
-     "bin/nano"
-    ],
-    "libs": {
-     "libandroid-support.so": [
-      "libandroid-support",
-      "lib/libandroid-support.so"
-     ],
-     "libmagic.so": [
-      "libmagic",
-      "lib/libmagic.so"
-     ],
-     "libncursesw.so.6": [
-      "ncurses",
-      "lib/libncursesw.so.6.5"
-     ],
-     "libz.so.1": [
-      "zlib",
-      "lib/libz.so.1.4"
-     ]
-    },
-    "missing": [],
-    "package": "nano"
-   },
    "openssl": {
     "bins": [
      "bin/openssl"
@@ -1456,59 +653,6 @@
     },
     "missing": [],
     "package": "ripgrep"
-   },
-   "rsync": {
-    "bins": [
-     "bin/rsync"
-    ],
-    "libs": {
-     "libandroid-glob.so": [
-      "libandroid-glob",
-      "lib/libandroid-glob.so"
-     ],
-     "libandroid-support.so": [
-      "libandroid-support",
-      "lib/libandroid-support.so"
-     ],
-     "libcrypto.so.4": [
-      "openssl",
-      "lib/libcrypto.so.4"
-     ],
-     "libiconv.so": [
-      "libiconv",
-      "lib/libiconv.so"
-     ],
-     "libidn2.so": [
-      "libidn2",
-      "lib/libidn2.so"
-     ],
-     "liblz4.so": [
-      "liblz4",
-      "lib/liblz4.so"
-     ],
-     "libpopt.so": [
-      "libpopt",
-      "lib/libpopt.so"
-     ],
-     "libunistring.so": [
-      "libunistring",
-      "lib/libunistring.so"
-     ],
-     "libxxhash.so.0": [
-      "xxhash",
-      "lib/libxxhash.so.0.8.4"
-     ],
-     "libz.so.1": [
-      "zlib",
-      "lib/libz.so.1.4"
-     ],
-     "libzstd.so.1": [
-      "zstd",
-      "lib/libzstd.so.1.6.0"
-     ]
-    },
-    "missing": [],
-    "package": "rsync"
    },
    "ssh": {
     "bins": [
@@ -1607,19 +751,6 @@
     "missing": [],
     "package": "tmux"
    },
-   "tree": {
-    "bins": [
-     "bin/tree"
-    ],
-    "libs": {
-     "libandroid-support.so": [
-      "libandroid-support",
-      "lib/libandroid-support.so"
-     ]
-    },
-    "missing": [],
-    "package": "tree"
-   },
    "unzip": {
     "bins": [
      "bin/unzip"
@@ -1632,55 +763,6 @@
     },
     "missing": [],
     "package": "unzip"
-   },
-   "wget": {
-    "bins": [
-     "bin/wget"
-    ],
-    "libs": {
-     "libandroid-posix-semaphore.so": [
-      "libandroid-posix-semaphore",
-      "lib/libandroid-posix-semaphore.so"
-     ],
-     "libandroid-support.so": [
-      "libandroid-support",
-      "lib/libandroid-support.so"
-     ],
-     "libcrypto.so.4": [
-      "openssl",
-      "lib/libcrypto.so.4"
-     ],
-     "libiconv.so": [
-      "libiconv",
-      "lib/libiconv.so"
-     ],
-     "libidn2.so": [
-      "libidn2",
-      "lib/libidn2.so"
-     ],
-     "libpcre2-8.so": [
-      "pcre2",
-      "lib/libpcre2-8.so"
-     ],
-     "libssl.so.4": [
-      "openssl",
-      "lib/libssl.so.4"
-     ],
-     "libunistring.so": [
-      "libunistring",
-      "lib/libunistring.so"
-     ],
-     "libuuid.so": [
-      "libuuid",
-      "lib/libuuid.so"
-     ],
-     "libz.so.1": [
-      "zlib",
-      "lib/libz.so.1.4"
-     ]
-    },
-    "missing": [],
-    "package": "wget"
    },
    "xz": {
     "bins": [

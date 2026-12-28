@@ -2,17 +2,15 @@
 
 Executables become libwkt_<name>.so (only lib*.so files are unpacked and executable), a versioned library loses its
 version suffix (libncursesw.so.6 -> libncursesw.so) and the names inside every file are rewritten to match.
-The GPL and LGPL batch (PENDING_NOTICE) ships only in the emulator ABI until the owner decides the notice text.
+No GPL or LGPL program ships (owner order): those tools are being written anew in C#.
 """
 import json
-import os
 import pathlib
 import posixpath
 import re
 import struct
 
 HERE = pathlib.Path(__file__).resolve().parent
-PENDING_NOTICE = frozenset({"git", "wget", "rsync", "nano", "make", "tree", "dig"})
 # sqlite3 is built here from the public domain source: the Termux program links GPL readline. prepare.py compiles it.
 SQLITE = {"name": "sqlite-amalgamation", "version": "3.55.0",
           "url": "https://sqlite.org/2026/sqlite-amalgamation-3550000.zip",
@@ -24,12 +22,6 @@ ARCH = {"arm64-v8a": "aarch64", "x86_64": "x86_64"}
 SHIPPED = frozenset({"libc++", "openssl", "c-ares", "libicu", "libsqlite", "zlib"})
 # extra names that run the same file
 ALIASES = {"xz": ("unxz", "xzcat"), "zstd": ("unzstd", "zstdcat")}
-
-
-def selected(tools, abi):
-    """The tools of this ABI's build. WK_TOOLS_ALL=1 puts the pending batch into the arm64 build too (size measuring)."""
-    every = abi == "x86_64" or os.environ.get("WK_TOOLS_ALL") == "1"
-    return {name: info for name, info in tools.items() if every or name not in PENDING_NOTICE}
 
 
 def plain(soname):
@@ -54,7 +46,7 @@ def content(files, links, path):
 def stage(abi, libs, package, rename):
     """package(pin) -> (files, links) of a .deb; rename(data, renames) -> data. Returns ({link: file}, licences, files written)."""
     pins = json.loads((HERE / "tools-pins.json").read_text())[ARCH[abi]]
-    tools = selected(pins["tools"], abi)
+    tools = pins["tools"]
     renames = {so: plain(so) for info in tools.values() for so, (owner, _) in info["libs"].items()
                if owner not in SHIPPED and plain(so) != so}
     opened, links, licences, written = {}, {}, {}, set()
@@ -86,12 +78,4 @@ def stage(abi, libs, package, rename):
         (libs / "libwkssh.so").write_bytes((HERE / "wkssh.sh").read_bytes())
         links["bin/ssh"] = "libwkssh.so"
         written.add("libwkssh.so")
-    if "bin/dig" in links:
-        (libs / "libwkdig.so").write_bytes((HERE / "wkdig.sh").read_bytes())
-        links["bin/dig"] = "libwkdig.so"
-        written.add("libwkdig.so")
-    if "bin/git" in links:
-        remote = links.pop("bin/git-remote-http")
-        links["libexec/git-core/git"] = links["bin/git"]
-        links["libexec/git-core/git-remote-http"] = links["libexec/git-core/git-remote-https"] = remote
     return links, licences, sorted(written)
