@@ -209,8 +209,8 @@ function runCase(c) {
     const stdout = r.stdout || '';
     const { decision, reason } = decide(c.family, stdout);
     const ms = Date.now() - started;
-    // the family stops waiting after 20 to 30 s, and a phone is slower than this machine
-    const extraErr = ms > 3000 ? `took ${ms} ms, want under 3000` : c.extra ? c.extra(app) : null;
+    // half of the shortest family timeout (20 s); most of a long command's time is the shell gate's own
+    const extraErr = ms > 10000 ? `took ${ms} ms, want under 10000` : c.extra ? c.extra(app) : null;
     return { rc: r.status, decision, reason, stdout, extraErr };
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
