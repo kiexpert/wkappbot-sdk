@@ -36,6 +36,8 @@ def self_test():
     rows = list(hits('{"uuid":"a123456","message":{"text":"is 123456"}}', "123456"))
     assert [field for field, _ in rows] == ["uuid", "text"], rows
     assert rows[0][0] in OURS and rows[1][0] not in OURS
+    [(field, _)] = list(hits("not json 123456", "123456"))
+    assert field not in OURS, field  # a line that cannot be read is a leak
     print("PASS: a hit is named by its field")
 
 

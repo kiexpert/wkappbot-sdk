@@ -43,7 +43,7 @@ internal class McpDispatcher(
         val journalHeader = issuedLocal?.let(LocalAiTools::journalId) ?: sessionHeader
         val logged = parsed?.let { flows.forLog(it) }
         logged?.let { recorder.hide(it.secrets) }
-        val rec = logged?.let { recorder.begin(it.request, token, callerUid, callerPackage, journalHeader) }
+        val rec = logged?.let { recorder.begin(it.request, token, callerUid, callerPackage, journalHeader, it.record) }
         rec?.request()
         // Google Play build: one explicit user-requested action per request, never a batch and never two at once (the Accessibility API policy)
         val tool = if (parsed?.optString("method") == "tools/call") AiNotificationCore.canonicalToolName(parsed.optJSONObject("params")?.optString("name").orEmpty()) else ""

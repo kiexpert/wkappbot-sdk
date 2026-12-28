@@ -21,6 +21,8 @@ on:
       - ".github/workflows/scripts/android-appbot-browser-check.sh"
       - ".github/workflows/scripts/android-appbot-flow-check.sh"
       - ".github/workflows/scripts/android-appbot-secret-hit.py"
+      - ".github/workflows/scripts/android-appbot-media-check.sh"
+      - ".github/workflows/scripts/android-appbot-tested-tree.py"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
       - ".github/workflows/scripts/android-appbot-upgrade-proof-check.sh"
       - ".github/workflows/scripts/android-appbot-wksh-*"
@@ -48,6 +50,8 @@ on:
       - ".github/workflows/scripts/android-appbot-browser-check.sh"
       - ".github/workflows/scripts/android-appbot-flow-check.sh"
       - ".github/workflows/scripts/android-appbot-secret-hit.py"
+      - ".github/workflows/scripts/android-appbot-media-check.sh"
+      - ".github/workflows/scripts/android-appbot-tested-tree.py"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
       - ".github/workflows/scripts/android-appbot-upgrade-proof-check.sh"
       - ".github/workflows/scripts/android-appbot-wksh-*"
@@ -65,6 +69,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A push to main whose tree a merged pull request already passed skips the emulator jobs that ran there; signed build,
+  # upgrade proof and signed smoke still run before publishing. Any doubt answers false and everything runs.
+  tested-tree:
+    name: Is this main tree already tested?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    outputs:
+      tested: ${{ steps.tree.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I .github/workflows/scripts/android-appbot-tested-tree.py
+          python3 -I .github/workflows/scripts/android-appbot-tested-tree.py run
+
   # Fetches the official cloudflared release once per run, verifies each binary's sha256 against
   # the hash the release itself publishes, and hands both architectures to build-apk /
   # build-release-apk as a jniLibs tree. Fails the build on any mismatch -- never a silent swap.
@@ -685,8 +710,9 @@ jobs:
           python3 android-git-proof/owner-host-stress.py "$proof/owner-qa.so" android-git-proof/owner-host-fixture.py "$proof/test-cert.pem" "$proof/test-key.pem"
 
   dictation-local-git-android-proof:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: Private dictation Git Android UI + native archive (synthetic)
-    needs: [fetch-cloudflared]
+    needs: [fetch-cloudflared, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -775,8 +801,9 @@ jobs:
           if-no-files-found: warn
 
   stream-model-platform-proof:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: Stream-model storage identity capability (API ${{ matrix.api }})
-    needs: [fetch-cloudflared]
+    needs: [fetch-cloudflared, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -1027,8 +1054,13 @@ jobs:
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
           ANDROID_VERSION_CODE: "1"
         run: |
-          gradle clean assembleRelease assembleDebug --no-daemon
+          # one package at a time: two 180 MB packages at once ran the runner out (packageDebug failed)
+          df -h . "$RUNNER_TEMP"; free -h
+          gradle clean assembleRelease --no-daemon --stacktrace
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/upgrade-v1.apk"
+          rm -rf app/build/outputs/apk
+          df -h . "$RUNNER_TEMP"; free -h
+          gradle assembleDebug --no-daemon --stacktrace
           cp app/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/upgrade-debug-v1.apk"
 
       - name: Build v2 (stable key, versionCode 2 -- the real upgrade build)
@@ -1037,8 +1069,13 @@ jobs:
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
           ANDROID_VERSION_CODE: "2"
         run: |
-          gradle clean assembleRelease assembleDebug --no-daemon
+          # one package at a time: two 180 MB packages at once ran the runner out (packageDebug failed)
+          df -h . "$RUNNER_TEMP"; free -h
+          gradle clean assembleRelease --no-daemon --stacktrace
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/upgrade-v2.apk"
+          rm -rf app/build/outputs/apk
+          df -h . "$RUNNER_TEMP"; free -h
+          gradle assembleDebug --no-daemon --stacktrace
           cp app/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/upgrade-debug-v2.apk"
 
       - name: Generate a throwaway control keystore (never a repo secret, never printed)
@@ -1205,8 +1242,9 @@ jobs:
           echo "PASS: JVM host gate proof $(grep -c '^PASS' proof.log) PASS lines, RESULT 6/6 replay"
 
   emulator-mcp:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: Emulator MCP check (API 34)
-    needs: [build-apk, jvm-host-gate]
+    needs: [build-apk, jvm-host-gate, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -1328,8 +1366,9 @@ jobs:
 
   # python3 and node on the phone (scripts/runtimes-ci.py): SDK 36, with 4 KB and 16 KB memory pages.
   emulator-runtimes:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: Emulator python3 and node (API 36, ${{ matrix.target }})
-    needs: build-apk
+    needs: [build-apk, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -1368,8 +1407,9 @@ jobs:
             setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
 
   ui-screenshots:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: Compose UI screenshots (light/dark, 360dp)
-    needs: build-apk
+    needs: [build-apk, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -1431,8 +1471,9 @@ jobs:
           if-no-files-found: error
 
   dex-window:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: DeX / freeform window check (API 34)
-    needs: build-apk
+    needs: [build-apk, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -1497,8 +1538,8 @@ jobs:
   # The arm64 shell (phones are arm64 only) really run: qemu-user with bionic from Google's arm64 system image.
   wksh-arm64:
     name: Exec shell on arm64 (qemu)
-    needs: fetch-cloudflared
-    if: needs.fetch-cloudflared.outputs.wksh == 'true'
+    needs: [fetch-cloudflared, tested-tree]
+    if: needs.fetch-cloudflared.outputs.wksh == 'true' && needs.tested-tree.outputs.tested != 'true'
     runs-on: ubuntu-24.04 # ubuntu-latest has no qemu-user-static package
     timeout-minutes: 20
     steps:
@@ -1519,8 +1560,9 @@ jobs:
   # The arm64 python3 (phones are arm64 only) really run, from the debug APK, natively on an arm64 machine with Android's
   # bionic. Not under qemu: its stand-in files for /proc/self are exactly what python3's own file guard refuses.
   python-arm64:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: python3 on arm64
-    needs: build-apk
+    needs: [build-apk, tested-tree]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
@@ -1542,8 +1584,9 @@ jobs:
   # `exec bash -c` / `exec sh -c` on the emulator: on the APK's shell from API 34, on /system/bin/sh below it.
   # The rows take a client token from the debug build's receiver, as the other emulator scripts do.
   wksh-rows:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: Exec shell rows (API ${{ matrix.api }})
-    needs: [fetch-cloudflared, build-apk]
+    needs: [fetch-cloudflared, build-apk, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -1613,14 +1656,17 @@ jobs:
 
   release-apk:
     name: Publish debug (+ release, once signed) APK asset
-    needs: [build-apk, emulator-mcp, emulator-runtimes, python-arm64, wksh-rows, wksh-arm64, build-release-apk, upgrade-proof, ui-screenshots, guarded-core-proof, signed-core-smoke, sign-core]
+    needs: [tested-tree, build-apk, emulator-mcp, emulator-runtimes, python-arm64, wksh-rows, wksh-arm64, build-release-apk, upgrade-proof, ui-screenshots, guarded-core-proof, signed-core-smoke, sign-core]
     if: >-
       always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-      needs.build-apk.result == 'success' && needs.emulator-mcp.result == 'success' &&
-      needs.emulator-runtimes.result == 'success' &&
+      needs.build-apk.result == 'success' &&
+      (needs.emulator-mcp.result == 'success' || (needs.tested-tree.outputs.tested == 'true' && needs.emulator-mcp.result == 'skipped')) &&
+      (needs.emulator-runtimes.result == 'success' || (needs.tested-tree.outputs.tested == 'true' && needs.emulator-runtimes.result == 'skipped')) &&
       needs.build-release-apk.result == 'success' &&
       needs.upgrade-proof.result == 'success' && needs.guarded-core-proof.result == 'success' &&
-      needs.signed-core-smoke.result == 'success' && needs.wksh-rows.result == 'success' && needs.wksh-arm64.result == 'success'
+      needs.signed-core-smoke.result == 'success' &&
+      (needs.wksh-rows.result == 'success' || (needs.tested-tree.outputs.tested == 'true' && needs.wksh-rows.result == 'skipped')) &&
+      (needs.wksh-arm64.result == 'success' || (needs.tested-tree.outputs.tested == 'true' && needs.wksh-arm64.result == 'skipped'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1845,8 +1891,9 @@ jobs:
           retention-days: 7
 
   emulator-play:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: Emulator Play build disclosure check (API 34)
-    needs: play-build
+    needs: [play-build, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -1871,8 +1918,9 @@ jobs:
           script: bash .github/workflows/scripts/android-appbot-play-check.sh
 
   emulator-core:
+    if: needs.tested-tree.outputs.tested != 'true'
     name: Emulator core hot-swap check (API 34)
-    needs: build-apk
+    needs: [build-apk, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
