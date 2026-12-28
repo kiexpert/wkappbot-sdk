@@ -81,4 +81,12 @@ class AutomaticUpdatePolicyTest {
         assertTrue(AutomaticUpdatePolicy.canCheckMetadata(verifying = false, explicitPermissionPending = false))
         assertFalse(AutomaticUpdatePolicy.canCheckMetadata(verifying = true, explicitPermissionPending = false))
     }
+
+    /** After a publish the rolling address can still name the older build: that is "not yet", not "changed". */
+    @Test fun aViewOlderThanTheExactRequestIsBehind() {
+        assertTrue(AutomaticUpdatePolicy.isBehind(seen = 1669, requested = 1670))
+        assertFalse(AutomaticUpdatePolicy.isBehind(seen = 1670, requested = 1670))
+        assertFalse(AutomaticUpdatePolicy.isBehind(seen = 1671, requested = 1670))
+        assertFalse(AutomaticUpdatePolicy.isBehind(seen = 0, requested = 1670))
+    }
 }

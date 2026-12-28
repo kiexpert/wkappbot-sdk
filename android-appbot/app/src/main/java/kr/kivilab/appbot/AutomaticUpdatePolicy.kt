@@ -12,6 +12,12 @@ internal object AutomaticUpdatePolicy {
         published > 0 && (published > installed || (force && published == installed)) &&
             digest.matches(Regex("[a-f0-9]{64}")) && (debugOverride || url == officialUrl)
 
+    /**
+     * The rolling address is replaced at every publish and can keep answering with the older file for minutes, so a
+     * view older than the exact request means "not there yet", never that the published build changed.
+     */
+    fun isBehind(seen: Long, requested: Long) = seen in 1 until requested
+
     fun canEnter(verifying: Boolean, awaitingConfirmation: Boolean, explicitPermissionPending: Boolean) =
         !verifying && !awaitingConfirmation && !explicitPermissionPending
 
