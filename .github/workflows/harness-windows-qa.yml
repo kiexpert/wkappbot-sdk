@@ -61,6 +61,12 @@ permissions:
   contents: read
   actions: write   # a leg on a dead network dispatches a fresh run of itself (GITHUB_TOKEN may start workflow_dispatch)
 
+env:
+  # A git transfer under 1 KB/s for 90 s ends itself, so the checkout action's own retry gets a turn. Without it one
+  # silent fetch ate a whole 10-minute leg (run 52175451119).
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '90'
+
 jobs:
   # Read-only daily tools of the owner's docs repo on both desktop platforms (owner 2026-11-05).
   # The repo is found by sha256 prefix and never named. No live IMAP, no calendar writes, no browser.
@@ -396,46 +402,48 @@ jobs:
           echo "FX=$fx" >> "$GITHUB_ENV"
           git config --global user.email ci@example.com; git config --global user.name ci
 
-      - name: 1. PowerShell parse check of the edited hooks
+      - name: 1. Node syntax check of every tracked tools and bin JS file
         if: env.LEG_OFF != '1'
-        shell: pwsh
+        shell: bash
         working-directory: kih
         run: |
-          $files = @(
-            'tools/wkharness-common-utils.ps1',
-            'tools/wkharness-common-tierscore.ps1',
-            'tools/wkharness-spokesperson-refresh.ps1',
-            'tools/wkharness-agy-main.ps1',
-            'tools/wkharness-claude-stop/Get-WkSpokesmanStopState.ps1',
-            'tools/wkharness-common-onload-scan/Get-WkOnLoadEntriesFromReflex.ps1'
-          )
-          $bad = 0
-          foreach ($f in $files) {
-            $errs = $null
-            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs) | Out-Null
-            $n = @($errs).Count
-            if ($n -gt 0) { $bad++ }
-            Write-Host ("CASE parse {0} {1}" -f $f, $(if ($n -eq 0) { 'PASS' } else { "FAIL ($n errors)" }))
-          }
-          Write-Host "RESULT $($files.Count - $bad)/$($files.Count)"
-          if ($bad) { exit 1 }
+          # Node twin of the old PowerShell parse check (its .ps1 files left the tree). Names print as an 8-hex sha256;
+          # only FAIL lines and the RESULT count print. An empty list fails.
+          n=0; bad=0
+          list="$RUNNER_TEMP/wk-js-list.$$"
+          git ls-files -- 'tools/**/*.js' 'bin/**/*.js' > "$list"
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            n=$((n + 1))
+            h=$(perl -MDigest::SHA=sha256_hex -e 'print substr(sha256_hex($ARGV[0]), 0, 8)' "$f")
+            if ! node --check "$f" >/dev/null 2>&1; then bad=$((bad + 1)); echo "CASE node-check $h FAIL"; fi
+          done < "$list"
+          rm -f "$list"
+          echo "RESULT node-check $((n - bad))/$n"
+          [ "$n" -gt 0 ] && [ "$bad" -eq 0 ]
 
       - name: 2. Hippo tool resolves from the harness with no WKAppBot checkout
         if: env.LEG_OFF != '1'
-        shell: pwsh
+        shell: bash
         working-directory: kih
         run: |
-          . ./tools/wkharness-common-utils.ps1
-          $kihBin = (Resolve-Path ./bin).Path
-          $fail = 0
-          foreach ($n in @('wkhippo-reflex.py', 'wkhippo.cmd')) {
-            $got = Get-WkAppBotBinPath -Name $n
-            $ok = ($got -like "$kihBin*") -and (Test-Path -LiteralPath $got)
-            if (-not $ok) { $fail++ }
-            Write-Host ("CASE bin-path {0} {1}" -f $n, $(if ($ok) { 'PASS' } else { 'FAIL' }))
+          # Node twin of Get-WkAppBotBinPath: tools/agent/backends/claude.js getWkAppBotBinPath must return the kih bin copy.
+          node - <<'WKJS'
+          'use strict';
+          const fs = require('fs');
+          const path = require('path');
+          const C = require(path.resolve('tools/agent/backends/claude.js'));
+          const kihBin = path.resolve('bin');
+          let fail = 0;
+          for (const n of ['wkhippo-reflex.py', 'wkhippo.cmd']) {
+            const got = C.getWkAppBotBinPath(path.resolve('tools'), n);
+            const ok = got.startsWith(kihBin + path.sep) && fs.existsSync(got);
+            if (!ok) fail++;
+            console.log('CASE bin-path ' + n + ' ' + (ok ? 'PASS' : 'FAIL'));
           }
-          Write-Host "RESULT $(2 - $fail)/2"
-          if ($fail) { exit 1 }
+          console.log('RESULT ' + (2 - fail) + '/2');
+          process.exit(fail ? 1 : 0);
+          WKJS
 
       - name: 3. Python self-tests
         if: env.LEG_OFF != '1'
@@ -481,34 +489,59 @@ jobs:
           findstr /c:"BACKFILL sessions=0" "%RUNNER_TEMP%\h.txt" >nul && (echo CASE cmd-history-push PASS) || (echo CASE cmd-history-push FAIL & type "%RUNNER_TEMP%\h.txt" & exit /b 1)
           echo RESULT 2/2
 
-      - name: 5b. PC installer registers the one-source stop hook (Git Bash)
+      - name: 5b. Claude Windows wiring registers the one-source stop hook (Git Bash)
         if: (runner.os == 'Windows') && env.LEG_OFF != '1'
-        shell: pwsh
+        shell: bash
         working-directory: kih
         run: |
-          $s = Join-Path $env:RUNNER_TEMP 'settings.json'
-          $old = "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$PWD\tools\wkharness-claude-stop.ps1`""
-          @{ hooks = @{ Stop = @(@{ hooks = @(@{ type = 'command'; command = $old; timeout = 10 }) }) } } | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 $s
-          & ./tools/wkharness-claude-install.ps1 -SettingsPath $s -SkipRepoint | Out-Null
-          $cfg = Get-Content -Raw $s | ConvertFrom-Json
-          $stop = @($cfg.hooks.Stop | ForEach-Object { $_.hooks } | ForEach-Object { $_.command })
-          $sub = @($cfg.hooks.SubagentStop | ForEach-Object { $_.hooks } | ForEach-Object { $_.command })
-          $pass = 0
-          $c1 = ($stop.Count -eq 1) -and ($stop[0] -match 'wkharness-run\.sh" stop --global$') -and ($stop[0] -notmatch 'System32')
-          Write-Host ("CASE stop-repointed-to-run-sh {0} ({1})" -f $(if ($c1) { $pass++; 'PASS' } else { 'FAIL' }), ($stop -join ' | '))
-          $arc = @($sub | Where-Object { $_ -match 'wkharness-run\.sh" stop-archive --global$' })
-          Write-Host ("CASE subagentstop-archive-registered {0}" -f $(if ($arc.Count -eq 1) { $pass++; 'PASS' } else { 'FAIL' }))
-          & ./tools/wkharness-claude-install.ps1 -SettingsPath $s -SkipRepoint | Out-Null
-          $cfg2 = Get-Content -Raw $s | ConvertFrom-Json
-          $n2 = @($cfg2.hooks.Stop | ForEach-Object { $_.hooks }).Count + @($cfg2.hooks.SubagentStop | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'stop-archive' }).Count
-          Write-Host ("CASE second-install-idempotent {0} ($n2 hooks)" -f $(if ($n2 -eq 2) { $pass++; 'PASS' } else { 'FAIL' }))
-          # The registered string itself must launch under cmd.exe (quoted Git Bash path); harness-off makes it exit 0 at once.
-          New-Item -ItemType Directory -Force .tmp | Out-Null; New-Item -ItemType File -Force .tmp/harness-off | Out-Null
-          '{}' | cmd /c $stop[0]; $rc = $LASTEXITCODE
-          Remove-Item .tmp/harness-off
-          Write-Host ("CASE registered-command-launches {0} (rc=$rc)" -f $(if ($rc -eq 0) { $pass++; 'PASS' } else { 'FAIL' }))
-          Write-Host "RESULT $pass/4"
-          if ($pass -ne 4) { exit 1 }
+          # Node twin of tools/wkharness-claude-install.ps1 (-SkipRepoint): tools/wkjs/install/claude-win.js
+          # wireClaudeWindows writes the same four checks; the registered command must launch under cmd.exe.
+          export GIT_BASH="$(cygpath -m "$(command -v bash)")"
+          node - <<'WKJS'
+          'use strict';
+          const fs = require('fs');
+          const os = require('os');
+          const path = require('path');
+          const cp = require('child_process');
+          const root = process.cwd();
+          const tmp = process.env.RUNNER_TEMP || os.tmpdir();
+          const home = path.join(tmp, 'wk-5b-home');
+          fs.mkdirSync(home, { recursive: true });
+          const settings = path.join(tmp, 'wk-5b-settings.json');
+          const oldCmd = 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + path.join(root, 'tools', 'wkharness-claude-stop.ps1') + '"';
+          fs.writeFileSync(settings, JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: oldCmd, timeout: 10 }] }] } }, null, 2));
+          const CW = require(path.join(root, 'tools', 'wkjs', 'install', 'claude-win.js'));
+          const opts = { root, home, settingsPath: settings, tmpDir: tmp, bash: process.env.GIT_BASH || '', node: process.execPath, log: () => {} };
+          CW.wireClaudeWindows(opts);
+          const readCfg = () => JSON.parse(fs.readFileSync(settings, 'utf8'));
+          const cmds = (cfg, ev) => ((cfg.hooks || {})[ev] || []).flatMap((g) => g.hooks || []).map((h) => h.command || '');
+          let pass = 0;
+          const line = (name, ok, extra) => {
+            if (ok) pass++;
+            console.log('CASE ' + name + ' ' + (ok ? 'PASS' : 'FAIL') + (extra ? ' (' + extra + ')' : ''));
+          };
+          let cfg = readCfg();
+          const stop = cmds(cfg, 'Stop');
+          const sub = cmds(cfg, 'SubagentStop');
+          line('stop-repointed-to-run-sh', stop.length === 1 && /wkharness-run\.sh" stop --global$/.test(stop[0]) && !/System32/.test(stop[0] || ''));
+          line('subagentstop-archive-registered', sub.filter((c) => /wkharness-run\.sh" stop-archive --global$/.test(c)).length === 1);
+          CW.wireClaudeWindows(opts);
+          cfg = readCfg();
+          const n2 = cmds(cfg, 'Stop').length + cmds(cfg, 'SubagentStop').filter((c) => /stop-archive/.test(c)).length;
+          line('second-install-idempotent', n2 === 2, n2 + ' hooks');
+          // The registered string itself must launch (harness-off makes it exit 0 at once).
+          const stopCmd = stop[0] || '';
+          const off = path.join(root, '.tmp', 'harness-off');
+          fs.mkdirSync(path.dirname(off), { recursive: true });
+          fs.writeFileSync(off, '');
+          const res = process.platform === 'win32'
+            ? cp.spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', '"' + stopCmd + '"'], { input: '{}', encoding: 'utf8', windowsVerbatimArguments: true })
+            : cp.spawnSync('/bin/sh', ['-c', stopCmd], { input: '{}', encoding: 'utf8' });
+          fs.unlinkSync(off);
+          line('registered-command-launches', res.status === 0, 'rc=' + res.status);
+          console.log('RESULT ' + pass + '/4');
+          process.exit(pass === 4 ? 0 : 1);
+          WKJS
 
       - name: 5c. Agent-run ledger records a login failure (agent.js seam, owner 2026-10-28)
         if: env.LEG_OFF != '1'
@@ -776,6 +809,8 @@ jobs:
           out=$(bash wkappbot-code/selftest.sh --synthetic-only 2>&1); rc=$?
           # a FAIL detail can span lines: print each FAIL line plus its continuation up to the next PASS/FAIL/RESULT line
           printf '%s\n' "$out" | awk '/^(PASS|FAIL|RESULT)/{f=0} /^FAIL/{f=1} f||/^RESULT/' | cut -c1-600
+          # a row that sits at its own time limit is a hang, not a wrong answer: name every row of 10 s or more
+          echo "-- rows of 10 s or more:"; printf '%s\n' "$out" | grep -E 'selftest-progress\] END .* dt=[0-9]{2,}\.' | cut -c1-200
           r=$(printf '%s\n' "$out" | grep '^RESULT' | tail -1); set -- $r
           [ "$rc" = 0 ] && [ -n "$r" ] && [ "${2%%/*}" = "${2##*/}" ] || { printf '%s\n' "$out" | tail -25; exit 1; }
 
@@ -1010,6 +1045,7 @@ jobs:
             [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$e) | Out-Null
             if ($e -and $e.Count) { $bad++; Write-Host "PARSE FAIL: $($_.FullName)"; $e | ForEach-Object { Write-Host "  $($_.Message)" } }
           }
+          if ($checked -eq 0) { Write-Host 'RESULT kih-ps1-parse 0/0'; Write-Error 'no harness .ps1 found to parse'; exit 1 }
           Write-Host "RESULT kih-ps1-parse $($checked - $bad)/$checked"
           if ($bad) { Write-Error "$bad of $checked harness script(s) failed to parse"; exit 1 }
       - name: No committed secret VALUES in kih
@@ -1151,8 +1187,19 @@ jobs:
         working-directory: kih
         run: |
           node tools/wkjs/selftest.js
+      - name: Seat inbox selftest (node, fixed data, no network)
+        if: (!cancelled()) && env.LEG_OFF != '1'
+        shell: bash
+        working-directory: kih
+        run: |
+          t=tools/seat-inbox.selftest.js
+          [ -f "$t" ] || { echo "SKIP not in this head"; exit 0; }
+          rc=0; out=$(node "$t" 2>&1) || rc=$?
+          printf '%s\n' "$out" | grep -E '^(FAIL|RESULT)' || true
+          exit "$rc"
       - name: Remove pwsh from PATH (none leg)
-        if: (matrix.ps == 'none') && env.LEG_OFF != '1'
+        # Runs after a red selftest too, so one red row never hides the suites below.
+        if: (!cancelled()) && (matrix.ps == 'none') && env.LEG_OFF != '1'
         run: |
           np=""; IFS=:; for d in $PATH; do { [ -e "$d/pwsh" ] || [ -e "$d/pwsh.exe" ]; } && continue; np="$np${np:+:}$d"; done; unset IFS
           # Kept as a bash-side PATH: on Windows GITHUB_ENV wants a Windows-style PATH, so the run step applies it inline.
@@ -1161,48 +1208,34 @@ jobs:
         if: (inputs.break_guard) && env.LEG_OFF != '1'
         working-directory: kih
         run: |
-          g=$(node -e '
-            const fs=require("fs"),p=require("path");const r=JSON.parse(fs.readFileSync("tools/wkjs/registry.json","utf8"));
-            const out=[];(function w(v){if(typeof v==="string"&&/\.js$/.test(v))out.push(v);else if(v&&typeof v==="object")Object.values(v).forEach(w)})(r);
-            const f=out.map(x=>[x,p.join("tools/wkjs",x)]).flat().find(x=>fs.existsSync(x));console.log(f||"")')
-          [ -n "$g" ] || { echo "no guard file found in registry.json"; exit 1; }
-          # Invert every verdict: any "allow" becomes "deny" and the reverse, so the corpus cannot stay green.
+          # The guard whose selftest is a listed suite (tools/wkjs/suites.json): corrupting it must turn the suites red.
+          g=tools/wkjs/guards/pre/emergency-edit.js
+          [ -f "$g" ] || { echo "guard file missing"; exit 1; }
+          # Invert every verdict: any "allow" becomes "deny" and the reverse, so the guard's selftest cannot stay green.
           node -e 'const fs=require("fs"),f=process.argv[1];let s=fs.readFileSync(f,"utf8");
             s=s.replace(/(["\x27])(allow|deny|block)\1/g,(m,q,v)=>q+(v==="allow"?"deny":"allow")+q);fs.writeFileSync(f,s)' "$g"
-          echo "BROKEN $(basename "$g")"
-      - name: Parity run
-        if: env.LEG_OFF != '1'
+          echo "BROKEN guard <sha256:$(printf '%s' "$(basename "$g")" | perl -MDigest::SHA=sha256_hex -ne 'print substr(sha256_hex($_),0,8)')>"
+      - name: Parity run (node suites; the PowerShell oracles are gone)
+        if: (!cancelled()) && env.LEG_OFF != '1'
         working-directory: kih
-        env:
-          WKJS_PS_HOST: ${{ matrix.ps }}
-          # Asks parity.js (kih) to print one DETAIL line per mismatched case: ps1 exit status, ps1 stderr head
-          # and both verdict texts. Ignored by a parity.js that does not know it.
-          WKJS_PARITY_VERBOSE: "1"
         run: |
+          # Every suite listed in tools/wkjs/suites.json runs under node on this OS and leg. Strict: exit 1 on any red
+          # suite, or when the suite total is missing or not full. Names print only as an 8-hex sha256.
           set +e
           out_f="$RUNNER_TEMP/parity-${{ runner.os }}-${{ matrix.ps }}.txt"
           if [ "${{ matrix.ps }}" = none ]; then
             export PATH="$NOPWSH_PATH"
             echo "pwsh on PATH: $(command -v pwsh || echo none)"
-            out=$(node tools/wkjs/parity.js --all 2>&1); rc=$?
-          else
-            out=$(node tools/wkjs/parity.js --all --against-ps1 --ps-host "${{ matrix.ps }}" 2>&1); rc=$?
           fi
-          printf '%s\n' "$out" | grep -E '^(RESULT|MISMATCH|FAIL|PSHOST)' > "$out_f"
+          out=$(node tools/wkjs/suites.js 2>&1); rc=$?
+          printf '%s\n' "$out" | grep -E '^(RESULT|PASS|FAIL|  DETAIL)' | perl -MDigest::SHA=sha256_hex -pe 's{(?<![\w/.~:-])(/?(?:[\w.-]+/)+[\w.-]+|[\w.-]+\.(?:py|psm?1|sh|m?js))\b}{my $n=$1; ($n=~m{^[\d./]+$}) ? $n : "<name sha256:".substr(sha256_hex($n),0,8).">"}ge' | cut -c1-900 > "$out_f"
           cat "$out_f"
-          # DETAIL lines can carry stderr with private kih paths or file names: every path-like token
-          # (holds / or \) and every .ps1/.psm1/.js name prints only as an 8-hex sha256 of itself; pure counts
-          # such as 14/15 stay readable.
-          printf '%s\n' "$out" | grep -E '^DETAIL ' | head -40 | perl -MDigest::SHA=sha256_hex -pe 's{([^\s"'"'"'():,]*[/\\][^\s"'"'"'():,]*|[\w.-]+\.(?:psm?1|js))}{my $n=$1; $n=~m{^[\d./]+$} ? $n : "<name sha256:".substr(sha256_hex($n),0,8).">"}ge' | cut -c1-1000
-          { echo "### wkjs parity ${{ runner.os }} / ${{ matrix.ps }} (rc=$rc)"; echo '```'; cat "$out_f"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          [ -s "$out_f" ] || { echo "no RESULT lines"; printf '%s\n' "$out" | grep -E 'rror|nknown|sage' | head -10; exit 1; }
-          grep -qE '^(MISMATCH|FAIL|PSHOST|SKIP)' "$out_f" && [ "$rc" = 0 ] && rc=1
-          # Every registered guard must print its own RESULT line, so none can drop out of the proof unseen.
-          want=$(node -e 'const r=require("./tools/wkjs/registry.json");let n=0;for(const v of Object.values(r.events||{}))if(Array.isArray(v))n+=v.length;console.log(n)' 2>/dev/null || echo "?")
-          got=$(grep -E '^RESULT ' "$out_f" | grep -vc '^RESULT ALL ' || true)
-          echo "GUARDS registered=$want reported=$got" | tee -a "$out_f"
-          [ "$want" = "$got" ] || { echo "GUARD COUNT MISMATCH"; [ "$rc" = 0 ] && rc=1; }
-          exit $rc
+          { echo "### node suites ${{ runner.os }} / ${{ matrix.ps }} (rc=$rc)"; echo '```'; cat "$out_f"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$rc" = 0 ] || { echo "a suite is red (rc=$rc)"; exit 1; }
+          tot=$(grep -E '^RESULT [0-9]+/[0-9]+$' "$out_f" | tail -1)
+          p=${tot#RESULT }
+          [ -n "$p" ] && [ "${p%%/*}" = "${p##*/}" ] && [ "${p##*/}" -gt 0 ] || { echo "no full suite total"; exit 1; }
+          exit 0
       - name: Upload RESULT table
         if: (always()) && env.LEG_OFF != '1'
         uses: actions/upload-artifact@v4
@@ -1511,12 +1544,12 @@ jobs:
           before=$(find . -name '*.tmp' -not -path './.git/*' | sort)
           n=0; ok=0
           chk() { n=$((n+1)); if [ "$1" = 0 ]; then ok=$((ok+1)); echo "PASS $2"; else echo "FAIL $2 (rc=$1)"; fi; }
-          if [ -f tools/Agent.routing-selftest.ps1 ]; then
-            out=$(pwsh -NoProfile -File tools/Agent.routing-selftest.ps1 2>&1); rc=$?
+          if [ -f tools/agent/routing.selftest.js ]; then
+            out=$(node tools/agent/routing.selftest.js 2>&1); rc=$?
             printf '%s\n' "$out" | grep -E '^(RESULT|FAIL)' | head -20 | sed 's/^/  [routing] /'
-            chk $rc "Agent.routing-selftest.ps1 (pwsh)"
+            chk $rc "agent routing selftest (node)"
           else
-            chk 1 "Agent.routing-selftest.ps1 present"
+            chk 1 "agent routing selftest present"
           fi
           if [ "$RUNNER_OS" = Windows ]; then
             out=$(cmd //c "tools\\Agent.cmd --help" 2>&1); rc=$?
@@ -1619,6 +1652,11 @@ jobs:
           echo "using the core main binary ($art from run $id)"
       - name: Eye pipe timing (3 runs daemon down, 3 runs daemon up)
         run: bash scripts/qa/eye-pipe-timing.sh "$BIN"
+      - name: Where the daemon stands when the check failed (macOS)
+        if: failure() && runner.os == 'macOS'
+        run: |
+          set +e
+          for p in $(pgrep -f 'wkappbot.*eye'); do ps -o pid,ppid,stat,etime,command -p "$p"; sample "$p" 2 -mayDie 2>/dev/null | sed -n '/Call graph/,/Total number/p' | cut -c1-180 | head -120; done
 
   # Owner 2026-11-07: a11y support per platform, measured before it is advertised. Downloads the published portable
   # binary for the runner (releases/latest, sha256-checked against SHA256SUMS) and runs the a11y discovery commands a
