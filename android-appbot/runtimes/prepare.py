@@ -27,6 +27,8 @@ import tarfile
 import urllib.request
 import zipfile
 
+import tools
+
 HERE = pathlib.Path(__file__).resolve().parent
 TERMUX = "data/data/com.termux/files/usr/"
 LIMIT = 80 * 1024 * 1024
@@ -183,7 +185,7 @@ def route_subprocess(stdlib):
     stdlib["lib/python3.14/_wkproc.py"] = (HERE / "_wkproc.py").read_bytes()
 
 
-def deb_members(data):
+def deb_members(data, links=False):
     """The files of a .deb's data.tar, by path (no extraction to disk, so no path can escape)."""
     if data[:8] != b"!<arch>\n":
         raise SystemExit("not a deb archive")
@@ -193,7 +195,10 @@ def deb_members(data):
         size = int(data[at + 48:at + 58])
         if name.startswith("data.tar"):
             with tarfile.open(fileobj=io.BytesIO(data[at + 60:at + 60 + size])) as tar:
-                return {m.name.lstrip("./"): tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
+                files = {m.name.lstrip("./"): tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
+                if not links:
+                    return files
+                return files, {m.name.lstrip("./"): m.linkname for m in tar.getmembers() if m.issym()}
         at += 60 + size + (size & 1)
     raise SystemExit("deb without data.tar")
 
@@ -242,7 +247,7 @@ def main():
     (assets / "licenses").mkdir(parents=True)
     pins = json.loads((HERE / "pins.json").read_text())
     ndk = pinned_ndk(args.sdk, pins["ndk"])
-    stdlib, licences, index = {}, {}, {"python": pins["pythonVersion"], "node": pins["nodeVersion"], "abis": {}}
+    stdlib, licences, index = {}, {}, {"python": pins["pythonVersion"], "node": pins["nodeVersion"], "abis": {}, "tools": {}, "toolFiles": {}}
 
     for abi, abi_pins in pins["abis"].items():
         libs = out / ("arm64" if abi == "arm64-v8a" else abi) / "jniLibs" / abi
@@ -304,6 +309,15 @@ def main():
             for path, data in members.items():
                 if path.startswith(TERMUX + "share/doc/") and path.endswith(("copyright", "LICENSE")) and len(data) > 200:
                     licences[f"{pin['name']}-{path.rsplit('/', 1)[1]}.txt"] = data
+
+        def package(pin):
+            files, linked = deb_members(fetch(pin, cache), links=True)
+            return ({n[len(TERMUX):]: d for n, d in files.items() if n.startswith(TERMUX)},
+                    {n[len(TERMUX):]: d for n, d in linked.items() if n.startswith(TERMUX)})
+
+        index["tools"][abi], tool_licences, index["toolFiles"][abi] = tools.stage(
+            abi, libs, package, lambda data, renames: rename_dynamic(data, {**RENAMES, **renames})[0])
+        licences.update(tool_licences)
 
         cc = [str(clang(ndk, abi_pins["triple"])), "-O2", "-Wall", "-Werror", "-Wl,-z,max-page-size=16384",
               f"-I{build}", f"-I{HERE}"]
