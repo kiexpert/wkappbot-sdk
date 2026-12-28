@@ -21,6 +21,15 @@ public final class LongGateProof {
             refused("in backquotes past byte 2000: " + danger, engine, pad + "echo `" + danger + "`", 8000);
             refused("in $( ) past byte 2000: " + danger, engine, pad + "echo \"$(" + danger + ")\"", 8000);
         }
+        for (String gh : new String[] {"gh repo delete o/r", "gh api -X DELETE repos/o/r", "gh api -X DELETE repos/o/r/git/refs/heads/x",
+                "gh api -X DELETE repos/o/r/branches/x", "gh api -X PATCH repos/o/r/git/refs/heads/x -F 'force=true'"}) {
+            refused(gh, engine, gh, 8000);
+        }
+        for (String gh : new String[] {"gh api -X PUT repos/o/r/pulls/7/merge -f 'sha=abc'", "gh api -X POST repos/o/r/pulls -f 'title=t'",
+                "gh api -X POST repos/o/r/issues/7/labels -f 'labels[]=ready'", "gh api -X POST repos/o/r/actions/runs/9/rerun-failed-jobs",
+                "gh api -X POST repos/o/r/issues/7/comments -f 'body=never run rm -r / or git push --force [skill: on-load]'"}) {
+            allowed(gh, gh);
+        }
         refused("bash -c inside a long line", engine, pad + "bash -c 'git push --force'", 8000);
         refused("here-document fed to a shell", engine, "sh <<'EOF'\n" + pad + "\ngit push --force\nEOF", 8000);
         allowed("harmless 8 KB python file", python);

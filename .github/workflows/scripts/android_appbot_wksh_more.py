@@ -218,6 +218,25 @@ def long_rows(app):
             refused("python3 -c 'open(\"wk-long.txt\", \"w\").write(\"x\")'"))
 
 
+def gh_rows(app):
+    """A typed gh takes the same road as the github_* tools. No request leaves: this build holds no paired repository."""
+    def says(args, text):
+        def check():
+            answer = app.call("wkappbot_cli", {"args": args})
+            if text not in answer:
+                return answer[:300]
+        return check
+
+    refused, paired = "harness refused", "paired owner repository connection"
+    app.row("gh repo delete is refused", says(["gh", "repo", "delete", "octo/demo"], refused))
+    app.row("gh api DELETE of a ref is refused", says(["gh", "api", "-X", "DELETE", "repos/octo/demo/git/refs/heads/x"], refused))
+    app.row("a forced ref update is refused", says(
+        ["gh", "api", "-X", "PATCH", "repos/octo/demo/git/refs/heads/x", "-F", "force=true"], refused))
+    app.row("a typed merge passes the gate as the merge tool does", says(
+        ["gh", "api", "-X", "PUT", "repos/octo/demo/pulls/1/merge", "-f", "sha=" + "a" * 40], paired))
+    app.row("an unknown gh route is not available", says(["gh", "api", "user"], "not available"))
+
+
 def home_rows(app):
     def listing():
         a = app.exec_("bash -c 'cd \"$HOME\" && pwd && ls -A ..'")
@@ -264,3 +283,4 @@ def run(app):
     detached_rows(app)
     runtime_rows(app)
     long_rows(app)
+    gh_rows(app)
