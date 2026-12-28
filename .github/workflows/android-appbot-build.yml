@@ -1073,7 +1073,9 @@ jobs:
         run: |
           # one package at a time: two 180 MB packages at once ran the runner out (packageDebug failed)
           df -h . "$RUNNER_TEMP"; free -h
-          gradle clean assembleRelease --no-daemon --stacktrace
+          # no clean: only the versionCode differs from v1, so Gradle redoes what depends on it (checked below)
+          rm -rf app/build/outputs/apk
+          gradle assembleRelease --no-daemon --stacktrace
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/upgrade-v2.apk"
           rm -rf app/build/outputs/apk
           df -h . "$RUNNER_TEMP"; free -h
@@ -1100,8 +1102,25 @@ jobs:
           ANDROID_RELEASE_KEY_PASSWORD: ${{ env.CONTROL_PW }}
           ANDROID_VERSION_CODE: "3"
         run: |
-          gradle clean assembleRelease --no-daemon
+          rm -rf app/build/outputs/apk
+          gradle assembleRelease --no-daemon
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/upgrade-control.apk"
+
+      # the builds above reuse each other's outputs: each APK must carry its own versionCode and the right signer
+      - name: Each APK has its own versionCode and signer
+        run: |
+          set -eu
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          code() { "$BT/aapt2" dump badging "$RUNNER_TEMP/$1.apk" | sed -n "s/^package:.* versionCode='\([0-9]*\)'.*/\1/p"; }
+          signer() { "$BT/apksigner" verify --print-certs "$RUNNER_TEMP/$1.apk" | sed -n 's/.*Signer #1 certificate SHA-256 digest: //p'; }
+          for pair in upgrade-v1:1 upgrade-v2:2 upgrade-control:3 upgrade-debug-v1:1 upgrade-debug-v2:2; do
+            got="$(code "${pair%:*}")"
+            [ "$got" = "${pair#*:}" ] || { echo "FAIL: ${pair%:*} has versionCode '$got', wanted ${pair#*:}"; exit 1; }
+          done
+          stable="$(signer upgrade-v1)"; control="$(signer upgrade-control)"
+          [ -n "$stable" ] && [ "$(signer upgrade-v2)" = "$stable" ] || { echo "FAIL: v1 and v2 do not share one signer"; exit 1; }
+          [ -n "$control" ] && [ "$control" != "$stable" ] || { echo "FAIL: the control APK is not signed by another key"; exit 1; }
+          echo "PASS: versionCodes 1, 2, 3 and the signers are as built"
 
       - name: Clean up all key material
         if: always()
