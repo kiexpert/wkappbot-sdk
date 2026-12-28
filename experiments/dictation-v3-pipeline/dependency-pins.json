@@ -1,0 +1,29 @@
+{
+  "feature": {
+    "files": {
+      "compact_token_v2.py": "d39cd87e49db2688d868725215bccfd9f94e8d9b74b47c22857213ebdc8deb3a",
+      "full_compact_index.py": "4f532339ca90018efade09d6707001966758e55571cf77054c763ff6a47a5811",
+      "noise_matched_candidates.py": "c3c64188e26f1fea656a277ea7249f4cc31270b854bbd72b04c2dd3c707089b6",
+      "noise_robust_token.py": "1f480a1b95517dfda8987214c0b913b4c1cb2fb1c79791c435ddef1b67fd09bc"
+    },
+    "reference_commit": "4b344daeb224ee467d193c2dcda354ac96be7db2"
+  },
+  "pilot": {
+    "files": {
+      "phase3/build_fast.py": "393eb1a1b4f630a0c9d038fe22093d81550114e0a88d4cf7aca20ad3b94d5939",
+      "phase3/evaluate_holdout.py": "7fb27ddfee4c7840402330c661ebcad964ade8914768f2d4d711e89ab0bbccc8",
+      "phase3/normal_tts.py": "0405d51b851f675d4923b7d9144a2abbb8c53d3c94c05774c610adcf6df8136f",
+      "phase3/tempo_invariance.py": "e57bb9489de80bd10d1bb49b99b7af75a5e9da0a9af2696e0628ed1935320d2c",
+      "phase4/pattern_search.py": "5f594aab2744afca4910e6c7457025f68169668ec3f821948924cd29782e60a8",
+      "phase5/double_tempo.py": "20bb5c54f4c3338614b76709d40bed6e7e01e3975b1ca957619e34a06bbe0049",
+      "phase6-four/quadruple_tempo.py": "5d2da84a0f638127bcc352ce00893cfbedffad94befb881cbd30193afc6d7cde"
+    },
+    "reference_commit": "7c303c6fb3aed828f866aa224adb2db1db95c091"
+  },
+  "routing": {
+    "files": {
+      "routing_contract.py": "4ded6e27ed79fd17d89ba01c6c9f653084a0c531cbc2426f45f6feb6ea207152"
+    },
+    "reference_commit": "670cea108de053d52c03723c98330747c34acda1"
+  }
+}

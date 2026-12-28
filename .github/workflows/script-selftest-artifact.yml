@@ -1,0 +1,98 @@
+name: Script Self-Test (Artifact)
+
+on:
+  push:
+    paths:
+      - '**/*.ps1'
+      - '**/*.py'
+      - '**/*.sh'
+      - '.github/workflows/script-selftest.yml'
+      - '.github/workflows/script-selftest-artifact.yml'
+      - '.github/workflows/scripts/research-selftest-routing.mjs'
+      - '.github/workflows/scripts/run-script-selftests.mjs'
+      - 'scripts/get-latest-script-files.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  selftest_sidecar:
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      with:
+        fetch-depth: 0
+    - name: Setup Python
+      uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6
+      with:
+        python-version: '3.x'
+    - name: Setup .NET
+      uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+      with:
+        dotnet-version: 8.0.x
+    - name: Restore cached repo bin
+      uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae  # v5
+      with:
+        path: bin
+        key: ${{ runner.os }}-wkappbot-bin-${{ hashFiles('csharp/**/*.cs', 'csharp/**/*.csproj', 'csharp/**/*.props', 'csharp/**/*.targets', 'csharp/**/*.xaml', 'csharp/WKAppBot.sln') }}
+        restore-keys: |
+          ${{ runner.os }}-wkappbot-bin-
+          ${{ runner.os }}-wkappbot-build-
+    - name: Prepare repo-local helper cache
+      shell: bash
+      run: |
+        # GITHUB_WORKSPACE is a native Windows path; $PWD in Git bash is not, and later steps need native ones.
+        pipCacheDir="$GITHUB_WORKSPACE/bin/pip-cache"
+        pythonUserBase="$GITHUB_WORKSPACE/bin/py-user"
+        mkdir -p "$pipCacheDir" "$pythonUserBase/Scripts"
+        # The last GITHUB_PATH line is searched first.
+        printf '%s\n' "$pythonUserBase/Scripts" "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
+        {
+          echo "PIP_CACHE_DIR=$pipCacheDir"
+          echo "PYTHONUSERBASE=$pythonUserBase"
+          echo "PIP_DISABLE_PIP_VERSION_CHECK=1"
+        } >> "$GITHUB_ENV"
+    - name: Run latest script self-test and persist sidecar
+      shell: bash
+      env:
+        GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        WKAPPBOT_CORE_REPO: ${{ secrets.WKAPPBOT_CORE_REPO }}
+        EVENT_NAME: ${{ github.event_name }}
+      run: |
+        if [[ "$EVENT_NAME" != push ]]; then
+          echo 'Skip script self-test on workflow_dispatch.'
+          exit 0
+        fi
+        selection=$(node scripts/get-latest-script-files.mjs)
+        if [[ "$selection" == *'"files":[]'* ]]; then
+          echo 'No changed .py/.ps1/.sh files in recent commits.'
+          exit 0
+        fi
+        echo "Selected: $selection"
+        if [[ ! -f ./bin/wkappbot.exe || ! -f ./bin/wkappbot-core.exe ]]; then
+          echo 'Official bin missing. Rebuilding fallback bin in artifact workflow.'
+          mkdir -p bin
+          dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release -p:SkipDeployLauncher=true -o bin
+          if [[ -n "${WKAPPBOT_CORE_REPO:-}" && -n "${GH_TOKEN:-}" ]]; then
+            tag=$(gh release list --repo "$WKAPPBOT_CORE_REPO" --json tagName,createdAt \
+              --jq '[.[] | select(.tagName | startswith("core-"))] | sort_by(.createdAt) | reverse | .[0].tagName // empty')
+            if [[ -n "$tag" ]]; then
+              gh release download "$tag" --repo "$WKAPPBOT_CORE_REPO" --pattern "wkappbot-core.exe" --dir bin --clobber
+              echo "Fetched core from $tag"
+            fi
+          fi
+        fi
+        if [[ ! -f ./bin/wkappbot.exe || ! -f ./bin/wkappbot-core.exe ]]; then
+          echo 'bin restore/rebuild failed for script self-test artifact workflow' >&2
+          exit 1
+        fi
+        SELFTEST_SELECTION="$selection" node .github/workflows/scripts/run-script-selftests.mjs run \
+          --label script-selftest-sidecar-artifact --fail-fast
+    - name: Upload self-test sidecar artifact
+      if: ${{ always() }}
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+      with:
+        name: selftest-sidecar-${{ github.run_id }}
+        path: '**/*.self-test.txt'
+        if-no-files-found: warn

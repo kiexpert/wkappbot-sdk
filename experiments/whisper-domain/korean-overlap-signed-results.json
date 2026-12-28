@@ -1,0 +1,297 @@
+{
+  "accepted_semantics": "Fit accepted means lower mixture waveform mismatch only; not speech presence, identity, accuracy or authorization to remove.",
+  "fit_diagnostics": [
+    {
+      "accepted": true,
+      "coef": [
+        -0.927065750409869,
+        0.9123332832301404
+      ],
+      "condition": 1.5315558326446208,
+      "post_mismatch_relative": 0.017182041439390713,
+      "prior_mismatch_relative": 1.2761688196342917
+    },
+    {
+      "accepted": true,
+      "coef": [
+        -0.9353308884771363,
+        0.9223036033786713
+      ],
+      "condition": 1.3276594140114952,
+      "post_mismatch_relative": 0.0173369202268594,
+      "prior_mismatch_relative": 1.3315493510380136
+    },
+    {
+      "accepted": true,
+      "coef": [
+        -0.9546969594666891,
+        0.9407835380263002
+      ],
+      "condition": 2.2474228625596484,
+      "post_mismatch_relative": 0.015055569323117636,
+      "prior_mismatch_relative": 1.6655993027424765
+    },
+    {
+      "accepted": true,
+      "coef": [
+        -0.9206942795658655,
+        0.907515806624492
+      ],
+      "condition": 2.1847811159157593,
+      "post_mismatch_relative": 0.014060023552308338,
+      "prior_mismatch_relative": 1.1346785845707548
+    }
+  ],
+  "mean_mixed_si_sdr": 0.028970773443510345,
+  "metrics": {
+    "direct": {
+      "CER": 64.97,
+      "char_edits": 204,
+      "mean_projection": 0.9058378592159347,
+      "mean_si_sdr": 9.230136057169831
+    },
+    "residual": {
+      "CER": 65.92,
+      "char_edits": 207,
+      "mean_projection": 0.9061911320177422,
+      "mean_si_sdr": 9.23072414117811
+    }
+  },
+  "pairs": [
+    {
+      "closure_rms": 0.0,
+      "ordinal": 1,
+      "separation_s": 4.542263647000254,
+      "sum_mismatch_relative_rms": 0.017182041533048118
+    },
+    {
+      "closure_rms": 0.0,
+      "ordinal": 2,
+      "separation_s": 3.7065308580004057,
+      "sum_mismatch_relative_rms": 0.017336920149599137
+    },
+    {
+      "closure_rms": 0.0,
+      "ordinal": 3,
+      "separation_s": 4.203893574999711,
+      "sum_mismatch_relative_rms": 0.015055568848941476
+    },
+    {
+      "closure_rms": 0.0,
+      "ordinal": 4,
+      "separation_s": 3.2694315610006015,
+      "sum_mismatch_relative_rms": 0.01406002417749775
+    }
+  ],
+  "previous_report_sha256": "aff3e341ea9ab302a33b3ef71784df0eeba80be6261301b25d371a9e6e960202",
+  "reference_chars": 314,
+  "rows": [
+    {
+      "direct": {
+        "char_edits": 33,
+        "elapsed_s": 0.8312,
+        "output_chars": 1,
+        "output_words": 1,
+        "word_edits": 12
+      },
+      "direct_projection": 0.867862389156538,
+      "direct_si_sdr": 7.1780584055032275,
+      "mixed_si_sdr": 1.6252593048015336,
+      "ordinal": 1,
+      "original_unchanged": true,
+      "reference_chars": 34,
+      "residual": {
+        "char_edits": 33,
+        "elapsed_s": 0.4641,
+        "output_chars": 1,
+        "output_words": 1,
+        "word_edits": 12
+      },
+      "residual_projection": 0.8684170753171968,
+      "residual_si_sdr": 7.193353625663762
+    },
+    {
+      "direct": {
+        "char_edits": 12,
+        "elapsed_s": 0.3894,
+        "output_chars": 20,
+        "output_words": 8,
+        "word_edits": 6
+      },
+      "direct_projection": 0.8457999656302533,
+      "direct_si_sdr": 5.217863233150855,
+      "mixed_si_sdr": -1.8315900380262098,
+      "ordinal": 2,
+      "original_unchanged": true,
+      "reference_chars": 26,
+      "residual": {
+        "char_edits": 11,
+        "elapsed_s": 0.5164,
+        "output_chars": 20,
+        "output_words": 8,
+        "word_edits": 5
+      },
+      "residual_projection": 0.8459290612138401,
+      "residual_si_sdr": 5.204364061640078
+    },
+    {
+      "direct": {
+        "char_edits": 28,
+        "elapsed_s": 0.6192,
+        "output_chars": 17,
+        "output_words": 7,
+        "word_edits": 12
+      },
+      "direct_projection": 0.9110148756163357,
+      "direct_si_sdr": 11.48296829492671,
+      "mixed_si_sdr": 1.4950826737698206,
+      "ordinal": 3,
+      "original_unchanged": true,
+      "reference_chars": 33,
+      "residual": {
+        "char_edits": 26,
+        "elapsed_s": 0.7812,
+        "output_chars": 18,
+        "output_words": 8,
+        "word_edits": 11
+      },
+      "residual_projection": 0.9114913024135921,
+      "residual_si_sdr": 11.501532536283472
+    },
+    {
+      "direct": {
+        "char_edits": 5,
+        "elapsed_s": 0.8122,
+        "output_chars": 23,
+        "output_words": 9,
+        "word_edits": 5
+      },
+      "direct_projection": 0.9549505195575482,
+      "direct_si_sdr": 10.013021543246836,
+      "mixed_si_sdr": -1.377084391432692,
+      "ordinal": 4,
+      "original_unchanged": true,
+      "reference_chars": 24,
+      "residual": {
+        "char_edits": 6,
+        "elapsed_s": 0.278,
+        "output_chars": 23,
+        "output_words": 9,
+        "word_edits": 5
+      },
+      "residual_projection": 0.9552351926734348,
+      "residual_si_sdr": 9.996127153140357
+    },
+    {
+      "direct": {
+        "char_edits": 36,
+        "elapsed_s": 0.5693,
+        "output_chars": 8,
+        "output_words": 3,
+        "word_edits": 12
+      },
+      "direct_projection": 0.9128931296147136,
+      "direct_si_sdr": 10.56860946306555,
+      "mixed_si_sdr": -3.1555097928582407,
+      "ordinal": 5,
+      "original_unchanged": true,
+      "reference_chars": 41,
+      "residual": {
+        "char_edits": 34,
+        "elapsed_s": 0.678,
+        "output_chars": 11,
+        "output_words": 4,
+        "word_edits": 12
+      },
+      "residual_projection": 0.9131403764010767,
+      "residual_si_sdr": 10.53822482181035
+    },
+    {
+      "direct": {
+        "char_edits": 28,
+        "elapsed_s": 0.6412,
+        "output_chars": 57,
+        "output_words": 22,
+        "word_edits": 16
+      },
+      "direct_projection": 0.9724983886859088,
+      "direct_si_sdr": 14.004834727030493,
+      "mixed_si_sdr": 3.3046230229828955,
+      "ordinal": 6,
+      "original_unchanged": true,
+      "reference_chars": 62,
+      "residual": {
+        "char_edits": 32,
+        "elapsed_s": 0.75,
+        "output_chars": 45,
+        "output_words": 17,
+        "word_edits": 15
+      },
+      "residual_projection": 0.9728582144569172,
+      "residual_si_sdr": 14.033685121946768
+    },
+    {
+      "direct": {
+        "char_edits": 46,
+        "elapsed_s": 0.5438,
+        "output_chars": 53,
+        "output_words": 20,
+        "word_edits": 20
+      },
+      "direct_projection": 0.8978468205362464,
+      "direct_si_sdr": 9.673667981840872,
+      "mixed_si_sdr": 3.6592859636734754,
+      "ordinal": 7,
+      "original_unchanged": true,
+      "reference_chars": 70,
+      "residual": {
+        "char_edits": 49,
+        "elapsed_s": 0.4081,
+        "output_chars": 52,
+        "output_words": 20,
+        "word_edits": 19
+      },
+      "residual_projection": 0.8979921401684344,
+      "residual_si_sdr": 9.667235648788736
+    },
+    {
+      "direct": {
+        "char_edits": 16,
+        "elapsed_s": 0.904,
+        "output_chars": 16,
+        "output_words": 7,
+        "word_edits": 9
+      },
+      "direct_projection": 0.8838367849299338,
+      "direct_si_sdr": 5.702064808594109,
+      "mixed_si_sdr": -3.4883005553624997,
+      "ordinal": 8,
+      "original_unchanged": true,
+      "reference_chars": 24,
+      "residual": {
+        "char_edits": 16,
+        "elapsed_s": 0.4113,
+        "output_chars": 18,
+        "output_words": 8,
+        "word_edits": 9
+      },
+      "residual_projection": 0.8844656934974451,
+      "residual_si_sdr": 5.711270160151355
+    }
+  ],
+  "scope": "same 4 anonymous Korean NORMAL two-source offline mixes; no identity; no new audio; reference SI-SDR assignment strictly scoring, residual subtraction in memory only; preserve original",
+  "signed_calibration": "mixture-only shared gain then 2-column signed least squares, ridge 1e-4 times mean diagonal, condition max1000, coeff [-2,2], peak .98, accept only finite lower reconstruction error; no reference for calibration, original preserved, no hard subtraction",
+  "source_pins": {
+    "asr_model_hashes": {
+      "decoder": "2cc8c04ea080a657c18ebc59702e6b049cef08163eba5d68ac5bf707925cb0fb",
+      "encoder": "8b196d723421a0513c98ec25da2c43420c029e817f5e4a90b29ff80291c0af2b",
+      "joiner": "eb654db1ea2cc9d63474855f65958b6059084692a9f2eb4f3812aceb1e416a20",
+      "tokens": "016bdf0965029263b7ad01b742366ee542ef0bef38261510e8176ff6f2e9e668"
+    },
+    "dataset_revision": "1fe937899f828af822293d05e086200946088bdf",
+    "dataset_sha256": "2f6382b902622ede1bf35e5a167a9b06b0f1b8c896e1947324b8b5180fca7502",
+    "selection_seed": 24016,
+    "separator_revision": "da50e0fa7789356790994bc898290134fef5d42d",
+    "separator_sha256": "22185d8e13bf5251c0eeab09e52099ac76c063cd9a5e5df1f5c242f535f6f151"
+  }
+}

@@ -1,0 +1,787 @@
+{
+  "runtime": "pywhispercpp1.5.1",
+  "model_sha256": "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
+  "model_revision": "fb5ed9369c26eaf08392504d8446da431e0fffb9",
+  "threads": 2,
+  "language": "ko",
+  "no_context": true,
+  "no_timestamps": true,
+  "metadata": [
+    {
+      "row": 150,
+      "source": "kresnik/zeroth_korean",
+      "revision": "1fe937899f828af822293d05e086200946088bdf",
+      "speaker_id": 104,
+      "id": "104_003_1364",
+      "sha256": "8766d86efb76183aa8a5c505cc49c7658f9cfe64834bb03fdd028710fccd07a9",
+      "pcm_sha256": "73540af97c9f3bb2289a6c4d355d496ba5b14bd45c13a15793d0ff2d376ddb0a",
+      "seconds": 7.022
+    },
+    {
+      "row": 350,
+      "source": "kresnik/zeroth_korean",
+      "revision": "1fe937899f828af822293d05e086200946088bdf",
+      "speaker_id": 121,
+      "id": "121_003_1851",
+      "sha256": "673d66f663e2a8df5e33e35a28d63a6d7536a137bca4d1ac9202320347618fe7",
+      "pcm_sha256": "ea239497dd11025d89e7c0fd81f4ca975502e68efb5dfaac67b40897f20b5a37",
+      "seconds": 7.1138125
+    },
+    {
+      "row": 250,
+      "source": "kresnik/zeroth_korean",
+      "revision": "1fe937899f828af822293d05e086200946088bdf",
+      "speaker_id": 137,
+      "id": "137_003_2500",
+      "sha256": "e50b043753c0ea09840b43e4523765a92bc9639e5bb09af20e5deacaf6089843",
+      "pcm_sha256": "7c00f65ee60487a37684ebc58949353ded49a4ed70fb42adc3989c1f0efc0f6c",
+      "seconds": 11.667875
+    },
+    {
+      "row": 180,
+      "source": "kresnik/zeroth_korean",
+      "revision": "1fe937899f828af822293d05e086200946088bdf",
+      "speaker_id": 147,
+      "id": "147_003_0165",
+      "sha256": "43fa49897c95423df783efa1902f418000d81ef46a02165575eba0bd496df017",
+      "pcm_sha256": "6303b214ff420e3ef94bdd7c6e4b2b74099bdf41826863cbefb1f7e83ed0bdbe",
+      "seconds": 11.797625
+    }
+  ],
+  "cases": [
+    {
+      "name": "two",
+      "spec": {
+        "rows": [
+          150,
+          350
+        ],
+        "start": [
+          0.6,
+          0.8
+        ],
+        "gain_db": [
+          0,
+          -6
+        ],
+        "lag": [
+          -4,
+          4
+        ],
+        "duration": 12.0
+      },
+      "gain": 0.8489866460537381,
+      "period": {
+        "period": 19200,
+        "peak": 0.7261064599267053,
+        "repeat": 0.7244382890947663,
+        "accepted": true,
+        "cycles": 10
+      },
+      "blind_lags": [
+        -4,
+        4
+      ],
+      "blind_peak": {
+        "grid": [
+          -6,
+          -5,
+          -4,
+          -3,
+          -2,
+          -1,
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "dominant_counts": [
+          0,
+          0,
+          306,
+          1,
+          0,
+          0,
+          36,
+          7,
+          3,
+          29,
+          82,
+          2,
+          0
+        ],
+        "valid_windows": 466,
+        "support": [
+          0.0,
+          0.0,
+          0.6566523605150214,
+          0.002145922746781116,
+          0.0,
+          0.0,
+          0.07725321888412018,
+          0.015021459227467811,
+          0.006437768240343348,
+          0.06223175965665236,
+          0.1759656652360515,
+          0.004291845493562232,
+          0.0
+        ]
+      },
+      "assign": {
+        "0": 0,
+        "1": 1
+      },
+      "assignment_sisdr": [
+        [
+          12.200922301892623,
+          -23.678657221918403
+        ],
+        [
+          -11.593655157388623,
+          4.281748473474779
+        ]
+      ],
+      "filter_wall_s": 0.29437150400002565,
+      "clean_guard": [
+        {
+          "accepted": false,
+          "peak": 0.07033565646612493,
+          "repeat": -6.291108435910715e-05,
+          "unchanged": true
+        },
+        {
+          "accepted": false,
+          "peak": 0.03701081613964879,
+          "repeat": -0.01864188939662421,
+          "unchanged": true
+        }
+      ],
+      "music_SDR_before": -5.450512843414041,
+      "music_SDR_after": 14.200591171900903,
+      "rows": [
+        {
+          "row": 150,
+          "speaker_id": 104,
+          "gain_db": 0,
+          "true_lag": -4,
+          "assigned_blind_lag": -4,
+          "raw": {
+            "cer_errors": 22,
+            "cer_ref": 33,
+            "mer_errors": 22,
+            "mer_ref": 33
+          },
+          "recurrence": {
+            "cer_errors": 19,
+            "cer_ref": 33,
+            "mer_errors": 19,
+            "mer_ref": 33
+          },
+          "nomusic": {
+            "cer_errors": 15,
+            "cer_ref": 33,
+            "mer_errors": 15,
+            "mer_ref": 33
+          },
+          "clean": {
+            "cer_errors": 3,
+            "cer_ref": 33,
+            "mer_errors": 3,
+            "mer_ref": 33
+          },
+          "oracle": {
+            "cer_errors": 3,
+            "cer_ref": 33,
+            "mer_errors": 3,
+            "mer_ref": 33
+          },
+          "blind": {
+            "cer_errors": 3,
+            "cer_ref": 33,
+            "mer_errors": 3,
+            "mer_ref": 33
+          },
+          "si_sdr": {
+            "raw": -6.739257740997103,
+            "recurrence": 5.202097915247867,
+            "oracle": 12.200922301892623,
+            "blind": 12.200922301892623
+          },
+          "activity": {
+            "raw": {
+              "tp": 212,
+              "fp": 376,
+              "fn": 0,
+              "f1": 0.53
+            },
+            "oracle": {
+              "tp": 211,
+              "fp": 9,
+              "fn": 1,
+              "f1": 0.9768518518518519
+            },
+            "blind": {
+              "tp": 211,
+              "fp": 9,
+              "fn": 1,
+              "f1": 0.9768518518518519
+            }
+          },
+          "decode_wall_s": {
+            "clean": 1.378793442000017,
+            "oracle": 1.610716717999992,
+            "blind": 1.7952013859999738
+          }
+        },
+        {
+          "row": 350,
+          "speaker_id": 121,
+          "gain_db": -6,
+          "true_lag": 4,
+          "assigned_blind_lag": 4,
+          "raw": {
+            "cer_errors": 32,
+            "cer_ref": 34,
+            "mer_errors": 32,
+            "mer_ref": 34
+          },
+          "recurrence": {
+            "cer_errors": 32,
+            "cer_ref": 34,
+            "mer_errors": 32,
+            "mer_ref": 34
+          },
+          "nomusic": {
+            "cer_errors": 33,
+            "cer_ref": 34,
+            "mer_errors": 33,
+            "mer_ref": 34
+          },
+          "clean": {
+            "cer_errors": 3,
+            "cer_ref": 34,
+            "mer_errors": 3,
+            "mer_ref": 34
+          },
+          "oracle": {
+            "cer_errors": 11,
+            "cer_ref": 34,
+            "mer_errors": 11,
+            "mer_ref": 34
+          },
+          "blind": {
+            "cer_errors": 11,
+            "cer_ref": 34,
+            "mer_errors": 11,
+            "mer_ref": 34
+          },
+          "si_sdr": {
+            "raw": -13.045289383853852,
+            "recurrence": -6.1244523306859024,
+            "oracle": 4.281748473474779,
+            "blind": 4.281748473474779
+          },
+          "activity": {
+            "raw": {
+              "tp": 220,
+              "fp": 368,
+              "fn": 0,
+              "f1": 0.5445544554455446
+            },
+            "oracle": {
+              "tp": 220,
+              "fp": 152,
+              "fn": 0,
+              "f1": 0.7432432432432432
+            },
+            "blind": {
+              "tp": 220,
+              "fp": 152,
+              "fn": 0,
+              "f1": 0.7432432432432432
+            }
+          },
+          "decode_wall_s": {
+            "clean": 1.090062826999997,
+            "oracle": 1.0862258660000066,
+            "blind": 1.11642612899999
+          }
+        }
+      ],
+      "shared_decode_wall_s": {
+        "raw": 10.808348449999983,
+        "recurrence": 1.7058126959999527,
+        "no_music": 1.129638629999988
+      }
+    },
+    {
+      "name": "four",
+      "spec": {
+        "rows": [
+          150,
+          350,
+          250,
+          180
+        ],
+        "start": [
+          0.6,
+          1.2,
+          0.0,
+          0.9
+        ],
+        "gain_db": [
+          0,
+          -6,
+          -9,
+          -12
+        ],
+        "lag": [
+          -5,
+          -2,
+          2,
+          5
+        ],
+        "duration": 15.6
+      },
+      "gain": 0.8560211871402079,
+      "period": {
+        "period": 19200,
+        "peak": 0.7433229369487129,
+        "repeat": 0.7405942313327007,
+        "accepted": true,
+        "cycles": 13
+      },
+      "blind_lags": [
+        2,
+        -5,
+        -2
+      ],
+      "blind_peak": {
+        "grid": [
+          -6,
+          -5,
+          -4,
+          -3,
+          -2,
+          -1,
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "dominant_counts": [
+          1,
+          208,
+          10,
+          4,
+          102,
+          63,
+          43,
+          68,
+          266,
+          43,
+          22,
+          38,
+          0
+        ],
+        "valid_windows": 868,
+        "support": [
+          0.001152073732718894,
+          0.23963133640552994,
+          0.01152073732718894,
+          0.004608294930875576,
+          0.1175115207373272,
+          0.07258064516129033,
+          0.04953917050691244,
+          0.07834101382488479,
+          0.3064516129032258,
+          0.04953917050691244,
+          0.02534562211981567,
+          0.04377880184331797,
+          0.0
+        ]
+      },
+      "assign": {
+        "2": 0,
+        "0": 1,
+        "1": 2
+      },
+      "assignment_sisdr": [
+        [
+          -12.359653276103762,
+          -13.96850377043351,
+          -0.6947918377927426,
+          -6.356797905831008
+        ],
+        [
+          8.003873180001925,
+          -13.879489763610968,
+          -23.568732932325666,
+          -29.057752183010788
+        ],
+        [
+          -2.177341855195767,
+          -2.432149585614523,
+          -12.540806841450907,
+          -18.580732654865688
+        ]
+      ],
+      "filter_wall_s": 0.6108969860000002,
+      "clean_guard": [
+        {
+          "accepted": false,
+          "peak": 0.070335662543663,
+          "repeat": -6.29139455800411e-05,
+          "unchanged": true
+        },
+        {
+          "accepted": false,
+          "peak": 0.03701081613964573,
+          "repeat": -0.018641509211190316,
+          "unchanged": true
+        },
+        {
+          "accepted": false,
+          "peak": 0.08469065484080632,
+          "repeat": 0.010529788373782684,
+          "unchanged": true
+        },
+        {
+          "accepted": false,
+          "peak": 0.07703164955036938,
+          "repeat": -0.026981603417314516,
+          "unchanged": true
+        }
+      ],
+      "music_SDR_before": -5.733330830541789,
+      "music_SDR_after": 13.527031995690965,
+      "rows": [
+        {
+          "row": 150,
+          "speaker_id": 104,
+          "gain_db": 0,
+          "true_lag": -5,
+          "assigned_blind_lag": -5,
+          "raw": {
+            "cer_errors": 27,
+            "cer_ref": 33,
+            "mer_errors": 27,
+            "mer_ref": 33
+          },
+          "recurrence": {
+            "cer_errors": 18,
+            "cer_ref": 33,
+            "mer_errors": 18,
+            "mer_ref": 33
+          },
+          "nomusic": {
+            "cer_errors": 14,
+            "cer_ref": 33,
+            "mer_errors": 14,
+            "mer_ref": 33
+          },
+          "clean": {
+            "cer_errors": 3,
+            "cer_ref": 33,
+            "mer_errors": 3,
+            "mer_ref": 33
+          },
+          "oracle": {
+            "cer_errors": 8,
+            "cer_ref": 33,
+            "mer_errors": 8,
+            "mer_ref": 33
+          },
+          "blind": {
+            "cer_errors": 9,
+            "cer_ref": 33,
+            "mer_errors": 9,
+            "mer_ref": 33
+          },
+          "si_sdr": {
+            "raw": -8.177234686690918,
+            "recurrence": 1.9985112222433523,
+            "oracle": 8.070102859275446,
+            "blind": 8.003873180001925
+          },
+          "activity": {
+            "raw": {
+              "tp": 214,
+              "fp": 559,
+              "fn": 0,
+              "f1": 0.4336372847011145
+            },
+            "oracle": {
+              "tp": 213,
+              "fp": 47,
+              "fn": 1,
+              "f1": 0.8987341772151899
+            },
+            "blind": {
+              "tp": 214,
+              "fp": 62,
+              "fn": 0,
+              "f1": 0.8734693877551021
+            }
+          },
+          "decode_wall_s": {
+            "clean": 2.0521876450000036,
+            "oracle": 1.6942777969999838,
+            "blind": 1.9311362540000232
+          }
+        },
+        {
+          "row": 350,
+          "speaker_id": 121,
+          "gain_db": -6,
+          "true_lag": -2,
+          "assigned_blind_lag": -2,
+          "raw": {
+            "cer_errors": 33,
+            "cer_ref": 34,
+            "mer_errors": 33,
+            "mer_ref": 34
+          },
+          "recurrence": {
+            "cer_errors": 32,
+            "cer_ref": 34,
+            "mer_errors": 32,
+            "mer_ref": 34
+          },
+          "nomusic": {
+            "cer_errors": 32,
+            "cer_ref": 34,
+            "mer_errors": 32,
+            "mer_ref": 34
+          },
+          "clean": {
+            "cer_errors": 3,
+            "cer_ref": 34,
+            "mer_errors": 3,
+            "mer_ref": 34
+          },
+          "oracle": {
+            "cer_errors": 23,
+            "cer_ref": 34,
+            "mer_errors": 23,
+            "mer_ref": 34
+          },
+          "blind": {
+            "cer_errors": 20,
+            "cer_ref": 34,
+            "mer_errors": 20,
+            "mer_ref": 34
+          },
+          "si_sdr": {
+            "raw": -14.913135351507236,
+            "recurrence": -7.22862126269605,
+            "oracle": -2.1735275952336317,
+            "blind": -2.432149585614523
+          },
+          "activity": {
+            "raw": {
+              "tp": 223,
+              "fp": 550,
+              "fn": 0,
+              "f1": 0.44779116465863456
+            },
+            "oracle": {
+              "tp": 223,
+              "fp": 248,
+              "fn": 0,
+              "f1": 0.6426512968299711
+            },
+            "blind": {
+              "tp": 223,
+              "fp": 312,
+              "fn": 0,
+              "f1": 0.5883905013192612
+            }
+          },
+          "decode_wall_s": {
+            "clean": 19.722684963000006,
+            "oracle": 1.5969715410000163,
+            "blind": 1.502264815999979
+          }
+        },
+        {
+          "row": 250,
+          "speaker_id": 137,
+          "gain_db": -9,
+          "true_lag": 2,
+          "assigned_blind_lag": 2,
+          "raw": {
+            "cer_errors": 41,
+            "cer_ref": 44,
+            "mer_errors": 41,
+            "mer_ref": 44
+          },
+          "recurrence": {
+            "cer_errors": 43,
+            "cer_ref": 44,
+            "mer_errors": 43,
+            "mer_ref": 44
+          },
+          "nomusic": {
+            "cer_errors": 42,
+            "cer_ref": 44,
+            "mer_errors": 42,
+            "mer_ref": 44
+          },
+          "clean": {
+            "cer_errors": 23,
+            "cer_ref": 44,
+            "mer_errors": 23,
+            "mer_ref": 44
+          },
+          "oracle": {
+            "cer_errors": 48,
+            "cer_ref": 44,
+            "mer_errors": 48,
+            "mer_ref": 44
+          },
+          "blind": {
+            "cer_errors": 36,
+            "cer_ref": 44,
+            "mer_errors": 36,
+            "mer_ref": 44
+          },
+          "si_sdr": {
+            "raw": -14.815069465184113,
+            "recurrence": -8.658370012395471,
+            "oracle": -0.4798739572053101,
+            "blind": -0.6947918377927426
+          },
+          "activity": {
+            "raw": {
+              "tp": 391,
+              "fp": 382,
+              "fn": 0,
+              "f1": 0.6718213058419243
+            },
+            "oracle": {
+              "tp": 391,
+              "fp": 287,
+              "fn": 0,
+              "f1": 0.7315247895229187
+            },
+            "blind": {
+              "tp": 389,
+              "fp": 270,
+              "fn": 2,
+              "f1": 0.7409523809523809
+            }
+          },
+          "decode_wall_s": {
+            "clean": 1.1935248330000263,
+            "oracle": 2.569253869000022,
+            "blind": 4.820591069000045
+          }
+        },
+        {
+          "row": 180,
+          "speaker_id": 147,
+          "gain_db": -12,
+          "true_lag": 5,
+          "assigned_blind_lag": null,
+          "raw": {
+            "cer_errors": 55,
+            "cer_ref": 58,
+            "mer_errors": 55,
+            "mer_ref": 58
+          },
+          "recurrence": {
+            "cer_errors": 55,
+            "cer_ref": 58,
+            "mer_errors": 55,
+            "mer_ref": 58
+          },
+          "nomusic": {
+            "cer_errors": 56,
+            "cer_ref": 58,
+            "mer_errors": 56,
+            "mer_ref": 58
+          },
+          "clean": {
+            "cer_errors": 13,
+            "cer_ref": 58,
+            "mer_errors": 13,
+            "mer_ref": 58
+          },
+          "oracle": {
+            "cer_errors": 58,
+            "cer_ref": 58,
+            "mer_errors": 58,
+            "mer_ref": 58
+          },
+          "blind": {
+            "cer_errors": 58,
+            "cer_ref": 58,
+            "mer_errors": 58,
+            "mer_ref": 58
+          },
+          "si_sdr": {
+            "raw": -18.376698529762503,
+            "recurrence": -12.00711387254219,
+            "oracle": -1.9093747201010889,
+            "blind": null
+          },
+          "activity": {
+            "raw": {
+              "tp": 405,
+              "fp": 368,
+              "fn": 1,
+              "f1": 0.6870229007633588
+            },
+            "oracle": {
+              "tp": 405,
+              "fp": 218,
+              "fn": 1,
+              "f1": 0.7871720116618076
+            },
+            "blind": {
+              "tp": 0,
+              "fp": 0,
+              "fn": 406,
+              "f1": 0.0
+            }
+          },
+          "decode_wall_s": {
+            "clean": 1.1638626100000238,
+            "oracle": 1.125085974000001,
+            "blind": 0.0
+          }
+        }
+      ],
+      "shared_decode_wall_s": {
+        "raw": 17.29378207299999,
+        "recurrence": 3.6401000110000155,
+        "no_music": 1.804746798999986
+      }
+    }
+  ],
+  "controls": [
+    {
+      "name": "music_only",
+      "period": {
+        "period": 19200,
+        "peak": 0.9967636663500161,
+        "repeat": 0.9917393100766032,
+        "accepted": true,
+        "cycles": 10
+      },
+      "raw_false_tokens": 2,
+      "filtered_false_tokens": 2,
+      "residual_rms_ratio": 0.09999999999999996,
+      "raw_wall": 1.285096569000018,
+      "filtered_wall": 1.8087863119999952
+    }
+  ],
+  "rss_kib": 406812
+}

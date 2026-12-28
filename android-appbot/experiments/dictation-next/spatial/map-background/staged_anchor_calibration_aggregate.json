@@ -1,0 +1,60 @@
+{
+  "known_anchor_trials": 48,
+  "known": {
+    "raw": {
+      "median_delay_mae_samples": 0.7447650652406983,
+      "median_position_error_m": 0.3702630385583897,
+      "accepted": 0,
+      "delay_improved_over_raw": 0,
+      "position_improved_over_raw": 0
+    },
+    "delay": {
+      "median_delay_mae_samples": 0.4539098996744766,
+      "median_position_error_m": 0.344375358103601,
+      "accepted": 32,
+      "delay_improved_over_raw": 24,
+      "position_improved_over_raw": 20
+    },
+    "delay-yaw": {
+      "median_delay_mae_samples": 0.29127778820374484,
+      "median_position_error_m": 0.197532316873922,
+      "accepted": 38,
+      "delay_improved_over_raw": 37,
+      "position_improved_over_raw": 35
+    },
+    "delay-yaw-translation": {
+      "median_delay_mae_samples": 0.052716652575669334,
+      "median_position_error_m": 0.028575441897680028,
+      "accepted": 47,
+      "delay_improved_over_raw": 48,
+      "position_improved_over_raw": 48
+    }
+  },
+  "controls_trials_each": 24,
+  "controls": {
+    "moving": {
+      "guarded_abstentions": 24,
+      "blind_any_stage_accepted": 21,
+      "median_raw_position_m": 0.45153908480421523,
+      "median_guarded_position_m": 0.45153908480421523,
+      "median_blind_position_m": 0.23173641602442646,
+      "blind_worsens_position": 3
+    },
+    "wrong": {
+      "guarded_abstentions": 24,
+      "blind_any_stage_accepted": 24,
+      "median_raw_position_m": 0.45153908480421523,
+      "median_guarded_position_m": 0.45153908480421523,
+      "median_blind_position_m": 0.44037527581861935,
+      "blind_worsens_position": 11
+    },
+    "same": {
+      "guarded_abstentions": 24,
+      "blind_any_stage_accepted": 0,
+      "median_raw_position_m": 1.892635009246428,
+      "median_guarded_position_m": 1.892635009246428,
+      "median_blind_position_m": 1.892635009246428,
+      "blind_worsens_position": 0
+    }
+  }
+}

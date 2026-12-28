@@ -1,0 +1,14 @@
+[
+  {"noise":"1","speech":"whisper95.wav","mode":"highpass","ref_units":34,"edits":22,"ms":17917,"rc":0},
+  {"noise":"1","speech":"whisper95.wav","mode":"raw","ref_units":34,"edits":29,"ms":13071,"rc":0},
+  {"noise":"1","speech":"whisper95.wav","mode":"spatial","ref_units":34,"edits":27,"ms":11461,"rc":0},
+  {"noise":"1","speech":"ko3.wav","mode":"highpass","ref_units":57,"edits":12,"ms":5730,"rc":0},
+  {"noise":"1","speech":"ko3.wav","mode":"raw","ref_units":57,"edits":14,"ms":5157,"rc":0},
+  {"noise":"1","speech":"ko3.wav","mode":"spatial","ref_units":57,"edits":14,"ms":4913,"rc":0},
+  {"noise":"2","speech":"whisper93.wav","mode":"highpass","ref_units":26,"edits":11,"ms":5437,"rc":0},
+  {"noise":"2","speech":"whisper93.wav","mode":"raw","ref_units":26,"edits":10,"ms":4684,"rc":0},
+  {"noise":"2","speech":"whisper93.wav","mode":"spatial","ref_units":26,"edits":9,"ms":6219,"rc":0},
+  {"noise":"2","speech":"ko1.wav","mode":"highpass","ref_units":34,"edits":5,"ms":4829,"rc":0},
+  {"noise":"2","speech":"ko1.wav","mode":"raw","ref_units":34,"edits":5,"ms":4684,"rc":0},
+  {"noise":"2","speech":"ko1.wav","mode":"spatial","ref_units":34,"edits":7,"ms":3584,"rc":0}
+]

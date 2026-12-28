@@ -1,0 +1,103 @@
+name: measure-win32-core-fallback
+
+# One-shot measurement (spokesman seat 1129, 2026-11-29): wkappbot-core-win32-x64's first npm publish got
+# "403 Forbidden - Package name triggered spam detection" (run 46230064209's publish job), so wkappbot-code
+# 1.0.1's win-x64 optional core dependency may not be on the registry when the CLI itself publishes. Question:
+# does `wkappbot-code install` on Windows still get a working core anyway, through the pre-existing SDK-release
+# fallback (sha-verified wkappbot.exe + wkappbot-core.exe.xz, used since wkappbot-code 0.3.13 -- see
+# wkappbot-code-os-qa.yml's "wkappbot-code install" step), when the optional npm core package is simply absent?
+#
+# Installs the packed wkappbot-code 1.0.1 CLI tgz from run 46230064209's own artifact -- CLI ONLY, the packed
+# core tgz is deliberately NOT passed to npm i -g, so there is no local core bytes and no registry package either
+# (simulating the real post-403 state) -- then runs the real `wkappbot-code install` + `wkappbot-code doctor`
+# and reports the doctor/core lines. Read-only measurement; does not touch the publish pipeline.
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/measure-win32-core-fallback.yml
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Fresh HOME and npm prefix (as a new user would install)
+        run: |
+          set -eu
+          H="$RUNNER_TEMP/home"; P="$RUNNER_TEMP/prefix"; mkdir -p "$H" "$P"
+          { echo "HOME=$H"; echo "USERPROFILE=$H"; echo "XDG_CONFIG_HOME=$H/.config"; echo "npm_config_prefix=$P"; } >> "$GITHUB_ENV"
+          echo "$P" >> "$GITHUB_PATH"
+          echo "$H/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Download the packed wkappbot-code 1.0.1 tgz from run 46230064209 (CLI tgz only; core/ subfolder ignored on purpose)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: wkappbot-code-tgz
+          path: ${{ runner.temp }}/tgz
+          run-id: 46230064209
+          github-token: ${{ github.token }}
+
+      - name: npm i -g the CLI tgz alone -- no core tgz, no registry optional dep (simulates win32 core missing)
+        run: |
+          set -eu
+          src="$(ls "$RUNNER_TEMP"/tgz/*.tgz | head -1)"
+          echo "installing CLI only: $(basename "$src")"
+          ls "$RUNNER_TEMP/tgz/core/" 2>/dev/null || true
+          echo "(core/ tgz above is deliberately NOT passed to npm i -g)"
+          npm i -g "$src" 2>&1 | tee "$RUNNER_TEMP/npm-install.log"
+          wkappbot-code --version
+
+      - name: wkappbot-code install (the real installer, with no core bytes available anywhere)
+        run: |
+          set -u
+          wkappbot-code install 2>&1 | tee "$RUNNER_TEMP/install.log"; rc=${PIPESTATUS[0]}
+          echo "install rc=$rc"
+          exit 0   # non-fatal here on purpose: doctor below is the real judge of whether the fallback worked
+
+      - name: wkappbot-code doctor
+        run: |
+          set -u
+          wkappbot-code doctor 2>&1 | tee "$RUNNER_TEMP/doctor.log"
+          echo "doctor rc=$?"
+          exit 0
+
+      - name: Report (core/launcher doctor lines + whether a real core binary exists)
+        if: always()
+        run: |
+          set +e
+          core=""
+          for c in "$HOME/.wkappbot-code/bin/wkappbot" "$HOME/.wkappbot-code/bin/wkappbot-core.exe" "$HOME/.local/bin/wkappbot" "$HOME/.local/share/wkappbot/wkappbot-core.exe"; do
+            [ -n "$c" ] && [ -f "$c" ] && { core="$c"; break; }
+          done
+          {
+            echo "### win32 core-missing fallback measurement"
+            echo '```'
+            echo "install.log tail:"
+            tail -30 "$RUNNER_TEMP/install.log" 2>/dev/null
+            echo "---"
+            echo "doctor.log core/launcher rows:"
+            grep -iE 'core|launcher' "$RUNNER_TEMP/doctor.log" 2>/dev/null
+            echo "---"
+            if [ -n "$core" ]; then
+              echo "core binary found: $core"
+              "$core" --version 2>&1 | tr -d '\r' | grep -m1 -E '^wkappbot v' || echo "(core binary present but --version did not match)"
+              echo "RESULT: fallback WORKED -- a real core binary exists with no registry optional package"
+            else
+              echo "no core binary found anywhere expected"
+              echo "RESULT: fallback did NOT provide a core -- the CLI alone is not enough on Windows"
+            fi
+            echo '```'
+          } | tee "$RUNNER_TEMP/report.txt" >> "$GITHUB_STEP_SUMMARY"

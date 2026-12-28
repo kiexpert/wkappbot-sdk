@@ -1,0 +1,2 @@
+a11y click "phone:com.example.app#저장" --launch
+a11y type "phone:com.example.app#title" "제목"

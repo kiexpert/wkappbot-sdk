@@ -1,0 +1,465 @@
+{
+  "aggregates": {
+    "0": {
+      "CER": 53.38,
+      "WER": 75.96,
+      "bus_target_absent_chars": 0,
+      "char_edits": 166,
+      "elapsed_s": 3.7367,
+      "word_edits": 79
+    },
+    "10": {
+      "CER": 28.94,
+      "WER": 62.5,
+      "bus_target_absent_chars": 0,
+      "char_edits": 90,
+      "elapsed_s": 4.0128,
+      "word_edits": 65
+    },
+    "clean": {
+      "CER": 29.26,
+      "WER": 58.65,
+      "char_edits": 91,
+      "elapsed_s": 4.382,
+      "word_edits": 61
+    }
+  },
+  "bus_sha256": "755b7a65ba5ec5cdcd2ca629a239ff6ea681fcb46c46dc5ef203a6ecbf71a094",
+  "dataset": "Zeroth Korean CC BY4, SLR40",
+  "dataset_revision": "1fe937899f828af822293d05e086200946088bdf",
+  "model": "sherpa-onnx-zipformer-korean-2024-06-24 Apache2",
+  "model_hashes": {
+    "decoder": "2cc8c04ea080a657c18ebc59702e6b049cef08163eba5d68ac5bf707925cb0fb",
+    "encoder": "8b196d723421a0513c98ec25da2c43420c029e817f5e4a90b29ff80291c0af2b",
+    "joiner": "eb654db1ea2cc9d63474855f65958b6059084692a9f2eb4f3812aceb1e416a20",
+    "tokens": "016bdf0965029263b7ad01b742366ee542ef0bef38261510e8176ff6f2e9e668"
+  },
+  "nonspeech_controls": [
+    {
+      "file": "nonspeech/silence-3s.wav",
+      "raw": {
+        "char_edits": 0,
+        "elapsed_s": 0.1808,
+        "output_chars": 0,
+        "output_words": 0,
+        "word_edits": 0
+      }
+    },
+    {
+      "file": "nonspeech/noise-burst.wav",
+      "raw": {
+        "char_edits": 0,
+        "elapsed_s": 0.3043,
+        "output_chars": 0,
+        "output_words": 0,
+        "word_edits": 0
+      }
+    },
+    {
+      "file": "nonspeech/silence-10s.wav",
+      "raw": {
+        "char_edits": 0,
+        "elapsed_s": 0.5238,
+        "output_chars": 0,
+        "output_words": 0,
+        "word_edits": 0
+      }
+    },
+    {
+      "file": "nonspeech/room-noise-60dbfs.wav",
+      "raw": {
+        "char_edits": 0,
+        "elapsed_s": 0.532,
+        "output_chars": 0,
+        "output_words": 0,
+        "word_edits": 0
+      }
+    }
+  ],
+  "parquet_sha256": "2f6382b902622ede1bf35e5a167a9b06b0f1b8c896e1947324b8b5180fca7502",
+  "reference_chars": 311,
+  "reference_words": 104,
+  "rows": [
+    {
+      "0": {
+        "actual_snr_db": 0.0,
+        "bus_target_absent": {
+          "char_edits": 0,
+          "elapsed_s": 0.3884,
+          "output_chars": 0,
+          "output_words": 0,
+          "word_edits": 0
+        },
+        "raw": {
+          "char_edits": 15,
+          "elapsed_s": 0.3265,
+          "output_chars": 39,
+          "output_words": 12,
+          "word_edits": 9
+        }
+      },
+      "10": {
+        "actual_snr_db": 10.0,
+        "bus_target_absent": {
+          "char_edits": 0,
+          "elapsed_s": 0.4173,
+          "output_chars": 0,
+          "output_words": 0,
+          "word_edits": 0
+        },
+        "raw": {
+          "char_edits": 5,
+          "elapsed_s": 0.4742,
+          "output_chars": 38,
+          "output_words": 11,
+          "word_edits": 8
+        }
+      },
+      "clean": {
+        "char_edits": 5,
+        "elapsed_s": 0.3853,
+        "output_chars": 39,
+        "output_words": 12,
+        "word_edits": 6
+      },
+      "duration_s": 8.229,
+      "ordinal": 1,
+      "reference_chars": 39,
+      "reference_words": 12
+    },
+    {
+      "0": {
+        "actual_snr_db": 0.0,
+        "bus_target_absent": {
+          "char_edits": 0,
+          "elapsed_s": 1.1097,
+          "output_chars": 0,
+          "output_words": 0,
+          "word_edits": 0
+        },
+        "raw": {
+          "char_edits": 31,
+          "elapsed_s": 0.541,
+          "output_chars": 29,
+          "output_words": 11,
+          "word_edits": 11
+        }
+      },
+      "10": {
+        "actual_snr_db": 10.0,
+        "bus_target_absent": {
+          "char_edits": 0,
+          "elapsed_s": 0.5186,
+          "output_chars": 0,
+          "output_words": 0,
+          "word_edits": 0
+        },
+        "raw": {
+          "char_edits": 12,
+          "elapsed_s": 0.6044,
+          "output_chars": 39,
+          "output_words": 13,
+          "word_edits": 9
+        }
+      },
+      "clean": {
+        "char_edits": 10,
+        "elapsed_s": 0.7322,
+        "output_chars": 38,
+        "output_words": 11,
+        "word_edits": 6
+      },
+      "duration_s": 11.561,
+      "ordinal": 2,
+      "reference_chars": 41,
+      "reference_words": 10
+    },
+    {
+      "0": {
+        "actual_snr_db": 0.0,
+        "bus_target_absent": {
+          "char_edits": 0,
+          "elapsed_s": 0.2922,
+          "output_chars": 0,
+          "output_words": 0,
+          "word_edits": 0
+        },
+        "raw": {
+          "char_edits": 25,
+          "elapsed_s": 0.4331,
+          "output_chars": 34,
+          "output_words": 12,
+          "word_edits": 10
+        }
+      },
+      "10": {
+        "actual_snr_db": 10.0,
+        "bus_target_absent": {
+          "char_edits": 0,
+          "elapsed_s": 0.4933,
+          "output_chars": 0,
+          "output_words": 0,
+          "word_edits": 0
+        },
+        "raw": {
+          "char_edits": 23,
+          "elapsed_s": 0.7315,
+          "output_chars": 37,
+          "output_words": 12,
+          "word_edits": 12
+        }
+      },
+      "clean": {
+        "char_edits": 25,
+        "elapsed_s": 0.5979,
+        "output_chars": 39,
+        "output_words": 11,
+        "word_edits": 12
+      },
+      "duration_s": 7.378,
+      "ordinal": 3,
+      "reference_chars": 40,
+      "reference_words": 12
+    },
+    {
+      "0": {
+        "actual_snr_db": 0.0,
+        "bus_target_absent": {
+          "char_edits": 0,
+          "elapsed_s": 0.4767,
+          "output_chars": 0,
+          "output_words": 0,
+          "word_edits": 0
+        },
+        "raw": {
+          "char_edits": 48,
+          "elapsed_s": 0.6781,
+          "output_chars": 26,
+          "output_words": 8,
+          "word_edits": 20
+        }
+      },
+      "10": {
+        "actual_snr_db": 10.0,
+        "bus_target_absent": {
+          "char_edits": 0,
+          "elapsed_s": 0.6104,
+          "output_chars": 0,
+          "output_words": 0,
+          "word_edits": 0
+        },
+        "raw": {
+          "char_edits": 17,
+          "elapsed_s": 0.4533,
+          "output_chars": 51,
+          "output_words": 19,
+          "word_edits": 13
+        }
+      },
+      "clean": {
+        "char_edits": 13,
+        "elapsed_s": 0.5676,
+        "output_chars": 50,
+        "output_words": 18,
+        "word_edits": 12
+      },
+      "duration_s": 11.197,
+      "ordinal": 4,
+      "reference_chars": 54,
+      "reference_words": 20
+    },
+    {
+      "0": {
+        "actual_snr_db": 0.0,
+        "bus_target_absent": {
+          "char_edits": 0,
+          "elapsed_s": 0.4705,
+          "output_chars": 0,
+          "output_words": 0,
+          "word_edits": 0
+        },
+        "raw": {
+          "char_edits": 14,
+          "elapsed_s": 0.4966,
+          "output_chars": 31,
+          "output_words": 10,
+          "word_edits": 8
+        }
+      },
+      "10": {
+        "actual_snr_db": 10.0,
+        "bus_target_absent": {
+          "char_edits": 0,
+          "elapsed_s": 0.4475,
+          "output_chars": 0,
+          "output_words": 0,
+          "word_edits": 0
+        },
+        "raw": {
+          "char_edits": 6,
+          "elapsed_s": 0.4187,
+          "output_chars": 39,
+          "output_words": 13,
+          "word_edits": 6
+        }
+      },
+      "clean": {
+        "char_edits": 13,
+        "elapsed_s": 0.4197,
+        "output_chars": 33,
+        "output_words": 12,
+        "word_edits": 8
+      },
+      "duration_s": 8.847,
+      "ordinal": 5,
+      "reference_chars": 39,
+      "reference_words": 14
+    },
+    {
+      "0": {
+        "actual_snr_db": 0.0,
+        "bus_target_absent": {
+          "char_edits": 0,
+          "elapsed_s": 1.211,
+          "output_chars": 0,
+          "output_words": 0,
+          "word_edits": 0
+        },
+        "raw": {
+          "char_edits": 12,
+          "elapsed_s": 0.648,
+          "output_chars": 42,
+          "output_words": 17,
+          "word_edits": 8
+        }
+      },
+      "10": {
+        "actual_snr_db": 10.0,
+        "bus_target_absent": {
+          "char_edits": 0,
+          "elapsed_s": 0.4991,
+          "output_chars": 0,
+          "output_words": 0,
+          "word_edits": 0
+        },
+        "raw": {
+          "char_edits": 9,
+          "elapsed_s": 0.5057,
+          "output_chars": 41,
+          "output_words": 13,
+          "word_edits": 6
+        }
+      },
+      "clean": {
+        "char_edits": 9,
+        "elapsed_s": 0.4822,
+        "output_chars": 41,
+        "output_words": 14,
+        "word_edits": 8
+      },
+      "duration_s": 9.51,
+      "ordinal": 6,
+      "reference_chars": 44,
+      "reference_words": 16
+    },
+    {
+      "0": {
+        "actual_snr_db": 0.0,
+        "bus_target_absent": {
+          "char_edits": 0,
+          "elapsed_s": 0.2862,
+          "output_chars": 0,
+          "output_words": 0,
+          "word_edits": 0
+        },
+        "raw": {
+          "char_edits": 10,
+          "elapsed_s": 0.3363,
+          "output_chars": 31,
+          "output_words": 13,
+          "word_edits": 6
+        }
+      },
+      "10": {
+        "actual_snr_db": 10.0,
+        "bus_target_absent": {
+          "char_edits": 0,
+          "elapsed_s": 0.2697,
+          "output_chars": 0,
+          "output_words": 0,
+          "word_edits": 0
+        },
+        "raw": {
+          "char_edits": 7,
+          "elapsed_s": 0.5289,
+          "output_chars": 28,
+          "output_words": 11,
+          "word_edits": 6
+        }
+      },
+      "clean": {
+        "char_edits": 10,
+        "elapsed_s": 0.8928,
+        "output_chars": 26,
+        "output_words": 11,
+        "word_edits": 5
+      },
+      "duration_s": 6.639,
+      "ordinal": 7,
+      "reference_chars": 31,
+      "reference_words": 12
+    },
+    {
+      "0": {
+        "actual_snr_db": 0.0,
+        "bus_target_absent": {
+          "char_edits": 0,
+          "elapsed_s": 0.4113,
+          "output_chars": 0,
+          "output_words": 0,
+          "word_edits": 0
+        },
+        "raw": {
+          "char_edits": 11,
+          "elapsed_s": 0.2771,
+          "output_chars": 23,
+          "output_words": 9,
+          "word_edits": 7
+        }
+      },
+      "10": {
+        "actual_snr_db": 10.0,
+        "bus_target_absent": {
+          "char_edits": 0,
+          "elapsed_s": 0.3119,
+          "output_chars": 0,
+          "output_words": 0,
+          "word_edits": 0
+        },
+        "raw": {
+          "char_edits": 11,
+          "elapsed_s": 0.2961,
+          "output_chars": 20,
+          "output_words": 7,
+          "word_edits": 5
+        }
+      },
+      "clean": {
+        "char_edits": 6,
+        "elapsed_s": 0.3043,
+        "output_chars": 22,
+        "output_words": 7,
+        "word_edits": 4
+      },
+      "duration_s": 6.582,
+      "ordinal": 8,
+      "reference_chars": 23,
+      "reference_words": 8
+    }
+  ],
+  "runtime": "1.12.40",
+  "scope": "NORMAL Korean read speech only, no genuine Korean whisper, global utterance RMS SNR, offline mixtures no actual Fold5 noise; CER normalized NFC alnum, WER whitespace words after punctuation removal; target absent bus may contain real speech",
+  "selection": "8 distinct anonymous corpus groups, one random fixed utterance each, excludes earlier 120 utterances (seeds731,982,983; new seed20261225), no IDs stored",
+  "source_url": "https://huggingface.co/datasets/kresnik/zeroth_korean",
+  "utterances": 8
+}

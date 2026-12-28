@@ -1,0 +1,446 @@
+{
+  "geometry": {
+    "baseline_m": 0.15,
+    "sample_rate": 16000,
+    "speed_sound": 343.0,
+    "dt": 0.1,
+    "checks": 10000,
+    "max_ratio": 0.9256341964518654
+  },
+  "results": {
+    "near": {
+      "strongest": {
+        "present": 2858,
+        "correct": 1760,
+        "wrong": 1098,
+        "miss": 0,
+        "occluded": 112,
+        "occluded_accept": 112,
+        "reject": 0,
+        "err_sum": 260.0771
+      },
+      "nearest": {
+        "present": 2858,
+        "correct": 536,
+        "wrong": 2322,
+        "miss": 0,
+        "occluded": 112,
+        "occluded_accept": 110,
+        "reject": 2,
+        "err_sum": 72.8712
+      },
+      "speed": {
+        "present": 2858,
+        "correct": 646,
+        "wrong": 1777,
+        "miss": 435,
+        "occluded": 112,
+        "occluded_accept": 100,
+        "reject": 12,
+        "err_sum": 91.6818
+      },
+      "acoustic": {
+        "present": 2858,
+        "correct": 1127,
+        "wrong": 803,
+        "miss": 928,
+        "occluded": 112,
+        "occluded_accept": 82,
+        "reject": 30,
+        "err_sum": 167.7031
+      },
+      "speed_acoustic": {
+        "present": 2858,
+        "correct": 1038,
+        "wrong": 1363,
+        "miss": 457,
+        "occluded": 112,
+        "occluded_accept": 70,
+        "reject": 42,
+        "err_sum": 152.9696
+      },
+      "acoustic_veto": {
+        "present": 2858,
+        "correct": 827,
+        "wrong": 317,
+        "miss": 1714,
+        "occluded": 112,
+        "occluded_accept": 39,
+        "reject": 73,
+        "err_sum": 123.161
+      }
+    },
+    "far": {
+      "strongest": {
+        "present": 2858,
+        "correct": 1760,
+        "wrong": 1098,
+        "miss": 0,
+        "occluded": 112,
+        "occluded_accept": 112,
+        "reject": 0,
+        "err_sum": 257.2557
+      },
+      "nearest": {
+        "present": 2858,
+        "correct": 843,
+        "wrong": 2015,
+        "miss": 0,
+        "occluded": 112,
+        "occluded_accept": 111,
+        "reject": 1,
+        "err_sum": 116.8846
+      },
+      "speed": {
+        "present": 2858,
+        "correct": 855,
+        "wrong": 1519,
+        "miss": 484,
+        "occluded": 112,
+        "occluded_accept": 99,
+        "reject": 13,
+        "err_sum": 125.439
+      },
+      "acoustic": {
+        "present": 2858,
+        "correct": 1127,
+        "wrong": 803,
+        "miss": 928,
+        "occluded": 112,
+        "occluded_accept": 82,
+        "reject": 30,
+        "err_sum": 167.7351
+      },
+      "speed_acoustic": {
+        "present": 2858,
+        "correct": 1285,
+        "wrong": 1046,
+        "miss": 527,
+        "occluded": 112,
+        "occluded_accept": 78,
+        "reject": 34,
+        "err_sum": 188.6095
+      },
+      "acoustic_veto": {
+        "present": 2858,
+        "correct": 847,
+        "wrong": 396,
+        "miss": 1615,
+        "occluded": 112,
+        "occluded_accept": 41,
+        "reject": 71,
+        "err_sum": 127.1183
+      }
+    },
+    "cross": {
+      "strongest": {
+        "present": 2858,
+        "correct": 1760,
+        "wrong": 1098,
+        "miss": 0,
+        "occluded": 112,
+        "occluded_accept": 112,
+        "reject": 0,
+        "err_sum": 257.5441
+      },
+      "nearest": {
+        "present": 2858,
+        "correct": 892,
+        "wrong": 1966,
+        "miss": 0,
+        "occluded": 112,
+        "occluded_accept": 111,
+        "reject": 1,
+        "err_sum": 124.9934
+      },
+      "speed": {
+        "present": 2858,
+        "correct": 915,
+        "wrong": 1477,
+        "miss": 466,
+        "occluded": 112,
+        "occluded_accept": 104,
+        "reject": 8,
+        "err_sum": 132.602
+      },
+      "acoustic": {
+        "present": 2858,
+        "correct": 1127,
+        "wrong": 803,
+        "miss": 928,
+        "occluded": 112,
+        "occluded_accept": 82,
+        "reject": 30,
+        "err_sum": 167.6686
+      },
+      "speed_acoustic": {
+        "present": 2858,
+        "correct": 1383,
+        "wrong": 991,
+        "miss": 484,
+        "occluded": 112,
+        "occluded_accept": 70,
+        "reject": 42,
+        "err_sum": 199.3731
+      },
+      "acoustic_veto": {
+        "present": 2858,
+        "correct": 841,
+        "wrong": 400,
+        "miss": 1617,
+        "occluded": 112,
+        "occluded_accept": 40,
+        "reject": 72,
+        "err_sum": 124.1049
+      }
+    },
+    "fast": {
+      "strongest": {
+        "present": 2858,
+        "correct": 1760,
+        "wrong": 1098,
+        "miss": 0,
+        "occluded": 112,
+        "occluded_accept": 112,
+        "reject": 0,
+        "err_sum": 259.9984
+      },
+      "nearest": {
+        "present": 2858,
+        "correct": 677,
+        "wrong": 2181,
+        "miss": 0,
+        "occluded": 112,
+        "occluded_accept": 110,
+        "reject": 2,
+        "err_sum": 99.4208
+      },
+      "speed": {
+        "present": 2858,
+        "correct": 451,
+        "wrong": 2140,
+        "miss": 267,
+        "occluded": 112,
+        "occluded_accept": 107,
+        "reject": 5,
+        "err_sum": 68.9169
+      },
+      "acoustic": {
+        "present": 2858,
+        "correct": 1127,
+        "wrong": 803,
+        "miss": 928,
+        "occluded": 112,
+        "occluded_accept": 82,
+        "reject": 30,
+        "err_sum": 169.398
+      },
+      "speed_acoustic": {
+        "present": 2858,
+        "correct": 1148,
+        "wrong": 1251,
+        "miss": 459,
+        "occluded": 112,
+        "occluded_accept": 71,
+        "reject": 41,
+        "err_sum": 174.5634
+      },
+      "acoustic_veto": {
+        "present": 2858,
+        "correct": 724,
+        "wrong": 329,
+        "miss": 1805,
+        "occluded": 112,
+        "occluded_accept": 35,
+        "reject": 77,
+        "err_sum": 109.7006
+      }
+    },
+    "rotation": {
+      "strongest": {
+        "present": 2858,
+        "correct": 1760,
+        "wrong": 1098,
+        "miss": 0,
+        "occluded": 112,
+        "occluded_accept": 112,
+        "reject": 0,
+        "err_sum": 263.6066
+      },
+      "nearest": {
+        "present": 2858,
+        "correct": 704,
+        "wrong": 2138,
+        "miss": 16,
+        "occluded": 112,
+        "occluded_accept": 105,
+        "reject": 7,
+        "err_sum": 101.2951
+      },
+      "speed": {
+        "present": 2858,
+        "correct": 988,
+        "wrong": 1441,
+        "miss": 429,
+        "occluded": 112,
+        "occluded_accept": 104,
+        "reject": 8,
+        "err_sum": 141.7191
+      },
+      "acoustic": {
+        "present": 2858,
+        "correct": 1127,
+        "wrong": 803,
+        "miss": 928,
+        "occluded": 112,
+        "occluded_accept": 82,
+        "reject": 30,
+        "err_sum": 170.4335
+      },
+      "speed_acoustic": {
+        "present": 2858,
+        "correct": 1578,
+        "wrong": 792,
+        "miss": 488,
+        "occluded": 112,
+        "occluded_accept": 61,
+        "reject": 51,
+        "err_sum": 242.5966
+      },
+      "acoustic_veto": {
+        "present": 2858,
+        "correct": 801,
+        "wrong": 381,
+        "miss": 1676,
+        "occluded": 112,
+        "occluded_accept": 34,
+        "reject": 78,
+        "err_sum": 118.8844
+      }
+    },
+    "occlusion": {
+      "strongest": {
+        "present": 2240,
+        "correct": 1378,
+        "wrong": 862,
+        "miss": 0,
+        "occluded": 730,
+        "occluded_accept": 730,
+        "reject": 0,
+        "err_sum": 201.2234
+      },
+      "nearest": {
+        "present": 2240,
+        "correct": 576,
+        "wrong": 1643,
+        "miss": 21,
+        "occluded": 730,
+        "occluded_accept": 722,
+        "reject": 8,
+        "err_sum": 79.2621
+      },
+      "speed": {
+        "present": 2240,
+        "correct": 485,
+        "wrong": 1407,
+        "miss": 348,
+        "occluded": 730,
+        "occluded_accept": 654,
+        "reject": 76,
+        "err_sum": 66.4709
+      },
+      "acoustic": {
+        "present": 2240,
+        "correct": 869,
+        "wrong": 666,
+        "miss": 705,
+        "occluded": 730,
+        "occluded_accept": 550,
+        "reject": 180,
+        "err_sum": 128.1066
+      },
+      "speed_acoustic": {
+        "present": 2240,
+        "correct": 739,
+        "wrong": 1083,
+        "miss": 418,
+        "occluded": 730,
+        "occluded_accept": 559,
+        "reject": 171,
+        "err_sum": 109.0998
+      },
+      "acoustic_veto": {
+        "present": 2240,
+        "correct": 573,
+        "wrong": 419,
+        "miss": 1248,
+        "occluded": 730,
+        "occluded_accept": 388,
+        "reject": 342,
+        "err_sum": 83.9474
+      }
+    },
+    "echo": {
+      "strongest": {
+        "present": 2858,
+        "correct": 1388,
+        "wrong": 1470,
+        "miss": 0,
+        "occluded": 112,
+        "occluded_accept": 112,
+        "reject": 0,
+        "err_sum": 205.3553
+      },
+      "nearest": {
+        "present": 2858,
+        "correct": 962,
+        "wrong": 1894,
+        "miss": 2,
+        "occluded": 112,
+        "occluded_accept": 112,
+        "reject": 0,
+        "err_sum": 135.0194
+      },
+      "speed": {
+        "present": 2858,
+        "correct": 778,
+        "wrong": 1508,
+        "miss": 572,
+        "occluded": 112,
+        "occluded_accept": 103,
+        "reject": 9,
+        "err_sum": 112.7869
+      },
+      "acoustic": {
+        "present": 2858,
+        "correct": 1034,
+        "wrong": 892,
+        "miss": 932,
+        "occluded": 112,
+        "occluded_accept": 83,
+        "reject": 29,
+        "err_sum": 155.4491
+      },
+      "speed_acoustic": {
+        "present": 2858,
+        "correct": 1266,
+        "wrong": 1044,
+        "miss": 548,
+        "occluded": 112,
+        "occluded_accept": 77,
+        "reject": 35,
+        "err_sum": 185.4083
+      },
+      "acoustic_veto": {
+        "present": 2858,
+        "correct": 837,
+        "wrong": 509,
+        "miss": 1512,
+        "occluded": 112,
+        "occluded_accept": 55,
+        "reject": 57,
+        "err_sum": 125.4397
+      }
+    }
+  }
+}

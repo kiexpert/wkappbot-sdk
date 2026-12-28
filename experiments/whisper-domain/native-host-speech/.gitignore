@@ -1,0 +1,8 @@
+*
+!.gitignore
+!README.md
+!HostSpeechBenchmark.kt
+!build_host.sh
+!run_speech_benchmark.py
+!metrics.json
+!test_metrics.py

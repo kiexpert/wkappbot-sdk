@@ -1,0 +1,54 @@
+name: Android local runner prototype
+on:
+  workflow_call:
+  pull_request:
+    paths: ["android-local-runner/**", ".github/workflows/android-local-runner.yml"]
+permissions:
+  contents: read
+jobs:
+  local-runner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the core version is a commit count
+      - name: Stamp the core version (1.0.N from the git history)
+        run: bash .github/workflows/scripts/android-core-version.sh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build separate runner and reject requested permissions
+        run: |
+          gradle -p android-local-runner :assembleDebug
+          apk=android-local-runner/build/outputs/apk/debug/wkappbot-local-runner-debug.apk
+          tool="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
+          "$tool" dump permissions "$apk" > /tmp/local-runner-permissions
+          if grep -q '^uses-permission' /tmp/local-runner-permissions; then
+            cat /tmp/local-runner-permissions
+            exit 1
+          fi
+      - name: Build the debug AppBot and the guarded core instrumentation
+        env:
+          WK_ANDROID_CORE_GUARD_PROOF: "1"
+        run: gradle -p android-appbot :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run on-device sh and verify first-use plus reuse
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          disable-animations: true
+          script: >-
+            bash android-local-runner/emulator-qa.sh &&
+            bash android-local-runner/core-proof-qa.sh &&
+            bash .github/workflows/scripts/android-appbot-signed-core-check.sh
+            android-appbot/app/build/outputs/apk/debug kr.kivilab.appbot.debug

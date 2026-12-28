@@ -1,0 +1,11 @@
+[
+  {"id":"ko1.wav","condition":null,"sha":"888acbfe76895ac93f6e5cdde286ccbc61ffbb0a15bd728b2082c4a6fb268980","dataset":"Bingsu/zeroth-korean"},
+  {"id":"ko3.wav","condition":null,"sha":"16c82976675b35d2bf9bab9484a325bfd9ad14bf667c5c451b6d72872f456b57","dataset":"Bingsu/zeroth-korean"},
+  {"id":"whisper93.wav","condition":"whispered","sha":"9b39abc5ad31a6c66ccaa53d8f6e9e43872309f948ddc8619b340826061c7bcc","dataset":"hey-lemon/streaming-dictation-asr"},
+  {"id":"whisper95.wav","condition":"whispered","sha":"a693eb259a67122c9f9bceeffd818db61cddf4b69eee46079df10d8070040275","dataset":"hey-lemon/streaming-dictation-asr"},
+  {"id":"road2.ogg","sha":"cb69ac0ff3c0af87bd137db8028c93cb8e7454f43d1146cc240a041065c158d7"},
+  {"id":"wet.flac","sha":"ef0511593b1bb0ba47d5c5dafd83eb07ba854b5a65fd5d41b8c76a1b3ff2c22a"},
+  {"id":"road3.mp3","sha":"cf1a50911e43243b1d264085088577bfba6578279082d0e5d7d6f954c9ca7339"},
+  {"id":"road4.mp3","sha":"0a78093e32f10289cd51876359bb2ff42333d0132a727dd6326d30654cd62723"},
+  {"id":"road5.mp3","sha":"5d68c4104bb971b54073c5cb861a16c53570f36ac9e12e1971cda1fb8fbbe0f7"}
+]

@@ -1,0 +1,377 @@
+{
+  "status": "complete",
+  "model_revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+  "model_hashes": {
+    "config.json": "56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a",
+    "model.bin": "d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9",
+    "tokenizer.json": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab",
+    "vocabulary.txt": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+  },
+  "manifest_sha256": "36c59c01bde58455c8575f1cf901cf3ab7a32cb482c3dcc2f0f50745ae50734e",
+  "runtime": {
+    "faster-whisper": "1.2.1",
+    "ctranslate2": "4.9.5",
+    "av": "19.1.0",
+    "numpy": "2.5.5"
+  },
+  "device": "CPU int8, threads4, English forced, no VAD, no prior-text conditioning",
+  "setup_s": 0.7503,
+  "ffmpeg": "ffmpeg version 7.1.6-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers",
+  "reference": "official VTT auto-like unverified captions, NOT human transcription",
+  "rows": [
+    {
+      "source": "wasm",
+      "duration_s": 63.52,
+      "reference_words": 154,
+      "cues": 9,
+      "conditions": [
+        {
+          "edits": 14,
+          "matching_reference_words": 140,
+          "substitutions": 11,
+          "deletions": 3,
+          "insertions": 0,
+          "rate": 1,
+          "beam": 1,
+          "derived_wav_sha256": "bc6f70e63eb7009ab9caab0b3d440634fb84786ca1588ce574788b3e8eeebb81",
+          "input_duration_s": 63.52,
+          "hyp_words": 151,
+          "empty": false,
+          "caption_edit_ratio": 0.09090909090909091,
+          "caption_exact_coverage": 0.9090909090909091,
+          "anchor_presence": {
+            "webassembly": true,
+            "kubernetes": true,
+            "docker": true,
+            "cncf": false,
+            "rust": true
+          },
+          "decode_s": 3.5024,
+          "rtf": 0.05513793561083166,
+          "total_rtf": 0.055156247496850504
+        },
+        {
+          "edits": 14,
+          "matching_reference_words": 141,
+          "substitutions": 10,
+          "deletions": 3,
+          "insertions": 1,
+          "rate": 1,
+          "beam": 5,
+          "derived_wav_sha256": "bc6f70e63eb7009ab9caab0b3d440634fb84786ca1588ce574788b3e8eeebb81",
+          "input_duration_s": 63.52,
+          "hyp_words": 152,
+          "empty": false,
+          "caption_edit_ratio": 0.09090909090909091,
+          "caption_exact_coverage": 0.9155844155844156,
+          "anchor_presence": {
+            "webassembly": true,
+            "kubernetes": true,
+            "docker": true,
+            "cncf": false,
+            "rust": true
+          },
+          "decode_s": 4.5274,
+          "rtf": 0.0712751727015101,
+          "total_rtf": 0.07129348458752893
+        },
+        {
+          "edits": 16,
+          "matching_reference_words": 139,
+          "substitutions": 12,
+          "deletions": 3,
+          "insertions": 1,
+          "rate": 1.5,
+          "beam": 1,
+          "derived_wav_sha256": "985cbe42328f5d9d8072ff7a0a4dda3d61ba032cca9942ca2c50bf87fc05d037",
+          "input_duration_s": 42.3660625,
+          "hyp_words": 152,
+          "empty": false,
+          "caption_edit_ratio": 0.1038961038961039,
+          "caption_exact_coverage": 0.9025974025974026,
+          "anchor_presence": {
+            "webassembly": true,
+            "kubernetes": true,
+            "docker": true,
+            "cncf": true,
+            "rust": false
+          },
+          "decode_s": 2.5817,
+          "rtf": 0.06093686780544529,
+          "total_rtf": 0.06436158038051702
+        },
+        {
+          "edits": 15,
+          "matching_reference_words": 140,
+          "substitutions": 11,
+          "deletions": 3,
+          "insertions": 1,
+          "rate": 1.5,
+          "beam": 5,
+          "derived_wav_sha256": "985cbe42328f5d9d8072ff7a0a4dda3d61ba032cca9942ca2c50bf87fc05d037",
+          "input_duration_s": 42.3660625,
+          "hyp_words": 152,
+          "empty": false,
+          "caption_edit_ratio": 0.09740259740259741,
+          "caption_exact_coverage": 0.9090909090909091,
+          "anchor_presence": {
+            "webassembly": true,
+            "kubernetes": true,
+            "docker": true,
+            "cncf": true,
+            "rust": true
+          },
+          "decode_s": 4.2598,
+          "rtf": 0.10054803641475223,
+          "total_rtf": 0.10397274898982395
+        }
+      ]
+    },
+    {
+      "source": "git",
+      "duration_s": 46.0,
+      "reference_words": 122,
+      "cues": 12,
+      "conditions": [
+        {
+          "edits": 15,
+          "matching_reference_words": 108,
+          "substitutions": 9,
+          "deletions": 5,
+          "insertions": 1,
+          "rate": 1,
+          "beam": 1,
+          "derived_wav_sha256": "8e238ee675cc10385bf9a0cfcdd197fe1b6e6b768e83293507cdcccb8b22fcdf",
+          "input_duration_s": 46.0,
+          "hyp_words": 118,
+          "empty": false,
+          "caption_edit_ratio": 0.12295081967213115,
+          "caption_exact_coverage": 0.8852459016393442,
+          "anchor_presence": {
+            "rust": true,
+            "git": true,
+            "version control": true,
+            "git butler": true
+          },
+          "decode_s": 3.7737,
+          "rtf": 0.082037033021735,
+          "total_rtf": 0.08205641232608167
+        },
+        {
+          "edits": 11,
+          "matching_reference_words": 112,
+          "substitutions": 8,
+          "deletions": 2,
+          "insertions": 1,
+          "rate": 1,
+          "beam": 5,
+          "derived_wav_sha256": "8e238ee675cc10385bf9a0cfcdd197fe1b6e6b768e83293507cdcccb8b22fcdf",
+          "input_duration_s": 46.0,
+          "hyp_words": 121,
+          "empty": false,
+          "caption_edit_ratio": 0.09016393442622951,
+          "caption_exact_coverage": 0.9180327868852459,
+          "anchor_presence": {
+            "rust": true,
+            "git": true,
+            "version control": true,
+            "git butler": true
+          },
+          "decode_s": 10.9899,
+          "rtf": 0.23891186408694842,
+          "total_rtf": 0.2389312433912951
+        },
+        {
+          "edits": 19,
+          "matching_reference_words": 106,
+          "substitutions": 9,
+          "deletions": 7,
+          "insertions": 3,
+          "rate": 1.5,
+          "beam": 1,
+          "derived_wav_sha256": "a74c7ce2ab3d57b053a088544c83d42c5119d6b9a934891e863a3467131c20a9",
+          "input_duration_s": 30.6841875,
+          "hyp_words": 118,
+          "empty": false,
+          "caption_edit_ratio": 0.1557377049180328,
+          "caption_exact_coverage": 0.8688524590163934,
+          "anchor_presence": {
+            "rust": true,
+            "git": true,
+            "version control": true,
+            "git butler": false
+          },
+          "decode_s": 8.9799,
+          "rtf": 0.29265614310302707,
+          "total_rtf": 0.30647673101984035
+        },
+        {
+          "edits": 14,
+          "matching_reference_words": 108,
+          "substitutions": 7,
+          "deletions": 7,
+          "insertions": 0,
+          "rate": 1.5,
+          "beam": 5,
+          "derived_wav_sha256": "a74c7ce2ab3d57b053a088544c83d42c5119d6b9a934891e863a3467131c20a9",
+          "input_duration_s": 30.6841875,
+          "hyp_words": 115,
+          "empty": false,
+          "caption_edit_ratio": 0.11475409836065574,
+          "caption_exact_coverage": 0.8852459016393442,
+          "anchor_presence": {
+            "rust": true,
+            "git": true,
+            "version control": true,
+            "git butler": false
+          },
+          "decode_s": 3.9682,
+          "rtf": 0.12932242888947737,
+          "total_rtf": 0.14314301680629066
+        }
+      ]
+    },
+    {
+      "source": "core",
+      "duration_s": 45.0,
+      "reference_words": 140,
+      "cues": 11,
+      "conditions": [
+        {
+          "edits": 22,
+          "matching_reference_words": 124,
+          "substitutions": 14,
+          "deletions": 2,
+          "insertions": 6,
+          "rate": 1,
+          "beam": 1,
+          "derived_wav_sha256": "957050e6216fb5df757282eb26ae94533e573f660beadfa6f359d798b87f70f7",
+          "input_duration_s": 45.0,
+          "hyp_words": 144,
+          "empty": false,
+          "caption_edit_ratio": 0.15714285714285714,
+          "caption_exact_coverage": 0.8857142857142857,
+          "anchor_presence": {
+            "firefox": false,
+            "assembly": true
+          },
+          "decode_s": 3.6683,
+          "rtf": 0.08151812411111273,
+          "total_rtf": 0.08153636057777476
+        },
+        {
+          "edits": 20,
+          "matching_reference_words": 125,
+          "substitutions": 14,
+          "deletions": 1,
+          "insertions": 5,
+          "rate": 1,
+          "beam": 5,
+          "derived_wav_sha256": "957050e6216fb5df757282eb26ae94533e573f660beadfa6f359d798b87f70f7",
+          "input_duration_s": 45.0,
+          "hyp_words": 144,
+          "empty": false,
+          "caption_edit_ratio": 0.14285714285714285,
+          "caption_exact_coverage": 0.8928571428571429,
+          "anchor_presence": {
+            "firefox": false,
+            "assembly": true
+          },
+          "decode_s": 5.3162,
+          "rtf": 0.11813797337777537,
+          "total_rtf": 0.1181562098444374
+        },
+        {
+          "edits": 22,
+          "matching_reference_words": 125,
+          "substitutions": 14,
+          "deletions": 1,
+          "insertions": 7,
+          "rate": 1.5,
+          "beam": 1,
+          "derived_wav_sha256": "dac867778a9e67493b92ca583105497c387a4a2943a1e61174eaf80d9c637d8e",
+          "input_duration_s": 29.9931875,
+          "hyp_words": 146,
+          "empty": false,
+          "caption_edit_ratio": 0.15714285714285714,
+          "caption_exact_coverage": 0.8928571428571429,
+          "anchor_presence": {
+            "firefox": true,
+            "assembly": true
+          },
+          "decode_s": 2.6767,
+          "rtf": 0.08924372632952361,
+          "total_rtf": 0.09576753734495334
+        },
+        {
+          "edits": 19,
+          "matching_reference_words": 128,
+          "substitutions": 11,
+          "deletions": 1,
+          "insertions": 7,
+          "rate": 1.5,
+          "beam": 5,
+          "derived_wav_sha256": "dac867778a9e67493b92ca583105497c387a4a2943a1e61174eaf80d9c637d8e",
+          "input_duration_s": 29.9931875,
+          "hyp_words": 146,
+          "empty": false,
+          "caption_edit_ratio": 0.1357142857142857,
+          "caption_exact_coverage": 0.9142857142857143,
+          "anchor_presence": {
+            "firefox": true,
+            "assembly": true
+          },
+          "decode_s": 3.4655,
+          "rtf": 0.11554143943519693,
+          "total_rtf": 0.12206525045062666
+        }
+      ]
+    }
+  ],
+  "aggregate": {
+    "1_beam1": {
+      "n": 3,
+      "caption_words": 416,
+      "caption_edits": 51,
+      "caption_matching": 372,
+      "anchor_hits": 9,
+      "anchor_types": 11,
+      "empty": 0,
+      "median_decode_s": 3.6683,
+      "median_rtf": 0.08151812411111273
+    },
+    "1_beam5": {
+      "n": 3,
+      "caption_words": 416,
+      "caption_edits": 45,
+      "caption_matching": 378,
+      "anchor_hits": 9,
+      "anchor_types": 11,
+      "empty": 0,
+      "median_decode_s": 5.3162,
+      "median_rtf": 0.11813797337777537
+    },
+    "1.5_beam1": {
+      "n": 3,
+      "caption_words": 416,
+      "caption_edits": 57,
+      "caption_matching": 370,
+      "anchor_hits": 9,
+      "anchor_types": 11,
+      "empty": 0,
+      "median_decode_s": 2.6767,
+      "median_rtf": 0.08924372632952361
+    },
+    "1.5_beam5": {
+      "n": 3,
+      "caption_words": 416,
+      "caption_edits": 48,
+      "caption_matching": 376,
+      "anchor_hits": 10,
+      "anchor_types": 11,
+      "empty": 0,
+      "median_decode_s": 3.9682,
+      "median_rtf": 0.11554143943519693
+    }
+  }
+}

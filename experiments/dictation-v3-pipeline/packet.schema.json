@@ -1,0 +1,374 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "segment_id",
+    "time",
+    "mode_hint",
+    "language_hint",
+    "noise",
+    "overlap",
+    "group",
+    "spatial",
+    "raw_shorthand",
+    "raw_token_version",
+    "compact_token",
+    "compact_token_version",
+    "reference_db_sha256",
+    "route",
+    "evidence",
+    "candidate_search",
+    "asr_review",
+    "accepted_text",
+    "state",
+    "automatic_commit",
+    "display",
+    "processing_us"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "3.0.0-research"
+    },
+    "segment_id": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "time": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "start_ms",
+        "end_ms",
+        "basis",
+        "capture_timestamp_verified"
+      ],
+      "properties": {
+        "start_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "end_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "basis": {
+          "const": "caller_relative_offset"
+        },
+        "capture_timestamp_verified": {
+          "const": false
+        }
+      }
+    },
+    "mode_hint": {
+      "enum": [
+        "ordinary",
+        "whisper",
+        "unresolved"
+      ]
+    },
+    "language_hint": {
+      "enum": [
+        "ko",
+        "en",
+        "unresolved"
+      ]
+    },
+    "noise": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "measured_snr_db",
+        "source_separation"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "clean_hint",
+            "ambient_hint",
+            "noise_only_hint",
+            "unresolved"
+          ]
+        },
+        "measured_snr_db": {
+          "const": null
+        },
+        "source_separation": {
+          "const": "not_measured"
+        }
+      }
+    },
+    "overlap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "measured"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "hinted_overlap",
+            "unresolved"
+          ]
+        },
+        "measured": {
+          "const": false
+        }
+      }
+    },
+    "group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "label",
+        "basis",
+        "identity",
+        "confidence_verified"
+      ],
+      "properties": {
+        "label": {
+          "type": "string",
+          "pattern": "^(unresolved|화자 ([1-9]|1[0-6]))$"
+        },
+        "basis": {
+          "enum": [
+            "caller_group_hint_unverified",
+            "unresolved"
+          ]
+        },
+        "identity": {
+          "const": null
+        },
+        "confidence_verified": {
+          "const": false
+        }
+      }
+    },
+    "spatial": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "not_measured",
+            "unresolved"
+          ]
+        }
+      }
+    },
+    "raw_shorthand": {
+      "type": "string",
+      "pattern": "^=[A-Za-z0-9_-]+$"
+    },
+    "raw_token_version": {
+      "const": "legacy-1"
+    },
+    "compact_token": {
+      "oneOf": [
+        {
+          "const": null
+        },
+        {
+          "type": "string",
+          "pattern": "^=2\\.[A-Za-z0-9_-]{43}$"
+        }
+      ]
+    },
+    "compact_token_version": {
+      "const": "2"
+    },
+    "reference_db_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "input",
+        "device_route"
+      ],
+      "properties": {
+        "input": {
+          "const": "offline_fixture_pcm16_mono_16k"
+        },
+        "device_route": {
+          "const": "not_measured"
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "input_kind",
+        "candidate_reference",
+        "human_accuracy",
+        "calibrated_confidence",
+        "reference_profile_sha256"
+      ],
+      "properties": {
+        "input_kind": {
+          "enum": [
+            "public_human_licensed",
+            "synthetic_tts_fixture",
+            "existing_pcm_mixture_fixture",
+            "public_environment_fixture",
+            "unverified_input",
+            "illustrative_schema_fixture"
+          ]
+        },
+        "candidate_reference": {
+          "enum": [
+            "SAME_SOURCE_SYNTHETIC_TEMPO",
+            "SYNTHETIC_WHISPER_VARIANT"
+          ]
+        },
+        "human_accuracy": {
+          "const": "unverified"
+        },
+        "calibrated_confidence": {
+          "const": null
+        },
+        "reference_profile_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "candidate_search": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "reason",
+        "candidates",
+        "score_kind",
+        "confidence"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "NOT_RUN",
+            "REVIEW_ONLY"
+          ]
+        },
+        "reason": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "strategy": {
+          "enum": [
+            "DOMAIN_BLIND_NOISE_MATCHED_REVIEW",
+            "CLEAN_REFERENCE_REVIEW",
+            "SYNTHETIC_WHISPER_NOISE_MATCHED_REVIEW",
+            "SYNTHETIC_WHISPER_REFERENCE_REVIEW"
+          ]
+        },
+        "shortlist_examined": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "score_kind": {
+          "const": "uncalibrated_distance"
+        },
+        "confidence": {
+          "const": null
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "text",
+              "distance",
+              "rank_min",
+              "rank_max"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1
+              },
+              "distance": {
+                "type": "number",
+                "minimum": 0
+              },
+              "rank_min": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "rank_max": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "asr_review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "model",
+        "text",
+        "accepted"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "NOT_RUN",
+            "LANGUAGE_UNVERIFIED",
+            "REVIEW_ONLY",
+            "EMPTY",
+            "UNAVAILABLE",
+            "NOISE_HINT_REVIEW_REQUIRED"
+          ]
+        },
+        "model": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "text": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "accepted": {
+          "const": false
+        }
+      }
+    },
+    "accepted_text": {
+      "const": null
+    },
+    "state": {
+      "const": "REVIEW_ONLY"
+    },
+    "automatic_commit": {
+      "const": false
+    },
+    "display": {
+      "type": "string"
+    },
+    "processing_us": {
+      "type": "number",
+      "minimum": 0
+    }
+  }
+}

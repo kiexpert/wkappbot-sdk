@@ -1,0 +1,6 @@
+.gradle/
+build/
+native-source/
+__pycache__/
+pronunciation-rank15-native.sqlite
+pronunciation-rank15-native-report.json

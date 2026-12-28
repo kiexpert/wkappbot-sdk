@@ -1,0 +1,29 @@
+# Post-merge source validation only. Never signs, installs, starts a microphone or publishes.
+name: Signed Guide QA source check (main)
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android-appbot/scripts/dictation-real-guide-e2e/**'
+      - '.github/workflows/android-real-guide-mic-e2e.yml'
+      - '.github/workflows/android-real-guide-source-check.yml'
+permissions:
+  contents: read
+concurrency:
+  group: real-guide-source-check-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  source-check:
+    if: github.repository == 'kiexpert/wkappbot-sdk'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m unittest discover -s android-appbot/scripts/dictation-real-guide-e2e -p "test_*.py"
+          bash -n android-appbot/scripts/dictation-real-guide-e2e/run_e2e.sh

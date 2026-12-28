@@ -1,0 +1,214 @@
+{
+  "aggregates": {
+    "0": {
+      "bus_target_absent_words": 80,
+      "edits": 60,
+      "elapsed_s": 9.067,
+      "wer": 42.25
+    },
+    "10": {
+      "bus_target_absent_words": 72,
+      "edits": 34,
+      "elapsed_s": 10.141,
+      "wer": 23.94
+    },
+    "clean": {
+      "edits": 29,
+      "elapsed_s": 8.531,
+      "wer": 20.42
+    }
+  },
+  "device": "CPU int8,2 threads",
+  "language": "English",
+  "model": "Systran/faster-whisper-base.en",
+  "model_file_hashes": {
+    "config.json": "f3bc3821e9fc76a27bae538e11ae5b677dcdd352b4600429ce7951d398569aeb",
+    "model.bin": "2a166925539a16005f14ff328359f9b9adb9dc4fb631bb3b227526862e93e2ef",
+    "tokenizer.json": "929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df",
+    "vocabulary.txt": "ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf"
+  },
+  "nonspeech_controls": [
+    {
+      "file": "nonspeech/silence-3s.wav",
+      "raw": {
+        "edits": 1,
+        "elapsed_s": 0.971,
+        "recognized_words": 1
+      }
+    },
+    {
+      "file": "nonspeech/noise-burst.wav",
+      "raw": {
+        "edits": 1,
+        "elapsed_s": 1.495,
+        "recognized_words": 1
+      }
+    },
+    {
+      "file": "nonspeech/silence-10s.wav",
+      "raw": {
+        "edits": 1,
+        "elapsed_s": 1.555,
+        "recognized_words": 1
+      }
+    },
+    {
+      "file": "nonspeech/room-noise-60dbfs.wav",
+      "raw": {
+        "edits": 52,
+        "elapsed_s": 3.39,
+        "recognized_words": 52
+      }
+    }
+  ],
+  "results": [
+    {
+      "0": {
+        "actual_snr_db": -0.0,
+        "bus_target_absent": {
+          "edits": 66,
+          "elapsed_s": 3.44,
+          "recognized_words": 66
+        },
+        "raw": {
+          "edits": 9,
+          "elapsed_s": 2.646,
+          "recognized_words": 27
+        }
+      },
+      "10": {
+        "actual_snr_db": 10.0,
+        "bus_target_absent": {
+          "edits": 3,
+          "elapsed_s": 1.773,
+          "recognized_words": 3
+        },
+        "raw": {
+          "edits": 7,
+          "elapsed_s": 2.956,
+          "recognized_words": 28
+        }
+      },
+      "clean": {
+        "edits": 4,
+        "elapsed_s": 2.077,
+        "recognized_words": 26
+      },
+      "file": "en-dictation-whisper/043-slack-whisper.wav",
+      "offset_s": 10,
+      "reference_words": 26
+    },
+    {
+      "0": {
+        "actual_snr_db": -0.0,
+        "bus_target_absent": {
+          "edits": 3,
+          "elapsed_s": 1.462,
+          "recognized_words": 3
+        },
+        "raw": {
+          "edits": 18,
+          "elapsed_s": 2.42,
+          "recognized_words": 38
+        }
+      },
+      "10": {
+        "actual_snr_db": 10.0,
+        "bus_target_absent": {
+          "edits": 59,
+          "elapsed_s": 4.708,
+          "recognized_words": 59
+        },
+        "raw": {
+          "edits": 11,
+          "elapsed_s": 2.703,
+          "recognized_words": 37
+        }
+      },
+      "clean": {
+        "edits": 12,
+        "elapsed_s": 2.119,
+        "recognized_words": 35
+      },
+      "file": "en-dictation-whisper/041-slack-whisper.wav",
+      "offset_s": 13,
+      "reference_words": 34
+    },
+    {
+      "0": {
+        "actual_snr_db": 0.0,
+        "bus_target_absent": {
+          "edits": 7,
+          "elapsed_s": 2.64,
+          "recognized_words": 7
+        },
+        "raw": {
+          "edits": 13,
+          "elapsed_s": 1.62,
+          "recognized_words": 35
+        }
+      },
+      "10": {
+        "actual_snr_db": 10.0,
+        "bus_target_absent": {
+          "edits": 7,
+          "elapsed_s": 3.299,
+          "recognized_words": 7
+        },
+        "raw": {
+          "edits": 5,
+          "elapsed_s": 2.056,
+          "recognized_words": 33
+        }
+      },
+      "clean": {
+        "edits": 3,
+        "elapsed_s": 2.054,
+        "recognized_words": 33
+      },
+      "file": "en-dictation-whisper/055-google-docs-whisper.wav",
+      "offset_s": 16,
+      "reference_words": 34
+    },
+    {
+      "0": {
+        "actual_snr_db": 0.0,
+        "bus_target_absent": {
+          "edits": 4,
+          "elapsed_s": 1.43,
+          "recognized_words": 4
+        },
+        "raw": {
+          "edits": 20,
+          "elapsed_s": 2.381,
+          "recognized_words": 52
+        }
+      },
+      "10": {
+        "actual_snr_db": 10.0,
+        "bus_target_absent": {
+          "edits": 3,
+          "elapsed_s": 1.29,
+          "recognized_words": 3
+        },
+        "raw": {
+          "edits": 11,
+          "elapsed_s": 2.426,
+          "recognized_words": 48
+        }
+      },
+      "clean": {
+        "edits": 10,
+        "elapsed_s": 2.281,
+        "recognized_words": 44
+      },
+      "file": "en-dictation-whisper/046-slack-whisper.wav",
+      "offset_s": 19,
+      "reference_words": 48
+    }
+  ],
+  "revision": "3d3d5dee26484f91867d81cb899cfcf72b96be6c",
+  "scope": "same exploratory English one-speaker fixtures as tiny; raw script WER, no VAD, not field or Korean validation",
+  "weights_bytes": 145216508,
+  "words": 142
+}

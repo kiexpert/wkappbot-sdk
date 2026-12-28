@@ -1,0 +1,10 @@
+using System.Text;
+var o = Console.OpenStandardOutput();
+var sb = new StringBuilder("STUB\n");
+foreach (var a in args) sb.Append("ARG:").Append(Convert.ToBase64String(Encoding.UTF8.GetBytes(a))).Append('\n');
+sb.Append("BUDGET:").Append(Environment.GetEnvironmentVariable("WKAPPBOT_OUTPUT_BUDGET") ?? "").Append('\n');
+var bytes = Encoding.ASCII.GetBytes(sb.ToString());
+o.Write(bytes, 0, bytes.Length);
+o.Flush();
+var exit = args.FirstOrDefault(a => a.StartsWith("--stub-exit="));
+return exit is null ? 0 : int.Parse(exit["--stub-exit=".Length..]);

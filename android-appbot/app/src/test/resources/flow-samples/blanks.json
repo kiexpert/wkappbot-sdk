@@ -1,0 +1,44 @@
+{
+ "blanks": [
+  {
+   "name": "password",
+   "secret": true
+  },
+  {
+   "name": "customer",
+   "secret": false
+  },
+  {
+   "name": "undeclared",
+   "secret": false
+  }
+ ],
+ "steps": [
+  {
+   "words": [
+    "a11y",
+    "type",
+    "*App*#*Password*",
+    "${password}",
+    "--no-enter"
+   ],
+   "timeout": null,
+   "confirm": false,
+   "expect": null,
+   "gone": null
+  },
+  {
+   "words": [
+    "a11y",
+    "type",
+    "*App*#*Edit*",
+    "${customer} $${literal} ${undeclared}",
+    "--no-enter"
+   ],
+   "timeout": null,
+   "confirm": false,
+   "expect": null,
+   "gone": null
+  }
+ ]
+}

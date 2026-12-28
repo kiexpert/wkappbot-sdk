@@ -1,0 +1,115 @@
+name: Public synthetic language mode comparison (research)
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'experiments/pronunciation-language-mode/**'
+      - '.github/workflows/pronunciation-language-mode.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'experiments/pronunciation-language-mode/**'
+      - '.github/workflows/pronunciation-language-mode.yml'
+permissions:
+  contents: read
+concurrency:
+  group: pronunciation-language-mode-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  generate:
+    if: github.repository == 'kiexpert/wkappbot-sdk' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: experiments/pronunciation-language-mode
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Local source contracts and pinned original public synthetic phrases
+        run: |
+          set -euo pipefail
+          python3 -m unittest -v
+          sudo apt-get -q update
+          sudo apt-get -y --no-install-recommends install espeak-ng=1.51+dfsg-12build1 ffmpeg=7:6.1.1-3ubuntu5
+          espeak-ng --version
+          ffmpeg -version | sed -n '1p'
+          python3 language_eval.py generate --output "$RUNNER_TEMP/language-fixtures"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: language-mode-synthetic-public-wav
+          path: ${{ runner.temp }}/language-fixtures
+          if-no-files-found: error
+          retention-days: 7
+  decode:
+    needs: generate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        arm: [ko, auto, en]
+    env:
+      ARM: ${{ matrix.arm }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: language-mode-synthetic-public-wav
+          path: ${{ runner.temp }}/language-fixtures
+      - name: Reuse exact approved #1324 small model and native source pins
+        working-directory: experiments/pronunciation-public-trend-asr
+        run: |
+          set -euo pipefail
+          # Fail closed on drift of the previously reviewed model/source preparation.
+          test "$(git hash-object prepare_stt.sh)" = 1d3c7af452473fa19585e3cefae52b34db6c3aee
+          test "$(git hash-object stt_pipe.cpp)" = d269b23e46d1fb164c472e741a0265c0e080d6c4
+          bash prepare_stt.sh "$RUNNER_TEMP/asr" small
+      - name: Host final decoder language-only comparison
+        working-directory: experiments/pronunciation-language-mode
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/asr"
+          g++ -std=c++17 -O3 -I"$w/src/include" -I"$w/src/ggml/include" language_pipe.cpp "$w/build/src/libwhisper.a" "$w/build/ggml/src/libggml.a" "$w/build/ggml/src/libggml-cpu.a" "$w/build/ggml/src/libggml-base.a" -ldl -lm -pthread -o "$w/language-pipe"
+          python3 language_eval.py run --input "$RUNNER_TEMP/language-fixtures" --model "$w/small.bin" --binary "$w/language-pipe" --arm "$ARM" --output "$RUNNER_TEMP/language-$ARM.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: language-mode-${{ matrix.arm }}
+          path: ${{ runner.temp }}/language-${{ matrix.arm }}.json
+          if-no-files-found: error
+          retention-days: 7
+  aggregate:
+    needs: decode
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: language-mode-ko
+          path: ${{ runner.temp }}/language-results
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: language-mode-auto
+          path: ${{ runner.temp }}/language-results
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: language-mode-en
+          path: ${{ runner.temp }}/language-results
+      - name: Require all three language arms and exact waveform identity
+        working-directory: experiments/pronunciation-language-mode
+        run: |
+          set -euo pipefail
+          python3 language_eval.py summarize --results "$RUNNER_TEMP/language-results/language-ko.json" "$RUNNER_TEMP/language-results/language-auto.json" "$RUNNER_TEMP/language-results/language-en.json" --output "$RUNNER_TEMP/language-summary.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: language-mode-comparison-summary
+          path: ${{ runner.temp }}/language-summary.json
+          if-no-files-found: error
+          retention-days: 7

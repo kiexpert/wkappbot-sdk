@@ -1,0 +1,129 @@
+{
+  "meeting": "ES2008a",
+  "calibration": [
+    [
+      33,
+      45
+    ],
+    [
+      133,
+      145
+    ],
+    [
+      220,
+      232
+    ],
+    [
+      312,
+      324
+    ]
+  ],
+  "test": [
+    [
+      240,
+      300
+    ],
+    [
+      780,
+      840
+    ]
+  ],
+  "entries": [
+    {
+      "span": 0,
+      "ch": 1,
+      "start": 33,
+      "end": 45,
+      "sha256": "fb3311c76a07978dc95c3758b3c30bb2e135856f710ae3b79f3cfbb3a320e367",
+      "bytes": 384000
+    },
+    {
+      "span": 0,
+      "ch": 2,
+      "start": 33,
+      "end": 45,
+      "sha256": "094f1c865d31286a4fb4c3c2130cb08583be42d29e50b6de79d44029648518d9",
+      "bytes": 384000
+    },
+    {
+      "span": 1,
+      "ch": 1,
+      "start": 133,
+      "end": 145,
+      "sha256": "e312d242be0e6e2903b24227202c6935c16f37bf4ad1d8424a00c3fff1697e85",
+      "bytes": 384000
+    },
+    {
+      "span": 1,
+      "ch": 2,
+      "start": 133,
+      "end": 145,
+      "sha256": "4d7cf5ed2e92e83d9c894971c95e1b6d9c52b23574155afc33a72c15153dcf18",
+      "bytes": 384000
+    },
+    {
+      "span": 2,
+      "ch": 1,
+      "start": 220,
+      "end": 232,
+      "sha256": "d7572bc929d397b1db5c48473e31ed2520750e65607fc4e3beb15c2b773d82e3",
+      "bytes": 384000
+    },
+    {
+      "span": 2,
+      "ch": 2,
+      "start": 220,
+      "end": 232,
+      "sha256": "a1022e8f1433a9b5d637dbddbe16663b53a79315c3aac5480dbf1b7e2d51509d",
+      "bytes": 384000
+    },
+    {
+      "span": 3,
+      "ch": 1,
+      "start": 312,
+      "end": 324,
+      "sha256": "751a357527cb6a884579b5f5fcc8284496ee1530d1d217b6a83af3e93f707edc",
+      "bytes": 384000
+    },
+    {
+      "span": 3,
+      "ch": 2,
+      "start": 312,
+      "end": 324,
+      "sha256": "34eb947629e470160a014a698a8b29dbd2a8b5ec4027859bc2ec5b97815f9472",
+      "bytes": 384000
+    },
+    {
+      "span": 4,
+      "ch": 1,
+      "start": 240,
+      "end": 300,
+      "sha256": "75f63aebcb076efcf6d1f73981ea8d9b84c10b59b56790c8718083ae11c54f70",
+      "bytes": 1920000
+    },
+    {
+      "span": 4,
+      "ch": 2,
+      "start": 240,
+      "end": 300,
+      "sha256": "51aac5a273e7a0ecc06f5f470610b3248a78d2aa221fdc6b50b0f70e4bc56b81",
+      "bytes": 1920000
+    },
+    {
+      "span": 5,
+      "ch": 1,
+      "start": 780,
+      "end": 840,
+      "sha256": "68a230bc93a024ded04b5f9ef16ca3a0419ff6d46107b1e9192d32c0849a3b49",
+      "bytes": 1920000
+    },
+    {
+      "span": 5,
+      "ch": 2,
+      "start": 780,
+      "end": 840,
+      "sha256": "10c7f91dd77ceaad55ddc7f3d3766abdaddc548af6a2468e16e2e68a003f3b35",
+      "bytes": 1920000
+    }
+  ]
+}

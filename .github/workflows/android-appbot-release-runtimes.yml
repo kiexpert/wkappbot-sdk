@@ -1,0 +1,89 @@
+name: android-appbot-release-runtimes
+
+# The python3 / node rows against the PUBLISHED APK of each main build (the release asset, not a build artifact).
+# Reads only: it creates, edits and publishes nothing, has no concurrency group, and no other workflow waits for it.
+on:
+  workflow_run:
+    workflows: [android-appbot-build]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: release tag (android-appbot-rNNNN)
+        required: true
+  pull_request:
+    paths: [.github/workflows/android-appbot-release-runtimes.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  find:
+    name: Find the published release
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event != 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.find.outputs.tag }}
+      commit: ${{ steps.find.outputs.commit }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          set -eu
+          case "$EVENT" in
+            workflow_run) tag="android-appbot-r$RUN_NUMBER" ;;
+            workflow_dispatch) tag="$INPUT_TAG" ;;
+            *) tag="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" --jq '[.[]|select(.tag_name|test("^android-appbot-r[0-9]+$"))][0].tag_name')" ;;
+          esac
+          if ! commit="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .target_commitish)"; then
+            # a build that failed or was cancelled before publishing has nothing to test; a green one must have published
+            [ "$EVENT" = workflow_run ] && [ "$CONCLUSION" != success ] && { echo "::notice::no release $tag (build $CONCLUSION): nothing to test"; exit 0; }
+            echo "::error::no release $tag"; exit 1
+          fi
+          echo "release $tag from $commit"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+  rows:
+    name: Release asset rows (API 36, ${{ matrix.target }})
+    needs: find
+    if: needs.find.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [google_apis, google_apis_ps16k]
+    steps:
+      # the rows of the commit that was released, so they match what the APK does
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.find.outputs.commit }}
+      - name: Download the published debug APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.find.outputs.tag }}
+        run: |
+          set -eu
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern appbot-debug.apk --dir apk
+          echo "release $TAG asset sha256: $(sha256sum apk/appbot-debug.apk)"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: ${{ matrix.target }}
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          ram-size: 4096M
+          script: python3 android-appbot/scripts/runtimes-ci.py apk

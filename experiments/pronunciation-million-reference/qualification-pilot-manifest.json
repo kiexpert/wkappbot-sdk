@@ -1,0 +1,50 @@
+{
+  "ambiguous_cross_label_features": 0,
+  "ambiguous_cross_label_pcm": 0,
+  "attempted": 100,
+  "catalog_bytes": 61440,
+  "catalog_sha256": "de9fcac2a0ff4156a3d222cbc572819312beb5873810dfc274b40cae53e9af30",
+  "duplicate_pcm_successes": 0,
+  "million_unique_observations_achieved": false,
+  "promotion": 0,
+  "quality_gate": true,
+  "raw_output": 0,
+  "review_only": true,
+  "schema": "million-review-v1",
+  "sec_per_attempt": 0.09288558916000021,
+  "shards": [
+    {
+      "asset_name": "million-pilot-0.sqlite",
+      "bytes": 32768,
+      "sha256": "9298b8057f8acf85130912d7e870e50d0382ca9f03bd78d7bee79e43bfb178f9",
+      "shard": 0
+    },
+    {
+      "asset_name": "million-pilot-1.sqlite",
+      "bytes": 32768,
+      "sha256": "e392970b0e1d1ef0d8c664a07d168420ad9c95869469746112697fbde7045ce9",
+      "shard": 1
+    },
+    {
+      "asset_name": "million-pilot-2.sqlite",
+      "bytes": 32768,
+      "sha256": "dee719c5c92f4dd656bc9eed40bda34bbb6740b9d27813158c84b6589e3934d3",
+      "shard": 2
+    },
+    {
+      "asset_name": "million-pilot-3.sqlite",
+      "bytes": 32768,
+      "sha256": "928e34603d71b2e69be708e9ee341c11ef3086ef69192b9926bfda99d67223da",
+      "shard": 3
+    }
+  ],
+  "source_id": "bb954dac90186d2b898d7b59ccce5241484e1e907c8b7e20cec6cf0bd9c765f8",
+  "stage": "pilot",
+  "status_counts": {
+    "ok": 100
+  },
+  "successful": 100,
+  "sum_shard_wall_s": 9.28855891600002,
+  "unique_features": 100,
+  "unique_successful_pcm": 100
+}

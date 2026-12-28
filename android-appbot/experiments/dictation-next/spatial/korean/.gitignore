@@ -1,0 +1,7 @@
+cache/
+__pycache__/
+*.log
+*.wav
+*.flac
+*.bin
+*.f32

@@ -1,0 +1,26 @@
+name: slowpc
+# The slow-start simulator (scripts/qa/slowpc): both versions prove themselves when they change.
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/qa/slowpc/**', '.github/workflows/slowpc.yml']
+  pull_request:
+    paths: ['scripts/qa/slowpc/**', '.github/workflows/slowpc.yml']
+permissions:
+  contents: read
+jobs:
+  selftest:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, file: slowpc-selftest.mjs }
+          - { os: ubuntu-latest, file: slowpc-linux-selftest.mjs }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - run: node scripts/qa/slowpc/${{ matrix.file }}
+      - if: always() && runner.os == 'Windows'
+        run: node scripts/qa/slowpc/slowpc.mjs off

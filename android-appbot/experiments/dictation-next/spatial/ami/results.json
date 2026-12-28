@@ -1,0 +1,145 @@
+{
+  "lags": [
+    0.25,
+    -1.75,
+    0.25,
+    0.25
+  ],
+  "distinct": [
+    false,
+    true,
+    false,
+    false
+  ],
+  "calibration_energy_gate": 0.0015859502098163106,
+  "activity_threshold": [
+    0.2,
+    0.21000000000000002,
+    0.19,
+    0.14
+  ],
+  "cases": [
+    {
+      "span": [
+        240,
+        300
+      ],
+      "reference_active_frames": [
+        13,
+        34,
+        149,
+        13
+      ],
+      "reference_overlap_frames": 37,
+      "raw": {
+        "tp": 31,
+        "fp": 126,
+        "fn": 178,
+        "f1": 0.16939890710382513,
+        "overlap": {
+          "tp": 22,
+          "fp": 15,
+          "fn": 60,
+          "f1": 0.3697478991596639
+        },
+        "exact_frame": 0.34,
+        "onsets": 10,
+        "missed_onsets": 6,
+        "conditional_median_delay_s": 0.4
+      },
+      "raw_collision_guard": {
+        "tp": 21,
+        "fp": 34,
+        "fn": 188,
+        "f1": 0.1590909090909091,
+        "overlap": {
+          "tp": 21,
+          "fp": 2,
+          "fn": 61,
+          "f1": 0.4
+        },
+        "exact_frame": 0.44333333333333336,
+        "onsets": 10,
+        "missed_onsets": 8,
+        "conditional_median_delay_s": 0.9000000000000001
+      },
+      "candidate": {
+        "tp": 28,
+        "fp": 101,
+        "fn": 181,
+        "f1": 0.16568047337278108,
+        "overlap": {
+          "tp": 27,
+          "fp": 5,
+          "fn": 55,
+          "f1": 0.47368421052631576
+        },
+        "exact_frame": 0.38666666666666666,
+        "onsets": 10,
+        "missed_onsets": 8,
+        "conditional_median_delay_s": 0.4
+      }
+    },
+    {
+      "span": [
+        780,
+        840
+      ],
+      "reference_active_frames": [
+        54,
+        4,
+        134,
+        69
+      ],
+      "reference_overlap_frames": 22,
+      "raw": {
+        "tp": 39,
+        "fp": 129,
+        "fn": 222,
+        "f1": 0.18181818181818182,
+        "overlap": {
+          "tp": 18,
+          "fp": 3,
+          "fn": 26,
+          "f1": 0.5538461538461539
+        },
+        "exact_frame": 0.26666666666666666,
+        "onsets": 17,
+        "missed_onsets": 9,
+        "conditional_median_delay_s": 0.30000000000000004
+      },
+      "raw_collision_guard": {
+        "tp": 1,
+        "fp": 6,
+        "fn": 260,
+        "f1": 0.007462686567164179,
+        "overlap": {
+          "tp": 0,
+          "fp": 1,
+          "fn": 44,
+          "f1": 0.0
+        },
+        "exact_frame": 0.20666666666666667,
+        "onsets": 17,
+        "missed_onsets": 16,
+        "conditional_median_delay_s": 0.2
+      },
+      "candidate": {
+        "tp": 1,
+        "fp": 5,
+        "fn": 260,
+        "f1": 0.00749063670411985,
+        "overlap": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 44,
+          "f1": 0.0
+        },
+        "exact_frame": 0.20666666666666667,
+        "onsets": 17,
+        "missed_onsets": 16,
+        "conditional_median_delay_s": 0.2
+      }
+    }
+  ]
+}

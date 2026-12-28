@@ -1,0 +1,38 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "wkappbot",
+  "version": "0.1.0",
+  "description": "Control an explicitly paired Android device through owner-approved accessibility tools.",
+  "homepage": "https://github.com/kiexpert/wkappbot-sdk",
+  "repository": "https://github.com/kiexpert/wkappbot-sdk",
+  "license": "MIT",
+  "keywords": [
+    "android",
+    "accessibility",
+    "automation",
+    "mcp"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "WKAppBot",
+        "shortDescription": "Control your paired Android device",
+        "longDescription": "Inspect accessible Android controls and perform requested taps, typing, and scrolling on an explicitly paired device. Device ownership, OAuth authorization, and local approval govern remote actions.",
+        "category": "Productivity",
+        "capabilities": [
+          "Inspect accessible controls",
+          "Tap and type on an approved device",
+          "Scroll on an approved device"
+        ],
+        "websiteURL": "https://github.com/kiexpert/wkappbot-sdk",
+        "supportURL": "https://github.com/kiexpert/wkappbot-sdk/issues",
+        "defaultPrompt": [
+          "Show available controls on my paired Android device.",
+          "Find the search field on my phone.",
+          "Scroll down on the currently open screen."
+        ]
+      },
+      "onboardingSkill": "./skills/connect-android/SKILL.md"
+    }
+  }
+}

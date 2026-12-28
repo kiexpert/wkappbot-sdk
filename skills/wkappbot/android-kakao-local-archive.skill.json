@@ -1,0 +1,41 @@
+{
+  "id": "android-kakao-local-archive",
+  "app": "wkappbot",
+  "title": "Android KakaoTalk local archive: API decision and QA",
+  "title_ko": "안드로이드 카톡 로컬 기록: 공식 API 판정과 QA",
+  "desc": "카톡 REST·나와의 채팅·기기 알림·액빌 보강·풀그랩식 GRAP·로컬 Git·지능 알림 권한을 검증할 때 쓰는 작업 지식",
+  "steps": [
+    "공개 카카오톡 REST는 나와의 채팅 발송을 지원하지만 개인·단체·나와의 채팅의 기존 메시지 읽기는 제공하지 않는다. 공유 발송 성공 웹훅은 일반 메시지 수신이 아니다.",
+    "Android가 제공한 알림과 사용자가 연 카카오톡 화면을 다른 출처로 기록한다. 나와의 채팅처럼 알림이 없는 경우에 화면 보강을 따로 검증하고, 보이지 않는 발신자나 과거 기록은 추측하지 않는다.",
+    "액빌에서 실제 대상 노드가 확인되기 전에는 패키지/인텐트 힌트를 풀그랩식 GRAP으로 만들지 않는다. 확인에 화면이 필요하면 화면 열기 필요로 구분한다.",
+    "로컬 Git 경로와 MCP 공유 범위를 구분한다. 수신 알림 원문만 허용된 연결에 공유한다. 화면 보강 내용은 기기 내부에 남기고, QA에는 비민감한 테스트 정보만 사용한다.",
+    "docs/android-kakao-local-archive.md의 PR·검증 표를 읽고 소스, CI, 출시, 실기를 각각 증명한다. 에뮬레이터 대역 앱을 실제 카카오톡 테스트로 보고하지 않는다."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read android-kakao-local-archive",
+      "expect": "나와의 채팅",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read android-kakao-local-archive",
+      "expect": "풀그랩식 GRAP",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "android",
+    "kakao",
+    "a11y",
+    "notification",
+    "grap",
+    "local-git"
+  ],
+  "source_refs": null,
+  "regression_script": null,
+  "author": "dot",
+  "created": "2026-12-19T07:58:00Z",
+  "updated": "2026-12-19T07:58:00Z",
+  "version": "1.0"
+}

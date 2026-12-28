@@ -1,0 +1,34 @@
+{
+  "input_sha256": "3fc991d3badad7277c11030a7519832cddaf2057aafed6d4b25147e953a070b1",
+  "source_size": 742090464,
+  "total_tensors": 657,
+  "metadata_items": 48,
+  "header_bytes": 751956,
+  "alignment": 32,
+  "tensor_counts": {
+    "0": 355,
+    "8": 272,
+    "1": 30
+  },
+  "elements_by_type": {
+    "0": 15102368,
+    "8": 624431104,
+    "1": 8735488
+  },
+  "q8_eligible_elements": 609091584,
+  "q8_fallback_elements": 15339520,
+  "candidate_counts": {
+    "eligible": 266,
+    "F16_fallback": 6
+  },
+  "estimated_file_bytes": {
+    "Q8_observed_layout": 742090464,
+    "Q4_estimated_layout": 451925472,
+    "Q5_estimated_layout": 528061920
+  },
+  "estimated_weight_file_reduction": {
+    "Q4_estimated_layout": 0.3910102690660636,
+    "Q5_estimated_layout": 0.28841300944139336
+  },
+  "note": "conditional layout projection only; preserves existing non-Q8 tensor formats, F16 fallback for Q8 tensors not divisible by 256; does not emit a model or measure RSS/accuracy/latency"
+}

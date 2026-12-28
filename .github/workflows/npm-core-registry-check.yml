@@ -1,0 +1,30 @@
+name: npm-core-registry-check
+# Selftest of scripts/npm-core-registry-check.sh and a live check of the latest published wkappbot-code: every declared
+# wkappbot-core-* must be on the registry, except the names in .github/npm-core-allowed-missing.txt (warning with the reason).
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/npm-core-registry-check.sh'
+      - '.github/npm-core-allowed-missing.txt'
+      - '.github/workflows/npm-core-registry-check.yml'
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Selftest (stubbed npm)
+        run: bash scripts/npm-core-registry-check.sh --selftest
+      - name: Live check of the latest published wkappbot-code
+        env:
+          NPM_CHECK_TRIES: '2'
+          NPM_CHECK_SLEEP: '5'
+        run: |
+          v="$(npm view wkappbot-code version)"; echo "wkappbot-code latest: $v"
+          npm view "wkappbot-code@$v" optionalDependencies --json > "$RUNNER_TEMP/deps.json"
+          bash scripts/npm-core-registry-check.sh "$RUNNER_TEMP/deps.json" .github/npm-core-allowed-missing.txt

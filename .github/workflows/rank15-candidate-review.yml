@@ -1,0 +1,39 @@
+name: Rank15 candidate-only JVM review
+on:
+  pull_request:
+    paths:
+      - 'experiments/rank15-candidate-review/**'
+      - '.github/workflows/rank15-candidate-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate_review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: experiments/rank15-candidate-review
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - run: gradle test --no-daemon
+      - name: Verify exact expected test count
+        run: |
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as ET
+          files=list(pathlib.Path('build/test-results/test').glob('TEST-*Rank15CandidateSearchTest.xml'))
+          assert len(files)==1,files
+          d=ET.parse(files[0]).getroot()
+          assert int(d.attrib['tests'])==7,d.attrib
+          assert all(int(d.attrib.get(k,'0'))==0 for k in ('failures','errors','skipped')),d.attrib
+          print('rank15 candidate-only JVM 7/7')
+          PY

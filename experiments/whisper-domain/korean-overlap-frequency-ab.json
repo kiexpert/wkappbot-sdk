@@ -1,0 +1,593 @@
+{
+  "aggregates": {
+    "0": {
+      "chars": 314,
+      "fft": {
+        "CER": 91.72,
+        "char_edits": 288,
+        "mean_si_sdr": -4.419340098638299
+      },
+      "fft_seconds": 0.3353705469990018,
+      "fit_improved": 4,
+      "pairs": 4,
+      "raw": {
+        "CER": 91.72,
+        "char_edits": 288,
+        "mean_si_sdr": -4.89478357505466
+      },
+      "temporal": {
+        "CER": 93.63,
+        "char_edits": 294,
+        "mean_si_sdr": -2.3907741248268035
+      },
+      "temporal_seconds": 20.839559373000156
+    },
+    "10": {
+      "chars": 314,
+      "fft": {
+        "CER": 87.26,
+        "char_edits": 274,
+        "mean_si_sdr": -0.7184842962858249
+      },
+      "fft_seconds": 0.14367022399983398,
+      "fit_improved": 4,
+      "pairs": 4,
+      "raw": {
+        "CER": 87.58,
+        "char_edits": 275,
+        "mean_si_sdr": -0.826552330011425
+      },
+      "temporal": {
+        "CER": 58.92,
+        "char_edits": 185,
+        "mean_si_sdr": 5.304209359063307
+      },
+      "temporal_seconds": 17.82205223100118
+    }
+  },
+  "rows": [
+    {
+      "actual_snr_db": 9.999999339699219,
+      "fft_elapsed_s": 0.021106344000145327,
+      "fit_improved": true,
+      "pair_ordinal": 1,
+      "snr_db": 10,
+      "source_results": [
+        {
+          "fft": {
+            "char_edits": 32,
+            "elapsed_s": 0.6592,
+            "output_chars": 15,
+            "output_words": 6,
+            "word_edits": 12
+          },
+          "fft_si_sdr": 0.7903306024492075,
+          "raw": {
+            "char_edits": 29,
+            "elapsed_s": 0.6308,
+            "output_chars": 27,
+            "output_words": 12,
+            "word_edits": 11
+          },
+          "raw_si_sdr": 0.6216412394675552,
+          "reference_chars": 34,
+          "reference_words": 12,
+          "temporal": {
+            "char_edits": 27,
+            "elapsed_s": 0.4347,
+            "output_chars": 14,
+            "output_words": 6,
+            "word_edits": 9
+          },
+          "temporal_si_sdr": 3.711250018240638
+        },
+        {
+          "fft": {
+            "char_edits": 19,
+            "elapsed_s": 0.4194,
+            "output_chars": 15,
+            "output_words": 6,
+            "word_edits": 7
+          },
+          "fft_si_sdr": -2.311375760207169,
+          "raw": {
+            "char_edits": 21,
+            "elapsed_s": 0.531,
+            "output_chars": 27,
+            "output_words": 12,
+            "word_edits": 11
+          },
+          "raw_si_sdr": -2.4358184352185503,
+          "reference_chars": 26,
+          "reference_words": 8,
+          "temporal": {
+            "char_edits": 10,
+            "elapsed_s": 0.4428,
+            "output_chars": 26,
+            "output_words": 8,
+            "word_edits": 6
+          },
+          "temporal_si_sdr": 1.1973266705863028
+        }
+      ],
+      "temporal_elapsed_s": 4.7394319639997775
+    },
+    {
+      "actual_snr_db": 0.0,
+      "fft_elapsed_s": 0.1232536199995593,
+      "fit_improved": true,
+      "pair_ordinal": 1,
+      "snr_db": 0,
+      "source_results": [
+        {
+          "fft": {
+            "char_edits": 32,
+            "elapsed_s": 0.4404,
+            "output_chars": 10,
+            "output_words": 3,
+            "word_edits": 12
+          },
+          "fft_si_sdr": -3.1351884531993117,
+          "raw": {
+            "char_edits": 30,
+            "elapsed_s": 0.503,
+            "output_chars": 14,
+            "output_words": 5,
+            "word_edits": 12
+          },
+          "raw_si_sdr": -3.828203091369363,
+          "reference_chars": 34,
+          "reference_words": 12,
+          "temporal": {
+            "char_edits": 33,
+            "elapsed_s": 0.4495,
+            "output_chars": 5,
+            "output_words": 2,
+            "word_edits": 12
+          },
+          "temporal_si_sdr": -8.21208325286173
+        },
+        {
+          "fft": {
+            "char_edits": 22,
+            "elapsed_s": 0.3313,
+            "output_chars": 10,
+            "output_words": 3,
+            "word_edits": 8
+          },
+          "fft_si_sdr": -5.234284393595318,
+          "raw": {
+            "char_edits": 22,
+            "elapsed_s": 0.4915,
+            "output_chars": 14,
+            "output_words": 5,
+            "word_edits": 7
+          },
+          "raw_si_sdr": -5.889960672436213,
+          "reference_chars": 26,
+          "reference_words": 8,
+          "temporal": {
+            "char_edits": 26,
+            "elapsed_s": 0.3813,
+            "output_chars": 5,
+            "output_words": 1,
+            "word_edits": 8
+          },
+          "temporal_si_sdr": -2.4555619505521378
+        }
+      ],
+      "temporal_elapsed_s": 3.509691973000372
+    },
+    {
+      "actual_snr_db": 9.99999912421158,
+      "fft_elapsed_s": 0.017845342999862623,
+      "fit_improved": true,
+      "pair_ordinal": 2,
+      "snr_db": 10,
+      "source_results": [
+        {
+          "fft": {
+            "char_edits": 33,
+            "elapsed_s": 1.4311,
+            "output_chars": 19,
+            "output_words": 9,
+            "word_edits": 12
+          },
+          "fft_si_sdr": 0.690031027025647,
+          "raw": {
+            "char_edits": 33,
+            "elapsed_s": 0.4452,
+            "output_chars": 15,
+            "output_words": 8,
+            "word_edits": 12
+          },
+          "raw_si_sdr": 0.5651490609138562,
+          "reference_chars": 33,
+          "reference_words": 12,
+          "temporal": {
+            "char_edits": 22,
+            "elapsed_s": 0.43,
+            "output_chars": 18,
+            "output_words": 8,
+            "word_edits": 9
+          },
+          "temporal_si_sdr": 5.037709215088214
+        },
+        {
+          "fft": {
+            "char_edits": 16,
+            "elapsed_s": 0.2958,
+            "output_chars": 19,
+            "output_words": 9,
+            "word_edits": 8
+          },
+          "fft_si_sdr": -1.9271311412200198,
+          "raw": {
+            "char_edits": 19,
+            "elapsed_s": 0.5672,
+            "output_chars": 15,
+            "output_words": 8,
+            "word_edits": 7
+          },
+          "raw_si_sdr": -2.06592251034138,
+          "reference_chars": 24,
+          "reference_words": 7,
+          "temporal": {
+            "char_edits": 15,
+            "elapsed_s": 0.2779,
+            "output_chars": 15,
+            "output_words": 7,
+            "word_edits": 6
+          },
+          "temporal_si_sdr": 6.512607984649099
+        }
+      ],
+      "temporal_elapsed_s": 2.2709788150004897
+    },
+    {
+      "actual_snr_db": 0.0,
+      "fft_elapsed_s": 0.038973145999989356,
+      "fit_improved": true,
+      "pair_ordinal": 2,
+      "snr_db": 0,
+      "source_results": [
+        {
+          "fft": {
+            "char_edits": 33,
+            "elapsed_s": 0.3775,
+            "output_chars": 2,
+            "output_words": 1,
+            "word_edits": 12
+          },
+          "fft_si_sdr": -3.147219475814005,
+          "raw": {
+            "char_edits": 33,
+            "elapsed_s": 0.4821,
+            "output_chars": 7,
+            "output_words": 2,
+            "word_edits": 12
+          },
+          "raw_si_sdr": -3.7560212585899047,
+          "reference_chars": 33,
+          "reference_words": 12,
+          "temporal": {
+            "char_edits": 32,
+            "elapsed_s": 0.4812,
+            "output_chars": 12,
+            "output_words": 6,
+            "word_edits": 12
+          },
+          "temporal_si_sdr": -3.3904671175106933
+        },
+        {
+          "fft": {
+            "char_edits": 24,
+            "elapsed_s": 0.3567,
+            "output_chars": 2,
+            "output_words": 1,
+            "word_edits": 7
+          },
+          "fft_si_sdr": -4.996391591049851,
+          "raw": {
+            "char_edits": 22,
+            "elapsed_s": 0.5306,
+            "output_chars": 7,
+            "output_words": 2,
+            "word_edits": 6
+          },
+          "raw_si_sdr": -5.672961322166005,
+          "reference_chars": 24,
+          "reference_words": 7,
+          "temporal": {
+            "char_edits": 23,
+            "elapsed_s": 0.3192,
+            "output_chars": 2,
+            "output_words": 1,
+            "word_edits": 7
+          },
+          "temporal_si_sdr": 1.2878248371401433
+        }
+      ],
+      "temporal_elapsed_s": 4.902618400000392
+    },
+    {
+      "actual_snr_db": 9.99999903956559,
+      "fft_elapsed_s": 0.052522218999911274,
+      "fit_improved": true,
+      "pair_ordinal": 3,
+      "snr_db": 10,
+      "source_results": [
+        {
+          "fft": {
+            "char_edits": 38,
+            "elapsed_s": 0.9377,
+            "output_chars": 34,
+            "output_words": 14,
+            "word_edits": 14
+          },
+          "fft_si_sdr": -3.7698153021052967,
+          "raw": {
+            "char_edits": 46,
+            "elapsed_s": 1.0104,
+            "output_chars": 47,
+            "output_words": 18,
+            "word_edits": 18
+          },
+          "raw_si_sdr": -3.8076574364339626,
+          "reference_chars": 41,
+          "reference_words": 13,
+          "temporal": {
+            "char_edits": 27,
+            "elapsed_s": 0.7611,
+            "output_chars": 23,
+            "output_words": 8,
+            "word_edits": 13
+          },
+          "temporal_si_sdr": 4.1460423183904105
+        },
+        {
+          "fft": {
+            "char_edits": 43,
+            "elapsed_s": 0.822,
+            "output_chars": 34,
+            "output_words": 14,
+            "word_edits": 17
+          },
+          "fft_si_sdr": 2.3017012441657787,
+          "raw": {
+            "char_edits": 36,
+            "elapsed_s": 0.8886,
+            "output_chars": 47,
+            "output_words": 18,
+            "word_edits": 16
+          },
+          "raw_si_sdr": 2.160616344928178,
+          "reference_chars": 62,
+          "reference_words": 19,
+          "temporal": {
+            "char_edits": 39,
+            "elapsed_s": 1.0632,
+            "output_chars": 41,
+            "output_words": 18,
+            "word_edits": 19
+          },
+          "temporal_si_sdr": 11.465524705052061
+        }
+      ],
+      "temporal_elapsed_s": 6.445130464000613
+    },
+    {
+      "actual_snr_db": 8.855535569709571e-07,
+      "fft_elapsed_s": 0.10715546299979906,
+      "fit_improved": true,
+      "pair_ordinal": 3,
+      "snr_db": 0,
+      "source_results": [
+        {
+          "fft": {
+            "char_edits": 33,
+            "elapsed_s": 0.7646,
+            "output_chars": 20,
+            "output_words": 8,
+            "word_edits": 13
+          },
+          "fft_si_sdr": -7.106550127823822,
+          "raw": {
+            "char_edits": 36,
+            "elapsed_s": 0.9229,
+            "output_chars": 30,
+            "output_words": 10,
+            "word_edits": 13
+          },
+          "raw_si_sdr": -7.257994433702639,
+          "reference_chars": 41,
+          "reference_words": 13,
+          "temporal": {
+            "char_edits": 35,
+            "elapsed_s": 0.8261,
+            "output_chars": 21,
+            "output_words": 10,
+            "word_edits": 12
+          },
+          "temporal_si_sdr": -5.630583563613943
+        },
+        {
+          "fft": {
+            "char_edits": 59,
+            "elapsed_s": 0.9276,
+            "output_chars": 20,
+            "output_words": 8,
+            "word_edits": 19
+          },
+          "fft_si_sdr": -2.3010633213900884,
+          "raw": {
+            "char_edits": 57,
+            "elapsed_s": 0.8939,
+            "output_chars": 30,
+            "output_words": 10,
+            "word_edits": 19
+          },
+          "raw_si_sdr": -2.8073289047670835,
+          "reference_chars": 62,
+          "reference_words": 19,
+          "temporal": {
+            "char_edits": 60,
+            "elapsed_s": 0.8961,
+            "output_chars": 6,
+            "output_words": 1,
+            "word_edits": 19
+          },
+          "temporal_si_sdr": 3.9775709295168826
+        }
+      ],
+      "temporal_elapsed_s": 7.959050353999373
+    },
+    {
+      "actual_snr_db": 10.000000649442871,
+      "fft_elapsed_s": 0.052196317999914754,
+      "fit_improved": true,
+      "pair_ordinal": 4,
+      "snr_db": 10,
+      "source_results": [
+        {
+          "fft": {
+            "char_edits": 40,
+            "elapsed_s": 0.8184,
+            "output_chars": 57,
+            "output_words": 21,
+            "word_edits": 18
+          },
+          "fft_si_sdr": 2.479576893050119,
+          "raw": {
+            "char_edits": 36,
+            "elapsed_s": 0.7668,
+            "output_chars": 58,
+            "output_words": 22,
+            "word_edits": 19
+          },
+          "raw_si_sdr": 2.4141318598518033,
+          "reference_chars": 70,
+          "reference_words": 24,
+          "temporal": {
+            "char_edits": 36,
+            "elapsed_s": 0.7261,
+            "output_chars": 67,
+            "output_words": 24,
+            "word_edits": 20
+          },
+          "temporal_si_sdr": 6.6478375465109965
+        },
+        {
+          "fft": {
+            "char_edits": 53,
+            "elapsed_s": 0.605,
+            "output_chars": 57,
+            "output_words": 21,
+            "word_edits": 21
+          },
+          "fft_si_sdr": -4.001191933444866,
+          "raw": {
+            "char_edits": 55,
+            "elapsed_s": 0.6659,
+            "output_chars": 58,
+            "output_words": 22,
+            "word_edits": 22
+          },
+          "raw_si_sdr": -4.0645587632589,
+          "reference_chars": 24,
+          "reference_words": 9,
+          "temporal": {
+            "char_edits": 9,
+            "elapsed_s": 0.5635,
+            "output_chars": 21,
+            "output_words": 9,
+            "word_edits": 7
+          },
+          "temporal_si_sdr": 3.715376413988732
+        }
+      ],
+      "temporal_elapsed_s": 4.3665109880003
+    },
+    {
+      "actual_snr_db": 0.0,
+      "fft_elapsed_s": 0.0659883179996541,
+      "fit_improved": true,
+      "pair_ordinal": 4,
+      "snr_db": 0,
+      "source_results": [
+        {
+          "fft": {
+            "char_edits": 60,
+            "elapsed_s": 0.7046,
+            "output_chars": 29,
+            "output_words": 11,
+            "word_edits": 24
+          },
+          "fft_si_sdr": -2.404159188039107,
+          "raw": {
+            "char_edits": 61,
+            "elapsed_s": 0.6447,
+            "output_chars": 28,
+            "output_words": 9,
+            "word_edits": 24
+          },
+          "raw_si_sdr": -2.641468290028704,
+          "reference_chars": 70,
+          "reference_words": 24,
+          "temporal": {
+            "char_edits": 62,
+            "elapsed_s": 0.7328,
+            "output_chars": 42,
+            "output_words": 15,
+            "word_edits": 23
+          },
+          "temporal_si_sdr": -0.6525088902246857
+        },
+        {
+          "fft": {
+            "char_edits": 25,
+            "elapsed_s": 0.6972,
+            "output_chars": 29,
+            "output_words": 11,
+            "word_edits": 11
+          },
+          "fft_si_sdr": -7.0298642381948975,
+          "raw": {
+            "char_edits": 27,
+            "elapsed_s": 0.6118,
+            "output_chars": 28,
+            "output_words": 9,
+            "word_edits": 9
+          },
+          "raw_si_sdr": -7.304330627377373,
+          "reference_chars": 24,
+          "reference_words": 9,
+          "temporal": {
+            "char_edits": 23,
+            "elapsed_s": 0.957,
+            "output_chars": 3,
+            "output_words": 2,
+            "word_edits": 9
+          },
+          "temporal_si_sdr": -4.050383990508262
+        }
+      ],
+      "temporal_elapsed_s": 4.468198646000019
+    }
+  ],
+  "scope": "same 4 anonymous Korean NORMAL overlaps, plus separate public CC0 bus existing audio additive global RMS SNR; FFT subtracts only background prior at 0\u20135s with simulation gain, outputs same single mixture to both references (no target oracle); temporal Conv-TasNet predicts 2 streams and signed mixture fit; reference permutation only scores, not live assignment; fit_improved means numerical mixture mismatch improvement only. No audio, location, IDs or transcripts persisted.",
+  "source_pins": {
+    "asr_model_hashes": {
+      "decoder": "2cc8c04ea080a657c18ebc59702e6b049cef08163eba5d68ac5bf707925cb0fb",
+      "encoder": "8b196d723421a0513c98ec25da2c43420c029e817f5e4a90b29ff80291c0af2b",
+      "joiner": "eb654db1ea2cc9d63474855f65958b6059084692a9f2eb4f3812aceb1e416a20",
+      "tokens": "016bdf0965029263b7ad01b742366ee542ef0bef38261510e8176ff6f2e9e668"
+    },
+    "bus_sha256": "755b7a65ba5ec5cdcd2ca629a239ff6ea681fcb46c46dc5ef203a6ecbf71a094",
+    "dataset_revision": "1fe937899f828af822293d05e086200946088bdf",
+    "dataset_sha256": "2f6382b902622ede1bf35e5a167a9b06b0f1b8c896e1947324b8b5180fca7502",
+    "selection_seed": 24016,
+    "separator_revision": "da50e0fa7789356790994bc898290134fef5d42d",
+    "separator_sha256": "22185d8e13bf5251c0eeab09e52099ac76c063cd9a5e5df1f5c242f535f6f151"
+  }
+}

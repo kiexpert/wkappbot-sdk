@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <application>
+        <service android:name=".McpServer"
+                 android:foregroundServiceType="specialUse|microphone"
+                 tools:replace="android:foregroundServiceType"/>
+    </application>
+</manifest>

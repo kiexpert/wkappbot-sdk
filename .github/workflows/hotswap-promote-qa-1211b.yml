@@ -1,0 +1,66 @@
+name: hotswap-promote-qa-1211b
+# Windows proof for the safe .new.exe promotion: the launcher's MCP proxy watches wkappbot-core.new.exe, swaps a complete exe in
+# (old kept as .bak), refuses a corrupt one with one WARN line (old core stays), and two writes within 1 s make one swap.
+on:
+  push:
+    branches: ['fix/hotswap-*']
+    paths:
+      - 'csharp/src/Shared/AppBotPipe.HotSwap.cs'
+      - 'csharp/src/WKAppBot.Launcher/McpProxy.cs'
+      - '.github/workflows/hotswap-promote-qa-1211b.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build the launcher from this checkout and fetch the release core
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path bin | Out-Null
+          dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release -p:SkipDeployLauncher=true -o bin
+          gh release download --repo kiexpert/wkappbot-sdk --pattern wkappbot-core.exe.xz --dir bin --clobber
+          bash -c 'xz -d -f bin/wkappbot-core.exe.xz'
+      - name: Promotion cases through the MCP proxy
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $bin = "$PWD\bin"; $fail = 0
+          $psi = New-Object Diagnostics.ProcessStartInfo "$bin\wkappbot.exe", 'mcp'
+          $psi.RedirectStandardInput = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
+          $p = [Diagnostics.Process]::Start($psi)
+          $log = New-Object Collections.Concurrent.ConcurrentQueue[string]
+          $null = Register-ObjectEvent $p ErrorDataReceived -Action { $Event.MessageData.Enqueue($EventArgs.Data) } -MessageData $log
+          $p.BeginErrorReadLine(); $null = $p.StandardOutput.ReadToEndAsync()
+          $p.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"qa","version":"1"}}}')
+          Start-Sleep -Seconds 8
+          function Count([string]$pat) { @($log.ToArray() | Where-Object { $_ -match $pat }).Count }
+          function Cores { @(Get-Process -Name wkappbot-core -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }) -join ',' }
+          Write-Host "core pids at start: $(Cores)"
+          # (c) corrupt .new.exe: no swap, one WARN, old core stays alive
+          $corePid0 = Cores
+          [IO.File]::WriteAllBytes("$bin\wkappbot-core.new.exe", (1..200000 | ForEach-Object { 7 }) -as [byte[]])
+          for ($i = 0; $i -lt 20 -and (Count 'WARN .*not a valid exe') -lt 1; $i++) { Start-Sleep -Seconds 1 }
+          $warn = Count 'WARN .*not a valid exe'
+          if ($warn -ge 1 -and (Test-Path "$bin\wkappbot-core.exe") -and -not (Test-Path "$bin\wkappbot-core.exe.bak") -and (Cores) -eq $corePid0) { Write-Host "CASE corrupt-new-exe-no-swap PASS (warn lines: $warn)" } else { Write-Host "CASE corrupt-new-exe-no-swap FAIL warn=$warn bak=$(Test-Path "$bin\wkappbot-core.exe.bak") pids=$(Cores) was=$corePid0"; $fail++ }
+          Remove-Item "$bin\wkappbot-core.new.exe" -Force -ErrorAction SilentlyContinue
+          # (b) a complete exe written twice within 1 s: one swap
+          Copy-Item "$bin\wkappbot-core.exe" "$bin\stage.tmp" -Force
+          Copy-Item "$bin\stage.tmp" "$bin\wkappbot-core.new.exe" -Force; Start-Sleep -Milliseconds 400; Copy-Item "$bin\stage.tmp" "$bin\wkappbot-core.new.exe" -Force
+          Start-Sleep -Seconds 12
+          $promoted = Count 'wkappbot-core.new.exe promoted'
+          Write-Host "promoted lines: $promoted; swap lines: $(Count 'HOT-SWAP')"; $log.ToArray() | Where-Object { $_ -match 'HOT-SWAP' } | Select-Object -First 12 | ForEach-Object { Write-Host "  $_" }
+          if ($promoted -eq 1) { Write-Host "CASE double-write-one-swap PASS" } else { Write-Host "CASE double-write-one-swap FAIL ($promoted)"; $fail++ }
+          if ((Test-Path "$bin\wkappbot-core.exe.bak") -and -not (Test-Path "$bin\wkappbot-core.new.exe")) { Write-Host "CASE valid-new-exe-promoted-with-bak PASS" } else { Write-Host "CASE valid-new-exe-promoted-with-bak FAIL (bak=$(Test-Path "$bin\wkappbot-core.exe.bak") new=$(Test-Path "$bin\wkappbot-core.new.exe"))"; $fail++ }
+          if (Test-Path "$bin\wkappbot-core.exe") { Write-Host "CASE exe-still-present PASS" } else { Write-Host "CASE exe-still-present FAIL"; $fail++ }
+          Write-Host "core pids at end: $(Cores)"
+          try { $p.Kill() } catch { }
+          Write-Host "FAILS=$fail"
+          exit $fail

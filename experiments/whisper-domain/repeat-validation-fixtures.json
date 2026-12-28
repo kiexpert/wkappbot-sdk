@@ -1,0 +1,116 @@
+[
+  {
+    "ordinal": 1,
+    "path": "en-dictation-whisper/115-cursor-whisper.wav",
+    "set": "en-dictation-whisper",
+    "sha256": "721e33e65c75a7dfe4756a0f1fb78949c3c6bf19698e198bb8bec96ed461b7bf"
+  },
+  {
+    "ordinal": 2,
+    "path": "en-dictation-whisper/073-notion-whisper.wav",
+    "set": "en-dictation-whisper",
+    "sha256": "01a5257ed55ac92d6286814a17895f5762707f0dea4e41bb0baad8a41ecdd41e"
+  },
+  {
+    "ordinal": 3,
+    "path": "en-dictation-whisper/070-notion-whisper.wav",
+    "set": "en-dictation-whisper",
+    "sha256": "eafd6ae579d0ed6e3547fdbc6813eaaf227a4a82b151f9329c08170687604114"
+  },
+  {
+    "ordinal": 4,
+    "path": "en-dictation-whisper/075-notion-whisper.wav",
+    "set": "en-dictation-whisper",
+    "sha256": "b2a9ce8340e810ecca527752a817f0b095c33ae75415088a6f17f9a806e4368a"
+  },
+  {
+    "ordinal": 5,
+    "path": "en-dictation-whisper/042-slack-whisper.wav",
+    "set": "en-dictation-whisper",
+    "sha256": "21c5c08682a3282651809e732624bbe2a87669432df7f2dbd446f47f28dcb030"
+  },
+  {
+    "ordinal": 6,
+    "path": "en-dictation-whisper/071-notion-whisper.wav",
+    "set": "en-dictation-whisper",
+    "sha256": "32534cdc36810da9f577be70e7da16863011e0b230f35a979796665884906442"
+  },
+  {
+    "ordinal": 7,
+    "path": "en-dictation-whisper/040-slack-whisper.wav",
+    "set": "en-dictation-whisper",
+    "sha256": "ecc9fbfaf96599064308773375a38c653ce4a86f5891cfbad37a481c00d0dc68"
+  },
+  {
+    "ordinal": 8,
+    "path": "en-dictation-whisper/072-notion-whisper.wav",
+    "set": "en-dictation-whisper",
+    "sha256": "bdfc406df069171ae9afe3677f35f50c5f151313be89291f2b22321fd4430bc0"
+  },
+  {
+    "ordinal": 9,
+    "path": "en-dictation/007-x-twitter.wav",
+    "set": "en-dictation",
+    "sha256": "0ade11b191dcbf5a30387d648ef84e7a3616b0cc33678f72ef8d9ede68afc2d8"
+  },
+  {
+    "ordinal": 10,
+    "path": "nonspeech/hum-120hz.wav",
+    "set": "nonspeech",
+    "sha256": "ea99cc048b64610dad907e013e591abaf12f9d388ff78599b79dff77a39fe437"
+  },
+  {
+    "ordinal": 11,
+    "path": "nonspeech/hum-50hz.wav",
+    "set": "nonspeech",
+    "sha256": "af760cc7de86a2c5f048744bee8bb41e1de450a5846be7d55dd6c02baaffd089"
+  },
+  {
+    "ordinal": 12,
+    "path": "nonspeech/hum-60hz.wav",
+    "set": "nonspeech",
+    "sha256": "12e7e3742aeb34eed18706fda3610e930c2f074ca1611e195ad64f4514472134"
+  },
+  {
+    "ordinal": 13,
+    "path": "nonspeech/noise-burst.wav",
+    "set": "nonspeech",
+    "sha256": "3fb1e9b0ea2d3e80222acd7c473ce54d845a375477f8390977d2676acf3071ba"
+  },
+  {
+    "ordinal": 14,
+    "path": "nonspeech/room-noise-35dbfs.wav",
+    "set": "nonspeech",
+    "sha256": "8e9e6f093142ff1eaafeb0ac29cf3660c5519e814d405f4f41bd23d7b698ce3c"
+  },
+  {
+    "ordinal": 15,
+    "path": "nonspeech/room-noise-45dbfs.wav",
+    "set": "nonspeech",
+    "sha256": "ef41fc890843ee4df8478e1dd0f4f4d8fd57443b216983c20e7ba29d0b986e2b"
+  },
+  {
+    "ordinal": 16,
+    "path": "nonspeech/room-noise-60dbfs.wav",
+    "set": "nonspeech",
+    "sha256": "05d1987112801b7ade9194e0854c18b6e13100f6caea648308b728c139e5e051"
+  },
+  {
+    "ordinal": 17,
+    "path": "nonspeech/silence-10s.wav",
+    "set": "nonspeech",
+    "sha256": "ee7bea4232762775f8fce9b3e27e4d3948c8ac6a45a87ca769f703d6eed0b448"
+  },
+  {
+    "ordinal": 18,
+    "path": "nonspeech/silence-30s.wav",
+    "set": "nonspeech",
+    "sha256": "40abc924dc63f75aafb2400bb99fd66741e22eb9ff2450973a18db53a06286ac"
+  },
+  {
+    "ordinal": 19,
+    "path": "nonspeech/silence-3s.wav",
+    "set": "nonspeech",
+    "sha256": "d303811b8c84619667cd0501342f84ec6cbe69f7aa3856dcf52fabda374c92b8"
+  }
+]

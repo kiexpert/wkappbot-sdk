@@ -1,0 +1,29 @@
+diff --git a/src/asr/CMakeLists.txt b/src/asr/CMakeLists.txt
+index 32a9ee3..a0f0062 100644
+--- a/src/asr/CMakeLists.txt
++++ b/src/asr/CMakeLists.txt
+@@ -62,6 +62,10 @@ target_link_libraries(nemo_speech_asr PUBLIC nemo_speech_runtime_ggml)
+ 
+ include(${CMAKE_SOURCE_DIR}/cmake/sentencepiece.cmake)
+ nemo_speech_link_sentencepiece(nemo_speech_asr)
++if(ANDROID)
++    # Android protobuf-lite emits __android_log_write.
++    target_link_libraries(nemo_speech_asr PRIVATE log)
++endif()
+ set(_NEMO_SPEECH_SENTENCEPIECE_LICENSE_DIR
+     "${NEMO_SPEECH_DEPENDENCY_PREFIX}/sentencepiece/share/licenses/nemo-speech/third_party/sentencepiece")
+ if(EXISTS "${_NEMO_SPEECH_SENTENCEPIECE_LICENSE_DIR}/LICENSE")
+@@ -94,8 +98,11 @@ target_compile_definitions(nemo_speech_asr_c PRIVATE NEMO_SPEECH_ASR_BUILD)
+ # SOVERSION 2: nemo_speech_asr_salm_config grew (n_cpu_moe, batched)
+ set_target_properties(nemo_speech_asr_c PROPERTIES
+     CXX_VISIBILITY_PRESET hidden
+-    VISIBILITY_INLINES_HIDDEN ON
+-    SOVERSION 2)
++    VISIBILITY_INLINES_HIDDEN ON)
++# Android APK native libraries require unversioned lib*.so filenames.
++if(NOT ANDROID)
++    set_target_properties(nemo_speech_asr_c PROPERTIES SOVERSION 2)
++endif()
+ if(UNIX AND NOT APPLE)
+     target_link_options(nemo_speech_asr_c PRIVATE
+         "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/c_api.map")

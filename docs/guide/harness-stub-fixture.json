@@ -1,0 +1,152 @@
+{
+  "about": "Cases for the STUB harness-core, replayed by services/wksig/test/session-test.mjs (JS) and HarnessCoreTest (Kotlin): decide({tool,args}) must give exactly `expect`. Replaced by the kih harness-verdict fixture when the extracted module lands.",
+  "cases": [
+    {
+      "tool": "notify_send",
+      "args": {
+        "recipientId": "x",
+        "text": "y"
+      },
+      "expect": {
+        "verdict": "allow",
+        "text": "",
+        "skill": null
+      }
+    },
+    {
+      "tool": "a11y_tree",
+      "args": {},
+      "expect": {
+        "verdict": "allow",
+        "text": "",
+        "skill": null
+      }
+    },
+    {
+      "tool": "a11y_click",
+      "args": {
+        "__harness_test_block": true
+      },
+      "expect": {
+        "verdict": "block",
+        "text": "harness-core test rule: this call is blocked.",
+        "skill": "harness-test"
+      }
+    },
+    {
+      "tool": "notify_send",
+      "args": {
+        "__harness_test_block": true
+      },
+      "expect": {
+        "verdict": "block",
+        "text": "harness-core test rule: this call is blocked.",
+        "skill": "harness-test"
+      }
+    },
+    {
+      "tool": "notify_send",
+      "args": {
+        "__harness_test_block": false
+      },
+      "expect": {
+        "verdict": "allow",
+        "text": "",
+        "skill": null
+      }
+    },
+    {
+      "tool": "saf_write",
+      "args": {
+        "path": "/data/user/0/kr.kivilab.appbot/cache/tmp/proj/a.txt",
+        "text": "x"
+      },
+      "expect": {
+        "verdict": "warn",
+        "text": "Repo or work files written here may be purged or replaced by Android (cacheDir, cacheDir/tmp or the install dir) and be lost. Documents, Download or any folder of your own is safer. This call is not blocked.",
+        "skill": "storage-purgeable-path"
+      }
+    },
+    {
+      "tool": "wkappbot_cli",
+      "args": {
+        "args": [
+          "git",
+          "clone",
+          "https://example.org/o/r.git",
+          "/data/data/kr.kivilab.appbot/cache/r"
+        ]
+      },
+      "expect": {
+        "verdict": "warn",
+        "text": "Repo or work files written here may be purged or replaced by Android (cacheDir, cacheDir/tmp or the install dir) and be lost. Documents, Download or any folder of your own is safer. This call is not blocked.",
+        "skill": "storage-purgeable-path"
+      }
+    },
+    {
+      "tool": "wkappbot_cli",
+      "args": {
+        "args": [
+          "git",
+          "init",
+          "/data/app/~~x==/kr.kivilab.appbot-1/base/work"
+        ]
+      },
+      "expect": {
+        "verdict": "warn",
+        "text": "Repo or work files written here may be purged or replaced by Android (cacheDir, cacheDir/tmp or the install dir) and be lost. Documents, Download or any folder of your own is safer. This call is not blocked.",
+        "skill": "storage-purgeable-path"
+      }
+    },
+    {
+      "tool": "saf_write",
+      "args": {
+        "path": "/storage/emulated/0/Documents/anything/a.txt",
+        "text": "x"
+      },
+      "expect": {
+        "verdict": "allow",
+        "text": "",
+        "skill": null
+      }
+    },
+    {
+      "tool": "saf_write",
+      "args": {
+        "path": "/storage/emulated/0/Download/anything/a.txt",
+        "text": "x"
+      },
+      "expect": {
+        "verdict": "allow",
+        "text": "",
+        "skill": null
+      }
+    },
+    {
+      "tool": "wkappbot_cli",
+      "args": {
+        "args": [
+          "git",
+          "init",
+          "/storage/emulated/0/MyWork/proj"
+        ]
+      },
+      "expect": {
+        "verdict": "allow",
+        "text": "",
+        "skill": null
+      }
+    },
+    {
+      "tool": "saf_read",
+      "args": {
+        "path": "/data/user/0/kr.kivilab.appbot/cache/tmp/proj/a.txt"
+      },
+      "expect": {
+        "verdict": "allow",
+        "text": "",
+        "skill": null
+      }
+    }
+  ]
+}

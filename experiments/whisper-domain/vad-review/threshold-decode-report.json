@@ -1,0 +1,1178 @@
+{
+  "scope": "Post-retention exploratory 0.05/0.10 candidate ASR comparison on same 24 public clips. Raw and stock .5 counts carried verbatim from pinned prior actual report, not rerun. No independent holdout or operational threshold selected.",
+  "base_report_sha256": "55661112f0c6d5f53104426e98cfdb39736916faf3177f0a81f32fb1471d2c58",
+  "threshold_report_sha256": "6b19a4733228d7b3a9a06da269202860edfe8a1a440653b92e9a43bc3f862ccf",
+  "engine": "1.2.1",
+  "ctranslate2": "4.9.5",
+  "onnxruntime": "1.32.0",
+  "model_files": {
+    "config.json": "f3bc3821e9fc76a27bae538e11ae5b677dcdd352b4600429ce7951d398569aeb",
+    "model.bin": "2a166925539a16005f14ff328359f9b9adb9dc4fb631bb3b227526862e93e2ef",
+    "tokenizer.json": "929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df",
+    "vocabulary.txt": "ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf"
+  },
+  "vad_sha256": "4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2",
+  "stock_settings": {
+    "threshold": 0.5,
+    "neg_threshold": null,
+    "min_speech_duration_ms": 0,
+    "max_speech_duration_s": "infinity",
+    "min_silence_duration_ms": 2000,
+    "speech_pad_ms": 400
+  },
+  "candidate_thresholds": [
+    0.05,
+    0.1
+  ],
+  "rows": [
+    {
+      "source": "hey-lemon",
+      "ordinal": 1,
+      "kind": "whisper",
+      "audio_sha256": "721e33e65c75a7dfe4756a0f1fb78949c3c6bf19698e198bb8bec96ed461b7bf",
+      "reference_words": 48,
+      "conditions": {
+        "raw": {
+          "substitutions": 5,
+          "deletions": 0,
+          "insertions": 3,
+          "word_edits": 8,
+          "recognized_words": 51
+        },
+        "stock": {
+          "substitutions": 3,
+          "deletions": 42,
+          "insertions": 0,
+          "word_edits": 45,
+          "recognized_words": 6
+        },
+        "0.05": {
+          "substitutions": 6,
+          "deletions": 10,
+          "insertions": 3,
+          "word_edits": 19,
+          "recognized_words": 41,
+          "host_s": 2.6419
+        },
+        "0.1": {
+          "substitutions": 6,
+          "deletions": 13,
+          "insertions": 1,
+          "word_edits": 20,
+          "recognized_words": 36,
+          "host_s": 2.5361
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 2,
+      "kind": "whisper",
+      "audio_sha256": "01a5257ed55ac92d6286814a17895f5762707f0dea4e41bb0baad8a41ecdd41e",
+      "reference_words": 55,
+      "conditions": {
+        "raw": {
+          "substitutions": 6,
+          "deletions": 1,
+          "insertions": 4,
+          "word_edits": 11,
+          "recognized_words": 58
+        },
+        "stock": {
+          "substitutions": 1,
+          "deletions": 51,
+          "insertions": 0,
+          "word_edits": 52,
+          "recognized_words": 4
+        },
+        "0.05": {
+          "substitutions": 1,
+          "deletions": 28,
+          "insertions": 1,
+          "word_edits": 30,
+          "recognized_words": 28,
+          "host_s": 2.3937
+        },
+        "0.1": {
+          "substitutions": 3,
+          "deletions": 28,
+          "insertions": 1,
+          "word_edits": 32,
+          "recognized_words": 28,
+          "host_s": 1.4284
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 3,
+      "kind": "whisper",
+      "audio_sha256": "eafd6ae579d0ed6e3547fdbc6813eaaf227a4a82b151f9329c08170687604114",
+      "reference_words": 37,
+      "conditions": {
+        "raw": {
+          "substitutions": 7,
+          "deletions": 1,
+          "insertions": 5,
+          "word_edits": 13,
+          "recognized_words": 41
+        },
+        "stock": {
+          "substitutions": 5,
+          "deletions": 2,
+          "insertions": 6,
+          "word_edits": 13,
+          "recognized_words": 41
+        },
+        "0.05": {
+          "substitutions": 7,
+          "deletions": 1,
+          "insertions": 5,
+          "word_edits": 13,
+          "recognized_words": 41,
+          "host_s": 1.4118
+        },
+        "0.1": {
+          "substitutions": 5,
+          "deletions": 2,
+          "insertions": 6,
+          "word_edits": 13,
+          "recognized_words": 41,
+          "host_s": 1.4845
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 4,
+      "kind": "whisper",
+      "audio_sha256": "b2a9ce8340e810ecca527752a817f0b095c33ae75415088a6f17f9a806e4368a",
+      "reference_words": 58,
+      "conditions": {
+        "raw": {
+          "substitutions": 4,
+          "deletions": 1,
+          "insertions": 1,
+          "word_edits": 6,
+          "recognized_words": 58
+        },
+        "stock": {
+          "substitutions": 0,
+          "deletions": 58,
+          "insertions": 0,
+          "word_edits": 58,
+          "recognized_words": 0
+        },
+        "0.05": {
+          "substitutions": 3,
+          "deletions": 9,
+          "insertions": 1,
+          "word_edits": 13,
+          "recognized_words": 50,
+          "host_s": 2.3029
+        },
+        "0.1": {
+          "substitutions": 2,
+          "deletions": 12,
+          "insertions": 0,
+          "word_edits": 14,
+          "recognized_words": 46,
+          "host_s": 1.12
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 5,
+      "kind": "whisper",
+      "audio_sha256": "21c5c08682a3282651809e732624bbe2a87669432df7f2dbd446f47f28dcb030",
+      "reference_words": 119,
+      "conditions": {
+        "raw": {
+          "substitutions": 24,
+          "deletions": 6,
+          "insertions": 3,
+          "word_edits": 33,
+          "recognized_words": 116
+        },
+        "stock": {
+          "substitutions": 2,
+          "deletions": 106,
+          "insertions": 0,
+          "word_edits": 108,
+          "recognized_words": 13
+        },
+        "0.05": {
+          "substitutions": 18,
+          "deletions": 55,
+          "insertions": 2,
+          "word_edits": 75,
+          "recognized_words": 66,
+          "host_s": 2.4264
+        },
+        "0.1": {
+          "substitutions": 13,
+          "deletions": 62,
+          "insertions": 3,
+          "word_edits": 78,
+          "recognized_words": 60,
+          "host_s": 2.5391
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 6,
+      "kind": "whisper",
+      "audio_sha256": "32534cdc36810da9f577be70e7da16863011e0b230f35a979796665884906442",
+      "reference_words": 133,
+      "conditions": {
+        "raw": {
+          "substitutions": 27,
+          "deletions": 9,
+          "insertions": 6,
+          "word_edits": 42,
+          "recognized_words": 130
+        },
+        "stock": {
+          "substitutions": 1,
+          "deletions": 130,
+          "insertions": 0,
+          "word_edits": 131,
+          "recognized_words": 3
+        },
+        "0.05": {
+          "substitutions": 16,
+          "deletions": 60,
+          "insertions": 3,
+          "word_edits": 79,
+          "recognized_words": 76,
+          "host_s": 2.5729
+        },
+        "0.1": {
+          "substitutions": 15,
+          "deletions": 73,
+          "insertions": 3,
+          "word_edits": 91,
+          "recognized_words": 63,
+          "host_s": 2.5315
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 7,
+      "kind": "whisper",
+      "audio_sha256": "ecc9fbfaf96599064308773375a38c653ce4a86f5891cfbad37a481c00d0dc68",
+      "reference_words": 196,
+      "conditions": {
+        "raw": {
+          "substitutions": 36,
+          "deletions": 3,
+          "insertions": 23,
+          "word_edits": 62,
+          "recognized_words": 216
+        },
+        "stock": {
+          "substitutions": 3,
+          "deletions": 185,
+          "insertions": 0,
+          "word_edits": 188,
+          "recognized_words": 11
+        },
+        "0.05": {
+          "substitutions": 26,
+          "deletions": 76,
+          "insertions": 6,
+          "word_edits": 108,
+          "recognized_words": 126,
+          "host_s": 3.5862
+        },
+        "0.1": {
+          "substitutions": 36,
+          "deletions": 85,
+          "insertions": 7,
+          "word_edits": 128,
+          "recognized_words": 118,
+          "host_s": 2.8852
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 8,
+      "kind": "whisper",
+      "audio_sha256": "bdfc406df069171ae9afe3677f35f50c5f151313be89291f2b22321fd4430bc0",
+      "reference_words": 285,
+      "conditions": {
+        "raw": {
+          "substitutions": 53,
+          "deletions": 13,
+          "insertions": 22,
+          "word_edits": 88,
+          "recognized_words": 294
+        },
+        "stock": {
+          "substitutions": 3,
+          "deletions": 280,
+          "insertions": 0,
+          "word_edits": 283,
+          "recognized_words": 5
+        },
+        "0.05": {
+          "substitutions": 37,
+          "deletions": 194,
+          "insertions": 3,
+          "word_edits": 234,
+          "recognized_words": 94,
+          "host_s": 3.1288
+        },
+        "0.1": {
+          "substitutions": 31,
+          "deletions": 220,
+          "insertions": 3,
+          "word_edits": 254,
+          "recognized_words": 68,
+          "host_s": 2.4965
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 9,
+      "kind": "normal",
+      "audio_sha256": "0ade11b191dcbf5a30387d648ef84e7a3616b0cc33678f72ef8d9ede68afc2d8",
+      "reference_words": 141,
+      "conditions": {
+        "raw": {
+          "substitutions": 3,
+          "deletions": 1,
+          "insertions": 1,
+          "word_edits": 5,
+          "recognized_words": 141
+        },
+        "stock": {
+          "substitutions": 1,
+          "deletions": 1,
+          "insertions": 1,
+          "word_edits": 3,
+          "recognized_words": 141
+        },
+        "0.05": {
+          "substitutions": 3,
+          "deletions": 1,
+          "insertions": 1,
+          "word_edits": 5,
+          "recognized_words": 141,
+          "host_s": 3.5841
+        },
+        "0.1": {
+          "substitutions": 3,
+          "deletions": 1,
+          "insertions": 1,
+          "word_edits": 5,
+          "recognized_words": 141,
+          "host_s": 3.8641
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 10,
+      "kind": "nonspeech",
+      "audio_sha256": "ea99cc048b64610dad907e013e591abaf12f9d388ff78599b79dff77a39fe437",
+      "reference_words": 0,
+      "conditions": {
+        "raw": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0
+        },
+        "stock": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 1,
+          "word_edits": 1,
+          "recognized_words": 1
+        },
+        "0.05": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 1,
+          "word_edits": 1,
+          "recognized_words": 1,
+          "host_s": 0.8353
+        },
+        "0.1": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 1,
+          "word_edits": 1,
+          "recognized_words": 1,
+          "host_s": 0.8142
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 11,
+      "kind": "nonspeech",
+      "audio_sha256": "af760cc7de86a2c5f048744bee8bb41e1de450a5846be7d55dd6c02baaffd089",
+      "reference_words": 0,
+      "conditions": {
+        "raw": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 1,
+          "word_edits": 1,
+          "recognized_words": 1
+        },
+        "stock": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0
+        },
+        "0.05": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0,
+          "host_s": 0.0487
+        },
+        "0.1": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0,
+          "host_s": 0.04
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 12,
+      "kind": "nonspeech",
+      "audio_sha256": "12e7e3742aeb34eed18706fda3610e930c2f074ca1611e195ad64f4514472134",
+      "reference_words": 0,
+      "conditions": {
+        "raw": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 45,
+          "word_edits": 45,
+          "recognized_words": 45
+        },
+        "stock": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0
+        },
+        "0.05": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0,
+          "host_s": 0.7693
+        },
+        "0.1": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0,
+          "host_s": 0.0527
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 13,
+      "kind": "nonspeech",
+      "audio_sha256": "3fb1e9b0ea2d3e80222acd7c473ce54d845a375477f8390977d2676acf3071ba",
+      "reference_words": 0,
+      "conditions": {
+        "raw": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 1,
+          "word_edits": 1,
+          "recognized_words": 1
+        },
+        "stock": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0
+        },
+        "0.05": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 1,
+          "word_edits": 1,
+          "recognized_words": 1,
+          "host_s": 0.8396
+        },
+        "0.1": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0,
+          "host_s": 0.0813
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 14,
+      "kind": "nonspeech",
+      "audio_sha256": "8e9e6f093142ff1eaafeb0ac29cf3660c5519e814d405f4f41bd23d7b698ce3c",
+      "reference_words": 0,
+      "conditions": {
+        "raw": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 1,
+          "word_edits": 1,
+          "recognized_words": 1
+        },
+        "stock": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0
+        },
+        "0.05": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0,
+          "host_s": 0.043
+        },
+        "0.1": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0,
+          "host_s": 0.0451
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 15,
+      "kind": "nonspeech",
+      "audio_sha256": "ef41fc890843ee4df8478e1dd0f4f4d8fd57443b216983c20e7ba29d0b986e2b",
+      "reference_words": 0,
+      "conditions": {
+        "raw": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0
+        },
+        "stock": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0
+        },
+        "0.05": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 47,
+          "word_edits": 47,
+          "recognized_words": 47,
+          "host_s": 1.6546
+        },
+        "0.1": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0,
+          "host_s": 0.0449
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 16,
+      "kind": "nonspeech",
+      "audio_sha256": "05d1987112801b7ade9194e0854c18b6e13100f6caea648308b728c139e5e051",
+      "reference_words": 0,
+      "conditions": {
+        "raw": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 52,
+          "word_edits": 52,
+          "recognized_words": 52
+        },
+        "stock": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0
+        },
+        "0.05": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0,
+          "host_s": 0.6861
+        },
+        "0.1": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0,
+          "host_s": 0.0448
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 17,
+      "kind": "nonspeech",
+      "audio_sha256": "ee7bea4232762775f8fce9b3e27e4d3948c8ac6a45a87ca769f703d6eed0b448",
+      "reference_words": 0,
+      "conditions": {
+        "raw": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 1,
+          "word_edits": 1,
+          "recognized_words": 1
+        },
+        "stock": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0
+        },
+        "0.05": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0,
+          "host_s": 0.0404
+        },
+        "0.1": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0,
+          "host_s": 0.034
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 18,
+      "kind": "nonspeech",
+      "audio_sha256": "40abc924dc63f75aafb2400bb99fd66741e22eb9ff2450973a18db53a06286ac",
+      "reference_words": 0,
+      "conditions": {
+        "raw": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 1,
+          "word_edits": 1,
+          "recognized_words": 1
+        },
+        "stock": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0
+        },
+        "0.05": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0,
+          "host_s": 0.0852
+        },
+        "0.1": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0,
+          "host_s": 0.0835
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 19,
+      "kind": "nonspeech",
+      "audio_sha256": "d303811b8c84619667cd0501342f84ec6cbe69f7aa3856dcf52fabda374c92b8",
+      "reference_words": 0,
+      "conditions": {
+        "raw": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 1,
+          "word_edits": 1,
+          "recognized_words": 1
+        },
+        "stock": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0
+        },
+        "0.05": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0,
+          "host_s": 0.0143
+        },
+        "0.1": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 0,
+          "host_s": 0.0213
+        }
+      }
+    },
+    {
+      "source": "daniel",
+      "ordinal": 1,
+      "kind": "whisper",
+      "audio_sha256": "a72fe7124494213000cbadc565256c4aa60ec23344691b9200174b1e1fdc01cd",
+      "reference_words": 138,
+      "conditions": {
+        "raw": {
+          "substitutions": 8,
+          "deletions": 0,
+          "insertions": 3,
+          "word_edits": 11,
+          "recognized_words": 141
+        },
+        "stock": {
+          "substitutions": 11,
+          "deletions": 0,
+          "insertions": 4,
+          "word_edits": 15,
+          "recognized_words": 142
+        },
+        "0.05": {
+          "substitutions": 8,
+          "deletions": 0,
+          "insertions": 3,
+          "word_edits": 11,
+          "recognized_words": 141,
+          "host_s": 5.0474
+        },
+        "0.1": {
+          "substitutions": 8,
+          "deletions": 0,
+          "insertions": 3,
+          "word_edits": 11,
+          "recognized_words": 141,
+          "host_s": 4.5775
+        }
+      }
+    },
+    {
+      "source": "daniel",
+      "ordinal": 2,
+      "kind": "whisper",
+      "audio_sha256": "4a2b9a782515e562de4f7b59be83a62ad216b89d86ba7e4b9573cd36728bdb47",
+      "reference_words": 138,
+      "conditions": {
+        "raw": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 138
+        },
+        "stock": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 138
+        },
+        "0.05": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 138,
+          "host_s": 2.9166
+        },
+        "0.1": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "word_edits": 0,
+          "recognized_words": 138,
+          "host_s": 2.9723
+        }
+      }
+    },
+    {
+      "source": "daniel",
+      "ordinal": 3,
+      "kind": "whisper",
+      "audio_sha256": "d8c6041ca728c6e6a48b407d69af10f652b39b81bd7e35324a8550faf2ae1b81",
+      "reference_words": 142,
+      "conditions": {
+        "raw": {
+          "substitutions": 7,
+          "deletions": 0,
+          "insertions": 54,
+          "word_edits": 61,
+          "recognized_words": 196
+        },
+        "stock": {
+          "substitutions": 5,
+          "deletions": 0,
+          "insertions": 53,
+          "word_edits": 58,
+          "recognized_words": 195
+        },
+        "0.05": {
+          "substitutions": 7,
+          "deletions": 0,
+          "insertions": 54,
+          "word_edits": 61,
+          "recognized_words": 196,
+          "host_s": 5.3844
+        },
+        "0.1": {
+          "substitutions": 7,
+          "deletions": 0,
+          "insertions": 54,
+          "word_edits": 61,
+          "recognized_words": 196,
+          "host_s": 4.9001
+        }
+      }
+    },
+    {
+      "source": "daniel",
+      "ordinal": 4,
+      "kind": "normal",
+      "audio_sha256": "e1136ca55f9c8aac2b701c944e162dc67ba78efb723048c3119c700ff2b66c27",
+      "reference_words": 142,
+      "conditions": {
+        "raw": {
+          "substitutions": 2,
+          "deletions": 0,
+          "insertions": 1,
+          "word_edits": 3,
+          "recognized_words": 143
+        },
+        "stock": {
+          "substitutions": 2,
+          "deletions": 0,
+          "insertions": 1,
+          "word_edits": 3,
+          "recognized_words": 143
+        },
+        "0.05": {
+          "substitutions": 2,
+          "deletions": 0,
+          "insertions": 1,
+          "word_edits": 3,
+          "recognized_words": 143,
+          "host_s": 3.4469
+        },
+        "0.1": {
+          "substitutions": 2,
+          "deletions": 0,
+          "insertions": 1,
+          "word_edits": 3,
+          "recognized_words": 143,
+          "host_s": 3.1883
+        }
+      }
+    },
+    {
+      "source": "daniel",
+      "ordinal": 5,
+      "kind": "normal",
+      "audio_sha256": "c149bafb81f7b948e40d3e1b0001b1ec25efcbc6a3d059f6aa6a54eb9820a26f",
+      "reference_words": 142,
+      "conditions": {
+        "raw": {
+          "substitutions": 4,
+          "deletions": 2,
+          "insertions": 1,
+          "word_edits": 7,
+          "recognized_words": 141
+        },
+        "stock": {
+          "substitutions": 4,
+          "deletions": 2,
+          "insertions": 1,
+          "word_edits": 7,
+          "recognized_words": 141
+        },
+        "0.05": {
+          "substitutions": 4,
+          "deletions": 2,
+          "insertions": 1,
+          "word_edits": 7,
+          "recognized_words": 141,
+          "host_s": 5.1529
+        },
+        "0.1": {
+          "substitutions": 4,
+          "deletions": 1,
+          "insertions": 0,
+          "word_edits": 5,
+          "recognized_words": 141,
+          "host_s": 4.0685
+        }
+      }
+    }
+  ],
+  "summary": {
+    "daniel/normal": {
+      "clips": 2,
+      "reference_words": 284,
+      "conditions": {
+        "raw": {
+          "substitutions": 6,
+          "deletions": 2,
+          "insertions": 2,
+          "word_edits": 10,
+          "recognized_words": 284,
+          "nonempty": 2,
+          "wer": 0.035211
+        },
+        "stock": {
+          "substitutions": 6,
+          "deletions": 2,
+          "insertions": 2,
+          "word_edits": 10,
+          "recognized_words": 284,
+          "nonempty": 2,
+          "wer": 0.035211
+        },
+        "0.05": {
+          "substitutions": 6,
+          "deletions": 2,
+          "insertions": 2,
+          "word_edits": 10,
+          "recognized_words": 284,
+          "nonempty": 2,
+          "wer": 0.035211
+        },
+        "0.1": {
+          "substitutions": 6,
+          "deletions": 1,
+          "insertions": 1,
+          "word_edits": 8,
+          "recognized_words": 284,
+          "nonempty": 2,
+          "wer": 0.028169
+        }
+      }
+    },
+    "daniel/whisper": {
+      "clips": 3,
+      "reference_words": 418,
+      "conditions": {
+        "raw": {
+          "substitutions": 15,
+          "deletions": 0,
+          "insertions": 57,
+          "word_edits": 72,
+          "recognized_words": 475,
+          "nonempty": 3,
+          "wer": 0.172249
+        },
+        "stock": {
+          "substitutions": 16,
+          "deletions": 0,
+          "insertions": 57,
+          "word_edits": 73,
+          "recognized_words": 475,
+          "nonempty": 3,
+          "wer": 0.174641
+        },
+        "0.05": {
+          "substitutions": 15,
+          "deletions": 0,
+          "insertions": 57,
+          "word_edits": 72,
+          "recognized_words": 475,
+          "nonempty": 3,
+          "wer": 0.172249
+        },
+        "0.1": {
+          "substitutions": 15,
+          "deletions": 0,
+          "insertions": 57,
+          "word_edits": 72,
+          "recognized_words": 475,
+          "nonempty": 3,
+          "wer": 0.172249
+        }
+      }
+    },
+    "hey-lemon/nonspeech": {
+      "clips": 10,
+      "reference_words": 0,
+      "conditions": {
+        "raw": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 103,
+          "word_edits": 103,
+          "recognized_words": 103,
+          "nonempty": 8,
+          "wer": null
+        },
+        "stock": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 1,
+          "word_edits": 1,
+          "recognized_words": 1,
+          "nonempty": 1,
+          "wer": null
+        },
+        "0.05": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 49,
+          "word_edits": 49,
+          "recognized_words": 49,
+          "nonempty": 3,
+          "wer": null
+        },
+        "0.1": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 1,
+          "word_edits": 1,
+          "recognized_words": 1,
+          "nonempty": 1,
+          "wer": null
+        }
+      }
+    },
+    "hey-lemon/normal": {
+      "clips": 1,
+      "reference_words": 141,
+      "conditions": {
+        "raw": {
+          "substitutions": 3,
+          "deletions": 1,
+          "insertions": 1,
+          "word_edits": 5,
+          "recognized_words": 141,
+          "nonempty": 1,
+          "wer": 0.035461
+        },
+        "stock": {
+          "substitutions": 1,
+          "deletions": 1,
+          "insertions": 1,
+          "word_edits": 3,
+          "recognized_words": 141,
+          "nonempty": 1,
+          "wer": 0.021277
+        },
+        "0.05": {
+          "substitutions": 3,
+          "deletions": 1,
+          "insertions": 1,
+          "word_edits": 5,
+          "recognized_words": 141,
+          "nonempty": 1,
+          "wer": 0.035461
+        },
+        "0.1": {
+          "substitutions": 3,
+          "deletions": 1,
+          "insertions": 1,
+          "word_edits": 5,
+          "recognized_words": 141,
+          "nonempty": 1,
+          "wer": 0.035461
+        }
+      }
+    },
+    "hey-lemon/whisper": {
+      "clips": 8,
+      "reference_words": 931,
+      "conditions": {
+        "raw": {
+          "substitutions": 162,
+          "deletions": 34,
+          "insertions": 67,
+          "word_edits": 263,
+          "recognized_words": 964,
+          "nonempty": 8,
+          "wer": 0.282492
+        },
+        "stock": {
+          "substitutions": 18,
+          "deletions": 854,
+          "insertions": 6,
+          "word_edits": 878,
+          "recognized_words": 83,
+          "nonempty": 7,
+          "wer": 0.943072
+        },
+        "0.05": {
+          "substitutions": 114,
+          "deletions": 433,
+          "insertions": 24,
+          "word_edits": 571,
+          "recognized_words": 522,
+          "nonempty": 8,
+          "wer": 0.613319
+        },
+        "0.1": {
+          "substitutions": 111,
+          "deletions": 495,
+          "insertions": 24,
+          "word_edits": 630,
+          "recognized_words": 460,
+          "nonempty": 8,
+          "wer": 0.676692
+        }
+      }
+    }
+  },
+  "automatic_gate": false
+}

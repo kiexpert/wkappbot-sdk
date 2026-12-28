@@ -1,0 +1,772 @@
+{
+  "status": "complete",
+  "rows": [
+    {
+      "name": "fleurs-2",
+      "group": "ko",
+      "split": "dev",
+      "metric": "ko",
+      "input_sha256": "a86a475522ac41888abef24ee733afcf0defeb66c5b5d6a06af7c281d18a279f",
+      "input_samples": 161280,
+      "lid": {
+        "192": {
+          "top_language": "ko",
+          "probability": 0.993545,
+          "runnerup_probability": 0.00213887,
+          "decision": "ko",
+          "lid_ms": 1241.87
+        },
+        "1500": {
+          "top_language": "ko",
+          "probability": 0.989412,
+          "runnerup_probability": 0.00429315,
+          "decision": "ko",
+          "lid_ms": 6492.86
+        }
+      },
+      "vad": {
+        "setup_ms": 1161.25,
+        "vad_ms": 23.0112,
+        "first_sample": 20992,
+        "prefix_samples": 40960,
+        "voiced_windows": 79
+      }
+    },
+    {
+      "name": "fleurs-3",
+      "group": "ko",
+      "split": "dev",
+      "metric": "ko",
+      "input_sha256": "206effc96bd11bb8db99b9105ae5c55dba8da39d3c110422cf59fea90b64f12c",
+      "input_samples": 116160,
+      "lid": {
+        "192": {
+          "top_language": "ko",
+          "probability": 0.906393,
+          "runnerup_probability": 0.0306287,
+          "decision": "ko",
+          "lid_ms": 794.508
+        },
+        "1500": {
+          "top_language": "ko",
+          "probability": 0.953496,
+          "runnerup_probability": 0.0179163,
+          "decision": "ko",
+          "lid_ms": 5288.0
+        }
+      },
+      "vad": {
+        "setup_ms": 1161.25,
+        "vad_ms": 17.8566,
+        "first_sample": 14336,
+        "prefix_samples": 40960,
+        "voiced_windows": 78
+      }
+    },
+    {
+      "name": "fosdem-package",
+      "group": "en",
+      "split": "dev",
+      "metric": "en",
+      "input_sha256": "10573e8f000bf342bc95abb5bfaa3ac5423d636816c74aad253559e68bfddc35",
+      "input_samples": 154880,
+      "lid": {
+        "192": {
+          "top_language": "en",
+          "probability": 0.925756,
+          "runnerup_probability": 0.0248628,
+          "decision": "en",
+          "lid_ms": 768.82
+        },
+        "1500": {
+          "top_language": "en",
+          "probability": 0.916697,
+          "runnerup_probability": 0.0123665,
+          "decision": "en",
+          "lid_ms": 5753.15
+        }
+      },
+      "vad": {
+        "setup_ms": 1161.25,
+        "vad_ms": 12.2567,
+        "first_sample": 1536,
+        "prefix_samples": 40960,
+        "voiced_windows": 72
+      }
+    },
+    {
+      "name": "fleurs-4",
+      "group": "ko",
+      "split": "heldout",
+      "metric": "ko",
+      "input_sha256": "554c36fd5752fae107c7509be6161f813040556e63939c30fd65305f3129b681",
+      "input_samples": 159360,
+      "lid": {
+        "192": {
+          "top_language": "ko",
+          "probability": 0.996167,
+          "runnerup_probability": 0.00151256,
+          "decision": "ko",
+          "lid_ms": 783.839
+        },
+        "1500": {
+          "top_language": "ko",
+          "probability": 0.993617,
+          "runnerup_probability": 0.00258948,
+          "decision": "ko",
+          "lid_ms": 6194.15
+        }
+      },
+      "vad": {
+        "setup_ms": 1161.25,
+        "vad_ms": 22.7282,
+        "first_sample": 23552,
+        "prefix_samples": 40448,
+        "voiced_windows": 79
+      },
+      "decode": {
+        "ko": {
+          "ref": 36,
+          "hyp": 36,
+          "errors": 0,
+          "endpoints": 1,
+          "spans": 1,
+          "decoded_samples": 106560,
+          "input_samples": 159360,
+          "native_ms": 3393.573429,
+          "max_decode_ms": 3393.573429,
+          "host_ms": 3489.804014,
+          "setup_ms": 1470.945978,
+          "empty_spans": 0
+        },
+        "en": {
+          "ref": 36,
+          "hyp": 25,
+          "errors": 36,
+          "endpoints": 1,
+          "spans": 1,
+          "decoded_samples": 106560,
+          "input_samples": 159360,
+          "native_ms": 2580.177519,
+          "max_decode_ms": 2580.177519,
+          "host_ms": 2719.551793,
+          "setup_ms": 788.729658,
+          "empty_spans": 0
+        },
+        "auto": {
+          "ref": 36,
+          "hyp": 36,
+          "errors": 0,
+          "endpoints": 1,
+          "spans": 1,
+          "decoded_samples": 106560,
+          "input_samples": 159360,
+          "native_ms": 9536.419598,
+          "max_decode_ms": 9536.419598,
+          "host_ms": 9599.381228,
+          "setup_ms": 508.145545,
+          "empty_spans": 0
+        }
+      }
+    },
+    {
+      "name": "fleurs-5",
+      "group": "ko",
+      "split": "heldout",
+      "metric": "ko",
+      "input_sha256": "81b099f8d79b97866c264b09b2227f08f710c58164bfc9eeb13e8bc6f40e7fc7",
+      "input_samples": 191040,
+      "lid": {
+        "192": {
+          "top_language": "ko",
+          "probability": 0.983363,
+          "runnerup_probability": 0.00546971,
+          "decision": "ko",
+          "lid_ms": 1203.8
+        },
+        "1500": {
+          "top_language": "ko",
+          "probability": 0.981739,
+          "runnerup_probability": 0.00755227,
+          "decision": "ko",
+          "lid_ms": 5444.24
+        }
+      },
+      "vad": {
+        "setup_ms": 1161.25,
+        "vad_ms": 20.128,
+        "first_sample": 19968,
+        "prefix_samples": 40960,
+        "voiced_windows": 80
+      },
+      "decode": {
+        "ko": {
+          "ref": 47,
+          "hyp": 47,
+          "errors": 0,
+          "endpoints": 1,
+          "spans": 1,
+          "decoded_samples": 139200,
+          "input_samples": 191040,
+          "native_ms": 4160.324276,
+          "max_decode_ms": 4160.324276,
+          "host_ms": 4307.808894,
+          "setup_ms": 755.080797,
+          "empty_spans": 0
+        },
+        "en": {
+          "ref": 47,
+          "hyp": 132,
+          "errors": 132,
+          "endpoints": 1,
+          "spans": 1,
+          "decoded_samples": 139200,
+          "input_samples": 191040,
+          "native_ms": 3298.24597,
+          "max_decode_ms": 3298.24597,
+          "host_ms": 3531.075545,
+          "setup_ms": 826.443447,
+          "empty_spans": 0
+        },
+        "auto": {
+          "ref": 47,
+          "hyp": 47,
+          "errors": 0,
+          "endpoints": 1,
+          "spans": 1,
+          "decoded_samples": 139200,
+          "input_samples": 191040,
+          "native_ms": 8918.892791,
+          "max_decode_ms": 8918.892791,
+          "host_ms": 9041.131006,
+          "setup_ms": 760.899015,
+          "empty_spans": 0
+        }
+      }
+    },
+    {
+      "name": "fosdem-core",
+      "group": "en",
+      "split": "heldout",
+      "metric": "en",
+      "input_sha256": "ad3f322c06a823de2a8755b0a6f5db0d7727efa93dbba4f43a5b9eb1eb68962d",
+      "input_samples": 128000,
+      "lid": {
+        "192": {
+          "top_language": "en",
+          "probability": 0.691805,
+          "runnerup_probability": 0.059408,
+          "decision": "abstain",
+          "lid_ms": 722.158
+        },
+        "1500": {
+          "top_language": "en",
+          "probability": 0.754641,
+          "runnerup_probability": 0.0406986,
+          "decision": "abstain",
+          "lid_ms": 6708.22
+        }
+      },
+      "vad": {
+        "setup_ms": 1161.25,
+        "vad_ms": 17.9364,
+        "first_sample": 512,
+        "prefix_samples": 40960,
+        "voiced_windows": 64
+      },
+      "decode": {
+        "ko": {
+          "ref": 31,
+          "hyp": 1,
+          "errors": 30,
+          "endpoints": 1,
+          "spans": 1,
+          "decoded_samples": 132800,
+          "input_samples": 128000,
+          "native_ms": 11415.268071,
+          "max_decode_ms": 11415.268071,
+          "host_ms": 11482.701288,
+          "setup_ms": 632.107231,
+          "empty_spans": 0
+        },
+        "en": {
+          "ref": 31,
+          "hyp": 31,
+          "errors": 4,
+          "endpoints": 1,
+          "spans": 1,
+          "decoded_samples": 132800,
+          "input_samples": 128000,
+          "native_ms": 2401.480177,
+          "max_decode_ms": 2401.480177,
+          "host_ms": 2456.190571,
+          "setup_ms": 466.117538,
+          "empty_spans": 0
+        },
+        "auto": {
+          "ref": 31,
+          "hyp": 31,
+          "errors": 4,
+          "endpoints": 1,
+          "spans": 1,
+          "decoded_samples": 132800,
+          "input_samples": 128000,
+          "native_ms": 8173.032964,
+          "max_decode_ms": 8173.032964,
+          "host_ms": 8227.261851,
+          "setup_ms": 712.194182,
+          "empty_spans": 0
+        }
+      }
+    },
+    {
+      "name": "fosdem-git",
+      "group": "en",
+      "split": "heldout",
+      "metric": "en",
+      "input_sha256": "5aa438f096fac95b6cf39e3e394ba4d7dca3b25404b2e54ffe29984182597602",
+      "input_samples": 128000,
+      "lid": {
+        "192": {
+          "top_language": "en",
+          "probability": 0.869171,
+          "runnerup_probability": 0.0957075,
+          "decision": "en",
+          "lid_ms": 1022.71
+        },
+        "1500": {
+          "top_language": "en",
+          "probability": 0.630421,
+          "runnerup_probability": 0.349239,
+          "decision": "abstain",
+          "lid_ms": 7613.77
+        }
+      },
+      "vad": {
+        "setup_ms": 1161.25,
+        "vad_ms": 21.9288,
+        "first_sample": 17408,
+        "prefix_samples": 40960,
+        "voiced_windows": 62
+      },
+      "decode": {
+        "ko": {
+          "ref": 18,
+          "hyp": 0,
+          "errors": 18,
+          "endpoints": 1,
+          "spans": 1,
+          "decoded_samples": 107520,
+          "input_samples": 128000,
+          "native_ms": 14828.270506,
+          "max_decode_ms": 14828.270506,
+          "host_ms": 15082.554177,
+          "setup_ms": 1177.942959,
+          "empty_spans": 0
+        },
+        "en": {
+          "ref": 18,
+          "hyp": 16,
+          "errors": 3,
+          "endpoints": 1,
+          "spans": 1,
+          "decoded_samples": 107520,
+          "input_samples": 128000,
+          "native_ms": 2534.103787,
+          "max_decode_ms": 2534.103787,
+          "host_ms": 2611.334327,
+          "setup_ms": 995.43014,
+          "empty_spans": 0
+        },
+        "auto": {
+          "ref": 18,
+          "hyp": 16,
+          "errors": 3,
+          "endpoints": 1,
+          "spans": 1,
+          "decoded_samples": 107520,
+          "input_samples": 128000,
+          "native_ms": 9258.251389,
+          "max_decode_ms": 9258.251389,
+          "host_ms": 9328.39624,
+          "setup_ms": 509.606708,
+          "empty_spans": 0
+        }
+      }
+    },
+    {
+      "name": "hike-510",
+      "group": "mixed",
+      "split": "heldout",
+      "metric": "ko",
+      "input_sha256": "a3d86a3e1dd3dbdad49eca2087fcfc21d27fb43c8c6fa9250c2cb0329ae1ac5e",
+      "input_samples": 162520,
+      "lid": {
+        "192": {
+          "top_language": "ko",
+          "probability": 0.403581,
+          "runnerup_probability": 0.266551,
+          "decision": "abstain",
+          "lid_ms": 1118.98
+        },
+        "1500": {
+          "top_language": "ko",
+          "probability": 0.703633,
+          "runnerup_probability": 0.257193,
+          "decision": "abstain",
+          "lid_ms": 9480.95
+        }
+      },
+      "vad": {
+        "setup_ms": 1161.25,
+        "vad_ms": 23.7716,
+        "first_sample": 11264,
+        "prefix_samples": 40960,
+        "voiced_windows": 80
+      },
+      "decode": {
+        "ko": {
+          "ref": 74,
+          "hyp": 51,
+          "errors": 43,
+          "endpoints": 1,
+          "spans": 1,
+          "decoded_samples": 152320,
+          "input_samples": 162520,
+          "native_ms": 4072.385208,
+          "max_decode_ms": 4072.385208,
+          "host_ms": 4197.066999,
+          "setup_ms": 943.642763,
+          "empty_spans": 0
+        },
+        "en": {
+          "ref": 74,
+          "hyp": 99,
+          "errors": 69,
+          "endpoints": 1,
+          "spans": 1,
+          "decoded_samples": 152320,
+          "input_samples": 162520,
+          "native_ms": 4090.197195,
+          "max_decode_ms": 4090.197195,
+          "host_ms": 4181.393338,
+          "setup_ms": 839.325795,
+          "empty_spans": 0
+        },
+        "auto": {
+          "ref": 74,
+          "hyp": 51,
+          "errors": 43,
+          "endpoints": 1,
+          "spans": 1,
+          "decoded_samples": 152320,
+          "input_samples": 162520,
+          "native_ms": 11399.743072,
+          "max_decode_ms": 11399.743072,
+          "host_ms": 11527.361911,
+          "setup_ms": 523.85988,
+          "empty_spans": 0
+        }
+      }
+    },
+    {
+      "name": "hike-545",
+      "group": "mixed",
+      "split": "heldout",
+      "metric": "ko",
+      "input_sha256": "c2c94ce57beee95033d2884bba1db4201fcd1a1d9e9df1595d761f398d7c1c8c",
+      "input_samples": 147000,
+      "lid": {
+        "192": {
+          "top_language": "en",
+          "probability": 0.995913,
+          "runnerup_probability": 0.00049584,
+          "decision": "en",
+          "lid_ms": 1051.88
+        },
+        "1500": {
+          "top_language": "en",
+          "probability": 0.990525,
+          "runnerup_probability": 0.00188885,
+          "decision": "en",
+          "lid_ms": 6839.23
+        }
+      },
+      "vad": {
+        "setup_ms": 1161.25,
+        "vad_ms": 26.8729,
+        "first_sample": 20480,
+        "prefix_samples": 40960,
+        "voiced_windows": 80
+      },
+      "decode": {
+        "ko": {
+          "ref": 102,
+          "hyp": 106,
+          "errors": 7,
+          "endpoints": 1,
+          "spans": 1,
+          "decoded_samples": 120000,
+          "input_samples": 147000,
+          "native_ms": 43692.803363,
+          "max_decode_ms": 43692.803363,
+          "host_ms": 43752.577671,
+          "setup_ms": 655.19116,
+          "empty_spans": 0
+        },
+        "en": {
+          "ref": 102,
+          "hyp": 107,
+          "errors": 8,
+          "endpoints": 1,
+          "spans": 1,
+          "decoded_samples": 120000,
+          "input_samples": 147000,
+          "native_ms": 1829.502391,
+          "max_decode_ms": 1829.502391,
+          "host_ms": 1889.522946,
+          "setup_ms": 992.415967,
+          "empty_spans": 0
+        },
+        "auto": {
+          "ref": 102,
+          "hyp": 107,
+          "errors": 8,
+          "endpoints": 1,
+          "spans": 1,
+          "decoded_samples": 120000,
+          "input_samples": 147000,
+          "native_ms": 6824.968322,
+          "max_decode_ms": 6824.968322,
+          "host_ms": 6888.545961,
+          "setup_ms": 466.759159,
+          "empty_spans": 0
+        }
+      }
+    },
+    {
+      "name": "fleurs-4-1.5x",
+      "group": "ko",
+      "split": "stress",
+      "metric": "ko",
+      "input_sha256": "3d29bc69b64093a5cab447478f6ce409fccfe76a08e98e86c796d07c2fbf6153",
+      "input_samples": 106503,
+      "lid": {
+        "192": {
+          "top_language": "ko",
+          "probability": 0.991137,
+          "runnerup_probability": 0.00375908,
+          "decision": "ko",
+          "lid_ms": 1278.58
+        },
+        "1500": {
+          "top_language": "ko",
+          "probability": 0.997658,
+          "runnerup_probability": 0.000848728,
+          "decision": "ko",
+          "lid_ms": 6386.59
+        }
+      },
+      "vad": {
+        "setup_ms": 1161.25,
+        "vad_ms": 27.6166,
+        "first_sample": 15872,
+        "prefix_samples": 40960,
+        "voiced_windows": 80
+      }
+    },
+    {
+      "name": "fleurs-4-short",
+      "group": "uncertain",
+      "split": "stress",
+      "metric": "ko",
+      "input_sha256": "5fced6bec7847df6f909f6117de9fae834c9b87f717c782cff523db245cedd8c",
+      "input_samples": 8000,
+      "vad": {
+        "setup_ms": 1161.25,
+        "vad_ms": 4.99245,
+        "first_sample": -1,
+        "prefix_samples": 0,
+        "voiced_windows": 0
+      },
+      "lid": {
+        "192": {
+          "decision": "abstain",
+          "reason": "vad_or_short"
+        },
+        "1500": {
+          "decision": "abstain",
+          "reason": "vad_or_short"
+        }
+      }
+    },
+    {
+      "name": "fleurs-4-noise0db",
+      "group": "ko",
+      "split": "stress",
+      "metric": "ko",
+      "input_sha256": "2519f760dbad624e3a35dd668e397ae336619fe601d9e5a6059664637de7fcc7",
+      "input_samples": 159360,
+      "lid": {
+        "192": {
+          "top_language": "ko",
+          "probability": 0.979182,
+          "runnerup_probability": 0.00649608,
+          "decision": "ko",
+          "lid_ms": 763.465
+        },
+        "1500": {
+          "top_language": "ko",
+          "probability": 0.974817,
+          "runnerup_probability": 0.00766607,
+          "decision": "ko",
+          "lid_ms": 9252.78
+        }
+      },
+      "vad": {
+        "setup_ms": 1161.25,
+        "vad_ms": 22.6619,
+        "first_sample": 23552,
+        "prefix_samples": 40448,
+        "voiced_windows": 79
+      }
+    },
+    {
+      "name": "fosdem-git-1.5x",
+      "group": "en",
+      "split": "stress",
+      "metric": "en",
+      "input_sha256": "575eb479a0d010522de5da63da1af8d32dd8e1b430ca8d049034e5895d65e119",
+      "input_samples": 85199,
+      "lid": {
+        "192": {
+          "top_language": "en",
+          "probability": 0.992579,
+          "runnerup_probability": 0.00492488,
+          "decision": "en",
+          "lid_ms": 875.704
+        },
+        "1500": {
+          "top_language": "en",
+          "probability": 0.932299,
+          "runnerup_probability": 0.0613285,
+          "decision": "en",
+          "lid_ms": 5701.51
+        }
+      },
+      "vad": {
+        "setup_ms": 1161.25,
+        "vad_ms": 20.1228,
+        "first_sample": 11776,
+        "prefix_samples": 40960,
+        "voiced_windows": 77
+      }
+    },
+    {
+      "name": "fosdem-git-short",
+      "group": "uncertain",
+      "split": "stress",
+      "metric": "en",
+      "input_sha256": "d7650066cbc8ffb6697986c6b492800ba63600d3dd5d25d094d82593b4b2ccb1",
+      "input_samples": 8000,
+      "vad": {
+        "setup_ms": 1161.25,
+        "vad_ms": 3.0571,
+        "first_sample": -1,
+        "prefix_samples": 0,
+        "voiced_windows": 0
+      },
+      "lid": {
+        "192": {
+          "decision": "abstain",
+          "reason": "vad_or_short"
+        },
+        "1500": {
+          "decision": "abstain",
+          "reason": "vad_or_short"
+        }
+      }
+    },
+    {
+      "name": "fosdem-git-noise0db",
+      "group": "en",
+      "split": "stress",
+      "metric": "en",
+      "input_sha256": "a16eb0030d84480333185c4d45ce03f0c74a7e9c080ad737706a0001e6671b73",
+      "input_samples": 128000,
+      "lid": {
+        "192": {
+          "top_language": "en",
+          "probability": 0.686046,
+          "runnerup_probability": 0.184083,
+          "decision": "abstain",
+          "lid_ms": 630.031
+        },
+        "1500": {
+          "top_language": "en",
+          "probability": 0.67648,
+          "runnerup_probability": 0.240999,
+          "decision": "abstain",
+          "lid_ms": 7011.37
+        }
+      },
+      "vad": {
+        "setup_ms": 1161.25,
+        "vad_ms": 16.0487,
+        "first_sample": 17408,
+        "prefix_samples": 40960,
+        "voiced_windows": 62
+      }
+    },
+    {
+      "name": "silence",
+      "group": "noise",
+      "split": "stress",
+      "metric": "ko",
+      "input_sha256": "55873fecc61a79e87ca550c7072e38ccdd7ecb600ace286fe4717952a97c42b0",
+      "input_samples": 48000,
+      "vad": {
+        "setup_ms": 1161.25,
+        "vad_ms": 23.3297,
+        "first_sample": -1,
+        "prefix_samples": 0,
+        "voiced_windows": 0
+      },
+      "lid": {
+        "192": {
+          "decision": "abstain",
+          "reason": "vad_or_short"
+        },
+        "1500": {
+          "decision": "abstain",
+          "reason": "vad_or_short"
+        }
+      }
+    },
+    {
+      "name": "synthetic-white",
+      "group": "noise",
+      "split": "stress",
+      "metric": "ko",
+      "input_sha256": "7fe1f09663e98d7a428acad5932438df23b8ef1654e2bd7e05f2241be38e3905",
+      "input_samples": 48000,
+      "vad": {
+        "setup_ms": 1161.25,
+        "vad_ms": 14.5529,
+        "first_sample": -1,
+        "prefix_samples": 0,
+        "voiced_windows": 0
+      },
+      "lid": {
+        "192": {
+          "decision": "abstain",
+          "reason": "vad_or_short"
+        },
+        "1500": {
+          "decision": "abstain",
+          "reason": "vad_or_short"
+        }
+      }
+    }
+  ]
+}

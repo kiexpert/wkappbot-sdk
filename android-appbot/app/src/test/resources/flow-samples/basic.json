@@ -1,0 +1,27 @@
+{
+ "blanks": [],
+ "steps": [
+  {
+   "words": [
+    "cdp",
+    "open",
+    "https://example.com/login"
+   ],
+   "timeout": null,
+   "confirm": false,
+   "expect": null,
+   "gone": null
+  },
+  {
+   "words": [
+    "a11y",
+    "click",
+    "*Notepad*#*File*"
+   ],
+   "timeout": null,
+   "confirm": false,
+   "expect": null,
+   "gone": null
+  }
+ ]
+}

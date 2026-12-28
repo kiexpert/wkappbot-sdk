@@ -1,0 +1,133 @@
+name: Script Self-Test
+
+on:
+  push:
+    paths:
+      - '**/*.ps1'
+      - '**/*.py'
+      - '**/*.sh'
+      - '.github/workflows/script-selftest.yml'
+      - '.github/workflows/scripts/research-selftest-routing.mjs'
+      - '.github/workflows/scripts/run-script-selftests.mjs'
+      - 'scripts/get-latest-script-files.mjs'
+  workflow_dispatch:
+
+jobs:
+  script_selftest:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      with:
+        fetch-depth: 0
+
+    - name: Setup Python
+      uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6
+      with:
+        python-version: '3.x'
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+      with:
+        dotnet-version: 8.0.x
+
+    - name: Restore cached bin
+      uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae  # v5
+      with:
+        path: |
+          bin
+          csharp/**/obj
+        key: ${{ runner.os }}-wkappbot-build-${{ hashFiles('csharp/**/*.cs', 'csharp/**/*.csproj', 'csharp/**/*.props', 'csharp/**/*.targets', 'csharp/**/*.xaml', 'csharp/WKAppBot.sln') }}
+        restore-keys: |
+          ${{ runner.os }}-wkappbot-build-run-
+          ${{ runner.os }}-wkappbot-build-
+
+    - name: Ensure bin (rebuild if missing)
+      shell: bash
+      env:
+        GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        CORE_REPO: ${{ secrets.WKAPPBOT_CORE_REPO }}
+      run: |
+        mkdir -p bin
+        if [[ -f ./bin/wkappbot.exe && -f ./bin/wkappbot-core.exe ]]; then
+          echo 'bin already present, skipping rebuild.'
+        else
+          echo 'bin missing — rebuilding launcher and fetching core.'
+          dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release -p:SkipDeployLauncher=true -o bin
+          if [[ -n "${CORE_REPO:-}" && -n "${GH_TOKEN:-}" ]]; then
+            tag=$(gh release list --repo "$CORE_REPO" --json tagName,createdAt \
+              --jq '[.[] | select(.tagName | startswith("core-"))] | sort_by(.createdAt) | reverse | .[0].tagName // empty')
+            if [[ -n "$tag" ]]; then
+              gh release download "$tag" --repo "$CORE_REPO" --pattern "wkappbot-core.exe" --dir bin --clobber
+              echo "Fetched core from $tag"
+            fi
+          fi
+        fi
+        if [[ ! -f ./bin/wkappbot.exe || ! -f ./bin/wkappbot-core.exe ]]; then
+          echo 'bin/wkappbot.exe or wkappbot-core.exe missing after ensure step' >&2
+          exit 1
+        fi
+
+    - name: Seed bin/wkappbot.hq
+      shell: bash
+      run: |
+        mkdir -p bin/wkappbot.hq/skills
+        if [[ -d wkappbot.hq ]]; then
+          cp -rf wkappbot.hq/. bin/wkappbot.hq/
+        fi
+        cp -rf skills/. bin/wkappbot.hq/skills/
+
+    - name: Prepare PATH and Python cache dirs
+      shell: bash
+      run: |
+        # GITHUB_WORKSPACE is a native Windows path; $PWD in Git bash is not, and later steps need native ones.
+        pipCacheDir="$GITHUB_WORKSPACE/bin/pip-cache"
+        pythonUserBase="$GITHUB_WORKSPACE/bin/py-user"
+        mkdir -p "$pipCacheDir" "$pythonUserBase/Scripts"
+        # The last GITHUB_PATH line is searched first.
+        printf '%s\n' "$pythonUserBase/Scripts" "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
+        {
+          echo "PIP_CACHE_DIR=$pipCacheDir"
+          echo "PYTHONUSERBASE=$pythonUserBase"
+          echo "PIP_DISABLE_PIP_VERSION_CHECK=1"
+        } >> "$GITHUB_ENV"
+
+    - name: Find changed scripts
+      id: find_scripts
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+      run: node .github/workflows/scripts/run-script-selftests.mjs find
+
+    - name: Run self-tests
+      if: ${{ steps.find_scripts.outputs.files != '[]' && steps.find_scripts.outputs.files != '' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        SELFTEST_FILES: ${{ steps.find_scripts.outputs.files }}
+        SELFTEST_COMMIT: ${{ steps.find_scripts.outputs.commit }}
+      run: node .github/workflows/scripts/run-script-selftests.mjs run
+
+    - name: Upload sidecar files as an artifact
+      # Real bug, found 2026-11-29: this used to `git push origin HEAD:main` directly, which main's
+      # own branch protection ("Changes must be made through a pull request") rejects on every run,
+      # from any branch -- there is no token/permission level that makes a direct push to a
+      # protected main succeed. script-selftest-artifact.yml already solved this the right way
+      # (upload instead of push); this step now does the same instead of retry-looping a push that
+      # can never succeed.
+      if: ${{ always() }}
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+      with:
+        name: selftest-sidecar-${{ github.run_id }}
+        path: '**/*.self-test.txt'
+        if-no-files-found: ignore
+
+    - name: Save updated bin cache
+      if: ${{ always() }}
+      uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae  # v5
+      with:
+        path: |
+          bin
+          csharp/**/obj
+        key: ${{ runner.os }}-wkappbot-build-run-${{ github.run_id }}

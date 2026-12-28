@@ -1,0 +1,31 @@
+name: codex.cmd test
+
+'on':
+  workflow_dispatch:
+  push:
+    paths:
+      - 'bin/codex.cmd'
+      - 'scripts/qa/codex-cmd-check.mjs'
+      - '.github/workflows/codex-cmd-test.yml'
+  schedule:
+    - cron: '15 2 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  codex-cmd:
+    name: codex.cmd with and without the harness checkout beside it
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: main, token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih, persist-credentials: false }
+      - name: Check
+        run: node scripts/qa/codex-cmd-check.mjs kih
+      - name: Failing control (a wrong expected version must fail)
+        run: |
+          if node scripts/qa/codex-cmd-check.mjs kih --selftest-fail; then echo "control passed: the check is blind"; exit 1; fi

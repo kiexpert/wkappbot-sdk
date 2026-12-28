@@ -1,0 +1,1 @@
+sherpa-onnx-core==2.0.4 --hash=sha256:085a997fd0d12f1b0dcc98c72dfeed8127be31d88399fb28122c524cb4585698

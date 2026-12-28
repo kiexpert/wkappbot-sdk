@@ -1,0 +1,493 @@
+package kr.kivilab.appbot
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Handler
+import android.os.Looper
+import android.util.Base64
+import android.view.View
+import android.webkit.ConsoleMessage
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.WebChromeClient
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.CookieManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * The owner's dedicated in-app browser (a Chromium WebView) driven through MCP.
+ *
+ * It is the owner's own browser on the owner's own phone: logins are typed by the owner and live
+ * in the WebView's persistent cookie store. It runs offscreen (never attached to a window) until a
+ * human step is needed; [needHuman] then pops [BrowserActivity] and re-parents this same WebView
+ * into it, so the session carries over. Debug builds expose local CDP only outside owner mode.
+ */
+object BrowserController {
+    private val main = Handler(Looper.getMainLooper())
+    @SuppressLint("StaticFieldLeak") // application-context WebView; re-parented into BrowserActivity
+    private var web: WebView? = null
+    private var hasRequestedNavigation = false // main thread only
+    private val loads = mutableMapOf<WebView, PageLoad>() // the open each page is still working on. Main thread only.
+    private val ownership = BrowserOwnership()
+    private data class Opened(val id: Int, val created: Boolean, val view: WebView, val load: PageLoad)
+    internal data class ExtraTab(val id: Int, val label: String)
+    private data class ExtraPage(var tab: ExtraTab, val view: WebView, val owner: BrowserOwnership, var lastUsed: Long)
+    private val extra = linkedMapOf<Int, ExtraPage>()
+    private val _extraTabs = mutableStateListOf<ExtraTab>()
+    internal val extraTabs: List<ExtraTab> get() = _extraTabs
+    private var tabClock = 0L
+    private var visibleExtra: Int? = null
+    private val gone = mutableSetOf<Int>() // slots whose page process died and were not opened again. Main thread only.
+    private val pending = PageWaiters<WebView>() // evals still waiting on a page. Main thread only.
+    private val thrown = mutableMapOf<WebView, String>() // what the last injected script threw, until its answer. Main thread only.
+    private val _sdkGeneration = mutableIntStateOf(0)
+    /** Changes when slot 1's WebView was thrown away, so a screen showing it mounts the new one. */
+    internal val sdkGeneration: Int get() = _sdkGeneration.intValue
+    /** Set by the full-screen browser while it shows slot 1. Main thread only. */
+    internal var onSdkPageGone: (() -> Unit)? = null
+    private val evals = java.util.concurrent.atomic.AtomicInteger()
+    private const val PROMISE_MS = 10_000L
+    private const val PAGE_DIED = "the page process died; open the page again"
+    val humanReason: String? get() = ownership.ownerReason
+
+    private const val SDK_HOME = "https://kiexpert.github.io/wkappbot-sdk/"
+    private const val W = 1080
+    private const val H = 1920
+
+    private fun <T> onMain(timeoutMs: Long = 30_000, block: () -> T): T {
+        if (Looper.myLooper() == Looper.getMainLooper()) return block()
+        val out = AtomicReference<Any?>(); val err = AtomicReference<Throwable?>()
+        val done = CountDownLatch(1)
+        main.post { try { out.set(block()) } catch (t: Throwable) { err.set(t) } finally { done.countDown() } }
+        if (!done.await(timeoutMs, TimeUnit.MILLISECONDS)) throw IllegalStateException("browser timed out after ${timeoutMs}ms")
+        err.get()?.let { throw it }
+        @Suppress("UNCHECKED_CAST") return out.get() as T
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun view(ctx: Context): WebView {
+        web?.let { return it }
+        updateDebugging()
+        val w = WebView(ctx.applicationContext)
+        w.settings.javaScriptEnabled = true
+        w.settings.domStorageEnabled = true // persistent logins (localStorage) + cookies
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
+        watchErrors(w)
+        w.webViewClient = client()
+        w.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
+        w.layout(0, 0, W, H)
+        web = w
+        return w
+    }
+
+    /**
+     * The renderer of [v] died (crash, or the system took its memory back). Unhandled, Android ends the whole app, so the
+     * dead view is thrown away, whoever was waiting on it is told, and the next open makes a new one.
+     */
+    private fun pageGone(v: WebView): Boolean {
+        val tabId = extra.values.firstOrNull { it.view === v }?.tab?.id
+        pending.release(v)
+        thrown.remove(v)
+        if (tabId != null) {
+            gone.add(tabId)
+            closeExtraTab(tabId)
+            return true
+        }
+        loads.remove(v)?.drop(PAGE_DIED)
+        if (web !== v) return true // already thrown away
+        gone.add(1)
+        web = null
+        hasRequestedNavigation = false
+        ownership.resumeAgent()
+        _sdkGeneration.intValue++
+        updateDebugging()
+        onSdkPageGone?.invoke()
+        (v.parent as? android.view.ViewGroup)?.removeView(v)
+        v.setOnTouchListener(null)
+        v.destroy()
+        return true
+    }
+
+    private fun client() = object : WebViewClient() { // Also keeps web navigation inside a detached tab.
+        override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail) = pageGone(v)
+        override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) { loads[v]?.started = true }
+        override fun onPageFinished(v: WebView, url: String) {
+            CookieManager.getInstance().flush()
+            loads[v]?.let { if (it.started || it.jump) it.done.countDown() }
+        }
+        override fun onReceivedError(v: WebView, req: android.webkit.WebResourceRequest, e: android.webkit.WebResourceError) {
+            if (req.isForMainFrame) loads[v]?.let { it.error = "${e.errorCode} ${e.description}"; it.done.countDown() }
+        }
+        override fun onReceivedHttpError(v: WebView, req: android.webkit.WebResourceRequest, r: android.webkit.WebResourceResponse) {
+            if (req.isForMainFrame) loads[v]?.httpStatus = r.statusCode
+        }
+    }
+
+    /** Main thread only. An open still waiting on this page is told that it will not get its answer. */
+    private fun begin(v: WebView, url: String): PageLoad {
+        loads.remove(v)?.drop("another call opened a different page in this tab")
+        val load = PageLoad(PageLoad.isJump(v.url, url))
+        loads[v] = load
+        v.loadUrl(url)
+        return load
+    }
+
+    /**
+     * evaluateJavascript answers "null" for a script that threw and does not say what it threw: the words are read from
+     * the page's console, where an injected script goes under no name or the page's own address. Whether our script
+     * failed is not decided here (the page's own errors look the same); see [eval]. Dialogs stay suppressed, as they are
+     * on a WebView without this client.
+     */
+    private fun watchErrors(w: WebView) {
+        w.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR && m.message().startsWith("Uncaught")) {
+                    val from = m.sourceId().orEmpty()
+                    if (from.isEmpty() || from == w.url) thrown[w] = m.message().take(500)
+                }
+                return false
+            }
+            override fun onJsAlert(v: WebView, url: String, message: String, r: JsResult) = true.also { r.cancel() }
+            override fun onJsConfirm(v: WebView, url: String, message: String, r: JsResult) = true.also { r.cancel() }
+            override fun onJsPrompt(v: WebView, url: String, message: String, def: String?, r: JsPromptResult) = true.also { r.cancel() }
+            override fun onJsBeforeUnload(v: WebView, url: String, message: String, r: JsResult) = true.also { r.confirm() }
+        }
+    }
+
+    /** The activity takes the live WebView out of / back into the controller. */
+    internal fun webView(ctx: Context): WebView = onMain { view(ctx) }
+    internal fun sdkTabView(ctx: Context): WebView = onMain {
+        val page = view(ctx)
+        openDefaultIfUnused(ctx)
+        page
+    }
+
+    private fun openDefaultIfUnused(ctx: Context) {
+        if (!hasRequestedNavigation) {
+            view(ctx).loadUrl(SDK_HOME)
+            hasRequestedNavigation = true
+            gone.remove(1)
+        }
+    }
+
+    internal fun release() { onMain { CookieManager.getInstance().flush() } }
+
+    private fun requireAgentControl() {
+        check(humanReason == null) { "사용자가 브라우저를 조작 중이에요." }
+    }
+
+    private fun updateDebugging() {
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG && humanReason == null && extra.values.none { it.owner.ownerReason != null })
+    }
+
+    /** The page and input owner behind a slot: 1 = the SDK tab, 2..9 = the numbered tabs of `cdp open --tab N`. Main thread only. */
+    private fun target(ctx: Context, slot: Int, dataOnly: Boolean): Pair<WebView, BrowserOwnership> {
+        check(slot !in gone) { PAGE_DIED }
+        val (v, o) = if (slot == 1) view(ctx) to ownership
+            else extra[slot]?.let { it.view to it.owner } ?: error("no browser tab in slot $slot")
+        check(o.ownerReason == null) { "사용자가 브라우저를 조작 중이에요." }
+        extra[slot]?.lastUsed = ++tabClock // a tab being worked in is not the one to recycle
+        // The CDP seam reaches only a data:text/html page (opaque origin): it never runs script in a logged-in site.
+        if (dataOnly) check(CdpAdapter.isDataPage(v.url)) { "the cdp seam serves data:text/html pages only (slot $slot is not one)" }
+        return v to o
+    }
+
+    private fun evalRaw(ctx: Context, js: String, timeoutMs: Long = 15_000, slot: Int = 1, dataOnly: Boolean = false,
+                        said: AtomicReference<String>? = null): String {
+        val res = AtomicReference<String>(); val done = CountDownLatch(1)
+        var page: WebView? = null
+        onMain {
+            val (v, o) = target(ctx, slot, dataOnly)
+            val epoch = o.epoch
+            page = v
+            if (!pending.waiting(v)) thrown.remove(v) // left from before this call
+            pending.add(v, done)
+            v.evaluateJavascript(js) { value ->
+                thrown.remove(v)?.let { said?.set(it) }
+                if (o.accepts(epoch)) res.set(value)
+                done.countDown()
+            }
+        }
+        val answered = done.await(timeoutMs, TimeUnit.MILLISECONDS)
+        onMain { page?.let { pending.done(it, done) } }
+        if (!answered) throw IllegalStateException("eval timed out")
+        if (res.get() == null) onMain {
+            check(slot !in gone) { PAGE_DIED }
+            check(slot == 1 || extra[slot]?.view === page) { "the tab was closed" }
+        }
+        return res.get() ?: throw IllegalStateException("브라우저 조작이 중단됐어요.")
+    }
+
+    /** Slots with a live page, for `cdp ports`: (slot, current url or null). */
+    internal fun slotPages(ctx: Context): List<Pair<Int, String?>> = onMain {
+        listOf(1 to web?.url) + extra.values.map { it.tab.id to it.view.url }
+    }
+
+    internal fun openCdp(ctx: Context, route: BrowserOpenRoute, controlReturn: ((Int) -> Unit)? = null): JSONObject {
+        if (route.slot == 1) return open(ctx, route.url, controlReturn).put("tabId", "sdk").put("slot", 1).put("created", false)
+        val (id, created, view, load) = onMain {
+            val id = BrowserTabSlots.select(route.slot, extra.values.map {
+                BrowserTabSlots.Slot(it.tab.id, it.lastUsed, visibleExtra == it.tab.id, it.owner.ownerReason != null)
+            }) ?: error(BrowserTabSlots.refusal(route.slot))
+            val tab = ExtraTab(id, if (CdpAdapter.isDataPage(route.url)) "data page" else java.net.URI(route.url).host.take(45))
+            gone.remove(id)
+            val current = extra[id]
+            if (current != null) {
+                val load = begin(current.view, route.url)
+                current.owner.bindControlReturn(controlReturn?.let { callback -> { callback(id) } })
+                current.lastUsed = ++tabClock
+                current.tab = tab
+                _extraTabs[_extraTabs.indexOfFirst { it.id == id }] = tab
+                return@onMain Opened(id, false, current.view, load)
+            }
+            val page = WebView(ctx.applicationContext)
+            page.settings.javaScriptEnabled = true
+            page.settings.domStorageEnabled = true
+            page.settings.allowFileAccess = false
+            page.settings.allowContentAccess = false
+            watchErrors(page)
+            page.webViewClient = client()
+            val load = try {
+                page.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
+                page.layout(0, 0, W, H)
+                begin(page, route.url)
+            } catch (e: Exception) {
+                page.destroy()
+                throw e
+            }
+            val tabOwnership = BrowserOwnership().apply { bindControlReturn(controlReturn?.let { callback -> { callback(id) } }) }
+            extra[id] = ExtraPage(tab, page, tabOwnership, ++tabClock)
+            val insertion = _extraTabs.indexOfFirst { it.id > id }
+            if (insertion < 0) _extraTabs.add(tab) else _extraTabs.add(insertion, tab)
+            Opened(id, true, page, load)
+        }
+        val finished = load.done.await(45, TimeUnit.SECONDS)
+        return onMain {
+            loads.remove(view, load)
+            val r = JSONObject().put("tabId", "web-$id").put("slot", id).put("created", created)
+                .put("finished", finished && !load.dropped)
+            val failed = load.error
+            if (failed != null) r.put("error", failed)
+            else {
+                if (load.httpStatus > 0) r.put("status", load.httpStatus)
+                PageLoad.redirectedTo(route.url, view.url)?.let { r.put("redirectedTo", it) }
+                r.put("title", view.title.orEmpty())
+            }
+            r
+        }
+    }
+
+    internal fun selectExtraTab(id: Int) = onMain {
+        extra[id]?.let {
+            if (visibleExtra != id) it.lastUsed = ++tabClock
+            visibleExtra = id
+        }
+    }
+    internal fun extraTabView(id: Int): WebView? = onMain {
+        extra[id]?.let {
+            if (visibleExtra != id) it.lastUsed = ++tabClock
+            visibleExtra = id
+            it.view
+        }
+    }
+    internal fun hideExtraTab(id: Int) = onMain {
+        if (visibleExtra == id) visibleExtra = null
+    }
+    internal fun takeExtraTab(id: Int) = onMain {
+        if (extra[id]?.owner?.takeOver("직접 조작") == true) updateDebugging()
+    }
+    internal fun resumeExtraTab(id: Int) = onMain {
+        if (extra[id]?.owner?.resumeAgent() == true) updateDebugging()
+    }
+    /** `cdp close`: a numbered tab only, and never one the owner is using or looking at. */
+    internal fun agentClose(slot: Int) = onMain {
+        check(slot != 1) { "the SDK tab is never closed" }
+        val page = extra[slot] ?: error("no browser tab in slot $slot")
+        check(page.owner.ownerReason == null && visibleExtra != slot) { BrowserTabSlots.refusal(slot) }
+        closeExtraTab(slot)
+    }
+
+    internal fun closeExtraTab(id: Int) = onMain {
+        if (visibleExtra == id) visibleExtra = null
+        val page = extra.remove(id)
+        if (page != null) {
+            pending.release(page.view)
+            loads.remove(page.view)?.drop("the tab was closed")
+            thrown.remove(page.view)
+            (page.view.parent as? android.view.ViewGroup)?.removeView(page.view)
+            page.view.setOnTouchListener(null)
+            page.view.destroy()
+            _extraTabs.remove(page.tab)
+            updateDebugging()
+        }
+    }
+
+    /** Load [url], wait for the main-frame load, and report status / title / chat textarea. */
+    fun open(ctx: Context, url: String, controlReturn: ((Int) -> Unit)? = null): JSONObject {
+        require(url.startsWith("https://") || url.startsWith("http://") || url.startsWith("data:text/html")) { "url must be http(s) or data:text/html" }
+        val (page, load) = onMain {
+            requireAgentControl()
+            gone.remove(1)
+            val v = view(ctx)
+            val load = begin(v, url)
+            ownership.bindControlReturn(controlReturn?.let { callback -> { callback(1) } })
+            hasRequestedNavigation = true
+            v to load
+        }
+        val finished = load.done.await(45, TimeUnit.SECONDS)
+        val landed = onMain { loads.remove(page, load); if (load.dropped) null else page.url }
+        val r = JSONObject().put("url", url).put("finished", finished && !load.dropped)
+        load.error?.let { return r.put("error", it) }
+        PageLoad.redirectedTo(url, landed)?.let { r.put("redirectedTo", it) }
+        // Navigation Timing L2 carries the main document's HTTP status (Chromium 109+).
+        r.put("status", evalRaw(ctx, "(performance.getEntriesByType('navigation')[0]||{}).responseStatus||0").toIntOrNull() ?: 0)
+        r.put("title", JSONObject("{\"t\":${evalRaw(ctx, "document.title")}}").optString("t"))
+        r.put("hasTextarea", evalRaw(ctx, "!!document.querySelector('textarea')") == "true")
+        return r
+    }
+
+    /**
+     * The value of [js], or a failure when it threw. A script that threw and one that answers null look alike, so a
+     * `var` is put after it: it runs only if the script got to its end, and as a statement without a value it changes
+     * neither the answer nor what the script leaves behind. The mark on the document keeps a script that navigated
+     * away from counting as failed. A script that is one expression and answers a promise is answered with what the
+     * promise settles to, waited for at most [PROMISE_MS].
+     */
+    fun eval(ctx: Context, js: String, slot: Int = 1, dataOnly: Boolean = false): String {
+        val n = evals.incrementAndGet()
+        val said = AtomicReference<String>()
+        evalRaw(ctx, "window.__wkd$n=1", 15_000, slot, dataOnly)
+        val expression = PageScripts.candidate(js)?.takeIf { evalRaw(ctx, PageScripts.probe(it, n), 15_000, slot, dataOnly) == "1" }
+        val script = expression?.let { PageScripts.watched(it, n) } ?: js
+        val answer = evalRaw(ctx, "$script\n;var __wkn$n=1;", 15_000, slot, dataOnly, said)
+        if (answer == "null" && evalRaw(ctx, "window.__wkd$n===1&&window.__wkn$n!==1", 15_000, slot, dataOnly) == "true")
+            error("the script failed: ${said.get() ?: "it threw"}")
+        return if (answer == PageScripts.PROMISE) settled(ctx, n, slot, dataOnly) else answer
+    }
+
+    private fun settled(ctx: Context, n: Int, slot: Int, dataOnly: Boolean): String {
+        val end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PROMISE_MS)
+        while (true) {
+            when (evalRaw(ctx, PageScripts.state(n), 15_000, slot, dataOnly)) {
+                "\"v\"" -> return evalRaw(ctx, PageScripts.value(n), 15_000, slot, dataOnly)
+                "\"e\"" -> {
+                    val why = org.json.JSONTokener(evalRaw(ctx, PageScripts.error(n), 15_000, slot, dataOnly)).nextValue()
+                    error("the promise was rejected: $why")
+                }
+            }
+            check(System.nanoTime() < end) { "the promise has not settled after ${PROMISE_MS / 1000} s" }
+            Thread.sleep(100)
+        }
+    }
+
+    private fun q(s: String) = JSONObject.quote(s)
+
+    /** A click or type answers only when it happened; anything else is a refusal that says why. */
+    private fun acted(answer: String, done: String): String = when (answer) {
+        "\"$done\"" -> answer
+        "\"no match\"" -> error("no element matches the selector")
+        "\"bad selector\"" -> error("that is not a CSS selector")
+        "\"not a text field\"" -> error("that element is not a text field")
+        else -> error("the page did not do it")
+    }
+
+    private fun find(selector: String) =
+        "var e;try{e=document.querySelector(${q(selector)})}catch(x){return 'bad selector'}if(!e)return 'no match';"
+
+    /** True for a password, one-time code or card field, and when the page cannot be asked. */
+    fun secretField(ctx: Context, selector: String, slot: Int = 1): Boolean = runCatching {
+        evalRaw(ctx, "(function(){${find(selector)}var a=(e.getAttribute('autocomplete')||'').toLowerCase();" +
+            "return e.type==='password'||/(current-password|new-password|one-time-code|(^| )cc-)/.test(a)?'secret':'plain'})()",
+            5_000, slot) != "\"plain\""
+    }.getOrDefault(true)
+
+    /** What the element reads; null when the page cannot be asked. */
+    fun labelOf(ctx: Context, selector: String, slot: Int = 1): String? {
+        val said = evalRaw(ctx, "(function(){${find(selector)}return ((e.getAttribute('aria-label')||e.innerText||e.value||e.title||'')+" +
+            "(e.type==='submit'?' submit':'')).slice(0,80)})()", 5_000, slot)
+        return runCatching { org.json.JSONArray("[$said]").getString(0) }.getOrNull()?.takeIf { it != "no match" && it != "bad selector" }
+    }
+
+    /** Click via the DOM (works offscreen). */
+    fun click(ctx: Context, selector: String, slot: Int = 1, dataOnly: Boolean = false): String = acted(
+        evalRaw(ctx, "(function(){${find(selector)}e.click();return 'clicked'})()", 15_000, slot, dataOnly), "clicked")
+
+    /** Type via the native value setter + input event so React-style editors see it. */
+    fun type(ctx: Context, selector: String, text: String, slot: Int = 1, dataOnly: Boolean = false): String = acted(evalRaw(ctx, """(function(){
+        ${find(selector)}
+        if(!e.isContentEditable&&e.tagName!=='TEXTAREA'&&e.tagName!=='INPUT')return 'not a text field';
+        e.focus();
+        var p=e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+        if(e.isContentEditable){e.textContent=${q(text)}}
+        else{Object.getOwnPropertyDescriptor(p,'value').set.call(e,${q(text)})}
+        e.dispatchEvent(new Event('input',{bubbles:true}));return 'typed'})()""", 15_000, slot, dataOnly), "typed")
+
+    /** PNG of the current page, base64. Draws the (offscreen or foreground) WebView into a bitmap. */
+    fun screenshot(ctx: Context, slot: Int = 1, dataOnly: Boolean = false): String = onMain {
+        val (w, _) = target(ctx, slot, dataOnly)
+        val bw = if (w.width > 0) w.width else W
+        val bh = if (w.height > 0) w.height else H
+        val bmp = Bitmap.createBitmap(bw / 2, bh / 2, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp); c.scale(0.5f, 0.5f); w.draw(c)
+        val bos = ByteArrayOutputStream(); bmp.compress(Bitmap.CompressFormat.PNG, 90, bos)
+        Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+    }
+
+    /** The screenshot, refused while a sensitive field is on the page. */
+    fun guardedScreenshot(ctx: Context): String {
+        SensitivePage.refusal(runCatching { evalRaw(ctx, SensitivePage.PROBE, 5_000) }.getOrNull())?.let { error(it) }
+        return screenshot(ctx)
+    }
+
+    /** Pop the browser to the foreground for a login / captcha / SMS step the owner does himself. */
+    fun needHuman(ctx: Context, reason: String, touchToTakeover: Boolean = false): String = onMain {
+        check(humanReason == null) { "이미 사용자가 브라우저를 조작 중이에요." }
+        openDefaultIfUnused(ctx)
+        val label = reason.take(160).ifBlank { "직접 조작" }
+        if (!touchToTakeover) takeOver(label, explicit = true)
+        try {
+            val intent = Intent(ctx, BrowserActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("reason", label)
+                .putExtra("touchToTakeover", touchToTakeover)
+            ctx.startActivity(intent)
+        } catch (e: Exception) {
+            humanDone(notify = false)
+            throw e
+        }
+        if (touchToTakeover) "브라우저 열기를 요청했어요. 페이지를 터치하면 직접 조작할 수 있어요."
+        else "직접 조작을 요청했어요. 완료를 누르면 앱봇이 이어서 조작해요."
+    }
+
+    internal fun takeOver(reason: String, explicit: Boolean = false) = onMain {
+        if (ownership.takeOver(reason, explicit)) updateDebugging()
+    }
+
+    /** Called for a real activity focus transition, not IME or window-overlay focus. */
+    internal fun appLostFocus(activity: android.app.Activity) = onMain {
+        if (activity.isChangingConfigurations) return@onMain
+        val power = activity.getSystemService(android.os.PowerManager::class.java)
+        val keyguard = activity.getSystemService(android.app.KeyguardManager::class.java)
+        if (power?.isInteractive != true || keyguard?.isKeyguardLocked != false) return@onMain
+        if (BrowserOwnership.releaseTouchesOnAppSwitch(listOf(ownership) + extra.values.map { it.owner })) {
+            updateDebugging()
+        }
+    }
+
+    fun humanDone(notify: Boolean = true) = onMain {
+        if (ownership.resumeAgent(notify)) updateDebugging()
+    }
+}

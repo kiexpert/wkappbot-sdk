@@ -1,0 +1,98 @@
+{
+  "scenarios": 9,
+  "assertion_statements": 4,
+  "rows": [
+    {
+      "name": "aligned_3x",
+      "events": [
+        "accepted"
+      ],
+      "test_error_reduction_db": 19.735494096289685,
+      "test_target_projection_gain": 0.9949952799571853,
+      "unchanged": false,
+      "residual_error_rms": 0.3080634275265367
+    },
+    {
+      "name": "two_nuisances",
+      "events": [
+        "accepted",
+        "accepted"
+      ],
+      "test_error_reduction_db": 19.074376993970596,
+      "test_target_projection_gain": 1.001873225021668,
+      "unchanged": false,
+      "residual_error_rms": 0.2797928697507116
+    },
+    {
+      "name": "wrong_template",
+      "events": [
+        "weak_ambiguous_or_excess_gain"
+      ],
+      "test_error_reduction_db": 0.0,
+      "test_target_projection_gain": 0.9514538835333068,
+      "unchanged": true,
+      "residual_error_rms": 2.9882356862905843
+    },
+    {
+      "name": "missing_calibration",
+      "events": [
+        "no_independent_template_calibration"
+      ],
+      "test_error_reduction_db": 0.0,
+      "test_target_projection_gain": 0.9514538835333068,
+      "unchanged": true,
+      "residual_error_rms": 2.9882356862905843
+    },
+    {
+      "name": "drifting_gain",
+      "events": [
+        "heldout_coefficient_unstable"
+      ],
+      "test_error_reduction_db": 0.0,
+      "test_target_projection_gain": 0.9676359223555376,
+      "unchanged": true,
+      "residual_error_rms": 1.9921571241937233
+    },
+    {
+      "name": "over_gain",
+      "events": [
+        "weak_ambiguous_or_excess_gain"
+      ],
+      "test_error_reduction_db": 0.0,
+      "test_target_projection_gain": 0.8705436894221513,
+      "unchanged": true,
+      "residual_error_rms": 7.968628496774893
+    },
+    {
+      "name": "target_confounded_protected",
+      "events": [
+        "protected_subspace_overlap"
+      ],
+      "test_error_reduction_db": 0.0,
+      "test_target_projection_gain": 1.003904687668641,
+      "unchanged": true,
+      "residual_error_rms": 0.29882356862905846
+    },
+    {
+      "name": "target_mislabelled_no_protection",
+      "events": [
+        "accepted"
+      ],
+      "test_error_reduction_db": -9.975624288971952,
+      "test_target_projection_gain": 0.105381717231883,
+      "unchanged": false,
+      "residual_error_rms": 0.9423149088091463
+    },
+    {
+      "name": "target_only",
+      "events": [
+        "weak_ambiguous_or_excess_gain"
+      ],
+      "test_error_reduction_db": null,
+      "test_target_projection_gain": 1.0,
+      "unchanged": true,
+      "residual_error_rms": 0.0
+    }
+  ],
+  "boundary": "Independent abstract 3-block vectors, known template calibration flags; no audio, ASR, localization or device"
+}

@@ -1,0 +1,21 @@
+{
+  "asr": {
+    "file_hashes": {
+      "decoder": "2cc8c04ea080a657c18ebc59702e6b049cef08163eba5d68ac5bf707925cb0fb",
+      "encoder": "8b196d723421a0513c98ec25da2c43420c029e817f5e4a90b29ff80291c0af2b",
+      "joiner": "eb654db1ea2cc9d63474855f65958b6059084692a9f2eb4f3812aceb1e416a20",
+      "tokens": "016bdf0965029263b7ad01b742366ee542ef0bef38261510e8176ff6f2e9e668"
+    },
+    "model": "sherpa-onnx-zipformer-korean-2024-06-24",
+    "runtime_version": "1.12.40"
+  },
+  "optional_bank_assets_sha256": {
+    "bus_pcm": "fe8256d7f97c92efd415a112896e19c7d2cfaa798140f69d3d0f4c1c7cd3c694",
+    "fan_pcm": "56ff952080024302f66b1ddd91128c298dd85fbe27ad08f2ce1a5f1274f6ab96",
+    "normal_manifest": "be2ed46be3e092c13bd444b8c06023065f77740d37a269f9cacee70872d28571",
+    "whisper_manifest": "ef6f2141796350d44138bd6da8ad65b9cbddce156522811bc551c6a001f78cfc"
+  },
+  "reference_db_sha256": "9ef19e441db46a47d4ba22c50dc1c9b774127db38aab10c468dfb606d20bd7d8",
+  "reference_label_count": 399,
+  "reviewed_asr_manifest_sha256": "006b32775c3476b4627a76447baee460618e86036333792fdc01204c46882e8b"
+}

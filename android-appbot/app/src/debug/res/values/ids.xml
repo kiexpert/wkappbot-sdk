@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug only: view ids that let DebugSkipAdFixtureActivity mirror YouTube's real ad player tree. -->
+<resources>
+    <item name="watch_player" type="id" />
+    <item name="player_overlays" type="id" />
+    <item name="skip_ad_button" type="id" />
+    <item name="skip_ad_button_container" type="id" />
+    <item name="skip_ad_button_text" type="id" />
+    <item name="ad_progress_text" type="id" />
+</resources>

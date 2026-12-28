@@ -1,0 +1,806 @@
+{
+  "status": "complete",
+  "dataset_revision": "255609b24005e1fcce3f8b3a452260aaf2872cc9",
+  "dataset_sha256": "cc807d5e31c92df85a46445b28df2b239f7fb33943a35502161af61c1ee8b4d0",
+  "dataset_license": "Apache-2.0",
+  "source_paper": "https://arxiv.org/abs/2509.24613",
+  "source_dataset": "https://huggingface.co/datasets/thetaone-ai/HiKE",
+  "selection": "ordinal>=500, academic or software development, both scripts and at least one publisher-labeled loanword, first four Korean-dominant and four English-dominant by language-run count, no ties, fixed before ASR",
+  "scope": "new ordinal subset from same HiKE corpus, not independent corpus or proven speaker-disjoint; bilingual scripted actual recordings",
+  "model_revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+  "model_sha256": {
+    "config.json": "56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a",
+    "model.bin": "d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9",
+    "tokenizer.json": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab",
+    "vocabulary.txt": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+  },
+  "model_license": "MIT",
+  "runtime": {
+    "faster-whisper": "1.2.1",
+    "ctranslate2": "4.9.5",
+    "av": "19.1.0",
+    "numpy": "2.5.5"
+  },
+  "pyarrow_version": "25.0.1",
+  "setup_s": 0.5601,
+  "rows": [
+    {
+      "ordinal": 510,
+      "sample_id": "77451e03-2109-4cef-ba81-16ffc2df43d7",
+      "category": "software development",
+      "cs_level": "phrase",
+      "group": "ko_dominant",
+      "audio_sha256": "e79b46d7e58d16086968c7817376a35cc0d67c57b3e8f7b651159d6776dc78d9",
+      "duration_s": 10.1575,
+      "ref_mer_units": 34,
+      "ref_cer_units": 74,
+      "loanword_labels": 5,
+      "modes": {
+        "ko_beam1": {
+          "detected_language": "ko",
+          "language_probability": 1,
+          "decode_s": 1.8778,
+          "segments": 2,
+          "mean_word_probability": 0.47162115996082626,
+          "mer_errors": 30,
+          "cer_errors": 68,
+          "hyp_mer_units": 16,
+          "empty": false,
+          "loanword_recall": {
+            "n": 5,
+            "equiv_recalled": 0,
+            "strict_recalled": 0
+          },
+          "rtf": 0.1848683238985971
+        },
+        "ko_beam5": {
+          "detected_language": "ko",
+          "language_probability": 1,
+          "decode_s": 1.5115,
+          "segments": 3,
+          "mean_word_probability": 0.634378622402437,
+          "mer_errors": 19,
+          "cer_errors": 36,
+          "hyp_mer_units": 44,
+          "empty": false,
+          "loanword_recall": {
+            "n": 5,
+            "equiv_recalled": 1,
+            "strict_recalled": 1
+          },
+          "rtf": 0.148806300762983
+        },
+        "auto_beam1": {
+          "detected_language": "ko",
+          "language_probability": 0.9154228568077087,
+          "decode_s": 2.2872,
+          "segments": 2,
+          "mean_word_probability": 0.47162115996082626,
+          "mer_errors": 30,
+          "cer_errors": 68,
+          "hyp_mer_units": 16,
+          "empty": false,
+          "loanword_recall": {
+            "n": 5,
+            "equiv_recalled": 0,
+            "strict_recalled": 0
+          },
+          "rtf": 0.22517351710558697
+        },
+        "auto_beam5": {
+          "detected_language": "ko",
+          "language_probability": 0.9154228568077087,
+          "decode_s": 2.1055,
+          "segments": 3,
+          "mean_word_probability": 0.634378622402437,
+          "mer_errors": 19,
+          "cer_errors": 36,
+          "hyp_mer_units": 44,
+          "empty": false,
+          "loanword_recall": {
+            "n": 5,
+            "equiv_recalled": 1,
+            "strict_recalled": 1
+          },
+          "rtf": 0.20728525719911395
+        }
+      }
+    },
+    {
+      "ordinal": 519,
+      "sample_id": "95fa99e8-dcee-464b-adda-3a9659169cd4",
+      "category": "academic",
+      "cs_level": "phrase",
+      "group": "ko_dominant",
+      "audio_sha256": "771a4f44229e2da68c96ee8596e5e145231973ac1a5ef0ca1834bd4315f3ebae",
+      "duration_s": 7.5575,
+      "ref_mer_units": 23,
+      "ref_cer_units": 44,
+      "loanword_labels": 1,
+      "modes": {
+        "ko_beam1": {
+          "detected_language": "ko",
+          "language_probability": 1,
+          "decode_s": 1.0062,
+          "segments": 2,
+          "mean_word_probability": 0.7043806970671371,
+          "mer_errors": 3,
+          "cer_errors": 5,
+          "hyp_mer_units": 24,
+          "empty": false,
+          "loanword_recall": {
+            "n": 1,
+            "equiv_recalled": 1,
+            "strict_recalled": 1
+          },
+          "rtf": 0.1331392656301687
+        },
+        "ko_beam5": {
+          "detected_language": "ko",
+          "language_probability": 1,
+          "decode_s": 1.306,
+          "segments": 2,
+          "mean_word_probability": 0.7184155657390754,
+          "mer_errors": 14,
+          "cer_errors": 24,
+          "hyp_mer_units": 32,
+          "empty": false,
+          "loanword_recall": {
+            "n": 1,
+            "equiv_recalled": 0,
+            "strict_recalled": 0
+          },
+          "rtf": 0.17280846840886538
+        },
+        "auto_beam1": {
+          "detected_language": "ko",
+          "language_probability": 0.9780265688896179,
+          "decode_s": 1.8309,
+          "segments": 2,
+          "mean_word_probability": 0.7043806970671371,
+          "mer_errors": 3,
+          "cer_errors": 5,
+          "hyp_mer_units": 24,
+          "empty": false,
+          "loanword_recall": {
+            "n": 1,
+            "equiv_recalled": 1,
+            "strict_recalled": 1
+          },
+          "rtf": 0.24226265299371486
+        },
+        "auto_beam5": {
+          "detected_language": "ko",
+          "language_probability": 0.9780265688896179,
+          "decode_s": 2.1088,
+          "segments": 2,
+          "mean_word_probability": 0.7184155657390754,
+          "mer_errors": 14,
+          "cer_errors": 24,
+          "hyp_mer_units": 32,
+          "empty": false,
+          "loanword_recall": {
+            "n": 1,
+            "equiv_recalled": 0,
+            "strict_recalled": 0
+          },
+          "rtf": 0.2790340721137942
+        }
+      }
+    },
+    {
+      "ordinal": 522,
+      "sample_id": "a96b8d79-2ee8-4f19-915b-a2b2a7b951c2",
+      "category": "academic",
+      "cs_level": "phrase",
+      "group": "en_dominant",
+      "audio_sha256": "4888296827027bdb13ad04af6b46047dc71ae701fd0367b4f9dd59e3d8979997",
+      "duration_s": 15.52,
+      "ref_mer_units": 34,
+      "ref_cer_units": 111,
+      "loanword_labels": 1,
+      "modes": {
+        "ko_beam1": {
+          "detected_language": "ko",
+          "language_probability": 1,
+          "decode_s": 1.1876,
+          "segments": 3,
+          "mean_word_probability": 0.581727384153517,
+          "mer_errors": 15,
+          "cer_errors": 30,
+          "hyp_mer_units": 39,
+          "empty": false,
+          "loanword_recall": {
+            "n": 1,
+            "equiv_recalled": 1,
+            "strict_recalled": 1
+          },
+          "rtf": 0.07652061855670103
+        },
+        "ko_beam5": {
+          "detected_language": "ko",
+          "language_probability": 1,
+          "decode_s": 1.5737,
+          "segments": 2,
+          "mean_word_probability": 0.7229775139660227,
+          "mer_errors": 8,
+          "cer_errors": 14,
+          "hyp_mer_units": 34,
+          "empty": false,
+          "loanword_recall": {
+            "n": 1,
+            "equiv_recalled": 1,
+            "strict_recalled": 1
+          },
+          "rtf": 0.10139819587628866
+        },
+        "auto_beam1": {
+          "detected_language": "ko",
+          "language_probability": 0.9088687896728516,
+          "decode_s": 1.7224,
+          "segments": 3,
+          "mean_word_probability": 0.581727384153517,
+          "mer_errors": 15,
+          "cer_errors": 30,
+          "hyp_mer_units": 39,
+          "empty": false,
+          "loanword_recall": {
+            "n": 1,
+            "equiv_recalled": 1,
+            "strict_recalled": 1
+          },
+          "rtf": 0.11097938144329897
+        },
+        "auto_beam5": {
+          "detected_language": "ko",
+          "language_probability": 0.9088687896728516,
+          "decode_s": 1.9071,
+          "segments": 2,
+          "mean_word_probability": 0.7229775139660227,
+          "mer_errors": 8,
+          "cer_errors": 14,
+          "hyp_mer_units": 34,
+          "empty": false,
+          "loanword_recall": {
+            "n": 1,
+            "equiv_recalled": 1,
+            "strict_recalled": 1
+          },
+          "rtf": 0.12288015463917526
+        }
+      }
+    },
+    {
+      "ordinal": 523,
+      "sample_id": "8c76046f-74bb-4ccf-999a-7867c685f3f8",
+      "category": "academic",
+      "cs_level": "phrase",
+      "group": "en_dominant",
+      "audio_sha256": "447019ff78d8d0b93ff478f1982faa5d7d0e518743a658d98bf5cbde1ba88c50",
+      "duration_s": 14.6375,
+      "ref_mer_units": 33,
+      "ref_cer_units": 118,
+      "loanword_labels": 4,
+      "modes": {
+        "ko_beam1": {
+          "detected_language": "ko",
+          "language_probability": 1,
+          "decode_s": 0.9773,
+          "segments": 2,
+          "mean_word_probability": 0.8083867907956026,
+          "mer_errors": 3,
+          "cer_errors": 4,
+          "hyp_mer_units": 33,
+          "empty": false,
+          "loanword_recall": {
+            "n": 4,
+            "equiv_recalled": 4,
+            "strict_recalled": 4
+          },
+          "rtf": 0.06676686592655849
+        },
+        "ko_beam5": {
+          "detected_language": "ko",
+          "language_probability": 1,
+          "decode_s": 1.4693,
+          "segments": 2,
+          "mean_word_probability": 0.820500731792139,
+          "mer_errors": 3,
+          "cer_errors": 4,
+          "hyp_mer_units": 33,
+          "empty": false,
+          "loanword_recall": {
+            "n": 4,
+            "equiv_recalled": 4,
+            "strict_recalled": 4
+          },
+          "rtf": 0.10037916310845432
+        },
+        "auto_beam1": {
+          "detected_language": "ko",
+          "language_probability": 0.7694001793861389,
+          "decode_s": 1.7183,
+          "segments": 2,
+          "mean_word_probability": 0.8083867907956026,
+          "mer_errors": 3,
+          "cer_errors": 4,
+          "hyp_mer_units": 33,
+          "empty": false,
+          "loanword_recall": {
+            "n": 4,
+            "equiv_recalled": 4,
+            "strict_recalled": 4
+          },
+          "rtf": 0.11739026473099914
+        },
+        "auto_beam5": {
+          "detected_language": "ko",
+          "language_probability": 0.7694001793861389,
+          "decode_s": 2.0153,
+          "segments": 2,
+          "mean_word_probability": 0.820500731792139,
+          "mer_errors": 3,
+          "cer_errors": 4,
+          "hyp_mer_units": 33,
+          "empty": false,
+          "loanword_recall": {
+            "n": 4,
+            "equiv_recalled": 4,
+            "strict_recalled": 4
+          },
+          "rtf": 0.1376806148590948
+        }
+      }
+    },
+    {
+      "ordinal": 536,
+      "sample_id": "1d4c6dd8-a19e-4d1b-af7b-a9cbd249d2b3",
+      "category": "academic",
+      "cs_level": "phrase",
+      "group": "en_dominant",
+      "audio_sha256": "53ec25302851d301183095d4ecb143285e6ced610196ec815849ba30c4c05e54",
+      "duration_s": 14.7825,
+      "ref_mer_units": 37,
+      "ref_cer_units": 138,
+      "loanword_labels": 3,
+      "modes": {
+        "ko_beam1": {
+          "detected_language": "ko",
+          "language_probability": 1,
+          "decode_s": 1.3861,
+          "segments": 2,
+          "mean_word_probability": 0.810229872822564,
+          "mer_errors": 11,
+          "cer_errors": 26,
+          "hyp_mer_units": 45,
+          "empty": false,
+          "loanword_recall": {
+            "n": 3,
+            "equiv_recalled": 2,
+            "strict_recalled": 2
+          },
+          "rtf": 0.09376627769321834
+        },
+        "ko_beam5": {
+          "detected_language": "ko",
+          "language_probability": 1,
+          "decode_s": 1.7688,
+          "segments": 1,
+          "mean_word_probability": 0.8331588848528486,
+          "mer_errors": 22,
+          "cer_errors": 118,
+          "hyp_mer_units": 24,
+          "empty": false,
+          "loanword_recall": {
+            "n": 3,
+            "equiv_recalled": 1,
+            "strict_recalled": 1
+          },
+          "rtf": 0.11965499746321663
+        },
+        "auto_beam1": {
+          "detected_language": "ko",
+          "language_probability": 0.6455444097518921,
+          "decode_s": 2.4711,
+          "segments": 2,
+          "mean_word_probability": 0.810229872822564,
+          "mer_errors": 11,
+          "cer_errors": 26,
+          "hyp_mer_units": 45,
+          "empty": false,
+          "loanword_recall": {
+            "n": 3,
+            "equiv_recalled": 2,
+            "strict_recalled": 2
+          },
+          "rtf": 0.16716387620497208
+        },
+        "auto_beam5": {
+          "detected_language": "ko",
+          "language_probability": 0.6455444097518921,
+          "decode_s": 2.1913,
+          "segments": 1,
+          "mean_word_probability": 0.8331588848528486,
+          "mer_errors": 22,
+          "cer_errors": 118,
+          "hyp_mer_units": 24,
+          "empty": false,
+          "loanword_recall": {
+            "n": 3,
+            "equiv_recalled": 1,
+            "strict_recalled": 1
+          },
+          "rtf": 0.1482360899712498
+        }
+      }
+    },
+    {
+      "ordinal": 545,
+      "sample_id": "84f2b9e2-6e39-4ccf-89ce-70658a98f0e1",
+      "category": "academic",
+      "cs_level": "word",
+      "group": "en_dominant",
+      "audio_sha256": "a34202072b90fac7a6e0db387fb4dfe13cb5e54af827bfa6ab55d75aaaa0d6ef",
+      "duration_s": 9.1875,
+      "ref_mer_units": 19,
+      "ref_cer_units": 102,
+      "loanword_labels": 2,
+      "modes": {
+        "ko_beam1": {
+          "detected_language": "ko",
+          "language_probability": 1,
+          "decode_s": 5.1282,
+          "segments": 1,
+          "mean_word_probability": 0.9407287678441428,
+          "mer_errors": 221,
+          "cer_errors": 221,
+          "hyp_mer_units": 221,
+          "empty": false,
+          "loanword_recall": {
+            "n": 2,
+            "equiv_recalled": 0,
+            "strict_recalled": 0
+          },
+          "rtf": 0.5581714285714285
+        },
+        "ko_beam5": {
+          "detected_language": "ko",
+          "language_probability": 1,
+          "decode_s": 2.8297,
+          "segments": 1,
+          "mean_word_probability": 0.8716689421366605,
+          "mer_errors": 105,
+          "cer_errors": 105,
+          "hyp_mer_units": 105,
+          "empty": false,
+          "loanword_recall": {
+            "n": 2,
+            "equiv_recalled": 0,
+            "strict_recalled": 0
+          },
+          "rtf": 0.30799455782312923
+        },
+        "auto_beam1": {
+          "detected_language": "en",
+          "language_probability": 0.9800737500190735,
+          "decode_s": 1.3867,
+          "segments": 2,
+          "mean_word_probability": 0.9104292839765549,
+          "mer_errors": 3,
+          "cer_errors": 6,
+          "hyp_mer_units": 18,
+          "empty": false,
+          "loanword_recall": {
+            "n": 2,
+            "equiv_recalled": 2,
+            "strict_recalled": 2
+          },
+          "rtf": 0.15093333333333334
+        },
+        "auto_beam5": {
+          "detected_language": "en",
+          "language_probability": 0.9800737500190735,
+          "decode_s": 2.056,
+          "segments": 2,
+          "mean_word_probability": 0.9104292839765549,
+          "mer_errors": 3,
+          "cer_errors": 6,
+          "hyp_mer_units": 18,
+          "empty": false,
+          "loanword_recall": {
+            "n": 2,
+            "equiv_recalled": 2,
+            "strict_recalled": 2
+          },
+          "rtf": 0.22378231292517006
+        }
+      }
+    },
+    {
+      "ordinal": 575,
+      "sample_id": "e42f9ca6-bc41-416a-86cf-28cf5672f3ca",
+      "category": "software development",
+      "cs_level": "phrase",
+      "group": "ko_dominant",
+      "audio_sha256": "94b107053a380e7937d2a52c75ec6fef114811a8cec902ad0eb1303676c8dd87",
+      "duration_s": 6.6,
+      "ref_mer_units": 19,
+      "ref_cer_units": 47,
+      "loanword_labels": 2,
+      "modes": {
+        "ko_beam1": {
+          "detected_language": "ko",
+          "language_probability": 1,
+          "decode_s": 0.9664,
+          "segments": 1,
+          "mean_word_probability": 0.5927933495905664,
+          "mer_errors": 1,
+          "cer_errors": 6,
+          "hyp_mer_units": 19,
+          "empty": false,
+          "loanword_recall": {
+            "n": 2,
+            "equiv_recalled": 2,
+            "strict_recalled": 2
+          },
+          "rtf": 0.14642424242424243
+        },
+        "ko_beam5": {
+          "detected_language": "ko",
+          "language_probability": 1,
+          "decode_s": 1.0062,
+          "segments": 1,
+          "mean_word_probability": 0.5927933495905664,
+          "mer_errors": 1,
+          "cer_errors": 6,
+          "hyp_mer_units": 19,
+          "empty": false,
+          "loanword_recall": {
+            "n": 2,
+            "equiv_recalled": 2,
+            "strict_recalled": 2
+          },
+          "rtf": 0.15245454545454545
+        },
+        "auto_beam1": {
+          "detected_language": "ko",
+          "language_probability": 0.9638620615005493,
+          "decode_s": 1.7534,
+          "segments": 1,
+          "mean_word_probability": 0.5927933495905664,
+          "mer_errors": 1,
+          "cer_errors": 6,
+          "hyp_mer_units": 19,
+          "empty": false,
+          "loanword_recall": {
+            "n": 2,
+            "equiv_recalled": 2,
+            "strict_recalled": 2
+          },
+          "rtf": 0.2656666666666667
+        },
+        "auto_beam5": {
+          "detected_language": "ko",
+          "language_probability": 0.9638620615005493,
+          "decode_s": 1.4097,
+          "segments": 1,
+          "mean_word_probability": 0.5927933495905664,
+          "mer_errors": 1,
+          "cer_errors": 6,
+          "hyp_mer_units": 19,
+          "empty": false,
+          "loanword_recall": {
+            "n": 2,
+            "equiv_recalled": 2,
+            "strict_recalled": 2
+          },
+          "rtf": 0.2135909090909091
+        }
+      }
+    },
+    {
+      "ordinal": 597,
+      "sample_id": "b4e85799-8424-472c-b86f-99ca0056b842",
+      "category": "software development",
+      "cs_level": "phrase",
+      "group": "ko_dominant",
+      "audio_sha256": "565c77cb92064b2be75f75c80520f023a76ae1ff37c6804ad7050fcd8790c691",
+      "duration_s": 9.54,
+      "ref_mer_units": 38,
+      "ref_cer_units": 72,
+      "loanword_labels": 1,
+      "modes": {
+        "ko_beam1": {
+          "detected_language": "ko",
+          "language_probability": 1,
+          "decode_s": 0.8277,
+          "segments": 2,
+          "mean_word_probability": 0.7400942505793828,
+          "mer_errors": 28,
+          "cer_errors": 44,
+          "hyp_mer_units": 57,
+          "empty": false,
+          "loanword_recall": {
+            "n": 1,
+            "equiv_recalled": 1,
+            "strict_recalled": 0
+          },
+          "rtf": 0.08676100628930818
+        },
+        "ko_beam5": {
+          "detected_language": "ko",
+          "language_probability": 1,
+          "decode_s": 1.0337,
+          "segments": 2,
+          "mean_word_probability": 0.7937852205004957,
+          "mer_errors": 26,
+          "cer_errors": 43,
+          "hyp_mer_units": 55,
+          "empty": false,
+          "loanword_recall": {
+            "n": 1,
+            "equiv_recalled": 1,
+            "strict_recalled": 0
+          },
+          "rtf": 0.10835429769392035
+        },
+        "auto_beam1": {
+          "detected_language": "ko",
+          "language_probability": 0.9863619804382324,
+          "decode_s": 1.5693,
+          "segments": 2,
+          "mean_word_probability": 0.7400942505793828,
+          "mer_errors": 28,
+          "cer_errors": 44,
+          "hyp_mer_units": 57,
+          "empty": false,
+          "loanword_recall": {
+            "n": 1,
+            "equiv_recalled": 1,
+            "strict_recalled": 0
+          },
+          "rtf": 0.16449685534591196
+        },
+        "auto_beam5": {
+          "detected_language": "ko",
+          "language_probability": 0.9863619804382324,
+          "decode_s": 1.5961,
+          "segments": 2,
+          "mean_word_probability": 0.7937852205004957,
+          "mer_errors": 26,
+          "cer_errors": 43,
+          "hyp_mer_units": 55,
+          "empty": false,
+          "loanword_recall": {
+            "n": 1,
+            "equiv_recalled": 1,
+            "strict_recalled": 0
+          },
+          "rtf": 0.16730607966457026
+        }
+      }
+    }
+  ],
+  "aggregate": {
+    "all": {
+      "n": 8,
+      "reference_mer_units": 237,
+      "reference_cer_units": 706,
+      "loanword_labels": 19,
+      "modes": {
+        "ko_beam1": {
+          "mer_errors": 312,
+          "cer_errors": 404,
+          "loanword_equiv_recalled": 11,
+          "loanword_strict_recalled": 10,
+          "empty": 0,
+          "median_decode_s": 1.0969
+        },
+        "ko_beam5": {
+          "mer_errors": 198,
+          "cer_errors": 350,
+          "loanword_equiv_recalled": 10,
+          "loanword_strict_recalled": 9,
+          "empty": 0,
+          "median_decode_s": 1.4904000000000002
+        },
+        "auto_beam1": {
+          "mer_errors": 94,
+          "cer_errors": 189,
+          "loanword_equiv_recalled": 13,
+          "loanword_strict_recalled": 12,
+          "empty": 0,
+          "median_decode_s": 1.7379
+        },
+        "auto_beam5": {
+          "mer_errors": 96,
+          "cer_errors": 251,
+          "loanword_equiv_recalled": 12,
+          "loanword_strict_recalled": 11,
+          "empty": 0,
+          "median_decode_s": 2.03565
+        }
+      }
+    },
+    "ko_dominant": {
+      "n": 4,
+      "reference_mer_units": 114,
+      "reference_cer_units": 237,
+      "loanword_labels": 9,
+      "modes": {
+        "ko_beam1": {
+          "mer_errors": 62,
+          "cer_errors": 123,
+          "loanword_equiv_recalled": 4,
+          "loanword_strict_recalled": 3,
+          "empty": 0,
+          "median_decode_s": 0.9863
+        },
+        "ko_beam5": {
+          "mer_errors": 60,
+          "cer_errors": 109,
+          "loanword_equiv_recalled": 4,
+          "loanword_strict_recalled": 3,
+          "empty": 0,
+          "median_decode_s": 1.16985
+        },
+        "auto_beam1": {
+          "mer_errors": 62,
+          "cer_errors": 123,
+          "loanword_equiv_recalled": 4,
+          "loanword_strict_recalled": 3,
+          "empty": 0,
+          "median_decode_s": 1.79215
+        },
+        "auto_beam5": {
+          "mer_errors": 60,
+          "cer_errors": 109,
+          "loanword_equiv_recalled": 4,
+          "loanword_strict_recalled": 3,
+          "empty": 0,
+          "median_decode_s": 1.8508
+        }
+      }
+    },
+    "en_dominant": {
+      "n": 4,
+      "reference_mer_units": 123,
+      "reference_cer_units": 469,
+      "loanword_labels": 10,
+      "modes": {
+        "ko_beam1": {
+          "mer_errors": 250,
+          "cer_errors": 281,
+          "loanword_equiv_recalled": 7,
+          "loanword_strict_recalled": 7,
+          "empty": 0,
+          "median_decode_s": 1.28685
+        },
+        "ko_beam5": {
+          "mer_errors": 138,
+          "cer_errors": 241,
+          "loanword_equiv_recalled": 6,
+          "loanword_strict_recalled": 6,
+          "empty": 0,
+          "median_decode_s": 1.6712500000000001
+        },
+        "auto_beam1": {
+          "mer_errors": 32,
+          "cer_errors": 66,
+          "loanword_equiv_recalled": 9,
+          "loanword_strict_recalled": 9,
+          "empty": 0,
+          "median_decode_s": 1.7203499999999998
+        },
+        "auto_beam5": {
+          "mer_errors": 36,
+          "cer_errors": 142,
+          "loanword_equiv_recalled": 8,
+          "loanword_strict_recalled": 8,
+          "empty": 0,
+          "median_decode_s": 2.03565
+        }
+      }
+    }
+  }
+}

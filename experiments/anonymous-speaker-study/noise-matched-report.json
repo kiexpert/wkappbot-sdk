@@ -1,0 +1,132 @@
+{
+  "source_revision": "1fe937899f828af822293d05e086200946088bdf",
+  "source_sha256": "2f6382b902622ede1bf35e5a167a9b06b0f1b8c896e1947324b8b5180fca7502",
+  "noise_sha256": "755b7a65ba5ec5cdcd2ca629a239ff6ea681fcb46c46dc5ef203a6ecbf71a094",
+  "method": "Two mock sessions as previous. Anchor noise from first 0\u201320s of public CC0 bus preview, query interference from 40\u201360s; no shared time segments, same background recording so no independent environment. Clean anchors determine unknown K/pseudo labels without ground-truth; noisy anchor derivative domains at +10 and 0dB retain those estimates. Fixed within-domain radius/margin; any accepted domain votes, conflicting accepted groups abstain; no query SNR oracle, no tuning. Same heldout 60 utterances per condition. This is within-session group only, no person identity and no saved embeddings.",
+  "sessions": [
+    {
+      "estimated_k": 5,
+      "anchor_silhouette": 0.40552080527809053
+    },
+    {
+      "estimated_k": 5,
+      "anchor_silhouette": 0.3752527019657147
+    }
+  ],
+  "results": {
+    "clean": {
+      "baseline": {
+        "n": 60,
+        "accepted": 58,
+        "correct": 58,
+        "incorrect": 0,
+        "abstained": 2,
+        "same_pairs": 140,
+        "different_pairs": 672,
+        "false_merge": 0,
+        "false_split": 0,
+        "coverage": 0.9666666666666667,
+        "selective_accuracy": 1.0,
+        "false_merge_rate": 0.0,
+        "false_split_rate": 0.0
+      },
+      "noise_matched": {
+        "n": 60,
+        "accepted": 58,
+        "correct": 58,
+        "incorrect": 0,
+        "abstained": 2,
+        "same_pairs": 140,
+        "different_pairs": 672,
+        "false_merge": 0,
+        "false_split": 0,
+        "coverage": 0.9666666666666667,
+        "selective_accuracy": 1.0,
+        "false_merge_rate": 0.0,
+        "false_split_rate": 0.0
+      },
+      "prediction_ms_median_of_session_medians": 0.033847
+    },
+    "bus_10db": {
+      "baseline": {
+        "n": 60,
+        "accepted": 3,
+        "correct": 1,
+        "incorrect": 2,
+        "abstained": 57,
+        "same_pairs": 1,
+        "different_pairs": 0,
+        "false_merge": 0,
+        "false_split": 0,
+        "coverage": 0.05,
+        "selective_accuracy": 0.3333333333333333,
+        "false_merge_rate": null,
+        "false_split_rate": 0.0
+      },
+      "noise_matched": {
+        "n": 60,
+        "accepted": 30,
+        "correct": 30,
+        "incorrect": 0,
+        "abstained": 30,
+        "same_pairs": 42,
+        "different_pairs": 169,
+        "false_merge": 0,
+        "false_split": 0,
+        "coverage": 0.5,
+        "selective_accuracy": 1.0,
+        "false_merge_rate": 0.0,
+        "false_split_rate": 0.0
+      },
+      "prediction_ms_median_of_session_medians": 0.041094000000000006
+    },
+    "bus_0db": {
+      "baseline": {
+        "n": 60,
+        "accepted": 0,
+        "correct": 0,
+        "incorrect": 0,
+        "abstained": 60,
+        "same_pairs": 0,
+        "different_pairs": 0,
+        "false_merge": 0,
+        "false_split": 0,
+        "coverage": 0.0,
+        "selective_accuracy": null,
+        "false_merge_rate": null,
+        "false_split_rate": null
+      },
+      "noise_matched": {
+        "n": 60,
+        "accepted": 1,
+        "correct": 0,
+        "incorrect": 1,
+        "abstained": 59,
+        "same_pairs": 0,
+        "different_pairs": 0,
+        "false_merge": 0,
+        "false_split": 0,
+        "coverage": 0.016666666666666666,
+        "selective_accuracy": 0.0,
+        "false_merge_rate": null,
+        "false_split_rate": null
+      },
+      "prediction_ms_median_of_session_medians": 0.03224025
+    },
+    "overlap_equal_power": {
+      "baseline": {
+        "n": 60,
+        "unsafe_single_label": 9,
+        "abstained": 51,
+        "unsafe_rate": 0.15
+      },
+      "noise_matched": {
+        "n": 60,
+        "unsafe_single_label": 9,
+        "abstained": 51,
+        "unsafe_rate": 0.15
+      },
+      "prediction_ms_median_of_session_medians": 0.031965999999999994
+    }
+  }
+}

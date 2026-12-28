@@ -1,0 +1,4 @@
+# a note
+
+cdp open https://example.com/login
+a11y click "*Notepad*#*File*"

@@ -1,0 +1,289 @@
+{
+  "spec": {
+    "rows": [
+      30,
+      300
+    ],
+    "start": [
+      0.35,
+      0.9
+    ],
+    "gain_db": [
+      0,
+      -9
+    ],
+    "lag": [
+      -3,
+      5
+    ],
+    "duration": 13.5,
+    "music_period_samples": 21600,
+    "music_r_delay": 1
+  },
+  "metadata": [
+    {
+      "row": 30,
+      "revision": "1fe937899f828af822293d05e086200946088bdf",
+      "source": "kresnik/zeroth_korean",
+      "speaker_id": 105,
+      "id": "105_003_2266",
+      "sha256": "d83bf4849354b0583c7a484763890d4c7ef633c3155511a4173d0cd8da040f7e",
+      "pcm_sha256": "5e1be8888388ec65d7e3d3d4e820de2a6ea99ff47b74f46efe0879d305baa6bc",
+      "seconds": 7.5805625
+    },
+    {
+      "row": 300,
+      "revision": "1fe937899f828af822293d05e086200946088bdf",
+      "source": "kresnik/zeroth_korean",
+      "speaker_id": 112,
+      "id": "112_003_2156",
+      "sha256": "0338513edca02a79edd4218f1a2184d63b239b9e1064e39302881d6b4cb54a52",
+      "pcm_sha256": "57df2e7b89e144548898efdb1d2d6f21d8554e97fb18ff961254ba8db6eded4f",
+      "seconds": 8.2430625
+    }
+  ],
+  "model_sha256": "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
+  "period": {
+    "period": 21600,
+    "peak": 0.7554264425070842,
+    "repeat": 0.7663831212942387,
+    "accepted": true,
+    "cycles": 10
+  },
+  "blind_lags": [
+    -3,
+    5
+  ],
+  "blind_peak": {
+    "grid": [
+      -6,
+      -5,
+      -4,
+      -3,
+      -2,
+      -1,
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "dominant_counts": [
+      0,
+      0,
+      12,
+      383,
+      39,
+      2,
+      8,
+      17,
+      0,
+      0,
+      7,
+      167,
+      0
+    ],
+    "valid_windows": 635,
+    "support": [
+      0.0,
+      0.0,
+      0.01889763779527559,
+      0.6031496062992125,
+      0.06141732283464567,
+      0.0031496062992125984,
+      0.012598425196850394,
+      0.026771653543307086,
+      0.0,
+      0.0,
+      0.011023622047244094,
+      0.262992125984252,
+      0.0
+    ]
+  },
+  "assign": {
+    "0": 0,
+    "1": 1
+  },
+  "assignment_sisdr": [
+    [
+      12.549294860232562,
+      -19.752140373749437
+    ],
+    [
+      -12.151512728531117,
+      1.9289893769524014
+    ]
+  ],
+  "music_SDR_before": -5.9377382122659075,
+  "music_SDR_after": 13.11559519617438,
+  "filter_wall_s": 0.42692385000003696,
+  "shared_decode_wall_s": {
+    "raw": 1.9602307220000057,
+    "recurrence": 1.4329838129999644,
+    "nomusic": 1.9116467569999713
+  },
+  "rows": [
+    {
+      "row": 30,
+      "speaker_id": 105,
+      "gain_db": 0,
+      "true_lag": -3,
+      "assigned_blind_lag": -3,
+      "raw": {
+        "cer_errors": 22,
+        "cer_ref": 26,
+        "mer_errors": 22,
+        "mer_ref": 26
+      },
+      "recurrence": {
+        "cer_errors": 11,
+        "cer_ref": 26,
+        "mer_errors": 11,
+        "mer_ref": 26
+      },
+      "nomusic": {
+        "cer_errors": 11,
+        "cer_ref": 26,
+        "mer_errors": 11,
+        "mer_ref": 26
+      },
+      "clean": {
+        "cer_errors": 5,
+        "cer_ref": 26,
+        "mer_errors": 5,
+        "mer_ref": 26
+      },
+      "oracle": {
+        "cer_errors": 2,
+        "cer_ref": 26,
+        "mer_errors": 2,
+        "mer_ref": 26
+      },
+      "blind": {
+        "cer_errors": 2,
+        "cer_ref": 26,
+        "mer_errors": 2,
+        "mer_ref": 26
+      },
+      "si_sdr": {
+        "raw": -6.702462175960107,
+        "recurrence": 7.163653852558081,
+        "oracle": 12.549294860232562,
+        "blind": 12.549294860232562
+      },
+      "activity": {
+        "raw": {
+          "tp": 243,
+          "fp": 432,
+          "fn": 0,
+          "f1": 0.5294117647058824
+        },
+        "oracle": {
+          "tp": 243,
+          "fp": 33,
+          "fn": 0,
+          "f1": 0.9364161849710982
+        },
+        "blind": {
+          "tp": 243,
+          "fp": 33,
+          "fn": 0,
+          "f1": 0.9364161849710982
+        }
+      },
+      "clean_guard": {
+        "period": 12746,
+        "peak": 0.056580259047266775,
+        "repeat": 0.004363386218402639,
+        "accepted": false
+      },
+      "decode_wall_s": {
+        "clean": 1.305367117000003,
+        "oracle": 1.2562041090000093,
+        "blind": 1.380961061999983
+      }
+    },
+    {
+      "row": 300,
+      "speaker_id": 112,
+      "gain_db": -9,
+      "true_lag": 5,
+      "assigned_blind_lag": 5,
+      "raw": {
+        "cer_errors": 33,
+        "cer_ref": 35,
+        "mer_errors": 33,
+        "mer_ref": 35
+      },
+      "recurrence": {
+        "cer_errors": 31,
+        "cer_ref": 35,
+        "mer_errors": 31,
+        "mer_ref": 35
+      },
+      "nomusic": {
+        "cer_errors": 32,
+        "cer_ref": 35,
+        "mer_errors": 32,
+        "mer_ref": 35
+      },
+      "clean": {
+        "cer_errors": 3,
+        "cer_ref": 35,
+        "mer_errors": 3,
+        "mer_ref": 35
+      },
+      "oracle": {
+        "cer_errors": 14,
+        "cer_ref": 35,
+        "mer_errors": 13,
+        "mer_ref": 35
+      },
+      "blind": {
+        "cer_errors": 14,
+        "cer_ref": 35,
+        "mer_errors": 13,
+        "mer_ref": 35
+      },
+      "si_sdr": {
+        "raw": -15.632587424092605,
+        "recurrence": -8.970211084493583,
+        "oracle": 1.9289893769524014,
+        "blind": 1.9289893769524014
+      },
+      "activity": {
+        "raw": {
+          "tp": 294,
+          "fp": 381,
+          "fn": 0,
+          "f1": 0.6068111455108359
+        },
+        "oracle": {
+          "tp": 294,
+          "fp": 238,
+          "fn": 0,
+          "f1": 0.711864406779661
+        },
+        "blind": {
+          "tp": 294,
+          "fp": 238,
+          "fn": 0,
+          "f1": 0.711864406779661
+        }
+      },
+      "clean_guard": {
+        "period": 10940,
+        "peak": 0.09847129544966415,
+        "repeat": 0.0042843595987787485,
+        "accepted": false
+      },
+      "decode_wall_s": {
+        "clean": 1.320123934000037,
+        "oracle": 1.4128006899999832,
+        "blind": 1.3655679610000107
+      }
+    }
+  ]
+}

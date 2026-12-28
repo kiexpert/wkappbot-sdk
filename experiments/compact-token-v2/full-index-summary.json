@@ -1,0 +1,130 @@
+{
+  "method": "full 11172 synthetic reference stable six-tempo DB, original deterministic token v2, byte-identical rebuild and scalar parity. Existing local synthetic clips from independently packaged environment, same label same TTS source, not human/general accuracy. Hamming tie-inclusive32 shortlist then original weighted spectral rerank; full spectral scan same distance as comparison. All candidates review-only.",
+  "index_header": {
+    "version": "2",
+    "count": 11172,
+    "db_sha256": "cedf950525e1640c7569aec924d985073077c7cc9f34105e55cc9320bb3903b0",
+    "projection_sha256": "8f8526d61e1e066dcc1845fff30a21c68a545096a3532b489c186355506a9c65",
+    "codec": "=2. + base64url 256-bit packed signs",
+    "schema": "u16-le-codepoint array, then 32-byte token rows"
+  },
+  "index_sha256": "7307baddce2be592028ad7a8c2192002a68c5617185c7540e23a42b67918349d",
+  "index_bytes": 380161,
+  "full_feature_array_bytes": 34320576,
+  "scalar_vectorized_mismatch": 0,
+  "load_seconds": 3.472,
+  "distinct_tokens": 4320,
+  "labels_in_collision_groups": 9557,
+  "collision_pairs": 15666,
+  "max_collision_group": 20,
+  "normal_source_hash_equal": 0,
+  "peak_process_rss_kib": 342212,
+  "1.5x": {
+    "n": 399,
+    "evaluable": 399,
+    "unsupported": [],
+    "shortlist_coverage": 395,
+    "max_shortlist": 48,
+    "median_hamming_tie_width": 1,
+    "hamming_rank": {
+      "top1_possible": 340,
+      "top1_guaranteed": 202,
+      "top5_possible": 375,
+      "top5_guaranteed": 354
+    },
+    "shortlist_rerank_rank": {
+      "top1_possible": 377,
+      "top1_guaranteed": 237,
+      "top5_possible": 390,
+      "top5_guaranteed": 373
+    },
+    "full_spectral_rank": {
+      "top1_possible": 377,
+      "top1_guaranteed": 237,
+      "top5_possible": 390,
+      "top5_guaranteed": 373
+    },
+    "timing_us": {
+      "features": {
+        "median": 3804.592,
+        "p95": 6115.435
+      },
+      "encode": {
+        "median": 135.123,
+        "p95": 474.345
+      },
+      "hamming": {
+        "median": 1562.151,
+        "p95": 3017.975
+      },
+      "hamming_rerank32": {
+        "median": 1668.011,
+        "p95": 3413.601
+      },
+      "full_spectral": {
+        "median": 11803.573,
+        "p95": 19149.92
+      }
+    },
+    "same_rank_intervals": 394,
+    "shortlist_missed_cp": [
+      51080,
+      44057,
+      50520,
+      53469
+    ]
+  },
+  "2.5x": {
+    "n": 399,
+    "evaluable": 399,
+    "unsupported": [],
+    "shortlist_coverage": 397,
+    "max_shortlist": 50,
+    "median_hamming_tie_width": 1,
+    "hamming_rank": {
+      "top1_possible": 330,
+      "top1_guaranteed": 191,
+      "top5_possible": 384,
+      "top5_guaranteed": 355
+    },
+    "shortlist_rerank_rank": {
+      "top1_possible": 360,
+      "top1_guaranteed": 222,
+      "top5_possible": 388,
+      "top5_guaranteed": 371
+    },
+    "full_spectral_rank": {
+      "top1_possible": 360,
+      "top1_guaranteed": 222,
+      "top5_possible": 388,
+      "top5_guaranteed": 370
+    },
+    "timing_us": {
+      "features": {
+        "median": 2980.807,
+        "p95": 5161.548
+      },
+      "encode": {
+        "median": 130.895,
+        "p95": 594.735
+      },
+      "hamming": {
+        "median": 1605.212,
+        "p95": 3032.281
+      },
+      "hamming_rerank32": {
+        "median": 1652.527,
+        "p95": 3428.247
+      },
+      "full_spectral": {
+        "median": 11198.652,
+        "p95": 16142.114
+      }
+    },
+    "same_rank_intervals": 396,
+    "shortlist_missed_cp": [
+      54664,
+      51665
+    ]
+  }
+}

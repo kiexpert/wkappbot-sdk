@@ -1,0 +1,83 @@
+name: Public synthetic Korean streaming lexical comparison
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'experiments/pronunciation-streaming-lexical/**'
+      - '.github/workflows/pronunciation-streaming-lexical.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'experiments/pronunciation-streaming-lexical/**'
+      - '.github/workflows/pronunciation-streaming-lexical.yml'
+permissions:
+  contents: read
+concurrency:
+  group: pronunciation-streaming-lexical-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - working-directory: experiments/pronunciation-streaming-lexical
+        run: |
+          python -m unittest -v
+          python prepare_zip.py
+  evaluate:
+    needs: source
+    if: github.repository == 'kiexpert/wkappbot-sdk' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Exact shared native baseline
+        working-directory: experiments/pronunciation-public-trend-asr
+        run: |
+          set -euo pipefail
+          test "$(git hash-object prepare_stt.sh)" = 1d3c7af452473fa19585e3cefae52b34db6c3aee
+          test "$(git hash-object stt_pipe.cpp)" = d269b23e46d1fb164c472e741a0265c0e080d6c4
+          bash prepare_stt.sh "$RUNNER_TEMP/asr" small
+          w="$RUNNER_TEMP/asr"; f=../pronunciation-language-mode/language_pipe.cpp
+          test "$(git hash-object "$f")" = 2e6772426c027861e16e30679053a04a3b798658
+          g++ -std=c++17 -O3 -I"$w/src/include" -I"$w/src/ggml/include" "$f" "$w/build/src/libwhisper.a" "$w/build/ggml/src/libggml.a" "$w/build/ggml/src/libggml-cpu.a" "$w/build/ggml/src/libggml-base.a" -ldl -lm -pthread -o "$w/language-pipe"
+      - name: Exact Zipformer and runtime, synthetic fixtures
+        working-directory: experiments/pronunciation-streaming-lexical
+        run: |
+          set -euo pipefail
+          sudo apt-get -q update
+          sudo apt-get -y --no-install-recommends install espeak-ng=1.51+dfsg-12build1 ffmpeg=7:6.1.1-3ubuntu5
+          python -m pip install --timeout 45 --retries 1 --only-binary=:all: --no-deps --require-hashes --target "$RUNNER_TEMP/zip-py" -r wheels.txt
+          python -m pip install --timeout 45 --retries 1 --only-binary=:all: --no-deps --require-hashes --target "$RUNNER_TEMP/zip-core" -r core-wheel.txt
+          python prepare_zip.py --output "$RUNNER_TEMP/zip-model"
+          python evaluate.py generate --output "$RUNNER_TEMP/news-fixtures"
+          mkdir "$RUNNER_TEMP/news-result"
+          espeak-ng --version > "$RUNNER_TEMP/news-result/toolchain.txt"
+          ffmpeg -version | sed -n '1p' >> "$RUNNER_TEMP/news-result/toolchain.txt"
+          sha256sum "$RUNNER_TEMP/asr/language-pipe" >> "$RUNNER_TEMP/news-result/toolchain.txt"
+          cp "$RUNNER_TEMP/news-fixtures/manifest.json" "$RUNNER_TEMP/news-result/manifest.json"
+      - name: Causal streaming versus repeated fixed-Korean prefix decoding
+        working-directory: experiments/pronunciation-streaming-lexical
+        run: |
+          set -euo pipefail
+          # Separate processes: measure model-dependent peak RSS, do not load both concurrently.
+          PYTHONPATH="$RUNNER_TEMP/zip-py:$RUNNER_TEMP/zip-core" LD_LIBRARY_PATH="$RUNNER_TEMP/zip-core/sherpa_onnx/lib" timeout 720 python evaluate.py run --arm zip --input "$RUNNER_TEMP/news-fixtures" --model "$RUNNER_TEMP/zip-model" --output "$RUNNER_TEMP/news-result/zip.json"
+          timeout 900 python evaluate.py run --arm whisper --input "$RUNNER_TEMP/news-fixtures" --model "$RUNNER_TEMP/asr/small.bin" --binary "$RUNNER_TEMP/asr/language-pipe" --output "$RUNNER_TEMP/news-result/whisper.json"
+          python evaluate.py summary --zip "$RUNNER_TEMP/news-result/zip.json" --whisper "$RUNNER_TEMP/news-result/whisper.json" --output "$RUNNER_TEMP/news-result/summary.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: public-synthetic-streaming-lexical-evidence
+          path: ${{ runner.temp }}/news-result
+          if-no-files-found: error
+          retention-days: 7

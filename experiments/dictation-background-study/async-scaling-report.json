@@ -1,0 +1,153 @@
+{
+  "method": "same 39 existing synthetic finished-file fixtures and 5ms offered arrivals, two independent complete v3 contexts (each has own router, recognizer and banks), context setup sequential; bounded total occupied4, counterbalanced ABBA two repetitions per condition. Every worker context assigned at most one executor thread at a time, no shared mutable model/router. Both remain resident in warm measurements. Actual host RSS and process peak before teardown, no mobile claim, no new audio or input copies. Exact review text/status parity checked in memory and discarded; no acceptance.",
+  "source_sha256": "5d016d283f18daa8802856cf9ca648f76ca288ec0e9d3527af2136e6faf9267f",
+  "baseline_rss_kib": 16904,
+  "dependency_setup": {
+    "ms": 2505.551,
+    "rss_kib": 86628
+  },
+  "first_context_setup": {
+    "ms": 38892.28,
+    "rss_kib": 261936
+  },
+  "second_context_setup": {
+    "ms": 33631.006,
+    "rss_kib": 379916
+  },
+  "peak_rss_kib": 400404,
+  "rows": [
+    {
+      "raw_ready": {
+        "p50_ms": 57.577,
+        "p95_ms": 70.829,
+        "p99_ms": 73.694,
+        "max_ms": 73.786,
+        "n": 39
+      },
+      "review_end_to_end": {
+        "p50_ms": 2346.226,
+        "p95_ms": 3551.542,
+        "p99_ms": 3631.994,
+        "max_ms": 3655.536,
+        "n": 39
+      },
+      "makespan_ms": 3853.32,
+      "max_queue_plus_active": 4,
+      "arrival_deferred": 35,
+      "requeues": 35,
+      "worker_failures": 0,
+      "stale_attempts_rejected": 0,
+      "dropped": 0,
+      "unresolved_at_end": 0,
+      "accepted": 0,
+      "foreground_order_preserved": true,
+      "completed": 39,
+      "review_status_counts": {
+        "REVIEW_ONLY": 31,
+        "EMPTY": 8
+      },
+      "workers": 1,
+      "throughput_segments_per_s": 10.121
+    },
+    {
+      "raw_ready": {
+        "p50_ms": 45.866,
+        "p95_ms": 113.708,
+        "p99_ms": 120.034,
+        "max_ms": 120.281,
+        "n": 39
+      },
+      "review_end_to_end": {
+        "p50_ms": 1163.763,
+        "p95_ms": 2355.004,
+        "p99_ms": 2471.918,
+        "max_ms": 2525.644,
+        "n": 39
+      },
+      "makespan_ms": 2728.005,
+      "max_queue_plus_active": 4,
+      "arrival_deferred": 35,
+      "requeues": 35,
+      "worker_failures": 0,
+      "stale_attempts_rejected": 0,
+      "dropped": 0,
+      "unresolved_at_end": 0,
+      "accepted": 0,
+      "foreground_order_preserved": true,
+      "completed": 39,
+      "review_status_counts": {
+        "REVIEW_ONLY": 31,
+        "EMPTY": 8
+      },
+      "workers": 2,
+      "throughput_segments_per_s": 14.296
+    },
+    {
+      "raw_ready": {
+        "p50_ms": 39.698,
+        "p95_ms": 173.347,
+        "p99_ms": 184.375,
+        "max_ms": 186.717,
+        "n": 39
+      },
+      "review_end_to_end": {
+        "p50_ms": 1313.879,
+        "p95_ms": 2749.672,
+        "p99_ms": 2872.258,
+        "max_ms": 2902.72,
+        "n": 39
+      },
+      "makespan_ms": 3100.346,
+      "max_queue_plus_active": 4,
+      "arrival_deferred": 35,
+      "requeues": 35,
+      "worker_failures": 0,
+      "stale_attempts_rejected": 0,
+      "dropped": 0,
+      "unresolved_at_end": 0,
+      "accepted": 0,
+      "foreground_order_preserved": true,
+      "completed": 39,
+      "review_status_counts": {
+        "REVIEW_ONLY": 31,
+        "EMPTY": 8
+      },
+      "workers": 2,
+      "throughput_segments_per_s": 12.579
+    },
+    {
+      "raw_ready": {
+        "p50_ms": 63.827,
+        "p95_ms": 145.359,
+        "p99_ms": 150.127,
+        "max_ms": 151.713,
+        "n": 39
+      },
+      "review_end_to_end": {
+        "p50_ms": 2129.485,
+        "p95_ms": 3790.978,
+        "p99_ms": 3902.421,
+        "max_ms": 3935.284,
+        "n": 39
+      },
+      "makespan_ms": 4126.894,
+      "max_queue_plus_active": 4,
+      "arrival_deferred": 35,
+      "requeues": 35,
+      "worker_failures": 0,
+      "stale_attempts_rejected": 0,
+      "dropped": 0,
+      "unresolved_at_end": 0,
+      "accepted": 0,
+      "foreground_order_preserved": true,
+      "completed": 39,
+      "review_status_counts": {
+        "REVIEW_ONLY": 31,
+        "EMPTY": 8
+      },
+      "workers": 1,
+      "throughput_segments_per_s": 9.45
+    }
+  ],
+  "exact_parity": true
+}

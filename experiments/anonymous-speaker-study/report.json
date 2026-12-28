@@ -1,0 +1,123 @@
+{
+  "source": "Zeroth-Korean (Lucas Jo and Wonkyum Lee), CC BY 4.0, OpenSLR SLR40",
+  "dataset_revision": "1fe937899f828af822293d05e086200946088bdf",
+  "source_archive_sha256": "2f6382b902622ede1bf35e5a167a9b06b0f1b8c896e1947324b8b5180fca7502",
+  "data_url": "https://huggingface.co/datasets/kresnik/zeroth_korean",
+  "method": "Two disjoint mock sessions, five participants each via corpus labels mapped only in RAM to session-local ordinal labels; 12 different utterances per participant, 60/session. Known K=5 agglomerative average linkage. No speech overlap. No cross-session templates, no participant identifiers, no raw audio or persistent embeddings. Tempo-only derivatives, not natural faster speech. Aggregate experiment metrics only.",
+  "results": {
+    "normal": {
+      "mean_std": {
+        "utterances": 120,
+        "correct_after_permutation": 92,
+        "same_pairs": 660,
+        "different_pairs": 2880,
+        "false_split": 38,
+        "false_merge": 288,
+        "permutation_accuracy": 0.7666666666666667,
+        "false_merge_rate": 0.1,
+        "false_split_rate": 0.05757575757575758,
+        "cluster_ms_median": 4.887402,
+        "feature_ms_median": 6.109121999999999,
+        "decode_ms_median": 104.55659,
+        "cluster_counts": [
+          5,
+          5
+        ]
+      },
+      "mean_std_quantiles": {
+        "utterances": 120,
+        "correct_after_permutation": 120,
+        "same_pairs": 660,
+        "different_pairs": 2880,
+        "false_split": 0,
+        "false_merge": 0,
+        "permutation_accuracy": 1.0,
+        "false_merge_rate": 0.0,
+        "false_split_rate": 0.0,
+        "cluster_ms_median": 0.6570385,
+        "feature_ms_median": 6.109121999999999,
+        "decode_ms_median": 104.55659,
+        "cluster_counts": [
+          5,
+          5
+        ]
+      }
+    },
+    "mixed_1_1.5": {
+      "mean_std": {
+        "utterances": 120,
+        "correct_after_permutation": 106,
+        "same_pairs": 660,
+        "different_pairs": 2880,
+        "false_split": 20,
+        "false_merge": 144,
+        "permutation_accuracy": 0.8833333333333333,
+        "false_merge_rate": 0.05,
+        "false_split_rate": 0.030303030303030304,
+        "cluster_ms_median": 1.7932549999999998,
+        "feature_ms_median": 5.106355499999999,
+        "decode_ms_median": 108.54816175,
+        "cluster_counts": [
+          5,
+          5
+        ]
+      },
+      "mean_std_quantiles": {
+        "utterances": 120,
+        "correct_after_permutation": 120,
+        "same_pairs": 660,
+        "different_pairs": 2880,
+        "false_split": 0,
+        "false_merge": 0,
+        "permutation_accuracy": 1.0,
+        "false_merge_rate": 0.0,
+        "false_split_rate": 0.0,
+        "cluster_ms_median": 0.722316,
+        "feature_ms_median": 5.106355499999999,
+        "decode_ms_median": 108.54816175,
+        "cluster_counts": [
+          5,
+          5
+        ]
+      }
+    },
+    "fast_1.5": {
+      "mean_std": {
+        "utterances": 120,
+        "correct_after_permutation": 106,
+        "same_pairs": 660,
+        "different_pairs": 2880,
+        "false_split": 20,
+        "false_merge": 144,
+        "permutation_accuracy": 0.8833333333333333,
+        "false_merge_rate": 0.05,
+        "false_split_rate": 0.030303030303030304,
+        "cluster_ms_median": 2.163481,
+        "feature_ms_median": 3.8033884999999996,
+        "decode_ms_median": 104.25867125,
+        "cluster_counts": [
+          5,
+          5
+        ]
+      },
+      "mean_std_quantiles": {
+        "utterances": 120,
+        "correct_after_permutation": 120,
+        "same_pairs": 660,
+        "different_pairs": 2880,
+        "false_split": 0,
+        "false_merge": 0,
+        "permutation_accuracy": 1.0,
+        "false_merge_rate": 0.0,
+        "false_split_rate": 0.0,
+        "cluster_ms_median": 0.721025,
+        "feature_ms_median": 3.8033884999999996,
+        "decode_ms_median": 104.25867125,
+        "cluster_counts": [
+          5,
+          5
+        ]
+      }
+    }
+  }
+}

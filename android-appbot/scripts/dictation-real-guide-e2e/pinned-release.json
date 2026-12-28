@@ -1,0 +1,11 @@
+{
+  "repository": "kiexpert/wkappbot-sdk",
+  "source_commit": "4efc7669a100facd662f711f4dc34e2ff9cbff78",
+  "run_id": 51908659220,
+  "run_number": 1469,
+  "artifact_id": 17897311721,
+  "artifact_name": "android-appbot-release-apk",
+  "artifact_zip_sha256": "e0193804b4954668aa6727df9665b679e346dad1715f95b2b721f0639eb1f9d7",
+  "apk_sha256": "7b55a09e0bb3ed5737d2560bec5c691f084df594fe743b4d12ee8b296d127807",
+  "immutable_release_url": "https://github.com/kiexpert/wkappbot-sdk/releases/download/android-appbot-r1469/appbot-release.apk"
+}

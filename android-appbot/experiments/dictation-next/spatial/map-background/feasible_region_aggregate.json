@@ -1,0 +1,105 @@
+{
+  "same-2": {
+    "cases": 24,
+    "truth_cells_included": 24,
+    "median_cells": 459.0,
+    "median_volume_m3": 3.672000000000001,
+    "median_alpha": 0.06979748525648158,
+    "multi_component_cases": 15,
+    "3d_region_cases": 0,
+    "both_z_signs_cases": 24
+  },
+  "same-4": {
+    "cases": 24,
+    "truth_cells_included": 24,
+    "median_cells": 417.0,
+    "median_volume_m3": 3.3360000000000007,
+    "median_alpha": 0.07016686761514349,
+    "multi_component_cases": 17,
+    "3d_region_cases": 0,
+    "both_z_signs_cases": 24
+  },
+  "same-8": {
+    "cases": 24,
+    "truth_cells_included": 24,
+    "median_cells": 381.0,
+    "median_volume_m3": 3.048000000000001,
+    "median_alpha": 0.07054548353154991,
+    "multi_component_cases": 19,
+    "3d_region_cases": 0,
+    "both_z_signs_cases": 24
+  },
+  "planar-2": {
+    "cases": 24,
+    "truth_cells_included": 24,
+    "median_cells": 33.5,
+    "median_volume_m3": 0.26800000000000007,
+    "median_alpha": 0.10314893617021276,
+    "multi_component_cases": 20,
+    "3d_region_cases": 0,
+    "both_z_signs_cases": 24
+  },
+  "planar-4": {
+    "cases": 24,
+    "truth_cells_included": 24,
+    "median_cells": 2.0,
+    "median_volume_m3": 0.016000000000000004,
+    "median_alpha": 0.17188235294117649,
+    "multi_component_cases": 24,
+    "3d_region_cases": 0,
+    "both_z_signs_cases": 24
+  },
+  "planar-8": {
+    "cases": 24,
+    "truth_cells_included": 24,
+    "median_cells": 2.0,
+    "median_volume_m3": 0.016000000000000004,
+    "median_alpha": 0.17188235294117649,
+    "multi_component_cases": 24,
+    "3d_region_cases": 0,
+    "both_z_signs_cases": 24
+  },
+  "nonplanar-2": {
+    "cases": 24,
+    "truth_cells_included": 24,
+    "median_cells": 28.5,
+    "median_volume_m3": 0.22800000000000004,
+    "median_alpha": 0.10742857142857141,
+    "multi_component_cases": 24,
+    "3d_region_cases": 0,
+    "both_z_signs_cases": 21
+  },
+  "nonplanar-4": {
+    "cases": 24,
+    "truth_cells_included": 24,
+    "median_cells": 1.0,
+    "median_volume_m3": 0.008000000000000002,
+    "median_alpha": 0.455,
+    "multi_component_cases": 1,
+    "3d_region_cases": 23,
+    "both_z_signs_cases": 0
+  },
+  "nonplanar-8": {
+    "cases": 24,
+    "truth_cells_included": 24,
+    "median_cells": 1.0,
+    "median_volume_m3": 0.008000000000000002,
+    "median_alpha": 0.455,
+    "multi_component_cases": 0,
+    "3d_region_cases": 24,
+    "both_z_signs_cases": 0
+  },
+  "off-grid-nonplanar-8": {
+    "cases": 24,
+    "centre_nearest_cell_retained": 1,
+    "outer_bound_nearest_cell_retained": 24,
+    "centre_empty_cases": 23,
+    "median_centre_cells": 0.0,
+    "median_outer_bound_cells": 19.0
+  },
+  "moving-source": {
+    "cases": 24,
+    "guarded_abstentions": 24,
+    "blind_empty_intersections": 24
+  }
+}

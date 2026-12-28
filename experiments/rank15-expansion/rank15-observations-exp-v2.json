@@ -1,0 +1,60 @@
+{
+  "asset": "rank15-observations-exp-v2.bin",
+  "auto_accept": 0,
+  "canonical_id_policy": "all new labels have canonical_id 0 (bundle-local only; canonical IDs 1..897 untouched)",
+  "code_objects": 25070,
+  "encoding": {
+    "code": "exact RetrySoundCode rank15 u16le v1 (5 x 3-bit ranked band indices)",
+    "port_reference": "experiments/pronunciation-rank15-subset/rank15_subset.py"
+  },
+  "excluded_already_present": 156,
+  "generator": {
+    "engine": "eSpeak-NG WASM via npm espeak-ng@1.0.2 (package GPL-3.0-or-later)",
+    "espeak_ng_version_reported": "eSpeak NG text-to-speech: 1.52-dev",
+    "ffmpeg": "ffmpeg version n9.0.2-17-g2a571b6068-20260930",
+    "npm_tarball_sha256": "01ba93df87f0e8deefd01803a64f299a42b8ded400a5b6673b1ae226b90abc05",
+    "pad_ms_each_side": 200,
+    "pitch": 50,
+    "speed": 160,
+    "tempo_filter": {
+      "1": "",
+      "1.5": "atempo=1.5",
+      "2": "atempo=2",
+      "3": "atempo=2,atempo=1.5",
+      "4": "atempo=2,atempo=2"
+    },
+    "voice_normal": "ko",
+    "voice_whisper_variant": "ko+whisper"
+  },
+  "human_rows": 0,
+  "label_definition": "missing syllables of the elementary grade-1 basic table: 19 initials x 21 vowels x 7 representative codas (ㄱ ㄴ ㄷ ㄹ ㅁ ㅂ ㅇ)",
+  "labels": 2637,
+  "modes": [
+    "normal",
+    "whisper_variant"
+  ],
+  "observations": 26370,
+  "observations_per_label": 10,
+  "pinned_original_bank": {
+    "file": "android-appbot/app/src/main/assets/dictation-candidates/rank15-public-syllables-v2.bin",
+    "modified": false,
+    "sha256": "ab14ad0673471860cfe3d8a05a308ab31f76e8392677b2038e47f69fd7c0a1ff",
+    "size": 299504
+  },
+  "private_rows": 0,
+  "rates": [
+    "1",
+    "1.5",
+    "2",
+    "3",
+    "4"
+  ],
+  "raw_audio_rows": 0,
+  "schema": "WK15OBS2",
+  "scope": "SYNTHETIC_EXPERIMENTAL_ONLY_NOT_PRODUCTION",
+  "sha256": "a7a5984ad3ef7c7374fb7a5e147b9a79d8381925071ee81816598f991d463f37",
+  "size": 3061566,
+  "split_policy": "reference candidates only; not a held-out or human-whisper accuracy claim",
+  "sqlite": "rank15-observations-exp-v2.sqlite",
+  "sqlite_sha256": "8048e450414c67d9d4e7510f08e0ebd7eedac6ff385e202426b3c7ffa445509b"
+}

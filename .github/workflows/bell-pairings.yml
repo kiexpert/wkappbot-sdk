@@ -1,0 +1,37 @@
+name: bell pairings
+# Registers the pairing requests in services/wksig/pairings/*.json on the deployed bell. A request holds only PUBLIC data (label, owner id, the
+# SHA-256 of a secret the AI keeps locally), so no secret is minted, stored or logged here. The admin key is the SDK secret BELL_ADMIN_KEY.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['services/wksig/pairings/*.json', '.github/workflows/bell-pairings.yml']
+permissions:
+  contents: read
+concurrency:
+  group: bell-pairings
+  cancel-in-progress: false
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BELL_ADMIN_KEY: ${{ secrets.BELL_ADMIN_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Register the requests (only ownerId and pairingId are printed)
+        run: |
+          set -eu
+          [ -n "$BELL_ADMIN_KEY" ] || { echo "SDK secret BELL_ADMIN_KEY does not exist yet (the wksig deploy creates it)"; exit 1; }
+          n=0
+          for f in services/wksig/pairings/*.json; do
+            [ -e "$f" ] || continue
+            owner=$(jq -er '.owner' "$f"); label=$(jq -er '.label' "$f"); hash=$(jq -er '.secretHash' "$f")
+            out=$(node services/wksig/tools/bell-admin.mjs register --label "$label" --owner "$owner" --secret-hash "$hash") || { echo "FAIL $label: $out"; exit 1; }
+            echo "REGISTERED $label: $(printf '%s' "${out#* }" | jq -c '{ownerId, pairingId, existing}')"
+            n=$((n+1))
+          done
+          echo "RESULT $n pairing request(s) processed"

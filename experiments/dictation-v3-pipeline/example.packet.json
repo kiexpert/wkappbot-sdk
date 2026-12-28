@@ -1,0 +1,64 @@
+{
+  "schema_version": "3.0.0-research",
+  "segment_id": 1,
+  "time": {
+    "start_ms": 0,
+    "end_ms": 100,
+    "basis": "caller_relative_offset",
+    "capture_timestamp_verified": false
+  },
+  "mode_hint": "unresolved",
+  "language_hint": "unresolved",
+  "noise": {
+    "state": "unresolved",
+    "measured_snr_db": null,
+    "source_separation": "not_measured"
+  },
+  "overlap": {
+    "state": "hinted_overlap",
+    "measured": false
+  },
+  "group": {
+    "label": "unresolved",
+    "basis": "unresolved",
+    "confidence_verified": false,
+    "identity": null
+  },
+  "spatial": {
+    "status": "not_measured"
+  },
+  "raw_shorthand": "=AA",
+  "raw_token_version": "legacy-1",
+  "compact_token": null,
+  "compact_token_version": "2",
+  "reference_db_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "route": {
+    "input": "offline_fixture_pcm16_mono_16k",
+    "device_route": "not_measured"
+  },
+  "evidence": {
+    "input_kind": "illustrative_schema_fixture",
+    "candidate_reference": "SAME_SOURCE_SYNTHETIC_TEMPO",
+    "reference_profile_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "human_accuracy": "unverified",
+    "calibrated_confidence": null
+  },
+  "candidate_search": {
+    "status": "NOT_RUN",
+    "reason": "illustrative_fixture",
+    "candidates": [],
+    "score_kind": "uncalibrated_distance",
+    "confidence": null
+  },
+  "asr_review": {
+    "status": "NOT_RUN",
+    "model": null,
+    "text": null,
+    "accepted": false
+  },
+  "accepted_text": null,
+  "state": "REVIEW_ONLY",
+  "automatic_commit": false,
+  "display": "익명 : =AA",
+  "processing_us": 0
+}

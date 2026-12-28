@@ -1,0 +1,25 @@
+name: WKAppBot plugin package
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'android-appbot/plugin-submission/**'
+      - '.github/workflows/android-appbot-plugin-package.yml'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate and bundle submission ZIP
+        run: python3 android-appbot/plugin-submission/build-package.py
+      - name: Upload submission draft
+        uses: actions/upload-artifact@v4
+        with:
+          name: wkappbot-plugin-submission-draft
+          path: android-appbot/plugin-submission/dist/wkappbot-plugin.zip
+          if-no-files-found: error
+          retention-days: 90

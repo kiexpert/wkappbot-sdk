@@ -1,0 +1,679 @@
+{
+  "scope": "synthetic abstract position and descriptor; no actual audio or human identity",
+  "frames": 36,
+  "stages": 9,
+  "seed_scheme": "24000+700*n+seed",
+  "scenes": {
+    "0": {
+      "coherent_noise": {
+        "trials": 12,
+        "raw_median": 48.0,
+        "1": {
+          "median_tracks": 0.0,
+          "exact_count": 12,
+          "fully_matched_count": 12,
+          "median_unknown": 5.0,
+          "observation_precision": null,
+          "observation_recall": null,
+          "noise_accepted": 0,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "3": {
+          "median_tracks": 1.0,
+          "exact_count": 0,
+          "fully_matched_count": 0,
+          "median_unknown": 8.0,
+          "observation_precision": 0.0,
+          "observation_recall": null,
+          "noise_accepted": 106,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "9": {
+          "median_tracks": 1.0,
+          "exact_count": 0,
+          "fully_matched_count": 0,
+          "median_unknown": 21.0,
+          "observation_precision": 0.0,
+          "observation_recall": null,
+          "noise_accepted": 337,
+          "ambiguous": 1,
+          "id_switches": 0
+        },
+        "early_stability_candidates": 12,
+        "early_count_differs_final": 0
+      },
+      "noise": {
+        "trials": 12,
+        "raw_median": 26.0,
+        "1": {
+          "median_tracks": 0.0,
+          "exact_count": 12,
+          "fully_matched_count": 12,
+          "median_unknown": 3.0,
+          "observation_precision": null,
+          "observation_recall": null,
+          "noise_accepted": 0,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "3": {
+          "median_tracks": 0.0,
+          "exact_count": 12,
+          "fully_matched_count": 12,
+          "median_unknown": 7.5,
+          "observation_precision": null,
+          "observation_recall": null,
+          "noise_accepted": 0,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "9": {
+          "median_tracks": 0.0,
+          "exact_count": 12,
+          "fully_matched_count": 12,
+          "median_unknown": 26.0,
+          "observation_precision": null,
+          "observation_recall": null,
+          "noise_accepted": 0,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "early_stability_candidates": 0,
+        "early_count_differs_final": 0
+      }
+    },
+    "1": {
+      "collinear": {
+        "trials": 12,
+        "raw_median": 48.5,
+        "1": {
+          "median_tracks": 0.0,
+          "exact_count": 0,
+          "fully_matched_count": 0,
+          "median_unknown": 5.0,
+          "observation_precision": null,
+          "observation_recall": 0.0,
+          "noise_accepted": 0,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "3": {
+          "median_tracks": 1.0,
+          "exact_count": 12,
+          "fully_matched_count": 12,
+          "median_unknown": 6.5,
+          "observation_precision": 1.0,
+          "observation_recall": 0.9732,
+          "noise_accepted": 0,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "9": {
+          "median_tracks": 1.0,
+          "exact_count": 10,
+          "fully_matched_count": 10,
+          "median_unknown": 20.5,
+          "observation_precision": 0.9595,
+          "observation_recall": 0.9477,
+          "noise_accepted": 0,
+          "ambiguous": 4,
+          "id_switches": 2
+        },
+        "early_stability_candidates": 12,
+        "early_count_differs_final": 1
+      },
+      "cross": {
+        "trials": 12,
+        "raw_median": 52.0,
+        "1": {
+          "median_tracks": 0.0,
+          "exact_count": 0,
+          "fully_matched_count": 0,
+          "median_unknown": 6.0,
+          "observation_precision": null,
+          "observation_recall": 0.0,
+          "noise_accepted": 0,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "3": {
+          "median_tracks": 1.0,
+          "exact_count": 12,
+          "fully_matched_count": 12,
+          "median_unknown": 8.0,
+          "observation_precision": 1.0,
+          "observation_recall": 1.0,
+          "noise_accepted": 0,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "9": {
+          "median_tracks": 1.0,
+          "exact_count": 12,
+          "fully_matched_count": 12,
+          "median_unknown": 22.5,
+          "observation_precision": 1.0,
+          "observation_recall": 0.9909,
+          "noise_accepted": 0,
+          "ambiguous": 1,
+          "id_switches": 0
+        },
+        "early_stability_candidates": 12,
+        "early_count_differs_final": 0
+      },
+      "moving": {
+        "trials": 12,
+        "raw_median": 47.5,
+        "1": {
+          "median_tracks": 0.0,
+          "exact_count": 0,
+          "fully_matched_count": 0,
+          "median_unknown": 6.0,
+          "observation_precision": null,
+          "observation_recall": 0.0,
+          "noise_accepted": 0,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "3": {
+          "median_tracks": 1.0,
+          "exact_count": 12,
+          "fully_matched_count": 12,
+          "median_unknown": 6.5,
+          "observation_precision": 1.0,
+          "observation_recall": 0.9739,
+          "noise_accepted": 0,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "9": {
+          "median_tracks": 1.0,
+          "exact_count": 10,
+          "fully_matched_count": 10,
+          "median_unknown": 21.5,
+          "observation_precision": 0.9624,
+          "observation_recall": 0.9505,
+          "noise_accepted": 0,
+          "ambiguous": 3,
+          "id_switches": 2
+        },
+        "early_stability_candidates": 12,
+        "early_count_differs_final": 1
+      },
+      "stationary": {
+        "trials": 12,
+        "raw_median": 47.5,
+        "1": {
+          "median_tracks": 0.0,
+          "exact_count": 0,
+          "fully_matched_count": 0,
+          "median_unknown": 6.0,
+          "observation_precision": null,
+          "observation_recall": 0.0,
+          "noise_accepted": 0,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "3": {
+          "median_tracks": 1.0,
+          "exact_count": 12,
+          "fully_matched_count": 12,
+          "median_unknown": 6.5,
+          "observation_precision": 1.0,
+          "observation_recall": 0.9739,
+          "noise_accepted": 0,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "9": {
+          "median_tracks": 1.0,
+          "exact_count": 10,
+          "fully_matched_count": 10,
+          "median_unknown": 21.5,
+          "observation_precision": 0.9624,
+          "observation_recall": 0.9505,
+          "noise_accepted": 0,
+          "ambiguous": 3,
+          "id_switches": 2
+        },
+        "early_stability_candidates": 12,
+        "early_count_differs_final": 1
+      }
+    },
+    "3": {
+      "collinear": {
+        "trials": 12,
+        "raw_median": 103.5,
+        "1": {
+          "median_tracks": 0.0,
+          "exact_count": 0,
+          "fully_matched_count": 0,
+          "median_unknown": 11.5,
+          "observation_precision": null,
+          "observation_recall": 0.0,
+          "noise_accepted": 0,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "3": {
+          "median_tracks": 3.0,
+          "exact_count": 11,
+          "fully_matched_count": 11,
+          "median_unknown": 7.0,
+          "observation_precision": 0.9969,
+          "observation_recall": 0.9608,
+          "noise_accepted": 1,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "9": {
+          "median_tracks": 3.0,
+          "exact_count": 9,
+          "fully_matched_count": 9,
+          "median_unknown": 22.0,
+          "observation_precision": 0.9649,
+          "observation_recall": 0.9217,
+          "noise_accepted": 1,
+          "ambiguous": 26,
+          "id_switches": 5
+        },
+        "early_stability_candidates": 9,
+        "early_count_differs_final": 0
+      },
+      "cross": {
+        "trials": 12,
+        "raw_median": 103.5,
+        "1": {
+          "median_tracks": 0.0,
+          "exact_count": 0,
+          "fully_matched_count": 0,
+          "median_unknown": 11.0,
+          "observation_precision": null,
+          "observation_recall": 0.0,
+          "noise_accepted": 0,
+          "ambiguous": 2,
+          "id_switches": 0
+        },
+        "3": {
+          "median_tracks": 3.0,
+          "exact_count": 11,
+          "fully_matched_count": 11,
+          "median_unknown": 10.0,
+          "observation_precision": 0.9968,
+          "observation_recall": 0.9343,
+          "noise_accepted": 1,
+          "ambiguous": 6,
+          "id_switches": 0
+        },
+        "9": {
+          "median_tracks": 3.0,
+          "exact_count": 10,
+          "fully_matched_count": 10,
+          "median_unknown": 23.0,
+          "observation_precision": 0.9756,
+          "observation_recall": 0.9341,
+          "noise_accepted": 2,
+          "ambiguous": 28,
+          "id_switches": 4
+        },
+        "early_stability_candidates": 11,
+        "early_count_differs_final": 1
+      },
+      "moving": {
+        "trials": 12,
+        "raw_median": 101.0,
+        "1": {
+          "median_tracks": 0.0,
+          "exact_count": 0,
+          "fully_matched_count": 0,
+          "median_unknown": 11.0,
+          "observation_precision": null,
+          "observation_recall": 0.0,
+          "noise_accepted": 0,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "3": {
+          "median_tracks": 3.0,
+          "exact_count": 10,
+          "fully_matched_count": 10,
+          "median_unknown": 8.0,
+          "observation_precision": 1.0,
+          "observation_recall": 0.9065,
+          "noise_accepted": 0,
+          "ambiguous": 2,
+          "id_switches": 0
+        },
+        "9": {
+          "median_tracks": 3.0,
+          "exact_count": 9,
+          "fully_matched_count": 9,
+          "median_unknown": 20.5,
+          "observation_precision": 0.9674,
+          "observation_recall": 0.9369,
+          "noise_accepted": 1,
+          "ambiguous": 11,
+          "id_switches": 6
+        },
+        "early_stability_candidates": 11,
+        "early_count_differs_final": 2
+      },
+      "stationary": {
+        "trials": 12,
+        "raw_median": 101.0,
+        "1": {
+          "median_tracks": 0.0,
+          "exact_count": 0,
+          "fully_matched_count": 0,
+          "median_unknown": 11.0,
+          "observation_precision": null,
+          "observation_recall": 0.0,
+          "noise_accepted": 0,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "3": {
+          "median_tracks": 3.0,
+          "exact_count": 10,
+          "fully_matched_count": 10,
+          "median_unknown": 8.0,
+          "observation_precision": 1.0,
+          "observation_recall": 0.9065,
+          "noise_accepted": 0,
+          "ambiguous": 2,
+          "id_switches": 0
+        },
+        "9": {
+          "median_tracks": 3.0,
+          "exact_count": 9,
+          "fully_matched_count": 9,
+          "median_unknown": 20.5,
+          "observation_precision": 0.9653,
+          "observation_recall": 0.9348,
+          "noise_accepted": 0,
+          "ambiguous": 10,
+          "id_switches": 4
+        },
+        "early_stability_candidates": 11,
+        "early_count_differs_final": 2
+      }
+    },
+    "6": {
+      "collinear": {
+        "trials": 12,
+        "raw_median": 184.5,
+        "1": {
+          "median_tracks": 0.0,
+          "exact_count": 0,
+          "fully_matched_count": 0,
+          "median_unknown": 21.0,
+          "observation_precision": null,
+          "observation_recall": 0.0,
+          "noise_accepted": 0,
+          "ambiguous": 74,
+          "id_switches": 0
+        },
+        "3": {
+          "median_tracks": 3.0,
+          "exact_count": 0,
+          "fully_matched_count": 0,
+          "median_unknown": 36.5,
+          "observation_precision": 0.8812,
+          "observation_recall": 0.3506,
+          "noise_accepted": 0,
+          "ambiguous": 243,
+          "id_switches": 2
+        },
+        "9": {
+          "median_tracks": 6.0,
+          "exact_count": 6,
+          "fully_matched_count": 3,
+          "median_unknown": 70.5,
+          "observation_precision": 0.8679,
+          "observation_recall": 0.5734,
+          "noise_accepted": 0,
+          "ambiguous": 551,
+          "id_switches": 45
+        },
+        "early_stability_candidates": 1,
+        "early_count_differs_final": 0
+      },
+      "cross": {
+        "trials": 12,
+        "raw_median": 187.0,
+        "1": {
+          "median_tracks": 0.0,
+          "exact_count": 0,
+          "fully_matched_count": 0,
+          "median_unknown": 19.5,
+          "observation_precision": null,
+          "observation_recall": 0.0,
+          "noise_accepted": 0,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "3": {
+          "median_tracks": 6.0,
+          "exact_count": 11,
+          "fully_matched_count": 11,
+          "median_unknown": 8.5,
+          "observation_precision": 1.0,
+          "observation_recall": 0.977,
+          "noise_accepted": 0,
+          "ambiguous": 3,
+          "id_switches": 0
+        },
+        "9": {
+          "median_tracks": 7.0,
+          "exact_count": 3,
+          "fully_matched_count": 3,
+          "median_unknown": 28.5,
+          "observation_precision": 0.9417,
+          "observation_recall": 0.9012,
+          "noise_accepted": 1,
+          "ambiguous": 62,
+          "id_switches": 13
+        },
+        "early_stability_candidates": 8,
+        "early_count_differs_final": 4
+      },
+      "moving": {
+        "trials": 12,
+        "raw_median": 184.5,
+        "1": {
+          "median_tracks": 0.0,
+          "exact_count": 0,
+          "fully_matched_count": 0,
+          "median_unknown": 20.5,
+          "observation_precision": null,
+          "observation_recall": 0.0,
+          "noise_accepted": 0,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "3": {
+          "median_tracks": 6.0,
+          "exact_count": 11,
+          "fully_matched_count": 11,
+          "median_unknown": 7.0,
+          "observation_precision": 0.9985,
+          "observation_recall": 0.9774,
+          "noise_accepted": 1,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "9": {
+          "median_tracks": 6.0,
+          "exact_count": 9,
+          "fully_matched_count": 9,
+          "median_unknown": 21.0,
+          "observation_precision": 0.9689,
+          "observation_recall": 0.9572,
+          "noise_accepted": 1,
+          "ambiguous": 8,
+          "id_switches": 9
+        },
+        "early_stability_candidates": 11,
+        "early_count_differs_final": 2
+      },
+      "stationary": {
+        "trials": 12,
+        "raw_median": 184.5,
+        "1": {
+          "median_tracks": 0.0,
+          "exact_count": 0,
+          "fully_matched_count": 0,
+          "median_unknown": 20.5,
+          "observation_precision": null,
+          "observation_recall": 0.0,
+          "noise_accepted": 0,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "3": {
+          "median_tracks": 6.0,
+          "exact_count": 11,
+          "fully_matched_count": 11,
+          "median_unknown": 7.0,
+          "observation_precision": 0.9985,
+          "observation_recall": 0.9774,
+          "noise_accepted": 1,
+          "ambiguous": 0,
+          "id_switches": 0
+        },
+        "9": {
+          "median_tracks": 6.0,
+          "exact_count": 8,
+          "fully_matched_count": 8,
+          "median_unknown": 21.0,
+          "observation_precision": 0.9642,
+          "observation_recall": 0.9511,
+          "noise_accepted": 2,
+          "ambiguous": 9,
+          "id_switches": 10
+        },
+        "early_stability_candidates": 11,
+        "early_count_differs_final": 2
+      }
+    }
+  },
+  "example_3_static": {
+    "n": 3,
+    "kind": "stationary",
+    "seed": 0,
+    "raw_candidates": 93,
+    "stability_candidate": 5,
+    "stages": [
+      {
+        "observations": 9,
+        "tracks": 0,
+        "matched": 0,
+        "accepted": 0,
+        "correct": 0,
+        "true": 8,
+        "noise_accepted": 0,
+        "unknown": 9,
+        "ambiguous": 0,
+        "id_switches": 0
+      },
+      {
+        "observations": 22,
+        "tracks": 2,
+        "matched": 2,
+        "accepted": 12,
+        "correct": 12,
+        "true": 17,
+        "noise_accepted": 0,
+        "unknown": 10,
+        "ambiguous": 0,
+        "id_switches": 0
+      },
+      {
+        "observations": 33,
+        "tracks": 3,
+        "matched": 3,
+        "accepted": 28,
+        "correct": 28,
+        "true": 28,
+        "noise_accepted": 0,
+        "unknown": 5,
+        "ambiguous": 0,
+        "id_switches": 0
+      },
+      {
+        "observations": 41,
+        "tracks": 3,
+        "matched": 3,
+        "accepted": 36,
+        "correct": 36,
+        "true": 36,
+        "noise_accepted": 0,
+        "unknown": 5,
+        "ambiguous": 0,
+        "id_switches": 0
+      },
+      {
+        "observations": 50,
+        "tracks": 3,
+        "matched": 3,
+        "accepted": 44,
+        "correct": 44,
+        "true": 44,
+        "noise_accepted": 0,
+        "unknown": 6,
+        "ambiguous": 0,
+        "id_switches": 0
+      },
+      {
+        "observations": 59,
+        "tracks": 3,
+        "matched": 3,
+        "accepted": 52,
+        "correct": 52,
+        "true": 52,
+        "noise_accepted": 0,
+        "unknown": 7,
+        "ambiguous": 0,
+        "id_switches": 0
+      },
+      {
+        "observations": 70,
+        "tracks": 3,
+        "matched": 3,
+        "accepted": 59,
+        "correct": 59,
+        "true": 59,
+        "noise_accepted": 0,
+        "unknown": 11,
+        "ambiguous": 0,
+        "id_switches": 0
+      },
+      {
+        "observations": 85,
+        "tracks": 3,
+        "matched": 3,
+        "accepted": 69,
+        "correct": 69,
+        "true": 70,
+        "noise_accepted": 0,
+        "unknown": 16,
+        "ambiguous": 0,
+        "id_switches": 0
+      },
+      {
+        "observations": 93,
+        "tracks": 3,
+        "matched": 3,
+        "accepted": 75,
+        "correct": 75,
+        "true": 78,
+        "noise_accepted": 0,
+        "unknown": 18,
+        "ambiguous": 2,
+        "id_switches": 0
+      }
+    ]
+  }
+}

@@ -1,0 +1,728 @@
+[
+  {
+    "name": "four_new_no_music",
+    "spec": {
+      "rows": [
+        30,
+        300,
+        250,
+        180
+      ],
+      "start": [
+        0.4,
+        1.0,
+        0.1,
+        1.8
+      ],
+      "gains_db": [
+        0,
+        -5,
+        -8,
+        -12
+      ],
+      "lags": [
+        -5,
+        -2,
+        2,
+        5
+      ],
+      "music": false
+    },
+    "period": {
+      "period": 15095,
+      "peak": 0.042102161566574064,
+      "repeat": 0.018982526823106007,
+      "accepted": false
+    },
+    "baseline": [
+      -2,
+      2,
+      -5
+    ],
+    "candidate": [
+      -2,
+      2,
+      -5
+    ],
+    "add": [],
+    "rows": [
+      {
+        "row": 30,
+        "true_lag": -5,
+        "gain_db": 0,
+        "baseline": {
+          "lag": -5,
+          "sisdr": 8.261091964059938,
+          "f1": 0.8765652951699463
+        },
+        "candidate": {
+          "lag": -5,
+          "sisdr": 8.261091964059938,
+          "f1": 0.8765652951699463
+        }
+      },
+      {
+        "row": 300,
+        "true_lag": -2,
+        "gain_db": -5,
+        "baseline": {
+          "lag": -2,
+          "sisdr": -1.616347142900668,
+          "f1": 0.7967698519515478
+        },
+        "candidate": {
+          "lag": -2,
+          "sisdr": -1.616347142900668,
+          "f1": 0.7967698519515478
+        }
+      },
+      {
+        "row": 250,
+        "true_lag": 2,
+        "gain_db": -8,
+        "baseline": {
+          "lag": 2,
+          "sisdr": 0.37561629276485753,
+          "f1": 0.8441558441558441
+        },
+        "candidate": {
+          "lag": 2,
+          "sisdr": 0.37561629276485753,
+          "f1": 0.8441558441558441
+        }
+      },
+      {
+        "row": 180,
+        "true_lag": 5,
+        "gain_db": -12,
+        "baseline": {
+          "lag": null,
+          "sisdr": null,
+          "f1": 0.0
+        },
+        "candidate": {
+          "lag": null,
+          "sisdr": null,
+          "f1": 0.0
+        }
+      }
+    ],
+    "wall_s": 0.6434611849999783,
+    "direction": {
+      "baseline": {
+        "exact": 3,
+        "false": 0
+      },
+      "candidate": {
+        "exact": 3,
+        "false": 0
+      }
+    }
+  },
+  {
+    "name": "four_new_music",
+    "spec": {
+      "rows": [
+        30,
+        300,
+        250,
+        180
+      ],
+      "start": [
+        0.4,
+        1.0,
+        0.1,
+        1.8
+      ],
+      "gains_db": [
+        0,
+        -5,
+        -8,
+        -12
+      ],
+      "lags": [
+        -5,
+        -2,
+        2,
+        5
+      ],
+      "music": true
+    },
+    "period": {
+      "period": 19200,
+      "peak": 0.7309481662443006,
+      "repeat": 0.7235193149426351,
+      "accepted": true,
+      "cycles": 13
+    },
+    "baseline": [
+      -2,
+      2,
+      -5
+    ],
+    "candidate": [
+      -2,
+      2,
+      -5,
+      5
+    ],
+    "add": [
+      {
+        "after": -2,
+        "lag": 5,
+        "fixed_window_support": 0.05201698513800425,
+        "original_energy_support": 0.016898377466180642
+      }
+    ],
+    "rows": [
+      {
+        "row": 30,
+        "true_lag": -5,
+        "gain_db": 0,
+        "baseline": {
+          "lag": -5,
+          "sisdr": 8.015595015650455,
+          "f1": 0.8703374777975134
+        },
+        "candidate": {
+          "lag": -5,
+          "sisdr": 8.602242095753796,
+          "f1": 0.8921389396709324
+        }
+      },
+      {
+        "row": 300,
+        "true_lag": -2,
+        "gain_db": -5,
+        "baseline": {
+          "lag": -2,
+          "sisdr": -2.028146898670425,
+          "f1": 0.6499454743729552
+        },
+        "candidate": {
+          "lag": -2,
+          "sisdr": -2.5868763869625204,
+          "f1": 0.6875
+        }
+      },
+      {
+        "row": 250,
+        "true_lag": 2,
+        "gain_db": -8,
+        "baseline": {
+          "lag": 2,
+          "sisdr": -0.183619392837587,
+          "f1": 0.7315247895229187
+        },
+        "candidate": {
+          "lag": 2,
+          "sisdr": -0.10997606958542674,
+          "f1": 0.7301587301587301
+        }
+      },
+      {
+        "row": 180,
+        "true_lag": 5,
+        "gain_db": -12,
+        "baseline": {
+          "lag": null,
+          "sisdr": null,
+          "f1": 0.0
+        },
+        "candidate": {
+          "lag": 5,
+          "sisdr": -3.1279746647003397,
+          "f1": 0.7458563535911602
+        }
+      }
+    ],
+    "wall_s": 0.6809525580000582,
+    "direction": {
+      "baseline": {
+        "exact": 3,
+        "false": 0
+      },
+      "candidate": {
+        "exact": 4,
+        "false": 0
+      }
+    }
+  },
+  {
+    "name": "four_reverse_music",
+    "spec": {
+      "rows": [
+        30,
+        300,
+        250,
+        180
+      ],
+      "start": [
+        1.5,
+        0.0,
+        1.1,
+        0.4
+      ],
+      "gains_db": [
+        -12,
+        -8,
+        -5,
+        0
+      ],
+      "lags": [
+        5,
+        2,
+        -2,
+        -5
+      ],
+      "music": true
+    },
+    "period": {
+      "period": 19200,
+      "peak": 0.6629920828153166,
+      "repeat": 0.6494767492710699,
+      "accepted": true,
+      "cycles": 13
+    },
+    "baseline": [
+      -2,
+      -5,
+      2
+    ],
+    "candidate": [
+      -2,
+      -5,
+      2,
+      5
+    ],
+    "add": [
+      {
+        "after": -2,
+        "lag": 5,
+        "fixed_window_support": 0.08669354838709678,
+        "original_energy_support": 0.02708228246532736
+      }
+    ],
+    "rows": [
+      {
+        "row": 30,
+        "true_lag": 5,
+        "gain_db": -12,
+        "baseline": {
+          "lag": null,
+          "sisdr": null,
+          "f1": 0.0
+        },
+        "candidate": {
+          "lag": 5,
+          "sisdr": -3.0159617001658563,
+          "f1": 0.5678449258836944
+        }
+      },
+      {
+        "row": 300,
+        "true_lag": 2,
+        "gain_db": -8,
+        "baseline": {
+          "lag": 2,
+          "sisdr": -3.507144191985901,
+          "f1": 0.6081632653061224
+        },
+        "candidate": {
+          "lag": 2,
+          "sisdr": -3.66938249836509,
+          "f1": 0.6050761421319797
+        }
+      },
+      {
+        "row": 250,
+        "true_lag": -2,
+        "gain_db": -5,
+        "baseline": {
+          "lag": -2,
+          "sisdr": -2.202590848477485,
+          "f1": 0.7906976744186046
+        },
+        "candidate": {
+          "lag": -2,
+          "sisdr": -2.10354828156686,
+          "f1": 0.8061855670103093
+        }
+      },
+      {
+        "row": 180,
+        "true_lag": -5,
+        "gain_db": 0,
+        "baseline": {
+          "lag": -5,
+          "sisdr": 7.589782842032683,
+          "f1": 0.9195922989807475
+        },
+        "candidate": {
+          "lag": -5,
+          "sisdr": 7.5043750685466515,
+          "f1": 0.9288990825688074
+        }
+      }
+    ],
+    "wall_s": 0.7593128580000439,
+    "direction": {
+      "baseline": {
+        "exact": 3,
+        "false": 0
+      },
+      "candidate": {
+        "exact": 4,
+        "false": 0
+      }
+    }
+  },
+  {
+    "name": "four_close_no_music",
+    "spec": {
+      "rows": [
+        30,
+        300,
+        250,
+        180
+      ],
+      "start": [
+        0.2,
+        1.0,
+        0.0,
+        1.7
+      ],
+      "gains_db": [
+        0,
+        -6,
+        -9,
+        -12
+      ],
+      "lags": [
+        -5,
+        -3,
+        1,
+        3
+      ],
+      "music": false
+    },
+    "period": {
+      "period": 23098,
+      "peak": 0.04342231817967554,
+      "repeat": 0.023340434778179667,
+      "accepted": false
+    },
+    "baseline": [
+      -3,
+      -5,
+      1
+    ],
+    "candidate": [
+      -3,
+      -5,
+      1,
+      3
+    ],
+    "add": [
+      {
+        "after": -5,
+        "lag": 3,
+        "fixed_window_support": 0.051056338028169015,
+        "original_energy_support": 0.01820167591490175
+      }
+    ],
+    "rows": [
+      {
+        "row": 30,
+        "true_lag": -5,
+        "gain_db": 0,
+        "baseline": {
+          "lag": -5,
+          "sisdr": 7.802949748896291,
+          "f1": 0.8681898066783831
+        },
+        "candidate": {
+          "lag": -5,
+          "sisdr": 8.61914528759636,
+          "f1": 0.8828828828828829
+        }
+      },
+      {
+        "row": 300,
+        "true_lag": -3,
+        "gain_db": -6,
+        "baseline": {
+          "lag": -3,
+          "sisdr": -4.030243468483194,
+          "f1": 0.7897574123989218
+        },
+        "candidate": {
+          "lag": -3,
+          "sisdr": -4.694127521831669,
+          "f1": 0.8314285714285714
+        }
+      },
+      {
+        "row": 250,
+        "true_lag": 1,
+        "gain_db": -9,
+        "baseline": {
+          "lag": 1,
+          "sisdr": -0.6660502083675881,
+          "f1": 0.8378088077336198
+        },
+        "candidate": {
+          "lag": 1,
+          "sisdr": -0.811353678045718,
+          "f1": 0.8414239482200647
+        }
+      },
+      {
+        "row": 180,
+        "true_lag": 3,
+        "gain_db": -12,
+        "baseline": {
+          "lag": null,
+          "sisdr": null,
+          "f1": 0.0
+        },
+        "candidate": {
+          "lag": 3,
+          "sisdr": -3.86185924960107,
+          "f1": 0.8435517970401691
+        }
+      }
+    ],
+    "wall_s": 0.6709030700000085,
+    "direction": {
+      "baseline": {
+        "exact": 3,
+        "false": 0
+      },
+      "candidate": {
+        "exact": 4,
+        "false": 0
+      }
+    }
+  },
+  {
+    "name": "two_new_music",
+    "spec": {
+      "rows": [
+        30,
+        300
+      ],
+      "start": [
+        0.35,
+        0.9
+      ],
+      "gains_db": [
+        0,
+        -9
+      ],
+      "lags": [
+        -3,
+        5
+      ],
+      "music": true
+    },
+    "period": {
+      "period": 19200,
+      "peak": 0.7979866324337062,
+      "repeat": 0.8015722146804223,
+      "accepted": true,
+      "cycles": 13
+    },
+    "baseline": [
+      -3,
+      5
+    ],
+    "candidate": [
+      -3,
+      5
+    ],
+    "add": [],
+    "rows": [
+      {
+        "row": 30,
+        "true_lag": -3,
+        "gain_db": 0,
+        "baseline": {
+          "lag": -3,
+          "sisdr": 12.124185247114216,
+          "f1": 0.9239543726235742
+        },
+        "candidate": {
+          "lag": -3,
+          "sisdr": 12.124185247114216,
+          "f1": 0.9239543726235742
+        }
+      },
+      {
+        "row": 300,
+        "true_lag": 5,
+        "gain_db": -9,
+        "baseline": {
+          "lag": 5,
+          "sisdr": 2.2875909800532397,
+          "f1": 0.6819221967963387
+        },
+        "candidate": {
+          "lag": 5,
+          "sisdr": 2.2875909800532397,
+          "f1": 0.6819221967963387
+        }
+      }
+    ],
+    "wall_s": 0.46335798699999486,
+    "direction": {
+      "baseline": {
+        "exact": 2,
+        "false": 0
+      },
+      "candidate": {
+        "exact": 2,
+        "false": 0
+      }
+    }
+  },
+  {
+    "name": "two_new_clean",
+    "spec": {
+      "rows": [
+        30,
+        300
+      ],
+      "start": [
+        0.35,
+        0.9
+      ],
+      "gains_db": [
+        0,
+        -9
+      ],
+      "lags": [
+        -3,
+        5
+      ],
+      "music": false
+    },
+    "period": {
+      "period": 12746,
+      "peak": 0.05207415395705775,
+      "repeat": 0.00916504661847957,
+      "accepted": false
+    },
+    "baseline": [
+      -3,
+      5
+    ],
+    "candidate": [
+      -3,
+      5
+    ],
+    "add": [],
+    "rows": [
+      {
+        "row": 30,
+        "true_lag": -3,
+        "gain_db": 0,
+        "baseline": {
+          "lag": -3,
+          "sisdr": 14.114857878640372,
+          "f1": 0.9817444219066938
+        },
+        "candidate": {
+          "lag": -3,
+          "sisdr": 14.114857878640372,
+          "f1": 0.9817444219066938
+        }
+      },
+      {
+        "row": 300,
+        "true_lag": 5,
+        "gain_db": -9,
+        "baseline": {
+          "lag": 5,
+          "sisdr": 3.3320605434248938,
+          "f1": 0.9254658385093167
+        },
+        "candidate": {
+          "lag": 5,
+          "sisdr": 3.3320605434248938,
+          "f1": 0.9254658385093167
+        }
+      }
+    ],
+    "wall_s": 0.44524783399992884,
+    "direction": {
+      "baseline": {
+        "exact": 2,
+        "false": 0
+      },
+      "candidate": {
+        "exact": 2,
+        "false": 0
+      }
+    }
+  },
+  {
+    "name": "one_clean",
+    "spec": {
+      "rows": [
+        30
+      ],
+      "start": [
+        0.35
+      ],
+      "gains_db": [
+        0
+      ],
+      "lags": [
+        -3
+      ],
+      "music": false
+    },
+    "period": {
+      "period": 12746,
+      "peak": 0.05658025904726839,
+      "repeat": 0.004363386218402773,
+      "accepted": false
+    },
+    "baseline": [
+      -3
+    ],
+    "candidate": [
+      -3
+    ],
+    "add": [],
+    "rows": [
+      {
+        "row": 30,
+        "true_lag": -3,
+        "gain_db": 0,
+        "baseline": {
+          "lag": -3,
+          "sisdr": 93.73202285102613,
+          "f1": 1.0
+        },
+        "candidate": {
+          "lag": -3,
+          "sisdr": 93.73202285102613,
+          "f1": 1.0
+        }
+      }
+    ],
+    "wall_s": 0.3501256529999637,
+    "direction": {
+      "baseline": {
+        "exact": 1,
+        "false": 0
+      },
+      "candidate": {
+        "exact": 1,
+        "false": 0
+      }
+    }
+  }
+]
