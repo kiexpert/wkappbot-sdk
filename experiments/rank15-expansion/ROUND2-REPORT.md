@@ -13,6 +13,9 @@ Combined: 3,256 labels (619 bank + 2,637 exp), 31,140 observations (4,770 bank
 + 26,370 exp). Output: `round2-metrics.json` (parts A, B1–B3, C1–C2), script
 `rank15_round2.py`. Seed 20261228 everywhere.
 
+> **What "held-out" means here**: the queries are other speeds of the same synthetic voice and the same
+> syllables as the gallery. It is a speed split, not new speakers or new recordings.
+
 ## 0. Baseline (round 1, `metrics.json`)
 
 - H1 speed holdout, mixed-mode gallery (rate 1 both modes, 6,512 obs), queries

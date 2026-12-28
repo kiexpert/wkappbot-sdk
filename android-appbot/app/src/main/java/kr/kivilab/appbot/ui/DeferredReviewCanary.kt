@@ -18,6 +18,8 @@ internal class DeferredReviewCanary(
     private val retainRetryPcm: Boolean = true,
     private val measureAcoustic: (Int, () -> WhisperSoundCode.Hint?) -> WhisperSoundCode.Hint? =
         { _, work -> work() },
+    private val rankAdvisory: Rank15AdvisoryWorker? = null,
+    private val rankAlignment: Rank15AdvisoryContract.AlignmentProvider? = null,
 ) : AutoCloseable {
     private val worker = Thread.currentThread()
     private val stopped = AtomicBoolean(false)
@@ -54,6 +56,13 @@ internal class DeferredReviewCanary(
             }
             val hint = if (mayAnalyze()) measureAcoustic(count) { WhisperSoundCode.hint(pcm,count,mayAnalyze) } else null
             if (hint != null && mayAnalyze()) review?.showNoiseHint(key,hint)
+            // Optional independent aligned-syllable module; no production provider
+            // and no sentence-to-syllable assumption. Existing hint remains unchanged.
+            if (rankAdvisory != null && rankAlignment != null && mayAnalyze()) try {
+                rankAlignment.alignedSpan(key, count)?.let {
+                    if (mayAnalyze()) rankAdvisory.offer(key, pcm, count, it)
+                }
+            } catch (_: RuntimeException) { /* advisory only */ }
         }
         if (!allowed()) { close(); return false }
         // The live owner review path opts into measured metadata ONLY, not deferred PCM.
@@ -86,9 +95,18 @@ internal class DeferredReviewCanary(
         return queue.get()?.descriptors().orEmpty()
     }
 
+    /** Called by the existing frame worker after graph advance; no blocking or text mutation. */
+    fun drainRankAdvisory() {
+        val rank = rankAdvisory ?: return
+        workerOnly()
+        if (!allowed()) return
+        try { rank.poll()?.let { review?.showRankReview(it.key,it.metadata) } }
+        catch (_: RuntimeException) { /* advisory only */ }
+    }
+
     // The capture worker owns route transitions. No old lease survives a new route.
     fun clearRoute() {
-        workerOnly(); queue.getAndSet(null)?.close(); session = null; review?.clearRoute()
+        workerOnly(); queue.getAndSet(null)?.close(); rankAdvisory?.clearRoute(); session = null; review?.clearRoute()
     }
-    override fun close() { stopped.set(true); queue.getAndSet(null)?.close(); review?.close() }
+    override fun close() { stopped.set(true); queue.getAndSet(null)?.close(); rankAdvisory?.close(); review?.close() }
 }
