@@ -111,8 +111,8 @@ object BrowserTools {
     }
 
     internal fun findOptions(a: JSONObject): JSONObject {
-        val query = a.opt("query")
-        require(query is String && query.isNotEmpty()) { "find needs a non-empty query string" }
+        val query = a.opt("query") as? String ?: ""
+        require(query.isNotEmpty()) { "find needs a non-empty query string" }
         require(!a.has("regex") || a.opt("regex") is Boolean) { "regex must be true or false" }
         require(!a.has("role") || a.opt("role") is String) { "role must be a string" }
         val limit = if (a.has("limit")) {
@@ -126,15 +126,13 @@ object BrowserTools {
     }
 
     internal fun fillOptions(a: JSONObject): JSONObject {
-        val arr = a.opt("fields")
-        require(arr is JSONArray) { "fill_form needs a fields array" }
+        val arr = a.opt("fields") as? JSONArray ?: throw IllegalArgumentException("fill_form needs a fields array")
         require(arr.length() in 1..50) { "fields must hold 1 to 50 entries" }
         val out = JSONArray()
         for (i in 0 until arr.length()) {
-            val f = arr.opt(i)
-            require(f is JSONObject) { "fields[$i] must be an object with a ref" }
-            val ref = f.opt("ref")
-            require(ref is String && ref.isNotEmpty()) { "fields[$i] needs a ref from browser_snapshot" }
+            val f = arr.opt(i) as? JSONObject ?: throw IllegalArgumentException("fields[$i] must be an object with a ref")
+            val ref = f.opt("ref") as? String ?: ""
+            require(ref.isNotEmpty()) { "fields[$i] needs a ref from browser_snapshot" }
             require(!f.has("value") || f.opt("value") is String) { "fields[$i].value must be a string" }
             require(!f.has("checked") || f.opt("checked") is Boolean) { "fields[$i].checked must be true or false" }
             require(!f.has("clear") || f.opt("clear") is Boolean) { "fields[$i].clear must be true or false" }
