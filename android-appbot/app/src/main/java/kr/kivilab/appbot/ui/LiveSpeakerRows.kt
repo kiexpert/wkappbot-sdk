@@ -66,9 +66,12 @@ internal class LiveUtteranceSpeakers(
     private val turns = LiveSpeakerTurns(joinThreshold)
     private val waiting = AtomicInteger()
     @Volatile private var named = emptyMap<Long, Int>()
+    @Volatile private var confirmed = emptyMap<Long, Int>()
     @Volatile private var closed = false
 
     fun of(utterance: Long): Int? = named[utterance]
+    // Only finished assignment, never an in-progress peek. Still anonymous and session-local.
+    fun confirmedOf(utterance: Long): Int? = if (closed) null else confirmed[utterance]
 
     fun voice(utterance: Long, pcm: ShortArray, ended: Boolean) {
         // A preview is worth nothing late; a finished turn may queue, within a bound.
@@ -80,8 +83,12 @@ internal class LiveUtteranceSpeakers(
                     if (!closed) embed(pcm)?.let { voice ->
                         val number = if (ended) turns.assign(voice) else turns.peek(voice, previewThreshold)
                         voice.fill(0f)
-                        if (number != null && !closed) named = (named + (utterance to number)).entries
-                            .sortedBy { it.key }.takeLast(MAX_NAMED).associate { it.key to it.value }
+                        if (number != null && !closed) {
+                            named = (named + (utterance to number)).entries
+                                .sortedBy { it.key }.takeLast(MAX_NAMED).associate { it.key to it.value }
+                            if (ended) confirmed = (confirmed + (utterance to number)).entries
+                                .sortedBy { it.key }.takeLast(MAX_NAMED).associate { it.key to it.value }
+                        }
                     }
                 } catch (_: RuntimeException) {
                     // The words stay on the line of voices not told apart yet.
@@ -100,6 +107,7 @@ internal class LiveUtteranceSpeakers(
     override fun close() {
         closed = true
         named = emptyMap()
+        confirmed = emptyMap()
         try { worker.execute { turns.reset() } } catch (_: RejectedExecutionException) { return }
         worker.shutdown()
     }

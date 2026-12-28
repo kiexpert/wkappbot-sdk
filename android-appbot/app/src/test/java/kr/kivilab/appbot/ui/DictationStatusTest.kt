@@ -108,11 +108,40 @@ class DictationStatusTest {
             { WhisperReviewStore.Mode.ACTIVE }, { null }, q)
         val c = out.getJSONObject("capture_queue")
         assertEquals(setOf("queued_ms", "peak_queued_ms", "capacity_frames", "dropped_frames", "dropped_samples",
-            "route_discarded_samples", "platform_estimated_lost_samples", "current_pressure", "historical_loss", "worker_timing"), c.keys().asSequence().toSet())
+            "route_discarded_samples", "platform_estimated_lost_samples", "current_pressure", "historical_loss", "worker_timing",
+            "stream_recognition"), c.keys().asSequence().toSet())
         assertEquals(100L, c.getLong("queued_ms")); assertEquals(2000L, c.getLong("peak_queued_ms"))
         assertEquals(2L, c.getLong("dropped_frames")); assertEquals(80L, c.getLong("platform_estimated_lost_samples"))
         assertEquals("keeping_up", c.getString("current_pressure")); assertTrue(c.getBoolean("historical_loss"))
         assertTrue(c.isNull("worker_timing"))
+        assertTrue(c.isNull("stream_recognition"))
+        assertEquals(loadedBefore, DictationNativeLibrary.loadedVariant)
+        assertEquals(loadedBefore.name.lowercase(java.util.Locale.ROOT), out.getString("native_variant"))
+    }
+    @Test fun streamDiagnosticsExposeExactNumericFieldsWithoutLoadingNativeEngine() {
+        val loadedBefore = DictationNativeLibrary.loadedVariant
+        val stream = StreamRecognitionDiagnostics.Snapshot(
+            beginAttempts = 2, beginUnavailable = 1, feedCalls = 3, feedSamples = 960,
+            feedTokenBearingCalls = 2, feedWallUs = 3000, maxFeedWallUs = 1200,
+            finishCalls = 1, finishTokenBearingCalls = 1, finishWallUs = 4400,
+            maxFinishWallUs = 4400, fallbackEligibleChecks = 5, fallbackIneligibleChecks = 6)
+        val q = DictationQueueSnapshot(0, 0, 0, 0, 0, 0, 4,
+            DictationBacklogMonitor.Level.KEEPING_UP, false, streamRecognition = stream)
+        val out = DictationStatus.result(Route.ALL, true, Phase.ACTIVE, { "active_verified" },
+            { WhisperReviewStore.Mode.ACTIVE }, { null }, q)
+        val c = out.getJSONObject("capture_queue").getJSONObject("stream_recognition")
+        val expected = mapOf("begin_attempts" to 2L, "begin_unavailable" to 1L,
+            "feed_calls" to 3L, "feed_samples" to 960L, "feed_token_bearing_calls" to 2L,
+            "feed_wall_us" to 3000L, "max_feed_wall_us" to 1200L,
+            "finish_calls" to 1L, "finish_token_bearing_calls" to 1L,
+            "finish_wall_us" to 4400L, "max_finish_wall_us" to 4400L,
+            "fallback_eligible_checks" to 5L, "fallback_ineligible_checks" to 6L)
+        assertEquals(expected.keys, c.keys().asSequence().toSet())
+        // Exact keys and numeric values exclude text, raw PCM, token/path and route identifiers.
+        for ((key, value) in expected) {
+            assertTrue(c.get(key) is Number)
+            assertEquals(value, c.getLong(key))
+        }
         assertEquals(loadedBefore, DictationNativeLibrary.loadedVariant)
         assertEquals(loadedBefore.name.lowercase(java.util.Locale.ROOT), out.getString("native_variant"))
     }

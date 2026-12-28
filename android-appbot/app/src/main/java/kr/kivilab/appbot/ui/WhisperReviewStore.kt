@@ -31,6 +31,7 @@ internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoT
         val tokenDistribution: RetryDecoderEvidence.Distribution? = null,
         // Decoder input span at 16kHz, in whole milliseconds, not wall-clock or token timestamps.
         val decoderSpanMs: Int? = null,
+        val rankReview: Rank15AdvisoryContract.Metadata? = null,
     )
     private var armed = false
     private var active: Capture? = null
@@ -97,6 +98,12 @@ internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoT
         val row = rows[key]?.takeIf { it.uncertain && it.noiseHint == null } ?: return
         rows[key] = row.copy(noiseHint = hint)
     }
+    @Synchronized private fun rank(c: Capture, key: DeferredRecognitionQueue.Key, metadata: Rank15AdvisoryContract.Metadata) {
+        if (!live(c)) return
+        val row = rows[key]?.takeIf { it.uncertain && it.rankReview == null } ?: return
+        rows[key] = row.copy(rankReview = metadata)
+    }
+
     @Synchronized private fun jamo(c: Capture, key: DeferredRecognitionQueue.Key, shortlist: JamoShortlist) {
         if (!live(c)) return
         val row = rows[key]?.takeIf { it.uncertain } ?: return
@@ -127,6 +134,7 @@ internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoT
         fun recordArchived(key: DeferredRecognitionQueue.Key, evidence: RetryDecoderEvidence?, threshold: Double,
             spanSamples: Int? = null) = owner.record(this, key, evidence, threshold, spanSamples)
         fun showNoiseHint(key: DeferredRecognitionQueue.Key, hint: WhisperSoundCode.Hint) = owner.noise(this, key, hint)
+        fun showRankReview(key: DeferredRecognitionQueue.Key, metadata: Rank15AdvisoryContract.Metadata) = owner.rank(this,key,metadata)
         /** Reserved for aligned candidate provider; none in ordinary production Whisper. */
         fun showAligned(key: DeferredRecognitionQueue.Key, shortlist: JamoShortlist) = owner.jamo(this, key, shortlist)
         /** The caller must first pass DeferredRecognitionQueue.mayShow for its own queue. */

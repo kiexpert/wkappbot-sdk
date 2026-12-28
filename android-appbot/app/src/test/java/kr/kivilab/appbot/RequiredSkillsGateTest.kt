@@ -152,6 +152,18 @@ class RequiredSkillsGateTest {
         assertEquals("intent", (g.check(sA, "a11y_tree", tap) as McpActionGate.Decision.Refuse).lock)
     }
 
+    @Test fun theDocumentedIfNewerReadCountsAndOnlyCatalogueVerbsAreGatewayVerbs() {
+        assertNull(McpActionGate.completeSkillRead(listOf("skill", "read", "on-load", "--keep", "intro")))
+        assertEquals("on-load", McpActionGate.completeSkillRead(listOf("skill", "read", "on-load")))
+        assertEquals("on-load", McpActionGate.completeSkillRead(listOf("skill", "read", "on-load", "--if-newer")))
+        assertEquals("on-load", McpActionGate.completeSkillRead(listOf("skill", "show", "on-load", "--if-newer")))
+        assertNull(McpActionGate.completeSkillRead(listOf("skill", "read", "on-load", "--if-newer", "more")))
+        assertTrue(McpActionGate.gatewayVerb(listOf("skill", "read", "on-load")))
+        assertTrue(McpActionGate.gatewayVerb(listOf("reflex", "push", "branch")))
+        assertFalse(McpActionGate.gatewayVerb(listOf("git", "read", "file", "{}")))
+        assertFalse(McpActionGate.gatewayVerb(emptyList()))
+    }
+
     @Test fun readsAndSearchesReceivedWhileTheListIsMissingCountTheMomentItArrives() {
         val g = closedGate()
         pastOnload(g, sA); pastOnload(g, sB)

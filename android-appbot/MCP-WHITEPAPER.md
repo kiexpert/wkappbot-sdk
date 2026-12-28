@@ -80,6 +80,8 @@ Then run `/mcp` in Claude Code and authenticate `appbot-phone`.
 | `unsupported command` | Command family not on Android | See parity table |
 | 413 | Body over 1 MiB (`/skills/mcp`: 64 KiB) | Send a smaller request |
 
+See also: field notes from a live connection (owner pairing code exchange, Cloudflare Error 1010 on Python urllib, skills-lock then intent-lock on a new mcp-session-id, `github_no_matching_current_enrollment` fallback) are in `docs/APPBOT-MCP-CONNECTION-LESSONS.md` and the public skill `skill read appbot-mcp-pairing-and-session-gates`.
+
 ## 7. Windows vs Android parity
 
 ### Android verb inventory (from `McpServer.kt`)
