@@ -1,0 +1,31 @@
+{
+ "schema": "rank15-round12-axis3-espeak-v1",
+ "family": "B",
+ "selected_cfg": {
+  "family": "B",
+  "source": "mfcc",
+  "n_frames": 24,
+  "cmvn": true,
+  "trim": false,
+  "preemph": true,
+  "delta": true,
+  "metric": "cos"
+ },
+ "n_espeak_gallery_labels": 3256,
+ "n_human_queries": 1012,
+ "n_present_in_espeak_gallery": 954,
+ "shortlist_recall_pct": null,
+ "top1_strict_pct": 0.0,
+ "top1_strict_n": 0,
+ "top5_strict_pct": 0.3,
+ "top5_strict_n": 3,
+ "top1_over_present_pct": 0.0,
+ "top5_over_present_pct": 0.31,
+ "reference_prior_baseline": {
+  "top1_strict_pct": 0.1,
+  "top5_strict_pct": 0.49,
+  "gallery_labels": 3256,
+  "queries": 1012
+ },
+ "elapsed_s": 33.4
+}
