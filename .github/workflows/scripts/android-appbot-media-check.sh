@@ -14,6 +14,12 @@ if [ -z "${PKG:-}" ]; then echo "PASS: nothing to run outside the emulator check
     sleep 1
   done
   echo "media_list -> $MEDIA_ONE"
+  # the core is loaded here: its tools/list must hold the two host tools beside its own
+  MEDIA_NAMES="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "$URL" | python3 -c 'import json,sys; print(" ".join(t["name"] for t in json.load(sys.stdin)["result"]["tools"]))')"
+  for t in media_list media_read core_status; do
+    case " $MEDIA_NAMES " in *" $t "*) ;; *) echo "FAIL: tools/list does not hold $t"; exit 1 ;; esac
+  done
+  echo "PASS: the core-backed tools/list holds media_list and media_read"
   printf '%s' "$MEDIA_ONE" | grep -q '"ok":true.*wk-media-proof\.png' || { echo "FAIL: media_list did not page one picture"; exit 1; }
   MEDIA_NEXT="$(mcp_tool media_list '{"type":"image","album":"wkproof","limit":1,"offset":1}')"
   echo "media_list offset 1 -> $MEDIA_NEXT"
