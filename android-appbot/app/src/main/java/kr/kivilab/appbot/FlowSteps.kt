@@ -18,14 +18,23 @@ internal object FlowSteps {
 
     private val KEY_IN_ADDRESS = Regex("(?i)[?&#](access_token|token|api_?key|key|secret|password|auth|code|sig)=|://[^/?#\\s]*:[^/?#\\s]*@")
 
-    /** The text a call types, for every road that types; null when it types nothing. */
-    fun typed(tool: String, args: JSONObject, argv: List<String>): String? = when {
-        tool == "a11y_type" || tool == "browser_type" || tool == "ime_type" -> args.optString("text")
-        argv.size >= 3 && argv[0] == "ime" && argv[1] == "type" -> argv.drop(2).joinToString(" ")
-        argv.size >= 4 && argv[0] in setOf("a11y", "browser", "cdp") && argv[1] == "type" ->
-            argv.drop(3).filter { it !in PhoneSteps.FLAGS }.joinToString(" ")
-        else -> null
+    /** Where the typed words sit in a command line, for every form the command line takes; empty when it types nothing. */
+    fun typedAt(argv: List<String>): List<Int> {
+        if (argv.getOrNull(1)?.lowercase() != "type") return emptyList()
+        val from = when (argv[0].lowercase()) {
+            // `a11y type "phone:..#field" <text>`; every other form takes the text first: `a11y type <text> [target [package windowId]]`
+            "a11y" -> if (cliTargeted(argv)) 3 else return listOfNotNull(2.takeIf { it < argv.size })
+            "browser", "cdp" -> 3
+            "ime" -> 2
+            else -> return emptyList()
+        }
+        return (from until argv.size).filter { argv[it] !in PhoneSteps.FLAGS }
     }
+
+    /** The text a call types, for every road that types; null when it types nothing. */
+    fun typed(tool: String, args: JSONObject, argv: List<String>): String? =
+        if (tool == "a11y_type" || tool == "browser_type" || tool == "ime_type") args.optString("text")
+        else typedAt(argv).takeIf { it.isNotEmpty() }?.joinToString(" ") { argv[it] }
 
     fun browserTyping(tool: String, argv: List<String>) =
         tool == "browser_type" || argv.take(2) == listOf("browser", "type") || argv.take(2) == listOf("cdp", "type")

@@ -80,13 +80,15 @@ adb shell locksettings clear --old 1234 >/dev/null
 adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
 
 # -- what must never reach a file or a transcript: a web password, a one-time code, a card number
-# A third argument is the pattern to look for instead of the fixed text. A file that matches prints the text around the hit.
+# a hit prints the field it sits in; only one outside our own id and hash fields fails (the secrets are made up)
 absent() {
-  local mode=F pat="$2" hit
-  if [ -n "${3:-}" ]; then mode=E pat="$3"; fi
-  hit="$(adb shell "run-as $PKG grep -rl$mode '$pat' files/flows files/sessions" 2>/dev/null || true)"
-  if [ -n "$hit" ]; then adb shell "run-as $PKG grep -rohE '.{0,80}$2.{0,40}' files/flows files/sessions" 2>/dev/null | head -5 | sed 's/^/NOTE: around the hit: /' || true; fi
-  silent "$1 is in no flow and no transcript" "$hit" 'files'
+  local f out leak=""
+  for f in $(adb shell "run-as $PKG grep -rlF '$2' files/flows files/sessions" 2>/dev/null | tr -d '\r' || true); do
+    out="$(adb exec-out run-as "$PKG" cat "$f" 2>/dev/null | python3 -I "$(dirname "$0")/android-appbot-secret-hit.py" "$2" "$1" || true)"
+    printf '%s\n' "$out" "in $f"
+    case "$out" in *LEAK:*|"") leak="$leak $f" ;; esac # nothing to show for a matched file counts as a leak
+  done
+  silent "$1 is in no flow and no transcript" "$leak" 'files'
 }
 web() { mcp_tool "$1" "$(python3 -c 'import json,sys; print(json.dumps(dict(zip(sys.argv[1::2], sys.argv[2::2]))))' "${@:2}")"; }
 web browser_open url 'data:text/html,%3Cinput%20id=pw%20type=password%3E%3Cinput%20id=otp%20autocomplete=one-time-code%3E%3Cinput%20id=q%3E' >/dev/null
@@ -105,8 +107,7 @@ tool a11y_type '{"target":"flow name","text":"736204"}' >/dev/null
 says "key-like text is saved as blanks" "$(flow save card --last 2 || true)" '"ok":true'
 says "the card number and the code are secret blanks" "$(flow show card || true)" '@blank password2 secret'
 absent "the card number" '4111 1111 1111 1111'
-# six digits also turn up inside longer numbers and hashes (epoch milliseconds, ids): only a run of its own is the code
-absent "the six-digit code" 736204 '(^|[^0-9A-Fa-f])736204($|[^0-9A-Fa-f])' # not the code an earlier step posts as a notification
+absent "the six-digit code" 736204 # not the code an earlier step posts as a notification
 
 # a plain type into the same field answers with the line it replaced: that answer is not logged either
 screen
