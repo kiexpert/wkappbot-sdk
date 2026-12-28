@@ -517,3 +517,7 @@ wkappbot skill read verify-tool-or-guard-synthetic-live-static  # Task: run-veri
 wkappbot skill read wkpushsdk  # Usage: push the wkappbot-sdk repo to origin (SDK release push), guard-free
 wkappbot skill read wk-gitsync  # Impl: same wk-prefixed internal-git guard-escape pattern for the main repo
 wkappbot skill read verify-tool-or-guard-synthetic-live-static  # Task: run-verify the sdk push live, not parse-only
+
+## 받아쓰기·속삭속기 연구 지도 (2026-12-28)
+- 속삭속기 논문/문헌 = `experiments/dictation-literature/` (4축 18편 검증 참조 = `experiments/dictation-literature/oscillator-bezier-medoid-preonset.md`) · Rank15 리포트 = `experiments/rank15-expansion/` · 설계 = `docs/whisper-automata-plan.md`
+- 공용 풀 DB 규칙 = `appbot-dictation-pool-and-en-pass` 스킬 · 4축 논문 = `appbot-dictation-deep-dive-refs` 스킬

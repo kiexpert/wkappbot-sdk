@@ -91,3 +91,8 @@ Gemini 방식: 이동 평균 (구현 더 쉬움)
 [2주+] Template Centroid 업데이트 -> 동적 임계값
 [보류] Trie (50개^), DTW, Syllable Anchoring, 신경망
 ```
+
+---
+
+## 참고 문헌 (2026-12-28 추가)
+- 4축 문헌 18편 검증 참조(가변주기 사인파·베지어 궤적·대표점·pre-onset/속삭임): [oscillator-bezier-medoid-preonset.md](../experiments/dictation-literature/oscillator-bezier-medoid-preonset.md) · [받아쓰기 연구 백로그 목차](../experiments/dictation-literature/README.md)
