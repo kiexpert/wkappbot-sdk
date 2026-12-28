@@ -1,0 +1,2638 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob: data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>초압축 속기 분석기 — 로컬 단일 HTML (θ-PLL + Lattice + Echo Shadow)</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #060a13;
+  --panel: #0d1628;
+  --panel-2: #111d33;
+  --line: #1d2f4d;
+  --line-2: #274068;
+  --text: #e8f0ff;
+  --muted: #8ea4c4;
+  --dim: #667b9c;
+  --accent: #38bdf8;
+  --accent-2: #818cf8;
+  --green: #34d399;
+  --yellow: #fbbf24;
+  --red: #f87171;
+  --violet: #a78bfa;
+  --orange: #fb923c;
+  --radius: 14px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  min-height: 100vh;
+  background:
+    radial-gradient(1100px 520px at 12% -12%, rgba(56,189,248,.13), transparent 60%),
+    radial-gradient(900px 520px at 102% -4%, rgba(129,140,248,.11), transparent 55%),
+    var(--bg);
+  color: var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-text-size-adjust: 100%;
+}
+button, input { font: inherit; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 20px 16px 60px; }
+
+.top { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 13px; min-width: 0; }
+.logo {
+  width: 46px; height: 46px; flex: 0 0 46px; border-radius: 14px;
+  display: grid; place-items: center;
+  font-size: 27px; font-weight: 800; color: #04101f;
+  background: linear-gradient(135deg, #38bdf8, #818cf8);
+  box-shadow: 0 8px 24px rgba(56,189,248,.35);
+  user-select: none;
+}
+h1 { margin: 0; font-size: clamp(19px, 3vw, 25px); letter-spacing: -0.02em; line-height: 1.2; }
+.h1-sub { font-size: .55em; color: var(--muted); font-weight: 600; letter-spacing: .02em; margin-left: 6px; vertical-align: middle; }
+.tagline { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+.badge {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 7px 12px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 700; color: #b6f7dc;
+  background: rgba(52,211,153,.10); border: 1px solid rgba(52,211,153,.35);
+  white-space: nowrap;
+}
+.badge .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+
+.panel {
+  background: linear-gradient(180deg, rgba(17,29,51,.92), rgba(11,20,36,.92));
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+  box-shadow: 0 10px 34px rgba(0,0,0,.28);
+}
+.section-title {
+  margin: 0 0 11px; font-size: 12.5px; font-weight: 700;
+  letter-spacing: .09em; text-transform: uppercase; color: var(--muted);
+}
+
+.dropzone {
+  border: 1.5px dashed var(--line-2);
+  border-radius: 12px;
+  padding: 20px 14px 18px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color .15s, background .15s, transform .1s;
+  background: rgba(13,22,40,.45);
+  outline: none;
+}
+.dropzone:hover, .dropzone:focus-visible { border-color: var(--accent); background: rgba(56,189,248,.06); }
+.dropzone.over { border-color: var(--accent); background: rgba(56,189,248,.11); transform: scale(1.005); }
+.dz-icon { font-size: 24px; color: var(--accent); line-height: 1; margin-bottom: 6px; }
+.dz-main { font-size: 15.5px; font-weight: 700; }
+.dz-or { color: var(--dim); font-weight: 500; font-size: 13px; margin: 0 4px; }
+.dz-sub { margin-top: 5px; font-size: 12.5px; color: var(--muted); }
+
+.source-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.divider { width: 1px; align-self: stretch; background: var(--line); margin: 0 2px; }
+.sample-label { font-size: 12.5px; color: var(--muted); margin-right: 2px; }
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 9px 13px; border-radius: 10px;
+  border: 1px solid var(--line-2);
+  background: var(--panel-2); color: var(--text);
+  font-size: 13.5px; font-weight: 600; cursor: pointer;
+  transition: border-color .15s, background .15s, transform .08s;
+  -webkit-tap-highlight-color: transparent;
+}
+.btn small { color: var(--dim); font-weight: 500; font-size: 11px; }
+.btn:hover:not(:disabled) { border-color: var(--accent); background: #14243f; }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:disabled { opacity: .42; cursor: not-allowed; }
+.btn.rec { border-color: rgba(248,113,113,.5); background: rgba(248,113,113,.10); }
+.btn.rec:hover:not(:disabled) { border-color: var(--red); background: rgba(248,113,113,.18); }
+.btn.rec .rec-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--red); }
+.btn.rec.recording { border-color: var(--red); background: rgba(248,113,113,.22); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 5px rgba(248,113,113,.15); } }
+.btn.primary {
+  border: none; color: #04101f; font-weight: 800;
+  background: linear-gradient(135deg, #38bdf8, #818cf8);
+  box-shadow: 0 8px 22px rgba(56,189,248,.25);
+}
+.btn.primary:hover:not(:disabled) { filter: brightness(1.08); background: linear-gradient(135deg, #38bdf8, #818cf8); border: none; }
+
+.statusrow { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 11px; }
+.status-text { font-size: 12.8px; color: var(--muted); min-height: 1.3em; overflow-wrap: anywhere; }
+.mic-timer { font-variant-numeric: tabular-nums; font-weight: 800; color: var(--red); font-size: 14px; letter-spacing: .04em; white-space: nowrap; }
+.progress { height: 5px; border-radius: 99px; background: rgba(39,64,104,.5); overflow: hidden; margin-top: 8px; }
+.progress-fill { height: 100%; width: 0%; border-radius: 99px; background: linear-gradient(90deg, #38bdf8, #818cf8); transition: width .12s linear; }
+
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(152px, 1fr)); gap: 10px; }
+.kpi {
+  position: relative; overflow: hidden;
+  padding: 12px 13px 11px 15px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+}
+.kpi::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--kpi-color, var(--accent)); }
+.kpi-label { font-size: 11.8px; color: var(--muted); font-weight: 600; }
+.kpi-value { font-size: clamp(21px, 2.7vw, 27px); font-weight: 800; letter-spacing: -0.02em; line-height: 1.25; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kpi-sub { font-size: 11.3px; color: var(--dim); min-height: 1.15em; margin-top: 1px; }
+
+.viz-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 9px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 13px; font-size: 12px; color: var(--muted); }
+.lg { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.lg b { color: var(--text); font-variant-numeric: tabular-nums; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.sw-accepted { background: var(--green); }
+.sw-rejected { background: var(--yellow); }
+.sw-echo { background: var(--red); }
+.sw-env { background: var(--violet); height: 3px; width: 14px; border-radius: 2px; align-self: center; }
+.source-info { font-size: 12px; color: var(--dim); margin-left: auto; overflow-wrap: anywhere; text-align: right; }
+.viz-wrap { position: relative; width: 100%; border-radius: 11px; overflow: hidden; border: 1px solid var(--line); background: #0a1222; }
+#viz { display: block; width: 100%; height: 260px; touch-action: pan-y; cursor: crosshair; }
+.hoverbar { margin-top: 8px; font-size: 12.5px; color: var(--muted); min-height: 1.3em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+.controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.ctrl { background: rgba(13,22,40,.6); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.ctrl-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.ctrl-label { font-size: 12.5px; font-weight: 700; letter-spacing: .02em; color: var(--muted); }
+.ctrl-value { font-size: 13px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ctrl-hint { margin-top: 8px; font-size: 11.5px; color: var(--dim); line-height: 1.4; }
+.seg { display: flex; gap: 6px; }
+.seg button {
+  flex: 1; padding: 9px 0; border-radius: 9px;
+  border: 1px solid var(--line-2); background: var(--panel-2);
+  color: var(--muted); font-weight: 800; font-size: 14px; cursor: pointer;
+  transition: all .12s;
+}
+.seg button:hover { border-color: var(--accent); color: var(--text); }
+.seg button.active {
+  color: var(--text); border-color: var(--accent);
+  background: linear-gradient(135deg, rgba(56,189,248,.26), rgba(129,140,248,.26));
+  box-shadow: inset 0 0 0 1px rgba(56,189,248,.35);
+}
+.switch { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; user-select: none; }
+.switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+.slider {
+  width: 46px; height: 26px; border-radius: 999px; position: relative; flex: 0 0 46px;
+  background: #22344f; transition: background .15s; border: 1px solid var(--line-2);
+}
+.slider::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%;
+  background: #cbd5e1; transition: transform .15s, background .15s;
+}
+.switch input:checked + .slider { background: rgba(52,211,153,.45); border-color: var(--green); }
+.switch input:checked + .slider::after { transform: translateX(20px); background: var(--green); }
+.switch input:focus-visible + .slider { outline: 2px solid var(--accent); outline-offset: 2px; }
+.switch-text { font-size: 12.5px; color: var(--muted); }
+input[type="range"] { width: 100%; accent-color: var(--accent); height: 24px; cursor: pointer; }
+
+.export-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.export-hint { font-size: 12px; color: var(--dim); }
+details { margin-top: 13px; border-top: 1px solid var(--line); padding-top: 11px; }
+summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--muted); outline: none; }
+summary:hover { color: var(--text); }
+.offline-help p, .offline-help li { font-size: 12.8px; color: var(--muted); }
+.offline-help code { background: rgba(39,64,104,.5); padding: 1px 5px; border-radius: 5px; color: var(--text); font-size: 12px; }
+.offline-help ul { margin: 6px 0 0; padding-left: 18px; }
+
+.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 6px 14px; margin-top: 11px; }
+.detail-item { display: flex; justify-content: space-between; gap: 8px; font-size: 12.3px; border-bottom: 1px dashed rgba(39,64,104,.45); padding: 3px 0; }
+.detail-item span:first-child { color: var(--dim); }
+.detail-item span:last-child { color: var(--text); font-variant-numeric: tabular-nums; font-weight: 600; }
+.evt-wrap { margin-top: 11px; max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.evt-table { width: 100%; border-collapse: collapse; font-size: 12.2px; }
+.evt-table th { position: sticky; top: 0; background: #0f1b30; color: var(--muted); text-align: left; padding: 6px 9px; font-weight: 700; border-bottom: 1px solid var(--line); }
+.evt-table td { padding: 5px 9px; border-bottom: 1px solid rgba(39,64,104,.32); color: var(--muted); font-variant-numeric: tabular-nums; }
+.evt-table td.cls-ok { color: var(--green); font-weight: 700; }
+.evt-table td.cls-warn { color: var(--yellow); font-weight: 700; }
+.evt-table td.cls-bad { color: var(--red); font-weight: 700; }
+.evt-note { margin-top: 7px; font-size: 11.8px; color: var(--dim); }
+.foot { margin-top: 22px; text-align: center; font-size: 11.8px; color: var(--dim); }
+
+@media (max-width: 640px) {
+  .wrap { padding: 14px 10px 44px; }
+  .panel { padding: 13px 12px; }
+  #viz { height: 200px; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .kpi-value { font-size: 21px; }
+  .btn small { display: none; }
+  .source-row { gap: 6px; }
+  .badge { font-size: 11.5px; padding: 6px 10px; }
+  .source-info { text-align: left; margin-left: 0; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">θ</div>
+      <div>
+        <h1>초압축 속기 분석기<span class="h1-sub">shorthand · local</span></h1>
+        <p class="tagline">θ-PLL + Overlapping Lattice + Echo Shadow · 16 kHz 모노 · 단일 HTML 오프라인</p>
+      </div>
+    </div>
+    <div class="badge"><span class="dot"></span>100% 로컬 · 서버 전송 0</div>
+  </header>
+
+  <section class="panel" style="margin-top:16px">
+    <h2 class="section-title">1 · 입력 — 기기 메모리에서만 처리 (원음 외부 전송 0)</h2>
+    <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="오디오 파일 선택 또는 끌어다 놓기">
+      <div class="dz-icon" aria-hidden="true">⤓</div>
+      <div class="dz-main">오디오 파일을 여기로 끌어다 놓기 <span class="dz-or">또는</span> 클릭해서 선택</div>
+      <div class="dz-sub">.m4a · .mp3 · .wav · .ogg — 브라우저 내장 디코더로 16 kHz 모노 리샘플 (업로드 없음)</div>
+    </div>
+    <input id="fileInput" type="file" accept=".m4a,.mp3,.wav,.ogg,.oga,.opus,.flac,audio/*" hidden>
+    <div class="source-row">
+      <button class="btn rec" id="micBtn" type="button"><span class="rec-dot" aria-hidden="true"></span><span id="micBtnLabel">마이크 녹음 시작</span></button>
+      <span class="divider" aria-hidden="true"></span>
+      <span class="sample-label">내장 합성 샘플:</span>
+      <button class="btn sample" type="button" data-sample="syllables">▶ 1x 음절열 <small>24음절 · 8.7s</small></button>
+      <button class="btn sample" type="button" data-sample="vowel">▶ 긴 모음 비브라토 <small>3.2s · 5Hz</small></button>
+      <button class="btn sample" type="button" data-sample="echo">▶ 벽 반사 τ=140ms <small>24음절 + 반사</small></button>
+    </div>
+    <div class="statusrow">
+      <div id="statusText" class="status-text" aria-live="polite">대기 중 — 파일을 끌어다 놓거나 샘플 버튼을 누르세요.</div>
+      <div id="micTimer" class="mic-timer" hidden>00:00</div>
+    </div>
+    <div class="progress" id="progress" hidden><div id="progressFill" class="progress-fill"></div></div>
+  </section>
+
+  <section class="kpis" aria-label="핵심 지표" style="margin-top:14px">
+    <article class="kpi" style="--kpi-color: var(--green)">
+      <div class="kpi-label">승인 음절 수</div>
+      <div class="kpi-value" id="kAccepted">—</div>
+      <div class="kpi-sub" id="kAcceptedSub">θ-PLL 경계 확정</div>
+    </article>
+    <article class="kpi" style="--kpi-color: var(--yellow)">
+      <div class="kpi-label">제거된 유령·과분할</div>
+      <div class="kpi-value" id="kGhost">—</div>
+      <div class="kpi-sub" id="kGhostSub">valley 프록시 기준</div>
+    </article>
+    <article class="kpi" style="--kpi-color: var(--red)">
+      <div class="kpi-label">소거된 반사음</div>
+      <div class="kpi-value" id="kEcho">—</div>
+      <div class="kpi-sub" id="kEchoSub">Echo Shadow</div>
+    </article>
+    <article class="kpi" style="--kpi-color: var(--accent-2)">
+      <div class="kpi-label">평균 중첩 투표 수</div>
+      <div class="kpi-value" id="kVotes">—</div>
+      <div class="kpi-sub" id="kVotesSub">승인 음절 기준</div>
+    </article>
+    <article class="kpi" style="--kpi-color: var(--accent)">
+      <div class="kpi-label">피크 트랙 수</div>
+      <div class="kpi-value" id="kTracks">—</div>
+      <div class="kpi-sub" id="kTracksSub">동시 슬라이딩 트랙</div>
+    </article>
+    <article class="kpi" style="--kpi-color: var(--violet)">
+      <div class="kpi-label">초압축 토큰 크기</div>
+      <div class="kpi-value" id="kToken">—</div>
+      <div class="kpi-sub" id="kTokenSub">MP3 128k 대비</div>
+    </article>
+    <article class="kpi" style="--kpi-color: var(--orange)">
+      <div class="kpi-label">처리 시간 (RTF)</div>
+      <div class="kpi-value" id="kRtf">—</div>
+      <div class="kpi-sub" id="kRtfSub">compute ÷ 오디오 길이</div>
+    </article>
+  </section>
+
+  <section class="panel" style="margin-top:14px">
+    <div class="viz-head">
+      <h2 class="section-title" style="margin:0">2 · 시각화</h2>
+      <div class="legend">
+        <span class="lg"><i class="sw sw-accepted"></i>승인 음절 <b id="lgAccepted">0</b></span>
+        <span class="lg"><i class="sw sw-rejected"></i>과분할·유령 탈락 <b id="lgRejected">0</b></span>
+        <span class="lg"><i class="sw sw-echo"></i>벽 반사 소거 <b id="lgEcho">0</b></span>
+        <span class="lg"><i class="sw sw-env"></i>θ 포락선</span>
+      </div>
+      <div class="source-info" id="sourceInfo">소스 없음</div>
+    </div>
+    <div class="viz-wrap">
+      <canvas id="viz" aria-label="파형과 음절 경계·과분할·반사 소거 시각화"></canvas>
+    </div>
+    <div class="hoverbar" id="hoverbar">그래프 위에 포인터를 올리면 이벤트 정보가 표시됩니다.</div>
+  </section>
+
+  <section class="panel" style="margin-top:14px">
+    <h2 class="section-title">3 · 파라미터 (변경 즉시 재분석)</h2>
+    <div class="controls">
+      <div class="ctrl">
+        <div class="ctrl-head"><span class="ctrl-label">Lattice N</span><span class="ctrl-value" id="nValue">N=5</span></div>
+        <div class="seg" id="nSeg" role="radiogroup" aria-label="Lattice N">
+          <button type="button" data-n="1" role="radio" aria-checked="false">1</button>
+          <button type="button" data-n="2" role="radio" aria-checked="false">2</button>
+          <button type="button" data-n="3" role="radio" aria-checked="false">3</button>
+          <button type="button" data-n="5" role="radio" aria-checked="true" class="active">5</button>
+        </div>
+        <div class="ctrl-hint" id="nHint">N=5 · 음절마다 겹친 트랙 5개(최대 TTL 2.0 s)가 투표 · N=1은 단일 트랙 베이스라인</div>
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span class="ctrl-label">Echo Shadow</span><span class="ctrl-value" id="echoValue">ON</span></div>
+        <label class="switch">
+          <input type="checkbox" id="echoToggle" checked>
+          <span class="slider"></span>
+          <span class="switch-text" id="echoToggleLabel">벽 반사 그림자 트랙 켜짐</span>
+        </label>
+        <div class="ctrl-hint">음절이 생길 때마다 감쇠 반사 기대 창을 가진 그림자 트랙을 동적 생성 → 파형 상관 + 감쇠비로 반사 소거</div>
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span class="ctrl-label">Echo Delay Max</span><span class="ctrl-value" id="echoDelayValue">220 ms</span></div>
+        <input type="range" id="echoDelay" min="60" max="300" step="5" value="220" aria-label="Echo Delay Max (ms)">
+        <div class="ctrl-hint">그림자 트랙 수명(부모→반사 최대 지연). 파형 상관 지연 격자 35~160 ms (τ=140 ms 검출)</div>
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span class="ctrl-label">Valley Ratio</span><span class="ctrl-value" id="valleyValue">0.70</span></div>
+        <input type="range" id="valley" min="0.30" max="0.95" step="0.01" value="0.70" aria-label="Valley Ratio">
+        <div class="ctrl-hint">두 피크 사이 RMS 골짜기 비율이 이 값 이하일 때만 “실제 음절 경계”로 투표</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" style="margin-top:14px">
+    <div class="export-row">
+      <button class="btn primary" id="downloadBtn" type="button" disabled>⬇ 토큰 타임라인 .json 다운로드</button>
+      <span class="export-hint">승인 음절 타임라인 · 억제된 유령/반사 · 파라미터 · 지표 전체</span>
+    </div>
+    <details class="offline-help">
+      <summary>이 HTML 한 파일만 저장해 오프라인에서 쓰는 방법</summary>
+      <p>이 페이지는 외부 CDN·폰트·스크립트·API 호출이 전혀 없는 <b>단일 HTML 파일</b>입니다. 파일 하나만 보관하면 인터넷 없이도 같은 기능이 그대로 동작합니다.</p>
+      <ul>
+        <li><b>PC</b>: 브라우저에서 이 파일을 연 뒤 <code>Ctrl+S</code> (macOS <code>⌘+S</code>) → 형식 “웹페이지, HTML만”.</li>
+        <li><b>모바일</b>: 브라우저 메뉴(⋮ / 공유) → “페이지 저장” 또는 공유 시트의 “파일로 저장” → 다운로드 폴더에서 열기.</li>
+        <li>디코딩·FFT·θ-PLL·Lattice·Echo Shadow·그래프·JSON 저장까지 모두 이 파일 안의 JavaScript로 <b>기기 메모리에서만</b> 실행되며, 오디오·결과를 어디로도 전송하지 않습니다.</li>
+      </ul>
+    </details>
+    <details class="detail-box" id="detailBox">
+      <summary>상세 지표 · 이벤트 내역</summary>
+      <div class="detail-grid" id="detailGrid"></div>
+      <div class="evt-wrap"><table class="evt-table" aria-label="이벤트 내역">
+        <thead><tr><th>시각 (s)</th><th>유형</th><th>상세</th><th>valley</th></tr></thead>
+        <tbody id="evtBody"></tbody>
+      </table></div>
+      <div class="evt-note" id="evtNote"></div>
+    </details>
+  </section>
+
+  <footer class="foot">
+    θ-PLL(3차 베지어 주기 곡선) · Overlapping Per-Syllable Lattice · Echo Shadow Track — 브라우저 로컬 실행 · 외부 요청 0
+  </footer>
+</div>
+
+<script id="wk-core">
+/* ==== WK-CORE-START ==== */
+/* WK Shorthand Local Core — pure JavaScript port of the reference pipeline:
+ *   ThetaPLLBezierLong (20 ms frame, energy-gated theta-PLL + cubic-Bezier period curve,
+ *                       127-slot monotonic deques with rebase for long streams)
+ *   LatticeRunner     (10 ms hop, 512/160 Hann 8-band energies, Overlapping Per-Syllable
+ *                       Lattice N-word hangover, Echo Shadow Track)
+ * No DOM, no network; attaches API to globalThis.WKCore.
+ */
+(function (root) {
+  'use strict';
+
+  var SR = 16000;
+  var HOP = 160;
+  var FRAME = 320;
+  var NFFT = 512;
+  var TWO_PI = Math.PI * 2;
+
+  function rnd(x, d) { var m = Math.pow(10, d); return Math.round(x * m) / m; }
+  function r1(x) { return rnd(x, 1); }
+  function r2(x) { return rnd(x, 2); }
+  function r3(x) { return rnd(x, 3); }
+  function r4(x) { return rnd(x, 4); }
+  function r6(x) { return rnd(x, 6); }
+
+  // ---------------------------------------------------------------- rank15 bands
+  // 8 bands over 70..11197 Hz of a 512-point Hann frame at 16 kHz.
+  var EDGES = [70, 1021, 1397, 1699, 2647, 3557, 4919, 7507, 11197];
+  var BAND_OF_BIN = new Int8Array(NFFT / 2 + 1).fill(-1);
+  for (var bi = 0; bi <= NFFT / 2; bi++) {
+    var bfreq = bi * SR / NFFT;
+    for (var bb = 0; bb < 8; bb++) {
+      if (EDGES[bb] <= bfreq && bfreq < EDGES[bb + 1]) { BAND_OF_BIN[bi] = bb; break; }
+    }
+  }
+  var HANN = new Float64Array(NFFT);
+  for (var hi = 0; hi < NFFT; hi++) HANN[hi] = 0.5 - 0.5 * Math.cos(TWO_PI * hi / (NFFT - 1));
+  var POWER_FLOOR = NFFT * 1e-6;
+
+  // ---------------------------------------------------------------- 512-pt FFT
+  var FFT_REV = new Uint16Array(NFFT);
+  for (var ri = 0; ri < NFFT; ri++) {
+    var rx = ri, rr = 0;
+    for (var rb = 0; rb < 9; rb++) { rr = (rr << 1) | (rx & 1); rx >>= 1; }
+    FFT_REV[ri] = rr;
+  }
+  var FFT_COS = new Float64Array(NFFT / 2);
+  var FFT_SIN = new Float64Array(NFFT / 2);
+  for (var fi2 = 0; fi2 < NFFT / 2; fi2++) {
+    FFT_COS[fi2] = Math.cos(TWO_PI * fi2 / NFFT);
+    FFT_SIN[fi2] = -Math.sin(TWO_PI * fi2 / NFFT);
+  }
+  var FFT_RE = new Float64Array(NFFT);
+  var FFT_IM = new Float64Array(NFFT);
+  var FFT_TMP = new Float64Array(NFFT);
+
+  function fft512(re, im) {
+    var i, j, t;
+    for (i = 0; i < NFFT; i++) {
+      j = FFT_REV[i];
+      if (j > i) {
+        t = re[i]; re[i] = re[j]; re[j] = t;
+        t = im[i]; im[i] = im[j]; im[j] = t;
+      }
+    }
+    for (var size = 2; size <= NFFT; size <<= 1) {
+      var half = size >> 1;
+      var step = NFFT / size;
+      for (i = 0; i < NFFT; i += size) {
+        for (j = 0; j < half; j++) {
+          var k = j * step;
+          var wr = FFT_COS[k], wi = FFT_SIN[k];
+          var a = i + j, b = a + half;
+          var xr = re[b] * wr - im[b] * wi;
+          var xi = re[b] * wi + im[b] * wr;
+          re[b] = re[a] - xr; im[b] = im[a] - xi;
+          re[a] += xr; im[a] += xi;
+        }
+      }
+    }
+  }
+
+  function wrapPi(x) {
+    x = (x + Math.PI) % TWO_PI;
+    if (x <= 0) x += TWO_PI;
+    return x - Math.PI;
+  }
+  function wrap2pi(x) {
+    if (x >= TWO_PI || x < 0) {
+      x = x % TWO_PI;
+      if (x < 0) x += TWO_PI;
+    }
+    return x;
+  }
+  function dbOf(rms) { return 20 * Math.log10(Math.max(rms, 1e-9)); }
+
+  // ---------------------------------------------------------------- BezierPeriodCurve
+  function BezierPeriodCurve(tInitFrames, tMinFrames, tMaxFrames, spanFrames, smooth) {
+    this.tMin = tMinFrames;
+    this.tMax = tMaxFrames;
+    this.span = Math.max(1.0, spanFrames);
+    this.smooth = smooth !== false;
+    var t0 = Math.min(Math.max(tInitFrames, tMinFrames), tMaxFrames);
+    this.p0 = this.p3 = t0;
+    this.p1 = this.p2 = t0;
+    this.u = 1.0;
+    this.value = t0;
+  }
+  BezierPeriodCurve.prototype._clamp = function (x) { return Math.min(Math.max(x, this.tMin), this.tMax); };
+  BezierPeriodCurve.prototype.setTarget = function (tTargetFrames) {
+    var t3 = this._clamp(tTargetFrames);
+    if (!this.smooth) {
+      this.p0 = this.p1 = this.p2 = this.p3 = t3;
+      this.u = 1.0;
+      this.value = t3;
+      return;
+    }
+    var t0 = this._clamp(this.value);
+    this.p0 = t0;
+    this.p1 = t0;
+    this.p2 = t3;
+    this.p3 = t3;
+    this.u = 0.0;
+    this.value = t0;
+  };
+  BezierPeriodCurve.prototype.bezierStep = function (du) {
+    if (this.u < 1.0) {
+      this.u = Math.min(1.0, this.u + (du !== undefined ? du : 1.0 / this.span));
+      var u = this.u, v = 1.0 - u;
+      this.value = (v * v * v) * this.p0 + (3.0 * v * v * u) * this.p1 +
+                   (3.0 * v * u * u) * this.p2 + (u * u * u) * this.p3;
+    }
+    return this.value;
+  };
+
+  // ---------------------------------------------------------------- ThetaPLLBezierLong
+  function ThetaPLLBezierLong(opts) {
+    opts = opts || {};
+    this.frameMs = 20.0;
+    this.fps = 1000.0 / this.frameMs;               // 50
+    this.fMin = opts.fMinHz || 2.0;
+    this.fMax = opts.fMaxHz || 8.0;
+    this.refractoryFrames = Math.max(1.0, 100.0 / this.frameMs);   // 5
+    this.gateOnDb = 8.0;
+    this.gateOffDb = 3.0;
+    this.floorWin = Math.max(1, Math.round(2500.0 / this.frameMs)); // 125
+    this.hangFrames = Math.max(0, Math.round(80.0 / this.frameMs)); // 4
+    this.relockGapFrames = Math.max(1, Math.round(140.0 / this.frameMs)); // 7
+    this.minGateRun = Math.max(1, Math.round(80.0 / this.frameMs)); // 4
+    this.envSmoothFrames = 3;
+    this.kp = 0.5;
+    this.emaAlpha = 0.35;
+    this.smoothPeriod = true;
+    this.spikeMedian = true;
+    this.minDbfs = -62.0;
+    this.peakRatio = 0.12;
+    this.zcrMin = 0.030;
+    this.hfMin = 0.014;
+    this.tMinFrames = this.fps / this.fMax;   // 6.25
+    this.tMaxFrames = this.fps / this.fMin;   // 25
+    this.spanFrames = Math.max(1.0, 320.0 / this.frameMs); // 16
+
+    // 127-slot monotonic deques (floor_win + 2), rebased exactly as the long-stream fix.
+    var cap = this.floorWin + 2;
+    this._floorIdx = new Int32Array(cap);
+    this._floorVal = new Float64Array(cap);
+    this._maxIdx = new Int32Array(cap);
+    this._maxVal = new Float64Array(cap);
+    this.overflow = 0;
+    this.out = { boundary: false, rate_sps: 1, period_ms: 200, gate: false, phi: 0, locked: false, env: 0, run_frames: 0 };
+    this.reset();
+  }
+
+  ThetaPLLBezierLong.prototype.reset = function () {
+    this.n = 0;
+    this._dbHist = [0.0, 0.0, 0.0];
+    this._dbHistN = 0;
+    this._fh = 0; this._ft = 0;
+    this._mh = 0; this._mt = 0;
+    this.floorDb = -90.0;
+    this.peakRef = 0.0;
+    this.gate = false;
+    this.prevGate = false;
+    this.prevRunFrames = 0;
+    this.hang = 0;
+    this.runFrames = 0;
+    this.offFrames = 0;
+    this._envHist = [0.0, 0.0, 0.0];
+    this._envN = 0;
+    this.thetaEnv = 0.0;
+    this._envPrev2 = 0.0;
+    this._envPrev1 = 0.0;
+    this.phi = 0.0;
+    this.locked = false;
+    this.periodCurve = new BezierPeriodCurve(this.fps / 5.0, this.tMinFrames, this.tMaxFrames, this.spanFrames, this.smoothPeriod);
+    this.tEmaFrames = this.fps / 5.0;
+    this._haveInterval = false;
+    this.lastBoundaryFrame = -100000;
+    this.boundaries = 0;
+    this.rateSps = 1.0 / (this.periodCurve.value / this.fps);
+    this.lastBoundary = false;
+    this.lastBoundaryTimeMs = null;
+  };
+
+  ThetaPLLBezierLong.prototype._median3 = function (db) {
+    var h = this._dbHist;
+    h[0] = h[1]; h[1] = h[2]; h[2] = db;
+    if (this._dbHistN < 3) this._dbHistN++;
+    if (!this.spikeMedian) return db;
+    if (this._dbHistN === 1) return db;
+    if (this._dbHistN === 2) return 0.5 * (h[1] + h[2]);
+    var a = h[0], b = h[1], c = h[2], t;
+    if (a > b) { t = a; a = b; b = t; }
+    if (b > c) { t = b; b = c; c = t; }
+    if (a > b) { b = a; }
+    return b;
+  };
+
+  ThetaPLLBezierLong.prototype._rebase = function (vals, idxs, h, t, cap) {
+    if (t > cap - 6 || h > 16) {
+      var n = t - h;
+      for (var i = 0; i < n; i++) { vals[i] = vals[h + i]; idxs[i] = idxs[h + i]; }
+      return [0, n];
+    }
+    return [h, t];
+  };
+
+  ThetaPLLBezierLong.prototype._updateFloor = function (dbMed) {
+    var cap = this._floorVal.length;
+    var r = this._rebase(this._floorVal, this._floorIdx, this._fh, this._ft, cap);
+    this._fh = r[0]; this._ft = r[1];
+    var i = this.n;
+    var vals = this._floorVal, idxs = this._floorIdx;
+    var ft = this._ft, fh = this._fh;
+    while (ft > fh && vals[ft - 1] >= dbMed) ft--;
+    if (ft >= 0 && ft < cap) { vals[ft] = dbMed; idxs[ft] = i; ft++; }
+    else { this.overflow++; }
+    var lo = i - this.floorWin + 1;
+    while (ft > fh && idxs[fh] < lo) fh++;
+    this._ft = ft; this._fh = fh;
+    this.floorDb = vals[fh];
+    r = this._rebase(this._floorVal, this._floorIdx, this._fh, this._ft, cap);
+    this._fh = r[0]; this._ft = r[1];
+  };
+
+  ThetaPLLBezierLong.prototype._updatePeakRef = function (amp) {
+    var cap = this._maxVal.length;
+    var r = this._rebase(this._maxVal, this._maxIdx, this._mh, this._mt, cap);
+    this._mh = r[0]; this._mt = r[1];
+    var i = this.n - 1;
+    var vals = this._maxVal, idxs = this._maxIdx;
+    var mt = this._mt, mh = this._mh;
+    while (mt > mh && vals[mt - 1] <= amp) mt--;
+    if (mt >= 0 && mt < cap) { vals[mt] = amp; idxs[mt] = i; mt++; }
+    else { this.overflow++; }
+    var lo = i - this.floorWin + 1;
+    while (mt > mh && idxs[mh] < lo) mh++;
+    this._mt = mt; this._mh = mh;
+    this.peakRef = vals[mh];
+    r = this._rebase(this._maxVal, this._maxIdx, this._mh, this._mt, cap);
+    this._mh = r[0]; this._mt = r[1];
+  };
+
+  ThetaPLLBezierLong.prototype.step = function (rms, zcr, hfRatio) {
+    var frame = this.n;
+    this.n++;
+    var db = dbOf(rms);
+    var dbMed = this._median3(db);
+    this._updateFloor(dbMed);
+    var floor = this.floorDb;
+    var onThr = Math.max(floor + this.gateOnDb, this.minDbfs);
+    var offThr = Math.max(floor + this.gateOffDb, this.minDbfs);
+    var zcrOk = (zcr === null || zcr === undefined || zcr >= this.zcrMin) &&
+                (hfRatio === null || hfRatio === undefined || hfRatio >= this.hfMin);
+
+    // theta-band sonority envelope: 3-frame moving average of linear RMS
+    var eh = this._envHist;
+    eh[0] = eh[1]; eh[1] = eh[2]; eh[2] = rms;
+    if (this._envN < this.envSmoothFrames) this._envN++;
+    var env = this.envSmoothFrames === 1 ? rms : (eh[0] + eh[1] + eh[2]) / 3.0;
+    this.thetaEnv = env;
+
+    // energy gate with hysteresis + hangover
+    if (!this.gate) {
+      this.offFrames++;
+      if (dbMed > onThr && zcrOk) {
+        this.gate = true;
+        this.hang = this.hangFrames;
+        this.runFrames = 0;
+        this.offFrames = 0;
+      } else {
+        if (this.locked && this.offFrames >= this.relockGapFrames) {
+          this.phi = 0.0;
+          this._envPrev2 = 0.0; this._envPrev1 = 0.0;
+          this.locked = false;
+          this.lastBoundaryFrame = -1;
+        }
+      }
+    } else {
+      if (dbMed > offThr && zcrOk) {
+        this.hang = this.hangFrames;
+      } else if (this.hang > 0) {
+        this.hang--;
+      } else {
+        this.gate = false;
+        this.offFrames = 1;
+        this.runFrames = 0;
+      }
+    }
+
+    this._updatePeakRef(env);
+
+    var boundary = false;
+    var boundaryFrame = frame - 1;
+    // PLL VCO: phase advances ONLY while the gate is ON
+    if (this.gate) {
+      this.runFrames++;
+      this.offFrames = 0;
+      var tFrames = this.periodCurve.bezierStep();
+      var omega = TWO_PI / tFrames;
+      this.phi = wrap2pi(this.phi + omega);
+      var isPeak = (this._envPrev1 > this._envPrev2 && this._envPrev1 >= env && this._envPrev1 > 0.0);
+      if (isPeak && this.prevGate && this.prevRunFrames >= this.minGateRun &&
+          this._envPrev1 >= this.peakRatio * this.peakRef) {
+        var since = boundaryFrame - this.lastBoundaryFrame;
+        if (since >= this.refractoryFrames) {
+          boundary = true;
+          this.locked = true;
+          var err = wrapPi(0.0 - this.phi);
+          this.phi = wrap2pi(this.phi + this.kp * err);
+          if (this.lastBoundaryFrame >= 0) {
+            var tMeas = since;
+            if (!this._haveInterval) { this.tEmaFrames = tMeas; this._haveInterval = true; }
+            else { this.tEmaFrames += this.emaAlpha * (tMeas - this.tEmaFrames); }
+            this.periodCurve.setTarget(this.tEmaFrames);
+          }
+          this.lastBoundaryFrame = boundaryFrame;
+          this.lastBoundaryTimeMs = boundaryFrame * this.frameMs;
+          this.boundaries++;
+        }
+      }
+    }
+    this._envPrev2 = this._envPrev1;
+    this._envPrev1 = env;
+    this.prevGate = this.gate;
+    this.prevRunFrames = this.runFrames;
+
+    var tOut = this.periodCurve.value;
+    this.rateSps = this.fps / tOut;
+    this.lastBoundary = boundary;
+    var o = this.out;
+    o.boundary = boundary;
+    o.rate_sps = this.rateSps;
+    o.period_ms = tOut * this.frameMs;
+    o.gate = this.gate;
+    o.phi = this.phi;
+    o.locked = this.locked;
+    o.env = env;
+    o.run_frames = this.runFrames;
+    return o;
+  };
+
+  // ---------------------------------------------------------------- TempoHinter (Delta-tempo 1 B hint)
+  function TempoHinter(w, ratioThr, sustain, gapS, cooldownEvents) {
+    this.w = w || 3;
+    this.ratioThr = ratioThr || 1.40;
+    this.sustain = sustain || 1;
+    this.gapS = gapS || 0.8;
+    this.cooldownEvents = cooldownEvents || 8;
+    this.ivs = [];
+    this.lastT = null;
+    this.cool = 0;
+    this.dev = 0;
+    this.devDir = 0;
+  }
+  TempoHinter.prototype.onBoundary = function (timeS, intervalFrames) {
+    if (intervalFrames === null || this.lastT === null || (timeS - this.lastT) > this.gapS) {
+      this.ivs = []; this.lastT = timeS; this.cool = 0; this.dev = 0; this.devDir = 0;
+      return null;
+    }
+    this.ivs.push(Number(intervalFrames));
+    this.lastT = timeS;
+    if (this.ivs.length > 2 * this.w) this.ivs.shift();
+    if (this.cool > 0) { this.cool--; return null; }
+    if (this.ivs.length < 2 * this.w) return null;
+    var a = this.ivs.slice(this.w).sort(function (x, y) { return x - y; });
+    var b = this.ivs.slice(0, this.w).sort(function (x, y) { return x - y; });
+    var mR = this.w % 2 === 1 ? a[Math.floor(a.length / 2)] : 0.5 * (a[this.w / 2 - 1] + a[this.w / 2]);
+    var mB = this.w % 2 === 1 ? b[Math.floor(b.length / 2)] : 0.5 * (b[this.w / 2 - 1] + b[this.w / 2]);
+    var ratio = mB / Math.max(mR, 1e-6);
+    var d = 0;
+    if (ratio >= this.ratioThr) d = 1;
+    else if (ratio <= 1.0 / this.ratioThr) d = -1;
+    if (d !== 0 && d === this.devDir) this.dev++;
+    else if (d !== 0) { this.devDir = d; this.dev = 1; }
+    else { this.dev = 0; this.devDir = 0; }
+    if (this.dev >= this.sustain) {
+      var hint = { time_s: r3(timeS), ratio_est: r3(ratio), direction: d };
+      this.ivs = []; this.cool = this.cooldownEvents; this.dev = 0; this.devDir = 0;
+      return hint;
+    }
+    return null;
+  };
+
+  // ---------------------------------------------------------------- LatticeRunner
+  var WORD_UNIT_S = 0.60;
+  var MAX_TTL_S = 2.00;
+  var MIN_VOTES = 2;
+  var VALLEY_THR = 0.70;
+
+  function descFromEnergy(be) {
+    var v = new Float64Array(8);
+    var n2 = 0;
+    for (var i = 0; i < 8; i++) {
+      var x = Math.sqrt(be[i] > 0 ? be[i] : 0);
+      v[i] = x; n2 += x * x;
+    }
+    var n = Math.sqrt(n2);
+    if (n <= 1e-12) return v;
+    for (var j = 0; j < 8; j++) v[j] /= n;
+    return v;
+  }
+
+  function LatticeRunner(opts) {
+    opts = opts || {};
+    this.mode = opts.mode || 'lattice';           // 'lattice' | 'baseline'
+    this.nWords = opts.nWords !== undefined ? opts.nWords : 2;
+    this.maxTtl = opts.maxTtl !== undefined ? opts.maxTtl : MAX_TTL_S;
+    this.wordUnit = opts.wordUnit !== undefined ? opts.wordUnit : WORD_UNIT_S;
+    this.maxTracks = opts.maxTracks !== undefined ? opts.maxTracks : 100;
+    this.maxEchoTracks = opts.maxEchoTracks !== undefined ? opts.maxEchoTracks : 100;
+    this.minVotes = opts.minVotes !== undefined ? opts.minVotes : MIN_VOTES;
+    this.valleyThr = opts.valleyThr !== undefined ? opts.valleyThr : VALLEY_THR;
+    this.tolS = opts.tolS !== undefined ? opts.tolS : 0.075;
+    this.echoShadow = !!opts.echoShadow;
+    this.echoWinMin = 0.035;
+    this.echoWinMax = opts.echoWinMax !== undefined ? opts.echoWinMax : 0.220;
+    this.echoSimThr = 0.90;
+    this.echoGainMin = 0.12;
+    this.echoGainMax = 0.90;
+    this.echoWaveThr = opts.echoWaveThr !== undefined ? opts.echoWaveThr : 0.90;
+    this.echoLagsS = [];
+    for (var li = 0; li < 26; li++) this.echoLagsS.push(r3(0.035 + 0.005 * li)); // 0.035 .. 0.160
+
+    this.det = new ThetaPLLBezierLong();
+    this.hinter = new TempoHinter();
+    this.lastBoundaryFrame = -1;
+
+    this.buf = new Int16Array(4 * HOP);          // 640-sample rolling buffer
+    this.audioRing = new Int16Array(4096);       // rolling audio ring for echo waveform compare
+    this.totalSamples = 0;
+    this.hopIdx = -1;
+    this.frameIdx = -1;
+    this.gateRunAccepted = 0;
+
+    this.rmsHist = [];                           // frames (deque-like with head pointer)
+    this.rmsHistHead = 0;
+    this.rmsByFrame = new Map();
+    this.lastRawFrame = -1;
+
+    this.tracks = [];
+    this.echoes = [];
+    this.nextTid = 0;
+    this.nextSid = 0;
+
+    // scratch for FFT / band energy / echo correlation
+    this._beScratch = new Float64Array(8);
+    this._echoA = new Float64Array(640);
+    this._echoB = new Float64Array(640);
+
+    // visualization series (per 20 ms theta frame)
+    this.envSeries = [];
+    this.gateSeries = [];
+
+    this.met = {
+      raw_candidates: 0,
+      accepted: 0,
+      rejected_votes: 0,
+      echo_suppressed: 0,
+      expired_ttl: 0,
+      expired_cap: 0,
+      expired_echo: 0,
+      cap_hit_events: 0,
+      peak_tracks: 0,
+      mean_tracks: 0.0,
+      peak_echoes: 0,
+      mean_echoes: 0.0,
+      peak_total: 0,
+      sum_tracks_frames: 0,
+      sum_echo_frames: 0,
+      n_theta_frames: 0,
+      votes_all: [],
+      votes_accepted: [],
+      votes_rejected: [],
+      bootstrap_accepts: 0,
+      n_tempo_hints: 0,
+      tempo_hints: [],
+      accepted_events: [],
+      raw_events: [],
+      rejected_events: [],
+      echo_events: []
+    };
+    this._outEvents = [];
+    this.overflow = 0;
+  }
+
+  LatticeRunner.prototype._expire = function (now) {
+    if (this.tracks.length) {
+      var keep = [];
+      for (var i = 0; i < this.tracks.length; i++) {
+        var tr = this.tracks[i];
+        if (now >= tr.expiryT) this.met.expired_ttl++;
+        else keep.push(tr);
+      }
+      this.tracks = keep;
+    }
+    if (this.echoes.length) {
+      var ke = [];
+      for (var j = 0; j < this.echoes.length; j++) {
+        var sh = this.echoes[j];
+        if (now >= sh.expiryT) this.met.expired_echo++;
+        else ke.push(sh);
+      }
+      this.echoes = ke;
+    }
+  };
+
+  LatticeRunner.prototype._rmsBetween = function (f0, f1) {
+    if (f0 < 0 || f1 <= f0) return null;
+    var a = this.rmsByFrame.get(f0);
+    var b = this.rmsByFrame.get(f1);
+    if (a === undefined || b === undefined) return null;
+    var mn = Infinity, found = false;
+    for (var fr = f0 + 1; fr < f1; fr++) {
+      var v = this.rmsByFrame.get(fr);
+      if (v !== undefined) { found = true; if (v < mn) mn = v; }
+    }
+    if (!found) return 1.0;
+    var denom = Math.min(a, b) + 1e-12;
+    return mn / denom;
+  };
+
+  LatticeRunner.prototype._spawnTrack = function (t, desc, periodS, capApplied) {
+    if (this.tracks.length >= this.maxTracks) {
+      this.tracks.shift();
+      this.met.expired_cap++;
+      this.met.cap_hit_events++;
+    }
+    var ttl = Math.min(this.nWords * this.wordUnit, this.maxTtl);
+    this.tracks.push({
+      tid: this.nextTid++, bornT: t, expiryT: t + ttl, period: periodS,
+      nextPred: t + periodS, lastHitT: t, lastDesc: desc, vmin: 1.0, hits: 1, capped: capApplied
+    });
+  };
+
+  LatticeRunner.prototype._spawnEcho = function (t, desc, env, snap) {
+    if (!this.echoShadow) return;
+    if (this.echoes.length >= this.maxEchoTracks) {
+      this.echoes.shift();
+      this.met.expired_cap++;
+    }
+    this.echoes.push({
+      sid: this.nextSid++, parentT: t, expiryT: t + this.echoWinMax, desc: desc, env: env, snap: snap,
+      _matchSim: 0, _matchWcorr: 0, _matchRatio: 0, _matchEnvRatio: 0
+    });
+  };
+
+  LatticeRunner.prototype._bestEchoLag = function (candSnap, endSample) {
+    var len = candSnap.length;
+    if (!len) return null;
+    var i, p;
+    var a = this._echoA, b = this._echoB;
+    var meanA = 0;
+    for (i = 0; i < len; i++) meanA += candSnap[i];
+    meanA /= len;
+    var na2 = 0;
+    for (i = 0; i < len; i++) { var da = candSnap[i] - meanA; a[i] = da; na2 += da * da; }
+    var na = Math.sqrt(na2);
+    if (na <= 1e-9) return null;
+    var s2 = 0;
+    for (i = 0; i < len; i++) { var xs = candSnap[i] / 32768.0; s2 += xs * xs; }
+    var curRms = Math.sqrt(s2 / len);
+    var ringLen = this.audioRing.length;
+    var best = null;
+    for (var li = 0; li < this.echoLagsS.length; li++) {
+      var lagS = this.echoLagsS[li];
+      var lagN = Math.round(lagS * SR);
+      var end = endSample - lagN;
+      if (end < len || end > this.totalSamples) continue;
+      var start = (end - len) % ringLen;
+      if (start < 0) start += ringLen;
+      var meanB = 0;
+      p = start;
+      for (i = 0; i < len; i++) {
+        var v = this.audioRing[p];
+        b[i] = v; meanB += v;
+        p++; if (p === ringLen) p = 0;
+      }
+      meanB /= len;
+      var nb2 = 0, dot = 0;
+      for (i = 0; i < len; i++) {
+        var db = b[i] - meanB;
+        nb2 += db * db;
+        dot += a[i] * db;
+      }
+      var nb = Math.sqrt(nb2);
+      if (nb <= 1e-9) continue;
+      var corr = dot / (na * nb + 1e-12);
+      if (corr < this.echoWaveThr) continue;
+      var p2 = 0;
+      for (i = 0; i < len; i++) { var xb = b[i] / 32768.0; p2 += xb * xb; }
+      var pastRms = Math.sqrt(p2 / len);
+      var ratio = curRms / (pastRms + 1e-12);
+      if (ratio < this.echoGainMin || ratio > this.echoGainMax) continue;
+      if (best === null || corr > best[0]) best = [corr, lagS, ratio];
+    }
+    return best;
+  };
+
+  LatticeRunner.prototype._echoMatch = function (t, desc, env, snap, endSample) {
+    if (!this.echoes.length) return null;
+    var active = [];
+    for (var i = 0; i < this.echoes.length; i++) {
+      var sh = this.echoes[i];
+      var dt = t - sh.parentT;
+      if (this.echoWinMin <= dt && dt <= this.echoWinMax) active.push(sh);
+    }
+    if (!active.length) return null;
+    var bestLag = null;
+    if (snap !== null && endSample !== null) {
+      bestLag = this._bestEchoLag(snap, endSample);
+      if (bestLag === null) return null;
+    }
+    var best = null, bestKey = -1e9;
+    for (var k = 0; k < active.length; k++) {
+      var s2 = active[k];
+      var sim = 0;
+      for (var d = 0; d < 8; d++) sim += desc[d] * s2.desc[d];
+      if (bestLag !== null) {
+        var corr = bestLag[0], lagS = bestLag[1], ratio = bestLag[2];
+        var parentGap = Math.abs((t - lagS) - s2.parentT);
+        if (parentGap > 0.16) continue;
+        var key = corr + 0.01 * sim - 0.1 * parentGap;
+        if (key > bestKey) {
+          bestKey = key; best = s2;
+          s2._matchSim = sim;
+          s2._matchWcorr = corr;
+          s2._matchRatio = ratio;
+          s2._matchEnvRatio = env / (s2.env + 1e-12);
+        }
+      } else {
+        if (sim < this.echoSimThr) continue;
+        var r2 = env / (s2.env + 1e-12);
+        if (r2 < this.echoGainMin || r2 > this.echoGainMax) continue;
+        var key2 = sim;
+        if (key2 > bestKey) {
+          bestKey = key2; best = s2;
+          s2._matchSim = sim;
+          s2._matchWcorr = 0.0;
+          s2._matchRatio = r2;
+        }
+      }
+    }
+    return best;
+  };
+
+  LatticeRunner.prototype._echoEvent = function (cand, t, em, desc) {
+    var sim = 0;
+    for (var i = 0; i < 8; i++) sim += desc[i] * em.desc[i];
+    var ev = {};
+    for (var k in cand) ev[k] = cand[k];
+    ev.parent_t = r3(em.parentT);
+    ev.delay_ms = r1((t - em.parentT) * 1000);
+    ev.sim = r3(sim);
+    ev.wcorr = r3(em._matchWcorr);
+    ev.gain = r3(em._matchRatio);
+    ev.env_ratio = r3(em._matchEnvRatio);
+    return ev;
+  };
+
+  LatticeRunner.prototype._snapshotCounts = function () {
+    var nt = this.tracks.length;
+    var ne = this.echoes.length;
+    var m = this.met;
+    if (nt > m.peak_tracks) m.peak_tracks = nt;
+    if (ne > m.peak_echoes) m.peak_echoes = ne;
+    if (nt + ne > m.peak_total) m.peak_total = nt + ne;
+    m.sum_tracks_frames += nt;
+    m.sum_echo_frames += ne;
+    m.n_theta_frames++;
+  };
+
+  /* Feed one 10 ms hop (160 int16 samples read from hop[offset..offset+160)). */
+  LatticeRunner.prototype.step = function (hop, offset) {
+    offset = offset | 0;
+    this.hopIdx++;
+    var i;
+    // slide 640-sample buffer left one hop, append this hop
+    this.buf.copyWithin(0, HOP, 4 * HOP);
+    var base = 4 * HOP - HOP;
+    for (i = 0; i < HOP; i++) this.buf[base + i] = hop[offset + i];
+    // write this hop into the rolling audio ring
+    var rp = this.totalSamples % 4096;
+    for (i = 0; i < HOP; i++) {
+      this.audioRing[rp] = hop[offset + i];
+      rp++; if (rp === 4096) rp = 0;
+    }
+    this.totalSamples += HOP;
+
+    var outEvents = this._outEvents;
+    outEvents.length = 0;
+
+    // ---- per-hop 512-point Hann frame -> 8-band energy (rank15 layout) ----
+    var be = null;
+    if (this.hopIdx >= 3) {
+      var b = this.buf;
+      var pw = 0;
+      for (i = 0; i < NFFT; i++) {
+        var x = b[i] / 32768.0;
+        FFT_TMP[i] = x;
+        pw += x * x;
+      }
+      if (pw >= POWER_FLOOR) {
+        for (i = 0; i < NFFT; i++) { FFT_RE[i] = FFT_TMP[i] * HANN[i]; FFT_IM[i] = 0; }
+        fft512(FFT_RE, FFT_IM);
+        be = this._beScratch;
+        be[0] = be[1] = be[2] = be[3] = be[4] = be[5] = be[6] = be[7] = 0;
+        for (var k = 0; k <= NFFT / 2; k++) {
+          var band = BAND_OF_BIN[k];
+          if (band >= 0) be[band] += FFT_RE[k] * FFT_RE[k] + FFT_IM[k] * FFT_IM[k];
+        }
+      }
+    }
+
+    // ---- per-20 ms theta-PLL frame (every 2 hops) ----
+    if ((this.hopIdx & 1) === 1 && this.hopIdx >= 1) {
+      var frOff = 4 * HOP - FRAME; // 320
+      var bb2 = this.buf;
+      var sum2 = 0;
+      for (i = 0; i < FRAME; i++) {
+        var fx = bb2[frOff + i] / 32768.0;
+        FFT_TMP[i] = fx;
+        sum2 += fx * fx;
+      }
+      var rms = Math.sqrt(sum2 / FRAME);
+      var zc = 0;
+      var prevNeg = FFT_TMP[0] < 0;
+      for (i = 1; i < FRAME; i++) {
+        var neg = FFT_TMP[i] < 0;
+        if (neg !== prevNeg) zc++;
+        prevNeg = neg;
+      }
+      var zcr = zc / (FRAME - 1);
+      var hfsum = 0;
+      for (i = 1; i < FRAME; i++) {
+        var dd = FFT_TMP[i] - FFT_TMP[i - 1];
+        hfsum += dd * dd;
+      }
+      var hf = (hfsum / (FRAME - 1)) / (sum2 / FRAME + 1e-12);
+
+      var o = this.det.step(rms, zcr, hf);
+      var boundary = o.boundary;
+      var periodMs = o.period_ms;
+      var gate = o.gate;
+      var env = o.env;
+
+      this.frameIdx++;
+      var fi = this.frameIdx;
+      var t = fi * 0.02;
+
+      // rms history for candidate valley computation (kept ~2.1 s)
+      this.rmsHist.push(fi);
+      this.rmsByFrame.set(fi, rms);
+      var cutoff = fi - 110;
+      while (this.rmsHistHead < this.rmsHist.length && this.rmsHist[this.rmsHistHead] < cutoff) {
+        this.rmsByFrame.delete(this.rmsHist[this.rmsHistHead]);
+        this.rmsHistHead++;
+      }
+      if (this.rmsHistHead > 512) {
+        this.rmsHist = this.rmsHist.slice(this.rmsHistHead);
+        this.rmsHistHead = 0;
+      }
+      if (!gate) this.gateRunAccepted = 0;
+
+      this.envSeries.push(env);
+      this.gateSeries.push(gate ? 1 : 0);
+
+      if (boundary) {
+        var m = this.met;
+        m.raw_candidates++;
+        var valley = 1.0;
+        if (this.lastRawFrame >= 0) {
+          var vr = this._rmsBetween(this.lastRawFrame, fi);
+          if (vr !== null) valley = vr;
+        }
+        var periodS = Math.min(Math.max(periodMs / 1000.0, 0.125), 0.50);
+        var desc = be !== null ? descFromEnergy(be) : new Float64Array(8);
+        var cand = {
+          id: m.raw_candidates - 1,
+          frame: fi,
+          time_s: r3(t),
+          valley: r4(valley),
+          period_s: r4(periodS),
+          rms: r6(rms),
+          env: r6(env)
+        };
+        m.raw_events.push(cand);
+        this.lastRawFrame = fi;
+
+        // Delta-tempo hint (1 B only when rhythm changes) — measured on raw theta boundaries
+        var ivFrames = this.lastBoundaryFrame >= 0 ? fi - this.lastBoundaryFrame : null;
+        var hint = this.hinter.onBoundary(r3(t), ivFrames);
+        this.lastBoundaryFrame = fi;
+        if (hint !== null) { m.n_tempo_hints++; m.tempo_hints.push(hint); }
+
+        if (this.mode === 'baseline') {
+          var emB = null;
+          var snapB = this.echoShadow ? this.buf.slice() : null;
+          if (this.echoShadow) {
+            this._expire(t);
+            emB = this._echoMatch(t, desc, env, snapB, this.totalSamples);
+          }
+          if (emB !== null) {
+            m.echo_suppressed++;
+            m.echo_events.push(this._echoEvent(cand, t, emB, desc));
+          } else {
+            m.accepted++;
+            m.votes_all.push(1);
+            m.votes_accepted.push(1);
+            var evB = {};
+            for (var kb in cand) evB[kb] = cand[kb];
+            evB.votes = 1;
+            evB.bootstrap = false;
+            m.accepted_events.push(evB);
+            outEvents.push(['syllable', evB]);
+            if (this.echoShadow) this._spawnEcho(t, desc, env, snapB);
+          }
+        } else {
+          this._expire(t);
+          if (valley < 1.0) {
+            for (i = 0; i < this.tracks.length; i++) {
+              if (valley < this.tracks[i].vmin) this.tracks[i].vmin = valley;
+            }
+          }
+          var snap = this.echoShadow ? this.buf.slice() : null;
+          var em = this._echoMatch(t, desc, env, snap, this.totalSamples);
+          if (em !== null) {
+            m.echo_suppressed++;
+            m.echo_events.push(this._echoEvent(cand, t, em, desc));
+          } else {
+            var votes = 0;
+            var voters = [];
+            for (i = 0; i < this.tracks.length; i++) {
+              var tr = this.tracks[i];
+              var dtHit = t - tr.lastHitT;
+              var intervalOk = (0.075 <= dtHit && dtHit <= Math.max(0.55, 2.20 * tr.period));
+              if (intervalOk && tr.vmin <= this.valleyThr) {
+                votes++;
+                voters.push(tr);
+              }
+            }
+            m.votes_all.push(votes);
+            var bootstrap = false;
+            var accept;
+            if (this.gateRunAccepted === 0) { accept = true; bootstrap = true; }
+            else if (votes >= this.minVotes) { accept = true; }
+            else if (votes >= 1 && this.tracks.length < this.minVotes) { accept = true; bootstrap = true; }
+            else { accept = false; }
+
+            if (accept) {
+              m.accepted++;
+              m.votes_accepted.push(votes);
+              if (bootstrap) m.bootstrap_accepts++;
+              this.gateRunAccepted++;
+              var ev = {};
+              for (var kc in cand) ev[kc] = cand[kc];
+              ev.votes = votes;
+              ev.bootstrap = bootstrap;
+              m.accepted_events.push(ev);
+              outEvents.push(['syllable', ev]);
+            } else {
+              m.rejected_votes++;
+              m.votes_rejected.push(votes);
+              var rv = {};
+              for (var kd in cand) rv[kd] = cand[kd];
+              rv.votes = votes;
+              m.rejected_events.push(rv);
+            }
+            if (accept) {
+              for (i = 0; i < voters.length; i++) {
+                var vt = voters[i];
+                var obs = Math.max(0.08, t - vt.lastHitT);
+                vt.period = 0.85 * vt.period + 0.15 * obs;
+                vt.period = Math.min(Math.max(vt.period, 0.125), 0.50);
+                vt.lastHitT = t;
+                vt.lastDesc = desc;
+                vt.vmin = 1.0;
+                vt.nextPred = t + vt.period;
+                vt.hits++;
+              }
+            }
+            var ttlHitCap = (this.nWords * this.wordUnit) > this.maxTtl;
+            this._spawnTrack(t, desc, periodS, ttlHitCap);
+            if (accept) this._spawnEcho(t, desc, env, snap);
+          }
+        }
+      }
+      this._snapshotCounts();
+    }
+    return outEvents;
+  };
+
+  function quantileSorted(sorted, q) {
+    if (!sorted.length) return null;
+    var pos = (sorted.length - 1) * q;
+    var lo = Math.floor(pos), hi = Math.ceil(pos);
+    var frac = pos - lo;
+    return sorted[lo] + (sorted[hi] - sorted[lo]) * frac;
+  }
+  function voteStats(arr) {
+    if (!arr.length) return null;
+    var s = Array.prototype.slice.call(arr).sort(function (a, b) { return a - b; });
+    var sum = 0;
+    for (var i = 0; i < s.length; i++) sum += s[i];
+    return {
+      n: s.length,
+      mean: r3(sum / s.length),
+      median: r3(quantileSorted(s, 0.5)),
+      p10: r3(quantileSorted(s, 0.1)),
+      p90: r3(quantileSorted(s, 0.9)),
+      min: s[0],
+      max: s[s.length - 1]
+    };
+  }
+
+  LatticeRunner.prototype.finalize = function () {
+    var m = this.met;
+    var nf = Math.max(1, m.n_theta_frames);
+    m.mean_tracks = r3(m.sum_tracks_frames / nf);
+    m.mean_echoes = r3(m.sum_echo_frames / nf);
+    if (this.mode === 'baseline') {
+      m.peak_tracks = 1;
+      m.mean_tracks = 1.0;
+      m.peak_total = 1;
+    }
+    var steady = [];
+    for (var i = 0; i < m.accepted_events.length; i++) {
+      if (!m.accepted_events[i].bootstrap) steady.push(m.accepted_events[i].votes);
+    }
+    var sumSteady = 0;
+    for (var j = 0; j < steady.length; j++) sumSteady += steady[j];
+    m.mean_votes_accepted_nonbootstrap = steady.length ? r3(sumSteady / steady.length) : null;
+    m.votes_stats = {
+      all: voteStats(m.votes_all),
+      accepted: voteStats(m.votes_accepted),
+      rejected: voteStats(m.votes_rejected),
+      accepted_nonbootstrap: voteStats(steady)
+    };
+    // ghost proxy: valley ratio > valley_thr means no real dip between peaks (over-segmentation)
+    var rawGhost = 0, accGhost = 0;
+    for (var a = 0; a < m.raw_events.length; a++) {
+      if (m.raw_events[a].valley > this.valleyThr) rawGhost++;
+    }
+    for (var b = 0; b < m.accepted_events.length; b++) {
+      if (m.accepted_events[b].valley > this.valleyThr) accGhost++;
+    }
+    m.raw_ghost = rawGhost;
+    m.accepted_ghost = accGhost;
+    m.ghost_reduction_pct = rawGhost > 0 ? r1(100.0 * (rawGhost - accGhost) / rawGhost) : null;
+    var nonEcho = m.accepted + m.rejected_votes;
+    m.rejected_share_pct = nonEcho > 0 ? r1(100.0 * m.rejected_votes / nonEcho) : 0;
+    this.finalized = true;
+    return m;
+  };
+
+  // Ultra-compressed token estimate: 16 B header + 3 B/syllable (2 B ID + 1 B speaker hint)
+  // + 1 B per Delta-tempo hint; compared with MP3 128 kbps = 16,000 B/s = 960,000 B/min.
+  function estimateTokens(summary, durationS) {
+    var accepted = summary.accepted || 0;
+    var tempo = summary.n_tempo_hints || 0;
+    var tokenBytes = 16 + accepted * 3 + tempo;
+    var bytesPerMin = durationS > 0 ? tokenBytes / (durationS / 60.0) : 0;
+    var mp3BytesPerMin = 960000;
+    var ratio = bytesPerMin > 0 ? mp3BytesPerMin / bytesPerMin : 0;
+    return {
+      token_bytes: tokenBytes,
+      bytes_per_min: r2(bytesPerMin),
+      mp3_128k_bytes_per_min: mp3BytesPerMin,
+      mp3_compression_ratio: r1(ratio),
+      bytes_per_syllable_event: 3,
+      header_bytes: 16,
+      delta_tempo_hint_bytes: tempo
+    };
+  }
+
+  // ---------------------------------------------------------------- deterministic PRNG (mulberry32)
+  function mulberry32(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), 1 | t);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function gaussian(rng) {
+    var u1 = rng();
+    if (u1 < 1e-12) u1 = 1e-12;
+    var u2 = rng();
+    return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(TWO_PI * u2);
+  }
+
+  // ---------------------------------------------------------------- synthetic stimuli (matches the reference generators)
+  var FORMANTS = {
+    a: [[800, 250, 0.6], [1300, 300, 0.4], [2600, 400, 0.2]],
+    i: [[300, 200, 0.7], [2300, 350, 0.5], [3000, 400, 0.2]],
+    u: [[350, 200, 0.6], [800, 300, 0.4], [2400, 450, 0.15]]
+  };
+
+  function synthVowel(durS, f0, formant, seed, tremoloHz, tremoloDepth, sr) {
+    f0 = f0 || 140.0; formant = formant || 'a'; seed = seed || 0;
+    tremoloHz = tremoloHz || 0.0; tremoloDepth = tremoloDepth || 0.0; sr = sr || SR;
+    var n = Math.round(durS * sr);
+    var rng = mulberry32(seed);
+    var forms = FORMANTS[formant] || FORMANTS.a;
+    var harmonics = [];
+    for (var k = 1; k < 28; k++) {
+      var f = k * f0;
+      if (f > 7000) break;
+      var w = 0.04;
+      for (var q = 0; q < forms.length; q++) {
+        var fc = forms[q][0], bw = forms[q][1], g = forms[q][2];
+        w += g * Math.exp(-0.5 * Math.pow((f - fc) / bw, 2));
+      }
+      harmonics.push([f, w, rng() * TWO_PI]);
+    }
+    var y = new Float64Array(n);
+    var maxAbs = 1e-9;
+    var i, h;
+    for (i = 0; i < n; i++) {
+      var t = i / sr;
+      var s = 0;
+      for (h = 0; h < harmonics.length; h++) {
+        s += harmonics[h][1] * Math.sin(TWO_PI * harmonics[h][0] * t + harmonics[h][2]);
+      }
+      y[i] = s;
+      var av = Math.abs(s);
+      if (av > maxAbs) maxAbs = av;
+    }
+    var fade = Math.floor(0.03 * sr);
+    var out = new Int16Array(n);
+    for (i = 0; i < n; i++) {
+      var tt = i / sr;
+      var env = 1.0;
+      if (tremoloDepth > 0) env *= (1.0 - tremoloDepth + tremoloDepth * (0.5 + 0.5 * Math.sin(TWO_PI * tremoloHz * tt)));
+      if (i < fade) env *= fade > 1 ? i / (fade - 1) : 1.0;
+      if (i >= n - fade) env *= fade > 1 ? 1.0 - (i - (n - fade)) / (fade - 1) : 1.0;
+      var v = (y[i] / maxAbs) * env * 0.25 * 32768.0;
+      var iv = Math.round(v);
+      if (iv > 32767) iv = 32767; else if (iv < -32768) iv = -32768;
+      out[i] = iv;
+    }
+    return out;
+  }
+
+  function sinLinspace(a, b, count) {
+    // returns array of count values from a to b inclusive (like numpy.linspace)
+    var arr = new Float64Array(count);
+    if (count === 1) { arr[0] = a; return arr; }
+    for (var i = 0; i < count; i++) arr[i] = a + (b - a) * i / (count - 1);
+    return arr;
+  }
+
+  function makeSyntheticSyllableTrain(opts) {
+    opts = opts || {};
+    var nSyl = opts.nSyl !== undefined ? opts.nSyl : 24;
+    var spacing = opts.spacing !== undefined ? opts.spacing : 0.34;
+    var seed = opts.seed !== undefined ? opts.seed : 1;
+    var rir = opts.rir || null;
+    var sr = opts.sr || SR;
+    var tokenLenS = opts.tokenLenS !== undefined ? opts.tokenLenS : 0.22;
+    var rng = mulberry32(seed);
+    var total = Math.round((nSyl * spacing + 0.5) * sr);
+    var y = new Float64Array(total);
+    var onsets = [];
+    var tokenLen = Math.round(tokenLenS * sr);
+    var forms = [
+      [[800, 250, 0.6], [1300, 300, 0.4], [2600, 400, 0.2]],
+      [[300, 200, 0.7], [2300, 350, 0.5], [3000, 400, 0.2]],
+      [[350, 200, 0.6], [800, 300, 0.4], [2400, 450, 0.15]],
+      [[550, 220, 0.6], [1800, 320, 0.45], [2700, 420, 0.2]]
+    ];
+    for (var i = 0; i < nSyl; i++) {
+      var onset = 0.25 + i * spacing + (rng() * 2 - 1) * 0.012;
+      onsets.push(r4(onset));
+      var a = Math.round(onset * sr);
+      var f0 = 115 + rng() * (215 - 115);
+      var form = forms[i % forms.length];
+      var tok = new Float64Array(tokenLen);
+      var k, h, j;
+      var ph = [];
+      var hf = [], hw = [];
+      for (k = 1; k < 30; k++) {
+        var f = k * f0;
+        if (f > 7000) break;
+        var w = 0.04;
+        for (h = 0; h < form.length; h++) {
+          w += form[h][2] * Math.exp(-0.5 * Math.pow((f - form[h][0]) / form[h][1], 2));
+        }
+        hf.push(f); hw.push(w); ph.push(rng() * TWO_PI);
+      }
+      var maxAbs = 1e-9;
+      for (j = 0; j < tokenLen; j++) {
+        var t = j / sr;
+        var s = 0;
+        for (h = 0; h < hf.length; h++) s += hw[h] * Math.sin(TWO_PI * hf[h] * t + ph[h]);
+        tok[j] = s;
+        var av = Math.abs(s);
+        if (av > maxAbs) maxAbs = av;
+      }
+      var env = new Float64Array(tokenLen).fill(1.0);
+      var att = Math.max(8, Math.floor(Math.min(0.035, tokenLenS * 0.25) * sr));
+      var dec = Math.max(8, Math.floor(Math.min(0.075, tokenLenS * 0.35) * sr));
+      if (att > tokenLen) att = tokenLen;
+      if (dec > tokenLen) dec = tokenLen;
+      var la = sinLinspace(0, Math.PI / 2, att);
+      for (j = 0; j < att; j++) env[j] = Math.pow(Math.sin(la[j]), 2);
+      var ld = sinLinspace(Math.PI / 2, 0, dec);
+      for (j = 0; j < dec; j++) env[tokenLen - dec + j] = Math.pow(Math.sin(ld[j]), 2);
+      var amp = 0.14 + rng() * (0.24 - 0.14);
+      var b = Math.min(total, a + tokenLen);
+      var m = b - a;
+      for (j = 0; j < m; j++) y[a + j] += (tok[j] / maxAbs) * env[j] * amp;
+    }
+    for (j = 0; j < total; j++) y[j] += 0.0008 * gaussian(rng);
+    var pcm = new Int16Array(total);
+    for (j = 0; j < total; j++) {
+      var v = Math.max(-1, Math.min(1, y[j])) * 32768.0;
+      var iv = Math.round(v);
+      if (iv > 32767) iv = 32767; else if (iv < -32768) iv = -32768;
+      pcm[j] = iv;
+    }
+    if (rir) pcm = applyRIR(pcm, rir);
+    return { pcm: pcm, onsets: onsets };
+  }
+
+  function applyRIR(pcm, taps) {
+    var n = pcm.length;
+    var x = new Float64Array(n);
+    var y = new Float64Array(n);
+    var i;
+    for (i = 0; i < n; i++) { x[i] = pcm[i]; y[i] = pcm[i]; }
+    for (var ti = 0; ti < taps.length; ti++) {
+      var delayMs = taps[ti][0], gain = taps[ti][1];
+      if (delayMs <= 0) continue;
+      var d = Math.round(delayMs * SR / 1000.0);
+      if (d <= 0) continue;
+      for (i = d; i < n; i++) y[i] += gain * x[i - d];
+    }
+    var out = new Int16Array(n);
+    for (i = 0; i < n; i++) {
+      var iv = Math.round(y[i]);
+      if (iv > 32767) iv = 32767; else if (iv < -32768) iv = -32768;
+      out[i] = iv;
+    }
+    return out;
+  }
+
+  function makeSyntheticSample(kind) {
+    if (kind === 'vowel') {
+      var pcm = synthVowel(3.2, 170.0, 'a', 103, 5.0, 0.3, SR);
+      return {
+        kind: 'vowel', label: '긴 모음 비브라토 (합성 3.2 s · 5 Hz)',
+        pcm: pcm, onsets: [0.10],
+        description: '3.2초짜리 단일 모음(포만트 /a/, 5 Hz 떨림) — 정답은 1음절'
+      };
+    }
+    if (kind === 'echo') {
+      var trE = makeSyntheticSyllableTrain({ nSyl: 24, spacing: 0.34, seed: 1, rir: [[140, 0.55]], tokenLenS: 0.22 });
+      return {
+        kind: 'echo', label: '벽 반사 τ=140ms (합성 24음절 + 반사 α=0.55)',
+        pcm: trE.pcm, onsets: trE.onsets,
+        description: '합성 24음절 열 + 140 ms 지연·0.55 감쇠 벽 반사 — 정답 24음절'
+      };
+    }
+    var trS = makeSyntheticSyllableTrain({ nSyl: 24, spacing: 0.34, seed: 1, rir: null, tokenLenS: 0.30 });
+    return {
+      kind: 'syllables', label: '1x 음절열 (합성 24음절)',
+      pcm: trS.pcm, onsets: trS.onsets,
+      description: '0.34초 간격 합성 음절 24개 (연속 발화처럼 50 ms 간격) — 정답 24음절'
+    };
+  }
+
+  root.WKCore = {
+    SR: SR, HOP: HOP, FRAME: FRAME, NFFT: NFFT,
+    EDGES: EDGES, POWER_FLOOR: POWER_FLOOR,
+    ThetaPLLBezierLong: ThetaPLLBezierLong,
+    BezierPeriodCurve: BezierPeriodCurve,
+    TempoHinter: TempoHinter,
+    LatticeRunner: LatticeRunner,
+    estimateTokens: estimateTokens,
+    synthVowel: synthVowel,
+    makeSyntheticSyllableTrain: makeSyntheticSyllableTrain,
+    applyRIR: applyRIR,
+    makeSyntheticSample: makeSyntheticSample
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+/* ==== WK-CORE-END ==== */
+</script>
+
+<script id="wk-ui">
+/* UI for the offline single-file shorthand analyzer. Everything stays on this device. */
+(function () {
+  'use strict';
+  var C = window.WKCore;
+  var SR = 16000;
+
+  function $(id) { return document.getElementById(id); }
+  function fmtInt(n) { return Number(n).toLocaleString('ko-KR'); }
+  function fmtDur(s) {
+    if (!isFinite(s)) return '—';
+    if (s < 60) return s.toFixed(1) + ' s';
+    var m = Math.floor(s / 60), sec = Math.floor(s % 60);
+    return m + '분 ' + (sec < 10 ? '0' : '') + sec + '초';
+  }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  var S = {
+    pcm: null,
+    onsets: null,
+    sourceKind: null,
+    sourceName: '',
+    runner: null,
+    busy: false,
+    rec: null,
+    params: { n: 5, echo: true, echoDelayMax: 220, valley: 0.70 },
+    hoverX: null
+  };
+
+  var loadToken = 0;
+  var analysisToken = 0;
+  var reTimer = 0;
+
+  // ------------------------------------------------------------------ parameter UI
+  function setParamsUI() {
+    var btns = document.querySelectorAll('#nSeg button');
+    for (var i = 0; i < btns.length; i++) {
+      var active = Number(btns[i].getAttribute('data-n')) === S.params.n;
+      btns[i].classList.toggle('active', active);
+      btns[i].setAttribute('aria-checked', active ? 'true' : 'false');
+    }
+    $('nValue').textContent = S.params.n === 1 ? 'N=1 (베이스라인)' : ('N=' + S.params.n);
+    $('nHint').textContent = S.params.n === 1
+      ? 'N=1 · 단일 트랙 베이스라인 — 모든 θ-PLL 경계를 승인 (비교용)'
+      : ('N=' + S.params.n + ' · 음절마다 겹친 트랙 ' + S.params.n + '개(최대 TTL 2.0 s)가 투표 · ' + (S.params.n === 5 ? '실전 기본값' : '비교용'));
+    $('echoValue').textContent = S.params.echo ? 'ON' : 'OFF';
+    $('echoToggleLabel').textContent = S.params.echo ? '벽 반사 그림자 트랙 켜짐' : '꺼짐 — 반사 소거 안 함';
+    $('echoDelayValue').textContent = S.params.echoDelayMax + ' ms';
+    $('valleyValue').textContent = S.params.valley.toFixed(2);
+    $('echoToggle').checked = S.params.echo;
+    $('echoDelay').value = String(S.params.echoDelayMax);
+    $('valley').value = String(S.params.valley);
+  }
+
+  function buildRunner(p) {
+    return new C.LatticeRunner({
+      mode: p.n === 1 ? 'baseline' : 'lattice',
+      nWords: p.n,
+      echoShadow: p.echo,
+      echoWinMax: p.echoDelayMax / 1000,
+      echoWaveThr: 0.90,
+      valleyThr: p.valley,
+      maxTracks: 100,
+      maxEchoTracks: 100,
+      minVotes: 2,
+      wordUnit: 0.60,
+      maxTtl: 2.00
+    });
+  }
+
+  function scheduleReanalyze() {
+    if (!S.pcm || S.rec) return;
+    clearTimeout(reTimer);
+    reTimer = setTimeout(function () {
+      if (!S.pcm || S.rec) return;
+      analyzeAndRender(S.pcm, S.sourceKind || 'audio', S.sourceName || '오디오');
+    }, 140);
+  }
+
+  function bindParams() {
+    var btns = document.querySelectorAll('#nSeg button');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].addEventListener('click', function () {
+        S.params.n = Number(this.getAttribute('data-n'));
+        setParamsUI();
+        scheduleReanalyze();
+      });
+    }
+    $('echoToggle').addEventListener('change', function (e) {
+      S.params.echo = e.target.checked;
+      setParamsUI();
+      scheduleReanalyze();
+    });
+    $('echoDelay').addEventListener('input', function (e) {
+      S.params.echoDelayMax = Number(e.target.value);
+      setParamsUI();
+      scheduleReanalyze();
+    });
+    $('valley').addEventListener('input', function (e) {
+      S.params.valley = Number(e.target.value);
+      setParamsUI();
+      scheduleReanalyze();
+    });
+  }
+
+  // ------------------------------------------------------------------ status / source info
+  function setStatus(msg) { $('statusText').textContent = msg; }
+  function setProgress(frac) {
+    var p = $('progress');
+    if (frac === null || frac === undefined) { p.hidden = true; return; }
+    p.hidden = false;
+    $('progressFill').style.width = (Math.max(0, Math.min(1, frac)) * 100).toFixed(1) + '%';
+  }
+  function updateSourceInfo() {
+    var el = $('sourceInfo');
+    if (!S.pcm || !S.pcm.length) { el.textContent = '소스 없음'; return; }
+    el.textContent = S.sourceName + ' · ' + fmtDur(S.pcm.length / SR) + ' · 16 kHz mono';
+  }
+
+  // ------------------------------------------------------------------ KPIs
+  function computeTokenEstimate(runner, durationS) {
+    var m = runner.met;
+    var tempo = m.n_tempo_hints || 0;
+    var tokenBytes = 16 + m.accepted * 3 + tempo;
+    var bytesPerMin = durationS > 0 ? tokenBytes / (durationS / 60) : 0;
+    var ratio = bytesPerMin > 0 ? 960000 / bytesPerMin : 0;
+    return { tokenBytes: tokenBytes, bytesPerMin: bytesPerMin, ratio: ratio, tempo: tempo };
+  }
+
+  function renderKPIs(runner, pcmLen, extra) {
+    extra = extra || {};
+    var m = runner.met;
+    var durS = pcmLen / SR;
+    var accepted = m.accepted;
+    var rejected = m.rejected_votes;
+    var nonEcho = accepted + rejected;
+    var rejectedShare = nonEcho > 0 ? 100 * rejected / nonEcho : 0;
+
+    var rawGhost = 0, accGhost = 0, i;
+    for (i = 0; i < m.raw_events.length; i++) {
+      if (m.raw_events[i].valley > S.params.valley) rawGhost++;
+    }
+    for (i = 0; i < m.accepted_events.length; i++) {
+      if (m.accepted_events[i].valley > S.params.valley) accGhost++;
+    }
+    var ghostRed = rawGhost > 0 ? 100 * (rawGhost - accGhost) / rawGhost : null;
+
+    $('kAccepted').textContent = fmtInt(accepted);
+    $('kAcceptedSub').textContent = '후보 ' + fmtInt(m.raw_candidates) + '개 · 부트스트랩 ' + fmtInt(m.bootstrap_accepts);
+
+    if (ghostRed !== null) $('kGhost').textContent = ghostRed.toFixed(1) + '%';
+    else $('kGhost').textContent = '—';
+    $('kGhostSub').textContent = rawGhost > 0
+      ? ('유령 ' + rawGhost + '→누수 ' + accGhost + ' · 투표 탈락 ' + rejected)
+      : ('유령 후보 0 · 투표 탈락 ' + rejected + '/' + nonEcho + ' (' + rejectedShare.toFixed(1) + '%)');
+
+    $('kEcho').textContent = fmtInt(m.echo_suppressed);
+    $('kEchoSub').textContent = S.params.echo ? ('지연 창 ' + S.params.echoDelayMax + ' ms') : 'Echo Shadow OFF';
+
+    var steady = [], sumSteady = 0, maxVotes = 0;
+    for (i = 0; i < m.accepted_events.length; i++) {
+      var e = m.accepted_events[i];
+      if (!e.bootstrap) {
+        steady.push(e.votes); sumSteady += e.votes;
+        if (e.votes > maxVotes) maxVotes = e.votes;
+      }
+    }
+    if (steady.length) {
+      $('kVotes').textContent = (sumSteady / steady.length).toFixed(2);
+      $('kVotesSub').textContent = '최대 ' + maxVotes + '표 · 승인 ' + steady.length + '개 기준';
+    } else {
+      $('kVotes').textContent = '—';
+      $('kVotesSub').textContent = '부트스트랩/단일 트랙';
+    }
+
+    $('kTracks').textContent = fmtInt(m.peak_tracks);
+    var meanTracks = m.n_theta_frames > 0 ? m.sum_tracks_frames / m.n_theta_frames : 0;
+    $('kTracksSub').textContent = '평균 ' + meanTracks.toFixed(2) + ' · 반사 트랙 피크 ' + m.peak_echoes;
+
+    var te = computeTokenEstimate(runner, durS);
+    if (m.n_theta_frames > 0) {
+      $('kToken').textContent = (te.bytesPerMin >= 100 ? te.bytesPerMin.toFixed(0) : te.bytesPerMin.toFixed(1)) + ' B/분';
+      $('kTokenSub').textContent = 'MP3 128k 대비 ' + (te.ratio >= 100 ? Math.round(te.ratio).toLocaleString('ko-KR') : te.ratio.toFixed(1)) + '× · ' + te.tokenBytes + ' B';
+    } else {
+      $('kToken').textContent = '—';
+      $('kTokenSub').textContent = 'MP3 128k 대비 —';
+    }
+
+    var rtf = (extra.rtf !== undefined && extra.rtf !== null && isFinite(extra.rtf)) ? extra.rtf : null;
+    if (rtf !== null) {
+      $('kRtf').textContent = rtf.toFixed(4);
+      var ms = extra.computeMs || 0;
+      var speed = rtf > 0 ? 1 / rtf : 0;
+      $('kRtfSub').textContent = ms.toFixed(1) + ' ms · 실시간×' + (speed >= 1000 ? Math.round(speed).toLocaleString('ko-KR') : speed.toFixed(0));
+    } else {
+      $('kRtf').textContent = '—';
+      $('kRtfSub').textContent = '분석 후 표시';
+    }
+
+    $('lgAccepted').textContent = fmtInt(accepted);
+    $('lgRejected').textContent = fmtInt(rejected);
+    $('lgEcho').textContent = fmtInt(m.echo_suppressed);
+
+    $('downloadBtn').disabled = !(runner && m.n_theta_frames > 0 && !S.busy && !S.rec);
+  }
+
+  function renderDetails(runner, pcmLen, extra) {
+    var m = runner.met;
+    var items = [
+      ['원시 후보 (raw)', fmtInt(m.raw_candidates)],
+      ['승인 음절', fmtInt(m.accepted)],
+      ['투표 탈락', fmtInt(m.rejected_votes)],
+      ['반사 소거', fmtInt(m.echo_suppressed)],
+      ['부트스트랩 승인', fmtInt(m.bootstrap_accepts)],
+      ['TTL 만료 트랙', fmtInt(m.expired_ttl)],
+      ['캡 초과', fmtInt(m.expired_cap)],
+      ['캡 히트 이벤트', fmtInt(m.cap_hit_events)],
+      ['반사 TTL 만료', fmtInt(m.expired_echo)],
+      ['피크 트랙', fmtInt(m.peak_tracks)],
+      ['평균 트랙', (m.n_theta_frames ? m.sum_tracks_frames / m.n_theta_frames : 0).toFixed(2)],
+      ['피크 반사 트랙', fmtInt(m.peak_echoes)],
+      ['피크 트랙+반사', fmtInt(m.peak_total)],
+      ['θ 프레임', fmtInt(m.n_theta_frames)],
+      ['Δ템포 힌트', fmtInt(m.n_tempo_hints || 0)],
+      ['유령 프록시 raw→누수', (m.raw_ghost !== undefined ? m.raw_ghost : '—') + ' → ' + (m.accepted_ghost !== undefined ? m.accepted_ghost : '—')],
+      ['처리 시간', extra.computeMs !== undefined ? extra.computeMs.toFixed(1) + ' ms' : '—'],
+      ['RTF', extra.rtf !== undefined && extra.rtf !== null ? extra.rtf.toFixed(5) : '—']
+    ];
+    if (S.onsets && S.onsets.length) items.push(['합성 정답 음절', fmtInt(S.onsets.length)]);
+    var grid = $('detailGrid');
+    grid.textContent = '';
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < items.length; i++) {
+      var div = document.createElement('div');
+      div.className = 'detail-item';
+      var a = document.createElement('span'); a.textContent = items[i][0];
+      var b = document.createElement('span'); b.textContent = items[i][1];
+      div.appendChild(a); div.appendChild(b);
+      frag.appendChild(div);
+    }
+    grid.appendChild(frag);
+  }
+
+  function renderEventTable(runner) {
+    var m = runner.met;
+    var rows = [], i;
+    for (i = 0; i < m.accepted_events.length; i++) {
+      var e = m.accepted_events[i];
+      rows.push({ t: e.time_s, type: e.bootstrap ? '승인(부트)' : '승인', cls: 'cls-ok', detail: '투표 ' + e.votes, valley: e.valley });
+    }
+    for (i = 0; i < m.rejected_events.length; i++) {
+      var rj = m.rejected_events[i];
+      rows.push({ t: rj.time_s, type: '탈락', cls: 'cls-warn', detail: '투표 ' + rj.votes + ' · 과분할/유령', valley: rj.valley });
+    }
+    for (i = 0; i < m.echo_events.length; i++) {
+      var ec = m.echo_events[i];
+      rows.push({ t: ec.time_s, type: '반사 소거', cls: 'cls-bad', detail: '지연 ' + ec.delay_ms + ' ms · corr ' + ec.wcorr + ' · gain ' + ec.gain, valley: ec.valley });
+    }
+    rows.sort(function (a, b) { return a.t - b.t; });
+    var LIMIT = 300;
+    var body = $('evtBody');
+    body.textContent = '';
+    var frag = document.createDocumentFragment();
+    var lim = Math.min(rows.length, LIMIT);
+    for (i = 0; i < lim; i++) {
+      var r = rows[i];
+      var tr = document.createElement('tr');
+      var t0 = document.createElement('td'); t0.textContent = r.t.toFixed(2);
+      var t1 = document.createElement('td'); t1.textContent = r.type; t1.className = r.cls;
+      var t2 = document.createElement('td'); t2.textContent = r.detail;
+      var t3 = document.createElement('td'); t3.textContent = String(r.valley);
+      tr.appendChild(t0); tr.appendChild(t1); tr.appendChild(t2); tr.appendChild(t3);
+      frag.appendChild(tr);
+    }
+    body.appendChild(frag);
+    $('evtNote').textContent = rows.length > LIMIT
+      ? ('총 ' + rows.length + '건 중 앞 ' + LIMIT + '건 표시 — 전체 내역은 .json 다운로드에 포함됩니다.')
+      : ('총 ' + rows.length + '건.');
+  }
+
+  // ------------------------------------------------------------------ canvas
+  var canvas = $('viz');
+  var g = canvas.getContext('2d');
+  var cw = 0, ch = 0, dpr = 1;
+  var colMin = new Float32Array(0), colMax = new Float32Array(0), colEnv = new Float32Array(0);
+  var rafId = 0;
+
+  function requestDraw() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () { rafId = 0; draw(); });
+  }
+
+  function sizeCanvas() {
+    var rect = canvas.getBoundingClientRect();
+    var nd = Math.min(window.devicePixelRatio || 1, 2);
+    var w = Math.max(240, Math.round(rect.width * nd));
+    var h = Math.max(140, Math.round(rect.height * nd));
+    dpr = rect.width > 0 ? w / rect.width : nd;
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    cw = w; ch = h;
+  }
+
+  function draw() {
+    sizeCanvas();
+    var W = cw, H = ch;
+    if (!W || !H) return;
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = '#0a1222';
+    g.fillRect(0, 0, W, H);
+
+    var padTop = 16 * dpr, padBottom = 24 * dpr;
+    var plotH = H - padTop - padBottom;
+    var mid = padTop + plotH / 2;
+
+    // grid
+    g.strokeStyle = 'rgba(46,72,112,.35)';
+    g.lineWidth = 1;
+    g.beginPath();
+    for (var q = 1; q < 4; q++) {
+      var gx = Math.round(W * q / 4) + 0.5;
+      g.moveTo(gx, padTop); g.lineTo(gx, padTop + plotH);
+    }
+    g.moveTo(0, Math.round(mid) + 0.5); g.lineTo(W, Math.round(mid) + 0.5);
+    g.stroke();
+
+    var pcm = S.pcm;
+    if (!pcm || !pcm.length) {
+      g.fillStyle = 'rgba(142,164,196,.75)';
+      g.font = Math.round(14 * dpr) + 'px ui-sans-serif, system-ui, sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('오디오 파일을 끌어다 놓거나 위 버튼으로 샘플을 시작하세요', W / 2, mid);
+      return;
+    }
+
+    var n = pcm.length;
+    var durS = n / SR;
+    if (colMin.length !== W) {
+      colMin = new Float32Array(W); colMax = new Float32Array(W); colEnv = new Float32Array(W);
+    }
+
+    // waveform min/max per pixel column (bounded work via stride)
+    var samplePerCol = n / W;
+    var stride = Math.max(1, Math.floor(samplePerCol / 160));
+    var x, s0, s1, i, mn, mx, v;
+    for (x = 0; x < W; x++) {
+      s0 = Math.floor(x * samplePerCol);
+      s1 = Math.floor((x + 1) * samplePerCol);
+      if (s1 <= s0) s1 = s0 + 1;
+      if (s1 > n) s1 = n;
+      if (s0 >= n) { colMin[x] = 0; colMax[x] = 0; continue; }
+      mn = 1; mx = -1;
+      for (i = s0; i < s1; i += stride) {
+        v = pcm[i] / 32768;
+        if (v < mn) mn = v;
+        if (v > mx) mx = v;
+      }
+      if (mn > mx) { mn = 0; mx = 0; }
+      colMin[x] = mn; colMax[x] = mx;
+    }
+    var ampScale = plotH * 0.48;
+    g.beginPath();
+    g.moveTo(0, mid - colMax[0] * ampScale);
+    for (x = 1; x < W; x++) g.lineTo(x, mid - colMax[x] * ampScale);
+    for (x = W - 1; x >= 0; x--) g.lineTo(x, mid - colMin[x] * ampScale);
+    g.closePath();
+    var grad = g.createLinearGradient(0, padTop, 0, padTop + plotH);
+    grad.addColorStop(0, 'rgba(56,189,248,.42)');
+    grad.addColorStop(0.5, 'rgba(56,189,248,.20)');
+    grad.addColorStop(1, 'rgba(96,165,250,.42)');
+    g.fillStyle = grad;
+    g.fill();
+    g.strokeStyle = 'rgba(125,211,252,.5)';
+    g.lineWidth = Math.max(1, dpr * 0.6);
+    g.stroke();
+
+    // theta envelope (per 20 ms frame, normalized to its own max, upper half)
+    var runner = S.runner;
+    if (runner && runner.envSeries && runner.envSeries.length) {
+      var env = runner.envSeries;
+      var nf = env.length;
+      var maxEnv = 0;
+      for (i = 0; i < nf; i++) if (env[i] > maxEnv) maxEnv = env[i];
+      if (maxEnv > 1e-9) {
+        colEnv.fill(0);
+        var framesPerCol = nf / W;
+        for (x = 0; x < W; x++) {
+          var a0 = Math.floor(x * framesPerCol);
+          var a1 = Math.floor((x + 1) * framesPerCol);
+          if (a1 <= a0) a1 = a0 + 1;
+          if (a1 > nf) a1 = nf;
+          var me = 0;
+          for (i = a0; i < a1; i++) { if (env[i] > me) me = env[i]; }
+          colEnv[x] = me / maxEnv;
+        }
+        g.beginPath();
+        g.moveTo(0, mid - colEnv[0] * plotH * 0.46);
+        for (x = 1; x < W; x++) g.lineTo(x, mid - colEnv[x] * plotH * 0.46);
+        g.strokeStyle = 'rgba(167,139,250,.8)';
+        g.lineWidth = Math.max(1, dpr * 0.9);
+        g.stroke();
+      }
+    }
+
+    // markers
+    if (runner && runner.met) {
+      var m = runner.met;
+      var plotTop = padTop, plotBottom = padTop + plotH;
+      var xOf = function (t) { return Math.max(0, Math.min(W - 1, (t / durS) * W)); };
+      var j, ev2, mxp;
+
+      if (m.rejected_events.length) {
+        g.save();
+        g.strokeStyle = 'rgba(251,191,36,.85)';
+        g.lineWidth = Math.max(1, dpr * 0.9);
+        g.setLineDash([3 * dpr, 3 * dpr]);
+        g.beginPath();
+        for (j = 0; j < m.rejected_events.length; j++) {
+          mxp = xOf(m.rejected_events[j].time_s);
+          g.moveTo(mxp + 0.5, plotTop); g.lineTo(mxp + 0.5, plotBottom);
+        }
+        g.stroke();
+        g.restore();
+      }
+      if (m.echo_events.length) {
+        g.strokeStyle = 'rgba(248,113,113,.95)';
+        g.lineWidth = Math.max(1.2, dpr * 1.3);
+        g.beginPath();
+        var ss = 3.5 * dpr;
+        for (j = 0; j < m.echo_events.length; j++) {
+          ev2 = m.echo_events[j];
+          mxp = xOf(ev2.time_s);
+          var my = plotTop + 9 * dpr;
+          g.moveTo(mxp - ss, my - ss); g.lineTo(mxp + ss, my + ss);
+          g.moveTo(mxp + ss, my - ss); g.lineTo(mxp - ss, my + ss);
+        }
+        g.stroke();
+      }
+      if (m.accepted_events.length) {
+        g.strokeStyle = 'rgba(52,211,153,.92)';
+        g.lineWidth = Math.max(1.1, dpr * 1.1);
+        g.beginPath();
+        for (j = 0; j < m.accepted_events.length; j++) {
+          mxp = xOf(m.accepted_events[j].time_s);
+          g.moveTo(mxp + 0.5, plotTop); g.lineTo(mxp + 0.5, plotBottom);
+        }
+        g.stroke();
+      }
+    }
+
+    // time axis
+    g.fillStyle = 'rgba(142,164,196,.78)';
+    g.font = Math.round(11 * dpr) + 'px ui-sans-serif, system-ui, sans-serif';
+    g.textBaseline = 'top';
+    for (i = 0; i <= 4; i++) {
+      var tt = durS * i / 4;
+      var tx = W * i / 4;
+      g.textAlign = i === 0 ? 'left' : (i === 4 ? 'right' : 'center');
+      var lab = durS >= 60 ? (Math.floor(tt / 60) + ':' + pad2(Math.floor(tt % 60))) : (tt.toFixed(1) + 's');
+      g.fillText(lab, tx, padTop + plotH + 6 * dpr);
+    }
+
+    // hover cursor
+    if (S.hoverX !== null) {
+      var hx = S.hoverX * dpr;
+      g.strokeStyle = 'rgba(255,255,255,.45)';
+      g.lineWidth = 1;
+      g.setLineDash([4 * dpr, 4 * dpr]);
+      g.beginPath();
+      g.moveTo(hx + 0.5, padTop); g.lineTo(hx + 0.5, padTop + plotH);
+      g.stroke();
+      g.setLineDash([]);
+    }
+  }
+
+  function describeAt(t) {
+    if (!S.runner || !S.pcm) return '';
+    var m = S.runner.met;
+    var durS = S.pcm.length / SR;
+    var best = null, bestD = 1e9, i, d;
+    for (i = 0; i < m.accepted_events.length; i++) {
+      d = Math.abs(m.accepted_events[i].time_s - t);
+      if (d < bestD) { bestD = d; best = { type: 'accepted', e: m.accepted_events[i] }; }
+    }
+    for (i = 0; i < m.rejected_events.length; i++) {
+      d = Math.abs(m.rejected_events[i].time_s - t);
+      if (d < bestD) { bestD = d; best = { type: 'rejected', e: m.rejected_events[i] }; }
+    }
+    for (i = 0; i < m.echo_events.length; i++) {
+      d = Math.abs(m.echo_events[i].time_s - t);
+      if (d < bestD) { bestD = d; best = { type: 'echo', e: m.echo_events[i] }; }
+    }
+    if (!best || bestD > Math.max(0.08, 0.004 * durS)) {
+      return 't = ' + t.toFixed(2) + ' s · 이벤트 없음';
+    }
+    var e = best.e;
+    if (best.type === 'accepted') {
+      return 't = ' + e.time_s.toFixed(2) + ' s · 승인된 음절 (투표 ' + e.votes + ', valley ' + e.valley + ', period ' + e.period_s + ' s)';
+    }
+    if (best.type === 'rejected') {
+      return 't = ' + e.time_s.toFixed(2) + ' s · 과분할/유령 탈락 (투표 ' + e.votes + ', valley ' + e.valley + ')';
+    }
+    return 't = ' + e.time_s.toFixed(2) + ' s · 벽 반사 소거 (지연 ' + e.delay_ms + ' ms, corr ' + e.wcorr + ', gain ' + e.gain + ', parent ' + e.parent_t + ' s)';
+  }
+
+  // ------------------------------------------------------------------ batch analysis
+  function cancelAnalysis() {
+    analysisToken++;
+    S.busy = false;
+    $('downloadBtn').disabled = true;
+  }
+
+  async function analyzeAndRender(pcm, kind, label) {
+    var token = ++analysisToken;
+    S.busy = true;
+    $('downloadBtn').disabled = true;
+    setProgress(0.02);
+    S.sourceKind = kind;
+    S.sourceName = label;
+    if (S.rec) S.pcm = pcm;
+    var runner = buildRunner(S.params);
+    S.runner = runner;
+    updateSourceInfo();
+
+    var nHops = Math.floor(pcm.length / 160);
+    var computeMs = 0;
+    var h = 0;
+    var CHUNK_MS = 12;
+    while (h < nHops) {
+      var t0 = performance.now();
+      var cnt = 0;
+      while (h < nHops && cnt < 4096) {
+        runner.step(pcm, h * 160);
+        h++; cnt++;
+        if ((cnt & 127) === 0 && performance.now() - t0 > CHUNK_MS) break;
+      }
+      computeMs += performance.now() - t0;
+      if (token !== analysisToken) return;
+      setProgress(0.05 + 0.9 * (h / Math.max(1, nHops)));
+      var durMs = (pcm.length / SR) * 1000;
+      renderKPIs(runner, pcm.length, { rtf: durMs > 0 ? computeMs / durMs : 0, computeMs: computeMs, live: true });
+      requestDraw();
+      if (h < nHops) await new Promise(function (r) { setTimeout(r, 0); });
+      if (token !== analysisToken) return;
+    }
+    if (token !== analysisToken) return;
+
+    runner.finalize();
+    var durMs2 = (pcm.length / SR) * 1000;
+    var rtf = durMs2 > 0 ? computeMs / durMs2 : 0;
+    S.computeMs = computeMs;
+    S.rtf = rtf;
+    S.busy = false;
+    setProgress(null);
+    renderKPIs(runner, pcm.length, { rtf: rtf, computeMs: computeMs, live: false });
+    renderDetails(runner, pcm.length, { rtf: rtf, computeMs: computeMs });
+    renderEventTable(runner);
+    renderKPIs(runner, pcm.length, { rtf: rtf, computeMs: computeMs, live: false });
+    requestDraw();
+    var speed = rtf > 0 ? Math.round(1 / rtf).toLocaleString('ko-KR') : '∞';
+    setStatus('분석 완료 · ' + label + ' · ' + fmtDur(pcm.length / SR) + ' · 처리 ' + computeMs.toFixed(1) + ' ms · RTF ' + rtf.toFixed(4) + ' (실시간×' + speed + ')');
+  }
+
+  // ------------------------------------------------------------------ file / sample input
+  function floatToInt16(f32) {
+    var n = f32.length;
+    var out = new Int16Array(n);
+    for (var i = 0; i < n; i++) {
+      var v = Math.round(f32[i] * 32768);
+      if (v > 32767) v = 32767; else if (v < -32768) v = -32768;
+      out[i] = v;
+    }
+    return out;
+  }
+
+  async function resampleTo16kMono(audioBuf) {
+    var chs = audioBuf.numberOfChannels;
+    var len = audioBuf.length;
+    var sr = audioBuf.sampleRate;
+    var mono = new Float32Array(len);
+    var c, i;
+    for (c = 0; c < chs; c++) {
+      var d = audioBuf.getChannelData(c);
+      for (i = 0; i < len; i++) mono[i] += d[i];
+    }
+    if (chs > 1) {
+      var k = 1 / chs;
+      for (i = 0; i < len; i++) mono[i] *= k;
+    }
+    if (sr === 16000) return floatToInt16(mono);
+    var outLen = Math.max(1, Math.round(len * 16000 / sr));
+    var OfflineAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    var rendered = null;
+    try {
+      var off = new OfflineAC(1, outLen, 16000);
+      var buf = off.createBuffer(1, len, sr);
+      if (buf.copyToChannel) buf.copyToChannel(mono, 0);
+      else buf.getChannelData(0).set(mono);
+      var src = off.createBufferSource();
+      src.buffer = buf;
+      src.connect(off.destination);
+      src.start(0);
+      var out = await off.startRendering();
+      rendered = out.getChannelData(0);
+    } catch (e) {
+      rendered = null;
+    }
+    if (!rendered) {
+      rendered = new Float32Array(outLen);
+      var ratio = sr / 16000;
+      for (i = 0; i < outLen; i++) {
+        var p = i * ratio;
+        var i0 = Math.floor(p);
+        var f = p - i0;
+        var s0 = mono[Math.min(i0, len - 1)];
+        var s1 = mono[Math.min(i0 + 1, len - 1)];
+        rendered[i] = s0 + (s1 - s0) * f;
+      }
+    }
+    return floatToInt16(rendered);
+  }
+
+  var ALLOWED_EXT = ['.m4a', '.mp3', '.wav', '.ogg', '.oga', '.opus', '.flac'];
+
+  async function handleFile(file) {
+    if (S.rec) { setStatus('마이크 녹음 중에는 파일을 불러올 수 없습니다. 먼저 녹음을 중지하세요.'); return; }
+    var name = String(file && file.name ? file.name : 'audio');
+    var dot = name.lastIndexOf('.');
+    var ext = dot >= 0 ? name.slice(dot).toLowerCase() : '';
+    if (ALLOWED_EXT.indexOf(ext) < 0 && !(file.type && file.type.indexOf('audio/') === 0)) {
+      setStatus('지원 형식이 아닙니다 (' + (ext || '확장자 없음') + '). .m4a · .mp3 · .wav · .ogg 파일을 넣어 주세요.');
+      return;
+    }
+    cancelAnalysis();
+    var token = ++loadToken;
+    S.sourceKind = 'file';
+    S.sourceName = name;
+    setStatus('디코딩 중: ' + name + ' …');
+    setProgress(0.02);
+    try {
+      var ab;
+      if (file.arrayBuffer) {
+        ab = await file.arrayBuffer();
+      } else {
+        ab = await new Promise(function (resolve, reject) {
+          var fr = new FileReader();
+          fr.onload = function () { resolve(fr.result); };
+          fr.onerror = function () { reject(fr.error || new Error('FileReader 오류')); };
+          fr.readAsArrayBuffer(file);
+        });
+      }
+      if (token !== loadToken) return;
+      var AC = window.AudioContext || window.webkitAudioContext;
+      var decCtx = new AC();
+      var audioBuf = null;
+      try {
+        audioBuf = await decCtx.decodeAudioData(ab);
+      } catch (err) {
+        setStatus('디코딩 실패: ' + name + ' — 브라우저가 이 형식을 읽지 못했습니다. (.wav로 변환해 보세요)');
+        setProgress(null);
+        try { await decCtx.close(); } catch (e2) {}
+        return;
+      }
+      try { await decCtx.close(); } catch (e3) {}
+      if (token !== loadToken) return;
+      var pcm = await resampleTo16kMono(audioBuf);
+      if (token !== loadToken) return;
+      if (!pcm || pcm.length < 320) {
+        setStatus('오디오가 너무 짧습니다 (0.02초 미만).');
+        setProgress(null);
+        return;
+      }
+      S.pcm = pcm; S.onsets = null; S.hoverX = null;
+      setStatus(name + ' · ' + fmtDur(pcm.length / SR) + ' — 분석 중…');
+      await analyzeAndRender(pcm, 'file', name);
+    } catch (err) {
+      setStatus('파일을 읽는 중 오류: ' + (err && err.message ? err.message : err));
+      setProgress(null);
+    }
+  }
+
+  async function loadSample(kind) {
+    if (S.rec) { setStatus('마이크 녹음 중에는 샘플을 불러올 수 없습니다. 먼저 녹음을 중지하세요.'); return; }
+    cancelAnalysis();
+    var token = ++loadToken;
+    setStatus('내장 합성 샘플 생성 중…');
+    setProgress(0.02);
+    await new Promise(function (r) { setTimeout(r, 20); });
+    if (token !== loadToken) return;
+    var sample = C.makeSyntheticSample(kind);
+    if (token !== loadToken) return;
+    S.pcm = sample.pcm;
+    S.onsets = sample.onsets || null;
+    S.sourceKind = 'synth';
+    S.sourceName = sample.label;
+    S.hoverX = null;
+    setStatus(sample.label + ' · ' + fmtDur(sample.pcm.length / SR) + ' — 분석 중…');
+    await analyzeAndRender(sample.pcm, 'synth', sample.label);
+  }
+
+  // ------------------------------------------------------------------ microphone (live streaming)
+  function LinearResampler(ratio) {
+    this.ratio = ratio;
+    this.t = 0;
+    this.prev = 0;
+  }
+  LinearResampler.prototype.feed = function (input) {
+    var L = input.length;
+    var out = [];
+    var gpos = this.t;
+    while (gpos + 1 < L) {
+      var i0 = Math.floor(gpos);
+      var frac = gpos - i0;
+      var s0 = i0 < 0 ? this.prev : input[i0];
+      var s1 = input[i0 + 1];
+      var v = s0 + (s1 - s0) * frac;
+      var iv = Math.round(v * 32768);
+      if (iv > 32767) iv = 32767; else if (iv < -32768) iv = -32768;
+      out.push(iv);
+      gpos += this.ratio;
+    }
+    this.t = gpos - L;
+    if (L > 0) this.prev = input[L - 1];
+    return out;
+  };
+
+  var liveBuf = new Int16Array(0);
+  var liveLen = 0;
+
+  function updateMicUI(on) {
+    var btn = $('micBtn');
+    btn.classList.toggle('recording', on);
+    $('micBtnLabel').textContent = on ? '마이크 녹음 중지' : '마이크 녹음 시작';
+    $('micTimer').hidden = !on;
+  }
+
+  async function toggleMic() {
+    if (S.rec) { stopMic(); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus('이 브라우저는 마이크 입력(getUserMedia)을 지원하지 않습니다.');
+      return;
+    }
+    var btn = $('micBtn');
+    btn.disabled = true;
+    setStatus('마이크 권한 요청 중…');
+    var stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
+      });
+    } catch (err) {
+      var msg;
+      if (err && err.name === 'NotAllowedError') msg = '마이크 권한이 거부되었습니다. 브라우저 주소창의 권한을 “허용”으로 바꿔 주세요.';
+      else msg = '마이크를 열 수 없습니다: ' + (err && err.message ? err.message : err);
+      setStatus(msg);
+      btn.disabled = false;
+      return;
+    }
+    btn.disabled = false;
+    startMic(stream);
+  }
+
+  function startMic(stream) {
+    cancelAnalysis();
+    var AC = window.AudioContext || window.webkitAudioContext;
+    var actx;
+    try { actx = new AC({ sampleRate: 16000 }); } catch (e) { actx = new AC(); }
+    if (actx.state === 'suspended' && actx.resume) { try { actx.resume(); } catch (e2) {} }
+    var inRate = actx.sampleRate;
+    var resampler = new LinearResampler(inRate / SR);
+    var src = actx.createMediaStreamSource(stream);
+    var proc = actx.createScriptProcessor(2048, 1, 1);
+    var mute = actx.createGain();
+    mute.gain.value = 0;
+    src.connect(proc);
+    proc.connect(mute);
+    mute.connect(actx.destination);
+
+    liveBuf = new Int16Array(16000 * 20);
+    liveLen = 0;
+    var runner = buildRunner(S.params);
+    S.runner = runner;
+    S.pcm = liveBuf.subarray(0, 0);
+    S.onsets = null;
+    S.sourceKind = 'mic';
+    S.sourceName = '마이크 녹음';
+    S.computeMs = 0;
+    S.rtf = null;
+    S.hoverX = null;
+    updateSourceInfo();
+
+    var hopBuf = new Int16Array(160);
+    var hopFill = 0;
+    var computeMs = 0;
+    var session = {
+      stream: stream, actx: actx, src: src, proc: proc, mute: mute, runner: runner,
+      timer: 0, stopping: false,
+      get computeMs() { return computeMs; },
+      get totalSamples() { return liveLen; }
+    };
+    S.rec = session;
+    updateMicUI(true);
+    $('micTimer').textContent = '00:00';
+    $('downloadBtn').disabled = true;
+    renderKPIs(runner, 0, {});
+    setStatus('녹음 중… 말씀해 보세요. (모든 처리는 이 기기 안에서만)');
+    setProgress(null);
+    requestDraw();
+
+    proc.onaudioprocess = function (ev) {
+      if (session.stopping) return;
+      var input = ev.inputBuffer.getChannelData(0);
+      var out = resampler.feed(input);
+      if (!out.length) return;
+      var t0 = performance.now();
+      if (liveLen + out.length > liveBuf.length) {
+        var nl = Math.max(liveBuf.length * 2, 16000 * 10);
+        while (nl < liveLen + out.length) nl *= 2;
+        var nb = new Int16Array(nl);
+        nb.set(liveBuf.subarray(0, liveLen));
+        liveBuf = nb;
+      }
+      var i;
+      for (i = 0; i < out.length; i++) liveBuf[liveLen + i] = out[i];
+      liveLen += out.length;
+      S.pcm = liveBuf.subarray(0, liveLen);
+      for (i = 0; i < out.length; i++) {
+        hopBuf[hopFill++] = out[i];
+        if (hopFill === 160) { runner.step(hopBuf, 0); hopFill = 0; }
+      }
+      computeMs += performance.now() - t0;
+    };
+
+    session.timer = setInterval(function () {
+      if (S.rec !== session) return;
+      var durS = liveLen / SR;
+      $('micTimer').textContent = pad2(Math.floor(durS / 60)) + ':' + pad2(Math.floor(durS % 60));
+      updateSourceInfo();
+      var durMs = durS * 1000;
+      renderKPIs(runner, liveLen, { rtf: durMs > 0 ? computeMs / durMs : null, computeMs: computeMs, live: true });
+      requestDraw();
+    }, 200);
+  }
+
+  function stopMic() {
+    var session = S.rec;
+    if (!session) return;
+    session.stopping = true;
+    S.rec = null;
+    clearInterval(session.timer);
+    try { session.proc.onaudioprocess = null; session.proc.disconnect(); } catch (e) {}
+    try { session.src.disconnect(); session.mute.disconnect(); } catch (e2) {}
+    try { session.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e3) {}
+    try { session.actx.close(); } catch (e4) {}
+    updateMicUI(false);
+    $('micTimer').hidden = true;
+    var useLen = liveLen - (liveLen % 160);
+    if (useLen < 320) {
+      setStatus('녹음이 너무 짧습니다. 다시 시도해 주세요.');
+      S.pcm = null; S.runner = null; requestDraw();
+      return;
+    }
+    var pcm = liveBuf.slice(0, useLen);
+    S.pcm = pcm;
+    S.onsets = null;
+    S.sourceKind = 'mic';
+    S.sourceName = '마이크 녹음';
+    S.hoverX = null;
+    setStatus('녹음 완료 (' + fmtDur(useLen / SR) + ') — 최종 분석 중…');
+    analyzeAndRender(pcm, 'mic', '마이크 녹음');
+  }
+
+  // ------------------------------------------------------------------ JSON export
+  function buildTimeline() {
+    var m = S.runner.met;
+    var durationS = S.pcm ? S.pcm.length / SR : 0;
+    var i;
+    var tokens = [];
+    for (i = 0; i < m.accepted_events.length; i++) {
+      var e = m.accepted_events[i];
+      tokens.push({ index: i, time_s: e.time_s, frame: e.frame, votes: e.votes, bootstrap: !!e.bootstrap, period_s: e.period_s, valley: e.valley });
+    }
+    var rejected = [];
+    for (i = 0; i < m.rejected_events.length; i++) {
+      var rj = m.rejected_events[i];
+      rejected.push({ time_s: rj.time_s, frame: rj.frame, votes: rj.votes, valley: rj.valley, period_s: rj.period_s });
+    }
+    var echoes = [];
+    for (i = 0; i < m.echo_events.length; i++) {
+      var ec = m.echo_events[i];
+      echoes.push({ time_s: ec.time_s, frame: ec.frame, parent_t: ec.parent_t, delay_ms: ec.delay_ms, sim: ec.sim, wcorr: ec.wcorr, gain: ec.gain, env_ratio: ec.env_ratio, valley: ec.valley });
+    }
+    var te = computeTokenEstimate(S.runner, durationS);
+    return {
+      schema: 'wk-shorthand-timeline-v1',
+      generator: 'wk-shorthand-local.html (offline, local-only)',
+      created_at: new Date().toISOString(),
+      source: { kind: S.sourceKind || 'audio', label: S.sourceName || '', duration_s: Math.round(durationS * 1000) / 1000, sample_rate_hz: 16000 },
+      params: {
+        lattice_n: S.params.n,
+        mode: S.params.n === 1 ? 'baseline' : 'lattice',
+        echo_shadow: S.params.echo,
+        echo_delay_max_ms: S.params.echoDelayMax,
+        valley_ratio: S.params.valley,
+        word_unit_s: 0.60,
+        max_ttl_s: 2.0,
+        min_votes: 2,
+        max_tracks: 100
+      },
+      metrics: {
+        raw_candidates: m.raw_candidates,
+        accepted: m.accepted,
+        rejected_votes: m.rejected_votes,
+        echo_suppressed: m.echo_suppressed,
+        bootstrap_accepts: m.bootstrap_accepts,
+        raw_ghost: m.raw_ghost !== undefined ? m.raw_ghost : null,
+        accepted_ghost: m.accepted_ghost !== undefined ? m.accepted_ghost : null,
+        ghost_reduction_pct: m.ghost_reduction_pct !== undefined ? m.ghost_reduction_pct : null,
+        rejected_share_pct: m.rejected_share_pct !== undefined ? m.rejected_share_pct : null,
+        mean_votes_accepted_nonbootstrap: m.mean_votes_accepted_nonbootstrap !== undefined ? m.mean_votes_accepted_nonbootstrap : null,
+        peak_tracks: m.peak_tracks,
+        mean_tracks: m.n_theta_frames > 0 ? Math.round((m.sum_tracks_frames / m.n_theta_frames) * 1000) / 1000 : 0,
+        peak_echoes: m.peak_echoes,
+        peak_total: m.peak_total,
+        expired_ttl: m.expired_ttl,
+        expired_cap: m.expired_cap,
+        expired_echo: m.expired_echo,
+        cap_hit_events: m.cap_hit_events,
+        n_theta_frames: m.n_theta_frames,
+        n_tempo_hints: m.n_tempo_hints || 0,
+        compute_ms: S.computeMs !== undefined && S.computeMs !== null ? Math.round(S.computeMs * 1000) / 1000 : null,
+        rtf: S.rtf !== undefined && S.rtf !== null ? Math.round(S.rtf * 100000) / 100000 : null
+      },
+      token_estimate: {
+        token_bytes: te.tokenBytes,
+        bytes_per_min: Math.round(te.bytesPerMin * 100) / 100,
+        mp3_128k_bytes_per_min: 960000,
+        mp3_compression_ratio: Math.round(te.ratio * 10) / 10,
+        bytes_per_syllable_event: 3,
+        header_bytes: 16,
+        delta_tempo_hint_bytes: te.tempo
+      },
+      tokens: tokens,
+      rejected: rejected,
+      echoes: echoes
+    };
+  }
+
+  function downloadJson() {
+    if (!S.runner || !S.runner.met.n_theta_frames) return;
+    var data = JSON.stringify(buildTimeline(), null, 2);
+    var blob = new Blob([data], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var d = new Date();
+    var stamp = '' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' + pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds());
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'wk-shorthand-timeline-' + stamp + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 3000);
+  }
+
+  // ------------------------------------------------------------------ wire events
+  function bindInputs() {
+    var dropzone = $('dropzone');
+    var fileInput = $('fileInput');
+    dropzone.addEventListener('click', function () { fileInput.click(); });
+    dropzone.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
+    });
+    fileInput.addEventListener('change', function () {
+      var f = fileInput.files && fileInput.files[0];
+      if (f) handleFile(f);
+      fileInput.value = '';
+    });
+    ['dragenter', 'dragover'].forEach(function (evName) {
+      dropzone.addEventListener(evName, function (e) {
+        e.preventDefault(); e.stopPropagation();
+        dropzone.classList.add('over');
+      });
+    });
+    ['dragleave', 'dragend'].forEach(function (evName) {
+      dropzone.addEventListener(evName, function (e) {
+        e.preventDefault(); e.stopPropagation();
+        dropzone.classList.remove('over');
+      });
+    });
+    dropzone.addEventListener('drop', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      dropzone.classList.remove('over');
+      var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) handleFile(f);
+    });
+    window.addEventListener('dragover', function (e) { e.preventDefault(); });
+    window.addEventListener('drop', function (e) { e.preventDefault(); });
+
+    var sampleBtns = document.querySelectorAll('button[data-sample]');
+    for (var i = 0; i < sampleBtns.length; i++) {
+      sampleBtns[i].addEventListener('click', function () {
+        loadSample(this.getAttribute('data-sample'));
+      });
+    }
+    $('micBtn').addEventListener('click', toggleMic);
+    $('downloadBtn').addEventListener('click', downloadJson);
+
+    canvas.addEventListener('pointermove', function (e) {
+      var rect = canvas.getBoundingClientRect();
+      var xCss = e.clientX - rect.left;
+      S.hoverX = xCss;
+      var durS = S.pcm ? S.pcm.length / SR : 0;
+      if (durS > 0 && S.runner && rect.width > 0) {
+        var t = Math.max(0, Math.min(durS, (xCss / rect.width) * durS));
+        $('hoverbar').textContent = describeAt(t);
+      }
+      requestDraw();
+    });
+    canvas.addEventListener('pointerleave', function () {
+      S.hoverX = null;
+      $('hoverbar').textContent = '그래프 위에 포인터를 올리면 이벤트 정보가 표시됩니다.';
+      requestDraw();
+    });
+
+    window.addEventListener('resize', function () { sizeCanvas(); requestDraw(); });
+    if (window.ResizeObserver) {
+      try { new ResizeObserver(function () { sizeCanvas(); requestDraw(); }).observe(canvas); } catch (e) {}
+    }
+  }
+
+  function init() {
+    setParamsUI();
+    bindParams();
+    bindInputs();
+    sizeCanvas();
+    updateSourceInfo();
+    requestDraw();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+</script>
+</body>
+</html>
