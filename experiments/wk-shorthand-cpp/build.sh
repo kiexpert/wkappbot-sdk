@@ -23,3 +23,8 @@ $CXX $CXXFLAGS $FLAGS -I. -Itests -Itests/jni_stub -o wk_jni_contract_test tests
 echo "[build] ok -> ./wk_jni_contract_test"
 $CXX $CXXFLAGS $FLAGS -I. -o wk_reset_carry_test tests/test_reset_carry.cpp
 echo "[build] ok -> ./wk_reset_carry_test"
+# wkhush CLI (--shorthand --jsonl --fingerprints --speak) + its pipe contract test
+$CXX $CXXFLAGS $FLAGS -I. -o wkhush tools/wkhush_cli.cpp wk_shorthand_capi.cpp wk_shorthand_pipe.cpp
+echo "[build] ok -> ./wkhush"
+$CXX $CXXFLAGS $FLAGS -I. -o wk_wkhush_contract_test tests/test_wkhush_contract.cpp wk_shorthand_capi.cpp wk_shorthand_pipe.cpp
+echo "[build] ok -> ./wk_wkhush_contract_test"

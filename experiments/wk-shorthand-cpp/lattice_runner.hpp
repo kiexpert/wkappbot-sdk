@@ -117,6 +117,9 @@ struct WkEvent {
     // tempo hint
     double ratio_est = 0.0;
     int32_t direction = 0;
+    // opt-in fingerprint scalars (same 8-band energies as the boundary frame; no extra FFT)
+    double bc[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};  // 8-band log-energy DCT-II k=1..6
+    double vtl_est = 0.0;                           // uncalibrated 8-band centroid VTL proxy (cm)
 };
 
 using WkEventHook = void (*)(const WkEvent& ev, void* ctx);
@@ -388,6 +391,18 @@ public:
                 std::array<double, 8> desc{};
                 if (has_be) desc = desc_from_energy(be);
 
+                // Opt-in fingerprint scalars from the same 8-band energies (no extra FFT).
+                std::array<double, 6> bc{};
+                double vtl_est = 0.0;
+                if (has_be) {
+                    bc = bc_from_energy(be);
+                    vtl_est = vtl_from_energy(be);
+                }
+                auto attach_fp = [&bc, vtl_est](WkEvent& e) {
+                    for (int k = 0; k < 6; ++k) e.bc[k] = bc[(size_t)k];
+                    e.vtl_est = vtl_est;
+                };
+
                 const double ev_t = r3(t);
                 const double ev_valley = r4(valley);
                 const double ev_period = r4(period_s);
@@ -420,6 +435,7 @@ public:
                         he.time_s = ev_t;
                         he.ratio_est = ratio_est;
                         he.direction = hint.direction;
+                        attach_fp(he);
                         emit(he);
                     }
                 }
@@ -435,7 +451,7 @@ public:
                     }
                     if (have_em) {
                         ++m_.echo_suppressed;
-                        push_echo_event(ev_t, t, em, desc);
+                        push_echo_event(ev_t, t, em, desc, bc, vtl_est);
                     } else {
                         ++m_.accepted;
                         if (cfg_.collect_events) {
@@ -456,6 +472,7 @@ public:
                         ev.env = ev_env;
                         ev.votes = 1;
                         ev.bootstrap = false;
+                        attach_fp(ev);
                         emit(ev);
                         if (cfg_.echo_shadow) spawn_echo(t, desc, (float)o.env);
                     }
@@ -476,7 +493,7 @@ public:
                     }
                     if (have_em) {
                         ++m_.echo_suppressed;
-                        push_echo_event(ev_t, t, em, desc);
+                        push_echo_event(ev_t, t, em, desc, bc, vtl_est);
                     } else {
                         int votes = 0;
                         int nv = 0;
@@ -530,6 +547,7 @@ public:
                             ev.env = ev_env;
                             ev.votes = votes;
                             ev.bootstrap = bootstrap;
+                            attach_fp(ev);
                             emit(ev);
                         } else {
                             ++m_.rejected_votes;
@@ -548,6 +566,7 @@ public:
                             ev.rms = ev_rms;
                             ev.env = ev_env;
                             ev.votes = votes;
+                            attach_fp(ev);
                             emit(ev);
                         }
                         // only accepted events update the voting tracks' phase/period
@@ -730,6 +749,52 @@ private:
         const double n = std::sqrt(n2);
         if (n <= 1e-12) return v;
         for (int i = 0; i < 8; ++i) v[i] /= n;
+        return v;
+    }
+
+    // bc[1..6]: 8-band log-energy DCT-II (same definition as the r10 vocoder
+    // fingerprint): r_b = E_b / sum E, l_b = ln(r_b + 1e-6), remove the band
+    // mean (c0/gain), c_k = sum_b l'_b cos(pi k (b + 0.5) / 8), k = 1..6.
+    static std::array<double, 6> bc_from_energy(const std::array<double, 8>& be) {
+        std::array<double, 6> out{};
+        double sum = 0.0;
+        for (int i = 0; i < 8; ++i) sum += be[i];
+        if (sum <= 0.0) return out;
+        double l[8];
+        double mean = 0.0;
+        for (int b = 0; b < 8; ++b) {
+            l[b] = std::log(be[b] / sum + 1e-6);
+            mean += l[b];
+        }
+        mean /= 8.0;
+        for (int k = 1; k <= 6; ++k) {
+            double c = 0.0;
+            for (int b = 0; b < 8; ++b) {
+                c += (l[b] - mean) * std::cos(kPi * (double)k * ((double)b + 0.5) / 8.0);
+            }
+            out[(size_t)(k - 1)] = c;
+        }
+        return out;
+    }
+
+    // vtl_est: uncalibrated vocal-tract-length proxy (cm) from the energy-weighted
+    // spectral centroid c (Hz) over the 8 band geometric centres:
+    //   vtl_est = clamp(17.0 * 1200.0 / c, 8.0, 32.0)
+    // A spectral-envelope hint only: it is NOT a calibrated VTLN factor, a
+    // medical measure or an identity estimate.
+    static double vtl_from_energy(const std::array<double, 8>& be) {
+        static constexpr double kEdges[9] = {70.0, 1021.0, 1397.0, 1699.0, 2647.0,
+                                             3557.0, 4919.0, 7507.0, 11197.0};
+        double num = 0.0, den = 0.0;
+        for (int b = 0; b < 8; ++b) {
+            const double fc = std::sqrt(kEdges[b] * kEdges[b + 1]);
+            num += be[b] * fc;
+            den += be[b];
+        }
+        if (den <= 0.0) return 0.0;
+        double v = 17.0 * 1200.0 / (num / den);
+        if (v < 8.0) v = 8.0;
+        if (v > 32.0) v = 32.0;
         return v;
     }
 
@@ -974,7 +1039,8 @@ private:
         return true;
     }
 
-    void push_echo_event(double ev_t, double t, const EchoMatch& em, const std::array<double, 8>& desc) {
+    void push_echo_event(double ev_t, double t, const EchoMatch& em, const std::array<double, 8>& desc,
+                         const std::array<double, 6>& bc, double vtl_est) {
         double sim = 0.0;
         for (int i = 0; i < 8; ++i) sim += desc[i] * echoes_[em.idx].desc[i];
         const double parent_t = r3(em.parent_t);
@@ -996,6 +1062,8 @@ private:
         ev.wcorr = wcorr;
         ev.gain = gain;
         ev.env_ratio = env_ratio;
+        for (int k = 0; k < 6; ++k) ev.bc[k] = bc[(size_t)k];
+        ev.vtl_est = vtl_est;
         emit(ev);
     }
 

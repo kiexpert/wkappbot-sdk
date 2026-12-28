@@ -1,0 +1,652 @@
+// tools/wkhush_cli.cpp — wkhush: thin multi-platform CLI over the WK Shorthand
+// C ABI (wk_shorthand_capi.cpp) + the opt-in NDJSON pipe (wk_shorthand_pipe.cpp).
+//
+//   wkhush --shorthand [--jsonl] [--fingerprints] [--speak]
+//          [--wav FILE | --raw FILE | --synth NAME | --stdin]
+//          [--config NAME] [--chunk SAMPLES] [--fast]
+//   wkhush --version
+//   wkhush --help
+//
+// Default (no --jsonl): plain ASCII one-line-per-event shorthand record.
+// --jsonl: the existing NDJSON pipe rows on stdout (8 scalar keys, <= 158 B).
+// --fingerprints (requires --jsonl): append 12 scalar fingerprint keys.
+// --speak: opt-in speak hook, default OFF; writes WKHUSH_SPEAK lines to stderr
+//          (and a soft BEL when stderr is a terminal) for accepted syllables.
+//          stdout stays pure so `wkhush --shorthand --jsonl | jq` is safe.
+//
+// Exit codes: 0 stream end (EOF or Ctrl+C), 2 usage/input error (fail-closed,
+// nothing on stdout), 1 runtime failure.
+#include <chrono>
+#include <cmath>
+#include <csignal>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <thread>
+#include <vector>
+
+#ifdef _WIN32
+#include <io.h>
+#define WKHUSH_ISATTY(fd) _isatty(fd)
+#else
+#include <unistd.h>
+#define WKHUSH_ISATTY(fd) isatty(fd)
+#endif
+
+#include "synth.hpp"
+#include "wk_shorthand_capi.h"
+#include "wk_shorthand_pipe.h"
+
+namespace {
+
+volatile std::sig_atomic_t g_stop = 0;
+
+void on_stop_signal(int) { g_stop = 1; }
+
+void install_signal_handlers() {
+#ifndef _WIN32
+    struct sigaction sa;
+    std::memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = on_stop_signal;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;  // let a blocking read return EINTR so Ctrl+C ends a pipe stream
+    sigaction(SIGINT, &sa, nullptr);
+    sigaction(SIGTERM, &sa, nullptr);
+#else
+    std::signal(SIGINT, on_stop_signal);
+#endif
+}
+
+constexpr const char* kWkhushVersion = "0.1.0";
+
+struct Config {
+    const char* name;
+    int32_t baseline;
+    int32_t n_words;
+    int32_t echo_shadow;
+};
+
+const Config* find_config(const char* name) {
+    static const Config kConfigs[] = {
+        {"baseline_echo_off", 1, 2, 0},
+        {"baseline_echo_on", 1, 2, 1},
+        {"lattice2_echo_off", 0, 2, 0},
+        {"lattice3_echo_off", 0, 3, 0},
+        {"lattice5_echo_off", 0, 5, 0},
+        {"lattice5_echo_on", 0, 5, 1},
+    };
+    for (const Config& c : kConfigs) {
+        if (std::strcmp(c.name, name) == 0) return &c;
+    }
+    return nullptr;
+}
+
+enum class SynthKind { TrainClean, TrainTau140, VowelA170, Loop };
+
+bool find_synth(const std::string& name, SynthKind* out) {
+    if (name == "train_clean") {
+        *out = SynthKind::TrainClean;
+        return true;
+    }
+    if (name == "train_tau140") {
+        *out = SynthKind::TrainTau140;
+        return true;
+    }
+    if (name == "vowel_a170") {
+        *out = SynthKind::VowelA170;
+        return true;
+    }
+    if (name == "loop") {
+        *out = SynthKind::Loop;
+        return true;
+    }
+    return false;
+}
+
+std::vector<int16_t> build_synth(SynthKind kind) {
+    switch (kind) {
+        case SynthKind::TrainClean:
+            return wk::synth::make_syllable_train(24, 0.34, 1, {}, 0.22).pcm;
+        case SynthKind::TrainTau140:
+            return wk::synth::make_syllable_train(24, 0.34, 1, {{140.0, 0.55}}, 0.22).pcm;
+        case SynthKind::VowelA170:
+            return wk::synth::synth_vowel(3.2, 170.0, 'a', 103, 5.0, 0.3);
+        case SynthKind::Loop:
+            return wk::synth::make_syllable_train(5, 0.34, 5, {{140.0, 0.55}}, 0.24).pcm;
+    }
+    return {};
+}
+
+void print_usage(FILE* f) {
+    std::fprintf(
+        f,
+        "wkhush %s - whisper-ready shorthand stream CLI (WK Shorthand C++20 core)\n"
+        "\n"
+        "usage:\n"
+        "  wkhush --shorthand [--jsonl] [--fingerprints] [--speak]\n"
+        "         [--wav FILE | --raw FILE | --synth NAME | --stdin]\n"
+        "         [--config NAME] [--chunk SAMPLES] [--fast]\n"
+        "  wkhush --version\n"
+        "  wkhush --help\n"
+        "\n"
+        "flags:\n"
+        "  --shorthand     stream shorthand events until end of input or Ctrl+C\n"
+        "  --jsonl         NDJSON rows on stdout (8 scalar keys, pipe-safe)\n"
+        "  --fingerprints  opt-in scalar fingerprint keys (requires --jsonl)\n"
+        "  --speak         opt-in speak hook on stderr; default OFF\n"
+        "  --wav FILE      16 kHz PCM16 WAV (mono, or stereo down-mixed)\n"
+        "  --raw FILE      raw s16le 16 kHz mono PCM\n"
+        "  --synth NAME    train_clean | train_tau140 | vowel_a170 | loop\n"
+        "  --stdin         raw s16le 16 kHz mono PCM from stdin (default when piped)\n"
+        "  --config NAME   lattice5_echo_on (default) | lattice5_echo_off | lattice3_echo_off |\n"
+        "                  lattice2_echo_off | baseline_echo_on | baseline_echo_off\n"
+        "  --chunk N       samples per feed chunk (default 1600 = 100 ms)\n"
+        "  --fast          no real-time pacing for file/synth sources\n",
+        kWkhushVersion);
+}
+
+struct Options {
+    bool shorthand = false;
+    bool jsonl = false;
+    bool fingerprints = false;
+    bool speak = false;
+    bool fast = false;
+    bool help = false;
+    bool version = false;
+    enum class Source { None, Stdin, Wav, Raw, Synth };
+    Source source = Source::None;
+    std::string path;
+    std::string synth_name = "train_clean";
+    std::string config_name = "lattice5_echo_on";
+    size_t chunk = 1600;
+};
+
+bool parse_uint(const char* s, unsigned long* out) {
+    if (!s || !*s) return false;
+    char* end = nullptr;
+    const unsigned long v = std::strtoul(s, &end, 10);
+    if (!end || *end != '\0') return false;
+    *out = v;
+    return true;
+}
+
+// Returns 0 on success, 2 on a usage error (message already on stderr).
+int parse_args(int argc, char** argv, Options* o) {
+    auto set_source = [o](Options::Source s, const char* path) -> bool {
+        if (o->source != Options::Source::None) {
+            std::fprintf(stderr, "wkhush: only one input source may be given\n");
+            return false;
+        }
+        o->source = s;
+        if (path) o->path = path;
+        return true;
+    };
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        auto value = [&](const char* flag) -> const char* {
+            if (i + 1 >= argc || std::strncmp(argv[i + 1], "--", 2) == 0) {
+                std::fprintf(stderr, "wkhush: %s requires a value\n", flag);
+                return nullptr;
+            }
+            return argv[++i];
+        };
+        if (a == "--help" || a == "-h") {
+            o->help = true;
+        } else if (a == "--version" || a == "-V") {
+            o->version = true;
+        } else if (a == "--shorthand") {
+            o->shorthand = true;
+        } else if (a == "--jsonl") {
+            o->jsonl = true;
+        } else if (a == "--fingerprints") {
+            o->fingerprints = true;
+        } else if (a == "--speak") {
+            o->speak = true;
+        } else if (a == "--fast") {
+            o->fast = true;
+        } else if (a == "--stdin") {
+            if (!set_source(Options::Source::Stdin, nullptr)) return 2;
+        } else if (a == "--wav") {
+            const char* v = value("--wav");
+            if (!v) return 2;
+            if (!set_source(Options::Source::Wav, v)) return 2;
+        } else if (a == "--raw") {
+            const char* v = value("--raw");
+            if (!v) return 2;
+            if (!set_source(Options::Source::Raw, v)) return 2;
+        } else if (a == "--synth") {
+            const char* v = value("--synth");
+            if (!v) return 2;
+            if (!set_source(Options::Source::Synth, nullptr)) return 2;
+            o->synth_name = v;
+        } else if (a == "--config") {
+            const char* v = value("--config");
+            if (!v) return 2;
+            o->config_name = v;
+        } else if (a == "--chunk") {
+            const char* v = value("--chunk");
+            if (!v) return 2;
+            unsigned long n = 0;
+            if (!parse_uint(v, &n) || n == 0 || n > 16000) {
+                std::fprintf(stderr, "wkhush: --chunk needs 1..16000 samples\n");
+                return 2;
+            }
+            o->chunk = (size_t)n;
+        } else {
+            std::fprintf(stderr, "wkhush: unknown argument '%s'\n", a.c_str());
+            return 2;
+        }
+    }
+    if (o->help || o->version) return 0;
+    if (!o->shorthand) {
+        std::fprintf(stderr, "wkhush: --shorthand is required (see --help)\n");
+        return 2;
+    }
+    if (o->fingerprints && !o->jsonl) {
+        std::fprintf(stderr, "wkhush: --fingerprints requires --jsonl\n");
+        return 2;
+    }
+    if (!find_config(o->config_name.c_str())) {
+        std::fprintf(stderr, "wkhush: unknown --config '%s'\n", o->config_name.c_str());
+        return 2;
+    }
+    if (o->source == Options::Source::Synth) {
+        SynthKind k;
+        if (!find_synth(o->synth_name, &k)) {
+            std::fprintf(stderr, "wkhush: unknown --synth '%s'\n", o->synth_name.c_str());
+            return 2;
+        }
+    }
+    if (o->source == Options::Source::None) {
+        if (WKHUSH_ISATTY(0)) {
+            std::fprintf(stderr,
+                         "wkhush: no audio input (use --wav, --raw, --synth, --stdin or pipe raw PCM to stdin)\n");
+            return 2;
+        }
+        o->source = Options::Source::Stdin;
+    }
+    if (o->source == Options::Source::Stdin && WKHUSH_ISATTY(0)) {
+        std::fprintf(stderr, "wkhush: --stdin needs a piped stream, not a terminal\n");
+        return 2;
+    }
+    if (o->source == Options::Source::Wav || o->source == Options::Source::Raw) {
+        if (o->path.empty()) {
+            std::fprintf(stderr, "wkhush: missing input file path\n");
+            return 2;
+        }
+        FILE* f = std::fopen(o->path.c_str(), "rb");
+        if (!f) {
+            std::fprintf(stderr, "wkhush: cannot open %s\n", o->path.c_str());
+            return 2;
+        }
+        std::fclose(f);
+    }
+    return 0;
+}
+
+struct ChunkStream {
+    FILE* f = nullptr;
+    bool owned = false;
+    bool ok = false;
+    int channels = 1;
+    std::vector<int16_t> mono;
+};
+
+bool parse_wav_header(FILE* f, uint64_t* data_off, uint64_t* data_len, int* channels, std::string* err) {
+    unsigned char hdr[12];
+    if (std::fread(hdr, 1, 12, f) != 12 || std::memcmp(hdr, "RIFF", 4) != 0 || std::memcmp(hdr + 8, "WAVE", 4) != 0) {
+        *err = "not a RIFF/WAVE file";
+        return false;
+    }
+    bool have_fmt = false;
+    int ch = 0, rate = 0, bits = 0, format = 0;
+    while (true) {
+        unsigned char ch_hdr[8];
+        if (std::fread(ch_hdr, 1, 8, f) != 8) {
+            *err = "WAV header ended before a data chunk";
+            return false;
+        }
+        const uint32_t size = (uint32_t)ch_hdr[4] | ((uint32_t)ch_hdr[5] << 8) | ((uint32_t)ch_hdr[6] << 16) |
+                              ((uint32_t)ch_hdr[7] << 24);
+        if (std::memcmp(ch_hdr, "fmt ", 4) == 0) {
+            unsigned char fmt[16];
+            if (size < 16 || std::fread(fmt, 1, 16, f) != 16) {
+                *err = "short WAV fmt chunk";
+                return false;
+            }
+            format = (int)(fmt[0] | (fmt[1] << 8));
+            ch = (int)(fmt[2] | (fmt[3] << 8));
+            rate = (int)(fmt[4] | (fmt[5] << 8) | (fmt[6] << 16) | (fmt[7] << 24));
+            bits = (int)(fmt[14] | (fmt[15] << 8));
+            const uint32_t rest = size - 16;
+            if (rest > 0 && std::fseek(f, (long)(rest + (rest & 1)), SEEK_CUR) != 0) {
+                *err = "cannot skip WAV fmt extension";
+                return false;
+            }
+            if (format != 1 || bits != 16) {
+                *err = "WAV must be 16-bit PCM (fmt=1, bits=16)";
+                return false;
+            }
+            if (rate != 16000) {
+                *err = "WAV must be 16 kHz (got " + std::to_string(rate) + " Hz)";
+                return false;
+            }
+            if (ch != 1 && ch != 2) {
+                *err = "WAV must be mono or stereo";
+                return false;
+            }
+            have_fmt = true;
+        } else if (std::memcmp(ch_hdr, "data", 4) == 0) {
+            if (!have_fmt) {
+                *err = "WAV data chunk before fmt chunk";
+                return false;
+            }
+            const long up = std::ftell(f);
+            if (up < 0) {
+                *err = "cannot locate WAV data chunk";
+                return false;
+            }
+            *data_off = (uint64_t)up;
+            *data_len = size == 0 || size == 0xFFFFFFFFu ? 0 : (uint64_t)size;
+            *channels = ch;
+            return true;
+        } else {
+            const uint32_t skip = size + (size & 1);
+            if (std::fseek(f, (long)skip, SEEK_CUR) != 0) {
+                *err = "cannot skip WAV chunk";
+                return false;
+            }
+        }
+    }
+}
+
+int64_t ms_of(double time_s) { return (int64_t)std::llround(time_s * 1000.0); }
+
+void print_time(char* buf, size_t n, double time_s) {
+    int64_t ms = ms_of(time_s);
+    if (ms < 0) ms = 0;
+    const long long mm = ms / 60000;
+    const long long ss = (ms / 1000) % 60;
+    const long long fff = ms % 1000;
+    std::snprintf(buf, n, "%02lld:%02lld.%03lld", mm, ss, fff);
+}
+
+struct CliCtx {
+    bool text = false;
+    bool speak = false;
+    FILE* out = stdout;
+    int events = 0;
+    int speak_lines = 0;
+    bool has_syllable = false;
+    double last_time_s = 0.0;
+};
+
+void speak_hook(const WkCapiEvent* ev, CliCtx* ctx) {
+    if (!ev || ev->kind != WK_CAPI_EV_SYLLABLE) return;
+    std::fprintf(stderr, "WKHUSH_SPEAK syl id=%lld t=%.3f votes=%d\n", (long long)ev->id, ev->time_s,
+                 (int)ev->votes);
+    ++ctx->speak_lines;
+    if (WKHUSH_ISATTY(2)) {
+        std::fputc('\a', stderr);  // soft cue only when stderr is a terminal
+    }
+    std::fflush(stderr);
+}
+
+void cli_event(const WkCapiEvent* ev, void* user) {
+    if (!ev || !user) return;
+    CliCtx* ctx = static_cast<CliCtx*>(user);
+    ++ctx->events;
+    if (ev->time_s > ctx->last_time_s) ctx->last_time_s = ev->time_s;
+    if (ev->kind == WK_CAPI_EV_SYLLABLE) ctx->has_syllable = true;
+    if (ctx->text) {
+        char tbuf[32];
+        print_time(tbuf, sizeof(tbuf), ev->time_s);
+        switch (ev->kind) {
+            case WK_CAPI_EV_SYLLABLE:
+                std::fprintf(ctx->out, "[%s] syl #%lld votes=%d beat=%.3fs%s\n", tbuf, (long long)ev->id,
+                             (int)ev->votes, ev->period_s, ev->bootstrap ? " boot" : "");
+                break;
+            case WK_CAPI_EV_REJECTED:
+                std::fprintf(ctx->out, "[%s] rej #%lld votes=%d\n", tbuf, (long long)ev->id, (int)ev->votes);
+                break;
+            case WK_CAPI_EV_ECHO_SUPPRESSED:
+                std::fprintf(ctx->out, "[%s] echo parent=%.3fs +%.0fms sim=%.3f\n", tbuf, ev->parent_t,
+                             ev->delay_ms, ev->sim);
+                break;
+            case WK_CAPI_EV_TEMPO_HINT:
+                std::fprintf(ctx->out, "[%s] tempo %+.3f\n", tbuf, ev->ratio_est - 1.0);
+                break;
+            default:
+                break;
+        }
+        std::fflush(ctx->out);
+    }
+    if (ctx->speak) speak_hook(ev, ctx);
+}
+
+void jsonl_sink(const char* line, size_t len, void* user) {
+    (void)user;
+    std::fwrite(line, 1, len, stdout);
+    std::fflush(stdout);
+}
+
+void quiet_sink(const char* line, size_t len, void* user) {
+    (void)line;
+    (void)len;
+    (void)user;
+}
+
+// Pace a file/synth stream to real time (16 kHz = 16 samples per ms).
+void pace_to_realtime(std::chrono::steady_clock::time_point t0, uint64_t samples) {
+    const auto target = std::chrono::microseconds((int64_t)((double)samples * 1000000.0 / 16000.0));
+    const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0);
+    if (target > elapsed) {
+        std::this_thread::sleep_for(target - elapsed);
+    }
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    Options opt;
+    const int pr = parse_args(argc, argv, &opt);
+    if (pr != 0) return pr;
+    if (opt.help) {
+        print_usage(stdout);
+        return 0;
+    }
+    if (opt.version) {
+        std::printf("wkhush %s (wk-shorthand ABI %d, pipe schema %d)\n", kWkhushVersion,
+                    (int)wk_shorthand_abi_version(), (int)wk_pipe_schema_version());
+        return 0;
+    }
+
+    const Config* cfg = find_config(opt.config_name.c_str());
+    if (!cfg) return 2;  // already validated
+
+    install_signal_handlers();
+
+    WkRunnerConfig rc;
+    wk_config_default(&rc);
+    rc.mode_baseline = cfg->baseline;
+    rc.n_words = cfg->n_words;
+    rc.echo_shadow = cfg->echo_shadow;
+    rc.collect_events = 1;
+
+    WkRunnerHandle* h = wk_runner_create(&rc);
+    if (!h) {
+        std::fprintf(stderr, "wkhush: runner create failed\n");
+        return 1;
+    }
+
+    CliCtx ctx;
+    ctx.text = !opt.jsonl;
+    ctx.speak = opt.speak;
+    ctx.out = stdout;
+
+    // The pipe is always attached: stdout rows in --jsonl mode, a quiet sink in
+    // text mode (so both modes share the same stats/seq path).
+    WkPipeConfig pc;
+    wk_pipe_config_default(&pc);
+    if (!wk_runner_enable_pipe(h, &pc, opt.jsonl ? &jsonl_sink : &quiet_sink, nullptr)) {
+        std::fprintf(stderr, "wkhush: enable pipe failed\n");
+        wk_runner_destroy(h);
+        return 1;
+    }
+    if (opt.fingerprints) wk_runner_set_pipe_fingerprints(h, 1);
+    if (ctx.text || ctx.speak) wk_runner_set_callback(h, &cli_event, &ctx);
+
+    // ---- source setup -----------------------------------------------------
+    std::string source_desc;
+    std::vector<int16_t> synth_pcm;
+    bool synth_loop = false;
+    FILE* in = nullptr;
+    uint64_t wav_remaining = 0;  // bytes; 0 = read until EOF
+    int wav_channels = 1;
+    const size_t chunk = opt.chunk;
+
+    switch (opt.source) {
+        case Options::Source::Synth: {
+            SynthKind kind;
+            find_synth(opt.synth_name, &kind);
+            synth_pcm = build_synth(kind);
+            synth_loop = kind == SynthKind::Loop;
+            source_desc = "synth:" + opt.synth_name;
+            break;
+        }
+        case Options::Source::Raw:
+            in = std::fopen(opt.path.c_str(), "rb");
+            source_desc = "raw";
+            break;
+        case Options::Source::Wav: {
+            in = std::fopen(opt.path.c_str(), "rb");
+            if (in) {
+                uint64_t off = 0, len = 0;
+                int ch = 1;
+                std::string err;
+                if (!parse_wav_header(in, &off, &len, &ch, &err)) {
+                    std::fprintf(stderr, "wkhush: %s: %s\n", opt.path.c_str(), err.c_str());
+                    std::fclose(in);
+                    wk_runner_destroy(h);
+                    return 2;
+                }
+                wav_remaining = len;
+                wav_channels = ch;
+                source_desc = "wav";
+            }
+            break;
+        }
+        case Options::Source::Stdin:
+            in = stdin;
+            source_desc = "stdin";
+            break;
+        case Options::Source::None:
+            break;
+    }
+    if ((opt.source == Options::Source::Raw || opt.source == Options::Source::Wav) && !in) {
+        std::fprintf(stderr, "wkhush: cannot open %s\n", opt.path.c_str());
+        wk_runner_destroy(h);
+        return 2;
+    }
+    if (opt.source == Options::Source::Raw) {
+        // raw s16le: byte size is unknown up front; read until EOF
+    }
+    if (opt.source == Options::Source::Synth && synth_pcm.empty()) {
+        std::fprintf(stderr, "wkhush: synth generation failed\n");
+        wk_runner_destroy(h);
+        return 1;
+    }
+
+    // ---- stream -----------------------------------------------------------
+    std::vector<int16_t> buf(chunk);
+    std::vector<int16_t> wav_buf(chunk * 2);  // stereo frames = 2 samples per channel
+    std::vector<int16_t> downmix;
+    uint64_t fed_samples = 0;
+    const bool realtime = !opt.fast && opt.source != Options::Source::Stdin;
+    const auto t0 = std::chrono::steady_clock::now();
+
+    if (opt.source == Options::Source::Synth) {
+        size_t off = 0;
+        while (!g_stop && (synth_loop || off < synth_pcm.size())) {
+            size_t n = synth_pcm.size() - off;
+            if (n > chunk) n = chunk;
+            wk_runner_feed(h, synth_pcm.data() + off, n);
+            off += n;
+            fed_samples += n;
+            if (synth_loop && off >= synth_pcm.size()) off = 0;
+            if (realtime) pace_to_realtime(t0, fed_samples);
+        }
+    } else if (opt.source == Options::Source::Wav) {
+        const size_t frame_bytes = (size_t)wav_channels * 2;
+        while (!g_stop) {
+            size_t frames = chunk;
+            if (wav_remaining > 0) {
+                const uint64_t left_frames = wav_remaining / frame_bytes;
+                if (left_frames == 0) break;
+                if (frames > left_frames) frames = (size_t)left_frames;
+            }
+            const size_t got = std::fread(wav_buf.data(), frame_bytes, frames, in);
+            if (got == 0) break;
+            const size_t got_bytes = got * frame_bytes;
+            if (wav_remaining > 0) {
+                wav_remaining = wav_remaining > got_bytes ? wav_remaining - got_bytes : 0;
+            }
+            if (wav_channels == 1) {
+                wk_runner_feed(h, wav_buf.data(), got);
+                fed_samples += got;
+            } else {
+                downmix.resize(got);
+                for (size_t i = 0; i < got; ++i) {
+                    const int32_t l = wav_buf[2 * i];
+                    const int32_t r = wav_buf[2 * i + 1];
+                    downmix[i] = (int16_t)((l + r) / 2);
+                }
+                wk_runner_feed(h, downmix.data(), got);
+                fed_samples += got;
+            }
+            if (realtime) pace_to_realtime(t0, fed_samples);
+        }
+    } else {
+        // stdin (follows the producer's timing) or --raw (paced like a file)
+        while (!g_stop) {
+            const size_t got = std::fread(buf.data(), sizeof(int16_t), chunk, in);
+            if (got == 0) break;
+            wk_runner_feed(h, buf.data(), got);
+            fed_samples += got;
+            if (realtime) pace_to_realtime(t0, fed_samples);
+        }
+    }
+
+    const bool stopped_by_signal = g_stop != 0;
+
+    wk_runner_flush_partial(h);
+    const int ended = wk_runner_finish_pipe(h);
+
+    if (ctx.text) {
+        if (ctx.has_syllable) {
+            char tbuf[32];
+            print_time(tbuf, sizeof(tbuf), ctx.last_time_s);
+            std::fprintf(stdout, "[%s] end\n", tbuf);
+            std::fflush(stdout);
+        }
+    }
+
+    WkRunnerStats st;
+    wk_runner_get_stats(h, &st);
+    const WkPipe* pipe = wk_runner_pipe(h);
+    const uint64_t rows = wk_pipe_rows_emitted(pipe);
+
+    std::fprintf(stderr,
+                 "wkhush: source=%s config=%s rows=%llu (syl=%lld rej=%lld echo=%lld tempo=%lld ended=%d) "
+                 "audio=%.2fs stop=%s\n",
+                 source_desc.c_str(), cfg->name, (unsigned long long)rows, (long long)st.accepted,
+                 (long long)st.rejected_votes, (long long)st.echo_suppressed, (long long)st.n_tempo_hints,
+                 ended, (double)fed_samples / 16000.0, stopped_by_signal ? "signal" : "eof");
+    std::fflush(stderr);
+
+    if (in && in != stdin) std::fclose(in);
+    wk_runner_destroy(h);
+    return 0;
+}

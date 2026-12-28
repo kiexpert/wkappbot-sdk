@@ -22,6 +22,10 @@
 //   {"seq":0,"ts_ms":250,"source":"wk-shorthand","kind":"syllable",
 //    "track_id":"wk:syl:0","echo_suppressed":false,"tempo_delta":0.000,
 //    "status":"active"}
+//
+// ABI 2 (additive): WkCapiEvent appends bc1..bc6 + vtl_est, and the opt-in
+// fingerprint extension (wk_pipe_set_fingerprints / WkShorthandPipeSession
+// fingerprints: true, default OFF) appends 12 scalar keys to every row.
 
 using System;
 using System.Collections.Generic;
@@ -61,6 +65,14 @@ namespace WKAppBot.Core.Dictation
         public double env_ratio;
         public double ratio_est;
         public int direction;
+        // ABI 2 (appended): opt-in fingerprint scalars from the same 8-band energies.
+        public double bc1;
+        public double bc2;
+        public double bc3;
+        public double bc4;
+        public double bc5;
+        public double bc6;
+        public double vtl_est;
     }
 
     /// <summary>Mirror of <c>WkRunnerConfig</c>. Fill with <see cref="WkShorthandNative.wk_config_default"/>.</summary>
@@ -128,7 +140,7 @@ namespace WKAppBot.Core.Dictation
     public static class WkShorthandNative
     {
         public const string Lib = "wk_shorthand";
-        public const int AbiVersion = 1;
+        public const int AbiVersion = 2;
         public const int PipeSchemaVersion = 1;
         public const string PipeSourceId = "wk-shorthand";
 
@@ -211,6 +223,15 @@ namespace WKAppBot.Core.Dictation
         public static extern IntPtr wk_pipe_source_id();
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void wk_pipe_set_fingerprints(IntPtr p, int enabled);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int wk_pipe_fingerprints_enabled(IntPtr p);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void wk_runner_set_pipe_fingerprints(IntPtr h, int enabled);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern int wk_runner_enable_pipe(IntPtr h, ref WkPipeConfig cfg, WkPipeSink sink, IntPtr user);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
@@ -238,7 +259,8 @@ namespace WKAppBot.Core.Dictation
         private readonly object _gate = new object();
         private bool _finished;
 
-        public WkShorthandPipeSession(int nWords = 5, bool echoShadow = true, bool baseline = false)
+        public WkShorthandPipeSession(int nWords = 5, bool echoShadow = true, bool baseline = false,
+                                      bool fingerprints = false)
         {
             WkShorthandNative.wk_config_default(out var rc);
             rc.mode_baseline = baseline ? 1 : 0;
@@ -256,6 +278,8 @@ namespace WKAppBot.Core.Dictation
                 _runner = IntPtr.Zero;
                 throw new InvalidOperationException("wk_runner_enable_pipe failed");
             }
+            // Opt-in fingerprint extension (default OFF -> unchanged 8-key rows).
+            if (fingerprints) WkShorthandNative.wk_runner_set_pipe_fingerprints(_runner, 1);
         }
 
         private void OnLine(IntPtr line, nuint len, IntPtr user)

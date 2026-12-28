@@ -42,6 +42,7 @@ extern "C" {
 #endif
 
 #define WK_PIPE_SCHEMA_VERSION 1
+#define WK_PIPE_FP_SCHEMA_VERSION 1
 
 /* Fixed producer id carried by every row (never a speaker label). */
 #define WK_PIPE_SOURCE_ID "wk-shorthand"
@@ -79,6 +80,22 @@ uint64_t wk_pipe_rows_filtered(const WkPipe* p);
 int32_t wk_pipe_schema_version(void);
 const char* wk_pipe_source_id(void);
 
+/* ---- opt-in fingerprint extension (default OFF) ---------------------------
+ * When enabled every row keeps the eight base keys in the same order and
+ * appends twelve scalar keys (tempo_delta stays in the base set):
+ *   speaker_hint  anonymous 0..255 session tag from running mean bc1/bc2
+ *   rhythm_hz     1 / period_s (Hz); carried for rows without a boundary period
+ *   noise_mask    bit0 low energy (rms < 0.001), bit1 noise-like (valley >= 0.70),
+ *                 bit2 masked event (rejected / echo-suppressed)
+ *   echo_parent   parent candidate id (integer) or null
+ *   bc1..bc6      8-band log-energy DCT-II k=1..6 of the boundary frame
+ *   vtl_est       uncalibrated 8-band centroid VTL proxy (cm, 0 = no frame)
+ *   rps_delta     syllable rhythm change vs the previous accepted syllable (Hz)
+ * Still scalar-only: no PCM, no path, no text, no device/account identifier.
+ * Default OFF -> rows remain the exact eight-key schema v1 above. */
+void wk_pipe_set_fingerprints(WkPipe* p, int enabled);
+int wk_pipe_fingerprints_enabled(const WkPipe* p);
+
 /* ---- runner integration (opt-in, default OFF) -----------------------------
  * A runner created by wk_runner_create() has no pipe: its event path is the
  * existing callback only.  wk_runner_enable_pipe() attaches a pipe to that
@@ -86,6 +103,8 @@ const char* wk_pipe_source_id(void);
  * to the callback, when one is set).  wk_runner_destroy() frees the pipe. */
 int wk_runner_enable_pipe(WkRunnerHandle* h, const WkPipeConfig* cfg /* NULL = defaults */,
                           WkPipeSink sink /* NULL = stdout */, void* user);
+/* Fingerprint extension on the runner's pipe (default OFF; no-op without a pipe). */
+void wk_runner_set_pipe_fingerprints(WkRunnerHandle* h, int enabled);
 void wk_runner_disable_pipe(WkRunnerHandle* h);
 /* Emits the terminal status "ended" row.  Returns 1 when a row was written. */
 int wk_runner_finish_pipe(WkRunnerHandle* h);
