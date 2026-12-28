@@ -1,5 +1,5 @@
 name: android-shell-hangul-probe
-# Which Android system program fails on Hangul bytes, per API level. Reads only; no secrets, no app.
+# When does a file really leave a Windows folder after a remove? Generic Node program, no secrets.
 on:
   push:
     branches: ['claude/probe-hangul-1228']
@@ -7,24 +7,12 @@ permissions:
   contents: read
 jobs:
   probe:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
-        api: [31, 33, 34, 35, 36]
+        os: [windows-latest, windows-2022]
     steps:
       - uses: actions/checkout@v4
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ matrix.api }}
-          target: google_apis
-          arch: x86_64
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: bash .github/workflows/scripts/android-shell-hangul-probe.sh
+      - run: node .github/workflows/scripts/close-probe.mjs
