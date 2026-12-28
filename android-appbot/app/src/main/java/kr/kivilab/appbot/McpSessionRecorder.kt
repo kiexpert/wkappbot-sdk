@@ -28,7 +28,8 @@ class McpSessionRecorder(
     /** Secrets just taken out of a request: no later row may carry them. */
     fun hide(secrets: List<String>) { if (secrets.isNotEmpty()) runCatching { log().hide(secrets) } }
 
-    fun begin(req: JSONObject, token: String, uid: Int?, pkg: String?, header: String?): Rec? {
+    /** [record] is the request as it may be written; [req] is what the judge reads. */
+    fun begin(req: JSONObject, token: String, uid: Int?, pkg: String?, header: String?, record: JSONObject = req): Rec? {
         val method = req.optString("method")
         if (method != "initialize" && method != "tools/call") return null
         val params = req.optJSONObject("params") ?: JSONObject()
@@ -56,9 +57,10 @@ class McpSessionRecorder(
                     val args = params.optJSONObject("arguments") ?: JSONObject()
                     // 1. JUDGE FIRST: the guard never depends on the recorder working
                     val v = judge(name, args, caller, runCatching { transcript.recent(caller, sid) }.getOrDefault(emptyList()))
+                    val kept = record.optJSONObject("params")?.optJSONObject("arguments") ?: JSONObject()
                     if (unlogged(name)) Rec({}, {}, v)
                     else Rec({
-                        runCatching { transcript.recordToolUse(caller, sid, id, name, args, claudeToolUseId) }
+                        runCatching { transcript.recordToolUse(caller, sid, id, name, kept, claudeToolUseId) }
                         if (v.verdict != "allow") runCatching { transcript.recordVerdict(caller, sid, id, v.verdict, v.text, v.skill, v.source, v.coreVersion) }
                     }, { r -> r?.optJSONObject("result")?.let { res0 ->
                         // a one-time code never enters a transcript
