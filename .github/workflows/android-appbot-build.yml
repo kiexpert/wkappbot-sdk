@@ -6,6 +6,8 @@ name: android-appbot-build
 on:
   workflow_dispatch:
   pull_request:
+    # labeled: adding mcp-full starts a run with the full MCP suite
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "android-appbot/**"
       # The Worker has its own deploy and test workflows; nothing in the APK reads it, so it must not publish a new APK.
@@ -1243,7 +1245,8 @@ jobs:
 
   emulator-mcp:
     if: needs.tested-tree.outputs.tested != 'true'
-    name: Emulator MCP check (API 34)
+    # the name says what ran: android-appbot-tested-tree.py counts only the full suite
+    name: Emulator MCP ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'mcp-full') && 'fast smoke' || 'full suite' }} (API 34)
     needs: [build-apk, jvm-host-gate, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -1302,6 +1305,10 @@ jobs:
           exit 1
       - name: Run emulator and check MCP
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # pull_request: fast smoke (~2 min, the script's own default for pull_request); push to main / workflow_dispatch: full suite.
+          # A PR carrying the label mcp-full runs the whole suite.
+          MCP_CHECK_MODE: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'mcp-full') && 'fast' || 'full' }}
         with:
           api-level: 34
           target: google_apis
