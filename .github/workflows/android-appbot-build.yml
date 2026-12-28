@@ -1218,6 +1218,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Keep the long-gate proof's pinned jar between runs
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/wk-quickjs
+          key: quickjs-jvm-69dd85591cd54bc1c725d21814767e759fc9c438f972857f5224cc5d26d106ec
       - name: Phone hook proof (the shipped hook with the shell gate this build pins)
         working-directory: .
         run: |
