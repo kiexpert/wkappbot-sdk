@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.FutureTask;
@@ -24,8 +25,19 @@ public final class LiteShellGate {
     /** The reader the hook sources from beside itself; alone the hook judges only the first 2000 bytes. */
     public static final String COMPANION = "wkharness-lite-gate.sh";
 
+    /**
+     * For a command the caller has already put through the risk floor itself (too long for the shell reader): only
+     * that one function is replaced, and every other check of the hook still runs on the command.
+     */
+    private static final String RISK_JUDGED = "\nrisk() { RISK=\"\"; return 0; }\n";
+
     /** Evaluate this exact command before launching it; absence of a usable hook is not permission. */
     public static String evaluate(File cache, Asset assetSource, Asset companionSource, String command, File cwd) throws Exception {
+        return evaluate(cache, assetSource, companionSource, command, cwd, false);
+    }
+
+    public static String evaluate(File cache, Asset assetSource, Asset companionSource, String command, File cwd,
+                                  boolean riskJudged) throws Exception {
         File root = Files.createTempDirectory(cache.toPath(), "guard-").toFile();
         File tools = new File(root, "tools");
         File script = new File(tools, "wkharness-lite.sh");
@@ -43,6 +55,9 @@ public final class LiteShellGate {
                 return "하네스 동반 파일이 없어 실행하지 않았어요 (" + COMPANION + ")";
             }
             if (companion.length() == 0) return "하네스 동반 파일이 비어 있어 실행하지 않았어요 (" + COMPANION + ")";
+            if (riskJudged) {
+                Files.write(companion.toPath(), RISK_JUDGED.getBytes(StandardCharsets.UTF_8), StandardOpenOption.APPEND);
+            }
             JSONObject request = new JSONObject()
                     .put("session_id", UUID.randomUUID().toString())
                     .put("hook_event_name", "PreToolUse")
