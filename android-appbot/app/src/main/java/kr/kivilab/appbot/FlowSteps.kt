@@ -42,17 +42,52 @@ internal object FlowSteps {
 
     private val TYPING_IN_COMMAND = Regex("(?i)\\b(?:input\\s+(?:[^\\s;&|]+\\s+)*?text|(?:a11y|ime|browser|cdp)\\s+type)\\s+")
 
-    /** Where the simple command starting at [from] ends: the next `; & |` or line end outside quotes. */
-    private fun commandEnd(command: String, from: Int): Int {
+    /** The quote [at] sits inside, or a space. */
+    private fun quoteAt(command: String, at: Int): Char {
         var quote = ' '
-        for (i in from until command.length) {
+        var i = 0
+        while (i < at) {
             val c = command[i]
-            if (quote != ' ') { if (c == quote) quote = ' ' } else if (c == '"' || c == '\'') quote = c else if (c in ";&|\n") return i
+            if (c == '\\' && quote != '\'') i++
+            else if (quote != ' ') { if (c == quote) quote = ' ' } else if (c == '"' || c == '\'') quote = c
+            i++
+        }
+        return quote
+    }
+
+    /** Past the `$(...)` or backtick part that opens at [at]; [at] itself when none opens there. */
+    private fun substitutionEnd(command: String, at: Int): Int {
+        if (command[at] == '`') return command.indexOf('`', at + 1).let { if (it < 0) command.length else it + 1 }
+        if (!command.startsWith("$(", at)) return at
+        var depth = 0
+        for (i in at + 1 until command.length) {
+            if (command[i] == '(') depth++ else if (command[i] == ')' && --depth == 0) return i + 1
         }
         return command.length
     }
 
-    /** A shell command line as it may be recorded, and the words it types. */
+    /**
+     * The simple command from [from]: where it ends (the next `; & |`, line end, or the quote [outer] that the whole of it sits
+     * in) and the substitutions on the way, which are commands of their own.
+     */
+    private fun typedSegment(command: String, from: Int, outer: Char): Pair<Int, List<IntRange>> {
+        val commands = mutableListOf<IntRange>()
+        var quote = ' '
+        var i = from
+        while (i < command.length) {
+            val c = command[i]
+            val past = if (quote == '\'') i else substitutionEnd(command, i)
+            if (past > i) { commands.add(i until past); i = past; continue }
+            if (c == '\\' && quote != '\'') i++
+            else if (quote != ' ') { if (c == quote) quote = ' ' }
+            else if ((outer != ' ' && c == outer) || c in ";&|\n") break
+            else if (c == '"' || c == '\'') quote = c
+            i++
+        }
+        return minOf(i, command.length) to commands
+    }
+
+    /** A shell command line as it may be recorded, and the words it types. Other commands in it stay readable. */
     fun hideInCommand(command: String): Pair<String, List<String>> {
         val out = StringBuilder()
         val typed = mutableListOf<String>()
@@ -60,18 +95,36 @@ internal object FlowSteps {
         for (m in TYPING_IN_COMMAND.findAll(command)) {
             val from = m.range.last + 1
             if (from < done) continue
-            val end = commandEnd(command, from)
+            val (end, commands) = typedSegment(command, from, quoteAt(command, m.range.first))
             if (end == from) continue
-            val words = McpArgs.argvOf(command.substring(from, end)).map { it.trim('"', '\'') }
-                .filter { it !in PhoneSteps.FLAGS && !it.startsWith("phone:") }
+            out.append(command, done, from)
+            val plain = StringBuilder()
+            fun hide(a: Int, b: Int) {
+                val part = command.substring(a, b)
+                if (part.isBlank()) { out.append(part); return }
+                plain.append(part).append(' ')
+                out.append(part.takeWhile { it.isWhitespace() }).append("***").append(part.takeLastWhile { it.isWhitespace() })
+            }
+            var at = from
+            for (range in commands) {
+                hide(at, range.first)
+                // a typing command inside the substitution is hidden the same way
+                val open = if (command[range.first] == '`') 1 else 2
+                val close = if (range.last > range.first + open - 1 && command[range.last] in ")`") range.last else range.last + 1
+                val (inner, words) = hideInCommand(command.substring(range.first + open, close))
+                out.append(command, range.first, range.first + open).append(inner).append(command, close, range.last + 1)
+                typed += words
+                at = range.last + 1
+            }
+            hide(at, end)
+            val words = McpArgs.argvOf(plain.toString()).map { it.trim('"', '\'') }
+                .filter { it.isNotEmpty() && it !in PhoneSteps.FLAGS && !it.startsWith("phone:") }
             val verb = m.value.trim().lowercase()
             typed += when {
                 verb.startsWith("a11y") -> words.take(1)
                 verb.startsWith("browser") || verb.startsWith("cdp") -> words.drop(1) // the first is the selector
                 else -> words
             }
-            out.append(command, done, from).append("***")
-            if (command[end - 1] == ' ') out.append(' ')
             done = end
         }
         out.append(command, done, command.length)
