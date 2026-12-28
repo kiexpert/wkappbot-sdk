@@ -16,6 +16,26 @@ refused zip -TT id a; refused zip -T --unzip-command=id a
 refused yq --security-enable-system-operator '.a' f
 refused openssl engine dynamic; refused openssl dgst -engine x f; refused openssl list -provider-path /x; refused openssl req -config c
 runs rg needle .; runs fd -e xml; runs fzf -f x; runs zip -q a b; runs yq '.a' f; runs openssl dgst -sha256 f
+# ssh, scp, ssh-keygen, kubectl: allow-lists
+for n in ssh scp kubectl; do printf '#!/bin/sh\necho RAN\n' > "$T/libwkt_$n.so"; chmod +x "$T/libwkt_$n.so"; ln -s guard.sh "$T/$n"; done
+printf '#!/bin/sh\necho RAN\n' > "$T/libwkt_ssh_keygen.so"; chmod +x "$T/libwkt_ssh_keygen.so"; ln -s guard.sh "$T/ssh-keygen"
+HOME="$T/home"; export HOME
+for w in -oProxyCommand=id -o'proxycommand id' -oLocalCommand=id -oKnownHostsCommand=id -oPKCS11Provider=x -oInclude=x \
+         -oPermitLocalCommand=yes -oRemoteCommand=id -F/x -Jh -I/x -Sx -M -E/x -W -K; do refused ssh "$w" host; done
+refused ssh -o ProxyCommand=id host; refused ssh -o 'ProxyCommand id' host; refused ssh -Tvo ProxyCommand=id host
+refused ssh host -oProxyCommand=id; refused ssh -p 22 host -F /x
+runs ssh -V; runs ssh -T -o BatchMode=yes git@example.com; runs ssh -p22 -i key host; runs ssh -o ConnectTimeout=5 host 'ls -F'
+runs ssh host cmd -oProxyCommand=id; runs ssh -x -oPermitLocalCommand=no -oClearAllForwardings=yes -oRemoteCommand=none -oForwardAgent=no -l u -p 22 -s host sftp
+refused scp -S /x a h:b; refused scp -D /x a h:b; refused scp -J h a h:b; refused scp -F x a h:b; refused scp -o ProxyCommand=id a h:b
+refused scp a h:b -oProxyCommand=id; refused scp -rS/x a h:b
+runs scp -r -P 22 -i key d h:d; runs scp -O a h:b
+refused ssh-keygen -D /x; refused ssh-keygen -w /x; refused ssh-keygen -K; refused ssh-keygen -yD /x
+runs ssh-keygen -q -t ed25519 -N '' -f k; runs ssh-keygen -y -f k; runs ssh-keygen -l -f k
+refused kubectl edit cm x; refused kubectl diff -f x; refused kubectl plugin list; refused kubectl foo; refused kubectl -n a foo
+refused kubectl config set-credentials u --exec-command=sh; refused kubectl kustomize . --enable-alpha-plugins; refused kubectl kustomize . --enable-helm
+refused kubectl --match-server-version get pods
+runs kubectl version --client; runs kubectl -n ns get pods; runs kubectl --kubeconfig f --context=c get pods
+runs kubectl exec p -- ls --exec-command; runs kubectl create configmap c --from-file=a=b --dry-run=client -o yaml; runs kubectl
 rm "$T/libwkt_rg.so"
 row "a missing program with no argument is a failure, not a pass" '! sh "$T/rg" >/dev/null 2>&1'
 row "the script run under its own name off the phone does nothing and exits 0" 'sh "$here/wkguard-tool.sh" >/dev/null'

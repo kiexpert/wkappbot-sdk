@@ -5,6 +5,7 @@
 self=$(readlink -f "$0")
 name=${0##*/}
 program="${self%/*}/libwkt_$name.so"
+[ "$name" = ssh-keygen ] && program="${self%/*}/libwkt_ssh_keygen.so"
 # The repository's script self-test runs this file bare, under its own name. Under a tool's name a missing program fails.
 case "$name" in
     *.sh) [ $# -gt 0 ] || { echo "PASS: nothing to run here"; exit 0; } ;;
@@ -25,6 +26,110 @@ cluster() {
     done
     return 1
 }
+
+# ssh, scp, ssh-keygen and kubectl take only the options named here: each has others that run a program or load a
+# library, from the command line or from a config file it names.
+unknown() { echo "$name: refused: $1 is not an option the phone allows (it could start a program the command gate does not see)" >&2; exit 126; }
+
+# one -o value, "Key=Value" or "Key Value"
+ssh_option() {
+    case "$1" in *"
+"*) unknown "-o with a line break" ;; esac
+    key=${1%%[= ]*}
+    value=${1#"$key"}
+    value=${value#[= ]}
+    case "$(printf '%s' "$key" | tr 'A-Z' 'a-z')" in
+        batchmode|connecttimeout|connectionattempts|port|user|identitiesonly|identityfile|stricthostkeychecking|\
+        userknownhostsfile|serveraliveinterval|serveralivecountmax|compression|loglevel|preferredauthentications|\
+        pubkeyauthentication|passwordauthentication|hostkeyalgorithms|pubkeyacceptedalgorithms|kexalgorithms|ciphers|\
+        macs|addressfamily|exitonforwardfailure|requesttty|clearallforwardings) ;;
+        # scp passes these, only ever with these values
+        permitlocalcommand|forwardagent|forwardx11) [ "$value" = no ] || unknown "-o $1" ;;
+        remotecommand) [ "$value" = none ] || unknown "-o $1" ;;
+        *) unknown "-o $key" ;;
+    esac
+}
+
+# getopt the way the program reads it: $1 letters without a value, $2 letters with one, the rest are the words.
+# STOP_AT: the number of non-option words after which the rest is the remote command (0: none of it is).
+options() {
+    flags=$1; valued=$2; stop_at=$3; shift 3
+    seen=0; take=
+    for word in "$@"; do
+        if [ -n "$take" ]; then
+            [ "$take" = o ] && ssh_option "$word"
+            take=; continue
+        fi
+        case "$word" in
+            --) return 0 ;;
+            --*) unknown "$word" ;;
+            -?*)
+                letters=${word#-}
+                while [ -n "$letters" ]; do
+                    letter=${letters%"${letters#?}"}
+                    letters=${letters#?}
+                    case "$valued" in
+                        *"$letter"*)
+                            if [ -z "$letters" ]; then take=$letter
+                            elif [ "$letter" = o ]; then ssh_option "$letters"
+                            fi
+                            letters= ;;
+                        *) case "$flags" in *"$letter"*) ;; *) unknown "-$letter" ;; esac ;;
+                    esac
+                done ;;
+            *) seen=$((seen + 1)); [ "$seen" = "$stop_at" ] && return 0 ;;
+        esac
+    done
+    return 0
+}
+
+kube() {
+    for word in "$@"; do
+        case "$word" in
+            --) break ;;
+            --exec-command*|--exec-arg*|--exec-env*|--auth-provider*|--enable-alpha-plugins*|--enable-exec*|--enable-helm*|--helm-command*)
+                unknown "$word" ;;
+        esac
+    done
+    # the verb: kubectl runs kubectl-NAME from PATH for a word it does not know, and edit and diff run another program
+    skip=
+    for word in "$@"; do
+        if [ -n "$skip" ]; then skip=; continue; fi
+        case "$word" in
+            -n|--namespace|--context|--cluster|--user|-s|--server|--token|--kubeconfig|--request-timeout|-v) skip=1 ;;
+            --*=*|-n?*|--insecure-skip-tls-verify|--help|-h) ;;
+            -*) unknown "$word before the command" ;;
+            get|describe|logs|apply|create|delete|patch|replace|scale|rollout|label|annotate|exec|cp|port-forward|top|explain|\
+            api-resources|api-versions|version|cluster-info|config|auth|wait|expose|run|set|cordon|uncordon|drain|taint|\
+            autoscale|certificate|kustomize|events|proxy|attach|help|options) return 0 ;;
+            *) unknown "the command $word" ;;
+        esac
+    done
+    return 0
+}
+
+case "$name" in
+    ssh)
+        options 46CNTVnqvxasty plLRDbcmio 2 "$@"
+        unset SSH_ASKPASS SSH_ASKPASS_REQUIRE SSH_SK_PROVIDER
+        mkdir -p "$HOME/.ssh"
+        # no config file is read; OpenSSH takes its home from the password database, so the key places are named here
+        exec "$program" -F none -o "UserKnownHostsFile=$HOME/.ssh/known_hosts" -o "IdentityFile=$HOME/.ssh/id_ed25519" \
+            -o StrictHostKeyChecking=accept-new "$@" ;;
+    scp)
+        options 46BCpqrvTO Pilco 0 "$@"
+        unset SSH_ASKPASS SSH_ASKPASS_REQUIRE SSH_SK_PROVIDER
+        # scp connects through the ssh beside this file, so the same guard holds for it
+        exec "$program" -S "${0%/*}/ssh" "$@" ;;
+    ssh-keygen)
+        options qylpHBv tbfNCmEPRFan 0 "$@"
+        unset SSH_ASKPASS SSH_ASKPASS_REQUIRE SSH_SK_PROVIDER
+        exec "$program" "$@" ;;
+    kubectl)
+        kube "$@"
+        unset KUBECTL_EXTERNAL_DIFF KUBE_EDITOR EDITOR KUBECTL_PLUGINS_PATH_ENV
+        exec "$program" "$@" ;;
+esac
 
 for word in "$@"; do
     case "$name:$word" in

@@ -38,6 +38,14 @@ REFUSALS = [
     ("fd", "fd -l 건초"), ("fzf", "fzf --bind 'start:execute(id)' -f 바늘 < 건초.txt"), ("fzf", "fzf --listen -f 바늘 < 건초.txt"),
     ("zip", "zip -T -TT id z$$.zip 건초.txt"), ("yq", "yq --security-enable-system-operator -n 1"), ("openssl", "openssl engine dynamic"),
 ]
+ROWS += [("ssh", "ssh -V 2>&1 && rm -f 열쇠$$ 열쇠$$.pub && ssh-keygen -q -t ed25519 -N '' -f 열쇠$$ && cat 열쇠$$.pub", "ssh-ed25519", True),
+         ("ssh", "ssh -o BatchMode=yes -T git@github.com 2>&1", "Permission denied (publickey)", False),
+         ("ssh-keygen", "ssh-keygen -q -t ed25519 -N '' -f 키$$ && ssh-keygen -l -f 키$$.pub", "ED25519", True),
+         ("scp", "scp -o BatchMode=yes 건초.txt git@github.com:x 2>&1", "Permission denied (publickey)", False),
+         ("kubectl", "kubectl version --client && kubectl create configmap c --from-file=note=건초.txt --dry-run=client -o yaml",
+          "바늘", True)]
+REFUSALS += [("ssh", "ssh -o ProxyCommand=id -T git@github.com"), ("scp", "scp -S id 건초.txt git@github.com:x"),
+             ("ssh-keygen", "ssh-keygen -D /system/lib64/libc.so"), ("kubectl", "kubectl edit configmap c")]
 # sqlite3 is built without the commands that start a program or load a library: (command, text it must not print)
 ABSENT = [("sqlite3 :memory: '.shell id'", "uid="), ("sqlite3 :memory: '.system id'", "uid="),
           ("sqlite3 :memory: '.load ./x'", "cannot open"), ("""sqlite3 :memory: '.output "|id"' 'select 1'""", "uid="),
