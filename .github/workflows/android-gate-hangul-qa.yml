@@ -1,0 +1,64 @@
+name: android-gate-hangul-qa
+# Runs the gate file of an npm release in the system shell of a booted Android emulator, one run per API level.
+# Reads only: no secret, no app install. A pull request that moves the pinned gate tests that version; by hand, any version.
+on:
+  pull_request:
+    paths:
+      - android-local-runner/prepare-harness.py
+      - .github/workflows/android-gate-hangul-qa.yml
+      - .github/workflows/scripts/gate-hangul-qa.sh
+  workflow_dispatch:
+    inputs:
+      version:
+        description: wkappbot-code npm version to test (latest or an exact version)
+        required: false
+        default: latest
+        type: string
+permissions:
+  contents: read
+jobs:
+  gate-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [31, 33, 34, 35, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Extract the gate file from the npm package
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          if [ -z "${VERSION:-}" ]; then
+            VERSION="$(sed -n 's#.*/wkappbot-code-\([0-9][0-9.]*\)\.tgz.*#\1#p' android-local-runner/prepare-harness.py | head -n 1)"
+            test -n "$VERSION"
+          fi
+          work="$RUNNER_TEMP/pkg"
+          rm -rf "$work"
+          mkdir -p "$work"
+          cd "$work"
+          npm pack "wkappbot-code@${VERSION:-latest}" >/dev/null
+          tar xzf ./wkappbot-code-*.tgz
+          node -p "'package version ' + require('./package/package.json').version"
+          tar xzf package/harness/wk-harness-min.tar.gz ./tools/wkharness-lite.sh
+          test -s "$work/tools/wkharness-lite.sh"
+          echo "GATE_FILE=$work/tools/wkharness-lite.sh" >> "$GITHUB_ENV"
+      - name: Gate QA on Android API ${{ matrix.api }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash .github/workflows/scripts/gate-hangul-qa.sh "$GATE_FILE"
