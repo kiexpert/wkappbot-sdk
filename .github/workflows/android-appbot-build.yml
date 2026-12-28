@@ -1111,9 +1111,10 @@ jobs:
           set -eu
           python3 -I android-local-runner/prepare-harness.py "$RUNNER_TEMP/phone-gate"
           sudo apt-get update -qq
-          sudo apt-get install -y -qq mksh
+          sudo apt-get install -y -qq mksh toybox
           for s in /bin/sh "$(command -v mksh)"; do # mksh is the shell on Android
             HOOK_SH="$s" node android-appbot/scripts/family-hook-gate-proof.mjs android-appbot/app/src/main/assets/wk-family-hook.sh "$RUNNER_TEMP/phone-gate/wkharness-lite.sh"
+            HOOK_TOYBOX="$(command -v toybox)" HOOK_SH="$s" node android-appbot/scripts/family-hook-gate-proof.mjs android-appbot/app/src/main/assets/wk-family-hook.sh "$RUNNER_TEMP/phone-gate/wkharness-lite.sh"
           done
       - name: Build the JVM host (compiles the app's McpActionGate, McpSessionIds and McpGateStage sources)
         run: gradle :jvmhost:installDist --no-daemon

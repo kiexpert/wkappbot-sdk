@@ -100,6 +100,14 @@ const FLAT = [
   agy('danger after braces inside a command', run('echo "}}" ; rm -rf /'), 'deny'),
   agy('a name inside the arguments does not name the tool', { tool_name: 'run_command', tool_input: { name: 'read_file', CommandLine: 'rm -rf /' } }, 'deny'),
   agy('a toolCall inside the arguments does not name the tool', { tool_name: 'run_command', tool_input: { toolCall: { name: 'read_file', args: {} }, CommandLine: 'rm -rf /' } }, 'deny'),
+  agy('an argument that is only called tool_name', { tool_name: 'run_command', tool_input: { CommandLine: 'ls', tool_name: 'read_file' } }, 'allow'),
+  agy('danger after 2100 characters', run('echo ' + 'e'.repeat(2100) + ' ; rm -rf /'), 'deny'),
+  agy('danger in a command of 1000 characters', run('echo ' + 'e'.repeat(1000) + ' ; rm -rf /'), 'deny'),
+  agy('a command of 1500 characters', run('echo ' + 'e'.repeat(1500)), 'allow'),
+  agy('a Korean command', run('echo ' + '\uAC00'.repeat(300)), 'allow'),
+  agy('a 12 KB source file', { tool_name: 'write_to_file', tool_input: { CodeContent: 'val a = "b\\n" // {x}\n'.repeat(570), TargetFile: 'notes.txt' } }, 'allow'),
+  agy('a 12 KB file into .git', { tool_name: 'write_to_file', tool_input: { CodeContent: 'x'.repeat(12000), TargetFile: 'repo/.git/config' } }, 'deny'),
+  agy('two target files', { tool_name: 'write_to_file', tool_input: { TargetFile: 'repo/.git/config', file_path: 'a.txt', CodeContent: 'x' } }, 'deny'),
   // codex: the first four cases again
   { family: 'codex', name: 'search_web', payload: { tool_name: 'search_web', tool_input: { query: 'weather today' } }, expect: 'allow' },
   { family: 'codex', name: 'read_url_content', payload: { tool_name: 'read_url_content', tool_input: { url: 'https://example.com/' } }, expect: 'allow' },
@@ -116,6 +124,14 @@ CASES.push(
   agy('a toolCall that is text', { toolCall: 'run_command' }, 'deny'),
   agy('arguments before the name', { toolCall: { args: { CommandLine: 'rm -rf /', name: 'read_file' }, name: 'run_command' } }, 'deny'),
   agy('a cut payload', '{"toolCall":{"name":"read_file","args":{"AbsolutePath":"a}', 'deny'),
+  agy('a command beside the arguments', { toolCall: { name: 'run_command', args: { CommandLine: 'ls' }, CommandLine: 'rm -rf /' } }, 'deny'),
+  agy('a second command behind an escaped key', '{"toolCall":{"name":"run_command","args":{"CommandLine":"ls","Comm\\u0061ndLine":"rm -rf /"}}}', 'deny'),
+  agy('a second command in other letters', '{"toolCall":{"name":"run_command","args":{"CommandLine":"ls","commandline":"rm -rf /"}}}', 'deny'),
+  agy('an escaped redirect into a source file', '{"toolCall":{"name":"run_command","args":{"CommandLine":"echo a \\u003e src/a.sh"}}}', 'deny'),
+  agy('an escaped harmless redirect', '{"toolCall":{"name":"run_command","args":{"CommandLine":"ls 2\\u003e\\u00261"}}}', 'allow'),
+  agy('a tool name with an escaped quote', '{"toolCall":{"name":"read_file\\"","args":{}}}', 'deny'),
+  // codex names its own session file beside the call
+  { family: 'codex', name: 'Bash ls with a transcript path', payload: { session_id: 's', transcript_path: '@FILES@/home/.codex/sessions/r.jsonl', cwd: '@WORK@', hook_event_name: 'PreToolUse', ...bash('ls') }, expect: 'allow' },
 );
 
 // Symlink every system tool into the PATH folder except the banned ones.
@@ -129,6 +145,17 @@ function linkTools(dir) {
       } catch {
         // a name that cannot be linked is simply absent
       }
+    }
+  }
+  // HOOK_TOYBOX: take the tools of Android's own set in place of the ones here
+  const box = process.env.HOOK_TOYBOX;
+  if (box) {
+    const names = spawnSync(box, [], { encoding: 'utf8' }).stdout.split(/\s+/).filter(Boolean);
+    for (const need of ['sed', 'cat', 'wc', 'cksum']) if (!names.includes(need)) throw new Error('toybox has no ' + need);
+    for (const f of names) {
+      if (BANNED.test(f) || f === 'sh') continue;
+      fs.rmSync(path.join(dir, f), { force: true });
+      fs.symlinkSync(box, path.join(dir, f));
     }
   }
   const leaked = fs.readdirSync(dir).filter((f) => BANNED.test(f));
@@ -171,6 +198,7 @@ function runCase(c) {
     }
     const text = typeof c.payload === 'string' ? c.payload : JSON.stringify(c.payload);
     const input = c.payload === null ? '' : text.replaceAll('@WORK@', work).replaceAll('@FILES@', files);
+    const started = Date.now();
     const r = spawnSync(SHELL, [hook, c.family, 'pre', gate, work], {
       input,
       env: { PATH: tools, HOME: home },
@@ -180,7 +208,9 @@ function runCase(c) {
     if (r.error) return { error: 'spawn failed: ' + r.error.message };
     const stdout = r.stdout || '';
     const { decision, reason } = decide(c.family, stdout);
-    const extraErr = c.extra ? c.extra(app) : null;
+    const ms = Date.now() - started;
+    // the family stops waiting after 20 to 30 s, and a phone is slower than this machine
+    const extraErr = ms > 3000 ? `took ${ms} ms, want under 3000` : c.extra ? c.extra(app) : null;
     return { rc: r.status, decision, reason, stdout, extraErr };
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
