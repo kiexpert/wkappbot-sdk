@@ -39,7 +39,7 @@ class StreamRecognitionDiagnosticsTest {
     check(d.snapshot()!!.fallbackEligibleChecks==1L&&d.snapshot()!!.fallbackIneligibleChecks==1L)
     current=null;check(d.snapshot()==null);d.fallbackCheck(true);check(d.snapshot()==null)
     println("PASS route replacement/revocation rejects stale metrics, unavailable/fallback checks")
-    // Exact existing recognizer selected-empty path: no fallback even after current cadence deadline.
+    // Exact existing recognizer selected-empty path: the preview fills in at the cadence deadline (#1421).
     current=Any();val emptyStats=DictationLiveStats().also{it.start()}
     val emptyD=StreamRecognitionDiagnostics({current})
     val empty=object:StreamingAsr{
@@ -55,12 +55,14 @@ class StreamRecognitionDiagnosticsTest {
         livePreview=LiveWordPreviewCadence({_,_->fallback++;"fixture"},{true.also(emptyD::fallbackCheck)}),
         liveStream=CountedLiveWordStream(StreamingLiveWords(emptyD){empty},emptyStats))
     repeat(200){recognizer.acceptPcm16(ShortArray(320),320)}
-    val e=emptyD.snapshot()!!;check(e.feedCalls==200L&&e.feedSamples==64000L&&e.feedTokenBearingCalls==0L&&e.fallbackEligibleChecks==0L)
-    check(fallback==0&&emptyStats.snapshot().streamsBegun==1L&&emptyStats.snapshot().wordUpdates==0L)
+    val e=emptyD.snapshot()!!;check(e.feedCalls==200L&&e.feedSamples==64000L&&e.feedTokenBearingCalls==0L)
+    // Until the stream shows its first word the preview keeps the row filled: one gate check, at frame 140 of 200.
+    check(e.fallbackEligibleChecks==1L&&e.fallbackIneligibleChecks==0L)
+    check(fallback==1&&emptyStats.snapshot().streamsBegun==1L&&emptyStats.snapshot().wordUpdates==0L)
     repeat(32){recognizer.acceptPcm16(ShortArray(320),320)}
     check(emptyD.snapshot()!!.finishCalls==1L&&emptyD.snapshot()!!.finishTokenBearingCalls==0L)
     check(emptyStats.snapshot().wordUpdates==0L&&!emptyStats.snapshot().streamOpen)
-    println("PASS exact current VAD stream selected/empty 200 frames=64000 samples, zero fallback gate/decoder, finish attempted and empty")
+    println("PASS exact current VAD stream selected/empty 200 frames=64000 samples, one fallback gate/decode, finish attempted and empty")
     val errors=CountedLiveWordStream(StreamingLiveWords(emptyD){object:StreamingAsr {
         override fun feed(pcm:ShortArray,offset:Int,count:Int):List<StreamingAsr.Token>{error("synthetic failure")}
         override fun reset(){}
