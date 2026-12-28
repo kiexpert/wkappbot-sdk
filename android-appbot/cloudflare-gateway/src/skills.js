@@ -16,16 +16,29 @@ export function parseSkillJson(text) {
   return JSON.parse(String(text).replace(/^﻿/, "").replaceAll("﻿", ""));
 }
 
+async function registryEntries() {
+  try {
+    const res = await fetch(`https://raw.githubusercontent.com/${SKILL_REPO}/main/docs/skills.json`,
+      { headers: { "User-Agent": "wkappbot-mcp-gateway" } });
+    if (!res.ok) return null;
+    const entries = (await res.json()).flatMap(x => {
+      const m = SKILL_PATH_RE.exec(x?.sourcePath || "");
+      return m ? [{ app: m[1], id: m[2], path: m[0] }] : [];
+    });
+    return entries.length ? entries : null;
+  } catch { return null; }
+}
+
 export async function skillTree(env, now = Date.now()) {
   if (treeCache.entries && now - treeCache.at < TREE_TTL_MS) return treeCache.entries;
   const headers = { "User-Agent": "wkappbot-mcp-gateway", Accept: "application/vnd.github+json" };
   if (env?.GITHUB_TOKEN) headers.Authorization = "Bearer " + env.GITHUB_TOKEN;
   const res = await fetch(`https://api.github.com/repos/${SKILL_REPO}/git/trees/main?recursive=1`, { headers });
   if (!res.ok) {
-    if (treeCache.entries) return treeCache.entries; // serve stale on upstream failure
-    // GitHub API rate limit (shared egress IP) or outage: use the index bundled at deploy time.
-    // Raw file reads are not API-limited, so search/read keep working.
-    const entries = bundledIndex.map(([app, id]) => ({ app, id, path: `skills/${app}/${id}.skill.json` }));
+    // GitHub API rate limit (shared egress IP) or outage. Raw file reads are not API-limited: the public registry on main
+    // lists what was added since the deploy; then the last good tree; then the index bundled at deploy time.
+    const entries = await registryEntries() || treeCache.entries ||
+      bundledIndex.map(([app, id]) => ({ app, id, path: `skills/${app}/${id}.skill.json` }));
     treeCache = { at: now - TREE_TTL_MS + 60_000, entries }; // retry the live API after 1 minute
     return entries;
   }
