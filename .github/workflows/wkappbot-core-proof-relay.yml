@@ -44,7 +44,7 @@ jobs:
             case "$INPUT_REF" in (*[!0-9A-Za-z._/-]*|"") echo "bad core_ref"; exit 1;; esac
             sha=$(gh api "repos/$core/commits/$INPUT_REF" --jq .sha 2>/dev/null || true)
           elif [ "$EVENT" = "push" ]; then
-            sha=0d3d8e46ced2b61179a6f096b953911a64c40200
+            sha=1d6fce9e03826e2b448f44564188f75ad5cd84a7
           else
             # poll: open PRs whose head lives in the core repo itself (never a fork), first one with no sdk-relay status
             for s in $(gh api "repos/$core/pulls?state=open&per_page=100" --jq '.[] | select(.head.repo.full_name == "'"$core"'") | .head.sha' 2>/dev/null || true); do
@@ -734,6 +734,31 @@ jobs:
           done
           echo "wksh other suites: $ran run, $bad failed, $skipped skipped"
           [ $((ran+skipped)) -gt 0 ] && [ "$bad" = 0 ]
+      - name: process substitution at the full count (proof branch only; numbers and common error names only)
+        if: ${{ !cancelled() && steps.eh.outputs.more == 'true' && steps.publish.conclusion == 'success' }}
+        shell: bash
+        timeout-minutes: 20
+        working-directory: head
+        run: |
+          . "$RUNNER_TEMP/wksh-env.sh"
+          tools="$RUNNER_TEMP/psub-tools"; mkdir -p "$tools"
+          cp csharp/src/WKAppBot.CLI.Linux/publish/wkappbot "$tools/wksh"
+          log="$RUNNER_TEMP/wksh-psub.log"; rc=0
+          PSUB_FULL=1 WKSH="$tools/wksh" timeout -k 10 1000 "${wrap[@]}" bash csharp/tests/wksh-shared/run.sh 3>&1 > "$log" 2>&1 < /dev/null || rc=$?
+          # Public log: a PSUB line may end in raw text of the program, so only numbers and the words of this list leave.
+          words='PSUB|row|iterations|iteration|seconds|sec|exit|rc|descriptors|fds|fd|children|kids|first|last|max|of|limit|killed|timeout|ok|FAIL|PASS'
+          LC_ALL=C grep -a '^PSUB ' "$log" | tr -d '\r' | while IFS= read -r line; do
+            out=""; set -f
+            for t in $line; do
+              if [[ $t =~ ^(($words)[=:]?)?[0-9./-]*s?[,\;:]?$ ]]; then out="$out $t"; fi
+            done
+            set +f; echo " $out"
+          done || true
+          for e in 'Too many open files' 'Resource temporarily unavailable' 'Bad file descriptor' 'No such file or directory' 'Broken pipe' 'No such device' 'Operation not permitted' 'Cannot allocate memory' 'Interrupted system call'; do
+            n=$(LC_ALL=C grep -aic "$e" "$log" || true); [ "$n" = 0 ] || echo "  $e: $n lines"
+          done
+          echo "FAIL rows $(LC_ALL=C grep -ac '^FAIL ' "$log" || true), PSUB lines $(LC_ALL=C grep -ac '^PSUB ' "$log" || true), exit code $rc"
+          [ "$rc" = 0 ] && LC_ALL=C grep -aq '^PSUB ' "$log"
 
   report:
     needs: [pick, windows, emulator, macos]
