@@ -42,9 +42,9 @@
     "version": "5.8.5"
    },
    "ncurses": {
-    "sha256": "f44bbfdc3d42ec0217bffa978309390e59cea5a48a9a83226d4a496c42ad0b99",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830_aarch64.deb",
-    "version": "6.6.20260307+really6.5.20250830"
+    "sha256": "117239b4b6c9b759c558ef59951084213645a247d6cb3069288e3d76d8a61d57",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830-1_aarch64.deb",
+    "version": "6.6.20260307+really6.5.20250830-1"
    },
    "oniguruma": {
     "sha256": "93675574c560cd2f75b32f0bd2fdaa693419dd6ac0e6c71c26ce5fd928cae1c5",
@@ -282,9 +282,9 @@
     "version": "5.8.5"
    },
    "ncurses": {
-    "sha256": "3f30f53c6a41c8450d146d4d42611a44be6ba0a8de1e8bb4dc903109a5fc3ff1",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830_x86_64.deb",
-    "version": "6.6.20260307+really6.5.20250830"
+    "sha256": "2e7c0d535c343f235eac5a6df627fba7907525018def0af76354716f6f25d0ba",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830-1_x86_64.deb",
+    "version": "6.6.20260307+really6.5.20250830-1"
    },
    "oniguruma": {
     "sha256": "af74e1e83551d0a24f24f37f5462e3ec3db12a15588788cb1f54b7628ed8239c",
