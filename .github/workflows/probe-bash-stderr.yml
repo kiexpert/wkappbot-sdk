@@ -1,0 +1,43 @@
+# Throwaway probe, never merged: what stock bash prints when a builtin's own message meets a closed stderr.
+name: probe-bash-stderr
+on:
+  push:
+    branches: [claude/probe-bash-stderr-1228a]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - shell: bash
+        run: |
+          cat > rows <<'ROWS'
+          : 2>&- >/nonexistent/x; echo $?
+          eval "if" 2>&-; echo $?
+          cd /nonexistent-zz 2>&-; echo $?
+          echo a 2>&- >&2; echo $?
+          cd /nonexistent-zz 2>&-; echo later >&2
+          nosuchcmd-zz 2>&-; echo $?
+          ROWS
+          if [ "$RUNNER_OS" = macOS ]; then
+            [ -x "$(brew --prefix)/bin/bash" ] || brew install bash >/dev/null
+            shells="$(brew --prefix)/bin/bash /bin/bash"
+          else
+            shells="$(command -v bash)"
+          fi
+          for sh in $shells; do
+            echo "=== $sh: $("$sh" --version | head -1)"
+            n=0
+            while IFS= read -r row; do
+              n=$((n + 1))
+              rc=0; "$sh" -c "$row" </dev/null >out 2>err || rc=$?
+              echo "row $n: rc=$rc"
+              echo "  stdout: $(od -An -c out | tr -s ' ' | tr '\n' ' ')"
+              echo "  stderr: $(od -An -c err | tr -s ' ' | tr '\n' ' ')"
+              sed 's/^/  out| /' out; sed 's/^/  err| /' err
+            done < rows
+          done
