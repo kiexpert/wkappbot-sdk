@@ -24,6 +24,7 @@ import kotlinx.coroutines.withContext
 /** Downloads pinned data files only; no microphone, transcript, device ID or credentials. */
 internal object DictationModelDownload {
     private val lock = Mutex()
+    private val streamingLock = Mutex()
 
     suspend fun prepare(context: Context): Boolean = withContext(Dispatchers.IO) {
         val check = { coroutineContext.ensureActive() }
@@ -39,47 +40,55 @@ internal object DictationModelDownload {
         }
     }
 
-    /** The live-line files (words, speakers) not on this phone yet. */
-    fun liveMissing(context: Context): List<Pair<OfflineWhisperSession.Model, URI>> {
-        val root = context.noBackupFilesDir.resolve("offline-models")
-        return DictationCanaryModels.live.filterNot { (model, _) -> root.resolve(model.sha256 + ".model").let { it.isFile && it.length() == model.size } }
+    /** Read exact pinned bytes off-main, per group. No downloads or native load. */
+    suspend fun liveFiles(context: Context): LiveModelFiles = withContext(Dispatchers.IO) {
+        val root = context.noBackupFilesDir.toPath().resolve("offline-models")
+        val wordState = DictationStreamEngine.verifiedFiles(context)
+        val speakerState = SpeakerEmbeddingEngine.verifiedFiles(context)
+        val permitted = { coroutineContext.ensureActive(); true }
+        LiveModelFiles(wordState, speakerState,
+            missingLiveFiles(root, DictationCanaryModels.stream, wordState, permitted) +
+                missingLiveFiles(root, listOf(DictationCanaryModels.speaker), speakerState, permitted))
     }
 
-    /** Bytes received so far while the live word model downloads, else null (read by dictation_status). */
+    /** Bytes received so far for the word model, else null (read by dictation_status). */
     @Volatile var streamingBytes: Long? = null
         private set
 
-    /** The live word and speaker models, only on the owner's tap. [progress] is 0..100 of what was missing; loads the engines once
-     * verified. The words come first, so they work even when the speaker file fails. */
+    /** Existing owner tap only; unchanged words-first order and separate engine load. */
     suspend fun prepareStreaming(context: Context, progress: (Int) -> Unit): Boolean = withContext(Dispatchers.IO) {
-        val check = { coroutineContext.ensureActive() }
-        val root = context.noBackupFilesDir.toPath().resolve("offline-models")
-        val missing = liveMissing(context)
-        val total = missing.sumOf { it.first.size }.coerceAtLeast(1)
-        val words = DictationCanaryModels.stream
-        // streamingBytes is of the word model alone, whose files may partly be here already.
-        val here = words.filterNot { it in missing }.sumOf { it.first.size }
-        var done = 0L
-        val ready = try {
-            Files.createDirectories(root)
-            missing.all { (model, source) ->
-                val word = words.any { it.first == model }
-                fun report(bytes: Long) {
-                    streamingBytes = if (word) here + bytes else null
-                    progress((bytes * 100 / total).toInt())
+        streamingLock.withLock {
+            val check = { coroutineContext.ensureActive() }
+            val root = context.noBackupFilesDir.toPath().resolve("offline-models")
+            val missing = liveFiles(context).missing
+            val total = missing.sumOf { it.first.size }.coerceAtLeast(1)
+            val words = DictationCanaryModels.stream
+            val here = words.filterNot { it in missing }.sumOf { it.first.size }
+            var done = 0L
+            val transferred = try {
+                Files.createDirectories(root)
+                missing.all { (model, source) ->
+                    val word = words.any { it.first == model }
+                    fun report(bytes: Long) {
+                        streamingBytes = if (word) here + bytes else null
+                        progress((bytes * 100 / total).toInt())
+                    }
+                    report(done)
+                    val ok = lock.withLock { ensure(root, model, source, check) { bytes -> report(done + bytes) } }
+                    if (ok) { done += model.size; report(done) }
+                    ok
                 }
-                report(done)
-                val ok = lock.withLock { ensure(root, model, source, check) { bytes -> report(done + bytes) } }
-                if (ok) { done += model.size; report(done) }
-                ok
-            }
-        } catch (_: IOException) { false }
-        catch (_: SecurityException) { false }
-        finally { streamingBytes = null }
-        // Each loads only when its own files are complete.
-        DictationStreamEngine.load(context.applicationContext)
-        SpeakerEmbeddingEngine.load(context.applicationContext)
-        ready
+            } catch (_: IOException) { false }
+            catch (_: SecurityException) { false }
+            finally { streamingBytes = null }
+            val verified = liveFiles(context)
+            // Words work independently even if the optional speaker download fails.
+            if (verified.words == StreamModelIntegrity.FilesState.VERIFIED)
+                DictationStreamEngine.load(context.applicationContext)
+            if (verified.speaker == StreamModelIntegrity.FilesState.VERIFIED)
+                SpeakerEmbeddingEngine.load(context.applicationContext)
+            transferred && !verified.needsCheck
+        }
     }
 
     internal fun allowed(url: URI): Boolean {
@@ -93,7 +102,7 @@ internal object DictationModelDownload {
         received: (Long) -> Unit = {}): Boolean {
         val target = root.resolve(model.sha256 + ".model")
         if (Files.isRegularFile(target, NOFOLLOW_LINKS) && Files.size(target) == model.size &&
-            Files.newInputStream(target).use { verify(it, model, null, check) }) return true
+            Files.newInputStream(target, NOFOLLOW_LINKS).use { verify(it, model, null, check) }) return true
         val partial = Files.createTempFile(root, ".model-", ".part")
         try {
             var url = start

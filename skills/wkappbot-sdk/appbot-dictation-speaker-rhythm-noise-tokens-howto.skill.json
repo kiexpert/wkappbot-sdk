@@ -1,0 +1,97 @@
+{
+  "id": "appbot-dictation-speaker-rhythm-noise-tokens-howto",
+  "app": "wkappbot-sdk",
+  "title": "AppBot dictation speaker/rhythm/noise token HOWTO: fields, thresholds, run and validation commands",
+  "title_ko": "화자지문·음절리듬·노이즈 토큰 구현·명세(필드/임계값/실행·검증 명령)",
+  "desc": "T2 howto for appbot-dictation-speaker-rhythm-noise-tokens. Exact source map (file:line), the field contract the existing sort/merge consumes (DictationFeedRowKey, DictationLiveProgress.estimatedSyllableFrames, speaker utteranceOrdinal -> Int?, per-20 ms noise token + WhisperSoundCode.Hint), algorithm specs and thresholds (CAM++/cosine JOIN .45, WordBeat MIN_PERIOD 5, envelope nuclei, spectral flatness/ZCR/HNR noise rules), run commands for experiments/audio-tokens-v2 (eSpeak WASM + atempo + synthetic noise), and validation: py_compile, no-arg self-tests without numpy, public-safety-scan, validate_skills, validate_skill_chain. Search keywords: speaker fingerprint, 음절리듬, syllable rhythm, 노이즈간섭 토큰, noise token, interference token, 실시간 소팅, 실시간 병합, real-time sort, merge, watermark, out-of-order, ROVER, confusion network, bounded min-heap, backpressure, 한/영 분리 레인, Rank15 연동, 화자지문, 음절 리듬, 발화속도, 노이즈 토큰, 스펙트럼 평탄도, spectral flatness, ZCR, HNR, wind, clip, impulse, hum, CAM++",
+  "steps": [
+    "SOURCE MAP (main b688a06): speaker = speaker.cpp:52 Create/:88 Embed (sherpa-onnx CAM++ 192-d, kmax 60 s), SpeakerEmbeddingEngine.kt:8-30, DictationCanaryModels.kt:29-31 (28,281,165 B, sha256 53cab20b...574b), LiveSpeakerRows.kt:13-61 LiveSpeakerTurns (JOIN .45, PREVIEW .40, max 6), :60-116 LiveUtteranceSpeakers (FIRST 75 / SECOND 150 frames), :122-140 LiveSpeakerRows.named, SavedSentenceSpeakers.kt:7-34 (link/label/settle, bound 512), PrivateDictationTimeline.kt:276 label lookup. Rhythm = WordBeatBoundaryDetector.kt:11-95 (estimatedSyllableFrames, MIN_PERIOD 5, MAX_PERIOD 23, DEFAULT_PERIOD 10, MIN_DIP 2, MIN_WORD_GAP 4, MAX_WORD_GAP 12, MAX_GAP 16, MIN_ACTIVITY 8), BoundedOfflineUtterance.kt:52,141,150,168, DictationLiveRows.kt:260-261 rhythmLabel, :286-291 DictationLiveProgress. Noise = WhisperSoundCode.kt:12 Hint enum, :28 hint() (512-pt FFT, flatness, peak share), WhisperReviewStore.kt:30,97-98,129,160-210, LiveWindowAsr.kt:86,180-181 (STANDS_OUT 2.0, HEARD 15 of 20 frames), window.cpp:54-56 (r->lang only for <|nospeech|>, r->event never read, <|...|> tokens dropped), bridge.cpp:91-95 (language ko fixed). Sort/merge = DictationFeedOrder.kt:10-61, DictationLiveRows.kt:150-166, LiveWordStream.kt:78-113, AsyncDictationPump.kt:9-111, DictationFinalQueue.kt:54-150,165, DeferredRecognitionQueue.kt:153-195, DictationStatusTimeline.kt:6-60.",
+    "FIELD CONTRACT (no new fields required): rows use DictationFeedRowKey(id, at, session, sequence) sorted by at desc, session asc, sequence desc, id asc (DictationFeedOrder.kt:56-57); ko and en are separate sessions ('ko', 'en') and never merged; rank15/rhythm/speaker results must NOT be appended to the rows list passed to DictationFeedOrder.rows. Rhythm writes DictationLiveProgress(stage, tenths, shorthand, candidateBreaks, estimatedSyllableFrames: Int 5..23). Speaker writes utteranceOrdinal: Long -> Int? via LiveSpeakerTurns.assign and SavedSentenceSpeakers.link(key){number} / label(key); local-DB join key is (session, sentence_seq) <-> utteranceOrdinal, anonymous 1..6, memory only (no audio or embedding persisted). Noise writes a per-20 ms frame token from {speech, silence, noise_white, noise_pink, wind, clip, impulse, hum} plus at most a 1 Hz DictationStatusEvents.Event(id, at, text, error, kind) and the existing WhisperSoundCode.Hint; <crosstalk> is vocabulary-only (UNMEASURED).",
+    "SPEAKER SPEC: lightweight vectors in audio_tokens_v2.py speaker_features(): mfcc_meanstd (26 mel 50-7600 Hz, DCT c1..c12, mean+std, 24-d, L2), mfcc_cmvn (per-band z-score of log-mel over voiced frames before DCT), mfcc_tilt (+long-term spectral slope, centroid, log-F0 median/IQR, 28-d), mfcc_tilt_session (subtract session mean then L2: PLDA-lite). App model is campplus_192 via sherpa_onnx.SpeakerEmbeddingExtractor (same C API as speaker.cpp; verify sha256 53cab20b...574b). Metrics: pairwise AUC/EER and TAR/FAR at the app thresholds .45/.40; online numbering with the app's own LiveSpeakerTurns(.45, 6); eSpeak voices ko, ko+m2, ko+m4, ko+f1, ko+f3, ko+f5 (voices are NOT people), +modifier applies only one (ko+m2+whisper == ko+f3+whisper).",
+    "RHYTHM SPEC: baseline = exact Python port of WordBeatBoundaryDetector (integer 20 ms energy, valley/pulse, estimatedSyllableFrames, boundary cue). Improved = 25 ms window / 10 ms hop RMS envelope in dB; active = within 25 dB of clip peak; syllable nuclei = peaks above median+0.3 dB with >=1.5 dB dip on both sides and >=50 ms separation (de Jong & Wempe 2009 style); autocorrelation lags 4..25 (80..500 ms, 20 ms frames) and 1..12 Hz modulation-spectrum peak are diagnostics; valid only if peakiness >= 4 dB, mean low-band ratio < 0.65 and median spectral flatness < 0.20 (blocks white/pink/wind/hum); estimatedSyllableFrames = round(50 / rate_sps) clamped to 5..23; rateBucket boundaries = geometric means sqrt(1*1.5), sqrt(1.5*2), sqrt(2*3) times the 1x median rate (5.39 syl/s measured); tempo-change = 2.0 s window, 0.25 s hop, median(next 4 windows)/median(prev 4 windows) >= 1.35, collapse within 1.0 s.",
+    "NOISE TOKEN SPEC: per non-overlapping 20 ms frame (320 samples) features rms_db, zcr, spectral flatness 100-7000 Hz, low (<200 Hz), high (>6 kHz), peakshare, centroid, crest_db, hnr (max normalized autocorrelation, lags 32..300), burst (max 40-sample window energy / total), lowcrest (40-300 Hz line crest); floor_db = causal 100-frame (2 s) running minimum, snr_db = rms_db - floor_db (Martin 2001 minimum statistics, simplified). Rule order: rms < -60 dBFS -> silence; >=2 consecutive samples >=32000 -> clip; burst >= 0.9876 and crest >= 13.0 -> impulse; low >= 0.9818 -> hum; low >= 0.6244 and zcr < 0.0235 -> wind; sf >= 0.44 and high >= 0.16 -> noise_white; sf >= 0.2497 -> noise_pink; else speech. Thresholds come from calibrate_token_rules() on the calibration panel only (sentences A/B, cal voices, pure noise; 2,687 frames); test is sentences C/D, held-out voices. Gate = '>=15 of last 20 frames are speech' (same shape as LiveWindowAsr HEARD 15).",
+    "RUN COMMANDS (from experiments/audio-tokens-v2/): NODE=<node> ESPEAK_HELPER=../rank15-expansion/espeak_wasm.mjs python3 audio_tokens_v2.py --run --out results-synthetic.json [--campplus-model <campplus.onnx> --sherpa-path <dir with sherpa_onnx wheel>]; python3 rt_stress.py --run --out results-rt-stress.json; pure self-tests python3 audio_tokens_v2.py and python3 rt_stress.py (must print 'self-test PASS' without numpy — CI script_selftest runs them with no arguments). The eSpeak helper needs node_modules (npm espeak-ng@1.0.2) next to it; ffmpeg does PCM16k/atempo.",
+    "VALIDATION COMMANDS: python3 -m py_compile audio_tokens_v2.py rt_stress.py; python3 audio_tokens_v2.py && python3 rt_stress.py (no-arg PASS); bash scripts/public-safety-scan.sh experiments/audio-tokens-v2 (expect PUBLIC-SAFETY HITS 0); bash scripts/public-safety-scan.sh skills/wkappbot-sdk (HITS 0); python3 .github/scripts/validate_skills.py; python3 .github/scripts/validate_skill_chain.py; grep -rn Users experiments/audio-tokens-v2 (expect no hits).",
+    "DO NOT: build a new sorting engine or a replacement bounded min-heap prototype (owner rule 2026-12-28); change product Kotlin/C++ from the experiment PR; add noise tokens or rhythm rows to the DictationFeedOrder.rows list; merge ko/en into one auto pass or one session; add an LLM on the real-time path; hard-route Rank15 by rate bucket; claim human/phone/whisper accuracy from synthetic TTS or host CPython ports; touch rank15-public-syllables-v2.bin."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-dictation-speaker-rhythm-noise-tokens-howto",
+      "expect": "source map, field contract, thresholds and run/validation commands",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-dictation-speaker-rhythm-noise-tokens",
+      "expect": "the core rules and the do-not-reinvent-the-sort rule",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-dictation-speaker-rhythm-noise-tokens-ref",
+      "expect": "the dated 2026-12-28 evidence record",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill search speaker fingerprint syllable rhythm noise token howto",
+      "expect": "appbot-dictation-speaker-rhythm-noise-tokens-howto in the top hits",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "appbot",
+    "dictation",
+    "howto",
+    "3tier",
+    "speaker-fingerprint",
+    "화자지문",
+    "syllable-rhythm",
+    "음절리듬",
+    "noise-token",
+    "노이즈간섭",
+    "spectral-flatness",
+    "zcr",
+    "hnr",
+    "wordbeat",
+    "campplus",
+    "estimatedsyllableframes",
+    "dictationfeedorder",
+    "liveworddeltareducer",
+    "real-time-sort",
+    "watermark",
+    "validation",
+    "public-safety-scan",
+    "validate_skills",
+    "appbot-dictation-speaker-rhythm-noise-tokens"
+  ],
+  "source_refs": [
+    "experiments/audio-tokens-v2/README.md",
+    "experiments/audio-tokens-v2/PAPERS.md",
+    "experiments/audio-tokens-v2/REPORT.md",
+    "experiments/audio-tokens-v2/audio_tokens_v2.py",
+    "experiments/audio-tokens-v2/rt_stress.py",
+    "experiments/audio-tokens-v2/results-synthetic.json",
+    "experiments/audio-tokens-v2/results-rt-stress.json",
+    "android-appbot/app/src/main/cpp/dictation-stream/speaker.cpp",
+    "android-appbot/app/src/main/java/**/ui/SpeakerEmbeddingEngine.kt",
+    "android-appbot/app/src/main/java/**/ui/LiveSpeakerRows.kt",
+    "android-appbot/app/src/main/java/**/ui/SavedSentenceSpeakers.kt",
+    "android-appbot/app/src/main/java/**/ui/WordBeatBoundaryDetector.kt",
+    "android-appbot/app/src/main/java/**/ui/BoundedOfflineUtterance.kt",
+    "android-appbot/app/src/main/java/**/ui/DictationLiveRows.kt",
+    "android-appbot/app/src/main/java/**/ui/WhisperSoundCode.kt",
+    "android-appbot/app/src/main/java/**/ui/LiveWindowAsr.kt",
+    "android-appbot/app/src/main/java/**/ui/DictationFeedOrder.kt",
+    "android-appbot/app/src/main/java/**/ui/LiveWordStream.kt",
+    "android-appbot/app/src/main/java/**/ui/AsyncDictationPump.kt",
+    "android-appbot/app/src/main/java/**/ui/DictationFinalQueue.kt",
+    "android-appbot/app/src/main/java/**/ui/DeferredRecognitionQueue.kt",
+    "android-appbot/app/src/main/java/**/ui/DictationStatusTimeline.kt",
+    "android-appbot/app/src/main/cpp/dictation-stream/window.cpp",
+    "android-appbot/app/src/main/cpp/dictation/bridge.cpp"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-28",
+  "updated": "2026-12-28",
+  "version": "1.0"
+}

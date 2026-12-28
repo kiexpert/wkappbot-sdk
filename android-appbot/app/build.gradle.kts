@@ -310,3 +310,14 @@ if (providers.gradleProperty("wkDictationLocalGitProof").orNull == "true") {
     else "kr.kivilab.appbot.DictationLocalGitInstrumentation"
     android.sourceSets.getByName("androidTest").java.srcDir(rootProject.projectDir.resolve("../android-git-proof/dictation-android-proof"))
 }
+
+// Disposable model-path capability proof; no production fixture or model downloads.
+if (providers.gradleProperty("wkStreamModelIdentityProof").orNull == "true") {
+    check(System.getenv("WK_ANDROID_CORE_GUARD_PROOF") != "1" &&
+        providers.gradleProperty("wkGitHubLoginGuardProof").orNull != "true" &&
+        providers.gradleProperty("wkDictationLocalGitProof").orNull != "true" && !ownerGitRelease) {
+        "Select only the disposable streaming model identity instrumentation"
+    }
+    android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.StreamModelIdentityInstrumentation"
+    android.sourceSets.getByName("androidTest").java.srcDir(rootProject.projectDir.resolve("../android-git-proof/stream-model-platform-proof"))
+}

@@ -1,0 +1,69 @@
+{
+  "id": "appbot-mcp-pairing-and-session-gates-howto",
+  "app": "wkappbot-sdk",
+  "title": "AppBot MCP pairing and session gates howto: curl road from owner code to an unlocked session",
+  "title_ko": null,
+  "desc": "T2 howto for appbot-mcp-pairing-and-session-gates. Paste-ready curl steps: health, dynamic client registration, PKCE S256 with the 24-hex owner code, 302 Location code extraction, token exchange, one persistent mcp-session-id, skills-lock and intent-lock reads, GitHub write fallback, and the ai inbox check.",
+  "steps": [
+    "HEALTH FIRST: BASE=https://wkappbot-mcp.kiexpert.workers.dev; REDIRECT=https://chatgpt.com/connector_platform_oauth_redirect; curl -sS $BASE/health -> {\"gateway\":true,\"configured\":true,\"transport\":\"websocket\",\"deviceOnline\":true}. deviceOnline:false means the phone app is closed or offline: /mcp answers 503, while POST $BASE/skills/mcp still answers skill search/read/list with no auth.",
+    "STEP 1 REGISTER (dynamic client registration): curl -sS -X POST $BASE/register -H 'Content-Type: application/json' -d '{\"redirect_uris\":[\"https://chatgpt.com/connector_platform_oauth_redirect\"],\"token_endpoint_auth_method\":\"none\",\"grant_types\":[\"authorization_code\",\"refresh_token\"]}' -> HTTP 201 with client_id (appbot_ + 32 hex). Allowed redirect URIs are the chatgpt.com connector redirect and the claude.ai / claude.com MCP auth callbacks; at most 20 clients per phone.",
+    "STEP 2 PKCE S256: VERIFIER=$(openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\\n'); CHALLENGE=$(printf '%s' \"$VERIFIER\" | openssl dgst -sha256 -binary | openssl base64 -A | tr '+/' '-_' | tr -d '='). The server requires a 43-char base64url code_challenge with code_challenge_method=S256 and a 43-128 char code_verifier; keep both in variables or a 0600 file, never in a log.",
+    "STEP 3 AUTHORIZE WITH THE ONE-TIME OWNER CODE: the 24-hex owner_code comes from a file (valid 5 minutes and 5 attempts; the phone generates a new one on request). Send ONE POST and do not call GET /authorize first, because the GET raises a consent card on the phone: curl -sS -o /dev/null -D hdr.txt -X POST $BASE/authorize --data-urlencode response_type=code --data-urlencode client_id=$CLIENT_ID --data-urlencode redirect_uri=$REDIRECT --data-urlencode code_challenge=$CHALLENGE --data-urlencode code_challenge_method=S256 --data-urlencode resource=$BASE/mcp --data-urlencode 'scope=appbot:control offline_access' --data-urlencode state=connect --data-urlencode owner_code=$OWNER_CODE. Expect HTTP 302 with Location = $REDIRECT?code=...; do not follow the redirect. 403 owner_approval_required = wrong, expired or exhausted code (make a new one); 400 invalid_client / invalid_request / invalid_target = check client_id, PKCE fields and resource ($BASE/mcp).",
+    "STEP 3b EXTRACT THE CODE from the saved header file (never from a body split on a blank line): CODE=$(grep -i '^location:' hdr.txt | tr -d '\\r' | sed -E 's/.*[?&]code=([^&]+).*/\\1/'). The authorization code lives 2 minutes and is single-use, so run STEP 4 at once.",
+    "STEP 4 TOKEN EXCHANGE: curl -sS -X POST $BASE/token --data-urlencode grant_type=authorization_code --data-urlencode client_id=$CLIENT_ID --data-urlencode code=$CODE --data-urlencode redirect_uri=$REDIRECT --data-urlencode code_verifier=$VERIFIER --data-urlencode resource=$BASE/mcp -o token.json && chmod 600 token.json. The response holds access_token, refresh_token, token_type Bearer, expires_in 31536000 (365 days) and scope appbot:control. Read access_token without printing it, e.g. TOKEN=$(python3 -c 'import json;print(json.load(open(\"token.json\"))[\"access_token\"])'). Refresh later with grant_type=refresh_token, client_id, refresh_token, resource; a refresh token does not expire until the owner revokes the connection.",
+    "STEP 5 INITIALIZE AND KEEP ONE SESSION ID: init.json = {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{},\"clientInfo\":{\"name\":\"my-client\",\"version\":\"1.0\"}}}; curl -sS -D hdr2.txt -o init_out.txt -X POST $BASE/mcp -H \"Authorization: Bearer $TOKEN\" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' --data-binary @init.json; SESSION=$(grep -i '^mcp-session-id:' hdr2.txt | tr -d '\\r' | awk '{print $2}'). Then POST {\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"} and every later request with -H \"mcp-session-id: $SESSION\". One initialize per logical session, never per call.",
+    "STEP 6 PASS skills-lock: in that same session call wkappbot_cli {\"args\":[\"skill\",\"read\",\"on-load\"],\"budget\":200000}. The reply text starts with [on-load read confirmed] trace=... (the trace is diagnostic only; the receipt counts only for the same session id). A read cut by the output budget does not count, so keep budget high. The required list is [\"on-load\"] from $BASE/skills/required; a new session id must read it again.",
+    "STEP 7 PASS intent-lock: call wkappbot_cli {\"args\":[\"skill\",\"search\",\"<three or more words of the owner request>\"]}, then skill read one top returned skill id. While a lock is active the only open calls are skill read/show/search/list; everything else returns isError true with text REFUSED[skills-lock] or REFUSED[intent-lock]. After 30 minutes without a 3-word skill search the intent lock re-arms.",
+    "CALL A TOOL: {\"jsonrpc\":\"2.0\",\"id\":N,\"method\":\"tools/call\",\"params\":{\"name\":\"wkappbot_cli\",\"arguments\":{\"args\":[\"version\"]}}}. Streamable HTTP answers may be SSE (join the data: lines into one JSON document) or plain JSON. Always send with curl -sS -D hdr.txt -o out.txt: Python urllib's default User-Agent gets HTTP 403 Cloudflare Error 1010 from this host.",
+    "GITHUB WRITE FALLBACK: github_get_repo, github_search_issues, github_list_recent_issues and github_fetch_issue work over AppBot MCP; when github_create_issue (or another write) returns {\"error\":\"github_no_matching_current_enrollment\"} the phone-side enrollment does not cover that repository. Do the write with an authenticated gh CLI (gh issue create -R owner/repo --title ... --body-file ...; gh pr create -R owner/repo --title ... --body-file ...), then verify the result with AppBot MCP github_fetch_issue / github_fetch_pr.",
+    "AI MAILBOX: ai_list -> recipients[] with recipientId, name, canReceive. ai_send {recipientId, text, requestId} -> messageId, state queued. ai_recv {timeoutMs <= 15000} subscribes the caller and keeps its receive lease (canReceive true); ai_ack confirms delivery. A recipient with canReceive:false has no active lease: its message waits and rides on that seat's next MCP tool result (inbox field) or its next ai_recv call.",
+    "BEFORE A PUBLIC WRITE: grep the artifacts for secrets and personal data - access_token=, refresh_token, Bearer , 24-hex strings, email addresses, phone numbers - and inspect every hit. Never echo $TOKEN, token.json, the owner_code or the verifier.",
+    "Parent: skill read appbot-mcp-pairing-and-session-gates. Dated evidence: skill read appbot-mcp-pairing-and-session-gates-ref. Related: skill read appbot-mcp-gateway."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-mcp-pairing-and-session-gates-howto",
+      "expect": "OAuth PKCE exchange and gate commands",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-mcp-pairing-and-session-gates",
+      "expect": "decision rules for pairing code and session gates",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-mcp-gateway",
+      "expect": "gateway endpoints and troubleshooting table",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "appbot",
+    "mcp",
+    "howto",
+    "3tier",
+    "pairing-code",
+    "oauth",
+    "pkce",
+    "curl",
+    "session",
+    "gate"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/ChatGptOAuth.kt",
+    "android-appbot/app/src/main/java/**/appbot/McpActionGate.kt",
+    "android-appbot/cloudflare-gateway/src/required-skills.js",
+    "android-appbot/cloudflare-gateway/src/gateway-shared.js",
+    "android-appbot/scripts/phone-pair.py",
+    "android-appbot/MCP-WHITEPAPER.md",
+    "android-appbot/cloudflare-gateway/CHATGPT-CONNECT.md",
+    "android-appbot/app/src/main/java/**/appbot/GitHubReadRouter.kt",
+    "docs/guide/android-ai-notifications.md"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-28",
+  "updated": "2026-12-28",
+  "version": "1.0"
+}

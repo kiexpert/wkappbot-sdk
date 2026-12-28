@@ -39,7 +39,13 @@ object BrowserController {
     private var web: WebView? = null
     private var hasRequestedNavigation = false // main thread only
     private val loads = mutableMapOf<WebView, PageLoad>() // the open each page is still working on. Main thread only.
-    private class NavTrack { var seq = 0; var active = false; var error: String? = null }
+    /** Android tells onPageStarted only once the server has answered; [asked] is when the page asked to move on. */
+    private class NavTrack {
+        var seq = 0; var active = false; var error: String? = null; var asked = 0L
+        /** An asked-for page that never comes (a download, an empty answer) stops counting after [ASKED_MS]. */
+        fun pending() = asked != 0L && System.nanoTime() - asked < TimeUnit.MILLISECONDS.toNanos(ASKED_MS)
+    }
+    private const val ASKED_MS = 8_000L
     private val navTracks = mutableMapOf<WebView, NavTrack>() // main-frame navigations. Main thread only.
     private fun nav(v: WebView): NavTrack = navTracks.getOrPut(v) { NavTrack() }
     private val ownership = BrowserOwnership()
@@ -127,6 +133,7 @@ object BrowserController {
     private fun client() = object : WebViewClient() { // Also keeps web navigation inside a detached tab.
         override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail) = pageGone(v)
         override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) {
+            nav(v).asked = 0L
             loads[v]?.started = true
             nav(v).let { it.seq += 1; it.active = true; it.error = null }
         }
@@ -135,9 +142,13 @@ object BrowserController {
             CookieManager.getInstance().flush()
             loads[v]?.let { if (it.started || it.jump) it.done.countDown() }
         }
+        override fun shouldOverrideUrlLoading(v: WebView, req: android.webkit.WebResourceRequest): Boolean {
+            if (req.isForMainFrame) nav(v).let { it.asked = System.nanoTime(); it.error = null }
+            return false
+        }
         override fun onReceivedError(v: WebView, req: android.webkit.WebResourceRequest, e: android.webkit.WebResourceError) {
             if (req.isForMainFrame) {
-                nav(v).let { it.active = false; it.error = "${e.errorCode} ${e.description}" }
+                nav(v).let { it.active = false; it.asked = 0L; it.error = "${e.errorCode} ${e.description}" }
                 loads[v]?.let { it.error = "${e.errorCode} ${e.description}"; it.done.countDown() }
             }
         }
@@ -149,7 +160,7 @@ object BrowserController {
     /** Main thread only. An open still waiting on this page is told that it will not get its answer. */
     private fun begin(v: WebView, url: String): PageLoad {
         loads.remove(v)?.drop("another call opened a different page in this tab")
-        nav(v).active = false // onPageStarted of this load turns it on again
+        nav(v).let { it.active = false; it.asked = 0L } // onPageStarted of this load turns it on again
         val load = PageLoad(PageLoad.isJump(v.url, url))
         loads[v] = load
         v.loadUrl(url)
@@ -242,10 +253,11 @@ object BrowserController {
         return res.get() ?: throw IllegalStateException("브라우저 조작이 중단됐어요.")
     }
 
-    private data class PageState(val seq: Int, val active: Boolean, val url: String, val title: String, val error: String?)
+    private data class PageState(val seq: Int, val active: Boolean, val pending: Boolean, val url: String, val title: String,
+        val error: String?)
 
     private fun pageState(v: WebView): PageState =
-        PageState(nav(v).seq, nav(v).active, v.url.orEmpty(), v.title.orEmpty(), nav(v).error)
+        PageState(nav(v).seq, nav(v).active, nav(v).pending(), v.url.orEmpty(), v.title.orEmpty(), nav(v).error)
 
     /** How many main-frame navigations the slot's page has started so far. */
     internal fun navSeq(ctx: Context, slot: Int = 1): Int = onMain { pageState(target(ctx, slot, false).first).seq }
@@ -261,16 +273,17 @@ object BrowserController {
         val graceEnd = start + TimeUnit.MILLISECONDS.toNanos(graceMs)
         val hardEnd = start + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
         var state = onMain { pageState(target(ctx, slot, false).first) }
-        while (state.seq == seqBefore && !state.active && System.nanoTime() < graceEnd) {
+        while (state.seq == seqBefore && !state.active && !state.pending && System.nanoTime() < graceEnd) {
             Thread.sleep(25)
             state = onMain { pageState(target(ctx, slot, false).first) }
         }
-        val navigated = state.seq != seqBefore || state.active
-        while (state.active && System.nanoTime() < hardEnd) {
+        val asked = state.pending
+        while ((state.active || state.pending) && System.nanoTime() < hardEnd) {
             Thread.sleep(25)
             state = onMain { pageState(target(ctx, slot, false).first) }
         }
-        return JSONObject().put("navigated", navigated).put("finished", !state.active)
+        val navigated = state.seq != seqBefore || state.active || state.pending || (asked && state.error != null)
+        return JSONObject().put("navigated", navigated).put("finished", !state.active && !state.pending)
             .put("url", state.url).put("title", state.title)
             .also { if (state.error != null && navigated) it.put("error", state.error) }
     }

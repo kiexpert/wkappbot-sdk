@@ -1,0 +1,66 @@
+{
+  "id": "appbot-dictation-engines-and-language-pass",
+  "app": "wkappbot-sdk",
+  "title": "AppBot dictation engines and fixed language passes: Whisper final vs SenseVoice window, owner separate-pass rule, no LLM on the real-time path",
+  "title_ko": null,
+  "desc": "Two on-device dictation recognizers and the owner's 2026-12-26 design rule: Korean and English keep separate threads and separate fixed-language passes (never merged into one auto pass) and the real-time path has no LLM. Whisper final lives in dictation/bridge.cpp (whisper.cpp v1.9.6, greedy, n_threads=2, best_of=1); SenseVoice window in dictation-stream/window.cpp (sherpa-onnx offline, language ko fixed, r->lang only for nospeech, r->event unused). Also records the 2026-12-28 R&D analysis: unused SenseVoice r->lang/r->event fields, the RMS-only live gate, and improvement candidates that stay inside the owner's rule.",
+  "steps": [
+    "TRIGGER: you are about to change dictation recognition wiring, language selection or the real-time path. ACTION: apply the owner's 2026-12-26 rule: Korean and English keep separate threads and separate fixed-language passes, a single auto pass must not replace them, and no LLM runs on the real-time path. Any language hint is an opt-in, measured change that keeps the default ko pass intact.",
+    "TRIGGER: you are reading or editing the final sentence recognizer. ACTION: it is android-appbot/app/src/main/cpp/dictation/bridge.cpp on pinned whisper.cpp v1.9.6: WHISPER_SAMPLING_GREEDY with p.n_threads=2, p.language=\"ko\", translate=false, no_context=true, no_timestamps=true, greedy.best_of=1 (PR #1430), a bounded audio_ctx and a DecodeBudget abort callback. Keep n_threads=2: beside the live engine a 1 s decode took 32 s with 4 threads and 1.7 s with 2.",
+    "TRIGGER: you are reading or editing the live window recognizer. ACTION: it is android-appbot/app/src/main/cpp/dictation-stream/window.cpp: SenseVoice through the sherpa-onnx offline C API, language=\"ko\" fixed in the config, use_itn=1, greedy_search, 16 kHz, at most 480000 samples per clip, output lines of startSeconds<TAB>token with <|...|> tags skipped. LiveWindowAsr.kt re-decodes the utterance so far on its own worker executor. r->lang is read only to reject <|nospeech|>; r->event is never read.",
+    "TRIGGER: you want to forward SenseVoice r->lang or r->event as a Whisper language hint or a noise gate. ACTION: that is a proposal, not shipped behavior. Measure first (host replay on the existing journal data), keep the default ko path unchanged behind an opt-in flag, and never turn on automatic language switching: every early-LID entry in RESEARCH_JOURNAL.md ends with No automatic switch.",
+    "TRIGGER: you quote the cost of forced ko on English or mixed speech. ACTION: cite only the journal's measured numbers with their evidence label: HiKE mixed 8 real utterances, 237 normalized MER units, forced-ko greedy/beam 312/198 errors (131.65/83.54%) vs auto 94/96 (39.66/40.51%), the entire gain on one EN-dominant utterance (ordinal 545: 221/19 -> 3/19), Korean-dominant 4 identical; host-native English forced-ko caption disagreement 16/28, 28/28, 28/28 at 1.0/1.5/2.0x with host RTF 5.22/3.24/3.22 and worst single JNI 37.711 s. These are host measurements, not phone acceptance.",
+    "TRIGGER: you need to know whether a dictation change is live on the owner's phone. ACTION: call dictation_status (read-only, never opens the microphone) and read engine_available, phase, model_status, whisper_review_mode, native_variant and counters (2026-12-28: active, active_verified, dotprod, latest_count 9, review_count 9). A merged PR, green CI or signed APK is not a device acceptance result.",
+    "TRIGGER: evaluating a language hint or a noise gate built from SenseVoice result fields. ACTION: window.cpp drops r->lang (read only for the <|nospeech|> check) and never reads r->event; the only live gate is an RMS rule in LiveWindowAsr.kt (at least 15 of the 20 ms level frames >= max(quietest, 1.0) * 2.0, 6 dB over the quietest frame). Reading the SenseVoice event tags (BGM, Laughter, Applause) to stop useless final Whisper decodes is a hypothesis to measure on host data first, never a live default: keep the separate fixed-language passes and keep any LLM off the real-time path.",
+    "TRIGGER: you need the status of the Rank15 / whisper-token DB expansion track. ACTION: the canonical bank rank15-public-syllables-v2.bin stays byte-for-byte unchanged (SHA256 ab14ad0673471860cfe3d8a05a308ab31f76e8392677b2038e47f69fd7c0a1ff, 619 labels / 4,770 observations); the track builds a separate experimental observation database covering gaps in the 11,172 Hangul syllables and the first-grade pronunciation table. Its report is internal workspace output, not part of this public repo."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-dictation-engines-and-language-pass",
+      "expect": "owner separate fixed-language pass rule and the two dictation engines",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-dictation-engines-and-language-pass-howto",
+      "expect": "source lines, parameters and read-only verification calls",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-dictation-engines-and-language-pass-ref",
+      "expect": "dated 2026-12-27/28 evidence and PR state",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "appbot",
+    "android",
+    "dictation",
+    "whisper",
+    "sensevoice",
+    "sherpa-onnx",
+    "language-pass",
+    "korean",
+    "english",
+    "real-time",
+    "받아쓰기",
+    "인식기",
+    "언어패스"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/cpp/dictation/bridge.cpp",
+    "android-appbot/app/src/main/cpp/dictation-stream/window.cpp",
+    "android-appbot/app/src/main/cpp/dictation-stream/bridge.cpp",
+    "android-appbot/app/src/main/java/**/ui/LiveWindowAsr.kt",
+    "android-appbot/app/src/main/java/**/ui/DictationStreamEngine.kt",
+    "android-appbot/app/src/main/java/**/ui/DictationWindowEngine.kt",
+    "experiments/whisper-domain/RESEARCH_PLAN.md",
+    "experiments/whisper-domain/RESEARCH_JOURNAL.md",
+    "android-appbot/DICTATION-LIVE-PROGRESS-QA.md"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-28",
+  "updated": "2026-12-28",
+  "version": "1.0"
+}
