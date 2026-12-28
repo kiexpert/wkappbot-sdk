@@ -16,7 +16,7 @@
     "TRIGGER: you quote recognition rates for shorthand/dictation. ACTION: keep axes separate and never add them — synthetic eSpeak 11th k512 equiv 91.34%/99.80% (normal 98.65 / whisper 84.03; strict 81.42 / top-5 99.80), sung/완곡 (pitch-shift+vibrato) 2.80%/8.41%, eSpeak gallery->human 0.19%, human->human 12th 1.58%/2.77% (same-gender 14.86% vs cross-gender 0.24%). Syllable-boundary / oversegmentation / echo-suppression counters are a different axis from character/syllable ID recognition. All are synthetic/public-corpus retrieval diagnostics, not Korean human whisper recognition.",
     "TRIGGER: you add phase features or a phase-consistency check (RPS/PD). ACTION: definitions (Koutsogiannaki et al. 2014; Mowlaee et al. 2014): RPS_k = φ_k − k·φ_1; PD_k = Δ_k RPS_k = RPS_{k+1} − RPS_k; short-time circular-mean deviation = PDD. They need f0 and harmonic peaks (Degottex & Erro 2014; Wakabayashi et al. 2017). Whisper has no harmonics and the 8-band rank profile has no f0 — keep this a hypothesis-level optional validator only, opt-in behind a switch, a few closed-form lines, tested paired against spectrum-magnitude features first.",
     "TRIGGER: you look for deterministic/non-neural prior art close to wkhush. ACTION: use the 5 Crossref-verified adjacent-philosophy papers in experiments/dictation-literature/oscillator-bezier-medoid-preonset.md (section '인접 철학 문헌', 6-1..6-5): Hermes 1990 (10 ms vowel-onset detection), Villing et al. 2004 (blind syllable segmentation: 12 Hz envelope, 100 Hz, onset velocity, 100 ms suppression, 93.1% on 74 syllables), Rakthanmanon et al. 2012 (UCR Suite: lower-bound cascade + DTW early abandoning, >99.9999% pruned), De Wachter et al. 2007 (template-based continuous ASR with DTW), Marković et al. 2018 (whisper DTW/HMM with Teager energy on Whi-Spe). Quote each with its difference from wkhush from the table.",
-    "TRIGGER: you publish anything from these notes. ACTION: no real name, email, account, absolute path, raw audio or text; say 주인님; cite experiments/wk-shorthand-cpp/ for the shorthand core and pipe; cite file paths only when they exist on main (e.g. android-appbot/app/src/main/java/**/appbot/McpServer.kt, experiments/dictation-literature/oscillator-bezier-medoid-preonset.md, docs/whisper-automata-plan.md, experiments/whisper-domain/RESEARCH_JOURNAL.md).",
+    "TRIGGER: you publish anything from these notes. ACTION: no real name, email, account, absolute path, raw audio or text; say 사용자; cite experiments/wk-shorthand-cpp/ for the shorthand core and pipe; cite file paths only when they exist on main (e.g. android-appbot/app/src/main/java/**/appbot/McpServer.kt, experiments/dictation-literature/oscillator-bezier-medoid-preonset.md, docs/whisper-automata-plan.md, experiments/whisper-domain/RESEARCH_JOURNAL.md).",
     "NAVIGATION: commands, tables and reproduction steps live in wkhush-cpp-pipe-and-r1738-notes-howto; dated evidence, hashes, JSON values and PR states live in wkhush-cpp-pipe-and-r1738-notes-ref. Cross: appbot-android-dictation, appbot-android-dictation-live-renderer, appbot-dictation-deep-dive-refs, on-load; PR #1488 adds appbot-evening-lessons-20261228 (wk-shorthand-cpp core + HTML)."
   ],
   "requirements": [
@@ -170,7 +170,7 @@
     "PR #1486",
     "PR #1487",
     "PR #1488",
-    "주인님"
+    "사용자"
   ],
   "source_refs": [
     "experiments/dictation-literature/oscillator-bezier-medoid-preonset.md",
