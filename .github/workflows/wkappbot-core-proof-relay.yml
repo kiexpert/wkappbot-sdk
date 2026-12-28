@@ -44,7 +44,7 @@ jobs:
             case "$INPUT_REF" in (*[!0-9A-Za-z._/-]*|"") echo "bad core_ref"; exit 1;; esac
             sha=$(gh api "repos/$core/commits/$INPUT_REF" --jq .sha 2>/dev/null || true)
           elif [ "$EVENT" = "push" ]; then
-            sha=c4cf390f607dec52f2f98a706ca9f4e8b75118eb
+            sha=12827c833fe601796a6d023942225f17ea9d486b
           else
             # poll: open PRs whose head lives in the core repo itself (never a fork), first one with no sdk-relay status
             for s in $(gh api "repos/$core/pulls?state=open&per_page=100" --jq '.[] | select(.head.repo.full_name == "'"$core"'") | .head.sha' 2>/dev/null || true); do
