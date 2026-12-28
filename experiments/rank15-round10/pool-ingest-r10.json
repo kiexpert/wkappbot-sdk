@@ -1,0 +1,16 @@
+{
+ "origin": "R10_VAD_VOCODER",
+ "round": "r10-vad-vocoder",
+ "rows_built": 5744,
+ "inserted": 0,
+ "skipped_existing": 5744,
+ "pool_total_rows": 108509,
+ "origin_rows": 5744,
+ "tag_violations": 0,
+ "breakdown": {
+  "stress": 364,
+  "syllable_vad_gated": 4680,
+  "gate_noise": 700
+ },
+ "elapsed_s": 7.1
+}

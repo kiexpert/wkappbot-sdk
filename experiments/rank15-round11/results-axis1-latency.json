@@ -1,0 +1,24 @@
+{
+ "token_seg_all_4splits_us": 285.3,
+ "token_seg_one_split_us": 203.7,
+ "dist_512cand_D6_us_per_q": 11.1,
+ "dense_3256_D6_us_per_q": 65.5,
+ "dist_512cand_D18_us_per_q": 16.7,
+ "dense_3256_D18_us_per_q": 98.6,
+ "dist_512cand_D30_us_per_q": 20.2,
+ "dense_3256_D30_us_per_q": 167.8,
+ "storage_kb": {
+  "D6": {
+   "float32_gallery_both_modes": 152.6,
+   "int8_gallery_both_modes": 38.2
+  },
+  "D18": {
+   "float32_gallery_both_modes": 457.9,
+   "int8_gallery_both_modes": 114.5
+  },
+  "D30": {
+   "float32_gallery_both_modes": 763.1,
+   "int8_gallery_both_modes": 190.8
+  }
+ }
+}

@@ -1,0 +1,10 @@
+{
+ "origin": "R9_SPEECH_SEP",
+ "round": "r9-sep-light",
+ "rows_built": 19795,
+ "inserted": 19795,
+ "skipped_existing": 0,
+ "pool_total_rows": 102765,
+ "origin_rows": 19795,
+ "elapsed_s": 43.3
+}

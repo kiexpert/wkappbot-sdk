@@ -1,0 +1,225 @@
+{
+ "dev": "sentence A clips 0(ko_1x),2(ko_3x),3(whisper_1x) x 3 noise x {0,10 dB} = 18 mixes",
+ "configs": {
+  "hpss wt5 wf9 p2": {
+   "percussive_135bpm": -3.3,
+   "tap_irregular": -2.27,
+   "wind_gust": -0.44,
+   "mean": -2.0,
+   "clean_sisdr": {
+    "0": 15.4,
+    "2": 13.8,
+    "3": 11.1
+   }
+  },
+  "hpss wt5 wf17 p2": {
+   "percussive_135bpm": -2.49,
+   "tap_irregular": -1.67,
+   "wind_gust": -0.16,
+   "mean": -1.44,
+   "clean_sisdr": {
+    "0": 14.5,
+    "2": 12.8,
+    "3": 11.1
+   }
+  },
+  "hpss wt5 wf25 p2": {
+   "percussive_135bpm": -2.03,
+   "tap_irregular": -1.33,
+   "wind_gust": -0.02,
+   "mean": -1.13,
+   "clean_sisdr": {
+    "0": 15.3,
+    "2": 13.4,
+    "3": 11.1
+   }
+  },
+  "hpss wt7 wf9 p2": {
+   "percussive_135bpm": -4.07,
+   "tap_irregular": -2.74,
+   "wind_gust": -1.28,
+   "mean": -2.7,
+   "clean_sisdr": {
+    "0": 14.1,
+    "2": 10.2,
+    "3": 9.9
+   }
+  },
+  "hpss wt7 wf17 p2": {
+   "percussive_135bpm": -3.01,
+   "tap_irregular": -1.95,
+   "wind_gust": -0.76,
+   "mean": -1.91,
+   "clean_sisdr": {
+    "0": 13.6,
+    "2": 10.4,
+    "3": 10.0
+   }
+  },
+  "hpss wt7 wf25 p2": {
+   "percussive_135bpm": -2.47,
+   "tap_irregular": -1.47,
+   "wind_gust": -0.55,
+   "mean": -1.5,
+   "clean_sisdr": {
+    "0": 14.5,
+    "2": 11.0,
+    "3": 10.1
+   }
+  },
+  "hpss wt9 wf9 p2": {
+   "percussive_135bpm": -4.93,
+   "tap_irregular": -3.47,
+   "wind_gust": -2.29,
+   "mean": -3.56,
+   "clean_sisdr": {
+    "0": 13.0,
+    "2": 7.2,
+    "3": 8.9
+   }
+  },
+  "hpss wt9 wf17 p2": {
+   "percussive_135bpm": -3.65,
+   "tap_irregular": -2.56,
+   "wind_gust": -1.56,
+   "mean": -2.59,
+   "clean_sisdr": {
+    "0": 12.7,
+    "2": 8.1,
+    "3": 9.1
+   }
+  },
+  "hpss wt9 wf25 p2": {
+   "percussive_135bpm": -3.03,
+   "tap_irregular": -1.98,
+   "wind_gust": -1.26,
+   "mean": -2.09,
+   "clean_sisdr": {
+    "0": 13.5,
+    "2": 8.7,
+    "3": 9.3
+   }
+  },
+  "hpss wt15 wf9 p2": {
+   "percussive_135bpm": -8.14,
+   "tap_irregular": -3.45,
+   "wind_gust": -5.6,
+   "mean": -5.73,
+   "clean_sisdr": {
+    "0": 8.8,
+    "2": -1.0,
+    "3": 5.2
+   }
+  },
+  "hpss wt15 wf17 p2": {
+   "percussive_135bpm": -6.57,
+   "tap_irregular": -3.46,
+   "wind_gust": -4.63,
+   "mean": -4.89,
+   "clean_sisdr": {
+    "0": 9.8,
+    "2": 0.2,
+    "3": 5.5
+   }
+  },
+  "hpss wt15 wf25 p2": {
+   "percussive_135bpm": -5.82,
+   "tap_irregular": -3.2,
+   "wind_gust": -4.2,
+   "mean": -4.41,
+   "clean_sisdr": {
+    "0": 10.7,
+    "2": 0.5,
+    "3": 5.9
+   }
+  },
+  "hpss wt7 wf13 p1": {
+   "percussive_135bpm": -2.83,
+   "tap_irregular": -1.72,
+   "wind_gust": -0.29,
+   "mean": -1.61,
+   "clean_sisdr": {
+    "0": 16.5,
+    "2": 14.7,
+    "3": 15.0
+   }
+  },
+  "hpss wt9 wf17 p1": {
+   "percussive_135bpm": -2.84,
+   "tap_irregular": -1.79,
+   "wind_gust": -0.66,
+   "mean": -1.76,
+   "clean_sisdr": {
+    "0": 15.2,
+    "2": 12.2,
+    "3": 13.8
+   }
+  },
+  "hpf125_only": {
+   "percussive_135bpm": 4.62,
+   "tap_irregular": -0.98,
+   "wind_gust": 1.76,
+   "mean": 1.8,
+   "clean_sisdr": {
+    "0": 18.2,
+    "2": 18.2,
+    "3": 8.3
+   }
+  },
+  "hpf125+scalar_gate": {
+   "percussive_135bpm": 4.78,
+   "tap_irregular": -0.86,
+   "wind_gust": 1.66,
+   "mean": 1.86,
+   "clean_sisdr": {
+    "0": 18.0,
+    "2": 18.2,
+    "3": 7.8
+   }
+  },
+  "B_fluxgate(hpf+perbin)": {
+   "percussive_135bpm": 4.87,
+   "tap_irregular": 0.54,
+   "wind_gust": 1.86,
+   "mean": 2.42,
+   "clean_sisdr": {
+    "0": 16.6,
+    "2": 16.4,
+    "3": 7.8
+   }
+  },
+  "A_hpss(wt5,wf25,p2)": {
+   "percussive_135bpm": -2.03,
+   "tap_irregular": -1.33,
+   "wind_gust": -0.02,
+   "mean": -1.13,
+   "clean_sisdr": {
+    "0": 15.3,
+    "2": 13.4,
+    "3": 11.1
+   }
+  },
+  "C_combined": {
+   "percussive_135bpm": 3.76,
+   "tap_irregular": -0.69,
+   "wind_gust": 1.44,
+   "mean": 1.5,
+   "clean_sisdr": {
+    "0": 12.6,
+    "2": 11.4,
+    "3": 5.8
+   }
+  },
+  "baseline": {
+   "percussive_135bpm": 0.0,
+   "tap_irregular": 0.0,
+   "wind_gust": 0.0,
+   "mean": 0.0,
+   "clean_sisdr": {
+    "0": 145.4,
+    "2": 140.7,
+    "3": 141.5
+   }
+  }
+ }
+}
