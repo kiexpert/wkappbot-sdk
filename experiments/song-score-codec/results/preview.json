@@ -1,0 +1,26 @@
+{
+ "source_tokens": "experiments/song-score-codec/work/song_events.bin",
+ "tokens_total": 1193,
+ "window_s": [
+  3.5,
+  23.5
+ ],
+ "window_tokens": {
+  "vocal": 99,
+  "drum": 169,
+  "bass": 23,
+  "chord": 14
+ },
+ "mp3_path": "experiments/song-score-codec/work/song-score-roundtrip-preview.mp3",
+ "mp3_bytes": 322176,
+ "mp3_kb": 322.2,
+ "under_500kb": true,
+ "ffprobe": {
+  "duration": "20.000000",
+  "size": "322176",
+  "bit_rate": "128870"
+ },
+ "rms": 0.1707,
+ "peak": 0.95,
+ "note": "audio re-synthesized ONLY from the decoded WSSC1 event tokens (no original audio read)"
+}

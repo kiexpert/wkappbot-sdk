@@ -1,0 +1,17 @@
+{
+ "db": "experiments/rank15-pool/main_pool.sqlite",
+ "rows_prepared": 428,
+ "inserted": 428,
+ "skipped_existing_or_empty": 0,
+ "db_rows_before": 113279,
+ "db_rows_after": 113707,
+ "origin_rows": {
+  "clean": 214,
+  "noisy": 214
+ },
+ "tag_compliance": {
+  "clean_without_무노이즈": 0,
+  "noisy_without_잡음포함": 0
+ },
+ "schema_note": "round=song-codec origin=SONG_CODEC_R1; clean=solo vocal syllable, noisy=same syllable from full mix (drums+bass+chords, noise:accompaniment)"
+}
