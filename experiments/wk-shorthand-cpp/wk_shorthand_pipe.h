@@ -1,0 +1,99 @@
+/* wk_shorthand_pipe.h — opt-in NDJSON pipe over the WK Shorthand C ABI events.
+ *
+ * Default OFF: a runner keeps delivering its existing WkEventCallback events
+ * exactly as before until the host calls wk_runner_enable_pipe().  The pipe
+ * maps one WkCapiEvent onto one flat NDJSON row (schema v1) that the AppBot
+ * live-row rendering contract consumes:
+ *
+ *   {"seq":0,"ts_ms":250,"source":"wk-shorthand","kind":"syllable",
+ *    "track_id":"wk:syl:0","echo_suppressed":false,"tempo_delta":0.000,
+ *    "status":"active"}
+ *
+ * Exactly eight keys, scalar values only.  No PCM, no file name, no text and
+ * no device/account identifier: a row carries event numbers and the fixed
+ * producer id only.
+ *
+ * Field -> AppBot live-row contract (android-appbot .../ui):
+ *   seq              monotonic row sequence (stale/duplicate rows are dropped)
+ *   ts_ms            event time from stream start; maps to Row.startSeconds
+ *                    (ts_ms / 1000f) and DictationLiveProgress tenths (ts_ms / 100)
+ *   source           genuine producer stream id -> DictationLiveRows.Row.streamId
+ *   kind             "syllable" | "rejected" | "echo_suppressed" | "tempo_hint"
+ *   track_id         provider-owned transient track id -> Row.trackId (nullable)
+ *   echo_suppressed  true only for kind "echo_suppressed" (echo must not open a row)
+ *   tempo_delta      signed relative tempo estimate (ratio_est - 1), + = faster;
+ *                    0.000 unless kind == "tempo_hint"
+ *   status           "active" | "ignored" | "ended" -> Row.sourceState
+ *                    (active -> ACTIVE, ended -> ENDED, ignored -> no row change)
+ *
+ * Sink: one complete line (including '\n') per call.  A NULL sink writes the
+ * same lines to stdout (NDJSON stream).
+ */
+#ifndef WK_SHORTHAND_PIPE_H
+#define WK_SHORTHAND_PIPE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "wk_shorthand_capi.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define WK_PIPE_SCHEMA_VERSION 1
+
+/* Fixed producer id carried by every row (never a speaker label). */
+#define WK_PIPE_SOURCE_ID "wk-shorthand"
+
+/* Receives one complete NDJSON line (trailing '\n' included). */
+typedef void (*WkPipeSink)(const char* line, size_t len, void* user);
+
+/* Pipe options.  wk_pipe_config_default() fills every flag with 1: all four
+ * event kinds are mapped 1:1 (the pipe itself is the opt-in, see below). */
+typedef struct WkPipeConfig {
+    int32_t emit_syllable; /* WK_EV_SYLLABLE       -> status "active" */
+    int32_t emit_rejected; /* WK_EV_REJECTED       -> status "ignored" */
+    int32_t emit_echo;     /* WK_EV_ECHO_SUPPRESSED -> status "ignored", echo_suppressed true */
+    int32_t emit_tempo;    /* WK_EV_TEMPO_HINT     -> status "active", tempo_delta != 0 */
+    int32_t emit_ended;    /* wk_pipe_finish() emits one terminal row: kind "syllable", status "ended" */
+} WkPipeConfig;
+
+typedef struct WkPipe WkPipe;
+
+void wk_pipe_config_default(WkPipeConfig* cfg);
+WkPipe* wk_pipe_create(const WkPipeConfig* cfg /* NULL = defaults */, WkPipeSink sink /* NULL = stdout */, void* user);
+void wk_pipe_destroy(WkPipe* p);
+void wk_pipe_set_sink(WkPipe* p, WkPipeSink sink, void* user);
+/* New stream/session: clears seq, timestamps, parent ring and counters. */
+void wk_pipe_reset(WkPipe* p);
+
+/* Feed one C-ABI event.  Returns 1 when a row was written, 0 when filtered out. */
+int wk_pipe_push_event(WkPipe* p, const WkCapiEvent* ev);
+/* Close the stream: emits one status "ended" row for the last accepted track
+ * (when enabled and any syllable row exists).  Calling it again is a no-op. */
+int wk_pipe_finish(WkPipe* p);
+
+uint64_t wk_pipe_rows_emitted(const WkPipe* p);
+uint64_t wk_pipe_rows_filtered(const WkPipe* p);
+int32_t wk_pipe_schema_version(void);
+const char* wk_pipe_source_id(void);
+
+/* ---- runner integration (opt-in, default OFF) -----------------------------
+ * A runner created by wk_runner_create() has no pipe: its event path is the
+ * existing callback only.  wk_runner_enable_pipe() attaches a pipe to that
+ * handle; from then on every event is formatted to NDJSON rows (in addition
+ * to the callback, when one is set).  wk_runner_destroy() frees the pipe. */
+int wk_runner_enable_pipe(WkRunnerHandle* h, const WkPipeConfig* cfg /* NULL = defaults */,
+                          WkPipeSink sink /* NULL = stdout */, void* user);
+void wk_runner_disable_pipe(WkRunnerHandle* h);
+/* Emits the terminal status "ended" row.  Returns 1 when a row was written. */
+int wk_runner_finish_pipe(WkRunnerHandle* h);
+/* NULL when no pipe is attached (the default). */
+WkPipe* wk_runner_pipe(WkRunnerHandle* h);
+
+#ifdef __cplusplus
+}  /* extern "C" */
+#endif
+
+#endif /* WK_SHORTHAND_PIPE_H */

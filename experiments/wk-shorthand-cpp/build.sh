@@ -1,0 +1,25 @@
+#!/bin/sh
+# Build the WK Shorthand C++20 bench, C ABI library, NDJSON pipe tool and contract tests.
+#   CXX=g++ ./build.sh          (or CXX=clang++, CXX="zig c++")
+# Flags: -O3 -std=c++20 -pthread -ffp-contract=off (parity-safe FP, no FMA contraction).
+set -e
+cd "$(dirname "$0")"
+CXX="${CXX:-g++}"
+CXXFLAGS="${CXXFLAGS:--O3 -std=c++20 -pthread -ffp-contract=off}"
+if ! command -v "${CXX%% *}" >/dev/null 2>&1; then
+  echo "[build] no C++ compiler '${CXX}' found - skip build (install g++/clang++ or set CXX)" >&2
+  exit 0
+fi
+echo "[build] $CXX $CXXFLAGS"
+FLAGS="-Wall -Wextra -Wno-unused-parameter"
+# $CXX stays unquoted so a multi-word compiler such as CXX="zig c++" works.
+$CXX $CXXFLAGS $FLAGS -o wk_shorthand_bench bench.cpp wk_shorthand_capi.cpp wk_shorthand_pipe.cpp
+echo "[build] ok -> ./wk_shorthand_bench"
+$CXX $CXXFLAGS $FLAGS -I. -o wk_pipe_dump tools/pipe_dump.cpp wk_shorthand_capi.cpp wk_shorthand_pipe.cpp
+echo "[build] ok -> ./wk_pipe_dump"
+$CXX $CXXFLAGS $FLAGS -I. -o wk_pipe_contract_test tests/test_pipe_contract.cpp wk_shorthand_capi.cpp wk_shorthand_pipe.cpp
+echo "[build] ok -> ./wk_pipe_contract_test"
+$CXX $CXXFLAGS $FLAGS -I. -Itests -Itests/jni_stub -o wk_jni_contract_test tests/test_jni_contract.cpp wk_shorthand_jni.cpp wk_shorthand_capi.cpp wk_shorthand_pipe.cpp
+echo "[build] ok -> ./wk_jni_contract_test"
+$CXX $CXXFLAGS $FLAGS -I. -o wk_reset_carry_test tests/test_reset_carry.cpp
+echo "[build] ok -> ./wk_reset_carry_test"
