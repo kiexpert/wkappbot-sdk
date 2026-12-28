@@ -1,6 +1,7 @@
 /* merge, stash, clone, fetch, push, ls-remote on libgit2. Identities and dates follow git's GIT_* variables, so commit
  * ids match. Push never forces, and a GitHub push is refused before any network use. No hook runs; no credential read. */
 #include "wkgit.h"
+#include <sys/stat.h>
 #include <ctype.h>
 #include <time.h>
 
@@ -103,6 +104,25 @@ static int merge_abort(git_repository *repo) {
     TRY(git_repository_index(&index, repo) || git_diff_tree_to_index(&diff, repo, tree, index, NULL), "cannot read the index");
     paths = calloc(git_diff_num_deltas(diff) + 1, sizeof *paths);
     TRY(!paths, "out of memory");
+    /* first look at every path the merge changed cleanly: an edit made since must not be overwritten */
+    for (size_t i = 0; i < git_diff_num_deltas(diff); i++) {
+        const git_diff_delta *d = git_diff_get_delta(diff, i);
+        const char *path = d->new_file.path;
+        if (d->status == GIT_DELTA_CONFLICTED) continue;
+        char full[4096];
+        struct stat st;
+        unsigned flags = 0;
+        size_t at;
+        snprintf(full, sizeof full, "%s%s", git_repository_workdir(repo), path);
+        int dirty = wk_beyond_link(repo, path);
+        if (git_index_find(&at, index, path)) dirty |= !lstat(full, &st); /* deleted by the merge: nothing may be there */
+        else dirty |= git_status_file(&flags, repo, path) || (flags & (GIT_STATUS_WT_MODIFIED | GIT_STATUS_WT_DELETED | GIT_STATUS_WT_TYPECHANGE)) != 0;
+        if (dirty) {
+            fprintf(stderr, "error: Entry '%s' not uptodate. Cannot merge.\n", path);
+            rc = 128;
+            goto out;
+        }
+    }
     for (size_t i = 0; i < git_diff_num_deltas(diff); i++) {
         const char *path = git_diff_get_delta(diff, i)->new_file.path;
         git_tree_entry *entry = NULL;
@@ -258,6 +278,31 @@ out:
 
 /* Applies the newest stash to the work tree (index untouched), then drops it. Supported only when HEAD is unchanged
  * since the stash and tracked files are clean; anything else is refused rather than merged. */
+/* 1 when applying the stash would put a file where something not tracked by HEAD already is. */
+static int in_the_way(git_repository *repo, git_commit *wip, git_commit *head_c) {
+    git_commit *ic = NULL; git_tree *ht = NULL, *trees[2] = {NULL, NULL}; int found = -1;
+    if (git_commit_parent(&ic, wip, 1) || git_commit_tree(&ht, head_c) || git_commit_tree(&trees[0], wip) || git_commit_tree(&trees[1], ic)) goto out;
+    found = 0;
+    for (int t = 0; !found && t < 2; t++) {
+        git_diff *d = NULL;
+        if (git_diff_tree_to_tree(&d, repo, ht, trees[t], NULL)) { found = -1; break; }
+        for (size_t i = 0; !found && i < git_diff_num_deltas(d); i++) {
+            const git_diff_delta *dl = git_diff_get_delta(d, i);
+            char full[4096];
+            struct stat st;
+            snprintf(full, sizeof full, "%s%s", git_repository_workdir(repo), dl->new_file.path);
+            if (wk_beyond_link(repo, dl->new_file.path) || (dl->status == GIT_DELTA_ADDED && !lstat(full, &st))) {
+                fprintf(stderr, "error: %s already exists, no checkout\n", dl->new_file.path);
+                found = 1;
+            }
+        }
+        git_diff_free(d);
+    }
+out:
+    git_tree_free(ht); git_tree_free(trees[0]); git_tree_free(trees[1]); git_commit_free(ic);
+    return found;
+}
+
 static int stash_pop(git_repository *repo) {
     git_oid w; int rc = 0;
     git_commit *wip = NULL, *head_c = NULL; git_object *obj = NULL;
@@ -268,6 +313,7 @@ static int stash_pop(git_repository *repo) {
     if (!head_c || git_commit_parentcount(wip) != 2) { rc = wk_fail("bad stash"); goto out; }
     if (!git_oid_equal(git_commit_parent_id(wip, 0), git_commit_id(head_c))) { rc = wk_unsupported("stash pop", "(HEAD moved since the stash was made)"); goto out; }
     if (worktree_dirty(repo)) { fputs("error: local changes would be overwritten by stash pop\n", stderr); rc = 1; goto out; }
+    if (in_the_way(repo, wip, head_c)) { fputs("error: could not restore the stash; nothing was changed\n", stderr); rc = 1; goto out; }
     TRY(git_object_lookup(&obj, repo, &w, GIT_OBJECT_COMMIT), "bad stash");
     co.checkout_strategy = GIT_CHECKOUT_FORCE | GIT_CHECKOUT_DONT_UPDATE_INDEX;
     TRY(git_checkout_tree(repo, obj, &co) || restore_added(repo, wip, head_c) || stash_drop(repo), "cannot apply the stash");

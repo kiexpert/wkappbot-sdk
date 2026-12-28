@@ -1,5 +1,6 @@
 #include "wkgit.h"
 #include <limits.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 int wk_unsupported(const char *verb, const char *what) {
@@ -21,6 +22,20 @@ git_repository *wk_repo(void) {
         return NULL;
     }
     return repo;
+}
+
+int wk_beyond_link(git_repository *repo, const char *rel) {
+    const char *work = git_repository_workdir(repo);
+    char path[PATH_MAX * 2];
+    if (!work || (size_t)snprintf(path, sizeof path, "%s%s", work, rel) >= sizeof path) return 1;
+    for (char *slash = strchr(path + strlen(work), '/'); slash; slash = strchr(slash + 1, '/')) {
+        struct stat st;
+        *slash = 0;
+        int there = !lstat(path, &st);
+        *slash = '/';
+        if (there && !S_ISDIR(st.st_mode)) return 1;
+    }
+    return 0;
 }
 
 int wk_repo_path(git_repository *repo, const char *typed, char *out, size_t size) {

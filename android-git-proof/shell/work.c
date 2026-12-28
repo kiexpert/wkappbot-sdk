@@ -1,4 +1,5 @@
 #include "wkgit.h"
+#include "work_util.h"
 #include <errno.h>
 #include <limits.h>
 #include <sys/stat.h>
@@ -11,30 +12,7 @@
 #include <git2/signature.h>
 #include <git2/status.h>
 
-#define OPT(j) (1u << (j))
-#define CACHED OPT(0)
-#define RECUR OPT(1)
-#define STAGED (GIT_STATUS_INDEX_NEW | GIT_STATUS_INDEX_MODIFIED | GIT_STATUS_INDEX_DELETED | \
-                GIT_STATUS_INDEX_RENAMED | GIT_STATUS_INDEX_TYPECHANGE)
-#define WT_TRACKED (GIT_STATUS_WT_MODIFIED | GIT_STATUS_WT_DELETED | GIT_STATUS_WT_TYPECHANGE | \
-                    GIT_STATUS_WT_RENAMED)
 
-/* names[j] sets bit j; other "-x" words are unsupported (*bad). Positional words are compacted to argv[1..k-1]. */
-static int parse(int argc, char **argv, const char *const *names, unsigned *bits, const char **bad) {
-    int k = 1, dd = 0;
-    for (int i = 1; i < argc; i++) {
-        const char *a = argv[i];
-        int hit = -1;
-        if (!dd && !strcmp(a, "--")) dd = 1;
-        else if (dd || a[0] != '-' || !a[1]) argv[k++] = argv[i];
-        else {
-            for (int j = 0; names[j]; j++) if (!strcmp(a, names[j])) hit = j;
-            if (hit < 0) { *bad = a; return -1; }
-            *bits |= OPT(hit);
-        }
-    }
-    return k;
-}
 
 /* Another process holds the index lock: refuse, and never remove the lock file. */
 static int locked(git_repository *repo) {
@@ -171,7 +149,14 @@ int cmd_rm(int argc, char **argv) {
     for (size_t v = 0; !rc && v < nv; v++) {
         unsigned f = 0;
         int staged, local;
-        if (git_status_file(&f, repo, vic[v])) continue;
+        char on_disk[PATH_MAX];
+        struct stat st;
+        full_of(repo, vic[v], on_disk);
+        if (wk_beyond_link(repo, vic[v]) || git_status_file(&f, repo, vic[v]) || (!(bits & CACHED) && !lstat(on_disk, &st) && S_ISDIR(st.st_mode))) {
+            fprintf(stderr, "error: cannot check '%s'; nothing was removed\n", vic[v]);
+            rc = 1;
+            continue;
+        }
         staged = (f & STAGED) != 0;
         local = (f & (GIT_STATUS_WT_MODIFIED | GIT_STATUS_WT_TYPECHANGE)) != 0;
         why = !(bits & CACHED) ? (staged ? "changes staged in the index" : local ? "local modifications" : NULL)
@@ -240,13 +225,17 @@ int cmd_mv(int argc, char **argv) {
         char dfull[PATH_MAX], d[PATH_MAX];
         const char *s = r[0], *base = strrchr(s, '/'), *dst = r[1];
         full_of(repo, dst, dfull);
-        int dir = !stat(dfull, &st) && S_ISDIR(st.st_mode);
+        int there = !lstat(dfull, &st), dir = there && S_ISDIR(st.st_mode);
         if (!*s) rc = wk_unsupported(argv[0], "(whole tree)");
+        else if (wk_beyond_link(repo, s) || wk_beyond_link(repo, dst) || (there && S_ISLNK(st.st_mode))) {
+            fputs("fatal: source or destination is a link or beyond one; nothing was moved\n", stderr);
+            rc = 128;
+        }
         else if (!tracked(ix, s)) { fprintf(stderr, "fatal: not under version control, source=%s, destination=%s\n", argv[1], argv[2]); rc = 128; }
         else {
             if (dir) snprintf(d, sizeof d, "%s%s%s", dst, *dst ? "/" : "", base ? base + 1 : s);
             else snprintf(d, sizeof d, "%s", dst);
-            if (present(repo, d)) { fputs("fatal: destination exists\n", stderr); rc = 128; }
+            if (wk_beyond_link(repo, d) || present(repo, d)) { fputs("fatal: destination exists\n", stderr); rc = 128; }
             else rc = move_one(repo, ix, s, d) || save(ix);
         }
     }
@@ -315,6 +304,15 @@ static int ident(git_config *cfg, const char *role, git_signature **out) {
     return rc;
 }
 
+/* The parents a commit gets while a merge is being finished: each MERGE_HEAD. */
+struct merged { git_commit *commit[8]; size_t n; git_repository *repo; };
+static int add_merged(const git_oid *id, void *payload) {
+    struct merged *m = payload;
+    if (m->n == 8 || git_commit_lookup(&m->commit[m->n], m->repo, id)) return -1;
+    m->n++;
+    return 0;
+}
+
 static int do_commit(git_repository *repo, git_index *ix, const char *text) {
     git_oid hid, tid, cid;
     git_commit *parent = NULL;
@@ -322,22 +320,29 @@ static int do_commit(git_repository *repo, git_index *ix, const char *text) {
     git_signature *au = NULL, *cm = NULL;
     git_config *cfg = NULL;
     git_reference *head = NULL;
-    const git_commit *pa[1] = {NULL};
+    const git_commit *pa[9] = {NULL};
+    struct merged other = {{0}, 0, repo};
+    int state = git_repository_state(repo), merging = state == GIT_REPOSITORY_STATE_MERGE;
     const char *br = "HEAD";
     char sid[8];
     int has_head = !git_reference_name_to_id(&hid, repo, "HEAD"), rc = 0;
     char *final = NULL;
+    if (state != GIT_REPOSITORY_STATE_NONE && !merging)
+        return wk_unsupported("commit", "(during a rebase, cherry-pick, revert or bisect)");
     if (wk_hook(repo, "pre-commit", NULL, NULL)) return 1;
     git_index_read(ix, 0); /* the hook may have staged something */
     if (git_index_write_tree(&tid, ix) || git_tree_lookup(&tree, repo, &tid)) rc = wk_fail("cannot write the tree");
     else if (has_head && git_commit_lookup(&parent, repo, &hid)) rc = wk_fail("cannot read HEAD");
-    else if (has_head ? git_oid_equal(git_commit_tree_id(parent), &tid) : !git_index_entrycount(ix)) { fputs("nothing to commit\n", stdout); rc = 1; }
+    else if (merging && (!has_head || git_repository_mergehead_foreach(repo, add_merged, &other) || !other.n)) rc = wk_fail("cannot read MERGE_HEAD");
+    else if (!merging && (has_head ? git_oid_equal(git_commit_tree_id(parent), &tid) : !git_index_entrycount(ix))) { fputs("nothing to commit\n", stdout); rc = 1; }
     else if (git_repository_config_snapshot(&cfg, repo)) rc = wk_fail("cannot read the config");
     else {
         pa[0] = parent;
+        for (size_t i = 0; i < other.n; i++) pa[1 + i] = other.commit[i];
         if ((rc = ident(cfg, "AUTHOR", &au)) == 0) rc = ident(cfg, "COMMITTER", &cm);
         if (!rc && !(final = wk_commit_message(repo, text, "message"))) rc = 1;
-        if (!rc && git_commit_create(&cid, repo, "HEAD", au, cm, NULL, final, tree, has_head, pa)) rc = wk_fail("cannot create the commit");
+        if (!rc && git_commit_create(&cid, repo, "HEAD", au, cm, NULL, final, tree, (size_t)has_head + other.n, pa)) rc = wk_fail("cannot create the commit");
+        if (!rc && merging && git_repository_state_cleanup(repo)) rc = wk_fail("committed, but cannot clear the merge state");
         if (!rc) {
             text = final;
             git_oid_tostr(sid, sizeof sid, &cid);
@@ -353,6 +358,7 @@ static int do_commit(git_repository *repo, git_index *ix, const char *text) {
     if (cm) git_signature_free(cm);
     if (cfg) git_config_free(cfg);
     free(final);
+    for (size_t i = 0; i < other.n; i++) git_commit_free(other.commit[i]);
     return rc;
 }
 
@@ -377,100 +383,6 @@ int cmd_commit(int argc, char **argv) {
     if (repo) git_repository_free(repo);
     git_buf_dispose(&pretty);
     free(msg);
-    return rc;
-}
-
-/* ---- status ---------------------------------------------------------------- */
-
-/* Porcelain path: C-quoted when it holds a space, control, quote, backslash or non-ASCII byte. */
-static void put_path(const char *p) {
-    int quote = 0;
-    for (const unsigned char *t = (const unsigned char *)p; *t; t++) if (*t <= 0x20 || *t >= 0x7f || *t == '"' || *t == '\\') quote = 1;
-    if (!quote) { fputs(p, stdout); return; }
-    putchar('"');
-    for (const unsigned char *s = (const unsigned char *)p; *s; s++) {
-        if (*s >= 7 && *s <= 13) printf("\\%c", "abtnvfr"[*s - 7]);
-        else if (*s == '"' || *s == '\\') printf("\\%c", *s);
-        else if (*s < 0x20 || *s >= 0x7f) printf("\\%03o", (unsigned)*s);
-        else putchar(*s);
-    }
-    putchar('"');
-}
-
-static void row(char x, char y, const char *a, const char *b) {
-    printf("%c%c ", x, y);
-    put_path(a);
-    if (b) { fputs(" -> ", stdout); put_path(b); }
-    putchar('\n');
-}
-
-/* Index column, then worktree column. libgit2 may set MODIFIED too on a rename, so RENAMED wins. */
-static char code(unsigned f, int index) {
-    if (index) {
-        if (f & GIT_STATUS_INDEX_RENAMED) return 'R';
-        if (f & GIT_STATUS_INDEX_NEW) return 'A';
-        if (f & GIT_STATUS_INDEX_MODIFIED) return 'M';
-        if (f & GIT_STATUS_INDEX_DELETED) return 'D';
-        return (f & GIT_STATUS_INDEX_TYPECHANGE) ? 'T' : ' ';
-    }
-    if (f & GIT_STATUS_WT_MODIFIED) return 'M';
-    if (f & GIT_STATUS_WT_DELETED) return 'D';
-    if (f & GIT_STATUS_WT_TYPECHANGE) return 'T';
-    return (f & GIT_STATUS_WT_RENAMED) ? 'R' : ' ';
-}
-
-/* Git prints tracked changes, then untracked, then ignored (pass 0, 1, 2). libgit2 folds a path that is
- * staged-deleted and re-created in the work tree into one entry, which git shows as two lines. */
-/* The two letters of an unmerged path, from which of base, ours and theirs the index holds for it. */
-static void conflict_row(git_index *ix, const char *path) {
-    const git_index_entry *base = NULL, *ours = NULL, *theirs = NULL;
-    if (git_index_conflict_get(&base, &ours, &theirs, ix, path)) return;
-    const char *code = ours && theirs ? (base ? "UU" : "AA") : ours ? (base ? "UD" : "AU") : theirs ? (base ? "DU" : "UA") : "DD";
-    row(code[0], code[1], path, NULL);
-}
-
-static void status_row(git_index *ix, const git_status_entry *e, int pass) {
-    unsigned f = e->status;
-    const git_diff_delta *any = e->index_to_workdir ? e->index_to_workdir : e->head_to_index;
-    char x = code(f, 1), y = code(f, 0);
-    if (f & GIT_STATUS_CONFLICTED) {
-        if (pass == 0) conflict_row(ix, any->old_file.path);
-    }
-    else if (pass == 1 && (f & GIT_STATUS_WT_NEW)) row('?', '?', any->old_file.path, NULL);
-    else if (pass == 2 && (f & GIT_STATUS_IGNORED)) row('!', '!', any->old_file.path, NULL);
-    else if (pass == 0 && (f & (STAGED | WT_TRACKED))) {
-        if (x == 'R') row(x, y, e->head_to_index->old_file.path, e->head_to_index->new_file.path);
-        else if (y == 'R') row(x, y, e->index_to_workdir->old_file.path, e->index_to_workdir->new_file.path);
-        else row(x, y, any->old_file.path, NULL);
-    }
-}
-
-int cmd_status(int argc, char **argv) {
-    static const char *const names[] = {"--porcelain", "--porcelain=v1", "--ignored", NULL};
-    unsigned bits = 0;
-    const char *bad = NULL;
-    int n = parse(argc, argv, names, &bits, &bad), rc = 0;
-    git_repository *repo = NULL;
-    git_status_options o = {0};
-    git_status_list *sl = NULL;
-    if (n < 0) return wk_unsupported(argv[0], bad);
-    if (n > 1) return wk_unsupported(argv[0], argv[1]);
-    if (!(bits & (OPT(0) | OPT(1)))) return wk_unsupported(argv[0], "(only --porcelain is written)");
-    if (!(repo = wk_repo())) return 128;
-    o.version = GIT_STATUS_OPTIONS_VERSION;
-    o.flags = GIT_STATUS_OPT_INCLUDE_UNTRACKED | GIT_STATUS_OPT_RENAMES_HEAD_TO_INDEX |
-              GIT_STATUS_OPT_RENAMES_INDEX_TO_WORKDIR | ((bits & OPT(2)) ? GIT_STATUS_OPT_INCLUDE_IGNORED : 0);
-    if (git_status_list_new(&sl, repo, &o)) rc = wk_fail("cannot read the status");
-    else {
-        size_t cnt = git_status_list_entrycount(sl);
-        git_index *ix = NULL;
-        if (git_repository_index(&ix, repo)) rc = wk_fail("cannot read the index");
-        for (int pass = 0; !rc && pass < 3; pass++)
-            for (size_t k = 0; k < cnt; k++) status_row(ix, git_status_byindex(sl, k), pass);
-        git_index_free(ix);
-    }
-    if (sl) git_status_list_free(sl);
-    git_repository_free(repo);
     return rc;
 }
 

@@ -4,6 +4,7 @@
 #include "wkgit.h"
 #include <fcntl.h>
 #include <limits.h>
+#include <signal.h>
 #include <stddef.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -111,7 +112,7 @@ static int ask_app(const char *address, const char *script, const char *cwd, con
     if (input) json_string(&q, input); else text_of(&q, "null");
     text_of(&q, "}\n");
     for (size_t sent = 0; q.p && sent < q.n;) {
-        ssize_t w = write(fd, q.p + sent, q.n - sent);
+        ssize_t w = send(fd, q.p + sent, q.n - sent, MSG_NOSIGNAL);
         if (w <= 0) break;
         sent += (size_t)w;
     }
@@ -123,8 +124,10 @@ static int ask_app(const char *address, const char *script, const char *cwd, con
         print_member(a.p, "\"refused\"", stderr);
         print_member(a.p, "\"stdout\"", stdout);
         print_member(a.p, "\"stderr\"", stderr);
+        /* passed only when the answer carries a real number and nothing says it did not run */
         const char *exit_at = strstr(a.p, "\"exitCode\":");
-        if (exit_at) code = atoi(exit_at + 11);
+        if (exit_at && exit_at[11] >= '0' && exit_at[11] <= '9') code = atoi(exit_at + 11);
+        if (strstr(a.p, "\"refused\"")) code = 126;
         if (strstr(a.p, "\"timedOut\":true")) code = 124;
     }
     free(a.p);
@@ -150,8 +153,10 @@ static int run_here(const char *path, const char *const *args, const char *cwd, 
     }
     if (input) {
         close(pipe_fd[0]);
-        if (write(pipe_fd[1], input, strlen(input)) < 0) {} /* a hook need not read its input */
+        void (*before)(int) = signal(SIGPIPE, SIG_IGN); /* a hook need not read its input */
+        if (write(pipe_fd[1], input, strlen(input)) < 0) {}
         close(pipe_fd[1]);
+        signal(SIGPIPE, before);
     }
     int status = 0;
     if (waitpid(pid, &status, 0) != pid) return 126;

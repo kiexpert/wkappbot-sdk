@@ -41,6 +41,9 @@ git_repository *wk_repo(void);                               /* the repository o
 /* paths typed by the user are relative to the current folder; libgit2 wants them relative to the work tree */
 int wk_repo_path(git_repository *repo, const char *typed, char *out, size_t size);
 /* hooks.c: 0 when there is no such hook or it passed; otherwise the command must not go on */
+/* 1 when a folder on the way to this work-tree path is a link or not a folder, so the path may lead elsewhere */
+int wk_beyond_link(git_repository *repo, const char *rel);
+/* hooks.c: */
 int wk_hook(git_repository *repo, const char *name, const char *const *args, const char *input);
 /* the message after prepare-commit-msg and commit-msg, to be freed; NULL when a hook stopped the commit */
 char *wk_commit_message(git_repository *repo, const char *text, const char *source);
