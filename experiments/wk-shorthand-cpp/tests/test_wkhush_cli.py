@@ -115,6 +115,7 @@ def test_base_jsonl():
     check(len(parsed) == 25, "train_clean has 25 rows (24 syllable + ended)")
     check(sum(1 for x in parsed if x["kind"] == "syllable" and x["status"] == "active") == 24, "24 active syllables")
     check(r.stdout.count("\x1b") == 0, "no ANSI escapes on stdout")
+    check("\r" not in r.stdout, "NDJSON stdout keeps bare \\n line endings")
     # determinism
     r2 = run(["--shorthand", "--jsonl", "--synth", "train_clean", "--fast"])
     check(r.stdout == r2.stdout, "same input gives byte-identical NDJSON")
@@ -338,7 +339,7 @@ def main():
     if not os.path.isfile(BIN):
         print("wkhush binary not built (%s) - skip (run build.sh first)" % BIN)
         return 0
-    print("wkhush CLI contract test: binary=%s" % BIN)
+    print("wkhush CLI contract test: binary=%s platform=%s" % (BIN, sys.platform))
     test_version_help()
     base_rows = test_base_jsonl()
     test_fingerprints(base_rows)

@@ -28,3 +28,5 @@ $CXX $CXXFLAGS $FLAGS -I. -o wkhush tools/wkhush_cli.cpp wk_shorthand_capi.cpp w
 echo "[build] ok -> ./wkhush"
 $CXX $CXXFLAGS $FLAGS -I. -o wk_wkhush_contract_test tests/test_wkhush_contract.cpp wk_shorthand_capi.cpp wk_shorthand_pipe.cpp
 echo "[build] ok -> ./wk_wkhush_contract_test"
+# No external files needed: runs the base-pipe + fingerprint contract against built-in synth.
+./wk_wkhush_contract_test
