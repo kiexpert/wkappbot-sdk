@@ -138,6 +138,27 @@ says "a click by ref runs the page's handler" "$(b_act '{"op":"click","ref":"e2"
 says "expect waits for a text" "$(b_eval 'setTimeout(function(){document.body.append("arrived")},500); null' >/dev/null; b_act '{"op":"expect","kind":"text","value":"arrived","timeoutMs":5000}' || true)" 'result.*:.*"seen'
 says "a ref that is gone says so" "$(b_act '{"op":"click","ref":"e99"}' || true)" 'stale_ref'
 says "an unknown op is refused" "$(b_act '{"op":"drag","ref":"e1"}' || true)" '"ok":false,.*unknown op'
+echo "--- in-app browser: Enter in a form does what the browser does ---"
+b_form() { # b_form <html>: the page's title turns into what its form did
+  b_open "$(python3 -c 'import sys, urllib.parse; print("data:text/html," + urllib.parse.quote(sys.argv[1]))' "<title>none</title>$1<script>addEventListener('submit',function(e){e.preventDefault();document.title='sent-'+(e.submitter?e.submitter.id:'alone')})</script>")" >/dev/null
+  b_snap >/dev/null
+  b_act '{"op":"press","ref":"e1","key":"Enter"}' > browser-press.txt || true
+  b_eval 'document.title' || true
+}
+says "Enter submits through the first submit button" "$(b_form '<form><input><button id=one>a</button><button id=two>b</button></form>')" 'sent-one'
+says "Enter finds a button tied to the form from outside" "$(b_form '<form id=f><input></form><button id=out form=f>a</button>')" 'sent-out'
+says "a disabled first submit button stops Enter" "$(b_form '<form><input><button id=one disabled>a</button><button id=two>b</button></form>')" '"result":.*none'
+says "Enter that submitted nothing says so" "$(cat browser-press.txt)" 'how[^a-z]*key'
+says "a page that stops keypress keeps its form" "$(b_form '<form><input onkeypress="event.preventDefault()"><button id=one>a</button></form>')" '"result":.*none'
+says "a page that stops keydown keeps its form" "$(b_form '<form><input onkeydown="event.preventDefault()"><button id=one>a</button></form>')" '"result":.*none'
+python3 browser-site.py >> browser-site.log 2>&1 &
+SITE_PID=$!
+for i in $(seq 1 50); do curl -s -o /dev/null http://127.0.0.1:8791/ready && break; sleep 0.2; done
+b_open "$SITE_URL/start" >/dev/null
+b_eval "document.body.innerHTML='<button>go</button>';document.querySelector('button').onclick=function(){var n=0,t=setInterval(function(){document.body.append('.');if(++n===6){clearInterval(t);location.href='/late'}},100)};null" >/dev/null
+b_snap >/dev/null
+says "a navigation that begins after the grace wait is reported" "$(b_act '{"op":"click","ref":"e1"}' || true)" 'navigated[^a-z]*true'
+kill "$SITE_PID" 2>/dev/null || true
 b_open 'data:text/html,%3Cinput%20id=k%20type=password%3E' >/dev/null
 b_eval 'document.getElementById("k").value = "wk-leak-5512"; document.getElementById("k").type = "password"; null' >/dev/null
 HIDDEN="$(b_snap || true)"

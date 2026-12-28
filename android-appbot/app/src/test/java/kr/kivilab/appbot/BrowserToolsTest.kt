@@ -22,24 +22,28 @@ class BrowserToolsTest {
         val contract = contractNames()
         assertEquals("contract names are unique", contract.size, contract.toSet().size)
         for (name in BrowserTools.NAMES) assertTrue("$name is in mcp-tools-contract.json", name in contract)
-        for (name in listOf("browser_snapshot", "browser_act")) assertTrue(name in BrowserTools.NAMES)
+        for (name in listOf("browser_snapshot", "browser_act", "browser_find", "browser_fill_form")) assertTrue(name in BrowserTools.NAMES)
+        assertEquals(10, BrowserTools.NAMES.size)
         println("PASS browserToolsAreAdvertisedAndMatchTheContractFile ${BrowserTools.NAMES.size} browser tools")
     }
 
     @Test fun readsAreNotDestructiveAndActIs() {
         assertFalse("browser_snapshot" in BrowserTools.DESTRUCTIVE)
         assertFalse("browser_screenshot" in BrowserTools.DESTRUCTIVE)
+        assertFalse("browser_find" in BrowserTools.DESTRUCTIVE)
         assertTrue("browser_act" in BrowserTools.DESTRUCTIVE)
+        assertTrue("browser_fill_form" in BrowserTools.DESTRUCTIVE)
         assertTrue("browser_type" in BrowserTools.DESTRUCTIVE)
         assertTrue("browser_click" in BrowserTools.DESTRUCTIVE)
     }
 
     @Test fun snapshotDeltaMustBeBoolean() {
+        val dom = asset("dom.js")
         val js = asset("snapshot.js")
-        assertTrue(BrowserTools.snapshotExpression(js, JSONObject()).contains("window.__wkSnapOpts={\"delta\":false}"))
-        assertTrue(BrowserTools.snapshotExpression(js, JSONObject().put("delta", true)).contains("window.__wkSnapOpts={\"delta\":true}"))
-        assertTrue(refusal { BrowserTools.snapshotExpression(js, JSONObject().put("delta", "yes")) }.contains("delta must be true or false"))
-        assertTrue(refusal { BrowserTools.snapshotExpression(js, JSONObject().put("delta", 1)) }.contains("delta"))
+        assertTrue(BrowserTools.snapshotExpression(dom, js, JSONObject()).contains("window.__wkSnapOpts={\"delta\":false}"))
+        assertTrue(BrowserTools.snapshotExpression(dom, js, JSONObject().put("delta", true)).contains("window.__wkSnapOpts={\"delta\":true}"))
+        assertTrue(refusal { BrowserTools.snapshotExpression(dom, js, JSONObject().put("delta", "yes")) }.contains("delta must be true or false"))
+        assertTrue(refusal { BrowserTools.snapshotExpression(dom, js, JSONObject().put("delta", 1)) }.contains("delta"))
         println("PASS snapshotDeltaMustBeBoolean")
     }
 
@@ -82,6 +86,42 @@ class BrowserToolsTest {
         println("PASS expectUsesTheOpFieldAndValidatesKind")
     }
 
+    @Test fun findOptionsAreValidated() {
+        val o = BrowserTools.findOptions(JSONObject().put("query", "Sign In"))
+        assertEquals("Sign In", o.getString("query")); assertFalse(o.getBoolean("regex")); assertEquals(20, o.getInt("limit")); assertFalse(o.has("role"))
+        val r = BrowserTools.findOptions(JSONObject().put("query", "buy\\s+now").put("regex", true).put("role", " Link ").put("limit", 5))
+        assertTrue(r.getBoolean("regex")); assertEquals("link", r.getString("role")); assertEquals(5, r.getInt("limit"))
+        assertTrue(refusal { BrowserTools.findOptions(JSONObject()) }.contains("non-empty query"))
+        assertTrue(refusal { BrowserTools.findOptions(JSONObject().put("query", "")) }.contains("non-empty query"))
+        assertTrue(refusal { BrowserTools.findOptions(JSONObject().put("query", "x").put("regex", "yes")) }.contains("regex must be true or false"))
+        assertTrue(refusal { BrowserTools.findOptions(JSONObject().put("query", "x").put("role", 3)) }.contains("role must be a string"))
+        assertTrue(refusal { BrowserTools.findOptions(JSONObject().put("query", "x").put("limit", 0)) }.contains("limit must be from 1 to 100"))
+        assertTrue(refusal { BrowserTools.findOptions(JSONObject().put("query", "x").put("limit", 101)) }.contains("limit must be from 1 to 100"))
+        assertTrue(refusal { BrowserTools.findOptions(JSONObject().put("query", "x").put("limit", "5")) }.contains("limit must be an integer"))
+        println("PASS findOptionsAreValidated")
+    }
+
+    @Test fun fillOptionsAreValidated() {
+        val fields = JSONArray()
+            .put(JSONObject().put("ref", "e1").put("value", "Will"))
+            .put(JSONObject().put("ref", "e2").put("checked", true))
+            .put(JSONObject().put("ref", "e3").put("value", "Option B").put("clear", false))
+        val o = BrowserTools.fillOptions(JSONObject().put("fields", fields))
+        assertEquals(3, o.getJSONArray("fields").length())
+        assertEquals("Will", o.getJSONArray("fields").getJSONObject(0).getString("value"))
+        assertTrue(o.getJSONArray("fields").getJSONObject(1).getBoolean("checked"))
+        assertFalse(o.getJSONArray("fields").getJSONObject(2).getBoolean("clear"))
+        assertTrue(refusal { BrowserTools.fillOptions(JSONObject()) }.contains("fields array"))
+        assertTrue(refusal { BrowserTools.fillOptions(JSONObject().put("fields", JSONArray())) }.contains("1 to 50"))
+        assertTrue(refusal { BrowserTools.fillOptions(JSONObject().put("fields", JSONArray().put("e1"))) }.contains("fields[0] must be an object"))
+        assertTrue(refusal { BrowserTools.fillOptions(JSONObject().put("fields", JSONArray().put(JSONObject().put("ref", "").put("value", "x")))) }.contains("needs a ref"))
+        assertTrue(refusal { BrowserTools.fillOptions(JSONObject().put("fields", JSONArray().put(JSONObject().put("ref", "e1")))) }.contains("needs a value or checked"))
+        assertTrue(refusal { BrowserTools.fillOptions(JSONObject().put("fields", JSONArray().put(JSONObject().put("ref", "e1").put("value", 3)))) }.contains("value must be a string"))
+        assertTrue(refusal { BrowserTools.fillOptions(JSONObject().put("fields", JSONArray().put(JSONObject().put("ref", "e1").put("checked", "yes")))) }.contains("checked must be true or false"))
+        assertTrue(refusal { BrowserTools.fillOptions(JSONObject().put("fields", JSONArray().put(JSONObject().put("ref", "e1").put("value", "x").put("clear", 1)))) }.contains("clear must be true or false"))
+        println("PASS fillOptionsAreValidated")
+    }
+
     @Test fun textWithQuotesAndLineBreaksStaysIntact() {
         val text = "He said \"hi\"\nline two\t\\ and </script> \u2028 end"
         val o = BrowserTools.actOptions(JSONObject().put("op", "type").put("ref", "e5").put("text", text))
@@ -94,11 +134,22 @@ class BrowserToolsTest {
         println("PASS textWithQuotesAndLineBreaksStaysIntact")
     }
 
-    @Test fun snapshotAndActCarryTheirOwnScriptOnce() {
-        val snap = asset("snapshot.js"); val act = asset("act.js")
-        assertTrue(snap.contains("window.__wkSnap"))
-        assertTrue(act.contains("window.__wkOp"))
-        assertTrue(BrowserTools.snapshotExpression(snap, JSONObject()).contains(snap))
-        assertTrue(BrowserTools.actExpression(act, JSONObject().put("action", "press").put("ref", "e1").put("key", "Tab")).contains(act))
+    @Test fun snapshotFindAndFillCarryTheirOwnScriptsOnce() {
+        val dom = asset("dom.js"); val snap = asset("snapshot.js"); val find = asset("find.js"); val fill = asset("fill.js"); val settle = asset("settle.js"); val act = asset("act.js")
+        assertTrue(dom.contains("window.__wkDom"))
+        assertTrue("the refs live in the shared page state", dom.contains("window.__wkSnap") && act.contains("window.__wkSnap"))
+        assertTrue(snap.contains("D.collect"))
+        assertTrue(snap.contains("reset"))
+        assertTrue(find.contains("window.__wkFindOpts"))
+        assertTrue(fill.contains("window.__wkFillOpts"))
+        assertTrue(settle.contains("window.__wkSettle") && settle.contains("MutationObserver"))
+        assertTrue(act.contains("window.__wkOp") && act.contains("requestSubmit"))
+        val snapExpr = BrowserTools.snapshotExpression(dom, snap, JSONObject())
+        assertTrue(snapExpr.contains(dom) && snapExpr.contains(snap))
+        val findExpr = BrowserTools.wrapped("window.__wkFindOpts", BrowserTools.findOptions(JSONObject().put("query", "go")), BrowserTools.combined(dom, find))
+        assertTrue(findExpr.contains(dom) && findExpr.contains(find))
+        val fillExpr = BrowserTools.wrapped("window.__wkFillOpts", BrowserTools.fillOptions(JSONObject().put("fields", JSONArray().put(JSONObject().put("ref", "e1").put("value", "x")))), BrowserTools.combined(dom, fill))
+        assertTrue(fillExpr.contains(dom) && fillExpr.contains(fill))
+        assertTrue(BrowserTools.actExpression(act, JSONObject().put("action", "press").put("ref", "e1").put("key", "Enter")).contains(act))
     }
 }
