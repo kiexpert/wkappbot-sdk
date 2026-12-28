@@ -64,7 +64,7 @@ internal class OwnerOfflineDictation private constructor() {
             val queue = graph?.queueSnapshot()
             val lexical = workerTiming.snapshot().lexicalAsr
             val stats = DictationLiveStats.current.snapshot()
-            val correctingMs = correctingWait.observe(stats.lines.firstOrNull { it.correcting }?.utterance)
+            val correctingMs = correctingWait.observe(stats.lines.filter { it.correcting }.map { it.utterance }.distinct())
             val badge = DictationStatusBadge.from(rows.size, queue?.pendingSamples ?: 0,
                 queue?.droppedFrames ?: 0L, queue?.droppedSamples ?: 0L, stats.silentStreams,
                 lexical.totalWallUs, lexical.totalAudioMs, correctingMs)

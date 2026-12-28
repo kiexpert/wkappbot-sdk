@@ -35,16 +35,24 @@ internal object DictationStatusBadge {
         }
     }
 
-    /** Elapsed wait of the sentence row that ended and still awaits its final text ("correcting").
-     * Presentation timing only: starts when a waiting row is first observed and clears when none is. */
+    /** Elapsed wait of the sentence rows that ended and still await their final text ("correcting").
+     * Presentation timing only: each waiting sentence is timed from when it was first observed, and a
+     * sentence keeps its own time when an older waiting row leaves before it. Clears when none waits. */
     class CorrectingWait(private val now: () -> Long = System::currentTimeMillis) {
-        private var utterance: Long? = null
-        private var since = 0L
-        @Synchronized fun observe(correctingUtterance: Long?): Long? {
-            if (correctingUtterance == null) { utterance = null; return null }
+        private val since = HashMap<Long, Long>()
+        @Synchronized fun observe(correctingUtterances: List<Long>): Long? {
+            if (correctingUtterances.isEmpty()) { since.clear(); return null }
             val at = now()
-            if (utterance != correctingUtterance) { utterance = correctingUtterance; since = at }
-            return (at - since).coerceAtLeast(0L)
+            val waiting = correctingUtterances.toSet()
+            since.keys.retainAll(waiting)
+            var longest: Long? = null
+            for (utterance in correctingUtterances) {
+                val elapsed = (at - since.getOrPut(utterance) { at }).coerceAtLeast(0L)
+                if (longest == null || elapsed > longest) longest = elapsed
+            }
+            return longest
         }
+        @Synchronized fun observe(correctingUtterance: Long?): Long? =
+            observe(if (correctingUtterance == null) emptyList() else listOf(correctingUtterance))
     }
 }
