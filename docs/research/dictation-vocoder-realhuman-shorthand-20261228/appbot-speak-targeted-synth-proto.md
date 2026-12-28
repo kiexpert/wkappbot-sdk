@@ -20,7 +20,7 @@
 | 교차 엔진 가치 | 현재 `main_pool.sqlite` **82,970행 전부 eSpeak**(espeak-wasm 78,200 + espeak-native 4,770, `source` 2종뿐). Android TTS(Google/Samsung 등)는 **완전히 다른 합성기** → 첫 비-eSpeak 독립 검증셋. **갤러리·훈련에는 절대 섞지 않는 검증 전용**. 단 Android TTS는 **normal 모드만**(whisper 목소리 없음), 합성음이지 사람 아님. |
 | `main_pool.sqlite` 매핑 | **ALTER TABLE 0건**. 기존 컬럼 재사용: `source='android-tts'`, `origin='ANDROID_TTS_R1'`, `round='android-r1'`, `mode='normal'`, `noise='clean'`, `tags`에 `"무노이즈"` 포함, `stretch_kind='tts-rate'`(rate≠1) / `'none'`, `synth_ver='android-tts:<enginePkg>/<voiceName>'`, `sha256=pool_ingest.sha_key(...)`. |
 | 최소 diff | `SpeakTool.kt` **+5줄(삭제 0, 기본 OFF 실험 파라미터 3개: `synth=false`, `pitch=1.0`, `voice=""`)** + 새 파일 `SpeakSynth.kt`(무음 합성·WAV 파싱·리샘플·스케치·JSON). 기존 `speak` 동작 100% 불변. |
-| 실행 전 알아 둘 것 | 코드 추가이므로 **OTA(서명 데이터 교체)로는 못 넣는다 — APK 1회 빌드·설치 필요(주인님 승인 사안)**. 이번 작업은 설계 노트만 산출. |
+| 실행 전 알아 둘 것 | 코드 추가이므로 **OTA(서명 데이터 교체)로는 못 넣는다 — APK 1회 빌드·설치 필요(사용자 승인 사안)**. 이번 작업은 설계 노트만 산출. |
 
 ---
 
@@ -430,7 +430,7 @@ internal object SpeakSynth {
 
 ## 5. 프로토 실행 순서 (승인 후에만 — 지금은 설계만)
 
-1. **APK 필요 여부 확인**: 코드 추가이므로 기존 앱(7.14.649.1629)에는 `synth` 파라미터가 없다. OTA는 서명 데이터(뱅크·인덱스·정책 JSON)만 교체하고 코드는 못 넣는다 → 새 브랜치에서 +5줄 + `SpeakSynth.kt` 적용 → APK 빌드 → **주인님 승인 후 설치**(현행 `UpdateManager` 경로 또는 디버그 빌드).
+1. **APK 필요 여부 확인**: 코드 추가이므로 기존 앱(7.14.649.1629)에는 `synth` 파라미터가 없다. OTA는 서명 데이터(뱅크·인덱스·정책 JSON)만 교체하고 코드는 못 넣는다 → 새 브랜치에서 +5줄 + `SpeakSynth.kt` 적용 → APK 빌드 → **사용자 승인 후 설치**(현행 `UpdateManager` 경로 또는 디버그 빌드).
 2. **세션 게이트 준비**: 프로토 오케스트레이터는 평소처럼 온로드 + 3단어 스킬 검색으로 `speak` 액션을 연다(우회 없음).
 3. **안전 가드**: 호출 파라미터에 `"synth": true`가 없으면 **보내지 않는** assert를 스크립트에 넣는다. (`"synth": true`인데 소리가 나면 즉시 중단.)
 4. **1라벨 스모크**: `{"text":"가","language":"ko-KR","rate":1.0,"synth":true}` 1회 → 응답의 `engine/voice/networkRequired=false/wav.sampleRateHz/frames` 확인, WAV 헤더·리샘플 방식 기록. 폰 스피커 소리 없음 확인.
@@ -455,7 +455,7 @@ internal object SpeakSynth {
 - [ ] **스키마 무변경·풀 규칙**: `ALTER TABLE` 없음, `INSERT OR IGNORE`, 100만 건 미만 프루닝·삭제 없음, `noise='clean'` + `"무노이즈"` 위반 0건 확인.
 - [ ] **멱등 vs 비결정**: `sha256` 키는 `frames_sha256` 포함 → 같은 합성 재적재는 멱등, 다른 실현은 별도 행(의도).
 - [ ] **짧은/무음 오디오**: `RetrySoundCode.sketch`는 512샘플 미만 빈 리스트, 파워 플로어 이하 프레임 스킵 → `too_short`로 보고하고 적재하지 않음.
-- [ ] **APK 설치 필요**: 코드 변경은 OTA JSON으로 못 내림. 설치 전 주인님 승인.
+- [ ] **APK 설치 필요**: 코드 변경은 OTA JSON으로 못 내림. 설치 전 사용자 승인.
 - [ ] **원본 불변**: `rank15-public-syllables-v2.bin` SHA `ab14ad06…a1ff`, 다른 `rank15` 자산·프로덕션 코드 무변경(이번 노트 단계에서는 파일 수정 자체 없음).
 
 ---
