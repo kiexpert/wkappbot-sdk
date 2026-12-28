@@ -19,6 +19,8 @@
 # A read-only tool is allowed to name the hook file or hooks.json; a write or a command is not.
 # GATE SELF-CHECK, once per boot and gate file: the gate allows on its own error paths, so it is given a command it must
 # refuse. When it allows that, every tool call is refused.
+# ONE SHAPE FOR THE GATE: the gate judges tool_name Bash with a "command", and agy sends run_command with a "CommandLine", so
+# the hook hands the gate a payload it can judge. No command, two commands, or one that is not a string is refused.
 # FIRST-TASK PROOF: a command carrying wk-first-task-proof-ID is refused and one line is written to wk-hook-proof.log.
 
 FAM="$1"
@@ -71,6 +73,31 @@ jdec() {
         esac ;;
       *) D="$D$R"; return 0 ;;
     esac
+  done
+}
+
+# jraw KEY: V is the raw JSON string (still escaped) of KEY in $IN, N the number of times KEY occurs as a key. A key whose
+# value is not a string leaves BADV=1.
+jraw() {
+  V=""; N=0; BADV=0
+  S="$IN"
+  while :; do
+    case "$S" in *"\"$1\""*) S="${S#*"\"$1\""}" ;; *) return 0 ;; esac
+    T="${S#"${S%%[![:space:]]*}"}"
+    case "$T" in :*) ;; *) continue ;; esac
+    N=$((N + 1))
+    T="${T#:}"; T="${T#"${T%%[![:space:]]*}"}"
+    case "$T" in \"*) T="${T#\"}" ;; *) BADV=1; continue ;; esac
+    V=""
+    while :; do
+      case "$T" in *\"*) ;; *) BADV=1; break ;; esac
+      P="${T%%\"*}"; T="${T#*\"}"
+      V="$V$P"
+      # an odd number of backslashes before the quote means the quote belongs to the string
+      B="${P##*[!\\]}"
+      if [ $((${#B} % 2)) -eq 1 ]; then V="$V\""; else break; fi
+    done
+    S="$T"
   done
 }
 
@@ -219,7 +246,24 @@ if [ "$KIND" = read ]; then
   answer allow "read-only tool $TOOL"
 fi
 [ -f "$GATE" ] || deny "shell gate file is missing (fail closed)"
-rungate "$IN"
+G="$IN"
+case "$TL" in
+  bash|run_command|run_shell_command|shell|shell_command|exec|exec_command)
+    jraw command; CN=$N; CV="$V"; CB=$BADV
+    jraw CommandLine
+    [ $((CN + N)) -eq 1 ] && [ "$CB$BADV" = 00 ] || deny "$TOOL without exactly one command text (fail closed)"
+    [ "$N" -eq 1 ] && CV="$V"
+    [ -n "$CV" ] || deny "$TOOL with an empty command (fail closed)"
+    G="{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$CV\"}}" ;;
+  *)
+    jraw file_path
+    if [ "$N" -eq 0 ]; then
+      jraw TargetFile
+      [ "$BADV" = 0 ] || deny "$TOOL with a target that is not text (fail closed)"
+      [ "$N" -eq 0 ] || G="{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$V\"}}"
+    fi ;;
+esac
+rungate "$G"
 case "$RC" in
   0) answer allow "allowed by the shell gate" ;;
   2)
