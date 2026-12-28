@@ -1,0 +1,48 @@
+cmake_minimum_required(VERSION 3.16)
+project(wk_shorthand_cpp CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(Threads REQUIRED)
+
+# Thin C ABI library: link this from C# P/Invoke (desktop) or Android NDK JNI.
+add_library(wk_shorthand STATIC wk_shorthand_capi.cpp wk_shorthand_pipe.cpp)
+target_include_directories(wk_shorthand PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(wk_shorthand PRIVATE -O3 -ffp-contract=off)
+target_link_libraries(wk_shorthand PUBLIC Threads::Threads)
+
+# Bench + parity + stress + multi-track driver.
+add_executable(wk_shorthand_bench bench.cpp)
+target_compile_options(wk_shorthand_bench PRIVATE -O3 -ffp-contract=off)
+target_link_libraries(wk_shorthand_bench PRIVATE wk_shorthand Threads::Threads)
+
+# Raw PCM -> NDJSON pipe driver (schema v1).
+add_executable(wk_pipe_dump tools/pipe_dump.cpp)
+target_compile_options(wk_pipe_dump PRIVATE -O3 -ffp-contract=off)
+target_link_libraries(wk_pipe_dump PRIVATE wk_shorthand Threads::Threads)
+
+# C++ contract test of the pipe (unit mapping + optional --dir <raw folder>).
+add_executable(wk_pipe_contract_test tests/test_pipe_contract.cpp)
+target_include_directories(wk_pipe_contract_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(wk_pipe_contract_test PRIVATE wk_shorthand Threads::Threads)
+
+# reset() drops the carried partial hop.
+add_executable(wk_reset_carry_test tests/test_reset_carry.cpp)
+target_include_directories(wk_reset_carry_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(wk_reset_carry_test PRIVATE Threads::Threads)
+
+if(ANDROID)
+  # Android NDK JNI library (real <jni.h> comes from the NDK toolchain).
+  add_library(wk_shorthand_jni SHARED wk_shorthand_jni.cpp wk_shorthand_capi.cpp wk_shorthand_pipe.cpp)
+  target_include_directories(wk_shorthand_jni PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+  target_compile_options(wk_shorthand_jni PRIVATE -O3 -ffp-contract=off)
+  target_link_libraries(wk_shorthand_jni PUBLIC Threads::Threads)
+else()
+  # Host contract test of the JNI bridge against tests/jni_stub/jni.h.
+  add_executable(wk_jni_contract_test tests/test_jni_contract.cpp wk_shorthand_jni.cpp)
+  target_include_directories(wk_jni_contract_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/jni_stub)
+  target_link_libraries(wk_jni_contract_test PRIVATE wk_shorthand Threads::Threads)
+endif()

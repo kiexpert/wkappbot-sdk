@@ -93,7 +93,7 @@ tap_scroll_required() {
   cat ui.xml >&2 2>/dev/null
   exit 1
 }
-scroll_home_top() { for _ in 1 2 3 4 5 6; do adb shell input swipe 540 600 540 1800 200; done; sleep 1; }
+source "$(dirname "$0")/android-appbot-scroll-home.sh"
 # The Home screen keeps the service switches under a collapsed "Advanced" section: tap one of them,
 # opening Advanced first when the switch is not on screen, and closing it again so the layout the
 # rest of the script expects is restored.

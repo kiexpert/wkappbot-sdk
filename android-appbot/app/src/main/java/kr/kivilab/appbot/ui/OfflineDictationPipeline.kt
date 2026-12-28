@@ -31,6 +31,8 @@ internal class OfflineDictationPipeline(
     /** One call for each sentence offered to the archive: whether it was saved, and whether its text is the live words. */
     private val onSubmitted: (archived: Boolean, fromLive: Boolean) -> Unit = { _, _ -> },
     trackFinalConfig: TrackFinalQueue.Config? = null,
+    /** Live words of the sentence awaiting its final as its row shows them now (late words included); null if none. */
+    private val liveTextNow: (Any) -> String? = { null },
 ) : AutoCloseable {
     interface Recognizer {
         fun acceptPcm16(pcm: ShortArray, length: Int): Observation
@@ -222,10 +224,10 @@ internal class OfflineDictationPipeline(
     }
 
     /** The waiting audio reached its bound, or the final decode heard no words: keep the sentence as a review-only entry of
-     * its live words. */
+     * its live words, including words the window read that ended late. */
     private fun archiveFromLive(final: DictationFinalQueue.Final) {
         try {
-            val text = final.liveText ?: return
+            val text = liveTextNow(final.key) ?: final.liveText ?: return
             if (routeCurrent(final.route)) submitToArchive(final.route, final.key, final.order,
                 Observation.Endpoint(text, OfflineDictationResults.Evidence.CONFIRMED_REVIEW), fromLive = true)
         } finally { finished(final) }
@@ -239,13 +241,15 @@ internal class OfflineDictationPipeline(
     private fun applyFinal(final: DictationFinalQueue.Final, decoded: Decoded?) {
         val current = final.route
         if (!routeCurrent(current)) { finished(final); return }
+        // The row's words as they show now, including words the live window read after the sentence ended.
+        val live = liveTextNow(final.key) ?: final.liveText
         // No text from the decode (time limit reached, or nothing heard): live words on screen still become the entry.
         if (decoded == null) {
-            if (final.liveText.isNullOrBlank()) finished(final) else archiveFromLive(final)
+            if (live.isNullOrBlank()) finished(final) else archiveFromLive(final)
             return
         }
         // Words that were recognized and shown live are not thrown away for an empty final or a remark such as "(music)".
-        if (!final.liveText.isNullOrBlank() && decoded.endpoint.text.let { it.isBlank() || isBracketRemarkOnly(it) }) {
+        if (!live.isNullOrBlank() && decoded.endpoint.text.let { it.isBlank() || isBracketRemarkOnly(it) }) {
             archiveFromLive(final)
             return
         }

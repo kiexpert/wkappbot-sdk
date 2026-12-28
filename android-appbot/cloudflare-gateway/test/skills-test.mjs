@@ -128,6 +128,22 @@ await test("API 403 falls back to bundled index", async () => {
   assert.equal(r.result.isError, false);
   assert.match(r.result.content[0].text, /^\d+ public skills/);
 });
+await test("API 403: a skill added after the deploy is still listed, from the public registry", async () => {
+  resetSkillCache();
+  const real = globalThis.fetch;
+  const added = "skills/wkappbot-sdk/added-after-deploy.skill.json";
+  globalThis.fetch = async (u, i) => {
+    u = String(u);
+    if (u.startsWith("https://api.github.com")) return new Response("rate", { status: 403 });
+    if (u.endsWith("/main/docs/skills.json")) return Response.json([{ id: "added-after-deploy", sourcePath: added }, { id: "x", sourcePath: "bin/other.skill.json" }]);
+    if (u.endsWith("/main/" + added)) return Response.json({ id: "added-after-deploy", steps: ["one"] });
+    return real(u, i);
+  };
+  const r = await (await rpc("/skills/mcp", cli("skill read added-after-deploy"))).json();
+  globalThis.fetch = real; resetSkillCache();
+  assert.equal(r.result.isError, false, r.result.content[0].text);
+  assert.match(r.result.content[0].text, /^# added-after-deploy \(wkappbot-sdk\)/);
+});
 await test("skill read and search stay within the caller's budget; without one they are whole", async () => {
   resetSkillCache();
   SKILLS["skills/wkappbot-workflow/long-skill.skill.json"] = { id: "long-skill", title: "long skill 긴 글", desc: "긴 설명 ".repeat(40),

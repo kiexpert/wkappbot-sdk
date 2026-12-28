@@ -1,17 +1,22 @@
 package kr.kivilab.appbot
 
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.provider.MediaStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -28,8 +33,7 @@ import java.nio.ByteOrder
  *  - the response never carries a file name, path, phone number, speaker name or audio byte; errors are
  *    fixed codes only (exception text is never echoed because it can contain the path).
  *  - read-only, memory only: no file is written, nothing is logged, no network code exists here.
- *  - [extractLocal] is the in-process entry point for a local benchmark that wants the PCM chunks
- *    themselves: they go to a callback in the app's memory (or a local pipe the caller owns), never out.
+ *  - session records keep no path: [PcmProbePolicy.recordedArgs] is applied before a call is written.
  */
 internal object MediaCodecPcmProbe {
     private const val TOOL = PcmProbePolicy.TOOL
@@ -51,7 +55,7 @@ internal object MediaCodecPcmProbe {
             "Decodes ONE local audio file (for example a call recording) read-only through Android MediaCodec " +
             "and returns aggregate numbers only: duration, RMS/energy, syllable-boundary rhythm, theta-PLL and " +
             "Rank15 summary. Never returns file names, paths, phone numbers, speaker names or audio bytes; " +
-            "writes no file, logs nothing and sends nothing off the phone. " +
+            "writes no file, keeps no path in any record and sends nothing off the phone. " +
             "Selector (exactly one): list:true lists anonymous audio ids with durationMs and sizeBytes only; " +
             "id probes one audio id from that list; path probes one absolute local file path."
 
@@ -60,7 +64,9 @@ internal object MediaCodecPcmProbe {
 
     /** Owner switch, default OFF. Only the AppBot settings screen calls [setOwnerEnabled]. */
     fun ownerEnabled(ctx: Context): Boolean =
-        ctx.getSharedPreferences(PcmProbePolicy.PREFS, Context.MODE_PRIVATE).getBoolean(PcmProbePolicy.KEY_ENABLED, false)
+        ownerEnabled(ctx.getSharedPreferences(PcmProbePolicy.PREFS, Context.MODE_PRIVATE))
+
+    fun ownerEnabled(prefs: SharedPreferences): Boolean = prefs.getBoolean(PcmProbePolicy.KEY_ENABLED, false)
 
     fun setOwnerEnabled(ctx: Context, enabled: Boolean) {
         ctx.getSharedPreferences(PcmProbePolicy.PREFS, Context.MODE_PRIVATE).edit()
@@ -112,38 +118,28 @@ internal object MediaCodecPcmProbe {
             val number = a.opt("id") as? Number ?: return fail("invalid_arguments")
             val id = number.toLong()
             PcmProbePolicy.validateId(id)?.let { return fail(it.code) }
-            return decode(ctx, null, ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id), maxSeconds, null)
+            return decode(ctx, null, ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id), maxSeconds)
         }
         val path = a.opt("path") as? String ?: return fail("invalid_arguments")
         PcmProbePolicy.validatePath(path)?.let { return fail(it.code) }
-        return decode(ctx, path, null, maxSeconds, null)
-    }
-
-    /**
-     * In-process, memory-only entry point for a local caller (no MCP response bytes): decodes [path]
-     * read-only through MediaCodec and hands each 100 ms chunk of 16 kHz mono 16-bit PCM to [sink].
-     * The array is reused by the decoder, so copy it if it is kept beyond the callback. Same owner
-     * switch and media_audio permission gates as the MCP tool. Returns the aggregate JSON.
-     */
-    fun extractLocal(ctx: Context, path: String, maxSeconds: Int = PcmProbePolicy.DEFAULT_MAX_SECONDS,
-                     sink: (ShortArray, Int) -> Unit): JSONObject {
-        if (!ownerEnabled(ctx)) return fail("owner_opt_in_off").put("message", PcmProbePolicy.ownerOff().message)
-        if (!audioPermissionGranted(ctx)) return JSONObject().put("ok", false)
-            .put("needsPermission", JSONArray(listOf("media_audio"))).put("error", "call perm_request for: media_audio")
-        PcmProbePolicy.validatePath(path)?.let { return fail(it.code) }
-        return try {
-            decode(ctx, path, null, maxSeconds.coerceIn(1, PcmProbePolicy.MAX_SECONDS_LIMIT), sink)
-        } catch (e: Exception) {
-            fail("probe_failed")
-        }
+        return decode(ctx, path, null, maxSeconds)
     }
 
     private fun listAudio(ctx: Context, limit: Int): JSONObject {
         val out = JSONArray()
         try {
             val cols = arrayOf(MediaStore.MediaColumns._ID, MediaStore.Audio.AudioColumns.DURATION, MediaStore.MediaColumns.SIZE)
-            val sort = "${MediaStore.MediaColumns.DATE_ADDED} DESC LIMIT $limit"
-            val c = ctx.contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cols, null, null, sort)
+            // From API 30 the media provider refuses LIMIT in the sort order, so it goes in the query arguments there.
+            val order = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+            val uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            val c = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                ctx.contentResolver.query(uri, cols, Bundle().apply {
+                    putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, order)
+                    putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
+                }, null)
+            } else {
+                ctx.contentResolver.query(uri, cols, null, null, "$order LIMIT $limit")
+            }
             if (c != null) {
                 try {
                     val idCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
@@ -166,19 +162,20 @@ internal object MediaCodecPcmProbe {
             .put("entries", out).put("privacy", privacy())
     }
 
-    private fun decode(ctx: Context, path: String?, uri: Uri?, maxSeconds: Int,
-                       localSink: ((ShortArray, Int) -> Unit)?): JSONObject {
+    private fun decode(ctx: Context, path: String?, uri: Uri?, maxSeconds: Int): JSONObject {
         if (path != null) {
             val f = File(path)
             if (!f.isFile || !f.canRead()) return fail("file_unreadable")
             if (f.length() > PcmProbePolicy.MAX_INPUT_BYTES) return fail("file_too_large")
         }
         val extractor = MediaExtractor()
+        var input: FileInputStream? = null
         var codec: MediaCodec? = null
         try {
             try {
                 if (uri != null) extractor.setDataSource(ctx, uri, null)
-                else if (path != null) extractor.setDataSource(path)
+                // by descriptor: the platform's own media logging never sees the path
+                else if (path != null) input = FileInputStream(path).also { extractor.setDataSource(it.fd) }
                 else return fail("invalid_arguments")
             } catch (e: Exception) {
                 return fail("file_unreadable")
@@ -216,7 +213,6 @@ internal object MediaCodecPcmProbe {
             val chunkSink: (ShortArray, Int) -> Unit = { s, n ->
                 produced16 += n
                 aggregator.feed(s, n)
-                localSink?.invoke(s, n)
             }
 
             var outRate = srcRate
@@ -315,6 +311,7 @@ internal object MediaCodecPcmProbe {
             try { codec?.stop() } catch (_: Exception) {}
             try { codec?.release() } catch (_: Exception) {}
             try { extractor.release() } catch (_: Exception) {}
+            try { input?.close() } catch (_: Exception) {}
         }
     }
 

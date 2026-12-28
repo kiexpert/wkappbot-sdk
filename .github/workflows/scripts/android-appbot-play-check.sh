@@ -147,9 +147,24 @@ wait_node play_disclosure_title 20
 require_absent consent_continue_button
 require_display0_appbot || { diagnostics; exit 1; }
 echo "PASS: the prominent accessibility disclosure is first and AppBot still owns display-0 focus"
-coords="$(ui_node play_disclosure_agree coords)" || { echo "FAIL: valid Agree control missing"; exit 1; }
-read -r x y <<< "$coords"
-adb shell input tap "$x" "$y"
+# A tap sent while the activity is being relaunched reaches no window and is lost, so: at most 3 tries, each on a fresh
+# snapshot, and never a tap once the disclosure is gone.
+taps=0
+for _ in 1 2 3; do
+  if snapshot && coords="$(ui_node play_disclosure_agree coords)"; then
+    read -r x y <<< "$coords"
+    adb shell input tap "$x" "$y"
+    taps=$((taps + 1))
+  fi
+  moved=0
+  for _ in 1 2 3 4; do
+    if snapshot && ui_node consent_continue_button; then moved=1; break; fi
+    sleep 1
+  done
+  [ "$moved" = 0 ] || break
+done
+echo "NOTE: Agree was tapped $taps time(s)"
+[ "$taps" -ge 1 ] || { echo "FAIL: valid Agree control missing"; diagnostics; exit 1; }
 wait_node consent_continue_button 15
 echo "PASS: agreeing on the disclosure leads to the normal first-run consent"
 adb shell am force-stop "$PKG"

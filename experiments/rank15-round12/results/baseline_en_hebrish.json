@@ -1,0 +1,48 @@
+{
+ "schema": "rank15-round12-baseline-v1",
+ "track": "en_hebrish",
+ "method": "Rank15 2B codes: hamming32 top-96 shortlist + r4_best cmvn48 huber+0.5*setrank DTW",
+ "n_gallery": 192,
+ "n_queries": 406,
+ "shortlist_recall_pct": 55.91,
+ "all": {
+  "n": 406,
+  "top1_n": 9,
+  "top1_pct": 2.22,
+  "top5_n": 22,
+  "top5_pct": 5.42
+ },
+ "dev": {
+  "n": 134,
+  "top1_n": 4,
+  "top1_pct": 2.99,
+  "top5_n": 6,
+  "top5_pct": 4.48
+ },
+ "test": {
+  "n": 272,
+  "top1_n": 5,
+  "top1_pct": 1.84,
+  "top5_n": 16,
+  "top5_pct": 5.88
+ },
+ "cross_gender": {
+  "n": 0,
+  "top1_n": 0,
+  "top1_pct": 0.0,
+  "top5_n": 0,
+  "top5_pct": 0.0
+ },
+ "same_gender": {
+  "n": 406,
+  "top1_n": 9,
+  "top1_pct": 2.22,
+  "top5_n": 22,
+  "top5_pct": 5.42
+ },
+ "gallery_storage": {
+  "per_template_bytes": "variable 15-bit codes (2 bytes/code; ~20-40 codes typical)",
+  "note": "Rank15 2B variable-length codes + 48-pt rank profile derived at runtime"
+ },
+ "elapsed_s": 2.3
+}

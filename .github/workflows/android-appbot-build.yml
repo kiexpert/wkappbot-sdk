@@ -6,6 +6,8 @@ name: android-appbot-build
 on:
   workflow_dispatch:
   pull_request:
+    # labeled: adding mcp-full starts a run with the full MCP suite
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "android-appbot/**"
       # The Worker has its own deploy and test workflows; nothing in the APK reads it, so it must not publish a new APK.
@@ -22,9 +24,15 @@ on:
       - ".github/workflows/scripts/android-appbot-flow-check.sh"
       - ".github/workflows/scripts/android-appbot-secret-hit.py"
       - ".github/workflows/scripts/android-appbot-media-check.sh"
+      - ".github/workflows/scripts/android-appbot-agy-shell-check.sh"
+      - ".github/workflows/scripts/android-appbot-scroll-home.sh"
+      - ".github/workflows/scripts/android-appbot-core-check.sh"
+      - ".github/workflows/scripts/android-appbot-tap-retry.sh"
       - ".github/workflows/scripts/android-appbot-tested-tree.py"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
       - ".github/workflows/scripts/android-appbot-upgrade-proof-check.sh"
+      - ".github/workflows/scripts/android-appbot-upgrade-apk-check.sh"
+      - ".github/workflows/scripts/android-emulator-preinstall.sh"
       - ".github/workflows/scripts/android-appbot-wksh-*"
       - ".github/workflows/scripts/android_appbot_wksh_*"
       - ".github/workflows/scripts/android-appbot-arm64-sysroot.sh"
@@ -51,9 +59,15 @@ on:
       - ".github/workflows/scripts/android-appbot-flow-check.sh"
       - ".github/workflows/scripts/android-appbot-secret-hit.py"
       - ".github/workflows/scripts/android-appbot-media-check.sh"
+      - ".github/workflows/scripts/android-appbot-agy-shell-check.sh"
+      - ".github/workflows/scripts/android-appbot-scroll-home.sh"
+      - ".github/workflows/scripts/android-appbot-core-check.sh"
+      - ".github/workflows/scripts/android-appbot-tap-retry.sh"
       - ".github/workflows/scripts/android-appbot-tested-tree.py"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
       - ".github/workflows/scripts/android-appbot-upgrade-proof-check.sh"
+      - ".github/workflows/scripts/android-appbot-upgrade-apk-check.sh"
+      - ".github/workflows/scripts/android-emulator-preinstall.sh"
       - ".github/workflows/scripts/android-appbot-wksh-*"
       - ".github/workflows/scripts/android_appbot_wksh_*"
       - ".github/workflows/scripts/android-appbot-arm64-sysroot.sh"
@@ -774,15 +788,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Pre-install the emulator system image (retry download)
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
         run: |
-          for attempt in 1 2 3; do
-            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "system-images;android-34;google_apis;x86_64"; then
-              exit 0
-            fi
-            sleep 10
-          done
-          exit 1
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
+
       - name: Prove owner confirmation and actual Android private Git history
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -831,6 +841,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
+        run: |
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "${{ matrix.api }}" "google_apis" x86_64
+
       - name: Probe private file identity and fail-closed corruption handling
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1071,7 +1086,9 @@ jobs:
         run: |
           # one package at a time: two 180 MB packages at once ran the runner out (packageDebug failed)
           df -h . "$RUNNER_TEMP"; free -h
-          gradle clean assembleRelease --no-daemon --stacktrace
+          # no clean: only the versionCode differs from v1, so Gradle redoes what depends on it (checked below)
+          rm -rf app/build/outputs/apk
+          gradle assembleRelease --no-daemon --stacktrace
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/upgrade-v2.apk"
           rm -rf app/build/outputs/apk
           df -h . "$RUNNER_TEMP"; free -h
@@ -1098,8 +1115,14 @@ jobs:
           ANDROID_RELEASE_KEY_PASSWORD: ${{ env.CONTROL_PW }}
           ANDROID_VERSION_CODE: "3"
         run: |
-          gradle clean assembleRelease --no-daemon
+          rm -rf app/build/outputs/apk
+          gradle assembleRelease --no-daemon
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/upgrade-control.apk"
+
+      # the builds above reuse each other's outputs: each APK must carry its own versionCode and the right signer
+      - name: Each APK has its own versionCode and signer
+        working-directory: ${{ github.workspace }}
+        run: bash .github/workflows/scripts/android-appbot-upgrade-apk-check.sh run
 
       - name: Clean up all key material
         if: always()
@@ -1111,34 +1134,11 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Pre-install the emulator system image (retry on download flake)
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
         run: |
-          # sdkmanager is usually not on PATH on the runner image: look for the SDK command-line tools by full path
-          # first. Only the "Premature EOF" download flake is retried (3 tries, 20 s pause, loud failure after the
-          # third); anything else is logged and left to the emulator runner's own install.
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          SDKM=""
-          for c in "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager" "${ANDROID_SDK_ROOT:-}/cmdline-tools/latest/bin/sdkmanager" \
-                   "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager "$SDK_ROOT/tools/bin/sdkmanager"; do
-            [ -x "$c" ] && { SDKM="$c"; break; }
-          done
-          [ -n "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
-          IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
-          echo "sdkmanager: ${SDKM:-not found}; SDK root: $SDK_ROOT; image dir: $IMG"
-          if [ -z "$SDKM" ]; then echo "no sdkmanager found; leaving the system image to the emulator runner"; exit 0; fi
-          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
-          for try in 1 2 3; do
-            OUT="$(yes | "$SDKM" --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
-            echo "$OUT" | tail -5
-            if echo "$OUT" | grep -q "Premature EOF"; then
-              echo "system image download hit Premature EOF (try $try of 3); retrying in 20 s"; sleep 20; continue
-            fi
-            echo "system image install ran with $SDKM (try $try); image dir listing:"
-            ls -la "$IMG" 2>&1 | head -8
-            exit 0
-          done
-          echo "::error::system-images;android-34;google_apis;x86_64 hit Premature EOF on all 3 tries (sdkmanager network failure, not a code failure)"
-          exit 1
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
+
       - name: Run emulator and prove the upgrade install
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1189,6 +1189,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Keep the long-gate proof's pinned jar between runs
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/wk-quickjs
+          key: quickjs-jvm-69dd85591cd54bc1c725d21814767e759fc9c438f972857f5224cc5d26d106ec
       - name: Phone hook proof (the shipped hook with the shell gate this build pins)
         working-directory: .
         run: |
@@ -1243,7 +1248,8 @@ jobs:
 
   emulator-mcp:
     if: needs.tested-tree.outputs.tested != 'true'
-    name: Emulator MCP check (API 34)
+    # the name says what ran: android-appbot-tested-tree.py counts only the full suite
+    name: Emulator MCP ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'mcp-full') && 'fast smoke' || 'full suite' }} (API 34)
     needs: [build-apk, jvm-host-gate, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -1272,36 +1278,17 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Pre-install the emulator system image (retry on download flake)
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
         run: |
-          # sdkmanager is usually not on PATH on the runner image: look for the SDK command-line tools by full path
-          # first. Only the "Premature EOF" download flake is retried (3 tries, 20 s pause, loud failure after the
-          # third); anything else is logged and left to the emulator runner's own install.
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          SDKM=""
-          for c in "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager" "${ANDROID_SDK_ROOT:-}/cmdline-tools/latest/bin/sdkmanager" \
-                   "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager "$SDK_ROOT/tools/bin/sdkmanager"; do
-            [ -x "$c" ] && { SDKM="$c"; break; }
-          done
-          [ -n "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
-          IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
-          echo "sdkmanager: ${SDKM:-not found}; SDK root: $SDK_ROOT; image dir: $IMG"
-          if [ -z "$SDKM" ]; then echo "no sdkmanager found; leaving the system image to the emulator runner"; exit 0; fi
-          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
-          for try in 1 2 3; do
-            OUT="$(yes | "$SDKM" --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
-            echo "$OUT" | tail -5
-            if echo "$OUT" | grep -q "Premature EOF"; then
-              echo "system image download hit Premature EOF (try $try of 3); retrying in 20 s"; sleep 20; continue
-            fi
-            echo "system image install ran with $SDKM (try $try); image dir listing:"
-            ls -la "$IMG" 2>&1 | head -8
-            exit 0
-          done
-          echo "::error::system-images;android-34;google_apis;x86_64 hit Premature EOF on all 3 tries (sdkmanager network failure, not a code failure)"
-          exit 1
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
+
       - name: Run emulator and check MCP
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # pull_request: fast smoke (~2 min, the script's own default for pull_request); push to main / workflow_dispatch: full suite.
+          # A PR carrying the label mcp-full runs the whole suite.
+          MCP_CHECK_MODE: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'mcp-full') && 'fast' || 'full' }}
         with:
           api-level: 34
           target: google_apis
@@ -1389,6 +1376,11 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
+        run: |
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "36" "${{ matrix.target }}" x86_64
+
       - name: Prove the runtimes through the app's MCP server
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1426,34 +1418,11 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Pre-install the emulator system image (retry on download flake)
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
         run: |
-          # sdkmanager is usually not on PATH on the runner image: look for the SDK command-line tools by full path
-          # first. Only the "Premature EOF" download flake is retried (3 tries, 20 s pause, loud failure after the
-          # third); anything else is logged and left to the emulator runner's own install.
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          SDKM=""
-          for c in "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager" "${ANDROID_SDK_ROOT:-}/cmdline-tools/latest/bin/sdkmanager" \
-                   "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager "$SDK_ROOT/tools/bin/sdkmanager"; do
-            [ -x "$c" ] && { SDKM="$c"; break; }
-          done
-          [ -n "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
-          IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
-          echo "sdkmanager: ${SDKM:-not found}; SDK root: $SDK_ROOT; image dir: $IMG"
-          if [ -z "$SDKM" ]; then echo "no sdkmanager found; leaving the system image to the emulator runner"; exit 0; fi
-          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
-          for try in 1 2 3; do
-            OUT="$(yes | "$SDKM" --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
-            echo "$OUT" | tail -5
-            if echo "$OUT" | grep -q "Premature EOF"; then
-              echo "system image download hit Premature EOF (try $try of 3); retrying in 20 s"; sleep 20; continue
-            fi
-            echo "system image install ran with $SDKM (try $try); image dir listing:"
-            ls -la "$IMG" 2>&1 | head -8
-            exit 0
-          done
-          echo "::error::system-images;android-34;google_apis;x86_64 hit Premature EOF on all 3 tries (sdkmanager network failure, not a code failure)"
-          exit 1
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
+
       - name: Run emulator and capture screenshots
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1490,34 +1459,11 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Pre-install the emulator system image (retry on download flake)
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
         run: |
-          # sdkmanager is usually not on PATH on the runner image: look for the SDK command-line tools by full path
-          # first. Only the "Premature EOF" download flake is retried (3 tries, 20 s pause, loud failure after the
-          # third); anything else is logged and left to the emulator runner's own install.
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          SDKM=""
-          for c in "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager" "${ANDROID_SDK_ROOT:-}/cmdline-tools/latest/bin/sdkmanager" \
-                   "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager "$SDK_ROOT/tools/bin/sdkmanager"; do
-            [ -x "$c" ] && { SDKM="$c"; break; }
-          done
-          [ -n "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
-          IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
-          echo "sdkmanager: ${SDKM:-not found}; SDK root: $SDK_ROOT; image dir: $IMG"
-          if [ -z "$SDKM" ]; then echo "no sdkmanager found; leaving the system image to the emulator runner"; exit 0; fi
-          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
-          for try in 1 2 3; do
-            OUT="$(yes | "$SDKM" --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
-            echo "$OUT" | tail -5
-            if echo "$OUT" | grep -q "Premature EOF"; then
-              echo "system image download hit Premature EOF (try $try of 3); retrying in 20 s"; sleep 20; continue
-            fi
-            echo "system image install ran with $SDKM (try $try); image dir listing:"
-            ls -la "$IMG" 2>&1 | head -8
-            exit 0
-          done
-          echo "::error::system-images;android-34;google_apis;x86_64 hit Premature EOF on all 3 tries (sdkmanager network failure, not a code failure)"
-          exit 1
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
+
       - name: Run emulator and check DeX/freeform windowing
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1604,13 +1550,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Pre-install the emulator system image (retry download)
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
         run: |
-          for attempt in 1 2 3; do
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "system-images;android-${{ matrix.api }};google_apis;x86_64" >/dev/null && exit 0
-            sleep 15
-          done
-          exit 1
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "${{ matrix.api }}" "google_apis" x86_64
+
       - name: Run the rows
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1644,6 +1588,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
+        run: |
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
+
       - name: Open Settings and read the actual core in the signed app
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1907,6 +1856,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
+        run: |
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
+
       - name: Run emulator and prove the disclosure screen shows first
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1937,34 +1891,11 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Pre-install the emulator system image (retry on download flake)
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
         run: |
-          # sdkmanager is usually not on PATH on the runner image: look for the SDK command-line tools by full path
-          # first. Only the "Premature EOF" download flake is retried (3 tries, 20 s pause, loud failure after the
-          # third); anything else is logged and left to the emulator runner's own install.
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          SDKM=""
-          for c in "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager" "${ANDROID_SDK_ROOT:-}/cmdline-tools/latest/bin/sdkmanager" \
-                   "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager "$SDK_ROOT/tools/bin/sdkmanager"; do
-            [ -x "$c" ] && { SDKM="$c"; break; }
-          done
-          [ -n "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
-          IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
-          echo "sdkmanager: ${SDKM:-not found}; SDK root: $SDK_ROOT; image dir: $IMG"
-          if [ -z "$SDKM" ]; then echo "no sdkmanager found; leaving the system image to the emulator runner"; exit 0; fi
-          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
-          for try in 1 2 3; do
-            OUT="$(yes | "$SDKM" --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
-            echo "$OUT" | tail -5
-            if echo "$OUT" | grep -q "Premature EOF"; then
-              echo "system image download hit Premature EOF (try $try of 3); retrying in 20 s"; sleep 20; continue
-            fi
-            echo "system image install ran with $SDKM (try $try); image dir listing:"
-            ls -la "$IMG" 2>&1 | head -8
-            exit 0
-          done
-          echo "::error::system-images;android-34;google_apis;x86_64 hit Premature EOF on all 3 tries (sdkmanager network failure, not a code failure)"
-          exit 1
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
+
       - name: Run emulator and prove the core hot-swap
         uses: reactivecircus/android-emulator-runner@v2
         with:

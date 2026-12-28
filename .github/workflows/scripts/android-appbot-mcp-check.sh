@@ -18,6 +18,52 @@ if ! command -v adb >/dev/null 2>&1; then
   echo "SKIP: no adb on PATH -- this script only runs inside the android-appbot-build.yml emulator-mcp job"
   exit 0
 fi
+# --- run mode: fast smoke on pull_request vs the full suite on push to main / workflow_dispatch ----------------
+# run 52302399037: step 8 "Run emulator and check MCP" alone took 19m27s (boot 13:26:09 -> script 13:27:09, script
+# 13:27:09 -> 13:45:34 = 18m25s) and the green run 52294558448 took 22m52s (script 12:38:30 -> 13:00:44 = 22m14s).
+# The fresh install + MCP handshake + tools/list contract + browser + /health are all in the first 2m07s
+# (12:38:30 -> 12:40:37): that is the fast smoke. Everything after it (OAuth, skip-ad, named credentials, auto-update,
+# IME/SAF/CDP/flows, Kakao, capture, core hot-swap, a11y tools) is the full regression and is skipped in fast mode.
+# An explicit MCP_CHECK_MODE wins; otherwise pull_request runs fast and every other event runs full.
+MCP_CHECK_MODE="${MCP_CHECK_MODE:-}"
+if [ -z "$MCP_CHECK_MODE" ]; then
+  if [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ]; then MCP_CHECK_MODE=fast; else MCP_CHECK_MODE=full; fi
+fi
+case "$MCP_CHECK_MODE" in
+  fast) MCP_CHECK_FAST=1 ;;
+  full) MCP_CHECK_FAST=0 ;;
+  *) echo "FAIL: MCP_CHECK_MODE must be fast or full (got '$MCP_CHECK_MODE')"; exit 1 ;;
+esac
+echo "MCP_CHECK_MODE=$MCP_CHECK_MODE (event ${GITHUB_EVENT_NAME:-local})"
+
+# Every curl is bounded: a request the phone never answers must fail this check in seconds, not hold the step.
+# An explicit -m / --max-time in the call wins (speak uses -m 100); otherwise 60 s, longer than the longest
+# legitimate wait (a11y_wait timeoutMs=20000), with the connect attempt capped at 5 s.
+curl() {
+  local a
+  for a in "$@"; do
+    case "$a" in
+      -m|--max-time|-m[0-9]*|--max-time=*) command curl "$@"; return ;;
+    esac
+  done
+  command curl --connect-timeout 5 --max-time "${MCP_CURL_MAX_TIME:-60}" "$@"
+}
+
+# Whole-run watchdog: whatever stops making progress fails the step with one loud line instead of running the
+# job's 45 minute limit out (a green full pass is 22m52s). fast: 6 min, full: 35 min. It counts 1 s at a time and
+# exits on its own as soon as this script is gone, so it never lingers as an orphan.
+MCP_CHECK_DEADLINE="${MCP_CHECK_DEADLINE:-$([ "$MCP_CHECK_FAST" = 1 ] && echo 360 || echo 2100)}"
+(
+  waited=0
+  while [ "$waited" -lt "$MCP_CHECK_DEADLINE" ]; do
+    sleep 1
+    waited=$((waited + 1))
+    kill -0 $$ 2>/dev/null || exit 0
+  done
+  echo "::error::MCP check exceeded its ${MCP_CHECK_DEADLINE}s deadline (watchdog, mode=$MCP_CHECK_MODE) -- failing the step"
+  pkill -TERM -P $$ 2>/dev/null || true
+  kill -TERM $$ 2>/dev/null || true
+) &
 # This script only ever installs the debug APK (build-apk / assembleDebug); debug now carries its
 # own applicationIdSuffix (".debug", see app/build.gradle.kts) so it never collides with the
 # stable-signed release package on signature. PKG is the installed package (what adb pm/dumpsys/
@@ -108,6 +154,7 @@ PY
   [ -n "$coords" ] || return 1
   adb shell input tap $coords
 }
+source "$(dirname "$0")/android-appbot-tap-retry.sh"
 tap_by_resid_required() {
   tap_by_resid "$1" && return 0
   echo "FAIL: resource-id not found in UI: $1" >&2
@@ -162,7 +209,7 @@ tap_scroll_required() {
   cat ui.xml >&2 2>/dev/null
   exit 1
 }
-scroll_home_top() { for _ in 1 2 3 4 5 6; do adb shell input swipe 540 600 540 1800 200; done; sleep 1; }
+source "$(dirname "$0")/android-appbot-scroll-home.sh"
 # The old Settings screen is now Home's "고급 설정" section (owner 2026-12-18: one screen only). The toggle's own text says the state: "접기" = expanded.
 advanced_state() {
   adb shell rm -f /sdcard/ui.xml; rm -f ui.xml   # a failed dump must not leave the previous screen to be read again
@@ -346,7 +393,15 @@ echo "--- First-launch setup + accessibility wizard proof (service still off) --
 # Fresh-install tap count: every tap this section makes on the owner's behalf is counted; the final Android
 # accessibility toggle is the owner's own tap on the system screen (CI flips it with settings put), so it is added.
 FRESH_TAPS=0
-tap_by_resid "consent_continue_button" && FRESH_TAPS=$((FRESH_TAPS+1)) || true
+if [ "$MCP_CHECK_FAST" = 1 ]; then
+  # fast smoke: the three-step wizard proof is ~50 s of taps and Settings round trips (12:38:57 -> 12:39:51 in the
+  # green run). Accept the first-run consent and let the adb settings put below enable the service; the shared
+  # block after it confirms Home is loaded without the guide. The wizard deep links stay covered by the full suite.
+  echo "FAST: skipping the accessibility wizard proof (full suite only)"
+  tap_until_gone "consent_continue_button" && FRESH_TAPS=$((FRESH_TAPS+1)) || true
+  sleep 1
+else
+tap_until_gone "consent_continue_button" && FRESH_TAPS=$((FRESH_TAPS+1)) || true
 sleep 1
 wake_and_unlock
 # Accepting consent opens the first missing permission's exact screen once (accessibility details), unasked.
@@ -394,6 +449,7 @@ FRESH_TAPS=$((FRESH_TAPS+1))
 echo "FRESH-INSTALL TAPS: $FRESH_TAPS (consent + wizard step 1 + wizard step 2 + the owner's own accessibility toggle; the first permission screen opens by itself)"
 [ "$FRESH_TAPS" -le 4 ] || { echo "FAIL: fresh install needs $FRESH_TAPS taps, budget is 4"; exit 1; }
 echo "PASS: fresh-install tap count within budget ($FRESH_TAPS <= 4)"
+fi
 
 adb shell settings put secure enabled_accessibility_services $PKG/$NS.AppBotA11yService
 adb shell settings put secure accessibility_enabled 1
@@ -407,20 +463,36 @@ tap_by_resid "consent_continue_button" || true
 sleep 1
 # Accessibility is already enabled above. Confirm Home is loaded and there are no wizard nodes.
 scroll_home_top
-adb shell uiautomator dump /sdcard/appbot-wizard-enabled.xml >/dev/null
-adb shell cat /sdcard/appbot-wizard-enabled.xml > appbot-wizard-enabled.xml
-python3 - <<'PY_WIZARD'
+# Home + guide check: retried for a few seconds (in fast mode the app was just relaunched after the consent tap, so
+# the first dump can still show the previous screen); a consent screen that is still up is tapped again.
+WIZ_OK=0
+for _ in 1 2 3 4 5 6; do
+  adb shell uiautomator dump /sdcard/appbot-wizard-enabled.xml >/dev/null 2>&1 || true
+  adb shell cat /sdcard/appbot-wizard-enabled.xml > appbot-wizard-enabled.xml 2>/dev/null || true
+  if python3 - <<'PY_WIZARD'
 import xml.etree.ElementTree as ET
 tags = {n.get("resource-id") for n in ET.parse("appbot-wizard-enabled.xml").iter("node")}
 assert "home_advanced_toggle" in tags, "AppBot Home not visible"
 assert not any((tag or "").startswith("home_a11y_wizard_") for tag in tags), "Guide still visible after enable"
 PY_WIZARD
+  then WIZ_OK=1; break; fi
+  tap_by_resid "consent_continue_button" || true
+  sleep 1
+done
+[ "$WIZ_OK" = 1 ] || { echo "FAIL: AppBot Home with the accessibility guide gone was not on screen"; head -c 2000 appbot-wizard-enabled.xml >&2 2>/dev/null || true; exit 1; }
 echo "PASS: accessibility setup guide is gone once the service is enabled"
 # McpServer is not exported, so start it the way a user does: tap the MCP toggle on Home.
 tap_home_switch "home_mcp_switch"
-sleep 5
 adb forward tcp:8765 tcp:8765
 URL=http://127.0.0.1:8765/mcp
+# The server starts asynchronously behind the toggle: poll /health (up to 30 s) instead of a flat sleep 5, so a slow
+# start is waited for and a server that never came up fails here with a clear line.
+MCP_UP=0
+for _ in $(seq 1 30); do
+  if curl -fsS -m 2 http://127.0.0.1:8765/health >/dev/null 2>&1; then MCP_UP=1; break; fi
+  sleep 1
+done
+[ "$MCP_UP" = 1 ] || { echo "FAIL: the MCP server did not answer /health within 30 s after tapping the Home MCP switch"; exit 1; }
 # Stateless QA calls below carry no MCP session: the debug-only bypass lets them through. The lock proof itself runs at the END of this script (no live action is run by it).
 adb shell "run-as $PKG touch files/gate-bypass"
 # NOTE: the multi-display steps below fail loudly (with dumpsys output) instead of skipping when the service cannot list a display.
@@ -528,7 +600,7 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","a11y_ocr","app_list","ai_list","ai_status","dictation_status") or tool["name"] in github_read), (tool["name"], a)
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","a11y_ocr","app_list","ai_list","ai_status","dictation_status","media_list","media_read","media_pcm_probe") or tool["name"] in github_read), (tool["name"], a)
     if tool["name"].startswith("github_"):
         n = tool["name"]
         assert a["destructiveHint"] == (n == "github_merge_pull_request"), (n, a)
@@ -835,6 +907,29 @@ print('health check ok:', h)
 "
 echo "PASS: 401 without token, $EXPECTED_COUNT tools with token, /health ok and token-free"
 
+if [ "$MCP_CHECK_FAST" = 1 ]; then
+  # --- fast smoke ends here (pull_request) --------------------------------------------------------------------
+  # Covered above on the fresh install: APK install, bundled cloudflared exec, no plain-text token, Home and
+  # accessibility on, MCP switch on, 401 without bearer, tools/list == checked-in contract (names, count, parity
+  # table, security annotations), update tools, notification, in-app browser open/type/eval/click/screenshot,
+  # youtube skip verb, /health token-free. Two authenticated read-only round trips more, then stop; the rest of
+  # this script (~20 min: OAuth, skip-ad, named credentials, auto-update, IME/SAF/CDP/flows, Kakao, capture,
+  # core hot-swap, a11y tools) is the full suite -- push to main, workflow_dispatch, or MCP_CHECK_MODE=full.
+  CORE_STATUS="$(mcp_tool core_status '{}')"
+  echo "core_status -> $CORE_STATUS"
+  printf '%s' "$CORE_STATUS" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("coreVersion"), d; print("core", d["coreVersion"])'
+  A11Y_OK=""
+  for _ in 1 2 3 4 5; do
+    A11Y_WINDOWS="$(mcp_tool a11y_windows '{}')"
+    if printf '%s' "$A11Y_WINDOWS" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if any(w.get("packageName")=="kr.kivilab.appbot.debug" for w in d["windows"]) else 1)'; then A11Y_OK=1; break; fi
+    sleep 1
+  done
+  echo "a11y_windows -> $A11Y_WINDOWS"
+  [ "$A11Y_OK" = 1 ] || { echo "FAIL: a11y_windows did not list the AppBot window"; exit 1; }
+  echo "FAST SMOKE PASS: MCP check fast smoke in ${SECONDS}s (full suite is skipped on pull_request; MCP_CHECK_MODE=full runs it)"
+  exit 0
+fi
+
 # OAuth device-pairing end-to-end: generate the owner-only code via actual Compose UI,
 # exercise PKCE/DCR/token exchange/MCP and finally revoke via that same UI.
 # Never print the temporary code, OAuth access/refresh tokens or browser redirect code.
@@ -1020,6 +1115,9 @@ if ! tap_by_resid "settings_skip_ad_switch"; then
   settings_close_required
 fi
 sleep 1
+# A lost tap looks exactly like a missed press below, so the switch itself is checked first.
+curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; assert json.load(sys.stdin)["skipAd"]["enabled"] is True' \
+  || { echo "FAIL: the skip-ad switch is not on after the tap"; exit 1; }
 # Real failure, PR 667's own run 46261076351: measuring from the `am start` command itself
 # included Activity cold-launch overhead (2493ms total) having nothing to do with how fast
 # AppBotA11yService reacts -- the "<1s" proof is about accessibility-event detection-to-click
@@ -1059,6 +1157,7 @@ if (( ! SKIP_AD_MATCHED )); then
   else
     echo "FAIL: newly shown skip-ad fixture had no matching press (shown=$SKIP_AD_SHOWN_AT_MS, observed=$SKIP_AD_PRESSED_AT_MS, previous=$SKIP_AD_PREV_PRESS_MS)"
   fi
+  adb logcat -d -s AppBotSkipAd | tail -n 20 || true
   exit 1
 fi
 SKIP_AD_ELAPSED_MS=$((SKIP_AD_PRESSED_AT_MS - SKIP_AD_SHOWN_AT_MS))
@@ -1250,7 +1349,7 @@ adb shell am start -n "$PKG/$NS.MainActivity" --ez debug_skip_ad_fixture_mode fa
 remove_secondary_display
 sleep 1
 dismiss_anr_and_relaunch
-tap_by_resid "consent_continue_button" || true
+tap_until_gone "consent_continue_button" || true
 sleep 1
 [ -z "$SKIP_AD_QA_FAILED" ] || { echo "FAIL: the Skip Ad fixture suite did not pass (exit $SKIP_AD_QA_RC)"; exit 1; }
 
@@ -2127,7 +2226,7 @@ dismiss_anr_and_relaunch
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 2
 dismiss_anr_and_relaunch
-tap_by_resid "consent_continue_button" || true
+tap_until_gone "consent_continue_button" || true
 sleep 1
 retired_health_alive() {
   curl -fsS --max-time 3 http://127.0.0.1:8765/health 2>/dev/null | python3 -c '
@@ -2591,6 +2690,7 @@ echo "PASS: cdp seam: open/eval/click/type/screenshot on a data page, cdp:<port>
 . .github/workflows/scripts/android-appbot-browser-check.sh
 . .github/workflows/scripts/android-appbot-flow-check.sh
 . .github/workflows/scripts/android-appbot-media-check.sh
+. .github/workflows/scripts/android-appbot-agy-shell-check.sh
 
 # --- Owner order 2026-12-09: read-only KakaoTalk tools proven on a stand-in app that carries com.kakao.talk (never the real app) ---
 SAF_ST="$(mcp_tool saf_stat '{"label":"documents","path":"appbot/saf-proof.txt"}')"

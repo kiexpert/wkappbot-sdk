@@ -113,7 +113,7 @@ class AgyDispatchTest {
         assertEquals(AgyCommand.LINKER, one[0])
         assertTrue(one.contains("--mode") && one[one.indexOf("--mode") + 1] == "plan")
         assertFalse(one.any { it.contains("dangerously") })
-        assertEquals(brief, one[one.indexOf("-p") + 1]) // the brief travels as one argument, never through a shell
+        assertEquals(brief + "\n" + AgyCommand.SHELL_NOTE, one[one.indexOf("-p") + 1]) // the brief travels as one argument, never through a shell
     }
 
     @Test fun aRenamedModelIsAskedAgainUnderANameAgyKnows() {
@@ -260,7 +260,7 @@ class AgyDispatchTest {
         start(d); start(d)
         assertEquals(3, tasks(f).size)
         assertTrue(AgyProof.MARKER in tasks(f)[0])
-        assertEquals(listOf(brief, brief), tasks(f).drop(1))
+        assertEquals(List(2) { brief + "\n" + AgyCommand.SHELL_NOTE }, tasks(f).drop(1))
     }
 
     @Test fun aNewAppAgyOrHookFileAsksForANewProof() {

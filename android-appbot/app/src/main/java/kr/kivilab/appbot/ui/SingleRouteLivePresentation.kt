@@ -84,6 +84,16 @@ internal class SingleRouteLivePresentation<R : Any> {
         if (waiting.remove(key) != null) waitingRows = waiting.values.toList()
     }
 
+    /** The words the waiting row of that sentence shows now, late live words included; null when none.
+     * Read before a final text replaces them, so a fallback entry never saves a shorter prefix. */
+    @Synchronized fun waitingText(key: Any): String? {
+        val view = waiting[key]?.second?.view ?: return null
+        val words = view.words.filterNot { it.text == CORRECTING && !it.stable }
+        val text = if (words.isNotEmpty()) words.joinToString(" ") { it.text }
+            else (view.stable + view.tentative).removeSuffix(" $CORRECTING").trim()
+        return text.takeIf { it.isNotBlank() }
+    }
+
     /** The final text of that exact sentence replaces its preview words on the same utterance row. Other rows are untouched,
      * and a blank or unknown final changes nothing, so no recognized word vanishes in between. */
     @Synchronized fun finalized(key: Any, text: String) {
