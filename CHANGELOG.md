@@ -51,6 +51,16 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
+## [7.14.328-sdk] - 2026-12-28
+
+### Fixed
+
+- `file edit` with a multi-line `--old-string` no longer removes the blanks outside the match.
+- `eye stop` ends the background Eye on macOS and returns once it is really gone.
+- The built-in shell (`wksh`) reads and runs a script one complete command at a time, as bash does, so a command can change how the lines after it are read.
+- `wksh`: a write that fails, for example on a full disk, prints one line and returns non-zero instead of ending in an exception.
+- `wksh`: `sort` says why a file cannot be read, and process substitution names the command that failed.
+
 ## [7.14.310-sdk] - 2026-12-26
 
 ### Fixed
