@@ -11,6 +11,11 @@ Base: `exp/rank15-round2-20261228` (`0f0c98f`, stacked on #1440 → #1442 → th
 > softmin τ=32 aggregation. Synthetic eSpeak-NG TTS retrieval diagnostics only — **not**
 > human whisper recognition accuracy. Host numpy/python latency, not device timing.
 
+> **What "held-out" means here**: the queries are other speeds of the same synthetic voice and the same
+> syllables as the gallery. It is a speed split, not new speakers or new recordings.
+> softmin tau=32 was chosen on the same G{1,2} queries it is reported on, so 77.011% / 96.680% is a
+> best-of-choices figure, not a validation; 76.187% / 96.590% (min) carries no such choice.
+
 ## 0. Reproduction and rules
 
 - Round-2 baseline reproduced exactly on the identical 24,628 H1 queries: shortlist recall
@@ -182,7 +187,7 @@ time profiles are in JSON (`time_profiles_P24`; onset w_i = 1+1.5·e^(−i/4)).
   models (박찬응 2006). The homophone part cannot be fixed acoustically; it needs a
   pronunciation-lexicon / language-model tie-break or equivalence-class scoring.
 
-## 6. Part E — best combination validated on G{1} and G{1,2} held-out
+## 6. Part E — best combination on G{1} and on the other speeds of G{1,2}
 
 Best fine variant (selected by G1 top-1 among A/B/C): `combo_featcmvn_res48_b8` =
 CMVN band-rank profile (8-dim float, zero mean unit variance over 48 resampled points),
@@ -200,7 +205,8 @@ squared-L2 DTW cost, band 8, symmetric2 weights.
 Per held-out speed (best fine): G1 1.5x 78.824/97.528, 2x 73.578/95.415, 3x 57.632/83.584,
 4x 50.672/81.506 (baseline 60.47/54.00/42.25/32.75 top-1). G12 + softmin τ32: 1.5x
 80.283/98.710, 3x 78.655/96.268, 4x 71.493/94.864. Every mode/rate improved; the G{1,2}
-configuration is an independent gallery/query validation of the G1 selection.
+configuration uses another gallery and a subset of the same synthetic queries, so it checks the G1
+selection against a gallery change only.
 
 Pareto alternatives (host fine ms/q in parentheses):
 - `band3_b` 48.822/80.871 (1.35 ms — faster than baseline);
@@ -220,7 +226,7 @@ Adding the slope constraint on top of the best variant did not help (65.089/88.7
    ambiguity but not necessarily identical codes. Strict tie rejection is a fixed evaluation
    convention, not a product tie-break; ties are reported separately.
 3. Selection: the best variant and its band were chosen on the G1 24,628 query set; the G{1,2}
-   result (+12.29 pp) is a held-out-gallery validation. No further per-rate tuning was done.
+   result (+12.29 pp) uses another gallery, but its softmin tau=32 was chosen on those same queries. No further per-rate tuning was done.
 4. Aggregation temperature τ depends on the score scale (integer popcount vs float L2²).
 5. Latency is a host numpy/python port in a 4-worker pool (4-core container); not Android
    timing. 13–20 ms/q is too slow for the on-device path as-is; Kotlin port and vectorisation

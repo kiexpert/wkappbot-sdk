@@ -11,6 +11,9 @@
 
 ---
 
+> **What "held-out" means here**: the queries are other speeds of the same synthetic voice and the same
+> syllables as the gallery. It is a speed split, not new speakers or new recordings.
+
 ## 0. 재현·규칙·새 채점
 
 - 2·3차 기준선을 동일 24,628 질의에서 **정확히 재현**: `base_dtw24_b4` strict 47.596/79.860 (3차와 동일), `r3_best_cmvn48_b8` strict 65.352/89.569 (동일). G{1,2} 기준 dtw24: min 64.719/92.691, softmin τ32 67.274/92.935 (3차와 동일), G{1,2,4} τ12 69.833 (동일).
@@ -98,7 +101,7 @@
 | G{1,2,4} softmin τ32 | 68.113 / 74.439 | 78.816 / 87.270 | 81.780 / 90.786 | 18.269 |
 
 *(top-5 값은 `round4-metrics.json` `round4-partB.json`: 4차 최고 G12 τ32 **97.764**, equiv top-5 **98.194**; G124 τ16 **98.180**, equiv top-5 **98.664**.)*
-- **과적합 방지**: 모든 레버는 G{1}에서 선별 → **독립 갤러리·질의 구성의 G{1,2} held-out에서 검증**(G1 최고안 +4.01pp strict / +4.64 equiv vs 3차 최고). G{1,2,4}는 추가 +1.28pp.
+- **과적합 방지**: 모든 레버는 G{1}에서 선별 → **갤러리를 바꾼 G{1,2}에서 확인**(질의는 같은 합성 목소리의 다른 빠르기)(G1 최고안 +4.01pp strict / +4.64 equiv vs 3차 최고). G{1,2,4}는 추가 +1.28pp.
 - **τ 재보정**: float 점수(4차 최고안)에서 최적 τ는 G12 **32**, G124 **16**; round-3 정수 popcount dtw24는 G12 24·G124 12가 최적(참고). mean/top2mean은 min·softmin보다 낮고, softmin τ가 32~64를 넘으면 급락.
 
 ---

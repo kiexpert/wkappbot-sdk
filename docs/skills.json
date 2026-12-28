@@ -237,8 +237,8 @@
   },
   {
     "id": "wisdom-reflex-field-lessons-20261228",
-    "title": "2026-12-28 field lessons (wisdom reflexes): Codex consent one-clean-link sign-in, wk-family-hook gate 1.0.19 / 1.2.9 / 1.2.10, git push gate and gh api Git Data API, browser stage-2 stale delta and Enter, multiplatform browser core 5 rules, Rank15 round-3 score-function ceiling",
-    "desc": "Wisdom reflexes (지혜반사) distilled from the 2026-12-28 field measurements into TRIGGER/ACTION rules: the Codex (--model codex) OpenAI consent one-clean-link sign-in formula and its two guard errors ('Agent registration session changed; restart sign-in' = client_auth_session_dump session guard, 'Operation timed out' = the page's 5-second Sentinel token wait), the wk-family-hook gate self-check failure chain (wkappbot-code 1.0.19 allows 'git checkout -- .'; 1.2.9 gate system grep SIGSEGV on Hangul on Android 14/15; 1.2.10 is the pin; run_command/CommandLine mapping; quoted redirect/tee bypass; 'committee' tee false positive), the git/PR workflow ([push-owner-gate] -> gh api Git Data API and PATCH ref force=false fast-forward, GitHub App workflows 403 -> <details> patch, squash merge -> git rebase --onto origin/main, public text '주인님', no reinventing the owner's real-time sort/merge), the browser stage-2 fixes (stale delta with NavTrack + settle.js, press Enter requestSubmit) and the multiplatform core 5 rules, and the Rank15 round-3 lesson (the 48.75% 'ceiling' was the score function's ceiling: 47.596%->65.352% top-1 with CMVN band-rank profile + res48 + L2 DTW band 8; normal-mode gap = homograph duplicate templates). Korean keywords: 지혜반사, 실측 교훈, 재발방지, 성공 공식, 코덱스 로그인, OpenAI 동의, 가족 훅, 게이트 자기점검, 푸시 거부, Git Data API, 워크플로 403, 스쿼시 리베이스, 브라우저 delta, 엔터 제출, 코어 공용화, 속삭토큰, 점수 함수 천장, 동음이의 중복.",
+    "title": "2026-12-28 field lessons (wisdom reflexes): Codex consent one-clean-link sign-in, wk-family-hook gate 1.0.19 / 1.2.9 / 1.2.10, git push gate and gh auth setup-git, browser stage-2 stale delta and Enter, multiplatform browser core 5 rules, Rank15 round-3 score-function ceiling",
+    "desc": "Wisdom reflexes (지혜반사) distilled from the 2026-12-28 field measurements into TRIGGER/ACTION rules: the Codex (--model codex) OpenAI consent one-clean-link sign-in formula and its two guard errors ('Agent registration session changed; restart sign-in' = client_auth_session_dump session guard, 'Operation timed out' = the page's 5-second Sentinel token wait), the wk-family-hook gate self-check failure chain (wkappbot-code 1.0.19 allows 'git checkout -- .'; 1.2.9 gate system grep SIGSEGV on Hangul on Android 14/15; 1.2.10 is the pin; run_command/CommandLine mapping; quoted redirect/tee bypass; 'committee' tee false positive), the git/PR workflow ([push-owner-gate] -> gh auth setup-git and plain git push, never an upload past the refusal, GitHub App workflows 403 -> <details> patch, squash merge -> git rebase --onto origin/main, public text '주인님', no reinventing the owner's real-time sort/merge), the browser stage-2 fixes (stale delta with NavTrack + settle.js, press Enter requestSubmit) and the multiplatform core 5 rules, and the Rank15 round-3 lesson (the 48.75% 'ceiling' was the score function's ceiling: 47.596%->65.352% top-1 with CMVN band-rank profile + res48 + L2 DTW band 8; normal-mode gap = homograph duplicate templates). Korean keywords: 지혜반사, 실측 교훈, 재발방지, 성공 공식, 코덱스 로그인, OpenAI 동의, 가족 훅, 게이트 자기점검, 푸시 거부, gh auth setup-git, 워크플로 403, 스쿼시 리베이스, 브라우저 delta, 엔터 제출, 코어 공용화, 속삭토큰, 점수 함수 천장, 동음이의 중복.",
     "tags": [
       "wisdom reflex",
       "wisdom reflexes",
@@ -287,7 +287,7 @@
       "redirect quote bypass",
       "따옴표 우회",
       "push-owner-gate",
-      "gh api",
+      "gh auth setup-git",
       "Git Data API",
       "force=false",
       "fast-forward",
@@ -337,12 +337,12 @@
     "status": "public",
     "sourcePath": "skills/wkappbot-sdk/wisdom-reflex-field-lessons-20261228.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/wisdom-reflex-field-lessons-20261228.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=2026-12-28%20field%20lessons%20(wisdom%20reflexes)%3A%20Codex%20consent%20one-clean-link%20sign-in%2C%20wk-family-hook%20gate%201.0.19%20%2F%201.2.9%20%2F%201.2.10%2C%20git%20push%20gate%20and%20gh%20api%20Git%20Data%20API%2C%20browser%20stage-2%20stale%20delta%20and%20Enter%2C%20multiplatform%20browser%20core%205%20rules%2C%20Rank15%20round-3%20score-function%20ceiling&label=daily"
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=2026-12-28%20field%20lessons%20(wisdom%20reflexes)%3A%20Codex%20consent%20one-clean-link%20sign-in%2C%20wk-family-hook%20gate%201.0.19%20%2F%201.2.9%20%2F%201.2.10%2C%20git%20push%20gate%20and%20gh%20auth%20setup-git%2C%20browser%20stage-2%20stale%20delta%20and%20Enter%2C%20multiplatform%20browser%20core%205%20rules%2C%20Rank15%20round-3%20score-function%20ceiling&label=daily"
   },
   {
     "id": "wisdom-reflex-field-lessons-20261228-howto",
-    "title": "2026-12-28 field lessons howto: one-clean-link codex sign-in steps, family hook proof and gate pin 1.2.10, gh api Git Data API push and workflows patch, browser stage-2 checks and core migration checklist, Rank15 round-3 reproduction and score definitions",
-    "desc": "T2 howto for wisdom-reflex-field-lessons-20261228. Step-by-step recipes: the Codex sign-in sequence with the loopback listener probe and the do-not list; the wk-family-hook self-check reproduction, gate rc table, prepare-harness.py pin change to wkappbot-code 1.2.10, proof runs and quote/tee payload cases; gh api Git Data API push with PATCH ref force=false fast-forward, workflows 403 <details> patch, squash-merge rebase --onto origin/main; browser stage-2 checks (stale delta reset, press Enter requestSubmit, browser_find, browser_fill_form) and the 5-rule core migration checklist; Rank15 round-3 reproduction, score definitions, Pareto alternatives and the duplicate-template diagnostic.",
+    "title": "2026-12-28 field lessons howto: one-clean-link codex sign-in steps, family hook proof and gate pin 1.2.10, refused git push road and workflows patch, browser stage-2 checks and core migration checklist, Rank15 round-3 reproduction and score definitions",
+    "desc": "T2 howto for wisdom-reflex-field-lessons-20261228. Step-by-step recipes: the Codex sign-in sequence with the loopback listener probe and the do-not list; the wk-family-hook self-check reproduction, gate rc table, prepare-harness.py pin change to wkappbot-code 1.2.10, proof runs and quote/tee payload cases; the road after a refused git push, workflows 403 <details> patch, squash-merge rebase --onto origin/main; browser stage-2 checks (stale delta reset, press Enter requestSubmit, browser_find, browser_fill_form) and the 5-rule core migration checklist; Rank15 round-3 reproduction, score definitions, Pareto alternatives and the duplicate-template diagnostic.",
     "tags": [
       "wisdom reflex",
       "howto",
@@ -372,7 +372,7 @@
       "committee",
       "family-hook-gate-proof.mjs",
       "family-hook-redirect-selftest.sh",
-      "gh api",
+      "gh auth setup-git",
       "Git Data API",
       "force=false",
       "fast-forward",
@@ -418,7 +418,7 @@
     "status": "public",
     "sourcePath": "skills/wkappbot-sdk/wisdom-reflex-field-lessons-20261228-howto.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/wisdom-reflex-field-lessons-20261228-howto.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=2026-12-28%20field%20lessons%20howto%3A%20one-clean-link%20codex%20sign-in%20steps%2C%20family%20hook%20proof%20and%20gate%20pin%201.2.10%2C%20gh%20api%20Git%20Data%20API%20push%20and%20workflows%20patch%2C%20browser%20stage-2%20checks%20and%20core%20migration%20checklist%2C%20Rank15%20round-3%20reproduction%20and%20score%20definitions&label=daily"
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=2026-12-28%20field%20lessons%20howto%3A%20one-clean-link%20codex%20sign-in%20steps%2C%20family%20hook%20proof%20and%20gate%20pin%201.2.10%2C%20refused%20git%20push%20road%20and%20workflows%20patch%2C%20browser%20stage-2%20checks%20and%20core%20migration%20checklist%2C%20Rank15%20round-3%20reproduction%20and%20score%20definitions&label=daily"
   },
   {
     "id": "wisdom-reflex-field-lessons-20261228-ref",
@@ -457,7 +457,7 @@
       "tee",
       "committee",
       "push-owner-gate",
-      "gh api",
+      "gh auth setup-git",
       "Git Data API",
       "force=false",
       "workflows 403",
@@ -1506,8 +1506,8 @@
   },
   {
     "id": "agent-cmd-parallel-sectors-and-gates-howto",
-    "title": "Agent.cmd parallel sectors and gates howto: phone dispatch calls, 584/597-character sector briefs, wk-family-hook gate self-check reproduction, prepare-harness 1.2.10 pin, gh api fallback",
-    "desc": "T2 howto for agent-cmd-parallel-sectors-and-gates. Paste-ready wkappbot_cli exec Agent.cmd calls for --model agy and --model codex, the measured 584-character and 597-character sector briefs, task_status and ai_recv sector_answer handling, the wk-family-hook gate self-check reproduction with wkharness-lite.sh rc codes, the prepare-harness.py pin patch to wkappbot-code 1.2.10 (1.2.9 is not the pin: its gate's grep crashes on Hangul on Android 14/15), the loopback listener probe, and the gh api Git Data API fallback when AppBot MCP writes answer github_no_matching_current_enrollment.",
+    "title": "Agent.cmd parallel sectors and gates howto: phone dispatch calls, 584/597-character sector briefs, wk-family-hook gate self-check reproduction, prepare-harness 1.2.10 pin, refused git push road",
+    "desc": "T2 howto for agent-cmd-parallel-sectors-and-gates. Paste-ready wkappbot_cli exec Agent.cmd calls for --model agy and --model codex, the measured 584-character and 597-character sector briefs, task_status and ai_recv sector_answer handling, the wk-family-hook gate self-check reproduction with wkharness-lite.sh rc codes, the prepare-harness.py pin patch to wkappbot-code 1.2.10 (1.2.9 is not the pin: its gate's grep crashes on Hangul on Android 14/15), the loopback listener probe, and the road after a refused git push.",
     "tags": [
       "agent-cmd",
       "howto",
@@ -1536,7 +1536,7 @@
       "sector_answer",
       "task_status",
       "wkappbot_cli",
-      "gh api",
+      "gh auth setup-git",
       "Git Data API",
       "fallback",
       "앱봇",
@@ -1551,7 +1551,7 @@
     "status": "public",
     "sourcePath": "skills/wkappbot-sdk/agent-cmd-parallel-sectors-and-gates-howto.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/agent-cmd-parallel-sectors-and-gates-howto.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Agent.cmd%20parallel%20sectors%20and%20gates%20howto%3A%20phone%20dispatch%20calls%2C%20584%2F597-character%20sector%20briefs%2C%20wk-family-hook%20gate%20self-check%20reproduction%2C%20prepare-harness%201.2.10%20pin%2C%20gh%20api%20fallback&label=daily"
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Agent.cmd%20parallel%20sectors%20and%20gates%20howto%3A%20phone%20dispatch%20calls%2C%20584%2F597-character%20sector%20briefs%2C%20wk-family-hook%20gate%20self-check%20reproduction%2C%20prepare-harness%201.2.10%20pin%2C%20refused%20git%20push%20road&label=daily"
   },
   {
     "id": "agent-cmd-parallel-sectors-and-gates-ref",
