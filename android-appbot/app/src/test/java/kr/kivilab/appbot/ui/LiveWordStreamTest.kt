@@ -27,6 +27,27 @@ class LiveWordStreamTest {
         assertNull(r.update(emptyList(), 35, mono))
     }
 
+    @Test fun aShorterDuplicateRevisionDoesNotDemoteWordsAlreadyStable() {
+        val r = LiveWordDeltaReducer()
+        r.update(tok(0f to "▁지", 0.1f to "하", 0.2f to "철", 0.5f to "▁다리"), 20, mono)
+        val full = r.update(tok(0f to "▁지", 0.1f to "하", 0.2f to "철", 0.5f to "▁다리", 0.6f to "▁를"), 30, mono)!!
+        assertEquals(listOf("지하철", "다리", "를"), full.map { it.text })
+        assertEquals(listOf(true, true, false), full.map { it.stable })
+        // A shorter duplicate of the same utterance repeats only the words already shown: no change, no demotion.
+        assertNull(r.update(tok(0f to "▁지", 0.1f to "하", 0.2f to "철"), 32, mono))
+        // The next real revision still grows from the last accepted words, keeping their stable prefix.
+        val next = r.update(tok(0f to "▁지", 0.1f to "하", 0.2f to "철", 0.5f to "▁다리", 0.6f to "▁를", 0.8f to "▁먹"), 40, mono)!!
+        assertEquals(listOf(true, true, true, false), next.map { it.stable })
+    }
+
+    @Test fun aShorterRevisionThatChangesEarlierWordsIsStillShown() {
+        val r = LiveWordDeltaReducer()
+        r.update(tok(0f to "▁지", 0.1f to "하", 0.2f to "철", 0.5f to "▁다리", 0.6f to "▁를"), 30, mono)
+        val corrected = r.update(tok(0f to "▁지", 0.1f to "하", 0.5f to "▁다리"), 32, mono)!!
+        assertEquals(listOf("지하", "다리"), corrected.map { it.text })
+        assertEquals(listOf(false, false), corrected.map { it.stable })
+    }
+
     @Test fun resetForgetsThePreviousUtterance() {
         val r = LiveWordDeltaReducer()
         r.update(tok(0f to " 안녕", 0.5f to " 하세요"), 40, mono)
