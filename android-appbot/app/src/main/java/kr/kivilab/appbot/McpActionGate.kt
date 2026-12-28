@@ -195,6 +195,9 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
             else -> emptyList()
         }
 
+        /** True for the `wkappbot_cli` verbs the gateway answers itself: `skill ...` and `reflex ...` (the same split as isGatewayVerb in cloudflare-gateway/src/skills.js). */
+        fun gatewayVerb(argv: List<String>): Boolean = argv.firstOrNull()?.lowercase() in setOf("skill", "reflex")
+
         /** Word count of a `skill search ...` command, or null when argv is not a skill search. */
         fun skillSearchWords(argv: List<String>): Int? {
             if (argv.size < 2 || argv[0] != "skill" || argv[1] != "search") return null
@@ -221,8 +224,15 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
             return rest
         }
 
+        /**
+         * The skill id of a whole read: `skill read <id>` (or show), bare or with the documented `--if-newer` refresh, which the gateway accepts for a
+         * receipt too. A projected read (`--keep`) or any other form returns null and never counts as read.
+         */
         fun completeSkillRead(argv: List<String>): String? =
-            argv.getOrNull(2)?.takeIf { argv.size == 3 && argv[0] == "skill" && argv[1] in setOf("read", "show") && SKILL_ID.matches(it) }
+            argv.getOrNull(2)?.takeIf {
+                argv[0] == "skill" && argv[1] in setOf("read", "show") && SKILL_ID.matches(it) &&
+                    (argv.size == 3 || (argv.size == 4 && argv[3] == "--if-newer"))
+            }
 
         private fun isBootstrap(tool: String, argv: List<String>): Boolean =
             tool == "wkappbot_cli" && argv.size >= 2 && argv[0] == "skill" && argv[1] in setOf("read", "show", "search", "list")

@@ -21,12 +21,17 @@ internal class OwnerOfflineDictation private constructor() {
     fun currentStereoStartupDiagnostic(): StereoCaptureContract.StartupDiagnostic? =
         startupDiagnostic.get().takeUnless { stopping.get() }
     private val activeDecoder = AtomicReference<OfflineWhisperSession?>()
+    private val activeFinalPool = AtomicReference<TrackFinalPool?>()
     private val activeCapture = AtomicReference<DictationCaptureLifecycle.Capture?>()
     private val activeGraph = AtomicReference<OfflineDictationPipeline?>()
     // Actual VAD progress and recognized prefixes share one utterance snapshot.
     private val presentation = SingleRouteLivePresentation<OfflineDictationResults.Route>()
     private val workerTiming = DictationWorkerTiming()
+    private val streamDiagnostics = StreamRecognitionDiagnostics(currentRoute = {
+        activeGraph.get()?.routeForPresentation()?.takeUnless { stopping.get() }
+    })
     private val activeReview = AtomicReference<WhisperReviewStore.Capture?>()
+    private val activeRankAdvisory = AtomicReference<Rank15AdvisoryWorker?>()
     /** Anonymous voice numbers of this capture only; forgotten when it stops. */
     private val speakers = LiveUtteranceSpeakers(embed = SpeakerEmbeddingEngine::embed)
 
@@ -62,7 +67,8 @@ internal class OwnerOfflineDictation private constructor() {
 
     fun captureQueueSnapshot(): DictationQueueSnapshot? {
         if (stopping.get()) return null
-        return activeGraph.get()?.queueSnapshot()?.copy(workerTiming = workerTiming.snapshot())
+        return activeGraph.get()?.queueSnapshot()?.copy(workerTiming = workerTiming.snapshot(),
+            streamRecognition = streamDiagnostics.snapshot())
             ?.takeUnless { stopping.get() }
     }
 
@@ -74,8 +80,10 @@ internal class OwnerOfflineDictation private constructor() {
         presentation.stop()
         SavedSentenceSpeakers.current.settle() // before the voices are forgotten
         speakers.close()
+        activeRankAdvisory.getAndSet(null)?.close()
         activeReview.getAndSet(null)?.close()
         activeDecoder.get()?.stop()
+        activeFinalPool.get()?.cancel()
     }
 
     companion object {
@@ -89,6 +97,7 @@ internal class OwnerOfflineDictation private constructor() {
             worker: Executor,
             onListening: () -> Unit,
             afterClose: () -> Unit,
+            trackProof: TrackFinalPool.DeviceProof? = null,
         ): OwnerOfflineDictation? {
             val app = context.applicationContext
             val run = OwnerOfflineDictation()
@@ -115,6 +124,8 @@ internal class OwnerOfflineDictation private constructor() {
                             root, model, permitted,
                         ) ?: return@execute
                         run.activeDecoder.set(decoder)
+                        val trackPool = trackProof?.let { TrackFinalPool.open(app,root,model,permitted,it) }
+                        run.activeFinalPool.set(trackPool)
                         DictationStreamEngine.load(app)
                         DictationWindowEngine.load(app)
                         SpeakerEmbeddingEngine.load(app)
@@ -146,11 +157,22 @@ internal class OwnerOfflineDictation private constructor() {
                                 { route != null && timingRoute() === route }, work)
                         }
                         val canary = review?.let {
+                            // Current lexical probe is not syllable aligned. Qualification and
+                            // a trusted provider are both required; no production provider yet.
+                            val alignment = Rank15AdvisoryContract.productionAlignment()
+                            val rank = if (Rank15AdvisoryContract.productQualified() && alignment != null)
+                                Rank15AdvisoryWorker(Rank15AdvisoryContract.bundled, permitted) {
+                                    Rank15AdvisoryContract.BundledEngine.open {
+                                        app.assets.open(Rank15PublicCandidateBundle.ASSET_PATH)
+                                    }
+                                } else null
+                            run.activeRankAdvisory.set(rank)
+                            if (!permitted()) run.activeRankAdvisory.getAndSet(null)?.close()
                             DeferredReviewCanary(true, permitted, retryThreshold = .55,
                                 review = it, retainRetryPcm = false,
                                 measureAcoustic = { count, work ->
                                     measure(DictationWorkerTiming.Stage.ACOUSTIC_HINT, count, work)
-                                })
+                                }, rankAdvisory = rank, rankAlignment = alignment)
                         }
                         DictationBacklog.level = DictationBacklogMonitor.Level.KEEPING_UP
                         graph = OfflineDictationPipeline(results, controller, owner, recorder, permitted,
@@ -169,10 +191,10 @@ internal class OwnerOfflineDictation private constructor() {
                                     decode = { pcm, count ->
                                         measure(DictationWorkerTiming.Stage.LIVE_PREVIEW, count) { decoder.decodeLivePrefix(pcm, count) }
                                     },
-                                    canAttempt = { permitted() && graph.canPreviewNow() },
+                                    canAttempt = { (permitted() && graph.canPreviewNow()).also(run.streamDiagnostics::fallbackCheck) },
                                 ),
                                 // Word-by-word row while the model is present; the Whisper preview above stays the fallback.
-                                liveStream = CountedLiveWordStream(StreamingLiveWords {
+                                liveStream = CountedLiveWordStream(StreamingLiveWords(run.streamDiagnostics) {
                                     // A model downloaded while listening is picked up at one of the next utterances.
                                     if (permitted()) DictationWindowEngine.current(app) ?: DictationStreamEngine.current() else null
                                 },
@@ -201,7 +223,10 @@ internal class OwnerOfflineDictation private constructor() {
                             onSubmitted = DictationLiveStats.current::submitted,
                             onBacklog = { DictationBacklog.level = it },
                             onCaptureEnded = { run.requestStop() },
-                            workerTiming = run.workerTiming)
+                            workerTiming = run.workerTiming,
+                            trackFinalConfig = trackPool?.config { key ->
+                                run.presentation.heldOrdinal(key)?.let(run.speakers::confirmedOf)
+                            })
                         pipeline = graph
                         run.activeGraph.set(graph)
                         source = null
@@ -214,6 +239,7 @@ internal class OwnerOfflineDictation private constructor() {
                                 graph.waitingRouteForPresentation().takeIf { permitted() },
                                 graph.currentLivePreview().takeIf { permitted() },
                             )
+                            canary?.drainRankAdvisory()
                             DictationLiveStats.current.observe(run.presentation, permitted(), run.speakers::of)
                             if (!notified && controller.state == DictationCaptureLifecycle.State.LISTENING) {
                                 onListening()
@@ -237,7 +263,9 @@ internal class OwnerOfflineDictation private constructor() {
                                     capture?.let { lifecycle?.stop(it) }
                                     run.activeCapture.set(null)
                                 } finally {
-                                    run.activeDecoder.getAndSet(null)?.close()
+                                    try { run.activeFinalPool.getAndSet(null)?.close() } finally {
+                                        run.activeDecoder.getAndSet(null)?.close()
+                                    }
                                 }
                             } finally {
                                 try { ownedDetector?.close() } finally { afterClose() }

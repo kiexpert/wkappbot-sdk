@@ -21,6 +21,8 @@ internal class BoundedOfflineUtterance(
     private val onVoice: ((pcm: ShortArray, ended: Boolean) -> Unit)? = null,
     /** Asked while the ending utterance is still the current one: who takes its words that are read too late for [onLiveTail]. */
     private val lateWords: (() -> (OfflineDictationPipeline.Observation.Partial) -> Unit)? = null,
+    /** Experimental noise-token mask (PR #1454, synthetic-only evidence): null (the default) = off, no frame is skipped. */
+    private val noiseMask: NoiseTokenMask? = null,
 ) : OfflineDictationPipeline.Recognizer {
     constructor(detector: Detector, decode: (ShortArray, Int) -> OfflineDictationPipeline.Observation) :
         this(detector, decode, null)
@@ -153,7 +155,12 @@ internal class BoundedOfflineUtterance(
             // A stream that has shown no word yet leaves the Whisper prefix as its fallback, so the row is never blank.
             if (streaming && (words != null || leadWords != null)) streamShown = true
             if (streaming && streamShown) return words ?: leadWords ?: OfflineDictationPipeline.Observation.None
-            return livePreview?.observe(utterance, frames, speech, wordBoundaryCue) ?: OfflineDictationPipeline.Observation.None
+            if (livePreview == null) return OfflineDictationPipeline.Observation.None
+            // Experimental noise-token mask (PR #1454): a frame that is not speech stays in the utterance for the
+            // final decode, but does not trigger a live preview attempt.
+            if (noiseMask != null && noiseMask.token(frame, 0, FRAME) != NoiseToken.SPEECH)
+                return OfflineDictationPipeline.Observation.None
+            return livePreview.observe(utterance, frames, speech, wordBoundaryCue)
         }
         return try {
             if (speech < MIN_SPEECH) return OfflineDictationPipeline.Observation.Discard
@@ -245,4 +252,19 @@ internal class MeasuredVadDetector(
     private val measure: (() -> Boolean) -> Boolean,
 ) : BoundedOfflineUtterance.Detector by detector {
     override fun speech(frame: ShortArray): Boolean = measure { detector.speech(frame) }
+}
+
+/**
+ * Experimental per-20 ms-frame noise-token vocabulary from the synthetic study PR #1454 (`experiments/audio-tokens-v2`).
+ * Preview gating only: no token admits, drops or rewrites a sentence, its audio or its archive text.
+ */
+internal enum class NoiseToken { SPEECH, SILENCE, NOISE_WHITE, NOISE_PINK, WIND, CLIP, IMPULSE, HUM }
+
+/**
+ * Opt-in noise-token mask (PR #1454: synthetic-only evidence, no human-speech or phone measurement yet).
+ * Left null (off, the shipped default) on [BoundedOfflineUtterance]; a frame passes only as [NoiseToken.SPEECH].
+ */
+internal fun interface NoiseTokenMask {
+    /** Token of the complete 20 ms frame of [count] samples at [offset]; only [NoiseToken.SPEECH] lets a preview run. */
+    fun token(frame: ShortArray, offset: Int, count: Int): NoiseToken
 }

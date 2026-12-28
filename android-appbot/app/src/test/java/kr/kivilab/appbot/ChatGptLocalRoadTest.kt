@@ -179,6 +179,72 @@ class ChatGptLocalRoadTest {
     }
 
     @Test
+    fun aLocalSectorReadsOnLoadThroughThePhoneCatalogueAndThenItsGitReadPasses() {
+        val (host, cli, gitRead) = lockedSector()
+        // The lock still holds: a git read before the required skill is read is refused and never runs.
+        val (blocked, blockedError) = cli(gitRead)
+        assertTrue(blocked, blockedError && blocked.startsWith("REFUSED[skills-lock]") && "on-load" in blocked)
+        assertEquals(0, host.backend.ran("git"))
+
+        // The phone answers the sector's skill read from its catalogue and its own gate records the read for the sector's session.
+        val (read, readError) = cli(listOf("skill", "read", "on-load"))
+        assertFalse(read, readError || read.startsWith("REFUSED["))
+        assertTrue(read, read.contains("# on-load"))
+        assertFalse(cli(listOf("skill", "search", "rank15", "observation", "archive")).second)
+        val (allowed, allowedError) = cli(gitRead)
+        assertFalse(allowed, allowedError)
+        assertEquals("ran", allowed)
+        assertEquals(1, host.backend.ran("git"))
+    }
+
+    @Test
+    fun aRefreshReadWithIfNewerAlsoSatisfiesTheLockForALocalSector() {
+        val (host, cli, gitRead) = lockedSector()
+        val (read, readError) = cli(listOf("skill", "read", "on-load", "--if-newer"))
+        assertFalse(read, readError || read.startsWith("REFUSED["))
+        assertTrue(read, read.contains("# on-load"))
+        assertFalse(cli(listOf("skill", "search", "rank15", "observation", "archive")).second)
+        val (allowed, allowedError) = cli(gitRead)
+        assertFalse(allowed, allowedError)
+        assertEquals(1, host.backend.ran("git"))
+    }
+
+    @Test
+    fun aCatalogueFailureNeverOpensTheSkillsLock() {
+        val (host, cli, gitRead) = lockedSector()
+        host.backend.catalogue = false
+        val (read, readError) = cli(listOf("skill", "read", "on-load"))
+        assertTrue(read, readError && "unreachable" in read)
+        val (blocked, blockedError) = cli(gitRead)
+        assertTrue(blocked, blockedError && blocked.startsWith("REFUSED[skills-lock]"))
+        assertEquals(0, host.backend.ran("git"))
+
+        // Once the catalogue answers again, the same reads open the lock.
+        host.backend.catalogue = true
+        assertFalse(cli(listOf("skill", "read", "on-load")).second)
+        assertFalse(cli(listOf("skill", "search", "rank15", "observation", "archive")).second)
+        val (allowed, allowedError) = cli(gitRead)
+        assertFalse(allowed, allowedError)
+        assertEquals(1, host.backend.ran("git"))
+    }
+
+    /** A release-style gate (required list held) with one verified caller that started a local ChatGPT-plan sector. */
+    private fun lockedSector(): Triple<Host, SectorCli, List<String>> {
+        val host = Host(tmp.newFolder())
+        val caller = host.initialize()
+        host.registry.gate.listRequired = true
+        host.registry.gate.setRequired(RequiredSkills("v1", mapOf("on-load" to "a".repeat(64))))
+        // The caller itself passes the gate the phone enforces in a release build: its own on-load read and intent search.
+        assertTrue(host.registry.gate.recordRead(caller, "on-load", null, null))
+        assertTrue(host.registry.gate.recordSearch(caller, 3))
+        val brief = "wkappbot skill read a\nwkappbot skill read b\nwkappbot skill read c\nreview"
+        val started = host.call(caller, "exec", "Agent.cmd", "--model", "codex", "--brief", brief)
+        assertTrue(started, started.contains("sectorId"))
+        return Triple(host, host.backend.cli!!, listOf("git", "read", "file",
+            "{\"repository_full_name\":\"kiexpert/wkappbot-sdk\",\"path\":\"README.md\"}"))
+    }
+
+    @Test
     fun aPairedCodexKeepsItsWorkUntilThisPhoneCanRunTheSector() {
         val host = Host(tmp.newFolder())
         val caller = host.initialize()
@@ -267,14 +333,29 @@ class ChatGptLocalRoadTest {
     private class Backend(private val dir: File) : McpBackend {
         private val calls = ArrayList<String>()
         var cli: SectorCli? = null
+        /** True while the phone's public skill catalogue answers; false makes every catalogue command fail. */
+        var catalogue = true
         fun ran(verb: String) = calls.count { it == verb }
         override val debuggable = false
         override fun gateBypassed() = false
         override fun serverVersion() = "test"
         override fun toolList() = JSONArray()
+        /** The phone's catalogue road (SkillCatalogue.answer): a read returns the whole body, a search an answer for the words. */
+        override fun skillCommand(argv: List<String>): Pair<String, Boolean>? {
+            if (!catalogue) return "skill catalogue unreachable: IOException" to true
+            return when (argv.getOrNull(1)?.lowercase()) {
+                "read", "show" -> "# ${argv[2]}\nthe whole skill body" to false
+                "search", "find" -> "matches for " + argv.drop(2).joinToString(" ") to false
+                else -> "usage" to true
+            }
+        }
         override fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject {
             assertFalse(ownerGitOAuth)
-            calls += McpArgs.argvOf(args.opt("args")).first()
+            val argv = McpArgs.argvOf(args.opt("args"))
+            // The phone core has no skill handler: without a catalogue the command fails as the core answers it.
+            if (name == "wkappbot_cli" && McpActionGate.gatewayVerb(argv))
+                return McpGateStage.textResult("skill is answered by the gateway (/skills/mcp or /mcp); update the gateway if you see this.", true)
+            calls += argv.first()
             return McpGateStage.textResult("ran", false)
         }
         override fun observeUnpaired(token: String, publicBase: String, toolCall: Boolean) {}
