@@ -457,10 +457,39 @@ def main():
         check(not out["ok"] and "uid=" not in out["stdout"] and (name == "ctypes" or "PermissionError" in out["stderr"]),
               f"python3 cannot go round the gate with {name}", out)
     for name, code in {"child_process": "console.log(require('child_process').execSync('id').toString())",
-                       "worker": "new (require('worker_threads').Worker)('1', {eval: true})",
                        "binding": "process.binding('spawn_sync')"}.items():
         out = run("node", "-e", code)
         check(not out["ok"] and "uid=" not in out["stdout"], f"node cannot go round the gate with {name}", out)
+    # worker threads (--allow-worker): they run in this process and keep the limits it was started with
+    in_worker = ("const up = '.'.repeat(2);"
+                 "const { parentPort } = require('worker_threads'); const fs = require('fs'); const p = require('path');"
+                 "const out = {};"
+                 "try { fs.writeFileSync('worker.txt', 'ok'); out.work = 'ok'; } catch (e) { out.work = e.code; }"
+                 "try { fs.writeFileSync(p.join(process.cwd(), up, up, up, 'worker-escape.txt'), 'x'); out.escape = 'WROTE'; } catch (e) { out.escape = e.code; }"
+                 "try { require('child_process').execSync('id'); out.child = 'RAN'; } catch (e) { out.child = e.code; }"
+                 "parentPort.postMessage(out);")
+    worker = ("const { Worker } = require('worker_threads');"
+              "const w = new Worker(" + json.dumps(in_worker) + ", { eval: true });"
+              "w.on('message', (m) => console.log(JSON.stringify(m)));"
+              "w.on('error', (e) => console.log('ERR ' + e.code));")
+    out = run("node", "-e", worker)
+    check(out["ok"] and out["stdout"].strip() == '{"work":"ok","escape":"ERR_ACCESS_DENIED","child":"ERR_ACCESS_DENIED"}',
+          "a worker thread runs and keeps the file and process limits", out)
+    # a Worker with its own execArgv replaces the inherited Node flags (Node's documented behaviour): the libc hooks of
+    # wkfs.c still hold the same lines in that worker
+    way_out_worker = ("const up = '.'.repeat(2);"
+                      "const { parentPort } = require('worker_threads'); const fs = require('fs'); const p = require('path');"
+                      "const out = {};"
+                      "try { fs.writeFileSync(p.join(process.cwd(), up, up, up, 'worker-escape.txt'), 'x'); out.escape = 'WROTE'; } catch (e) { out.escape = e.code || e.message; }"
+                      "try { const r = require('child_process').spawnSync('id'); out.child = r.error ? r.error.code : 'RAN'; } catch (e) { out.child = e.code || e.message; }"
+                      "parentPort.postMessage(out);")
+    way_out = ("const { Worker } = require('worker_threads');"
+               "const w = new Worker(" + json.dumps(way_out_worker) + ", { eval: true, execArgv: ['--no-permission'] });"
+               "w.on('message', (m) => console.log(JSON.stringify(m)));"
+               "w.on('error', (e) => console.log('ERR ' + e.code));")
+    out = run("node", "-e", way_out)
+    check(out["ok"] and "WROTE" not in out["stdout"] and "RAN" not in out["stdout"] and "uid=" not in out["stdout"],
+          "a worker that drops the Node flags with execArgv still cannot leave the work folder or start a program", out)
 
     out = run("bash", "-c", "python3 -c 'print(6*7)'; node -e 'console.log(6*7)'; echo hi | python3 -c 'print(input())'; "
               "timeout 20 python -c 'print(\"nested\")'; python3 --version; node --version")
