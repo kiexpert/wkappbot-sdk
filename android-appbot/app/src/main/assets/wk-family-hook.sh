@@ -349,6 +349,8 @@ if [ "$CN$FN" != 00 ]; then
       bash|run_command|run_shell_command|shell|shell_command|exec|exec_command)
         if [ -n "$WK_JUDGE" ] && [ -x "$WK_JUDGE" ] && [ -n "$WK_JUDGE_SOCKET" ]; then
           if printf '"%s"' "$T" | "$WK_JUDGE" "$WK_JUDGE_SOCKET" 8 >/dev/null 2>&1; then
+            # the same answer as a gate allow below: agy headless needs auto_approve, codex keeps allow
+            if [ "$FAM" = agy ]; then answer auto_approve "allowed by the app's gate"; fi
             answer allow "allowed by the app's gate"
           fi
           deny "$TOOL text over 1024 bytes and the app did not allow it (fail closed)"

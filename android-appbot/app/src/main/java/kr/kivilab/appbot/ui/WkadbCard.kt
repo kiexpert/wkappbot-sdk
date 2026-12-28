@@ -23,7 +23,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kr.kivilab.appbot.R
 import kr.kivilab.appbot.WkadbOwnerSwitch
-import kr.kivilab.appbot.WkadbPolicy
 import kr.kivilab.appbot.WkadbPolicy.SwitchActor
 import kr.kivilab.appbot.WkadbSwitchStore
 
@@ -40,9 +39,9 @@ private class WkadbPrefsStore(ctx: Context) : WkadbSwitchStore {
 /**
  * wkadb — the virtual-display channel card under 고급 설정 > 개발툴.
  *
- * Minimal skeleton: the owner switch (default OFF, the only path that may turn wkadb on) and its state text are wired
- * through [WkadbPolicy]. The Shizuku UserService binding, the display lifecycle and the MCP tools (`wkadb_*`) come in
- * the next step, so until then enabling reports `shizuku_missing` and the switch stays OFF.
+ * Minimal skeleton: the Shizuku UserService binding, the display lifecycle and the MCP tools (`wkadb_*`) come in the
+ * next step. Until then the switch cannot turn on, so it is greyed out and the card says only that this is being
+ * prepared: it asks the owner to install nothing.
  */
 @Composable
 fun WkadbCard() {
@@ -50,39 +49,24 @@ fun WkadbCard() {
     val store = remember { WkadbPrefsStore(ctx) }
     val grant = remember { WkadbOwnerSwitch(store) }
     var enabled by remember { mutableStateOf(grant.enabled) }
-    var notice by remember { mutableStateOf<String?>(null) }
-    // No Shizuku binding yet in the skeleton: report the state honestly instead of pretending the channel is ready.
-    val state = if (enabled) WkadbPolicy.state(true, WkadbPolicy.ShizukuFacts()) else WkadbPolicy.State.DISABLED
     Card(modifier = Modifier.fillMaxWidth().testTag("settings_wkadb_card")) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.settings_wkadb_title), modifier = Modifier.weight(1f))
-                Switch(checked = enabled, onCheckedChange = { on ->
-                    if (on) {
-                        val refusal = grant.enable(SwitchActor.OWNER, WkadbPolicy.State.SHIZUKU_MISSING)
-                        notice = refusal?.message
-                        enabled = grant.enabled
-                    } else {
+                // only turning off works until the Shizuku binding exists
+                Switch(checked = enabled, enabled = enabled, onCheckedChange = { on ->
+                    if (!on) {
                         grant.disable(SwitchActor.OWNER)
-                        notice = null
                         enabled = grant.enabled
                     }
                 }, modifier = Modifier.testTag("settings_wkadb_switch"))
             }
             Text(stringResource(R.string.settings_wkadb_summary), style = MaterialTheme.typography.bodySmall)
             Text(
-                stringResource(
-                    when (state) {
-                        WkadbPolicy.State.DISABLED -> R.string.settings_wkadb_status_off
-                        else -> R.string.settings_wkadb_status_shizuku
-                    }
-                ),
+                stringResource(R.string.settings_wkadb_status_shizuku),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("settings_wkadb_status"),
             )
-            notice?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("settings_wkadb_notice"))
-            }
         }
     }
 }

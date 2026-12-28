@@ -102,7 +102,8 @@ def main():
             return out.get("decision") or out["hookSpecificOutput"]["permissionDecision"]
 
         for family in ("agy", "codex"):
-            check(decide(family, server(b"allow\n", seen)) == "allow", f"{family}: a long command the app allows passes")
+            passes = "auto_approve" if family == "agy" else "allow"
+            check(decide(family, server(b"allow\n", seen)) == passes, f"{family}: a long command the app allows passes")
             sent = json.loads(seen[-1].decode()[len("judge "):])
             check(sent == long, f"{family}: the app is asked about the whole command as it is")
             check(decide(family, server(b"refused\n", seen)) == "deny", f"{family}: a long command the app refuses is denied")
