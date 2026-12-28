@@ -1,0 +1,11 @@
+{
+ "A_padgrid": 773.1,
+ "C_onset01": 165.0,
+ "C_above": 163.6,
+ "B_rise": 167.6,
+ "L0_zerobase": 167.5,
+ "all5_anchors": 844.8,
+ "production_sketch": 817.1,
+ "f3_cost_250_cands_us_per_query": 15.2,
+ "f3_cost_all3256_us_per_query": 73.0
+}

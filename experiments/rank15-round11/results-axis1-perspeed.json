@@ -1,0 +1,26 @@
+{
+ "integrated": {
+  "normal_120wpm": 91.95,
+  "normal_200wpm": 94.04,
+  "whisper_120wpm": 72.73,
+  "whisper_200wpm": 70.95
+ },
+ "k512_t4_f128_s128": {
+  "normal_120wpm": 98.34,
+  "normal_200wpm": 98.96,
+  "whisper_120wpm": 83.66,
+  "whisper_200wpm": 84.4
+ },
+ "k512_t4_f256_s160": {
+  "normal_120wpm": 98.77,
+  "normal_200wpm": 99.26,
+  "whisper_120wpm": 83.85,
+  "whisper_200wpm": 84.34
+ },
+ "r4_best": {
+  "normal_120wpm": 81.94,
+  "normal_200wpm": 88.88,
+  "whisper_120wpm": 64.74,
+  "whisper_200wpm": 64.86
+ }
+}
