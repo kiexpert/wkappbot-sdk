@@ -10,8 +10,14 @@
 #
 # Output: exactly one JSON answer on stdout, exit 0 always. Exit 2 would make agy treat the hook as crashed and show its
 # own approval prompt, so a deny is an answer, not an exit code.
-#   agy:   {"decision":"allow"|"deny","reason":...}
+#   agy:   {"decision":"allow"|"auto_approve"|"deny","reason":...}
 #   codex: {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"|"deny","permissionDecisionReason":...}}
+#
+# AGY HEADLESS: Antigravity's PreToolUse "allow" is only a pass-through to the normal permission check, and a headless
+# (-p) run soft-denies a prompt it cannot show (observed as "Print mode: soft-denying tool confirmation"). When the shell
+# gate explicitly allows a call, agy is answered "auto_approve" (which still honors the user's own configured rules).
+# Only that branch is auto_approve: deny, a parse failure, an unknown tool and a shell gate refusal keep answering deny.
+# A read-only tool stays "allow" (pass-through), so Antigravity's own read policy still applies.
 #
 # FAIL CLOSED: empty input, a payload that is not one JSON object, no tool_name, a tool that is neither read-only nor
 # gated, a write or command over 16 KB, a missing gate file, a gate crash or timeout -- all answer deny with one reason.
@@ -34,7 +40,7 @@ GATE="$3"
 WORK="$4"
 MAX_JUDGED=16384
 
-# answer allow|deny REASON -- prints the family's answer and exits 0. REASON is sanitised for a JSON string.
+# answer allow|auto_approve|deny REASON -- prints the family's answer and exits 0. REASON is sanitised for a JSON string.
 answer() {
   R=$(printf '%s' "$2" | tr -d '"\\\001-\037')
   if [ "$FAM" = codex ]; then
@@ -343,7 +349,11 @@ if [ "$CN$FN" != 00 ]; then
 fi
 rungate "$G"
 case "$RC" in
-  0) answer allow "allowed by the shell gate" ;;
+  0)
+    # agy's PreToolUse "allow" is only a pass-through to the normal permission check, and headless (-p) soft-denies a
+    # prompt it cannot show. The shell gate has already judged this call, so agy gets "auto_approve"; codex keeps "allow".
+    if [ "$FAM" = agy ]; then answer auto_approve "allowed by the shell gate"; fi
+    answer allow "allowed by the shell gate" ;;
   2)
     L="${OUT%%
 *}"
