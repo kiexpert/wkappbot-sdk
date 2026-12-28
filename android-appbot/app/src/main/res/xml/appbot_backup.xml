@@ -2,4 +2,5 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="wk_owner_git_enrollment.xml" />
     <exclude domain="sharedpref" path="dictation_preferences.xml" />
+    <exclude domain="sharedpref" path="appbot_wkadb.xml" />
 </full-backup-content>
