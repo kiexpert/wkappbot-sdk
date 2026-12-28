@@ -137,7 +137,7 @@ clang++ -O3 -std=c++20 -pthread -ffp-contract=off -I. \
 | 구성 | 경로 | 관계 |
 | --- | --- | --- |
 | 단일 오프라인 HTML 분석기 | `tools/wk-shorthand-local/wk-shorthand-local.html` | 같은 θ-PLL+lattice+echo 로직(JS), 합성/파일 분석. 외부 요청 0 |
-| 피클 미니앱 `🤫 wkhush` | `miniapps/wk-shorthand/index.html` (워크스페이스) | HTML 버전을 앱 화면으로 띄움(합성/파일 모드) |
+| 미니앱 `🤫 wkhush` | `miniapps/wk-shorthand/index.html` (로컬, 미공개) | HTML 버전을 앱 화면으로 띄움(합성/파일 모드) |
 | CLI | `wkhush --shorthand --jsonl` | 데스크톱·파이프용. 웹은 바이너리가 아니라 HTML/미니앱이 대응 |
 
 NDJSON 계약(기본 8키 + 옵트인 지문 12키)은 웹 분석기의 이벤트 스키마와 같은 필드 이름

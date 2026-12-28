@@ -308,6 +308,33 @@ def test_wav_stdin():
         check(rn.returncode == 2 and rn.stdout == "", "non-RIFF file is rejected fail-closed")
 
 
+def test_wav_chunks_and_names():
+    print("== WAV chunk bounds and no names in errors")
+    raw = make_bursts()
+    with tempfile.TemporaryDirectory() as d:
+        def write(name, data):
+            p = os.path.join(d, name)
+            with open(p, "wb") as f:
+                f.write(data)
+            return p
+        clean = run(["--shorthand", "--jsonl", "--wav", write("clean.wav", wav_bytes(raw)), "--fast"])
+        tail = wav_bytes(raw) + b"LIST" + struct.pack("<I", len(raw)) + raw
+        r = run(["--shorthand", "--jsonl", "--wav", write("tail.wav", tail), "--fast"])
+        check(r.returncode == 0 and r.stdout == clean.stdout, "a chunk after data is not decoded as audio")
+        head = wav_bytes(raw)[:36]
+        for size in (0xFFFFFFF8, 0xFFFFFFFF):
+            p = write("huge.wav", head + b"JUNK" + struct.pack("<I", size) + b"data" + struct.pack("<I", 2) + b"ab")
+            h = run(["--shorthand", "--jsonl", "--wav", p, "--fast"], timeout=30)
+            check(h.returncode == 2 and h.stdout == "", "a chunk size of %#x is refused" % size)
+        for args in (["--shorthand", "--wav", os.path.join(d, "secret-name.wav")],
+                     ["--shorthand", "--wav", write("secret-name-bad.wav", b"not a wave file")],
+                     ["--shorthand", os.path.join(d, "secret-name.wav")],
+                     ["--shorthand", "--synth", os.path.join(d, "secret-name")],
+                     ["--shorthand", "--config", os.path.join(d, "secret-name"), "--synth", "train_clean"]):
+            e = run(args, stdin=subprocess.DEVNULL)
+            check(e.returncode == 2 and "secret-name" not in e.stderr + e.stdout, "no name in the error for %r" % (args[1:2],))
+
+
 def test_sigint():
     print("== SIGINT graceful stop")
     if os.name != "posix":
@@ -347,6 +374,7 @@ def main():
     test_speak()
     test_parse_errors()
     test_wav_stdin()
+    test_wav_chunks_and_names()
     test_sigint()
     print("wkhush CLI contract test: checks=%d failed=%d -> %s" % (checks, failed, "PASS" if failed == 0 else "FAIL"))
     return 0 if failed == 0 else 1

@@ -236,7 +236,7 @@ int parse_args(int argc, char** argv, Options* o) {
             }
             o->chunk = (size_t)n;
         } else {
-            std::fprintf(stderr, "wkhush: unknown argument '%s'\n", a.c_str());
+            std::fprintf(stderr, "wkhush: unknown argument (see --help)\n");  // never echoed: it can be a path
             return 2;
         }
     }
@@ -250,13 +250,13 @@ int parse_args(int argc, char** argv, Options* o) {
         return 2;
     }
     if (!find_config(o->config_name.c_str())) {
-        std::fprintf(stderr, "wkhush: unknown --config '%s'\n", o->config_name.c_str());
+        std::fprintf(stderr, "wkhush: unknown --config (see --help)\n");
         return 2;
     }
     if (o->source == Options::Source::Synth) {
         SynthKind k;
         if (!find_synth(o->synth_name, &k)) {
-            std::fprintf(stderr, "wkhush: unknown --synth '%s'\n", o->synth_name.c_str());
+            std::fprintf(stderr, "wkhush: unknown --synth (see --help)\n");
             return 2;
         }
     }
@@ -279,7 +279,7 @@ int parse_args(int argc, char** argv, Options* o) {
         }
         FILE* f = std::fopen(o->path.c_str(), "rb");
         if (!f) {
-            std::fprintf(stderr, "wkhush: cannot open %s\n", o->path.c_str());
+            std::fprintf(stderr, "wkhush: cannot open the input file\n");
             return 2;
         }
         std::fclose(f);
@@ -294,6 +294,16 @@ struct ChunkStream {
     int channels = 1;
     std::vector<int16_t> mono;
 };
+
+// Skips n bytes in steps a 32-bit long can hold: a chunk size is an unsigned 32-bit number from the file.
+bool skip_bytes(FILE* f, uint64_t n) {
+    while (n > 0) {
+        const uint64_t step = n < 0x40000000u ? n : 0x40000000u;
+        if (std::fseek(f, (long)step, SEEK_CUR) != 0) return false;
+        n -= step;
+    }
+    return true;
+}
 
 bool parse_wav_header(FILE* f, uint64_t* data_off, uint64_t* data_len, int* channels, std::string* err) {
     unsigned char hdr[12];
@@ -322,7 +332,7 @@ bool parse_wav_header(FILE* f, uint64_t* data_off, uint64_t* data_len, int* chan
             rate = (int)(fmt[4] | (fmt[5] << 8) | (fmt[6] << 16) | (fmt[7] << 24));
             bits = (int)(fmt[14] | (fmt[15] << 8));
             const uint32_t rest = size - 16;
-            if (rest > 0 && std::fseek(f, (long)(rest + (rest & 1)), SEEK_CUR) != 0) {
+            if (rest > 0 && !skip_bytes(f, (uint64_t)rest + (rest & 1))) {
                 *err = "cannot skip WAV fmt extension";
                 return false;
             }
@@ -354,8 +364,7 @@ bool parse_wav_header(FILE* f, uint64_t* data_off, uint64_t* data_len, int* chan
             *channels = ch;
             return true;
         } else {
-            const uint32_t skip = size + (size & 1);
-            if (std::fseek(f, (long)skip, SEEK_CUR) != 0) {
+            if (!skip_bytes(f, (uint64_t)size + (size & 1))) {
                 *err = "cannot skip WAV chunk";
                 return false;
             }
@@ -510,7 +519,8 @@ int main(int argc, char** argv) {
     std::vector<int16_t> synth_pcm;
     bool synth_loop = false;
     FILE* in = nullptr;
-    uint64_t wav_remaining = 0;  // bytes; 0 = read until EOF
+    uint64_t wav_remaining = 0;  // bytes left in the data chunk, when its size is known
+    bool wav_sized = false;      // false = unknown size (0 or 0xFFFFFFFF, a streamed header): read until EOF
     int wav_channels = 1;
     const size_t chunk = opt.chunk;
 
@@ -534,12 +544,13 @@ int main(int argc, char** argv) {
                 int ch = 1;
                 std::string err;
                 if (!parse_wav_header(in, &off, &len, &ch, &err)) {
-                    std::fprintf(stderr, "wkhush: %s: %s\n", opt.path.c_str(), err.c_str());
+                    std::fprintf(stderr, "wkhush: input file: %s\n", err.c_str());
                     std::fclose(in);
                     wk_runner_destroy(h);
                     return 2;
                 }
                 wav_remaining = len;
+                wav_sized = len != 0;
                 wav_channels = ch;
                 source_desc = "wav";
             }
@@ -553,7 +564,7 @@ int main(int argc, char** argv) {
             break;
     }
     if ((opt.source == Options::Source::Raw || opt.source == Options::Source::Wav) && !in) {
-        std::fprintf(stderr, "wkhush: cannot open %s\n", opt.path.c_str());
+        std::fprintf(stderr, "wkhush: cannot open the input file\n");
         wk_runner_destroy(h);
         return 2;
     }
@@ -589,7 +600,7 @@ int main(int argc, char** argv) {
         const size_t frame_bytes = (size_t)wav_channels * 2;
         while (!g_stop) {
             size_t frames = chunk;
-            if (wav_remaining > 0) {
+            if (wav_sized) {
                 const uint64_t left_frames = wav_remaining / frame_bytes;
                 if (left_frames == 0) break;
                 if (frames > left_frames) frames = (size_t)left_frames;
@@ -597,7 +608,7 @@ int main(int argc, char** argv) {
             const size_t got = std::fread(wav_buf.data(), frame_bytes, frames, in);
             if (got == 0) break;
             const size_t got_bytes = got * frame_bytes;
-            if (wav_remaining > 0) {
+            if (wav_sized) {
                 wav_remaining = wav_remaining > got_bytes ? wav_remaining - got_bytes : 0;
             }
             if (wav_channels == 1) {
