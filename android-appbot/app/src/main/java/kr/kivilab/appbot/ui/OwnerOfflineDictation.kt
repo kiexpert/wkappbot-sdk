@@ -28,6 +28,7 @@ internal class OwnerOfflineDictation private constructor() {
     private val presentation = SingleRouteLivePresentation<OfflineDictationResults.Route>()
     private val workerTiming = DictationWorkerTiming()
     private val activeReview = AtomicReference<WhisperReviewStore.Capture?>()
+    private val activeRankAdvisory = AtomicReference<Rank15AdvisoryWorker?>()
     /** Anonymous voice numbers of this capture only; forgotten when it stops. */
     private val speakers = LiveUtteranceSpeakers(embed = SpeakerEmbeddingEngine::embed)
 
@@ -75,6 +76,7 @@ internal class OwnerOfflineDictation private constructor() {
         presentation.stop()
         SavedSentenceSpeakers.current.settle() // before the voices are forgotten
         speakers.close()
+        activeRankAdvisory.getAndSet(null)?.close()
         activeReview.getAndSet(null)?.close()
         activeDecoder.get()?.stop()
         activeFinalPool.get()?.cancel()
@@ -151,11 +153,22 @@ internal class OwnerOfflineDictation private constructor() {
                                 { route != null && timingRoute() === route }, work)
                         }
                         val canary = review?.let {
+                            // Current lexical probe is not syllable aligned. Qualification and
+                            // a trusted provider are both required; no production provider yet.
+                            val alignment = Rank15AdvisoryContract.productionAlignment()
+                            val rank = if (Rank15AdvisoryContract.productQualified() && alignment != null)
+                                Rank15AdvisoryWorker(Rank15AdvisoryContract.bundled, permitted) {
+                                    Rank15AdvisoryContract.BundledEngine.open {
+                                        app.assets.open(Rank15PublicCandidateBundle.ASSET_PATH)
+                                    }
+                                } else null
+                            run.activeRankAdvisory.set(rank)
+                            if (!permitted()) run.activeRankAdvisory.getAndSet(null)?.close()
                             DeferredReviewCanary(true, permitted, retryThreshold = .55,
                                 review = it, retainRetryPcm = false,
                                 measureAcoustic = { count, work ->
                                     measure(DictationWorkerTiming.Stage.ACOUSTIC_HINT, count, work)
-                                })
+                                }, rankAdvisory = rank, rankAlignment = alignment)
                         }
                         DictationBacklog.level = DictationBacklogMonitor.Level.KEEPING_UP
                         graph = OfflineDictationPipeline(results, controller, owner, recorder, permitted,
@@ -222,6 +235,7 @@ internal class OwnerOfflineDictation private constructor() {
                                 graph.waitingRouteForPresentation().takeIf { permitted() },
                                 graph.currentLivePreview().takeIf { permitted() },
                             )
+                            canary?.drainRankAdvisory()
                             DictationLiveStats.current.observe(run.presentation, permitted(), run.speakers::of)
                             if (!notified && controller.state == DictationCaptureLifecycle.State.LISTENING) {
                                 onListening()
