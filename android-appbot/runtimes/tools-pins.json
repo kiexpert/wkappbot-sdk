@@ -1,0 +1,482 @@
+{
+ "aarch64": {
+  "packages": {
+   "ca-certificates": {
+    "sha256": "88f0589eed0543064cf74b3c327e5dfe17a83dd00081e285c778872fddce7540",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/c/ca-certificates/ca-certificates_1:2026.12.03_all.deb",
+    "version": "1:2026.12.03"
+   },
+   "fd": {
+    "sha256": "8578ee6a7aeb457b0c2f7fd7657c3f11191970cdf09699fc268577c5d5ca3d7a",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/f/fd/fd_10.5.2_aarch64.deb",
+    "version": "10.5.2"
+   },
+   "fzf": {
+    "sha256": "f91d499d4d5b39f005ed55e63680c3b990c21202edbfa25fbc0f994e89040993",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/f/fzf/fzf_0.77.0_aarch64.deb",
+    "version": "0.77.0"
+   },
+   "jq": {
+    "sha256": "0eac323797c5d70c35f5fb935c58b5fd7528937584a1aebbd5c5b965d1663afa",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/j/jq/jq_1.8.2_aarch64.deb",
+    "version": "1.8.2"
+   },
+   "less": {
+    "sha256": "bff261b48553bcde3a93e0d7c2a51dbb1b7e5025767a1ee9a1cb4459a3789499",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/l/less/less_710_aarch64.deb",
+    "version": "710"
+   },
+   "libandroid-support": {
+    "sha256": "f2f145d6135ad4843ac9670153be3e3944dc1e6f1736d46d2306c28f2b86f517",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-support/libandroid-support_29-1_aarch64.deb",
+    "version": "29-1"
+   },
+   "libbz2": {
+    "sha256": "4335d7f060650b0aabef545d1334c2f9f280223d5962e13c24a00ec934b794ba",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libb/libbz2/libbz2_1.0.8-8_aarch64.deb",
+    "version": "1.0.8-8"
+   },
+   "liblzma": {
+    "sha256": "941f2d822b81dd649ff921d14c024f7823ae55d9ddb085292634a9eb430b0de7",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libl/liblzma/liblzma_5.8.5_aarch64.deb",
+    "version": "5.8.5"
+   },
+   "ncurses": {
+    "sha256": "f44bbfdc3d42ec0217bffa978309390e59cea5a48a9a83226d4a496c42ad0b99",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830_aarch64.deb",
+    "version": "6.6.20260307+really6.5.20250830"
+   },
+   "oniguruma": {
+    "sha256": "93675574c560cd2f75b32f0bd2fdaa693419dd6ac0e6c71c26ce5fd928cae1c5",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/oniguruma/oniguruma_6.9.10-1_aarch64.deb",
+    "version": "6.9.10-1"
+   },
+   "openssl": {
+    "sha256": "7fc9cc8ce4e8212cabb70d782dbfdebffab1a42a5f9aee15b706be19e51a5368",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssl/openssl_1:4.1.1_aarch64.deb",
+    "version": "1:4.1.1"
+   },
+   "openssl-tool": {
+    "sha256": "9922a192080e229a2c0a155af4adf19564c6dbf75019ecfe7a2aabef07612492",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssl-tool/openssl-tool_1:4.1.1_aarch64.deb",
+    "version": "1:4.1.1"
+   },
+   "pcre2": {
+    "sha256": "969ac071b689f7b18aff3443270be8ad87d10c55378de7d0acae86399fb292ee",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/pcre2/pcre2_10.50_aarch64.deb",
+    "version": "10.50"
+   },
+   "ripgrep": {
+    "sha256": "b24d44fd66baf62aeee78c12fabe9dcac6424add0daa271645312d4276be9f59",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/r/ripgrep/ripgrep_16.0.0_aarch64.deb",
+    "version": "16.0.0"
+   },
+   "xz-utils": {
+    "sha256": "a072317e6bfcd3924c4d308c74913fc09662cbdc3c4772fe8aaf2e6b67cfc354",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/x/xz-utils/xz-utils_5.8.5_aarch64.deb",
+    "version": "5.8.5"
+   },
+   "yq": {
+    "sha256": "c640ab621c4df650244c1611abd78c1a32969dd8a29a1ac9b92a8c5408f63e81",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/y/yq/yq_4.55.1_aarch64.deb",
+    "version": "4.55.1"
+   },
+   "zip": {
+    "sha256": "0c121e7f633e439e3c46f6e661e7a3f488ef5ee446cdcff5aed4c9ddf25001bf",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/z/zip/zip_3.0-7_aarch64.deb",
+    "version": "3.0-7"
+   },
+   "zlib": {
+    "sha256": "e3027565ae50bcd8ba5113c988b589754ae192c9cc3e6afbe3e4ed7c06b2598e",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/z/zlib/zlib_1.4_aarch64.deb",
+    "version": "1.4"
+   },
+   "zstd": {
+    "sha256": "c487af7d68664585cc5187330acc7a7a054614cb742fcbb1d8a62e214bb3368a",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/z/zstd/zstd_1.6.0_aarch64.deb",
+    "version": "1.6.0"
+   }
+  },
+  "tools": {
+   "fd": {
+    "bins": [
+     "bin/fd"
+    ],
+    "libs": {},
+    "missing": [],
+    "package": "fd"
+   },
+   "fzf": {
+    "bins": [
+     "bin/fzf"
+    ],
+    "libs": {},
+    "missing": [],
+    "package": "fzf"
+   },
+   "jq": {
+    "bins": [
+     "bin/jq"
+    ],
+    "libs": {
+     "libjq.so": [
+      "jq",
+      "lib/libjq.so"
+     ],
+     "libonig.so": [
+      "oniguruma",
+      "lib/libonig.so"
+     ]
+    },
+    "missing": [],
+    "package": "jq"
+   },
+   "less": {
+    "bins": [
+     "bin/less"
+    ],
+    "libs": {
+     "libncursesw.so.6": [
+      "ncurses",
+      "lib/libncursesw.so.6.5"
+     ],
+     "libpcre2-8.so": [
+      "pcre2",
+      "lib/libpcre2-8.so"
+     ]
+    },
+    "missing": [],
+    "package": "less"
+   },
+   "openssl": {
+    "bins": [
+     "bin/openssl"
+    ],
+    "libs": {
+     "libcrypto.so.4": [
+      "openssl",
+      "lib/libcrypto.so.4"
+     ],
+     "libssl.so.4": [
+      "openssl",
+      "lib/libssl.so.4"
+     ]
+    },
+    "missing": [],
+    "package": "openssl-tool"
+   },
+   "rg": {
+    "bins": [
+     "bin/rg"
+    ],
+    "libs": {
+     "libpcre2-8.so": [
+      "pcre2",
+      "lib/libpcre2-8.so"
+     ]
+    },
+    "missing": [],
+    "package": "ripgrep"
+   },
+   "xz": {
+    "bins": [
+     "bin/xz"
+    ],
+    "libs": {
+     "liblzma.so.5": [
+      "liblzma",
+      "lib/liblzma.so.5.8.5"
+     ]
+    },
+    "missing": [],
+    "package": "xz-utils"
+   },
+   "yq": {
+    "bins": [
+     "bin/yq"
+    ],
+    "libs": {},
+    "missing": [],
+    "package": "yq"
+   },
+   "zip": {
+    "bins": [
+     "bin/zip"
+    ],
+    "libs": {
+     "libandroid-support.so": [
+      "libandroid-support",
+      "lib/libandroid-support.so"
+     ],
+     "libbz2.so.1.0": [
+      "libbz2",
+      "lib/libbz2.so.1.0.8"
+     ]
+    },
+    "missing": [],
+    "package": "zip"
+   },
+   "zstd": {
+    "bins": [
+     "bin/zstd"
+    ],
+    "libs": {
+     "liblzma.so.5": [
+      "liblzma",
+      "lib/liblzma.so.5.8.5"
+     ],
+     "libz.so.1": [
+      "zlib",
+      "lib/libz.so.1.4"
+     ],
+     "libzstd.so.1": [
+      "zstd",
+      "lib/libzstd.so.1.6.0"
+     ]
+    },
+    "missing": [],
+    "package": "zstd"
+   }
+  }
+ },
+ "x86_64": {
+  "packages": {
+   "ca-certificates": {
+    "sha256": "88f0589eed0543064cf74b3c327e5dfe17a83dd00081e285c778872fddce7540",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/c/ca-certificates/ca-certificates_1:2026.12.03_all.deb",
+    "version": "1:2026.12.03"
+   },
+   "fd": {
+    "sha256": "7e63a1d99c5fb87465217d3e57a3dc8deae6c692626ef1f349d44762b9247d6e",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/f/fd/fd_10.5.2_x86_64.deb",
+    "version": "10.5.2"
+   },
+   "fzf": {
+    "sha256": "b078b0cfc669f0647b5296bcc0601a488aebc8ef3cbb24d7b52f86a1c2ec441f",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/f/fzf/fzf_0.77.0_x86_64.deb",
+    "version": "0.77.0"
+   },
+   "jq": {
+    "sha256": "b0a35244083a79ff4263b85e9219361d06988d63317eaa52afee92448ae10e1b",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/j/jq/jq_1.8.2_x86_64.deb",
+    "version": "1.8.2"
+   },
+   "less": {
+    "sha256": "7aa5f3d98f849e810f61b7b5b3a26d9ef763461470fe6331848013aea15eb5a3",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/l/less/less_710_x86_64.deb",
+    "version": "710"
+   },
+   "libandroid-support": {
+    "sha256": "665900760c05959ec076082a0941f05bd452f301e5a70bdfa7383fd3404d44d5",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-support/libandroid-support_29-1_x86_64.deb",
+    "version": "29-1"
+   },
+   "libbz2": {
+    "sha256": "f6f81d38a40c1626202da1e87727e5a3e6de296b1c0eb252af8948646b164ca0",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libb/libbz2/libbz2_1.0.8-8_x86_64.deb",
+    "version": "1.0.8-8"
+   },
+   "liblzma": {
+    "sha256": "20dc2c751cea414312fb1e06c9835e0c31f7ad7a57643745d78fe133878c49f7",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libl/liblzma/liblzma_5.8.5_x86_64.deb",
+    "version": "5.8.5"
+   },
+   "ncurses": {
+    "sha256": "3f30f53c6a41c8450d146d4d42611a44be6ba0a8de1e8bb4dc903109a5fc3ff1",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830_x86_64.deb",
+    "version": "6.6.20260307+really6.5.20250830"
+   },
+   "oniguruma": {
+    "sha256": "af74e1e83551d0a24f24f37f5462e3ec3db12a15588788cb1f54b7628ed8239c",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/oniguruma/oniguruma_6.9.10-1_x86_64.deb",
+    "version": "6.9.10-1"
+   },
+   "openssl": {
+    "sha256": "df37942cf8c626a925392607e920c1ba4e2afd6ff7a38c9b601bbce30c4e240c",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssl/openssl_1:4.1.1_x86_64.deb",
+    "version": "1:4.1.1"
+   },
+   "openssl-tool": {
+    "sha256": "402bdd87c9aeb159b0a93ff6ab317e62028531d53a9dd899b2321adbace2691b",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssl-tool/openssl-tool_1:4.1.1_x86_64.deb",
+    "version": "1:4.1.1"
+   },
+   "pcre2": {
+    "sha256": "8e56597a60a92cd0074d3b55f548bc82032f915bf6b0f96d608a9a90844f0396",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/pcre2/pcre2_10.50_x86_64.deb",
+    "version": "10.50"
+   },
+   "ripgrep": {
+    "sha256": "b7cdac7b0d739a2d27777b6f33aae0c11c331424f98e99ff3ca3c09c82f5a56d",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/r/ripgrep/ripgrep_16.0.0_x86_64.deb",
+    "version": "16.0.0"
+   },
+   "xz-utils": {
+    "sha256": "959100d064193cf80e9590bf93e60b9647c33eb96575a8ffc9098cdba15fdd3c",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/x/xz-utils/xz-utils_5.8.5_x86_64.deb",
+    "version": "5.8.5"
+   },
+   "yq": {
+    "sha256": "628265e1560e32e83d71c02a8b30adf9131c0c09a88777fd90c7ce48af008840",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/y/yq/yq_4.55.1_x86_64.deb",
+    "version": "4.55.1"
+   },
+   "zip": {
+    "sha256": "7d59776ff48d15e049e5046922945eddd3e6bb95ec96bc15c7b3b3b481e8a3d8",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/z/zip/zip_3.0-7_x86_64.deb",
+    "version": "3.0-7"
+   },
+   "zlib": {
+    "sha256": "55ab8f16e492d6ed03c2e2bf701af52cf54a313442dd7adedd3d6f3e3eba2e4f",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/z/zlib/zlib_1.4_x86_64.deb",
+    "version": "1.4"
+   },
+   "zstd": {
+    "sha256": "ca9b36002f306ce1f442867f778276eb9c3b7ce81e5f9ef61c6e03efbaf6b041",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/z/zstd/zstd_1.6.0_x86_64.deb",
+    "version": "1.6.0"
+   }
+  },
+  "tools": {
+   "fd": {
+    "bins": [
+     "bin/fd"
+    ],
+    "libs": {},
+    "missing": [],
+    "package": "fd"
+   },
+   "fzf": {
+    "bins": [
+     "bin/fzf"
+    ],
+    "libs": {},
+    "missing": [],
+    "package": "fzf"
+   },
+   "jq": {
+    "bins": [
+     "bin/jq"
+    ],
+    "libs": {
+     "libjq.so": [
+      "jq",
+      "lib/libjq.so"
+     ],
+     "libonig.so": [
+      "oniguruma",
+      "lib/libonig.so"
+     ]
+    },
+    "missing": [],
+    "package": "jq"
+   },
+   "less": {
+    "bins": [
+     "bin/less"
+    ],
+    "libs": {
+     "libncursesw.so.6": [
+      "ncurses",
+      "lib/libncursesw.so.6.5"
+     ],
+     "libpcre2-8.so": [
+      "pcre2",
+      "lib/libpcre2-8.so"
+     ]
+    },
+    "missing": [],
+    "package": "less"
+   },
+   "openssl": {
+    "bins": [
+     "bin/openssl"
+    ],
+    "libs": {
+     "libcrypto.so.4": [
+      "openssl",
+      "lib/libcrypto.so.4"
+     ],
+     "libssl.so.4": [
+      "openssl",
+      "lib/libssl.so.4"
+     ]
+    },
+    "missing": [],
+    "package": "openssl-tool"
+   },
+   "rg": {
+    "bins": [
+     "bin/rg"
+    ],
+    "libs": {
+     "libpcre2-8.so": [
+      "pcre2",
+      "lib/libpcre2-8.so"
+     ]
+    },
+    "missing": [],
+    "package": "ripgrep"
+   },
+   "xz": {
+    "bins": [
+     "bin/xz"
+    ],
+    "libs": {
+     "liblzma.so.5": [
+      "liblzma",
+      "lib/liblzma.so.5.8.5"
+     ]
+    },
+    "missing": [],
+    "package": "xz-utils"
+   },
+   "yq": {
+    "bins": [
+     "bin/yq"
+    ],
+    "libs": {},
+    "missing": [],
+    "package": "yq"
+   },
+   "zip": {
+    "bins": [
+     "bin/zip"
+    ],
+    "libs": {
+     "libandroid-support.so": [
+      "libandroid-support",
+      "lib/libandroid-support.so"
+     ],
+     "libbz2.so.1.0": [
+      "libbz2",
+      "lib/libbz2.so.1.0.8"
+     ]
+    },
+    "missing": [],
+    "package": "zip"
+   },
+   "zstd": {
+    "bins": [
+     "bin/zstd"
+    ],
+    "libs": {
+     "liblzma.so.5": [
+      "liblzma",
+      "lib/liblzma.so.5.8.5"
+     ],
+     "libz.so.1": [
+      "zlib",
+      "lib/libz.so.1.4"
+     ],
+     "libzstd.so.1": [
+      "zstd",
+      "lib/libzstd.so.1.6.0"
+     ]
+    },
+    "missing": [],
+    "package": "zstd"
+   }
+  }
+ }
+}
