@@ -209,4 +209,9 @@ void wk_runner_set_pipe_fingerprints(WkRunnerHandle* h, int enabled) {
     wk_pipe_set_fingerprints(h->pipe, enabled);
 }
 
+void wk_runner_set_pipe_self_voice(WkRunnerHandle* h, int enabled) {
+    if (!h || !h->pipe) return;
+    wk_pipe_set_self_voice(h->pipe, enabled);
+}
+
 }  // extern "C"

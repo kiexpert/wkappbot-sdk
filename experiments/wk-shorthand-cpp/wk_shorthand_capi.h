@@ -29,7 +29,12 @@ enum WkCapiEventKind {
     WK_CAPI_EV_SYLLABLE = 1,
     WK_CAPI_EV_ECHO_SUPPRESSED = 2,
     WK_CAPI_EV_REJECTED = 3,
-    WK_CAPI_EV_TEMPO_HINT = 4
+    WK_CAPI_EV_TEMPO_HINT = 4,
+    /* Self-Echo Suppressor tag: the --speak self voice came back to the mic.
+     * Reuses the echo fields: parent_t = speak onset, delay_ms = detected lag,
+     * sim = 8-band spectral cosine, wcorr = waveform correlation, gain = RMS
+     * ratio; id = reference (speak) id.  Not a user syllable. */
+    WK_CAPI_EV_SELF_VOICE = 5
 };
 
 /* Flat event record (C ABI — no pointers into library memory). */
