@@ -13,7 +13,7 @@
     "TRIGGER: a Python tool or build script will run in script_selftest / selftest_sidecar on a Windows runner. ACTION: add a safe guard so a no-argument run and a bare `python3 -S` run (no numpy) print a usage line and exit 0, and build.sh without a compiler exits 0 with guidance. Both jobs run on windows-latest (script-selftest.yml job script_selftest; script-selftest-artifact.yml job selftest_sidecar; shared runner run-script-selftests.mjs).",
     "TRIGGER: a Windows runner checkout has been stuck for 10+ minutes. ACTION: cancel and rerun the run (attempt 2). Evidence: run 52308135184 script_selftest attempt 1 checkout stuck 11 min 19 s and was cancelled; attempt 2 finished in 53 s with success. Use `gh run cancel <run-id>`, wait until the run shows cancelled, then `gh run rerun <run-id>`, then `gh run view <run-id> --attempt 2 --json jobs`.",
     "TRIGGER: you write anything from these lessons. ACTION: no real name, account, email, absolute path or secret value; in public text say 주인님; quote only verified numbers with their run ID and scope.",
-    "실전 러너 활용법 -> NAVIGATION: exact commands for the proxy-env push, the <details> workflow patch, workflow_dispatch and artifact download, job/step timing extraction and selftest rerun are in appbot-github-ci-runner-playbook-20261228-howto; dated 2026-12-28 evidence, run IDs and timestamps are in appbot-github-ci-runner-playbook-20261228-ref."
+    "실전 러너 활용법 -> NAVIGATION: the push refusal steps, the <details> workflow patch, workflow_dispatch and artifact download, job/step timing extraction and selftest rerun are in appbot-github-ci-runner-playbook-20261228-howto; dated 2026-12-28 evidence, run IDs and timestamps are in appbot-github-ci-runner-playbook-20261228-ref."
   ],
   "requirements": [
     {
