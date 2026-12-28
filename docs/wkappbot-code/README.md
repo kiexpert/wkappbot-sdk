@@ -7,10 +7,13 @@
 > And it tests the way a person does: **A11Y QA** clicks and reads the real app through its accessibility tree, so a passing test means the screen works, not that a mock passed.
 
 ```bash
-npm i -g wkappbot-code
+npm i -g wkappbot-code && wkcode install   # npm links the commands, wkcode install sets up harness, skills, core and hooks
+wkcode doctor                               # one PASS / WARN / FAIL / SKIP row per part
 ```
 
-The first `wkappbot-code` run finishes the setup once (the health check and the selftest run in the background) and prints the result; the package ships no npm install script.
+The one line works in bash, zsh, cmd and PowerShell 7. In Windows PowerShell 5.1, which has no `&&`, run `npm i -g wkappbot-code; if ($?) { wkcode install }`.
+
+Run `wkcode install` right after npm, before you start Claude Code or any other agent: npm only links the commands. The package ships no npm install script, and its automatic first-run setup happens only when you start `wkappbot-code`, `wkhippo`, `wkroot` or `wkpush`, so a machine that only uses Claude Code never gets the harness without it. `wkcode install --no-npm` skips the slowest parts (the pinned OpenCode and the other AI coding CLIs).
 
 [![npm](https://img.shields.io/npm/v/wkappbot-code?label=npm%20wkappbot-code)](https://www.npmjs.com/package/wkappbot-code)
 Published from this repository's [`npm-publish-wkappbot-code`](../../.github/workflows/npm-publish-wkappbot-code.yml) workflow, with npm provenance.
@@ -24,7 +27,7 @@ Published from this repository's [`npm-publish-wkappbot-code`](../../.github/wor
 - **위즈덤 커널:** 스킬이 기억 역할을 합니다. 잘못된 도구 호출은 실행되기 *전에* 반사 가드가 거부하고, 거부할 때마다 해결 방법이 담긴 스킬 이름을 알려 줍니다. 거부에서 얻은 교훈은 다시 스킬에 새겨집니다.
 - **a11y 연동 하네스:** Windows UIA, Chrome CDP, macOS AX 같은 접근성 트리로 실제 데스크톱·웹 앱을 다룹니다. 컨트롤을 **이름으로** 찾고, 화면 좌표를 쓰지 않으며, 창이 화면 밖에 있어도 동작하고, 사용자의 창 크기를 바꾸지 않습니다.
 - **A11Y QA:** 사람이 하듯 실제 앱을 접근성 트리로 클릭하고 읽는 QA입니다. 그래서 테스트 통과가 곧 실제 화면이 동작한다는 뜻입니다.
-- **설치:** `npm i -g wkappbot-code` 한 줄이면 끝입니다. 설정, 상태 점검, 셀프테스트는 처음 `wkappbot-code`를 실행할 때 한 번 자동으로 돌고, 결과가 한 줄로 나옵니다(설치 스크립트는 따로 없습니다).
+- **설치:** `npm i -g wkappbot-code && wkcode install` 한 줄로 두 단계를 함께 실행하세요(Windows PowerShell 5.1에서는 `npm i -g wkappbot-code; if ($?) { wkcode install }`). npm은 명령만 연결하고, 하네스·스킬·코어·훅은 `wkcode install`이 깝니다. 자동 첫 실행 설정은 `wkappbot-code`, `wkhippo`, `wkroot`, `wkpush`를 실행할 때만 돌기 때문에, Claude Code만 쓰는 PC는 이 단계를 빼면 하네스가 없습니다. Claude Code 등 다른 에이전트를 켜기 전에 끝내 두고, `wkcode doctor`로 부품별 결과를 확인하세요. 오래 걸리면 `wkcode install --no-npm`으로 OpenCode와 다른 AI CLI 설치를 뺄 수 있습니다.
 - **플랫폼:** a11y·CDP 구동은 현재 Windows에서 전부 지원합니다. Linux·macOS에서는 에이전트, 하네스, 스킬(`skill`/`file`/`suggest`)이 동작하고, a11y 구동은 준비 중입니다(아래 표 참고).
 
 ---
@@ -91,10 +94,10 @@ wkappbot a11y read "Chrome#example.com"        # a browser tab: CDP first, UIA f
 ## (d) Install
 
 ```bash
-npm i -g wkappbot-code          # Node 18+; also installs the command alias wk-appbot-code
+npm i -g wkappbot-code && wkcode install   # Node 18+; also installs the command alias wk-appbot-code
 ```
 
-The first `wkappbot-code` run finishes the setup once (the health check and the selftest run in the background) and prints the result. To re-run setup later: `wkappbot-code install` (idempotent). Health check: `wkappbot-code doctor` (one PASS / WARN / FAIL / SKIP row per part).
+`wkcode install` (the same as `wkappbot-code install`) is safe to re-run; let it finish before you start any agent. The first `wkappbot-code` run also finishes the setup once, but Claude Code alone never triggers it. Health check: `wkcode doctor` (one PASS / WARN / FAIL / SKIP row per part).
 
 `install` takes `--no-npm`, `--no-bin`, `--no-harness`, `--no-skills`, `--web-harness`, `--config-dir DIR`. An existing `~/.config/opencode/opencode.json` is backed up (`opencode.json.bak-<stamp>`) and only the plugin entry is merged in; every other key you set stays. A config that is not plain JSON is left untouched, and `wkappbot-code.json` is written beside it for you to merge by hand.
 
