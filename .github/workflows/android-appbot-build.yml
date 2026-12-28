@@ -17,6 +17,7 @@ on:
       - ".github/workflows/scripts/android-stream-model-identity-proof.sh"
       - ".github/workflows/android-appbot-build.yml"
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
+      - ".github/workflows/scripts/android-appbot-live-focus*"
       - ".github/workflows/scripts/android-appbot-browser-check.sh"
       - ".github/workflows/scripts/android-appbot-flow-check.sh"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
@@ -42,6 +43,7 @@ on:
       - ".github/workflows/scripts/android-stream-model-identity-proof.sh"
       - ".github/workflows/android-appbot-build.yml"
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
+      - ".github/workflows/scripts/android-appbot-live-focus*"
       - ".github/workflows/scripts/android-appbot-browser-check.sh"
       - ".github/workflows/scripts/android-appbot-flow-check.sh"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
@@ -1165,6 +1167,9 @@ jobs:
           sh android-appbot/long-gate-proof/run.sh "$RUNNER_TEMP/phone-gate"
           # the hook's road to the app for a long command: the native client, alone and inside the hook
           python3 -I android-appbot/scripts/wkjudge-test.py android-appbot/app/src/main/assets/wk-family-hook.sh "$RUNNER_TEMP/phone-gate/wkharness-lite.sh"
+      - name: The emulator check reads only the live input focus
+        working-directory: .
+        run: sh .github/workflows/scripts/android-appbot-live-focus-test.sh
       - name: Build the JVM host (compiles the app's McpActionGate, McpSessionIds and McpGateStage sources)
         run: gradle :jvmhost:installDist --no-daemon
       - name: On-load + intent lock proof and the item 13 replay against the host (same script as the emulator job)
