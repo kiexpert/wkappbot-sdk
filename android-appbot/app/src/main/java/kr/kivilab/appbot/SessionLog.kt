@@ -115,6 +115,19 @@ class SessionLog(private val root: File, private val appVersion: String, private
         lastUuid[key] = uuid
     }
 
+    /** How many record files are stored (every caller's, rotated ones too). */
+    fun recordCount(): Int = records().count { it.name.endsWith(".jsonl") }
+
+    /** Deletes every stored record. Only the owner's button in Settings calls this: no tool does, and nothing does by itself. */
+    @Synchronized fun clearRecords(): Int {
+        val n = recordCount()
+        records().forEach { it.delete() }
+        lastUuid.clear()
+        return n
+    }
+
+    private fun records() = root.walkTopDown().filter { it.isFile && (it.name.endsWith(".jsonl") || it.name.endsWith(".owner")) }.toList()
+
     /** The last [n] rows of this caller's active session file, for the guard. */
     fun recent(c: Caller, sessionId: String, n: Int = 20): List<JSONObject> = runCatching {
         val f = active(c, sessionId)

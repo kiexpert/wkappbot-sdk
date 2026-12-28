@@ -107,6 +107,7 @@ fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
             } else {
                 items(sessions) { SessionCard(it) }
             }
+            item { SessionRecordsCard() }
             item { Text(stringResource(R.string.settings_automations_title), style = MaterialTheme.typography.titleMedium) }
             item {
                 VideoAdCard(
