@@ -1,0 +1,27 @@
+# package	licence	note (GPL/LGPL files inside the package, even where the app does not ship them)
+c-ares	MIT
+ca-certificates	MPL-2.0 (data bundle; the file is its own source)
+fd	Apache-2.0 OR MIT
+fzf	MIT
+jq	MIT
+less	Less License (BSD-style) OR GPL-3.0	dual: taken under the Less License
+libandroid-support	Apache-2.0 (with MIT and CC0 notices)
+libbz2	bzip2 (BSD-style)
+libc++	Apache-2.0 with LLVM exceptions
+libicu	Unicode-3.0
+liblzma	0BSD	the package also carries GPL and LGPL licence texts for the other xz parts
+libsqlite	public domain
+ncurses	MIT (X11 style)
+nodejs-lts	MIT (bundled parts listed in its LICENSE file)
+oniguruma	BSD-2-Clause
+openssl	Apache-2.0
+openssl-tool	Apache-2.0
+pcre2	BSD-3-Clause
+cpython	PSF-2.0 (bundled parts listed in its LICENSE file)
+ripgrep	Unlicense OR MIT
+sqlite-amalgamation	public domain
+xz-utils	0BSD (programs) and GPL-2.0-or-later (scripts)	GPL: bin/xzdiff, xzgrep, xzless, xzmore are GPL shell scripts, shipped in the package as their own source
+yq	MIT (with MPL-2.0 hashicorp/hcl)
+zip	Info-ZIP
+zlib	Zlib
+zstd	BSD-3-Clause OR GPL-2.0	dual: taken under BSD

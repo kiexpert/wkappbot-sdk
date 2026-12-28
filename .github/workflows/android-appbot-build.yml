@@ -317,9 +317,11 @@ jobs:
       # PR-only fixture, built with the same disposable debug key as this job's debug APK.
       # Never build or upload a future version signed with the production signing key.
       - name: Collect the runtime mirror files (packages, licences, sources, digests; nothing is published)
+        if: github.ref == 'refs/heads/main'
         run: python3 runtimes/mirror.py "$RUNNER_TEMP/runtime-mirror" --cache "$HOME/.gradle/caches/wk-runtime-downloads"
 
       - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
         with:
           name: android-appbot-runtime-packages
           path: ${{ runner.temp }}/runtime-mirror/
@@ -1558,6 +1560,40 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: bash .github/workflows/scripts/android-appbot-signed-core-check.sh signed-apk-to-verify kr.kivilab.appbot
+
+  # Our own copy of every pinned download, one asset per sha256, so a package removed upstream cannot break the build.
+  # Publishing third-party files needs the owner's yes: nothing runs until the repository variable is set.
+  publish-build-packages:
+    name: Keep the pinned build packages in their prerelease
+    needs: [build-apk]
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      vars.PUBLISH_BUILD_PACKAGES == 'true' && needs.build-apk.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-appbot-runtime-packages
+          path: packages
+      - name: Upload the files the prerelease lacks (an asset is never overwritten)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG=android-build-packages
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --prerelease --latest=false --title "Android build packages" --notes-file packages/NOTES.md
+          gh release view "$TAG" --json assets --jq '.assets[].name' > have.txt
+          for f in packages/*; do
+            name="${f##*/}"
+            case "$name" in NOTES.md|licences.txt) continue ;; esac
+            grep -qx "$name" have.txt || gh release upload "$TAG" "$f"
+          done
+          gh release upload "$TAG" packages/licences.txt --clobber
+          gh release edit "$TAG" --prerelease --latest=false --notes-file packages/NOTES.md
 
   release-apk:
     name: Publish debug (+ release, once signed) APK asset
