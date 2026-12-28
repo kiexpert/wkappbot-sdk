@@ -21,6 +21,7 @@ import java.util.concurrent.Semaphore
 internal object CliBroker {
     private const val MAX_REQUEST = 64 * 1024
     private const val MAX_ARGS = 64
+    private val SKILL_READS = setOf("read", "show", "search", "find", "list", "ls")
     private val running = Semaphore(4)
     private var name: String? = null
 
@@ -66,12 +67,14 @@ internal object CliBroker {
 
     /**
      * The answer for one command line. [catalogue] is [SkillCatalogue.answer] (null: not a catalogue verb); a test stands
-     * in for the network. Only the gateway-owned verbs `skill ...` and `reflex ...` are passed to it.
+     * in for the network. Only the reading verbs are passed to it: `skill read|show|search|find|list|ls` and `reflex ...`. A verb that
+     * writes (edit, contribute, add, delete, like) or one not known here is refused on the phone, whatever the catalogue would answer.
      */
     internal fun answer(argv: List<String>, catalogue: (List<String>) -> Pair<String, Boolean>? = { SkillCatalogue.answer(it) }): Pair<String, Boolean> {
         val head = argv.firstOrNull()?.lowercase() ?: return USAGE to true
         if (head == "help" || head == "--help" || head == "-h") return USAGE to false
         if (!McpActionGate.gatewayVerb(argv)) return NOT_HERE to true
+        if (head == "skill" && argv.getOrNull(1)?.lowercase() !in SKILL_READS) return NOT_HERE to true
         return catalogue(argv) ?: (USAGE to true)
     }
 

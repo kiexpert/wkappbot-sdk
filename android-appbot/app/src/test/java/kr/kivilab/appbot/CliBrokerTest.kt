@@ -72,4 +72,28 @@ class CliBrokerTest {
         for (runner in listOf("ExecTool", "ProcessBuilder", "ShellTool", "Runtime.getRuntime", "java.io.File", "File(",
             "ProcBroker.", "JudgeBroker.")) assertFalse(runner, runner in source)
     }
+    @Test
+    fun aSkillVerbThatWritesIsRefusedOnThePhone() {
+        val asked = ArrayList<List<String>>()
+        for (verb in listOf("edit", "contribute", "add", "delete", "like", "EDIT", "unknown-verb")) {
+            val (text, failed) = CliBroker.answer(listOf("skill", verb, "some-skill")) { asked.add(it); "written" to false }
+            assertTrue(verb, failed)
+            assertEquals(verb, CliBroker.NOT_HERE, text)
+        }
+        assertTrue(CliBroker.answer(listOf("skill")) { asked.add(it); "written" to false }.second)
+        assertEquals(emptyList<List<String>>(), asked)
+        for (verb in listOf("read", "show", "search", "find", "list", "ls")) CliBroker.answer(listOf("skill", verb, "x")) { asked.add(it); "ok" to false }
+        assertEquals(6, asked.size)
+    }
+
+    /** The MCP gate credits a skill read only in McpDispatcher, for the verified caller of that call. This road never goes there. */
+    @Test
+    fun aSkillReadOverThisRoadCreditsNoCaller() {
+        val source = listOf("src/main/java/kr/kivilab/appbot/CliBroker.kt", "app/src/main/java/kr/kivilab/appbot/CliBroker.kt")
+            .map { java.io.File(it) }.first { it.isFile }.readText()
+        for (name in listOf("recordRead", "recordSearch", "McpDispatcher", "McpServer", "McpGateStage", "McpSessionRecorder")) {
+            assertTrue(name, name !in source)
+        }
+    }
+
 }
