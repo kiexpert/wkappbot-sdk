@@ -1,0 +1,1115 @@
+{
+ "schema": "rank15-r11-axis1-segweights-v1",
+ "beta_grid": {
+  "64": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.433,
+   "top1_strict_pct": 79.914,
+   "top5_equiv_pct": 99.57,
+   "normal_equiv_pct": 98.403,
+   "whisper_equiv_pct": 82.463,
+   "normal_strict_pct": 78.624,
+   "whisper_strict_pct": 81.204
+  },
+  "96": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.001,
+   "top1_strict_pct": 80.513,
+   "top5_equiv_pct": 99.754,
+   "normal_equiv_pct": 98.495,
+   "whisper_equiv_pct": 83.507,
+   "normal_strict_pct": 78.808,
+   "whisper_strict_pct": 82.217
+  },
+  "112": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.201,
+   "top1_strict_pct": 80.743,
+   "top5_equiv_pct": 99.785,
+   "normal_equiv_pct": 98.403,
+   "whisper_equiv_pct": 83.999,
+   "normal_strict_pct": 78.747,
+   "whisper_strict_pct": 82.74
+  },
+  "128": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.37,
+   "top1_strict_pct": 80.958,
+   "top5_equiv_pct": 99.831,
+   "normal_equiv_pct": 98.342,
+   "whisper_equiv_pct": 84.398,
+   "normal_strict_pct": 78.778,
+   "whisper_strict_pct": 83.139
+  },
+  "144": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.416,
+   "top1_strict_pct": 81.004,
+   "top5_equiv_pct": 99.816,
+   "normal_equiv_pct": 98.342,
+   "whisper_equiv_pct": 84.49,
+   "normal_strict_pct": 78.778,
+   "whisper_strict_pct": 83.231
+  },
+  "160": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.354,
+   "top1_strict_pct": 80.958,
+   "top5_equiv_pct": 99.8,
+   "normal_equiv_pct": 98.219,
+   "whisper_equiv_pct": 84.49,
+   "normal_strict_pct": 78.686,
+   "whisper_strict_pct": 83.231
+  },
+  "192": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.232,
+   "top1_strict_pct": 80.835,
+   "top5_equiv_pct": 99.785,
+   "normal_equiv_pct": 98.065,
+   "whisper_equiv_pct": 84.398,
+   "normal_strict_pct": 78.532,
+   "whisper_strict_pct": 83.139
+  },
+  "224": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.986,
+   "top1_strict_pct": 80.59,
+   "top5_equiv_pct": 99.724,
+   "normal_equiv_pct": 97.973,
+   "whisper_equiv_pct": 83.999,
+   "normal_strict_pct": 78.44,
+   "whisper_strict_pct": 82.74
+  }
+ },
+ "per_segment": {
+  "o0_v32_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 87.592,
+   "top1_strict_pct": 77.119,
+   "top5_equiv_pct": 99.155,
+   "normal_equiv_pct": 97.205,
+   "whisper_equiv_pct": 77.979,
+   "normal_strict_pct": 77.457,
+   "whisper_strict_pct": 76.781
+  },
+  "o0_v32_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 87.485,
+   "top1_strict_pct": 76.996,
+   "top5_equiv_pct": 99.094,
+   "normal_equiv_pct": 97.021,
+   "whisper_equiv_pct": 77.948,
+   "normal_strict_pct": 77.303,
+   "whisper_strict_pct": 76.689
+  },
+  "o0_v32_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 86.978,
+   "top1_strict_pct": 76.505,
+   "top5_equiv_pct": 99.002,
+   "normal_equiv_pct": 96.591,
+   "whisper_equiv_pct": 77.365,
+   "normal_strict_pct": 76.904,
+   "whisper_strict_pct": 76.106
+  },
+  "o0_v32_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 85.872,
+   "top1_strict_pct": 75.461,
+   "top5_equiv_pct": 98.695,
+   "normal_equiv_pct": 96.038,
+   "whisper_equiv_pct": 75.706,
+   "normal_strict_pct": 76.536,
+   "whisper_strict_pct": 74.386
+  },
+  "o0_v32_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 82.678,
+   "top1_strict_pct": 72.512,
+   "top5_equiv_pct": 98.111,
+   "normal_equiv_pct": 93.765,
+   "whisper_equiv_pct": 71.591,
+   "normal_strict_pct": 74.785,
+   "whisper_strict_pct": 70.24
+  },
+  "o0_v64_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 87.961,
+   "top1_strict_pct": 77.472,
+   "top5_equiv_pct": 99.248,
+   "normal_equiv_pct": 97.359,
+   "whisper_equiv_pct": 78.563,
+   "normal_strict_pct": 77.641,
+   "whisper_strict_pct": 77.303
+  },
+  "o0_v64_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 87.976,
+   "top1_strict_pct": 77.488,
+   "top5_equiv_pct": 99.186,
+   "normal_equiv_pct": 97.144,
+   "whisper_equiv_pct": 78.808,
+   "normal_strict_pct": 77.457,
+   "whisper_strict_pct": 77.518
+  },
+  "o0_v64_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 87.27,
+   "top1_strict_pct": 76.843,
+   "top5_equiv_pct": 99.094,
+   "normal_equiv_pct": 96.652,
+   "whisper_equiv_pct": 77.887,
+   "normal_strict_pct": 77.088,
+   "whisper_strict_pct": 76.597
+  },
+  "o0_v64_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 86.364,
+   "top1_strict_pct": 76.014,
+   "top5_equiv_pct": 98.956,
+   "normal_equiv_pct": 96.13,
+   "whisper_equiv_pct": 76.597,
+   "normal_strict_pct": 76.689,
+   "whisper_strict_pct": 75.338
+  },
+  "o0_v64_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 83.569,
+   "top1_strict_pct": 73.28,
+   "top5_equiv_pct": 98.188,
+   "normal_equiv_pct": 94.595,
+   "whisper_equiv_pct": 72.543,
+   "normal_strict_pct": 75.307,
+   "whisper_strict_pct": 71.253
+  },
+  "o0_v96_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 88.007,
+   "top1_strict_pct": 77.595,
+   "top5_equiv_pct": 99.37,
+   "normal_equiv_pct": 97.236,
+   "whisper_equiv_pct": 78.778,
+   "normal_strict_pct": 77.549,
+   "whisper_strict_pct": 77.641
+  },
+  "o0_v96_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 88.022,
+   "top1_strict_pct": 77.564,
+   "top5_equiv_pct": 99.278,
+   "normal_equiv_pct": 96.929,
+   "whisper_equiv_pct": 79.115,
+   "normal_strict_pct": 77.273,
+   "whisper_strict_pct": 77.856
+  },
+  "o0_v96_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 87.239,
+   "top1_strict_pct": 76.812,
+   "top5_equiv_pct": 99.125,
+   "normal_equiv_pct": 96.499,
+   "whisper_equiv_pct": 77.979,
+   "normal_strict_pct": 76.935,
+   "whisper_strict_pct": 76.689
+  },
+  "o0_v96_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 86.563,
+   "top1_strict_pct": 76.198,
+   "top5_equiv_pct": 99.017,
+   "normal_equiv_pct": 95.915,
+   "whisper_equiv_pct": 77.211,
+   "normal_strict_pct": 76.474,
+   "whisper_strict_pct": 75.921
+  },
+  "o0_v96_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 83.845,
+   "top1_strict_pct": 73.587,
+   "top5_equiv_pct": 98.311,
+   "normal_equiv_pct": 94.81,
+   "whisper_equiv_pct": 72.881,
+   "normal_strict_pct": 75.584,
+   "whisper_strict_pct": 71.591
+  },
+  "o0_v128_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 87.715,
+   "top1_strict_pct": 77.334,
+   "top5_equiv_pct": 99.432,
+   "normal_equiv_pct": 96.99,
+   "whisper_equiv_pct": 78.44,
+   "normal_strict_pct": 77.365,
+   "whisper_strict_pct": 77.303
+  },
+  "o0_v128_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 87.869,
+   "top1_strict_pct": 77.442,
+   "top5_equiv_pct": 99.324,
+   "normal_equiv_pct": 96.714,
+   "whisper_equiv_pct": 79.023,
+   "normal_strict_pct": 77.181,
+   "whisper_strict_pct": 77.703
+  },
+  "o0_v128_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 86.886,
+   "top1_strict_pct": 76.612,
+   "top5_equiv_pct": 99.171,
+   "normal_equiv_pct": 96.1,
+   "whisper_equiv_pct": 77.672,
+   "normal_strict_pct": 76.751,
+   "whisper_strict_pct": 76.474
+  },
+  "o0_v128_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 86.271,
+   "top1_strict_pct": 75.967,
+   "top5_equiv_pct": 99.002,
+   "normal_equiv_pct": 95.762,
+   "whisper_equiv_pct": 76.781,
+   "normal_strict_pct": 76.443,
+   "whisper_strict_pct": 75.491
+  },
+  "o0_v128_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 83.891,
+   "top1_strict_pct": 73.664,
+   "top5_equiv_pct": 98.342,
+   "normal_equiv_pct": 94.502,
+   "whisper_equiv_pct": 73.28,
+   "normal_strict_pct": 75.369,
+   "whisper_strict_pct": 71.959
+  },
+  "o32_v32_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 89.788,
+   "top1_strict_pct": 79.33,
+   "top5_equiv_pct": 99.585,
+   "normal_equiv_pct": 98.249,
+   "whisper_equiv_pct": 81.327,
+   "normal_strict_pct": 78.501,
+   "whisper_strict_pct": 80.16
+  },
+  "o32_v32_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 89.942,
+   "top1_strict_pct": 79.453,
+   "top5_equiv_pct": 99.524,
+   "normal_equiv_pct": 98.004,
+   "whisper_equiv_pct": 81.88,
+   "normal_strict_pct": 78.256,
+   "whisper_strict_pct": 80.651
+  },
+  "o32_v32_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 89.773,
+   "top1_strict_pct": 79.346,
+   "top5_equiv_pct": 99.555,
+   "normal_equiv_pct": 97.881,
+   "whisper_equiv_pct": 81.665,
+   "normal_strict_pct": 78.317,
+   "whisper_strict_pct": 80.375
+  },
+  "o32_v32_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 88.913,
+   "top1_strict_pct": 78.455,
+   "top5_equiv_pct": 99.478,
+   "normal_equiv_pct": 97.574,
+   "whisper_equiv_pct": 80.252,
+   "normal_strict_pct": 78.041,
+   "whisper_strict_pct": 78.87
+  },
+  "o32_v32_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 86.748,
+   "top1_strict_pct": 76.474,
+   "top5_equiv_pct": 98.971,
+   "normal_equiv_pct": 96.161,
+   "whisper_equiv_pct": 77.334,
+   "normal_strict_pct": 76.966,
+   "whisper_strict_pct": 75.983
+  },
+  "o32_v64_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.249,
+   "top1_strict_pct": 79.76,
+   "top5_equiv_pct": 99.678,
+   "normal_equiv_pct": 98.311,
+   "whisper_equiv_pct": 82.187,
+   "normal_strict_pct": 78.532,
+   "whisper_strict_pct": 80.989
+  },
+  "o32_v64_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.433,
+   "top1_strict_pct": 79.96,
+   "top5_equiv_pct": 99.647,
+   "normal_equiv_pct": 98.127,
+   "whisper_equiv_pct": 82.74,
+   "normal_strict_pct": 78.409,
+   "whisper_strict_pct": 81.511
+  },
+  "o32_v64_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 89.957,
+   "top1_strict_pct": 79.561,
+   "top5_equiv_pct": 99.662,
+   "normal_equiv_pct": 97.758,
+   "whisper_equiv_pct": 82.156,
+   "normal_strict_pct": 78.163,
+   "whisper_strict_pct": 80.958
+  },
+  "o32_v64_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 89.481,
+   "top1_strict_pct": 79.115,
+   "top5_equiv_pct": 99.585,
+   "normal_equiv_pct": 97.604,
+   "whisper_equiv_pct": 81.357,
+   "normal_strict_pct": 78.071,
+   "whisper_strict_pct": 80.16
+  },
+  "o32_v64_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 87.362,
+   "top1_strict_pct": 77.058,
+   "top5_equiv_pct": 99.171,
+   "normal_equiv_pct": 96.591,
+   "whisper_equiv_pct": 78.133,
+   "normal_strict_pct": 77.273,
+   "whisper_strict_pct": 76.843
+  },
+  "o32_v96_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.341,
+   "top1_strict_pct": 79.883,
+   "top5_equiv_pct": 99.724,
+   "normal_equiv_pct": 98.188,
+   "whisper_equiv_pct": 82.494,
+   "normal_strict_pct": 78.471,
+   "whisper_strict_pct": 81.296
+  },
+  "o32_v96_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.51,
+   "top1_strict_pct": 80.052,
+   "top5_equiv_pct": 99.693,
+   "normal_equiv_pct": 98.034,
+   "whisper_equiv_pct": 82.985,
+   "normal_strict_pct": 78.348,
+   "whisper_strict_pct": 81.757
+  },
+  "o32_v96_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 89.926,
+   "top1_strict_pct": 79.499,
+   "top5_equiv_pct": 99.693,
+   "normal_equiv_pct": 97.727,
+   "whisper_equiv_pct": 82.125,
+   "normal_strict_pct": 78.133,
+   "whisper_strict_pct": 80.866
+  },
+  "o32_v96_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 89.327,
+   "top1_strict_pct": 78.993,
+   "top5_equiv_pct": 99.678,
+   "normal_equiv_pct": 97.359,
+   "whisper_equiv_pct": 81.296,
+   "normal_strict_pct": 77.887,
+   "whisper_strict_pct": 80.098
+  },
+  "o32_v96_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 87.515,
+   "top1_strict_pct": 77.273,
+   "top5_equiv_pct": 99.14,
+   "normal_equiv_pct": 96.622,
+   "whisper_equiv_pct": 78.409,
+   "normal_strict_pct": 77.365,
+   "whisper_strict_pct": 77.181
+  },
+  "o32_v128_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.126,
+   "top1_strict_pct": 79.76,
+   "top5_equiv_pct": 99.739,
+   "normal_equiv_pct": 97.912,
+   "whisper_equiv_pct": 82.34,
+   "normal_strict_pct": 78.317,
+   "whisper_strict_pct": 81.204
+  },
+  "o32_v128_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.218,
+   "top1_strict_pct": 79.837,
+   "top5_equiv_pct": 99.739,
+   "normal_equiv_pct": 97.727,
+   "whisper_equiv_pct": 82.709,
+   "normal_strict_pct": 78.225,
+   "whisper_strict_pct": 81.45
+  },
+  "o32_v128_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 89.696,
+   "top1_strict_pct": 79.361,
+   "top5_equiv_pct": 99.693,
+   "normal_equiv_pct": 97.451,
+   "whisper_equiv_pct": 81.941,
+   "normal_strict_pct": 77.979,
+   "whisper_strict_pct": 80.743
+  },
+  "o32_v128_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 88.943,
+   "top1_strict_pct": 78.593,
+   "top5_equiv_pct": 99.601,
+   "normal_equiv_pct": 97.236,
+   "whisper_equiv_pct": 80.651,
+   "normal_strict_pct": 77.795,
+   "whisper_strict_pct": 79.392
+  },
+  "o32_v128_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 87.362,
+   "top1_strict_pct": 77.119,
+   "top5_equiv_pct": 99.186,
+   "normal_equiv_pct": 96.529,
+   "whisper_equiv_pct": 78.194,
+   "normal_strict_pct": 77.273,
+   "whisper_strict_pct": 76.966
+  },
+  "o64_v32_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.771,
+   "top1_strict_pct": 80.298,
+   "top5_equiv_pct": 99.739,
+   "normal_equiv_pct": 98.802,
+   "whisper_equiv_pct": 82.74,
+   "normal_strict_pct": 78.962,
+   "whisper_strict_pct": 81.634
+  },
+  "o64_v32_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.047,
+   "top1_strict_pct": 80.605,
+   "top5_equiv_pct": 99.708,
+   "normal_equiv_pct": 98.679,
+   "whisper_equiv_pct": 83.415,
+   "normal_strict_pct": 78.993,
+   "whisper_strict_pct": 82.217
+  },
+  "o64_v32_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.556,
+   "top1_strict_pct": 80.144,
+   "top5_equiv_pct": 99.724,
+   "normal_equiv_pct": 98.403,
+   "whisper_equiv_pct": 82.709,
+   "normal_strict_pct": 78.778,
+   "whisper_strict_pct": 81.511
+  },
+  "o64_v32_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.049,
+   "top1_strict_pct": 79.592,
+   "top5_equiv_pct": 99.631,
+   "normal_equiv_pct": 98.372,
+   "whisper_equiv_pct": 81.726,
+   "normal_strict_pct": 78.747,
+   "whisper_strict_pct": 80.436
+  },
+  "o64_v32_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 88.406,
+   "top1_strict_pct": 78.025,
+   "top5_equiv_pct": 99.34,
+   "normal_equiv_pct": 97.297,
+   "whisper_equiv_pct": 79.515,
+   "normal_strict_pct": 77.887,
+   "whisper_strict_pct": 78.163
+  },
+  "o64_v64_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.139,
+   "top1_strict_pct": 80.636,
+   "top5_equiv_pct": 99.785,
+   "normal_equiv_pct": 98.649,
+   "whisper_equiv_pct": 83.63,
+   "normal_strict_pct": 78.778,
+   "whisper_strict_pct": 82.494
+  },
+  "o64_v64_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.232,
+   "top1_strict_pct": 80.743,
+   "top5_equiv_pct": 99.77,
+   "normal_equiv_pct": 98.557,
+   "whisper_equiv_pct": 83.907,
+   "normal_strict_pct": 78.87,
+   "whisper_strict_pct": 82.617
+  },
+  "o64_v64_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.955,
+   "top1_strict_pct": 80.544,
+   "top5_equiv_pct": 99.754,
+   "normal_equiv_pct": 98.28,
+   "whisper_equiv_pct": 83.63,
+   "normal_strict_pct": 78.655,
+   "whisper_strict_pct": 82.432
+  },
+  "o64_v64_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.418,
+   "top1_strict_pct": 80.037,
+   "top5_equiv_pct": 99.724,
+   "normal_equiv_pct": 98.096,
+   "whisper_equiv_pct": 82.74,
+   "normal_strict_pct": 78.563,
+   "whisper_strict_pct": 81.511
+  },
+  "o64_v64_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 88.759,
+   "top1_strict_pct": 78.424,
+   "top5_equiv_pct": 99.478,
+   "normal_equiv_pct": 97.359,
+   "whisper_equiv_pct": 80.16,
+   "normal_strict_pct": 77.979,
+   "whisper_strict_pct": 78.87
+  },
+  "o64_v96_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.216,
+   "top1_strict_pct": 80.774,
+   "top5_equiv_pct": 99.816,
+   "normal_equiv_pct": 98.464,
+   "whisper_equiv_pct": 83.968,
+   "normal_strict_pct": 78.716,
+   "whisper_strict_pct": 82.832
+  },
+  "o64_v96_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.37,
+   "top1_strict_pct": 80.943,
+   "top5_equiv_pct": 99.816,
+   "normal_equiv_pct": 98.403,
+   "whisper_equiv_pct": 84.337,
+   "normal_strict_pct": 78.808,
+   "whisper_strict_pct": 83.077
+  },
+  "o64_v96_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.971,
+   "top1_strict_pct": 80.559,
+   "top5_equiv_pct": 99.785,
+   "normal_equiv_pct": 98.249,
+   "whisper_equiv_pct": 83.692,
+   "normal_strict_pct": 78.686,
+   "whisper_strict_pct": 82.432
+  },
+  "o64_v96_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.372,
+   "top1_strict_pct": 80.006,
+   "top5_equiv_pct": 99.77,
+   "normal_equiv_pct": 98.096,
+   "whisper_equiv_pct": 82.647,
+   "normal_strict_pct": 78.563,
+   "whisper_strict_pct": 81.45
+  },
+  "o64_v96_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 88.897,
+   "top1_strict_pct": 78.609,
+   "top5_equiv_pct": 99.524,
+   "normal_equiv_pct": 97.297,
+   "whisper_equiv_pct": 80.498,
+   "normal_strict_pct": 77.918,
+   "whisper_strict_pct": 79.3
+  },
+  "o64_v128_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.832,
+   "top1_strict_pct": 80.451,
+   "top5_equiv_pct": 99.831,
+   "normal_equiv_pct": 98.127,
+   "whisper_equiv_pct": 83.538,
+   "normal_strict_pct": 78.563,
+   "whisper_strict_pct": 82.34
+  },
+  "o64_v128_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.124,
+   "top1_strict_pct": 80.759,
+   "top5_equiv_pct": 99.785,
+   "normal_equiv_pct": 98.188,
+   "whisper_equiv_pct": 84.06,
+   "normal_strict_pct": 78.686,
+   "whisper_strict_pct": 82.832
+  },
+  "o64_v128_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.848,
+   "top1_strict_pct": 80.467,
+   "top5_equiv_pct": 99.8,
+   "normal_equiv_pct": 98.004,
+   "whisper_equiv_pct": 83.692,
+   "normal_strict_pct": 78.471,
+   "whisper_strict_pct": 82.463
+  },
+  "o64_v128_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.187,
+   "top1_strict_pct": 79.807,
+   "top5_equiv_pct": 99.724,
+   "normal_equiv_pct": 98.004,
+   "whisper_equiv_pct": 82.371,
+   "normal_strict_pct": 78.471,
+   "whisper_strict_pct": 81.143
+  },
+  "o64_v128_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 88.821,
+   "top1_strict_pct": 78.532,
+   "top5_equiv_pct": 99.524,
+   "normal_equiv_pct": 97.174,
+   "whisper_equiv_pct": 80.467,
+   "normal_strict_pct": 77.795,
+   "whisper_strict_pct": 79.269
+  },
+  "o96_v32_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.771,
+   "top1_strict_pct": 80.421,
+   "top5_equiv_pct": 99.754,
+   "normal_equiv_pct": 98.434,
+   "whisper_equiv_pct": 83.108,
+   "normal_strict_pct": 78.747,
+   "whisper_strict_pct": 82.095
+  },
+  "o96_v32_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.278,
+   "top1_strict_pct": 80.82,
+   "top5_equiv_pct": 99.739,
+   "normal_equiv_pct": 98.802,
+   "whisper_equiv_pct": 83.753,
+   "normal_strict_pct": 79.054,
+   "whisper_strict_pct": 82.586
+  },
+  "o96_v32_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.709,
+   "top1_strict_pct": 80.298,
+   "top5_equiv_pct": 99.739,
+   "normal_equiv_pct": 98.464,
+   "whisper_equiv_pct": 82.955,
+   "normal_strict_pct": 78.839,
+   "whisper_strict_pct": 81.757
+  },
+  "o96_v32_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.31,
+   "top1_strict_pct": 79.914,
+   "top5_equiv_pct": 99.678,
+   "normal_equiv_pct": 98.342,
+   "whisper_equiv_pct": 82.279,
+   "normal_strict_pct": 78.778,
+   "whisper_strict_pct": 81.05
+  },
+  "o96_v32_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 88.79,
+   "top1_strict_pct": 78.471,
+   "top5_equiv_pct": 99.585,
+   "normal_equiv_pct": 97.512,
+   "whisper_equiv_pct": 80.068,
+   "normal_strict_pct": 78.133,
+   "whisper_strict_pct": 78.808
+  },
+  "o96_v64_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.17,
+   "top1_strict_pct": 80.759,
+   "top5_equiv_pct": 99.785,
+   "normal_equiv_pct": 98.157,
+   "whisper_equiv_pct": 84.183,
+   "normal_strict_pct": 78.501,
+   "whisper_strict_pct": 83.016
+  },
+  "o96_v64_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.631,
+   "top1_strict_pct": 81.204,
+   "top5_equiv_pct": 99.816,
+   "normal_equiv_pct": 98.403,
+   "whisper_equiv_pct": 84.859,
+   "normal_strict_pct": 78.778,
+   "whisper_strict_pct": 83.63
+  },
+  "o96_v64_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.262,
+   "top1_strict_pct": 80.851,
+   "top5_equiv_pct": 99.816,
+   "normal_equiv_pct": 98.249,
+   "whisper_equiv_pct": 84.275,
+   "normal_strict_pct": 78.686,
+   "whisper_strict_pct": 83.016
+  },
+  "o96_v64_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.894,
+   "top1_strict_pct": 80.513,
+   "top5_equiv_pct": 99.739,
+   "normal_equiv_pct": 98.28,
+   "whisper_equiv_pct": 83.507,
+   "normal_strict_pct": 78.747,
+   "whisper_strict_pct": 82.279
+  },
+  "o96_v64_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 89.389,
+   "top1_strict_pct": 79.085,
+   "top5_equiv_pct": 99.616,
+   "normal_equiv_pct": 97.574,
+   "whisper_equiv_pct": 81.204,
+   "normal_strict_pct": 78.194,
+   "whisper_strict_pct": 79.975
+  },
+  "o96_v96_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.262,
+   "top1_strict_pct": 80.881,
+   "top5_equiv_pct": 99.846,
+   "normal_equiv_pct": 98.157,
+   "whisper_equiv_pct": 84.367,
+   "normal_strict_pct": 78.501,
+   "whisper_strict_pct": 83.262
+  },
+  "o96_v96_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.815,
+   "top1_strict_pct": 81.434,
+   "top5_equiv_pct": 99.816,
+   "normal_equiv_pct": 98.311,
+   "whisper_equiv_pct": 85.319,
+   "normal_strict_pct": 78.716,
+   "whisper_strict_pct": 84.152
+  },
+  "o96_v96_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.508,
+   "top1_strict_pct": 81.096,
+   "top5_equiv_pct": 99.785,
+   "normal_equiv_pct": 98.249,
+   "whisper_equiv_pct": 84.767,
+   "normal_strict_pct": 78.686,
+   "whisper_strict_pct": 83.507
+  },
+  "o96_v96_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.017,
+   "top1_strict_pct": 80.636,
+   "top5_equiv_pct": 99.785,
+   "normal_equiv_pct": 98.219,
+   "whisper_equiv_pct": 83.814,
+   "normal_strict_pct": 78.686,
+   "whisper_strict_pct": 82.586
+  },
+  "o96_v96_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 89.527,
+   "top1_strict_pct": 79.223,
+   "top5_equiv_pct": 99.662,
+   "normal_equiv_pct": 97.574,
+   "whisper_equiv_pct": 81.48,
+   "normal_strict_pct": 78.194,
+   "whisper_strict_pct": 80.252
+  },
+  "o96_v128_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.924,
+   "top1_strict_pct": 80.59,
+   "top5_equiv_pct": 99.831,
+   "normal_equiv_pct": 97.85,
+   "whisper_equiv_pct": 83.999,
+   "normal_strict_pct": 78.286,
+   "whisper_strict_pct": 82.893
+  },
+  "o96_v128_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.738,
+   "top1_strict_pct": 81.327,
+   "top5_equiv_pct": 99.831,
+   "normal_equiv_pct": 98.249,
+   "whisper_equiv_pct": 85.227,
+   "normal_strict_pct": 78.655,
+   "whisper_strict_pct": 83.999
+  },
+  "o96_v128_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.447,
+   "top1_strict_pct": 81.066,
+   "top5_equiv_pct": 99.8,
+   "normal_equiv_pct": 98.188,
+   "whisper_equiv_pct": 84.705,
+   "normal_strict_pct": 78.655,
+   "whisper_strict_pct": 83.477
+  },
+  "o96_v128_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.863,
+   "top1_strict_pct": 80.467,
+   "top5_equiv_pct": 99.8,
+   "normal_equiv_pct": 98.065,
+   "whisper_equiv_pct": 83.661,
+   "normal_strict_pct": 78.532,
+   "whisper_strict_pct": 82.402
+  },
+  "o96_v128_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 89.389,
+   "top1_strict_pct": 79.1,
+   "top5_equiv_pct": 99.662,
+   "normal_equiv_pct": 97.42,
+   "whisper_equiv_pct": 81.357,
+   "normal_strict_pct": 78.041,
+   "whisper_strict_pct": 80.16
+  },
+  "o128_v32_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.571,
+   "top1_strict_pct": 80.267,
+   "top5_equiv_pct": 99.77,
+   "normal_equiv_pct": 98.219,
+   "whisper_equiv_pct": 82.924,
+   "normal_strict_pct": 78.593,
+   "whisper_strict_pct": 81.941
+  },
+  "o128_v32_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.032,
+   "top1_strict_pct": 80.666,
+   "top5_equiv_pct": 99.8,
+   "normal_equiv_pct": 98.649,
+   "whisper_equiv_pct": 83.415,
+   "normal_strict_pct": 78.993,
+   "whisper_strict_pct": 82.34
+  },
+  "o128_v32_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.878,
+   "top1_strict_pct": 80.513,
+   "top5_equiv_pct": 99.708,
+   "normal_equiv_pct": 98.526,
+   "whisper_equiv_pct": 83.231,
+   "normal_strict_pct": 78.931,
+   "whisper_strict_pct": 82.095
+  },
+  "o128_v32_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.556,
+   "top1_strict_pct": 80.175,
+   "top5_equiv_pct": 99.678,
+   "normal_equiv_pct": 98.495,
+   "whisper_equiv_pct": 82.617,
+   "normal_strict_pct": 78.931,
+   "whisper_strict_pct": 81.419
+  },
+  "o128_v32_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 89.174,
+   "top1_strict_pct": 78.839,
+   "top5_equiv_pct": 99.555,
+   "normal_equiv_pct": 97.85,
+   "whisper_equiv_pct": 80.498,
+   "normal_strict_pct": 78.44,
+   "whisper_strict_pct": 79.238
+  },
+  "o128_v64_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.047,
+   "top1_strict_pct": 80.697,
+   "top5_equiv_pct": 99.8,
+   "normal_equiv_pct": 98.004,
+   "whisper_equiv_pct": 84.091,
+   "normal_strict_pct": 78.378,
+   "whisper_strict_pct": 83.016
+  },
+  "o128_v64_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.554,
+   "top1_strict_pct": 81.143,
+   "top5_equiv_pct": 99.816,
+   "normal_equiv_pct": 98.557,
+   "whisper_equiv_pct": 84.552,
+   "normal_strict_pct": 78.9,
+   "whisper_strict_pct": 83.385
+  },
+  "o128_v64_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.493,
+   "top1_strict_pct": 81.127,
+   "top5_equiv_pct": 99.816,
+   "normal_equiv_pct": 98.403,
+   "whisper_equiv_pct": 84.582,
+   "normal_strict_pct": 78.839,
+   "whisper_strict_pct": 83.415
+  },
+  "o128_v64_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.032,
+   "top1_strict_pct": 80.666,
+   "top5_equiv_pct": 99.724,
+   "normal_equiv_pct": 98.28,
+   "whisper_equiv_pct": 83.784,
+   "normal_strict_pct": 78.747,
+   "whisper_strict_pct": 82.586
+  },
+  "o128_v64_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 89.834,
+   "top1_strict_pct": 79.545,
+   "top5_equiv_pct": 99.601,
+   "normal_equiv_pct": 97.85,
+   "whisper_equiv_pct": 81.818,
+   "normal_strict_pct": 78.44,
+   "whisper_strict_pct": 80.651
+  },
+  "o128_v96_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.894,
+   "top1_strict_pct": 80.528,
+   "top5_equiv_pct": 99.816,
+   "normal_equiv_pct": 97.789,
+   "whisper_equiv_pct": 83.999,
+   "normal_strict_pct": 78.163,
+   "whisper_strict_pct": 82.893
+  },
+  "o128_v96_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.815,
+   "top1_strict_pct": 81.388,
+   "top5_equiv_pct": 99.846,
+   "normal_equiv_pct": 98.403,
+   "whisper_equiv_pct": 85.227,
+   "normal_strict_pct": 78.747,
+   "whisper_strict_pct": 84.029
+  },
+  "o128_v96_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.677,
+   "top1_strict_pct": 81.265,
+   "top5_equiv_pct": 99.816,
+   "normal_equiv_pct": 98.311,
+   "whisper_equiv_pct": 85.043,
+   "normal_strict_pct": 78.747,
+   "whisper_strict_pct": 83.784
+  },
+  "o128_v96_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.216,
+   "top1_strict_pct": 80.82,
+   "top5_equiv_pct": 99.739,
+   "normal_equiv_pct": 98.127,
+   "whisper_equiv_pct": 84.306,
+   "normal_strict_pct": 78.593,
+   "whisper_strict_pct": 83.047
+  },
+  "o128_v96_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.172,
+   "top1_strict_pct": 79.853,
+   "top5_equiv_pct": 99.631,
+   "normal_equiv_pct": 97.912,
+   "whisper_equiv_pct": 82.432,
+   "normal_strict_pct": 78.501,
+   "whisper_strict_pct": 81.204
+  },
+  "o128_v128_c32": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.694,
+   "top1_strict_pct": 80.421,
+   "top5_equiv_pct": 99.831,
+   "normal_equiv_pct": 97.451,
+   "whisper_equiv_pct": 83.937,
+   "normal_strict_pct": 77.948,
+   "whisper_strict_pct": 82.893
+  },
+  "o128_v128_c64": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.846,
+   "top1_strict_pct": 81.419,
+   "top5_equiv_pct": 99.816,
+   "normal_equiv_pct": 98.249,
+   "whisper_equiv_pct": 85.442,
+   "normal_strict_pct": 78.593,
+   "whisper_strict_pct": 84.244
+  },
+  "o128_v128_c96": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.769,
+   "top1_strict_pct": 81.419,
+   "top5_equiv_pct": 99.785,
+   "normal_equiv_pct": 98.249,
+   "whisper_equiv_pct": 85.289,
+   "normal_strict_pct": 78.716,
+   "whisper_strict_pct": 84.122
+  },
+  "o128_v128_c128": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.278,
+   "top1_strict_pct": 80.881,
+   "top5_equiv_pct": 99.754,
+   "normal_equiv_pct": 98.065,
+   "whisper_equiv_pct": 84.49,
+   "normal_strict_pct": 78.532,
+   "whisper_strict_pct": 83.231
+  },
+  "o128_v128_c192": {
+   "queries": 6512,
+   "top1_equiv_pct": 90.141,
+   "top1_strict_pct": 79.853,
+   "top5_equiv_pct": 99.647,
+   "normal_equiv_pct": 97.727,
+   "whisper_equiv_pct": 82.555,
+   "normal_strict_pct": 78.348,
+   "whisper_strict_pct": 81.357
+  }
+ },
+ "best_dev": {
+  "kind": "per",
+  "spec": [
+   128,
+   128,
+   64
+  ],
+  "dev": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.846,
+   "top1_strict_pct": 81.419,
+   "top5_equiv_pct": 99.816,
+   "normal_equiv_pct": 98.249,
+   "whisper_equiv_pct": 85.442,
+   "normal_strict_pct": 78.593,
+   "whisper_strict_pct": 84.244
+  },
+  "test": {
+   "queries": 6512,
+   "top1_equiv_pct": 91.354,
+   "top1_strict_pct": 81.45,
+   "top5_equiv_pct": 99.831,
+   "normal_equiv_pct": 98.495,
+   "whisper_equiv_pct": 84.214,
+   "normal_strict_pct": 79.945,
+   "whisper_strict_pct": 82.955
+  }
+ }
+}

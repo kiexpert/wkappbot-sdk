@@ -1,0 +1,105 @@
+{
+ "rows": 19536,
+ "inserted": 0,
+ "skipped": 19536,
+ "total_before": 82970,
+ "total_after": 82970,
+ "by_group_after": [
+  [
+   "r6",
+   "WK15OBS2",
+   "ko",
+   "clean",
+   26370
+  ],
+  [
+   "r6",
+   "R6_VARWARP",
+   "ko",
+   "clean",
+   26048
+  ],
+  [
+   "r8-f3scale",
+   "R8_F3SCALE",
+   "ko",
+   "clean",
+   19536
+  ],
+  [
+   "r6",
+   "WK15CAN2",
+   "ko",
+   "clean",
+   4770
+  ],
+  [
+   "en-r1",
+   "EN_R1_ESPEAK",
+   "en-us",
+   "clean",
+   3580
+  ],
+  [
+   "r7-preonset",
+   "R7_PREONSET",
+   "ko",
+   "clean",
+   1140
+  ],
+  [
+   "r6",
+   "WK15OBS1",
+   "ko",
+   "clean",
+   962
+  ],
+  [
+   "rr1",
+   "RHYTHM_PLL",
+   "ko",
+   "clean",
+   240
+  ],
+  [
+   "rr1",
+   "RHYTHM_PLL",
+   "ko",
+   "noisy",
+   216
+  ],
+  [
+   "r5",
+   "R5_PITCH_CLIP",
+   "ko",
+   "clean",
+   72
+  ],
+  [
+   "r5",
+   "R5_PITCH_CLIP",
+   "ko",
+   "noisy",
+   36
+  ]
+ ],
+ "tag_violations": {
+  "clean_missing": 0,
+  "noisy_missing": 0
+ },
+ "first_ingest": {
+  "rows": 19536,
+  "inserted": 19536,
+  "skipped_existing": 0,
+  "total_before": 63434,
+  "total_after": 82970
+ },
+ "rerun_check": {
+  "rows": 19536,
+  "inserted": 0,
+  "skipped": 19536,
+  "total_before": 82970,
+  "total_after": 82970
+ },
+ "note": "top-level rows/inserted/skipped/total_* reflect the last (idempotent re-run) execution; first_ingest holds the initial load"
+}
