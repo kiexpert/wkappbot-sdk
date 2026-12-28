@@ -141,3 +141,43 @@ band-rank sketch does not transfer across normal vs machine-whisper modes
 `Rank15CandidateSearch` is capped at `MAX_LABELS = 897`, so a 3,256-label
 gallery cannot be loaded by that class without a separate code change; the
 experimental DB is not wired to any app path.
+
+## Round-2 experiments (2026-12-28)
+
+`rank15_round2.py` + `round2-metrics.json` + `ROUND2-REPORT.md` measure three
+levers over the same combined gallery (WK15CAN2 + WK15OBS2, 3,256 labels /
+31,140 observations, seed 20261228; round-1 mixed-gallery rule reproduced
+exactly as a check):
+
+1. **Mode-separated galleries** (rate-1 gallery of the query's own mode):
+   H1 36.584%/55.888% -> 37.250%/56.899% (24,628 queries); H4 40.164%/58.921%
+   -> 40.809%/59.845% (21,096). Exhaustive sample (400): 48.75%/80.75%.
+2. **Shortlist redesign**: 32-point sampled Hamming (`hamm32`) with top-96
+   labels lifts H1 to **47.596%/79.860%** (recall 93.991%) at 1.75 ms/query
+   host time vs 37.250%/56.899% for the round-1 top-24 rule; k192 47.767%/
+   80.632%. 12-point DTW coarse is equal but 3.11 ms/query; middle DTW rerank
+   does not help; prefix / Hamming-band bucket candidates are far worse.
+3. **Multi-rate gallery templates**: gallery {1.0, 2.0} (1.89x observations)
+   gives 63.821%/71.437%/58.187% top-1 on held-out 1.5x/3x/4x vs
+   60.473%/42.245%/32.747% from {1.0} alone; leave-one-speed-out (other 4
+   rates, 3.78-3.89x) adds little over {1.0, 2.0} for those speeds
+   (64.819%/70.516%/59.393%).
+
+Synthetic-only; latencies are a host numpy/python port, not device timing.
+Native eSpeak-NG 1.51 parity (for whisper byte parity) is not possible in the
+build container (no compiler, no apt sources, no Linux 1.51 binary); it needs
+an ubuntu-24.04 runner with `espeak-ng=1.51+dfsg-*` + `ffmpeg=7:6.1.1*` as in
+`.github/workflows/pronunciation-rank15-subset.yml`.
+
+Reproduction (run from `experiments/rank15-expansion`, requires numpy):
+
+```sh
+python3 rank15_round2.py part-a  --sdk ../..
+python3 rank15_round2.py part-b1 --sdk ../..
+python3 rank15_round2.py part-b2 --sdk ../..
+python3 rank15_round2.py part-b3 --sdk ../..
+python3 rank15_round2.py part-c1 --sdk ../..
+python3 rank15_round2.py part-c2 --sdk ../..
+python3 rank15_round2.py merge --parts round2-partA.json round2-partB1.json round2-partB2.json \
+  round2-partB3.json round2-partC1.json round2-partC2.json --out round2-metrics.json
+```
