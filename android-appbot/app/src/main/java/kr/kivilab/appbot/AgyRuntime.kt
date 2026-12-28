@@ -19,11 +19,12 @@ internal object AgyRuntime {
 
     /** Starts [argv] in [cwd] with HOME set to [home]; ends it and what it started when [timeoutMs] runs out or [watch] says stop. */
     fun run(argv: List<String>, cwd: File, home: File, timeoutMs: Long, watch: AgyHookWatch? = null,
+            env: Map<String, String> = emptyMap(),
             kill: (Int) -> Unit = { android.os.Process.killProcess(it) }): AgyRun {
         cwd.mkdirs(); home.mkdirs()
         val marker = java.util.UUID.randomUUID().toString()
         val p = ProcessBuilder(argv).directory(cwd).redirectErrorStream(true)
-            .apply { environment()["HOME"] = home.path; environment()[ShellProcess.MARKER] = marker }.start()
+            .apply { environment().putAll(env); environment()["HOME"] = home.path; environment()[ShellProcess.MARKER] = marker }.start()
         val out = ByteArrayOutputStream()
         val reader = Thread { p.inputStream.use { it.copyTo(out, 8192) } }.apply { start() }
         fun text() = String(out.toByteArray(), Charsets.UTF_8).take(MAX_OUTPUT)

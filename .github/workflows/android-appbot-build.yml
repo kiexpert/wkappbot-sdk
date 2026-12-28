@@ -1120,6 +1120,8 @@ jobs:
           python3 -I android-local-runner/gate-rows.py "$RUNNER_TEMP/phone-gate" /bin/sh "$(command -v mksh)"
           # over 1024 bytes: the same class and QuickJS version as the app, with a missing, broken and hanging engine
           sh android-appbot/long-gate-proof/run.sh "$RUNNER_TEMP/phone-gate"
+          # the hook's road to the app for a long command: the native client, alone and inside the hook
+          python3 -I android-appbot/scripts/wkjudge-test.py android-appbot/app/src/main/assets/wk-family-hook.sh "$RUNNER_TEMP/phone-gate/wkharness-lite.sh"
       - name: Build the JVM host (compiles the app's McpActionGate, McpSessionIds and McpGateStage sources)
         run: gradle :jvmhost:installDist --no-daemon
       - name: On-load + intent lock proof and the item 13 replay against the host (same script as the emulator job)
