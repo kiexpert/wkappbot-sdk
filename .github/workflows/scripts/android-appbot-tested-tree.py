@@ -26,6 +26,8 @@ def decide(main_tree, head_tree, checks):
         for c in sorted(checks, key=lambda c: c.get("id", 0)):
             latest[c["name"]] = c  # a re-run replaces the older run of the same name
         checks = list(latest.values())
+        # cancelled before it started: the name is still the unevaluated template, so nothing can ever replace it
+        checks = [c for c in checks if not (c["status"] == "completed" and c["conclusion"] == "cancelled" and "${{" in c["name"])]
         full_green = any(c["name"].startswith(FULL_MCP) and c["conclusion"] == "success" for c in checks)
         # a smoke cancelled because the full run took over says nothing against the tree
         checks = [c for c in checks if not (full_green and c["name"].startswith(FAST_MCP) and c["conclusion"] == "cancelled")]
@@ -50,6 +52,7 @@ def self_test():
         return [dict(c, **kw) if c["name"].startswith(name) else c for c in good]
 
     fast = {"name": "Emulator MCP fast smoke (API 34)", "status": "completed", "conclusion": "success"}
+    raw = {"name": "Emulator MCP ${{ github.event_name }} (API 34)", "status": "completed", "conclusion": "cancelled"}
     cases = [
         ("same tree, all green", "a", "a", good, True),
         ("another tree", "a", "b", good, False),
@@ -63,6 +66,10 @@ def self_test():
         ("full suite green after a cancelled smoke", "a", "a", good + [dict(fast, conclusion="cancelled")], True),
         ("a red smoke beside a green full suite", "a", "a", good + [dict(fast, conclusion="failure")], False),
         ("an older red run replaced by a newer green one", "a", "a", good + [dict(good[0], id=-1, conclusion="failure")], True),
+        # a job cancelled before it started keeps its unevaluated name, which no later run ever has
+        ("a never-started job beside a green full suite", "a", "a", good + [raw], True),
+        ("a never-started job and no real full suite", "a", "a", [c for c in good if "full suite" not in c["name"]] + [raw], False),
+        ("a failed check with an unevaluated name", "a", "a", good + [dict(raw, conclusion="failure")], False),
         ("an unreadable check list", "a", "a", [{"nonsense": 1}], False),
         ("no checks at all", "a", "a", [], False),
     ]
