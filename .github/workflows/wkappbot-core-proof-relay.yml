@@ -708,6 +708,10 @@ jobs:
             shape="^FAIL (row [0-9]+(( |,)($words))*)( |\$)"
             LC_ALL=C grep -a '^FAIL ' "$log" | tr -d '\r' | while IFS= read -r line; do
               if [[ $line =~ $shape ]]; then echo "  FAIL ${BASH_REMATCH[1]}"; continue; fi
+              # the row label alone (letters-letters, no command or output) and the two exit codes
+              label=${line#FAIL }; label=${label%% *}; codes=""; mark="bash rc=([0-9]+) .* :: wksh rc=([0-9]+) "
+              if [[ $line =~ $mark ]]; then codes=" bash rc ${BASH_REMATCH[1]} wksh rc ${BASH_REMATCH[2]}"; fi
+              if [[ $label =~ ^[a-z]{1,2}-[A-Za-z0-9-]{1,24}$ ]]; then echo "  FAIL label $label$codes"; continue; fi
               echo "  FAIL row-$(printf '%s' "${line#FAIL }" | shasum -a 256 | cut -c1-12)"
             done || true
             result=$(LC_ALL=C grep -aE '^RESULT ([0-9]+/[0-9]+|[0-9]+ pass, [0-9]+ known, [0-9]+ fail|pass [0-9]+ +fail [0-9]+)' "$log" | tail -1 | tr -d '\r' || true)
