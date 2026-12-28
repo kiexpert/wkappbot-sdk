@@ -158,7 +158,7 @@ def evidence(out, name, words=False):
 def button(out):
     """With the word model present and no voice model: the download button's words, a tap, and the file's digest."""
     out.mkdir(parents=True, exist_ok=True)
-    wanted = "실시간 단어·화자 모델 받기 (약 268MB)"
+    wanted = "화자 구분 모델 받기 (약 29MB)"  # only the missing speaker model is named and sized
     report, ok = [], False
     try:
         at, text = find_text("모델 받기 (약")
@@ -173,9 +173,9 @@ def button(out):
             while time.time() < deadline and state is None:
                 time.sleep(5)
                 shown = [t for _, t, _ in nodes(screen())]
-                if any(t.endswith("화자 모델 준비됨") for t in shown):
+                if any(t.endswith("화자 파일 확인됨 · 엔진 준비됨") for t in shown):
                     state = "ready"
-                elif any(t.startswith("모델을 받지 못했어요") for t in shown):
+                elif any(t.startswith(("모델을 확인하지 못했어요", "모델을 받지 못했어요")) for t in shown):
                     state = "failed"
             report.append(f"download attempt {attempt}: {state or 'timed out'}")
             if state == "ready" or attempt == 3:
