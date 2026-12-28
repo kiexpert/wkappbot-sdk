@@ -1,6 +1,6 @@
 """Emulator spike: the managed program inside the app domain, started by the app's own exec tool.
 
-usage: managed-spike.py APK_DIR   (a booted google_apis emulator on adb; debug APK built with -PwkManagedLibDir)
+usage: managed-spike.py APK_DIR DLL_DIR   (a booted google_apis emulator on adb; debug APK built with -PwkManagedLibDir)
        managed-spike.py           (nothing to check without a device)
 """
 import http.client
@@ -15,12 +15,14 @@ spec = importlib.util.spec_from_file_location("runtimes_ci", HERE.parent / "runt
 app = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(app)
 
-# The program sits beside the other tools in the native library folder. .NET looks for libssl.so.3: the OpenSSL 3
-# that ships with python3 is linked under those names in a folder of its own.
+# The native host and the runtime sit beside the other tools in the native library folder; the trimmed DLLs are data
+# files in the work folder. .NET looks for libssl.so.3: the OpenSSL 3 that ships with python3 is linked under that name.
 SETUP = ('n=$(dirname "$(readlink -f "$(command -v jq)")") && mkdir -p spike/ssl && cd spike && '
          'ln -sf "$n/libssl_python.so" ssl/libssl.so.3 && ln -sf "$n/libcrypto_python.so" ssl/libcrypto.so.3 && '
-         'export LD_LIBRARY_PATH="$PWD/ssl:$n" DOTNET_BUNDLE_EXTRACT_BASE_DIR="$PWD/x" && ')
-TIMED = 'for i in 1 2 3 4 5; do a=$(date +%s%N); "$n/libwktools.so" spike start || exit 1; b=$(date +%s%N); echo "START_MS $(( (b-a)/1000000 ))"; done'
+         'export LD_LIBRARY_PATH="$PWD/ssl:$n" WKDOTNET_APP="$PWD/app" && ')
+TIMED = 'for i in 1 2 3 4 5; do a=$(date +%s%N); "$n/libwkdotnet.so" spike start || exit 1; b=$(date +%s%N); echo "START_MS $(( (b-a)/1000000 ))"; done'
+STAGE = "/data/local/tmp/wkdll"
+WORK = "files/work/home/work/spike"
 
 
 def main():
@@ -31,6 +33,10 @@ def main():
     app.adb("push", "old-appbot.xml", "/data/local/tmp/old-appbot.xml")
     app.adb("shell", "run-as", app.PKG, "sh", "-c",
             "'mkdir -p shared_prefs files && cp /data/local/tmp/old-appbot.xml shared_prefs/appbot.xml && touch files/gate-bypass'")
+    app.adb("shell", "rm", "-rf", STAGE)
+    app.adb("push", sys.argv[2], STAGE)
+    app.adb("shell", "chmod", "-R", "755", STAGE)
+    app.adb("shell", "run-as", app.PKG, "sh", "-c", f"'mkdir -p {WORK}/app && cp {STAGE}/*.dll {WORK}/app/'")
     app.adb("shell", "am", "start-foreground-service", "-n", f"{app.PKG}/{app.NS}.McpServer")
     app.adb("forward", "tcp:8765", "tcp:8765")
     app.TOKEN = app.OLD_TOKEN
@@ -44,7 +50,7 @@ def main():
         raise SystemExit("FAIL: the MCP server never answered")
     api = app.adb("shell", "getprop", "ro.build.version.sdk").strip()
     ok = True
-    for label, command in (("checks", SETUP + 'printf hi | "$n/libwktools.so" spike'), ("start", SETUP + TIMED)):
+    for label, command in (("checks", SETUP + 'printf hi | "$n/libwkdotnet.so" spike'), ("start", SETUP + TIMED)):
         said = app.cli("exec", "bash", "-c", command)
         try:
             answer = json.loads(said)

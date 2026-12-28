@@ -9,6 +9,7 @@ on:
       - ".github/workflows/android-managed-spike.yml"
       - "android-appbot/scripts/small-tools/managed-spike.py"
       - "android-appbot/managed-tools/SpikeTool.cs"
+      - "android-appbot/managed-tools/host/**"
 
 permissions:
   contents: read
@@ -28,19 +29,29 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Publish the program as one file per ABI (untrimmed; trimming fails here with IL1007)
+      - name: Publish trimmed, and build the native host that runs it (single-file does not run on bionic)
         working-directory: android-appbot/managed-tools
         run: |
           set -eu
-          for pair in x86_64:linux-bionic-x64 arm64-v8a:linux-bionic-arm64; do
-            abi=${pair%:*}; rid=${pair#*:}
-            dotnet publish WkTools.csproj -c Release -r $rid --self-contained -p:PublishSingleFile=true \
-              -p:IncludeNativeLibrariesForSelfExtract=true -o "$RUNNER_TEMP/out-$abi"
-            mkdir -p "$RUNNER_TEMP/managed/$abi"
-            cp "$RUNNER_TEMP/out-$abi/wktools" "$RUNNER_TEMP/managed/$abi/libwktools.so"
-            ls -l "$RUNNER_TEMP/out-$abi"
-            echo "MEASURE $abi: $(stat -c %s "$RUNNER_TEMP/managed/$abi/libwktools.so") bytes, $(gzip -9 -c "$RUNNER_TEMP/managed/$abi/libwktools.so" | wc -c) compressed"
+          ndk=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
+          bin=$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin
+          for set in x86_64:linux-bionic-x64:x86_64 arm64-v8a:linux-bionic-arm64:aarch64; do
+            IFS=: read -r abi rid cpu <<< "$set"
+            out=$RUNNER_TEMP/out-$abi
+            dotnet publish WkTools.csproj -c Release -r $rid --self-contained -p:PublishTrimmed=true -o "$out"
+            mkdir -p "$RUNNER_TEMP/managed/$abi" "$RUNNER_TEMP/dll/$abi"
+            cp "$out"/*.so "$RUNNER_TEMP/managed/$abi/"
+            cp "$out"/*.dll "$RUNNER_TEMP/dll/$abi/"
+            "$bin/${cpu}-linux-android29-clang" -O2 -Wall -Werror -Wl,-z,max-page-size=16384 -fPIE -pie \
+              host/wkdotnet.c -o "$RUNNER_TEMP/managed/$abi/libwkdotnet.so" -ldl
+            (cd "$RUNNER_TEMP" && zip -qr -9 "size-$abi.zip" "managed/$abi" "dll/$abi")
+            ls -l "$RUNNER_TEMP/managed/$abi"
+            echo "MEASURE $abi: $(cat "$RUNNER_TEMP/managed/$abi"/* "$RUNNER_TEMP/dll/$abi"/* | wc -c) bytes, $(stat -c %s "$RUNNER_TEMP/size-$abi.zip") compressed"
           done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: managed-spike-dll
+          path: ${{ runner.temp }}/dll/x86_64
       - name: Build debug APK
         working-directory: android-appbot
         run: gradle :app:assembleDebug --no-daemon -PwkManagedLibDir="$RUNNER_TEMP/managed"
@@ -65,6 +76,10 @@ jobs:
         with:
           name: managed-spike-apk
           path: apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: managed-spike-dll
+          path: dll
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -79,5 +94,5 @@ jobs:
           disable-animations: true
           ram-size: 6144M
           script: |
-            python3 android-appbot/scripts/small-tools/managed-spike.py apk
+            python3 android-appbot/scripts/small-tools/managed-spike.py apk dll
             setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
