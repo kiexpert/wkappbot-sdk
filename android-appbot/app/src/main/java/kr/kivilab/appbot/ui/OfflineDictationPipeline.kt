@@ -55,7 +55,6 @@ internal class OfflineDictationPipeline(
             private val probe: ((ShortArray, Int) -> OfflineWhisperSession.LexicalProbe?)?,
             private val plain: (ShortArray, Int) -> Observation,
         ) : Observation {
-<<<<<<< HEAD
             /** Set by the pipeline just before the hand-off: this decode's time limit, 0 = none. */
             var limitMs: Int = 0
             fun decode(): Decoded? = FinalDecodeLimit.within(limitMs) { decodeNow() }
@@ -214,7 +213,6 @@ internal class OfflineDictationPipeline(
         utterance = null
         step = 0L
         onFinalWaiting(key, current, view)
-<<<<<<< HEAD
         val liveText = view?.let { it.stable + it.tentative }
         // Live words on screen bound the decode in time; without them the decode is unlimited, so no speech is lost.
         pending.limitMs = if (liveText.isNullOrBlank()) 0 else finalTimeLimitMs(pending.pcm.size)
