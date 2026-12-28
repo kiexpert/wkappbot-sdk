@@ -196,4 +196,9 @@
     <string name="settings_token_hidden">토큰은 저장하지 않아 다시 볼 수 없어요. 새 토큰이 필요하면 교체하세요.</string>
     <string name="settings_runtimes_label">Python · Node 실행 허용</string>
     <string name="settings_runtimes_summary">끄면 python3와 node 실행을 거절해요. exec bash 안에서도 같아요.</string>
+    <string name="settings_devtools_title">개발툴</string>
+    <string name="settings_wkadb_title">wkadb — 가상 디스플레이 채널</string>
+    <string name="settings_wkadb_summary">켜면 AI가 휴대폰 화면(디스플레이 0)을 바꾸지 않고 신뢰된 가상 디스플레이에 앱을 띄워 읽고 조작할 수 있어요. Android 13+, 커널 드라이버·루트 없음. 금융 앱·잠금 화면·FLAG_SECURE 화면은 우회하지 않아요.</string>
+    <string name="settings_wkadb_status_off">꺼짐 · 기본값은 꺼짐이에요. 켜는 것은 이 카드에서만 할 수 있어요.</string>
+    <string name="settings_wkadb_status_shizuku">Shizuku 연동은 아직 준비 중이에요. 다음 단계에서 이 카드로 켤 수 있어요.</string>
 </resources>
