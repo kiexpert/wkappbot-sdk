@@ -15,13 +15,14 @@ HERE = pathlib.Path(__file__).resolve().parent
 SQLITE = {"name": "sqlite-amalgamation", "version": "3.55.0",
           "url": "https://sqlite.org/2026/sqlite-amalgamation-3550000.zip",
           "sha256": "c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782"}
-# .shell/.system would run a program and .load a library that the judged command text does not name
-SQLITE_FLAGS = ("-DSQLITE_NOHAVE_SYSTEM", "-DSQLITE_OMIT_LOAD_EXTENSION", "-DSQLITE_ENABLE_FTS5")
+# .shell/.system and a "|command" after .output, .once or .import would run a program, and .load a library, that the
+# judged command text does not name
+SQLITE_FLAGS = ("-DSQLITE_NOHAVE_SYSTEM", "-DSQLITE_OMIT_POPEN", "-DSQLITE_OMIT_LOAD_EXTENSION", "-DSQLITE_ENABLE_FTS5")
 ARCH = {"arm64-v8a": "aarch64", "x86_64": "x86_64"}
 # libraries the app already ships: their names are in prepare.RENAMES
 SHIPPED = frozenset({"libc++", "openssl", "c-ares", "libicu", "libsqlite", "zlib"})
 # their names are links to wkguard-tool.sh, which refuses the arguments that start another program
-GUARDED = ("rg", "fd", "fzf", "tmux", "zip")
+GUARDED = ("rg", "fd", "fzf", "zip", "yq", "openssl")
 # extra names that run the same file
 ALIASES = {"xz": ("unxz", "xzcat"), "zstd": ("unzstd", "zstdcat")}
 
@@ -76,10 +77,6 @@ def stage(abi, libs, package, rename):
             links[f"bin/{name}"] = file
         for alias in ALIASES.get(tool, ()):
             links[f"bin/{alias}"] = links[f"bin/{tool}"]
-    if "bin/ssh" in links:
-        (libs / "libwkssh.so").write_bytes((HERE / "wkssh.sh").read_bytes())
-        links["bin/ssh"] = "libwkssh.so"
-        written.add("libwkssh.so")
     guarded = [name for name in GUARDED if f"bin/{name}" in links]
     if guarded:
         (libs / "libwkguard.sh.so").write_bytes((HERE / "wkguard-tool.sh").read_bytes())

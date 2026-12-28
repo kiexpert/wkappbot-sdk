@@ -123,12 +123,11 @@ object RuntimeHost {
             "WKRT_HOME" to File(root, "python").path,
             "HOME" to ExecTool.home(ctx.filesDir).path,
             "WK_PROC" to ProcBroker.name(ctx),
-        ) + SystemCaBundle.environmentFor(bundle) + toolEnvironment(root)
+        ) + SystemCaBundle.environmentFor(bundle) + toolEnvironment()
     }
 
-    /** openssl and tmux were built for another app's folders; these variables name ours instead. */
-    private fun toolEnvironment(root: File): Map<String, String> =
-        mapOf("OPENSSL_CONF" to "/dev/null", "LESSSECURE" to "1", "TMUX_TMPDIR" to File(root, "tmp").apply { mkdirs() }.path)
+    /** openssl was built for another app's folders; less may start a program unless it is told not to. */
+    private fun toolEnvironment(): Map<String, String> = mapOf("OPENSSL_CONF" to "/dev/null", "LESSSECURE" to "1")
 
     /** The phone build and the app's last install time: a new build or an app update rewrites the certificate bundle. */
     private fun buildStamp(ctx: Context): String = runCatching {

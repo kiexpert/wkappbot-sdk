@@ -12,38 +12,22 @@ fzf 0.77.0: MIT (LICENSE)
   source: https://github.com/junegunn/fzf/archive/refs/tags/v0.77.0.tar.gz
 jq 1.8.2: MIT (COPYING, phrase match)
   source: https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-1.8.2.tar.gz
-krb5 1.22.5: MIT-style (NOTICE); doc/copyright.rst points to the MIT licence text
-  source: https://kerberos.org/dist/krb5/1.22/krb5-1.22.5.tar.gz
-kubectl 1.38.0: Apache-2.0 (LICENSE)
-  source: https://github.com/kubernetes/kubernetes/archive/refs/tags/v1.38.0.tar.gz
-ldns 1.9.2: BSD-style, 'Redistribution and use in source and binary forms' (LICENSE)
-  source: https://www.nlnetlabs.nl/downloads/ldns/ldns-1.9.2.tar.gz
 less 710: the Less License
   source: https://www.greenwoodsoftware.com/less/less-710.tar.gz
 libandroid-support 29: Apache-2.0 (LICENSE.txt; file also carries MIT and CC0 notices)
   source: https://github.com/termux/libandroid-support/archive/refs/tags/v29.tar.gz
 libbz2 1.0.8: bzip2 BSD-style licence (LICENSE)
   source: https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz
-libedit 20260512-3.1: BSD-style (COPYING)
-  source: https://thrysoee.dk/editline/libedit-20260512-3.1.tar.gz
 liblzma 5.8.5: 0BSD
   source: https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz
-libresolv-wrapper 1.1.8: BSD-style (LICENSE)
-  source: https://ftp.samba.org/pub/cwrap/resolv_wrapper-1.1.8.tar.gz
 oniguruma 6.9.10: BSD-style 2-clause (COPYING)
   source: https://github.com/kkos/oniguruma/releases/download/v6.9.10/onig-6.9.10.tar.gz
-openssh 10.6p2: Mixed BSD-style / ISC / MIT notices (LICENCE)
-  source: https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.6p2.tar.gz
 openssl-tool 4.1.1: Apache-2.0 (LICENSE.txt)
   source: https://www.openssl.org/source/openssl-4.1.1.tar.gz
 pcre2 10.50: BSD-3-style (LICENCE.md)
   source: https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.50/pcre2-10.50.tar.gz
 ripgrep 16.0.0: Unlicense OR MIT (COPYING pointer; UNLICENSE; LICENSE-MIT)
   source: https://github.com/BurntSushi/ripgrep/archive/refs/tags/16.0.0.tar.gz
-tmux 3.8a: ISC-style (COPYING: 'Permission to use, copy, modify, and distribute...')
-  source: https://github.com/tmux/tmux/releases/download/3.8a/tmux-3.8a.tar.gz
-utf8proc 2.12.0: MIT (LICENSE.md)
-  source: https://github.com/JuliaStrings/utf8proc/archive/refs/tags/v2.12.0.tar.gz
 xz-utils 5.8.5: 0BSD. Only the xz program ships; none of the GPL scripts (xzgrep, xzdiff, xzless, xzmore)
   source: https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz
 yq 4.55.1: MIT (LICENSE)
@@ -52,10 +36,6 @@ zip 3.0: Info-ZIP licence (LICENSE)
   source: https://downloads.sourceforge.net/infozip/zip30.tar.gz
 zstd 1.6.0: BSD License
   source: https://github.com/facebook/zstd/archive/refs/tags/v1.6.0.tar.gz
-libandroid-glob 0.6-3: BSD-3-Clause (copyright file inside the pinned package)
-  source: https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-glob/libandroid-glob_0.6-3_aarch64.deb
-libevent 2.1.13: BSD-3-Clause
-  source: https://github.com/libevent/libevent/releases/download/release-2.1.13-stable/libevent-2.1.13-stable.tar.gz
 ncurses 6.6.20260307+really6.5.20250830: MIT (X11 style) (copyright file inside the pinned package)
   source: https://packages.termux.dev/apt/termux-main/pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830_aarch64.deb
 openssl 1:4.1.1 (libssl, libcrypto): Apache-2.0 (the text of the openssl tool below, and Apache-2.0.txt)

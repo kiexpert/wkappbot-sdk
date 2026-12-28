@@ -47,9 +47,8 @@ def main(apk):
         print(f"RESULT readelf {ABI}: {elves} tool files read, {bad} faults")
         without = sum(e.compress_size for n, e in entries.items() if not n.startswith("lib/x86_64/"))
         added = sum(entries[f"lib/{ABI}/{n}"].compress_size for n in index["toolFiles"][ABI])
-        kube = entries[f"lib/{ABI}/libwkt_kubectl.so"].compress_size
         print(f"MEASURE APK without x86_64: before {without - added} bytes, after {without} bytes, "
-              f"tools add {added} (kubectl {kube}); licence texts are not subtracted")
+              f"tools add {added}; licence texts are not subtracted")
         return 1 if bad or not elves else 0
 
 

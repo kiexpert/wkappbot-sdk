@@ -5,34 +5,44 @@
 self=$(readlink -f "$0")
 name=${0##*/}
 program="${self%/*}/libwkt_$name.so"
-# run bare off the phone (the repository's script self-test): there is no program beside this file
-[ $# -gt 0 ] || [ -f "$program" ] || { echo "PASS: nothing to run here"; exit 0; }
+# The repository's script self-test runs this file bare, under its own name. Under a tool's name a missing program fails.
+case "$name" in
+    *.sh) [ $# -gt 0 ] || { echo "PASS: nothing to run here"; exit 0; } ;;
+esac
+[ -f "$program" ] || { echo "$name: the program is missing from the app" >&2; exit 127; }
 
 refuse() { echo "$name: refused: $1 can start a program the command gate does not see" >&2; exit 126; }
 
+# $1 is a cluster of short options; true when one of $2 is in it before a letter that takes a value
+cluster() {
+    letters=${1#-}
+    while [ -n "$letters" ]; do
+        case "$letters" in
+            [$2]*) return 0 ;;
+            [$3]*) letters=${letters#?} ;;
+            *) return 1 ;;
+        esac
+    done
+    return 1
+}
+
 for word in "$@"; do
     case "$name:$word" in
-        rg:--pre | rg:--pre=* | rg:--hostname-bin*) refuse "$word" ;;
-        fd:--exec*) refuse "$word" ;;
+        rg:--pre | rg:--pre=* | rg:--hostname-bin* | rg:--search-zip) refuse "$word" ;;
+        rg:--*) ;;
+        rg:-*) cluster "$word" z '.HiLlnNoPqsuvwxFSUabcIp0' && refuse "$word" ;;
+        fd:--exec* | fd:--list-details) refuse "$word" ;;
         fd:--*) ;;
-        fd:-*) letters=${word#-}
-            while :; do
-                case "$letters" in
-                    [xX]*) refuse "$word" ;;
-                    [HIsgFauiLlpq01]*) letters=${letters#?} ;;
-                    *) break ;;
-                esac
-            done ;;
-        fzf:*execute* | fzf:*reload* | fzf:*become* | fzf:*transform* | fzf:--preview*) refuse "$word" ;;
+        fd:-*) cluster "$word" xXl 'HIsgFauiLpq01' && refuse "$word" ;;
+        fzf:*execute* | fzf:*reload* | fzf:*become* | fzf:*transform* | fzf:--preview* | fzf:--listen* | fzf:--with-shell*) refuse "$word" ;;
         zip:-TT* | zip:--unzip-command*) refuse "$word" ;;
-        tmux:run* | tmux:if* | tmux:send* | tmux:pipe* | tmux:source* | tmux:conf* | tmux:command-p* | tmux:set-hook* | \
-        tmux:bind* | tmux:-f*) refuse "$word" ;;
+        yq:--security-enable*) refuse "$word" ;;
+        openssl:engine | openssl:-engine* | openssl:-provider* | openssl:-config*) refuse "$word" ;;
     esac
 done
 
 case "$name" in
     fzf) unset FZF_DEFAULT_OPTS FZF_DEFAULT_OPTS_FILE FZF_DEFAULT_COMMAND; exec "$program" "$@" ;;
     rg) unset RIPGREP_CONFIG_PATH; exec "$program" "$@" ;;
-    tmux) exec "$program" -f /dev/null "$@" ;;
     *) exec "$program" "$@" ;;
 esac

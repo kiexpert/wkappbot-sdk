@@ -28,7 +28,7 @@ jobs:
         with:
           gradle-version: "8.9"
       - name: Staging self-test
-        run: python3 android-appbot/runtimes/prepare.py && python3 android-appbot/scripts/small-tools/tools-ci.py
+        run: python3 android-appbot/runtimes/prepare.py && python3 android-appbot/scripts/small-tools/tools-ci.py && sh android-appbot/scripts/small-tools/guard-test.sh run
       - name: Build debug APK
         working-directory: android-appbot
         run: gradle :app:assembleDebug --no-daemon
