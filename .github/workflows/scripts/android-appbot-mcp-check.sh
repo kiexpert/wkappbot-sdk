@@ -579,6 +579,10 @@ github_read = {
     "github_list_recent_issues",
     "github_search_commits",
     "github_search_issues",
+    "github_get_issue_comment_reactions",
+    "github_get_pr_reactions",
+    "github_get_pr_review_comment_reactions",
+    "github_search_repositories",
 }
 github_write = {
     "github_add_comment_to_issue",
