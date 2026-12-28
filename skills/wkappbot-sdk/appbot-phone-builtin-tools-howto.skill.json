@@ -1,0 +1,73 @@
+{
+  "id": "appbot-phone-builtin-tools-howto",
+  "app": "wkappbot-sdk",
+  "title": "AppBot phone built-in tools howto: version check, GitHub read calls, browser_snapshot/act, CDP data page, owner Git login probe",
+  "title_ko": null,
+  "desc": "T2 howto for appbot-phone-builtin-tools. Paste-ready AppBot MCP calls (connect first with appbot-mcp-pairing-and-session-gates): core_status, apk_update_status, tools/list counts, GitHub read and pending-tool probes, git login and git pr search, browser_open/snapshot/act/eval/screenshot, cdp ports/open/eval/close, dictation_status.",
+  "steps": [
+    "CONNECT FIRST: establish one mcp-session-id and pass skills-lock and intent-lock as in skill read appbot-mcp-pairing-and-session-gates-howto. Then call tools/call with the tool name and arguments, for example {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"core_status\",\"arguments\":{}}}.",
+    "VERSION: core_status answers {\"hostApi\":1,\"coreVersion\":\"7.14.657.1655\",\"coreOrigin\":\"installed\",\"lastCheck\":{\"outcome\":\"uptodate\"},\"shell\":{\"name\":\"wksh\"},\"runtimes\":{\"python\":\"3.14.11\",\"node\":\"24.24.0\"}}. apk_update_status answers {\"installedVersionCode\":1655,\"installedVersionName\":\"7.14.657.1655\",\"latestVersionCode\":1655,\"mcpInstallEnabled\":true,\"installPhase\":\"IDLE\"}. The MCP initialize result also reports serverInfo.version (the same 7.14.657.1655).",
+    "TOOL INVENTORY: POST {\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/list\",\"params\":{}} on the session; count names by prefix. Measured 2026-12-28: 150 tools = github 77, a11y 21, browser 8, saf 6, app 5, ai 5, ime 4, kakao 4, session 4, apk 3, core 2, perm 2, task 2, singles 7 (wkappbot_cli, global_action, open_portal, dictation_status, intent, speak, code_wait).",
+    "BROWSER TOOLS: the 8 browser_* tools are browser_open, browser_eval, browser_screenshot, browser_snapshot, browser_act, browser_type, browser_click, browser_need_human. Open a public page: browser_open {\"url\":\"https://example.com/\"} -> {\"ok\":true,\"result\":{\"url\":\"https://example.com/\",\"finished\":true,\"status\":200,\"title\":\"Example Domain\",\"hasTextarea\":false}}.",
+    "SNAPSHOT AND ACT: browser_snapshot {} -> {\"ok\":true,\"result\":\"{\\\"lines\\\":[{\\\"disabled\\\":false,\\\"label\\\":\\\"Learn more\\\",\\\"ref\\\":\\\"e1\\\",\\\"role\\\":\\\"link\\\",\\\"value\\\":\\\"\\\"}],\\\"title\\\":\\\"Example Domain\\\",\\\"url\\\":\\\"https://example.com/\\\"}\"} (the result is a JSON string). browser_act {\"op\":\"expect\",\"kind\":\"text\",\"value\":\"Learn more\",\"timeoutMs\":3000} -> seen waitedMs 0; kind url value example.com -> seen waitedMs 1; a text that is only the page title -> not_seen after the timeout. browser_act {\"op\":\"click\",\"ref\":\"e1\"} -> {\"ok\":true,\"ref\":\"e1\",\"x\":206,\"y\":625} and the page moves to https://www.iana.org/help/example-domains.",
+    "AFTER A CLICK: browser_snapshot {\"delta\":true} called at once returned {\"added\":[],\"changed\":[],\"removed\":[],\"delta\":true,\"title\":\"Example Domain\",\"url\":\"https://example.com/\"} (pre-navigation). browser_eval {\"js\":\"location.href + ' | ' + document.title\"} then showed the new URL, and browser_snapshot {} listed the new page's refs e1, e2, e3 ... Use expect kind url or a short re-read instead of trusting the first delta.",
+    "SCREENSHOT AND EVAL: browser_screenshot {} -> {\"ok\":true,\"result\":\"iVBORw0KGgo...\"} (base64 PNG, allowed on a page with no secret field; refused with a pointer to browser_need_human when a password, one-time code or card field is shown). browser_eval {\"js\":\"document.body.innerText.slice(0,200)\"} returns the JSON-encoded value.",
+    "GITHUB READS: github_fetch_issue {\"issue_number\":1432,\"repository_full_name\":\"kiexpert/wkappbot-sdk\"}; github_fetch_pr {\"repo_full_name\":\"kiexpert/wkappbot-sdk\",\"pr_number\":1434}; github_get_repo {\"repository_full_name\":\"kiexpert/wkappbot-sdk\"}; github_search_issues {\"query\":\"browser_snapshot\",\"repository_full_name\":\"kiexpert/wkappbot-sdk\"}; github_fetch_file {\"repository_full_name\":\"kiexpert/wkappbot-sdk\",\"path\":\"README.md\"}; github_list_pr_changed_filenames {\"repo_full_name\":\"kiexpert/wkappbot-sdk\",\"pr_number\":1435}; github_list_recent_issues {\"repository_full_name\":\"kiexpert/wkappbot-sdk\"}. All answered 2026-12-28.",
+    "GITHUB PENDING PROBES: github_list_installations {}, github_list_installed_accounts {}, github_get_profile {}, github_get_user_login {}, github_list_repositories {\"owner\":\"kiexpert\",\"page_size\":5} -> {\"ok\":false,\"error\":\"not_implemented\",\"tool\":\"<name>\"}. The pending set is listed in android-appbot/app/src/main/java/**/appbot/GitHubPendingTools.kt (39 names in this build).",
+    "OWNER GIT PROBE: wkappbot_cli {\"args\":[\"git\"]} prints the owner Git usage (git login | branch-create [BRANCH] | file-write FILE CONTENT | file-edit FILE OLD NEW | commit FILE MESSAGE | push [BRANCH]; git actions status|wait OWNER/REPO RUN_ID; git pr search OWNER/REPO QUERY). wkappbot_cli {\"args\":[\"git\",\"login\"]} -> {\"ok\":false,\"state\":\"owner_approval_required\",\"error\":\"<Korean: sign in to GitHub on the second tab of the AppBot app>\"}. Public PR search works: wkappbot_cli {\"args\":[\"git\",\"pr\",\"search\",\"kiexpert/wkappbot-sdk\",\"browser_snapshot browser_act\",\"--state\",\"all\",\"--limit\",\"5\"]} -> {\"issues\":[{\"number\":1435,...}],\"total_count\":1}.",
+    "CDP: wkappbot_cli {\"args\":[\"cdp\",\"ports\"]} -> {\"ok\":true,\"network\":false,\"ports\":[{\"port\":9221,\"slot\":1,\"tabId\":\"sdk\",\"dataPage\":false}],\"note\":\"virtual cdp:<port> handles for in-app WebView slots; no debugging socket is opened; verbs reach data:text/html pages only\"}. wkappbot_cli {\"args\":[\"cdp\",\"eval\",\"document.title\"]} -> TOOLERROR {\"ok\":false,\"error\":\"the cdp seam serves data:text/html pages only (slot 1 is not one)\"}.",
+    "CDP DATA PAGE ROUND TRIP: wkappbot_cli {\"args\":[\"cdp\",\"open\",\"data:text/html,%3Ctitle%3Eprobe%3C/title%3E%3Ch1%20id%3Dt%3Ecdp%20probe%3C/h1%3E\",\"--tab\",\"2\"]} -> {\"tabId\":\"web-2\",\"slot\":2,\"created\":true,\"finished\":true,\"title\":\"probe\"}; wkappbot_cli {\"args\":[\"cdp\",\"eval\",\"document.getElementById('t').textContent\",\"--tab\",\"2\"]} -> {\"ok\":true,\"slot\":2,\"result\":\"cdp probe\"}; cdp ports then lists port 9222 slot 2 tabId web-2 dataPage true; wkappbot_cli {\"args\":[\"cdp\",\"close\",\"--tab\",\"2\"]} -> {\"ok\":true,\"slot\":2,\"closed\":true}.",
+    "DICTATION STATUS (read-only): dictation_status {} -> engine_available true, phase active, model_status active_verified, whisper_review_mode active, archive_status ready, native_variant dotprod, latest_count 9, review_count 9, capture_queue.pressure keeping_up, dropped_frames 0. It never opens the microphone.",
+    "GATE PROBE ON A WRAPPER: initialize a fresh session, send notifications/initialized, then call browser_snapshot {} or browser_act {\"op\":\"expect\",\"kind\":\"url\",\"value\":\"example.com\"} WITHOUT reading on-load. Both return isError with text starting REFUSED[skills-lock]: This action did NOT run: this session has not read the required skills (list version ...). No read and no gateway receipt has arrived for: on-load. Pass wkappbot_cli {\"args\":[\"skill\",\"read\",\"on-load\"],\"budget\":200000} and the intent-lock search/read, then the same wrapper call succeeds. The same gate covers every MCP tool (McpDispatcher.kt toolsCall -> McpGateStage.before -> McpActionGate.check).",
+    "ROUTING CHAIN (source 2026-12-28): MCP tools/call -> McpGateStage.before (McpActionGate) -> backend.callTool -> browser_* = BrowserTools.call -> BrowserController.eval(slot 1) with assets/browser/snapshot.js or act.js; wkappbot_cli [\"browser\", ...] = BrowserTools.cli -> BrowserTools.call; wkappbot_cli [\"cdp\", ...] = CdpAdapter.run -> BrowserController (slot N, dataOnly true). BrowserTools.kt says it is the MCP face of BrowserController, independent of the a11y service.",
+    "PC-COMPAT COMMAND TABLE: PC Windows wkappbot -> cdp open <url>; cdp snapshot (refs e23); cdp click e23; cdp type e23 TEXT; cdp tabs/navigate/close (Linux/macOS listed in README); a11y read \"{domain:'site.com',cdp:9740}#*node*\" (node list or node content); a11y read GRAP#Doc_RootWebArea --eval-js \"<js>\"; a11y invoke \"{grap}#*name*\"; a11y type \"{grap}#*placeholder*\" INPUT. Phone wkappbot_cli -> cdp open <url> [--tab 0..9|--new-tab]; cdp ports; cdp eval <js> [--tab N]; cdp click <selector> [--tab N]; cdp type <selector> <text> [--tab N]; cdp screenshot [--tab N]; cdp close --tab N; a11y tree|find|click|type|scroll; host a11y windows; a11y click|scroll-to \"phone:<pkg>#<name>\"; a11y type \"phone:<pkg>#<field>\" <text>. Phone probe 2026-12-28: cdp snapshot, cdp tabs, a11y read {proc:\"chrome\"} and a11y invoke x all answer unsupported command: ... Run `help` for the verb list."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-phone-builtin-tools-howto",
+      "expect": "exact MCP calls and measured answers for the phone built-in tools",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-phone-builtin-tools",
+      "expect": "decision rules for phone Git, GitHub, browser and CDP tools",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-mcp-pairing-and-session-gates-howto",
+      "expect": "OAuth PKCE exchange and gate commands",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "appbot",
+    "mcp",
+    "howto",
+    "3tier",
+    "browser_snapshot",
+    "browser_act",
+    "cdp",
+    "github",
+    "owner-git",
+    "tools-list"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/BrowserTools.kt",
+    "android-appbot/app/src/main/java/**/appbot/BrowserController.kt",
+    "android-appbot/app/src/main/java/**/appbot/CdpAdapter.kt",
+    "android-appbot/app/src/main/java/**/appbot/GitHubPendingTools.kt",
+    "android-appbot/app/src/main/java/**/appbot/GitHubAccess.kt",
+    "android-appbot/app/src/main/java/**/appbot/GitHubReadRouter.kt",
+    "android-appbot/app/src/main/java/**/appbot/GitHubWriteTools.kt",
+    "android-appbot/app/src/main/java/**/appbot/OwnerGitCliDispatch.kt",
+    "android-appbot/app/src/main/java/**/appbot/HostCliVerbs.kt",
+    "android-appbot/app/src/main/java/**/appbot/BrowserOpenRoute.kt",
+    "android-appbot/app/src/main/java/**/appbot/GitHubOwnerAuth.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-28",
+  "updated": "2026-12-28",
+  "version": "1.0"
+}
