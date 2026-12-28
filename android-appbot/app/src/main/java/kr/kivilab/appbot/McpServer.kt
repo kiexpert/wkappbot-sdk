@@ -741,6 +741,7 @@ class McpServer : Service() {
         override fun localSector(model: String, brief: String, cli: SectorCli, deliver: (String) -> Unit) =
             if (ChatGptDispatch.isLocal(model)) chatGpt.start(brief, cli, deliver)
             else AgyLocal(this@McpServer.filesDir, ::assetText, ::installedVersion).start(model, brief, deliver)
+        override fun skillCommand(argv: List<String>) = SkillCatalogue.answer(argv)
         private fun assetText(name: String): String? = try {
             applicationContext.assets.open(name).bufferedReader(Charsets.UTF_8).use { it.readText() }
         } catch (e: java.io.IOException) {
