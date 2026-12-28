@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// wkappbot-code "hooks first" QA (owner 2026-12-14): on a slow office PC the install ran for hours, the owner stopped it,
-// ran `wkcode install --no-npm` to get the harness hooks first, and it did not help. This script replays that road on a
+// wkappbot-code "hooks first" QA (2026-12-14): a user who stops a long install and runs `install --no-npm` must get the
+// harness hooks. This script replays that road on a
 // fresh HOME, after `npm i -g wkappbot-code` and before any other wkappbot-code run:
 //   1. start `wkappbot-code install`, and stop it (the whole process tree) once it reaches the npm stage
 //      (OpenCode or the AI CLIs), the way a user presses Ctrl+C on a long install;
 //   2. run `wkappbot-code doctor` in the background, the next command a user types, which may start the background setup;
 //   3. time `wkappbot-code install --no-npm`;
-//   4. (owner 2026-12-14: the office seat's UserPromptSubmit hook always timed out) feed every UserPromptSubmit hook in
+//   4. (a UserPromptSubmit hook was seen to time out every time) feed every UserPromptSubmit hook in
 //      ~/.claude/settings.json one prompt of a LONG session (a ~32 MB transcript with create_session and patrol rows, the
 //      shape that makes a guard reading the whole transcript slow) and time it.
 // PASS needs all of: step 3 exits 0, it never waits for the background setup, it finishes within the budget,

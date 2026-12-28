@@ -666,10 +666,8 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Proof of the respawn road (branches qa/respawn-a-* and qa/respawn-b-* only): the REAL resolver and the REAL gate
-  # judge linux-x64 from this run's results, exactly as npm-publish-wkappbot-code does before a publish.
-  # HOOKS FIRST (owner 2026-12-14: "하네스 훅설정을 맨먼저 해야겠구만? 중간에 작업중단해도 작동하게"). On a slow office PC
-  # the full install ran for hours; stopping it and running `install --no-npm` still did not lay the hooks down. This
+  # HOOKS FIRST (2026-12-14): the harness hooks must be laid down first, so that a stopped install still protects.
+  # On a slow PC the full install ran for hours, and stopping it then running `install --no-npm` did not add them. This
   # job replays that road on a fresh HOME: a full install stopped at the npm stage, `doctor` as the next command, then
   # `install --no-npm`, which must finish within the budget without waiting for the background setup and leave
   # ~/.claude/settings.json running the harness hooks (scripts/qa/wkappbot-code-hooks-first.mjs).
@@ -729,6 +727,8 @@ jobs:
       - name: A stopped install, then install --no-npm must lay the hooks down first, and the prompt hook must stay fast on a long session
         run: node scripts/qa/wkappbot-code-hooks-first.mjs --budget 300 --hook-budget 3 --summary "$GITHUB_STEP_SUMMARY"
 
+  # Proof of the respawn road (branches qa/respawn-a-* and qa/respawn-b-* only): the REAL resolver and the REAL gate
+  # judge linux-x64 from this run's results, exactly as npm-publish-wkappbot-code does before a publish.
   gate-proof:
     needs: qa
     if: always() && (startsWith(github.ref_name, 'qa/respawn-a-') || startsWith(github.ref_name, 'qa/respawn-b-')) && inputs.leg == ''
