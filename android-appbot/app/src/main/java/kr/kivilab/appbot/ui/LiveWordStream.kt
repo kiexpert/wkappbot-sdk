@@ -83,6 +83,9 @@ internal class LiveWordDeltaReducer {
         val words = words(tokens)
         if (words.isEmpty()) return null
         val texts = words.map { it.second }
+        // A shorter list that only repeats the words already shown is a duplicate/partial revision of this utterance:
+        // keep [shown] and [previous] as they are instead of demoting their stable prefix back to tentative.
+        if (texts.size < previous.size && previous.subList(0, texts.size) == texts) return null
         var same = 0
         while (same < texts.size - 1 && same < previous.size && texts[same] == previous[same]) same++
         previous = texts
