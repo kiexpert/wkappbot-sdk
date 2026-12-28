@@ -1,0 +1,128 @@
+/* wk_shorthand_capi.h — thin extern "C" ABI for the WK Shorthand core.
+ *
+ * Designed to be dropped into:
+ *   - desktop C# via P/Invoke (LibraryImport / DllImport, CallingConvention.Cdecl)
+ *   - Android NDK via JNI (link libwk_shorthand.so, call from JNIEXPORT wrappers)
+ *   - any other C/C++ host that wants a stable, allocation-free-hot-path API.
+ *
+ * Conventions:
+ *   - PCM: 16 kHz mono int16, any feed size (partial 10 ms hops are buffered).
+ *   - Events are delivered synchronously from inside wk_runner_feed() through
+ *     WkEventCallback (never from a worker thread unless the host calls from one).
+ *   - All handles are owned by the caller: wk_runner_create / wk_runner_destroy.
+ *   - No global mutable state; multiple handles are independent.
+ */
+#ifndef WK_SHORTHAND_CAPI_H
+#define WK_SHORTHAND_CAPI_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define WK_SHORTHAND_ABI_VERSION 1
+
+/* Event kinds (match WkEventKind in lattice_runner.hpp). */
+enum WkCapiEventKind {
+    WK_CAPI_EV_SYLLABLE = 1,
+    WK_CAPI_EV_ECHO_SUPPRESSED = 2,
+    WK_CAPI_EV_REJECTED = 3,
+    WK_CAPI_EV_TEMPO_HINT = 4
+};
+
+/* Flat event record (C ABI — no pointers into library memory). */
+typedef struct WkCapiEvent {
+    int32_t kind;          /* WkCapiEventKind */
+    int32_t lang;          /* routing tag: 0 = ko, 1 = en, ... */
+    int64_t id;            /* raw candidate id */
+    int64_t frame;         /* 20 ms theta frame index */
+    double time_s;         /* rounded to 3 decimals, seconds */
+    double valley;         /* energy valley ratio (1.0 = flat) */
+    double period_s;       /* PLL period estimate (s) */
+    double rms;            /* frame linear RMS */
+    double env;            /* theta envelope */
+    int32_t votes;         /* lattice votes */
+    int32_t bootstrap;     /* 1 = cold-start bootstrap accept */
+    double parent_t;       /* echo: parent syllable time (s) */
+    double delay_ms;       /* echo: delay (ms) */
+    double sim;            /* echo: descriptor cosine similarity */
+    double wcorr;          /* echo: waveform correlation */
+    double gain;           /* echo: energy ratio */
+    double env_ratio;      /* echo: envelope ratio */
+    double ratio_est;      /* tempo hint: tempo ratio estimate */
+    int32_t direction;     /* tempo hint: +1 faster, -1 slower */
+} WkCapiEvent;
+
+typedef void (*WkEventCallback)(const WkCapiEvent* ev, void* user);
+
+/* Opaque runner handle. */
+typedef struct WkRunnerHandle WkRunnerHandle;
+
+/* Configuration (zero-initialised = defaults via wk_config_default). */
+typedef struct WkRunnerConfig {
+    int32_t mode_baseline;   /* 0 = lattice (default), 1 = single-pass baseline */
+    int32_t n_words;         /* Overlapping Lattice N (default 2) */
+    int32_t max_tracks;      /* concurrent track cap (default 100) */
+    int32_t max_echo_tracks; /* concurrent echo cap (default 100) */
+    int32_t min_votes;       /* votes needed for accept (default 2) */
+    int32_t echo_shadow;     /* 0/1 Echo Shadow Track */
+    int32_t collect_events;  /* 0/1 keep event arrays for stats (default 1) */
+    double max_ttl;          /* seconds (default 2.0) */
+    double word_unit;        /* seconds (default 0.60) */
+    double valley_thr;       /* default 0.70 */
+    double echo_win_max;     /* seconds (default 0.220) */
+    double echo_wave_thr;    /* default 0.90 */
+} WkRunnerConfig;
+
+/* Statistics snapshot. */
+typedef struct WkRunnerStats {
+    int64_t raw_candidates;
+    int64_t accepted;
+    int64_t rejected_votes;
+    int64_t echo_suppressed;
+    int64_t bootstrap_accepts;
+    int64_t expired_ttl;
+    int64_t expired_cap;
+    int64_t expired_echo;
+    int64_t cap_hit_events;
+    int64_t peak_tracks;
+    int64_t peak_echoes;
+    int64_t peak_total;
+    int64_t n_theta_frames;
+    int64_t n_tempo_hints;
+    double mean_tracks;
+    double mean_echoes;
+    double rejected_share_pct;
+    double mean_votes_accepted_nonbootstrap;
+    int64_t theta_overflow;
+} WkRunnerStats;
+
+/* ---- lifecycle ---- */
+void wk_config_default(WkRunnerConfig* cfg);
+WkRunnerHandle* wk_runner_create(const WkRunnerConfig* cfg /* NULL = defaults */);
+void wk_runner_destroy(WkRunnerHandle* h);
+void wk_runner_reset(WkRunnerHandle* h, const WkRunnerConfig* cfg /* NULL = keep current */);
+void wk_runner_set_callback(WkRunnerHandle* h, WkEventCallback cb, void* user);
+void wk_runner_set_lang(WkRunnerHandle* h, int32_t lang);
+
+/* ---- streaming ---- */
+/* Feed n_samples int16 PCM samples (16 kHz mono).  Number of 10 ms hops that
+ * were completed and processed is returned. */
+size_t wk_runner_feed(WkRunnerHandle* h, const int16_t* pcm, size_t n_samples);
+/* Flush a trailing partial hop by zero-padding (1 if a hop was processed). */
+int wk_runner_flush_partial(WkRunnerHandle* h);
+
+/* ---- statistics ---- */
+void wk_runner_get_stats(WkRunnerHandle* h, WkRunnerStats* out);
+
+/* ---- library info ---- */
+const char* wk_shorthand_version(void);
+int32_t wk_shorthand_abi_version(void);
+
+#ifdef __cplusplus
+}  /* extern "C" */
+#endif
+
+#endif /* WK_SHORTHAND_CAPI_H */
