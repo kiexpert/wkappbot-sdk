@@ -16,8 +16,9 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 
-/** Integration candidate: no network, activation UI, capture control or installed caller.
- * All functions must run on an explicit IO worker and only within existing owner-approved review scope. */
+/** Store and format wiring for signed recognizer data (Rank15 bank/index + closed-schema policy).
+ * No network here: [DictationEngineOta] owns the signed channel and swap/rollback state machine;
+ * no capture control or automatic acceptance. All functions run on an explicit IO worker. */
 internal object AndroidRecognizerData {
     private const val SCHEMA = 1
     private const val ENGINE_API = 1
@@ -38,7 +39,8 @@ internal object AndroidRecognizerData {
         return expectedDataOrNull {
             RecognizerDataStore(context.noBackupFilesDir.toPath().toRealPath().resolve("recognizer-data-v1"),
                 ManifestTrust(key, SCHEMA, ENGINE_API, formats.allowed(), PACKAGE_CAP),
-                formats::validates, DISK_CAP, RESERVE, validateBundle = rankPolicy::validates)
+                formats::validates, DISK_CAP, RESERVE,
+                validateBundle = { m, dir -> rankPolicy.validates(m, dir) && Rank15EnginePolicy.validates(m, dir) })
         }
     }
 
@@ -53,7 +55,9 @@ internal object AndroidRecognizerData {
             .zip(DictationCanaryModels.stream).map { (k, model) -> entry(k,model.first) } else emptyList()
         return ApprovedRecognizerFormats(entries.associateBy { it.kind },
             { p -> Rank15PublicCandidateBundle.load(Files.newInputStream(p, NOFOLLOW_LINKS)) != null },
-            ::validateExactWordReview, allowSignedRankRevision = true)
+            ::validateExactWordReview, allowSignedRankRevision = true,
+            validatePolicy = { p -> Rank15EnginePolicy.parse(Files.readAllBytes(p)) != null },
+            extraAllowed = setOf(Kind.RANK15_POLICY))
     }
 
     /** Only after exact pinned raw SHA check in ApprovedRecognizerFormats; never executes supplied SQL. */

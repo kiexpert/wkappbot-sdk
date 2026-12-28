@@ -15,6 +15,8 @@ internal enum class Kind(val filename: String, val capBytes: Long) {
     STREAM_JOINER("joiner.onnx", 30_000_000), STREAM_TOKENS("tokens.txt", 2_000_000),
     RANK15_BANK("rank15.bin", 200_000_000), RANK15_INDEX("rank15-index.json", 4_000_000),
     LEXICON("lexicon.sqlite", 200_000_000), TUNING("tuning.bin", 128_000),
+    /** Signed, closed-schema engine policy JSON (Rank15EnginePolicy); never executable. */
+    RANK15_POLICY("rank15-policy.json", 128_000),
 }
 internal data class Entry(val kind: Kind, val size: Long, val sha256: String)
 internal data class Manifest(val version: Long, val schema: Int, val engineApi: Int, val entries: List<Entry>) {
@@ -57,6 +59,8 @@ internal class ManifestTrust(
         require(present.intersect(stream).isEmpty() || present.containsAll(stream))
         val canonical = setOf(Kind.RANK15_BANK, Kind.RANK15_INDEX)
         require(present.intersect(canonical).isEmpty() || present.containsAll(canonical))
+        // A policy only ships beside the coherent rank pair; a legacy bundle without a policy stays valid.
+        require(!present.contains(Kind.RANK15_POLICY) || present.containsAll(canonical))
         val endpoint = setOf(Kind.VAD, Kind.ASR)
         require(present.intersect(endpoint).isEmpty() || present.containsAll(endpoint))
         require(signature.size in 8..144)
