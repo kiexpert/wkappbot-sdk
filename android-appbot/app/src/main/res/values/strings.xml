@@ -196,4 +196,15 @@
     <string name="settings_token_hidden">토큰은 저장하지 않아 다시 볼 수 없어요. 새 토큰이 필요하면 교체하세요.</string>
     <string name="settings_runtimes_label">Python · Node 실행 허용</string>
     <string name="settings_runtimes_summary">끄면 python3와 node 실행을 거절해요. exec bash 안에서도 같아요.</string>
+    <string name="settings_devtools_title">개발툴</string>
+    <string name="settings_records_title">저장된 작업 기록</string>
+    <string name="settings_records_count">기록 파일 %1$d개 · 연결한 AI가 한 호출과 답이 이 휴대폰에만 남아 있어요.</string>
+    <string name="settings_records_clear">기록 지우기</string>
+    <string name="settings_records_confirm_title">기록 %1$d개를 지울까요?</string>
+    <string name="settings_records_confirm_text">지운 기록은 되돌릴 수 없어요.</string>
+    <string name="settings_records_confirm">지우기</string>
+    <string name="settings_records_cancel">취소</string>
+    <string name="settings_wkadb_title">wkadb — 가상 디스플레이 채널</string>
+    <string name="settings_wkadb_summary">켜면 AI가 휴대폰 화면(디스플레이 0)을 바꾸지 않고 신뢰된 가상 디스플레이에 앱을 띄워 읽고 조작할 수 있어요. Android 13+, 커널 드라이버·루트 없음. 금융 앱·잠금 화면·FLAG_SECURE 화면은 우회하지 않아요.</string>
+    <string name="settings_wkadb_status_shizuku">꺼짐 · 아직 준비 중이라 켤 수 없어요. 지금 설치하거나 설정할 것은 없어요.</string>
 </resources>

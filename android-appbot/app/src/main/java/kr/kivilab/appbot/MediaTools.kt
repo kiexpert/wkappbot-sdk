@@ -1,11 +1,14 @@
 package kr.kivilab.appbot
 
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
+import android.os.Build
+import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Base64
 import org.json.JSONArray
@@ -70,13 +73,24 @@ object MediaTools {
         val cols = arrayOf(MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.DISPLAY_NAME,
             MediaStore.Files.FileColumns.BUCKET_DISPLAY_NAME, MediaStore.Files.FileColumns.DATE_ADDED,
             MediaStore.Files.FileColumns.SIZE, MediaStore.Files.FileColumns.MEDIA_TYPE)
-        // LIMIT/OFFSET on the sort order string is the long-standing cross-version way to page a
-        // MediaStore query (the Bundle QUERY_ARG_* form only exists from API 30).
-        val sort = "${MediaStore.Files.FileColumns.DATE_ADDED} DESC LIMIT $limit OFFSET $offset"
+        // From API 30 the media provider refuses LIMIT in the sort order ("Invalid token LIMIT"): paging goes in the query
+        // arguments there. Older versions have no such arguments and take it in the string.
+        val order = "${MediaStore.Files.FileColumns.DATE_ADDED} DESC"
+        val uri = MediaStore.Files.getContentUri("external")
         val out = JSONArray()
         try {
-            ctx.contentResolver.query(MediaStore.Files.getContentUri("external"), cols, where.toString(), args.toTypedArray(), sort)
-                ?.use { c ->
+            val rows = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                ctx.contentResolver.query(uri, cols, Bundle().apply {
+                    putString(ContentResolver.QUERY_ARG_SQL_SELECTION, where.toString())
+                    putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args.toTypedArray())
+                    putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, order)
+                    putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
+                    putInt(ContentResolver.QUERY_ARG_OFFSET, offset)
+                }, null)
+            } else {
+                ctx.contentResolver.query(uri, cols, where.toString(), args.toTypedArray(), "$order LIMIT $limit OFFSET $offset")
+            }
+            rows?.use { c ->
                     while (c.moveToNext()) {
                         val mt = c.getInt(c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE))
                         out.put(JSONObject()

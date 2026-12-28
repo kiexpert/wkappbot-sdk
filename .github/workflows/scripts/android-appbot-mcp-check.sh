@@ -2590,6 +2590,7 @@ cdp eval 1+1 --tab 10 | grep -q 'usage: cdp' || { echo "FAIL: --tab 10 was not a
 echo "PASS: cdp seam: open/eval/click/type/screenshot on a data page, cdp:<port> mapping, non-data pages refused"
 . .github/workflows/scripts/android-appbot-browser-check.sh
 . .github/workflows/scripts/android-appbot-flow-check.sh
+. .github/workflows/scripts/android-appbot-media-check.sh
 
 # --- Owner order 2026-12-09: read-only KakaoTalk tools proven on a stand-in app that carries com.kakao.talk (never the real app) ---
 SAF_ST="$(mcp_tool saf_stat '{"label":"documents","path":"appbot/saf-proof.txt"}')"
@@ -2733,11 +2734,8 @@ kk_front_focus() {
     /^[[:space:]]*Display: mDisplayId=/ { primary = ($0 ~ /mDisplayId=0([[:space:]]|$)/) }
     primary && /^[[:space:]]*mCurrentFocus=/ { sub(/^[[:space:]]*mCurrentFocus=/,""); print }
   ')"
-  input="$(adb shell dumpsys input | tr -d '\r' | awk '
-    /^[[:space:]]*FocusedWindows:/ { section=1; next }
-    section && !/^[[:space:]]*displayId=/ { section=0 }
-    section && /^[[:space:]]*displayId=0, name=/ { sub(/^[[:space:]]*displayId=0, name=/,""); print }
-  ')"
+  # the live block only: a copy frozen at an ANR follows it
+  input="$(adb shell dumpsys input | tr -d '\r' | awk -f "$(dirname "$0")/android-appbot-live-focus.awk")"
   printf 'Display 0 focus: WindowManager=%s; InputDispatcher=%s\n' "${wm:-missing}" "${input:-missing}" >&2
   printf '%s\n%s\n' "$wm" "$input" | python3 -c '
 import re,sys
@@ -2793,11 +2791,20 @@ if len(matches)==1:
 ' || true)"
   KK_FOCUS="$(kk_front_focus || true)"
   if [ -n "$KK_WM_VISIBLE" ] && [ -n "$KK_BG" ] && [ -n "$KK_FOCUS" ]; then break; fi
+  KK_BG_SEEN="$KK_BG"
   KK_BG=""
   sleep 1
 done
+# an app that stopped answering input is not hidden by reading past its frozen copy
+KK_ANR="$(adb shell dumpsys input | tr -d '\r' | awk -v want=anr -f "$(dirname "$0")/android-appbot-live-focus.awk" || true)"
+if [ -n "$KK_ANR" ]; then
+  printf 'NOTE: an ANR happened earlier in this run\n%s\n' "$KK_ANR"
+  adb shell dumpsys activity lastanr | tr -d '\r' | head -120 || true
+fi
 if [ -z "$KK_BG" ]; then
   printf 'WindowManager focus: %s\n%s\nAppBot exposure: %s\n' "$KK_FOCUS" "$KK_LAYOUT" "$KK_INVENTORY"
+  # which of the three was missing on the last try
+  printf 'layout proven=%s; focus=%s; background row=%s\n' "${KK_WM_VISIBLE:-no}" "${KK_FOCUS:-none}" "${KK_BG_SEEN:-none}"
   if [ -z "$KK_WM_VISIBLE" ] || ! [ -n "$KK_FOCUS" ]; then
     echo "FAIL: fixture layout is not proven (Settings freeform focused and Kakao visible)"
   else

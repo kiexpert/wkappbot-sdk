@@ -21,10 +21,30 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/j/jq/jq_1.8.2_aarch64.deb",
     "version": "1.8.2"
    },
+   "krb5": {
+    "sha256": "768a2d00180a2409a896e7bccb847e8edf0bb41c310806bfffc58a081b032a61",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/k/krb5/krb5_1.22.5_aarch64.deb",
+    "version": "1.22.5"
+   },
+   "kubectl": {
+    "sha256": "dca95b60031341cf58bc8eb4bcf48ebc02dfd481364e47bd602407db7edec8d1",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/k/kubectl/kubectl_1.38.0_aarch64.deb",
+    "version": "1.38.0"
+   },
+   "ldns": {
+    "sha256": "4033e5ef8a4a1b44f1a250b9a88b0b19ae960b8b5652100f7ac6cfcbef50e8ee",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/l/ldns/ldns_1.9.2-1_aarch64.deb",
+    "version": "1.9.2-1"
+   },
    "less": {
     "sha256": "bff261b48553bcde3a93e0d7c2a51dbb1b7e5025767a1ee9a1cb4459a3789499",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/l/less/less_710_aarch64.deb",
     "version": "710"
+   },
+   "libandroid-glob": {
+    "sha256": "2276ae8adedf0db76c2f4ffc94cc4cceb2f4f5d78e021b54e2e046d1233e7826",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-glob/libandroid-glob_0.6-3_aarch64.deb",
+    "version": "0.6-3"
    },
    "libandroid-support": {
     "sha256": "f2f145d6135ad4843ac9670153be3e3944dc1e6f1736d46d2306c28f2b86f517",
@@ -36,10 +56,20 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libb/libbz2/libbz2_1.0.8-8_aarch64.deb",
     "version": "1.0.8-8"
    },
+   "libedit": {
+    "sha256": "728da8f45e9c0027f0c5844346dd8cea153a43394bceee36a257972acf0ed440",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libe/libedit/libedit_20260512-3.1-0_aarch64.deb",
+    "version": "20260512-3.1-0"
+   },
    "liblzma": {
     "sha256": "941f2d822b81dd649ff921d14c024f7823ae55d9ddb085292634a9eb430b0de7",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libl/liblzma/liblzma_5.8.5_aarch64.deb",
     "version": "5.8.5"
+   },
+   "libresolv-wrapper": {
+    "sha256": "41c989a4c6f85575ac542ab5d710fead6fec4cb41941f634666a68a765c13370",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libr/libresolv-wrapper/libresolv-wrapper_1.1.8_aarch64.deb",
+    "version": "1.1.8"
    },
    "ncurses": {
     "sha256": "117239b4b6c9b759c558ef59951084213645a247d6cb3069288e3d76d8a61d57",
@@ -50,6 +80,11 @@
     "sha256": "93675574c560cd2f75b32f0bd2fdaa693419dd6ac0e6c71c26ce5fd928cae1c5",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/oniguruma/oniguruma_6.9.10-1_aarch64.deb",
     "version": "6.9.10-1"
+   },
+   "openssh": {
+    "sha256": "bda71fb24948454d8d5902818cea0c9e2461e4154da839dacc06f4ce2d4ae45e",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssh/openssh_10.6p2-2_aarch64.deb",
+    "version": "10.6p2-2"
    },
    "openssl": {
     "sha256": "7fc9cc8ce4e8212cabb70d782dbfdebffab1a42a5f9aee15b706be19e51a5368",
@@ -131,6 +166,14 @@
     "missing": [],
     "package": "jq"
    },
+   "kubectl": {
+    "bins": [
+     "bin/kubectl"
+    ],
+    "libs": {},
+    "missing": [],
+    "package": "kubectl"
+   },
    "less": {
     "bins": [
      "bin/less"
@@ -177,6 +220,73 @@
     },
     "missing": [],
     "package": "ripgrep"
+   },
+   "ssh": {
+    "bins": [
+     "bin/ssh",
+     "bin/scp",
+     "bin/ssh-keygen"
+    ],
+    "libs": {
+     "libandroid-glob.so": [
+      "libandroid-glob",
+      "lib/libandroid-glob.so"
+     ],
+     "libandroid-support.so": [
+      "libandroid-support",
+      "lib/libandroid-support.so"
+     ],
+     "libcom_err.so.3": [
+      "krb5",
+      "lib/libcom_err.so.3.0"
+     ],
+     "libcrypto.so.4": [
+      "openssl",
+      "lib/libcrypto.so.4"
+     ],
+     "libedit.so": [
+      "libedit",
+      "lib/libedit.so"
+     ],
+     "libgssapi_krb5.so.2": [
+      "krb5",
+      "lib/libgssapi_krb5.so.2.2"
+     ],
+     "libk5crypto.so.3": [
+      "krb5",
+      "lib/libk5crypto.so.3.1"
+     ],
+     "libkrb5.so.3": [
+      "krb5",
+      "lib/libkrb5.so.3.3"
+     ],
+     "libkrb5support.so.0": [
+      "krb5",
+      "lib/libkrb5support.so.0.1"
+     ],
+     "libldns.so": [
+      "ldns",
+      "lib/libldns.so"
+     ],
+     "libncursesw.so.6": [
+      "ncurses",
+      "lib/libncursesw.so.6.5"
+     ],
+     "libresolv_wrapper.so": [
+      "libresolv-wrapper",
+      "lib/libresolv_wrapper.so"
+     ],
+     "libssl.so.4": [
+      "openssl",
+      "lib/libssl.so.4"
+     ],
+     "libz.so.1": [
+      "zlib",
+      "lib/libz.so.1.4"
+     ]
+    },
+    "missing": [],
+    "package": "openssh"
    },
    "xz": {
     "bins": [
@@ -261,10 +371,30 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/j/jq/jq_1.8.2_x86_64.deb",
     "version": "1.8.2"
    },
+   "krb5": {
+    "sha256": "891804bd24ed0d73e4705f2bd027e954257effb96528c1cd0b3cc0a21cc82835",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/k/krb5/krb5_1.22.5_x86_64.deb",
+    "version": "1.22.5"
+   },
+   "kubectl": {
+    "sha256": "c65e616dfffe9cfe9a0bf5d0ec5ecd310f970d9e3db47205c84060f35c42a785",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/k/kubectl/kubectl_1.38.0_x86_64.deb",
+    "version": "1.38.0"
+   },
+   "ldns": {
+    "sha256": "2996cb385c51128601cc0e527d6139e2ba84f50a41a501ffdcd7780c940884b5",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/l/ldns/ldns_1.9.2-1_x86_64.deb",
+    "version": "1.9.2-1"
+   },
    "less": {
     "sha256": "7aa5f3d98f849e810f61b7b5b3a26d9ef763461470fe6331848013aea15eb5a3",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/l/less/less_710_x86_64.deb",
     "version": "710"
+   },
+   "libandroid-glob": {
+    "sha256": "33b5d2ce934e89d50363e7ea267cea697da937d14de9fcea78cc7271956ef86e",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-glob/libandroid-glob_0.6-3_x86_64.deb",
+    "version": "0.6-3"
    },
    "libandroid-support": {
     "sha256": "665900760c05959ec076082a0941f05bd452f301e5a70bdfa7383fd3404d44d5",
@@ -276,10 +406,20 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libb/libbz2/libbz2_1.0.8-8_x86_64.deb",
     "version": "1.0.8-8"
    },
+   "libedit": {
+    "sha256": "e241cb0b61b4501b8d401ffa9712958de25af3ad9d2d07241ab79812c99b8ed2",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libe/libedit/libedit_20260512-3.1-0_x86_64.deb",
+    "version": "20260512-3.1-0"
+   },
    "liblzma": {
     "sha256": "20dc2c751cea414312fb1e06c9835e0c31f7ad7a57643745d78fe133878c49f7",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libl/liblzma/liblzma_5.8.5_x86_64.deb",
     "version": "5.8.5"
+   },
+   "libresolv-wrapper": {
+    "sha256": "0d4456f8ffb58f8fc072ae00c5317739428e02d65e46d0bdb057ed3053013079",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/libr/libresolv-wrapper/libresolv-wrapper_1.1.8_x86_64.deb",
+    "version": "1.1.8"
    },
    "ncurses": {
     "sha256": "2e7c0d535c343f235eac5a6df627fba7907525018def0af76354716f6f25d0ba",
@@ -290,6 +430,11 @@
     "sha256": "af74e1e83551d0a24f24f37f5462e3ec3db12a15588788cb1f54b7628ed8239c",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/oniguruma/oniguruma_6.9.10-1_x86_64.deb",
     "version": "6.9.10-1"
+   },
+   "openssh": {
+    "sha256": "3ccfa417cfa1114767fb267f149f59f41972c5c6d8e6460043ad251d7259dd88",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssh/openssh_10.6p2-2_x86_64.deb",
+    "version": "10.6p2-2"
    },
    "openssl": {
     "sha256": "df37942cf8c626a925392607e920c1ba4e2afd6ff7a38c9b601bbce30c4e240c",
@@ -371,6 +516,14 @@
     "missing": [],
     "package": "jq"
    },
+   "kubectl": {
+    "bins": [
+     "bin/kubectl"
+    ],
+    "libs": {},
+    "missing": [],
+    "package": "kubectl"
+   },
    "less": {
     "bins": [
      "bin/less"
@@ -417,6 +570,73 @@
     },
     "missing": [],
     "package": "ripgrep"
+   },
+   "ssh": {
+    "bins": [
+     "bin/ssh",
+     "bin/scp",
+     "bin/ssh-keygen"
+    ],
+    "libs": {
+     "libandroid-glob.so": [
+      "libandroid-glob",
+      "lib/libandroid-glob.so"
+     ],
+     "libandroid-support.so": [
+      "libandroid-support",
+      "lib/libandroid-support.so"
+     ],
+     "libcom_err.so.3": [
+      "krb5",
+      "lib/libcom_err.so.3.0"
+     ],
+     "libcrypto.so.4": [
+      "openssl",
+      "lib/libcrypto.so.4"
+     ],
+     "libedit.so": [
+      "libedit",
+      "lib/libedit.so"
+     ],
+     "libgssapi_krb5.so.2": [
+      "krb5",
+      "lib/libgssapi_krb5.so.2.2"
+     ],
+     "libk5crypto.so.3": [
+      "krb5",
+      "lib/libk5crypto.so.3.1"
+     ],
+     "libkrb5.so.3": [
+      "krb5",
+      "lib/libkrb5.so.3.3"
+     ],
+     "libkrb5support.so.0": [
+      "krb5",
+      "lib/libkrb5support.so.0.1"
+     ],
+     "libldns.so": [
+      "ldns",
+      "lib/libldns.so"
+     ],
+     "libncursesw.so.6": [
+      "ncurses",
+      "lib/libncursesw.so.6.5"
+     ],
+     "libresolv_wrapper.so": [
+      "libresolv-wrapper",
+      "lib/libresolv_wrapper.so"
+     ],
+     "libssl.so.4": [
+      "openssl",
+      "lib/libssl.so.4"
+     ],
+     "libz.so.1": [
+      "zlib",
+      "lib/libz.so.1.4"
+     ]
+    },
+    "missing": [],
+    "package": "openssh"
    },
    "xz": {
     "bins": [

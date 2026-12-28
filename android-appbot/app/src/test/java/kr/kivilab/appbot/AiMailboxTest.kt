@@ -13,6 +13,21 @@ class AiMailboxTest {
         return box.peers().last { it.name == label }.id
     }
 
+    @Test fun aLongSectorAnswerArrivesInNumberedPartsWithNothingLost() {
+        peer("alice")
+        val answer = "가".repeat(998) + "😀" + "x".repeat(2500)
+        box.notice("alice", null, "sector_answer", answer)
+        val parts = box.receive("alice").map { it.text }
+        assertEquals(4, parts.size)
+        assertTrue(parts.all { it.length <= AiMailbox.MAX_TEXT })
+        assertEquals("[1/4] ", parts[0].take(6))
+        assertFalse(Character.isHighSurrogate(parts[0].last()))
+        assertEquals(answer, parts.joinToString("") { it.substringAfter("] ") })
+        box.notice("alice", null, "sector_answer", "y".repeat(100_000))
+        val last = box.receive("alice").last().text
+        assertTrue(last, last.startsWith("[16/16] ") && "more characters were cut" in last && last.length <= AiMailbox.MAX_TEXT)
+    }
+
     @Test fun ownerSendsAndOnlyRecipientCanAcknowledgeFetchedMessage() {
         val to = peer("alice")
         peer("bob")

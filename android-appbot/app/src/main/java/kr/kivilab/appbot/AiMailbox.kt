@@ -148,11 +148,31 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     @Synchronized fun notice(token: String, session: String?, kind: String, text: String): Result {
         val now = clock()
         purge(now)
-        val id = UUID.randomUUID().toString()
-        val entry = Entry(null, token, Note(id, "AppBot", text.take(MAX_TEXT), now, kind = kind), id, receiverSession = session)
-        entries[id] = entry
+        // a sector's answer is the work itself: a long one arrives whole, in numbered notices
+        val texts = if (kind == "sector_answer" && text.length > MAX_TEXT) numbered(text) else listOf(text.take(MAX_TEXT))
+        val added = texts.map { part ->
+            val id = UUID.randomUUID().toString()
+            Entry(null, token, Note(id, "AppBot", part, now, kind = kind), id, receiverSession = session).also { entries[id] = it }
+        }
         wake()
-        return state(entry)
+        return state(added.first())
+    }
+
+    /** [text] as `[i/n] ...` pieces of at most [MAX_TEXT]; past [MAX_PARTS] the last one says how much was cut. */
+    private fun numbered(text: String): List<String> {
+        val pieces = ArrayList<String>()
+        var at = 0
+        while (at < text.length && pieces.size < MAX_PARTS) {
+            var end = minOf(at + MAX_TEXT - PART_HEAD, text.length)
+            if (end < text.length && Character.isHighSurrogate(text[end - 1])) end--
+            pieces.add(text.substring(at, end))
+            at = end
+        }
+        if (at < text.length) {
+            val note = " (${text.length - at + CUT_ROOM} more characters were cut)"
+            pieces[pieces.lastIndex] = pieces.last().dropLast(CUT_ROOM) + note
+        }
+        return pieces.mapIndexed { i, piece -> "[${i + 1}/${pieces.size}] $piece" }
     }
 
     /** [isFor] for a seat, plus notices addressed to the caller's raw MCP session ([alsoSession]): a session-bound client reads them through ai_recv too. */
@@ -312,6 +332,9 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
 
     companion object {
         const val MAX_TEXT = 1000
+        private const val MAX_PARTS = 16
+        private const val PART_HEAD = 8
+        private const val CUT_ROOM = 64
         internal const val LEASE_MS = 45_000L
         internal const val RETAIN_MS = 86_400_000L
         /** Long-poll cap: the remote Device Bridge reads each loopback reply with a 20 s timeout. */
