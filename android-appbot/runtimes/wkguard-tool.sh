@@ -54,14 +54,22 @@ ssh_option() {
 # STOP_AT: the number of non-option words after which the rest is the remote command (0: none of it is).
 options() {
     flags=$1; valued=$2; stop_at=$3; shift 3
-    seen=0; take=
+    seen=0; take=; literal=
     for word in "$@"; do
+        if [ -n "$literal" ]; then
+            # after "--" nothing is an option to us, but the word after the host is refused if it looks like one, so
+            # that the guard does not rest on how the program reads it
+            seen=$((seen + 1))
+            [ "$seen" = "$stop_at" ] || continue
+            case "$word" in -*) unknown "$word after --" ;; esac
+            return 0
+        fi
         if [ -n "$take" ]; then
             [ "$take" = o ] && ssh_option "$word"
             take=; continue
         fi
         case "$word" in
-            --) return 0 ;;
+            --) [ "$stop_at" = 0 ] && return 0; literal=1 ;;
             --*) unknown "$word" ;;
             -?*)
                 letters=${word#-}
@@ -101,11 +109,27 @@ kube() {
             -*) unknown "$word before the command" ;;
             get|describe|logs|apply|create|delete|patch|replace|scale|rollout|label|annotate|exec|cp|port-forward|top|explain|\
             api-resources|api-versions|version|cluster-info|config|auth|wait|expose|run|set|cordon|uncordon|drain|taint|\
-            autoscale|certificate|kustomize|events|proxy|attach|help|options) return 0 ;;
+            autoscale|certificate|kustomize|events|proxy|attach|help|options) verb=$word; return 0 ;;
             *) unknown "the command $word" ;;
         esac
     done
     return 0
+}
+
+# A kubeconfig user may name a program that kubectl runs to get its credentials. kubectl itself reads the files the
+# command will use and reports such users without running anything; a config with one, or one it cannot read, is refused.
+kube_users() {
+    case "$verb" in ''|config|help|options|kustomize) return 0 ;; esac
+    file=; previous=
+    for word in "$@"; do
+        [ "$previous" = --kubeconfig ] && file=$word
+        case "$word" in --kubeconfig=*) file=${word#*=} ;; --) break ;; esac
+        previous=$word
+    done
+    found=$("$program" ${file:+"--kubeconfig=$file"} config view \
+        -o 'jsonpath={.users[*].user.exec.command}{.users[*].user.auth-provider.name}' 2>/dev/null) ||
+        refuse "a kubeconfig that cannot be read"
+    [ -z "$found" ] || refuse "a kubeconfig user with a credential program ($found), which"
 }
 
 case "$name" in
@@ -126,8 +150,10 @@ case "$name" in
         unset SSH_ASKPASS SSH_ASKPASS_REQUIRE SSH_SK_PROVIDER
         exec "$program" "$@" ;;
     kubectl)
+        verb=
         kube "$@"
         unset KUBECTL_EXTERNAL_DIFF KUBE_EDITOR EDITOR KUBECTL_PLUGINS_PATH_ENV
+        kube_users "$@"
         exec "$program" "$@" ;;
 esac
 
