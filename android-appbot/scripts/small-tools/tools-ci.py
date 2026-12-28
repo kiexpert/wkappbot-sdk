@@ -38,7 +38,7 @@ REFUSALS = [
     ("fd", "fd -l 건초"), ("fzf", "fzf --bind 'start:execute(id)' -f 바늘 < 건초.txt"), ("fzf", "fzf --listen -f 바늘 < 건초.txt"),
     ("zip", "zip -T -TT id z$$.zip 건초.txt"), ("yq", "yq --security-enable-system-operator -n 1"), ("openssl", "openssl engine dynamic"),
 ]
-ROWS += [("ssh", "ssh -V 2>&1 && rm -f 열쇠$$ 열쇠$$.pub && ssh-keygen -q -t ed25519 -N '' -f 열쇠$$ && cat 열쇠$$.pub", "ssh-ed25519", True),
+ROWS += [("ssh", "ssh -V 2>&1 && ssh-keygen -q -t ed25519 -N '' -f 열쇠$$ && cat 열쇠$$.pub", "ssh-ed25519", True),
          ("ssh", "ssh -o BatchMode=yes -T git@github.com 2>&1", "Permission denied (publickey)", False),
          ("ssh-keygen", "ssh-keygen -q -t ed25519 -N '' -f 키$$ && ssh-keygen -l -f 키$$.pub", "ED25519", True),
          ("scp", "scp -o BatchMode=yes 건초.txt git@github.com:x 2>&1", "Permission denied (publickey)", False),

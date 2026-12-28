@@ -44,7 +44,7 @@ ssh_option() {
         pubkeyauthentication|passwordauthentication|hostkeyalgorithms|pubkeyacceptedalgorithms|kexalgorithms|ciphers|\
         macs|addressfamily|exitonforwardfailure|requesttty|clearallforwardings) ;;
         # scp passes these, only ever with these values
-        permitlocalcommand|forwardagent|forwardx11) [ "$value" = no ] || unknown "-o $1" ;;
+        permitlocalcommand|forwardagent|forwardx11|controlmaster) [ "$value" = no ] || unknown "-o $1" ;;
         remotecommand) [ "$value" = none ] || unknown "-o $1" ;;
         *) unknown "-o $key" ;;
     esac
