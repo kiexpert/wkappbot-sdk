@@ -253,6 +253,7 @@ public:
         buf_.fill(0);
         audio_ring_.fill(0);
         total_samples_ = 0;
+        carry_len_ = 0;
         hop_idx_ = -1;
         frame_idx_ = -1;
         gate_run_accepted_ = 0;

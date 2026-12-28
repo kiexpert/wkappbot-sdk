@@ -78,7 +78,7 @@ JNIEXPORT jint JNICALL Java_kr_kivilab_appbot_ui_WkShorthandNative_feed(JNIEnv* 
                                                                         jlong handle, jshortArray pcm,
                                                                         jint offset, jint count) {
     JniSession* s = reinterpret_cast<JniSession*>(handle);
-    if (!s || !s->runner || !pcm || count <= 0 || offset < 0) return 0;
+    if (!s || !s->runner || !pcm || count <= 0 || offset < 0 || count > env->GetArrayLength(pcm) - offset) return 0;
     std::vector<jshort> buf((size_t)count);
     env->GetShortArrayRegion(pcm, offset, count, buf.data());
     const size_t hops = wk_runner_feed(s->runner, reinterpret_cast<const int16_t*>(buf.data()), (size_t)count);

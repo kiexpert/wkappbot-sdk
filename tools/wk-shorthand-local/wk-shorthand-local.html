@@ -2355,13 +2355,28 @@ summary:hover { color: var(--text); }
 
   function startMic(stream) {
     cancelAnalysis();
+    loadToken++; // a file or sample still loading must not replace the recording
     var AC = window.AudioContext || window.webkitAudioContext;
     var actx;
     try { actx = new AC({ sampleRate: 16000 }); } catch (e) { actx = new AC(); }
     if (actx.state === 'suspended' && actx.resume) { try { actx.resume(); } catch (e2) {} }
+    var src;
+    try { src = actx.createMediaStreamSource(stream); } catch (e3) {
+      // Some browsers refuse a mic at another rate than the context: take the device's own rate and resample.
+      try {
+        actx.close();
+        actx = new AC();
+        src = actx.createMediaStreamSource(stream);
+      } catch (e4) {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        try { actx.close(); } catch (e5) {}
+        setStatus('마이크를 연결할 수 없습니다: ' + (e4 && e4.message ? e4.message : e4));
+        setProgress(null);
+        return;
+      }
+    }
     var inRate = actx.sampleRate;
     var resampler = new LinearResampler(inRate / SR);
-    var src = actx.createMediaStreamSource(stream);
     var proc = actx.createScriptProcessor(2048, 1, 1);
     var mute = actx.createGain();
     mute.gain.value = 0;

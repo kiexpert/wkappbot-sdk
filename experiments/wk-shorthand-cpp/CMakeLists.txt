@@ -28,6 +28,11 @@ add_executable(wk_pipe_contract_test tests/test_pipe_contract.cpp)
 target_include_directories(wk_pipe_contract_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(wk_pipe_contract_test PRIVATE wk_shorthand Threads::Threads)
 
+# reset() drops the carried partial hop.
+add_executable(wk_reset_carry_test tests/test_reset_carry.cpp)
+target_include_directories(wk_reset_carry_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(wk_reset_carry_test PRIVATE Threads::Threads)
+
 if(ANDROID)
   # Android NDK JNI library (real <jni.h> comes from the NDK toolchain).
   add_library(wk_shorthand_jni SHARED wk_shorthand_jni.cpp wk_shorthand_capi.cpp wk_shorthand_pipe.cpp)

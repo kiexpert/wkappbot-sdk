@@ -123,8 +123,8 @@ def main():
                 'rtf': rtf, 'diffs': diffs,
             })
             mark = 'DIFF' if diffs else 'OK  '
-            print(f"{mark} {name:<13} {cname:<19} acc={str(cc.get('accepted') if cc else '?'):>4} "
-                  f"compute={cc.get('compute_ms', 0):8.3f}ms rtf={rtf if rtf is not None else float('nan'):.6f}")
+            print(f"{mark} {name:<13} {cname:<19} acc={str((cc or {}).get('accepted', '?')):>4} "
+                  f"compute={(cc or {}).get('compute_ms', 0):8.3f}ms rtf={rtf if rtf is not None else float('nan'):.6f}")
             for d in diffs:
                 print('       ' + d)
 

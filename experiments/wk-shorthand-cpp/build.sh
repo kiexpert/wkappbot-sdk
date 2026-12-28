@@ -21,3 +21,5 @@ $CXX $CXXFLAGS $FLAGS -I. -o wk_pipe_contract_test tests/test_pipe_contract.cpp 
 echo "[build] ok -> ./wk_pipe_contract_test"
 $CXX $CXXFLAGS $FLAGS -I. -Itests -Itests/jni_stub -o wk_jni_contract_test tests/test_jni_contract.cpp wk_shorthand_jni.cpp wk_shorthand_capi.cpp wk_shorthand_pipe.cpp
 echo "[build] ok -> ./wk_jni_contract_test"
+$CXX $CXXFLAGS $FLAGS -I. -o wk_reset_carry_test tests/test_reset_carry.cpp
+echo "[build] ok -> ./wk_reset_carry_test"

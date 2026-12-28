@@ -2,7 +2,7 @@
 """Time the Python reference (lattice_lib.LatticeRunner) on the 6x6 parity set.
 
 Usage:
-  time_py.py --raw-dir <dir> --lib-dir <dir with lattice_lib.py> --out py_timing.json
+  time_py.py --raw-dir <dir> --lib-dir <dir with lattice_lib.py> --remix-dir <dir> --smoke-dir <dir> --out py_timing.json
 """
 import argparse
 import json

@@ -124,6 +124,7 @@ void emit_row(WkPipe* p, int64_t ts_ms, const char* kind, bool has_track, int64_
     {
         char buf[32];
         std::snprintf(buf, sizeof(buf), "%.3f", tempo_delta == 0.0 ? 0.0 : tempo_delta);
+        for (char* c = buf; *c; ++c) if (*c == ',') *c = '.';  // a host locale must not break the JSON
         line += buf;
     }
     line += ",\"status\":";
