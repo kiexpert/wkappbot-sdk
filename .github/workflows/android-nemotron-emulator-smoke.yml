@@ -34,11 +34,6 @@ jobs:
       - name: Pinned public inputs and both native ABI builds
         shell: bash
         run: bash android-appbot/experiments/nemotron-diarization/ci-emulator.sh --prepare
-      - name: Pre-install the emulator packages (retry a broken download)
-        working-directory: ${{ github.workspace }}
-        run: |
-          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
-
       - name: Native Q8 inference on disposable API 34 x86_64 emulator
         uses: reactivecircus/android-emulator-runner@e89f39f1abbbd05b1113a29cf4db69e7540cae5a # v2.37.0
         with:

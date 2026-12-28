@@ -73,11 +73,6 @@ jobs:
             sudo "$fw" -I INPUT 1 ! -i lo -p tcp --dport 8554 -j DROP
             sudo "$fw" -C INPUT ! -i lo -p tcp --dport 8554 -j DROP
           done
-      - name: Pre-install the emulator packages (retry a broken download)
-        working-directory: ${{ github.workspace }}
-        run: |
-          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
-
       - name: Actual virtual stereo input (no physical proof)
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
