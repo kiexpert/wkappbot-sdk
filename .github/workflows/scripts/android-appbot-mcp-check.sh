@@ -2590,6 +2590,7 @@ cdp eval 1+1 --tab 10 | grep -q 'usage: cdp' || { echo "FAIL: --tab 10 was not a
 echo "PASS: cdp seam: open/eval/click/type/screenshot on a data page, cdp:<port> mapping, non-data pages refused"
 . .github/workflows/scripts/android-appbot-browser-check.sh
 . .github/workflows/scripts/android-appbot-flow-check.sh
+. .github/workflows/scripts/android-appbot-media-check.sh
 
 # --- Owner order 2026-12-09: read-only KakaoTalk tools proven on a stand-in app that carries com.kakao.talk (never the real app) ---
 SAF_ST="$(mcp_tool saf_stat '{"label":"documents","path":"appbot/saf-proof.txt"}')"
