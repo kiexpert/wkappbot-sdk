@@ -183,6 +183,8 @@ if [ "$KIND" = write ]; then
   while :; do
     case "$R" in *'>'*) R="${R#*>}" ;; *) break ;; esac
     R="${R#>}"; R="${R#"${R%%[![:space:]]*}"}"
+    # a quoted target writes the same file as a bare one: step past the opening quote so W is still the path
+    case "$R" in \"*|\'*) R="${R#?}" ;; esac
     W="${R%%\"*}"; W="${W%%\'*}"; W="${W%%[[:space:];|&<>]*}"
     case "$W" in
       ''|/dev/null|.tmp/*|*/.tmp/*) ;;
@@ -192,8 +194,14 @@ if [ "$KIND" = write ]; then
   done
   R="$D"
   while :; do
-    case "$R" in *tee\ *) R="${R#*tee }" ;; *) break ;; esac
+    # tee is a command word, not the tail of a word like committee
+    case "$R" in
+      *[!A-Za-z0-9_-]tee\ *) R="${R#*[!A-Za-z0-9_-]tee }" ;;
+      tee\ *) R="${R#tee }" ;;
+      *) break ;;
+    esac
     R="${R#"${R%%[![:space:]]*}"}"; R="${R#-a }"; R="${R#"${R%%[![:space:]]*}"}"
+    case "$R" in \"*|\'*) R="${R#?}" ;; esac
     W="${R%%\"*}"; W="${W%%\'*}"; W="${W%%[[:space:];|&<>]*}"
     case "$W" in
       .tmp/*|*/.tmp/*) ;;
