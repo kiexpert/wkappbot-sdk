@@ -1,6 +1,9 @@
 package kr.kivilab.appbot
 
 import android.accessibilityservice.AccessibilityService
+import android.util.Log
+import android.os.Looper
+import android.os.Handler
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
 import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
@@ -41,10 +44,19 @@ class AppBotA11yService : AccessibilityService() {
     private val youtubeRotation by lazy { YoutubeRotationRecovery(this) }
     private val secondarySkip by lazy { YoutubeSecondarySkipPoller(this) }
     private val skipPressGuard = YoutubeSkipTarget.PressGuard()
+    private val skipHandler by lazy { Handler(Looper.getMainLooper()) }
+    private val skipRescan by lazy {
+        YoutubeSkipRescan(
+            postDelayed = { task, delayMs -> skipHandler.postDelayed(task, delayMs) },
+            remove = { task -> skipHandler.removeCallbacks(task) },
+            log = { line -> Log.i("AppBotSkipAd", line) }
+        )
+    }
 
     internal fun updateYoutubeRotationRecovery() {
         youtubeRotation.configure()
         secondarySkip.refresh()
+        if (!YoutubeSkipAd.isEnabled(this)) skipRescan.cancel()
     }
 
     override fun onServiceConnected() {
@@ -73,19 +85,37 @@ class AppBotA11yService : AccessibilityService() {
         event ?: return
         val packageName = event.packageName?.toString() ?: return
         if (YoutubeSkipAd.targetPackageMatches(this, packageName)) {
-            YoutubeSkipAd.maybeSkip(this, this, packageName, event.windowId)
+            onSkipAdEvent(packageName, event.windowId)
         }
+    }
+
+    private fun onSkipAdEvent(packageName: String, windowId: Int) {
+        val result = YoutubeSkipAd.maybeSkip(this, this, packageName, windowId)
+        fun window() = allWindows().firstOrNull { it.id == windowId }
+        // An overlay or keyboard event must not replace the re-scan of the app window.
+        if (result is YoutubeSkipRescan.Result.NoPress) {
+            if (windowId < 0) return
+            val type = window()?.type
+            if (type != null && type != AccessibilityWindowInfo.TYPE_APPLICATION) return
+        }
+        skipRescan.afterEvent(
+            result,
+            listed = { window() != null || rootInActiveWindow?.windowId == windowId },
+            attempt = { YoutubeSkipAd.maybeSkip(this, this, packageName, windowId) }
+        )
     }
 
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        skipRescan.cancel()
         secondarySkip.stop()
         youtubeRotation.stop()
         super.onDestroy()
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        skipRescan.cancel()
         secondarySkip.stop()
         youtubeRotation.stop()
         instance = null
@@ -281,7 +311,10 @@ class AppBotA11yService : AccessibilityService() {
                 visibleTargetWindow = true
                 // Use this already-validated accessibility root, not a second cross-display snapshot.
                 // Same exact-window, visible node and refresh checks as the event path. Never switches focus.
-                if (clickSkipAdInRoot(pkg, window.id, root, secondary = true)) YoutubeSkipAd.recordPress(this)
+                if (clickSkipAdInRoot(pkg, window.id, root, secondary = true) == "action_dispatched") {
+                    YoutubeSkipAd.recordPress(this)
+                    skipRescan.cancel()
+                }
             }
         }
         if (!visibleTargetWindow) {
@@ -292,9 +325,9 @@ class AppBotA11yService : AccessibilityService() {
     }
 
     /** Automatic presses are bound to the exact window, never a coordinate or a focused fallback. */
-    fun clickSkipAdForEvent(packageName: String, windowId: Int): Boolean {
-        if (!YoutubeSkipAd.targetPackageMatches(this, packageName)) return false
-        fun stopped(stage: String): Boolean = finishSkipAttempt(packageName, false, stage)
+    fun clickSkipAdForEvent(packageName: String, windowId: Int): String {
+        if (!YoutubeSkipAd.targetPackageMatches(this, packageName)) return "not_a_target"
+        fun stopped(stage: String): String = finishSkipAttempt(packageName, false, stage)
         if (windowId < 0) return stopped("event_without_window")
         fun matches(node: AccessibilityNodeInfo) =
             node.windowId == windowId && node.packageName?.toString() == packageName
@@ -311,12 +344,12 @@ class AppBotA11yService : AccessibilityService() {
         return clickSkipAdInRoot(packageName, windowId, root, secondary = false)
     }
 
-    private fun finishSkipAttempt(pkg: String, secondary: Boolean, stage: String): Boolean {
+    private fun finishSkipAttempt(pkg: String, secondary: Boolean, stage: String): String {
         YoutubeSkipAd.noteFixtureRoute(this, pkg, stage)
         if (pkg == YoutubeSkipAd.YOUTUBE_PACKAGE || DeviceChecks.isDebugBuild(this)) {
             YoutubeSkipAd.noteStage(secondary, stage)
         }
-        return stage == "action_dispatched"
+        return stage
     }
 
     private fun clickSkipAdInRoot(
@@ -324,10 +357,10 @@ class AppBotA11yService : AccessibilityService() {
         windowId: Int,
         root: AccessibilityNodeInfo,
         secondary: Boolean
-    ): Boolean {
+    ): String {
         // The owner may switch off automation between snapshots.
-        if (!YoutubeSkipAd.isEnabled(this)) return false
-        fun stopped(stage: String): Boolean = finishSkipAttempt(packageName, secondary, stage)
+        if (!YoutubeSkipAd.isEnabled(this)) return "switch_off"
+        fun stopped(stage: String): String = finishSkipAttempt(packageName, secondary, stage)
         fun matches(node: AccessibilityNodeInfo) =
             node.windowId == windowId && node.packageName?.toString() == packageName
         if (!matches(root)) return stopped("source_root_unavailable")

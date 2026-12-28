@@ -1115,6 +1115,9 @@ if ! tap_by_resid "settings_skip_ad_switch"; then
   settings_close_required
 fi
 sleep 1
+# A lost tap looks exactly like a missed press below, so the switch itself is checked first.
+curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; assert json.load(sys.stdin)["skipAd"]["enabled"] is True' \
+  || { echo "FAIL: the skip-ad switch is not on after the tap"; exit 1; }
 # Real failure, PR 667's own run 46261076351: measuring from the `am start` command itself
 # included Activity cold-launch overhead (2493ms total) having nothing to do with how fast
 # AppBotA11yService reacts -- the "<1s" proof is about accessibility-event detection-to-click
@@ -1154,6 +1157,7 @@ if (( ! SKIP_AD_MATCHED )); then
   else
     echo "FAIL: newly shown skip-ad fixture had no matching press (shown=$SKIP_AD_SHOWN_AT_MS, observed=$SKIP_AD_PRESSED_AT_MS, previous=$SKIP_AD_PREV_PRESS_MS)"
   fi
+  adb logcat -d -s AppBotSkipAd | tail -n 20 || true
   exit 1
 fi
 SKIP_AD_ELAPSED_MS=$((SKIP_AD_PRESSED_AT_MS - SKIP_AD_SHOWN_AT_MS))
