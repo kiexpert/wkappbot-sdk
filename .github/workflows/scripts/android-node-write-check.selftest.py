@@ -39,6 +39,9 @@ class Scenario:
                     self.connection.shutdown(socket.SHUT_RDWR)
                     self.close_connection = True
                     return
+                if isinstance(plan, tuple):  # (seconds, answer): a slow snapshot
+                    time.sleep(plan[0])
+                    plan = plan[1]
                 if plan == "delay":
                     time.sleep(0.2)
                     plan = []
@@ -115,6 +118,20 @@ class TestReadiness(unittest.TestCase):
         with Scenario(["close", [node(text="prior")], [node(text="verified")]]) as s:
             fixture.expect_readback("editor", "verified")
             self.assertEqual(s.calls, ["a11y_find"] * 3)
+
+    def test_readback_one_slow_snapshot_then_the_right_text(self):
+        # Seen on the emulator: one snapshot slower than 3 s. It must not use up the whole readback.
+        with Scenario([(3.5, [node(text="prior")]), [node(text="verified")]]) as s:
+            fixture.expect_readback("editor", "verified")
+            self.assertEqual(s.calls, ["a11y_find"] * 2)
+
+    def test_readback_never_the_right_text_fails_in_bounded_time(self):
+        with Scenario([[node(text="prior")]] * 20) as s:
+            start = time.monotonic()
+            with self.assertRaises(AssertionError):
+                fixture.expect_readback("editor", "verified", total=0.6)
+            self.assertLess(time.monotonic() - start, 1.5)
+            self.assertTrue(all(x == "a11y_find" for x in s.calls))
 
 
 if __name__ == "__main__":

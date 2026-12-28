@@ -5,6 +5,8 @@ set -eu
 if [ $# -eq 0 ]; then
   d="$(mktemp -d)"; trap 'rm -rf "$d"' EXIT
   echo good > "$d/good"; echo bad > "$d/bad"; sum="$(sha256sum "$d/good" | cut -d' ' -f1)"
+  # A native Windows curl (Git Bash runner) cannot open /tmp/... inside a file URL: give it the drive-letter form there.
+  u="$d"; if command -v cygpath >/dev/null 2>&1; then u="/$(cygpath -m "$d")"; fi
   row() { # row <what> <wanted result> <source>...
     what=$1 want=$2; shift 2; rm -f "$d/out"; rc=0
     RETRY=0 sh "$0" "$d/out" "$sum" "$@" >"$d/log" 2>&1 || rc=1
@@ -12,8 +14,8 @@ if [ $# -eq 0 ]; then
     echo "PASS: $what"
   }
   row "a cached file is used" 0 "$d/good" http://127.0.0.1:1/never
-  row "a refused first host, the second answers" 0 "$d/absent" http://127.0.0.1:1/refused "file://$d/good"
-  row "another checksum fails, no later source is tried" 1 "file://$d/bad" "$d/good"
+  row "a refused first host, the second answers" 0 "$d/absent" http://127.0.0.1:1/refused "file://$u/good"
+  row "another checksum fails, no later source is tried" 1 "file://$u/bad" "$d/good"
   row "nothing answers" 1 "$d/absent" http://127.0.0.1:1/refused
   exit 0
 fi

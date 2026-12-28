@@ -10,7 +10,8 @@ import kotlin.math.min
  * or unaligned acoustic span. The API supplies no confidence or accepted answer.
  */
 internal class Rank15CandidateSearch private constructor(private val refs: List<Ref>, private val ids: IntArray) {
-    data class Observation(val canonicalSyllableId: Int, val rank15: IntArray)
+    /** [mode] 0 = normal, 1 = whisper variant; [rate] 0 = baseline rate 1 (the policy gallery), 1..4 the faster rates. */
+    data class Observation(val canonicalSyllableId: Int, val rank15: IntArray, val mode: Int = 0, val rate: Int = 0)
     data class Candidate(val canonicalSyllableId: Int, val distance: Int)
     enum class Status { CANDIDATE_ONLY, INVALID_SEQUENCE, EMPTY_BANK, SHORTLIST_OVERFLOW }
     data class Result(val status: Status, val candidates: List<Candidate> = emptyList(), val topTied: Boolean = false)

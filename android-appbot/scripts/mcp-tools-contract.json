@@ -135,6 +135,7 @@
   "kakao_read",
   "kakao_rooms",
   "media_list",
+  "media_pcm_probe",
   "media_read",
   "open_portal",
   "perm_request",

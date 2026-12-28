@@ -13,12 +13,22 @@ internal class ApprovedRecognizerFormats(
     private val validateRank: (Path) -> Boolean,
     private val validateLexicon: (Path) -> Boolean,
     private val allowSignedRankRevision: Boolean = false,
+    /** Closed-schema validator for the signed engine policy JSON; false by default (fail closed). */
+    private val validatePolicy: (Path) -> Boolean = { false },
+    /** Kinds admissible only through a signed manifest (no baseline entry), e.g. the engine policy. */
+    private val extraAllowed: Set<Kind> = emptySet(),
 ) {
     private val approved = entries.toMap()
-    fun allowed(): Set<Kind> = approved.keys.toSet()
+    fun allowed(): Set<Kind> = approved.keys + extraAllowed
     fun validates(kind: Kind, path: Path): Boolean = expectedDataOrNull {
-        val e = approved[kind] ?: return false
+        val e = approved[kind]
+        if (e == null) {
+            require(kind == Kind.RANK15_POLICY && allowSignedRankRevision && kind in extraAllowed)
+            require(Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) in 1L..Kind.RANK15_POLICY.capBytes)
+            return validatePolicy(path)
+        }
         require(e.kind == kind && Files.isRegularFile(path, NOFOLLOW_LINKS))
+        if (allowSignedRankRevision && kind == Kind.RANK15_POLICY) return validatePolicy(path)
         if (allowSignedRankRevision && kind in setOf(Kind.RANK15_BANK,Kind.RANK15_INDEX))
             return Files.size(path) in 1..(if (kind == Kind.RANK15_BANK) 12L + 4770L * 264L else 4096L) // required group validator below owns exact grammar
         require(Files.size(path) == e.size)
@@ -37,6 +47,7 @@ internal class ApprovedRecognizerFormats(
             Kind.RANK15_BANK -> validateRank(path)
             Kind.LEXICON -> validateLexicon(path)
             Kind.TUNING -> false // no installed bounded tuning schema/consumer
+            Kind.RANK15_POLICY -> validatePolicy(path)
             else -> true // bit-exact existing app-pinned model/index; no novel format admitted
         }
     } ?: false

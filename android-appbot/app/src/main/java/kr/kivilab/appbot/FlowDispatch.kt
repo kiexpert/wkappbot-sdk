@@ -97,6 +97,13 @@ internal class FlowDispatch(private val backend: McpBackend) {
         val argv = if (name == "wkappbot_cli") McpArgs.argvOf(args.opt("args")) else emptyList()
         fun with(safe: JSONObject, secrets: List<String>, typing: Boolean = false) =
             Logged(JSONObject(request.toString()).also { it.getJSONObject("params").put("arguments", safe) }, secrets, typing)
+        // media_pcm_probe: the harness judges the real arguments, the record never holds the path (feature on or off alike)
+        if (name.equals(PcmProbePolicy.TOOL, ignoreCase = true)) return Logged(request, PcmProbePolicy.privateTexts(args),
+            record = with(PcmProbePolicy.recordedArgs(args), emptyList()).request)
+        PcmProbePolicy.commandWords(argv)?.let { words ->
+            val safe = JSONObject().put("args", JSONArray(listOf(PcmProbePolicy.TOOL, PcmProbePolicy.PATH_NOT_RECORDED)))
+            return Logged(request, words.filter { it.length >= 4 }, typing = true, record = with(safe, emptyList()).request)
+        }
         if (argv.take(2) == listOf("flow", "run")) return with(JSONObject(args.toString()).put("args",
             JSONArray(argv.map { if ('=' in it) it.substringBefore('=') + "=***" else it })),
             argv.filter { '=' in it }.map { it.substringAfter('=') }.filter { it.length >= 4 })
