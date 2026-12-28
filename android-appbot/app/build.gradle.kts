@@ -218,6 +218,9 @@ android.sourceSets.getByName("main").assets.srcDir(stagedRuntimes.map { it.dir("
 android.sourceSets.getByName("debug").jniLibs.srcDir(stagedRuntimes.map { it.dir("x86_64/jniLibs") })
 tasks.named("preBuild") { dependsOn(preparePhoneRuntimes) }
 
+// Spike only (android-managed-spike.yml): a folder of managed programs for debug builds.
+providers.gradleProperty("wkManagedLibDir").orNull?.let { android.sourceSets.getByName("debug").jniLibs.srcDir(file(it)) }
+
 // `nohup` for the exec shell (src/main/shell/nohup.sh). Only a file in the native library folder can be executed.
 val shellPrograms = layout.buildDirectory.dir("generated/shell-programs")
 val prepareShellPrograms by tasks.registering(Copy::class) {

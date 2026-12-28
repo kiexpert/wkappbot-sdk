@@ -1,0 +1,83 @@
+name: android-managed-spike
+
+# Does a .NET program run inside the app's own domain, and how long does it take to start?
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/small-tools-*"]
+    paths:
+      - ".github/workflows/android-managed-spike.yml"
+      - "android-appbot/scripts/small-tools/managed-spike.py"
+      - "android-appbot/managed-tools/SpikeTool.cs"
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Publish the program as one file per ABI (trimming with single-file fails on this pack: IL1007)
+        working-directory: android-appbot/managed-tools
+        run: |
+          set -eu
+          for pair in x86_64:linux-bionic-x64 arm64-v8a:linux-bionic-arm64; do
+            abi=${pair%:*}; rid=${pair#*:}
+            dotnet publish WkTools.csproj -c Release -r $rid --self-contained -p:PublishSingleFile=true \
+              -p:IncludeNativeLibrariesForSelfExtract=true -o "$RUNNER_TEMP/out-$abi"
+            mkdir -p "$RUNNER_TEMP/managed/$abi"
+            cp "$RUNNER_TEMP/out-$abi/wktools" "$RUNNER_TEMP/managed/$abi/libwktools.so"
+            ls -l "$RUNNER_TEMP/out-$abi"
+            echo "MEASURE $abi: $(stat -c %s "$RUNNER_TEMP/managed/$abi/libwktools.so") bytes, $(gzip -9 -c "$RUNNER_TEMP/managed/$abi/libwktools.so" | wc -c) compressed"
+          done
+      - name: Build debug APK
+        working-directory: android-appbot
+        run: gradle :app:assembleDebug --no-daemon -PwkManagedLibDir="$RUNNER_TEMP/managed"
+      - name: One APK folder
+        run: mkdir -p apk && cp "$(find android-appbot/app/build/outputs/apk -name '*.apk' | grep -v androidTest | head -1)" apk/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: managed-spike-apk
+          path: apk
+
+  run:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [31, 34, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: managed-spike-apk
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          ram-size: 6144M
+          script: |
+            python3 android-appbot/scripts/small-tools/managed-spike.py apk
+            setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &

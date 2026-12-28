@@ -6,6 +6,7 @@ internal static class Program
 {
     private static readonly Dictionary<string, Func<string[], int>> Tools = new()
     {
+        ["spike"] = SpikeTool.Run,
         ["tree"] = TreeTool.Run,
         ["dig"] = DigTool.Run,
         ["wget"] = WgetTool.Run,
