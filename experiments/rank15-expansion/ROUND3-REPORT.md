@@ -249,7 +249,7 @@ Adding the slope constraint on top of the best variant did not help (65.089/88.7
   `ROUND3-REPORT.md`. Korean write-up is in the owner's notes (not in this repository).
 - Checks: `py_compile` OK; no-arg exit 0 with and without numpy (CI script self-test safe);
   `bash scripts/public-safety-scan.sh experiments/rank15-expansion` → `PUBLIC-SAFETY HITS 0`;
-  no `/workspace` absolute paths in committed files; deterministic re-run (band3_b counts
+  no absolute host workspace paths in committed files; deterministic re-run (band3_b counts
   identical); bank SHA verified before every run.
 - AppBot MCP first, CLI fallback:
 
