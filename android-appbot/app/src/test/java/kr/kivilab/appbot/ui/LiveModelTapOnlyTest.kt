@@ -30,7 +30,7 @@ class LiveModelTapOnlyTest {
         // the files' addresses are read by the downloader alone, and the dictation setup never touches them
         assertEquals(listOf("DictationModelDownload.kt"), using("missing.all { (model, source)"))
         val setup = File(main, "ui/DictationModelDownload.kt").readText().substringAfter("suspend fun prepare(context: Context)")
-            .substringBefore("fun liveMissing")
+            .substringBefore("suspend fun liveFiles")
         assertFalse(setup.contains("stream"))
         assertFalse(File(main, "ui/DictationAutoStartup.kt").readText().contains("prepareStreaming"))
     }

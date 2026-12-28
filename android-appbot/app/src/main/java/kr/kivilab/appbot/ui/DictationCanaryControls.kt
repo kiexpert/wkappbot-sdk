@@ -25,6 +25,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kr.kivilab.appbot.BuildConfig
 import kr.kivilab.appbot.DeviceChecks
 import kr.kivilab.appbot.McpServer
@@ -42,6 +44,8 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
         return
     }
     val owner = LocalContext.current.findDictationOwner() ?: return
+    var streamPackaged by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { streamPackaged = withContext(Dispatchers.IO) { DictationStreamEngine.packaged } }
     var phase by remember { mutableStateOf(DictationForegroundGate.Phase.OFF) }
     var status by remember { mutableStateOf("") }
     var backlog by remember { mutableStateOf(DictationBacklogMonitor.Level.KEEPING_UP) }
@@ -131,39 +135,60 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
             captureControl()
         }
         if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
-        if (DictationStreamEngine.packaged) DictationStreamDownloadRow()
+        if (streamPackaged) DictationStreamDownloadRow()
     }
 }
 
-/** The live word model: one tap downloads it, with the percent shown here. Says so once the files are on the phone. */
+/** The live model files and native handles have separate readiness states. */
 @Composable
 private fun DictationStreamDownloadRow() {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    var missing by remember { mutableStateOf(DictationModelDownload.liveMissing(context)) }
+    var files by remember { mutableStateOf<LiveModelFiles?>(null) }
+    var wordReady by remember { mutableStateOf(false) }
+    var speakerReady by remember { mutableStateOf(false) }
     var percent by remember { mutableStateOf<Int?>(null) }
     var failed by remember { mutableStateOf(false) }
-    if (missing.isEmpty()) {
-        Text("실시간 단어·화자 모델 준비됨", style = MaterialTheme.typography.labelMedium)
+    LaunchedEffect(context) { files = DictationModelDownload.liveFiles(context) }
+    LaunchedEffect(context) {
+        while (true) {
+            wordReady = DictationStreamEngine.current() != null
+            speakerReady = SpeakerEmbeddingEngine.ready
+            delay(250)
+        }
+    }
+    val state = files
+    if (state == null) {
+        Text("실시간 단어·화자 모델 확인 중", style = MaterialTheme.typography.labelMedium)
         return
     }
+    fun label(name: String, bytes: StreamModelIntegrity.FilesState, nativeReady: Boolean): String = when (bytes) {
+        StreamModelIntegrity.FilesState.VERIFIED -> "$name 파일 확인됨 · " + if (nativeReady) "엔진 준비됨" else "엔진 미가동"
+        StreamModelIntegrity.FilesState.VERIFIED_IDENTITY_UNAVAILABLE -> "$name 파일 확인됨 · 안전한 로드 검증 불가"
+        StreamModelIntegrity.FilesState.INVALID_OR_MISSING -> "$name 파일 미확인"
+    }
+    Text(label("단어", state.words, wordReady) + " / " + label("화자", state.speaker, speakerReady),
+        style = MaterialTheme.typography.labelMedium)
+    val missing = state.missing
     val name = if (missing == listOf(DictationCanaryModels.speaker)) "화자 구분 모델" else "실시간 단어·화자 모델"
     val running = percent
     if (running != null) {
         Text("$name 받는 중 $running%", style = MaterialTheme.typography.labelMedium)
         return
     }
+    if (!state.needsCheck) return
     TextButton(onClick = {
         failed = false
         percent = 0
         scope.launch {
-            val ok = DictationModelDownload.prepareStreaming(context) { value -> percent = value }
-            missing = DictationModelDownload.liveMissing(context)
-            failed = !ok
-            percent = null
+            try {
+                val ok = DictationModelDownload.prepareStreaming(context) { value -> percent = value }
+                files = DictationModelDownload.liveFiles(context)
+                failed = !ok
+            } finally { percent = null }
         }
-    }) { Text("$name 받기 (약 ${DictationCanaryModels.megabytes(missing)}MB)") }
-    if (failed) Text("모델을 받지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.", style = MaterialTheme.typography.bodySmall)
+    }) { Text(if (missing.isEmpty()) "모델 다시 확인" else "$name 받기 (약 ${DictationCanaryModels.megabytes(missing)}MB)") }
+    if (failed) Text("모델을 확인하지 못했어요. 다시 눌러 주세요.", style = MaterialTheme.typography.bodySmall)
 }
 
 
