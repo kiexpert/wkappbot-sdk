@@ -120,10 +120,12 @@
     var init = { key: key, code: meta[0], keyCode: meta[1], which: meta[1], bubbles: true, cancelable: true };
     var down = new win.KeyboardEvent('keydown', init);
     el.dispatchEvent(down);
-    if (!down.defaultPrevented) el.dispatchEvent(new win.KeyboardEvent('keypress', init));
+    var typed = new win.KeyboardEvent('keypress', init);
+    if (!down.defaultPrevented) el.dispatchEvent(typed);
     el.dispatchEvent(new win.KeyboardEvent('keyup', init));
+    var stopped = down.defaultPrevented || typed.defaultPrevented; // the page took the key itself
     var how = 'key';
-    if (!down.defaultPrevented && key === 'Enter') {
+    if (!stopped && key === 'Enter') {
       var pageTag = el.tagName;
       var pageType = pageTag === 'INPUT' ? (el.type || 'text').toLowerCase() : '';
       var isButtonLike = pageTag === 'BUTTON' || pageTag === 'A' || (pageTag === 'INPUT' && ['button', 'submit', 'reset', 'image'].indexOf(pageType) !== -1);
@@ -133,24 +135,26 @@
         how = 'click';
       } else if (pageTag === 'INPUT' && el.form) {
         // A synthetic key event does not run the browser's implicit form submission; do what it would have done.
+        // The default button is the form's first submit button, one tied to it by a form attribute included.
         var submitter = null;
-        var controls = el.form.querySelectorAll('button,input');
+        var controls = el.getRootNode().querySelectorAll('button,input');
         for (var i = 0; i < controls.length; i++) {
           var b = controls[i];
-          if (b.disabled) continue;
-          var bt = b.tagName === 'INPUT' ? (b.type || '').toLowerCase() : (b.getAttribute('type') || '').toLowerCase();
-          if ((b.tagName === 'BUTTON' && (bt === '' || bt === 'submit')) || (b.tagName === 'INPUT' && (bt === 'submit' || bt === 'image'))) { submitter = b; break; }
+          if (b.form === el.form && (b.type === 'submit' || b.type === 'image')) { submitter = b; break; }
         }
-        if (typeof el.form.requestSubmit === 'function') {
-          if (submitter) el.form.requestSubmit(submitter); else el.form.requestSubmit();
-        } else {
-          el.form.submit();
+        // A disabled default button means the browser submits nothing; it does not try the next button.
+        if (!submitter || !submitter.matches(':disabled')) {
+          if (typeof el.form.requestSubmit === 'function') {
+            if (submitter) el.form.requestSubmit(submitter); else el.form.requestSubmit();
+          } else {
+            el.form.submit();
+          }
+          how = 'submit';
         }
-        how = 'submit';
       } else if (isTextField) {
         how = 'key';
       }
-    } else if (!down.defaultPrevented && key === ' ' && (el.tagName === 'BUTTON' || el.tagName === 'A')) {
+    } else if (!stopped && key === ' ' && (el.tagName === 'BUTTON' || el.tagName === 'A')) {
       el.click();
       how = 'click';
     }

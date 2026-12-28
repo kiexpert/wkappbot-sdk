@@ -29,7 +29,7 @@ object BrowserTools {
             .put("delta", bool("Return only what changed since the previous snapshot of this page"))),
         Triple("browser_find", "Find entries in the in-app browser snapshot by text or regular expression (case-insensitive over role, label and value) without reading the whole snapshot: returns only the matching lines with their refs. Read-only.", JSONObject()
             .put("query", str("Text (or regular expression with regex true) to look for"))
-            .put("regex", bool("Treat query as a JavaScript regular expression"))
+            .put("regex", bool("Treat query as a JavaScript regular expression. It runs in the page without a time limit, so avoid nested repeats such as (a+)+"))
             .put("role", str("Only entries with this role (for example link, button, textbox, checkbox, radio, combobox)"))
             .put("limit", int("Maximum matches to return, 1 to 100 (default 20)"))),
         Triple("browser_act", "Act on an element of the in-app browser page by a ref from browser_snapshot: op click, type, press, scroll, or expect (wait until a text appears or is gone, or the url matches). After click or press it waits for the page to load or settle and reports navigated, url and title. press Enter submits the form of a text field or clicks a button.", JSONObject()
@@ -154,6 +154,16 @@ object BrowserTools {
         BrowserController.eval(ctx, wrapped("window.__wkSettle", opts, script(ctx, "settle.js")))
     }.getOrNull()
 
+    /**
+     * Where the page stands after an action. A navigation may begin only while the page settles (a script that waits
+     * before it moves on), so the answer is taken after the settling, and a load that began meanwhile is waited for.
+     */
+    private fun landed(ctx: Context, seq: Int, graceMs: Long, minMs: Int, maxMs: Int): JSONObject {
+        BrowserController.afterAction(ctx, seqBefore = seq, graceMs = graceMs)
+        settle(ctx, quietMs = 150, minMs = minMs, maxMs = maxMs)
+        return BrowserController.afterAction(ctx, seqBefore = seq, graceMs = 0)
+    }
+
     private fun snapshot(ctx: Context, a: JSONObject): String {
         val opts = snapshotOptions(a)
         BrowserController.waitIdle(ctx)
@@ -178,8 +188,7 @@ object BrowserTools {
         val out = runCatching { JSONObject(raw) }.getOrNull() ?: return raw
         if (!out.optBoolean("ok", false)) return out.toString()
         val op = opts.optString("action")
-        val nav = BrowserController.afterAction(ctx, seqBefore = seq, graceMs = if (op == "click" || op == "press") 300L else 100L)
-        settle(ctx, quietMs = 150, minMs = 80, maxMs = 1200)
+        val nav = landed(ctx, seq, if (op == "click" || op == "press") 300L else 100L, minMs = 80, maxMs = 1200)
         out.put("navigated", nav.optBoolean("navigated"))
         if (nav.has("url")) out.put("url", nav.optString("url"))
         if (nav.has("title")) out.put("title", nav.optString("title"))
@@ -195,8 +204,7 @@ object BrowserTools {
             combined(script(ctx, "dom.js"), script(ctx, "fill.js"))))
         val out = runCatching { JSONObject(raw) }.getOrNull() ?: return raw
         if (!out.optBoolean("ok", false)) return out.toString()
-        val nav = BrowserController.afterAction(ctx, seqBefore = seq, graceMs = 300)
-        settle(ctx, quietMs = 150, minMs = 100, maxMs = 1500)
+        val nav = landed(ctx, seq, 300L, minMs = 100, maxMs = 1500)
         out.put("navigated", nav.optBoolean("navigated"))
         if (nav.has("url")) out.put("url", nav.optString("url"))
         if (nav.has("title")) out.put("title", nav.optString("title"))
