@@ -3052,7 +3052,7 @@
       "이성 0.24%",
       "PR #1486",
       "synthetic",
-      "주인님",
+      "사용자",
       "3tier",
       "core",
       "t1"
@@ -3135,7 +3135,7 @@
       "이성 0.24%",
       "PR #1486",
       "synthetic",
-      "주인님",
+      "사용자",
       "3tier",
       "howto",
       "t2"
@@ -3218,7 +3218,7 @@
       "이성 0.24%",
       "PR #1486",
       "synthetic",
-      "주인님",
+      "사용자",
       "3tier",
       "ref",
       "t3"
@@ -3618,7 +3618,7 @@
       "run-script-selftests.mjs",
       "실전 러너 활용법",
       "러너 활용법",
-      "주인님",
+      "사용자",
       "3tier",
       "howto",
       "t2"
@@ -3694,7 +3694,7 @@
       "run-script-selftests.mjs",
       "실전 러너 활용법",
       "러너 활용법",
-      "주인님",
+      "사용자",
       "3tier",
       "core",
       "t1"
@@ -3770,7 +3770,7 @@
       "run-script-selftests.mjs",
       "실전 러너 활용법",
       "러너 활용법",
-      "주인님",
+      "사용자",
       "3tier",
       "ref",
       "t3"
@@ -18908,7 +18908,7 @@
       "PR #1486",
       "PR #1487",
       "PR #1488",
-      "주인님"
+      "사용자"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run wkhush-cpp-pipe-and-r1738-notes",
@@ -19054,7 +19054,7 @@
       "PR #1486",
       "PR #1487",
       "PR #1488",
-      "주인님",
+      "사용자",
       "howto",
       "3tier",
       "build",
@@ -19206,7 +19206,7 @@
       "PR #1486",
       "PR #1487",
       "PR #1488",
-      "주인님",
+      "사용자",
       "ref",
       "3tier",
       "evidence",
