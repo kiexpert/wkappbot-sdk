@@ -344,6 +344,16 @@ if [ "$CN$FN" != 00 ]; then
     *) if [ "$FN" -gt 0 ]; then T=$(plain "$FV"); else T=$G; fi ;;
   esac
   if [ "$(printf '%s' "$T" | wc -c)" -gt 1024 ]; then
+    # a longer command goes to the app, which judges it whole with the same gate; only its "allow" (exit 0) passes
+    case "$TL" in
+      bash|run_command|run_shell_command|shell|shell_command|exec|exec_command)
+        if [ -n "$WK_JUDGE" ] && [ -x "$WK_JUDGE" ] && [ -n "$WK_JUDGE_SOCKET" ]; then
+          if printf '"%s"' "$T" | "$WK_JUDGE" "$WK_JUDGE_SOCKET" 8 >/dev/null 2>&1; then
+            answer allow "allowed by the app's gate"
+          fi
+          deny "$TOOL text over 1024 bytes and the app did not allow it (fail closed)"
+        fi ;;
+    esac
     deny "$TOOL text over 1024 bytes, the gate cannot read it whole: put the long part in a script file and run that file (fail closed)"
   fi
 fi
