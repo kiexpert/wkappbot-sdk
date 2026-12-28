@@ -1,0 +1,13 @@
+{"seq":0,"ts_ms":280,"source":"wk-shorthand","kind":"syllable","track_id":"wk:syl:0","echo_suppressed":false,"tempo_delta":0.000,"status":"active"}
+{"seq":1,"ts_ms":480,"source":"wk-shorthand","kind":"rejected","track_id":"wk:syl:1","echo_suppressed":false,"tempo_delta":0.000,"status":"ignored"}
+{"seq":2,"ts_ms":680,"source":"wk-shorthand","kind":"rejected","track_id":"wk:syl:2","echo_suppressed":false,"tempo_delta":0.000,"status":"ignored"}
+{"seq":3,"ts_ms":880,"source":"wk-shorthand","kind":"rejected","track_id":"wk:syl:3","echo_suppressed":false,"tempo_delta":0.000,"status":"ignored"}
+{"seq":4,"ts_ms":1080,"source":"wk-shorthand","kind":"rejected","track_id":"wk:syl:4","echo_suppressed":false,"tempo_delta":0.000,"status":"ignored"}
+{"seq":5,"ts_ms":1280,"source":"wk-shorthand","kind":"rejected","track_id":"wk:syl:5","echo_suppressed":false,"tempo_delta":0.000,"status":"ignored"}
+{"seq":6,"ts_ms":1480,"source":"wk-shorthand","kind":"rejected","track_id":"wk:syl:6","echo_suppressed":false,"tempo_delta":0.000,"status":"ignored"}
+{"seq":7,"ts_ms":1680,"source":"wk-shorthand","kind":"rejected","track_id":"wk:syl:7","echo_suppressed":false,"tempo_delta":0.000,"status":"ignored"}
+{"seq":8,"ts_ms":1880,"source":"wk-shorthand","kind":"rejected","track_id":"wk:syl:8","echo_suppressed":false,"tempo_delta":0.000,"status":"ignored"}
+{"seq":9,"ts_ms":2080,"source":"wk-shorthand","kind":"rejected","track_id":"wk:syl:9","echo_suppressed":false,"tempo_delta":0.000,"status":"ignored"}
+{"seq":10,"ts_ms":2280,"source":"wk-shorthand","kind":"rejected","track_id":"wk:syl:10","echo_suppressed":false,"tempo_delta":0.000,"status":"ignored"}
+{"seq":11,"ts_ms":2480,"source":"wk-shorthand","kind":"rejected","track_id":"wk:syl:11","echo_suppressed":false,"tempo_delta":0.000,"status":"ignored"}
+{"seq":12,"ts_ms":2480,"source":"wk-shorthand","kind":"syllable","track_id":"wk:syl:0","echo_suppressed":false,"tempo_delta":0.000,"status":"ended"}

@@ -129,6 +129,84 @@ wk_runner_destroy(h);
 - `WkEvent` 필드: `kind/lang/id/frame/time_s/valley/period_s/rms/env/votes/bootstrap` + 에코(`parent_t/delay_ms/sim/wcorr/gain/env_ratio`) + 힌트(`ratio_est/direction`).
 - `bench.cpp` 의 `capi` 셀프테스트가 훅 이벤트 수 == 허용+거부+에코+힌트 합과 일치함을 검증한다.
 
+## 라이브 렌더링 NDJSON 파이프 (schema v1) — 옵트인, 기본 OFF
+
+앱봇 안드로이드 받아쓰기 라이브 렌더링 계약(`android-appbot/app/src/main/java/kr/kivilab/appbot/ui/`의
+`DictationLiveRows.kt`, `LocalCaptionPreview.kt`, `DictationLiveProgress`, `LiveWordStream.kt`,
+`DictationFeedOrder.kt`, `DictationChatPresentation` — **직접 읽어 필드명을 맞췄다**)에
+`WkEvent` 4종(음절 승인 · 유령 기각 · 반사 억제 · Δ템포 힌트)을 **한 줄 NDJSON = 한 행**으로 꽂는 파이핑 레이어.
+
+- **기본 OFF**: `wk_runner_create()` 로 만든 러너는 파이프가 없다(기존 `WkEventCallback` 경로 그대로).
+  호스트가 `wk_runner_enable_pipe()` 를 호출한 러너에서만 `wk_pipe_push_event()` 가 NDJSON 행을 만든다.
+- **원음·파일명·PII 0**: 행에는 8개 스칼라 키만 들어간다. `source` 는 고정 문자열 `"wk-shorthand"`,
+  `track_id` 는 러너 후보 번호에서 만든 `wk:syl:<n>` 뿐이다(PCM·텍스트·경로·기기/계정 식별자 없음).
+
+### NDJSON 행 (정확히 8키)
+
+```json
+{"seq":0,"ts_ms":340,"source":"wk-shorthand","kind":"syllable","track_id":"wk:syl:0","echo_suppressed":false,"tempo_delta":0.000,"status":"active"}
+```
+
+| 키 | 뜻 | 앱봇 라이브 렌더링 계약 매핑 |
+|---|---|---|
+| `seq` | 행 순번(0부터, 행마다 +1) | 단조 증가 검사(중복·역순 행 폐기) — `LocalCaptionPreview.update` 의 `step <= sequence` 규칙과 동일 |
+| `ts_ms` | 스트림 시작 기준 이벤트 시각(ms) | `DictationLiveProgress.collecting(frames = ts_ms / 20)` → `tenths = ts_ms / 100`; `LocalCaptionPreview.View`/`LiveWord.startSeconds` 는 같은 시각을 초로 쓴다 |
+| `source` | 실제 생산자 스트림 id (고정 `"wk-shorthand"`) | `DictationLiveRows.Row.streamId` → 행 키 `live:source:wk-shorthand` |
+| `kind` | `syllable` / `rejected` / `echo_suppressed` / `tempo_hint` | `WK_EV_SYLLABLE`/`WK_EV_REJECTED`/`WK_EV_ECHO_SUPPRESSED`/`WK_EV_TEMPO_HINT` 1:1 |
+| `track_id` | 제공자 소유 임시 트랙 id (`wk:syl:<후보번호>`) 또는 `null` | `DictationLiveRows.Row.trackId` (에코 억제 행은 부모 음절 트랙 id 로 해석) |
+| `echo_suppressed` | `kind == "echo_suppressed"` 일 때만 `true` | 반사 억제 행은 **행을 열지 않는다**(앱봇 라이브 행 규칙: 확정 소스 이벤트만 행을 만들고, 에코는 기존 행을 빼앗지 않음) |
+| `tempo_delta` | `ratio_est - 1` (부호 있는 상대 템포 추정, + = 빨라짐), `tempo_hint` 외에는 `0.000` | 행의 `progress.estimatedSyllableFrames`(5..23 프레임 = `DictationChatPresentation.rhythmLabel` 표시 범위)를 힌트 비율로 갱신; 다음 음절의 실제 간격이 다시 덮어쓴다 |
+| `status` | `active` / `ignored` / `ended` | `DictationLiveRows.SourceState`: `active` → `ACTIVE`, `ended` → `ENDED`(+`Row.finished`), `ignored` → **행 변화 없음** (`DictationLiveRows.project` 가 `ENDED` 행으로 기존 키를 내린다) |
+
+- `wk_pipe_finish()` (또는 `wk_runner_finish_pipe()`)는 마지막 승인 음절 트랙으로 `status:"ended"` 행 1개를 내보낸다.
+- 기각(`rejected`)·에코(`echo_suppressed`)는 `status:"ignored"` 행으로만 흐르고, 어댑터는 어떤 행도 열거나 바꾸지 않는다.
+- **텍스트(단어)는 만들지 않는다**: 이 파이프는 음향 진행(`DictationLiveProgress`, `shorthand=""`)만 공급한다. 실제 단어는 인식기(`LiveWordStream`/`StreamingAsr`) 몫이고, 어댑터는 `DictationLiveRows.Snapshot`(UI 전용 공급자 시임) 만 채운다.
+
+### 파일
+
+| 파일 | 역할 |
+|---|---|
+| `wk_shorthand_pipe.h` / `.cpp` | `WkCapiEvent` → NDJSON 행 포매터, 싱크(callback/stdout), `seq`/부모 트랙 링, `wk_runner_enable_pipe/disable_pipe/finish_pipe` |
+| `wk_shorthand_jni.cpp` | 얇은 JNI 브리지 (`Java_kr_kivilab_appbot_ui_WkShorthandNative_{create,feed,takeRows,finish,reset,destroy,schemaVersion,sourceId}`) |
+| `bridges/jni/WkShorthandNative.kt` | JNI 선언 (Kotlin `@JvmStatic external`) |
+| `bridges/csharp/WkShorthandNative.cs` | 얇은 C# P/Invoke 브리지 + `WkShorthandPipeSession` (데스크톱 WKAppBot 용) |
+| `bridges/kotlin/ShorthandPipeAdapter.kt` | NDJSON 행 → `DictationLiveRows.Row` / `DictationLiveRows.Snapshot` 어댑터 (순수 Kotlin/JVM, Android 의존 0) |
+| `tools/pipe_dump.cpp` | `.raw`(16 kHz mono int16) → NDJSON 덤퍼 (config 6종) |
+| `tests/test_pipe_contract.cpp` | C++ 계약 테스트: 매핑 단위 검사 + 합성 3종 러너 리플레이(기본 OFF/콜백 불변/파이프 단독) |
+| `tests/test_jni_contract.cpp` + `tests/jni_stub/jni.h` | 호스트 JNI 스텁으로 `JNIEXPORT` 진입점을 직접 호출하는 계약 테스트 |
+| `tests/kotlin/ShorthandPipeAdapterTest.kt` + `ContractStubs.kt` | JUnit 4 테스트 (실제 계약 소스 8개 파일 컴파일 포함) |
+| `tests/fixtures/pipe_*.ndjson` | 합성 3종(`train_clean`, `vowel_a170`, `train_tau140`, `lattice5_echo_on`)의 실제 NDJSON 행 |
+| `tools/check_pipe_fixtures.py` | 표준 라이브러리만으로 픽스처 8키 스키마 재검사 (인자 없음, CI 자가검사 안전) |
+
+### 실행
+
+```sh
+CXX="zig c++" ./build.sh                               # 또는 g++
+./wk_pipe_dump --raw train_clean.raw --config lattice5_echo_on --out train_clean.ndjson
+./wk_pipe_contract_test --dir <train_clean.raw 등이 있는 폴더>
+./wk_jni_contract_test --raw train_clean.raw --expect-rows 25
+python3 tools/check_pipe_fixtures.py
+
+# Kotlin 어댑터 (순수 JVM): 실제 계약 소스 + 스텁 + 어댑터 + JUnit
+kotlinc <android-appbot .../ui/{LocalCaptionPreview,DictationLiveRows,DictationFeedOrder,DictationStatusTimeline,
+        CompactAcousticDisplayCodec,LiveWordStream,StreamRecognitionDiagnostics,LiveLevelLift}.kt>         tests/kotlin/ContractStubs.kt bridges/kotlin/ShorthandPipeAdapter.kt tests/kotlin/ShorthandPipeAdapterTest.kt         -cp junit.jar:hamcrest.jar -d out
+java -Dwk.pipe.fixtures=tests/fixtures -cp out:junit.jar:hamcrest.jar:kotlin-stdlib.jar \
+        org.junit.runner.JUnitCore kr.kivilab.appbot.ui.ShorthandPipeAdapterTest
+```
+
+### 실측 결과 (호스트 x86_64 Linux, 2026-12-28)
+
+| 검사 | 결과 |
+|---|---|
+| `wk_pipe_contract_test --dir <raw 폴더>` | **105 checks, 0 failed → PASS** |
+| — `train_clean` (lattice5_echo_on) | 25행 = 음절 24 + ended 1, 위반 0, 기본 OFF 콜백 수 불변 |
+| — `vowel_a170` | 13행 = 음절 1 + 기각 11 + ended 1, 위반 0 |
+| — `train_tau140` | 44행 = 음절 24 + 반사 억제 17 + 템포 힌트 2(+0.700 / -0.375) + ended 1, 위반 0 |
+| `wk_jni_contract_test` (JNI 스텁, 3샘플) | **42 checks, 0 failed → PASS** (행 수 25/13/44 일치, reset 시 seq 0 재시작) |
+| Kotlin `ShorthandPipeAdapterTest` (JUnit 4) | **11 tests, 0 failed → OK** |
+| `check_pipe_fixtures.py` | 3파일 82행, errors 0 → PASS |
+| 최대 NDJSON 행 길이 | 158 B (8키 고정) |
+
 ## 정직한 한계
 
 - 모든 RTF/메모리는 **호스트 x86_64 컨테이너 수치**다. Android NDK/ART 실기기 수치는 이 환경에 NDK 가 없어 측정하지 않았다.
@@ -137,3 +215,8 @@ wk_runner_destroy(h);
 - JS 속도는 Node 18.4(PyPI `nodejs-bin`)를 작업 공간에 풀어 3회 중 최소값으로 쟀다. 첫 실행은 JIT 예열로 느리고, 예열 후에는 약 2배 차이다.
 - `TempoHinter`(1 B 델타 템포 힌트)는 JS WKCore 와 동일하게 포함했고 패리티 27필드에는 포함되지 않는다.
 - Python/JS/C++ 기준본 파일·실데이터는 읽기만 했다(원본 불변).
+- 파이프/JNI/C# 검증의 한계: JNI 브리지는 **호스트 스텁 `tests/jni_stub/jni.h`** 로 컴파일·계약 테스트했다. Android NDK 실 `jni.h` +
+  ART 실기기 실행은 이 컨테이너에 NDK 가 없어 측정하지 않았다. C# 브리지는 .NET SDK 가 없어 컴파일하지 않았다(헤더 필드 순서를 1:1 로 옮긴 검수용).
+- Kotlin 어댑터는 실제 계약 소스 8개 파일을 그대로 컴파일했으나, Android 워커 그래프에 있는 `DictationWorkerTiming`·
+  `DictationBacklogMonitor`·`OfflineDictationPipeline.Observation` 모양만 `ContractStubs.kt` 로 대체했다. 앱 UI/아카이브/IME/실제
+  마이크 경로에는 아직 연결하지 않았고(기본 경로 무변경), 실기기 화면 검증은 하지 않았다.

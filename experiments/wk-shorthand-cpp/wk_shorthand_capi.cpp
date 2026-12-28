@@ -4,6 +4,7 @@
 #include <new>
 
 #include "lattice_runner.hpp"
+#include "wk_shorthand_pipe.h"
 
 struct WkRunnerHandle {
     wk::LatticeRunner runner;
@@ -12,13 +13,14 @@ struct WkRunnerHandle {
     int32_t lang = 0;
     int32_t carry_len = 0;
     int16_t carry[wk::kHop] = {0};
+    WkPipe* pipe = nullptr;   /* opt-in NDJSON pipe; NULL = default OFF */
 };
 
 namespace {
 
 void capi_trampoline(const wk::WkEvent& e, void* ctx) {
     WkRunnerHandle* h = static_cast<WkRunnerHandle*>(ctx);
-    if (!h || !h->cb) return;
+    if (!h || (!h->cb && !h->pipe)) return;
     WkCapiEvent ce{};
     ce.kind = (int32_t)e.kind;
     ce.lang = e.lang;
@@ -39,7 +41,8 @@ void capi_trampoline(const wk::WkEvent& e, void* ctx) {
     ce.env_ratio = e.env_ratio;
     ce.ratio_est = e.ratio_est;
     ce.direction = e.direction;
-    h->cb(&ce, h->user);
+    if (h->pipe) wk_pipe_push_event(h->pipe, &ce);
+    if (h->cb) h->cb(&ce, h->user);
 }
 
 wk::LatticeConfig to_cpp(const WkRunnerConfig* c) {
@@ -90,7 +93,11 @@ WkRunnerHandle* wk_runner_create(const WkRunnerConfig* cfg) {
     return h;
 }
 
-void wk_runner_destroy(WkRunnerHandle* h) { delete h; }
+void wk_runner_destroy(WkRunnerHandle* h) {
+    if (!h) return;
+    if (h->pipe) wk_pipe_destroy(h->pipe);
+    delete h;
+}
 
 void wk_runner_reset(WkRunnerHandle* h, const WkRunnerConfig* cfg) {
     if (!h) return;
@@ -101,6 +108,7 @@ void wk_runner_reset(WkRunnerHandle* h, const WkRunnerConfig* cfg) {
         h->runner.reset();
     }
     h->carry_len = 0;
+    if (h->pipe) wk_pipe_reset(h->pipe);
 }
 
 void wk_runner_set_callback(WkRunnerHandle* h, WkEventCallback cb, void* user) {
@@ -172,5 +180,26 @@ void wk_runner_get_stats(WkRunnerHandle* h, WkRunnerStats* out) {
 
 const char* wk_shorthand_version(void) { return "1.0.0"; }
 int32_t wk_shorthand_abi_version(void) { return WK_SHORTHAND_ABI_VERSION; }
+
+/* ---- opt-in NDJSON pipe (see wk_shorthand_pipe.h) ---- */
+int wk_runner_enable_pipe(WkRunnerHandle* h, const WkPipeConfig* cfg, WkPipeSink sink, void* user) {
+    if (!h) return 0;
+    if (h->pipe) wk_pipe_destroy(h->pipe);
+    h->pipe = wk_pipe_create(cfg, sink, user);
+    return h->pipe ? 1 : 0;
+}
+
+void wk_runner_disable_pipe(WkRunnerHandle* h) {
+    if (!h || !h->pipe) return;
+    wk_pipe_destroy(h->pipe);
+    h->pipe = nullptr;
+}
+
+int wk_runner_finish_pipe(WkRunnerHandle* h) {
+    if (!h || !h->pipe) return 0;
+    return wk_pipe_finish(h->pipe);
+}
+
+WkPipe* wk_runner_pipe(WkRunnerHandle* h) { return h ? h->pipe : nullptr; }
 
 }  // extern "C"
