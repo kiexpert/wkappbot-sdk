@@ -1,24 +1,24 @@
 {
   "id": "appbot-github-ci-runner-playbook-20261228-howto",
   "app": "wkappbot-sdk",
-  "title": "AppBot GitHub CI runner howto: proxy-env git push, workflow patch in PR <details>, pronunciation workflow_dispatch and gh run download, job/step timing extraction, script selftest guards and attempt 2 rerun",
+  "title": "AppBot GitHub CI runner howto: git push refusal handling, workflow patch in PR <details>, pronunciation workflow_dispatch and gh run download, job/step timing extraction, script selftest guards and attempt 2 rerun",
   "title_ko": "앱봇 GitHub CI 러너 활용 방법: 명령·아티팩트·병목 추출",
-  "desc": "T2 howto for appbot-github-ci-runner-playbook-20261228: copy-paste commands — push with HTTPS_PROXY and SSL_CERT_FILE forwarded (never echo values), diagnostic curl 401 vs 200, workflow patch template inside a PR body `<details>` block plus the 3-line issue report, `gh workflow run pronunciation-public-trend-asr.yml --ref main` and `gh run download <run-id> -n public-trend-retrieval`, a Python snippet that prints per-job and per-step durations from `gh run view <run-id> --json jobs`, the python3 -S no-arg exit-0 guard and the attempt 2 rerun for a stuck windows-latest checkout, and the skill validation commands.",
+  "desc": "T2 howto for appbot-github-ci-runner-playbook-20261228: copy-paste commands — what to do when the push gate refuses, workflow patch template inside a PR body `<details>` block plus the 3-line issue report, `gh workflow run pronunciation-public-trend-asr.yml --ref main` and `gh run download <run-id> -n public-trend-retrieval`, a Python snippet that prints per-job and per-step durations from `gh run view <run-id> --json jobs`, the python3 -S no-arg exit-0 guard and the attempt 2 rerun for a stuck windows-latest checkout, and the skill validation commands.",
   "steps": [
-    "PUSH WITH PROXY ENV (normal git push, review branch only): `HTTPS_PROXY=\"$PICKLE_FORWARD_PROXY\" SSL_CERT_FILE=\"$PICKLE_FORWARD_CA_FILE\" git push -u origin <branch>`. Diagnose without printing secrets: `curl -sS -o /dev/null -w '%{http_code}\\n' -H \"Authorization: Bearer $GH_TOKEN\" https://api.github.com/user` -> 401; repeat with `HTTPS_PROXY=\"$PICKLE_FORWARD_PROXY\" SSL_CERT_FILE=\"$PICKLE_FORWARD_CA_FILE\"` in front -> 200. Never echo the env values; never commit them.",
+    "TRIGGER: `git push` is refused by [push-owner-gate]. ACTION: stop and report the refusal line. When gh answers the owner's login but git holds an old credential, run `gh auth setup-git` and then a plain `git push`; the hook still judges that push. If it refuses again, the owner signs in. Never send the files another way. Never push main, never force push, never merge.",
     "WORKFLOW PATCH WHEN 403: do not edit .github/workflows/*.yml. In the PR body add: `<details>` + `<summary>📄 .github/workflows/<name>.yml 패치 (owner/reviewer 적용용)</summary>` + a ```diff unified diff (diff --git a/.github/workflows/<name>.yml ...) + `</details>`. In the issue comment write 3 lines: (1) the workflow file and what it does, (2) the PR link with the patch attached, (3) the 403 reason (GitHub App has no workflows write) and that the reviewer/owner applies the patch or grants the permission.",
-    "PR FLOW: create a worktree from origin/main, branch `skill/<name>`, commit only the new skill JSON files, push with the proxy env above, open a review PR with `gh pr create --title ... --body-file <file>`, never push main, never force push, never merge.",
+    "PR FLOW: create a worktree from origin/main, branch `skill/<name>`, commit only the new skill JSON files, push with plain `git push`, open a review PR with `gh pr create --title ... --body-file <file>`, never push main, never force push, never merge.",
     "PRONUNCIATION WORKFLOW (public synthetic STT comparison): `gh workflow run pronunciation-public-trend-asr.yml --ref main`; `gh run list --workflow pronunciation-public-trend-asr.yml -L 5`; `gh run watch <run-id>`. Download artifacts (7-day retention): `gh run download <run-id> -n public-trend-retrieval -D <out-dir>` (retrieval.json), `-n public-synthetic-trend-wav -D <out-dir>` (96 generated WAV + manifest), and `-n public-trend-stt-<small|turbo>-<normal|whisper_variant> -D <out-dir>` for the 4 STT matrix jobs. Read `metrics.old_rank_dtw|rise|hybrid.all.exact` / `CER` / `WER` from retrieval.json. It is a 16-term closed-set synthetic retrieval check, not YouTube audio and not unrestricted STT.",
-    "ANDROID BUILD TIMING: `gh run list --workflow android-appbot-build.yml -L 5`; `gh run view <run-id> --json jobs > run.json`; then run this snippet: `python3 - <<'PY'` ... read run.json, parse startedAt/completedAt with datetime.fromisoformat(s.replace('Z','+00:00')), skip jobs/steps whose completedAt starts with 0001, print each job duration and every step >= 60 s ... `PY`. Look for `Emulator MCP check (API 34)` and its `Run emulator and check MCP` step; compare a failed run (52302399037 -> 19m27s step) with a success run (52308470353 -> 23m52s step, job 25m41s).",
+    "ANDROID BUILD TIMING: `gh run list --workflow android-appbot-build.yml -L 5`; `gh run view <run-id> --json jobs > run.json`; then run: `python3 -c 'import json,datetime as d; t=lambda s:d.datetime.fromisoformat(s.replace(\"Z\",\"+00:00\")); sec=lambda x:int((t(x[\"completedAt\"])-t(x[\"startedAt\"])).total_seconds()); ok=lambda x:x.get(\"completedAt\",\"0001\")[:4]!=\"0001\"; [print(j[\"name\"],sec(j),[(s[\"name\"],sec(s)) for s in j[\"steps\"] if ok(s) and sec(s)>=60]) for j in json.load(open(\"run.json\"))[\"jobs\"] if ok(j)]'`. Look for the `Emulator MCP full suite (API 34)` job (older runs call it `Emulator MCP check (API 34)`) and its `Run emulator and check MCP` step; compare a failed run (52302399037 -> 19m27s step) with a success run (52308470353 -> 23m52s step, job 25m41s).",
     "SCRIPT SELFTEST GUARDS: a Python tool run by script_selftest / selftest_sidecar (windows-latest) must survive a no-argument call and a no-numpy `python3 -S` call: print a short usage line and `sys.exit(0)` when `len(sys.argv) < 2`; catch ImportError for numpy and exit 0 with guidance. Same for build.sh: no compiler -> guidance + exit 0. Verify locally: `python3 -S <tool>.py; echo $?` -> 0. If the workflow file list matches, the jobs also run on PR/push paths.",
-    "STUCK WINDOWS CHECKOUT: if actions/checkout sits >10 minutes, the run is delayed, not failing code — cancel and rerun: `gh run rerun <run-id>` then `gh run view <run-id> --attempt 2 --json jobs` (run 52308135184 attempt 2 succeeded in 53 s).",
+    "STUCK WINDOWS CHECKOUT: if actions/checkout sits >10 minutes, the run is delayed, not failing code — cancel and rerun: `gh run cancel <run-id>`, wait until the run shows cancelled, then `gh run rerun <run-id>` then `gh run view <run-id> --attempt 2 --json jobs` (run 52308135184 attempt 2 succeeded in 53 s).",
     "VERIFY SKILL CHANGES: `python3 .github/scripts/validate_skills.py`; `python3 .github/scripts/validate_skill_chain.py`; `bash scripts/public-safety-scan.sh skills`. Expect all skills valid and PUBLIC-SAFETY HITS 0.",
     "NAVIGATION: 실전 러너 활용법 rules -> appbot-github-ci-runner-playbook-20261228; dated evidence and run IDs -> appbot-github-ci-runner-playbook-20261228-ref."
   ],
   "requirements": [
     {
       "cmd": "wkappbot skill read appbot-github-ci-runner-playbook-20261228-howto",
-      "expect": "proxy-env push, workflow patch template, workflow_dispatch/download, timing snippet, selftest guard and rerun",
+      "expect": "push refusal handling, workflow patch template, workflow_dispatch/download, timing snippet, selftest guard and rerun",
       "prompt": null
     },
     {
@@ -40,9 +40,6 @@
     "unresolved",
     "gh auth setup-git",
     "api.github.com",
-    "HTTPS_PROXY",
-    "SSL_CERT_FILE",
-    "PICKLE_FORWARD_PROXY",
     "프록시 환경변수",
     "git push",
     "GitHub App",

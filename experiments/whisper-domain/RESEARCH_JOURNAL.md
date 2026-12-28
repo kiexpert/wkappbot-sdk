@@ -194,7 +194,7 @@
   - **문헌** — `experiments/dictation-literature/oscillator-bezier-medoid-preonset.md`에 위상 일치도(RPS_k = φ_k − k·φ_1 / PD) 4편(Degottex & Erro 2014; Wakabayashi et al. 2017; Koutsogiannaki et al. 2014; Mowlaee et al. 2014)과 인접 철학 5편(Hermes 1990; Villing et al. 2004; Rakthanmanon et al. 2012; De Wachter et al. 2007; Marković et al. 2018)을 Crossref 재확인 후 추가(BibTeX 32항목). 위상 특징은 f0·조화 모델이 전제라 속삭임·8밴드에서는 보조 후보(가설)로만 둔다.
 - 반례/한계: `wk-shorthand-cpp`·파이프 수치는 전부 **호스트 x86_64 실측**이며 Android NDK 실기기/ART 수치가 아니다(JNI는 호스트 스텁, C# 브리지는 미컴파일, 앱 UI·실마이크 연결 없음). 3,600초 스트림은 합성 루프 반복. `r1738` 실기 관측은 `input_level_dbfs`가 발화 종료 때만 갱신되어 실시간 노이즈 레벨은 관측 불가. `wkhush`의 2⁹=512 음절/초·0.2 MB 고정은 설계 목표(브랜드 상수)이고 실측·구현 검증 아님(단 `max_ttl=2.00`·`max_tracks=100`은 PR #1486 코드 기본값). 랙은 최종 디코드 지연 + CPU 경합이라는 1차 가설이며, 사용자 체감 전체의 원인 확정은 아니다.
 - 제품 상태: PR #1486·#1487은 **검수 대기 OPEN**(미머지) — 소스는 있으나 앱 제품 경로·APK·배포 변경 없음. 문서·스킬만 추가. `r1738`은 이전 빌드의 실기 관측(이 연구의 제품 변경 아님).
-- 다음 독립 검증: ① NDK 실 `jni.h`·ARM64 실기 컴파일과 Kotlin 어댑터의 앱 UI 연결(기본 경로 무변경), ② `lexical_asr` 최종 디코드 지연 분해(문장 잘림·CPU 경합 포함), ③ `media_list`를 코어 분기 `tools/list`에 노출하는 최소 수정, ④ 위상(RPS/PD)·온셋 속도·하한 캐스케이드 early abandoning을 페어드로 검증.
+- 다음 독립 검증: ① NDK 실 `jni.h`·ARM64 실기 컴파일과 Kotlin 어댑터의 앱 UI 연결(기본 경로 무변경), ② `lexical_asr` 최종 디코드 지연 분해(문장 잘림·CPU 경합 포함), ③ (해결됨) `media_list`의 코어 분기 `tools/list` 노출, ④ 위상(RPS/PD)·온셋 속도·하한 캐스케이드 early abandoning을 페어드로 검증.
 
 ## 후속 연구 기록 양식
 

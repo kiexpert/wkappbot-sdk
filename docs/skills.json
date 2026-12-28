@@ -2984,7 +2984,7 @@
   {
     "id": "appbot-evening-lessons-20261228",
     "title": "AppBot evening field lessons 2026-12-28: wk-shorthand-cpp C++20 core (972 parity checks), wk-shorthand-local.html offline analyzer, mini-app getUserMedia limit, recognition-metric separation",
-    "desc": "Evening field lessons from 2026-12-28 (18:30-23:27 KST) for AppBot dictation/shorthand. (1) wk-shorthand-cpp: a zero-dependency C++20 shorthand core (PR #1486) — ThetaPLLBezierLong + LatticeRunner + MultiTrackEngine + thin extern \"C\" C ABI; Python reference parity 36 runs x 27 fields = 972 checks, 0 mismatches; 706.32 s audio in 198.9 ms (RTF 0.000282; JS 1.93x, Python 7.56x); 3,600 s stream in 1.155 s (3,116x, 0 heap allocations during steps, peak RSS 3.89 MB); 100 tracks x 4 threads 3,000 s audio in 0.252 s (11,907x). (2) wk-shorthand-local.html: one 103.7 KiB offline HTML (CSP default-src 'none', 0 external requests); inside a Pickle mini-app WebView getUserMedia live mic is blocked, so only the synthetic demos and file-upload analysis modes work. (3) Recognition-metric transparency: syllable boundary / oversegmentation / echo suppression (wk-shorthand-cpp) and character/syllable ID recognition (Rank15) are separate metrics — synthetic eSpeak 11th k512 91.34%/99.80%, synthetic sung melody (완곡) 2.80%/8.41%, eSpeak->human 0.19%, human->human 12th 1.58%/2.77% (same-gender 14.86%, cross-gender 0.24%).",
+    "desc": "Evening field lessons from 2026-12-28 (18:30-23:27 KST) for AppBot dictation/shorthand. (1) wk-shorthand-cpp: a zero-dependency C++20 shorthand core (PR #1486) — ThetaPLLBezierLong + LatticeRunner + MultiTrackEngine + thin extern \"C\" C ABI; Python reference parity 36 runs x 27 fields = 972 checks, 0 mismatches; 706.32 s audio in 198.9 ms (RTF 0.000282; JS 1.93x, Python 7.56x); 3,600 s stream in 1.155 s (3,116x, 0 heap allocations during steps, peak RSS 3.89 MB); 100 tracks x 4 threads 3,000 s audio in 0.252 s (11,907x). (2) wk-shorthand-local.html: one 103.7 KiB offline HTML (CSP default-src 'none', 0 external requests); inside a mini-app WebView getUserMedia live mic is blocked, so only the synthetic demos and file-upload analysis modes work. (3) Recognition-metric transparency: syllable boundary / oversegmentation / echo suppression (wk-shorthand-cpp) and character/syllable ID recognition (Rank15) are separate metrics — synthetic eSpeak 11th k512 91.34%/99.80%, synthetic sung melody (완곡) 2.80%/8.41%, eSpeak->human 0.19%, human->human 12th 1.58%/2.77% (same-gender 14.86%, cross-gender 0.24%).",
     "tags": [
       "appbot",
       "wk-shorthand-cpp",
@@ -3556,8 +3556,8 @@
   },
   {
     "id": "appbot-github-ci-runner-playbook-20261228-howto",
-    "title": "AppBot GitHub CI runner howto: proxy-env git push, workflow patch in PR <details>, pronunciation workflow_dispatch and gh run download, job/step timing extraction, script selftest guards and attempt 2 rerun",
-    "desc": "T2 howto for appbot-github-ci-runner-playbook-20261228: copy-paste commands — push with HTTPS_PROXY and SSL_CERT_FILE forwarded (never echo values), diagnostic curl 401 vs 200, workflow patch template inside a PR body `<details>` block plus the 3-line issue report, `gh workflow run pronunciation-public-trend-asr.yml --ref main` and `gh run download <run-id> -n public-trend-retrieval`, a Python snippet that prints per-job and per-step durations from `gh run view <run-id> --json jobs`, the python3 -S no-arg exit-0 guard and the attempt 2 rerun for a stuck windows-latest checkout, and the skill validation commands.",
+    "title": "AppBot GitHub CI runner howto: git push refusal handling, workflow patch in PR <details>, pronunciation workflow_dispatch and gh run download, job/step timing extraction, script selftest guards and attempt 2 rerun",
+    "desc": "T2 howto for appbot-github-ci-runner-playbook-20261228: copy-paste commands — what to do when the push gate refuses, workflow patch template inside a PR body `<details>` block plus the 3-line issue report, `gh workflow run pronunciation-public-trend-asr.yml --ref main` and `gh run download <run-id> -n public-trend-retrieval`, a Python snippet that prints per-job and per-step durations from `gh run view <run-id> --json jobs`, the python3 -S no-arg exit-0 guard and the attempt 2 rerun for a stuck windows-latest checkout, and the skill validation commands.",
     "tags": [
       "appbot",
       "push-owner-gate",
@@ -3565,9 +3565,6 @@
       "unresolved",
       "gh auth setup-git",
       "api.github.com",
-      "HTTPS_PROXY",
-      "SSL_CERT_FILE",
-      "PICKLE_FORWARD_PROXY",
       "프록시 환경변수",
       "git push",
       "GitHub App",
@@ -3635,8 +3632,8 @@
   },
   {
     "id": "appbot-github-ci-runner-playbook-20261228",
-    "title": "AppBot GitHub CI runner playbook 2026-12-28: push-owner-gate 401 proxy env fix, GitHub App workflows 403 details patch, pronunciation synthetic STT runner, android-appbot-build emulator bottleneck, script selftest tips",
-    "desc": "Evening field playbook from 2026-12-28 for GitHub work in the wkappbot-sdk repository. (1) [push-owner-gate] 401 root cause: gh auth setup-git alone does not help; the gate's curl to api.github.com leaves without proxy env and gets 401 (unresolved) — normal git push passes when HTTPS_PROXY and SSL_CERT_FILE are forwarded (PICKLE_FORWARD_PROXY / CA env var; never record the values or the CA path). (2) GitHub App token has no workflows write: editing .github/workflows/*.yml directly gives 403 — attach a unified diff in the PR body <details> patch and report 3 lines on issue #1432. (3) pronunciation-public-trend-asr.yml is an ubuntu-24.04 + espeak-ng 1.51 + ffmpeg public technical-term synthetic STT comparison (workflow_dispatch), NOT a YouTube original audio collector; run 51969093362 old_rank_dtw 41/96 vs rise 88/96 (CER 9.29% / WER 7.84%). (4) android-appbot-build.yml real bottleneck: checkout to emulator image install about 1 min 24 s; the single bottleneck is Emulator MCP check (API 34) -> Run emulator and check MCP, 19 min 27 s (run 52302399037, failed) and 23 min 52 s (run 52308470353, success). (5) script_selftest / selftest_sidecar on windows-latest: no-arg python3 -S guard must exit 0; a stuck checkout is fixed by rerunning attempt 2 (53 s success).",
+    "title": "AppBot GitHub CI runner playbook 2026-12-28: push gate refusal handling, GitHub App workflows 403 details patch, pronunciation synthetic STT runner, android-appbot-build emulator bottleneck, script selftest tips",
+    "desc": "Evening field playbook from 2026-12-28 for GitHub work in the wkappbot-sdk repository. (1) [push-owner-gate] refusal: stop and report; with an old git credential run gh auth setup-git and a plain git push, and the hook still judges it; never send the files another way. (2) GitHub App token has no workflows write: editing .github/workflows/*.yml directly gives 403 — attach a unified diff in the PR body <details> patch and report 3 lines on issue #1432. (3) pronunciation-public-trend-asr.yml is an ubuntu-24.04 + espeak-ng 1.51 + ffmpeg public technical-term synthetic STT comparison (workflow_dispatch), NOT a YouTube original audio collector; run 51969093362 old_rank_dtw 41/96 vs rise 88/96 (CER 9.29% / WER 7.84%). (4) android-appbot-build.yml real bottleneck: checkout to emulator image install about 1 min 24 s; the single bottleneck is Emulator MCP check (API 34) (the job name in those runs; today it is `Emulator MCP full suite (API 34)` or `fast smoke`) -> Run emulator and check MCP, 19 min 27 s (run 52302399037, failed) and 23 min 52 s (run 52308470353, success). (5) script_selftest / selftest_sidecar on windows-latest: no-arg python3 -S guard must exit 0; a stuck checkout is fixed by rerunning attempt 2 (53 s success).",
     "tags": [
       "appbot",
       "push-owner-gate",
@@ -3644,9 +3641,6 @@
       "unresolved",
       "gh auth setup-git",
       "api.github.com",
-      "HTTPS_PROXY",
-      "SSL_CERT_FILE",
-      "PICKLE_FORWARD_PROXY",
       "프록시 환경변수",
       "git push",
       "GitHub App",
@@ -3715,7 +3709,7 @@
   {
     "id": "appbot-github-ci-runner-playbook-20261228-ref",
     "title": "AppBot GitHub CI runner ref: 2026-12-28 evidence — curl 401 vs 200, workflows 403 messages, run 51969093362 (41/96 vs 88/96, CER 9.29%, WER 7.84%), run 52302399037/52308470353 emulator timings, run 52308135184 attempt 2 (53 s)",
-    "desc": "T3 ref for appbot-github-ci-runner-playbook-20261228: dated 2026-12-28 evidence with run IDs and timestamps. push-owner-gate 401: direct api.github.com/user 401 vs proxy env 200; git push 403 workflow messages from PR #1486. pronunciation-public-trend-asr.yml: ubuntu-24.04, espeak-ng=1.51+dfsg-12build1, ffmpeg=7:6.1.1-3ubuntu5, 96 WAV (16 terms x 2 modes x 3 rates), jobs generate/retrieval/offline-stt; run 51969093362 (2026-12-26 15:35:41Z-15:57:53Z) retrieval.json: old_rank_dtw 41/96 (CER 0.5667, WER 0.5784), rise 88/96 (CER 0.0929, WER 0.0784), hybrid 59/96. android-appbot-build.yml: run 52302399037 job 20m58s with Run emulator and check MCP 19m27s (failure, checkout to image 1m24s); run 52308470353 job 25m41s with step 23m52s (success); other jobs listed. script-selftest.yml / script-selftest-artifact.yml on windows-latest; run 52308135184 attempt 1 checkout stuck 11m19s cancelled, attempt 2 job 53s success; python3 -S no-arg exit 0 guards.",
+    "desc": "T3 ref for appbot-github-ci-runner-playbook-20261228: dated 2026-12-28 evidence with run IDs and timestamps. git push 403 workflow messages from PR #1486. pronunciation-public-trend-asr.yml: ubuntu-24.04, espeak-ng=1.51+dfsg-12build1, ffmpeg=7:6.1.1-3ubuntu5, 96 WAV (16 terms x 2 modes x 3 rates), jobs generate/retrieval/offline-stt; run 51969093362 (2026-12-26 15:35:41Z-15:57:53Z) retrieval.json: old_rank_dtw 41/96 (CER 0.5667, WER 0.5784), rise 88/96 (CER 0.0929, WER 0.0784), hybrid 59/96. android-appbot-build.yml: run 52302399037 job 20m58s with Run emulator and check MCP 19m27s (failure, checkout to image 1m24s); run 52308470353 job 25m41s with step 23m52s (success); other jobs listed. script-selftest.yml / script-selftest-artifact.yml on windows-latest; run 52308135184 attempt 1 checkout stuck 11m19s cancelled, attempt 2 job 53s success; python3 -S no-arg exit 0 guards.",
     "tags": [
       "appbot",
       "push-owner-gate",
@@ -3723,9 +3717,6 @@
       "unresolved",
       "gh auth setup-git",
       "api.github.com",
-      "HTTPS_PROXY",
-      "SSL_CERT_FILE",
-      "PICKLE_FORWARD_PROXY",
       "프록시 환경변수",
       "git push",
       "GitHub App",
@@ -18783,7 +18774,7 @@
   {
     "id": "wkhush-cpp-pipe-and-r1738-notes",
     "title": "wkhush notes 2026-12-28/29: wk-shorthand-cpp C++20 core (972 parity checks, 3,116x/11,907x), opt-in NDJSON live-render pipe (PR #1487), r1738 live measurements (LiveWindowAsr cadence, lexical_asr lag, agy auto_approve, media_list), wkhush naming and 2^9=512 syllables/sec",
-    "desc": "wkhush notes (2026-12-28 night to 2026-12-29 KST) for AppBot shorthand/dictation. (1) wk-shorthand-cpp C++20 core (PR #1486, zero external deps): Python reference parity 36 runs x 27 fields = 972 checks, 0 mismatches; 706.32 s audio in 198.9 ms (RTF 0.000282; JS 1.93x, Python 7.56x); 3,600 s stream in 1.155 s (3,116x, 3.21 us/hop, heap allocations during steps 0, peak RSS 3.89 MB); 100 tracks (50 ko+en pairs) x 4 threads = 3,000 s audio in 0.252 s (11,907x aggregate, heap 0); thin extern \"C\" C ABI; host x86_64 only, Android NDK/device not measured. (2) Opt-in NDJSON live-render pipe (PR #1487, default OFF): one row = 8 scalar keys (seq, ts_ms, source, kind, track_id, echo_suppressed, tempo_delta, status), max 158 B, no raw audio/PII; wk_pipe_contract_test 105/105, wk_jni_contract_test 42/42 (host jni.h stub), Kotlin ShorthandPipeAdapterTest 11/11 (8 real contract sources compiled), fixtures 82 rows errors 0. (3) r1738 live measurement (appbot-android 7.14.679.1738, tools/list 152): drops 0, capture_queue 0-20 ms (peak 260), vad RTF 0.022, feed 33 us; LiveWindowAsr ~0.28 s word update / 0.44 s row change (LiveWordPreviewCadence calls 0); the real lag is lexical_asr final decode RTF 1.362 (last 1.75, max 5.014 s) + CPU contention; 18.1 s of keyboard typing caused 0 new-stream over-triggers; agy auto_approve soft-deny resolved PASS (but bash is missing from phone $PATH); media_list is missing from tools/list because MediaTools.TOOLS is only in the no-core fallback branch (McpServer.kt:928; dispatch still at McpServer.kt:1215). (4) Product name wkhush (WK + Hush), target 2^9 = 512 syllables/sec, TTL 2.0 s, 100-track cap, 0.2 MB fixed, UX principle '키보드로 쳐도 되고, 속삭여도 되는' (placeholder '입력하세요 (속삭임도 돼요 🤫)'). (5) Recognition-metric honesty split: synthetic eSpeak 11th k512 91.34%/99.80% vs sung/완곡 2.80%/8.41% vs eSpeak->human 0.19% vs human->human 12th 1.58%/2.77% (same-gender 14.86%, cross-gender 0.24%). (6) Literature (Crossref-rechecked 2026-12-29): phase consistency RPS_k = φ_k − k·φ_1 / PD, 4 papers (Degottex & Erro 2014; Wakabayashi et al. 2017; Koutsogiannaki et al. 2014; Mowlaee et al. 2014) and 5 adjacent-philosophy papers (Hermes 1990; Villing et al. 2004; Rakthanmanon et al. 2012; De Wachter et al. 2007; Marković et al. 2018). Korean keywords: 위상 일치도, 상대 위상, 위상 왜곡, 인접 철학, 비신경망 결정론, 슬라이딩 스트림 DTW, 템플릿 인식, 속삭임 인식, 실측 교훈, 재발방지.",
+    "desc": "wkhush notes (2026-12-28 night to 2026-12-29 KST) for AppBot shorthand/dictation. (1) wk-shorthand-cpp C++20 core (PR #1486, zero external deps): Python reference parity 36 runs x 27 fields = 972 checks, 0 mismatches; 706.32 s audio in 198.9 ms (RTF 0.000282; JS 1.93x, Python 7.56x); 3,600 s stream in 1.155 s (3,116x, 3.21 us/hop, heap allocations during steps 0, peak RSS 3.89 MB); 100 tracks (50 ko+en pairs) x 4 threads = 3,000 s audio in 0.252 s (11,907x aggregate, heap 0); thin extern \"C\" C ABI; host x86_64 only, Android NDK/device not measured. (2) Opt-in NDJSON live-render pipe (PR #1487, default OFF): one row = 8 scalar keys (seq, ts_ms, source, kind, track_id, echo_suppressed, tempo_delta, status), max 158 B, no raw audio/PII; wk_pipe_contract_test 105/105, wk_jni_contract_test 42/42 (host jni.h stub), Kotlin ShorthandPipeAdapterTest 11/11 (8 real contract sources compiled), fixtures 82 rows errors 0. (3) r1738 live measurement (appbot-android 7.14.679.1738, tools/list 152): drops 0, capture_queue 0-20 ms (peak 260), vad RTF 0.022, feed 33 us; LiveWindowAsr ~0.28 s word update / 0.44 s row change (LiveWordPreviewCadence calls 0); the real lag is lexical_asr final decode RTF 1.362 (last 1.75, max 5.014 s) + CPU contention; 18.1 s of keyboard typing caused 0 new-stream over-triggers; agy auto_approve soft-deny resolved PASS (but bash is missing from phone $PATH); media_list was missing from tools/list on r1738, later fixed on main: the core-present branch of tools/list appends MediaTools.TOOLS too (app 7.14.683.1762 and newer). (4) Product name wkhush (WK + Hush), target 2^9 = 512 syllables/sec, TTL 2.0 s, 100-track cap, 0.2 MB fixed, UX principle '키보드로 쳐도 되고, 속삭여도 되는' (placeholder '입력하세요 (속삭임도 돼요 🤫)'). (5) Recognition-metric honesty split: synthetic eSpeak 11th k512 91.34%/99.80% vs sung/완곡 2.80%/8.41% vs eSpeak->human 0.19% vs human->human 12th 1.58%/2.77% (same-gender 14.86%, cross-gender 0.24%). (6) Literature (Crossref-rechecked 2026-12-29): phase consistency RPS_k = φ_k − k·φ_1 / PD, 4 papers (Degottex & Erro 2014; Wakabayashi et al. 2017; Koutsogiannaki et al. 2014; Mowlaee et al. 2014) and 5 adjacent-philosophy papers (Hermes 1990; Villing et al. 2004; Rakthanmanon et al. 2012; De Wachter et al. 2007; Marković et al. 2018). Korean keywords: 위상 일치도, 상대 위상, 위상 왜곡, 인접 철학, 비신경망 결정론, 슬라이딩 스트림 DTW, 템플릿 인식, 속삭임 인식, 실측 교훈, 재발방지.",
     "tags": [
       "wkhush",
       "WK + Hush",
