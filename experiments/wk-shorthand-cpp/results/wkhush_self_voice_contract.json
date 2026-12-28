@@ -78,6 +78,26 @@
       "wk_reset_carry_test": "PASS",
       "check_pipe_fixtures.py": "3 files / 82 rows / 0 errors PASS",
       "core_default_path": "unchanged (self-echo opt-in default OFF; base 8-key rows byte-identical)"
+    },
+    "ci": {
+      "windows_script_selftest": {
+        "run": "Script Self-Test (windows-latest, mingw g++), run 52403182675",
+        "conclusion": "success",
+        "build": "build.sh built wkhush.exe + wk_wkhush_contract_test + wk_self_voice_contract_test",
+        "wk_wkhush_contract_test": "221/0 PASS",
+        "wk_self_voice_contract_test": "37/0 PASS",
+        "test_wkhush_cli.py": "157/0 PASS (6 posix-only SIGINT checks skipped)"
+      },
+      "security_scan": {
+        "run": "Security Scan workflow_dispatch on feat/wkhush-self-echo-20261229, run 52403470917",
+        "conclusion": "success",
+        "jobs": {
+          "TruffleHog secret scan": "success",
+          "Gitleaks secret scan": "success",
+          "Tracked name check": "success"
+        },
+        "local_private_name_check": "RESULT files=4584 hits=0"
+      }
     }
   },
   "cli_checks_added": [

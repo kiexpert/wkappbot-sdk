@@ -357,7 +357,8 @@ python3 tests/test_wkhush_cli.py       # CLI 계약 테스트 (무인자 안전:
 | 기존 회귀 | `wk_pipe_contract_test` PASS · `wk_jni_contract_test` PASS · `wk_reset_carry_test` PASS · `check_pipe_fixtures.py` 82행 errors 0 · 패리티 972/972 불일치 0 (코어 기본 경로 무변경) |
 | CLI 처리 시간 (`--fast`, 프로세스 기동 포함) | `train_clean` 8.66 s 오디오 → 최소 **35.6 ms** (RTF 0.0041, 약 243× 실시간); 지문 ON도 35.6 ms로 동일 |
 | 무페이싱 루프 10초 (`--synth loop --fast`, SIGINT 종료) | 33,307.30 s 오디오 → **3,331× 실시간**, 134,096행, 크래시 0, `ended=1` |
-| Windows x64 CI (`script_selftest`, mingw g++ 15.2.0) | #1505 시점: `build.sh`로 전 타깃 + `wkhush.exe` 빌드 OK, 221/0·102/0 PASS (SIGINT 6개만 skip). 이 스택 PR의 Windows CI는 별도 확인 필요 |
+| Windows x64 CI (`script_selftest`, windows-latest, mingw g++) | **이 스택 PR에서 재확인 PASS**: `build.sh`가 `wkhush.exe`·`wk_wkhush_contract_test`·`wk_self_voice_contract_test` 빌드 OK, 221/0 · **37/0** PASS, `tests/test_wkhush_cli.py` **157/0** PASS(posix 전용 SIGINT 검사 6개만 skip) |
+| Security Scan (`workflow_dispatch`, 이 브랜치) | **success** — TruffleHog · Gitleaks · Tracked name check 모두 success (로컬 `private-name-check.py`: files=4584 hits=0) |
 
 결과 JSON: `results/wkhush_self_voice_contract.json` (이 스택 PR), `results/wkhush_cli_contract.json` (#1505 기록).
 5개 플랫폼 빌드/문서 매트릭스는 [`PLATFORMS.md`](PLATFORMS.md) 참조
