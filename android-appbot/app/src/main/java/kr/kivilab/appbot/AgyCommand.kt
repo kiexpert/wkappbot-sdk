@@ -54,6 +54,9 @@ internal object AgyCommand {
     /** Prints the sign-in URL, then waits for the authorization code on stdin. */
     fun signInArgs(binary: String): List<String> = listOf(LINKER, binary, "login", "--no-browser")
 
+    /** One line under every brief, so agy does not hunt for what its PATH does not have. */
+    const val SHELL_NOTE = "(This phone's shell has no python3 or node: do not look for them.)"
+
     fun oneShotArgs(binary: String, model: String, prompt: String, addDirs: List<String> = emptyList()): List<String> =
         listOf(LINKER, binary, "-p", prompt, "--model", mapModel(model), "--output-format", "text", "--mode", "plan") +
             addDirs.flatMap { listOf("--add-dir", it) }

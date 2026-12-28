@@ -115,7 +115,7 @@ internal class AgyDispatch(
                 else -> { proof.save(key); null }
             }
         }
-        val (one, noHook) = ask(brief, SECTOR_MS)
+        val (one, noHook) = ask(brief + "\n" + AgyCommand.SHELL_NOTE, SECTOR_MS)
         if (noHook != null) return stopped(noHook)
         val v = if (one.timedOut) AgyCommand.Verdict.FAILED else AgyCommand.verdict(AgyCommand.Kind.ONE_SHOT, one.exit, one.output)
         val text = if (one.timedOut) "timed out after 20 minutes" else one.output
