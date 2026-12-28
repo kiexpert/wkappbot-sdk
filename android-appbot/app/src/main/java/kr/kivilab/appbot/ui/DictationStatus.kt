@@ -45,6 +45,16 @@ internal object DictationStatus {
             .put("vad", counter(timing.vad)).put("archive", counter(timing.archive)).put("live_preview", counter(timing.livePreview))
     }
 
+    private fun streamJson(s: StreamRecognitionDiagnostics.Snapshot) = JSONObject()
+        .put("begin_attempts", s.beginAttempts).put("begin_unavailable", s.beginUnavailable)
+        .put("feed_calls", s.feedCalls).put("feed_samples", s.feedSamples)
+        .put("feed_token_bearing_calls", s.feedTokenBearingCalls)
+        .put("feed_wall_us", s.feedWallUs).put("max_feed_wall_us", s.maxFeedWallUs)
+        .put("finish_calls", s.finishCalls).put("finish_token_bearing_calls", s.finishTokenBearingCalls)
+        .put("finish_wall_us", s.finishWallUs).put("max_finish_wall_us", s.maxFinishWallUs)
+        .put("fallback_eligible_checks", s.fallbackEligibleChecks)
+        .put("fallback_ineligible_checks", s.fallbackIneligibleChecks)
+
     internal fun result(route: Route, available: Boolean, phase: DictationForegroundGate.Phase,
                         model: () -> String, review: () -> WhisperReviewStore.Mode,
                         archive: () -> PrivateDictationArchive.StatusCounts?,
@@ -79,6 +89,7 @@ internal object DictationStatus {
                 .put("current_pressure", q.currentPressure.name.lowercase(Locale.ROOT))
                 .put("historical_loss", q.historicalLoss)
                 .put("worker_timing", q.workerTiming?.let(::timingJson) ?: JSONObject.NULL)
+                .put("stream_recognition", q.streamRecognition?.let(::streamJson) ?: JSONObject.NULL)
                 .apply { q.finalBacklog?.let { put("finals_archived_from_live", it.archivedFromLive)
                     .put("finals_waited_at_bound", it.waitedAtBound) } }
             } ?: JSONObject.NULL)
