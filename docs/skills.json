@@ -11181,7 +11181,8 @@
       "PR #1440",
       "PR #1442",
       "합성 TTS",
-      "받아쓰기"
+      "받아쓰기",
+      "rank15_round2.py"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run dictation-rank15-whisper-experiment-howto",
@@ -11192,8 +11193,8 @@
   },
   {
     "id": "dictation-rank15-whisper-experiment-ref",
-    "title": "Rank15 whisper-experiment ref: 2026-12-28 KST round-1 WK15OBS2 and round-2 results, hashes, PR #1440 merged, PR #1442 open, r1658 lacks #1440, parity block",
-    "desc": "T3 ref for dictation-rank15-whisper-experiment: dated 2026-12-28 KST measurements — WK15OBS2 coverage, parity and replay numbers, the H1/H2/H2r/H3/H4 holdouts, round-2 mode-split/hamm32/template results, ceilings and limits, PR #1440 merged as bcd947a, PR #1442 open (DIRTY), r1658 commit 5281e137 one commit behind #1440, and the native eSpeak-NG 1.51 parity block.",
+    "title": "Rank15 whisper-experiment ref: 2026-12-28 KST round-1 WK15OBS2 and round-2 results, hashes, PR #1440 and #1442 merged, r1658 lacks #1440, parity block",
+    "desc": "T3 ref for dictation-rank15-whisper-experiment: dated 2026-12-28 KST measurements — WK15OBS2 coverage, parity and replay numbers, the H1/H2/H2r/H3/H4 holdouts, round-2 mode-split/hamm32/template results, ceilings and limits, PR #1440 merged as bcd947a, PR #1442 merged as 25a44b2, r1658 commit 5281e137 one commit behind #1440, and the native eSpeak-NG 1.51 parity block.",
     "tags": [
       "rank15",
       "ref",
@@ -11230,12 +11231,12 @@
     "status": "public",
     "sourcePath": "skills/wkappbot-sdk/dictation-rank15-whisper-experiment-ref.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/dictation-rank15-whisper-experiment-ref.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Rank15%20whisper-experiment%20ref%3A%202026-12-28%20KST%20round-1%20WK15OBS2%20and%20round-2%20results%2C%20hashes%2C%20PR%20%231440%20merged%2C%20PR%20%231442%20open%2C%20r1658%20lacks%20%231440%2C%20parity%20block&label=daily"
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Rank15%20whisper-experiment%20ref%3A%202026-12-28%20KST%20round-1%20WK15OBS2%20and%20round-2%20results%2C%20hashes%2C%20PR%20%231440%20and%20%231442%20merged%2C%20r1658%20lacks%20%231440%2C%20parity%20block&label=daily"
   },
   {
     "id": "dictation-rank15-whisper-experiment",
     "title": "Rank15 whisper-token (속삭토큰) experiments: WK15OBS2 synthetic expansion, mode-split gallery, hamm32 top-96 shortlist, G{1,2} multi-rate template, eSpeak 1.52-dev whisper parity gap",
-    "desc": "Synthetic-only Rank15 (속삭토큰) candidate-dictionary experiments from 2026-12-28: WK15OBS2 fills the 2,637 missing elementary grade-1 basic-table syllables (3,192 = 19 initials x 21 vowels x {no coda + 7 representative codas}) to 100% coverage with eSpeak-NG WASM (normal ko / whisper_variant ko+whisper, rates 1/1.5/2/3/4); round-2 levers: mode-split gallery, hamm32 top-96 shortlist (recall 93.991%, top-1 47.596%, top-5 79.860%), G{1,2} multi-rate gallery (1.5x/3x/4x top-1 63.821%/71.437%/58.187%); eSpeak 1.52-dev WASM whisper rows do not match the 1.51 native banks (whisper parity 0/94, 0/7,911); PR #1440 merged (bcd947a), PR #1442 open, release r1658 does not include them. Not a human whisper recognition rate. Korean keywords: 속삭토큰, 초등 1학년 발음표, 모드 분리, 다속도 갤러리, 합성 TTS, 사람 속삭임.",
+    "desc": "Synthetic-only Rank15 (속삭토큰) candidate-dictionary experiments from 2026-12-28: WK15OBS2 fills the 2,637 missing elementary grade-1 basic-table syllables (3,192 = 19 initials x 21 vowels x {no coda + 7 representative codas}) to 100% coverage with eSpeak-NG WASM (normal ko / whisper_variant ko+whisper, rates 1/1.5/2/3/4); round-2 levers: mode-split gallery, hamm32 top-96 shortlist (recall 93.991%, top-1 47.596%, top-5 79.860%), G{1,2} multi-rate gallery (1.5x/3x/4x top-1 63.821%/71.437%/58.187%); eSpeak 1.52-dev WASM whisper rows do not match the 1.51 native banks (whisper parity 0/94, 0/7,911); PR #1440 merged (bcd947a), PR #1442 merged (25a44b2), release r1658 does not include them. Not a human whisper recognition rate. Korean keywords: 속삭토큰, 초등 1학년 발음표, 모드 분리, 다속도 갤러리, 합성 TTS, 사람 속삭임.",
     "tags": [
       "rank15",
       "Rank15",
