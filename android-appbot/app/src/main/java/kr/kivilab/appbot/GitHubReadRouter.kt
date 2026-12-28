@@ -18,7 +18,8 @@ internal object GitHubReadRouter {
     private val searchRefusals = setOf(401, 403, 404, 422)
 
     fun owns(a: List<String>) = GitHubPrPatches.owns(a) || GitHubIssueDetails.owns(a) || GitHubCoreReads.owns(a) ||
-        GitHubPrSearch.owns(a) || GitHubQueryReads.owns(a) || GitHubReadTools.owns(a) || GitHubExtraReads.owns(a)
+        GitHubPrSearch.owns(a) || GitHubQueryReads.owns(a) || GitHubReadTools.owns(a) || GitHubExtraReads.owns(a) ||
+        GitHubPublicReads.owns(a)
 
     fun isLog(a: List<String>) = GitHubCoreReads.owns(a) && GitHubCoreReads.parse(a)?.isLog == true
 
@@ -51,6 +52,10 @@ internal object GitHubReadRouter {
                         release, paired, { GitHubCoreReads.err("github_no_matching_current_enrollment") })
                 } else resolve(GitHubQueryReads.call(q, anonymous), q.ownerRepo,
                     if (q.isSearch) searchRefusals else setOf(401, 403, 404)) { GitHubQueryReads.call(q, signed(it)) }
+            } ?: invalid
+            GitHubPublicReads.owns(a) -> GitHubPublicReads.parse(a)?.let { q ->
+                resolve(GitHubPublicReads.call(q, anonymous), q.repo,
+                    if (q.verb == "search-repositories") searchRefusals else setOf(401, 403, 404)) { GitHubPublicReads.call(q, signed(it)) }
             } ?: invalid
             GitHubReadTools.owns(a) -> resolve(GitHubReadTools.call(a, anonymous), a.getOrNull(3)) { GitHubReadTools.call(a, signed(it)) }
             else -> resolve(GitHubExtraReads.call(a, anonymous), a.getOrNull(3)) { GitHubExtraReads.call(a, signed(it)) }
