@@ -33,6 +33,8 @@
 
 **신규 (r10, `experiments/rank15-round10/`)**
 
+> The SHA256 values below are of the files as first run; a later run-guard edit changed some scripts, so their hashes differ now.
+
 | 파일 | 내용 | SHA256 |
 |---|---|---|
 | `vad_gate.py` | 경량 VAD: `frame_features`(512/160·8밴드·flatness·lo/mid·zcr·hf 14차원), `vad_prob`, `smooth_mask`, `gate_frames`, `gated_sketch`, `active_onset_frames`, `audio_gate` | `b0f0cb76937d391b66f443e110e79469c058ce7f993428c3121c8ad4dbbe96cb` |

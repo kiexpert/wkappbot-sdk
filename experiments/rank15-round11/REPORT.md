@@ -18,6 +18,8 @@
 
 ---
 
+> The SHA256 values below are of the files as first run; a later run-guard edit changed some scripts, so their hashes differ now.
+
 ## 0. 최종 확정 코드 기준본 (재사용 · 직접 인용 · SHA256)
 
 `wkappbot-sdk` HEAD `020e9d59948b1d1ee115311e992109c7ea410268` (worktree clean). 10차와 동일한 기준본을 재사용했고 파일 내용은 변하지 않았다.
