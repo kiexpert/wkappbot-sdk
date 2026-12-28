@@ -36,6 +36,8 @@
   "browser_act",
   "browser_click",
   "browser_eval",
+  "browser_fill_form",
+  "browser_find",
   "browser_need_human",
   "browser_open",
   "browser_screenshot",

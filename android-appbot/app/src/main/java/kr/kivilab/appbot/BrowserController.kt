@@ -39,6 +39,9 @@ object BrowserController {
     private var web: WebView? = null
     private var hasRequestedNavigation = false // main thread only
     private val loads = mutableMapOf<WebView, PageLoad>() // the open each page is still working on. Main thread only.
+    private class NavTrack { var seq = 0; var active = false; var error: String? = null }
+    private val navTracks = mutableMapOf<WebView, NavTrack>() // main-frame navigations. Main thread only.
+    private fun nav(v: WebView): NavTrack = navTracks.getOrPut(v) { NavTrack() }
     private val ownership = BrowserOwnership()
     private data class Opened(val id: Int, val created: Boolean, val view: WebView, val load: PageLoad)
     internal data class ExtraTab(val id: Int, val label: String)
@@ -106,6 +109,7 @@ object BrowserController {
             return true
         }
         loads.remove(v)?.drop(PAGE_DIED)
+        navTracks.remove(v)
         if (web !== v) return true // already thrown away
         gone.add(1)
         web = null
@@ -122,13 +126,20 @@ object BrowserController {
 
     private fun client() = object : WebViewClient() { // Also keeps web navigation inside a detached tab.
         override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail) = pageGone(v)
-        override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) { loads[v]?.started = true }
+        override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) {
+            loads[v]?.started = true
+            nav(v).let { it.seq += 1; it.active = true; it.error = null }
+        }
         override fun onPageFinished(v: WebView, url: String) {
+            nav(v).active = false
             CookieManager.getInstance().flush()
             loads[v]?.let { if (it.started || it.jump) it.done.countDown() }
         }
         override fun onReceivedError(v: WebView, req: android.webkit.WebResourceRequest, e: android.webkit.WebResourceError) {
-            if (req.isForMainFrame) loads[v]?.let { it.error = "${e.errorCode} ${e.description}"; it.done.countDown() }
+            if (req.isForMainFrame) {
+                nav(v).let { it.active = false; it.error = "${e.errorCode} ${e.description}" }
+                loads[v]?.let { it.error = "${e.errorCode} ${e.description}"; it.done.countDown() }
+            }
         }
         override fun onReceivedHttpError(v: WebView, req: android.webkit.WebResourceRequest, r: android.webkit.WebResourceResponse) {
             if (req.isForMainFrame) loads[v]?.httpStatus = r.statusCode
@@ -138,6 +149,7 @@ object BrowserController {
     /** Main thread only. An open still waiting on this page is told that it will not get its answer. */
     private fun begin(v: WebView, url: String): PageLoad {
         loads.remove(v)?.drop("another call opened a different page in this tab")
+        nav(v).active = false // onPageStarted of this load turns it on again
         val load = PageLoad(PageLoad.isJump(v.url, url))
         loads[v] = load
         v.loadUrl(url)
@@ -229,6 +241,43 @@ object BrowserController {
         }
         return res.get() ?: throw IllegalStateException("브라우저 조작이 중단됐어요.")
     }
+
+    private data class PageState(val seq: Int, val active: Boolean, val url: String, val title: String, val error: String?)
+
+    private fun pageState(v: WebView): PageState =
+        PageState(nav(v).seq, nav(v).active, v.url.orEmpty(), v.title.orEmpty(), nav(v).error)
+
+    /** How many main-frame navigations the slot's page has started so far. */
+    internal fun navSeq(ctx: Context, slot: Int = 1): Int = onMain { pageState(target(ctx, slot, false).first).seq }
+
+    /**
+     * Wait for a navigation an action may have started: up to [graceMs] for a main-frame navigation to begin on
+     * [slot], then (when one began after [seqBefore]) until onPageFinished or an error, at most [timeoutMs].
+     * The answer names the page as it is now and whether a navigation happened; a page does not report its own
+     * navigation before the click that starts it has returned, which is the grace wait's job.
+     */
+    internal fun afterAction(ctx: Context, slot: Int = 1, seqBefore: Int, graceMs: Long = 300, timeoutMs: Long = 12_000): JSONObject {
+        val start = System.nanoTime()
+        val graceEnd = start + TimeUnit.MILLISECONDS.toNanos(graceMs)
+        val hardEnd = start + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        var state = onMain { pageState(target(ctx, slot, false).first) }
+        while (state.seq == seqBefore && !state.active && System.nanoTime() < graceEnd) {
+            Thread.sleep(25)
+            state = onMain { pageState(target(ctx, slot, false).first) }
+        }
+        val navigated = state.seq != seqBefore || state.active
+        while (state.active && System.nanoTime() < hardEnd) {
+            Thread.sleep(25)
+            state = onMain { pageState(target(ctx, slot, false).first) }
+        }
+        return JSONObject().put("navigated", navigated).put("finished", !state.active)
+            .put("url", state.url).put("title", state.title)
+            .also { if (state.error != null && navigated) it.put("error", state.error) }
+    }
+
+    /** Wait for a main-frame navigation already in flight (not for one to begin). */
+    internal fun waitIdle(ctx: Context, slot: Int = 1, timeoutMs: Long = 12_000): JSONObject =
+        afterAction(ctx, slot, navSeq(ctx, slot), graceMs = 0, timeoutMs = timeoutMs)
 
     /** Slots with a live page, for `cdp ports`: (slot, current url or null). */
     internal fun slotPages(ctx: Context): List<Pair<Int, String?>> = onMain {
@@ -326,6 +375,7 @@ object BrowserController {
         if (page != null) {
             pending.release(page.view)
             loads.remove(page.view)?.drop("the tab was closed")
+            navTracks.remove(page.view)
             thrown.remove(page.view)
             (page.view.parent as? android.view.ViewGroup)?.removeView(page.view)
             page.view.setOnTouchListener(null)
