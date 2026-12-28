@@ -1,4 +1,4 @@
-# 가변주기 사인파·다차원 베지어·대표점·pre-onset: 4축 딥다이브 논문 18편 (2026-12-28)
+# 가변주기 사인파·다차원 베지어·대표점·pre-onset: 4축 딥다이브 논문 18편 + 위상(RPS/PD) 4편 + 인접 철학 5편 (2026-12-28~29)
 
 작성: 2026-12-28 KST. 이 문서는 속삭속기(Rank15) 다음 실험 백로그의 네 축 — ① 가변주기 사인파 음절리듬(θ-PLL + 3차 베지어 주기 곡선), ② 다차원 베지어 궤적 지문 + 호장 불변 + 연속성 필터, ③ 100만+ 풀의 구간별 최대 커버리지·최소 오차 대표점(Weighted Medoid), ④ 한국어 3중 파열음 `pre-onset`/VOT/f0/속삭임 단서 — 에 대한 **검증된 문헌 참조 모음**이다. 수치는 각 논문의 실험이며 WKAppBot 성능이 아니다.
 
@@ -6,6 +6,8 @@
 > 모든 논문은 웹 검색과 원문 페이지로 찾고, **Crossref API(`api.crossref.org/works/{DOI}`)** 로 제목·저자·연도·권/호/페이지를 대조했다. NeurIPS 수록 논문은 공식 proceedings 페이지로 확인했다. 수록 18편(축1 4 + 축2 5 + 축3 4 + 축4 5) 전부 DOI 또는 공식 페이지에서 메타데이터를 확인했고, 기억으로 연도·DOI를 채운 항목은 **0건**이다(확인일 2026-12-28). 표 외 보조 문헌 4건은 본문과 참조 목록에서 별도 표기했다.
 >
 > Kaufman & Rousseeuw는 표 1행(3-2)이 1987·1990 두 문헌이므로 **BibTeX 항목은 19개(본문 18편) + 보조 4개 = 23개**다. 인용 키는 각 BibTeX 항목의 첫 필드(`ghitza2011linking` 등)를 쓰라.
+
+> **2026-12-29 보강(모두 Crossref 재확인)**: ① **축 5 — 위상 일치도 검증 문헌 4편**(`RPS_k = φ_k − k·φ_1`, `PD = Δ_k RPS_k`) ② **인접 철학 문헌 5편**(비신경망·결정론 음성 프런트엔드, 슬라이딩 스트림 DTW, 템플릿(예시) 인식). 각 논문에 우리 `wkhush`(2026-12-28 밤 확정된 속삭속기 브랜드명: WK + Hush)와 **닮은 점 / 다른 점**을 1줄씩 붙였다. 보강 후 본문 **27편**(18 + 4 + 5), BibTeX **32항목**(본문 28항목 — Kaufman 2항목 포함 — + 보조 4항목). 새 인용 키는 각 BibTeX 첫 필드를 쓰라.
 
 ---
 
@@ -92,6 +94,42 @@
 
 ---
 
+## 축 5 — 위상 일치도 검증: RPS(Relative Phase Shift) · PD(Phase Distortion) (2026-12-29 보강, 4편)
+
+`wkhush`가 스펙트럼 **크기**만 쓰는 8밴드 랭크 프로파일에서 한 걸음 더 나갈지 판단하기 위한 위상 문헌이다. 두 양의 정의는 적응 조화 모델(adaptive harmonic model)에서 고조파 k의 순간 위상 `φ_k`로
+**`RPS_k = φ_k − k·φ_1`** (기준 고조파 1의 위상만큼 선형 위상을 제거), **`PD_k = Δ_k RPS_k = RPS_{k+1} − RPS_k = θ_{k+1} − θ_k − θ_1`** 이다. RPS·PD는 고조파 위상의 **일관성(매끄러움)**을 재는 닫힌 식 스칼라이고, 신경망·학습이 필요 없다.
+
+| # | 논문 (저자, 연도) | 학회/저널 | 검증 ID / URL | 핵심 원리 (확인된 내용) | 우리 wkhush 적용 포인트 | 한계·주의 |
+|---|---|---|---|---|---|---|
+| 5-1 | *A uniform phase representation for the harmonic model in speech synthesis applications* — Gilles Degottex, Daniel Erro (2014) | EURASIP Journal on Audio, Speech, and Music Processing, 2014(1):38 | DOI `10.1186/s13636-014-0038-1` · https://doi.org/10.1186/s13636-014-0038-1 | 적응 조화 모델의 순간 위상에서 최소위상 성분을 빼고 **국소 PD(Phase Distortion)**를 계산한 뒤, 프레임 이웃에서 **PD의 단기 평균과 표준편차**를 특징으로 쓴다. 유성/무성 이진 판정 없이(uniform) 최대위상 성분(평균)과 잡음도(표준편차)를 연속값으로 표현 → HMPD 보코더가 리스닝 테스트에서 STRAIGHT 급(남성 음성은 더 선호). 고 f0에서 조화 모델 자체의 한계도 명시. | 닮은 점: 위상 정보를 **결정론적 닫힌 식**으로 계산해 스칼라 몇 개(PD 평균·표준편차)로 요약하는 태도. 다른 점: f0·조화 모델이 전제인 합성/보코더용 표현이라, f0가 사라지는 속삭임과 우리 8밴드(조화 아님)에는 그대로 쓸 수 없고 **유성 프레임 검증·보조 피처 후보**로만 검토. | 합성·리스닝 테스트 중심, 음성 인식·잡음·속삭임 미평가, 고 f0 한계를 저자들이 명시. |
+| 5-2 | *Phase reconstruction method based on time-frequency domain harmonic structure for speech enhancement* — Yukoh Wakabayashi, Takahiro Fukumori, Masato Nakayama, Takanobu Nishiura, Yoichi Yamashita (2017) | ICASSP 2017, pp. 5560–5564 | DOI `10.1109/ICASSP.2017.7953220` · https://doi.org/10.1109/ICASSP.2017.7953220 | 시간-주파수 영역의 고조파 구조에서 **phase distortion(PD)**를 이용해 인공적이지 않은(자연스러운) 위상 스펙트럼을 재구성하고, 그 위상으로 음성 향상을 수행. 객관 실험에서 음성 품질과 효율이 개선됨을 보고. | 닮은 점: PD로 프레임의 고조파 위상 일관성을 재는 절차(이웃 고조파·인접 프레임 사이 위상차의 매끄러움)가 우리 θ-PLL 위상 락과 경계 프레임 검증의 보조 신호가 될 수 있음. 다른 점: 목적이 위상 재구성(보코더)이고 f0 추정·고조파 모델이 필요해 인식용 피처가 아님. | 음성 향상 단일 과제, 속삭임·인식 없음. |
+| 5-3 | *The importance of phase on voice quality assessment* — Maria Koutsogiannaki, Olympia Simantiraki, Gilles Degottex, Yannis Stylianou (2014) | Interspeech 2014, pp. 1653–1657 | DOI `10.21437/Interspeech.2014-391` · https://doi.org/10.21437/Interspeech.2014-391 | 적응 조화 모델에서 **RPS_k = φ_k − k·φ_1**(선형 위상 제거)을 정의하고, 고조파 인덱스 의존을 없애기 위해 **PD_k = Δ_k RPS_k = (φ_{k+1} − (k+1)φ_1) − (φ_k − kφ_1)** 를 계산. 시간 창에서 원형 평균(center of gravity)으로 **Phase Distortion Deviation(PDD)**를 정의해 글롯 펄스 불규칙성(음성질) 지표로 사용 — 경련성 발성장애 순위가 의사 순위와 상관(전체 중증도 r_S = −0.82). | **우리가 말하는 `RPS_k = φ_k − k·φ_1` / `PD` 정의의 1차 출처**. 위상 일치도 스칼라를 만들 때 이 정의를 그대로 쓴다(고조파 k 위상을 기준 고조파 1의 k배에 맞춘 뒤 이웃 고조파 차분). 다른 점: 목적은 음성질(병리) 평가이고 지속 모음 + STRAIGHT f0 기반이라, 한국어 자음·속삭임의 프레임 검증은 미검증. | 속삭임은 f0·고조파가 없어 RPS/PD가 정의부터 곤란(무성·잡음 프레임은 위상 일관성 자체가 낮다 — 이 낮음을 구분 신호로 쓸 수 있는지는 가설). 소수 화자·병리 코호트. |
+| 5-4 | *Phase importance in speech processing applications* — Pejman Mowlaee, Rahim Saeidi, Yannis Stylianou (2014) | Interspeech 2014, pp. 1623–1627 (phase importance 특별세션 개요) | DOI `10.21437/Interspeech.2014-385` · https://doi.org/10.21437/Interspeech.2014-385 | 위상 표현들을 한 자리에 정리: **RPS_k(n) = θ_k(n) − kθ_1(n)** (eq. 1), group delay τ_k = θ_{k+1} − θ_k, instantaneous frequency, phase dispersion, phase distortion. 음성 향상·분리·인식·합성에서 위상 스펙트럼이 미치는 영향과 연구 진척을 개괄. | RPS 정의를 비교·검증하는 레퍼런스. 위상 특징이 진폭 특징과 **독립적인 추가 정보**를 주는지부터 확인해야 한다는 관점 — 우리도 핵심 피처가 아니라 보조 피처로만 먼저 시험한다. 다른 점: 개요 논문(새 실험 없음), 고조파 모델 표현 중심. | 특별세션 소개 논문(튜토리얼 성격), 실험 수치 없음. |
+
+**축 5 적용 메모**
+- 위상 일치도는 **프레임 품질/유성 검증용 보조 스칼라** 후보로만 둔다: 고조파 k 위상에서 `RPS_k = φ_k − k·φ_1` → 이웃 차분 `PD_k = Δ_k RPS_k` → 시간 창 원형 평균의 편차(PDD, Koutsogiannaki 2014 정의를 그대로).
+- **전제 조건이 크다**: f0 추적과 고조파 피크가 필요하다(Degottex & Erro 2014; Wakabayashi 2017). 우리 `wkhush`의 8밴드 랭크 프로파일에는 f0가 없고, 속삭임은 고조파 자체가 없다. 따라서 (a) 일반 발성의 유성 프레임 검증, (b) 속삭임/잡음 구분의 보조 단서 정도로만 **가설** 단계이고, 스펙트럼 크기 특징과 독립된 정보를 주는지 페어드로 먼저 확인해야 한다(Mowlaee et al. 2014의 경고와 같은 순서).
+- 새 피처는 배포 기본값이 아니라 실험 스위치(옵트인) 뒤에 두고, 추가 비용 없이 닫힌 식 몇 줄(atan2·차분·원형 평균)로 끝나야 한다.
+
+---
+
+## 인접 철학 문헌 — 비신경망 결정론·슬라이딩 스트림 DTW·템플릿(예시) 인식 5편 (2026-12-29 보강)
+
+`wkhush`의 철학 — **신경망·LLM 0, 결정론적 닫힌 식, 10 ms hop 8밴드 프런트엔드, 슬라이딩 창/TTL, 템플릿(예시) DTW, 고정 메모리** — 에 가장 가까운 문헌 5편. 기존 18편과 중복 없는 새 항목이다.
+
+| # | 논문 (저자, 연도) | 학회/저널 | 검증 ID / URL | 핵심 원리 (확인된 내용) | 우리 wkhush와 닮은 점 | 우리 wkhush와 다른 점 |
+|---|---|---|---|---|---|---|
+| 6-1 | *Vowel-onset detection* — Dik J. Hermes (1990) | JASA, 87(2):866–873 | DOI `10.1121/1.398896` · https://doi.org/10.1121/1.398896 | **10 ms 간격**으로 2500 Hz 이하 스펙트럼 피크의 결합 강도("vowel strength")를 측정(유성은 피치 주기 길이 창)하고, 이중상(biphasic) 적응 필터(τ1=15 ms, d1=20 ms, τ2=25 ms, d2=5 ms)로 **빠른 상승 순간**을 검출. 80 ms 안에 음의 영역 없이 더 큰 최대가 있으면 기각. 청취자 인지 순간 대비 시간 정확도 **<20 ms**. | **닮은 점**: 10 ms hop·밴드 에너지 상승(onset)·고정 임계·결정론만으로 모음 개시를 찾는 초경량 프런트엔드 — `wkhush`의 10 ms hop, 8밴드 엔벨로프 상승, pre-onset/onset 검출과 같은 계보. | **다른 점**: 피치 주기 동기 스펙트럼 피크(고 f0 추정) 전제라 f0가 없는 속삭임에는 그대로 못 씀; θ-PLL·베지어 주기 곡선·랙/에코 없음; <20 ms는 우리 10 ms hop보다 거친 목표이고 네덜란드어 낭독 위주. |
+| 6-2 | *Automatic blind syllable segmentation for continuous speech* — Rudi Villing, Joseph Timoney, Tomas Ward, John Costello (2004) | Irish Signals and Systems Conference 2004 (ISSC 2004), pp. 41–46 | DOI `10.1049/cp:20040515` · https://doi.org/10.1049/cp:20040515 | 70 dB 등청감 필터 → 3채널(≈1000 Hz F1, ≈3000 Hz F2, 전대역 8000 Hz) → 전파 정류 + **12 Hz 저역통과 엔벨로프 + 100 Hz 다운샘플** + 0.3 제곱 → 온셋 속도(엔벨로프 1차 차분 반파 정류)와 거친 스펙트럼 구성으로 경계 점수 계산; 100 ms 이내 더 큰 모음 점수가 작은 점수를 억제. 12문장 74음절(50 ms 허용): **93.1% 정답 / 5.6% 삽입 / 6.9% 삭제** (Mermelstein 76.1%, Howitt 78.9%). | **닮은 점**: 100 Hz(10 ms hop)·12 Hz 저역통과 엔벨로프 = 우리 10 ms hop·θ 대역 엔벨로프와 같은 설계; 학습 0, 온셋 속도 + 거친 대역 비율로 음절 경계; 100 ms 억제 창 ≈ 우리 최소 불응기. | **다른 점**: 3채널(우리 8밴드), θ-PLL/3차 베지어 주기 곡선 없음, 겹침 랙·에코 섀도 없음, MATLAB 오프라인·영어 깨끗한 낭독 12문장뿐(속삭임 없음). |
+| 6-3 | *Searching and mining trillions of time series subsequences under dynamic time warping* — Thanawin Rakthanmanon, Bilson Campana, Abdullah Mueen, Gustavo Batista, Brandon Westover, Qiang Zhu, Jesin Zakaria, Eamonn Keogh (2012) | KDD 2012, pp. 262–270 (UCR Suite) | DOI `10.1145/2339530.2339576` · https://doi.org/10.1145/2339530.2339576 | z-정규화 + **하한 캐스케이드(LB_KimFL O(1) → LB_KeoghEQ → LB_KeoghEC)와 early abandoning**(ED·LB_Keogh·DTW·z-정규화까지)으로 DTW 계산의 **99.9999% 이상을 프루닝**. 대규모 오프라인 검색뿐 아니라 **실시간 스트림 모니터링·더 싼 저전력 기기**에 유용하다고 명시. | **닮은 점**: 결정론적 exact DTW + 하한/조기 포기 프루닝 = 우리 shortlist → fine DTW(그리고 LB_Keogh 하한 프루닝 백로그)와 같은 발상; 고정 자원·저전력 임베디드 지향. | **다른 점**: 일반 수치 시계열(UCR archive)의 z-정규화 유클리드/DTW, 고정 길이 서브시퀀스 질의이며 음성이 아님; 우리 48점×8밴드 랭크·Huber+setrank 비용과 무관 — 우리 비용에 하한이 성립하는지는 별도 검증 필요. |
+| 6-4 | *Template-Based Continuous Speech Recognition* — Mathias De Wachter, Mike Matton, Kris Demuynck, Patrick Wambacq, Ronald Cools, Dirk Van Compernolle (2007) | IEEE Transactions on Audio, Speech, and Language Processing, 15(4):1377–1390 | DOI `10.1109/TASL.2007.894524` · https://doi.org/10.1109/TASL.2007.894524 | HMM 없이 **템플릿 매칭 + DTW**만으로 연속 음성 인식; top-down 검색 폭발을 **data-driven 후보 선택**으로 줄임; 하위단어 단위 가변성·클래스 민감 거리; Resource Management에서 HMM에 근접하고 HMM과 결합 시 WER 17% 감소. | **닮은 점**: 훈련된 음향모델 없이 예시(템플릿) 뱅크 + DTW, 저비용 후보 선택 후 정밀 DTW = Rank15/`wkhush` 템플릿 검색(해밍 shortlist → fine DTW)과 같은 철학. | **다른 점**: 대어휘 연속 음성(RM)용 복잡한 연결 탐색·하위단어 템플릿; 우리는 0.2 MB 고정·100트랙 상한의 초소형 음절/단어 템플릿 검색(한국어/영어 속삭임)이며 속삭임·저지연 스트림은 다루지 않음. |
+| 6-5 | *Application of Teager Energy Operator on Linear and Mel Scales for Whispered Speech Recognition* — Branko R. Marković, Jovan Galić, Miomir Mijić (2018) | Archives of Acoustics, 43(1):3–9 | DOI `10.24425/118075` · https://doi.org/10.24425/118075 | 세르비아어 **Whi-Spe**(50단어, 10,000 토큰, 남5·여5) 속삭임 인식. DTW와 HMM 양쪽에 LFCC/MFCC + **Teager Energy Operator(TEO)** + cepstral mean subtraction(CMS); 정합(normal/normal, whisper/whisper) 최고 99.2–99.4%, 불일치(normal↔whisper) 최고 ~77%; CMS가 불일치에서 결정적, HMM이 DTW보다 대체로 우세. | **닮은 점**: 신경망 없이 **속삭임**을 DTW/템플릿과 고전 특징(TEO=값싼 비선형 에너지)으로 처리 — `wkhush`의 비신경망 속삭임 템플릿 방향과 같은 뿌리. | **다른 점**: 닫힌 50단어·화자별 녹음·세르비아어 단어 단위(연속 스트림 아님), 켑스트럴 특징+HMM; 한국어 3중 파열음·8밴드 랭크·겹침 랙/에코 없음. |
+
+**인접 철학 5편이 주는 실무 시사**
+- **프런트엔드**: 10 ms 프레임·12 Hz 저역통과 엔벨로프·온셋 속도·100 ms 억제 창(Hermes 1990; Villing et al. 2004)은 `wkhush`의 θ-PLL/최소 불응기와 같은 값대다. 새로 배울 점은 Hermes의 **이중상 적응 필터**(상승 순간 강조)와 Villing의 **온셋 속도(1차 차분 반파 정류)** 를 이미 있는 8밴드 엔벨로프에 한 줄로 얹는 정도.
+- **검색**: UCR Suite(Rakthanmanon et al. 2012)의 **하한 캐스케이드 + DTW early abandoning**은 Keogh & Ratanamahatana(2005) LB_Keogh의 실전판이다. 우리도 후보별 DTW 풀 계산 전에 O(1) 하한 → 밴드 하한 → 부분 DTW 순으로 중단하는 계층을 페어드로 검증할 가치가 있다.
+- **템플릿 인식**: De Wachter et al. 2007은 "HMM 없이 DTW 템플릿만으로도 대어휘 연속 음성이 HMM에 근접"을 보였고, Marković et al. 2018은 **속삭임**에서 DTW/HMM 비신경망 인식이 성립함을 보였다. 둘 다 우리 `wkhush` 방향(예시 템플릿·무학습·결정론)의 문헌 근거이지만, 소어휘·통제된 녹음 조건이라는 한계를 그대로 함께 적어야 한다.
+
 ## 우리 다음 실험 적용 제안 (4줄)
 
 1. **음절리듬(θ-PLL)**: 8밴드 엔벨로프에 2차 공진기(예 `f0=5–8 Hz, Q≈0.8`, 2–8 Hz 클램프) 1개 + **에너지 게이트 ON일 때만 위상 오차 갱신**하는 PLL을 얹고, 최소 불응기 100 ms(θ 4–10 Hz)와 3차 베지어 `f(t)` 보간을 넣어 `normal/whisper × 1–4× × 비균일 변속` 페어드로 경계 지터·유령 음절 0건을 측정한다.
@@ -138,9 +176,25 @@
 22. Ghitza, O. (2013). The theta-syllable: a unit of speech information defined by cortical function. *Frontiers in Psychology*, 4:138. https://doi.org/10.3389/fpsyg.2013.00138
 23. Tiwari, M. et al. (2023). BanditPAM++: Faster k-medoids Clustering. *NeurIPS 2023*. https://arxiv.org/abs/2310.18844
 
+
+**2026-12-29 보강 — 위상 일치도 검증 (RPS/PD) 4편**
+
+24. Degottex, G., & Erro, D. (2014). A uniform phase representation for the harmonic model in speech synthesis applications. *EURASIP Journal on Audio, Speech, and Music Processing*, 2014(1):38. https://doi.org/10.1186/s13636-014-0038-1
+25. Wakabayashi, Y., Fukumori, T., Nakayama, M., Nishiura, T., & Yamashita, Y. (2017). Phase reconstruction method based on time-frequency domain harmonic structure for speech enhancement. *ICASSP 2017*, 5560–5564. https://doi.org/10.1109/ICASSP.2017.7953220
+26. Koutsogiannaki, M., Simantiraki, O., Degottex, G., & Stylianou, Y. (2014). The importance of phase on voice quality assessment. *Interspeech 2014*, 1653–1657. https://doi.org/10.21437/Interspeech.2014-391
+27. Mowlaee, P., Saeidi, R., & Stylianou, Y. (2014). Phase importance in speech processing applications. *Interspeech 2014*, 1623–1627. https://doi.org/10.21437/Interspeech.2014-385
+
+**2026-12-29 보강 — 인접 철학 문헌 5편**
+
+28. Hermes, D. J. (1990). Vowel-onset detection. *JASA*, 87(2), 866–873. https://doi.org/10.1121/1.398896
+29. Villing, R., Timoney, J., Ward, T., & Costello, J. (2004). Automatic blind syllable segmentation for continuous speech. *Irish Signals and Systems Conference 2004 (ISSC 2004)*, 41–46. https://doi.org/10.1049/cp:20040515
+30. Rakthanmanon, T., Campana, B., Mueen, A., Batista, G., Westover, B., Zhu, Q., Zakaria, J., & Keogh, E. (2012). Searching and mining trillions of time series subsequences under dynamic time warping. *KDD 2012*, 262–270. https://doi.org/10.1145/2339530.2339576
+31. De Wachter, M., Matton, M., Demuynck, K., Wambacq, P., Cools, R., & Van Compernolle, D. (2007). Template-based continuous speech recognition. *IEEE Transactions on Audio, Speech, and Language Processing*, 15(4), 1377–1390. https://doi.org/10.1109/TASL.2007.894524
+32. Marković, B. R., Galić, J., & Mijić, M. (2018). Application of Teager Energy Operator on linear and mel scales for whispered speech recognition. *Archives of Acoustics*, 43(1), 3–9. https://doi.org/10.24425/118075
+
 ---
 
-## BibTeX (19 + 보조 4 = 23 항목)
+## BibTeX (19 + 보조 4 + 보강 9 = 32 항목)
 
 ```bibtex
 @article{ghitza2011linking,
@@ -398,4 +452,107 @@
   year      = {2023},
   url       = {https://arxiv.org/abs/2310.18844}
 }
+
+% ---- 2026-12-29 supplement: phase consistency (RPS/PD), 4 entries ----
+
+@article{degottex2014uniform,
+  author  = {Degottex, Gilles and Erro, Daniel},
+  title   = {A uniform phase representation for the harmonic model in speech synthesis applications},
+  journal = {EURASIP Journal on Audio, Speech, and Music Processing},
+  year    = {2014},
+  volume  = {2014},
+  number  = {1},
+  pages   = {38},
+  doi     = {10.1186/s13636-014-0038-1},
+  url     = {https://doi.org/10.1186/s13636-014-0038-1}
+}
+
+@inproceedings{wakabayashi2017phase,
+  author    = {Wakabayashi, Yukoh and Fukumori, Takahiro and Nakayama, Masato and Nishiura, Takanobu and Yamashita, Yoichi},
+  title     = {Phase reconstruction method based on time-frequency domain harmonic structure for speech enhancement},
+  booktitle = {2017 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP)},
+  year      = {2017},
+  pages     = {5560--5564},
+  doi       = {10.1109/ICASSP.2017.7953220},
+  url       = {https://doi.org/10.1109/ICASSP.2017.7953220}
+}
+
+@inproceedings{koutsogiannaki2014importance,
+  author    = {Koutsogiannaki, Maria and Simantiraki, Olympia and Degottex, Gilles and Stylianou, Yannis},
+  title     = {The importance of phase on voice quality assessment},
+  booktitle = {Proceedings of Interspeech 2014},
+  year      = {2014},
+  pages     = {1653--1657},
+  doi       = {10.21437/Interspeech.2014-391},
+  url       = {https://doi.org/10.21437/Interspeech.2014-391}
+}
+
+@inproceedings{mowlaee2014phase,
+  author    = {Mowlaee, Pejman and Saeidi, Rahim and Stylianou, Yannis},
+  title     = {Phase importance in speech processing applications},
+  booktitle = {Proceedings of Interspeech 2014},
+  year      = {2014},
+  pages     = {1623--1627},
+  doi       = {10.21437/Interspeech.2014-385},
+  url       = {https://doi.org/10.21437/Interspeech.2014-385}
+}
+
+% ---- 2026-12-29 supplement: adjacent-philosophy papers, 5 entries ----
+
+@article{hermes1990vowel,
+  author  = {Hermes, Dik J.},
+  title   = {Vowel-onset detection},
+  journal = {The Journal of the Acoustical Society of America},
+  year    = {1990},
+  volume  = {87},
+  number  = {2},
+  pages   = {866--873},
+  doi     = {10.1121/1.398896},
+  url     = {https://doi.org/10.1121/1.398896}
+}
+
+@inproceedings{villing2004automatic,
+  author    = {Villing, Rudi and Timoney, Joseph and Ward, Tomas and Costello, John},
+  title     = {Automatic blind syllable segmentation for continuous speech},
+  booktitle = {Irish Signals and Systems Conference 2004 (ISSC 2004)},
+  year      = {2004},
+  pages     = {41--46},
+  doi       = {10.1049/cp:20040515},
+  url       = {https://doi.org/10.1049/cp:20040515}
+}
+
+@inproceedings{rakthanmanon2012searching,
+  author    = {Rakthanmanon, Thanawin and Campana, Bilson and Mueen, Abdullah and Batista, Gustavo and Westover, Brandon and Zhu, Qiang and Zakaria, Jesin and Keogh, Eamonn},
+  title     = {Searching and mining trillions of time series subsequences under dynamic time warping},
+  booktitle = {Proceedings of the 18th ACM SIGKDD International Conference on Knowledge Discovery and Data Mining (KDD 2012)},
+  year      = {2012},
+  pages     = {262--270},
+  doi       = {10.1145/2339530.2339576},
+  url       = {https://doi.org/10.1145/2339530.2339576}
+}
+
+@article{dewachter2007template,
+  author  = {De Wachter, Mathias and Matton, Mike and Demuynck, Kris and Wambacq, Patrick and Cools, Ronald and Van Compernolle, Dirk},
+  title   = {Template-Based Continuous Speech Recognition},
+  journal = {IEEE Transactions on Audio, Speech, and Language Processing},
+  year    = {2007},
+  volume  = {15},
+  number  = {4},
+  pages   = {1377--1390},
+  doi     = {10.1109/TASL.2007.894524},
+  url     = {https://doi.org/10.1109/TASL.2007.894524}
+}
+
+@article{markovic2018application,
+  author  = {Markovi{\'c}, Branko R. and Gali{\'c}, Jovan and Miji{\'c}, Miomir},
+  title   = {Application of Teager Energy Operator on Linear and Mel Scales for Whispered Speech Recognition},
+  journal = {Archives of Acoustics},
+  year    = {2018},
+  volume  = {43},
+  number  = {1},
+  pages   = {3--9},
+  doi     = {10.24425/118075},
+  url     = {https://doi.org/10.24425/118075}
+}
+
 ```
