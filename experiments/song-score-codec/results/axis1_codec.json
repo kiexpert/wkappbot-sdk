@@ -1,0 +1,295 @@
+{
+ "schema": "song-score-codec-axis1-v1",
+ "song": {
+  "duration_s": 88.889,
+  "bpm": 135.0,
+  "bars": 50,
+  "n_vocal_truth": 214,
+  "n_drum_truth": 672,
+  "n_bass_truth": 96,
+  "n_chord_truth": 48,
+  "copyright": "0% — original melody/lyrics/chords/drums, all synthesized"
+ },
+ "frontend": {
+  "method": "sep_core.process_batch(B_fluxgate) — reused unchanged",
+  "host_time_s": 0.27
+ },
+ "theta_frontends": {
+  "sepB": {
+   "n_boundaries": 399,
+   "boundary_rate_sps": 4.489,
+   "mapped_to_truth_notes": 374,
+   "unmapped": 25,
+   "notes_with_ge1_boundary": 212,
+   "notes_total": 214,
+   "notes_with_gt1_boundary": 93,
+   "ghost_splits": 162
+  },
+  "mix": {
+   "n_boundaries": 416,
+   "boundary_rate_sps": 4.68,
+   "mapped_to_truth_notes": 395,
+   "unmapped": 21,
+   "notes_with_ge1_boundary": 210,
+   "notes_total": 214,
+   "notes_with_gt1_boundary": 94,
+   "ghost_splits": 185
+  },
+  "oracle_vocal": {
+   "n_boundaries": 360,
+   "boundary_rate_sps": 4.05,
+   "mapped_to_truth_notes": 360,
+   "unmapped": 0,
+   "notes_with_ge1_boundary": 214,
+   "notes_total": 214,
+   "notes_with_gt1_boundary": 89,
+   "ghost_splits": 146
+  }
+ },
+ "pitch_note_level": {
+  "sepB_win1024": {
+   "n": 214,
+   "none": 0,
+   "median_abs_cents": 0.66,
+   "p90_abs_cents": 4.48,
+   "mean_cents": 0.95,
+   "semitone_hit_rate": 1.0,
+   "within_1_semitone_rate": 1.0
+  },
+  "sepB_win512": {
+   "n": 214,
+   "none": 0,
+   "median_abs_cents": 0.64,
+   "p90_abs_cents": 3.48,
+   "mean_cents": 0.7,
+   "semitone_hit_rate": 1.0,
+   "within_1_semitone_rate": 1.0
+  },
+  "mix_raw_win1024": {
+   "n": 214,
+   "none": 0,
+   "median_abs_cents": 4.93,
+   "p90_abs_cents": 30.62,
+   "mean_cents": 50.27,
+   "semitone_hit_rate": 0.9299,
+   "within_1_semitone_rate": 0.9533
+  },
+  "oracle_vocal_win1024": {
+   "n": 214,
+   "none": 0,
+   "median_abs_cents": 0.08,
+   "p90_abs_cents": 1.74,
+   "mean_cents": -0.04,
+   "semitone_hit_rate": 1.0,
+   "within_1_semitone_rate": 1.0
+  },
+  "method": "R0 64 ms Hann autocorr (vocoder_feats design), normalized by window AC, first strong peak (shortest lag) + parabolic lag refinement, vocal range 270-720 Hz (D4..E5 ±1 semitone); per-note log-F0 median over voiced frames."
+ },
+ "vocal_tokens": {
+  "n_tokens": 374,
+  "unmapped_boundaries": 25,
+  "pitch_tokens_scored": 365,
+  "median_abs_cents": 1.87,
+  "p90_abs_cents": 32.03,
+  "mean_cents": -11.91,
+  "semitone_hit_rate": 0.9205,
+  "long_flag_acc": 1.0,
+  "vibrato_flag_acc": 0.9439,
+  "long_detected": 118,
+  "vibrato_detected": 97,
+  "vibrato_false_neg": 21,
+  "vibrato_false_pos": 0,
+  "long_false_neg": 0,
+  "long_false_pos": 0
+ },
+ "drum_fingerprint": {
+  "host_time_s": 1.72,
+  "active_fraction_overall": 0.9471,
+  "n_active_runs": 2,
+  "grids_used": 12,
+  "grids_sample": [
+   {
+    "start_s": 1.95,
+    "end_s": 9.95,
+    "bpm": 134.83,
+    "period_frames": 44.5,
+    "z_median": 13.0
+   },
+   {
+    "start_s": 9.95,
+    "end_s": 17.95,
+    "bpm": 134.83,
+    "period_frames": 44.5,
+    "z_median": 12.3
+   },
+   {
+    "start_s": 17.95,
+    "end_s": 25.95,
+    "bpm": 134.83,
+    "period_frames": 44.5,
+    "z_median": 11.9
+   },
+   {
+    "start_s": 25.95,
+    "end_s": 33.95,
+    "bpm": 134.83,
+    "period_frames": 44.5,
+    "z_median": 12.2
+   },
+   {
+    "start_s": 33.95,
+    "end_s": 37.35,
+    "bpm": 134.83,
+    "period_frames": 44.5,
+    "z_median": 12.2
+   },
+   {
+    "start_s": 40.0,
+    "end_s": 48.0,
+    "bpm": 134.83,
+    "period_frames": 44.5,
+    "z_median": 11.9
+   },
+   {
+    "start_s": 48.0,
+    "end_s": 56.0,
+    "bpm": 134.83,
+    "period_frames": 44.5,
+    "z_median": 12.7
+   },
+   {
+    "start_s": 56.0,
+    "end_s": 64.0,
+    "bpm": 134.83,
+    "period_frames": 44.5,
+    "z_median": 12.3
+   },
+   {
+    "start_s": 64.0,
+    "end_s": 72.0,
+    "bpm": 134.83,
+    "period_frames": 44.5,
+    "z_median": 12.3
+   },
+   {
+    "start_s": 72.0,
+    "end_s": 80.0,
+    "bpm": 134.83,
+    "period_frames": 44.5,
+    "z_median": 12.4
+   }
+  ],
+  "bpm_median": 134.83
+ },
+ "drum_tokens_eval": {
+  "kick": {
+   "detected": 226,
+   "truth": 192,
+   "tp": 175,
+   "precision": 0.774,
+   "recall": 0.911,
+   "timing_median_abs_ms": 2.8
+  },
+  "snare": {
+   "detected": 85,
+   "truth": 96,
+   "tp": 75,
+   "precision": 0.882,
+   "recall": 0.781,
+   "timing_median_abs_ms": 3.0
+  },
+  "hihat": {
+   "detected": 364,
+   "truth": 384,
+   "tp": 364,
+   "precision": 1.0,
+   "recall": 0.948,
+   "timing_median_abs_ms": 2.8
+  },
+  "overall": {
+   "detected": 675,
+   "truth": 672,
+   "tp": 614,
+   "precision": 0.91,
+   "recall": 0.914,
+   "f1": 0.912
+  },
+  "n_tokens": 675
+ },
+ "chord_bass_beat_level": {
+  "n_beats_with_truth": 185,
+  "chord_beat_accuracy": 0.9784,
+  "n_chord_tokens": 52,
+  "oracle_chord_tokens": 48,
+  "n_bass_tokens": 92,
+  "bass_truth_notes": 96,
+  "bass_tp_time_and_pitch": 92,
+  "bass_precision": 1.0,
+  "bass_recall": 0.958,
+  "note": "chord/bass detected per detected beat (fingerprint beat grid); chord token on change; bass token on onset (sustained low-band RMS >= 0.04 gate) with low-band F0 (32-120 Hz)"
+ },
+ "codec": {
+  "format": "WSSC1: 16 B header + 4 B/event (id u16, source_id u8, midi u8) + optional 1 B flags/Δtempo; rest tokens (id=ticks*10ms) carry timing",
+  "duration_s": 88.889,
+  "analyzer_stream": {
+   "bytes": 7870,
+   "kb_1000_per_min": 5.312,
+   "KiB_per_min": 5.188,
+   "kbps_equivalent": 0.7083,
+   "compression_vs_mp3_128kbps_nominal": 180.7,
+   "compression_vs_mp3_128kbps_actual_file": 181.0,
+   "mp3_128k_actual_bytes": 1424492,
+   "bytes_per_event": 6.6,
+   "n_events": 1193,
+   "n_rest": 741,
+   "n_meta": 0,
+   "n_flagbytes": 118,
+   "n_bytes": 7870,
+   "per_source_tokens": {
+    "vocal": 374,
+    "drum": 675,
+    "bass": 92,
+    "chord": 52
+   }
+  },
+  "oracle_score_stream": {
+   "bytes": 5522,
+   "kb_1000_per_min": 3.727,
+   "KiB_per_min": 3.64,
+   "compression_vs_mp3_128kbps_nominal": 257.6,
+   "n_events": 982,
+   "n_rest": 387,
+   "n_meta": 0,
+   "n_flagbytes": 30,
+   "n_bytes": 5522
+  },
+  "decode": {
+   "header": {
+    "sr_khz": 16,
+    "tick_ms": 10,
+    "tempo_q8": 34560,
+    "tempo": 135.0,
+    "duration_ms": 88889
+   },
+   "n_decoded_events": 1193,
+   "n_metas": 0,
+   "times_match_encoded": true,
+   "fields_match_encoded": true,
+   "decoded_vocal_tokens": 374,
+   "decoded_vocal_scored": 374,
+   "decoded_semitone_hit_rate": 0.8984
+  }
+ },
+ "summary": {
+  "kb_per_min_1000": 5.312,
+  "compression_vs_mp3_128_nominal": 180.7,
+  "vocal_token_median_abs_cents": 1.87,
+  "vocal_token_semitone_hit_rate": 0.9205,
+  "note_level_semitone_hit_rate_sepB": 1.0,
+  "drum_overall_f1": 0.912,
+  "chord_beat_acc": 0.9784,
+  "bass_precision": 1.0,
+  "bass_recall": 0.958
+ },
+ "elapsed_s": 4.5
+}
