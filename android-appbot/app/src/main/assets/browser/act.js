@@ -111,9 +111,50 @@
     var key = String(o.key || '');
     if (!key) return fail('no_key', { ref: ref });
     if (el.focus) el.focus();
-    el.dispatchEvent(new win.KeyboardEvent('keydown', { key: key, bubbles: true, cancelable: true }));
-    el.dispatchEvent(new win.KeyboardEvent('keyup', { key: key, bubbles: true, cancelable: true }));
-    return { ok: true, ref: ref, key: key };
+    var KEYS = {
+      Enter: ['Enter', 13], Escape: ['Escape', 27], Tab: ['Tab', 9], Backspace: ['Backspace', 8],
+      ArrowUp: ['ArrowUp', 38], ArrowDown: ['ArrowDown', 40], ArrowLeft: ['ArrowLeft', 37], ArrowRight: ['ArrowRight', 39],
+      ' ': ['Space', 32]
+    };
+    var meta = KEYS[key] || [key.length === 1 ? 'Key' + key.toUpperCase() : key, key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0];
+    var init = { key: key, code: meta[0], keyCode: meta[1], which: meta[1], bubbles: true, cancelable: true };
+    var down = new win.KeyboardEvent('keydown', init);
+    el.dispatchEvent(down);
+    if (!down.defaultPrevented) el.dispatchEvent(new win.KeyboardEvent('keypress', init));
+    el.dispatchEvent(new win.KeyboardEvent('keyup', init));
+    var how = 'key';
+    if (!down.defaultPrevented && key === 'Enter') {
+      var pageTag = el.tagName;
+      var pageType = pageTag === 'INPUT' ? (el.type || 'text').toLowerCase() : '';
+      var isButtonLike = pageTag === 'BUTTON' || pageTag === 'A' || (pageTag === 'INPUT' && ['button', 'submit', 'reset', 'image'].indexOf(pageType) !== -1);
+      var isTextField = (pageTag === 'INPUT' && ['button', 'submit', 'reset', 'image', 'checkbox', 'radio', 'range', 'color', 'file'].indexOf(pageType) === -1) || pageTag === 'TEXTAREA' || !!el.isContentEditable;
+      if (isButtonLike) {
+        el.click();
+        how = 'click';
+      } else if (pageTag === 'INPUT' && el.form) {
+        // A synthetic key event does not run the browser's implicit form submission; do what it would have done.
+        var submitter = null;
+        var controls = el.form.querySelectorAll('button,input');
+        for (var i = 0; i < controls.length; i++) {
+          var b = controls[i];
+          if (b.disabled) continue;
+          var bt = b.tagName === 'INPUT' ? (b.type || '').toLowerCase() : (b.getAttribute('type') || '').toLowerCase();
+          if ((b.tagName === 'BUTTON' && (bt === '' || bt === 'submit')) || (b.tagName === 'INPUT' && (bt === 'submit' || bt === 'image'))) { submitter = b; break; }
+        }
+        if (typeof el.form.requestSubmit === 'function') {
+          if (submitter) el.form.requestSubmit(submitter); else el.form.requestSubmit();
+        } else {
+          el.form.submit();
+        }
+        how = 'submit';
+      } else if (isTextField) {
+        how = 'key';
+      }
+    } else if (!down.defaultPrevented && key === ' ' && (el.tagName === 'BUTTON' || el.tagName === 'A')) {
+      el.click();
+      how = 'click';
+    }
+    return { ok: true, ref: ref, key: key, how: how };
   }
 
   if (action === 'scroll') {
