@@ -94,5 +94,20 @@ Gemini 방식: 이동 평균 (구현 더 쉬움)
 
 ---
 
+## 최신 실측 — 2026-12-28 밤 ~ 12-29 새벽 (`wkhush`)
+
+> 범위 주의: 아래 `wk-shorthand-cpp`·파이프 수치는 **호스트 x86_64 Linux 컨테이너(4 vCPU) 실측**이며 **Android NDK/ART 실기기 수치는 미측정**이다. `r1738` 행만 실기(유튜브 재생 + 키보드 타건) `dictation_status` 관측이다. 원음·전사·파일명·PII 0.
+
+| 축 | 실측 (근거) | 상태·한계 |
+|---|---|---|
+| `wk-shorthand-cpp` 코어 (PR #1486, C++20 · 외부 의존 0) | `zig c++ -O3 -std=c++20 -pthread -ffp-contract=off`; Python 기준본 패리티 **36런 × 27필드 = 972 체크 · 불일치 0**; 706.32초 오디오 **198.9 ms** (**RTF 0.000282**, JS 1.93×, Py 7.56×); 3,600초 연속 스트림 **1.155초** (**3,116×**, 3.21 µs/hop, 힙 할당 0, 피크 RSS 3.89 MB); 100트랙(ko+en 50쌍) × 4스레드 **0.252초** (**11,907×** 집계, 힙 할당 0); `extern "C"` C ABI | 호스트 x86_64 실측 / Android NDK·실기기 미측정 |
+| 앱봇 라이브 렌더링 파이프 (PR #1487, 옵트인 기본 OFF) | NDJSON 8스칼라 키(`seq, ts_ms, source, kind, track_id, echo_suppressed, tempo_delta, status`) · 최대 행 158 B · 원음·PII 0; `wk_pipe_contract_test` **105/105**, `wk_jni_contract_test` **42/42**, Kotlin `ShorthandPipeAdapterTest` **11/11** (실제 계약 소스 8파일 컴파일), 픽스처 3파일 **82행 errors 0** | 호스트 스텁 JNI 검증 / NDK 실 컴파일·앱 UI 연결 미측정 |
+| `r1738` 라이브 실측 (실기, 유튜브 재생 + 키보드 타건) | `appbot-android` **7.14.679.1738**, `tools/list` 152개; 드롭 **0**, `capture_queue` 0~20 ms(peak 260), `vad RTF 0.022`, `feed` 평균 33 µs; `LiveWindowAsr` ≈**0.28 s** 단어 갱신 / **0.44 s** 행 변경 (`LiveWordPreviewCadence` 호출 0); 타건 18.1초 새 스트림 오트리거 **0**; `agy` `auto_approve` soft-deny 해소 **PASS**(단 폰 `$PATH`에 `bash` 부재); `media_list`는 `McpServer.kt:928` 폴백 분기에만 있어 `tools/list` 누락 | 체감 랙 주범 = `lexical_asr` 최종 디코드 RTF **1.362**(last 1.75, max 5.014 s) + CPU 경합 |
+| `wkhush` 설계 상수·UX 원칙 (2026-12-28 밤 확정) | 이름 **`wkhush`** (WK + Hush); **2⁹ = 512 음절/초** 목표 상수; **TTL 2.0 s** · 상한 **100트랙** · **0.2 MB** 고정; "키보드로 쳐도 되고, 속삭여도 되는" — 입력창 플레이스홀더 **`입력하세요 (속삭임도 돼요 🤫)`** | 설계 목표/브랜드 원칙(측정치 아님); `max_ttl=2.00`·`max_tracks=100`은 PR #1486 코드 기본값 |
+| 인식률 지표 정직 분리 (합성 vs 사람) | 합성 eSpeak 11차 k512 **91.34% / 99.80%** (equiv top-1 / top-5); 완곡(pitch-shift+vibrato) **2.80% / 8.41%**; eSpeak→human **0.19%**; human→human 12차 **1.58% / 2.77%** (동성 **14.86%** · 이성 **0.24%**) | 합성 기계 TTS 검색과 사람 음성 검색을 절대 합산하지 않는다 |
+| 문헌 보강 (2026-12-29, Crossref 재확인) | [4축 18편 + 위상(RPS/PD) 4편 + 인접 철학 5편](../experiments/dictation-literature/oscillator-bezier-medoid-preonset.md): RPS_k = φ_k − k·φ_1 / PD (Degottex & Erro 2014; Wakabayashi et al. 2017; Koutsogiannaki et al. 2014; Mowlaee et al. 2014) + Hermes 1990, Villing et al. 2004, Rakthanmanon et al. 2012, De Wachter et al. 2007, Marković et al. 2018 | 위상 피처는 f0/조화 모델 전제 → 속삭임·8밴드에서는 보조 후보(가설) |
+
+---
+
 ## 참고 문헌 (2026-12-28 추가)
-- 4축 문헌 18편 검증 참조(가변주기 사인파·베지어 궤적·대표점·pre-onset/속삭임): [oscillator-bezier-medoid-preonset.md](../experiments/dictation-literature/oscillator-bezier-medoid-preonset.md) · [받아쓰기 연구 백로그 목차](../experiments/dictation-literature/README.md)
+- 4축 문헌 18편 + 위상(RPS/PD) 4편 + 인접 철학 5편 검증 참조(가변주기 사인파·베지어 궤적·대표점·pre-onset/속삭임·위상 일치도·비신경망 스트림 DTW/템플릿 인식): [oscillator-bezier-medoid-preonset.md](../experiments/dictation-literature/oscillator-bezier-medoid-preonset.md) · [받아쓰기 연구 백로그 목차](../experiments/dictation-literature/README.md)
