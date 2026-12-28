@@ -885,6 +885,7 @@ class McpServer : Service() {
             // Host-owned read-only tools the signed core does not know yet.
             (StorageTools.TOOLS.filter { it.first == "saf_stat" } + KakaoTools.TOOLS).filter { it.first !in have }
                 .forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
+            MediaTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             if (AccessibilityImeStatus.NAME !in have) arr.put(imeStatusTool)
             if (DictationLiveReport.TOOL !in have) arr.put(dictationTool)
             // Host-owned app launch / intent tools: advertised next to the core's list so the parity table is true.
