@@ -15,7 +15,9 @@ class AiWakeTest {
         assertNotNull(target(app = own)) // no refusal rule beyond format
         assertNull(target(app = "not a package"))
         assertNotNull(target(app = "com.android.settings")) // no package allow list: any app can be a target
-        assertNull(target(input = "bad id with spaces"))
+        assertNotNull(target(input = "메시지 입력", send = "보내기")) // controls may be named by visible text
+        assertNull(target(input = "line\nbreak"))
+        assertNull(target(send = " "))
     }
 
     @Test fun phraseIsShortSingleLineText() {
