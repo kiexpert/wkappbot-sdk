@@ -25,7 +25,7 @@ ROWS = [
     ("fd", "fd --version && fd 건초", "건초.txt", True),
     ("fzf", "fzf --version && fzf -f 바늘 < 건초.txt", "바늘", True),
     ("yq", "yq --version && echo 'a: 41' > 설정.yaml && yq '.a + 1' 설정.yaml", "42", True),
-    ("zip", "rm -rf 풀 묶음.zip && zip -q 묶음.zip 건초.txt && unzip -q 묶음.zip -d 풀 && cat 풀/건초.txt", "바늘", True),
+    ("zip", "z=z$$ && mkdir $z && zip -q $z/묶음.zip 건초.txt && unzip -q $z/묶음.zip -d $z/풀 && cat $z/풀/건초.txt", "바늘", True),
     ("unzip", "unzip -v", "UnZip", True),
     ("xz", "xz --version && cp 건초.txt 압축.txt && xz -f 압축.txt && unxz -f 압축.txt.xz && cat 압축.txt", "바늘", True),
     ("zstd", "zstd --version && zstd -q -f 건초.txt -o 건초.zst && zstd -dc 건초.zst", "바늘", True),
@@ -35,9 +35,9 @@ ROWS = [
     ("ssh", "ssh -V 2>&1 && rm -f 열쇠 열쇠.pub && ssh-keygen -q -t ed25519 -N '' -f 열쇠 && cat 열쇠.pub",
      "ssh-ed25519", True),
     ("ssh", "ssh -o BatchMode=yes -T git@github.com 2>&1", "Permission denied (publickey)", False),
-    ("kubectl", "kubectl version --client && kubectl create configmap c --from-file=건초.txt --dry-run=client -o yaml",
+    ("kubectl", "kubectl version --client && kubectl create configmap c --from-file=note=건초.txt --dry-run=client -o yaml",
      "바늘", True),
-    ("git", f"git --version && rm -rf r && git init -q r && cp 건초.txt r/ && cd r && {GIT} add . && "
+    ("git", f"git --version && r=r$$ && git init -q $r && cp 건초.txt $r/ && cd $r && {GIT} add . && "
      f"{GIT} commit -qm 첫커밋 && git -c core.quotepath=false log --stat --format=%s", "건초.txt", True),
     ("git", "git ls-remote https://github.com/octocat/Hello-World HEAD", "HEAD", True),
     ("wget", "wget --version && wget -q -O 받은.txt https://github.com/robots.txt && wc -c 받은.txt", "받은.txt", True),
@@ -100,7 +100,7 @@ def main():
         text = f"{answer.get('stdout', '')}{answer.get('stderr', '')}{answer.get('error', '')}{answer.get('refused', '')}"
         ok = want in text and bool(answer.get("ok")) == success
         passed += ok
-        tail = " | ".join(text.strip().splitlines()[-3:])[:300]
+        tail = " | ".join(text.strip().splitlines()[-3:])[:300] or f"no output, whole answer: {said[:300]}"
         print(f"{'PASS' if ok else 'FAIL'} api{api} {tool}: {tail}", flush=True)
     for label, command in REFUSED:
         said = app.cli("exec", "bash", "-c", command)
