@@ -30,6 +30,7 @@ internal class OfflineDictationPipeline(
     finalBoundSamples: Int = DictationFinalQueue.BOUND_SAMPLES,
     /** One call for each sentence offered to the archive: whether it was saved, and whether its text is the live words. */
     private val onSubmitted: (archived: Boolean, fromLive: Boolean) -> Unit = { _, _ -> },
+    trackFinalConfig: TrackFinalQueue.Config? = null,
 ) : AutoCloseable {
     interface Recognizer {
         fun acceptPcm16(pcm: ShortArray, length: Int): Observation
@@ -54,9 +55,11 @@ internal class OfflineDictationPipeline(
             private val probe: ((ShortArray, Int) -> OfflineWhisperSession.LexicalProbe?)?,
             private val plain: (ShortArray, Int) -> Observation,
         ) : Observation {
+<<<<<<< HEAD
             /** Set by the pipeline just before the hand-off: this decode's time limit, 0 = none. */
             var limitMs: Int = 0
             fun decode(): Decoded? = FinalDecodeLimit.within(limitMs) { decodeNow() }
+            val hasLexicalProbe: Boolean get() = probe != null
             private fun decodeNow(): Decoded? {
                 if (probe != null) return probe.invoke(pcm, pcm.size)?.let {
                     Decoded(Endpoint(it.reviewText, OfflineDictationResults.Evidence.CONFIRMED_REVIEW), it)
@@ -74,7 +77,8 @@ internal class OfflineDictationPipeline(
 
     enum class Outcome { QUIET, PREVIEW, ARCHIVED, FINAL_NOT_SAVED, CLOSED }
 
-    private val finals = if (asyncFinals) DictationFinalQueue(finalBoundSamples) else null
+    private val parallel = if (asyncFinals && trackFinalConfig != null) TrackFinalQueue(finalBoundSamples, trackFinalConfig) else null
+    private val finals = if (asyncFinals && parallel == null) DictationFinalQueue(finalBoundSamples) else null
     /** Written by the frame worker; the final-decode thread reads it for timing admission only. */
     @Volatile private var route: OfflineDictationResults.Route? = null
     private var utterance: OfflineDictationResults.Utterance? = null
@@ -96,11 +100,11 @@ internal class OfflineDictationPipeline(
         if (refresh) pump?.refreshBacklogEstimate()
         return (asyncPump?.currentPressureLevel ?: backlogLevel) == DictationBacklogMonitor.Level.KEEPING_UP
     }
-    fun queueSnapshot(): DictationQueueSnapshot? = asyncPump?.snapshot()?.copy(finalBacklog = finals?.backlog)
+    fun queueSnapshot(): DictationQueueSnapshot? = asyncPump?.snapshot()?.copy(finalBacklog = parallel?.backlog ?: finals?.backlog)
 
     /** Optional live partials never contend with an already queued endpoint. */
     fun canPreviewNow(): Boolean = routeForPresentation() != null && keepingUpNow() && !backlogged &&
-        finals?.idle != false // a preview would wait for the final decode on the shared decoder
+        finals?.idle != false && parallel?.idle != false // a preview would wait for the final decode on the shared decoder
 
     /** True while queued audio is still being drained (see [LocalPcmCapture.backlogged]). */
     val backlogged: Boolean get() = asyncPump?.backlogged ?: checkNotNull(pump).backlogged
@@ -109,6 +113,7 @@ internal class OfflineDictationPipeline(
     fun advance(): Outcome {
         outcome = Outcome.QUIET
         finals?.drain(::applyFinal)
+        parallel?.drain(::applyFinal)
         return when (asyncPump?.tick() ?: checkNotNull(pump).tick()) {
             LocalPcmCapture.Tick.CLOSED -> {
                 clearRoute()
@@ -200,20 +205,22 @@ internal class OfflineDictationPipeline(
     /** Reserves the sentence's place in the archive order, then hands its decode to the second thread. */
     private fun deferFinal(current: OfflineDictationResults.Route, pending: Observation.PendingFinal) {
         val queue = finals
-        val key = if (queue == null) null else currentUtterance(current)
+        val key = if (queue == null && parallel == null) null else currentUtterance(current)
         val view = results.currentPreview(current) // read before defer() clears the preview
-        if (queue == null || key == null || !results.defer(key)) {
+        if (key == null || !results.defer(key)) {
             pending.wipe(); endUtterance(); return
         }
         val order = step
         utterance = null
         step = 0L
         onFinalWaiting(key, current, view)
+<<<<<<< HEAD
         val liveText = view?.let { it.stable + it.tentative }
         // Live words on screen bound the decode in time; without them the decode is unlimited, so no speech is lost.
         pending.limitMs = if (liveText.isNullOrBlank()) 0 else finalTimeLimitMs(pending.pcm.size)
-        queue.submit(DictationFinalQueue.Final(current, key, order, pending, liveText),
-            { routeCurrent(current) }, ::applyFinal, ::archiveFromLive)
+        val final = DictationFinalQueue.Final(current, key, order, pending, liveText)
+        if (parallel != null) parallel.submit(final, { routeCurrent(current) }, ::applyFinal, ::archiveFromLive)
+        else checkNotNull(queue).submit(final, { routeCurrent(current) }, ::applyFinal, ::archiveFromLive)
     }
 
     /** The waiting audio reached its bound, or the final decode heard no words: keep the sentence as a review-only entry of
@@ -330,6 +337,7 @@ internal class OfflineDictationPipeline(
         if (route == null) return
         endUtterance()
         route = null
+        parallel?.revoke(::finished)
         canary?.clearRoute()
         whisperWindow?.clearRoute()
         recognizer.reset()
@@ -343,7 +351,7 @@ internal class OfflineDictationPipeline(
             asyncPump?.close() ?: pump?.close()
         } finally {
             try { finals?.close() } finally {
-                try { clearRoute() } finally { try { canary?.close() } finally { whisperWindow?.close() } }
+                try { clearRoute() } finally { try { parallel?.close() } finally { try { canary?.close() } finally { whisperWindow?.close() } } }
             }
         }
     }
