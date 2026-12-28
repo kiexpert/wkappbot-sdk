@@ -2793,11 +2793,14 @@ if len(matches)==1:
 ' || true)"
   KK_FOCUS="$(kk_front_focus || true)"
   if [ -n "$KK_WM_VISIBLE" ] && [ -n "$KK_BG" ] && [ -n "$KK_FOCUS" ]; then break; fi
+  KK_BG_SEEN="$KK_BG"
   KK_BG=""
   sleep 1
 done
 if [ -z "$KK_BG" ]; then
   printf 'WindowManager focus: %s\n%s\nAppBot exposure: %s\n' "$KK_FOCUS" "$KK_LAYOUT" "$KK_INVENTORY"
+  # which of the three was missing on the last try
+  printf 'layout proven=%s; focus=%s; background row=%s\n' "${KK_WM_VISIBLE:-no}" "${KK_FOCUS:-none}" "${KK_BG_SEEN:-none}"
   if [ -z "$KK_WM_VISIBLE" ] || ! [ -n "$KK_FOCUS" ]; then
     echo "FAIL: fixture layout is not proven (Settings freeform focused and Kakao visible)"
   else
