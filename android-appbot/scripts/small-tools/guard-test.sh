@@ -44,6 +44,17 @@ export FAKE_USERS=/bin/sh
 refused kubectl get pods; refused kubectl --kubeconfig f apply -f x; refused kubectl exec p -- ls
 runs kubectl config view
 FAKE_USERS=; export FAKE_VIEW_RC=1; refused kubectl get pods; unset FAKE_VIEW_RC
+# gh: only listed verbs, no extension/alias/copilot, no browser or editor flag, and its own editor/browser/pager
+printf '#!/bin/sh\necho RAN\n' > "$T/libwkt_gh.so"; chmod +x "$T/libwkt_gh.so"; ln -s guard.sh "$T/gh"
+runs gh --version; runs gh pr list; runs gh api repos/x/y; runs gh browse -n; runs gh browse --no-browser
+runs gh issue create -t t -b b; runs gh pr diff -e '*.md'; runs gh auth status; runs gh --help; runs gh exit-codes
+refused gh extension install cli/cli; refused gh extension list; refused gh copilot suggest x; refused gh co
+refused gh alias set --shell x id; refused gh alias list; refused gh codespace ssh; refused gh skill install x
+refused gh pr view 1 --web; refused gh pr list -w; refused gh browse; refused gh browse -R o/r
+refused gh pr create --editor; refused gh pr create -e; refused gh issue comment 1 -e; refused gh -- repo list
+printf '#!/bin/sh\necho "$GH_EDITOR|$GH_BROWSER|$GH_PAGER"\n' > "$T/libwkt_gh.so"
+row "gh gets its own editor, browser and pager, not the environment's" \
+    '[ "$(EDITOR=vim GH_EDITOR=vim GH_BROWSER=xdg-open GH_PAGER=less sh "$T/gh" pr list)" = "true|true|cat" ]'
 rm "$T/libwkt_rg.so"
 row "a missing program with no argument is a failure, not a pass" '! sh "$T/rg" >/dev/null 2>&1'
 row "the script run under its own name off the phone does nothing and exits 0" 'sh "$here/wkguard-tool.sh" >/dev/null'

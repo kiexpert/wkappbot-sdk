@@ -22,7 +22,7 @@ ARCH = {"arm64-v8a": "aarch64", "x86_64": "x86_64"}
 # libraries the app already ships: their names are in prepare.RENAMES
 SHIPPED = frozenset({"libc++", "openssl", "c-ares", "libicu", "libsqlite", "zlib"})
 # their names are links to wkguard-tool.sh, which refuses the arguments that start another program
-GUARDED = ("rg", "fd", "fzf", "zip", "yq", "openssl", "ssh", "scp", "ssh-keygen", "kubectl")
+GUARDED = ("rg", "fd", "fzf", "zip", "yq", "openssl", "ssh", "scp", "ssh-keygen", "kubectl", "gh")
 # extra names that run the same file
 ALIASES = {"xz": ("unxz", "xzcat"), "zstd": ("unzstd", "zstdcat")}
 

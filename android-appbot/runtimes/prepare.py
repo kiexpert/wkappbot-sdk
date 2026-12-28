@@ -203,6 +203,24 @@ def deb_members(data, links=False):
     raise SystemExit("deb without data.tar")
 
 
+def tar_members(data):
+    """The files of a release .tar.gz by path, its one top folder removed (no extraction to disk, so no path escapes)."""
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+            files = {}
+            for m in tar.getmembers():
+                name = m.name.lstrip("./")
+                if m.isfile() and name and ".." not in name.split("/"):
+                    files[name] = tar.extractfile(m).read()
+    except (tarfile.TarError, EOFError, OSError):
+        raise SystemExit("not a tar.gz archive")
+    tops = {name.split("/", 1)[0] for name in files}
+    if len(tops) != 1 or any("/" not in name for name in files):
+        raise SystemExit("tar.gz archive without a single top folder")
+    top = tops.pop() + "/"
+    return {name[len(top):]: body for name, body in files.items()}
+
+
 def clang(ndk, triple):
     hosts = sorted((pathlib.Path(ndk) / "toolchains/llvm/prebuilt").iterdir())
     return hosts[0] / "bin" / f"{triple}24-clang"
@@ -311,6 +329,9 @@ def main():
                     licences[f"{pin['name']}-{path.rsplit('/', 1)[1]}.txt"] = data
 
         def package(pin):
+            # A Termux .deb (files under its usr folder) or a release .tar.gz with one top folder (gh, files under it).
+            if pin["url"].endswith(".tar.gz"):
+                return tar_members(fetch(pin, cache)), {}
             files, linked = deb_members(fetch(pin, cache), links=True)
             return ({n[len(TERMUX):]: d for n, d in files.items() if n.startswith(TERMUX)},
                     {n[len(TERMUX):]: d for n, d in linked.items() if n.startswith(TERMUX)})

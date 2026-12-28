@@ -3,9 +3,11 @@
 usage: selftest.py   (also what `prepare.py` without arguments runs)
 """
 import hashlib
+import io
 import pathlib
 import struct
 import sys
+import tarfile
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -55,6 +57,17 @@ def icu_library(names):
     return elf + package + section
 
 
+def release_tar(files):
+    """A .tar.gz of {name: bytes}, the way a release archive is packed."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+        for name, body in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(body)
+            tar.addfile(info, io.BytesIO(body))
+    return buffer.getvalue()
+
+
 def run():
     check(tools.plain("libncursesw.so.6") == "libncursesw.so" and tools.plain("libbz2.so.1.0") == "libbz2.so"
           and tools.plain("libevent_core-2.1.so") == "libevent_core-2.1.so", "a versioned library loses only its version")
@@ -94,6 +107,18 @@ def run():
             check("pin mismatch" in str(error), "other bytes are refused")
     check(prepare.asset_name({"url": "https://x/openssl_1:4.1.1_aarch64.deb"}) == "openssl_1.4.1.1_aarch64.deb",
           "mirror asset names carry no colon")
+
+    archive = release_tar({"gh_2.108.0_linux_arm64/bin/gh": b"binary", "gh_2.108.0_linux_arm64/LICENSE": b"MIT"})
+    check(prepare.tar_members(archive) == {"bin/gh": b"binary", "LICENSE": b"MIT"},
+          "a release archive loses its one top folder")
+    for label, bad in (("two top folders", {"one/bin/gh": b"x", "two/LICENSE": b"y"}),
+                       ("a file at the top", {"bin/gh": b"x", "gh_2.108.0/LICENSE": b"y"}),
+                       ("a path with ..", {"gh_2.108.0/../bin/gh": b"x"})):
+        try:
+            prepare.tar_members(release_tar(bad))
+            check(False, f"a release archive refuses {label}")
+        except SystemExit as error:
+            check("top folder" in str(error), f"a release archive refuses {label}")
 
 
 if __name__ == "__main__":

@@ -16,6 +16,11 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/f/fzf/fzf_0.77.0_aarch64.deb",
     "version": "0.77.0"
    },
+   "gh": {
+    "sha256": "46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02",
+    "url": "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_arm64.tar.gz",
+    "version": "2.108.0"
+   },
    "jq": {
     "sha256": "0eac323797c5d70c35f5fb935c58b5fd7528937584a1aebbd5c5b965d1663afa",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/j/jq/jq_1.8.2_aarch64.deb",
@@ -148,6 +153,14 @@
     "libs": {},
     "missing": [],
     "package": "fzf"
+   },
+   "gh": {
+    "bins": [
+     "bin/gh"
+    ],
+    "libs": {},
+    "missing": [],
+    "package": "gh"
    },
    "jq": {
     "bins": [
@@ -366,6 +379,11 @@
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/f/fzf/fzf_0.77.0_x86_64.deb",
     "version": "0.77.0"
    },
+   "gh": {
+    "sha256": "09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e",
+    "url": "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz",
+    "version": "2.108.0"
+   },
    "jq": {
     "sha256": "b0a35244083a79ff4263b85e9219361d06988d63317eaa52afee92448ae10e1b",
     "url": "https://packages.termux.dev/apt/termux-main/pool/main/j/jq/jq_1.8.2_x86_64.deb",
@@ -498,6 +516,14 @@
     "libs": {},
     "missing": [],
     "package": "fzf"
+   },
+   "gh": {
+    "bins": [
+     "bin/gh"
+    ],
+    "libs": {},
+    "missing": [],
+    "package": "gh"
    },
    "jq": {
     "bins": [

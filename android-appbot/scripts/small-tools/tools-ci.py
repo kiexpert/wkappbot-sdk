@@ -32,6 +32,7 @@ ROWS = [
 ]
 ROWS.append(("sqlite3", "sqlite3 --version && sqlite3 표$$.db 'create table t(a); insert into t values(42); select a from t'",
              "42", True))
+ROWS.append(("gh", "gh --version && gh config get git_protocol", "gh version 2.108.0", True))
 # (tool, command): the argument can start a program, so the tool itself refuses it
 REFUSALS = [
     ("rg", "rg --pre cat 바늘 건초.txt"), ("rg", "rg -z 바늘 건초.txt"), ("fd", "fd 건초 -x cat"), ("fd", "fd -HX cat"),
@@ -46,6 +47,8 @@ ROWS += [("ssh", "ssh -V 2>&1 && ssh-keygen -q -t ed25519 -N '' -f 열쇠$$ && c
           "바늘", True)]
 REFUSALS += [("ssh", "ssh -o ProxyCommand=id -T git@github.com"), ("scp", "scp -S id 건초.txt git@github.com:x"),
              ("ssh-keygen", "ssh-keygen -D /system/lib64/libc.so"), ("kubectl", "kubectl edit configmap c")]
+REFUSALS += [("gh", "gh extension install cli/cli"), ("gh", "gh copilot suggest x"), ("gh", "gh alias set --shell x id"),
+             ("gh", "gh co"), ("gh", "gh pr view 1 --web"), ("gh", "gh issue comment 1 -e"), ("gh", "gh browse")]
 # sqlite3 is built without the commands that start a program or load a library: (command, text it must not print)
 ABSENT = [("sqlite3 :memory: '.shell id'", "uid="), ("sqlite3 :memory: '.system id'", "uid="),
           ("sqlite3 :memory: '.load ./x'", "cannot open"), ("""sqlite3 :memory: '.output "|id"' 'select 1'""", "uid="),
