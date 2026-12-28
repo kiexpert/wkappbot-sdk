@@ -7,7 +7,9 @@ import org.json.JSONObject
 /** Defense in depth for existing command paths, not a sandbox or a shell execution API. */
 internal object CoreCommandGate {
     private const val VERSION_COMMAND = "wkappbot version"
-    private const val MAX_BYTES = 8192
+    // An 8192-byte script (ExecTool.MAX_SCRIPT_BYTES) grows up to four times when its quotes are written into one line.
+    private const val MAX_BYTES = 48 * 1024
+    private const val LONG_TIMEOUT_MS = 8_000L
 
     internal fun cliLine(argv: List<String>, shell: String?): String =
         shell ?: (listOf("wkappbot") + argv).joinToString(" ") { word ->
@@ -44,13 +46,20 @@ internal object CoreCommandGate {
     }
 
     private fun asset(ctx: Context) = LiteShellGate.Asset { ctx.assets.open("wkharness-lite.sh") }
+    private fun companion(ctx: Context) = LiteShellGate.Asset { ctx.assets.open(LiteShellGate.COMPANION) }
 
     fun validate(ctx: Context, line: String, hook: LiteShellGate.Asset = asset(ctx)): String? {
         if (line.isBlank() || '\u0000' in line || line.toByteArray(Charsets.UTF_8).size > MAX_BYTES) {
             return "invalid command"
         }
         return try {
-            LiteShellGate.evaluate(ctx.cacheDir, hook, line, ctx.filesDir)
+            // Over 1024 bytes the shell reader cannot read a command in time: the same harness rules judge that part in
+            // QuickJS, and the hook still runs every other check on the command.
+            val long = line.toByteArray(Charsets.UTF_8).size > LongCommandGate.LIMIT
+            val refused = if (long) {
+                LongCommandGate.refusal({ ctx.assets.open(LongCommandGate.ASSET) }, line, ctx.filesDir.path, LONG_TIMEOUT_MS)
+            } else null
+            refused ?: LiteShellGate.evaluate(ctx.cacheDir, hook, companion(ctx), line, ctx.filesDir, long)
         } catch (_: Exception) {
             "preflight unavailable"
         }

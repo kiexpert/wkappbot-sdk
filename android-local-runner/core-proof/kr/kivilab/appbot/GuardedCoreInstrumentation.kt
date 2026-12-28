@@ -28,6 +28,14 @@ class GuardedCoreInstrumentation : Instrumentation() {
             val refused = "git commit --no-verify -m diagnostic"
             check(CoreCommandGate.validate(app, refused, hook)?.contains("[risk-guard] REFUSED") == true)
             check(read(refused) == null)
+            // the whole command is judged: past 2000 characters and inside a substitution (the hook's companion file)
+            val filler = "echo " + "a".repeat(2100) + "; "
+            for (hidden in listOf(filler + refused, "echo \$($refused)", "echo `$refused`")) {
+                check(CoreCommandGate.validate(app, hidden, hook) != null) { "a hidden forbidden command was allowed" }
+            }
+            // and without that file nothing is judged, so nothing is allowed
+            check(LiteShellGate.evaluate(app.cacheDir, hook, LiteShellGate.Asset { app.assets.open("absent-gate.sh") },
+                "wkappbot version", app.filesDir) != null) { "the hook judged without its companion" }
             check(read("wkappbot version", LiteShellGate.Asset { app.assets.open("absent-hook.sh") }) == null)
             check(read("wkappbot version extra") == null)
             check(read("wkappbot version; printf ignored") == null)

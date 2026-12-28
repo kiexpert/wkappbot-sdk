@@ -113,7 +113,8 @@ public final class RunnerActivity extends Activity {
             throw new IOException("작업 폴더를 만들지 못했습니다.");
         }
         String denial = LiteShellGate.evaluate(getCacheDir(),
-                () -> getAssets().open("wkharness-lite.sh"), source, dir);
+                () -> getAssets().open("wkharness-lite.sh"),
+                () -> getAssets().open(LiteShellGate.COMPANION), source, dir);
         if (denial != null) return "하네스 차단 · 명령 미실행\n" + denial;
         // A refusal probe must never execute its canary, even if a broken hook allows it.
         if (probeOnly) return "하네스 검사 실패 · 차단 예상 명령 미실행";

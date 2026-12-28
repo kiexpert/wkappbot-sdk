@@ -21,7 +21,8 @@
 # refuse. When it allows that, every tool call is refused.
 # ONE SHAPE FOR THE GATE: the gate judges tool_name Bash with a "command", and agy sends run_command with a "CommandLine", so
 # the hook hands the gate a payload it can judge. No command, two commands, or one that is not a string is refused.
-# THE GATE READS 2000 BYTES: a command it cannot see whole is refused here, or its tail would run unjudged.
+# THE GATE READS 1024 BYTES OF A COMMAND (wkharness-lite-gate.sh, no node on the phone): a longer command or target is refused
+# here with the way round it, a script file.
 # AGY'S ENVELOPE: agy sends {modelName, stepIdx, conversationId, artifactDirectoryPath, workspacePaths, transcriptPath,
 # toolCall:{name, args}} and no tool_name (captured live). Only the call is judged: the envelope names agy's own folders on
 # every call, so judging it would refuse harmless calls and would vouch for a path the call itself has no right to.
@@ -330,9 +331,15 @@ case "$TL" in
       G="{\"tool_name\":\"$TOOL\",\"tool_input\":$(plain "$ARGS")}"
     fi ;;
 esac
-# the gate reads the first 2000 bytes: a command or a target it cannot see whole is refused, never judged by its head
-if [ "$CN$FN" != 00 ] && [ "$(printf '%s' "$G" | wc -c)" -gt 1950 ]; then
-  deny "$TOOL text over 1900 bytes, the gate cannot read it whole: split it, or put it in a script file and run that (fail closed)"
+# the gate's companion reads a command up to 1024 bytes: a longer command or target is refused, never judged by its head
+if [ "$CN$FN" != 00 ]; then
+  case "$TL" in
+    bash|run_command|run_shell_command|shell|shell_command|exec|exec_command) T=$(plain "$CV") ;;
+    *) if [ "$FN" -gt 0 ]; then T=$(plain "$FV"); else T=$G; fi ;;
+  esac
+  if [ "$(printf '%s' "$T" | wc -c)" -gt 1024 ]; then
+    deny "$TOOL text over 1024 bytes, the gate cannot read it whole: put the long part in a script file and run that file (fail closed)"
+  fi
 fi
 rungate "$G"
 case "$RC" in

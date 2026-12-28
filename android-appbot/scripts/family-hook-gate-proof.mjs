@@ -16,7 +16,10 @@ if (!hookArg || !gateArg) {
 }
 const hookSrc = path.resolve(hookArg);
 const gateSrc = path.resolve(gateArg);
-for (const f of [hookSrc, gateSrc]) {
+// The gate sources this reader from beside itself, on the phone too: it must sit beside GATE_FILE.
+const COMPANION = 'wkharness-lite-gate.sh';
+const companionSrc = path.join(path.dirname(gateSrc), COMPANION);
+for (const f of [hookSrc, gateSrc, companionSrc]) {
   if (!fs.existsSync(f)) {
     console.error('missing file: ' + f);
     process.exit(2);
@@ -103,7 +106,8 @@ const FLAT = [
   agy('an argument that is only called tool_name', { tool_name: 'run_command', tool_input: { CommandLine: 'ls', tool_name: 'read_file' } }, 'allow'),
   agy('danger after 2100 characters', run('echo ' + 'e'.repeat(2100) + ' ; rm -rf /'), 'deny'),
   agy('danger in a command of 1000 characters', run('echo ' + 'e'.repeat(1000) + ' ; rm -rf /'), 'deny'),
-  agy('a command of 1500 characters', run('echo ' + 'e'.repeat(1500)), 'allow'),
+  agy('a harmless command of 1000 characters', run('echo ' + 'e'.repeat(1000)), 'allow'),
+  agy('a command of 1500 characters', run('echo ' + 'e'.repeat(1500)), 'deny'),
   agy('a Korean command', run('echo ' + '\uAC00'.repeat(300)), 'allow'),
   agy('a 12 KB source file', { tool_name: 'write_to_file', tool_input: { CodeContent: 'val a = "b\\n" // {x}\n'.repeat(570), TargetFile: 'notes.txt' } }, 'allow'),
   agy('a 12 KB file into .git', { tool_name: 'write_to_file', tool_input: { CodeContent: 'x'.repeat(12000), TargetFile: 'repo/.git/config' } }, 'deny'),
@@ -191,6 +195,7 @@ function runCase(c) {
     const gate = path.join(app, 'wkharness-lite.sh');
     fs.copyFileSync(hookSrc, hook);
     fs.copyFileSync(gateSrc, gate);
+    fs.copyFileSync(companionSrc, path.join(app, COMPANION));
     linkTools(tools);
     if (process.env.HOOK_SH) {
       fs.rmSync(path.join(tools, 'sh'));

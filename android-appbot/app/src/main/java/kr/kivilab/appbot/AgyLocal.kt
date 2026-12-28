@@ -1,5 +1,6 @@
 package kr.kivilab.appbot
 
+import kr.kivilab.appbot.guard.LiteShellGate
 import org.json.JSONObject
 import java.io.File
 
@@ -32,6 +33,7 @@ internal class AgyLocal(
                 hookFiles = listOf(
                     File(files, "agy/${FamilyHookSetup.SCRIPT_NAME}"),
                     File(files, "agy/$GATE"),
+                    File(files, "agy/${LiteShellGate.COMPANION}"),
                     File(home, ".gemini/config/hooks.json"),
                 ),
             ),
@@ -53,9 +55,13 @@ internal class AgyLocal(
         val script = assetText(FamilyHookSetup.SCRIPT_NAME)
             ?: return FamilyHookResult.NotReady("${FamilyHookSetup.SCRIPT_NAME} is not in this build")
         val gate = assetText(GATE) ?: return FamilyHookResult.NotReady("the shell gate is not in this build")
+        // the gate sources this reader from beside itself; without it only the first 2000 bytes would be judged
+        val reader = assetText(LiteShellGate.COMPANION)
+            ?: return FamilyHookResult.NotReady("the shell gate's companion is not in this build")
         val gateFile = File(files, "agy/$GATE")
         try {
             gateFile.parentFile?.mkdirs()
+            File(files, "agy/${LiteShellGate.COMPANION}").writeText(reader, Charsets.UTF_8)
             gateFile.writeText(gate, Charsets.UTF_8)
         } catch (e: java.io.IOException) {
             return FamilyHookResult.NotReady("the shell gate could not be written: ${e.message}")
