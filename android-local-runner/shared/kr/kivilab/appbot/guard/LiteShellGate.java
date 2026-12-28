@@ -21,17 +21,28 @@ public final class LiteShellGate {
     public interface Asset { InputStream open() throws IOException; }
     private LiteShellGate() {}
 
+    /** The reader the hook sources from beside itself; alone the hook judges only the first 2000 bytes. */
+    public static final String COMPANION = "wkharness-lite-gate.sh";
+
     /** Evaluate this exact command before launching it; absence of a usable hook is not permission. */
-    public static String evaluate(File cache, Asset assetSource, String command, File cwd) throws Exception {
+    public static String evaluate(File cache, Asset assetSource, Asset companionSource, String command, File cwd) throws Exception {
         File root = Files.createTempDirectory(cache.toPath(), "guard-").toFile();
         File tools = new File(root, "tools");
         File script = new File(tools, "wkharness-lite.sh");
+        File companion = new File(tools, COMPANION);
         try {
             if (!tools.mkdir()) throw new IOException("하네스 작업 폴더 준비 실패");
             // Interpreted data from the signed APK. No executable download or chmod.
             try (InputStream asset = assetSource.open()) {
                 Files.copy(asset, script.toPath());
             }
+            // Never judge without the whole-command reader.
+            try (InputStream asset = companionSource.open()) {
+                Files.copy(asset, companion.toPath());
+            } catch (IOException missing) {
+                return "하네스 동반 파일이 없어 실행하지 않았어요 (" + COMPANION + ")";
+            }
+            if (companion.length() == 0) return "하네스 동반 파일이 비어 있어 실행하지 않았어요 (" + COMPANION + ")";
             JSONObject request = new JSONObject()
                     .put("session_id", UUID.randomUUID().toString())
                     .put("hook_event_name", "PreToolUse")
@@ -65,6 +76,7 @@ public final class LiteShellGate {
             }
         } finally {
             script.delete();
+            companion.delete();
             tools.delete();
             // Hook state lives only under the one-use directory; it cannot become a persistent bypass.
             deleteTree(new File(root, ".tmp"));

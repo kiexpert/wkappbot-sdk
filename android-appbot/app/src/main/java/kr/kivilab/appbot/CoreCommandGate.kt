@@ -44,13 +44,14 @@ internal object CoreCommandGate {
     }
 
     private fun asset(ctx: Context) = LiteShellGate.Asset { ctx.assets.open("wkharness-lite.sh") }
+    private fun companion(ctx: Context) = LiteShellGate.Asset { ctx.assets.open(LiteShellGate.COMPANION) }
 
     fun validate(ctx: Context, line: String, hook: LiteShellGate.Asset = asset(ctx)): String? {
         if (line.isBlank() || '\u0000' in line || line.toByteArray(Charsets.UTF_8).size > MAX_BYTES) {
             return "invalid command"
         }
         return try {
-            LiteShellGate.evaluate(ctx.cacheDir, hook, line, ctx.filesDir)
+            LiteShellGate.evaluate(ctx.cacheDir, hook, companion(ctx), line, ctx.filesDir)
         } catch (_: Exception) {
             "preflight unavailable"
         }
