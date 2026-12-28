@@ -889,6 +889,7 @@ class McpServer : Service() {
             // Host-owned app launch / intent tools: advertised next to the core's list so the parity table is true.
             AppLaunchTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             SpeakTool.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
+            MediaCodecPcmProbe.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             SessionTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             TASK_TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             A11yLlmTools.extendSchemas(arr)
@@ -926,6 +927,7 @@ class McpServer : Service() {
                 .put("key", JSONObject().put("type", "string"))))
             .also { arr -> StorageTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> MediaTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
+            .also { arr -> MediaCodecPcmProbe.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> AppLaunchTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> SpeakTool.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> SessionTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
@@ -1252,6 +1254,7 @@ class McpServer : Service() {
         if (name == "ime_type" || name == "ime_key") return imeCall(name, a)
         StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         MediaTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        MediaCodecPcmProbe.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         if (name == "wkappbot_cli" && argvOf(a.opt("args")).getOrNull(0)?.lowercase() == "browser")
             return BrowserTools.cli(applicationContext, argvOf(a.opt("args")), controlReturn).let { textResult(it, it.contains("\"ok\":false")) }
         val svc = AppBotA11yService.instance
