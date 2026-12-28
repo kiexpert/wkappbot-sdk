@@ -2695,7 +2695,16 @@ else
   printf '%s' "$KK_OPEN" | grep -q '"refusal":"[^"]' || { echo "FAIL: the refusal text is empty"; exit 1; }
   echo "PASS: off-screen launch refused by Android with its exact refusal text (recorded above); fallback not requested"
   adb shell am force-stop com.kakao.talk || true
-  KK_FB="$(mcp_tool kakao_open '{}')"
+  KK_MAIN_BEFORE="$(adb shell dumpsys window displays | grep 'mCurrentFocus' | head -1)"
+  KK_DEFAULT="$(mcp_tool kakao_open '{}')"
+  echo "KAKAO-OFFSCREEN kakao_open {} -> $KK_DEFAULT"
+  printf '%s' "$KK_DEFAULT" | grep -q '"fallback":"not requested"' || { echo "FAIL: kakao_open without fallback must not ask for the main screen"; exit 1; }
+  sleep 3
+  KK_MAIN_AFTER="$(adb shell dumpsys window displays | grep 'mCurrentFocus' | head -1)"
+  [ "$KK_MAIN_BEFORE" = "$KK_MAIN_AFTER" ] || { echo "FAIL: a refused off-screen launch moved the main screen: $KK_MAIN_BEFORE -> $KK_MAIN_AFTER"; exit 1; }
+  echo "PASS: a refused off-screen launch leaves the main screen alone"
+  adb shell am force-stop com.kakao.talk || true
+  KK_FB="$(mcp_tool kakao_open '{"fallback":true}')"
   echo "KAKAO-OFFSCREEN kakao_open fallback=true -> $KK_FB"
   printf '%s' "$KK_FB" | grep -q '"fallback":"opened on the main screen"' || { echo "FAIL: the fallback did not open KakaoTalk on the main screen"; exit 1; }
   sleep 3

@@ -38,8 +38,8 @@ object KakaoTools {
             windowArgs().put("pages", int("Scroll-back pages to gather in that same window, default 0"))),
         Triple("kakao_files", "Read-only: files KakaoTalk saved that this app can see (granted Download folder, MediaStore under Android/media/com.kakao.talk); name, size, date",
             JSONObject().put("limit", int("Max files per source, default 100"))),
-        Triple("kakao_open", "Open KakaoTalk on an off-screen virtual display so the phone screen is not touched; if Android refuses, the exact refusal is returned and, with fallback true (default), KakaoTalk is opened normally",
-            JSONObject().put("fallback", JSONObject().put("type", "boolean").put("description", "Open on the main screen when the off-screen launch is refused (default true)"))),
+        Triple("kakao_open", "Open KakaoTalk on an off-screen virtual display so the phone screen is not touched; if Android refuses, the exact refusal is returned and nothing opens; only with fallback true is KakaoTalk then opened on the main screen, which takes the focus",
+            JSONObject().put("fallback", JSONObject().put("type", "boolean").put("description", "Open on the main screen, taking the focus, when the off-screen launch is refused (default false)"))),
     )
     val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
 
@@ -51,7 +51,7 @@ object KakaoTools {
         "kakao_rooms" -> withWindow(a) { rooms(it, a.optInt("limit", 50).coerceIn(1, 200)) }
         "kakao_read" -> withWindow(a) { read(it, a.optInt("pages", 0).coerceIn(0, 5)) }
         "kakao_files" -> files(ctx, a.optInt("limit", 100).coerceIn(1, 500))
-        "kakao_open" -> open(ctx, a.optBoolean("fallback", true))
+        "kakao_open" -> open(ctx, fallbackAsked(a))
         else -> null
     }
 
@@ -92,10 +92,17 @@ object KakaoTools {
         } catch (e: Exception) {
             refused = (e.javaClass.simpleName + ": " + (e.message ?: "")).take(1500)
         }
+        return afterRefusal(refused, fallback) { ctx.startActivity(launch) }
+    }
+
+    /** The main screen is the owner's: nothing opens there unless the caller asks for it. */
+    internal fun fallbackAsked(a: JSONObject): Boolean = a.optBoolean("fallback", false)
+
+    internal fun afterRefusal(refused: String, fallback: Boolean, openOnMain: () -> Unit): String {
         val out = JSONObject().put("ok", false).put("error", "offscreen_refused").put("refusal", refused)
         if (!fallback) return out.put("fallback", "not requested").toString()
         return try {
-            ctx.startActivity(launch)
+            openOnMain()
             out.put("fallback", "opened on the main screen").toString()
         } catch (e: Exception) {
             out.put("fallback", "main-screen launch failed: " + (e.javaClass.simpleName + ": " + (e.message ?: "")).take(200)).toString()
