@@ -94,6 +94,22 @@ class TypedSecretRoadsTest {
         assertTrue(record, "rm -r x" in record)
     }
 
+    /** The record is the audit trail too: typed words go, another command beside or inside them stays. */
+    private fun recorded(command: String) = FlowSteps.hideInCommand(command)
+
+    @Test fun aSubstitutionStaysReadable() {
+        assertEquals("input text $(rm -r x)", recorded("input text $(rm -r x)").first)
+        assertEquals("input text `rm -r x` ***", recorded("input text `rm -r x` $code").first)
+        assertEquals(listOf(code), recorded("input text $(rm -r x; ls) $code").second)
+        assertEquals("input text $(input text ***)", recorded("input text $(input text $code)").first)
+    }
+
+    @Test fun whatFollowsInsideAnEnclosingQuoteStaysReadable() {
+        assertEquals("""exec bash -c "input text *** && rm -r x"""", recorded("""exec bash -c "input text $code && rm -r x"""").first)
+        assertEquals("""bash -c 'input text ***'; rm -r x""", recorded("""bash -c 'input text $code'; rm -r x""").first)
+        assertEquals("input text ***", recorded("""input text "a; $code"""").first)
+    }
+
     /** The field still shows the code: a later read, or a background task's stored answer, records none of it. */
     @Test fun aLaterReadOfTheScreen() {
         call("a11y_type", JSONObject().put("text", code))
