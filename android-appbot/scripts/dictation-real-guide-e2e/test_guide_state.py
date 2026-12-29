@@ -11,55 +11,55 @@ def snapshot(status,live=True,card=True,expanded=False,start=False):
   c=ET.SubElement(root,"node",{"resource-id":"home_dictation_card"})
   if live:ET.SubElement(c,"node",{"resource-id":"local_dictation_live_progress","text":"(대기 중)…"})
   ET.SubElement(c,"node",{"resource-id":"dictation_status_event","text":status})
-  if start:ET.SubElement(c,"node",{"text":"자동 받아쓰기 켜기"})
+  if start:ET.SubElement(c,"node",{"text":"자동 속삭속기 켜기"})
  for n in root.iter("node"):n.set("package",PACKAGE)
  return list(root.iter("node"))
 
 class GuideStateTest(unittest.TestCase):
  def test_strict_initial(self):
-  self.assertTrue(active(snapshot("받아쓰는 중 · 자동 음향 분석")))
-  self.assertFalse(active(snapshot("받아쓰기가 밀리고 있어요.")))
+  self.assertTrue(active(snapshot("속삭속기 중 · 자동 음향 분석")))
+  self.assertFalse(active(snapshot("속삭속기가 밀리고 있어요.")))
  def test_live_lag_after_active_route(self):
-  self.assertTrue(returned_guide(snapshot("받아쓰기가 밀리고 있어요.")))
-  self.assertTrue(returned_guide(snapshot("받아쓰는 중 · 자동 음향 분석")))
+  self.assertTrue(returned_guide(snapshot("속삭속기가 밀리고 있어요.")))
+  self.assertTrue(returned_guide(snapshot("속삭속기 중 · 자동 음향 분석")))
  def test_no_stale_or_stopped(self):
-  self.assertFalse(returned_guide(snapshot("받아쓰기가 밀리고 있어요.",live=False)))
-  self.assertFalse(returned_guide(snapshot("받아쓰기가 밀리고 있어요.",start=True)))
-  self.assertFalse(returned_guide(snapshot("받아쓰기가 밀리고 있어요.",card=False)))
-  self.assertFalse(returned_guide(snapshot("받아쓰기가 밀리고 있어요.",expanded=True)))
-  self.assertFalse(returned_guide(snapshot("받아쓰기 중지됨")))
+  self.assertFalse(returned_guide(snapshot("속삭속기가 밀리고 있어요.",live=False)))
+  self.assertFalse(returned_guide(snapshot("속삭속기가 밀리고 있어요.",start=True)))
+  self.assertFalse(returned_guide(snapshot("속삭속기가 밀리고 있어요.",card=False)))
+  self.assertFalse(returned_guide(snapshot("속삭속기가 밀리고 있어요.",expanded=True)))
+  self.assertFalse(returned_guide(snapshot("속삭속기 중지됨")))
  def test_prior_active_required_and_allowed_lag(self):
-  active_nodes=snapshot("받아쓰는 중 · 자동 음향 분석")
+  active_nodes=snapshot("속삭속기 중 · 자동 음향 분석")
   proof=ET.tostring(active_nodes[0])
   self.assertTrue(onboarding_active_proof(proof))
-  lag=snapshot("받아쓰기가 밀리고 있어요.")
+  lag=snapshot("속삭속기가 밀리고 있어요.")
   self.assertTrue(capture_ready(lag,True,True))
   self.assertFalse(capture_ready(lag,False,True))
   self.assertFalse(capture_ready(lag,True,False))
   with self.assertRaises(RuntimeError):onboarding_active_proof(ET.tostring(lag[0]))
-  with self.assertRaises(RuntimeError):onboarding_active_proof(ET.tostring(snapshot("받아쓰는 중 · 자동 음향 분석",live=False)[0]))
+  with self.assertRaises(RuntimeError):onboarding_active_proof(ET.tostring(snapshot("속삭속기 중 · 자동 음향 분석",live=False)[0]))
  def test_stale_finished_unrelated_fixture_rejected(self):
-  for nodes in (snapshot("받아쓰기가 밀리고 있어요.",live=False),snapshot("받아쓰기 중지됨"),
-                snapshot("받아쓰기가 밀리고 있어요.",start=True),snapshot("받아쓰기가 밀리고 있어요.",card=False),
-                snapshot("받아쓰기가 밀리고 있어요.",expanded=True)):
+  for nodes in (snapshot("속삭속기가 밀리고 있어요.",live=False),snapshot("속삭속기 중지됨"),
+                snapshot("속삭속기가 밀리고 있어요.",start=True),snapshot("속삭속기가 밀리고 있어요.",card=False),
+                snapshot("속삭속기가 밀리고 있어요.",expanded=True)):
    self.assertFalse(capture_ready(nodes,True,True))
-  nodes=snapshot("받아쓰기가 밀리고 있어요.")
+  nodes=snapshot("속삭속기가 밀리고 있어요.")
   for n in nodes:n.set("package","unrelated.app")
   self.assertFalse(capture_ready(nodes,True,True))
   with self.assertRaises(RuntimeError):onboarding_active_proof(ET.tostring(nodes[0]))
-  nodes=snapshot("받아쓰는 중 · 자동 음향 분석")
+  nodes=snapshot("속삭속기 중 · 자동 음향 분석")
   nodes[0].set("resource-id","fixture_debug")
   self.assertFalse(capture_ready(nodes,True,True))
   with self.assertRaises(RuntimeError):onboarding_active_proof(ET.tostring(nodes[0]))
  def test_mixed_foreign_overlay_raw_rejected(self):
-  nodes=snapshot("받아쓰는 중 · 자동 음향 분석")
+  nodes=snapshot("속삭속기 중 · 자동 음향 분석")
   foreign=ET.SubElement(nodes[0],"node",{"package":"other.app"})
   raw=ET.tostring(nodes[0])
   with self.assertRaises(AssertionError):own_nodes(raw)
   with self.assertRaises(RuntimeError):onboarding_active_proof(raw)
   self.assertFalse(capture_ready(nodes+[foreign],True,True))
  def test_fresh_dump_requires_exact_marker_unique_path_and_rejects_stale(self):
-  valid=ET.tostring(snapshot("받아쓰는 중 · 자동 음향 분석")[0])
+  valid=ET.tostring(snapshot("속삭속기 중 · 자동 음향 분석")[0])
   paths=[]
   def response(serial,*args,**kwargs):
    if args[:3]==("shell","uiautomator","dump"):
@@ -82,8 +82,8 @@ class GuideStateTest(unittest.TestCase):
  def test_two_consecutive_current_snapshots_and_revocation(self):
   with tempfile.TemporaryDirectory() as td:
    d=pathlib.Path(td);(d/"onboarding").mkdir();(d/"guide").mkdir()
-   (d/"onboarding"/"04-actual-active.xml").write_bytes(ET.tostring(snapshot("받아쓰는 중 · 자동 음향 분석")[0]))
-   valid=snapshot("받아쓰기가 밀리고 있어요.");stale=snapshot("받아쓰기가 밀리고 있어요.",live=False)
+   (d/"onboarding"/"04-actual-active.xml").write_bytes(ET.tostring(snapshot("속삭속기 중 · 자동 음향 분석")[0]))
+   valid=snapshot("속삭속기가 밀리고 있어요.");stale=snapshot("속삭속기가 밀리고 있어요.",live=False)
    def pair(nodes):return nodes,ET.tostring(nodes[0])
    ok="android.permission.POST_NOTIFICATIONS: granted=true, flags=[]\nandroid.permission.RECORD_AUDIO: granted=true, flags=[]"
    with patch("guide_e2e.dump",side_effect=[pair(valid),pair(stale),pair(valid),pair(valid)]) as read,patch("guide_e2e.adb",return_value=ok),patch("guide_e2e.time.sleep"),patch("guide_e2e.save") as save:

@@ -27,14 +27,14 @@ internal fun DictationLocalGitControls() {
         Text(when (it) {
             DictationLocalGit.Outcome.SAVED -> "기기 내 Git 저장 완료"
             DictationLocalGit.Outcome.UNCHANGED -> "이미 같은 내용이 저장돼 있어요"
-            DictationLocalGit.Outcome.EMPTY -> "저장할 받아쓰기 기록이 없어요"
+            DictationLocalGit.Outcome.EMPTY -> "저장할 속삭속기 기록이 없어요"
             DictationLocalGit.Outcome.UNAVAILABLE -> "기기 내 Git 저장 실패 또는 미지원"
             DictationLocalGit.Outcome.PAUSE_REQUIRED -> "이 기기의 SQLite는 녹음 종료 후 저장할 수 있어요"
         })
     }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
-        title = { Text("현재 받아쓰기 기록 저장") },
+        title = { Text("현재 속삭속기 기록 저장") },
         text = { Text("원문과 수정 내용 전체를 앱의 비공개 Git 기록에 저장합니다. 외부 전송과 자동 교정은 없습니다. 원문을 나중에 지워도 과거 Git 기록은 남고 앱 데이터 삭제 시 기록도 삭제됩니다.") },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("취소") } },
         confirmButton = { TextButton(onClick = {

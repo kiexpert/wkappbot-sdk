@@ -160,7 +160,7 @@ def main(telemetry=None):
    telemetry.prepare();telemetry_prepared=True
    continue # UI may have changed during legitimate named-token setup
   if not pressed_start:
-   b=one(n,lambda x:own(x) and x.get("text")=="자동 받아쓰기 켜기")
+   b=one(n,lambda x:own(x) and x.get("text")=="자동 속삭속기 켜기")
    if b is not None:
     save(a.evidence,"02-dictation-start",raw,s)
     pressed_start=True;tap(s,b)
@@ -170,7 +170,7 @@ def main(telemetry=None):
     print("Normal Guide dictation start selected; waiting for native model",flush=True);time.sleep(1);continue
    if start_scrolls>=12:raise RuntimeError("Normal Guide start button not visible")
    scroll(s,False);start_scrolls+=1;time.sleep(.5);continue
-  if any(x in owntext for x in ("모델을 받지 못했어요","받아쓰기를 시작하지 못했어요","마이크 또는 모델 준비에 실패했어요")):
+  if any(x in owntext for x in ("모델을 받지 못했어요","속삭속기를 시작하지 못했어요","마이크 또는 모델 준비에 실패했어요")):
    save(a.evidence,"04-native-model-blocked",raw,s)
    raise RuntimeError("Native model/capture preparation failed")
   if "기존 앱봇 알림을 허용해 주세요" in owntext:raise RuntimeError("Notification gate still blocks capture after grant")
@@ -182,7 +182,7 @@ def self_test():
  real=(check_emulator,adb,ui,tap,save,from_evidence)
  def node(**a):return ET.Element("node",a)
  card=node(package=PACKAGE,**{"resource-id":"home_dictation_card"})
- card.append(node(package=PACKAGE,text="받아쓰는 중 · 자동 음향 분석",**{"resource-id":"dictation_status_event"}))
+ card.append(node(package=PACKAGE,text="속삭속기 중 · 자동 음향 분석",**{"resource-id":"dictation_status_event"}))
  card.append(node(package=PACKAGE,text="(대기 중)…",**{"resource-id":"local_dictation_live_progress"}))
  guide=node(package=PACKAGE,**{"resource-id":"appbot_guide_tab"})
  active_screen=[guide,*card.iter("node")]

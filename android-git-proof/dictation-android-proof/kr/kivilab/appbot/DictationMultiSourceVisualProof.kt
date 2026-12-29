@@ -143,7 +143,7 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             check(compactState.stateDescription?.toString()?.contains("스테레오 연결 경로 정보 없음") == true)
             check(guide.none { tag(it) == "dictation_guide_queue_state" || tag(it) == "dictation_capture_route_status" })
             check(guide.none { it.text?.toString() == "실시간 속기" })
-            check(guide.none { it.text?.toString()?.contains("받아쓰기가 밀리고 있어요.") == true })
+            check(guide.none { it.text?.toString()?.contains("속삭속기가 밀리고 있어요.") == true })
             check(guide.count { it.text?.toString()?.contains("일부 음성이 빠졌어요.") == true } == 1)
             check(guide.none { it.text?.toString()?.contains("교정중") == true })
             screenshot(File(output, "01-unassigned.png"))

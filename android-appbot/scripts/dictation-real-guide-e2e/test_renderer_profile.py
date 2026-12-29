@@ -11,7 +11,7 @@ def actual(state="마이크 활성 · 모델 준비됨",queue=NORMAL,stop=True,e
  card=n(root,"home_dictation_card");n(card,"dictation_guide_current_state",state)
  if queue is not None:n(card,"dictation_guide_queue_state",queue)
  if stop:
-  b=n(card,"dictation_stop_capture",enabled=enabled);n(b,text="받아쓰기 중지")
+  b=n(card,"dictation_stop_capture",enabled=enabled);n(b,text="속삭속기 중지")
  if live:
   p=n(card,"local_dictation_live_progress");n(p,"dictation_live_horizontal_body","(대기 중)…")
  if route is not None:n(card,"dictation_capture_route_status",route)
@@ -45,7 +45,7 @@ class DensityProfileTest(unittest.TestCase):
   loss=density(state="마이크 활성 · 모노 · 입력 누락")[2]
   self.assertFalse(renderer_ready(loss,DENSITY));self.assertEqual(quality_sample(loss,1,DENSITY)["queue"],LOST)
  def test_reject_stale_ambiguous_unknown_foreign(self):
-  for state in ("마이크 비활성","마이크 비활성 · 입력 누락","마이크 중단 · 입력 접근 거부","마이크 활성 · 경로 미확정 · 정상","마이크 활성 · 스테레오 확인 중 · 정상","마이크 활성 · fake · 정상","받아쓰기 중지 중 · 모노 · 정상","마이크 활성 · 모노","마이크 활성 · 모노 · fake"):
+  for state in ("마이크 비활성","마이크 비활성 · 입력 누락","마이크 중단 · 입력 접근 거부","마이크 활성 · 경로 미확정 · 정상","마이크 활성 · 스테레오 확인 중 · 정상","마이크 활성 · fake · 정상","속삭속기 중지 중 · 모노 · 정상","마이크 활성 · 모노","마이크 활성 · 모노 · fake"):
    self.assertFalse(renderer_ready(density(state=state)[2],DENSITY))
   for kwargs in ({"stop":False},{"enabled":"false"},{"live":False}):self.assertFalse(renderer_ready(density(**kwargs)[2],DENSITY))
   for tag,text,pkg in (("dictation_guide_header","",PACKAGE),("dictation_guide_current_state","마이크 활성 · 모노 · 정상",PACKAGE),("fixture_ui","",PACKAGE),("","", "foreign.app"),("dictation_cancel_preparation","준비 취소",PACKAGE)):
@@ -85,12 +85,12 @@ class RendererProfileTest(unittest.TestCase):
   self.assertTrue(renderer_ready(actual(queue=BEHIND)[2]))
   self.assertFalse(quiet_ready(actual(queue=BEHIND)[2]))
  def test_bad_closed_state_or_cancel_stop(self):
-  for state in ("마이크 비활성","마이크와 모델 준비 중","받아쓰기 중지 중","받아쓰는 중 · 자동 음향 분석"):
-   root,card,_=actual(state=state);n(card,"dictation_status_event","받아쓰는 중 · 자동 음향 분석")
+  for state in ("마이크 비활성","마이크와 모델 준비 중","속삭속기 중지 중","속삭속기 중 · 자동 음향 분석"):
+   root,card,_=actual(state=state);n(card,"dictation_status_event","속삭속기 중 · 자동 음향 분석")
    self.assertFalse(renderer_ready(list(root.iter("node"))))
   for kwargs in ({"stop":False},{"enabled":"false"},{"live":False},{"queue":LOST},{"queue":None}):
    self.assertFalse(renderer_ready(actual(**kwargs)[2]))
-  for tag,text in (("dictation_cancel_preparation","준비 취소"),("dictation_stop_capture","받아쓰기 중지"),("","자동 받아쓰기 켜기"),("","받아쓰기 다시 시작")):
+  for tag,text in (("dictation_cancel_preparation","준비 취소"),("dictation_stop_capture","속삭속기 중지"),("","자동 속삭속기 켜기"),("","속삭속기 다시 시작")):
    root,card,_=actual();n(card,tag,text)
    self.assertFalse(renderer_ready(list(root.iter("node"))))
   root,card,_=actual();n(root,text="고급 설정 접기")
