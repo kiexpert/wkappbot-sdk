@@ -27,12 +27,13 @@ def explicit_scripts(workflow, cwd):
     return {(cwd / f).resolve().relative_to(ROOT).as_posix() for f in lines}
 
 
-def scripted_tests(workflow):
+def scripted_tests(workflow, script=None):
     """Tests run by the Rank15 suite script, counted only while the workflow runs that script."""
     name = '.github/workflows/scripts/run-rank15-exact-tests.sh'
     if not re.search(r'(?m)^\s*(?:- )?run:\s*bash ' + re.escape(name) + r'\s*$', workflow):
         return set()
-    script = (ROOT / name).read_text(encoding='utf-8')
+    if script is None:
+        script = (ROOT / name).read_text(encoding='utf-8')
     folders = dict(re.findall(r'(?m)^(\w+)="\$PWD/(experiments/[^"]+)"$', script))
     folders['PWD'] = '.'
     calls = re.findall(r'(?m)^\s*"\$py" "\$(\w+)/([^"]+\.py)"', script)
@@ -54,11 +55,18 @@ def main():
             if p.is_file() and re.fullmatch(r'(?:test[^/]*|[^/]*_test)\.(?:py|cpp|sh|ps1)', p.name):
                 discovered.add(p.relative_to(ROOT).as_posix())
     covered = explicit_scripts(tempo, TEMPO) | explicit_scripts(tts, ROOT / 'experiments/pronunciation-tts')
-    covered |= scripted_tests(tempo)
     # Native test needs both compile and actual execution.
     if (re.search(r'(?m)^\s*g\+\+[^\n]*\btest\.cpp\s+-o\s+/tmp/tempo-pattern-test\s*$', tempo)
             and re.search(r'(?m)^\s*/tmp/tempo-pattern-test\s*$', tempo)):
         covered.add('experiments/tempo-pattern-search/test.cpp')
+    scripted = scripted_tests(tempo)
+    # Control: a test that the suite script stops naming must be reported again.
+    script = (WF / 'scripts/run-rank15-exact-tests.sh').read_text(encoding='utf-8')
+    for test in (scripted & discovered) - covered:
+        without = '\n'.join(line for line in script.splitlines() if '/' + Path(test).name not in line)
+        if test not in discovered - covered - scripted_tests(tempo, without):
+            raise AssertionError(f'a test missing from the suite script was not reported: {test}')
+    covered |= scripted
     for path, (doc, command, reason) in ASSET_TESTS.items():
         if path not in discovered or command not in (ROOT / doc).read_text(encoding='utf-8'):
             raise AssertionError(f'stale asset-test contract: {path}')
