@@ -3,7 +3,7 @@
 `wkpkg` manages the files the AppBot `exec <name>` dispatcher runs: `$HOME/bin/<name>.wasm` (then `$HOME/.local/bin`).
 Pure Node 24, zero external dependencies, no `.wasm` committed here.
 Every write verifies `--sha256` first, writes a temp file in the same folder, fsyncs and renames atomically; the previous verified version is archived under `.bak/` and recorded in `registry.json`.
-Under the phone's Node Permission Model, where `fsyncSync` is disabled, only `ERR_ACCESS_DENIED` is skipped with a warning — other I/O errors still fail the command.
+Under the phone's Node Permission Model, where `fsyncSync` is disabled, only `ERR_ACCESS_DENIED` is skipped with a warning — other errors from syncing the file still fail the command. The folder sync after the rename is best effort for every error.
 
 ## Usage (3 lines)
 

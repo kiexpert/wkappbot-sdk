@@ -901,6 +901,26 @@ test('F-01: install works under the Node Permission Model (fsync ERR_ACCESS_DENI
   okExit(runCliWithPermission(['verify', '--root', root], base), 'permission-mode verify');
 });
 
+test('F-01: a directory sync that fails any way after the rename does not fail the install', () => {
+  if (PERMISSION_MODEL || useInProcess) skipTest('needs a child process with a preload');
+  const { base, root, srcDir } = makeBase();
+  const preload = path.join(base, 'dir-fsync-einval.cjs');
+  writeFileSync(preload, `const fs = require('node:fs');
+const real = fs.fsyncSync;
+fs.fsyncSync = (fd) => {
+  if (fs.fstatSync(fd).isDirectory()) throw Object.assign(new Error('EINVAL: fsync'), { code: 'EINVAL' });
+  return real(fd);
+};
+require('node:module').syncBuiltinESMExports();
+`);
+  const v1 = wasm('dir-fsync-einval');
+  const r = runCli(['install', 'wkhush', srcFile(srcDir, v1), '--sha256', sha(v1), '--root', root],
+    { env: { NODE_OPTIONS: `--require=${preload}` } });
+  okExit(r, 'install with a failing directory sync');
+  assert(readFileSync(path.join(root, 'wkhush.wasm')).equals(v1), 'bytes equal source');
+  okExit(runCli(['verify', '--root', root]), 'verify');
+});
+
 test('F-01: normal Node run has no fsync warning and no warnings field', () => {
   if (PERMISSION_MODEL) skipTest('suite is running under the Node Permission Model');
   const { root, srcDir } = makeBase();

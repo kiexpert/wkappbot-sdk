@@ -140,7 +140,9 @@ function fsyncDir(dir) {
     return;
   }
   try {
-    safeFsync(fd);
+    safeFsync(fd); // still records the skip under the Permission Model
+  } catch {
+    // The rename has happened: a directory sync is best effort for every error. The file's own sync stays strict.
   } finally {
     if (fd !== null) {
       try {
