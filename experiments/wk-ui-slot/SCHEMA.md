@@ -11,7 +11,8 @@
 2. **임의 스크립트/HTML/URL/이미지/폰트 없음** — 슬롯은 텍스트와 5개 의미색 토큰만 갖는다.
    렌더러는 검증된 정규화 문서만 그린다(`textContent` / Compose `Text`).
 3. **모르는 필드는 무시**(`unknown_field` 경고 후 정규화 문서에서 제거) — 상위 호환
-   (forward-compatible). **모르는 슬롯 `type`은 거부**(`unknown_type`).
+   (forward-compatible). 단, 문서·패치 전체에서 모르는 필드는 **최대 32개**(`MAX_UNKNOWN_KEYS`)까지이며
+   초과하면 `too_many_unknown_fields`로 거부한다. **모르는 슬롯 `type`은 거부**(`unknown_type`).
 4. **색상은 `tone` 토큰 5개만**: `neutral | info | ok | warn | danger`.
    원시 hex(`#ff0000`), `rgb(...)`, `url(...)`, CSS 색 이름은 거부(`bad_color`).
 5. **`action`은 호스트 allowlist만**: 모르는 action ID는 거부(`unknown_action`).
@@ -108,10 +109,15 @@ wkhush.keyboard  wkhush.review  nav.back  nav.home  noop
   * 제어문자 — U+0000..U+001F(`card.body`의 `\n` 제외), U+007F..U+009F,
     U+2028/U+2029 → `control_char`
   * 양방향/제로폭 오버라이드 — U+202A..U+202E, U+2066..U+2069, U+200E/U+200F,
-    U+FEFF → `bidi_char`
+    U+FEFF, **U+200B..U+200D**(ZWSP/ZWNJ/ZWJ), **U+2060**(word joiner), **U+00AD**(soft hyphen),
+    **U+061C**(Arabic letter mark) → `bidi_char`. (ZWJ 합성 이모지 시퀀스는 v1에서 거부 —
+    `🤫`처럼 ZWJ 없는 단일 코드포인트 이모지만 허용)
+  * 외로운 UTF-16 서로게이트(단독 surrogate code unit) → `lone_surrogate`
   * HTML 꺾쇠 — `<` 또는 `>` → `html_char`
   * 위험 패턴(대소문자 무시) — `javascript:`, `vbscript:`, `data:text/html`,
-    `on<name>=` 이벤트 핸들러 → `dangerous_text`
+    `on<name>=` 이벤트 핸들러 → `dangerous_text`. 원문뿐 아니라 **비가시 문자 제거·공백/개행 제거·
+    공백 치환 정규화 변형** 모두에서 검사한다(`java\u200bscript:`, `java\nscript:`,
+    `data:text/\nhtml` 같은 분열 우회 차단).
 * `card.body`만 `\n`을 허용하고, 줄 수가 `maxLines`(기본 4)를 넘으면 `too_many_lines`.
 
 ### 문서 전체 예산
@@ -124,6 +130,7 @@ wkhush.keyboard  wkhush.review  nav.back  nav.home  noop
 | 전체 표시 문자 수 | 1,024 코드포인트 | `too_many_chars` |
 | 전체 공백 구분 토큰 수 | 256 | `too_many_tokens` |
 | 정규화 JSON (UTF-8) | 8,192 B | `too_many_bytes` |
+| 모르는 필드 수 | 32 (`MAX_UNKNOWN_KEYS`) | `too_many_unknown_fields` |
 
 ## 5. 오류 · 경고 코드
 
@@ -145,9 +152,11 @@ wkhush.keyboard  wkhush.review  nav.back  nav.home  noop
 | `too_short` / `too_long` | error | 길이 하한/상한 위반 |
 | `too_many_lines` | error | `card.body` 줄 수 초과 |
 | `control_char` | error | 제어문자 포함 |
-| `bidi_char` | error | bidi/제로폭 오버라이드 포함 |
+| `bidi_char` | error | bidi/제로폭/비가시 문자 포함 |
+| `lone_surrogate` | error | 외로운 UTF-16 서로게이트 포함 |
 | `html_char` | error | `<` 또는 `>` 포함 |
-| `dangerous_text` | error | 스크립트/URL/이벤트 핸들러 패턴 |
+| `dangerous_text` | error | 스크립트/URL/이벤트 핸들러 패턴(정규화 변형 포함) |
+| `too_many_unknown_fields` | error | 모르는 필드가 32개 초과 |
 | `duplicate_id` | error | 슬롯 `id` 중복 |
 | `too_many` / `too_many_slots` / `too_many_actions` | error | 개수 상한 초과 |
 | `too_many_chars` / `too_many_tokens` / `too_many_bytes` | error | 문서 전체 예산 초과 |

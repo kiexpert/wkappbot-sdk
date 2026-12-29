@@ -15,15 +15,15 @@
 | `SCHEMA.md` | `ui.render/v1` 정식 스키마 — 슬롯 4종, 길이/색상/토큰 상한, 오류 코드, 패치 프로토콜, 버전 규칙 |
 | `ui_slot.mjs` | 외부 의존 **0**, Node 24 ES 모듈: `validateSlot`, `renderAnsi`, `renderText`, `applyPatch` + 상수 `SLOT_TYPES`/`TONES`/`ACTIONS`/`LIMITS` |
 | `samples/wkhush_home.json` | 실제 `속삭속기` 홈 선언형 샘플 (`chat_hint` + `DictationStatusBadge` 형식 배지 + 최근 확정 카드 + 버튼 3개) |
-| `test_ui_slot.mjs` | 계약 테스트 **53개 / 단언 248개** (4종 렌더, 모르는 필드 무시, 주입 거부, allowlist, 부분 패치, 샘플 통과) |
+| `test_ui_slot.mjs` | 계약 테스트 **59개 / 단언 274개** (4종 렌더, 모르는 필드 무시, 주입 거부, allowlist, 부분 패치, 샘플 통과, 레드팀 회귀 6건) |
 | `README.md` | 이 문서 — 재설치 0 요약 + Compose / WebView 매핑 표 |
 
 ## 검증
 
 ```sh
 node test_ui_slot.mjs
-# {"node":"v24.24.0","tests":53,"passed":53,"failed":0,"checks":248,"checksPassed":248}
-# UI-SLOT CONTRACT TESTS: 53/53 PASS (assertions 248/248)
+# {"node":"v24.24.0","tests":59,"passed":59,"failed":0,"checks":274,"checksPassed":274}
+# UI-SLOT CONTRACT TESTS: 59/59 PASS (assertions 274/274)
 ```
 
 Node **v24.24.0** 기준, 외부 패키지 0. 샘플 `samples/wkhush_home.json`은
@@ -97,10 +97,11 @@ ui.render/v1 렌더러(Compose/WebView)  ◀──  wkhush_home.json  (문구·�
   WebView는 `textContent`만 사용한다(마크업 조립 자체가 없다).
 * **검증 실패 시 그리지 않는다**: `renderAnsi`/`renderText`는 `ui_slot_invalid` 예외,
   호스트 렌더러는 `validateSlot().ok === false`면 이전 문서를 유지한다.
-* **주입 거부**: `<` `>` `html_char`, `javascript:`/`data:text/html`/`on…=` `dangerous_text`,
-  제어문자 `control_char`, bidi/제로폭 `bidi_char`, 원시 색 `bad_color`, allowlist 밖
-  `unknown_action`, 모르는 슬롯 타입 `unknown_type`.
-* **크기 예산**: 슬롯 64 · 버튼 8 · 배지 8 · 문자 1,024 · 토큰 256 · JSON 8,192 B.
+* **주입 거부**: `<` `>` `html_char`, `javascript:`/`data:text/html`/`on…=` `dangerous_text`
+  (비가시·공백/개행 정규화 변형까지 검사), 제어문자 `control_char`, bidi/제로폭/비가시
+  `bidi_char`(U+200B..U+200D·U+2060·U+00AD·U+061C 포함), 외로운 서로게이트 `lone_surrogate`,
+  원시 색 `bad_color`, allowlist 밖 `unknown_action`, 모르는 슬롯 타입 `unknown_type`.
+* **크기 예산**: 슬롯 64 · 버튼 8 · 배지 8 · 문자 1,024 · 토큰 256 · JSON 8,192 B · 모르는 필드 32개(`MAX_UNKNOWN_KEYS`).
 * **패치 안전**: `revision` 단조 증가(`stale_revision`), `screen` 일치, 원자적 적용,
   `type`/`id` 변경 금지, 결과 재검증.
 

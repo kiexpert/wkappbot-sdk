@@ -23,8 +23,13 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { run as runWkpkg } from './wkpkg.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const PERMISSION_MODEL = typeof process.permission === 'object' && process.permission !== null && typeof process.permission.has === 'function';
+// Under the Node Permission Model without --allow-child-process we cannot spawn child node
+// processes (the phone's node-boot also lacks spawnSync), so drive the real CLI in-process.
+let useInProcess = !(typeof spawnSync === 'function' && (!PERMISSION_MODEL || process.permission.has('child')));
 const CLI = path.join(here, 'wkpkg.mjs');
 const SCHEMA = 'wkpkg/1';
 const NAME_RE = /^[a-z][a-z0-9_-]{0,47}$/;
@@ -35,6 +40,10 @@ const SHA_RE = /^[0-9a-f]{64}$/;
 // ---------------------------------------------------------------------------------------
 // tiny test harness
 // ---------------------------------------------------------------------------------------
+class SkipError extends Error {}
+function skipTest(reason) {
+  throw new SkipError(reason);
+}
 const results = [];
 function test(name, fn) {
   const index = results.length + 1;
@@ -43,6 +52,11 @@ function test(name, fn) {
     results.push({ name, ok: true });
     console.log(`ok ${index} - ${name}`);
   } catch (e) {
+    if (e instanceof SkipError) {
+      results.push({ name, ok: true, skipped: true });
+      console.log(`ok ${index} - ${name} # SKIP ${e.message}`);
+      return;
+    }
     results.push({ name, ok: false, error: e.message });
     console.log(`not ok ${index} - ${name}: ${e.message}`);
   }
@@ -97,14 +111,74 @@ function srcFile(dir, buf) {
   writeFileSync(p, buf);
   return p;
 }
+function runCliInProcess(args, env) {
+  const savedEnv = {};
+  if (env) {
+    for (const [k, v] of Object.entries(env)) {
+      savedEnv[k] = process.env[k];
+      process.env[k] = v;
+    }
+  }
+  const origOut = process.stdout.write;
+  const origErr = process.stderr.write;
+  let stdout = '';
+  let stderr = '';
+  process.stdout.write = (chunk) => {
+    stdout += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+    return true;
+  };
+  process.stderr.write = (chunk) => {
+    stderr += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+    return true;
+  };
+  try {
+    const code = runWkpkg(args);
+    return { code, stdout, stderr };
+  } finally {
+    process.stdout.write = origOut;
+    process.stderr.write = origErr;
+    if (env) {
+      for (const k of Object.keys(env)) {
+        if (savedEnv[k] === undefined) delete process.env[k];
+        else process.env[k] = savedEnv[k];
+      }
+    }
+  }
+}
 function runCli(args, { env } = {}) {
+  if (useInProcess) return runCliInProcess(args, env);
   const r = spawnSync(process.execPath, [CLI, ...args], {
     encoding: 'utf8',
     env: env ? { ...process.env, ...env } : process.env,
     cwd: here,
   });
+  if (r.error) {
+    if (r.error.code === 'ERR_ACCESS_DENIED' || r.error.code === 'EPERM') {
+      useInProcess = true;
+      return runCliInProcess(args, env);
+    }
+    throw r.error;
+  }
+  return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
+}
+/** Runs the real CLI in a child node that always has the Node Permission Model enabled. */
+function runCliWithPermission(args, writeRoot) {
+  if (useInProcess) return runCli(args);
+  const flags = ['--permission', '--allow-fs-read=*', `--allow-fs-write=${writeRoot}/*`, '--allow-fs-write=/dev/null'];
+  const r = spawnSync(process.execPath, [...flags, CLI, ...args], { encoding: 'utf8', cwd: here });
   if (r.error) throw r.error;
   return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
+}
+/** Creates a symlink fixture; under the Permission Model fs.symlink is denied, so skip cleanly. */
+function mustSymlink(target, linkPath) {
+  try {
+    symlinkSync(target, linkPath);
+  } catch (e) {
+    if (e && e.code === 'ERR_ACCESS_DENIED') {
+      skipTest('fs.symlink requires full fs.read/fs.write permissions under the Node Permission Model');
+    }
+    throw e;
+  }
 }
 function readReg(root) {
   return JSON.parse(readFileSync(path.join(root, 'registry.json'), 'utf8'));
@@ -601,7 +675,7 @@ test('symlink target is refused and the link destination is untouched', () => {
   writeFileSync(victim, Buffer.from('do not touch'));
   const v = wasm('symlink-target');
   const p = srcFile(srcDir, v);
-  symlinkSync(victim, path.join(root, 'wkhush.wasm'));
+  mustSymlink(victim, path.join(root, 'wkhush.wasm'));
   const r = runCli(['install', 'wkhush', p, '--sha256', sha(v), '--root', root]);
   failExit(r);
   assert((r.stderr + r.stdout).toLowerCase().includes('symbolic link'), `mentions symbolic link: ${r.stderr}`);
@@ -616,7 +690,7 @@ test('symlink source file is refused', () => {
   const v = wasm('symlink-source');
   const real = srcFile(srcDir, v);
   const link = path.join(base, 'link.wasm');
-  symlinkSync(real, link);
+  mustSymlink(real, link);
   const r = runCli(['install', 'wkhush', link, '--sha256', sha(v), '--root', root]);
   failExit(r);
   assert((r.stderr + r.stdout).toLowerCase().includes('symbolic link'), `mentions symbolic link: ${r.stderr}`);
@@ -628,7 +702,7 @@ test('symlink registry.json is refused and its destination is untouched', () => 
   mkdirSync(root);
   const victim = path.join(base, 'victim-registry.json');
   writeFileSync(victim, '{"keep":true}\n');
-  symlinkSync(victim, path.join(root, 'registry.json'));
+  mustSymlink(victim, path.join(root, 'registry.json'));
   const v = wasm('symlink-registry');
   const p = srcFile(srcDir, v);
   const r = runCli(['install', 'wkhush', p, '--sha256', sha(v), '--root', root]);
@@ -646,7 +720,7 @@ test('symlink .bak directory is refused and the update changes nothing', () => {
   okExit(installModule(root, 'wkhush', v1, srcDir));
   const outside = path.join(base, 'outside-bak');
   mkdirSync(outside);
-  symlinkSync(outside, path.join(root, '.bak'));
+  mustSymlink(outside, path.join(root, '.bak'));
   const before = snapshot(root);
   const r = updateModule(root, 'wkhush', v2, srcDir);
   failExit(r);
@@ -807,12 +881,72 @@ test('help exits 0, unknown command and missing arguments exit 2 with usage', ()
 });
 
 // ---------------------------------------------------------------------------------------
+// redteam regression (2026-12-29): F-01 fsync under --permission / F-07 uppercase sha256
+// ---------------------------------------------------------------------------------------
+test('F-01: install works under the Node Permission Model (fsync ERR_ACCESS_DENIED -> skip + warning)', () => {
+  const { base, root, srcDir } = makeBase();
+  const v1 = wasm('perm-fsync-v1');
+  const h1 = sha(v1);
+  const p = srcFile(srcDir, v1);
+  const r = runCliWithPermission(['install', 'wkhush', p, '--sha256', h1, '--root', root], base);
+  okExit(r, 'permission-mode install');
+  assert(existsSync(path.join(root, 'wkhush.wasm')), 'installed under --permission');
+  assert(readFileSync(path.join(root, 'wkhush.wasm')).equals(v1), 'bytes equal source');
+  assert(/fsync skipped/i.test(r.stderr), `expected fsync warning on stderr: ${r.stderr}`);
+  const rj = runCliWithPermission(['install', 'wkhush', p, '--sha256', h1, '--root', root, '--json'], base);
+  okExit(rj, 'permission-mode install --json');
+  const j = JSON.parse(rj.stdout);
+  eq(j.ok, true, 'install --json ok');
+  assert(Array.isArray(j.warnings) && j.warnings.includes('fsync_skipped'), `json warning flag: ${rj.stdout}`);
+  okExit(runCliWithPermission(['verify', '--root', root], base), 'permission-mode verify');
+});
+
+test('F-01: normal Node run has no fsync warning and no warnings field', () => {
+  if (PERMISSION_MODEL) skipTest('suite is running under the Node Permission Model');
+  const { root, srcDir } = makeBase();
+  const r = installModule(root, 'wkhush', wasm('fsync-normal'), srcDir);
+  okExit(r);
+  assert(!/fsync skipped/i.test(r.stderr), `unexpected fsync warning: ${r.stderr}`);
+  const rj = runCli(['list', '--root', root, '--json']);
+  okExit(rj);
+  const j = JSON.parse(rj.stdout);
+  eq(j.warnings, undefined, 'warnings field absent when fsync works');
+});
+
+test('F-07: uppercase sha256 in registry.json is normalized to lowercase (verify + list + rollback)', () => {
+  const { root, srcDir } = makeBase();
+  const v1 = wasm('upper-v1');
+  const v2 = wasm('upper-v2');
+  okExit(installModule(root, 'wkhush', v1, srcDir));
+  okExit(updateModule(root, 'wkhush', v2, srcDir));
+  const regPath = path.join(root, 'registry.json');
+  const reg = JSON.parse(readFileSync(regPath, 'utf8'));
+  reg.modules.wkhush.sha256 = reg.modules.wkhush.sha256.toUpperCase();
+  for (const p of reg.modules.wkhush.prev) p.sha256 = p.sha256.toUpperCase();
+  writeFileSync(regPath, JSON.stringify(reg, null, 2) + '\n');
+  const ver = runCli(['verify', '--root', root]);
+  okExit(ver, 'verify must accept uppercase registry sha256');
+  assert(ver.stdout.includes('OK wkhush'), `verify OK line: ${ver.stdout}`);
+  const list = runCli(['list', '--root', root, '--json']);
+  okExit(list);
+  const j = JSON.parse(list.stdout);
+  eq(j.modules[0].sha256, sha(v2), 'list sha256 lowercased');
+  eq(j.modules[0].prev[0].sha256, sha(v1), 'prev sha256 lowercased');
+  const rb = runCli(['rollback', 'wkhush', '--root', root]);
+  okExit(rb, 'rollback must accept uppercase registry sha256');
+  assert(readFileSync(path.join(root, 'wkhush.wasm')).equals(v1), 'rolled back to v1');
+  eq(readReg(root).modules.wkhush.sha256, sha(v1), 'registry rewritten lowercase');
+});
+
+// ---------------------------------------------------------------------------------------
 // summary
 // ---------------------------------------------------------------------------------------
-const passed = results.filter((r) => r.ok).length;
-const failed = results.length - passed;
+const passed = results.filter((r) => r.ok && !r.skipped).length;
+const skipped = results.filter((r) => r.skipped).length;
+const failed = results.filter((r) => !r.ok).length;
 console.log(`# tests ${results.length}`);
 console.log(`# pass ${passed}`);
+console.log(`# skipped ${skipped}`);
 console.log(`# fail ${failed}`);
 cleanupTemps();
 process.exitCode = failed === 0 ? 0 : 1;
