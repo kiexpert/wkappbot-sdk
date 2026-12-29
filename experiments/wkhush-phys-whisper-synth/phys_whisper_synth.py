@@ -82,9 +82,68 @@ CONSONANTS = {
            "closure": (0.0, 0.0), "burst": (55.0, 85.0), "asp": (0.0, 4.0)},
 }
 
+# v2 extension for the full 19-initial modern Korean syllable space.  The 8
+# entries above are untouched so the three legacy presets stay byte-identical;
+# these add tense plosives/affricates, affricates, sonorants and silent ㅇ.
+CONSONANTS.update({
+    "ㄲ": {"class": "plosive_tense", "fc": 1800.0, "bw": 700.0,
+           "closure": (30.0, 50.0), "burst": (5.0, 10.0), "asp": (5.0, 15.0)},
+    "ㄸ": {"class": "plosive_tense", "fc": 3600.0, "bw": 1200.0,
+           "closure": (30.0, 50.0), "burst": (5.0, 10.0), "asp": (5.0, 15.0)},
+    "ㅃ": {"class": "plosive_tense", "fc": 1000.0, "bw": 500.0,
+           "closure": (30.0, 50.0), "burst": (5.0, 10.0), "asp": (5.0, 15.0)},
+    "ㅆ": {"class": "fricative_tense", "fc": 5600.0, "bw": 2400.0,
+           "closure": (10.0, 25.0), "burst": (70.0, 110.0), "asp": (0.0, 5.0)},
+    "ㅈ": {"class": "affricate_lax", "fc": 4200.0, "bw": 1800.0,
+           "closure": (20.0, 40.0), "burst": (25.0, 45.0), "asp": (15.0, 30.0)},
+    "ㅉ": {"class": "affricate_tense", "fc": 4200.0, "bw": 1800.0,
+           "closure": (20.0, 40.0), "burst": (20.0, 35.0), "asp": (5.0, 15.0)},
+    "ㅊ": {"class": "affricate_aspirated", "fc": 4500.0, "bw": 2000.0,
+           "closure": (20.0, 40.0), "burst": (25.0, 45.0), "asp": (50.0, 80.0)},
+    "ㄴ": {"class": "nasal", "fc": 350.0, "bw": 600.0, "kind": "murmur",
+           "closure": (15.0, 30.0), "burst": (35.0, 60.0), "asp": (0.0, 5.0)},
+    "ㄹ": {"class": "liquid", "fc": 1200.0, "bw": 1600.0, "kind": "murmur",
+           "closure": (10.0, 20.0), "burst": (25.0, 45.0), "asp": (0.0, 5.0)},
+    "ㅁ": {"class": "nasal", "fc": 300.0, "bw": 500.0, "kind": "murmur",
+           "closure": (15.0, 30.0), "burst": (35.0, 60.0), "asp": (0.0, 5.0)},
+    "ㅇ": {"class": "silent", "fc": 0.0, "bw": 0.0,
+           "closure": (0.0, 0.0), "burst": (0.0, 0.0), "asp": (0.0, 0.0)},
+})
+
+# 27 modern Korean final (coda) jamo mapped to their surface representative
+# under the 7-way neutralisation (ㄱ/ㄷ/ㅂ stop unrelease, ㄴ/ㄹ/ㅁ/ㅇ sonorant).
+CODA_SPECS = {}
+
+def _coda_group(rep, finals, cls, fc, bw, kind, closure, burst):
+    for f in finals:
+        CODA_SPECS[f] = {"rep": rep, "class": cls, "fc": fc, "bw": bw,
+                         "kind": kind, "closure": closure, "burst": burst}
+
+_coda_group("ㄱ", ("ㄱ", "ㄲ", "ㅋ", "ㄳ", "ㄺ"), "plosive_lax", 1800.0, 700.0,
+            "burst", (25.0, 45.0), (5.0, 10.0))
+_coda_group("ㄷ", ("ㄷ", "ㅅ", "ㅆ", "ㅈ", "ㅊ", "ㅌ", "ㅎ"), "plosive_lax", 3600.0, 1200.0,
+            "burst", (25.0, 45.0), (5.0, 10.0))
+_coda_group("ㅂ", ("ㅂ", "ㅍ", "ㄼ", "ㄿ", "ㅄ"), "plosive_lax", 1000.0, 500.0,
+            "burst", (25.0, 45.0), (5.0, 10.0))
+_coda_group("ㄴ", ("ㄴ", "ㄵ", "ㄶ"), "nasal", 320.0, 520.0,
+            "murmur", (0.0, 0.0), (35.0, 55.0))
+_coda_group("ㄹ", ("ㄹ", "ㄽ", "ㄾ", "ㅀ"), "liquid", 1200.0, 1500.0,
+            "murmur", (0.0, 0.0), (30.0, 50.0))
+_coda_group("ㅁ", ("ㅁ", "ㄻ"), "nasal", 280.0, 460.0,
+            "murmur", (0.0, 0.0), (35.0, 55.0))
+_coda_group("ㅇ", ("ㅇ",), "nasal", 330.0, 520.0,
+            "murmur", (0.0, 0.0), (35.0, 60.0))
+
 # Consonant burst and aspiration level relative to the vowel nucleus RMS.
 BURST_LEVEL = {"normal": 0.70, "weak": 0.25, "ultra_weak": 0.10}
 ASP_LEVEL = {"normal": 0.55, "weak": 0.28, "ultra_weak": 0.13}
+# Per-class onset level factor (legacy classes stay at 1.0).
+CLASS_LEVEL = {
+    "plosive_lax": 1.0, "plosive_aspirated": 1.0, "fricative": 1.0,
+    "glottal": 1.0, "plosive_tense": 1.15, "fricative_tense": 1.10,
+    "affricate_lax": 0.90, "affricate_tense": 1.05, "affricate_aspirated": 1.00,
+    "nasal": 0.45, "liquid": 0.55, "silent": 0.0,
+}
 
 
 # --------------------------------------------------------------------------
@@ -169,6 +228,16 @@ def band_noise(n, rng, lo, hi, sr=SR, pink=0.0):
             mixed[i] = (1.0 - pink) * x[i] + pink * lp
         x = mixed
     return scale_to_rms(x, 1.0)
+
+
+def apply_spectral_tilt(x, tilt, sr=SR, fc=1000.0):
+    """High-band shelf tilt: low band (<= fc) unchanged, high band scaled by
+    10^(6*tilt/20). tilt in [-1, +1] => -6..+6 dB high-band shelf."""
+    if not x or abs(float(tilt)) < 1e-12:
+        return list(x)
+    low = bq_apply(x, biquad_lowpass(fc, 0.70710678, sr))
+    g = 10.0 ** (6.0 * float(tilt) / 20.0)
+    return [low[i] + g * (x[i] - low[i]) for i in range(len(x))]
 
 
 def formant_filter(x, formants):
@@ -338,6 +407,23 @@ def make_glottal_onset(n_b, rng, sr=SR):
     return scale_to_rms(out, 1.0)
 
 
+def make_murmur(n_b, fc, bw, rng, sr=SR):
+    """Low-frequency sonorant murmur (nasal/liquid) with a soft hump envelope."""
+    if n_b <= 0:
+        return []
+    lo = max(80.0, fc * 0.5)
+    hi = min(sr * 0.45, max(600.0, fc * 2.5))
+    x = band_noise(n_b, rng, lo, hi, sr, pink=0.3)
+    ni = min(n_b, max(1, int(round(8.0 * sr / 1000.0))))
+    no = min(n_b, max(1, int(round(10.0 * sr / 1000.0))))
+    out = list(x)
+    for i in range(ni):
+        out[i] *= 0.5 * (1.0 - math.cos(math.pi * (i + 1) / ni))
+    for i in range(no):
+        out[n_b - 1 - i] *= 0.5 * (1.0 - math.cos(math.pi * (i + 1) / no))
+    return scale_to_rms(out, 1.0)
+
+
 def make_aspiration(n_a, rng, sr=SR):
     """Aspiration / breath transition noise ramping into the vowel onset."""
     if n_a <= 0:
@@ -362,11 +448,22 @@ def place(buf, start_idx, sig, gain):
 # Vowel nucleus
 # --------------------------------------------------------------------------
 
-def vowel_signal(vowel, vowel2, n, f0, br, rng, equal_rms, strength, sr=SR):
-    """Vowel nucleus source-filter mix, normalised to its target RMS level."""
-    formants_a = VOWEL_FORMANTS[vowel]
+def vowel_signal(vowel, vowel2, n, f0, br, rng, equal_rms, strength, sr=SR,
+                 vtln=1.0, spectral_tilt=0.0):
+    """Vowel nucleus source-filter mix, normalised to its target RMS level.
+
+    vtln (vocal-tract-length normalisation factor, ~0.85..1.15) scales every
+    formant centre and bandwidth by 1/vtln: a longer tract (vtln > 1) lowers
+    the formants.  spectral_tilt applies a high-band shelf in [-1, +1].
+    """
+    if abs(float(vtln) - 1.0) > 1e-9:
+        s = 1.0 / float(vtln)
+        scale_f = lambda forms: tuple((fc * s, bw * s) for fc, bw in forms)
+    else:
+        scale_f = lambda forms: forms
+    formants_a = scale_f(VOWEL_FORMANTS[vowel])
     glide = vowel2 is not None and vowel2 != vowel and vowel2 in VOWEL_FORMANTS
-    formants_b = VOWEL_FORMANTS[vowel2] if glide else None
+    formants_b = scale_f(VOWEL_FORMANTS[vowel2]) if glide else None
 
     def filt(sig):
         if formants_b is None:
@@ -390,6 +487,9 @@ def vowel_signal(vowel, vowel2, n, f0, br, rng, equal_rms, strength, sr=SR):
             [v_fil[i] + VOICE_BAR_GAIN * lp[i] for i in range(n)], 1.0)
         wv = 1.0 - br
         mixed = [wv * voiced_unit[i] + br * breath_unit[i] for i in range(n)]
+
+    if abs(float(spectral_tilt)) > 1e-12:
+        mixed = apply_spectral_tilt(mixed, spectral_tilt, sr)
 
     if equal_rms:
         mixed = equalize_frame_rms(mixed, sr)
@@ -427,7 +527,7 @@ def _clip16(v):
     return i
 
 
-def synthesize(spec, sample_id=None):
+def synthesize(spec, sample_id=None, extra_labels=None):
     """Synthesise one syllable spec. Returns (int16 pcm list, label dict)."""
     seed = int(spec["seed"])
     rng_dur = random.Random(seed ^ 0x0A53C)
@@ -442,6 +542,9 @@ def synthesize(spec, sample_id=None):
     f0 = spec.get("f0_hz")
     br = float(spec["breath_ratio"])
     equal_rms = bool(spec.get("equal_rms", False))
+    vtln = float(spec.get("vtln", 1.0))
+    tempo = float(spec.get("tempo", 1.0))
+    spectral_tilt = float(spec.get("spectral_tilt", 0.0))
     vowel_ms = round(float(spec["vowel_ms"]), 1)
     snr_db = spec.get("snr_db")
     lead_ms = float(spec.get("lead_ms", LEAD_MS))
@@ -450,7 +553,7 @@ def synthesize(spec, sample_id=None):
         raise ValueError("unknown vowel: %r" % (vowel,))
     if consonant and consonant not in CONSONANTS:
         raise ValueError("unknown consonant: %r" % (consonant,))
-    if coda and coda not in CONSONANTS:
+    if coda and coda not in CODA_SPECS:
         raise ValueError("unknown coda: %r" % (coda,))
     if strength not in STRENGTH_DB:
         raise ValueError("unknown strength: %r" % (strength,))
@@ -460,19 +563,32 @@ def synthesize(spec, sample_id=None):
         raise ValueError("f0_hz=null requires breath_ratio=1.0")
     if f0 is not None and float(f0) <= 0.0:
         raise ValueError("f0_hz must be positive")
+    if not (0.5 <= vtln <= 2.0):
+        raise ValueError("vtln out of range (0.5..2.0): %r" % (vtln,))
+    if not (0.25 <= tempo <= 4.0):
+        raise ValueError("tempo out of range (0.25..4.0): %r" % (tempo,))
+    if not (-3.0 <= spectral_tilt <= 3.0):
+        raise ValueError("spectral_tilt out of range (-3..3): %r" % (spectral_tilt,))
     vowel2 = spec.get("vowel2")
     if equal_rms and vowel2 == vowel:
         vowel2 = None
-    if not equal_rms:
+    if not equal_rms and not bool(spec.get("allow_glide", False)):
         vowel2 = None
+
+    def _tm(v):
+        if tempo == 1.0:
+            return round(v, 1)
+        return round(v * tempo, 1)
+
+    vowel_ms = _tm(float(spec["vowel_ms"]))
 
     # ---- durations (deterministic from seed) ----
     if consonant:
         cd = CONSONANTS[consonant]
         cls = cd["class"]
-        closure_ms = round(rng_dur.uniform(*cd["closure"]), 1) if cd["closure"][1] > 0 else 0.0
-        burst_ms = round(rng_dur.uniform(*cd["burst"]), 1)
-        asp_ms = round(rng_dur.uniform(*cd["asp"]), 1) if cd["asp"][1] > 0 else 0.0
+        closure_ms = _tm(rng_dur.uniform(*cd["closure"])) if cd["closure"][1] > 0 else 0.0
+        burst_ms = _tm(rng_dur.uniform(*cd["burst"]))
+        asp_ms = _tm(rng_dur.uniform(*cd["asp"])) if cd["asp"][1] > 0 else 0.0
     else:
         cls = "none"
         closure_ms = 0.0
@@ -480,10 +596,10 @@ def synthesize(spec, sample_id=None):
         asp_ms = 0.0
 
     if coda:
-        cdd = CONSONANTS[coda]
+        cdd = CODA_SPECS[coda]
         coda_class = cdd["class"]
-        coda_closure_ms = round(rng_dur.uniform(25.0, 45.0), 1) if cdd["closure"][1] > 0 else 0.0
-        coda_burst_ms = round(rng_dur.uniform(5.0, 10.0), 1)
+        coda_closure_ms = _tm(rng_dur.uniform(*cdd["closure"])) if cdd["closure"][1] > 0 else 0.0
+        coda_burst_ms = _tm(rng_dur.uniform(*cdd["burst"]))
     else:
         coda_class = None
         coda_closure_ms = 0.0
@@ -501,7 +617,8 @@ def synthesize(spec, sample_id=None):
     # ---- vowel nucleus ----
     v_idx = int(round(vowel_start_ms * sr / 1000.0))
     nv = int(round(vowel_ms * sr / 1000.0))
-    vsig = vowel_signal(vowel, vowel2, nv, f0, br, rng, equal_rms, strength, sr)
+    vsig = vowel_signal(vowel, vowel2, nv, f0, br, rng, equal_rms, strength, sr,
+                        vtln=vtln, spectral_tilt=spectral_tilt)
     place(buf, v_idx, vsig, 1.0)
 
     # ---- onset consonant: closure (zeros) -> burst -> aspiration ----
@@ -511,29 +628,36 @@ def synthesize(spec, sample_id=None):
     if consonant:
         fc = cd["fc"]
         bw = cd["bw"]
-        if cls == "glottal":
-            b = make_glottal_onset(nb, rng, sr)
-            bgain = target * BURST_LEVEL[strength]
-        elif cls == "fricative":
-            b = make_frication(nb, fc, bw, rng, sr)
-            bgain = target * BURST_LEVEL[strength]
+        if cls == "silent":
+            pass  # initial ㅇ: no acoustic onset event
         else:
-            b = make_burst(nb, fc, bw, rng, sr)
-            bgain = target * BURST_LEVEL[strength]
-        place(buf, t0_idx, b, bgain)
-        if na > 0:
-            a = make_aspiration(na, rng, sr)
-            again = target * ASP_LEVEL[strength]
-            if cls != "plosive_aspirated":
-                again *= 0.6
-            place(buf, t0_idx + nb, a, again)
+            if cls == "glottal":
+                b = make_glottal_onset(nb, rng, sr)
+            elif cls in ("fricative", "fricative_tense"):
+                b = make_frication(nb, fc, bw, rng, sr)
+            elif cd.get("kind") == "murmur":
+                b = make_murmur(nb, fc, bw, rng, sr)
+            else:
+                b = make_burst(nb, fc, bw, rng, sr)
+            bgain = target * BURST_LEVEL[strength] * CLASS_LEVEL.get(cls, 1.0)
+            place(buf, t0_idx, b, bgain)
+            if na > 0:
+                a = make_aspiration(na, rng, sr)
+                again = target * ASP_LEVEL[strength]
+                if cls != "plosive_aspirated":
+                    again *= 0.6
+                place(buf, t0_idx + nb, a, again)
 
-    # ---- optional weak coda: closure zeros -> weak burst ----
+    # ---- optional weak coda: closure zeros -> weak burst / sonorant murmur ----
     if coda:
         cb_idx = int(round((vowel_start_ms + vowel_ms + coda_closure_ms) * sr / 1000.0))
         ncb = int(round(coda_burst_ms * sr / 1000.0))
-        cb = make_burst(ncb, cdd["fc"], cdd["bw"], rng, sr)
-        place(buf, cb_idx, cb, target * BURST_LEVEL[strength] * 0.6)
+        if cdd["kind"] == "murmur":
+            cb = make_murmur(ncb, cdd["fc"], cdd["bw"], rng, sr)
+        else:
+            cb = make_burst(ncb, cdd["fc"], cdd["bw"], rng, sr)
+        place(buf, cb_idx, cb,
+              target * BURST_LEVEL[strength] * 0.6 * CLASS_LEVEL.get(coda_class, 1.0))
 
     # ---- optional low-band background (car / road rumble) SNR mix ----
     if snr_db is not None:
@@ -580,8 +704,22 @@ def synthesize(spec, sample_id=None):
         "snr_db": float(snr_db) if snr_db is not None else None,
         "bg_noise": "car_lowband" if snr_db is not None else None,
         "vowel_target_rms_dbfs": round(TARGET_RMS_DBFS + STRENGTH_DB[strength], 1),
+        "vtln": round(vtln, 4),
+        "tempo": round(tempo, 4),
+        "spectral_tilt": round(spectral_tilt, 4),
+        "speaker_profile_id": spec.get("speaker_profile_id", "legacy_default"),
+        "perturbation": {
+            "vtln": round(vtln, 4),
+            "f0_hz": round(float(f0), 2) if f0 is not None else None,
+            "breathy_ratio": br,
+            "tempo": round(tempo, 4),
+            "spectral_tilt": round(spectral_tilt, 4),
+            "snr_db": float(snr_db) if snr_db is not None else None,
+        },
         "wav_sha256": hashlib.sha256(pcm_to_wav_bytes(pcm, sr)).hexdigest(),
     }
+    if extra_labels:
+        label.update(extra_labels)
     return pcm, label
 
 
