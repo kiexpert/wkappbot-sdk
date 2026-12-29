@@ -15,7 +15,7 @@ Python 기준본(`syllable-lattice-echo/lattice_lib.py` + `ThetaPLLBezierLong` r
 | `theta_pll_bezier.hpp` | `ThetaPLLBezierLong` (20ms 프레임, 127칸 원형/rebase 단조 deque, 3차 베지어 주기 곡선, 제로 힙 할당) + `TempoHinter` | 512 |
 | `lattice_runner.hpp` | `LatticeRunner` (10ms hop, 512 Hann 8밴드, **Overlapping Per-Syllable Lattice N=1/2/3/5**, **Echo Shadow Track**, 100/100 트랙·에코 캡, `on_event(const WkEvent&)` 훅, **음절 t₀(Syllable T-zero) `Phase0Analyzer`** — Event-Triggered Onset FFT) | 1376 |
 | `multi_track_engine.hpp` | `MultiTrackEngine` (N-트랙 병렬 팬아웃: 트랙마다 1개 `LatticeRunner` + 락프리 SPSC 링, 워커 스레드 풀, ko/en 쌍 라우팅 슬롯) | 197 |
-| `wk_shorthand_capi.h` | 얇은 `extern "C"` C ABI (ABI 3: 음절 t₀ `t0_ms/ipc/mixed_guard/aligned_residual`, `phase0`, `onset_fft_count` 추가) | 144 |
+| `wk_shorthand_capi.h` | 얇은 `extern "C"` C ABI (ABI 4: ABI 3의 음절 t₀ `t0_ms/ipc/mixed_guard/aligned_residual`, `phase0`, `onset_fft_count` + `tempo_adapt` 추가) | 144 |
 | `wk_shorthand_capi.cpp` | C ABI 구현 (핸들 생성/리셋/부분 hop 캐리/콜백 트램폴린/통계) | 229 |
 | `synth.hpp` | 인메모리 결정적 합성 3종 생성기 (음절열·긴 모음 비브라토·RIR 벽 반사) | 191 |
 | `bench.cpp` | `synth` / `parity` / `stress`(3,600초) / **`phase0`(음절 t₀ 벤치)** / `multi`(N트랙×스레드) / `capi` 셀프테스트 + JSON 출력 (실험 기본 지표 기본 ON) | 1083 |
@@ -25,11 +25,11 @@ Python 기준본(`syllable-lattice-echo/lattice_lib.py` + `ThetaPLLBezierLong` r
 | `wk_shorthand_pipe.h/.cpp` | 옵트인 NDJSON 파이프(기본 8키) + `--fingerprints` 지문 확장 12키 + `--self-echo` 자가음성 확장 4키 + `--phase0` 음절 t₀ 확장 4키 | 153 / 545 |
 | `self_voice.hpp` | **Self-Echo Suppressor** — `--speak` 자기 목소리 참조 마커 링버퍼(메모리 전용)·20~400 ms 지연 정규화 상관·파형 대조 게이트 | 640 |
 | `self_voice_scenarios.hpp` | 무음 합성 루프백 시나리오 6종 (`self_loop_060/140/250`, `self_mix_alternate`, `self_mix_overlap`, `self_user_only`) + 기준 라벨 | 297 |
-| `tools/wkhush_cli.cpp` | **`wkhush` CLI** (`--shorthand --jsonl --fingerprints --phase0 --speak --self-echo`, stdin/WAV/RAW/synth, SIGINT, fail-closed) | 927 |
+| `tools/wkhush_cli.cpp` | **`wkhush` CLI** (`--shorthand --jsonl --fingerprints --phase0 --tempo-adapt --speak --self-echo`, stdin/WAV/RAW/synth, SIGINT, fail-closed) | 927 |
 | `tests/test_wkhush_contract.cpp` | C++ 파이프/지문 계약 테스트 (합성 내장, 인자 불필요) | 295 |
 | `tests/test_self_voice_contract.cpp` | C++ Self-Echo Suppressor 계약 테스트 (케이스 ①②③, 무음 합성 루프백, 인자 불필요) | 455 |
 | `tests/test_phase0_contract.cpp` | C++ **음절 t₀(Syllable T-zero)** 계약 테스트: 임펄스/온셋 IPC·mixed_guard, 지연 반사/배경 사인 혼합, t₀ 정렬 시간 이동 불변, `onset_fft_count == emitted syllables`, 3,600초 스트레스(힙 0·µs/onset) | 720 |
-| `tests/test_wkhush_cli.py` | CLI 계약 테스트 (무인자 안전: 바이너리 없으면 skip → exit 0; `--phase0` 16검사 포함 188) | 615 |
+| `tests/test_wkhush_cli.py` | CLI 계약 테스트 (무인자 안전: 바이너리 없으면 skip → exit 0; `--phase0`·`--tempo-adapt` 포함 259) | 615 |
 | `PLATFORMS.md` | 5개 플랫폼 빌드/문서 매트릭스 | 149 |
 | `build.sh` · `CMakeLists.txt` | 빌드 스크립트 (`wkhush`, `wk_wkhush_contract_test`, `wk_self_voice_contract_test`, `wk_phase0_contract_test` 타깃 포함) | — |
 
@@ -221,14 +221,14 @@ java -Dwk.pipe.fixtures=tests/fixtures -cp out:junit.jar:hamcrest.jar:kotlin-std
 
 ## `wkhush` CLI — 멀티플랫폼 프로토타입 (2026-12-29)
 
-확정 인터페이스는 **ASCII 영문 플래그 전용**이다: **`wkhush --shorthand --jsonl --fingerprints --phase0 --speak --self-echo`**.
+확정 인터페이스는 **ASCII 영문 플래그 전용**이다: **`wkhush --shorthand --jsonl --fingerprints --phase0 --tempo-adapt --speak --self-echo`**.
 기존 C ABI(`wk_shorthand_capi`)와 파이프(`wk_shorthand_pipe`)를 그대로 감싸는 얇은 실행 파일이며,
 기존 이벤트 수치(패리티 972/972)는 변경하지 않았다.
 
 ### 사용법
 
 ```sh
-wkhush --shorthand [--jsonl] [--fingerprints] [--phase0] [--speak] [--self-echo]
+wkhush --shorthand [--jsonl] [--fingerprints] [--phase0] [--tempo-adapt] [--speak] [--self-echo]
        [--wav FILE | --raw FILE | --synth NAME | --stdin]
        [--config NAME] [--chunk SAMPLES] [--fast]
 wkhush --version
@@ -241,6 +241,7 @@ wkhush --help
 | `--jsonl` | `stdout`에 1줄 NDJSON 스트리밍 (기본 파이프 schema v1 8키, <= 158 B) — 파이프 안전, 배너/색상 0 |
 | `--fingerprints` | 옵트인 지문 확장 12키 추가 (**`--jsonl` 필수**; 없으면 fail-closed exit 2) |
 | `--phase0` | 옵트인 **음절 t₀(Syllable T-zero)** 확장: 확정 음절마다 Event-Triggered Onset FFT 1회 → `t0_ms`, `ipc`, `mixed_guard`, `aligned_residual` 4키 추가 (**`--jsonl` 필수**; 없으면 fail-closed exit 2, 기본 OFF) |
+| `--tempo-adapt` | 옵트인 **배속 적응 θ-PLL 타이밍**: 추적 음절 주기가 200 ms 기준보다 짧을 때 엔벨로프 평활·피크 불응기·최소 게이트 연속 창을 주기에 맞춰 줄인다(빠른 발화/1.5×–2× 배속; 기본 OFF, 기준 이상이면 동작 불변) |
 | `--speak` | **명시할 때만** 속삭임 TTS/훅 (`WKHUSH_SPEAK` stderr 줄; 기본 OFF). stdout은 그대로라 파이프 안전 |
 | `--self-echo` | **명시할 때만** `--speak` 자기 목소리가 마이크로 돌아온 것을 인지해 `[wkhush 목소리]` 태그(`self_voice`)로 출력하고 사용자 음절 전사에서 제거 (**`--speak` 필수**; 기본 OFF) |
 | `--wav FILE` | 16 kHz PCM16 WAV (모노, 스테레오는 다운믹스). 44.1 kHz·24 bit·비RIFF는 exit 2 |
@@ -358,10 +359,10 @@ python3 tests/test_wkhush_cli.py       # CLI 계약 테스트 (무인자 안전:
 
 | 검사 | 결과 |
 |---|---|
-| `wk_wkhush_contract_test` | **221 checks, 0 failed → PASS** (기본 OFF 8키·<=158 B, 지문 20키, 기본 8키 값 동일, `echo_parent` 11/11, 새 러너 재현성) |
+| `wk_wkhush_contract_test` | **230 checks, 0 failed → PASS** (기본 OFF 8키·<=158 B, 지문 20키, 기본 8키 값 동일, `echo_parent` 11/11, 새 러너 재현성, `tempo_adapt` 9검사: 기준 합성 바이트 동일·170 ms 빠른 합성 24/24 회복·PLL 배율 1.0/0.55) |
 | `wk_self_voice_contract_test` | **38 checks, 0 failed → PASS** (케이스 ①τ 3종·②교대/겹침·③순수 사용자, 셀프 파이프 스키마 8+4키·기본 OFF 8키 회귀) |
 | `wk_phase0_contract_test` | **71 checks, 0 failed → PASS** (임펄스/온셋 IPC·mixed_guard·aligned_residual, 지연 반사/배경 사인/노이즈, t₀ 정렬 시간 이동 불변(+1 ms/+2 ms), `onset_fft_count == emitted syllables`, 3,600초 스트레스 힙 0·µs/onset) |
-| `tests/test_wkhush_cli.py` | **188 checks, 0 failed → PASS** (기존 172 + `--phase0` 16: 8+4키·기본 8키 값 불변·비음절 0·onset_fft 24/24·tau140 23/23·fingerprints/self-echo 결합) |
+| `tests/test_wkhush_cli.py` | **259 checks, 0 failed → PASS** (기존 + `--phase0` 16 + `--tempo-adapt` 62: 기준 합성 바이트 동일·텍스트 모드 불변·170 ms 빠른 합성 24/24 회복·결정성·8+12+4키 결합, ABI 4) |
 | 기존 회귀 | `wk_pipe_contract_test` 105/0 PASS · `wk_jni_contract_test` PASS · `wk_reset_carry_test` PASS · `check_pipe_fixtures.py` 82행 errors 0 · 패리티 972/972 불일치 0 (코어 기본 경로 무변경) |
 | CLI 처리 시간 (`--fast`, 프로세스 기동 포함) | `train_clean` 8.66 s 오디오 → 최소 **35.6 ms** (RTF 0.0041, 약 243× 실시간); 지문 ON도 35.6 ms로 동일 |
 | 무페이싱 루프 10초 (`--synth loop --fast`, SIGINT 종료) | 33,307.30 s 오디오 → **3,331× 실시간**, 134,096행, 크래시 0, `ended=1` |
@@ -420,12 +421,36 @@ stderr 둘째 줄: `wkhush-phase0: onset_fft=24 syllables=24 ratio=1.000`. C ABI
 | `train_tau140` (에코 포함) | `onset_fft_count` **23** == accepted 23 (에코 11·raw 35는 온셋 FFT 미실행, 에코 행 phase0 키 0) |
 | `wk_phase0_contract_test` | **71 checks, 0 failed → PASS** |
 | 3,600초 스트레스 (N=5 echo=1) | 360,000 hop · accepted **4,909** · `onset_fft_count` **4,909** (ratio 1.000) · 힙 할당 **0** · overflow **0** · 크래시 0 · **~1.53 s (≈2,300× 실시간)** · **µs/onset ≈ 7–12 µs** (phase0 OFF 대비 추가분, 전체 예산 ≈ 320 µs/onset) · ipc_mean 0.726 · mixed_guard_mean 0.763 · aligned_residual_mean 1.323 rad |
-| 기본 OFF/패리티 | `wk_wkhush_contract_test` **221/0** · `test_wkhush_cli.py` **188/0** · 파이썬 기준본 패리티 **972/972** · 무플래그 JSONL 8키 불변 |
+| 기본 OFF/패리티 | `wk_wkhush_contract_test` **230/0** · `test_wkhush_cli.py` **259/0** · 파이썬 기준본 패리티 **972/972** · 무플래그 JSONL 8키 불변 (ABI 4 변경은 `WkRunnerConfig` 끝 `tempo_adapt` 필드 1개 append-only, 기본 0) |
 | WASM | `build_wasm.sh` 재빌드 OK (`wk_shorthand_bench.wasm` 176,613 B) · Node 24 `node:wasi` `all` PASS (capi·stress·phase0 PASS) |
-| ABI | **ABI 3** (append-only): `WkCapiEvent` +`t0_ms/ipc/mixed_guard/aligned_residual`, `WkRunnerConfig` +`phase0`, `WkRunnerStats` +`onset_fft_count`; C# 미러 갱신, CLI 0.3.0 |
+| ABI | **ABI 4** (append-only): ABI 3의 `t0_ms/ipc/mixed_guard/aligned_residual`, `phase0`, `onset_fft_count` + `WkRunnerConfig` 끝 `tempo_adapt`; C# 미러 `AbiVersion = 4`, CLI 0.3.1 |
 
 - `bench phase0 --seconds 3600`: `results/wkhush_phase0_bench.json` · `wk_phase0_contract_test --out results/wkhush_phase0_contract.json`.
 - `bench stress`도 기본으로 `phase0=true`라 `[stress]` 줄과 JSON에 `onset_fft`, `ratio`, `ipc_mean`, `mixed_guard_mean`, `aligned_residual_mean`, `t0_ms_mean`가 들어간다. `bench capi`도 phase0를 켜고 C ABI 이벤트의 4스칼라와 `onset_fft_count` 일치를 검사한다. **`parity` 경로는 기본 OFF(phase0=false) 그대로**다.
+
+### `--tempo-adapt` (ASCII 영문 플래그, 기본 OFF)
+
+고정 20 ms 프레임 θ-PLL의 세 시간 창(엔벨로프 평활 3프레임=60 ms, 피크 불응기 5프레임=100 ms, 최소 게이트 연속 4프레임=80 ms)은 200 ms 기준 음절 주기(10프레임)에 맞춰져 있어, 1.5×–2× 배속이나 빠른 발화에서 이웃 음절 피크를 억제한다. `--tempo-adapt`(C ABI `WkRunnerConfig.tempo_adapt=1`)는 PLL이 스스로 추적한 음절 주기 `t_ema_frames_`로 배율 `s = clamp((t_ema_frames_/10)^2, 0.55, 1.0)`을 계산해, 켜져 있을 때만 세 창을 줄인다:
+- 엔벨로프 평활: 3프레임(s=1.0) → 2프레임(s≥0.75) → 1프레임(s<0.75)
+- 피크 불응기: `round(5·s)` 프레임, 2..5
+- 최소 게이트 연속: `round(4·s)` 프레임, 2..4
+
+기준 주기(200 ms) 이상이면 s=1.0이라 동작이 기본 경로와 비트 단위로 같다(`train_clean` 0.34 s 합성은 출력 행 바이트 동일). 기본 OFF 경로·패리티 27필드·기존 계약 테스트는 무변경이다.
+
+**실제 사람 음성 검증 (2026-12-29, 공개 음원 2종, 호스트 Linux x86_64, `wkhush 0.3.1` ABI 4)**
+- 입력: ① CCC 39c3 "How To Minimize Bugs in Cryptography Code" MP3 → 16 kHz 모노 앞 240 s 절단 ② 미국 의회도서관 Citizen DJ `loc-jukebox-popular` 공개 도메인 85트랙 연결(1,295.534 s). 각 1×/1.5×/2×는 `ffmpeg atempo`(피치 보존)로 만들었다.
+- 지표: 확정 음절(active) `t0_ms` 목록을 배속 배율로 1× 타임라인으로 되돌려 greedy 1:1 매칭(±50 ms) P/R/F1 — dot앱 댓글의 "t₀ 자기일관성 F1 (1× 기준, 50ms)"와 같은 정의로 기준 코드가 댓글 수치를 재현했다(baseline .774/.585 vs 댓글 .7377/.5632, lattice .604/.410 vs .5754/.3771 — CCC 240 s 절단 기준).
+
+| 입력 / 설정 | 1.5× F1 OFF→ON | 2× F1 OFF→ON | 후보 수 1× / 1.5× / 2× (OFF) | 후보 수 (ON) |
+|---|---:|---:|---|---|
+| CCC 240 s `baseline_echo_off` | .774 → **.830** | .585 → **.758** | 928 / 744 / 607 | 1216 / 1035 / 870 |
+| CCC 240 s `lattice5_echo_on` (기본) | .604 → **.731** | .410 → **.623** | 536 / 395 / 337 | 641 / 604 / 489 |
+| LOC 85트랙 `baseline_echo_off` | .714 → **.758** | .535 → **.673** | 6107 / 4495 / 3508 | 9511 / 7171 / 5779 |
+| LOC 85트랙 `lattice5_echo_on` (기본) | .590 → **.617** | .334 → **.525** | 1693 / 1449 / 1160 | 1873 / 1691 / 1532 |
+
+- 2× 정밀도(precision)도 올랐다: CCC baseline .740→.909, lattice .531→.720; LOC lattice .411→.583.
+- 상세 결과: `results/wkhush_tempo_adapt_validation.json`.
+- **한계**: 독립 수작업 onset 정답(recall/false split-merge) 없이 1× 대비 자기일관성만 측정했다. 후보 수 증가는 1× 빠른 구간에서도 발생하며(고정 200 ms 창이 억제하던 피크 회복) 진짜 시작음인지 오탐인지는 수작업 기준 대조가 필요하다. `base`/`lattice` 어느 쪽이 정답에 가까운지는 판단하지 않는다. `train_clean` 0.34 s 외 합성(`train_tau140` 등)은 200 ms보다 짧은 간격이 있어 `--tempo-adapt`에서 행이 달라진다.
 
 ## 정직한 한계
 
@@ -451,6 +476,7 @@ stderr 둘째 줄: `wkhush-phase0: onset_fft=24 syllables=24 ratio=1.000`. C ABI
   `vtl_est`·`speaker_hint`·`noise_mask`는 보정·검증 전 프록시이며 화자 식별·의학적 추정·인식률 주장이 아니다.
 - ABI를 2로 올렸다(`WkCapiEvent` 끝에 `bc[6]`, `vtl_est` 추가); `results/bench_all.json`의 `abi_version: 1`은 그 저장 기록 당시 값이다.
 - **ABI 3**에서 `WkCapiEvent` 끝에 `t0_ms/ipc/mixed_guard/aligned_residual`, `WkRunnerConfig` 끝에 `phase0`, `WkRunnerStats` 끝에 `onset_fft_count`를 추가했다(append-only). 기본 OFF 경로·패리티 27필드는 무변경이다.
+- **ABI 4**에서 `WkRunnerConfig` 끝에 `tempo_adapt`(1)만 추가했다(append-only, 기본 0). `WkCapiEvent`·`WkRunnerStats`·기본 경로·패리티 27필드는 무변경이다.
 - **음절 t₀(phase0)의 한계**: `t0_ms`·`ipc`·`mixed_guard`·`aligned_residual`은 합성 임펄스/온셋/반사/사인/노이즈 단위 테스트와 `train_clean`·`train_tau140`·3,600초 합성 스트림에서만 검증한 **진단 스칼라**다. 실제 사람 음성(FLEURS 등)에서의 잔차 분포·오플래그율·인식률 영향은 측정하지 않았다. 합성 모음(`train_clean` 등)은 위상이 무작위인 지속 하모닉이라 t₀가 창 중심(≈이벤트−10 ms)으로, `mixed_guard`는 0.35–0.99로 나온다 — 이 값은 "첫 어택의 임펄스성"을 판단하는 신뢰도이지 음절 인식 정답이 아니다. 3,600초 스트레스의 `µs/onset`(7–12 µs 추가분, 전체 ≈320 µs/onset)은 호스트 x86_64 수치이며 모바일에서는 미측정이다. `t0_ms`는 스트림 절대 시각(ms)이고 추정 불가 시 0, `mixed_guard`는 1, `aligned_residual`은 π(3.142)이다.
 
 ## Releases

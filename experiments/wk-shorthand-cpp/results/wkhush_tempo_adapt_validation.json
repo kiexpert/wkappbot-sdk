@@ -1,0 +1,171 @@
+{
+ "schema": "wk-shorthand-tempo-adapt-validation-v1",
+ "date": "2026-12-29",
+ "tool": "wkhush 0.3.1, wk-shorthand ABI 4, host Linux x86_64 (zig c++ 0.17.1, -O3 -std=c++20 -ffp-contract=off)",
+ "flag": "--tempo-adapt (config tempo_adapt=1; default OFF)",
+ "metric": {
+  "name": "syllable t0 self-consistency F1 vs 1x (50 ms)",
+  "definition": "active syllable t0_ms list of a speed condition, multiplied by its playback speed to map back onto the 1x timeline, greedily matched 1:1 against the 1x active t0_ms list with |dt| <= 50 ms; P = tp/|sped|, R = tp/|1x|, F1 = 2PR/(P+R).",
+  "note": "Same definition as the dot app PR #1541 comment's 't0 self-consistency F1 (1x reference, 50ms)'; the OFF results reproduce the commented values on the CCC 240 s slice within 0.04."
+ },
+ "sources": {
+  "ccc_39c3_crypto_240s": {
+   "title": "How To Minimize Bugs in Cryptography Code (39C3, CCC media)",
+   "url": "https://media.ccc.de/v/39c3-how-to-minimize-bugs-in-cryptography-code",
+   "audio_mp3_url": "https://cdn.media.ccc.de/congress/2025/mp3/39c3-1989-eng-How_To_Minimize_Bugs_in_Cryptography_Code_mp3.mp3",
+   "audio_mp3_sha256": "56ef8e32138f70ccc8cd99a48a14b0e809a167a1d6ec589158966505e496e6e4",
+   "derived": "first 240 s, ffmpeg -ar 16000 -ac 1 pcm_s16le; 1.5x/2x by ffmpeg atempo=1.5/2.0 at 16 kHz mono",
+   "base_wav_sha256": "2d6da60244c80add88b88da7431ca85cabafec7a48267be26bbe31262b1430fc",
+   "base_duration_s": 240.0
+  },
+  "loc_jukebox_popular_85tracks": {
+   "title": "Citizen DJ loc-jukebox-popular (Library of Congress, public domain sample pack, first 85 tracks)",
+   "url": "https://citizen-dj.labs.loc.gov/loc-jukebox-popular/use/",
+   "derived": "85 WAV tracks concatenated, ffmpeg -ar 16000 -ac 1 pcm_s16le; 1.5x/2x by ffmpeg atempo=1.5/2.0",
+   "base_wav_sha256": "61ffe4233666fa19d8acb4f3e2a823a058aaf8b1ff75bd3ba32723e30c649cd2",
+   "base_duration_s": 1295.534
+  }
+ },
+ "configs": {
+  "ccc_39c3_crypto_240s": {
+   "baseline_echo_off": {
+    "1x": {
+     "n": 928
+    },
+    "1.5x": {
+     "n": 744,
+     "precision": 0.8696,
+     "recall": 0.6972,
+     "f1_50ms": 0.7739
+    },
+    "2x": {
+     "n": 607,
+     "precision": 0.7397,
+     "recall": 0.4838,
+     "f1_50ms": 0.585
+    }
+   },
+   "baseline_echo_off_tempo_adapt": {
+    "1x": {
+     "n": 1216
+    },
+    "1.5x": {
+     "n": 1035,
+     "precision": 0.9024,
+     "recall": 0.7681,
+     "f1_50ms": 0.8299
+    },
+    "2x": {
+     "n": 870,
+     "precision": 0.9092,
+     "recall": 0.6505,
+     "f1_50ms": 0.7584
+    }
+   },
+   "lattice5_echo_on": {
+    "1x": {
+     "n": 536
+    },
+    "1.5x": {
+     "n": 395,
+     "precision": 0.7114,
+     "recall": 0.5243,
+     "f1_50ms": 0.6037
+    },
+    "2x": {
+     "n": 337,
+     "precision": 0.5312,
+     "recall": 0.334,
+     "f1_50ms": 0.4101
+    }
+   },
+   "lattice5_echo_on_tempo_adapt": {
+    "1x": {
+     "n": 641
+    },
+    "1.5x": {
+     "n": 604,
+     "precision": 0.7533,
+     "recall": 0.7098,
+     "f1_50ms": 0.7309
+    },
+    "2x": {
+     "n": 489,
+     "precision": 0.7198,
+     "recall": 0.5491,
+     "f1_50ms": 0.623
+    }
+   }
+  },
+  "loc_jukebox_popular_85tracks": {
+   "baseline_echo_off": {
+    "1x": {
+     "n": 6107
+    },
+    "1.5x": {
+     "n": 4495,
+     "precision": 0.8425,
+     "recall": 0.6201,
+     "f1_50ms": 0.7144
+    },
+    "2x": {
+     "n": 3508,
+     "precision": 0.7329,
+     "recall": 0.421,
+     "f1_50ms": 0.5348
+    }
+   },
+   "baseline_echo_off_tempo_adapt": {
+    "1x": {
+     "n": 9511
+    },
+    "1.5x": {
+     "n": 7171,
+     "precision": 0.8817,
+     "recall": 0.6648,
+     "f1_50ms": 0.7581
+    },
+    "2x": {
+     "n": 5779,
+     "precision": 0.8899,
+     "recall": 0.5407,
+     "f1_50ms": 0.6727
+    }
+   },
+   "lattice5_echo_on": {
+    "1x": {
+     "n": 1693
+    },
+    "1.5x": {
+     "n": 1449,
+     "precision": 0.6398,
+     "recall": 0.5475,
+     "f1_50ms": 0.5901
+    },
+    "2x": {
+     "n": 1160,
+     "precision": 0.4112,
+     "recall": 0.2817,
+     "f1_50ms": 0.3344
+    }
+   },
+   "lattice5_echo_on_tempo_adapt": {
+    "1x": {
+     "n": 1873
+    },
+    "1.5x": {
+     "n": 1691,
+     "precision": 0.6499,
+     "recall": 0.5868,
+     "f1_50ms": 0.6167
+    },
+    "2x": {
+     "n": 1532,
+     "precision": 0.5829,
+     "recall": 0.4768,
+     "f1_50ms": 0.5245
+    }
+   }
+  }
+ }
+}
