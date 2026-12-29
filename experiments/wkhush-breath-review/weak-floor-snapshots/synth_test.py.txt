@@ -1,0 +1,76 @@
+"""Fixed synthetic reference trial; original human WAVs never used for synth training."""
+import sys,json,pathlib,hashlib,subprocess,math,time
+import numpy as np
+from scipy import signal
+P=pathlib.Path(__file__).resolve().parent; R=P.parent
+sys.path.insert(0,str(R))
+import rank15_core as c
+base=c.parse_can2((R/'can.bin').read_bytes())
+human=json.loads((R/'tagged-candidates.json').read_text())
+ind=json.loads((R/'independent-results.json').read_text())
+required={r['pcm_sha256'] for r in human}|{r['pcm_sha256'] for r in ind['query_observations']}
+def decode(path):
+ return subprocess.check_output(['ffmpeg','-v','error','-i',str(path),'-ar','16000','-ac','1','-f','s16le','pipe:1'],timeout=10)
+def render_variant(raw,variant,seed):
+ if variant=='dry':return raw
+ x=np.frombuffer(raw,dtype='<i2').astype(float)/32768
+ if variant=='nasal_proxy':
+  f=np.fft.rfftfreq(len(x),1/16000); gain=1+0.85*np.exp(-((f-300)/180)**2)-0.70*np.exp(-((f-1100)/310)**2)
+  gain*=1-0.22*(f/(f+1600))
+  y=np.fft.irfft(np.fft.rfft(x)*gain,n=len(x))
+ elif variant=='cavity_proxy':
+  f=np.fft.rfftfreq(len(x),1/16000); gain=1+0.60*np.exp(-((f-750)/270)**2)+0.45*np.exp(-((f-1700)/400)**2)-0.35*np.exp(-((f-1100)/240)**2)
+  y=np.fft.irfft(np.fft.rfft(x)*gain,n=len(x))
+ elif variant=='hoarse_airflow_proxy':
+  rng=np.random.default_rng(seed); t=np.arange(len(x))/16000
+  amp=np.sqrt(np.maximum(0,signal.convolve(x*x,np.ones(65)/65,mode='same')))
+  noise=signal.sosfilt(signal.butter(2,[700,6200],btype='bandpass',fs=16000,output='sos'),rng.normal(size=len(x)))
+  y=x*(1+0.10*np.sin(2*np.pi*28*t))+0.15*amp*noise
+ else: raise ValueError(variant)
+ peak=np.max(np.abs(y))
+ if peak>0.95:y*=0.95/peak
+ return np.clip(np.rint(y*32768),-32768,32767).astype('<i2').tobytes()
+variants=['dry','nasal_proxy','cavity_proxy','hoarse_airflow_proxy']
+synth=[]
+for p in sorted((P/'raw').glob('*.wav')):
+ cp,voice,speed,pitch=p.stem.split('-'); label=chr(int(cp,16)); raw=decode(p)
+ for v in variants:
+  seed=int(hashlib.sha256((p.stem+v).encode()).hexdigest()[:8],16)
+  pcm=render_variant(raw,v,seed); sh=c.sha256(pcm); codes=c.sketch(pcm)
+  assert sh not in required and c.valid_sequence(codes)
+  synth.append(dict(spelling=label,codes=codes,source='espeak-ng-1.0.2',source_family=p.stem,mode='pseudo-whisper' if voice=='whisper' else 'normal',speed_wpm=int(speed),pitch=int(pitch),variant=v,pcm_sha256=sh,confirmed_hit=0,tag='synth-unverified-review-only-'+v))
+assert len(synth)>500
+(P/'candidate-append.jsonl').write_text(''.join(json.dumps(r,ensure_ascii=False)+'\n' for r in synth))
+rows=base+human+synth; B=len(base); H=len(human)
+labels=np.array(sorted({r['spelling'] for r in rows})); ix={v:i for i,v in enumerate(labels)}
+idx=np.array([ix[r['spelling']] for r in rows]); matrix=np.array([c.sampled(r['codes'],24) for r in rows],np.uint16)
+is_synth=np.arange(len(rows))>=B+H
+is_dry=np.array([r.get('variant')=='dry' for r in rows])
+arms={'baseline':~is_synth,'dry_tts':(~is_synth)|is_dry,'all_tagged_tts':np.ones(len(rows),bool)}
+out=[]
+def evaluate(query,dev):
+ label=query.get('label',query.get('spelling'))
+ q=np.array(c.sampled(query['codes'],24),np.uint16); start=time.perf_counter(); score=c.dtw24_batch(q,matrix)
+ # same source variants excluded from dev for all arms, baseline includes only other humans.
+ disjoint=np.ones(len(rows),bool)
+ if dev:
+  for i in range(B,B+H):
+   if human[i-B]['source_family']==query['source_family']: disjoint[i]=False
+ for arm,mask in arms.items():
+  mask=mask&disjoint; mn=np.full(len(labels),30000,np.int32)
+  np.minimum.at(mn,idx[mask],score[mask]); order=np.lexsort((labels,mn)); a=order[0]
+  out.append(dict(arm=arm,split='source-family-excluded dev' if dev else 'previously-inspected independent waveform',label=label,rate=query['rate'],span=query.get('span','archive'),top1=str(labels[a]),strict=bool(labels[a]==label and mn[a]<mn[order[1]]),top5=bool(label in ix and mn[ix[label]]<=mn[order[4]]),target_score=int(mn[ix[label]]) if label in ix else None,winner_score=int(mn[a]),union_eval_ms=(time.perf_counter()-start)*1000))
+dev=[r for r in human if r['rate'] in (1.5,3)]
+for q in dev:evaluate(q,True)
+for q in ind['query_observations']:evaluate(q,False)
+stats=[]
+focus={'나','너','눈'}
+for split in set(r['split'] for r in out):
+ for arm in arms:
+  rr=[r for r in out if r['split']==split and r['arm']==arm]
+  subset=[r for r in rr if r['label'] not in focus]
+  st=dict(split=split,arm=arm,n=len(rr),strict=sum(r['strict'] for r in rr),top5=sum(r['top5'] for r in rr),nonfocus_n=len(subset),nonfocus_false_focus=sum(r['top1'] in focus for r in subset))
+  print(st);stats.append(st)
+  if 'independent' in split:
+   print('1x raw',[(r['label'],r['top1'],r['target_score']) for r in rr if r['rate']==1 and r['span']=='raw'])
+(P/'synth-results.json').write_text(json.dumps(dict(source_rows=len(synth),labels=len({r['spelling'] for r in synth}),unique_pcm=len({r['pcm_sha256'] for r in synth}),union_rows=len(rows),stats=stats,results=out,disclaimer='No true whisper or cold physiology; all augmentation parameters fixed before this trial. Prior three independent ordinary-speech inputs already inspected; this is a targeted diagnostic and not new holdout.'),ensure_ascii=False,indent=2))

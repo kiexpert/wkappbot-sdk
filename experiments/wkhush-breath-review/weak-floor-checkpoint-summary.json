@@ -1,0 +1,1671 @@
+{
+  "fixed_and_adaptive_expresso": {
+    "scope": "Speech-style labels from Expresso train3 (NC research only); all whisper rows in speaker group2, no independent speaker holdout; same corpus. Digital entry, not lexical. Noise-only hit metric is a fixed reference window and not a speech hit.",
+    "summary": {
+      "group2/weak65": {
+        "75": {
+          "n": 346,
+          "hits": 131,
+          "unique": 131,
+          "events": 15611,
+          "pre": 0,
+          "event_rate": 12.580674780823134,
+          "peak": 54,
+          "cap": 0
+        },
+        "85": {
+          "n": 346,
+          "hits": 333,
+          "unique": 333,
+          "events": 20386,
+          "pre": 0,
+          "event_rate": 16.428776893335495,
+          "peak": 54,
+          "cap": 0
+        },
+        "90": {
+          "n": 346,
+          "hits": 346,
+          "unique": 346,
+          "events": 20669,
+          "pre": 0,
+          "event_rate": 16.656842421679162,
+          "peak": 55,
+          "cap": 0
+        },
+        "adaptive90": {
+          "n": 346,
+          "hits": 346,
+          "unique": 346,
+          "events": 19332,
+          "pre": 0,
+          "event_rate": 15.5793738301757,
+          "peak": 56,
+          "cap": 0
+        }
+      },
+      "group2/weak75": {
+        "75": {
+          "n": 346,
+          "hits": 2,
+          "unique": 2,
+          "events": 6574,
+          "pre": 0,
+          "event_rate": 5.297889693750002,
+          "peak": 34,
+          "cap": 0
+        },
+        "85": {
+          "n": 346,
+          "hits": 136,
+          "unique": 136,
+          "events": 14888,
+          "pre": 0,
+          "event_rate": 11.998019738446917,
+          "peak": 51,
+          "cap": 0
+        },
+        "90": {
+          "n": 346,
+          "hits": 223,
+          "unique": 223,
+          "events": 17883,
+          "pre": 0,
+          "event_rate": 14.411646089645771,
+          "peak": 53,
+          "cap": 0
+        },
+        "adaptive90": {
+          "n": 346,
+          "hits": 223,
+          "unique": 223,
+          "events": 16332,
+          "pre": 0,
+          "event_rate": 13.161718052681023,
+          "peak": 52,
+          "cap": 0
+        }
+      },
+      "group2/weak65echo": {
+        "75": {
+          "n": 346,
+          "hits": 149,
+          "unique": 149,
+          "events": 16313,
+          "pre": 0,
+          "event_rate": 13.146406232756888,
+          "peak": 54,
+          "cap": 0
+        },
+        "85": {
+          "n": 346,
+          "hits": 342,
+          "unique": 342,
+          "events": 19821,
+          "pre": 0,
+          "event_rate": 15.973451721907331,
+          "peak": 56,
+          "cap": 0
+        },
+        "90": {
+          "n": 346,
+          "hits": 346,
+          "unique": 346,
+          "events": 20187,
+          "pre": 0,
+          "event_rate": 16.26840572676168,
+          "peak": 56,
+          "cap": 0
+        },
+        "adaptive90": {
+          "n": 346,
+          "hits": 346,
+          "unique": 346,
+          "events": 16988,
+          "pre": 0,
+          "event_rate": 13.690378782693191,
+          "peak": 54,
+          "cap": 0
+        }
+      },
+      "group2/weak65pink0": {
+        "75": {
+          "n": 346,
+          "hits": 2,
+          "unique": 2,
+          "events": 9828,
+          "pre": 346,
+          "event_rate": 7.9202403270725625,
+          "peak": 43,
+          "cap": 0
+        },
+        "85": {
+          "n": 346,
+          "hits": 2,
+          "unique": 2,
+          "events": 9828,
+          "pre": 346,
+          "event_rate": 7.9202403270725625,
+          "peak": 43,
+          "cap": 0
+        },
+        "90": {
+          "n": 346,
+          "hits": 2,
+          "unique": 2,
+          "events": 9828,
+          "pre": 346,
+          "event_rate": 7.9202403270725625,
+          "peak": 43,
+          "cap": 0
+        },
+        "adaptive90": {
+          "n": 346,
+          "hits": 2,
+          "unique": 2,
+          "events": 7108,
+          "pre": 346,
+          "event_rate": 5.728232422144055,
+          "peak": 29,
+          "cap": 0
+        }
+      },
+      "group2/noise75": {
+        "75": {
+          "n": 346,
+          "hits": 307,
+          "unique": 307,
+          "events": 10785,
+          "pre": 756,
+          "event_rate": 8.691472520093365,
+          "peak": 23,
+          "cap": 0
+        },
+        "85": {
+          "n": 346,
+          "hits": 1,
+          "unique": 1,
+          "events": 358,
+          "pre": 346,
+          "event_rate": 0.28850692278103146,
+          "peak": 3,
+          "cap": 0
+        },
+        "90": {
+          "n": 346,
+          "hits": 1,
+          "unique": 1,
+          "events": 358,
+          "pre": 346,
+          "event_rate": 0.28850692278103146,
+          "peak": 3,
+          "cap": 0
+        },
+        "adaptive90": {
+          "n": 346,
+          "hits": 1,
+          "unique": 1,
+          "events": 351,
+          "pre": 346,
+          "event_rate": 0.2828657259668772,
+          "peak": 2,
+          "cap": 0
+        }
+      },
+      "group2/noise85": {
+        "75": {
+          "n": 346,
+          "hits": 0,
+          "unique": 0,
+          "events": 0,
+          "pre": 0,
+          "event_rate": 0.0,
+          "peak": 0,
+          "cap": 0
+        },
+        "85": {
+          "n": 346,
+          "hits": 304,
+          "unique": 304,
+          "events": 10669,
+          "pre": 764,
+          "event_rate": 8.597989830030237,
+          "peak": 24,
+          "cap": 0
+        },
+        "90": {
+          "n": 346,
+          "hits": 0,
+          "unique": 0,
+          "events": 354,
+          "pre": 346,
+          "event_rate": 0.2852833817443719,
+          "peak": 2,
+          "cap": 0
+        },
+        "adaptive90": {
+          "n": 346,
+          "hits": 0,
+          "unique": 0,
+          "events": 348,
+          "pre": 346,
+          "event_rate": 0.28044807018938256,
+          "peak": 1,
+          "cap": 0
+        }
+      }
+    },
+    "full_result_sha256": "5b17115be9378e15ed92ca3fb45990854dbb03e07357cbb765b0f840984d5c72"
+  },
+  "fixed_independent": {
+    "scope": "Independent human CC BY4 whisper-style, one speaker; digital entry, not lexical alignment. Noise-only hit not speech hit.",
+    "summary": {
+      "weak65": {
+        "75": {
+          "n": 25,
+          "hits": 21,
+          "unique": 21,
+          "events": 2449,
+          "pre": 0,
+          "event_rate": 16.602355700725422,
+          "peak": 51,
+          "cap": 0,
+          "bg_events": 0
+        },
+        "85": {
+          "n": 25,
+          "hits": 25,
+          "unique": 25,
+          "events": 2511,
+          "pre": 0,
+          "event_rate": 17.022668503275433,
+          "peak": 51,
+          "cap": 0,
+          "bg_events": 0
+        },
+        "90": {
+          "n": 25,
+          "hits": 25,
+          "unique": 25,
+          "events": 2511,
+          "pre": 0,
+          "event_rate": 17.022668503275433,
+          "peak": 51,
+          "cap": 0,
+          "bg_events": 0
+        }
+      },
+      "weak75": {
+        "75": {
+          "n": 25,
+          "hits": 3,
+          "unique": 3,
+          "events": 876,
+          "pre": 0,
+          "event_rate": 5.9386131457066025,
+          "peak": 33,
+          "cap": 0,
+          "bg_events": 0
+        },
+        "85": {
+          "n": 25,
+          "hits": 18,
+          "unique": 18,
+          "events": 2321,
+          "pre": 0,
+          "event_rate": 15.734613140622173,
+          "peak": 50,
+          "cap": 0,
+          "bg_events": 0
+        },
+        "90": {
+          "n": 25,
+          "hits": 25,
+          "unique": 25,
+          "events": 2482,
+          "pre": 0,
+          "event_rate": 16.82607057950204,
+          "peak": 50,
+          "cap": 0,
+          "bg_events": 0
+        }
+      },
+      "weak65echo": {
+        "75": {
+          "n": 25,
+          "hits": 22,
+          "unique": 22,
+          "events": 2419,
+          "pre": 0,
+          "event_rate": 16.398978538201224,
+          "peak": 58,
+          "cap": 0,
+          "bg_events": 0
+        },
+        "85": {
+          "n": 25,
+          "hits": 25,
+          "unique": 25,
+          "events": 2446,
+          "pre": 0,
+          "event_rate": 16.582017984473,
+          "peak": 58,
+          "cap": 0,
+          "bg_events": 0
+        },
+        "90": {
+          "n": 25,
+          "hits": 25,
+          "unique": 25,
+          "events": 2455,
+          "pre": 0,
+          "event_rate": 16.64303113323026,
+          "peak": 58,
+          "cap": 0,
+          "bg_events": 0
+        }
+      },
+      "weak65pink0": {
+        "75": {
+          "n": 25,
+          "hits": 13,
+          "unique": 13,
+          "events": 1423,
+          "pre": 25,
+          "event_rate": 9.646856742397825,
+          "peak": 44,
+          "cap": 0,
+          "bg_events": 27
+        },
+        "85": {
+          "n": 25,
+          "hits": 13,
+          "unique": 13,
+          "events": 1423,
+          "pre": 25,
+          "event_rate": 9.646856742397825,
+          "peak": 44,
+          "cap": 0,
+          "bg_events": 27
+        },
+        "90": {
+          "n": 25,
+          "hits": 13,
+          "unique": 13,
+          "events": 1423,
+          "pre": 25,
+          "event_rate": 9.646856742397825,
+          "peak": 44,
+          "cap": 0,
+          "bg_events": 27
+        }
+      },
+      "noise75": {
+        "75": {
+          "n": 25,
+          "hits": 10,
+          "unique": 10,
+          "events": 474,
+          "pre": 23,
+          "event_rate": 3.2133591678823397,
+          "peak": 13,
+          "cap": 0,
+          "bg_events": 0
+        },
+        "85": {
+          "n": 25,
+          "hits": 0,
+          "unique": 0,
+          "events": 27,
+          "pre": 25,
+          "event_rate": 0.18303944627177884,
+          "peak": 2,
+          "cap": 0,
+          "bg_events": 0
+        },
+        "90": {
+          "n": 25,
+          "hits": 0,
+          "unique": 0,
+          "events": 27,
+          "pre": 25,
+          "event_rate": 0.18303944627177884,
+          "peak": 2,
+          "cap": 0,
+          "bg_events": 0
+        }
+      },
+      "noise85": {
+        "75": {
+          "n": 25,
+          "hits": 0,
+          "unique": 0,
+          "events": 0,
+          "pre": 0,
+          "event_rate": 0.0,
+          "peak": 0,
+          "cap": 0,
+          "bg_events": 0
+        },
+        "85": {
+          "n": 25,
+          "hits": 0,
+          "unique": 0,
+          "events": 0,
+          "pre": 0,
+          "event_rate": 0.0,
+          "peak": 0,
+          "cap": 0,
+          "bg_events": 0
+        },
+        "90": {
+          "n": 25,
+          "hits": 0,
+          "unique": 0,
+          "events": 29,
+          "pre": 25,
+          "event_rate": 0.19659792377339208,
+          "peak": 2,
+          "cap": 0,
+          "bg_events": 0
+        }
+      }
+    },
+    "errors": [],
+    "full_result_sha256": "e6839b1255cfe1dca9bfe64b1ae23bae96722eca775608c944705ed5e0bd99b7"
+  },
+  "adaptive_independent": {
+    "scope": "Actual human CC BY4 whispered style, one speaker; 2.5s stationary/changing simulated noise preroll; digital entry not lexical.",
+    "summary": {
+      "weak65clean": {
+        "base75": {
+          "n": 25,
+          "hits": 25,
+          "unique": 25,
+          "events": 1461,
+          "pre": 0,
+          "event_rate": 9.74,
+          "peak": 53,
+          "cap": 0,
+          "bg_count": 0,
+          "bg_pre": 0,
+          "bg_post": 0,
+          "bg_entry": 0
+        },
+        "fixed85": {
+          "n": 25,
+          "hits": 25,
+          "unique": 25,
+          "events": 1434,
+          "pre": 0,
+          "event_rate": 9.56,
+          "peak": 53,
+          "cap": 0,
+          "bg_count": 0,
+          "bg_pre": 0,
+          "bg_post": 0,
+          "bg_entry": 0
+        },
+        "fixed90": {
+          "n": 25,
+          "hits": 25,
+          "unique": 25,
+          "events": 1436,
+          "pre": 0,
+          "event_rate": 9.573333333333334,
+          "peak": 53,
+          "cap": 0,
+          "bg_count": 0,
+          "bg_pre": 0,
+          "bg_post": 0,
+          "bg_entry": 0
+        },
+        "adaptive2s": {
+          "n": 25,
+          "hits": 25,
+          "unique": 25,
+          "events": 1195,
+          "pre": 0,
+          "event_rate": 7.966666666666667,
+          "peak": 48,
+          "cap": 0,
+          "bg_count": 0,
+          "bg_pre": 0,
+          "bg_post": 0,
+          "bg_entry": 0
+        },
+        "adaptive": {
+          "n": 25,
+          "hits": 25,
+          "unique": 25,
+          "events": 1064,
+          "pre": 0,
+          "event_rate": 7.093333333333334,
+          "peak": 47,
+          "cap": 0,
+          "bg_count": 0,
+          "bg_pre": 0,
+          "bg_post": 0,
+          "bg_entry": 0
+        }
+      },
+      "weak75clean": {
+        "base75": {
+          "n": 25,
+          "hits": 10,
+          "unique": 10,
+          "events": 774,
+          "pre": 0,
+          "event_rate": 5.16,
+          "peak": 42,
+          "cap": 0,
+          "bg_count": 0,
+          "bg_pre": 0,
+          "bg_post": 0,
+          "bg_entry": 0
+        },
+        "fixed85": {
+          "n": 25,
+          "hits": 23,
+          "unique": 23,
+          "events": 1300,
+          "pre": 0,
+          "event_rate": 8.666666666666666,
+          "peak": 45,
+          "cap": 0,
+          "bg_count": 0,
+          "bg_pre": 0,
+          "bg_post": 0,
+          "bg_entry": 0
+        },
+        "fixed90": {
+          "n": 25,
+          "hits": 25,
+          "unique": 25,
+          "events": 1307,
+          "pre": 0,
+          "event_rate": 8.713333333333333,
+          "peak": 48,
+          "cap": 0,
+          "bg_count": 0,
+          "bg_pre": 0,
+          "bg_post": 0,
+          "bg_entry": 0
+        },
+        "adaptive2s": {
+          "n": 25,
+          "hits": 25,
+          "unique": 25,
+          "events": 1065,
+          "pre": 0,
+          "event_rate": 7.1,
+          "peak": 42,
+          "cap": 0,
+          "bg_count": 0,
+          "bg_pre": 0,
+          "bg_post": 0,
+          "bg_entry": 0
+        },
+        "adaptive": {
+          "n": 25,
+          "hits": 25,
+          "unique": 25,
+          "events": 939,
+          "pre": 0,
+          "event_rate": 6.26,
+          "peak": 41,
+          "cap": 0,
+          "bg_count": 0,
+          "bg_pre": 0,
+          "bg_post": 0,
+          "bg_entry": 0
+        }
+      },
+      "stationary65+10": {
+        "base75": {
+          "n": 25,
+          "hits": 21,
+          "unique": 21,
+          "events": 1666,
+          "pre": 26,
+          "event_rate": 11.106666666666667,
+          "peak": 63,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "fixed85": {
+          "n": 25,
+          "hits": 21,
+          "unique": 21,
+          "events": 1666,
+          "pre": 26,
+          "event_rate": 11.106666666666667,
+          "peak": 63,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "fixed90": {
+          "n": 25,
+          "hits": 21,
+          "unique": 21,
+          "events": 1666,
+          "pre": 26,
+          "event_rate": 11.106666666666667,
+          "peak": 63,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "adaptive2s": {
+          "n": 25,
+          "hits": 20,
+          "unique": 20,
+          "events": 1412,
+          "pre": 26,
+          "event_rate": 9.413333333333334,
+          "peak": 52,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "adaptive": {
+          "n": 25,
+          "hits": 20,
+          "unique": 20,
+          "events": 1339,
+          "pre": 26,
+          "event_rate": 8.926666666666666,
+          "peak": 50,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        }
+      },
+      "stationary65+0": {
+        "base75": {
+          "n": 25,
+          "hits": 13,
+          "unique": 13,
+          "events": 700,
+          "pre": 26,
+          "event_rate": 4.666666666666667,
+          "peak": 35,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "fixed85": {
+          "n": 25,
+          "hits": 13,
+          "unique": 13,
+          "events": 700,
+          "pre": 26,
+          "event_rate": 4.666666666666667,
+          "peak": 35,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "fixed90": {
+          "n": 25,
+          "hits": 13,
+          "unique": 13,
+          "events": 700,
+          "pre": 26,
+          "event_rate": 4.666666666666667,
+          "peak": 35,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "adaptive2s": {
+          "n": 25,
+          "hits": 12,
+          "unique": 12,
+          "events": 442,
+          "pre": 26,
+          "event_rate": 2.9466666666666668,
+          "peak": 23,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "adaptive": {
+          "n": 25,
+          "hits": 12,
+          "unique": 12,
+          "events": 423,
+          "pre": 26,
+          "event_rate": 2.82,
+          "peak": 22,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        }
+      },
+      "stationary75+10": {
+        "base75": {
+          "n": 25,
+          "hits": 25,
+          "unique": 21,
+          "events": 1403,
+          "pre": 201,
+          "event_rate": 9.353333333333333,
+          "peak": 46,
+          "cap": 0,
+          "bg_count": 499,
+          "bg_pre": 201,
+          "bg_post": 298,
+          "bg_entry": 11
+        },
+        "fixed85": {
+          "n": 25,
+          "hits": 22,
+          "unique": 22,
+          "events": 1222,
+          "pre": 26,
+          "event_rate": 8.146666666666667,
+          "peak": 46,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "fixed90": {
+          "n": 25,
+          "hits": 22,
+          "unique": 22,
+          "events": 1222,
+          "pre": 26,
+          "event_rate": 8.146666666666667,
+          "peak": 46,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "adaptive2s": {
+          "n": 25,
+          "hits": 20,
+          "unique": 20,
+          "events": 945,
+          "pre": 26,
+          "event_rate": 6.3,
+          "peak": 39,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "adaptive": {
+          "n": 25,
+          "hits": 20,
+          "unique": 20,
+          "events": 870,
+          "pre": 26,
+          "event_rate": 5.8,
+          "peak": 38,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        }
+      },
+      "stationary75+0": {
+        "base75": {
+          "n": 25,
+          "hits": 23,
+          "unique": 18,
+          "events": 1130,
+          "pre": 201,
+          "event_rate": 7.533333333333333,
+          "peak": 36,
+          "cap": 0,
+          "bg_count": 499,
+          "bg_pre": 201,
+          "bg_post": 298,
+          "bg_entry": 11
+        },
+        "fixed85": {
+          "n": 25,
+          "hits": 12,
+          "unique": 12,
+          "events": 677,
+          "pre": 26,
+          "event_rate": 4.513333333333334,
+          "peak": 30,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "fixed90": {
+          "n": 25,
+          "hits": 12,
+          "unique": 12,
+          "events": 677,
+          "pre": 26,
+          "event_rate": 4.513333333333334,
+          "peak": 30,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "adaptive2s": {
+          "n": 25,
+          "hits": 11,
+          "unique": 11,
+          "events": 422,
+          "pre": 26,
+          "event_rate": 2.8133333333333335,
+          "peak": 22,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "adaptive": {
+          "n": 25,
+          "hits": 11,
+          "unique": 11,
+          "events": 400,
+          "pre": 26,
+          "event_rate": 2.6666666666666665,
+          "peak": 22,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        }
+      },
+      "rising_floor+10": {
+        "base75": {
+          "n": 25,
+          "hits": 21,
+          "unique": 21,
+          "events": 1752,
+          "pre": 26,
+          "event_rate": 11.68,
+          "peak": 63,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "fixed85": {
+          "n": 25,
+          "hits": 21,
+          "unique": 21,
+          "events": 1753,
+          "pre": 27,
+          "event_rate": 11.686666666666667,
+          "peak": 63,
+          "cap": 0,
+          "bg_count": 28,
+          "bg_pre": 27,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "fixed90": {
+          "n": 25,
+          "hits": 21,
+          "unique": 21,
+          "events": 1804,
+          "pre": 78,
+          "event_rate": 12.026666666666667,
+          "peak": 63,
+          "cap": 0,
+          "bg_count": 79,
+          "bg_pre": 78,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "adaptive2s": {
+          "n": 25,
+          "hits": 20,
+          "unique": 20,
+          "events": 1556,
+          "pre": 76,
+          "event_rate": 10.373333333333333,
+          "peak": 55,
+          "cap": 0,
+          "bg_count": 77,
+          "bg_pre": 76,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "adaptive": {
+          "n": 25,
+          "hits": 20,
+          "unique": 20,
+          "events": 1482,
+          "pre": 76,
+          "event_rate": 9.88,
+          "peak": 54,
+          "cap": 0,
+          "bg_count": 77,
+          "bg_pre": 76,
+          "bg_post": 1,
+          "bg_entry": 0
+        }
+      },
+      "rising_floor+0": {
+        "base75": {
+          "n": 25,
+          "hits": 13,
+          "unique": 13,
+          "events": 723,
+          "pre": 26,
+          "event_rate": 4.82,
+          "peak": 37,
+          "cap": 0,
+          "bg_count": 27,
+          "bg_pre": 26,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "fixed85": {
+          "n": 25,
+          "hits": 13,
+          "unique": 13,
+          "events": 724,
+          "pre": 27,
+          "event_rate": 4.826666666666667,
+          "peak": 37,
+          "cap": 0,
+          "bg_count": 28,
+          "bg_pre": 27,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "fixed90": {
+          "n": 25,
+          "hits": 13,
+          "unique": 13,
+          "events": 775,
+          "pre": 78,
+          "event_rate": 5.166666666666667,
+          "peak": 37,
+          "cap": 0,
+          "bg_count": 79,
+          "bg_pre": 78,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "adaptive2s": {
+          "n": 25,
+          "hits": 12,
+          "unique": 12,
+          "events": 521,
+          "pre": 76,
+          "event_rate": 3.473333333333333,
+          "peak": 25,
+          "cap": 0,
+          "bg_count": 77,
+          "bg_pre": 76,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "adaptive": {
+          "n": 25,
+          "hits": 12,
+          "unique": 12,
+          "events": 499,
+          "pre": 76,
+          "event_rate": 3.3266666666666667,
+          "peak": 25,
+          "cap": 0,
+          "bg_count": 77,
+          "bg_pre": 76,
+          "bg_post": 1,
+          "bg_entry": 0
+        }
+      },
+      "falling_floor+10": {
+        "base75": {
+          "n": 25,
+          "hits": 25,
+          "unique": 21,
+          "events": 1303,
+          "pre": 101,
+          "event_rate": 8.686666666666667,
+          "peak": 46,
+          "cap": 0,
+          "bg_count": 399,
+          "bg_pre": 101,
+          "bg_post": 298,
+          "bg_entry": 11
+        },
+        "fixed85": {
+          "n": 25,
+          "hits": 22,
+          "unique": 22,
+          "events": 1231,
+          "pre": 35,
+          "event_rate": 8.206666666666667,
+          "peak": 46,
+          "cap": 0,
+          "bg_count": 36,
+          "bg_pre": 35,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "fixed90": {
+          "n": 25,
+          "hits": 22,
+          "unique": 22,
+          "events": 1231,
+          "pre": 35,
+          "event_rate": 8.206666666666667,
+          "peak": 46,
+          "cap": 0,
+          "bg_count": 36,
+          "bg_pre": 35,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "adaptive2s": {
+          "n": 25,
+          "hits": 19,
+          "unique": 19,
+          "events": 875,
+          "pre": 35,
+          "event_rate": 5.833333333333333,
+          "peak": 39,
+          "cap": 0,
+          "bg_count": 36,
+          "bg_pre": 35,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "adaptive": {
+          "n": 25,
+          "hits": 20,
+          "unique": 20,
+          "events": 879,
+          "pre": 35,
+          "event_rate": 5.86,
+          "peak": 38,
+          "cap": 0,
+          "bg_count": 36,
+          "bg_pre": 35,
+          "bg_post": 1,
+          "bg_entry": 0
+        }
+      },
+      "falling_floor+0": {
+        "base75": {
+          "n": 25,
+          "hits": 23,
+          "unique": 18,
+          "events": 1030,
+          "pre": 101,
+          "event_rate": 6.866666666666666,
+          "peak": 36,
+          "cap": 0,
+          "bg_count": 399,
+          "bg_pre": 101,
+          "bg_post": 298,
+          "bg_entry": 11
+        },
+        "fixed85": {
+          "n": 25,
+          "hits": 12,
+          "unique": 12,
+          "events": 686,
+          "pre": 35,
+          "event_rate": 4.573333333333333,
+          "peak": 30,
+          "cap": 0,
+          "bg_count": 36,
+          "bg_pre": 35,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "fixed90": {
+          "n": 25,
+          "hits": 12,
+          "unique": 12,
+          "events": 686,
+          "pre": 35,
+          "event_rate": 4.573333333333333,
+          "peak": 30,
+          "cap": 0,
+          "bg_count": 36,
+          "bg_pre": 35,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "adaptive2s": {
+          "n": 25,
+          "hits": 11,
+          "unique": 11,
+          "events": 423,
+          "pre": 35,
+          "event_rate": 2.82,
+          "peak": 22,
+          "cap": 0,
+          "bg_count": 36,
+          "bg_pre": 35,
+          "bg_post": 1,
+          "bg_entry": 0
+        },
+        "adaptive": {
+          "n": 25,
+          "hits": 11,
+          "unique": 11,
+          "events": 409,
+          "pre": 35,
+          "event_rate": 2.7266666666666666,
+          "peak": 22,
+          "cap": 0,
+          "bg_count": 36,
+          "bg_pre": 35,
+          "bg_post": 1,
+          "bg_entry": 0
+        }
+      }
+    },
+    "errors": [],
+    "full_result_sha256": "7e034b457707464f48a56afdd688ddb7b0750724340f268c846d7cb978f6dd54"
+  },
+  "synth_confusable": {
+    "source_rows": 1120,
+    "labels": 35,
+    "unique_pcm": 1120,
+    "union_rows": 5990,
+    "stats": [
+      {
+        "split": "source-family-excluded dev",
+        "arm": "baseline",
+        "n": 40,
+        "strict": 0,
+        "top5": 0,
+        "nonfocus_n": 34,
+        "nonfocus_false_focus": 9
+      },
+      {
+        "split": "source-family-excluded dev",
+        "arm": "dry_tts",
+        "n": 40,
+        "strict": 0,
+        "top5": 1,
+        "nonfocus_n": 34,
+        "nonfocus_false_focus": 9
+      },
+      {
+        "split": "source-family-excluded dev",
+        "arm": "all_tagged_tts",
+        "n": 40,
+        "strict": 0,
+        "top5": 2,
+        "nonfocus_n": 34,
+        "nonfocus_false_focus": 9
+      },
+      {
+        "split": "previously-inspected independent waveform",
+        "arm": "baseline",
+        "n": 18,
+        "strict": 0,
+        "top5": 1,
+        "nonfocus_n": 0,
+        "nonfocus_false_focus": 0
+      },
+      {
+        "split": "previously-inspected independent waveform",
+        "arm": "dry_tts",
+        "n": 18,
+        "strict": 1,
+        "top5": 5,
+        "nonfocus_n": 0,
+        "nonfocus_false_focus": 0
+      },
+      {
+        "split": "previously-inspected independent waveform",
+        "arm": "all_tagged_tts",
+        "n": 18,
+        "strict": 2,
+        "top5": 5,
+        "nonfocus_n": 0,
+        "nonfocus_false_focus": 0
+      }
+    ],
+    "disclaimer": "No true whisper or cold physiology; all augmentation parameters fixed before this trial. Prior three independent ordinary-speech inputs already inspected; this is a targeted diagnostic and not new holdout.",
+    "full_result_sha256": "756190f1d2a0c5f56b0606522c94af3f16c536bca7fb241618c2815e0ae456b8"
+  },
+  "full_expresso_stress": {
+    "scope": "Previously unused Expresso train shard utterances, same corpus speaker groups (2/3), NC research only, inserted clip entry is not a linguistic boundary. No lexical gold segments, no DB writes.",
+    "source_sha": "c749c01e5043f6de6f297335096c7716089925f9bb8926e396d45625e56989d7",
+    "scanner_sha": "14eef87902877706e7c994e360e687647580bbcba49d6f1ea10a35f494029f6b",
+    "whisper_clips": 346,
+    "normal_controls": 0,
+    "totals": {
+      "fixtures": 2422,
+      "seconds": 6907.644375,
+      "existing_rows": 26663,
+      "peak": 71,
+      "cap": 0,
+      "p95_rtf_enabled": 0.0020116049421467683,
+      "p95_rtf_disabled": 0.0016187022137010567
+    },
+    "summary": {
+      "whisper/clean": {
+        "n": 346,
+        "confirmed120": 0,
+        "confirmed350": 299,
+        "peak": 67,
+        "arms": {
+          "rise": {
+            "hit": 346,
+            "unique": 346,
+            "events": 6744,
+            "pre": 0,
+            "p95": 20.0
+          },
+          "flux": {
+            "hit": 346,
+            "unique": 346,
+            "events": 4761,
+            "pre": 0,
+            "p95": 20.0
+          },
+          "shape": {
+            "hit": 187,
+            "unique": 187,
+            "events": 5598,
+            "pre": 0,
+            "p95": 96.99999999999989
+          },
+          "strict": {
+            "hit": 10,
+            "unique": 10,
+            "events": 6572,
+            "pre": 0,
+            "p95": 120.0
+          },
+          "rhythm": {
+            "hit": 0,
+            "unique": 0,
+            "events": 5559,
+            "pre": 0,
+            "p95": null
+          },
+          "all": {
+            "hit": 346,
+            "unique": 346,
+            "events": 25580,
+            "pre": 0,
+            "p95": 20.0
+          }
+        }
+      },
+      "whisper/echo": {
+        "n": 346,
+        "confirmed120": 0,
+        "confirmed350": 307,
+        "peak": 70,
+        "arms": {
+          "rise": {
+            "hit": 346,
+            "unique": 346,
+            "events": 6254,
+            "pre": 0,
+            "p95": 20.0
+          },
+          "flux": {
+            "hit": 346,
+            "unique": 346,
+            "events": 4099,
+            "pre": 0,
+            "p95": 20.0
+          },
+          "shape": {
+            "hit": 63,
+            "unique": 63,
+            "events": 6891,
+            "pre": 0,
+            "p95": 120.0
+          },
+          "strict": {
+            "hit": 7,
+            "unique": 7,
+            "events": 5214,
+            "pre": 0,
+            "p95": 117.0
+          },
+          "rhythm": {
+            "hit": 0,
+            "unique": 0,
+            "events": 6025,
+            "pre": 0,
+            "p95": null
+          },
+          "all": {
+            "hit": 346,
+            "unique": 346,
+            "events": 24722,
+            "pre": 0,
+            "p95": 20.0
+          }
+        }
+      },
+      "whisper/quiet50": {
+        "n": 346,
+        "confirmed120": 0,
+        "confirmed350": 271,
+        "peak": 66,
+        "arms": {
+          "rise": {
+            "hit": 346,
+            "unique": 346,
+            "events": 6586,
+            "pre": 0,
+            "p95": 30.0
+          },
+          "flux": {
+            "hit": 346,
+            "unique": 346,
+            "events": 4759,
+            "pre": 0,
+            "p95": 30.0
+          },
+          "shape": {
+            "hit": 23,
+            "unique": 23,
+            "events": 5292,
+            "pre": 0,
+            "p95": 110.0
+          },
+          "strict": {
+            "hit": 8,
+            "unique": 8,
+            "events": 6303,
+            "pre": 0,
+            "p95": 120.0
+          },
+          "rhythm": {
+            "hit": 0,
+            "unique": 0,
+            "events": 5154,
+            "pre": 0,
+            "p95": null
+          },
+          "all": {
+            "hit": 346,
+            "unique": 346,
+            "events": 24492,
+            "pre": 0,
+            "p95": 30.0
+          }
+        }
+      },
+      "whisper/quiet65": {
+        "n": 346,
+        "confirmed120": 0,
+        "confirmed350": 90,
+        "peak": 54,
+        "arms": {
+          "rise": {
+            "hit": 131,
+            "unique": 131,
+            "events": 5338,
+            "pre": 0,
+            "p95": 85.0
+          },
+          "flux": {
+            "hit": 131,
+            "unique": 131,
+            "events": 4501,
+            "pre": 0,
+            "p95": 85.0
+          },
+          "shape": {
+            "hit": 2,
+            "unique": 2,
+            "events": 4566,
+            "pre": 0,
+            "p95": 109.5
+          },
+          "strict": {
+            "hit": 0,
+            "unique": 0,
+            "events": 4194,
+            "pre": 0,
+            "p95": null
+          },
+          "rhythm": {
+            "hit": 0,
+            "unique": 0,
+            "events": 851,
+            "pre": 0,
+            "p95": null
+          },
+          "all": {
+            "hit": 131,
+            "unique": 131,
+            "events": 15611,
+            "pre": 0,
+            "p95": 85.0
+          }
+        }
+      },
+      "whisper/tempo1.5": {
+        "n": 346,
+        "confirmed120": 0,
+        "confirmed350": 335,
+        "peak": 71,
+        "arms": {
+          "rise": {
+            "hit": 346,
+            "unique": 346,
+            "events": 4931,
+            "pre": 0,
+            "p95": 20.0
+          },
+          "flux": {
+            "hit": 346,
+            "unique": 346,
+            "events": 4317,
+            "pre": 0,
+            "p95": 20.0
+          },
+          "shape": {
+            "hit": 294,
+            "unique": 294,
+            "events": 3605,
+            "pre": 0,
+            "p95": 120.0
+          },
+          "strict": {
+            "hit": 81,
+            "unique": 81,
+            "events": 4707,
+            "pre": 0,
+            "p95": 120.0
+          },
+          "rhythm": {
+            "hit": 0,
+            "unique": 0,
+            "events": 4251,
+            "pre": 0,
+            "p95": null
+          },
+          "all": {
+            "hit": 346,
+            "unique": 346,
+            "events": 18445,
+            "pre": 0,
+            "p95": 20.0
+          }
+        }
+      },
+      "whisper/tempo3": {
+        "n": 346,
+        "confirmed120": 0,
+        "confirmed350": 339,
+        "peak": 71,
+        "arms": {
+          "rise": {
+            "hit": 346,
+            "unique": 346,
+            "events": 2788,
+            "pre": 0,
+            "p95": 20.0
+          },
+          "flux": {
+            "hit": 346,
+            "unique": 346,
+            "events": 2885,
+            "pre": 0,
+            "p95": 20.0
+          },
+          "shape": {
+            "hit": 318,
+            "unique": 318,
+            "events": 1652,
+            "pre": 0,
+            "p95": 120.0
+          },
+          "strict": {
+            "hit": 200,
+            "unique": 200,
+            "events": 2392,
+            "pre": 0,
+            "p95": 120.0
+          },
+          "rhythm": {
+            "hit": 0,
+            "unique": 0,
+            "events": 2519,
+            "pre": 0,
+            "p95": null
+          },
+          "all": {
+            "hit": 346,
+            "unique": 346,
+            "events": 10030,
+            "pre": 0,
+            "p95": 20.0
+          }
+        }
+      },
+      "whisper/tempo3_echo_pink0": {
+        "n": 346,
+        "confirmed120": 0,
+        "confirmed350": 123,
+        "peak": 35,
+        "arms": {
+          "rise": {
+            "hit": 293,
+            "unique": 293,
+            "events": 1820,
+            "pre": 346,
+            "p95": 110.0
+          },
+          "flux": {
+            "hit": 75,
+            "unique": 75,
+            "events": 540,
+            "pre": 346,
+            "p95": 110.0
+          },
+          "shape": {
+            "hit": 240,
+            "unique": 239,
+            "events": 2056,
+            "pre": 0,
+            "p95": 120.0
+          },
+          "strict": {
+            "hit": 76,
+            "unique": 76,
+            "events": 830,
+            "pre": 0,
+            "p95": 120.0
+          },
+          "rhythm": {
+            "hit": 0,
+            "unique": 0,
+            "events": 546,
+            "pre": 0,
+            "p95": null
+          },
+          "all": {
+            "hit": 300,
+            "unique": 299,
+            "events": 5248,
+            "pre": 346,
+            "p95": 110.0
+          }
+        }
+      }
+    },
+    "token_summary": {
+      "count": 35610,
+      "statuses": {
+        "valid-unknown-candidate": 35067,
+        "invalid-or-short": 543
+      },
+      "codes": 310062,
+      "sha256": "7547adabdc62ea05bcd231db4b9d766972a7640f4950e89ec0db0ebba6521df7",
+      "license": "CC-BY-NC-4.0",
+      "auto_accept": 0
+    },
+    "full_result_sha256": "81eba00fb3850189499bb079408498de4745af11ebd0e25d8927f4db3d9fed36"
+  },
+  "independent_whisper_stress": {
+    "errors": [],
+    "selected": 25,
+    "dataset_rows": 499,
+    "full_result_sha256": "b3950c0457119f9de26c7b377acd0b6e25768f6659855ab99e9faa378976fcc5"
+  },
+  "independent_whisper_tokens": {
+    "clips": 25,
+    "errors": [],
+    "source": "Daniel Rosehill ASR-Eval-Bench",
+    "source_audio_bytes": 4324954,
+    "status": "unknown candidates only; no legitimate hit increment",
+    "count": 3463,
+    "statuses": {
+      "valid-unknown-candidate": 3463
+    },
+    "codes": 31061,
+    "sha256": "e2249a36306f4aa23fb8b20dcb038e75301ad91a0934c2623e5e8f8060cd9b4e",
+    "license": "CC-BY-4.0",
+    "auto_accept": 0,
+    "rank15_code_sha256": "b3ce35dcbd20654a0f565dd4fd39e6be1e2e78ab4bd523cb834b3d343df63e0a",
+    "full_result_sha256": "f575cd837d8ee4fda62b234ea76e2dc8e4f8f9eab68e8c36c423c54b56774e68"
+  }
+}

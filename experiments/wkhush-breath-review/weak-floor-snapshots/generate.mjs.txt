@@ -1,0 +1,22 @@
+import ESpeakNG from "./package/dist/espeak-ng.js";
+import fs from "node:fs";
+import path from "node:path";
+const labels=Array.from(new Set("가 나 날 너 눈 다 돈 뒤 땅 뜻 몸 못 물 뭐 박 방 번 분 불 뿐 닿 렇 뾔 꺄 겸 뿌 라 뻬 팝 난 넌 누 는다 노 논 널".split(" ").filter(x=>Array.from(x).length===1)));
+const recipes=[
+ ["normal",175,50],["normal",120,50],["normal",290,50],
+ ["normal",175,30],["normal",175,70],["whisper",175,50],
+ ["whisper",120,30],["whisper",290,70]
+];
+const worker=Number(process.argv[2]),workers=Number(process.argv[3]);
+fs.mkdirSync('raw',{recursive:true});
+let index=0, count=0;
+for(const label of labels) for(const [voice,speed,pitch] of recipes){
+ if(index++%workers!==worker) continue;
+ const tag=label.codePointAt(0).toString(16)+'-'+voice+'-'+speed+'-'+pitch;
+ const e=await ESpeakNG({arguments:["-w","speech.wav","-v",voice==="normal"?"ko":"ko+whisper","-s",String(speed),"-p",String(pitch),label],print:()=>{},printErr:()=>{}});
+ const wav=e.FS.readFile("speech.wav");
+ if(wav.length<1000||wav[0]!==82||wav[1]!==73||wav[2]!==70||wav[3]!==70) throw new Error("bad wav "+tag);
+ fs.writeFileSync(path.join('raw',tag+'.wav'),wav);
+ count++;
+}
+console.log('worker',worker,'generated',count);
