@@ -94,7 +94,8 @@ jobs:
         run: |
           set -euo pipefail
           while IFS=$'\t' read -r id step; do
-            if jq -e '.road != null' "$RUNNER_TEMP/red/$id.json" >/dev/null 2>&1; then
+            # With road 2 off, what road 1 wrote (its failure reason over the log tail) is the summary.
+            if jq -e '.road != null' "$RUNNER_TEMP/red/$id.json" >/dev/null 2>&1 || { [ -z "$ROAD2" ] && [ -s "$RUNNER_TEMP/red/$id.md" ]; }; then
               cat "$RUNNER_TEMP/red/$id.md" >> "$GITHUB_STEP_SUMMARY"
             else
               python3 .github/workflows/scripts/qa_triage.py --log "$RUNNER_TEMP/red/$id.log" --step "$step" \
