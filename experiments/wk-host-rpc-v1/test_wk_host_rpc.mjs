@@ -107,6 +107,11 @@ const server = http.createServer((req, res) => {
     res.end();
     return;
   }
+  if (p === '/redirect-cross') {
+    res.writeHead(302, { location: 'https://sub.example.com/x' });
+    res.end();
+    return;
+  }
   if (p === '/redirect-creds') {
     res.writeHead(302, { location: credUrl('user:pass', 'api.github.com', '/x') });
     res.end();
@@ -149,12 +154,20 @@ const port = server.address().port;
 const fetchCalls = [];
 async function mockFetch(url, init) {
   const u = new URL(String(url));
-  fetchCalls.push({ url: String(url), host: u.hostname, method: init?.method ?? 'GET' });
-  if (u.hostname !== 'api.github.com') return new Response('BLOCKED', { status: 200 });
+  const hdrs = new Headers(init?.headers);
+  fetchCalls.push({
+    url: String(url),
+    host: u.hostname,
+    method: init?.method ?? 'GET',
+    authorization: hdrs.get('authorization'),
+  });
+  if (u.hostname !== 'api.github.com' && !u.hostname.endsWith('.example.com')) {
+    return new Response('BLOCKED', { status: 200 });
+  }
   const target = new URL(u.pathname + u.search, `http://127.0.0.1:${port}`);
   return await fetch(target, {
     method: init.method,
-    headers: new Headers(init.headers),
+    headers: hdrs,
     redirect: 'manual',
     signal: init.signal,
   });
@@ -711,6 +724,66 @@ try {
   check('module.negotiate', mr.ok === true && mr.result.granted_caps[0] === 'fs.kv');
   const md = await dispatch(mh, { v: 1, id: 1, cap: 'fs.kv', op: 'keys', args: {} });
   check('module.dispatch', md.ok === true && Array.isArray(md.result.keys));
+
+  // =====================================================================================
+  // 10. redteam regression F-02: vault allowed_domains binding + cross-origin redirect strip
+  // =====================================================================================
+  const domainPolicy = basePolicy();
+  domainPolicy.capabilities['http.fetch'].domains = ['api.github.com', '*.example.com', 'example.com'];
+
+  // (a) a secret bound to api.github.com is refused for another policy-allowed domain
+  const boundHost = makeHost({ policy: domainPolicy, secrets: { gh_token: { value: SECRET, allowed_domains: ['api.github.com'] } } });
+  await boundHost.negotiate(hello([...CAPS]), 1);
+  const f02Before = fetchCalls.length;
+  const bBlocked = await boundHost.dispatch({ v: 1, id: 90, cap: 'http.fetch', op: 'fetch', args: { method: 'GET', url: 'https://sub.example.com/x', vault: [{ handle: 'gh_token', header: 'Authorization' }] } });
+  check('f02.vaultDomainBlocked', bBlocked.ok === false && bBlocked.err.code === 'ERR_VAULT_DENIED' && bBlocked.err.message === 'vault_domain_not_allowed');
+  eq('f02.vaultDomainBlocked.noFetch', fetchCalls.length, f02Before);
+  check('f02.vaultDomainBlocked.noLeak', !JSON.stringify(bBlocked).includes(SECRET) && !boundHost.auditJsonl.includes(SECRET));
+
+  // (b) the bound domain receives the header; metadata-only vault.inject still works
+  serverLog.length = 0;
+  const bAllowed = await boundHost.dispatch({ v: 1, id: 91, cap: 'http.fetch', op: 'fetch', args: { method: 'GET', url: 'https://api.github.com/x', vault: [{ handle: 'gh_token', header: 'Authorization' }] } });
+  check('f02.vaultDomainAllowed', bAllowed.ok === true && bAllowed.result.status === 200);
+  eq('f02.vaultDomainAllowed.auth', serverLog.at(-1).authorization, `Bearer ${SECRET}`);
+  const bMeta = await boundHost.dispatch({ v: 1, id: 92, cap: 'vault.inject', op: 'inject', args: { handle: 'gh_token', header: 'Authorization' } });
+  check('f02.vaultInjectMetadata', bMeta.ok === true && bMeta.result.injectable === true && !JSON.stringify(bMeta).includes(SECRET));
+
+  // (c) cross-origin redirect: hop 1 carries the secret, hop 2 (different origin) does NOT
+  const unboundHost = makeHost({ policy: domainPolicy });
+  await unboundHost.negotiate(hello([...CAPS]), 1);
+  serverLog.length = 0;
+  fetchCalls.length = 0;
+  const bCross = await unboundHost.dispatch({ v: 1, id: 93, cap: 'http.fetch', op: 'fetch', args: { method: 'GET', url: 'https://api.github.com/redirect-cross', vault: [{ handle: 'gh_token', header: 'Authorization' }] } });
+  check('f02.crossRedirect.ok', bCross.ok === true && bCross.result.status === 200);
+  eq('f02.crossRedirect.hops', fetchCalls.length, 2);
+  eq('f02.crossRedirect.host1', fetchCalls[0].host, 'api.github.com');
+  eq('f02.crossRedirect.host2', fetchCalls[1].host, 'sub.example.com');
+  eq('f02.crossRedirect.authHop1', fetchCalls[0].authorization, `Bearer ${SECRET}`);
+  eq('f02.crossRedirect.authHop2Stripped', fetchCalls[1].authorization, null);
+  eq('f02.crossRedirect.serverHop2Auth', serverLog.at(-1).authorization, null);
+  check('f02.crossRedirect.noLeakInAudit', !unboundHost.auditJsonl.includes(SECRET) && !unboundHost.auditJsonl.includes('Bearer'));
+
+  // (d) a bound secret redirecting cross-origin is also stripped on the second hop
+  serverLog.length = 0;
+  fetchCalls.length = 0;
+  const bBoundCross = await boundHost.dispatch({ v: 1, id: 94, cap: 'http.fetch', op: 'fetch', args: { method: 'GET', url: 'https://api.github.com/redirect-cross', vault: [{ handle: 'gh_token', header: 'Authorization' }] } });
+  check('f02.boundCross.ok', bBoundCross.ok === true && bBoundCross.result.status === 200);
+  eq('f02.boundCross.authHop1', fetchCalls[0].authorization, `Bearer ${SECRET}`);
+  eq('f02.boundCross.authHop2Stripped', fetchCalls[1].authorization, null);
+
+  // (e) wildcard allowed_domains: one extra label only, never the bare suffix
+  const wildHost = makeHost({ policy: domainPolicy, secrets: { gh_token: { value: SECRET, allowed_domains: ['*.example.com'] } } });
+  await wildHost.negotiate(hello([...CAPS]), 1);
+  const wAllowed = await wildHost.dispatch({ v: 1, id: 95, cap: 'http.fetch', op: 'fetch', args: { method: 'GET', url: 'https://sub.example.com/x', vault: [{ handle: 'gh_token', header: 'Authorization' }] } });
+  check('f02.wildcard.allowed', wAllowed.ok === true && wAllowed.result.status === 200);
+  const wBare = await wildHost.dispatch({ v: 1, id: 96, cap: 'http.fetch', op: 'fetch', args: { method: 'GET', url: 'https://example.com/x', vault: [{ handle: 'gh_token', header: 'Authorization' }] } });
+  check('f02.wildcard.bareSuffixDenied', wBare.ok === false && wBare.err.code === 'ERR_VAULT_DENIED' && wBare.err.message === 'vault_domain_not_allowed');
+
+  // (f) malformed allowed_domains is fail-closed
+  const badBindHost = makeHost({ policy: domainPolicy, secrets: { gh_token: { value: SECRET, allowed_domains: 'api.github.com' } } });
+  await badBindHost.negotiate(hello([...CAPS]), 1);
+  const bBad = await badBindHost.dispatch({ v: 1, id: 97, cap: 'http.fetch', op: 'fetch', args: { method: 'GET', url: 'https://api.github.com/x', vault: [{ handle: 'gh_token', header: 'Authorization' }] } });
+  check('f02.badDomainPolicy', bBad.ok === false && bBad.err.code === 'ERR_VAULT_DENIED' && bBad.err.message === 'vault_domain_policy_invalid');
 
   const report = {
     suite: 'wk_host_rpc',

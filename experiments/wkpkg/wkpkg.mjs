@@ -83,6 +83,32 @@ function symlinkRefused(p, label) {
   return new WkError('symlink_refused', `${label} is a symbolic link (refused): ${p}`, 1);
 }
 
+// Node's Permission Model (the phone's `exec node --permission`) disables fs.fsyncSync with
+// ERR_ACCESS_DENIED. Only that exact code is downgraded to a skip + warning flag; every other
+// I/O error propagates. Durability then rests on the atomic rename alone.
+let fsyncSkipped = false;
+let fsyncWarned = false;
+function safeFsync(fd) {
+  try {
+    fsyncSync(fd);
+    return true;
+  } catch (e) {
+    if (e && e.code === 'ERR_ACCESS_DENIED') {
+      fsyncSkipped = true;
+      return false;
+    }
+    throw e;
+  }
+}
+function warnFsyncSkipped() {
+  if (fsyncSkipped && !fsyncWarned) {
+    fsyncWarned = true;
+    process.stderr.write(
+      'wkpkg: warning: fsync skipped (ERR_ACCESS_DENIED under the Node Permission Model); the atomic rename still applies but crash durability is weaker\n',
+    );
+  }
+}
+
 /** Reads a regular file without following a symlink. Returns null when the path does not exist. */
 function readRegularFileNoFollow(p, label) {
   const st = lstatOrNull(p);
@@ -109,9 +135,14 @@ function fsyncDir(dir) {
   let fd = null;
   try {
     fd = openSync(dir, 'r');
-    fsyncSync(fd);
   } catch {
-    // Directory fsync is best effort (not supported on every platform/filesystem).
+    // Opening a directory for fsync is not supported on every platform/filesystem.
+    return;
+  }
+  try {
+    safeFsync(fd); // still records the skip under the Permission Model
+  } catch {
+    // The rename has happened: a directory sync is best effort for every error. The file's own sync stays strict.
   } finally {
     if (fd !== null) {
       try {
@@ -135,7 +166,7 @@ function atomicWrite(dir, dest, bytes, mode = 0o644) {
     );
     let off = 0;
     while (off < bytes.length) off += writeSync(fd, bytes, off, bytes.length - off);
-    fsyncSync(fd);
+    safeFsync(fd);
     closeSync(fd);
     fd = null;
     renameSync(tmp, dest);
@@ -243,6 +274,7 @@ function validatePrevEntry(root, name, p) {
   if (typeof p.sha256 !== 'string' || !SHA256_RE.test(p.sha256)) {
     throw new WkError('registry_corrupt', `registry prev entry for "${name}" has an invalid sha256`, 1);
   }
+  p.sha256 = p.sha256.toLowerCase();
   if (!Number.isSafeInteger(p.size) || p.size <= 0 || p.size > MAX_WASM_BYTES) {
     throw new WkError('registry_corrupt', `registry prev entry for "${name}" has an invalid size`, 1);
   }
@@ -270,6 +302,7 @@ function validateEntry(root, name, entry) {
   if (typeof entry.sha256 !== 'string' || !SHA256_RE.test(entry.sha256)) {
     throw new WkError('registry_corrupt', `registry entry for "${name}" has an invalid sha256`, 1);
   }
+  entry.sha256 = entry.sha256.toLowerCase();
   if (!Number.isSafeInteger(entry.size) || entry.size <= 0 || entry.size > MAX_WASM_BYTES) {
     throw new WkError('registry_corrupt', `registry entry for "${name}" has an invalid size`, 1);
   }
@@ -428,8 +461,10 @@ function dedupePrev(list) {
 // ---------------------------------------------------------------------------------------
 
 function emit(opts, text, json) {
-  if (opts.json) process.stdout.write(JSON.stringify(json) + '\n');
-  else process.stdout.write(text.endsWith('\n') ? text : `${text}\n`);
+  if (opts.json) {
+    const out = fsyncSkipped ? { ...json, warnings: ['fsync_skipped'] } : json;
+    process.stdout.write(JSON.stringify(out) + '\n');
+  } else process.stdout.write(text.endsWith('\n') ? text : `${text}\n`);
 }
 
 function notInstalled(name, hint) {
@@ -804,6 +839,8 @@ function parseArgs(argv) {
 
 export function run(argv) {
   const wantJson = argv.includes('--json');
+  fsyncSkipped = false;
+  fsyncWarned = false;
   try {
     const { opts, pos } = parseArgs(argv);
     if (opts.help) {
@@ -817,20 +854,27 @@ export function run(argv) {
     if (pos.length === 0) throw usageError('no command given');
     const command = pos[0];
     const rest = pos.slice(1);
+    let code;
     switch (command) {
       case 'install':
       case 'update':
-        return cmdInstallOrUpdate(command, pos, opts);
+        code = cmdInstallOrUpdate(command, pos, opts);
+        break;
       case 'rollback':
-        return cmdRollback(pos, opts);
+        code = cmdRollback(pos, opts);
+        break;
       case 'list':
         if (rest.length !== 0) throw usageError('list takes no arguments');
-        return cmdList(opts);
+        code = cmdList(opts);
+        break;
       case 'verify':
-        return cmdVerify(pos, opts);
+        code = cmdVerify(pos, opts);
+        break;
       default:
         throw usageError(`unknown command: ${command}`);
     }
+    warnFsyncSkipped();
+    return code;
   } catch (e) {
     const isWk = e instanceof WkError;
     const code = isWk ? e.code : 'internal_error';
@@ -852,6 +896,7 @@ if (isMain) {
 
 export const __internal = {
   atomicWrite,
+  safeFsync,
   sha256Hex,
   loadSource,
   backupRelPattern,

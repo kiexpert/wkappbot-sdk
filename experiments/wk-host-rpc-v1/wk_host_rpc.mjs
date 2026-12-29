@@ -396,7 +396,15 @@ class RpcHostImpl {
 
   // ---- vault --------------------------------------------------------------------------
 
-  #resolveVault(handle, header) {
+  /**
+   * Resolve a vault handle to its secret-bearing header value.
+   * A secrets entry is either a plain string or { value, allowed_domains? }. When
+   * allowed_domains is present the secret is bound to those domains (same rules as
+   * http.fetch domains: exact host, or *.suffix matching exactly one extra label).
+   * targetHostname is the host the value is about to be sent to; it is null only for the
+   * metadata-only vault.inject call, where no secret ever leaves the host.
+   */
+  #resolveVault(handle, header, targetHostname = null) {
     if (typeof handle !== 'string' || !NAME_RE.test(handle)) {
       return deny(ERR_CODES.ERR_VAULT_DENIED, 'vault_handle_invalid');
     }
@@ -411,7 +419,22 @@ class RpcHostImpl {
       ? pol.headers.filter((h) => typeof h === 'string')
       : ['Authorization'];
     if (!headers.includes(header)) return deny(ERR_CODES.ERR_VAULT_DENIED, 'vault_header_not_allowed');
-    const secret = Object.prototype.hasOwnProperty.call(this.#secrets, handle) ? this.#secrets[handle] : undefined;
+    const entry = Object.prototype.hasOwnProperty.call(this.#secrets, handle) ? this.#secrets[handle] : undefined;
+    let secret;
+    let allowedDomains = null;
+    if (typeof entry === 'string') {
+      secret = entry;
+    } else if (entry !== null && typeof entry === 'object' && !Array.isArray(entry) && typeof entry.value === 'string') {
+      secret = entry.value;
+      if (entry.allowed_domains !== undefined) {
+        if (!Array.isArray(entry.allowed_domains) || !entry.allowed_domains.every((d) => typeof d === 'string' && d.length > 0)) {
+          return deny(ERR_CODES.ERR_VAULT_DENIED, 'vault_domain_policy_invalid');
+        }
+        allowedDomains = entry.allowed_domains;
+      }
+    } else {
+      return deny(ERR_CODES.ERR_VAULT_UNAVAILABLE, 'vault_secret_unavailable');
+    }
     if (typeof secret !== 'string' || secret.length === 0) {
       return deny(ERR_CODES.ERR_VAULT_UNAVAILABLE, 'vault_secret_unavailable');
     }
@@ -419,6 +442,9 @@ class RpcHostImpl {
     if (!SAFE_VALUE_RE.test(secret)) return deny(ERR_CODES.ERR_VAULT_DENIED, 'vault_secret_unsafe');
     const value = header === 'Authorization' ? `Bearer ${secret}` : secret;
     if (!HEADER_VALUE_RE.test(value)) return deny(ERR_CODES.ERR_VAULT_DENIED, 'vault_value_unsafe');
+    if (allowedDomains !== null && targetHostname !== null && !domainAllowed(targetHostname, allowedDomains)) {
+      return deny(ERR_CODES.ERR_VAULT_DENIED, 'vault_domain_not_allowed');
+    }
     return { ok: true, handle, header, value };
   }
 
@@ -468,7 +494,7 @@ class RpcHostImpl {
       }
       // Only handle/header are read from the vault entry: unknown fields (e.g. a guest-supplied
       // "value") are ignored, so a guest can never inject its own header value.
-      const r = this.#resolveVault(vv.handle, vv.header);
+      const r = this.#resolveVault(vv.handle, vv.header, v.hostname);
       if (!r.ok) return r;
       injected = r;
     }
@@ -479,9 +505,12 @@ class RpcHostImpl {
     const signal = AbortSignal.timeout(timeoutMs);
     let current = startUrl;
     let method = startMethod;
+    // The injected secret header belongs to the origin it was resolved for. Once a redirect
+    // leaves that origin (scheme+host+port) the header is stripped and never re-attached.
+    let credential = injected;
     for (let hop = 0; hop <= maxRedirects; hop++) {
       const headers = new Headers();
-      if (injected) headers.set(injected.header, injected.value);
+      if (credential) headers.set(credential.header, credential.value);
       let res;
       try {
         res = await this.#fetchImpl(current.href, { method, headers, redirect: 'manual', signal });
@@ -504,6 +533,7 @@ class RpcHostImpl {
         const rv = validateUrl(nextUrl.href);
         if (!rv.ok) return deny(ERR_CODES.ERR_REDIRECT_DENIED, 'redirect_' + rv.err);
         if (!domainAllowed(rv.hostname, domains)) return deny(ERR_CODES.ERR_REDIRECT_DENIED, 'redirect_domain_denied');
+        if (credential && rv.url.origin !== current.origin) credential = null;
         if (res.status === 303) method = 'GET';
         current = rv.url;
         continue;

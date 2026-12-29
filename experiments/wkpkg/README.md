@@ -3,6 +3,7 @@
 `wkpkg` manages the files the AppBot `exec <name>` dispatcher runs: `$HOME/bin/<name>.wasm` (then `$HOME/.local/bin`).
 Pure Node 24, zero external dependencies, no `.wasm` committed here.
 Every write verifies `--sha256` first, writes a temp file in the same folder, fsyncs and renames atomically; the previous verified version is archived under `.bak/` and recorded in `registry.json`.
+Under the phone's Node Permission Model, where `fsyncSync` is disabled, only `ERR_ACCESS_DENIED` is skipped with a warning — other errors from syncing the file still fail the command. The folder sync after the rename is best effort for every error.
 
 ## Usage (3 lines)
 
@@ -39,6 +40,9 @@ it as `prev`, so `rollback` returns to ABI 2. After that use `update` (preserves
   A mismatch exits 1 and leaves an existing install byte-for-byte intact (no temp, no `.bak`, no registry write).
 - **Atomic**: bytes go to `.wkpkg-tmp-*` in the destination folder → `fsync` → `rename` over `<name>.wasm`; `registry.json`
   is written the same way. `.wkpkg.lock` (created `O_EXCL`) serialises concurrent commands.
+  Under the Node Permission Model (the phone's `exec node --permission`) `fsyncSync` throws
+  `ERR_ACCESS_DENIED`; only that code is downgraded to skip + warning (`fsync_skipped` on stderr and
+  in `--json` `warnings`), while every other I/O error still throws.
 - **Size**: 1 byte .. 16 MiB — the same bound as `ExecTool.MAX_WASM_BYTES`, so an installed file is always runnable by
   `exec <name>`. Empty or larger files are refused.
 - **Symlinks refused** (exit 1): source file, `<root>/<name>.wasm`, `registry.json`, `.bak/`, lock file. Nothing is
@@ -57,7 +61,8 @@ it as `prev`, so `rollback` returns to ABI 2. After that use `update` (preserves
   missing file, non-regular file → exit 1. `--json` works for `list` and `verify`.
 - **Registry**: `<root>/registry.json`, schema `wkpkg/1`:
   `{schema, updatedAt, modules: {name: {name, sha256, size, installedAt, updatedAt, prev: [{sha256, size, file, installedAt, archivedAt}]}}}`.
-  A corrupt or symlinked registry is rejected, never overwritten.
+  `sha256` values are normalized to lowercase on load (an uppercase hex entry in the registry still
+  verifies and rolls back). A corrupt or symlinked registry is rejected, never overwritten.
 - **Exit codes**: `0` ok, `1` operation/verification failure, `2` usage / invalid name / invalid arguments.
 
 ## Tests
@@ -66,10 +71,15 @@ it as `prev`, so `rollback` returns to ABI 2. After that use `update` (preserves
 node experiments/wkpkg/test_wkpkg.mjs
 ```
 
-Node 24, no dependencies: 39 contract tests — install / hash-mismatch no-write / update stack / rollback (<1 s) /
+Node 24, no dependencies: 42 contract tests — install / hash-mismatch no-write / update stack / rollback (<1 s) /
 tamper detection (current, `.bak`, missing) / 5 path-escape families / symlink guards (target, source, registry, `.bak`)
 / `--json` parsing / `$HOME/bin` default root and the `exec <name>` path contract (including the r1806 untracked
-ABI 2 → 3 swap and rollback at the same path).
+ABI 2 → 3 swap and rollback at the same path) / redteam regressions: `--permission` fsync fallback warning and
+uppercase `registry.json` sha256 normalization.
+
+Under `node --permission --allow-fs-read=* --allow-fs-write=<tmp>/*` the suite drives the real CLI in-process
+(child processes and `fs.symlink` are denied), the symlink fixture tests print `# SKIP`, and the run still exits 0
+(0 fail).
 
 ## Files
 

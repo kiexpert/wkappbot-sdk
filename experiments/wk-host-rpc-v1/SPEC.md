@@ -159,6 +159,12 @@ WASM 선형 메모리 ABI·import 표·바이너리 핀 같은 `wk_host/0`의 AB
 - 게스트가 `vault[]` 항목에 `value` 같은 미지 필드를 넣어도 **무시**된다(게스트가 임의 헤더 값을 넣을 수 없다). `http.fetch`에 `vault`를 쓰려면 `vault.inject` capability가 협상으로 허가되어 있어야 한다(아니면 `ERR_CAP_DENIED`).
 - `handle`: 정책 `vault.inject.keys`의 별칭만, `^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$`.
 - `header`: 정책 `vault.inject.headers`(기본 `["Authorization"]`)만, `^[A-Za-z][A-Za-z0-9-]{0,63}$`.
+- **도메인 바인딩(선택)**: `secrets[handle]`은 비밀값 문자열 또는 `{value, allowed_domains?}` 객체다.
+  `allowed_domains`가 있으면 `http.fetch` 주입 때 대상 호스트가 그 목록에 속할 때만 비밀값을 붙인다
+  (`http.fetch`의 `domains`와 같은 규칙: 정확 호스트 또는 `*.suffix`가 추가 라벨 1개만).
+  목록이 아니거나 원소가 빈 문자열이면 `ERR_VAULT_DENIED`(`vault_domain_policy_invalid`), 목록 밖 호스트는
+  `ERR_VAULT_DENIED`(`vault_domain_not_allowed`), fetch는 호출되지 않는다. 메타데이터 전용 `vault.inject`에는
+  대상 호스트가 없으므로 도메인 검사 없이 `{handle, header, injectable:true}`를 돌려준다(비밀값 미노출).
 - **주입 이스케이프(거부, 절대 정제-통과 아님)**:
   - 헤더 이름에 CR/LF/NUL/콜론/공백/비ASCII → `ERR_VAULT_DENIED` (`vault_header_invalid`)
   - 별칭에 CR/LF/경로 문자(`../`) 등 → `ERR_VAULT_DENIED` (`vault_handle_invalid`)
@@ -178,7 +184,10 @@ WASM 선형 메모리 ABI·import 표·바이너리 핀 같은 `wk_host/0`의 AB
 - URL·도메인 검증은 **`../wk-host-net-wasm/wk_host_net.mjs`의 `validateUrl`·`domainAllowed`를 그대로 재사용**한다(재발명 0): HTTPS만, 정확 허용목록 또는 `*.suffix` 1단계 라벨, IP 리터럴·포트≠443·URL 자격증명 거부.
 - `domains`가 없거나 비면 즉시 `ERR_POLICY_DENIED`(`http_no_domains_in_policy`). 정책 `methods`에 GET/HEAD 외가 있으면 정책 자체를 거부.
 - GET/HEAD 읽기 전용. `body`가 비어있지 않으면 `ERR_POLICY_DENIED`(`http_body_denied`). 게스트가 헤더를 임의로 넣는 필드는 없다(미지 필드는 무시).
-- 리다이렉트는 `manual`로 홉마다 `Location`을 재검증한다(최대 `max_redirects`, 도메인 탈출·자격증명·http·IP → `ERR_REDIRECT_DENIED`). 303은 GET 전환. 허용 홉에서는 금고 헤더를 다시 적용한다.
+- 리다이렉트는 `manual`로 홉마다 `Location`을 재검증한다(최대 `max_redirects`, 도메인 탈출·자격증명·http·IP → `ERR_REDIRECT_DENIED`). 303은 GET 전환.
+  금고 헤더는 **같은 오리진(scheme+host+port) 홉에서만** 다시 적용된다. 오리진이 바뀌는 홉에서는
+  `Authorization` 등 주입 헤더를 **자동으로 박리**해 보낸다(다시 붙이지 않는다). 정책 도메인 안의 다른 호스트로
+  리다이렉트될 때 비밀값이 새 도메인의 게스트/서버로 새지 않게 하기 위해서다.
 - 단일 `AbortSignal.timeout(timeout_ms)`, 응답은 `max_response_bytes`(≤64 KiB) 상한(`ERR_RESPONSE_TOO_LARGE`).
 - 성공 결과: `{status, bytes, body}` (`body`는 UTF-8 텍스트). 4xx/5xx HTTP 응답도 성공 프레임(`ok:true`, `result.status`에 코드)으로 돌려준다. 네트워크·타임아웃·정책은 실패 프레임이다.
 - 응답 본문·URL·헤더 값은 감사 로그에 남지 않는다.
@@ -262,7 +271,7 @@ host.auditEntries; host.auditJsonl; host.negotiated; host.meta;
 
 ```sh
 node test_wk_host_rpc.mjs
-# -> {"suite":"wk_host_rpc","node":"v24.24.0","v8":"13.6.233.17-node.66","pass":193,"fail":0,...}
+# -> {"suite":"wk_host_rpc","node":"v24.24.0","v8":"13.6.233.17-node.66","pass":213,"fail":0,...}
 ```
 
 테스트 절:
@@ -274,9 +283,10 @@ node test_wk_host_rpc.mjs
 4. **권한 게이팅** — 선언 안 한 cap `ERR_CAP_DENIED`(핸들러 미실행), 호스트가 거부한 cap 도 `ERR_CAP_DENIED`(`refused_caps` `not_allowed_by_host`), 모르는 cap·op `ERR_UNSUPPORTED_CAP`(`scope` cap/op), `host` 미지 op, 재협상으로 권한 축소, 실패한 재협상의 fail-closed.
 5. **6대 프리미티브** — `exec.run`·`speak.say`·`ui.render.render` 핸들러 경로(미지 args 무시), `fs.kv` set/get/keys/delete/용량·키·값 상한, 핸들러 미배선 `ERR_UNAVAILABLE`, `RpcError` 코드 매핑과 일반 예외의 `ERR_INTERNAL`(비밀값 미노출).
 6. **`vault.inject`** — 메타데이터만 응답, 응답/감사에 비밀값 0, 정책 밖 별칭·헤더 거부, 헤더 CRLF/콜론 인젝션, 별칭 CRLF/경로 조작, 비밀값 부재, **위험 비밀값(CRLF·공백·개행·비ASCII) 주입 이스케이프 거부**, 미허가 cap 차단.
-7. **`http.fetch`** — 모의 HTTP 서버로 허용 도메인 GET + 금고 주입(서버가 `Authorization: Bearer <secret>` 수신, **게스트가 넣은 `value`/`headers` 무시**), 응답/감사에 비밀값·본문 0, 익명 GET·HEAD·404, 도메인/스킴/IP/포트/자격증명/POST/본문/URL 거부(요청 0), 리다이렉트 허용 홉 + 헤더 재적용, evil 탈출(`redirect_domain_denied`, evil은 fetch조차 안 함), 자격증명 리다이렉트, 루프 상한, Location 없음, 303, 타임아웃(80ms, 2s 내), 응답 상한 초과, `vault.inject` 미허가 시 금고 사용 차단, 금고 인자 모양 오류, 도메인 미선언 정책.
+7. **`http.fetch`** — 모의 HTTP 서버로 허용 도메인 GET + 금고 주입(서버가 `Authorization: Bearer <secret>` 수신, **게스트가 넣은 `value`/`headers` 무시**), 응답/감사에 비밀값·본문 0, 익명 GET·HEAD·404, 도메인/스킴/IP/포트/자격증명/POST/본문/URL 거부(요청 0), 리다이렉트 허용 홉 + 같은 오리진 헤더 재적용, evil 탈출(`redirect_domain_denied`, evil은 fetch조차 안 함), 자격증명 리다이렉트, 루프 상한, Location 없음, 303, 타임아웃(80ms, 2s 내), 응답 상한 초과, `vault.inject` 미허가 시 금고 사용 차단, 금고 인자 모양 오류, 도메인 미선언 정책.
 8. **감사 불변식** — 모든 줄이 `AUDIT_FIELDS`와 순서 일치, `seq` 1..N 연속, decision/err 일관성, `ts` 수치, `ms≥0`, `arg_bytes` 정수·양수, 인자 값·비밀값 0, 감사 파일 append-only + 재오픈 `seq` 이어짐 + 세션 라벨, **단일 기록 지점 정적 검사**(`this.#record(` 1회, `appendFileSync(` 1회, 정의 1회, `dispatch` 안).
 9. **`#1534` 호환 어댑터** — 레거시 요청 JSON → v1 프레임 → 레거시 결과 모양(`decision/err/code/status/bytes/body`), 자동 핸드셰이크 감사, 서버 헤더 수신, 비밀값 0, 레거시 도메인/메서드 거부 코드(-1), 깨진 JSON(-3), 404 허용, 모듈 함수 `negotiate`/`dispatch`.
+10. **레드팀 회귀(F-02)** — `secrets[handle]`의 `allowed_domains` 바인딩(정확 호스트·`*.suffix` 1라벨, 목록 밖 `vault_domain_not_allowed`·fetch 0, 잘못된 정책 `vault_domain_policy_invalid`), 메타데이터 `vault.inject` 유지, 크로스오리진 리다이렉트에서 1홉만 `Authorization` 부착·2홉은 자동 박리(null), 응답/감사 비밀값 0.
 
 ---
 

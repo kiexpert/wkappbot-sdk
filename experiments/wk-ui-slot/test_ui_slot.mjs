@@ -11,6 +11,7 @@ import {
   TONES,
   ACTIONS,
   LIMITS,
+  MAX_UNKNOWN_KEYS,
   validateSlot,
   applyPatch,
   renderAnsi,
@@ -662,6 +663,95 @@ test('53 repeated patches preserve all untouched slot references (no full rebuil
   deepEq([...touched].sort(), ['wkhush.action.send', 'wkhush.action.stop', 'wkhush.badge']);
   eq(cur.revision, 10);
   eq(cur.slots.length, 5);
+});
+
+// ---------------------------------------------------------------- redteam regression (2026-12-29)
+
+test('54 F-03 unknown fields are capped at MAX_UNKNOWN_KEYS (32 ok, 33 rejected)', () => {
+  const doc32 = mkDoc([hint()]);
+  for (let i = 0; i < MAX_UNKNOWN_KEYS; i += 1) doc32[`x${i}`] = i;
+  const ok = validateSlot(doc32);
+  assert(ok.ok === true, JSON.stringify(ok.errors));
+  eq(ok.warnings.length, MAX_UNKNOWN_KEYS);
+  const doc33 = mkDoc([hint()]);
+  for (let i = 0; i < MAX_UNKNOWN_KEYS + 1; i += 1) doc33[`x${i}`] = i;
+  const r = validateSlot(doc33);
+  assert(hasError(r, 'too_many_unknown_fields'), JSON.stringify(r.errors));
+  assert(r.warnings.length <= MAX_UNKNOWN_KEYS, `warnings capped: ${r.warnings.length}`);
+  assert(r.ok === false && r.doc === null, 'rejected');
+});
+
+test('55 F-03 applyPatch also enforces the unknown-field cap', () => {
+  const base = validateSlot(mkDoc([hint()])).doc;
+  const patch = {
+    schema: 'ui.render/v1',
+    screen: 'test_screen',
+    revision: 2,
+    ops: [{ op: 'update', id: 'a.hint', fields: { text: '수정' } }],
+  };
+  for (let i = 0; i < MAX_UNKNOWN_KEYS + 1; i += 1) patch[`p${i}`] = i;
+  const r = applyPatch(base, patch);
+  assert(hasError(r, 'too_many_unknown_fields'), JSON.stringify(r.errors));
+});
+
+test('56 F-03 large unknown-key input is rejected in linear time with bounded warnings', () => {
+  const doc = mkDoc([hint()]);
+  for (let i = 0; i < 4000; i += 1) doc[`noise${i}`] = i;
+  const t0 = performance.now();
+  const r = validateSlot(doc);
+  const ms = performance.now() - t0;
+  assert(hasError(r, 'too_many_unknown_fields'), JSON.stringify(r.errors));
+  assert(r.warnings.length <= MAX_UNKNOWN_KEYS, `warnings bounded: ${r.warnings.length}`);
+  assert(ms < 250, `4,000 unknown keys took ${ms.toFixed(1)} ms`);
+});
+
+test('57 F-04 zero-width / invisible characters are rejected (U+200B..U+200D, U+2060, U+00AD, U+061C)', () => {
+  for (const ch of ['\u200b', '\u200c', '\u200d', '\u2060', '\u00ad', '\u061c']) {
+    const r = validateSlot(mkDoc([hint({ text: `a${ch}b` })]));
+    assert(
+      hasError(r, 'bidi_char'),
+      `U+${ch.codePointAt(0).toString(16)} should be bidi_char: ${JSON.stringify(r.errors)}`,
+    );
+  }
+  // a single-code-point emoji (no ZWJ sequence) is still accepted
+  const ok = validateSlot(mkDoc([hint({ text: '보낼 말을 입력하세요 (속삭임도 돼요 🤫)' })]));
+  assert(ok.ok === true, JSON.stringify(ok.errors));
+});
+
+test('58 F-04 whitespace / zero-width split dangerous keywords are rejected', () => {
+  const cases = [
+    hint({ text: 'java\u200bscript:alert(1)' }),
+    hint({ text: 'onerror\u200b=alert(1)' }),
+    card({ body: 'java\nscript:alert(1)' }),
+    card({ body: 'data:text/\nhtml,body' }),
+  ];
+  for (const slot of cases) {
+    const r = validateSlot(mkDoc([slot]));
+    assert(
+      hasError(r, 'dangerous_text'),
+      `expected dangerous_text for ${JSON.stringify(slot)}: ${JSON.stringify(r.errors)}`,
+    );
+  }
+});
+
+test('59 F-05 lone UTF-16 surrogates are rejected', () => {
+  const cases = [
+    hint({ text: 'a\ud800b' }),
+    hint({ text: 'tail\udc00' }),
+    card({ body: 'x\ud800' }),
+    badgeRow({ badges: [{ text: '\ud800' }] }),
+    button({ label: 'go\udfff' }),
+  ];
+  for (const slot of cases) {
+    const r = validateSlot(mkDoc([slot]));
+    assert(
+      hasError(r, 'lone_surrogate'),
+      `expected lone_surrogate for ${JSON.stringify(slot)}: ${JSON.stringify(r.errors)}`,
+    );
+  }
+  // a valid surrogate pair (🤫) is one code point and stays accepted
+  const ok = validateSlot(mkDoc([hint({ text: '속삭임 🤫' })]));
+  assert(ok.ok === true, JSON.stringify(ok.errors));
 });
 
 // ---------------------------------------------------------------- summary
