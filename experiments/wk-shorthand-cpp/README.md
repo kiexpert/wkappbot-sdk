@@ -548,3 +548,7 @@ If the publish step fails:
   cancelled or timed-out job can leave one. Delete the draft, then re-run the failed job.
 - **"STOP: the tag ... exists"** and no release: check what the tag points to. To release that commit again, delete the
   tag, then re-run the failed job.
+
+### v0.3.2 live provisional resonance candidates
+
+See [RESONANCE_CANDIDATES.md](RESONANCE_CANDIDATES.md) for the additive live acoustic candidate bank, C ABI query interface, unchanged legacy NDJSON and validation scope.

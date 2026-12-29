@@ -60,6 +60,12 @@ add_executable(wk_pipe_contract_test tests/test_pipe_contract.cpp)
 target_include_directories(wk_pipe_contract_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(wk_pipe_contract_test PRIVATE wk_shorthand Threads::Threads)
 
+# Provisional resonance track contract; original events remain byte-compatible.
+add_executable(wk_resonance_candidate_test tests/test_resonance_candidates.cpp)
+target_include_directories(wk_resonance_candidate_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(wk_resonance_candidate_test PRIVATE -O3 -ffp-contract=off)
+target_link_libraries(wk_resonance_candidate_test PRIVATE wk_shorthand Threads::Threads)
+
 # reset() drops the carried partial hop.
 add_executable(wk_reset_carry_test tests/test_reset_carry.cpp)
 target_include_directories(wk_reset_carry_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

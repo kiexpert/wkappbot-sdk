@@ -104,7 +104,7 @@ void use_utf8_console() {
 }
 #endif
 
-constexpr const char* kWkhushVersion = "0.3.1";
+constexpr const char* kWkhushVersion = "0.3.2";
 
 struct Config {
     const char* name;
@@ -976,6 +976,12 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "wkhush-phase0: onset_fft=%lld syllables=%lld ratio=%.3f\n", onset_fft, syl,
                      ratio);
     }
+    WkResonanceStats rs{};
+    wk_runner_get_resonance_stats(h, &rs);
+    std::fprintf(stderr, "wkhush-resonance: candidates=%llu rise=%llu flux=%llu shape=%llu strict=%llu rhythm=%llu peak=%u cap=%llu\n",
+                 (unsigned long long)rs.spawned, (unsigned long long)rs.rise, (unsigned long long)rs.flux,
+                 (unsigned long long)rs.shape, (unsigned long long)rs.strict_shape, (unsigned long long)rs.rhythm,
+                 rs.peak, (unsigned long long)rs.cap_evictions);
     if (jsonl_output.failed) {
         std::fprintf(stderr, "wkhush: stdout delivery failed: delivered=%llu produced=%llu\n",
                      (unsigned long long)jsonl_output.delivered_rows, (unsigned long long)rows);

@@ -134,6 +134,24 @@ int wk_runner_flush_partial(WkRunnerHandle* h);
 /* ---- statistics ---- */
 void wk_runner_get_stats(WkRunnerHandle* h, WkRunnerStats* out);
 
+/* Additive provisional acoustic API; existing ABI records unchanged.
+ * Evidence flags: rise=1, flux=2, shape=4, strict shape=8, theta rhythm=16.
+ * Candidate times are causal decision times. No record is a recognized syllable.
+ * Call on the same serialized runner thread as feed/reset. */
+typedef struct WkResonanceStats {
+    uint64_t spawned, shape, strict_shape, rise, flux, rhythm, expired, cap_evictions;
+    uint32_t active, peak;
+    int64_t latest_ms;
+} WkResonanceStats;
+typedef struct WkResonanceCandidate {
+    int64_t id, born_ms, last_support_ms;
+    uint32_t evidence, cross_support;
+    float shape_score;
+} WkResonanceCandidate;
+void wk_runner_set_resonance_enabled(WkRunnerHandle* h, int32_t enabled);
+void wk_runner_get_resonance_stats(WkRunnerHandle* h, WkResonanceStats* out);
+int32_t wk_runner_get_resonance_candidate(WkRunnerHandle* h, size_t index, WkResonanceCandidate* out);
+
 /* ---- library info ---- */
 const char* wk_shorthand_version(void);
 int32_t wk_shorthand_abi_version(void);
