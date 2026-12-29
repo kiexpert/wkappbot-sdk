@@ -1,10 +1,18 @@
 """Read-only exact scorer comparison; exclusive aggregate-only output, no raw records."""
-import argparse,collections,json,pathlib,random,resource,statistics,sys,time
-import numpy as np
-from native_batch import NativeBatch
-sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent.parent/'rank15-representative-opt'))
-from representative_optimizer import load_core,load_rows,cohort,exact_greedy_cached
-from test_native import require
+import argparse,collections,json,pathlib,random,shutil,statistics,subprocess,sys,tempfile,time
+try:
+    import numpy as np
+    from native_batch import NativeBatch
+    sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent.parent/'rank15-representative-opt'))
+    from representative_optimizer import load_core,load_rows,cohort,exact_greedy_cached
+    from source_map import resolve_source,peak_rss_kib
+    from test_native import require
+except ImportError as error:
+    # Run as a script without numpy: skip. Imported, or anything else missing: fail.
+    if __name__ != '__main__' or error.name != 'numpy':
+        raise
+    print('SKIP: missing module', error.name)
+    raise SystemExit(0)
 
 def clock(fn,*a):
     t=time.perf_counter();v=fn(*a);return v,time.perf_counter()-t
@@ -18,9 +26,8 @@ def main():
     if not 1<=a.queries_per_source<=128:p.error('queries-per-source 1..128')
     core=load_core(a.core);native=NativeBatch(a.library);rows,audit=load_rows(a.inputs,core);cfg=json.load(open(a.folds));group=collections.defaultdict(list)
     for r in rows:
-        found=[v for pat,v in cfg['source_map'].items() if pat in r['url']]
-        if len(found)!=1:raise ValueError('invalid source map')
-        r['src']=found[0]['source'];r['domain']=found[0]['domain'];group[r['src']].append(r)
+        found=resolve_source(r,cfg['source_map'])
+        r['src']=found['source'];r['domain']=found['domain'];group[r['src']].append(r)
     if len(group)<2:raise ValueError('requires multiple independent recording sources')
     py_times=[];native_times=[];npairs=0;nqueries=0;ties=0
     # Leave-one-recording-out. Every observation is a reference in other folds, even repeated variants.
@@ -40,7 +47,19 @@ def main():
             t=time.perf_counter();D=np.stack([funcs[k](q,ar) for q in ar]);ids,nearest=exact_greedy_cached(D,w,32);tim[k]=time.perf_counter()-t;res[k]=D,ids,nearest
         require(np.array_equal(res[0][0],res[1][0]) and res[0][1]==res[1][1] and np.array_equal(res[0][2],res[1][2]),'full pipeline mismatch')
         ref_time.append(tim[0]);nat_time.append(tim[1]);matrix_counts+=len(ar)**2;reps_total+=len(res[0][1])
-    report={'audit':audit,'source_count':len(group),'queries':nqueries,'pair_scores_exact':npairs,'query_min_tie_cases':ties,'full_pipeline_pair_scores_exact':matrix_counts,'representative_ids_exact':reps_total,'full_pipeline_groups':len(ref_time),'python_query':summary(py_times),'native_query':summary(native_times),'python_full_pipeline':summary(ref_time),'native_full_pipeline':summary(nat_time),'query_speedup':sum(py_times)/sum(native_times),'pipeline_speedup':sum(ref_time)/sum(nat_time),'peak_rss_kib_process_combined':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,'scope':'full scorer and existing sampled-cohort medoid; no ASR, Android, label, or DB change'}
+    report={'audit':audit,'source_count':len(group),'queries':nqueries,'pair_scores_exact':npairs,'query_min_tie_cases':ties,'full_pipeline_pair_scores_exact':matrix_counts,'representative_ids_exact':reps_total,'full_pipeline_groups':len(ref_time),'python_query':summary(py_times),'native_query':summary(native_times),'python_full_pipeline':summary(ref_time),'native_full_pipeline':summary(nat_time),'query_speedup':sum(py_times)/sum(native_times),'pipeline_speedup':sum(ref_time)/sum(nat_time),'peak_rss_kib_process_combined':peak_rss_kib(),'scope':'full scorer and existing sampled-cohort medoid; no ASR, Android, label, or DB change'}
     with out.open('x') as f:json.dump(report,f,indent=2)
     print(json.dumps(report,indent=2))
-if __name__=='__main__':main()
+def self_test():
+    """No arguments: there is no data to time, so build the scorer and run its differential test."""
+    compiler=shutil.which('g++')
+    if not compiler:
+        print('SKIP: missing compiler g++')
+        return
+    here=pathlib.Path(__file__).resolve().parent
+    with tempfile.TemporaryDirectory() as tmp:
+        library=str(pathlib.Path(tmp)/'libdtw24.so')
+        subprocess.run([compiler,'-std=c++20','-O3','-fPIC','-shared','-Wall','-Wextra','-Werror',str(here/'dtw24_native.cpp'),'-o',library],check=True)
+        subprocess.run([sys.executable,str(here/'test_native.py'),'--core',str(here.parent/'rank15-expansion'/'rank15_core.py'),'--library',library],check=True)
+
+if __name__=='__main__':main() if sys.argv[1:] else self_test()

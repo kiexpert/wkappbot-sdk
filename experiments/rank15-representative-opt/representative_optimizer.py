@@ -1,6 +1,13 @@
 """Read-only experimental Rank15 representative selector. No canonical labels or DB writes."""
 import argparse,base64,collections,gzip,hashlib,importlib.util,json,pathlib,random,time
-import numpy as np
+try:
+    import numpy as np
+except ImportError as error:
+    # Run as a script without numpy: skip. Imported, or anything else missing: fail.
+    if __name__ != '__main__' or error.name != 'numpy':
+        raise
+    print('SKIP: missing module', error.name)
+    raise SystemExit(0)
 EXPECTED_BLOB='a4ea4ad21627554416d493d0aeb4e0330c14fe61'
 def load_core(path):
  p=pathlib.Path(path); b=p.read_bytes()
@@ -23,8 +30,10 @@ def load_rows(paths,core):
     codes=core.unpack_codes(blob)
     if not core.valid_sequence(codes):raise ValueError('invalid Rank15 sequence: '+cid)
     source=record.get('source_pcm_wav_sha256') or record.get('source_url') or record.get('origin')
-    if not source:raise ValueError('missing source provenance')
-    rows.append({'id':cid,'src':source,'url':record.get('source_url',''),'domain':record.get('domain') or record.get('source_domain') or record.get('lang_hint','unknown-domain'),'rate':str(record.get('rate_schedule')),'noise':str(record.get('noise_augmentation')),'codes':np.asarray(core.sampled(codes,24),np.uint16),'coarse':np.asarray(core.sampled(codes,8),np.uint16),'verified_label':str(record['label']) if record.get('label_verified') is True and isinstance(record.get('label'),str) and record['label'] else None,'label_lang':str(record.get('lang_hint') or record.get('lang') or 'unknown')})
+    if not isinstance(source,str) or not source:raise ValueError('missing or non-string source provenance')
+    url=record.get('source_url') or '';origin=record.get('origin') or '';pcm_source=record.get('source_pcm_wav_sha256') or ''
+    if any(not isinstance(x,str) for x in (url,origin,pcm_source)):raise ValueError('unsupported source provenance type')
+    rows.append({'id':cid,'src':source,'url':url,'origin':origin,'pcm_source':pcm_source,'domain':record.get('domain') or record.get('source_domain') or record.get('lang_hint','unknown-domain'),'rate':str(record.get('rate_schedule')),'noise':str(record.get('noise_augmentation')),'codes':np.asarray(core.sampled(codes,24),np.uint16),'coarse':np.asarray(core.sampled(codes,8),np.uint16),'verified_label':str(record['label']) if record.get('label_verified') is True and isinstance(record.get('label'),str) and record['label'] else None,'label_lang':str(record.get('lang_hint') or record.get('lang') or 'unknown')})
  return rows,{'records_seen':len(identities)+dupes,'duplicate_id_records':dupes,'null_frame_candidates':bad,'valid_candidates':len(rows)}
 def strata(rows):
  g=collections.defaultdict(list)
