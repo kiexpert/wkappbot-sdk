@@ -47,3 +47,5 @@ YouTube playback candidates (not downloaded; redistribution/DB licensing not ver
 
 ## Follow-up: true breathing and t₀ selection
 [Respiratory and tracker stress](RESPIRATION-AND-TRACKER.md) adds nine real nonlexical breath clips (47.58825 s), instrument-like synthetic single-frequency controls, an onset evidence audit, and a tested normalized cubic feasibility primitive. The earlier shape-change gain candidate fails true breath controls (26→33 false events) and resonant controls; keep it experimental, not deployed. No runtime, database, or identity changes.
+
+[Pre-acceptance first-rise candidate research](TZERO-CANDIDATE.md) adds causal 70 ms-refractory candidate spawning and bounded 100–180 ms shape evidence with UNKNOWN retention, not a runtime integration. The stabilized variant removes synthetic harmonic false confidence in all 80 controls but still flags 13 real breath candidates; neither variant is eligible for production promotion.
