@@ -35,9 +35,11 @@ internal object Rank15AdvisoryContract {
     data class Evidence(val status: Rank15CandidateSearch.Status, val candidateCount: Int, val tied: Boolean) {
         init { require(candidateCount in 0..40 && (status == Rank15CandidateSearch.Status.CANDIDATE_ONLY || candidateCount == 0)) }
     }
+    /** Read-only WK15OBS1 advisory re-rank of the same legacy/relative sequences. */
+    data class Observation(val legacy: Rank15ObservationAdvisory.Decision, val relative: Rank15ObservationAdvisory.Decision?)
     /** RAM-only diagnostics, not a recognized label, confidence, speaker or text. */
     data class Metadata(val descriptor: Descriptor, val legacy: Evidence, val relative: Evidence?,
-        val uniqueFirstAgreement: Boolean?) {
+        val uniqueFirstAgreement: Boolean?, val observation: Observation? = null) {
         init { require(relative != null || uniqueFirstAgreement == null) }
     }
     interface Engine : AutoCloseable {
@@ -45,11 +47,12 @@ internal object Rank15AdvisoryContract {
         fun review(pcm: ShortArray, count: Int, verifiedQuietPrefix: Int?): Metadata?
         override fun close() {}
     }
-    class BundledEngine private constructor(private val bank: Rank15PublicCandidateBundle) : Engine {
+    class BundledEngine private constructor(private val bank: Rank15PublicCandidateBundle,
+        private val archive: Rank15ObservationArchive? = null) : Engine {
         override val descriptor = bundled
         override fun review(pcm: ShortArray, count: Int, verifiedQuietPrefix: Int?): Metadata? {
             if (count !in 512..minOf(pcm.size,MAX_SAMPLES)) return null
-            val r = RelativeRank15Review.reviewAligned(bank,pcm,count,verifiedQuietPrefix) ?: return null
+            val r = RelativeRank15Review.reviewAligned(bank,pcm,count,verifiedQuietPrefix,archive) ?: return null
             fun evidence(x: Rank15PublicCandidateBundle.Review) = Evidence(x.status,x.candidates.size,x.topTied)
             val relative = r.relative
             val first = r.legacy.candidates.firstOrNull()
@@ -58,13 +61,23 @@ internal object Rank15AdvisoryContract {
                 !r.legacy.topTied && !relative.topTied &&
                 r.legacy.status == Rank15CandidateSearch.Status.CANDIDATE_ONLY &&
                 relative.status == Rank15CandidateSearch.Status.CANDIDATE_ONLY) first.label == next.label else null
-            return Metadata(descriptor,evidence(r.legacy),relative?.let(::evidence),agreement)
+            val observation = r.observation?.let { Observation(it.legacy,it.relative) }
+            return Metadata(descriptor,evidence(r.legacy),relative?.let(::evidence),agreement,observation)
         }
         companion object {
             /** Existing APK-pinned public candidate bank parser; reviewed snapshot
-             * selector may replace it only with an explicitly qualified future version. */
-            fun open(input: () -> InputStream): BundledEngine? = try {
-                Rank15PublicCandidateBundle.load(input())?.let(::BundledEngine)
+             * selector may replace it only with an explicitly qualified future version.
+             * [observations] is the optional WK15OBS1 archive stream: when it loads, the
+             * same review sequences also get a read-only advisory re-rank, never an accept. */
+            fun open(input: () -> InputStream): BundledEngine? = open(input, null)
+            fun open(input: () -> InputStream, observations: (() -> InputStream)?): BundledEngine? = try {
+                Rank15PublicCandidateBundle.load(input())?.let { bank ->
+                    val archive = observations?.let {
+                        try { Rank15ObservationArchive.load(it(),bank) }
+                        catch (_: java.io.IOException) { null } catch (_: SecurityException) { null }
+                    }
+                    BundledEngine(bank,archive)
+                }
             } catch (_: java.io.IOException) { null } catch (_: SecurityException) { null }
         }
     }

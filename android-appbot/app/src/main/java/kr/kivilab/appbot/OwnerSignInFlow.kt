@@ -69,11 +69,8 @@ internal object OwnerSignInPage {
     fun refusal(now: Long): String? = if (now >= openUntil) null else
         "owner_github_sign_in_in_progress: the owner is signing in to GitHub on the phone. Repeat this call after that screen is closed."
 
-    /** The sign-in page stays on github.com over HTTPS. */
-    fun allows(url: String): Boolean = runCatching {
-        val u = java.net.URI(url)
-        u.scheme.equals("https", true) && u.host.equals("github.com", true) && u.rawUserInfo == null
-    }.getOrDefault(false)
+    /** The sign-in page stays on [web]'s origin: github.com over HTTPS (a debug build may name a loopback stand-in). */
+    fun allows(url: String, web: String = GitHubEndpoints.DEFAULT.web): Boolean = OwnerGitDeviceFlow.pathOn(url, web) != null
 }
 
 /** What a write is answered before any owner card, when its saved sign-in cannot work. */
@@ -167,6 +164,8 @@ internal class OwnerPromptLedger {
     }
 
     fun status(): String = if (current == null) "not_enrolled" else phase.wire
+    /** The owner's sign-in screen is up for the pending prompt: nothing else should be brought over it. */
+    fun inProgress(): Boolean = current != null && opened
     fun opened(id: Long?) { if (id != null && id == current) opened = true }
     fun setPhase(id: Long?, next: Phase) {
         if (id == null || id != current) return

@@ -68,6 +68,11 @@ one commit. A call naming any of them works with the same sign-in, checked per r
 on one of them at a time (`git use OWNER/REPO`, `git status` lists them), each with its own checkout and working
 branch. An earlier single enrollment is read as a list of one. Disconnect removes the credential for all of them.
 
+The code page is opened as soon as the code is issued, and the eight one-character boxes are filled and read back
+(a single field is the fallback); a box the owner typed in is left as it is. While the sign-in screen is up,
+`app_focus`, `app_launch` and `intent` answer `owner_github_sign_in_in_progress`. The CI job "Owner sign-in page
+proof" runs this on an emulator against a local copy of the nine-box page, not against GitHub.
+
 Tests: `gradle :app:testDebugUnitTest --tests kr.kivilab.appbot.GitHubOwnerAuthTest --tests kr.kivilab.appbot.OwnerSignInFlowTest`.
 Before enabling for users, verify a registered app's real user token over GitHub HTTPS Basic
 auth in an isolated, approved repository via the actual WKAppBot native clone/push path, then

@@ -172,9 +172,10 @@ internal class OwnerOfflineDictation private constructor() {
                             val alignment = Rank15AdvisoryContract.productionAlignment()
                             val rank = if (Rank15AdvisoryContract.productQualified() && alignment != null)
                                 Rank15AdvisoryWorker(Rank15AdvisoryContract.bundled, permitted) {
-                                    Rank15AdvisoryContract.BundledEngine.open {
-                                        app.assets.open(Rank15PublicCandidateBundle.ASSET_PATH)
-                                    }
+                                    Rank15AdvisoryContract.BundledEngine.open(
+                                        { app.assets.open(Rank15PublicCandidateBundle.ASSET_PATH) },
+                                        { app.assets.open(Rank15ObservationArchive.ASSET_PATH) },
+                                    )
                                 } else null
                             run.activeRankAdvisory.set(rank)
                             if (!permitted()) run.activeRankAdvisory.getAndSet(null)?.close()
