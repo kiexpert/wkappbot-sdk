@@ -111,3 +111,9 @@ Gemini 방식: 이동 평균 (구현 더 쉬움)
 
 ## 참고 문헌 (2026-12-28 추가)
 - 4축 문헌 18편 + 위상(RPS/PD) 4편 + 인접 철학 5편 검증 참조(가변주기 사인파·베지어 궤적·대표점·pre-onset/속삭임·위상 일치도·비신경망 스트림 DTW/템플릿 인식): [oscillator-bezier-medoid-preonset.md](../experiments/dictation-literature/oscillator-bezier-medoid-preonset.md) · [받아쓰기 연구 백로그 목차](../experiments/dictation-literature/README.md)
+
+## 후속 연구 — 무성 속삭임의 사람 악기 모델 (2026-12-29)
+
+사람의 성대·호기와 성도 공명은 관악기의 음원/관 구조와 닮았지만, 입술·혀·턱 변화가 화자 성분과 음소 성분 모두에 관여한다. [Wolfe, Garnier & Smith (2009)](https://doi.org/10.2976/1.2998482)는 성도/악기 공명 관계를 설명한다. [Kinematics of Loud, Soft, and Whispered Speech (2024)](https://doi.org/10.1159/000536001)는 실제 20명의 속삭임에서 혀·턱 운동이 약한 정상 발성과 다를 수 있음을 보여준다. [Discriminative segmental cues (2023)](https://www.sciencedirect.com/science/article/pii/S0095447023000128)는 무성 모음·마찰음의 공명, 스펙트럼 및 지속시간 단서를 연구한다. [Anikin et al. (2024)](https://doi.org/10.3758/s13428-023-02288-x)의 공명 패턴 척도 정규화는 성도 크기와 발음 변이를 분리하는 기존 계보다. [Vestman et al. (2018)](https://doi.org/10.1016/j.specom.2018.02.009)은 속삭임 화자 변이와 시간가변 필터를 다룬다.
+
+우리의 제안은 **음절 단기 변화 경로**와 **화자 장기 지속 힌트 경로**를 분리해 기존 속삭토큰·트랙 검색에 결합하는 것이다. 실제 무성 발음 4쌍의 탐색 실험에서 후보 수 19→52, 출렁이는 합성 공기 오검출 11/20→0/20; 새 일정한 공명 잡음 오검출 3/30 발생. 이는 중국어 탐색용 후보 개수이지 실제 음절 경계 정답률이나 화자 분리 성능이 아니다. 아직 운영 적용하지 않는다. 별도 한국어 실제 속삭임 경계 검증 및 일반음성 비회귀 필요. [관련 연구 및 실험](../experiments/wkhush-breath-review/LITERATURE.md) · [재현 보고서](../experiments/wkhush-breath-review/README.md).
