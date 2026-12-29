@@ -60,3 +60,18 @@ OPENBLAS_NUM_THREADS=1 python nsynth_note_fingerprint.py --data /private/nsynth-
 ```
 
 Full result hashes: rank1 cc56b0d8438237941c00d33f244dfd401ab2a39825ece2a41f94bce778cf90c3; rank2 92d4638c5d245511c45f7306d0b021c4d037138aefb9006d97741abe9b2b5b90; fingerprint 21b7de87e9fb7f50904d662b21e2274c388569548b79cff6818e496f00b47cdc; NSynth fb69c8ff3a1894b94b8ffd22f05451a800662415a72ba9cf98703e60ce04198b.
+
+## 4. Owner's phase-novelty t0 hypothesis (2026-12-29 23:17 KST)
+
+**The key t0 hint is a phase deviation when new excitation is added to the existing decaying resonance.** Existing resonant energy persists as a damped state; a new articulation or note can change the complex band trajectory earlier than an aggregate amplitude threshold. A destructive-phase contribution may even *reduce* observed band energy. Therefore a new excitation must not be defined solely as an energy rise.
+
+For speech and musical-instrument tracks, compare each band's measured analytic coefficient with the same track's short-horizon continuation from prior frames. Treat amplitude, phase, and residual consistency as complementary evidence, not as a new mandatory recognition gate:
+
+- Maintain an existing resonance/decay prediction and confidence per track. The phase difference is circular, and poorly observed bands have unreliable phase.
+- A coherent deviation across reliable bands, especially following a track-local energy valley, proposes a t0 candidate. Negative aggregate energy change is not an automatic rejection.
+- Separate **rhythm event timing** (new excitation) from **timbre fingerprint** (relative harmonics, resonance shape, normalized attack/decay). Same source can produce multiple new events; vibrato, tremolo, room reflection, and continuous articulation can change phase without a new syllable/note.
+- When phase evidence is ambiguous, keep candidate UNKNOWN and retain incumbent tracks. Do not erase prior tokens or force a speaker change.
+- Evidence may arrive after the onset; retain the earliest supported t0, with causal bounded decision latency. Compare with existing first-rise/PLL/timing path, not a replacement.
+- Next experiment: paired voiced/whisper and isolated instrument notes, known onset reference, sustained modulation negatives, reverberated versus clean signals; measure onset precision/recall, boundary error, false splits, preserved candidates, CPU and latency. Separately test across tempo, pitch and microphone gain. The present note records a hypothesis, not a validated new algorithm or deployed behavior.
+
+Implementation direction: add an opt-in evidence branch in the existing acoustic track/t0 research sector; no changes to production, canonical DB, or renderer until independent evidence passes.
