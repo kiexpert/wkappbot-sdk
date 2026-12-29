@@ -457,6 +457,14 @@ try {
   check('timeout.bounded', hangMs < 1500, hangMs);
   await closeHost(slowHost);
 
+  // a network failure is its own code, not "not permitted"
+  const downHost = await startHost({ fetchImpl: async () => { throw new TypeError('fetch failed'); } });
+  const rDown = await downHost.fetchRaw({ method: 'GET', url: 'https://api.github.com/repos/acme/widgets' });
+  eq('ERR.EAGAIN', ERR.EAGAIN, -7);
+  eq('network.rc', rDown.rc, -7);
+  eq('network.auditErr', [downHost.auditEntries.at(-1).decision, downHost.auditEntries.at(-1).err], ['deny', 'network_error']);
+  await closeHost(downHost);
+
   const smallHost = await startHost({ maxResponseBytes: 512 });
   const rBig = await smallHost.fetchRaw({ method: 'GET', url: 'https://api.github.com/big' });
   eq('sizeCap.rc', rBig.rc, ERR.ENOSPC);
