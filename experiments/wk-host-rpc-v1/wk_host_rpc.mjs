@@ -224,6 +224,7 @@ class RpcHostImpl {
   #kv = new Map();
   #negotiated = null;
   #allowedCaps = new Set();
+  #trace;
 
   constructor({
     policy = {},
@@ -233,6 +234,7 @@ class RpcHostImpl {
     auditFile = null,
     session = 's1',
     now = Date.now,
+    trace = null,
   } = {}) {
     this.#policy = policy && typeof policy === 'object' && !Array.isArray(policy) ? policy : {};
     const caps = this.#policy.capabilities;
@@ -250,6 +252,8 @@ class RpcHostImpl {
     this.#auditFile = typeof auditFile === 'string' && auditFile.length > 0 ? auditFile : null;
     this.#session = typeof session === 'string' && session.length > 0 ? session.slice(0, 64) : 's1';
     this.#now = typeof now === 'function' ? now : Date.now;
+    // Optional TraceRing (experiments/wk-host-trace): omitted -> behavior is 100% unchanged.
+    this.#trace = trace && typeof trace.beginSpan === 'function' ? trace : null;
     if (this.#auditFile && existsSync(this.#auditFile)) {
       // Append-only across runs: continue the monotonic seq from the last recorded line.
       const text = readFileSync(this.#auditFile, 'utf8');
@@ -316,6 +320,34 @@ class RpcHostImpl {
 
   async #route(f) {
     if (f.cap === 'host' && (f.op === 'hello' || f.op === 'negotiate')) return await this.#handshake(f);
+    // Mandatory spans (see experiments/wk-host-trace/TRACE_SPEC.md): recorded even while the
+    // guest asked for enabled:false. Without { trace } none of this runs.
+    let gateDeny;
+    if (this.#trace) {
+      const gs = this.#trace.beginSpan('gate.check');
+      gateDeny = this.#gate(f);
+      gs.end(gateDeny ? 'denied' : 'ok');
+    } else {
+      gateDeny = this.#gate(f);
+    }
+    if (gateDeny) return gateDeny;
+    try {
+      if (f.cap === 'vault.inject') return this.#traced('vault.inject', () => this.#vaultInject(f.args));
+      if (f.cap === 'http.fetch') return await this.#traced('http.fetch', () => this.#httpFetch(f.args));
+      if (f.cap === 'fs.kv') return this.#fsKv(f.op, f.args);
+      const handler = this.#handlers[`${f.cap}.${f.op}`];
+      if (typeof handler !== 'function') return deny(ERR_CODES.ERR_UNAVAILABLE, 'handler_not_configured');
+      const ctx = Object.freeze({ id: f.id, cap: f.cap, op: f.op, session: this.#session, version: this.#negotiated.version });
+      const result = await handler(f.args, ctx);
+      return allow(result === undefined ? null : result);
+    } catch (e) {
+      if (e instanceof RpcError) return deny(e.code, e.message);
+      return deny(ERR_CODES.ERR_INTERNAL, 'internal');
+    }
+  }
+
+  // Authorization gate: returns a deny result, or null when the call may proceed.
+  #gate(f) {
     const neg = this.#negotiated;
     if (!neg) return deny(ERR_CODES.ERR_NOT_NEGOTIATED, 'hello_required');
     if (f.v !== neg.version) {
@@ -329,18 +361,27 @@ class RpcHostImpl {
     if (!CAP_OPS[f.cap].includes(f.op)) {
       return deny(ERR_CODES.ERR_UNSUPPORTED_CAP, 'unknown_operation', { scope: 'op' });
     }
+    return null;
+  }
+
+  // Runs a built-in capability inside a (mandatory) trace span when { trace } was supplied.
+  #traced(name, fn) {
+    const trace = this.#trace;
+    const h = trace ? trace.beginSpan(name) : null;
+    if (!h) return fn();
     try {
-      if (f.cap === 'vault.inject') return this.#vaultInject(f.args);
-      if (f.cap === 'http.fetch') return await this.#httpFetch(f.args);
-      if (f.cap === 'fs.kv') return this.#fsKv(f.op, f.args);
-      const handler = this.#handlers[`${f.cap}.${f.op}`];
-      if (typeof handler !== 'function') return deny(ERR_CODES.ERR_UNAVAILABLE, 'handler_not_configured');
-      const ctx = Object.freeze({ id: f.id, cap: f.cap, op: f.op, session: this.#session, version: neg.version });
-      const result = await handler(f.args, ctx);
-      return allow(result === undefined ? null : result);
+      const r = fn();
+      if (r && typeof r.then === 'function') {
+        return r.then(
+          (v) => { h.end(v && v.ok === true ? 'ok' : 'denied'); return v; },
+          (e) => { h.end('error'); throw e; },
+        );
+      }
+      h.end(r && r.ok === true ? 'ok' : 'denied');
+      return r;
     } catch (e) {
-      if (e instanceof RpcError) return deny(e.code, e.message);
-      return deny(ERR_CODES.ERR_INTERNAL, 'internal');
+      h.end('error');
+      throw e;
     }
   }
 
