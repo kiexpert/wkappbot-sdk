@@ -1217,6 +1217,7 @@ class McpServer : Service() {
                 return textResult(reply.toString(),reply.has("error")).also { if(!reply.has("error")) it.put("structuredContent",reply) }
             }
             if (GitHubReadRouter.owns(argv)) {
+                GitHubAccountReads.refusal(argv, ownerAsk != null)?.let { return textResult(it, true) }
                 val reply = GitHubReadRouter.call(argv, BuildConfig.OWNER_GIT_RELEASE, ownerGitOAuth, OwnerGitWorkspace.githubReads(applicationContext))
                 return textResult(reply.toString(), reply.has("error")).also {
                     if (!reply.has("error") || GitHubReadRouter.isLog(argv)) it.put("structuredContent", reply)
