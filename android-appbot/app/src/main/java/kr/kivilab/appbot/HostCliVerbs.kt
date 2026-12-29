@@ -9,7 +9,7 @@ internal object HostCliVerbs {
     val LINES: List<String> = listOf(
         "version",
         "a11y windows | ime status",
-        "app list | app launch <package-or-label> | exec <package-or-label> | exec <name> [args] (a program in $HOME/bin: <name>.wasm | .js | .mjs)",
+        "app list | app launch <package-or-label> | exec <package-or-label> | exec <name> [args] (a program in \$HOME/bin: <name>.wasm | .js | .mjs)",
         "flow save NAME --last N | record NAME | stop | run NAME [name=value] [--from N] [--wait SECONDS] [--dry-run] [--confirm N|all] | list | show NAME | rm NAME",
         "a11y click|scroll-to \"phone:<package>#<name>\" | a11y type \"phone:<package>#<field>\" <text> [--launch]",
         "browser open <url>|eval <js>|screenshot|type <selector> <text>|click <selector>|human <reason>",
