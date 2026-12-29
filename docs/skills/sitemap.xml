@@ -84,6 +84,7 @@
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-dictation-pool-and-en-pass.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-signed-guide-qa.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-wx-node24-runtime.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wkhush-syllable-tzero-3stage-signature.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-rhythm-timing.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-recognition-dictionary.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-representative-qualification.html</loc></url>
@@ -275,6 +276,8 @@
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/skill-browser-gha-auto-build.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/skill-browser-launch-checklist.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/sonnet-reflection-meta.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wk-host-0-http-fetch-vault-bridge.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wkadb-wasm-policy-pr-a.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wkagent-name-python-prototype.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/sdk-public-skill-index.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wkdoctor-sdk-environment-health-check.html</loc></url>
@@ -284,6 +287,7 @@
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wt-terminal-a11y-type-read-design.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/youtube-ad-skipper.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-stereo-source-separation.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-exec-wasm-dispatcher.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-github-ci-runner-playbook.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-github-pending-tools.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-live-badge-correcting-wait.html</loc></url>
