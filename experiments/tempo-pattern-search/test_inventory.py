@@ -27,6 +27,22 @@ def explicit_scripts(workflow, cwd):
     return {(cwd / f).resolve().relative_to(ROOT).as_posix() for f in lines}
 
 
+def scripted_tests(workflow):
+    """Tests run by the Rank15 suite script, counted only while the workflow runs that script."""
+    name = '.github/workflows/scripts/run-rank15-exact-tests.sh'
+    if not re.search(r'(?m)^\s*(?:- )?run:\s*bash ' + re.escape(name) + r'\s*$', workflow):
+        return set()
+    script = (ROOT / name).read_text(encoding='utf-8')
+    folders = dict(re.findall(r'(?m)^(\w+)="\$PWD/(experiments/[^"]+)"$', script))
+    folders['PWD'] = '.'
+    calls = re.findall(r'(?m)^\s*"\$py" "\$(\w+)/([^"]+\.py)"', script)
+    # A C++ test needs both compile and actual execution.
+    for line, output in re.findall(r'(?m)^\s*(g\+\+ [^\n]*) -o "\$tmp/([^"]+)"$', script):
+        if re.search(r'(?m)^\s*"\$tmp/' + re.escape(output) + r'"(?: |$)', script):
+            calls += re.findall(r'"\$(\w+)/(test[^"/]*\.cpp)"', line)
+    return {(ROOT / folders[var] / path).resolve().relative_to(ROOT).as_posix() for var, path in calls}
+
+
 def main():
     tempo = (WF / 'tempo-pattern-search.yml').read_text(encoding='utf-8')
     tts = (WF / 'pronunciation-tts-experiment.yml').read_text(encoding='utf-8')
@@ -38,6 +54,7 @@ def main():
             if p.is_file() and re.fullmatch(r'(?:test[^/]*|[^/]*_test)\.(?:py|cpp|sh|ps1)', p.name):
                 discovered.add(p.relative_to(ROOT).as_posix())
     covered = explicit_scripts(tempo, TEMPO) | explicit_scripts(tts, ROOT / 'experiments/pronunciation-tts')
+    covered |= scripted_tests(tempo)
     # Native test needs both compile and actual execution.
     if (re.search(r'(?m)^\s*g\+\+[^\n]*\btest\.cpp\s+-o\s+/tmp/tempo-pattern-test\s*$', tempo)
             and re.search(r'(?m)^\s*/tmp/tempo-pattern-test\s*$', tempo)):

@@ -4,6 +4,14 @@ on:
     branches: [main]
     paths:
       - 'experiments/tempo-pattern-search/**'
+      - 'experiments/rank15-representative-opt/**'
+      - 'experiments/rank15-dtw-native/**'
+      - 'experiments/rank15-dtw-bounds/**'
+      - 'experiments/rank15-dtw-simd/**'
+      - 'experiments/rank15-dtw-dedup/**'
+      - 'experiments/rank15-dtw-neon/**'
+      - 'experiments/rank15-compact-adapter/**'
+      - 'experiments/rank15-expansion/rank15_core.py'
       - 'experiments/pronunciation-tts/contrast-audit/**'
       - 'experiments/whisper-domain/**'
       - 'experiments/compact-token-v2/**'
@@ -20,6 +28,7 @@ on:
       - 'android-appbot/experiments/dictation-next/async-capture/SOURCE_WORKER_RESEARCH.md'
       - '.github/workflows/tempo-pattern-search.yml'
       - '.github/workflows/scripts/research-selftest-routing.mjs'
+      - '.github/workflows/scripts/run-rank15-exact-tests.sh'
       - '.github/workflows/scripts/run-script-selftests.mjs'
       - 'scripts/get-latest-script-files.mjs'
       - '.github/workflows/script-selftest.yml'
@@ -27,6 +36,14 @@ on:
   pull_request:
     paths:
       - 'experiments/tempo-pattern-search/**'
+      - 'experiments/rank15-representative-opt/**'
+      - 'experiments/rank15-dtw-native/**'
+      - 'experiments/rank15-dtw-bounds/**'
+      - 'experiments/rank15-dtw-simd/**'
+      - 'experiments/rank15-dtw-dedup/**'
+      - 'experiments/rank15-dtw-neon/**'
+      - 'experiments/rank15-compact-adapter/**'
+      - 'experiments/rank15-expansion/rank15_core.py'
       - 'experiments/pronunciation-tts/contrast-audit/**'
       - 'experiments/whisper-domain/**'
       - 'experiments/compact-token-v2/**'
@@ -43,6 +60,7 @@ on:
       - 'android-appbot/experiments/dictation-next/async-capture/SOURCE_WORKER_RESEARCH.md'
       - '.github/workflows/tempo-pattern-search.yml'
       - '.github/workflows/scripts/research-selftest-routing.mjs'
+      - '.github/workflows/scripts/run-rank15-exact-tests.sh'
       - '.github/workflows/scripts/run-script-selftests.mjs'
       - 'scripts/get-latest-script-files.mjs'
       - '.github/workflows/script-selftest.yml'
@@ -117,6 +135,19 @@ jobs:
       - run: python3 ../../android-appbot/experiments/dictation-next/async-capture/test_endpoint_worker.py
       - run: python3 ../../android-appbot/experiments/dictation-next/async-capture/test_source_worker.py
       - run: python3 test_inventory.py
+  rank15-exact-unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run registered Rank15 exactness suites
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash .github/workflows/scripts/run-rank15-exact-tests.sh
   anonymous-unit:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

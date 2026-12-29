@@ -21,6 +21,9 @@ const ROOT_ROUTES = [
     'tempo-pattern-search', 'whisper-domain', 'compact-token-v2',
     'anonymous-speaker-study', 'hangul-shorthand', 'noise-robust-pattern',
     'dictation-v3-pipeline', 'dictation-background-study',
+    'rank15-representative-opt', 'rank15-dtw-native', 'rank15-dtw-bounds',
+    'rank15-dtw-simd', 'rank15-dtw-dedup', 'rank15-dtw-neon',
+    'rank15-compact-adapter',
   ].map((root) => [`experiments/${root}/`, 'tempo-pattern-search.yml']),
   // Android-side rank15 uses the pinned Kotlin/JUnit + NumPy/SciPy host job.
   ['android-appbot/experiments/dictation-next/rank15-onset/', 'rank15-onset-research.yml'],
@@ -28,10 +31,13 @@ const ROOT_ROUTES = [
 
 export function researchSelftestWorkflow(file) {
   const normalized = file.replaceAll('\\', '/');
+  if (normalized === '.github/workflows/scripts/run-rank15-exact-tests.sh') return 'tempo-pattern-search.yml';
   return ROOT_ROUTES.find(([prefix]) => normalized.startsWith(prefix))?.[1] ?? null;
 }
 
 const CASES = [
+  ['.github/workflows/scripts/run-rank15-exact-tests.sh', 'tempo-pattern-search.yml'],
+  ['.github/workflows/scripts/run-rank15-exact-tests.sh-old', null],
   ['experiments/dictation-v3-pipeline/pipeline_v3.py', 'tempo-pattern-search.yml'],
   ['experiments\\anonymous-speaker-study\\continuity_test.py', 'tempo-pattern-search.yml'],
   ['experiments/pronunciation-tts/normal_tts.py', 'pronunciation-tts-experiment.yml'],
@@ -55,6 +61,27 @@ const CASES = [
   ['experiments/pronunciation-public-trend-asr/prepare_kotlin.sh', 'pronunciation-public-trend-asr.yml'],
   ['experiments/pronunciation-public-trend-asr-old/script.py', null],
   ['experiments/pronunciation-tts-old/script.py', null],
+  ['experiments/rank15-representative-opt/test.py', 'tempo-pattern-search.yml'],
+  ['experiments\\rank15-representative-opt\\test.py', 'tempo-pattern-search.yml'],
+  ['experiments/rank15-representative-opt-old/test.py', null],
+  ['experiments/rank15-dtw-native/test.py', 'tempo-pattern-search.yml'],
+  ['experiments\\rank15-dtw-native\\test.py', 'tempo-pattern-search.yml'],
+  ['experiments/rank15-dtw-native-old/test.py', null],
+  ['experiments/rank15-dtw-bounds/test.py', 'tempo-pattern-search.yml'],
+  ['experiments\\rank15-dtw-bounds\\test.py', 'tempo-pattern-search.yml'],
+  ['experiments/rank15-dtw-bounds-old/test.py', null],
+  ['experiments/rank15-dtw-simd/test.py', 'tempo-pattern-search.yml'],
+  ['experiments\\rank15-dtw-simd\\test.py', 'tempo-pattern-search.yml'],
+  ['experiments/rank15-dtw-simd-old/test.py', null],
+  ['experiments/rank15-dtw-dedup/test.py', 'tempo-pattern-search.yml'],
+  ['experiments\\rank15-dtw-dedup\\test.py', 'tempo-pattern-search.yml'],
+  ['experiments/rank15-dtw-dedup-old/test.py', null],
+  ['experiments/rank15-dtw-neon/test.py', 'tempo-pattern-search.yml'],
+  ['experiments\\rank15-dtw-neon\\test.py', 'tempo-pattern-search.yml'],
+  ['experiments/rank15-dtw-neon-old/test.py', null],
+  ['experiments/rank15-compact-adapter/test_compact.py', 'tempo-pattern-search.yml'],
+  ['experiments\\rank15-compact-adapter\\test_compact.py', 'tempo-pattern-search.yml'],
+  ['experiments/rank15-compact-adapter-old/test.py', null],
   ['experiments/unknown/script.py', null],
   ['scripts/normal_tts.py', null],
   ['android-local-runner/prepare-harness.py', null],
