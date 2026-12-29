@@ -161,8 +161,9 @@ def run(apk):
 
     # The real screens: one press on the sign-in button, nothing else is pressed here.
     start("flow", stand.base)
-    button = wait("the sign-in button", lambda: next((n for n in nodes(screen()) if n.get("text") == "GitHub 로그인"
-                                                      and n.get("class", "").endswith("Button")), None))
+    button = wait("the sign-in button", lambda: next((n for n in nodes(screen())  # buttons are drawn in capitals
+                                                    if n.get("text", "").upper() == "GITHUB 로그인"
+                                                    and n.get("class", "").endswith("Button")), None))
     tap(button)
     wait("the approval page to open by itself and send the code", lambda: stand.approved == CODE)
     print("PASS flow: the page opened without a second press and received the whole code after a change without a load")
