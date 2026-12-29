@@ -15,3 +15,7 @@ new_sqlite_classes = ["DeviceConnection"]
 # Refresh only SDK-owned OAuth sessions; phone offline leaves grants untouched.
 [triggers]
 crons = ["*/15 * * * *"]
+
+# Workers AI for POST /qa (src/qa.js). To take it out again, remove these two lines; /qa then answers "off".
+[ai]
+binding = "AI"

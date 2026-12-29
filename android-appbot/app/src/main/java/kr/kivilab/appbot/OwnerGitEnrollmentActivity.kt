@@ -31,6 +31,29 @@ class OwnerGitEnrollmentActivity : Activity() {
     private var deviceCode: String? = null
     @Volatile private var pollWake: CountDownLatch? = null
 
+    private var inFront = false
+
+    override fun onResume() {
+        super.onResume()
+        inFront = true
+    }
+
+    override fun onPause() {
+        inFront = false
+        super.onPause()
+    }
+
+    /** AppBot's own page needs a separate WebView directory (Android 9+); older phones use their browser. */
+    private fun openApprovalPage() {
+        val value = deviceCode ?: return
+        if (Build.VERSION.SDK_INT < 28) { openExternal(GitHubOwnerAuth.VERIFY_URL); return }
+        val started = OwnerSignInPage.open(SystemClock.elapsedRealtime()) {
+            startActivityForResult(Intent(this, OwnerSignInPageActivity::class.java)
+                .putExtra(OwnerSignInPageActivity.EXTRA_CODE, value), SIGN_IN_PAGE)
+        }
+        if (!started) openExternal(GitHubOwnerAuth.VERIFY_URL)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // The single task is reused: a later prompt belongs to this screen too.
@@ -40,7 +63,7 @@ class OwnerGitEnrollmentActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!BuildConfig.OWNER_GIT_RELEASE) { finish(); return }
+        if (!OwnerGitWorkspace.signInBuild) { finish(); return }
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 24, 24, 24) }
         handoffId = GitHubOwnerPrompt.request.value ?: run { finish(); return }
@@ -53,7 +76,7 @@ class OwnerGitEnrollmentActivity : Activity() {
         val api = GitHubOwnerAuth(config, GitHubEndpoints.current(this))
         fun label(value: String) = TextView(this).apply { text = value; page.addView(this) }
         fun button(value: String) = Button(this).apply { text = value; page.addView(this) }
-        label("GitHub 계정을 연결해 사용할 테스트 브랜치 하나를 지정해 주세요. 개인 토큰은 입력하지 않아도 돼요.")
+        label("GitHub에 로그인하면 앱봇이 쓸 저장소가 모두 선택된 채로 보여요. 한 번 누르면 연결돼요. 토큰은 입력하지 않아요.")
         val status = label("")
         val code = GitHubVerificationCodeView(this, status.currentTextColor).also { page.addView(it) }
         val browser = button("GitHub에서 승인").apply { visibility = View.GONE }
@@ -66,17 +89,7 @@ class OwnerGitEnrollmentActivity : Activity() {
         }
         revokeOnline.isEnabled = true
         external.setOnClickListener { openExternal(GitHubOwnerAuth.VERIFY_URL) }
-        // AppBot's own sign-in page needs a separate WebView directory (Android 9+); older phones use their browser.
-        browser.setOnClickListener {
-            val value = deviceCode ?: return@setOnClickListener
-            if (Build.VERSION.SDK_INT < 28) openExternal(GitHubOwnerAuth.VERIFY_URL) else {
-                val started = OwnerSignInPage.open(SystemClock.elapsedRealtime()) {
-                    startActivityForResult(Intent(this, OwnerSignInPageActivity::class.java)
-                        .putExtra(OwnerSignInPageActivity.EXTRA_CODE, value), SIGN_IN_PAGE)
-                }
-                if (!started) openExternal(GitHubOwnerAuth.VERIFY_URL)
-            }
-        }
+        browser.setOnClickListener { openApprovalPage() }
         fun reset(message: String, outcome: SignInOutcome? = null) {
             outcome?.let { GitHubOwnerPrompt.record(handoffId, it) }
             GitHubOwnerPrompt.setPhase(applicationContext, handoffId, OwnerPromptLedger.Phase.OWNER_APPROVAL_REQUIRED)
@@ -127,6 +140,8 @@ class OwnerGitEnrollmentActivity : Activity() {
                         deviceCode = challenge.code
                         browser.visibility = View.VISIBLE
                         external.visibility = View.VISIBLE
+                        // The owner just pressed sign-in: go on to the page. The buttons stay for a retry.
+                        if (inFront) openApprovalPage()
                     }
                     val end = GitHubDevicePoll.await(challenge, { api.poll(challenge) }, { api.access(it) },
                         SystemClock::elapsedRealtime, ::awaitApproval, { generation.get() == attempt })
@@ -135,6 +150,7 @@ class OwnerGitEnrollmentActivity : Activity() {
                         GitHubDevicePoll.End.Declined -> post { reset("GitHub에서 로그인을 거절했어요.", SignInOutcome.DECLINED) }
                         GitHubDevicePoll.End.Expired -> post { reset("인증 코드가 만료됐어요. 다시 시도해 주세요.", SignInOutcome.EXPIRED) }
                         is GitHubDevicePoll.End.Granted -> post {
+                            finishActivity(SIGN_IN_PAGE) // if still open: the repository list comes to the front
                             external.visibility = View.GONE
                             deviceCode = null
                             chooseRepository(end, attempt, status, code, browser, cancel, stop, ::reset, ::post)
@@ -174,7 +190,7 @@ class OwnerGitEnrollmentActivity : Activity() {
                                  code: GitHubVerificationCodeView, browser: Button, cancel: Button, stop: Button,
                                  reset: (String, SignInOutcome?) -> Unit, post: (() -> Unit) -> Unit) {
         val repos = granted.access.repositories
-        status.text = "테스트할 저장소를 선택해 주세요."
+        status.text = "저장소를 확인하고 연결해 주세요."
         browser.visibility = View.GONE
         code.setCode(null)
         if (repos.isEmpty()) {

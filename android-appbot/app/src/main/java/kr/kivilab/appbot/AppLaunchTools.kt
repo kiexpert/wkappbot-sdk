@@ -32,7 +32,17 @@ object AppLaunchTools {
     val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
     val DESTRUCTIVE: Set<String> = setOf("app_launch", "app_focus", "intent")
 
-    fun call(ctx: Context, name: String, a: JSONObject): String? = when (name) {
+    /** While the owner's GitHub sign-in screen is up, nothing is brought over it: the answer says where it stands. */
+    internal fun signInAnswer(name: String, inProgress: Boolean, phase: String): String? =
+        if (!inProgress || name !in DESTRUCTIVE) null else JSONObject().put("ok", false)
+            .put("error", "owner_github_sign_in_in_progress").put("phase", phase)
+            .put("message", "The owner is signing in to GitHub on the phone. Repeat this call after that screen is closed.")
+            .toString()
+
+    fun call(ctx: Context, name: String, a: JSONObject): String? =
+        signInAnswer(name, GitHubOwnerPrompt.inProgress(), GitHubOwnerPrompt.status()) ?: perform(ctx, name, a)
+
+    private fun perform(ctx: Context, name: String, a: JSONObject): String? = when (name) {
         "app_list" -> list(ctx)
         "app_launch" -> launch(ctx, a.optString("packageName"), a.optString("label"))
         "app_focus" -> focusSelf(ctx)

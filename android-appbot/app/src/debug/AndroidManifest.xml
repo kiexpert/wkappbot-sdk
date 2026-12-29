@@ -46,6 +46,8 @@
         <activity android:name=".DebugDictationProgressFixtureActivity" android:exported="false" />
         <!-- CI-only: screens for recorded flows; see DebugFlowFixtureActivity. -->
         <activity android:name=".DebugFlowFixtureActivity" android:exported="true" />
+        <!-- CI-only: the owner sign-in against a loopback GitHub stand-in; see DebugOwnerSignInFixtureActivity. -->
+        <activity android:name=".DebugOwnerSignInFixtureActivity" android:exported="true" />
         <!-- CI-only: hands the emulator scripts a client token; only adb shell holds DUMP. -->
         <receiver
             android:name=".DebugTokenReceiver"

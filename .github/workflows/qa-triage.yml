@@ -1,0 +1,171 @@
+# Advice on a red check: which step, the probable cause, the first file to open, written to the job summary by a
+# Qwen model. It never turns a check green or red, never merges, never comments. Switch: .github/qa-triage.json.
+# The triage job runs from main and never checks out or runs anything of the red run: only its log text, as a file.
+name: QA triage (Qwen)
+on:
+  workflow_run:
+    workflows:
+      - android-appbot-build
+      - AppBot gateway tests
+      - AppBot Cloudflare gateway
+      - Script Self-Test
+      - Script Self-Test (Artifact)
+      - Security Scan
+      - Lint Check
+      - Unit Tests
+      - wkhush builds
+    types: [completed]
+  push:
+    branches: [main]
+    paths: ['.github/qa-measure.json'] # change the list (or its round number) to measure road 1 again
+  pull_request:
+    paths: ['.github/workflows/qa-triage.yml', '.github/workflows/scripts/qa_triage.py', '.github/workflows/scripts/qa_road2.sh', '.github/qa-triage.json']
+permissions: {}
+jobs:
+  triage:
+    name: Three lines about the red job
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Read the switch
+        id: switch
+        run: |
+          jq -r '"enabled=\(.enabled == true)\nroad1=\(.road1 == true)"' .github/qa-triage.json >> "$GITHUB_OUTPUT"
+      - name: Fetch the failed jobs' logs
+        if: steps.switch.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/red"
+          # curl, not gh api: gh refuses to print a log that holds colour codes. -L drops the token on the redirect.
+          log() { curl -sfL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$1/logs"; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.conclusion == "failure")][:3][] | [.id, (([.steps[] | select(.conclusion == "failure")][0].name) // .name)] | @tsv' > "$RUNNER_TEMP/red/jobs.tsv"
+          while IFS=$'\t' read -r id step; do
+            log "$id" > "$RUNNER_TEMP/red/$id.log" || echo "log not available" > "$RUNNER_TEMP/red/$id.log"
+          done < "$RUNNER_TEMP/red/jobs.tsv"
+      - name: Road 1, Workers AI through the gateway
+        if: steps.switch.outputs.enabled == 'true' && steps.switch.outputs.road1 == 'true'
+        run: |
+          set -euo pipefail
+          while IFS=$'\t' read -r id step; do
+            QA_OIDC_TOKEN=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=wkappbot-qa" | jq -r .value) || QA_OIDC_TOKEN=
+            [ -z "$QA_OIDC_TOKEN" ] || echo "::add-mask::$QA_OIDC_TOKEN"
+            QA_OIDC_TOKEN="$QA_OIDC_TOKEN" python3 .github/workflows/scripts/qa_triage.py --log "$RUNNER_TEMP/red/$id.log" --step "$step" \
+              --road1 https://wkappbot-mcp.kiexpert.workers.dev/qa --out "$RUNNER_TEMP/red/$id.md" --report "$RUNNER_TEMP/red/$id.json"
+          done < "$RUNNER_TEMP/red/jobs.tsv"
+      - name: Which jobs still need road 2
+        id: left
+        if: steps.switch.outputs.enabled == 'true'
+        run: |
+          need=false
+          while IFS=$'\t' read -r id step; do
+            jq -e '.road != null' "$RUNNER_TEMP/red/$id.json" >/dev/null 2>&1 || need=true
+          done < "$RUNNER_TEMP/red/jobs.tsv"
+          echo "road2=$need" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        if: steps.left.outputs.road2 == 'true'
+        with:
+          path: |
+            ~/qa-road2/*.gguf
+            ~/qa-road2/*.zip
+          key: qa-road2-b6500-7485fe6f11af2943
+      - name: Road 2, a Qwen model on this runner
+        if: steps.left.outputs.road2 == 'true'
+        continue-on-error: true
+        run: .github/workflows/scripts/qa_road2.sh "$HOME/qa-road2"
+      - name: Write the summary
+        if: steps.switch.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          while IFS=$'\t' read -r id step; do
+            if jq -e '.road != null' "$RUNNER_TEMP/red/$id.json" >/dev/null 2>&1; then
+              cat "$RUNNER_TEMP/red/$id.md" >> "$GITHUB_STEP_SUMMARY"
+            else
+              python3 .github/workflows/scripts/qa_triage.py --log "$RUNNER_TEMP/red/$id.log" --step "$step" \
+                --road2 http://127.0.0.1:8871 --out "$GITHUB_STEP_SUMMARY"
+            fi
+          done < "$RUNNER_TEMP/red/jobs.tsv"
+  measure:
+    name: Road 2 on five old red logs (times only, not a gate)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Self-test
+        run: python3 .github/workflows/scripts/qa_triage.py
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/qa-road2/*.gguf
+            ~/qa-road2/*.zip
+          key: qa-road2-b6500-7485fe6f11af2943
+      - run: .github/workflows/scripts/qa_road2.sh "$HOME/qa-road2"
+      - name: Ask about jobs whose cause is already known
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          asked=0
+          for id in 162403471427 162391667070 162367283295 162270473569 162673448619; do
+            if ! curl -sfL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "$RUNNER_TEMP/$id.log"; then echo "job $id: log gone"; continue; fi
+            step=$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id" --jq '(([.steps[] | select(.conclusion == "failure")][0].name) // .name)')
+            echo "== job $id"
+            python3 .github/workflows/scripts/qa_triage.py --log "$RUNNER_TEMP/$id.log" --step "$step" --road2 http://127.0.0.1:8871 \
+              --out "$RUNNER_TEMP/$id.md"
+            cat "$RUNNER_TEMP/$id.md" | tee -a "$GITHUB_STEP_SUMMARY"
+            asked=$((asked + 1))
+          done
+          [ "$asked" -gt 0 ] || { echo "FAIL: no old log could be fetched, nothing was measured"; exit 1; }
+  measure_road1:
+    name: Road 1 on old red logs (times only, not a gate)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ask the gateway about each listed job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          answered=0
+          for id in $(jq -r '(.tuned + .untuned)[] | numbers' .github/qa-measure.json); do
+            if ! curl -sfL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "$RUNNER_TEMP/$id.log"; then echo "job $id: log gone"; continue; fi
+            step=$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id" --jq '(([.steps[] | select(.conclusion == "failure")][0].name) // .name)')
+            QA_OIDC_TOKEN=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=wkappbot-qa" | jq -r .value)
+            echo "::add-mask::$QA_OIDC_TOKEN"
+            echo "== job $id"
+            QA_OIDC_TOKEN="$QA_OIDC_TOKEN" python3 .github/workflows/scripts/qa_triage.py --log "$RUNNER_TEMP/$id.log" --step "$step" \
+              --road1 https://wkappbot-mcp.kiexpert.workers.dev/qa --out "$RUNNER_TEMP/$id.md" --report "$RUNNER_TEMP/$id.json"
+            cat "$RUNNER_TEMP/$id.md" | tee -a "$GITHUB_STEP_SUMMARY"
+            # Neurons by the price list: 40909 per million tokens in, 290909 per million out.
+            jq -r 'if .road then "neurons about \(((.usage.prompt_tokens // 0) * 40909 + (.usage.completion_tokens // 0) * 290909) / 1000000 | floor)" else empty end' "$RUNNER_TEMP/$id.json"
+            if jq -e '.road != null' "$RUNNER_TEMP/$id.json" >/dev/null; then answered=$((answered + 1)); fi
+          done
+          [ "$answered" -gt 0 ] || { echo "FAIL: road 1 answered nothing, nothing was measured"; exit 1; }
