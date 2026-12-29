@@ -30,7 +30,12 @@ internal object OwnerGitWorkspace {
             .putBoolean(EXACT_BRANCH, true).putString("token", token).putString("lease", UUID.randomUUID().toString()).commit()
     }
 
-    val githubSignIn: GitHubOwnerAuth.Config? get() = if (BuildConfig.OWNER_GIT_RELEASE) {
+    /** Set only by the debug build's CI fixture, together with its loopback GitHub stand-in; never in a release. */
+    @Volatile var debugSignIn: GitHubOwnerAuth.Config? = null
+    val signInBuild: Boolean get() = BuildConfig.OWNER_GIT_RELEASE || BuildConfig.DEBUG && debugSignIn != null
+
+    val githubSignIn: GitHubOwnerAuth.Config? get() = if (BuildConfig.DEBUG && debugSignIn != null) debugSignIn
+        else if (BuildConfig.OWNER_GIT_RELEASE) {
         GitHubOwnerAuth.Config.parse(BuildConfig.OWNER_GITHUB_CLIENT, BuildConfig.OWNER_GITHUB_APP,
             BuildConfig.OWNER_GITHUB_INSTALLATION, BuildConfig.OWNER_GITHUB_REPOSITORIES)
     } else null
