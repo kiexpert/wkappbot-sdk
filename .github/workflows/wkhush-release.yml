@@ -67,6 +67,14 @@ jobs:
           [ "$rc" = 0 ]
           # a skipped test must not pass for a tested build
           printf '%s\n' "$out" | grep -q 'failed=0 -> PASS'
+      - name: The release tag check, against the built program (makes no tag)
+        if: matrix.name == 'linux-x64'
+        run: |
+          set -eu
+          bash "$SRC/tag_check.sh"
+          v=$("$SRC/wkhush" --version | awk 'NR==1 {print $2}')
+          bash "$SRC/tag_check.sh" "wkhush-v$v" "$SRC/wkhush"
+          if bash "$SRC/tag_check.sh" wkhush-v0.0.0 "$SRC/wkhush"; then echo "FAIL: a wrong tag name passed"; exit 1; fi
       - name: Package with the licences of what is linked in
         run: |
           set -eu
@@ -80,7 +88,10 @@ jobs:
               cp "$z/lib/libcxxabi/LICENSE.TXT" "$d/licenses/LICENSE-libcxxabi.txt"
               if [ "$RUNNER_OS" = Windows ]; then cp "$z/lib/libc/mingw/COPYING" "$d/licenses/COPYING-mingw-w64.txt"
               else cp "$z/lib/libc/musl/COPYRIGHT" "$d/licenses/COPYRIGHT-musl.txt"; fi ;;
-            android-arm64) cp "$ANDROID_NDK_LATEST_HOME/NOTICE.toolchain" "$d/licenses/NOTICE-android-ndk.txt" ;;
+            android-arm64)
+              cp "$ANDROID_NDK_LATEST_HOME/NOTICE.toolchain" "$d/licenses/NOTICE-android-ndk.txt"
+              # linked static: the system library's notice too, where the NDK has it
+              [ ! -f "$ANDROID_NDK_LATEST_HOME/NOTICE" ] || cp "$ANDROID_NDK_LATEST_HOME/NOTICE" "$d/licenses/NOTICE-android-ndk-system.txt" ;;
           esac
           mkdir -p dist
           if [ "$RUNNER_OS" = Windows ]; then 7z a -tzip "dist/$d.zip" "$d" > /dev/null; else tar -czf "dist/$d.tar.gz" "$d"; fi
@@ -116,7 +127,11 @@ jobs:
           cp LICENSE "$d/licenses/LICENSE-wkhush.txt"
           cp "$z/lib/libcxx/LICENSE.TXT" "$d/licenses/LICENSE-libcxx.txt"
           cp "$z/lib/libcxxabi/LICENSE.TXT" "$d/licenses/LICENSE-libcxxabi.txt"
-          cp "$z/lib/libc/wasi/LICENSE" "$d/licenses/LICENSE-wasi-libc.txt" 2>/dev/null || cp "$z/lib/libc/musl/COPYRIGHT" "$d/licenses/COPYRIGHT-musl.txt"
+          # every licence file of the wasm libc: a missing one fails the build
+          cp "$z/lib/libc/wasi/LICENSE" "$d/licenses/LICENSE-wasi-libc.txt"
+          cp "$z/lib/libc/wasi/LICENSE-MIT" "$d/licenses/LICENSE-wasi-libc-MIT.txt"
+          cp "$z/lib/libc/wasi/libc-bottom-half/cloudlibc/LICENSE" "$d/licenses/LICENSE-cloudlibc.txt"
+          cp "$z/lib/libc/musl/COPYRIGHT" "$d/licenses/COPYRIGHT-musl.txt"
           tar -czf "dist/$d.tar.gz" "$d"
       - uses: actions/upload-artifact@v4
         with:
@@ -132,6 +147,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: experiments/wk-shorthand-cpp/tag_check.sh
+          sparse-checkout-cone-mode: false
+          path: src
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -142,6 +162,8 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -eu
+          mkdir -p "$RUNNER_TEMP/linux" && tar -xzf dist/wkhush-linux-x64.tar.gz -C "$RUNNER_TEMP/linux"
+          bash src/experiments/wk-shorthand-cpp/tag_check.sh "$TAG" "$RUNNER_TEMP/linux/wkhush-linux-x64/wkhush"
           cd dist
           sha256sum -- * > SHA256SUMS
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
