@@ -17,6 +17,7 @@
 // Exit codes: 0 stream end (EOF or Ctrl+C), 2 usage/input error (fail-closed,
 // nothing on stdout), 1 runtime failure.
 #include <chrono>
+#include <cerrno>
 #include <cmath>
 #include <csignal>
 #include <cstdint>
@@ -53,7 +54,7 @@ volatile std::sig_atomic_t g_stop = 0;
 
 void on_stop_signal(int) { g_stop = 1; }
 
-void install_signal_handlers() {
+void install_signal_handlers(bool jsonl) {
 #ifndef _WIN32
     struct sigaction sa;
     std::memset(&sa, 0, sizeof(sa));
@@ -62,6 +63,12 @@ void install_signal_handlers() {
     sa.sa_flags = 0;  // let a blocking read return EINTR so Ctrl+C ends a pipe stream
     sigaction(SIGINT, &sa, nullptr);
     sigaction(SIGTERM, &sa, nullptr);
+    if (jsonl) {
+        // Report a disconnected NDJSON consumer as an output error (EPIPE),
+        // instead of silently terminating before reporting delivered rows.
+        sa.sa_handler = SIG_IGN;
+        sigaction(SIGPIPE, &sa, nullptr);
+    }
 #else
     std::signal(SIGINT, on_stop_signal);
 #endif
@@ -192,7 +199,8 @@ void print_usage(FILE* f) {
         "  --config NAME   lattice5_echo_on (default) | lattice5_echo_off | lattice3_echo_off |\n"
         "                  lattice2_echo_off | baseline_echo_on | baseline_echo_off\n"
         "  --chunk N       samples per feed chunk (default 1600 = 100 ms)\n"
-        "  --fast          no real-time pacing for file/synth sources\n",
+        "  --fast          no real-time pacing for file/synth sources\n"
+        "  Ctrl+C with JSONL: keep draining stdout to receive pending rows and end.\n",
         kWkhushVersion);
 }
 
@@ -622,10 +630,36 @@ void self_raw_event(const WkCapiEvent* ev, void* user) {
     static_cast<SelfEchoCtx*>(user)->pending.push_back(*ev);
 }
 
+struct JsonlOutput {
+    uint64_t delivered_rows = 0;
+    bool failed = false;
+};
+
 void jsonl_sink(const char* line, size_t len, void* user) {
-    (void)user;
-    std::fwrite(line, 1, len, stdout);
-    std::fflush(stdout);
+    auto& out = *static_cast<JsonlOutput*>(user);
+    if (out.failed) return;
+    size_t offset = 0;
+    // Direct writes retain the exact unwritten suffix on EINTR. stdio fflush
+    // can discard buffered bytes when SIGINT interrupts a full stdout pipe.
+    // A graceful stop preserves pending rows, so the consumer must keep
+    // draining stdout until the ended row; closing the pipe is a failure.
+    while (offset < len) {
+#ifdef _WIN32
+        const int n = _write(_fileno(stdout), line + offset, (unsigned int)(len - offset));
+#else
+        const ssize_t n = ::write(STDOUT_FILENO, line + offset, len - offset);
+#endif
+        if (n > 0) {
+            offset += (size_t)n;
+        } else if (n < 0 && errno == EINTR) {
+            continue;
+        } else {
+            out.failed = true;
+            g_stop = 1;
+            return;
+        }
+    }
+    ++out.delivered_rows;
 }
 
 void quiet_sink(const char* line, size_t len, void* user) {
@@ -669,7 +703,7 @@ int main(int argc, char** argv) {
     const Config* cfg = find_config(opt.config_name.c_str());
     if (!cfg) return 2;  // already validated
 
-    install_signal_handlers();
+    install_signal_handlers(opt.jsonl);
 
     WkRunnerConfig rc;
     wk_config_default(&rc);
@@ -698,10 +732,11 @@ int main(int argc, char** argv) {
     sc.enabled = opt.self_echo;
     sc.cli = &ctx;
     WkPipe* manual_pipe = nullptr;
+    JsonlOutput jsonl_output;
     if (opt.self_echo) {
         // Self-echo mode: core events are buffered in the CLI so the suppressor
         // can classify them before a row is written; the pipe is driven by hand.
-        manual_pipe = wk_pipe_create(&pc, opt.jsonl ? &jsonl_sink : &quiet_sink, nullptr);
+        manual_pipe = wk_pipe_create(&pc, opt.jsonl ? &jsonl_sink : &quiet_sink, &jsonl_output);
         if (!manual_pipe) {
             std::fprintf(stderr, "wkhush: pipe create failed\n");
             wk_runner_destroy(h);
@@ -713,7 +748,7 @@ int main(int argc, char** argv) {
         sc.pipe = manual_pipe;
         wk_runner_set_callback(h, &self_raw_event, &sc);
     } else {
-        if (!wk_runner_enable_pipe(h, &pc, opt.jsonl ? &jsonl_sink : &quiet_sink, nullptr)) {
+        if (!wk_runner_enable_pipe(h, &pc, opt.jsonl ? &jsonl_sink : &quiet_sink, &jsonl_output)) {
             std::fprintf(stderr, "wkhush: enable pipe failed\n");
             wk_runner_destroy(h);
             return 1;
@@ -901,7 +936,7 @@ int main(int argc, char** argv) {
                  "audio=%.2fs stop=%s\n",
                  source_desc.c_str(), cfg->name, (unsigned long long)rows, (long long)st.accepted,
                  (long long)st.rejected_votes, (long long)st.echo_suppressed, (long long)st.n_tempo_hints,
-                 ended, (double)fed_samples / 16000.0, stopped_by_signal ? "signal" : "eof");
+                 ended, (double)fed_samples / 16000.0, jsonl_output.failed ? "output_error" : (stopped_by_signal ? "signal" : "eof"));
     if (opt.self_echo) {
         std::fprintf(stderr,
                      "wkhush-self: refs_added=%lld refs_in_ring=%d self_tags=%d self_drop=%d self_keep=%d "
@@ -918,10 +953,14 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "wkhush-phase0: onset_fft=%lld syllables=%lld ratio=%.3f\n", onset_fft, syl,
                      ratio);
     }
+    if (jsonl_output.failed) {
+        std::fprintf(stderr, "wkhush: stdout delivery failed: delivered=%llu produced=%llu\n",
+                     (unsigned long long)jsonl_output.delivered_rows, (unsigned long long)rows);
+    }
     std::fflush(stderr);
 
     if (in && in != stdin) std::fclose(in);
     if (manual_pipe) wk_pipe_destroy(manual_pipe);
     wk_runner_destroy(h);
-    return 0;
+    return jsonl_output.failed ? 1 : 0;
 }
