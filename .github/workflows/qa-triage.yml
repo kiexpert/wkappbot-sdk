@@ -15,6 +15,9 @@ on:
       - Unit Tests
       - wkhush builds
     types: [completed]
+  push:
+    branches: [main]
+    paths: ['.github/qa-measure.json'] # change the list (or its round number) to measure road 1 again
   pull_request:
     paths: ['.github/workflows/qa-triage.yml', '.github/workflows/scripts/qa_triage.py', '.github/workflows/scripts/qa_road2.sh', '.github/qa-triage.json']
 permissions: {}
@@ -133,3 +136,36 @@ jobs:
             asked=$((asked + 1))
           done
           [ "$asked" -gt 0 ] || { echo "FAIL: no old log could be fetched, nothing was measured"; exit 1; }
+  measure_road1:
+    name: Road 1 on old red logs (times only, not a gate)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ask the gateway about each listed job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          answered=0
+          for id in $(jq -r '(.tuned + .untuned)[] | numbers' .github/qa-measure.json); do
+            if ! curl -sfL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "$RUNNER_TEMP/$id.log"; then echo "job $id: log gone"; continue; fi
+            step=$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id" --jq '(([.steps[] | select(.conclusion == "failure")][0].name) // .name)')
+            QA_OIDC_TOKEN=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=wkappbot-qa" | jq -r .value)
+            echo "::add-mask::$QA_OIDC_TOKEN"
+            echo "== job $id"
+            QA_OIDC_TOKEN="$QA_OIDC_TOKEN" python3 .github/workflows/scripts/qa_triage.py --log "$RUNNER_TEMP/$id.log" --step "$step" \
+              --road1 https://wkappbot-mcp.kiexpert.workers.dev/qa --out "$RUNNER_TEMP/$id.md" --report "$RUNNER_TEMP/$id.json"
+            cat "$RUNNER_TEMP/$id.md" | tee -a "$GITHUB_STEP_SUMMARY"
+            # Neurons by the price list: 40909 per million tokens in, 290909 per million out.
+            jq -r 'if .road then "neurons about \(((.usage.prompt_tokens // 0) * 40909 + (.usage.completion_tokens // 0) * 290909) / 1000000 | floor)" else empty end' "$RUNNER_TEMP/$id.json"
+            if jq -e '.road != null' "$RUNNER_TEMP/$id.json" >/dev/null; then answered=$((answered + 1)); fi
+          done
+          [ "$answered" -gt 0 ] || { echo "FAIL: road 1 answered nothing, nothing was measured"; exit 1; }
