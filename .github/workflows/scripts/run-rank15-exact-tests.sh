@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ubuntu-only execution; generic Windows self-tests retain syntax checks.
+# Ubuntu-only execution (x86-64 and ARM64); generic Windows self-tests retain syntax checks.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 : "${BASE_SHA:?set comparison base SHA from the GitHub event}"
@@ -80,8 +80,11 @@ if [[ -d "$dedup" ]]; then
   "$py" "$dedup/test_vector_index.py" "$native" "$tmp/libdtw24.so" "$core"
 fi
 if [[ -d "$neon" ]]; then
-  echo "NEON portable host test only; ARM acceleration is not asserted"
   "$py" "$neon/make_synthetic_fixture.py" "$core" "$tmp/neon-fixture.bin"
   g++ -std=c++20 -O3 -Wall -Wextra -Werror "$native/dtw24_native.cpp" "$neon/dtw24_neon.cpp" "$neon/test_neon.cpp" -o "$tmp/test-neon"
-  "$tmp/test-neon" < "$tmp/neon-fixture.bin"
+  "$tmp/test-neon" < "$tmp/neon-fixture.bin" | tee "$tmp/neon.txt"
+  # On ARM64 the NEON path itself must run; elsewhere only its scalar fallback can.
+  if [[ "$(uname -m)" == aarch64 ]]; then
+    grep -q 'NEON=1' "$tmp/neon.txt" || { echo "NEON path did not run on ARM64" >&2; exit 1; }
+  fi
 fi
