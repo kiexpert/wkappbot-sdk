@@ -1,0 +1,15 @@
+*.ogg
+*.pcm
+*.wav
+*.mp3
+*.webm
+*.vtt
+*.zip
+*.so
+*.bin
+__pycache__/
+*-results.json
+bridge-spans.json
+tagged-candidates.json
+compare.log
+dev-lock.json
