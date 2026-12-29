@@ -450,4 +450,42 @@ class UiSlotHostTest {
             tmp.deleteRecursively()
         }
     }
+
+    // the four rules of ui_slot.mjs added after the first port
+
+    @Test fun unknownFieldsAreCappedAt32InADocumentAndInAPatch() {
+        fun extra(n: Int) = (0 until n).joinToString("") { ""","x$it":$it""" }
+        val plain = doc(hint())
+        fun with(n: Int) = plain.dropLast(1) + extra(n) + "}"
+        val ok = UiSlotHost.validateJson(with(32))
+        assertTrue(ok.errors.toString(), ok.ok)
+        assertEquals(32, ok.warnings.size)
+        val over = UiSlotHost.validateJson(with(4000))
+        assertFalse(over.ok)
+        assertEquals(listOf("too_many_unknown_fields"), codes(over))
+        assertEquals(32, over.warnings.size)
+        val patch = """{"schema":"ui.render/v1","screen":"wkhush_home","revision":2,"ops":[{"op":"remove","id":"s.hint"}]${extra(33)}}"""
+        val patched = UiSlotHost.applyPatch(UiSlotHost.validateJson(plain).doc!!, patch)
+        assertTrue(patched.errors.toString(), patched.errors.any { it.code == "too_many_unknown_fields" })
+    }
+
+    @Test fun moreInvisibleCharactersAreRefused() {
+        for (c in listOf('\u200b', '\u200c', '\u200d', '\u2060', '\u00ad', '\u061c'))
+            assertTrue("U+" + c.code.toString(16), "bidi_char" in codes(UiSlotHost.validateJson(doc(hint(text = "a${c}b")))))
+        assertTrue(UiSlotHost.validateJson(doc(hint(text = "속삭임 \ud83e\udd2b"))).ok)
+    }
+
+    @Test fun aDangerousWordSplitByInvisibleCharactersOrSpaceIsRefused() {
+        val cases = listOf(hint(text = "java\u200bscript:alert(1)"), hint(text = "onerror\u200b=alert(1)"),
+            """{"id":"s.card","type":"card","title":"t","body":"java\nscript:alert(1)","tone":"neutral"}""",
+            """{"id":"s.card","type":"card","title":"t","body":"data:text/\nhtml,body","tone":"neutral"}""")
+        for (slot in cases) assertTrue(slot, "dangerous_text" in codes(UiSlotHost.validateJson(doc(slot))))
+    }
+
+    @Test fun aLoneSurrogateIsRefused() {
+        for (text in listOf("a\ud800b", "tail\udc00")) {
+            val raw = """{"id":"s.hint","type":"hint","text":"${text.map { "\\u" + it.code.toString(16).padStart(4, '0') }.joinToString("")}","tone":"neutral"}"""
+            assertTrue("lone_surrogate" in codes(UiSlotHost.validateJson(doc(raw))))
+        }
+    }
 }
