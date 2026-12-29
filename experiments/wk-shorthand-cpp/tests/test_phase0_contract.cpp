@@ -663,7 +663,8 @@ int main(int argc, char** argv) {
     check(st.allocs_during_steps == 0, "stress: zero heap allocations during steps");
     check(st.onset_fft_count == st.accepted, "stress: onset_fft_count == accepted syllables");
     check(st.accepted > 0, "stress: syllables accepted");
-    check(st.us_per_onset >= 0.0 && st.us_per_onset < 5000.0, "stress: us/onset is a sane positive number");
+    // Judge the total cost per onset: on-minus-off is a difference of two timings, noise can make it negative (printed only).
+    check(st.us_per_onset_total > 0.0 && st.us_per_onset_total < 5000.0, "stress: total us/onset is a sane positive number");
     std::printf("  stress %.0fs: hops=%lld accepted=%lld onset_fft=%lld allocs=%llu overflow=%lld "
                 "elapsed_on=%.3fs (%.0fx realtime) elapsed_off=%.3fs us/onset=%.1f (total %.1f)\n",
                 st.seconds, (long long)st.hops_processed, (long long)st.accepted, (long long)st.onset_fft_count,
