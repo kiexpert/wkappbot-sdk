@@ -89,22 +89,24 @@ install_apk() {
   return 1
 }
 install_self_test() {
-  local seen="" want="" rc tries
+  local want="" rc tries seen
+  seen=$(mktemp) # the tries are counted in a file: install runs in a command substitution
   fake() {
     if [[ "$1" == shell ]]; then echo 'Service package: found'; return 0; fi
-    seen+=x
-    if [[ ${#seen} -le $broken ]]; then echo "$failure"; return 1; fi
+    printf x >>"$seen"
+    if [[ $(wc -c <"$seen") -le $broken ]]; then echo "$failure"; return 1; fi
     echo Success
   }
   local device=(fake) broken failure
   for want in '0 pipe 0 1' '2 pipe 0 3' '3 pipe 1 3' '1 refused 1 1'; do
     read -r broken failure rc tries <<<"$want"
     [[ $failure == pipe ]] && failure='cmd: Failure calling service package: Broken pipe (32)' || failure='Failure [INSTALL_FAILED_VERSION_DOWNGRADE]'
-    seen=""
+    : >"$seen"
     local got=0
     install_apk app.apk >/dev/null 2>&1 || got=1
-    [[ $got -eq $rc && ${#seen} -eq $tries ]] || { echo "FAIL: install case '$want' gave rc=$got after ${#seen} tries" >&2; return 1; }
+    [[ $got -eq $rc && $(wc -c <"$seen") -eq $tries ]] || { echo "FAIL: install case '$want' gave rc=$got after $(wc -c <"$seen") tries" >&2; rm -f "$seen"; return 1; }
   done
+  rm -f "$seen"
   echo 'PASS install repeats only while the package service is gone, at most 3 times'
 }
 if [[ $# -eq 0 ]]; then parse --self-test; install_self_test; exit 0; fi
