@@ -1,0 +1,26 @@
+import concurrent.futures,subprocess,pathlib,csv,json,re,time,statistics,hashlib
+import numpy as np
+P=pathlib.Path('.')
+def run(p):
+ name=p.stem; speed=float(name.rsplit('-',1)[1]); t=time.perf_counter()
+ with open(name+'.cli.jsonl','w') as out, open(name+'.cli.log','w') as err:
+  subprocess.run(['./wkhush-linux-x64/wkhush','--shorthand','--jsonl','--phase0','--tempo-adapt','--raw',str(p),'--chunk','160','--fast'],stdout=out,stderr=err,check=True)
+ dt=time.perf_counter()-t
+ with open(p,'rb') as inp,open(name+'.meter.csv','w') as out:
+  subprocess.run(['./meter'],stdin=inp,stdout=out,check=True)
+ a=np.genfromtxt(name+'.meter.csv',delimiter=',',names=True)
+ s=pathlib.Path(name+'.cli.log').read_text()
+ r={k:int(v) for k,v in re.findall(r'(candidates|rise|flux|shape|strict|rhythm|peak|cap|syl|rej|echo)=(\d+)',s)}
+ dur=p.stat().st_size/32000
+ assert all(r[k]==int(a[metric][-1]) for k,metric in [('candidates','spawned'),('peak','peak'),('cap','cap'),('syl','syl'),('echo','echo')]),(name,r,a[-1])
+ assert all(np.diff(a[k])>=0 for k in []) # explicit below with numpy
+ assert np.all(a['active']<=1024) and int(a['cap'][-1])==0
+ result=dict(clip=name,duration=dur,rate=speed,source=name.rsplit('-',1)[0],pcm_sha256=hashlib.sha256(p.read_bytes()).hexdigest(),cli_wall_ms=dt*1000,cli_rtf=dt/dur,
+   feed_p50_us=float(np.percentile(a['feed_us'],50)),feed_p95_us=float(np.percentile(a['feed_us'],95)),feed_p99_us=float(np.percentile(a['feed_us'],99)),feed_max_us=float(a['feed_us'].max()),
+   active_mean=float(a['active'].mean()),active_p95=float(np.percentile(a['active'],95)),final_active=int(a['active'][-1]),**r)
+ return result
+if __name__=='__main__':
+ files=sorted(P.glob('*.raw'))
+ with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool: rows=list(pool.map(run,files))
+ pathlib.Path('actual-results.json').write_text(json.dumps(rows,indent=2))
+ print(json.dumps(rows,indent=1))

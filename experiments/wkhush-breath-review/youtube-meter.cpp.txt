@@ -1,0 +1,20 @@
+#include "wk_shorthand_capi.h"
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+struct Counts {uint64_t syl=0,echo=0,all=0;};
+static void event(const WkCapiEvent* e,void* p){auto& c=*static_cast<Counts*>(p);++c.all;if(e->kind==WK_CAPI_EV_SYLLABLE)++c.syl;else if(e->kind==WK_CAPI_EV_ECHO_SUPPRESSED)++c.echo;}
+int main(){
+ WkRunnerConfig c;wk_config_default(&c);c.phase0=1;c.tempo_adapt=1;c.echo_shadow=1;c.n_words=5;c.collect_events=1;
+ auto* h=wk_runner_create(&c);if(!h)return 2;Counts co;wk_runner_set_callback(h,event,&co);
+ std::array<int16_t,160> pcm{};size_t n=0,i=0;std::puts("hop,active,peak,spawned,expired,cap,syl,echo,all,feed_us,rms_dbfs,rise,flux,shape,strict,rhythm");
+ while((n=fread(pcm.data(),2,pcm.size(),stdin))>0){
+  std::fill(pcm.begin()+n,pcm.end(),0);double p=0;for(auto x:pcm)p+=(double)x*x/(32768.*32768.);
+  auto t=std::chrono::steady_clock::now();wk_runner_feed(h,pcm.data(),160);auto u=std::chrono::steady_clock::now();
+  WkResonanceStats s{};wk_runner_get_resonance_stats(h,&s);
+  std::printf("%zu,%u,%u,%llu,%llu,%llu,%llu,%llu,%llu,%.3f,%.3f,%llu,%llu,%llu,%llu,%llu\n",++i,s.active,s.peak,(unsigned long long)s.spawned,(unsigned long long)s.expired,(unsigned long long)s.cap_evictions,(unsigned long long)co.syl,(unsigned long long)co.echo,(unsigned long long)co.all,std::chrono::duration<double,std::micro>(u-t).count(),10*log10(p/160+1e-14),(unsigned long long)s.rise,(unsigned long long)s.flux,(unsigned long long)s.shape,(unsigned long long)s.strict_shape,(unsigned long long)s.rhythm);
+ }wk_runner_destroy(h);
+}

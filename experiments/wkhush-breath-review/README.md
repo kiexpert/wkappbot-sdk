@@ -78,3 +78,6 @@ Responsible track skill: `wkhush-syllable-tzero-3stage-signature-20261229`; rela
 
 
 [Weak whisper and environmental floor](WEAK-FLOOR-ADAPTIVE-STRESS.md): actual independent human 25-clip comparison, 346-clip training-shard diagnostics, two-second block minima experiment, and confusable-pronunciation synthesis. Research only.
+
+
+[Official release speech retest and metric analyzer](YOUTUBE-RELEASE-METRIC-RETEST.md): actual release binary and C ABI numeric telemetry, 16 conditions, 600s; separate from Android live caller and lexical accuracy.
