@@ -109,6 +109,8 @@ def triage(step, log_text, roads):
             continue
         report = {"road": name, "seconds": round(time.time() - started, 1), "usage": usage, "answer": lines, "tried": tried}
         note = "".join("\n_%s failed: %s_" % (t["road"], t["failed"]) for t in tried)
+        if name.startswith("road 2"):
+            note = "\n_smaller model, right about half the time_" + note
         return ("### Qwen triage (advice only, may be wrong)\n\n```text\n%s\n```\n_%s, %.1f s_%s\n"
                 % (lines, name, report["seconds"], note)), report
     tail = "\n".join(clean(log_text)[-30:]).replace("```", "'''")
@@ -144,7 +146,9 @@ def self_test():
 
     summary, report = triage("s", log, roads(lambda s, t: road2("u", s, t, send=local)))
     assert report["road"] == "road 2" and report["tried"][0]["failed"].startswith("RuntimeError quota"), report
-    assert "CAUSE: c" in summary
+    assert "CAUSE: c" in summary and "right about half the time" in summary
+    first = triage("s", log, [("road 1", lambda s, t: ("STEP: s\nCAUSE: c\nFILE: f", {}))])[0]
+    assert "half the time" not in first
     summary, report = triage("s", log, roads(lambda s, t: road2("u", s, t, send=down)))
     assert report["road"] is None and len(report["tried"]) == 2 and "Log tail" in summary and "boom" in summary
     assert triage("s", log, [])[1]["road"] is None

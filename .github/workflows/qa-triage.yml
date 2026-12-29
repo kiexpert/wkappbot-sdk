@@ -40,7 +40,7 @@ jobs:
       - name: Read the switch
         id: switch
         run: |
-          jq -r '"enabled=\(.enabled == true)\nroad1=\(.road1 == true)"' .github/qa-triage.json >> "$GITHUB_OUTPUT"
+          jq -r '"enabled=\(.enabled == true)\nroad1=\(.road1 == true)\nroad2=\(.road2 == true)"' .github/qa-triage.json >> "$GITHUB_OUTPUT"
       - name: Fetch the failed jobs' logs
         if: steps.switch.outputs.enabled == 'true'
         env:
@@ -69,7 +69,7 @@ jobs:
           done < "$RUNNER_TEMP/red/jobs.tsv"
       - name: Which jobs still need road 2
         id: left
-        if: steps.switch.outputs.enabled == 'true'
+        if: steps.switch.outputs.enabled == 'true' && steps.switch.outputs.road2 == 'true'
         run: |
           need=false
           while IFS=$'\t' read -r id step; do
@@ -89,14 +89,17 @@ jobs:
         run: .github/workflows/scripts/qa_road2.sh "$HOME/qa-road2"
       - name: Write the summary
         if: steps.switch.outputs.enabled == 'true'
+        env:
+          ROAD2: ${{ steps.switch.outputs.road2 == 'true' && 'http://127.0.0.1:8871' || '' }}
         run: |
           set -euo pipefail
           while IFS=$'\t' read -r id step; do
-            if jq -e '.road != null' "$RUNNER_TEMP/red/$id.json" >/dev/null 2>&1; then
+            # With road 2 off, what road 1 wrote (its failure reason over the log tail) is the summary.
+            if jq -e '.road != null' "$RUNNER_TEMP/red/$id.json" >/dev/null 2>&1 || { [ -z "$ROAD2" ] && [ -s "$RUNNER_TEMP/red/$id.md" ]; }; then
               cat "$RUNNER_TEMP/red/$id.md" >> "$GITHUB_STEP_SUMMARY"
             else
               python3 .github/workflows/scripts/qa_triage.py --log "$RUNNER_TEMP/red/$id.log" --step "$step" \
-                --road2 http://127.0.0.1:8871 --out "$GITHUB_STEP_SUMMARY"
+                ${ROAD2:+--road2 "$ROAD2"} --out "$GITHUB_STEP_SUMMARY"
             fi
           done < "$RUNNER_TEMP/red/jobs.tsv"
   measure:
