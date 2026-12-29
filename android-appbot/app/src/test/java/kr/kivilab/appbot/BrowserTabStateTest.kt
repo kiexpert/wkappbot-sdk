@@ -26,8 +26,8 @@ class BrowserTabStateTest {
 
     private val old = TabAging.MAX_IDLE_MS + 1
     private fun tab(id: Int = 2, status: TabStatus = TabStatus.DONE, idle: Long = old, held: Boolean = false,
-                    visible: Boolean = false, busy: Boolean = false, url: String = "https://example.com/") =
-        TabAging.Tab(id, status, idle, held, visible, busy, url)
+                    visible: Boolean = false, busy: Boolean = false, url: String = "https://example.com/", seen: Boolean = false) =
+        TabAging.Tab(id, status, idle, held, visible, busy, url, seen)
 
     @Test fun onlyOldFinishedUnownedHiddenTabsExpire() {
         assertTrue(TabAging.expired(tab()))
@@ -44,6 +44,21 @@ class BrowserTabStateTest {
         assertFalse(TabAging.expired(tab(status = TabStatus.LOGIN, idle = Long.MAX_VALUE)))
         // A page that moved to a sign-in address without a new load is still waiting for the owner.
         assertFalse(TabAging.expired(tab(url = "https://example.com/login")))
+    }
+
+    @Test fun aTabTheOwnerHasLookedAtNeverExpires() =
+        assertFalse(TabAging.expired(tab(seen = true, idle = Long.MAX_VALUE)))
+
+    @Test fun onlyAClearNothingHereLetsThePageBeClosed() {
+        assertEquals(TabProbe.Verdict.CLOSE, TabProbe.verdict("\"none\""))
+        assertEquals(TabProbe.Verdict.LOGIN, TabProbe.verdict("\"login\""))
+        for (answer in listOf("\"keep\"", "null", "", "true", "false", null))
+            assertEquals("$answer", TabProbe.Verdict.KEEP, TabProbe.verdict(answer))
+    }
+
+    @Test fun thePageIsAskedAboutTypedFieldsEditedTextAndPlayingMedia() {
+        for (part in listOf("password", "defaultValue", "defaultChecked", "defaultSelected", "contenteditable", "audio,video", "paused", "iframe", "shadowRoot"))
+            assertTrue(part, part in TabProbe.SCRIPT)
     }
 
     @Test fun anOwnerHeldTabReadsAsTheOwnersWhateverThePageDid() {

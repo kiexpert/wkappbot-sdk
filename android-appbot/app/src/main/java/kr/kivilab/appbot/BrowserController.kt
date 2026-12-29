@@ -53,7 +53,8 @@ object BrowserController {
     private val ownership = BrowserOwnership()
     private data class Opened(val id: Int, val created: Boolean, val view: WebView, val load: PageLoad)
     private data class ExtraPage(var tab: ExtraTab, val view: WebView, val owner: BrowserOwnership, var lastUsed: Long,
-        var usedAt: Long = SystemClock.elapsedRealtime()) { // lastUsed orders recycling; usedAt gives the age
+        var usedAt: Long = SystemClock.elapsedRealtime(),
+        var seen: Boolean = false) { // the owner has looked at it or held it: age never closes it // lastUsed orders recycling; usedAt gives the age
         fun touch() { usedAt = SystemClock.elapsedRealtime() }
     }
     private val extra = linkedMapOf<Int, ExtraPage>()
@@ -210,12 +211,15 @@ object BrowserController {
     internal fun closeAgedTabs(keep: Int? = null) = onMain {
         fun expired(p: ExtraPage) = p.tab.id != keep && TabAging.expired(TabAging.Tab(p.tab.id, p.tab.status,
             SystemClock.elapsedRealtime() - p.usedAt, p.owner.ownerReason != null, visibleExtra == p.tab.id,
-            nav(p.view).active || nav(p.view).pending() || pending.waiting(p.view), p.view.url.orEmpty()))
+            nav(p.view).active || nav(p.view).pending() || pending.waiting(p.view), p.view.url.orEmpty(), p.seen))
         extra.values.filter(::expired).forEach { page ->
-            page.view.evaluateJavascript(PASSWORD_PROBE) {
+            page.view.evaluateJavascript(TabProbe.SCRIPT) {
                 if (extra[page.tab.id] !== page) return@evaluateJavascript
-                if (it == "true") publish(page, page.tab.copy(status = TabStatus.LOGIN))
-                else if (it == "false" && expired(page)) closeExtraTab(page.tab.id)
+                when (TabProbe.verdict(it)) {
+                    TabProbe.Verdict.LOGIN -> publish(page, page.tab.copy(status = TabStatus.LOGIN))
+                    TabProbe.Verdict.CLOSE -> if (expired(page)) closeExtraTab(page.tab.id)
+                    TabProbe.Verdict.KEEP -> {}
+                }
             }
         }
     }
@@ -268,6 +272,7 @@ object BrowserController {
         sdkHeld.value = humanReason != null
         extra.values.forEach {
             val held = it.owner.ownerReason != null
+            if (held) it.seen = true
             if (held != it.tab.held) { it.touch(); publish(it, it.tab.copy(held = held)) }
         }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG && humanReason == null && extra.values.none { it.owner.ownerReason != null })
@@ -370,6 +375,7 @@ object BrowserController {
                 current.owner.bindControlReturn(controlReturn?.let { callback -> { callback(id) } })
                 current.lastUsed = ++tabClock
                 current.touch()
+                current.seen = visibleExtra == id // a new address from the agent: unseen again, unless it is on screen
                 publish(current, tab.copy(held = current.tab.held))
                 return@onMain Opened(id, false, current.view, load)
             }
@@ -415,6 +421,7 @@ object BrowserController {
         extra[id]?.let {
             if (visibleExtra != id) it.lastUsed = ++tabClock
             it.touch()
+            it.seen = true
             visibleExtra = id
         }
     }
@@ -422,6 +429,7 @@ object BrowserController {
         extra[id]?.let {
             if (visibleExtra != id) it.lastUsed = ++tabClock
             it.touch()
+            it.seen = true
             visibleExtra = id
             it.view
         }
