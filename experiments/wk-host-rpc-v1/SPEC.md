@@ -252,6 +252,7 @@ const host = new RpcHost({
   auditFile: '/path/audit.jsonl',   // 선택: append-only, 재오픈 시 seq 이어짐
   session: 's1',
   now: Date.now,
+  trace: null,                      // 선택: ../wk-host-trace/trace_ring.mjs TraceRing (미전달 = 동작 100% 동일)
 });
 
 const helloRes = await host.negotiate({ supported_versions: [1], declared_caps: ['http.fetch', 'vault.inject'] });
@@ -264,6 +265,7 @@ host.auditEntries; host.auditJsonl; host.negotiated; host.meta;
 - 모듈 함수 `negotiate(host, hello)`, `dispatch(host, frame)` — 같은 동작의 함수형 별칭.
 - `normalizeFrame(input)` — 프레임 정규화(테스트·디버그용), `toJsonl(value)` — 한 줄 직렬화.
 - `RpcError(code, message)` — 호스트 핸들러가 던지는 구조적 오류.
+- 선택 옵션 `trace`(=`beginSpan`을 가진 객체, `../wk-host-trace/trace_ring.mjs`의 `TraceRing`)를 넘기면 `gate.check`·`vault.inject`·`http.fetch`가 자동 `mandatory_span`으로 기록된다(`status`: `ok`/`denied`/`error`). 감사 JSONL·응답·에러 코드는 바뀌지 않는다. 자세히는 [`../wk-host-trace/TRACE_SPEC.md`](../wk-host-trace/TRACE_SPEC.md).
 
 ---
 
