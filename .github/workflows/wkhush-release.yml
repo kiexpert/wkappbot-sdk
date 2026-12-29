@@ -45,7 +45,9 @@ jobs:
               echo "CXX=python -m ziglang c++ -target $t" >> "$GITHUB_ENV" ;;
             macos-arm64) echo "CXX=clang++" >> "$GITHUB_ENV" ;;
             android-arm64)
-              sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static binfmt-support
+              sudo apt-get update -qq
+              # newer Ubuntu images name the emulator qemu-user-binfmt, older ones qemu-user-static
+              sudo apt-get install -y -qq qemu-user-binfmt || sudo apt-get install -y -qq qemu-user-static binfmt-support
               ndk="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
               echo "CXX=$ndk/aarch64-linux-android24-clang++ -static -Wl,-z,max-page-size=16384" >> "$GITHUB_ENV" ;;
           esac
