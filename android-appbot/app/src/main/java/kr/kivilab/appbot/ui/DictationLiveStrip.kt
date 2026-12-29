@@ -21,13 +21,21 @@ internal fun DictationLiveStrip(
     modifier: Modifier = Modifier,
     render: @Composable (DictationLiveRows.Row) -> Unit,
     badge: String? = null,
+    slotDoc: UiSlotHost.Doc? = null,
 ) {
-    if (rows.isEmpty() && badge == null) return
+    // Default-OFF opt-in (appbot_ui_slot/enabled): null -> the existing live strip below, unchanged.
+    val optInDoc = rememberUiSlotHomeDoc()
+    val activeSlotDoc = slotDoc ?: optInDoc
+    if (rows.isEmpty() && badge == null && activeSlotDoc == null) return
     // The row being spoken is the last one: follow it unless the reader scrolled away.
     Column(modifier.fillMaxWidth().testTag("dictation_live_source_strip")
         .verticalScroll(rememberDictationTailScroll())) {
-        LiveSectionLabel()
-        badge?.let { DictationStatusBadgeLine(it) }
+        if (activeSlotDoc != null) {
+            UiSlotSurface(activeSlotDoc, Modifier.fillMaxWidth())
+        } else {
+            LiveSectionLabel()
+            badge?.let { DictationStatusBadgeLine(it) }
+        }
         for (row in rows) key(row.key) { render(row) }
     }
 }
