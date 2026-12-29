@@ -36,7 +36,7 @@ object A11yInspect {
         val rel = Rect(r.left - origin.left, r.top - origin.top, r.right - origin.left, r.bottom - origin.top)
         val cls = n.className?.toString().orEmpty()
         val simple = cls.substringAfterLast('.')
-        val text = n.text?.toString().orEmpty().trim()
+        val text = ScreenSecret.nodeText(n.viewIdResourceName, n.text?.toString().orEmpty().trim())
         val desc = n.contentDescription?.toString().orEmpty().trim()
         val viewId = n.viewIdResourceName.orEmpty()
         var name = text.ifEmpty { desc }

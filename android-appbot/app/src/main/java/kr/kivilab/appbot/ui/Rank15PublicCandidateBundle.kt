@@ -47,6 +47,19 @@ internal class Rank15PublicCandidateBundle private constructor(
                 PolicyCandidate(labels[it.canonicalSyllableId - 1], it.distance)
             }, result.topTied)
         }
+    /** Explicit local review only; no new labels, no accepted answers or live renderer. */
+    internal fun policyReviewWithLocal(rank15: IntArray, policy: Rank15EnginePolicy,
+        mode: Int, observations: Rank15LocalJoin.Observations): PolicyReview? {
+        val engine = policySearch(policy) ?: return null
+        val original = engine.query(rank15, mode)
+        val result = Rank15LocalJoin.review(original, policy, mode, observations,
+            { id -> labels[id - 1].spelling.code },
+            { ref -> engine.localFineDistance(rank15, ref) }) ?: return null
+        return PolicyReview(result.status, result.candidates.map {
+            PolicyCandidate(labels[it.canonicalSyllableId - 1], it.distance)
+        }, result.topTied)
+    }
+
     companion object {
         const val ASSET_PATH = "dictation-candidates/rank15-public-syllables-v2.bin"
         private const val SIZE = 299504

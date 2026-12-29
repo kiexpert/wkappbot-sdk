@@ -192,6 +192,7 @@ jobs:
             experiments/wk-shorthand-cpp/tag_check.sh
             experiments/wk-shorthand-cpp/publish.sh
             experiments/wk-shorthand-cpp/RELEASE_VERSION
+            experiments/wk-shorthand-cpp/RELEASE_NOTES
           sparse-checkout-cone-mode: false
           path: src
       - uses: actions/download-artifact@v4

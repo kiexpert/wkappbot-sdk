@@ -18,6 +18,8 @@ internal interface McpBackend {
     fun toolList(): JSONArray
     /** Runs one tool body (the Android verbs). */
     fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject
+    /** A secret shown on the phone's screen that no answer may carry, while it is live. */
+    fun liveSecret(): String? = null
     /** [callTool] with the connection a refused owner write may ask the owner about; only the phone has a card to raise. */
     fun callToolAsking(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?, ownerAsk: OwnerAsk?): JSONObject =
         callTool(name, args, ownerGitOAuth, callerKey, controlReturn)

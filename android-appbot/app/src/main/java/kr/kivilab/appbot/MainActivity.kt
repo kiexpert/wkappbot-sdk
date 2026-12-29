@@ -23,6 +23,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -57,6 +58,7 @@ class MainActivity : ComponentActivity() {
         @Volatile var topResumed = false
         private const val KEY_DISCLOSURE_SHOWN = "disclosure_shown"
         private const val KEY_PLAY_DISCLOSURE_ACCEPTED = "play_disclosure_accepted"
+        private const val KEY_CODE_ASKED = "code_asked"
         private const val KEY_NOTIF_REQUESTED = "notif_permission_requested"
         private const val KEY_FIRST_SETUP_OPENED = "first_setup_screen_opened"
         private const val REQ_NOTIFICATIONS = 1001
@@ -116,6 +118,7 @@ class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        codeGate = PairingCodeGate(LockPrompt(savedInstanceState?.getString(KEY_CODE_ASKED))) { ChatGptOAuth.generatePairingCode() }
         ClientSessions.ensureAtLeastOne(this)
         screen = if (playDisclosurePending()) {
             Screen.PLAY_DISCLOSURE // Google Play build: the prominent accessibility disclosure comes first, before anything else
@@ -155,6 +158,10 @@ class MainActivity : ComponentActivity() {
             val shownScreen = screen.name
             androidx.compose.runtime.SideEffect { OwnPage.current.report(OwnPage.SCREEN, shownScreen) }
             AppBotTheme {
+                androidx.compose.runtime.SideEffect {
+                    val secure = android.view.WindowManager.LayoutParams.FLAG_SECURE
+                    if (chatGptPairingCode != null) window.addFlags(secure) else window.clearFlags(secure)
+                }
                 Surface(modifier = Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
                     when (screen) {
                         Screen.PLAY_DISCLOSURE -> PlayDisclosureScreen(
@@ -211,7 +218,8 @@ class MainActivity : ComponentActivity() {
                                     onOpenAiNotifications = { cancelFirstSetup(); screen = Screen.AI_NOTIFICATIONS },
                                     chatGptPairingCode = chatGptPairingCode,
                                     chatGptPairingSeconds = chatGptPairingSeconds,
-                                    onGenerateChatGptCode = ::generateChatGptCode,
+                                    onGenerateChatGptCode = ::askForChatGptCode,
+                                    onCopyChatGptCode = ::copyChatGptCode,
                                     onRevokeChatGpt = ::revokeChatGpt,
                                     deviceBridgeEnabled = deviceBridgeEnabled,
                                     deviceBridgeState = deviceBridgeState,
@@ -244,6 +252,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_CODE_ASKED, codeGate.prompt.askedFor)
     }
 
     override fun onResume() {
@@ -502,21 +515,37 @@ class MainActivity : ComponentActivity() {
         refreshAll()
     }
 
-    private fun generateChatGptCode() {
-        val code = ChatGptOAuth.generatePairingCode()
-        chatGptPairingCode = code
-        chatGptPairingSeconds = ChatGptOAuth.pairingSecondsLeft()
-        val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = ClipData.newPlainText("appbot-pairing-code", code)
-        clip.description.extras = android.os.PersistableBundle().apply {
-            putBoolean("android.content.extra.IS_SENSITIVE", true)
+    private var codeGate = PairingCodeGate(LockPrompt()) { ChatGptOAuth.generatePairingCode() }
+
+    private val codeLock = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { answer ->
+        codeGate.closed(answer.resultCode == RESULT_OK)?.let {
+            chatGptPairingCode = it
+            chatGptPairingSeconds = ChatGptOAuth.pairingSecondsLeft()
         }
-        cm.setPrimaryClip(clip)
+    }
+
+    @Suppress("DEPRECATION") // the platform prompt for PIN, pattern, password or fingerprint on every API level we support
+    private fun askForChatGptCode() {
+        val keyguard = getSystemService(android.app.KeyguardManager::class.java)
+        val prompt = if (keyguard.isDeviceSecure) keyguard.createConfirmDeviceCredentialIntent("페어링 코드 만들기", null) else null
+        if (prompt == null) Toast.makeText(this, "화면 잠금이 없는 폰에서는 코드를 만들지 않아요. 설정에서 화면 잠금을 켠 뒤 다시 눌러 주세요", Toast.LENGTH_LONG).show()
+        else if (codeGate.tap()) codeLock.launch(prompt)
+    }
+
+    private fun copyChatGptCode() {
+        val code = chatGptPairingCode ?: return
+        // a tap made by a tool is not the owner's
+        if (!WindowCapture.activity.ownerMayEnable()) {
+            Toast.makeText(this, "AI가 조작 중이라 복사하지 않았어요. 10초 뒤에 다시 눌러 주세요", Toast.LENGTH_SHORT).show()
+            return
+        }
+        PairingClip.copy(this, code, chatGptPairingSeconds)
         Toast.makeText(this, "페어링 코드가 복사되었습니다", Toast.LENGTH_SHORT).show()
     }
 
     private fun revokeChatGpt() {
         ChatGptOAuth.revokeAll(this)
+        PairingClip.clear(this)
         chatGptPairingCode = null
         chatGptPairingSeconds = 0
         Toast.makeText(this, "ChatGPT OAuth 연결이 폐기되었습니다", Toast.LENGTH_SHORT).show()

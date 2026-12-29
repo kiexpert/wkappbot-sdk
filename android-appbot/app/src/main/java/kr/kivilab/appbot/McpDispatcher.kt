@@ -64,8 +64,10 @@ internal class McpDispatcher(
                 result(parsed!!.opt("id") ?: JSONObject.NULL, refused)
             } else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession, isolation == McpIsolatedDiagnostic.Isolation.DIAGNOSTIC, ownerAsk)
         } finally { if (playAction) backend.playEnd() }
-        rec?.reply(logged?.reply(reply) ?: reply)
-        return reply
+        // before the recorder, so the session log never holds it either
+        val safe = reply?.let { ScreenSecret.scrub(it, backend.liveSecret()) }
+        rec?.reply(logged?.reply(safe) ?: safe)
+        return safe
     }
 
     private fun dispatchCore(raw: String, token: String, ownerGitOAuth: Boolean, publicBase: String?, localHeader: String?, verifiedSession: String?, isolatedDiagnostic: Boolean, ownerAsk: OwnerAsk?): JSONObject? {

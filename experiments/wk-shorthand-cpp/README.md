@@ -457,7 +457,8 @@ stderr 둘째 줄: `wkhush-phase0: onset_fft=24 syllables=24 ratio=1.000`. C ABI
 
 `RELEASE_VERSION` is the release marker. When a push to `main` changes it, the `wkhush builds` workflow builds all legs,
 checks that the built program reports that version, and publishes the prerelease `wkhush-v<version>` (never "latest") with
-`SHA256SUMS`. To release, set `kWkhushVersion` and `RELEASE_VERSION` to the same value. An existing tag or release is
+`SHA256SUMS`. To release, set `kWkhushVersion` and `RELEASE_VERSION` to the same value and write that version's lines in
+`RELEASE_NOTES`. An existing tag or release is
 never changed.
 
 If the publish step fails:
