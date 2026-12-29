@@ -82,7 +82,7 @@ internal class GitHubOwnerAuth internal constructor(
         SELECTION("repository_selection_unknown", "GitHub App의 저장소 선택 방식을 알 수 없어요."),
         CONTENTS("contents_not_write", "GitHub App에 Contents 쓰기 권한이 필요해요."),
         METADATA("metadata_not_read", "GitHub App에 Metadata 읽기 권한이 필요해요."),
-        NO_REPOSITORY("no_allowed_repository", "이 앱에 허용된 저장소 중 쓸 수 있는 것이 없어요.")
+        NO_REPOSITORY("no_allowed_repository", "설치된 저장소 중 쓸 수 있는 것이 없어요.")
     }
 
     /** [permissions] is what the installation was granted, kept to name a missing one; [refusal] is null when a repository is usable. */
@@ -95,8 +95,9 @@ internal class GitHubOwnerAuth internal constructor(
     fun repositoriesFor(token: String): List<Repo> = access(token).repositories
 
     /**
-     * Further permissions the owner granted, and an installation on all repositories, are accepted: what the app can
-     * reach stays cut to the pinned repository ids, and what it can do stays its own fixed verbs.
+     * Further permissions the owner granted, and an installation on all repositories, are accepted. The boundary is the
+     * pinned app and installation here, then the repositories the owner leaves ticked; what the app can do stays its
+     * own fixed verbs.
      */
     fun access(token: String): Access {
         check(isUserToken(token))
@@ -112,7 +113,7 @@ internal class GitHubOwnerAuth internal constructor(
         val repos = installationRepositories(token).mapNotNull { row ->
             val id = row.optLong("id")
             val name = row.optString("full_name")
-            if (id in config.repositories && isRepoName(name) && row.optString("default_branch") == "main" &&
+            if (id > 0 && isRepoName(name) && row.optString("default_branch") == "main" &&
                 row.opt("archived") == false && row.opt("disabled") == false &&
                 row.optJSONObject("permissions")?.opt("push") == true) Repo(id, name) else null
         }.also { valid -> check(valid.map { it.id }.toSet().size == valid.size) }.sortedBy { it.fullName }
@@ -120,7 +121,7 @@ internal class GitHubOwnerAuth internal constructor(
             if (repos.isEmpty()) Refusal.NO_REPOSITORY else null)
     }
 
-    /** Pages until every pinned id was seen or the list ends; a short or overlong list is an error, not an empty one. */
+    /** Pages to the end of the list; a short or overlong list is an error, not an empty one. */
     private fun installationRepositories(token: String): List<JSONObject> {
         val seen = mutableListOf<JSONObject>()
         for (page in 1..MAX_PAGES) {
@@ -130,7 +131,7 @@ internal class GitHubOwnerAuth internal constructor(
             val total = reply.optInt("total_count", -1)
             check(result.length() <= 100 && total >= 0) { INCOMPLETE }
             for (i in 0 until result.length()) seen += result.getJSONObject(i)
-            if (seen.size >= total || seen.map { it.optLong("id") }.containsAll(config.repositories)) return seen
+            if (seen.size >= total) return seen
             check(result.length() == 100) { INCOMPLETE }
         }
         error(INCOMPLETE)

@@ -49,7 +49,7 @@ internal object OwnerGitWorkspace {
     fun enrollGitHub(ctx: Context, repos: List<GitHubOwnerAuth.Repo>, session: GitHubOwnerAuth.Session): List<String>? =
         synchronized(lock) {
             val config = githubSignIn ?: return@synchronized null
-            if (repos.isEmpty() || repos.any { it.id !in config.repositories || !repositoryPattern.matches(it.fullName) } ||
+            if (repos.isEmpty() || repos.any { it.id <= 0 || !repositoryPattern.matches(it.fullName) } ||
                 !GitHubOwnerAuth.isUserToken(session.token) ||
                 !GitHubOwnerAuth.isCurrent(session.issued, session.expires, System.currentTimeMillis())) return@synchronized null
             // Recheck every owner-ticked immutable ID and canonical name before saving.
@@ -86,6 +86,10 @@ internal object OwnerGitWorkspace {
     fun signInProblem(ctx: Context, target: String?, nativeGit: Boolean = false): SignInCause? = synchronized(lock) {
         val config = githubSignIn ?: return@synchronized null
         runCatching { cause(prefs(ctx), config, target, nativeGit) }.getOrNull()
+    }
+
+    private fun enrolledIds(ctx: Context): Set<Long> = synchronized(lock) {
+        runCatching { bindings(prefs(ctx)).entries.map { it.id }.toSet() }.getOrDefault(emptySet())
     }
 
     fun enrolledRepository(ctx: Context): String? = synchronized(lock) {
@@ -125,8 +129,8 @@ internal object OwnerGitWorkspace {
     /** Read access for the router: the same exact binding and live check as every other owner GitHub call. */
     fun githubReads(ctx: Context) = object : GitHubReadRouter.Owner {
         override fun read(repo: String, run: (String) -> JSONObject) = withRepositoryCredential(ctx, repo) { token ->
-            // An installation on all repositories lists more than the build allows: only the pinned ones are named.
-            GitHubPinned.cut(run(token), githubSignIn?.repositories.orEmpty())
+            // The installation can list more than the owner ticked: only the enrolled ones are named.
+            GitHubPinned.cut(run(token), enrolledIds(ctx))
         }
         override fun issue(query: GitHubIssueDetails.Query) = githubIssueDetails(ctx, query)
         override fun enrolledRepository(): String? = this@OwnerGitWorkspace.enrolledRepository(ctx)
@@ -279,7 +283,7 @@ internal object OwnerGitWorkspace {
                 else -> OwnerGitLoginStatus.Credential.UNKNOWN
             }
             val appMatches = config != null && config.clientId == state.getString("githubClient", null) &&
-                (entry?.id ?: 0) in config.repositories
+                (entry?.id ?: 0) > 0
             OwnerGitLoginStatus.evaluate(true, bindingValid, credential, appMatches,
                 state.getLong("issued", 0), state.getLong("expires", 0), System.currentTimeMillis())
         }.getOrDefault(OwnerGitLoginStatus.Local.STORE_UNAVAILABLE)

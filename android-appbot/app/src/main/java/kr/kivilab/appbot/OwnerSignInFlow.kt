@@ -39,7 +39,7 @@ internal enum class SignInCause(val code: String, val message: String) {
                isPat: (String) -> Boolean = { false }): SignInCause? {
             if (patAllowed && isPat(saved.token)) return null
             if (!GitHubOwnerAuth.isUserToken(saved.token)) return NOT_SIGNED_IN
-            if (saved.client != config.clientId || saved.repositoryId !in config.repositories) return CONFIG_CHANGED
+            if (saved.client != config.clientId || saved.repositoryId <= 0) return CONFIG_CHANGED
             if (!GitHubOwnerAuth.isCurrent(saved.issued, saved.expires, now)) return EXPIRED
             return if (target != null && saved.repository != target) OTHER_REPOSITORY else null
         }
@@ -55,6 +55,15 @@ internal object OwnerSignInPage {
     @Volatile private var openUntil = 0L
 
     fun opened(now: Long) { openUntil = now + MAX_OPEN_MS }
+
+    /** Marks the page open around [start]; a start that fails leaves no mark and returns false. */
+    fun open(now: Long, start: () -> Unit): Boolean {
+        opened(now)
+        return runCatching(start).onFailure { closed() }.isSuccess
+    }
+
+    /** A screen read that does not go through a tool call: nothing is read while the page is open. */
+    fun <T> unlessOpen(now: Long, read: () -> T): T? = if (refusal(now) == null) read() else null
     fun closed() { openUntil = 0L }
 
     fun refusal(now: Long): String? = if (now >= openUntil) null else
@@ -86,7 +95,7 @@ internal object OwnerSignInGate {
     }
 }
 
-/** The repository list of an account read, cut to the ids this build pins. */
+/** The repository list of an account read, cut to the enrolled (ticked) ids. */
 internal object GitHubPinned {
     fun cut(reply: JSONObject, pinned: Set<Long>): JSONObject {
         val rows = reply.optJSONArray("repositories") ?: return reply

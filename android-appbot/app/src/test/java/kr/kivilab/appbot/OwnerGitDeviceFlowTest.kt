@@ -54,6 +54,23 @@ class OwnerGitDeviceFlowTest {
         assertNull(OwnerSignInPage.refusal(2_000))
     }
 
+    @Test fun aFailedStartLeavesNoMarkAndAFlowReadsNothingWhileThePageIsOpen() {
+        OwnerSignInPage.closed()
+        assertFalse(OwnerSignInPage.open(1_000) { error("no activity") })
+        assertNull(OwnerSignInPage.refusal(2_000))
+        assertEquals("seen", OwnerSignInPage.unlessOpen(2_000) { "seen" })
+        assertTrue(OwnerSignInPage.open(1_000) {})
+        var reads = 0
+        assertNull(OwnerSignInPage.unlessOpen(2_000) { reads++; "seen" })
+        assertEquals(0, reads)
+        OwnerSignInPage.closed()
+        // the four flow readers are McpServer overrides, which do not run on the JVM
+        val server = java.io.File("src/main/java/kr/kivilab/appbot/McpServer.kt").readText()
+        for (line in listOf("flowRead { describeAim(", "flowRead { labelAt(", "override fun flowFront(): String? = flowRead {"))
+            assertTrue(line, line in server)
+        assertTrue("OwnerSignInPage.refusal(" in server.substringAfter("override fun flowAwait(").substringBefore("Thread.sleep("))
+    }
+
     @Test fun theSignInPageStaysOnGithubOverHttps() {
         assertTrue(OwnerSignInPage.allows("https://github.com/login/device"))
         assertTrue(OwnerSignInPage.allows("https://github.com/sessions/two-factor/app"))

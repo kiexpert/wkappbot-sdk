@@ -15,7 +15,7 @@ GitHub App sign-in is **off unless the build owner supplies the approved registr
 Create or verify a dedicated GitHub App, enable Device Flow and expiring user access
 tokens. Sign-in needs repository Contents: Read and write and Metadata: Read. The owner may grant more
 (a job rerun needs Actions: Read and write) and may install it on all repositories: the app still reaches only
-the repository ids the build pins, and only its own fixed verbs.
+the repositories the owner leaves ticked, and only its own fixed verbs.
 Use a dedicated, initialized test repository with default branch `main`; protect main at GitHub.
 Never enable the classic OAuth App `repo` scope, bundle a client secret or app private key,
 or ask an owner to paste a PAT, token, or temporary code into MCP or chat.
@@ -28,7 +28,7 @@ GitHub Actions repository variables for the signed Owner Git release job:
 | `WK_GITHUB_OWNER_CLIENT_ID` | Public GitHub App client ID |
 | `WK_GITHUB_OWNER_APP_ID` | Numeric GitHub App ID |
 | `WK_GITHUB_OWNER_INSTALLATION_ID` | Numeric selected-repositories installation ID |
-| `WK_GITHUB_OWNER_REPOSITORY_IDS` | Comma-separated approved immutable test repository IDs |
+| `WK_GITHUB_OWNER_REPOSITORY_IDS` | Comma-separated repository IDs; the build requires the value, it no longer limits what is offered |
 | `WK_GITHUB_OWNER_SIGN_IN` | Set to exactly lowercase `true` last, after live provider verification |
 
 Without the last setting, the signed APK is unchanged. With it enabled, Gradle rejects
@@ -36,7 +36,7 @@ missing or malformed identifiers rather than producing a silently unprovisioned 
 
 GitHub's [device flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)
 does not need a client secret; the phone opens the official browser authorization URL.
-The authenticated user confirms one discovered, allowed, writable repository. No redirected
+The authenticated user confirms the discovered, writable repositories left ticked. No redirected
 verification URL or broader installation is accepted. On-device owner verification uses
 Android's device credential UI when a system screen lock is configured; otherwise GitHub's
 browser consent is still required. The short owner code is rendered in a secure window without
@@ -60,7 +60,10 @@ or its cookies, the screen is `FLAG_SECURE`, only the enrollment screen can star
 while it is open. A call already running when it opens is not stopped. The GitHub session stays in that directory.
 The external browser remains as the second button.
 
-The sign-in lists the offered repositories (the build's pinned ids) all ticked; one press enrolls the ticked ones in
+**The boundary is the installation and the owner's tick, no longer repository ids fixed in the build** (owner's
+order). The app id and installation id stay pinned; every repository of that installation with push permission, `main`
+as default branch, not archived or disabled is offered. The `WK_GITHUB_OWNER_REPOSITORY_IDS` value is still required
+by the build but no longer limits what is offered. The sign-in lists them all ticked; one press enrolls the ticked ones in
 one commit. A call naming any of them works with the same sign-in, checked per repository as before. Native Git works
 on one of them at a time (`git use OWNER/REPO`, `git status` lists them), each with its own checkout and working
 branch. An earlier single enrollment is read as a list of one. Disconnect removes the credential for all of them.

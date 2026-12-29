@@ -795,7 +795,13 @@ class McpServer : Service() {
         override fun playBegin() = Distribution.beginAction()
         override fun playEnd() = Distribution.endAction()
 
-        override fun flowDescribe(tool: String, args: JSONObject, argv: List<String>): JSONObject? {
+        // The flow readers below run outside a tool call, so they refuse on their own while the sign-in page is open.
+        private fun <T> flowRead(read: () -> T): T? = OwnerSignInPage.unlessOpen(android.os.SystemClock.elapsedRealtime(), read)
+
+        override fun flowDescribe(tool: String, args: JSONObject, argv: List<String>): JSONObject? =
+            flowRead { describeAim(tool, args, argv) }
+
+        private fun describeAim(tool: String, args: JSONObject, argv: List<String>): JSONObject? {
             if (FlowSteps.browserTyping(tool, argv)) {
                 val selector = if (argv.isEmpty()) args.optString("selector") else argv.getOrNull(2).orEmpty()
                 return JSONObject().put("password", BrowserController.secretField(applicationContext, selector))
@@ -807,7 +813,9 @@ class McpServer : Service() {
             }.getOrNull()
         }
 
-        override fun flowLabel(words: List<String>): String? = runCatching {
+        override fun flowLabel(words: List<String>): String? = flowRead { labelAt(words) }
+
+        private fun labelAt(words: List<String>): String? = runCatching {
             if (words.take(2) == listOf("browser", "click")) BrowserController.labelOf(applicationContext, words[2])
             else {
                 val svc = AppBotA11yService.instance
@@ -829,7 +837,7 @@ class McpServer : Service() {
             android.util.Base64.encodeToString(mac.doFinal(data.toByteArray()), android.util.Base64.NO_WRAP)
         }.getOrNull()
 
-        override fun flowFront(): String? = AppBotA11yService.instance?.rootInActiveWindow?.packageName?.toString()
+        override fun flowFront(): String? = flowRead { AppBotA11yService.instance?.rootInActiveWindow?.packageName?.toString() }
 
         override fun flowLocked(): Boolean =
             getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked ||
@@ -843,6 +851,7 @@ class McpServer : Service() {
             if ("--launch" in words) return null
             val end = android.os.SystemClock.uptimeMillis() + timeoutMs
             while (true) {
+                OwnerSignInPage.refusal(android.os.SystemClock.elapsedRealtime())?.let { return it }
                 val there = A11yLlmTools.missing(svc, pkg, target, words[1] == "type") ?: return null
                 if (android.os.SystemClock.uptimeMillis() >= end) return there
                 Thread.sleep(250)

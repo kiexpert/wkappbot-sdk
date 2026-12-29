@@ -70,9 +70,11 @@ class OwnerGitEnrollmentActivity : Activity() {
         browser.setOnClickListener {
             val value = deviceCode ?: return@setOnClickListener
             if (Build.VERSION.SDK_INT < 28) openExternal(GitHubOwnerAuth.VERIFY_URL) else {
-                OwnerSignInPage.opened(SystemClock.elapsedRealtime())
-                startActivityForResult(Intent(this, OwnerSignInPageActivity::class.java)
-                    .putExtra(OwnerSignInPageActivity.EXTRA_CODE, value), SIGN_IN_PAGE)
+                val started = OwnerSignInPage.open(SystemClock.elapsedRealtime()) {
+                    startActivityForResult(Intent(this, OwnerSignInPageActivity::class.java)
+                        .putExtra(OwnerSignInPageActivity.EXTRA_CODE, value), SIGN_IN_PAGE)
+                }
+                if (!started) openExternal(GitHubOwnerAuth.VERIFY_URL)
             }
         }
         fun reset(message: String, outcome: SignInOutcome? = null) {
