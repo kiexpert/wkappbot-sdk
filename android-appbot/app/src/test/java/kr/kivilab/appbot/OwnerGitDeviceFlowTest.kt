@@ -44,6 +44,38 @@ class OwnerGitDeviceFlowTest {
             assertNull(bad, OwnerGitDeviceFlow.clipboardCode(bad))
     }
 
+    @Test fun noToolRunsWhileTheOwnerIsOnTheSignInPage() {
+        OwnerSignInPage.closed()
+        assertNull(OwnerSignInPage.refusal(1_000))
+        OwnerSignInPage.opened(1_000)
+        assertTrue(OwnerSignInPage.refusal(2_000)!!.startsWith("owner_github_sign_in_in_progress"))
+        assertNull(OwnerSignInPage.refusal(1_000 + OwnerSignInPage.MAX_OPEN_MS))
+        OwnerSignInPage.closed()
+        assertNull(OwnerSignInPage.refusal(2_000))
+    }
+
+    @Test fun theSignInPageStaysOnGithubOverHttps() {
+        assertTrue(OwnerSignInPage.allows("https://github.com/login/device"))
+        assertTrue(OwnerSignInPage.allows("https://github.com/sessions/two-factor/app"))
+        for (other in listOf("http://github.com/login", "https://github.com.evil.test/", "https://evil.test/?u=https://github.com",
+            "https://u@github.com/", "intent://github.com/#Intent;end", "file:///x", "javascript:alert(1)", ""))
+            assertFalse(other, OwnerSignInPage.allows(other))
+    }
+
+    /** The page's isolation is in the manifest and in who may start it; neither runs on the JVM, so both are read. */
+    @Test fun theSignInPageIsItsOwnProcessAndNotTheToolDrivenBrowser() {
+        val manifest = java.io.File("src/main/AndroidManifest.xml").readText()
+        val entry = manifest.substring(manifest.indexOf("android:name=\".OwnerSignInPageActivity\""))
+            .substringBefore("/>")
+        assertTrue("android:exported=\"false\"" in entry && "android:process=\":owner_signin\"" in entry)
+        val page = java.io.File("src/main/java/kr/kivilab/appbot/OwnerSignInPageActivity.kt").readText()
+        assertTrue("callingActivity?.className != OwnerGitEnrollmentActivity" in page)
+        assertTrue("setDataDirectorySuffix(" in page)
+        assertFalse("BrowserController." in page)
+        for (name in listOf("BrowserController.kt", "BrowserTools.kt", "CdpAdapter.kt", "AppLaunchTools.kt"))
+            assertFalse(name, "OwnerSignInPageActivity" in java.io.File("src/main/java/kr/kivilab/appbot/$name").readText())
+    }
+
     @Test fun maskedAndRedactedMessagesNeverCarryTheWholeCode() {
         assertEquals("AB••-••4D", OwnerGitDeviceFlow.masked("abc1-234d"))
         assertEquals("••••-••••", OwnerGitDeviceFlow.masked(null))

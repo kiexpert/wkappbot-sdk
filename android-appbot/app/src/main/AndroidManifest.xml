@@ -93,6 +93,12 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
             android:label="Owner Git setup" />
 
+        <!-- GitHub's sign-in page in its own process and WebView directory, apart from the tool-driven browser. -->
+        <activity android:name=".OwnerSignInPageActivity" android:exported="false" android:process=":owner_signin"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
+            android:label="GitHub sign-in" />
+
         <!-- Hop to the system folder picker for the saf_grant tool; the debug variant exports it
              so the emulator test can start it from adb when the background start is refused. -->
         <activity

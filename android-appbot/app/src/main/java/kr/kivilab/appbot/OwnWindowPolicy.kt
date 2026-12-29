@@ -67,7 +67,7 @@ internal object OwnWindowPolicy {
  * code, sign-in code or web page, and no free text that could carry one. Everything else, and anything unreported, refuses.
  *
  * Screens that can show a secret or free text: Settings under the Guide page's advanced section (pairing code, new token),
- * the SDK and web tabs, BrowserActivity, OAuthConsentActivity, OwnerGitEnrollmentActivity (sign-in code), the chat lines
+ * the SDK and web tabs, BrowserActivity, OAuthConsentActivity, OwnerGitEnrollmentActivity (sign-in code), OwnerSignInPageActivity, the chat lines
  * and chat input, and dictation transcripts.
  */
 internal class OwnPage(private val clock: () -> Long) {

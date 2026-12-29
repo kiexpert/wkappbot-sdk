@@ -54,6 +54,12 @@ app settings answers with its own error. The prompt lapses after five minutes on
 as long as the code. Network errors while waiting for approval are retried. When the approval arrives, a notification
 opens the repository choice, and `git status` reports how the last attempt ended (`lastSignIn`, kept in memory).
 
+On Android 9 and later "GitHub에서 승인" opens GitHub's device page inside AppBot, in a separate process with its
+own WebView data directory, and types the code (it presses nothing). The tool-driven browser cannot read that page
+or its cookies, the screen is `FLAG_SECURE`, only the enrollment screen can start it, and every tool call is refused
+while it is open. A call already running when it opens is not stopped. The GitHub session stays in that directory.
+The external browser remains as the second button.
+
 Tests: `gradle :app:testDebugUnitTest --tests kr.kivilab.appbot.GitHubOwnerAuthTest --tests kr.kivilab.appbot.OwnerSignInFlowTest`.
 Before enabling for users, verify a registered app's real user token over GitHub HTTPS Basic
 auth in an isolated, approved repository via the actual WKAppBot native clone/push path, then

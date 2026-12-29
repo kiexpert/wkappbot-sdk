@@ -759,7 +759,10 @@ class McpServer : Service() {
         override fun liveSecret() = ChatGptOAuth.liveCode()
         override fun callToolAsking(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?, ownerAsk: OwnerAsk?) =
             WindowCapture.activity.during { this@McpServer.callTool(name, args, ownerGitOAuth, callerKey, controlReturn, ownerAsk) }
-        override fun ownWindowRead(name: String, args: JSONObject) = WindowCapture.activity.during { OwnWindowRead.call(name, args) }
+        override fun ownWindowRead(name: String, args: JSONObject) = WindowCapture.activity.during {
+            OwnerSignInPage.refusal(android.os.SystemClock.elapsedRealtime())?.let { textResult(it, true) }
+                ?: OwnWindowRead.call(name, args)
+        }
         override fun observeUnpaired(token: String, publicBase: String, toolCall: Boolean) {
             ChatGptOAuth.observePairing(this@McpServer, token, publicBase, toolCall, AiNotificationTools::observe)
         }
@@ -1026,6 +1029,7 @@ class McpServer : Service() {
         @Synchronized fun get(listed: String?): Set<String> { if (listed != key) { key = listed; value = CoreRoute.exportsOf(listed) }; return value } }
 
     private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?, ownerAsk: OwnerAsk? = null): JSONObject {
+        OwnerSignInPage.refusal(android.os.SystemClock.elapsedRealtime())?.let { return textResult(it, true) }
         // Version is host-owned: never let an old or hot-swapped core shadow its own identity.
         if (name == "core_status") return textResult(CoreHost.status(applicationContext)
             .put("shell", ShellTool.status(applicationContext))

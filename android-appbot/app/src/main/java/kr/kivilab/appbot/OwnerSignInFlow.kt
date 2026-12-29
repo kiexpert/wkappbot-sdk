@@ -46,6 +46,27 @@ internal enum class SignInCause(val code: String, val message: String) {
     }
 }
 
+/**
+ * While the owner is on GitHub's sign-in page, no tool call runs: the a11y tools can act on AppBot's own windows,
+ * and a caller must not press Authorize for the owner.
+ */
+internal object OwnerSignInPage {
+    const val MAX_OPEN_MS = 15 * 60 * 1_000L
+    @Volatile private var openUntil = 0L
+
+    fun opened(now: Long) { openUntil = now + MAX_OPEN_MS }
+    fun closed() { openUntil = 0L }
+
+    fun refusal(now: Long): String? = if (now >= openUntil) null else
+        "owner_github_sign_in_in_progress: the owner is signing in to GitHub on the phone. Repeat this call after that screen is closed."
+
+    /** The sign-in page stays on github.com over HTTPS. */
+    fun allows(url: String): Boolean = runCatching {
+        val u = java.net.URI(url)
+        u.scheme.equals("https", true) && u.host.equals("github.com", true) && u.rawUserInfo == null
+    }.getOrDefault(false)
+}
+
 /** What a write is answered before any owner card, when its saved sign-in cannot work. */
 internal object OwnerSignInGate {
     /**
