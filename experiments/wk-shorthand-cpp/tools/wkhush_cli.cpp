@@ -1,7 +1,8 @@
 // tools/wkhush_cli.cpp — wkhush: thin multi-platform CLI over the WK Shorthand
 // C ABI (wk_shorthand_capi.cpp) + the opt-in NDJSON pipe (wk_shorthand_pipe.cpp).
 //
-//   wkhush --shorthand [--jsonl] [--fingerprints] [--phase0] [--speak]
+//   wkhush --shorthand [--jsonl] [--fingerprints] [--phase0] [--tempo-adapt]
+//          [--hint-calib] [--speak]
 //          [--wav FILE | --raw FILE | --synth NAME | --stdin]
 //          [--config NAME] [--chunk SAMPLES] [--fast]
 //   wkhush --version
@@ -10,6 +11,8 @@
 // Default (no --jsonl): plain ASCII one-line-per-event shorthand record.
 // --jsonl: the existing NDJSON pipe rows on stdout (8 scalar keys, <= 158 B).
 // --fingerprints (requires --jsonl): append 12 scalar fingerprint keys.
+// --hint-calib (requires --fingerprints): recalibrated bc2 grid for speaker_hint
+//              (running-mean bc2 [-5.4, +1.0], 16 bins of 0.4; default OFF).
 // --speak: opt-in speak hook, default OFF; writes WKHUSH_SPEAK lines to stderr
 //          (and a soft BEL when stderr is a terminal) for accepted syllables.
 //          stdout stays pure so `wkhush --shorthand --jsonl | jq` is safe.
@@ -174,7 +177,7 @@ void print_usage(FILE* f) {
         "\n"
         "usage:\n"
         "  wkhush --shorthand [--jsonl] [--fingerprints] [--phase0] [--tempo-adapt]\n"
-        "         [--speak] [--self-echo] [--wav FILE | --raw FILE | --synth NAME | --stdin]\n"
+        "         [--hint-calib] [--speak] [--self-echo] [--wav FILE | --raw FILE | --synth NAME | --stdin]\n"
         "         [--config NAME] [--chunk SAMPLES] [--fast]\n"
         "  wkhush --version\n"
         "  wkhush --help\n"
@@ -190,6 +193,9 @@ void print_usage(FILE* f) {
         "                  smoothing, peak refractory and minimum gate-run windows\n"
         "                  with the tracked syllable period below the 200 ms reference\n"
         "                  (for fast speech / 1.5x-2x playback); default OFF\n"
+        "  --hint-calib    opt-in speaker-hint bc2 grid recalibration: 16 bins of 0.4\n"
+        "                  over running-mean bc2 [-5.4, +1.0] instead of [-12, -4]\n"
+        "                  (requires --fingerprints); default OFF\n"
         "  --speak         opt-in speak hook on stderr; default OFF\n"
         "  --self-echo     detect the spoken self voice returning to the mic and tag it\n"
         "                  [wkhush 목소리] (kind self_voice, removed from user syllables);\n"
@@ -214,6 +220,7 @@ struct Options {
     bool fingerprints = false;
     bool phase0 = false;
     bool tempo_adapt = false;
+    bool hint_calib = false;
     bool speak = false;
     bool self_echo = false;
     bool fast = false;
@@ -270,6 +277,8 @@ int parse_args(int argc, char** argv, Options* o) {
             o->phase0 = true;
         } else if (a == "--tempo-adapt") {
             o->tempo_adapt = true;
+        } else if (a == "--hint-calib") {
+            o->hint_calib = true;
         } else if (a == "--speak") {
             o->speak = true;
         } else if (a == "--self-echo") {
@@ -320,6 +329,10 @@ int parse_args(int argc, char** argv, Options* o) {
     }
     if (o->phase0 && !o->jsonl) {
         std::fprintf(stderr, "wkhush: --phase0 requires --jsonl\n");
+        return 2;
+    }
+    if (o->hint_calib && !o->fingerprints) {
+        std::fprintf(stderr, "wkhush: --hint-calib requires --fingerprints\n");
         return 2;
     }
     if (o->self_echo && !o->speak) {
@@ -753,6 +766,7 @@ int main(int argc, char** argv) {
         wk_pipe_set_self_voice(manual_pipe, 1);
         if (opt.fingerprints) wk_pipe_set_fingerprints(manual_pipe, 1);
         if (opt.phase0) wk_pipe_set_phase0(manual_pipe, 1);
+        if (opt.hint_calib) wk_pipe_set_hint_calib(manual_pipe, 1);
         sc.pipe = manual_pipe;
         wk_runner_set_callback(h, &self_raw_event, &sc);
     } else {
@@ -763,6 +777,7 @@ int main(int argc, char** argv) {
         }
         if (opt.fingerprints) wk_runner_set_pipe_fingerprints(h, 1);
         if (opt.phase0) wk_runner_set_pipe_phase0(h, 1);
+        if (opt.hint_calib) wk_runner_set_pipe_hint_calib(h, 1);
         if (ctx.text || ctx.speak) wk_runner_set_callback(h, &cli_event, &ctx);
     }
 

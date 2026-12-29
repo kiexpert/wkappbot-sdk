@@ -8,6 +8,8 @@
 //   (2) wk_pipe_set_fingerprints(1) -> eight base keys unchanged + 12 fingerprint keys
 //   (3) fingerprint scalars are finite numbers / integer / null within range
 //   (4) echo rows resolve echo_parent, tempo rows carry tempo_delta, ended row is last
+//   (5) opt-in hint_calib (speaker_hint bc2 grid recalibration, default OFF): off rows
+//       byte-identical, on rows change speaker_hint only and keep the q1 nibble
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -112,6 +114,17 @@ bool is_int(const std::string& s) {
     return true;
 }
 
+// Copy of a fingerprint row with the speaker_hint value masked, to check that
+// no other key moves when the opt-in hint grid recalibration is enabled.
+std::string without_hint(const std::string& line) {
+    const std::string pat = "\"speaker_hint\":";
+    const size_t at = line.find(pat);
+    if (at == std::string::npos) return line;
+    size_t end = at + pat.size();
+    while (end < line.size() && line[end] != ',' && line[end] != '}') ++end;
+    return line.substr(0, at) + pat + "<hint>" + line.substr(end);
+}
+
 const char* kBaseKeys[8] = {"seq", "ts_ms", "source", "kind", "track_id",
                             "echo_suppressed", "tempo_delta", "status"};
 const char* kFpKeys[12] = {"speaker_hint", "rhythm_hz", "noise_mask", "echo_parent",
@@ -123,7 +136,8 @@ struct Replay {
     WkRunnerStats stats{};
 };
 
-Replay replay(const std::vector<int16_t>& pcm, bool fingerprints, bool tempo_adapt = false) {
+Replay replay(const std::vector<int16_t>& pcm, bool fingerprints, bool tempo_adapt = false,
+              bool hint_calib = false) {
     Replay out;
     WkRunnerConfig rc;
     wk_config_default(&rc);
@@ -137,6 +151,7 @@ Replay replay(const std::vector<int16_t>& pcm, bool fingerprints, bool tempo_ada
     wk_pipe_config_default(&pc);
     wk_runner_enable_pipe(h, &pc, &sink_collect, &out.rows);
     if (fingerprints) wk_runner_set_pipe_fingerprints(h, 1);
+    if (hint_calib) wk_runner_set_pipe_hint_calib(h, 1);
     size_t off = 0;
     while (off < pcm.size()) {
         const size_t n = (pcm.size() - off < 4096) ? (pcm.size() - off) : 4096;
@@ -325,6 +340,54 @@ int main() {
         check(b_fast > 0 && b_adapt >= b_fast, "tempo_adapt never loses boundaries on the fast pulse train");
         adapt_d.set_tempo_adapt(false);
         check(adapt_d.adapt_scale() == 1.0, "turning tempo_adapt off restores the fixed timing");
+    }
+
+    std::printf("== hint_calib (opt-in speaker-hint bc2 grid recalibration, default OFF)\n");
+    {
+        // Default OFF: the fingerprint rows are byte-identical to the default path.
+        const Replay calib_off = replay(clean.pcm, true, false, false);
+        check(calib_off.rows == clean_fp.rows, "hint_calib default OFF keeps fingerprint rows byte-identical");
+        const Replay calib_on = replay(clean.pcm, true, false, true);
+        check_fp_rows(clean_base.rows, calib_on.rows, false);
+        check(calib_on.rows.size() == clean_fp.rows.size(), "hint_calib keeps the row count");
+        bool low_nibble_zero = true, high_nibble_same = true, any_diff = false, same_without_hint = true;
+        if (calib_on.rows.size() == clean_fp.rows.size()) {
+            for (size_t i = 0; i < calib_on.rows.size(); ++i) {
+                const long long on_hint = std::strtoll(val_of(parse_row(calib_on.rows[i]), "speaker_hint").c_str(), nullptr, 10);
+                const long long off_hint = std::strtoll(val_of(parse_row(clean_fp.rows[i]), "speaker_hint").c_str(), nullptr, 10);
+                if ((on_hint & 0xF) != 0) low_nibble_zero = false;  // synthetic m2 ~ -8 -> recalibrated q2 = 0
+                if ((on_hint & 0xF0) != (off_hint & 0xF0)) high_nibble_same = false;  // q1 grid unchanged
+                if (on_hint != off_hint) any_diff = true;
+                if (without_hint(calib_on.rows[i]) != without_hint(clean_fp.rows[i])) same_without_hint = false;
+            }
+        }
+        check(low_nibble_zero, "hint_calib on synthetic (m2 ~ -8): recalibrated q2 stays in bin 0");
+        check(high_nibble_same, "hint_calib keeps the q1 (bc1) high nibble unchanged");
+        check(any_diff, "hint_calib changes speaker_hint where the old grid saturated");
+        check(same_without_hint, "hint_calib changes speaker_hint only (every other key byte-identical)");
+        const Replay calib_on2 = replay(clean.pcm, true, false, true);
+        check(calib_on2.rows == calib_on.rows, "hint_calib is deterministic");
+        const Replay calib_echo = replay(echo.pcm, true, false, true);
+        check_fp_rows(echo_base.rows, calib_echo.rows, true);
+    }
+    {
+        // Pipe option API: default OFF, toggle on/off; runner wrapper is a safe no-op without a pipe.
+        std::vector<std::string> rows;
+        WkPipeConfig pc;
+        wk_pipe_config_default(&pc);
+        WkPipe* p = wk_pipe_create(&pc, &sink_collect, &rows);
+        check(wk_pipe_hint_calib_enabled(p) == 0, "hint_calib pipe option defaults OFF");
+        wk_pipe_set_hint_calib(p, 1);
+        check(wk_pipe_hint_calib_enabled(p) == 1, "wk_pipe_set_hint_calib(1) enables it");
+        wk_pipe_set_hint_calib(p, 0);
+        check(wk_pipe_hint_calib_enabled(p) == 0, "wk_pipe_set_hint_calib(0) disables it again");
+        wk_pipe_destroy(p);
+        WkRunnerConfig rc;
+        wk_config_default(&rc);
+        WkRunnerHandle* hb = wk_runner_create(&rc);
+        wk_runner_set_pipe_hint_calib(hb, 1);  // no pipe attached: must not crash
+        check(wk_runner_pipe(hb) == nullptr, "runner hint_calib wrapper is a no-op without a pipe");
+        wk_runner_destroy(hb);
     }
 
     std::printf("wk_wkhush_contract_test: checks=%d failed=%d -> %s\n", g_checks, g_failed,

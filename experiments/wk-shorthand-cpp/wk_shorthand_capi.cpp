@@ -228,4 +228,9 @@ void wk_runner_set_pipe_phase0(WkRunnerHandle* h, int enabled) {
     wk_pipe_set_phase0(h->pipe, enabled);
 }
 
+void wk_runner_set_pipe_hint_calib(WkRunnerHandle* h, int enabled) {
+    if (!h || !h->pipe) return;
+    wk_pipe_set_hint_calib(h->pipe, enabled);
+}
+
 }  // extern "C"

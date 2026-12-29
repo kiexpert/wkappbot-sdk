@@ -127,6 +127,18 @@ int wk_pipe_self_voice_enabled(const WkPipe* p);
 void wk_pipe_set_phase0(WkPipe* p, int enabled);
 int wk_pipe_phase0_enabled(const WkPipe* p);
 
+/* ---- opt-in speaker-hint grid recalibration (default OFF) ------------------
+ * speaker_hint stays the anonymous 4-bit x 4-bit session grid (0..255) over
+ * the running mean bc1 / bc2 of accepted syllables.  The original bc2 (low
+ * nibble) grid assumed a running mean in [-12, -4] and saturated at q2 = 15
+ * (4 of the 8 bits dead) on real speech and music.  When enabled only, the
+ * bc2 grid becomes 16 bins of 0.4 over running mean bc2 [-5.4, +1.0]
+ * (centre 0.4*k - 5.2, k = 0..15), covering the measured real-audio range.
+ * The q1 (bc1) grid is unchanged.  Affects speaker_hint on fingerprint rows
+ * only; default OFF -> every row is byte-identical to the default path. */
+void wk_pipe_set_hint_calib(WkPipe* p, int enabled);
+int wk_pipe_hint_calib_enabled(const WkPipe* p);
+
 /* ---- runner integration (opt-in, default OFF) -----------------------------
  * A runner created by wk_runner_create() has no pipe: its event path is the
  * existing callback only.  wk_runner_enable_pipe() attaches a pipe to that
@@ -140,6 +152,8 @@ void wk_runner_set_pipe_fingerprints(WkRunnerHandle* h, int enabled);
 void wk_runner_set_pipe_self_voice(WkRunnerHandle* h, int enabled);
 /* Syllable T-zero extension on the runner's pipe (default OFF; no-op without a pipe). */
 void wk_runner_set_pipe_phase0(WkRunnerHandle* h, int enabled);
+/* Speaker-hint grid recalibration on the runner's pipe (default OFF; no-op without a pipe). */
+void wk_runner_set_pipe_hint_calib(WkRunnerHandle* h, int enabled);
 void wk_runner_disable_pipe(WkRunnerHandle* h);
 /* Emits the terminal status "ended" row.  Returns 1 when a row was written. */
 int wk_runner_finish_pipe(WkRunnerHandle* h);

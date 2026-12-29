@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Contract tests for the wkhush CLI (--shorthand --jsonl --fingerprints --speak).
+"""Contract tests for the wkhush CLI (--shorthand --jsonl --fingerprints --phase0 --hint-calib --speak).
 
 Run from anywhere:  python3 tests/test_wkhush_cli.py
 The binary is built by build.sh next to this file's parent directory.  When it
@@ -9,6 +9,7 @@ a skip line and exits 0, so a no-argument run is always safe.
 Checks:
   - --shorthand --jsonl base rows: exact 8-key schema, <= 158 B, ASCII, seq/ts order
   - --fingerprints: 8 base keys unchanged + 12 appended scalar fingerprint keys
+  - --hint-calib: opt-in speaker_hint bc2 grid recalibration (default OFF, changes speaker_hint only)
   - default text mode: plain one-line-per-event shorthand record (no JSON, no ANSI)
   - --speak: default OFF; only when given it writes WKHUSH_SPEAK lines to stderr
     while stdout (text or JSONL) stays byte-identical
@@ -106,7 +107,8 @@ def test_version_help():
     check(r.returncode == 0 and r.stdout.startswith("wkhush ") and "ABI 4" in r.stdout, "--version prints the CLI/ABI")
     r = run(["--help"])
     check(r.returncode == 0 and "--shorthand" in r.stdout and "--fingerprints" in r.stdout
-          and "--phase0" in r.stdout and "--tempo-adapt" in r.stdout, "--help prints the usage")
+          and "--phase0" in r.stdout and "--tempo-adapt" in r.stdout
+          and "--hint-calib" in r.stdout, "--help prints the usage")
 
 
 def test_base_jsonl():
@@ -285,6 +287,52 @@ def test_tempo_adapt():
               "--tempo-adapt combines with --fingerprints/--phase0 (8+12+4 keys)")
 
 
+def test_hint_calib():
+    print("== --hint-calib (opt-in speaker-hint bc2 grid recalibration, default OFF)")
+    off = run(["--shorthand", "--jsonl", "--fingerprints", "--synth", "train_clean", "--fast"])
+    on = run(["--shorthand", "--jsonl", "--fingerprints", "--hint-calib", "--synth", "train_clean", "--fast"])
+    check(off.returncode == 0 and on.returncode == 0, "--hint-calib run exits 0")
+    po = [json.loads(l) for l in lines_of(off.stdout)]
+    pn = [json.loads(l) for l in lines_of(on.stdout)]
+    check(all(list(x.keys()) == BASE_KEYS + FP_KEYS for x in pn), "--hint-calib keeps the 8+12 key schema")
+    check(len(pn) == len(po), "--hint-calib keeps the row count")
+    same_other = ok_range = high_same = low_zero = True
+    any_diff = False
+    for a, b in zip(po, pn):
+        if {k: v for k, v in a.items() if k != "speaker_hint"} != {k: v for k, v in b.items() if k != "speaker_hint"}:
+            same_other = False
+        if not (isinstance(b["speaker_hint"], int) and 0 <= b["speaker_hint"] <= 255):
+            ok_range = False
+        if (a["speaker_hint"] & 0xF0) != (b["speaker_hint"] & 0xF0):
+            high_same = False
+        if (b["speaker_hint"] & 0x0F) != 0:  # synthetic m2 ~ -8 -> recalibrated q2 = 0
+            low_zero = False
+        if a["speaker_hint"] != b["speaker_hint"]:
+            any_diff = True
+    check(same_other, "--hint-calib changes speaker_hint only (every other key identical)")
+    check(ok_range, "--hint-calib keeps speaker_hint an integer 0..255")
+    check(high_same, "--hint-calib keeps the q1 (bc1) nibble unchanged")
+    check(low_zero, "--hint-calib on synthetic (m2 ~ -8) puts q2 in bin 0")
+    check(any_diff, "--hint-calib changes speaker_hint where the old grid sat at 8")
+    on2 = run(["--shorthand", "--jsonl", "--fingerprints", "--hint-calib", "--synth", "train_clean", "--fast"])
+    check(on2.stdout == on.stdout, "--hint-calib is deterministic")
+    base = run(["--shorthand", "--jsonl", "--synth", "train_clean", "--fast"])
+    pb = [json.loads(l) for l in lines_of(base.stdout)]
+    check(len(pb) == len(pn) and all(
+        list(x.keys())[:8] == BASE_KEYS and x["kind"] == y["kind"] and x["ts_ms"] == y["ts_ms"]
+        for x, y in zip(pn, pb)), "--hint-calib leaves the 8 base keys in place")
+    r = run(["--shorthand", "--hint-calib", "--synth", "train_clean", "--fast"])
+    check(r.returncode == 2 and r.stdout == "" and "requires --fingerprints" in r.stderr,
+          "--hint-calib without --fingerprints fails closed (exit 2, empty stdout)")
+    r2 = run(["--shorthand", "--jsonl", "--hint-calib", "--synth", "train_clean", "--fast"])
+    check(r2.returncode == 2 and r2.stdout == "", "--hint-calib --jsonl without --fingerprints fails closed")
+    rc = run(["--shorthand", "--jsonl", "--fingerprints", "--hint-calib", "--tempo-adapt", "--phase0",
+              "--synth", "train_clean", "--fast"])
+    pc = [json.loads(l) for l in lines_of(rc.stdout)]
+    check(rc.returncode == 0 and all(list(x.keys()) == BASE_KEYS + FP_KEYS + PHASE0_KEYS for x in pc),
+          "--hint-calib combines with --tempo-adapt/--phase0 (8+12+4 keys)")
+
+
 def test_text_mode():
     print("== text mode (default, no --jsonl)")
     r = run(["--shorthand", "--synth", "train_clean", "--fast"])
@@ -320,6 +368,8 @@ def test_parse_errors():
         ["--bogus"],
         ["--jsonl", "--synth", "train_clean"],
         ["--shorthand", "--fingerprints", "--synth", "train_clean"],
+        ["--shorthand", "--hint-calib", "--synth", "train_clean"],
+        ["--shorthand", "--jsonl", "--hint-calib", "--synth", "train_clean"],
         ["--shorthand", "--wav"],
         ["--shorthand", "--wav", "/nonexistent/wkhush-missing.wav"],
         ["--shorthand", "--config", "bogus", "--synth", "train_clean"],
@@ -688,6 +738,7 @@ def main():
     test_fingerprints(base_rows)
     test_phase0(base_rows)
     test_tempo_adapt()
+    test_hint_calib()
     test_text_mode()
     test_speak()
     test_parse_errors()
