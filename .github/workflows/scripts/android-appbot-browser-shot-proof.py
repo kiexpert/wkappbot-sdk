@@ -111,8 +111,10 @@ def shot(row, colour):
 
 def picture(row, colour):
     refused, text = tool("browser_screenshot", {})
+    if refused:  # a refusal is plain words, not JSON
+        return "%s: refused: %s" % (row, text[:200])
     answer = json.loads(text)
-    if refused or not answer.get("ok", True):
+    if not answer.get("ok", True):
         return "%s: refused: %s" % (row, text[:200])
     wrong = judge(base64.b64decode(answer["result"]), colour)
     front = focused()

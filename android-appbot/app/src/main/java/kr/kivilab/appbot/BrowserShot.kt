@@ -39,7 +39,9 @@ internal object BrowserShot {
     /** PNG of [page], base64. Never call on the main thread: it waits for the page to draw. */
     fun png(ctx: Context, page: WebView): String = synchronized(one) {
         check(Looper.myLooper() != Looper.getMainLooper()) { CANNOT }
-        val lent = onMain { if (page.isAttachedToWindow && page.windowVisibility == View.VISIBLE && page.isShown) null else Lent(ctx, page) }
+        val lent = onMain<Lent?>(tooLate = { it?.giveBack() }) {
+            if (page.isAttachedToWindow && page.windowVisibility == View.VISIBLE && page.isShown) null else Lent(ctx, page)
+        }
         try {
             if (lent != null) awaitFrame(page)
             onMain { render(page) }
@@ -48,12 +50,23 @@ internal object BrowserShot {
         }
     }
 
-    private fun <T> onMain(block: () -> T): T {
-        val out = AtomicReference<Result<T>>()
+    /**
+     * [block] on the main thread. A caller that stops waiting leaves its mark: the block then does not start, or, if
+     * it was already running, what it made is handed to [tooLate] to be undone.
+     */
+    private fun <T> onMain(tooLate: (T) -> Unit = {}, block: () -> T): T {
+        val out = AtomicReference<Result<T>?>()
+        val gone = Result.failure<T>(IllegalStateException(CANNOT))
         val done = CountDownLatch(1)
-        main.post { out.set(runCatching(block)); done.countDown() }
-        check(done.await(30, TimeUnit.SECONDS)) { CANNOT }
-        return out.get().getOrThrow()
+        main.post {
+            if (out.get() == null) {
+                val made = runCatching(block)
+                if (!out.compareAndSet(null, made)) made.onSuccess(tooLate)
+            }
+            done.countDown()
+        }
+        if (!done.await(30, TimeUnit.SECONDS)) out.compareAndSet(null, gone)
+        return checkNotNull(out.get()) { CANNOT }.getOrThrow()
     }
 
     /** Waits until what the page holds now, script-painted frames included, is ready to be drawn. */
