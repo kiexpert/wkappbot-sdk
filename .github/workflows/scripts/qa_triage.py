@@ -28,6 +28,9 @@ ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 VERDICT = re.compile(r"(FAIL\b|words on screen:)")
 SIGNAL = re.compile(r"\bFAIL|Error\b|error:|ERROR|Traceback|Exception|not found|denied|refused|timed out|"
                     r"isn't responding|unrouted|fatal:", re.I)
+# Device-log and fetch chatter pushes the lines that matter out of sight; crashes and hangs stay.
+NOISE = re.compile(r"(\d\d-\d\d \d\d:\d\d:\d\d\.\d+\s+\d+\s+\d+ [VDIWEF] | \* \[new (branch|tag)\])")
+CRASH = re.compile(r"FATAL EXCEPTION|ANR in ")
 
 
 def shorten(line):
@@ -43,7 +46,7 @@ def clean(text):
 
 def excerpt(text):
     """The end of the failing step (up to its first ##[error]) plus the earlier lines that name a failure."""
-    lines = clean(text)
+    lines = [line for line in clean(text) if not NOISE.match(line) or CRASH.search(line)]
     end = next((i for i, line in enumerate(lines) if "##[error]" in line), len(lines) - 1)
     tail = lines[max(0, end - 60):end + 1]
     before = lines[:max(0, end - 60)]
@@ -120,6 +123,10 @@ def self_test():
     good = "<think>x</think>\n**STEP:** Build\nCAUSE: see https://evil.example/`x`\nFILE: a.py\nextra"
     assert three_lines(good) == "STEP: Build\nCAUSE: see\nFILE: a.py"
     assert three_lines("STEP: only") is None
+    noisy = "why it broke\n" + "12-29 17:27:07.338  1584  2154 I X: state\n * [new branch] a -> b\n" * 100 + \
+        "12-29 17:27:07.338  1584  2154 E AndroidRuntime: FATAL EXCEPTION: main\n##[error]x\n"
+    cut = excerpt(noisy)
+    assert "why it broke" in cut and "FATAL EXCEPTION" in cut and "state" not in cut and "new branch" not in cut
     assert shorten('<node text="Launcher isn\'t responding" ' + "x" * 400 + ' text="Wait">') == \
         "words on screen: Launcher isn't responding | Wait"
 
