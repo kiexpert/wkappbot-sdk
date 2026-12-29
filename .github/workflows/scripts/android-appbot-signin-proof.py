@@ -139,6 +139,7 @@ def tap(node):
 
 def start(mode, base):
     adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS")
     adb("shell", "am", "start", "-W", "-n", FIXTURE, "--es", "mode", mode, "--es", "base", base)
 
 
@@ -146,6 +147,8 @@ def run(apk):
     stand = Stand()
     threading.Thread(target=stand.serve_forever, daemon=True).start()
     port = str(stand.server_address[1])
+    # as android-appbot-anr-guard.sh: a launcher "not responding" dialog must not cover the screen
+    adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
     adb("install", "-r", "-g", apk)
     adb("reverse", "tcp:" + port, "tcp:" + port)
 
