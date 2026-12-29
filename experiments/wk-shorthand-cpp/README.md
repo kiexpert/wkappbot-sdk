@@ -42,6 +42,8 @@ $ZIG c++ -O3 -std=c++20 -pthread -ffp-contract=off -o wk_shorthand_bench bench.c
 
 - `-ffp-contract=off` 는 FMA 축약으로 인한 부동소수 1비트 차이를 막아 Python 기준본과의 패리티를 보장하는 용도다.
 - 외부 패키지 의존 **0** (헤더 온리 + `.cpp` 2개). 정적 라이브러리로는 `wk_shorthand_capi.cpp` 하나만 링크하면 된다.
+- **WebAssembly (wasm32-wasi, 160.8 KiB)**: `ZIG=/path/to/zig ./build_wasm.sh` → `build/wk_shorthand_bench.wasm`
+  (패리티 972/972 · 호스트 Node 24 `node:wasi` 1,985× · 폰 arm64 1,115×, 3,600초 스트림 1,804× / 1,062×) — [`wasm/README.md`](wasm/README.md)
 
 ## 실행
 
