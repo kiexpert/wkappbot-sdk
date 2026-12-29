@@ -49,6 +49,12 @@ target_include_directories(wk_phase0_contract_test PRIVATE ${CMAKE_CURRENT_SOURC
 target_compile_options(wk_phase0_contract_test PRIVATE -O3 -ffp-contract=off)
 target_link_libraries(wk_phase0_contract_test PRIVATE wk_shorthand Threads::Threads)
 
+# 1,024-track fan-out saturation contract test (config clamp, no event storage, 0 loop allocs).
+add_executable(wk_multi_track_1024_test tests/test_multi_track_1024.cpp)
+target_include_directories(wk_multi_track_1024_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(wk_multi_track_1024_test PRIVATE -O3 -ffp-contract=off)
+target_link_libraries(wk_multi_track_1024_test PRIVATE Threads::Threads)
+
 # C++ contract test of the pipe (unit mapping + optional --dir <raw folder>).
 add_executable(wk_pipe_contract_test tests/test_pipe_contract.cpp)
 target_include_directories(wk_pipe_contract_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
