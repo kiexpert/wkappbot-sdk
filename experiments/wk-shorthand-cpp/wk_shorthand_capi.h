@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define WK_SHORTHAND_ABI_VERSION 3
+#define WK_SHORTHAND_ABI_VERSION 4
 
 /* Event kinds (match WkEventKind in lattice_runner.hpp). */
 enum WkCapiEventKind {
@@ -89,6 +89,7 @@ typedef struct WkRunnerConfig {
     double echo_win_max;     /* seconds (default 0.220) */
     double echo_wave_thr;    /* default 0.90 */
     int32_t phase0;          /* ABI 3: opt-in syllable T-zero onset FFT at each confirmed onset (default 0) */
+    int32_t tempo_adapt;     /* ABI 4: opt-in tempo-adaptive theta-PLL timing (default 0) */
 } WkRunnerConfig;
 
 /* Statistics snapshot. */

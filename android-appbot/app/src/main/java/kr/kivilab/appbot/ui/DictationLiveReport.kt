@@ -20,7 +20,19 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
         // Levels and counts only, never sound: the last utterance and the utterances that ended with no word.
         val inputDbfs: Int? = null, val liftDb: Int? = null, val silentStreams: Long = 0,
         // Utterances that began while no streaming engine was ready (or the grant was off): they got no live words.
-        val streamsNotBegun: Long = 0)
+        val streamsNotBegun: Long = 0,
+        // Additive reason counters beside dropped_clips / finals_from_live_words: they never change those totals.
+        val droppedBracketRemark: Long = 0, val droppedArchiveRefusal: Long = 0, val droppedNoLive: Long = 0,
+        val fromLiveDecodeNull: Long = 0, val finalLimitHits: Long = 0) {
+        /** One additive reason counter, by name. */
+        fun reason(kind: Reason): Long = when (kind) {
+            Reason.DROPPED_BRACKET_REMARK -> droppedBracketRemark
+            Reason.DROPPED_ARCHIVE_REFUSAL -> droppedArchiveRefusal
+            Reason.DROPPED_NO_LIVE -> droppedNoLive
+            Reason.FROM_LIVE_DECODE_NULL -> fromLiveDecodeNull
+            Reason.FINAL_LIMIT_HIT -> finalLimitHits
+        }
+    }
 
     @Volatile private var state = Snapshot()
     fun snapshot(): Snapshot = state
@@ -67,6 +79,30 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
             !archived -> state.copy(droppedClips = state.droppedClips + 1)
             fromLive -> state.copy(finalsFromLive = state.finalsFromLive + 1)
             else -> state.copy(finals = state.finals + 1)
+        }
+    }
+
+    /** The dictation worker each additive reason counter is observed on (dictation_status counters.reason_threads). */
+    enum class ThreadTag(val key: String) {
+        CAPTURE("capture"), VAD("vad"), LIVE_WINDOW("live_window"), FINAL_QUEUE("final_queue"), ARCHIVE("archive")
+    }
+
+    /** Why a clip was dropped, or a sentence came from its live words: additive, never part of [submitted]. */
+    enum class Reason(val thread: ThreadTag, val key: String) {
+        DROPPED_BRACKET_REMARK(ThreadTag.ARCHIVE, "dropped_bracket_remark"),
+        DROPPED_ARCHIVE_REFUSAL(ThreadTag.ARCHIVE, "dropped_archive_refusal"),
+        DROPPED_NO_LIVE(ThreadTag.FINAL_QUEUE, "dropped_no_live"),
+        FROM_LIVE_DECODE_NULL(ThreadTag.FINAL_QUEUE, "from_live_decode_null"),
+        FINAL_LIMIT_HIT(ThreadTag.FINAL_QUEUE, "final_limit_hits")
+    }
+
+    @Synchronized fun reason(kind: Reason) {
+        state = when (kind) {
+            Reason.DROPPED_BRACKET_REMARK -> state.copy(droppedBracketRemark = state.droppedBracketRemark + 1)
+            Reason.DROPPED_ARCHIVE_REFUSAL -> state.copy(droppedArchiveRefusal = state.droppedArchiveRefusal + 1)
+            Reason.DROPPED_NO_LIVE -> state.copy(droppedNoLive = state.droppedNoLive + 1)
+            Reason.FROM_LIVE_DECODE_NULL -> state.copy(fromLiveDecodeNull = state.fromLiveDecodeNull + 1)
+            Reason.FINAL_LIMIT_HIT -> state.copy(finalLimitHits = state.finalLimitHits + 1)
         }
     }
 
@@ -212,7 +248,19 @@ internal object DictationLiveReport {
                 ?: JSONObject.NULL)
             .put("counters", if (!started) JSONObject.NULL else JSONObject().put("since_ms", i.stats.startedAtMs)
                 .put("live_updates", i.stats.liveUpdates).put("finals", i.stats.finals).put("finals_from_live_words", i.stats.finalsFromLive)
-                .put("dropped_clips", i.stats.droppedClips))
+                .put("dropped_clips", i.stats.droppedClips)
+                .put("dropped_bracket_remark", i.stats.droppedBracketRemark)
+                .put("dropped_archive_refusal", i.stats.droppedArchiveRefusal)
+                .put("dropped_no_live", i.stats.droppedNoLive)
+                .put("from_live_decode_null", i.stats.fromLiveDecodeNull)
+                .put("final_limit_hits", i.stats.finalLimitHits)
+                // The same additive counters grouped by the worker thread that observes them.
+                .put("reason_threads", JSONObject().apply {
+                    for (tag in DictationLiveStats.ThreadTag.entries) put(tag.key, JSONObject().apply {
+                        for (reason in DictationLiveStats.Reason.entries)
+                            if (reason.thread == tag) put(reason.key, i.stats.reason(reason))
+                    })
+                }))
             .put("version_code", i.versionCode)
     }
 }
