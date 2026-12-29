@@ -3,6 +3,12 @@
 #include <jni.h>
 #include <algorithm>
 #include <limits>
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 namespace {
 using Runner = WkRunnerHandle;
@@ -17,6 +23,49 @@ void wipe(jshort (&v)[320]) {
 }
 }
 extern "C" {
+// Private local Rank15 DB bootstrap only. No arbitrary destination, no link or replace fallback.
+JNIEXPORT jint JNICALL Java_kr_kivilab_appbot_ui_Rank15LocalCandidateBootstrap_00024Native_renameNoReplace(
+    JNIEnv* env, jclass, jstring parent, jstring temporary, jlong dev, jlong ino,
+    jlong tempDev, jlong tempIno) {
+#if defined(SYS_renameat2)
+    if (!parent || !temporary) return 4;
+    const char* path = env->GetStringUTFChars(parent, nullptr);
+    if (!path) return 5;
+    const char* name = env->GetStringUTFChars(temporary, nullptr);
+    if (!name) { env->ReleaseStringUTFChars(parent, path); return 5; }
+    const auto n = std::strlen(name);
+    bool valid = n > 14 && n <= 80 && std::strncmp(name, ".rank15-v2-", 11) == 0 &&
+        std::strcmp(name + n - 3, ".db") == 0;
+    for (size_t i = 11; valid && i < n - 3; ++i)
+        valid = name[i] >= '0' && name[i] <= '9';
+    int result = 4;
+    if (valid && path[0] == '/') {
+        const int fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (fd >= 0) {
+            struct stat dir{}, src{};
+            if (fstat(fd, &dir) == 0 && S_ISDIR(dir.st_mode) &&
+                static_cast<jlong>(dir.st_dev) == dev && static_cast<jlong>(dir.st_ino) == ino &&
+                fstatat(fd, name, &src, AT_SYMLINK_NOFOLLOW) == 0 && S_ISREG(src.st_mode) &&
+                static_cast<jlong>(src.st_dev) == tempDev && static_cast<jlong>(src.st_ino) == tempIno) {
+                constexpr unsigned noReplace = 1; // Linux RENAME_NOREPLACE ABI
+                if (syscall(SYS_renameat2, fd, name, fd, "dictation-rank15-local-v1.db", noReplace) == 0) result = 0;
+                else {
+                    const int e = errno;
+                    result = e == EEXIST ? 1 : (e == ENOSYS || e == EINVAL || e == EOPNOTSUPP) ? 2 :
+                        (e == EACCES || e == EPERM) ? 3 : 5;
+                }
+            }
+            close(fd);
+        } else result = errno == EACCES || errno == EPERM ? 3 : 5;
+    }
+    env->ReleaseStringUTFChars(temporary, name);
+    env->ReleaseStringUTFChars(parent, path);
+    return result;
+#else
+    (void)env; (void)parent; (void)temporary; (void)dev; (void)ino; (void)tempDev; (void)tempIno;
+    return 2;
+#endif
+}
 JNIEXPORT jlong JNICALL Java_kr_kivilab_appbot_ui_WkHushCaptureTracker_00024Native_create(JNIEnv*, jclass) {
     try {
         if (wk_shorthand_abi_version() != 4) return 0;

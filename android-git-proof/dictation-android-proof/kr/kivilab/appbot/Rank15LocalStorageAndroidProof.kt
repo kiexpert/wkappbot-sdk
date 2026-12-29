@@ -61,6 +61,31 @@ internal object Rank15LocalStorageAndroidProof {
         val before = f.readBytes()
         check(Rank15LocalCandidateBootstrap.ensure(f){true} == Rank15LocalCandidateBootstrap.Outcome.EXISTS)
         check(before.contentEquals(f.readBytes()))
+        // Force a competing destination after the initial path check, before native publication.
+        val race = File(dir, "race").also { check(it.mkdir()) }
+        val existing = File(race, Rank15LocalCandidateSchema.DB_NAME)
+        val sentinel = byteArrayOf(19, 23, 31)
+        val lostRace = Rank15LocalCandidateBootstrap.ensure(existing, { s ->
+            if (s == Rank15LocalCandidateBootstrap.Stage.RENAME_DESTINATION) {
+                check(existing.createNewFile())
+                existing.writeBytes(sentinel)
+            }
+        }) { true }
+        check(lostRace == Rank15LocalCandidateBootstrap.Outcome.EXISTS && existing.readBytes().contentEquals(sentinel)) {
+            "atomic no-replace race failed: outcome=$lostRace"
+        }
+        val danglingDir = File(dir, "dangling").also { check(it.mkdir()) }
+        val dangling = File(danglingDir, Rank15LocalCandidateSchema.DB_NAME)
+        val danglingTarget = File(danglingDir, "missing-target")
+        val refusedDangling = Rank15LocalCandidateBootstrap.ensure(dangling, { stage ->
+            if (stage == Rank15LocalCandidateBootstrap.Stage.RENAME_DESTINATION) {
+                android.system.Os.symlink(danglingTarget.path, dangling.path)
+            }
+        }) { true }
+        check(refusedDangling == Rank15LocalCandidateBootstrap.Outcome.EXISTS &&
+            android.system.OsConstants.S_ISLNK(android.system.Os.lstat(dangling.path).st_mode) &&
+            !danglingTarget.exists()) { "atomic no-replace dangling race failed: outcome=$refusedDangling" }
+        check(dangling.delete())
         open(f, true).use { db ->
             check(Rank15LocalCandidateSchema.ready(db))
             check(count(db,"SELECT count(*) FROM local_rank15_observation")==0)
