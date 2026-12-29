@@ -635,9 +635,10 @@ class McpServer : Service() {
             // Which app is calling: the owner of this loopback connection, when the OS lets us read it (else clientInfo alone names it).
             val callerUid = runCatching { CallerResolver.resolveUid(c.port, PORT) }.getOrNull()
             val callerPackage = callerUid?.let { CallerResolver.packageFor(this, it) }
-            val reply = dispatch(requestBody, presented!!,
-                ownerGitOAuth = oauthAuthorized && publicBase == "https://wkappbot-mcp.kiexpert.workers.dev",
-                publicBase = publicBase, callerUid = callerUid, callerPackage = callerPackage, sessionHeader = sessionForCall, localTransport = directLocal)
+            val owns = ownerDecision(headers["x-appbot-bridge-proof"], presented!!, oauthAuthorized, publicBase)
+            val reply = dispatch(requestBody, presented,
+                ownerGitOAuth = owns.allowed, publicBase = publicBase, callerUid = callerUid, callerPackage = callerPackage,
+                sessionHeader = sessionForCall, localTransport = directLocal, ownerAsk = owns.ask)
             val sessionHeaders = mintedSession?.let { mapOf("Mcp-Session-Id" to it) } ?: emptyMap()
             if (reply == null) respond(writer, 202, "", headers = sessionHeaders) else respond(writer, 200, reply.toString(), "application/json", sessionHeaders)
         }
@@ -691,6 +692,23 @@ class McpServer : Service() {
         }
     }
 
+    /** The one owner-write answer for a request; every owner gate below reads what this says. */
+    private fun ownerDecision(proof: String?, token: String, oauthAuthorized: Boolean, publicBase: String?): OwnerWriteConsent.Decision {
+        val viaBridge = proof != null && java.security.MessageDigest.isEqual(proof.toByteArray(), DeviceBridge.proof.toByteArray())
+        val named = if (oauthAuthorized) null
+            else ClientSessions.nameFor(this, token)?.let { OwnerAsk(ClientRegistry.digest(token), it) }
+        return OwnerWrite.consent(this).decision(BuildConfig.OWNER_GIT_RELEASE, oauthAuthorized, publicBase, viaBridge, named)
+    }
+
+    /** An owner gate's refusal: the plain sentence, or, for a connection that may ask, the card on the phone. */
+    private fun ownerRefusal(message: String, ask: OwnerAsk?): JSONObject {
+        if (ask == null) return textResult(message, true)
+        val waiting = OwnerWrite.consent(this).ask(ask.tokenId, ask.name)
+        if (waiting.raise) OwnerWriteNotice.show(applicationContext, waiting.card)
+        val answer = waiting.answer()
+        return textResult(answer.toString(), true).put("structuredContent", answer)
+    }
+
     private val sessionIds by lazy {
         McpSessionIds(store = object : McpSessionIds.Store {
             private val prefs = applicationContext.getSharedPreferences("mcp_sessions", MODE_PRIVATE)
@@ -728,6 +746,8 @@ class McpServer : Service() {
         override fun toolList() = this@McpServer.toolList()
         override fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?) =
             WindowCapture.activity.during { this@McpServer.callTool(name, args, ownerGitOAuth, callerKey, controlReturn) }
+        override fun callToolAsking(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?, ownerAsk: OwnerAsk?) =
+            WindowCapture.activity.during { this@McpServer.callTool(name, args, ownerGitOAuth, callerKey, controlReturn, ownerAsk) }
         override fun ownWindowRead(name: String, args: JSONObject) = WindowCapture.activity.during { OwnWindowRead.call(name, args) }
         override fun observeUnpaired(token: String, publicBase: String, toolCall: Boolean) {
             ChatGptOAuth.observePairing(this@McpServer, token, publicBase, toolCall, AiNotificationTools::observe)
@@ -824,8 +844,8 @@ class McpServer : Service() {
     /** JSON-RPC dispatch. Returns null for notifications (no id). `token` identifies the caller for the registry -- never logged or echoed back. */
     internal fun dispatch(raw: String, token: String, ownerGitOAuth: Boolean = false,
                           publicBase: String? = null, callerUid: Int? = null, callerPackage: String? = null,
-                          sessionHeader: String? = null, localTransport: Boolean = false): JSONObject? =
-        dispatcher.dispatch(raw, token, ownerGitOAuth, publicBase, callerUid, callerPackage, sessionHeader, localTransport)
+                          sessionHeader: String? = null, localTransport: Boolean = false, ownerAsk: OwnerAsk? = null): JSONObject? =
+        dispatcher.dispatch(raw, token, ownerGitOAuth, publicBase, callerUid, callerPackage, sessionHeader, localTransport, ownerAsk)
 
     /** Debuggable (CI emulator) builds only: files/gate-bypass lets the stateless QA scripts reach action tools. Never in release builds. */
     private fun gateBypassedForEmulatorQa(): Boolean =
@@ -994,7 +1014,7 @@ class McpServer : Service() {
     private val coreExportsCache = object { private var key: String? = null; private var value: Set<String> = emptySet()
         @Synchronized fun get(listed: String?): Set<String> { if (listed != key) { key = listed; value = CoreRoute.exportsOf(listed) }; return value } }
 
-    private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject {
+    private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?, ownerAsk: OwnerAsk? = null): JSONObject {
         // Version is host-owned: never let an old or hot-swapped core shadow its own identity.
         if (name == "core_status") return textResult(CoreHost.status(applicationContext)
             .put("shell", ShellTool.status(applicationContext))
@@ -1041,7 +1061,7 @@ class McpServer : Service() {
         }
         if (GitHubTools.owns(name)) {
             val argv = GitHubTools.argv(name, a) ?: return textResult("invalid_arguments", true)
-            return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(argv)), ownerGitOAuth, callerKey, controlReturn)
+            return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(argv)), ownerGitOAuth, callerKey, controlReturn, ownerAsk)
         }
         var exec: ExecTool.Parsed? = null
         val coreArgs = if (name == "wkappbot_cli") {
@@ -1064,7 +1084,7 @@ class McpServer : Service() {
                 CoreCommandGate.ghRefusal(applicationContext, CoreCommandGate.cliLine(argv, null).removePrefix("wkappbot "))
                     ?.let { return textResult(it, true) }
                 val own = GhShape.typed(argv) ?: return textResult("not available: this gh command is not one the app has", true)
-                return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(own)), ownerGitOAuth, callerKey, controlReturn)
+                return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(own)), ownerGitOAuth, callerKey, controlReturn, ownerAsk)
             }
             val shell = shCommand(raw)
             // exec bash -c "<cmd>": the harness judges the command text itself, exactly like `sh <cmd>`
@@ -1138,7 +1158,7 @@ class McpServer : Service() {
                     }
                     JSONObject().put("versionCode", version).put("sha256", argv[3])
                 } else JSONObject()
-                return callTool(method, params, ownerGitOAuth, callerKey, controlReturn)
+                return callTool(method, params, ownerGitOAuth, callerKey, controlReturn, ownerAsk)
             }
             if (argv.getOrNull(0).equals("a11y", ignoreCase = true) &&
                 argv.getOrNull(1).equals("type", ignoreCase = true) && !FlowSteps.cliTargeted(argv)) {
@@ -1178,7 +1198,8 @@ class McpServer : Service() {
             if (GitHubReviewLifecycle.owns(argv)) {
                 if (!BuildConfig.OWNER_GIT_RELEASE || !ownerGitOAuth || raw !is JSONArray ||
                     (0 until raw.length()).any { raw.opt(it) !is String })
-                    return textResult("GitHub PR changes require the paired owner repository connection and typed argv", true)
+                    return ownerRefusal("GitHub PR changes require the paired owner repository connection and typed argv",
+                        ownerAsk.takeIf { !ownerGitOAuth && raw is JSONArray })
                 val query=GitHubReviewLifecycle.parse(argv) ?: return textResult("invalid_arguments",true)
                 val reply=OwnerGitWorkspace.githubReviewLifecycle(applicationContext,query)
                 return textResult(reply.toString(),reply.has("error")).also { if(!reply.has("error")) it.put("structuredContent",reply) }
@@ -1192,7 +1213,7 @@ class McpServer : Service() {
             if (GitHubPendingTools.owns(argv)) return textResult(GitHubPendingTools.error(argv[3]).toString(), true)
             if (GitHubWriteTools.owns(argv)) {
                 if (!BuildConfig.OWNER_GIT_RELEASE || !ownerGitOAuth)
-                    return textResult("GitHub writes require the paired owner repository connection", true)
+                    return ownerRefusal("GitHub writes require the paired owner repository connection", ownerAsk)
                 if (raw !is JSONArray || (0 until raw.length()).any { raw.opt(it) !is String })
                     return textResult("GitHub writes require typed string argv", true)
                 val op = GitHubWriteTools.parse(argv) ?: return textResult("invalid_arguments", true)
@@ -1208,7 +1229,7 @@ class McpServer : Service() {
             if (argv.firstOrNull() == "git" &&
                 argv.getOrNull(1) in setOf("login", "status", "branch-create", "file-write", "file-edit", "commit", "push")) {
                 if (!BuildConfig.OWNER_GIT_RELEASE || !ownerGitOAuth) {
-                    return textResult("Git changes require owner opt-in and the paired fixed Device Bridge OAuth connection", true)
+                    return ownerRefusal("Git changes require owner opt-in and the paired fixed Device Bridge OAuth connection", ownerAsk)
                 }
                 if (raw !is JSONArray || raw.length() !in 2..5 || (0 until raw.length()).any { raw.opt(it) !is String }) {
                     return textResult("Git changes require typed string argv", true)

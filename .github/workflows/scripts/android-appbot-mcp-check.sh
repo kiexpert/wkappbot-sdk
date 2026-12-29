@@ -1392,6 +1392,17 @@ focus_add_field() {
   done
   return 1
 }
+print_rows() {
+    python3 - "$1" <<'PY_ROWS'
+import re, sys, xml.etree.ElementTree as ET
+try:
+    ids = [(n.get("resource-id"), re.findall(r"\d+", n.get("bounds") or "")) for n in ET.parse("ui.xml").iter("node")]
+    print("add field look %s: %s" % (sys.argv[1], " ".join("%s@%s-%s" % (i, b[1], b[3]) for i, b in ids
+          if i and len(b) == 4 and re.match(r"(settings_|home_|core_|device_|runtime)", i))))
+except Exception as e:
+    print("add field look %s: no dump (%s)" % (sys.argv[1], e))
+PY_ROWS
+}
 FOUND_ADD_FIELD=""
 # The list keeps whatever position an earlier step left it at ("open" only says the pinned toggle shows), and a swipe can
 # fling past a row: search downward from here, then once more from the top. Each miss prints the rows on screen.
@@ -1402,15 +1413,7 @@ for from in here top slow; do
   looks=12; [ "$from" != slow ] || looks=30
   for i in $(seq 1 $looks); do
     if tap_by_resid "settings_add_token_field"; then FOUND_ADD_FIELD=1; echo "add field found: from $from, look $i"; break 2; fi
-    python3 - "$from $i" <<'PY_ROWS'
-import re, sys, xml.etree.ElementTree as ET
-try:
-    ids = [(n.get("resource-id"), re.findall(r"\d+", n.get("bounds") or "")) for n in ET.parse("ui.xml").iter("node")]
-    print("add field look %s: %s" % (sys.argv[1], " ".join("%s@%s-%s" % (i, b[1], b[3]) for i, b in ids
-          if i and len(b) == 4 and re.match(r"(settings_|home_|core_|device_|runtime)", i))))
-except Exception as e:
-    print("add field look %s: no dump (%s)" % (sys.argv[1], e))
-PY_ROWS
+    print_rows "$from $i"
     if [ "$from" = slow ]; then adb shell input swipe 540 1400 540 1000 900; else adb shell input swipe 540 1650 540 500 300; fi
     sleep 1
   done
@@ -1419,16 +1422,10 @@ done
 focus_add_field || echo "warn: the add field never reported focus; typing anyway (the read-back below decides)"
 # The token is written with commit() (synchronous), so a miss here means the UI taps did not take (the red run 48963651134 of PR 870: focus on MainActivity,
 # no crash, no token). The same run steps passed on main's run 48955524190. Type + tap is retried up to 3 times, each followed by a 6 s poll of the prefs.
-TOKEN2=""
-for attempt in 1 2 3; do
-  if [ "$attempt" -gt 1 ]; then
-    echo "second token not in the prefs yet; retrying the add (attempt $attempt)"
-    focus_add_field || true
-    adb shell input keyevent KEYCODE_MOVE_END
-    for _ in $(seq 1 30); do adb shell input keyevent KEYCODE_DEL; done   # clear anything typed before the tap failed
-  fi
-  # Text typed before the keyboard's input connection is up is silently dropped (red run 50545749728: three attempts, no token): wait for the IME,
-  # type, then READ the field back and retype until it holds exactly the name before any tap on the add button.
+# Text typed before the keyboard's input connection is up is silently dropped (red run 50545749728: three attempts, no token): wait for the IME,
+# type, then READ the field back and retype until it holds exactly the name before any tap on the add button.
+type_second_name() {
+  local typed
   sleep 2
   for typed in 1 2 3; do
     adb shell input text "proof-second"; sleep 1
@@ -1438,14 +1435,65 @@ for attempt in 1 2 3; do
     adb shell input keyevent KEYCODE_MOVE_END
     for _ in $(seq 1 30); do adb shell input keyevent KEYCODE_DEL; done
   done
-  # The soft keyboard or the scroll position can hide the button after typing (red run 50521342105): close the keyboard when it is up, scroll, retry the tap.
-  ADD_BTN=""
-  for _ in $(seq 1 4); do
-    if tap_by_resid "settings_add_token_button"; then ADD_BTN=1; break; fi
-    if adb shell dumpsys input_method | grep -q "mInputShown=true"; then adb shell input keyevent KEYCODE_BACK; fi
-    sleep 1; adb shell input swipe 540 1650 540 700 300; sleep 1
+}
+close_keyboard() {
+  if adb shell dumpsys input_method | grep -q "mInputShown=true"; then adb shell input keyevent KEYCODE_BACK; sleep 1; fi
+}
+# Is the row on screen now? Looks only, taps nothing.
+row_shown() {
+  adb shell rm -f /sdcard/ui.xml; rm -f ui.xml
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
+  grep -q "resource-id=\"$1\"" ui.xml
+}
+# Back to the add field from wherever the list is: from the top, in short slow drags.
+find_add_field_again() {
+  local i
+  row_shown "settings_add_token_field" && return 0
+  scroll_home_top
+  for i in $(seq 1 30); do
+    row_shown "settings_add_token_field" && return 0
+    print_rows "again $i"
+    adb shell input swipe 540 1400 540 1000 900
+    sleep 1
   done
-  [ -n "$ADD_BTN" ] || tap_by_resid_required "settings_add_token_button"
+  return 1
+}
+# The keyboard or the scroll position can hide the button after typing (red run 50521342105; job 162286418068: the list was already past it and only
+# downward swipes followed). Close the keyboard and look first; then go back to the field, prove the name again, and step down to the button.
+press_add_button() {
+  local i
+  tap_by_resid "settings_add_token_button" && return 0
+  close_keyboard
+  tap_by_resid "settings_add_token_button" && return 0
+  print_rows "button miss"
+  find_add_field_again || echo "warn: the add field was not found again"
+  if [ "$(add_field_text)" != "proof-second" ]; then
+    focus_add_field || true
+    adb shell input keyevent KEYCODE_MOVE_END
+    for _ in $(seq 1 30); do adb shell input keyevent KEYCODE_DEL; done
+    type_second_name
+    close_keyboard
+  fi
+  for i in $(seq 1 8); do
+    tap_by_resid "settings_add_token_button" && return 0
+    print_rows "button $i"
+    adb shell input swipe 540 1300 540 1100 600
+    sleep 1
+  done
+  tap_by_resid_required "settings_add_token_button"
+}
+TOKEN2=""
+for attempt in 1 2 3; do
+  if [ "$attempt" -gt 1 ]; then
+    echo "second token not in the prefs yet; retrying the add (attempt $attempt)"
+    find_add_field_again
+    focus_add_field || true
+    adb shell input keyevent KEYCODE_MOVE_END
+    for _ in $(seq 1 30); do adb shell input keyevent KEYCODE_DEL; done   # clear anything typed before the tap failed
+  fi
+  type_second_name
+  press_add_button
   for i in $(seq 1 6); do
     TOKEN2="$(debug_token proof-second)"
     [ -n "$TOKEN2" ] && break
@@ -1555,10 +1603,7 @@ done
 PAIRING_BEFORE="$(notify_smoke pairing-id)"
 tap_by_resid_required "ai_notification_back"
 ROTATE_FOUND=""
-for i in $(seq 1 12); do
-  if tap_by_resid "token_rotate_proof-second"; then ROTATE_FOUND=1; break; fi
-  adb shell input swipe 540 1570 540 850 280
-done
+if tap_scroll_resid "token_rotate_proof-second"; then ROTATE_FOUND=1; fi # down, then again from the top
 [ -n "$ROTATE_FOUND" ] || { echo "FAIL: named credential rotation control not visible"; exit 1; }
 CONFIRM_FOUND=""
 for i in $(seq 1 6); do

@@ -47,10 +47,10 @@ object ClientSessions {
     fun list(ctx: Context): List<ClientRegistry.TokenEntry> = bound(ctx).list()
     fun ensureAtLeastOne(ctx: Context): List<ClientRegistry.TokenEntry> = bound(ctx).ensureAtLeastOne()
     fun add(ctx: Context, name: String): ClientRegistry.TokenEntry = bound(ctx).add(name)
-    fun revoke(ctx: Context, id: String) = bound(ctx).revoke(id)
+    fun revoke(ctx: Context, id: String) { bound(ctx).revoke(id); OwnerWrite.consent(ctx).revoke(id) }
     fun freshSecret(id: String): String? = registry.freshSecret(id)
     internal fun <T> withNamed(ctx: Context, token: String, block: (AiPairing) -> T): T? = bound(ctx).withNamed(token, block)
-    internal fun rotate(ctx: Context, id: String): ClientRegistry.TokenEntry? = bound(ctx).rotate(id)
+    internal fun rotate(ctx: Context, id: String): ClientRegistry.TokenEntry? = bound(ctx).rotate(id)?.also { OwnerWrite.consent(ctx).revoke(id) }
     fun nameFor(ctx: Context, token: String): String? = bound(ctx).nameFor(token)
     fun isValid(ctx: Context, token: String): Boolean = bound(ctx).isValid(token)
     fun recordActivity(ctx: Context, token: String, initializeClientInfo: JSONObject? = null) = bound(ctx).recordActivity(token, initializeClientInfo)

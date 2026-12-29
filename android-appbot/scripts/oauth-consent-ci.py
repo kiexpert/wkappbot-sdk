@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Emulator walk of the whole connect road with ONE owner tap: dynamic register, authorize (the phone shows the consent
-card), the test taps "Allow" through accessibility by name like the owner, token, initialize, first tool call.
+card), the test taps "Allow" by name like the owner and confirms a test screen lock, token, initialize, first tool call.
+Also proves that without a screen lock the tap approves nothing.
 Prints "PAIRING RESULT n/n" and "OWNER TAPS k"; fails when k > 1. Saves the card screenshot to consent-render/."""
-import base64, hashlib, json, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import atexit, base64, hashlib, json, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 
 if not os.environ.get("APPBOT_PKG"):
@@ -12,6 +13,7 @@ if not os.environ.get("APPBOT_PKG"):
 BASE = "http://127.0.0.1:8765"
 REDIRECT = "https://claude.ai/api/mcp/auth_callback"  # labelled "Claude": keeps the later single-"ChatGPT"-recipient OAuth probe unambiguous
 PKG = os.environ.get("APPBOT_PKG", "kr.kivilab.appbot.debug")
+PIN = "1234"  # a throwaway emulator lock, cleared on exit
 taps = 0
 checks = 0
 total = 0
@@ -89,7 +91,28 @@ check("the consent card shows an Allow button", point is not None)
 os.makedirs("consent-render", exist_ok=True)
 with open("consent-render/consent-card.png", "wb") as f:
     f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
-subprocess.run(["adb", "shell", "input", "tap", str(point[0]), str(point[1])], check=True); taps += 1
+def adb(*args):
+    subprocess.run(["adb", "shell"] + list(args), check=False, stdout=subprocess.DEVNULL)
+
+
+# no screen lock on this emulator: the tap must leave the request waiting
+adb("input", "tap", str(point[0]), str(point[1]))
+time.sleep(3)
+check("without a screen lock the tap approves nothing", json.loads(req("/authorize/status?id=" + pend)[2]).get("state") == "pending")
+
+adb("locksettings", "set-pin", PIN)
+atexit.register(adb, "locksettings", "clear", "--old", PIN)
+point = None
+for _ in range(15):
+    point = find_allow()
+    if point: break
+    time.sleep(1)
+check("the card is still there after the refusal", point is not None)
+adb("input", "tap", str(point[0]), str(point[1])); taps += 1
+time.sleep(4)
+check("the tap alone still waits for the screen lock", json.loads(req("/authorize/status?id=" + pend)[2]).get("state") == "pending")
+adb("input", "text", PIN)
+adb("input", "keyevent", "66")
 
 redirect = ""
 for _ in range(20):
@@ -98,7 +121,7 @@ for _ in range(20):
     if j.get("state") == "approved" and j.get("redirect"): redirect = j["redirect"]; break
     time.sleep(0.5)
 code = urllib.parse.parse_qs(urllib.parse.urlparse(redirect).query).get("code", [""])[0]
-check("one Allow tap approves the connection (code issued)", len(code) == 64)
+check("one Allow tap and the screen lock approve the connection (code issued)", len(code) == 64)
 check("the approval cannot be replayed into a second code", json.loads(req("/authorize/status?id=" + pend)[2]).get("redirect") in (None, ""))
 
 status, _, body = req("/token", "POST", {"grant_type": "authorization_code", "client_id": client_id, "code": code,
