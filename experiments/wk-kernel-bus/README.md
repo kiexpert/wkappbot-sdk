@@ -26,7 +26,7 @@
 |---|---|
 | `SPEC.md` | v1 사양 — 이벤트 7필드·프라이버시 불변식, 가상 시계, 게이트, 4버스 계약(`audio.mix` 팬아웃·단일 뮤트·기준신호 루프백 / `input.bus` 단일 입구·vault 마스킹 / `pty.session` 30초 캡 없는 스트림·ANSI 1화면·안전 회수 / `timer.watch` 마감·폴링·재시도), `replay`(seek/step), 상태 재도출, **C# 코어 + C++20 링버퍼/실시간 소트(`extern "C"` P/Invoke) 내장 로드맵**, 한계 |
 | `kernel_bus.mjs` | 레퍼런스 구현: `createVirtualClock`, `createKernelBus({clock, gate, tid, record_capacity})` → `bus.audio/input/pty/timer` + `record()/jsonl()/summary()/replay()`, `replayTimeline`, `canonicalJson`, `sha256Hex`. 외부 의존 0 |
-| `test_kernel_bus.mjs` | Node 24 계약 테스트 **212 체크** (40여 시나리오: 팬아웃·뮤트·기준신호, 비밀값 0 B, PTY 600초 생존·ANSI·회수, 타이머 기한 순서·재시도, 게이트 0 호출, **replay 2회 바이트 동일·라이브 상태 동치**) |
+| `test_kernel_bus.mjs` | Node 24 계약 테스트 **233 체크** (40여 시나리오: 팬아웃·뮤트·기준신호, 비밀값 0 B, PTY 600초 생존·ANSI·회수, 타이머 기한 순서·재시도, 게이트 0 호출, **replay 2회 바이트 동일·라이브 상태 동치**) |
 | `README.md` | 이 문서 — 3줄 요약 + 라인업 · 파일 · 검증 · 테스트 범위 |
 
 ## 검증
@@ -34,7 +34,7 @@
 ```sh
 node experiments/wk-kernel-bus/test_kernel_bus.mjs
 # {"suite":"wk_kernel_bus","node":"v24.24.0","v8":"13.6.233.17-node.66","schema":"wk_kernel.bus/1",
-#  "record_schema":"wk_kernel.bus.event/1","replay_schema":"wk_kernel.replay/1","pass":212,"fail":0,"failures":[]}
+#  "record_schema":"wk_kernel.bus.event/1","replay_schema":"wk_kernel.replay/1","pass":233,"fail":0,"failures":[]}
 
 bash scripts/public-safety-scan.sh experiments/wk-kernel-bus     # PUBLIC-SAFETY HITS 0
 python3 scripts/private-name-check.py . --owner kiexpert --hash 754961bb6a5574dd   # hits=0
@@ -43,7 +43,7 @@ python3 scripts/private-name-check.py . --owner kiexpert --hash 754961bb6a5574dd
 - 검증 환경: Node **v24.24.0** (V8 13.6.233.17-node.66), 외부 패키지 0, `.wasm` 0.
 - 테스트의 비밀값·마커 문자열은 전부 런타임 합성 상수이며 파일에 실제 비밀 리터럴 0.
 
-## 계약 테스트 범위 (212 체크)
+## 계약 테스트 범위 (233 체크)
 
 | 절 | 내용 |
 |---|---|
@@ -57,6 +57,7 @@ python3 scripts/private-name-check.py . --owner kiexpert --hash 754961bb6a5574dd
 | 7 | **원장 위생**: 7필드 순서·seq 연속·mono_us 비감소·도메인·jsonl 줄 수·`record()` 복사본·`record_capacity` 드롭·`tid`·기본 시계 |
 | 8 | **`replay`**: 4버스 시나리오 원장에서 2회 재생 **바이트 동일**·`state_hash`=sha256(canonical state)·**replay 상태 == 라이브 `bus.summary()`**·`from_seq` seek·`to_seq` step·창 재생·bus별 핸들러 맵·seq 구멍/시각 역행/잘못된 이벤트 거부·여분 필드 무시·동결 입력 불변·핸들러가 보는 가상 시계 == 각 `mono_us` |
 | 9 | 모든 API의 모르는 필드 무시 + 레코드에 여분 필드 0 |
+| 10 | 적대적 리뷰 회귀: 비밀 플래그 비정상 타입·fanout 중 구독·청크에 걸친 이스케이프/UTF-8·타이머 핸들러·게이트 누락·창 밖 순서 검증 |
 
 ## 한계 (요약, 전문은 SPEC 9절)
 

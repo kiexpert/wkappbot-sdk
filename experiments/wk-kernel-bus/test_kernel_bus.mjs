@@ -699,6 +699,125 @@ function eqKeys(a, b) {
   check(recs.every((r) => eqKeys(Object.keys(r), RECORD_FIELDS)), '9.7 unknown fields never enter records');
 }
 
+// ───────────────────────────────────── 10. regressions (adversarial review)
+{
+  const mk = (o = {}) => {
+    const clock = createVirtualClock();
+    return { clock, bus: createKernelBus({ clock, ...o }) };
+  };
+  const sent = (extra) => {
+    const { bus } = mk();
+    let got = null;
+    bus.input.subscribe('a', (e) => { got = e; });
+    bus.input.send({ source: 'wkweb', kind: 'fill', value: 'S3CRET', ...extra });
+    return JSON.stringify(got);
+  };
+  check(!sent({ vault: ['prod'] }).includes('S3CRET'), '10.1 non-string vault still masks (fail closed)');
+  check(!sent({ secret: 'true' }).includes('S3CRET'), '10.2 truthy non-boolean secret still masks');
+  {
+    let reads = 0;
+    const { bus } = mk();
+    let got = null;
+    bus.input.subscribe('a', (e) => { got = e; });
+    bus.input.send({ source: 'wkweb', kind: 'fill', secret: true, value: 'S3CRET', get vault() { return reads++ < 2 ? 'alias' : 'S3CRET'; } });
+    check(!JSON.stringify(got).includes('S3CRET'), '10.3 entry getters are read once');
+  }
+  {
+    const { bus } = mk();
+    let handled = false;
+    bus.input.setVaultSink(() => ({ then: (_ok, fail) => { handled = typeof fail === 'function'; } }));
+    bus.input.send({ source: 'wkweb', kind: 'fill', secret: true, value: 'S3CRET' });
+    check(handled, '10.4 rejecting async vault sink is handled');
+  }
+  {
+    const { bus } = mk();
+    const late = [];
+    bus.audio.openInput();
+    bus.audio.subscribe('a', () => { bus.audio.subscribe('b', () => late.push('frame')); });
+    bus.input.subscribe('a', () => { bus.input.subscribe('b', () => late.push('input')); });
+    bus.audio.subscribeOutput('a', () => { bus.audio.tapReference('b', () => late.push('ref')); });
+    bus.audio.push('x');
+    bus.input.send({ source: 'keyboard', kind: 'key', key: 'k' });
+    bus.audio.output('y');
+    eq(late, [], '10.5 consumers added during fanout get only later events');
+  }
+  const screenOf = (chunks) => {
+    const { bus } = mk();
+    const id = bus.pty.spawn({ cols: 20, rows: 2 }).session_id;
+    for (const c of chunks) bus.pty.output(id, c);
+    return bus.pty.screen(id).lines;
+  };
+  eq(screenOf(['\x1b[3', '1mred', '\x1b', '[0m!']), ['red!', ''], '10.6 CSI split across chunks');
+  eq(screenOf(['\x1b]0;ti', 'tle\x07a\x1b]8;;u\x1b\\b\x1bPq\x1b\\c']), ['abc', ''], '10.7 OSC/DCS strings not printed');
+  eq(screenOf(['\x1b(Bhi']), ['hi', ''], '10.8 charset designation not printed');
+  eq(screenOf(['\x1b[;5Hx']), ['    x', ''], '10.9 empty CSI parameter keeps its position');
+  eq(screenOf(['abc\x1b[>1u\x1b[ AZ']), ['abcZ', ''], '10.10 private/intermediate CSI do not move the cursor');
+  {
+    const b = Buffer.from('한');
+    eq(screenOf([b.subarray(0, 1), b.subarray(1)]), ['한', ''], '10.11 UTF-8 split across byte chunks');
+  }
+  eq(screenOf([`ab\x1b[${'9;'.repeat(5000)}Hc`]), ['abc', ''], '10.12 oversized CSI is dropped, not buffered');
+  {
+    const { bus, clock } = mk();
+    bus.timer.watch({ id: 'a', after_us: 1, repeat_us: 10 }, () => { bus.timer.cancel('a'); });
+    clock.advance(1);
+    check(clock.pending() === 0 && bus.summary().timer.dones === 0, '10.13 cancel inside handler really cancels');
+  }
+  {
+    const { bus, clock } = mk();
+    bus.timer.watch({ after_us: 1 }, () => { throw new Error('x'); });
+    try { clock.advance(1); } catch { /* old behaviour */ }
+    check(bus.summary().timer.active === 0, '10.14 throwing handler leaves no zombie timer');
+  }
+  {
+    const { bus, clock } = mk();
+    let n = 0;
+    bus.timer.watch({ after_us: 0, retries: 2000 }, () => { n += 1; return 'retry'; });
+    try { clock.advance(0); } catch { /* old behaviour */ }
+    check(n === 2001, '10.15 zero backoff never becomes NaN');
+  }
+  {
+    const { bus } = mk();
+    const r = bus.timer.watch({ after_us: 0, repeat_us: 2 ** 60 });
+    const clock = createVirtualClock({ start_us: 2 ** 53 });
+    check(r.ok === false && clock.nowUs() === 0, '10.16 unsafe integers rejected (repeat cannot stall time)');
+  }
+  {
+    const { bus, clock } = mk();
+    bus.timer.watch({ after_us: 1 }, () => { clock.advance(100); });
+    clock.advance(5);
+    check(clock.nowUs() === 101, '10.17 clock never goes backward after re-entrant advance');
+  }
+  {
+    const { bus } = mk();
+    bus.timer.watch({ id: 't2', after_us: 1 });
+    check(bus.timer.watch({ after_us: 1 }).ok === true, '10.18 auto timer id skips a taken id');
+  }
+  {
+    let locked = false;
+    const { bus } = mk({ gate: () => !locked });
+    bus.audio.subscribe('a', () => {});
+    bus.audio.subscribeOutput('a', () => {});
+    bus.audio.tapReference('a', () => {});
+    bus.input.subscribe('a', () => {});
+    bus.timer.watch({ id: 'a', after_us: 1 });
+    const id = bus.pty.spawn().session_id;
+    locked = true;
+    const res = [
+      bus.audio.unsubscribe('a'), bus.audio.unsubscribeOutput('a'), bus.audio.untapReference('a'),
+      bus.input.unsubscribe('a'), bus.timer.cancel('a'), bus.pty.onData(id, () => {}), bus.pty.screen(id),
+    ];
+    eq(res.map((r) => r.err), Array(7).fill('gate_denied'), '10.19 gate covers removal, cancel and pty readers');
+  }
+  {
+    const { bus } = mk();
+    for (let i = 0; i < 2; i += 1) { bus.audio.openInput(); bus.audio.closeInput(); }
+    const e = bus.record();
+    throwsCode(() => replayTimeline([e[0], e[1], { ...e[3], seq: 9 }, e[2]], null, { to_seq: 3 }), 'ERR_REPLAY_SEQ', '10.20 order is verified outside the window too');
+    check(replayTimeline(e, (ev) => { ev.op = 'zz'; }).events_hash === replayTimeline(e).events_hash, '10.21 handler cannot alter events_hash');
+  }
+}
+
 // ───────────────────────────────────── summary
 const summary = {
   suite: 'wk_kernel_bus',

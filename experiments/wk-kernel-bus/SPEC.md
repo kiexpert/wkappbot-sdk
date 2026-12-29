@@ -85,6 +85,7 @@ const bus = createKernelBus({ clock, gate: ({ bus, op, tid, meta }) => true | fa
 
 - 게이트는 리소스를 건드리기 **전에** 불린다. `meta`에는 구조 정보만 온다(소비자 이름·세션 번호·`source`/`kind` 등). **페이로드·비밀값·원문은 절대 전달되지 않는다.**
 - `false`/`{allow:false}`/예외(던지면 **fail-closed**) → 호출은 `{ ok:false, err:"gate_denied" }`를 돌려받고, **소비자·구독자·세션·타이머 호출 0**, **레코드 0**(`seq`/원장 불변).
+- 해제(`unsubscribe`/`unsubscribe_out`/`untap_ref`)·타이머 `cancel`·PTY `onData`(`op:"on_data"`)·`screen`(`op:"screen"`)도 게이트를 지난다.
 - `gate` 미지정 = 전부 허용. 게이트가 거부한 연산은 하위 상태를 하나도 바꾸지 않는다.
 - 뮤트(`audio.mix`)도 게이트를 지난다 — 소프트 뮤트 스위치(`audio.mute`)와 하드 권한 경계(`gate`)가 겹치는 이중 방어다.
 
@@ -129,7 +130,7 @@ const bus = createKernelBus({ clock, gate: ({ bus, op, tid, meta }) => true | fa
 - **단일 입구**: 입력의 길은 `input.send(entry)` 하나뿐. `source ∈ ["keyboard","wkhush","wkweb"]`, `kind ∈ ["key","text","fill"]`. 소스·종류가 다르면 바로 `bad_source`/`bad_kind`이고 구독자 0 호출. `op`는 `kind`다.
 - 허용 필드: `target`·`key`·`text`·`value`(문자열만, 아니면 `bad_field`). 그 밖의 모르는 필드는 **무시**하고 전달·기록하지 않는다.
 - **vault 주입 마스킹**:
-  - `secret:true` 또는 `vault` 별칭(토큰)이면 `key/text/value`를 `"[redacted]"`로 바꾼 사본을 구독자에게 주고, 같은 마스킹 페이로드로 `payload_hash`를 계산하며, 레코드는 `redacted:true`.
+  - `secret:true` 또는 `vault` 별칭(토큰)이면(그 밖의 truthy `secret`·비정상 타입 `vault`도 안전하게 마스킹) `key/text/value`를 `"[redacted]"`로 바꾼 사본을 구독자에게 주고, 같은 마스킹 페이로드로 `payload_hash`를 계산하며, 레코드는 `redacted:true`.
   - 원본 비밀값은 **단 하나의 주입점** `bus.input.setVaultSink(({source,kind,target,alias}, secret) => …)`로만 전달된다(구독자·레코드·지문·게이트에 0 B). 싱크가 없으면 마스킹된 이벤트만 흐른다.
   - 서로 다른 비밀값이라도 구조가 같으면 `payload_hash`가 같다(마스킹 후 해시).
   - 비밀 플래그가 없는 일반 입력은 `redacted:false`, 본문은 지문만 남는다(전사 본문 0 B).
@@ -151,6 +152,7 @@ const bus = createKernelBus({ clock, gate: ({ bus, op, tid, meta }) => true | fa
 **ANSI 1화면**: 세션마다 `cols × rows` 문자 격자를 유지하고 출력 청크를 먹일 때마다 갱신한다.
 - 지운다/무시한다: SGR(`ESC[…m`), 모드(`ESC[?…h/l`) 등 커서·화면과 무관한 CSI. 화면 문자열에는 ESC 바이트가 없다.
 - 반영한다: 인쇄 문자(코드포인트 1칸), `\r`, `\n`, `\b`, `\t`, 줄바꿈·스크롤, 커서 이동(`H`/`f`/`A`/`B`/`C`/`D`/`G`/`d`), 화면/줄 지우기(`J` 0/1/2/3, `K` 0/1/2), 저장/복원(`s`/`u`).
+- OSC/DCS 문자열과 `ESC ( B` 류는 버리고, 청크 경계에서 끊긴 이스케이프·UTF-8은 이어 붙인다. CSI 인자가 256자를 넘으면 그 시퀀스는 버린다.
 - `screen(id)`는 후행 공백을 지운 `lines`(행 수 고정)와 `cursor:{row,col}`을 준다.
 
 **안전 회수**
@@ -171,7 +173,7 @@ const bus = createKernelBus({ clock, gate: ({ bus, op, tid, meta }) => true | fa
 **계약**
 - 기한은 `now + after_us`(µs). `advance`/`advanceTo`가 기한 순서대로 정확히 그 시각(`mono_us === due_us`)에 발화한다. 같은 기한은 등록 순서.
 - **폴링**: `repeat_us > 0`이면 매 발화 후 `due + repeat_us`로 다시 걸어 `cancel`/`handler → "stop"`까지 반복한다.
-- **재시도**: `handler`가 `"retry"`를 반환하면 `attempt <= retries`인 동안 재예약: 지연 = `backoff_us × 2^(attempt-1)`(µs), `max_backoff_us`가 있으면 그 상한으로 자른다. `"stop"` 또는 다른 반환/소진이면 종료(`done`). 총 시도 = `retries + 1`.
+- **재시도**: `handler`가 `"retry"`를 반환하면 `attempt <= retries`인 동안 재예약: 지연 = `backoff_us × 2^(attempt-1)`(µs), `max_backoff_us`가 있으면 그 상한으로 자른다. `"stop"` 또는 다른 반환/소진이면 종료(`done`). 총 시도 = `retries + 1`. 핸들러 예외는 "다른 반환"과 같고, 시간 인자·기한은 안전 정수여야 한다.
 - `spec.id`는 토큰(기본 `t1`,`t2`…). 활성 중복 id는 `timer_exists`, 잘못된 인자는 `bad_timer`.
 - 게이트는 등록(`op:"watch"`, `meta:{id}`) 시점에 판정한다. 거부되면 타이머·기록 0, `gate_denied`.
 
@@ -276,7 +278,7 @@ const r = replayTimeline(events, handlers, { from_seq?, to_seq?, initial_state? 
 
 ---
 
-## 8. 계약 테스트 (`test_kernel_bus.mjs`, **212 체크**)
+## 8. 계약 테스트 (`test_kernel_bus.mjs`, **233 체크**)
 
 | 절 | 내용 |
 | --- | --- |
@@ -290,6 +292,7 @@ const r = replayTimeline(events, handlers, { from_seq?, to_seq?, initial_state? 
 | 7 | 원장 위생: 7필드 순서, seq 연속, mono_us 비감소, 도메인 검증, jsonl 줄 수, `record()` 복사본, `record_capacity` 드롭, `tid` 옵션·기본 시계 |
 | 8 | **replay**: 시나리오 원장(4버스·마스킹·뮤트·타임아웃·재시도)에서 2회 재생 **바이트 동일**, `state_hash`=sha256(canonical state), **replay 상태 == 라이브 `bus.summary()`**, `bus.replay` 미러, `from_seq` seek·`to_seq` step·창 재생, bus별 핸들러 맵, seq 구멍/시각 역행/잘못된 이벤트 거부, 여분 필드 무시·해시 동일, 동결 입력 불변, 핸들러가 보는 가상 시계 = 각 `mono_us` |
 | 9 | 모르는 필드 무시(모든 API) + 레코드에 여분 필드 0 |
+| 10 | 적대적 리뷰 회귀: 비정상 타입 `secret`/`vault` 마스킹, fanout 중 구독 추가, 청크에 걸친 CSI·UTF-8, OSC/DCS, 타이머 핸들러 취소·예외·안전 정수, 해제/취소/PTY 읽기 게이트, 창 밖 순서 검증 |
 
 ---
 

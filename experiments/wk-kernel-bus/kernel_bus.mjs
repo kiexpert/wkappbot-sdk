@@ -36,6 +36,7 @@ const HEX64_RE = /^[0-9a-f]{64}$/;
 const VAULT_ALIAS_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
 const REDACTED = '[redacted]';
 const DEFAULT_RECORD_CAPACITY = 8192;
+const MAX_CSI_PARAMS = 256;
 
 export class KernelBusError extends Error {
   constructor(code, message) {
@@ -123,13 +124,13 @@ function cloneJson(value) {
 // Timers fire in (due_us, registration order) order while time is advanced;
 // during a timer callback clock.nowUs() === due_us.
 export function createVirtualClock(options = {}) {
-  let now = Number.isInteger(options.start_us) && options.start_us >= 0 ? options.start_us : 0;
+  let now = Number.isSafeInteger(options.start_us) && options.start_us >= 0 ? options.start_us : 0;
   let nextId = 1;
   let order = 0;
   const timers = new Map(); // id -> { id, due_us, order, fn }
 
   function schedule(due_us, fn) {
-    if (!Number.isInteger(due_us) || due_us < 0) throw new KernelBusError('ERR_CLOCK_ARG', 'due_us must be an integer >= 0');
+    if (!Number.isSafeInteger(due_us) || due_us < 0) throw new KernelBusError('ERR_CLOCK_ARG', 'due_us must be an integer >= 0');
     if (typeof fn !== 'function') throw new KernelBusError('ERR_CLOCK_ARG', 'timer fn must be a function');
     if (due_us < now) throw new KernelBusError('ERR_CLOCK_PAST', `due_us ${due_us} is before now ${now}`);
     const id = nextId++;
@@ -151,7 +152,7 @@ export function createVirtualClock(options = {}) {
   }
 
   function advanceTo(target) {
-    if (!Number.isInteger(target)) throw new KernelBusError('ERR_CLOCK_ARG', 'target must be an integer');
+    if (!Number.isSafeInteger(target)) throw new KernelBusError('ERR_CLOCK_ARG', 'target must be an integer');
     if (target < now) throw new KernelBusError('ERR_CLOCK_BACKWARD', `clock cannot go backward (${target} < ${now})`);
     const from = now;
     let fired = 0;
@@ -163,7 +164,7 @@ export function createVirtualClock(options = {}) {
       fired += 1;
       t.fn(now);
     }
-    now = target;
+    now = Math.max(now, target); // a callback may have advanced further
     return { from_us: from, to_us: target, fired };
   }
 
@@ -225,10 +226,12 @@ function createScreen(cols, rows) {
   }
 
   function applyCsi(params, final) {
+    // Private (< = > ?) and intermediate-byte forms are different commands;
+    // only DECSED/DECSEL (?J, ?K) still erase.
+    if (/^[<=>]|[ -/]/.test(params) || (params[0] === '?' && final !== 'J' && final !== 'K')) return;
     const nums = params
       .replace(/[?>=!]/g, '')
       .split(';')
-      .filter((s) => s.length > 0)
       .map((s) => Number.parseInt(s, 10));
     const p0 = Number.isFinite(nums[0]) ? nums[0] : 0;
     switch (final) {
@@ -293,25 +296,44 @@ function createScreen(cols, rows) {
     }
   }
 
+  // Escape parser state survives chunk boundaries and stays bounded.
+  let mode = 'ground'; // ground | esc | nf | csi | str
+  let params = '';
+
+  function escapeByte(ch) {
+    if (mode === 'str') {
+      // OSC/DCS/SOS/PM/APC payload: swallow until BEL, CAN or SUB (ESC ends it too).
+      if (ch === '\x07' || ch === '\x18' || ch === '\x1a') mode = 'ground';
+    } else if (mode === 'csi') {
+      if (ch >= '@' && ch <= '~') {
+        if (params.length <= MAX_CSI_PARAMS) applyCsi(params, ch);
+        mode = 'ground';
+      } else if (params.length <= MAX_CSI_PARAMS) {
+        params += ch;
+      }
+    } else if (mode === 'esc' && ch === '[') {
+      mode = 'csi';
+      params = '';
+    } else if (mode === 'esc' && ']PX^_'.includes(ch)) {
+      mode = 'str';
+    } else {
+      // ESC intermediates (e.g. ESC ( B) then one final byte: ignored.
+      mode = ch >= ' ' && ch <= '/' ? 'nf' : 'ground';
+    }
+  }
+
   function feed(text) {
     let i = 0;
     while (i < text.length) {
       const ch = text[i];
       if (ch === '\x1b') {
-        if (text[i + 1] === '[') {
-          let j = i + 2;
-          while (j < text.length) {
-            const code = text.charCodeAt(j);
-            if (code >= 0x40 && code <= 0x7e) break;
-            j += 1;
-          }
-          if (j >= text.length) break; // incomplete CSI: drop the tail
-          applyCsi(text.slice(i + 2, j), text[j]);
-          i = j + 1;
-          continue;
-        }
-        // two-byte escape (ESC c, ESC 7, ...): consume and ignore
-        i += i + 1 < text.length ? 2 : 1;
+        mode = 'esc';
+        i += 1;
+        continue;
+      }
+      if (mode !== 'ground') {
+        escapeByte(ch);
+        i += 1;
         continue;
       }
       if (ch === '\n') {
@@ -456,6 +478,7 @@ export function createKernelBus(options = {}) {
     unsubscribe(consumer) {
       const name = normalizeToken(consumer, null);
       if (!name) return { ok: false, err: 'bad_consumer' };
+      if (!gateAllows('audio.mix', 'unsubscribe', { consumer: name })) return deny();
       if (!audio.subscribers.has(name)) return { ok: false, err: 'no_such_consumer' };
       audio.subscribers.delete(name);
       record('audio.mix', 'unsubscribe', hashJson({ consumer: name }), false);
@@ -485,7 +508,7 @@ export function createKernelBus(options = {}) {
       let delivered = 0;
       const consumers = [];
       const errors = [];
-      for (const [name, sub] of audio.subscribers) {
+      for (const [name, sub] of [...audio.subscribers]) {
         delivered += 1;
         sub.frames += 1;
         consumers.push(name);
@@ -534,9 +557,11 @@ export function createKernelBus(options = {}) {
       audio.outputs += 1;
       const mono_us = clock.nowUs();
       record('audio.mix', 'output', sha256Hex(bytes), false);
+      const outTargets = [...audio.outSubs];
+      const refTargets = [...audio.refTaps];
       let deliveredOut = 0;
       const outErrors = [];
-      for (const [name, fn] of audio.outSubs) {
+      for (const [name, fn] of outTargets) {
         deliveredOut += 1;
         try {
           fn({ output_seq: oseq, mono_us, bytes: bytes.length, data: signal }, { consumer: name });
@@ -548,7 +573,7 @@ export function createKernelBus(options = {}) {
       const rseq = audio.ref_seq;
       let deliveredRef = 0;
       const refErrors = [];
-      for (const [name, fn] of audio.refTaps) {
+      for (const [name, fn] of refTargets) {
         deliveredRef += 1;
         try {
           // Reference loopback: same signal, same monotonic instant, delay 0.
@@ -576,6 +601,7 @@ export function createKernelBus(options = {}) {
     unsubscribeOutput(consumer) {
       const name = normalizeToken(consumer, null);
       if (!name) return { ok: false, err: 'bad_consumer' };
+      if (!gateAllows('audio.mix', 'unsubscribe_out', { consumer: name })) return deny();
       if (!audio.outSubs.has(name)) return { ok: false, err: 'no_such_consumer' };
       audio.outSubs.delete(name);
       record('audio.mix', 'unsubscribe_out', hashJson({ consumer: name }), false);
@@ -597,6 +623,7 @@ export function createKernelBus(options = {}) {
     untapReference(consumer) {
       const name = normalizeToken(consumer, null);
       if (!name) return { ok: false, err: 'bad_consumer' };
+      if (!gateAllows('audio.mix', 'untap_ref', { consumer: name })) return deny();
       if (!audio.refTaps.has(name)) return { ok: false, err: 'no_such_consumer' };
       audio.refTaps.delete(name);
       record('audio.mix', 'untap_ref', hashJson({ consumer: name }), false);
@@ -637,16 +664,21 @@ export function createKernelBus(options = {}) {
       if (!INPUT_SOURCES.includes(source)) return { ok: false, err: 'bad_source' };
       const kind = entry.kind;
       if (!INPUT_KINDS.includes(kind)) return { ok: false, err: 'bad_kind' };
-      const secret = entry.secret === true || typeof entry.vault === 'string';
-      const alias = typeof entry.vault === 'string' && VAULT_ALIAS_RE.test(entry.vault) ? entry.vault : null;
+      // Read each caller property once, and fail closed on odd secret/vault types.
+      const flag = entry.secret;
+      const vault = entry.vault;
+      const secret = Boolean(flag) || (vault !== undefined && vault !== null && vault !== false);
+      const alias = typeof vault === 'string' && VAULT_ALIAS_RE.test(vault) ? vault : null;
       if (!gateAllows('input.bus', kind, { source, kind })) return deny();
 
       const fields = {};
       for (const f of ['target', 'key', 'text', 'value']) {
-        if (entry[f] === undefined) continue;
-        if (typeof entry[f] !== 'string') return { ok: false, err: 'bad_field' };
-        fields[f] = entry[f];
+        const v = entry[f];
+        if (v === undefined) continue;
+        if (typeof v !== 'string') return { ok: false, err: 'bad_field' };
+        fields[f] = v;
       }
+      const secretValue = fields.value ?? fields.text ?? fields.key ?? null;
       if (secret) {
         for (const k of ['key', 'text', 'value']) if (k in fields) fields[k] = REDACTED;
       }
@@ -657,13 +689,14 @@ export function createKernelBus(options = {}) {
       const ev = record('input.bus', kind, hashJson(maskedPayload), secret);
       input.counts[kind] += 1;
       if (secret) input.masked += 1;
+      const targets = [...input.subscribers];
 
       // The one vault injection point: the raw secret goes here and nowhere else.
       if (secret && input.vaultSink) {
-        const secretValue = entry.value ?? entry.text ?? entry.key ?? null;
         input.vault_injections += 1;
         try {
-          input.vaultSink({ source, kind, target: fields.target ?? null, alias }, secretValue);
+          const pending = input.vaultSink({ source, kind, target: fields.target ?? null, alias }, secretValue);
+          if (typeof pending?.then === 'function') pending.then(undefined, () => {});
         } catch {
           // a failing sink must not leak the value into the bus journal
         }
@@ -674,7 +707,7 @@ export function createKernelBus(options = {}) {
       if (secret) deliveredEvent.masked = true;
 
       let delivered = 0;
-      for (const [name, fn] of input.subscribers) {
+      for (const [name, fn] of targets) {
         delivered += 1;
         try {
           fn({ ...deliveredEvent }, { consumer: name });
@@ -701,6 +734,7 @@ export function createKernelBus(options = {}) {
     unsubscribe(consumer) {
       const name = normalizeToken(consumer, null);
       if (!name) return { ok: false, err: 'bad_consumer' };
+      if (!gateAllows('input.bus', 'unsubscribe', { consumer: name })) return deny();
       if (!input.subscribers.has(name)) return { ok: false, err: 'no_such_consumer' };
       input.subscribers.delete(name);
       record('input.bus', 'unsubscribe', hashJson({ consumer: name }), false);
@@ -774,7 +808,7 @@ export function createKernelBus(options = {}) {
       const rows = clampInt(opts.rows, 1, 200, 24);
       let timeout_us = null;
       if (opts.timeout_us !== undefined && opts.timeout_us !== null) {
-        if (!Number.isInteger(opts.timeout_us) || opts.timeout_us < 0) return { ok: false, err: 'bad_timeout' };
+        if (!Number.isInteger(opts.timeout_us) || opts.timeout_us < 0 || !Number.isSafeInteger(clock.nowUs() + opts.timeout_us)) return { ok: false, err: 'bad_timeout' };
         timeout_us = opts.timeout_us;
       }
       const cmd = typeof opts.cmd === 'string' ? opts.cmd : 'pty';
@@ -792,6 +826,7 @@ export function createKernelBus(options = {}) {
         bytes: 0,
         writes: 0,
         screen: createScreen(cols, rows),
+        decoder: new TextDecoder('utf-8', { ignoreBOM: true }),
         dataListeners: new Set(),
         exitListeners: new Set(),
         timeoutTimer: null,
@@ -830,11 +865,7 @@ export function createKernelBus(options = {}) {
       if (!found.ok) return { ok: false, err: found.err };
       const s = found.s;
       if (s.state !== 'running') return { ok: false, err: 'session_not_running' };
-      let text;
-      if (typeof chunk === 'string') text = chunk;
-      else if (ArrayBuffer.isView(chunk)) text = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength).toString('utf8');
-      else if (chunk instanceof ArrayBuffer) text = Buffer.from(chunk).toString('utf8');
-      else return { ok: false, err: 'bad_chunk' };
+      if (typeof chunk !== 'string' && !ArrayBuffer.isView(chunk) && !(chunk instanceof ArrayBuffer)) return { ok: false, err: 'bad_chunk' };
       let raw;
       try {
         raw = dataBytes(chunk);
@@ -847,7 +878,8 @@ export function createKernelBus(options = {}) {
       pty.chunks += 1;
       const chunkSeq = s.chunks;
       const mono_us = clock.nowUs();
-      s.screen.feed(text);
+      // A string chunk flushes any partial UTF-8 sequence left by byte chunks.
+      s.screen.feed(typeof chunk === 'string' ? s.decoder.decode() + chunk : s.decoder.decode(raw, { stream: true }));
       record('pty.session', 'output', sha256Hex(raw), false);
       let delivered = 0;
       for (const fn of [...s.dataListeners]) {
@@ -863,6 +895,7 @@ export function createKernelBus(options = {}) {
 
     onData(id, fn) {
       if (typeof fn !== 'function') return { ok: false, err: 'bad_handler' };
+      if (!gateAllows('pty.session', 'on_data', { session_id: id })) return deny();
       const found = ptyLookup(id);
       if (!found.ok) return { ok: false, err: found.err };
       const s = found.s;
@@ -970,6 +1003,7 @@ export function createKernelBus(options = {}) {
     },
 
     screen(id) {
+      if (!gateAllows('pty.session', 'screen', { session_id: id })) return deny();
       const found = ptyLookup(id);
       if (!found.ok) return { ok: false, err: found.err };
       const s = found.s;
@@ -1025,28 +1059,38 @@ export function createKernelBus(options = {}) {
     record('timer.watch', 'fire', hashJson({ id, attempt: w.attempt }), false);
     let ret;
     if (w.handler) {
-      ret = w.handler({
-        id,
-        attempt: w.attempt,
-        due_us: w.due_us,
-        mono_us: mono,
-        retries_left: Math.max(0, w.retries - (w.attempt - 1)),
-      });
+      try {
+        ret = w.handler({
+          id,
+          attempt: w.attempt,
+          due_us: w.due_us,
+          mono_us: mono,
+          retries_left: Math.max(0, w.retries - (w.attempt - 1)),
+        });
+      } catch {
+        // a failing handler counts as "no answer", like other bus listeners
+      }
     }
+    if (timerWatchers.get(id) !== w) return; // cancelled (or replaced) by the handler
     if (ret === 'stop') {
       timerFinish(w);
       return;
     }
+    // Re-arm, or finish when the next deadline is not an exact future integer.
+    const rearm = (delay) => {
+      const due = Math.max(clock.nowUs(), mono + delay);
+      if (!Number.isSafeInteger(due)) return timerFinish(w);
+      w.due_us = due;
+      w.timerId = clock.schedule(due, () => timerFire(id));
+    };
     if (w.repeat_us > 0) {
-      w.due_us = mono + w.repeat_us;
-      w.timerId = clock.schedule(w.due_us, () => timerFire(id));
+      rearm(w.repeat_us);
       return;
     }
     if (ret === 'retry' && w.attempt <= w.retries) {
-      let delay = w.backoff_us * 2 ** (w.attempt - 1);
+      let delay = w.backoff_us === 0 ? 0 : w.backoff_us * 2 ** (w.attempt - 1);
       if (w.max_backoff_us !== null) delay = Math.min(delay, w.max_backoff_us);
-      w.due_us = mono + delay;
-      w.timerId = clock.schedule(w.due_us, () => timerFire(id));
+      rearm(delay);
       return;
     }
     timerFinish(w);
@@ -1055,29 +1099,31 @@ export function createKernelBus(options = {}) {
   const timerApi = {
     watch(spec = {}, handler = null) {
       if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) return { ok: false, err: 'bad_timer' };
-      if (!Number.isInteger(spec.after_us) || spec.after_us < 0) return { ok: false, err: 'bad_timer' };
+      if (!Number.isInteger(spec.after_us) || spec.after_us < 0 || !Number.isSafeInteger(clock.nowUs() + spec.after_us)) return { ok: false, err: 'bad_timer' };
       let repeat = 0;
       if (spec.repeat_us !== undefined && spec.repeat_us !== null) {
-        if (!Number.isInteger(spec.repeat_us) || spec.repeat_us <= 0) return { ok: false, err: 'bad_timer' };
+        if (!Number.isSafeInteger(spec.repeat_us) || spec.repeat_us <= 0) return { ok: false, err: 'bad_timer' };
         repeat = spec.repeat_us;
       }
       let retries = 0;
       if (spec.retries !== undefined && spec.retries !== null) {
-        if (!Number.isInteger(spec.retries) || spec.retries < 0) return { ok: false, err: 'bad_timer' };
+        if (!Number.isSafeInteger(spec.retries) || spec.retries < 0) return { ok: false, err: 'bad_timer' };
         retries = spec.retries;
       }
       let backoff = 0;
       if (spec.backoff_us !== undefined && spec.backoff_us !== null) {
-        if (!Number.isInteger(spec.backoff_us) || spec.backoff_us < 0) return { ok: false, err: 'bad_timer' };
+        if (!Number.isSafeInteger(spec.backoff_us) || spec.backoff_us < 0) return { ok: false, err: 'bad_timer' };
         backoff = spec.backoff_us;
       }
       let maxBackoff = null;
       if (spec.max_backoff_us !== undefined && spec.max_backoff_us !== null) {
-        if (!Number.isInteger(spec.max_backoff_us) || spec.max_backoff_us < 0) return { ok: false, err: 'bad_timer' };
+        if (!Number.isSafeInteger(spec.max_backoff_us) || spec.max_backoff_us < 0) return { ok: false, err: 'bad_timer' };
         maxBackoff = spec.max_backoff_us;
       }
       const given = normalizeToken(spec.id, null);
-      const id = given ?? `t${timerSeq + 1}`;
+      let auto = timerSeq + 1;
+      while (timerWatchers.has(`t${auto}`)) auto += 1;
+      const id = given ?? `t${auto}`;
       if (timerWatchers.has(id)) return { ok: false, err: 'timer_exists' };
       if (!gateAllows('timer.watch', 'watch', { id })) return deny();
       timerSeq += 1;
@@ -1103,6 +1149,7 @@ export function createKernelBus(options = {}) {
 
     cancel(id) {
       const key = typeof id === 'string' ? id : null;
+      if (!gateAllows('timer.watch', 'cancel', { id: key })) return deny();
       const w = key !== null ? timerWatchers.get(key) : null;
       if (!w || !w.active) return { ok: false, err: 'no_such_timer' };
       if (w.timerId !== null) {
@@ -1229,14 +1276,16 @@ export function replayTimeline(events, handlers = null, opts = {}) {
       throw err;
     }
     normalized.push(ev);
-    if (fromSeq !== null && ev.seq < fromSeq) continue;
-    if (toSeq !== null && ev.seq > toSeq) continue;
     if (prevSeq !== null && ev.seq !== prevSeq + 1) {
       throw new KernelBusError('ERR_REPLAY_SEQ', `seq ${ev.seq} after ${prevSeq} at event ${i}`);
     }
     if (ev.mono_us < prevMono) {
       throw new KernelBusError('ERR_REPLAY_CLOCK', `mono_us ${ev.mono_us} < ${prevMono} at seq ${ev.seq}`);
     }
+    prevSeq = ev.seq;
+    prevMono = ev.mono_us;
+    if (fromSeq !== null && ev.seq < fromSeq) continue;
+    if (toSeq !== null && ev.seq > toSeq) continue;
     clock.seekTo(ev.mono_us);
 
     if (state.counts && typeof state.counts === 'object' && !Array.isArray(state.counts)) {
@@ -1247,12 +1296,10 @@ export function replayTimeline(events, handlers = null, opts = {}) {
 
     const h = fnHandler ?? (mapHandlers && typeof mapHandlers[ev.bus] === 'function' ? mapHandlers[ev.bus] : null);
     if (h) {
-      const r = h(ev, { clock, state, index: steps });
+      const r = h({ ...ev }, { clock, state, index: steps });
       outputs.push(r === undefined ? null : cloneJson(r));
     }
 
-    prevSeq = ev.seq;
-    prevMono = ev.mono_us;
     steps += 1;
     if (firstSeq === null) firstSeq = ev.seq;
     lastSeq = ev.seq;
