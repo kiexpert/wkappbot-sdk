@@ -97,8 +97,9 @@ export async function bridgeRequest(request, env, url) {
   // validates the token, so this adds no new way in.
   const appAuth = request.headers.get("x-appbot-authorization") || "";
   let auth = /^Bearer [\x21-\x7e]{16,4096}$/.test(appAuth) ? appAuth : request.headers.get("authorization");
-  // Claude connector: the Worker itself is the OAuth server (relay-oauth.js). Relay-owned
-  // clients/tokens are handled here; everything else keeps the phone-owned flow.
+  // Every new connector, Claude included, registers with the phone's own OAuth server, where the owner approves it on the
+  // consent card. Relay clients made before that (relay-oauth.js) keep their grants here; a relay grant is a pasted token,
+  // so the phone never treats it as an OAuth owner connection and it cannot write.
   const store = relayStore(stub);
   const ctx = { store, base: BASE, now: () => Date.now(),
     checkPhone: async token => (await stub.fetch("https://device.internal/forward", { method: "POST",
@@ -110,8 +111,9 @@ export async function bridgeRequest(request, env, url) {
     return Response.json(relayMetadata(BASE, url.pathname.replace(/\/mcp$/, "")), { headers: { "Cache-Control": "no-store" } });
   let relayGrant = null;
   const form = request.method === "POST" && url.pathname !== "/mcp" ? new URLSearchParams(body) : url.searchParams;
+  const claudeRegistration = url.pathname === "/register" &&
+    (() => { try { const u = JSON.parse(body).redirect_uris; return Array.isArray(u) && u.length > 0 && u.every(isClaudeCallback); } catch { return false; } })();
   const relayRoute = url.pathname === "/revoke" ||
-    (url.pathname === "/register" && (() => { try { const u = JSON.parse(body).redirect_uris; return Array.isArray(u) && u.length > 0 && u.every(isClaudeCallback); } catch { return false; } })()) ||
     ((url.pathname === "/authorize" || url.pathname === "/token") && isRelayClient(form.get("client_id")));
   if (relayRoute) {
     const handled = await relayHandle(new Request(request.url, { method: request.method, body: request.method === "POST" ? body : undefined }), url, ctx);
@@ -285,12 +287,18 @@ export async function bridgeRequest(request, env, url) {
       }
     }
   }
+  if (claudeRegistration && reply.ok) {
+    const id = (await reply.clone().json().catch(() => null))?.client_id;
+    if (/^appbot_[0-9a-f]{32}$/.test(id || "")) await store.put("claude-client:" + id, true);
+  }
   // A phone-issued token is stored only AFTER the owner OAuth server issued it.
   // No client-supplied device ID, no external session impersonation.
   // SDK-managed credentials may be refreshed independently without rotating
   // third-party clients' refresh tokens.
+  // A Claude connection is never one of them: it can write once the owner approved it, and claude.ai keeps its own token.
   if (url.pathname === "/token" && request.method === "POST" &&
-      reply.ok && env.AUTH_GITHUB_TOKEN) {
+      reply.ok && env.AUTH_GITHUB_TOKEN &&
+      !(await store.get("claude-client:" + form.get("client_id")).catch(() => true))) { // unknown: no copy
     let vaultStage = "key";
     try {
       const privateEnv = await vaultEnvironment(env);

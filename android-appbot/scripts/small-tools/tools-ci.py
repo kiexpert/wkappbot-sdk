@@ -32,6 +32,7 @@ ROWS = [
 ]
 ROWS.append(("sqlite3", "sqlite3 --version && sqlite3 표$$.db 'create table t(a); insert into t values(42); select a from t'",
              "42", True))
+ROWS.append(("gh", "gh --version && gh config get git_protocol", "gh version 2.108.0", True))
 # (tool, command): the argument can start a program, so the tool itself refuses it
 REFUSALS = [
     ("rg", "rg --pre cat 바늘 건초.txt"), ("rg", "rg -z 바늘 건초.txt"), ("fd", "fd 건초 -x cat"), ("fd", "fd -HX cat"),
@@ -46,6 +47,8 @@ ROWS += [("ssh", "ssh -V 2>&1 && ssh-keygen -q -t ed25519 -N '' -f 열쇠$$ && c
           "바늘", True)]
 REFUSALS += [("ssh", "ssh -o ProxyCommand=id -T git@github.com"), ("scp", "scp -S id 건초.txt git@github.com:x"),
              ("ssh-keygen", "ssh-keygen -D /system/lib64/libc.so"), ("kubectl", "kubectl edit configmap c")]
+REFUSALS += [("gh", "gh extension install cli/cli"), ("gh", "gh copilot suggest x"), ("gh", "gh alias set --shell x id"),
+             ("gh", "gh co"), ("gh", "gh pr view 1 --web"), ("gh", "gh issue comment 1 -e"), ("gh", "gh browse")]
 # sqlite3 is built without the commands that start a program or load a library: (command, text it must not print)
 ABSENT = [("sqlite3 :memory: '.shell id'", "uid="), ("sqlite3 :memory: '.system id'", "uid="),
           ("sqlite3 :memory: '.load ./x'", "cannot open"), ("""sqlite3 :memory: '.output "|id"' 'select 1'""", "uid="),
@@ -56,6 +59,32 @@ ALIASES = [("unxz", "cp 건초.txt a$$ && xz a$$ && unxz a$$.xz && cat a$$", "�
            ("unzstd", "zstd -q 건초.txt -o c$$.zst && unzstd -q c$$.zst -o c$$ && cat c$$", "바늘"),
            ("zstdcat", "zstd -q 건초.txt -o d$$.zst && zstdcat d$$.zst", "바늘")]
 ROWS += [(name, command, want, True) for name, command, want in ALIASES]
+
+
+def follow(said, tool, bound=120, sleep=time.sleep, clock=time.monotonic):
+    """A slow call answers with a running task handle: read it with task_status for at most `bound` seconds.
+    The finished call's own text comes back, so the row judges the real output; None when there is none."""
+    try:
+        handle = json.loads(said)
+        tid = handle["task_id"] if handle.get("status") == "running" else None
+    except (ValueError, KeyError, AttributeError, TypeError):
+        return said
+    if tid is None:
+        return said
+    end = clock() + bound
+    while clock() < end:
+        sleep(0.5)
+        state = json.loads(tool("task_status", {"task_id": tid}))
+        if state.get("status") != "running":
+            content = (state.get("result") or {}).get("content") or [{}]
+            return content[0].get("text")
+    tool("task_cancel", {"task_id": tid})
+    return None
+
+
+def row(command):
+    """One exec row's final answer. A call that never finished answers None, and every kind of row fails on that."""
+    return follow(app.cli("exec", "bash", "-c", SEED + command), app.tool)
 
 
 def size(apk):
@@ -92,24 +121,28 @@ def main():
     api = app.adb("shell", "getprop", "ro.build.version.sdk").strip()
     passed = 0
     for tool, command, want, success in ROWS:
-        said = app.cli("exec", "bash", "-c", SEED + command)
+        said = row(command)
+        finished = said is not None
+        said = said if finished else "task did not finish"
         try:
             answer = json.loads(said)
         except ValueError:
             answer = {"stdout": said}
         text = f"{answer.get('stdout', '')}{answer.get('stderr', '')}{answer.get('error', '')}{answer.get('refused', '')}"
-        ok = want in text and bool(answer.get("ok")) == success
+        ok = finished and want in text and bool(answer.get("ok")) == success
         passed += ok
         tail = " | ".join(text.strip().splitlines()[-3:])[:300] or f"no output, whole answer: {said[:300]}"
         print(f"{'PASS' if ok else 'FAIL'} api{api} {tool}: {tail}", flush=True)
     for tool, command in REFUSALS:
-        said = app.cli("exec", "bash", "-c", SEED + command)
-        ok = "refused" in said.lower()
+        said = row(command)
+        ok = said is not None and "refused" in said.lower()
+        said = said or "task did not finish"
         passed += ok
         print(f"{'PASS' if ok else 'FAIL'} api{api} {tool} refuses: {command} -> {said.strip()[:200]}", flush=True)
     for command, must_not in ABSENT:
-        said = app.cli("exec", "bash", "-c", SEED + command)
-        ok = must_not not in said
+        said = row(command)
+        ok = said is not None and must_not not in said
+        said = said or "task did not finish"
         passed += ok
         print(f"{'PASS' if ok else 'FAIL'} api{api} sqlite3 cannot: {command} -> {said.strip()[:200]}", flush=True)
     total = len(ROWS) + len(REFUSALS) + len(ABSENT)
@@ -117,8 +150,26 @@ def main():
     return 0 if passed == total else 1
 
 
+def check_follow():
+    """A running handle is followed to the finished call's text, and a call that never finishes has no answer."""
+    handle = json.dumps({"ok": True, "task_id": "t1", "status": "running"})
+    done = {"status": "done", "result": {"content": [{"type": "text", "text": "42"}]}}
+    for states, want in (([{"status": "running"}, done], "42"), ([dict(done, status="failed")], "42"),
+                         ([{"status": "cancelled"}], None), ([{"status": "running"}] * 9, None)):
+        ticks, left = iter(range(99)), list(states)
+        got = follow(handle, lambda name, args: json.dumps(left.pop(0) if name == "task_status" else {}),
+                     bound=5, sleep=lambda s: None, clock=lambda: next(ticks))
+        if got != want:
+            raise SystemExit(f"FAIL: follow {states[0]} -> {got!r}, want {want!r}")
+    for plain in ('{"ok": true, "stdout": "x"}', "not json", "[1]"):
+        if follow(plain, None) != plain:
+            raise SystemExit(f"FAIL: follow changed a finished answer: {plain}")
+    print("PASS: a running task handle is followed to the real output")
+
+
 def check_rows():
     """Every name a program is linked under has a row."""
+    check_follow()
     sys.path.insert(0, str(HERE.parents[1] / "runtimes"))
     import tools
     pins = json.loads((HERE.parents[1] / "runtimes" / "tools-pins.json").read_text())["x86_64"]["tools"]

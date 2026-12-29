@@ -25,7 +25,7 @@ internal class DictationActualGuideProof(private val instrumentation: Instrument
         val tags = visible.mapNotNull { it.viewIdResourceName?.substringAfterLast('/') }
         check(tags.none { it.startsWith("fixture_") })
         check("home_dictation_card" in tags || "home_dictation_open" in tags ||
-            visible.any { it.text?.toString() == "받아쓰기 기록 보기" })
+            visible.any { it.text?.toString() == "속삭속기 기록 보기" })
         val output = File(app.filesDir, "dictation-real-guide.png")
         val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
         try {

@@ -1,0 +1,82 @@
+{
+  "id": "appbot-android-live-badge-correcting-wait-20261229",
+  "app": "wkappbot-sdk",
+  "title": "AppBot r1762 live dictation badge fixes (PR #1506, merged 6e07205): status badge softWrap=true (was hard-clipped at 312 dp / font 1.15x), per-sentence CorrectingWait keeps each waiting sentence's own time; live dictation_status healthy; r1770+",
+  "title_ko": "앱봇 r1762 라이브 배지·교정 대기 수정: softWrap·문장별 CorrectingWait 실측",
+  "desc": "Field lessons from 2026-12-29 morning for the r1762 live dictation UI (appbot-android 7.14.683.1762, commit 1c22159). PR #1506 (MERGED 2026-12-29 07:30 KST, merge commit 6e07205, head 70560ad, branch fix/live-badge-wrap-and-correcting-wait-20261229, 4 files +46/-11; same time as the android-appbot-r1770 pre-release) fixed two confirmed defects in #1493's mini status badge, not a Compose recomposition bug: (1) DictationStatusBadgeLine had maxLines=1, softWrap=false and default TextOverflow.Clip so the tail '교정 x.xs' was cut mid-character — measured 270.5 dp for the normal line and 339 dp with the thread hook vs 312 dp of home card content width on a 360 dp screen, clipped at font scale >=1.15; fix softWrap=true. (2) CorrectingWait kept a single slot and OwnerOfflineDictation passed only firstOrNull { it.correcting }, so when two sentences waited for the final decode, the later sentence's '교정' time reset to 0.0 s when the earlier one left (20.0 s + 20.6 s start, 7 leaves at 22.0 s -> 0 then 1000 instead of 1400, 2400); fix CorrectingWait.observe(List<Long>) remembers each waiting sentence's first-sight time (retainAll drops left ones) and returns the longest wait; legacy observe(Long?) kept. Live dictation_status at 06:47 KST was healthy (dropped 0, queued_ms 0 peak 100, lexical_asr RTF 0.936, live_stream failures 0). Perceived lag is the LiveWindowAsr cadence (FIRST 0.6 s, STEP 0.2 s, effective 2x decode) plus the lexical_asr final wait — not changed. DictationStatusBadgeTest 8/8 PASS.",
+  "steps": [
+    "TRIGGER: you read or diagnose the r1762 live dictation screen (배지 잘림, 교정 대기, 렌더 버그). ACTION: r1738 (f0dc217) -> r1762 (1c22159) dictation UI changed only by #1493 (8 files); the visible new surface is the one-line mini status badge and the waitingText fallback. A full pass found no Compose recomposition drop, no key() collision (live keys start with live:), consistent snapshot guards and consistent late()/correcting order. Two real defects were in #1493's badge and were fixed by PR #1506 (merged main 6e07205, 2026-12-29 07:30 KST; install r1770 or newer — r1762 does not contain it).",
+    "TRIGGER: you show or fix the mini status badge line. ACTION: keep softWrap = true in DictationLiveStrip.kt DictationStatusBadgeLine. The old maxLines = 1, softWrap = false with default TextOverflow.Clip cut the last item '교정 x.xs' mid-character. Measured with Noto Sans CJK KR at 11 px (labelSmall 11sp + 0.5sp letter spacing): '트랙 1 · 큐 0ms · 드롭 0 · 무음 0 · RTF 0.94 · 교정 0.5s' is about 270.5 dp, and with the optional '· 스레드 3/5' hook about 339 dp; home card content width on a 360 dp screen is 360 - 16*2 (HomeScreen LazyColumn) - 8*2 (HomeDictationCardFrame) = 312 dp, so text clipped at font scale >=1.15 or whenever the thread hook is on. The same file family already has the rule 'Wrap instead of clipping required information at unusually large font scale or narrow window widths' (DictationCompactGuideHeader.kt:28). At the default width softWrap stays on one line.",
+    "TRIGGER: you compute or show the '교정' waiting time. ACTION: use CorrectingWait.observe(List<Long>) (DictationStatusBadge.kt). It keeps a map of each waiting sentence's first observation time, drops sentences that left with retainAll, and returns the longest elapsed wait; OwnerOfflineDictation.kt:67 passes lines.filter { it.correcting }.map { it.utterance }.distinct(). The old single-slot + firstOrNull reset the waiting time of a later sentence to 0 when the earlier one was archived: sentence 7 starts at 20.0 s, sentence 8 at 20.6 s, 7 leaves at 22.0 s -> old code printed 0 then 1000 (expected 1400, 2400). The legacy observe(Long?) stays for compatibility.",
+    "TRIGGER: you quote the r1762 live dictation_status or the 'lag' feeling. ACTION: at 06:47 KST right after installing r1762 (version_code 1762, limit 0): phase active, dropped_frames 0 / dropped_samples 0 / dropped_clips 0, queued_ms 0 (peak 100), lexical_asr RTF 0.936 (3.070 s / 3.280 s, n=3, last 0.687), live_stream streams_begun 3, word_updates 16, failures 0, counters live_updates 12, finals 2, finals_from_live_words 1 — capture, queue and engine are healthy. The felt lag is not a Compose bug: LiveWindowAsr cadence FIRST 0.6 s, STEP 0.2 s, rest nextAt = began + took + min(took, 1 s) (effective 2x decode time) and the lexical_asr final decode ('교정'). PR #1506 deliberately did not touch LiveWindowAsr / LiveWordPreviewCadence / DictationFinalQueue constants.",
+    "TRIGGER: you test or review the fix. ACTION: DictationStatusBadgeTest (kotlinc 2.0.21, JRE 17, JUnit 4.13.2) 8/8 PASS — existing 6 plus aSecondWaitingSentenceKeepsItsOwnWaitWhenTheFirstOneLeaves and oneWaitFunctionDoesNotResetASentenceWhenTheLinesAreListedAgain; the old timeline probe produced [0, 600, 1500, 0, 1000] vs expected [0, 600, 1500, 1400, 2400]. Local gradle/APK/emulator screen checks were not run (no Android SDK); CI ran Build debug APK (Gradle compiles the 2 Compose files), JVM host gate proof, Compose UI screenshots, dictation_status while speech plays, Two voices light and dark pictures of the live rows, and released #1506 merged with all checks green. Known but not fixed: dropped = droppedFrames + droppedSamples adds two units — an existing test pins that contract, so only recorded.",
+    "TRIGGER: you report what is verified. ACTION: say merged (PR #1506 into main at 6e07205 on 2026-12-29 07:30 KST) and present in r1770 or later pre-release builds; PR #1498/1c22159 added #1493's badge in r1762. Changes are limited to 4 files (+46/-11): DictationStatusBadge.kt +18/-7, OwnerOfflineDictation.kt +1/-1, DictationLiveStrip.kt +4/-2, DictationStatusBadgeTest.kt +25.",
+    "NAVIGATION: commands and verification steps -> appbot-android-live-badge-correcting-wait-20261229-howto; dated evidence and PR #1506 file values -> appbot-android-live-badge-correcting-wait-20261229-ref. Related: appbot-android-dictation, wkhush-cpp-pipe-and-r1738-notes."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-android-live-badge-correcting-wait-20261229",
+      "expect": "badge softWrap and per-sentence CorrectingWait rules for r1762/r1770",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-live-badge-correcting-wait-20261229-howto",
+      "expect": "badge test commands and dictation_status reading checklist",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-live-badge-correcting-wait-20261229-ref",
+      "expect": "PR #1506 evidence and r1762 live values",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "appbot",
+    "r1762",
+    "r1770",
+    "PR #1506",
+    "MERGED",
+    "6e07205",
+    "70560ad",
+    "softWrap",
+    "교정",
+    "교정 대기",
+    "CorrectingWait",
+    "문장별",
+    "하드 클립",
+    "DictationStatusBadge",
+    "DictationLiveStrip",
+    "OwnerOfflineDictation",
+    "270.5 dp",
+    "339 dp",
+    "312 dp",
+    "1.15배",
+    "LiveWindowAsr",
+    "0.6 s",
+    "0.2 s",
+    "lexical_asr",
+    "RTF 0.936",
+    "8/8 PASS",
+    "렌더 버그",
+    "#1493",
+    "#1498",
+    "실측",
+    "주인님",
+    "3tier",
+    "core",
+    "t1"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/ui/DictationStatusBadge.kt",
+    "android-appbot/app/src/main/java/**/appbot/ui/OwnerOfflineDictation.kt",
+    "android-appbot/app/src/main/java/**/appbot/ui/DictationLiveStrip.kt",
+    "android-appbot/app/src/test/java/**/appbot/ui/DictationStatusBadgeTest.kt",
+    "android-appbot/app/src/main/java/**/appbot/ui/LiveWindowAsr.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-29",
+  "updated": "2026-12-29",
+  "version": "1.0"
+}

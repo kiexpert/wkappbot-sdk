@@ -39,6 +39,7 @@ BIN = os.path.join(ROOT, "wkhush.exe" if os.name == "nt" else "wkhush")
 BASE_KEYS = ["seq", "ts_ms", "source", "kind", "track_id", "echo_suppressed", "tempo_delta", "status"]
 FP_KEYS = ["speaker_hint", "rhythm_hz", "noise_mask", "echo_parent",
            "bc1", "bc2", "bc3", "bc4", "bc5", "bc6", "vtl_est", "rps_delta"]
+SELF_KEYS = ["self_suppressed", "self_lag_ms", "self_sim", "self_ref"]
 
 checks = 0
 failed = 0
@@ -55,6 +56,7 @@ def check(ok, what):
 def run(args, **kw):
     kw.setdefault("capture_output", True)
     kw.setdefault("text", True)
+    kw.setdefault("encoding", "utf-8")  # the program writes UTF-8; Windows would otherwise decode as cp1252
     return subprocess.run([BIN] + args, **kw)
 
 
@@ -341,7 +343,7 @@ def test_sigint():
         print("  skip (non-posix signal delivery)")
         return
     p = subprocess.Popen([BIN, "--shorthand", "--jsonl", "--fingerprints", "--synth", "loop"],
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
     time.sleep(1.5)
     p.send_signal(signal.SIGINT)
     try:
@@ -362,7 +364,158 @@ def test_sigint():
         check([x["seq"] for x in parsed] == list(range(len(parsed))), "seq stays contiguous across SIGINT")
 
 
+def test_self_echo():
+    print("== --self-echo (Self-Echo Suppressor, silent synthetic loopback)")
+    # --self-echo requires --speak (fail-closed)
+    r = run(["--shorthand", "--self-echo", "--synth", "train_clean", "--fast"])
+    check(r.returncode == 2 and r.stdout == "", "--self-echo without --speak is rejected fail-closed")
+
+    def self_rows(scenario, extra=()):
+        rr = run(["--shorthand", "--jsonl", "--speak", "--self-echo"] + list(extra) + ["--synth", scenario, "--fast"])
+        check(rr.returncode == 0, "%s exits 0" % scenario)
+        parsed = [json.loads(l) for l in lines_of(rr.stdout)]
+        return rr, parsed
+
+    def check_self_schema(parsed, scenario):
+        viol = 0
+        for i, row in enumerate(parsed):
+            if list(row.keys()) != BASE_KEYS + SELF_KEYS:
+                viol += 1
+                continue
+            if row["seq"] != i:
+                viol += 1
+            if not isinstance(row["self_suppressed"], bool):
+                viol += 1
+            if not (isinstance(row["self_lag_ms"], (int, float)) and row["self_lag_ms"] >= 0):
+                viol += 1
+            if not (isinstance(row["self_sim"], (int, float)) and 0 <= row["self_sim"] <= 1):
+                viol += 1
+            if row["kind"] == "self_voice":
+                if row["source"] != "wkhush_voice" or row["self_suppressed"] is not True:
+                    viol += 1
+                if row["status"] != "ignored" or not isinstance(row["self_ref"], int):
+                    viol += 1
+                if row["track_id"] != "wk:self:%d" % row["self_ref"]:
+                    viol += 1
+            else:
+                if row["source"] != "wk-shorthand" or row["self_suppressed"] is not False:
+                    viol += 1
+                if row["self_ref"] is not None:
+                    viol += 1
+        check(viol == 0, "%s: self-mode rows are 8 base + 4 self keys with the self_voice contract" % scenario)
+        check(len(parsed) > 0 and parsed[-1]["status"] == "ended", "%s: ended row is last" % scenario)
+        ts = [row["ts_ms"] for row in parsed]
+        check(all(b >= a for a, b in zip(ts, ts[1:])), "%s: ts_ms monotonic" % scenario)
+
+    # case 1: clean self-voice loopback tau = 60 / 140 / 250 ms
+    for scenario, tau in (("self_loop_060", 60.0), ("self_loop_140", 140.0), ("self_loop_250", 250.0)):
+        rr, parsed = self_rows(scenario)
+        check_self_schema(parsed, scenario)
+        tags = [x for x in parsed if x["kind"] == "self_voice"]
+        active = [x for x in parsed if x["kind"] == "syllable" and x["status"] == "active"]
+        check(len(tags) == 12, "%s: 12 self_voice tags" % scenario)
+        check(all(abs(t["self_lag_ms"] - tau) <= 1.0 for t in tags), "%s: detected lag == %.0fms" % (scenario, tau))
+        check(len(active) == 0, "%s: self voice removed from user syllables" % scenario)
+        check(rr.stderr.count("self_tags=12") == 1 and rr.stderr.count("self_drop=12") == 1,
+              "%s: stderr summary reports 12 self tags / 12 drops" % scenario)
+        check("\\r" not in rr.stdout, "%s: bare \\n NDJSON" % scenario)
+
+    # text mode: Korean tag [wkhush 목소리]
+    rt = run(["--shorthand", "--speak", "--self-echo", "--synth", "self_loop_140", "--fast"])
+    check(rt.returncode == 0, "text self-echo run exits 0")
+    check(rt.stdout.count("[wkhush 목소리]") == 12, "text mode prints [wkhush 목소리] for each self-voice tag")
+    check("syl #" not in rt.stdout, "text mode drops self-voice syllables from the user transcript")
+    check(rt.stdout.rstrip().endswith("] end"), "text mode ends with the end line")
+
+    # case 2a: alternating self voice and user speech
+    rr, parsed = self_rows("self_mix_alternate")
+    check_self_schema(parsed, "self_mix_alternate")
+    tags = [x for x in parsed if x["kind"] == "self_voice"]
+    active = [x for x in parsed if x["kind"] == "syllable" and x["status"] == "active"]
+    check(len(tags) == 10 and all(abs(t["self_lag_ms"] - 140.0) <= 1.0 for t in tags),
+          "self_mix_alternate: 10 self voices tagged at 140 ms")
+    check(len(active) == 10, "self_mix_alternate: all 10 user syllables kept (false suppress 0)")
+
+    # case 2b: overlapping self voice and user speech
+    rr, parsed = self_rows("self_mix_overlap")
+    check_self_schema(parsed, "self_mix_overlap")
+    tags = [x for x in parsed if x["kind"] == "self_voice"]
+    active = [x for x in parsed if x["kind"] == "syllable" and x["status"] == "active"]
+    check(len(tags) == 10, "self_mix_overlap: 10 self voices tagged")
+    check(len(active) == 5, "self_mix_overlap: 5 user-dominated syllables kept")
+    check(rr.stderr.count("self_keep=5") == 1, "self_mix_overlap: 5 events kept by the local contrast check")
+
+    # case 3: pure user speech with reference markers present -> zero false suppress
+    rr, parsed = self_rows("self_user_only")
+    check_self_schema(parsed, "self_user_only")
+    tags = [x for x in parsed if x["kind"] == "self_voice"]
+    active = [x for x in parsed if x["kind"] == "syllable" and x["status"] == "active"]
+    check(len(tags) == 0 and len(active) == 12, "self_user_only: 0 self tags, 12/12 user syllables kept")
+    check(rr.stderr.count("self_tags=0") == 1 and rr.stderr.count("self_drop=0") == 1,
+          "self_user_only: zero false suppress reported")
+
+    # pure user speech (dry synth) + --speak --self-echo: no self tag, all 24 syllables kept
+    r = run(["--shorthand", "--jsonl", "--speak", "--self-echo", "--synth", "train_clean", "--fast"])
+    parsed = [json.loads(l) for l in lines_of(r.stdout)]
+    check(len([x for x in parsed if x["kind"] == "self_voice"]) == 0, "train_clean dry: no self_voice tag")
+    check(len([x for x in parsed if x["kind"] == "syllable" and x["status"] == "active"]) == 24,
+          "train_clean dry: all 24 user syllables kept")
+
+    # --self-echo + --fingerprints: self keys followed by fingerprint keys
+    rr, parsed = self_rows("self_loop_060", extra=["--fingerprints"])
+    check(all(list(x.keys()) == BASE_KEYS + SELF_KEYS + FP_KEYS for x in parsed),
+          "--self-echo --fingerprints appends 12 fingerprint keys after the 4 self keys")
+
+
+# Runs in its own console (so there is a real screen to read): old code page first, then wkhush, then the screen text.
+CONSOLE_PROBE = r"""
+import ctypes, subprocess, sys
+from ctypes import wintypes
+k = ctypes.windll.kernel32
+k.GetStdHandle.restype = wintypes.HANDLE
+class COORD(ctypes.Structure):
+    _fields_ = [("X", ctypes.c_short), ("Y", ctypes.c_short)]
+class INFO(ctypes.Structure):
+    _fields_ = [("size", COORD), ("cursor", COORD), ("attr", wintypes.WORD), ("window", ctypes.c_short * 4), ("max", COORD)]
+k.SetConsoleOutputCP(437)
+subprocess.run([sys.argv[1], "--shorthand", "--speak", "--self-echo", "--synth", "self_loop_140", "--fast"],
+               stderr=subprocess.DEVNULL)
+after = k.GetConsoleOutputCP()
+h = wintypes.HANDLE(k.GetStdHandle(-11))
+info = INFO()
+k.GetConsoleScreenBufferInfo(h, ctypes.byref(info))
+n = info.size.X * (info.cursor.Y + 1)
+buf = ctypes.create_unicode_buffer(n + 1)
+got = wintypes.DWORD()
+k.ReadConsoleOutputCharacterW(h, buf, n, COORD(0, 0), ctypes.byref(got))
+open(sys.argv[2], "w", encoding="utf-8").write("%d\n%s" % (after, buf.value))
+"""
+
+
+def test_utf8_output():
+    print("== the self-voice tag is UTF-8, also on a Windows console")
+    args = ["--shorthand", "--speak", "--self-echo", "--synth", "self_loop_140", "--fast"]
+    tag = "wkhush \ubaa9\uc18c\ub9ac"
+    check(tag.encode("utf-8") in run_bytes(args).stdout, "stdout bytes carry the tag as UTF-8")
+    if os.name != "nt":
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "screen.txt")
+        probe = os.path.join(tmp, "probe.py")
+        with open(probe, "w", encoding="utf-8") as f:
+            f.write(CONSOLE_PROBE)
+        subprocess.run([sys.executable, probe, BIN, out], creationflags=subprocess.CREATE_NEW_CONSOLE, timeout=60)
+        after, screen = "", ""
+        if os.path.isfile(out):
+            with open(out, encoding="utf-8") as f:
+                after, _, screen = f.read().partition("\n")
+        check("\ubaa9" in screen and "\uc18c" in screen, "a console on code page 437 shows the tag")
+        check(after == "437", "the console's code page is put back")
+
+
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="backslashreplace")  # a failing row must print on a cp1252 console too
     if not os.path.isfile(BIN):
         print("wkhush binary not built (%s) - skip (run build.sh first)" % BIN)
         return 0
@@ -376,6 +529,8 @@ def main():
     test_wav_stdin()
     test_wav_chunks_and_names()
     test_sigint()
+    test_self_echo()
+    test_utf8_output()
     print("wkhush CLI contract test: checks=%d failed=%d -> %s" % (checks, failed, "PASS" if failed == 0 else "FAIL"))
     return 0 if failed == 0 else 1
 

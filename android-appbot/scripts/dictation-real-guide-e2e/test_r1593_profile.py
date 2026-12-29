@@ -22,7 +22,7 @@ def make_screen():
     root=add(None,"home_dictation_card")
     h=add(root,"dictation_guide_header")
     add(h,"dictation_guide_current_state","마이크 활성 · 모노 · 정상")
-    add(h,"dictation_stop_capture","받아쓰기 중지",enabled="true")
+    add(h,"dictation_stop_capture","속삭속기 중지",enabled="true")
     return root,add(None,"appbot_guide_tab")
 
 def row(root,ordinal,text,speaker="화자 확인 중",kind="preview",lanes=False):

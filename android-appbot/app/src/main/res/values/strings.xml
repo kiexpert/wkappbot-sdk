@@ -116,6 +116,12 @@
     <string name="eye_overlay_doing_tool">도구 호출 %1$d회</string>
     <string name="eye_overlay_stop">중지</string>
     <string name="settings_update_reinstall_button">최신 버전 다시 설치</string>
+    <string name="tab_group_ai">AI</string>
+    <string name="tab_status_loading">로딩</string>
+    <string name="tab_status_done">완료</string>
+    <string name="tab_status_failed">실패</string>
+    <string name="tab_status_login">로그인</string>
+    <string name="tab_status_held">직접</string>
     <string name="browser_done">완료 · 백그라운드로 돌아가기</string>
     <string name="browser_banner">AppBot이 도움을 요청해요: %1$s</string>
     <string name="checklist_item6_label">6단계: 다른 앱 위에 표시 허용</string>
@@ -133,7 +139,7 @@
     <string name="chat_no_ai">연결된 AI가 없어요. AI를 연결하면 여기서 바로 말을 걸 수 있어요.</string>
     <string name="chat_target">받는 AI: %1$s</string>
     <string name="chat_pick_ai">AI를 눌러 고르세요</string>
-    <string name="chat_hint">연결된 AI에게 보낼 말</string>
+    <string name="chat_hint">보낼 말을 입력하세요 (속삭임도 돼요 🤫)</string>
     <string name="chat_send">보내기</string>
     <string name="home_advanced_close">고급 설정 접기</string>
     <string name="settings_core_title">코어 업데이트</string>
@@ -179,12 +185,12 @@
     <string name="dictation_unclassified_live">미확정 음향 · 음성 인식 아님</string>
     <string name="dictation_collecting_live">음성 구간 수집 중 · %1$d.%2$d초</string>
     <string name="dictation_decoding_live">문장 인식 중…</string>
-    <string name="dictation_home_title">받아쓰기</string>
+    <string name="dictation_home_title">속삭속기</string>
     <string name="dictation_home_archive_only">기록 미리보기 · 듣고 있지 않아요</string>
     <string name="dictation_home_last_final">최근 확정 문장</string>
     <string name="dictation_home_loading">기록을 불러오는 중이에요</string>
     <string name="dictation_home_empty">확정된 문장이 여기에 표시돼요</string>
-    <string name="dictation_home_open">받아쓰기 기록 보기</string>
+    <string name="dictation_home_open">속삭속기 기록 보기</string>
     <string name="dictation_records_hint">저장된 확정 문장을 눌러 고칠 수 있어요.</string>
     <string name="ai_notify_feed_summary">알림 · %1$s</string>
     <string name="dictation_confirm_for_keyboard">확인하고 키보드에 표시</string>

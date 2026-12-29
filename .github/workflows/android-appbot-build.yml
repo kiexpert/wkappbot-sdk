@@ -1212,6 +1212,8 @@ jobs:
           sh android-appbot/long-gate-proof/run.sh "$RUNNER_TEMP/phone-gate"
           # the hook's road to the app for a long command: the native client, alone and inside the hook
           python3 -I android-appbot/scripts/wkjudge-test.py android-appbot/app/src/main/assets/wk-family-hook.sh "$RUNNER_TEMP/phone-gate/wkharness-lite.sh"
+          # the phone's `wkappbot` client (runtimes/wkcli.c): arguments to the app socket and the answer, against a stand-in socket
+          python3 -I android-appbot/scripts/wkcli-test.py
       - name: The emulator check reads only the live input focus
         working-directory: .
         run: sh .github/workflows/scripts/android-appbot-live-focus-test.sh

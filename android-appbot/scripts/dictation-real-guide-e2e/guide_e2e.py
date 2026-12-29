@@ -50,7 +50,7 @@ def rowtext(nodes):
  return [phrases(list(n.iter("node"))) for n in tagged(nodes,"dictation_sentence_row")]
 def active(nodes,profile=LEGACY):
  if profile in MODERN_PROFILES:return renderer_ready(nodes,profile)
- return tagged(nodes,"appbot_guide_tab") and tagged(nodes,"home_dictation_card") and "받아쓰는 중 · 자동 음향 분석" in phrases(nodes)
+ return tagged(nodes,"appbot_guide_tab") and tagged(nodes,"home_dictation_card") and "속삭속기 중 · 자동 음향 분석" in phrases(nodes)
 def returned_guide(nodes,profile=LEGACY):
  if profile in MODERN_PROFILES:return renderer_ready(nodes,profile)
  # Only AFTER exact initial ACTIVE; real noncompact route is independently required before speech.
@@ -63,9 +63,9 @@ def returned_guide(nodes,profile=LEGACY):
  status=phrases(tagged(card,"dictation_status_event"))
  # No stopped/revoked/error condition is admitted, and the visible control
  # cannot be the start/restart prompt or the expanded settings view.
- if any(x in phrases(card) for x in ("자동 받아쓰기 켜기","받아쓰기 다시 시작","받아쓰기 중지")):return False
+ if any(x in phrases(card) for x in ("자동 속삭속기 켜기","속삭속기 다시 시작","속삭속기 중지")):return False
  if "고급 설정 접기" in phrases(nodes):return False
- return bool(live) and status in ("받아쓰는 중 · 자동 음향 분석","받아쓰기가 밀리고 있어요.")
+ return bool(live) and status in ("속삭속기 중 · 자동 음향 분석","속삭속기가 밀리고 있어요.")
 def own_nodes(raw):
  tree=ET.fromstring(raw)
  own=list(tree.iter("node"))

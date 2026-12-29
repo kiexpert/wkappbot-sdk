@@ -1,43 +1,64 @@
 package kr.kivilab.appbot
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Rect
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
-/** Types a recipient's fixed wake phrase into its app and presses send. Best effort: a failure leaves the queue as it is. */
+/** Types a recipient's fixed wake phrase into its app and presses send ([WakeSession]). The queue stays as it is. */
 internal object AiWakeRunner {
     private const val TAG = "AppBotWake"
     private val debounce = WakeDebounce()
-    private val pool = Executors.newSingleThreadExecutor { r -> Thread(r, "ai-wake").apply { isDaemon = true } }
+    private val pool = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "ai-wake").apply { isDaemon = true } }
+    /** Recipients with a wake or its retry chain in flight, so two never run for one recipient. */
+    private val inFlight = ConcurrentHashMap.newKeySet<String>()
 
-    /** After a queued ai_send: wake the recipient once a minute, in the background. Returns at once. */
+    /** After a queued ai_send: wake the recipient (at most once a minute), in the background. Returns at once. */
     fun onQueued(ctx: Context, recipientId: String, target: WakeTarget) {
-        if (!debounce.tryAcquire(recipientId)) return
+        if (!debounce.tryAcquire(recipientId) || !inFlight.add(recipientId)) return
         val app = ctx.applicationContext
+        pool.execute { attempt(app, recipientId, target, 1) }
+    }
+
+    private fun attempt(app: Context, recipientId: String, first: WakeTarget, n: Int) {
+        val mailbox = AiNotificationTools.mailbox
+        // A retry looks again: the message may be fetched, the recipient polling, or its wake target changed.
+        val target = if (n == 1) first else mailbox.wakeFor(recipientId)?.takeIf { mailbox.hasPending(recipientId) }
+        if (target == null) { inFlight.remove(recipientId); return }
         // Types and clicks outside the MCP tool call that queued it, so it counts as tool activity on its own.
-        pool.execute { Log.i(TAG, "wake ${target.app}: " + runCatching { WindowCapture.activity.during { run(app, target) } }.getOrElse { "error ${it.javaClass.simpleName}" }) }
+        val outcome = runCatching { WindowCapture.activity.during { run(app, target) } }.getOrElse { "error" }
+        mailbox.noteWake(recipientId, outcome)
+        Log.i(TAG, "wake ${target.app} try $n: $outcome")
+        if (WakeRetry.retryable(outcome) && n < WakeRetry.MAX_ATTEMPTS)
+            pool.schedule({ attempt(app, recipientId, target, n + 1) }, WakeRetry.DELAY_MS, TimeUnit.MILLISECONDS)
+        else inFlight.remove(recipientId)
     }
 
     internal fun run(ctx: Context, t: WakeTarget): String {
         val svc = AppBotA11yService.instance ?: return "accessibility_unavailable"
         val previous = svc.rootInActiveWindow?.packageName?.toString()
-        val action = WakePolicy.decide(findInput(svc, t) != null)
+        val screen = Screen(ctx, svc, t)
+        val action = WakePolicy.decide(screen.inputs().isNotEmpty())
         if (action == WakeAction.LAUNCH_THEN_TYPE) {
             val intent = ctx.packageManager.getLaunchIntentForPackage(t.app) ?: return "not_launchable"
             svc.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-        val input = awaitInput(svc, t) ?: return "input_not_found"
-        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, t.text) }
-        if (!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return "type_rejected"
-        val send = awaitNode(svc, t, t.send) ?: return "send_not_found"
-        var node: AccessibilityNodeInfo? = send
-        while (node != null && !node.isClickable) node = node.parent
-        if (node == null || !node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "send_rejected"
-        if (action == WakeAction.LAUNCH_THEN_TYPE) restore(ctx, svc, previous, t.app)
-        return "sent"
+        // Whatever the outcome, an app AppBot brought up gives the screen back to what the owner had.
+        return try {
+            await { screen.inputs().ifEmpty { null } }
+            WakeSession.run(screen, t.text)
+        } finally {
+            if (action == WakeAction.LAUNCH_THEN_TYPE) restore(ctx, svc, previous, t.app)
+        }
     }
 
     /** Back to what the user had on screen before the wake (best effort; skipped when it was AppBot or the target). */
@@ -48,34 +69,80 @@ internal object AiWakeRunner {
             ?.let { svc.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
-    private fun awaitInput(svc: AppBotA11yService, t: WakeTarget) = awaitNode(svc, t, t.input) { it.isEditable }
-    private fun awaitNode(svc: AppBotA11yService, t: WakeTarget, id: String, accept: (AccessibilityNodeInfo) -> Boolean = { true }): AccessibilityNodeInfo? {
+    /** Polls [find] for up to 8 s (a launched app needs a moment to show its window). */
+    private fun <T> await(find: () -> T?): T? {
         val end = SystemClock.uptimeMillis() + 8_000
         while (SystemClock.uptimeMillis() < end) {
-            findNode(svc, t.app, id, accept)?.let { return it }
+            find()?.let { return it }
             Thread.sleep(250)
         }
         return null
     }
 
-    private fun findInput(svc: AppBotA11yService, t: WakeTarget) = findNode(svc, t.app, t.input) { it.isEditable }
+    private class Screen(private val ctx: Context, private val svc: AppBotA11yService, private val t: WakeTarget) : WakeScreen {
+        private class Hit(val node: AccessibilityNodeInfo, val rank: Int, val title: String)
 
-    /** A visible, enabled node of [pkg] whose resource id is [id] (full id, or the part after `:id/`); never a password field. */
-    internal fun findNode(svc: AppBotA11yService, pkg: String, id: String, accept: (AccessibilityNodeInfo) -> Boolean = { true }): AccessibilityNodeInfo? {
-        var left = 3000
-        fun walk(n: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
-            if (n == null || left-- <= 0 || depth > 40) return null
-            val rid = n.viewIdResourceName
-            if (rid != null && (rid == id || rid.substringAfter(":id/") == id) && n.isVisibleToUser && n.isEnabled &&
-                !n.isPassword && accept(n)) return n
-            for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1)?.let { return it }
-            return null
+        /** The best-ranked visible, enabled matches of [name] in the target's windows (only [windowId] when given). */
+        private fun find(name: String, windowId: Int?, editable: Boolean): List<Hit> {
+            val hits = ArrayList<Hit>()
+            for ((_, windows) in WindowInventory.displays(svc)) for (w in windows) {
+                if (windowId != null && w.id != windowId) continue
+                val root = w.root ?: continue
+                if (root.packageName?.toString() != t.app) continue
+                val title = w.title?.toString().orEmpty()
+                var left = 3000
+                fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+                    if (n == null || left-- <= 0 || depth > 40) return
+                    val r = wakeRank(name, n.viewIdResourceName, n.contentDescription, n.hintText, n.text, n.isPassword)
+                    if (r >= 0 && n.isVisibleToUser && n.isEnabled && (!editable || n.isEditable)) hits.add(Hit(n, r, title))
+                    for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1)
+                }
+                walk(root, 0)
+            }
+            val best = hits.minOfOrNull { it.rank } ?: return emptyList()
+            return hits.filter { it.rank == best }
         }
-        for ((_, windows) in WindowInventory.displays(svc)) for (w in windows) {
-            val root = w.root ?: continue
-            if (root.packageName?.toString() != pkg) continue
-            walk(root, 0)?.let { return it }
+
+        private fun typed(n: AccessibilityNodeInfo) = if (n.isShowingHintText) "" else n.text?.toString().orEmpty()
+
+        // The conversation is told apart by the window's title and the input's hint; a switch that changes neither is not seen.
+        override fun inputs() = find(t.input, null, true).map {
+            WakeField(it.node.windowId, "${it.title}\u0000${it.node.hintText ?: ""}", typed(it.node))
         }
-        return null
+
+        override fun activeWindow() = svc.rootInActiveWindow?.windowId
+
+        override fun write(windowId: Int, text: String): Boolean {
+            val node = find(t.input, windowId, true).singleOrNull()?.node ?: return false
+            val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+            if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
+            node.refresh()
+            return true
+        }
+
+        /** The send control nearest to the input of the same window: some apps show it only once there is text, so it is awaited. */
+        override fun send(windowId: Int): WakeClick {
+            val input = find(t.input, windowId, true).singleOrNull()?.node ?: return WakeClick.NOT_FOUND
+            val near = bounds(input)
+            val found = await { find(t.send, windowId, false).ifEmpty { null } } ?: return WakeClick.NOT_FOUND
+            var node: AccessibilityNodeInfo? = found.minByOrNull {
+                val b = bounds(it.node)
+                val dx = (b.centerX() - near.centerX()).toLong()
+                val dy = (b.centerY() - near.centerY()).toLong()
+                dx * dx + dy * dy
+            }?.node
+            while (node != null && !node.isClickable) node = node.parent
+            return if (node != null && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) WakeClick.CLICKED else WakeClick.REFUSED
+        }
+
+        private fun bounds(n: AccessibilityNodeInfo) = Rect().also { n.getBoundsInScreen(it) }
+
+        override fun keepForOwner(draft: String) {
+            val clip = ClipData.newPlainText("draft", draft)
+            clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+            ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+        }
+
+        override fun pause(ms: Long) = Thread.sleep(ms)
     }
 }

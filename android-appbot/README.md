@@ -166,6 +166,8 @@ physical phone or that OAuth tokens were issued.
 WKAppBot now supports OAuth 2.1 authorization code + PKCE-S256 and dynamic
 client registration, alongside its existing named Bearer tokens.
 
+The `--model codex` sector sign-in (`exec Agent.cmd --model codex --brief ...`) returns one sign-in address; open it once, in one browser. Add `--new-login` after `--model codex` only to replace a waiting address with a fresh one.
+
 1. Start the phone's MCP server and the preferred fixed-address device bridge
    above. The old Cloudflare tunnel is still available as an alternative, but
    its quick-tunnel URL changes on each restart.

@@ -1503,6 +1503,31 @@ jobs:
           echo "RESULT $ok/$n"
           [ "$ok" = "$n" ]
 
+      - name: A fresh shell resolves node, bash, wkroot, wkhippo and Agent by bare name
+        if: always() && env.LEG_OFF != '1' && matrix.py == 'real'
+        run: |
+          set +e
+          # Tool names and PASS / FAIL only: where they resolve to is not printed.
+          n=0; ok=0; tools="node bash wkroot wkhippo Agent"
+          if [ "$RUNNER_OS" = Windows ]; then
+            export FRESH_PATH_WIN="$(powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('PATH','Machine')+';'+[Environment]::GetEnvironmentVariable('PATH','User')")"
+            echo "fresh PATH = registry Machine + User (what a new shell sees)"
+          fi
+          for t in $tools; do
+            n=$((n+1))
+            if [ "$RUNNER_OS" = Windows ]; then
+              p="$(powershell -NoProfile -Command "\$env:PATH=\$env:FRESH_PATH_WIN; (Get-Command $t -ErrorAction SilentlyContinue | Select-Object -First 1).Source" 2>/dev/null | tr -d '\r')"
+              # bash must be Git Bash, not the Windows subsystem launcher
+              [ "$t" != bash ] || printf '%s' "$p" | grep -qi git || p=""
+            else
+              sh_cmd='bash -lc'; [ "$RUNNER_OS" != macOS ] || sh_cmd='zsh -ilc'
+              p="$(env -i HOME="$FRESH_HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" $sh_cmd "command -v $t" 2>/dev/null | tail -1)"
+            fi
+            if [ -n "$p" ]; then ok=$((ok+1)); echo "  PASS $t"; else echo "  FAIL $t"; fi
+          done
+          echo "RESULT bare-name $ok/$n ($RUNNER_OS)"
+          [ "$ok" = "$n" ]
+
       - name: Respawn this leg on a fresh runner (network down; capped at 2 respawns, the third is a real red)
         if: always() && env.NET_DOWN == '1'
         shell: bash

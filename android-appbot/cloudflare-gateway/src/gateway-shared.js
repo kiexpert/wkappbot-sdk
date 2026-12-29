@@ -12,6 +12,7 @@ export const BRIDGE_METHODS = new Map([
   ["/.well-known/oauth-authorization-server", ["GET"]],
   ["/register", ["POST"]],
   ["/authorize", ["GET", "POST"]],
+  ["/authorize/status", ["GET"]],
   ["/token", ["POST"]],
   ["/revoke", ["POST"]],
 ]);

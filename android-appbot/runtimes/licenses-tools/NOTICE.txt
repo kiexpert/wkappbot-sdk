@@ -45,13 +45,17 @@ zlib 1.4 (libz): zlib License (zlib.txt)
 sqlite 3.55.0 (the sqlite3 program, built here from the amalgamation): public domain, the authors disclaim copyright
   source: https://sqlite.org/2026/sqlite-amalgamation-3550000.zip
 
-Code linked into fzf, yq (Go) and ripgrep, fd (Rust): names, versions, licences and texts are in
-tools-deps-fzf.txt, tools-deps-yq.txt, tools-deps-rg.txt and tools-deps-fd.txt beside this file. Where a crate
+Code linked into fzf, yq and gh (Go) and ripgrep, fd (Rust): names, versions, licences and texts are in
+tools-deps-fzf.txt, tools-deps-yq.txt, tools-deps-gh.txt, tools-deps-rg.txt and tools-deps-fd.txt beside this file. Where a crate
 offers a choice, the MIT or Apache-2.0 option is taken.
 yq links github.com/hashicorp/hcl/v2 v2.25.0 under the Mozilla Public License 2.0, unmodified. Its source:
   https://proxy.golang.org/github.com/hashicorp/hcl/v2/@v/v2.25.0.zip
+gh links github.com/hashicorp/go-version v1.9.0 under the Mozilla Public License 2.0, unmodified. Its source:
+  https://proxy.golang.org/github.com/hashicorp/go-version/@v/v1.9.0.zip
 
-openssh, krb5, ldns, libedit, libandroid-glob, libresolv-wrapper and kubectl (ssh, scp, ssh-keygen, kubectl):
+openssh, krb5, ldns, libedit, libandroid-glob, libresolv-wrapper, kubectl and gh (ssh, scp, ssh-keygen, kubectl, gh):
+gh 2.108.0: MIT (LICENSE); the Go modules linked into it are in tools-deps-gh.txt
+  source: https://github.com/cli/cli/archive/refs/tags/v2.108.0.tar.gz
 krb5 1.22.5: MIT-style (NOTICE); doc/copyright.rst points to the MIT licence text
   source: https://kerberos.org/dist/krb5/1.22/krb5-1.22.5.tar.gz
 kubectl 1.38.0: Apache-2.0 (LICENSE); the Go modules linked into it are in tools-deps-kubectl.txt

@@ -23,7 +23,9 @@
 #include <vector>
 
 #include "lattice_runner.hpp"
+#ifndef WK_NO_MULTI
 #include "multi_track_engine.hpp"
+#endif
 #include "synth.hpp"
 #include "wk_shorthand_capi.h"
 
@@ -35,7 +37,11 @@ void* operator new(std::size_t sz) {
     g_allocs.fetch_add(1, std::memory_order_relaxed);
     g_alloc_bytes.fetch_add(sz, std::memory_order_relaxed);
     void* p = std::malloc(sz ? sz : 1);
+#if defined(__wasm__)
+    if (!p) std::abort();   // wasm32-wasi libc++ has no exception runtime
+#else
     if (!p) throw std::bad_alloc();
+#endif
     return p;
 }
 void* operator new[](std::size_t sz) { return ::operator new(sz); }
@@ -68,6 +74,10 @@ static std::string jnum(double x) {
 }
 
 static long read_status_kb(const char* key) {
+#if defined(__wasm__)
+    (void)key;
+    return 0;  // no /proc in wasm32-wasi (RSS is measured by the JS host instead)
+#else
     FILE* f = std::fopen("/proc/self/status", "r");
     if (!f) return -1;
     char line[256];
@@ -81,6 +91,7 @@ static long read_status_kb(const char* key) {
     }
     std::fclose(f);
     return val;
+#endif
 }
 
 static uint64_t read_peak_rss_kb() { return (uint64_t)read_status_kb("VmHWM"); }
@@ -593,6 +604,7 @@ static int cmd_stress(double seconds, int n_words, int echo, int baseline, std::
 }
 
 // ---------------------------------------------------------------- command: multi (N-track fan-out)
+#ifndef WK_NO_MULTI
 static int cmd_multi(int n_tracks, int n_threads, double seconds, std::string& out_json) {
     LatticeConfig cfg;
     cfg.baseline = false;
@@ -688,6 +700,13 @@ static int cmd_multi(int n_tracks, int n_threads, double seconds, std::string& o
     out_json = o;
     return ok ? 0 : 1;
 }
+#else
+static int cmd_multi(int, int, double, std::string& out_json) {
+    out_json = "{\"schema\":\"wk-shorthand-cpp-multi-v1\",\"ok\":false,\"error\":\"multi (std::thread) is not available in the WK_NO_MULTI wasm build\"}";
+    std::fprintf(stderr, "multi: built with WK_NO_MULTI (no std::thread in wasm32-wasi)\n");
+    return 2;
+}
+#endif
 
 // ---------------------------------------------------------------- command: capi self-test
 struct CapiCbCtx {
@@ -860,7 +879,15 @@ int main(int argc, char** argv) {
         o += j;
         o += ",";
         std::printf("=== [3/5] multi-track fan-out ===\n");
+#ifndef WK_NO_MULTI
         rc |= cmd_multi(tracks, threads, std::min(seconds, 30.0), j);
+#else
+        {
+            std::string mj;
+            cmd_multi(tracks, threads, std::min(seconds, 30.0), mj);
+            j = mj;
+        }
+#endif
         o += "\"multi\":";
         o += j;
         o += ",";

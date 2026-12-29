@@ -12,7 +12,7 @@ The `not_implemented` names stay in `tools/list`: the shared contract (`android-
 
 ## Inventory (89 connector tools)
 
-38 locally implemented, 39 explicitly return `not_implemented`, 1 not yet advertised, 11 native Git overlaps excluded. This count does not imply Android build, permission, or device verification.
+42 locally implemented, 35 explicitly return `not_implemented`, 1 not yet advertised, 11 native Git overlaps excluded. This count does not imply Android build, permission, or device verification.
 
 - `github_add_comment_to_issue` — owner-scoped adapter; JVM only
 - `github_add_issue_assignees` — pending
@@ -51,11 +51,11 @@ The `not_implemented` names stay in `tools/list`: the shared contract (`android-
 - `github_fetch_workflow_run_artifacts` — public read implemented locally
 - `github_fetch_workflow_run_jobs` — public read implemented locally
 - `github_get_commit_combined_status` — public read implemented locally
-- `github_get_issue_comment_reactions` — pending
+- `github_get_issue_comment_reactions` — public read implemented locally
 - `github_get_pr_diff` — adapter, JVM only
 - `github_get_pr_info` — adapter, JVM only
-- `github_get_pr_reactions` — pending
-- `github_get_pr_review_comment_reactions` — pending
+- `github_get_pr_reactions` — public read implemented locally
+- `github_get_pr_review_comment_reactions` — public read implemented locally
 - `github_get_profile` — pending
 - `github_get_repo` — public read, adapter, JVM only
 - `github_get_repo_collaborator_permission` — pending
@@ -94,7 +94,7 @@ The `not_implemented` names stay in `tools/list`: the shared contract (`android-
 - `github_search_installed_repositories_v2` — pending
 - `github_search_issues` — public read, adapter, JVM only
 - `github_search_prs` — public exact-repository search, JVM host proof only
-- `github_search_repositories` — pending
+- `github_search_repositories` — public read implemented locally
 - `github_unlock_issue_conversation` — pending
 - `github_unresolve_review_thread` — pending
 - `github_update_file` — excluded where equivalent native Git suffices

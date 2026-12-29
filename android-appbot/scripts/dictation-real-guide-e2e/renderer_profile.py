@@ -112,8 +112,8 @@ def renderer_ready(nodes,profile=RENDERER):
   if not parts or parts[0]!="마이크 활성" or parts[1] not in DENSITY_ROUTES:return False
  elif single_label(card,"dictation_guide_current_state")!="마이크 활성 · 모델 준비됨":return False
  stop=tagged(card,"dictation_stop_capture")
- if len(stop)!=1 or stop[0].get("enabled")!="true" or single_label(card,"dictation_stop_capture")!="받아쓰기 중지":return False
- if tagged(card,"dictation_cancel_preparation") or any(x in phrases(card) for x in ("자동 받아쓰기 켜기","받아쓰기 다시 시작","받아쓰기 중지 중")):return False
+ if len(stop)!=1 or stop[0].get("enabled")!="true" or single_label(card,"dictation_stop_capture")!="속삭속기 중지":return False
+ if tagged(card,"dictation_cancel_preparation") or any(x in phrases(card) for x in ("자동 속삭속기 켜기","속삭속기 다시 시작","속삭속기 중지 중")):return False
  # r1510 genuine idle settle can collapse the waiting slot while the actual
  # current ACTIVE header, route and enabled Stop remain authoritative.
  if profile in VAD_PROFILES:return observed_utterance(card,profile)["kind"]!="ambiguous" and queue_state(nodes,profile) in (NORMAL,BEHIND)

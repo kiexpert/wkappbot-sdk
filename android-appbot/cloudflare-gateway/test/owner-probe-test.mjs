@@ -13,6 +13,7 @@ const stub = { fetch: async (uri, init) => {
     if (typeof forward === "function") return forward(JSON.parse(JSON.parse(init.body).body));
     return Response.json(forward.body, { status: forward.status });
   }
+  if (p === "/relay-kv") return Response.json({ value: null }); // no record: not a Claude client
   throw new Error("unexpected DO path " + p);
 } };
 const env = { DEVICE_KEY: "a".repeat(64), AUTH_GITHUB_TOKEN: SECRET, DEVICE: { idFromName: n => n, get: () => stub } };

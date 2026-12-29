@@ -132,6 +132,30 @@ kube_users() {
     [ -z "$found" ] || refuse "a kubeconfig user with a credential program ($found), which"
 }
 
+# gh runs a program it finds for a word it does not know (an extension or an alias), and its --web and --editor flags
+# and its browser, editor and pager settings each name a program. Only the verbs listed here run; everything else
+# (extension, copilot, codespace, alias, skill, ...) is refused.
+gh_command() {
+    verb= sub=
+    for word in "$@"; do
+        case "$word" in
+            --help|--help=*|--version|--version=*) ;;
+            --) [ -n "$verb" ] || unknown "the -- before the command"
+                break ;;
+            -*) [ -n "$verb" ] || unknown "the flag $word before the command" ;;
+            *) if [ -z "$verb" ]; then verb=$word
+               elif [ -z "$sub" ]; then sub=$word
+               fi ;;
+        esac
+    done
+    case "$verb" in
+        ''|accessibility|actions|api|auth|browse|cache|completion|config|discussion|environment|exit-codes|formatting|\
+        gist|gpg-key|help|issue|label|licenses|mintty|org|pr|project|reference|release|repo|ruleset|run|search|secret|\
+        ssh-key|status|telemetry|variable|version|workflow) ;;
+        *) unknown "the command $verb" ;;
+    esac
+}
+
 case "$name" in
     ssh)
         options 46CNTVnqvxasty plLRDbcmio 2 "$@"
@@ -154,6 +178,26 @@ case "$name" in
         kube "$@"
         unset KUBECTL_EXTERNAL_DIFF KUBE_EDITOR EDITOR KUBECTL_PLUGINS_PATH_ENV
         kube_users "$@"
+        exec "$program" "$@" ;;
+    gh)
+        verb= sub= browse=
+        gh_command "$@"
+        for word in "$@"; do
+            case "$word" in
+                --web|--web=*|-w|-w=*) refuse "the browser flag $word, which" ;;
+                --editor|--editor=*) refuse "the editor flag $word, which" ;;
+                -e|-e=*) case "$verb:$sub" in
+                    issue:create|issue:comment|pr:create|pr:comment) refuse "the editor flag $word, which" ;;
+                esac ;;
+                --no-browser|--no-browser=*|-n) browse=1 ;;
+            esac
+        done
+        [ "$verb" != browse ] || [ -n "$browse" ] || refuse "browse without --no-browser, which"
+        # no program from the environment or gh's config file: a missing "true" only makes the command fail
+        unset EDITOR VISUAL GIT_EDITOR GH_EDITOR GH_BROWSER BROWSER PAGER GH_PAGER
+        export GH_EDITOR=true GH_BROWSER=true GH_PAGER=cat
+        # no usage statistics and no daily look for a newer gh: the app decides what leaves the phone and what it runs
+        export GH_TELEMETRY=false GH_NO_UPDATE_NOTIFIER=1
         exec "$program" "$@" ;;
 esac
 

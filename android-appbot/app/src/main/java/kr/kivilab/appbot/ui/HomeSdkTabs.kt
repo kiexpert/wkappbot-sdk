@@ -27,12 +27,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kr.kivilab.appbot.BrowserController
 import kr.kivilab.appbot.GitHubOwnerPrompt
 import kr.kivilab.appbot.OwnPage
+import kr.kivilab.appbot.R
+import kr.kivilab.appbot.TabStatus
+import kr.kivilab.appbot.TabStrip
 
 /** Keep the existing home flow and only attach the browser after choosing the SDK tab. */
 @Composable
@@ -51,31 +55,40 @@ internal fun HomeSdkTabs(
     }
     val extra = BrowserController.extraTabs
     val extraIndex = extra.indexOfFirst { it.id == selected }
-    val selectedIndex = when (selected) {
-        0 -> 0
-        -1 -> 1
-        else -> if (extraIndex >= 0) extraIndex + 2 else 1
-    }
+    val entries = TabStrip.entries(extra)
+    val selectedIndex = TabStrip.position(entries, selected)
+    LaunchedEffect(Unit) { BrowserController.closeAgedTabs() }
+    LaunchedEffect(selected, extraIndex) { if (selected > 0 && extraIndex < 0) selected = -1 } // closed under us
     val onGuide = selected == 0
     SideEffect { OwnPage.current.report(OwnPage.GUIDE_TAB, onGuide) }
     BackHandler(selected != 0) { selected = 0 }
     Column(Modifier.fillMaxSize()) {
         ScrollableTabRow(selectedTabIndex = selectedIndex, edgePadding = 0.dp) {
-            Tab(selected = selected == 0, onClick = { selected = 0 },
-                modifier = Modifier.testTag("appbot_guide_tab"), text = { Text("안내") })
-            Tab(selected = selectedIndex == 1, onClick = {
-                onLeaveGuide()
-                if (selected == -1 && gitRequest == null) BrowserController.humanDone()
-                selected = -1
-            }, modifier = Modifier.testTag("appbot_sdk_tab"), text = { Text(if (gitRequest == null) "1 SDK" else "GitHub 로그인") })
-            extra.forEach { tab ->
-                key(tab.id) {
-                    Tab(selected = selected == tab.id, onClick = {
-                        onLeaveGuide()
-                        if (selected == tab.id) BrowserController.resumeExtraTab(tab.id)
-                        BrowserController.selectExtraTab(tab.id)
-                        selected = tab.id
-                    }, modifier = Modifier.testTag("appbot_web_tab_${tab.id}"), text = { Text("${tab.id} ${tab.label}") })
+            entries.forEach { entry ->
+                when (entry) {
+                    TabStrip.Entry.Guide -> Tab(selected = selected == 0, onClick = { selected = 0 },
+                        modifier = Modifier.testTag("appbot_guide_tab"), text = { Text("안내") })
+                    TabStrip.Entry.Sdk -> {
+                        val status = BrowserController.sdkTabStatus?.let { " · " + statusWord(it) }.orEmpty()
+                        Tab(selected = selectedIndex == 1, onClick = {
+                            onLeaveGuide()
+                            if (selected == -1 && gitRequest == null) BrowserController.humanDone()
+                            selected = -1
+                        }, modifier = Modifier.testTag("appbot_sdk_tab"),
+                            text = { Text(if (gitRequest == null) "1 SDK$status" else "GitHub 로그인") })
+                    }
+                    TabStrip.Entry.AiHeader -> Tab(selected = false, onClick = {}, enabled = false,
+                        modifier = Modifier.testTag("appbot_ai_tabs"), text = { Text(stringResource(R.string.tab_group_ai)) })
+                    is TabStrip.Entry.Page -> key(entry.tab.id) {
+                        val tab = entry.tab
+                        Tab(selected = selected == tab.id, onClick = {
+                            onLeaveGuide()
+                            if (selected == tab.id) BrowserController.resumeExtraTab(tab.id)
+                            BrowserController.selectExtraTab(tab.id)
+                            selected = tab.id
+                        }, modifier = Modifier.testTag("appbot_web_tab_${tab.id}"),
+                            text = { Text("${tab.id} ${tab.label} · ${statusWord(tab.shown)}") })
+                    }
                 }
             }
         }
@@ -90,6 +103,15 @@ internal fun HomeSdkTabs(
         }
     }
 }
+
+@Composable
+private fun statusWord(status: TabStatus): String = stringResource(when (status) {
+    TabStatus.LOADING -> R.string.tab_status_loading
+    TabStatus.DONE -> R.string.tab_status_done
+    TabStatus.FAILED -> R.string.tab_status_failed
+    TabStatus.LOGIN -> R.string.tab_status_login
+    TabStatus.HELD -> R.string.tab_status_held
+})
 
 @Composable
 private fun SdkPage(activity: ComponentActivity, extraId: Int?) {

@@ -69,7 +69,7 @@ class DictationLocalGitInstrumentation : Instrumentation() {
             proveCompactRows()
             check(!repo.exists())
             click("기기 내 Git 저장")
-            find("현재 받아쓰기 기록 저장")
+            find("현재 속삭속기 기록 저장")
             check(!repo.exists())
             click("취소")
             find("기기 내 Git 저장")
@@ -179,7 +179,7 @@ class DictationLocalGitInstrumentation : Instrumentation() {
      * 16MiB bound. Only disposable synthetic text, never microphone captures. */
     private fun proveStreamingSave(app: android.content.Context, repo: File, second: String) {
         click("기기 내 Git 저장")
-        find("현재 받아쓰기 기록 저장")
+        find("현재 속삭속기 기록 저장")
         val text = "b".repeat(3990)
         val total = 4500
         PrivateDictationArchive.openExisting(app)!!.use { db ->
@@ -260,7 +260,7 @@ class DictationLocalGitInstrumentation : Instrumentation() {
         // followed thousands of newly appended rows. No new dialog/tap and no
         // commit are allowed until the original explicit Save action.
         check(head(repo) == second) { "Live refresh must not confirm or save by itself" }
-        find("현재 받아쓰기 기록 저장")
+        find("현재 속삭속기 기록 저장")
         click("저장")
         val deadline = SystemClock.uptimeMillis() + 90_000
         var third = head(repo)
@@ -580,7 +580,7 @@ class DictationLocalGitInstrumentation : Instrumentation() {
 
     private fun confirmSave() {
         click("기기 내 Git 저장")
-        find("현재 받아쓰기 기록 저장")
+        find("현재 속삭속기 기록 저장")
         click("저장")
     }
 
@@ -593,10 +593,10 @@ class DictationLocalGitInstrumentation : Instrumentation() {
 
     private val exactLabelFallback = mapOf(
         "consent_continue_button" to "확인했어요", // consent_ok_button in res/values/strings.xml
-        "home_dictation_open" to "받아쓰기 기록 보기", // dictation_home_open
+        "home_dictation_open" to "속삭속기 기록 보기", // dictation_home_open
     )
     private val safeDiagnosticText = setOf(
-        "확인했어요", "받아쓰기 기록 보기", "기기 내 Git 저장", "현재 받아쓰기 기록 저장",
+        "확인했어요", "속삭속기 기록 보기", "기기 내 Git 저장", "현재 속삭속기 기록 저장",
         "취소", "저장", "기기 내 Git 저장 완료", "이미 같은 내용이 저장돼 있어요",
         "기기 내 Git 저장 실패 또는 미지원",
     )

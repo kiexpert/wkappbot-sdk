@@ -1,16 +1,13 @@
-// Worker-side OAuth for the claude.ai custom connector (owner order, PR 0).
-//
-// Why: the connector's own OAuth token never worked against the phone (401), because the
-// phone only knows tokens it issued itself. Here the Worker completes the OAuth flow:
-//   1. /register  - dynamic client registration (Claude callback URLs only).
-//   2. /authorize - the owner pastes the phone-issued token ONCE on this page.
-//   3. /token     - the Worker issues its OWN long-lived access token and a refresh token
-//                   that never expires and is never rotated; both map to the phone token.
-//   4. /mcp       - a relay token is swapped for the stored phone token before forwarding.
-//   5. /revoke    - ends a grant (RFC 7009). A phone token that stops working ends it too.
+// Relay grants of the claude.ai connector made while the Worker was its OAuth server. New registrations go to the phone's
+// own OAuth (bridge.js); what stays here keeps those grants working, for reading only:
+//   /authorize - the owner pastes a phone-issued token on this page.
+//   /token     - the Worker issues its own access token and a refresh token that is never rotated; both map to the phone token.
+//   /mcp       - a relay token is swapped for the stored phone token before forwarding. That token is not a phone OAuth
+//                access token, so the phone refuses owner writes for it.
+//   /revoke    - ends a grant (RFC 7009). A phone token that stops working ends it too.
 // Records live in the device Durable Object storage (no extra binding, no secret in git).
 // Only SHA-256 hashes of relay tokens are stored; the phone token is stored as given.
-// Relay client ids start with "rly_" so the phone-owned flow (ChatGPT, SDK sessions) keeps working.
+// Relay client ids start with "rly_" so the phone-owned flow keeps working.
 
 export const RELAY_ACCESS_MS = 365 * 86_400_000;
 const CODE_MS = 10 * 60_000;
@@ -74,19 +71,6 @@ export async function relayHandle(request, url, ctx) {
   const { store, base, now, checkPhone } = ctx;
   const path = url.pathname;
   const clientOf = async id => (isRelayClient(id) ? await store.get("client:" + id) : null);
-
-  if (path === "/register" && request.method === "POST") {
-    let reg;
-    try { reg = JSON.parse(await request.text()); } catch { return oauthError("invalid_client_metadata"); }
-    const uris = reg?.redirect_uris;
-    if (!Array.isArray(uris) || !uris.length || uris.length > 4 || !uris.every(isClaudeCallback))
-      return oauthError("invalid_redirect_uri");
-    const client_id = "rly_" + random(16);
-    await store.put("client:" + client_id, { redirect_uris: uris, created_at: now() });
-    return json({ client_id, redirect_uris: uris, token_endpoint_auth_method: "none",
-      grant_types: ["authorization_code", "refresh_token"], response_types: ["code"],
-      scope: "appbot:control" }, 201);
-  }
 
   if (path === "/authorize") {
     const form = request.method === "POST" ? new URLSearchParams(await request.text()) : url.searchParams;

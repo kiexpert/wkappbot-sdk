@@ -40,7 +40,7 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
     if (!BuildConfig.OFFLINE_DICTATION) return
     if (!McpServer.offlineDictationEngineAvailable()) {
         if (showGuideState && guideTitle != null) Text(guideTitle, style = MaterialTheme.typography.titleLarge)
-        if (!compact || showGuideState) Text("이 기기에서는 받아쓰기 엔진을 사용할 수 없어요.")
+        if (!compact || showGuideState) Text("이 기기에서는 속삭속기 엔진을 사용할 수 없어요.")
         return
     }
     val owner = LocalContext.current.findDictationOwner() ?: return
@@ -86,20 +86,20 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
             TextButton(enabled = pendingPermissionRevision == null, onClick = {
                 status = ""
                 if (!DeviceChecks.hasNotificationPermission(owner)) {
-                    status = "받아쓰기 상태와 중지를 표시하려면 기존 앱봇 알림을 허용해 주세요."
+                    status = "속삭속기 상태와 중지를 표시하려면 기존 앱봇 알림을 허용해 주세요."
                 } else if (owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     pendingPermissionRevision = DictationAutoStartup.revision
                     micPermission.launch(Manifest.permission.RECORD_AUDIO)
                 } else {
                     DictationAutoStartup.setEnabled(owner, true)
                 }
-            }) { Text(if (enabled) "받아쓰기 다시 시작" else "자동 받아쓰기 켜기") }
+            }) { Text(if (enabled) "속삭속기 다시 시작" else "자동 속삭속기 켜기") }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
         if (!compact) {
-            Text("오프라인 받아쓰기", style = MaterialTheme.typography.titleMedium)
-            Text("켜면 필요한 모델(약 ${DictationCanaryModels.downloadMegabytes}MB)을 한 번 받습니다. 이후 앱봇을 열면 받아쓰기가 자동 시작돼요. 음성 파일은 저장하거나 전송하지 않아요.")
+            Text("오프라인 속삭속기", style = MaterialTheme.typography.titleMedium)
+            Text("켜면 필요한 모델(약 ${DictationCanaryModels.downloadMegabytes}MB)을 한 번 받습니다. 이후 앱봇을 열면 속삭속기가 자동 시작돼요. 음성 파일은 저장하거나 전송하지 않아요.")
         }
         if (showGuideState) {
             val preparation = when (setup) {
@@ -107,23 +107,23 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
                 DictationAutoStartup.Setup.CONNECTION -> "연결 준비 중"
                 else -> null
             }
-            DictationCompactGuideHeader(guideTitle ?: "받아쓰기",
+            DictationCompactGuideHeader(guideTitle ?: "속삭속기",
                 DictationGuidePresentation.summary(phase, backlog, stereoMode, preparation), captureControl)
             if (phase == DictationForegroundGate.Phase.OFF && !enabled && !preparing)
                 Text("동의 후 모델을 자동으로 준비하고 앱을 열면 시작해요", style = MaterialTheme.typography.labelMedium)
         }
         if ((!showGuideState || phase == DictationForegroundGate.Phase.OFF) &&
             (compact || !timelineStatus || phase == DictationForegroundGate.Phase.OFF)) when (phase) {
-            DictationForegroundGate.Phase.ACTIVE -> Text("받아쓰는 중 · 자동 음향 분석" +
+            DictationForegroundGate.Phase.ACTIVE -> Text("속삭속기 중 · 자동 음향 분석" +
                 if (acousticCandidates > 0) " · 약한 음향 단서 ${acousticCandidates}회" else "",
                 style = MaterialTheme.typography.labelMedium)
             DictationForegroundGate.Phase.STARTING -> Text("마이크와 모델 준비 중")
-            DictationForegroundGate.Phase.STOPPING -> Text("받아쓰기 중지 중")
+            DictationForegroundGate.Phase.STOPPING -> Text("속삭속기 중지 중")
             DictationForegroundGate.Phase.OFF -> when (setup) {
-                DictationAutoStartup.Setup.MODELS -> if (!showGuideState) Text("받아쓰기 모델 준비 중")
-                DictationAutoStartup.Setup.CONNECTION -> if (!showGuideState) Text("받아쓰기 연결 준비 중")
+                DictationAutoStartup.Setup.MODELS -> if (!showGuideState) Text("속삭속기 모델 준비 중")
+                DictationAutoStartup.Setup.CONNECTION -> if (!showGuideState) Text("속삭속기 연결 준비 중")
                 DictationAutoStartup.Setup.FAILED_MODEL -> Text("모델을 받지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.")
-                DictationAutoStartup.Setup.FAILED_START -> Text("받아쓰기를 시작하지 못했어요. 앱봇 연결과 권한을 확인해 주세요.")
+                DictationAutoStartup.Setup.FAILED_START -> Text("속삭속기를 시작하지 못했어요. 앱봇 연결과 권한을 확인해 주세요.")
                 else -> Unit
             }
         }
@@ -201,7 +201,7 @@ internal fun DictationCaptureStopControl(showStop: Boolean, phase: DictationFore
     val pending = off && preparing
     TextButton(enabled = phase != DictationForegroundGate.Phase.STOPPING, onClick = onStop,
         modifier = Modifier.testTag(if (pending) "dictation_cancel_preparation" else "dictation_stop_capture")) {
-        Text(if (pending) "준비 취소" else "받아쓰기 중지")
+        Text(if (pending) "준비 취소" else "속삭속기 중지")
     }
 }
 

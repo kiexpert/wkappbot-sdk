@@ -1,0 +1,119 @@
+{
+  "schema": "wkhush-self-voice-contract-v1",
+  "date": "2026-12-29",
+  "stacked_on": {
+    "pr": 1505,
+    "branch": "feat/wkhush-cli-20261229",
+    "head": "c1f3947"
+  },
+  "platform": "x86_64-linux (host container)",
+  "compiler": "zig c++ 0.17.1 (clang frontend) -O3 -std=c++20 -pthread -ffp-contract=off",
+  "cli_version": "0.2.0",
+  "abi_version": 2,
+  "pipe_schema_version": 1,
+  "self_schema_version": 1,
+  "flags": ["--shorthand", "--jsonl", "--fingerprints", "--speak", "--self-echo"],
+  "self_mode_row_keys": ["seq", "ts_ms", "source", "kind", "track_id", "echo_suppressed", "tempo_delta", "status", "self_suppressed", "self_lag_ms", "self_sim", "self_ref"],
+  "self_voice_row": {
+    "source": "wkhush_voice",
+    "kind": "self_voice",
+    "track_id": "wk:self:<ref-id>",
+    "echo_suppressed": false,
+    "tempo_delta": 0.0,
+    "status": "ignored",
+    "self_suppressed": true
+  },
+  "verification": "silent synthetic loopback only (no phone speaker / microphone access; in-memory PCM mix)",
+  "silent_loopback_cases": {
+    "case1_clean_self_loopback": {
+      "tau_60ms": {"scenario": "self_loop_060", "refs": 12, "self_tags": 12, "self_suppress_pct": 100.0,
+                   "lag_detected_ms": 60.0, "max_lag_err_ms": 0.0, "user_active_syllables": 0,
+                   "reflection": {"ms": 6.0, "gain": 0.18}, "gain": 0.55},
+      "tau_140ms": {"scenario": "self_loop_140", "refs": 12, "self_tags": 12, "self_suppress_pct": 100.0,
+                    "lag_detected_ms": 140.0, "max_lag_err_ms": 0.0, "user_active_syllables": 0,
+                    "reflection": {"ms": 8.0, "gain": 0.20}, "gain": 0.55},
+      "tau_250ms": {"scenario": "self_loop_250", "refs": 12, "self_tags": 12, "self_suppress_pct": 100.0,
+                    "lag_detected_ms": 250.0, "max_lag_err_ms": 0.0, "user_active_syllables": 0,
+                    "reflection": {"ms": 10.0, "gain": 0.22}, "gain": 0.55}
+    },
+    "case2_mixed_self_and_user": {
+      "alternate": {"scenario": "self_mix_alternate", "tau_ms": 140, "refs": 10, "self_tags": 10,
+                    "self_suppress_pct": 100.0, "user_syllables": 10, "user_kept": 10,
+                    "false_suppress": "0/10 (0.0%)", "lag_detected_ms": 140.0},
+      "overlap": {"scenario": "self_mix_overlap", "tau_ms": 140, "refs": 10, "self_tags": 10,
+                  "self_events": 5, "self_dropped": 5, "user_events": 5, "user_kept": 5,
+                  "false_suppress": "0/5 (0.0%)", "lag_exact": "8/10", "max_lag_err_ms": 19.9,
+                  "note": "user syllable boundary layer overlaps the self-voice tail; local contrast check keeps user-dominated events, drops self-dominated echo events"}
+    },
+    "case3_pure_user_speech": {
+      "user_only_refs_present": {"scenario": "self_user_only", "refs_in_ring": 6, "self_tags": 0,
+                                 "user_syllables": 12, "user_active": 12, "false_suppress": "0/12 (0.0%)",
+                                 "feature_candidates": 45, "wave_rejected": 45},
+      "dry_user_with_speak": {"scenario": "train_clean", "refs_added": 24, "self_tags": 0,
+                              "user_active": 24, "feature_candidates": 141, "wave_rejected": 141}
+    }
+  },
+  "detector": {
+    "lag_range_ms": [20, 400],
+    "lag_step_ms": 10,
+    "gain_range": [0.04, 1.50],
+    "env_corr_gate": 0.55,
+    "spec_cosine_gate": 0.80,
+    "wave_corr_gate": 0.70,
+    "resid_max": 0.50,
+    "local_dom_wave_corr_gate": 0.65,
+    "local_dom_resid_max": 0.55,
+    "reference_ring_slots": 64,
+    "reference_max_ms": 640,
+    "memory_only": true,
+    "pcm_ring_samples": 32768
+  },
+  "tests": {
+    "wk_self_voice_contract_test": {"checks": 37, "failed": 0, "status": "PASS"},
+    "wk_wkhush_contract_test": {"checks": 221, "failed": 0, "status": "PASS"},
+    "tests/test_wkhush_cli.py": {"checks": 163, "failed": 0, "status": "PASS"},
+    "regression": {
+      "wk_pipe_contract_test": "PASS",
+      "wk_jni_contract_test": "PASS",
+      "wk_reset_carry_test": "PASS",
+      "check_pipe_fixtures.py": "3 files / 82 rows / 0 errors PASS",
+      "core_default_path": "unchanged (self-echo opt-in default OFF; base 8-key rows byte-identical)"
+    },
+    "ci": {
+      "windows_script_selftest": {
+        "run": "Script Self-Test (windows-latest, mingw g++), run 52403182675",
+        "conclusion": "success",
+        "build": "build.sh built wkhush.exe + wk_wkhush_contract_test + wk_self_voice_contract_test",
+        "wk_wkhush_contract_test": "221/0 PASS",
+        "wk_self_voice_contract_test": "37/0 PASS",
+        "test_wkhush_cli.py": "157/0 PASS (6 posix-only SIGINT checks skipped)"
+      },
+      "security_scan": {
+        "run": "Security Scan workflow_dispatch on feat/wkhush-self-echo-20261229, run 52403470917",
+        "conclusion": "success",
+        "jobs": {
+          "TruffleHog secret scan": "success",
+          "Gitleaks secret scan": "success",
+          "Tracked name check": "success"
+        },
+        "local_private_name_check": "RESULT files=4584 hits=0"
+      }
+    }
+  },
+  "cli_checks_added": [
+    "--self-echo without --speak -> exit 2, stdout 0 bytes",
+    "self-mode JSONL row = 8 base + 4 self keys, self_voice row source wkhush_voice kind self_voice status ignored self_suppressed true",
+    "case1 tau=60/140/250: 12 self_voice tags each, detected lag == tau (±1.0 ms), 0 active syllables, stderr self_tags=12 self_drop=12",
+    "text mode prints [wkhush 목소리] 12 times and no self syllable line",
+    "case2 alternate: 10 tags at 140 ms, 10 user syllables kept",
+    "case2 overlap: 10 tags, 5 user-dominated syllables kept (self_keep=5)",
+    "case3 user_only: 0 tags, 12/12 user syllables kept, self_drop=0",
+    "dry train_clean --speak --self-echo: 0 tags, 24/24 user syllables kept",
+    "--self-echo --fingerprints: 8 base + 4 self + 12 fingerprint keys"
+  ],
+  "honest_limits": [
+    "silent synthetic loopback only; no real speaker/microphone/TTS adapter was exercised",
+    "overlap lag estimate is biased by up to 19.9 ms on 2/10 refs under heavy overlap",
+    "severe overlap trades recall for safety: the suppressor prefers missing a self voice over removing a user syllable"
+  ]
+}
