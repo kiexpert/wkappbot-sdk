@@ -855,7 +855,8 @@ export function createKernelBus(options = {}) {
       }
       pty.writes += 1;
       s.writes += 1;
-      record('pty.session', 'write', sha256Hex(bytes), false);
+      // keys arrive one at a time and a plain hash of one key can be reversed: the ledger keeps the size only
+      record('pty.session', 'write', hashJson({ bytes: bytes.length }), false);
       return { ok: true, session_id: id, bytes: bytes.length };
     },
 
@@ -880,7 +881,7 @@ export function createKernelBus(options = {}) {
       const mono_us = clock.nowUs();
       // A string chunk flushes any partial UTF-8 sequence left by byte chunks.
       s.screen.feed(typeof chunk === 'string' ? s.decoder.decode() + chunk : s.decoder.decode(raw, { stream: true }));
-      record('pty.session', 'output', sha256Hex(raw), false);
+      record('pty.session', 'output', hashJson({ bytes: raw.length }), false); // echo of typed keys: size only
       let delivered = 0;
       for (const fn of [...s.dataListeners]) {
         delivered += 1;

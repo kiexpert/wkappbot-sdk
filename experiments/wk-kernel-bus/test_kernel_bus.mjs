@@ -818,6 +818,20 @@ function eqKeys(a, b) {
   }
 }
 
+// pty keys arrive one at a time: the ledger must not let them be read back from hashes
+{
+  const run = (text) => {
+    const bus = createKernelBus({ clock: createVirtualClock() });
+    const sid = bus.pty.spawn({}).session_id;
+    for (const ch of text) {
+      bus.pty.write(sid, ch);
+      bus.pty.output(sid, ch);
+    }
+    return bus.record().filter((e) => e.op === 'write' || e.op === 'output').map((e) => e.payload_hash);
+  };
+  check(JSON.stringify(run('p4ss')) === JSON.stringify(run('zzzz')), '10.90 pty write and output hashes do not depend on the typed bytes');
+}
+
 // ───────────────────────────────────── summary
 const summary = {
   suite: 'wk_kernel_bus',

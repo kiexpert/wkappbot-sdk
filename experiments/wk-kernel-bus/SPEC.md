@@ -44,6 +44,7 @@
   - **음성 원음**(`audio.mix.frame`/`output`)과 **터미널 출력/입력**(`pty.session.output`/`write`)은 원시 바이트의 `sha256`만 남는다 — 원음/본문 바이트 0 B.
   - **전사 본문**(`input.bus` `text`), 키보드 키, `wkweb` `fill` 값도 지문만 남는다 — 본문 0 B.
   - **뮤트 중 마이크 프레임**은 원음 해시조차 남기지 않는다 — 길이와 `{muted:true}` 구조만 지문에 넣는다.
+- `pty.session`의 `write`·`output` 지문은 **바이트 수만**(`{bytes:n}`)의 해시다. 키가 한 글자씩 들어오면 내용 해시로 비밀번호를 되읽을 수 있기 때문이다.
 - **비밀값은 해시 전에 마스킹한다.** `secret:true` 또는 `vault` 별칭이 붙은 입력은 전달 사본과 지문용 페이로드 모두에서 `key/text/value`가 `"[redacted]"`로 치환된 뒤 해시된다 → **같은 구조의 서로 다른 비밀값은 같은 `payload_hash`** (지문으로 비밀값을 추측할 수 없다), `redacted:true`.
 - `redacted:false`인 이벤트도 페이로드 원문은 레코드에 없다(지문만).
 
@@ -159,7 +160,7 @@ const bus = createKernelBus({ clock, gate: ({ bus, op, tid, meta }) => true | fa
 - `exit`는 타임아웃 타이머를 취소한다(`clock.pending()`이 줄어든다). 종료된 세션의 `output`/`write`는 `session_not_running`, 리스너 0 호출.
 - `timeout`/`kill`은 세션 객체·화면·리스너를 **모두 버리고** `reclaimed`로 옮긴다. 이후 `session`/`screen`/`output`/`write`는 `session_reclaimed`, 데이터/종료 콜백은 추가 호출 0, 타이머 잔여 0.
 - 모르는 세션은 `no_such_session`. 종료 콜백은 세션당 정확히 1회.
-- 레코드: `write`/`output`은 원시 바이트 `sha256`(본문 0 B), `spawn`은 `{cols,rows,timeout_us,cmd}` 해시, `exit`는 `{session_id,code}` 해시.
+- 레코드: `write`/`output`은 바이트 수 `{bytes:n}`의 해시(본문·내용 지문 0), `spawn`은 `{cols,rows,timeout_us,cmd}` 해시, `exit`는 `{session_id,code}` 해시.
 
 ### 4.4 `timer.watch` — 결정론적 가상 시계 마감·폴링·재시도 루프
 
@@ -278,7 +279,7 @@ const r = replayTimeline(events, handlers, { from_seq?, to_seq?, initial_state? 
 
 ---
 
-## 8. 계약 테스트 (`test_kernel_bus.mjs`, **233 체크**)
+## 8. 계약 테스트 (`test_kernel_bus.mjs`, **234 체크**)
 
 | 절 | 내용 |
 | --- | --- |
@@ -298,6 +299,7 @@ const r = replayTimeline(events, handlers, { from_seq?, to_seq?, initial_state? 
 
 ## 9. 정직한 한계
 
+- 정상 `exit`한 PTY 세션은 화면 열람용으로 남고 해제 호출이 없어 버스가 살아 있는 동안 메모리를 쓴다.
 - **레퍼런스 프로토타입**이다: Android 앱 런타임은 이 버스를 호출하지 않고 로컬 Node 24에서만 검증했다. 실제 마이크 PCM·실제 PTY 프로세스·실제 스레드 스케줄러는 없다(가상 시계 이산 사건만).
 - `replay`는 **지문(`payload_hash`)과 `(bus, op, redacted)`만** 갖고 재생한다. 원문을 다시 먹이는 것이 아니라, 같은 순서·같은 시각으로 핸들러(리듀서)를 다시 돌려 상태를 도출한다. 상태 재도출은 이벤트 스트림의 함수로 설계된 버스 상태(집계)에 대해 증명했고, 임의 앱 내부 상태의 완전 재구성은 그 앱이 reducer를 제공해야 한다.
 - `payload_hash`는 원문이 아니라 sha256 지문이다. 비밀값은 해시 전에 마스킹하지만, 비밀이 아닌 저엔트로피 텍스트의 지문은 사전 대입으로 추측될 수 있다(비밀 플래그를 붙이면 마스킹된다).
