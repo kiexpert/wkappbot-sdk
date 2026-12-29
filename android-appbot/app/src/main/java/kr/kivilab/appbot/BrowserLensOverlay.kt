@@ -220,13 +220,15 @@ object BrowserLens {
         if (!state.visible) { removeOverlay(ctx); return }
         if (!Settings.canDrawOverlays(ctx)) { removeOverlay(ctx); return }
         val card = ensureOverlay(ctx) ?: return
-        if (state.masked) {
+        // The page may have moved on since the probe: then nothing of it is drawn, and its old title is not shown.
+        val moved = !state.masked && web != null && !BrowserLensCore.mayDraw(state.pageUrl, web.url)
+        if (state.masked || moved) {
             // Masked: never draw a crop image; only the lock badge and the title (or the domain).
             titleView?.visibility = View.GONE
             cropView?.visibility = View.GONE
             cropView?.setImageDrawable(null)
             maskView?.visibility = View.VISIBLE
-            maskView?.text = "\uD83D\uDD12 " + state.title.ifEmpty { state.domain }.ifEmpty { "민감한 화면" }
+            maskView?.text = "\uD83D\uDD12 " + (if (moved) "" else state.title.ifEmpty { state.domain }).ifEmpty { "민감한 화면" }
         } else {
             maskView?.visibility = View.GONE
             titleView?.visibility = View.VISIBLE

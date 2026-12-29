@@ -209,6 +209,17 @@ class BrowserLensTest {
         assertFalse(BrowserLensCore.reduce(closed, LensEvent.AppForeground(false)).visible)
     }
 
+    @Test fun nothingIsDrawnWhenTheLivePageIsNotTheProbedOne() {
+        val probed = "https://example.com/a"
+        assertTrue(BrowserLensCore.mayDraw(probed, probed))
+        assertFalse(BrowserLensCore.mayDraw(probed, "https://github.com/login/device"))
+        assertFalse(BrowserLensCore.mayDraw(probed, "https://example.com/b"))
+        assertFalse(BrowserLensCore.mayDraw(probed, null))
+        assertFalse(BrowserLensCore.mayDraw("https://github.com/login", "https://github.com/login"))
+        assertTrue(TabStatus.looksLikeLogin("https://github.com/login/device"))
+        assertTrue(TabStatus.looksLikeLogin("https://accounts.google.com/"))
+    }
+
     @Test fun theProbeAnswerIsParsedFromTheQuotedWebViewString() {
         val inner = """{"title":"Example Domain","url":"https://example.com/page?id=7","focus":[100,200,300,260],"focusSensitive":false,"hasPasswordField":false}"""
         val quoted = JSONObject.quote(inner)

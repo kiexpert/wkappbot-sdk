@@ -162,6 +162,9 @@ object BrowserLensCore {
         else -> sensitiveUrlReason(url)
     }
 
+    /** Asked right before drawing: the live page must still be the one the probe judged, and its address unmasked. */
+    fun mayDraw(probedUrl: String, liveUrl: String?): Boolean = liveUrl == probedUrl && shouldMaskLens(probedUrl) == null
+
     fun sensitiveUrlReason(url: String): String? {
         if (TabStatus.looksLikeLogin(url)) return REASON_AUTH_URL
         val u = runCatching { java.net.URI(url) }.getOrNull() ?: return null
