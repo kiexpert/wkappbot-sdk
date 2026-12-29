@@ -210,3 +210,11 @@
 - **FIXME / DB 승격:** CLI 최종 어휘 출력 및 독립 정답 미확보. 관측은 태그가 있는 후보만 보존하고 정답 적중수/lexical DB 승격 금지. 실제 Fold의 실행/인식 수치는 별도.
 
 공개 입력: [FOSDEM Rust systems](https://archive.fosdem.org/2025/schedule/event/fosdem-2025-5088-lessons-from-rewriting-systems-software-in-rust/), [Rust for Linux](https://archive.fosdem.org/2025/schedule/event/fosdem-2025-6507-rust-for-linux/), [CCC crypto](https://media.ccc.de/v/39c3-how-to-minimize-bugs-in-cryptography-code), [LOC opera](https://citizen-dj.labs.loc.gov/loc-jukebox-opera/use/), [LOC popular](https://citizen-dj.labs.loc.gov/loc-jukebox-popular/use/). 원음, 가사, 개인 데이터를 저장소에 추가하지 않는다.
+
+---
+
+## 7. 관련 연구 — 무성 속삭임의 공명 변화와 화자 지속 단서 (2026-12-29)
+
+일반 발성에서 성대의 주기적 진동이 전달하는 단서가 무성 속삭임에는 없지만, 난류 호기가 성도 공명을 자극하므로 비교 가능한 발음 정보가 남는다. 성대/성도와 관악기 공명 관계는 [Wolfe et al. (2009)](https://doi.org/10.2976/1.2998482), 속삭임 조음 차이는 [Kinematics (2024)](https://doi.org/10.1159/000536001), 무성 분절 단서와 지속시간은 [Discriminative segmental cues (2023)](https://www.sciencedirect.com/science/article/pii/S0095447023000128)에 근거한다. 화자마다 다른 공명 척도는 [Anikin et al. (2024)](https://doi.org/10.3758/s13428-023-02288-x), 속삭임 화자 구별의 장기 필터 변화는 [Vestman et al. (2018)](https://doi.org/10.1016/j.specom.2018.02.009)에 관련된다. F0가 없거나 위상 정합이 낮다는 이유만으로 유효 음절을 제외하지 않는다. 단기 공명 모양 변화와 장기 화자 힌트를 분리하는 방식은 이번 후속 가설이며, 논문들이 우리의 분리 알고리즘이나 정확도를 검증한 것은 아니다.
+
+[후속 실험 및 문헌](../../../experiments/wkhush-breath-review/LITERATURE.md) · [재현 보고서](../../../experiments/wkhush-breath-review/README.md): 실제 무성 중국어 4쌍에서 탐색 후보 19→52, 출렁이는 합성 바람 오검출 11/20→0/20. 새 일정 공명 오검출 3/30과 일반음성 후보 개수 변동 때문에 운영 적용은 보류한다. t₀ 독립 경계 정확도·한국어 CER·세션 내 익명 화자 false merge/split·실시간 지연을 별도 검증한다.
