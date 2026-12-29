@@ -44,6 +44,32 @@ class OwnerGitDeviceFlowTest {
             assertNull(bad, OwnerGitDeviceFlow.clipboardCode(bad))
     }
 
+    @Test fun appToolsDoNotComeOverASignInInProgress() {
+        val ledger = OwnerPromptLedger()
+        assertFalse(ledger.inProgress())
+        val id = ledger.raise()
+        assertFalse(ledger.inProgress()) // only asked: bringing AppBot forward shows the request
+        ledger.opened(id)
+        assertTrue(ledger.inProgress())
+        for (name in listOf("app_focus", "app_launch", "intent")) {
+            val answer = org.json.JSONObject(AppLaunchTools.signInAnswer(name, true, "github_verification_pending")!!)
+            assertEquals("owner_github_sign_in_in_progress", answer.getString("error"))
+            assertEquals("github_verification_pending", answer.getString("phase"))
+        }
+        assertNull(AppLaunchTools.signInAnswer("app_list", true, "x"))
+        assertNull(AppLaunchTools.signInAnswer("app_focus", false, "x"))
+        ledger.end(id)
+        assertFalse(ledger.inProgress())
+    }
+
+    @Test fun aLoopbackStandInMatchesOnlyItsOwnOrigin() {
+        val web = "http://127.0.0.1:8099"
+        assertEquals(Page.DEVICE_CODE, OwnerGitDeviceFlow.page("$web/login/device?step=code", web))
+        assertEquals(Page.OTHER, OwnerGitDeviceFlow.page("http://127.0.0.1:8100/login/device", web))
+        assertEquals(Page.OTHER, OwnerGitDeviceFlow.page("$web/login/device"))
+        assertFalse(OwnerSignInPage.allows("$web/login/device"))
+    }
+
     @Test fun noToolRunsWhileTheOwnerIsOnTheSignInPage() {
         OwnerSignInPage.closed()
         assertNull(OwnerSignInPage.refusal(1_000))

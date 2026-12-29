@@ -24,6 +24,8 @@ internal object GitHubOwnerPrompt {
 
     @Synchronized fun status(): String = ledger.status()
 
+    @Synchronized fun inProgress(): Boolean = ledger.inProgress()
+
     @Synchronized fun lastOutcome(): String? = ledger.lastOutcome?.wire
 
     @Synchronized fun opened(id: Long?) = ledger.opened(id)
