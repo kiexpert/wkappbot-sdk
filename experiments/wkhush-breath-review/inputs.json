@@ -1,0 +1,27 @@
+{
+  "source": "https://zutm.github.io/AISHELL6-Whisper/",
+  "license": "CC BY-NC-SA 4.0 (noncommercial research only)",
+  "license_url": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+  "paper": "https://arxiv.org/abs/2509.23833",
+  "source_build": "4d10fadc36c4aaed044d443f49afd257c7b929c2",
+  "urls": {
+    "S0075-normal.wav": "https://zutm.github.io/AISHELL6-Whisper/media/S0075_normal_av.mp4",
+    "S0075-whisper.wav": "https://zutm.github.io/AISHELL6-Whisper/media/S0075_whisper_av.mp4",
+    "S0128-normal.wav": "https://zutm.github.io/AISHELL6-Whisper/media/S0128_normal_av.mp4",
+    "S0128-whisper.wav": "https://zutm.github.io/AISHELL6-Whisper/media/S0128_whisper_av.mp4",
+    "S0140-normal.wav": "https://zutm.github.io/AISHELL6-Whisper/media/S0140_normal_av.mp4",
+    "S0140-whisper.wav": "https://zutm.github.io/AISHELL6-Whisper/media/S0140_whisper_av.mp4",
+    "S0218-normal.wav": "https://zutm.github.io/AISHELL6-Whisper/media/S0218_normal_av.mp4",
+    "S0218-whisper.wav": "https://zutm.github.io/AISHELL6-Whisper/media/S0218_whisper_av.mp4"
+  },
+  "wav_sha256": {
+    "S0075-normal.wav": "844a1c7662fc16676c5df0796e8e2564889f36b8c432a045425cfffc939229f1",
+    "S0075-whisper.wav": "8ba215c2622374c03d00f1de4b43b4e922c96bcafd0d7ffc3dee3d6c533c0557",
+    "S0128-normal.wav": "470a409c7225a202cb0d3b2c6a3441e3487b8279bc00e869fd35662b2994b4ee",
+    "S0128-whisper.wav": "06198511f1dd1e66441a2ec7b3ffbd6b81da01d087758d43e1a4e6a08c53015e",
+    "S0140-normal.wav": "b0e92b60038d2cd09da7a8408246e21504e24f0ff937bbdb007e70c065611521",
+    "S0140-whisper.wav": "0bb147f4f77acc5ed3a0a5c98ce13688cb2977eb067f7553ec8aff20905498d0",
+    "S0218-normal.wav": "a090f4571cddabea253317db640851917b0fca6164ccecf5b707914b94500aa9",
+    "S0218-whisper.wav": "954b57744b05ea334538a21639cde69e102cc7ce44049e84f8bb0bf272640f62"
+  }
+}
