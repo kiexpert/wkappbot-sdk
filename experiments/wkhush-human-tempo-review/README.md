@@ -29,3 +29,12 @@ Use only exact previously verified [LOC Citizen DJ National Jukebox Popular](htt
 ## Reproduce Korean candidate QA
 `python get.py --run` fetches only exact CC BY-SA spoken-word files pinned in `inputs.json`. FFmpeg mono16k/s16le. Copy pinned original bank `can.bin` and `exp.bin` into experiment folder (SHA256 `ab14ad0673471860cfe3d8a05a308ab31f76e8392677b2038e47f69fd7c0a1ff`, `a7a5984ad3ef7c7374fb7a5e147b9a79d8381925071ee81816598f991d463f37`). Use repo's original `rank15_core.py`, `native_batch.py`, and compile merged native comparator `g++ -std=c++20 -O3 -fPIC -shared -Wall -Wextra -Werror ../rank15-dtw-native/dtw24_native.cpp -o libdtw.so`.
 `python eval.py --run`, `python adapt.py --run`, `python bridge_test.py /path/to/wkhush`, `python endpoint_test.py /path/to/wkhush`. `python prepare_pool_append.py --run --output /fresh/pool.jsonl` prepares only marked candidates, no DB mutation. Observe data source/role checks and no-audio policy. All no-argument invocations give usage or disposable self-test, no network/write.
+
+## First-interval warm-start probe (not adopted)
+Current theta-PLL starts `t_ema_frames_=10` and `adapt_scale=1`. Until it obtains an interval, fast isolated syllables still use the long initial window. Probe modifies only isolated copy: in opt-in `tempo_adapt_` branch use `r=0.75` until `have_interval_`, then exact existing EMA. No change to default OFF. `startup_warm_probe.py` verifies exact header digest and writes a fresh copy only; no production edit or packaging. `startup_eval.py`: 60 labelled speed queries paired, all 60 default-OFF stdout bytes exact; opt-in ON at 3× 8/20→15/20 valid single spans, 1.5× 16→16, 1×17→18 with one multifragment (old0). 80 synthetic non-speech controls each arm: zero accepted. Not an independent speaker/lyric truth test; short-clip onset count only. `startup_continuous.py`: same fixed 1× anchor on technical talks, 18 conditions; heldout lattice 3× 38.07→38.46%, 1.5×73.64→73.22%, 1×72.44→71.86%; heldout baseline3×60.88→61.37%, 1.5×83.21→82.84%, 1×81.21→80.60%. Small mixed continuous effect; default path identical, keep isolated opt-in probe until independently annotated fast and normal speech/noise testing. This is not a production change.
+
+```sh
+python startup_warm_probe.py /exact/df3f501/wk-shorthand-cpp /fresh/experiment-copy
+python startup_eval.py /existing/wkhush /fresh/experiment-copy/wkhush-startup /korean/pcm-directory /fresh/startup-results.json
+python startup_continuous.py /fresh/experiment-copy/wkhush-startup /technical/fixtures /fresh/continuous-results.json
+```
