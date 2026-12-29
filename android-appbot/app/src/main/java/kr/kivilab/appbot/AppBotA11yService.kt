@@ -209,7 +209,7 @@ class AppBotA11yService : AccessibilityService() {
         o.put("packageName", node.packageName?.toString() ?: "")
         o.put("windowId", node.windowId)
         o.put("class", node.className?.toString() ?: "")
-        o.put("text", node.text?.toString() ?: "")
+        o.put("text", ScreenSecret.nodeText(node.viewIdResourceName, node.text?.toString() ?: ""))
         o.put("desc", node.contentDescription?.toString() ?: "")
         o.put("id", node.viewIdResourceName ?: "")
         o.put("clickable", node.isClickable)
@@ -251,7 +251,7 @@ class AppBotA11yService : AccessibilityService() {
         fun walk(node: AccessibilityNodeInfo, depth: Int) {
             if (remaining[0] <= 0 || out.size >= limit) return
             remaining[0]--
-            val text = node.text?.toString().orEmpty()
+            val text = ScreenSecret.nodeText(node.viewIdResourceName, node.text?.toString().orEmpty())
             val desc = node.contentDescription?.toString().orEmpty()
             val id = node.viewIdResourceName.orEmpty()
             if ((q.isEmpty() || text.lowercase().contains(q) || desc.lowercase().contains(q) || id.lowercase().contains(q)) &&
@@ -275,7 +275,7 @@ class AppBotA11yService : AccessibilityService() {
         if (query.isBlank()) return JSONArray()
         val out = JSONArray()
         for (n in matchNodes(root, query, limit)) {
-            out.put(JSONObject().put("text", n.text?.toString() ?: "").put("desc", n.contentDescription?.toString() ?: "")
+            out.put(JSONObject().put("text", ScreenSecret.nodeText(n.viewIdResourceName, n.text?.toString() ?: "")).put("desc", n.contentDescription?.toString() ?: "")
                 .put("id", n.viewIdResourceName ?: "").put("clickable", n.isClickable)
                 .put("editable", n.isEditable).put("packageName", n.packageName?.toString() ?: "")
                 .put("windowId", n.windowId))

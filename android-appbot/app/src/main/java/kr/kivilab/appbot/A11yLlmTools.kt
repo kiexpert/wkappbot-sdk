@@ -234,7 +234,7 @@ object A11yLlmTools {
     /** One line for a labelled or actionable, visible node; null for the rest. Text is what Android exposes for the node. */
     private fun compactLine(ref: String, n: AccessibilityNodeInfo): String? {
         val pw = n.isPassword
-        val text = n.text?.toString().orEmpty().trim()
+        val text = ScreenSecret.nodeText(n.viewIdResourceName, n.text?.toString().orEmpty().trim())
         val desc = n.contentDescription?.toString().orEmpty().trim()
         val actionable = n.isClickable || n.isLongClickable || n.isEditable || n.isScrollable || n.isCheckable
         val nb = boundsOf(n)
@@ -280,7 +280,7 @@ object A11yLlmTools {
     private fun jsonNode(ref: String, n: AccessibilityNodeInfo, depth: Int, left: IntArray): JSONObject {
         left[0]--
         val o = JSONObject().put("ref", ref).put("class", role(n))
-        n.text?.toString()?.takeIf { it.isNotEmpty() }?.let { o.put("text", it) }
+        n.text?.toString()?.takeIf { it.isNotEmpty() }?.let { o.put("text", ScreenSecret.nodeText(n.viewIdResourceName, it)) }
         n.contentDescription?.toString()?.takeIf { it.isNotEmpty() }?.let { o.put("desc", it) }
         n.viewIdResourceName?.takeIf { it.isNotEmpty() }?.let { o.put("id", it) }
         if (n.isClickable) o.put("clickable", true)
@@ -318,7 +318,7 @@ object A11yLlmTools {
     private fun usable(s: String?) = s?.takeIf { it.isNotBlank() && '\n' !in it && '#' !in it }
     private fun idOf(n: AccessibilityNodeInfo) = usable(n.viewIdResourceName?.substringAfter(":id/"))
     private fun descOf(n: AccessibilityNodeInfo) = usable(n.contentDescription?.toString())
-    private fun textOf(n: AccessibilityNodeInfo) = usable(n.text?.toString()?.takeIf { !n.isEditable && !n.isPassword })
+    private fun textOf(n: AccessibilityNodeInfo) = usable(n.text?.toString()?.takeIf { !n.isEditable && !n.isPassword }?.let { ScreenSecret.nodeText(n.viewIdResourceName, it) })
 
     /** What a person would read on it. */
     private fun labelOf(n: AccessibilityNodeInfo) = descOf(n) ?: textOf(n)
@@ -380,7 +380,7 @@ object A11yLlmTools {
     }
 
     private fun matches(n: AccessibilityNodeInfo, q: String, exact: Boolean): Boolean {
-        val text = n.text?.toString().orEmpty()
+        val text = ScreenSecret.nodeText(n.viewIdResourceName, n.text?.toString().orEmpty())
         val desc = n.contentDescription?.toString().orEmpty()
         val id = n.viewIdResourceName.orEmpty()
         return if (exact) text.equals(q, true) || desc.equals(q, true) || id.equals(q, true) ||

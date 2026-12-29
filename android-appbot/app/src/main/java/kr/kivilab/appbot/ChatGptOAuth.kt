@@ -95,6 +95,7 @@ object ChatGptOAuth {
         attempts = 5
         return pairing!!
     }
+    @Synchronized fun liveCode(): String? = pairing?.takeIf { System.currentTimeMillis() < pairingExpires }
     @Synchronized fun pairingSecondsLeft() =
         if (pairing == null) 0L else ((pairingExpires - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
     @Synchronized fun revokeAll(ctx: Context) {
@@ -225,6 +226,7 @@ else{document.getElementById("s").textContent="This request was "+j.state+". Sta
             }
             if (!consumePairing(p["owner_code"].orEmpty())) return error(403, "owner_approval_required")
             approval.cancelPending() // approved by code: no consent card may stay in front of the owner
+            PairingClip.clear(ctx)
             ConsentLauncher.clear(ctx)
             return issueCode(ctx, p, base)
         }

@@ -70,6 +70,7 @@ fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
     chatGptPairingCode: String?,
     chatGptPairingSeconds: Long,
     onGenerateChatGptCode: () -> Unit,
+    onCopyChatGptCode: () -> Unit,
     onRevokeChatGpt: () -> Unit,
     deviceBridgeEnabled: Boolean,
     deviceBridgeState: String,
@@ -99,7 +100,7 @@ fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
             item { ConnectionInfoCard(endpoint, eventsEndpoint) }
             item { CoreCard() }
             item { PcmProbeCard() }
-            item { ChatGptPairingCard(chatGptPairingCode, chatGptPairingSeconds, onGenerateChatGptCode, onRevokeChatGpt) }
+            item { ChatGptPairingCard(chatGptPairingCode, chatGptPairingSeconds, onGenerateChatGptCode, onCopyChatGptCode, onRevokeChatGpt) }
             item { DeviceBridgeCard(deviceBridgeEnabled, deviceBridgeState, deviceBridgeId, deviceBridgeError, onDeviceBridgeToggle, onCopyDeviceBridgeKey) }
             item { Text(stringResource(R.string.settings_tokens_title), style = MaterialTheme.typography.titleMedium) }
             items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken, onRotateToken, onRevokeOwnerWrite) }
@@ -162,6 +163,7 @@ private fun ChatGptPairingCard(
     code: String?,
     seconds: Long,
     onGenerate: () -> Unit,
+    onCopy: () -> Unit,
     onRevoke: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth().testTag("chatgpt_oauth_card")) {
@@ -170,10 +172,9 @@ private fun ChatGptPairingCard(
             Text("ChatGPT 웹에서 이 폰의 Cloudflare URL + /mcp를 등록한 후, 승인 화면이 열리면 이 폰에서 페어링 코드(pairing code)를 생성해 입력하세요. 화면 읽기와 터치, 입력 권한이 허용됩니다.",
                 style = MaterialTheme.typography.bodySmall)
             if (code != null && seconds > 0) {
-                SelectionContainer {
-                    Text(code, style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.testTag("chatgpt_pairing_code"))
-                }
+                Text(code, style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.testTag("chatgpt_pairing_code"))
+                Button(onClick = onCopy, modifier = Modifier.testTag("chatgpt_copy_code")) { Text("코드 복사") }
                 Text("유효 시간: $seconds 초 (한 번 사용하면 무효)", style = MaterialTheme.typography.bodySmall)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
