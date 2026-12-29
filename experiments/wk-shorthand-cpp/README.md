@@ -452,3 +452,20 @@ stderr 둘째 줄: `wkhush-phase0: onset_fft=24 syllables=24 ratio=1.000`. C ABI
 - ABI를 2로 올렸다(`WkCapiEvent` 끝에 `bc[6]`, `vtl_est` 추가); `results/bench_all.json`의 `abi_version: 1`은 그 저장 기록 당시 값이다.
 - **ABI 3**에서 `WkCapiEvent` 끝에 `t0_ms/ipc/mixed_guard/aligned_residual`, `WkRunnerConfig` 끝에 `phase0`, `WkRunnerStats` 끝에 `onset_fft_count`를 추가했다(append-only). 기본 OFF 경로·패리티 27필드는 무변경이다.
 - **음절 t₀(phase0)의 한계**: `t0_ms`·`ipc`·`mixed_guard`·`aligned_residual`은 합성 임펄스/온셋/반사/사인/노이즈 단위 테스트와 `train_clean`·`train_tau140`·3,600초 합성 스트림에서만 검증한 **진단 스칼라**다. 실제 사람 음성(FLEURS 등)에서의 잔차 분포·오플래그율·인식률 영향은 측정하지 않았다. 합성 모음(`train_clean` 등)은 위상이 무작위인 지속 하모닉이라 t₀가 창 중심(≈이벤트−10 ms)으로, `mixed_guard`는 0.35–0.99로 나온다 — 이 값은 "첫 어택의 임펄스성"을 판단하는 신뢰도이지 음절 인식 정답이 아니다. 3,600초 스트레스의 `µs/onset`(7–12 µs 추가분, 전체 ≈320 µs/onset)은 호스트 x86_64 수치이며 모바일에서는 미측정이다. `t0_ms`는 스트림 절대 시각(ms)이고 추정 불가 시 0, `mixed_guard`는 1, `aligned_residual`은 π(3.142)이다.
+
+## Releases
+
+`RELEASE_VERSION` is the release marker. When a push to `main` changes it, the `wkhush builds` workflow builds all legs,
+checks that the built program reports that version, and publishes the prerelease `wkhush-v<version>` (never "latest") with
+`SHA256SUMS`. To release, set `kWkhushVersion` and `RELEASE_VERSION` to the same value. An existing tag or release is
+never changed.
+
+If the publish step fails:
+
+- **HTTP 403 "Resource not accessible by integration"**: `main` got a workflow change after the released commit, and the
+  run's token may not make a tag there. A re-run fails the same way. Merge a change to `RELEASE_VERSION` that keeps the
+  version (add an empty line): the new run releases the new head of `main`.
+- **"STOP: a release for ... exists"** with a draft on the Releases page: `gh` removes its draft when an upload fails, but a
+  cancelled or timed-out job can leave one. Delete the draft, then re-run the failed job.
+- **"STOP: the tag ... exists"** and no release: check what the tag points to. To release that commit again, delete the
+  tag, then re-run the failed job.
