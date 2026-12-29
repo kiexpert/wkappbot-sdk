@@ -16,13 +16,13 @@ internal class ChatGptLocal(files: File) {
 
     fun ready(): Boolean = !Distribution.PLAY && vault.load() != null
 
-    fun start(brief: String, cli: SectorCli, deliver: (String) -> Unit): JSONObject = ChatGptDispatch(
+    fun start(brief: String, newLogin: Boolean, cli: SectorCli, deliver: (String) -> Unit): JSONObject = ChatGptDispatch(
         play = Distribution.PLAY,
         signedIn = { vault.load() != null },
-        signInUrl = signIn::url,
+        signInUrl = { fresh -> signIn.url(newLogin = fresh) },
         run = { ChatGptSector(network, vault, ChatGptCommands(cli)).run(it) },
         deliver = deliver
-    ).start(brief)
+    ).start(brief, newLogin)
 
     /** Made once in the Android keystore; it cannot be read out of the phone. */
     private fun key(): SecretKey {

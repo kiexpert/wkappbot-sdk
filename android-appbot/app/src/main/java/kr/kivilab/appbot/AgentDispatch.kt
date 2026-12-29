@@ -13,7 +13,8 @@ internal object AgentDispatch {
     const val SECTOR_OUTPUT = 60_000
     private val skillRead = Regex("""(?m)\bskill\s+read\s+\S+""")
 
-    class Request(val model: String, val brief: String)
+    /** [newLogin]: `--new-login`, a fresh ChatGPT-plan sign-in address (the waiting one is closed); off unless asked. */
+    class Request(val model: String, val brief: String, val newLogin: Boolean = false)
     sealed class Parsed { class Ok(val request: Request) : Parsed(); class Error(val code: String, val message: String) : Parsed() }
 
     fun matches(argv: List<String>): Boolean =
@@ -26,10 +27,11 @@ internal object AgentDispatch {
     /** [readFile] resolves --file (the app reads it from its own files folder only). */
     fun parse(argv: List<String>, readFile: (String) -> String?): Parsed {
         val rest = if (argv.firstOrNull()?.lowercase() == "agent") argv.drop(1) else argv.drop(2)
-        var model: String? = null; var file: String? = null; var inline: String? = null
+        var model: String? = null; var file: String? = null; var inline: String? = null; var newLogin = false
         var i = 0
         while (i < rest.size) {
             when (rest[i]) {
+                "--new-login" -> newLogin = true
                 "--model" -> { model = rest.getOrNull(i + 1); i++ }
                 "--file" -> { file = rest.getOrNull(i + 1); i++ }
                 "--brief" -> { inline = rest.getOrNull(i + 1); i++ }
@@ -42,7 +44,7 @@ internal object AgentDispatch {
         val brief = inline ?: file?.let { readFile(it) ?: return Parsed.Error("brief_not_found", "--file must name a brief under the app's files folder") }
             ?: return Parsed.Error("invalid_arguments", "give --file BRIEF or --brief TEXT")
         if (brief.isBlank() || brief.length > AiMailbox.MAX_TEXT - 80) return Parsed.Error("invalid_brief", "the brief is empty or too long")
-        return Parsed.Ok(Request(m, brief))
+        return Parsed.Ok(Request(m, brief, newLogin))
     }
 
     /** Brief guard: a sector must show it read its skills first. */

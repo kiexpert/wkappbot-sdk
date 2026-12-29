@@ -343,7 +343,7 @@ internal class McpDispatcher(
         if (backend.runsLocally(req.model) && !toPaired) {
             val me = notify.withCaller(token, base) { it.id } ?: return fail("pairing_required", "this client has no pairing to answer on")
             val road = SectorRoad(token, base)
-            val r = backend.localSector(req.model, req.brief, road::run) { text ->
+            val r = backend.localSector(req.model, req.brief, req.newLogin, road::run) { text ->
                 road.close()
                 notify.mailbox.notice(me, session, "sector_answer", text)
             }

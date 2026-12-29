@@ -21,6 +21,14 @@ class AgentDispatchTest {
         assertEquals("invalid_arguments", (AgentDispatch.parse(listOf("agent", "--model", "m", "--rm")) { null } as AgentDispatch.Parsed.Error).code)
     }
 
+    @Test fun newLoginIsAnExplicitFlagAndIsOffByDefault() {
+        val plain = AgentDispatch.parse(listOf("exec", "Agent.cmd", "--model", "codex", "--brief", brief)) { null } as AgentDispatch.Parsed.Ok
+        assertFalse(plain.request.newLogin)
+        val fresh = AgentDispatch.parse(listOf("exec", "Agent.cmd", "--model", "codex", "--new-login", "--brief", brief)) { null } as AgentDispatch.Parsed.Ok
+        assertTrue(fresh.request.newLogin); assertEquals(brief, fresh.request.brief)
+        assertEquals("invalid_arguments", (AgentDispatch.parse(listOf("agent", "--model", "codex", "--new-login", "x", "--brief", brief)) { null } as AgentDispatch.Parsed.Error).code)
+    }
+
     @Test fun aBriefWithoutThreeSkillReadsIsRefusedAndOneWithThemPasses() {
         assertNull(AgentDispatch.guard(brief))
         assertNotNull(AgentDispatch.guard("wkappbot skill read a\nwkappbot skill read b\nDo it."))
