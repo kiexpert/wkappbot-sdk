@@ -16,3 +16,5 @@ Run `bash build.sh`, which includes `wk_resonance_candidate_test`. Test covers f
     python tests/test_resonance_cli_parity.py --before /path/to/old/wkhush --after ./wkhush --out /tmp/parity.json
 
 72 synthetic source/config comparisons, 963 exact original NDJSON rows, 2,215 provisional candidates, peak 51 and zero cap evictions on the pre-version-bump final algorithm. Host p95 whole-process ~9.3→10.7ms (short generated clips; process launch included). Not actual Fold latency or natural syllable accuracy. Previous research PR #1613 contains real whisper splice/controlled stress evidence. Build and distribution proceed via wkhush-release workflow; Android APK is a separate product path.
+
+Portable self-test follow-up: no NumPy dependency and no required arguments for the auto-discovered Windows script self-test. `python -S tests/test_resonance_cli_parity.py` passes 25 legacy rows / 53 candidates; optional stdlib-only differential uses independently generated fixed-seed fixtures and passes 72 comparisons / 979 exact rows, 2225 candidates, peak53, cap0. The earlier NumPy-fixture metric remains a separate historical test.
