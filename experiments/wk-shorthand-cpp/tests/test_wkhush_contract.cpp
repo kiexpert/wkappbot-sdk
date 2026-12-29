@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "synth.hpp"
+#include "theta_pll_bezier.hpp"
 #include "wk_shorthand_capi.h"
 #include "wk_shorthand_pipe.h"
 
@@ -122,7 +123,7 @@ struct Replay {
     WkRunnerStats stats{};
 };
 
-Replay replay(const std::vector<int16_t>& pcm, bool fingerprints) {
+Replay replay(const std::vector<int16_t>& pcm, bool fingerprints, bool tempo_adapt = false) {
     Replay out;
     WkRunnerConfig rc;
     wk_config_default(&rc);
@@ -130,6 +131,7 @@ Replay replay(const std::vector<int16_t>& pcm, bool fingerprints) {
     rc.n_words = 5;
     rc.echo_shadow = 1;
     rc.collect_events = 1;
+    rc.tempo_adapt = tempo_adapt ? 1 : 0;
     WkRunnerHandle* h = wk_runner_create(&rc);
     WkPipeConfig pc;
     wk_pipe_config_default(&pc);
@@ -288,6 +290,42 @@ int main() {
     const Replay repeat = replay(clean.pcm, true);
     check(repeat.rows.size() == clean_fp.rows.size() && repeat.rows.back() == clean_fp.rows.back(),
           "fresh runner reproduces the same fingerprint rows");
+
+    std::printf("== tempo_adapt (opt-in tempo-adaptive theta-PLL timing, default OFF)\n");
+    check(clean_base.stats.accepted == replay(clean.pcm, false, false).stats.accepted,
+          "tempo_adapt default OFF keeps the fixed timing");
+    const Replay clean_adapt = replay(clean.pcm, false, true);
+    check(clean_adapt.rows == clean_base.rows,
+          "tempo_adapt on the 0.34 s reference train is byte-identical (scale stays 1.0)");
+    // 0.17 s spacing = 8.5 frames (170 ms) is below the 200 ms reference period:
+    // the fixed timing misses one of the 24 syllables, the adaptive timing keeps all 24.
+    const auto fast = wk::synth::make_syllable_train(24, 0.17, 11, {}, 0.16);
+    const Replay fast_def = replay(fast.pcm, false, false);
+    const Replay fast_adapt = replay(fast.pcm, false, true);
+    check(fast_def.stats.accepted == 23, "fast train (170 ms): fixed timing accepts 23 of 24");
+    check(fast_adapt.stats.accepted == 24, "fast train (170 ms): tempo_adapt accepts all 24");
+    check(fast_adapt.stats.raw_candidates >= fast_def.stats.raw_candidates,
+          "fast train (170 ms): tempo_adapt does not drop raw candidates");
+    // Direct detector check: a 7-frame (140 ms) pulse train scales the timing;
+    // a 10-frame (200 ms) one leaves the scale at 1.0.
+    {
+        wk::ThetaPLLBezierLong slow, fast_d, adapt_d;
+        adapt_d.set_tempo_adapt(true);
+        int b_fast = 0, b_adapt = 0;
+        for (int i = 0; i < 500; ++i) {
+            const double r_slow = ((i % 10) < 3) ? 0.15 : 0.02;
+            const double r_fast = ((i % 7) < 3) ? 0.15 : 0.02;
+            slow.step(r_slow, 0.1, 0.05);
+            if (fast_d.step(r_fast, 0.1, 0.05).boundary) ++b_fast;
+            if (adapt_d.step(r_fast, 0.1, 0.05).boundary) ++b_adapt;
+        }
+        check(slow.adapt_scale() == 1.0 && fast_d.adapt_scale() == 1.0,
+              "detector default keeps adapt_scale at 1.0");
+        check(adapt_d.adapt_scale() < 1.0, "detector tempo_adapt scales down below the 200 ms period");
+        check(b_fast > 0 && b_adapt >= b_fast, "tempo_adapt never loses boundaries on the fast pulse train");
+        adapt_d.set_tempo_adapt(false);
+        check(adapt_d.adapt_scale() == 1.0, "turning tempo_adapt off restores the fixed timing");
+    }
 
     std::printf("wk_wkhush_contract_test: checks=%d failed=%d -> %s\n", g_checks, g_failed,
                 g_failed == 0 ? "PASS" : "FAIL");

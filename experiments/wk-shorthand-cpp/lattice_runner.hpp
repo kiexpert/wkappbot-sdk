@@ -350,6 +350,7 @@ struct LatticeConfig {
     double tol_s = 0.075;
     bool echo_shadow = false;
     bool phase0 = false;          // opt-in event-triggered onset FFT (Syllable T-zero), default OFF
+    bool tempo_adapt = false;     // opt-in tempo-adaptive theta-PLL timing (default OFF; see theta_pll_bezier.hpp)
     double echo_win_min = 0.035;
     double echo_win_max = 0.220;
     double echo_sim_thr = 0.90;
@@ -461,6 +462,7 @@ public:
         if (cfg_.max_echo_tracks > kMaxTracksCap) cfg_.max_echo_tracks = kMaxTracksCap;
         if (cfg_.max_echo_tracks < 1) cfg_.max_echo_tracks = 1;
         ensure_lags();
+        det_.set_tempo_adapt(cfg_.tempo_adapt);
         tracks_.reserve((size_t)cfg_.max_tracks + 1);
         echoes_.reserve((size_t)cfg_.max_echo_tracks + 1);
         reset();

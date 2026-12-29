@@ -142,6 +142,19 @@ public:
 
     ThetaPLLBezierLong() { reset(); }
 
+    // Opt-in tempo-adaptive timing (default OFF).  When on, the envelope
+    // smoothing, peak refractory and minimum gate-run windows scale down with
+    // the tracked syllable period (t_ema_frames_) below the 10-frame (200 ms)
+    // reference, so faster speech or faster playback is not clipped by
+    // constants tuned for that reference.  With the switch off (default) every
+    // value is bit-identical to the fixed-window tracker.
+    void set_tempo_adapt(bool on) {
+        tempo_adapt_ = on;
+        adapt_scale_ = 1.0;
+    }
+    bool tempo_adapt() const { return tempo_adapt_; }
+    double adapt_scale() const { return adapt_scale_; }
+
     void reset() {
         n_ = 0;
         db_hist_[0] = db_hist_[1] = db_hist_[2] = 0.0;
@@ -165,6 +178,7 @@ public:
         locked_ = false;
         period_curve_.init(kFps / 5.0, kTMinFrames, kTMaxFrames, kSpanFrames, true);
         t_ema_frames_ = kFps / 5.0;
+        adapt_scale_ = 1.0;
         have_interval_ = false;
         last_boundary_frame_ = -100000;
         boundaries_ = 0;
@@ -188,12 +202,18 @@ public:
         const double off_thr = std::max(floor + kGateOffDb, kMinDbfs);
         const bool zcr_ok = (zcr_na || zcr >= kZcrMin) && (hf_na || hf_ratio >= kHfMin);
 
-        // theta-band sonority envelope: 3-frame moving average of linear RMS
+        // theta-band sonority envelope: 3-frame moving average of linear RMS.
+        // Tempo-adaptive mode (opt-in) shortens the window when the tracked
+        // period is below the 10-frame reference: 3 -> 2 -> 1 frames.
         env_hist_[0] = env_hist_[1];
         env_hist_[1] = env_hist_[2];
         env_hist_[2] = rms;
         if (env_n_ < kEnvSmoothFrames) ++env_n_;
-        const double env = (env_hist_[0] + env_hist_[1] + env_hist_[2]) / 3.0;
+        const int env_frames =
+            (tempo_adapt_ && adapt_scale_ < 0.999) ? (adapt_scale_ >= 0.75 ? 2 : 1) : kEnvSmoothFrames;
+        double env = 0.0;
+        for (int i = kEnvSmoothFrames - env_frames; i < kEnvSmoothFrames; ++i) env += env_hist_[i];
+        env /= (double)env_frames;
         theta_env_ = env;
 
         // energy gate with hysteresis + hangover
@@ -236,10 +256,19 @@ public:
             const double omega = kTwoPi / t_frames;
             phi_ = wrap_2pi(phi_ + omega);
             const bool is_peak = (env_prev1_ > env_prev2_ && env_prev1_ >= env && env_prev1_ > 0.0);
-            if (is_peak && prev_gate_ && prev_run_frames_ >= kMinGateRun &&
+            // Tempo-adaptive mode (opt-in) scales the minimum gate run and the
+            // peak refractory with adapt_scale_ (5 -> 4 -> 3 -> 2 frames when
+            // the tracked period is short); default keeps the fixed values.
+            const bool adaptive_now = tempo_adapt_ && adapt_scale_ < 0.999;
+            const int gate_run_eff =
+                adaptive_now ? std::max(2, std::min(4, (int)std::lround(4.0 * adapt_scale_))) : kMinGateRun;
+            const double refractory_eff =
+                adaptive_now ? (double)std::max(2, std::min(5, (int)std::lround(5.0 * adapt_scale_)))
+                             : kRefractoryFrames;
+            if (is_peak && prev_gate_ && prev_run_frames_ >= gate_run_eff &&
                 env_prev1_ >= kPeakRatio * peak_ref_) {
                 const int since = boundary_frame - last_boundary_frame_;
-                if ((double)since >= kRefractoryFrames) {
+                if ((double)since >= refractory_eff) {
                     boundary = true;
                     locked_ = true;
                     const double err = wrap_pi(0.0 - phi_);
@@ -259,6 +288,18 @@ public:
                     ++boundaries_;
                 }
             }
+        }
+        // Tempo-adaptive timing scale (opt-in): 1.0 at or slower than the
+        // 10-frame (200 ms) reference period, falling as the squared period
+        // ratio down to a 0.55 floor.  Default (off) stays at 1.0 forever.
+        if (tempo_adapt_) {
+            double r = t_ema_frames_ / 10.0;
+            if (r > 1.0) r = 1.0;
+            double s = r * r;
+            if (s < 0.55) s = 0.55;
+            adapt_scale_ = s;
+        } else {
+            adapt_scale_ = 1.0;
         }
         env_prev2_ = env_prev1_;
         env_prev1_ = env;
@@ -395,6 +436,8 @@ private:
     bool locked_ = false;
     BezierPeriodCurve period_curve_;
     double t_ema_frames_ = 10.0;
+    bool tempo_adapt_ = false;
+    double adapt_scale_ = 1.0;
     bool have_interval_ = false;
     int last_boundary_frame_ = -100000;
     int boundaries_ = 0;

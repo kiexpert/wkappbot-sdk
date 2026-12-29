@@ -173,8 +173,8 @@ void print_usage(FILE* f) {
         "wkhush %s - whisper-ready shorthand stream CLI (WK Shorthand C++20 core)\n"
         "\n"
         "usage:\n"
-        "  wkhush --shorthand [--jsonl] [--fingerprints] [--phase0] [--speak] [--self-echo]\n"
-        "         [--wav FILE | --raw FILE | --synth NAME | --stdin]\n"
+        "  wkhush --shorthand [--jsonl] [--fingerprints] [--phase0] [--tempo-adapt]\n"
+        "         [--speak] [--self-echo] [--wav FILE | --raw FILE | --synth NAME | --stdin]\n"
         "         [--config NAME] [--chunk SAMPLES] [--fast]\n"
         "  wkhush --version\n"
         "  wkhush --help\n"
@@ -186,6 +186,10 @@ void print_usage(FILE* f) {
         "  --phase0        opt-in Syllable T-zero onset analysis: event-triggered\n"
         "                  full-band onset FFT once per confirmed syllable -> appends\n"
         "                  t0_ms, ipc, mixed_guard, aligned_residual (requires --jsonl)\n"
+        "  --tempo-adapt   opt-in tempo-adaptive theta-PLL timing: scales the envelope\n"
+        "                  smoothing, peak refractory and minimum gate-run windows\n"
+        "                  with the tracked syllable period below the 200 ms reference\n"
+        "                  (for fast speech / 1.5x-2x playback); default OFF\n"
         "  --speak         opt-in speak hook on stderr; default OFF\n"
         "  --self-echo     detect the spoken self voice returning to the mic and tag it\n"
         "                  [wkhush 목소리] (kind self_voice, removed from user syllables);\n"
@@ -209,6 +213,7 @@ struct Options {
     bool jsonl = false;
     bool fingerprints = false;
     bool phase0 = false;
+    bool tempo_adapt = false;
     bool speak = false;
     bool self_echo = false;
     bool fast = false;
@@ -263,6 +268,8 @@ int parse_args(int argc, char** argv, Options* o) {
             o->fingerprints = true;
         } else if (a == "--phase0") {
             o->phase0 = true;
+        } else if (a == "--tempo-adapt") {
+            o->tempo_adapt = true;
         } else if (a == "--speak") {
             o->speak = true;
         } else if (a == "--self-echo") {
@@ -712,6 +719,7 @@ int main(int argc, char** argv) {
     rc.echo_shadow = cfg->echo_shadow;
     rc.collect_events = 1;
     rc.phase0 = opt.phase0 ? 1 : 0;
+    rc.tempo_adapt = opt.tempo_adapt ? 1 : 0;
 
     WkRunnerHandle* h = wk_runner_create(&rc);
     if (!h) {
