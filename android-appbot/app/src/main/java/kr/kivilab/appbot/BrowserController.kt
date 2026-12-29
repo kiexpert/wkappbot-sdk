@@ -4,11 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Base64
 import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.JsPromptResult
@@ -22,7 +20,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -576,16 +573,9 @@ object BrowserController {
         else{Object.getOwnPropertyDescriptor(p,'value').set.call(e,${q(text)})}
         e.dispatchEvent(new Event('input',{bubbles:true}));return 'typed'})()""", 15_000, slot, dataOnly), "typed")
 
-    /** PNG of the current page, base64. Draws the (offscreen or foreground) WebView into a bitmap. */
-    fun screenshot(ctx: Context, slot: Int = 1, dataOnly: Boolean = false): String = onMain {
-        val (w, _) = target(ctx, slot, dataOnly)
-        val bw = if (w.width > 0) w.width else W
-        val bh = if (w.height > 0) w.height else H
-        val bmp = Bitmap.createBitmap(bw / 2, bh / 2, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp); c.scale(0.5f, 0.5f); w.draw(c)
-        val bos = ByteArrayOutputStream(); bmp.compress(Bitmap.CompressFormat.PNG, 90, bos)
-        Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
-    }
+    /** PNG of the current page, base64, whether or not it is on screen (see [BrowserShot]). */
+    fun screenshot(ctx: Context, slot: Int = 1, dataOnly: Boolean = false): String =
+        BrowserShot.png(ctx, onMain { target(ctx, slot, dataOnly).first })
 
     /** The screenshot, refused while a sensitive field is on the page. */
     fun guardedScreenshot(ctx: Context): String {
