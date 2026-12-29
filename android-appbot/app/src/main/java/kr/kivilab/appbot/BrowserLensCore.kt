@@ -234,7 +234,13 @@ var ac=(attr(a,'autocomplete')||'').toLowerCase();
 var nm=[attr(a,'name'),attr(a,'id'),attr(a,'aria-label'),attr(a,'placeholder'),a.type||''].join(' ').toLowerCase();
 sensitive=(a.type==='password')||/(current-password|new-password|one-time-code|(^| )cc-)/.test(ac)||
 /passw|passcode|pwd|secret|otp|cvc|cvv|card|\uBE44\uBC00\uBC88\uD638|\uC554\uD638/.test(nm);}
-var pw=!!document.querySelector('input[type=password]');
+if(a&&a.tagName==='IFRAME')sensitive=true;
+var secret='input[type=password],input[autocomplete*="one-time-code"],input[autocomplete*="current-password"],input[autocomplete*="new-password"],input[autocomplete*="cc-"]';
+function has(root,depth){if(root.querySelector(secret))return true;if(depth>3)return true;
+var all=root.querySelectorAll('*');for(var i=0;i<all.length;i++){var el=all[i];
+if(el.shadowRoot&&has(el.shadowRoot,depth+1))return true;
+if(el.tagName==='IFRAME'){var d=null;try{d=el.contentDocument}catch(e){}if(d&&has(d,depth+1))return true}}return false}
+var pw=has(document,0);
 return JSON.stringify({title:document.title||'',url:location.href||'',focus:rect,focusSensitive:sensitive,hasPasswordField:pw});
 }catch(e){return null}})()"""
 

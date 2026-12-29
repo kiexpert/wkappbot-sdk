@@ -75,9 +75,26 @@ object BrowserLens {
             app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, enabled).apply()
         }.onFailure { lastError = it.toString() }
         if (!enabled) main.post {
+            forgetPage()
             state = BrowserLensCore.reduce(state, LensEvent.Disabled)
             render(null)
         }
+    }
+
+    /** The server is stopping: nothing of the lens stays on screen. */
+    fun shutdown() {
+        main.post {
+            forgetPage()
+            state = BrowserLensCore.reduce(state, LensEvent.Disabled)
+            render(null)
+        }
+    }
+
+    /** Drops the pending refresh, the answer of a probe in flight and the page it would draw. */
+    private fun forgetPage() {
+        probeToken++
+        main.removeCallbacks(refreshRunnable)
+        lastWeb = null
     }
 
     /**
@@ -94,6 +111,7 @@ object BrowserLens {
     /** Called when a browser tab goes away so its lens disappears with it. */
     fun onTabClosed(tabId: Int) {
         main.post {
+            if (lastSlot == tabId) forgetPage()
             if (state.tabId == tabId) {
                 state = BrowserLensCore.reduce(state, LensEvent.TabClosed)
                 render(null)
@@ -138,7 +156,8 @@ object BrowserLens {
     private fun appInForegroundNow(ctx: Context): Boolean = runCatching {
         val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
         val me = am.runningAppProcesses?.firstOrNull { it.pid == android.os.Process.myPid() }
-        me != null && me.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+        // A foreground service alone ranks above "visible": only an activity on screen ranks FOREGROUND.
+        me != null && me.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }.getOrDefault(false)
 
     private fun onForeground(foreground: Boolean) {
@@ -169,7 +188,7 @@ object BrowserLens {
         val token = ++probeToken
         runCatching {
             web.evaluateJavascript(BrowserLensCore.PROBE_SCRIPT) { raw ->
-                if (token != probeToken) return@evaluateJavascript
+                if (token != probeToken || !isEnabled(ctx)) return@evaluateJavascript
                 val page = BrowserLensCore.parseProbeAnswer(raw, lastSlot) ?: return@evaluateJavascript
                 val scaled = scaleFocus(page.focus, web)
                 val w = if (web.width > 0) web.width else 1080
@@ -281,6 +300,8 @@ object BrowserLens {
                     dp(ctx, BrowserLensCore.LENS_WIDTH_DP / BrowserLensCore.CROP_ASPECT)))
                 addView(mask, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 visibility = View.GONE
+                // The card is for the owner's eyes: not a node the a11y tools read.
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             }
             titleView = title
             cropView = image
@@ -314,7 +335,9 @@ object BrowserLens {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    // Screenshots and screen capture see nothing of a page crop.
+                    WindowManager.LayoutParams.FLAG_SECURE,
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
