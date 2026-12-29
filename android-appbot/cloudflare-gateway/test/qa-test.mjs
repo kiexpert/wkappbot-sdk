@@ -17,8 +17,9 @@ async function token(change = {}, key = pair.privateKey, header = { alg: "RS256"
 const store = new Map();
 const storage = { get: async k => store.get(k), put: async (k, v) => void store.set(k, v) };
 const deps = { keys: async () => [jwk], now: () => now, count: () => countCall(storage, now) };
-let ran = 0;
-const env = { AI: { run: async () => { ran++; return { response: "STEP: s\nCAUSE: c\nFILE: f", usage: { total_tokens: 9 } }; } } };
+let ran = 0, asked;
+const env = { AI: { run: async (model, input) => { ran++; asked = { model, ...input };
+  return { choices: [{ message: { content: "STEP: s\nCAUSE: c\nFILE: f" } }], usage: { total_tokens: 9 } }; } } };
 async function call({ tok, body = { step: "s", log: "boom" }, e = env, d = deps } = {}) {
   const headers = tok === null ? {} : { authorization: "Bearer " + (tok ?? await token()) };
   return handleQa(new Request("https://x/qa", { method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) }), e, d);
@@ -29,6 +30,9 @@ async function test(name, fn) { await fn(); count++; console.log("PASS " + name)
 await test("the triage workflow's own token gets an answer", async () => {
   const r = await call(); assert.equal(r.status, 200);
   assert.equal((await r.json()).text, "STEP: s\nCAUSE: c\nFILE: f");
+  assert.equal(asked.model, "@cf/qwen/qwen3.8-27b");
+  assert.equal(asked.chat_template_kwargs.enable_thinking, false);
+  assert.equal(asked.max_completion_tokens, 220);
 });
 await test("strangers, wrong ref, wrong workflow, wrong audience, expired and bad signature are refused before the model", async () => {
   const before = ran;
