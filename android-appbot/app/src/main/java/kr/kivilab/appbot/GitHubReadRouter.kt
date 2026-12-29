@@ -19,7 +19,7 @@ internal object GitHubReadRouter {
 
     fun owns(a: List<String>) = GitHubPrPatches.owns(a) || GitHubIssueDetails.owns(a) || GitHubCoreReads.owns(a) ||
         GitHubPrSearch.owns(a) || GitHubQueryReads.owns(a) || GitHubReadTools.owns(a) || GitHubExtraReads.owns(a) ||
-        GitHubPublicReads.owns(a)
+        GitHubPublicReads.owns(a) || GitHubAccountReads.owns(a)
 
     fun isLog(a: List<String>) = GitHubCoreReads.owns(a) && GitHubCoreReads.parse(a)?.isLog == true
 
@@ -56,6 +56,16 @@ internal object GitHubReadRouter {
             GitHubPublicReads.owns(a) -> GitHubPublicReads.parse(a)?.let { q ->
                 resolve(GitHubPublicReads.call(q, anonymous), q.repo,
                     if (q.verb == "search-repositories") searchRefusals else setOf(401, 403, 404)) { GitHubPublicReads.call(q, signed(it)) }
+            } ?: invalid
+            GitHubAccountReads.owns(a) -> GitHubAccountReads.parse(a)?.let { q ->
+                // Account reads and the collaborator permission read are answered only with the paired owner credential,
+                // released through the binding of the one enrolled repository (q.ownerRepo when the call names it).
+                if (q.ownerOnly || q.ownerRepo != null) {
+                    val repo = if (release && paired) (q.ownerRepo ?: owner.enrolledRepository()) else null
+                    if (repo != null) owner.read(repo) { GitHubAccountReads.call(q, signed(it)) }
+                    else GitHubAccess.resolve(GitHubCoreReads.err("github_repository_required").put("http_status", 401),
+                        release, paired, { GitHubCoreReads.err("github_no_matching_current_enrollment") })
+                } else GitHubAccountReads.call(q, anonymous) // public /users/{owner}/repos: no credential
             } ?: invalid
             GitHubReadTools.owns(a) -> resolve(GitHubReadTools.call(a, anonymous), a.getOrNull(3)) { GitHubReadTools.call(a, signed(it)) }
             else -> resolve(GitHubExtraReads.call(a, anonymous), a.getOrNull(3)) { GitHubExtraReads.call(a, signed(it)) }
