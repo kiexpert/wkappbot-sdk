@@ -196,6 +196,7 @@ class McpServer : Service() {
         AiLifecycleHost.stopping(this, "stopped") // no-op when exit/update already notified in this process
         AiNotificationTools.mailbox.disconnectReceivers()
         RuntimeHost.serviceStopped()
+        BrowserLens.shutdown() // no lens card outlives the server
         DeviceBridge.stop() // remote reverse WebSocket is also stopped by MCP kill switch
         TunnelManager.stop() // the kill switch (Stop MCP server) also tears down the tunnel
         try { server?.close() } catch (_: Exception) {}
