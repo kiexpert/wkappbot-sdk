@@ -120,6 +120,7 @@ object WkwebHost {
     private const val MAX_REGEX_QUANTIFIERS = 2
     private const val MAX_REGEX_BRANCHES = 8
     private const val MAX_REGEX_INPUT = 512
+    private val GROUP_OPENERS = listOf(":", "=", "!", "i)", "i:")
 
     /** False for a pattern whose match time could explode: a repeated group, a back-reference, or too many choices. */
     internal fun boundedRegex(src: String): Boolean {
@@ -140,7 +141,11 @@ object WkwebHost {
             } else when (c) {
                 '[' -> inClass++
                 '|' -> branches++
-                '(' -> if (src.getOrNull(i + 1) == '?') i++ // the '?' of (?: (?= (?i) is not a quantifier
+                // a closed list after "(?": other flags (x hides a quantifier behind a space), names and lookbehind are refused
+                '(' -> if (src.getOrNull(i + 1) == '?') {
+                    if (GROUP_OPENERS.none { src.startsWith(it, i + 2) }) return false
+                    i++ // this '?' is not a quantifier
+                }
                 ')' -> if (src.getOrNull(i + 1)?.let { it == '*' || it == '+' || it == '?' || it == '{' } == true) return false
                 '*', '+', '?', '{' -> {
                     quantifiers++
