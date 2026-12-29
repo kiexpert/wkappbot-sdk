@@ -804,7 +804,9 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: bash .github/workflows/scripts/android-dictation-local-git-proof.sh
+          script: |
+            bash .github/workflows/scripts/android-dictation-local-git-proof.sh
+            setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
       - name: Upload synthetic simultaneous live-speaker screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -858,7 +860,9 @@ jobs:
           profile: pixel_6
           disable-animations: true
           ram-size: 6144M
-          script: bash .github/workflows/scripts/android-stream-model-identity-proof.sh ${{ matrix.api }}
+          script: |
+            bash .github/workflows/scripts/android-stream-model-identity-proof.sh ${{ matrix.api }}
+            setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
 
   build-release-apk:
     name: Build signed release APK
@@ -1150,13 +1154,9 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: >-
-            V1_APK=$RUNNER_TEMP/upgrade-v1.apk
-            V2_APK=$RUNNER_TEMP/upgrade-v2.apk
-            CONTROL_APK=$RUNNER_TEMP/upgrade-control.apk
-            DEBUG_V1_APK=$RUNNER_TEMP/upgrade-debug-v1.apk
-            DEBUG_V2_APK=$RUNNER_TEMP/upgrade-debug-v2.apk
-            bash .github/workflows/scripts/android-appbot-upgrade-proof-check.sh
+          script: |
+            V1_APK=$RUNNER_TEMP/upgrade-v1.apk V2_APK=$RUNNER_TEMP/upgrade-v2.apk CONTROL_APK=$RUNNER_TEMP/upgrade-control.apk DEBUG_V1_APK=$RUNNER_TEMP/upgrade-debug-v1.apk DEBUG_V2_APK=$RUNNER_TEMP/upgrade-debug-v2.apk bash .github/workflows/scripts/android-appbot-upgrade-proof-check.sh
+            setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
 
   # The live-word bridge on real Korean wavs (prints measured first-word latency and word counts), and its Android compile.
   dictation-stream-proof:
@@ -1282,7 +1282,9 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: python3 .github/workflows/scripts/android-appbot-signin-proof.py apk/*.apk
+          script: |
+            python3 .github/workflows/scripts/android-appbot-signin-proof.py apk/*.apk
+            setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
 
   emulator-mcp:
     if: needs.tested-tree.outputs.tested != 'true'
@@ -1338,7 +1340,9 @@ jobs:
           # job in that same run too, ruling out both retry budget AND emulator RAM as the real
           # fix. Reverted; see android-appbot-anr-guard.sh (sourced by the script below) for the
           # owner-directed fix that actually addresses why the dialog takes the foreground.
-          script: bash .github/workflows/scripts/android-appbot-mcp-check.sh
+          script: |
+            bash .github/workflows/scripts/android-appbot-mcp-check.sh
+            setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
 
       - name: Render the a11y_inspect pages in a headless browser (beside the real screenshot)
         if: always()
@@ -1469,7 +1473,9 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: OUT=screenshots bash .github/workflows/scripts/android-appbot-screenshot-check.sh
+          script: |
+            OUT=screenshots bash .github/workflows/scripts/android-appbot-screenshot-check.sh
+            setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
 
       - uses: actions/upload-artifact@v4
         with:
@@ -1510,7 +1516,9 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: bash .github/workflows/scripts/android-appbot-dex-window-check.sh
+          script: |
+            bash .github/workflows/scripts/android-appbot-dex-window-check.sh
+            setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
 
       - uses: actions/upload-artifact@v4
         with:
@@ -1602,7 +1610,9 @@ jobs:
           profile: pixel_6
           disable-animations: true
           ram-size: 4096M
-          script: python3 .github/workflows/scripts/android-appbot-wksh-rows.py apk/*.apk ${{ needs.fetch-cloudflared.outputs.wksh }}
+          script: |
+            python3 .github/workflows/scripts/android-appbot-wksh-rows.py apk/*.apk ${{ needs.fetch-cloudflared.outputs.wksh }}
+            setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
 
   guarded-core-proof:
     name: Require guarded core and Toybox emulator proof
@@ -1639,7 +1649,9 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: bash .github/workflows/scripts/android-appbot-signed-core-check.sh signed-apk-to-verify kr.kivilab.appbot
+          script: |
+            bash .github/workflows/scripts/android-appbot-signed-core-check.sh signed-apk-to-verify kr.kivilab.appbot
+            setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
 
   release-apk:
     name: Publish debug (+ release, once signed) APK asset
@@ -1907,7 +1919,9 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: bash .github/workflows/scripts/android-appbot-play-check.sh
+          script: |
+            bash .github/workflows/scripts/android-appbot-play-check.sh
+            setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
 
   emulator-core:
     if: needs.tested-tree.outputs.tested != 'true'
@@ -1942,4 +1956,6 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: bash .github/workflows/scripts/android-appbot-core-check.sh
+          script: |
+            bash .github/workflows/scripts/android-appbot-core-check.sh
+            setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
