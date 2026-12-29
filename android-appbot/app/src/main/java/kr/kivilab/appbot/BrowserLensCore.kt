@@ -19,7 +19,7 @@ data class LensRect(val left: Int, val top: Int, val right: Int, val bottom: Int
     val valid: Boolean get() = right > left && bottom > top
 }
 
-/** What the browser page reports for the lens: title, address, focus box and sensitivity hints. */
+/** What the browser page reports for the lens: title, address, focus box, focus label and sensitivity hints. */
 data class LensPageInfo(
     val tabId: Int,
     val title: String = "",
@@ -28,6 +28,8 @@ data class LensPageInfo(
     val focusSensitive: Boolean = false,
     val hasPasswordField: Boolean = false,
     val secureWindow: Boolean = false,
+    /** Visible text or label of the focused node (never an input value); shown when no page pixels can be drawn. */
+    val focusLabel: String = "",
 )
 
 /** What the mini lens shows. Every field the overlay renders comes from here. */
@@ -43,6 +45,9 @@ data class BrowserLensState(
     val dismissed: Boolean = false,
     val appInForeground: Boolean = false,
     val pageUrl: String = "",
+    val focusLabel: String = "",
+    /** True when the crop draw produced no page pixels (one flat colour), so the lens shows a text preview instead. */
+    val cropBlank: Boolean = false,
 )
 
 /** Inputs that move the lens between shown, auto-hidden (AppBot in front) and dismissed. */
@@ -57,6 +62,8 @@ sealed class LensEvent {
     data class AppForeground(val foreground: Boolean) : LensEvent()
     object SwipeDismiss : LensEvent()
     object TapOpen : LensEvent()
+    /** The crop draw finished: [blank] means it painted no page pixels (an offscreen WebView does not draw). */
+    data class CropBlank(val blank: Boolean) : LensEvent()
     object Disabled : LensEvent()
     object TabClosed : LensEvent()
 }
@@ -64,8 +71,18 @@ sealed class LensEvent {
 object BrowserLensCore {
     /** Opt-in: the lens stays off until the owner's preference says otherwise. */
     const val DEFAULT_ENABLED = false
-    /** Card opacity over the screen behind it: translucent, yet dark enough to read light pages. */
-    const val OVERLAY_ALPHA = 0.82f
+    /** Card opacity over the screen behind it: a light glass tint, not a heavy dark rectangle. */
+    const val OVERLAY_ALPHA = 0.48f
+    /** Faint fill behind the crop image (never opaque black). */
+    const val CROP_BG_ALPHA = 0.16f
+    /** Faint fill behind the text preview shown when the crop is blank. */
+    const val PREVIEW_BG_ALPHA = 0.24f
+    /** A crop counts as blank (one flat colour) when this share of sampled pixels is the same colour. */
+    const val UNIFORM_BLANK_RATIO = 0.99
+    /** Evenly spaced sample points the overlay reads from a crop bitmap (grid x grid). */
+    const val BLANK_SAMPLE_GRID = 8
+    /** Most characters kept from the focused node's text or label. */
+    const val MAX_FOCUS_LABEL_CHARS = 80
     /** Magnification of a focused node at zoom 1.0 is its padded box; the default magnifies 1.8x. */
     const val DEFAULT_ZOOM = 1.8f
     const val MIN_ZOOM = 1.0f
@@ -184,6 +201,46 @@ object BrowserLensCore {
         return if (!masked) t else t.ifEmpty { domainOf(url) }
     }
 
+    /**
+     * True when the sampled pixels are one flat colour (e.g. RGB(14,14,18) from a WebView that drew no
+     * frame). An empty sample is blank; so is any set where at least [UNIFORM_BLANK_RATIO] of the
+     * samples share the most common colour.
+     */
+    fun isUniformSample(argbSamples: IntArray): Boolean {
+        if (argbSamples.isEmpty()) return true
+        val counts = HashMap<Int, Int>(argbSamples.size * 2)
+        var best = 0
+        for (c in argbSamples) {
+            val n = (counts[c] ?: 0) + 1
+            counts[c] = n
+            if (n > best) best = n
+        }
+        return best * 100 >= argbSamples.size * (UNIFORM_BLANK_RATIO * 100f).toInt()
+    }
+
+    /** A crop bitmap with no pixels, or only flat-colour samples, has no page frame to show. */
+    fun isUniformBlankBitmap(width: Int, height: Int, argbSamples: IntArray): Boolean =
+        width <= 0 || height <= 0 || isUniformSample(argbSamples)
+
+    /** One line from the focused node's text or label, capped. */
+    fun cleanFocusLabel(raw: String): String =
+        raw.replace(Regex("\\s+"), " ").trim().take(MAX_FOCUS_LABEL_CHARS)
+
+    /**
+     * The text preview shown instead of a blank crop: at most two lines — the focused node label (or
+     * the page title when there is none), then the domain. A masked page never reaches this.
+     */
+    fun fallbackLines(title: String, domain: String, focusLabel: String): List<String> {
+        val d = domain.trim()
+        val label = cleanFocusLabel(focusLabel)
+        val clean = title.replace(Regex("\\s+"), " ").trim().take(MAX_FOCUS_LABEL_CHARS).ifEmpty { d }
+        val first = label.ifEmpty { clean }
+        val lines = ArrayList<String>(2)
+        if (first.isNotEmpty()) lines.add(first)
+        if (d.isNotEmpty() && d != first) lines.add(d)
+        return lines
+    }
+
     /** The whole lens state machine: default off, background shows, AppBot in front hides, swipe dismisses, tap reopens. */
     fun reduce(state: BrowserLensState, event: LensEvent): BrowserLensState = when (event) {
         is LensEvent.Page -> pageState(state, event)
@@ -192,10 +249,12 @@ object BrowserLensCore {
             else state.copy(appInForeground = false, visible = canShow(state.copy(appInForeground = false)))
         LensEvent.SwipeDismiss -> state.copy(dismissed = true, visible = false)
         LensEvent.TapOpen -> state.copy(dismissed = false, visible = canShow(state.copy(dismissed = false)))
+        is LensEvent.CropBlank -> state.copy(cropBlank = event.blank)
         LensEvent.Disabled -> state.copy(visible = false, enabled = false, title = "", domain = "", cropRect = null,
-            masked = false, reason = REASON_DISABLED, tabId = 0, dismissed = false, pageUrl = "")
+            masked = false, reason = REASON_DISABLED, tabId = 0, dismissed = false, pageUrl = "", focusLabel = "",
+            cropBlank = false)
         LensEvent.TabClosed -> state.copy(visible = false, title = "", domain = "", cropRect = null, masked = false,
-            reason = REASON_NO_TAB, tabId = 0, dismissed = false, pageUrl = "")
+            reason = REASON_NO_TAB, tabId = 0, dismissed = false, pageUrl = "", focusLabel = "", cropBlank = false)
     }
 
     private fun canShow(s: BrowserLensState): Boolean =
@@ -220,6 +279,8 @@ object BrowserLensCore {
             cropRect = crop,
             dismissed = dismissed,
             appInForeground = e.appInForeground,
+            focusLabel = if (masked) "" else cleanFocusLabel(p.focusLabel),
+            cropBlank = false,
         )
         return next.copy(visible = canShow(next))
     }
@@ -229,14 +290,16 @@ object BrowserLensCore {
      * page that cannot be asked answers "null" and the lens keeps its last state.
      */
     const val PROBE_SCRIPT: String = """(function(){try{
-var a=document.activeElement,rect=null,sensitive=false;
+var a=document.activeElement,rect=null,sensitive=false,label='';
 function attr(el,n){try{return(el&&el.getAttribute&&el.getAttribute(n))||''}catch(e){return''}}
 if(a&&a!==document.body&&a!==document.documentElement){var r=a.getBoundingClientRect();
 if(r.width>0&&r.height>0)rect=[Math.round(r.left),Math.round(r.top),Math.round(r.right),Math.round(r.bottom)];
 var ac=(attr(a,'autocomplete')||'').toLowerCase();
 var nm=[attr(a,'name'),attr(a,'id'),attr(a,'aria-label'),attr(a,'placeholder'),a.type||''].join(' ').toLowerCase();
 sensitive=(a.type==='password')||/(current-password|new-password|one-time-code|(^| )cc-)/.test(ac)||
-/passw|passcode|pwd|secret|otp|cvc|cvv|card|\uBE44\uBC00\uBC88\uD638|\uC554\uD638/.test(nm);}
+/passw|passcode|pwd|secret|otp|cvc|cvv|card|\uBE44\uBC00\uBC88\uD638|\uC554\uD638/.test(nm);
+if(!sensitive){var lt=(attr(a,'aria-label')||attr(a,'placeholder')||attr(a,'title')||a.innerText||a.textContent||'').replace(/\s+/g,' ').trim();
+if(!lt&&a.tagName)lt=a.tagName.toLowerCase();label=lt.slice(0,120);}}
 if(a&&a.tagName==='IFRAME')sensitive=true;
 var secret='input[type=password],input[autocomplete*="one-time-code"],input[autocomplete*="current-password"],input[autocomplete*="new-password"],input[autocomplete*="cc-"]';
 function has(root,depth){if(root.querySelector(secret))return true;if(depth>3)return true;
@@ -244,7 +307,8 @@ var all=root.querySelectorAll('*');for(var i=0;i<all.length;i++){var el=all[i];
 if(el.shadowRoot&&has(el.shadowRoot,depth+1))return true;
 if(el.tagName==='IFRAME'){var d=null;try{d=el.contentDocument}catch(e){}if(d&&has(d,depth+1))return true}}return false}
 var pw=has(document,0);
-return JSON.stringify({title:document.title||'',url:location.href||'',focus:rect,focusSensitive:sensitive,hasPasswordField:pw});
+if(pw||sensitive)label='';
+return JSON.stringify({title:document.title||'',url:location.href||'',focus:rect,focusSensitive:sensitive,hasPasswordField:pw,focusLabel:label});
 }catch(e){return null}})()"""
 
     /** Reads the probe answer (a JSON-quoted JSON object, or the object text itself). */
@@ -265,6 +329,7 @@ return JSON.stringify({title:document.title||'',url:location.href||'',focus:rect
             focusSensitive = o.optBoolean("focusSensitive", false),
             hasPasswordField = o.optBoolean("hasPasswordField", false),
             secureWindow = secureWindow,
+            focusLabel = o.optString("focusLabel", ""),
         )
     }
 }

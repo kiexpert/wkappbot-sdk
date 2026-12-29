@@ -230,7 +230,7 @@ class BrowserLensLease(
 
         /** Cards in the lens deck: the active tab in front plus up to two waiting tabs behind it. */
         const val MAX_DECK_VISIBLE = 3
-        /** Front card opacity: the same translucent 0.82 as the single lens (BrowserLensCore.OVERLAY_ALPHA). */
+        /** Front card opacity of the lease deck (its own layered contract; the single lens uses [BrowserLensCore.OVERLAY_ALPHA]). */
         const val DECK_ALPHA_FRONT = 0.82f
         const val DECK_MIN_ALPHA = 0.24f
         /** Per-step diagonal offset inward from the top-right anchor: left 12dp, down 14dp. */
