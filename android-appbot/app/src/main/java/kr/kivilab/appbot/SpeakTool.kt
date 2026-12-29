@@ -12,6 +12,19 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
+/** "An utterance is in progress". Marked before the engine is asked, so a callback that arrives first is not overwritten. */
+internal class SpeakingFlag {
+    @Volatile var on = false
+
+    /** Runs the engine call with the flag on; a refusal (false) or a throw clears it. */
+    fun start(speak: () -> Boolean): Boolean {
+        on = true
+        var accepted = false
+        try { accepted = speak() } finally { if (!accepted) on = false }
+        return accepted
+    }
+}
+
 /**
  * speak: the desktop `speak` verb on the phone. Reads text aloud through Android's TextToSpeech engine (no permission).
  * The answer never echoes the text. A phone without a usable engine answers a structured no_engine instead of hanging.
@@ -35,10 +48,10 @@ object SpeakTool {
     @Volatile private var tts: TextToSpeech? = null
     private val done = ConcurrentHashMap<String, CountDownLatch>()
     private val failed = ConcurrentHashMap<String, Boolean>()
-    @Volatile private var speaking = false
+    private val speaking = SpeakingFlag()
 
     /** True while an utterance this tool started has not finished yet (a guard so a hook never talks over itself). */
-    fun isSpeaking(): Boolean = speaking
+    fun isSpeaking(): Boolean = speaking.on
 
     private fun err(code: String, msg: String) = JSONObject().put("ok", false).put("error", code).put("message", msg)
 
@@ -57,8 +70,8 @@ object SpeakTool {
             val e = created ?: return null
             e.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
-                override fun onDone(utteranceId: String?) { speaking = false; utteranceId?.let { done[it]?.countDown() } }
-                @Deprecated("deprecated in API 21") override fun onError(utteranceId: String?) { speaking = false; if (utteranceId != null) { failed[utteranceId] = true; done[utteranceId]?.countDown() } }
+                override fun onDone(utteranceId: String?) { speaking.on = false; utteranceId?.let { done[it]?.countDown() } }
+                @Deprecated("deprecated in API 21") override fun onError(utteranceId: String?) { speaking.on = false; if (utteranceId != null) { failed[utteranceId] = true; done[utteranceId]?.countDown() } }
             })
             tts = e
             return e
@@ -71,7 +84,7 @@ object SpeakTool {
     }
 
     private fun run(ctx: Context, a: JSONObject): JSONObject {
-        if (a.optBoolean("stop", false)) { speaking = false; tts?.stop(); return JSONObject().put("ok", true).put("stopped", true) }
+        if (a.optBoolean("stop", false)) { speaking.on = false; tts?.stop(); return JSONObject().put("ok", true).put("stopped", true) }
         val text = a.optString("text", "")
         if (text.isBlank()) return err("invalid_arguments", "Give text.")
         // The only length limit reported is the platform's own, read at run time.
@@ -96,13 +109,12 @@ object SpeakTool {
         val params = if (a.has("volume")) Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume.toFloat()) } else null
         val wait = a.optBoolean("wait", true)
         try {
-            if (e.speak(text, TextToSpeech.QUEUE_FLUSH, params, id) != TextToSpeech.SUCCESS) return err("speak_failed", "The engine refused the text.")
-            speaking = true
+            if (!speaking.start { e.speak(text, TextToSpeech.QUEUE_FLUSH, params, id) == TextToSpeech.SUCCESS }) return err("speak_failed", "The engine refused the text.")
             if (!wait) return JSONObject().put("ok", true).put("queued", true).put("characters", text.length).put("maxCharacters", maxChars)
             val limit = minOf(90_000L, 10_000L + text.length * 120L)
             val finished = latch.await(limit, TimeUnit.MILLISECONDS)
             if (failed.remove(id) == true) return err("speak_failed", "The engine reported an error while speaking.")
             return JSONObject().put("ok", true).put("spoken", finished).put("characters", text.length).put("maxCharacters", maxChars).put("waitedMs", System.currentTimeMillis() - t0)
-        } finally { done.remove(id); if (wait) speaking = false }
+        } finally { done.remove(id); if (wait) speaking.on = false }
     }
 }

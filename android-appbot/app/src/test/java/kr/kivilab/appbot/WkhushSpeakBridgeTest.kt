@@ -183,6 +183,16 @@ class WkhushSpeakBridgeTest {
         assertEquals(2, s.getInt("skipped"))
     }
 
+    @Test fun aTimedOutUtteranceCountsAsFailedAndStopsTheRun() {
+        var calls = 0
+        val sum = WkhushSpeakBridge.dispatch(line(0) + "\n" + line(1) + "\n" + line(2), { false },
+            { calls++; "{\"ok\":true,\"spoken\":false}" })
+        assertEquals(1, calls)
+        assertEquals(0, sum.spoken)
+        assertEquals(1, sum.failed)
+        assertEquals(2, sum.skipped)
+    }
+
     @Test fun aThrowingSpeakerNeverBreaksTheResult() {
         val result = JSONObject().put("ok", true).put("stderr", line(0))
         val out = WkhushSpeakBridge.afterWasm("wkhush", listOf("--speak"), result, { false }, { throw IllegalStateException("boom") })

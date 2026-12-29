@@ -101,7 +101,7 @@ internal object WkhushSpeakBridge {
 
     /**
      * Speaks the parsed events through [speak] (the SpeakTool `speak` call). Returns the counts for the answer.
-     * A failing call (no engine, refused text) ends the speech for this run after counting `failed`; every later
+     * A failing call (no engine, refused text, an utterance that timed out: `spoken:false`) ends the speech for this run after counting `failed`; every later
      * event is counted `skipped`, so a phone without TTS never waits once per syllable.
      */
     fun dispatch(stderr: String, isSpeaking: () -> Boolean, speak: (JSONObject) -> String?): Summary {
@@ -116,7 +116,7 @@ internal object WkhushSpeakBridge {
             if (!seen.add(ev.id)) { skipped++; continue }
             if (isSpeaking()) { skipped++; continue }
             val reply = try { speak(request(ev)) } catch (_: Throwable) { null }
-            val ok = reply != null && runCatching { JSONObject(reply).optBoolean("ok", false) }.getOrDefault(false)
+            val ok = reply != null && runCatching { JSONObject(reply).let { it.optBoolean("ok", false) && it.optBoolean("spoken", true) } }.getOrDefault(false)
             if (ok) spoken++ else { failed++; stopped = true }
         }
         return Summary(events.size, spoken, skipped, failed, events.count { it.trimmed })
