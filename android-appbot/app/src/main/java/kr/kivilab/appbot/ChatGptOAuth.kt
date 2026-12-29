@@ -310,6 +310,16 @@ else{document.getElementById("s").textContent="This request was "+j.state+". Sta
     @Synchronized fun isAccessValid(ctx: Context, token: String, base: String): Boolean =
         accessEntry(ctx, token, base) != null
 
+    /** Pairings of OAuth clients whose grant is live; never their tokens. */
+    @Synchronized internal fun pairings(ctx: Context): List<AiPairing> {
+        val tokens = live(ctx, TOKENS)
+        return (0 until tokens.length()).mapNotNull { i ->
+            val t = tokens.optJSONObject(i) ?: return@mapNotNull null
+            val id = t.optString("pairing_id").takeIf(AiPairing::validId) ?: return@mapNotNull null
+            AiPairing(id, t.optString("pairing_label").ifBlank { "연결된 AI" })
+        }.distinctBy { it.id }
+    }
+
     @Synchronized internal fun <T> withPairing(ctx: Context, token: String, base: String, block: (AiPairing) -> T): T? =
         observePairing(ctx, token, base, false, block)
 

@@ -20,7 +20,7 @@ import java.util.UUID
  */
 internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1_000_000L }) {
     data class Peer(val id: String, val name: String, val listening: Boolean, val wake: Boolean = false,
-                    val wakeStatus: String? = null)
+                    val wakeStatus: String? = null, val registered: Boolean = false)
     /** [fromId] is the sender's listed recipient id, so a receiver can answer; null for the device owner and for device notices. */
     data class Note(val id: String, val from: String, val text: String, val createdAt: Long, val tabSlot: Int? = null, val kind: String? = null, val fromId: String? = null)
     data class Result(val state: String, val id: String? = null) {
@@ -29,7 +29,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
 
     private class Seat(val id: String, val owner: String, val session: String?, var name: String, var seen: Long,
                        var receiveUntil: Long = Long.MIN_VALUE, var wake: WakeTarget? = null,
-                       var wakeStatus: String? = null)
+                       var wakeStatus: String? = null, var registered: Boolean = false)
     private class Entry(
         val sender: String?, val target: String, val note: Note, val key: String,
         var delivered: Boolean = false, var fetched: Boolean = false,
@@ -54,6 +54,21 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         seat.seen = now
         seat.name = name
     }
+
+    /**
+     * Every pairing registered on this phone is a recipient, also one that has not called for long or since the app started:
+     * without this nobody could address it. Listed never means ready: canReceive still needs its own live receive lease.
+     */
+    @Synchronized fun sync(registered: List<AiPairing>) {
+        val ids = registered.mapTo(HashSet()) { it.id }
+        seats.forEach { (key, seat) -> seat.registered = key in ids }
+        for (p in registered) seats.getOrPut(p.id) { Seat(p.id, p.id, null, p.name, clock() - PEER_MS) }
+            .apply { this.registered = true; name = p.name }
+    }
+
+    /** The recipient id a caller is listed under: its subscription seat, else its pairing's seat. */
+    @Synchronized fun addressOf(token: String, session: String?): String? =
+        (seats[seatKey(token, session)] ?: seats[token])?.id
 
     /** Keeps an existing subscription seat in the directory; never creates one (only receive subscribes). */
     @Synchronized fun touch(token: String, session: String?) {
@@ -98,18 +113,18 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         val now = clock()
         val listening = seats.values.filter { it.receiveUntil > now }.map { it.owner }.toSet()
         // A seat with a wake target stays listed after it stops polling: it can be reached by typing into its app.
-        return seats.values.filter { now - it.seen < PEER_MS || (it.wake != null && now - it.seen < RETAIN_MS) }.map {
+        return seats.values.filter { it.registered || now - it.seen < PEER_MS || (it.wake != null && now - it.seen < RETAIN_MS) }.map {
             // A pairing seat is fetched by any receiver on that pairing, so any live lease there counts.
             val ready = if (it.session == null) it.owner in listening else it.receiveUntil > now
-            Peer(it.id, it.name, ready, it.wake != null, it.wakeStatus)
+            Peer(it.id, it.name, ready, it.wake != null, it.wakeStatus, it.registered)
         }.sortedWith(compareBy({ it.name }, { it.id }))
     }
 
     @Synchronized fun send(sender: String?, to: String, text: String, key: String, senderSession: String? = null, kind: String? = null): Result {
         val now = clock()
         purge(now)
-        if (text.isBlank() || text.length > MAX_TEXT || '\u0000' in text ||
-            !key.matches(Regex("[A-Za-z0-9_-]{1,64}"))) return Result("invalid_message")
+        if (text.isBlank() || !fits(text) || '\u0000' in text) return Result("invalid_message")
+        if (!key.matches(Regex(REQUEST_ID))) return Result("invalid_request_id")
         if (sender != null && sender !in seats) return Result("unsupported_identity")
         val target = seats.values.singleOrNull { it.id == to } ?: return Result("unknown_recipient")
         entries.values.firstOrNull { it.sender == sender && it.key == key }?.let {
@@ -343,6 +358,9 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
 
     companion object {
         const val MAX_TEXT = 1000
+        const val REQUEST_ID = "^[A-Za-z0-9_-]{1,64}$"
+        /** The limit counts characters (code points), as the schema's maxLength does. */
+        fun fits(text: String) = text.codePointCount(0, text.length) <= MAX_TEXT
         private const val MAX_PARTS = 16
         private const val PART_HEAD = 8
         private const val CUT_ROOM = 64

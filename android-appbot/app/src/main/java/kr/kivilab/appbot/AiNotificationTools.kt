@@ -17,11 +17,16 @@ internal object AiNotificationTools {
         resolver = object : PairingResolver {
             override fun <T> withCaller(token: String, base: String?, task: (AiPairing) -> T): T? =
                 ClientSessions.withNamed(app(), token, task) ?: base?.let { ChatGptOAuth.withPairing(app(), token, it, task) }
+            override fun registered() = pairings(app())
         },
         ownPackage = { app().packageName },
         sendGate = { argv -> CoreCommandGate.validate(app(), CoreCommandGate.cliLine(argv, null)) },
         onWakeQueued = { id, wake -> AiWakeRunner.onQueued(app(), id, wake) },
     )
+
+    private fun pairings(c: Context) = ClientSessions.list(c).map { AiPairing(it.pairingId, it.name) } + ChatGptOAuth.pairings(c)
+    /** For the owner's recipient picker. Reads both pairing stores, each under its own lock. */
+    fun syncRegistered(c: Context) = bound(c).mailbox.sync(pairings(c.applicationContext ?: c))
 
     val mailbox: AiMailbox get() = core.mailbox
     /** The shared core, bound to the app Context (for the dispatcher). */
