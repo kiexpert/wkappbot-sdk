@@ -287,7 +287,7 @@ store.restoreToDir(1, '/path/to/local/state');                               // 
 
 ---
 
-## 7. 계약 테스트 범위 (`test_policy_backup.mjs`, **309 체크**)
+## 7. 계약 테스트 범위 (`test_policy_backup.mjs`, **321 체크**)
 
 | 절 | 내용 |
 | --- | --- |
@@ -310,13 +310,17 @@ store.restoreToDir(1, '/path/to/local/state');                               // 
 ```sh
 node experiments/wk-vfs-mount/test_policy_backup.mjs
 # {"suite":"wk_policy_backup","node":"v24.24.0","v8":"13.6.233.17-node.66",
-#  "schema":"wk_policy_backup/1","audit_schema":"wk_policy_backup.audit/1","pass":309,"fail":0,"failures":[]}
+#  "schema":"wk_policy_backup/1","audit_schema":"wk_policy_backup.audit/1","pass":321,"fail":0,"failures":[]}
 ```
 
 ---
 
 ## 8. 한계 (정직)
 
+- **복원은 권한을 비교하지 않는다**: 이전 세대의 `mounts.json`은 지금 것보다 넓을 수 있다. 복원한 정책은 새 sha256 승인과 revision 확인을 거치기 전에는 쓰지 않는다(이 레퍼런스는 그 확인을 강제하지 않는다).
+- **중단 내성**: 예외로 끊긴 교체는 이전 디렉터리를 되돌리지만, 두 rename 사이에 프로세스가 죽으면 대상이 없고 `.rollback-*`(이전)·`.restore-*`(평문 새 내용)이 남는다. 시작 시 복구는 없다.
+- `restoreToDir`는 대상 자체가 심링크·파일이면 거부하지만 **허용 root 개념이 없다**: 상위 폴더의 링크는 따라가며, 대상 경로는 호출자가 정해야 한다. 스냅샷에 없는 파일은 대상에서 사라진다.
+- 정책 JSON의 중복 키와 문자열로 쓴 boolean은 거부한다.
 - **레퍼런스 프로토타입**: Node 24 ESM에서만 검증했다. **Android `Keystore`·실제 Kotlin 코어 미배선** —
   앱 런타임은 아직 `mounts.json`을 읽지 않고, 키는 호출자가 넘기는 32바이트 버퍼다(실제 Keystore 별칭 해석·하드웨어 키 제공 없음).
   `CoreCommandGate`·`McpActionGate`·`vault` 코드 변경도 0이다(§2 매핑은 규약 문서).

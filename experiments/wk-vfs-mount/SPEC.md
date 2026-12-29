@@ -113,6 +113,7 @@ Linux `mount(2)`도 아니고 raw 이더넷도 아니다. 게스트가 `read`/`w
   - **끊어진 심링크(dangling symlink)** 도 `lstat`으로 발견해 `readlink` 대상을 직접 따라가 해석한다(ENOENT로 숨겨지지 않음).
   - 심링크 루프(ELOOP/40단 초과)는 `ERR_VFS_SYMLINK` `symlink_loop`.
 - 해석 결과가 root 실경로와 같거나 `root + path.sep` 하위가 아니면 **`ERR_VFS_SYMLINK` `outside_root`**.
+- 해석 결과가 root 안이어도 그 실제 경로를 **다른(중첩) 마운트**가 덮으면 `ERR_VFS_SYMLINK` `crosses_mount`다.
 - root 자체가 `/`이면 모든 절대 경로가 "포함"이므로 root `/` 마운트는 호스트 전체를 노출한다(기본 표에 없음).
 - 정상 속성: 루트 내부 파일·내부 디렉터리 심링크·새 파일 쓰기 대상은 허용.
 
@@ -165,6 +166,9 @@ Linux `mount(2)`도 아니고 raw 이더넷도 아니다. 게스트가 `read`/`w
 | opt-in: 부모가 opt-in이면 자식도 opt-in 유지. 부모가 비활성이면 자식도 비활성 | `optin_expansion` |
 | domains: 부모 allowlist가 있으면 생략 시 상속, 명시 시 부분집합만(와일드카드는 동일 패턴만 허용) | `domain_expansion` / `domain_on_non_net_mount` |
 | `ro`는 부모가 ro면 자식도 ro로 상속(완화 불가) | (비트 부분집합이 선행 차단) |
+| 결정 시점: 같은 호스트 파일(가상 마운트는 같은 경로)을 부모도 허용해야 함 — 자식이 더 좁은 중첩 마운트를 빼거나 root가 링크로 벗어나도 넓어지지 않는다 | `ERR_VFS_ATTENUATE` `parent_denies` |
+
+- root를 생략한 하위 경로 마운트는 부모 root에 **같은 상대 경로를 붙인** 디렉터리를 쓴다(부모 root 자체가 아니다).
 
 - 자식 테이블은 부모의 **audit 훅·`realpath` 설정·`home`** 을 상속한다. 부모 테이블 자체는 변하지 않는다.
 - 연쇄 감쇠(손자)도 같은 규칙이 매 단계 적용된다.
@@ -297,7 +301,7 @@ child.inject(h.id, 'api_token', secretValue, (v) => deliverToHeader(v)); // 감�
   - Node `--permission` 투영은 Android에서는 앱 샌드박스 권한과 `wk_host/1` cap 투영으로 대체.
 - **Phase 4 — Rust/Go 호스트(선택)**: 같은 표를 JSON으로 내보내 다른 호스트 언어가 동일 결정을 재현.
 
-## 13. 계약 테스트 범위 (`test_vfs_mount.mjs`, 340 체크)
+## 13. 계약 테스트 범위 (`test_vfs_mount.mjs`, 349 체크)
 
 | 절 | 내용 |
 | --- | --- |
@@ -327,4 +331,10 @@ child.inject(h.id, 'api_token', secretValue, (v) => deliverToHeader(v)); // 감�
 - `realpath` 경계는 TOCTOU(검사 후 교체)에 대한 원자적 열기(`openat2`/`O_NOFOLLOW`)를 제공하지 않는다. 검사 시점의 심링크 해석만 보증한다.
 - `home`/`repoRoot` 옵션 없이 만든 기본 테이블은 호스트 경로 바인딩이 없어 심링크 검사를 하지 않는다(가상 참조).
 - 감사 로그는 프로세스 메모리에만 있고 회전·파일 잠금·영속화가 없다.
+- **검사와 사용 사이의 경합은 닫지 못한다**: `check()`가 허용한 뒤 경로의 디렉터리를 링크로 바꾸면 호스트가 `host_path`를 열 때 root 밖에 닿을 수 있다. 실제 배선은 열린 디렉터리 핸들 기준의 `openat2`(`RESOLVE_BENEATH`/`NO_SYMLINKS`)가 필요하다.
+- **대소문자·NFC/NFD 쌍둥이**: 대소문자를 구분하지 않거나 유니코드를 정규화하는 파일시스템(macOS, Windows, Android 공유 저장소)에서는 `/home/Secret`·분해형 이름이 더 좁은 중첩 마운트를 비켜 같은 파일에 닿는다. 이런 파일시스템에서는 중첩 마운트를 경계로 쓰지 않는다.
+- 두 마운트의 root가 호스트에서 서로 겹치면(경로 접두사 관계가 아닌데 같은 파일을 가리키면) 더 넓은 쪽 권한이 적용된다.
+- `nodePermissionFlags`는 디렉터리 단위라 중첩 마운트의 더 좁은 권한을 표현하지 못한다.
+- 감사의 `path`·`cap`은 호출자가 넘긴 문자열이다. 비밀값을 경로·alias·cap 자리에 넘기면 그대로 남는다.
+- `inject`의 `deliver`는 동기 함수여야 한다. Promise를 돌려주면 `delivered:false`이며, 이미 시작된 전달은 되돌리지 못한다.
 - C#/Kotlin 통합(§12)은 로드맵이며 코드·컴파일 검증이 없다(.NET SDK/Android 빌드 범위 밖).

@@ -748,6 +748,42 @@ eq(ERR_CODES.VAULT, 'ERR_VFS_VAULT', '0.18 ERR_CODES stable');
   eq(createMountTable(undefined, {}).entries.length, 11, '15.13 createMountTable() defaults to default layout');
 }
 
+// ───────────────────────────────────── 16. attenuation and links against nested mounts
+
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wk-vfs-nest-'));
+  try {
+    const home = path.join(tmp, 'home');
+    const out = path.join(tmp, 'out');
+    for (const dir of [home, out, path.join(home, 'secret'), path.join(home, 'work')]) fs.mkdirSync(dir);
+    const parent = createMountTable([
+      { path: '/home', root: home, perms: 'rwl' },
+      { path: '/home/secret', root: path.join(home, 'secret'), perms: 'r' },
+    ]);
+    const wide = attenuate(parent, [{ path: '/home', perms: 'rwl' }]);
+    denied(check(wide, 'write', '/home/secret/s'), ERR_CODES.ATTENUATE, '16.1 leaving out a nested mount does not widen it');
+    allowed(check(wide, 'read', '/home/secret/s'), '16.2 the parent still allows the read');
+    allowed(check(wide, 'write', '/home/work/f'), '16.3 the rest stays writable');
+    const grand = attenuate(wide, [{ path: '/home', perms: 'rwl' }]);
+    denied(check(grand, 'write', '/home/secret/s'), ERR_CODES.ATTENUATE, '16.4 nor does a grandchild');
+    const sub = attenuate(parent, [{ path: '/home/work', perms: 'rwl' }]);
+    eq(check(sub, 'write', '/home/work/secret/s').host_path, path.join(fs.realpathSync(home), 'work', 'secret', 's'),
+      '16.5 a sub-mount without a root keeps the same files, not the parent root');
+    fs.symlinkSync(out, path.join(home, 'link'));
+    const moved = attenuate(parent, [{ path: '/home/link', root: path.join(home, 'link'), perms: 'rwl' }]);
+    denied(check(moved, 'write', '/home/link/o'), ERR_CODES.ATTENUATE, '16.6 a child root that is a link leaving the parent is refused');
+    fs.symlinkSync(path.join(home, 'secret'), path.join(home, 'alias'));
+    denied(check(parent, 'write', '/home/alias/s'), ERR_CODES.SYMLINK, '16.7 a link into a nested mount is refused');
+    const vault = defaultMountTable();
+    const handle = vault.issueInjectHandle({ alias: 'k' });
+    const sent = vault.inject(handle.id, 'k', 'v-async', async (v) => { throw new Error(v); });
+    eq([sent.delivered, sent.err.code], [false, ERR_CODES.DELIVER], '16.8 an async sink is refused');
+    checkIt(!JSON.stringify(sent).includes('v-async'), '16.9 and its message is not echoed');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 // ───────────────────────────────────── summary
 
 const summary = {

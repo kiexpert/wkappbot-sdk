@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createCipheriv, randomBytes, randomUUID } from 'node:crypto';
-import { defaultMountSpecs } from './vfs_mount.mjs';
+import { createMountTable, defaultMountSpecs } from './vfs_mount.mjs';
 import {
   SCHEMA,
   POLICY_SCHEMA,
@@ -830,6 +830,53 @@ throwsCode(() => createSnapshotStore({ key, keyHandle, maxGenerations: 'x' }), E
     }
   }
   checkIt(guestNeverEscalates, '12.5 50 random new mounts never accepted');
+}
+
+// ───────────────────────────────────── 13. duplicate keys, loose types, rollback, targets
+
+{
+  const load = (text) => loadMountsPolicy({ text, expectedSha256: sha256Hex(text) }, { home: appHome });
+  const one = '{"path":"/x","perms":"r","caps":["fs.home"]}';
+  const doc = (mounts) => `{"schema":"wk_mounts_policy/1","revision":1,"mounts":[${mounts}]}`;
+  eq(load(doc(one)).revision, 1, '13.1 a plain policy loads');
+  for (const [text, name] of [
+    [doc('{"path":"/x","perms":"r","perms":"rwl"}'), '13.2 duplicate mount key'],
+    [`{"schema":"wk_mounts_policy/1","revision":1,"mounts":[],"mounts":[${one}]}`, '13.3 duplicate top key'],
+    [doc('{"path":"/x","perms":"r","perm\\u0073":"rwl"}'), '13.4 duplicate key spelled with an escape'],
+    [doc('{"path":"/x","perms":"rw","ro":"true"}'), '13.5 string instead of boolean'],
+  ]) throwsCode(() => load(text), ERR_CODES.POLICY_SCHEMA, name);
+  eq(load(doc(`${one},{"path":"/y","perms":"r","label":"{\\"path\\":1}"}`)).revision, 1, '13.6 braces and keys inside a string are text');
+
+  const store = createSnapshotStore({ key: Buffer.alloc(32, 7), keyHandle: 'k1' });
+  store.save([{ path: 'state.json', content: 'new' }]);
+  const real = path.join(tmpRoot, 'real-target');
+  const link = path.join(tmpRoot, 'link-target');
+  fs.mkdirSync(real);
+  fs.writeFileSync(path.join(real, 'state.json'), 'old');
+  fs.symlinkSync(real, link);
+  throwsCode(() => store.restoreToDir(1, link), ERR_CODES.ARG, '13.7 a symlink target is refused');
+  eq(fs.readFileSync(path.join(real, 'state.json'), 'utf8'), 'old', '13.8 what it pointed at is untouched');
+
+  const rename = fs.renameSync;
+  let calls = 0;
+  fs.renameSync = (from, to) => {
+    calls += 1;
+    if (calls === 2) throw new Error('interrupted');
+    rename(from, to);
+  };
+  try {
+    throwsCode(() => store.restoreToDir(1, real), ERR_CODES.RESTORE_FAILED, '13.9 a failed swap is reported');
+  } finally {
+    fs.renameSync = rename;
+  }
+  eq(fs.readFileSync(path.join(real, 'state.json'), 'utf8'), 'old', '13.10 and the previous content is back');
+  eq(fs.readdirSync(tmpRoot).filter((n) => n.includes('.restore-') || n.includes('.rollback-')), [], '13.11 no leftovers');
+
+  const via = path.join(appHome, 'via');
+  fs.symlinkSync(path.join(appHome, 'policy'), via);
+  const table = createMountTable([{ path: '/home/via', root: via, perms: 'rw', caps: ['fs.home'] }]);
+  throwsCode(() => assertPolicyPathReadOnly(table, { home: appHome }), ERR_CODES.POLICY_GUEST_WRITE,
+    '13.12 a writable root that links to the policy folder is refused');
 }
 
 // ───────────────────────────────────── summary

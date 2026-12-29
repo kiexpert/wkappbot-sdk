@@ -212,6 +212,30 @@ function validateMountSpecShape(spec) {
     }
   }
   if (typeof spec.path !== 'string') throw new PolicyBackupError(ERR_CODES.POLICY_SCHEMA, 'mount_path_required');
+  // "ro": "true" or "enabled": "false" would otherwise be read as the wider default.
+  for (const k of ['ro', 'inject_only', 'opt_in', 'enabled']) {
+    if (spec[k] !== undefined && typeof spec[k] !== 'boolean') {
+      throw new PolicyBackupError(ERR_CODES.POLICY_SCHEMA, `boolean_required:${k}`);
+    }
+  }
+}
+
+/** JSON.parse keeps the last of two equal keys, so a reader of the file may see another policy: refuse them. */
+function hasDuplicateKey(text) {
+  const open = []; // one Set of keys per open object, null per open array
+  for (const [token, string, colon] of text.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|[{}[\]]/g)) {
+    if (string === undefined) {
+      if (token === '{') open.push(new Set());
+      else if (token === '[') open.push(null);
+      else open.pop();
+    } else if (colon !== undefined) {
+      const key = JSON.parse(string);
+      const keys = open[open.length - 1];
+      if (keys.has(key)) return true;
+      keys.add(key);
+    }
+  }
+  return false;
 }
 
 export function createPolicyDocument(mounts, opts = {}) {
@@ -280,6 +304,7 @@ export function parsePolicyText(text, opts = {}) {
   } catch {
     throw new PolicyBackupError(ERR_CODES.POLICY_PARSE, 'json_parse_failed');
   }
+  if (hasDuplicateKey(text)) throw new PolicyBackupError(ERR_CODES.POLICY_SCHEMA, 'duplicate_key');
   return validatePolicyObject(raw, opts);
 }
 
@@ -412,11 +437,19 @@ export function assertPolicyPathReadOnly(table, opts = {}) {
     throw new PolicyBackupError(ERR_CODES.POLICY_GUEST_WRITE, 'guest_policy_write_denied');
   }
   if (typeof opts.home === 'string' && opts.home.length > 0) {
-    const policyDir = path.resolve(opts.home, 'policy');
+    const real = (p) => {
+      try {
+        return fs.realpathSync(p);
+      } catch {
+        return path.resolve(p);
+      }
+    };
+    const policyDir = path.join(real(opts.home), 'policy');
     for (const m of table.entries) {
       if (m.root === null || !table.isEnabled(m.path)) continue;
-      const root = path.resolve(m.root);
-      const covers = policyDir === root || policyDir.startsWith(root + path.sep);
+      const root = real(m.root);
+      const covers = policyDir === root || policyDir.startsWith(root + path.sep)
+        || root.startsWith(policyDir + path.sep);
       if (covers && mountGrantsWrite(m)) {
         throw new PolicyBackupError(ERR_CODES.POLICY_GUEST_WRITE, 'guest_policy_write_denied_host_root');
       }
@@ -945,6 +978,11 @@ export function createSnapshotStore(opts = {}) {
       }
       const res = restore(generation);
       target = path.resolve(targetDir);
+      let existing = null;
+      try { existing = fs.lstatSync(target); } catch { /* a new target */ }
+      if (existing && !existing.isDirectory()) {
+        throw new PolicyBackupError(ERR_CODES.ARG, 'target_not_a_directory'); // a symlink included
+      }
       const parent = path.dirname(target);
       fs.mkdirSync(parent, { recursive: true });
       tempDir = `${target}.restore-${randomBytes(6).toString('hex')}`;

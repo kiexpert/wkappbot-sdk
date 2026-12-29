@@ -428,6 +428,12 @@ function containReal(table, mount, logicalPath) {
     ? candReal.startsWith('/')
     : (candReal === rootReal || candReal.startsWith(rootReal + path.sep));
   if (!contained) return { ok: false, err: errObj(ERR_CODES.SYMLINK, 'outside_root') };
+  // A link inside the root must not reach, under this mount's rights, what a nested mount covers.
+  const under = path.relative(rootReal, candReal);
+  const realLogical = under === '' ? mount.path : `${mount.path === '/' ? '' : mount.path}/${under}`;
+  if (findMount(it.entries, realLogical) !== mount) {
+    return { ok: false, err: errObj(ERR_CODES.SYMLINK, 'crosses_mount') };
+  }
   return { ok: true, host_path: candReal };
 }
 
@@ -493,7 +499,43 @@ function allow(op, pathValue, mount, perm, cap, hostPath) {
   });
 }
 
+/**
+ * An attenuated table also needs its parent's consent for the same host file (or the same
+ * virtual path): a child that leaves out a narrower nested mount, or binds a root that a link
+ * moves elsewhere, still cannot do more than the parent could.
+ */
+function parentAllows(it, d, op, ctx) {
+  if (it.parent === null) return true;
+  const pit = internalsOf(it.parent);
+  const own = findMount(it.entries, d.path);
+  if (own.inject_only) {
+    const pm = findMount(pit.entries, d.path); // the handle is the child's own
+    return pm !== null && pm.inject_only && pm.perms.includes('i') && pit.enabledPaths.has(pm.path);
+  }
+  let logical = d.path;
+  if (d.host_path !== null) {
+    const anchor = findMount(pit.entries, own.path);
+    let anchorReal;
+    try {
+      anchorReal = pit.realpathFn(anchor.root);
+    } catch {
+      return false;
+    }
+    const under = path.relative(anchorReal, d.host_path);
+    if (under === '..' || under.startsWith(`..${path.sep}`)) return false;
+    logical = under === '' ? anchor.path : `${anchor.path === '/' ? '' : anchor.path}/${under}`;
+  }
+  const above = decide(it.parent, op, logical, ctx);
+  return above.ok && above.host_path === d.host_path;
+}
+
 function decide(table, op, raw, ctx) {
+  const d = decideOwn(table, op, raw, ctx);
+  if (!d.ok || parentAllows(internalsOf(table), d, op, ctx)) return d;
+  return deny(op, d.path, d.mount, d.perm, d.cap, errObj(ERR_CODES.ATTENUATE, 'parent_denies'));
+}
+
+function decideOwn(table, op, raw, ctx) {
   const it = internalsOf(table);
   const c = ctx && typeof ctx === 'object' ? ctx : {};
 
@@ -647,6 +689,7 @@ export function createMountTable(specs = undefined, opts = {}) {
     realpathOption,
     auditHook,
     injectHandles: new Map(),
+    parent: null, // set by attenuate()
     nextSeq: 1,
     audit: [],
     home: typeof options.home === 'string' ? options.home : null,
@@ -734,7 +777,12 @@ export function createMountTable(specs = undefined, opts = {}) {
       recordAudit(table, d);
       if (!d.ok) return Object.freeze({ ...d, delivered: false });
       try {
-        deliver(value);
+        const pending = deliver(value);
+        if (pending && typeof pending.then === 'function') {
+          // An async sink would report later, with the value possibly in its message: swallow and refuse.
+          pending.then(() => {}, () => {});
+          return Object.freeze({ ...d, delivered: false, err: errObj(ERR_CODES.DELIVER, 'async_sink_unsupported') });
+        }
       } catch {
         // Never echo the thrown message: it might carry the secret value.
         return Object.freeze({ ...d, delivered: false, err: errObj(ERR_CODES.DELIVER, 'deliver_failed') });
@@ -838,7 +886,8 @@ export function attenuate(parent, childSpecs) {
     // an explicit root must be equal to or inside the parent root.
     let childRoot = c.root;
     if (childRoot === null) {
-      childRoot = pm.root;
+      // The same files the parent shows at this path, not the parent root moved down.
+      childRoot = pm.root === null ? null : path.join(pm.root, path.relative(pm.path, c.path));
     } else {
       if (pm.root === null) throw new VfsError(ERR_CODES.ATTENUATE, 'root_expansion');
       const pr = path.resolve(pm.root);
@@ -895,12 +944,14 @@ export function attenuate(parent, childSpecs) {
     if (enabled && (!c.opt_in || pit.enabledPaths.has(pm.path))) childEnabled.push(c.path);
   }
 
-  return createMountTable(childNorm, {
+  const child = createMountTable(childNorm, {
     home: pit.home,
     realpath: pit.realpathOption,
     audit: pit.auditHook ?? undefined,
     enabled: childEnabled,
   });
+  internalsOf(child).parent = parent;
+  return child;
 }
 
 // ───────────────────────────────────── host-permission projection
