@@ -34,6 +34,16 @@ class OAuthApprovalTest {
         assertNull(a.pending()); assertFalse(a.decide(pend.id, true, unlocked = true)); assertNull(a.consume(pend.id))
     }
 
+    @Test fun aRequestThatReplacesTheAskedOneIsNotApprovedByItsPrompt() {
+        val first = a.request(p, "A", "x")!!
+        val prompt = LockPrompt()
+        prompt.ask(first.id)
+        now += OAuthApproval.TTL_MS
+        val second = a.request(p + ("state" to "other"), "B", "y")!!
+        assertFalse(a.decide(prompt.closed(true)!!, true, unlocked = true))
+        assertEquals(OAuthApproval.State.PENDING, a.state(second.id))
+    }
+
     @Test fun aTapWithoutTheScreenLockApprovesNothingAndTheCardStays() {
         val pend = a.request(p, "A", "x")!!
         assertFalse(a.decide(pend.id, true, unlocked = false))

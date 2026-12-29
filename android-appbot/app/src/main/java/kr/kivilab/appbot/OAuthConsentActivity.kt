@@ -20,18 +20,22 @@ import android.widget.TextView
 class OAuthConsentActivity : Activity() {
     private var cardId = ""
     private lateinit var refusal: TextView
+    private lateinit var asking: String
+    private lateinit var prompt: LockPrompt
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true); setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        val pend = ChatGptOAuth.approval.pending() ?: run { finish(); return }
+        prompt = LockPrompt(savedInstanceState?.getString(ASKED))
+        val pend = ChatGptOAuth.approval.pending()?.takeIf { it.id == prompt.shown(it.id) } ?: run { finish(); return }
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 96, 48, 48) }
         fun label(t: String, size: Float = 16f) = TextView(this).apply { text = t; textSize = size; page.addView(this) }
         label("${pend.clientName} wants to connect", 22f)
         label("From ${pend.redirectHost}")
         label("It will be able to read the screen, tap, type and send you messages through AppBot. Only allow your own request.")
         cardId = pend.id
+        asking = pend.clientName
         refusal = label("")
         Button(this).apply { text = "Allow"; filterTouchesWhenObscured = true; setOnClickListener { confirm() }; page.addView(this) }
         Button(this).apply { text = "Deny"; setOnClickListener { decide(pend.id, false) }; page.addView(this) }
@@ -48,6 +52,7 @@ class OAuthConsentActivity : Activity() {
 
     override fun onNewIntent(next: Intent) {
         super.onNewIntent(next)
+        if (prompt.askedFor != null) return // the open prompt keeps its card
         setIntent(next)
         if (next.getBooleanExtra(EXTRA_CONFIRM, false) && cardId == ChatGptOAuth.approval.pending()?.id) confirm()
         else recreate()
@@ -56,14 +61,20 @@ class OAuthConsentActivity : Activity() {
     @Suppress("DEPRECATION") // the platform prompt for PIN, pattern, password or fingerprint on every API level we support
     private fun confirm() {
         val keyguard = getSystemService(KeyguardManager::class.java)
-        val prompt = if (keyguard.isDeviceSecure) keyguard.createConfirmDeviceCredentialIntent("Allow this connection", null) else null
-        if (prompt == null) refusal.text = "This phone has no screen lock, so nothing can be allowed. Set one in Settings, then tap Allow again."
-        else startActivityForResult(prompt, CONFIRM)
+        val ask = if (keyguard.isDeviceSecure) keyguard.createConfirmDeviceCredentialIntent("Allow this connection", "$asking asks to connect") else null
+        if (ask == null) refusal.text = "This phone has no screen lock, so nothing can be allowed. Set one in Settings, then tap Allow again."
+        else if (prompt.ask(cardId)) startActivityForResult(ask, CONFIRM)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(ASKED, prompt.askedFor)
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode == CONFIRM && resultCode == RESULT_OK) decide(cardId, true)
+        if (requestCode != CONFIRM) return
+        decide(prompt.closed(resultCode == RESULT_OK) ?: return, true)
     }
 
     private fun decide(id: String, allow: Boolean) {
@@ -73,7 +84,7 @@ class OAuthConsentActivity : Activity() {
         finish()
     }
 
-    companion object { const val EXTRA_CONFIRM = "confirm"; private const val CONFIRM = 1 }
+    companion object { const val EXTRA_CONFIRM = "confirm"; private const val CONFIRM = 1; private const val ASKED = "asked" }
 }
 
 /** Puts the consent card in front of the owner: a full-screen-intent notification, plus a direct start when allowed. */
