@@ -11,27 +11,50 @@ internal object DictationStatusBadge {
      * stays null in production and the line omits it until a producer supplies real numbers. */
     data class Threads(val active: Int, val peak: Int)
 
-    data class Model(val tracks: Int, val queuedMs: Long, val dropped: Long, val silentStreams: Long,
-        val rtf: Float?, val correctingMs: Long? = null, val threads: Threads? = null)
+    data class Diagnostics(val peakQueueMs: Long?, val lexicalCount: Long,
+        val lexicalLastMs: Long, val lexicalMaxMs: Long)
 
-    /** [queuedSamples] and [wallUs] are the existing capture-queue and worker-timing units.
-     * [correctingMs] is the observed wait of the ended row for its final text; null when none waits. */
-    fun from(tracks: Int, queuedSamples: Int, droppedFrames: Long, droppedSamples: Long, silentStreams: Long,
-        wallUs: Long, audioMs: Long, correctingMs: Long? = null, threads: Threads? = null): Model {
+    data class Model(val tracks: Int, val queuedMs: Long?, val droppedFrames: Long?, val droppedSamples: Long?,
+        val silentStreams: Long, val rtf: Float?, val correctingMs: Long? = null, val threads: Threads? = null,
+        val diagnostics: Diagnostics? = null, val history: List<DictationMetricHistory.Point> = emptyList())
+
+    /** [tracks] is the current presentation-row count, NOT a physical or WkHush tracker count.
+     * A missing queue or measurement remains null; frames and samples are distinct units. */
+    fun from(tracks: Int, queuedSamples: Int?, droppedFrames: Long?, droppedSamples: Long?, silentStreams: Long,
+        wallUs: Long, audioMs: Long, correctingMs: Long? = null, threads: Threads? = null,
+        diagnostics: Diagnostics? = null, history: List<DictationMetricHistory.Point> = emptyList()): Model {
         val rtf = if (audioMs > 0) wallUs.coerceAtLeast(0L) / 1000f / audioMs else null
-        return Model(tracks.coerceAtLeast(0), queuedSamples.coerceAtLeast(0).toLong() * 1000L / 16_000,
-            droppedFrames.coerceAtLeast(0L) + droppedSamples.coerceAtLeast(0L), silentStreams.coerceAtLeast(0L),
-            rtf, correctingMs?.coerceAtLeast(0L), threads)
+        return Model(tracks.coerceAtLeast(0), queuedSamples?.coerceAtLeast(0)?.toLong()?.times(1000L)?.div(16_000),
+            droppedFrames?.coerceAtLeast(0L), droppedSamples?.coerceAtLeast(0L), silentStreams.coerceAtLeast(0L),
+            rtf, correctingMs?.coerceAtLeast(0L), threads, diagnostics, history)
     }
 
     /** Null without a model, so a closed capture draws no badge at all. */
     fun line(model: Model?): String? = model?.let { m ->
         val rtf = m.rtf?.let { String.format(Locale.ROOT, "%.2f", it) } ?: "—"
         buildString {
-            append("트랙 ").append(m.tracks).append(" · 큐 ").append(m.queuedMs).append("ms · 드롭 ")
-                .append(m.dropped).append(" · 무음 ").append(m.silentStreams).append(" · RTF ").append(rtf)
+            append("화면 행 ").append(m.tracks).append(" · 큐 ").append(m.queuedMs?.let { "${it}ms" } ?: "—")
+                .append(" · 어절검토 RTF ").append(rtf)
             m.correctingMs?.let { append(" · 교정 ").append(String.format(Locale.ROOT, "%.1fs", it / 1000f)) }
-            m.threads?.let { append(" · 스레드 ").append(it.active).append('/').append(it.peak) }
+        }
+    }
+
+    fun presentation(model: Model?): Triple<String?, String?, List<DictationMetricHistory.Point>> =
+        Triple(line(model), details(model), model?.history ?: emptyList())
+
+    /** Counts only. RTF is cumulative lexical-probe compute/audio, not overall latency. */
+    fun details(model: Model?): String? = model?.let { m ->
+        buildString {
+            append("음향 트래커(WK-Hush): 미연결 · 무음 스트림 ").append(m.silentStreams)
+            append("\n드롭 프레임 ").append(m.droppedFrames ?: "—")
+                .append(" · 드롭 샘플 ").append(m.droppedSamples ?: "—")
+            m.diagnostics?.let { d ->
+                append("\n최대 큐 ").append(d.peakQueueMs?.let { "${it}ms" } ?: "—")
+                    .append(" · 어절검토 ").append(d.lexicalCount).append("회")
+                if (d.lexicalCount > 0) append("\n최근/최대 어절검토 계산 ")
+                    .append(d.lexicalLastMs).append('/').append(d.lexicalMaxMs).append("ms")
+            }
+            m.threads?.let { append("\n스레드 ").append(it.active).append('/').append(it.peak) }
         }
     }
 

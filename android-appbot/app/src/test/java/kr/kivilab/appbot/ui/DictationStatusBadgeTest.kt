@@ -6,43 +6,52 @@ import org.junit.Test
 
 /** Invented numbers only; no capture, model or archive is opened. */
 class DictationStatusBadgeTest {
-    @Test fun badgeShowsOnlyTheNumbersTheLiveSnapshotAlreadyHolds() {
+    @Test fun badgeShowsPresentationRowsNotAcousticTrackers() {
         val model = DictationStatusBadge.from(tracks = 1, queuedSamples = 320, droppedFrames = 0, droppedSamples = 0,
             silentStreams = 1, wallUs = 13_620_000, audioMs = 10_000)
-        assertEquals("트랙 1 · 큐 20ms · 드롭 0 · 무음 1 · RTF 1.36", DictationStatusBadge.line(model))
+        assertEquals("화면 행 1 · 큐 20ms · 어절검토 RTF 1.36", DictationStatusBadge.line(model))
+        assertEquals("음향 트래커(WK-Hush): 미연결 · 무음 스트림 1\n드롭 프레임 0 · 드롭 샘플 0",
+            DictationStatusBadge.details(model))
     }
 
-    @Test fun queueIsMillisecondsAndDropsAddFramesAndSamples() {
+    @Test fun queueIsMillisecondsAndDropUnitsRemainSeparate() {
         val model = DictationStatusBadge.from(tracks = 2, queuedSamples = 4_500, droppedFrames = 3, droppedSamples = 5,
-            silentStreams = 2, wallUs = 500_000, audioMs = 1_000)
+            silentStreams = 2, wallUs = 500_000, audioMs = 1_000,
+            diagnostics = DictationStatusBadge.Diagnostics(450, 2, 123, 456))
         assertEquals(281L, model.queuedMs)
-        assertEquals(8L, model.dropped)
-        assertEquals("트랙 2 · 큐 281ms · 드롭 8 · 무음 2 · RTF 0.50", DictationStatusBadge.line(model))
+        assertEquals(3L, model.droppedFrames)
+        assertEquals(5L, model.droppedSamples)
+        assertEquals("화면 행 2 · 큐 281ms · 어절검토 RTF 0.50", DictationStatusBadge.line(model))
+        assertEquals("음향 트래커(WK-Hush): 미연결 · 무음 스트림 2\n드롭 프레임 3 · 드롭 샘플 5\n최대 큐 450ms · 어절검토 2회\n최근/최대 어절검토 계산 123/456ms",
+            DictationStatusBadge.details(model))
     }
 
-    @Test fun aWaitingFinalShowsItsCorrectingTimeAndTheOptionalThreadHookItsNumbers() {
+    @Test fun waitingFinalShowsCorrectionAndOptionalThreadHookOnlyWhenMeasured() {
         val waiting = DictationStatusBadge.from(1, 0, 0, 0, 0, 14_000_000, 10_000, correctingMs = 1_240)
-        assertEquals("트랙 1 · 큐 0ms · 드롭 0 · 무음 0 · RTF 1.40 · 교정 1.2s", DictationStatusBadge.line(waiting))
+        assertEquals("화면 행 1 · 큐 0ms · 어절검토 RTF 1.40 · 교정 1.2s", DictationStatusBadge.line(waiting))
         val threaded = waiting.copy(threads = DictationStatusBadge.Threads(active = 3, peak = 5))
-        assertEquals("트랙 1 · 큐 0ms · 드롭 0 · 무음 0 · RTF 1.40 · 교정 1.2s · 스레드 3/5",
-            DictationStatusBadge.line(threaded))
-        // No producer publishes a thread count yet, so the default model carries none.
+        assertEquals("음향 트래커(WK-Hush): 미연결 · 무음 스트림 0\n드롭 프레임 0 · 드롭 샘플 0\n스레드 3/5",
+            DictationStatusBadge.details(threaded))
         assertNull(waiting.threads)
     }
 
-    @Test fun missingOrZeroTimingShowsADashInsteadOfAnInventedRatio() {
-        assertEquals("트랙 0 · 큐 0ms · 드롭 0 · 무음 0 · RTF —",
-            DictationStatusBadge.line(DictationStatusBadge.from(0, 0, 0, 0, 0, 0, 0)))
-        assertNull(DictationStatusBadge.from(0, 0, 0, 0, 0, 900_000, 0).rtf)
+    @Test fun missingQueueAndUnmeasuredTimingNeverBecomeZeroCountsOrRatios() {
+        val model = DictationStatusBadge.from(0, null, null, null, 0, 900_000, 0,
+            diagnostics = DictationStatusBadge.Diagnostics(null, 0, 0, 0))
+        assertEquals("화면 행 0 · 큐 — · 어절검토 RTF —", DictationStatusBadge.line(model))
+        assertEquals("음향 트래커(WK-Hush): 미연결 · 무음 스트림 0\n드롭 프레임 — · 드롭 샘플 —\n최대 큐 — · 어절검토 0회",
+            DictationStatusBadge.details(model))
+        assertNull(model.rtf)
     }
 
-    @Test fun negativeInputsAreClampedAndNoModelDrawsNoLine() {
+    @Test fun negativeInputsAreClampedAndNoModelDrawsNoLines() {
         val model = DictationStatusBadge.from(-2, -320, -1, -4, -3, -100, 1_000, correctingMs = -50)
         assertEquals(0, model.tracks)
         assertEquals(0L, model.queuedMs)
-        assertEquals(0L, model.dropped)
-        assertEquals("트랙 0 · 큐 0ms · 드롭 0 · 무음 0 · RTF 0.00 · 교정 0.0s", DictationStatusBadge.line(model))
-        assertNull(DictationStatusBadge.line(null))
+        assertEquals(0L, model.droppedFrames)
+        assertEquals(0L, model.droppedSamples)
+        assertEquals("화면 행 0 · 큐 0ms · 어절검토 RTF 0.00 · 교정 0.0s", DictationStatusBadge.line(model))
+        assertEquals(Triple(null, null, emptyList<DictationMetricHistory.Point>()), DictationStatusBadge.presentation(null))
     }
 
     @Test fun correctingWaitCountsFromFirstSightOfThatRowAndResetsWhenNoneWaits() {
