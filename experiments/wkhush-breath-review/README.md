@@ -51,3 +51,11 @@ YouTube playback candidates (not downloaded; redistribution/DB licensing not ver
 [Pre-acceptance first-rise candidate research](TZERO-CANDIDATE.md) adds causal 70 ms-refractory candidate spawning and bounded 100–180 ms shape evidence with UNKNOWN retention, not a runtime integration. The stabilized variant removes synthetic harmonic false confidence in all 80 controls but still flags 13 real breath candidates; neither variant is eligible for production promotion.
 
 [Independent real whisper stress](HELDOUT-WHISPER-STRESS.md) adds 160 English recordings (91 whispers, 69 matching normal recordings), 1,120 clip-condition checks across 7 stress conditions, and a review-only fusion exploration. Common fixed baseline-anchor F1 improves at severe 0 dB breath +3× (18.59→40.58% for shape candidates) but clean candidate overproduction and real breaths remain blockers; no lexical promotion or production change.
+
+## Follow-up: instrument T-zero and phase-novelty evidence (2026-12-29)
+
+- [Karaoke stress](KARAOKE-STRESS.md): instrument-only controls, no lyric accuracy claim.
+- [Pitch-independent timbre and rhythm](INSTRUMENT-FINGERPRINT-RHYTHM.md): disjoint pitch/recording tests, owner's phase-novelty hypothesis.
+- [Causal complex-residual and dense overlap](PHASE-NOVELTY-ONSET.md): phase-prediction residual, negative-energy re-excitation, adaptive noise complement and band-local rescue; reproducible NSynth isolated-note cases, scalar C++ parity and causal-prefix tests. The existing accepted-track path remains intact. Hold all new candidates for review; do not promote to runtime/DB without fresh independently labelled onset, acoustic-versus-instrument separation, and actual device latency checks.
+
+Responsible track skill: `wkhush-syllable-tzero-3stage-signature-20261229`; related `wkhush-syllable-tzero-3stage-signature-20261229-howto`, `wkhush-syllable-tzero-3stage-signature-20261229-ref` and `appbot-dictation-speaker-rhythm-noise-tokens`.
