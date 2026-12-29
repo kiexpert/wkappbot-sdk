@@ -74,7 +74,7 @@ target_link_libraries(wk_reset_carry_test PRIVATE Threads::Threads)
 if(ANDROID)
   # Android NDK JNI library (real <jni.h> comes from the NDK toolchain).
   # The wkhush target above also builds under the NDK toolchain (arm64-v8a).
-  add_library(wk_shorthand_jni SHARED wk_shorthand_jni.cpp wk_shorthand_capi.cpp wk_shorthand_pipe.cpp)
+  add_library(wk_shorthand_jni SHARED wk_shorthand_jni.cpp wk_resonance_jni.cpp wk_shorthand_capi.cpp wk_shorthand_pipe.cpp)
   target_include_directories(wk_shorthand_jni PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
   target_compile_options(wk_shorthand_jni PRIVATE -O3 -ffp-contract=off)
   target_link_libraries(wk_shorthand_jni PUBLIC Threads::Threads)

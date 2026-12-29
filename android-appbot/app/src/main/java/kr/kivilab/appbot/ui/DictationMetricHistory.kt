@@ -15,8 +15,8 @@ internal class DictationMetricHistory(
         require(capacity in 1..120)
         require(periodMs >= 500)
     }
-    data class Values(val queuedMs: Long?, val lexicalRtf: Float?)
-    data class Point(val monotonicMs: Long, val queuedMs: Long?, val lexicalRtf: Float?)
+    data class Values(val queuedMs: Long?, val lexicalRtf: Float?, val acousticActive: Int? = null, val acousticSpawned: Long? = null)
+    data class Point(val monotonicMs: Long, val queuedMs: Long?, val lexicalRtf: Float?, val acousticActive: Int? = null, val acousticSpawned: Long? = null)
 
     private val samples = ArrayDeque<Point>(capacity)
     private var last: Long? = null
@@ -33,9 +33,11 @@ internal class DictationMetricHistory(
         if (closed || !authorized()) return
         val queue = v.queuedMs?.takeIf { it >= 0 }
         val rtf = v.lexicalRtf?.takeIf { it.isFinite() && it >= 0f }
-        if (queue == null && rtf == null) return
+        val active = v.acousticActive?.takeIf { it >= 0 }
+        val spawned = v.acousticSpawned?.takeIf { it >= 0 }
+        if (queue == null && rtf == null && active == null) return
         if (samples.size == capacity) samples.removeFirst()
-        samples.addLast(Point(now, queue, rtf))
+        samples.addLast(Point(now, queue, rtf, active, spawned))
         last = now
         published = samples.toList()
     }

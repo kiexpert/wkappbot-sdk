@@ -17,6 +17,7 @@ BADGE = "dictation_status_badge"
 DETAILS = "dictation_status_badge_details"
 QUEUE = "dictation_queue_graph"
 RTF = "dictation_rtf_graph"
+ACOUSTIC = "dictation_acoustic_graph"
 STRIP = "dictation_live_source_strip"
 TIMELINE = "local_dictation_timeline"
 SCREEN_W, SCREEN_H = 720, 1600
@@ -26,7 +27,7 @@ def shown_nodes(xml):
     result = {}
     for node in ET.fromstring(xml).iter("node"):
         tag = node.get("resource-id", "").split("/")[-1]
-        if tag not in (BADGE, DETAILS, QUEUE, RTF, STRIP, TIMELINE):
+        if tag not in (BADGE, DETAILS, QUEUE, RTF, ACOUSTIC, STRIP, TIMELINE):
             continue
         m = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
         if not m:
@@ -53,16 +54,32 @@ def measured(status):
         return None
     if keys["count"] <= 0 or keys["audio_ms"] <= 0:
         return None
-    return keys
+    a = q.get("acoustic_tracker") or {}
+    fields = ("active", "peak", "spawned", "accepted", "expired", "cap_evictions",
+              "capture_peak", "fed_frames", "dropped_frames", "route_resets")
+    if a.get("available") is not True or any(type(a.get(k)) is not int or a[k] < 0 for k in fields):
+        return None
+    if not (0 <= a["active"] <= a["peak"] <= a["capture_peak"] <= 1024 and
+            a["capture_peak"] > 0 and a["fed_frames"] > 0 and a["dropped_frames"] == 0 and
+            a["active"] + a["expired"] + a["cap_evictions"] == a["spawned"]):
+        return None
+    return {**keys, **{"acoustic_" + k: a[k] for k in fields}}
 
 
 def expanded(nodes, after):
-    if not all(k in nodes for k in (BADGE, DETAILS, QUEUE, RTF)):
+    if not all(k in nodes for k in (BADGE, DETAILS, QUEUE, RTF, ACOUSTIC)):
         return None
     badge, details = nodes[BADGE]["text"], nodes[DETAILS]["text"]
     if not re.search(r"화면 행 \d+ · 큐 \d+ms · 어절검토 RTF \d+\.\d{2}", badge):
         return None
-    if "음향 트래커(WK-Hush): 미연결" not in details:
+    active = re.search(r"음향 트래커\(WK-Hush\): 활성 (\d+)/(\d+) · 후보 (\d+) · 음향합의 (\d+)", details)
+    measured_peak = re.fullmatch(r"실측 음향 후보 활성 그래프, 최고 (\d+)", nodes[ACOUSTIC]["description"])
+    if not (active and measured_peak):
+        return None
+    current, peak, _, _ = map(int, active.groups())
+    graph_peak = int(measured_peak[1])
+    if not (0 <= current <= peak <= after["acoustic_capture_peak"] <= 1024 and
+            0 < graph_peak <= after["acoustic_capture_peak"]):
         return None
     if not re.search(r"드롭 프레임 \d+ · 드롭 샘플 \d+", details):
         return None
@@ -75,7 +92,7 @@ def expanded(nodes, after):
     if not (0 < count <= after["count"] and 0 <= queue <= after["peak_queue_ms"] and math.isfinite(rtf) and rtf >= 0):
         return None
     return {"rendered_lexical_count": count, "rendered_history_max_queue_ms": queue,
-            "rendered_history_max_cumulative_lexical_rtf": rtf}
+            "rendered_history_max_cumulative_lexical_rtf": rtf, "rendered_acoustic_graph_peak": graph_peak}
 
 
 class MetricsFailure(RuntimeError):
@@ -137,7 +154,7 @@ def prove(mcp, out, theme, poll, screen, picture, redacted):
             continue
         if DETAILS in nodes:
             detail = nodes[DETAILS]
-        if detail is not None and QUEUE in nodes and RTF in nodes:
+        if detail is not None and QUEUE in nodes and RTF in nodes and ACOUSTIC in nodes:
             # Bracket the screenshot with the same real active status and verify
             # the expanded graph still exists after the image is captured.
             png = picture()
@@ -161,7 +178,7 @@ def prove(mcp, out, theme, poll, screen, picture, redacted):
                     {"before": before, "after": after, "rendered": metrics,
                      "status": "PASS: measured graph visible before and after screenshot; no text persisted"},
                     indent=2), encoding="utf-8")
-                return "metrics: active measured queue and RTF graphs visible (screenshot + counts)"
+                return "metrics: active measured queue, RTF and WkHush graphs visible (screenshot + counts)"
         else:
             # Expanded content may be larger than the fixed live viewport.
             # At most two sweeps each way, no repeat of the actual toggle.
@@ -180,26 +197,32 @@ def self_test():
         return "<hierarchy>" + "".join(rows) + "</hierarchy>"
 
     status = {"dictation_active": True, "capture_queue": {"peak_queued_ms": 200,
-              "worker_timing": {"lexical_asr": {"count": 3, "total_audio_ms": 1000, "total_wall_us": 12000}}}}
+              "worker_timing": {"lexical_asr": {"count": 3, "total_audio_ms": 1000, "total_wall_us": 12000}},
+              "acoustic_tracker": {"available": True, "active": 3, "peak": 5, "spawned": 8,
+                "accepted": 1, "expired": 5, "cap_evictions": 0, "capture_peak": 5,
+                "fed_frames": 100, "dropped_frames": 0, "route_resets": 0}}}
     sample = measured(status)
     b = node(BADGE, "화면 행 1 · 큐 0ms · 어절검토 RTF 0.01 ▴", clickable=True)
-    d = node(DETAILS, "음향 트래커(WK-Hush): 미연결 · 무음 스트림 0\n드롭 프레임 0 · 드롭 샘플 0\n최대 큐 200ms · 어절검토 2회")
+    d = node(DETAILS, "음향 트래커(WK-Hush): 활성 3/5 · 후보 8 · 음향합의 1\n드롭 프레임 0 · 드롭 샘플 0\n최대 큐 200ms · 어절검토 2회")
     q = node(QUEUE, desc="실측 큐 시간 그래프, 최고 100밀리초")
     r = node(RTF, desc="실측 누적 어절검토 RTF 그래프, 최고 0.01")
-    good = shown_nodes(xml(b, d, q, r))
+    a = node(ACOUSTIC, desc="실측 음향 후보 활성 그래프, 최고 5")
+    good = shown_nodes(xml(b, d, q, r, a))
     checks = [
         ("positive actual status", sample is not None),
         ("inactive status rejected", measured({**status, "dictation_active": False}) is None),
         ("missing timing rejected", measured({"dictation_active": True}) is None),
         ("no fabricated zero-duration decode", measured({"dictation_active": True, "capture_queue": {"peak_queued_ms": 0, "worker_timing": {"lexical_asr": {"count": 0, "total_audio_ms": 0, "total_wall_us": 0}}}}) is None),
-        ("both visible measured graphs", expanded(good, sample) == {"rendered_lexical_count": 2, "rendered_history_max_queue_ms": 100, "rendered_history_max_cumulative_lexical_rtf": 0.01}),
-        ("one graph missing fails", expanded(shown_nodes(xml(b,d,q)),sample) is None),
-        ("offscreen graph fails", expanded(shown_nodes(xml(b,d,q,node(RTF, desc="실측 누적 어절검토 RTF 그래프, 최고 0.01", bounds="[10,1600][100,1600]"))), sample) is None),
-        ("unknown instead of numeric fails", expanded(shown_nodes(xml(b,d,q,node(RTF, desc="—"))), sample) is None),
-        ("impossible queue peak fails", expanded(shown_nodes(xml(b,d,node(QUEUE, desc="실측 큐 시간 그래프, 최고 201밀리초"),r)), sample) is None),
-        ("row, not acoustic tracker label", expanded(shown_nodes(xml(node(BADGE, "트랙 1 · 큐 0ms · 어절검토 RTF 0.01"),d,q,r)),sample) is None),
-        ("no invented connected tracker", expanded(shown_nodes(xml(b,d.replace("미연결", "53"),q,r)),sample) is None),
-        ("future lexical count fails", expanded(shown_nodes(xml(b,d.replace("2회", "4회"),q,r)),sample) is None),
+        ("both visible measured graphs", expanded(good, sample) == {"rendered_lexical_count": 2, "rendered_history_max_queue_ms": 100, "rendered_history_max_cumulative_lexical_rtf": 0.01, "rendered_acoustic_graph_peak": 5}),
+        ("one graph missing fails", expanded(shown_nodes(xml(b,d,q,a)),sample) is None),
+        ("offscreen graph fails", expanded(shown_nodes(xml(b,d,q,node(RTF, desc="실측 누적 어절검토 RTF 그래프, 최고 0.01", bounds="[10,1600][100,1600]"),a)), sample) is None),
+        ("unknown instead of numeric fails", expanded(shown_nodes(xml(b,d,q,node(RTF, desc="—"),a)), sample) is None),
+        ("impossible queue peak fails", expanded(shown_nodes(xml(b,d,node(QUEUE, desc="실측 큐 시간 그래프, 최고 201밀리초"),r,a)), sample) is None),
+        ("row, not acoustic tracker label", expanded(shown_nodes(xml(node(BADGE, "트랙 1 · 큐 0ms · 어절검토 RTF 0.01"),d,q,r,a)),sample) is None),
+        ("no invented connected tracker", expanded(shown_nodes(xml(b,d.replace("활성 3/5", "미연결"),q,r,a)),sample) is None),
+        ("acoustic graph missing fails", expanded(shown_nodes(xml(b,d,q,r)),sample) is None),
+        ("impossible acoustic peak fails", expanded(shown_nodes(xml(b,d,q,r,node(ACOUSTIC, desc="실측 음향 후보 활성 그래프, 최고 9"))),sample) is None),
+        ("future lexical count fails", expanded(shown_nodes(xml(b,d.replace("2회", "4회"),q,r,a)),sample) is None),
     ]
     for name, ok in checks:
         print(("ok   " if ok else "FAIL ") + name)

@@ -16,17 +16,18 @@ internal object DictationStatusBadge {
 
     data class Model(val tracks: Int, val queuedMs: Long?, val droppedFrames: Long?, val droppedSamples: Long?,
         val silentStreams: Long, val rtf: Float?, val correctingMs: Long? = null, val threads: Threads? = null,
-        val diagnostics: Diagnostics? = null, val history: List<DictationMetricHistory.Point> = emptyList())
+        val diagnostics: Diagnostics? = null, val history: List<DictationMetricHistory.Point> = emptyList(),
+        val acoustic: WkHushCaptureTracker.Evidence? = null)
 
     /** [tracks] is the current presentation-row count, NOT a physical or WkHush tracker count.
      * A missing queue or measurement remains null; frames and samples are distinct units. */
     fun from(tracks: Int, queuedSamples: Int?, droppedFrames: Long?, droppedSamples: Long?, silentStreams: Long,
         wallUs: Long, audioMs: Long, correctingMs: Long? = null, threads: Threads? = null,
-        diagnostics: Diagnostics? = null, history: List<DictationMetricHistory.Point> = emptyList()): Model {
+        diagnostics: Diagnostics? = null, history: List<DictationMetricHistory.Point> = emptyList(), acoustic: WkHushCaptureTracker.Evidence? = null): Model {
         val rtf = if (audioMs > 0) wallUs.coerceAtLeast(0L) / 1000f / audioMs else null
         return Model(tracks.coerceAtLeast(0), queuedSamples?.coerceAtLeast(0)?.toLong()?.times(1000L)?.div(16_000),
             droppedFrames?.coerceAtLeast(0L), droppedSamples?.coerceAtLeast(0L), silentStreams.coerceAtLeast(0L),
-            rtf, correctingMs?.coerceAtLeast(0L), threads, diagnostics, history)
+            rtf, correctingMs?.coerceAtLeast(0L), threads, diagnostics, history, acoustic)
     }
 
     /** Null without a model, so a closed capture draws no badge at all. */
@@ -45,7 +46,16 @@ internal object DictationStatusBadge {
     /** Counts only. RTF is cumulative lexical-probe compute/audio, not overall latency. */
     fun details(model: Model?): String? = model?.let { m ->
         buildString {
-            append("음향 트래커(WK-Hush): 미연결 · 무음 스트림 ").append(m.silentStreams)
+            append("음향 트래커(WK-Hush): ")
+            val evidence = m.acoustic
+            val a = evidence?.counts
+            if (evidence == null || a == null) append("미연결")
+            else append("활성 ").append(a.active).append('/').append(evidence.capturePeak)
+                .append(" · 후보 ").append(a.spawned).append(" · 음향합의 ").append(a.accepted)
+                .append("\n음향 만료 ").append(a.expired).append(" · 용량탈락 ").append(a.capEvictions)
+            evidence?.let { append("\n음향 입력 ").append(it.fedFrames).append(" · 누락 ").append(it.droppedFrames)
+                .append(" · 재설정 ").append(it.routeResets) }
+            append(" · 무음 스트림 ").append(m.silentStreams)
             append("\n드롭 프레임 ").append(m.droppedFrames ?: "—")
                 .append(" · 드롭 샘플 ").append(m.droppedSamples ?: "—")
             m.diagnostics?.let { d ->

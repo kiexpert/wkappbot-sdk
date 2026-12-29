@@ -70,7 +70,7 @@ internal class OwnerOfflineDictation private constructor() {
                 queue?.droppedFrames, queue?.droppedSamples, stats.silentStreams,
                 lexical.totalWallUs, lexical.totalAudioMs, correctingMs,
                 diagnostics = DictationStatusBadge.Diagnostics(queue?.peakMillis?.toLong(), lexical.count.toLong(),
-                    lexical.lastMs.toLong(), lexical.maxMs.toLong()), history = metricHistory.snapshot())
+                    lexical.lastMs.toLong(), lexical.maxMs.toLong()), history = metricHistory.snapshot(), acoustic = queue?.acousticTracks)
             if (stopping.get() || observed?.route?.isAuthorized() == false) return null
             if (presentation.isCurrent(observed) && presentation.held() === held)
                 return DictationLiveRows.Snapshot(rows, display, captureActive = observed != null, stages = stages, badge = badge)
@@ -255,7 +255,8 @@ internal class OwnerOfflineDictation private constructor() {
                                 val q = graph.queueSnapshot() ?: return@sampleIfDue null
                                 val l = run.workerTiming.snapshot().lexicalAsr
                                 DictationMetricHistory.Values(q.pendingSamples.toLong() * 1000L / 16_000L,
-                                    if (l.totalAudioMs > 0) l.totalWallUs / 1000f / l.totalAudioMs else null)
+                                    if (l.totalAudioMs > 0) l.totalWallUs / 1000f / l.totalAudioMs else null,
+                                    q.acousticTracks?.counts?.active, q.acousticTracks?.counts?.spawned)
                             }
                             // Same-route decoder result is attached only to an already
                             // observed VAD utterance. A reset/end cannot resurrect old preview.
