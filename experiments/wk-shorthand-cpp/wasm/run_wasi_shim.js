@@ -112,8 +112,8 @@ function makeImports(state) {
     path_open(fd, dirflags, path_ptr, path_len, oflags, rights, rights_inh, fdflags, out_ptr) {
       let rel = Buffer.from(state.memory.buffer, path_ptr, path_len).toString('utf8');
       if (rel.startsWith(state.preopen + '/')) { rel = rel.slice(state.preopen.length + 1); }
-      const full = path.resolve(state.workDir, rel);
-      if (!full.startsWith(path.resolve(state.workDir))) { return 2; }
+      const root = path.resolve(state.workDir), full = path.resolve(root, rel);
+      if (full !== root && !full.startsWith(root + path.sep)) return 2;
       let flags = (rights & 64n) ? 2 : 0;
       if (oflags & 1) { flags |= 0x40; }
       if (oflags & 4) { flags |= 0x80; }
@@ -153,6 +153,42 @@ function makeImports(state) {
   } };
 }
 
+// One run of a compiled module: argv [prog, ...guestArgs], /work = cwd.
+async function runModule(mod, workDir, prog, guestArgs) {
+  const state = {};
+  state.memory = null;
+  state.argv = [prog, ...guestArgs];
+  state.preopen = '/work';
+  state.workDir = workDir;
+  state.files = new Map();
+  state.stdout = [];
+  const inst = await WebAssembly.instantiate(mod, makeImports(state));
+  state.memory = inst.exports.memory;
+  const t0 = performance.now();
+  let code = 0;
+  try {
+    inst.exports._start();
+  } catch (e) {
+    if (e && e.__wasiExit !== undefined) { code = e.__wasiExit; }
+    else { console.error('WASM-ERROR ' + e); code = 99; }
+  }
+  for (const f of state.files.values()) {
+    try { fs.closeSync(f.hostFd); } catch (e) {}
+  }
+  const res = {};
+  res.code = code;
+  res.ms = performance.now() - t0;
+  res.stdout = Buffer.concat(state.stdout);
+  return res;
+}
+
+// App `exec <name>`: run a module file with argv [prog, ...args], stdout to ours; returns the exit code.
+async function wkWasiRun(wasmPath, prog, args) {
+  const r = await runModule(await WebAssembly.compile(fs.readFileSync(wasmPath)), process.cwd(), prog, args);
+  process.stdout.write(r.stdout);
+  return r.code;
+}
+
 async function main() {
   const wasmPath = process.env.WK_WASM || path.resolve(__dirname, '../build/wk_shorthand_bench.wasm');
   const workDir = process.cwd();
@@ -160,73 +196,24 @@ async function main() {
   const mod = await WebAssembly.compile(wasmBytes);
   console.log(`@@ENV node=${process.version} v8=${process.versions.v8} arch=${process.arch} wasm_bytes=${wasmBytes.length} shim=wasi-preview1-js`);
 
-  async function run(guestArgs) {
-    const state = {};
-    state.memory = null;
-    state.argv = ['wk_shorthand_bench', ...guestArgs];
-    state.preopen = '/work';
-    state.workDir = workDir;
-    state.files = new Map();
-    state.stdout = [];
-    const inst = await WebAssembly.instantiate(mod, makeImports(state));
-    state.memory = inst.exports.memory;
-    const t0 = performance.now();
-    let code = 0;
-    try {
-      inst.exports._start();
-    } catch (e) {
-      if (e && e.__wasiExit !== undefined) { code = e.__wasiExit; }
-      else { console.error('WASM-ERROR ' + e); code = 99; }
-    }
-    for (const f of state.files.values()) {
-      try { fs.closeSync(f.hostFd); } catch (e) {}
-    }
-    const res = {};
-    res.code = code;
-    res.ms = performance.now() - t0;
-    res.stdout = Buffer.concat(state.stdout);
-    return res;
-  }
-
   for (const c of process.argv.slice(2)) {
-    let args = null;
-    let outFile = null;
-    if (c === 'version') {
-      args = ['version'];
-    } else if (c === 'synth') {
-      outFile = 'wasm_synth.json';
-      args = ['synth'];
-      args.push('--out');
-      args.push('/work/' + outFile);
-    } else if (c === 'capi') {
-      outFile = 'wasm_capi.json';
-      args = ['capi'];
-      args.push('--out');
-      args.push('/work/' + outFile);
+    let args, outFile = null;
+    if (c === 'version') args = ['version'];
+    else if (c === 'synth' || c === 'capi') {
+      outFile = 'wasm_' + c + '.json';
+      args = [c, '--out', '/work/' + outFile];
     } else if (c === 'parity') {
       outFile = 'wasm_parity.json';
-      args = ['parity'];
-      args.push('--dir');
-      args.push('/work');
-      args.push('--out');
-      args.push('/work/' + outFile);
+      args = ['parity', '--dir', '/work', '--out', '/work/' + outFile];
     } else if (c.startsWith('stress')) {
       const sec = c.includes(':') ? c.split(':')[1] : '3600';
       outFile = 'wasm_stress_' + sec + '.json';
-      args = ['stress'];
-      args.push('--seconds');
-      args.push(sec);
-      args.push('--n');
-      args.push('5');
-      args.push('--echo');
-      args.push('1');
-      args.push('--out');
-      args.push('/work/' + outFile);
+      args = ['stress', '--seconds', sec, '--n', '5', '--echo', '1', '--out', '/work/' + outFile];
     } else {
       console.log('unknown cmd ' + c);
       continue;
     }
-    const r = await run(args);
+    const r = await runModule(mod, workDir, 'wk_shorthand_bench', args);
     process.stdout.write(r.stdout);
     console.log('@@RESULT ' + c + ' exit=' + r.code + ' wall_ms=' + r.ms.toFixed(1));
     if (outFile) {
@@ -238,4 +225,4 @@ async function main() {
     }
   }
 }
-main().catch((e) => { console.error(e); process.exitCode = 1; });
+if (require.main === module) main().catch((e) => { console.error(e); process.exitCode = 1; });

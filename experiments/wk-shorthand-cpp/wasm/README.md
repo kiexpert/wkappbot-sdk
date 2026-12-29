@@ -48,8 +48,10 @@ python3 tools/compare_parity.py <parity 폴더>/py_ref.json wasm_parity.json --j
 ```
 
 - `<parity 폴더>`는 `tools/compare_parity.py` 형식의 `py_ref.json` + raw 6개(`train_clean`, `train_tau140`, `vowel_a170`, `train_long70`, `real_clip_0`, `real_clip_1`).
-- `run_wasi_shim.js`는 내장 모듈(`node:fs`, `node:path`)만 쓰는 단일 파일 8,122 B이며, `{a,b}` 꼴 중괄호-콤마 리터럴이 0개라 폰 하네스 게이트(brace expansion / 8 KiB)를 그대로 통과한다.
+- `run_wasi_shim.js`는 내장 모듈(`node:fs`, `node:path`)만 쓰는 단일 파일 8,169 B이며, `{a,b}` 꼴 중괄호-콤마 리터럴이 0개라 폰 하네스 게이트(brace expansion / 8 KiB)를 그대로 통과한다.
   8 KiB·리터럴 제한은 폰 게이트 사정이므로 이 파일을 편집할 때 지켜야 한다.
+- 같은 파일을 안드로이드 앱의 `exec <name>`이 `$HOME/bin/<name>.wasm` 실행 코드로 임베드해 쓴다(`android-appbot/app/build.gradle.kts`가 `assets/wasm/run_wasi_shim.js`로 스테이징). 그때는 파일 끝에 `wkWasiRun(wasmPath, prog, args)` 호출을 덧붙이면 `main()`은 돌지 않고(`if (require.main === module)` 가드) 그 한 번의 실행만 `@@ENV` 줄 없이 guest stdout을 그대로 내보내고 guest 종료 코드를 돌려준다.
+  게스트 argv는 `[prog, ...args]`, preopen `/work`는 현재 폴더이며 `path_open`은 그 폴더 밖(접두사가 같은 다른 폴더 포함)을 `EACCES`로 거부한다.
 - 폰(Android arm64, Node 24.24.0)은 `node --permission`으로 기동되어 `node:wasi`가 `ERR_ACCESS_DENIED (WASI)`로 막혀 `run_wasi_shim.js`로 실행했다(같은 wasm 바이트·같은 WASI ABI).
 
 ## 실측 결과 (2026-12-29, 같은 세션 기준)
