@@ -43,6 +43,10 @@ void capi_trampoline(const wk::WkEvent& e, void* ctx) {
     ce.direction = e.direction;
     for (int k = 0; k < 6; ++k) ce.bc[k] = e.bc[k];
     ce.vtl_est = e.vtl_est;
+    ce.t0_ms = e.t0_ms;
+    ce.ipc = e.ipc;
+    ce.mixed_guard = e.mixed_guard;
+    ce.aligned_residual = e.aligned_residual;
     if (h->pipe) wk_pipe_push_event(h->pipe, &ce);
     if (h->cb) h->cb(&ce, h->user);
 }
@@ -57,6 +61,7 @@ wk::LatticeConfig to_cpp(const WkRunnerConfig* c) {
     cfg.min_votes = c->min_votes > 0 ? c->min_votes : 2;
     cfg.echo_shadow = c->echo_shadow != 0;
     cfg.collect_events = c->collect_events != 0;
+    cfg.phase0 = c->phase0 != 0;
     cfg.max_ttl = c->max_ttl > 0.0 ? c->max_ttl : 2.0;
     cfg.word_unit = c->word_unit > 0.0 ? c->word_unit : 0.60;
     cfg.valley_thr = c->valley_thr > 0.0 ? c->valley_thr : 0.70;
@@ -84,6 +89,7 @@ void wk_config_default(WkRunnerConfig* cfg) {
     c.valley_thr = 0.70;
     c.echo_win_max = 0.220;
     c.echo_wave_thr = 0.90;
+    c.phase0 = 0;
     *cfg = c;
 }
 
@@ -177,6 +183,7 @@ void wk_runner_get_stats(WkRunnerHandle* h, WkRunnerStats* out) {
     s.rejected_share_pct = m.rejected_share_pct;
     s.mean_votes_accepted_nonbootstrap = m.mean_votes_accepted_nonbootstrap;
     s.theta_overflow = h->runner.theta_overflow();
+    s.onset_fft_count = m.onset_fft_count;
     *out = s;
 }
 
@@ -212,6 +219,11 @@ void wk_runner_set_pipe_fingerprints(WkRunnerHandle* h, int enabled) {
 void wk_runner_set_pipe_self_voice(WkRunnerHandle* h, int enabled) {
     if (!h || !h->pipe) return;
     wk_pipe_set_self_voice(h->pipe, enabled);
+}
+
+void wk_runner_set_pipe_phase0(WkRunnerHandle* h, int enabled) {
+    if (!h || !h->pipe) return;
+    wk_pipe_set_phase0(h->pipe, enabled);
 }
 
 }  // extern "C"

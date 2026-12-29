@@ -1,7 +1,7 @@
 // tools/wkhush_cli.cpp — wkhush: thin multi-platform CLI over the WK Shorthand
 // C ABI (wk_shorthand_capi.cpp) + the opt-in NDJSON pipe (wk_shorthand_pipe.cpp).
 //
-//   wkhush --shorthand [--jsonl] [--fingerprints] [--speak]
+//   wkhush --shorthand [--jsonl] [--fingerprints] [--phase0] [--speak]
 //          [--wav FILE | --raw FILE | --synth NAME | --stdin]
 //          [--config NAME] [--chunk SAMPLES] [--fast]
 //   wkhush --version
@@ -94,7 +94,7 @@ void use_utf8_console() {
 }
 #endif
 
-constexpr const char* kWkhushVersion = "0.2.0";
+constexpr const char* kWkhushVersion = "0.3.0";
 
 struct Config {
     const char* name;
@@ -166,7 +166,7 @@ void print_usage(FILE* f) {
         "wkhush %s - whisper-ready shorthand stream CLI (WK Shorthand C++20 core)\n"
         "\n"
         "usage:\n"
-        "  wkhush --shorthand [--jsonl] [--fingerprints] [--speak] [--self-echo]\n"
+        "  wkhush --shorthand [--jsonl] [--fingerprints] [--phase0] [--speak] [--self-echo]\n"
         "         [--wav FILE | --raw FILE | --synth NAME | --stdin]\n"
         "         [--config NAME] [--chunk SAMPLES] [--fast]\n"
         "  wkhush --version\n"
@@ -176,6 +176,9 @@ void print_usage(FILE* f) {
         "  --shorthand     stream shorthand events until end of input or Ctrl+C\n"
         "  --jsonl         NDJSON rows on stdout (8 scalar keys, pipe-safe)\n"
         "  --fingerprints  opt-in scalar fingerprint keys (requires --jsonl)\n"
+        "  --phase0        opt-in Syllable T-zero onset analysis: event-triggered\n"
+        "                  full-band onset FFT once per confirmed syllable -> appends\n"
+        "                  t0_ms, ipc, mixed_guard, aligned_residual (requires --jsonl)\n"
         "  --speak         opt-in speak hook on stderr; default OFF\n"
         "  --self-echo     detect the spoken self voice returning to the mic and tag it\n"
         "                  [wkhush 목소리] (kind self_voice, removed from user syllables);\n"
@@ -197,6 +200,7 @@ struct Options {
     bool shorthand = false;
     bool jsonl = false;
     bool fingerprints = false;
+    bool phase0 = false;
     bool speak = false;
     bool self_echo = false;
     bool fast = false;
@@ -249,6 +253,8 @@ int parse_args(int argc, char** argv, Options* o) {
             o->jsonl = true;
         } else if (a == "--fingerprints") {
             o->fingerprints = true;
+        } else if (a == "--phase0") {
+            o->phase0 = true;
         } else if (a == "--speak") {
             o->speak = true;
         } else if (a == "--self-echo") {
@@ -295,6 +301,10 @@ int parse_args(int argc, char** argv, Options* o) {
     }
     if (o->fingerprints && !o->jsonl) {
         std::fprintf(stderr, "wkhush: --fingerprints requires --jsonl\n");
+        return 2;
+    }
+    if (o->phase0 && !o->jsonl) {
+        std::fprintf(stderr, "wkhush: --phase0 requires --jsonl\n");
         return 2;
     }
     if (o->self_echo && !o->speak) {
@@ -667,6 +677,7 @@ int main(int argc, char** argv) {
     rc.n_words = cfg->n_words;
     rc.echo_shadow = cfg->echo_shadow;
     rc.collect_events = 1;
+    rc.phase0 = opt.phase0 ? 1 : 0;
 
     WkRunnerHandle* h = wk_runner_create(&rc);
     if (!h) {
@@ -698,6 +709,7 @@ int main(int argc, char** argv) {
         }
         wk_pipe_set_self_voice(manual_pipe, 1);
         if (opt.fingerprints) wk_pipe_set_fingerprints(manual_pipe, 1);
+        if (opt.phase0) wk_pipe_set_phase0(manual_pipe, 1);
         sc.pipe = manual_pipe;
         wk_runner_set_callback(h, &self_raw_event, &sc);
     } else {
@@ -707,6 +719,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         if (opt.fingerprints) wk_runner_set_pipe_fingerprints(h, 1);
+        if (opt.phase0) wk_runner_set_pipe_phase0(h, 1);
         if (ctx.text || ctx.speak) wk_runner_set_callback(h, &cli_event, &ctx);
     }
 
@@ -896,6 +909,14 @@ int main(int argc, char** argv) {
                      (long long)sc.sv.refs_added(), sc.sv.refs_in_ring(), sc.self_tags, sc.self_drops,
                      sc.self_keeps, sc.span_masked, (long long)sc.sv.feature_candidates(),
                      (long long)sc.sv.wave_rejected());
+    }
+    if (opt.phase0) {
+        const long long onset_fft = (long long)st.onset_fft_count;
+        const long long syl = (long long)st.accepted;
+        const double ratio = syl > 0 ? (double)onset_fft / (double)syl
+                                     : (onset_fft == 0 ? 1.0 : 0.0);
+        std::fprintf(stderr, "wkhush-phase0: onset_fft=%lld syllables=%lld ratio=%.3f\n", onset_fft, syl,
+                     ratio);
     }
     std::fflush(stderr);
 

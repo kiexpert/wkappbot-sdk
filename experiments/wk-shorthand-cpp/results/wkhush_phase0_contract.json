@@ -1,0 +1,75 @@
+{
+  "schema": "wkhush-phase0-contract-v1",
+  "date": "2026-12-29",
+  "platform": "x86_64-linux (host container)",
+  "compiler": "zig c++ 0.17.1 (clang frontend) -O3 -std=c++20 -pthread -ffp-contract=off",
+  "cli_version": "0.3.0",
+  "abi_version": 3,
+  "pipe_schema_version": 1,
+  "phase0_row_keys": [
+    "t0_ms",
+    "ipc",
+    "mixed_guard",
+    "aligned_residual"
+  ],
+  "flags": [
+    "--shorthand",
+    "--jsonl",
+    "--phase0"
+  ],
+  "terminology": "음절 t₀ (Syllable T-zero)",
+  "unit": {
+    "impulse": {
+      "ipc": 1,
+      "mixed_guard": 0,
+      "aligned_residual": 2.07289383e-14
+    },
+    "reflection": {
+      "ipc": 0.846934199,
+      "mixed_guard": 0.822544057,
+      "aligned_residual": 1.53757601
+    },
+    "sine": {
+      "mixed_guard": 0.453618443,
+      "aligned_residual": 0.472311197
+    },
+    "noise": {
+      "ipc": 0.227036157,
+      "mixed_guard": 0.865150713,
+      "aligned_residual": 1.48127249
+    },
+    "shift": {
+      "max_d_phi_aligned_rad": 4.97379915e-13,
+      "max_t0_shift_err_ms": 8.8817842e-15
+    }
+  },
+  "runner": {
+    "train_clean": {
+      "hops": 866,
+      "onset_fft_count": 24,
+      "emitted_syllables": 24,
+      "ratio": 1
+    }
+  },
+  "stress": {
+    "seconds": 3600,
+    "hops": 360000,
+    "accepted": 4909,
+    "onset_fft_count": 4909,
+    "echo_suppressed": 1637,
+    "heap_allocs_during_steps": 0,
+    "theta_overflow": 0,
+    "elapsed_on_s": 1.56225387,
+    "elapsed_off_s": 1.5117137,
+    "x_realtime": 2304.363,
+    "us_per_onset": 10.2954099,
+    "us_per_onset_total": 318.242792,
+    "ipc_mean": 0.726442453,
+    "mixed_guard_mean": 0.763313098,
+    "aligned_residual_mean": 1.32334793,
+    "t0_ms_mean": 1800009.87
+  },
+  "checks": 71,
+  "failed": 0,
+  "pass": true
+}

@@ -43,6 +43,12 @@ target_include_directories(wk_self_voice_contract_test PRIVATE ${CMAKE_CURRENT_S
 target_compile_options(wk_self_voice_contract_test PRIVATE -O3 -ffp-contract=off)
 target_link_libraries(wk_self_voice_contract_test PRIVATE wk_shorthand Threads::Threads)
 
+# Syllable T-zero (phase0) contract test: onset FFT count, mixed guard, alignment, 3,600 s stress.
+add_executable(wk_phase0_contract_test tests/test_phase0_contract.cpp)
+target_include_directories(wk_phase0_contract_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(wk_phase0_contract_test PRIVATE -O3 -ffp-contract=off)
+target_link_libraries(wk_phase0_contract_test PRIVATE wk_shorthand Threads::Threads)
+
 # C++ contract test of the pipe (unit mapping + optional --dir <raw folder>).
 add_executable(wk_pipe_contract_test tests/test_pipe_contract.cpp)
 target_include_directories(wk_pipe_contract_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

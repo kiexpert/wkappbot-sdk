@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define WK_SHORTHAND_ABI_VERSION 2
+#define WK_SHORTHAND_ABI_VERSION 3
 
 /* Event kinds (match WkEventKind in lattice_runner.hpp). */
 enum WkCapiEventKind {
@@ -61,6 +61,12 @@ typedef struct WkCapiEvent {
     /* ABI 2 (appended): opt-in fingerprint scalars from the same 8-band energies. */
     double bc[6];          /* 8-band log-energy DCT-II k=1..6 (r10 definition) */
     double vtl_est;        /* uncalibrated 8-band centroid VTL proxy (cm, 0 = no frame) */
+    /* ABI 3 (appended): opt-in syllable T-zero (phase-0) onset analysis, once per
+     * confirmed syllable (config.phase0 / --phase0).  0 on other events. */
+    double t0_ms;          /* common phase-zero origin (Syllable T-zero), stream ms */
+    double ipc;            /* inter-band phase coherence 0..1 */
+    double mixed_guard;    /* Mixed Guard Band energy share 0..1 */
+    double aligned_residual; /* energy-weighted mean |aligned phase residual| (rad, 0..pi) */
 } WkCapiEvent;
 
 typedef void (*WkEventCallback)(const WkCapiEvent* ev, void* user);
@@ -82,6 +88,7 @@ typedef struct WkRunnerConfig {
     double valley_thr;       /* default 0.70 */
     double echo_win_max;     /* seconds (default 0.220) */
     double echo_wave_thr;    /* default 0.90 */
+    int32_t phase0;          /* ABI 3: opt-in syllable T-zero onset FFT at each confirmed onset (default 0) */
 } WkRunnerConfig;
 
 /* Statistics snapshot. */
@@ -105,6 +112,7 @@ typedef struct WkRunnerStats {
     double rejected_share_pct;
     double mean_votes_accepted_nonbootstrap;
     int64_t theta_overflow;
+    int64_t onset_fft_count; /* ABI 3: event-triggered full-band onset FFTs executed (phase0) */
 } WkRunnerStats;
 
 /* ---- lifecycle ---- */

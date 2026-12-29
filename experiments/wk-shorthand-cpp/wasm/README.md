@@ -1,8 +1,8 @@
 # WK Shorthand C++20 Core — wasm32-wasi 빌드 (`wkhush.wasm`)
 
 같은 C++20 코어(`bench.cpp` + `wk_shorthand_capi.cpp` + `wk_shorthand_pipe.cpp`)를 **wasm32-wasi**로 빌드한다.
-코어 헤더·`capi`·`pipe` 소스는 **무수정**이고, `bench.cpp`에만 `#if` 가드 3곳이 들어간다.
-산출물(`-O3`, strip)은 **164,647 바이트(160.8 KiB)** 로 네이티브 x86_64 바이너리(5.04 MB)의 3.3%다.
+코어 헤더·`capi`·`pipe` 소스는 **wasm 전용 수정 0**이고, `bench.cpp`에만 `#if` 가드 3곳이 들어간다.
+음절 t₀(Syllable T-zero, phase0) `Phase0Analyzer` 추가 후 재빌드(`-O3`, strip)는 **176,613 바이트(172.5 KiB)** 다(이전 164,647 B에서 +11,966 B).
 
 ## bench.cpp의 `#if` 가드 3곳 (코어 로직 무변경)
 
@@ -21,13 +21,14 @@ ZIG=/path/to/zig ./build_wasm.sh
 
 | 산출물 (`build/`, gitignore됨) | 바이트 | KiB | gzip -9 | 비고 |
 |---|---:|---:|---:|---|
-| **`wk_shorthand_bench.wasm`** | **164,647** | **160.8** | 62,316 (60.9 KiB) | `-O3 -Wl,--strip-all`, CLI 벤치 (`version/capi/synth/parity/stress/all`) |
-| `wk_shorthand_bench_os.wasm` | 145,992 | 142.6 | 56,306 | `-Os` 크기 최적화 |
-| `wk_shorthand_capi_reactor.wasm` | 103,398 | 101.0 | 43,753 | `-mexec-model=reactor`, C ABI만 (`wk_runner_*` export 13개) |
+| **`wk_shorthand_bench.wasm`** | **176,613** | **172.5** | 65,097 (63.6 KiB) | `-O3 -Wl,--strip-all`, CLI 벤치 (`version/capi/synth/parity/stress/phase0/all`) |
+| `wk_shorthand_bench_os.wasm` | 160,977 | 157.2 | 60,792 (59.4 KiB) | `-Os` 크기 최적화 |
+| `wk_shorthand_capi_reactor.wasm` | 110,311 | 107.7 | 46,306 (45.2 KiB) | `-mexec-model=reactor`, C ABI만 (`wk_runner_*` export 13개) |
 
 - 컴파일 플래그는 `build.sh`와 같은 `-O3 -std=c++20 -ffp-contract=off -fno-exceptions` (+ `-DWK_NO_MULTI --target=wasm32-wasi -Wl,--strip-all`).
 - `-ffp-contract=off` 는 FMA 축약으로 인한 부동소수 1비트 차이를 막아 Python 기준본과의 패리티를 지키는 용도다.
-- 빌드된 `wk_shorthand_bench.wasm`의 sha256은 `3bf31cf51bb834beb1a9614b929967a644967bc2f615561feb900236753cea94`.
+- 빌드된 `wk_shorthand_bench.wasm`의 sha256은 `dd59510c3b221ce354d9c85dd6b73df4060886b1c216626635db352b0bf34943` (phase0 추가 후; 이전 `3bf31cf5…`).
+- 음절 t₀(Syllable T-zero) 기본 지표로 `all`에 `phase0` 단계가 추가됐고, Node 24 `node:wasi` `all` 실측(이 호스트): stress 3600s 2.07 s(1,743×), phase0 3600s on 2.07 s/off 1.98 s (µs/onset 18.1), capi ABI v3 PASS, 종료 0.
 - wasm import는 `wasi_snapshot_preview1` **13개**뿐이다: `args_get`, `args_sizes_get`, `clock_time_get`, `fd_close`, `fd_fdstat_get`, `fd_fdstat_set_flags`, `fd_prestat_get`, `fd_prestat_dir_name`, `fd_read`, `fd_seek`, `fd_write`, `path_open`, `proc_exit`.
 
 ## 실행
