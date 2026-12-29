@@ -119,8 +119,7 @@ internal fun PrivateDictationTimeline(
     val liveRows = if (latest) allLiveRows else emptyList()
     val liveProgress = allLiveProgress.takeIf { latest }
     val stageLabels = if (latest && preview == null) snapshot?.stages.orEmpty().map { it.label } else emptyList()
-    // One-line numbers badge below the live section; the external preview snapshot carries none.
-    val liveBadge = if (latest && preview == null) DictationStatusBadge.line(workerLive?.badge) else null
+    val (liveBadge, liveBadgeDetails, metricHistory) = DictationStatusBadge.presentation(workerLive?.badge.takeIf { latest && preview == null })
     // Do not place current/old acoustic evidence behind browsed history, external text
     // previews or an actual text row (which retains display priority).
     val visual = acousticEvidence.takeIf { (compact || followTranscript) && latest && preview == null && liveProgress != null }
@@ -310,7 +309,7 @@ internal fun PrivateDictationTimeline(
         // Newest first, like the saved sentences below it.
         DictationCompactFeed(liveRows.asReversed(), if (orientationDescription != null) compactModifier.semantics {
             stateDescription = orientationDescription
-        } else compactModifier, before = header, renderLive = renderLive, badge = liveBadge) {
+        } else compactModifier, before = header, renderLive = renderLive, badge = liveBadge, badgeDetails = liveBadgeDetails, metricHistory = metricHistory) {
             noiseSummary?.let { renderNoiseSummary(it) }
             if (archiveUnavailable) Text(stringResource(R.string.dictation_archive_unavailable))
             else if (DictationGuidePresentation.showEmptyArchive(rows.isNotEmpty(), liveRows.isNotEmpty()))
@@ -323,7 +322,7 @@ internal fun PrivateDictationTimeline(
             pageControls()
             LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("local_dictation_timeline")) {
                 item(key = "header") { header() }
-                if (liveBadge != null) item(key = "dictationStatusBadge") { DictationStatusBadgeLine(liveBadge) }
+                if (liveBadge != null) item(key = "dictationStatusBadge") { DictationStatusBadgeLine(liveBadge, details = liveBadgeDetails, history = metricHistory) }
                 items(liveRows.asReversed(), key = { it.key }) { renderLive(it) }
                 noiseSummary?.let { summary -> item(key = "noiseSummary") { renderNoiseSummary(summary) } }
                 if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
@@ -387,7 +386,7 @@ internal fun PrivateDictationTimeline(
                     }
                     // Current live rows remain mounted through archive scrolling, and
                     // cannot consume the full archive viewport when many tracks arrive.
-                    DictationLiveStrip(liveRows, Modifier.heightIn(max = liveHeight), renderLive, badge = liveBadge)
+                    DictationLiveStrip(liveRows, Modifier.heightIn(max = liveHeight), renderLive, badge = liveBadge, badgeDetails = liveBadgeDetails, metricHistory = metricHistory)
                 }
             }
         }

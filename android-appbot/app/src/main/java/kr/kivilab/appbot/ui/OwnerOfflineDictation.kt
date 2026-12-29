@@ -29,6 +29,7 @@ internal class OwnerOfflineDictation private constructor() {
     // Wall time the ended row waits for its final decode; shown in the live status badge only.
     private val correctingWait = DictationStatusBadge.CorrectingWait()
     private val workerTiming = DictationWorkerTiming()
+    private val metricHistory = DictationMetricHistory()
     private val streamDiagnostics = StreamRecognitionDiagnostics(currentRoute = {
         activeGraph.get()?.routeForPresentation()?.takeUnless { stopping.get() }
     })
@@ -65,9 +66,11 @@ internal class OwnerOfflineDictation private constructor() {
             val lexical = workerTiming.snapshot().lexicalAsr
             val stats = DictationLiveStats.current.snapshot()
             val correctingMs = correctingWait.observe(stats.lines.filter { it.correcting }.map { it.utterance }.distinct())
-            val badge = DictationStatusBadge.from(rows.size, queue?.pendingSamples ?: 0,
-                queue?.droppedFrames ?: 0L, queue?.droppedSamples ?: 0L, stats.silentStreams,
-                lexical.totalWallUs, lexical.totalAudioMs, correctingMs)
+            val badge = DictationStatusBadge.from(rows.size, queue?.pendingSamples,
+                queue?.droppedFrames, queue?.droppedSamples, stats.silentStreams,
+                lexical.totalWallUs, lexical.totalAudioMs, correctingMs,
+                diagnostics = DictationStatusBadge.Diagnostics(queue?.peakMillis?.toLong(), lexical.count.toLong(),
+                    lexical.lastMs.toLong(), lexical.maxMs.toLong()), history = metricHistory.snapshot())
             if (stopping.get() || observed?.route?.isAuthorized() == false) return null
             if (presentation.isCurrent(observed) && presentation.held() === held)
                 return DictationLiveRows.Snapshot(rows, display, captureActive = observed != null, stages = stages, badge = badge)
@@ -86,6 +89,7 @@ internal class OwnerOfflineDictation private constructor() {
         stopping.set(true)
         activeCapture.get()?.revoke() // nonblocking result admission cutoff before native cancellation
         DictationLiveStats.current.stop()
+        metricHistory.close()
         activeGraph.get()?.requestStop()
         presentation.stop()
         SavedSentenceSpeakers.current.settle() // before the voices are forgotten
@@ -247,6 +251,12 @@ internal class OwnerOfflineDictation private constructor() {
                         var notified = false
                         DictationLiveStats.current.start()
                         while (permitted() && graph.advance() != OfflineDictationPipeline.Outcome.CLOSED) {
+                            run.metricHistory.sampleIfDue(permitted) {
+                                val q = graph.queueSnapshot() ?: return@sampleIfDue null
+                                val l = run.workerTiming.snapshot().lexicalAsr
+                                DictationMetricHistory.Values(q.pendingSamples.toLong() * 1000L / 16_000L,
+                                    if (l.totalAudioMs > 0) l.totalWallUs / 1000f / l.totalAudioMs else null)
+                            }
                             // Same-route decoder result is attached only to an already
                             // observed VAD utterance. A reset/end cannot resurrect old preview.
                             run.presentation.advanced(

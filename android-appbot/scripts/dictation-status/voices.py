@@ -8,6 +8,9 @@ import array, hashlib, json, os, pathlib, re, struct, subprocess, sys, tarfile, 
 import xml.etree.ElementTree as ET
 
 import poll
+import metrics
+import foreground_ui
+from voices_ui import centre_of, nodes, redacted
 
 TAR_URL = "https://huggingface.co/datasets/google/fleurs/resolve/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/ko_kr/audio/dev.tar.gz"
 TAR_SHA = "496edcb5323e75b4a2830f5b5623684a0baf86d3728101853fd4fe503372157c"
@@ -69,15 +72,6 @@ def fetch(directory):
     print("fetched 2 clips")
 
 
-def centre_of(xml, tag):
-    """Centre of the first node whose test tag is `tag`, or None."""
-    for node in ET.fromstring(xml).iter("node"):
-        if node.get("resource-id", "").split("/")[-1] == tag:
-            left, top, right, bottom = map(int, node.get("bounds").replace("][", ",").strip("[]").split(","))
-            return (left + right) // 2, (top + bottom) // 2
-    return None
-
-
 def screen():
     poll.adb("shell", "uiautomator", "dump", "/sdcard/wk-ui.xml")
     return poll.adb("exec-out", "cat", "/sdcard/wk-ui.xml")
@@ -90,16 +84,9 @@ def open_records():
             return True
         at = centre_of(xml, "home_dictation_open")
         if at:
-            poll.adb("shell", "input", "tap", str(at[0]), str(at[1]))
+            foreground_ui.gesture(poll, "tap", str(at[0]), str(at[1]))
         return False
     poll.wait("the records screen", 90, opened)
-
-
-def nodes(xml):
-    """(test tag, text, centre) of every node."""
-    for node in ET.fromstring(xml).iter("node"):
-        left, top, right, bottom = map(int, node.get("bounds").replace("][", ",").strip("[]").split(","))
-        yield node.get("resource-id", "").split("/")[-1], node.get("text", ""), ((left + right) // 2, (top + bottom) // 2)
 
 
 def find_text(part):
@@ -122,22 +109,12 @@ def find_text(part):
         time.sleep(3)
     for start, end, pages in ((1200, 500, 14), (500, 1200, 28)):
         for _ in range(pages):
-            poll.adb("shell", "input", "swipe", "360", str(start), "360", str(end), "300")
+            foreground_ui.gesture(poll, "swipe", "360", str(start), "360", str(end), "300")
             time.sleep(1)
             at, text, _ = look()
             if at:
                 return at, text
     return None, None
-
-
-def redacted(xml):
-    """The same UI tree with every text reduced to its length."""
-    tree = ET.fromstring(xml)
-    for node in tree.iter("node"):
-        for name in ("text", "content-desc"):
-            if node.get(name):
-                node.set(name, "len=%d" % len(node.get(name)))
-    return ET.tostring(tree, encoding="unicode")
 
 
 def evidence(out, name, words=False):
@@ -167,7 +144,7 @@ def button(out):
         (out / "button.png").write_bytes(picture())
         report += ["button reads as expected: %s" % (text == wanted), "button text: " + text]
         for attempt in range(1, 4):
-            poll.adb("shell", "input", "tap", str(at[0]), str(at[1]))
+            foreground_ui.gesture(poll, "tap", str(at[0]), str(at[1]))
             deadline = time.time() + 420
             state = None
             while time.time() < deadline and state is None:
@@ -376,6 +353,12 @@ def two_voices(discovery, wavs, out, only):
             bad.append(theme + ": no picture of two speaker rows, and a speaker was never seen live or a row went without its final sentence")
         if crowded or len(speakers) != 2:
             bad.append(theme + ": not two speakers, or a finished row still drawn as spoken")
+        try:
+            report.append(metrics.prove(mcp, out, theme, poll, screen, picture, redacted))
+        except (RuntimeError, OSError, ET.ParseError, ValueError, subprocess.CalledProcessError) as error:
+            reason = str(error) if isinstance(error, metrics.MetricsFailure) else type(error).__name__
+            bad.append(theme + ": metric proof failed: " + reason)
+            evidence(out, f"{theme}-metrics-failure")
     poll.adb("shell", "cmd", "uimode", "night", "no")
     text = "\n".join(report + (["FAIL: " + b for b in bad] or ["PASS"])) + "\n"
     with (out / "report.txt").open("a", encoding="utf-8") as file:
@@ -385,71 +368,8 @@ def two_voices(discovery, wavs, out, only):
 
 
 def self_test():
-    floats = array.array("f", [0.0, 0.5, -2.0]).tobytes()
-    head = b"fmt " + struct.pack("<IHHIIHH", 16, 3, 1, 16000, 64000, 4, 32)
-    raw = b"RIFF" + bytes(4) + b"WAVE" + head + b"data" + struct.pack("<I", len(floats)) + floats
-    xml = '<hierarchy><node resource-id="a:id/home_dictation_open" bounds="[0,10][20,30]"/></hierarchy>'
-    checks = [("float audio becomes clipped PCM16", array.array("h", pcm16(raw)).tolist() == [0, 16383, -32768]),
-              ("the second voice starts one second after the first, within the injector's limit",
-               conversation(b"\1" * 64000, b"\2" * 64000) == b"\1" * 64000 + bytes(32000) + b"\2" * 64000
-               and len(conversation(bytes(20 * 32000), bytes(20 * 32000))) == 27 * 32000),
-              ("a tagged node gives its centre", centre_of(xml, "home_dictation_open") == (10, 20)),
-              ("a missing node gives nothing", centre_of(xml, "dictation_records_back") is None),
-              ("two speakers with several words, one speaking, qualify",
-               two_speaking({"live_lines": [{"speaker": 1, "words": 5, "state": "correcting"}, {"speaker": 2, "words": 3, "state": "live"}]})
-               and not two_speaking({"live_lines": [{"speaker": 1, "words": 5, "state": "live"}]})),
-              ("a saved line gives its speaker, a live label and a sentence do not",
-               saved_labels([("", "화자 2 : ", 0), ("", "익명 : ", 0), ("local_dictation_live_speaker_label", "화자 1 : ", 0),
-                             ("", "화자 확인 중 : ", 0), ("", "낱말", 0)]) == ["화자 2", "익명"]),
-              ("a sound code counts alone and after the state word, a finished row does not",
-               sound_codes([("", "낱말 (미확정 =AxQ)", 0), ("", "(=AQ)", 0), ("", "낱말 (미확정)", 0), ("", "a=b", 0)]) == 2),
-              ("a written moment holds no words", "낱말" not in json.dumps(reduce({"dictation_active": True, "input_mode": "mono",
-               "live_engine_loaded": True, "live_stream": {}, "text_access": "granted", "counters": {},
-               "live_lines": [{"text": "낱말 둘", "chars": 4}]}), ensure_ascii=False)),
-              ("a redacted dump holds no words", "낱말" not in redacted('<h><node text="낱말" content-desc="낱말"/></h>')),
-              ("two clips, both pinned", len(CLIPS) == 2 and all(len(d) == 64 for _, d in CLIPS.values()) and len(TAR_SHA) == 64),
-              ("the failed light moment, one name on screen, is not both rows",
-               both_rows({"live_lines": [{"speaker": 1, "state": "correcting", "words": 9}, {"speaker": 2, "state": "live", "words": 9}]},
-                         {"labels": ["화자 2"]},
-                         {"live_lines": [{"speaker": 2, "state": "correcting", "words": 10}]}) is False),
-              ("two names on screen, the status before the picture has two speakers with one live, is both rows",
-               both_rows({"live_lines": [{"speaker": 1, "state": "correcting", "words": 9}, {"speaker": None, "state": "live", "words": 2}]},
-                         {"labels": ["화자 1", "화자 2"]},
-                         {"live_lines": [{"speaker": 1, "state": "correcting", "words": 9}, {"speaker": 2, "state": "live", "words": 7}]}) is True),
-              ("two names on screen, no live named speaker in either status, is not both rows",
-               both_rows({"live_lines": [{"speaker": 1, "state": "correcting", "words": 5}, {"speaker": 2, "state": "correcting", "words": 3}]},
-                         {"labels": ["화자 1", "화자 2"]},
-                         {"live_lines": [{"speaker": None, "state": "live", "words": 2}, {"speaker": 2, "state": "correcting", "words": 3}]}) is False),
-              ("a missing dump is not both rows",
-               both_rows({"live_lines": [{"speaker": 1, "state": "correcting", "words": 9}, {"speaker": 2, "state": "live", "words": 9}]},
-                         None,
-                         {"live_lines": [{"speaker": 2, "state": "correcting", "words": 10}]}) is False)]
-    def moment_of(lines, finals=0):
-        return {"live_lines": [{"speaker": s, "state": st, "utterance": u, "words": w} for s, st, u, w in lines],
-                "counters": {"finals": finals, "finals_from_live_words": 0}}
-
-    def watched(*moments):
-        watch = RowWatch()
-        for moment in moments:
-            watch.see(moment)
-        return watch
-    two_live = [(1, "live", 101, 4), (2, "live", 102, 4)]
-    vanish = watched(moment_of(two_live), moment_of([(2, "live", 102, 5)]))
-    lost_for_final = watched(moment_of(two_live), moment_of([], finals=1))
-    checks += [
-        ("both speakers spoke, no overlap, no row lost: the picture passes",
-         picture_passes(False, 0, watched(moment_of(two_live), moment_of([(1, "live", 101, 5), (2, "live", 102, 6)]))) is True),
-        ("only one speaker spoke, no overlap: the picture fails",
-         picture_passes(False, 0, watched(moment_of([(1, "live", 101, 5), (2, "correcting", 102, 5)]))) is False),
-        ("a numbered row vanishes while the counters stand still: lost 1, fails without overlap",
-         vanish.lost == 1 and picture_passes(False, 0, vanish) is False),
-        ("two rows vanish while finals rises by one: lost 1", lost_for_final.lost == 1),
-        ("a line without a speaker number that vanishes is not counted",
-         watched(moment_of([(None, "live", 103, 4), (1, "live", 101, 4)]), moment_of([(1, "live", 101, 4)])).lost == 0)]
-    for name, ok in checks:
-        print(("ok   " if ok else "FAIL ") + name)
-    return 0 if all(ok for _, ok in checks) else 1
-
+    from voices_selftest import run
+    return run(sys.modules[__name__])
 
 if __name__ == "__main__":
     if len(sys.argv) == 1:
