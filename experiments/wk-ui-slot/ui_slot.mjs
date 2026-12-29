@@ -54,6 +54,11 @@ const ID_RE = /^[a-z][a-z0-9]*([._-][a-z0-9]+)*$/;
 const SCREEN_RE = /^[a-z][a-z0-9_]*$/;
 const HTML_RE = /[<>]/;
 const DANGEROUS_RE = /(?:javascript\s*:|vbscript\s*:|data\s*:\s*text\/html|\bon[a-z]{2,}\s*=)/i;
+// Invisible characters stripped before the dangerous_text probe (zero-width, soft hyphen,
+// Arabic letter mark, bidi controls, BOM).
+const INVISIBLE_RE = /[\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g;
+/** Maximum number of unknown fields a document/patch may carry (forward-compatible ignore cap). */
+export const MAX_UNKNOWN_KEYS = 32;
 
 function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -64,14 +69,32 @@ function pushErr(errors, code, path, message) {
   errors.push({ code, path, message });
 }
 
+// O(1) warning de-duplication: a Set per warnings array (instead of warnings.some() O(N) per key).
+const warnSeen = new WeakMap();
 function pushWarn(warnings, code, path, message) {
-  if (warnings.some((w) => w.code === code && w.path === path)) return;
+  let seen = warnSeen.get(warnings);
+  if (!seen) {
+    seen = new Set();
+    warnSeen.set(warnings, seen);
+  }
+  const key = `${code}\u0000${path}`;
+  if (seen.has(key)) return;
+  seen.add(key);
   warnings.push({ code, path, message });
 }
 
-function checkUnknown(obj, allowed, path, warnings) {
+function checkUnknown(obj, allowed, path, warnings, state, errors) {
   for (const key of Object.keys(obj)) {
     if (allowed.includes(key)) continue;
+    if (state) {
+      if (state.overflow) return;
+      if (state.unknownCount >= MAX_UNKNOWN_KEYS) {
+        state.overflow = true;
+        if (errors) pushErr(errors, 'too_many_unknown_fields', '$', `more than ${MAX_UNKNOWN_KEYS} unknown fields`);
+        return;
+      }
+      state.unknownCount += 1;
+    }
     const p = path ? `${path}.${key}` : key;
     pushWarn(warnings, 'unknown_field', p, `unknown field '${key}' ignored (v1 forward-compatible)`);
   }
@@ -92,12 +115,24 @@ function checkText(value, path, limit, opts, errors) {
   if (cps.length > limit.max) pushErr(errors, 'too_long', path, `length ${cps.length} > max ${limit.max}`);
 
   if (HTML_RE.test(value)) pushErr(errors, 'html_char', path, 'must not contain < or >');
-  if (DANGEROUS_RE.test(value)) pushErr(errors, 'dangerous_text', path, 'must not contain script / URL / event-handler text');
+  // Normalize whitespace / line breaks / invisible characters before the dangerous pattern check
+  // so split keywords (java\u200bscript:, java\nscript:, data:text/\nhtml) are still caught.
+  const noInvisible = value.replace(INVISIBLE_RE, '');
+  const probes = [
+    value,
+    noInvisible,
+    noInvisible.replace(/\s+/gu, ''),
+    noInvisible.replace(/\s+/gu, ' '),
+  ];
+  if (probes.some((p) => DANGEROUS_RE.test(p))) {
+    pushErr(errors, 'dangerous_text', path, 'must not contain script / URL / event-handler text');
+  }
 
   const allowNewlines = opts && opts.allowNewlines === true;
   const maxLines = opts && opts.maxLines !== undefined ? opts.maxLines : 1;
   let control = false;
   let bidi = false;
+  let loneSurrogate = false;
   let lines = 1;
   for (const ch of cps) {
     const c = ch.codePointAt(0);
@@ -109,17 +144,27 @@ function checkText(value, path, limit, opts, errors) {
       control = true;
       continue;
     }
+    // A valid surrogate pair iterates as one code point > 0xFFFF; a lone one stays in D800..DFFF.
+    if (c >= 0xd800 && c <= 0xdfff) {
+      loneSurrogate = true;
+      continue;
+    }
     if (c < 0x20 || c === 0x7f || (c >= 0x80 && c <= 0x9f) || c === 0x2028 || c === 0x2029) control = true;
     else if (
       (c >= 0x202a && c <= 0x202e) ||
       (c >= 0x2066 && c <= 0x2069) ||
       c === 0x200e ||
       c === 0x200f ||
-      c === 0xfeff
+      c === 0xfeff ||
+      (c >= 0x200b && c <= 0x200d) ||
+      c === 0x2060 ||
+      c === 0x00ad ||
+      c === 0x061c
     ) bidi = true;
   }
   if (control) pushErr(errors, 'control_char', path, 'control characters are rejected');
   if (bidi) pushErr(errors, 'bidi_char', path, 'bidi / zero-width override characters are rejected');
+  if (loneSurrogate) pushErr(errors, 'lone_surrogate', path, 'lone UTF-16 surrogates are rejected');
   if (lines > maxLines) pushErr(errors, 'too_many_lines', path, `${lines} lines > max ${maxLines}`);
   return value;
 }
@@ -141,7 +186,7 @@ function checkId(value, path, errors) {
   return value;
 }
 
-function normalizeSlot(slot, base, warnings, errors, clampUnknownAction) {
+function normalizeSlot(slot, base, warnings, errors, clampUnknownAction, state) {
   if (!isPlainObject(slot)) {
     pushErr(errors, 'bad_type', base, 'slot must be an object');
     return null;
@@ -154,14 +199,14 @@ function normalizeSlot(slot, base, warnings, errors, clampUnknownAction) {
   }
 
   if (type === 'hint') {
-    checkUnknown(slot, ['id', 'type', 'text', 'tone'], base, warnings);
+    checkUnknown(slot, ['id', 'type', 'text', 'tone'], base, warnings, state, errors);
     const text = checkText(slot.text, `${base}.text`, LIMITS.text.hint, {}, errors);
     const tone = checkTone(slot.tone, `${base}.tone`, errors);
     return { id, type, text, tone };
   }
 
   if (type === 'badge_row') {
-    checkUnknown(slot, ['id', 'type', 'badges'], base, warnings);
+    checkUnknown(slot, ['id', 'type', 'badges'], base, warnings, state, errors);
     const raw = slot.badges;
     const badges = [];
     if (!Array.isArray(raw)) {
@@ -175,7 +220,7 @@ function normalizeSlot(slot, base, warnings, errors, clampUnknownAction) {
           pushErr(errors, 'bad_type', bp, 'badge must be an object');
           return;
         }
-        checkUnknown(b, ['text', 'tone'], bp, warnings);
+        checkUnknown(b, ['text', 'tone'], bp, warnings, state, errors);
         const text = checkText(b.text, `${bp}.text`, LIMITS.text.badge, {}, errors);
         const tone = checkTone(b.tone, `${bp}.tone`, errors);
         badges.push({ text, tone });
@@ -185,7 +230,7 @@ function normalizeSlot(slot, base, warnings, errors, clampUnknownAction) {
   }
 
   if (type === 'card') {
-    checkUnknown(slot, ['id', 'type', 'title', 'body', 'footer', 'tone', 'maxLines'], base, warnings);
+    checkUnknown(slot, ['id', 'type', 'title', 'body', 'footer', 'tone', 'maxLines'], base, warnings, state, errors);
     let maxLines = LIMITS.text.cardBody.maxLines;
     let maxLinesValid = false;
     if (slot.maxLines !== undefined) {
@@ -219,7 +264,7 @@ function normalizeSlot(slot, base, warnings, errors, clampUnknownAction) {
   }
 
   // action_button
-  checkUnknown(slot, ['id', 'type', 'label', 'action', 'enabled', 'tone'], base, warnings);
+  checkUnknown(slot, ['id', 'type', 'label', 'action', 'enabled', 'tone'], base, warnings, state, errors);
   const label = checkText(slot.label, `${base}.label`, LIMITS.text.actionLabel, {}, errors);
   let action = slot.action;
   let clamped = false;
@@ -287,13 +332,14 @@ function checkBudget(stats, errors) {
 export function validateSlot(doc, options = {}) {
   const errors = [];
   const warnings = [];
+  const unknownState = { unknownCount: 0, overflow: false };
   const clampUnknownAction = options.clampUnknownAction === true;
   if (!isPlainObject(doc)) {
     pushErr(errors, 'bad_type', '$', 'document must be a JSON object');
     return { ok: false, errors, warnings, doc: null, stats: { slots: 0, chars: 0, tokens: 0, bytes: 0 } };
   }
 
-  checkUnknown(doc, ['schema', 'screen', 'title', 'revision', 'slots'], '', warnings);
+  checkUnknown(doc, ['schema', 'screen', 'title', 'revision', 'slots'], '', warnings, unknownState, errors);
 
   if (doc.schema !== SCHEMA_ID) pushErr(errors, 'bad_schema', '$.schema', `schema must be "${SCHEMA_ID}"`);
 
@@ -333,7 +379,7 @@ export function validateSlot(doc, options = {}) {
     }
     doc.slots.slice(0, LIMITS.maxSlots).forEach((raw, i) => {
       const base = `$.slots[${i}]`;
-      const slot = normalizeSlot(raw, base, warnings, errors, clampUnknownAction);
+      const slot = normalizeSlot(raw, base, warnings, errors, clampUnknownAction, unknownState);
       if (!slot) return;
       if (seen.has(slot.id)) pushErr(errors, 'duplicate_id', `${base}.id`, `duplicate slot id '${slot.id}'`);
       seen.add(slot.id);
@@ -473,6 +519,7 @@ function rejected(errors, warnings) {
 export function applyPatch(prev, patch) {
   const errors = [];
   const warnings = [];
+  const unknownState = { unknownCount: 0, overflow: false };
 
   // Accept a validateSlot() result or its `doc`.
   const prevDoc = isPlainObject(prev) && prev.doc !== undefined && prev.slots === undefined ? prev.doc : prev;
@@ -487,7 +534,7 @@ export function applyPatch(prev, patch) {
     pushErr(errors, 'bad_type', '$', 'patch must be a JSON object');
     return rejected(errors, warnings);
   }
-  checkUnknown(patch, ['schema', 'screen', 'revision', 'ops'], '', warnings);
+  checkUnknown(patch, ['schema', 'screen', 'revision', 'ops'], '', warnings, unknownState, errors);
   if (patch.schema !== SCHEMA_ID) pushErr(errors, 'bad_schema', '$.schema', `schema must be "${SCHEMA_ID}"`);
   if (patch.screen !== pd.screen) pushErr(errors, 'screen_mismatch', '$.screen', `patch screen must match '${pd.screen}'`);
 
@@ -528,7 +575,7 @@ export function applyPatch(prev, patch) {
     const kind = op.op;
 
     if (kind === 'replace') {
-      checkUnknown(op, ['op', 'id', 'slot'], basePath, warnings);
+      checkUnknown(op, ['op', 'id', 'slot'], basePath, warnings, unknownState, errors);
       const idx = typeof op.id === 'string' ? slots.findIndex((s) => s.id === op.id) : -1;
       if (idx < 0) {
         pushErr(errors, 'missing_slot', `${basePath}.id`, `slot '${String(op.id)}' not found`);
@@ -543,12 +590,12 @@ export function applyPatch(prev, patch) {
         continue;
       }
       const before = errors.length;
-      const normalized = normalizeSlot(op.slot, `${basePath}.slot`, warnings, errors, false);
+      const normalized = normalizeSlot(op.slot, `${basePath}.slot`, warnings, errors, false, unknownState);
       if (errors.length > before || !normalized) continue;
       slots[idx] = normalized;
       markChanged(normalized.id);
     } else if (kind === 'update') {
-      checkUnknown(op, ['op', 'id', 'fields'], basePath, warnings);
+      checkUnknown(op, ['op', 'id', 'fields'], basePath, warnings, unknownState, errors);
       const idx = typeof op.id === 'string' ? slots.findIndex((s) => s.id === op.id) : -1;
       if (idx < 0) {
         pushErr(errors, 'missing_slot', `${basePath}.id`, `slot '${String(op.id)}' not found`);
@@ -569,18 +616,18 @@ export function applyPatch(prev, patch) {
       }
       const merged = { ...existing, ...op.fields, id: existing.id, type: existing.type };
       const before = errors.length;
-      const normalized = normalizeSlot(merged, `${basePath}.fields`, warnings, errors, false);
+      const normalized = normalizeSlot(merged, `${basePath}.fields`, warnings, errors, false, unknownState);
       if (errors.length > before || !normalized) continue;
       slots[idx] = normalized;
       markChanged(normalized.id);
     } else if (kind === 'insert') {
-      checkUnknown(op, ['op', 'slot', 'after', 'before'], basePath, warnings);
+      checkUnknown(op, ['op', 'slot', 'after', 'before'], basePath, warnings, unknownState, errors);
       if (!isPlainObject(op.slot)) {
         pushErr(errors, 'bad_type', `${basePath}.slot`, 'slot must be an object');
         continue;
       }
       const before = errors.length;
-      const normalized = normalizeSlot(op.slot, `${basePath}.slot`, warnings, errors, false);
+      const normalized = normalizeSlot(op.slot, `${basePath}.slot`, warnings, errors, false, unknownState);
       if (errors.length > before || !normalized) continue;
       if (seenIds.has(normalized.id)) {
         pushErr(errors, 'duplicate_id', `${basePath}.slot.id`, `duplicate slot id '${normalized.id}'`);
@@ -610,7 +657,7 @@ export function applyPatch(prev, patch) {
       seenIds.add(normalized.id);
       markChanged(normalized.id);
     } else if (kind === 'remove') {
-      checkUnknown(op, ['op', 'id'], basePath, warnings);
+      checkUnknown(op, ['op', 'id'], basePath, warnings, unknownState, errors);
       const idx = typeof op.id === 'string' ? slots.findIndex((s) => s.id === op.id) : -1;
       if (idx < 0) {
         pushErr(errors, 'missing_slot', `${basePath}.id`, `slot '${String(op.id)}' not found`);
@@ -651,6 +698,7 @@ export default {
   TONES,
   ACTIONS,
   LIMITS,
+  MAX_UNKNOWN_KEYS,
   validateSlot,
   applyPatch,
   renderAnsi,
