@@ -18,6 +18,9 @@ internal interface McpBackend {
     fun toolList(): JSONArray
     /** Runs one tool body (the Android verbs). */
     fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject
+    /** [callTool] with the connection a refused owner write may ask the owner about; only the phone has a card to raise. */
+    fun callToolAsking(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?, ownerAsk: OwnerAsk?): JSONObject =
+        callTool(name, args, ownerGitOAuth, callerKey, controlReturn)
     /** An OAuth caller with no pairing yet (observed only; the owner approves). */
     fun observeUnpaired(token: String, publicBase: String, toolCall: Boolean)
     /** code_wait for [owner] (pairing + session, already checked by the dispatcher): the CodeRouting JSON ({ok, code|error, ...}). */

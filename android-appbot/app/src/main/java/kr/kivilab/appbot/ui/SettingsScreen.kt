@@ -51,7 +51,7 @@ import kr.kivilab.appbot.UpdateManager
 import kr.kivilab.appbot.WindowCapture
 
 /** One named bearer token (step 7: identity) -- never the raw value kept any longer than shown. */
-data class TokenUi(val id: String, val name: String, val secret: String?)
+data class TokenUi(val id: String, val name: String, val secret: String?, val ownerWrite: Boolean = false)
 
 /** One live session (this run only) under a named token -- see ClientSessions' own doc comment. */
 data class SessionUi(
@@ -84,6 +84,7 @@ fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
     onAddToken: (name: String) -> Unit,
     onRevokeToken: (TokenUi) -> Unit,
     onRotateToken: (TokenUi) -> Unit,
+    onRevokeOwnerWrite: (TokenUi) -> Unit,
     sessions: List<SessionUi>,
     skipAdEnabled: Boolean,
     skipAdPressCount: Int,
@@ -101,7 +102,7 @@ fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
             item { ChatGptPairingCard(chatGptPairingCode, chatGptPairingSeconds, onGenerateChatGptCode, onRevokeChatGpt) }
             item { DeviceBridgeCard(deviceBridgeEnabled, deviceBridgeState, deviceBridgeId, deviceBridgeError, onDeviceBridgeToggle, onCopyDeviceBridgeKey) }
             item { Text(stringResource(R.string.settings_tokens_title), style = MaterialTheme.typography.titleMedium) }
-            items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken, onRotateToken) }
+            items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken, onRotateToken, onRevokeOwnerWrite) }
             item { AddTokenCard(onAddToken) }
             item { Text(stringResource(R.string.settings_sessions_title), style = MaterialTheme.typography.titleMedium) }
             if (sessions.isEmpty()) {
@@ -202,7 +203,7 @@ private fun ConnectionInfoCard(endpoint: String, eventsEndpoint: String) {
 
 @Composable
 private fun TokenCard(entry: TokenUi, canRevoke: Boolean, onCopyToken: (TokenUi) -> Unit,
-                      onRevokeToken: (TokenUi) -> Unit, onRotateToken: (TokenUi) -> Unit) {
+                      onRevokeToken: (TokenUi) -> Unit, onRotateToken: (TokenUi) -> Unit, onRevokeOwnerWrite: (TokenUi) -> Unit) {
     var confirmRotate by remember(entry.id) { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -222,6 +223,12 @@ private fun TokenCard(entry: TokenUi, canRevoke: Boolean, onCopyToken: (TokenUi)
                     TextButton(onClick = { onRevokeToken(entry) }, modifier = Modifier.testTag("token_revoke_${entry.name}")) {
                         Text(stringResource(R.string.settings_token_revoke))
                     }
+                }
+            }
+            if (entry.ownerWrite) {
+                Text(stringResource(R.string.settings_token_owner_write), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { onRevokeOwnerWrite(entry) }, modifier = Modifier.testTag("token_owner_write_revoke_${entry.name}")) {
+                    Text(stringResource(R.string.settings_token_owner_write_revoke))
                 }
             }
             if (confirmRotate) {

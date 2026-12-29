@@ -221,11 +221,12 @@ class MainActivity : ComponentActivity() {
                                     onCopyDeviceBridgeKey = ::copyDeviceBridgeKey,
                                     endpoint = "http://127.0.0.1:${McpServer.PORT}/mcp",
                                     eventsEndpoint = "http://127.0.0.1:${McpServer.PORT}/mcp/events",
-                                    tokens = tokens.map { TokenUi(it.id, it.name, ClientSessions.freshSecret(it.id)) },
+                                    tokens = tokens.map { TokenUi(it.id, it.name, ClientSessions.freshSecret(it.id), OwnerWrite.consent(this@MainActivity).allowed(it.id)) },
                                     onCopyToken = ::copyToken,
                                     onAddToken = ::addToken,
                                     onRevokeToken = ::revokeToken,
                                     onRotateToken = ::rotateToken,
+                                    onRevokeOwnerWrite = ::revokeOwnerWrite,
                                     sessions = sessions,
                                     skipAdEnabled = skipAdEnabled,
                                     skipAdPressCount = skipAdPressCount,
@@ -541,6 +542,11 @@ class MainActivity : ComponentActivity() {
 
     private fun revokeToken(entry: TokenUi) {
         ClientSessions.revoke(this, entry.id)
+        refreshAll()
+    }
+
+    private fun revokeOwnerWrite(entry: TokenUi) {
+        OwnerWrite.consent(this).revoke(entry.id)
         refreshAll()
     }
 
