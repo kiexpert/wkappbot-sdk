@@ -128,6 +128,7 @@ object BrowserController {
         if (web !== v) return true // already thrown away
         gone.add(1)
         web = null
+        BrowserLens.onTabClosed(1)
         hasRequestedNavigation = false
         ownership.resumeAgent()
         sdkStatus.value = TabStatus.FAILED
@@ -202,7 +203,12 @@ object BrowserController {
         v.evaluateJavascript(PASSWORD_PROBE) {
             if (navTracks[v]?.let { n -> n.seq == seq && !n.active } == true) setStatus(v, TabStatus.landed(v.url.orEmpty(), error, http, it == "true"))
         }
+        BrowserLens.requestRefresh(v.context, v, slotOf(v))
     }
+
+    /** The mini lens slot for this WebView: 1 = the SDK tab, else the numbered tab's id. */
+    private fun slotOf(v: WebView): Int =
+        if (v === web) 1 else extra.values.firstOrNull { it.view === v }?.tab?.id ?: 1
 
     /**
      * Close finished tabs nobody has used for [TabAging.MAX_IDLE_MS], except [keep]. The page is asked again first: a
@@ -313,7 +319,9 @@ object BrowserController {
             check(slot !in gone) { PAGE_DIED }
             check(slot == 1 || extra[slot]?.view === page) { "the tab was closed" }
         }
-        return res.get() ?: throw IllegalStateException("브라우저 조작이 중단됐어요.")
+        val answer = res.get() ?: throw IllegalStateException("브라우저 조작이 중단됐어요.")
+        page?.let { BrowserLens.requestRefresh(ctx, it, slot) }
+        return answer
     }
 
     private data class PageState(val seq: Int, val active: Boolean, val pending: Boolean, val url: String, val title: String,
@@ -463,6 +471,7 @@ object BrowserController {
             page.view.setOnTouchListener(null)
             page.view.destroy()
             _extraTabs.removeAll { it.id == id }
+            BrowserLens.onTabClosed(id)
             updateDebugging()
         }
     }

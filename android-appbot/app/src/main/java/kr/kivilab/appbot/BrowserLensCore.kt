@@ -1,0 +1,261 @@
+package kr.kivilab.appbot
+
+import org.json.JSONObject
+
+/**
+ * Pure state, crop and masking rules for the focusless mini lens: a small overlay that shows the
+ * in-app browser's page title and a magnified crop around the focused element (or the top of the
+ * page when nothing is focused) while AppBot is in the background and the agent drives the
+ * browser. No Android types live here, so jvmhost compiles the same source and JVM unit tests
+ * cover every rule.
+ */
+
+/** A rectangle in page pixels, origin at the top-left. */
+data class LensRect(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+    val width: Int get() = right - left
+    val height: Int get() = bottom - top
+    val centerX: Int get() = left + width / 2
+    val centerY: Int get() = top + height / 2
+    val valid: Boolean get() = right > left && bottom > top
+}
+
+/** What the browser page reports for the lens: title, address, focus box and sensitivity hints. */
+data class LensPageInfo(
+    val tabId: Int,
+    val title: String = "",
+    val url: String = "",
+    val focus: LensRect? = null,
+    val focusSensitive: Boolean = false,
+    val hasPasswordField: Boolean = false,
+    val secureWindow: Boolean = false,
+)
+
+/** What the mini lens shows. Every field the overlay renders comes from here. */
+data class BrowserLensState(
+    val visible: Boolean = false,
+    val title: String = "",
+    val domain: String = "",
+    val cropRect: LensRect? = null,
+    val masked: Boolean = false,
+    val reason: String = "",
+    val tabId: Int = 0,
+    val enabled: Boolean = false,
+    val dismissed: Boolean = false,
+    val appInForeground: Boolean = false,
+    val pageUrl: String = "",
+)
+
+/** Inputs that move the lens between shown, auto-hidden (AppBot in front) and dismissed. */
+sealed class LensEvent {
+    data class Page(
+        val page: LensPageInfo,
+        val screenW: Int,
+        val screenH: Int,
+        val enabled: Boolean = true,
+        val appInForeground: Boolean = false,
+    ) : LensEvent()
+    data class AppForeground(val foreground: Boolean) : LensEvent()
+    object SwipeDismiss : LensEvent()
+    object TapOpen : LensEvent()
+    object Disabled : LensEvent()
+    object TabClosed : LensEvent()
+}
+
+object BrowserLensCore {
+    /** Opt-in: the lens stays off until the owner's preference says otherwise. */
+    const val DEFAULT_ENABLED = false
+    /** Card opacity over the screen behind it: translucent, yet dark enough to read light pages. */
+    const val OVERLAY_ALPHA = 0.82f
+    /** Magnification of a focused node at zoom 1.0 is its padded box; the default magnifies 1.8x. */
+    const val DEFAULT_ZOOM = 1.8f
+    const val MIN_ZOOM = 1.0f
+    const val MAX_ZOOM = 4.0f
+    /** Width / height of the crop window. */
+    const val CROP_ASPECT = 16f / 9f
+    /** Breathing room around the focused node, as a fraction of its size on each side. */
+    const val CONTENT_PADDING = 0.30f
+    /** Share of the screen height shown from the top of the page when nothing is focused. */
+    const val DEFAULT_TOP_BAND = 0.20f
+    const val MAX_TITLE_CHARS = 60
+    const val LENS_WIDTH_DP = 180
+    const val MARGIN_END_DP = 12
+    const val MARGIN_TOP_DP = 8
+    const val CARD_PADDING_DP = 6
+    const val CARD_CORNER_DP = 12
+    const val CARD_BORDER_DP = 1
+    const val SWIPE_DISMISS_DP = 48
+    const val BORDER_ALPHA = 0.42f
+
+    /** The card sits in the top-right corner of the screen. */
+    enum class Anchor { TOP_END }
+    val ANCHOR = Anchor.TOP_END
+
+    const val REASON_DISABLED = "disabled"
+    const val REASON_NO_TAB = "no-tab"
+    const val REASON_SECURE = "secure-window"
+    const val REASON_PASSWORD = "password"
+    const val REASON_SENSITIVE_FIELD = "sensitive-field"
+    const val REASON_AUTH_URL = "auth-url"
+    const val REASON_CARD_URL = "card-url"
+
+    /** Host labels and path tokens that hint a payment, card or account-recovery page. */
+    private val cardHosts = setOf("pay", "payment", "checkout", "billing", "wallet", "bank", "secure", "card")
+    private val cardTokens = setOf("payment", "checkout", "billing", "card", "cards", "pay", "wallet", "bank",
+        "transfer", "password", "reset", "verify", "verification")
+
+    /**
+     * The crop rectangle shown in the lens, in page pixels.
+     *
+     * A focused node gets its padded box divided by [zoom] (larger zoom = tighter crop and a more
+     * magnified result), keeping [CROP_ASPECT]. The crop never magnifies past [MAX_ZOOM] or shrinks
+     * below [MIN_ZOOM], and it is always clamped inside the screen. With no usable focus (null,
+     * degenerate or fully outside the screen) the top [DEFAULT_TOP_BAND] band of the page is shown.
+     */
+    fun computeLensCropRect(focus: LensRect?, screenW: Int, screenH: Int, zoom: Float = DEFAULT_ZOOM): LensRect? {
+        if (screenW <= 0 || screenH <= 0) return null
+        val f = focus?.let { intersectScreen(it, screenW, screenH) }
+        if (f == null || !f.valid) return topBand(screenW, screenH)
+        val z = if (zoom.isNaN()) DEFAULT_ZOOM else zoom.coerceIn(MIN_ZOOM, MAX_ZOOM)
+        val paddedW = maxOf(f.width * (1f + 2f * CONTENT_PADDING), f.height * CROP_ASPECT * (1f + 2f * CONTENT_PADDING))
+        var w = paddedW / z
+        // Zoom never goes past MAX_ZOOM of the screen width, and never wider than MIN_ZOOM.
+        val minW = screenW / MAX_ZOOM
+        val maxW = screenW / MIN_ZOOM
+        w = w.coerceIn(minOf(minW, maxW), maxW)
+        var h = w / CROP_ASPECT
+        if (h > screenH) { h = screenH.toFloat(); w = h * CROP_ASPECT }
+        if (w > screenW) { w = screenW.toFloat(); h = w / CROP_ASPECT }
+        val cw = w.toInt().coerceAtLeast(1)
+        val ch = h.toInt().coerceAtLeast(1)
+        val left = (f.centerX - cw / 2).coerceIn(0, maxOf(0, screenW - cw))
+        val top = (f.centerY - ch / 2).coerceIn(0, maxOf(0, screenH - ch))
+        return LensRect(left, top, left + cw, top + ch)
+    }
+
+    private fun topBand(screenW: Int, screenH: Int): LensRect {
+        val h = (screenH * DEFAULT_TOP_BAND).toInt().coerceIn(1, screenH)
+        return LensRect(0, 0, screenW, h)
+    }
+
+    private fun intersectScreen(r: LensRect, w: Int, h: Int): LensRect? {
+        val l = maxOf(r.left, 0)
+        val t = maxOf(r.top, 0)
+        val rr = minOf(r.right, w)
+        val b = minOf(r.bottom, h)
+        if (rr <= l || b <= t) return null
+        return LensRect(l, t, rr, b)
+    }
+
+    /**
+     * Why the lens must mask this page, or null when a crop image may be drawn. A password field
+     * anywhere on the page, a sensitive focused field, a secure window or an OAuth / card /
+     * recovery address all mask; a masked lens never creates a crop image.
+     */
+    fun shouldMaskLens(page: LensPageInfo): String? =
+        shouldMaskLens(page.url, page.hasPasswordField, page.focusSensitive, page.secureWindow)
+
+    fun shouldMaskLens(url: String, hasPasswordField: Boolean = false, focusSensitive: Boolean = false,
+                       secureWindow: Boolean = false): String? = when {
+        secureWindow -> REASON_SECURE
+        hasPasswordField -> REASON_PASSWORD
+        focusSensitive -> REASON_SENSITIVE_FIELD
+        else -> sensitiveUrlReason(url)
+    }
+
+    fun sensitiveUrlReason(url: String): String? {
+        if (TabStatus.looksLikeLogin(url)) return REASON_AUTH_URL
+        val u = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+        val host = u.host?.lowercase() ?: return null
+        if (host.substringBefore('.') in cardHosts) return REASON_CARD_URL
+        val tokens = u.path.orEmpty().lowercase().split('/', '-', '_', '.').filter { it.isNotBlank() }
+        if (tokens.any { it in cardTokens }) return REASON_CARD_URL
+        return null
+    }
+
+    fun domainOf(url: String): String =
+        (runCatching { java.net.URI(url).host }.getOrNull() ?: "").lowercase().removePrefix("www.")
+
+    /** One line, capped; a masked page falls back to its domain when the title is empty. */
+    fun cleanTitle(title: String, masked: Boolean, url: String): String {
+        val t = title.replace(Regex("\\s+"), " ").trim().take(MAX_TITLE_CHARS)
+        return if (!masked) t else t.ifEmpty { domainOf(url) }
+    }
+
+    /** The whole lens state machine: default off, background shows, AppBot in front hides, swipe dismisses, tap reopens. */
+    fun reduce(state: BrowserLensState, event: LensEvent): BrowserLensState = when (event) {
+        is LensEvent.Page -> pageState(state, event)
+        is LensEvent.AppForeground ->
+            if (event.foreground) state.copy(appInForeground = true, visible = false)
+            else state.copy(appInForeground = false, visible = canShow(state.copy(appInForeground = false)))
+        LensEvent.SwipeDismiss -> state.copy(dismissed = true, visible = false)
+        LensEvent.TapOpen -> state.copy(dismissed = false, visible = canShow(state.copy(dismissed = false)))
+        LensEvent.Disabled -> state.copy(visible = false, enabled = false, title = "", domain = "", cropRect = null,
+            masked = false, reason = REASON_DISABLED, tabId = 0, dismissed = false, pageUrl = "")
+        LensEvent.TabClosed -> state.copy(visible = false, title = "", domain = "", cropRect = null, masked = false,
+            reason = REASON_NO_TAB, tabId = 0, dismissed = false, pageUrl = "")
+    }
+
+    private fun canShow(s: BrowserLensState): Boolean =
+        s.enabled && s.tabId != 0 && !s.appInForeground && !s.dismissed && (s.masked || (s.cropRect?.valid == true))
+
+    private fun pageState(prev: BrowserLensState, e: LensEvent.Page): BrowserLensState {
+        if (!e.enabled) return reduce(prev, LensEvent.Disabled)
+        val p = e.page
+        val why = shouldMaskLens(p)
+        val masked = why != null
+        val samePage = prev.tabId == p.tabId && prev.pageUrl == p.url
+        val dismissed = if (samePage) prev.dismissed else false
+        val crop = if (masked) null else computeLensCropRect(p.focus, e.screenW, e.screenH)
+        val next = prev.copy(
+            enabled = true,
+            tabId = p.tabId,
+            pageUrl = p.url,
+            domain = domainOf(p.url),
+            title = cleanTitle(p.title, masked, p.url),
+            masked = masked,
+            reason = why ?: "",
+            cropRect = crop,
+            dismissed = dismissed,
+            appInForeground = e.appInForeground,
+        )
+        return next.copy(visible = canShow(next))
+    }
+
+    /**
+     * WebView page probe. evaluateJavascript answers the JSON-quoted text of this string; a
+     * page that cannot be asked answers "null" and the lens keeps its last state.
+     */
+    const val PROBE_SCRIPT: String = """(function(){try{
+var a=document.activeElement,rect=null,sensitive=false;
+function attr(el,n){try{return(el&&el.getAttribute&&el.getAttribute(n))||''}catch(e){return''}}
+if(a&&a!==document.body&&a!==document.documentElement){var r=a.getBoundingClientRect();
+if(r.width>0&&r.height>0)rect=[Math.round(r.left),Math.round(r.top),Math.round(r.right),Math.round(r.bottom)];
+var ac=(attr(a,'autocomplete')||'').toLowerCase();
+var nm=[attr(a,'name'),attr(a,'id'),attr(a,'aria-label'),attr(a,'placeholder'),a.type||''].join(' ').toLowerCase();
+sensitive=(a.type==='password')||/(current-password|new-password|one-time-code|(^| )cc-)/.test(ac)||
+/passw|passcode|pwd|secret|otp|cvc|cvv|card|\uBE44\uBC00\uBC88\uD638|\uC554\uD638/.test(nm);}
+var pw=!!document.querySelector('input[type=password]');
+return JSON.stringify({title:document.title||'',url:location.href||'',focus:rect,focusSensitive:sensitive,hasPasswordField:pw});
+}catch(e){return null}})()"""
+
+    /** Reads the probe answer (a JSON-quoted JSON object, or the object text itself). */
+    fun parseProbeAnswer(raw: String?, tabId: Int, secureWindow: Boolean = false): LensPageInfo? {
+        if (raw.isNullOrBlank() || raw == "null") return null
+        val text = runCatching {
+            val v = org.json.JSONTokener(raw).nextValue()
+            if (v is String) v else null
+        }.getOrNull() ?: raw
+        val o = runCatching { JSONObject(text) }.getOrNull() ?: return null
+        val arr = o.optJSONArray("focus")
+        val focus = if (arr != null && arr.length() == 4) LensRect(arr.optInt(0), arr.optInt(1), arr.optInt(2), arr.optInt(3)) else null
+        return LensPageInfo(
+            tabId = tabId,
+            title = o.optString("title", ""),
+            url = o.optString("url", ""),
+            focus = focus,
+            focusSensitive = o.optBoolean("focusSensitive", false),
+            hasPasswordField = o.optBoolean("hasPasswordField", false),
+            secureWindow = secureWindow,
+        )
+    }
+}
