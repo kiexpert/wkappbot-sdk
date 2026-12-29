@@ -26,6 +26,13 @@ class OwnerGitEnrollmentActivity : Activity() {
     private var authorization: Future<*>? = null
     private var ownerChallenge: Pair<() -> Unit, () -> Unit>? = null
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // The single task is reused: a later prompt belongs to this screen too.
+        handoffId = GitHubOwnerPrompt.request.value ?: handoffId
+        GitHubOwnerPrompt.opened(handoffId)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!BuildConfig.OWNER_GIT_RELEASE) { finish(); return }
@@ -33,6 +40,7 @@ class OwnerGitEnrollmentActivity : Activity() {
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 24, 24, 24) }
         handoffId = GitHubOwnerPrompt.request.value ?: run { finish(); return }
         val config = OwnerGitWorkspace.githubSignIn ?: run { finish(); return }
+        GitHubOwnerPrompt.opened(handoffId)
         showGitHub(page, config)
     }
 
@@ -43,17 +51,18 @@ class OwnerGitEnrollmentActivity : Activity() {
         label("GitHub 계정을 연결해 사용할 테스트 브랜치 하나를 지정해 주세요. 개인 토큰은 입력하지 않아도 돼요.")
         val status = label("")
         val code = GitHubVerificationCodeView(this, status.currentTextColor).also { page.addView(it) }
-        val browser = button("GitHub에서 승인하기").apply { visibility = View.GONE }
-        val start = button("Sign in to GitHub")
-        val stop = button("Disconnect GitHub on this device")
-        val cancel = button("Cancel sign-in").apply { isEnabled = false }
-        val revokeOnline = button("Manage GitHub authorization").apply {
+        val browser = button("GitHub에서 승인").apply { visibility = View.GONE }
+        val start = button("GitHub 로그인")
+        val stop = button("연결 끊기")
+        val cancel = button("로그인 취소").apply { isEnabled = false }
+        val revokeOnline = button("GitHub 권한 관리").apply {
             setOnClickListener { openExternal("https://github.com/settings/apps/authorizations") }
         }
         revokeOnline.isEnabled = true
         browser.setOnClickListener { openExternal(GitHubOwnerAuth.VERIFY_URL) }
-        fun reset(message: String) {
-            GitHubOwnerPrompt.setPhase(handoffId, GitHubOwnerPrompt.Phase.OWNER_APPROVAL_REQUIRED)
+        fun reset(message: String, outcome: SignInOutcome? = null) {
+            outcome?.let { GitHubOwnerPrompt.record(handoffId, it) }
+            GitHubOwnerPrompt.setPhase(applicationContext, handoffId, OwnerPromptLedger.Phase.OWNER_APPROVAL_REQUIRED)
             status.text = message
             browser.visibility = View.GONE
             code.setCode(null)
@@ -66,7 +75,7 @@ class OwnerGitEnrollmentActivity : Activity() {
             authorization?.cancel(true)
             authorization = null
         }
-        cancel.setOnClickListener { cancelFlow(); reset("Sign-in canceled. No new enrollment was saved.") }
+        cancel.setOnClickListener { cancelFlow(); reset("로그인을 취소했어요. 저장한 연결은 없어요.", SignInOutcome.CANCELED) }
         stop.setOnClickListener {
             cancelFlow()
             start.isEnabled = false
@@ -75,14 +84,14 @@ class OwnerGitEnrollmentActivity : Activity() {
                 val saved = runCatching { OwnerGitWorkspace.revoke(applicationContext) }.getOrDefault(false)
                 runOnUiThread {
                     if (!isDestroyed) reset(if (saved)
-                        "Disconnected on this device. Existing branches were kept. You can also revoke the app on GitHub."
-                        else "Could not clear the local connection.")
+                        "이 기기에서 연결을 끊었어요. 브랜치는 그대로예요. GitHub에서도 권한을 해제할 수 있어요."
+                        else "이 기기의 연결을 지우지 못했어요.")
                 }
             }
         }
         fun beginDeviceFlow() {
             val attempt = generation.incrementAndGet()
-            status.text = "Requesting a short GitHub verification code…"
+            status.text = "GitHub 인증 코드를 요청하고 있어요…"
             start.isEnabled = false
             cancel.isEnabled = true
             fun post(action: () -> Unit) {
@@ -92,69 +101,26 @@ class OwnerGitEnrollmentActivity : Activity() {
                 try {
                     val challenge = api.start()
                     post {
-                        GitHubOwnerPrompt.setPhase(handoffId, GitHubOwnerPrompt.Phase.GITHUB_VERIFICATION_PENDING)
-                        status.text = "Enter the displayed code on GitHub."
+                        GitHubOwnerPrompt.setPhase(applicationContext, handoffId,
+                            OwnerPromptLedger.Phase.GITHUB_VERIFICATION_PENDING, challenge.lifetime)
+                        status.text = "아래 코드를 GitHub에 입력해 주세요."
                         code.setCode(challenge.code)
                         browser.visibility = View.VISIBLE
                     }
-                    val until = SystemClock.elapsedRealtime() + challenge.lifetime * 1000L
-                    var interval = challenge.interval
-                    while (generation.get() == attempt) {
-                        val wait = interval * 1000L
-                        if (SystemClock.elapsedRealtime() + wait >= until) break
-                        Thread.sleep(wait)
-                        if (generation.get() != attempt || SystemClock.elapsedRealtime() >= until) break
-                        when (val reply = api.poll(challenge)) {
-                            GitHubOwnerAuth.Poll.Pending -> Unit
-                            GitHubOwnerAuth.Poll.SlowDown -> interval += 5
-                            GitHubOwnerAuth.Poll.Expired -> break
-                            GitHubOwnerAuth.Poll.Denied -> {
-                                post { reset("GitHub sign-in was declined.") }
-                                return@submit
-                            }
-                            is GitHubOwnerAuth.Poll.Granted -> {
-                                val repos = api.repositories(reply.session)
-                                post {
-                                    status.text = "테스트할 저장소를 선택해 주세요."
-                                    browser.visibility = View.GONE
-                                    code.setCode(null)
-                                    if (repos.isEmpty()) { reset("No approved writable repository is available."); return@post }
-                                    GitHubOwnerPrompt.setPhase(handoffId, GitHubOwnerPrompt.Phase.REPOSITORY_SELECTION_REQUIRED)
-                                    val preferred = runCatching { OwnerGitWorkspace.rememberedGitHubRepo(applicationContext) }
-                                        .getOrDefault(0L)
-                                    val selected = intArrayOf(repos.indexOfFirst { it.id == preferred }.coerceAtLeast(0))
-                                    cancel.isEnabled = false
-                                    stop.isEnabled = false
-                                    AlertDialog.Builder(this).setTitle("앱봇에 테스트 브랜치 하나 허용")
-                                        .setSingleChoiceItems(repos.map { it.fullName }.toTypedArray(), selected[0]) { _, i -> selected[0] = i }
-                                        .setNegativeButton("Cancel") { _, _ -> reset("No new enrollment was saved.") }
-                                        .setOnCancelListener { reset("No new enrollment was saved.") }
-                                        .setPositiveButton("이 저장소 연결") { _, _ ->
-                                            GitHubOwnerPrompt.setPhase(handoffId, GitHubOwnerPrompt.Phase.SAVING)
-                                            status.text = "Verifying GitHub access…"
-                                            worker.execute {
-                                                val branch = runCatching {
-                                                    if (generation.get() != attempt) null
-                                                    else OwnerGitWorkspace.enrollGitHub(applicationContext, repos[selected[0]], reply.session)
-                                                }.getOrNull()
-                                                post {
-                                                    if (branch != null) {
-                                                        handoffId?.let { GitHubOwnerPrompt.clear(applicationContext, it) }
-                                                        reset("GitHub에 연결했어요. 현재 작업 브랜치는 ${branch}예요.")
-                                                    } else reset("저장소 권한을 확인하지 못했어요. 연결하지 않았어요.")
-                                                }
-                                            }
-                                        }.show()
-                                }
-                                return@submit
-                            }
+                    val end = GitHubDevicePoll.await(challenge, { api.poll(challenge) }, api::repositories,
+                        SystemClock::elapsedRealtime, Thread::sleep, { generation.get() == attempt })
+                    when (end) {
+                        GitHubDevicePoll.End.Canceled -> Unit
+                        GitHubDevicePoll.End.Declined -> post { reset("GitHub에서 로그인을 거절했어요.", SignInOutcome.DECLINED) }
+                        GitHubDevicePoll.End.Expired -> post { reset("인증 코드가 만료됐어요. 다시 시도해 주세요.", SignInOutcome.EXPIRED) }
+                        is GitHubDevicePoll.End.Granted -> post {
+                            chooseRepository(end, attempt, status, code, browser, cancel, stop, ::reset, ::post)
                         }
                     }
-                    post { reset("GitHub verification expired. Try again.") }
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                 } catch (_: Exception) {
-                    post { reset("GitHub sign-in could not be completed. No new enrollment was saved.") }
+                    post { reset("GitHub 로그인을 끝내지 못했어요. 저장한 연결은 없어요.", SignInOutcome.FAILED) }
                 }
             }
         }
@@ -168,17 +134,55 @@ class OwnerGitEnrollmentActivity : Activity() {
                 beginDeviceFlow()
             } else {
                 start.isEnabled = false
-                ownerChallenge = ::beginDeviceFlow to { reset("Owner verification canceled.") }
+                ownerChallenge = ::beginDeviceFlow to { reset("본인 확인을 취소했어요.", SignInOutcome.CANCELED) }
                 try {
                     @Suppress("DEPRECATION")
                     startActivityForResult(intent, OWNER_CONFIRM)
                 } catch (_: ActivityNotFoundException) {
                     ownerChallenge = null
-                    reset("Android owner verification is unavailable.")
+                    reset("이 기기에서 본인 확인을 열 수 없어요.", SignInOutcome.FAILED)
                 }
             }
         }
         setContentView(ScrollView(this).apply { addView(page) })
+    }
+
+    private fun chooseRepository(granted: GitHubDevicePoll.End.Granted, attempt: Int, status: TextView,
+                                 code: GitHubVerificationCodeView, browser: Button, cancel: Button, stop: Button,
+                                 reset: (String, SignInOutcome?) -> Unit, post: (() -> Unit) -> Unit) {
+        val repos = granted.repositories
+        status.text = "테스트할 저장소를 선택해 주세요."
+        browser.visibility = View.GONE
+        code.setCode(null)
+        if (repos.isEmpty()) { reset("쓸 수 있게 승인된 저장소가 없어요.", SignInOutcome.FAILED); return }
+        GitHubOwnerPrompt.setPhase(applicationContext, handoffId, OwnerPromptLedger.Phase.REPOSITORY_SELECTION_REQUIRED)
+        GitHubOwnerPrompt.grantArrived(applicationContext)
+        val preferred = runCatching { OwnerGitWorkspace.rememberedGitHubRepo(applicationContext) }.getOrDefault(0L)
+        val selected = intArrayOf(repos.indexOfFirst { it.id == preferred }.coerceAtLeast(0))
+        cancel.isEnabled = false
+        stop.isEnabled = false
+        val notSaved = { reset("저장한 연결이 없어요.", SignInOutcome.CANCELED) }
+        AlertDialog.Builder(this).setTitle("앱봇에 테스트 브랜치 하나 허용")
+            .setSingleChoiceItems(repos.map { it.fullName }.toTypedArray(), selected[0]) { _, i -> selected[0] = i }
+            .setNegativeButton("취소") { _, _ -> notSaved() }
+            .setOnCancelListener { notSaved() }
+            .setPositiveButton("이 저장소 연결") { _, _ ->
+                GitHubOwnerPrompt.setPhase(applicationContext, handoffId, OwnerPromptLedger.Phase.SAVING)
+                status.text = "GitHub 권한을 확인하고 있어요…"
+                worker.execute {
+                    val branch = runCatching {
+                        if (generation.get() != attempt) null
+                        else OwnerGitWorkspace.enrollGitHub(applicationContext, repos[selected[0]], granted.session)
+                    }.getOrNull()
+                    post {
+                        if (branch != null) {
+                            GitHubOwnerPrompt.record(handoffId, SignInOutcome.CONNECTED)
+                            handoffId?.let { GitHubOwnerPrompt.clear(applicationContext, it) }
+                            reset("GitHub에 연결했어요. 현재 작업 브랜치는 ${branch}예요.", null)
+                        } else reset("저장소 권한을 확인하지 못했어요. 연결하지 않았어요.", SignInOutcome.FAILED)
+                    }
+                }
+            }.show()
     }
 
     @Deprecated("Android device credential challenge result")
@@ -194,13 +198,15 @@ class OwnerGitEnrollmentActivity : Activity() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE))
         } catch (_: ActivityNotFoundException) {
-            android.widget.Toast.makeText(this, "No browser is available.", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, "브라우저가 없어요.", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
     override fun onDestroy() {
-        if (isFinishing) handoffId?.let { GitHubOwnerPrompt.clear(applicationContext, it) }
-
+        if (isFinishing) handoffId?.let {
+            if (authorization?.isDone == false) GitHubOwnerPrompt.record(it, SignInOutcome.CANCELED)
+            GitHubOwnerPrompt.clear(applicationContext, it)
+        }
         generation.incrementAndGet()
         ownerChallenge = null
         authorization?.cancel(true)

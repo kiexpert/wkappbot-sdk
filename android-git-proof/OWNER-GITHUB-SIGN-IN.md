@@ -47,7 +47,13 @@ sign in again; the same repository resumes its private checkout and branch. Disc
 clears local credentials; to revoke issuer-side access, the owner can also open GitHub's official
 authorization management page. No automatic issuer-side revoke is attempted.
 
-Tests: `gradle :app:testDebugUnitTest --tests kr.kivilab.appbot.GitHubOwnerAuthTest`.
+A GitHub write checks the saved sign-in before any consent card. With none, or an expired one, it raises the
+same prompt as `git login` and answers `owner_github_sign_in_pending`; a sign-in for another repository or for other
+app settings answers with its own error. The prompt lapses after five minutes only until a code is issued, then lives
+as long as the code. Network errors while waiting for approval are retried. When the approval arrives, a notification
+opens the repository choice, and `git status` reports how the last attempt ended (`lastSignIn`, kept in memory).
+
+Tests: `gradle :app:testDebugUnitTest --tests kr.kivilab.appbot.GitHubOwnerAuthTest --tests kr.kivilab.appbot.OwnerSignInFlowTest`.
 Before enabling for users, verify a registered app's real user token over GitHub HTTPS Basic
 auth in an isolated, approved repository via the actual WKAppBot native clone/push path, then
 verify an OAuth Device Bridge call cannot use other repositories/branches and revocation stops

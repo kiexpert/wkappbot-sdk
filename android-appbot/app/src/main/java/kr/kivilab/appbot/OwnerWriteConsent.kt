@@ -66,6 +66,9 @@ class OwnerWriteConsent(private val store: Store, private val clock: () -> Long 
         return true
     }
 
+    /** True while the owner's "no" to this connection still holds. */
+    @Synchronized fun denied(tokenId: String): Boolean = cards[tokenId]?.let { it.denied && clock() < it.expiresAt } == true
+
     @Synchronized fun revoke(tokenId: String) {
         cards.remove(tokenId)
         if (tokenId in grants()) save(grants() - tokenId)

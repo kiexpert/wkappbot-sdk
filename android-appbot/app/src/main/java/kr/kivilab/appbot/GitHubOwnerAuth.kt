@@ -132,6 +132,7 @@ internal class GitHubOwnerAuth internal constructor(
 
         private fun request(request: Request): JSONObject {
             return client.newCall(request).execute().use { response ->
+                if (response.code == 429 || response.code >= 500) throw GitHubUnavailable()
                 if (!response.isSuccessful) error("GitHub rejected the request")
                 val body = checkNotNull(response.body)
                 check(body.contentLength() <= MAX)

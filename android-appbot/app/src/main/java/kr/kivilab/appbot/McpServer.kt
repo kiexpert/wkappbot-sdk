@@ -709,6 +709,16 @@ class McpServer : Service() {
         return textResult(answer.toString(), true).put("structuredContent", answer)
     }
 
+    /** A write whose saved GitHub sign-in cannot work is answered here, before [ownerRefusal] can raise a card. */
+    private fun signInRefusal(target: String?, nativeGit: Boolean, ownerGitOAuth: Boolean, ask: OwnerAsk?): JSONObject? {
+        val answer = OwnerSignInGate.answer(BuildConfig.OWNER_GIT_RELEASE, ownerGitOAuth,
+            ask != null && !OwnerWrite.consent(this).denied(ask.tokenId),
+            { OwnerGitWorkspace.signInProblem(applicationContext, target, nativeGit) },
+            { GitHubOwnerPrompt.requestOwner(applicationContext) },
+            { OwnerGitWorkspace.enrolledRepository(applicationContext) }) ?: return null
+        return textResult(answer.toString(), true).put("structuredContent", answer)
+    }
+
     private val sessionIds by lazy {
         McpSessionIds(store = object : McpSessionIds.Store {
             private val prefs = applicationContext.getSharedPreferences("mcp_sessions", MODE_PRIVATE)
@@ -1207,6 +1217,13 @@ class McpServer : Service() {
             if (argv == listOf("app", "list")) {
                 val out = AppLaunchTools.call(applicationContext, "app_list", JSONObject())!!
                 return textResult(out, out.contains("\"ok\":false"))
+            }
+            // The GitHub sign-in is checked before any owner card: the owner is never asked to allow a write that cannot work.
+            val signInTarget = GitHubWriteTools.parse(argv)?.repo ?: GitHubReviewLifecycle.parse(argv)?.repo
+            val nativeGitWrite = argv.firstOrNull() == "git" &&
+                argv.getOrNull(1) in setOf("branch-create", "file-write", "file-edit", "commit", "push")
+            if ((signInTarget != null || nativeGitWrite) && raw is JSONArray && (0 until raw.length()).all { raw.opt(it) is String }) {
+                signInRefusal(signInTarget, nativeGitWrite, ownerGitOAuth, ownerAsk)?.let { return it }
             }
             if (GitHubReviewLifecycle.owns(argv)) {
                 if (!BuildConfig.OWNER_GIT_RELEASE || !ownerGitOAuth || raw !is JSONArray ||
