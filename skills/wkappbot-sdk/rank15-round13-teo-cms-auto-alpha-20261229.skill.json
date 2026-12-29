@@ -1,0 +1,83 @@
+{
+  "id": "rank15-round13-teo-cms-auto-alpha-20261229",
+  "app": "wkappbot-sdk",
+  "title": "Rank15 round 13 (2026-12-29) honest result: Marković 2018 TEO+CMS+DTW does not beat 12th MFCC13+Δ; oracle alpha headroom is unrelated to F0/tilt (|r|<=0.14); fused TEO+MFCC+auto alpha ko cross-gender top-5 0.24%->1.43% p=.0129, en top-5 4.52%, hebrish 4.93% — not a breakthrough",
+  "title_ko": "Rank15 13차 TEO+CMS·자동 α 정직 결론: 돌파 아님, 이성 top-5 0.24%→1.43%",
+  "desc": "Rank15 round 13 (2026-12-29, report notes/dictation-rank15-r13-teo-vtln-report.md; no PR opened) tested Marković et al. 2018 (Arch. Acoust. 43(1):3-9, DOI 10.24425/118075) TEO+CMS+DTW and unsupervised F0/tilt automatic alpha on real-human Korean/English/whispered syllable retrieval (FLEURS ko_kr 451 labels/1,012 queries, FLEURS en_us 266/420, Hebrish 192/406). Honest verdict: not a breakthrough. TEO did not beat the 12th-round MFCC13+delta (ko TEO_SPEC 1.48%/2.57% vs 1.58%/2.77%, p>=.6; en TEO_LIN 1.19%/3.57% same top-5; hebrish dev chose TEO_LOGBAND 0.99%/3.94%, auxiliary TEO_SPEC 1.23%/5.91% p=.458). Oracle alpha headroom (ko 2.77/7.51, en 2.14/7.14, hebrish 4.43/14.53) is not speaker signal: oracle alpha correlates |r|<=0.14 with every F0/tilt descriptor and 29-34% sits on the grid edges (0.82/1.21); automatic alpha recovers only 0-13% (MFCC-B). Fused TEO+MFCC+auto alpha: ko 1.58%/3.16% (cross-gender top-5 0.24%->1.43%, p=.0129, same-gender loss), en 0.71%/4.52% (vs Rank15 2B baseline top-5 +3.10pp p=.0146), hebrish 1.23%/4.93% (below baseline 5.42%). Single-pass host latency 7.38/5.03/2.21 ms/q (RTF 0.013-0.029). Absolute numbers remain 2-4x chance; exploratory, dev overfit, host only.",
+  "steps": [
+    "TRIGGER: you cite Rank15 round 13 (13차, TEO+CMS, Marković 2018, 자동 α) results. ACTION: lead with the honest verdict — it is NOT a breakthrough. Round 13 tested Marković et al. 2018 (Arch. Acoust. 43(1):3-9, DOI 10.24425/118075) TEO+CMS+DTW and unsupervised F0/tilt automatic alpha on real-human syllable retrieval (FLEURS ko_kr 226 clips = 451 labels/1,012 queries; FLEURS en_us 80 clips = 266/420; Hebrish Whispered-Sentences 99 clips = 192/406). TEO did not beat the 12th-round MFCC13+Delta (12차 B): ko TEO_SPEC (dev-selected) 1.48%/2.57% vs 1.58%/2.77% (top-1 p=1.0, top-5 p=.754); en TEO_LIN 1.19%/3.57% (p=1.0, same top-5); hebrish dev chose TEO_LOGBAND 0.99%/3.94%; the auxiliary TEO_SPEC reached 1.23%/5.91% (p=.458, not significant; vs Rank15 2B top-1 2.22% far below). Say: TEO is not a win.",
+    "TRIGGER: you mention oracle alpha or VTLN headroom from round 12. ACTION: that headroom is not speaker normalization signal. Oracle alpha (picking one of 14 alphas per query with the true label) is uncorrelated with every unsupervised descriptor (max |r|: ko 0.075 clip_centroid, seg_f0 -0.023; en_fleurs 0.135 clip_slope; en_hebrish 0.083 clip_median — all <=0.14) and 33.5% / 29.0% / 30.5% of oracle choices sit on the grid edges 0.82 or 1.21, while alpha=1 is only 6.3% / 4.5% / 5.7%. Random per-query alpha is at or below alpha=1 (ko 0.99/2.21, en 0.70/2.43, hebrish 1.08/4.22). Oracle upper bounds were ko 2.77/7.51, en 2.14/7.14, hebrish 4.43/14.53; automatic alpha recovers only 8.3%/12.5% (ko), 0%/6.7% (en), 7.1%/0% (hebrish) of that on MFCC-B.",
+    "TRIGGER: you quote automatic alpha numbers. ACTION: MFCC-B with dev-selected mapping: ko 1.68%/3.36% (same-gender 8.00/13.71, cross-gender 0.36/1.19, test 1.33/2.67) — cross-gender top-5 rose 0.24%->1.19% (9 up / 1 down, p=.0215) but same-gender top-5 fell 14.86%->13.71%, so total top-5 gain is +0.59pp (p=.210) and top-1 stayed 1.58%; the absolute 1.19% is near chance 1.11%. en 0.95%/3.81%; hebrish 1.23%/4.68%. Alpha auto mappings are prototype-free descriptors (median autocorrelation F0 60-450 Hz voiced >=45%, spectral centroid 80-4000 Hz, spectral slope dB/oct, median Hz) with global/pairwise/2-means mappings chosen on dev only. Do not claim cross-gender bias is solved.",
+    "TRIGGER: you quote the fused result (TEO + MFCC13+Delta + auto alpha, axis C). ACTION: ko (TEO_SPEC): alpha=1 score fusion (minmax, w_teo=0.7) 1.58%/2.87%, with auto alpha 1.58%/3.16% (same 6.29/11.43, cross 0.60/1.43, test 1.19/2.52) — vs 12차 B top-5 +0.40pp p=.572, cross-gender top-5 +1.19pp p=.0129, vs Rank15 2B baseline top-1 +0.89pp p=.0352 and top-5 +1.68pp p=.0076. en_fleurs (TEO_LIN): rank fusion w_teo=0.9 0.95%/4.29% (cross 0.94/3.76), with auto alpha 0.71%/4.52% (cross 0.63/4.08, test 0.38/2.65) — vs 12차 B top-5 +0.95pp p=.585, vs Rank15 2B baseline top-5 +3.10pp p=.0146 and cross top-5 +2.82pp p=.049, but top-1 fell to 0.71%. Hebrish 1.23%/4.93% (vs 12차 B +0.25pp p=1.0; still below baseline 2.22%/5.42%). Chance: ko 0.22/1.11, en 0.38/1.88, hebrish 0.52/2.60.",
+    "TRIGGER: you ask how to deploy or time it. ACTION: deploy the single-pass path (descriptor -> alpha -> one warp -> one scoring), not the 14-alpha stack — host CPython/NumPy 4-core batch=32: fused + auto alpha ko 7.38 ms/q (RTF 0.029), en 5.03 ms/q (RTF 0.013), hebrish 2.21 ms/q (RTF 0.013); the 14-alpha parallel stack costs ko B 65.91 ms/q, ko TEO 30.08; en B 19.43, TEO 41.18; hebrish B 8.57, TEO 14.87. Gallery float16: ko 916.1 KB (MFCC 549.7 + TEO 366.4), en 378.2 KB, hebrish 214.5 KB. Host measurement only — no Android device run.",
+    "TRIGGER: you plan the next Rank15 step after round 13. ACTION: do not tune alpha further; go speaker-invariant (LTAS/spectral whitening, formant-ratio/VTL-independent features, rank correction) instead of a scalar alpha; keep TEO_SPEC only as an optional whisper auxiliary with low weight; re-check the en rank-fusion gain (w_teo=0.9) with nested cross-validation (dev only had 156 queries); enlarge dev data; measure device latency. The report was not committed and no PR was opened for round 13.",
+    "TRIGGER: you quote any Rank15 metric. ACTION: always give track, metric (top-1/top-5), corpus, denominator and split, and state synthetic vs human: these are human->human real recordings (FLEURS ko_kr, FLEURS en_us, Hebrish whispered), dev 151/337, 89/156, 64/134 queries, test 300/675, 177/264, 128/272; no leakage (dev picked all hyperparameters; r12_lib.py reused unmodified). Hebrish metadata are all male so cross-gender n=0 there. Never present these as syllable recognition accuracy — absolute values are 2-4x chance.",
+    "NAVIGATION: commands and reproduction -> rank15-round13-teo-cms-auto-alpha-20261229-howto; exact tables, p-values and file list -> rank15-round13-teo-cms-auto-alpha-20261229-ref. Related: dictation-rank15-whisper-experiment, appbot-evening-lessons-20261228."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read rank15-round13-teo-cms-auto-alpha-20261229",
+      "expect": "round 13 TEO+CMS and auto alpha verdict, numbers and next steps",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read rank15-round13-teo-cms-auto-alpha-20261229-howto",
+      "expect": "reproduction commands and metric-quoting checklist",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read rank15-round13-teo-cms-auto-alpha-20261229-ref",
+      "expect": "round 13 tables, p-values and evidence",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "rank15",
+    "Rank15",
+    "13차",
+    "TEO",
+    "CMS",
+    "TEO_LIN",
+    "TEO_MEL",
+    "TEO_LOGBAND",
+    "TEO_SPEC",
+    "Marković 2018",
+    "10.24425/118075",
+    "DTW",
+    "자동 α",
+    "오라클 α",
+    "F0",
+    "틸트",
+    "VTLN",
+    "MFCC13+Δ",
+    "12차 B",
+    "human→human",
+    "FLEURS ko_kr",
+    "FLEURS en_us",
+    "Hebrish",
+    "속삭임",
+    "cross-gender",
+    "0.24%→1.43%",
+    "p=.0129",
+    "1.58%",
+    "3.16%",
+    "4.52%",
+    "4.93%",
+    "돌파 아님",
+    "정직 결론",
+    "주인님",
+    "3tier",
+    "core",
+    "t1"
+  ],
+  "source_refs": [
+    "experiments/rank15-round12/r12_lib.py",
+    "notes/dictation-rank15-r13-teo-vtln-report.md"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-29",
+  "updated": "2026-12-29",
+  "version": "1.0"
+}

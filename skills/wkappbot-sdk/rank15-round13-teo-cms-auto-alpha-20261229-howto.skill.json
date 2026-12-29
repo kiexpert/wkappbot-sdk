@@ -1,0 +1,83 @@
+{
+  "id": "rank15-round13-teo-cms-auto-alpha-20261229-howto",
+  "app": "wkappbot-sdk",
+  "title": "Rank15 round 13 howto: reproduce TEO+CMS+DTW variants (TEO_LIN/MEL/LOGBAND/SPEC), automatic alpha D-stack and single pass, metric quoting checklist",
+  "title_ko": "Rank15 13차 방법: TEO 변형·자동 α 재현과 지표 인용 체크리스트",
+  "desc": "T2 howto for rank15-round13-teo-cms-auto-alpha-20261229: how round 13 was run (reusing experiments/rank15-round12/r12_lib.py unchanged, dev-only selection), the four TEO variants (TEO_LIN, TEO_MEL, TEO_LOGBAND, TEO_SPEC) and their grid, the automatic alpha descriptors and mappings, the D-stack vs single-pass evaluation (oracle alpha and random alpha controls), McNemar comparison against 12th B and Rank15 2B baseline, and the metric-quoting checklist.",
+  "steps": [
+    "SETUP: round 13 lives outside the repository (report notes/dictation-rank15-r13-teo-vtln-report.md); no PR opened. It imports experiments/rank15-round12/r12_lib.py unmodified (r12_lib as R) and reads r12 selections (results/axis1_{track}.json), r12 segments and the real-human SQLite store (FLEURS ko_kr 226 clips, FLEURS en_us 80 clips, Hebrish 99 clips). Splits are r12's: ko dev 151 labels/337 queries, test 300/675, cross-gender 837; en dev 89/156, test 177/264, cross 319; hebrish dev 64/134, test 128/272, cross n=0. All hyperparameters selected on dev only; gallery alpha=1, query warped only.",
+    "TEO VARIANTS (Marković 2018; adapted to 16 kHz, 25 ms/10 ms, 24 mel / 30 linear, DCT13, CMS, DTW): TEO_LIN (time-domain TEO -> 25 ms Hamming / 10 ms hop / 512 FFT power -> 35 dB trim -> linear 30-band filter bank 0-8 kHz -> log -> DCT13 -> CMS or CMVN -> optional delta -> 12/16/24 frames -> DTW); TEO_MEL (same with mel 24 bands); TEO_LOGBAND (band-wise time-axis TEO on the raw log-mel 24-band envelope L[n]^2 - L[n-1]L[n+1] -> DCT13 -> CMS -> delta -> DTW); TEO_SPEC (frequency-axis TEO on |FFT| magnitude -> mel 24 -> log -> DCT13 -> CMS -> delta -> DTW). Grid per variant 24 = n_frames{12,16,24} x delta{on,off} x norm{cms,cmvn} x distance{cos,l2}, preemph and trim fixed true; pick (top5, top1, MRR) on dev then score full/test/cross.",
+    "AUTOMATIC ALPHA: unlabeled descriptors per query segment (seg) or whole clip (clip): median autocorrelation F0 60-450 Hz (voiced frames >=45%), spectral centroid 80-4000 Hz, spectral slope dB/oct by log regression, median Hz. Mappings log alpha = -sum beta_j (x_j - ref_j) (global), log alpha(q,g) = sum beta_j (x_g - x_q) (pairwise), or 2-means clusters; beta/cluster chosen on dev only. Evaluate with a 14-alpha D-stack (alphas around 0.82..1.21, float32 recomputed) for oracle/diagnostic tables and a continuous single pass (estimate alpha -> re-extract features -> one scoring) for realistic latency. Always include controls: alpha=1, random per-query alpha, and oracle alpha.",
+    "DIAGNOSTIC TO RUN FIRST: correlate oracle alpha with each descriptor and count how many oracle picks sit on the grid edges (0.82 or 1.21). Round 13: max |r| <=0.14, edges 33.5% / 29.0% / 30.5%, alpha=1 6.3% / 4.5% / 5.7%, random alpha near or below alpha=1. If this reproduces, do not treat oracle headroom as an achievable target.",
+    "STATISTICS: use paired McNemar exact p-values in flips (a up / b down) against 12th B (MFCC13+delta) and against the Rank15 2B baseline; report dev-selected rule effects including same-gender and cross-gender top-1/top-5; note that dev is small (134-337 queries) and multiple comparisons are unadjusted, so p around .01-.05 is exploratory. Latency and storage: single pass vs 14-alpha stack; float16 gallery KB per track.",
+    "METRIC-QUOTING CHECKLIST: (1) track (ko FLEURS / en FLEURS / Hebrish whispered); (2) metric top-1 or top-5; (3) denominator labels/queries and split (dev/test/full/cross-gender); (4) human->human real recordings (not synthetic eSpeak); (5) chance level (ko 0.22/1.11, en 0.38/1.88, hebrish 0.52/2.60); (6) host CPython/NumPy 4-core batch=32 — not device; (7) state honestly that absolute values are 2-4x chance.",
+    "VERIFY BEFORE REPORTING: `python3 .github/scripts/validate_skills.py`, `python3 .github/scripts/validate_skill_chain.py`, `bash scripts/public-safety-scan.sh skills`. Public text: no real name, account, email, absolute path — say 주인님.",
+    "NAVIGATION: rules -> rank15-round13-teo-cms-auto-alpha-20261229; evidence -> rank15-round13-teo-cms-auto-alpha-20261229-ref."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read rank15-round13-teo-cms-auto-alpha-20261229-howto",
+      "expect": "reproduction commands and metric-quoting checklist",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read rank15-round13-teo-cms-auto-alpha-20261229",
+      "expect": "round 13 TEO+CMS and auto alpha verdict and numbers",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read rank15-round13-teo-cms-auto-alpha-20261229-ref",
+      "expect": "round 13 tables, p-values and evidence",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "rank15",
+    "Rank15",
+    "13차",
+    "TEO",
+    "CMS",
+    "TEO_LIN",
+    "TEO_MEL",
+    "TEO_LOGBAND",
+    "TEO_SPEC",
+    "Marković 2018",
+    "10.24425/118075",
+    "DTW",
+    "자동 α",
+    "오라클 α",
+    "F0",
+    "틸트",
+    "VTLN",
+    "MFCC13+Δ",
+    "12차 B",
+    "human→human",
+    "FLEURS ko_kr",
+    "FLEURS en_us",
+    "Hebrish",
+    "속삭임",
+    "cross-gender",
+    "0.24%→1.43%",
+    "p=.0129",
+    "1.58%",
+    "3.16%",
+    "4.52%",
+    "4.93%",
+    "돌파 아님",
+    "정직 결론",
+    "주인님",
+    "3tier",
+    "howto",
+    "t2"
+  ],
+  "source_refs": [
+    "experiments/rank15-round12/r12_lib.py",
+    "notes/dictation-rank15-r13-teo-vtln-report.md"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-29",
+  "updated": "2026-12-29",
+  "version": "1.0"
+}

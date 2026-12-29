@@ -1,0 +1,82 @@
+{
+  "id": "appbot-android-live-badge-correcting-wait-20261229-howto",
+  "app": "wkappbot-sdk",
+  "title": "AppBot live badge fix howto: run DictationStatusBadgeTest, compute badge width, read dictation_status without text, verify PR #1506 in r1770",
+  "title_ko": "앱봇 라이브 배지 수정 방법: 테스트·폭 계산·dictation_status 확인",
+  "desc": "T2 howto for appbot-android-live-badge-correcting-wait-20261229: run the DictationStatusBadge JUnit test (8/8) with kotlinc, reproduce the two-sentence CorrectingWait timeline, measure the badge line width (270.5 dp / 339 dp vs 312 dp content width), read dictation_status without leaking text, and confirm which build contains PR #1506 (merged 6e07205; r1770 or newer).",
+  "steps": [
+    "RUN THE UNIT TEST: compile DictationStatusBadge.kt with DictationStatusBadgeTest.kt using kotlinc 2.0.21 on JRE 17 with JUnit 4.13.2 -> expect 8/8 PASS (includes aSecondWaitingSentenceKeepsItsOwnWaitWhenTheFirstOneLeaves and oneWaitFunctionDoesNotResetASentenceWhenTheLinesAreListedAgain). Old timeline probe for comparison: sentences start at 20.0 s and 20.6 s, first leaves at 22.0 s -> old [0, 600, 1500, 0, 1000], new [0, 600, 1500, 1400, 2400].",
+    "CHECK THE BADGE WIDTH: Noto Sans CJK KR, 11 px (labelSmall 11sp + 0.5sp letter spacing): '트랙 1 · 큐 0ms · 드롭 0 · 무음 0 · RTF 0.94 · 교정 0.5s' ~270.5 dp; with '· 스레드 3/5' ~339 dp. Home card content width on a 360 dp screen: 360 - 16*2 - 8*2 = 312 dp. If the line uses maxLines=1 softWrap=false it clips at >=1.15x font scale; keep softWrap=true (DictationLiveStrip.kt DictationStatusBadgeLine).",
+    "READ dictation_status SAFELY: replace every text field with <redacted len=N> before printing or saving; quote only numbers: phase, dropped_frames/samples/clips, queued_ms/peak, lexical_asr RTF and last, live_stream streams_begun/word_updates/failures, counters live_updates/finals/finals_from_live_words. r1762 baseline at 06:47 KST: active, drops 0, queue 0 (peak 100), lexical_asr RTF 0.936 (n=3, last 0.687), streams_begun 3, word_updates 16, failures 0, live_updates 12, finals 2, finals_from_live_words 1.",
+    "CHECK THE BUILD: PR #1506 merged into main as 6e07205 at 2026-12-29 07:30 KST (same time as the android-appbot-r1770 pre-release; r1762 = 1c22159 does not include it). Verify app version_code >= 1770 and that the badge wraps instead of clipping; CI proof from the merge: Build debug APK, JVM host gate proof, Compose UI screenshots, dictation_status while speech plays, Two voices light and dark pictures of the live rows.",
+    "IF LAG REMAINS: do not change badge or Compose; the remaining cause is LiveWindowAsr cadence (FIRST 0.6 s, STEP 0.2 s, nextAt = began + took + min(took, 1 s)) or lexical_asr final decode time; any change there needs a separate measured PR.",
+    "VERIFY BEFORE REPORTING: `python3 .github/scripts/validate_skills.py`, `python3 .github/scripts/validate_skill_chain.py`, `bash scripts/public-safety-scan.sh skills`. Public text: no real name, account, email, absolute path — say 주인님.",
+    "NAVIGATION: rules -> appbot-android-live-badge-correcting-wait-20261229; evidence -> appbot-android-live-badge-correcting-wait-20261229-ref."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-android-live-badge-correcting-wait-20261229-howto",
+      "expect": "badge test commands and dictation_status reading checklist",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-live-badge-correcting-wait-20261229",
+      "expect": "badge softWrap and per-sentence CorrectingWait rules",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-live-badge-correcting-wait-20261229-ref",
+      "expect": "PR #1506 evidence and r1762 live values",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "appbot",
+    "r1762",
+    "r1770",
+    "PR #1506",
+    "MERGED",
+    "6e07205",
+    "70560ad",
+    "softWrap",
+    "교정",
+    "교정 대기",
+    "CorrectingWait",
+    "문장별",
+    "하드 클립",
+    "DictationStatusBadge",
+    "DictationLiveStrip",
+    "OwnerOfflineDictation",
+    "270.5 dp",
+    "339 dp",
+    "312 dp",
+    "1.15배",
+    "LiveWindowAsr",
+    "0.6 s",
+    "0.2 s",
+    "lexical_asr",
+    "RTF 0.936",
+    "8/8 PASS",
+    "렌더 버그",
+    "#1493",
+    "#1498",
+    "실측",
+    "주인님",
+    "3tier",
+    "howto",
+    "t2"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/ui/DictationStatusBadge.kt",
+    "android-appbot/app/src/main/java/**/appbot/ui/OwnerOfflineDictation.kt",
+    "android-appbot/app/src/main/java/**/appbot/ui/DictationLiveStrip.kt",
+    "android-appbot/app/src/test/java/**/appbot/ui/DictationStatusBadgeTest.kt",
+    "android-appbot/app/src/main/java/**/appbot/ui/LiveWindowAsr.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-29",
+  "updated": "2026-12-29",
+  "version": "1.0"
+}
