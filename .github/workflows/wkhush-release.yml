@@ -104,7 +104,7 @@ jobs:
           v=$("$SRC/wkhush" --version | awk 'NR==1 {print $2}')
           bash "$SRC/tag_check.sh" "wkhush-v$v" "$SRC/wkhush"
           if bash "$SRC/tag_check.sh" wkhush-v0.0.0 "$SRC/wkhush"; then echo "FAIL: a wrong tag name passed"; exit 1; fi
-          bash "$SRC/publish.sh" --self-test
+          bash "$SRC/publish.sh"
           # a changed marker must name the version that was built, before the merge and not only after it
           if [ "${{ needs.gate.outputs.marker }}" = true ]; then
             bash "$SRC/tag_check.sh" "wkhush-v$(cat "$SRC/RELEASE_VERSION")" "$SRC/wkhush"

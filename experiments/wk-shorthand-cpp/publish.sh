@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Publishes the wkhush prerelease for a tag that has no release yet. An existing release is never touched.
 # usage: publish.sh TAG DIST_DIR new|pushed   ("new": the tag must not exist, it is made at GITHUB_SHA; "pushed": it does)
-#        publish.sh --self-test               (stand-in gh, publishes nothing)
+#        publish.sh                           (no argument: self-test with a stand-in gh, publishes nothing)
 set -eu
-if [ "${1:-}" = --self-test ]; then
+if [ $# -eq 0 ]; then
     d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
     mkdir "$d/bin" "$d/dist"; echo x > "$d/dist/a.tar.gz"
     cat > "$d/bin/gh" <<'S'
