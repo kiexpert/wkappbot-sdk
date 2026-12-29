@@ -22,7 +22,14 @@ src=core/csharp/src/WKAppBot.Wksh
 printf '{ "sdk": { "version": "8.0.428", "rollForward": "disable" } }\n' > "$src/global.json"
 export ANDROID_NDK_HOME="${ANDROID_HOME:?}/ndk/27.2.12479018"
 if [ ! -d "$ANDROID_NDK_HOME" ]; then
-  quiet "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" || fail "NDK install"
+  # a broken SDK download is tried again, 3 times in all, without what the failed try left behind
+  for try in 1 2 3; do
+    quiet "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" && [ -d "$ANDROID_NDK_HOME" ] && break
+    rm -rf "$ANDROID_NDK_HOME"
+    [ "$try" != 3 ] || fail "NDK install (3 tries)"
+    echo "NDK install failed (try $try of 3)"
+    sleep "${PAUSE:-20}"
+  done
 fi
 for pair in "linux-bionic-arm64 arm64-v8a" "linux-bionic-x64 x86_64"; do
   set -- $pair
