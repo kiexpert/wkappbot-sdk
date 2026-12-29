@@ -34,6 +34,24 @@ Outputs: results-impulse-phase-lock.json, work/panel.sqlite (PCM cache for pool 
 """
 from __future__ import annotations
 
+# No-argument run: skip cleanly when local (unpublished) inputs or packages are missing.
+if __name__ == '__main__':
+    import sys as _wk_sys
+    if len(_wk_sys.argv) == 1:
+        import importlib.util as _wk_util
+        import pathlib as _wk_path
+        _wk_exp = _wk_path.Path(__file__).resolve().parents[1]
+        _wk_missing = [m for m in ['numpy'] if _wk_util.find_spec(m) is None]
+        _wk_missing += [f for f in ['rank15-round8/work/r8_base.sqlite',
+                                    'rhythm-bezier-pll/work/rhythm_samples.sqlite',
+                                    'real-human-smoke/data/real_human.sqlite',
+                                    'rank15-round10/work/vad_model.json',
+                                    'real-human-stream-remix/remix_lib.py']
+                        if not (_wk_exp / f).exists()]
+        if _wk_missing:
+            print(__file__, ': no-argument run skipped, missing:', ', '.join(_wk_missing))
+            raise SystemExit(0)
+
 import json
 import math
 import os

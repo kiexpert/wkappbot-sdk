@@ -31,6 +31,16 @@ Research prototype; no production file is touched.
 """
 from __future__ import annotations
 
+# No-argument run on a bare runner (numpy unavailable): nothing to self-test here, exit 0.
+if __name__ == '__main__':
+    import sys as _wk_sys
+    if len(_wk_sys.argv) == 1:
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            print(__file__, ': no-argument run skipped (numpy unavailable); see README.md for the full commands')
+            raise SystemExit(0)
+
 import math
 import sys
 import time

@@ -12,6 +12,21 @@ Rows (from work/panel.sqlite, built by run_bench.py):
   * FLEURS ko_kr clean/mixes    : CC-BY-4.0 real human speech (20 clips) + mixes
   * plosive/non-plosive syllables: r8_base eSpeak syllables (normal/whisper), clean
 """
+# No-argument run: skip cleanly when local (unpublished) inputs or packages are missing.
+if __name__ == '__main__':
+    import sys as _wk_sys
+    if len(_wk_sys.argv) == 1:
+        import importlib.util as _wk_util
+        import pathlib as _wk_path
+        _wk_exp = _wk_path.Path(__file__).resolve().parents[1]
+        _wk_missing = [m for m in ['numpy'] if _wk_util.find_spec(m) is None]
+        _wk_missing += [f for f in ['rank15-pool/pool_ingest.py',
+                                    'impulse-phase-lock/work/panel.sqlite']
+                        if not (_wk_exp / f).exists()]
+        if _wk_missing:
+            print(__file__, ': no-argument run skipped, missing:', ', '.join(_wk_missing))
+            raise SystemExit(0)
+
 import hashlib
 import json
 import pathlib
