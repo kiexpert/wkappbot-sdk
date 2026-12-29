@@ -20,7 +20,8 @@ class OwnerSignInFlowTest {
         assertEquals(SignInCause.NOT_SIGNED_IN, cause(saved(token = "")))
         assertEquals(SignInCause.EXPIRED, cause(saved(expires = 9_000)))
         assertEquals(SignInCause.CONFIG_CHANGED, cause(saved(client = "Iv1.other00")))
-        assertEquals(SignInCause.CONFIG_CHANGED, cause(saved(id = 8)))
+        assertNull(cause(saved(id = 8))) // any enrolled id: the boundary is the installation and the owner's tick
+        assertEquals(SignInCause.CONFIG_CHANGED, cause(saved(id = 0)))
         assertEquals(SignInCause.OTHER_REPOSITORY, cause(saved(repo = "a/c")))
         assertNull(cause(saved(repo = "a/c"), target = null))
         assertEquals(4, SignInCause.entries.map { it.code }.toSet().size)

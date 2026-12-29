@@ -6,6 +6,7 @@ import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
@@ -14,8 +15,10 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Owner-operated opt-in UI; not exported. */
@@ -25,6 +28,8 @@ class OwnerGitEnrollmentActivity : Activity() {
     private var handoffId: Long? = null
     private var authorization: Future<*>? = null
     private var ownerChallenge: Pair<() -> Unit, () -> Unit>? = null
+    private var deviceCode: String? = null
+    @Volatile private var pollWake: CountDownLatch? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -52,6 +57,7 @@ class OwnerGitEnrollmentActivity : Activity() {
         val status = label("")
         val code = GitHubVerificationCodeView(this, status.currentTextColor).also { page.addView(it) }
         val browser = button("GitHub에서 승인").apply { visibility = View.GONE }
+        val external = button("다른 브라우저에서 승인").apply { visibility = View.GONE }
         val start = button("GitHub 로그인")
         val stop = button("연결 끊기")
         val cancel = button("로그인 취소").apply { isEnabled = false }
@@ -59,12 +65,25 @@ class OwnerGitEnrollmentActivity : Activity() {
             setOnClickListener { openExternal("https://github.com/settings/apps/authorizations") }
         }
         revokeOnline.isEnabled = true
-        browser.setOnClickListener { openExternal(GitHubOwnerAuth.VERIFY_URL) }
+        external.setOnClickListener { openExternal(GitHubOwnerAuth.VERIFY_URL) }
+        // AppBot's own sign-in page needs a separate WebView directory (Android 9+); older phones use their browser.
+        browser.setOnClickListener {
+            val value = deviceCode ?: return@setOnClickListener
+            if (Build.VERSION.SDK_INT < 28) openExternal(GitHubOwnerAuth.VERIFY_URL) else {
+                val started = OwnerSignInPage.open(SystemClock.elapsedRealtime()) {
+                    startActivityForResult(Intent(this, OwnerSignInPageActivity::class.java)
+                        .putExtra(OwnerSignInPageActivity.EXTRA_CODE, value), SIGN_IN_PAGE)
+                }
+                if (!started) openExternal(GitHubOwnerAuth.VERIFY_URL)
+            }
+        }
         fun reset(message: String, outcome: SignInOutcome? = null) {
             outcome?.let { GitHubOwnerPrompt.record(handoffId, it) }
             GitHubOwnerPrompt.setPhase(applicationContext, handoffId, OwnerPromptLedger.Phase.OWNER_APPROVAL_REQUIRED)
             status.text = message
             browser.visibility = View.GONE
+            external.visibility = View.GONE
+            deviceCode = null
             code.setCode(null)
             cancel.isEnabled = false
             start.isEnabled = true
@@ -105,15 +124,19 @@ class OwnerGitEnrollmentActivity : Activity() {
                             OwnerPromptLedger.Phase.GITHUB_VERIFICATION_PENDING, challenge.lifetime)
                         status.text = "아래 코드를 GitHub에 입력해 주세요."
                         code.setCode(challenge.code)
+                        deviceCode = challenge.code
                         browser.visibility = View.VISIBLE
+                        external.visibility = View.VISIBLE
                     }
                     val end = GitHubDevicePoll.await(challenge, { api.poll(challenge) }, { api.access(it) },
-                        SystemClock::elapsedRealtime, Thread::sleep, { generation.get() == attempt })
+                        SystemClock::elapsedRealtime, ::awaitApproval, { generation.get() == attempt })
                     when (end) {
                         GitHubDevicePoll.End.Canceled -> Unit
                         GitHubDevicePoll.End.Declined -> post { reset("GitHub에서 로그인을 거절했어요.", SignInOutcome.DECLINED) }
                         GitHubDevicePoll.End.Expired -> post { reset("인증 코드가 만료됐어요. 다시 시도해 주세요.", SignInOutcome.EXPIRED) }
                         is GitHubDevicePoll.End.Granted -> post {
+                            external.visibility = View.GONE
+                            deviceCode = null
                             chooseRepository(end, attempt, status, code, browser, cancel, stop, ::reset, ::post)
                         }
                     }
@@ -162,41 +185,57 @@ class OwnerGitEnrollmentActivity : Activity() {
         }
         GitHubOwnerPrompt.setPhase(applicationContext, handoffId, OwnerPromptLedger.Phase.REPOSITORY_SELECTION_REQUIRED)
         GitHubOwnerPrompt.grantArrived(applicationContext)
-        val preferred = runCatching { OwnerGitWorkspace.rememberedGitHubRepo(applicationContext) }.getOrDefault(0L)
-        val selected = intArrayOf(repos.indexOfFirst { it.id == preferred }.coerceAtLeast(0))
+        // Every offered repository is ticked from the start; the owner may untick.
+        val ticked = BooleanArray(repos.size) { true }
         cancel.isEnabled = false
         stop.isEnabled = false
         val notSaved = { reset("저장한 연결이 없어요.", SignInOutcome.CANCELED) }
-        AlertDialog.Builder(this).setTitle("앱봇에 테스트 브랜치 하나 허용")
-            .setSingleChoiceItems(repos.map { it.fullName }.toTypedArray(), selected[0]) { _, i -> selected[0] = i }
+        val dialog = AlertDialog.Builder(this).setTitle("앱봇에 허용할 저장소")
+            .setMultiChoiceItems(repos.map { it.fullName }.toTypedArray(), ticked) { shown, i, on ->
+                ticked[i] = on
+                (shown as AlertDialog).getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = ticked.any { it }
+            }
             .setNegativeButton("취소") { _, _ -> notSaved() }
             .setOnCancelListener { notSaved() }
-            .setPositiveButton("이 저장소 연결") { _, _ ->
+            .setPositiveButton("선택한 저장소 연결") { _, _ ->
                 GitHubOwnerPrompt.setPhase(applicationContext, handoffId, OwnerPromptLedger.Phase.SAVING)
                 status.text = "GitHub 권한을 확인하고 있어요…"
                 worker.execute {
-                    val branch = runCatching {
+                    val enrolled = runCatching {
                         if (generation.get() != attempt) null
-                        else OwnerGitWorkspace.enrollGitHub(applicationContext, repos[selected[0]], granted.session)
+                        else OwnerGitWorkspace.enrollGitHub(applicationContext, repos.filterIndexed { i, _ -> ticked[i] }, granted.session)
                     }.getOrNull()
                     post {
-                        if (branch != null) {
+                        if (enrolled != null) {
                             GitHubOwnerPrompt.record(handoffId, SignInOutcome.CONNECTED)
                             handoffId?.let { GitHubOwnerPrompt.clear(applicationContext, it) }
-                            reset("GitHub에 연결했어요. 현재 작업 브랜치는 ${branch}예요.", null)
+                            reset("GitHub에 연결했어요. 저장소 ${enrolled.size}개를 쓸 수 있어요.", null)
                         } else reset("저장소 권한을 확인하지 못했어요. 연결하지 않았어요.", SignInOutcome.FAILED)
                     }
                 }
-            }.show()
+            }.create()
+        dialog.show()
     }
 
     @Deprecated("Android device credential challenge result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SIGN_IN_PAGE) {
+            OwnerSignInPage.closed()
+            if (resultCode == RESULT_OK) pollWake?.countDown() // the approved page: ask GitHub now
+            return
+        }
         if (requestCode != OWNER_CONFIRM) return
         val pending = ownerChallenge ?: return
         ownerChallenge = null
         if (resultCode == RESULT_OK) pending.first() else pending.second()
+    }
+
+    /** The wait between polls, cut short when the sign-in page reports the approval. */
+    private fun awaitApproval(millis: Long) {
+        val signal = CountDownLatch(1)
+        pollWake = signal
+        signal.await(millis, TimeUnit.MILLISECONDS)
     }
 
     private fun openExternal(address: String) {
@@ -208,6 +247,7 @@ class OwnerGitEnrollmentActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (isFinishing) OwnerSignInPage.closed()
         if (isFinishing) handoffId?.let {
             if (authorization?.isDone == false) GitHubOwnerPrompt.record(it, SignInOutcome.CANCELED)
             GitHubOwnerPrompt.clear(applicationContext, it)
@@ -219,5 +259,5 @@ class OwnerGitEnrollmentActivity : Activity() {
         super.onDestroy()
     }
 
-    private companion object { const val OWNER_CONFIRM = 7115 }
+    private companion object { const val OWNER_CONFIRM = 7115; const val SIGN_IN_PAGE = 7116 }
 }

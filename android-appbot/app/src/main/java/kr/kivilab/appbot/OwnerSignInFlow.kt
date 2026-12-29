@@ -16,7 +16,7 @@ internal enum class SignInCause(val code: String, val message: String) {
     CONFIG_CHANGED("github_app_config_changed",
         "This build's GitHub App settings differ from the saved sign-in. Run `wkappbot git login` again, then repeat this call."),
     OTHER_REPOSITORY("github_enrolled_for_other_repository",
-        "The phone is signed in for another repository. Use that repository. It switches only at the next sign-in: after this one expires (at most 8 hours), run `wkappbot git login` and choose the other one.");
+        "That repository was not ticked at sign-in. It can be ticked at the next sign-in: after this one expires (at most 8 hours), run `wkappbot git login`.");
 
     /** Only these two are answered by raising the sign-in prompt for a write. */
     val raisesPrompt get() = this == NOT_SIGNED_IN || this == EXPIRED
@@ -39,11 +39,41 @@ internal enum class SignInCause(val code: String, val message: String) {
                isPat: (String) -> Boolean = { false }): SignInCause? {
             if (patAllowed && isPat(saved.token)) return null
             if (!GitHubOwnerAuth.isUserToken(saved.token)) return NOT_SIGNED_IN
-            if (saved.client != config.clientId || saved.repositoryId !in config.repositories) return CONFIG_CHANGED
+            if (saved.client != config.clientId || saved.repositoryId <= 0) return CONFIG_CHANGED
             if (!GitHubOwnerAuth.isCurrent(saved.issued, saved.expires, now)) return EXPIRED
             return if (target != null && saved.repository != target) OTHER_REPOSITORY else null
         }
     }
+}
+
+/**
+ * While the owner is on GitHub's sign-in page, no tool call runs: the a11y tools can act on AppBot's own windows,
+ * and a caller must not press Authorize for the owner.
+ */
+internal object OwnerSignInPage {
+    const val MAX_OPEN_MS = 15 * 60 * 1_000L
+    @Volatile private var openUntil = 0L
+
+    fun opened(now: Long) { openUntil = now + MAX_OPEN_MS }
+
+    /** Marks the page open around [start]; a start that fails leaves no mark and returns false. */
+    fun open(now: Long, start: () -> Unit): Boolean {
+        opened(now)
+        return runCatching(start).onFailure { closed() }.isSuccess
+    }
+
+    /** A screen read that does not go through a tool call: nothing is read while the page is open. */
+    fun <T> unlessOpen(now: Long, read: () -> T): T? = if (refusal(now) == null) read() else null
+    fun closed() { openUntil = 0L }
+
+    fun refusal(now: Long): String? = if (now >= openUntil) null else
+        "owner_github_sign_in_in_progress: the owner is signing in to GitHub on the phone. Repeat this call after that screen is closed."
+
+    /** The sign-in page stays on github.com over HTTPS. */
+    fun allows(url: String): Boolean = runCatching {
+        val u = java.net.URI(url)
+        u.scheme.equals("https", true) && u.host.equals("github.com", true) && u.rawUserInfo == null
+    }.getOrDefault(false)
 }
 
 /** What a write is answered before any owner card, when its saved sign-in cannot work. */
@@ -65,7 +95,7 @@ internal object OwnerSignInGate {
     }
 }
 
-/** The repository list of an account read, cut to the ids this build pins. */
+/** The repository list of an account read, cut to the enrolled (ticked) ids. */
 internal object GitHubPinned {
     fun cut(reply: JSONObject, pinned: Set<Long>): JSONObject {
         val rows = reply.optJSONArray("repositories") ?: return reply

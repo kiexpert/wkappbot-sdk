@@ -62,7 +62,7 @@ class GitHubOwnerAuthTest {
             if (requests.size == 1) install() else reply("repositories", repo(33), repo(44, push = false),
                 repo(55), repo(44).put("archived", true))
         }
-        assertEquals(listOf(GitHubOwnerAuth.Repo(33, "owner/repo-33")), api.repositoriesFor(validToken))
+        assertEquals(listOf(33L, 55L), api.repositoriesFor(validToken).map { it.id }) // no push and archived stay out
         assertEquals(listOf("/user/installations", "/user/installations/22/repositories"), requests.map { it.url.encodedPath })
         assertTrue(requests.all { it.url.host == "api.github.com" && it.header("Authorization") == "Bearer $validToken" })
     }
@@ -80,7 +80,7 @@ class GitHubOwnerAuthTest {
             assertEquals(why, access.refusal)
             assertFalse(why.screen.contains(validToken))
         }
-        val unpinned = ArrayDeque(listOf(install(), reply("repositories", repo(55))))
+        val unpinned = ArrayDeque(listOf(install(), reply("repositories", repo(55, push = false))))
         assertEquals(GitHubOwnerAuth.Refusal.NO_REPOSITORY,
             GitHubOwnerAuth(config) { unpinned.removeFirst() }.access(validToken).refusal)
         val replies = ArrayDeque(listOf(install(), reply("repositories", repo(33).put("full_name", "owner/renamed"))))
@@ -90,24 +90,42 @@ class GitHubOwnerAuthTest {
         assertTrue(runCatching { incomplete.repositoriesFor(validToken) }.isFailure)
     }
 
-    @Test fun furtherPermissionsAndAllRepositoriesSignInButStayCutToThePinnedOnes() {
+    @Test fun threeRepositoriesAreOfferedAnUntickedOrRemovedOneIsRefused() {
+        fun listed(vararg ids: Long) = ArrayDeque(listOf(install(), reply("repositories", *ids.map { repo(it) }.toTypedArray())))
+        val first = listed(33, 55, 66)
+        val offered = GitHubOwnerAuth(config) { first.removeFirst() }.repositoriesFor(validToken)
+        assertEquals(listOf(33L, 55L, 66L), offered.map { it.id })
+        var n = 0
+        val ticked = OwnerGitBindings.EMPTY.enroll(offered.filter { it.id != 66L }.map { it.id to it.fullName }, { "l${++n}" }, { "b${++n}" })
+        assertNull(ticked.find("owner/repo-66"))
+        assertEquals(2, ticked.entries.size)
+        val later = listed(33, 66)
+        val api = GitHubOwnerAuth(config) { later.removeFirst() }
+        assertFalse(api.canUse(validToken, GitHubOwnerAuth.Repo(55, "owner/repo-55"))) // removed from the installation
+        val other = GitHubOwnerAuth(config) { install(id = 23) }
+        assertFalse(other.canUse(validToken, GitHubOwnerAuth.Repo(33, "owner/repo-33")))
+        val old = OwnerGitBindings.single("owner/repo-33", 33, "work", true, null, "lease")
+        assertEquals("work", old.selected()!!.branch)
+    }
+
+    @Test fun furtherPermissionsAndAllRepositoriesSignIn() {
         for (installation in listOf(install(extra = true), install(selection = "all", extra = true))) {
             val replies = ArrayDeque(listOf(installation, reply("repositories", repo(33), repo(55), repo(66))))
             val access = GitHubOwnerAuth(config) { replies.removeFirst() }.access(validToken)
-            assertEquals(listOf(GitHubOwnerAuth.Repo(33, "owner/repo-33")), access.repositories)
+            assertEquals(listOf(33L, 55L, 66L), access.repositories.map { it.id })
             assertNull(access.refusal)
             assertEquals("write", access.permissions["actions"])
         }
     }
 
-    @Test fun aLongInstallationListIsPagedUntilThePinnedOnesAreSeen() {
+    @Test fun aLongInstallationListIsPagedToItsEnd() {
         val paths = mutableListOf<String>()
-        fun page(ids: LongRange) = reply("repositories", *ids.map { repo(it) }.toTypedArray()).put("total_count", 250)
+        fun page(ids: LongRange) = reply("repositories", *ids.map { repo(it) }.toTypedArray()).put("total_count", 200)
         val api = GitHubOwnerAuth(config) { req ->
             paths += req.url.toString().substringAfter("api.github.com")
-            when (paths.size) { 1 -> install(selection = "all"); 2 -> page(100L..199L); else -> page(1L..100L) }
+            when (paths.size) { 1 -> install(selection = "all"); 2 -> page(101L..200L); else -> page(1L..100L) }
         }
-        assertEquals(listOf(33L, 44L), api.repositoriesFor(validToken).map { it.id })
+        assertEquals(200, api.repositoriesFor(validToken).size)
         assertTrue(paths.last().endsWith("per_page=100&page=2"))
         assertEquals(3, paths.size)
         val short = ArrayDeque(listOf(install(), reply("repositories", repo(55)).put("total_count", 2)))
