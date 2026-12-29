@@ -86,11 +86,17 @@ CREATE TABLE public_rank15_gallery (
     fun ready(db: SQLiteDatabase): Boolean = db.version == 2 && fingerprint(db) == V2
 
     /** Initialize only a new private temporary file, never the published filename. */
-    fun initializeFresh(db: SQLiteDatabase, allowed: () -> Boolean): Boolean {
+    fun initializeFresh(db: SQLiteDatabase, allowed: () -> Boolean): Boolean =
+        initializeFresh(db, allowed) {}
+
+    fun initializeFresh(db: SQLiteDatabase, allowed: () -> Boolean,
+                        observe: (Rank15LocalCandidateBootstrap.Stage) -> Unit): Boolean {
         if (!allowed()) return false
         db.beginTransaction()
         try {
+            observe(Rank15LocalCandidateBootstrap.Stage.FRESH_PRECHECK)
             if (db.version != 0 || count(db, "SELECT count(*) FROM sqlite_master") != 0L || !allowed()) return false
+            observe(Rank15LocalCandidateBootstrap.Stage.FRESH_DDL)
             db.execSQL(schema)
             db.execSQL("ALTER TABLE local_rank15_observation_v2 RENAME TO local_rank15_observation")
             db.execSQL("CREATE INDEX idx_local_rank15_obs_lookup ON local_rank15_observation(mode,label_cp,rate_bucket)")
@@ -98,6 +104,7 @@ CREATE TABLE public_rank15_gallery (
             db.execSQL(publicSchema)
             db.execSQL(view)
             db.version = 2
+            observe(Rank15LocalCandidateBootstrap.Stage.FRESH_VERIFY)
             if (!ready(db) || !allowed()) return false
             db.setTransactionSuccessful()
             return true

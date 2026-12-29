@@ -53,7 +53,11 @@ internal object Rank15LocalStorageAndroidProof {
         val f = File(dir, Rank15LocalCandidateSchema.DB_NAME)
         check(Rank15LocalCandidateBootstrap.ensure(f){false} == Rank15LocalCandidateBootstrap.Outcome.REVOKED)
         check(!f.exists())
-        check(Rank15LocalCandidateBootstrap.ensure(f){true} == Rank15LocalCandidateBootstrap.Outcome.CREATED)
+        var stage = Rank15LocalCandidateBootstrap.Stage.VALIDATE_PARENT
+        val outcome = Rank15LocalCandidateBootstrap.ensure(f, { stage = it }) { true }
+        check(outcome == Rank15LocalCandidateBootstrap.Outcome.CREATED) {
+            "bootstrap outcome=$outcome stage=$stage published=${f.exists()}"
+        }
         val before = f.readBytes()
         check(Rank15LocalCandidateBootstrap.ensure(f){true} == Rank15LocalCandidateBootstrap.Outcome.EXISTS)
         check(before.contentEquals(f.readBytes()))
