@@ -196,6 +196,8 @@ case "$name" in
         # no program from the environment or gh's config file: a missing "true" only makes the command fail
         unset EDITOR VISUAL GIT_EDITOR GH_EDITOR GH_BROWSER BROWSER PAGER GH_PAGER
         export GH_EDITOR=true GH_BROWSER=true GH_PAGER=cat
+        # no usage statistics and no daily look for a newer gh: the app decides what leaves the phone and what it runs
+        export GH_TELEMETRY=false GH_NO_UPDATE_NOTIFIER=1
         exec "$program" "$@" ;;
 esac
 

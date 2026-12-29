@@ -55,6 +55,9 @@ refused gh pr create --editor; refused gh pr create -e; refused gh issue comment
 printf '#!/bin/sh\necho "$GH_EDITOR|$GH_BROWSER|$GH_PAGER"\n' > "$T/libwkt_gh.so"
 row "gh gets its own editor, browser and pager, not the environment's" \
     '[ "$(EDITOR=vim GH_EDITOR=vim GH_BROWSER=xdg-open GH_PAGER=less sh "$T/gh" pr list)" = "true|true|cat" ]'
+printf '#!/bin/sh\necho "$GH_TELEMETRY|$GH_NO_UPDATE_NOTIFIER"\n' > "$T/libwkt_gh.so"
+row "gh sends no usage data and looks for no new version, whatever the environment says" \
+    '[ "$(GH_TELEMETRY=log GH_NO_UPDATE_NOTIFIER= sh "$T/gh" pr list)" = "false|1" ]'
 rm "$T/libwkt_rg.so"
 row "a missing program with no argument is a failure, not a pass" '! sh "$T/rg" >/dev/null 2>&1'
 row "the script run under its own name off the phone does nothing and exits 0" 'sh "$here/wkguard-tool.sh" >/dev/null'
