@@ -1,0 +1,87 @@
+{
+  "id": "appbot-github-pending-tools-20261229",
+  "app": "wkappbot-sdk",
+  "title": "AppBot github_* pending tools 2026-12-29: 39 not_implemented classified (20 reads + 19 writes) by phone codex, first P0 public reads implemented (4 tools, 39->35, PR #1510 open), MCP whitelist workflow 403",
+  "title_ko": "앱봇 github_* 미구현 39개 분류와 P0 공개 읽기 4개 구현 (PR #1510)",
+  "desc": "Morning field lessons from 2026-12-29 on the AppBot GitHub connector. The r1762 full audit found 39 github_* tools in not_implemented. The phone codex sector (sectorId 3716ecccef25, task 752a343329184a6d) read GitHubPendingTools.kt (blob 90b14d7a, 18,182 bytes) with git read file and classified all 39: reads 20 + writes 19, with REST/GraphQL endpoints, auth scope, anonymous flag, priority P0-P3 and cautions. PR #1510 (OPEN, branch feat/github-not-implemented-batch1, head b1cf808, base 884ca7d, 7 files +343/-9) implements the four P0 public anonymous reads: github_get_issue_comment_reactions, github_get_pr_reactions, github_get_pr_review_comment_reactions (issues/comments/{id}/reactions, issues/{pr}/reactions, pulls/comments/{id}/reactions) and github_search_repositories (GET /search/repositories?q=... [+org:...]). GitHubPendingTools 39 -> 35 (42 implemented / 35 pending); new GitHubPublicReads -> GitHubTools -> GitHubReadRouter (public anonymous first, 401/403/404 and 422 for search fall back to GitHubAccess.resolve only for registered repos), reusing GitHubPaging (per_page 100, max 10 pages) and GitHubTrim. Local GitHub tests 78/78 PASS (12 classes). CI: Build debug APK success but the Emulator MCP fast smoke failed on the github_read whitelist in .github/workflows/scripts/android-appbot-mcp-check.sh (4 names missing; workflows permission 403, patch in a <details> block). Roadmap: P1 7 need user auth /user and contract decisions; P2 6; P3 3; writes 19 gated.",
+  "steps": [
+    "TRIGGER: you ask which github_* tools are missing or how to implement them. ACTION: use the 39-tool classification from the r1762 audit (REPORT.md) produced by the phone codex sector (sectorId 3716ecccef25, task 752a343329184a6d): total 39 = reads 20 + writes 19. P0 (public anonymous GET, the 4 implemented in PR #1510): github_get_issue_comment_reactions, github_get_pr_reactions, github_get_pr_review_comment_reactions, github_search_repositories. P1 7 need user-auth /user: github_get_profile, github_get_user_login, github_list_repositories, github_list_repositories_by_affiliation, github_get_repo_collaborator_permission, github_list_user_org_memberships, github_list_user_orgs — the phone owner Git is not_enrolled, so two contract decisions come first: how a /user response called with owner credentials relates to repo registration binding, and whether page_offset/page_size in github_list_repositories are row or page offsets.",
+    "TRIGGER: you plan P2, P3 or write tools. ACTION: P2 6 — github_fetch (route GitHub URLs to existing read tools, never a generic HTTP proxy), github_get_users_recent_prs_in_repo, github_list_installations, github_list_installed_accounts, github_list_repositories_by_installation, github_search; P3 3 — github_download_user_content (no single REST API; URL/redirect allow-list, SSRF guard, size/MIME limits, no token to foreign hosts), two installed-repository search tools. Writes 19 (W): every one must pass a paired MCP session + owner GitHub registration + exact repository match + GitHub permission check + approval; repo-less writes (#6 dismiss review, #31, #37) stay blocked until a trusted GraphQL node-ID to repository procedure exists; GraphQL tools (6 dismissPullRequestReview, 8 enablePrMerge via enablePullRequestAutoMerge, 31, 37) are auth-required and must check errors[] even on HTTP 200.",
+    "TRIGGER: you implement or test PR #1510's four reads. ACTION: PR #1510 (OPEN, branch feat/github-not-implemented-batch1, head b1cf8087d9b0e3e8c61dab80022f943cd6af7bd5, base main 884ca7d, 7 files +343/-9). Mapping: github_get_issue_comment_reactions -> GET /repos/{repo}/issues/comments/{comment_id}/reactions; github_get_pr_reactions -> GET /repos/{repo}/issues/{pr_number}/reactions (PR body reactions use the Issues API); github_get_pr_review_comment_reactions -> GET /repos/{repo}/pulls/comments/{comment_id}/reactions; github_search_repositories -> GET /search/repositories?q={query}[+org:{org}] with org only as a typed qualifier, topn/page/per_page and incomplete_results passed through. New GitHubPublicReads (same pattern as GitHubQueryReads, argv `git read <verb> <json>`) is registered in GitHubTools and joins GitHubReadRouter: public anonymous first, 401/403/404 (422 for search) fall back to GitHubAccess.resolve only for a registered repo. Reuse GitHubPaging (per_page 100, up to 10 pages, total_count/returned_count/truncated/next_page/truncation_reason) and GitHubTrim. Published names/arguments unchanged; these 4 now publish real schemas with readOnlyHint:true. GitHubPendingTools 39 -> 35; android-git-proof/GITHUB-CONNECTOR-PARITY.md 42 implemented / 35 pending; mcp-tools-contract.json unchanged (names list).",
+    "TRIGGER: you quote PR #1510 test results. ACTION: local kotlinc + JUnit, GitHub-related 12 test classes 78/78 OK; new GitHubPublicReadsTest 7 cases (schema/annotations/alias repository_full_name routing; three reaction paths URL and trim; 101-item multi-page and 429 truncation report; search URL q=appbot+stt+org%3Akiexpert&per_page=2&page=1, topn cap, incomplete_results; 404/422/invalid response and 13 invalid args; router anonymous-first and unpaired gate text); GitHubPendingTest 39 -> 35. Minimal okhttp3 stubs were used on the host; GitHubOwnerAuthTest and GitHubEndpointsTest (fake device-flow server with real okhttp) compile only there — CI gradle testDebugUnitTest runs them. Endpoint checks with an authenticated gh api session: reaction arrays empty arrays for #1432 comment, #1506 PR and cli/cli review comment 332430752; search/repositories?q=appbot+org%3Akiexpert -> total_count 1, kiexpert/wkappbot-sdk. Direct anonymous curl on the host got 403 (shared IP unauthenticated rate limit), so anonymous access rests on the GitHub REST documentation.",
+    "TRIGGER: CI on PR #1510 fails the Emulator MCP fast smoke. ACTION: AssertionError ('github_get_issue_comment_reactions', {'readOnlyHint': True, 'destructiveHint': False, 'openWorldHint': True}) because the github_read whitelist in .github/workflows/scripts/android-appbot-mcp-check.sh (lines 557-586) lacks the 4 new names; all other assertions pass (destructiveHint true only for github_merge_pull_request, openWorldHint github_read union github_write). The GitHub App token has no workflows permission (403 refusing to allow a GitHub App to create or update workflow), so the 4-line patch (add github_get_issue_comment_reactions, github_get_pr_reactions, github_get_pr_review_comment_reactions, github_search_repositories before github_list_pr_changed_filenames) sits in a <details> block in the PR comment and in local commit 430d428, not on the branch. Build debug APK, JVM host gate proof, Owner Git host QA and others pass.",
+    "TRIGGER: you report availability on the phone. ACTION: PR #1510 is OPEN, not merged and not in r1762; after merge and release check that tools/list drops these 4 names from not_implemented (tools/list had 154 tools on r1762).",
+    "NAVIGATION: commands and checklists -> appbot-github-pending-tools-20261229-howto; dated evidence, the 39-tool table and PR #1510 values -> appbot-github-pending-tools-20261229-ref. Related: appbot-phone-builtin-tools, appbot-mcp-gateway."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-github-pending-tools-20261229",
+      "expect": "github_* 39 classification, P0 4 implementation rules, workflow whitelist 403",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-github-pending-tools-20261229-howto",
+      "expect": "github_* implementation checklist, tests and whitelist patch steps",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-github-pending-tools-20261229-ref",
+      "expect": "39-tool table, PR #1510 evidence and CI details",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "appbot",
+    "github_*",
+    "not_implemented",
+    "39",
+    "39→35",
+    "읽기 20",
+    "쓰기 19",
+    "PR #1510",
+    "github_get_issue_comment_reactions",
+    "github_get_pr_reactions",
+    "github_get_pr_review_comment_reactions",
+    "github_search_repositories",
+    "GitHubPendingTools",
+    "GitHubPublicReads",
+    "GitHubReadRouter",
+    "GitHubPaging",
+    "GitHubTrim",
+    "public anonymous",
+    "공개 익명",
+    "P0",
+    "P1",
+    "P2",
+    "P3",
+    "78/78",
+    "GitHubPublicReadsTest",
+    "workflows 403",
+    "android-appbot-mcp-check.sh",
+    "Emulator MCP fast smoke",
+    "r1762",
+    "codex",
+    "sector 3716ecccef25",
+    "roadmap",
+    "주인님",
+    "3tier",
+    "core",
+    "t1"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/GitHubPublicReads.kt",
+    "android-appbot/app/src/main/java/**/appbot/GitHubTools.kt",
+    "android-appbot/app/src/main/java/**/appbot/GitHubReadRouter.kt",
+    "android-appbot/app/src/main/java/**/appbot/GitHubPendingTools.kt",
+    "android-appbot/app/src/test/java/**/appbot/GitHubPublicReadsTest.kt",
+    "android-appbot/app/src/test/java/**/appbot/GitHubPendingTest.kt",
+    "android-git-proof/GITHUB-CONNECTOR-PARITY.md",
+    ".github/workflows/scripts/android-appbot-mcp-check.sh"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-29",
+  "updated": "2026-12-29",
+  "version": "1.0"
+}
