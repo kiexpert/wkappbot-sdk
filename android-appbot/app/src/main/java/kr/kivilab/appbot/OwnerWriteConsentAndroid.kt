@@ -45,24 +45,27 @@ object OwnerWrite {
  */
 class OwnerWriteConsentActivity : Activity() {
     private var cardId = ""
+    private lateinit var prompt: LockPrompt
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setShowWhenLocked27()
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        cardId = intent.getStringExtra(EXTRA_ID).orEmpty()
+        prompt = LockPrompt(savedInstanceState?.getString(ASKED))
+        cardId = prompt.shown(intent.getStringExtra(EXTRA_ID).orEmpty())
         val card = OwnerWrite.consent(this).card(cardId) ?: run { finish(); return }
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 96, 48, 48) }
         fun label(t: String, size: Float = 16f) = TextView(this).apply { text = t; textSize = size; page.addView(this) }
         label("${card.name} wants to write to GitHub", 22f)
         label("If you allow it, this connection can read your enrolled repository, comment, change issues and pull requests, and commit and push there, until you revoke it in AppBot settings.")
         Button(this).apply { text = "Allow"; filterTouchesWhenObscured = true; setOnClickListener { confirm() }; page.addView(this) }
-        Button(this).apply { text = "Deny"; setOnClickListener { decide(false) }; page.addView(this) }
+        Button(this).apply { text = "Deny"; setOnClickListener { decide(card.id, false) }; page.addView(this) }
         setContentView(page)
     }
 
     override fun onNewIntent(next: Intent) {
         super.onNewIntent(next)
+        if (prompt.askedFor != null) return // the open prompt keeps its card; the other one stays in its notification
         setIntent(next)
         recreate()
     }
@@ -74,23 +77,48 @@ class OwnerWriteConsentActivity : Activity() {
     @Suppress("DEPRECATION") // the platform prompt for PIN, pattern, password or fingerprint on every API level we support
     private fun confirm() {
         val keyguard = getSystemService(KeyguardManager::class.java)
-        val prompt = if (keyguard.isDeviceSecure) keyguard.createConfirmDeviceCredentialIntent("Allow GitHub writing", null) else null
-        if (prompt == null) Toast.makeText(this, "Set a screen lock on this phone first", Toast.LENGTH_LONG).show()
-        else startActivityForResult(prompt, CONFIRM)
+        val card = OwnerWrite.consent(this).card(cardId) ?: run { finish(); return }
+        val ask = if (keyguard.isDeviceSecure) keyguard.createConfirmDeviceCredentialIntent(
+            "Allow GitHub writing", "${card.name} asks to write to GitHub") else null
+        if (ask == null) Toast.makeText(this, "Set a screen lock on this phone first", Toast.LENGTH_LONG).show()
+        else if (prompt.ask(card.id)) {
+            promptOpen = true
+            startActivityForResult(ask, CONFIRM)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(ASKED, prompt.askedFor)
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) promptOpen = false
+        super.onDestroy()
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode == CONFIRM && resultCode == RESULT_OK) decide(true)
+        if (requestCode != CONFIRM) return
+        promptOpen = false
+        val asked = prompt.closed(resultCode == RESULT_OK) ?: return
+        decide(asked, true)
     }
 
-    private fun decide(allow: Boolean) {
-        if (!OwnerWrite.consent(this).decide(cardId, allow)) Toast.makeText(this, "This request has expired", Toast.LENGTH_SHORT).show()
-        OwnerWriteNotice.clear(this, cardId)
+    private fun decide(id: String, allow: Boolean) {
+        if (!OwnerWrite.consent(this).decide(id, allow)) Toast.makeText(this, "This request has expired", Toast.LENGTH_SHORT).show()
+        OwnerWriteNotice.clear(this, id)
         finish()
     }
 
-    companion object { const val EXTRA_ID = "card"; private const val CONFIRM = 1 }
+    companion object {
+        const val EXTRA_ID = "card"
+        private const val ASKED = "asked"
+        private const val CONFIRM = 1
+        /** While a lock prompt is open, a new card only notifies; it does not come up over the prompt. */
+        @Volatile var promptOpen = false
+            private set
+    }
 }
 
 /** The notification that opens the card. It can deny, but allowing always goes through the card and the screen lock. */
@@ -110,12 +138,13 @@ object OwnerWriteNotice {
                 .putExtra(OwnerWriteConsentActivity.EXTRA_ID, card.id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             nm.notify(card.id, NOTIFICATION_ID, Notification.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle("${card.name} wants to write to GitHub").setContentText("Tap to allow or deny")
-                .setCategory(Notification.CATEGORY_CALL).setFullScreenIntent(open, true).setContentIntent(open).setAutoCancel(true)
+                .setCategory(Notification.CATEGORY_CALL).setContentIntent(open).setAutoCancel(true)
+                .apply { if (!OwnerWriteConsentActivity.promptOpen) setFullScreenIntent(open, true) }
                 .setTimeoutAfter(OwnerWriteConsent.TTL_MS)
                 .addAction(Notification.Action.Builder(Icon.createWithResource(ctx, android.R.drawable.ic_menu_close_clear_cancel), "Deny", deny).build())
                 .build())
         }
-        runCatching { ctx.startActivity(intent) } // as for the connection card: the notification carries it when this is not allowed
+        if (!OwnerWriteConsentActivity.promptOpen) runCatching { ctx.startActivity(intent) } // as for the connection card: the notification carries it when this is not allowed
     }
 
     fun clear(ctx: Context, id: String) {

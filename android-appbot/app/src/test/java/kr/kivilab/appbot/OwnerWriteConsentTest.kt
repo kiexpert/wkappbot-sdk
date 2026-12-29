@@ -81,6 +81,33 @@ class OwnerWriteConsentTest {
         assertFalse(call().allowed)
     }
 
+    @Test fun aCardThatArrivesDuringTheLockPromptIsNotTheOneGranted() {
+        val cardA = consent.ask(a.tokenId, a.name).card.id
+        val prompt = LockPrompt()
+        assertTrue(prompt.ask(cardA))
+        val cardB = consent.ask(b.tokenId, b.name).card.id
+        assertEquals(cardA, prompt.shown(cardB))
+        assertFalse(prompt.ask(cardB))
+        // the activity is recreated from its saved id before the result arrives
+        val restored = LockPrompt(prompt.askedFor)
+        assertTrue(consent.decide(restored.closed(true)!!, true))
+        assertTrue(call().allowed)
+        assertFalse(call(b).allowed)
+        assertNull(restored.closed(true))
+    }
+
+    @Test fun aClosedOrFailedPromptGrantsNothingAndAGoneCardStaysGone() {
+        val prompt = LockPrompt()
+        assertNull(prompt.closed(true))
+        val id = consent.ask(a.tokenId, a.name).card.id
+        prompt.ask(id)
+        assertNull(prompt.closed(false))
+        prompt.ask(id)
+        now += OwnerWriteConsent.TTL_MS
+        assertFalse(consent.decide(prompt.closed(true)!!, true))
+        assertFalse(call().allowed)
+    }
+
     @Test fun noGrantAndNoCardOffTheGatewayBridge() {
         tap()
         for (d in listOf(call(bridge = false), call(base = "http://127.0.0.1:8765"), call(base = "https://x.trycloudflare.com"),
