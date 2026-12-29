@@ -3,6 +3,8 @@
 `wkhush` CLI는 **`experiments/wk-shorthand-cpp/` 코어(헤더 3개 + C ABI 2파일 + 파이프 1파일)를 그대로
 감싸는 얇은 실행 파일**이다. 플랫폼마다 소스는 같고 컴파일러/래퍼만 다르다.
 
+> 공식 명칭 **`WK-Hush 1024`** — Wisdom Kernel Hush Shorthand 1024 Tracker · 위즈덤커널 허쉬 속삭속기 1024 트래커 (`wkhush`는 CLI 실행 파일 이름)
+
 | 플랫폼 | 형태 | 이번 PR에서 한 것 | 상태 |
 | --- | --- | --- | --- |
 | Linux `x86_64` | `wkhush` CLI (`C++20 -O3`) | 실제 빌드 + 계약 테스트 PASS | **실측 완료** |
