@@ -47,10 +47,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/red"
+          # curl, not gh api: gh refuses to print a log that holds colour codes. -L drops the token on the redirect.
+          log() { curl -sfL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$1/logs"; }
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
             --jq '[.jobs[] | select(.conclusion == "failure")][:3][] | [.id, (([.steps[] | select(.conclusion == "failure")][0].name) // .name)] | @tsv' > "$RUNNER_TEMP/red/jobs.tsv"
           while IFS=$'\t' read -r id step; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "$RUNNER_TEMP/red/$id.log" || echo "log not available" > "$RUNNER_TEMP/red/$id.log"
+            log "$id" > "$RUNNER_TEMP/red/$id.log" || echo "log not available" > "$RUNNER_TEMP/red/$id.log"
           done < "$RUNNER_TEMP/red/jobs.tsv"
       - name: Road 1, Workers AI through the gateway
         if: steps.switch.outputs.enabled == 'true' && steps.switch.outputs.road1 == 'true'
@@ -120,11 +122,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          asked=0
           for id in 162403471427 162391667070 162367283295 162270473569 162673448619; do
-            if ! gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "$RUNNER_TEMP/$id.log"; then echo "job $id: log gone"; continue; fi
+            if ! curl -sfL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "$RUNNER_TEMP/$id.log"; then echo "job $id: log gone"; continue; fi
             step=$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id" --jq '(([.steps[] | select(.conclusion == "failure")][0].name) // .name)')
             echo "== job $id"
             python3 .github/workflows/scripts/qa_triage.py --log "$RUNNER_TEMP/$id.log" --step "$step" --road2 http://127.0.0.1:8871 \
               --out "$RUNNER_TEMP/$id.md"
             cat "$RUNNER_TEMP/$id.md" | tee -a "$GITHUB_STEP_SUMMARY"
+            asked=$((asked + 1))
           done
+          [ "$asked" -gt 0 ] || { echo "FAIL: no old log could be fetched, nothing was measured"; exit 1; }
