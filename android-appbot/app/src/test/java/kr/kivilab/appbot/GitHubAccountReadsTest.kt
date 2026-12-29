@@ -269,4 +269,26 @@ class GitHubAccountReadsTest {
         assertEquals("github_not_found_or_private", missing.getString("error")); assertEquals(404, missing.getInt("http_status"))
         assertFalse(missing.has("owner_error"))
     }
+
+    @Test fun aNamedTokenConnectionGetsNoAccountReadEvenWithTheOwnersGrant() {
+        val store = object : OwnerWriteConsent.Store {
+            var text: String? = null
+            override fun read() = text
+            override fun write(json: String): Boolean { text = json; return true }
+        }
+        val consent = OwnerWriteConsent(store)
+        val named = OwnerAsk("digest", "claude.ai")
+        consent.decide(consent.ask(named.tokenId, named.name).card.id, true)
+        val granted = consent.decision(true, false, OwnerWriteConsent.GATEWAY, true, named)
+        assertTrue(granted.allowed)
+        val phone = consent.decision(true, true, OwnerWriteConsent.GATEWAY, false, null)
+        for (name in GitHubAccountReads.names) {
+            val argv = GitHubAccountReads.argv(name, JSONObject(if (name == GitHubAccountReads.COLLABORATOR_PERMISSION)
+                """{"repository_full_name":"owner/repo","username":"alice"}""" else "{}"))!!
+            val refused = GitHubAccountReads.refusal(argv, granted.ask != null)
+            assertTrue(name, refused!!.contains("phone sign-in"))
+            assertNull(name, GitHubAccountReads.refusal(argv, phone.ask != null))
+        }
+        assertNull(GitHubAccountReads.refusal(listOf("git", "read", "repo", "{}"), true))
+    }
 }

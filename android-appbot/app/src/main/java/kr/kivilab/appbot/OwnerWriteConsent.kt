@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
 
-/** The named connection a refused owner write may ask the owner about. [tokenId] is the token's digest, never the token. */
+/** A named connection on the bridge: the one a refused owner write may ask the owner about. [tokenId] is the token's digest, never the token. */
 data class OwnerAsk(val tokenId: String, val name: String)
 
 /**
@@ -71,7 +71,7 @@ class OwnerWriteConsent(private val store: Store, private val clock: () -> Long 
         if (tokenId in grants()) save(grants() - tokenId)
     }
 
-    /** May this request write as the owner, and if not, may it ask? Every owner gate reads this one answer. */
+    /** May this request write as the owner, and which named connection is it, if one? Every owner gate reads this one answer. */
     class Decision(val allowed: Boolean, val ask: OwnerAsk?)
 
     fun decision(release: Boolean, oauthAuthorized: Boolean, publicBase: String?, viaBridge: Boolean, named: OwnerAsk?): Decision {
@@ -80,7 +80,7 @@ class OwnerWriteConsent(private val store: Store, private val clock: () -> Long 
         if (oauthAuthorized) return Decision(true, null)
         // a named token needs the app's own bridge: the origin header alone can be typed by a loopback or tunnel client
         if (!release || !viaBridge || named == null) return Decision(false, null)
-        return if (allowed(named.tokenId)) Decision(true, null) else Decision(false, named)
+        return Decision(allowed(named.tokenId), named)
     }
 
     companion object {

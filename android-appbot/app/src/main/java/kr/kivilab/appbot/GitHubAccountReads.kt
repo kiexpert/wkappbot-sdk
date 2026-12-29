@@ -73,6 +73,10 @@ internal object GitHubAccountReads {
         return listOf("git", "read", verb, a.toString()).takeIf { parse(it) != null }
     }
 
+    /** These read the whole account, more than a named connection's grant (the enrolled repository) covers. */
+    fun refusal(a: List<String>, namedConnection: Boolean): String? =
+        if (namedConnection && owns(a)) "This account read needs the phone sign-in connection; a named-token connection cannot use it." else null
+
     fun owns(a: List<String>) = a.take(2) == listOf("git", "read") && a.getOrNull(2) in verbs.values
 
     private fun int(v: Any?): Int? = when (v) { is Int -> v; is Long -> v.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt(); else -> null }
