@@ -4,8 +4,8 @@
   android-appbot-browser-shot-proof.py      run with URL and TOKEN set, on the booted emulator, from the MCP check
   android-appbot-browser-shot-proof.py      without them: check the PNG reader itself; needs no device
 
-Two rows: a page the agent opened and nobody has seen, and a page that was on screen and then got covered.
-The page is one known colour, so a blank picture cannot pass.
+Each row's page is one known colour, so a blank picture cannot pass, and every new page has its own colour, so
+an old picture cannot pass either.
 """
 import base64
 import json
@@ -18,6 +18,12 @@ import urllib.request
 import zlib
 
 COLOUR = (12, 200, 90)
+# A real site paints from script: these pages have the colour only if their frames run.
+PAGES = {
+    "plain": "<body style='margin:0;background:rgb(%d,%d,%d)'></body>",
+    "frame": "<body style='margin:0'><script>requestAnimationFrame(function(){requestAnimationFrame(function(){"
+             "document.body.style.cssText='margin:0;height:100vh;background:rgb(%d,%d,%d)'})})</script></body>",
+}
 
 
 def pixels(png):
@@ -58,11 +64,11 @@ def pixels(png):
     return width, height, lambda x, y: tuple(rows[y][x * n:x * n + 3])
 
 
-def judge(png):
+def judge(png, colour=COLOUR):
     """None when the picture shows the page's colour, else what it shows instead."""
     width, height, pixel = pixels(png)
     seen = [pixel(width * i // 8, height * j // 8) for i in range(1, 8) for j in range(1, 8)]
-    right = sum(all(abs(a - b) <= 6 for a, b in zip(p, COLOUR)) for p in seen)
+    right = sum(all(abs(a - b) <= 6 for a, b in zip(p, colour)) for p in seen)
     return None if right >= 45 else "%dx%d, %d of %d points have the page colour, first point %s" % (
         width, height, right, len(seen), seen[0])
 
@@ -95,12 +101,12 @@ def cover():
     raise SystemExit("FAIL: Settings never came to the front: " + focused())
 
 
-def shot(row):
+def shot(row, colour):
     refused, text = tool("browser_screenshot", {})
     answer = json.loads(text)
     if refused or not answer.get("ok", True):
         return "%s: refused: %s" % (row, text[:200])
-    wrong = judge(base64.b64decode(answer["result"]))
+    wrong = judge(base64.b64decode(answer["result"]), colour)
     front = focused()
     if "com.android.settings" not in front:
         return "%s: the screenshot brought something else forward: %s" % (row, front)
@@ -110,27 +116,45 @@ def shot(row):
     return None
 
 
-def proof():
-    page = "data:text/html,<title>wk-shot</title><body style='margin:0;background:rgb(%d,%d,%d)'></body>" % COLOUR
+def open_page(kind, colour):
+    page = "data:text/html,<title>wk-shot</title>" + PAGES[kind] % colour
     refused, text = tool("browser_open", {"url": page})
     assert not refused and "wk-shot" in text, text
-    cover()
-    failed = [shot("a page nobody has seen, another app in front")]
+    time.sleep(2)
+
+
+def show():
+    """The browser comes to the front, as for a login the owner does himself; the agent keeps control until a touch."""
     refused, text = tool("browser_need_human", {"reason": "shot proof", "touchToTakeover": True})
     assert not refused, text
     for _ in range(60):
         if "BrowserActivity" in focused():
-            break
+            time.sleep(3)
+            return
         time.sleep(1)
-    else:
-        raise SystemExit("FAIL: the browser never came to the front: " + focused())
-    time.sleep(3)
+    raise SystemExit("FAIL: the browser never came to the front: " + focused())
+
+
+def proof():
+    failed = []
     cover()
-    failed.append(shot("a page that was on screen, another app in front now"))
+    open_page("plain", COLOUR)
+    failed.append(shot("a page nobody has seen", COLOUR))
+    show()
+    cover()
+    failed.append(shot("a page that was on screen, now covered", COLOUR))
+    open_page("plain", (200, 30, 90))
+    failed.append(shot("a new page opened while the browser is covered", (200, 30, 90)))
+    open_page("frame", (30, 60, 210))
+    failed.append(shot("a script-painted page opened while covered", (30, 60, 210)))
+    show()
+    adb("input", "keyevent", "BACK")  # put away: the page was in a window once and is in none now
+    time.sleep(2)
+    cover()
+    open_page("frame", (220, 140, 20))
+    failed.append(shot("a script-painted page after the browser was put away", (220, 140, 20)))
     adb("am", "force-stop", "com.android.settings")
     time.sleep(2)
-    if "BrowserActivity" in focused():  # the owner's screen is as it was: put the browser away again
-        adb("input", "keyevent", "BACK")
     failed = [f for f in failed if f]
     if failed:
         raise SystemExit("FAIL: " + "; ".join(failed))
