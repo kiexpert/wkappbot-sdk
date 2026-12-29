@@ -6,7 +6,7 @@ import java.security.SecureRandom
  * One owner consent per OAuth connection, answered on the PHONE (replaces typing a pairing code into the web page).
  * /authorize is reachable over the public tunnel, so the web page can never approve by itself: it only creates a pending
  * request and polls. At most one request is pending at a time and each lives [TTL_MS]; the phone shows the client name,
- * the redirect host and what the client gets, with one Allow button.
+ * the redirect host and what the client gets, with one Allow button; allowing also takes the phone's screen lock.
  */
 class OAuthApproval(private val clock: () -> Long = System::currentTimeMillis) {
     enum class State { PENDING, APPROVED, DENIED, EXPIRED, UNKNOWN }
@@ -35,7 +35,9 @@ class OAuthApproval(private val clock: () -> Long = System::currentTimeMillis) {
 
     @Synchronized fun pending(): Pending? = current?.takeIf { clock() < it.expiresAt && it.state == State.PENDING }
 
-    @Synchronized fun decide(id: String, allow: Boolean): Boolean {
+    /** [unlocked]: the owner has just confirmed the phone's screen lock. Without it an allow changes nothing. */
+    @Synchronized fun decide(id: String, allow: Boolean, unlocked: Boolean): Boolean {
+        if (allow && !unlocked) return false
         val c = current?.takeIf { it.id == id && clock() < it.expiresAt && it.state == State.PENDING } ?: return false
         c.state = if (allow) State.APPROVED else State.DENIED
         consentEvents++

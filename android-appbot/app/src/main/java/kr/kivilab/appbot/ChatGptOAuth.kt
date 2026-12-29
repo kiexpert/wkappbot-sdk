@@ -208,7 +208,7 @@ object ChatGptOAuth {
                 val host = Regex("^https://([^/]+)").find(p["redirect_uri"].orEmpty())?.groupValues?.get(1).orEmpty()
                 val pend = approval.request(p.filterKeys { it in names }, regd?.optString("client_name").orEmpty(), host)
                 if (pend != null) ConsentLauncher.show(ctx, pend.id)
-                val waiting = if (pend != null) """<p id="s">Waiting for approval on your phone&hellip; tap <b>Allow</b> on the WKAppBot card.</p>
+                val waiting = if (pend != null) """<p id="s">Waiting for approval on your phone&hellip; tap <b>Allow</b> on the WKAppBot card and confirm with your screen lock.</p>
 <script>const id="${pend.id}";(function poll(){fetch("/authorize/status?id="+id,{cache:"no-store"}).then(r=>r.json()).then(j=>{
 if(j.state==="approved"&&j.redirect){location.href=j.redirect}else if(j.state==="pending"){setTimeout(poll,1000)}
 else{document.getElementById("s").textContent="This request was "+j.state+". Start the connection again."}}).catch(()=>setTimeout(poll,2000))})()</script>"""

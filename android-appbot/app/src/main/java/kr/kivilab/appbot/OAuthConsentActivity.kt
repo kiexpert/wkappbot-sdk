@@ -1,6 +1,7 @@
 package kr.kivilab.appbot
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -15,8 +16,11 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** The single consent card: name, where it connects from, what it gets, one Allow. Not exported. */
+/** The single consent card: name, where it connects from, what it gets, one Allow confirmed by the screen lock. Not exported. */
 class OAuthConsentActivity : Activity() {
+    private var cardId = ""
+    private lateinit var refusal: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true); setTurnScreenOn(true)
@@ -27,9 +31,13 @@ class OAuthConsentActivity : Activity() {
         label("${pend.clientName} wants to connect", 22f)
         label("From ${pend.redirectHost}")
         label("It will be able to read the screen, tap, type and send you messages through AppBot. Only allow your own request.")
-        Button(this).apply { text = "Allow"; setOnClickListener { decide(pend.id, true) }; page.addView(this) }
+        cardId = pend.id
+        refusal = label("")
+        Button(this).apply { text = "Allow"; filterTouchesWhenObscured = true; setOnClickListener { confirm() }; page.addView(this) }
         Button(this).apply { text = "Deny"; setOnClickListener { decide(pend.id, false) }; page.addView(this) }
         setContentView(page)
+        // the notification's Allow opens this card and goes straight to the screen lock
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_CONFIRM, false)) confirm()
         // the card closes itself when its request is decided elsewhere (notification button, pairing code) or expires
         val h = android.os.Handler(android.os.Looper.getMainLooper())
         h.post(object : Runnable { override fun run() {
@@ -38,11 +46,34 @@ class OAuthConsentActivity : Activity() {
         } })
     }
 
+    override fun onNewIntent(next: Intent) {
+        super.onNewIntent(next)
+        setIntent(next)
+        if (next.getBooleanExtra(EXTRA_CONFIRM, false) && cardId == ChatGptOAuth.approval.pending()?.id) confirm()
+        else recreate()
+    }
+
+    @Suppress("DEPRECATION") // the platform prompt for PIN, pattern, password or fingerprint on every API level we support
+    private fun confirm() {
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        val prompt = if (keyguard.isDeviceSecure) keyguard.createConfirmDeviceCredentialIntent("Allow this connection", null) else null
+        if (prompt == null) refusal.text = "This phone has no screen lock, so nothing can be allowed. Set one in Settings, then tap Allow again."
+        else startActivityForResult(prompt, CONFIRM)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == CONFIRM && resultCode == RESULT_OK) decide(cardId, true)
+    }
+
     private fun decide(id: String, allow: Boolean) {
-        ChatGptOAuth.approval.decide(id, allow)
+        // allow reaches here only from the screen lock's own result
+        ChatGptOAuth.approval.decide(id, allow, unlocked = allow)
         ConsentLauncher.clear(this)
         finish()
     }
+
+    companion object { const val EXTRA_CONFIRM = "confirm"; private const val CONFIRM = 1 }
 }
 
 /** Puts the consent card in front of the owner: a full-screen-intent notification, plus a direct start when allowed. */
@@ -59,12 +90,8 @@ object ConsentLauncher {
         }
     }
 
-    /** The notification itself carries the answer: one tap on Allow, with no card to open first. */
-    private fun action(ctx: Context, id: String, allow: Boolean, title: String): Notification.Action {
-        val i = Intent(ConsentReceiver.ACTION).setPackage(ctx.packageName).putExtra("id", id).putExtra("allow", allow)
-        val pi = PendingIntent.getBroadcast(ctx, if (allow) 1 else 2, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return Notification.Action.Builder(Icon.createWithResource(ctx, android.R.drawable.ic_menu_send), title, pi).build()
-    }
+    private fun action(ctx: Context, title: String, pi: PendingIntent) =
+        Notification.Action.Builder(Icon.createWithResource(ctx, android.R.drawable.ic_menu_send), title, pi).build()
 
     fun show(ctx: Context, id: String) {
         val intent = Intent(ctx, OAuthConsentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -72,20 +99,25 @@ object ConsentLauncher {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "AppBot connection requests", NotificationManager.IMPORTANCE_HIGH))
             val pi = PendingIntent.getActivity(ctx, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            // Allow opens the card at the screen lock; Deny answers from the shade
+            val allow = PendingIntent.getActivity(ctx, 1, Intent(intent).putExtra(OAuthConsentActivity.EXTRA_CONFIRM, true),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val deny = PendingIntent.getBroadcast(ctx, 2, Intent(ConsentReceiver.ACTION).setPackage(ctx.packageName).putExtra("id", id),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             nm.notify(NOTIFICATION_ID, Notification.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle("An AI wants to connect").setContentText("Tap to allow or deny")
                 .setCategory(Notification.CATEGORY_CALL).setFullScreenIntent(pi, true).setContentIntent(pi).setAutoCancel(true)
-                .addAction(action(ctx, id, true, "Allow")).addAction(action(ctx, id, false, "Deny")).build())
+                .addAction(action(ctx, "Allow", allow)).addAction(action(ctx, "Deny", deny)).build())
         }
         runCatching { ctx.startActivity(intent) } // allowed while AppBot is visible or has a full-screen grant; otherwise the notification carries it
     }
 }
 
-/** Answer of the notification's Allow / Deny button. Not exported; same decision path as the card. */
+/** Answer of the notification's Deny button. Not exported; it can only refuse. */
 class ConsentReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         if (intent.action != ACTION) return
-        ChatGptOAuth.approval.decide(intent.getStringExtra("id").orEmpty(), intent.getBooleanExtra("allow", false))
+        ChatGptOAuth.approval.decide(intent.getStringExtra("id").orEmpty(), allow = false, unlocked = false)
         ConsentLauncher.clear(ctx)
     }
     companion object { const val ACTION = "kr.kivilab.appbot.CONSENT" }
