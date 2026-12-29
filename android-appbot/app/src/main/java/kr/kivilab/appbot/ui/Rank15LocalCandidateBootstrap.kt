@@ -7,6 +7,9 @@ import android.system.OsConstants
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.channels.FileChannel
+import java.nio.file.LinkOption
+import java.nio.file.StandardOpenOption
 
 /** Explicit authorized local-only creation, no overwrite. Build a complete empty v2 DB
  * beside the destination, close and fsync it, then atomically link without replacement.
@@ -54,12 +57,21 @@ internal object Rank15LocalCandidateBootstrap {
                 if (e.errno == OsConstants.EEXIST) return Outcome.EXISTS
                 throw e
             }
-            val dir = Os.open(parent.path, OsConstants.O_RDONLY or OsConstants.O_DIRECTORY, 0)
-            try { Os.fsync(dir) } finally { Os.close(dir) }
+            // Android public SDK does not expose O_DIRECTORY or O_NOFOLLOW.
+            // NIO's NOFOLLOW_LINKS opens the actual private directory without following a final symlink.
+            val before = Os.lstat(parent.path)
+            if (!OsConstants.S_ISDIR(before.st_mode)) return Outcome.UNAVAILABLE
+            FileChannel.open(parent.toPath(), StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS).use { dir ->
+                val current = Os.lstat(parent.path)
+                if (!OsConstants.S_ISDIR(current.st_mode) || current.st_dev != before.st_dev ||
+                    current.st_ino != before.st_ino) return Outcome.UNAVAILABLE
+                dir.force(true)
+            }
             return Outcome.CREATED
         } catch (_: IOException) { return Outcome.UNAVAILABLE }
         catch (_: ErrnoException) { return Outcome.UNAVAILABLE }
         catch (_: SecurityException) { return Outcome.UNAVAILABLE }
+        catch (_: UnsupportedOperationException) { return Outcome.UNAVAILABLE }
         finally {
             // Only this operation's own randomly named unpublished file and sidecars.
             temp?.let { candidate ->
