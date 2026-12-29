@@ -1,0 +1,120 @@
+{
+  "schema_version": "rank15-pool-v1",
+  "snapshot_at_kst": "2026-12-30T08:32:14+09:00",
+  "snapshot_method": "sqlite3.Connection.backup() from read-only connection (WAL-inclusive, single consistent snapshot)",
+  "release_tag": "rank15-main-pool-v1-20261230",
+  "release_url": "https://github.com/kiexpert/wkappbot-sdk/releases/tag/rank15-main-pool-v1-20261230",
+  "row_count": 114575,
+  "unique_sha256": 114575,
+  "distinct_frames_sha256": 100303,
+  "distinct_labels": 3916,
+  "by_lang": {
+    "ko": 110995,
+    "en-us": 3580
+  },
+  "by_noise": {
+    "clean": 83975,
+    "noisy": 30600
+  },
+  "by_mode": {
+    "normal": 58286,
+    "whisper": 56289
+  },
+  "by_source": {
+    "espeak-wasm": 109521,
+    "espeak-native": 4770,
+    "fleurs-ko_kr": 260,
+    "synthetic": 24
+  },
+  "by_origin": {
+    "WK15OBS2": 26370,
+    "R6_VARWARP": 26048,
+    "R9_SPEECH_SEP": 19795,
+    "R8_F3SCALE": 19536,
+    "R10_VAD_VOCODER": 5744,
+    "R11_3SEG_BYPASS": 4770,
+    "WK15CAN2": 4770,
+    "EN_R1_ESPEAK": 3580,
+    "R7_PREONSET": 1140,
+    "WK15OBS1": 962,
+    "IMPULSE_PHASE_LOCK": 868,
+    "RHYTHM_PLL": 456,
+    "SONG_CODEC_R1": 428,
+    "R5_PITCH_CLIP": 108
+  },
+  "by_round": {
+    "r6": 58150,
+    "r9-sep-light": 19795,
+    "r8-f3scale": 19536,
+    "r10-vad-vocoder": 5744,
+    "r11-3seg-bypass": 4770,
+    "en-r1": 3580,
+    "r7-preonset": 1140,
+    "ipl-1": 868,
+    "rr1": 456,
+    "song-codec": 428,
+    "r5": 108
+  },
+  "raw_bytes": 102875136,
+  "raw_sha256": "f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc",
+  "gzip_bytes": 28335015,
+  "gzip_sha256": "0489e9e94a60249fba4ac0e39f9cd90e6d925fee6fac6013dcc969ab51490c12",
+  "files": {
+    "main_pool.sqlite.gz": {
+      "bytes": 28335015,
+      "sha256": "0489e9e94a60249fba4ac0e39f9cd90e6d925fee6fac6013dcc969ab51490c12",
+      "command": "gzip -9 -n -c main_pool.sqlite",
+      "decompressed_sha256": "f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc",
+      "decompressed_bytes": 102875136
+    },
+    "main_pool.sqlite.gz.sha256": {
+      "format": "<sha256>  main_pool.sqlite.gz (sha256sum -c compatible)"
+    },
+    "manifest.json": {
+      "file": "manifest.json"
+    }
+  },
+  "evidence_composition": {
+    "synthetic_rows": 114315,
+    "synthetic_note": "eSpeak-NG WASM 1.52-dev / eSpeak-NG native 1.51 synthesis and derived synthetic sketch rows (incl. 24 synthetic interference-only clips, source='synthetic')",
+    "fleurs_rows": 260,
+    "fleurs_pct": 0.23,
+    "fleurs_note": "Rank15 sketch frames only (no raw audio) derived from 20 clips of Google FLEURS ko_kr dev (CC-BY-4.0); labels are opaque clip keys 'fleurs:<clip_id>'; origin=IMPULSE_PHASE_LOCK, round=ipl-1, 20 clean + 240 noisy noise-mix rows"
+  },
+  "license_note": "Released as part of the MIT-licensed wkappbot-sdk repository data experiments (research use). 114,315 of 114,575 rows are synthetic data: eSpeak-NG WASM 1.52-dev / eSpeak-NG native 1.51 TTS outputs and synthetic derived sketches (synthetic interference, time-warp, rhythm, song-codec, speech-separation derivations). 260 rows (0.23%, origin IMPULSE_PHASE_LOCK, source 'fleurs-ko_kr') are Rank15 sketch vectors derived from 20 clips of Google FLEURS ko_kr dev, licensed CC-BY-4.0 (https://huggingface.co/datasets/google/fleurs, Conneau et al. 2022, Google FLEURS: FEW-shot Learning via Unified Encoding of Speech). Attribution: Google FLEURS, CC-BY-4.0. No raw audio, PCM samples or recordings are included in this database: only Rank15 sketch frames (frames_blob) and SHA-256 digests (pcm_sha256). No personal or private recordings are included.",
+  "safety_checks": {
+    "sqlite_quick_check": "ok",
+    "sqlite_integrity_check": "ok",
+    "foreign_key_check_violations": 0,
+    "snapshot_logical_content_equal_to_source": true,
+    "frames_blob_sha256_checked": 114575,
+    "frames_blob_sha256_mismatches": 0,
+    "frames_blob_is_only_blob_column": true,
+    "frames_blob_audio_magic_hits": 0,
+    "raw_audio_or_wav_blobs": 0,
+    "email_pattern_hits": 0,
+    "url_pattern_hits": 0,
+    "internal_path_pattern_hits": 0,
+    "secret_token_pattern_hits": 0,
+    "public_marker_hits": 0,
+    "owner_pii_hits": 0,
+    "phone_or_rrn_regex_hits_outside_sha256_hex": 0,
+    "phone_or_rrn_regex_hits_total_incl_hash_false_positives": 10044,
+    "tags_json_errors": 0,
+    "extra_json_errors": 0,
+    "tag_noise_rule_violations": 0,
+    "distinct_source_values": [
+      "espeak-wasm",
+      "espeak-native",
+      "fleurs-ko_kr",
+      "synthetic"
+    ],
+    "scan_scope": "All 114,575 rows: label, tags, extra, source, origin, synth_ver, round, stretch_kind, speed, mode, lang, noise, created_at, sha256, frames_sha256, pcm_sha256, pool_meta; plus frames_blob binary header scan and per-row sha256 verification.",
+    "phone_or_rrn_regex_hits_inside_sha256_hex_false_positives": 10044
+  },
+  "limitations": [
+    "Not a real-human-speech benchmark: 99.77% synthetic (eSpeak-NG / synthetic derivations); 260 rows are FLEURS ko_kr dev human-speech-derived sketches (no audio). WER/ASR accuracy must not be claimed from this pool.",
+    "Sketch vectors only (frames_blob, 2 bytes per frame); no audio/PCM payloads; pcm_sha256 is an opaque digest.",
+    "No pruning, clustering, representative selection or deletion below 1,000,000 rows; de-duplication is only the sha256 UNIQUE idempotent key."
+  ]
+}
