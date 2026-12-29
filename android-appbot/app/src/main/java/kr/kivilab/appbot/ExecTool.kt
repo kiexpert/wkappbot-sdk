@@ -264,7 +264,19 @@ object ExecTool {
     fun runWasm(ctx: Context, wasm: Parsed.Wasm): JSONObject {
         val dir = workDir(ctx)
         Log.i("AppBotShell", "wkappbot_cli exec wasm ${wasm.name}: sha256=${wasm.sha256} ${wasm.args.size} args")
-        return RuntimeHost.execute(ctx, Runtime.NODE, wasm.code, dir, TIMEOUT_SEC).put("workDir", dir.path)
+        val result = RuntimeHost.execute(ctx, Runtime.NODE, wasm.code, dir, TIMEOUT_SEC).put("workDir", dir.path)
             .put("wasm", wasm.name).put("sha256", wasm.sha256)
+        // `wkhush --speak` (opt-in): the hook lines on stderr go to the existing SpeakTool TTS path. A run without
+        // --speak comes back untouched (WkhushSpeakBridge.active is false and afterWasm returns the same result).
+        val out = WkhushSpeakBridge.afterWasm(wasm.name, wasm.args, result,
+            isSpeaking = { SpeakTool.isSpeaking() },
+            speak = { a -> SpeakTool.call(ctx, "speak", a) })
+        if (WkhushSpeakBridge.active(wasm.name, wasm.args)) {
+            out.optJSONObject("wkhushSpeak")?.let { s ->
+                Log.i("AppBotShell", "wkhush --speak: events=${s.optInt("events")} spoken=${s.optInt("spoken")} " +
+                    "skipped=${s.optInt("skipped")} failed=${s.optInt("failed")} selfEcho=${s.optBoolean("selfEcho")}")
+            }
+        }
+        return out
     }
 }
