@@ -24,9 +24,9 @@
 
 | 파일 | 역할 |
 | --- | --- |
-| `tools/wkhush_cli.cpp` | CLI 본체 (`--shorthand --jsonl --fingerprints --phase0 --tempo-adapt --speak --self-echo`, stdin/WAV/RAW/synth 입력, SIGINT, fail-closed 파싱) |
-| `wk_shorthand_capi.h/.cpp` | C ABI (ABI 4: `WkCapiEvent` 끝에 `t0_ms/ipc/mixed_guard/aligned_residual`, `WkRunnerConfig` +`phase0`/`tempo_adapt`, `WkRunnerStats` +`onset_fft_count`), `WK_CAPI_EV_SELF_VOICE`, `wk_runner_set_pipe_fingerprints`/`_self_voice`/`_phase0` |
-| `wk_shorthand_pipe.h/.cpp` | NDJSON 파이프 (기본 8키) + 옵트인 지문 확장 12키 + 옵트인 자가음성 확장 4키 (`self_suppressed`, `self_lag_ms`, `self_sim`, `self_ref`) + 옵트인 **음절 t₀(Syllable T-zero)** 확장 4키 (`t0_ms`, `ipc`, `mixed_guard`, `aligned_residual`) |
+| `tools/wkhush_cli.cpp` | CLI 본체 (`--shorthand --jsonl --fingerprints --phase0 --tempo-adapt --hint-calib --speak --self-echo`, stdin/WAV/RAW/synth 입력, SIGINT, fail-closed 파싱) |
+| `wk_shorthand_capi.h/.cpp` | C ABI (ABI 4: `WkCapiEvent` 끝에 `t0_ms/ipc/mixed_guard/aligned_residual`, `WkRunnerConfig` +`phase0`/`tempo_adapt`, `WkRunnerStats` +`onset_fft_count`), `WK_CAPI_EV_SELF_VOICE`, `wk_runner_set_pipe_fingerprints`/`_self_voice`/`_phase0`/`_hint_calib` |
+| `wk_shorthand_pipe.h/.cpp` | NDJSON 파이프 (기본 8키) + 옵트인 지문 확장 12키 + 옵트인 자가음성 확장 4키 (`self_suppressed`, `self_lag_ms`, `self_sim`, `self_ref`) + 옵트인 **음절 t₀(Syllable T-zero)** 확장 4키 (`t0_ms`, `ipc`, `mixed_guard`, `aligned_residual`) + 옵트인 `--hint-calib` speaker_hint `bc2` 격자 재보정(기본 OFF) |
 | `self_voice.hpp` | Self-Echo Suppressor (참조 마커 메모리 링, 20~400 ms 지연 정규화 상관, 파형 대조·국소 우세 검증) |
 | `self_voice_scenarios.hpp` | 무음 합성 루프백 시나리오 6종 (폰 스피커·마이크 호출 0) |
 | `lattice_runner.hpp`, `theta_pll_bezier.hpp`, `synth.hpp` | 기존 C++20 코어 (8밴드 에너지에서 `bc[1..6]`·`vtl_est`만 추가 계산, 기존 수치 불변) + `Phase0Analyzer` **음절 t₀** (옵트인·온셋당 512-pt FFT 1회·고정 버퍼·힙 할당 0) |
@@ -83,6 +83,7 @@ adb shell "chmod +x /data/local/tmp/wkhush && /data/local/tmp/wkhush --shorthand
 
 - 앱내 스트리밍은 `libwk_shorthand_jni.so` + `ShorthandPipeAdapter` (기존 경로) 그대로.
 - `--fingerprints` 12키는 `wk_runner_set_pipe_fingerprints(h, 1)` 한 줄로 켠다 (JNI 브리지에는 아직 노출 안 함).
+- `--hint-calib`(`speaker_hint` `bc2` 격자 재보정)는 `wk_runner_set_pipe_hint_calib(h, 1)` 한 줄로 켠다(기본 OFF, JNI 브리지 미노출).
 - `--speak` 훅(Android): CLI는 `WKHUSH_SPEAK syl id=… t=… votes=…` 줄을 stderr로 보낸다.
   앱 어댑터는 `ExecTool.runWasm` → `WkhushSpeakBridge` → 기존 `SpeakTool.kt`(`speak` 도구, `TextToSpeech.speak`)로
   이 줄을 받아 속삭임 톤 프리셋(rate 0.85 · pitch 0.90 · volume 0.35)으로 발화한다. `--speak`를 명시한 실행에서만 동작하고
@@ -116,7 +117,10 @@ C# P/Invoke 브리지: `bridges/csharp/WkShorthandNative.cs` (ABI 4 반영).
 - `WkCapiEvent`에 `bc1..bc6`, `vtl_est`(ABI 2) + `t0_ms`, `ipc`, `mixed_guard`, `aligned_residual`(ABI 3), `WkRunnerConfig.tempo_adapt`(ABI 4), `AbiVersion = 4`.
 - `wk_pipe_set_fingerprints(p, enabled)`, `wk_pipe_fingerprints_enabled(p)`,
   `wk_runner_set_pipe_fingerprints(h, enabled)` P/Invoke 추가.
-- `new WkShorthandPipeSession(fingerprints: true)` 로 지문 행을 켠다(기본 OFF).
+- `wk_pipe_set_hint_calib(p, enabled)`, `wk_pipe_hint_calib_enabled(p)`,
+  `wk_runner_set_pipe_hint_calib(h, enabled)` P/Invoke 추가(ABI 구조체 변경 없음).
+- `new WkShorthandPipeSession(fingerprints: true)` 로 지문 행을 켠다(기본 OFF);
+  `hintCalib: true` 면 `speaker_hint` 의 `bc2` 격자를 재보정한다(기본 OFF).
 - 네이티브 라이브러리 이름 `wk_shorthand` (예: `wk_shorthand.dll` — 같은 3개 소스를
   `add_library(wk_shorthand SHARED wk_shorthand_capi.cpp wk_shorthand_pipe.cpp)` 로 빌드하고 export 정의 추가).
 - `--speak` 훅(Windows): CLI는 같은 `WKHUSH_SPEAK` stderr 줄을 낸다; 콘솔/서비스 호스트가
