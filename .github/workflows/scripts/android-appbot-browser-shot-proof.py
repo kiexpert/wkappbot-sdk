@@ -146,6 +146,17 @@ def open_page(kind, colour):
     time.sleep(2)
 
 
+def why():
+    """For a browser that is not in front: every focus line, the activity stack, and what happened since it started."""
+    for command, wanted in [(["dumpsys", "window"], ("mCurrentFocus", "mFocusedApp", "Display: mDisplayId")),
+                            (["dumpsys", "activity", "activities"], ("Hist ", "ResumedActivity", "Display #"))]:
+        print("\n".join(line[:300] for line in adb(*command).splitlines() if any(w in line for w in wanted))[:6000])
+    lines = adb("logcat", "-d", "-v", "time").splitlines()
+    start = max([i for i, line in enumerate(lines) if "START u0" in line and "BrowserActivity" in line] or [len(lines) - 400])
+    words = ("kivilab", "AndroidRuntime", "ActivityTaskManager", "WindowManager", "InputDispatcher", "ANR ", "nexuslauncher")
+    print("\n".join([line[:400] for line in lines[max(0, start - 30):] if any(w in line for w in words)][:200]))
+
+
 def show():
     """The browser comes to the front, as for a login the owner does himself; the agent keeps control until a touch."""
     refused, text = tool("browser_need_human", {"reason": "shot proof", "touchToTakeover": True})
@@ -155,9 +166,7 @@ def show():
             time.sleep(3)
             return
         time.sleep(1)
-    for line in adb("logcat", "-d", "-v", "time").splitlines():
-        if "ActivityTaskManager" in line and ("BrowserActivity" in line or "ackground activity" in line):
-            print(line[:600])
+    why()
     raise SystemExit("FAIL: the browser never came to the front: " + focused())
 
 
