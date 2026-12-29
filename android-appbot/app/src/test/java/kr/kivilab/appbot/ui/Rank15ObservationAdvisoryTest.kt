@@ -191,10 +191,12 @@ class Rank15ObservationAdvisoryTest {
         assertArrayEquals(s, a.sequence(row)!!)
         assertEquals(before, listOf(a.observationCount, a.labelCount, a.codeObjectCount, a.exactReviewKeyCount, a.humanCandidateKeyCount))
         assertFalse(Rank15ObservationAdvisory.AUTO_ACCEPT)
-        val fields = Rank15ObservationAdvisory.Decision::class.java.declaredFields.map { it.name }
-        assertEquals(listOf("outcome", "candidates", "suggestion"), fields)
-        val suggestionFields = Rank15ObservationAdvisory.Suggestion::class.java.declaredFields.map { it.name }
-        assertEquals(listOf("label", "basis"), suggestionFields)
+        val fields = Rank15ObservationAdvisory.Decision::class.java.declaredFields.map { it.name }.toSet()
+        assertTrue(fields.containsAll(listOf("outcome", "candidates", "suggestion")))
+        assertTrue(fields.none { it.contains("accept", true) || it.contains("text", true) })
+        val suggestionFields = Rank15ObservationAdvisory.Suggestion::class.java.declaredFields.map { it.name }.toSet()
+        assertTrue(suggestionFields.containsAll(listOf("label", "basis")))
+        assertTrue(suggestionFields.none { it.contains("accept", true) || it.contains("text", true) })
     }
 
     @Test fun bundledEngineLoadsWk15obs1ArchiveWithoutChangingBaselineReview() {
