@@ -183,32 +183,36 @@ class OwnerGitEnrollmentActivity : Activity() {
         }
         GitHubOwnerPrompt.setPhase(applicationContext, handoffId, OwnerPromptLedger.Phase.REPOSITORY_SELECTION_REQUIRED)
         GitHubOwnerPrompt.grantArrived(applicationContext)
-        val preferred = runCatching { OwnerGitWorkspace.rememberedGitHubRepo(applicationContext) }.getOrDefault(0L)
-        val selected = intArrayOf(repos.indexOfFirst { it.id == preferred }.coerceAtLeast(0))
+        // Every offered repository is ticked from the start; the owner may untick.
+        val ticked = BooleanArray(repos.size) { true }
         cancel.isEnabled = false
         stop.isEnabled = false
         val notSaved = { reset("저장한 연결이 없어요.", SignInOutcome.CANCELED) }
-        AlertDialog.Builder(this).setTitle("앱봇에 테스트 브랜치 하나 허용")
-            .setSingleChoiceItems(repos.map { it.fullName }.toTypedArray(), selected[0]) { _, i -> selected[0] = i }
+        val dialog = AlertDialog.Builder(this).setTitle("앱봇에 허용할 저장소")
+            .setMultiChoiceItems(repos.map { it.fullName }.toTypedArray(), ticked) { shown, i, on ->
+                ticked[i] = on
+                (shown as AlertDialog).getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = ticked.any { it }
+            }
             .setNegativeButton("취소") { _, _ -> notSaved() }
             .setOnCancelListener { notSaved() }
-            .setPositiveButton("이 저장소 연결") { _, _ ->
+            .setPositiveButton("선택한 저장소 연결") { _, _ ->
                 GitHubOwnerPrompt.setPhase(applicationContext, handoffId, OwnerPromptLedger.Phase.SAVING)
                 status.text = "GitHub 권한을 확인하고 있어요…"
                 worker.execute {
-                    val branch = runCatching {
+                    val enrolled = runCatching {
                         if (generation.get() != attempt) null
-                        else OwnerGitWorkspace.enrollGitHub(applicationContext, repos[selected[0]], granted.session)
+                        else OwnerGitWorkspace.enrollGitHub(applicationContext, repos.filterIndexed { i, _ -> ticked[i] }, granted.session)
                     }.getOrNull()
                     post {
-                        if (branch != null) {
+                        if (enrolled != null) {
                             GitHubOwnerPrompt.record(handoffId, SignInOutcome.CONNECTED)
                             handoffId?.let { GitHubOwnerPrompt.clear(applicationContext, it) }
-                            reset("GitHub에 연결했어요. 현재 작업 브랜치는 ${branch}예요.", null)
+                            reset("GitHub에 연결했어요. 저장소 ${enrolled.size}개를 쓸 수 있어요.", null)
                         } else reset("저장소 권한을 확인하지 못했어요. 연결하지 않았어요.", SignInOutcome.FAILED)
                     }
                 }
-            }.show()
+            }.create()
+        dialog.show()
     }
 
     @Deprecated("Android device credential challenge result")

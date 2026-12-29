@@ -60,6 +60,11 @@ or its cookies, the screen is `FLAG_SECURE`, only the enrollment screen can star
 while it is open. A call already running when it opens is not stopped. The GitHub session stays in that directory.
 The external browser remains as the second button.
 
+The sign-in lists the offered repositories (the build's pinned ids) all ticked; one press enrolls the ticked ones in
+one commit. A call naming any of them works with the same sign-in, checked per repository as before. Native Git works
+on one of them at a time (`git use OWNER/REPO`, `git status` lists them), each with its own checkout and working
+branch. An earlier single enrollment is read as a list of one. Disconnect removes the credential for all of them.
+
 Tests: `gradle :app:testDebugUnitTest --tests kr.kivilab.appbot.GitHubOwnerAuthTest --tests kr.kivilab.appbot.OwnerSignInFlowTest`.
 Before enabling for users, verify a registered app's real user token over GitHub HTTPS Basic
 auth in an isolated, approved repository via the actual WKAppBot native clone/push path, then

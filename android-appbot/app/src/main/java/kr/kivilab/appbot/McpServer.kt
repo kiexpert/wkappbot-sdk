@@ -1262,7 +1262,7 @@ class McpServer : Service() {
                 return textResult(reply.toString(), !reply.optBoolean("ok"))
             }
             if (argv.firstOrNull() == "git" &&
-                argv.getOrNull(1) in setOf("login", "status", "branch-create", "file-write", "file-edit", "commit", "push")) {
+                argv.getOrNull(1) in setOf("login", "status", "use", "branch-create", "file-write", "file-edit", "commit", "push")) {
                 if (!BuildConfig.OWNER_GIT_RELEASE || !ownerGitOAuth) {
                     return ownerRefusal("Git changes require owner opt-in and the paired fixed Device Bridge OAuth connection", ownerAsk)
                 }

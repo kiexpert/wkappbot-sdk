@@ -16,7 +16,7 @@ internal enum class SignInCause(val code: String, val message: String) {
     CONFIG_CHANGED("github_app_config_changed",
         "This build's GitHub App settings differ from the saved sign-in. Run `wkappbot git login` again, then repeat this call."),
     OTHER_REPOSITORY("github_enrolled_for_other_repository",
-        "The phone is signed in for another repository. Use that repository. It switches only at the next sign-in: after this one expires (at most 8 hours), run `wkappbot git login` and choose the other one.");
+        "That repository was not ticked at sign-in. It can be ticked at the next sign-in: after this one expires (at most 8 hours), run `wkappbot git login`.");
 
     /** Only these two are answered by raising the sign-in prompt for a write. */
     val raisesPrompt get() = this == NOT_SIGNED_IN || this == EXPIRED

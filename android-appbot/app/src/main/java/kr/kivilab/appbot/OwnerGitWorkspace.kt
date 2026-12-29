@@ -35,34 +35,34 @@ internal object OwnerGitWorkspace {
             BuildConfig.OWNER_GITHUB_INSTALLATION, BuildConfig.OWNER_GITHUB_REPOSITORIES)
     } else null
 
-    fun rememberedGitHubRepo(ctx: Context): Long = synchronized(lock) {
-        prefs(ctx).getLong("githubRepoId", 0L)
+    private const val BINDINGS = "repos"
+
+    /** The stored list, or an older app's single enrollment as a list of one. */
+    private fun bindings(state: android.content.SharedPreferences): OwnerGitBindings {
+        state.getString(BINDINGS, null)?.let { return OwnerGitBindings.decode(it) ?: OwnerGitBindings.EMPTY }
+        return OwnerGitBindings.single(state.getString("repo", null), state.getLong("githubRepoId", 0),
+            state.getString("branch", null), state.getBoolean(EXACT_BRANCH, false),
+            state.getString(LEGACY_CHECKOUT_BRANCH, null), state.getString("lease", null))
     }
 
-    fun enrollGitHub(ctx: Context, repo: GitHubOwnerAuth.Repo, session: GitHubOwnerAuth.Session): String? =
+    /** One sign-in for every ticked repository, saved in one commit. Returns the enrolled names, or null and saves nothing. */
+    fun enrollGitHub(ctx: Context, repos: List<GitHubOwnerAuth.Repo>, session: GitHubOwnerAuth.Session): List<String>? =
         synchronized(lock) {
             val config = githubSignIn ?: return@synchronized null
-            if (repo.id !in config.repositories || !repositoryPattern.matches(repo.fullName) ||
+            if (repos.isEmpty() || repos.any { it.id !in config.repositories || !repositoryPattern.matches(it.fullName) } ||
                 !GitHubOwnerAuth.isUserToken(session.token) ||
                 !GitHubOwnerAuth.isCurrent(session.issued, session.expires, System.currentTimeMillis())) return@synchronized null
-            // Recheck the owner-selected immutable ID and canonical name before saving.
-            if (!GitHubOwnerAuth(config, GitHubEndpoints.current(ctx)).canUse(session.token, repo)) return@synchronized null
+            // Recheck every owner-ticked immutable ID and canonical name before saving.
+            val usable = GitHubOwnerAuth(config, GitHubEndpoints.current(ctx)).repositoriesFor(session.token)
+            if (!usable.containsAll(repos)) return@synchronized null
             val state = prefs(ctx)
-            val sameRepo = state.getLong("githubRepoId", 0L) == repo.id &&
-                state.getString("repo", null) == repo.fullName
-            val oldBranch = OwnerGitBranch.stored(state.getString("branch", null), state.getBoolean(EXACT_BRANCH, false))
-                ?.takeIf { sameRepo }
-            val legacy = state.getString(LEGACY_CHECKOUT_BRANCH, null)?.takeIf { sameRepo }
-                ?: oldBranch?.takeIf { !state.getBoolean(EXACT_BRANCH, false) }
-            val branch = oldBranch ?: "owner-${UUID.randomUUID().toString().take(8)}"
-            val lease = state.getString("lease", null)?.takeIf { sameRepo } ?: UUID.randomUUID().toString()
+            val next = bindings(state).enroll(repos.map { it.id to it.fullName }, { UUID.randomUUID().toString() },
+                { "owner-${UUID.randomUUID().toString().take(8)}" })
             if (!GitHubOwnerAuth.isCurrent(session.issued, session.expires, System.currentTimeMillis())) return@synchronized null
-            if (state.edit().clear().putString("repo", repo.fullName).putString("branch", branch)
-                    .putBoolean(EXACT_BRANCH, true).putString(LEGACY_CHECKOUT_BRANCH, legacy)
-                    .putString("token", session.token).putString("lease", lease)
-                    .putString("githubClient", config.clientId)
-                    .putLong("githubRepoId", repo.id).putLong("issued", session.issued)
-                    .putLong("expires", session.expires).commit()) branch else null
+            if (state.edit().clear().putString(BINDINGS, next.encode())
+                    .putString("token", session.token).putString("githubClient", config.clientId)
+                    .putLong("issued", session.issued).putLong("expires", session.expires).commit())
+                next.entries.map { it.repo } else null
         }
 
     fun revoke(ctx: Context): Boolean = synchronized(lock) {
@@ -70,13 +70,17 @@ internal object OwnerGitWorkspace {
         prefs(ctx).edit().remove("token").remove("issued").remove("expires").commit()
     }
 
-    private fun saved(state: android.content.SharedPreferences) = SignInCause.Companion.Saved(
-        state.getString("token", null).orEmpty(), state.getString("repo", null), state.getLong("githubRepoId", 0),
-        state.getString("githubClient", null), state.getLong("issued", 0), state.getLong("expires", 0))
+    /** The facts for [target] when it is enrolled, else for the current repository. */
+    private fun saved(state: android.content.SharedPreferences, target: String?): SignInCause.Companion.Saved {
+        val all = bindings(state)
+        val entry = target?.let(all::find) ?: all.selected()
+        return SignInCause.Companion.Saved(state.getString("token", null).orEmpty(), entry?.repo, entry?.id ?: 0,
+            state.getString("githubClient", null), state.getLong("issued", 0), state.getLong("expires", 0))
+    }
 
     private fun cause(state: android.content.SharedPreferences, config: GitHubOwnerAuth.Config, target: String?,
                       nativeGit: Boolean = false) =
-        SignInCause.of(saved(state), config, target, System.currentTimeMillis(), nativeGit, tokenPattern::matches)
+        SignInCause.of(saved(state, target), config, target, System.currentTimeMillis(), nativeGit, tokenPattern::matches)
 
     /** Why a write for [target] cannot work with what is saved, or null. Local only; an unreadable store stays with the call itself. */
     fun signInProblem(ctx: Context, target: String?, nativeGit: Boolean = false): SignInCause? = synchronized(lock) {
@@ -85,7 +89,7 @@ internal object OwnerGitWorkspace {
     }
 
     fun enrolledRepository(ctx: Context): String? = synchronized(lock) {
-        runCatching { prefs(ctx).getString("repo", null) }.getOrNull()
+        runCatching { bindings(prefs(ctx)).selected()?.repo }.getOrNull()
     }
 
     /** Uses the same exact repository binding and live installation check as native Git. */
@@ -94,9 +98,9 @@ internal object OwnerGitWorkspace {
         val config = githubSignIn ?: return GitHubWriteTools.error("github_app_unavailable")
         val state = runCatching { prefs(ctx) }.getOrNull()
             ?: return GitHubWriteTools.error("github_enrollment_unavailable")
-        cause(state, config, target)?.let { return it.error(state.getString("repo", null)) }
+        cause(state, config, target)?.let { return it.error(bindings(state).selected()?.repo) }
         val token = state.getString("token", null).orEmpty()
-        val id = state.getLong("githubRepoId", 0)
+        val id = bindings(state).find(target)?.id ?: return SignInCause.OTHER_REPOSITORY.error()
         val access = runCatching { GitHubOwnerAuth(config, GitHubEndpoints.current(ctx)).access(token) }.getOrNull()
         if (access == null || GitHubOwnerAuth.Repo(id, target) !in access.repositories)
             return GitHubWriteTools.error("github_installation_not_verified")
@@ -108,11 +112,13 @@ internal object OwnerGitWorkspace {
     fun githubIssueDetails(ctx: Context, query: GitHubIssueDetails.Query): JSONObject = synchronized(lock) {
         val state = runCatching { prefs(ctx) }.getOrNull()
             ?: return GitHubWriteTools.error("github_enrollment_unavailable")
-        val repo = state.getString("repo", null)
-            ?: return SignInCause.NOT_SIGNED_IN.error()
-        if (query.repo?.equals(repo, true) == false ||
-            (query.repoId != null && query.repoId != state.getLong("githubRepoId", 0)))
-            return SignInCause.OTHER_REPOSITORY.error(repo)
+        val all = bindings(state)
+        val current = all.selected() ?: return SignInCause.NOT_SIGNED_IN.error()
+        val named = query.repo?.let { name -> all.entries.firstOrNull { it.repo.equals(name, true) } }
+            ?: query.repoId?.let(all::byId)
+        if ((query.repo != null || query.repoId != null) && (named == null ||
+                query.repoId != null && query.repoId != named.id)) return SignInCause.OTHER_REPOSITORY.error(current.repo)
+        val repo = (named ?: current).repo
         withRepositoryCredential(ctx, repo) { GitHubIssueDetails.call(query.copy(repo=repo), it, repo) }
     }
 
@@ -123,7 +129,7 @@ internal object OwnerGitWorkspace {
             GitHubPinned.cut(run(token), githubSignIn?.repositories.orEmpty())
         }
         override fun issue(query: GitHubIssueDetails.Query) = githubIssueDetails(ctx, query)
-        override fun enrolledRepository(): String? = synchronized(lock) { runCatching { prefs(ctx).getString("repo", null) }.getOrNull() }
+        override fun enrolledRepository(): String? = this@OwnerGitWorkspace.enrolledRepository(ctx)
     }
 
     fun githubWrite(ctx: Context, op: GitHubWriteTools.Operation): JSONObject =
@@ -140,13 +146,21 @@ internal object OwnerGitWorkspace {
         if (verb == "login" || verb == "status") return if (argv.size == 2) {
             login(ctx, requestOwner = verb == "login")
         } else bad("usage: wkappbot git $verb (no token, path, or arguments)")
+        if (verb == "use") {
+            if (argv.size != 3) return bad("usage: wkappbot git use OWNER/REPO")
+            val state = runCatching { prefs(ctx) }.getOrNull() ?: return bad("Private Git enrollment unavailable")
+            val next = bindings(state).use(argv[2])
+                ?: return bad("That repository was not ticked at sign-in; wkappbot git status lists the enrolled ones")
+            return if (state.edit().putString(BINDINGS, next.encode()).commit()) JSONObject().put("ok", true).put("repository", argv[2])
+                else bad("Could not save the selected repository")
+        }
         val operation = when {
             verb == "branch-create" && argv.size in 2..3 -> 0
             verb == "file-write" && argv.size == 4 -> 1
             verb == "file-edit" && argv.size == 5 -> 2
             verb == "commit" && argv.size == 4 -> 3
             verb == "push" && argv.size in 2..3 -> 4
-            else -> return bad("usage: wkappbot git login | status | branch-create [BRANCH] | file-write FILE CONTENT | file-edit FILE OLD NEW | commit FILE MESSAGE | push [BRANCH]")
+            else -> return bad("usage: wkappbot git login | status | use OWNER/REPO | branch-create [BRANCH] | file-write FILE CONTENT | file-edit FILE OLD NEW | commit FILE MESSAGE | push [BRANCH]")
         }
         val selectedBranch = argv.getOrNull(2)?.takeIf { operation == 0 || operation == 4 }
         if (selectedBranch != null && !OwnerGitBranch.valid(selectedBranch)) return bad("Invalid Git branch name")
@@ -158,11 +172,13 @@ internal object OwnerGitWorkspace {
             return bad("Invalid or oversized text")
         try {
             val state = prefs(ctx)
-            val repository = state.getString("repo", null)?.takeIf(repositoryPattern::matches)
+            val all = bindings(state)
+            val entry = all.selected()?.takeIf { repositoryPattern.matches(it.repo) }
                 ?: return bad("Run wkappbot git login to connect the repository")
-            val exact = state.getBoolean(EXACT_BRANCH, false)
-            val previous = OwnerGitBranch.stored(state.getString("branch", null), exact)
-            val legacy = state.getString(LEGACY_CHECKOUT_BRANCH, null) ?: previous?.takeIf { !exact }
+            val repository = entry.repo
+            val exact = entry.exact
+            val previous = OwnerGitBranch.stored(entry.branch, exact)
+            val legacy = entry.legacy ?: previous?.takeIf { !exact }
             val branch = (selectedBranch ?: previous) ?: return bad("Select a branch with git branch-create BRANCH")
             // The legacy two-argument push must be judged with the exact branch it will use.
             if (operation == 4 && selectedBranch == null && !allowResolvedPush(listOf("git", "push", branch)))
@@ -179,14 +195,14 @@ internal object OwnerGitWorkspace {
                 // The provider's live check is needed for network clone/push, not for local file/commit commands.
                 if (operation == 0 || operation == 4) {
                     val enabled = runCatching { GitHubOwnerAuth(config, GitHubEndpoints.current(ctx)).canUse(token,
-                        GitHubOwnerAuth.Repo(state.getLong("githubRepoId", 0), repository)) }.getOrDefault(false)
+                        GitHubOwnerAuth.Repo(entry.id, repository)) }.getOrDefault(false)
                     if (!enabled) return bad("Could not verify current GitHub installation and repository access")
                 }
             } else if (!tokenPattern.matches(token)) {
                 return bad("Run wkappbot git login to connect GitHub")
             }
             if (value?.contains(token) == true || replace?.contains(token) == true) return bad("Refusing to store a credential in a Git file")
-            val lease = state.getString("lease", null)?.let(UUID::fromString)?.toString() ?: return bad("No enrollment")
+            val lease = entry.lease?.let(UUID::fromString)?.toString() ?: return bad("No enrollment")
             val url = "https://github.com/$repository.git"
             val root = ctx.noBackupFilesDir.canonicalFile
             val parent = File(root, "wk-owner-git")
@@ -231,10 +247,10 @@ internal object OwnerGitWorkspace {
                 else -> "Native Git operation failed"
             })
             if (operation == 0 && (branch != previous || !exact)) {
-                if (!state.edit().putString("branch", branch).putBoolean(EXACT_BRANCH, true)
-                    .putString(LEGACY_CHECKOUT_BRANCH, legacy).commit()) return bad("Could not save the selected branch")
+                if (!state.edit().putString(BINDINGS, all.with(entry.copy(branch = branch, exact = true, legacy = legacy)).encode())
+                        .commit()) return bad("Could not save the selected branch")
             }
-            JSONObject().put("ok", true).put("backend", "android-libgit2")
+            JSONObject().put("ok", true).put("backend", "android-libgit2").put("repository", repository)
                 .put("branch", branch).put("operation", verb).apply {
                     if (operation == 3) put("commit", result?.substringAfter(':'))
                 }
@@ -250,9 +266,10 @@ internal object OwnerGitWorkspace {
         val local = runCatching {
             val state = prefs(ctx)
             val token = state.getString("token", null).orEmpty()
-            val repo = state.getString("repo", "").orEmpty()
-            val branch = OwnerGitBranch.stored(state.getString("branch", null), state.getBoolean(EXACT_BRANCH, false))
-            val lease = state.getString("lease", "").orEmpty()
+            val entry = bindings(state).selected()
+            val repo = entry?.repo.orEmpty()
+            val branch = entry?.let { OwnerGitBranch.stored(it.branch, it.exact) }
+            val lease = entry?.lease.orEmpty()
             val bindingValid = repositoryPattern.matches(repo) && branch != null &&
                 runCatching { UUID.fromString(lease).toString() == lease }.getOrDefault(false)
             val credential = when {
@@ -262,7 +279,7 @@ internal object OwnerGitWorkspace {
                 else -> OwnerGitLoginStatus.Credential.UNKNOWN
             }
             val appMatches = config != null && config.clientId == state.getString("githubClient", null) &&
-                state.getLong("githubRepoId", 0) in config.repositories
+                (entry?.id ?: 0) in config.repositories
             OwnerGitLoginStatus.evaluate(true, bindingValid, credential, appMatches,
                 state.getLong("issued", 0), state.getLong("expires", 0), System.currentTimeMillis())
         }.getOrDefault(OwnerGitLoginStatus.Local.STORE_UNAVAILABLE)
@@ -270,6 +287,11 @@ internal object OwnerGitWorkspace {
             if (requestOwner) GitHubOwnerPrompt.clear(ctx)
             return JSONObject().put("ok", true).put("state", local.wire)
                 .put("credentialSource", "app-local-enrollment")
+                .apply {
+                    val all = runCatching { bindings(prefs(ctx)) }.getOrNull() ?: return@apply
+                    put("repository", all.selected()?.repo)
+                    put("repositories", org.json.JSONArray(all.entries.map { it.repo }))
+                }
                 .put("message", "The enrolled credential will be verified by GitHub when used.")
         }
         if (local == OwnerGitLoginStatus.Local.STORE_UNAVAILABLE) return JSONObject()
