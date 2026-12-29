@@ -1,0 +1,1201 @@
+{
+  "scope": "Synthetic civilian unvoiced acoustics only. Actual C ABI proposal timings; separate known T0 diagnostic. No lexical, human, mobile, production suppression or true-room claim.",
+  "parameters": {
+    "corr": 0.7,
+    "gain": [
+      0.045,
+      0.9
+    ],
+    "min_delay": 55,
+    "max_delay": 2000,
+    "arms": {
+      "fixed220": [
+        0.22,
+        0
+      ],
+      "fixed500": [
+        0.5,
+        0
+      ],
+      "fixed2000": [
+        2.0,
+        0
+      ],
+      "adaptive": [
+        0.32,
+        0.28
+      ]
+    }
+  },
+  "lib_sha256": "ebbd4ac90b47999f4f8aef754835e07fbc0cab81bbd95998e09626129e3d732d",
+  "full_results_sha256": "4bf879087c20328d517439f0901a4b697e96cdf49b87799a84211426a5cce9bc",
+  "actual_engine": {
+    "clips": 112,
+    "seconds": 613.144,
+    "actual_candidates": 8139,
+    "peak": 74,
+    "cap_evictions": 0,
+    "strict": 2185
+  },
+  "by_condition": {
+    "live/clean": {
+      "n": 14,
+      "seconds": 57.764,
+      "coverage": {
+        "d_total": 98,
+        "e_total": 0,
+        "d_hit": 98,
+        "e_hit": 0,
+        "ambiguous": 0,
+        "unassigned": 121
+      },
+      "arms": {
+        "fixed220": {
+          "D_kept": 98,
+          "U_track": 120,
+          "peak": 6,
+          "evictions": 0,
+          "new_tracks": 301,
+          "track_ms": 66220,
+          "stale_ms": 6860,
+          "premature_ms": 0,
+          "U_tagged": 1
+        },
+        "fixed500": {
+          "D_kept": 98,
+          "U_track": 119,
+          "peak": 10,
+          "evictions": 0,
+          "new_tracks": 300,
+          "track_ms": 150000,
+          "stale_ms": 34300,
+          "premature_ms": 0,
+          "U_tagged": 2
+        },
+        "fixed2000": {
+          "D_kept": 98,
+          "U_track": 117,
+          "peak": 23,
+          "evictions": 0,
+          "new_tracks": 293,
+          "track_ms": 586000,
+          "stale_ms": 181300,
+          "premature_ms": 0,
+          "U_tagged": 4
+        },
+        "adaptive": {
+          "D_kept": 98,
+          "U_track": 120,
+          "peak": 8,
+          "evictions": 0,
+          "new_tracks": 301,
+          "track_ms": 96680,
+          "stale_ms": 16660,
+          "premature_ms": 0,
+          "U_tagged": 1
+        }
+      }
+    },
+    "live/short": {
+      "n": 14,
+      "seconds": 79.844,
+      "coverage": {
+        "d_total": 98,
+        "e_total": 294,
+        "d_hit": 98,
+        "e_hit": 293,
+        "ambiguous": 0,
+        "unassigned": 224
+      },
+      "arms": {
+        "fixed220": {
+          "U_track": 222,
+          "D_kept": 98,
+          "E_tagged": 199,
+          "E_right_owner": 105,
+          "E_missed": 94,
+          "peak": 9,
+          "evictions": 0,
+          "new_tracks": 671,
+          "track_ms": 147620,
+          "stale_ms": 0,
+          "premature_ms": 8484,
+          "U_tagged": 2
+        },
+        "fixed500": {
+          "U_track": 222,
+          "D_kept": 98,
+          "E_tagged": 292,
+          "E_right_owner": 158,
+          "peak": 10,
+          "evictions": 0,
+          "new_tracks": 455,
+          "track_ms": 227241,
+          "stale_ms": 4256,
+          "premature_ms": 0,
+          "U_tagged": 2,
+          "E_missed": 1
+        },
+        "fixed2000": {
+          "U_track": 221,
+          "D_kept": 98,
+          "E_tagged": 292,
+          "E_right_owner": 158,
+          "peak": 25,
+          "evictions": 0,
+          "new_tracks": 454,
+          "track_ms": 905049,
+          "stale_ms": 151256,
+          "premature_ms": 0,
+          "U_tagged": 3,
+          "E_missed": 1
+        },
+        "adaptive": {
+          "U_track": 222,
+          "D_kept": 98,
+          "E_tagged": 292,
+          "E_right_owner": 158,
+          "peak": 8,
+          "evictions": 0,
+          "new_tracks": 455,
+          "track_ms": 173381,
+          "stale_ms": 5593,
+          "premature_ms": 0,
+          "U_tagged": 2,
+          "E_missed": 1
+        }
+      }
+    },
+    "live/staircase": {
+      "n": 14,
+      "seconds": 96.227,
+      "coverage": {
+        "d_total": 98,
+        "e_total": 226,
+        "d_hit": 98,
+        "e_hit": 226,
+        "ambiguous": 264,
+        "unassigned": 387
+      },
+      "arms": {
+        "fixed220": {
+          "U_track": 315,
+          "D_kept": 98,
+          "E_tagged": 168,
+          "U_tagged": 72,
+          "E_missed": 58,
+          "peak": 8,
+          "evictions": 0,
+          "new_tracks": 1059,
+          "track_ms": 232852,
+          "stale_ms": 0,
+          "premature_ms": 64484,
+          "E_right_owner": 20
+        },
+        "fixed500": {
+          "U_track": 278,
+          "D_kept": 98,
+          "E_tagged": 184,
+          "U_tagged": 109,
+          "E_missed": 42,
+          "E_right_owner": 68,
+          "peak": 11,
+          "evictions": 0,
+          "new_tracks": 787,
+          "track_ms": 393092,
+          "stale_ms": 0,
+          "premature_ms": 37044
+        },
+        "fixed2000": {
+          "U_track": 259,
+          "D_kept": 98,
+          "E_tagged": 220,
+          "U_tagged": 128,
+          "E_right_owner": 87,
+          "peak": 27,
+          "evictions": 0,
+          "new_tracks": 649,
+          "track_ms": 1295481,
+          "stale_ms": 95256,
+          "premature_ms": 0,
+          "E_missed": 6
+        },
+        "adaptive": {
+          "U_track": 276,
+          "D_kept": 98,
+          "E_tagged": 217,
+          "U_tagged": 111,
+          "E_right_owner": 92,
+          "peak": 11,
+          "evictions": 0,
+          "new_tracks": 705,
+          "track_ms": 308472,
+          "stale_ms": 1058,
+          "premature_ms": 27394,
+          "E_missed": 9
+        }
+      }
+    },
+    "live/sparse_late": {
+      "n": 14,
+      "seconds": 97.94200000000001,
+      "coverage": {
+        "d_total": 98,
+        "e_total": 150,
+        "d_hit": 98,
+        "e_hit": 145,
+        "ambiguous": 46,
+        "unassigned": 187
+      },
+      "arms": {
+        "fixed220": {
+          "U_track": 187,
+          "D_kept": 98,
+          "E_missed": 145,
+          "peak": 11,
+          "evictions": 0,
+          "new_tracks": 963,
+          "track_ms": 211860,
+          "stale_ms": 0,
+          "premature_ms": 77209
+        },
+        "fixed500": {
+          "U_track": 187,
+          "D_kept": 98,
+          "E_tagged": 69,
+          "E_missed": 76,
+          "E_right_owner": 28,
+          "peak": 11,
+          "evictions": 0,
+          "new_tracks": 687,
+          "track_ms": 343110,
+          "stale_ms": 0,
+          "premature_ms": 49769
+        },
+        "fixed2000": {
+          "U_track": 187,
+          "D_kept": 98,
+          "E_tagged": 133,
+          "E_right_owner": 49,
+          "peak": 25,
+          "evictions": 0,
+          "new_tracks": 537,
+          "track_ms": 1070120,
+          "stale_ms": 82531,
+          "premature_ms": 0,
+          "E_missed": 12
+        },
+        "adaptive": {
+          "U_track": 187,
+          "D_kept": 98,
+          "E_missed": 145,
+          "peak": 13,
+          "evictions": 0,
+          "new_tracks": 963,
+          "track_ms": 308080,
+          "stale_ms": 0,
+          "premature_ms": 67409
+        }
+      }
+    },
+    "live/dense_overlap": {
+      "n": 14,
+      "seconds": 60.109,
+      "coverage": {
+        "d_total": 51,
+        "e_total": 77,
+        "d_hit": 49,
+        "e_hit": 75,
+        "ambiguous": 362,
+        "unassigned": 51
+      },
+      "arms": {
+        "fixed220": {
+          "U_track": 51,
+          "D_kept": 48,
+          "E_missed": 58,
+          "peak": 9,
+          "evictions": 0,
+          "new_tracks": 493,
+          "track_ms": 108460,
+          "stale_ms": 0,
+          "premature_ms": 22583,
+          "E_tagged": 17,
+          "E_right_owner": 1,
+          "D_lost": 1
+        },
+        "fixed500": {
+          "U_track": 51,
+          "D_kept": 48,
+          "E_missed": 45,
+          "peak": 16,
+          "evictions": 0,
+          "new_tracks": 471,
+          "track_ms": 235500,
+          "stale_ms": 0,
+          "premature_ms": 9143,
+          "E_tagged": 30,
+          "E_right_owner": 4,
+          "D_lost": 1
+        },
+        "fixed2000": {
+          "U_track": 50,
+          "D_kept": 48,
+          "E_missed": 31,
+          "peak": 38,
+          "evictions": 0,
+          "new_tracks": 455,
+          "track_ms": 909404,
+          "stale_ms": 55657,
+          "premature_ms": 0,
+          "E_tagged": 44,
+          "E_right_owner": 5,
+          "U_tagged": 1,
+          "D_lost": 1
+        },
+        "adaptive": {
+          "U_track": 51,
+          "D_kept": 48,
+          "E_missed": 41,
+          "peak": 11,
+          "evictions": 0,
+          "new_tracks": 470,
+          "track_ms": 162960,
+          "stale_ms": 0,
+          "premature_ms": 16622,
+          "E_tagged": 34,
+          "E_right_owner": 2,
+          "D_lost": 1
+        }
+      }
+    },
+    "live/reversed": {
+      "n": 14,
+      "seconds": 80.381,
+      "coverage": {
+        "d_total": 16,
+        "e_total": 170,
+        "d_hit": 16,
+        "e_hit": 170,
+        "ambiguous": 304,
+        "unassigned": 250
+      },
+      "arms": {
+        "fixed220": {
+          "U_track": 215,
+          "D_kept": 16,
+          "E_tagged": 132,
+          "U_tagged": 35,
+          "E_missed": 38,
+          "peak": 8,
+          "evictions": 0,
+          "new_tracks": 782,
+          "track_ms": 172040,
+          "stale_ms": 0,
+          "premature_ms": 7730,
+          "E_right_owner": 1
+        },
+        "fixed500": {
+          "U_track": 187,
+          "D_kept": 16,
+          "E_tagged": 142,
+          "U_tagged": 63,
+          "E_missed": 28,
+          "peak": 13,
+          "evictions": 0,
+          "new_tracks": 667,
+          "track_ms": 333292,
+          "stale_ms": 0,
+          "premature_ms": 3250,
+          "E_right_owner": 3
+        },
+        "fixed2000": {
+          "U_track": 190,
+          "D_kept": 16,
+          "E_tagged": 166,
+          "U_tagged": 60,
+          "peak": 36,
+          "evictions": 0,
+          "new_tracks": 601,
+          "track_ms": 1200292,
+          "stale_ms": 18350,
+          "premature_ms": 0,
+          "E_right_owner": 3,
+          "E_missed": 4
+        },
+        "adaptive": {
+          "U_track": 187,
+          "D_kept": 16,
+          "E_tagged": 155,
+          "U_tagged": 63,
+          "E_missed": 15,
+          "peak": 11,
+          "evictions": 0,
+          "new_tracks": 654,
+          "track_ms": 250332,
+          "stale_ms": 0,
+          "premature_ms": 5460,
+          "E_right_owner": 3
+        }
+      }
+    },
+    "live/quiet_masked": {
+      "n": 14,
+      "seconds": 71.141,
+      "coverage": {
+        "d_total": 22,
+        "e_total": 100,
+        "d_hit": 22,
+        "e_hit": 69,
+        "ambiguous": 368,
+        "unassigned": 259
+      },
+      "arms": {
+        "fixed220": {
+          "U_track": 249,
+          "D_kept": 22,
+          "E_tagged": 19,
+          "E_missed": 50,
+          "peak": 9,
+          "evictions": 0,
+          "new_tracks": 795,
+          "track_ms": 174859,
+          "stale_ms": 0,
+          "premature_ms": 9078,
+          "U_tagged": 10
+        },
+        "fixed500": {
+          "U_track": 249,
+          "D_kept": 22,
+          "E_tagged": 19,
+          "E_missed": 50,
+          "peak": 16,
+          "evictions": 0,
+          "new_tracks": 792,
+          "track_ms": 390802,
+          "stale_ms": 0,
+          "premature_ms": 2918,
+          "U_tagged": 10
+        },
+        "fixed2000": {
+          "U_track": 249,
+          "D_kept": 22,
+          "E_tagged": 19,
+          "E_missed": 50,
+          "peak": 48,
+          "evictions": 0,
+          "new_tracks": 792,
+          "track_ms": 1470893,
+          "stale_ms": 26782,
+          "premature_ms": 0,
+          "U_tagged": 10
+        },
+        "adaptive": {
+          "U_track": 249,
+          "D_kept": 22,
+          "E_tagged": 19,
+          "E_missed": 50,
+          "peak": 12,
+          "evictions": 0,
+          "new_tracks": 793,
+          "track_ms": 258671,
+          "stale_ms": 0,
+          "premature_ms": 6608,
+          "U_tagged": 10
+        }
+      }
+    },
+    "live/repeated_direct": {
+      "n": 14,
+      "seconds": 69.736,
+      "coverage": {
+        "d_total": 68,
+        "e_total": 118,
+        "d_hit": 65,
+        "e_hit": 117,
+        "ambiguous": 206,
+        "unassigned": 180
+      },
+      "arms": {
+        "fixed220": {
+          "U_track": 101,
+          "D_kept": 63,
+          "U_tagged": 79,
+          "E_tagged": 50,
+          "E_missed": 67,
+          "peak": 8,
+          "evictions": 0,
+          "new_tracks": 574,
+          "track_ms": 126280,
+          "stale_ms": 0,
+          "premature_ms": 16105,
+          "E_right_owner": 2,
+          "D_lost": 2
+        },
+        "fixed500": {
+          "U_track": 92,
+          "D_kept": 63,
+          "U_tagged": 88,
+          "E_tagged": 95,
+          "E_missed": 22,
+          "E_right_owner": 20,
+          "peak": 13,
+          "evictions": 0,
+          "new_tracks": 459,
+          "track_ms": 229500,
+          "stale_ms": 0,
+          "premature_ms": 0,
+          "D_lost": 2
+        },
+        "fixed2000": {
+          "U_track": 91,
+          "D_kept": 52,
+          "U_tagged": 89,
+          "E_tagged": 96,
+          "E_missed": 21,
+          "D_lost": 13,
+          "E_right_owner": 18,
+          "peak": 26,
+          "evictions": 0,
+          "new_tracks": 386,
+          "track_ms": 769364,
+          "stale_ms": 71415,
+          "premature_ms": 0
+        },
+        "adaptive": {
+          "U_track": 92,
+          "D_kept": 63,
+          "U_tagged": 88,
+          "E_tagged": 86,
+          "E_missed": 31,
+          "E_right_owner": 13,
+          "peak": 10,
+          "evictions": 0,
+          "new_tracks": 491,
+          "track_ms": 185090,
+          "stale_ms": 313,
+          "premature_ms": 5811,
+          "D_lost": 2
+        }
+      }
+    },
+    "controlled/clean": {
+      "n": 14,
+      "seconds": 57.764,
+      "coverage": {
+        "d_total": 98,
+        "e_total": 0,
+        "d_hit": 98,
+        "e_hit": 0,
+        "ambiguous": 0,
+        "unassigned": 0
+      },
+      "arms": {
+        "fixed220": {
+          "D_kept": 98,
+          "peak": 2,
+          "evictions": 0,
+          "new_tracks": 98,
+          "track_ms": 21560,
+          "stale_ms": 6860,
+          "premature_ms": 0
+        },
+        "fixed500": {
+          "D_kept": 98,
+          "peak": 3,
+          "evictions": 0,
+          "new_tracks": 98,
+          "track_ms": 49000,
+          "stale_ms": 34300,
+          "premature_ms": 0
+        },
+        "fixed2000": {
+          "D_kept": 98,
+          "peak": 7,
+          "evictions": 0,
+          "new_tracks": 98,
+          "track_ms": 196000,
+          "stale_ms": 181300,
+          "premature_ms": 0
+        },
+        "adaptive": {
+          "D_kept": 98,
+          "peak": 2,
+          "evictions": 0,
+          "new_tracks": 98,
+          "track_ms": 31360,
+          "stale_ms": 16660,
+          "premature_ms": 0
+        }
+      }
+    },
+    "controlled/short": {
+      "n": 14,
+      "seconds": 79.844,
+      "coverage": {
+        "d_total": 98,
+        "e_total": 294,
+        "d_hit": 98,
+        "e_hit": 294,
+        "ambiguous": 0,
+        "unassigned": 0
+      },
+      "arms": {
+        "fixed220": {
+          "D_kept": 98,
+          "E_tagged": 196,
+          "E_right_owner": 196,
+          "E_missed": 98,
+          "peak": 2,
+          "evictions": 0,
+          "new_tracks": 196,
+          "track_ms": 43120,
+          "stale_ms": 0,
+          "premature_ms": 8029
+        },
+        "fixed500": {
+          "D_kept": 98,
+          "E_tagged": 294,
+          "E_right_owner": 294,
+          "peak": 2,
+          "evictions": 0,
+          "new_tracks": 98,
+          "track_ms": 49000,
+          "stale_ms": 4711,
+          "premature_ms": 0
+        },
+        "fixed2000": {
+          "D_kept": 98,
+          "E_tagged": 294,
+          "E_right_owner": 294,
+          "peak": 5,
+          "evictions": 0,
+          "new_tracks": 98,
+          "track_ms": 196000,
+          "stale_ms": 151711,
+          "premature_ms": 0
+        },
+        "adaptive": {
+          "D_kept": 98,
+          "E_tagged": 294,
+          "E_right_owner": 294,
+          "peak": 2,
+          "evictions": 0,
+          "new_tracks": 98,
+          "track_ms": 52129,
+          "stale_ms": 7840,
+          "premature_ms": 0
+        }
+      }
+    },
+    "controlled/staircase": {
+      "n": 14,
+      "seconds": 96.227,
+      "coverage": {
+        "d_total": 98,
+        "e_total": 226,
+        "d_hit": 98,
+        "e_hit": 226,
+        "ambiguous": 264,
+        "unassigned": 0
+      },
+      "arms": {
+        "fixed220": {
+          "D_kept": 98,
+          "E_tagged": 159,
+          "E_right_owner": 47,
+          "E_missed": 67,
+          "peak": 3,
+          "evictions": 0,
+          "new_tracks": 346,
+          "track_ms": 76120,
+          "stale_ms": 0,
+          "premature_ms": 64200
+        },
+        "fixed500": {
+          "D_kept": 98,
+          "E_tagged": 176,
+          "E_right_owner": 162,
+          "E_missed": 50,
+          "peak": 3,
+          "evictions": 0,
+          "new_tracks": 175,
+          "track_ms": 87500,
+          "stale_ms": 0,
+          "premature_ms": 36760
+        },
+        "fixed2000": {
+          "D_kept": 98,
+          "E_tagged": 205,
+          "E_right_owner": 205,
+          "E_missed": 21,
+          "peak": 8,
+          "evictions": 0,
+          "new_tracks": 143,
+          "track_ms": 286000,
+          "stale_ms": 95540,
+          "premature_ms": 0
+        },
+        "adaptive": {
+          "D_kept": 98,
+          "E_tagged": 205,
+          "E_right_owner": 205,
+          "E_missed": 21,
+          "peak": 3,
+          "evictions": 0,
+          "new_tracks": 146,
+          "track_ms": 94565,
+          "stale_ms": 1120,
+          "premature_ms": 10385
+        }
+      }
+    },
+    "controlled/sparse_late": {
+      "n": 14,
+      "seconds": 97.94200000000001,
+      "coverage": {
+        "d_total": 98,
+        "e_total": 150,
+        "d_hit": 98,
+        "e_hit": 150,
+        "ambiguous": 46,
+        "unassigned": 0
+      },
+      "arms": {
+        "fixed220": {
+          "D_kept": 98,
+          "E_missed": 150,
+          "peak": 3,
+          "evictions": 0,
+          "new_tracks": 294,
+          "track_ms": 64680,
+          "stale_ms": 0,
+          "premature_ms": 76928
+        },
+        "fixed500": {
+          "D_kept": 98,
+          "E_tagged": 75,
+          "E_right_owner": 75,
+          "E_missed": 75,
+          "peak": 2,
+          "evictions": 0,
+          "new_tracks": 186,
+          "track_ms": 93000,
+          "stale_ms": 0,
+          "premature_ms": 49488
+        },
+        "fixed2000": {
+          "D_kept": 98,
+          "E_tagged": 139,
+          "E_right_owner": 139,
+          "peak": 6,
+          "evictions": 0,
+          "new_tracks": 122,
+          "track_ms": 244000,
+          "stale_ms": 82812,
+          "premature_ms": 0,
+          "E_missed": 11
+        },
+        "adaptive": {
+          "D_kept": 98,
+          "E_missed": 150,
+          "peak": 3,
+          "evictions": 0,
+          "new_tracks": 294,
+          "track_ms": 94080,
+          "stale_ms": 0,
+          "premature_ms": 67128
+        }
+      }
+    },
+    "controlled/dense_overlap": {
+      "n": 14,
+      "seconds": 60.109,
+      "coverage": {
+        "d_total": 51,
+        "e_total": 77,
+        "d_hit": 51,
+        "e_hit": 77,
+        "ambiguous": 362,
+        "unassigned": 0
+      },
+      "arms": {
+        "fixed220": {
+          "D_kept": 51,
+          "E_missed": 63,
+          "peak": 7,
+          "evictions": 0,
+          "new_tracks": 304,
+          "track_ms": 66880,
+          "stale_ms": 0,
+          "premature_ms": 24071,
+          "E_tagged": 14,
+          "E_right_owner": 13
+        },
+        "fixed500": {
+          "D_kept": 51,
+          "E_missed": 50,
+          "E_tagged": 27,
+          "peak": 14,
+          "evictions": 0,
+          "new_tracks": 289,
+          "track_ms": 144500,
+          "stale_ms": 0,
+          "premature_ms": 9791,
+          "E_right_owner": 16
+        },
+        "fixed2000": {
+          "D_kept": 51,
+          "E_missed": 32,
+          "E_tagged": 45,
+          "peak": 22,
+          "evictions": 0,
+          "new_tracks": 271,
+          "track_ms": 542000,
+          "stale_ms": 59059,
+          "premature_ms": 0,
+          "E_right_owner": 18
+        },
+        "adaptive": {
+          "D_kept": 51,
+          "E_missed": 43,
+          "E_tagged": 34,
+          "peak": 10,
+          "evictions": 0,
+          "new_tracks": 283,
+          "track_ms": 104072,
+          "stale_ms": 0,
+          "premature_ms": 16191,
+          "E_right_owner": 15
+        }
+      }
+    },
+    "controlled/reversed": {
+      "n": 14,
+      "seconds": 80.381,
+      "coverage": {
+        "d_total": 16,
+        "e_total": 170,
+        "d_hit": 16,
+        "e_hit": 170,
+        "ambiguous": 304,
+        "unassigned": 0
+      },
+      "arms": {
+        "fixed220": {
+          "D_kept": 16,
+          "E_tagged": 117,
+          "E_right_owner": 15,
+          "E_missed": 53,
+          "peak": 4,
+          "evictions": 0,
+          "new_tracks": 342,
+          "track_ms": 75240,
+          "stale_ms": 0,
+          "premature_ms": 7698
+        },
+        "fixed500": {
+          "D_kept": 16,
+          "E_tagged": 145,
+          "E_right_owner": 31,
+          "E_missed": 25,
+          "peak": 6,
+          "evictions": 0,
+          "new_tracks": 215,
+          "track_ms": 107500,
+          "stale_ms": 0,
+          "premature_ms": 3218
+        },
+        "fixed2000": {
+          "D_kept": 16,
+          "E_tagged": 166,
+          "E_right_owner": 32,
+          "peak": 15,
+          "evictions": 0,
+          "new_tracks": 191,
+          "track_ms": 382000,
+          "stale_ms": 18382,
+          "premature_ms": 0,
+          "E_missed": 4
+        },
+        "adaptive": {
+          "D_kept": 16,
+          "E_tagged": 159,
+          "E_right_owner": 31,
+          "E_missed": 11,
+          "peak": 4,
+          "evictions": 0,
+          "new_tracks": 201,
+          "track_ms": 92121,
+          "stale_ms": 0,
+          "premature_ms": 3045
+        }
+      }
+    },
+    "controlled/quiet_masked": {
+      "n": 14,
+      "seconds": 71.141,
+      "coverage": {
+        "d_total": 22,
+        "e_total": 100,
+        "d_hit": 22,
+        "e_hit": 100,
+        "ambiguous": 368,
+        "unassigned": 0
+      },
+      "arms": {
+        "fixed220": {
+          "D_kept": 22,
+          "E_tagged": 17,
+          "E_right_owner": 14,
+          "E_missed": 83,
+          "peak": 5,
+          "evictions": 0,
+          "new_tracks": 377,
+          "track_ms": 82940,
+          "stale_ms": 0,
+          "premature_ms": 9248
+        },
+        "fixed500": {
+          "D_kept": 22,
+          "E_tagged": 19,
+          "E_right_owner": 14,
+          "E_missed": 81,
+          "peak": 10,
+          "evictions": 0,
+          "new_tracks": 375,
+          "track_ms": 187500,
+          "stale_ms": 0,
+          "premature_ms": 3088
+        },
+        "fixed2000": {
+          "D_kept": 22,
+          "E_tagged": 19,
+          "E_right_owner": 14,
+          "E_missed": 81,
+          "peak": 27,
+          "evictions": 0,
+          "new_tracks": 375,
+          "track_ms": 750000,
+          "stale_ms": 26612,
+          "premature_ms": 0
+        },
+        "adaptive": {
+          "D_kept": 22,
+          "E_tagged": 19,
+          "E_right_owner": 14,
+          "E_missed": 81,
+          "peak": 7,
+          "evictions": 0,
+          "new_tracks": 375,
+          "track_ms": 125465,
+          "stale_ms": 0,
+          "premature_ms": 5626
+        }
+      }
+    },
+    "controlled/repeated_direct": {
+      "n": 14,
+      "seconds": 69.736,
+      "coverage": {
+        "d_total": 68,
+        "e_total": 118,
+        "d_hit": 68,
+        "e_hit": 118,
+        "ambiguous": 206,
+        "unassigned": 0
+      },
+      "arms": {
+        "fixed220": {
+          "D_kept": 68,
+          "E_tagged": 41,
+          "E_right_owner": 14,
+          "E_missed": 77,
+          "peak": 3,
+          "evictions": 0,
+          "new_tracks": 214,
+          "track_ms": 47080,
+          "stale_ms": 0,
+          "premature_ms": 17672
+        },
+        "fixed500": {
+          "D_kept": 68,
+          "E_tagged": 95,
+          "E_right_owner": 61,
+          "E_missed": 23,
+          "peak": 5,
+          "evictions": 0,
+          "new_tracks": 155,
+          "track_ms": 77500,
+          "stale_ms": 0,
+          "premature_ms": 0
+        },
+        "fixed2000": {
+          "D_kept": 55,
+          "E_tagged": 95,
+          "E_right_owner": 60,
+          "E_missed": 23,
+          "D_lost": 13,
+          "peak": 11,
+          "evictions": 0,
+          "new_tracks": 117,
+          "track_ms": 234000,
+          "stale_ms": 75366,
+          "premature_ms": 0
+        },
+        "adaptive": {
+          "D_kept": 68,
+          "E_tagged": 87,
+          "E_right_owner": 53,
+          "E_missed": 31,
+          "peak": 5,
+          "evictions": 0,
+          "new_tracks": 168,
+          "track_ms": 70670,
+          "stale_ms": 880,
+          "premature_ms": 3267
+        }
+      }
+    }
+  },
+  "total": {
+    "live": {
+      "coverage": {
+        "d_total": 549,
+        "e_total": 1135,
+        "d_hit": 544,
+        "e_hit": 1095,
+        "ambiguous": 1550,
+        "unassigned": 1659
+      },
+      "arms": {
+        "fixed220": {
+          "D_kept": 541,
+          "U_track": 1460,
+          "peak": 11,
+          "evictions": 0,
+          "new_tracks": 5638,
+          "track_ms": 1240191,
+          "stale_ms": 6860,
+          "premature_ms": 205673,
+          "U_tagged": 199,
+          "E_tagged": 585,
+          "E_right_owner": 129,
+          "E_missed": 510,
+          "D_lost": 3
+        },
+        "fixed500": {
+          "D_kept": 541,
+          "U_track": 1385,
+          "peak": 16,
+          "evictions": 0,
+          "new_tracks": 4618,
+          "track_ms": 2302537,
+          "stale_ms": 38556,
+          "premature_ms": 102124,
+          "U_tagged": 274,
+          "E_tagged": 831,
+          "E_right_owner": 281,
+          "E_missed": 264,
+          "D_lost": 3
+        },
+        "fixed2000": {
+          "D_kept": 530,
+          "U_track": 1364,
+          "peak": 48,
+          "evictions": 0,
+          "new_tracks": 4167,
+          "track_ms": 8206603,
+          "stale_ms": 682547,
+          "premature_ms": 0,
+          "U_tagged": 295,
+          "E_tagged": 970,
+          "E_right_owner": 320,
+          "E_missed": 125,
+          "D_lost": 14
+        },
+        "adaptive": {
+          "D_kept": 541,
+          "U_track": 1384,
+          "peak": 13,
+          "evictions": 0,
+          "new_tracks": 4832,
+          "track_ms": 1743666,
+          "stale_ms": 23624,
+          "premature_ms": 129304,
+          "U_tagged": 275,
+          "E_tagged": 803,
+          "E_right_owner": 268,
+          "E_missed": 292,
+          "D_lost": 3
+        }
+      }
+    },
+    "controlled": {
+      "coverage": {
+        "d_total": 549,
+        "e_total": 1135,
+        "d_hit": 549,
+        "e_hit": 1135,
+        "ambiguous": 1550,
+        "unassigned": 0
+      },
+      "arms": {
+        "fixed220": {
+          "D_kept": 549,
+          "peak": 7,
+          "evictions": 0,
+          "new_tracks": 2171,
+          "track_ms": 477620,
+          "stale_ms": 6860,
+          "premature_ms": 207846,
+          "E_tagged": 544,
+          "E_right_owner": 299,
+          "E_missed": 591
+        },
+        "fixed500": {
+          "D_kept": 549,
+          "peak": 14,
+          "evictions": 0,
+          "new_tracks": 1591,
+          "track_ms": 795500,
+          "stale_ms": 39011,
+          "premature_ms": 102345,
+          "E_tagged": 831,
+          "E_right_owner": 653,
+          "E_missed": 304
+        },
+        "fixed2000": {
+          "D_kept": 536,
+          "peak": 27,
+          "evictions": 0,
+          "new_tracks": 1415,
+          "track_ms": 2830000,
+          "stale_ms": 690782,
+          "premature_ms": 0,
+          "E_tagged": 963,
+          "E_right_owner": 762,
+          "E_missed": 172,
+          "D_lost": 13
+        },
+        "adaptive": {
+          "D_kept": 549,
+          "peak": 10,
+          "evictions": 0,
+          "new_tracks": 1663,
+          "track_ms": 664462,
+          "stale_ms": 26500,
+          "premature_ms": 105642,
+          "E_tagged": 798,
+          "E_right_owner": 612,
+          "E_missed": 337
+        }
+      }
+    }
+  },
+  "verification": {
+    "replayed_exact_arm_rows": 64,
+    "actual_engine_prefix_checks": 32,
+    "causal_wave_match_prefix_checks": 32
+  }
+}

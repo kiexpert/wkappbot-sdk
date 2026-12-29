@@ -70,3 +70,8 @@ Responsible track skill: `wkhush-syllable-tzero-3stage-signature-20261229`; rela
 ### Constant-energy resonance / all-rhythm t0 follow-up
 
 [RESONANCE-TRANSITION-TRACKS.md](RESONANCE-TRANSITION-TRACKS.md): normalized shape candidate, independent bootstrap hazard, actual pinned C++ lattice all-candidate experiment, and echo-dependent tracker-lifetime hypothesis. Research only; no runtime promotion.
+
+
+### Live candidate-bank hard stress and adaptive echo lifetime
+
+[LIVE-WHISPER-CANDIDATE-STRESS.md](LIVE-WHISPER-CANDIDATE-STRESS.md): 1507 real speech fixtures, 16,106 unchanged legacy events, weak whisper and breath controls. [ECHO-TTL-HARD-STRESS.md](ECHO-TTL-HARD-STRESS.md): real C ABI proposal times, controlled civilian acoustics, adaptive shadow lifetime and long-tail failure. Research only.
