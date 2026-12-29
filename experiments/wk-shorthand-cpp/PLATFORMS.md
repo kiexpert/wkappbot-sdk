@@ -24,9 +24,11 @@
 
 | 파일 | 역할 |
 | --- | --- |
-| `tools/wkhush_cli.cpp` | CLI 본체 (`--shorthand --jsonl --fingerprints --speak`, stdin/WAV/RAW/synth 입력, SIGINT, fail-closed 파싱) |
-| `wk_shorthand_capi.h/.cpp` | C ABI (ABI 2: `WkCapiEvent` 끝에 `bc[6]`, `vtl_est` 추가), `wk_runner_set_pipe_fingerprints` |
-| `wk_shorthand_pipe.h/.cpp` | NDJSON 파이프 (기본 8키) + 옵트인 지문 확장 12키 |
+| `tools/wkhush_cli.cpp` | CLI 본체 (`--shorthand --jsonl --fingerprints --speak --self-echo`, stdin/WAV/RAW/synth 입력, SIGINT, fail-closed 파싱) |
+| `wk_shorthand_capi.h/.cpp` | C ABI (ABI 2: `WkCapiEvent` 끝에 `bc[6]`, `vtl_est` 추가), `WK_CAPI_EV_SELF_VOICE`, `wk_runner_set_pipe_fingerprints`/`wk_runner_set_pipe_self_voice` |
+| `wk_shorthand_pipe.h/.cpp` | NDJSON 파이프 (기본 8키) + 옵트인 지문 확장 12키 + 옵트인 자가음성 확장 4키 (`self_suppressed`, `self_lag_ms`, `self_sim`, `self_ref`) |
+| `self_voice.hpp` | Self-Echo Suppressor (참조 마커 메모리 링, 20~400 ms 지연 정규화 상관, 파형 대조·국소 우세 검증) |
+| `self_voice_scenarios.hpp` | 무음 합성 루프백 시나리오 6종 (폰 스피커·마이크 호출 0) |
 | `lattice_runner.hpp`, `theta_pll_bezier.hpp`, `synth.hpp` | 기존 C++20 코어 (8밴드 에너지에서 `bc[1..6]`·`vtl_est`만 추가 계산, 기존 수치 불변) |
 
 ---
@@ -35,8 +37,9 @@
 
 ```sh
 # g++/clang++ 가 있으면 그대로, 이 컨테이너는 zig c++ 를 썼다.
-CXX="zig c++" ./build.sh           # -> ./wkhush, ./wk_wkhush_contract_test 등
+CXX="zig c++" ./build.sh           # -> ./wkhush, ./wk_wkhush_contract_test, ./wk_self_voice_contract_test 등
 ./wk_wkhush_contract_test          # C++ 파이프/지문 계약 테스트
+./wk_self_voice_contract_test      # C++ 자기 목소리 계약 테스트 (무음 합성 루프백 케이스 ①②③)
 python3 tests/test_wkhush_cli.py   # CLI 계약 테스트 (stdin/WAV/SIGINT/fail-closed 포함)
 ```
 
@@ -53,6 +56,8 @@ cmake -S . -B build && cmake --build build --target wkhush wk_wkhush_contract_te
 ./wkhush --shorthand --jsonl --synth train_clean --fast | jq .kind
 ./wkhush --shorthand --jsonl --fingerprints --synth train_tau140 --fast > out.jsonl
 ./wkhush --shorthand --jsonl --speak --synth loop          # Ctrl+C 까지 실시간, speak 훅은 stderr
+./wkhush --shorthand --jsonl --speak --self-echo --synth self_loop_140 --fast   # [wkhush 목소리] 태그
+./wkhush --shorthand --speak --self-echo --synth self_loop_140 --fast           # 텍스트 [wkhush 목소리]
 ./wkhush --shorthand --jsonl --wav speech16k.wav --fast
 arecord -f S16_LE -r 16000 -c 1 -t raw | ./wkhush --shorthand --jsonl --stdin
 ```

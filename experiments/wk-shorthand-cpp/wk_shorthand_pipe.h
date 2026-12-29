@@ -43,9 +43,12 @@ extern "C" {
 
 #define WK_PIPE_SCHEMA_VERSION 1
 #define WK_PIPE_FP_SCHEMA_VERSION 1
+#define WK_PIPE_SELF_SCHEMA_VERSION 1
 
 /* Fixed producer id carried by every row (never a speaker label). */
 #define WK_PIPE_SOURCE_ID "wk-shorthand"
+/* Producer id of a self-voice tag row (the wkhush --speak voice came back). */
+#define WK_PIPE_SELF_SOURCE_ID "wkhush_voice"
 
 /* Receives one complete NDJSON line (trailing '\n' included). */
 typedef void (*WkPipeSink)(const char* line, size_t len, void* user);
@@ -96,6 +99,19 @@ const char* wk_pipe_source_id(void);
 void wk_pipe_set_fingerprints(WkPipe* p, int enabled);
 int wk_pipe_fingerprints_enabled(const WkPipe* p);
 
+/* ---- opt-in self-voice extension (default OFF) ----------------------------
+ * When enabled every row keeps its existing keys and appends four scalar keys:
+ *   self_suppressed  true only for kind "self_voice" (dropped from the user transcript)
+ *   self_lag_ms      detected loopback delay in ms (0.000 on other rows)
+ *   self_sim         self-voice match score 0..1 (0.000 on other rows)
+ *   self_ref         reference (speak) id for a self_voice row, null otherwise
+ * A self-voice row itself is:
+ *   source "wkhush_voice", kind "self_voice", track_id "wk:self:<ref-id>",
+ *   echo_suppressed false, tempo_delta 0.000, status "ignored".
+ * Default OFF -> rows remain the exact eight-key schema v1. */
+void wk_pipe_set_self_voice(WkPipe* p, int enabled);
+int wk_pipe_self_voice_enabled(const WkPipe* p);
+
 /* ---- runner integration (opt-in, default OFF) -----------------------------
  * A runner created by wk_runner_create() has no pipe: its event path is the
  * existing callback only.  wk_runner_enable_pipe() attaches a pipe to that
@@ -105,6 +121,8 @@ int wk_runner_enable_pipe(WkRunnerHandle* h, const WkPipeConfig* cfg /* NULL = d
                           WkPipeSink sink /* NULL = stdout */, void* user);
 /* Fingerprint extension on the runner's pipe (default OFF; no-op without a pipe). */
 void wk_runner_set_pipe_fingerprints(WkRunnerHandle* h, int enabled);
+/* Self-voice extension on the runner's pipe (default OFF; no-op without a pipe). */
+void wk_runner_set_pipe_self_voice(WkRunnerHandle* h, int enabled);
 void wk_runner_disable_pipe(WkRunnerHandle* h);
 /* Emits the terminal status "ended" row.  Returns 1 when a row was written. */
 int wk_runner_finish_pipe(WkRunnerHandle* h);
