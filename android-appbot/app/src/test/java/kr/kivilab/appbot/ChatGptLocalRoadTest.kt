@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -11,6 +12,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 import java.net.Socket
 import java.net.URI
 import java.net.URLDecoder
@@ -96,6 +98,33 @@ class ChatGptLocalRoadTest {
     }
 
     @Test
+    fun aNewLoginCancelsTheWaitingOneAndMakesFreshStateAndVerifier() {
+        val auth = FakeAuth()
+        val store = Kept()
+        val done = CountDownLatch(1)
+        val signIn = ChatGptSignIn(auth, store, File(tmp.root, "host-id"), background = { Thread { it(); done.countDown() }.start() })
+        val first = query(signIn.url())
+        assertEquals("a plain request keeps the waiting link", first, query(signIn.url()))
+        val oldPort = URI(first.getValue("redirect_uri")).port
+
+        val fresh = query(signIn.url(newLogin = true))
+        assertNotEquals("a new state", first["state"], fresh["state"])
+        assertNotEquals("a new nonce", first["nonce"], fresh["nonce"])
+        assertNotEquals("a new PKCE challenge", first["code_challenge"], fresh["code_challenge"])
+        assertEquals("the installation keeps its one id", first["ext_agent_host_id"], fresh["ext_agent_host_id"])
+        val oldClosed = try { Socket("127.0.0.1", oldPort).close(); false } catch (_: IOException) { true }
+        assertTrue("the old listener is closed", oldClosed)
+        assertTrue(get(URI(fresh.getValue("redirect_uri")).port, "/favicon.ico").startsWith("HTTP/1.1 404"))
+
+        auth.nonce = fresh.getValue("nonce")
+        val page = get(URI(fresh.getValue("redirect_uri")).port, "/auth/callback?code=the-code&client_id=${auth.clientId}&state=${fresh["state"]}")
+        assertTrue(page, page.startsWith("HTTP/1.1 200"))
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+        assertEquals("access-new", store.kept!!.accessToken)
+        signIn.cancel()
+    }
+
+    @Test
     fun aSignInWithAForeignNonceSavesNothing() {
         val auth = FakeAuth().apply { nonce = "another" }
         val store = Kept()
@@ -112,7 +141,7 @@ class ChatGptLocalRoadTest {
         val delivered = ArrayList<String>()
         val parked = ArrayList<() -> Unit>()
         var runs = 0
-        fun road(signed: Boolean = true, play: Boolean = false) = ChatGptDispatch(play, { signed }, { "https://sign.in" },
+        fun road(signed: Boolean = true, play: Boolean = false) = ChatGptDispatch(play, { signed }, { fresh -> if (fresh) "https://sign.in/new" else "https://sign.in" },
             { runs++; if (it == "boom") throw IllegalStateException("model list failed with status 500") else ChatGptSector.Result("answer", 1) },
             { delivered += it }, { "s1" }, { parked += it })
 
@@ -120,6 +149,7 @@ class ChatGptLocalRoadTest {
         val login = road(signed = false).start("x")
         assertEquals("needs_login", login.getString("error"))
         assertEquals("https://sign.in", login.getString("url"))
+        assertEquals("https://sign.in/new", road(signed = false).start("x", newLogin = true).getString("url"))
         assertTrue(parked.isEmpty())
 
         assertTrue(road().start("boom").getBoolean("ok"))
@@ -365,7 +395,7 @@ class ChatGptLocalRoadTest {
         var ready = true
         override fun runsLocally(model: String) = ChatGptDispatch.isLocal(model)
         override fun localReady(model: String) = ready
-        override fun localSector(model: String, brief: String, cli: SectorCli, deliver: (String) -> Unit): JSONObject {
+        override fun localSector(model: String, brief: String, newLogin: Boolean, cli: SectorCli, deliver: (String) -> Unit): JSONObject {
             this.cli = cli
             return JSONObject().put("ok", true).put("sectorId", "s")
         }

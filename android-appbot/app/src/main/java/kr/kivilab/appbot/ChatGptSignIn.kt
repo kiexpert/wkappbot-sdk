@@ -24,9 +24,13 @@ internal class ChatGptSignIn(
 
     private var waiting: Waiting? = null
 
-    /** The address to open: the sign-in that already waits (the owner may be typing in it), or a new one. */
+    /**
+     * The address to open: the sign-in that already waits (the owner may be typing in it), or a new one. [newLogin] closes the waiting
+     * one first, so its address stops working and the new one has a fresh state, nonce and PKCE verifier.
+     */
     @Synchronized
-    fun url(): String {
+    fun url(newLogin: Boolean = false): String {
+        if (newLogin) cancel()
         waiting?.let { if (!it.server.isClosed) return it.url }
         val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
         val saved = store.load()?.clientId

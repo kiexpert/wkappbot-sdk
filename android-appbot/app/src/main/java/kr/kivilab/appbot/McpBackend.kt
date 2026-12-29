@@ -30,8 +30,8 @@ internal interface McpBackend {
     fun runsLocally(model: String): Boolean = false
     /** False while that sector could only answer with a sign-in request or a refusal. */
     fun localReady(model: String): Boolean = true
-    /** Starts one local sector and returns its receipt ({ok, sectorId | error, ...}); the answer comes later through [deliver]. */
-    fun localSector(model: String, brief: String, cli: SectorCli, deliver: (String) -> Unit): JSONObject =
+    /** Starts one local sector and returns its receipt ({ok, sectorId | error, ...}); the answer comes later through [deliver]. [newLogin] as in AgentDispatch. */
+    fun localSector(model: String, brief: String, newLogin: Boolean, cli: SectorCli, deliver: (String) -> Unit): JSONObject =
         JSONObject().put("ok", false).put("error", "no_local_sectors").put("message", "this host runs no local sectors")
     /** Answers a `skill ...` or `reflex ...` command for a session that lives inside this host (a local sector, a loopback client) and never meets the gateway; null when this host has no skill catalogue. */
     fun skillCommand(argv: List<String>): Pair<String, Boolean>? = null
