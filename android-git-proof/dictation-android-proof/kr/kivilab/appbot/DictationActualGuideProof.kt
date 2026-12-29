@@ -34,5 +34,6 @@ internal class DictationActualGuideProof(private val instrumentation: Instrument
         } finally { bitmap.recycle() }
         check(output.length() > 0)
         println("PASS: actual MainActivity Guide navigation screenshot; archive-only debug, no capture")
+        Rank15LocalStorageAndroidProof.run(app)
     }
 }
