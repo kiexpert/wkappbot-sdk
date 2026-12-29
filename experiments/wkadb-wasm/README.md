@@ -36,7 +36,7 @@ node test.mjs wkadb_policy.wasm
 # -> {"pass":266,"fail":0,...}   (Node v24.24.0 / V8 13.6.233.17-node.66, 2026-12-29)
 ```
 
-- 검증 환경: Zig **0.17.1**, Node **v24.24.0**.
+- 검증 환경: Zig **0.17.1**, Node **v24.24.0**. `zig`가 없는 환경(CI 스크립트 셀프테스트 러너 등)에서는 `build.sh`가 빌드를 건너뛰고 exit 0으로 끝난다(저장소 스크립트 표준).
 - 재빌드 sha256 **동일 일치** 확인: `51c1ad764a25c1790c7f1b302cc48c76ca661dd7e88bee7a52bf6df2f9d0959d`.
 - `WebAssembly.Module.imports` = **0**, `WebAssembly.validate` = true, export 12개 확인(테스트 첫 절).
 - 기존 `WkadbPolicyTest.kt` **15개 @Test 케이스**의 동작을 게스트 계약 테스트가 1:1 포트해 검증한다(기본 OFF·owner-only 스위치·create 인자·displayFlags·create 프리플라이트 13종·금융앱·루프백·launch display 0 금지·포커스·재부팅 만료·상태 모델·status JSON).
