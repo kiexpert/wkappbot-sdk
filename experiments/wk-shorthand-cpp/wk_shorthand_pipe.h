@@ -61,7 +61,6 @@ typedef struct WkPipeConfig {
     int32_t emit_echo;     /* WK_EV_ECHO_SUPPRESSED -> status "ignored", echo_suppressed true */
     int32_t emit_tempo;    /* WK_EV_TEMPO_HINT     -> status "active", tempo_delta != 0 */
     int32_t emit_ended;    /* wk_pipe_finish() emits one terminal row: kind "syllable", status "ended" */
-    int32_t emit_self_voice; /* WK_EV_SELF_VOICE    -> kind "self_voice", source "wkhush_voice" */
 } WkPipeConfig;
 
 typedef struct WkPipe WkPipe;

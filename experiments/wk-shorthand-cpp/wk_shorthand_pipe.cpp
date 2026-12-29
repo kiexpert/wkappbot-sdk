@@ -314,7 +314,6 @@ void wk_pipe_config_default(WkPipeConfig* cfg) {
     cfg->emit_echo = 1;
     cfg->emit_tempo = 1;
     cfg->emit_ended = 1;
-    cfg->emit_self_voice = 1;
 }
 
 WkPipe* wk_pipe_create(const WkPipeConfig* cfg, WkPipeSink sink, void* user) {
@@ -462,7 +461,6 @@ int wk_pipe_push_event(WkPipe* p, const WkCapiEvent* ev) {
             return 1;
         }
         case WK_CAPI_EV_SELF_VOICE: {
-            if (!p->cfg.emit_self_voice) { ++p->filtered; return 0; }
             FpOut fp;
             if (p->fingerprints) {
                 fp = fp_carried(p);

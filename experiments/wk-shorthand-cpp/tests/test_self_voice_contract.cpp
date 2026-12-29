@@ -449,6 +449,9 @@ int main() {
 
     check_pipe_self_schema();
 
+    // The C# bridge mirrors this struct as five int32: a sixth field would be written past the caller's struct.
+    check(sizeof(WkPipeConfig) == 20, "WkPipeConfig keeps its 20 bytes");
+
     std::printf("wk_self_voice_contract_test: checks=%d failed=%d -> %s\n", g_checks, g_failed,
                 g_failed == 0 ? "PASS" : "FAIL");
     return g_failed == 0 ? 0 : 1;
