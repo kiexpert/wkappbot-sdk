@@ -33,6 +33,11 @@
 //
 // ABI 4 (additive): WkRunnerConfig appends tempo_adapt (opt-in tempo-adaptive
 // theta-PLL timing, default 0); no event or statistics field changes.
+//
+// Opt-in speaker-hint recalibration (pipe option, default OFF, no ABI change):
+// wk_pipe_set_hint_calib / wk_runner_set_pipe_hint_calib / WkShorthandPipeSession
+// hintCalib: true recalibrates the bc2 (low nibble) grid of speaker_hint for
+// real speech/music (running-mean bc2 [-5.4, +1.0], 16 bins of 0.4).
 
 using System;
 using System.Collections.Generic;
@@ -247,6 +252,15 @@ namespace WKAppBot.Core.Dictation
         public static extern void wk_runner_set_pipe_fingerprints(IntPtr h, int enabled);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void wk_pipe_set_hint_calib(IntPtr p, int enabled);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int wk_pipe_hint_calib_enabled(IntPtr p);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void wk_runner_set_pipe_hint_calib(IntPtr h, int enabled);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern int wk_runner_enable_pipe(IntPtr h, ref WkPipeConfig cfg, WkPipeSink sink, IntPtr user);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
@@ -275,7 +289,7 @@ namespace WKAppBot.Core.Dictation
         private bool _finished;
 
         public WkShorthandPipeSession(int nWords = 5, bool echoShadow = true, bool baseline = false,
-                                      bool fingerprints = false)
+                                      bool fingerprints = false, bool hintCalib = false)
         {
             WkShorthandNative.wk_config_default(out var rc);
             rc.mode_baseline = baseline ? 1 : 0;
@@ -295,6 +309,8 @@ namespace WKAppBot.Core.Dictation
             }
             // Opt-in fingerprint extension (default OFF -> unchanged 8-key rows).
             if (fingerprints) WkShorthandNative.wk_runner_set_pipe_fingerprints(_runner, 1);
+            // Opt-in speaker-hint bc2 grid recalibration (default OFF, needs fingerprints to show).
+            if (hintCalib) WkShorthandNative.wk_runner_set_pipe_hint_calib(_runner, 1);
         }
 
         private void OnLine(IntPtr line, nuint len, IntPtr user)

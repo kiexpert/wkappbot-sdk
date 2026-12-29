@@ -141,6 +141,8 @@ struct WkPipe {
     bool fingerprints = false;
     // ---- opt-in syllable T-zero extension (default OFF) ----
     bool phase0 = false;
+    // ---- opt-in speaker-hint grid recalibration (default OFF) ----
+    bool hint_calib = false;
     int n_syll = 0;
     double sum_bc1 = 0.0;
     double sum_bc2 = 0.0;
@@ -306,6 +308,23 @@ int hint_from_means(double m1, double m2) {
     return (q1 << 4) | q2;
 }
 
+// Opt-in recalibrated bc2 (low nibble) grid for real speech / music.
+// The original bc2 grid above assumed a running mean of [-12, -4]; real audio
+// running means sit higher and clamped at q2 = 15 on 99-100% of rows.  This
+// grid is 16 bins of 0.4 spanning [-5.4, +1.0] (centre 0.4*k - 5.2), which
+// covers the measured running-mean bc2 of public real audio (CCC 39c3 talk
+// and Library of Congress loc-jukebox-popular music tracks):
+// p0..p99.9 -5.14..+1.08; steady state (after 60 s) -4.79..-1.97.  q1 is unchanged.
+int hint_from_means_calib(double m1, double m2) {
+    int q1 = (int)std::lround(m1 - 8.0);
+    int q2 = (int)std::lround((m2 + 5.2) * 2.5);
+    if (q1 < 0) q1 = 0;
+    if (q1 > 15) q1 = 15;
+    if (q2 < 0) q2 = 0;
+    if (q2 > 15) q2 = 15;
+    return (q1 << 4) | q2;
+}
+
 // Carried scalar state (what the next row shows until a frame replaces it).
 FpOut fp_carried(const WkPipe* p) {
     FpOut f;
@@ -379,6 +398,13 @@ void wk_pipe_set_phase0(WkPipe* p, int enabled) {
 
 int wk_pipe_phase0_enabled(const WkPipe* p) { return p && p->phase0 ? 1 : 0; }
 
+void wk_pipe_set_hint_calib(WkPipe* p, int enabled) {
+    if (!p) return;
+    p->hint_calib = enabled != 0;
+}
+
+int wk_pipe_hint_calib_enabled(const WkPipe* p) { return p && p->hint_calib ? 1 : 0; }
+
 void wk_pipe_set_self_voice(WkPipe* p, int enabled) {
     if (!p) return;
     p->self_voice = enabled != 0;
@@ -427,7 +453,9 @@ int wk_pipe_push_event(WkPipe* p, const WkCapiEvent* ev) {
                 ++p->n_syll;
                 p->sum_bc1 += ev->bc[0];
                 p->sum_bc2 += ev->bc[1];
-                p->hint = hint_from_means(p->sum_bc1 / (double)p->n_syll, p->sum_bc2 / (double)p->n_syll);
+                const double m1 = p->sum_bc1 / (double)p->n_syll;
+                const double m2 = p->sum_bc2 / (double)p->n_syll;
+                p->hint = p->hint_calib ? hint_from_means_calib(m1, m2) : hint_from_means(m1, m2);
                 fp.speaker_hint = p->hint;
                 fp_take_frame(ev, fp);
                 fp_take_mask(ev, fp);

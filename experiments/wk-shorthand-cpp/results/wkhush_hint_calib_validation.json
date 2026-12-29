@@ -1,0 +1,397 @@
+{
+ "schema": "wk-shorthand-hint-calib-validation-v1",
+ "date": "2026-12-29",
+ "tool": "wkhush 0.3.1, wk-shorthand ABI 4, host Linux x86_64 (zig c++ 0.17.1, -O3 -std=c++20 -ffp-contract=off)",
+ "flag": "--hint-calib (wk_pipe_set_hint_calib / wk_runner_set_pipe_hint_calib; default OFF)",
+ "grid": {
+  "old": {
+   "q1": "round(m1 - 8)",
+   "q2": "round((m2 + 12) * 2)",
+   "q2_span": [
+    -12,
+    -4
+   ],
+   "q2_step": 0.5
+  },
+  "calibrated": {
+   "q1": "round(m1 - 8) (unchanged)",
+   "q2": "round((m2 + 5.2) * 2.5)",
+   "q2_span": [
+    -5.4,
+    1.0
+   ],
+   "q2_step": 0.4
+  },
+  "note": "hint = (q1 << 4) | q2, q1/q2 clamped to 0..15. m1/m2 are the running means of bc1/bc2 over accepted (active syllable) rows."
+ },
+ "metric": {
+  "sat_q2_15_pct": "share of active syllable rows whose speaker_hint low nibble q2 == 15 (top/edge bin)",
+  "distinct_hints": "number of distinct speaker_hint values (0..255) emitted over the stream",
+  "q2_codes_used": "number of distinct q2 (4-bit) codes used (of 16)",
+  "top_share_pct": "share of the most frequent speaker_hint value",
+  "entropy_bits": "Shannon entropy of the speaker_hint distribution over active syllable rows"
+ },
+ "sources": {
+  "ccc_39c3_crypto_240s": {
+   "title": "How To Minimize Bugs in Cryptography Code (39C3, CCC media), first 240 s",
+   "url": "https://media.ccc.de/v/39c3-how-to-minimize-bugs-in-cryptography-code",
+   "audio_mp3_sha256": "56ef8e32138f70ccc8cd99a48a14b0e809a167a1d6ec589158966505e496e6e4",
+   "base_wav_sha256": "2d6da60244c80add88b88da7431ca85cabafec7a48267be26bbe31262b1430fc",
+   "base_duration_s": 240.0
+  },
+  "ccc_39c3_crypto_full": {
+   "title": "How To Minimize Bugs in Cryptography Code (39C3, CCC media), full talk",
+   "url": "https://media.ccc.de/v/39c3-how-to-minimize-bugs-in-cryptography-code",
+   "audio_mp3_sha256": "56ef8e32138f70ccc8cd99a48a14b0e809a167a1d6ec589158966505e496e6e4",
+   "base_wav_sha256": "aca2ad31ed3e61e5cca82cf0ff260597e46b56fc076dee5f362bdda441535ce6",
+   "base_duration_s": 2403.16
+  },
+  "loc_jukebox_popular_85tracks": {
+   "title": "Citizen DJ loc-jukebox-popular (Library of Congress, public domain sample pack, first 85 tracks)",
+   "url": "https://citizen-dj.labs.loc.gov/loc-jukebox-popular/use/",
+   "base_wav_sha256": "61ffe4233666fa19d8acb4f3e2a823a058aaf8b1ff75bd3ba32723e30c649cd2",
+   "base_duration_s": 1295.534
+  }
+ },
+ "calibration_distribution_all_runs": {
+  "running_mean_bc2_pcts": {
+   "0": -5.136,
+   "0.001": -4.772,
+   "0.01": -4.725,
+   "0.05": -4.689,
+   "0.5": -4.139,
+   "0.95": -2.04,
+   "0.99": -1.98,
+   "0.999": -1.052,
+   "1.0": 1.61
+  },
+  "running_mean_bc2_pcts_after_60s": {
+   "0": -4.787,
+   "0.01": -4.725,
+   "0.05": -4.689,
+   "0.5": -4.192,
+   "0.95": -2.048,
+   "0.99": -1.988,
+   "1.0": -1.969
+  },
+  "running_mean_bc1_pcts": {
+   "0": 6.989,
+   "0.01": 12.323,
+   "0.05": 12.404,
+   "0.5": 12.755,
+   "0.95": 13.587,
+   "0.99": 14.015,
+   "1.0": 17.568
+  },
+  "note": "Pooled over the 6 runs below (active syllable rows). The calibrated q2 grid spans the pooled p0..p99.9 running-mean bc2 range (-5.14..+1.08) with 0.4-wide bins; the max +1.61 is the first-frame transient."
+ },
+ "runs": {
+  "ccc_39c3_crypto_240s": {
+   "baseline_echo_off": {
+    "active_syllable_rows": 940,
+    "off": {
+     "active_rows": 940,
+     "sat_q2_15_pct": 99.68,
+     "distinct_hints": 10,
+     "q2_codes_used": 2,
+     "q1_codes_used": 7,
+     "top_hint": 79,
+     "top_share_pct": 68.94,
+     "entropy_bits": 1.119
+    },
+    "on": {
+     "active_rows": 940,
+     "sat_q2_15_pct": 0.21,
+     "distinct_hints": 21,
+     "q2_codes_used": 10,
+     "q1_codes_used": 7,
+     "top_hint": 67,
+     "top_share_pct": 52.98,
+     "entropy_bits": 2.09
+    },
+    "on_minus_off": {
+     "sat_q2_15_pct": -99.47,
+     "distinct_hints": 11,
+     "q2_codes_used": 8,
+     "top_share_pct": -15.96,
+     "entropy_bits": 0.971
+    },
+    "running_mean_bc2_pcts": {
+     "0": -5.136,
+     "0.001": -5.136,
+     "0.01": -4.492,
+     "0.05": -4.234,
+     "0.5": -3.999,
+     "0.95": -3.501,
+     "0.99": -2.889,
+     "0.999": 1.61,
+     "1.0": 1.61
+    },
+    "rows_with_speaker_hint_changed": 1016,
+    "rows_with_any_other_key_changed": 0,
+    "total_rows": 1018
+   },
+   "lattice5_echo_on": {
+    "active_syllable_rows": 541,
+    "off": {
+     "active_rows": 541,
+     "sat_q2_15_pct": 100.0,
+     "distinct_hints": 6,
+     "q2_codes_used": 1,
+     "q1_codes_used": 6,
+     "top_hint": 111,
+     "top_share_pct": 88.91,
+     "entropy_bits": 0.584
+    },
+    "on": {
+     "active_rows": 541,
+     "sat_q2_15_pct": 0.37,
+     "distinct_hints": 20,
+     "q2_codes_used": 12,
+     "q1_codes_used": 6,
+     "top_hint": 98,
+     "top_share_pct": 52.87,
+     "entropy_bits": 2.232
+    },
+    "on_minus_off": {
+     "sat_q2_15_pct": -99.63,
+     "distinct_hints": 14,
+     "q2_codes_used": 11,
+     "top_share_pct": -36.04,
+     "entropy_bits": 1.648
+    },
+    "running_mean_bc2_pcts": {
+     "0": -4.534,
+     "0.001": -4.534,
+     "0.01": -4.529,
+     "0.05": -4.483,
+     "0.5": -4.216,
+     "0.95": -2.729,
+     "0.99": -1.078,
+     "0.999": 1.61,
+     "1.0": 1.61
+    },
+    "rows_with_speaker_hint_changed": 1016,
+    "rows_with_any_other_key_changed": 0,
+    "total_rows": 1018
+   }
+  },
+  "ccc_39c3_crypto_full": {
+   "baseline_echo_off": {
+    "active_syllable_rows": 9488,
+    "off": {
+     "active_rows": 9488,
+     "sat_q2_15_pct": 99.97,
+     "distinct_hints": 10,
+     "q2_codes_used": 2,
+     "q1_codes_used": 7,
+     "top_hint": 95,
+     "top_share_pct": 80.15,
+     "entropy_bits": 0.75
+    },
+    "on": {
+     "active_rows": 9488,
+     "sat_q2_15_pct": 0.02,
+     "distinct_hints": 21,
+     "q2_codes_used": 10,
+     "q1_codes_used": 7,
+     "top_hint": 82,
+     "top_share_pct": 54.89,
+     "entropy_bits": 1.735
+    },
+    "on_minus_off": {
+     "sat_q2_15_pct": -99.95,
+     "distinct_hints": 11,
+     "q2_codes_used": 8,
+     "top_share_pct": -25.26,
+     "entropy_bits": 0.985
+    },
+    "running_mean_bc2_pcts": {
+     "0": -5.136,
+     "0.001": -4.492,
+     "0.01": -4.436,
+     "0.05": -4.424,
+     "0.5": -4.345,
+     "0.95": -3.823,
+     "0.99": -3.656,
+     "0.999": -2.889,
+     "1.0": 1.61
+    },
+    "rows_with_speaker_hint_changed": 10235,
+    "rows_with_any_other_key_changed": 0,
+    "total_rows": 10237
+   },
+   "lattice5_echo_on": {
+    "active_syllable_rows": 5456,
+    "off": {
+     "active_rows": 5456,
+     "sat_q2_15_pct": 99.12,
+     "distinct_hints": 7,
+     "q2_codes_used": 2,
+     "q1_codes_used": 6,
+     "top_hint": 95,
+     "top_share_pct": 71.76,
+     "entropy_bits": 0.929
+    },
+    "on": {
+     "active_rows": 5456,
+     "sat_q2_15_pct": 0.04,
+     "distinct_hints": 22,
+     "q2_codes_used": 13,
+     "q1_codes_used": 6,
+     "top_hint": 81,
+     "top_share_pct": 38.58,
+     "entropy_bits": 2.334
+    },
+    "on_minus_off": {
+     "sat_q2_15_pct": -99.08,
+     "distinct_hints": 15,
+     "q2_codes_used": 11,
+     "top_share_pct": -33.18,
+     "entropy_bits": 1.405
+    },
+    "running_mean_bc2_pcts": {
+     "0": -4.787,
+     "0.001": -4.778,
+     "0.01": -4.747,
+     "0.05": -4.723,
+     "0.5": -4.606,
+     "0.95": -4.085,
+     "0.99": -3.093,
+     "0.999": -1.078,
+     "1.0": 1.61
+    },
+    "rows_with_speaker_hint_changed": 10235,
+    "rows_with_any_other_key_changed": 0,
+    "total_rows": 10237
+   }
+  },
+  "loc_jukebox_popular_85tracks": {
+   "baseline_echo_off": {
+    "active_syllable_rows": 6122,
+    "off": {
+     "active_rows": 6122,
+     "sat_q2_15_pct": 100.0,
+     "distinct_hints": 7,
+     "q2_codes_used": 1,
+     "q1_codes_used": 7,
+     "top_hint": 95,
+     "top_share_pct": 95.51,
+     "entropy_bits": 0.333
+    },
+    "on": {
+     "active_rows": 6122,
+     "sat_q2_15_pct": 0.0,
+     "distinct_hints": 20,
+     "q2_codes_used": 8,
+     "q1_codes_used": 7,
+     "top_hint": 87,
+     "top_share_pct": 43.01,
+     "entropy_bits": 1.873
+    },
+    "on_minus_off": {
+     "sat_q2_15_pct": -100.0,
+     "distinct_hints": 13,
+     "q2_codes_used": 7,
+     "top_share_pct": -52.5,
+     "entropy_bits": 1.54
+    },
+    "running_mean_bc2_pcts": {
+     "0": -3.659,
+     "0.001": -3.326,
+     "0.01": -3.221,
+     "0.05": -2.93,
+     "0.5": -2.219,
+     "0.95": -1.987,
+     "0.99": -1.403,
+     "0.999": -1.026,
+     "1.0": -0.995
+    },
+    "rows_with_speaker_hint_changed": 6617,
+    "rows_with_any_other_key_changed": 0,
+    "total_rows": 6617
+   },
+   "lattice5_echo_on": {
+    "active_syllable_rows": 1698,
+    "off": {
+     "active_rows": 1698,
+     "sat_q2_15_pct": 100.0,
+     "distinct_hints": 7,
+     "q2_codes_used": 1,
+     "q1_codes_used": 7,
+     "top_hint": 95,
+     "top_share_pct": 86.22,
+     "entropy_bits": 0.708
+    },
+    "on": {
+     "active_rows": 1698,
+     "sat_q2_15_pct": 0.0,
+     "distinct_hints": 18,
+     "q2_codes_used": 5,
+     "q1_codes_used": 7,
+     "top_hint": 87,
+     "top_share_pct": 54.48,
+     "entropy_bits": 1.929
+    },
+    "on_minus_off": {
+     "sat_q2_15_pct": -100.0,
+     "distinct_hints": 11,
+     "q2_codes_used": 4,
+     "top_share_pct": -31.74,
+     "entropy_bits": 1.221
+    },
+    "running_mean_bc2_pcts": {
+     "0": -3.382,
+     "0.001": -3.36,
+     "0.01": -3.297,
+     "0.05": -3.146,
+     "0.5": -2.259,
+     "0.95": -2.097,
+     "0.99": -1.89,
+     "0.999": -1.515,
+     "1.0": -1.407
+    },
+    "rows_with_speaker_hint_changed": 6617,
+    "rows_with_any_other_key_changed": 0,
+    "total_rows": 6617
+   }
+  }
+ },
+ "aggregate": {
+  "off": {
+   "mean_sat_q2_15_pct": 99.8,
+   "distinct_hints_each": [
+    10,
+    6,
+    10,
+    7,
+    7,
+    7
+   ],
+   "mean_distinct_hints": 7.8,
+   "mean_q2_codes_used": 1.5,
+   "mean_top_share_pct": 81.9,
+   "mean_entropy_bits": 0.74
+  },
+  "on": {
+   "mean_sat_q2_15_pct": 0.11,
+   "distinct_hints_each": [
+    21,
+    20,
+    21,
+    22,
+    20,
+    18
+   ],
+   "mean_distinct_hints": 20.3,
+   "mean_q2_codes_used": 9.7,
+   "mean_top_share_pct": 49.5,
+   "mean_entropy_bits": 2.03
+  }
+ },
+ "checks": {
+  "off_byte_identical_to_pre_change_build": "6/6 runs (cmp of full NDJSON with the PR #1580 build)",
+  "on_speaker_hint_only": "rows_with_any_other_key_changed = 0 in all 6 runs",
+  "reproduce_command": "wkhush --shorthand --jsonl --fingerprints [--hint-calib] --config <cfg> --wav <base wav> --fast"
+ }
+}
