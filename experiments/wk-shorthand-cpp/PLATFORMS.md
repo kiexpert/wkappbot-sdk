@@ -84,8 +84,9 @@ adb shell "chmod +x /data/local/tmp/wkhush && /data/local/tmp/wkhush --shorthand
 - 앱내 스트리밍은 `libwk_shorthand_jni.so` + `ShorthandPipeAdapter` (기존 경로) 그대로.
 - `--fingerprints` 12키는 `wk_runner_set_pipe_fingerprints(h, 1)` 한 줄로 켠다 (JNI 브리지에는 아직 노출 안 함).
 - `--speak` 훅(Android): CLI는 `WKHUSH_SPEAK syl id=… t=… votes=…` 줄을 stderr로 보낸다.
-  앱에서는 기존 `SpeakTool.kt` 프로토(`TextToSpeech.synthesizeToFile`)나 Kotlin 어댑터가 이 줄을 받아
-  속삭임 TTS로 바꾸는 자리다 (기본 OFF, 이번 PR에서 실기기 미연결).
+  앱 어댑터는 `ExecTool.runWasm` → `WkhushSpeakBridge` → 기존 `SpeakTool.kt`(`speak` 도구, `TextToSpeech.speak`)로
+  이 줄을 받아 속삭임 톤 프리셋(rate 0.85 · pitch 0.90 · volume 0.35)으로 발화한다. `--speak`를 명시한 실행에서만 동작하고
+  기본 OFF이며, JVM 단위 테스트(`WkhushSpeakBridgeTest`)만 거쳤고 실기기 스피커 재생은 미측정이다.
 - 한계: NDK 실 `jni.h`/ART 실기기 빌드·지연·배터리는 미측정(이 컨테이너에 NDK 없음).
 
 ---

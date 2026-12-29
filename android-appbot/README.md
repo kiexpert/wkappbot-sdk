@@ -512,7 +512,9 @@ A ref is the child-index path from the window root (`0.3.1`). It names a positio
 
 ## speak
 
-`speak {text, language?, rate?, wait?, stop?}` reads text aloud through the phone's text-to-speech engine (no permission; at most the engine's own limit, reported as `maxCharacters`). With `wait` (default) it returns when the speech has finished; `stop` silences it. The answer carries the character count, never the text. A phone without a usable engine answers `no_engine`.
+`speak {text, language?, rate?, pitch?, volume?, wait?, stop?}` reads text aloud through the phone's text-to-speech engine (no permission; at most the engine's own limit, reported as `maxCharacters`). With `wait` (default) it returns when the speech has finished; `stop` silences it. `pitch` (0.5..2.0) and `volume` (0..1) default to 1.0, so a call without them is the same call as before. The answer carries the character count, never the text. A phone without a usable engine answers `no_engine`.
+
+`exec wkhush ... --speak` (a `.wasm` program in `$HOME/bin` or `$HOME/.local/bin`, see the wkhush README) hands its stderr `WKHUSH_SPEAK` hook lines to this same `speak` path after the run, through `WkhushSpeakBridge`: an opt-in whisper tone preset (`rate` 0.85, `pitch` 0.90, `volume` 0.35), at most 8 utterances, skipped while `SpeakTool.isSpeaking()`. Any run without `--speak` is unchanged.
 
 ## Caller tracking and session files
 
