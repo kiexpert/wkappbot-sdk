@@ -1,0 +1,20 @@
+--- lattice_runner.hpp
++++ lattice_runner.hpp
+@@ -697,7 +697,7 @@
+                         ++m_.echo_suppressed;
+                         push_echo_event(ev_t, t, em, desc, bc, vtl_est);
+                     } else {
+-                        ++m_.accepted;
++                        ++m_.accepted;resonance_.confirmed();
+                         if (cfg_.collect_events) {
+                             push_cap(votes_all_, 1);
+                             push_cap(votes_accepted_, 1);
+@@ -767,7 +767,7 @@
+                             accept = false;
+                         }
+                         if (accept) {
+-                            ++m_.accepted;
++                            ++m_.accepted;resonance_.confirmed();
+                             if (cfg_.collect_events) {
+                                 push_cap(votes_accepted_, votes);
+                                 push_cap(accepted_events_, AcceptedEv{ev_t, ev_valley, ev_period, ev_rms, ev_env, votes, bootstrap});
