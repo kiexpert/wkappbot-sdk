@@ -3,6 +3,7 @@
 WkHush's C ABI runner enables the new candidate bank by default. The actual executable (native and WASI build path) observes every eligible rolling FFT frame and the existing theta rhythm boundary; it deduplicates simultaneous evidence by OR-ing flags at the same hop and retains a provisional track. No LLM, dictionary, renderer, or confirmed syllable changes. No existing C ABI struct size, ABI number, or NDJSON event schema changed.
 
 - 24 relative-energy bands from the existing FFT; Hellinger novelty, loose and strict candidate thresholds.
+- Band parity: Hellinger `shape`/`strict` use the same 24 log-spaced 200–7800 Hz bands as #1613; only `rise`/`flux` differ in band definition from #1613 (`rise` used 17 linear 200 Hz bands 300–3700 Hz and `flux` used 80–7000 Hz amplitude flux there).
 - Reuse the established FFT above its floor; below it, run the same FFT in the independent branch down to -75 dBFS mean-square floor. Original `has_be` remains unchanged.
 - Two-second lifetime and 1024-slot cap, no heap allocation in the candidate hot path. Each candidate can record subsequent compatible acoustic evidence. This is not an echo-removal claim; echo-specific lifetime evidence is future work.
 - `wk_runner_get_resonance_stats` and `wk_runner_get_resonance_candidate` query live provisional state on the same caller thread. Evidence bit mask 1 rise, 2 flux, 4 shape, 8 strict shape, 16 existing rhythm. `wk_runner_set_resonance_enabled(h,0)` disables/reset this isolated path. CLI stderr prints `wkhush-resonance:` counts; normal stdout is unchanged.
