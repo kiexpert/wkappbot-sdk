@@ -257,13 +257,13 @@
         <span class="stars" aria-label="2 star rating">&#9733;&#9733;&#9734;</span>
       </div>
       <h1>앱봇 github_* 미구현 도구 방법: 분류·공개 읽기 구현·화이트리스트 검증</h1>
-      <p class="description">T2 howto for appbot-github-pending-tools-***: the exact checklist used in PR #1510 to implement a public anonymous github_* read (add GitHubPublicReads, register in GitHubTools, join GitHubReadRouter anonymous-first, reuse GitHubPaging/GitHubTrim, remove from GitHubPendingTools, update parity doc, tests), the whitelist patch for .github/workflows/scripts/android-appbot-mcp-check.sh, and the priority roadmap P0-P3/W rules for the remaining 35 tools.</p>
+      <p class="description">T2 howto for appbot-github-pending-tools-***: the exact checklist used in PR #1510 to implement a public anonymous github_* read (add GitHubPublicReads, register in GitHubTools, join GitHubReadRouter anonymous-first, reuse GitHubPaging/GitHubTrim, remove from GitHubPendingTools, update parity doc, tests), the whitelist patch for .github/workflows/scripts/android-appbot-mcp-check.sh, and the priority roadmap P0-P3/W rules for the remaining tools (35 after PR #1510&#x27;s reads, 29 after #1561).</p>
       <div class="meta">user/developer</div>
       <div class="breadcrumb">Part of: <a href="appbot-github-pending-tools.html">appbot-github-pending-tools-***</a></div>
       <div class="tags"><span class="chip">appbot</span><span class="chip">github_*</span><span class="chip">not_implemented</span><span class="chip">39</span><span class="chip">39→35</span><span class="chip">읽기 20</span><span class="chip">쓰기 19</span><span class="chip">PR #1510</span></div>
       <h2>Steps</h2>
       <div class="steps-wrap">
-        <ol class="steps"><li>CLASSIFY FIRST: list every github_* name in...</li><li>IMPLEMENT A PUBLIC ANONYMOUS READ (PR #1510...</li><li>TESTS: add GitHubPublicReadsTest cases — sch...</li><li>ENDPOINT SMOKE: with an authenticated gh ses...</li><li>WORKFLOW WHITELIST: when Emulator MCP fast s...</li><li>ROADMAP RULES: P1 (/user): github_get_profil...</li><li>VERIFY BEFORE REPORTING: `python3 .github/sc...</li><li>NAVIGATION: rules -&gt; appbot-github-pending-t...</li></ol>
+        <ol class="steps"><li>CLASSIFY FIRST: list every github_* name in...</li><li>IMPLEMENT A PUBLIC ANONYMOUS READ (pattern o...</li><li>TESTS: add GitHubPublicReadsTest cases — sch...</li><li>ENDPOINT SMOKE: check response shapes with g...</li><li>WORKFLOW WHITELIST: when Emulator MCP fast s...</li><li>ROADMAP RULES: P1: #1561 implemented six acc...</li><li>VERIFY BEFORE REPORTING: `python3 .github/sc...</li><li>NAVIGATION: rules -&gt; appbot-github-pending-t...</li></ol>
         
       </div>
       <footer class="skill-footer">
