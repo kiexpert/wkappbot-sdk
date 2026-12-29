@@ -116,3 +116,6 @@ bin/_append_test*/
 resolve-24-output.txt
 resolve-output.txt
 android-appbot/.gradle/
+
+# WebAssembly binaries (built by experiments/wk-shorthand-cpp/build_wasm.sh)
+*.wasm
