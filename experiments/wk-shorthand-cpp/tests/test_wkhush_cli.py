@@ -455,7 +455,7 @@ def test_self_echo():
           "self_user_only: zero false suppress reported")
 
     # pure user speech (dry synth) + --speak --self-echo: no self tag, all 24 syllables kept
-    r = run(["--shorthand", "--jsonl", "--speak", "--self-echo", "--synth", "self_loop_140", "--fast"])
+    r = run(["--shorthand", "--jsonl", "--speak", "--self-echo", "--synth", "train_clean", "--fast"])
     parsed = [json.loads(l) for l in lines_of(r.stdout)]
     check(len([x for x in parsed if x["kind"] == "self_voice"]) == 0, "train_clean dry: no self_voice tag")
     check(len([x for x in parsed if x["kind"] == "syllable" and x["status"] == "active"]) == 24,
