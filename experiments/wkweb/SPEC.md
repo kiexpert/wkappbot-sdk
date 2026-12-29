@@ -240,6 +240,9 @@ gate({ op, cap, ... }) → true | { allow: true } | { allow: false, code?: "ERR_
 ### 5.2 vault 주입 · 비밀값 0 B
 
 - 민감 노드(`state.sensitive`)의 `fill`은 **`vault` 핸들만** 받는다. 평문 `value`는 `ERR_SECRET_FORBIDDEN`.
+- 금고에서 푼 값은 이후 모든 스냅샷에서 마스킹한 뒤 저장한다(일반 필드에 남거나 잘려 남아도 응답·`find`에 나오지 않는다).
+- `open`/`click`/`fill`은 어댑터를 부르기 전에 현재 ref를 버린다. 재스냅샷이 실패하면 스냅샷 없음(`ERR_NO_SNAPSHOT`)이고 같은 ref로 다시 동작하지 않는다.
+- 결과의 `url`은 쿼리·프래그먼트·사용자 정보를 뺀 주소다.
 - `createWkwebHost({..., vault})`의 `vault`는 함수 `(handle) => value`(동기/비동기), `{get/resolve}` 객체, `Map`, 일반 객체 중 하나.
   핸들은 `Object.prototype.hasOwnProperty`/`Map.has`로만 조회해 프로토타입 오염을 막는다.
 - 해석된 비밀값은 **`adapter.fill(node, secret)` 호출 직전에만** 존재한다. 핸들 이름도 감사 로그에 남기지 않는다.
@@ -283,7 +286,7 @@ gate({ op, cap, ... }) → true | { allow: true } | { allow: false, code?: "ERR_
 
 | 단계 | 내용 | 경계 |
 | --- | --- | --- |
-| **1단계 — 프로토 (이 PR)** | `experiments/wkweb/` 순수 추가: 사양 + `wkweb.mjs` 레퍼런스 + 계약 테스트 51건. 가짜 어댑터(CDP AX 모양 / Android 모양)로 등가성·5동사·게이트·stale ref·비밀값 마스킹·위험 스킴을 검증 | 앱 동작 변경 0, 앱 런타임 배선 0, 외부 의존 0 |
+| **1단계 — 프로토 (이 PR)** | `experiments/wkweb/` 순수 추가: 사양 + `wkweb.mjs` 레퍼런스 + 계약 테스트 54건. 가짜 어댑터(CDP AX 모양 / Android 모양)로 등가성·5동사·게이트·stale ref·비밀값 마스킹·위험 스킴을 검증 | 앱 동작 변경 0, 앱 런타임 배선 0, 외부 의존 0 |
 | **2단계 — `McpServer` / 하네스 연결** | `McpServer`에 `web_open` · `web_state` · `web_find` · `web_click` · `web_fill`(또는 `a11y_*` 공통 이름) 도구 등록 → 같은 `createWkwebHost` 인스턴스에 위임. 웹 어댑터는 기존 인앱 오프스크린 WebView의 CDP `Accessibility.getFullAXTree`(부재 시 DOM 폴백 → `kind:"canonical"`), 앱 어댑터는 기존 `a11y_snapshot`의 `AccessibilityNodeInfo` 트리를 그대로 투영. `gate`는 `McpActionGate`(on-load/intent lock·승인 게이트), `audit`는 단일 세션 로그(`AppBotShell`)에 연결, `vault`는 앱 금고 핸들 해석기 | 모든 `open`/`click`/`fill`이 기존 하네스 게이트·승인·단일 감사 로그를 **그대로** 경유(#1556과 같은 경계). 사람 탭과 분리된 AI 전용 WebView/타깃만 사용. 민감 필드는 `browser_need_human` 또는 `vault` 핸들 경로만 |
 | **3단계 — `exec wkweb` / `exec web` 직통** | `$HOME/bin/wkweb.{wasm,js,mjs}`(+ `web` 별칭)를 `exec wkweb` / `exec web`으로 실행. stdin으로 `wk_host/1` JSONL 프레임을 받고 stdout으로 응답 한 줄을 내는 직통 경계. 패키지 설치·교체·롤백은 `wkpkg`, 호스트 브리지는 `wk_host/1`(#1551)의 `hello`/`negotiate`·단일 감사 규약을 재사용 | 앱 APK 재설치 0 (`wkpkg`로 파일 교체). `exec` 경로도 `ExecTool`·하네스 게이트를 경유. `cap:"wkweb"`/`"web"` 은 같은 프레임 계약 유지 |
 
@@ -294,7 +297,7 @@ gate({ op, cap, ... }) → true | { allow: true } | { allow: false, code?: "ERR_
 
 ## 7. 검증 · 한계
 
-- 계약 테스트: `node experiments/wkweb/test_wkweb.mjs` → Node **v24.24.0**, **51 테스트 / 405 체크 PASS**.
+- 계약 테스트: `node experiments/wkweb/test_wkweb.mjs` → Node **v24.24.0**, **54 테스트 / 425 체크 PASS**.
 - 비밀값은 `node:crypto` `randomBytes`로 실행 시 생성한다(파일 내 비밀 리터럴 0).
 - `public-safety-scan.sh experiments/wkweb` → `PUBLIC-SAFETY HITS 0`.
 - `private-name-check.py` → `hits=0`.

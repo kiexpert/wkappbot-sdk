@@ -19,14 +19,14 @@
 | --- | --- |
 | `SPEC.md` | 철학 다이어그램, 정규 `a11y` 노드 스키마, 백엔드 투영표, 어댑터 계약, 5동사 JSONL 계약·오류 코드, 하네스·vault·감사 경계, 앱봇 코어 통합 로드맵(3단계) |
 | `wkweb.mjs` | 외부 의존 0 · Node 24 ESM: `normalizeA11yNode`, `projectCdpAxNode`, `projectAndroidNode`, `projectCdpAxTree`, `projectAndroidTree`, `projectCanonicalTree`, `validateAdapterContract`, `createWkwebHost` |
-| `test_wkweb.mjs` | 계약 테스트 **51개 / 체크 405개** (CDP↔Android 의미 등가성, 5동사, 게이트 거부 시 어댑터 호출 0, stale ref, 비밀값 0 B, 위험 스킴, 감사 1줄/프레임, 어댑터 계약) |
+| `test_wkweb.mjs` | 계약 테스트 **54개 / 체크 425개** (CDP↔Android 의미 등가성, 5동사, 게이트 거부 시 어댑터 호출 0, stale ref, 비밀값 0 B, 위험 스킴, 감사 1줄/프레임, 어댑터 계약) |
 | `README.md` | 이 문서 — 3줄 요약 + 라인업 · 파일 · 검증 |
 
 ## 검증
 
 ```sh
 node experiments/wkweb/test_wkweb.mjs
-# {"suite":"wkweb","node":"v24.24.0","v8":"13.6.233.17-node.66","tests":51,"passed":51,"failed":0,"checks":405,"failures":[]}
+# {"suite":"wkweb","node":"v24.24.0","v8":"13.6.233.17-node.66","tests":54,"passed":54,"failed":0,"checks":425,"failures":[]}
 
 bash scripts/public-safety-scan.sh experiments/wkweb   # PUBLIC-SAFETY HITS 0
 python3 scripts/private-name-check.py . --owner kiexpert --hash 754961bb6a5574dd   # hits=0
@@ -35,7 +35,7 @@ python3 scripts/private-name-check.py . --owner kiexpert --hash 754961bb6a5574dd
 - 검증 환경: Node **v24.24.0** (V8 13.6.233.17-node.66), 외부 패키지 0.
 - 비밀값은 테스트가 `node:crypto` `randomBytes`로 실행 시 생성한다(파일 내 비밀 리터럴 0).
 
-## 계약 테스트 범위 (51 테스트 / 405 체크)
+## 계약 테스트 범위 (54 테스트 / 425 체크)
 
 | 절 | 내용 |
 | --- | --- |

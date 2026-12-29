@@ -559,10 +559,43 @@ export function createWkwebHost(options = {}) {
   };
   let seq = 0;
 
+  // Values resolved from the vault. A page may keep and show one (a plain field, a "show password" switch), so every
+  // later snapshot is masked before it is stored: results and find never see them.
+  const secrets = new Set();
+  const maskText = (text) => [...secrets].reduce((out, s) => out.split(s).join(REDACTED), text);
+  const maskValue = (value) => {
+    if (typeof value !== 'string') return value;
+    // a field with a length limit keeps only the start of what it was given
+    if (value.length >= 4 && [...secrets].some((s) => s.startsWith(value))) return REDACTED;
+    return maskText(value);
+  };
+  const maskNode = (node) => {
+    node.name = maskText(node.name);
+    node.state.value = maskValue(node.state.value);
+  };
+
+  /** Called before the adapter acts: if the re-snapshot then fails, no old ref can resolve and act a second time. */
+  function dropSnapshot() {
+    state.hasSnapshot = false;
+    state.roots = [];
+    state.flat = [];
+    state.byRef = new Map();
+  }
+
+  /** The page address without query, fragment or user info (SPEC 5.2). */
+  function publicUrl(url) {
+    if (typeof url !== 'string') return url;
+    try {
+      const parsed = new URL(url);
+      if (parsed.origin !== 'null') return maskText(parsed.origin + parsed.pathname);
+    } catch { /* not a full URL */ }
+    return maskText(url.split(/[?#]/)[0]);
+  }
+
   const snapshotPayload = () => ({
     generation: state.generation,
-    url: state.url,
-    title: state.title,
+    url: publicUrl(state.url),
+    title: maskText(state.title),
     count: state.flat.length,
     truncated: state.truncated,
     nodes: state.flat.map((n) => ({
@@ -624,6 +657,7 @@ export function createWkwebHost(options = {}) {
     else if (adapter.kind === 'canonical') projected = projectCanonicalTree(rawNodes, { generation: nextGen, maxNodes });
     else throw new WkwebError('ERR_ADAPTER', 'adapter_kind_invalid');
 
+    projected.flat.forEach(maskNode);
     state.generation = nextGen;
     state.url = typeof snap.url === 'string' ? snap.url : (urlFallback ?? state.url);
     state.title = typeof snap.title === 'string' ? snap.title : state.title;
@@ -672,6 +706,7 @@ export function createWkwebHost(options = {}) {
     await checkGate({ op: 'open', cap: PROTOCOL.CAP, url, target: origin, args: { url } });
     if (typeof adapter.open !== 'function') throw new WkwebError('ERR_ADAPTER', 'adapter_capability_unavailable');
     const ctx = adapterContext('open');
+    dropSnapshot();
     await callAdapter(() => adapter.open(url, ctx));
     return refreshSnapshot({ urlFallback: url, op: 'open' });
   }
@@ -762,6 +797,7 @@ export function createWkwebHost(options = {}) {
     await checkGate({ op: 'click', cap: PROTOCOL.CAP, ref: args.ref, node: flatNode(node), args: { ref: args.ref } });
     if (typeof adapter.click !== 'function') throw new WkwebError('ERR_ADAPTER', 'adapter_capability_unavailable');
     const ctx = adapterContext('click');
+    dropSnapshot();
     await callAdapter(() => adapter.click(flatNode(node), ctx));
     const snap = await refreshSnapshot({ op: 'click' });
     return { clicked: true, ref: args.ref, ...snap };
@@ -803,12 +839,14 @@ export function createWkwebHost(options = {}) {
     if (hasVault) {
       audit.secret = true;
       value = await resolveVaultSecret(args.vault);
+      secrets.add(value);
       audit.value_bytes = Buffer.byteLength(value, 'utf8');
     } else {
       value = args.value;
     }
 
     const ctx = adapterContext('fill');
+    dropSnapshot();
     await callAdapter(() => adapter.fill(flatNode(node), value, ctx));
     const snap = await refreshSnapshot({ op: 'fill' });
     return { filled: true, ref: args.ref, via: hasVault ? 'vault' : 'value', ...snap };

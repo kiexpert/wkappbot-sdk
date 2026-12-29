@@ -1026,6 +1026,54 @@ await test('J1 exported constants: protocol, verbs, field orders, roles, actions
   eq(canonical.flat.map((n) => n.ref), ['e1g4'], 'canonical tree refs');
 });
 
+await test('K1 click/fill/open: a failed re-snapshot leaves no snapshot, so old refs cannot act twice', async () => {
+  for (const [op, args] of [['click', { ref: 'e6g1' }], ['fill', { ref: 'e3g1', value: FILL_VALUE }], ['open', { url: 'https://example.com/next' }]]) {
+    const { host, adapter } = await setup('cdp');
+    const good = adapter.snapshot;
+    adapter.snapshot = async () => { throw new Error('gone'); };
+    const first = await host.dispatch({ v: 1, id: 2, cap: 'wkweb', op, args });
+    eq(first.err.code, ERR_CODES.ERR_ADAPTER, `${op}: re-snapshot failed`);
+    const before = adapter.calls.click.length + adapter.calls.fill.length;
+    const retry = await host.dispatch({ v: 1, id: 3, cap: 'wkweb', op: 'click', args: { ref: 'e6g1' } });
+    eq(retry.err.code, ERR_CODES.ERR_NO_SNAPSHOT, `${op}: the old ref no longer resolves`);
+    eq(adapter.calls.click.length + adapter.calls.fill.length, before, `${op}: nothing acted twice`);
+    adapter.snapshot = good;
+    const again = await host.dispatch({ v: 1, id: 4, cap: 'wkweb', op: 'state', args: {} });
+    eq(again.result.generation, 2, `${op}: the next snapshot is a new generation`);
+  }
+});
+
+await test('K2 snapshot url carries no query or fragment', async () => {
+  const { host } = await setup('cdp', { open: false });
+  const r = await host.dispatch({ v: 1, id: 2, cap: 'wkweb', op: 'open', args: { url: `https://example.com/login?token=${TOKEN}#frag` } });
+  eq(r.result.url, 'https://example.com/login', 'url without query and fragment');
+  excludes(JSON.stringify(r), TOKEN, 'query token');
+});
+
+await test('K3 a vault secret filled into a plain field never comes back', async () => {
+  const page = cdpPage();
+  const adapter = makeAdapter('cdp', page);
+  const fill = adapter.fill;
+  adapter.fill = async (node, value) => {
+    await fill(node, value);
+    // the page really stores the value, and also shows it in a label and the title
+    page.nodes[2].value = { value };
+    page.nodes[1].name = { value: `welcome ${value}` };
+  };
+  const { host, audit } = await setup('cdp', { adapter, vault: { tok: SECRET } });
+  const filled = await host.dispatch({ v: 1, id: 2, cap: 'wkweb', op: 'fill', args: { ref: 'e3g1', vault: 'tok' } });
+  eq(filled.ok, true, 'filled');
+  excludes(JSON.stringify(filled), SECRET, 'fill result');
+  const later = await host.dispatch({ v: 1, id: 3, cap: 'wkweb', op: 'state', args: {} });
+  excludes(JSON.stringify(later), SECRET, 'later state');
+  const found = await host.dispatch({ v: 1, id: 4, cap: 'wkweb', op: 'find', args: { text: SECRET.slice(8, 20) } });
+  eq(found.result.total, 0, 'no piece of the secret can be searched for');
+  page.nodes[2].value = { value: SECRET.slice(0, 10) }; // a field that cuts what it is given
+  const cut = await host.dispatch({ v: 1, id: 5, cap: 'wkweb', op: 'state', args: {} });
+  excludes(JSON.stringify(cut), SECRET.slice(0, 10), 'cut value');
+  excludes(JSON.stringify(audit), SECRET, 'audit');
+});
+
 // ---------------------------------------------------------------------------------------------
 
 const report = {
