@@ -40,7 +40,7 @@ tag=$1 dist=$2 mode=$3 repo=$GITHUB_REPOSITORY
 case "$mode" in new|pushed) ;; *) echo "STOP: unknown mode '$mode'"; exit 1 ;; esac
 # plain assignments: a failed lookup stops the script, it is never read as "not there"
 releases=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[].tag_name')
-if printf '%s\n' "$releases" | grep -qxF "$tag"; then echo "STOP: a release for $tag exists, left as it is"; exit 1; fi
+if printf '%s\n' "$releases" | grep -qxF "$tag"; then echo "STOP: a release for $tag exists (a draft counts), left as it is"; exit 1; fi
 if [ "$mode" = new ]; then
     refs=$(gh api "repos/$repo/git/matching-refs/tags/$tag" --jq '.[].ref')
     if printf '%s\n' "$refs" | grep -qxF "refs/tags/$tag"; then echo "STOP: the tag $tag exists, nothing published"; exit 1; fi

@@ -459,3 +459,13 @@ stderr 둘째 줄: `wkhush-phase0: onset_fft=24 syllables=24 ratio=1.000`. C ABI
 checks that the built program reports that version, and publishes the prerelease `wkhush-v<version>` (never "latest") with
 `SHA256SUMS`. To release, set `kWkhushVersion` and `RELEASE_VERSION` to the same value. An existing tag or release is
 never changed.
+
+If the publish step fails:
+
+- **HTTP 403 "Resource not accessible by integration"**: `main` got a workflow change after the released commit, and the
+  run's token may not make a tag there. A re-run fails the same way. Merge a change to `RELEASE_VERSION` that keeps the
+  version (add an empty line): the new run releases the new head of `main`.
+- **"STOP: a release for ... exists"** with a draft on the Releases page: `gh` removes its draft when an upload fails, but a
+  cancelled or timed-out job can leave one. Delete the draft, then re-run the failed job.
+- **"STOP: the tag ... exists"** and no release: check what the tag points to. To release that commit again, delete the
+  tag, then re-run the failed job.
