@@ -109,14 +109,34 @@ class DictationStatusTest {
         val c = out.getJSONObject("capture_queue")
         assertEquals(setOf("queued_ms", "peak_queued_ms", "capacity_frames", "dropped_frames", "dropped_samples",
             "route_discarded_samples", "platform_estimated_lost_samples", "current_pressure", "historical_loss", "worker_timing",
-            "stream_recognition"), c.keys().asSequence().toSet())
+            "stream_recognition", "acoustic_tracker"), c.keys().asSequence().toSet())
         assertEquals(100L, c.getLong("queued_ms")); assertEquals(2000L, c.getLong("peak_queued_ms"))
         assertEquals(2L, c.getLong("dropped_frames")); assertEquals(80L, c.getLong("platform_estimated_lost_samples"))
         assertEquals("keeping_up", c.getString("current_pressure")); assertTrue(c.getBoolean("historical_loss"))
         assertTrue(c.isNull("worker_timing"))
         assertTrue(c.isNull("stream_recognition"))
+        assertTrue(c.isNull("acoustic_tracker"))
         assertEquals(loadedBefore, DictationNativeLibrary.loadedVariant)
         assertEquals(loadedBefore.name.lowercase(java.util.Locale.ROOT), out.getString("native_variant"))
+    }
+    @Test fun trackerStatusContainsOnlyMeasuredNumbersAndUnavailableIsNotZero() {
+        val measured = WkHushCaptureTracker.Evidence(
+            WkHushCaptureTracker.Counts(3, 5, 8, 1, 4, 1), 5, 100, 0, 1)
+        val q = DictationQueueSnapshot(0, 0, 0, 0, 0, 0, 4,
+            DictationBacklogMonitor.Level.KEEPING_UP, false, acousticTracks = measured)
+        fun json(snapshot: DictationQueueSnapshot) = DictationStatus.result(Route.ALL, true, Phase.ACTIVE,
+            {"active_verified"}, {WhisperReviewStore.Mode.ACTIVE}, {null}, snapshot)
+            .getJSONObject("capture_queue").getJSONObject("acoustic_tracker")
+        val a = json(q)
+        assertTrue(a.getBoolean("available"))
+        assertEquals(5, a.getInt("capture_peak"))
+        assertEquals(1L, a.getLong("cap_evictions"))
+        assertEquals(8L, a.getLong("spawned"))
+        assertEquals(setOf("available", "capture_peak", "fed_frames", "dropped_frames", "route_resets",
+            "active", "peak", "spawned", "accepted", "expired", "cap_evictions"), a.keys().asSequence().toSet())
+        val unknown = json(q.copy(acousticTracks = measured.copy(counts = null, droppedFrames = 1)))
+        assertFalse(unknown.getBoolean("available")); assertTrue(unknown.isNull("active"))
+        assertEquals(1L, unknown.getLong("dropped_frames"))
     }
     @Test fun streamDiagnosticsExposeExactNumericFieldsWithoutLoadingNativeEngine() {
         val loadedBefore = DictationNativeLibrary.loadedVariant

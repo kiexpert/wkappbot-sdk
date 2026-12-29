@@ -13,6 +13,12 @@ val offlineDictationDotprodSha = providers.gradleProperty("wkOfflineDictationDot
 check((offlineDictationDir == null) == (offlineDictationSha == null)) {
     "Supply the native dictation ABI staging path and its digest together"
 }
+val wkhushDir = providers.gradleProperty("wkWkHushJniDir").orNull
+val wkhushSha = providers.gradleProperty("wkWkHushJniSha256").orNull
+check((wkhushDir == null) == (wkhushSha == null)) { "Supply WkHush native path and digest together" }
+val wkhushDebugDir = providers.gradleProperty("wkWkHushDebugJniDir").orNull
+val wkhushDebugSha = providers.gradleProperty("wkWkHushDebugJniSha256").orNull
+check((wkhushDebugDir == null) == (wkhushDebugSha == null)) { "Supply debug WkHush path and digest together" }
 val ownerGitRelease = providers.gradleProperty("wkOwnerGitRelease").orNull == "true"
 val ownerGitReleaseLibDir = providers.gradleProperty("wkOwnerGitReleaseLibDir").orNull
 if (ownerGitRelease) {
@@ -149,6 +155,7 @@ android {
             useLegacyPackaging = true
             // Package the same dictation engine bytes that the release audit hashes.
             keepDebugSymbols += "**/libwk_dictation_whisper.so"
+            keepDebugSymbols += "**/libwk_shorthand_jni.so"
             keepDebugSymbols += "**/libwknohup.so" // a script
             // The shell ships exactly as built (already stripped), so CI can compare its digest.
             keepDebugSymbols += "**/libwksh.so"
@@ -279,6 +286,23 @@ offlineDictationDir?.let { directory ->
         assets.srcDir("src/offlineDictation/assets")
     }
 }
+
+// WkHush capture tracker: same reviewed release-only staging and signed APK check.
+fun verifiedWkHush(directory: String, digest: String?, abi: String): java.io.File {
+    val root = file(directory)
+    val relative = "$abi/libwk_shorthand_jni.so"
+    check(root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).invariantSeparatorsPath }.toSet() == setOf(relative))
+    val sha = root.resolve(relative).inputStream().use { input ->
+        val md = MessageDigest.getInstance("SHA-256")
+        val block = ByteArray(65536)
+        while (true) { val n = input.read(block); if (n < 0) break; md.update(block, 0, n) }
+        md.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+    check(sha == digest) { "WkHush native library digest differs from reviewed artifact" }
+    return root
+}
+wkhushDir?.let { android.sourceSets.getByName("release").jniLibs.srcDir(verifiedWkHush(it, wkhushSha, "arm64-v8a")) }
+wkhushDebugDir?.let { android.sourceSets.getByName("debug").jniLibs.srcDir(verifiedWkHush(it, wkhushDebugSha, "x86_64")) }
 
 android.sourceSets.getByName("main").java.srcDir(guardProject.resolve("shared"))
 android.sourceSets.getByName("main").assets.srcDir(packagedGuard)

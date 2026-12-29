@@ -119,6 +119,7 @@ void wk_runner_reset(WkRunnerHandle* h, const WkRunnerConfig* cfg) {
         h->runner.reset();
     }
     h->carry_len = 0;
+    for (volatile int16_t &sample : h->carry) sample = 0;
     if (h->pipe) wk_pipe_reset(h->pipe);
 }
 

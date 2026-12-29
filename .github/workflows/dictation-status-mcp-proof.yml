@@ -9,6 +9,10 @@ on:
       - 'android-appbot/scripts/dictation-status/**'
       - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/DictationLiveReport.kt'
       - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/OwnerOfflineDictation.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/WkHushCaptureTracker.kt'
+      - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/AsyncDictationPump.kt'
+      - 'android-appbot/scripts/dictation-native/build-wkhush.sh'
+      - 'experiments/wk-shorthand-cpp/**'
       - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/*Speaker*'
 permissions:
   contents: read
@@ -67,8 +71,13 @@ jobs:
           [[ -d "$ANDROID_HOME/ndk/27.2.12479018" ]] || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
           ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash android-appbot/scripts/dictation-stream/prepare.sh "$RUNNER_TEMP/real-jni" x86_64
           ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash android-appbot/scripts/dictation-stream/real-audio-proof/build-whisper-x86_64.sh "$RUNNER_TEMP/real-jni"
+          sha="$(bash android-appbot/scripts/dictation-native/build-wkhush.sh "$ANDROID_NDK_LATEST_HOME" "$RUNNER_TEMP/wkhush-jni" x86_64)"
+          [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
           cd android-appbot
-          gradle :app:assembleDebug --no-daemon "-PwkDictationRealAudioProofLibDir=$RUNNER_TEMP/real-jni"
+          gradle :app:assembleDebug --no-daemon "-PwkDictationRealAudioProofLibDir=$RUNNER_TEMP/real-jni" \
+            "-PwkWkHushDebugJniDir=$RUNNER_TEMP/wkhush-jni" "-PwkWkHushDebugJniSha256=$sha"
+          got="$(unzip -p app/build/outputs/apk/debug/app-debug.apk lib/x86_64/libwk_shorthand_jni.so | sha256sum | cut -d' ' -f1)"
+          [[ "$got" == "$sha" ]]
       - name: Enable KVM and keep the emulator gRPC port on loopback
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -161,8 +170,13 @@ jobs:
           [[ -d "$ANDROID_HOME/ndk/27.2.12479018" ]] || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
           ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash android-appbot/scripts/dictation-stream/prepare.sh "$RUNNER_TEMP/real-jni" x86_64
           ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash android-appbot/scripts/dictation-stream/real-audio-proof/build-whisper-x86_64.sh "$RUNNER_TEMP/real-jni"
+          sha="$(bash android-appbot/scripts/dictation-native/build-wkhush.sh "$ANDROID_NDK_LATEST_HOME" "$RUNNER_TEMP/wkhush-jni" x86_64)"
+          [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
           cd android-appbot
-          gradle :app:assembleDebug --no-daemon "-PwkDictationRealAudioProofLibDir=$RUNNER_TEMP/real-jni"
+          gradle :app:assembleDebug --no-daemon "-PwkDictationRealAudioProofLibDir=$RUNNER_TEMP/real-jni" \
+            "-PwkWkHushDebugJniDir=$RUNNER_TEMP/wkhush-jni" "-PwkWkHushDebugJniSha256=$sha"
+          got="$(unzip -p app/build/outputs/apk/debug/app-debug.apk lib/x86_64/libwk_shorthand_jni.so | sha256sum | cut -d' ' -f1)"
+          [[ "$got" == "$sha" ]]
       - name: Enable KVM and keep the emulator gRPC port on loopback
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

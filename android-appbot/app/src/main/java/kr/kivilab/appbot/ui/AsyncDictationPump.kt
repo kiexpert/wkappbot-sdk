@@ -137,6 +137,7 @@ internal data class DictationQueueSnapshot(
     val workerTiming: DictationWorkerTiming.Snapshot? = null,
     val finalBacklog: DictationFinalQueue.Backlog? = null,
     val streamRecognition: StreamRecognitionDiagnostics.Snapshot? = null,
+    val acousticTracks: WkHushCaptureTracker.Evidence? = null,
 ) {
     val queuedMillis get() = pendingSamples.toLong() * 1000 / 16_000
     val peakMillis get() = peakSamples.toLong() * 1000 / 16_000
@@ -223,6 +224,7 @@ internal class AsyncDictationPump(
     private data class CapturePreview(val route: OfflineDictationResults.Route,
         val progress: DictationLiveProgress, val observedAtNanos: Long)
     private val capturePreview = AtomicReference<CapturePreview?>()
+    private val acoustic = AtomicReference<Pair<OfflineDictationResults.Route, WkHushCaptureTracker.Evidence>?>()
     fun captureLiveProgress(): DictationLiveProgress? {
         if (stopping.get()) return null
         val value = capturePreview.get() ?: return null
@@ -242,7 +244,8 @@ internal class AsyncDictationPump(
         val q = ring.metrics()
         return DictationQueueSnapshot(q.pendingSamples, q.peakSamples, q.droppedFrames, q.lostSamples,
             q.invalidatedSamples, platformEstimatedLostSamples, capacityFrames, currentPressureLevel,
-            backlogLevel == DictationBacklogMonitor.Level.LOST || q.lostSamples > 0 || q.invalidatedSamples > 0 || platformEstimatedLostSamples > 0)
+            backlogLevel == DictationBacklogMonitor.Level.LOST || q.lostSamples > 0 || q.invalidatedSamples > 0 || platformEstimatedLostSamples > 0,
+            acousticTracks = acoustic.get()?.takeIf { authorized() && it.first.isAuthorized() && ring.isCurrent(it.first) }?.second)
     }
     val backlogged get() = ring.metrics().pendingFrames > 0
     private val producer = Thread({
@@ -250,6 +253,9 @@ internal class AsyncDictationPump(
         var platformLoss = 0L
         val pressureTracker = DictationQueuePressure()
         var previewRoute: OfflineDictationResults.Route? = null
+        var acousticRoute: OfflineDictationResults.Route? = null
+        var tracker: WkHushCaptureTracker? = null
+        val acousticMetrics = WkHushCaptureTracker.Metrics()
         val previewWindow = CaptureIngressAcoustic { progress ->
             val route = previewRoute
             capturePreview.set(if (route != null && progress != null &&
@@ -263,6 +269,7 @@ internal class AsyncDictationPump(
             capturePreview.set(null)
         }
         try {
+            if (authorized()) tracker = WkHushCaptureTracker.open()
             val actual = LocalPcmCapture(lifecycle, owner, source, ::authorized) { route, pcm, count ->
                 if (authorized()) {
                     val observedLoss = capture?.estimatedLostSamples ?: platformLoss
@@ -271,6 +278,16 @@ internal class AsyncDictationPump(
                         pcm.size != count) clearCapturePreview()
                     val offered = ring.offer(route, pcm, count, System.currentTimeMillis(), gap, source.frameBalanceDb())
                     platformLoss = observedLoss
+                    // Every authorized PCM frame, even when the lexical FIFO is full.
+                    // Silero and recognizer callbacks never gate the tracker.
+                    if (acousticRoute !== route || gap) {
+                        if (acousticRoute != null || gap) acousticMetrics.resetRoute()
+                        tracker?.reset(); acoustic.set(null); acousticRoute = route
+                    }
+                    if (authorized() && route.isAuthorized()) {
+                        val evidence = acousticMetrics.frame(tracker?.feed(pcm, count))
+                        acoustic.set(if (authorized() && route.isAuthorized()) route to evidence else null)
+                    } else acoustic.set(null)
                     // Observe only whole, accepted frames from the original synchronous
                     // borrowed buffer. Optional presentation cannot change capture admission.
                     if (offered != DictationPcmRing.Offer.ACCEPTED) clearCapturePreview()
@@ -292,6 +309,7 @@ internal class AsyncDictationPump(
                 if (lifecycle.state != DictationCaptureLifecycle.State.LISTENING) {
                     ring.invalidate()
                     clearCapturePreview()
+                    if (acousticRoute != null) { acousticMetrics.resetRoute(); tracker?.reset(); acousticRoute = null; acoustic.set(null) }
                 }
                 val queue = ring.metrics()
                 val pressure = pressureTracker.observe(queue.pendingSamples,
@@ -323,6 +341,8 @@ internal class AsyncDictationPump(
                 try { onBacklog(backlogLevel) } catch (_: RuntimeException) {}
             }
             clearCapturePreview()
+            acoustic.set(null)
+            tracker?.close()
             owner.revoke()
             ring.close()
             try { capture?.close() ?: source.close() } finally {
@@ -355,6 +375,7 @@ internal class AsyncDictationPump(
     fun requestStop() {
         stopping.set(true)
         capturePreview.set(null)
+        acoustic.set(null)
         owner.revoke()
         producer.interrupt()
     }

@@ -55,6 +55,16 @@ internal object DictationStatus {
         .put("fallback_eligible_checks", s.fallbackEligibleChecks)
         .put("fallback_ineligible_checks", s.fallbackIneligibleChecks)
 
+    private fun acousticJson(s: WkHushCaptureTracker.Evidence) = JSONObject()
+        .put("available", s.counts != null).put("capture_peak", s.capturePeak)
+        .put("fed_frames", s.fedFrames).put("dropped_frames", s.droppedFrames).put("route_resets", s.routeResets)
+        .apply {
+            val c = s.counts
+            put("active", c?.active ?: JSONObject.NULL).put("peak", c?.peak ?: JSONObject.NULL)
+                .put("spawned", c?.spawned ?: JSONObject.NULL).put("accepted", c?.accepted ?: JSONObject.NULL)
+                .put("expired", c?.expired ?: JSONObject.NULL).put("cap_evictions", c?.capEvictions ?: JSONObject.NULL)
+        }
+
     internal fun result(route: Route, available: Boolean, phase: DictationForegroundGate.Phase,
                         model: () -> String, review: () -> WhisperReviewStore.Mode,
                         archive: () -> PrivateDictationArchive.StatusCounts?,
@@ -90,6 +100,7 @@ internal object DictationStatus {
                 .put("historical_loss", q.historicalLoss)
                 .put("worker_timing", q.workerTiming?.let(::timingJson) ?: JSONObject.NULL)
                 .put("stream_recognition", q.streamRecognition?.let(::streamJson) ?: JSONObject.NULL)
+                .put("acoustic_tracker", q.acousticTracks?.let(::acousticJson) ?: JSONObject.NULL)
                 .apply { q.finalBacklog?.let { put("finals_archived_from_live", it.archivedFromLive)
                     .put("finals_waited_at_bound", it.waitedAtBound) } }
             } ?: JSONObject.NULL)
