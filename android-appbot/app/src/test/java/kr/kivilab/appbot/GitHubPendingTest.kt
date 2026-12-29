@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 class GitHubPendingTest {
  @Test fun placeholdersNeverReportSuccessOrClaimNativeGit() {
-  assertEquals(35,GitHubPendingTools.names.size)
+  assertEquals(29,GitHubPendingTools.names.size)
   assertFalse(GitHubPrSearch.NAME in GitHubPendingTools.names)
   for (name in GitHubPendingTools.names) {
    assertTrue(GitHubPendingTools.owns(GitHubPendingTools.argv(name)))
@@ -16,7 +16,9 @@ class GitHubPendingTest {
   assertTrue(GitHubPendingTools.names.intersect(GitHubReadTools.names).isEmpty())
   assertTrue(GitHubPendingTools.names.intersect(GitHubExtraReads.specs.keys).isEmpty())
   assertTrue(GitHubPendingTools.names.intersect(GitHubPublicReads.names).isEmpty())
+  assertTrue(GitHubPendingTools.names.intersect(GitHubAccountReads.names).isEmpty())
   for(name in GitHubPublicReads.names) assertFalse(name in GitHubPendingTools.names)
+  for(name in GitHubAccountReads.names) assertFalse(name in GitHubPendingTools.names)
  }
  @Test fun reviewerWritesKeepProviderMethodsAndOptions() {
   fun parse(name:String,json:String)=GitHubWriteTools.argv("github_"+name,JSONObject(json))?.let(GitHubWriteTools::parse)

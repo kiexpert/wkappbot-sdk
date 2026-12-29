@@ -20,6 +20,9 @@ import java.io.File
  *   harness, with its arguments judged on the same command line. A file named inside `exec bash -c` is not read by the
  *   harness, so the launchers refuse it there.
  * - pwsh / npm / npx are not installed on the phone: they answer unsupported, they never fall through to an app launch.
+ * - `exec gh [args...]`: the bundled GitHub CLI (`runtimes/bin/gh` -> `libwkguard.sh.so` -> `libwkt_gh.so`) is looked up
+ *   before `$HOME/bin` and `$HOME/.local/bin` ([DIRECT_BUNDLED], [bin]). The harness judges the line as a plain `gh ...`
+ *   command (the gh risk floor, [CoreCommandGate.ghRefusal]) before it runs; the audit line names the subcommand only.
  * - Any other `exec <name> [args...]`: a program the user put in `$HOME/bin` (then `$HOME/.local/bin`) runs when one
  *   is there — `<name>.wasm` with the packaged node and the WASI shim (`wasm/run_wasi_shim.js`), else `<name>.js` /
  *   `<name>.mjs` through the node script road above ([bin]). Only a single name is looked up (letters, digits, `.`,
@@ -41,6 +44,11 @@ object ExecTool {
          * digest (for the audit line), [code] the node program the harness judges and runs (the WASI shim + one call).
          */
         class Wasm(val name: String, val args: List<String>, val sha256: String, val code: String) : Parsed()
+        /**
+         * A bundled small tool from the APK's runtimes bin ([name], e.g. `gh`; [args] the program's arguments): run by its
+         * link in the native library folder through the tool's own guard (runtimes/wkguard-tool.sh).
+         */
+        class Bundled(val name: String, val args: List<String>) : Parsed()
     }
 
     private val SHELLS = setOf("bash", "sh")
@@ -54,6 +62,11 @@ object ExecTool {
     /** Where `exec <name>` looks for a program, in this order: HOME/bin, then the XDG folder HOME/.local/bin. */
     private val BIN_FOLDERS = listOf("bin", ".local/bin")
     private val BIN_EXTS = listOf("wasm", "js", "mjs")
+    /**
+     * The bundled small tools `exec <name>` runs by name today: the GitHub CLI `gh` only. The other tools in
+     * `runtimes/bin` (rg, jq, yq, kubectl, ...) are still reached through a shell's PATH (`exec bash -c "..."`).
+     */
+    val DIRECT_BUNDLED: Set<String> = setOf("gh")
     /** A wasm module larger than this is refused: its digest alone would read the whole file. */
     const val MAX_WASM_BYTES = 16 * 1024 * 1024
     /** The WASI preview1 JS shim, staged from experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js (app/build.gradle.kts). */
@@ -155,16 +168,17 @@ object ExecTool {
     fun guardedWasmArgv(wasm: Parsed.Wasm): List<String> = listOf("exec", Runtime.NODE.command, "-e", wasm.code)
 
     /**
-     * `exec <name> [args...]` for a program the user put in `$HOME/bin` or `$HOME/.local/bin` (XDG), called only when
-     * [parse] left the name alone (not a shell, a runtime, or a name that is not installed). Looked up in this order:
+     * `exec <name> [args...]` for a bundled tool ([bundled]: the names this build ships in runtimes/bin and [DIRECT_BUNDLED]
+     * allows), else for a program the user put in `$HOME/bin` or `$HOME/.local/bin` (XDG), called only when [parse] left
+     * the name alone (not a shell, a runtime, or a name that is not installed). The order is: bundled tool, then
      * `$HOME/bin` `<name>.wasm` (with [shim], the text of `wasm/run_wasi_shim.js`), `.js`, `.mjs` (through the node
-     * script road, [Parsed.Script]); then the same three in `$HOME/.local/bin`.
+     * script road, [Parsed.Script]); then the same three in `$HOME/.local/bin`; then the app launcher.
      *
      * Only one name is taken: a path (`/`, `\`) or `.`/`..` is refused; a name that is not `[A-Za-z0-9._-]+` is not
      * looked up at all (an app label such as a Korean one stays the app launcher). A link that leaves its bin folder is
      * refused. null when there is no such file: the caller keeps its own fallback (app launch).
      */
-    fun bin(argv: List<String>, home: File, shim: () -> String?): Parsed? {
+    fun bin(argv: List<String>, home: File, bundled: Set<String> = emptySet(), shim: () -> String?): Parsed? {
         if (argv.size < 2 || !argv[0].equals("exec", ignoreCase = true)) return null
         val name = argv[1]
         if ('/' in name || '\\' in name || name == "." || name == ".." || '\u0000' in name)
@@ -173,6 +187,12 @@ object ExecTool {
         if (name.lowercase() in SHELLS || name.lowercase() in RUNTIMES || name.lowercase() in NOT_INSTALLED) return null
         if (!BIN_NAME.matches(name)) return null
         val args = argv.drop(2)
+        // Bundled tool first: a $HOME/bin program of the same name does not shadow it.
+        if (name in bundled) {
+            if (args.any { '\u0000' in it || '\u0001' in it })
+                return Parsed.Refuse("an argument of $name has a control character; nothing was run")
+            return Parsed.Bundled(name, args)
+        }
         for (dir in BIN_FOLDERS) {
             val folder = File(home, dir)
             val realFolder = runCatching { folder.canonicalFile }.getOrNull() ?: continue
@@ -194,6 +214,23 @@ object ExecTool {
             }
         }
         return null
+    }
+
+    /**
+     * The command line the harness reads for a bundled tool: its own name and arguments as a plain command (`gh pr list`),
+     * never `wkappbot exec gh ...`, so the gh risk floor sees `gh` as the command (as a typed `gh` line does). A word
+     * outside the plain set is single-quoted the same way [CoreCommandGate.cliLine] quotes it.
+     */
+    fun bundledLine(b: Parsed.Bundled): String = (listOf(b.name) + b.args).joinToString(" ") { word ->
+        if (word.isNotEmpty() && word.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "_-./:" }) word
+        else "'" + word.replace("'", "'\\''") + "'"
+    }
+
+    /** The audit summary of a bundled call: the tool and its subcommand words only — no option, value, repo or token. */
+    fun bundledSummary(b: Parsed.Bundled): String {
+        val sub = b.args.takeWhile { !it.startsWith("-") }.take(2)
+            .filter { it.length <= 32 && it.all { c -> c.isLetterOrDigit() || c in "-_" } }
+        return (listOf(b.name) + sub).joinToString(" ")
     }
 
     /** The node program for `<folder>/<name>.wasm` (folder `bin` or `.local/bin` under HOME): the WASI shim text, then one call that runs the file and exits with its code. */
@@ -258,6 +295,22 @@ object ExecTool {
         val dir = workDir(ctx)
         Log.i("AppBotShell", "wkappbot_cli ${code.runtime.command}: ${code.code.length} characters")
         return RuntimeHost.execute(ctx, code.runtime, code.code, dir, TIMEOUT_SEC, code.args, code.file, code.modules).put("workDir", dir.path)
+    }
+
+    /**
+     * Runs a harness-approved bundled tool (`exec gh ...`): the runtimes bin link (files/runtimes/bin/<name>, a link to the
+     * guard in the native library folder) with exec's own HOME, TMPDIR and PATH, in the work folder. The audit line names
+     * the tool and its subcommand only — never an option value or a token.
+     */
+    fun runBundled(ctx: Context, b: Parsed.Bundled): JSONObject {
+        val dir = workDir(ctx)
+        val program = RuntimeHost.bundledTool(ctx, b.name)
+            ?: return JSONObject().put("ok", false)
+                .put("error", "exec ${b.name}: the bundled ${b.name} is not in this build; nothing was run")
+        Log.i("AppBotShell", "wkappbot_cli exec ${bundledSummary(b)} (${b.args.size} args)")
+        val out = ShellTool.runProgram(ctx, program.path, b.args, dir, TIMEOUT_SEC)
+        return runCatching { JSONObject(out).put("workDir", dir.path).put("bundled", b.name) }
+            .getOrElse { JSONObject().put("ok", false).put("error", out) }
     }
 
     /** Runs a harness-approved `<name>.wasm` from `$HOME/bin` or `$HOME/.local/bin` in the packaged node ([Parsed.Wasm.code]). The audit line names the module and its sha256 prefix. */

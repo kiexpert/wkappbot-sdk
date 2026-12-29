@@ -26,6 +26,7 @@ S
     run ok new
     grep -q -- '--prerelease --latest=false' "$d/log" && grep -q -- '--target abc' "$d/log" && grep -q SHA256SUMS "$d/log" \
         || { echo "FAIL: new release arguments: $(cat "$d/log")"; exit 1; }
+    grep -qF "$(head -1 "$(dirname "$0")/RELEASE_NOTES")" "$d/log" || { echo "FAIL: the version's notes are not in the release"; exit 1; }
     run stop new STUB_REF=refs/tags/wkhush-v1.2.3
     run stop new STUB_RELEASE=wkhush-v1.2.3
     run stop new STUB_DOWN=1
@@ -38,6 +39,9 @@ S
 fi
 tag=$1 dist=$2 mode=$3 repo=$GITHUB_REPOSITORY
 case "$mode" in new|pushed) ;; *) echo "STOP: unknown mode '$mode'"; exit 1 ;; esac
+# the lines of this version, from RELEASE_NOTES beside this script
+notes="Experimental wkhush command line. Check SHA256SUMS before use.
+$(cat "$(dirname "$0")/RELEASE_NOTES")"
 # plain assignments: a failed lookup stops the script, it is never read as "not there"
 releases=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[].tag_name')
 if printf '%s\n' "$releases" | grep -qxF "$tag"; then echo "STOP: a release for $tag exists (a draft counts), left as it is"; exit 1; fi
@@ -51,4 +55,4 @@ fi
 cd "$dist"
 sha256sum -- * > SHA256SUMS
 gh release create "$tag" --repo "$repo" "${at[@]}" --prerelease --latest=false \
-    --title "wkhush ${tag#wkhush-}" --notes "Experimental wkhush command line. Check SHA256SUMS before use." -- *
+    --title "wkhush ${tag#wkhush-}" --notes "$notes" -- *
