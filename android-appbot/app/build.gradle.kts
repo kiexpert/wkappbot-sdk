@@ -232,6 +232,18 @@ val prepareShellPrograms by tasks.registering(Copy::class) {
 android.sourceSets.getByName("main").jniLibs.srcDir(shellPrograms)
 tasks.named("preBuild") { dependsOn(prepareShellPrograms) }
 
+// The WASI preview1 JS shim of experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js (PR #1518) is what `exec <name>`
+// runs a $HOME/bin/<name>.wasm with on the phone's node (`node:wasi` is blocked under --permission). One source file:
+// staged as the asset wasm/run_wasi_shim.js, not copied into the app.
+val wasmShimSource = rootProject.projectDir.resolve("../experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js")
+val stagedWasmShim = layout.buildDirectory.dir("generated/wasm-shim-assets")
+val stageWasmShim by tasks.registering(Copy::class) {
+    from(wasmShimSource) { into("wasm") }
+    into(stagedWasmShim)
+}
+android.sourceSets.getByName("main").assets.srcDir(stagedWasmShim)
+tasks.named("preBuild") { dependsOn(stageWasmShim) }
+
 // Streaming live words (scripts/dictation-stream/prepare.sh): without these libraries the app keeps the Whisper preview.
 providers.gradleProperty("wkDictationStreamLibDir").orNull?.let { directory ->
     check(file(directory).resolve("arm64-v8a/libwk_dictation_stream.so").isFile) { "wkDictationStreamLibDir lacks the bridge" }

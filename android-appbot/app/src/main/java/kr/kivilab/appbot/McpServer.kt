@@ -1071,9 +1071,26 @@ class McpServer : Service() {
                     ExecTool.load(parsed, ExecTool.workDir(applicationContext), applicationContext.dataDir, ExecTool.home(applicationContext.filesDir))
                 else -> parsed
             }
+            // `exec <name> [args...]`, not a shell or a runtime: a program in $HOME/bin — `<name>.wasm` with the WASI shim,
+            // else `<name>.js` / `<name>.mjs` read and judged like any script file. No such file keeps the app launch.
+            if (shell == null && exec == null) {
+                val home = ExecTool.home(applicationContext.filesDir)
+                exec = when (val bin = ExecTool.bin(argv, home) { wasmShimText(applicationContext) }) {
+                    is ExecTool.Parsed.Script -> ExecTool.load(bin, ExecTool.workDir(applicationContext), applicationContext.dataDir, home)
+                    else -> bin
+                }
+            }
             val execRun = exec as? ExecTool.Parsed.Run
-            val judged = (exec as? ExecTool.Parsed.Code)?.let(ExecTool::guardedArgv) ?: argv
-            val shellText = shell ?: execRun?.command ?: (exec as? ExecTool.Parsed.Code)?.let { c -> (listOf(c.code) + c.args).joinToString(" ") }
+            val judged = when (val e = exec) {
+                is ExecTool.Parsed.Code -> ExecTool.guardedArgv(e)
+                is ExecTool.Parsed.Wasm -> ExecTool.guardedWasmArgv(e)
+                else -> argv
+            }
+            val shellText = shell ?: execRun?.command ?: when (val e = exec) {
+                is ExecTool.Parsed.Code -> (listOf(e.code) + e.args).joinToString(" ")
+                is ExecTool.Parsed.Wasm -> e.code
+                else -> null
+            }
             // A GitHub write is judged once, as its gh command (below): its JSON argv says nothing the gh line does not.
             val githubWrite = GitHubWriteTools.owns(argv) || GitHubReviewLifecycle.owns(argv)
             if (!githubWrite) CoreCommandGate.refusal(applicationContext, CoreCommandGate.cliLine(judged, shell ?: execRun?.command), shellText)
@@ -1248,7 +1265,7 @@ class McpServer : Service() {
             // Verbs only the host can run (WebView, accessibility node) must not be shadowed by the core's own wkappbot_cli.
             when (argv.getOrNull(0)?.lowercase()) {
                 "browser" -> return BrowserTools.cli(applicationContext, argv, controlReturn).let { textResult(it, it.contains("\"ok\":false")) }
-                // exec bash -c "<cmd>" (harness-gated above) and exec <package|label>: host-run, the core answers "unsupported command" for exec
+                // exec bash -c "<cmd>" (harness-gated above) and exec <package|label> / $HOME/bin/<name>: host-run, the core answers "unsupported command" for exec
                 "exec" -> return execCli(argv, exec)
                 "youtube" -> if (argv.getOrNull(1)?.lowercase() == "skip") {
                     val svc = AppBotA11yService.instance
@@ -1350,10 +1367,16 @@ class McpServer : Service() {
         }
         is ExecTool.Parsed.Refuse -> textResult(ex.message, true)
         is ExecTool.Parsed.Code -> ExecTool.run(this, ex).let { textResult(it.toString(), !it.optBoolean("ok")) }
+        is ExecTool.Parsed.Wasm -> ExecTool.runWasm(this, ex).let { textResult(it.toString(), !it.optBoolean("ok")) }
         // a script file is loaded (or refused) before the gate; one that was not never runs
         is ExecTool.Parsed.Script -> textResult("exec: the script was not judged; nothing was run", true)
         null -> appLaunchCliResult(argv.getOrNull(1).orEmpty())
     }
+
+    /** The WASI preview1 JS shim shipped in the APK (`wasm/run_wasi_shim.js`); null when this build has none. */
+    private fun wasmShimText(ctx: Context): String? = runCatching {
+        ctx.assets.open(ExecTool.WASM_SHIM_ASSET).bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }.getOrNull()
 
     /** wkappbot_cli: one tool, same argument shape as the Windows CLI; dispatches to the existing handlers. */
     private fun runCli(svc: AppBotA11yService, raw: Any?): JSONObject {
