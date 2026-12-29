@@ -92,8 +92,9 @@ def focused():
 
 def cover():
     """Put the system Settings in front and wait until it really is."""
-    adb("am", "start", "-a", "android.settings.SETTINGS")
-    for _ in range(60):
+    for tick in range(60):
+        if tick % 10 == 0:  # NEW_TASK | CLEAR_TASK: a Settings task left from an earlier row starts over, on top
+            adb("am", "start", "-f", "0x10008000", "-a", "android.settings.SETTINGS")
         if "com.android.settings" in focused():
             time.sleep(3)
             return
@@ -102,6 +103,13 @@ def cover():
 
 
 def shot(row, colour):
+    failure = picture(row, colour)
+    print(("FAIL: " + failure) if failure else
+          "PASS: %s: the page's own colour, with Settings still in front" % row, flush=True)
+    return failure
+
+
+def picture(row, colour):
     refused, text = tool("browser_screenshot", {})
     answer = json.loads(text)
     if refused or not answer.get("ok", True):
@@ -112,7 +120,6 @@ def shot(row, colour):
         return "%s: the screenshot brought something else forward: %s" % (row, front)
     if wrong:
         return "%s: %s" % (row, wrong)
-    print("PASS: %s: the page's own colour, with Settings still in front" % row)
     return None
 
 
