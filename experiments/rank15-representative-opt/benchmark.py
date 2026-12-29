@@ -2,6 +2,7 @@
 import argparse,collections,json,pathlib,random,time
 import numpy as np
 from representative_optimizer import load_core,load_rows,cohort,strata,optimize_group,full_group,exact_greedy_cached
+from source_map import resolve_source
 GRID=[(s,k,a) for s in [8,12,16] for k in [2,3] for a in [0.,.25]]
 def sample_by_group(rows,cap,seed):
  out=[];seen=set()
@@ -47,8 +48,7 @@ def main():
  core=load_core(a.core);rows,audit=load_rows(a.inputs,core);cfg=json.load(open(a.folds))
  # Explicit source mapping is user-supplied and private when needed; metadata not inferred from label.
  for r in rows:
-  q=next((v for pattern,v in cfg['source_map'].items() if pattern in r['url']),None)
-  if not q:raise ValueError('unmapped source:'+r['url'])
+  q=resolve_source(r,cfg['source_map'])
   r['src']=q['source'];r['domain']=q['domain']
  results=[];fold_ref_data=[];dev_all=collections.defaultdict(list);timings=collections.defaultdict(float);pairs=collections.Counter()
  for fi,f in enumerate(cfg['folds']):
