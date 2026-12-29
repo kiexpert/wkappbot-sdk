@@ -106,6 +106,16 @@ def cover():
     raise SystemExit("FAIL: the home screen never came to the front: " + focused())
 
 
+def restore():
+    """The suite's next steps expect the AppBot app in front, as it was before the first row."""
+    adb("am", "start", "-n", "kr.kivilab.appbot.debug/kr.kivilab.appbot.MainActivity")
+    for _ in range(30):
+        if "kr.kivilab.appbot.debug" in focused():
+            return
+        time.sleep(1)
+    raise SystemExit("FAIL: AppBot did not come back to the front: " + focused())
+
+
 def shot(row, colour):
     failure = picture(row, colour)
     print(("FAIL: " + failure) if failure else
@@ -166,6 +176,7 @@ def proof():
     cover()
     open_page("frame", (220, 140, 20))
     failed.append(shot("a script-painted page after the browser was put away", (220, 140, 20)))
+    restore()
     failed = [f for f in failed if f]
     if failed:
         raise SystemExit("FAIL: " + "; ".join(failed))
