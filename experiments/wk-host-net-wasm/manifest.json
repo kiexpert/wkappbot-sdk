@@ -1,0 +1,19 @@
+{
+  "id": "github_info",
+  "version": "0.1.0",
+  "abi": "wk-host/0",
+  "phase": 1,
+  "wasm": {
+    "sha256": "08db02f9daa3ce5630cdc22b315ca75b622428ee8593fd610e5dffecfb5a076c",
+    "max_memory_mb": 4
+  },
+  "capabilities": {
+    "http.fetch": {
+      "domains": ["api.github.com"],
+      "methods": ["GET", "HEAD"]
+    },
+    "vault": {
+      "keys": ["gh_token"]
+    }
+  }
+}
