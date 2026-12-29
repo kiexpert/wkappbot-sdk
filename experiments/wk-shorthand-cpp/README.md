@@ -1,5 +1,9 @@
 # WK Shorthand C++20 Core (θ-PLL + Lattice + Echo Shadow)
 
+> **공식 명칭: `WK-Hush 1024`** — **Wisdom Kernel Hush Shorthand 1024 Tracker** · 위즈덤커널 허쉬 속삭속기 1024 트래커
+> 문서 표기만 바뀐다: `wkhush`는 CLI 실행 파일 이름으로 그대로 두고, 코드·C ABI·CLI 플래그·테스트는 변경하지 않는다.
+> 1,024트랙 실측 근거(`main` 머지 #1581, carries #1579): x86_64 4 vCPU 호스트에서 **1,024트랙 × 30초 = 30,720초** 오디오를 4스레드 **5.080 s wall(6,048× 집계)** · peak RSS **151.6 MB** · 루프 중 힙 할당 0.
+
 순수 **C++20 · 외부 의존 0** (표준 라이브러리만: `System` 성격의 `<cmath>/<cstdint>/<vector>/<thread>` 등) 속기 코어 프로토타입.
 Python 기준본(`syllable-lattice-echo/lattice_lib.py` + `ThetaPLLBezierLong` rebase 수정본)과 **비트 단위 이벤트 결과를 100% 패리티(972/972 필드)** 로 재현하고,
 `3,600초` 연속 스트림 + `100트랙 × 4스레드` 팬아웃 벤치까지 통과했고, `1,024트랙` 동시 포화 스트레스(단일/4스레드)도 실측했다.
