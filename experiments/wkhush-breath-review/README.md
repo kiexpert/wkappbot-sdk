@@ -65,3 +65,8 @@ Responsible track skill: `wkhush-syllable-tzero-3stage-signature-20261229`; rela
 [Instrument hard stress](PHASE-HARD-STRESS.md): new isolated notes with verified corpus split overlap correction, 576+96 trials, 336 fresh analytic controls and 14,448 actual-note C++ parity frames. Conditional noise benefit, no universal gate.
 
 [Whisper-phase hard stress](WHISPER-PHASE-HARD-STRESS.md): 137 new real read-speech utterances (76 whisper-style, 61 paired normal), 1,096 conditions, actual main C++ CLI and research evidence. Owner's priority: unvoiced whisper articulation and rhythm are primary; phase, voicing, timbre and instrumental evidence are auxiliary, not eligibility gates. Keep early candidates provisional and downstream confirmation nonblocking; no runtime or DB promotion without independently labelled human onset/CER and actual device evidence.
+
+
+### Constant-energy resonance / all-rhythm t0 follow-up
+
+[RESONANCE-TRANSITION-TRACKS.md](RESONANCE-TRANSITION-TRACKS.md): normalized shape candidate, independent bootstrap hazard, actual pinned C++ lattice all-candidate experiment, and echo-dependent tracker-lifetime hypothesis. Research only; no runtime promotion.
