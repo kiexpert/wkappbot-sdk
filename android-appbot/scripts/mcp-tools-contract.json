@@ -153,5 +153,7 @@
   "speak",
   "task_cancel",
   "task_status",
+  "wkadb_create",
+  "wkadb_status",
   "wkappbot_cli"
 ]

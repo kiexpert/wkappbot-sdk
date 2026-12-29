@@ -294,7 +294,7 @@ arecord -f S16_LE -r 16000 -c 1 -t raw | wkhush --shorthand --jsonl --stdin
 ### `--speak` 훅 (기본 OFF)
 
 - `--speak` 를 **명시할 때만** 승인 음절마다 stderr에 `WKHUSH_SPEAK syl id=0 t=0.360 votes=0` 한 줄을 쓰고, stderr가 터미널이면 짧은 BEL(`\a`)을 울린다. stdout은 `--speak` 유무와 **바이트 단위로 동일**하다(파이프 안전).
-- 실제 속삭임 TTS는 플랫폼 어댑터 자리다 (Android `SpeakTool` 프로토, Windows SAPI/Beep, macOS `say`). 이번 프로토타입은 훅 줄까지만 구현·검증했다.
+- 실제 속삭임 TTS는 플랫폼 어댑터 자리다 (Android `SpeakTool` 프로토, Windows SAPI/Beep, macOS `say`). 이번 프로토타입은 훅 줄까지만 구현·검증했고, Android 앱 어댑터는 `ExecTool.runWasm` → `WkhushSpeakBridge` → 기존 `SpeakTool` `speak` 경로로 이 줄을 속삭임 톤 프리셋으로 발화하도록 배선했다(JVM 단위 테스트만, 실기기 미측정).
 
 ### `--self-echo` — 자기 목소리 인지·태그(`[wkhush 목소리]`)·제거 (기본 OFF)
 
@@ -443,7 +443,7 @@ stderr 둘째 줄: `wkhush-phase0: onset_fft=24 syllables=24 ratio=1.000`. C ABI
 - `wkhush` CLI는 **Linux x86_64 호스트**와 **Windows x64 CI(`script_selftest`, mingw g++)** 에서 빌드·계약 테스트를 거쳤다.
   Android NDK arm64-v8a · macOS 실빌드와 C# 브리지 컴파일(.NET 없음)은 하지 않았고, 같은 소스·같은 CMake 타깃을 쓰는
   가이드만 두었다(PLATFORMS.md).
-- `--speak` 는 **stderr 훅 줄(+TTY BEL)** 까지의 프로토타입이며 실제 속삭임 TTS(모바일/데스크톱 음성)는 어댑터 몫이다.
+- `--speak` 는 **stderr 훅 줄(+TTY BEL)** 까지의 프로토타입이며 실제 속삭임 TTS(모바일/데스크톱 음성)는 어댑터 몫이다. Android 어댑터(`WkhushSpeakBridge`)는 `--speak`가 명시된 `exec wkhush` 실행이 끝난 뒤 stderr 훅 줄을 기존 `SpeakTool` TTS로 보낸다(실시간 스트리밍 중 발화·실기기 재생은 미측정).
 - `--self-echo` 는 **무음 합성 루프백**으로만 검증했다(폰 스피커·마이크 실재생 0). wkhush 자기 목소리는 합성 토큰(결정적 wkhush 음성 대역)이고, 실제 TTS 목소리·실기기 스피커-마이크
   루프백 지연 분포·실방 잔향에서는 보정이 필요하다. 참조 마커는 메모리 링(64슬롯)에만 있어 장시간 스트림에서는 오래된 참조가 덮어써진다(지연 검출 창 20~400 ms 밖이면 불필요).
   겹침 시 사용자 보호는 국소 파형 대조 기반의 보수적 휴리스틱이며, 겹침이 심하면 자기 목소리 일부를 놓칠 수 있다(오제거보다 미검출을 택함).
