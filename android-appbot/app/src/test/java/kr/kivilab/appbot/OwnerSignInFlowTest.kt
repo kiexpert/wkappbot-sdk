@@ -89,6 +89,19 @@ class OwnerSignInFlowTest {
             { (replies.removeFirstOrNull() ?: last)() }, { GitHubOwnerAuth.Access(repositories(), emptyMap(), null) }, { clock }, { clock += it }, { true })
     }
 
+    /** The notification and the manifest entry are Android only, so both are read. */
+    @Test fun theRequestNotificationOpensTheUnexportedEnrollmentScreen() {
+        val prompt = java.io.File("src/main/java/kr/kivilab/appbot/GitHubOwnerPrompt.kt").readText()
+        val raise = prompt.substringAfter("fun requestOwner(").substringBefore("fun grantArrived(")
+        assertTrue("OwnerGitEnrollmentActivity::class.java" in raise)
+        assertFalse("MainActivity::class.java" in prompt)
+        assertTrue("PendingIntent.FLAG_IMMUTABLE" in prompt)
+        val entry = java.io.File("src/main/AndroidManifest.xml").readText()
+            .substringAfter("android:name=\".OwnerGitEnrollmentActivity\"").substringBefore("/>")
+        assertTrue("android:exported=\"false\"" in entry)
+        assertFalse("intent-filter" in entry)
+    }
+
     @Test fun aNetworkBlipDoesNotEndTheFlow() {
         var listings = 0
         val end = await(mutableListOf({ throw IOException("offline") }, { throw GitHubUnavailable() },
