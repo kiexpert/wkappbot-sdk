@@ -69,7 +69,9 @@
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/releasing-under-harness-pace-guards.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/sdk-release-playbook.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/skill-browser-qa.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wk-ui-slot-render-v1.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/watchdog-harness-keep-build.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wk-host-rpc-v1.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wkappbot-beginner-onboarding-from-zero-to-first-automation.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wkappbot-sdk-daily-system-heal-checklist.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wkappbot-the-artificial-knowledge-platform.html</loc></url>
@@ -78,6 +80,7 @@
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wkhush-cpp-pipe-and-r1738-notes.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wkhush-cli-shorthand-tool.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wkjobs-ai-process-monitor.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wkweb-a11y-cdp-exec-gh.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-android-dictation-physical-noise-removal.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/appbot-dictation-deep-dive-refs.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/dictation-rank15-whisper-experiment.html</loc></url>
@@ -281,6 +284,7 @@
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wkagent-name-python-prototype.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/sdk-public-skill-index.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wkdoctor-sdk-environment-health-check.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wkpkg-atomic-wasm.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wksplit-smart-multi-language-dedup-round-trip-spec.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wktasklist-tasklist-exe-full-compatibility-and-self-test.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-sdk/wktasklist-intelligent-management.html</loc></url>
