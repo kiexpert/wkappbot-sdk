@@ -13,14 +13,14 @@ internal object AppSettingsTools {
     val names = setOf(GET, SET)
 
     fun schemas(): List<JSONObject> = listOf(
-        schema(GET, "Read AppBot video ad automation and status overlay settings.", false),
-        schema(SET, "Enable or disable AppBot video ad automation or status overlay without opening the app. The overlay requires existing Android permission; poll app_settings_get for its actual state.", true)
+        schema(GET, "Read AppBot video ad automation, status overlay and mini browser lens settings.", false),
+        schema(SET, "Enable or disable AppBot video ad automation, the status overlay or the mini browser lens (off by default) without opening the app. The overlays require existing Android permission; poll app_settings_get for its actual state.", true)
     )
 
     private fun schema(name: String, description: String, write: Boolean): JSONObject {
         val props = JSONObject()
         if (write) props.put("setting", JSONObject().put("type", "string")
-            .put("enum", JSONArray(listOf("video_ad_skip", "eye_overlay"))))
+            .put("enum", JSONArray(listOf("video_ad_skip", "eye_overlay", "browser_lens"))))
             .put("enabled", JSONObject().put("type", "boolean"))
         val schema = JSONObject().put("type", "object").put("properties", props)
             .put("additionalProperties", false)
@@ -36,6 +36,7 @@ internal object AppSettingsTools {
         .put("videoAdDiagnostic", YoutubeSkipAd.diagnosticStatus(ctx))
         .put("eyeOverlayShowing", EyeOverlayService.isShowing)
         .put("eyeOverlayPermissionGranted", Settings.canDrawOverlays(ctx))
+        .put("browserLensEnabled", BrowserLens.isEnabled(ctx))
 
     private fun error(ctx: Context, code: String) = status(ctx).put("error", code)
 
@@ -46,6 +47,10 @@ internal object AppSettingsTools {
         if (args.length() != 2) return error(ctx, "invalid_arguments")
         when (setting) {
             "video_ad_skip" -> YoutubeSkipAd.setEnabled(ctx, enabled)
+            "browser_lens" -> {
+                if (enabled && !Settings.canDrawOverlays(ctx)) return error(ctx, "android_overlay_permission_required")
+                BrowserLens.setEnabled(ctx, enabled)
+            }
             "eye_overlay" -> {
                 if (enabled && !Settings.canDrawOverlays(ctx)) return error(ctx, "android_overlay_permission_required")
                 val target = Intent(ctx, EyeOverlayService::class.java)

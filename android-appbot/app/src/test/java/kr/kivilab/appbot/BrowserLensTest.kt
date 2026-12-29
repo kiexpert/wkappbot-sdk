@@ -1,0 +1,241 @@
+package kr.kivilab.appbot
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BrowserLensTest {
+    private val w = 1080
+    private val h = 1920
+
+    private fun page(
+        url: String = "https://example.com/docs",
+        title: String = "Example Docs",
+        focus: LensRect? = LensRect(400, 800, 700, 880),
+        focusSensitive: Boolean = false,
+        password: Boolean = false,
+        secure: Boolean = false,
+        tabId: Int = 1,
+    ) = LensPageInfo(tabId, title, url, focus, focusSensitive, password, secure)
+
+    @Test fun lensIsOptInAndTranslucentInTheTopRightCorner() {
+        assertFalse(BrowserLensCore.DEFAULT_ENABLED)
+        assertTrue(BrowserLensCore.OVERLAY_ALPHA in 0.78f..0.85f)
+        assertTrue(BrowserLensCore.BORDER_ALPHA > 0f)
+        assertEquals(BrowserLensCore.Anchor.TOP_END, BrowserLensCore.ANCHOR)
+        assertTrue(BrowserLensCore.MARGIN_END_DP > 0 && BrowserLensCore.MARGIN_TOP_DP > 0)
+        assertTrue(BrowserLensCore.DEFAULT_ZOOM > BrowserLensCore.MIN_ZOOM && BrowserLensCore.DEFAULT_ZOOM <= BrowserLensCore.MAX_ZOOM)
+        assertEquals(false, BrowserLensState().visible)
+    }
+
+    @Test fun aFocusedNodeGetsAnAspectLockedCropInsideTheScreen() {
+        val f = LensRect(400, 800, 700, 880)
+        val crop = BrowserLensCore.computeLensCropRect(f, w, h)!!
+        assertTrue(crop.valid)
+        assertEquals(BrowserLensCore.CROP_ASPECT, crop.width.toFloat() / crop.height, 0.05f)
+        assertTrue("center x", crop.left <= f.centerX && f.centerX <= crop.right)
+        assertTrue("center y", crop.top <= f.centerY && f.centerY <= crop.bottom)
+        assertTrue(crop.left >= 0 && crop.top >= 0 && crop.right <= w && crop.bottom <= h)
+        // A focused line of text magnifies: the crop is narrower than the screen.
+        assertTrue(crop.width < w / 2)
+    }
+
+    @Test fun cropIsClampedToEveryScreenEdge() {
+        val topLeft = BrowserLensCore.computeLensCropRect(LensRect(0, 0, 40, 20), w, h)!!
+        assertEquals(0, topLeft.left)
+        assertEquals(0, topLeft.top)
+        assertTrue(topLeft.right <= w && topLeft.bottom <= h)
+        val bottomRight = BrowserLensCore.computeLensCropRect(LensRect(w - 40, h - 20, w, h), w, h)!!
+        assertEquals(w, bottomRight.right)
+        assertEquals(h, bottomRight.bottom)
+        assertTrue(bottomRight.left >= 0 && bottomRight.top >= 0)
+        val offLeft = BrowserLensCore.computeLensCropRect(LensRect(-300, 800, 30, 880), w, h)!!
+        assertTrue(offLeft.left >= 0 && offLeft.right <= w)
+        assertTrue(offLeft.top >= 0 && offLeft.bottom <= h)
+    }
+
+    @Test fun noUsableFocusFallsBackToTheTopBand() {
+        val band = BrowserLensCore.computeLensCropRect(null, w, h)!!
+        assertEquals(LensRect(0, 0, w, (h * BrowserLensCore.DEFAULT_TOP_BAND).toInt()), band)
+        // degenerate box
+        assertEquals(band, BrowserLensCore.computeLensCropRect(LensRect(50, 50, 50, 90), w, h))
+        // entirely outside the screen
+        assertEquals(band, BrowserLensCore.computeLensCropRect(LensRect(-50, -90, -10, -20), w, h))
+        assertEquals(band, BrowserLensCore.computeLensCropRect(LensRect(100, h + 10, 200, h + 50), w, h))
+    }
+
+    @Test fun zoomLimitsHoldForTinyAndHugeBoxes() {
+        val tiny = BrowserLensCore.computeLensCropRect(LensRect(500, 900, 504, 904), w, h)!!
+        val minCropW = (w / BrowserLensCore.MAX_ZOOM).toInt()
+        assertTrue("tiny crop ${tiny.width} >= $minCropW", tiny.width >= minCropW - 1)
+        val huge = BrowserLensCore.computeLensCropRect(LensRect(0, 0, w, h), w, h)!!
+        assertTrue(huge.width <= w && huge.height <= h)
+        assertTrue(huge.width >= w / 2)
+        // invalid screen answers no crop
+        assertNull(BrowserLensCore.computeLensCropRect(LensRect(10, 10, 50, 50), 0, h))
+        assertNull(BrowserLensCore.computeLensCropRect(null, w, 0))
+    }
+
+    @Test fun theZoomParameterTightensTheCropAndIsClamped() {
+        val f = LensRect(200, 700, 800, 900)
+        val wide = BrowserLensCore.computeLensCropRect(f, w, h, zoom = 1.0f)!!
+        val mid = BrowserLensCore.computeLensCropRect(f, w, h, zoom = BrowserLensCore.DEFAULT_ZOOM)!!
+        val tight = BrowserLensCore.computeLensCropRect(f, w, h, zoom = 2.5f)!!
+        assertTrue(wide.width > mid.width)
+        assertTrue(mid.width > tight.width)
+        // beyond MAX_ZOOM: same as MAX_ZOOM
+        val atMax = BrowserLensCore.computeLensCropRect(f, w, h, zoom = BrowserLensCore.MAX_ZOOM)!!
+        val past = BrowserLensCore.computeLensCropRect(f, w, h, zoom = 9f)!!
+        assertEquals(atMax, past)
+        // below MIN_ZOOM and NaN fall back to MIN_ZOOM / DEFAULT_ZOOM
+        assertEquals(wide, BrowserLensCore.computeLensCropRect(f, w, h, zoom = 0.2f))
+        assertEquals(mid, BrowserLensCore.computeLensCropRect(f, w, h, zoom = Float.NaN))
+    }
+
+    @Test fun passwordsSecureWindowsAndAuthOrCardPagesMask() {
+        assertNull(BrowserLensCore.shouldMaskLens(page()))
+        assertEquals(BrowserLensCore.REASON_PASSWORD, BrowserLensCore.shouldMaskLens(page(password = true)))
+        assertEquals(BrowserLensCore.REASON_SECURE, BrowserLensCore.shouldMaskLens(page(secure = true)))
+        assertEquals(BrowserLensCore.REASON_SENSITIVE_FIELD, BrowserLensCore.shouldMaskLens(page(focusSensitive = true)))
+        for (url in listOf("https://accounts.example.com/v3/x", "https://example.com/login", "https://example.com/oauth/authorize",
+            "https://example.com/users/sign_in", "https://example.com/2fa")) {
+            assertEquals(url, BrowserLensCore.REASON_AUTH_URL, BrowserLensCore.shouldMaskLens(page(url = url)))
+        }
+        for (url in listOf("https://pay.example.com/step1", "https://checkout.example.com/cart", "https://example.com/payment/abc",
+            "https://example.com/cards/add", "https://example.com/account/reset-password", "https://example.com/billing/history")) {
+            assertEquals(url, BrowserLensCore.REASON_CARD_URL, BrowserLensCore.shouldMaskLens(page(url = url)))
+        }
+        // normal pages stay clear
+        for (url in listOf("https://example.com/", "https://example.com/blog/login-design-tips", "https://example.com/?q=pay",
+            "https://www.example.com/display/settings", "data:text/html,<p>hi")) {
+            assertNull(url, BrowserLensCore.shouldMaskLens(page(url = url)))
+        }
+    }
+
+    @Test fun domainAndTitleAreCleanAndCapped() {
+        assertEquals("example.com", BrowserLensCore.domainOf("https://www.example.com/a/b?x=1"))
+        assertEquals("", BrowserLensCore.domainOf("data:text/html,hi"))
+        assertEquals("Hello world", BrowserLensCore.cleanTitle("  Hello\n  world ", masked = false, url = "https://example.com/"))
+        assertEquals("x".repeat(BrowserLensCore.MAX_TITLE_CHARS), BrowserLensCore.cleanTitle("x".repeat(200), false, "https://example.com/"))
+        // masked with an empty title shows only the domain
+        assertEquals("bank.example", BrowserLensCore.cleanTitle("   ", masked = true, url = "https://www.bank.example/pay"))
+        assertEquals("Card payment", BrowserLensCore.cleanTitle("Card payment", masked = true, url = "https://www.bank.example/pay"))
+    }
+
+    @Test fun defaultOffShowsNothing() {
+        val off = BrowserLensCore.reduce(BrowserLensState(), LensEvent.Page(page(), w, h, enabled = false, appInForeground = false))
+        assertFalse(off.visible)
+        assertFalse(off.enabled)
+        assertEquals(BrowserLensCore.REASON_DISABLED, off.reason)
+        assertNull(off.cropRect)
+    }
+
+    @Test fun backgroundShowsAndAppBotInFrontHidesThenShowsAgain() {
+        val shown = BrowserLensCore.reduce(BrowserLensState(), LensEvent.Page(page(), w, h, enabled = true, appInForeground = false))
+        assertTrue(shown.visible)
+        assertTrue(shown.enabled)
+        assertEquals("Example Docs", shown.title)
+        assertEquals("example.com", shown.domain)
+        assertEquals(1, shown.tabId)
+        assertNotNull(shown.cropRect)
+        assertFalse(shown.masked)
+
+        val inFront = BrowserLensCore.reduce(shown, LensEvent.AppForeground(true))
+        assertFalse(inFront.visible)
+        assertTrue(inFront.appInForeground)
+
+        val back = BrowserLensCore.reduce(inFront, LensEvent.AppForeground(false))
+        assertTrue(back.visible)
+        assertFalse(back.appInForeground)
+
+        // A page read while AppBot is in front never pops the lens.
+        val quiet = BrowserLensCore.reduce(BrowserLensState(), LensEvent.Page(page(), w, h, enabled = true, appInForeground = true))
+        assertFalse(quiet.visible)
+    }
+
+    @Test fun swipeDismissesUntilTapAndANewPageResetsIt() {
+        val shown = BrowserLensCore.reduce(BrowserLensState(), LensEvent.Page(page(), w, h, enabled = true))
+        val dismissed = BrowserLensCore.reduce(shown, LensEvent.SwipeDismiss)
+        assertFalse(dismissed.visible)
+        assertTrue(dismissed.dismissed)
+        // backgrounding/foregrounding does not bring a dismissed lens back
+        assertFalse(BrowserLensCore.reduce(BrowserLensCore.reduce(dismissed, LensEvent.AppForeground(true)), LensEvent.AppForeground(false)).visible)
+        // the same page keeps the dismissal
+        assertFalse(BrowserLensCore.reduce(dismissed, LensEvent.Page(page(), w, h, enabled = true)).visible)
+        // tap reopens
+        val reopened = BrowserLensCore.reduce(dismissed, LensEvent.TapOpen)
+        assertTrue(reopened.visible)
+        assertFalse(reopened.dismissed)
+        // a new page also clears the dismissal
+        val next = BrowserLensCore.reduce(dismissed, LensEvent.Page(page(url = "https://example.com/next"), w, h, enabled = true))
+        assertTrue(next.visible)
+        assertFalse(next.dismissed)
+    }
+
+    @Test fun aMaskedPageHasNoCropAndFallsBackToDomainInTheTitle() {
+        val masked = BrowserLensCore.reduce(BrowserLensState(),
+            LensEvent.Page(page(url = "https://example.com/login", title = "Sign in", password = true), w, h, enabled = true))
+        assertTrue(masked.visible)
+        assertTrue(masked.masked)
+        assertNull(masked.cropRect)
+        assertEquals(BrowserLensCore.REASON_PASSWORD, masked.reason)
+        assertEquals("Sign in", masked.title)
+        // even a focus box on a masked page produces no crop
+        val secure = BrowserLensCore.reduce(BrowserLensState(),
+            LensEvent.Page(page(title = "", secure = true), w, h, enabled = true))
+        assertTrue(secure.masked)
+        assertNull(secure.cropRect)
+        assertEquals("example.com", secure.title)
+        assertEquals(BrowserLensCore.REASON_SECURE, secure.reason)
+    }
+
+    @Test fun disablingAndClosingTheTabClearTheLens() {
+        val shown = BrowserLensCore.reduce(BrowserLensState(), LensEvent.Page(page(), w, h, enabled = true))
+        val off = BrowserLensCore.reduce(shown, LensEvent.Disabled)
+        assertFalse(off.visible)
+        assertFalse(off.enabled)
+        assertNull(off.cropRect)
+        assertEquals(0, off.tabId)
+        assertFalse(BrowserLensCore.reduce(off, LensEvent.AppForeground(false)).visible)
+
+        val closed = BrowserLensCore.reduce(shown, LensEvent.TabClosed)
+        assertFalse(closed.visible)
+        assertEquals(BrowserLensCore.REASON_NO_TAB, closed.reason)
+        assertEquals(0, closed.tabId)
+        assertFalse(BrowserLensCore.reduce(closed, LensEvent.AppForeground(false)).visible)
+    }
+
+    @Test fun theProbeAnswerIsParsedFromTheQuotedWebViewString() {
+        val inner = """{"title":"Example Domain","url":"https://example.com/page?id=7","focus":[100,200,300,260],"focusSensitive":false,"hasPasswordField":false}"""
+        val quoted = JSONObject.quote(inner)
+        val p = BrowserLensCore.parseProbeAnswer(quoted, 3)!!
+        assertEquals(3, p.tabId)
+        assertEquals("Example Domain", p.title)
+        assertEquals("https://example.com/page?id=7", p.url)
+        assertEquals(LensRect(100, 200, 300, 260), p.focus)
+        assertFalse(p.focusSensitive)
+        assertFalse(p.hasPasswordField)
+
+        val secret = BrowserLensCore.parseProbeAnswer(JSONObject.quote(
+            """{"title":"x","url":"https://example.com/","focus":null,"focusSensitive":true,"hasPasswordField":true}"""), 1, secureWindow = true)!!
+        assertNull(secret.focus)
+        assertTrue(secret.focusSensitive)
+        assertTrue(secret.hasPasswordField)
+        assertTrue(secret.secureWindow)
+
+        assertNull(BrowserLensCore.parseProbeAnswer(null, 1))
+        assertNull(BrowserLensCore.parseProbeAnswer("null", 1))
+        assertNull(BrowserLensCore.parseProbeAnswer("\"null\"", 1))
+        assertNull(BrowserLensCore.parseProbeAnswer("\"not json\"", 1))
+    }
+
+    @Test fun theProbeScriptReadsTheFocusBoxAndSensitiveHints() {
+        for (part in listOf("document.activeElement", "getBoundingClientRect", "autocomplete", "input[type=password]",
+            "current-password", "one-time-code", "focusSensitive", "hasPasswordField", "document.title", "location.href"))
+            assertTrue(part, part in BrowserLensCore.PROBE_SCRIPT)
+    }
+}
