@@ -3,6 +3,8 @@ package kr.kivilab.appbot
 import android.app.Activity
 import android.os.Bundle
 import android.util.Log
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.io.File
@@ -37,6 +39,10 @@ class DebugOwnerSignInFixtureActivity : Activity() {
             web.evaluateJavascript(boxes) { Log.i(TAG, "$name answer=$answer boxes=$it"); then() }
         }
         web.webViewClient = object : WebViewClient() {
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                Log.i(TAG, "load error ${error.errorCode} ${error.description}")
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 run("old", OLD_SCRIPT) { run("new", OwnerGitDeviceFlow.fillCodeScript(CODE)) { Log.i(TAG, "scripts done") } }
             }
