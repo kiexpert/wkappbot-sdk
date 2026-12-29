@@ -33,6 +33,8 @@ internal class OfflineDictationPipeline(
     trackFinalConfig: TrackFinalQueue.Config? = null,
     /** Live words of the sentence awaiting its final as its row shows them now (late words included); null if none. */
     private val liveTextNow: (Any) -> String? = { null },
+    /** Additive reason counters beside [onSubmitted]: they never replace or change what those totals count. */
+    private val onReason: (DictationLiveStats.Reason) -> Unit = {},
 ) : AutoCloseable {
     interface Recognizer {
         fun acceptPcm16(pcm: ShortArray, length: Int): Observation
@@ -59,7 +61,15 @@ internal class OfflineDictationPipeline(
         ) : Observation {
             /** Set by the pipeline just before the hand-off: this decode's time limit, 0 = none. */
             var limitMs: Int = 0
-            fun decode(): Decoded? = FinalDecodeLimit.within(limitMs) { decodeNow() }
+            /** Diagnostic only, measured on the final queue thread (appbot-offline-final): the last decode gave no text after reaching [limitMs]. */
+            @Volatile var limitHit: Boolean = false
+                private set
+            fun decode(): Decoded? {
+                val started = System.nanoTime()
+                val decoded = FinalDecodeLimit.within(limitMs) { decodeNow() }
+                limitHit = decoded == null && limitMs > 0 && System.nanoTime() - started >= limitMs.toLong() * 1_000_000L
+                return decoded
+            }
             val hasLexicalProbe: Boolean get() = probe != null
             private fun decodeNow(): Decoded? {
                 if (probe != null) return probe.invoke(pcm, pcm.size)?.let {
@@ -243,9 +253,17 @@ internal class OfflineDictationPipeline(
         if (!routeCurrent(current)) { finished(final); return }
         // The row's words as they show now, including words the live window read after the sentence ended.
         val live = liveTextNow(final.key) ?: final.liveText
+        // Final queue outcome, applied on the frame worker: reported under the final_queue thread tag.
+        if (final.pending.limitHit) onReason(DictationLiveStats.Reason.FINAL_LIMIT_HIT)
         // No text from the decode (time limit reached, or nothing heard): live words on screen still become the entry.
         if (decoded == null) {
-            if (live.isNullOrBlank()) finished(final) else archiveFromLive(final)
+            if (live.isNullOrBlank()) {
+                onReason(DictationLiveStats.Reason.DROPPED_NO_LIVE)
+                finished(final)
+            } else {
+                onReason(DictationLiveStats.Reason.FROM_LIVE_DECODE_NULL)
+                archiveFromLive(final)
+            }
             return
         }
         // Words that were recognized and shown live are not thrown away for an empty final or a remark such as "(music)".
@@ -282,10 +300,12 @@ internal class OfflineDictationPipeline(
     /** Archive admission remains synchronous with the existing route guard. Null: the route was lost. */
     private fun submitToArchive(current: OfflineDictationResults.Route, key: OfflineDictationResults.Utterance,
         order: Long, obs: Observation.Endpoint, fromLive: Boolean = false): OfflineDictationResults.Outcome? {
+        // Frame worker, archive stage: the drop reasons below are reported under the archive thread tag.
         // A final that is only a bracketed remark is not speech: it is dropped and counted like a discarded clip.
         if (isBracketRemarkOnly(obs.text)) {
             outcome = Outcome.FINAL_NOT_SAVED
             onSubmitted(false, fromLive)
+            onReason(DictationLiveStats.Reason.DROPPED_BRACKET_REMARK)
             return OfflineDictationResults.Outcome.REJECTED
         }
         val identity = results.retryIdentity(key) // read before the write ends this utterance
@@ -304,6 +324,7 @@ internal class OfflineDictationPipeline(
         outcome = if (result == OfflineDictationResults.Outcome.ARCHIVED) Outcome.ARCHIVED else Outcome.FINAL_NOT_SAVED
         if (result == OfflineDictationResults.Outcome.ARCHIVED) identity?.let { onSaved(key, it) }
         onSubmitted(result == OfflineDictationResults.Outcome.ARCHIVED, fromLive)
+        if (result != OfflineDictationResults.Outcome.ARCHIVED) onReason(DictationLiveStats.Reason.DROPPED_ARCHIVE_REFUSAL)
         return result
     }
 
