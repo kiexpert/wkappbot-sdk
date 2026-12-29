@@ -351,23 +351,9 @@ object UpdateManager {
         // parsing, not Android-specific; what the emulator leg needs to prove is the
         // Android-side mechanics below (compare, download, verify, install-trigger).
         val versionJson = if (debugOverride != null) {
-            httpGetJson(debugOverride)
-        } else {
-            val assetName = if (DeviceChecks.isDebugBuild(ctx)) DEBUG_VERSION_ASSET_NAME
-                            else RELEASE_VERSION_ASSET_NAME
-            val releaseJson = httpGetJson(RELEASES_API)
-            val assets = releaseJson.optJSONArray("assets") ?: throw Exception("latest release has no assets")
-            var assetUrl: String? = null
-            for (i in 0 until assets.length()) {
-                val a = assets.getJSONObject(i)
-                if (a.optString("name") == assetName) {
-                    assetUrl = a.optString("browser_download_url")
-                    break
-                }
-            }
-            check(assetUrl == DOWNLOAD_ROOT + assetName) { "unexpected_release_metadata_asset" }
-            httpGetJson(requireNotNull(assetUrl))
-        }
+            UpdateMetadata.getJson(debugOverride)
+        } else UpdateMetadata.read(DOWNLOAD_ROOT, RELEASES_API,
+            if (DeviceChecks.isDebugBuild(ctx)) DEBUG_VERSION_ASSET_NAME else RELEASE_VERSION_ASSET_NAME)
         val latestCode = versionJson.getLong("versionCode")
         val latestName = versionJson.optString("versionName")
         p.edit()
@@ -391,7 +377,7 @@ object UpdateManager {
             if (expected != null && debugOverride == null && AutomaticUpdatePolicy.isBehind(latestCode, expected.versionCode)) {
                 root = "$NUMBERED_ROOT${expected.versionCode}/"
                 val asset = if (DeviceChecks.isDebugBuild(ctx)) DEBUG_VERSION_ASSET_NAME else RELEASE_VERSION_ASSET_NAME
-                versionJson = try { httpGetJson(root + asset) }
+                versionJson = try { UpdateMetadata.getJson(root + asset) }
                     catch (_: Exception) { throw Exception("published_build_not_visible_yet_retry") }
                 latestCode = versionJson.getLong("versionCode")
             }
@@ -449,18 +435,6 @@ object UpdateManager {
             installPhase = InstallPhase.ERROR
         }
         return false
-    }
-
-    private fun httpGetJson(url: String): JSONObject {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 10_000
-        conn.readTimeout = 10_000
-        conn.setRequestProperty("Accept", "application/json")
-        conn.setRequestProperty("User-Agent", "appbot-android-update-check")
-        val code = conn.responseCode
-        val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText().orEmpty()
-        if (code !in 200..299) throw Exception("GET $url -> HTTP $code")
-        return JSONObject(body)
     }
 
     private fun downloadAndInstall(ctx: Context, url: String, published: Long, digest: String,
@@ -533,7 +507,7 @@ object UpdateManager {
             }
         }
         val actual = md.digest().joinToString("") { "%02x".format(it) }
-        check(actual == digest) { "update APK sha256 mismatch" }
+        UpdateMetadata.checkDigest(actual, digest)
         val archive = ctx.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
             ?: throw Exception("Downloaded file is not a valid APK")
         check(archive.packageName == ctx.packageName) { "Update package differs from installed app" }

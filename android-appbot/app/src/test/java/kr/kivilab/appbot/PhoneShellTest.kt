@@ -127,11 +127,12 @@ class PhoneShellTest {
         assertTrue(e.containsKey("BASH_ENV") && e["BASH_ENV"] == null)
     }
 
-    @Test fun nohupPointsAtTheScriptOfTheInstalledApk() {
+    @Test fun nohupAndWkappbotPointAtTheInstalledApk() {
         val bin = File(tmp, "shell-bin")
         for (apk in listOf("first", "updated")) {
             PhoneShell.linkPrograms(bin, File(tmp, apk))
             assertEquals(File(tmp, "$apk/libwknohup.so").toPath(), Files.readSymbolicLink(File(bin, "nohup").toPath()))
+            assertEquals(File(tmp, "$apk/libwkcli.so").toPath(), Files.readSymbolicLink(File(bin, "wkappbot").toPath()))
         }
     }
 
