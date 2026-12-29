@@ -15,6 +15,9 @@ Linux `mount(2)`도 raw 이더넷/L2도 아니다. 사양 전문은 [`SPEC.md`](
 | `SPEC.md` | v1 사양 — 권한 비트, 기본 마운트 표, 경로 정규화 불변식, 최장 접두사·심링크 경계, `/vault` 주입 핸들 0 B, `/net` allowlist와 raw L2 제외 사유, 단조 감쇠, 감사 스키마, Node `--permission`·`wk_host/1` 매핑, C#/Kotlin 로드맵, 한계 |
 | `vfs_mount.mjs` | 레퍼런스 구현(외부 의존 0, `node:fs`·`node:path`·`node:crypto`만): `createMountTable`, `resolve`, `check`, `attenuate`, `defaultMountTable`, `resolveBin`, `nodePermissionFlags`, 감사 훅 |
 | `test_vfs_mount.mjs` | Node 24 계약 테스트 + 적대적 퍼징 **340 체크** (경로 탈출·`/home2` 경계·`/vault` 차단·`ro` 쓰기·감쇠 위반·제로폭/개행/서로게이트·심링크 탈출·결정론·0 B 비밀값 감사) |
+| `POLICY_BACKUP_SPEC.md` | 후속 스펙 — `files/policy/mounts.json` 정책 원본·sha256·fail-closed·게스트 ro 가드·단조 감쇠 연결, `CoreCommandGate`/`vault`/`McpActionGate` 단일 진실 원본 매핑, 계층 A(Git 허용분)·계층 B(AES-256-GCM 세대 스냅샷) 백업·롤백 |
+| `policy_backup.mjs` | 정책·백업 레퍼런스(외부 의존 0): `loadMountsPolicy`, `issueGuestTable`, `classifyForBackup`, `exportTierA`, `toMountsTemplate`, `sealSnapshot`, `openSnapshot`, `createSnapshotStore`, 감사 트레일 |
+| `test_policy_backup.mjs` | Node 24 계약 테스트 **309 체크** (정책 변조·권한 상승·게스트 쓰기 거부·분류기 차단·AES-256-GCM 변조/롤백/회전·감사 0 B) |
 | `README.md` | 이 문서 |
 
 ## 빠른 실행
@@ -23,6 +26,8 @@ Linux `mount(2)`도 raw 이더넷/L2도 아니다. 사양 전문은 [`SPEC.md`](
 node experiments/wk-vfs-mount/test_vfs_mount.mjs
 # {"suite":"wk_vfs_mount","node":"v24.24.0","v8":"13.6.233.17-node.66",
 #  "schema":"wk_vfs_mount/1","audit_schema":"wk_vfs_mount.audit/1","pass":340,"fail":0,"failures":[]}
+
+node experiments/wk-vfs-mount/test_policy_backup.mjs   # 정책 연동·2계층 백업 309/309 PASS
 
 bash scripts/public-safety-scan.sh experiments/wk-vfs-mount   # PUBLIC-SAFETY HITS 0
 ```
