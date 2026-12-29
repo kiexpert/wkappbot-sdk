@@ -24,11 +24,14 @@
       "id": "rank15-observations-v1",
       "asset": "rank15-observations-v1.bin",
       "manifest": "rank15-observations-v1.json",
-      "labels": 399,
+      "labels": 413,
       "references": 798,
-      "archival_observations": 164,
-      "total_observations": 962,
-      "scope": "synthetic review archive only; no active matcher input or automatic acceptance"
+      "archival_observations": 264,
+      "total_observations": 1062,
+      "scope": "synthetic and public human review archive; human candidate lookup separate; no active matcher or autoaccept",
+      "legacy_observations": 962,
+      "human_reference_candidates": 60,
+      "human_speed_diagnostics": 40
     }
   ]
 }
