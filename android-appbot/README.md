@@ -618,3 +618,10 @@ content and microphone controls remain unchanged.
 Identical adjacent status events in the merged displayed timeline are shown
 once with a ×N count. Actual sentences, other notices or differing severity
 break the group; repeated spoken text is never collapsed by this rule.
+
+## GitHub writing for a pasted-token connection
+
+A connection that uses a named token through the public gateway can read but not write. When it tries to write (owner
+release builds only), the phone shows a card naming the connection, and the call answers
+`owner_write_consent_pending`. Allow asks for the screen lock. The grant belongs to that token: revoke it in Settings,
+and it ends when the token is revoked or rotated. Nothing is granted to loopback or other addresses.
