@@ -20,7 +20,8 @@ def reduce(status):
     return {"active": status["dictation_active"], "access": status["text_access"], "input": status.get("input_mode"),
             "stream": status["live_stream"], "counters": {k: counters.get(k) for k in ("live_updates", "finals", "finals_from_live_words", "dropped_clips")},
             "lines": [[line["lane"], line["revision"], line["chars"], digest(line["text"]), line["state"]] for line in status["live_lines"]],
-            "saved": [[s["chars"], digest(s["text"])] for s in status.get("saved_sentences") or []]}
+            "saved": [[s["chars"], digest(s["text"])] for s in status.get("saved_sentences") or []],
+            "acoustic_tracker": (status.get("capture_queue") or {}).get("acoustic_tracker")}
 
 
 def texts_of(status):
@@ -39,6 +40,14 @@ def judge(phase, samples):
         bad.append("the live row did not change at least 3 times")
     if (last["stream"]["streams_begun"] or 0) < 1 or (last["stream"]["word_updates"] or 0) < 3 or last["stream"]["failures"]:
         bad.append("streaming recognizer counters are wrong")
+    acoustic = [s["acoustic_tracker"] for s in samples if s.get("acoustic_tracker") is not None]
+    if not acoustic or not any(a.get("available") is True and (a.get("spawned") or 0) > 0 and
+            (a.get("capture_peak") or 0) > 0 and (a.get("fed_frames") or 0) > 0 for a in acoustic):
+        bad.append("no native acoustic candidates on real microphone playback")
+    if any(a.get("available") is not True or a.get("dropped_frames") != 0 or
+            not (0 <= a["active"] <= a["peak"] <= a["capture_peak"] <= 1024) or
+            a["active"] + a["expired"] + a["cap_evictions"] != a["spawned"] for a in acoustic):
+        bad.append("native tracker unavailable, missed authorized frames or returned inconsistent counts")
     if phase == "off":
         if any(line[3] for line in lines) or any(x[1] for x in saved) or any(s["access"] != "owner_switch_off" for s in samples):
             bad.append("text appeared with the owner's switch off")
@@ -172,6 +181,9 @@ def self_test():
     def answer(n, text):
         return {"dictation_active": True, "text_access": "granted" if text else "owner_switch_off", "input_mode": "mono",
                 "live_stream": {"streams_begun": 1, "word_updates": n, "failures": 0}, "counters": {"finals": 0},
+                "capture_queue": {"acoustic_tracker": {"available": True, "active": n, "peak": n,
+                    "capture_peak": n, "spawned": n, "expired": 0, "cap_evictions": 0, "accepted": 0,
+                    "fed_frames": n * 20, "dropped_frames": 0, "route_resets": 0}},
                 "live_lines": [{"state": "live", "lane": "center", "revision": n, "chars": n, "text": text}], "saved_sentences": []}
     off = [reduce(answer(n, None)) for n in (1, 2, 3)]
     on = [reduce(answer(n, "word%d" % n)) for n in (1, 2, 3)]
@@ -179,6 +191,7 @@ def self_test():
               ("changing hashes pass with the switch on", judge("on", on) == []),
               ("text with the switch off fails", any("switch off" in b for b in judge("off", on))),
               ("a still row fails", any("live row" in b for b in judge("off", off[:1]))),
+              ("native unavailable fails", any("unavailable" in b for b in judge("on", [{**on[0], "acoustic_tracker": {**on[0]["acoustic_tracker"], "available": False}}]))),
               ("a written answer holds no words", "word1" not in json.dumps(on))]
     for name, ok in checks:
         print(("ok   " if ok else "FAIL ") + name)

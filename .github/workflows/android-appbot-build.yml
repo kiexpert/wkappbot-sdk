@@ -934,6 +934,17 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "dotprod=$dotprod" >> "$GITHUB_OUTPUT"
 
+      - name: Build WkHush capture tracker JNI (arm64)
+        if: (vars.WK_ANDROID_OFFLINE_DICTATION || 'true') == 'true'
+        id: wkhush-native
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/dictation-build-tools/bin:$PATH"
+          ndk="$ANDROID_HOME/ndk/30.0.16248370"
+          sha="$(bash scripts/dictation-native/build-wkhush.sh "$ndk" "$RUNNER_TEMP/wkhush-jni" arm64-v8a)"
+          [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - name: Stage the pinned streaming live-word engine (arm64)
         if: (vars.WK_ANDROID_OFFLINE_DICTATION || 'true') == 'true'
         run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370" bash scripts/dictation-stream/prepare.sh "$RUNNER_TEMP/dictation-stream-jni" arm64-v8a
@@ -959,6 +970,7 @@ jobs:
           ENABLE_OFFLINE_DICTATION: ${{ vars.WK_ANDROID_OFFLINE_DICTATION || 'true' }}
           OFFLINE_DICTATION_SHA: ${{ steps.offline-dictation.outputs.sha }}
           OFFLINE_DICTATION_DOTPROD_SHA: ${{ steps.offline-dictation.outputs.dotprod }}
+          WKHUSH_NATIVE_SHA: ${{ steps.wkhush-native.outputs.sha }}
         run: |
           set -euo pipefail
           extra=()
@@ -967,7 +979,9 @@ jobs:
             extra+=("-PwkOfflineDictationJniDir=$RUNNER_TEMP/offline-dictation-jni"
                     "-PwkOfflineDictationJniSha256=$OFFLINE_DICTATION_SHA"
                     "-PwkOfflineDictationDotprodJniSha256=$OFFLINE_DICTATION_DOTPROD_SHA"
-                    "-PwkDictationStreamLibDir=$RUNNER_TEMP/dictation-stream-jni")
+                    "-PwkDictationStreamLibDir=$RUNNER_TEMP/dictation-stream-jni"
+                    "-PwkWkHushJniDir=$RUNNER_TEMP/wkhush-jni"
+                    "-PwkWkHushJniSha256=$WKHUSH_NATIVE_SHA")
           fi
           gradle :app:assembleRelease --no-daemon -PwkOwnerGitRelease=true \
             "-PwkOwnerGitReleaseLibDir=$RUNNER_TEMP/owner-git-jni" "${extra[@]}"
@@ -1008,6 +1022,16 @@ jobs:
             [ "$got" = "$2" ] || { echo "::error::lib/$1/libwksh.so is $got, built $2"; exit 1; }
             echo "lib/$1/libwksh.so matches the build"
           done
+
+      - name: Verify WkHush tracker in the signed APK
+        if: (vars.WK_ANDROID_OFFLINE_DICTATION || 'true') == 'true'
+        env:
+          WKHUSH_NATIVE_SHA: ${{ steps.wkhush-native.outputs.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$WKHUSH_NATIVE_SHA" =~ ^[a-f0-9]{64}$ ]]
+          got="$(unzip -p app/build/outputs/apk/release/app-release.apk lib/arm64-v8a/libwk_shorthand_jni.so | sha256sum | cut -d' ' -f1)"
+          [[ "$got" == "$WKHUSH_NATIVE_SHA" ]]
 
       - name: Verify offline dictation in the same signed AppBot package
         if: (vars.WK_ANDROID_OFFLINE_DICTATION || 'true') == 'true'
