@@ -1,8 +1,15 @@
 import base64,hashlib,json,pathlib,random,subprocess,sys,tempfile,unittest
-import numpy as np
-from representative_optimizer import load_core,load_rows,cohort,optimize_group,full_group,exact_greedy_cached
-from threshold_selection import exact_reference,exact_incremental
-from benchmark import get_partition
+try:
+    import numpy as np
+    from representative_optimizer import load_core,load_rows,cohort,optimize_group,full_group,exact_greedy_cached
+    from threshold_selection import exact_reference,exact_incremental
+    from benchmark import get_partition
+except ImportError as error:
+    # Run as a script without numpy: skip. Imported, or anything else missing: fail.
+    if __name__ != '__main__' or error.name != 'numpy':
+        raise
+    print('SKIP: missing module', error.name)
+    raise SystemExit(0)
 from source_map import resolve_source,peak_rss_kib
 from unittest.mock import patch
 CORE=pathlib.Path(sys.argv[1] if len(sys.argv)>1 else pathlib.Path(__file__).resolve().parent.parent/'rank15-expansion'/'rank15_core.py').resolve()

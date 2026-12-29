@@ -1,6 +1,13 @@
 """Read-only experimental Rank15 representative selector. No canonical labels or DB writes."""
 import argparse,base64,collections,gzip,hashlib,importlib.util,json,pathlib,random,time
-import numpy as np
+try:
+    import numpy as np
+except ImportError as error:
+    # Run as a script without numpy: skip. Imported, or anything else missing: fail.
+    if __name__ != '__main__' or error.name != 'numpy':
+        raise
+    print('SKIP: missing module', error.name)
+    raise SystemExit(0)
 EXPECTED_BLOB='a4ea4ad21627554416d493d0aeb4e0330c14fe61'
 def load_core(path):
  p=pathlib.Path(path); b=p.read_bytes()

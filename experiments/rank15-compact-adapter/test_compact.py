@@ -1,8 +1,15 @@
 """Small synthetic archive/index fixtures and fail-closed corruption tests."""
 import base64,gzip,hashlib,json,pathlib,struct,subprocess,sys,tempfile,unittest,zipfile
-from compact_reader import CompactReader
-from compact_optimizer import load_core,load_compact_rows
-CORE_PATH=pathlib.Path(sys.argv[1]).resolve();sys.argv=sys.argv[:1]
+try:
+    from compact_reader import CompactReader
+    from compact_optimizer import load_core,load_compact_rows
+except ImportError as error:
+    # Run as a script without numpy: skip. Imported, or anything else missing: fail.
+    if __name__ != '__main__' or error.name != 'numpy':
+        raise
+    print('SKIP: missing module', error.name)
+    raise SystemExit(0)
+CORE_PATH=pathlib.Path(sys.argv[1] if len(sys.argv)>1 else pathlib.Path(__file__).resolve().parent.parent/'rank15-expansion'/'rank15_core.py').resolve();sys.argv=sys.argv[:1]
 CORE=load_core(CORE_PATH);HERE=pathlib.Path(__file__).resolve().parent
 FMT='<BBIBBHqH32s32s32s';S=struct.Struct(FMT);ZERO=bytes(32)
 def h(b):return hashlib.sha256(b).hexdigest()

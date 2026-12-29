@@ -1,7 +1,14 @@
 """Direct sampled vectors for existing representative optimizer; no normalized spool."""
-import argparse,json,pathlib,sys,time
-import numpy as np
-from compact_reader import CompactReader
+import argparse,json,pathlib,subprocess,sys,time
+try:
+    import numpy as np
+    from compact_reader import CompactReader
+except ImportError as error:
+    # Run as a script without numpy: skip. Imported, or anything else missing: fail.
+    if __name__ != '__main__' or error.name != 'numpy':
+        raise
+    print('SKIP: missing module', error.name)
+    raise SystemExit(0)
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent.parent/'rank15-representative-opt'))
 from representative_optimizer import load_core,cohort,full_group,threshold_group
 
@@ -39,4 +46,7 @@ def main():
     # Export only after iterator exhausts and every packed/source check passed.
     with out.open('x') as f:json.dump(result,f,indent=2)
     print(json.dumps({'audit':audit,'groups':len(groups),'representatives':sum(len(g['representatives']) for g in groups),'elapsed_seconds':result['elapsed_seconds']}))
-if __name__=='__main__':main()
+# No arguments: there is no private pack to read, so run the synthetic fixture tests.
+if __name__=='__main__':
+    if sys.argv[1:]:main()
+    else:sys.exit(subprocess.run([sys.executable,str(pathlib.Path(__file__).resolve().parent/'test_compact.py')]).returncode)
