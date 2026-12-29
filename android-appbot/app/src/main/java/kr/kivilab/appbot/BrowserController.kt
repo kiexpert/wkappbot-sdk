@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Base64
 import android.view.View
 import android.webkit.ConsoleMessage
@@ -19,6 +20,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
@@ -50,13 +52,20 @@ object BrowserController {
     private fun nav(v: WebView): NavTrack = navTracks.getOrPut(v) { NavTrack() }
     private val ownership = BrowserOwnership()
     private data class Opened(val id: Int, val created: Boolean, val view: WebView, val load: PageLoad)
-    internal data class ExtraTab(val id: Int, val label: String)
-    private data class ExtraPage(var tab: ExtraTab, val view: WebView, val owner: BrowserOwnership, var lastUsed: Long)
+    private data class ExtraPage(var tab: ExtraTab, val view: WebView, val owner: BrowserOwnership, var lastUsed: Long,
+        var usedAt: Long = SystemClock.elapsedRealtime(),
+        var seen: Boolean = false) { // the owner has looked at it or held it: age never closes it // lastUsed orders recycling; usedAt gives the age
+        fun touch() { usedAt = SystemClock.elapsedRealtime() }
+    }
     private val extra = linkedMapOf<Int, ExtraPage>()
     private val _extraTabs = mutableStateListOf<ExtraTab>()
     internal val extraTabs: List<ExtraTab> get() = _extraTabs
     private var tabClock = 0L
     private var visibleExtra: Int? = null
+    private val sdkStatus = mutableStateOf<TabStatus?>(null) // slot 1; null until something was asked of it
+    private val sdkHeld = mutableStateOf(false)
+    internal val sdkTabStatus: TabStatus? get() = if (sdkHeld.value) TabStatus.HELD else sdkStatus.value
+    private const val PASSWORD_PROBE = "!!document.querySelector('input[type=password]')"
     private val gone = mutableSetOf<Int>() // slots whose page process died and were not opened again. Main thread only.
     private val pending = PageWaiters<WebView>() // evals still waiting on a page. Main thread only.
     private val thrown = mutableMapOf<WebView, String>() // what the last injected script threw, until its answer. Main thread only.
@@ -121,6 +130,7 @@ object BrowserController {
         web = null
         hasRequestedNavigation = false
         ownership.resumeAgent()
+        sdkStatus.value = TabStatus.FAILED
         _sdkGeneration.intValue++
         updateDebugging()
         onSdkPageGone?.invoke()
@@ -136,11 +146,13 @@ object BrowserController {
             nav(v).asked = 0L
             loads[v]?.started = true
             nav(v).let { it.seq += 1; it.active = true; it.error = null }
+            setStatus(v, TabStatus.LOADING)
         }
         override fun onPageFinished(v: WebView, url: String) {
             nav(v).active = false
             CookieManager.getInstance().flush()
             loads[v]?.let { if (it.started || it.jump) it.done.countDown() }
+            settle(v)
         }
         override fun shouldOverrideUrlLoading(v: WebView, req: android.webkit.WebResourceRequest): Boolean {
             if (req.isForMainFrame) nav(v).let { it.asked = System.nanoTime(); it.error = null }
@@ -150,6 +162,7 @@ object BrowserController {
             if (req.isForMainFrame) {
                 nav(v).let { it.active = false; it.asked = 0L; it.error = "${e.errorCode} ${e.description}" }
                 loads[v]?.let { it.error = "${e.errorCode} ${e.description}"; it.done.countDown() }
+                setStatus(v, TabStatus.FAILED)
             }
         }
         override fun onReceivedHttpError(v: WebView, req: android.webkit.WebResourceRequest, r: android.webkit.WebResourceResponse) {
@@ -163,8 +176,52 @@ object BrowserController {
         nav(v).let { it.active = false; it.asked = 0L } // onPageStarted of this load turns it on again
         val load = PageLoad(PageLoad.isJump(v.url, url))
         loads[v] = load
+        setStatus(v, TabStatus.LOADING)
         v.loadUrl(url)
         return load
+    }
+
+    /** Main thread only. */
+    private fun setStatus(v: WebView, s: TabStatus) {
+        if (v === web) sdkStatus.value = s
+        else extra.values.firstOrNull { it.view === v }?.let { publish(it, it.tab.copy(status = s)) }
+    }
+
+    /** Main thread only. The only writer of the tab list after a tab was added. */
+    private fun publish(page: ExtraPage, tab: ExtraTab) {
+        page.tab = tab
+        val at = _extraTabs.indexOfFirst { it.id == tab.id }
+        if (at >= 0 && _extraTabs[at] != tab) _extraTabs[at] = tab
+    }
+
+    /** A main-frame load ended: read what it ended as, asking the page whether it wants a password. */
+    private fun settle(v: WebView) {
+        val seq = nav(v).seq
+        val error = nav(v).error
+        val http = loads[v]?.httpStatus ?: 0
+        v.evaluateJavascript(PASSWORD_PROBE) {
+            if (navTracks[v]?.let { n -> n.seq == seq && !n.active } == true) setStatus(v, TabStatus.landed(v.url.orEmpty(), error, http, it == "true"))
+        }
+    }
+
+    /**
+     * Close finished tabs nobody has used for [TabAging.MAX_IDLE_MS], except [keep]. The page is asked again first: a
+     * sign-in form can appear without a load, and that tab is waiting for the owner.
+     */
+    internal fun closeAgedTabs(keep: Int? = null) = onMain {
+        fun expired(p: ExtraPage) = p.tab.id != keep && TabAging.expired(TabAging.Tab(p.tab.id, p.tab.status,
+            SystemClock.elapsedRealtime() - p.usedAt, p.owner.ownerReason != null, visibleExtra == p.tab.id,
+            nav(p.view).active || nav(p.view).pending() || pending.waiting(p.view), p.view.url.orEmpty(), p.seen))
+        extra.values.filter(::expired).forEach { page ->
+            page.view.evaluateJavascript(TabProbe.SCRIPT) {
+                if (extra[page.tab.id] !== page) return@evaluateJavascript
+                when (TabProbe.verdict(it)) {
+                    TabProbe.Verdict.LOGIN -> publish(page, page.tab.copy(status = TabStatus.LOGIN))
+                    TabProbe.Verdict.CLOSE -> if (expired(page)) closeExtraTab(page.tab.id)
+                    TabProbe.Verdict.KEEP -> {}
+                }
+            }
+        }
     }
 
     /**
@@ -211,7 +268,13 @@ object BrowserController {
         check(humanReason == null) { "사용자가 브라우저를 조작 중이에요." }
     }
 
-    private fun updateDebugging() {
+    private fun updateDebugging() { // called after every ownership change, so the tabs' holder is refreshed here too
+        sdkHeld.value = humanReason != null
+        extra.values.forEach {
+            val held = it.owner.ownerReason != null
+            if (held) it.seen = true
+            if (held != it.tab.held) { it.touch(); publish(it, it.tab.copy(held = held)) }
+        }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG && humanReason == null && extra.values.none { it.owner.ownerReason != null })
     }
 
@@ -221,7 +284,7 @@ object BrowserController {
         val (v, o) = if (slot == 1) view(ctx) to ownership
             else extra[slot]?.let { it.view to it.owner } ?: error("no browser tab in slot $slot")
         check(o.ownerReason == null) { "사용자가 브라우저를 조작 중이에요." }
-        extra[slot]?.lastUsed = ++tabClock // a tab being worked in is not the one to recycle
+        extra[slot]?.let { it.lastUsed = ++tabClock; it.touch() } // a tab being worked in is not the one to recycle
         // The CDP seam reaches only a data:text/html page (opaque origin): it never runs script in a logged-in site.
         if (dataOnly) check(CdpAdapter.isDataPage(v.url)) { "the cdp seam serves data:text/html pages only (slot $slot is not one)" }
         return v to o
@@ -299,6 +362,7 @@ object BrowserController {
 
     internal fun openCdp(ctx: Context, route: BrowserOpenRoute, controlReturn: ((Int) -> Unit)? = null): JSONObject {
         if (route.slot == 1) return open(ctx, route.url, controlReturn).put("tabId", "sdk").put("slot", 1).put("created", false)
+        closeAgedTabs(keep = route.slot)
         val (id, created, view, load) = onMain {
             val id = BrowserTabSlots.select(route.slot, extra.values.map {
                 BrowserTabSlots.Slot(it.tab.id, it.lastUsed, visibleExtra == it.tab.id, it.owner.ownerReason != null)
@@ -310,8 +374,9 @@ object BrowserController {
                 val load = begin(current.view, route.url)
                 current.owner.bindControlReturn(controlReturn?.let { callback -> { callback(id) } })
                 current.lastUsed = ++tabClock
-                current.tab = tab
-                _extraTabs[_extraTabs.indexOfFirst { it.id == id }] = tab
+                current.touch()
+                current.seen = visibleExtra == id // a new address from the agent: unseen again, unless it is on screen
+                publish(current, tab.copy(held = current.tab.held))
                 return@onMain Opened(id, false, current.view, load)
             }
             val page = WebView(ctx.applicationContext)
@@ -355,18 +420,22 @@ object BrowserController {
     internal fun selectExtraTab(id: Int) = onMain {
         extra[id]?.let {
             if (visibleExtra != id) it.lastUsed = ++tabClock
+            it.touch()
+            it.seen = true
             visibleExtra = id
         }
     }
     internal fun extraTabView(id: Int): WebView? = onMain {
         extra[id]?.let {
             if (visibleExtra != id) it.lastUsed = ++tabClock
+            it.touch()
+            it.seen = true
             visibleExtra = id
             it.view
         }
     }
     internal fun hideExtraTab(id: Int) = onMain {
-        if (visibleExtra == id) visibleExtra = null
+        if (visibleExtra == id) { visibleExtra = null; extra[id]?.touch() } // age counts from when the owner looked away
     }
     internal fun takeExtraTab(id: Int) = onMain {
         if (extra[id]?.owner?.takeOver("직접 조작") == true) updateDebugging()
@@ -393,7 +462,7 @@ object BrowserController {
             (page.view.parent as? android.view.ViewGroup)?.removeView(page.view)
             page.view.setOnTouchListener(null)
             page.view.destroy()
-            _extraTabs.remove(page.tab)
+            _extraTabs.removeAll { it.id == id }
             updateDebugging()
         }
     }
