@@ -76,9 +76,9 @@ object DeviceBridge {
     private const val ENDPOINT = "wss://wkappbot-mcp.kiexpert.workers.dev/device/connect"
     private const val ISSUER = "https://wkappbot-mcp.kiexpert.workers.dev"
     private const val MAX_BODY = 1_048_576
-    private val routes = setOf("/mcp", "/.well-known/oauth-protected-resource",
+    internal val routes = setOf("/mcp", "/.well-known/oauth-protected-resource",
         "/.well-known/oauth-protected-resource/mcp",
-        "/.well-known/oauth-authorization-server", "/register", "/authorize", "/token")
+        "/.well-known/oauth-authorization-server", "/register", "/authorize", "/authorize/status", "/token")
     private val concurrent = AtomicInteger(0)
     private val client = OkHttpClient.Builder().pingInterval(30, TimeUnit.SECONDS)
         .connectTimeout(15, TimeUnit.SECONDS)
