@@ -2215,7 +2215,7 @@
   },
   {
     "id": "appbot-android-wx-node24-runtime-20261229",
-    "title": "AppBot Android runtime boundary 2026-12-29: W^X blocks execve in app data (exit 127) -> bundle native tools as libwkt_*.so (PR #1513 gh 2.108.0), Node 24 WebAssembly JIT PASS (5,000,000 calls 181 ms), worker_threads needs --allow-worker (PR #1514), agy wkappbot CLI (PR #1508)",
+    "title": "AppBot Android runtime boundary 2026-12-29: W^X blocks execve in app data (exit 127) -> bundle native tools as libwkt_*.so (gh 2.108.0, PR #1521), Node 24 WebAssembly JIT PASS (5,000,000 calls 181 ms), worker_threads stays refused (PR #1514 --allow-worker not applied), agy wkappbot CLI (PR #1509)",
     "desc": "Morning field lessons from 2026-12-29 on phone r1762 (Android, appbot-android 7.14.683.1762). (1) W^X: a native ELF written into the app's own data folder (app_data_file, e.g. $HOME/work/home) always fails execve with exit 127 and empty output — official gh v2.108.0 linux_arm64 static Go ELF AND a copy of the bundled libwkt_jq.so both exit 127, while the in-place bundled jq works. Two legitimate paths: (a) native tools -> tools-pins.json -> libwkt_<name>.so APK bundle (precedent jq, rg, kubectl; no GPL/LGPL); PR #1521 (from #1513) bundles gh v2.108.0 MIT as libwkt_gh.so behind an allow-list guard (CI api31/34/36 48/48 PASS, APK +14.19 MiB). (b) pure scripts run by bundled interpreters: Python 3.14, Node 24, WebAssembly — W^X-immune, no reinstall. (2) Phone Node 24.24.0: WebAssembly validate/compile/instantiate PASS, wasm export 5,000,000 calls 181 ms (36 ns/call), no --jitless, TurboFan JIT normal (JS 1.6e9 imul loop 1169 ms); node:wasi is refused (needs --allow-wasi) but WASI-import modules with a JS shim work. worker_threads fails with ERR_ACCESS_DENIED permission=WorkerThreads because wkplaces.c:100 hard-codes --permission without --allow-worker; PR #1514 proposed --allow-worker: it is NOT SAFE and was not applied (a Worker can leave Node's permission model), so worker_threads stays unavailable. (3) agy child shell: wkappbot command not found (127) because the phone has no wkappbot executable; PR #1509 (merged) adds runtimes/wkcli.c -> libwkcli.so + CliBroker.kt answering only read-only skill/reflex through the app (skill/reflex only; python3/node stay excluded by design). Status: #1509 (agy wkappbot CLI) is merged, the gh bundle is PR #1521, #1514 is not safe and not applied; none of this is on r1762.",
     "tags": [
       "appbot",
@@ -2279,7 +2279,7 @@
     "status": "public",
     "sourcePath": "skills/wkappbot-sdk/appbot-android-wx-node24-runtime-20261229.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/appbot-android-wx-node24-runtime-20261229.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=AppBot%20Android%20runtime%20boundary%202026-12-29%3A%20W%5EX%20blocks%20execve%20in%20app%20data%20(exit%20127)%20-%3E%20bundle%20native%20tools%20as%20libwkt_*.so%20(PR%20%231513%20gh%202.108.0)%2C%20Node%2024%20WebAssembly%20JIT%20PASS%20(5%2C000%2C000%20calls%20181%20ms)%2C%20worker_threads%20needs%20--allow-worker%20(PR%20%231514)%2C%20agy%20wkappbot%20CLI%20(PR%20%231508)&label=daily"
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=AppBot%20Android%20runtime%20boundary%202026-12-29%3A%20W%5EX%20blocks%20execve%20in%20app%20data%20(exit%20127)%20-%3E%20bundle%20native%20tools%20as%20libwkt_*.so%20(gh%202.108.0%2C%20PR%20%231521)%2C%20Node%2024%20WebAssembly%20JIT%20PASS%20(5%2C000%2C000%20calls%20181%20ms)%2C%20worker_threads%20stays%20refused%20(PR%20%231514%20--allow-worker%20not%20applied)%2C%20agy%20wkappbot%20CLI%20(PR%20%231509)&label=daily"
   },
   {
     "id": "appbot-android-wx-node24-runtime-20261229-howto",
@@ -2351,8 +2351,8 @@
   },
   {
     "id": "appbot-android-wx-node24-runtime-20261229-ref",
-    "title": "AppBot Android runtime boundary ref: 2026-12-29 evidence — gh v2.108.0 sha256 46bb1b07, W^X exit 127, PR #1513 48/48 api31/34/36 +14.19 MiB, Node 24.24.0 wasm 5,000,000/181 ms, PR #1514 +34/-1, PR #1508 +417/-10 run 52403531002",
-    "desc": "T3 ref for appbot-android-wx-node24-runtime-20261229: dated 2026-12-29 evidence. W^X on r1762: gh v2.108.0 static ELF 38,731,936 B and a $HOME copy of libwkt_jq.so both exit 127; bundled jq prints jq-1.8.2. PR #1513 (OPEN, head 93a7dea, 11 files +15,552/-4): cli/cli v2.108.0 MIT -> libwkt_gh.so; arm64 tarball 13,866,349 B sha256 46bb1b07..., x86_64 15,257,291 B sha256 09e70fd9...; CI 32 SUCCESS/0 fail, emulator api31/34/36 48/48, APK +14,875,781 B (+14.19 MiB); guard-test 122/122; prepare selftest 14/14; deps-gh.txt 816,767 B, 154 modules, GPL/LGPL 0. Node 24.24.0: WebAssembly PASS (5,000,000 export calls 181 ms, JS 1.6e9 imul 1169 ms, no --jitless); WASI ERR_ACCESS_DENIED needs --allow-wasi; worker_threads ERR_ACCESS_DENIED WorkerThreads; PR #1514 (OPEN, head f226d76, 2 files +34/-1) adds --allow-worker + --disable-warning=PERM0006; default Worker inherits limits, execArgv --no-permission Worker blocked by wkfs.c EACCES. PR #1508 (OPEN, head d1488ed, 10 files +417/-10): wkcli.c -> libwkcli.so + CliBroker.kt; skill/reflex only; CliBrokerTest 7/7, AgyShellEnvTest 2/2, wkcli-test.py 12/12; CI run 52403531002 success.",
+    "title": "AppBot Android runtime boundary ref: 2026-12-29 evidence — gh v2.108.0 sha256 46bb1b07, W^X exit 127, PR #1513 (closed, landed as #1521) 48/48 api31/34/36 +14.19 MiB, Node 24.24.0 wasm 5,000,000/181 ms, PR #1514 +34/-1, PR #1508 (closed, landed in #1509) +417/-10 run 52403531002",
+    "desc": "T3 ref for appbot-android-wx-node24-runtime-20261229: dated 2026-12-29 evidence. W^X on r1762: gh v2.108.0 static ELF 38,731,936 B and a $HOME copy of libwkt_jq.so both exit 127; bundled jq prints jq-1.8.2. PR #1513 (then open; since closed and merged as #1521; head 93a7dea, 11 files +15,552/-4): cli/cli v2.108.0 MIT -> libwkt_gh.so; arm64 tarball 13,866,349 B sha256 46bb1b07..., x86_64 15,257,291 B sha256 09e70fd9...; CI 32 SUCCESS/0 fail, emulator api31/34/36 48/48, APK +14,875,781 B (+14.19 MiB); guard-test 122/122; prepare selftest 14/14; deps-gh.txt 816,767 B, 154 modules, GPL/LGPL 0. Node 24.24.0: WebAssembly PASS (5,000,000 export calls 181 ms, JS 1.6e9 imul 1169 ms, no --jitless); WASI ERR_ACCESS_DENIED needs --allow-wasi; worker_threads ERR_ACCESS_DENIED WorkerThreads; PR #1514 (OPEN, head f226d76, 2 files +34/-1) adds --allow-worker + --disable-warning=PERM0006; default Worker inherits limits, execArgv --no-permission Worker blocked by wkfs.c EACCES. PR #1508 (then open; since closed and merged through #1509; head d1488ed, 10 files +417/-10): wkcli.c -> libwkcli.so + CliBroker.kt; skill/reflex only; CliBrokerTest 7/7, AgyShellEnvTest 2/2, wkcli-test.py 12/12; CI run 52403531002 success.",
     "tags": [
       "appbot",
       "Android",
@@ -2415,7 +2415,7 @@
     "status": "public",
     "sourcePath": "skills/wkappbot-sdk/appbot-android-wx-node24-runtime-20261229-ref.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/appbot-android-wx-node24-runtime-20261229-ref.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=AppBot%20Android%20runtime%20boundary%20ref%3A%202026-12-29%20evidence%20%E2%80%94%20gh%20v2.108.0%20sha256%2046bb1b07%2C%20W%5EX%20exit%20127%2C%20PR%20%231513%2048%2F48%20api31%2F34%2F36%20%2B14.19%20MiB%2C%20Node%2024.24.0%20wasm%205%2C000%2C000%2F181%20ms%2C%20PR%20%231514%20%2B34%2F-1%2C%20PR%20%231508%20%2B417%2F-10%20run%2052403531002&label=daily"
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=AppBot%20Android%20runtime%20boundary%20ref%3A%202026-12-29%20evidence%20%E2%80%94%20gh%20v2.108.0%20sha256%2046bb1b07%2C%20W%5EX%20exit%20127%2C%20PR%20%231513%20(closed%2C%20landed%20as%20%231521)%2048%2F48%20api31%2F34%2F36%20%2B14.19%20MiB%2C%20Node%2024.24.0%20wasm%205%2C000%2C000%2F181%20ms%2C%20PR%20%231514%20%2B34%2F-1%2C%20PR%20%231508%20(closed%2C%20landed%20in%20%231509)%20%2B417%2F-10%20run%2052403531002&label=daily"
   },
   {
     "id": "appbot-dictation-deep-dive-refs-howto",
@@ -3437,7 +3437,7 @@
   {
     "id": "appbot-exec-wasm-dispatcher-20261229",
     "title": "appbot exec <name> .wasm dispatcher (r1806, PR #1532 merged e003a92): search $HOME/bin then $HOME/.local/bin then app launch, WASI shim 8,169 B, verified exec wkhush version/capi on r1806, r1802 gh 2.108.0 (#1521), agy wkappbot (#1509), 속삭속기 UI (#1526)",
-    "desc": "Rules for the Android app's one-word wasm runner added by PR #1532 (MERGED e003a92, 2026-12-29 11:19 KST). `exec <name> [args]` is checked only when ExecTool.parse returns null (not bash|sh, python3|python, node, pwsh|powershell|py|npm|npx): 1) `$HOME/bin/<name>.wasm` -> `.js` -> `.mjs`, 2) `$HOME/.local/bin/<name>.wasm` -> `.js` -> `.mjs` (XDG standard install path), 3) otherwise the existing app launch, unchanged. A .wasm runs on the bundled node (24.24.0) with the PR #1518 WASI preview1 JS shim `experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js` (8,169 B, 13 imports, path_open prefix bug fixed, 8 KiB gate budget with 23 B spare) staged as the app asset `wasm/run_wasi_shim.js`, invoked as `wkWasiRun(HOME + \"/<folder>/<name>.wasm\", \"<name>\", args)`. Verified on the real phone: r1802 (7.14.709.1802) FAILED app_label_not_found because #1532 merged 4 commits after its target 8ac3992 (#1526); r1806 (7.14.714.1806, commit 26a61e0) PASSED `exec wkhush version` -> `wk_shorthand 1.0.0 ABI 2` (137 ms, wasm:\"wkhush\", sha256:\"3bf31cf51bb8\") and `exec wkhush capi` -> `[capi] ABI v2 1.0.0: events=38 (syl=24 echo=11 rej=0 hints=3) accepted=24 echo=11 raw=35 -> PASS` (264 ms), focusless, no screen switch. Also confirmed on r1802: gh 2.108.0 (#1521 merged 0305178; replaces closed #1513), agy child-shell wkappbot (#1509 merged 9f7729f; replaces closed #1508), and the UI text 받아쓰기 -> 속삭속기 with hint (속삭임도 돼요 🤫) (#1526 merged 8ac3992); 155 tools. Guards: single name only, symlink escape refused, 0 B / >16 MiB wasm refused, audit line with 12-hex sha256. Experimental: app runtime does not otherwise call wasm; Android NDK build not done.",
+    "desc": "Rules for the Android app's one-word wasm runner added by PR #1532 (MERGED e003a92, 2026-12-29 11:19 KST). `exec <name> [args]` is checked only when ExecTool.parse returns null (not bash|sh, python3|python, node, pwsh|powershell|py|npm|npx): 1) `$HOME/bin/<name>.wasm` -> `.js` -> `.mjs`, 2) `$HOME/.local/bin/<name>.wasm` -> `.js` -> `.mjs` (XDG standard install path), 3) otherwise the existing app launch, unchanged. A .wasm runs on the bundled node (24.24.0) with the PR #1518 WASI preview1 JS shim `experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js` (8,169 B, 13 imports, path_open prefix bug fixed, 8 KiB gate budget with 23 B spare) staged as the app asset `wasm/run_wasi_shim.js`, invoked as `wkWasiRun(HOME + \"/<folder>/<name>.wasm\", \"<name>\", args)`. Verified on the real phone: r1802 (7.14.709.1802) FAILED app_label_not_found because #1532 merged 4 commits after its target 8ac3992 (#1526); r1806 (7.14.714.1806, commit 26a61e0) PASSED `exec wkhush version` -> `wk_shorthand 1.0.0 ABI 2` (137 ms, wasm:\"wkhush\", sha256:\"3bf31cf51bb8\") and `exec wkhush capi` -> `[capi] ABI v2 1.0.0: events=38 (syl=24 echo=11 rej=0 hints=3) accepted=24 echo=11 raw=35 -> PASS` (264 ms), focusless, no screen switch. Also confirmed on r1802: gh 2.108.0 (#1521 merged 0305178; replaces closed #1513), agy child-shell wkappbot (#1509 merged 9f7729f; replaces closed #1508), and the dictation UI text renamed to the whisper-shorthand name with a whisper hint (#1526 merged 8ac3992); 155 tools. Guards: single name only, symlink escape refused, 0 B / >16 MiB wasm refused, audit line with 12-hex sha256. Experimental: app runtime does not otherwise call wasm; The app does not ship a native wkhush; CI builds one for android-arm64 (wkhush releases).",
     "tags": [
       "exec wasm",
       "exec <name>",
@@ -4174,8 +4174,8 @@
   },
   {
     "id": "appbot-github-pending-tools-20261229",
-    "title": "AppBot github_* pending tools 2026-12-29: 39 not_implemented classified (20 reads + 19 writes) by phone codex, first P0 public reads implemented (4 tools, 39->35, PR #1510 open), MCP whitelist workflow 403",
-    "desc": "Morning field lessons from 2026-12-29 on the AppBot GitHub connector. The r1762 full audit found 39 github_* tools in not_implemented. The phone codex sector (sectorId 3716ecccef25, task 752a343329184a6d) read GitHubPendingTools.kt (blob 90b14d7a, 18,182 bytes) with git read file and classified all 39: reads 20 + writes 19, with REST/GraphQL endpoints, auth scope, anonymous flag, priority P0-P3 and cautions. PR #1510 (OPEN, branch feat/github-not-implemented-batch1, head b1cf808, base 884ca7d, 7 files +343/-9) implements the four P0 public anonymous reads: github_get_issue_comment_reactions, github_get_pr_reactions, github_get_pr_review_comment_reactions (issues/comments/{id}/reactions, issues/{pr}/reactions, pulls/comments/{id}/reactions) and github_search_repositories (GET /search/repositories?q=... [+org:...]). GitHubPendingTools 39 -> 35 (42 implemented / 35 pending); new GitHubPublicReads -> GitHubTools -> GitHubReadRouter (public anonymous first, 401/403/404 and 422 for search fall back to GitHubAccess.resolve only for registered repos), reusing GitHubPaging (per_page 100, max 10 pages) and GitHubTrim. Local GitHub tests 78/78 PASS (12 classes). CI: Build debug APK success but the Emulator MCP fast smoke failed on the github_read whitelist in .github/workflows/scripts/android-appbot-mcp-check.sh (4 names missing; workflows permission 403, patch in a <details> block). Roadmap: P1 7 need user auth /user and contract decisions; P2 6; P3 3; writes 19 gated.",
+    "title": "AppBot github_* pending tools 2026-12-29: 39 not_implemented classified (20 reads + 19 writes), first P0 public reads implemented (4 tools, 39->35, merged via #1509), six account reads (#1561, 35->29)",
+    "desc": "Morning field lessons from 2026-12-29 on the AppBot GitHub connector. The r1762 full audit found 39 github_* tools in not_implemented. The audit read GitHubPendingTools.kt (blob 90b14d7a, 18,182 bytes) and classified all 39: reads 20 + writes 19, with REST/GraphQL endpoints, auth scope, anonymous flag, priority P0-P3 and cautions. PR #1510 (closed; its four reads landed on main in #1509, merge 9f7729f; original branch feat/github-not-implemented-batch1, head b1cf808, 7 files +343/-9) implements the four P0 public anonymous reads: github_get_issue_comment_reactions, github_get_pr_reactions, github_get_pr_review_comment_reactions (issues/comments/{id}/reactions, issues/{pr}/reactions, pulls/comments/{id}/reactions) and github_search_repositories (GET /search/repositories?q=... [+org:...]). GitHubPendingTools 39 -> 35 (42 implemented / 35 pending); new GitHubPublicReads -> GitHubTools -> GitHubReadRouter (public anonymous first, 401/403/404 and 422 for search fall back to GitHubAccess.resolve only for registered repos), reusing GitHubPaging (per_page 100, max 10 pages) and GitHubTrim. Local GitHub tests 78/78 PASS (12 classes). The github_read whitelist in .github/workflows/scripts/android-appbot-mcp-check.sh has the 4 names on main. PR #1561 (merged e7bcf298) then added six account reads (github_get_profile, github_get_user_login, github_list_repositories, github_get_repo_collaborator_permission, github_list_user_org_memberships, github_list_user_orgs), which need the phone sign-in connection: GitHubPendingTools 35 -> 29 (48 implemented / 29 pending). Roadmap left: P1 1, P2 6, P3 3, writes 19 gated.",
     "tags": [
       "appbot",
       "github_*",
@@ -4202,12 +4202,9 @@
       "P3",
       "78/78",
       "GitHubPublicReadsTest",
-      "workflows 403",
       "android-appbot-mcp-check.sh",
       "Emulator MCP fast smoke",
       "r1762",
-      "codex",
-      "sector 3716ecccef25",
       "roadmap",
       "주인님",
       "3tier",
@@ -4219,12 +4216,12 @@
     "status": "public",
     "sourcePath": "skills/wkappbot-sdk/appbot-github-pending-tools-20261229.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/appbot-github-pending-tools-20261229.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=AppBot%20github_*%20pending%20tools%202026-12-29%3A%2039%20not_implemented%20classified%20(20%20reads%20%2B%2019%20writes)%20by%20phone%20codex%2C%20first%20P0%20public%20reads%20implemented%20(4%20tools%2C%2039-%3E35%2C%20PR%20%231510%20open)%2C%20MCP%20whitelist%20workflow%20403&label=daily"
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=AppBot%20github_*%20pending%20tools%202026-12-29%3A%2039%20not_implemented%20classified%20(20%20reads%20%2B%2019%20writes)%2C%20first%20P0%20public%20reads%20implemented%20(4%20tools%2C%2039-%3E35%2C%20merged%20via%20%231509)%2C%20six%20account%20reads%20(%231561%2C%2035-%3E29)&label=daily"
   },
   {
     "id": "appbot-github-pending-tools-20261229-howto",
     "title": "AppBot github_* pending tools howto: classify not_implemented tools, implement a public anonymous read (GitHubPublicReads -> GitHubTools -> GitHubReadRouter), test and fix the MCP whitelist",
-    "desc": "T2 howto for appbot-github-pending-tools-20261229: the exact checklist used in PR #1510 to implement a public anonymous github_* read (add GitHubPublicReads, register in GitHubTools, join GitHubReadRouter anonymous-first, reuse GitHubPaging/GitHubTrim, remove from GitHubPendingTools, update parity doc, tests), the whitelist patch for .github/workflows/scripts/android-appbot-mcp-check.sh, and the priority roadmap P0-P3/W rules for the remaining 35 tools.",
+    "desc": "T2 howto for appbot-github-pending-tools-20261229: the exact checklist used in PR #1510 to implement a public anonymous github_* read (add GitHubPublicReads, register in GitHubTools, join GitHubReadRouter anonymous-first, reuse GitHubPaging/GitHubTrim, remove from GitHubPendingTools, update parity doc, tests), the whitelist patch for .github/workflows/scripts/android-appbot-mcp-check.sh, and the priority roadmap P0-P3/W rules for the remaining tools (35 after PR #1510's reads, 29 after #1561).",
     "tags": [
       "appbot",
       "github_*",
@@ -4251,12 +4248,9 @@
       "P3",
       "78/78",
       "GitHubPublicReadsTest",
-      "workflows 403",
       "android-appbot-mcp-check.sh",
       "Emulator MCP fast smoke",
       "r1762",
-      "codex",
-      "sector 3716ecccef25",
       "roadmap",
       "주인님",
       "3tier",
@@ -4272,8 +4266,8 @@
   },
   {
     "id": "appbot-github-pending-tools-20261229-ref",
-    "title": "AppBot github_* pending tools ref: 2026-12-29 evidence — 39 not_implemented (20 reads/19 writes), PR #1510 head b1cf808 7 files +343/-9, GitHubPendingTools 39->35, 78/78, whitelist lines 557-586, commit 430d428",
-    "desc": "T3 ref for appbot-github-pending-tools-20261229: dated 2026-12-29 evidence. r1762 audit found 39 github_* not_implemented; phone codex sector 3716ecccef25 (task 752a343329184a6d) read GitHubPendingTools.kt (blob 90b14d7a, 18,182 bytes) and classified 20 reads + 19 writes. PR #1510 (OPEN, branch feat/github-not-implemented-batch1, head b1cf8087d9b0e3e8c61dab80022f943cd6af7bd5, base 884ca7d, 7 files +343/-9): GitHubPublicReads.kt new, GitHubTools.kt, GitHubReadRouter.kt, GitHubPendingTools.kt (4 removed), GitHubPublicReadsTest.kt (7 cases), GitHubPendingTest.kt (39->35), GITHUB-CONNECTOR-PARITY.md. GitHub tests 78/78; CI 25 SUCCESS, 1 FAILURE (Emulator MCP fast smoke: whitelist in android-appbot-mcp-check.sh lines 557-586 missing 4 names; workflows 403; patch in comment and local commit 430d428). Roadmap P1 7 / P2 6 / P3 3 / writes 19.",
+    "title": "AppBot github_* pending tools ref: 2026-12-29 evidence — 39 not_implemented (20 reads/19 writes), PR #1510 (closed, landed in #1509) head b1cf808 7 files +343/-9, GitHubPendingTools 39->35, 78/78, #1561 35->29",
+    "desc": "T3 ref for appbot-github-pending-tools-20261229: dated 2026-12-29 evidence. r1762 audit found 39 github_* not_implemented; it read GitHubPendingTools.kt (blob 90b14d7a, 18,182 bytes) and classified 20 reads + 19 writes. PR #1510 (closed, its work merged via #1509 9f7729f; branch feat/github-not-implemented-batch1, head b1cf8087d9b0e3e8c61dab80022f943cd6af7bd5, base 884ca7d, 7 files +343/-9): GitHubPublicReads.kt new, GitHubTools.kt, GitHubReadRouter.kt, GitHubPendingTools.kt (4 removed), GitHubPublicReadsTest.kt (7 cases), GitHubPendingTest.kt (39->35), GITHUB-CONNECTOR-PARITY.md. GitHub tests 78/78; First CI run 25 SUCCESS, 1 FAILURE (Emulator MCP fast smoke: 4 names missing from the whitelist, since added on main). PR #1561 (merged e7bcf298) added six account reads that need the phone sign-in (35 -> 29). Roadmap left: P1 1 / P2 6 / P3 3 / writes 19.",
     "tags": [
       "appbot",
       "github_*",
@@ -4300,12 +4294,9 @@
       "P3",
       "78/78",
       "GitHubPublicReadsTest",
-      "workflows 403",
       "android-appbot-mcp-check.sh",
       "Emulator MCP fast smoke",
       "r1762",
-      "codex",
-      "sector 3716ecccef25",
       "roadmap",
       "주인님",
       "3tier",
@@ -4317,7 +4308,7 @@
     "status": "public",
     "sourcePath": "skills/wkappbot-sdk/appbot-github-pending-tools-20261229-ref.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/appbot-github-pending-tools-20261229-ref.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=AppBot%20github_*%20pending%20tools%20ref%3A%202026-12-29%20evidence%20%E2%80%94%2039%20not_implemented%20(20%20reads%2F19%20writes)%2C%20PR%20%231510%20head%20b1cf808%207%20files%20%2B343%2F-9%2C%20GitHubPendingTools%2039-%3E35%2C%2078%2F78%2C%20whitelist%20lines%20557-586%2C%20commit%20430d428&label=daily"
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=AppBot%20github_*%20pending%20tools%20ref%3A%202026-12-29%20evidence%20%E2%80%94%2039%20not_implemented%20(20%20reads%2F19%20writes)%2C%20PR%20%231510%20(closed%2C%20landed%20in%20%231509)%20head%20b1cf808%207%20files%20%2B343%2F-9%2C%20GitHubPendingTools%2039-%3E35%2C%2078%2F78%2C%20%231561%2035-%3E29&label=daily"
   },
   {
     "id": "appbot-android-live-badge-correcting-wait-20261229-howto",
@@ -18866,7 +18857,7 @@
   {
     "id": "wkadb-wasm-policy-pr-a-20261229",
     "title": "wkadb-wasm PR-A (PR #1524 merged a52ff83): wkadb policy as import-0 wasm32-freestanding guest, 25,905 B, export 12, structured intent, host-side gates, 266/266 contract tests, agy cross-review 5 fixes",
-    "desc": "Rules for the wkadb policy/command-plan/financial-app/focus-guard/ADB-header parser moved into a no-import wasm32-freestanding guest (experiments/wkadb-wasm/, PR #1524 MERGED a52ff83, 2026-12-29 09:46 KST, pure addition, app behavior change 0; the Android runtime does not call the guest yet). Guest `wkadb_policy.wasm` 25,905 B, sha256 51c1ad764a25c1790c7f1b302cc48c76ca661dd7e88bee7a52bf6df2f9d0959d, import 0, export 12, op 18, rebuilt hash identical. Contract test `node test.mjs wkadb_policy.wasm` 266/266 PASS on Node v24.24.0 (ports the 15 @Test cases of WkadbPolicyTest.kt 1:1 and adds host-invariant checks). Design v0.2 after one phone agy cross-review: the guest has no clock/socket/fs and only returns structured intents (never argv), the host assembles argv, enforces uid == 2000, TRUSTED, canonical flags, non-zero active displayId, loopback literal 127.0.0.1 + own NSD port, pre/post append-only audit with monotonic seq, single-read sha256 pin. ABI wk_host/0 v0: export memory, wk_abi_version, wk_inbuf, wk_inbuf_cap (8192), wk_outbuf, wk_outbuf_cap (16384), wk_call, wk_forbidden_flags 4630, wk_base_flags 11721, wk_max_displays 1, wk_shell_uid 2000, wk_min_sdk 33; request k=v newline list, response one JSON line. manifest.json: id wkadb, version 0.1.0, abi wk-host/0, phase 1, sha pin, max_memory_mb 4, capability adb.shell (ops createDisplay/releaseDisplay/launch/input, uid 2000); adb.loopback not declared in phase 1 = DENY. Roadmap PR-A done, PR-B host adapter/pin/audit, PR-C launch/close/input migration, PR-D optional ADB loopback. Honest limits: heuristic financial-app detection, WASM is not a kernel sandbox, real Shizuku/wireless ADB and worker loading unverified.",
+    "desc": "Rules for the wkadb policy/command-plan/financial-app/focus-guard/ADB-header parser moved into a no-import wasm32-freestanding guest (experiments/wkadb-wasm/, PR #1524 MERGED a52ff83, 2026-12-29 09:46 KST, pure addition, app behavior change 0 in that PR). PR-B merged as #1546 (420f9aed7): the app has a default-OFF wkadb_status/wkadb_create decision path (WkadbGuestHost.kt, Kotlin host gates, sha256 pin, audit); it does not execute the .wasm guest yet and makes no display. Guest `wkadb_policy.wasm` 25,905 B, sha256 51c1ad764a25c1790c7f1b302cc48c76ca661dd7e88bee7a52bf6df2f9d0959d, import 0, export 12, op 18, rebuilt hash identical. Contract test `node test.mjs wkadb_policy.wasm` 266/266 PASS on Node v24.24.0 (ports the 15 @Test cases of WkadbPolicyTest.kt 1:1 and adds host-invariant checks). Design v0.2 after one agy cross-review: the guest has no clock/socket/fs and only returns structured intents (never argv), the host assembles argv, enforces uid == 2000, TRUSTED, canonical flags, non-zero active displayId, loopback literal 127.0.0.1 + own NSD port, pre/post append-only audit with monotonic seq, single-read sha256 pin. ABI wk_host/0 v0: export memory, wk_abi_version, wk_inbuf, wk_inbuf_cap (8192), wk_outbuf, wk_outbuf_cap (16384), wk_call, wk_forbidden_flags 4630, wk_base_flags 11721, wk_max_displays 1, wk_shell_uid 2000, wk_min_sdk 33; request k=v newline list, response one JSON line. manifest.json: id wkadb, version 0.1.0, abi wk-host/0, phase 1, sha pin, max_memory_mb 4, capability adb.shell (ops createDisplay/releaseDisplay/launch/input, uid 2000); adb.loopback not declared in phase 1 = DENY. Roadmap PR-A done, PR-B host adapter/pin/audit done (#1546), PR-C launch/close/input migration, PR-D optional ADB loopback. Honest limits: heuristic financial-app detection, WASM is not a kernel sandbox, real Shizuku/wireless ADB and worker loading unverified.",
     "tags": [
       "wkadb",
       "wkadb-wasm",
@@ -18918,7 +18909,7 @@
   {
     "id": "wkadb-wasm-policy-pr-a-20261229-howto",
     "title": "wkadb-wasm PR-A howto: build wkadb_policy.wasm with Zig, check imports 0 / exports 12 / sha256 51c1ad76…, run node test.mjs (266/266), use host_adapter.mjs invariants, add ops safely",
-    "desc": "T2 howto for wkadb-wasm-policy-pr-a-20261229: exact commands to rebuild the import-0 guest (Zig 0.17.1), verify structure (imports [], exports 12, sha256), run the 266-check contract test on Node 24.24.0, and apply host-side invariants from host_adapter.mjs. Ports WkadbPolicy.kt behavior 1:1; app runtime not wired yet.",
+    "desc": "T2 howto for wkadb-wasm-policy-pr-a-20261229: exact commands to rebuild the import-0 guest (Zig 0.17.1), verify structure (imports [], exports 12, sha256), run the 266-check contract test on Node 24.24.0, and apply host-side invariants from host_adapter.mjs. Ports WkadbPolicy.kt behavior 1:1; the app does not execute the guest yet (PR-B #1546 added a default-OFF Kotlin host adapter).",
     "tags": [
       "wkadb",
       "wkadb-wasm",
@@ -20321,8 +20312,8 @@
   },
   {
     "id": "wkhush-cli-shorthand-tool-20261229",
-    "title": "wkhush important tool (white paper) 2026-12-29: build and run the wkhush shorthand CLI (--shorthand --jsonl --fingerprints --speak), schema v1 8 keys + 12 fingerprints, self-echo [wkhush 목소리] (PR #1511 open), wkappbot-code v1.2.12 search/call",
-    "desc": "White-paper skill for wkhush (WK + Hush, 속삭속기), the shorthand command-line tool over the wk-shorthand-cpp C++20 core. MERGED on main at 884ca7d (PR #1507, 2026-12-29 07:32 KST; replaces closed PR #1505; main after docs commit 67726a6). Code: experiments/wk-shorthand-cpp/. One command: `wkhush --shorthand [--jsonl] [--fingerprints] [--speak]` with ASCII English flags only (never Korean flags). Inputs: --wav (16 kHz PCM16, stereo downmix), --raw, --stdin (s16le), --synth train_clean|train_tau140|vowel_a170|loop. Output schema v1: 8 keys (seq, ts_ms, source, kind, track_id, echo_suppressed, tempo_delta, status) max 158 B; --fingerprints adds 12 scalar keys (max row 337 B, no extra FFT per frame); --speak is OFF by default and writes only a stderr hook line (WKHUSH_SPEAK ...; BEL if TTY) with stdout byte-identical. Measured on Linux x86_64 host (zig c++ 0.17.1): wk_wkhush_contract_test 221/0, test_wkhush_cli.py 108/0 (116/0 with the #1507 review fixes); train_clean 8.66 s -> 35.6 ms (~243x real time, RTF 0.0041); loop 10 s wall -> 33,307.30 s audio = 3,331x, 134,096 rows; Windows x64 CI (mingw g++ 15.2.0) built wkhush.exe with 221/0 and 102/0 (6 POSIX SIGINT checks skipped). PR #1511 (OPEN, stacked on the #1505 branch, NOT on main): --speak --self-echo tags and removes wkhush's own voice as [wkhush 목소리] (kind self_voice, 4 extra keys, 100% removal at tau=60/140/250 ms, 0.0% false suppress in synthetic loopback; 37/0 and 163/0). In the wkappbot-code environment (v1.2.12, npm published 2026-12-29 04:27 KST): `npm i -g wkappbot-code && wkcode install`, `wkcode doctor`, then `wkappbot skill search wkhush` / `wkappbot skill read wkhush-cli-shorthand-tool-20261229`.",
+    "title": "wkhush important tool (white paper) 2026-12-29: build and run the wkhush shorthand CLI (--shorthand --jsonl --fingerprints --speak), schema v1 8 keys + 12 fingerprints, self-echo voice tag (merged via #1522), wkappbot-code v1.2.12 search/call",
+    "desc": "White-paper skill for wkhush (WK + Hush), the shorthand command-line tool over the wk-shorthand-cpp C++20 core. MERGED on main at 884ca7d (PR #1507, 2026-12-29 07:32 KST; replaces closed PR #1505; main after docs commit 67726a6). Code: experiments/wk-shorthand-cpp/. One command: `wkhush --shorthand [--jsonl] [--fingerprints] [--speak]` with ASCII English flags only (never Korean flags). Inputs: --wav (16 kHz PCM16, stereo downmix), --raw, --stdin (s16le), --synth train_clean|train_tau140|vowel_a170|loop. Output schema v1: 8 keys (seq, ts_ms, source, kind, track_id, echo_suppressed, tempo_delta, status) max 158 B; --fingerprints adds 12 scalar keys (max row 337 B, no extra FFT per frame); --speak is OFF by default and the CLI writes only a stderr hook line (WKHUSH_SPEAK ...; BEL if TTY) with stdout byte-identical. Measured on Linux x86_64 host (zig c++ 0.17.1): wk_wkhush_contract_test 221/0, test_wkhush_cli.py 108/0 (116/0 with the #1507 review fixes); train_clean 8.66 s -> 35.6 ms (~243x real time, RTF 0.0041); loop 10 s wall -> 33,307.30 s audio = 3,331x, 134,096 rows; Windows x64 CI (mingw g++ 15.2.0) built wkhush.exe with 221/0 and 102/0 (6 POSIX SIGINT checks skipped). PR #1511 (closed; its work is on main through #1522, merge 46d63ab6): --speak --self-echo tags and removes wkhush's own voice with a wkhush-voice tag (kind self_voice, 4 extra keys, 100% removal at tau=60/140/250 ms, 0.0% false suppress in synthetic loopback; 37/0 and 163/0). In the wkappbot-code environment (v1.2.12, npm published 2026-12-29 04:27 KST): `npm i -g wkappbot-code && wkcode install`, `wkcode doctor`, then `wkappbot skill search wkhush` / `wkappbot skill read wkhush-cli-shorthand-tool-20261229`.",
     "tags": [
       "wkhush",
       "WK + Hush",
@@ -20401,12 +20392,12 @@
     "status": "public",
     "sourcePath": "skills/wkappbot-sdk/wkhush-cli-shorthand-tool-20261229.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/wkhush-cli-shorthand-tool-20261229.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=wkhush%20important%20tool%20(white%20paper)%202026-12-29%3A%20build%20and%20run%20the%20wkhush%20shorthand%20CLI%20(--shorthand%20--jsonl%20--fingerprints%20--speak)%2C%20schema%20v1%208%20keys%20%2B%2012%20fingerprints%2C%20self-echo%20%5Bwkhush%20%EB%AA%A9%EC%86%8C%EB%A6%AC%5D%20(PR%20%231511%20open)%2C%20wkappbot-code%20v1.2.12%20search%2Fcall&label=daily"
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=wkhush%20important%20tool%20(white%20paper)%202026-12-29%3A%20build%20and%20run%20the%20wkhush%20shorthand%20CLI%20(--shorthand%20--jsonl%20--fingerprints%20--speak)%2C%20schema%20v1%208%20keys%20%2B%2012%20fingerprints%2C%20self-echo%20voice%20tag%20(merged%20via%20%231522)%2C%20wkappbot-code%20v1.2.12%20search%2Fcall&label=daily"
   },
   {
     "id": "wkhush-cli-shorthand-tool-20261229-howto",
-    "title": "wkhush important tool howto: build with build.sh, run wkhush --shorthand --jsonl --fingerprints --speak, run contract tests, wkcode/wkappbot-code install and skill search, self-echo on PR #1511",
-    "desc": "T2 howto for wkhush-cli-shorthand-tool-20261229: exact commands to build wkhush from experiments/wk-shorthand-cpp/ on main (884ca7d, PR #1507) with build.sh, run every input mode (--wav/--raw/--stdin/--synth) and flag (--shorthand --jsonl --fingerprints --speak), run the contract tests (221/0, 108/0 -> 116/0), verify schema v1 (8 keys, <=158 B; 20 keys with fingerprints), try --speak --self-echo only on the open PR #1511 branch, and use wkhush from wkappbot-code v1.2.12 (wkcode install, wkcode doctor, wkappbot skill search wkhush).",
+    "title": "wkhush important tool howto: build with build.sh, run wkhush --shorthand --jsonl --fingerprints --speak, run contract tests, wkcode/wkappbot-code install and skill search, self-echo (merged via #1522)",
+    "desc": "T2 howto for wkhush-cli-shorthand-tool-20261229: exact commands to build wkhush from experiments/wk-shorthand-cpp/ on main (884ca7d, PR #1507) with build.sh, run every input mode (--wav/--raw/--stdin/--synth) and flag (--shorthand --jsonl --fingerprints --speak), run the contract tests (221/0, 108/0 -> 116/0), verify schema v1 (8 keys, <=158 B; 20 keys with fingerprints), try --speak --self-echo (on main since #1522), and use wkhush from wkappbot-code v1.2.12 (wkcode install, wkcode doctor, wkappbot skill search wkhush).",
     "tags": [
       "wkhush",
       "WK + Hush",
@@ -20485,12 +20476,12 @@
     "status": "public",
     "sourcePath": "skills/wkappbot-sdk/wkhush-cli-shorthand-tool-20261229-howto.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/wkhush-cli-shorthand-tool-20261229-howto.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=wkhush%20important%20tool%20howto%3A%20build%20with%20build.sh%2C%20run%20wkhush%20--shorthand%20--jsonl%20--fingerprints%20--speak%2C%20run%20contract%20tests%2C%20wkcode%2Fwkappbot-code%20install%20and%20skill%20search%2C%20self-echo%20on%20PR%20%231511&label=daily"
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=wkhush%20important%20tool%20howto%3A%20build%20with%20build.sh%2C%20run%20wkhush%20--shorthand%20--jsonl%20--fingerprints%20--speak%2C%20run%20contract%20tests%2C%20wkcode%2Fwkappbot-code%20install%20and%20skill%20search%2C%20self-echo%20(merged%20via%20%231522)&label=daily"
   },
   {
     "id": "wkhush-cli-shorthand-tool-20261229-ref",
-    "title": "wkhush important tool ref: 2026-12-29 evidence — PR #1507 merged 884ca7d (14 files +2,017/-23, head 32a1949), #1505 closed c1f3947, #1511 open 1615ec0 (14 files +2,055/-76), contract 221/0 108/0 116/0 163/0 37/0, 35.6 ms 243x 3,331x, schema rows",
-    "desc": "T3 ref for wkhush-cli-shorthand-tool-20261229: dated 2026-12-29 evidence. PR #1507 MERGED (884ca7d, merged 2026-12-29 07:32 KST, 14 files +2,017/-23, head 32a1949) brings the wkhush CLI over the shorthand core into main; PR #1505 is closed (feat/wkhush-cli-20261229, head c1f3947, 14 files +1,978/-23, body says +1,972/-23); main after it is 67726a6 (docs: run wkcode install). PR #1511 is OPEN (feat/wkhush-self-echo-20261229, base feat/wkhush-cli-20261229 c1f3947, head 1615ec0, 14 files +2,055/-76), NOT on main. Contract results 221/0, 108/0 (116/0 with #1507 fixes), 163/0, 37/0; Windows CI runs 52403182675 and Security Scan 52403470917; timing 35.6 ms for 8.66 s (243x, RTF 0.0041) and 3,331x loop (33,307.30 s in 10 s, 134,096 rows); schema v1 row sizes 151/158/337 B; wkappbot-code v1.2.12 published 2026-12-29 04:27 KST.",
+    "title": "wkhush important tool ref: 2026-12-29 evidence — PR #1507 merged 884ca7d (14 files +2,017/-23, head 32a1949), #1505 closed c1f3947, #1511 closed (landed as #1522) 1615ec0 (14 files +2,055/-76), contract 221/0 108/0 116/0 163/0 37/0, 35.6 ms 243x 3,331x, schema rows",
+    "desc": "T3 ref for wkhush-cli-shorthand-tool-20261229: dated 2026-12-29 evidence. PR #1507 MERGED (884ca7d, merged 2026-12-29 07:32 KST, 14 files +2,017/-23, head 32a1949) brings the wkhush CLI over the shorthand core into main; PR #1505 is closed (feat/wkhush-cli-20261229, head c1f3947, 14 files +1,978/-23, body says +1,972/-23); main after it is 67726a6 (docs: run wkcode install). PR #1511 (feat/wkhush-self-echo-20261229, head 1615ec0, 14 files +2,055/-76) is closed; its work is on main through PR #1522 (merge 46d63ab6). Contract results 221/0, 108/0 (116/0 with #1507 fixes), 163/0, 37/0; Windows CI runs 52403182675 and Security Scan 52403470917; timing 35.6 ms for 8.66 s (243x, RTF 0.0041) and 3,331x loop (33,307.30 s in 10 s, 134,096 rows); schema v1 row sizes 151/158/337 B; wkappbot-code v1.2.12 published 2026-12-29 04:27 KST.",
     "tags": [
       "wkhush",
       "WK + Hush",
@@ -20569,7 +20560,7 @@
     "status": "public",
     "sourcePath": "skills/wkappbot-sdk/wkhush-cli-shorthand-tool-20261229-ref.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/wkhush-cli-shorthand-tool-20261229-ref.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=wkhush%20important%20tool%20ref%3A%202026-12-29%20evidence%20%E2%80%94%20PR%20%231507%20merged%20884ca7d%20(14%20files%20%2B2%2C017%2F-23%2C%20head%2032a1949)%2C%20%231505%20closed%20c1f3947%2C%20%231511%20open%201615ec0%20(14%20files%20%2B2%2C055%2F-76)%2C%20contract%20221%2F0%20108%2F0%20116%2F0%20163%2F0%2037%2F0%2C%2035.6%20ms%20243x%203%2C331x%2C%20schema%20rows&label=daily"
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=wkhush%20important%20tool%20ref%3A%202026-12-29%20evidence%20%E2%80%94%20PR%20%231507%20merged%20884ca7d%20(14%20files%20%2B2%2C017%2F-23%2C%20head%2032a1949)%2C%20%231505%20closed%20c1f3947%2C%20%231511%20closed%20(landed%20as%20%231522)%201615ec0%20(14%20files%20%2B2%2C055%2F-76)%2C%20contract%20221%2F0%20108%2F0%20116%2F0%20163%2F0%2037%2F0%2C%2035.6%20ms%20243x%203%2C331x%2C%20schema%20rows&label=daily"
   },
   {
     "id": "wkhush-cpp-pipe-and-r1738-notes",
