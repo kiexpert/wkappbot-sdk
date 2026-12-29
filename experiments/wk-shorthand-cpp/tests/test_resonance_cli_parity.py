@@ -7,6 +7,8 @@ import math
 from pathlib import Path
 import random
 import re
+import shutil
+import tempfile
 import subprocess
 import sys
 import time
@@ -46,11 +48,20 @@ def main():
     exe=root/('wkhush.exe' if (root/'wkhush.exe').is_file() else 'wkhush')
     after=a.after or str(exe)
     if not a.before:
-        # Auto-discovered Windows self-test: the preceding build.sh builds the actual CLI.
-        r=subprocess.run([after,'--shorthand','--jsonl','--phase0','--synth','train_clean','--fast'],capture_output=True,check=True)
-        counts,rows=validate(r)
-        assert len(rows)==25 and sum(r['kind']=='syllable' and r['status']=='active' for r in rows)==24
-        assert counts[0]>0 and counts[5]>0
+        # The script self-test may execute alone on a clean checkout. Build the
+        # real CLI in a temporary directory rather than relying on another test.
+        with tempfile.TemporaryDirectory(prefix='wkhush-resonance-') as tmp:
+            if not a.after and not exe.is_file():
+                compiler=shutil.which('g++') or shutil.which('clang++')
+                if not compiler:raise RuntimeError('C++20 compiler required for CLI self-test')
+                after=str(Path(tmp)/('wkhush.exe' if sys.platform=='win32' else 'wkhush'))
+                subprocess.run([compiler,'-O3','-std=c++20','-pthread','-ffp-contract=off','-I.',
+                                '-o',after,'tools/wkhush_cli.cpp','wk_shorthand_capi.cpp','wk_shorthand_pipe.cpp'],
+                               cwd=root,check=True,timeout=180)
+            r=subprocess.run([after,'--shorthand','--jsonl','--phase0','--synth','train_clean','--fast'],capture_output=True,check=True)
+            counts,rows=validate(r)
+            assert len(rows)==25 and sum(r['kind']=='syllable' and r['status']=='active' for r in rows)==24
+            assert counts[0]>0 and counts[5]>0
         print('PASS live candidate CLI contract',len(rows),'rows',counts[0],'candidates')
         return
     if not a.out:p.error('--before requires --out')
