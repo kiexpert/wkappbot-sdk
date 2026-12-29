@@ -1,5 +1,6 @@
 package kr.kivilab.appbot
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 
@@ -64,6 +65,41 @@ internal object OwnerSignInGate {
     }
 }
 
+/** The repository list of an account read, cut to the ids this build pins. */
+internal object GitHubPinned {
+    fun cut(reply: JSONObject, pinned: Set<Long>): JSONObject {
+        val rows = reply.optJSONArray("repositories") ?: return reply
+        val kept = JSONArray()
+        for (i in 0 until rows.length()) rows.optJSONObject(i)?.takeIf { it.optLong("id") in pinned }?.let { kept.put(it) }
+        if (kept.length() == rows.length()) return reply
+        return JSONObject(reply.toString()).put("repositories", kept).put("returned_count", kept.length())
+            .put("total_count", kept.length()).put("limited_to_allowed_repositories", true)
+    }
+}
+
+/** A write GitHub refused because the installation was not granted what that write needs. */
+internal object GitHubPermissionNeed {
+    /** The permissions any one of which serves [verb]; empty when contents, which sign-in already requires, is enough. */
+    fun of(verb: String): List<String> = when {
+        verb.startsWith("rerun-") -> listOf("actions")
+        verb == "issue-create" || verb == "issue-update" -> listOf("issues")
+        verb == "comment" || verb == "pr-label" -> listOf("issues", "pull_requests")
+        verb == "pr-merge" -> emptyList()
+        verb.startsWith("pr-") || verb == "draft" || verb == "ready" -> listOf("pull_requests")
+        else -> emptyList()
+    }
+
+    /** [reply] unchanged unless GitHub denied it and none of the needed permissions is granted as write. */
+    fun explain(reply: JSONObject, verb: String, granted: Map<String, String>): JSONObject {
+        if (reply.optString("error") != "github_access_denied") return reply
+        val need = of(verb)
+        if (need.isEmpty() || need.any { granted[it] == "write" }) return reply
+        val named = need.joinToString(" or ") { "$it: write" }
+        return JSONObject(reply.toString()).put("error", "github_permission_missing").put("permission", named)
+            .put("message", "The GitHub App installation lacks $named. The owner grants it on GitHub, then repeat this call.")
+    }
+}
+
 /** How the last sign-in attempt ended; `git status` prints it. */
 internal enum class SignInOutcome(val wire: String) {
     CONNECTED("connected"), DECLINED("declined"), EXPIRED("code_expired"), FAILED("failed"),
@@ -82,6 +118,9 @@ internal class OwnerPromptLedger {
     var current: Long? = null
         private set
     var lastOutcome: SignInOutcome? = null
+        private set
+    /** Why a failed attempt failed, as a fixed code. */
+    var lastReason: String? = null
         private set
     private var phase = Phase.OWNER_APPROVAL_REQUIRED
     private var opened = false
@@ -104,8 +143,9 @@ internal class OwnerPromptLedger {
         if (next == Phase.GITHUB_VERIFICATION_PENDING) ended = false
         phase = next
     }
-    fun record(id: Long?, outcome: SignInOutcome) {
+    fun record(id: Long?, outcome: SignInOutcome, reason: String? = null) {
         if (id == null || id != current) return
+        lastReason = reason
         lastOutcome = outcome
         ended = true
     }
@@ -124,6 +164,7 @@ internal class OwnerPromptLedger {
     fun end(id: Long? = null, lapsed: Boolean = false): Boolean {
         val live = current ?: return false
         if (id != null && id != live) return false
+        if (lapsed && !ended) lastReason = null
         if (lapsed && !ended) lastOutcome = when {
             phase == Phase.GITHUB_VERIFICATION_PENDING -> SignInOutcome.EXPIRED
             opened -> SignInOutcome.NOT_STARTED
@@ -144,7 +185,7 @@ internal class GitHubUnavailable : IOException("GitHub is unavailable for the mo
 
 internal object GitHubDevicePoll {
     sealed interface End {
-        class Granted(val session: GitHubOwnerAuth.Session, val repositories: List<GitHubOwnerAuth.Repo>) : End
+        class Granted(val session: GitHubOwnerAuth.Session, val access: GitHubOwnerAuth.Access) : End
         data object Declined : End
         data object Expired : End
         data object Canceled : End
@@ -155,7 +196,7 @@ internal object GitHubDevicePoll {
      * blinked) is retried at the same interval, also for the repository list after the grant; any other failure throws.
      */
     fun await(challenge: GitHubOwnerAuth.Challenge, poll: () -> GitHubOwnerAuth.Poll,
-              repositories: (GitHubOwnerAuth.Session) -> List<GitHubOwnerAuth.Repo>,
+              repositories: (GitHubOwnerAuth.Session) -> GitHubOwnerAuth.Access,
               now: () -> Long, sleep: (Long) -> Unit, alive: () -> Boolean): End {
         val until = now() + challenge.lifetime * 1000L
         var interval = challenge.interval

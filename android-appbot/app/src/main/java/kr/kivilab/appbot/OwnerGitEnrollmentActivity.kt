@@ -107,7 +107,7 @@ class OwnerGitEnrollmentActivity : Activity() {
                         code.setCode(challenge.code)
                         browser.visibility = View.VISIBLE
                     }
-                    val end = GitHubDevicePoll.await(challenge, { api.poll(challenge) }, api::repositories,
+                    val end = GitHubDevicePoll.await(challenge, { api.poll(challenge) }, { api.access(it) },
                         SystemClock::elapsedRealtime, Thread::sleep, { generation.get() == attempt })
                     when (end) {
                         GitHubDevicePoll.End.Canceled -> Unit
@@ -150,11 +150,16 @@ class OwnerGitEnrollmentActivity : Activity() {
     private fun chooseRepository(granted: GitHubDevicePoll.End.Granted, attempt: Int, status: TextView,
                                  code: GitHubVerificationCodeView, browser: Button, cancel: Button, stop: Button,
                                  reset: (String, SignInOutcome?) -> Unit, post: (() -> Unit) -> Unit) {
-        val repos = granted.repositories
+        val repos = granted.access.repositories
         status.text = "테스트할 저장소를 선택해 주세요."
         browser.visibility = View.GONE
         code.setCode(null)
-        if (repos.isEmpty()) { reset("쓸 수 있게 승인된 저장소가 없어요.", SignInOutcome.FAILED); return }
+        if (repos.isEmpty()) {
+            val why = granted.access.refusal ?: GitHubOwnerAuth.Refusal.NO_REPOSITORY
+            GitHubOwnerPrompt.record(handoffId, SignInOutcome.FAILED, why.code)
+            reset(why.screen, null)
+            return
+        }
         GitHubOwnerPrompt.setPhase(applicationContext, handoffId, OwnerPromptLedger.Phase.REPOSITORY_SELECTION_REQUIRED)
         GitHubOwnerPrompt.grantArrived(applicationContext)
         val preferred = runCatching { OwnerGitWorkspace.rememberedGitHubRepo(applicationContext) }.getOrDefault(0L)

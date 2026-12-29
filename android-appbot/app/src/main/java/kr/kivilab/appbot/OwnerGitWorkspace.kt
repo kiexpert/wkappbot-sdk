@@ -89,16 +89,20 @@ internal object OwnerGitWorkspace {
     }
 
     /** Uses the same exact repository binding and live installation check as native Git. */
-    private fun withRepositoryCredential(ctx: Context, target: String, execute: (String) -> JSONObject): JSONObject = synchronized(lock) {
+    private fun withRepositoryCredential(ctx: Context, target: String, verb: String? = null,
+                                         execute: (String) -> JSONObject): JSONObject = synchronized(lock) {
         val config = githubSignIn ?: return GitHubWriteTools.error("github_app_unavailable")
         val state = runCatching { prefs(ctx) }.getOrNull()
             ?: return GitHubWriteTools.error("github_enrollment_unavailable")
         cause(state, config, target)?.let { return it.error(state.getString("repo", null)) }
         val token = state.getString("token", null).orEmpty()
         val id = state.getLong("githubRepoId", 0)
-        if (!runCatching { GitHubOwnerAuth(config, GitHubEndpoints.current(ctx)).canUse(token, GitHubOwnerAuth.Repo(id, target)) }.getOrDefault(false))
+        val access = runCatching { GitHubOwnerAuth(config, GitHubEndpoints.current(ctx)).access(token) }.getOrNull()
+        if (access == null || GitHubOwnerAuth.Repo(id, target) !in access.repositories)
             return GitHubWriteTools.error("github_installation_not_verified")
-        execute(token)
+                .apply { access?.refusal?.let { put("reason", it.code) } }
+        val reply = execute(token)
+        if (verb == null) reply else GitHubPermissionNeed.explain(reply, verb, access.permissions)
     }
 
     fun githubIssueDetails(ctx: Context, query: GitHubIssueDetails.Query): JSONObject = synchronized(lock) {
@@ -114,16 +118,19 @@ internal object OwnerGitWorkspace {
 
     /** Read access for the router: the same exact binding and live check as every other owner GitHub call. */
     fun githubReads(ctx: Context) = object : GitHubReadRouter.Owner {
-        override fun read(repo: String, run: (String) -> JSONObject) = withRepositoryCredential(ctx, repo, run)
+        override fun read(repo: String, run: (String) -> JSONObject) = withRepositoryCredential(ctx, repo) { token ->
+            // An installation on all repositories lists more than the build allows: only the pinned ones are named.
+            GitHubPinned.cut(run(token), githubSignIn?.repositories.orEmpty())
+        }
         override fun issue(query: GitHubIssueDetails.Query) = githubIssueDetails(ctx, query)
         override fun enrolledRepository(): String? = synchronized(lock) { runCatching { prefs(ctx).getString("repo", null) }.getOrNull() }
     }
 
     fun githubWrite(ctx: Context, op: GitHubWriteTools.Operation): JSONObject =
-        withRepositoryCredential(ctx, op.repo) { GitHubWriteTools.send(op, it) }
+        withRepositoryCredential(ctx, op.repo, op.verb) { GitHubWriteTools.send(op, it) }
 
     fun githubReviewLifecycle(ctx: Context, query: GitHubReviewLifecycle.Query): JSONObject =
-        withRepositoryCredential(ctx, query.repo) { GitHubReviewLifecycle.call(query, it) }
+        withRepositoryCredential(ctx, query.repo, query.verb) { GitHubReviewLifecycle.call(query, it) }
 
     /** Always called after the existing Android CLI gate, using a JSON argv list only. */
     fun call(ctx: Context, argv: List<String>, allowResolvedPush: (List<String>) -> Boolean): JSONObject = synchronized(lock) {
@@ -278,7 +285,10 @@ internal object OwnerGitWorkspace {
             }
             return JSONObject().put("ok", true).put("state", phase)
                 .put("localCredentialState", local.wire).put("signInAvailable", config != null)
-                .apply { GitHubOwnerPrompt.lastOutcome()?.let { put("lastSignIn", it) } }
+                .apply {
+                    GitHubOwnerPrompt.lastOutcome()?.let { put("lastSignIn", it) }
+                    GitHubOwnerPrompt.lastReason()?.let { put("lastSignInReason", it) }
+                }
         }
         if (config == null) return JSONObject().put("ok", false).put("state", "sign_in_unavailable")
             .put("error", "GitHub App sign-in is not provisioned in this build. Use an already enrolled local credential.")

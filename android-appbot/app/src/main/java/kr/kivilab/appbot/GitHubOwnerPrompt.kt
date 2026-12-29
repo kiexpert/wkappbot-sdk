@@ -28,7 +28,9 @@ internal object GitHubOwnerPrompt {
 
     @Synchronized fun opened(id: Long?) = ledger.opened(id)
 
-    @Synchronized fun record(id: Long?, outcome: SignInOutcome) = ledger.record(id, outcome)
+    @Synchronized fun lastReason(): String? = ledger.lastReason
+
+    @Synchronized fun record(id: Long?, outcome: SignInOutcome, reason: String? = null) = ledger.record(id, outcome, reason)
 
     /** [codeLifetimeSeconds] comes with the code GitHub issued; the prompt then lives exactly as long as that code. */
     @Synchronized fun setPhase(ctx: Context, expected: Long?, next: OwnerPromptLedger.Phase, codeLifetimeSeconds: Long? = null) {

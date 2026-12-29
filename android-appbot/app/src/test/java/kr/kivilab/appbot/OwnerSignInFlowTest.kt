@@ -85,7 +85,7 @@ class OwnerSignInFlowTest {
         var clock = 0L
         val last = replies.last()
         return GitHubDevicePoll.await(GitHubOwnerAuth.Challenge("AAAA-BBBB", "d".repeat(40), lifetime, 5),
-            { (replies.removeFirstOrNull() ?: last)() }, { repositories() }, { clock }, { clock += it }, { true })
+            { (replies.removeFirstOrNull() ?: last)() }, { GitHubOwnerAuth.Access(repositories(), emptyMap(), null) }, { clock }, { clock += it }, { true })
     }
 
     @Test fun aNetworkBlipDoesNotEndTheFlow() {
@@ -96,7 +96,7 @@ class OwnerSignInFlowTest {
             if (++listings == 1) throw IOException("offline")
             listOf(GitHubOwnerAuth.Repo(7, "a/b"))
         }
-        assertEquals("a/b", (end as GitHubDevicePoll.End.Granted).repositories.single().fullName)
+        assertEquals("a/b", (end as GitHubDevicePoll.End.Granted).access.repositories.single().fullName)
         assertEquals(2, listings)
     }
 

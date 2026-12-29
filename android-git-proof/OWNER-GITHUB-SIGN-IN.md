@@ -13,8 +13,9 @@ but notification permission is not required for the tab. No configured GitHub Ap
 
 GitHub App sign-in is **off unless the build owner supplies the approved registration**.
 Create or verify a dedicated GitHub App, enable Device Flow and expiring user access
-tokens, request only repository Contents: Read and write and Metadata: Read
-(no account or administration permissions), and install it on **selected repositories only**.
+tokens. Sign-in needs repository Contents: Read and write and Metadata: Read. The owner may grant more
+(a job rerun needs Actions: Read and write) and may install it on all repositories: the app still reaches only
+the repository ids the build pins, and only its own fixed verbs.
 Use a dedicated, initialized test repository with default branch `main`; protect main at GitHub.
 Never enable the classic OAuth App `repo` scope, bundle a client secret or app private key,
 or ask an owner to paste a PAT, token, or temporary code into MCP or chat.
