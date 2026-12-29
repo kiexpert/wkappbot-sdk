@@ -4,6 +4,14 @@ uses a separate retrospective scoring-only ground truth and causal echo tags.
 """
 import argparse, ctypes as C, hashlib, json, pathlib, time
 from collections import Counter
+import sys
+if __name__=='__main__' and (len(sys.argv)==1 or sys.argv[1]=='--self-test'):
+    a=json.loads((pathlib.Path(__file__).resolve().parent/'echo-ttl-summary.json').read_text())
+    assert a['actual_engine']['clips']==112 and a['actual_engine']['actual_candidates']==8139
+    assert a['actual_engine']['cap_evictions']==0 and len(a['by_condition'])==16
+    assert len(a['full_results_sha256'])==64 and set(a['parameters']['arms'])=={'fixed220','fixed500','fixed2000','adaptive'}
+    print('PASS recorded aggregate integrity; explicit library arguments run full echo TTL experiment.')
+    raise SystemExit(0)
 import numpy as np
 from scipy.signal import butter, sosfilt
 

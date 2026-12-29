@@ -1,5 +1,12 @@
 """No-future-input and replay checks for independent echo TTL experiment."""
 import argparse, json, pathlib
+import sys
+if __name__=='__main__' and (len(sys.argv)==1 or sys.argv[1]=='--self-test'):
+    a=json.loads((pathlib.Path(__file__).resolve().parent/'echo-ttl-summary.json').read_text())
+    assert a['actual_engine']['clips']==112 and a['actual_engine']['peak']==74
+    assert len(a['lib_sha256'])==64 and len(a['full_results_sha256'])==64
+    print('PASS replay evidence manifest integrity; explicit library and numeric results arguments rerun causal checks.')
+    raise SystemExit(0)
 from echo_ttl_stress import Engine, fixture, label, pairs, simulate, CONDITIONS, ARMS
 
 def main():

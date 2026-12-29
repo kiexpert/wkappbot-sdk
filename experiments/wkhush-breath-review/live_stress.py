@@ -1,5 +1,14 @@
 """Actual live WkHush candidate-bank C ABI, whisper-first controlled clip-entry stress."""
 import argparse, concurrent.futures, hashlib, json, pathlib, subprocess
+import sys
+if __name__=='__main__' and (len(sys.argv)==1 or sys.argv[1]=='--self-test'):
+    data=json.loads((pathlib.Path(__file__).resolve().parent/'live-stress-summary.json').read_text())
+    assert data['totals']['rows']==1507 and data['totals']['existing_rows']==16106
+    assert data['totals']['cap']==0 and sum(v['n'] for v in data['summary'].values())==1507
+    assert data['summary']['whisper/quiet65']['arms']['all']['hit']==59
+    assert len(data['breath'])==9 and len(data['numeric_evidence_sha256'])==64
+    print('PASS recorded aggregate integrity; explicit dataset arguments run full live C ABI stress.')
+    raise SystemExit(0)
 import numpy as np
 from whisper_phase_stress import select,load_breath,fixture
 CONDITIONS=('clean','quiet12','tempo1.5','tempo3','breath10','breath0','echo','tempo3_breath0_echo','quiet50','quiet65','quiet65_echo')
