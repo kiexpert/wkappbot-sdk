@@ -13,8 +13,9 @@ but notification permission is not required for the tab. No configured GitHub Ap
 
 GitHub App sign-in is **off unless the build owner supplies the approved registration**.
 Create or verify a dedicated GitHub App, enable Device Flow and expiring user access
-tokens, request only repository Contents: Read and write and Metadata: Read
-(no account or administration permissions), and install it on **selected repositories only**.
+tokens. Sign-in needs repository Contents: Read and write and Metadata: Read. The owner may grant more
+(a job rerun needs Actions: Read and write) and may install it on all repositories: the app still reaches only
+the repository ids the build pins, and only its own fixed verbs.
 Use a dedicated, initialized test repository with default branch `main`; protect main at GitHub.
 Never enable the classic OAuth App `repo` scope, bundle a client secret or app private key,
 or ask an owner to paste a PAT, token, or temporary code into MCP or chat.
@@ -47,7 +48,13 @@ sign in again; the same repository resumes its private checkout and branch. Disc
 clears local credentials; to revoke issuer-side access, the owner can also open GitHub's official
 authorization management page. No automatic issuer-side revoke is attempted.
 
-Tests: `gradle :app:testDebugUnitTest --tests kr.kivilab.appbot.GitHubOwnerAuthTest`.
+A GitHub write checks the saved sign-in before any consent card. With none, or an expired one, it raises the
+same prompt as `git login` and answers `owner_github_sign_in_pending`; a sign-in for another repository or for other
+app settings answers with its own error. The prompt lapses after five minutes only until a code is issued, then lives
+as long as the code. Network errors while waiting for approval are retried. When the approval arrives, a notification
+opens the repository choice, and `git status` reports how the last attempt ended (`lastSignIn`, kept in memory).
+
+Tests: `gradle :app:testDebugUnitTest --tests kr.kivilab.appbot.GitHubOwnerAuthTest --tests kr.kivilab.appbot.OwnerSignInFlowTest`.
 Before enabling for users, verify a registered app's real user token over GitHub HTTPS Basic
 auth in an isolated, approved repository via the actual WKAppBot native clone/push path, then
 verify an OAuth Device Bridge call cannot use other repositories/branches and revocation stops

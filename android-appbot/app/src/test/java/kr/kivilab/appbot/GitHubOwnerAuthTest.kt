@@ -67,17 +67,74 @@ class GitHubOwnerAuthTest {
         assertTrue(requests.all { it.url.host == "api.github.com" && it.header("Authorization") == "Bearer $validToken" })
     }
 
-    @Test fun appMismatchBroadInstallationExtraPermissionsAndRenamedRepoAreRejected() {
-        listOf(install(appId=99), install(selection="all"),
-            install(extra=true), install(suspended=true)).forEach { invalid ->
+    @Test fun appMismatchSuspensionReadOnlyContentsAndRenamedRepoAreRejected() {
+        listOf(install(appId=99) to GitHubOwnerAuth.Refusal.OTHER_APP,
+            install(suspended=true) to GitHubOwnerAuth.Refusal.SUSPENDED,
+            install(contents="read") to GitHubOwnerAuth.Refusal.CONTENTS,
+            install(metadata=null) to GitHubOwnerAuth.Refusal.METADATA,
+            install(selection="other") to GitHubOwnerAuth.Refusal.SELECTION,
+            install(id=23) to GitHubOwnerAuth.Refusal.NO_INSTALLATION).forEach { (invalid, why) ->
             val api = GitHubOwnerAuth(config) { invalid }
-            assertTrue(api.repositoriesFor(validToken).isEmpty())
+            val access = api.access(validToken)
+            assertTrue(access.repositories.isEmpty())
+            assertEquals(why, access.refusal)
+            assertFalse(why.screen.contains(validToken))
         }
+        val unpinned = ArrayDeque(listOf(install(), reply("repositories", repo(55))))
+        assertEquals(GitHubOwnerAuth.Refusal.NO_REPOSITORY,
+            GitHubOwnerAuth(config) { unpinned.removeFirst() }.access(validToken).refusal)
         val replies = ArrayDeque(listOf(install(), reply("repositories", repo(33).put("full_name", "owner/renamed"))))
         val api = GitHubOwnerAuth(config) { replies.removeFirst() }
         assertFalse(api.canUse(validToken, GitHubOwnerAuth.Repo(33, "owner/repo-33")))
         val incomplete = GitHubOwnerAuth(config) { install().put("total_count", 101) }
         assertTrue(runCatching { incomplete.repositoriesFor(validToken) }.isFailure)
+    }
+
+    @Test fun furtherPermissionsAndAllRepositoriesSignInButStayCutToThePinnedOnes() {
+        for (installation in listOf(install(extra = true), install(selection = "all", extra = true))) {
+            val replies = ArrayDeque(listOf(installation, reply("repositories", repo(33), repo(55), repo(66))))
+            val access = GitHubOwnerAuth(config) { replies.removeFirst() }.access(validToken)
+            assertEquals(listOf(GitHubOwnerAuth.Repo(33, "owner/repo-33")), access.repositories)
+            assertNull(access.refusal)
+            assertEquals("write", access.permissions["actions"])
+        }
+    }
+
+    @Test fun aLongInstallationListIsPagedUntilThePinnedOnesAreSeen() {
+        val paths = mutableListOf<String>()
+        fun page(ids: LongRange) = reply("repositories", *ids.map { repo(it) }.toTypedArray()).put("total_count", 250)
+        val api = GitHubOwnerAuth(config) { req ->
+            paths += req.url.toString().substringAfter("api.github.com")
+            when (paths.size) { 1 -> install(selection = "all"); 2 -> page(100L..199L); else -> page(1L..100L) }
+        }
+        assertEquals(listOf(33L, 44L), api.repositoriesFor(validToken).map { it.id })
+        assertTrue(paths.last().endsWith("per_page=100&page=2"))
+        assertEquals(3, paths.size)
+        val short = ArrayDeque(listOf(install(), reply("repositories", repo(55)).put("total_count", 2)))
+        assertTrue(runCatching { GitHubOwnerAuth(config) { short.removeFirst() }.access(validToken) }.isFailure)
+    }
+
+    @Test fun aDeniedWriteNamesTheMissingPermissionOnly() {
+        val denied = GitHubWriteTools.error("github_access_denied").put("http_status", 403)
+        val rerun = GitHubPermissionNeed.explain(denied, "rerun-job", mapOf("contents" to "write"))
+        assertEquals("github_permission_missing", rerun.getString("error"))
+        assertEquals("actions: write", rerun.getString("permission"))
+        assertEquals(403, rerun.getInt("http_status"))
+        assertSame(denied, GitHubPermissionNeed.explain(denied, "rerun-job", mapOf("actions" to "write")))
+        assertSame(denied, GitHubPermissionNeed.explain(denied, "comment", mapOf("pull_requests" to "write")))
+        assertSame(denied, GitHubPermissionNeed.explain(denied, "pr-merge", emptyMap()))
+        val other = GitHubWriteTools.error("github_rate_limited")
+        assertSame(other, GitHubPermissionNeed.explain(other, "rerun-job", emptyMap()))
+    }
+
+    @Test fun anAccountRepositoryListIsCutToThePinnedIds() {
+        val reply = JSONObject().put("repositories", JSONArray().put(repo(33)).put(repo(55))).put("total_count", 2)
+        val cut = GitHubPinned.cut(reply, config.repositories)
+        assertEquals(1, cut.getJSONArray("repositories").length())
+        assertEquals(33, cut.getJSONArray("repositories").getJSONObject(0).getInt("id"))
+        assertEquals(1, cut.getInt("total_count"))
+        val plain = JSONObject().put("issue", 1)
+        assertSame(plain, GitHubPinned.cut(plain, config.repositories))
     }
 
     @Test fun defaultAppCannotShowAnUnprovisionedGitHubSignIn() {
@@ -111,11 +168,13 @@ class GitHubOwnerAuthTest {
         (0 until it.size).associate { n -> it.name(n) to it.value(n) }
     }
     private fun install(appId: Long = 11, selection: String = "selected", extra: Boolean = false,
-                        suspended: Boolean = false): JSONObject = reply("installations",
-        JSONObject().put("id", 22).put("app_id", appId).put("repository_selection", selection)
+                        suspended: Boolean = false, contents: String = "write", metadata: String? = "read",
+                        id: Long = 22): JSONObject = reply("installations",
+        JSONObject().put("id", id).put("app_id", appId).put("repository_selection", selection)
             .put("suspended_at", if (suspended) "2026-12-11" else JSONObject.NULL)
-            .put("permissions", JSONObject().put("contents", "write").put("metadata", "read").apply {
-                if (extra) put("administration", "write")
+            .put("permissions", JSONObject().put("contents", contents).apply {
+                metadata?.let { put("metadata", it) }
+                if (extra) listOf("actions", "issues", "pull_requests", "administration", "workflows").forEach { put(it, "write") }
             }))
     private fun repo(id: Long, push: Boolean = true) = JSONObject().put("id", id).put("full_name", "owner/repo-$id")
         .put("default_branch", "main").put("archived", false).put("disabled", false)

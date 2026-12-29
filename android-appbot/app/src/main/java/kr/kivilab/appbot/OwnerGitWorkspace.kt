@@ -70,46 +70,67 @@ internal object OwnerGitWorkspace {
         prefs(ctx).edit().remove("token").remove("issued").remove("expires").commit()
     }
 
+    private fun saved(state: android.content.SharedPreferences) = SignInCause.Companion.Saved(
+        state.getString("token", null).orEmpty(), state.getString("repo", null), state.getLong("githubRepoId", 0),
+        state.getString("githubClient", null), state.getLong("issued", 0), state.getLong("expires", 0))
+
+    private fun cause(state: android.content.SharedPreferences, config: GitHubOwnerAuth.Config, target: String?,
+                      nativeGit: Boolean = false) =
+        SignInCause.of(saved(state), config, target, System.currentTimeMillis(), nativeGit, tokenPattern::matches)
+
+    /** Why a write for [target] cannot work with what is saved, or null. Local only; an unreadable store stays with the call itself. */
+    fun signInProblem(ctx: Context, target: String?, nativeGit: Boolean = false): SignInCause? = synchronized(lock) {
+        val config = githubSignIn ?: return@synchronized null
+        runCatching { cause(prefs(ctx), config, target, nativeGit) }.getOrNull()
+    }
+
+    fun enrolledRepository(ctx: Context): String? = synchronized(lock) {
+        runCatching { prefs(ctx).getString("repo", null) }.getOrNull()
+    }
+
     /** Uses the same exact repository binding and live installation check as native Git. */
-    private fun withRepositoryCredential(ctx: Context, target: String, execute: (String) -> JSONObject): JSONObject = synchronized(lock) {
+    private fun withRepositoryCredential(ctx: Context, target: String, verb: String? = null,
+                                         execute: (String) -> JSONObject): JSONObject = synchronized(lock) {
         val config = githubSignIn ?: return GitHubWriteTools.error("github_app_unavailable")
         val state = runCatching { prefs(ctx) }.getOrNull()
             ?: return GitHubWriteTools.error("github_enrollment_unavailable")
+        cause(state, config, target)?.let { return it.error(state.getString("repo", null)) }
         val token = state.getString("token", null).orEmpty()
-        val repo = state.getString("repo", null)
         val id = state.getLong("githubRepoId", 0)
-        if (repo != target || id !in config.repositories || state.getString("githubClient", null) != config.clientId ||
-            !GitHubOwnerAuth.isUserToken(token) ||
-            !GitHubOwnerAuth.isCurrent(state.getLong("issued", 0), state.getLong("expires", 0), System.currentTimeMillis()))
-            return GitHubWriteTools.error("github_no_matching_current_enrollment")
-        if (!runCatching { GitHubOwnerAuth(config, GitHubEndpoints.current(ctx)).canUse(token, GitHubOwnerAuth.Repo(id, target)) }.getOrDefault(false))
+        val access = runCatching { GitHubOwnerAuth(config, GitHubEndpoints.current(ctx)).access(token) }.getOrNull()
+        if (access == null || GitHubOwnerAuth.Repo(id, target) !in access.repositories)
             return GitHubWriteTools.error("github_installation_not_verified")
-        execute(token)
+                .apply { access?.refusal?.let { put("reason", it.code) } }
+        val reply = execute(token)
+        if (verb == null) reply else GitHubPermissionNeed.explain(reply, verb, access.permissions)
     }
 
     fun githubIssueDetails(ctx: Context, query: GitHubIssueDetails.Query): JSONObject = synchronized(lock) {
         val state = runCatching { prefs(ctx) }.getOrNull()
             ?: return GitHubWriteTools.error("github_enrollment_unavailable")
         val repo = state.getString("repo", null)
-            ?: return GitHubWriteTools.error("github_no_matching_current_enrollment")
+            ?: return SignInCause.NOT_SIGNED_IN.error()
         if (query.repo?.equals(repo, true) == false ||
             (query.repoId != null && query.repoId != state.getLong("githubRepoId", 0)))
-            return GitHubWriteTools.error("github_no_matching_current_enrollment")
+            return SignInCause.OTHER_REPOSITORY.error(repo)
         withRepositoryCredential(ctx, repo) { GitHubIssueDetails.call(query.copy(repo=repo), it, repo) }
     }
 
     /** Read access for the router: the same exact binding and live check as every other owner GitHub call. */
     fun githubReads(ctx: Context) = object : GitHubReadRouter.Owner {
-        override fun read(repo: String, run: (String) -> JSONObject) = withRepositoryCredential(ctx, repo, run)
+        override fun read(repo: String, run: (String) -> JSONObject) = withRepositoryCredential(ctx, repo) { token ->
+            // An installation on all repositories lists more than the build allows: only the pinned ones are named.
+            GitHubPinned.cut(run(token), githubSignIn?.repositories.orEmpty())
+        }
         override fun issue(query: GitHubIssueDetails.Query) = githubIssueDetails(ctx, query)
         override fun enrolledRepository(): String? = synchronized(lock) { runCatching { prefs(ctx).getString("repo", null) }.getOrNull() }
     }
 
     fun githubWrite(ctx: Context, op: GitHubWriteTools.Operation): JSONObject =
-        withRepositoryCredential(ctx, op.repo) { GitHubWriteTools.send(op, it) }
+        withRepositoryCredential(ctx, op.repo, op.verb) { GitHubWriteTools.send(op, it) }
 
     fun githubReviewLifecycle(ctx: Context, query: GitHubReviewLifecycle.Query): JSONObject =
-        withRepositoryCredential(ctx, query.repo) { GitHubReviewLifecycle.call(query, it) }
+        withRepositoryCredential(ctx, query.repo, query.verb) { GitHubReviewLifecycle.call(query, it) }
 
     /** Always called after the existing Android CLI gate, using a JSON argv list only. */
     fun call(ctx: Context, argv: List<String>, allowResolvedPush: (List<String>) -> Boolean): JSONObject = synchronized(lock) {
@@ -264,6 +285,10 @@ internal object OwnerGitWorkspace {
             }
             return JSONObject().put("ok", true).put("state", phase)
                 .put("localCredentialState", local.wire).put("signInAvailable", config != null)
+                .apply {
+                    GitHubOwnerPrompt.lastOutcome()?.let { put("lastSignIn", it) }
+                    GitHubOwnerPrompt.lastReason()?.let { put("lastSignInReason", it) }
+                }
         }
         if (config == null) return JSONObject().put("ok", false).put("state", "sign_in_unavailable")
             .put("error", "GitHub App sign-in is not provisioned in this build. Use an already enrolled local credential.")

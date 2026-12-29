@@ -33,6 +33,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kr.kivilab.appbot.BrowserController
 import kr.kivilab.appbot.GitHubOwnerPrompt
+import kr.kivilab.appbot.SignInOutcome
 import kr.kivilab.appbot.OwnPage
 import kr.kivilab.appbot.R
 import kr.kivilab.appbot.TabStatus
@@ -159,6 +160,9 @@ private fun GitHubSignInHandoff(activity: ComponentActivity) {
         Text("GitHub에서 본인 확인이 필요해요.")
         Button(onClick = { GitHubOwnerPrompt.openOwnerScreen(activity) },
             modifier = Modifier.testTag("appbot_github_continue")) { Text("GitHub 로그인 계속") }
-        TextButton(onClick = { GitHubOwnerPrompt.clear(activity) }) { Text("취소") }
+        TextButton(onClick = {
+                GitHubOwnerPrompt.record(GitHubOwnerPrompt.request.value, SignInOutcome.CANCELED)
+                GitHubOwnerPrompt.clear(activity)
+            }) { Text("취소") }
     }
 }

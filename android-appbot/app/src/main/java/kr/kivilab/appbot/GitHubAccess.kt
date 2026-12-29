@@ -22,7 +22,7 @@ internal object GitHubAccess {
         val reply = owner()
         // A provider answer (success, or an error with its own status) stands; an enrollment refusal keeps the anonymous reply.
         if (!reply.has("error") || reply.has("http_status")) return reply
-        return explain(reply.optString("error"), SIGN_IN)
+        return explain(reply.optString("error"), reply.optString("message").ifEmpty { SIGN_IN })
     }
 
     /** GitHub refuses anonymous job-log downloads even for public repositories. */
