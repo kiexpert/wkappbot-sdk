@@ -1,0 +1,167 @@
+[
+  {
+    "id": "arirang",
+    "rate": 1,
+    "db": null,
+    "ref": 39,
+    "old": 39,
+    "extra": 0,
+    "new": 39,
+    "match_old": 39,
+    "match_new": 39
+  },
+  {
+    "id": "arirang",
+    "rate": 3,
+    "db": null,
+    "ref": 39,
+    "old": 23,
+    "extra": 1,
+    "new": 24,
+    "match_old": 3,
+    "match_new": 3
+  },
+  {
+    "id": "arirang",
+    "rate": 3,
+    "db": 0,
+    "ref": 39,
+    "old": 38,
+    "extra": 2,
+    "new": 40,
+    "match_old": 3,
+    "match_new": 3
+  },
+  {
+    "id": "arirang_strings",
+    "rate": 1,
+    "db": null,
+    "ref": 42,
+    "old": 42,
+    "extra": 0,
+    "new": 42,
+    "match_old": 42,
+    "match_new": 42
+  },
+  {
+    "id": "arirang_strings",
+    "rate": 3,
+    "db": null,
+    "ref": 42,
+    "old": 24,
+    "extra": 0,
+    "new": 24,
+    "match_old": 1,
+    "match_new": 1
+  },
+  {
+    "id": "arirang_strings",
+    "rate": 3,
+    "db": 0,
+    "ref": 42,
+    "old": 39,
+    "extra": 2,
+    "new": 41,
+    "match_old": 2,
+    "match_new": 2
+  },
+  {
+    "id": "chorus",
+    "rate": 1,
+    "db": null,
+    "ref": 49,
+    "old": 49,
+    "extra": 0,
+    "new": 49,
+    "match_old": 49,
+    "match_new": 49
+  },
+  {
+    "id": "chorus",
+    "rate": 3,
+    "db": null,
+    "ref": 49,
+    "old": 42,
+    "extra": 0,
+    "new": 42,
+    "match_old": 14,
+    "match_new": 14
+  },
+  {
+    "id": "chorus",
+    "rate": 3,
+    "db": 0,
+    "ref": 49,
+    "old": 38,
+    "extra": 1,
+    "new": 39,
+    "match_old": 10,
+    "match_new": 10
+  },
+  {
+    "id": "piano",
+    "rate": 1,
+    "db": null,
+    "ref": 374,
+    "old": 374,
+    "extra": 0,
+    "new": 374,
+    "match_old": 374,
+    "match_new": 374
+  },
+  {
+    "id": "piano",
+    "rate": 1.5,
+    "db": null,
+    "ref": 374,
+    "old": 368,
+    "extra": 0,
+    "new": 368,
+    "match_old": 282,
+    "match_new": 282
+  },
+  {
+    "id": "piano",
+    "rate": 3,
+    "db": null,
+    "ref": 374,
+    "old": 250,
+    "extra": 8,
+    "new": 258,
+    "match_old": 168,
+    "match_new": 173
+  },
+  {
+    "id": "solo",
+    "rate": 1,
+    "db": null,
+    "ref": 203,
+    "old": 203,
+    "extra": 3,
+    "new": 206,
+    "match_old": 203,
+    "match_new": 203
+  },
+  {
+    "id": "solo",
+    "rate": 3,
+    "db": null,
+    "ref": 203,
+    "old": 107,
+    "extra": 2,
+    "new": 109,
+    "match_old": 21,
+    "match_new": 21
+  },
+  {
+    "id": "solo",
+    "rate": 3,
+    "db": 0,
+    "ref": 203,
+    "old": 148,
+    "extra": 15,
+    "new": 163,
+    "match_old": 17,
+    "match_new": 18
+  }
+]
