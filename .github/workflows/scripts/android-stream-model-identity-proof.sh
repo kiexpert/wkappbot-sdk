@@ -65,7 +65,51 @@ else:
     print("PASS disposable platform identity capability; actual JNI not loaded:",json.dumps(r,sort_keys=True))
 PY
 }
-if [[ $# -eq 0 ]]; then parse --self-test; exit 0; fi
+# A loaded emulator can lose its system server during an install. Only the install repeats, and only for that;
+# a refused APK or a failed assertion is red at once.
+package_service_up() { "${device[@]}" shell service check package 2>/dev/null | grep -q ': found'; }
+wait_for_package_service() {
+  local i
+  for ((i = 0; i < 60; i++)); do
+    if package_service_up; then return 0; fi
+    sleep "${SERVICE_POLL_SECONDS:-2}"
+  done
+  echo 'package service did not come back' >&2
+  return 1
+}
+install_apk() {
+  local try out
+  for try in 1 2 3; do
+    wait_for_package_service || return 1
+    if out=$("${device[@]}" install --no-streaming "$1" 2>&1); then printf '%s\n' "$out"; return 0; fi
+    printf '%s\n' "$out" >&2
+    grep -qE "Broken pipe|Can't find service: package|Failure calling service package" <<<"$out" || return 1
+    echo "package service went away during install (try $try of 3)" >&2
+  done
+  return 1
+}
+install_self_test() {
+  local want="" rc tries seen
+  seen=$(mktemp) # the tries are counted in a file: install runs in a command substitution
+  fake() {
+    if [[ "$1" == shell ]]; then echo 'Service package: found'; return 0; fi
+    printf x >>"$seen"
+    if [[ $(wc -c <"$seen") -le $broken ]]; then echo "$failure"; return 1; fi
+    echo Success
+  }
+  local device=(fake) broken failure
+  for want in '0 pipe 0 1' '2 pipe 0 3' '3 pipe 1 3' '1 refused 1 1'; do
+    read -r broken failure rc tries <<<"$want"
+    [[ $failure == pipe ]] && failure='cmd: Failure calling service package: Broken pipe (32)' || failure='Failure [INSTALL_FAILED_VERSION_DOWNGRADE]'
+    : >"$seen"
+    local got=0
+    install_apk app.apk >/dev/null 2>&1 || got=1
+    [[ $got -eq $rc && $(wc -c <"$seen") -eq $tries ]] || { echo "FAIL: install case '$want' gave rc=$got after $(wc -c <"$seen") tries" >&2; rm -f "$seen"; return 1; }
+  done
+  rm -f "$seen"
+  echo 'PASS install repeats only while the package service is gone, at most 3 times'
+}
+if [[ $# -eq 0 ]]; then parse --self-test; install_self_test; exit 0; fi
 if [[ $# -ne 1 || ! "$1" =~ ^(34|36)$ ]]; then echo 'Require disposable emulator API 34 or 36' >&2;exit 2;fi
 expected_api="$1"
 app="android-appbot/app/build/outputs/apk/debug/app-debug.apk"
@@ -77,8 +121,8 @@ serial="${BASH_REMATCH[1]}"
 device=(adb -s "$serial")
 [[ "$("${device[@]}" shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]]
 [[ "$("${device[@]}" shell getprop ro.build.version.sdk | tr -d '\r')" == "$expected_api" ]]
-"${device[@]}" install --no-streaming "$app"
-"${device[@]}" install --no-streaming "$proof"
+install_apk "$app"
+install_apk "$proof"
 runner='kr.kivilab.appbot.debug.test/kr.kivilab.appbot.StreamModelIdentityInstrumentation'
 "${device[@]}" shell pm list instrumentation | tr -d '\r' | grep -Fx "instrumentation:$runner (target=kr.kivilab.appbot.debug)"
 log=$(mktemp)
