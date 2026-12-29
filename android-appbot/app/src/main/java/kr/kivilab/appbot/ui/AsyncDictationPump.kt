@@ -217,6 +217,7 @@ internal class AsyncDictationPump(
     private val onCaptureEnded: () -> Unit,
     private val capacityFrames: Int = 4_500,
     private val onBalance: (Float?) -> Unit = {},
+    private val candidateOutput: WkHushRank15Capture.Output? = null,
 ) : AutoCloseable {
     private val ring = DictationPcmRing(capacityFrames)
     private val stopping = AtomicBoolean(false)
@@ -269,7 +270,7 @@ internal class AsyncDictationPump(
             capturePreview.set(null)
         }
         try {
-            if (authorized()) tracker = WkHushCaptureTracker.open()
+            if (authorized()) tracker = WkHushCaptureTracker.open(candidateOutput)
             val actual = LocalPcmCapture(lifecycle, owner, source, ::authorized) { route, pcm, count ->
                 if (authorized()) {
                     val observedLoss = capture?.estimatedLostSamples ?: platformLoss
@@ -285,7 +286,7 @@ internal class AsyncDictationPump(
                         tracker?.reset(); acoustic.set(null); acousticRoute = route
                     }
                     if (authorized() && route.isAuthorized()) {
-                        val evidence = acousticMetrics.frame(tracker?.feed(pcm, count))
+                        val evidence = acousticMetrics.frame(tracker?.feed(pcm, count) { authorized() && route.isAuthorized() && ring.isCurrent(route) })
                         acoustic.set(if (authorized() && route.isAuthorized()) route to evidence else null)
                     } else acoustic.set(null)
                     // Observe only whole, accepted frames from the original synchronous

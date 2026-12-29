@@ -12,7 +12,7 @@ import java.security.MessageDigest
  * An invalid selected row fails closed rather than being silently counted as evidence.
  * Never creates, migrates, deletes, snapshots, uploads or logs rows. Open and query on I/O worker. */
 internal class Rank15LocalDb private constructor(private val db: SQLiteDatabase,
-    private val mode: Int, private val rateBucket: String) :
+    private val mode: Int, private val rateBucket: String, private val schemaVersion: Int) :
     Rank15LocalJoin.Observations, AutoCloseable {
     override fun forLabel(labelCp: Int): List<Rank15LocalJoin.Observation>? {
         if (labelCp !in 44032..55203) return null
@@ -22,7 +22,7 @@ internal class Rank15LocalDb private constructor(private val db: SQLiteDatabase,
                 """SELECT CASE WHEN length(codes) BETWEEN 2 AND 256 THEN codes END,
                    CASE WHEN length(codes_hash)=32 THEN codes_hash END,confidence FROM local_rank15_observation
                    WHERE mode=? AND label_cp=? AND rate_bucket=? AND source='local'
-                   AND confirmed=1 AND obs_count>=1
+                   AND confirmed=1 AND obs_count>=1 ${if (schemaVersion == 2) "AND evidence_kind='LEGACY_LABELED'" else ""}
                    ORDER BY confidence DESC, obs_count DESC, updated_at DESC, codes_hash ASC LIMIT 20""",
                 arrayOf(mode.toString(), labelCp.toString(), rateBucket)).use { c ->
                 while (c.moveToNext()) {
@@ -45,7 +45,7 @@ internal class Rank15LocalDb private constructor(private val db: SQLiteDatabase,
     }
     override fun close() = db.close()
     companion object {
-        private const val DB_NAME = "dictation-rank15-local-v1.db"
+        private const val DB_NAME = Rank15LocalCandidateSchema.DB_NAME
         fun open(context: Context, policy: Rank15EnginePolicy, mode: Int, rateBucket: String): Rank15LocalDb? {
             if (!policy.localJoinEnabled || !policy.modeSplit || mode !in 0..1 ||
                 rateBucket !in setOf("1","1.5","2","3","4")) return null
@@ -55,11 +55,12 @@ internal class Rank15LocalDb private constructor(private val db: SQLiteDatabase,
                 if (!file.isFile || file.canonicalFile != file) return null
                 val opened = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
                 db = opened
-                if (opened.version != 1 || !policy.compatibleWithLocalDb(opened.version)) return null
-                return Rank15LocalDb(opened, mode, rateBucket).also { db = null }
+                if (opened.version !in 1..2 || !policy.compatibleWithLocalDb(opened.version)) return null
+                return Rank15LocalDb(opened, mode, rateBucket, opened.version).also { db = null }
             } catch (_: java.io.IOException) { return null }
             catch (_: RuntimeException) { return null }
             finally { db?.close() }
         }
     }
 }
+

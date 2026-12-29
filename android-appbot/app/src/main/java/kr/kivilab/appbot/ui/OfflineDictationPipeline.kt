@@ -1,5 +1,4 @@
 package kr.kivilab.appbot.ui
-
 /**
  * Runs only on the frame worker (only a [Observation.PendingFinal] decodes beside it, with [asyncFinals]). The trusted installed recognizer is synchronous and
  * offline, never retains the borrowed PCM array, and discards all acoustic context on reset.
@@ -35,6 +34,7 @@ internal class OfflineDictationPipeline(
     private val liveTextNow: (Any) -> String? = { null },
     /** Additive reason counters beside [onSubmitted]: they never replace or change what those totals count. */
     private val onReason: (DictationLiveStats.Reason) -> Unit = {},
+    candidateOutput: WkHushRank15Capture.Output? = null,
 ) : AutoCloseable {
     interface Recognizer {
         fun acceptPcm16(pcm: ShortArray, length: Int): Observation
@@ -47,7 +47,6 @@ internal class OfflineDictationPipeline(
         fun frameBalance(db: Float?) {}
         fun reset()
     }
-
     sealed interface Observation {
         data object None : Observation
         data object Discard : Observation
@@ -82,12 +81,9 @@ internal class OfflineDictationPipeline(
             fun wipe() { pcm.fill(0) }
         }
     }
-
     /** What one final decode produced; [probe] is present only for the lexical review path. */
     data class Decoded(val endpoint: Observation.Endpoint, val probe: OfflineWhisperSession.LexicalProbe?)
-
     enum class Outcome { QUIET, PREVIEW, ARCHIVED, FINAL_NOT_SAVED, CLOSED }
-
     private val parallel = if (asyncFinals && trackFinalConfig != null) TrackFinalQueue(finalBoundSamples, trackFinalConfig) else null
     private val finals = if (asyncFinals && parallel == null) DictationFinalQueue(finalBoundSamples) else null
     /** Written by the frame worker; the final-decode thread reads it for timing admission only. */
@@ -103,8 +99,8 @@ internal class OfflineDictationPipeline(
             frameObservedAt = observedAt
             consume(current, frame, length)
         },
-        onBacklog, onCaptureEnded, capacityFrames, onBalance = { recognizer.frameBalance(it) }) else null
-
+        onBacklog, onCaptureEnded, capacityFrames, onBalance = { recognizer.frameBalance(it) },
+        candidateOutput = candidateOutput) else null
     private fun routeCurrent(current: OfflineDictationResults.Route) =
         authorized() && current.isAuthorized() && (asyncPump?.isCurrentRoute(current) ?: true)
     private fun keepingUpNow(refresh: Boolean = false): Boolean {
@@ -112,7 +108,6 @@ internal class OfflineDictationPipeline(
         return (asyncPump?.currentPressureLevel ?: backlogLevel) == DictationBacklogMonitor.Level.KEEPING_UP
     }
     fun queueSnapshot(): DictationQueueSnapshot? = asyncPump?.snapshot()?.copy(finalBacklog = parallel?.backlog ?: finals?.backlog)
-
     /** Optional live partials never contend with an already queued endpoint. */
     fun canPreviewNow(): Boolean = routeForPresentation() != null && keepingUpNow() && !backlogged &&
         finals?.idle != false && parallel?.idle != false // a preview would wait for the final decode on the shared decoder

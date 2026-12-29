@@ -2,7 +2,7 @@ package kr.kivilab.appbot.ui
 
 /** Producer-thread owned, never a word/phoneme classifier, VAD or archive. Only
  * numerical acoustic evidence escapes this object. One native runner per route. */
-internal class WkHushCaptureTracker private constructor(private var handle: Long) : AutoCloseable {
+internal class WkHushCaptureTracker private constructor(private var handle: Long, private val codes: WkHushRank15Capture?) : AutoCloseable {
     data class Counts(val active: Int, val peak: Int, val spawned: Long, val accepted: Long, val expired: Long, val capEvictions: Long)
     data class Evidence(val counts: Counts?, val capturePeak: Int, val fedFrames: Long,
         val droppedFrames: Long, val routeResets: Long)
@@ -19,20 +19,37 @@ internal class WkHushCaptureTracker private constructor(private var handle: Long
         }
     }
     private val raw = LongArray(6)
-    fun feed(pcm: ShortArray, count: Int): Counts? {
+    private val candidates = LongArray(10)
+    private var lastSpawned = 0L
+    fun feed(pcm: ShortArray, count: Int, current: () -> Boolean = { true }): Counts? {
         if (handle == 0L || count !in 1..minOf(pcm.size, 320)) return null
         return try {
             if (!Native.feed(handle, pcm, count, raw)) { close(); null }
-            else Counts(raw[0].toInt(), raw[1].toInt(), raw[2], raw[3], raw[4], raw[5])
+            else {
+                val spawned = raw[2]
+                codes?.let { adapter ->
+                    // Optional extraction never changes native numeric tracking.
+                    try {
+                        val n = if (spawned != lastSpawned) Native.candidates(handle, candidates) else 0
+                        adapter.feed(pcm, count, candidates, n, current)
+                    } catch (_: LinkageError) { adapter.disable() }
+                    catch (_: RuntimeException) { adapter.disable() }
+                }
+                lastSpawned = spawned
+                Counts(raw[0].toInt(), raw[1].toInt(), spawned, raw[3], raw[4], raw[5])
+            }
         } catch (_: LinkageError) { close(); null }
         catch (_: RuntimeException) { close(); null }
     }
+    fun candidateMetrics() = codes?.snapshot()
     fun reset() {
+        codes?.reset(); lastSpawned = 0
         if (handle != 0L) try { if (!Native.reset(handle)) close() }
         catch (_: LinkageError) { close() }
         catch (_: RuntimeException) { close() }
     }
     override fun close() {
+        codes?.close()
         val owned = handle
         handle = 0L
         if (owned != 0L) try { Native.destroy(owned) } catch (_: LinkageError) {}
@@ -40,13 +57,14 @@ internal class WkHushCaptureTracker private constructor(private var handle: Long
     object Native {
         @JvmStatic external fun create(): Long
         @JvmStatic external fun feed(handle: Long, pcm: ShortArray, count: Int, out: LongArray): Boolean
+        @JvmStatic external fun candidates(handle: Long, out: LongArray): Int
         @JvmStatic external fun reset(handle: Long): Boolean
         @JvmStatic external fun destroy(handle: Long)
     }
     companion object {
-        fun open(): WkHushCaptureTracker? = try {
+        fun open(output: WkHushRank15Capture.Output? = null): WkHushCaptureTracker? = try {
             System.loadLibrary("wk_shorthand_jni")
-            Native.create().takeIf { it != 0L }?.let(::WkHushCaptureTracker)
+            Native.create().takeIf { it != 0L }?.let { WkHushCaptureTracker(it, output?.let(::WkHushRank15Capture)) }
         } catch (_: LinkageError) { null }
         catch (_: RuntimeException) { null }
     }

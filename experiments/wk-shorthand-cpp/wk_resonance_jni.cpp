@@ -1,6 +1,7 @@
 // Capture-only numeric JNI bridge; no NDJSON, text, callbacks or retained JNI refs.
 #include "wk_shorthand_capi.h"
 #include <jni.h>
+#include <algorithm>
 #include <limits>
 
 namespace {
@@ -52,6 +53,26 @@ JNIEXPORT jboolean JNICALL Java_kr_kivilab_appbot_ui_WkHushCaptureTracker_00024N
         env->SetLongArrayRegion(out, 0, 6, values);
         return env->ExceptionCheck() ? JNI_FALSE : JNI_TRUE;
     } catch (...) { wipe(buf); return JNI_FALSE; }
+}
+// A feed accepts at most two 10 ms hops; export only the newest two
+// actual candidate metadata records, never a synthesized rank token.
+JNIEXPORT jint JNICALL Java_kr_kivilab_appbot_ui_WkHushCaptureTracker_00024Native_candidates(
+    JNIEnv* env, jclass, jlong id, jlongArray out) {
+    if (!id || !out || env->GetArrayLength(out) != 10) return -1;
+    try {
+        WkResonanceStats stats{};
+        wk_runner_get_resonance_stats(handle(id), &stats);
+        const auto n = std::min<size_t>(stats.active, 2);
+        jlong values[10]{};
+        for (size_t i = 0; i < n; ++i) {
+            WkResonanceCandidate c{};
+            if (!wk_runner_get_resonance_candidate(handle(id), stats.active - n + i, &c)) return -1;
+            values[i*5] = c.id; values[i*5+1] = c.born_ms; values[i*5+2] = c.last_support_ms;
+            values[i*5+3] = c.evidence; values[i*5+4] = c.cross_support;
+        }
+        env->SetLongArrayRegion(out, 0, n*5, values);
+        return env->ExceptionCheck() ? -1 : static_cast<jint>(n);
+    } catch (...) { return -1; }
 }
 JNIEXPORT jboolean JNICALL Java_kr_kivilab_appbot_ui_WkHushCaptureTracker_00024Native_reset(JNIEnv*, jclass, jlong id) {
     if (!id) return JNI_FALSE;
