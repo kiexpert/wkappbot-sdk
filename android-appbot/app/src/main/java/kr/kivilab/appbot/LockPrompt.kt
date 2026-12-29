@@ -22,3 +22,11 @@ class LockPrompt(askedFor: String? = null) {
     /** The prompt closed: the id to allow, or null when it did not succeed or none was asked. */
     fun closed(succeeded: Boolean): String? = askedFor.takeIf { succeeded }.also { askedFor = null }
 }
+
+/** A connection code is made only after the screen lock: the tap asks, the prompt's success generates. */
+class PairingCodeGate(val prompt: LockPrompt, private val generate: () -> String) {
+    /** The Generate tap. True when a screen-lock prompt should open; nothing is generated here. */
+    fun tap(): Boolean = prompt.ask(ASK)
+    fun closed(succeeded: Boolean): String? = prompt.closed(succeeded)?.let { generate() }
+    private companion object { const val ASK = "pairing-code" }
+}

@@ -971,8 +971,16 @@ MCP_CLI_VERSION="$(mcp_tool wkappbot_cli '{"args":["version"]}')"
   echo "FAIL: Settings and authenticated MCP disagree about the running core"; exit 1;
 }
 echo "PASS: Settings, core_status, and guarded MCP version agree: $UI_CORE_VERSION"
+# The code is made only after the screen lock: a throwaway test PIN for this step. The tap alone shows no code.
+adb shell locksettings set-pin 1234 >/dev/null
 tap_scroll_required "chatgpt_generate_code"
-sleep 1
+sleep 3
+adb shell uiautomator dump /sdcard/appbot-oauth-ui.xml >/dev/null
+if adb shell cat /sdcard/appbot-oauth-ui.xml | grep -q 'resource-id="chatgpt_pairing_code"'; then echo "FAIL: a code was shown before the screen lock"; exit 1; fi
+adb shell input text 1234
+adb shell input keyevent 66
+sleep 3
+adb shell locksettings clear --old 1234 >/dev/null
 adb shell uiautomator dump /sdcard/appbot-oauth-ui.xml >/dev/null
 PAIRING_CODE="$(adb shell cat /sdcard/appbot-oauth-ui.xml | python3 -c '
 import xml.etree.ElementTree as ET, sys

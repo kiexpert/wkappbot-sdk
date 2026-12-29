@@ -11,7 +11,7 @@ const OWNER = /^[0-9a-f]{64}$/;
 const TTL_MS = 5 * 60_000;
 const MAX_TICKETS = 128;
 export const ISOLATED_DIAGNOSTIC_META = 'appbot/isolatedDiagnostic';
-const DIAGNOSTICS = new Set(['apk-update status', 'dictation status', 'dictation model-status', 'dictation review-status', 'dictation archive-status']);
+const DIAGNOSTICS = new Set(['apk-update status', 'dictation status', 'dictation model-status', 'dictation review-status', 'dictation archive-status', 'git status']);
 
 // Block accidental forwarding of a capability outside its reserved route,
 // including repeats hidden in JSON-escaped metadata/search arguments.
