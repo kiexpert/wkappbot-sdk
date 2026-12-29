@@ -101,7 +101,7 @@ void use_utf8_console() {
 }
 #endif
 
-constexpr const char* kWkhushVersion = "0.3.0";
+constexpr const char* kWkhushVersion = "0.3.1";
 
 struct Config {
     const char* name;

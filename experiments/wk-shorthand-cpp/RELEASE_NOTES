@@ -1,0 +1,1 @@
+Output rows are no longer lost, and a closed pipe now ends with exit code 1.
