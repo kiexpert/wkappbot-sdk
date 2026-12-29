@@ -294,7 +294,7 @@ arecord -f S16_LE -r 16000 -c 1 -t raw | wkhush --shorthand --jsonl --stdin
 
 ### `--self-echo` — 자기 목소리 인지·태그(`[wkhush 목소리]`)·제거 (기본 OFF)
 
-주인님 아이디어("스픽으로 말하고 인지해서 제거해봐 ㅋ wkhush 목소리라고 태그출력하고")의 프로토타입이다.
+말로 낸 자기 목소리를 다시 알아듣고 태그를 붙여 제거하는 기능의 프로토타입이다.
 `--speak` 가 (가상의 TTS 어댑터를 통해) 내보낸 **wkhush 자기 목소리**가 방 에코(20~400 ms 지연·감쇠·간단 반사)로 마이크에 되돌아오면,
 그것을 인지해 **`[wkhush 목소리]`**(JSONL `kind:"self_voice"`, `source:"wkhush_voice"`, `self_suppressed:true`)로 태그만 남기고
 사용자 음절 전사(`kind:"syllable", status:"active"`)에서는 **제거**한다. 재발명 없이 기존 C ABI·파이프·`wk_tables()` 8밴드를 재사용한다.
