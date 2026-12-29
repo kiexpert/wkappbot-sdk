@@ -462,7 +462,7 @@ class McpServer : Service() {
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
         )
-        if (dictationNotice != null) lines.add(0, "받아쓰기 중")
+        if (dictationNotice != null) lines.add(0, "속삭속기 중")
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setContentIntent(openPi)
             .setContentTitle(if (ais.isEmpty()) "AppBot waiting" else "AppBot connected")
@@ -481,7 +481,7 @@ class McpServer : Service() {
             )
             builder.addAction(Notification.Action.Builder(
                 android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_pause),
-                "받아쓰기 중지", stopPi,
+                "속삭속기 중지", stopPi,
             ).build())
         }
         FlowRunner.current?.let {

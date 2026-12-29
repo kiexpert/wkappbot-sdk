@@ -46,8 +46,8 @@ class DictationStatusEventsTest {
         assertTrue(gate.ready(token))
         assertTrue(gate.stop(token) {})
         assertTrue(gate.finished(token) { true })
-        assertEquals(listOf("마이크와 모델 준비 중", "받아쓰는 중 · 자동 음향 분석",
-            "받아쓰기 중지 중", "받아쓰기 종료"), status.snapshot().map { it.text })
+        assertEquals(listOf("마이크와 모델 준비 중", "속삭속기 중 · 자동 음향 분석",
+            "속삭속기 중지 중", "속삭속기 종료"), status.snapshot().map { it.text })
     }
 
     @Test fun lastKnownLossSurvivesVolatileCacheEviction() {

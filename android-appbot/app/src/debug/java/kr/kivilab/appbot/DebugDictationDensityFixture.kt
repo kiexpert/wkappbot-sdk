@@ -68,9 +68,9 @@ internal fun DebugDictationDensityFixture() {
             Box(Modifier.width(360.dp)) {
                 val memo = dictationMemoStyle(compact)
                 if (compact) {
-                    HomeDictationCardFrame("받아쓰기", null, header = {
-                        if (failure == null) DictationCompactGuideHeader("받아쓰기", DictationGuidePresentation.summary(phase, backlog, route), control)
-                        else DictationCompactGuideHeader("받아쓰기", DictationGuidePresentation.summary(
+                    HomeDictationCardFrame("속삭속기", null, header = {
+                        if (failure == null) DictationCompactGuideHeader("속삭속기", DictationGuidePresentation.summary(phase, backlog, route), control)
+                        else DictationCompactGuideHeader("속삭속기", DictationGuidePresentation.summary(
                             DictationForegroundGate.Phase.OFF, DictationBacklogMonitor.Level.LOST, failure))
                     }) {
                         DictationCompactFeed(facts, renderLive = { row ->
@@ -84,7 +84,7 @@ internal fun DebugDictationDensityFixture() {
                     }
                 } else {
                     // Published r1499 exact layout structure and typography.
-                    HomeDictationCardFrame("받아쓰기", null) {
+                    HomeDictationCardFrame("속삭속기", null) {
                         Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(1.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("마이크 활성 · 모델 준비됨", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)

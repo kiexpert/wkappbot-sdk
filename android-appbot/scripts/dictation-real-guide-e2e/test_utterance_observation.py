@@ -18,7 +18,7 @@ def guide(kind="quiet",ordinal=None,body="",speaker="언논 1 : ",status="마이
     card=n(root,"home_dictation_card")
     header=n(card,"dictation_guide_header")
     n(header,"dictation_guide_current_state",status)
-    n(header,"dictation_stop_capture","받아쓰기 중지",enabled="true")
+    n(header,"dictation_stop_capture","속삭속기 중지",enabled="true")
     if kind!="quiet":
         parent=n(card,PREFIX+str(ordinal)) if ordinal is not None else card
         row=n(parent,"local_dictation_live_preview" if kind=="preview" else "local_dictation_live_progress")

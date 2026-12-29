@@ -31,7 +31,7 @@ class DictationCompactStatusTest {
         assertEquals(items, history)
     }
     @Test fun legacyPressureRowsAreHiddenButLossAndOtherWarningsRemain() {
-        val pressure = DictationStatusEvents.Event(1,1,"받아쓰기가 밀리고 있어요.",
+        val pressure = DictationStatusEvents.Event(1,1,"속삭속기가 밀리고 있어요.",
             kind = DictationStatusEvents.Kind.BACKLOG)
         val loss = DictationStatusEvents.Event(2,2,"일부 음성이 빠졌어요.", true,
             DictationStatusEvents.Kind.BACKLOG)

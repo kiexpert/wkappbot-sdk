@@ -28,10 +28,10 @@ internal class DictationStatusEvents(private val now: () -> Long = System::curre
         if (phase == next) return
         phase = next
         when (next) {
-            "ACTIVE" -> add("받아쓰는 중 · 자동 음향 분석", kind = Kind.PHASE)
+            "ACTIVE" -> add("속삭속기 중 · 자동 음향 분석", kind = Kind.PHASE)
             "STARTING" -> add("마이크와 모델 준비 중", kind = Kind.PHASE)
-            "STOPPING" -> add("받아쓰기 중지 중", kind = Kind.PHASE)
-            "OFF" -> add("받아쓰기 종료", kind = Kind.PHASE)
+            "STOPPING" -> add("속삭속기 중지 중", kind = Kind.PHASE)
+            "OFF" -> add("속삭속기 종료", kind = Kind.PHASE)
         }
     }
 

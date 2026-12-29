@@ -15,7 +15,7 @@ internal object DictationGuidePresentation {
             DictationForegroundGate.Phase.OFF -> preparation?.let { "마이크 비활성 · $it" } ?: "마이크 비활성"
             DictationForegroundGate.Phase.STARTING -> "마이크·모델 준비 중"
             DictationForegroundGate.Phase.ACTIVE -> if (routeFailed) "마이크 중단" else "마이크 활성"
-            DictationForegroundGate.Phase.STOPPING -> "받아쓰기 중지 중"
+            DictationForegroundGate.Phase.STOPPING -> "속삭속기 중지 중"
         }
         val route = when {
             captureInProgress -> mode?.let(::compactRoute) ?: if (active) "경로 미확정" else null

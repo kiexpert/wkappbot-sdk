@@ -207,7 +207,7 @@ class DisposableUI:
   phase=lifecycle(n,labels)
   if phase=="active":
    stop=self.find("dictation_stop_capture",down=False)
-   if " ".join(text(x) for x in nodes_of(stop)).strip()!="받아쓰기 중지":raise Blocked("stop_control_unverified")
+   if " ".join(text(x) for x in nodes_of(stop)).strip()!="속삭속기 중지":raise Blocked("stop_control_unverified")
    self.tap(self.serial,stop)
   elif phase!="off":raise Blocked("stop_current_lifecycle_unverified")
   for _ in range(20):
