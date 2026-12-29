@@ -27,7 +27,7 @@
 - **요청**(게스트 → 호스트, UTF-8 JSON ≤ 1024 B, 앞 3필드 외 키는 거부):
   `{"method":"GET","url":"https://api.github.com/repos/<owner>/<repo>","vault":[{"handle":"gh_token","header":"Authorization"}]}` (`body`는 읽기 전용 메서드에서 금지)
 - **응답**(호스트 → 게스트 `out_ptr`): `[status:u32 LE][body_len:u32 LE][body bytes…]` — 반환값 `8 + body_len`, 오류는 음수 코드
-- **오류 코드**: `EPERM -1`, `ENOTINMANIFEST -2`, `EINVAL -3`, `EDEADLINE -4`, `ENOSPC -5`, `EBADRESP -6`
+- **오류 코드**: `EPERM -1`, `ENOTINMANIFEST -2`, `EINVAL -3`, `EDEADLINE -4`, `ENOSPC -5`, `EBADRESP -6`, `EAGAIN -7` (network failure)
 - `wk_repo_info`는 2xx 응답에서 위 3필드를 뽑아 `{"full_name":..,"stargazers_count":N,"default_branch":..}`를 `wk_outbuf`에 쓴다(비2xx·필드 누락·파싱 실패 = `EBADRESP`). `useVault=0`이면 익명 공개 조회.
 - `wk_fetch_raw`는 계약 테스트용 **적대적 게스트 경로**: 임의 요청 JSON을 그대로 `host_fetch`로 넘겨, 모든 정책이 게스트가 아니라 **호스트에서** 강제됨을 증명한다.
 

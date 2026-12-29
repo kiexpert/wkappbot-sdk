@@ -31,6 +31,7 @@ export const ERR = Object.freeze({
   EDEADLINE: -4,
   ENOSPC: -5,
   EBADRESP: -6,
+  EAGAIN: -7,
 });
 
 export const MAILBOX = Object.freeze({ CONTROL_BYTES: 16, BODY_OFFSET: 24, BODY_CAP: 256 * 1024 });

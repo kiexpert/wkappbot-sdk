@@ -15,7 +15,7 @@
 //        [,"body":...]}
 //   response (host -> guest out_ptr): [status:u32 LE][body_len:u32 LE][body bytes...]
 //   return  >= 0 : 8 + body_len written to out_ptr
-//           <  0 : negative error code (EPERM/ENOTINMANIFEST/EINVAL/EDEADLINE/ENOSPC/EBADRESP)
+//           <  0 : negative error code (EPERM/ENOTINMANIFEST/EINVAL/EDEADLINE/ENOSPC/EBADRESP/EAGAIN)
 
 #include <stdint.h>
 #include <stddef.h>
@@ -30,6 +30,7 @@ enum : int32_t {
   ERR_EDEADLINE = -4,
   ERR_ENOSPC = -5,
   ERR_EBADRESP = -6,
+  ERR_EAGAIN = -7,
 };
 
 // ---- static memory (heap allocation 0) ------------------------------------------------
