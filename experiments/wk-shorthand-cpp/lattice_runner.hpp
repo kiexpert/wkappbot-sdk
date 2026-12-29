@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "theta_pll_bezier.hpp"
+#include "resonance_candidates.hpp"
 
 namespace wk {
 
@@ -472,6 +473,7 @@ public:
         det_.reset();
         hinter_.reset();
         phase0_.reset();
+        resonance_.reset();
         buf_.fill(0);
         audio_ring_.fill(0);
         total_samples_ = 0;
@@ -535,6 +537,8 @@ public:
         hook_ctx_ = ctx;
     }
     void set_lang(int32_t lang) { lang_ = lang; }
+    void set_resonance_enabled(bool enabled) { resonance_.enable(enabled); }
+    const ResonanceCandidates& resonance() const { return resonance_; }
 
     // Feed exactly one 10 ms hop: 160 int16 samples starting at hop[offset].
     void step(const int16_t* hop, size_t offset = 0) {
@@ -553,6 +557,8 @@ public:
 
         // ---- per-hop 512-point Hann frame -> 8-band energy ----
         bool has_be = false;
+        bool has_resonance_fft = false;
+        double spectrum_power = 0.0;
         std::array<double, 8> be{};
         if (hop_idx_ >= 3) {
             double pw = 0.0;
@@ -561,7 +567,9 @@ public:
                 tmp_[i] = x;
                 pw += x * x;
             }
-            if (pw >= tb.power_floor) {
+            spectrum_power = pw / kNfft;
+            const bool original_fft = pw >= tb.power_floor;
+            if (original_fft || (resonance_.enabled() && spectrum_power >= 3.16227766017e-8)) {
                 for (int i = 0; i < kNfft; ++i) {
                     re_[i] = tmp_[i] * tb.hann[i];
                     im_[i] = 0.0;
@@ -572,9 +580,12 @@ public:
                     int band = tb.band_of_bin[k];
                     if (band >= 0) be[band] += re_[k] * re_[k] + im_[k] * im_[k];
                 }
-                has_be = true;
+                has_resonance_fft = true;
+                has_be = original_fft;
             }
         }
+
+        resonance_.observe(re_, im_, spectrum_power, has_resonance_fft, total_samples_ * 1000 / kSR);
 
         // ---- per-20 ms theta-PLL frame (every 2 hops) ----
         if ((hop_idx_ & 1) == 1 && hop_idx_ >= 1) {
@@ -613,6 +624,7 @@ public:
             if (!o.gate) gate_run_accepted_ = 0;
 
             if (o.boundary) {
+                resonance_.rhythm();
                 ++m_.raw_candidates;
                 double valley = 1.0;
                 if (last_raw_frame_ >= 0) {
@@ -836,6 +848,7 @@ public:
             m_.sum_echo_frames += ne;
             ++m_.n_theta_frames;
         }
+        resonance_.finish_hop();
     }
 
     // Feed a contiguous PCM buffer of arbitrary length (hops of 160 samples).
@@ -1325,6 +1338,7 @@ private:
     ThetaPLLBezierLong det_;
     TempoHinter hinter_;
     Phase0Analyzer phase0_;
+    ResonanceCandidates resonance_;
 
     std::array<int16_t, kBufLen> buf_{};
     std::array<int16_t, kRingLen> audio_ring_{};

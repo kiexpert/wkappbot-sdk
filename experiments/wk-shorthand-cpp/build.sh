@@ -37,8 +37,12 @@ echo "[build] ok -> ./wk_phase0_contract_test"
 # 1,024-track fan-out saturation contract test: config clamp, no event storage when collect_events=0, 0 loop allocs.
 $CXX $CXXFLAGS $FLAGS -I. -o wk_multi_track_1024_test tests/test_multi_track_1024.cpp
 echo "[build] ok -> ./wk_multi_track_1024_test"
+$CXX $CXXFLAGS $FLAGS -I. -o wk_resonance_candidate_test tests/test_resonance_candidates.cpp wk_shorthand_capi.cpp wk_shorthand_pipe.cpp
+echo "[build] ok -> ./wk_resonance_candidate_test"
 # No external files needed: runs the base-pipe + fingerprint contract against built-in synth.
 ./wk_wkhush_contract_test
 ./wk_self_voice_contract_test
 ./wk_phase0_contract_test
 ./wk_multi_track_1024_test
+
+./wk_resonance_candidate_test

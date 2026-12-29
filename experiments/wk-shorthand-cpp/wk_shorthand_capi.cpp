@@ -99,6 +99,7 @@ WkRunnerHandle* wk_runner_create(const WkRunnerConfig* cfg) {
     WkRunnerHandle* h = new (std::nothrow) WkRunnerHandle();
     if (!h) return nullptr;
     h->runner.init(to_cpp(cfg));
+    h->runner.set_resonance_enabled(true);
     h->runner.set_event_hook(&capi_trampoline, h);
     return h;
 }
@@ -119,6 +120,29 @@ void wk_runner_reset(WkRunnerHandle* h, const WkRunnerConfig* cfg) {
     }
     h->carry_len = 0;
     if (h->pipe) wk_pipe_reset(h->pipe);
+}
+
+void wk_runner_set_resonance_enabled(WkRunnerHandle* h, int32_t enabled) {
+    if (h) h->runner.set_resonance_enabled(enabled != 0);
+}
+
+void wk_runner_get_resonance_stats(WkRunnerHandle* h, WkResonanceStats* out) {
+    if (!out) return;
+    *out = {};
+    if (!h) return;
+    const auto& s = h->runner.resonance().stats();
+    *out = {s.spawned,s.shape,s.strict_shape,s.rise,s.flux,s.rhythm,s.expired,
+            s.cap_evictions,s.active,s.peak,s.latest_ms};
+}
+
+int32_t wk_runner_get_resonance_candidate(WkRunnerHandle* h, size_t index, WkResonanceCandidate* out) {
+    if (!out) return 0;
+    *out = {};
+    if (!h) return 0;
+    const auto* c = h->runner.resonance().candidate(index);
+    if (!c) return 0;
+    *out = {c->id,c->born_ms,c->last_support_ms,c->evidence,c->cross_support,c->shape_score};
+    return 1;
 }
 
 void wk_runner_set_callback(WkRunnerHandle* h, WkEventCallback cb, void* user) {
