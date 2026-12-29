@@ -3,6 +3,8 @@ import numpy as np
 from representative_optimizer import load_core,load_rows,cohort,optimize_group,full_group,exact_greedy_cached
 from threshold_selection import exact_reference,exact_incremental
 from benchmark import get_partition
+from source_map import resolve_source,peak_rss_kib
+from unittest.mock import patch
 CORE=pathlib.Path(sys.argv[1] if len(sys.argv)>1 else pathlib.Path(__file__).resolve().parent.parent/'rank15-expansion'/'rank15_core.py').resolve()
 sys.argv=sys.argv[:1]
 CORE_OBJ=load_core(CORE)
@@ -25,6 +27,24 @@ class TestOptimizer(unittest.TestCase):
       np.testing.assert_array_equal(a,b);np.testing.assert_array_equal(x,y)
  def test_partition_overlap_rejected(self):
   with self.assertRaises(ValueError):get_partition([],{'train':['a'],'dev':['a'],'test':['b']})
+ def test_source_map_resolution(self):
+  target={'source':'s','domain':'d'}
+  with tempfile.TemporaryDirectory() as d:
+   p=pathlib.Path(d)/'x.jsonl';a=source(0);a.pop('source_url');a['origin']='fallback-origin';put(p,[a]);rows,_=load_rows([p],CORE_OBJ);r=rows[0]
+   self.assertEqual(resolve_source(r,{'src0':target}),target);self.assertEqual(resolve_source(r,{'fallback-origin':target}),target)
+   for m in ({'src':target},{'src0':target,'fallback-origin':target},{'src0':{'source':'s'}},{}):
+    with self.assertRaises(ValueError):resolve_source(r,m)
+   a.pop('source_pcm_wav_sha256');a['source_url']='https://example.invalid/x';put(p,[a]);r=load_rows([p],CORE_OBJ)[0][0]
+   self.assertEqual(resolve_source(r,{'example.invalid':target}),target)
+   with self.assertRaises(ValueError):resolve_source(r,{'example.invalid':target,'fallback-origin':target})
+   a.pop('source_url');put(p,[a]);self.assertEqual(resolve_source(load_rows([p],CORE_OBJ)[0][0],{'fallback-origin':target}),target)
+ def test_optional_rss(self):
+  import types
+  fake=types.SimpleNamespace(RUSAGE_SELF=0,getrusage=lambda _:types.SimpleNamespace(ru_maxrss=4096))
+  with patch('sys.platform','win32'):self.assertIsNone(peak_rss_kib())
+  with patch('sys.platform','darwin'),patch.dict(sys.modules,{'resource':fake}):self.assertEqual(peak_rss_kib(),4)
+  with patch('sys.platform','linux'),patch.dict(sys.modules,{'resource':fake}):self.assertEqual(peak_rss_kib(),4096)
+  with patch('sys.platform','linux'),patch.dict(sys.modules,{'resource':None}):self.assertIsNone(peak_rss_kib())
  def test_loader_and_selector(self):
   with tempfile.TemporaryDirectory() as d:
    p=pathlib.Path(d)/'x.jsonl';rs=[source(i) for i in range(40)]+[source(99,True),source(98,True),source(0),{'candidate_sha256':'null','frames_base64':None}]
