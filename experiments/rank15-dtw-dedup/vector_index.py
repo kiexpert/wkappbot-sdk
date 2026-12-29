@@ -1,7 +1,14 @@
 """Opt-in exact sampled24 index; all original observation rows are retained."""
 from collections import OrderedDict
 import threading
-import numpy as np
+try:
+    import numpy as np
+except ImportError as error:
+    # Run as a script without an optional module: skip. Imported, or anything else missing: fail.
+    if __name__ != '__main__' or error.name not in ('numpy',):
+        raise
+    print('SKIP: missing module', error.name)
+    raise SystemExit(0)
 
 class VectorIndex:
     def __init__(self, scorer, references, query_cache_bytes=0):

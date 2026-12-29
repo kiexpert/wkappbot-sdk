@@ -1,12 +1,31 @@
 """Usage: python test_vector_index.py SCORER_DIR SCORER_LIBRARY CORE_DIR"""
-import sys
-import numpy as np
-from vector_index import VectorIndex
-sys.path.insert(0,sys.argv[1])
+import pathlib,shutil,subprocess,sys,tempfile
+try:
+    import numpy as np
+    from vector_index import VectorIndex
+except ImportError as error:
+    # Run as a script without an optional module: skip. Imported, or anything else missing: fail.
+    if __name__ != '__main__' or error.name not in ('numpy',):
+        raise
+    print('SKIP: missing module', error.name)
+    raise SystemExit(0)
+arguments=sys.argv[1:]
+if not arguments:
+    # No arguments: build the scorer from the sibling source in a temporary folder.
+    compiler=shutil.which('g++')
+    if not compiler:
+        print('SKIP: missing compiler g++')
+        raise SystemExit(0)
+    experiments=pathlib.Path(__file__).resolve().parent.parent
+    build=tempfile.TemporaryDirectory()
+    library=str(pathlib.Path(build.name)/'libdtw24.so')
+    subprocess.run([compiler,'-std=c++20','-O3','-fPIC','-shared','-Wall','-Wextra','-Werror',str(experiments/'rank15-dtw-native'/'dtw24_native.cpp'),'-o',library],check=True)
+    arguments=[str(experiments/'rank15-dtw-native'),library,str(experiments/'rank15-expansion')]
+sys.path.insert(0,arguments[0])
 from native_batch import NativeBatch
-sys.path.insert(0,sys.argv[3])
+sys.path.insert(0,arguments[2])
 import rank15_core as core
-score=NativeBatch(sys.argv[2])
+score=NativeBatch(arguments[1])
 rng=np.random.default_rng(42)
 valid=np.array([i for i in range(32768) if core.valid_code(i)],np.uint16)
 q=rng.choice(valid,24)

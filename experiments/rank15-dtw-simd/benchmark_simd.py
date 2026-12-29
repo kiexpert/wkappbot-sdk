@@ -1,8 +1,16 @@
 """Read-only aggregate benchmark: native scalar vs runtime-gated SIMD, no record writes."""
-import argparse,collections,json,pathlib,random,resource,statistics,sys,time
-import numpy as np
-from simd_batch import SimdBatch,NativeBatch
-from test_simd import check
+import argparse,collections,json,pathlib,random,statistics,sys,time
+try:
+    import resource
+    import numpy as np
+    from simd_batch import SimdBatch,NativeBatch
+    from test_simd import check,self_test
+except ImportError as error:
+    # Run as a script without an optional module: skip. Imported, or anything else missing: fail.
+    if __name__ != '__main__' or error.name not in ('numpy', 'resource'):
+        raise
+    print('SKIP: missing module', error.name)
+    raise SystemExit(0)
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent.parent/'rank15-representative-opt'))
 from representative_optimizer import load_core,load_rows,cohort,exact_greedy_cached
 
@@ -40,4 +48,5 @@ def main():
     report={'audit':audit,'source_count':len(groups),'runtime_avx2':simd.has_avx2,'queries':nq,'exact_pairs':npairs,'min_ties':ties,'matrix_pairs':mp,'representative_ids':reps,'groups':len(pt[0]),'query':dict(zip(['native_baseline','simd','forced_portable'],map(summary,timings))),'pipeline':dict(zip(['native_baseline','simd','forced_portable'],map(summary,pt))),'query_speedup':sum(timings[0])/sum(timings[1]),'pipeline_speedup':sum(pt[0])/sum(pt[1]),'combined_peak_rss_kib':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,'scope':'actual host candidate code distances only, not lexical ASR or Android'}
     with out.open('x') as f:json.dump(report,f,indent=2)
     print(json.dumps(report,indent=2))
-if __name__=='__main__':main()
+# No arguments: there is no data to time, so run the differential test of the measured libraries.
+if __name__=='__main__':main() if sys.argv[1:] else self_test()

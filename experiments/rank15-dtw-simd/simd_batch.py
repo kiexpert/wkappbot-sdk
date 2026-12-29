@@ -3,7 +3,14 @@ import ctypes as C
 import pathlib
 import sys
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent.parent/'rank15-dtw-native'))
-from native_batch import NativeBatch
+try:
+    from native_batch import NativeBatch
+except ImportError as error:
+    # Run as a script without an optional module: skip. Imported, or anything else missing: fail.
+    if __name__ != '__main__' or error.name not in ('numpy',):
+        raise
+    print('SKIP: missing module', error.name)
+    raise SystemExit(0)
 
 class SimdBatch(NativeBatch):
     def __init__(self, library, force_scalar=False):
