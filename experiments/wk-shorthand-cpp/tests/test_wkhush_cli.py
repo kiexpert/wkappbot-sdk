@@ -103,10 +103,10 @@ def check_base_rows(rows, expect_ended=1):
 def test_version_help():
     print("== version/help")
     r = run(["--version"])
-    check(r.returncode == 0 and r.stdout.startswith("wkhush ") and "ABI 3" in r.stdout, "--version prints the CLI/ABI")
+    check(r.returncode == 0 and r.stdout.startswith("wkhush ") and "ABI 4" in r.stdout, "--version prints the CLI/ABI")
     r = run(["--help"])
     check(r.returncode == 0 and "--shorthand" in r.stdout and "--fingerprints" in r.stdout
-          and "--phase0" in r.stdout, "--help prints the usage")
+          and "--phase0" in r.stdout and "--tempo-adapt" in r.stdout, "--help prints the usage")
 
 
 def test_base_jsonl():
@@ -248,6 +248,41 @@ def test_phase0(base_rows):
     tags = [x for x in ps if x["kind"] == "self_voice"]
     check(len(tags) == 12 and all(x["t0_ms"] == 0 and x["aligned_residual"] == 0 for x in tags),
           "self_voice tag rows carry zero phase0 scalars")
+
+
+def test_tempo_adapt():
+    print("== --tempo-adapt (opt-in tempo-adaptive theta-PLL timing)")
+    # The 0.34 s synthetic reference train is slower than the 200 ms reference period,
+    # so the adaptive scale stays 1.0 and the rows must be byte-identical.
+    r0 = run(["--shorthand", "--jsonl", "--synth", "train_clean", "--fast"])
+    r1 = run(["--shorthand", "--jsonl", "--tempo-adapt", "--synth", "train_clean", "--fast"])
+    check(r1.returncode == 0 and r1.stdout == r0.stdout,
+          "--tempo-adapt leaves the 0.34 s reference train unchanged")
+    t0 = run(["--shorthand", "--synth", "train_clean", "--fast"])
+    t1 = run(["--shorthand", "--tempo-adapt", "--synth", "train_clean", "--fast"])
+    check(t1.returncode == 0 and t1.stdout == t0.stdout,
+          "--tempo-adapt keeps text mode unchanged on the reference train")
+    # Fast synthetic train: 170 ms spacing is below the 200 ms reference period.
+    raw = make_bursts(n=24, spacing=0.17, dur=0.20)
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "fast.wav")
+        with open(p, "wb") as f:
+            f.write(wav_bytes(raw))
+        rd = run(["--shorthand", "--jsonl", "--wav", p, "--fast"])
+        ra = run(["--shorthand", "--jsonl", "--tempo-adapt", "--wav", p, "--fast"])
+        check(rd.returncode == 0 and ra.returncode == 0, "fast 170 ms train runs exit 0")
+        pd = check_base_rows(lines_of(rd.stdout))
+        pa = check_base_rows(lines_of(ra.stdout))
+        sd = sum(1 for x in pd if x["kind"] == "syllable" and x["status"] == "active")
+        sa = sum(1 for x in pa if x["kind"] == "syllable" and x["status"] == "active")
+        check(sd < 24 and sa == 24,
+              "fast 170 ms train: tempo_adapt recovers all 24 syllables (fixed timing %d)" % sd)
+        ra2 = run(["--shorthand", "--jsonl", "--tempo-adapt", "--wav", p, "--fast"])
+        check(ra.stdout == ra2.stdout, "--tempo-adapt output is deterministic")
+        rp = run(["--shorthand", "--jsonl", "--tempo-adapt", "--phase0", "--fingerprints", "--wav", p, "--fast"])
+        pp = [json.loads(l) for l in lines_of(rp.stdout)]
+        check(rp.returncode == 0 and all(list(x.keys()) == BASE_KEYS + FP_KEYS + PHASE0_KEYS for x in pp),
+              "--tempo-adapt combines with --fingerprints/--phase0 (8+12+4 keys)")
 
 
 def test_text_mode():
@@ -652,6 +687,7 @@ def main():
     base_rows = test_base_jsonl()
     test_fingerprints(base_rows)
     test_phase0(base_rows)
+    test_tempo_adapt()
     test_text_mode()
     test_speak()
     test_parse_errors()

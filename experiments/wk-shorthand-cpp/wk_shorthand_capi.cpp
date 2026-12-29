@@ -62,6 +62,7 @@ wk::LatticeConfig to_cpp(const WkRunnerConfig* c) {
     cfg.echo_shadow = c->echo_shadow != 0;
     cfg.collect_events = c->collect_events != 0;
     cfg.phase0 = c->phase0 != 0;
+    cfg.tempo_adapt = c->tempo_adapt != 0;
     cfg.max_ttl = c->max_ttl > 0.0 ? c->max_ttl : 2.0;
     cfg.word_unit = c->word_unit > 0.0 ? c->word_unit : 0.60;
     cfg.valley_thr = c->valley_thr > 0.0 ? c->valley_thr : 0.70;
@@ -90,6 +91,7 @@ void wk_config_default(WkRunnerConfig* cfg) {
     c.echo_win_max = 0.220;
     c.echo_wave_thr = 0.90;
     c.phase0 = 0;
+    c.tempo_adapt = 0;
     *cfg = c;
 }
 

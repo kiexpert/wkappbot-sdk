@@ -30,6 +30,9 @@
 // ABI 3 (additive): WkCapiEvent appends t0_ms + ipc + mixed_guard + aligned_residual
 // (Syllable T-zero onset analysis), WkRunnerConfig appends phase0, WkRunnerStats
 // appends onset_fft_count; the opt-in --phase0 pipe extension appends 4 scalar keys.
+//
+// ABI 4 (additive): WkRunnerConfig appends tempo_adapt (opt-in tempo-adaptive
+// theta-PLL timing, default 0); no event or statistics field changes.
 
 using System;
 using System.Collections.Generic;
@@ -101,6 +104,7 @@ namespace WKAppBot.Core.Dictation
         public double echo_win_max;
         public double echo_wave_thr;
         public int phase0;         // ABI 3: opt-in Syllable T-zero onset FFT (default 0)
+        public int tempo_adapt;    // ABI 4: opt-in tempo-adaptive theta-PLL timing (default 0)
     }
 
     /// <summary>Mirror of <c>WkRunnerStats</c> (wk_shorthand_capi.h).</summary>
@@ -151,7 +155,7 @@ namespace WKAppBot.Core.Dictation
     public static class WkShorthandNative
     {
         public const string Lib = "wk_shorthand";
-        public const int AbiVersion = 3;
+        public const int AbiVersion = 4;
         public const int PipeSchemaVersion = 1;
         public const string PipeSourceId = "wk-shorthand";
 

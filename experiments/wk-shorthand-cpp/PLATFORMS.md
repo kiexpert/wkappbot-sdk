@@ -7,7 +7,7 @@
 | --- | --- | --- | --- |
 | Linux `x86_64` | `wkhush` CLI (`C++20 -O3`) | 실제 빌드 + 계약 테스트 PASS | **실측 완료** |
 | Android `arm64-v8a` | NDK `wkhush` 실행 파일 + `libwk_shorthand_jni.so` + Kotlin 어댑터 | CMake 타깃/NDK 명령 추가, 문서화 | 빌드 가이드 (NDK 없음, 미빌드) |
-| Windows `x64` | `wkhush.exe` + C# P/Invoke (`WkShorthandNative.cs`, ABI 3) | CI `script_selftest`(windows-latest, mingw g++ 15.2.0)에서 `build.sh`로 전 타깃+`wkhush.exe` 빌드 OK, `wk_wkhush_contract_test` 221/0 PASS, `test_wkhush_cli.py` 102/0 PASS(SIGINT 6개만 skip). C# 브리지 ABI 3 반영·MSVC 명령 문서화 | **CLI 빌드/테스트 CI 완료** · C# 미컴파일 (.NET 없음) |
+| Windows `x64` | `wkhush.exe` + C# P/Invoke (`WkShorthandNative.cs`, ABI 4) | CI `script_selftest`(windows-latest, mingw g++ 15.2.0)에서 `build.sh`로 전 타깃+`wkhush.exe` 빌드 OK, `wk_wkhush_contract_test` 221/0 PASS, `test_wkhush_cli.py` 102/0 PASS(SIGINT 6개만 skip). C# 브리지 ABI 3 반영·MSVC 명령 문서화 | **CLI 빌드/테스트 CI 완료** · C# 미컴파일 (.NET 없음) |
 | macOS `arm64 / x64` | `wkhush` CLI (`clang++ -std=c++20`) | 같은 소스(`unistd.h` isatty 분기) + CMake, 명령 문서화 | 미빌드 (macOS 호스트 없음) |
 | Web / 오프라인 미니앱 | `wk-shorthand-local.html` + 피클 미니앱 `🤫 wkhush` | 기존 웹 분석기/미니앱 유지, CLI와 같은 JSONL 계약 문서화 | 기존 완료 (변경 없음) |
 
@@ -24,8 +24,8 @@
 
 | 파일 | 역할 |
 | --- | --- |
-| `tools/wkhush_cli.cpp` | CLI 본체 (`--shorthand --jsonl --fingerprints --phase0 --speak --self-echo`, stdin/WAV/RAW/synth 입력, SIGINT, fail-closed 파싱) |
-| `wk_shorthand_capi.h/.cpp` | C ABI (ABI 3: `WkCapiEvent` 끝에 `t0_ms/ipc/mixed_guard/aligned_residual`, `WkRunnerConfig` +`phase0`, `WkRunnerStats` +`onset_fft_count`), `WK_CAPI_EV_SELF_VOICE`, `wk_runner_set_pipe_fingerprints`/`_self_voice`/`_phase0` |
+| `tools/wkhush_cli.cpp` | CLI 본체 (`--shorthand --jsonl --fingerprints --phase0 --tempo-adapt --speak --self-echo`, stdin/WAV/RAW/synth 입력, SIGINT, fail-closed 파싱) |
+| `wk_shorthand_capi.h/.cpp` | C ABI (ABI 4: `WkCapiEvent` 끝에 `t0_ms/ipc/mixed_guard/aligned_residual`, `WkRunnerConfig` +`phase0`/`tempo_adapt`, `WkRunnerStats` +`onset_fft_count`), `WK_CAPI_EV_SELF_VOICE`, `wk_runner_set_pipe_fingerprints`/`_self_voice`/`_phase0` |
 | `wk_shorthand_pipe.h/.cpp` | NDJSON 파이프 (기본 8키) + 옵트인 지문 확장 12키 + 옵트인 자가음성 확장 4키 (`self_suppressed`, `self_lag_ms`, `self_sim`, `self_ref`) + 옵트인 **음절 t₀(Syllable T-zero)** 확장 4키 (`t0_ms`, `ipc`, `mixed_guard`, `aligned_residual`) |
 | `self_voice.hpp` | Self-Echo Suppressor (참조 마커 메모리 링, 20~400 ms 지연 정규화 상관, 파형 대조·국소 우세 검증) |
 | `self_voice_scenarios.hpp` | 무음 합성 루프백 시나리오 6종 (폰 스피커·마이크 호출 0) |
@@ -112,8 +112,8 @@ cmake -S . -B build-win -G "Visual Studio 17 2022" -A x64
 cmake --build build-win --config Release --target wkhush
 ```
 
-C# P/Invoke 브리지: `bridges/csharp/WkShorthandNative.cs` (ABI 3 반영).
-- `WkCapiEvent`에 `bc1..bc6`, `vtl_est`(ABI 2) + `t0_ms`, `ipc`, `mixed_guard`, `aligned_residual`(ABI 3), `AbiVersion = 3`.
+C# P/Invoke 브리지: `bridges/csharp/WkShorthandNative.cs` (ABI 4 반영).
+- `WkCapiEvent`에 `bc1..bc6`, `vtl_est`(ABI 2) + `t0_ms`, `ipc`, `mixed_guard`, `aligned_residual`(ABI 3), `WkRunnerConfig.tempo_adapt`(ABI 4), `AbiVersion = 4`.
 - `wk_pipe_set_fingerprints(p, enabled)`, `wk_pipe_fingerprints_enabled(p)`,
   `wk_runner_set_pipe_fingerprints(h, enabled)` P/Invoke 추가.
 - `new WkShorthandPipeSession(fingerprints: true)` 로 지문 행을 켠다(기본 OFF).
