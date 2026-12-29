@@ -5,7 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.view.View
 
-/** Non-semantic display in a FLAG_SECURE owner window; never an EditText, clipboard or node value. */
+/** Non-semantic display in a FLAG_SECURE owner window; never an EditText or node value (the clipboard copy is made when the code is issued). */
 internal class GitHubVerificationCodeView(context: Context, color: Int) : View(context) {
     private var code: String? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

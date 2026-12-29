@@ -44,7 +44,9 @@ internal object GitHubOwnerPrompt {
         state.value = id
         val app = ctx.applicationContext
         arm(app, id, ledger.timeoutMs())
-        notifyOwner(app, "앱봇에서 GitHub 연결", "요청하신 연결이라면 이 알림을 열어 진행해 주세요.", MainActivity::class.java)
+        // Straight to the enrollment screen; rerouting through MainActivity only adds a detour before sign-in.
+        notifyOwner(app, "앱봇에서 GitHub 연결", "요청하신 연결이라면 이 알림을 열어 진행해 주세요.",
+            OwnerGitEnrollmentActivity::class.java)
     }
 
     /** GitHub approved while the browser is in front: the repository choice is one tap behind this notification. */

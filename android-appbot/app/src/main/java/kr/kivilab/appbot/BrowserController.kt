@@ -82,6 +82,9 @@ object BrowserController {
     private const val SDK_HOME = "https://kiexpert.github.io/wkappbot-sdk/"
     private const val W = 1080
     private const val H = 1920
+    private const val OWNER_GIT_REASON = "GitHub 로그인 승인"
+    private class OwnerGitSignIn(val code: String, val onApproved: () -> Unit)
+    private var ownerGit: OwnerGitSignIn? = null // slot 1's owner GitHub device sign-in page. Main thread only.
 
     private fun <T> onMain(timeoutMs: Long = 30_000, block: () -> T): T {
         if (Looper.myLooper() == Looper.getMainLooper()) return block()
@@ -153,6 +156,7 @@ object BrowserController {
             CookieManager.getInstance().flush()
             loads[v]?.let { if (it.started || it.jump) it.done.countDown() }
             settle(v)
+            ownerGitPage(v, url)
         }
         override fun shouldOverrideUrlLoading(v: WebView, req: android.webkit.WebResourceRequest): Boolean {
             if (req.isForMainFrame) nav(v).let { it.asked = System.nanoTime(); it.error = null }
@@ -201,6 +205,34 @@ object BrowserController {
         val http = loads[v]?.httpStatus ?: 0
         v.evaluateJavascript(PASSWORD_PROBE) {
             if (navTracks[v]?.let { n -> n.seq == seq && !n.active } == true) setStatus(v, TabStatus.landed(v.url.orEmpty(), error, http, it == "true"))
+        }
+    }
+
+    /**
+     * Owner GitHub device sign-in in slot 1: the code page gets its code field filled (never a button), and the
+     * approved page hands straight back to the enrollment screen. Main thread only.
+     */
+    private fun ownerGitPage(v: WebView, url: String) {
+        val signing = ownerGit ?: return
+        if (v !== web) return
+        when (OwnerGitDeviceFlow.page(url)) {
+            OwnerGitDeviceFlow.Page.DEVICE_CODE -> fillOwnerGitCode(v, signing, 0)
+            OwnerGitDeviceFlow.Page.APPROVED -> {
+                ownerGit = null
+                runCatching { signing.onApproved() }
+            }
+            OwnerGitDeviceFlow.Page.OTHER -> Unit
+        }
+    }
+
+    /** The code field can render just after load: retry a few times while the device page is still the page shown. */
+    private fun fillOwnerGitCode(v: WebView, signing: OwnerGitSignIn, attempt: Int) {
+        v.evaluateJavascript(OwnerGitDeviceFlow.fillCodeScript(signing.code)) { answer ->
+            val missing = answer == "\"no-field\""
+            if (missing && attempt < 3 && ownerGit === signing &&
+                OwnerGitDeviceFlow.page(runCatching { v.url }.getOrNull()) == OwnerGitDeviceFlow.Page.DEVICE_CODE) {
+                v.postDelayed({ if (ownerGit === signing) fillOwnerGitCode(v, signing, attempt + 1) }, 500)
+            }
         }
     }
 
@@ -582,6 +614,52 @@ object BrowserController {
     fun guardedScreenshot(ctx: Context): String {
         SensitivePage.refusal(runCatching { evalRaw(ctx, SensitivePage.PROBE, 5_000) }.getOrNull())?.let { error(it) }
         return screenshot(ctx)
+    }
+
+    /**
+     * Open [url] in the owner's in-app browser for the GitHub device sign-in: the page's code field gets [code]
+     * typed in, and [onApproved] runs when the approved page loads. False when the in-app browser cannot be shown
+     * (the caller then keeps its external-browser path) or the owner is holding the browser for something else.
+     */
+    internal fun openOwnerGitDevice(ctx: Context, url: String, code: String, onApproved: () -> Unit): Boolean = runCatching {
+        onMain {
+            fun show(): Boolean = runCatching {
+                ctx.startActivity(Intent(ctx, BrowserActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra("reason", OWNER_GIT_REASON))
+                true
+            }.getOrDefault(false)
+            when {
+                ownership.ownerReason == OWNER_GIT_REASON -> {
+                    ownerGit = OwnerGitSignIn(code, onApproved)
+                    show()
+                }
+                ownership.ownerReason == null -> {
+                    val page = view(ctx)
+                    gone.remove(1)
+                    ownerGit = OwnerGitSignIn(code, onApproved)
+                    ownership.takeOver(OWNER_GIT_REASON, explicit = true)
+                    updateDebugging()
+                    try {
+                        hasRequestedNavigation = true
+                        begin(page, url)
+                        if (show()) true else error("browser could not be shown")
+                    } catch (_: Exception) {
+                        ownerGit = null
+                        ownership.resumeAgent(notify = false)
+                        updateDebugging()
+                        false
+                    }
+                }
+                else -> false
+            }
+        }
+    }.getOrDefault(false)
+
+    /** The owner sign-in was canceled or its screen finished: stop watching for the approval page. */
+    internal fun cancelOwnerGit() = onMain {
+        ownerGit = null
+        if (ownership.ownerReason == OWNER_GIT_REASON && ownership.resumeAgent(notify = false)) updateDebugging()
     }
 
     /** Pop the browser to the foreground for a login / captcha / SMS step the owner does himself. */

@@ -4,18 +4,24 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Owner-operated opt-in UI; not exported. */
@@ -25,6 +31,7 @@ class OwnerGitEnrollmentActivity : Activity() {
     private var handoffId: Long? = null
     private var authorization: Future<*>? = null
     private var ownerChallenge: Pair<() -> Unit, () -> Unit>? = null
+    @Volatile private var pollWake: CountDownLatch? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -51,6 +58,8 @@ class OwnerGitEnrollmentActivity : Activity() {
         label("GitHub 계정을 연결해 사용할 테스트 브랜치 하나를 지정해 주세요. 개인 토큰은 입력하지 않아도 돼요.")
         val status = label("")
         val code = GitHubVerificationCodeView(this, status.currentTextColor).also { page.addView(it) }
+        val copied = TextView(this).apply { text = "코드 복사됨"; visibility = View.GONE }.also { page.addView(it) }
+        var currentCode: String? = null
         val browser = button("GitHub에서 승인").apply { visibility = View.GONE }
         val start = button("GitHub 로그인")
         val stop = button("연결 끊기")
@@ -59,13 +68,15 @@ class OwnerGitEnrollmentActivity : Activity() {
             setOnClickListener { openExternal("https://github.com/settings/apps/authorizations") }
         }
         revokeOnline.isEnabled = true
-        browser.setOnClickListener { openExternal(GitHubOwnerAuth.VERIFY_URL) }
         fun reset(message: String, outcome: SignInOutcome? = null) {
             outcome?.let { GitHubOwnerPrompt.record(handoffId, it) }
             GitHubOwnerPrompt.setPhase(applicationContext, handoffId, OwnerPromptLedger.Phase.OWNER_APPROVAL_REQUIRED)
             status.text = message
             browser.visibility = View.GONE
+            copied.visibility = View.GONE
+            currentCode = null
             code.setCode(null)
+            BrowserController.cancelOwnerGit()
             cancel.isEnabled = false
             start.isEnabled = true
             stop.isEnabled = true
@@ -104,17 +115,21 @@ class OwnerGitEnrollmentActivity : Activity() {
                         GitHubOwnerPrompt.setPhase(applicationContext, handoffId,
                             OwnerPromptLedger.Phase.GITHUB_VERIFICATION_PENDING, challenge.lifetime)
                         status.text = "아래 코드를 GitHub에 입력해 주세요."
+                        currentCode = challenge.code
                         code.setCode(challenge.code)
+                        copyCodeToClipboard(challenge.code)
+                        copied.visibility = View.VISIBLE
                         browser.visibility = View.VISIBLE
                     }
                     val end = GitHubDevicePoll.await(challenge, { api.poll(challenge) }, { api.access(it) },
-                        SystemClock::elapsedRealtime, Thread::sleep, { generation.get() == attempt })
+                        SystemClock::elapsedRealtime, ::waitOrWake, { generation.get() == attempt })
                     when (end) {
                         GitHubDevicePoll.End.Canceled -> Unit
                         GitHubDevicePoll.End.Declined -> post { reset("GitHub에서 로그인을 거절했어요.", SignInOutcome.DECLINED) }
                         GitHubDevicePoll.End.Expired -> post { reset("인증 코드가 만료됐어요. 다시 시도해 주세요.", SignInOutcome.EXPIRED) }
                         is GitHubDevicePoll.End.Granted -> post {
-                            chooseRepository(end, attempt, status, code, browser, cancel, stop, ::reset, ::post)
+                            chooseRepository(end, attempt, status, code, browser, cancel, stop, ::reset, ::post,
+                                { copied.visibility = View.GONE; currentCode = null })
                         }
                     }
                 } catch (_: InterruptedException) {
@@ -123,6 +138,15 @@ class OwnerGitEnrollmentActivity : Activity() {
                     post { reset("GitHub 로그인을 끝내지 못했어요. 저장한 연결은 없어요.", SignInOutcome.FAILED) }
                 }
             }
+        }
+        // The approval page opens in AppBot's own browser; only when that cannot show it does the external browser run.
+        browser.setOnClickListener {
+            val value = currentCode ?: return@setOnClickListener
+            val opened = BrowserController.openOwnerGitDevice(applicationContext, GitHubOwnerAuth.VERIFY_URL, value) {
+                GitHubOwnerPrompt.openOwnerScreen(applicationContext)
+                pollWake?.countDown()
+            }
+            if (!opened) openExternal(GitHubOwnerAuth.VERIFY_URL)
         }
         start.setOnClickListener {
             val keyguard = getSystemService(KeyguardManager::class.java)
@@ -149,10 +173,12 @@ class OwnerGitEnrollmentActivity : Activity() {
 
     private fun chooseRepository(granted: GitHubDevicePoll.End.Granted, attempt: Int, status: TextView,
                                  code: GitHubVerificationCodeView, browser: Button, cancel: Button, stop: Button,
-                                 reset: (String, SignInOutcome?) -> Unit, post: (() -> Unit) -> Unit) {
+                                 reset: (String, SignInOutcome?) -> Unit, post: (() -> Unit) -> Unit,
+                                 clearCode: () -> Unit) {
         val repos = granted.access.repositories
         status.text = "테스트할 저장소를 선택해 주세요."
         browser.visibility = View.GONE
+        clearCode()
         code.setCode(null)
         if (repos.isEmpty()) {
             val why = granted.access.refusal ?: GitHubOwnerAuth.Refusal.NO_REPOSITORY
@@ -199,6 +225,31 @@ class OwnerGitEnrollmentActivity : Activity() {
         if (resultCode == RESULT_OK) pending.first() else pending.second()
     }
 
+    /** Sleeps one poll interval; the approval page in the in-app browser wakes it, so the next poll runs at once. */
+    private fun waitOrWake(ms: Long) {
+        val signal = CountDownLatch(1)
+        pollWake = signal
+        try {
+            signal.await(ms, TimeUnit.MILLISECONDS)
+        } finally {
+            if (pollWake === signal) pollWake = null
+        }
+    }
+
+    /** Copies the device code for pasting; the log only ever sees its masked form. */
+    private fun copyCodeToClipboard(value: String) {
+        val text = OwnerGitDeviceFlow.clipboardCode(value) ?: return
+        val copied = runCatching {
+            val clipboard = getSystemService(ClipboardManager::class.java) ?: return@runCatching false
+            clipboard.setPrimaryClip(ClipData.newPlainText("GitHub device code", text))
+            true
+        }.getOrDefault(false)
+        if (copied) {
+            Toast.makeText(this, "코드 복사됨", Toast.LENGTH_SHORT).show()
+            Log.i("OwnerGit", "device code copied (${OwnerGitDeviceFlow.masked(text)})")
+        }
+    }
+
     private fun openExternal(address: String) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE))
@@ -214,7 +265,9 @@ class OwnerGitEnrollmentActivity : Activity() {
         }
         generation.incrementAndGet()
         ownerChallenge = null
+        pollWake = null
         authorization?.cancel(true)
+        BrowserController.cancelOwnerGit()
         worker.shutdown()
         super.onDestroy()
     }
