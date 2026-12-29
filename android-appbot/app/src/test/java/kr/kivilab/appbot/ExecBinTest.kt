@@ -36,6 +36,35 @@ class ExecBinTest {
         assertNull(lookup(home, "app", "wkhush"))
     }
 
+    @Test fun theXdgLocalBinFolderIsTheFallbackAfterBin() {
+        val home = home()
+        val xdg = File(home, ".local/bin").apply { mkdirs() }
+        File(xdg, "wkhush.wasm").writeBytes(byteArrayOf(0, 97, 115, 109))
+        // nothing in $HOME/bin: the XDG folder answers
+        val wasm = lookup(home, "exec", "wkhush", "version") as ExecTool.Parsed.Wasm
+        assertTrue(wasm.code, wasm.code.contains("process.env.HOME + \"/.local/bin/wkhush.wasm\", \"wkhush\", [\"version\"]"))
+        assertEquals(digest(File(xdg, "wkhush.wasm")).take(12), wasm.sha256)
+        // $HOME/bin answers first
+        wasmFile(home, "wkhush", byteArrayOf(0, 97, 115, 109, 2))
+        val first = lookup(home, "exec", "wkhush", "version") as ExecTool.Parsed.Wasm
+        assertTrue(first.code, first.code.contains("process.env.HOME + \"/bin/wkhush.wasm\""))
+        // a .js in $HOME/bin still beats a .wasm in the XDG folder, and a .js in the XDG folder goes the script road
+        File(home, "bin/wkhush.wasm").delete()
+        File(home, "bin/wkhush.js").writeText("console.log(1)")
+        assertTrue(lookup(home, "exec", "wkhush") is ExecTool.Parsed.Script)
+        File(home, "bin/wkhush.js").delete()
+        File(xdg, "wkhush.wasm").delete()
+        File(xdg, "wkhush.js").writeText("console.log(2)")
+        val script = lookup(home, "exec", "wkhush") as ExecTool.Parsed.Script
+        assertEquals(File(xdg, "wkhush.js").canonicalPath, script.path)
+        // a link out of the XDG folder is refused
+        File(xdg, "wkhush.js").delete()
+        val outside = File(home, "out.js").apply { writeText("x") }
+        java.nio.file.Files.createSymbolicLink(File(xdg, "wkhush.js").toPath(), outside.toPath())
+        val refused = lookup(home, "exec", "wkhush") as ExecTool.Parsed.Refuse
+        assertTrue(refused.message, refused.message.contains("outside \$HOME/.local/bin"))
+    }
+
     @Test fun noFileInBinKeepsTheAppLauncherAndNoBinFolderIsFine() {
         val home = home()
         assertNull(lookup(home, "exec", "wkhush"))

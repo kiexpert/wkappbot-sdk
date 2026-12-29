@@ -20,10 +20,10 @@ import java.io.File
  *   harness, with its arguments judged on the same command line. A file named inside `exec bash -c` is not read by the
  *   harness, so the launchers refuse it there.
  * - pwsh / npm / npx are not installed on the phone: they answer unsupported, they never fall through to an app launch.
- * - Any other `exec <name> [args...]`: a program the user put in `$HOME/bin` runs when one is there — `<name>.wasm`
- *   with the packaged node and the WASI shim (`wasm/run_wasi_shim.js`), else `<name>.js` / `<name>.mjs` through the
- *   node script road above ([bin]). Only a single name is looked up (letters, digits, `.`, `_`, `-`); a path is
- *   refused. With no such file it is still the app launcher (`exec <package-or-label>`), unchanged.
+ * - Any other `exec <name> [args...]`: a program the user put in `$HOME/bin` (then `$HOME/.local/bin`) runs when one
+ *   is there — `<name>.wasm` with the packaged node and the WASI shim (`wasm/run_wasi_shim.js`), else `<name>.js` /
+ *   `<name>.mjs` through the node script road above ([bin]). Only a single name is looked up (letters, digits, `.`,
+ *   `_`, `-`); a path is refused. With no such file it is still the app launcher (`exec <package-or-label>`), unchanged.
  */
 object ExecTool {
     sealed class Parsed {
@@ -37,7 +37,7 @@ object ExecTool {
                    val modules: List<ExecModules.Module> = emptyList()) : Parsed()
         class Script(val runtime: Runtime, val path: String, val args: List<String> = emptyList()) : Parsed()
         /**
-         * A `$HOME/bin/<name>.wasm` program: [args] the guest's arguments, [sha256] the first 12 hex of the module's
+         * A `<name>.wasm` program from `$HOME/bin` or `$HOME/.local/bin`: [args] the guest's arguments, [sha256] the first 12 hex of the module's
          * digest (for the audit line), [code] the node program the harness judges and runs (the WASI shim + one call).
          */
         class Wasm(val name: String, val args: List<String>, val sha256: String, val code: String) : Parsed()
@@ -49,8 +49,11 @@ object ExecTool {
     const val TIMEOUT_SEC = 30L
     /** The harness judges at most this much text (CoreCommandGate), so a longer script file cannot be judged. */
     const val MAX_SCRIPT_BYTES = 8192
-    /** A name in `$HOME/bin`: one file name, never a path. */
+    /** A name in `$HOME/bin` or `$HOME/.local/bin`: one file name, never a path. */
     private val BIN_NAME = Regex("[A-Za-z0-9._-]+")
+    /** Where `exec <name>` looks for a program, in this order: HOME/bin, then the XDG folder HOME/.local/bin. */
+    private val BIN_FOLDERS = listOf("bin", ".local/bin")
+    private val BIN_EXTS = listOf("wasm", "js", "mjs")
     /** A wasm module larger than this is refused: its digest alone would read the whole file. */
     const val MAX_WASM_BYTES = 16 * 1024 * 1024
     /** The WASI preview1 JS shim, staged from experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js (app/build.gradle.kts). */
@@ -148,51 +151,54 @@ object ExecTool {
     fun guardedArgv(code: Parsed.Code): List<String> =
         listOf("exec", code.runtime.command, flags(code.runtime).first(), code.code) + code.args
 
-    /** The argv the harness judges for a `$HOME/bin` wasm: the node program it will run (the arguments are in its text). */
+    /** The argv the harness judges for a wasm program in `$HOME/bin` or `$HOME/.local/bin`: the node program it will run (the arguments are in its text). */
     fun guardedWasmArgv(wasm: Parsed.Wasm): List<String> = listOf("exec", Runtime.NODE.command, "-e", wasm.code)
 
     /**
-     * `exec <name> [args...]` for a program in `$HOME/bin`, called only when [parse] left the name alone (not a shell,
-     * a runtime, or a name that is not installed). Looked up in this order: `<name>.wasm` (with [shim], the text of
-     * `wasm/run_wasi_shim.js`), `<name>.js`, `<name>.mjs` (through the node script road, [Parsed.Script]).
+     * `exec <name> [args...]` for a program the user put in `$HOME/bin` or `$HOME/.local/bin` (XDG), called only when
+     * [parse] left the name alone (not a shell, a runtime, or a name that is not installed). Looked up in this order:
+     * `$HOME/bin` `<name>.wasm` (with [shim], the text of `wasm/run_wasi_shim.js`), `.js`, `.mjs` (through the node
+     * script road, [Parsed.Script]); then the same three in `$HOME/.local/bin`.
      *
      * Only one name is taken: a path (`/`, `\`) or `.`/`..` is refused; a name that is not `[A-Za-z0-9._-]+` is not
-     * looked up at all (an app label such as a Korean one stays the app launcher). A link that leaves `$HOME/bin` is
+     * looked up at all (an app label such as a Korean one stays the app launcher). A link that leaves its bin folder is
      * refused. null when there is no such file: the caller keeps its own fallback (app launch).
      */
     fun bin(argv: List<String>, home: File, shim: () -> String?): Parsed? {
         if (argv.size < 2 || !argv[0].equals("exec", ignoreCase = true)) return null
         val name = argv[1]
         if ('/' in name || '\\' in name || name == "." || name == ".." || '\u0000' in name)
-            return Parsed.Refuse("exec $name: exec looks up one name in \$HOME/bin, not a path; nothing was run")
-        // The verbs [parse] owns (shells, runtimes, the names that are not installed) never reach the $HOME/bin lookup.
+            return Parsed.Refuse("exec $name: exec looks up one name in \$HOME/bin or \$HOME/.local/bin, not a path; nothing was run")
+        // The verbs [parse] owns (shells, runtimes, the names that are not installed) never reach the bin lookup.
         if (name.lowercase() in SHELLS || name.lowercase() in RUNTIMES || name.lowercase() in NOT_INSTALLED) return null
         if (!BIN_NAME.matches(name)) return null
-        val folder = File(home, "bin")
-        val realFolder = runCatching { folder.canonicalFile }.getOrNull() ?: return null
-        if (!realFolder.isDirectory) return null
         val args = argv.drop(2)
-        for (ext in listOf("wasm", "js", "mjs")) {
-            val file = File(folder, "$name.$ext")
-            if (!file.isFile) continue
-            val real = runCatching { file.canonicalFile }.getOrNull()
-                ?: return Parsed.Refuse("exec $name: $name.$ext cannot be resolved; nothing was run")
-            if (real.parentFile != realFolder)
-                return Parsed.Refuse("exec $name: $name.$ext points outside \$HOME/bin; nothing was run")
-            if (args.any { '\u0000' in it || '\u0001' in it })
-                return Parsed.Refuse("an argument of $name has a control character; nothing was run")
-            if (ext != "wasm") return Parsed.Script(Runtime.NODE, real.path, args)
-            if (real.length() == 0L || real.length() > MAX_WASM_BYTES)
-                return Parsed.Refuse("exec $name: $name.wasm is empty or larger than $MAX_WASM_BYTES bytes; nothing was run")
-            val program = shim() ?: return Parsed.Refuse("exec $name: this build has no WASI shim ($WASM_SHIM_ASSET); nothing was run")
-            return Parsed.Wasm(name, args, sha256(real).take(12), wasmProgram(program, name, args))
+        for (dir in BIN_FOLDERS) {
+            val folder = File(home, dir)
+            val realFolder = runCatching { folder.canonicalFile }.getOrNull() ?: continue
+            if (!realFolder.isDirectory) continue
+            for (ext in BIN_EXTS) {
+                val file = File(folder, "$name.$ext")
+                if (!file.isFile) continue
+                val real = runCatching { file.canonicalFile }.getOrNull()
+                    ?: return Parsed.Refuse("exec $name: $name.$ext cannot be resolved; nothing was run")
+                if (real.parentFile != realFolder)
+                    return Parsed.Refuse("exec $name: $name.$ext points outside \$HOME/$dir; nothing was run")
+                if (args.any { '\u0000' in it || '\u0001' in it })
+                    return Parsed.Refuse("an argument of $name has a control character; nothing was run")
+                if (ext != "wasm") return Parsed.Script(Runtime.NODE, real.path, args)
+                if (real.length() == 0L || real.length() > MAX_WASM_BYTES)
+                    return Parsed.Refuse("exec $name: $name.wasm is empty or larger than $MAX_WASM_BYTES bytes; nothing was run")
+                val program = shim() ?: return Parsed.Refuse("exec $name: this build has no WASI shim ($WASM_SHIM_ASSET); nothing was run")
+                return Parsed.Wasm(name, args, sha256(real).take(12), wasmProgram(program, name, args, dir))
+            }
         }
         return null
     }
 
-    /** The node program for `$HOME/bin/<name>.wasm`: the WASI shim text, then one call that runs the file and exits with its code. */
-    fun wasmProgram(shim: String, name: String, args: List<String>): String =
-        shim.trimEnd() + "\n;wkWasiRun(process.env.HOME + ${jsText("/bin/$name.wasm")}, ${jsText(name)}, " +
+    /** The node program for `<folder>/<name>.wasm` (folder `bin` or `.local/bin` under HOME): the WASI shim text, then one call that runs the file and exits with its code. */
+    fun wasmProgram(shim: String, name: String, args: List<String>, folder: String = "bin"): String =
+        shim.trimEnd() + "\n;wkWasiRun(process.env.HOME + ${jsText("/$folder/$name.wasm")}, ${jsText(name)}, " +
             "[${args.joinToString(",") { jsText(it) }}])" +
             ".then((c) => { process.exitCode = c }, (e) => { process.stderr.write(\"wk wasm: \" + (e && e.message || e) + \"\\n\"); process.exitCode = 99 });\n"
 
@@ -254,7 +260,7 @@ object ExecTool {
         return RuntimeHost.execute(ctx, code.runtime, code.code, dir, TIMEOUT_SEC, code.args, code.file, code.modules).put("workDir", dir.path)
     }
 
-    /** Runs a harness-approved `$HOME/bin/<name>.wasm` in the packaged node ([Parsed.Wasm.code]). The audit line names the module and its sha256 prefix. */
+    /** Runs a harness-approved `<name>.wasm` from `$HOME/bin` or `$HOME/.local/bin` in the packaged node ([Parsed.Wasm.code]). The audit line names the module and its sha256 prefix. */
     fun runWasm(ctx: Context, wasm: Parsed.Wasm): JSONObject {
         val dir = workDir(ctx)
         Log.i("AppBotShell", "wkappbot_cli exec wasm ${wasm.name}: sha256=${wasm.sha256} ${wasm.args.size} args")
