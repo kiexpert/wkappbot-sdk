@@ -1,4 +1,4 @@
-// Selftest: authorize, advance the clock, refresh, tools/list through a fake phone, revoke -> 401.
+// Selftest: a new Claude registration goes to the phone; a relay grant made earlier can authorize, advance the clock, refresh, tools/list through a fake phone, revoke -> 401.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import gateway from "../src/index.js";
@@ -9,6 +9,8 @@ const PHONE_TOKEN = "p".repeat(64);
 let phoneRevoked = false, clock = Date.now();
 Date.now = () => clock;
 const kv = new Map();
+const forwarded = [];
+const PHONE_CLIENT = "appbot_" + "c".repeat(32);
 const stub = { async fetch(target, init = {}) {
   const path = new URL(target).pathname;
   if (path === "/relay-kv") {
@@ -19,6 +21,11 @@ const stub = { async fetch(target, init = {}) {
   }
   if (path === "/forward") {
     const p = JSON.parse(init.body);
+    forwarded.push(p);
+    // the phone's own OAuth: public routes, no bearer
+    if (p.path === "/register") return Response.json({ client_id: PHONE_CLIENT }, { status: 201 });
+    if (p.path.startsWith("/authorize/status")) return Response.json({ state: "pending" });
+    if (p.path === "/token") return Response.json({ access_token: "a".repeat(64), refresh_token: "b".repeat(64), token_type: "Bearer" });
     if (p.headers.authorization !== "Bearer " + PHONE_TOKEN || phoneRevoked)
       return new Response("", { status: 401 });
     return Response.json({ jsonrpc: "2.0", id: 1, result: { tools: [{ name: "a11y_tree" }] } });
@@ -29,6 +36,12 @@ const env = { DEVICE: { idFromName: () => "x", get: () => stub }, DEVICE_KEY: "a
 const call = (path, init = {}) => gateway.fetch(new Request(BASE + path, init), env);
 const form = o => ({ method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(o).toString() });
 let n = 0;
+let seeded = 0;
+const oldRelayClient = () => {
+  const id = "rly_" + String(++seeded).padStart(32, "0");
+  kv.set("client:" + id, JSON.stringify({ redirect_uris: [CB], created_at: clock }));
+  return id;
+};
 const step = async (name, fn) => { await fn(); n++; console.log("PASS " + name); };
 
 const verifier = randomBytes(32).toString("base64url");
@@ -41,10 +54,23 @@ await step("metadata is served by the Worker (PKCE S256, revocation)", async () 
   assert.equal(m.revocation_endpoint, BASE + "/revoke");
   assert.deepEqual((await (await call("/.well-known/oauth-protected-resource/mcp")).json()).authorization_servers, [BASE]);
 });
-await step("register accepts only Claude callbacks for relay clients", async () => {
-  const r = await call("/register", { method: "POST", body: JSON.stringify({ redirect_uris: [CB] }) });
-  assert.equal(r.status, 201); client = (await r.json()).client_id; assert.match(client, /^rly_[0-9a-f]{32}$/);
+await step("a Claude registration goes to the phone's own OAuth, not to a relay client", async () => {
+  const body = JSON.stringify({ redirect_uris: [CB] });
+  const r = await call("/register", { method: "POST", body });
+  assert.equal(r.status, 201); assert.equal((await r.json()).client_id, PHONE_CLIENT);
+  assert.deepEqual([forwarded.at(-1).path, forwarded.at(-1).body], ["/register", body]);
 });
+await step("the consent page can read /authorize/status through the bridge", async () => {
+  const r = await call("/authorize/status?id=abc");
+  assert.equal(r.status, 200); assert.equal((await r.json()).state, "pending");
+  assert.equal(forwarded.at(-1).path, "/authorize/status?id=abc");
+});
+await step("a Claude client's phone token is not copied into the vault", async () => {
+  const r = await gateway.fetch(new Request(BASE + "/token", form({ grant_type: "authorization_code", client_id: PHONE_CLIENT, redirect_uri: CB, code: "c" })),
+    { ...env, AUTH_GITHUB_TOKEN: "synthetic" });
+  assert.equal(r.status, 200); assert.equal(r.headers.get("x-appbot-vault"), null);
+});
+client = oldRelayClient();
 await step("authorize rejects a wrong phone token and a bad redirect", async () => {
   const q = { response_type: "code", client_id: client, redirect_uri: CB, code_challenge: challenge, code_challenge_method: "S256", state: "s1" };
   assert.equal((await call("/authorize?" + new URLSearchParams(q))).status, 200);
@@ -72,6 +98,11 @@ await step("tools/list reaches the fake phone with the phone token", async () =>
   const r = await call("/mcp", { method: "POST", headers: { authorization: "Bearer " + tokens.access_token, "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
   assert.equal(r.status, 200); assert.equal((await r.json()).result.tools[0].name, "a11y_tree");
 });
+await step("a rly_ token still cannot write: the phone gets only the pasted token, never an OAuth one", async () => {
+  // the phone's write right needs its own OAuth access token; a relay grant forwards exactly what the owner pasted
+  assert.equal(forwarded.at(-1).headers.authorization, "Bearer " + PHONE_TOKEN);
+  assert.deepEqual(Object.keys(forwarded.at(-1).headers).sort(), ["accept", "authorization", "content-type"]);
+});
 await step("clock +2 h: access still valid; refresh returns the same refresh token, retry works", async () => {
   clock += 2 * 3600e3;
   const mcp = t => call("/mcp", { method: "POST", headers: { authorization: "Bearer " + t, "content-type": "application/json" }, body: "{}" });
@@ -95,7 +126,7 @@ await step("revoke ends everything: access and refresh both 401 / invalid_grant"
   assert.equal((await call("/token", form({ grant_type: "refresh_token", client_id: client, refresh_token: tokens.refresh_token }))).status, 400);
 });
 await step("a phone-side revoke (phone returns 401) ends the grant", async () => {
-  const c = (await (await call("/register", { method: "POST", body: JSON.stringify({ redirect_uris: [CB] }) })).json()).client_id;
+  const c = oldRelayClient();
   const q = { response_type: "code", client_id: c, redirect_uri: CB, code_challenge: challenge, code_challenge_method: "S256" };
   const cd = new URL((await call("/authorize", form({ ...q, phone_token: PHONE_TOKEN }))).headers.get("location")).searchParams.get("code");
   const t = await (await call("/token", form({ grant_type: "authorization_code", client_id: c, redirect_uri: CB, code: cd, code_verifier: verifier }))).json();

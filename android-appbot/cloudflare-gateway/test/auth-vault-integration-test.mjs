@@ -40,6 +40,7 @@ const stub = {
     const path = new URL(typeof uri === "string" ? uri : uri.url).pathname;
     if (path === "/status") return Response.json({ online: true });
     if (path === "/vault-key") return new Response(master);
+    if (path === "/relay-kv") return Response.json({ value: null }); // no record: not a Claude client
     if (path !== "/forward") throw Error("Unexpected private DO path " + path);
     const payload = JSON.parse(options.body);
     const params = new URLSearchParams(payload.body);
