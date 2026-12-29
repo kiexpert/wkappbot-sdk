@@ -71,6 +71,23 @@ object ShellTool {
         }
     }
 
+    /**
+     * Runs one program with its arguments directly ([program] is an absolute path: a bundled tool's link in runtimes/bin),
+     * under exec's environment: the same HOME, TMPDIR, PATH (runtimes/bin first), work folder and timeout. Nothing is
+     * logged here: the caller writes the audit line (the subcommand summary only, never an argument value).
+     */
+    fun runProgram(ctx: Context, program: String, args: List<String>, dir: File, timeoutSec: Long = TIMEOUT_SEC,
+                   started: (Process) -> Unit = {}): String {
+        val shell = shell(ctx)
+        val runtimes = runCatching { RuntimeHost.environment(ctx, dir) }.getOrDefault(emptyMap())
+        val env = runtimes + environment(ctx, shell.path, runtimes["PATH"]) + CliBroker.environment(ctx)
+        return try {
+            ShellProcess.run(listOf(program) + args, dir, env, timeoutSec * 1000, ::kill, started).toString()
+        } catch (e: java.io.IOException) {
+            JSONObject().put("ok", false).put("error", "could not start ${program.substringAfterLast('/')}: ${e.message}").toString()
+        }
+    }
+
     fun waitForExit(process: Process, timeoutSec: Long): Boolean = ShellProcess.waitForExit(process, timeoutSec * 1000)
 
     /** Waits for a started process (its stdin already closed) and gives the capped result. */

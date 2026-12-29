@@ -13,7 +13,7 @@ dependencies {
 val sharedFromApp = listOf("McpActionGate.kt", "GhCommentRule.kt", "GhShape.kt", "McpSessionIds.kt", "McpGateStage.kt", "AiPairing.kt", "ClientRegistry.kt", "HarnessVerdict.kt",
     "McpSessionRecorder.kt", "SessionLog.kt", "SessionExport.kt", "SessionPull.kt", "AiNotificationCore.kt", "AiMailbox.kt", "AiWake.kt", "LocalAiTools.kt",
     "OutputBudget.kt", "ParityTable.kt", "BackgroundTasks.kt", "AgentDispatch.kt", "AgentCliNotices.kt", "CodeRouter.kt", "NotificationEventGate.kt", "McpArgs.kt", "RequiredSkills.kt", "GateReceipts.kt", "McpBackend.kt", "McpDispatcher.kt", "McpIsolatedDiagnostic.kt", "OwnerWriteConsent.kt",
-    "FlowFormat.kt", "FlowBook.kt", "FlowRunner.kt", "FlowSteps.kt", "FlowDispatch.kt", "PhoneSteps.kt", "WkadbPolicy.kt", "WkadbGuestHost.kt", "PcmProbePolicy.kt")
+    "FlowFormat.kt", "FlowBook.kt", "FlowRunner.kt", "FlowSteps.kt", "FlowDispatch.kt", "PhoneSteps.kt", "WkadbPolicy.kt", "WkadbGuestHost.kt", "PcmProbePolicy.kt", "ui/UiSlotHost.kt")
 val sharedSources = tasks.register<Sync>("sharedAppSources") {
     from("../app/src/main/java/kr/kivilab/appbot") { include(sharedFromApp) }
     into(layout.buildDirectory.dir("shared-kotlin"))

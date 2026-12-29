@@ -45,6 +45,8 @@ internal fun HomeDictationCardFrame(title: String, subtitle: String?, header: (@
 
 @Composable
 internal fun HomeDictationCard(visible: Boolean, draft: AiNotificationDraft, onOpen: () -> Unit) {
+    // Default-OFF opt-in (appbot_ui_slot/enabled): null -> the existing home card below, unchanged.
+    val slotDoc = rememberUiSlotHomeDoc()
     val subtitle = if (BuildConfig.OFFLINE_DICTATION) null
         else stringResource(R.string.dictation_home_archive_only)
     val title = stringResource(R.string.dictation_home_title)
@@ -53,9 +55,15 @@ internal fun HomeDictationCard(visible: Boolean, draft: AiNotificationDraft, onO
             showGuideState = true, guideTitle = title) }
     } else null
     HomeDictationCardFrame(title, subtitle, header) {
-        if (visible) PrivateDictationTimeline(draft, Modifier.fillMaxWidth(), compact = true) {}
-        TextButton(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp).testTag("home_dictation_open")) {
-            Text(stringResource(R.string.dictation_home_open), color = MaterialTheme.colorScheme.onPrimaryContainer)
+        if (slotDoc != null) {
+            UiSlotSurface(slotDoc, Modifier.fillMaxWidth(), onAction = { action ->
+                if (action == "wkhush.records") onOpen()
+            })
+        } else {
+            if (visible) PrivateDictationTimeline(draft, Modifier.fillMaxWidth(), compact = true) {}
+            TextButton(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp).testTag("home_dictation_open")) {
+                Text(stringResource(R.string.dictation_home_open), color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
         }
     }
 }

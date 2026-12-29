@@ -74,6 +74,27 @@ object RuntimeHost {
 
     private fun abi(ctx: Context) = when (nativeDir(ctx).name) { "arm64" -> "arm64-v8a"; else -> nativeDir(ctx).name }
 
+    /** The small command line tools this build stages into runtimes/bin (tools.py index keys `bin/<name>`), by name. */
+    private fun toolIndex(ctx: Context): JSONObject? =
+        index(ctx)?.optJSONObject("tools")?.optJSONObject(abi(ctx))
+
+    /** The names of the bundled small tools in this build (gh, jq, rg, ...); empty when it ships none. */
+    fun bundledTools(ctx: Context): Set<String> =
+        toolIndex(ctx)?.keys()?.asSequence()?.filter { it.startsWith("bin/") && it.indexOf('/', 4) < 0 }
+            ?.map { it.removePrefix("bin/") }?.toSet() ?: emptySet()
+
+    /**
+     * The runtimes bin link of a bundled tool (files/runtimes/bin/<name>, a link to its file in the native library
+     * folder: for a guarded tool such as gh the wkguard-tool.sh script), or null when this build does not ship it.
+     * Makes sure the links exist ([prepare]) before it answers.
+     */
+    fun bundledTool(ctx: Context, name: String): File? {
+        if (name.isEmpty() || '/' in name || name == "." || name == "..") return null
+        if (toolIndex(ctx)?.has("bin/$name") != true || !installed(ctx)) return null
+        val root = runCatching { prepare(ctx) }.getOrNull() ?: return null
+        return File(root, "bin/$name").takeIf { it.exists() }
+    }
+
     /** Unpacks the stdlib and makes the links; redone when the runtimes or the APK's install folder change. */
     private fun prepare(ctx: Context): File = synchronized(unpack) {
         val index = index(ctx) ?: error("the runtimes are not packaged in this build")

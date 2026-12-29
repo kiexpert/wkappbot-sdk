@@ -439,6 +439,59 @@ def test_sigint():
         check([x["seq"] for x in parsed] == list(range(len(parsed))), "seq stays contiguous across SIGINT")
 
 
+def test_sigint_backpressure():
+    print("== SIGINT while stdout is backpressured")
+    if not sys.platform.startswith("linux"):
+        print("  skip (Linux pipe sizing and observation)")
+        return
+    import fcntl
+    import termios
+    import array
+    p = subprocess.Popen([BIN, "--shorthand", "--jsonl", "--synth", "loop", "--fast"],
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+    cap = fcntl.fcntl(p.stdout.fileno(), fcntl.F_SETPIPE_SZ, 4096)
+    deadline = time.monotonic() + 5
+    n = array.array("i", [0])
+    try:
+        while time.monotonic() < deadline:
+            fcntl.ioctl(p.stdout.fileno(), termios.FIONREAD, n, True)
+            if n[0] >= cap - 512:
+                break
+            time.sleep(0.001)
+        check(n[0] >= cap - 512, "slow consumer fills the pipe")
+        # Let producer enter blocking write, then interrupt it before draining.
+        time.sleep(0.05)
+        p.send_signal(signal.SIGINT)
+        out, err = p.communicate(timeout=10)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.communicate()
+        check(False, "backpressured CLI ends after consumer drains")
+        return
+    check(p.returncode == 0, "backpressured SIGINT exits 0")
+    parsed = [json.loads(line) for line in lines_of(out)]
+    check(bool(parsed) and parsed[-1]["status"] == "ended", "backpressured SIGINT emits end")
+    check([x["seq"] for x in parsed] == list(range(len(parsed))), "backpressured SIGINT loses no row")
+    summary = re.search(r"rows=(\d+)", err)
+    check(bool(summary) and int(summary.group(1)) == len(parsed), "summary equals delivered rows")
+    with open("/dev/full", "wb") as full:
+        failed_output = subprocess.run([BIN, "--shorthand", "--jsonl", "--synth", "train_clean", "--fast"],
+                                       stdout=full, stderr=subprocess.PIPE, text=True, timeout=10)
+    check(failed_output.returncode == 1, "unrecoverable stdout failure returns 1")
+    check("stop=output_error" in failed_output.stderr and "delivered=0 produced=" in failed_output.stderr,
+          "stdout failure reports delivered versus produced")
+    closed = subprocess.Popen([BIN, "--shorthand", "--jsonl", "--synth", "loop", "--fast"],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    closed.stdout.close()
+    closed.stdout = None
+    _, closed_err = closed.communicate(timeout=10)
+    check(closed.returncode == 1, "closed consumer returns output error instead of SIGPIPE")
+    check("stop=output_error" in closed_err and "stdout delivery failed:" in closed_err,
+          "closed consumer reports output failure and row counts")
+
+
+
+
 def test_self_echo():
     print("== --self-echo (Self-Echo Suppressor, silent synthetic loopback)")
     # --self-echo requires --speak (fail-closed)
@@ -605,6 +658,7 @@ def main():
     test_wav_stdin()
     test_wav_chunks_and_names()
     test_sigint()
+    test_sigint_backpressure()
     test_self_echo()
     test_utf8_output()
     print("wkhush CLI contract test: checks=%d failed=%d -> %s" % (checks, failed, "PASS" if failed == 0 else "FAIL"))

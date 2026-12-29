@@ -925,7 +925,7 @@ class McpServer : Service() {
             .put(tool("core_status", "Report the active Android runtime version and origin"))
             .also { arr -> (updateTools() + AppSettingsTools.schemas() + GitHubTools.schemas()).forEach { arr.put(it) } }
             .also { arr -> TASK_TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
-            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Read-only dictation diagnostics: dictation status, model-status, review-status, archive-status. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI. To start a sector send an ARGV ARRAY with background true: [\"exec\",\"Agent.cmd\",\"--model\",\"agy\",\"--brief\",\"<text holding three wkappbot skill read lines>\"]; it returns a task_id at once, read it with task_status, then the answer with ai_recv. A ChatGPT-plan sector (--model codex) that needs the owner's sign-in answers with one sign-in address; add --new-login after --model codex only to replace a waiting address with a fresh one (the old address stops working).", JSONObject()
+            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Bundled GitHub CLI: send an ARGV ARRAY [\"exec\",\"gh\",\"<args>...\"] (e.g. pr list, auth status, api ...); the harness judges it as a gh line before the app's bundled gh runs. Read-only dictation diagnostics: dictation status, model-status, review-status, archive-status. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI. To start a sector send an ARGV ARRAY with background true: [\"exec\",\"Agent.cmd\",\"--model\",\"agy\",\"--brief\",\"<text holding three wkappbot skill read lines>\"]; it returns a task_id at once, read it with task_status, then the answer with ai_recv. A ChatGPT-plan sector (--model codex) that needs the owner's sign-in answers with one sign-in address; add --new-login after --model codex only to replace a waiting address with a fresh one (the old address stops working).", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
                     .put(JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))))))
@@ -1094,35 +1094,47 @@ class McpServer : Service() {
                     ExecTool.load(parsed, ExecTool.workDir(applicationContext), applicationContext.dataDir, ExecTool.home(applicationContext.filesDir))
                 else -> parsed
             }
-            // `exec <name> [args...]`, not a shell or a runtime: a program in $HOME/bin — `<name>.wasm` with the WASI shim,
-            // else `<name>.js` / `<name>.mjs` read and judged like any script file. No such file keeps the app launch.
+            // `exec <name> [args...]`, not a shell or a runtime: a bundled tool first (`exec gh ...`, when this build
+            // ships it), then a program in $HOME/bin — `<name>.wasm` with the WASI shim, else `<name>.js` / `<name>.mjs`
+            // read and judged like any script file. No such file keeps the app launch.
             if (shell == null && exec == null) {
                 val home = ExecTool.home(applicationContext.filesDir)
-                exec = when (val bin = ExecTool.bin(argv, home) { wasmShimText(applicationContext) }) {
+                val bundled = RuntimeHost.bundledTools(applicationContext).filterTo(HashSet()) { it in ExecTool.DIRECT_BUNDLED }
+                exec = when (val bin = ExecTool.bin(argv, home, bundled) { wasmShimText(applicationContext) }) {
                     is ExecTool.Parsed.Script -> ExecTool.load(bin, ExecTool.workDir(applicationContext), applicationContext.dataDir, home)
                     else -> bin
                 }
             }
+            // A bundled tool runs as its own typed argv only (as a typed gh does): a string command is never split for it.
+            if (exec is ExecTool.Parsed.Bundled && (raw !is JSONArray || (0 until raw.length()).any { raw.opt(it) !is String }))
+                return textResult("exec ${exec.name} requires typed string argv", true)
             val execRun = exec as? ExecTool.Parsed.Run
+            // The harness judges a bundled tool as its own line (`gh ...`), as `exec bash -c` does with its command text.
+            val bundledLine = (exec as? ExecTool.Parsed.Bundled)?.let { ExecTool.bundledLine(it) }
             val judged = when (val e = exec) {
                 is ExecTool.Parsed.Code -> ExecTool.guardedArgv(e)
                 is ExecTool.Parsed.Wasm -> ExecTool.guardedWasmArgv(e)
                 else -> argv
             }
-            val shellText = shell ?: execRun?.command ?: when (val e = exec) {
+            val shellText = shell ?: execRun?.command ?: bundledLine ?: when (val e = exec) {
                 is ExecTool.Parsed.Code -> (listOf(e.code) + e.args).joinToString(" ")
                 is ExecTool.Parsed.Wasm -> e.code
                 else -> null
             }
             // A GitHub write is judged once, as its gh command (below): its JSON argv says nothing the gh line does not.
             val githubWrite = GitHubWriteTools.owns(argv) || GitHubReviewLifecycle.owns(argv)
-            if (!githubWrite) CoreCommandGate.refusal(applicationContext, CoreCommandGate.cliLine(judged, shell ?: execRun?.command), shellText)
+            if (!githubWrite) CoreCommandGate.refusal(applicationContext, bundledLine ?: CoreCommandGate.cliLine(judged, shell ?: execRun?.command), shellText)
                 ?.let { return textResult(it, true) }
             // Every local file the judged node script loads is judged on its own, with the same gate, before anything runs.
             // Every GitHub write is also judged as the gh command that means the same, whole.
             val gh = GitHubWriteTools.parse(argv)?.let { GhShape.line(it.method, it.route, it.body) }
                 ?: GitHubReviewLifecycle.parse(argv)?.let { GhShape.lifecycle(it.verb, it.repo, it.number) }
             gh?.let { line -> CoreCommandGate.ghRefusal(applicationContext, line)?.let { return textResult(it, true) } }
+            // `exec gh ...` (the bundled GitHub CLI) is judged as that gh line at every length: the gh risk floor (a
+            // repository or ref deletion, a forced ref update) runs before the bundled tool can start.
+            if ((exec as? ExecTool.Parsed.Bundled)?.name == "gh") bundledLine?.let { line ->
+                CoreCommandGate.ghRefusal(applicationContext, line)?.let { return textResult(it, true) }
+            }
             (exec as? ExecTool.Parsed.Code)?.let { code ->
                 for (module in code.modules) {
                     val own = ExecTool.Parsed.Code(code.runtime, module.text)
@@ -1205,6 +1217,7 @@ class McpServer : Service() {
                 return textResult(reply.toString(),reply.has("error")).also { if(!reply.has("error")) it.put("structuredContent",reply) }
             }
             if (GitHubReadRouter.owns(argv)) {
+                GitHubAccountReads.refusal(argv, ownerAsk != null)?.let { return textResult(it, true) }
                 val reply = GitHubReadRouter.call(argv, BuildConfig.OWNER_GIT_RELEASE, ownerGitOAuth, OwnerGitWorkspace.githubReads(applicationContext))
                 return textResult(reply.toString(), reply.has("error")).also {
                     if (!reply.has("error") || GitHubReadRouter.isLog(argv)) it.put("structuredContent", reply)
@@ -1290,7 +1303,7 @@ class McpServer : Service() {
             // Verbs only the host can run (WebView, accessibility node) must not be shadowed by the core's own wkappbot_cli.
             when (argv.getOrNull(0)?.lowercase()) {
                 "browser" -> return BrowserTools.cli(applicationContext, argv, controlReturn).let { textResult(it, it.contains("\"ok\":false")) }
-                // exec bash -c "<cmd>" (harness-gated above) and exec <package|label> / $HOME/bin/<name>: host-run, the core answers "unsupported command" for exec
+                // exec bash -c "<cmd>" (harness-gated above), exec gh ... (bundled, harness-gated above), exec <package|label> / $HOME/bin/<name>: host-run, the core answers "unsupported command" for exec
                 "exec" -> return execCli(argv, exec)
                 "youtube" -> if (argv.getOrNull(1)?.lowercase() == "skip") {
                     val svc = AppBotA11yService.instance
@@ -1393,6 +1406,7 @@ class McpServer : Service() {
         is ExecTool.Parsed.Refuse -> textResult(ex.message, true)
         is ExecTool.Parsed.Code -> ExecTool.run(this, ex).let { textResult(it.toString(), !it.optBoolean("ok")) }
         is ExecTool.Parsed.Wasm -> ExecTool.runWasm(this, ex).let { textResult(it.toString(), !it.optBoolean("ok")) }
+        is ExecTool.Parsed.Bundled -> ExecTool.runBundled(this, ex).let { textResult(it.toString(), !it.optBoolean("ok")) }
         // a script file is loaded (or refused) before the gate; one that was not never runs
         is ExecTool.Parsed.Script -> textResult("exec: the script was not judged; nothing was run", true)
         null -> appLaunchCliResult(argv.getOrNull(1).orEmpty())

@@ -583,6 +583,12 @@ github_read = {
     "github_get_pr_reactions",
     "github_get_pr_review_comment_reactions",
     "github_search_repositories",
+    "github_get_profile",
+    "github_get_user_login",
+    "github_list_repositories",
+    "github_list_user_orgs",
+    "github_list_user_org_memberships",
+    "github_get_repo_collaborator_permission",
 }
 github_write = {
     "github_add_comment_to_issue",

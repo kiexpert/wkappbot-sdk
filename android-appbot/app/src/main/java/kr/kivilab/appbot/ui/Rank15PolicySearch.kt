@@ -144,6 +144,15 @@ internal class Rank15PolicySearch private constructor(
         return Result(Status.CANDIDATE_ONLY, candidates, scored, stage1Scored, topTied)
     }
 
+    /** Uses exactly the signed policy's fine-stage metric; candidate-only, no auto-accept. */
+    internal fun localFineDistance(sequence: IntArray, reference: IntArray): Double? {
+        if (!validSequence(sequence) || !validSequence(reference)) return null
+        val p = policy.fineResample
+        return score(representation(sequence, p, cmvnFor(policy.fineFeature)), reference,
+            p, policy.fineBand, policy.fineFeature, policy.fineDistance,
+            policy.fineHuberDelta.toFloat(), policy.fineSetrankWeight.toFloat()).toDouble()
+    }
+
     private fun aggregate(scores: DoubleArray): Double {
         if (scores.size == 1) return scores[0]
         var m = scores[0]

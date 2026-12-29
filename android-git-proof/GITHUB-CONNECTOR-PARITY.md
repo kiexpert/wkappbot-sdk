@@ -12,7 +12,7 @@ The `not_implemented` names stay in `tools/list`: the shared contract (`android-
 
 ## Inventory (89 connector tools)
 
-42 locally implemented, 35 explicitly return `not_implemented`, 1 not yet advertised, 11 native Git overlaps excluded. This count does not imply Android build, permission, or device verification.
+48 locally implemented, 29 explicitly return `not_implemented`, 1 not yet advertised, 11 native Git overlaps excluded. This count does not imply Android build, permission, or device verification.
 
 - `github_add_comment_to_issue` — owner-scoped adapter; JVM only
 - `github_add_issue_assignees` — pending
@@ -56,10 +56,10 @@ The `not_implemented` names stay in `tools/list`: the shared contract (`android-
 - `github_get_pr_info` — adapter, JVM only
 - `github_get_pr_reactions` — public read implemented locally
 - `github_get_pr_review_comment_reactions` — public read implemented locally
-- `github_get_profile` — pending
+- `github_get_profile` — paired-owner account read implemented locally (GET /user)
 - `github_get_repo` — public read, adapter, JVM only
-- `github_get_repo_collaborator_permission` — pending
-- `github_get_user_login` — pending
+- `github_get_repo_collaborator_permission` — public read with paired-owner repository fallback implemented locally
+- `github_get_user_login` — paired-owner account read implemented locally (GET /user)
 - `github_get_users_recent_prs_in_repo` — pending
 - `github_label_pr` — owner-scoped adapter; JVM only
 - `github_list_installations` — pending
@@ -68,11 +68,11 @@ The `not_implemented` names stay in `tools/list`: the shared contract (`android-
 - `github_list_pull_request_review_threads` — public read, adapter, JVM only; resolution state not reported (GitHub answers it only over GraphQL)
 - `github_list_pull_request_reviews` — public read implemented locally
 - `github_list_recent_issues` — one repository (argument, or the paired enrollment), adapter, JVM only
-- `github_list_repositories` — pending
+- `github_list_repositories` — public listing with owner, paired-owner `/user/repos` without owner, implemented locally
 - `github_list_repositories_by_affiliation` — pending
 - `github_list_repositories_by_installation` — pending
-- `github_list_user_org_memberships` — pending
-- `github_list_user_orgs` — pending
+- `github_list_user_org_memberships` — paired-owner account read implemented locally (GET /user/memberships/orgs)
+- `github_list_user_orgs` — paired-owner account read implemented locally (GET /user/orgs)
 - `github_lock_issue_conversation` — pending
 - `github_mark_pull_request_ready_for_review` — adapter, JVM only
 - `github_merge_pull_request` — owner-scoped adapter; JVM only
