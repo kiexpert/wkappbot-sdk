@@ -27,15 +27,22 @@ internal object Rank15PublicCandidateAssets {
      * Opt-in policy-scored review: reads the signed engine policy of the active OTA bundle
      * ([DictationEngineOta.activePolicy]) and runs the round-4 policy engine. Returns null when no
      * policy is active or this engine does not support it, so callers can keep [reviewAlignedSequence].
-     * [mode] 0 = normal, 1 = whisper variant. Still candidate-only and not wired to live capture.
+     * [mode] 0 = normal, 1 = whisper variant. [rateBucket] is the measured rate for local lookup
+     * (default 1 is only the baseline reference). Still candidate-only and not wired to live capture.
      */
     suspend fun reviewWithActivePolicy(
         context: Context,
         bank: Rank15PublicCandidateBundle,
         rank15: IntArray,
         mode: Int = 0,
-    ): Rank15PublicCandidateBundle.PolicyReview? = withContext(Dispatchers.Default) {
+        rateBucket: String = "1",
+    ): Rank15PublicCandidateBundle.PolicyReview? = withContext(Dispatchers.IO) {
         val policy = DictationEngineOta.activePolicy(context) ?: return@withContext null
-        bank.policyReviewAlignedSequence(rank15.copyOf(), policy, mode)
+        val sequence = rank15.copyOf()
+        if (!policy.localJoinEnabled || !policy.modeSplit || mode !in 0..1)
+            return@withContext bank.policyReviewAlignedSequence(sequence, policy, mode)
+        Rank15LocalDb.open(context, policy, mode, rateBucket)?.use { local ->
+            bank.policyReviewWithLocal(sequence, policy, mode, local)
+        } ?: if (policy.localPublicFallback) bank.policyReviewAlignedSequence(sequence, policy, mode) else null
     }
 }
