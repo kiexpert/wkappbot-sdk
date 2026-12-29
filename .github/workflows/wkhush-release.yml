@@ -5,8 +5,11 @@ name: wkhush builds
 on:
   pull_request:
     paths: ['experiments/wk-shorthand-cpp/**', '.github/workflows/wkhush-release.yml']
+  # main too, so main itself is proven and not only the requests (the path filter is not applied to tags)
   push:
+    branches: [main]
     tags: ['wkhush-v*']
+    paths: ['experiments/wk-shorthand-cpp/**', '.github/workflows/wkhush-release.yml']
   workflow_dispatch:
 
 permissions:
@@ -57,7 +60,11 @@ jobs:
           cd "$SRC"
           ./build.sh
           [ "$RUNNER_OS" != Windows ] || cp wkhush wkhush.exe
-          out=$(python tests/test_wkhush_cli.py); printf '%s\n' "$out" | tail -3
+          # a red run must still show its rows: without "|| rc" the step ends before anything is printed
+          rc=0; out=$(python tests/test_wkhush_cli.py) || rc=$?
+          printf '%s\n' "$out" | grep -a 'FAIL' || true
+          printf '%s\n' "$out" | tail -3
+          [ "$rc" = 0 ]
           # a skipped test must not pass for a tested build
           printf '%s\n' "$out" | grep -q 'failed=0 -> PASS'
       - name: Package with the licences of what is linked in

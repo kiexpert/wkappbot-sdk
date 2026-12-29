@@ -56,6 +56,7 @@ def check(ok, what):
 def run(args, **kw):
     kw.setdefault("capture_output", True)
     kw.setdefault("text", True)
+    kw.setdefault("encoding", "utf-8")  # the program writes UTF-8; Windows would otherwise decode as cp1252
     return subprocess.run([BIN] + args, **kw)
 
 
@@ -342,7 +343,7 @@ def test_sigint():
         print("  skip (non-posix signal delivery)")
         return
     p = subprocess.Popen([BIN, "--shorthand", "--jsonl", "--fingerprints", "--synth", "loop"],
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
     time.sleep(1.5)
     p.send_signal(signal.SIGINT)
     try:
@@ -466,7 +467,55 @@ def test_self_echo():
           "--self-echo --fingerprints appends 12 fingerprint keys after the 4 self keys")
 
 
+# Runs in its own console (so there is a real screen to read): old code page first, then wkhush, then the screen text.
+CONSOLE_PROBE = r"""
+import ctypes, subprocess, sys
+from ctypes import wintypes
+k = ctypes.windll.kernel32
+k.GetStdHandle.restype = wintypes.HANDLE
+class COORD(ctypes.Structure):
+    _fields_ = [("X", ctypes.c_short), ("Y", ctypes.c_short)]
+class INFO(ctypes.Structure):
+    _fields_ = [("size", COORD), ("cursor", COORD), ("attr", wintypes.WORD), ("window", ctypes.c_short * 4), ("max", COORD)]
+k.SetConsoleOutputCP(437)
+subprocess.run([sys.argv[1], "--shorthand", "--speak", "--self-echo", "--synth", "self_loop_140", "--fast"],
+               stderr=subprocess.DEVNULL)
+after = k.GetConsoleOutputCP()
+h = wintypes.HANDLE(k.GetStdHandle(-11))
+info = INFO()
+k.GetConsoleScreenBufferInfo(h, ctypes.byref(info))
+n = info.size.X * (info.cursor.Y + 1)
+buf = ctypes.create_unicode_buffer(n + 1)
+got = wintypes.DWORD()
+k.ReadConsoleOutputCharacterW(h, buf, n, COORD(0, 0), ctypes.byref(got))
+open(sys.argv[2], "w", encoding="utf-8").write("%d\n%s" % (after, buf.value))
+"""
+
+
+def test_utf8_output():
+    print("== the self-voice tag is UTF-8, also on a Windows console")
+    args = ["--shorthand", "--speak", "--self-echo", "--synth", "self_loop_140", "--fast"]
+    tag = "wkhush \ubaa9\uc18c\ub9ac"
+    check(tag.encode("utf-8") in run_bytes(args).stdout, "stdout bytes carry the tag as UTF-8")
+    if os.name != "nt":
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "screen.txt")
+        probe = os.path.join(tmp, "probe.py")
+        with open(probe, "w", encoding="utf-8") as f:
+            f.write(CONSOLE_PROBE)
+        subprocess.run([sys.executable, probe, BIN, out], creationflags=subprocess.CREATE_NEW_CONSOLE, timeout=60)
+        after, screen = "", ""
+        if os.path.isfile(out):
+            with open(out, encoding="utf-8") as f:
+                after, _, screen = f.read().partition("\n")
+        check("\ubaa9" in screen and "\uc18c" in screen, "a console on code page 437 shows the tag")
+        check(after == "437", "the console's code page is put back")
+
+
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="backslashreplace")  # a failing row must print on a cp1252 console too
     if not os.path.isfile(BIN):
         print("wkhush binary not built (%s) - skip (run build.sh first)" % BIN)
         return 0
@@ -481,6 +530,7 @@ def main():
     test_wav_chunks_and_names()
     test_sigint()
     test_self_echo()
+    test_utf8_output()
     print("wkhush CLI contract test: checks=%d failed=%d -> %s" % (checks, failed, "PASS" if failed == 0 else "FAIL"))
     return 0 if failed == 0 else 1
 

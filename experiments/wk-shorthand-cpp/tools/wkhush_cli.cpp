@@ -30,6 +30,11 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #define WKHUSH_ISATTY(fd) _isatty(fd)
 #else
 #include <unistd.h>
@@ -61,6 +66,33 @@ void install_signal_handlers() {
     std::signal(SIGINT, on_stop_signal);
 #endif
 }
+
+#ifdef _WIN32
+// The output is UTF-8 (the self-voice tag is Korean); a console shows it only under the UTF-8 code page. The page it had
+// is put back on every exit: a normal one (atexit), Ctrl+Break or a closed window (the control handler), and Ctrl+C,
+// where the first one lets the program finish its output and a second one kills it.
+UINT g_console_cp = 0;
+
+void restore_console_cp() {
+    if (g_console_cp != 0) SetConsoleOutputCP(g_console_cp);
+}
+
+BOOL WINAPI on_console_control(DWORD event) {
+    static volatile LONG stops = 0;
+    if (event != CTRL_C_EVENT || InterlockedIncrement(&stops) > 1) restore_console_cp();
+    return FALSE;  // the next handler still decides what the event does
+}
+
+void use_utf8_console() {
+    DWORD mode = 0;
+    if (!GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &mode) && !GetConsoleMode(GetStdHandle(STD_ERROR_HANDLE), &mode)) return;
+    const UINT before = GetConsoleOutputCP();
+    if (before == CP_UTF8 || !SetConsoleOutputCP(CP_UTF8)) return;
+    g_console_cp = before;
+    std::atexit(restore_console_cp);
+    SetConsoleCtrlHandler(on_console_control, TRUE);
+}
+#endif
 
 constexpr const char* kWkhushVersion = "0.2.0";
 
@@ -609,6 +641,7 @@ int main(int argc, char** argv) {
     // Ctrl-Z, and NDJSON rows on stdout must keep a bare '\n' terminator.
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
+    use_utf8_console();
 #endif
     Options opt;
     const int pr = parse_args(argc, argv, &opt);
