@@ -5,6 +5,7 @@ import { loadVault } from "./auth-vault.js";
 import { skillsHttp } from "./skills.js";
 import { requiredHttp, REQUIRED_SKILL_IDS } from "./required-skills.js";
 import { handleSeatToken } from "./seat.js";
+import { handleQa } from "./qa.js";
 import { hasContinuationMaterial, continuationRefusal, refusalId } from "./explicit-continuation.js";
 export { DeviceConnection } from "./device-connection.js";
 
@@ -104,6 +105,12 @@ export default {
           return (await loadVault(vaultEnv, deviceId, env.SEAT_CLIENT_ID))?.session || null;
         }
       });
+    }
+    // Red-check triage for this repository's own workflow (GitHub OIDC, no shared secret); see qa.js.
+    if (url.pathname === "/qa" && request.method === "POST") {
+      if (!env.DEVICE) return new Response("Unavailable", { status: 503 }); // no daily counter, no call
+      return handleQa(request, env, { count: async () => (await getDeviceStub(env).fetch("https://device.internal/qa-count",
+        { method: "POST", body: JSON.stringify({ now: Date.now() }) })).json() });
     }
     // Narrow owner CI probe; never return screen contents or OAuth credentials.
     if (url.pathname === "/owner-probe" && request.method === "POST") return handleOwnerProbe(request, env, url, bridgeConfigured);
