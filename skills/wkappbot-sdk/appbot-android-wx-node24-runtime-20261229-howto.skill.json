@@ -3,7 +3,7 @@
   "app": "wkappbot-sdk",
   "title": "AppBot Android runtime boundary howto: prove W^X with a $HOME copy (exit 127), bundle a native tool via tools-pins.json, run Node 24 WebAssembly and worker checks, add wkcli host test",
   "title_ko": "앱봇 Android W^X·Node 24·agy wkappbot 방법: 확인 명령과 검증 절차",
-  "desc": "T2 howto for appbot-android-wx-node24-runtime-20261229: reproduce the W^X result on a phone (copy a static ELF into $HOME -> exit 127 vs in-place jq -> version), bundle a native tool as libwkt_<name>.so through android-appbot/runtimes (tools-pins.json, prepare.py tar_members, wkguard-tool.sh guard rows, guard-test.sh, tools-ci.py), run the Node 24 WebAssembly and worker_threads checks, apply the PR #1514 two-row change, and test the wkappbot CLI client (wkcli-test.py, CliBrokerTest, emulator agyshell).",
+  "desc": "T2 howto for appbot-android-wx-node24-runtime-20261229: reproduce the W^X result on a phone (copy a static ELF into $HOME -> exit 127 vs in-place jq -> version), bundle a native tool as libwkt_<name>.so through android-appbot/runtimes (tools-pins.json, prepare.py tar_members, wkguard-tool.sh guard rows, guard-test.sh, tools-ci.py), run the Node 24 WebAssembly and worker_threads checks, do not apply the PR #1514 worker change (not safe), and test the wkappbot CLI client (wkcli-test.py, CliBrokerTest, emulator agyshell).",
   "steps": [
     "PROVE W^X ON A PHONE (r1762): run from the app's exec shell (python3 or sh): copy a native ELF into $HOME/work/home (e.g. chmod 755 gh) and call it: expect exit 127 with empty stdout and stderr in ~0.6 s (not a timeout even with a 30 s exec cap). Control: `/data/user/0/.../files/runtimes/bin/jq --version` works (jq-1.8.2) because its symlink target is the APK native lib folder, while a copy of that same libwkt_jq.so in $HOME also exits 127. Check the environment: aarch64 Android, non-root uid, SELinux untrusted_app, /sdcard and /data/local/tmp not writable, files/runtimes/bin not writable.",
     "PICK THE PATH: native binary -> APK bundle via android-appbot/runtimes/tools-pins.json (tools.NAME bins); pure script -> bundled python3 (3.14.11) / node (24.24.0) / WebAssembly (no reinstall). Do not try chmod, /sdcard, /data/local/tmp or symlinks to app_data_file — none is exec-able.",
@@ -115,6 +115,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-12-29",
-  "updated": "2026-12-29T00:28:27.0087996Z",
-  "version": "1.2"
+  "updated": "2026-12-29T00:47:44.3640245Z",
+  "version": "1.3"
 }
