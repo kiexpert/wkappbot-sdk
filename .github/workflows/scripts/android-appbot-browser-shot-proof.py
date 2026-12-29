@@ -155,6 +155,9 @@ def show():
             time.sleep(3)
             return
         time.sleep(1)
+    for line in adb("logcat", "-d", "-v", "time").splitlines():
+        if "ActivityTaskManager" in line and ("BrowserActivity" in line or "ackground activity" in line):
+            print(line[:600])
     raise SystemExit("FAIL: the browser never came to the front: " + focused())
 
 
@@ -163,6 +166,8 @@ def proof():
     cover()
     open_page("plain", COLOUR)
     failed.append(shot("a page nobody has seen", COLOUR))
+    # As on a phone: AppBot has been behind another app for a while, past Android's grace for a fresh background start.
+    time.sleep(15)
     show()
     cover()
     failed.append(shot("a page that was on screen, now covered", COLOUR))
