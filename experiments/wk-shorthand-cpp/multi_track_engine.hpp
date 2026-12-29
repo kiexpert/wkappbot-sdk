@@ -66,6 +66,12 @@ struct EngineTrack {
     SpscRing ring;
     std::atomic<uint64_t> processed{0};
     std::atomic<uint64_t> hops_pushed{0};
+
+    EngineTrack() = default;
+    // Initialise the runner once with the real config.  Default-constructing it
+    // first would run LatticeRunner(LatticeConfig{}) (collect_events=true) and
+    // reserve ~3.6 MB of event vectors that init_from() cannot use.
+    explicit EngineTrack(const LatticeConfig& cfg) : runner(cfg) {}
 };
 
 class MultiTrackEngine {
@@ -148,11 +154,10 @@ private:
         if ((size_t)n_threads_ > n) n_threads_ = (int)(n > 0 ? n : 1);
         if (n_threads_ < 1) n_threads_ = 1;
         for (size_t i = 0; i < n; ++i) {
-            tracks_.emplace_back();
+            tracks_.emplace_back(cfgs[i]);
             EngineTrack& t = tracks_.back();
             t.lang = i < langs.size() ? langs[i] : (int32_t)(i & 1);
             t.worker = (int32_t)(i % (size_t)n_threads_);
-            t.runner.init(cfgs[i]);
             t.runner.set_lang(t.lang);
         }
         worker_tracks_.assign((size_t)n_threads_, {});
