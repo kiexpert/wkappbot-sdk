@@ -213,7 +213,7 @@ internal class AiNotificationCore(
             LIST -> JSONObject().put("ok", true).put("delivery", JSONObject().put("fetched", mailbox.fetchedCount).put("acked", mailbox.ackedCount))
                 .put("recipients", JSONArray(mailbox.peers().map {
                 JSONObject().put("recipientId", it.id).put("name", it.name).put("canReceive", it.listening)
-                    .apply { if (it.wake) put("wake", true) }
+                    .apply { if (it.wake) put("wake", true) }.putOpt("wakeStatus", it.wakeStatus)
             }))
             SEND -> result(mailbox.send(callerId, args.getString("recipientId"), args.getString("text"),
                 args.getString("requestId"), seat)).also { out ->

@@ -19,7 +19,8 @@ import java.util.UUID
  * (same pairing and same session), so an AI never fetches its own note back.
  */
 internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1_000_000L }) {
-    data class Peer(val id: String, val name: String, val listening: Boolean, val wake: Boolean = false)
+    data class Peer(val id: String, val name: String, val listening: Boolean, val wake: Boolean = false,
+                    val wakeStatus: String? = null)
     /** [fromId] is the sender's listed recipient id, so a receiver can answer; null for the device owner and for device notices. */
     data class Note(val id: String, val from: String, val text: String, val createdAt: Long, val tabSlot: Int? = null, val kind: String? = null, val fromId: String? = null)
     data class Result(val state: String, val id: String? = null) {
@@ -27,7 +28,8 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     }
 
     private class Seat(val id: String, val owner: String, val session: String?, var name: String, var seen: Long,
-                       var receiveUntil: Long = Long.MIN_VALUE, var wake: WakeTarget? = null)
+                       var receiveUntil: Long = Long.MIN_VALUE, var wake: WakeTarget? = null,
+                       var wakeStatus: String? = null)
     private class Entry(
         val sender: String?, val target: String, val note: Note, val key: String,
         var delivered: Boolean = false, var fetched: Boolean = false,
@@ -99,7 +101,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         return seats.values.filter { now - it.seen < PEER_MS || (it.wake != null && now - it.seen < RETAIN_MS) }.map {
             // A pairing seat is fetched by any receiver on that pairing, so any live lease there counts.
             val ready = if (it.session == null) it.owner in listening else it.receiveUntil > now
-            Peer(it.id, it.name, ready, it.wake != null)
+            Peer(it.id, it.name, ready, it.wake != null, it.wakeStatus)
         }.sortedWith(compareBy({ it.name }, { it.id }))
     }
 
@@ -264,6 +266,15 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         val now = clock()
         val ready = if (seat.session == null) seats.values.any { it.owner == seat.owner && it.receiveUntil > now } else seat.receiveUntil > now
         return if (ready) null else target
+    }
+
+    /** The outcome code of the last wake of recipient [to], listed as `wakeStatus`. */
+    @Synchronized fun noteWake(to: String, outcome: String) { seats.values.singleOrNull { it.id == to }?.wakeStatus = outcome }
+
+    /** True while a message for recipient [to] is queued and not yet fetched. */
+    @Synchronized fun hasPending(to: String): Boolean {
+        val seat = seats.values.singleOrNull { it.id == to } ?: return false
+        return entries.values.any { it.isFor(seat.owner, seat.session) && !it.fetched && !it.delivered }
     }
 
     /**

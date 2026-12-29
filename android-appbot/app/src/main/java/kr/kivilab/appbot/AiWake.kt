@@ -10,14 +10,15 @@ package kr.kivilab.appbot
 internal data class WakeTarget(val app: String, val input: String, val send: String, val text: String) {
     companion object {
         private val PACKAGE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
-        private val ID = Regex("[A-Za-z0-9_.:/\\-]{1,128}")
         const val MAX_TEXT = 40
+        /** A control's resource id, or its visible text, description or hint (Hangul and spaces included). */
+        private fun validName(s: String) = s.length in 1..128 && s.isNotBlank() && s.none { it.isISOControl() }
         /** Null when any field is missing or malformed (format only). */
         fun parse(app: String?, input: String?, send: String?, text: String?, own: String): WakeTarget? {
             if (app == null || input == null || send == null || text == null) return null
             val phrase = text.trim()
             if (!app.matches(PACKAGE) || app.length > 250) return null
-            if (!input.matches(ID) || !send.matches(ID)) return null
+            if (!validName(input) || !validName(send)) return null
             if (phrase.length !in 1..MAX_TEXT || phrase.any { it.isISOControl() }) return null
             return WakeTarget(app, input, send, phrase)
         }
@@ -40,6 +41,18 @@ internal class WakeDebounce(private val clock: () -> Long = { System.nanoTime() 
     }
 
     companion object { const val INTERVAL_MS = 60_000L }
+}
+
+/**
+ * A wake is tried again only when it is known that nothing was sent and the input is as it was. Everything else is final,
+ * above all an unknown send result, which is never sent again. The last outcome is `wakeStatus` in ai_list.
+ */
+internal object WakeRetry {
+    const val MAX_ATTEMPTS = 5
+    const val DELAY_MS = 60_000L
+    private val NOT_SENT = setOf("accessibility_unavailable", "not_launchable", "input_not_found", "input_ambiguous",
+        "draft_clear_failed", "owner_typing", "type_rejected", "send_not_found", "send_rejected")
+    fun retryable(outcome: String): Boolean = outcome in NOT_SENT
 }
 
 internal enum class WakeAction { TYPE_IN_PLACE, LAUNCH_THEN_TYPE }
