@@ -92,6 +92,23 @@ await test('explicit complete read, search, then read-only diagnostics reuse ori
   assert.ok(!JSON.stringify({forwards,receipts}).includes(t1));assert.ok(!JSON.stringify({forwards,receipts}).includes(t2));
   assert.match(result(await status(t2)),/unavailable/);
 });
+await test('git status is isolated read-only; login and all mutation verbs remain refused without consuming proof',async()=>{
+  const t1=ticket(await begin()); assert.ok(t1);
+  const t2=ticket(await search(t1)); assert.ok(t2);
+  const before=[forwards.length,receipts.length,grantPaths.length];
+  for(const argv of [['git','login'],['git','status','extra'],['git','branch-create','x'],['git','file-write','x','y'],['git','file-edit','x','y','z'],['git','commit','x','test'],['git','push','x']]) {
+    assert.match(result(await call(['--gate-continuation',t2,...argv],S3)),/unavailable/);
+  }
+  assert.deepEqual([forwards.length,receipts.length,grantPaths.length],before);
+  assert.match(result(await call(['--gate-continuation',t2,'git','status'],OTHER,foreign)),/unavailable/);
+  assert.match(result(await call(['--gate-continuation',t2,'Git','status'],S3)),/unavailable/);
+  const c=await call(['--gate-continuation',t2,'git','status'],S3);
+  assert.equal(result(c),'fixture status'); assert.equal(c.result.inbox,undefined);
+  assert.deepEqual(forwards.at(-1).msg.params.arguments.args,['git','status']);
+  assert.equal(forwards.at(-1).headers['mcp-session-id'],S1);
+  assert.equal(forwards.at(-1).msg.params._meta['appbot/isolatedDiagnostic'],true);
+  assert.match(result(await call(['--gate-continuation',t2,'git','status'],S3)),/unavailable/);
+});
 await test('low explicit budget gives static syntax guidance without probing or consuming proof; corrected budget works',async()=>{
   const t=ticket(await begin()); assert.ok(t);
   const args=['--gate-continuation',t,'skill','search','check','dictation','status'];

@@ -4,8 +4,6 @@ import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
-private const val ISOLATED_DIAGNOSTIC = "appbot/isolatedDiagnostic"
-
 /** The command verbs that can run long enough to outlive the relay. */
 private val DETACHABLE = setOf("exec", "sh")
 
@@ -34,8 +32,8 @@ internal class McpDispatcher(
         val parsed = runCatching { JSONObject(raw) }.getOrNull()
         val owner = SessionLog.ownerKey(token)
         val verifiedSession = sessionHeader?.takeIf { sessionIds.check(owner, it) }
-        val isolation = isolatedDiagnostic(parsed)
-        if (isolation == Isolation.INVALID || (isolation == Isolation.DIAGNOSTIC && verifiedSession == null)) {
+        val isolation = McpIsolatedDiagnostic.classify(parsed)
+        if (isolation == McpIsolatedDiagnostic.Isolation.INVALID || (isolation == McpIsolatedDiagnostic.Isolation.DIAGNOSTIC && verifiedSession == null)) {
             val id = parsed?.opt("id") ?: return null
             return error(id, -32602, "invalid isolated diagnostic")
         }
@@ -64,44 +62,10 @@ internal class McpDispatcher(
                     .put("error", "harness_precheck_blocked")
                     .put("phase", "pre_execution"))
                 result(parsed!!.opt("id") ?: JSONObject.NULL, refused)
-            } else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession, isolation == Isolation.DIAGNOSTIC)
+            } else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession, isolation == McpIsolatedDiagnostic.Isolation.DIAGNOSTIC)
         } finally { if (playAction) backend.playEnd() }
         rec?.reply(logged?.reply(reply) ?: reply)
         return reply
-    }
-
-    private enum class Isolation { NORMAL, DIAGNOSTIC, INVALID }
-
-    /**
-     * Opt-out of session-addressed mailbox side effects, never an authorization grant.
-     * Only exact typed read-only diagnostics may request it; ordinary calls are unchanged.
-     * No capability, source session, or caller identity is accepted from metadata.
-     */
-    private fun isolatedDiagnostic(req: JSONObject?): Isolation {
-        val params = req?.optJSONObject("params") ?: return Isolation.NORMAL
-        val meta = params.optJSONObject("_meta") ?: return Isolation.NORMAL
-        if (!meta.has(ISOLATED_DIAGNOSTIC)) return Isolation.NORMAL
-        if (meta.opt(ISOLATED_DIAGNOSTIC) != true || req.opt("jsonrpc") != "2.0" ||
-            req.opt("method") != "tools/call") return Isolation.INVALID
-        val args = params.optJSONObject("arguments") ?: return Isolation.INVALID
-        // Screen reading of AppBot's own window: exactly these two calls with exactly these arguments, and nothing else.
-        if (params.opt("name") == "a11y_windows") return if (args.length() == 0) Isolation.DIAGNOSTIC else Isolation.INVALID
-        if (params.opt("name") == "a11y_screenshot")
-            return if (args.length() == 1 && ((args.opt("windowId") as? Int) ?: -1) >= 0) Isolation.DIAGNOSTIC else Isolation.INVALID
-        if (params.opt("name") != "wkappbot_cli") return Isolation.INVALID
-        if (args.keys().asSequence().any { it !in setOf("args", "budget") }) return Isolation.INVALID
-        if (args.has("budget")) {
-            val budget = (args.opt("budget") as? Number)?.toDouble() ?: return Isolation.INVALID
-            if (!budget.isFinite() || budget % 1.0 != 0.0 ||
-                budget < OutputBudget.MIN || budget > OutputBudget.MAX) return Isolation.INVALID
-        }
-        val argv = args.optJSONArray("args") ?: return Isolation.INVALID
-        if (argv.length() != 2 || argv.opt(0) !is String || argv.opt(1) !is String) return Isolation.INVALID
-        val first = argv.getString(0)
-        val second = argv.getString(1)
-        return if ((first == "apk-update" && second == "status") ||
-            (first == "dictation" && second in setOf("status", "model-status", "review-status", "archive-status")))
-            Isolation.DIAGNOSTIC else Isolation.INVALID
     }
 
     private fun dispatchCore(raw: String, token: String, ownerGitOAuth: Boolean, publicBase: String?, localHeader: String?, verifiedSession: String?, isolatedDiagnostic: Boolean): JSONObject? {
@@ -135,7 +99,7 @@ internal class McpDispatcher(
             "tools/list" -> {
                 registry.recordActivity(token)
                 result(id, JSONObject().put("tools", backend.toolList().let { if (localHeader != null) LocalAiTools.addTools(it) else it })
-                    .put("_meta", JSONObject().put("wkappbot/parity", ParityTable.json()).put(ISOLATED_DIAGNOSTIC, true)))
+                    .put("_meta", JSONObject().put("wkappbot/parity", ParityTable.json()).put(McpIsolatedDiagnostic.META, true)))
             }
             "tools/call" -> toolsCall(id, req, token, ownerGitOAuth, publicBase, localHeader, verifiedSession, isolatedDiagnostic)
             else -> error(id, -32601, "method not found: $method")
