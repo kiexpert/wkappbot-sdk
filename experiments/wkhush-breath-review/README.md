@@ -59,3 +59,9 @@ YouTube playback candidates (not downloaded; redistribution/DB licensing not ver
 - [Causal complex-residual and dense overlap](PHASE-NOVELTY-ONSET.md): phase-prediction residual, negative-energy re-excitation, adaptive noise complement and band-local rescue; reproducible NSynth isolated-note cases, scalar C++ parity and causal-prefix tests. The existing accepted-track path remains intact. Hold all new candidates for review; do not promote to runtime/DB without fresh independently labelled onset, acoustic-versus-instrument separation, and actual device latency checks.
 
 Responsible track skill: `wkhush-syllable-tzero-3stage-signature-20261229`; related `wkhush-syllable-tzero-3stage-signature-20261229-howto`, `wkhush-syllable-tzero-3stage-signature-20261229-ref` and `appbot-dictation-speaker-rhythm-noise-tokens`.
+
+## Frozen hard stress and whisper-first acceptance
+
+[Instrument hard stress](PHASE-HARD-STRESS.md): new isolated notes with verified corpus split overlap correction, 576+96 trials, 336 fresh analytic controls and 14,448 actual-note C++ parity frames. Conditional noise benefit, no universal gate.
+
+[Whisper-phase hard stress](WHISPER-PHASE-HARD-STRESS.md): 137 new real read-speech utterances (76 whisper-style, 61 paired normal), 1,096 conditions, actual main C++ CLI and research evidence. Owner's priority: unvoiced whisper articulation and rhythm are primary; phase, voicing, timbre and instrumental evidence are auxiliary, not eligibility gates. Keep early candidates provisional and downstream confirmation nonblocking; no runtime or DB promotion without independently labelled human onset/CER and actual device evidence.
