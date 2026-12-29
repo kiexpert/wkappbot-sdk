@@ -184,3 +184,29 @@
 - 기본 경로의 8밴드 에너지용 10 ms hop FFT 는 패리티 보존을 위해 그대로 남아 있다. "전대역 FFT = 음절 수"는
   **옵트인 온셋 정밀 분석 경로**의 횟수(`onset_fft_count`)에 대한 것이다(향후 hop FFT 제거 실험의 기반).
 - `--phase0` 는 `--jsonl` 필수이며, JSONL 스키마 v1(8키)과 패리티 972/972, 기존 계약 테스트는 무변경으로 보존한다.
+
+
+---
+
+## 6. FIXME — 실제 사람 음성 후속 검증 (2026-12-29, v0.3.1)
+
+담당 스킬: `wkhush-syllable-tzero-3stage-signature-20261229` (관련: `appbot-dictation-speaker-rhythm-noise-tokens`). 원래 #1541의 합성 실험 한계와 별도의 후속 실측이다. [실측 PR 댓글](https://github.com/kiexpert/wkappbot-sdk/pull/1541#issuecomment-8179570770).
+
+공개 Linux x64 배포본 `wkhush-v0.3.1`, archive SHA256 `586655e5bdf84fe071e0567b212fe59d5dcaa445c8e68adbde79d0a5e65329c3` 검증 완료. 기술 강연 실제 발화 6개(720초, 36 조건 × 3회 출력 동일), 의회도서관 공개저작권 보컬/반주 역사 음원 405개(실제 4250.973초, 여백 포함 4331.773초, 6회 순서/시간 오류 0).
+
+| 지표 | 1× | 1.5× | 2× |
+|---|---:|---:|---:|
+| 기술 발화 baseline 음절 후보 | 2558 | 1975 | 1590 |
+| 기술 발화 lattice 음절 후보 | 1417 | 1051 | 832 |
+| baseline t₀ 자기일관성 F1 (1× 기준, 50ms) | — | 0.7377 | 0.5632 |
+| lattice t₀ 자기일관성 F1 (1× 기준, 50ms) | — | 0.5754 | 0.3771 |
+| 보컬 baseline 음절 후보 | 20715 | 15192 | 11242 |
+| 보컬 lattice 음절 후보 | 4017 | 3381 | 3056 |
+
+기술 발화 1× lattice 약 0.709초, 보컬/반주 1× lattice 4.222초. 1× 보컬 lattice 후보 4017개 중 3793개가 단일 speaker hint 79에 집중. 영어 자막 142개 구간 중 lattice 후보 존재율은 141/142, 142/142, 141/142. 자막 구간 후보 존재율은 CER/WER가 아니고, t₀ 자기일관성도 독립 onset 정답에 대한 정확도가 아니다. 화자 hint 편중은 실제 화자 ID/분리 결과가 아니다. 합성 테스트·모바일 실측과 혼동 금지.
+
+- **FIXME / 실전 고속 t₀:** 배속별 reject 원인을 분리하고 독립 사람이 표기한 onset과 비교하여 true-onset recall, precision, boundary error를 측정할 것. baseline/lattice paired evaluation과 별도 held-out rate/recording으로 검증. 음절 첫 상승 정보 보존 및 반사·잡음과의 구분을 우선한다.
+- **FIXME / 화자 hint 편중:** 동일 화자와 상이 화자, 발성/속삭임/노래, 반주·실내 반사와 속도 변화 패널을 독립 구성해 false merge/split 및 latency를 검증할 것. 기존 트랙, 실시간 소팅·병합과 실제 화자 JOIN 경로를 유지한다.
+- **FIXME / DB 승격:** CLI 최종 어휘 출력 및 독립 정답 미확보. 관측은 태그가 있는 후보만 보존하고 정답 적중수/lexical DB 승격 금지. 실제 Fold의 실행/인식 수치는 별도.
+
+공개 입력: [FOSDEM Rust systems](https://archive.fosdem.org/2025/schedule/event/fosdem-2025-5088-lessons-from-rewriting-systems-software-in-rust/), [Rust for Linux](https://archive.fosdem.org/2025/schedule/event/fosdem-2025-6507-rust-for-linux/), [CCC crypto](https://media.ccc.de/v/39c3-how-to-minimize-bugs-in-cryptography-code), [LOC opera](https://citizen-dj.labs.loc.gov/loc-jukebox-opera/use/), [LOC popular](https://citizen-dj.labs.loc.gov/loc-jukebox-popular/use/). 원음, 가사, 개인 데이터를 저장소에 추가하지 않는다.
