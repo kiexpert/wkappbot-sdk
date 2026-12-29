@@ -20,12 +20,16 @@ class BrowserLensTest {
         password: Boolean = false,
         secure: Boolean = false,
         tabId: Int = 1,
-    ) = LensPageInfo(tabId, title, url, focus, focusSensitive, password, secure)
+        focusLabel: String = "",
+    ) = LensPageInfo(tabId, title, url, focus, focusSensitive, password, secure, focusLabel)
 
     @Test fun lensIsOptInAndTranslucentInTheTopRightCorner() {
         assertFalse(BrowserLensCore.DEFAULT_ENABLED)
-        assertTrue(BrowserLensCore.OVERLAY_ALPHA in 0.78f..0.85f)
+        // Light glass tint: translucent, not the old heavy 0.82 dark rectangle.
+        assertTrue(BrowserLensCore.OVERLAY_ALPHA in 0.45f..0.55f)
         assertTrue(BrowserLensCore.BORDER_ALPHA > 0f)
+        assertTrue(BrowserLensCore.CROP_BG_ALPHA in 0.01f..0.35f)
+        assertTrue(BrowserLensCore.PREVIEW_BG_ALPHA in 0.01f..0.35f)
         assertEquals(BrowserLensCore.Anchor.TOP_END, BrowserLensCore.ANCHOR)
         assertTrue(BrowserLensCore.MARGIN_END_DP > 0 && BrowserLensCore.MARGIN_TOP_DP > 0)
         assertTrue(BrowserLensCore.DEFAULT_ZOOM > BrowserLensCore.MIN_ZOOM && BrowserLensCore.DEFAULT_ZOOM <= BrowserLensCore.MAX_ZOOM)
@@ -246,7 +250,84 @@ class BrowserLensTest {
 
     @Test fun theProbeScriptReadsTheFocusBoxAndSensitiveHints() {
         for (part in listOf("document.activeElement", "getBoundingClientRect", "autocomplete", "input[type=password]",
-            "current-password", "one-time-code", "focusSensitive", "hasPasswordField", "document.title", "location.href"))
+            "current-password", "one-time-code", "focusSensitive", "hasPasswordField", "document.title", "location.href",
+            "focusLabel", "aria-label", "placeholder", "innerText"))
             assertTrue(part, part in BrowserLensCore.PROBE_SCRIPT)
+    }
+
+    @Test fun aFlatColourSampleIsBlankAndAChangedOneIsNot() {
+        // The WebView draw bug leaves the whole crop at this one colour (RGB 14,14,18).
+        val dark = 0xFF0E0E12.toInt()
+        assertTrue(BrowserLensCore.isUniformSample(IntArray(64) { dark }))
+        assertTrue(BrowserLensCore.isUniformSample(intArrayOf(dark)))
+        // Empty samples carry no frame either.
+        assertTrue(BrowserLensCore.isUniformSample(IntArray(0)))
+        // Real page pixels vary.
+        val varied = IntArray(64) { i -> if (i % 2 == 0) 0xFFFFFFFF.toInt() else 0xFF222222.toInt() }
+        assertFalse(BrowserLensCore.isUniformSample(varied))
+        // 99%+ of samples share one colour is still blank; 98% is not.
+        val mostly = IntArray(100) { dark }
+        mostly[7] = 0xFFFFFFFF.toInt()
+        assertTrue(BrowserLensCore.isUniformSample(mostly))
+        val twoOff = IntArray(100) { dark }
+        twoOff[7] = 0xFFFFFFFF.toInt(); twoOff[42] = 0xFFFFFFFF.toInt()
+        assertFalse(BrowserLensCore.isUniformSample(twoOff))
+        // Small sets need every sample to match.
+        assertFalse(BrowserLensCore.isUniformSample(intArrayOf(dark, dark, dark, 0xFFFFFFFF.toInt())))
+    }
+
+    @Test fun aBlankCropBitmapIsDetectedByItsSamples() {
+        val page = intArrayOf(0xFFFFFFFF.toInt(), 0xFF336699.toInt(), 0xFFFFFFFF.toInt(), 0xFF336699.toInt())
+        assertFalse(BrowserLensCore.isUniformBlankBitmap(320, 180, page))
+        assertTrue(BrowserLensCore.isUniformBlankBitmap(320, 180, IntArray(16) { 0xFF0E0E12.toInt() }))
+        // No pixels or no samples has nothing to show.
+        assertTrue(BrowserLensCore.isUniformBlankBitmap(0, 180, page))
+        assertTrue(BrowserLensCore.isUniformBlankBitmap(320, 0, page))
+        assertTrue(BrowserLensCore.isUniformBlankBitmap(320, 180, IntArray(0)))
+    }
+
+    @Test fun aBlankCropFallsBackToATextPreviewOfFocusTitleAndDomain() {
+        val labeled = page(title = "Example Domain", url = "https://example.com/", focusLabel = "  Learn\n  more  ")
+        val shown = BrowserLensCore.reduce(BrowserLensState(), LensEvent.Page(labeled, w, h, enabled = true))
+        assertTrue(shown.visible)
+        assertEquals("Learn more", shown.focusLabel)
+        assertFalse(shown.cropBlank)
+        // Blank draw reported: the lens stays up in text-preview mode.
+        val blank = BrowserLensCore.reduce(shown, LensEvent.CropBlank(true))
+        assertTrue(blank.cropBlank)
+        assertTrue(blank.visible)
+        assertEquals(listOf("Learn more", "example.com"), BrowserLensCore.fallbackLines(blank.title, blank.domain, blank.focusLabel))
+        // No focus label: title first, then domain.
+        assertEquals(listOf("Example Domain", "example.com"), BrowserLensCore.fallbackLines("Example Domain", "example.com", ""))
+        // No title either: the domain still identifies the page.
+        assertEquals(listOf("example.com"), BrowserLensCore.fallbackLines("", "example.com", ""))
+        assertEquals(listOf("Hello", "example.com"), BrowserLensCore.fallbackLines("", "example.com", "Hello"))
+        // A new page clears the blank state until its own crop is drawn.
+        val next = BrowserLensCore.reduce(blank, LensEvent.Page(page(url = "https://example.com/next"), w, h, enabled = true))
+        assertFalse(next.cropBlank)
+        // Disabling and tab close clear the preview state too.
+        val off = BrowserLensCore.reduce(blank, LensEvent.Disabled)
+        assertFalse(off.cropBlank)
+        assertEquals("", off.focusLabel)
+        val closed = BrowserLensCore.reduce(blank, LensEvent.TabClosed)
+        assertFalse(closed.cropBlank)
+        assertEquals("", closed.focusLabel)
+    }
+
+    @Test fun aMaskedPageNeverKeepsTheFocusLabel() {
+        val secret = page(title = "Sign in", url = "https://example.com/login", password = true, focusLabel = "card number")
+        val masked = BrowserLensCore.reduce(BrowserLensState(), LensEvent.Page(secret, w, h, enabled = true))
+        assertTrue(masked.masked)
+        assertEquals("", masked.focusLabel)
+        assertNull(masked.cropRect)
+    }
+
+    @Test fun theProbeAnswerCarriesTheFocusLabel() {
+        val inner = """{"title":"Example Domain","url":"https://example.com/","focus":[10,20,30,40],"focusSensitive":false,"hasPasswordField":false,"focusLabel":"Learn more"}"""
+        val p = BrowserLensCore.parseProbeAnswer(JSONObject.quote(inner), 2)!!
+        assertEquals("Learn more", p.focusLabel)
+        // An older answer without the field keeps an empty label.
+        val old = BrowserLensCore.parseProbeAnswer(JSONObject.quote("""{"title":"x","url":"https://example.com/"}"""), 1)!!
+        assertEquals("", old.focusLabel)
     }
 }

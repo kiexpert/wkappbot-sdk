@@ -49,6 +49,7 @@ object BrowserLens {
     private var overlay: LinearLayout? = null
     private var titleView: TextView? = null
     private var cropView: ImageView? = null
+    private var previewView: TextView? = null
     private var maskView: TextView? = null
     private var wm: WindowManager? = null
     private var lastWeb: WeakReference<WebView>? = null
@@ -227,6 +228,7 @@ object BrowserLens {
             titleView?.visibility = View.GONE
             cropView?.visibility = View.GONE
             cropView?.setImageDrawable(null)
+            previewView?.visibility = View.GONE
             maskView?.visibility = View.VISIBLE
             maskView?.text = "\uD83D\uDD12 " + (if (moved) "" else state.title.ifEmpty { state.domain }).ifEmpty { "민감한 화면" }
         } else {
@@ -235,11 +237,20 @@ object BrowserLens {
             titleView?.text = state.title.ifEmpty { state.domain }
             val crop = state.cropRect
             val bmp = if (crop != null && crop.valid && web != null) renderCrop(web, crop) else null
-            if (bmp != null) {
+            // An offscreen WebView draws no page frame: its draw() paints one flat colour. Show a
+            // clean text preview instead of a black rectangle.
+            val blank = bmp == null || isBlankBitmap(bmp)
+            if (state.cropBlank != blank) state = BrowserLensCore.reduce(state, LensEvent.CropBlank(blank))
+            if (bmp != null && !blank) {
+                previewView?.visibility = View.GONE
                 cropView?.setImageBitmap(bmp)
                 cropView?.visibility = View.VISIBLE
             } else {
                 cropView?.visibility = View.GONE
+                cropView?.setImageDrawable(null)
+                val lines = BrowserLensCore.fallbackLines(state.title, state.domain, state.focusLabel)
+                previewView?.text = lines.joinToString("\n").ifEmpty { "미리보기 없음" }
+                previewView?.visibility = View.VISIBLE
             }
         }
         if (card.visibility != View.VISIBLE) card.visibility = View.VISIBLE
@@ -259,6 +270,24 @@ object BrowserLens {
         bmp
     }.onFailure { lastError = it.toString() }.getOrNull()
 
+    /** Reads an evenly spaced grid of pixels and asks the pure rule whether it is one flat colour. */
+    private fun isBlankBitmap(bmp: Bitmap): Boolean {
+        val w = bmp.width
+        val h = bmp.height
+        if (w <= 0 || h <= 0) return true
+        val grid = BrowserLensCore.BLANK_SAMPLE_GRID
+        val samples = IntArray(grid * grid)
+        var i = 0
+        for (r in 0 until grid) {
+            val y = ((r + 0.5f) * h / grid).toInt().coerceIn(0, h - 1)
+            for (c in 0 until grid) {
+                val x = ((c + 0.5f) * w / grid).toInt().coerceIn(0, w - 1)
+                samples[i++] = bmp.getPixel(x, y)
+            }
+        }
+        return BrowserLensCore.isUniformBlankBitmap(w, h, samples)
+    }
+
     private fun ensureOverlay(ctx: Context): LinearLayout? {
         overlay?.let { return it }
         return runCatching {
@@ -275,7 +304,16 @@ object BrowserLens {
             }
             val image = ImageView(ctx).apply {
                 scaleType = ImageView.ScaleType.FIT_XY
-                setBackgroundColor(Color.BLACK)
+                // Faint translucent fill only: never an opaque black box under the crop.
+                setBackgroundColor(Color.argb((BrowserLensCore.CROP_BG_ALPHA * 255f).toInt(), 16, 17, 22))
+            }
+            val preview = TextView(ctx).apply {
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(ctx, 8f), pad, dp(ctx, 8f), pad)
+                setBackgroundColor(Color.argb((BrowserLensCore.PREVIEW_BG_ALPHA * 255f).toInt(), 16, 17, 22))
             }
             val mask = TextView(ctx).apply {
                 setTextColor(Color.WHITE)
@@ -300,6 +338,7 @@ object BrowserLens {
                 addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 addView(image, LinearLayout.LayoutParams(dp(ctx, BrowserLensCore.LENS_WIDTH_DP.toFloat()),
                     dp(ctx, BrowserLensCore.LENS_WIDTH_DP / BrowserLensCore.CROP_ASPECT)))
+                addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 addView(mask, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 visibility = View.GONE
                 // The card is for the owner's eyes: not a node the a11y tools read.
@@ -307,6 +346,7 @@ object BrowserLens {
             }
             titleView = title
             cropView = image
+            previewView = preview
             maskView = mask
 
             var downX = 0f
@@ -367,6 +407,7 @@ object BrowserLens {
         overlay = null
         titleView = null
         cropView = null
+        previewView = null
         maskView = null
         wm = null
     }
