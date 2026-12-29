@@ -871,7 +871,7 @@ class McpServer : Service() {
         CoreHost.toolsListJson(applicationContext)?.let { cs -> runCatching { JSONArray(cs) }.getOrNull()?.let { arr ->
             for (i in arr.length() - 1 downTo 0) {
                 val name = arr.optJSONObject(i)?.optString("name")
-                if (name in windowInventoryTools || name in KakaoTools.NAMES || name in UPDATE_TOOLS || name in AppSettingsTools.names) arr.remove(i)
+                if (name in windowInventoryTools || name in KakaoTools.NAMES || name in UPDATE_TOOLS || name in AppSettingsTools.names || name in WkadbTools.NAMES) arr.remove(i)
             }
             arr.put(inventory).put(windowTree)
             // APK update tools are host-owned; signed JS bundles cannot shadow them.
@@ -893,6 +893,8 @@ class McpServer : Service() {
             SpeakTool.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             MediaCodecPcmProbe.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             SessionTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
+            // wkadb_status / wkadb_create are host-owned: the shared decision path (default OFF).
+            WkadbTools.schemas().forEach { arr.put(it) }
             TASK_TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             A11yLlmTools.extendSchemas(arr)
             OutputBudget.extendSchemas(arr)
@@ -933,6 +935,7 @@ class McpServer : Service() {
             .also { arr -> AppLaunchTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> SpeakTool.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> SessionTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
+            .also { arr -> WkadbTools.schemas().forEach { arr.put(it) } }
             .also { arr -> BrowserTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> KakaoTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> A11yLlmTools.extendSchemas(arr) }
@@ -1229,6 +1232,7 @@ class McpServer : Service() {
         if (name == "a11y_type" && !a.has("ref") && NodeTextWrite.parse(a) != null) return guardedNodeWrite(a)
 
         // Host-owned tools first: the core answers "unknown tool" for names it does not know.
+        WkadbTools.call(applicationContext, name, a)?.let { j -> return textResult(j.toString(), !j.optBoolean("ok", false)) }
         BrowserTools.call(applicationContext, name, a, controlReturn)?.let { return textResult(it, it.contains("\"ok\":false")) }
         KakaoTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         // app_list / app_launch / intent and speak are host tools the signed core does not know: they must answer before it does.

@@ -73,16 +73,30 @@ node test.mjs wkadb_policy.wasm
 
 ## PR 로드맵
 
-1. **PR-A (이 PR, 동작 변경 0)**: 게스트 소스·빌드·계약 테스트 266·매니페스트 pin. 앱 런타임은 아직 게스트를 호출하지 않음.
-2. **PR-B (호스트 어댑터+핀+감사)**: `WkadbGuestHost`(Kotlin 또는 Node 24 worker, `wk_host/0` Phase 1), APK 자산 1회 로드+sha256 pin+`(id, sha256)` 동의, `CapabilityAudit`(pre/post JSONL·단조 seq·이스케이프), `hostGate*` 구현. `wkadb_status`/`wkadb_create` 판정만 게스트로 이관(기본 OFF 유지).
-3. **PR-C (launch/close/input 이관)**: 구조화 의도 → 호스트 argv 조립 전환, `displayId > 0` 활성 맵 토큰, 실행 후 최상위 창 금융/`FLAG_SECURE` 감시·즉시 해제, 포커스 가드. 중복 Kotlin 정책 제거(또는 wasm 단일 소스 + JVM 패리티 시험만 잔존). `McpActionGate`/`Distribution` 계약 불변.
+1. **PR-A (완료, #1524)**: 게스트 소스·빌드·계약 테스트 266·매니페스트 pin.
+2. **PR-B (이 PR)**: Kotlin 호스트 어댑터 `WkadbGuestHost.kt` — 자산 1회 메모리 로드 + `sha256` pin 대조(TOCTOU 0)·`(id, sha256)` 동의 키, `hostGateCreate/Launch/Input/Loopback` 불변식, `CapabilityAudit`(단일 `dispatch` pre/post JSONL·단조 seq·주입 이스케이프), `wkadb_status`/`wkadb_create` 판정 경로에 기본 OFF 옵트인(`appbot_wkadb` 소유자 스위치 + `wasm_host`)으로 얇게 연결. 셸 호출·디스플레이 생성은 아직 없음(판정만).
+3. **PR-C**: 구조화 의도 → 호스트 argv 조립 전환, `displayId > 0` 활성 맵 토큰, 실행 후 최상위 창 금융/`FLAG_SECURE` 감시·즉시 해제, 포커스 가드; 중복 Kotlin 정책 제거(또는 wasm 단일 소스 + JVM 패리티 시험만 잔존). `McpActionGate`/`Distribution` 계약 불변.
 4. **PR-D (2단계 ADB, 선택)**: 게스트 ADB 헤더/셸 파서 + `adb.loopback` capability(호스트 TLS/SPAKE2/RSA, 리터럴 `127.0.0.1` + 자기 NSD 포트만). 기본 OFF·미선언 시 비활성.
+
+## PR-B 호스트 어댑터 (`WkadbGuestHost.kt`, Kotlin/JVM)
+
+`host_adapter.mjs`의 불변식을 앱 런타임용 순수 Kotlin(Android import 0, JVM 단위 시험)으로 옮긴 것이다.
+
+| 파일 | 내용 |
+|---|---|
+| `android-appbot/app/src/main/java/kr/…/appbot/WkadbGuestHost.kt` | pin 로더(`load`/`loadFrom`, `PIN_SHA256`, `PINNED_BYTES 25,905`), `hostGateCreate/Launch/Input/Loopback`, `hostBuildLaunchArgv`, `CapabilityAudit`, `dispatch`(pre/post), `decideStatus`/`decideCreate` |
+| `android-appbot/app/src/main/java/kr/…/appbot/WkadbTools.kt` | MCP 호스트 도구 `wkadb_status`/`wkadb_create`(판정만). 기본 OFF: `appbot_wkadb.enabled=false`, `wasm_host=false`(에셋 미읽음) |
+| `android-appbot/app/src/test/java/kr/…/appbot/WkadbGuestHostTest.kt` | pin 일치/불일치·단일 읽기, FORBIDDEN 주입·TRUSTED 누락·uid·세대·display 0·암시적 Intent·비루프백 거부, 감사 seq 단조·주입 이스케이프, 기본 OFF 판정 경로 |
+
+- `wasm_host=true`일 때만 `assets/wkadb_policy.wasm`을 **한 번** 읽어 `ByteArray`로 pin 대조하고 그 배열을 보관한다(`verifiedBytes()`); 불일치·에셋 부재는 `pin_mismatch`·`guest_asset_missing`으로 거부.
+- 감사는 `host.dispatch()` 한 곳에서만 쓰며 필드는 `seq, ts, module, sha256, session, cap, op, target, phase, decision, err, bytes, ms` 고정(인자·본문·비밀값 없음, 문자열은 JSON 이스케이프 + 256자 상한).
+- 게스트 `.wasm`은 여전히 커밋하지 않는다(`*.wasm` gitignore). pin과 크기(25,905 B)는 `manifest.json`·테스트로 일치 확인.
 
 ## 정직한 한계
 
 - 금융앱 탐지는 여전히 **온디바이스 휴리스틱**(패키지 목록 + 키워드)이라 완전한 차단을 보장하지 않는다 — 호스트의 명시적 컴포넌트 해석·최상위 창 감시·`FLAG_SECURE` 규칙과 함께 심층 방어로 쓴다.
 - WASM은 커널 샌드박스가 아니다. 호스트 프로세스는 `wk_node_args`·`wkguard.c`·`wkfs.c` 최후 가드와 기존 `McpActionGate`를 그대로 유지한다.
 - 2단계 ADB 파싱·루프백은 게스트 파서/게이트 모델까지만이고 실제 Shizuku/무선 ADB 장치 동작·`ADD_TRUSTED_DISPLAY`·Node 24 worker 내 로드는 이 PR 범위 밖(미검증)이다. 프로토는 로컬 Node 24에서만 실행했다.
-- 이 PR은 기존 앱 동작을 만지지 않는다(순수 추가). 게스트는 아직 런타임에 연결되지 않았다.
+- 이 PR(PR-B)은 판정 경로만 연결한다: 셸 서비스·`VirtualDisplay` 생성·게스트 `.wasm`의 실런타임 실행(Node 24 worker)은 PR-C 범위이며 미검증이다. `WkadbTools`의 사실에는 Shizuku 셸 uid가 없어 실제로는 활성화 전까지 `owner_opt_in_off`, 활성화 후에도 `shell_service_disconnected`로 거부된다. 기본 OFF 동작(WkadbPolicy·McpActionGate)은 그대로다.
 
 추적: #1432
