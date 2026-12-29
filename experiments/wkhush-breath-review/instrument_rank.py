@@ -1,4 +1,8 @@
 """Review-only physical-feature instrument rank. File labels are weak, not per-event ground truth."""
+import sys
+if __name__ == "__main__" and (len(sys.argv) == 1 or sys.argv[1] in ("-h", "--help")):
+    print("Usage: python instrument_rank.py --cli PATH --base DIR --new DIR --whisper DIR --expresso-manifest FILE --out FILE [--extra-fit DIR]")
+    raise SystemExit(0)
 import sys, pathlib, json, subprocess, hashlib, collections, argparse
 import numpy as np
 from scipy.optimize import minimize

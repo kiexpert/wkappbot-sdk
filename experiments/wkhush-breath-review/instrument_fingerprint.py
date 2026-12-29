@@ -1,4 +1,8 @@
 """Acoustic source fingerprint repeatability under synthetic pitch shift. Not instrument ID/class accuracy."""
+import sys
+if __name__ == "__main__" and (len(sys.argv) == 1 or sys.argv[1] in ("-h", "--help")):
+    print("Usage: python instrument_fingerprint.py --folder DIR [--folder DIR ...] --out FILE")
+    raise SystemExit(0)
 import argparse, pathlib,json, numpy as np
 from karaoke_stress import ff,pcm,sha
 from instrument_rank import load_music

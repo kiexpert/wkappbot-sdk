@@ -1,4 +1,8 @@
 """Copyright-free archival karaoke acoustic benchmark; no transcribed content or audio output."""
+import sys
+if __name__ == "__main__" and (len(sys.argv) == 1 or sys.argv[1] in ("-h", "--help")):
+    print("Usage: python karaoke_stress.py --cli PATH --input DIR --out FILE")
+    raise SystemExit(0)
 import argparse, hashlib, json, pathlib, subprocess, time, collections, sys
 import numpy as np
 def sha(b): return hashlib.sha256(b).hexdigest()

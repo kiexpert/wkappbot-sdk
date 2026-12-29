@@ -1,3 +1,7 @@
+import sys
+if __name__ == "__main__" and (len(sys.argv) == 1 or sys.argv[1] in ("-h", "--help")):
+    print("Usage: python karaoke_acquire.py --output DIR")
+    raise SystemExit(0)
 import hashlib, urllib.request, urllib.parse, pathlib, concurrent.futures
 root=None
 sources=[

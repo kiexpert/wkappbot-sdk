@@ -1,4 +1,8 @@
 """Test pitch-disjoint instrument patch retrieval on single isolated NSynth notes (CC BY 4.0)."""
+import sys
+if __name__ == "__main__" and (len(sys.argv) == 1 or sys.argv[1] in ("-h", "--help")):
+    print("Usage: python nsynth_note_fingerprint.py --data FILE --out FILE")
+    raise SystemExit(0)
 import argparse, pathlib, hashlib, json, collections, time
 import numpy as np, pyarrow.parquet as pq
 from scipy.signal import find_peaks

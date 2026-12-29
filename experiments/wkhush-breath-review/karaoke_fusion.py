@@ -1,4 +1,8 @@
 """Independent song-domain negative control for the existing strict review supplement."""
+import sys
+if __name__ == "__main__" and (len(sys.argv) == 1 or sys.argv[1] in ("-h", "--help")):
+    print("Usage: python karaoke_fusion.py --cli PATH --input DIR --out FILE")
+    raise SystemExit(0)
 import argparse,json,pathlib
 import numpy as np
 from karaoke_stress import ff,speed,mix,match,sha

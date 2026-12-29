@@ -1,4 +1,8 @@
 """Acquire exact public-domain instrumental/vocal test recordings from fixed manifests."""
+import sys
+if __name__ == "__main__" and (len(sys.argv) == 1 or sys.argv[1] in ("-h", "--help")):
+    print("Usage: python instrument_acquire.py --set {a,b} --output DIR")
+    raise SystemExit(0)
 import argparse, pathlib, json, hashlib, urllib.request
 def main():
  p=argparse.ArgumentParser(description=__doc__);p.add_argument('--set',choices=['a','b'],required=True);p.add_argument('--output',type=pathlib.Path,required=True);a=p.parse_args()

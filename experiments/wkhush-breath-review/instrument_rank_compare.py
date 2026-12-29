@@ -1,4 +1,8 @@
 """Same fresh sources, frozen score v1 vs v2; no lexical claims."""
+import sys
+if __name__ == "__main__" and (len(sys.argv) == 1 or sys.argv[1] in ("-h", "--help")):
+    print("Usage: python instrument_rank_compare.py --cli PATH --input DIR --v1 FILE --v2 FILE --out FILE")
+    raise SystemExit(0)
 import argparse,json,pathlib
 import numpy as np
 from scipy.special import expit
