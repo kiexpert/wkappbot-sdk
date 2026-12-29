@@ -59,6 +59,10 @@ object UiSlotHost {
     private val ID_RE = Regex("^[a-z][a-z0-9]*([._-][a-z0-9]+)*$")
     private val SCREEN_RE = Regex("^[a-z][a-z0-9_]*$")
     private val DANGEROUS_RE = Regex("(?:javascript\\s*:|vbscript\\s*:|data\\s*:\\s*text/html|\\bon[a-z]{2,}\\s*=)", RegexOption.IGNORE_CASE)
+    /** Stripped before the dangerous_text probe: zero-width, soft hyphen, Arabic letter mark, bidi controls, BOM. */
+    private val INVISIBLE_RE = Regex("[\\u00AD\\u061C\\u200B-\\u200F\\u202A-\\u202E\\u2060\\u2066-\\u2069\\uFEFF]")
+    /** Unknown fields a document or patch may carry and have ignored. */
+    const val MAX_UNKNOWN_KEYS = 32
     private val WS_SPLIT = Regex("[\\s\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+")
 
     // ---------------------------------------------------------------- public model
@@ -144,6 +148,7 @@ object UiSlotHost {
 
     /** Validate an already-parsed JSON value. */
     fun validate(value: Json?, options: Options = Options()): Validation {
+        val unknown = UnknownBudget()
         val errors = ArrayList<Issue>()
         val warnings = ArrayList<Issue>()
         val clampUnknownAction = options.clampUnknownAction
@@ -152,7 +157,7 @@ object UiSlotHost {
             return Validation(false, errors, warnings, null, Stats(0, 0, 0, 0))
         }
         val obj = value.fields
-        checkUnknown(obj, listOf("schema", "screen", "title", "revision", "slots"), "", warnings)
+        checkUnknown(obj, listOf("schema", "screen", "title", "revision", "slots"), "", warnings, unknown, errors)
 
         val schema = obj["schema"]
         if (schema !is Json.Str || schema.value != SCHEMA_ID) {
@@ -198,7 +203,7 @@ object UiSlotHost {
             val count = minOf(slotsValue.items.size, MAX_SLOTS)
             for (i in 0 until count) {
                 val base = "$.slots[$i]"
-                val slot = normalizeSlot(slotsValue.items[i], base, warnings, errors, clampUnknownAction) ?: continue
+                val slot = normalizeSlot(slotsValue.items[i], base, warnings, errors, clampUnknownAction, unknown) ?: continue
                 if (!seen.add(slot.id)) {
                     pushErr(errors, "duplicate_id", "$base.id", "duplicate slot id '${slot.id}'")
                 }
@@ -233,6 +238,7 @@ object UiSlotHost {
     }
 
     fun applyPatch(prev: Doc, patch: Json?): PatchResult {
+        val unknown = UnknownBudget()
         val errors = ArrayList<Issue>()
         val warnings = ArrayList<Issue>()
 
@@ -249,7 +255,7 @@ object UiSlotHost {
             return rejected(errors, warnings)
         }
         val po = patch.fields
-        checkUnknown(po, listOf("schema", "screen", "revision", "ops"), "", warnings)
+        checkUnknown(po, listOf("schema", "screen", "revision", "ops"), "", warnings, unknown, errors)
         val patchSchema = po["schema"]
         if (patchSchema !is Json.Str || patchSchema.value != SCHEMA_ID) {
             pushErr(errors, "bad_schema", "$.schema", "schema must be \"$SCHEMA_ID\"")
@@ -302,7 +308,7 @@ object UiSlotHost {
             val of = op.fields
             when (val kind = (of["op"] as? Json.Str)?.value) {
                 "replace" -> {
-                    checkUnknown(of, listOf("op", "id", "slot"), basePath, warnings)
+                    checkUnknown(of, listOf("op", "id", "slot"), basePath, warnings, unknown, errors)
                     val id = (of["id"] as? Json.Str)?.value
                     val idx = if (id != null) slots.indexOfFirst { it.id == id } else -1
                     if (idx < 0) {
@@ -320,13 +326,13 @@ object UiSlotHost {
                         continue
                     }
                     val before = errors.size
-                    val normalized = normalizeSlot(slotValue, "$basePath.slot", warnings, errors, false)
+                    val normalized = normalizeSlot(slotValue, "$basePath.slot", warnings, errors, false, unknown)
                     if (errors.size > before || normalized == null) continue
                     slots[idx] = normalized
                     markChanged(normalized.id)
                 }
                 "update" -> {
-                    checkUnknown(of, listOf("op", "id", "fields"), basePath, warnings)
+                    checkUnknown(of, listOf("op", "id", "fields"), basePath, warnings, unknown, errors)
                     val id = (of["id"] as? Json.Str)?.value
                     val idx = if (id != null) slots.indexOfFirst { it.id == id } else -1
                     if (idx < 0) {
@@ -353,20 +359,20 @@ object UiSlotHost {
                     merged["id"] = Json.Str(existing.id)
                     merged["type"] = Json.Str(typeName(existing))
                     val before = errors.size
-                    val normalized = normalizeSlot(Json.Obj(merged), "$basePath.fields", warnings, errors, false)
+                    val normalized = normalizeSlot(Json.Obj(merged), "$basePath.fields", warnings, errors, false, unknown)
                     if (errors.size > before || normalized == null) continue
                     slots[idx] = normalized
                     markChanged(normalized.id)
                 }
                 "insert" -> {
-                    checkUnknown(of, listOf("op", "slot", "after", "before"), basePath, warnings)
+                    checkUnknown(of, listOf("op", "slot", "after", "before"), basePath, warnings, unknown, errors)
                     val slotValue = of["slot"]
                     if (slotValue !is Json.Obj) {
                         pushErr(errors, "bad_type", "$basePath.slot", "slot must be an object")
                         continue
                     }
                     val before = errors.size
-                    val normalized = normalizeSlot(slotValue, "$basePath.slot", warnings, errors, false)
+                    val normalized = normalizeSlot(slotValue, "$basePath.slot", warnings, errors, false, unknown)
                     if (errors.size > before || normalized == null) continue
                     if (normalized.id in seenIds) {
                         pushErr(errors, "duplicate_id", "$basePath.slot.id", "duplicate slot id '${normalized.id}'")
@@ -401,7 +407,7 @@ object UiSlotHost {
                     markChanged(normalized.id)
                 }
                 "remove" -> {
-                    checkUnknown(of, listOf("op", "id"), basePath, warnings)
+                    checkUnknown(of, listOf("op", "id"), basePath, warnings, unknown, errors)
                     val id = (of["id"] as? Json.Str)?.value
                     val idx = if (id != null) slots.indexOfFirst { it.id == id } else -1
                     if (idx < 0) {
@@ -460,6 +466,7 @@ object UiSlotHost {
         warnings: MutableList<Issue>,
         errors: MutableList<Issue>,
         clampUnknownAction: Boolean,
+        unknown: UnknownBudget,
     ): Slot? {
         if (slot !is Json.Obj) {
             pushErr(errors, "bad_type", base, "slot must be an object")
@@ -476,13 +483,13 @@ object UiSlotHost {
 
         when (type) {
             "hint" -> {
-                checkUnknown(o, listOf("id", "type", "text", "tone"), base, warnings)
+                checkUnknown(o, listOf("id", "type", "text", "tone"), base, warnings, unknown, errors)
                 val text = checkText(o["text"], "$base.text", HINT_TEXT, false, 1, errors)
                 val tone = checkTone(o["tone"], "$base.tone", errors)
                 return Slot.Hint(id, text ?: "", tone)
             }
             "badge_row" -> {
-                checkUnknown(o, listOf("id", "type", "badges"), base, warnings)
+                checkUnknown(o, listOf("id", "type", "badges"), base, warnings, unknown, errors)
                 val badges = ArrayList<Badge>()
                 val raw = o["badges"]
                 if (raw !is Json.Arr) {
@@ -498,7 +505,7 @@ object UiSlotHost {
                             pushErr(errors, "bad_type", bp, "badge must be an object")
                             continue
                         }
-                        checkUnknown(b.fields, listOf("text", "tone"), bp, warnings)
+                        checkUnknown(b.fields, listOf("text", "tone"), bp, warnings, unknown, errors)
                         val text = checkText(b.fields["text"], "$bp.text", BADGE_TEXT, false, 1, errors)
                         val tone = checkTone(b.fields["tone"], "$bp.tone", errors)
                         badges.add(Badge(text ?: "", tone))
@@ -507,7 +514,7 @@ object UiSlotHost {
                 return Slot.BadgeRow(id, badges)
             }
             "card" -> {
-                checkUnknown(o, listOf("id", "type", "title", "body", "footer", "tone", "maxLines"), base, warnings)
+                checkUnknown(o, listOf("id", "type", "title", "body", "footer", "tone", "maxLines"), base, warnings, unknown, errors)
                 var maxLines = CARD_BODY_DEFAULT_MAX_LINES
                 var maxLinesValid = false
                 if (o.containsKey("maxLines")) {
@@ -533,7 +540,7 @@ object UiSlotHost {
                     if (hasFooter) footer else null, tone, if (maxLinesValid) maxLines else null)
             }
             else -> { // action_button
-                checkUnknown(o, listOf("id", "type", "label", "action", "enabled", "tone"), base, warnings)
+                checkUnknown(o, listOf("id", "type", "label", "action", "enabled", "tone"), base, warnings, unknown, errors)
                 val label = checkText(o["label"], "$base.label", ACTION_LABEL, false, 1, errors)
                 var action = "noop"
                 var clamped = false
@@ -586,23 +593,30 @@ object UiSlotHost {
         if (s.indexOf('<') >= 0 || s.indexOf('>') >= 0) {
             pushErr(errors, "html_char", path, "must not contain < or >")
         }
-        if (DANGEROUS_RE.containsMatchIn(s)) {
+        // also with invisible characters removed and space removed or collapsed, so a split keyword is still seen
+        val visible = s.replace(INVISIBLE_RE, "")
+        if (listOf(s, visible, visible.replace(WS_SPLIT, ""), visible.replace(WS_SPLIT, " ")).any(DANGEROUS_RE::containsMatchIn)) {
             pushErr(errors, "dangerous_text", path, "must not contain script / URL / event-handler text")
         }
 
         var control = false
         var bidi = false
+        var surrogate = false
         var lines = 1
         for (c in cps) {
             if (c == 0x0a) {
                 if (allowNewlines) lines += 1 else control = true
                 continue
             }
+            // a paired surrogate arrives here as one code point above 0xFFFF; a lone one stays in this range
+            if (c in 0xd800..0xdfff) { surrogate = true; continue }
             if (c < 0x20 || c == 0x7f || (c in 0x80..0x9f) || c == 0x2028 || c == 0x2029) control = true
-            else if ((c in 0x202a..0x202e) || (c in 0x2066..0x2069) || c == 0x200e || c == 0x200f || c == 0xfeff) bidi = true
+            else if ((c in 0x202a..0x202e) || (c in 0x2066..0x2069) || c == 0x200e || c == 0x200f || c == 0xfeff ||
+                (c in 0x200b..0x200d) || c == 0x2060 || c == 0x00ad || c == 0x061c) bidi = true
         }
         if (control) pushErr(errors, "control_char", path, "control characters are rejected")
         if (bidi) pushErr(errors, "bidi_char", path, "bidi / zero-width override characters are rejected")
+        if (surrogate) pushErr(errors, "lone_surrogate", path, "lone UTF-16 surrogates are rejected")
         if (lines > maxLines) pushErr(errors, "too_many_lines", path, "$lines lines > max $maxLines")
         return s
     }
@@ -624,9 +638,19 @@ object UiSlotHost {
         return value.value
     }
 
-    private fun checkUnknown(obj: Map<String, Json>, allowed: List<String>, path: String, warnings: MutableList<Issue>) {
+    private class UnknownBudget(var seen: Int = 0, var over: Boolean = false)
+
+    private fun checkUnknown(obj: Map<String, Json>, allowed: List<String>, path: String, warnings: MutableList<Issue>,
+                             budget: UnknownBudget, errors: MutableList<Issue>) {
         for (key in obj.keys) {
             if (key in allowed) continue
+            if (budget.over) return
+            if (budget.seen >= MAX_UNKNOWN_KEYS) {
+                budget.over = true
+                pushErr(errors, "too_many_unknown_fields", "$", "more than $MAX_UNKNOWN_KEYS unknown fields")
+                return
+            }
+            budget.seen += 1
             val p = if (path.isEmpty()) key else "$path.$key"
             pushWarn(warnings, "unknown_field", p, "unknown field '$key' ignored (v1 forward-compatible)")
         }
