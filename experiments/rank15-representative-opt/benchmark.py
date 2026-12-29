@@ -1,7 +1,15 @@
 """Source-heldout experiment: tune on development queries only, freeze before test scoring."""
-import argparse,collections,json,pathlib,random,time
-import numpy as np
-from representative_optimizer import load_core,load_rows,cohort,strata,optimize_group,full_group,exact_greedy_cached
+import argparse,collections,json,pathlib,random,subprocess,sys,time
+try:
+    import numpy as np
+    from representative_optimizer import load_core,load_rows,cohort,strata,optimize_group,full_group,exact_greedy_cached
+    from source_map import resolve_source
+except ImportError as error:
+    # Run as a script without numpy: skip. Imported, or anything else missing: fail.
+    if __name__ != '__main__' or error.name != 'numpy':
+        raise
+    print('SKIP: missing module', error.name)
+    raise SystemExit(0)
 GRID=[(s,k,a) for s in [8,12,16] for k in [2,3] for a in [0.,.25]]
 def sample_by_group(rows,cap,seed):
  out=[];seen=set()
@@ -47,8 +55,7 @@ def main():
  core=load_core(a.core);rows,audit=load_rows(a.inputs,core);cfg=json.load(open(a.folds))
  # Explicit source mapping is user-supplied and private when needed; metadata not inferred from label.
  for r in rows:
-  q=next((v for pattern,v in cfg['source_map'].items() if pattern in r['url']),None)
-  if not q:raise ValueError('unmapped source:'+r['url'])
+  q=resolve_source(r,cfg['source_map'])
   r['src']=q['source'];r['domain']=q['domain']
  results=[];fold_ref_data=[];dev_all=collections.defaultdict(list);timings=collections.defaultdict(float);pairs=collections.Counter()
  for fi,f in enumerate(cfg['folds']):
@@ -99,4 +106,7 @@ def main():
  locked['test_gate_passed']=bool(passing) and q['mean']<=base_t['mean']*1.01 and q['p95']<=base_t['p95']+3 and q['c150']>=base_t['c150']-.01 and q['c200']>=base_t['c200']-.01 and q['max']<=base_t['max']+5
  output={'audit':audit,'experimental_only':True,'tested_configs':len(GRID),'locked':locked,'aggregate_dev':{k:stats(v) for k,v in dev_all.items()},'aggregate_test':test,'budget_dev_curve':{k:stats(v) for k,v in budget_dev.items()},'folds':results,'total_train_seconds':dict(timings),'total_train_pairs':dict(pairs),'canonical_updates':0}
  pathlib.Path(a.output).write_text(json.dumps(output,indent=2));print(json.dumps({'locked_candidate':chosen,'dev_pass':bool(passing),'test_pass':locked['test_gate_passed'],'test':test,'budget_dev_curve':output['budget_dev_curve'],'seconds':dict(timings)}),flush=True)
-if __name__=='__main__':main()
+# No arguments: there is no data to score, so run the tests of the functions measured here.
+if __name__=='__main__':
+ if sys.argv[1:]:main()
+ else:sys.exit(subprocess.run([sys.executable,str(pathlib.Path(__file__).resolve().parent/'test_optimizer.py')]).returncode)

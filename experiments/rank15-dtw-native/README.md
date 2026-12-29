@@ -44,3 +44,5 @@ GCC 14.2, x86_64 EPYC 7763, `-O3 -march=native`, six public real-human speech so
 | Full medoid pipeline total | 4.926 s | 0.142 s (34.81×) |
 
 Native kernel's two `int[25]` arrays are 200 bytes on this host; Python DP's two int32 matrices alone require 2×M×25×4 bytes (3,227,400 bytes at M=16,137), not counting temporaries. Native wrapper still allocates output and input validation/copy when necessary. Measured whole-process peak RSS combined 53,076 KiB; this is not isolated per-engine RAM. Local machine-specific shared object 15,104 bytes, not committed. This is exact parity on host candidate codes, NOT a lexical recognition score, throughput guarantee on Samsung Fold, a reduction of original token count, or a new backend deployment. Do not use elapsed time as evidence of speech accuracy.
+
+Source-map resolution accepts exact original source PCM hash, exact origin identifier or unique URL substring (including exact URL). Zero or multiple matching keys are errors; unsupported RSS platforms return null, not invented zero. Source metadata is not a speaker identity.

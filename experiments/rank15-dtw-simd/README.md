@@ -49,3 +49,5 @@ GCC 14.2, EPYC 7763 x86_64, runtime AVX2 true; 16,137 valid observed acoustic wi
 | complete medoid pipeline | 0.158 s | 0.090 s (1.75×) | 0.171 s |
 
 Tile scratch: 24×16×2 B=768 B transposed reference codes + 2×25×32 B=1600 B DP arrays, plus small locals; fixed independent of total bank. Combined peak process RSS 54,928 KiB, not per-mode isolate. Locally built SIMD shared library 19,776 B, disabled 15,520 B; no binaries tracked. This speedup is measured over the already optimized scalar native kernel, not against NumPy. Ties, exact scores and representative choices were identical; **no lexical, ASR, Fold5, realtime guarantee, DB pruning or release claim**. Remain opt-in until target integration and independent verification.
+
+Source-map resolution accepts exact original source PCM hash, exact origin identifier or unique URL substring (including exact URL). Zero or multiple matching keys are errors; unsupported RSS platforms return null, not invented zero. Source metadata is not a speaker identity.
