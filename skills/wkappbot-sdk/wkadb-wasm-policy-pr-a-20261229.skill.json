@@ -1,0 +1,88 @@
+{
+  "id": "wkadb-wasm-policy-pr-a-20261229",
+  "app": "wkappbot-sdk",
+  "title": "wkadb-wasm PR-A (PR #1524 merged a52ff83): wkadb policy as import-0 wasm32-freestanding guest, 25,905 B, export 12, structured intent, host-side gates, 266/266 contract tests, agy cross-review 5 fixes",
+  "title_ko": "wkadb-wasm PR-A (PR #1524): 무-import 정책 게스트·구조화 의도·266/266·교차 리뷰 5건",
+  "desc": "Rules for the wkadb policy/command-plan/financial-app/focus-guard/ADB-header parser moved into a no-import wasm32-freestanding guest (experiments/wkadb-wasm/, PR #1524 MERGED a52ff83, 2026-12-29 09:46 KST, pure addition, app behavior change 0; the Android runtime does not call the guest yet). Guest `wkadb_policy.wasm` 25,905 B, sha256 51c1ad764a25c1790c7f1b302cc48c76ca661dd7e88bee7a52bf6df2f9d0959d, import 0, export 12, op 18, rebuilt hash identical. Contract test `node test.mjs wkadb_policy.wasm` 266/266 PASS on Node v24.24.0 (ports the 15 @Test cases of WkadbPolicyTest.kt 1:1 and adds host-invariant checks). Design v0.2 after one phone agy cross-review: the guest has no clock/socket/fs and only returns structured intents (never argv), the host assembles argv, enforces uid == 2000, TRUSTED, canonical flags, non-zero active displayId, loopback literal 127.0.0.1 + own NSD port, pre/post append-only audit with monotonic seq, single-read sha256 pin. ABI wk_host/0 v0: export memory, wk_abi_version, wk_inbuf, wk_inbuf_cap (8192), wk_outbuf, wk_outbuf_cap (16384), wk_call, wk_forbidden_flags 4630, wk_base_flags 11721, wk_max_displays 1, wk_shell_uid 2000, wk_min_sdk 33; request k=v newline list, response one JSON line. manifest.json: id wkadb, version 0.1.0, abi wk-host/0, phase 1, sha pin, max_memory_mb 4, capability adb.shell (ops createDisplay/releaseDisplay/launch/input, uid 2000); adb.loopback not declared in phase 1 = DENY. Roadmap PR-A done, PR-B host adapter/pin/audit, PR-C launch/close/input migration, PR-D optional ADB loopback. Honest limits: heuristic financial-app detection, WASM is not a kernel sandbox, real Shizuku/wireless ADB and worker loading unverified.",
+  "steps": [
+    "TRIGGER: you work on wkadb or ask what wkadb-wasm PR-A contains. ACTION: PR #1524 is MERGED on main at a52ff83 (merged 2026-12-29 09:46:15 KST, 00:46:15Z, pure addition under experiments/wkadb-wasm/, app behavior change 0). Files: wkadb_policy.cpp (1:1 port of WkadbPolicy.kt from PR #1470/#1478 + structured intents + ADB 24 B header parser, 18 ops, wasm32-freestanding, import 0), build.sh (zig c++ 0.17.1 `-std=c++20 -Os -target wasm32-freestanding -nostdlib -fno-exceptions -fno-rtti -s -Wl,--gc-sections -Wl,--no-entry ...`), manifest.json (id wkadb, version 0.1.0, abi wk-host/0, phase 1, wasm.sha256 pin, max_memory_mb 4, capability adb.shell with ops createDisplay/releaseDisplay/launch/input and uid 2000; adb.loopback is NOT declared in phase 1 = default DENY), host_adapter.mjs (JS model of the thin Kotlin/Shizuku host invariants: hostGateCreate/Launch/Input, hostBuildLaunchArgv, hostGateLoopback, HostAudit), test.mjs (266 checks), README.md, and `.gitignore` adds `*.wasm` (binary wasm never committed; pin is in manifest.json).",
+    "TRIGGER: you quote the guest size, hash, exports or ABI. ACTION: `wkadb_policy.wasm` = 25,905 B, sha256 51c1ad764a25c1790c7f1b302cc48c76ca661dd7e88bee7a52bf6df2f9d0959d (rebuild gives same hash), WebAssembly.validate true, imports `[]` (0 — no host bindings, default DENY), exports 12: memory, wk_abi_version, wk_inbuf, wk_inbuf_cap, wk_outbuf, wk_outbuf_cap, wk_call, wk_forbidden_flags (4630), wk_base_flags (11721), wk_max_displays (1), wk_shell_uid (2000), wk_min_sdk (33). Request = UTF-8 `k=v\\n` list in wk_inbuf (8192 B); response = one UTF-8 JSON line in wk_outbuf (16384 B). Ops 18: STATUS 1, CREATE_REQUEST 2, CREATE 3, LAUNCH 4, INPUT_ARGV 5, DISPLAY_FLAGS 6, IS_LOOPBACK 7, LOOPBACK_ENDPOINT 8, LOOKS_FINANCIAL 9, MAY_ENABLE 10, MAY_DISABLE 11, STATE 12, LAUNCH_AFTER_FOCUS 13, REBOOT_STATUS 14, BOOT_CHANGED 15, ADB_HEADER 16, PHONE_FOCUS_STOLEN 17, RESOLVE_LAUNCH_DISPLAY 18.",
+    "TRIGGER: you check security rules from the agy cross-review (5 findings). ACTION: (1) Confused Deputy — the guest returns structured intents only for launch/input: `{displayId, packageName, component, explicitComponentOnly}` / `{displayId, gesture, args}`, never argv; the host builds argv from a fixed template (`hostBuildLaunchArgv`, `hostGateInput`). (2) uid 0 escalation / forbidden displayFlags / displayId 0 fallback — host forces `uid == 2000`, recomputes flags with `hostCanonicalFlags`, refuses any bit outside SAFE_MASK or inside FORBIDDEN_FLAGS and requires TRUSTED, allows only `> 0` displayId present in the host active map. (3) financial-app blacklist bypass — guest heuristic is only secondary; host resolves explicit components only and checks the top window for a financial app/FLAG_SECURE after launch and releases immediately (PR-B/C). (4) loopback bypass/local SSRF — guest check is first line; host rejects hostnames/DNS and allows only literal 127.0.0.1 on the port the app's own NSD announced (`hostGateLoopback`), and Phase 1 manifest does not declare adb.loopback (DENY). (5) sha256 pin TOCTOU/audit — host reads the asset once into a ByteArray, compares the pin and compiles those bytes (PR-B); audit is pre/post append-only JSONL with monotonic seq and escaping (`HostAudit`), single host dispatch. The TRUSTED bit stays because shell uid needs it to host another app's activity; only ALWAYS_UNLOCKED/SECURE are absolutely forbidden.",
+    "TRIGGER: you quote the contract tests. ACTION: `node test.mjs wkadb_policy.wasm` on Node v24.24.0 (V8 13.6.233.17-node.66) -> `{\"pass\":266,\"fail\":0}`; writes test_report.json. Sections: (0) ABI constants 6 (abi 0, forbidden 4630, base 11721, maxDisplays 1, shellUid 2000, minSdk 33); (1) default OFF (status disabled, owner_opt_in_off, create/launch/input refused) and actor permission (OWNER only enable, OWNER/NOTIFICATION disable); (2) create args defaults 1080x1920@420/300 s, min/max, range/type/unknown-key refusal; (3) displayFlags SDK 33 (11721), 34/35 (28105), 0 forbidden bits, TRUSTED/OWN_FOCUS, SDK 32 refused; (4) 13 create preflight refusals (play/sdk/financial/screen lock/Shizuku/reboot/limit/uid/trusted/opt-in); (5) 8 financial packages + Korean/English keyword/label detection, launch `sensitive_app_refused`, warning state; (6) loopback allow 4 (127.0.0.1, ::1, localhost case), refuse 13 variants/mapped IPv6/hostnames + endpoint; (7) launch structured intent (displayId > 0 active only; 0/unregistered/injection refused), input tap/swipe/keyevent intents, host gate/argv; (8) focus stolen grant change; (9) reboot expiry (bootChanged) and Shizuku/wireless ADB recovery text; (10) state model 6 (disabled/shizuku_missing/shizuku_stopped/permission_required/ready/reboot_expired) and status JSON; (11) ADB 24 B header (CNXN normal, magic/command/over 1 MiB/short/hex errors); (12) host invariants (flag bit injection, missing TRUSTED, uid 0, stale generation, display 0, implicit Intent, literal loopback, own NSD port, audit seq/injection).",
+    "TRIGGER: you plan the next wkadb-wasm step. ACTION: roadmap — PR-A (merged, this guest + 266 tests + manifest pin, app runtime unchanged); PR-B: WkadbGuestHost (Kotlin or Node 24 worker, wk_host/0 Phase 1) + APK asset single read + sha256 pin + (id, sha256) consent + CapabilityAudit + hostGate*; migrate only wkadb_status/wkadb_create decisions, keep default OFF; PR-C: launch/close/input migration to structured intent -> host argv, active displayId token, post-launch top-window financial/FLAG_SECURE watch and immediate release, focus guard, remove duplicate Kotlin policy (or keep single wasm source + JVM parity tests), McpActionGate/Distribution contract unchanged; PR-D (optional phase 2): guest ADB header/shell parser + adb.loopback capability (host TLS/SPAKE2/RSA, literal 127.0.0.1 + own NSD port only), default OFF, deny when not declared.",
+    "TRIGGER: you state limits. ACTION: financial-app detection is still an on-device heuristic (package list + keywords), not a guarantee — use as defense in depth with host explicit-component resolution, top-window watch and FLAG_SECURE rule. WASM is not a kernel sandbox: the host keeps `wk_node_args`, `wkguard.c`, `wkfs.c` final guards and the existing McpActionGate. Phase 2 ADB parsing/loopback is only a guest parser/gate model; real Shizuku/wireless ADB device behavior, ADD_TRUSTED_DISPLAY and loading inside a Node 24 worker are out of this PR (unverified; prototype ran on local Node 24 only). PR-A does not touch app behavior — the guest is not wired to the runtime yet. `.wasm` binaries are not committed; rebuild with build.sh (zig absent -> skip exit 0).",
+    "NAVIGATION: build/test recipes and checklists -> wkadb-wasm-policy-pr-a-20261229-howto; exact commits, hashes, op and flags tables -> wkadb-wasm-policy-pr-a-20261229-ref. Related: wk-host-0-http-fetch-vault-bridge-20261229 (wk_host/0 capability host), appbot-focusless-and-wkadb (wkadb app feature), appbot-exec-wasm-dispatcher-20261229."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read wkadb-wasm-policy-pr-a-20261229",
+      "expect": "wkadb-wasm PR-A rules, ABI, 5 cross-review fixes, roadmap, limits",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkadb-wasm-policy-pr-a-20261229-howto",
+      "expect": "build.sh, node test.mjs, host_adapter invariants, checklists",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkadb-wasm-policy-pr-a-20261229-ref",
+      "expect": "PR #1524 commit, 25,905 B sha256, 266/266, flags/op tables",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "wkadb",
+    "wkadb-wasm",
+    "wkadb_policy.wasm",
+    "wkadb_policy.cpp",
+    "PR #1524",
+    "a52ff83",
+    "25,905 B",
+    "import 0",
+    "266/266",
+    "wk_host/0",
+    "wasm32-freestanding",
+    "ABI v0",
+    "구조화 의도",
+    "structured intent",
+    "Confused Deputy",
+    "금융앱",
+    "루프백",
+    "loopback",
+    "sha256 pin",
+    "manifest.json",
+    "host_adapter.mjs",
+    "adb.shell",
+    "uid 2000",
+    "TRUSTED",
+    "FORBIDDEN_FLAGS",
+    "4630",
+    "11721",
+    "28105",
+    "agy 교차 리뷰",
+    "PR-B",
+    "PR-C",
+    "PR-D",
+    "WkadbPolicy",
+    "wk_host/0 게스트",
+    "WASM 정책",
+    "주인님",
+    "3tier",
+    "core",
+    "t1"
+  ],
+  "source_refs": [
+    "experiments/wkadb-wasm/README.md",
+    "experiments/wkadb-wasm/wkadb_policy.cpp",
+    "experiments/wkadb-wasm/build.sh",
+    "experiments/wkadb-wasm/manifest.json",
+    "experiments/wkadb-wasm/host_adapter.mjs",
+    "experiments/wkadb-wasm/test.mjs"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-29",
+  "updated": "2026-12-29",
+  "version": "1.0"
+}
