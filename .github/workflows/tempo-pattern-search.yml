@@ -148,6 +148,19 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash .github/workflows/scripts/run-rank15-exact-tests.sh
+  rank15-exact-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run registered Rank15 exactness suites
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash .github/workflows/scripts/run-rank15-exact-tests.sh
   anonymous-unit:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
