@@ -27,7 +27,7 @@ internal class McpDispatcher(
     /** JSON-RPC dispatch. Returns null for notifications (no id). `token` identifies the caller for the registry -- never logged or echoed back. */
     fun dispatch(raw: String, token: String, ownerGitOAuth: Boolean = false,
                  publicBase: String? = null, callerUid: Int? = null, callerPackage: String? = null,
-                 sessionHeader: String? = null, localTransport: Boolean = false): JSONObject? {
+                 sessionHeader: String? = null, localTransport: Boolean = false, ownerAsk: OwnerAsk? = null): JSONObject? {
         // Record the conversation that passes through this app (the caller's turns that never reach a tool are invisible to it).
         val parsed = runCatching { JSONObject(raw) }.getOrNull()
         val owner = SessionLog.ownerKey(token)
@@ -62,13 +62,13 @@ internal class McpDispatcher(
                     .put("error", "harness_precheck_blocked")
                     .put("phase", "pre_execution"))
                 result(parsed!!.opt("id") ?: JSONObject.NULL, refused)
-            } else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession, isolation == McpIsolatedDiagnostic.Isolation.DIAGNOSTIC)
+            } else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession, isolation == McpIsolatedDiagnostic.Isolation.DIAGNOSTIC, ownerAsk)
         } finally { if (playAction) backend.playEnd() }
         rec?.reply(logged?.reply(reply) ?: reply)
         return reply
     }
 
-    private fun dispatchCore(raw: String, token: String, ownerGitOAuth: Boolean, publicBase: String?, localHeader: String?, verifiedSession: String?, isolatedDiagnostic: Boolean): JSONObject? {
+    private fun dispatchCore(raw: String, token: String, ownerGitOAuth: Boolean, publicBase: String?, localHeader: String?, verifiedSession: String?, isolatedDiagnostic: Boolean, ownerAsk: OwnerAsk?): JSONObject? {
         val req = try { JSONObject(raw) } catch (_: Exception) {
             return error(JSONObject.NULL, -32700, "parse error")
         }
@@ -101,12 +101,12 @@ internal class McpDispatcher(
                 result(id, JSONObject().put("tools", backend.toolList().let { if (localHeader != null) LocalAiTools.addTools(it) else it })
                     .put("_meta", JSONObject().put("wkappbot/parity", ParityTable.json()).put(McpIsolatedDiagnostic.META, true)))
             }
-            "tools/call" -> toolsCall(id, req, token, ownerGitOAuth, publicBase, localHeader, verifiedSession, isolatedDiagnostic)
+            "tools/call" -> toolsCall(id, req, token, ownerGitOAuth, publicBase, localHeader, verifiedSession, isolatedDiagnostic, ownerAsk)
             else -> error(id, -32601, "method not found: $method")
         }
     }
 
-    private fun toolsCall(id: Any, req: JSONObject, token: String, ownerGitOAuth: Boolean, publicBase: String?, localHeader: String?, verifiedSession: String?, isolatedDiagnostic: Boolean): JSONObject {
+    private fun toolsCall(id: Any, req: JSONObject, token: String, ownerGitOAuth: Boolean, publicBase: String?, localHeader: String?, verifiedSession: String?, isolatedDiagnostic: Boolean, ownerAsk: OwnerAsk?): JSONObject {
         registry.recordActivity(token)
         registry.recordToolCall(token)
         val params = req.optJSONObject("params") ?: JSONObject()
@@ -167,7 +167,7 @@ internal class McpDispatcher(
             val task = tasks.start(if (name == "code_wait") taskOwners.first() else ownerKey, name, {
                 if (name == "code_wait") codeWait(plain, token, publicBase, verifiedSession)
                 else if (name == "wkappbot_cli" && AgentDispatch.matches(notificationArgv)) agentDispatch(notificationArgv, token, publicBase, verifiedSession)
-                else backend.callTool(name, plain, ownerGitOAuth, ownerKey, null)
+                else backend.callToolAsking(name, plain, ownerGitOAuth, ownerKey, null, ownerAsk)
             }) { t -> announce(t, args.optString("service"), token, publicBase, verifiedSession) }
             return result(id, textResult(JSONObject().put("ok", true).put("task_id", task.id).put("status", "running").toString(), false))
         }
@@ -178,7 +178,7 @@ internal class McpDispatcher(
                 override fun run(words: List<String>): Pair<String, Boolean> {
                     val step = JSONObject().put("jsonrpc", "2.0").put("id", "flow-step").put("method", "tools/call")
                         .put("params", JSONObject().put("name", "wkappbot_cli").put("arguments", JSONObject().put("args", JSONArray(words))))
-                    val answered = dispatch(step.toString(), token, ownerGitOAuth, publicBase, null, null, verifiedSession, localHeader != null)
+                    val answered = dispatch(step.toString(), token, ownerGitOAuth, publicBase, null, null, verifiedSession, localHeader != null, ownerAsk)
                     val done = answered?.optJSONObject("result") ?: return "no answer" to true
                     return done.optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty() to done.optBoolean("isError")
                 }
@@ -216,12 +216,12 @@ internal class McpDispatcher(
                 McpArgs.argvOf(rawArgs).firstOrNull()?.lowercase() in DETACHABLE) {
                 budgeted = true
                 val (done, task) = tasks.runOrDetach(ownerKey, name, detachAfterMs, {
-                    backend.callTool(name, args, ownerGitOAuth, ownerKey, null).also { r -> if (budget != null) OutputBudget.apply(budget, r) { backend.coreBudget(it) } }
+                    backend.callToolAsking(name, args, ownerGitOAuth, ownerKey, null, ownerAsk).also { r -> if (budget != null) OutputBudget.apply(budget, r) { backend.coreBudget(it) } }
                 }) { t -> announce(t, "", token, publicBase, verifiedSession) }
                 done ?: textResult(JSONObject().put("ok", true).put("task_id", task.id).put("status", "running")
                     .put("note", "still running: read it with task_status {task_id}, stop it with task_cancel").toString(), false)
             }
-            else backend.callTool(name, args, ownerGitOAuth, ownerKey, controlReturn)
+            else backend.callToolAsking(name, args, ownerGitOAuth, ownerKey, controlReturn, ownerAsk)
         flows.note("$ownerKey:${sessionKey.orEmpty()}", name, args, aim, r)
         // A projected argument or a budget-truncated response is not a complete
         // locally served skill read. Credit only what was actually returned.

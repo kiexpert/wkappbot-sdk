@@ -190,6 +190,9 @@ object DeviceBridge {
         currentSocket = null
     }
 
+    /** Known only inside this process: what tells McpServer a request really came over this bridge. Never sent off the phone. */
+    internal val proof: String = java.util.UUID.randomUUID().toString()
+
     private fun relay(ws: WebSocket, raw: String) {
         val msg = try { JSONObject(raw) } catch (_: Exception) { return }
         if (msg.optString("type") != "http_request") return
@@ -212,6 +215,7 @@ object DeviceBridge {
                 conn.connectTimeout = 5_000
                 conn.readTimeout = 20_000
                 conn.setRequestProperty("X-AppBot-Bridge-Origin", ISSUER)
+                conn.setRequestProperty("X-AppBot-Bridge-Proof", proof)
                 val headers = msg.optJSONObject("headers") ?: JSONObject()
                 for (name in listOf("authorization", "content-type", "accept",
                                     "mcp-protocol-version", "mcp-session-id")) {
