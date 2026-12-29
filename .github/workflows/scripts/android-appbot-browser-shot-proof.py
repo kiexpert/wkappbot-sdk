@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""browser_screenshot while another app is in front must return the real page picture, never a blank one.
+"""browser_screenshot while another app (the home screen) is in front must return the real page picture, never a blank one.
 
   android-appbot-browser-shot-proof.py      run with URL and TOKEN set, on the booted emulator, from the MCP check
   android-appbot-browser-shot-proof.py      without them: check the PNG reader itself; needs no device
@@ -90,22 +90,26 @@ def focused():
     return next((line.strip() for line in adb("dumpsys", "window").splitlines() if "mCurrentFocus" in line), "")
 
 
+def covered():
+    return "launcher" in focused().lower()
+
+
 def cover():
-    """Put the system Settings in front and wait until it really is."""
+    """Put another app, the home screen, in front and wait until it really is."""
     for tick in range(60):
-        if tick % 10 == 0:  # NEW_TASK | CLEAR_TASK: a Settings task left from an earlier row starts over, on top
-            adb("am", "start", "-f", "0x10008000", "-a", "android.settings.SETTINGS")
-        if "com.android.settings" in focused():
+        if tick % 5 == 0:
+            adb("input", "keyevent", "HOME")
+        if covered():
             time.sleep(3)
             return
         time.sleep(1)
-    raise SystemExit("FAIL: Settings never came to the front: " + focused())
+    raise SystemExit("FAIL: the home screen never came to the front: " + focused())
 
 
 def shot(row, colour):
     failure = picture(row, colour)
     print(("FAIL: " + failure) if failure else
-          "PASS: %s: the page's own colour, with Settings still in front" % row, flush=True)
+          "PASS: %s: the page's own colour, with the home screen still in front" % row, flush=True)
     return failure
 
 
@@ -118,7 +122,7 @@ def picture(row, colour):
         return "%s: refused: %s" % (row, text[:200])
     wrong = judge(base64.b64decode(answer["result"]), colour)
     front = focused()
-    if "com.android.settings" not in front:
+    if not covered():
         return "%s: the screenshot brought something else forward: %s" % (row, front)
     if wrong:
         return "%s: %s" % (row, wrong)
@@ -162,8 +166,6 @@ def proof():
     cover()
     open_page("frame", (220, 140, 20))
     failed.append(shot("a script-painted page after the browser was put away", (220, 140, 20)))
-    adb("am", "force-stop", "com.android.settings")
-    time.sleep(2)
     failed = [f for f in failed if f]
     if failed:
         raise SystemExit("FAIL: " + "; ".join(failed))
