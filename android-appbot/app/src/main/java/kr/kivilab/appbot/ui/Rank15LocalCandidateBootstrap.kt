@@ -19,7 +19,7 @@ internal object Rank15LocalCandidateBootstrap {
         VALIDATE_PARENT, CHECK_DESTINATION, CREATE_TEMP, OPEN_SQLITE, DELETE_JOURNAL,
         FRESH_PRECHECK, FRESH_DDL, FRESH_VERIFY, POSTCOMMIT_VERIFY, CLOSE_SQLITE,
         CHECK_SIDECARS, SYNC_TEMP, OPEN_PARENT, VALIDATE_DESCRIPTOR, RENAME_DESTINATION,
-        RENAME_EXISTS, RENAME_UNSUPPORTED, RENAME_DENIED, RENAME_INVALID, RENAME_IO, SYNC_PARENT, DONE,
+        RENAME_EXISTS, RENAME_JNI_UNAVAILABLE, RENAME_UNSUPPORTED, RENAME_DENIED, RENAME_INVALID, RENAME_IO, SYNC_PARENT, DONE,
     }
 
     private object Native {
@@ -98,7 +98,10 @@ internal object Rank15LocalCandidateBootstrap {
                     System.loadLibrary("wk_shorthand_jni")
                     Native.renameNoReplace(parent.path, candidate.name, bound.st_dev, bound.st_ino,
                         source.st_dev, source.st_ino)
-                } catch (_: LinkageError) { 2 }
+                } catch (_: LinkageError) {
+                    observe(Stage.RENAME_JNI_UNAVAILABLE)
+                    return Outcome.UNAVAILABLE
+                }
                 when (result) {
                     0 -> Unit
                     1 -> { observe(Stage.RENAME_EXISTS); return Outcome.EXISTS }
