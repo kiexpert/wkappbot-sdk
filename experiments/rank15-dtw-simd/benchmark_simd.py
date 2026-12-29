@@ -1,10 +1,11 @@
 """Read-only aggregate benchmark: native scalar vs runtime-gated SIMD, no record writes."""
-import argparse,collections,json,pathlib,random,resource,statistics,sys,time
+import argparse,collections,json,pathlib,random,statistics,sys,time
 import numpy as np
 from simd_batch import SimdBatch,NativeBatch
 from test_simd import check
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent.parent/'rank15-representative-opt'))
 from representative_optimizer import load_core,load_rows,cohort,exact_greedy_cached
+from source_map import resolve_source,peak_rss_kib
 
 def summary(v):
     return {'total_s':sum(v),'median_ms':statistics.median(v)*1e3,'p95_ms':float(np.percentile(v,95))*1e3}
@@ -18,9 +19,8 @@ def main():
     if not 1<=a.queries_per_source<=128:p.error('queries-per-source 1..128')
     core=load_core(a.core);base=NativeBatch(a.baseline);simd=SimdBatch(a.library);fall=SimdBatch(a.library,True);rows,audit=load_rows(a.inputs,core);cfg=json.load(open(a.folds));groups=collections.defaultdict(list)
     for r in rows:
-        found=[v for pat,v in cfg['source_map'].items() if pat in r['url']]
-        if len(found)!=1:raise ValueError('invalid source map')
-        r['src']=found[0]['source'];r['domain']=found[0]['domain'];groups[r['src']].append(r)
+        found=resolve_source(r,cfg['source_map'])
+        r['src']=found['source'];r['domain']=found['domain'];groups[r['src']].append(r)
     if len(groups)<2:raise ValueError('multiple sources required')
     timings=[[],[],[]];nq=npairs=ties=0;funcs=[base.dtw24_batch,simd.dtw24_batch,fall.dtw24_batch]
     for i,(source,own) in enumerate(sorted(groups.items())):
@@ -37,7 +37,7 @@ def main():
         for k in [(i+l)%3 for l in range(3)]:
             t=time.perf_counter();d=np.stack([funcs[k](q,bank) for q in bank]);ids,nearest=exact_greedy_cached(d,w,32);pt[k].append(time.perf_counter()-t);res[k]=(d,ids,nearest)
         check(all(np.array_equal(res[0][0],x[0]) and res[0][1]==x[1] and np.array_equal(res[0][2],x[2]) for x in res[1:]),'matrix/representative mismatch');mp+=len(bank)**2;reps+=len(res[0][1])
-    report={'audit':audit,'source_count':len(groups),'runtime_avx2':simd.has_avx2,'queries':nq,'exact_pairs':npairs,'min_ties':ties,'matrix_pairs':mp,'representative_ids':reps,'groups':len(pt[0]),'query':dict(zip(['native_baseline','simd','forced_portable'],map(summary,timings))),'pipeline':dict(zip(['native_baseline','simd','forced_portable'],map(summary,pt))),'query_speedup':sum(timings[0])/sum(timings[1]),'pipeline_speedup':sum(pt[0])/sum(pt[1]),'combined_peak_rss_kib':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,'scope':'actual host candidate code distances only, not lexical ASR or Android'}
+    report={'audit':audit,'source_count':len(groups),'runtime_avx2':simd.has_avx2,'queries':nq,'exact_pairs':npairs,'min_ties':ties,'matrix_pairs':mp,'representative_ids':reps,'groups':len(pt[0]),'query':dict(zip(['native_baseline','simd','forced_portable'],map(summary,timings))),'pipeline':dict(zip(['native_baseline','simd','forced_portable'],map(summary,pt))),'query_speedup':sum(timings[0])/sum(timings[1]),'pipeline_speedup':sum(pt[0])/sum(pt[1]),'combined_peak_rss_kib':peak_rss_kib(),'scope':'actual host candidate code distances only, not lexical ASR or Android'}
     with out.open('x') as f:json.dump(report,f,indent=2)
     print(json.dumps(report,indent=2))
 if __name__=='__main__':main()
