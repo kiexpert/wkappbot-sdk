@@ -1287,4 +1287,19 @@ class WkwebHostTest {
         )
         assertEquals(listOf("e1g4"), canonical.flat.map { it.ref })
     }
+
+    @Test(timeout = 20_000)
+    fun k4_aFindRegexThatCouldRunForeverIsRefused() {
+        val fake = Fake("canonical")
+        fake.nodesJson = parse("""[{"role":"button","name":"${"a".repeat(500)}!"}]""")
+        val host = fake.openedHost()
+        fun find(regex: String) = host.dispatch(frame(2, "find", """{"regex":${stringify(Json.Str(regex))}}"""))
+        for (bad in listOf("(.*a){20}$", "(a+)+$", "(a|aa)*b", "a*a*a*b", "a?a?a?a?aaaa", "(a)\\1+", "(a|a)".repeat(9) + "b")) {
+            val r = find(bad)
+            assertFalse(bad, ok(r))
+            assertEquals(bad, WkwebHost.ERR_LIMIT, errCode(r))
+        }
+        for (fine in listOf("^a+!$", "(?:로그인|확인)", "a{2,5}!", "[*+?|)(]+x?", "(?i)A+")) assertTrue(fine, ok(find(fine)))
+        assertEquals(1L, longAt(result(find("^a+")), "total"))
+    }
 }

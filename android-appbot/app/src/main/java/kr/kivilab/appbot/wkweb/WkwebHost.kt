@@ -116,6 +116,42 @@ object WkwebHost {
     const val MAX_NAME_CHARS = 512
     const val MAX_VALUE_CHARS = 4096
     const val MAX_REGEX_CHARS = 256
+    /** A find regex backtracks on the platform engine, which cannot be stopped: the pattern and its input are bounded instead. */
+    private const val MAX_REGEX_QUANTIFIERS = 2
+    private const val MAX_REGEX_BRANCHES = 8
+    private const val MAX_REGEX_INPUT = 512
+
+    /** False for a pattern whose match time could explode: a repeated group, a back-reference, or too many choices. */
+    internal fun boundedRegex(src: String): Boolean {
+        var quantifiers = 0
+        var branches = 0
+        var inClass = 0
+        var i = 0
+        while (i < src.length) {
+            val c = src[i]
+            if (c == '\\') {
+                val next = src.getOrNull(i + 1) ?: return true // the engine refuses it
+                if (next in '1'..'9' || next == 'k' || next == 'Q') return false
+                i += 2
+                continue
+            }
+            if (inClass > 0) {
+                if (c == '[') inClass++ else if (c == ']') inClass--
+            } else when (c) {
+                '[' -> inClass++
+                '|' -> branches++
+                '(' -> if (src.getOrNull(i + 1) == '?') i++ // the '?' of (?: (?= (?i) is not a quantifier
+                ')' -> if (src.getOrNull(i + 1)?.let { it == '*' || it == '+' || it == '?' || it == '{' } == true) return false
+                '*', '+', '?', '{' -> {
+                    quantifiers++
+                    if (c == '{') i = src.indexOf('}', i).let { if (it < 0) src.length else it }
+                    if (src.getOrNull(i + 1).let { it == '?' || it == '+' }) i++ // lazy or possessive mark
+                }
+            }
+            i++
+        }
+        return quantifiers <= MAX_REGEX_QUANTIFIERS && branches <= MAX_REGEX_BRANCHES
+    }
     const val DEFAULT_MAX_NODES = 500
     const val DEFAULT_FIND_LIMIT = 50
     const val MAX_FIND_LIMIT = 200
@@ -1241,6 +1277,7 @@ object WkwebHost {
             args.fields["regex"]?.let { v ->
                 val src = (v as Json.Str).value
                 if (src.isEmpty() || src.length > MAX_REGEX_CHARS) throw wkErr(ERR_ARGS, "invalid_regex")
+                if (!boundedRegex(src)) throw wkErr(ERR_LIMIT, "regex_too_complex")
                 out.regexSource = src
                 out.regex = try {
                     Regex(src, if (out.caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE))
@@ -1281,7 +1318,8 @@ object WkwebHost {
                 val hayValue = lower(safeValue)
                 if (tq != null && !name.contains(tq) && !hayValue.contains(tq)) continue
                 val re = q.regex
-                if (re != null && !re.containsMatchIn(node.name) && !re.containsMatchIn(safeValue)) continue
+                if (re != null && !re.containsMatchIn(node.name.take(MAX_REGEX_INPUT)) &&
+                    !re.containsMatchIn(safeValue.take(MAX_REGEX_INPUT))) continue
                 matched.add(node)
             }
             val total = matched.size
