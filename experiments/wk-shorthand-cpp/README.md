@@ -2,7 +2,7 @@
 
 순수 **C++20 · 외부 의존 0** (표준 라이브러리만: `System` 성격의 `<cmath>/<cstdint>/<vector>/<thread>` 등) 속기 코어 프로토타입.
 Python 기준본(`syllable-lattice-echo/lattice_lib.py` + `ThetaPLLBezierLong` rebase 수정본)과 **비트 단위 이벤트 결과를 100% 패리티(972/972 필드)** 로 재현하고,
-`3,600초` 연속 스트림 + `100트랙 × 4스레드` 팬아웃 벤치까지 통과했다.
+`3,600초` 연속 스트림 + `100트랙 × 4스레드` 팬아웃 벤치까지 통과했고, `1,024트랙` 동시 포화 스트레스(단일/4스레드)도 실측했다.
 
 > 빌드 도구 참고: 이 작업 컨테이너에는 `g++`/`clang++`/`dotnet`/`mcs`/`mono` 가 없었고 `apt`도 루트 권한이 없어 불가했다.
 > 대신 PyPI `ziglang` wheel(0.17.1, clang 프런트엔드)을 작업 공간에 풀어 **`zig c++ -O3 -std=c++20 -ffp-contract=off`** 로 컴파일·실행했다.
@@ -29,9 +29,10 @@ Python 기준본(`syllable-lattice-echo/lattice_lib.py` + `ThetaPLLBezierLong` r
 | `tests/test_wkhush_contract.cpp` | C++ 파이프/지문 계약 테스트 (합성 내장, 인자 불필요) | 295 |
 | `tests/test_self_voice_contract.cpp` | C++ Self-Echo Suppressor 계약 테스트 (케이스 ①②③, 무음 합성 루프백, 인자 불필요) | 455 |
 | `tests/test_phase0_contract.cpp` | C++ **음절 t₀(Syllable T-zero)** 계약 테스트: 임펄스/온셋 IPC·mixed_guard, 지연 반사/배경 사인 혼합, t₀ 정렬 시간 이동 불변, `onset_fft_count == emitted syllables`, 3,600초 스트레스(힙 0·µs/onset) | 720 |
+| `tests/test_multi_track_1024.cpp` | C++ **1,024트랙 포화** 계약 테스트: `max_tracks`/`max_echo_tracks` 클램프(512·1024 수용, 4096→1024, 0→1), `collect_events=0` 1,024트랙 생성 시 요청 바이트 < 512 MiB, 1스레드·4스레드 1,024트랙 전 트랙 완주·동일 카운트·루프 힙 할당 0·theta overflow 0, `max_tracks=1024` 옵트인 출력 동일 | 277 |
 | `tests/test_wkhush_cli.py` | CLI 계약 테스트 (무인자 안전: 바이너리 없으면 skip → exit 0; `--phase0` 16검사 포함 188) | 615 |
 | `PLATFORMS.md` | 5개 플랫폼 빌드/문서 매트릭스 | 149 |
-| `build.sh` · `CMakeLists.txt` | 빌드 스크립트 (`wkhush`, `wk_wkhush_contract_test`, `wk_self_voice_contract_test`, `wk_phase0_contract_test` 타깃 포함) | — |
+| `build.sh` · `CMakeLists.txt` | 빌드 스크립트 (`wkhush`, `wk_wkhush_contract_test`, `wk_self_voice_contract_test`, `wk_phase0_contract_test`, `wk_multi_track_1024_test` 타깃 포함) | — |
 
 ## 빌드
 
@@ -101,6 +102,29 @@ python3 tools/compare_parity.py <폴더>/py_ref.json results/cpp_parity.json \
 `results/multi_100.json` — **0.252 s wall → 11,907× 실시간 집계**, 트랙당 평균 RTF 0.0084,
 backpressure 이벤트 115회, 트랙별 처리 hop 3000/3000 동일, accepted/track 41로 전 트랙 동일, 단계 중 힙 할당 **0**, RSS 19,356 kB.
 50트랙(4스레드): 0.129 s wall → 11,648× 집계, RSS 11,068 kB, 할당 0.
+
+#### 1,024트랙 동시 포화 스트레스 실측 (2026-12-29, x86_64 4 vCPU 컨테이너)
+
+트랙 상한 위치: `MultiTrackEngine`의 트랙 수 자체에는 상한이 없고(벤치 기본값 `--tracks 100`), 트랙당 `LatticeRunner`의 동시 음절 트랙 캡은 `LatticeConfig::max_tracks = 100` 기본값·`kMaxTracksCap = 1,024` 하드캡(`lattice_runner.hpp`), C ABI 기본값 100(`wk_shorthand_capi.cpp`)이다. `bench multi`는 `collect_events=false`로 이벤트 배열을 잡지 않는다.
+
+**수정 전에는 1,024트랙이 실패했다**: `EngineTrack` 기본 생성자가 `LatticeRunner(LatticeConfig{})`(`collect_events=true`)로 트랙마다 ~3.6 MB 이벤트 벡터를 reserve하고, 이어지는 `init(cfg)`의 `clear()`는 capacity를 놓지 않는다. 1,024트랙이면 ~3.8 GB를 요청해 `std::bad_alloc`(이 컨테이너 4 GB RAM·`ulimit -d` 2 GB에서 512트랙 성공, 700트랙 생성 성공 후 768·1,024트랙 실패). 수정: `reset()`의 `collect_events=false` 분기에서 이벤트 벡터를 swap-empty로 반납 + `EngineTrack(cfg)` 직접 초기화(이중 init 제거).
+
+`wk_shorthand_bench multi --tracks N --threads T --seconds 30` (`zig c++ -O3 -std=c++20 -pthread -ffp-contract=off`, AMD EPYC 9R14 4 vCPU):
+
+| tracks | threads | wall | 집계 배수 (× 실시간) | 트랙당 RTF | µs/hop (JSON `us_per_hop_per_track`, N트랙 전체) | peak RSS | allocs loop | backpressure | 결과 |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 100 | 1 | 1.366 s | 2,196× | 0.0455 | 455.4 | 17,208 kB | 0 | 1,436,571 | processed 3000/3000, accepted 41/track |
+| 100 | 4 | 0.338 s | 8,865× | 0.0113 | 112.8 | 17,256 kB | 0 | 152 | processed 3000/3000, accepted 41/track |
+| 512 | 1 | 6.701 s | 2,292× | 0.2234 | 2,233.7 | 77,184 kB | 0 | 7,426,862 | processed 3000/3000, accepted 41/track |
+| 512 | 4 | 2.345 s | 6,550× | 0.0782 | 781.7 | 77,192 kB | 0 | 836,386 | processed 3000/3000, accepted 41/track |
+| **1,024** | 1 | **13.389 s** | **2,294×** | 0.4463 | 4,463.1 | **151,564 kB** | **0** | 14,905,207 | processed 3000/3000, accepted 41/track |
+| **1,024** | 4 | **5.080 s** | **6,048×** | 0.1693 | 1,693.2 | **151,612 kB** | **0** | 4,985,608 | processed 3000/3000, accepted 41/track |
+
+- 1,024트랙 × 30초/트랙 = 30,720초 오디오를 **4스레드 5.08초 wall(6,048× 집계, 실시간 1,024× 대비 5.9배 여유)**, **1스레드 13.39초(2,294×, 2.2배 여유)** 에 처리했다. 처리량은 100→512→1,024에서 선형(단일스레드 2,190~2,290× 유지), 4스레드 가속은 2.6~4.0×. (같은 세션 6회 연속 측정이며, 기존 `results/multi_100.json`의 11,907×는 12-28 단독 실행값 — 공유 호스트 편차 ±20%.)
+- 트랙당 메모리 ≈148 kB(1,024트랙 RSS 151.6 MB, 시작 3.1 MB 대비 +148 MB), 루프 중 힙 할당 0, theta overflow 0, 크래시 0, 전 트랙 accepted 41 / raw 109 / echo 14 / rejected 54 동일.
+- 결과 JSON: `results/multi_100_t1.json` · `multi_100_t4.json` · `multi_512_t1.json` · `multi_512_t4.json` · `multi_1024_t1.json` · `multi_1024_t4.json`.
+- 계약 테스트 `tests/test_multi_track_1024.cpp` (`wk_multi_track_1024_test`, `build.sh`·`CMakeLists.txt`에 추가): ① `max_tracks`/`max_echo_tracks` 512·1024 수용, 4,096→1,024 클램프, 0→1 ② `collect_events=false` 1,024트랙 생성 요청 바이트 < 512 MiB(수정 전 ~3.8 GiB) ③ 1스레드·4스레드 1,024트랙 전 트랙 완주·동일 카운트·루프 힙 할당 0·theta overflow 0(실측 1스레드 ~430 ms·~2,400×, 4스레드 ~200 ms·~5,000×) ④ `max_tracks=1024` 옵트인 출력이 기본 100 캡과 동일.
+- 한계: x86_64 호스트 컨테이너 실측이며 폰(ARM) 실측 아님. WASM(`WK_NO_MULTI`)은 `std::thread`가 없어 `multi` 미지원(빌드·자체 테스트는 PASS). 기본 동시 음절 트랙 캡은 여전히 100(옵트인 설정으로 1,024까지), `MultiTrackEngine` 트랙 수는 상한 없음.
 
 ### 4) 합성 3종 (`synth`) 및 C ABI (`capi`)
 

@@ -510,6 +510,19 @@ public:
             echo_events_.reserve(8192);
             raw_events_.reserve(16384);
             tempo_hints_.reserve(4096);
+        } else {
+            // clear() keeps capacity: release what an earlier init (e.g. the
+            // default ctor, collect_events=true) reserved, so a collect_events=0
+            // runner holds no event storage (~3.6 MB per runner; needed for
+            // 1,024-track fan-out where 1,024 x 3.6 MB does not fit).
+            std::vector<int32_t>().swap(votes_all_);
+            std::vector<int32_t>().swap(votes_accepted_);
+            std::vector<int32_t>().swap(votes_rejected_);
+            std::vector<AcceptedEv>().swap(accepted_events_);
+            std::vector<RejectedEv>().swap(rejected_events_);
+            std::vector<EchoEv>().swap(echo_events_);
+            std::vector<AcceptedEv>().swap(raw_events_);
+            std::vector<TempoHintEv>().swap(tempo_hints_);
         }
         finalized_ = false;
     }
