@@ -112,6 +112,21 @@ int wk_pipe_fingerprints_enabled(const WkPipe* p);
 void wk_pipe_set_self_voice(WkPipe* p, int enabled);
 int wk_pipe_self_voice_enabled(const WkPipe* p);
 
+/* ---- opt-in syllable T-zero extension (default OFF) ------------------------
+ * When enabled every row keeps its existing keys and appends four scalar keys
+ * (from the event-triggered onset FFT of the accepted syllable event):
+ *   t0_ms             syllable T-zero: common phase-zero origin, stream ms (0.1 ms)
+ *   ipc               inter-band phase coherence 0..1
+ *   mixed_guard       Mixed Guard Band energy share 0..1
+ *   aligned_residual  energy-weighted mean |wrapped phase residual| after the
+ *                     t0 zero-point alignment phi_aligned[k] = wrap(phi[k] + 2*pi*k*t0/N),
+ *                     radians 0..pi (3.142 when no coherent t0 estimate exists)
+ * Non-syllable rows (rejected / echo_suppressed / tempo_hint / self_voice / ended)
+ * carry 0.000 for all four (no onset FFT was executed for them).
+ * Default OFF -> rows remain the exact eight-key schema v1 above. */
+void wk_pipe_set_phase0(WkPipe* p, int enabled);
+int wk_pipe_phase0_enabled(const WkPipe* p);
+
 /* ---- runner integration (opt-in, default OFF) -----------------------------
  * A runner created by wk_runner_create() has no pipe: its event path is the
  * existing callback only.  wk_runner_enable_pipe() attaches a pipe to that
@@ -123,6 +138,8 @@ int wk_runner_enable_pipe(WkRunnerHandle* h, const WkPipeConfig* cfg /* NULL = d
 void wk_runner_set_pipe_fingerprints(WkRunnerHandle* h, int enabled);
 /* Self-voice extension on the runner's pipe (default OFF; no-op without a pipe). */
 void wk_runner_set_pipe_self_voice(WkRunnerHandle* h, int enabled);
+/* Syllable T-zero extension on the runner's pipe (default OFF; no-op without a pipe). */
+void wk_runner_set_pipe_phase0(WkRunnerHandle* h, int enabled);
 void wk_runner_disable_pipe(WkRunnerHandle* h);
 /* Emits the terminal status "ended" row.  Returns 1 when a row was written. */
 int wk_runner_finish_pipe(WkRunnerHandle* h);

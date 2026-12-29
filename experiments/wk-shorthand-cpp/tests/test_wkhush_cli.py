@@ -40,6 +40,7 @@ BASE_KEYS = ["seq", "ts_ms", "source", "kind", "track_id", "echo_suppressed", "t
 FP_KEYS = ["speaker_hint", "rhythm_hz", "noise_mask", "echo_parent",
            "bc1", "bc2", "bc3", "bc4", "bc5", "bc6", "vtl_est", "rps_delta"]
 SELF_KEYS = ["self_suppressed", "self_lag_ms", "self_sim", "self_ref"]
+PHASE0_KEYS = ["t0_ms", "ipc", "mixed_guard", "aligned_residual"]
 
 checks = 0
 failed = 0
@@ -102,9 +103,10 @@ def check_base_rows(rows, expect_ended=1):
 def test_version_help():
     print("== version/help")
     r = run(["--version"])
-    check(r.returncode == 0 and r.stdout.startswith("wkhush ") and "ABI 2" in r.stdout, "--version prints the CLI/ABI")
+    check(r.returncode == 0 and r.stdout.startswith("wkhush ") and "ABI 3" in r.stdout, "--version prints the CLI/ABI")
     r = run(["--help"])
-    check(r.returncode == 0 and "--shorthand" in r.stdout and "--fingerprints" in r.stdout, "--help prints the usage")
+    check(r.returncode == 0 and "--shorthand" in r.stdout and "--fingerprints" in r.stdout
+          and "--phase0" in r.stdout, "--help prints the usage")
 
 
 def test_base_jsonl():
@@ -173,6 +175,79 @@ def test_fingerprints(base_rows):
     check(p2[-1]["status"] == "ended", "fingerprint ended row is last")
     max_len = max(len(l) for l in lines_of(r.stdout) + lines_of(r2.stdout))
     print("  fingerprint rows: train_clean=%d train_tau140=%d max_line=%d B" % (len(parsed), len(p2), max_len))
+
+
+def test_phase0(base_rows):
+    print("== --phase0 (Syllable T-zero onset analysis, opt-in)")
+    # fail-closed: --phase0 needs --jsonl
+    r = run(["--shorthand", "--phase0", "--synth", "train_clean", "--fast"])
+    check(r.returncode == 2 and r.stdout == "", "--phase0 without --jsonl is rejected fail-closed")
+
+    r = run(["--shorthand", "--jsonl", "--phase0", "--synth", "train_clean", "--fast"])
+    check(r.returncode == 0, "--phase0 train_clean exits 0")
+    rows = lines_of(r.stdout)
+    parsed = [json.loads(l) for l in rows]
+    check(len(parsed) == len(base_rows), "--phase0 keeps the same row count")
+    viol = 0
+    active = 0
+    for i, (line, row) in enumerate(zip(rows, parsed)):
+        if list(row.keys()) != BASE_KEYS + PHASE0_KEYS:
+            viol += 1
+            continue
+        base = json.loads(base_rows[i])
+        if any(row[k] != base[k] for k in BASE_KEYS):
+            viol += 1
+        if any(ord(c) >= 0x7F for c in line):
+            viol += 1
+        if row["kind"] == "syllable" and row["status"] == "active":
+            active += 1
+            if not (isinstance(row["t0_ms"], (int, float)) and math.isfinite(row["t0_ms"]) and row["t0_ms"] >= 0):
+                viol += 1
+            if not (isinstance(row["ipc"], (int, float)) and 0.0 <= row["ipc"] <= 1.0):
+                viol += 1
+            if not (isinstance(row["mixed_guard"], (int, float)) and 0.0 <= row["mixed_guard"] <= 1.0):
+                viol += 1
+            if not (isinstance(row["aligned_residual"], (int, float)) and 0.0 <= row["aligned_residual"] <= 3.142):
+                viol += 1
+        else:
+            for k in PHASE0_KEYS:
+                if row[k] != 0:
+                    viol += 1
+    check(viol == 0, "--phase0 rows keep the 8 base values and append 4 scalar keys in range")
+    check(active == 24, "--phase0 analyses all 24 active syllables")
+    check(r.stderr.count("wkhush-phase0: onset_fft=24 syllables=24 ratio=1.000") == 1,
+          "stderr proves onset_fft_count == syllable_count (24/24)")
+    r2 = run(["--shorthand", "--jsonl", "--phase0", "--synth", "train_clean", "--fast"])
+    check(r.stdout == r2.stdout, "--phase0 output is deterministic")
+
+    # echoes: onset_fft_count == accepted syllables (not raw candidates, not echoes)
+    re_ = run(["--shorthand", "--jsonl", "--phase0", "--synth", "train_tau140", "--fast"])
+    check(re_.returncode == 0, "--phase0 train_tau140 exits 0")
+    pe = [json.loads(l) for l in lines_of(re_.stdout)]
+    syl = [x for x in pe if x["kind"] == "syllable" and x["status"] == "active"]
+    echo = [x for x in pe if x["kind"] == "echo_suppressed"]
+    check(len(syl) > 0 and len(echo) > 0, "train_tau140 carries syllables and echo rows")
+    check(re_.stderr.count("wkhush-phase0: onset_fft=%d syllables=%d ratio=1.000" % (len(syl), len(syl))) == 1,
+          "echo stimulus: onset_fft_count equals accepted syllables only")
+    check(all(x["t0_ms"] == 0 and x["ipc"] == 0 and x["mixed_guard"] == 0 and x["aligned_residual"] == 0
+              for x in echo), "echo rows carry zero phase0 scalars (no onset FFT for them)")
+
+    # combination with --fingerprints: phase0 keys are appended after the 12 fp keys
+    rf = run(["--shorthand", "--jsonl", "--phase0", "--fingerprints", "--synth", "train_clean", "--fast"])
+    check(rf.returncode == 0, "--phase0 --fingerprints exits 0")
+    pf = [json.loads(l) for l in lines_of(rf.stdout)]
+    check(all(list(x.keys()) == BASE_KEYS + FP_KEYS + PHASE0_KEYS for x in pf),
+          "--phase0 --fingerprints = 8 base + 12 fp + 4 phase0 keys")
+
+    # combination with --self-echo: 8 base + 4 self + 4 phase0; self rows carry zero phase0
+    rs = run(["--shorthand", "--jsonl", "--phase0", "--speak", "--self-echo", "--synth", "self_loop_140", "--fast"])
+    check(rs.returncode == 0, "--phase0 --speak --self-echo exits 0")
+    ps = [json.loads(l) for l in lines_of(rs.stdout)]
+    check(all(list(x.keys()) == BASE_KEYS + SELF_KEYS + PHASE0_KEYS for x in ps),
+          "--phase0 --self-echo = 8 base + 4 self + 4 phase0 keys")
+    tags = [x for x in ps if x["kind"] == "self_voice"]
+    check(len(tags) == 12 and all(x["t0_ms"] == 0 and x["aligned_residual"] == 0 for x in tags),
+          "self_voice tag rows carry zero phase0 scalars")
 
 
 def test_text_mode():
@@ -523,6 +598,7 @@ def main():
     test_version_help()
     base_rows = test_base_jsonl()
     test_fingerprints(base_rows)
+    test_phase0(base_rows)
     test_text_mode()
     test_speak()
     test_parse_errors()

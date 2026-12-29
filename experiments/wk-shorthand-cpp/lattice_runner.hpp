@@ -87,6 +87,215 @@ inline const WkTables& wk_tables() {
     return t;
 }
 
+// In-place radix-2 DFT of a 512-point complex buffer (same tables/order as the
+// per-hop 8-band FFT: X[k] = sum x[n] exp(-j 2*pi*k*n/N)).
+inline void fft512(double* re, double* im, const WkTables& tb) {
+    for (int i = 0; i < kNfft; ++i) {
+        int j = tb.fft_rev[i];
+        if (j > i) {
+            std::swap(re[i], re[j]);
+            std::swap(im[i], im[j]);
+        }
+    }
+    for (int size = 2; size <= kNfft; size <<= 1) {
+        const int half = size >> 1;
+        const int step = kNfft / size;
+        for (int i = 0; i < kNfft; i += size) {
+            for (int j = 0; j < half; ++j) {
+                const int k = j * step;
+                const double wr = tb.fft_cos[k];
+                const double wi = tb.fft_sin[k];
+                const int a = i + j;
+                const int b = a + half;
+                const double xr = re[b] * wr - im[b] * wi;
+                const double xi = re[b] * wi + im[b] * wr;
+                re[b] = re[a] - xr;
+                im[b] = im[a] - xi;
+                re[a] += xr;
+                im[a] += xi;
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Syllable T-zero (phase-0) onset analysis
+// Opt-in (LatticeConfig::phase0, default OFF): executed ONCE per confirmed
+// syllable onset (event-triggered; the full-band FFT count equals the number
+// of emitted syllable events, not one FFT per 10 ms hop).  One 512-point Hann
+// FFT on the onset window -> four scalars from the same spectrum:
+//
+//   t0_ms            common phase-zero origin (Syllable T-zero), stream ms:
+//                    energy-weighted circular mean of adjacent-bin phase
+//                    differences gives the linear phase slope -> origin offset
+//                    d (samples) inside the 512 window.
+//   ipc              inter-band phase coherence |mean exp(j(phi[k+D]-phi[k]))|
+//                    in [0,1] (same definition as the confirmed IPC research
+//                    scalar: D=2, rel=0.08, min_pairs=3, floor -55 dBFS).
+//   mixed_guard      energy-weighted share of high-energy bins whose aligned
+//                    phase residual |wrap(phi_aligned[k]-phi0)| exceeds pi/6
+//                    (Mixed Guard Band flag, 0..1).
+//   aligned_residual energy-weighted mean |aligned phase residual| in rad
+//                    (0..pi; pi when no coherent t0 estimate exists).
+//
+// Zero-point alignment (Syllable T-zero):
+//   phi_aligned[k] = wrap(phi[k] + 2*pi*k*t0/N)
+// makes the onset's phases collapse onto one common phase offset phi0: shifting
+// the same impulse by any dt shifts t0 by dt and leaves phi_aligned unchanged.
+//
+// No heap allocation: all scratch is fixed-size inside the analyzer.
+struct Phase0Result {
+    double t0_ms = 0.0;
+    double ipc = 0.0;
+    double mixed_guard = 1.0;
+    double aligned_residual = kPi;
+    bool valid = false;
+};
+
+class Phase0Analyzer {
+public:
+    static constexpr int kWin = kNfft;            // 512-point onset FFT
+    static constexpr int kBins = kNfft / 2 + 1;   // 257 one-sided bins
+    static constexpr int kD = 2;                  // IPC bin gap (confirmed research scalar)
+    static constexpr double kRel = 0.08;          // high-energy bin: |S[k]| >= rel * max|S|
+    static constexpr int kMinPairs = 3;
+    static constexpr double kFloorDb = -55.0;     // frame dBFS floor (silence = no evidence)
+    static constexpr int kKB0 = 2;                // 62.5 Hz
+    static constexpr int kKB1 = 250;              // 7812 Hz
+    static constexpr double kGuardResid = kPi / 6.0;  // mixed-guard residual threshold (30 deg)
+    static constexpr double kRateMs = 16.0;       // 16 kHz -> samples per ms
+
+    void reset() {
+        valid_ = false;
+        d_samples_ = 0.0;
+        phi0_ = 0.0;
+        max_mag_ = 0.0;
+        for (int k = 0; k < kBins; ++k) {
+            mag_[k] = 0.0;
+            phi_[k] = 0.0;
+        }
+    }
+
+    // pcm: 512 int16 samples of the onset window; window_start_sample: stream
+    // sample index of pcm[0] (sets the absolute time of t0_ms).
+    Phase0Result analyze(const int16_t* pcm, int64_t window_start_sample) {
+        const WkTables& tb = wk_tables();
+        double w2 = 0.0;
+        for (int i = 0; i < kNfft; ++i) {
+            const double x = (double)pcm[i] / 32768.0;
+            re_[i] = x * tb.hann[i];
+            im_[i] = 0.0;
+            w2 += tb.hann[i] * tb.hann[i];
+        }
+        fft512(re_, im_, tb);
+        double sum2 = 0.0, mx = 0.0;
+        for (int k = 0; k < kBins; ++k) {
+            const double p = re_[k] * re_[k] + im_[k] * im_[k];
+            mag_[k] = std::sqrt(p);
+            phi_[k] = std::atan2(im_[k], re_[k]);
+            sum2 += p;  // one-sided energy (same scale as the research reference rfft)
+            if (mag_[k] > mx) mx = mag_[k];
+        }
+        max_mag_ = mx;
+        valid_ = false;
+        d_samples_ = 0.0;
+        phi0_ = 0.0;
+        Phase0Result r;  // defaults: t0 0, ipc 0, mixed_guard 1, aligned_residual pi
+        if (pcm == nullptr || mx <= 1e-12) return r;
+        const double db = 10.0 * std::log10(sum2 / ((double)kNfft * w2) + 1e-12);
+        if (db < kFloorDb) return r;
+
+        const double thr = kRel * mx;
+        // IPC: D=2 high-energy bin pairs -> |mean unit phasor| in [0,1].
+        int np = 0;
+        double sr = 0.0, si = 0.0;
+        for (int k = kKB0; k < kKB1 - kD; ++k) {
+            if (mag_[k] < thr || mag_[k + kD] < thr) continue;
+            const double cr = re_[k + kD] * re_[k] + im_[k + kD] * im_[k];
+            const double ci = im_[k + kD] * re_[k] - re_[k + kD] * im_[k];
+            const double den = std::sqrt(cr * cr + ci * ci);
+            if (den <= 1e-18) continue;
+            sr += cr / den;
+            si += ci / den;
+            ++np;
+        }
+        r.ipc = (np >= kMinPairs) ? std::sqrt(sr * sr + si * si) / (double)np : 0.0;
+
+        // Syllable T-zero: energy-weighted circular mean of adjacent-bin phase
+        // differences (linear phase slope) -> origin offset d in [0, N).
+        int n1 = 0;
+        double zr = 0.0, zi = 0.0;
+        for (int k = kKB0; k < kKB1 - 1; ++k) {
+            if (mag_[k] < thr || mag_[k + 1] < thr) continue;
+            const double cr = re_[k + 1] * re_[k] + im_[k + 1] * im_[k];
+            const double ci = im_[k + 1] * re_[k] - re_[k + 1] * im_[k];
+            const double den = std::sqrt(cr * cr + ci * ci);
+            if (den <= 1e-18) continue;
+            const double w = mag_[k] * mag_[k + 1];
+            zr += w * cr / den;
+            zi += w * ci / den;
+            ++n1;
+        }
+        if (n1 < kMinPairs) return r;
+        const double theta = std::atan2(zi, zr);
+        double d = -theta * (double)kNfft / kTwoPi;
+        d = std::fmod(d, (double)kNfft);
+        if (d < 0.0) d += (double)kNfft;
+
+        // Zero-point alignment phi_aligned[k] = wrap(phi[k] + 2*pi*k*t0/N);
+        // common phase offset phi0 = energy-weighted circular mean of phi_aligned.
+        double ar = 0.0, ai = 0.0;
+        for (int k = kKB0; k < kKB1; ++k) {
+            if (mag_[k] < thr) continue;
+            const double pa = wrap_pi(phi_[k] + kTwoPi * (double)k * d / (double)kNfft);
+            const double w = mag_[k] * mag_[k];
+            ar += w * std::cos(pa);
+            ai += w * std::sin(pa);
+        }
+        const double phi0 = std::atan2(ai, ar);
+        double wsum = 0.0, wres = 0.0, wflag = 0.0;
+        for (int k = kKB0; k < kKB1; ++k) {
+            if (mag_[k] < thr) continue;
+            const double pa = wrap_pi(phi_[k] + kTwoPi * (double)k * d / (double)kNfft);
+            const double res = wrap_pi(pa - phi0);
+            const double w = mag_[k] * mag_[k];
+            wsum += w;
+            wres += w * std::fabs(res);
+            if (std::fabs(res) > kGuardResid) wflag += w;
+        }
+        if (wsum <= 0.0) return r;
+        valid_ = true;
+        d_samples_ = d;
+        phi0_ = phi0;
+        r.valid = true;
+        r.t0_ms = ((double)window_start_sample + d) / kRateMs;
+        r.mixed_guard = wflag / wsum;
+        r.aligned_residual = wres / wsum;
+        return r;
+    }
+
+    // Diagnostics for the contract test (valid after analyze()).
+    bool valid() const { return valid_; }
+    double d_samples() const { return d_samples_; }
+    double phi0() const { return phi0_; }
+    double max_mag() const { return max_mag_; }
+    double bin_mag(int k) const { return (k >= 0 && k < kBins) ? mag_[k] : 0.0; }
+    // phi_aligned[k] = wrap(phi[k] + 2*pi*k*d/N) for the last analyzed window.
+    double aligned_phase(int k) const {
+        if (k < 0 || k >= kBins) return 0.0;
+        return wrap_pi(phi_[k] + kTwoPi * (double)k * d_samples_ / (double)kNfft);
+    }
+
+private:
+    double re_[kNfft] = {0.0};
+    double im_[kNfft] = {0.0};
+    double mag_[kBins] = {0.0};
+    double phi_[kBins] = {0.0};
+    double d_samples_ = 0.0;
+    double phi0_ = 0.0;
+    double max_mag_ = 0.0;
+    bool valid_ = false;
+};
+
 // ---------------------------------------------------------------- event / config
 enum WkEventKind : uint8_t {
     WK_EV_SYLLABLE = 1,
@@ -120,6 +329,11 @@ struct WkEvent {
     // opt-in fingerprint scalars (same 8-band energies as the boundary frame; no extra FFT)
     double bc[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};  // 8-band log-energy DCT-II k=1..6
     double vtl_est = 0.0;                           // uncalibrated 8-band centroid VTL proxy (cm)
+    // opt-in syllable T-zero onset analysis (cfg.phase0; 0 when off)
+    double t0_ms = 0.0;           // common phase-zero origin (Syllable T-zero), stream ms
+    double ipc = 0.0;             // inter-band phase coherence 0..1
+    double mixed_guard = 0.0;     // Mixed Guard Band energy share 0..1
+    double aligned_residual = 0.0;  // energy-weighted mean |aligned phase residual| (rad)
 };
 
 using WkEventHook = void (*)(const WkEvent& ev, void* ctx);
@@ -135,6 +349,7 @@ struct LatticeConfig {
     double valley_thr = 0.70;
     double tol_s = 0.075;
     bool echo_shadow = false;
+    bool phase0 = false;          // opt-in event-triggered onset FFT (Syllable T-zero), default OFF
     double echo_win_min = 0.035;
     double echo_win_max = 0.220;
     double echo_sim_thr = 0.90;
@@ -201,6 +416,7 @@ struct LatticeMetrics {
     int64_t sum_echo_frames = 0;
     int64_t n_theta_frames = 0;
     int64_t n_tempo_hints = 0;
+    int64_t onset_fft_count = 0;  // event-triggered full-band onset FFTs executed (phase0)
     double mean_votes_accepted_nonbootstrap = 0.0;
     bool has_mean_votes = false;
     int64_t raw_ghost = 0;
@@ -253,6 +469,7 @@ public:
     void reset() {
         det_.reset();
         hinter_.reset();
+        phase0_.reset();
         buf_.fill(0);
         audio_ring_.fill(0);
         total_samples_ = 0;
@@ -473,6 +690,7 @@ public:
                         ev.votes = 1;
                         ev.bootstrap = false;
                         attach_fp(ev);
+                        if (cfg_.phase0) apply_phase0(ev);
                         emit(ev);
                         if (cfg_.echo_shadow) spawn_echo(t, desc, (float)o.env);
                     }
@@ -548,6 +766,7 @@ public:
                             ev.votes = votes;
                             ev.bootstrap = bootstrap;
                             attach_fp(ev);
+                            if (cfg_.phase0) apply_phase0(ev);
                             emit(ev);
                         } else {
                             ++m_.rejected_votes;
@@ -709,35 +928,6 @@ private:
         double env_ratio = 0.0;
     };
 
-    static inline void fft512(double* re, double* im, const WkTables& tb) {
-        for (int i = 0; i < kNfft; ++i) {
-            int j = tb.fft_rev[i];
-            if (j > i) {
-                std::swap(re[i], re[j]);
-                std::swap(im[i], im[j]);
-            }
-        }
-        for (int size = 2; size <= kNfft; size <<= 1) {
-            const int half = size >> 1;
-            const int step = kNfft / size;
-            for (int i = 0; i < kNfft; i += size) {
-                for (int j = 0; j < half; ++j) {
-                    const int k = j * step;
-                    const double wr = tb.fft_cos[k];
-                    const double wi = tb.fft_sin[k];
-                    const int a = i + j;
-                    const int b = a + half;
-                    const double xr = re[b] * wr - im[b] * wi;
-                    const double xi = re[b] * wi + im[b] * wr;
-                    re[b] = re[a] - xr;
-                    im[b] = im[a] - xi;
-                    re[a] += xr;
-                    im[a] += xi;
-                }
-            }
-        }
-    }
-
     static std::array<double, 8> desc_from_energy(const std::array<double, 8>& be) {
         std::array<double, 8> v{};
         double n2 = 0.0;
@@ -796,6 +986,30 @@ private:
         if (v < 8.0) v = 8.0;
         if (v > 32.0) v = 32.0;
         return v;
+    }
+
+    // Event-triggered precise onset FFT: one 512-pt full-band FFT on the onset
+    // window (centered on the boundary theta frame), once per confirmed syllable.
+    void apply_phase0(WkEvent& ev) {
+        int16_t win[kNfft];
+        int64_t wstart = total_samples_ - 736;  // 512-window centered on the boundary frame
+        if (wstart < 0) wstart = 0;
+        for (int i = 0; i < kNfft; ++i) {
+            const int64_t s = wstart + i;
+            if (s < 0 || s >= total_samples_) {
+                win[i] = 0;
+                continue;
+            }
+            int idx = (int)(s % kRingLen);
+            if (idx < 0) idx += kRingLen;
+            win[i] = audio_ring_[idx];
+        }
+        const Phase0Result r = phase0_.analyze(win, wstart);
+        ++m_.onset_fft_count;
+        ev.t0_ms = r1(r.t0_ms);
+        ev.ipc = r3(r.ipc);
+        ev.mixed_guard = r3(r.mixed_guard);
+        ev.aligned_residual = r3(r.aligned_residual);
     }
 
     inline void emit(const WkEvent& ev) { on_event(ev); }
@@ -1095,6 +1309,7 @@ private:
     LatticeConfig cfg_;
     ThetaPLLBezierLong det_;
     TempoHinter hinter_;
+    Phase0Analyzer phase0_;
 
     std::array<int16_t, kBufLen> buf_{};
     std::array<int16_t, kRingLen> audio_ring_{};

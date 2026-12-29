@@ -31,6 +31,10 @@ echo "[build] ok -> ./wk_wkhush_contract_test"
 # Self-Echo Suppressor contract test (silent synthetic loopback: cases 1/2/3).
 $CXX $CXXFLAGS $FLAGS -I. -o wk_self_voice_contract_test tests/test_self_voice_contract.cpp wk_shorthand_capi.cpp wk_shorthand_pipe.cpp
 echo "[build] ok -> ./wk_self_voice_contract_test"
+# Syllable T-zero (phase0) contract test: onset FFT count, mixed guard, alignment, 3,600 s stress.
+$CXX $CXXFLAGS $FLAGS -I. -o wk_phase0_contract_test tests/test_phase0_contract.cpp wk_shorthand_capi.cpp wk_shorthand_pipe.cpp
+echo "[build] ok -> ./wk_phase0_contract_test"
 # No external files needed: runs the base-pipe + fingerprint contract against built-in synth.
 ./wk_wkhush_contract_test
 ./wk_self_voice_contract_test
+./wk_phase0_contract_test

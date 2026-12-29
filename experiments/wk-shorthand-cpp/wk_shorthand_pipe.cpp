@@ -7,6 +7,9 @@
 // enabled the same eight keys stay in place and twelve scalar keys are appended
 // (speaker_hint, rhythm_hz, noise_mask, echo_parent, bc1..bc6, vtl_est, rps_delta).
 //
+// Opt-in Syllable T-zero extension (wk_pipe_set_phase0, default OFF): appends
+// t0_ms, ipc, mixed_guard, aligned_residual from the event-triggered onset FFT.
+//
 // Privacy: rows contain event numbers, two fixed/generated ASCII strings
 // ("wk-shorthand", "wk:syl:<candidate-id>") and small scalar fingerprints only.
 // No PCM, no path, no text, no device or account identifier is ever copied.
@@ -104,6 +107,14 @@ struct SelfOut {
     int64_t ref = -1;
 };
 
+// Syllable T-zero scalars appended to a row when the extension is enabled.
+struct Phase0Out {
+    double t0_ms = 0.0;
+    double ipc = 0.0;
+    double mixed_guard = 0.0;
+    double aligned_residual = 0.0;
+};
+
 }  // namespace
 
 struct WkPipe {
@@ -128,6 +139,8 @@ struct WkPipe {
 
     // ---- opt-in fingerprint extension (default OFF) ----
     bool fingerprints = false;
+    // ---- opt-in syllable T-zero extension (default OFF) ----
+    bool phase0 = false;
     int n_syll = 0;
     double sum_bc1 = 0.0;
     double sum_bc2 = 0.0;
@@ -176,11 +189,23 @@ void append_fingerprints(std::string& line, const FpOut& fp) {
     append_fixed(line, fp.rps_delta, 3);
 }
 
+void append_phase0(std::string& line, const Phase0Out& p0) {
+    line += ",\"t0_ms\":";
+    append_fixed(line, p0.t0_ms, 1);
+    line += ",\"ipc\":";
+    append_fixed(line, p0.ipc, 3);
+    line += ",\"mixed_guard\":";
+    append_fixed(line, p0.mixed_guard, 3);
+    line += ",\"aligned_residual\":";
+    append_fixed(line, p0.aligned_residual, 3);
+}
+
 void emit_row(WkPipe* p, int64_t ts_ms, const char* kind, bool has_track, int64_t track_id,
               bool echo_suppressed, double tempo_delta, const char* status, const FpOut* fp,
-              const char* source = WK_PIPE_SOURCE_ID, const SelfOut* self = nullptr) {
+              const char* source = WK_PIPE_SOURCE_ID, const SelfOut* self = nullptr,
+              const Phase0Out* p0 = nullptr) {
     std::string line;
-    line.reserve(fp ? 480 : 260);
+    line.reserve((fp ? 480 : 260) + (p->phase0 ? 100 : 0));
     line += "{\"seq\":";
     append_u64(line, p->seq);
     line += ",\"ts_ms\":";
@@ -217,6 +242,10 @@ void emit_row(WkPipe* p, int64_t ts_ms, const char* kind, bool has_track, int64_
         }
     }
     if (fp) append_fingerprints(line, *fp);
+    if (p->phase0) {
+        const Phase0Out po = p0 ? *p0 : Phase0Out{};
+        append_phase0(line, po);
+    }
     line += "}\n";
 
     write_line(p, line);
@@ -343,6 +372,13 @@ void wk_pipe_set_fingerprints(WkPipe* p, int enabled) {
 
 int wk_pipe_fingerprints_enabled(const WkPipe* p) { return p && p->fingerprints ? 1 : 0; }
 
+void wk_pipe_set_phase0(WkPipe* p, int enabled) {
+    if (!p) return;
+    p->phase0 = enabled != 0;
+}
+
+int wk_pipe_phase0_enabled(const WkPipe* p) { return p && p->phase0 ? 1 : 0; }
+
 void wk_pipe_set_self_voice(WkPipe* p, int enabled) {
     if (!p) return;
     p->self_voice = enabled != 0;
@@ -402,8 +438,16 @@ int wk_pipe_push_event(WkPipe* p, const WkCapiEvent* ev) {
                 for (int k = 0; k < 6; ++k) p->last_bc[k] = fp.bc[k];
                 p->last_vtl = fp.vtl_est;
             }
+            Phase0Out p0;
+            if (p->phase0) {
+                p0.t0_ms = ev->t0_ms;
+                p0.ipc = ev->ipc;
+                p0.mixed_guard = ev->mixed_guard;
+                p0.aligned_residual = ev->aligned_residual;
+            }
             emit_row(p, ts_ms, "syllable", true, id, false, 0.0, "active",
-                     p->fingerprints ? &fp : nullptr);
+                     p->fingerprints ? &fp : nullptr, WK_PIPE_SOURCE_ID, nullptr,
+                     p->phase0 ? &p0 : nullptr);
             remember_syllable(p, ev->time_s, id);
             p->last_track_id = id;
             p->has_syllable = true;

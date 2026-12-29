@@ -1,0 +1,186 @@
+# wkhush 음절 t₀ (Syllable T-zero) — Event-Triggered Onset FFT · Mixed Guard Band
+
+갱신: 2026-12-29 KST — `wkhush` C++20 코어(`experiments/wk-shorthand-cpp/`)에 주인님 지시
+`[#8034] 허싀에 위상제로 적용하시오` · `[#8087] 정렬ㄱ` · `[#8098] 실험수 기본으로 승격하삼`을 반영한 검수 PR 리포트다.
+
+> **한 줄 요약**: 확정된 음절 온셋(승인 음절 1개당 정확히 1회)에서만 512-pt 전대역 FFT 1회를 돌려
+> **음절 t₀ (Syllable T-zero, 공통 위상 0 시작 원점, ms)**, **IPC(위상 정합도)**, **mixed_guard(혼합 보호 구간)**,
+> **`aligned_residual`(t₀ 영점 정렬 `φ_aligned[k] = wrap(φ[k] + 2π·k·t₀/N)` 뒤 정렬 잔차, rad)**,
+> **`onset_fft_count`** 를 낸다. 3,600초 스트림에서 `onset_fft_count == accepted == 4,909`(ratio 1.000),
+> 힙 할당 0, overflow 0, 추가 **µs/onset ≈ 7–12 µs**(호스트). 기본 `--shorthand --jsonl`(8키)·패리티 **972/972**·기존 221/0 계약 테스트는 100% 불변이다.
+> 이 지표들은 **실험 기본 지표로 승격**되어 `bench stress` / `bench phase0` / `bench capi` / `wk_phase0_contract_test` 출력에 기본 ON으로 들어간다.
+
+---
+
+## 1. 무엇을 만들었나
+
+| 요소 | 정의 |
+|---|---|
+| **음절 t₀ (Syllable T-zero)** | 음절 온셋이 공통 위상 0에서 출발한 시각. 온셋 512-pt FFT 위상의 인접 빈 차이 `Δφ[k]=φ[k+1]−φ[k]` 를 에너지 가중 원형 평균해 선형 기울기를 얻고, 창 안 원점 `d` 샘플 → `t0_ms = (W+d)/16`(스트림 시각 ms). |
+| **Event-Triggered Onset FFT** | θ-PLL + Lattice가 음절 온셋을 확정한 순간(승인 음절 1개당 정확히 1회)에만 512-pt 전대역 Hann FFT 1회. 매 10 ms hop FFT(초당 100회)를 온셋 수(초당 3–6회)만큼으로 줄이는 설계의 이벤트 트리거 경로. 기본 경로의 8밴드 에너지용 hop FFT·패리티는 그대로 보존. |
+| **`ipc` (phase coherence, 0..1)** | 확정된 IPC 연구 스칼라와 같은 정의: `|mean_{k∈P} exp(j(φ[k+D]−φ[k]))|`, `D=2`, `rel=0.08`, `min_pairs=3`, `floor −55 dBFS`, `k∈[2,250)`. |
+| **`mixed_guard` (0..1)** | Mixed Guard Band: 추정한 t₀ 위상 모델에서 크게 벗어나는 대역의 에너지 비중. `φ_aligned[k]=wrap(φ[k]+2π·k·t₀/N)` 정렬 뒤 공통 위상 `φ₀`(에너지 가중 원형 평균) 대비 잔차 `|wrap(φ_aligned[k]−φ₀)| > π/6`(30°) 인 고에너지 빈의 에너지 비중. |
+| **`aligned_residual` (rad, 0..π)** | 음절 t₀ 영점 정렬 잔차의 에너지 가중 평균: `Σ m_k²·|wrap(φ_aligned[k]−φ₀)| / Σ m_k²`. 추정 불가 시 π(3.142). |
+| **`onset_fft_count`** | 실제 수행한 Event-Triggered 온셋 FFT 횟수. 승인 음절 수와 정확히 같음(`ratio=1.000`)을 테스트로 증명. |
+
+### 계산 단계 (온셋당 FFT 1회 · 고정 버퍼 · 힙 할당 0 · 실시간 LLM 0)
+
+1. θ-PLL 경계 프레임(20 ms, `bf = fi−1`, 절대 샘플 `[320·bf, 320·bf+320)`) 중심의 512 샘플 창
+   `[320·bf−96, 320·bf+416)` 을 롤링 링 버퍼(`audio_ring_`, 4096)에서 복사 → Hann(512) → `fft512`(기존 FFT 재사용, 재발명 0).
+2. `mag[k]=|S[k]|`, `phi[k]=atan2(im,re)`. `mx=max mag`. 고에너지 빈 `mag[k] ≥ 0.08·mx`(`k∈[2,250)`).
+3. **IPC**: `D=2, min_pairs=3` 페어의 단위 phasor 평균 크기.
+4. **음절 t₀**: 페어 `(k,k+1)` 의 `Δφ[k]=arg(S[k+1]·conj(S[k]))` 를 가중 `w_k=mag[k]·mag[k+1]` 원형 평균
+   → `θ=atan2(Σ w sinΔφ, Σ w cosΔφ)` → `d = (−θ·N/2π) mod N` → `t0_ms=(W+d)/16`.
+5. **t₀ 영점 정렬**: `φ_aligned[k] = wrap(φ[k] + 2π·k·d/N)` (스트림 절대 시각 t₀=W+d 기준의 `wrap(φ_global[k]+2π·k·t₀/N)` 와 동일).
+   `φ₀ = arg Σ m_k²·e^{jφ_aligned[k]}`.
+6. **잔차**: `r_k = wrap(φ_aligned[k]−φ₀)`, `aligned_residual = Σ m_k²|r_k|/Σ m_k²`, `mixed_guard = Σ_{|r_k|>π/6} m_k²/Σ m_k²`.
+7. 무음/단일 순음/저에너지(`frame dBFS < −55`)는 `valid=false`: `t0_ms=0, ipc=0, mixed_guard=1, aligned_residual=3.142`.
+
+### 음절 t₀ 정렬의 시간 이동 불변 (계약 테스트 ③)
+
+같은 임펄스를 창 안에서 `Δt` 만큼 이동하면 `φ[k]` 는 `−2π·k·Δt/N` 만큼 변하고 `t₀` 는 정확히 `Δt` 만큼 움직이므로
+
+```
+φ_aligned[k] = wrap(φ[k] + 2π·k·t₀/N)   →   이동 전후 완전히 같음 (같은 원점 φ₀)
+```
+
+실측: +1 ms(16 샘플) · +2 ms(32 샘플) 이동에서 `dt0 = 1.000000 / 2.000000 ms`(오차 < 1e-14),
+`max|wrap(φ_aligned,shift − φ_aligned,base)| = 3.3e-13 / 5.0e-13 rad`, `aligned_residual = 0.000`.
+이동 전 원시 위상은 `−2π·k·Δt/N` 만큼 다른데도 정렬 후 같은 원점으로 수렴함을 함께 검사한다.
+
+---
+
+## 2. CLI / C ABI 계약
+
+### `--phase0` (ASCII 영문 플래그 전용, `--jsonl` 필수, 기본 OFF)
+
+- `wkhush --shorthand --jsonl --phase0` → 기본 8키 뒤에 `t0_ms`, `ipc`, `mixed_guard`, `aligned_residual` 4키(스칼라만, 고정 소수·비유한값 0 보정).
+- `--fingerprints`(12키)·`--self-echo`(4키)와 조합 시 각각 그 뒤에 붙는다(8 → +self 4 → +fp 12 → +phase0 4).
+- 비음절 행(`rejected`/`echo_suppressed`/`tempo_hint`/`self_voice`/`ended`)은 온셋 FFT를 하지 않으므로 네 키가 `0.0/0.000`.
+- stderr 둘째 줄 `wkhush-phase0: onset_fft=<n> syllables=<accepted> ratio=<n/accepted>`.
+- `--phase0` without `--jsonl` → exit 2, stdout 0 B(fail-closed). 무플래그 실행·8키 스키마·패리티 972/972 100% 불변.
+
+예시 행:
+
+```json
+{"seq":0,"ts_ms":360,"source":"wk-shorthand","kind":"syllable","track_id":"wk:syl:0","echo_suppressed":false,"tempo_delta":0.000,"status":"active","t0_ms":350.0,"ipc":0.785,"mixed_guard":0.736,"aligned_residual":1.489}
+```
+
+### C ABI (ABI 3, append-only)
+
+- `WkCapiEvent` 끝에 `double t0_ms, ipc, mixed_guard, aligned_residual`.
+- `WkRunnerConfig` 끝에 `int32_t phase0` (기본 0).
+- `WkRunnerStats` 끝에 `int64_t onset_fft_count`.
+- `wk_pipe_set_phase0(pipe, 1)` / `wk_pipe_phase0_enabled(pipe)` / `wk_runner_set_pipe_phase0(h, 1)` (기존 `--fingerprints` 패턴과 동일).
+- C# 미러(`bridges/csharp/WkShorthandNative.cs`) 필드·`AbiVersion = 3` 갱신. `WkPipeConfig`(20 B)는 불변.
+- CLI 버전 `0.3.0`.
+
+### 실험 기본 지표로 승격 (#8098)
+
+| 출력 | 기본 ON 지표 |
+|---|---|
+| `wk_shorthand_bench stress` | main/baseline 모두 `phase0=true`: `onset_fft_count`, `onset_fft_ratio`, `ipc_mean`, `mixed_guard_mean`, `aligned_residual_mean`, `t0_ms_mean` + stdout 한 줄(기존 필드 유지) |
+| `wk_shorthand_bench phase0` | 3,600초 스트림 off/on 페어: `us_per_onset`, `us_per_onset_total`, `heap_allocs_during_steps`, `theta_overflow`, 위 지표 + PASS/FAIL |
+| `wk_shorthand_bench capi` | `phase0=1`로 C ABI 이벤트 4스칼라 유한·범위 검사, `onset_fft_count == accepted` 일치, mean 지표 출력 |
+| `wk_shorthand_bench all` | `default_metrics` 목록 + `phase0` 섹션 포함 |
+| `wk_phase0_contract_test` | 위 5지표 전부 기본 출력 + `--out` JSON |
+| **보존** | `wkhush --shorthand --jsonl` 스키마 v1(8키) · `--fingerprints` 20키 · `--self-echo` 12키 · `parity` 경로(phase0=false) · 패리티 972/972 · `wk_wkhush_contract_test` 221/0 |
+
+---
+
+## 3. 실측 (x86_64 Linux, zig c++ 0.17.1 `-O3 -std=c++20 -pthread -ffp-contract=off`, 2026-12-29)
+
+### 3.1 단위 — 합성 임펄스 / 시작음 / 혼합
+
+| 입력 (512 샘플 창) | IPC | mixed_guard | aligned_residual | t0_ms |
+|---|---:|---:|---:|---|
+| 순수 임펄스 d=100 / 255 / 300 / 400 (W=1000) | 1.000 | 0.000 | 0.000 | (1000+d)/16 정확(오차 ≤0.02 ms) |
+| 순수 온셋 클릭(2 kHz 1주기 8샘플, d=256) | 1.000 | 0.013 | 0.041 | 16.250 (무게중심 260/16) |
+| 임펄스 + 5 ms 지연 반사(0.6) | 0.847 | **0.823** | 1.538 | 16.801 |
+| 임펄스 + 440 Hz 배경 사인(0.06) | 0.990 | **0.454** | 0.472 | 15.992 |
+| 화이트 노이즈(0.2 RMS) | 0.227 | 0.865 | 1.481 | 15.947 |
+| 무음 / 440 Hz 단일 순음 | 0.000 | 1.000 | 3.142(π) | 0.000 (valid=0) |
+
+- 순수 임펄스: `φ_aligned[k]` 가 고에너지 전 대역에서 `φ₀` 로 붕괴(max 편차 1.4e-13 rad).
+- 지연 반사·배경 사인은 mixed_guard 와 aligned_residual 을 함께 올린다(깨끗한 임펄스 대비).
+
+### 3.2 음절 t₀ 정렬 시간 이동 불변
+
+| 이동 | Δt0 (ms) | 오차 (ms) | max\|Δφ_aligned\| (rad) | aligned_residual |
+|---|---:|---:|---:|---:|
+| +16 샘플 (+1 ms) | 1.000000 | 5.3e-15 | 3.3e-13 | 0.000 |
+| +32 샘플 (+2 ms) | 2.000000 | 8.9e-15 | 5.0e-13 | 0.000 |
+
+### 3.3 Runner + pipe 계약 (C ABI)
+
+| 입력 | hop | accepted / 활성 음절 행 | onset_fft_count | ratio |
+|---|---:|---:|---:|---:|
+| `train_clean` (24음절) | 866 | 24 / 24 | **24** | 1.000 |
+| `train_tau140` (에코 11, raw 35) | 866 | 23 / 23 | **23** | 1.000 |
+
+- `train_tau140` 에코 11행의 phase0 4키는 모두 0(온셋 FFT 미실행).
+- phase0 ON/OFF 행의 기본 8키 값은 바이트 동일. 기본 OFF `onset_fft_count == 0`.
+- `reset()` 후 `onset_fft_count` 가 새 스트림에서 다시 `accepted` 와 일치(24/24).
+- `--phase0 --fingerprints` = 8 base + 12 fp + 4 phase0 키(24키).
+
+### 3.4 3,600초 스트레스 (N=5, echo=1, 360,000 hop, 2.2초 합성 루프)
+
+| 항목 | 실측 |
+|---|---:|
+| accepted | 4,909 |
+| `onset_fft_count` | **4,909** (ratio **1.000**) |
+| 힙 할당(step 루프 중, operator new 카운터) | **0** |
+| θ deque overflow / 크래시 | 0 / 0 |
+| elapsed (phase0 ON) | ~1.53–1.58 s (≈2,300× 실시간) |
+| elapsed (phase0 OFF) | ~1.47–1.54 s |
+| **µs/onset (추가분 = ON−OFF / onset)** | **≈ 7–12 µs** (실행 회차 변동) |
+| µs/onset (전체 예산) | ≈ 320 µs/onset |
+| ipc_mean / mixed_guard_mean / aligned_residual_mean | 0.726 / 0.763 / 1.323 rad |
+
+- `bench phase0 --seconds 3600` PASS, `bench stress` main/baseline 모두 PASS, `bench capi` ABI v3 PASS.
+- `wk_phase0_contract_test`: **71 checks, 0 failed → PASS**.
+
+### 3.5 기존 회귀 · WASM
+
+| 검사 | 결과 |
+|---|---|
+| `wk_wkhush_contract_test` | **221 checks, 0 failed → PASS** |
+| `wk_self_voice_contract_test` | **38 checks, 0 failed → PASS** |
+| `tests/test_wkhush_cli.py` | **188 checks, 0 failed → PASS** (기존 172 + `--phase0` 16) |
+| `wk_pipe_contract_test --dir` / `wk_jni_contract_test` / `wk_reset_carry_test` / `check_pipe_fixtures.py` | 105/0 · 14/0 · PASS · 82행 errors 0 |
+| 파이썬 기준본 패리티 (`compare_parity.py`) | **36런 × 27필드 = 972/972, mismatched 0** |
+| `build_wasm.sh` | OK — `wk_shorthand_bench.wasm` 176,613 B (172.5 KiB), `_os` 160,977 B, reactor 110,311 B |
+| Node 24 `node:wasi` `all` | exit 0 · `[capi] ABI v3 ... PASS` · stress/phase0 3600s PASS(wasm 2.07 s, µs/onset 18.1) |
+
+---
+
+## 4. 파일
+
+| 파일 | 변경 |
+|---|---|
+| `experiments/wk-shorthand-cpp/lattice_runner.hpp` | `fft512` 자유 함수화(동일 코드), `Phase0Analyzer`(고정 버퍼·힙 0), `LatticeConfig.phase0`, `WkEvent.t0_ms/ipc/mixed_guard/aligned_residual`, `LatticeMetrics.onset_fft_count`, 승인 음절 emit 직전 `apply_phase0` 1회 |
+| `experiments/wk-shorthand-cpp/wk_shorthand_capi.h/.cpp` | ABI 3 필드 append, `phase0` config 매핑, `onset_fft_count` 통계, `wk_runner_set_pipe_phase0` |
+| `experiments/wk-shorthand-cpp/wk_shorthand_pipe.h/.cpp` | `--phase0` 4키 append(고정 소수 포맷), `wk_pipe_set_phase0`/`wk_pipe_phase0_enabled` |
+| `experiments/wk-shorthand-cpp/tools/wkhush_cli.cpp` | `--phase0` 파싱·검증(`--jsonl` 필수)·pipe 연결·stderr `wkhush-phase0:` 요약, 0.3.0 |
+| `experiments/wk-shorthand-cpp/bench.cpp` | `stress` 기본 phase0 지표, `phase0` 명령(off/on µs/onset), `capi` phase0 검사, `all` `default_metrics`+`phase0` 섹션 |
+| `experiments/wk-shorthand-cpp/tests/test_phase0_contract.cpp` | 신규 계약 테스트 71검사(①②③④ + 시간 이동 불변) |
+| `experiments/wk-shorthand-cpp/tests/test_wkhush_cli.py` | ABI 3 기대, `--phase0` 16검사, `--help` 확인 |
+| `experiments/wk-shorthand-cpp/build.sh` · `CMakeLists.txt` | `wk_phase0_contract_test` 타깃 |
+| `experiments/wk-shorthand-cpp/bridges/csharp/WkShorthandNative.cs` | ABI 3 미러 |
+| `experiments/wk-shorthand-cpp/README.md` · `PLATFORMS.md` · `wasm/README.md` | 음절 t₀(Syllable T-zero) 절, 실험 기본 지표 승격 명시, 크기·ABI 갱신 |
+| `experiments/wk-shorthand-cpp/results/wkhush_phase0_contract.json` · `wkhush_phase0_bench.json` | 실측 JSON |
+
+---
+
+## 5. 정직한 한계
+
+- `t0_ms`·`ipc`·`mixed_guard`·`aligned_residual` 은 **합성 임펄스/온셋/반사/사인/노이즈** 단위 테스트와
+  `train_clean`·`train_tau140`·3,600초 합성 스트림에서만 검증한 **진단 스칼라**다. 실제 사람 음성(FLEURS 등)의
+  잔차 분포·오플래그율·인식률 영향은 이번 PR에서 측정하지 않았다.
+- 합성 모음(`train_clean` 등)은 위상이 무작위인 지속 하모닉이라 t₀가 경계 창 중심(≈이벤트−10 ms)으로,
+  `mixed_guard` 는 0.35–0.99로 나온다 — 이는 "첫 어택의 임펄스성" 신뢰도이지 음절 인식 정답이 아니다.
+- 3,600초 스트레스는 2.2초 합성 루프 반복이며 실제 1시간 녹음이 아니다. `µs/onset` 은 호스트 x86_64 수치이고
+  모바일(ART)에서는 미측정이다.
+- 기본 경로의 8밴드 에너지용 10 ms hop FFT 는 패리티 보존을 위해 그대로 남아 있다. "전대역 FFT = 음절 수"는
+  **옵트인 온셋 정밀 분석 경로**의 횟수(`onset_fft_count`)에 대한 것이다(향후 hop FFT 제거 실험의 기반).
+- `--phase0` 는 `--jsonl` 필수이며, JSONL 스키마 v1(8키)과 패리티 972/972, 기존 계약 테스트는 무변경으로 보존한다.

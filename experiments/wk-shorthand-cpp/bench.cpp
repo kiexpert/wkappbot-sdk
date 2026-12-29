@@ -486,6 +486,27 @@ static int cmd_synth(std::string& out_json) {
 }
 
 // ---------------------------------------------------------------- command: stress (3,600 s)
+// Default experiment metrics (promoted to default ON): Syllable T-zero phase-0
+// analysis (t0_ms / IPC / mixed_guard / aligned_residual / onset_fft_count).
+struct StressHook {
+    uint64_t events = 0;
+    int64_t n_syl = 0;
+    double sum_ipc = 0.0;
+    double sum_mg = 0.0;
+    double sum_res = 0.0;
+    double sum_t0 = 0.0;
+};
+static void stress_hook(const WkEvent& ev, void* ctx) {
+    auto* h = static_cast<StressHook*>(ctx);
+    ++h->events;
+    if (ev.kind != WK_EV_SYLLABLE) return;
+    ++h->n_syl;
+    h->sum_ipc += ev.ipc;
+    h->sum_mg += ev.mixed_guard;
+    h->sum_res += ev.aligned_residual;
+    h->sum_t0 += ev.t0_ms;
+}
+
 struct StressResult {
     std::string json;
     bool ok = true;
@@ -502,8 +523,8 @@ static StressResult run_stress(const LatticeConfig& cfg, double seconds, int see
     const uint64_t rss_before = read_rss_kb();
     const uint64_t hwm_before = read_peak_rss_kb();
     LatticeRunner r(cfg);
-    uint64_t hook_events = 0;
-    r.set_event_hook(&count_hook, &hook_events);
+    StressHook sh;
+    r.set_event_hook(&stress_hook, &sh);
 
     const uint64_t alloc0 = g_allocs.load();
     const uint64_t bytes0 = g_alloc_bytes.load();
@@ -525,6 +546,13 @@ static StressResult run_stress(const LatticeConfig& cfg, double seconds, int see
     const bool all_hops = (r.hop_index() + 1) == (int64_t)total_hops;
 
     sr.ok = (!crashed) && all_hops && (r.theta_overflow() == 0) && (d_allocs == 0);
+    const uint64_t hook_events = sh.events;
+    const double ipc_mean = sh.n_syl > 0 ? sh.sum_ipc / (double)sh.n_syl : 0.0;
+    const double mg_mean = sh.n_syl > 0 ? sh.sum_mg / (double)sh.n_syl : 0.0;
+    const double res_mean = sh.n_syl > 0 ? sh.sum_res / (double)sh.n_syl : 0.0;
+    const double t0_mean = sh.n_syl > 0 ? sh.sum_t0 / (double)sh.n_syl : 0.0;
+    const double fft_ratio = m.accepted > 0 ? (double)m.onset_fft_count / (double)m.accepted
+                                            : (m.onset_fft_count == 0 ? 1.0 : 0.0);
     std::string& o = sr.json;
     o = "{";
     o += "\"mode\":\"";
@@ -567,14 +595,22 @@ static StressResult run_stress(const LatticeConfig& cfg, double seconds, int see
     o += ",\"echoes_end\":" + std::to_string(r.echo_count());
     o += ",\"n_tempo_hints\":" + std::to_string(m.n_tempo_hints);
     o += ",\"hook_events\":" + std::to_string(hook_events);
+    o += ",\"phase0\":" + std::string(cfg.phase0 ? "true" : "false");
+    o += ",\"onset_fft_count\":" + std::to_string(m.onset_fft_count);
+    o += ",\"onset_fft_ratio\":" + jnum(fft_ratio);
+    o += ",\"ipc_mean\":" + jnum(ipc_mean);
+    o += ",\"mixed_guard_mean\":" + jnum(mg_mean);
+    o += ",\"aligned_residual_mean\":" + jnum(res_mean);
+    o += ",\"t0_ms_mean\":" + jnum(t0_mean);
     o += ",\"ok\":" + std::string(sr.ok ? "true" : "false");
     o += "}";
-    std::printf("[stress] %s N=%d echo=%d  %.0fs stream: %zu hops in %.3f s  RTF=%.6f  (%.2fx realtime, %.2f us/hop)  RSS=%llu kB (delta %+lld)  allocs=%llu  crash=0 overflow=%lld accepted=%lld\n",
+    std::printf("[stress] %s N=%d echo=%d  %.0fs stream: %zu hops in %.3f s  RTF=%.6f  (%.2fx realtime, %.2f us/hop)  RSS=%llu kB (delta %+lld)  allocs=%llu  crash=0 overflow=%lld accepted=%lld  onset_fft=%lld ratio=%.3f  ipc=%.3f mixed_guard=%.3f aligned_residual=%.3f t0_ms=%.1f\n",
                 cfg.baseline ? "baseline" : "lattice", cfg.n_words, cfg.echo_shadow ? 1 : 0, seconds,
                 total_hops, elapsed_s, elapsed_s / seconds, seconds / elapsed_s,
                 elapsed_s * 1e6 / (double)total_hops, (unsigned long long)hwm_after,
                 (long long)hwm_after - (long long)hwm_before, (unsigned long long)d_allocs,
-                (long long)r.theta_overflow(), (long long)m.accepted);
+                (long long)r.theta_overflow(), (long long)m.accepted, (long long)m.onset_fft_count, fft_ratio,
+                ipc_mean, mg_mean, res_mean, t0_mean);
     return sr;
 }
 
@@ -585,6 +621,7 @@ static int cmd_stress(double seconds, int n_words, int echo, int baseline, std::
     cfg.echo_shadow = echo != 0;
     cfg.echo_win_max = 0.22;
     cfg.echo_wave_thr = 0.90;
+    cfg.phase0 = true;  // default experiment metrics (Syllable T-zero)
     auto main_res = run_stress(cfg, seconds, 5, true);
     std::string o;
     o = "{\"schema\":\"wk-shorthand-cpp-stress-v1\",\"main\":";
@@ -594,6 +631,7 @@ static int cmd_stress(double seconds, int n_words, int echo, int baseline, std::
         LatticeConfig bcfg;
         bcfg.baseline = true;
         bcfg.echo_shadow = false;
+        bcfg.phase0 = true;
         auto bres = run_stress(bcfg, seconds, 5, true);
         o += ",\"baseline\":";
         o += bres.json;
@@ -601,6 +639,94 @@ static int cmd_stress(double seconds, int n_words, int echo, int baseline, std::
     o += "}";
     out_json = o;
     return main_res.ok ? 0 : 1;
+}
+
+// ---------------------------------------------------------------- command: phase0 (Syllable T-zero bench)
+// Default experiment metrics: t0_ms / IPC / mixed_guard / aligned_residual /
+// onset_fft_count + us per onset (phase0 ON minus OFF) on the 3,600 s stream.
+static int cmd_phase0(double seconds, std::string& out_json) {
+    const auto loop = synth::make_syllable_train(5, 0.34, 5, {{140.0, 0.55}}, 0.24);
+    const size_t loop_hops = loop.pcm.size() / (size_t)kHop;
+    const size_t total_hops = (size_t)std::llround(seconds * 100.0);
+    LatticeConfig off;
+    off.n_words = 5;
+    off.echo_shadow = true;
+    off.echo_win_max = 0.22;
+    off.echo_wave_thr = 0.90;
+    off.phase0 = false;
+    LatticeConfig on = off;
+    on.phase0 = true;
+
+    double elapsed_off = 0.0, elapsed_on = 0.0;
+    int64_t accepted = 0, onset_fft = 0, overflow = 0;
+    uint64_t allocs_during = 0;
+    StressHook sh;
+    {
+        LatticeRunner r(off);
+        const uint64_t a0 = g_allocs.load();
+        const auto t0 = Clock::now();
+        for (size_t h = 0; h < total_hops; ++h) {
+            const size_t lh = h % loop_hops;
+            r.step(loop.pcm.data(), lh * (size_t)kHop);
+        }
+        const auto t1 = Clock::now();
+        allocs_during += g_allocs.load() - a0;
+        r.finalize();
+        elapsed_off = ms_between(t0, t1) / 1000.0;
+        overflow += r.theta_overflow();
+    }
+    {
+        LatticeRunner r(on);
+        r.set_event_hook(&stress_hook, &sh);
+        const uint64_t a0 = g_allocs.load();
+        const auto t0 = Clock::now();
+        for (size_t h = 0; h < total_hops; ++h) {
+            const size_t lh = h % loop_hops;
+            r.step(loop.pcm.data(), lh * (size_t)kHop);
+        }
+        const auto t1 = Clock::now();
+        allocs_during += g_allocs.load() - a0;
+        r.finalize();
+        elapsed_on = ms_between(t0, t1) / 1000.0;
+        accepted = r.metrics().accepted;
+        onset_fft = r.metrics().onset_fft_count;
+        overflow += r.theta_overflow();
+    }
+    const double ratio = accepted > 0 ? (double)onset_fft / (double)accepted : (onset_fft == 0 ? 1.0 : 0.0);
+    const double us_per_onset = onset_fft > 0 ? (elapsed_on - elapsed_off) * 1e6 / (double)onset_fft : 0.0;
+    const double us_total = onset_fft > 0 ? elapsed_on * 1e6 / (double)onset_fft : 0.0;
+    const double ipc_mean = sh.n_syl > 0 ? sh.sum_ipc / (double)sh.n_syl : 0.0;
+    const double mg_mean = sh.n_syl > 0 ? sh.sum_mg / (double)sh.n_syl : 0.0;
+    const double res_mean = sh.n_syl > 0 ? sh.sum_res / (double)sh.n_syl : 0.0;
+    const double t0_mean = sh.n_syl > 0 ? sh.sum_t0 / (double)sh.n_syl : 0.0;
+    const bool ok = overflow == 0 && allocs_during == 0 && onset_fft == accepted && accepted > 0;
+    std::string o = "{\"schema\":\"wk-phase0-bench-v1\"";
+    o += ",\"seconds\":" + jnum(seconds);
+    o += ",\"hops\":" + std::to_string(total_hops);
+    o += ",\"accepted\":" + std::to_string(accepted);
+    o += ",\"onset_fft_count\":" + std::to_string(onset_fft);
+    o += ",\"onset_fft_ratio\":" + jnum(ratio);
+    o += ",\"heap_allocs_during_steps\":" + std::to_string(allocs_during);
+    o += ",\"theta_overflow\":" + std::to_string(overflow);
+    o += ",\"elapsed_on_s\":" + jnum(elapsed_on);
+    o += ",\"elapsed_off_s\":" + jnum(elapsed_off);
+    o += ",\"x_realtime\":" + jnum(seconds / (elapsed_on > 0 ? elapsed_on : 1.0));
+    o += ",\"us_per_onset\":" + jnum(us_per_onset);
+    o += ",\"us_per_onset_total\":" + jnum(us_total);
+    o += ",\"ipc_mean\":" + jnum(ipc_mean);
+    o += ",\"mixed_guard_mean\":" + jnum(mg_mean);
+    o += ",\"aligned_residual_mean\":" + jnum(res_mean);
+    o += ",\"t0_ms_mean\":" + jnum(t0_mean);
+    o += ",\"ok\":" + std::string(ok ? "true" : "false");
+    o += "}";
+    std::printf("[phase0] %.0fs: accepted=%lld onset_fft=%lld ratio=%.3f allocs=%llu overflow=%lld "
+                "on=%.3fs off=%.3fs (%.0fx realtime) us/onset=%.1f (total %.1f)  ipc_mean=%.3f mixed_guard_mean=%.3f "
+                "aligned_residual_mean=%.3f t0_ms_mean=%.1f -> %s\n",
+                seconds, (long long)accepted, (long long)onset_fft, ratio, (unsigned long long)allocs_during,
+                (long long)overflow, elapsed_on, elapsed_off, seconds / (elapsed_on > 0 ? elapsed_on : 1.0),
+                us_per_onset, us_total, ipc_mean, mg_mean, res_mean, t0_mean, ok ? "PASS" : "FAIL");
+    out_json = o;
+    return ok ? 0 : 1;
 }
 
 // ---------------------------------------------------------------- command: multi (N-track fan-out)
@@ -716,13 +842,26 @@ struct CapiCbCtx {
     uint64_t rejects = 0;
     uint64_t hints = 0;
     int32_t last_lang = -1;
+    uint64_t phase0_ok = 0;
+    double sum_ipc = 0.0;
+    double sum_mg = 0.0;
+    double sum_res = 0.0;
 };
 static void capi_cb(const WkCapiEvent* ev, void* user) {
     auto* c = static_cast<CapiCbCtx*>(user);
     ++c->events;
     c->last_lang = ev->lang;
     switch (ev->kind) {
-        case WK_CAPI_EV_SYLLABLE: ++c->syllables; break;
+        case WK_CAPI_EV_SYLLABLE:
+            ++c->syllables;
+            if (std::isfinite(ev->t0_ms) && ev->t0_ms >= 0.0 && ev->ipc >= 0.0 && ev->ipc <= 1.0 &&
+                ev->mixed_guard >= 0.0 && ev->mixed_guard <= 1.0 && ev->aligned_residual >= 0.0 &&
+                ev->aligned_residual <= 3.142)
+                ++c->phase0_ok;
+            c->sum_ipc += ev->ipc;
+            c->sum_mg += ev->mixed_guard;
+            c->sum_res += ev->aligned_residual;
+            break;
         case WK_CAPI_EV_ECHO_SUPPRESSED: ++c->echoes; break;
         case WK_CAPI_EV_REJECTED: ++c->rejects; break;
         case WK_CAPI_EV_TEMPO_HINT: ++c->hints; break;
@@ -737,6 +876,7 @@ static int cmd_capi(std::string& out_json) {
     cfg.echo_shadow = true;
     cfg.echo_win_max = 0.22;
     cfg.echo_wave_thr = 0.90;
+    cfg.phase0 = true;  // default experiment metrics (Syllable T-zero)
     LatticeRunner direct(cfg);
     const RunOut ro = run_pcm(direct, tr.pcm);
     const auto& dm = direct.metrics();
@@ -749,6 +889,7 @@ static int cmd_capi(std::string& out_json) {
     wc.echo_win_max = 0.22;
     wc.echo_wave_thr = 0.90;
     wc.collect_events = 1;
+    wc.phase0 = 1;
     WkRunnerHandle* h = wk_runner_create(&wc);
     CapiCbCtx ctx;
     wk_runner_set_callback(h, &capi_cb, &ctx);
@@ -770,14 +911,21 @@ static int cmd_capi(std::string& out_json) {
                     st.rejected_votes == dm.rejected_votes && st.echo_suppressed == dm.echo_suppressed &&
                     st.n_theta_frames == dm.n_theta_frames && st.peak_tracks == dm.peak_tracks &&
                     st.theta_overflow == direct.theta_overflow() &&
+                    st.onset_fft_count == dm.onset_fft_count && st.onset_fft_count == st.accepted &&
+                    ctx.phase0_ok == ctx.syllables &&
                     ctx.syllables == (uint64_t)dm.accepted && ctx.echoes == (uint64_t)dm.echo_suppressed &&
                     ctx.rejects == (uint64_t)dm.rejected_votes && ctx.last_lang == 7 &&
                     ctx.events == ro.hook_events;
-    std::printf("[capi] ABI v%d %s: events=%llu (syl=%llu echo=%llu rej=%llu hints=%llu) accepted=%lld echo=%lld raw=%lld -> %s\n",
+    const double ipc_mean = ctx.syllables > 0 ? ctx.sum_ipc / (double)ctx.syllables : 0.0;
+    const double mg_mean = ctx.syllables > 0 ? ctx.sum_mg / (double)ctx.syllables : 0.0;
+    const double res_mean = ctx.syllables > 0 ? ctx.sum_res / (double)ctx.syllables : 0.0;
+    std::printf("[capi] ABI v%d %s: events=%llu (syl=%llu echo=%llu rej=%llu hints=%llu) accepted=%lld echo=%lld raw=%lld "
+                "onset_fft=%lld ipc_mean=%.3f mixed_guard_mean=%.3f aligned_residual_mean=%.3f -> %s\n",
                 wk_shorthand_abi_version(), wk_shorthand_version(), (unsigned long long)ctx.events,
                 (unsigned long long)ctx.syllables, (unsigned long long)ctx.echoes,
                 (unsigned long long)ctx.rejects, (unsigned long long)ctx.hints, (long long)st.accepted,
-                (long long)st.echo_suppressed, (long long)st.raw_candidates, ok ? "PASS" : "FAIL");
+                (long long)st.echo_suppressed, (long long)st.raw_candidates, (long long)st.onset_fft_count,
+                ipc_mean, mg_mean, res_mean, ok ? "PASS" : "FAIL");
     std::string o = "{";
     o += "\"schema\":\"wk-shorthand-cpp-capi-v1\"";
     o += ",\"abi_version\":" + std::to_string((int)wk_shorthand_abi_version());
@@ -796,6 +944,11 @@ static int cmd_capi(std::string& out_json) {
     o += ",\"n_theta_frames\":" + std::to_string(st.n_theta_frames);
     o += ",\"peak_tracks\":" + std::to_string(st.peak_tracks);
     o += ",\"theta_overflow\":" + std::to_string(st.theta_overflow);
+    o += ",\"onset_fft_count\":" + std::to_string(st.onset_fft_count);
+    o += ",\"phase0_events_ok\":" + std::to_string(ctx.phase0_ok);
+    o += ",\"ipc_mean\":" + jnum(ipc_mean);
+    o += ",\"mixed_guard_mean\":" + jnum(mg_mean);
+    o += ",\"aligned_residual_mean\":" + jnum(res_mean);
     o += ",\"ok\":" + std::string(ok ? "true" : "false");
     o += "}";
     out_json = o;
@@ -805,9 +958,10 @@ static int cmd_capi(std::string& out_json) {
 // ---------------------------------------------------------------- main
 static void usage() {
     std::printf("wk_shorthand_bench — WK Shorthand C++20 core bench\n"
-                "  commands: all | synth | parity | stress | multi | capi | version\n"
+                "  commands: all | synth | parity | stress | phase0 | multi | capi | version\n"
                 "  options : --dir <dir> --out <json> --seconds <s> --tracks <n> --threads <n>\n"
-                "            --n <N> --echo <0|1> --baseline <0|1>\n");
+                "            --n <N> --echo <0|1> --baseline <0|1>\n"
+                "  default experiment metrics (default ON): t0_ms / IPC / mixed_guard / aligned_residual / onset_fft_count\n");
 }
 
 int main(int argc, char** argv) {
@@ -857,6 +1011,12 @@ int main(int argc, char** argv) {
         if (!out_path.empty()) write_text(out_path, j);
         return rc;
     }
+    if (cmd == "phase0") {
+        std::string j;
+        rc = cmd_phase0(seconds, j);
+        if (!out_path.empty()) write_text(out_path, j);
+        return rc;
+    }
     if (cmd == "multi") {
         std::string j;
         rc = cmd_multi(tracks, threads, seconds, j);
@@ -867,18 +1027,24 @@ int main(int argc, char** argv) {
         std::string o;
         o = "{\"schema\":\"wk-shorthand-cpp-bench-v1\",\"platform\":\"x86_64-linux\",";
         o += "\"build\":\"C++20 -O3\",\"deps\":\"0\",";
-        std::printf("=== [1/5] synth (3 built-in stimuli) ===\n");
+        o += "\"default_metrics\":[\"t0_ms\",\"ipc\",\"mixed_guard\",\"aligned_residual\",\"onset_fft_count\"],";
+        std::printf("=== [1/6] synth (3 built-in stimuli) ===\n");
         std::string j;
         rc |= cmd_synth(j);
         o += "\"synth\":";
         o += j;
         o += ",";
-        std::printf("=== [2/5] stress (3,600 s) ===\n");
+        std::printf("=== [2/6] stress (3,600 s, Syllable T-zero default metrics) ===\n");
         rc |= cmd_stress(seconds, n_words, echo, baseline, j);
         o += "\"stress\":";
         o += j;
         o += ",";
-        std::printf("=== [3/5] multi-track fan-out ===\n");
+        std::printf("=== [3/6] phase0 (Syllable T-zero bench) ===\n");
+        rc |= cmd_phase0(seconds, j);
+        o += "\"phase0\":";
+        o += j;
+        o += ",";
+        std::printf("=== [4/6] multi-track fan-out ===\n");
 #ifndef WK_NO_MULTI
         rc |= cmd_multi(tracks, threads, std::min(seconds, 30.0), j);
 #else
@@ -891,17 +1057,17 @@ int main(int argc, char** argv) {
         o += "\"multi\":";
         o += j;
         o += ",";
-        std::printf("=== [4/5] capi self-test ===\n");
+        std::printf("=== [5/6] capi self-test ===\n");
         rc |= cmd_capi(j);
         o += "\"capi\":";
         o += j;
         o += ",";
         if (!dir.empty()) {
-            std::printf("=== [5/5] parity (6 samples x 6 configs) ===\n");
+            std::printf("=== [6/6] parity (6 samples x 6 configs) ===\n");
             const std::string par_out = out_path.empty() ? std::string() : (out_path + ".parity.json");
             rc |= cmd_parity(dir, par_out);
         } else {
-            std::printf("=== [5/5] parity skipped (pass --dir <raw dir>) ===\n");
+            std::printf("=== [6/6] parity skipped (pass --dir <raw dir>) ===\n");
         }
         o += "\"ok\":";
         o += rc ? "false" : "true";

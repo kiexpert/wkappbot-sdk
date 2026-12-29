@@ -26,6 +26,10 @@
 // ABI 2 (additive): WkCapiEvent appends bc1..bc6 + vtl_est, and the opt-in
 // fingerprint extension (wk_pipe_set_fingerprints / WkShorthandPipeSession
 // fingerprints: true, default OFF) appends 12 scalar keys to every row.
+//
+// ABI 3 (additive): WkCapiEvent appends t0_ms + ipc + mixed_guard + aligned_residual
+// (Syllable T-zero onset analysis), WkRunnerConfig appends phase0, WkRunnerStats
+// appends onset_fft_count; the opt-in --phase0 pipe extension appends 4 scalar keys.
 
 using System;
 using System.Collections.Generic;
@@ -73,6 +77,11 @@ namespace WKAppBot.Core.Dictation
         public double bc5;
         public double bc6;
         public double vtl_est;
+        // ABI 3 (appended): opt-in Syllable T-zero onset analysis (phase0).
+        public double t0_ms;
+        public double ipc;
+        public double mixed_guard;
+        public double aligned_residual;
     }
 
     /// <summary>Mirror of <c>WkRunnerConfig</c>. Fill with <see cref="WkShorthandNative.wk_config_default"/>.</summary>
@@ -91,6 +100,7 @@ namespace WKAppBot.Core.Dictation
         public double valley_thr;
         public double echo_win_max;
         public double echo_wave_thr;
+        public int phase0;         // ABI 3: opt-in Syllable T-zero onset FFT (default 0)
     }
 
     /// <summary>Mirror of <c>WkRunnerStats</c> (wk_shorthand_capi.h).</summary>
@@ -116,6 +126,7 @@ namespace WKAppBot.Core.Dictation
         public double rejected_share_pct;
         public double mean_votes_accepted_nonbootstrap;
         public long theta_overflow;
+        public long onset_fft_count;   // ABI 3: event-triggered full-band onset FFTs executed
     }
 
     /// <summary>Mirror of <c>WkPipeConfig</c>. Fill with <see cref="WkShorthandNative.wk_pipe_config_default"/>.</summary>
@@ -140,7 +151,7 @@ namespace WKAppBot.Core.Dictation
     public static class WkShorthandNative
     {
         public const string Lib = "wk_shorthand";
-        public const int AbiVersion = 2;
+        public const int AbiVersion = 3;
         public const int PipeSchemaVersion = 1;
         public const string PipeSourceId = "wk-shorthand";
 
