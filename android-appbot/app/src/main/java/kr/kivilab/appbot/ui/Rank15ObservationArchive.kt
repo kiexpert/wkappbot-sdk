@@ -5,12 +5,13 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 
-/** Explicitly loaded synthetic-only review archive. No capture, recognition, or accepted answers. */
+/** Explicitly loaded synthetic and public-human review archive. No capture, recognition, or accepted answers. */
 internal class Rank15ObservationArchive private constructor(
     private val rows: List<Row>, private val keys: List<String>, private val review: Map<String, List<Char>>,
+    private val humanReview: Map<String, List<Char>>,
 ) {
     enum class Role { REFERENCE, GALLERY, CALIBRATION, HELDOUT, DIAGNOSTIC, SEQUENCE }
-    enum class Outcome { REFERENCE_CANDIDATE, CORRECT_ON_RECORDED_TEST, WRONG_OR_UNKNOWN, WRONG_CANDIDATE, TIED, OVERFLOW }
+    enum class Outcome { REFERENCE_CANDIDATE, CORRECT_ON_RECORDED_TEST, WRONG_OR_UNKNOWN, WRONG_CANDIDATE, TIED, OVERFLOW, UNVERIFIED_SOURCE_LABEL }
     data class Row(val ordinal: Int, val spelling: Char, val publicCanonicalId: Int?, val source: Int,
         val role: Role, val machineWhisper: Boolean, val outcome: Outcome, val requestedRate: Double,
         val observedRate: Double, internal val codeIndex: Int)
@@ -18,25 +19,34 @@ internal class Rank15ObservationArchive private constructor(
     val labelCount get() = rows.map { it.spelling }.distinct().size
     val codeObjectCount get() = keys.size
     val exactReviewKeyCount get() = review.size
+    val humanCandidateKeyCount get() = humanReview.size
     fun observations(): List<Row> = rows.toList()
     fun sequence(row: Row): IntArray? {
         if (rows.getOrNull(row.ordinal - 1) != row) return null
         val b = ByteBuffer.wrap(keys[row.codeIndex].toByteArray(Charsets.ISO_8859_1)).order(ByteOrder.LITTLE_ENDIAN)
         return IntArray(b.remaining() / 2) { b.short.toInt() and 65535 }
     }
-    /** All exact reference label possibilities; no nearest guess or automatic acceptance. */
-    fun reviewExact(rank15: IntArray): List<Char> {
+    /** Unchanged legacy synthetic references. Human rows never enter this index. */
+    fun reviewExact(rank15: IntArray): List<Char> = lookup(rank15, review)
+    /** Explicit human filename-labelled candidate review, never a confirmed pronunciation.
+     * Same-recording speed diagnostics are excluded. No canonical mappings. */
+    fun reviewHumanExact(rank15: IntArray): List<Char> = lookup(rank15, humanReview)
+    private fun lookup(rank15: IntArray, index: Map<String, List<Char>>): List<Char> {
         if (!valid(rank15)) return emptyList()
         val b=ByteBuffer.allocate(rank15.size * 2).order(ByteOrder.LITTLE_ENDIAN)
         rank15.forEach { b.putShort(it.toShort()) }
-        return review[String(b.array(), Charsets.ISO_8859_1)]?.toList() ?: emptyList()
+        return index[String(b.array(), Charsets.ISO_8859_1)]?.toList() ?: emptyList()
     }
     companion object {
         const val ASSET_PATH = "dictation-candidates/rank15-observations-v1.bin"
-        private const val SIZE = 117034
-        private const val SHA = "a9c7ceaa93fdc41cd54cd5f8de9fdbaa7deb31669374e15f121894ab7c14803f"
-        private const val OBJECTS = 894
-        private const val ROWS = 962
+        private const val SIZE = 130044
+        private const val SHA = "0445d4f3c9ca7f9148669ab5c510abc640ed21f8ebdc4de117b5157e8c337bff"
+        private const val OBJECTS = 994
+        private const val ROWS = 1062
+        private const val LEGACY_OBJECTS = 894
+        private const val LEGACY_ROWS = 962
+        const val SOURCE_SYNTHETIC = 0
+        const val SOURCE_PUBLIC_HUMAN = 1
         private fun valid(a: IntArray): Boolean = a.size in 1..128 && a.all { code ->
             code in 0..32767 && (0..12 step 3).map { (code shr it) and 7 }.distinct().size == 5
         }
@@ -69,25 +79,51 @@ internal class Rank15ObservationArchive private constructor(
             }
             val rows=ArrayList<Row>(ROWS);val grouped=mutableMapOf<String,MutableSet<Char>>()
             val used=BooleanArray(OBJECTS);val counts=IntArray(6)
+            val humanGrouped=mutableMapOf<String,MutableSet<Char>>()
+            val humanCounts=IntArray(6)
             repeat(ROWS){i->
                 val ordinal=b.int;val cp=u16().toChar();val cid=u16();val key=u16()
                 val source=u8();val role=u8();val mode=u8();val status=u8()
                 val req=b.double;val actual=b.double;val hash=ByteArray(32);b.get(hash)
-                val label=original.labelFor(cp) ?: return null
-                if(ordinal!=i+1 || cid!=(label.publicCanonicalId?:0) || key !in keys.indices ||
-                    source != 0 || role !in Role.entries.indices || mode !in 0..1 ||
-                    status !in 0..2 || !req.isFinite() || req<=0 || !actual.isFinite() ||
-                    actual<=0 || hash.all { it==0.toByte() }) return null
-                if(role !in listOf(0,2,3,5)) return null
-                if((role==0)!=(status==0)) return null
-                val row=Row(ordinal,cp,label.publicCanonicalId,source,Role.entries[role],mode==1,
+                if(ordinal!=i+1 || key !in keys.indices || cp !in '\uAC00'..'\uD7A3' ||
+                    role !in Role.entries.indices || mode !in 0..1 || status !in Outcome.entries.indices ||
+                    !req.isFinite() || req<=0 || !actual.isFinite() || actual<=0 ||
+                    hash.all { it==0.toByte() }) return null
+                val canonicalId: Int?
+                if(i<LEGACY_ROWS) {
+                    val label=original.labelFor(cp) ?: return null
+                    if(source!=SOURCE_SYNTHETIC || cid!=(label.publicCanonicalId?:0) ||
+                        key>=LEGACY_OBJECTS || role !in listOf(0,2,3,5) || status !in 0..2 ||
+                        (role==0)!=(status==0)) return null
+                    canonicalId=label.publicCanonicalId
+                    counts[role]++
+                    if(role==0) grouped.getOrPut(keys[key]){sortedSetOf()}.add(cp)
+                } else {
+                    // Filename labels are observations, never canonical mappings.
+                    if(source!=SOURCE_PUBLIC_HUMAN || cid!=0 || mode!=0 ||
+                        status!=Outcome.UNVERIFIED_SOURCE_LABEL.ordinal) return null
+                    when(Role.entries[role]) {
+                        Role.GALLERY -> {
+                            if(req !in listOf(1.0,1.25,2.0)) return null
+                            humanGrouped.getOrPut(keys[key]){sortedSetOf()}.add(cp)
+                        }
+                        Role.DIAGNOSTIC -> if(req !in listOf(1.5,3.0)) return null
+                        else -> return null
+                    }
+                    canonicalId=null
+                    humanCounts[role]++
+                }
+                val row=Row(ordinal,cp,canonicalId,source,Role.entries[role],mode==1,
                     Outcome.entries[status],req,actual,key)
-                rows.add(row);used[key]=true;counts[role]++
-                if(role==0) grouped.getOrPut(keys[key]){sortedSetOf()}.add(cp)
+                rows.add(row);used[key]=true
             }
             if(b.hasRemaining() || !used.all{it} || !counts.contentEquals(intArrayOf(798,0,34,102,0,28)) ||
-                rows.map{it.spelling}.distinct().size!=399 || grouped.size!=752) return null
-            return Rank15ObservationArchive(rows,keys,grouped.mapValues{it.value.toList()})
+                !humanCounts.contentEquals(intArrayOf(0,60,0,0,40,0)) ||
+                rows.take(LEGACY_ROWS).map{it.spelling}.distinct().size!=399 ||
+                rows.drop(LEGACY_ROWS).map{it.spelling}.distinct().size!=20 ||
+                rows.map{it.spelling}.distinct().size!=413 || grouped.size!=752 || humanGrouped.size!=60) return null
+            return Rank15ObservationArchive(rows,keys,grouped.mapValues{it.value.toList()},
+                humanGrouped.mapValues{it.value.toList()})
         }
     }
 }

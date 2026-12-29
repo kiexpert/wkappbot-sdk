@@ -13,7 +13,8 @@ WORD_SOURCE = "public-word-review-v1.sqlite.gz"
 WORD_ASSET = "public-word-review-v1.sqlite"
 RANK15_SHA = "ab14ad0673471860cfe3d8a05a308ab31f76e8392677b2038e47f69fd7c0a1ff"
 WORD_GZIP_SHA = "1d3f1e8b725f6e878dc8cff69e61c08d6552e847c6b06406d6dfe05131d96d37"
-OBS_SHA = "a9c7ceaa93fdc41cd54cd5f8de9fdbaa7deb31669374e15f121894ab7c14803f"
+OBS_SHA = "0445d4f3c9ca7f9148669ab5c510abc640ed21f8ebdc4de117b5157e8c337bff"
+OBS_MANIFEST_SHA = "c26d1ae84d29a6cf8404ae4f70ce7c5ebebfc54848db0b09aec24306dc0d5501"
 OBS_ASSET = "rank15-observations-v1.bin"
 OBS_MANIFEST = "rank15-observations-v1.json"
 WORD_SHA = "42538c98fe7e70a29bdaee5b7f403b8f3913ee81d551b07f341e97ba64322923"
@@ -69,24 +70,30 @@ def verify(apk, source_dir):
         assert not index["runtime_default_changed"] and index["auto_accept"] == 0
         sections = index["sections"]
         assert len(sections) == 3 and {s["id"] for s in sections} == {"rank15-syllable-v2", "public-word-review-v1", "rank15-observations-v1"}
-        assert {(s["labels"], s["references"]) for s in sections} == {(619, 4770), (49, 1352), (399, 798)}
+        assert {(s["labels"], s["references"]) for s in sections} == {(619, 4770), (49, 1352), (413, 798)}
         assert {s[k] for s in sections for k in ("asset", "manifest")} == expected_apk - {"review-bundle-index-v1.json"}
         assert next(s for s in sections if s["id"] == "public-word-review-v1")["source_asset"] == WORD_SOURCE
         obs = json.loads(z.read(PREFIX + OBS_MANIFEST))
         obs_bytes = z.read(PREFIX + OBS_ASSET)
-        assert len(obs_bytes) == obs["size"] == 117034 and sha(obs_bytes) == obs["sha256"] == OBS_SHA
-        assert obs_bytes[:12] == b"WK15OBS1" + bytes.fromhex("7e03c203")
-        assert obs["schema"] == "WK15OBS1" and obs["scope"] == "SYNTHETIC_REVIEW_ARCHIVE_ONLY"
-        assert (obs["labels"], obs["observations"], obs["unique_code_objects"]) == (399, 962, 894)
-        assert (obs["training_gallery_links"], obs["archive_only_links"]) == (798, 164)
+        assert len(obs_bytes) == obs["size"] == 130044 and sha(obs_bytes) == obs["sha256"] == OBS_SHA
+        assert obs_bytes[:12] == b"WK15OBS1" + bytes.fromhex("e2032604")
+        assert obs["schema"] == "WK15OBS1" and obs["scope"] == "SYNTHETIC_AND_PUBLIC_HUMAN_REVIEW_ARCHIVE_ONLY"
+        assert (obs["labels"], obs["observations"], obs["unique_code_objects"]) == (413, 1062, 994)
+        assert (obs["training_gallery_links"], obs["archive_only_links"]) == (798, 264)
         assert all(obs[n] == 0 for n in ("auto_accept", "raw_audio_rows", "private_user_rows"))
         section = next(s for s in sections if s["id"] == "rank15-observations-v1")
-        assert (section["archival_observations"], section["total_observations"]) == (164, 962)
+        assert (section["archival_observations"], section["total_observations"]) == (264, 1062)
         assert obs["pinned_original_rank_bank_sha256"] == RANK15_SHA
-        assert obs["source_models"] == ["eSpeak-NG npm1.0.2 GPL-3.0-or-later"]
+        assert obs["source_models"] == ["eSpeak-NG npm1.0.2 GPL-3.0-or-later",
+                                       "Wikimedia Commons HappyMidnight CC BY-SA 4.0; human filename labels"]
         assert obs["generator_archive_sha256"] == "01ba93df87f0e8deefd01803a64f299a42b8ded400a5b6673b1ae226b90abc05"
-        assert obs["source_observation_counts"] == [962]
-        print("PASS: exact synthetic Rank15 observation archive, review/archival split and digest")
+        assert obs["source_observation_counts"] == [962, 100]
+        assert sha(z.read(PREFIX + OBS_MANIFEST)) == OBS_MANIFEST_SHA
+        assert (obs["human_labels"], obs["human_reference_candidates"], obs["human_speed_diagnostics"]) == (20, 60, 40)
+        assert obs["human_canonical_mappings"] == 0 and obs["human_derivative_license"] == "CC BY-SA 4.0"
+        assert len(obs["human_rows"]) == 100 and all(r["canonical_id"] == 0 for r in obs["human_rows"])
+        assert (section["legacy_observations"], section["human_reference_candidates"], section["human_speed_diagnostics"]) == (962, 60, 40)
+        print("PASS: exact 962 synthetic + 100 public human review archive, split, attribution and digests")
         word = json.loads(z.read(PREFIX + "public-word-review-v1.json"))
         compressed = (source_dir / WORD_SOURCE).read_bytes()
         assert len(compressed) == 3463680 and sha(compressed) == WORD_GZIP_SHA
