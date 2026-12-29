@@ -24,6 +24,14 @@ internal object DictationAutoStartup {
     var revision by mutableStateOf(0)
         private set
 
+    /** Call from Activity.onCreate before setContent creates the first composition snapshot.
+     * The object delegates are created once outside any abandoned composition. This performs
+     * no preference write, microphone action, service request or model loading. */
+    fun initializeBeforeComposition() {
+        revision
+        setup
+    }
+
     fun enabled(context: Context): Boolean {
         revision // Observe a new preference write in Compose.
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENABLED, false)

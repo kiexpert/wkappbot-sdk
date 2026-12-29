@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 
 import poll
 import metrics
+import foreground_ui
 from voices_ui import centre_of, nodes, redacted
 
 TAR_URL = "https://huggingface.co/datasets/google/fleurs/resolve/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/ko_kr/audio/dev.tar.gz"
@@ -83,7 +84,7 @@ def open_records():
             return True
         at = centre_of(xml, "home_dictation_open")
         if at:
-            poll.adb("shell", "input", "tap", str(at[0]), str(at[1]))
+            foreground_ui.gesture(poll, "tap", str(at[0]), str(at[1]))
         return False
     poll.wait("the records screen", 90, opened)
 
@@ -108,7 +109,7 @@ def find_text(part):
         time.sleep(3)
     for start, end, pages in ((1200, 500, 14), (500, 1200, 28)):
         for _ in range(pages):
-            poll.adb("shell", "input", "swipe", "360", str(start), "360", str(end), "300")
+            foreground_ui.gesture(poll, "swipe", "360", str(start), "360", str(end), "300")
             time.sleep(1)
             at, text, _ = look()
             if at:
@@ -143,7 +144,7 @@ def button(out):
         (out / "button.png").write_bytes(picture())
         report += ["button reads as expected: %s" % (text == wanted), "button text: " + text]
         for attempt in range(1, 4):
-            poll.adb("shell", "input", "tap", str(at[0]), str(at[1]))
+            foreground_ui.gesture(poll, "tap", str(at[0]), str(at[1]))
             deadline = time.time() + 420
             state = None
             while time.time() < deadline and state is None:

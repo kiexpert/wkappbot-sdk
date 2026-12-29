@@ -150,6 +150,7 @@ class MainActivity : ComponentActivity() {
             startForegroundService(Intent(this, McpServer::class.java))
         }
 
+        DictationAutoStartup.initializeBeforeComposition() // Compose state must exist before the first snapshot.
         setContent {
             DictationAutoStartup.Run(
                 this@MainActivity,

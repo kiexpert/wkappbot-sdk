@@ -44,6 +44,9 @@ if [ -n "${WK_VOICES:-}" ]; then
   adb shell am start -W -n "$APP/$NS.MainActivity" >/dev/null
   button=0
   python3 android-appbot/scripts/dictation-status/voices.py button "$OUT" || button=1
+  # The first real composition must not have hit the known cold-start snapshot race.
+  # Fail before staging a fallback model or swiping another app's notification shade.
+  python3 android-appbot/scripts/dictation-status/foreground_ui.py check-startup
   adb shell am force-stop $APP
   if [ "$button" != 0 ]; then
     # The job still ends red; the file the job fetched and checked lets the two-voice pictures be taken anyway.
@@ -74,14 +77,18 @@ if [ -n "${WK_VOICES:-}" ]; then
   # A fresh start for each theme (see two_voices), and both run even if the first one fails.
   shots=0
   run_phase light || shots=1
+  python3 android-appbot/scripts/dictation-status/foreground_ui.py check-startup || shots=1
   adb shell am force-stop $APP
   run_phase dark || shots=1
+  python3 android-appbot/scripts/dictation-status/foreground_ui.py check-startup || shots=1
   [ "$shots" = 0 ] || { echo "FAIL: two-voice pictures (see report.txt)"; exit 1; }
   [ "$button" = 0 ] || { echo "FAIL: the voice model button step (see button.txt)"; exit 1; }
   exit 0
 fi
 run_phase off
+python3 android-appbot/scripts/dictation-status/foreground_ui.py check-startup
 # The switch's stored state, as its lock-screen-verified toggle writes it (the toggle UI itself is not exercised here).
 adb shell am force-stop $APP
 prefs appbot_window_capture '<boolean name="enabled" value="true" /><long name="generation" value="1" />'
 run_phase on
+python3 android-appbot/scripts/dictation-status/foreground_ui.py check-startup
