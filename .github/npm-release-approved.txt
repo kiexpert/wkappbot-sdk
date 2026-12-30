@@ -247,5 +247,5 @@
 1.2.13
 # 1.2.14: kih main b59b62b6f28f7148ffc72940785f1de07ad921c0 (approval line from scripts/npm-approve-line.sh)
 1.2.14
-# 1.2.15: kih main 43470de3eca1a6c1e047f7d4ea2184b430b3c603, farm run 52798920083 (harness-windows-qa on that commit), spokesman order 2026-12-30.
+# 1.2.15: kih main 93653697d08039f709df408a4fef70f4d8eb6588, farm run 52803930222 green (harness-windows-qa on that commit), spokesman order 2026-12-30.
 1.2.15
