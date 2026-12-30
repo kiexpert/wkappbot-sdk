@@ -2,6 +2,7 @@
 // `skill search|read|list` subcommands of the wkappbot_cli MCP tool from this
 // repository's public skills/ tree, so they work while the phone is offline.
 // Only this repository is ever contacted; no credentials are required.
+import { PUBLIC_HELP, PUBLIC_INSTRUCTIONS } from "./public-help.js";
 import bundledIndex from "./skills-index.json" with { type: "json" };
 export const SKILL_REPO = "kiexpert/wkappbot-sdk";
 const TREE_TTL_MS = 10 * 60 * 1000;
@@ -277,7 +278,8 @@ export async function handleSkillsRpc(env, msg, onFullRead) {
       const selected = requested == null || requested === "" ? "2025-06-18"
         : versions.includes(requested) ? requested : "2025-11-25";
       return ok({ protocolVersion: selected,
-        serverInfo: { name: "wkappbot-skills", version: "1.0.0" }, capabilities: { tools: {} } });
+        serverInfo: { name: "wkappbot-skills", version: "1.0.0" }, capabilities: { tools: {} },
+        instructions: PUBLIC_INSTRUCTIONS });
     }
     case "ping": return ok({});
     case "tools/list": return ok({ tools: SKILLS_TOOLS });
@@ -285,6 +287,7 @@ export async function handleSkillsRpc(env, msg, onFullRead) {
       const p = msg.params || {};
       if (p.name !== "wkappbot_cli") return bad(-32602, "unknown tool: " + p.name);
       const argv = toArgv(p.arguments?.args ?? p.arguments?.command);
+      if (argv.length === 1 && argv[0] === "help") return ok({ content: [{ type: "text", text: PUBLIC_HELP }], isError: false });
       const r = await runSkillCommand(env, argv, onFullRead, p.arguments?.budget);
       if (!r) return ok({ content: [{ type: "text", text: "Phone offline endpoint: only `skill search|read|list` and `reflex <words>` are available here. Connect via /mcp for a11y commands." }], isError: true });
       return ok({ content: [{ type: "text", text: r.text }], isError: r.isError,
