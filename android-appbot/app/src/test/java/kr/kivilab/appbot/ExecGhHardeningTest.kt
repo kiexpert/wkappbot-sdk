@@ -70,5 +70,9 @@ class ExecGhHardeningTest {
         val server = java.io.File("src/main/java/kr/kivilab/appbot/McpServer.kt").readText()
         val gate = server.indexOf("ExecGhAuth.ownerGate(b.args, BuildConfig.OWNER_GIT_RELEASE && ownerGitOAuth)")
         assertTrue("$gate", gate > 0 && gate < server.indexOf("\"exec\" -> return execCli(argv, exec)"))
+        // What can never run is refused before anyone is asked.
+        for (line in listOf("auth token", "auth login")) assertNotNull(line, ExecGhAuth.argsRefusal(a(line)))
+        val refusal = server.indexOf("ExecGhAuth.argsRefusal(b.args)")
+        assertTrue("$refusal $gate", refusal > 0 && refusal < gate)
     }
 }

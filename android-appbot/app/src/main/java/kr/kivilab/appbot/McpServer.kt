@@ -1162,6 +1162,8 @@ class McpServer : Service() {
             }
             // The same owner approval as the github_* tools: without it gh gets no sign-in, and a write asks the owner.
             (exec as? ExecTool.Parsed.Bundled)?.takeIf { it.name == "gh" }?.let { b ->
+                // What can never run is refused first: nobody is asked to approve it.
+                ExecGhAuth.argsRefusal(b.args)?.let { return textResult(ExecGhAuth.credentialAnswer(it).toString(), true) }
                 when (ExecGhAuth.ownerGate(b.args, BuildConfig.OWNER_GIT_RELEASE && ownerGitOAuth)) {
                     ExecGhAuth.Gate.ASK_OWNER -> return ownerRefusal("GitHub writes require the paired owner repository connection", ownerAsk)
                     ExecGhAuth.Gate.WITH_SIGN_IN -> b.withSignIn = true

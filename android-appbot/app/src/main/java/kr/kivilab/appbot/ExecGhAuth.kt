@@ -136,7 +136,10 @@ internal object ExecGhAuth {
     private val READ_SUBS = setOf("list", "view", "status", "diff", "checks", "watch", "download", "get", "check",
         "item-list", "field-list")
 
-    /** True unless the command is known to only read: an unknown word or form counts as a write. */
+    /**
+     * For a command that could carry the sign-in: true unless it is known to only read, so an unknown subcommand or form
+     * counts as a write. Alias, config, extension and other words outside [TOKEN_VERBS] never carry it and are not writes here.
+     */
     fun writes(args: List<String>): Boolean {
         val at = verbIndex(args)
         val verb = args.getOrNull(at)?.lowercase() ?: return false
