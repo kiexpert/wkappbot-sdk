@@ -64,7 +64,7 @@ the endpoint comes with the phone's Settings screen), and the device-side connec
 
 ## GitHub notices to the AI mailbox
 
-A repository webhook becomes a short notice (repository, number, kind, one-line title, link) for the recipients the owner lists. Nothing changes for anyone not listed. Off until both repository secrets exist and the gateway is deployed:
+A repository webhook becomes a short notice (repository, number, kind, link; never a title or a body) for the recipients the owner lists. Nothing changes for anyone not listed. Off until both repository secrets exist and the gateway is deployed:
 
 - Secret `APPBOT_GITHUB_WEBHOOK_SECRET`: a random string of 32 or more characters.
 - Secret `APPBOT_GITHUB_NOTICE_RULES` (a secret because the logs here are public): per repository, for example `[{"repo":"owner/name","events":["pull_request","pull_request_review","pull_request_review_comment","issues","issue_comment"],"to":["name as ai_list shows it"]}]`.

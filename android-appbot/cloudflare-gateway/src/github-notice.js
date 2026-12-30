@@ -1,6 +1,6 @@
 // POST /github/webhook: a GitHub repository webhook turned into a short notice for the phone's AI mailbox.
-// Only facts leave here (event, repository, number, head, the title cut to one short line): never a body, a comment
-// or a name. The title is written by whoever opened the item: data, never an instruction.
+// Only facts leave here (event, repository, number, head): never a title, a body, a comment or a name. Anybody can
+// open an issue on a public repository, so nothing an outsider wrote reaches the session; it opens the link to read.
 // Off until the owner sets both Worker values: GITHUB_WEBHOOK_SECRET and GITHUB_NOTICE_RULES.
 import { getDeviceStub, noStore } from "./gateway-shared.js";
 
@@ -35,9 +35,6 @@ function rulesFor(env, repo, event) {
     .filter(n => typeof n === "string" && n.length > 0 && n.length <= 64))];
 }
 
-// One short line of a title: no control or direction characters, no quotes to break out of.
-const line = text => Array.from(String(text || "").replace(/[\p{C}\s"]+/gu, " ").trim()).slice(0, 100).join("");
-
 // The facts of one delivery, or null when it is not one to tell about.
 export function facts(event, body) {
   const action = body?.action, repo = body?.repository?.full_name;
@@ -49,7 +46,7 @@ export function facts(event, body) {
   const review = event === "pull_request" && action !== "closed";
   if (review && item.draft !== false) return null; // a draft asks nobody
   const head = /^[0-9a-f]{40}$/.test(body.pull_request?.head?.sha || "") ? body.pull_request.head.sha : "";
-  return { kind: review ? "review_request" : "github", event, action, repo, number, head, title: line(item.title),
+  return { kind: review ? "review_request" : "github", event, action, repo, number, head,
     url: "https://github.com/" + repo + (pull ? "/pull/" : "/issues/") + number };
 }
 
