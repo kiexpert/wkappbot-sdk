@@ -130,3 +130,12 @@ English technical dependent 3x review origin HUMAN_PUBLIC_TECH_RATE3_HINT_V1: no
 Korean CC0 isolated word/coda candidate origin HUMAN_PUBLIC_KO_ISOLATED_HINT_V1: opaque Korean label/null codepoint+canonical, unknown noise, source metadata word hint only. Explicit source P9533 transcription and corrected Artist Speaker Q group, distinct Lingua record Q identifier, Commons media ID/revision/SHA1, source/PCM/checkpoint/manifest/correction/model/receipt hashes. Four 1/1.5/2/3x dependent-rate variants; 3x chained atempo. Supplemental interpreter exact match is advisory only. training_eligible=false, lexical_join_eligible=false, confirmed=false, auto_accept=false, verified_hit_increment=0. No independent-new-speaker claim. Existing lanes unchanged, production consumers must exclude these rows.
 
 Human isolated whisper review origin HUMAN_PUBLIC_WHISPER_HINT_V1: lang en-us, mode whisper, noise unknown, opaque label and null canonical/codepoint. Source-owner caption is an unverified word hint; source-described phonation is not independent classification. Source revision, attribution, source/PCM/receipt digests, license CC0, exact 1/1.5/2/3x dependent variants, chained 3x, measured duration ratio. No lexical join, training, standard, auto-accept, hit increments, or independent speaker claim. Production consumers must exclude these rows.
+
+Human unaligned whispered utterance archive origin HUMAN_PUBLIC_WHISPER_UTTERANCE_V1:
+lang en-us, mode whisper, noise unknown, nonlexical opaque label, null codepoint,
+canonical_id, and null lexical hint. Source-held archival only, with CC BY 4.0
+attribution and immutable dataset revision/row/source SHA, parent PCM+rank hashes,
+receipt and source-pin manifests, exact rate recipe and observed duration ratio.
+No phonetic label, independently confirmed phonation, speaker identity, new
+speaker, training, standard, lexical join, auto-accept or verified hit claim.
+Existing isolated whisper CC0 and other review-only lanes remain unchanged.
