@@ -918,7 +918,7 @@ def test_synth_cli():
         _, o_f, k_f = _synth_json(["--text", "가나다", "--age-group", "adult_female"])
         _, o_fng, k_fng = _synth_json(["--text", "가나다", "--age-group", "adult_female", "--natural-glottal"])
         check(k_f and k_fng and o_fng["sha256"] != o_f["sha256"],
-              "--natural-glottal changes the adult_female preset (f0 210 -> 180)")
+              "--natural-glottal changes the adult_female output via H1/H2 weights (f0 preset stays 210)")
 
         # fail-closed parse errors: exit 2, nothing on stdout
         bad_cases = [

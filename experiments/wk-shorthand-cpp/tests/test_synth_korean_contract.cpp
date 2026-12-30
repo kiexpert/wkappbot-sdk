@@ -18,10 +18,12 @@
 //   [11] --pitch-track: parser (Hz + note names), 220/330/440 rising f0 per syllable,
 //        0 = whispered syllable, short list repeats, no clipping, smooth joins
 //   [12] synthesis speed (x realtime) on a prompt sentence
-//   [13] --natural-glottal (v2 rank 1): H1 x 1.8 / H2 x 1.25 + adult_female f0 180,
-//        legacy byte-identity when off, --h1-boost fine-tune, explicit f0 wins
-//   [14] --residual-v2 (v2 rank 2/3): 7.6 kHz harmonics + F5/F6 branch (3.2-7.6 kHz
-//        share up), attack ramp, f0 declination, pitch-track precedence, whisper,
+//   [13] --natural-glottal (v2 rank 1, v2.1 calibrated): H1 x 1.35 / H2 x 1.1,
+//        adult_female preset stays 210 Hz, legacy byte-identity when off,
+//        --h1-boost fine-tune, explicit f0 wins
+//   [14] --residual-v2 (v2 rank 2/3, v2.1 calibrated): 7.6 kHz harmonics + F5 3.3 /
+//        F6 5.5 kHz branch (3.2-7.6 kHz share up), 35 ms attack / 90 ms release,
+//        f0 declination capped at -0.5 semitone, pitch-track precedence, whisper,
 //        truncation safety, determinism, null-config defaults
 #include <algorithm>
 #include <chrono>
@@ -889,7 +891,12 @@ double env_attack_ms(const std::vector<int16_t>& pcm) {
 }
 
 void test_natural_glottal() {
-    std::printf("== [13] --natural-glottal (rank 1: H1/H2 weight + adult_female f0 180)\n");
+    std::printf("== [13] --natural-glottal (rank 1: H1/H2 weight, female preset stays 210 Hz)\n");
+    // v2.1 real-human calibration constants
+    check(std::fabs(wk::ksynth::kNaturalH1Boost - 1.35) < 1e-12 &&
+          std::fabs(wk::ksynth::kNaturalH2Boost - 1.10) < 1e-12 &&
+          std::fabs(wk::ksynth::kNaturalFemaleF0 - 210.0) < 1e-12,
+          "v2.1 constants: H1 1.35, H2 1.1, adult_female preset 210 Hz");
     // defaults leave the legacy v1 output byte-identical
     WkSynthKoreanConfigV2 d = base_config_v2();
     WkSynthKoreanConfig legacy = base_config();
@@ -906,12 +913,12 @@ void test_natural_glottal() {
     check(p_ng != p_legacy, "natural_glottal changes the output bytes");
     check(wk_synth_korean_length_v2(&g, "아아아") == p_legacy.size(), "natural_glottal keeps the sample count");
 
-    // resolved weights: H1 x 1.8, H2 x 1.25 defaults; explicit --h1-boost fine-tunes
+    // resolved weights: H1 x 1.35, H2 x 1.1 defaults; explicit --h1-boost fine-tunes
     wk::ksynth::Config kc;
     kc.natural_glottal = true;
     const wk::ksynth::Resolved rr = wk::ksynth::resolve_config(kc);
-    check(std::fabs(rr.h1_boost - 1.8) < 1e-9 && std::fabs(rr.h2_boost - 1.25) < 1e-9,
-          "natural_glottal resolves H1 x 1.8, H2 x 1.25");
+    check(std::fabs(rr.h1_boost - 1.35) < 1e-9 && std::fabs(rr.h2_boost - 1.1) < 1e-9,
+          "natural_glottal resolves H1 x 1.35, H2 x 1.1");
     kc.h1_boost = 1.4;
     const wk::ksynth::Resolved rr14 = wk::ksynth::resolve_config(kc);
     check(std::fabs(rr14.h1_boost - 1.4) < 1e-9 && std::fabs(rr14.h2_boost - 1.125) < 1e-9,
@@ -927,14 +934,14 @@ void test_natural_glottal() {
     int st2 = 0, ln2 = 0;
     third_window(p_ng, 0, &st2, &ln2);
     const double low_ng = seg_band_ratio(p_ng, st2, ln2, 80.0, 300.0);
-    check(low_ng > low_base * 1.5, "natural_glottal raises the 80-300 Hz linear energy share (>= 1.5x)");
+    check(low_ng > low_base * 1.2, "natural_glottal raises the 80-300 Hz linear energy share (>= 1.2x, v2.1 H1 1.35)");
     const double h1h2_base = seg_peak_db(p_legacy, st, ln, 120.0) - seg_peak_db(p_legacy, st, ln, 240.0);
     const double h1h2_ng = seg_peak_db(p_ng, st2, ln2, 120.0) - seg_peak_db(p_ng, st2, ln2, 240.0);
-    check(h1h2_ng > h1h2_base + 2.0, "natural_glottal raises H1-H2 by >= 2 dB");
+    check(h1h2_ng > h1h2_base + 1.0, "natural_glottal raises H1-H2 by >= 1 dB (v2.1 H1 1.35 / H2 1.1)");
     check(count_clipped(p_ng) == 0, "natural_glottal has 0 clipped samples");
     std::printf("  low-band share %.4f -> %.4f | H1-H2 %.2f -> %.2f dB\n", low_base, low_ng, h1h2_base, h1h2_ng);
 
-    // adult_female preset f0 210 -> 180 under natural_glottal; explicit f0 wins
+    // adult_female preset stays 210 Hz under natural_glottal (v2.1: restored from 180); explicit f0 wins
     WkSynthKoreanConfigV2 fc = base_config_v2();
     fc.base.age_group = 1;
     WkSynthKoreanResult rf0{};
@@ -943,7 +950,7 @@ void test_natural_glottal() {
     fc.natural_glottal = 1;
     WkSynthKoreanResult rf1{};
     synth_v2(fc, "가", &rf1);
-    check(std::fabs(rf1.f0_hz - 180.0) < 1e-9, "natural_glottal moves adult_female preset f0 210 -> 180 Hz");
+    check(std::fabs(rf1.f0_hz - 210.0) < 1e-9, "natural_glottal keeps adult_female preset f0 at 210 Hz (v2.1 restore)");
     fc.base.f0_hz = 200.0;
     WkSynthKoreanResult rf2{};
     synth_v2(fc, "가", &rf2);
@@ -956,7 +963,17 @@ void test_natural_glottal() {
 }
 
 void test_residual_v2() {
-    std::printf("== [14] --residual-v2 (rank 2/3: 7.6 kHz harmonics, F5/F6 branch, gating, envelopes, f0 contour)\n");
+    std::printf("== [14] --residual-v2 (rank 2/3: 7.6 kHz harmonics, F5 3.3 / F6 5.5 kHz branch, gating, envelopes, f0 contour)\n");
+    // v2.1 real-human calibration constants
+    check(std::fabs(wk::ksynth::kV2F0ContourFloor - (-0.5)) < 1e-12 &&
+          std::fabs(wk::ksynth::kV2F0ContourRate - 22.0) < 1e-12 &&
+          std::fabs(wk::ksynth::kV2F5Hz - 3300.0) < 1e-12 &&
+          std::fabs(wk::ksynth::kV2F6Hz - 5500.0) < 1e-12 &&
+          std::fabs(wk::ksynth::kV2F5Gain - 0.32) < 1e-12 &&
+          std::fabs(wk::ksynth::kV2F6Gain - 0.05) < 1e-12 &&
+          std::fabs(wk::ksynth::kV2AttackMs - 35.0) < 1e-12 &&
+          std::fabs(wk::ksynth::kV2ReleaseMs - 90.0) < 1e-12,
+          "v2.1 constants: floor -0.5 st, F5 3.3 / F6 5.5 kHz (gain 0.32/0.05), attack 35 / release 90 ms");
     WkSynthKoreanConfigV2 c = base_config_v2();
     c.residual_v2 = 1;
     WkSynthKoreanResult r{};
@@ -972,7 +989,7 @@ void test_residual_v2() {
     wk::ksynth::Config kc;
     kc.residual_v2 = true;
     const wk::ksynth::Resolved rr = wk::ksynth::resolve_config(kc);
-    check(rr.natural_glottal && std::fabs(rr.h1_boost - 1.8) < 1e-9 && rr.f0_contour,
+    check(rr.natural_glottal && std::fabs(rr.h1_boost - 1.35) < 1e-9 && rr.f0_contour,
           "residual_v2 implies natural_glottal + f0 contour");
 
     // high-band harmonics: 3.2-7.6 kHz linear share rises vs the legacy default
@@ -1008,13 +1025,19 @@ void test_residual_v2() {
     std::printf("  hi-share legacy %.4f / ng %.4f / v2 %.4f | H30 3.6 kHz %.1f -> %.1f dB | attack %.1f -> %.1f ms\n",
                 hi_leg, hi_ng, hi_v2, h30_base, h30_v2, atk_base, atk_v2);
 
-    // natural f0 declination: first syllable higher than the fourth ("가가가가")
+    // natural f0 declination is capped at -0.5 semitone (v2.1: 22 st/s reaches the floor in
+    // ~23 ms, so from the first vowel on the f0 sits 0.5 st below the 120 Hz preset).
+    // v2 (floor -6 st) collapsed to ~85 Hz; v2.1 must stay within 0.5 st of the preset.
     const auto p4 = synth_v2(c, "가가가가");
     const int n4 = (int)p4.size() / 4;
     const double f_first = seg_acf_f0(p4, n4 * 25 / 100, n4 * 55 / 100);
     const double f_last = seg_acf_f0(p4, 3 * n4 + n4 * 25 / 100, n4 * 55 / 100);
-    check(f_first > f_last + 6.0, "residual_v2 f0 declination: first syllable higher than the last");
-    std::printf("  f0 declination 가가가가: first %.1f Hz -> last %.1f Hz\n", f_first, f_last);
+    const double f_floor_hz = 120.0 * std::pow(2.0, wk::ksynth::kV2F0ContourFloor / 12.0);
+    check(std::fabs(f_first - f_last) < 4.0 && f_last >= f_floor_hz - 4.0 && f_last <= 120.0 + 2.0,
+          "residual_v2 f0 declination is capped at -0.5 st (first ~ last, within ~116.6 Hz; v2 was 85 Hz)");
+    check(std::fabs(f_last - f_floor_hz) < 5.0,
+          "residual_v2 f0 settles at the -0.5 st floor of the 120 Hz preset (~116.6 Hz)");
+    std::printf("  f0 declination 가가가가: first %.1f Hz -> last %.1f Hz (floor %.1f Hz)\n", f_first, f_last, f_floor_hz);
 
     // an explicit pitch track always wins over the contour
     WkSynthKoreanConfigV2 pt = c;

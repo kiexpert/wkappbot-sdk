@@ -201,21 +201,22 @@ size_t wk_synth_korean_pcm(const WkSynthKoreanConfig* cfg, const char* text,
                            int16_t* out, size_t out_cap, WkSynthKoreanResult* res);
 
 /* ---- additive wkhush synth v2 residual repairs (ABI 4 + WkSynthKoreanConfig unchanged) ----
- * Opt-in fixes from the 54-pair residual study (.synth-residual-check/REPORT.md):
- *   natural_glottal : rank-1 low-band glottal weight H1 x 1.8 / H2 x 1.25 and the
- *                     adult_female preset f0 210 -> 180 Hz (h1_boost/h2_boost fine-tune).
+ * Opt-in fixes from the 54-pair residual study (.synth-residual-check/REPORT.md),
+ * calibrated v2.1 against 24 real human FLEURS ko_kr sentences:
+ *   natural_glottal : rank-1 low-band glottal weight H1 x 1.35 / H2 x 1.1
+ *                     (h1_boost/h2_boost fine-tune); adult_female preset stays 210 Hz.
  *   residual_v2     : rank-2/3 bundle (implies natural_glottal): harmonics to 7.6 kHz +
- *                     parallel F5/F6 high-band branch with radiation pre-emphasis,
- *                     attack-localized breath gating, 45 ms vowel attack / 60 ms vowel
- *                     release, natural f0 declination contour (an explicit pitch_track
- *                     always wins).
+ *                     parallel F5/F6 (3.3/5.5 kHz) high-band branch with radiation
+ *                     pre-emphasis, attack-localized breath gating, 35 ms vowel attack /
+ *                     90 ms vowel release, natural f0 declination capped at -0.5 semitone
+ *                     (an explicit pitch_track always wins).
  * Defaults (all flags 0 / auto) leave the legacy synth output byte-identical.
  * Zero heap allocation during synthesis; out_cap is never exceeded. */
 typedef struct WkSynthKoreanConfigV2 {
     WkSynthKoreanConfig base; /* unchanged ABI v4 synth config */
-    double h1_boost;          /* <0 = auto (1.8 natural glottal, else 1.0); 0.25..4 */
-    double h2_boost;          /* <0 = auto (1.25, or derived from h1_boost); 0.25..4 */
-    int32_t natural_glottal;  /* 1 = rank-1 glottal low-band weight + female f0 180 */
+    double h1_boost;          /* <0 = auto (1.35 natural glottal, else 1.0); 0.25..4 */
+    double h2_boost;          /* <0 = auto (1.1, or derived from h1_boost); 0.25..4 */
+    int32_t natural_glottal;  /* 1 = rank-1 glottal low-band weight (female preset stays 210) */
     int32_t residual_v2;      /* 1 = rank-2/3 bundle (implies natural_glottal) */
     int32_t f0_contour;       /* -1 auto (on with residual_v2); 0 off; 1 on */
 } WkSynthKoreanConfigV2;

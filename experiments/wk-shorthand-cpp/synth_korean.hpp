@@ -39,12 +39,14 @@
 //       35 ms raised-cosine portamento glides between voiced syllables.
 //
 // Residual-v2 opt-in repairs (off by default => legacy output is byte-identical):
-//   natural_glottal : rank-1 glottal low-band weight (H1 x 1.8, H2 x 1.25 via
-//       h1_boost/h2_boost) + adult_female preset f0 210 -> 180 Hz.
+//   natural_glottal : rank-1 glottal low-band weight (H1 x 1.35, H2 x 1.1 via
+//       h1_boost/h2_boost); adult_female preset stays 210 Hz (v2.1 real-human
+//       calibration restored it from 180 Hz: 24 FLEURS ko_kr sentences, female median 211 Hz).
 //   residual_v2     : rank-2/3 bundle (implies natural_glottal): voiced harmonics to
-//       7.6 kHz + parallel F5/F6 (4.5/5.8 kHz) high-band resonance branch with radiation
-//       pre-emphasis, breath-noise gating concentrated on the attack, 45 ms vowel
-//       attack / 60 ms vowel release ramps, and natural f0 declination contour.
+//       7.6 kHz + parallel F5/F6 (3.3/5.5 kHz) high-band resonance branch with radiation
+//       pre-emphasis, breath-noise gating concentrated on the attack, 35 ms vowel
+//       attack / 90 ms vowel release ramps, and natural f0 declination contour
+//       capped at -0.5 semitone (v2.1 calibration).
 //   f0_contour      : sentence/syllable f0 declination (auto-on with residual_v2; an
 //       explicit pitch_track always wins).
 //
@@ -80,29 +82,31 @@ inline constexpr double kTractRefCm = 17.5;
 // ---- residual-v2 (rank 2/3 residual repairs) constants -------------------------
 inline constexpr double kV2HarmonicMaxHz = 7600.0;  // was 3200 Hz
 inline constexpr double kV2AttackMs = 35.0;         // vowel attack ramp (was 8 ms)
-inline constexpr double kV2ReleaseMs = 70.0;        // vowel release ramp (was 10 ms utterance fade only)
+inline constexpr double kV2ReleaseMs = 90.0;        // vowel release ramp (was 10 ms; v2.1: 70 -> 90 ms)
 inline constexpr double kV2VowelDecay = 0.24;       // v2 linear vowel decay (was 0.12)
 inline constexpr double kV2BreathOnsetMs = 12.0;    // breath noise stays full at the attack
 inline constexpr double kV2BreathRampMs = 40.0;     // smooth glide down into the steady vowel
 inline constexpr double kV2BreathSteady = 0.62;     // breath weight multiplier in voiced steady state
 inline constexpr double kV2BreathRelease = 0.90;    // breath weight multiplier at the vowel release
-// Parallel high-band resonance branch (F5/F6 resonators, tract-scaled).  The centres
-// start at the residual-report suggestion (~4.5/5.5 kHz); the 54-pair calibration moved
-// them to 3.3/4.6 kHz (male; x1.24 for adult_female) because the band table showed a
-// 3.3 kHz deficit and a 4.8-7.1 kHz surplus once the breath noise was gated.
+// Parallel high-band resonance branch (F5/F6 resonators, tract-scaled).  v2.1
+// calibration against 24 real human FLEURS ko_kr sentences: F5 stays at 3.3 kHz
+// (moving it to 4.5 kHz overfilled 4.8-7.1 kHz, where the human sentences already
+// show synthetic excess in the ref-synth shape residual: human total 2297 -> 2423
+// dB^2, Edge 2822 -> 2953, 18-item 1892 -> 1962); F6 moved 4.6 -> 5.5 kHz.
 inline constexpr double kV2F5Hz = 3300.0;
 inline constexpr double kV2F5Bw = 900.0;
-inline constexpr double kV2F6Hz = 4600.0;
+inline constexpr double kV2F6Hz = 5500.0;
 inline constexpr double kV2F6Bw = 1000.0;
 inline constexpr double kV2F5Gain = 0.32;
 inline constexpr double kV2F6Gain = 0.05;
 inline constexpr double kV2RadCoef = 0.35;          // radiation pre-emphasis (1 - a z^-1)
 inline constexpr double kV2F0ContourRate = 22.0;    // semitones / s of voiced time
-inline constexpr double kV2F0ContourFloor = -6.0;   // semitones cap per phrase
+inline constexpr double kV2F0ContourFloor = -0.5;   // semitones cap per phrase (v2.1: -6 -> -0.5)
 // ---- natural glottal (rank 1) constants ----------------------------------------
-inline constexpr double kNaturalH1Boost = 1.8;
-inline constexpr double kNaturalH2Boost = 1.25;
-inline constexpr double kNaturalFemaleF0 = 180.0;   // adult_female preset 210 -> 180 Hz
+// v2.1: H1 1.8 -> 1.35, H2 1.25 -> 1.1 (24-sentence human H1-H2 ~2.5-3 dB, not Edge's 7 dB)
+inline constexpr double kNaturalH1Boost = 1.35;
+inline constexpr double kNaturalH2Boost = 1.1;
+inline constexpr double kNaturalFemaleF0 = 210.0;   // v2.1: adult_female preset stays 210 Hz (was 180)
 
 // ---------------------------------------------------------------- age presets
 enum AgeGroup : int {
@@ -144,8 +148,8 @@ struct Config {
     // residual-v2 opt-in repairs (defaults off => legacy output byte-identical)
     bool natural_glottal = false;
     bool residual_v2 = false;
-    double h1_boost = -1.0;      // <0: auto (1.8 with natural_glottal, else 1.0); 0.25..4
-    double h2_boost = -1.0;      // <0: auto (1.25; or derived from h1_boost); 0.25..4
+    double h1_boost = -1.0;      // <0: auto (1.35 with natural_glottal, else 1.0); 0.25..4
+    double h2_boost = -1.0;      // <0: auto (1.1; or derived from h1_boost); 0.25..4
     int f0_contour = -1;         // -1: auto (on with residual_v2); 0 off; 1 on
 };
 
