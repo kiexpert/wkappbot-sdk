@@ -1,0 +1,33 @@
+{
+  "extraction": "FFmpeg decode stereo to mono16k signed PCM; atempo after decode, preserving pitch approximately. Full isolated word including actual source padding; not syllable segmentation.",
+  "extractor_blob_sha": "a4ea4ad21627554416d493d0aeb4e0330c14fe61",
+  "extractor_sha256": "b3ce35dcbd20654a0f565dd4fd39e6be1e2e78ab4bd523cb834b3d343df63e0a",
+  "mode_verification": "Explicit self-published whispered-phonation description; normalized autocorrelation supports only, not a mode classifier.",
+  "rates": {
+    "1": "",
+    "1.5": "atempo=1.5",
+    "2": "atempo=2",
+    "3": "atempo=1.5,atempo=2"
+  },
+  "raw_retained": false,
+  "role": "PUBLIC_ADVISORY_ONLY",
+  "source": {
+    "author": "Mx. Granger",
+    "autoaccept": false,
+    "confirmed_hits": 0,
+    "hint_basis": "Source owner caption explicitly says the speaker whispers the word whispering; not independent phonetic adjudication.",
+    "label_hint": "whispering",
+    "language": "eng",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "mode": "HUMAN_WHISPER_ISOLATED",
+    "noise": "UNMEASURED",
+    "source_bytes": 30283,
+    "source_group": "Commons:author:Mx. Granger",
+    "source_media_sha1": "cc3b98f93353cf6ed8bb453669987afe7dd748bd",
+    "source_page": "https://commons.wikimedia.org/w/index.php?title=File:Whispering-example.ogg&oldid=1180715117",
+    "source_revision": 1180715117,
+    "source_sha256": "bbdbe95dfe4742e27845c03fba3a8caf9f0f5ad65e34e512fd5609d155e6304e",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/e/e8/Whispering-example.ogg"
+  }
+}

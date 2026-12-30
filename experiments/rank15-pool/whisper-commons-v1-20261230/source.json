@@ -1,0 +1,34 @@
+{
+  "acoustic_diagnostic": {
+    "active_corr_ge_0p7_fraction": 0.08,
+    "active_corr_median": 0.346939494789999,
+    "active_windows": 25,
+    "hop": 320,
+    "max_corr_lag_samples": [
+      40,
+      240
+    ],
+    "not_classifier": true,
+    "rms_dbfs": -41.754412409848,
+    "window_samples": 640
+  },
+  "author": "Mx. Granger",
+  "autoaccept": false,
+  "confirmed_hits": 0,
+  "hint_basis": "Source owner caption explicitly says the speaker whispers the word whispering; not independent phonetic adjudication.",
+  "label_hint": "whispering",
+  "language": "eng",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "mode": "HUMAN_WHISPER_ISOLATED",
+  "noise": "UNMEASURED",
+  "source_bytes": 30283,
+  "source_group": "Commons:author:Mx. Granger",
+  "source_media_sha1": "cc3b98f93353cf6ed8bb453669987afe7dd748bd",
+  "source_page": "https://commons.wikimedia.org/w/index.php?title=File:Whispering-example.ogg&oldid=1180715117",
+  "source_pcm_sha": "d68d17b4b933a5fdb97e4e53a369f4dc261dfe11700985c9df24b6e65eb31aa4",
+  "source_revision": 1180715117,
+  "source_samples": 41053,
+  "source_sha256": "bbdbe95dfe4742e27845c03fba3a8caf9f0f5ad65e34e512fd5609d155e6304e",
+  "source_url": "https://upload.wikimedia.org/wikipedia/commons/e/e8/Whispering-example.ogg"
+}
