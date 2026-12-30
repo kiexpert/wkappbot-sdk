@@ -89,4 +89,4 @@ MP3, binary, duplicate codec source, or event rows. Result remains research-only
 no autoaccept or learned hits. To reach 100% goal, obtain independent score,
 lyrics boundary and instrument stem/identity receipts before testing.
 
-The original measurements precede a write-safety guard added to measure.py; the guard refuses existing output paths. The repeated second aggregate is local comparison output, not a duplicate review asset.
+The original measurements precede a write-safety guard added to measure.py; the guard refuses existing output paths. The exact repeated second aggregate is now included as aggregate-second-replay.json (digest in replay-proof.json), without audio or event data.
