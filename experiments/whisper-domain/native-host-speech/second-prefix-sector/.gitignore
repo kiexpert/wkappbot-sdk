@@ -1,7 +1,0 @@
-*
-!.gitignore
-!README.md
-!build_second.sh
-!second_prefix.cpp
-!run_second.py
-!report.json
