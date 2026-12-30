@@ -2,6 +2,7 @@
 import { BASE, BRIDGE_METHODS, MAX_BODY, deviceAuthorized, enc, getDeviceStub, hexDigest, noStore, otherDeviceStub, phoneAcceptsBearer, relayStore, vaultEnvironment } from "./gateway-shared.js";
 import { loadVault, saveVault } from "./auth-vault.js";
 import { interceptMcpSkill, skillReceiptTarget } from "./skills.js";
+import { interceptAsk, withAskTool } from "./qwen.js";
 import { receiptFrame, receiptCallerKey, REQUIRED_SKILL_IDS, DEAD_SESSION_REASONS, RECEIPT_REASONS } from "./required-skills.js";
 import { DEVICE_ID, deviceKeyValid, deviceRecords, enrollDevice, issuePairingCode } from "./devices.js";
 import { isClaudeCallback, isRelayClient, relayHandle, relayMetadata, relayPhoneToken, revokeGrant } from "./relay-oauth.js";
@@ -173,6 +174,8 @@ export async function bridgeRequest(request, env, url) {
     return true;
   };
   if (url.pathname === "/mcp" && request.method === "POST" && auth) {
+    const asked = await interceptAsk(body, new Request(BASE + "/mcp", { headers: { authorization: relayGrant ? request.headers.get("authorization") : auth } }), env);
+    if (asked) return asked;
     let servedSkill;
     const local = await interceptMcpSkill(body, env, skill => { servedSkill = skill; });
     if (local) {
@@ -269,6 +272,10 @@ export async function bridgeRequest(request, env, url) {
                            headers, body, ...(continuation ? { _continuationGeneration: continuationGeneration } : {}) })
   });
   if (relayGrant && reply.status === 401) await revokeGrant(store, relayGrant.grantId); // phone token revoked in the app
+  if (url.pathname === "/mcp" && request.method === "POST" && auth && (reply.status === 503 || reply.ok)) {
+    const listed = await withAskTool(body, reply, new Request(BASE + "/mcp", { headers: { authorization: request.headers.get("authorization") || auth } }), env);
+    if (listed !== reply) return listed;
+  }
   const namedProbe = url.pathname === "/mcp" && request.method === "POST" ? (namedWindowsProbe(body) || namedApkStatusProbe(body)) : null;
   if (url.pathname === "/mcp" && request.method === "POST" && auth && reply.ok && (isOnLoadStatusProbe(body) || namedProbe)) {
     const trace = await onLoadTrace(headers["mcp-session-id"]);

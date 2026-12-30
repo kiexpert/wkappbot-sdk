@@ -72,6 +72,7 @@ export async function handleQa(request, env, deps) {
   if (typeof input?.log !== "string" || typeof input?.step !== "string" || input.log.length > MAX_LOG || input.step.length > 200)
     return reply(413, { ok: false, reason: "too-large" });
   if (!env.AI) return reply(503, { ok: false, reason: "off" });
+  if (deps.spend && !(await deps.spend("qa", 0)).allowed) return reply(429, { ok: false, reason: "daily-cap" });
   if (!(await deps.count()).allowed) return reply(429, { ok: false, reason: "daily-cap" });
   try {
     const out = await env.AI.run(QA_MODEL, {
@@ -79,6 +80,7 @@ export async function handleQa(request, env, deps) {
       // Thinking is on by default for this model and would eat the whole output cap.
       max_completion_tokens: MAX_OUTPUT_TOKENS, temperature: 0, chat_template_kwargs: { enable_thinking: false } });
     const text = out?.choices?.[0]?.message?.content;
+    if (deps.spend) await deps.spend("qa", Number(out?.usage?.neurons) || 0);
     if (typeof text !== "string") return reply(502, { ok: false, reason: "error" });
     return reply(200, { ok: true, text: text.slice(0, 2000), usage: out.usage || null });
   } catch (error) {
