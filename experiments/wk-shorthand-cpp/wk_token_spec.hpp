@@ -65,6 +65,13 @@
 //      official_verified / local_corrected outweigh local_asr / exp_sandbox.
 //      The weight is only a sort tie-breaker: unverified or tied candidates
 //      are never removed, and top-K boundary ties stay preserved.
+//
+//      Hits: verified_hits accumulates in local_owner.sqlite and the join
+//      adds official + local at read time; exp_* sandbox hits are always 0
+//      (not an argument).  Promoting a row into official.sqlite keeps
+//      existing_hits only for OfficialVerified / LocalCorrected; LocalAsr
+//      (unverified) and ExpSandbox (synthetic / experiment) promote with
+//      verified_hits = 0.
 // ---------------------------------------------------------------------------
 #pragma once
 
@@ -237,6 +244,37 @@ static_assert(wk_tier_weight(Tier::OfficialVerified) > wk_tier_weight(Tier::Loca
 static_assert(wk_tier_weight(Tier::OfficialVerified) > wk_tier_weight(Tier::ExpSandbox));
 static_assert(wk_tier_weight(Tier::LocalCorrected) > wk_tier_weight(Tier::LocalAsr));
 static_assert(wk_tier_weight(Tier::LocalCorrected) > wk_tier_weight(Tier::ExpSandbox));
+
+// Hit accumulation across the joined tiers (owner-approved 2026-12-30).
+// verified_hits accumulates in local_owner.sqlite and the join adds official
+// + local at read time.  exp_<agent>.sqlite sandbox hits are always 0, so they
+// are deliberately not an argument (cannot be passed by mistake).  The sum is
+// overflow-safe: two uint32_t maxima fit in uint64_t.
+inline constexpr std::uint64_t wk_total_hits(std::uint32_t official_hits, std::uint32_t local_hits) noexcept {
+    return static_cast<std::uint64_t>(official_hits) + static_cast<std::uint64_t>(local_hits);
+}
+
+// Promoting a row into official.sqlite: only trusted tiers keep existing_hits
+// (OfficialVerified / LocalCorrected).  ExpSandbox (synthetic / experiment)
+// ALWAYS promotes with verified_hits = 0 (invariant), and the unverified
+// LocalAsr answer does not carry hits either.  Unknown tiers fall back to 0.
+inline constexpr std::uint32_t wk_promoted_verified_hits(Tier source_tier, std::uint32_t existing_hits) noexcept {
+    switch (source_tier) {
+        case Tier::OfficialVerified:
+        case Tier::LocalCorrected:
+            return existing_hits;
+        case Tier::LocalAsr:
+        case Tier::ExpSandbox:
+            return 0u;
+    }
+    return 0u;
+}
+
+static_assert(wk_total_hits(0xFFFFFFFFu, 0xFFFFFFFFu) == 0x1FFFFFFFEULL);
+static_assert(wk_total_hits(0xFFFFFFFFu, 1u) == 0x100000000ULL);
+static_assert(wk_promoted_verified_hits(Tier::ExpSandbox, 42u) == 0u);
+static_assert(wk_promoted_verified_hits(Tier::LocalAsr, 42u) == 0u);
+static_assert(wk_promoted_verified_hits(Tier::LocalCorrected, 7u) == 7u);
 
 // Compile-time contract examples (also exercised by tests/test_wk_token_spec.cpp).
 static_assert(wk_token_base(0x8001u) == 0x0001u);

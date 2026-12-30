@@ -18,7 +18,9 @@
 //   (3) ortho 5-bit pack/unpack round-trip over all 4 x 2 x 4 = 32
 //       combinations, bit layout "cc h vv" (MSB -> LSB, #1654);
 //   (4) wk_tier_weight ordering contract (OfficialVerified / LocalCorrected
-//       > LocalAsr / ExpSandbox) and sort-only tie-break behaviour;
+//       > LocalAsr / ExpSandbox), sort-only tie-break behaviour, and the hit
+//       helpers wk_total_hits (overflow-safe uint64 join sum) and
+//       wk_promoted_verified_hits (ExpSandbox / LocalAsr promote to 0);
 //   (5) zero heap allocations during every helper lookup.
 #include <algorithm>
 #include <array>
@@ -28,6 +30,7 @@
 #include <cstdlib>
 #include <new>
 #include <string>
+#include <type_traits>
 
 #include "wk_token_spec.hpp"
 
@@ -413,6 +416,48 @@ void test_tier() {
     check(c.size() == 5u, "sort-only: no unverified or tied candidate is removed");
 }
 
+// ---- (4b) hit accumulation / promotion helpers -----------------------------
+void test_hit_helpers() {
+    static_assert(std::is_same_v<decltype(wk_total_hits(1u, 1u)), std::uint64_t>);
+    static_assert(std::is_same_v<decltype(wk_promoted_verified_hits(Tier::ExpSandbox, 1u)), std::uint32_t>);
+
+    check(wk_total_hits(0u, 0u) == 0ULL, "total_hits(0, 0) == 0");
+    check(wk_total_hits(1u, 2u) == 3ULL, "total_hits(1, 2) == 3");
+    check(wk_total_hits(0xFFFFFFFFu, 0u) == 0xFFFFFFFFULL, "total_hits(UINT32_MAX, 0) no truncation");
+    check(wk_total_hits(0u, 0xFFFFFFFFu) == 0xFFFFFFFFULL, "total_hits(0, UINT32_MAX) no truncation");
+    check(wk_total_hits(0xFFFFFFFFu, 1u) == 0x100000000ULL, "total_hits(UINT32_MAX, 1) carries into bit 32");
+    check(wk_total_hits(0xFFFFFFFFu, 0xFFFFFFFFu) == 0x1FFFFFFFEULL,
+          "total_hits(UINT32_MAX, UINT32_MAX) overflow-safe in uint64");
+    check(wk_total_hits(123456789u, 987654321u) == 1111111110ULL, "total_hits typical join sum");
+
+    check(wk_promoted_verified_hits(Tier::OfficialVerified, 0u) == 0u, "promote OfficialVerified keeps 0");
+    check(wk_promoted_verified_hits(Tier::OfficialVerified, 17u) == 17u, "promote OfficialVerified keeps 17");
+    check(wk_promoted_verified_hits(Tier::LocalCorrected, 17u) == 17u, "promote LocalCorrected keeps 17");
+    check(wk_promoted_verified_hits(Tier::LocalCorrected, 0xFFFFFFFFu) == 0xFFFFFFFFu,
+          "promote LocalCorrected keeps UINT32_MAX");
+    check(wk_promoted_verified_hits(Tier::LocalAsr, 17u) == 0u, "promote LocalAsr (unverified) -> 0");
+    check(wk_promoted_verified_hits(Tier::ExpSandbox, 17u) == 0u, "promote ExpSandbox -> 0");
+    check(wk_promoted_verified_hits(Tier::ExpSandbox, 0xFFFFFFFFu) == 0u,
+          "promote ExpSandbox -> 0 even with UINT32_MAX existing_hits");
+    check(wk_promoted_verified_hits(static_cast<Tier>(200), 17u) == 0u, "promote unknown tier -> 0");
+
+    // Boundary sweep: promotion invariants + exact uint64 join sum.
+    const std::uint32_t vals[] = {0u, 1u, 2u, 1000u, 0x7FFFFFFFu, 0x80000000u, 0xFFFFFFFEu, 0xFFFFFFFFu};
+    bool promo_ok = true, total_ok = true;
+    for (std::uint32_t h : vals) {
+        if (wk_promoted_verified_hits(Tier::OfficialVerified, h) != h) promo_ok = false;
+        if (wk_promoted_verified_hits(Tier::LocalCorrected, h) != h) promo_ok = false;
+        if (wk_promoted_verified_hits(Tier::LocalAsr, h) != 0u) promo_ok = false;
+        if (wk_promoted_verified_hits(Tier::ExpSandbox, h) != 0u) promo_ok = false;
+        if (wk_promoted_verified_hits(static_cast<Tier>(200), h) != 0u) promo_ok = false;
+        for (std::uint32_t h2 : vals) {
+            if (wk_total_hits(h, h2) != static_cast<std::uint64_t>(h) + static_cast<std::uint64_t>(h2)) total_ok = false;
+        }
+    }
+    check(promo_ok, "ExpSandbox / LocalAsr / unknown always promote with verified_hits == 0 (invariant)");
+    check(total_ok, "total_hits equals exact uint64 sum over 8x8 boundary values");
+}
+
 // ---- (5) zero heap allocation ---------------------------------------------
 void test_zero_alloc() {
     const std::uint64_t before = g_allocs.load(std::memory_order_relaxed);
@@ -430,6 +475,8 @@ void test_zero_alloc() {
         const std::uint8_t o = wk_ortho_pack(i & 3u, (i >> 2) & 1u, i & 3u);
         acc += wk_ortho_coda(o) + wk_ortho_hell(o) + wk_ortho_voice(o);
         acc += wk_tier_weight(static_cast<Tier>(i & 3u));
+        acc += wk_promoted_verified_hits(static_cast<Tier>(i & 3u), i);
+        acc += wk_total_hits(i, i);
     }
     const std::uint64_t after = g_allocs.load(std::memory_order_relaxed);
     check(after == before, "zero heap allocations during every token spec lookup");
@@ -443,6 +490,7 @@ int main() {
     test_drop7_lut();
     test_ortho();
     test_tier();
+    test_hit_helpers();
     test_zero_alloc();
     std::printf("wk_token_spec_test: checks=%d failed=%d -> %s\n", g_checks, g_failed,
                 g_failed == 0 ? "PASS" : "FAIL");
