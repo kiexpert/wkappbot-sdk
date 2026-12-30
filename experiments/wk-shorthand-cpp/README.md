@@ -552,3 +552,36 @@ If the publish step fails:
 ### v0.3.2 live provisional resonance candidates
 
 See [RESONANCE_CANDIDATES.md](RESONANCE_CANDIDATES.md) for the additive live acoustic candidate bank, C ABI query interface, unchanged legacy NDJSON and validation scope.
+
+## 2026-12-30 현황 — 실측 추적 · 열린 PR · 놓친 것(Gaps)
+
+> 이 절은 2026-12-29~30 WK-Hush 1024의 검증 완료분(머지)과 검수 대기분(OPEN PR)을 한눈에 추적한다. 모든 수치는 **호스트 x86_64 + 합성 입력 또는 공개 음원(일반 발화·음악)** 실측이며, **실제 사람 속삭임 WER·음절 정확도 %와 폰 ARM 실시간 연결은 아직 미측정**이다. 상세 기록은 [연구일지](../whisper-domain/RESEARCH_JOURNAL.md).
+
+### 머지 완료 (main)
+- **1,024트랙** `#1581`(carries `#1579`): 1,024×30초=30,720초 오디오를 4스레드 5.080 s wall(**6,048×**)·1스레드 13.389 s(2,294×), peak RSS **151.6 MB**, 루프 중 힙 할당 **0**, overflow 0.
+- **`--tempo-adapt`** `#1585`(carries `#1580`, ABI 4): CCC 240 s 2× F1 .585→.758(baseline)·.410→.623(lattice), LOC 85트랙 2× .334→.525(lattice). 1× 대비 자기일관성이며 수작업 onset 정답 아님.
+- **`--hint-calib`** `#1590`(carries `#1586`): `q2=15` 포화 6런 평균 **99.80% → 0.11%**, 고유 힌트 7.8→20.3, `bc2` 격자 `[-5.4,+1.0]`(0.4 간격). 기본 OFF.
+- **음절 t₀ `--phase0`** `#1541`(ABI 4): 3,600초 accepted 4,909 == onset_fft 4,909(ratio 1.000), 힙 0, ~2,300×; 임펄스 시간 이동 dt0 1.000000/2.000000 ms(오차 <1e-14).
+- **`--self-echo`** `#1522`: 무음 합성 루프백 자기 제거 100%, 오제거 0/10·0/5, 계약 38/0.
+- **v0.3.2 live provisional resonance/rhythm** `#1614`: 확정 음절 투표·ABI 4·NDJSON stdout 무변경, 합성 72비교·이전 NDJSON 963행 바이트 동일.
+- **폰 `wkhush.wasm` ABI 4 교체(wkpkg, 2026-12-30 01:10~01:25 KST)**: wasm **187,305 B**(sha256 `1155f323…`), 이전 ABI 2는 `.bak` 보존. 실기기 `capi` ABI v4 PASS, 무인자 `exec wkhush`(3,600초 stress+phase0) **3.613 s = 996.46× 실시간**, allocs 0·overflow 0·crash 0·accepted 4,909.
+- **WK15OBS1 read-only advisory** `#1618` + v0.3.2 검수 3건: `auto_accept 0`, `productQualified=false`·`productionAlignment=null` 유지, JVM 10/10.
+- **Rank15 `main_pool.sqlite` Release v1** `#1635`: 태그 `rank15-main-pool-v1-20261230`, **114,575행**, gzip **28,335,015 B**, 합성 99.77% + Google FLEURS `ko_kr` 파생 스케치 **260행(0.23%, CC-BY-4.0)**, 원음 없음.
+- **물리 속삭 합성기 v1 `#1620` → v2 `#1630`**(`experiments/wkhush-phys-whisper-synth/`): 11,172 한글·`priority.csv` 가중·혼동 16그룹·화자지문 7프로파일, 22/22 PASS.
+- **실기 트래커/관측 수집** `#1627`·`#1628`: Silero와 무관한 ABI 4 트래커 입력(숫자만, p95 ≤50.12 µs/20 ms), Silero 이전 유계 Rank15 코드 수집(자동 확정 0).
+
+### 열린 검수 PR (미머지)
+- **`#1651`** `--lowfreq-guard`(4차 버터워스 ~500 Hz HPF → SNR 0 dB에서 voiced 0→**100%**, whisper 0→**93.8%**, +5 dB 25/12.5→100/93.8%) · `--whisper-onset`(무성 100–140 ms 모음 1/4→**4/4**). 기본 OFF.
+- **`#1652`** 합성기 v3: ㅐ/ㅔ 분리·받침 코다 4범주·`--weight-mode factorized`·`--preset whisper-multitempo`, 30/30 PASS.
+- **`#1654`** `--ortho`(coda 2b + hell 1b + voice 2b): **Top-3 축소는 기각**(ㅏ/ㅓ 97.2→2.8% 붕괴, `dur` 1b는 변별 0으로 폐기), 기존 8밴드 Top-5 유지 + ortho 5b → MI 2.92→3.64 bit, 참조 tokab **222/222**, 받침 유무 100%, murmur 100%, hell 이중모음 24/24, voiced↔whisper 100%, 3,600초 **2,246×**(allocs 0).
+- **`#1660`** 합성기 v4(#1652 스택): 남·여·아이·노인 5군집 + 성도 길이·입술·비강·`--wall-loss` 구강벽 손실, 39/39 PASS. **진행 중.**
+
+### 놓친 것 (Gaps) — 미측정·미구현
+- 실제 사람 발음/속삭임 **WER·음절 정확도 % 미측정**(다화자 남/여/연령대 교차 실음원 포함).
+- 폰 실시간 받아쓰기에 `wkhush`/`WK15OBS1` advisory **미연결**(`productQualified=false`); 폰 wasm은 bench(stress/phase0/capi) 경로만 확인, CLI 플래그 미노출.
+- ARM 실기기에서 `--lowfreq-guard`/`--whisper-onset`/`--ortho` **지연·배터리 미측정**(호스트 x86_64 + 합성 수치만).
+- 파열 받침 조음 위치(`각/갇/갑`, 22.2%)·중화 동음(0%) 구별 불가.
+- `speaker_hint` 1바이트(4+4 bit) 정보량 한계 — 거친 스타일 근사만, 정밀 화자 복제·식별 불가.
+- `--ortho` 0 dB 저역 노이즈 일치 50.0%(기본 Top-5 85.6%보다 낮음)·VTLN 0.85 붕괴(1.8–7.2%).
+- C++20 `synth_korean.hpp`(오프라인 프롬프트 읽기 + `--speaker-hint`/`--ortho-voice` 라운드트립 + `--pitch-track`) 미구현, 일반 STT 교차 검증 진행 중.
+- 열린 검수 PR 10건(`#1634`·`#1637`·`#1638`·`#1643`·`#1644`·`#1649`·`#1651`·`#1652`·`#1654`·`#1660`) 머지 대기, `#1613` Draft CI `numpy` 미가드 잔여, 번들 `gh` CLI 로그인 브리지 미구현, `wkadb` PR-C 미구현.
