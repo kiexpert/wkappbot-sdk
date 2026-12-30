@@ -8,10 +8,8 @@ import argparse, base64, json, math, os, sys, urllib.request
 from datetime import datetime, timezone, timedelta
 
 LICENSE_REPO   = "kiexpert/wkappbot-sdk"
-SLACK_CHANNEL  = "C0APNELH2LR"
 GH_API         = "https://api.github.com"
 GH_TOKEN       = os.environ.get("GH_LICENSE_TOKEN", "")
-SLACK_TOKEN    = os.environ.get("SLACK_BOT_TOKEN", "")
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
@@ -34,26 +32,6 @@ def gh(method: str, path: str, body=None) -> dict | None:
     except urllib.error.HTTPError as e:
         print(f"GitHub API {method} {path} → {e.code}: {e.read().decode()}")
         return None
-
-
-def slack_notify(msg: str):
-    if not SLACK_TOKEN:
-        print(f"[Slack skip] {msg}")
-        return
-    payload = json.dumps({"channel": SLACK_CHANNEL, "text": msg}).encode()
-    req = urllib.request.Request(
-        "https://slack.com/api/chat.postMessage",
-        data=payload,
-        headers={"Authorization": f"Bearer {SLACK_TOKEN}", "Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            result = json.loads(r.read())
-            if not result.get("ok"):
-                print(f"Slack error: {result.get('error')}")
-    except Exception as e:
-        print(f"Slack failed: {e}")
 
 
 def tier_from_amount(amount: float) -> str:
@@ -92,14 +70,11 @@ def grant(user: str, days: int, amount: float, license_type: str):
     gh("PUT", f"/repos/{LICENSE_REPO}/collaborators/{user}", {"permission": perm})
     write(user, tier_str, new_cdp, new_sudo, existing_sha=sha)
 
-    kind = "one-time" if license_type == "one_time" else "monthly"
-    slack_notify(f"✅ @{user} granted {days} days {tier.upper()} access (${amount:.0f} {kind}) expires {exp.date()}")
     print(f"Granted: {user} tier={tier} days={days} expires={exp.date()}")
 
 
 def revoke(user: str):
     gh("DELETE", f"/repos/{LICENSE_REPO}/collaborators/{user}")
-    slack_notify(f"❌ @{user} license revoked")
     print(f"Revoked: {user}")
 
 

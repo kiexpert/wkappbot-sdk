@@ -12,10 +12,8 @@ import base64, json, os, sys, urllib.request
 from datetime import datetime, timezone
 
 LICENSE_REPO  = "kiexpert/wkappbot-sdk"
-SLACK_CHANNEL = "C0APNELH2LR"
 GH_API        = "https://api.github.com"
 GH_TOKEN      = os.environ.get("GH_LICENSE_TOKEN", "")
-SLACK_TOKEN   = os.environ.get("SLACK_BOT_TOKEN", "")
 
 
 def gh(method, path, body=None):
@@ -37,19 +35,6 @@ def gh(method, path, body=None):
             return None
         print(f"[warn] {method} {path} → HTTP {e.code}: {err[:200]}")
         return None
-
-
-def slack_notify(msg):
-    if not SLACK_TOKEN:
-        return
-    urllib.request.urlopen(urllib.request.Request(
-        "https://slack.com/api/chat.postMessage",
-        data=json.dumps({"channel": SLACK_CHANNEL, "text": msg}).encode(),
-        headers={"Authorization": f"Bearer {SLACK_TOKEN}", "Content-Type": "application/json"},
-        method="POST",
-    ), timeout=10)
-
-
 
 
 def get_permission(user):
@@ -99,7 +84,6 @@ def enforce():
             from license_store import write as ls_write
             ls_write(user, "cdp", cdp_exp, None, existing_sha=sha)
             msg = f"⬇️ @{user} all tiers expired — grace step-down write→read (expiry already past, revoke next cycle)"
-            slack_notify(msg)
             changes.append(msg)
             print(f"    → STEP-DOWN write→read (revoke next cycle)")
 
@@ -109,7 +93,6 @@ def enforce():
                 from license_store import delete as ls_delete
                 ls_delete(user, sha, "all tiers expired")
             msg = f"🔒 @{user} license expired — collaborator access revoked"
-            slack_notify(msg)
             changes.append(msg)
             print(f"    → REVOKED")
 
@@ -118,14 +101,12 @@ def enforce():
             from license_store import write as ls_write
             ls_write(user, "cdp", cdp_exp, None, existing_sha=sha)
             msg = f"⬇️ @{user} sudo expired — downgraded to CDP (read)"
-            slack_notify(msg)
             changes.append(msg)
             print(f"    → DOWNGRADED write→read")
 
         elif desired == "write" and current != "write":
             gh("PUT", f"/repos/{LICENSE_REPO}/collaborators/{user}", {"permission": "write"})
             msg = f"⬆️ @{user} sudo active — upgraded to write"
-            slack_notify(msg)
             changes.append(msg)
             print(f"    → UPGRADED to write")
 

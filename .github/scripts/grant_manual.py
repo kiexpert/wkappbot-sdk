@@ -13,8 +13,6 @@ from license_store import read, write, get_file_sha
 LICENSE_REPO  = "kiexpert/wkappbot-sdk"
 GH_API        = "https://api.github.com"
 GH_TOKEN      = os.environ.get("GH_LICENSE_TOKEN", "")
-SLACK_TOKEN   = os.environ.get("SLACK_BOT_TOKEN", "")
-SLACK_CHANNEL = "C0APNELH2LR"
 
 
 def gh(method, path, body=None):
@@ -34,17 +32,6 @@ def gh(method, path, body=None):
     except urllib.error.HTTPError as e:
         print(f"[warn] {method} {path} → HTTP {e.code}: {e.read().decode()[:200]}")
         return None
-
-
-def slack_notify(msg):
-    if not SLACK_TOKEN:
-        return
-    urllib.request.urlopen(urllib.request.Request(
-        "https://slack.com/api/chat.postMessage",
-        data=json.dumps({"channel": SLACK_CHANNEL, "text": msg}).encode(),
-        headers={"Authorization": f"Bearer {SLACK_TOKEN}", "Content-Type": "application/json"},
-        method="POST",
-    ), timeout=10)
 
 
 def main():
@@ -81,7 +68,6 @@ def main():
     msg = (f"✅ @{args.user} granted {args.days}d {args.tier.upper()} manually"
            f" — expires {exp.date()}"
            f"{' (invite sent)' if invited else ' (already collaborator)'}")
-    slack_notify(msg)
     print(msg)
 
 
