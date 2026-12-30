@@ -5,8 +5,14 @@
 //          [--hint-calib] [--speak]
 //          [--wav FILE | --raw FILE | --synth NAME | --stdin]
 //          [--config NAME] [--chunk SAMPLES] [--fast]
+//   wkhush --token-spec [WORD | ortho C H V | tier NAME [HITS] | hits OFFICIAL LOCAL]
 //   wkhush --version
 //   wkhush --help
+//
+// --token-spec: offline token utility over the single-source header
+//              wk_token_spec.hpp (no audio, no runner): summary + self-check,
+//              Rank15 word decode, ortho 5-bit pack, tier weight / hit helpers.
+//              The stream path and its output are not affected.
 //
 // Default (no --jsonl): plain ASCII one-line-per-event shorthand record.
 // --jsonl: the existing NDJSON pipe rows on stdout (8 scalar keys, <= 158 B).
@@ -50,6 +56,7 @@
 #include "synth.hpp"
 #include "wk_shorthand_capi.h"
 #include "wk_shorthand_pipe.h"
+#include "wk_token_spec.hpp"
 
 namespace {
 
@@ -179,6 +186,7 @@ void print_usage(FILE* f) {
         "  wkhush --shorthand [--jsonl] [--fingerprints] [--phase0] [--tempo-adapt]\n"
         "         [--hint-calib] [--speak] [--self-echo] [--wav FILE | --raw FILE | --synth NAME | --stdin]\n"
         "         [--config NAME] [--chunk SAMPLES] [--fast]\n"
+        "  wkhush --token-spec [WORD | ortho C H V | tier NAME [HITS] | hits OFFICIAL LOCAL]\n"
         "  wkhush --version\n"
         "  wkhush --help\n"
         "\n"
@@ -210,6 +218,12 @@ void print_usage(FILE* f) {
         "                  lattice2_echo_off | baseline_echo_on | baseline_echo_off\n"
         "  --chunk N       samples per feed chunk (default 1600 = 100 ms)\n"
         "  --fast          no real-time pacing for file/synth sources\n"
+        "  --token-spec    offline token-spec utility over wk_token_spec.hpp (no audio):\n"
+        "                  no argument = spec summary + self-check; WORD (16-bit hex or\n"
+        "                  decimal) = base15 / non_t0_resonance / B2_drop7_rank decode;\n"
+        "                  'ortho C H V' = pack the 5-bit ortho token; 'tier NAME [HITS]'\n"
+        "                  = tier weight + promoted hits; 'hits OFFICIAL LOCAL' = joined\n"
+        "                  verified hit total\n"
         "  Ctrl+C with JSONL: keep draining stdout to receive pending rows and end.\n",
         kWkhushVersion);
 }
@@ -224,6 +238,8 @@ struct Options {
     bool speak = false;
     bool self_echo = false;
     bool fast = false;
+    bool token_spec = false;
+    std::vector<std::string> token_args;
     bool help = false;
     bool version = false;
     enum class Source { None, Stdin, Wav, Raw, Synth };
@@ -245,6 +261,11 @@ bool parse_uint(const char* s, unsigned long* out) {
 
 // Returns 0 on success, 2 on a usage error (message already on stderr).
 int parse_args(int argc, char** argv, Options* o) {
+    // --token-spec takes bare positional arguments (WORD / ortho C H V / tier ...).
+    bool token_spec_mode = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--token-spec") == 0) token_spec_mode = true;
+    }
     auto set_source = [o](Options::Source s, const char* path) -> bool {
         if (o->source != Options::Source::None) {
             std::fprintf(stderr, "wkhush: only one input source may be given\n");
@@ -285,6 +306,10 @@ int parse_args(int argc, char** argv, Options* o) {
             o->self_echo = true;
         } else if (a == "--fast") {
             o->fast = true;
+        } else if (a == "--token-spec") {
+            o->token_spec = true;
+        } else if (token_spec_mode && a.rfind("--", 0) != 0) {
+            o->token_args.push_back(a);
         } else if (a == "--stdin") {
             if (!set_source(Options::Source::Stdin, nullptr)) return 2;
         } else if (a == "--wav") {
@@ -319,6 +344,14 @@ int parse_args(int argc, char** argv, Options* o) {
         }
     }
     if (o->help || o->version) return 0;
+    if (o->token_spec) {
+        if (o->shorthand || o->jsonl || o->fingerprints || o->phase0 || o->tempo_adapt || o->hint_calib ||
+            o->speak || o->self_echo || o->source != Options::Source::None) {
+            std::fprintf(stderr, "wkhush: --token-spec cannot be combined with stream flags\n");
+            return 2;
+        }
+        return 0;  // the token utility validates its own arguments
+    }
     if (!o->shorthand) {
         std::fprintf(stderr, "wkhush: --shorthand is required (see --help)\n");
         return 2;
@@ -697,6 +730,200 @@ void pace_to_realtime(std::chrono::steady_clock::time_point t0, uint64_t samples
     }
 }
 
+// ---- --token-spec: offline utility over wk_token_spec.hpp ------------------
+// No audio is read and no runner exists in this mode, so the stream path and
+// its output stay byte-identical.  Every value printed here comes from the
+// inline functions of the single-source header.
+
+bool parse_u32_arg(const char* s, std::uint32_t* out) {
+    if (!s || !*s) return false;
+    int base = 10;
+    const char* p = s;
+    if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
+        base = 16;
+        p = s + 2;
+    }
+    if (!*p) return false;
+    errno = 0;
+    char* end = nullptr;
+    const unsigned long long v = std::strtoull(p, &end, base);
+    if (end == p || *end != '\0' || errno == ERANGE || v > 0xFFFFFFFFULL) return false;
+    *out = static_cast<std::uint32_t>(v);
+    return true;
+}
+
+// A token word is a 16-bit value: 0x8001 / 32769 / -32767 (int16 view).
+bool parse_token_word_arg(const char* s, std::uint16_t* out) {
+    if (!s || !*s) return false;
+    if (s[0] == '-') {
+        if (s[1] == '0' && (s[2] == 'x' || s[2] == 'X')) return false;
+        errno = 0;
+        char* end = nullptr;
+        const long long v = std::strtoll(s, &end, 10);
+        if (end == s || *end != '\0' || errno == ERANGE || v < -32768 || v > -1) return false;
+        *out = static_cast<std::uint16_t>(v & 0xFFFF);
+        return true;
+    }
+    std::uint32_t v = 0;
+    if (!parse_u32_arg(s, &v) || v > 0xFFFFu) return false;
+    *out = static_cast<std::uint16_t>(v);
+    return true;
+}
+
+bool parse_tier_arg(const char* s, Tier* out) {
+    if (std::strcmp(s, "official_verified") == 0) { *out = Tier::OfficialVerified; return true; }
+    if (std::strcmp(s, "local_corrected") == 0) { *out = Tier::LocalCorrected; return true; }
+    if (std::strcmp(s, "local_asr") == 0) { *out = Tier::LocalAsr; return true; }
+    if (std::strcmp(s, "exp_sandbox") == 0) { *out = Tier::ExpSandbox; return true; }
+    return false;
+}
+
+const char* tier_name_arg(Tier t) {
+    switch (t) {
+        case Tier::OfficialVerified: return "official_verified";
+        case Tier::LocalCorrected: return "local_corrected";
+        case Tier::LocalAsr: return "local_asr";
+        case Tier::ExpSandbox: return "exp_sandbox";
+    }
+    return "unknown";
+}
+
+// Exercises every inline function of the header against fixed expectations.
+bool token_spec_selfcheck() {
+    bool ok = kTokenBaseMask == 0x7FFFu && kTokenResonanceBit == 0x8000u && kTokenBaseBits == 15;
+    const std::uint16_t bases[] = {0u, 1u, 0x029Cu, 0x7FFFu};
+    for (const std::uint16_t b : bases) {
+        for (int r = 0; r < 2; ++r) {
+            const std::int16_t packed = wk_token_pack(b, r != 0);
+            if (wk_token_base(packed) != b) ok = false;
+            if (wk_token_is_resonance(packed) != (r != 0)) ok = false;
+            if ((packed < 0) != (r != 0)) ok = false;  // int16 sign is the flag
+        }
+    }
+    if (wk_token_drop_band0_base(0x029Cu) != 0x14E0u) ok = false;
+    if (wk_token_drop_band0(0x029Cu) != 0x14E0u) ok = false;
+    if (wk_token_drop_band0(0x8000u) != 0x8000u) ok = false;  // bit 15 preserved
+    for (unsigned c = 0; c < 4u; ++c) {
+        for (unsigned h = 0; h < 2u; ++h) {
+            for (unsigned v = 0; v < 4u; ++v) {
+                const std::uint8_t o = wk_ortho_pack(static_cast<std::uint8_t>(c), static_cast<std::uint8_t>(h),
+                                                      static_cast<std::uint8_t>(v));
+                if (o != static_cast<std::uint8_t>((c << 3) | (h << 2) | v)) ok = false;
+                if (wk_ortho_coda(o) != c || wk_ortho_hell(o) != h || wk_ortho_voice(o) != v) ok = false;
+            }
+        }
+    }
+    if (wk_tier_weight(Tier::OfficialVerified) != 3u || wk_tier_weight(Tier::LocalCorrected) != 2u ||
+        wk_tier_weight(Tier::LocalAsr) != 1u || wk_tier_weight(Tier::ExpSandbox) != 0u)
+        ok = false;
+    if (wk_total_hits(0xFFFFFFFFu, 0xFFFFFFFFu) != 0x1FFFFFFFEULL) ok = false;
+    if (wk_promoted_verified_hits(Tier::ExpSandbox, 42u) != 0u) ok = false;
+    if (wk_promoted_verified_hits(Tier::LocalAsr, 42u) != 0u) ok = false;
+    if (wk_promoted_verified_hits(Tier::LocalCorrected, 42u) != 42u) ok = false;
+    if (wk_promoted_verified_hits(Tier::OfficialVerified, 42u) != 42u) ok = false;
+    return ok;
+}
+
+int token_spec_main(const std::vector<std::string>& args) {
+    if (args.empty()) {
+        const bool ok = token_spec_selfcheck();
+        std::printf("token-spec: base_bits=%d base_mask=0x%04x resonance_bit=0x%04x\n", kTokenBaseBits,
+                    static_cast<unsigned>(kTokenBaseMask), static_cast<unsigned>(kTokenResonanceBit));
+        std::printf("drop7: entries=%llu sample_029c=0x%04x sample_8000=0x%04x\n",
+                    static_cast<unsigned long long>(wk_token_drop7_lut().size()),
+                    static_cast<unsigned>(wk_token_drop_band0(0x029Cu)),
+                    static_cast<unsigned>(wk_token_drop_band0(0x8000u)));
+        std::printf("ortho: layout=\"cc h vv\" pack_3_1_2=0x%02x\n",
+                    static_cast<unsigned>(wk_ortho_pack(3u, 1u, 2u)));
+        std::printf("tier: official_verified=%u local_corrected=%u local_asr=%u exp_sandbox=%u\n",
+                    static_cast<unsigned>(wk_tier_weight(Tier::OfficialVerified)),
+                    static_cast<unsigned>(wk_tier_weight(Tier::LocalCorrected)),
+                    static_cast<unsigned>(wk_tier_weight(Tier::LocalAsr)),
+                    static_cast<unsigned>(wk_tier_weight(Tier::ExpSandbox)));
+        std::printf("hits: total_max=0x%llx promoted_exp_sandbox_42=%u\n",
+                    static_cast<unsigned long long>(wk_total_hits(0xFFFFFFFFu, 0xFFFFFFFFu)),
+                    static_cast<unsigned>(wk_promoted_verified_hits(Tier::ExpSandbox, 42u)));
+        std::printf("selfcheck: %s\n", ok ? "ok" : "FAIL");
+        return ok ? 0 : 1;
+    }
+    if (args[0] == "ortho") {
+        if (args.size() != 4u) {
+            std::fprintf(stderr, "wkhush: --token-spec ortho needs CODA HELL VOICE\n");
+            return 2;
+        }
+        std::uint32_t c = 0, h = 0, v = 0;
+        if (!parse_u32_arg(args[1].c_str(), &c) || !parse_u32_arg(args[2].c_str(), &h) ||
+            !parse_u32_arg(args[3].c_str(), &v) || c > 3u || h > 1u || v > 3u) {
+            std::fprintf(stderr, "wkhush: --token-spec ortho needs coda 0..3, hell 0..1, voice 0..3\n");
+            return 2;
+        }
+        const std::uint8_t o = wk_ortho_pack(static_cast<std::uint8_t>(c), static_cast<std::uint8_t>(h),
+                                              static_cast<std::uint8_t>(v));
+        std::printf("ortho: coda=%u hell=%u voice=%u token=0x%02x bits=%u%u%u%u%u coda_out=%u hell_out=%u "
+                    "voice_out=%u\n",
+                    c, h, v, static_cast<unsigned>(o), (o >> 4) & 1u, (o >> 3) & 1u, (o >> 2) & 1u, (o >> 1) & 1u,
+                    o & 1u, static_cast<unsigned>(wk_ortho_coda(o)), static_cast<unsigned>(wk_ortho_hell(o)),
+                    static_cast<unsigned>(wk_ortho_voice(o)));
+        return 0;
+    }
+    if (args[0] == "tier") {
+        if (args.size() != 2u && args.size() != 3u) {
+            std::fprintf(stderr, "wkhush: --token-spec tier needs NAME [HITS]\n");
+            return 2;
+        }
+        Tier t{};
+        if (!parse_tier_arg(args[1].c_str(), &t)) {
+            std::fprintf(stderr, "wkhush: --token-spec tier NAME is official_verified | local_corrected | local_asr | "
+                                 "exp_sandbox\n");
+            return 2;
+        }
+        if (args.size() == 3u) {
+            std::uint32_t hits = 0;
+            if (!parse_u32_arg(args[2].c_str(), &hits)) {
+                std::fprintf(stderr, "wkhush: --token-spec tier HITS needs 0..4294967295\n");
+                return 2;
+            }
+            std::printf("tier: name=%s weight=%u promoted_hits=%u\n", tier_name_arg(t),
+                        static_cast<unsigned>(wk_tier_weight(t)),
+                        static_cast<unsigned>(wk_promoted_verified_hits(t, hits)));
+        } else {
+            std::printf("tier: name=%s weight=%u\n", tier_name_arg(t), static_cast<unsigned>(wk_tier_weight(t)));
+        }
+        return 0;
+    }
+    if (args[0] == "hits") {
+        if (args.size() != 3u) {
+            std::fprintf(stderr, "wkhush: --token-spec hits needs OFFICIAL_HITS LOCAL_HITS\n");
+            return 2;
+        }
+        std::uint32_t official = 0, local = 0;
+        if (!parse_u32_arg(args[1].c_str(), &official) || !parse_u32_arg(args[2].c_str(), &local)) {
+            std::fprintf(stderr, "wkhush: --token-spec hits needs two 0..4294967295 values\n");
+            return 2;
+        }
+        const std::uint64_t total = wk_total_hits(official, local);
+        std::printf("hits: official=%u local=%u total=%llu total_hex=0x%llx\n", official, local,
+                    static_cast<unsigned long long>(total), static_cast<unsigned long long>(total));
+        return 0;
+    }
+    if (args.size() != 1u) {
+        std::fprintf(stderr, "wkhush: --token-spec takes at most one WORD (or: ortho | tier | hits)\n");
+        return 2;
+    }
+    std::uint16_t w = 0;
+    if (!parse_token_word_arg(args[0].c_str(), &w)) {
+        std::fprintf(stderr, "wkhush: --token-spec WORD must be a 16-bit word (0x0000..0xFFFF, 0..65535, or "
+                             "-32768..-1 as int16)\n");
+        return 2;
+    }
+    const std::uint16_t base = wk_token_base(w);
+    std::printf("token: word=0x%04x base15=0x%04x resonance=%u drop7=0x%04x drop7_base=0x%04x\n",
+                static_cast<unsigned>(w), static_cast<unsigned>(base),
+                wk_token_is_resonance(w) ? 1u : 0u, static_cast<unsigned>(wk_token_drop_band0(w)),
+                static_cast<unsigned>(wk_token_drop_band0_base(base)));
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -719,6 +946,7 @@ int main(int argc, char** argv) {
                     (int)wk_shorthand_abi_version(), (int)wk_pipe_schema_version());
         return 0;
     }
+    if (opt.token_spec) return token_spec_main(opt.token_args);
 
     const Config* cfg = find_config(opt.config_name.c_str());
     if (!cfg) return 2;  // already validated

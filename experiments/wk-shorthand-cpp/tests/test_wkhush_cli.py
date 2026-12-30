@@ -15,6 +15,8 @@ Checks:
     while stdout (text or JSONL) stays byte-identical
   - SIGINT ends a loop stream cleanly with the terminal "ended" row
   - parse errors are fail-closed (exit 2, nothing on stdout)
+  - --token-spec: offline wk_token_spec.hpp utility (summary self-check, Rank15
+    word decode, ortho 5-bit pack, tier weight / hit helpers) with fail-closed errors
   - WAV (mono/stereo 16 kHz PCM16) and stdin raw PCM input
 
 On Windows the CLI switches stdin/stdout to binary mode (_O_BINARY); the stdin
@@ -108,7 +110,121 @@ def test_version_help():
     r = run(["--help"])
     check(r.returncode == 0 and "--shorthand" in r.stdout and "--fingerprints" in r.stdout
           and "--phase0" in r.stdout and "--tempo-adapt" in r.stdout
-          and "--hint-calib" in r.stdout, "--help prints the usage")
+          and "--hint-calib" in r.stdout and "--token-spec" in r.stdout, "--help prints the usage")
+
+
+def _drop7_ref(word):
+    """Independent B2_drop7_rank reference: left-pack the non-zero 3-bit slots."""
+    slots = [(word >> (12 - 3 * k)) & 7 for k in range(5)]
+    bands = [b for b in slots if b != 0] + [0] * (5 - sum(1 for b in slots if b != 0))
+    out = 0
+    for b in bands:
+        out = (out << 3) | b
+    return out
+
+
+def test_token_spec():
+    print("== --token-spec (wk_token_spec.hpp offline utility)")
+    r = run(["--token-spec"])
+    check(r.returncode == 0, "--token-spec summary exits 0")
+    lines = dict(l.split(": ", 1) for l in lines_of(r.stdout) if ": " in l)
+    check(lines.get("selfcheck") == "ok", "summary self-check passes")
+    check(lines.get("token-spec") == "base_bits=15 base_mask=0x7fff resonance_bit=0x8000",
+          "summary reports the Rank15 word layout")
+    check(lines.get("drop7") == "entries=32768 sample_029c=0x14e0 sample_8000=0x8000",
+          "summary reports the B2_drop7_rank LUT and bit-15 preservation")
+    check(lines.get("ortho") == 'layout="cc h vv" pack_3_1_2=0x1e', "summary reports the ortho 5-bit token")
+    check(lines.get("tier") == "official_verified=3 local_corrected=2 local_asr=1 exp_sandbox=0",
+          "summary reports the three-tier weights")
+    check(lines.get("hits") == "total_max=0x1fffffffe promoted_exp_sandbox_42=0",
+          "summary reports the hit helpers")
+    check(r.stderr == "", "summary writes nothing on stderr")
+
+    # Decode a word: fixed goldens first, then an independent check over boundaries
+    # and a deterministic spread of 32,768-range words.
+    def decode(arg):
+        rr = run(["--token-spec", arg])
+        check(rr.returncode == 0, "decode %s exits 0" % arg)
+        return rr.stdout.strip()
+
+    check(decode("0x8001") == "token: word=0x8001 base15=0x0001 resonance=1 drop7=0x9000 drop7_base=0x1000",
+          "decode 0x8001 (resonance word keeps bit 15)")
+    check(decode("0x029c") == "token: word=0x029c base15=0x029c resonance=0 drop7=0x14e0 drop7_base=0x14e0",
+          "decode 0x029c (B2_drop7_rank golden)")
+    check(decode("0x8000") == "token: word=0x8000 base15=0x0000 resonance=1 drop7=0x8000 drop7_base=0x0000",
+          "decode 0x8000 (zero base, resonance flag)")
+    check(decode("32769") == decode("0x8001"), "decimal word equals hex word")
+    check(decode("-32767") == decode("0x8001"), "int16 negative word equals its unsigned bits")
+    check(decode("-1") == decode("0xffff"), "int16 -1 is 0xFFFF")
+
+    x = 0x1234567
+    words = [0, 1, 7, 8, 0x00FF, 0x0FFF, 0x7FFF, 0x8000, 0x8001, 0xFFFF]
+    for _ in range(22):
+        x = (x * 1103515245 + 12345) & 0x7FFFFFFF
+        words.append(x & 0xFFFF)
+    ref_ok = True
+    for w in words:
+        base = w & 0x7FFF
+        res = (w >> 15) & 1
+        dropped = _drop7_ref(base)
+        want = "token: word=0x%04x base15=0x%04x resonance=%d drop7=0x%04x drop7_base=0x%04x" % (
+            w, base, res, dropped | (res << 15), dropped)
+        if decode("0x%04x" % w) != want:
+            ref_ok = False
+            print("    want %s" % want)
+    check(ref_ok, "decode matches the independent drop7 reference (32 words)")
+
+    # ortho 5-bit token "cc h vv".
+    r = run(["--token-spec", "ortho", "3", "1", "2"])
+    check(r.returncode == 0 and r.stdout.strip() ==
+          "ortho: coda=3 hell=1 voice=2 token=0x1e bits=11110 coda_out=3 hell_out=1 voice_out=2",
+          "ortho (3,1,2) packs to 0x1e = 11110")
+    r = run(["--token-spec", "ortho", "0", "0", "2"])
+    check(r.returncode == 0 and r.stdout.strip() ==
+          "ortho: coda=0 hell=0 voice=2 token=0x02 bits=00010 coda_out=0 hell_out=0 voice_out=2",
+          "ortho (0,0,2) packs to 0x02 = 00010")
+    opp_ok = True
+    for c in range(4):
+        for h in range(2):
+            for v in range(4):
+                r = run(["--token-spec", "ortho", str(c), str(h), str(v)])
+                bits = format(c, "02b") + str(h) + format(v, "02b")
+                want = "ortho: coda=%d hell=%d voice=%d token=0x%02x bits=%s coda_out=%d hell_out=%d voice_out=%d" % (
+                    c, h, v, (c << 3) | (h << 2) | v, bits, c, h, v)
+                if r.returncode != 0 or r.stdout.strip() != want:
+                    opp_ok = False
+    check(opp_ok, "ortho all 32 combinations round-trip with bits constants")
+
+    # Tier weights and hit helpers.
+    for name, w in (("official_verified", 3), ("local_corrected", 2), ("local_asr", 1), ("exp_sandbox", 0)):
+        r = run(["--token-spec", "tier", name])
+        check(r.returncode == 0 and r.stdout.strip() == "tier: name=%s weight=%d" % (name, w),
+              "tier %s has weight %d" % (name, w))
+    r = run(["--token-spec", "tier", "exp_sandbox", "42"])
+    check(r.returncode == 0 and r.stdout.strip() == "tier: name=exp_sandbox weight=0 promoted_hits=0",
+          "exp_sandbox promotes with verified_hits = 0")
+    r = run(["--token-spec", "tier", "local_asr", "42"])
+    check(r.returncode == 0 and r.stdout.strip() == "tier: name=local_asr weight=1 promoted_hits=0",
+          "local_asr promotes with verified_hits = 0")
+    r = run(["--token-spec", "tier", "local_corrected", "42"])
+    check(r.returncode == 0 and r.stdout.strip() == "tier: name=local_corrected weight=2 promoted_hits=42",
+          "local_corrected keeps existing hits")
+    r = run(["--token-spec", "hits", "4294967295", "4294967295"])
+    check(r.returncode == 0 and r.stdout.strip() ==
+          "hits: official=4294967295 local=4294967295 total=8589934590 total_hex=0x1fffffffe",
+          "hits sums two uint32 maxima without overflow")
+    r = run(["--token-spec", "hits", "0x10", "3"])
+    check(r.returncode == 0 and r.stdout.strip() == "hits: official=16 local=3 total=19 total_hex=0x13",
+          "hits accepts hex")
+
+    # Fail-closed usage errors: exit 2, nothing on stdout.
+    for args in (["--token-spec", "bogus"], ["--token-spec", "0x10000"], ["--token-spec", "-32769"],
+                 ["--token-spec", "ortho", "4", "0", "0"], ["--token-spec", "ortho", "0", "2", "0"],
+                 ["--token-spec", "tier", "nope"], ["--token-spec", "hits", "1"],
+                 ["--token-spec", "--shorthand"]):
+        r = run(args)
+        check(r.returncode == 2 and r.stdout == "" and r.stderr.startswith("wkhush: "),
+              "fail-closed: %s" % " ".join(args))
 
 
 def test_base_jsonl():
@@ -734,6 +850,7 @@ def main():
         return 0
     print("wkhush CLI contract test: binary=%s platform=%s" % (BIN, sys.platform))
     test_version_help()
+    test_token_spec()
     base_rows = test_base_jsonl()
     test_fingerprints(base_rows)
     test_phase0(base_rows)

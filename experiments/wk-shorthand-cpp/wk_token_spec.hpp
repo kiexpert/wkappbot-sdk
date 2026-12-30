@@ -6,7 +6,9 @@
 // PR #1678, 2026-12-30).  Existing tracker modules (lattice_runner.hpp,
 // wk_shorthand_pipe.cpp, ...) are NOT modified by this header; they can adopt
 // these definitions incrementally without changing wire format, ABI structures
-// or default behaviour.
+// or default behaviour.  The offline `wkhush --token-spec` utility
+// (tools/wkhush_cli.cpp) includes this header and uses these definitions
+// directly; the streaming CLI path and its output are unchanged.
 //
 // ---------------------------------------------------------------------------
 // 1) Rank15 frame word (uint16_t / int16_t, 16 bits)
