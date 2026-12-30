@@ -1,6 +1,7 @@
 import json
 import pathlib
 import sqlite3
+import struct
 import hashlib
 import os
 import unittest
@@ -20,7 +21,7 @@ class Test(unittest.TestCase):
         # Synthetic bytes are a structural test fixture only, never training data.
         h = lambda b: hashlib.sha256(b).hexdigest()
         digest = h(str(n).encode())
-        blob = b'\x9e\x02\x76\x02'
+        blob = struct.pack('<HH', 787, 794) if noise == 'unknown' else b'\x9e\x02\x76\x02'
         label = 'human:' + digest if noise == 'unknown' else '가'
         origin = 'HUMAN_PUBLIC_CANDIDATE_V1' if noise == 'unknown' else 'WK15OBS2'
         extra = dict(candidate_sha256=digest, confirmed=False, auto_accept=False,
@@ -88,6 +89,20 @@ class Test(unittest.TestCase):
                 bad=dict(ref,**changes)
                 with self.assertRaises(ValueError): p.insert_rows(c,[self.rows[1],bad])
                 self.assertEqual(c.execute('select count(*) from tokens').fetchone()[0],0)
+
+    def test_rehashed_duplicate_band_codes_are_rejected_atomically(self):
+        with sqlite3.connect(':memory:') as c:
+            c.executescript(p.SCHEMA_SQL)
+            for values in ((630, 794), (787, 630), (0, 794), (787 | 32768, 794)):
+                bad = dict(self.rows[0], frames_blob=struct.pack('<HH', *values))
+                bad['frames_sha256'] = hashlib.sha256(bad['frames_blob']).hexdigest()
+                bad['sha256'] = p.sha_key(bad['lang'], bad['label'], bad['mode'],
+                    bad['noise'], bad['speed'], bad['stretch_kind'],
+                    bad['frames_sha256'], bad['origin'], bad['origin_row'])
+                with self.assertRaises(ValueError):
+                    p.insert_rows(c, [self.rows[1], bad])
+                self.assertEqual(c.execute('select count(*) from tokens').fetchone()[0], 0)
+            self.assertEqual(p.insert_rows(c, self.rows), (2, 0))
 
     def test_small_candidate_append(self):
         with sqlite3.connect(':memory:') as c:
