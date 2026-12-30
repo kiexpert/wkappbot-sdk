@@ -233,6 +233,14 @@ await test("runner: a call with no reply gives its reservation back, a reply wit
   assert.equal((await asRunner(token, { ...open, AI: { run: async () => ({ choices: [] }) } }, big)).status, 200);
   assert.ok((await spend("chat", 0)).used.runner > 700);
 });
+await test("ask_qwen says when the answer was cut, and only then", async () => {
+  const rpc = { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "ask_qwen", arguments: { prompt: "why" } } };
+  const ask = async finish_reason => (await (await interceptAsk(JSON.stringify(rpc), new Request("https://x/mcp", { headers: owner }),
+    { AI: { run: async () => ({ choices: [{ message: { content: "half" }, finish_reason }], usage: { neurons: 1 } }) } }, deps)).json())
+    .result.content[0].text;
+  assert.equal(await ask("length"), "half\n\n[the answer was cut at the 800-token limit]\n\n[road: gateway, myqwen]");
+  assert.equal(await ask("stop"), "half\n\n[road: gateway, myqwen]");
+});
 await test("nothing of a prompt or an answer is printed", async () => {
   await chat(ok); assert.ok(!printed.some(line => line.includes("canary-7f3a")));
 });
