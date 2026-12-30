@@ -6,6 +6,7 @@ usage: publish.py OUT_DIR [--dry-run]     (needs gh with a token; --dry-run only
 
 The release is a prerelease, never "latest". An asset that exists with other bytes stops the run before anything is
 uploaded, nothing is ever replaced or deleted, and every asset is downloaded back and its digest compared.
+When a pin moves, the tag in pins.json has to move with it: SHA256SUMS then differs and the run stops by design.
 """
 import hashlib
 import json
@@ -76,13 +77,28 @@ def files_of(out):
     return listed
 
 
+def stored(hub, name, asset_id):
+    """The digest of an asset as GitHub serves it. One that is listed but cannot be read (an upload that died half way)
+    stops the run by name; it is for a person to delete."""
+    try:
+        data = hub.download(asset_id)
+    except SystemExit as error:
+        data, why = None, f" ({error})"
+    else:
+        why = ""
+    if data is None:
+        raise SystemExit(f"publish: the asset {name} is listed but cannot be downloaded{why}; an unfinished upload? "
+                         "Delete it by hand on the release and run again. Nothing is deleted here.")
+    return digest(data)
+
+
 def publish(out, tag, hub, dry_run, say=print):
     files = files_of(out)
     release = hub.release(tag)
     if release and not release.get("prerelease"):
         raise SystemExit(f"publish: the release {tag} is not a prerelease; not touched")
     there = hub.assets(release) if release else {}
-    other = [name for name in sorted(files) if name in there and digest(hub.download(there[name])) != files[name]]
+    other = [name for name in sorted(files) if name in there and stored(hub, name, there[name]) != files[name]]
     if other:
         raise SystemExit("publish: these assets exist with other bytes, nothing was uploaded: " + ", ".join(other))
     missing = [name for name in sorted(files) if name not in there]
@@ -97,7 +113,7 @@ def publish(out, tag, hub, dry_run, say=print):
     for name in missing:
         hub.upload(release, name, out / name)
     there = hub.assets(release)
-    wrong = [name for name in sorted(files) if name not in there or digest(hub.download(there[name])) != files[name]]
+    wrong = [name for name in sorted(files) if name not in there or stored(hub, name, there[name]) != files[name]]
     if wrong:
         raise SystemExit("publish: downloaded back and did not match: " + ", ".join(wrong))
     say(f"published and verified: {len(files)} assets")
@@ -158,6 +174,7 @@ def self_test():
         other = StandIn({"a.deb": b"b"})
         refused("other bytes", other, out, "an asset with other bytes stops the run")
         check(other.writes == [], "and nothing was uploaded")
+        refused("a.deb is listed but cannot be downloaded", StandIn({"a.deb": None}), out, "a half-uploaded asset is named")
         refused("not a prerelease", StandIn({}, prerelease=False), out, "a full release is not touched")
         refused("did not match", StandIn(corrupt=True), out, "an upload that reads back differently fails")
         (out / "a.deb").write_bytes(b"changed")
