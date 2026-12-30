@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.IOException
 
 class GitHubOwnerAuthTest {
     private val config = requireNotNull(GitHubOwnerAuth.Config.parse("Iv1.synthetic", "11", "22", "33,44"))
@@ -180,6 +181,80 @@ class GitHubOwnerAuthTest {
         assertFalse(GitHubOwnerAuth.isCurrent(1000, 2000, 2000))
         assertFalse(GitHubOwnerAuth.isCurrent(1000, 2000, 999))
         assertFalse(GitHubOwnerAuth.isCurrent(1000, 99999999, 1001))
+    }
+
+    private val refresh = "ghr_" + "R".repeat(24)
+
+    @Test fun aGrantKeepsItsRefreshTokenAndTheLapseGitHubGave() {
+        val withRefresh = """{"access_token":"$validToken","expires_in":28800,"scope":"","token_type":"bearer",
+            "refresh_token":"$refresh","refresh_token_expires_in":15811200}"""
+        val replies = ArrayDeque(listOf(codes, withRefresh))
+        val api = GitHubOwnerAuth(config) { JSONObject(replies.removeFirst()) }
+        val granted = api.poll(api.start()) as GitHubOwnerAuth.Poll.Granted
+        assertEquals(refresh, granted.session.refresh)
+        assertTrue(granted.session.refreshExpires - granted.session.issued > 15_000_000_000L)
+    }
+
+    @Test fun aGrantWithoutAUsableRefreshTokenKeepsTheOldBehaviour() {
+        val replies = ArrayDeque(listOf(codes, approved))
+        val api = GitHubOwnerAuth(config) { JSONObject(replies.removeFirst()) }
+        val granted = api.poll(api.start()) as GitHubOwnerAuth.Poll.Granted
+        assertNull(granted.session.refresh)
+        assertEquals(0L, granted.session.refreshExpires)
+        val malformed = ArrayDeque(listOf(codes, approved.replace("}", ",\"refresh_token\":\"short\"}")))
+        val other = GitHubOwnerAuth(config) { JSONObject(malformed.removeFirst()) }
+        assertNull((other.poll(other.start()) as GitHubOwnerAuth.Poll.Granted).session.refresh)
+    }
+
+    @Test fun aRenewalSpendsTheRefreshTokenOnceAndReplacesBothValues() {
+        val sent = mutableListOf<Request>()
+        val newRefresh = "ghr_" + "S".repeat(24)
+        val newAccess = "ghu_" + "B".repeat(32)
+        val api = GitHubOwnerAuth(config) { req ->
+            sent += req
+            JSONObject("""{"access_token":"$newAccess","expires_in":28800,"scope":"","token_type":"bearer",
+                "refresh_token":"$newRefresh","refresh_token_expires_in":15811200}""")
+        }
+        val renewed = api.renew(refresh) as GitHubOwnerAuth.Renewal.Renewed
+        assertEquals(newAccess, renewed.session.token)
+        assertEquals(newRefresh, renewed.session.refresh)
+        assertTrue(renewed.session.expires > renewed.session.issued)
+        assertEquals("https://github.com/login/oauth/access_token", sent.single().url.toString())
+        assertEquals("POST", sent.single().method)
+        // No client secret: a device-flow token refreshes with the client id alone.
+        assertEquals(mapOf("client_id" to "Iv1.synthetic", "grant_type" to "refresh_token", "refresh_token" to refresh),
+            fields(sent.single()))
+        assertNull(sent.single().header("Authorization"))
+    }
+
+    @Test fun aNetworkFailureOrGitHubUnavailableKeepsTheSignIn() {
+        assertEquals(GitHubOwnerAuth.Renewal.Unavailable, GitHubOwnerAuth(config) { throw IOException("reset by peer") }.renew(refresh))
+        assertEquals(GitHubOwnerAuth.Renewal.Unavailable, GitHubOwnerAuth(config) { throw GitHubUnavailable() }.renew(refresh))
+        assertEquals(GitHubOwnerAuth.Renewal.Unavailable, GitHubOwnerAuth(config) { JSONObject() }.renew(refresh))
+        assertEquals(GitHubOwnerAuth.Renewal.Unavailable,
+            GitHubOwnerAuth(config) { JSONObject("""{"error":"temporarily_unavailable"}""") }.renew(refresh))
+    }
+
+    @Test fun onlyANamedRefusalIsRefusedAndAMalformedReplyIsUnavailable() {
+        assertEquals(GitHubOwnerAuth.Renewal.Refused,
+            GitHubOwnerAuth(config) { JSONObject("""{"error":"bad_refresh_token"}""") }.renew(refresh))
+        assertEquals(GitHubOwnerAuth.Renewal.Unavailable,
+            GitHubOwnerAuth(config) { JSONObject(approved.replace("ghu_", "gho_")) }.renew(refresh))
+    }
+
+    @Test fun aRenewalNeverPrintsTheRefreshOrAccessToken() {
+        val refused = GitHubOwnerAuth(config) {
+            JSONObject("""{"error":"bad_refresh_token","error_description":"$refresh $validToken"}""")
+        }.renew(refresh)
+        assertFalse(refused.toString().contains(refresh))
+        val failed = runCatching { GitHubOwnerAuth(config) { throw IOException("reset $refresh") }.renew(refresh) }
+        assertTrue(failed.isSuccess) // a renewal never throws: the caller keeps the sign-in
+        val renewed = GitHubOwnerAuth(config) {
+            JSONObject("""{"access_token":"$validToken","expires_in":28800,"scope":"","token_type":"bearer",
+                "refresh_token":"$refresh","refresh_token_expires_in":1000}""")
+        }.renew(refresh) as GitHubOwnerAuth.Renewal.Renewed
+        assertFalse(renewed.session.toString().contains(validToken))
+        assertFalse(renewed.session.toString().contains(refresh))
     }
 
     private fun fields(request: Request): Map<String, String> = (request.body as FormBody).let {

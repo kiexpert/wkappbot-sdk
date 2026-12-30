@@ -24,8 +24,8 @@ class OwnerSignInFlowTest {
         assertEquals(SignInCause.CONFIG_CHANGED, cause(saved(id = 0)))
         assertEquals(SignInCause.OTHER_REPOSITORY, cause(saved(repo = "a/c")))
         assertNull(cause(saved(repo = "a/c"), target = null))
-        assertEquals(4, SignInCause.entries.map { it.code }.toSet().size)
-        assertEquals(4, SignInCause.entries.map { it.message }.toSet().size)
+        assertEquals(5, SignInCause.entries.map { it.code }.toSet().size)
+        assertEquals(5, SignInCause.entries.map { it.message }.toSet().size)
         SignInCause.entries.forEach { assertTrue(it.code, "git login" in it.message) }
         assertEquals("a/c", SignInCause.OTHER_REPOSITORY.error("a/c").getString("enrolled_repository"))
         assertFalse(SignInCause.EXPIRED.error("a/c").has("enrolled_repository"))
@@ -37,6 +37,17 @@ class OwnerSignInFlowTest {
         val pat = saved(token = "github_pat_x", client = "", id = 0, issued = 0, expires = 0)
         assertNull(SignInCause.of(pat, config, null, 10_000, patAllowed = true) { it.startsWith("github_pat_") })
         assertEquals(SignInCause.NOT_SIGNED_IN, SignInCause.of(pat, config, "a/b", 10_000))
+    }
+
+    @Test fun aLapsedSignInWhoseRenewalGitHubCouldNotDoWaitsAndNeverAsksTheOwner() {
+        val lapsed = saved(expires = 9_000)
+        assertEquals(SignInCause.EXPIRED, SignInCause.of(lapsed, config, "a/b", 10_000))
+        val waiting = SignInCause.of(lapsed, config, "a/b", 10_000, renewPending = true)
+        assertEquals(SignInCause.RENEW_LATER, waiting)
+        assertFalse(waiting!!.raisesPrompt)
+        assertEquals("github_sign_in_renew_later", waiting.error().getString("error"))
+        assertFalse(waiting.error().toString().contains(token))
+        assertNull(SignInCause.of(saved(), config, "a/b", 10_000, renewPending = true)) // a valid sign-in is untouched
     }
 
     @Test fun aPromptIsRaisedOnceUntilItEnds() {

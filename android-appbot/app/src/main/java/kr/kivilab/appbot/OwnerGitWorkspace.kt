@@ -41,6 +41,52 @@ internal object OwnerGitWorkspace {
     } else null
 
     private const val BINDINGS = "repos"
+    private const val REFRESH = "refresh"
+    private const val REFRESH_EXPIRES = "refreshExpires"
+
+    /** The grant's access token and, when GitHub sent one, its refresh token: one editor, so one commit saves both. */
+    private fun android.content.SharedPreferences.Editor.putGrant(s: GitHubOwnerAuth.Session): android.content.SharedPreferences.Editor {
+        putString("token", s.token).putLong("issued", s.issued).putLong("expires", s.expires)
+        val refresh = s.refresh ?: return this // a reply without one never removes the saved one
+        return putString(REFRESH, refresh).putLong(REFRESH_EXPIRES, s.refreshExpires)
+    }
+
+    /** What a renewal check did. [PENDING] keeps the saved sign-in for a later call. */
+    internal enum class Renew { NOT_DUE, RENEWED, PENDING, REFUSED }
+
+    /** The refresh token GitHub last refused and when: it is offered again after [ASK_AGAIN_MS], never thrown away. */
+    private var refused: Pair<String, Long>? = null
+    private const val ASK_AGAIN_MS = 5 * 60 * 1000L
+
+    /**
+     * Renews the saved GitHub sign-in when it is due and holds a refresh token. Caller holds [lock]. The new pair is saved
+     * in one commit. Nothing GitHub answers removes a saved sign-in: only [revoke] or a completed new sign-in does.
+     */
+    private fun renewIfDue(ctx: Context, state: android.content.SharedPreferences, config: GitHubOwnerAuth.Config): Renew =
+        renewIfDue(state, config, GitHubOwnerAuth(config, GitHubEndpoints.current(ctx)), System.currentTimeMillis(),
+            android.os.SystemClock.elapsedRealtime())
+
+    internal fun renewIfDue(state: android.content.SharedPreferences, config: GitHubOwnerAuth.Config, auth: GitHubOwnerAuth,
+                            now: Long, elapsed: Long): Renew {
+        val refresh = state.getString(REFRESH, null) ?: return Renew.NOT_DUE
+        if (!GitHubOwnerAuth.isUserToken(state.getString("token", null).orEmpty()) ||
+            state.getString("githubClient", null) != config.clientId) return Renew.NOT_DUE
+        // The stored lapse time of the refresh token is not judged here: the phone clock can be wrong, GitHub decides.
+        if (!OwnerGitLoginStatus.renewDue(state.getLong("expires", 0), now)) return Renew.NOT_DUE
+        refused?.let { (token, at) -> if (token == refresh && elapsed - at < ASK_AGAIN_MS) return Renew.REFUSED }
+        return when (val outcome = auth.renew(refresh)) {
+            is GitHubOwnerAuth.Renewal.Renewed -> {
+                // GitHub has already spent the old refresh token: a save that fails is tried once more.
+                val save = { state.edit().putGrant(outcome.session).commit() }
+                if (save() || save()) Renew.RENEWED else Renew.PENDING
+            }
+            GitHubOwnerAuth.Renewal.Refused -> {
+                refused = refresh to elapsed
+                Renew.REFUSED
+            }
+            GitHubOwnerAuth.Renewal.Unavailable -> Renew.PENDING
+        }
+    }
 
     /** The stored list, or an older app's single enrollment as a list of one. */
     private fun bindings(state: android.content.SharedPreferences): OwnerGitBindings {
@@ -64,16 +110,17 @@ internal object OwnerGitWorkspace {
             val next = bindings(state).enroll(repos.map { it.id to it.fullName }, { UUID.randomUUID().toString() },
                 { "owner-${UUID.randomUUID().toString().take(8)}" })
             if (!GitHubOwnerAuth.isCurrent(session.issued, session.expires, System.currentTimeMillis())) return@synchronized null
-            if (state.edit().clear().putString(BINDINGS, next.encode())
-                    .putString("token", session.token).putString("githubClient", config.clientId)
-                    .putLong("issued", session.issued).putLong("expires", session.expires).commit())
+            if (state.edit().clear().putString(BINDINGS, next.encode()).putGrant(session)
+                    .putString("githubClient", config.clientId).commit())
                 next.entries.map { it.repo } else null
         }
 
-    fun revoke(ctx: Context): Boolean = synchronized(lock) {
+    fun revoke(ctx: Context): Boolean = synchronized(lock) { revoke(prefs(ctx)) }
+
+    /** The owner's own disconnect, the one road that removes a saved sign-in. */
+    internal fun revoke(state: android.content.SharedPreferences): Boolean =
         // Keep only non-secret checkout identity so a future sign-in resumes the same branch.
-        prefs(ctx).edit().remove("token").remove("issued").remove("expires").commit()
-    }
+        state.edit().remove("token").remove("issued").remove("expires").remove(REFRESH).remove(REFRESH_EXPIRES).commit()
 
     /** The facts for [target] when it is enrolled, else for the current repository. */
     private fun saved(state: android.content.SharedPreferences, target: String?): SignInCause.Companion.Saved {
@@ -84,13 +131,17 @@ internal object OwnerGitWorkspace {
     }
 
     private fun cause(state: android.content.SharedPreferences, config: GitHubOwnerAuth.Config, target: String?,
-                      nativeGit: Boolean = false) =
-        SignInCause.of(saved(state, target), config, target, System.currentTimeMillis(), nativeGit, tokenPattern::matches)
+                      nativeGit: Boolean = false, renewPending: Boolean = false) =
+        SignInCause.of(saved(state, target), config, target, System.currentTimeMillis(), nativeGit,
+            renewPending = renewPending, isPat = tokenPattern::matches)
 
-    /** Why a write for [target] cannot work with what is saved, or null. Local only; an unreadable store stays with the call itself. */
+    /** Why a write for [target] cannot work with what is saved, or null. A due renewal runs first. An unreadable store stays with the call itself. */
     fun signInProblem(ctx: Context, target: String?, nativeGit: Boolean = false): SignInCause? = synchronized(lock) {
         val config = githubSignIn ?: return@synchronized null
-        runCatching { cause(prefs(ctx), config, target, nativeGit) }.getOrNull()
+        runCatching {
+            val state = prefs(ctx)
+            cause(state, config, target, nativeGit, renewPending = renewIfDue(ctx, state, config) == Renew.PENDING)
+        }.getOrNull()
     }
 
     private fun enrolledIds(ctx: Context): Set<Long> = synchronized(lock) {
@@ -107,7 +158,8 @@ internal object OwnerGitWorkspace {
         val config = githubSignIn ?: return GitHubWriteTools.error("github_app_unavailable")
         val state = runCatching { prefs(ctx) }.getOrNull()
             ?: return GitHubWriteTools.error("github_enrollment_unavailable")
-        cause(state, config, target)?.let { return it.error(bindings(state).selected()?.repo) }
+        val renew = renewIfDue(ctx, state, config)
+        cause(state, config, target, renewPending = renew == Renew.PENDING)?.let { return it.error(bindings(state).selected()?.repo) }
         val token = state.getString("token", null).orEmpty()
         val id = bindings(state).find(target)?.id ?: return SignInCause.OTHER_REPOSITORY.error()
         val access = runCatching { GitHubOwnerAuth(config, GitHubEndpoints.current(ctx)).access(token) }.getOrNull()
@@ -192,13 +244,14 @@ internal object OwnerGitWorkspace {
             // The legacy two-argument push must be judged with the exact branch it will use.
             if (operation == 4 && selectedBranch == null && !allowResolvedPush(listOf("git", "push", branch)))
                 return bad("WKAppBot harness refused the command or could not verify it.")
+            val renew = githubSignIn?.let { renewIfDue(ctx, state, it) } ?: Renew.NOT_DUE
             val token = state.getString("token", null) ?: return bad("Run wkappbot git login to connect GitHub")
             if (GitHubOwnerAuth.isUserToken(token)) {
                 val config = githubSignIn ?: return bad("GitHub App sign-in is not provisioned in this build")
                 if (config.clientId != state.getString("githubClient", null)) return bad("Connect GitHub again")
                 if (!GitHubOwnerAuth.isCurrent(state.getLong("issued", 0), state.getLong("expires", 0),
                         System.currentTimeMillis())) {
-                    state.edit().remove("token").remove("issued").remove("expires").commit()
+                    if (renew == Renew.PENDING) return bad("GitHub could not be reached to renew the sign-in; the saved sign-in is kept. Repeat this call shortly.")
                     return bad("GitHub sign-in expired; run wkappbot git login again")
                 }
                 // The provider's live check is needed for network clone/push, not for local file/commit commands.
@@ -274,6 +327,7 @@ internal object OwnerGitWorkspace {
         val config = githubSignIn
         val local = runCatching {
             val state = prefs(ctx)
+            val renew = config?.let { renewIfDue(ctx, state, it) } ?: Renew.NOT_DUE
             val token = state.getString("token", null).orEmpty()
             val entry = bindings(state).selected()
             val repo = entry?.repo.orEmpty()
@@ -290,7 +344,8 @@ internal object OwnerGitWorkspace {
             val appMatches = config != null && config.clientId == state.getString("githubClient", null) &&
                 (entry?.id ?: 0) > 0
             OwnerGitLoginStatus.evaluate(true, bindingValid, credential, appMatches,
-                state.getLong("issued", 0), state.getLong("expires", 0), System.currentTimeMillis())
+                state.getLong("issued", 0), state.getLong("expires", 0), System.currentTimeMillis(),
+                renewPending = renew == Renew.PENDING)
         }.getOrDefault(OwnerGitLoginStatus.Local.STORE_UNAVAILABLE)
         if (local == OwnerGitLoginStatus.Local.ENROLLED) {
             if (requestOwner) GitHubOwnerPrompt.clear(ctx)
