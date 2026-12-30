@@ -43,8 +43,21 @@ internal object OwnerGitDeviceFlow {
     }
 
     /**
-     * JavaScript that types [code] into GitHub's device page and reads it back. The page has one box per character,
-     * `user-code-0` to `user-code-8` with a read-only dash at 4; a single field is the fallback. It answers `filled`
+     * `codeBoxes(ok)`: the eight character boxes of the code page, or null. Nine-box page (`user-code-0..3,5..8`, a dash
+     * at 4) or eight-box page (`0..7`), each box found by id and then by `name`; last, exactly eight `input[data-next]`
+     * in page order. The fill and the Continue check both use it, so what one fills the other can read.
+     * The extra lookups come from pull request #1644.
+     */
+    private val BOXES = """function codeBoxes(ok){
+function box(i){return document.getElementById('user-code-'+i)||document.querySelector('input[name="user-code-'+i+'"]')}
+var nine=[0,1,2,3,5,6,7,8].map(box);if(nine.every(ok))return nine;
+var eight=[0,1,2,3,4,5,6,7].map(box);if(eight.every(ok))return eight;
+var next=[].slice.call(document.querySelectorAll('input[data-next]')).filter(ok);
+return next.length===8?next:null}"""
+
+    /**
+     * JavaScript that types [code] into GitHub's device page and reads it back. The page has one box per character, found
+     * by [boxesScript]; a single field is the fallback. It answers `filled`
      * only when the boxes hold the whole code, `already` when the owner typed something else (left as it is),
      * `partial` when the page did not keep a character, `no-field` when there is nothing to fill yet. It never
      * clicks, sends or presses anything: the presses are [pressScript]'s, and only after this run's own fill.
@@ -56,8 +69,10 @@ internal object OwnerGitDeviceFlow {
 var set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
 function usable(e){return !!e&&e.tagName==='INPUT'&&!e.disabled&&!e.readOnly}
 function put(e,v){e.focus();set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))}
-var chars=$quoted.replace('-',''),boxes=[0,1,2,3,5,6,7,8].map(function(i){return document.getElementById('user-code-'+i)});
-if(boxes.every(usable)){
+var chars=$quoted.replace('-','');
+$BOXES
+var boxes=codeBoxes(usable);
+if(boxes){
 var i;for(i=0;i<8;i++){if(boxes[i].value&&boxes[i].value.toUpperCase()!==chars[i])return 'already'}
 for(i=0;i<8;i++){if(!boxes[i].value)put(boxes[i],chars[i])}
 for(i=0;i<8;i++){if(boxes[i].value.toUpperCase()!==chars[i])return 'partial'}
@@ -137,9 +152,10 @@ return e.value.toUpperCase()===$quoted?'filled':'partial'})()"""
     }
 
     /** Whether the boxes (or the single fallback field) hold exactly [quoted]; the same boxes [fillCodeScript] types into. */
-    private fun heldScript(quoted: String?): String = if (quoted == null) "" else """function held(){var chars=$quoted.replace('-','');
-var boxes=[0,1,2,3,5,6,7,8].map(function(i){return document.getElementById('user-code-'+i)});
-if(boxes.every(function(e){return !!e&&e.tagName==='INPUT'})){for(var i=0;i<8;i++){if(boxes[i].value.toUpperCase()!==chars[i])return false}return true}
+    private fun heldScript(quoted: String?): String = if (quoted == null) "" else """$BOXES
+function held(){var chars=$quoted.replace('-','');
+var boxes=codeBoxes(function(e){return !!e&&e.tagName==='INPUT'});
+if(boxes){for(var i=0;i<8;i++){if(boxes[i].value.toUpperCase()!==chars[i])return false}return true}
 var e=document.getElementById('user-code')||document.querySelector('input[name="user_code"]')||document.querySelector('input[autocomplete="one-time-code"]');
 return !!e&&e.tagName==='INPUT'&&e.value.toUpperCase()===$quoted}
 """

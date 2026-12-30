@@ -131,8 +131,13 @@ def adb(*args):
 
 
 def screen():
-    adb("shell", "uiautomator", "dump", "/sdcard/signin.xml")
-    return adb("shell", "cat", "/sdcard/signin.xml")
+    """The screen's own tree, or "" when the device killed the dump: the caller looks again within its own deadline."""
+    try:
+        adb("shell", "uiautomator", "dump", "/sdcard/signin.xml")
+        return adb("shell", "cat", "/sdcard/signin.xml")
+    except subprocess.CalledProcessError as error:
+        print("screen dump failed, exit %d" % error.returncode, flush=True)
+        return ""
 
 
 def nodes(xml):

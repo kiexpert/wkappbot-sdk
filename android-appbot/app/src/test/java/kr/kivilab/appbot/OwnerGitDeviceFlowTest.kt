@@ -208,6 +208,22 @@ class OwnerGitDeviceFlowTest {
         }
     }
 
+    // The box lookups and the read-back times come from pull request #1644.
+    @Test fun theFillAndTheContinueCheckFindTheBoxesTheSameWay() {
+        val fill = OwnerGitDeviceFlow.fillCodeScript("ABCD-1234")
+        val press = OwnerGitDeviceFlow.pressScript(OwnerGitDeviceFlow.Press.CONTINUE, "ABCD-1234")
+        fun lookup(js: String) = js.substring(js.indexOf("function codeBoxes"), js.indexOf("next.length===8?next:null}"))
+        assertEquals(lookup(fill), lookup(press))
+        for (way in listOf("[0,1,2,3,5,6,7,8].map(box)", "[0,1,2,3,4,5,6,7].map(box)", "input[name=\"user-code-'+i+'\"]", "input[data-next]"))
+            assertTrue(way, way in lookup(fill))
+    }
+
+    @Test fun aFillIsReadBackThreeTimesAndAskedForTwentyFourSeconds() {
+        val page = java.io.File("src/main/java/kr/kivilab/appbot/OwnerSignInPageActivity.kt").readText()
+        assertTrue("longArrayOf(400L, 500L, 600L)" in page)
+        assertTrue("FILL_ATTEMPTS = 60" in page && "FILL_WAIT_MS = 400L" in page)
+    }
+
     @Test fun pressAnswersAreReadAsWords() {
         assertEquals("pressed", OwnerGitDeviceFlow.answer("\"pressed\""))
         assertEquals("not-ready", OwnerGitDeviceFlow.answer("\"not-ready\""))
