@@ -36,7 +36,8 @@ def row_for(name, version, table):
     if len(found) != 1:
         raise SystemExit(f"mirror: no licence row for {name} {version} in licenses-tools/sources.tsv")
     row = found[0]
-    if not row.get("source_archive_url", "").startswith("https://"):
+    address = row.get("source_archive_url", "")
+    if not address.startswith("https://") or address.endswith(".deb"):  # a binary package is not a source
         raise SystemExit(f"mirror: no source address for {name} {version}")
     files = [f.strip() for f in row.get("licence_files_written", "").split(",") if f.strip()]
     missing = [f for f in files if not (LICENSES / "licenses" / f).is_file()]

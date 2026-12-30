@@ -37,7 +37,7 @@ zip 3.0: Info-ZIP licence (LICENSE)
 zstd 1.6.0: BSD License
   source: https://github.com/facebook/zstd/archive/refs/tags/v1.6.0.tar.gz
 ncurses 6.6.20260307+really6.5.20250830-1: MIT (X11 style) (copyright file inside the pinned package)
-  source: https://packages.termux.dev/apt/termux-main/pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830-1_aarch64.deb
+  source: https://invisible-island.net/archives/ncurses/6.5/ (the 6.5 release, https://ftp.gnu.org/gnu/ncurses/ncurses-6.5.tar.gz, plus the patches to 20250830)
 openssl 1:4.1.1 (libssl, libcrypto): Apache-2.0 (the text of the openssl tool below, and Apache-2.0.txt)
   source: https://www.openssl.org/source/openssl-4.1.1.tar.gz
 zlib 1.4 (libz): zlib License (zlib.txt)
@@ -63,10 +63,10 @@ kubectl 1.38.0: Apache-2.0 (LICENSE); the Go modules linked into it are in tools
 ldns 1.9.2: BSD-style (LICENSE)
   source: https://www.nlnetlabs.nl/downloads/ldns/ldns-1.9.2.tar.gz
 libandroid-glob 0.6-3: BSD-3-Clause (copyright file inside the pinned package)
-  source: https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-glob/libandroid-glob_0.6-3_aarch64.deb
+  source: https://github.com/termux/termux-packages/tree/master/packages/libandroid-glob (the recipe holds the sources)
 libedit 20260512-3.1: BSD-style (COPYING)
   source: https://thrysoee.dk/editline/libedit-20260512-3.1.tar.gz
 libresolv-wrapper 1.1.8: BSD-style (LICENSE)
-  source: https://packages.termux.dev/apt/termux-main/pool/main/libr/libresolv-wrapper/libresolv-wrapper_1.1.8_aarch64.deb
+  source: https://ftp.samba.org/pub/cwrap/resolv_wrapper-1.1.8.tar.gz
 openssh 10.6p2: mixed BSD-style / ISC / MIT notices (LICENCE)
   source: https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.6p2.tar.gz

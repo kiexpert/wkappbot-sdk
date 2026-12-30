@@ -116,8 +116,10 @@ def main():
     for file in sorted((HERE / "licenses").iterdir()):
         licences[file.name] = file.read_bytes()
     (out / "licences.txt").write_bytes(b"".join(f"\n===== {k} =====\n".encode() + v for k, v in sorted(licences.items())))
-    (out / "SHA256SUMS").write_text("\n".join(sorted(set(sums))) + "\n")
     (out / "NOTES.md").write_text("\n".join(notes) + "\n")
+    for name in ("licences.txt", "GPL-ITEMS.md", "sources-tools.tsv"):
+        sums.append(f"{hashlib.sha256((out / name).read_bytes()).hexdigest()}  {name}")
+    (out / "SHA256SUMS").write_text("\n".join(sorted(set(sums))) + "\n")
     print(f"mirror files: {len(set(sums))} files in {out}")
 
 

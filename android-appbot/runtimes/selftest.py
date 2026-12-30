@@ -115,6 +115,8 @@ def run():
             ("a package without a licence row", lambda: mirror_tools.row_for("fd", "0.0.0", table), "no licence row"),
             ("a row without a source address", lambda: mirror_tools.row_for("x", "1", [{"package": "x", "version": "1"}]),
              "no source address"),
+            ("a binary package as the source address", lambda: mirror_tools.row_for("x", "1",
+                [{"package": "x", "version": "1", "source_archive_url": "https://h/x.deb"}]), "no source address"),
             ("GPL text with no duty written", lambda: mirror_tools.gpl_item("x", {"bin/x": "GPL-3.0"}), "no duty")):
         try:
             call()
