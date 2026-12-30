@@ -2,7 +2,7 @@
 import pathlib,sys,hashlib,json,re,html,subprocess,time
 P=pathlib.Path(__file__).resolve().parent
 sys.path.insert(0,str(P.parent))
-from tech_align_paths import options,require,verify_file,write_new,sha_file
+from tech_align_paths import options,require,verify_file,write_new,verify_rank_core,RANK_CORE_SHA
 H=lambda b:hashlib.sha256(b).hexdigest()
 DESIGN_SHA="c733ea0f9f306c99b5d41b1e655c4486d201f664382c39e00a0f79a92811a867"
 MODEL_SHA="30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498"
@@ -50,13 +50,14 @@ def one(model,s,source):
  man=dict(source=s,split=split,author=authors,source_url=url,license='CC BY 4.0',audio_sha=sha,caption_sha=H(caption.read_bytes()),excerpt_pcm_sha=H(pcm),excerpt_samples=len(pcm)//2,asr_runtime_s=runtime,asr_words=len(words),hint_count=len(rows),reject_reasons=reason)
  return rows,man
 def main():
- a=options(needs_prior=True)
+ a=options(needs_prior=True,default_rank_core_dir=P)
  if a is None:return
  global TMP,TERMS,rank,KaldiRecognizer
  TMP=a.input_dir.resolve()
  design=json.loads(verify_file(P/'design.json',DESIGN_SHA).read_text(encoding="utf-8"))
  TERMS=set(design['terms'])
  prior=verify_file(a.prior,design['prior_receipt_sha'])
+ verify_rank_core(a.rank_core_dir)
  verify_file(TMP/'model.zip',MODEL_SHA)
  for name,(audio_sha,caption_sha) in SOURCE_PINS.items():
   verify_file(TMP/(name+'.mp3'),audio_sha)
@@ -76,6 +77,7 @@ def main():
   try:
    rs,mm=one(m,name,source);o+=rs;man.append(mm);print(name,len(rs),mm['asr_runtime_s'],flush=True)
   except Exception as e:errors.append([name,type(e).__name__])
- write_new(a.output,dict(model_sha=MODEL_SHA,model='vosk-model-small-en-us-0.15',api='0.3.45',design_sha=DESIGN_SHA,rank_source_sha=sha_file(a.rank_core_dir/'rank15_core.py'),sources=man,errors=errors,hints=o))
+ verify_rank_core(a.rank_core_dir)
+ write_new(a.output,dict(model_sha=MODEL_SHA,model='vosk-model-small-en-us-0.15',api='0.3.45',design_sha=DESIGN_SHA,rank_source_sha=RANK_CORE_SHA,sources=man,errors=errors,hints=o))
  if errors:raise SystemExit(1)
 if __name__=='__main__':main()

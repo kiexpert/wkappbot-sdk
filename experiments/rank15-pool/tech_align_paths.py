@@ -22,11 +22,16 @@ def verify_file(path, expected):
     return path
 
 
-def options(needs_prior=False):
+RANK_CORE_SHA = "b3ce35dcbd20654a0f565dd4fd39e6be1e2e78ab4bd523cb834b3d343df63e0a"
+
+def verify_rank_core(directory):
+    return verify_file(directory/"rank15_core.py",RANK_CORE_SHA)
+
+def options(needs_prior=False, default_rank_core_dir=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--run",action="store_true")
     p.add_argument("--input-dir",type=Path)
-    p.add_argument("--rank-core-dir",type=Path)
+    p.add_argument("--rank-core-dir",type=Path,default=default_rank_core_dir)
     p.add_argument("--dependency-dir",type=Path)
     p.add_argument("--output",type=Path)
     if needs_prior:

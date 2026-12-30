@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from tech_align_paths import options,sha_file,verify_file,write_new
+from tech_align_paths import options,sha_file,verify_file,write_new,verify_rank_core
 
 class PathsTest(unittest.TestCase):
     def test_noargs(self):
@@ -38,6 +38,20 @@ class PathsTest(unittest.TestCase):
             with patch("tech_align_paths.os.link",side_effect=OSError("unsupported")):
                 with self.assertRaises(OSError):write_new(Path(t)/"new.json",{})
             self.assertEqual(list(Path(t).iterdir()),[])
+
+    def test_rank_core_pin(self):
+        root=Path(__file__).resolve().parent
+        for name in ("human-tech-aligned-hint-20261230","human-tech-diverse-v2-20261230"):
+            self.assertEqual(verify_rank_core(root/name),root/name/"rank15_core.py")
+        with tempfile.TemporaryDirectory() as t:
+            p=Path(t);(p/"rank15_core.py").write_text("not the pinned core")
+            with self.assertRaises(ValueError):verify_rank_core(p)
+
+    def test_default_rank_directory(self):
+        with tempfile.TemporaryDirectory() as t:
+            p=Path(t);(p/"rank15_core.py").touch()
+            with patch("sys.argv",["align.py","--run","--input-dir",t,"--output",str(p/"new.json")]):
+                self.assertEqual(options(default_rank_core_dir=p).rank_core_dir,p)
 
     def test_distinct_explicit_paths(self):
         with tempfile.TemporaryDirectory() as t:
