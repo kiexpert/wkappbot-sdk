@@ -1,6 +1,7 @@
 import { countCall } from "./qa.js";
 import { seenStore } from "./github-notice.js";
 import { budget } from "./qwen.js";
+import { settingsStore } from "./settings.js";
 // The Durable Object that holds the phone socket (see DeviceConnection).
 import { seatGate } from "./seat.js";
 import { RECEIPT_REASONS } from "./required-skills.js";
@@ -11,6 +12,7 @@ import { ContinuationVault } from "./explicit-continuation.js";
 export class DeviceConnection {
   constructor(ctx, env) {
     this.ctx = ctx;
+    this.env = env;
     this.pending = new Map();
     this.pendingReceipts = new Map();
     this.continuations = new ContinuationVault();
@@ -54,6 +56,10 @@ export class DeviceConnection {
     if (path === "/github-seen" && request.method === "POST") {
       const ask = await request.json();
       return this.ctx.blockConcurrencyWhile(() => seenStore(this.ctx.storage, ask));
+    }
+    if (path === "/settings-store" && request.method === "POST") {
+      const op = await request.json();
+      return this.ctx.blockConcurrencyWhile(() => settingsStore(this.ctx.storage, op, this.env));
     }
     if (path === "/relay-kv" && request.method === "POST") {
       const { op, key, value } = await request.json();
