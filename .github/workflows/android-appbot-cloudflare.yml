@@ -47,6 +47,7 @@ jobs:
           grep -q "^GATEWAY OWNER-PROBE RESULT 11/11" owner-probe.log
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/qa-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/qwen-test.mjs
+          node --experimental-default-type=module android-appbot/cloudflare-gateway/test/public-help-test.mjs
       - name: Resolve account if missing
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID == ''
         run: |
