@@ -46,9 +46,9 @@ export class DeviceConnection {
       return this.ctx.blockConcurrencyWhile(async () => Response.json(await countCall(this.ctx.storage, now)));
     }
     if (path === "/ai-budget" && request.method === "POST") {
-      const { door, neurons, now } = await request.json();
-      if (door !== "chat" && door !== "qa") return new Response("Bad request", { status: 400 });
-      return this.ctx.blockConcurrencyWhile(async () => Response.json(await budget(this.ctx.storage, door, Number(neurons) || 0, now)));
+      const { door, neurons, now, reserve } = await request.json();
+      if (!["chat", "qa", "runner"].includes(door)) return new Response("Bad request", { status: 400 });
+      return this.ctx.blockConcurrencyWhile(async () => Response.json(await budget(this.ctx.storage, door, Number(neurons) || 0, now, reserve === true)));
     }
     if (path === "/relay-kv" && request.method === "POST") {
       const { op, key, value } = await request.json();

@@ -61,3 +61,19 @@ enrolls once and is then reached at `/d/<deviceId>/mcp`; `/d/<phone id>/mcp` is 
 
 Not in this step: Worker-side OAuth for a non-phone device (clients use a token issued by the device itself), removing an enrolled device (the registry function exists,
 the endpoint comes with the phone's Settings screen), and the device-side connector (the JVM host and the Node handler dial `/device/connect`).
+
+## Runners calling the chat door
+
+`POST /v1/chat/completions` also takes a GitHub Actions OIDC token, so a workflow needs no stored secret.
+
+- Switch: repository variable `APPBOT_QWEN_RUNNER_REPOS` (`owner/name`, spaces or commas), copied to the Worker on deploy. Unset refuses every runner.
+- Accepted: audience `wkappbot-qwen`, a listed repository, `refs/heads/main`, event `push`, `schedule`, `workflow_dispatch` or `workflow_run`.
+- Share: 1,000 neurons a day for all runners together, request body up to 16,000 bytes.
+
+In the job: `permissions: { id-token: write }`, then
+
+```bash
+token=$(curl -sSf -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=wkappbot-qwen" | jq -r .value)
+curl -sS https://wkappbot-mcp.kiexpert.workers.dev/v1/chat/completions -H "Authorization: Bearer $token" \
+  -d '{"model":"myqwen","messages":[{"role":"user","content":"say hello"}]}'
+```

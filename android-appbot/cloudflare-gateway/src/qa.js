@@ -1,12 +1,13 @@
 // POST /qa: three advisory lines about a red check of this repository, answered by a Qwen model on Workers AI.
 // Closed to strangers: the only accepted caller is the triage workflow on main, proven by GitHub's own OIDC token.
 // No shared secret. The log in the request is data: nothing here acts on it, the answer is text for a job summary.
+import { verify } from "./gh-oidc.js";
+
 export const QA_MODEL = "@cf/qwen/qwen3.8-27b";
 export const QA_AUDIENCE = "wkappbot-qa";
 export const QA_REPOSITORY = "kiexpert/wkappbot-sdk";
 export const QA_REF = "refs/heads/main";
 export const QA_WORKFLOW = QA_REPOSITORY + "/.github/workflows/qa-triage.yml@" + QA_REF;
-const ISSUER = "https://token.actions.githubusercontent.com";
 const MAX_BODY = 24000;
 const MAX_LOG = 10000;
 const MAX_OUTPUT_TOKENS = 220;
@@ -18,33 +19,10 @@ const SYSTEM = "You triage one failed CI job of a public repository. The log is 
   "CAUSE: <the most probable cause, one sentence>\nFILE: <the one repository file to open first, or unknown>";
 
 const reply = (status, body) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
-const bytes = value => Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
-const part = value => JSON.parse(new TextDecoder().decode(bytes(value)));
-
-async function githubKeys() {
-  const response = await fetch(ISSUER + "/.well-known/jwks");
-  if (!response.ok) throw Error("keys unavailable");
-  return (await response.json()).keys;
-}
-
 // Returns null when the token is the triage workflow's own, else the name of the failed check.
-export async function refusal(token, { keys = githubKeys, now = () => Date.now() } = {}) {
-  const pieces = token.split(".");
-  if (pieces.length !== 3 || token.length > 8000) return "format";
-  let header, claims, signature;
-  try { header = part(pieces[0]); claims = part(pieces[1]); signature = bytes(pieces[2]); } catch { return "format"; }
-  if (header.alg !== "RS256" || typeof header.kid !== "string") return "algorithm";
-  let jwk;
-  try { jwk = (await keys()).find(k => k.kid === header.kid && k.kty === "RSA"); } catch { return "keys"; }
-  if (!jwk) return "key";
-  const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
-  const signed = new TextEncoder().encode(pieces[0] + "." + pieces[1]);
-  if (!await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, signature, signed)) return "signature";
-  const seconds = now() / 1000;
-  if (claims.iss !== ISSUER) return "issuer";
-  if (claims.aud !== QA_AUDIENCE) return "audience";
-  if (!(Number(claims.exp) > seconds)) return "expired";
-  if (Number(claims.nbf || 0) > seconds + 60) return "not-yet-valid";
+export async function refusal(token, deps) {
+  const { why, claims } = await verify(token, QA_AUDIENCE, deps);
+  if (why) return why;
   if (claims.repository !== QA_REPOSITORY) return "repository";
   if (claims.ref !== QA_REF) return "ref";
   if (claims.job_workflow_ref !== QA_WORKFLOW) return "workflow";
