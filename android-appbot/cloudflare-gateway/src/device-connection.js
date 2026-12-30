@@ -1,4 +1,5 @@
 import { countCall } from "./qa.js";
+import { seenStore } from "./github-notice.js";
 import { budget } from "./qwen.js";
 // The Durable Object that holds the phone socket (see DeviceConnection).
 import { seatGate } from "./seat.js";
@@ -49,6 +50,10 @@ export class DeviceConnection {
       const { door, neurons, now } = await request.json();
       if (door !== "chat" && door !== "qa") return new Response("Bad request", { status: 400 });
       return this.ctx.blockConcurrencyWhile(async () => Response.json(await budget(this.ctx.storage, door, Number(neurons) || 0, now)));
+    }
+    if (path === "/github-seen" && request.method === "POST") {
+      const ask = await request.json();
+      return this.ctx.blockConcurrencyWhile(() => seenStore(this.ctx.storage, ask));
     }
     if (path === "/relay-kv" && request.method === "POST") {
       const { op, key, value } = await request.json();
