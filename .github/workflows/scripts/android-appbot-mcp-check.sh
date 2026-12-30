@@ -112,6 +112,7 @@ echo "cloudflared --version -> $VERSION_OUT"
 echo "$VERSION_OUT" | grep -qi "cloudflared" || { echo "FAIL: bundled cloudflared did not exec from nativeLibraryDir"; exit 1; }
 
 tap_if_present() {
+  adb shell rm -f /sdcard/ui.xml; rm -f ui.xml   # a failed dump must not leave the previous screen to be read again
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null
   adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
   coords="$(python3 - "$1" <<'PY'
@@ -135,6 +136,7 @@ PY
 # Modifier.testTag("...") on a clickable element shows up here as that exact resource-id --
 # a stable selector independent of the (now Korean) visible label text.
 tap_by_resid() {
+  adb shell rm -f /sdcard/ui.xml; rm -f ui.xml   # a failed dump must not leave the previous screen to be read again
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null
   adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
   coords="$(python3 - "$1" <<'PY'
@@ -155,12 +157,16 @@ PY
   adb shell input tap $coords
 }
 source "$(dirname "$0")/android-appbot-tap-retry.sh"
-tap_by_resid_required() {
-  tap_by_resid "$1" && return 0
-  echo "FAIL: resource-id not found in UI: $1" >&2
+# The focused window and the app's own log lines, for a failed look at the screen.
+ui_diag() {
   echo "--- diag: focus + app log ---" >&2
   adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E "mCurrentFocus|mFocusedApp" | head -4 >&2 || true
   adb logcat -d -t 400 2>/dev/null | grep -E "AppBotSkip|kr\.kivilab|AndroidRuntime|FATAL|ActivityManager.*(kivilab|Process)" | tail -40 >&2 || true
+}
+tap_by_resid_required() {
+  tap_by_resid "$1" && return 0
+  echo "FAIL: resource-id not found in UI: $1" >&2
+  ui_diag
   echo "--- ui.xml ---" >&2
   cat ui.xml >&2 2>/dev/null
   exit 1
@@ -1771,10 +1777,14 @@ URL="$URL" TOKEN="$TOKEN" APPBOT_PKG="$PKG" python3 android-appbot/scripts/code-
 
 FOUND_REVOKE=""
 # Up to 15 swipes; when the list stops moving (identical UI dump after a swipe) reverse direction once.
-SWIPE_FROM=500; SWIPE_TO=1650; REVERSED=""; PREV_SUM=""
+SWIPE_FROM=500; SWIPE_TO=1650; REVERSED=""; PREV_SUM=""; LOOKS=""
 for i in $(seq 1 15); do
   if tap_by_resid "token_revoke_proof-second"; then FOUND_REVOKE=1; break; fi
   SUM="$(md5sum ui.xml 2>/dev/null | cut -d' ' -f1)"
+  SEEN="no dump"
+  [ ! -s ui.xml ] || SEEN="$(grep -o 'resource-id="[^"]\+"' ui.xml | cut -d'"' -f2 | tr '\n' ' ')"
+  LOOKS="${LOOKS}look $i (swipe $SWIPE_FROM to $SWIPE_TO): $SEEN
+"
   if [ -n "$PREV_SUM" ] && [ "$SUM" = "$PREV_SUM" ] && [ -z "$REVERSED" ]; then
     SWIPE_FROM=1650; SWIPE_TO=500; REVERSED=1
   fi
@@ -1782,7 +1792,7 @@ for i in $(seq 1 15); do
   adb shell input swipe 540 "$SWIPE_FROM" 540 "$SWIPE_TO" 300
   sleep 1
 done
-[ -n "$FOUND_REVOKE" ] || { echo "FAIL: token_revoke_proof-second not found after scrolling"; exit 1; }
+[ -n "$FOUND_REVOKE" ] || { echo "FAIL: token_revoke_proof-second not found after scrolling"; printf '%s' "$LOOKS" >&2; ui_diag; exit 1; }
 sleep 1
 REVOKED_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN2" --data "$INIT_BODY" "$URL")"
 echo "tools call with revoked second token -> HTTP $REVOKED_CODE"
