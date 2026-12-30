@@ -1,0 +1,725 @@
+{
+  "design": "Metadata-only split before acquisition; all named speaker Q rows retained, actual title label provisional, no semantic context. Native Rank15 same scorer full EN3580 existing baseline vs TRAIN actual labeled candidates only. All held rows, report paired terms and unpaired separately. Speeds 1/1.5/2 transformed dependent. No autoaccept; gate 80% raw paired and no false unknown promotion, requires independent label verification for active standard.",
+  "discovered": 38,
+  "eligible": 35,
+  "paired_terms": [
+    "arm",
+    "binary",
+    "compile",
+    "compiler",
+    "database",
+    "font",
+    "java",
+    "linux",
+    "rust",
+    "server"
+  ],
+  "speakers": {
+    "TRAIN": [
+      "1191054",
+      "1207413",
+      "1353723",
+      "1521702",
+      "51319",
+      "532035",
+      "724632",
+      "747313"
+    ],
+    "TEST": [
+      "1070995",
+      "113883",
+      "1492185",
+      "1571144",
+      "206227",
+      "820",
+      "929501"
+    ]
+  },
+  "rows": [
+    {
+      "term": "compiler",
+      "title": "File:LL-Q1860 (eng)-Ajshul-compiler.wav",
+      "speaker": "Ajshul",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/ac/LL-Q1860_%28eng%29-Ajshul-compiler.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Ajshul-compiler.wav",
+      "sha1": "fd17ed0cd3b6dbbacafc821a5aeeddc61dabb645",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q724920\" class=\"extiw\" title=\"lingualibre:Q724920\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q724632\" class=\"extiw\" title=\"lingualibre:Q724632\">Ajshul</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Ajshul\" title=\"User:Ajshul\">Ajshul</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "724632",
+      "split": "TRAIN",
+      "paired_term": true
+    },
+    {
+      "term": "compiler",
+      "title": "File:LL-Q1860 (eng)-SHUBHAM KR SONI-compiler.wav",
+      "speaker": "SHUBHAM KR SONI",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/1/11/LL-Q1860_%28eng%29-SHUBHAM_KR_SONI-compiler.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-SHUBHAM_KR_SONI-compiler.wav",
+      "sha1": "5f634fb6a3e4b924005ea4afd8975475334921cf",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span>",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q1521702\" class=\"extiw\" title=\"lingualibre:Q1521702\">SHUBHAM KR SONI</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/w/index.php?title=User:SHUBHAM_KR_SONI&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:SHUBHAM KR SONI (page does not exist)\">SHUBHAM KR SONI</a></li></ul>",
+        "LicenseShortName": "CC0",
+        "UsageTerms": "Creative Commons Zero, Public Domain Dedication",
+        "LicenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      },
+      "speaker_q": "1521702",
+      "split": "TRAIN",
+      "paired_term": true
+    },
+    {
+      "term": "compiler",
+      "title": "File:LL-Q1860 (eng)-Vealhurl-compiler.wav",
+      "speaker": "Vealhurl",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/a3/LL-Q1860_%28eng%29-Vealhurl-compiler.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Vealhurl-compiler.wav",
+      "sha1": "fe179ea62c2f81ba6fcec6138654f5142418c250",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q1066762\" class=\"extiw\" title=\"lingualibre:Q1066762\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q206227\" class=\"extiw\" title=\"lingualibre:Q206227\">Vealhurl</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Vealhurl\" title=\"User:Vealhurl\">Vealhurl</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "206227",
+      "split": "TEST",
+      "paired_term": true
+    },
+    {
+      "term": "compile",
+      "title": "File:LL-Q1860 (eng)-Samuel Muldoon (Muldoonsamuel55)-compile.wav",
+      "speaker": "Samuel Muldoon (Muldoonsamuel55)",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/e/e2/LL-Q1860_%28eng%29-Samuel_Muldoon_%28Muldoonsamuel55%29-compile.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Samuel_Muldoon_(Muldoonsamuel55)-compile.wav",
+      "sha1": "2d07b1e1b9484c774b5c45e8a06055294d48ffb1",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q1354404\" class=\"extiw\" title=\"lingualibre:Q1354404\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q1353723\" class=\"extiw\" title=\"lingualibre:Q1353723\">Samuel Muldoon</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Muldoonsamuel55\" title=\"User:Muldoonsamuel55\">Muldoonsamuel55</a></li></ul>",
+        "LicenseShortName": "CC0",
+        "UsageTerms": "Creative Commons Zero, Public Domain Dedication",
+        "LicenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      },
+      "speaker_q": "1353723",
+      "split": "TRAIN",
+      "paired_term": true
+    },
+    {
+      "term": "compile",
+      "title": "File:LL-Q1860 (eng)-Vealhurl-compile.wav",
+      "speaker": "Vealhurl",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/c/c6/LL-Q1860_%28eng%29-Vealhurl-compile.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Vealhurl-compile.wav",
+      "sha1": "c6099859c433d7f7da29761e5d2d0d6d9286df2b",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q286847\" class=\"extiw\" title=\"lingualibre:Q286847\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q206227\" class=\"extiw\" title=\"lingualibre:Q206227\">Vealhurl</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Vealhurl\" title=\"User:Vealhurl\">Vealhurl</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "206227",
+      "split": "TEST",
+      "paired_term": true
+    },
+    {
+      "term": "processor",
+      "title": "File:LL-Q1860 (eng)-Vininn126-processor.wav",
+      "speaker": "Vininn126",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/3/37/LL-Q1860_%28eng%29-Vininn126-processor.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Vininn126-processor.wav",
+      "sha1": "58431a14805726cf00838a2d69d62e3a9111bbbc",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q750096\" class=\"extiw\" title=\"lingualibre:Q750096\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q747313\" class=\"extiw\" title=\"lingualibre:Q747313\">Vininn126</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Vininn126\" title=\"User:Vininn126\">Vininn126</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "747313",
+      "split": "TRAIN",
+      "paired_term": false
+    },
+    {
+      "term": "cache",
+      "title": "File:LL-Q1860 (eng)-Back ache-Cache.wav",
+      "speaker": "Back ache",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/1/1e/LL-Q1860_%28eng%29-Back_ache-Cache.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Back_ache-Cache.wav",
+      "sha1": "f5031793815ea32c6ea072864e05461782b86569",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q123240\" class=\"extiw\" title=\"lingualibre:Q123240\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q113883\" class=\"extiw\" title=\"lingualibre:Q113883\">Back ache</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Back_ache\" title=\"User:Back ache\">Back ache</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "113883",
+      "split": "TEST",
+      "paired_term": false
+    },
+    {
+      "term": "cache",
+      "title": "File:LL-Q1860 (eng)-Back ache-cache.wav",
+      "speaker": "Back ache",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/7/71/LL-Q1860_%28eng%29-Back_ache-cache.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Back_ache-cache.wav",
+      "sha1": "046d2d82e4cbbd68d49bac495deb6a4a24518d27",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span>",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q113883\" class=\"extiw\" title=\"lingualibre:Q113883\">Back ache</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Back_ache\" title=\"User:Back ache\">Back ache</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "113883",
+      "split": "TEST",
+      "paired_term": false
+    },
+    {
+      "term": "binary",
+      "title": "File:LL-Q1860 (eng)-Flame, not lame-nyan-binary.wav",
+      "speaker": "Flame, not lame-nyan",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/2/27/LL-Q1860_%28eng%29-Flame%2C_not_lame-nyan-binary.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Flame,_not_lame-nyan-binary.wav",
+      "sha1": "d718bfc1a741c3335cd73e89786c979d8a1f1677",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span>",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q1191054\" class=\"extiw\" title=\"lingualibre:Q1191054\">Flame, not lame</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/w/index.php?title=User:Flame,_not_lame&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Flame, not lame (page does not exist)\">Flame, not lame</a></li></ul>",
+        "LicenseShortName": "CC0",
+        "UsageTerms": "Creative Commons Zero, Public Domain Dedication",
+        "LicenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      },
+      "speaker_q": "1191054",
+      "split": "TRAIN",
+      "paired_term": true
+    },
+    {
+      "term": "binary",
+      "title": "File:LL-Q1860 (eng)-Lepticed7-binary.wav",
+      "speaker": "Lepticed7",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/f/f0/LL-Q1860_%28eng%29-Lepticed7-binary.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Lepticed7-binary.wav",
+      "sha1": "dc80ac1910d88bddad582207d6a65c26dfeb3fd9",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q370764\" class=\"extiw\" title=\"lingualibre:Q370764\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q51319\" class=\"extiw\" title=\"lingualibre:Q51319\">Lepticed7</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Lepticed7\" title=\"User:Lepticed7\">Lepticed7</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "51319",
+      "split": "TRAIN",
+      "paired_term": true
+    },
+    {
+      "term": "binary",
+      "title": "File:LL-Q1860 (eng)-Lepticed7-non-binary.wav",
+      "speaker": "Lepticed7-non",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/3/3a/LL-Q1860_%28eng%29-Lepticed7-non-binary.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Lepticed7-non-binary.wav",
+      "sha1": "afb8d933c15424caa4cfa1818f01609161b13ef5",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q370560\" class=\"extiw\" title=\"lingualibre:Q370560\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q51319\" class=\"extiw\" title=\"lingualibre:Q51319\">Lepticed7</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Lepticed7\" title=\"User:Lepticed7\">Lepticed7</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "51319",
+      "split": "TRAIN",
+      "paired_term": true
+    },
+    {
+      "term": "binary",
+      "title": "File:LL-Q1860 (eng)-Naomi Persephone Amethyst (NaomiAmethyst)-nyan-binary.wav",
+      "speaker": "Naomi Persephone Amethyst (NaomiAmethyst)-nyan",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/d/d5/LL-Q1860_%28eng%29-Naomi_Persephone_Amethyst_%28NaomiAmethyst%29-nyan-binary.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Naomi_Persephone_Amethyst_(NaomiAmethyst)-nyan-binary.wav",
+      "sha1": "3797bf99a4ba236f89834b90b3b531b80b4f7104",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span>",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q1492185\" class=\"extiw\" title=\"lingualibre:Q1492185\">Naomi Persephone Amethyst</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:NaomiAmethyst\" title=\"User:NaomiAmethyst\">NaomiAmethyst</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "1492185",
+      "split": "TEST",
+      "paired_term": true
+    },
+    {
+      "term": "binary",
+      "title": "File:LL-Q1860 (eng)-Sayoxime-non-binary.wav",
+      "speaker": "Sayoxime-non",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/7/75/LL-Q1860_%28eng%29-Sayoxime-non-binary.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Sayoxime-non-binary.wav",
+      "sha1": "dbde9f3e7879a14c030c5c43e0fc87a45b1cbbc6",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span>",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q1070995\" class=\"extiw\" title=\"lingualibre:Q1070995\">Sayoxime</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Sayoxime\" title=\"User:Sayoxime\">Sayoxime</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "1070995",
+      "split": "TEST",
+      "paired_term": true
+    },
+    {
+      "term": "linux",
+      "title": "File:LL-Q1860 (eng)-Flame, not lame-Linux.wav",
+      "speaker": "Flame, not lame",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/9/9e/LL-Q1860_%28eng%29-Flame%2C_not_lame-Linux.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Flame,_not_lame-Linux.wav",
+      "sha1": "cc40c5b200461cfb183b4e2dd869ed7ada2e4111",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span>",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q1191054\" class=\"extiw\" title=\"lingualibre:Q1191054\">Flame, not lame</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/w/index.php?title=User:Flame,_not_lame&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Flame, not lame (page does not exist)\">Flame, not lame</a></li></ul>",
+        "LicenseShortName": "CC0",
+        "UsageTerms": "Creative Commons Zero, Public Domain Dedication",
+        "LicenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      },
+      "speaker_q": "1191054",
+      "split": "TRAIN",
+      "paired_term": true
+    },
+    {
+      "term": "linux",
+      "title": "File:LL-Q1860 (eng)-Vealhurl-Linux.wav",
+      "speaker": "Vealhurl",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/e/e3/LL-Q1860_%28eng%29-Vealhurl-Linux.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Vealhurl-Linux.wav",
+      "sha1": "57efcd688bfcb84f7cdb55dce3fc71b260ea3a8f",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q908521\" class=\"extiw\" title=\"lingualibre:Q908521\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q206227\" class=\"extiw\" title=\"lingualibre:Q206227\">Vealhurl</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Vealhurl\" title=\"User:Vealhurl\">Vealhurl</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "206227",
+      "split": "TEST",
+      "paired_term": true
+    },
+    {
+      "term": "font",
+      "title": "File:LL-Q1860 (eng)-Lepticed7-font.wav",
+      "speaker": "Lepticed7",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/6/68/LL-Q1860_%28eng%29-Lepticed7-font.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Lepticed7-font.wav",
+      "sha1": "e8b588e3c32ad662e8fcfd85d80c0d07b76e0247",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q370609\" class=\"extiw\" title=\"lingualibre:Q370609\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q51319\" class=\"extiw\" title=\"lingualibre:Q51319\">Lepticed7</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Lepticed7\" title=\"User:Lepticed7\">Lepticed7</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "51319",
+      "split": "TRAIN",
+      "paired_term": true
+    },
+    {
+      "term": "font",
+      "title": "File:LL-Q1860 (eng)-Vealhurl-font.wav",
+      "speaker": "Vealhurl",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/d/d2/LL-Q1860_%28eng%29-Vealhurl-font.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Vealhurl-font.wav",
+      "sha1": "8fe8d30490d3194a85a1f5477f74eaa69ba80138",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q314664\" class=\"extiw\" title=\"lingualibre:Q314664\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q206227\" class=\"extiw\" title=\"lingualibre:Q206227\">Vealhurl</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Vealhurl\" title=\"User:Vealhurl\">Vealhurl</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "206227",
+      "split": "TEST",
+      "paired_term": true
+    },
+    {
+      "term": "algorithm",
+      "title": "File:LL-Q1860 (eng)-Arlo Barnes-algorithm.wav",
+      "speaker": "Arlo Barnes",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/4/4b/LL-Q1860_%28eng%29-Arlo_Barnes-algorithm.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Arlo_Barnes-algorithm.wav",
+      "sha1": "3bf9274dbdea8abc1905b10cefd7be566dc840e9",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q533794\" class=\"extiw\" title=\"lingualibre:Q533794\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q532035\" class=\"extiw\" title=\"lingualibre:Q532035\">Arlo Barnes</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Arlo_Barnes\" title=\"User:Arlo Barnes\">Arlo Barnes</a></li></ul>",
+        "LicenseShortName": "CC0",
+        "UsageTerms": "Creative Commons Zero, Public Domain Dedication",
+        "LicenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      },
+      "speaker_q": "532035",
+      "split": "TRAIN",
+      "paired_term": false
+    },
+    {
+      "term": "emulator",
+      "title": "File:LL-Q1860 (eng)-Lepticed7-emulator.wav",
+      "speaker": "Lepticed7",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/d/de/LL-Q1860_%28eng%29-Lepticed7-emulator.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Lepticed7-emulator.wav",
+      "sha1": "dc59875f7f28b64f8c3853412307d6f96e7902ed",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q370746\" class=\"extiw\" title=\"lingualibre:Q370746\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q51319\" class=\"extiw\" title=\"lingualibre:Q51319\">Lepticed7</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Lepticed7\" title=\"User:Lepticed7\">Lepticed7</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "51319",
+      "split": "TRAIN",
+      "paired_term": false
+    },
+    {
+      "term": "hardware",
+      "title": "File:LL-Q1860 (eng)-Lepticed7-hardware.wav",
+      "speaker": "Lepticed7",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/9/95/LL-Q1860_%28eng%29-Lepticed7-hardware.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Lepticed7-hardware.wav",
+      "sha1": "4ed8fb2f1358f54157cd650b8811e1dff4bebdb6",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q370626\" class=\"extiw\" title=\"lingualibre:Q370626\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q51319\" class=\"extiw\" title=\"lingualibre:Q51319\">Lepticed7</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Lepticed7\" title=\"User:Lepticed7\">Lepticed7</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "51319",
+      "split": "TRAIN",
+      "paired_term": false
+    },
+    {
+      "term": "arm",
+      "title": "File:LL-Q1860 (eng)-Grendelkhan-arm.wav",
+      "speaker": "Grendelkhan",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/5/5a/LL-Q1860_%28eng%29-Grendelkhan-arm.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Grendelkhan-arm.wav",
+      "sha1": "9d0aad5d80912bf9ff2a1505a6ce63a91a777e19",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q1315202\" class=\"extiw\" title=\"lingualibre:Q1315202\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q929501\" class=\"extiw\" title=\"lingualibre:Q929501\">Grendelkhan</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Grendelkhan\" title=\"User:Grendelkhan\">Grendelkhan</a></li></ul>",
+        "LicenseShortName": "CC0",
+        "UsageTerms": "Creative Commons Zero, Public Domain Dedication",
+        "LicenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      },
+      "speaker_q": "929501",
+      "split": "TEST",
+      "paired_term": true
+    },
+    {
+      "term": "arm",
+      "title": "File:LL-Q1860 (eng)-Nattes à chat-arm.wav",
+      "speaker": "Nattes à chat",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/7/76/LL-Q1860_%28eng%29-Nattes_%C3%A0_chat-arm.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Nattes_%C3%A0_chat-arm.wav",
+      "sha1": "59b2c8b29f0879c0a70a3b09961edd27a11dbadc",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q49790\" class=\"extiw\" title=\"lingualibre:Q49790\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q820\" class=\"extiw\" title=\"lingualibre:Q820\">Nattes à chat</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Nattes_%C3%A0_chat\" title=\"User:Nattes à chat\">Nattes à chat</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "820",
+      "split": "TEST",
+      "paired_term": true
+    },
+    {
+      "term": "arm",
+      "title": "File:LL-Q1860 (eng)-Wodencafe-arm.wav",
+      "speaker": "Wodencafe",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/6/6a/LL-Q1860_%28eng%29-Wodencafe-arm.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Wodencafe-arm.wav",
+      "sha1": "23c1e73bacacca3f49e5afbe588cb8c62305675f",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q1251835\" class=\"extiw\" title=\"lingualibre:Q1251835\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q1207413\" class=\"extiw\" title=\"lingualibre:Q1207413\">Wodencafe</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Wodencafe\" title=\"User:Wodencafe\">Wodencafe</a></li></ul>",
+        "LicenseShortName": "CC0",
+        "UsageTerms": "Creative Commons Zero, Public Domain Dedication",
+        "LicenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      },
+      "speaker_q": "1207413",
+      "split": "TRAIN",
+      "paired_term": true
+    },
+    {
+      "term": "network",
+      "title": "File:LL-Q1860 (eng)-Grendelkhan-network.wav",
+      "speaker": "Grendelkhan",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/5/5a/LL-Q1860_%28eng%29-Grendelkhan-network.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Grendelkhan-network.wav",
+      "sha1": "c2f8a6e9a432db4d9799fa306050d21149252ad3",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q1340609\" class=\"extiw\" title=\"lingualibre:Q1340609\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q929501\" class=\"extiw\" title=\"lingualibre:Q929501\">Grendelkhan</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Grendelkhan\" title=\"User:Grendelkhan\">Grendelkhan</a></li></ul>",
+        "LicenseShortName": "CC0",
+        "UsageTerms": "Creative Commons Zero, Public Domain Dedication",
+        "LicenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      },
+      "speaker_q": "929501",
+      "split": "TEST",
+      "paired_term": false
+    },
+    {
+      "term": "database",
+      "title": "File:LL-Q1860 (eng)-Vealhurl-database.wav",
+      "speaker": "Vealhurl",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/8/83/LL-Q1860_%28eng%29-Vealhurl-database.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Vealhurl-database.wav",
+      "sha1": "a9f570e16f74849f49d46f3c9015960a5bab1f9c",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q424093\" class=\"extiw\" title=\"lingualibre:Q424093\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q206227\" class=\"extiw\" title=\"lingualibre:Q206227\">Vealhurl</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Vealhurl\" title=\"User:Vealhurl\">Vealhurl</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "206227",
+      "split": "TEST",
+      "paired_term": true
+    },
+    {
+      "term": "database",
+      "title": "File:LL-Q1860 (eng)-Wodencafe-database.wav",
+      "speaker": "Wodencafe",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/a8/LL-Q1860_%28eng%29-Wodencafe-database.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Wodencafe-database.wav",
+      "sha1": "723d7e05923205919b595c016d54e14dd199b5d1",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q1349380\" class=\"extiw\" title=\"lingualibre:Q1349380\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q1207413\" class=\"extiw\" title=\"lingualibre:Q1207413\">Wodencafe</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Wodencafe\" title=\"User:Wodencafe\">Wodencafe</a></li></ul>",
+        "LicenseShortName": "CC0",
+        "UsageTerms": "Creative Commons Zero, Public Domain Dedication",
+        "LicenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      },
+      "speaker_q": "1207413",
+      "split": "TRAIN",
+      "paired_term": true
+    },
+    {
+      "term": "server",
+      "title": "File:LL-Q1860 (eng)-Flame, not lame-client-server.wav",
+      "speaker": "Flame, not lame-client",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/9/91/LL-Q1860_%28eng%29-Flame%2C_not_lame-client-server.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Flame,_not_lame-client-server.wav",
+      "sha1": "7bacc3fb09f6d99a1b6f7a8b766108822d48164d",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span>",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q1191054\" class=\"extiw\" title=\"lingualibre:Q1191054\">Flame, not lame</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/w/index.php?title=User:Flame,_not_lame&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Flame, not lame (page does not exist)\">Flame</a></li></ul>",
+        "LicenseShortName": "CC0",
+        "UsageTerms": "Creative Commons Zero, Public Domain Dedication",
+        "LicenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      },
+      "speaker_q": "1191054",
+      "split": "TRAIN",
+      "paired_term": true
+    },
+    {
+      "term": "server",
+      "title": "File:LL-Q1860 (eng)-Vealhurl-server.wav",
+      "speaker": "Vealhurl",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/8/83/LL-Q1860_%28eng%29-Vealhurl-server.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Vealhurl-server.wav",
+      "sha1": "25867accfbe58cc5d9483d861811ed9f15ac4378",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q422743\" class=\"extiw\" title=\"lingualibre:Q422743\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q206227\" class=\"extiw\" title=\"lingualibre:Q206227\">Vealhurl</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Vealhurl\" title=\"User:Vealhurl\">Vealhurl</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "206227",
+      "split": "TEST",
+      "paired_term": true
+    },
+    {
+      "term": "python",
+      "title": "File:LL-Q1860 (eng)-Vealhurl-Python.wav",
+      "speaker": "Vealhurl",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/c/cb/LL-Q1860_%28eng%29-Vealhurl-Python.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Vealhurl-Python.wav",
+      "sha1": "92e348f43b48087cafe77298f723ea1b6e526bf2",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q423985\" class=\"extiw\" title=\"lingualibre:Q423985\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q206227\" class=\"extiw\" title=\"lingualibre:Q206227\">Vealhurl</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Vealhurl\" title=\"User:Vealhurl\">Vealhurl</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "206227",
+      "split": "TEST",
+      "paired_term": false
+    },
+    {
+      "term": "rust",
+      "title": "File:LL-Q1860 (eng)-Pavan Ciatto-rust.wav",
+      "speaker": "Pavan Ciatto",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/1/11/LL-Q1860_%28eng%29-Pavan_Ciatto-rust.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Pavan_Ciatto-rust.wav",
+      "sha1": "1414394e7225077f14f8eb18169046f922d58a83",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span>",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q1571144\" class=\"extiw\" title=\"lingualibre:Q1571144\">Pavan Ciatto</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/w/index.php?title=User:Pavan_Ciatto&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Pavan Ciatto (page does not exist)\">Pavan Ciatto</a></li></ul>",
+        "LicenseShortName": "CC0",
+        "UsageTerms": "Creative Commons Zero, Public Domain Dedication",
+        "LicenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      },
+      "speaker_q": "1571144",
+      "split": "TEST",
+      "paired_term": true
+    },
+    {
+      "term": "rust",
+      "title": "File:LL-Q1860 (eng)-Samuel Muldoon (Muldoonsamuel55)-rust.wav",
+      "speaker": "Samuel Muldoon (Muldoonsamuel55)",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/0/02/LL-Q1860_%28eng%29-Samuel_Muldoon_%28Muldoonsamuel55%29-rust.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Samuel_Muldoon_(Muldoonsamuel55)-rust.wav",
+      "sha1": "4272deaea25b8f89c4c8f38b1c8d4ed5613718ea",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q1354550\" class=\"extiw\" title=\"lingualibre:Q1354550\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q1353723\" class=\"extiw\" title=\"lingualibre:Q1353723\">Samuel Muldoon</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Muldoonsamuel55\" title=\"User:Muldoonsamuel55\">Muldoonsamuel55</a></li></ul>",
+        "LicenseShortName": "CC0",
+        "UsageTerms": "Creative Commons Zero, Public Domain Dedication",
+        "LicenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      },
+      "speaker_q": "1353723",
+      "split": "TRAIN",
+      "paired_term": true
+    },
+    {
+      "term": "rust",
+      "title": "File:LL-Q1860 (eng)-Wodencafe-rust.wav",
+      "speaker": "Wodencafe",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/a8/LL-Q1860_%28eng%29-Wodencafe-rust.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Wodencafe-rust.wav",
+      "sha1": "2be165e2530d7354f60eb7322a1292f2aeef38e8",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q1261606\" class=\"extiw\" title=\"lingualibre:Q1261606\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q1207413\" class=\"extiw\" title=\"lingualibre:Q1207413\">Wodencafe</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Wodencafe\" title=\"User:Wodencafe\">Wodencafe</a></li></ul>",
+        "LicenseShortName": "CC0",
+        "UsageTerms": "Creative Commons Zero, Public Domain Dedication",
+        "LicenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      },
+      "speaker_q": "1207413",
+      "split": "TRAIN",
+      "paired_term": true
+    },
+    {
+      "term": "java",
+      "title": "File:LL-Q1860 (eng)-Flame, not lame-java.wav",
+      "speaker": "Flame, not lame",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/8/80/LL-Q1860_%28eng%29-Flame%2C_not_lame-java.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Flame,_not_lame-java.wav",
+      "sha1": "b8a0daa7995d5709c30399996c669cdbfa270b11",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span>",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q1191054\" class=\"extiw\" title=\"lingualibre:Q1191054\">Flame, not lame</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/w/index.php?title=User:Flame,_not_lame&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Flame, not lame (page does not exist)\">Flame, not lame</a></li></ul>",
+        "LicenseShortName": "CC0",
+        "UsageTerms": "Creative Commons Zero, Public Domain Dedication",
+        "LicenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      },
+      "speaker_q": "1191054",
+      "split": "TRAIN",
+      "paired_term": true
+    },
+    {
+      "term": "java",
+      "title": "File:LL-Q1860 (eng)-Grendelkhan-java.wav",
+      "speaker": "Grendelkhan",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/3/3e/LL-Q1860_%28eng%29-Grendelkhan-java.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Grendelkhan-java.wav",
+      "sha1": "ca34a8932dbde003ecea9bda8bb631f6e8e38a93",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q943033\" class=\"extiw\" title=\"lingualibre:Q943033\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q929501\" class=\"extiw\" title=\"lingualibre:Q929501\">Grendelkhan</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Grendelkhan\" title=\"User:Grendelkhan\">Grendelkhan</a></li></ul>",
+        "LicenseShortName": "CC0",
+        "UsageTerms": "Creative Commons Zero, Public Domain Dedication",
+        "LicenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      },
+      "speaker_q": "929501",
+      "split": "TEST",
+      "paired_term": true
+    },
+    {
+      "term": "java",
+      "title": "File:LL-Q1860 (eng)-Vealhurl-Java.wav",
+      "speaker": "Vealhurl",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/ad/LL-Q1860_%28eng%29-Vealhurl-Java.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "source": "https://commons.wikimedia.org/wiki/File:LL-Q1860_(eng)-Vealhurl-Java.wav",
+      "sha1": "77a646fb7627723c3f813feaa6553f1a4f40523a",
+      "metadata": {
+        "ImageDescription": "<span class=\"plainlinks\">Audio pronunciation file from the <b><a rel=\"nofollow\" class=\"external text\" href=\"https://lingualibre.org\">Lingua Libre</a></b> <span typeof=\"mw:File\"><a href=\"https://lingualibre.org\" rel=\"nofollow\"><img alt=\"Lingua Libre\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/40px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"22\" height=\"22\" class=\"mw-file-element\" srcset=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Lingualibre-logo-no-text.svg/60px-Lingualibre-logo-no-text.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail 2x\" data-file-width=\"185\" data-file-height=\"185\"></a></span> project. </span>",
+        "Credit": "<span class=\"int-own-work\" lang=\"en\">Own work</span> (<a href=\"//lingualibre.org/wiki/Q792008\" class=\"extiw\" title=\"lingualibre:Q792008\">Lingua Libre</a>)",
+        "Artist": "<ul><li>Speaker: <a href=\"//lingualibre.org/wiki/Q206227\" class=\"extiw\" title=\"lingualibre:Q206227\">Vealhurl</a></li>\n<li>Recorder: <a href=\"//commons.wikimedia.org/wiki/User:Vealhurl\" title=\"User:Vealhurl\">Vealhurl</a></li></ul>",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      "speaker_q": "206227",
+      "split": "TEST",
+      "paired_term": true
+    }
+  ],
+  "excluded": [
+    {
+      "title": "File:LL-Q1860 (eng)-Naomi Persephone Amethyst (NaomiAmethyst)-arm.wav",
+      "reason": "missing stable speaker Q or duplicate audio SHA1"
+    },
+    {
+      "title": "File:LL-Q1860 (eng)-Vealhurl-network.wav",
+      "reason": "missing stable speaker Q or duplicate audio SHA1"
+    },
+    {
+      "title": "File:LL-Q1860 (eng)-StalJosA-Python.wav",
+      "reason": "missing stable speaker Q or duplicate audio SHA1"
+    }
+  ],
+  "errors": [
+    [
+      "gpu",
+      "HTTPError"
+    ]
+  ]
+}
