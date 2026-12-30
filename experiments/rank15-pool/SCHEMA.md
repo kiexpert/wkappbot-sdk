@@ -18,6 +18,7 @@ Transport: `main_pool.sqlite.gz` (28,335,015 B, sha256
   only copies live here.
 - Tag rule (user steering):
   - clean  → `noise='clean'` and `tags` JSON includes `"무노이즈"`.
+  - unknown → review-only human candidate; neither noise classification tag. See compatibility contract below.
   - noisy  → `noise='noisy'` and `tags` JSON includes `"잡음포함"` (+ noise kind tag
     e.g. `"noise:white"`, `"snr:10dB"`).
 
@@ -31,7 +32,7 @@ Transport: `main_pool.sqlite.gz` (28,335,015 B, sha256
 | `label` | syllable / word text |
 | `codepoint` | Unicode codepoint (ko syllables; NULL for en words) |
 | `mode` | `normal` / `whisper` |
-| `noise` | `clean` / `noisy` |
+| `noise` | `clean` / `noisy` / review-only `unknown` |
 | `speed` | `1`, `1.5`, `2`, `3`, `4` ... (text) |
 | `stretch_kind` | `atempo` / `none` / `warp:<id>` ... |
 | `source` | `espeak-wasm`, `espeak-native`, `fleurs-ko_kr`, `synthetic` |
@@ -112,3 +113,10 @@ Ingest script (this dir): `pool_ingest.py` — `python3 pool_ingest.py init | in
 114,315 rows (99.77%) are synthetic (eSpeak-NG TTS and synthetic derivations); 260 rows
 (0.23%) are Google FLEURS `ko_kr` human-speech-derived Rank15 sketch frames (no audio).
 This pool is **not** a real-human ASR/WER benchmark.
+
+
+## Proposed compatibility contract: human public review candidates
+
+No new table or migration of existing row values. The unknown lane is accepted only with origin HUMAN_PUBLIC_CANDIDATE_V1, an opaque human:<candidate SHA256> label, NULL codepoint/canonical_id, explicit human and candidate-only tags, noise:unmeasured (not either legacy classification), and false confirmed/auto_accept/lexical_join_eligible with zero verified_hit_increment in extra. Preserve source license and provenance. Do not equate unknown with clean or noisy, use in noise calibration, auto-enroll, or put in lexical galleries. Existing published v1 snapshot remains immutable. External consumers must be audited before this lane is distributed.
+
+The candidate lane requires the exact six tags (human, candidate-only, noise:unmeasured, no-lexical-join, no-auto-accept, and license:<approved license>); no extra contradictory classification tags. source_ref, source SHA-256, provenance manifest SHA-256, source HTTPS URL without credentials, attribution, modifications, role and exact approved license URL are validated for structure, not a substitute for verifying the pinned public source manifest.
