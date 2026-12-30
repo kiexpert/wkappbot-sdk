@@ -1,0 +1,72 @@
+{
+  "id": "appbot-selftest-and-agentcmd-verification-20261230-howto",
+  "app": "wkappbot-sdk",
+  "title": "AppBot verification gate howto: Windows smoke, SQLite close, Agent.cmd state",
+  "title_ko": "앱봇 검증 절차: 윈도우 스모크·SQLite 종료·섹터 상태",
+  "desc": "Commands for no-argument help and explicit dependency tests, Windows workflow checks, and scoped Agent.cmd dispatch.",
+  "steps": [
+    "SAFE SHELL: no args and unset/empty JARS -> short usage and exit 0 before git/dependency checks. --help/-h -> same explicit help. --run -> missing prerequisite nonzero; unknown arguments -> exit 2. Preserve existing configured invocation with JARS because callers already use it. Verify with bash -n run-host.sh; env -u JARS bash run-host.sh; env -u JARS bash run-host.sh --run (expect nonzero); JARS=<local pinned classpath> bash run-host.sh --run (actual proof or nonzero).",
+    "SAFE PYTHON: perform the no-arg/help guard before optional imports or workload. Use with closing(sqlite3.connect(path)) as conn: with conn: ... for write transactions, with the inner transaction correctly indented. Verify context completion and file deletion after close on Windows; help should not create a DB or claim a result.",
+    "WORKFLOW: on exact head inspect both pull_request and push runs; verify checked commit matches candidate. .github/workflows/script-selftest.yml and script-selftest-artifact.yml share .github/workflows/scripts/run-script-selftests.mjs; ordinary shell scripts run as bash [file] with no arguments. Preserve explicit workload tests, include Android gate if Android files changed, and require release asset plus physical device evidence for device claims.",
+    "AGENT.CMD: native official Agent.cmd --help or --status only proves frontdoor availability. For an actual approved scoped sector, use the documented model and brief after required skill reads and real task-specific TODO. Capture actual task ID, poll task_status, and verify ai_recv sector_answer. Treat needs_login, spec-todo, skills-lock or installer failure as not dispatched; no synthetic success. Do not expose or store authentication material in reports.",
+    "CHECKPOINT: save only exact repo-relative paths, commit/run identifiers, safe status/error category, and next authorized step; no private audio or credential values. Validate the added skill JSON and requirement links.",
+    "NAVIGATION: appbot-selftest-and-agentcmd-verification-20261230 and appbot-selftest-and-agentcmd-verification-20261230-ref."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-selftest-and-agentcmd-verification-20261230",
+      "expect": "Verified appbot-selftest-and-agentcmd-verification-20261230 guidance",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-selftest-and-agentcmd-verification-20261230-howto",
+      "expect": "Verified appbot-selftest-and-agentcmd-verification-20261230-howto guidance",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-selftest-and-agentcmd-verification-20261230-ref",
+      "expect": "Verified appbot-selftest-and-agentcmd-verification-20261230-ref guidance",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-github-ci-runner-playbook-20261228",
+      "expect": "Verified appbot-github-ci-runner-playbook-20261228 guidance",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read agent-cmd-parallel-sectors-and-gates",
+      "expect": "Verified agent-cmd-parallel-sectors-and-gates guidance",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "appbot",
+    "Agent.cmd",
+    "script_selftest",
+    "selftest_sidecar",
+    "Windows",
+    "SQLite",
+    "contextlib.closing",
+    "실행 검증",
+    "지혜반사",
+    "병렬 섹터",
+    "3tier",
+    "howto",
+    "t2"
+  ],
+  "source_refs": [
+    ".github/workflows/script-selftest.yml",
+    ".github/workflows/script-selftest-artifact.yml",
+    ".github/workflows/scripts/run-script-selftests.mjs",
+    "android-appbot/cloudflare-gateway/src/bridge.js",
+    "android-appbot/cloudflare-gateway/src/on-load-diagnostics.js",
+    "skills/wkappbot-sdk/appbot-github-ci-runner-playbook-20261228.skill.json",
+    "skills/wkappbot-sdk/agent-cmd-parallel-sectors-and-gates.skill.json"
+  ],
+  "regression_script": null,
+  "author": "dot",
+  "created": "2026-12-30",
+  "updated": "2026-12-30",
+  "version": "1.0"
+}
