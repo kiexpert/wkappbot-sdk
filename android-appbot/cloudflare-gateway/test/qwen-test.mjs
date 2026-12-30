@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { handleChat, interceptAsk, withAskTool, budget, looksSecret, ASK_TOOL, CHAT_NEURONS, DAY_NEURONS, MAX_OUTPUT_TOKENS } from "../src/qwen.js";
+import { handleChat, interceptAsk, withAskTool, budget, looksSecret, ownerBearer, ASK_TOOL, CHAT_NEURONS, DAY_NEURONS, MAX_OUTPUT_TOKENS } from "../src/qwen.js";
 
 const store = new Map();
 const storage = { get: async k => structuredClone(store.get(k)), put: async (k, v) => void store.set(k, structuredClone(v)) };
@@ -11,7 +11,8 @@ const call = { id: "c1", type: "function", function: { name: "read", arguments: 
 const ai = { run: async (model, input) => { ran.push({ model, ...input }); return { choices: [{ index: 0, finish_reason: "tool_calls",
   message: { role: "assistant", content: null, tool_calls: [call] } }], usage: { prompt_tokens: 10, completion_tokens: 5, neurons: 100 } }; } };
 const env = { AI: ai };
-const deps = { authorize: async r => r.headers.get("authorization") === "Bearer owner-owner-owner-1", spend };
+const deps = { authorize: async r => r.headers.get("authorization") === "Bearer owner-owner-owner-1" ? { ok: true }
+  : { ok: false, why: r.headers.get("authorization") ? "phone refused" : "" }, spend };
 const owner = { authorization: "Bearer owner-owner-owner-1" };
 const chat = (body, headers = owner, e = env) => handleChat(new Request("https://x/v1/chat/completions",
   { method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) }), e, deps);
@@ -25,6 +26,20 @@ await test("signed out is refused before the model", async () => {
   const r = await interceptAsk(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ask_qwen", arguments: { prompt: "x" } } }),
     new Request("https://x/mcp"), env, deps);
   assert.equal(r.status, 401); assert.equal(ran.length, 0);
+  assert.ok(!(await chat(ok, {})).headers.get("www-authenticate").includes("error="));
+  const refused = (await chat(ok, { authorization: "Bearer someone-else-entirely-1" })).headers.get("www-authenticate");
+  assert.match(refused, /error="invalid_token", error_description="phone refused"$/);
+  assert.ok(!refused.includes("someone-else"));
+});
+await test("the real owner check names why, and holds a relay grant without the phone", async () => {
+  const forwarded = status => ({ DEVICE: { idFromName: () => 1, get: () => ({ fetch: async url =>
+    String(url).includes("relay-kv") ? Response.json({ value: null }) : new Response("", { status }) }) } });
+  const ask = (header, status) => ownerBearer(new Request("https://x", { headers: header ? { authorization: header } : {} }), forwarded(status));
+  assert.deepEqual(await ask(null, 200), { ok: false, why: "" });
+  assert.deepEqual(await ask("Bearer " + "a".repeat(40), 200), { ok: true });
+  assert.deepEqual(await ask("Bearer " + "a".repeat(40), 401), { ok: false, why: "phone refused" });
+  assert.deepEqual(await ask("Bearer " + "a".repeat(40), 503), { ok: false, why: "phone offline" });
+  assert.deepEqual(await ask("Bearer rly_at_" + "a".repeat(64), 200), { ok: false, why: "unknown or expired relay grant" });
 });
 await test("tool calls come back in OpenAI shape, thinking off, output capped", async () => {
   const r = await chat({ ...ok, max_tokens: 5000, temperature: 0 }); assert.equal(r.status, 200);
@@ -63,6 +78,13 @@ await test("a quota answer of the model is 429 quota, another failure is not", a
   let r = await chat(ok, owner, boom("you have used up your daily free allocation of 10,000 neurons"));
   assert.equal(r.status, 429); assert.equal(await code(r), "quota");
   r = await chat(ok, owner, boom("upstream broke")); assert.equal(r.status, 502); assert.equal(await code(r), "error");
+});
+await test("a prompt too long is not taken for a spent quota", async () => {
+  const boom = message => ({ AI: { run: async () => { throw Error(message); } } });
+  const r = await chat(ok, owner, boom("8007: exceeds the context window limit"));
+  assert.equal(r.status, 400); assert.equal(await code(r), "context_length_exceeded");
+  assert.equal(await code(await chat(ok, owner, boom("rate limit of the upstream"))), "error");
+  assert.equal(await code(await chat(ok, owner, boom("3040: capacity temporarily exceeded"))), "quota");
 });
 await test("ask_qwen answers with its road, and the phone's tool list carries it, online or offline", async () => {
   const rpc = { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "ask_qwen", arguments: { prompt: "why", context: "log" } } };

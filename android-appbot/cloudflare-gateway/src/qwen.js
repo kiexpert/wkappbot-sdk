@@ -1,8 +1,8 @@
 // The owner's own Qwen ("myqwen"), one core behind two doors: POST /v1/chat/completions (OpenAI shape) and the MCP
 // tool ask_qwen. The model is Workers AI's; nothing of a prompt or an answer is logged or stored. The answer is data:
 // the gateway starts no tool and changes nothing because of it, it only hands tool_calls back to the caller.
-import { QA_MODEL } from "./qa.js";
-import { getDeviceStub, noStore, phoneAcceptsBearer, relayStore } from "./gateway-shared.js";
+import { QA_MODEL, isQuota } from "./qa.js";
+import { BASE, getDeviceStub, noStore, relayStore } from "./gateway-shared.js";
 import { relayPhoneToken } from "./relay-oauth.js";
 
 export const MODEL_NAME = "myqwen";
@@ -35,17 +35,30 @@ export const budgetCall = env => async (door, neurons) => (await getDeviceStub(e
 const SECRET = /gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}|rly_(?:at|rt|cd)_[0-9a-f]{32,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----/;
 export const looksSecret = value => SECRET.test(JSON.stringify(value) || "");
 
-const fail = (status, code, message) => Response.json({ error: { message, type: status === 429 ? "rate_limit_error" : "invalid_request_error", code } },
-  { status, headers: noStore });
+const fail = (status, code, message, headers = {}) => Response.json({ error: { message, type: status === 429 ? "rate_limit_error" : "invalid_request_error", code } },
+  { status, headers: { ...noStore, ...headers } });
+
+// RFC 6750: no error attribute when no credential came; else invalid_token with a coarse reason, never any of the token.
+export const challenge = why => 'Bearer resource_metadata="' + BASE + '/.well-known/oauth-protected-resource", scope="appbot:control"' +
+  (why ? ', error="invalid_token", error_description="' + why + '"' : "");
 
 // The same owner check as /mcp. A relay grant is the gateway's own record and holds with the phone offline; any other
-// bearer is the phone's to judge, so without the phone it is refused.
+// bearer is the phone's to judge, so without the phone it is refused. Returns { ok } or { ok: false, why }.
 export async function ownerBearer(request, env) {
-  const token = /^Bearer ([\x21-\x7e]{16,4096})$/.exec(request.headers.get("authorization") || "")?.[1];
-  if (!token || !env.DEVICE) return false;
+  const header = request.headers.get("authorization");
+  if (!header) return { ok: false, why: "" };
+  const token = /^Bearer ([\x21-\x7e]{16,4096})$/.exec(header)?.[1];
+  if (!token || !env.DEVICE) return { ok: false, why: "not a bearer this gateway takes" };
   const stub = getDeviceStub(env);
-  if (token.startsWith("rly_")) return !!(await relayPhoneToken(relayStore(stub), token, () => Date.now()));
-  return phoneAcceptsBearer(stub, token).catch(() => false);
+  if (token.startsWith("rly_"))
+    return (await relayPhoneToken(relayStore(stub), token, () => Date.now())) ? { ok: true }
+      : { ok: false, why: "unknown or expired relay grant" };
+  const probe = await stub.fetch("https://device.internal/forward", { method: "POST",
+    headers: { "content-type": "application/json" }, body: JSON.stringify({ method: "POST", path: "/mcp",
+      headers: { authorization: header, "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }) }).catch(() => null);
+  if (probe?.status === 200) return { ok: true };
+  return { ok: false, why: !probe || probe.status === 503 || probe.status === 504 ? "phone offline" : "phone refused" };
 }
 
 // One model call inside the budget. Returns { out } or { status, code, message }.
@@ -58,8 +71,9 @@ export async function run(env, input, spend) {
     await spend("chat", neuronsOf(out?.usage));
     return { out };
   } catch (error) {
-    const quota = /neuron|quota|allocation|limit|429|3040|4006/i.test(String(error?.message || error));
-    return quota ? { status: 429, code: "quota", message: "Workers AI refused the call for quota; it returns at 00:00 UTC." }
+    if (/context (?:window|length)|maximum context|too (?:long|large)/i.test(String(error?.message || error)))
+      return { status: 400, code: "context_length_exceeded", message: "The prompt is longer than the model takes." };
+    return isQuota(error) ? { status: 429, code: "quota", message: "Workers AI refused the call for quota; it returns at 00:00 UTC." }
       : { status: 502, code: "error", message: "The model call failed." };
   }
 }
@@ -67,7 +81,8 @@ export async function run(env, input, spend) {
 // POST /v1/chat/completions. deps: authorize(request, env), spend(door, neurons).
 export async function handleChat(request, env, deps = {}) {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
-  if (!(await (deps.authorize || ownerBearer)(request, env))) return fail(401, "unauthorized", "Owner sign-in required.");
+  const who = await (deps.authorize || ownerBearer)(request, env);
+  if (!who.ok) return fail(401, "unauthorized", "Owner sign-in required.", { "WWW-Authenticate": challenge(who.why) });
   if (Number(request.headers.get("content-length")) > MAX_BODY) return fail(413, "too-large", "Request too large.");
   const raw = await request.text();
   if (raw.length > MAX_BODY) return fail(413, "too-large", "Request too large.");
@@ -104,8 +119,8 @@ const toolText = (id, text, isError) => rpc(id, { content: [{ type: "text", text
 export async function interceptAsk(body, request, env, deps = {}) {
   let msg; try { msg = JSON.parse(body); } catch { return null; }
   if (msg?.method !== "tools/call" || msg.params?.name !== ASK_TOOL.name || msg.id === undefined) return null;
-  if (!(await (deps.authorize || ownerBearer)(request, env)))
-    return new Response("", { status: 401, headers: noStore });
+  const who = await (deps.authorize || ownerBearer)(request, env);
+  if (!who.ok) return new Response("", { status: 401, headers: { ...noStore, "WWW-Authenticate": challenge(who.why) } });
   const { prompt, context } = msg.params.arguments || {};
   if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 20000 ||
       context !== undefined && (typeof context !== "string" || context.length > 40000))
@@ -125,7 +140,7 @@ export async function withAskTool(body, reply, request, env, deps = {}) {
   let msg; try { msg = JSON.parse(body); } catch { return reply; }
   if (msg?.method !== "tools/list" || msg.id === undefined) return reply;
   if (reply.status === 503)
-    return await (deps.authorize || ownerBearer)(request, env) ? rpc(msg.id, { tools: [ASK_TOOL] }) : reply;
+    return (await (deps.authorize || ownerBearer)(request, env)).ok ? rpc(msg.id, { tools: [ASK_TOOL] }) : reply;
   if (!reply.ok) return reply;
   const answer = await reply.clone().json().catch(() => null);
   const tools = answer?.result?.tools;

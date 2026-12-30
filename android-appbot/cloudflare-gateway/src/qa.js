@@ -51,6 +51,11 @@ export async function refusal(token, { keys = githubKeys, now = () => Date.now()
   return null;
 }
 
+// Workers AI's own wording for a used-up allowance or a rate limit. A bare "limit" is not one: "context window limit"
+// means the prompt is too long, and a caller must not take that for a spent quota.
+export const isQuota = error => error?.status === 429 ||
+  /neurons?\b|daily free allocation|\b(?:3040|4006)\b|\bstatus(?: code)?:? ?429\b|429 too many/i.test(String(error?.message || error));
+
 // The day's counter lives in the Durable Object; a call is counted before the model runs, so failures count too.
 export async function countCall(storage, now) {
   const day = "qa-calls:" + new Date(now).toISOString().slice(0, 10);
@@ -84,7 +89,7 @@ export async function handleQa(request, env, deps) {
     if (typeof text !== "string") return reply(502, { ok: false, reason: "error" });
     return reply(200, { ok: true, text: text.slice(0, 2000), usage: out.usage || null });
   } catch (error) {
-    const quota = /neuron|quota|allocation|limit|429|3040|4006/i.test(String(error?.message || error));
+    const quota = isQuota(error);
     return reply(quota ? 429 : 502, { ok: false, reason: quota ? "quota" : "error" });
   }
 }
