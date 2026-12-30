@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# Resolves the WkHush capture tracker JNI for CI and stages it through build-wkhush.sh.
+#
+# Usage: ci-wkhush.sh NDK STAGING ABI [STATE_FILE]
+#        ci-wkhush.sh                      (self-test; needs no NDK and no network)
+#
+# Resolution order (first available wins):
+#   1. WKHUSH_PREBUILT_DIR / WKHUSH_SRC_DIR already set by the caller
+#   2. in-repo experiments/wk-shorthand-cpp (legacy; present until the public cleanup merge)
+#   3. prebuilt artifact from the private core release: WK_WKHUSH_PREBUILT_RELEASE names a release of
+#      CORE_REPO (default kiexpert/WKAppBot) with asset wkhush-prebuilt.tar.gz; needs WKAPPBOT_CORE_PAT.
+#      WK_WKHUSH_PREBUILT_SHA256, when set, must match the tarball digest.
+#   4. sparse checkout of the private core's wkhush/shorthand-cpp at WK_WKHUSH_CORE_REF (default WKSH_COMMIT,
+#      else main); needs WKAPPBOT_CORE_PAT.
+#   5. WKHUSH_ALLOW_STUB=1: skip (no digest, no shim); the job builds without the WkHush tracker.
+#
+# State: WK_WKHUSH_SHA (64-hex digest, or empty when skipped) and WK_WKHUSH_SHIM (path to run_wasi_shim.js,
+# or empty) are appended to $GITHUB_ENV, written as sha= / shim= to $GITHUB_OUTPUT, and written as shell
+# assignments to STATE_FILE when one is given (for use in the same step).
+set -euo pipefail
+root="$(cd "$(dirname "$0")/../../.." && pwd)"
+legacy="$root/experiments/wk-shorthand-cpp"
+build="$root/android-appbot/scripts/dictation-native/build-wkhush.sh"
+shim_fallback="$root/android-appbot/scripts/dictation-native/wasm/run_wasi_shim.js"
+core_repo="${CORE_REPO:-kiexpert/WKAppBot}"
+
+note() { echo "ci-wkhush: $*" >&2; }
+
+emit() {  # SHA SHIM STATE_FILE
+  local sha="$1" shim="$2" state="${3:-}"
+  if [[ -n "${GITHUB_ENV:-}" ]]; then
+    { echo "WK_WKHUSH_SHA=$sha"; echo "WK_WKHUSH_SHIM=$shim"; } >> "$GITHUB_ENV"
+  fi
+  if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    { echo "sha=$sha"; echo "shim=$shim"; } >> "$GITHUB_OUTPUT"
+  fi
+  if [[ -n "$state" ]]; then
+    printf "WK_WKHUSH_SHA='%s'\nWK_WKHUSH_SHIM='%s'\n" "$sha" "$shim" > "$state"
+  fi
+}
+
+if [[ $# == 0 ]]; then
+  # script-selftest.yml runs every changed .sh with no arguments on Windows: check syntax and the argument guard.
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  bash -n "$0"
+  rc=0
+  bash "$0" "$tmp" "$tmp/out" >/dev/null 2>&1 || rc=$?
+  [[ $rc == 2 ]] || { echo "FAIL: a call without an ABI returned $rc, expected 2"; exit 1; }
+  rc=0
+  bash "$0" "$tmp" "$tmp/out" mips >/dev/null 2>&1 || rc=$?
+  [[ $rc == 2 ]] || { echo "FAIL: a wrong ABI returned $rc, expected 2"; exit 1; }
+  [[ ! -e "$tmp/out" ]] || { echo 'FAIL: a refused call created the staging folder'; exit 1; }
+  echo 'PASS: syntax ok, a call without an ABI or with a wrong ABI exits 2, no staging folder created'
+  exit 0
+fi
+[[ $# == 3 || $# == 4 ]] || { echo 'Usage: ci-wkhush.sh NDK STAGING ABI [STATE_FILE]' >&2; exit 2; }
+state="${4:-}"
+case "$3" in arm64-v8a|x86_64) ;; *) exit 2;; esac
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+# 3) prebuilt artifact from a private core release. return 2 = digest mismatch (fatal), 1 = not usable.
+try_prebuilt_release() {
+  [[ -n "${WK_WKHUSH_PREBUILT_RELEASE:-}" && -n "${WKAPPBOT_CORE_PAT:-}" ]] || return 1
+  local dl="$tmp/prebuilt-dl" tgz got
+  mkdir -p "$dl"
+  if ! GH_TOKEN="$WKAPPBOT_CORE_PAT" gh release download "$WK_WKHUSH_PREBUILT_RELEASE" --repo "$core_repo" \
+      --pattern wkhush-prebuilt.tar.gz --dir "$dl" --clobber >/dev/null 2>&1; then
+    note "prebuilt release $WK_WKHUSH_PREBUILT_RELEASE of $core_repo has no downloadable wkhush-prebuilt.tar.gz"
+    return 1
+  fi
+  tgz="$dl/wkhush-prebuilt.tar.gz"
+  # The tarball digest (repository variable) is the trust anchor; the SHA256SUMS inside it only checks the copy.
+  if [[ ! "${WK_WKHUSH_PREBUILT_SHA256:-}" =~ ^[a-fA-F0-9]{64}$ ]]; then
+    echo "::error::WK_WKHUSH_PREBUILT_RELEASE is set but WK_WKHUSH_PREBUILT_SHA256 is missing or not a 64-hex SHA-256; refusing the unverified prebuilt tarball" >&2
+    return 2
+  fi
+  got="$(sha256sum "$tgz" | cut -d' ' -f1)"
+  if [[ "$got" != "${WK_WKHUSH_PREBUILT_SHA256,,}" ]]; then
+    echo "::error::wkhush-prebuilt.tar.gz sha256 $got does not match WK_WKHUSH_PREBUILT_SHA256" >&2
+    return 2
+  fi
+  mkdir -p "$tmp/prebuilt"
+  tar -xzf "$tgz" -C "$tmp/prebuilt" || return 1
+  [[ -f "$tmp/prebuilt/$3/libwk_shorthand_jni.so" ]] || {
+    note "wkhush-prebuilt.tar.gz has no $3/libwk_shorthand_jni.so"
+    return 1
+  }
+  export WKHUSH_PREBUILT_DIR="$tmp/prebuilt"
+  return 0
+}
+
+# 4) private core sparse checkout of wkhush/shorthand-cpp. Never prints the token.
+try_core_source() {
+  [[ -n "${WKAPPBOT_CORE_PAT:-}" ]] || return 1
+  local dir="$tmp/core-src" ref="${WK_WKHUSH_CORE_REF:-${WKSH_COMMIT:-main}}"
+  local url="https://x-access-token:${WKAPPBOT_CORE_PAT}@github.com/${core_repo}.git"
+  git init -q "$dir" || return 1
+  git -C "$dir" remote add origin "$url" >/dev/null 2>&1 || return 1
+  git -C "$dir" sparse-checkout set --no-cone '/wkhush/shorthand-cpp/' >/dev/null 2>&1 || return 1
+  if ! git -C "$dir" fetch -q --depth 1 --filter=blob:none origin "$ref" >/dev/null 2>&1; then
+    note "private core $core_repo@$ref could not be fetched for wkhush/shorthand-cpp"
+    return 1
+  fi
+  if ! git -C "$dir" -c advice.detachedHead=false checkout -q FETCH_HEAD >/dev/null 2>&1; then
+    return 1
+  fi
+  git -C "$dir" remote remove origin >/dev/null 2>&1 || true
+  [[ -f "$dir/wkhush/shorthand-cpp/CMakeLists.txt" ]] || {
+    note "private core $core_repo@$ref has no wkhush/shorthand-cpp/CMakeLists.txt"
+    return 1
+  }
+  export WKHUSH_SRC_DIR="$dir/wkhush/shorthand-cpp"
+  if [[ -f "$dir/wkhush/shorthand-cpp/wasm/run_wasi_shim.js" ]]; then
+    export WKHUSH_WASM_SHIM="$dir/wkhush/shorthand-cpp/wasm/run_wasi_shim.js"
+  fi
+  return 0
+}
+
+if [[ -n "${WKHUSH_PREBUILT_DIR:-}" || -n "${WKHUSH_SRC_DIR:-}" ]]; then
+  :
+elif [[ -f "$legacy/CMakeLists.txt" ]]; then
+  :
+else
+  rc=0
+  try_prebuilt_release || rc=$?
+  if [[ $rc == 2 ]]; then exit 1; fi
+  if [[ $rc != 0 ]]; then
+    if ! try_core_source; then
+      if [[ "${WKHUSH_ALLOW_STUB:-}" == "1" ]]; then
+        echo "::notice::WkHush: no prebuilt artifact, private core source or in-repo source; building without the WkHush capture tracker (WKHUSH_ALLOW_STUB=1)"
+        emit "" "" "$state"
+        exit 0
+      fi
+      echo "::error::WkHush unavailable: set WK_WKHUSH_PREBUILT_RELEASE (private release with wkhush-prebuilt.tar.gz), or WK_WKHUSH_CORE_REF + WKAPPBOT_CORE_PAT to build from private core wkhush/shorthand-cpp, or WKHUSH_ALLOW_STUB=1 to build without the tracker" >&2
+      exit 1
+    fi
+  fi
+fi
+
+# Which run_wasi_shim.js this run should ship (empty -> build.gradle.kts falls back to its bundled copy).
+shim=""
+if [[ -n "${WKHUSH_WASM_SHIM:-}" && -f "$WKHUSH_WASM_SHIM" ]]; then
+  shim="$WKHUSH_WASM_SHIM"
+elif [[ -n "${WKHUSH_PREBUILT_DIR:-}" ]]; then
+  for c in "$WKHUSH_PREBUILT_DIR/run_wasi_shim.js" "$WKHUSH_PREBUILT_DIR/wasm/run_wasi_shim.js"; do
+    if [[ -f "$c" ]]; then shim="$c"; break; fi
+  done
+fi
+if [[ -z "$shim" && -n "${WKHUSH_SRC_DIR:-}" && -f "$WKHUSH_SRC_DIR/wasm/run_wasi_shim.js" ]]; then
+  shim="$WKHUSH_SRC_DIR/wasm/run_wasi_shim.js"
+fi
+if [[ -z "$shim" && -f "$legacy/wasm/run_wasi_shim.js" ]]; then
+  shim="$legacy/wasm/run_wasi_shim.js"
+fi
+if [[ -z "$shim" && -f "$shim_fallback" ]]; then
+  shim="$shim_fallback"
+fi
+
+sha="$(bash "$build" "$1" "$2" "$3")"
+[[ "$sha" =~ ^[a-f0-9]{64}$ ]] || { echo "::error::build-wkhush.sh returned no 64-hex digest: '$sha'" >&2; exit 1; }
+emit "$sha" "$shim" "$state"
+note "WkHush $3 staged: sha256 $sha${shim:+ (wasm shim: $shim)}"
