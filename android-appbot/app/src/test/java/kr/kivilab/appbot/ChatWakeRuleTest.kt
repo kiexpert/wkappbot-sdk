@@ -45,7 +45,7 @@ class ChatWakeRuleTest {
         override fun pause(ms: Long) = onPause()
     }
 
-    private fun wake(p: Phone) = ChatWakeRule.wake(p, app, "Trip plan")
+    private fun wake(p: Phone, memory: WakeMemory = WakeMemory.Held()) = ChatWakeRule.wake(p, app, "Trip plan", memory)
 
     @Test fun anEmptyBoxGetsThePhraseAndTheButtonThatThenReadsSend() {
         val p = Phone()
@@ -66,8 +66,24 @@ class ChatWakeRuleTest {
 
     @Test fun aPhraseLeftBehindIsSentOnceNotTakenForADraft() {
         val p = Phone().apply { box = PHRASE }
-        assertEquals(Outcome.SENT, wake(p))
-        assertEquals(1, p.clicks); assertTrue(p.written.isEmpty())
+        val memory = WakeMemory.Held(typed = true)
+        assertEquals(Outcome.SENT, wake(p, memory))
+        assertEquals(1, p.clicks); assertTrue(p.written.isEmpty()); assertFalse(memory.typed)
+    }
+
+    @Test fun theSameWordsWithoutThatMemoryAreTheOwnersDraft() {
+        val p = Phone().apply { box = PHRASE }
+        assertEquals(Outcome.DRAFT, wake(p))
+        assertEquals(PHRASE, p.box); assertEquals(0, p.clicks); assertTrue(p.written.isEmpty())
+    }
+
+    @Test fun aPhraseThatCannotBeTakenBackIsRememberedAsOurs() {
+        val p = Phone(); p.onPause = { p.front = "com.kakao.talk" }
+        val memory = WakeMemory.Held()
+        assertEquals(Outcome.NOT_SENT, wake(p, memory))
+        assertTrue(memory.typed)
+        p.front = app; p.onPause = {}
+        assertEquals(Outcome.SENT, wake(p, memory)); assertEquals(1, p.clicks)
     }
 
     @Test fun anotherConversationAnotherAppOrARunningAnswerTypesNothing() {

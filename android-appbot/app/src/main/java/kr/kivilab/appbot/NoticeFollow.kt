@@ -97,6 +97,7 @@ internal class NoticeFollow(
         if (ChatWakeRule.input(snap) == null) return "no input field in front"
         val title = ChatWakeRule.title(snap)
         if (title.isBlank() || '\n' in title) return "no conversation title to tell it apart"
+        if (title.trim().lowercase() in DEFAULT_TITLES) return "the conversation still has the app's default title"
         val taken = synchronized(this) {
             followed.values.any { it !== state && it.target?.app == app && it.target?.title == title && clock() - it.seen < HELD_MS }
         }
@@ -119,6 +120,14 @@ internal class NoticeFollow(
     @Synchronized fun tellOnce(session: String): Boolean {
         val state = followed.entries.firstOrNull { it.key == session }?.value ?: return false
         return !state.told.also { state.told = true }
+    }
+
+    /** The typed-phrase memory of [session]'s target; kept in the store, so it outlives a restart. */
+    fun memory(session: String): WakeMemory = object : WakeMemory {
+        private val key = "typed:" + key(session)
+        override var typed: Boolean
+            get() = store.get(key) == "1"
+            set(value) = store.put(key, if (value) "1" else "")
     }
 
     /** For the trailing and repeated tries: still wakeable and something unread. */
@@ -152,6 +161,8 @@ internal class NoticeFollow(
         /** A conversation another session called from this recently stays that session's. */
         const val HELD_MS = 10L * 60_000
         private const val DETECT_MS = 1500L
+        /** Titles every fresh conversation carries, so they tell none apart. */
+        private val DEFAULT_TITLES = setOf("new chat", "새 채팅")
         private const val RENEW_MS = 3600_000L
     }
 }

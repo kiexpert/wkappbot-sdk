@@ -126,7 +126,7 @@ internal class McpDispatcher(
         // The lock stage is the shared McpGateStage; a debuggable call carrying __gate_probe is decided without running the tool.
         // A session that reached the phone from outside it can follow phone notices; sectors, diagnostics and loopback callers do not.
         val phoneNotices = !isolatedDiagnostic && verifiedSession != null && localHeader == null && verifiedSession !in sectorSessions
-        val gate = McpGateStage.before(registry.gate, verifiedSession, name, args, backend.gateBypassed(), backend.debuggable, phoneNotices) { refused ->
+        val gate = McpGateStage.before(registry.gate, verifiedSession, name, args, backend.gateBypassed(), backend.debuggable, phoneNotices, SessionLog.ownerKey(token)) { refused ->
             registry.recordRefusal(token)
             backend.noteError(refused.optJSONArray("content")?.optJSONObject(0)?.optString("text"))
             backend.refresh()

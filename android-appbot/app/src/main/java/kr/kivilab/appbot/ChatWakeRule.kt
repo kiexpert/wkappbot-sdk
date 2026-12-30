@@ -19,6 +19,13 @@ internal interface ChatDevice {
     fun pause(ms: Long)
 }
 
+/** Whether AppBot itself typed the phrase for this target and has neither sent nor taken it back. */
+internal interface WakeMemory {
+    var typed: Boolean
+
+    class Held(override var typed: Boolean = false) : WakeMemory
+}
+
 /**
  * How AppBot wakes a chat app for a notice. First rule: the owner's words are never touched: a box with text in it gets
  * nothing typed and nothing pressed. Controls are matched by name at the moment of use, never by a remembered place.
@@ -66,20 +73,22 @@ internal object ChatWakeRule {
     }
 
     /** One wake of [app] in the conversation titled [title]: every step is read back, and any difference presses nothing. */
-    fun wake(device: ChatDevice, app: String, title: String): Outcome {
+    fun wake(device: ChatDevice, app: String, title: String, memory: WakeMemory = WakeMemory.Held()): Outcome {
         fun here(): ChatSnap? = device.read()?.takeIf { it.app == app && title(it) == title }
         val first = device.read()?.takeIf { it.app == app } ?: return Outcome.NOT_IN_FRONT
         if (title.isBlank() || title(first) != title) return Outcome.OTHER_CONVERSATION
         if (busy(first)) return Outcome.BUSY
         val box = input(first) ?: return Outcome.NO_INPUT
-        // A box holding exactly the phrase is a try of ours that was left behind: go on to the press step.
-        if (box.text != PHRASE) {
+        // Only a phrase AppBot remembers typing for this target goes on to the press step; any other text is a draft.
+        if (box.text != PHRASE || !memory.typed) {
+            memory.typed = false
             if (box.text.isNotEmpty()) return Outcome.DRAFT
             if (!device.write(box, "", PHRASE)) return Outcome.DRAFT
+            memory.typed = true
         }
         // Take the phrase back only while the box holds exactly it; anything else is the owner's by now.
         fun abort(): Outcome {
-            here()?.let { s -> input(s)?.takeIf { it.text == PHRASE }?.let { device.write(it, PHRASE, "") } }
+            here()?.let { s -> input(s)?.takeIf { it.text == PHRASE }?.let { if (device.write(it, PHRASE, "")) memory.typed = false } }
             return Outcome.NOT_SENT
         }
         var found = false
@@ -97,6 +106,8 @@ internal object ChatWakeRule {
         if (busy(last)) return abort()
         val button = send(last, typed) ?: return abort()
         if (!device.click(button)) return abort()
+        // Pressed: whatever stays in the box is never pressed a second time.
+        memory.typed = false
         for (i in 0 until 8) {
             device.pause(250)
             val s = here() ?: return Outcome.SEND_UNKNOWN

@@ -86,6 +86,10 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
     /** True once this session made its subscribe call ([isSubscribe]); one is enough for the whole session. */
     fun subscribed(session: String): Boolean = session in subscribedSessions
     fun markSubscribed(session: String) { subscribedSessions.add(session) }
+    /** Sessions refused for the subscribe step, by caller: that caller's next subscribe call counts for them under any session id. */
+    private val owedByCaller = ConcurrentHashMap<String, MutableSet<String>>()
+
+    private fun creditSubscribe(caller: String) { owedByCaller.remove(caller)?.forEach(::markSubscribed) }
     private val states = ConcurrentHashMap<String, State>()
     @Volatile private var unverifiedRefusals = 0
 
@@ -101,7 +105,7 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
     }
 
     /** Decide one tools/call. [args] are the raw tool arguments (wkappbot_cli: `args` string or argv array). */
-    fun check(session: String?, tool: String, args: JSONObject, phoneNotices: Boolean = false): Decision {
+    fun check(session: String?, tool: String, args: JSONObject, phoneNotices: Boolean = false, caller: String? = null): Decision {
         val argv = if (tool == "wkappbot_cli") argvOf(args.opt("args")) else emptyList()
         val skillSearchWords = skillSearchWords(argv)
         if (skillSearchWords != null) {
@@ -109,10 +113,14 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
             if (!listRequired && session != null && skillSearchWords >= MIN_SEARCH_WORDS) state(session).lastSkillSearchAtMs = clock()
             return Decision.Allow
         }
+        // The client's session id may differ between calls: the subscribe call also settles what this caller was refused.
+        if (phoneNotices && caller != null && isSubscribe(tool, argv)) creditSubscribe(caller)
         // After the on-load read a session that can follow phone notices subscribes once; only the ways out stay open until then.
         if (phoneNotices && session != null && !subscribed(session) && onloadRead(session)) {
             if (isSubscribe(tool, argv)) { markSubscribed(session); return Decision.Allow }
-            return if (opensBeforeSubscribe(tool, argv)) Decision.Allow else refuse(session, "subscribe", SUBSCRIBE_TEXT)
+            if (opensBeforeSubscribe(tool, argv)) return Decision.Allow
+            if (caller != null && owedByCaller.size < MAX_SESSIONS) owedByCaller.getOrPut(caller) { ConcurrentHashMap.newKeySet() }.add(session)
+            return refuse(session, "subscribe", SUBSCRIBE_TEXT)
         }
         if (isBootstrap(tool, argv) || (!listRequired && isReadOnly(tool, argv))) return Decision.Allow
         if (session == null) return refuse(null, "no-session", NO_SESSION_TEXT)

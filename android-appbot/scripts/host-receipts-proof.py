@@ -85,6 +85,14 @@ call(A, "ai_recv", {"timeoutMs": 0})
 check("(b) fetch recovered: the read received earlier counts and ordinary lookup and action reach the fixture in session A",
       owed.startswith("REFUSED[subscribe-lock]") and 'ai_recv {"timeoutMs":0}' in owed and
       "Wi-Fi" in text(call(A, "a11y_windows", {})) and "a11y_tap ran" in text(call(A, "a11y_tap", {})))
+# A client whose session id changed between calls: the subscribe call under the new id settles the old one.
+E = init("receipts-rotating")
+receipt(E, kind="read", skill="on-load", hash=HASH, list_version="v-proof-1")
+receipt(E, kind="search", words=3)
+first = text(call(E, "a11y_tap", {}))
+call(init("receipts-rotating"), "ai_recv", {"timeoutMs": 0})
+check("a subscribe call under another session id is not asked for twice",
+      first.startswith("REFUSED[subscribe-lock]") and not text(call(E, "a11y_tap", {})).startswith("REFUSED[subscribe-lock]"))
 canonical = json.loads(text(call(A, "ai_recv", {"timeoutMs": 0})))
 connector = json.loads(text(call(A, "ai_notification_receive", {})))
 invalid = call(A, "ai_notification_receive", {"timeoutMs": -1})

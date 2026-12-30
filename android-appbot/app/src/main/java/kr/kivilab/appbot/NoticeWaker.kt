@@ -24,17 +24,17 @@ internal object NoticeWaker {
     // Its own limit, apart from ai_send wakes, one per chat app: a notice cannot swallow the wake of a message.
     private val trailing = TrailingWake(WakeDebounce()) { ms, task -> pool.schedule({ task() }, ms, TimeUnit.MILLISECONDS) }
 
-    fun offer(ctx: Context, target: NoticeTarget, stillWanted: () -> Boolean, tellOnce: () -> Boolean, tries: Int = 0) {
+    fun offer(ctx: Context, target: NoticeTarget, stillWanted: () -> Boolean, tellOnce: () -> Boolean, memory: WakeMemory, tries: Int = 0) {
         fun notify(app: Context) { if (tellOnce()) tap(app, target.app) }
         val app = ctx.applicationContext
         trailing.offer(target.app, stillWanted) {
             pool.execute {
                 val screen = Screen.of() ?: return@execute notify(app)
-                val outcome = runCatching { WindowCapture.activity.during { ChatWakeRule.wake(screen, target.app, target.title) } }
+                val outcome = runCatching { WindowCapture.activity.during { ChatWakeRule.wake(screen, target.app, target.title, memory) } }
                     .getOrElse { ChatWakeRule.Outcome.NOT_SENT }
                 Log.i(TAG, "notice wake ${target.app}: $outcome")
                 if (outcome.notify) notify(app)
-                if (outcome.again && tries + 1 < MAX_TRIES && stillWanted()) offer(app, target, stillWanted, tellOnce, tries + 1)
+                if (outcome.again && tries + 1 < MAX_TRIES && stillWanted()) offer(app, target, stillWanted, tellOnce, memory, tries + 1)
             }
         }
     }

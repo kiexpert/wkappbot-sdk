@@ -135,6 +135,28 @@ class NoticeFollowTest {
         assertEquals("subscribe", lock("new-id", "a11y_tap"))
     }
 
+    @Test fun aDefaultTitleIsNotRegisteredUntilTheConversationHasItsOwn() {
+        val core = core()
+        for (title in listOf("New chat", "새 채팅")) {
+            front = claude(title)
+            assertTrue(title, "default title" in core.follow.follow("t", null, "s1", "claude-ai", setOf(chat), true)!!)
+        }
+        front = claude()
+        assertTrue("target: registered" in core.follow.follow("t", null, "s1", "claude-ai", setOf(chat), true)!!)
+    }
+
+    @Test fun aSubscribeCallUnderAnotherSessionIdIsNeverAskedForTwice() {
+        val g = McpActionGate().apply { listRequired = true; setRequired(RequiredSkills("v1", mapOf("on-load" to "a".repeat(64)))) }
+        fun lock(session: String, tool: String, caller: String = "c1") =
+            (g.check(session, tool, org.json.JSONObject(), true, caller) as? McpActionGate.Decision.Refuse)?.lock
+        g.recordRead("x", "on-load", null, null); g.recordSearch("x", 3)
+        assertEquals("subscribe", lock("x", "a11y_tap"))
+        assertEquals("another caller's call does not count", "skills", lock("z", "ai_recv", "c2"))
+        assertEquals("subscribe", lock("x", "a11y_tap"))
+        lock("y", "ai_recv") // the call arrives under an id the read was not credited to
+        assertNull(lock("x", "a11y_tap"))
+    }
+
     @Test fun untilTheSubscribeCallOnlyTheWaysOutAreOpen() {
         val g = McpActionGate()
         fun refused(tool: String, vararg argv: String, notices: Boolean = true) = g.check("s", tool,
