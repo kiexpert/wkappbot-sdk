@@ -203,9 +203,25 @@ def idle(seconds):
     return walk
 
 
+def shown_then_web_then_idle(seconds):
+    """The view was on a screen and taken off it, then holds a web page of our own site, then is left alone."""
+    wait = seconds
+
+    def walk():
+        tool("browser_open", {"url": "data:text/html,<title>first</title>"})
+        owner_screen_and_back()
+        answer = tool("browser_open", {"url": "https://kiexpert.github.io/wkappbot-sdk/"})
+        if '"finished":true' not in answer.replace(" ", "").replace("\\", ""):
+            raise RuntimeError("our own web page did not finish loading")
+        time.sleep(wait)
+    return walk
+
+
 # (row, what happens before each measured open, how often)
 ROADS = {"idle-short": (("idle-30s", idle(30), 5), ("idle-4min", idle(240), 3)),
-         "idle-long": (("idle-6min30s", idle(390), 5),)}
+         "idle-long": (("idle-6min30s", idle(390), 5),),
+         "shown-web-idle": (("shown-web-30s", shown_then_web_then_idle(30), 2),
+                            ("shown-web-6min30s", shown_then_web_then_idle(390), 5))}
 failures = 0
 number = 0
 for road, prepare, rounds in ROADS[GROUP]:
