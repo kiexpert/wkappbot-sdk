@@ -43,9 +43,15 @@ browser consent is still required. The short owner code is rendered in a secure 
 accessible node text, clipboard export, or a tool response. No other tool is blocked while the
 screen is open. If the existing harness refuses `git login`, there is no UI, notification, or
 retry. Only a harness-approved call can ask the owner to open the normal setup notification.
-The app stores only the expiring user access credential, never its refresh token. After expiry,
-sign in again; the same repository resumes its private checkout and branch. Disconnect immediately
-clears local credentials; to revoke issuer-side access, the owner can also open GitHub's official
+The app keeps the expiring user access credential and, when GitHub issues one with it, the `ghr_`-prefixed
+refresh token and its expiry, in the same Keystore-encrypted enrollment. Within ten minutes of the access token's
+expiry, or after it, the first use of the sign-in spends the refresh token once on GitHub's pinned HTTPS endpoint
+for a new access token and the rotated refresh token, and saves both in one commit; one renewal runs at a time.
+A refusal, a lapsed refresh time or a network fault never erases the saved sign-in: only Disconnect or a new completed
+sign-in replaces it, and a refused renewal is asked again after five minutes. While GitHub cannot be reached for a
+due renewal the lapsed sign-in waits (`credential_renew_pending`, `github_sign_in_renew_later`); GitHub's refusal
+is what ends it in `credential_expired`. Token values never appear in a log, error or tool answer. Disconnect
+immediately clears local credentials; to revoke issuer-side access, the owner can also open GitHub's official
 authorization management page. No automatic issuer-side revoke is attempted.
 
 A GitHub write checks the saved sign-in before any consent card. With none, or an expired one, it raises the
@@ -54,11 +60,16 @@ app settings answers with its own error. The prompt lapses after five minutes on
 as long as the code. Network errors while waiting for approval are retried. When the approval arrives, a notification
 opens the repository choice, and `git status` reports how the last attempt ended (`lastSignIn`, kept in memory).
 
-On Android 9 and later "GitHub에서 승인" opens GitHub's device page inside AppBot, in a separate process with its
-own WebView data directory, and types the code (it presses nothing). The tool-driven browser cannot read that page
-or its cookies, the screen is `FLAG_SECURE`, only the enrollment screen can start it, and every tool call is refused
-while it is open. A call already running when it opens is not stopped. The GitHub session stays in that directory.
-The external browser remains as the second button.
+On Android 9 and later "GitHub에서 승인" opens GitHub's sign-in pages inside AppBot, in a separate process with its
+own WebView data directory: the device page and, when the flow leads there, the sign-in, two-factor and permission
+pages. The phone's password manager (Android Autofill) fills the sign-in name and password; the screen never asks
+for or stores the password. The app types the device code, presses Continue and Authorize only after this run's own
+code fill was confirmed, and presses Sign in once both fields are filled; two-factor and other pages are never
+pressed by the app. A one-time code that arrives as a phone notification is typed and confirmed for the one sign-in
+run that asked, on two-factor and new-device pages, never through the clipboard; an authenticator code is not read.
+The tool-driven browser cannot read that page or its cookies, the screen is `FLAG_SECURE`, only the enrollment
+screen can start it, and every tool call is refused while it is open. A call already running when it opens is not
+stopped. The GitHub session stays in that directory. The external browser remains as the second button.
 
 **The boundary is the installation and the owner's tick, no longer repository ids fixed in the build** (owner's
 order). The app id and installation id stay pinned; every repository of that installation with push permission, `main`
@@ -68,12 +79,16 @@ one commit. A call naming any of them works with the same sign-in, checked per r
 on one of them at a time (`git use OWNER/REPO`, `git status` lists them), each with its own checkout and working
 branch. An earlier single enrollment is read as a list of one. Disconnect removes the credential for all of them.
 
-The code page is opened as soon as the code is issued, and the eight one-character boxes are filled and read back
-(a single field is the fallback); a box the owner typed in is left as it is. While the sign-in screen is up,
-`app_focus`, `app_launch` and `intent` answer `owner_github_sign_in_in_progress`. The CI job "Owner sign-in page
-proof" runs this on an emulator against a local copy of the nine-box page, not against GitHub.
+The code page is opened as soon as the code is issued, and its one-character boxes are filled and read back: the
+nine-box page (`user-code-0..3,5..8`, with a read-only dash at 4) or the hyphen-less eight-box page (`0..7`), each
+box found by id and then by `name="user-code-N"`, with eight usable `input[data-next]` boxes in page order and a
+single field as the fallbacks; a box the owner typed in is left as it is. The page is asked again for up to 24 s
+(60 × 400 ms) until the boxes hold the code, and after a fill it is read back at 400, 900 and 1500 ms so a late
+re-render that empties the boxes is filled again. The fill script itself only types. While the sign-in screen is
+up, `app_focus`, `app_launch` and `intent` answer `owner_github_sign_in_in_progress`. The CI job "Owner sign-in
+page proof" runs this on an emulator against a local copy of the nine-box page, not against GitHub.
 
-Tests: `gradle :app:testDebugUnitTest --tests kr.kivilab.appbot.GitHubOwnerAuthTest --tests kr.kivilab.appbot.OwnerSignInFlowTest`.
+Tests: `gradle :app:testDebugUnitTest --tests kr.kivilab.appbot.GitHubOwnerAuthTest --tests kr.kivilab.appbot.OwnerSignInKeptTest --tests kr.kivilab.appbot.OwnerGitLoginStatusTest --tests kr.kivilab.appbot.OwnerSignInFlowTest --tests kr.kivilab.appbot.OwnerGitDeviceFlowTest --tests kr.kivilab.appbot.OwnerSignInCodeTest`.
 Before enabling for users, verify a registered app's real user token over GitHub HTTPS Basic
 auth in an isolated, approved repository via the actual WKAppBot native clone/push path, then
 verify an OAuth Device Bridge call cannot use other repositories/branches and revocation stops

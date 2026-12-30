@@ -206,6 +206,23 @@ class GitHubOwnerAuthTest {
         assertNull((other.poll(other.start()) as GitHubOwnerAuth.Poll.Granted).session.refresh)
     }
 
+    @Test fun onlyAGhrPrefixedRefreshTokenIsTakenForOne() {
+        fun session(payload: String): GitHubOwnerAuth.Session {
+            val replies = ArrayDeque(listOf(codes, payload))
+            val api = GitHubOwnerAuth(config) { JSONObject(replies.removeFirst()) }
+            return (api.poll(api.start()) as GitHubOwnerAuth.Poll.Granted).session
+        }
+        val withRefresh = """{"access_token":"$validToken","expires_in":28800,"scope":"","token_type":"bearer",
+            "refresh_token":"$refresh","refresh_token_expires_in":15811200}"""
+        assertEquals(refresh, session(withRefresh).refresh)
+        assertNull(session(withRefresh.replace("ghr_", "ghx_")).refresh)
+        assertNull(session(withRefresh.replace("ghr_", "ghu_")).refresh)
+        assertNull(session(withRefresh.replace(refresh, refresh + "x".repeat(300))).refresh)
+        assertNull(session(withRefresh.replace(refresh, "ghr_" + "R".repeat(16))).refresh)
+        assertTrue(GitHubOwnerAuth.isRefreshToken(refresh))
+        assertFalse(GitHubOwnerAuth.isRefreshToken(refresh.replace("ghr_", "ghx_")))
+    }
+
     @Test fun aRenewalSpendsTheRefreshTokenOnceAndReplacesBothValues() {
         val sent = mutableListOf<Request>()
         val newRefresh = "ghr_" + "S".repeat(24)
