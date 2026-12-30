@@ -35,7 +35,7 @@ internal object ExecGhAuth {
 
     // Verified on gh 2.102: at the top level `-h` (like `--hostname`) takes the host value (`gh -h github.com auth status`).
     private val TOP_VALUE_FLAGS = setOf("-R", "--repo", "-h", "--hostname")
-    private val AUTH_VALUE_FLAGS = setOf("-h", "--hostname")
+    private val AUTH_VALUE_FLAGS = setOf("-h", "--hostname", "-u", "--user")
 
     /** Index of the command word, skipping leading global flags; a top-level `-R/--repo/--hostname` takes a value. */
     private fun verbIndex(args: List<String>): Int {
@@ -86,6 +86,55 @@ internal object ExecGhAuth {
             "refresh" -> "gh auth refresh writes a GitHub credential to a plaintext config file"
             else -> null
         }
+    }
+
+    // The built-in commands that may carry the sign-in. An alias, an extension, config, codespace or any unknown word may not.
+    private val TOKEN_VERBS = setOf("api", "cache", "gist", "gpg-key", "issue", "label", "org", "pr", "project", "release",
+        "repo", "ruleset", "run", "search", "secret", "ssh-key", "status", "variable", "workflow")
+
+    fun mayCarryToken(args: List<String>): Boolean {
+        val verb = args.getOrNull(verbIndex(args))?.lowercase() ?: return false
+        if (verb in TOKEN_VERBS) return true
+        return verb == "auth" && args.drop(verbIndex(args) + 1).firstOrNull { !it.startsWith("-") }?.lowercase() == "status"
+    }
+
+    /** Why these arguments may not run while gh carries the sign-in: deletes, GraphQL mutations and bodies it cannot read. */
+    fun writeRefusal(args: List<String>): String? {
+        val at = verbIndex(args)
+        val verb = args.getOrNull(at)?.lowercase() ?: return null
+        if (verb != "api") return if (args.getOrNull(at + 1)?.lowercase() in setOf("delete", "delete-asset"))
+            "a delete command does not run with the saved sign-in" else null
+        val words = args.drop(at + 1)
+        for ((i, word) in words.withIndex()) {
+            val method = when {
+                word == "--method" -> words.getOrNull(i + 1)
+                word.startsWith("--method=") -> word.substringAfter('=')
+                word.startsWith("-") && !word.startsWith("--") && 'X' in word ->
+                    word.substringAfter('X').removePrefix("=").ifEmpty { words.getOrNull(i + 1).orEmpty() }
+                else -> null
+            }
+            if (method?.trim()?.equals("delete", ignoreCase = true) == true) return "a delete call does not run with the saved sign-in"
+        }
+        if (words.none { it.trim('/').equals("graphql", ignoreCase = true) }) return null
+        if (words.any { it.contains("mutation", ignoreCase = true) }) return "a GraphQL mutation does not run with the saved sign-in"
+        if (words.any { it == "--input" || it.startsWith("--input=") || "=@" in it })
+            return "a GraphQL call read from a file does not run with the saved sign-in"
+        return null
+    }
+
+    /** The exact token out of both streams; a stream cut at its cap may end in part of one, which goes too. */
+    fun mask(result: JSONObject, token: String): JSONObject {
+        for (name in listOf("stdout", "stderr")) {
+            var text = result.optString(name).replace(token, "[token]")
+            if (result.optBoolean("${name}Truncated")) {
+                val part = (token.length - 1 downTo 4).firstOrNull { text.endsWith(token.take(it)) }
+                if (part != null) text = text.dropLast(part) + "[token]"
+            }
+            if (result.has(name)) result.put(name, text)
+        }
+        if ("executable file not found" in result.optString("stderr"))
+            result.put("note", "this gh runs without git or other programs: name the repository with -R owner/name")
+        return result
     }
 
     /** The answer for a refused `exec gh`: fixed rule name only, nothing was run. */

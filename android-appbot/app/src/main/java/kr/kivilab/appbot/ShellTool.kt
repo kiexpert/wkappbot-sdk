@@ -88,11 +88,16 @@ object ShellTool {
         val shell = shell(ctx)
         val runtimes = runCatching { RuntimeHost.environment(ctx, dir) }.getOrDefault(emptyMap())
         val base: Map<String, String?> = runtimes + environment(ctx, shell.path, runtimes["PATH"]) + CliBroker.environment(ctx)
-        val env = ExecGhAuth.ghEnvironment(base, ghToken)
+        var env = ExecGhAuth.ghEnvironment(base, ghToken)
+        val private = ghToken?.let { File(ctx.cacheDir, "gh-" + java.util.UUID.randomUUID()) }
+        if (private != null) env = ExecGhHome.isolate(env, private)
         return try {
-            ShellProcess.run(listOf(program) + args, dir, env, timeoutSec * 1000, ::kill, started).toString()
+            val out = ShellProcess.run(listOf(program) + args, dir, env, timeoutSec * 1000, ::kill, started)
+            (if (ghToken != null) ExecGhAuth.mask(out, ghToken) else out).toString()
         } catch (e: java.io.IOException) {
             JSONObject().put("ok", false).put("error", "could not start ${program.substringAfterLast('/')}: ${e.message}").toString()
+        } finally {
+            private?.deleteRecursively()
         }
     }
 

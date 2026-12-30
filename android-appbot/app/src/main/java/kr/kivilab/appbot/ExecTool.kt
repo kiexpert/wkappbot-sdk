@@ -319,11 +319,12 @@ object ExecTool {
         var ghToken: String? = null
         if (b.name == "gh") {
             ExecGhAuth.argsRefusal(b.args)?.let { return ExecGhAuth.credentialAnswer(it) }
-            if (!ExecGhAuth.informational(b.args)) when (val auth = OwnerGitWorkspace.execGhAuth(ctx)) {
+            if (!ExecGhAuth.informational(b.args)) if (ExecGhAuth.mayCarryToken(b.args)) when (val auth = OwnerGitWorkspace.execGhAuth(ctx)) {
                 is ExecGhAuth.Result.Refused -> return ExecGhAuth.refusalAnswer(auth)
                 is ExecGhAuth.Result.Granted -> ghToken = auth.token
                 ExecGhAuth.Result.Off -> ghToken = null
             }
+            if (ghToken != null) ExecGhAuth.writeRefusal(b.args)?.let { return ExecGhAuth.credentialAnswer(it) }
         }
         Log.i("AppBotShell", "wkappbot_cli exec ${bundledSummary(b)} (${b.args.size} args)")
         val out = ShellTool.runProgram(ctx, program.path, b.args, dir, TIMEOUT_SEC, ghToken = ghToken)
