@@ -139,6 +139,11 @@
             </intent-filter>
         </service>
 
+        <!-- Hands one code to the sign-in page's run that asked (OwnerSignInCodeBridge); same app only, never a tool. -->
+        <service
+            android:name=".OwnerSignInCodeService"
+            android:exported="false" />
+
         <service
             android:name=".AppBotImeService"
             android:exported="true"

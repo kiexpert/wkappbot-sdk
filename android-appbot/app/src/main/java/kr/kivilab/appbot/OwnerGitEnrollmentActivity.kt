@@ -31,6 +31,8 @@ class OwnerGitEnrollmentActivity : Activity() {
     private var deviceCode: String? = null
     private var signInClient = ""
     @Volatile private var pollWake: CountDownLatch? = null
+    private var statusLine: TextView? = null
+    private var pageRetries = 0
 
     private var inFront = false
 
@@ -46,14 +48,32 @@ class OwnerGitEnrollmentActivity : Activity() {
 
     /** AppBot's own page needs a separate WebView directory (Android 9+); older phones use their browser. */
     private fun openApprovalPage() {
-        val value = deviceCode ?: return
+        if (deviceCode == null) return
         if (Build.VERSION.SDK_INT < 28) { openExternal(GitHubOwnerAuth.VERIFY_URL); return }
-        val started = OwnerSignInPage.open(SystemClock.elapsedRealtime()) {
+        if (openInApp(null)) { pageRetries = 0; return }
+        // Android 9+ never leaves the app here: retry inside it a few times, with one line on the screen.
+        if (pageRetries++ < PAGE_RETRIES) {
+            statusLine?.text = "GitHub 페이지를 앱 안에서 다시 열고 있어요."
+            window.decorView.postDelayed({ openApprovalPage() }, PAGE_RETRY_MS)
+        } else statusLine?.text = "GitHub 페이지를 앱 안에서 열지 못했어요. 다시 눌러 주세요."
+    }
+
+    /** Opens [target] (null = the device-code page) inside AppBot's own sign-in page; Android 9+ only. */
+    private fun openInApp(target: String?): Boolean {
+        val run = OwnerSignInCodeRuns.issue()
+        return OwnerSignInPage.open(SystemClock.elapsedRealtime()) {
             startActivityForResult(Intent(this, OwnerSignInPageActivity::class.java)
-                .putExtra(OwnerSignInPageActivity.EXTRA_CODE, value)
-                .putExtra(OwnerSignInPageActivity.EXTRA_CLIENT, signInClient), SIGN_IN_PAGE)
+                .putExtra(OwnerSignInPageActivity.EXTRA_CODE, deviceCode)
+                .putExtra(OwnerSignInPageActivity.EXTRA_CLIENT, signInClient)
+                .putExtra(OwnerSignInCodeBridge.EXTRA_RUN, run)
+                .putExtra(OwnerSignInPageActivity.EXTRA_PAGE, target), SIGN_IN_PAGE)
         }
-        if (!started) openExternal(GitHubOwnerAuth.VERIFY_URL)
+    }
+
+    /** The permission page opens in the same in-app sign-in page on Android 9+; Android 8 uses the outside browser. */
+    private fun openManagement() {
+        if (Build.VERSION.SDK_INT < 28) { openExternal(GITHUB_PERMISSIONS); return }
+        if (!openInApp(GITHUB_PERMISSIONS)) statusLine?.text = "GitHub 권한 페이지를 앱 안에서 열지 못했어요."
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -80,7 +100,7 @@ class OwnerGitEnrollmentActivity : Activity() {
         fun label(value: String) = TextView(this).apply { text = value; page.addView(this) }
         fun button(value: String) = Button(this).apply { text = value; page.addView(this) }
         label("GitHub에 로그인하면 앱봇이 쓸 저장소가 모두 선택된 채로 보여요. 한 번 누르면 연결돼요. 토큰은 입력하지 않아요.")
-        val status = label("")
+        val status = label("").also { statusLine = it }
         val code = GitHubVerificationCodeView(this, status.currentTextColor).also { page.addView(it) }
         val browser = button("GitHub에서 승인").apply { visibility = View.GONE }
         val external = button("다른 브라우저에서 승인").apply { visibility = View.GONE }
@@ -88,7 +108,7 @@ class OwnerGitEnrollmentActivity : Activity() {
         val stop = button("연결 끊기")
         val cancel = button("로그인 취소").apply { isEnabled = false }
         val revokeOnline = button("GitHub 권한 관리").apply {
-            setOnClickListener { openExternal("https://github.com/settings/apps/authorizations") }
+            setOnClickListener { openManagement() }
         }
         revokeOnline.isEnabled = true
         external.setOnClickListener { openExternal(GitHubOwnerAuth.VERIFY_URL) }
@@ -142,7 +162,8 @@ class OwnerGitEnrollmentActivity : Activity() {
                         code.setCode(challenge.code)
                         deviceCode = challenge.code
                         browser.visibility = View.VISIBLE
-                        external.visibility = View.VISIBLE
+                        // The other-browser button exists only where the outside browser is the sole option (Android 8).
+                        external.visibility = if (Build.VERSION.SDK_INT < 28) View.VISIBLE else View.GONE
                         // The owner just pressed sign-in: go on to the page. The buttons stay for a retry.
                         if (inFront) openApprovalPage()
                     }
@@ -278,5 +299,9 @@ class OwnerGitEnrollmentActivity : Activity() {
         super.onDestroy()
     }
 
-    private companion object { const val OWNER_CONFIRM = 7115; const val SIGN_IN_PAGE = 7116 }
+    private companion object {
+        const val OWNER_CONFIRM = 7115; const val SIGN_IN_PAGE = 7116
+        const val PAGE_RETRIES = 3; const val PAGE_RETRY_MS = 1_000L
+        const val GITHUB_PERMISSIONS = "https://github.com/settings/apps/authorizations"
+    }
 }

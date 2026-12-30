@@ -19,7 +19,8 @@ import android.webkit.WebViewClient
  *
  * The phone's password manager (Android Autofill) fills the sign-in fields; this screen never asks for or stores the
  * password. It types the device code, presses Continue after its own fill, presses Sign in once both fields are filled,
- * and presses Authorize only after its own fill. Two-factor pages are never touched.
+ * and presses Authorize only after its own fill. A code that arrives as a phone notification, for a two-factor or new-device
+ * page, is typed and confirmed by [OwnerSignInCodeBridge]; no other control of those pages is touched.
  */
 class OwnerSignInPageActivity : Activity() {
     private var web: WebView? = null
@@ -31,7 +32,8 @@ class OwnerSignInPageActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val code = OwnerGitDeviceFlow.clipboardCode(intent.getStringExtra(EXTRA_CODE))
-        if (Build.VERSION.SDK_INT < 28 || code == null ||
+        val target = intent.getStringExtra(EXTRA_PAGE) // the permission page, opened in place of the device-code page
+        if (Build.VERSION.SDK_INT < 28 || (code == null && target == null) ||
             callingActivity?.className != OwnerGitEnrollmentActivity::class.java.name || !ownDataDirectory()) {
             finish()
             return
@@ -40,6 +42,7 @@ class OwnerSignInPageActivity : Activity() {
         clientId = intent.getStringExtra(EXTRA_CLIENT).orEmpty()
         // Release builds: github.com. A debug build may stand in a loopback server for the emulator proof.
         val endpoints = GitHubEndpoints.current(this)
+        if (target != null && !OwnerSignInPage.allows(target, endpoints.web)) { finish(); return }
         val view = WebView(this)
         web = view
         view.settings.javaScriptEnabled = true
@@ -64,16 +67,18 @@ class OwnerSignInPageActivity : Activity() {
             override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean { finish(); return true }
         }
         setContentView(view)
-        view.loadUrl(endpoints.verifyUrl)
+        view.loadUrl(target ?: endpoints.verifyUrl)
         // The page never outlives the longest device code.
         view.postDelayed({ finish() }, OwnerSignInPage.MAX_OPEN_MS)
     }
 
-    private fun arrived(view: WebView, url: String, web: String, code: String) {
+    private fun arrived(view: WebView, url: String, web: String, code: String?) {
+        OwnerSignInCodeBridge.pageArrived(this, view, url, web)
         val page = OwnerGitDeviceFlow.page(url, web)
         if (page == OwnerGitDeviceFlow.Page.APPROVED) { setResult(RESULT_OK); finish(); return }
         val run = ++filling
-        if (page == OwnerGitDeviceFlow.Page.DEVICE_CODE) { fill(view, web, code, run, 0, confirmed = false); return }
+        // With the permission page there is no code of this run: nothing is filled, so Continue and Authorize never follow.
+        if (page == OwnerGitDeviceFlow.Page.DEVICE_CODE) { if (code != null) fill(view, web, code, run, 0, confirmed = false); return }
         val signIn = OwnerGitDeviceFlow.signInPage(url, clientId, web)
         if (signIn == OwnerGitDeviceFlow.SignInPage.LOGIN) view.evaluateJavascript(OwnerGitDeviceFlow.focusLoginScript()) {}
         OwnerGitDeviceFlow.decide(page, signIn, ownCodeFilled, done)?.let { press(view, code, run, 0, it) }
@@ -101,7 +106,7 @@ class OwnerSignInPageActivity : Activity() {
     }
 
     /** One press, retried while the page is not ready (the autofill or the owner's tap may still be coming). */
-    private fun press(view: WebView, code: String, run: Int, attempt: Int, kind: OwnerGitDeviceFlow.Press) {
+    private fun press(view: WebView, code: String?, run: Int, attempt: Int, kind: OwnerGitDeviceFlow.Press) {
         if (run != filling || isFinishing || kind in done) return
         view.evaluateJavascript(OwnerGitDeviceFlow.pressScript(kind, code)) { answer ->
             when (OwnerGitDeviceFlow.answer(answer)) {
@@ -119,6 +124,7 @@ class OwnerSignInPageActivity : Activity() {
     }
 
     override fun onDestroy() {
+        OwnerSignInCodeBridge.pageClosed()
         web?.destroy()
         web = null
         super.onDestroy()
@@ -127,6 +133,7 @@ class OwnerSignInPageActivity : Activity() {
     companion object {
         const val EXTRA_CODE = "code"
         const val EXTRA_CLIENT = "client"
+        const val EXTRA_PAGE = "page"
         private const val FILL_ATTEMPTS = 30
         /** 150 x 400 ms = 60 s: enough for the phone's saved-password suggestion to be tapped and filled. */
         private const val PRESS_ATTEMPTS = 150
