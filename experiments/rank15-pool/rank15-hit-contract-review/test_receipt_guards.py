@@ -64,7 +64,7 @@ class ReceiptTests(unittest.TestCase):
                         "update tokens set receipt_sha256=NULL where row_kind='confirmed-evidence'"):
                 with self.assertRaises(sqlite3.IntegrityError):c.execute(sql)
                 c.rollback()
-    def test_connection_without_fixture_capability(self):
+    def test_connection_with_deny_fixture_capability(self):
         with tempfile.TemporaryDirectory() as t:
             db=Path(t)/'x.sqlite'
             with closing(sqlite3.connect(db)) as c:
@@ -73,8 +73,15 @@ class ReceiptTests(unittest.TestCase):
                 row=copy_row(c,'confirmed-receipt')
                 row.update(sha256='f'*64,observation_sha256='e'*64)
             with closing(sqlite3.connect(db)) as c:
-                # An unmanaged connection has no callback; it cannot admit a receipt.
-                with self.assertRaises(sqlite3.DatabaseError):insert(c,row)
+                # Registered deny callback reaches the guard, rather than failing
+                # on missing SQL function resolution. Ordinary legacy writes still work.
+                setup_connection(c)
+                c.execute("insert into tokens(sha256,lang,label,mode,frames_blob,created_at) values('legacy','ko','가','normal',x'0000','fixture')")
+                c.commit()
+                with self.assertRaisesRegex(sqlite3.IntegrityError,'^receipt requires trusted fixture admission$'):
+                    insert(c,row)
+                c.rollback()
+                self.assertEqual(counts(c),{'legacy-observation':1,'confirmed-receipt':1,'confirmed-evidence':1,'confirmed-pair':1})
                 self.assertEqual(pairs(c),[('가',1)])
     def test_key_constraints_without_replacement_trigger(self):
         # Prove unique indexes themselves, independent of the redundant guard.

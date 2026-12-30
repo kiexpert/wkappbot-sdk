@@ -124,8 +124,9 @@ def fixture_confirm(c, event, proof, fail_after_evidence=False):
     """Model only. Only fixture verifier may submit independently adjudicated evidence.
 
     A production verifier must authenticate correction, source and span outside this function.
-    Replays and derived variants use same original source/span identity; conflicts require
-    adjudication rather than auto-relabel or increment.
+    Replays share the original source digest/span identity; changing source bytes
+    yields a different digest here. A production verifier must resolve derivatives
+    to their original source/span; conflicts require adjudication, not auto-relabel.
     """
     if proof is not FIXTURE_VERIFIER_PROOF or event.get('role')!='independent-confirmed':
         return 'UNCONFIRMED'
