@@ -11,6 +11,7 @@ import tarfile
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import mirror_tools  # noqa: E402
 import prepare  # noqa: E402
 import tools  # noqa: E402
 
@@ -107,6 +108,21 @@ def run():
             check("pin mismatch" in str(error), "other bytes are refused")
     check(prepare.asset_name({"url": "https://x/openssl_1:4.1.1_aarch64.deb"}) == "openssl_1.4.1.1_aarch64.deb",
           "mirror asset names carry no colon")
+
+    table = mirror_tools.rows()
+    check(mirror_tools.row_for("openssl-tool", "1:4.1.1", table)[0]["version"] == "4.1.1", "a pin finds its licence row")
+    for label, call, words in (
+            ("a package without a licence row", lambda: mirror_tools.row_for("fd", "0.0.0", table), "no licence row"),
+            ("a row without a source address", lambda: mirror_tools.row_for("x", "1", [{"package": "x", "version": "1"}]),
+             "no source address"),
+            ("a binary package as the source address", lambda: mirror_tools.row_for("x", "1",
+                [{"package": "x", "version": "1", "source_archive_url": "https://h/x.deb"}]), "no source address"),
+            ("GPL text with no duty written", lambda: mirror_tools.gpl_item("x", {"bin/x": "GPL-3.0"}), "no duty")):
+        try:
+            call()
+            check(False, f"the mirror refuses {label}")
+        except SystemExit as error:
+            check(words in str(error), f"the mirror refuses {label}")
 
     archive = release_tar({"gh_2.108.0_linux_arm64/bin/gh": b"binary", "gh_2.108.0_linux_arm64/LICENSE": b"MIT"})
     check(prepare.tar_members(archive) == {"bin/gh": b"binary", "LICENSE": b"MIT"},
