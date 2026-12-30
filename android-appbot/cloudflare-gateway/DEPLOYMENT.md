@@ -80,3 +80,11 @@ Then in that repository, Settings, Webhooks, Add webhook:
 | Events | "Let me select individual events": Pull requests, Pull request reviews, Pull request review comments, Issues, Issue comments |
 
 GitHub's ping should show 200. A delivery while the phone is offline shows 503 and is not retried by GitHub: redeliver it from the webhook page.
+
+## Shared settings and the sealed store
+
+Owner sign-in only.
+
+- `GET /settings`, `GET|PUT|DELETE /settings/NAME` with `{"value":"..."}`: named values that are not secret, shared by every owner sign-in, a connector grant included. A value is refused only when its name sounds like a key or it has a known token or key shape: a random 40-character value under an ordinary name is kept and shown by `GET /settings`. Put secrets in the sealed store. A value, of either kind, is at most 4096 bytes of UTF-8; each kind holds 200 names.
+- `GET /secrets` (names and dates), `PUT|DELETE /secrets/NAME` (a sign-in the phone itself accepts, so the phone must be online; a relay grant gets 401): sealed with the Worker secret `SECRET_STORE_KEY` (repository secret `APPBOT_SECRET_STORE_KEY`, 32 characters or more; unset keeps nothing). There is no reader yet. Changing the key leaves old boxes unreadable.
+- `GET /settings-log`: the last 500 reads and changes: time, a short mark of the sign-in, action, name.

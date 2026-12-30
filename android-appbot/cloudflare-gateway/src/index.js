@@ -9,6 +9,7 @@ import { handleQa } from "./qa.js";
 import { handleWebhook } from "./github-notice.js";
 import { helpResponse } from "./public-help.js";
 import { handleChat, budgetCall } from "./qwen.js";
+import { handleSettings, isSettingsPath } from "./settings.js";
 import { hasContinuationMaterial, continuationRefusal, refusalId } from "./explicit-continuation.js";
 export { DeviceConnection } from "./device-connection.js";
 
@@ -122,6 +123,11 @@ export default {
     }
     // GitHub webhook to the AI mailbox; answers 404 until the owner sets it up. See github-notice.js.
     if (url.pathname === "/github/webhook") return handleWebhook(request, env);
+    // Shared settings and the sealed store, owner only; see settings.js.
+    if (isSettingsPath(url.pathname)) {
+      if (!env.DEVICE) return new Response("Unavailable", { status: 503 });
+      return handleSettings(request, env);
+    }
     // Narrow owner CI probe; never return screen contents or OAuth credentials.
     if (url.pathname === "/owner-probe" && request.method === "POST") return handleOwnerProbe(request, env, url, bridgeConfigured);
     // OpenAI developer portal requires this exact URL and plaintext token.

@@ -36,9 +36,7 @@ function pathFor(deviceId, clientId) {
   assertIdentity(deviceId, clientId);
   return VAULT_PREFIX + "/" + deviceId + "/" + clientId + ".json";
 }
-function aad(deviceId, clientId) {
-  return encoder.encode("WKAppBot/oauth-v1/" + deviceId + "/" + clientId);
-}
+const context = (deviceId, clientId) => "WKAppBot/oauth-v1/" + deviceId + "/" + clientId;
 async function derive(passphrase, salt) {
   const material = await crypto.subtle.importKey("raw", encoder.encode(passphrase),
     "PBKDF2", false, ["deriveKey"]);
@@ -46,24 +44,36 @@ async function derive(passphrase, salt) {
     name: "PBKDF2", salt, iterations: ITERATIONS, hash: "SHA-256"
   }, material, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
 }
-export async function sealVault(passphrase, deviceId, clientId, session) {
-  assertIdentity(deviceId, clientId);
+// The one sealing: a passphrase, the text the box is bound to, any JSON value.
+export async function seal(passphrase, context, value) {
   if (typeof passphrase !== "string" || passphrase.length < 16)
     throw new Error("Vault passphrase is too short");
-  if (session?.device_id !== deviceId || session?.client_id !== clientId ||
-      !/^[0-9a-f]{64}$/.test(session?.refresh_token || ""))
-    throw new Error("Vault session identity mismatch");
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await derive(passphrase, salt);
-  const plain = encoder.encode(JSON.stringify(session));
   const encrypted = new Uint8Array(await crypto.subtle.encrypt({
-    name: "AES-GCM", iv, additionalData: aad(deviceId, clientId)
-  }, key, plain));
+    name: "AES-GCM", iv, additionalData: encoder.encode(context)
+  }, key, encoder.encode(JSON.stringify(value))));
+  return { salt: b64url(salt), iv: b64url(iv), ciphertext: b64url(encrypted) };
+}
+export async function unseal(passphrase, context, box) {
+  const salt = unb64url(box.salt), iv = unb64url(box.iv);
+  if (salt.length !== 16 || iv.length !== 12) throw new Error("Invalid vault IV/salt");
+  const key = await derive(passphrase, salt);
+  const plain = await crypto.subtle.decrypt({
+    name: "AES-GCM", iv, additionalData: encoder.encode(context)
+  }, key, unb64url(box.ciphertext));
+  return JSON.parse(decoder.decode(plain));
+}
+export async function sealVault(passphrase, deviceId, clientId, session) {
+  assertIdentity(deviceId, clientId);
+  if (session?.device_id !== deviceId || session?.client_id !== clientId ||
+      !/^[0-9a-f]{64}$/.test(session?.refresh_token || ""))
+    throw new Error("Vault session identity mismatch");
   return {
     version: 1, device_id: deviceId, client_id: clientId,
     algorithm: "AES-256-GCM/PBKDF2-SHA256", iterations: ITERATIONS,
-    salt: b64url(salt), iv: b64url(iv), ciphertext: b64url(encrypted)
+    ...await seal(passphrase, context(deviceId, clientId), session)
   };
 }
 export async function openVault(passphrase, deviceId, clientId, envelope) {
@@ -72,13 +82,7 @@ export async function openVault(passphrase, deviceId, clientId, envelope) {
       envelope.device_id !== deviceId || envelope.client_id !== clientId ||
       envelope.iterations !== ITERATIONS)
     throw new Error("Vault envelope identity mismatch");
-  const salt = unb64url(envelope.salt), iv = unb64url(envelope.iv);
-  if (salt.length !== 16 || iv.length !== 12) throw new Error("Invalid vault IV/salt");
-  const key = await derive(passphrase, salt);
-  const plain = await crypto.subtle.decrypt({
-    name: "AES-GCM", iv, additionalData: aad(deviceId, clientId)
-  }, key, unb64url(envelope.ciphertext));
-  const data = JSON.parse(decoder.decode(plain));
+  const data = await unseal(passphrase, context(deviceId, clientId), envelope);
   if (data.device_id !== deviceId || data.client_id !== clientId ||
       !/^[0-9a-f]{64}$/.test(data.refresh_token || ""))
     throw new Error("Vault plaintext identity mismatch");
