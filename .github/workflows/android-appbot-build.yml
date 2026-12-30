@@ -1463,7 +1463,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [real]  # the roads rows are measured: 0 of 140
+        group: [idle-short, idle-long]  # the roads and suite-order rows are measured: 0 of 160
     needs: [build-apk]
     runs-on: ubuntu-latest
     timeout-minutes: 60

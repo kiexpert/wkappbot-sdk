@@ -195,18 +195,23 @@ def suite_order():
     app_front()
 
 
-ROADS = {"roads": (("control-never-attached", lambda: None), ("a-owner-screen-and-back", owner_screen_and_back),
-                   ("a2-sdk-tab-then-owner-screen", sdk_tab_then_owner_screen), ("a3-sdk-tab-then-guide", sdk_tab_then_leave),
-                   ("b-page-process-killed", page_process_killed), ("c-extra-tab-closed", extra_tab_closed),
-                   ("d-covered-screenshot", covered_screenshot)),
-         "real": (("e-suite-order", suite_order),)}
+def idle(seconds):
+    """A data: page, then the same view left alone, off every screen, for [seconds] before the measured open."""
+    def walk():
+        tool("browser_open", {"url": "data:text/html,<title>before the wait</title>"})
+        time.sleep(seconds)
+    return walk
+
+
+# (row, what happens before each measured open, how often)
+ROADS = {"idle-short": (("idle-30s", idle(30), 5), ("idle-4min", idle(240), 3)),
+         "idle-long": (("idle-6min30s", idle(390), 5),)}
 failures = 0
 number = 0
-for road, prepare in ROADS[GROUP]:
+for road, prepare, rounds in ROADS[GROUP]:
     red, wrong_title, times, broke = 0, 0, [], 0
-    if GROUP != "real":  # the real row keeps the process and grants the check script set up, as the suite does
-        cold()  # every road starts with a new process: a view that was never on a screen
-    for attempt in range(1, COUNT + 1):
+    cold()  # every road starts with a new process: a view that was never on a screen
+    for attempt in range(1, rounds + 1):
         number += 1
         try:
             prepare()

@@ -524,11 +524,13 @@ object BrowserController {
         Thread.sleep(5_000)
         val alone = onMain { page.progress }
         val giveBack = onMain { runCatching { BrowserShot.holdForProbe(ctx.applicationContext, page) }.getOrNull() }
+        val heldAt = SystemClock.elapsedRealtime()
         val finished = giveBack != null && load.done.await(10, TimeUnit.SECONDS)
+        val heldMs = SystemClock.elapsedRealtime() - heldAt
         val held = onMain { page.progress }
         giveBack?.let { onMain { it() } }
         android.util.Log.d("AppBotBrowserProof", "open_more visibility=${seen.substringBefore(':')} hasFocus=${seen.substringAfter(':', "")} " +
-            "$before progressAfter5s=$alone held=${giveBack != null} finishedWhenHeld=$finished progressHeld=$held")
+            "$before progressAfter5s=$alone held=${giveBack != null} finishedWhenHeld=$finished progressHeld=$held heldMs=$heldMs")
     }
 
     /**
