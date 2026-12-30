@@ -1,0 +1,15 @@
+{
+  "actual_sources": 2,
+  "novel_sources": 2,
+  "source_groups": 1,
+  "seconds": 1.968,
+  "labels": 2,
+  "valid": 8,
+  "eligible": 8,
+  "rank_codes": 348,
+  "prior_known_pcm": 76661,
+  "prior_rank_hashes": 104298,
+  "errors": [],
+  "confirmed_hits": 0,
+  "candidate_sha": "7b9454bf8e748a6cac4fdf0bb10b2129e0015f008335d0a4f15d2c77d1fb19ef"
+}

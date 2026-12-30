@@ -23,6 +23,10 @@ FOUR_RATE_SOURCES={
                  '23681e466596cedab9a594c4314af23f914c0a24d0c20398909ec26181bc5cc5',
                  '859ffb01bddfbddba3d939ae16c942fd4ceff14bda0d574ec53a000869b07ae5',
                  'e1cf81d4557c25af6fe9bda46f1e499a0dd577fa52d16367d1d294c41dc45058'),
+    'telephony': ('Harald "LaF0rge" Welte','https://media.ccc.de/v/39c3-isdn-pots-telephony-at-congress-and-camp',
+                  'dfc189e8f39e540ceca0bdbc5558704fa2cccda00bcb11f6d8c64156d2dc1174',
+                  '9a4cf0f6446b97560985fe07b2c7074699a322d96d508ae172783893831a4583',
+                  '78fafeb6518fcbc223205bd90561a34aa4c3ea2a6b28e301ebd878baae1e0040'),
 }
 FOUR_RATES=(1.,1.5,2.,3.)
 RECIPES={1.:'original',1.5:'atempo=1.5',2.:'atempo=2.0',3.:'atempo=1.5,atempo=2'}

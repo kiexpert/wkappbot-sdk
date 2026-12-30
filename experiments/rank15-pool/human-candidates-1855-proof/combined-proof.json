@@ -1,0 +1,29 @@
+{
+  "base_rows": 118378,
+  "base_sha256": "2651a98d2afa8a995bcfe683a29a6af3915d928f647cb625d22eb419119fb4ad",
+  "code_positions": 5881,
+  "final_rows": 118570,
+  "final_sha256": "a1e2ca7ee4671cf46e93042c6112b947f71dee124cd2ee0c2367753afe3a2f73",
+  "fk_errors": 0,
+  "inserted": 192,
+  "integrity": "ok",
+  "known_overlap": 0,
+  "origins": {
+    "HUMAN_PUBLIC_KO_ISOLATED_HINT_V1": 40,
+    "HUMAN_PUBLIC_TECH_HINT_V1": 108,
+    "HUMAN_PUBLIC_TECH_RATE3_HINT_V1": 36,
+    "HUMAN_PUBLIC_WHISPER_UTTERANCE_V1": 8
+  },
+  "prior_ddl_equal": true,
+  "prior_metadata_equal": true,
+  "prior_rows_equal": true,
+  "production_qualified": false,
+  "rates": {
+    "1": 48,
+    "1.5": 48,
+    "2": 48,
+    "3": 48
+  },
+  "source_recordings": 13,
+  "verified_hits": 0
+}

@@ -1,0 +1,75 @@
+{
+  "status": "TRAIN_HINT_CANDIDATE_ONLY",
+  "completed_segments": 5,
+  "missing": [],
+  "actual_source_seconds": 600.0,
+  "hints": 36,
+  "observations": 144,
+  "valid": 144,
+  "duplicate_pcm": 0,
+  "candidate_eligible": 144,
+  "rank_code_count": 3773,
+  "unique_terms": 15,
+  "terms": [
+    "assembly",
+    "configuration",
+    "data",
+    "digital",
+    "hardware",
+    "interface",
+    "interfaces",
+    "machine",
+    "machines",
+    "network",
+    "operating",
+    "routing",
+    "software",
+    "system",
+    "terminal"
+  ],
+  "source_counts": {
+    "telephony": {
+      "data": 1,
+      "network": 11,
+      "digital": 3,
+      "interface": 3,
+      "operating": 3,
+      "machine": 3,
+      "machines": 1,
+      "terminal": 1,
+      "routing": 1,
+      "assembly": 1,
+      "interfaces": 1,
+      "system": 4,
+      "hardware": 1,
+      "software": 1,
+      "configuration": 1
+    }
+  },
+  "by_rate": {
+    "1": {
+      "observations": 36,
+      "valid": 36,
+      "eligible": 36
+    },
+    "1.5": {
+      "observations": 36,
+      "valid": 36,
+      "eligible": 36
+    },
+    "2": {
+      "observations": 36,
+      "valid": 36,
+      "eligible": 36
+    },
+    "3": {
+      "observations": 36,
+      "valid": 36,
+      "eligible": 36
+    }
+  },
+  "eligible_sources": 1,
+  "confirmed_hits": 0,
+  "score": null,
+  "qualification": "Actual human normal technical speech, provisional interpreter+caption agreement only; no independent labels or word accuracy/autoaccept/active insertion. Existing canonical DB collision check additionally required before import."
+}

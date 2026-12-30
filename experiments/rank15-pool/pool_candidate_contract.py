@@ -266,6 +266,9 @@ def validate_whisper(row, extra):
             and (rate!=1. or (n==total and row['pcm_sha256']==extra['source_pcm_sha256'])))
 
 def validate_whisper_utterance(row, extra):
+    from whisper_preview_contract import SITES, validate_preview
+    if extra.get("source_url") in SITES:
+        return validate_preview(row)
     import math
     rate=row['rate_requested']
     recipe={1.:None,1.5:'atempo=1.5',2.:'atempo=2',3.:'atempo=1.5,atempo=2'}

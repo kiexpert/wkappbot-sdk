@@ -1,0 +1,36 @@
+internal data class Rank15EnginePolicy(
+    val policyVersion: Int,
+    val modeSplit: Boolean,
+    /** Dynamic label ceiling that replaces the built-in MAX_LABELS=897 constant (897..11,172). */
+    val maxLabels: Int,
+    val coarseBits: Int,
+    val coarseTopK: Int,
+    val coarseCap: Int,
+    val fineResample: Int,
+    val fineFeature: String,
+    val fineDistance: String,
+    val fineBand: Int,
+    val fineSlope: String,
+    val softminTau: Double,
+    val equivalenceClasses: List<IntArray>,
+    val localJoinEnabled: Boolean,
+    val localPersonalWeight: Double,
+    val localPublicFallback: Boolean,
+    val localMinObservations: Int,
+    val localDbSchemaMin: Int,
+    val localDbSchemaMax: Int,
+    val smokeSequence: IntArray,
+    val smokeExpect: Char,
+    /**
+     * Round-4 optional fine-stage fields. Absent keys keep the round-3 defaults (Huber delta 1.0,
+     * no set+rank hybrid, no cascade), so an older WK15ENGINE1 policy parses exactly as before.
+     */
+    val fineHuberDelta: Double = 1.0,
+    val fineSetrankWeight: Double = 0.0,
+    /** Optional cheap stage-1 prefix: rank the shortlist with [resample]/[band] L2, rerank the best [topM]. */
+    val cascade: Cascade? = null,
+) {
+    /** Round-4 cascade parameters (stage 1 = same feature, L2, [resample] points, +/-[band] DTW band). */
+    data class Cascade(val resample: Int, val band: Int, val topM: Int)
+}
+

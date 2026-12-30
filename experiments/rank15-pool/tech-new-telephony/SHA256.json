@@ -1,0 +1,17 @@
+{
+  "README.md": "6cb9f18a7f8ceb86af5f97af98ec2ab2ecfb47578771f9cfecc448ddf27be8e2",
+  "acquisition/telephony.mp3.json": "8c04c87659dd2ea2fbd06d4eb65fa65168c402c4285613fabe4ea68f8414dce6",
+  "acquisition/telephony.vtt.json": "54f9a021b0e16e700f69cbc535404c4afe7eed17780d934c2d0d8bc20c94bd5e",
+  "align_segments.py": "72f91ecb989ca324942fc808c8ce8d12d75ee27b174a1ada6a3588797bc9a8ab",
+  "candidates.json": "def1e28d85356f7f06427a74871aba92df1af7a68d03e5c2ed121c65cfd19589",
+  "deny.json": "75618cef50768e77e7a15bec39fe4abf7e8aa0eef02b3e499282ebaa5c3056b4",
+  "design.json": "78fafeb6518fcbc223205bd90561a34aa4c3ea2a6b28e301ebd878baae1e0040",
+  "merge.py": "f83944c72e988a519abb0badba6af7b3601a974b905ee79dc4f987866eb300f6",
+  "rank15_core.py": "b3ce35dcbd20654a0f565dd4fd39e6be1e2e78ab4bd523cb834b3d343df63e0a",
+  "segments/telephony-180.json": "77686d7a4f9ece933ba838f7af0cbb46e176d014ea97824c303f1b7aa8dc7df9",
+  "segments/telephony-300.json": "be7cd12ff8b489d8f14c7caa0e00d405b4b3d7e476e79e6ab71cfa398e036ecd",
+  "segments/telephony-420.json": "441b6d098f8e2c96d2afd9548038a4b8ff9899e87d282247e9524588473e92c1",
+  "segments/telephony-540.json": "3501ce8d546ba3b81998631ced72f3a9ddc2335054be98e8becae0654e87da07",
+  "segments/telephony-660.json": "217b373a594b9e0bc376079ddd3be3d7988a1954762e84434ee8f2c770de11e1",
+  "summary.json": "f7eb2968261b2793a75dcd518f5787755a59db7560016402336dbf79bac9b1d0"
+}
