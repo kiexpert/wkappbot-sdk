@@ -64,16 +64,15 @@ the endpoint comes with the phone's Settings screen), and the device-side connec
 
 ## Runners calling the chat door
 
-`POST /v1/chat/completions` also takes a GitHub Actions OIDC token, so a workflow needs no stored secret.
+`POST /v1/chat/completions` also takes a runner key. It opens that path only; every other path answers 401 to it.
 
-- Switch: repository variable `APPBOT_QWEN_RUNNER_REPOS` (`owner/name`, spaces or commas), copied to the Worker on deploy. Unset refuses every runner.
-- Accepted: audience `wkappbot-qwen`, a listed repository, `refs/heads/main`, event `push`, `schedule`, `workflow_dispatch` or `workflow_run`.
-- Share: 1,000 neurons a day for all runners together, request body up to 16,000 bytes.
+Two repository secrets, both set by the owner:
 
-In the job: `permissions: { id-token: write }`, then
+- `QWEN_RUNNER_KEY`: a long random string (32 characters or more). The deploy gives the Worker only its SHA-256 (`QWEN_RUNNER_KEY_SHA256`); unset refuses every runner key. Changing it takes a new deploy.
+- `QWEN_RUNNER_URL`: the full address of the chat path.
 
-```bash
-token=$(curl -sSf -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=wkappbot-qwen" | jq -r .value)
-curl -sS https://wkappbot-mcp.kiexpert.workers.dev/v1/chat/completions -H "Authorization: Bearer $token" \
-  -d '{"model":"myqwen","messages":[{"role":"user","content":"say hello"}]}'
-```
+`.github/workflows/qwen-door-check.yml` (started by hand) shows how a job calls it: secrets masked, only the status and token count printed, since the logs here are public. Runs for pull requests from forks get no secret; do not use `pull_request_target`.
+
+A second way needs no stored key: a GitHub Actions OIDC token (audience `wkappbot-qwen`) of a repository listed in the repository variable `APPBOT_QWEN_RUNNER_REPOS`, on `refs/heads/main`, event `push`, `schedule`, `workflow_dispatch` or `workflow_run`. Unset refuses all of them.
+
+Share: 1,000 neurons a day for all runners together, request body up to 16,000 bytes.

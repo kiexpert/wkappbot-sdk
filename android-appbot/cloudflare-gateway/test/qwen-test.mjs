@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import gateway from "../src/index.js";
 import { handleChat, interceptAsk, withAskTool, budget, looksSecret, ownerBearer, ASK_TOOL, CHAT_NEURONS, DAY_NEURONS, MAX_OUTPUT_TOKENS,
   RUNNER_AUDIENCE, RUNNER_NEURONS, RUNNER_MAX_BYTES } from "../src/qwen.js";
 
@@ -190,6 +192,32 @@ await test("runner: parallel calls are reserved first, and a large request is re
   const big = { ...ok, messages: [{ role: "user", content: "x".repeat(RUNNER_MAX_BYTES) }] };
   assert.equal((await asRunner(token, open, big)).status, 413);
   assert.equal((await chat(big)).status, 200);
+});
+const runnerKey = "k".repeat(48);
+const keyed = { AI: ai, QWEN_RUNNER_KEY_SHA256: createHash("sha256").update(runnerKey).digest("hex") };
+await test("runner key: the chat door answers it from the runner share", async () => {
+  assert.equal((await chat(ok, { authorization: "Bearer " + runnerKey }, keyed)).status, 200);
+  const { used } = await spend("chat", 0);
+  assert.equal(used.runner, 100); assert.equal(used.chat, 0);
+});
+await test("runner key: a wrong key, or no usable hash in the Worker, is refused", async () => {
+  assert.equal((await chat(ok, { authorization: "Bearer " + "x".repeat(48) }, keyed)).status, 401);
+  for (const hash of [undefined, "", "none", "abc"])
+    assert.equal((await chat(ok, { authorization: "Bearer " + runnerKey }, { AI: ai, QWEN_RUNNER_KEY_SHA256: hash })).status, 401);
+  assert.equal(ran.length, 0);
+});
+await test("runner key: /mcp and every other path refuse it before the phone is touched", async () => {
+  let touched = 0;
+  const DEVICE = { idFromName: () => 1, get: () => ({ fetch: async () => { touched++; return new Response("", { status: 503 }); } }) };
+  const e = { ...keyed, DEVICE, DEVICE_KEY: "a".repeat(64) };
+  const tool = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "a11y_tree", arguments: {} } });
+  for (const [path, method, scheme] of [["/mcp", "POST", "Bearer "], ["/mcp", "POST", "bearer  "], ["/mcp", "GET", "Bearer "],
+    ["/mcp", "DELETE", "Bearer "], ["/mcp/events", "GET", "Bearer "], ["/token", "POST", "Bearer "], ["/qa", "POST", "Bearer "]]) {
+    const r = await gateway.fetch(new Request("https://wkappbot-mcp.kiexpert.workers.dev" + path,
+      { method, headers: { authorization: scheme + runnerKey }, body: method === "POST" ? tool : undefined }), e);
+    assert.equal(r.status, 401, method + " " + path);
+  }
+  assert.equal(touched, 0); assert.equal(ran.length, 0);
 });
 await test("nothing of a prompt or an answer is printed", async () => {
   await chat(ok); assert.ok(!printed.some(line => line.includes("canary-7f3a")));

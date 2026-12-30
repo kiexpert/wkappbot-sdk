@@ -6,7 +6,7 @@ import { skillsHttp } from "./skills.js";
 import { requiredHttp, REQUIRED_SKILL_IDS } from "./required-skills.js";
 import { handleSeatToken } from "./seat.js";
 import { handleQa } from "./qa.js";
-import { handleChat, budgetCall } from "./qwen.js";
+import { handleChat, budgetCall, isRunnerKey } from "./qwen.js";
 import { hasContinuationMaterial, continuationRefusal, refusalId } from "./explicit-continuation.js";
 export { DeviceConnection } from "./device-connection.js";
 
@@ -91,6 +91,10 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.origin !== BASE) return new Response("Unknown gateway origin", { status: 421 });
+    // A runner key opens the chat door and nothing else: it is refused here, before any route or the phone sees it.
+    const presented = /^\s*bearer\s+(\S+)\s*$/i.exec(request.headers.get("authorization") || "")?.[1];
+    if (url.pathname !== "/v1/chat/completions" && await isRunnerKey(presented, env))
+      return new Response("Unauthorized", { status: 401, headers: { "Cache-Control": "no-store" } });
     const upstream = deviceOrigin(env);
     const bridgeConfigured = !!env.DEVICE && /^[0-9a-f]{64}$/.test(env.DEVICE_KEY || "");
     // Dedicated seat token mint (see seat.js for the limits).

@@ -1,8 +1,9 @@
 // The owner's own Qwen ("myqwen"), one core behind two doors: POST /v1/chat/completions (OpenAI shape) and the MCP
-// tool ask_qwen. The chat door also takes a GitHub Actions OIDC token of a listed repository (no stored secret). The model is Workers AI's; nothing of a prompt or an answer is logged or stored. The answer is data:
+// tool ask_qwen. The chat door also takes a runner key (the Worker holds only its hash), or a GitHub Actions OIDC
+// token of a listed repository. Neither opens anything else. The model is Workers AI's; nothing of a prompt or an answer is logged or stored. The answer is data:
 // the gateway starts no tool and changes nothing because of it, it only hands tool_calls back to the caller.
 import { QA_MODEL, isQuota } from "./qa.js";
-import { BASE, getDeviceStub, noStore, relayStore } from "./gateway-shared.js";
+import { BASE, getDeviceStub, hexDigest, noStore, relayStore } from "./gateway-shared.js";
 import { relayPhoneToken } from "./relay-oauth.js";
 import { verify, claimsGithub } from "./gh-oidc.js";
 
@@ -71,6 +72,15 @@ export async function ownerBearer(request, env) {
   return { ok: false, why: !probe || probe.status === 503 || probe.status === 504 ? "phone offline" : "phone refused" };
 }
 
+// The runner key, by hash and in constant time. No 64-hex hash in the Worker, no runner key at all.
+export async function isRunnerKey(token, env) {
+  const want = String(env.QWEN_RUNNER_KEY_SHA256 || "").toLowerCase();
+  if (!token || !/^[0-9a-f]{64}$/.test(want)) return false;
+  const got = await hexDigest(token);
+  let differs = 0;
+  for (let i = 0; i < 64; i++) differs |= got.charCodeAt(i) ^ want.charCodeAt(i);
+  return differs === 0;
+}
 export const RUNNER_AUDIENCE = "wkappbot-qwen";
 const RUNNER_EVENTS = ["push", "schedule", "workflow_dispatch", "workflow_run"];
 // A workflow of a repository named in the Worker variable QWEN_RUNNER_REPOS, running on its main branch. No list,
@@ -132,7 +142,8 @@ export function chunks(done, { includeUsage = false } = {}) {
 export async function handleChat(request, env, deps = {}) {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
   const bearer = /^Bearer (\S+)$/.exec(request.headers.get("authorization") || "")?.[1];
-  const who = bearer && claimsGithub(bearer) ? await runnerBearer(bearer, env, deps)
+  const who = await isRunnerKey(bearer, env) ? { ok: true, runner: true }
+    : bearer && claimsGithub(bearer) ? await runnerBearer(bearer, env, deps)
     : await (deps.authorize || ownerBearer)(request, env);
   if (!who.ok) return fail(401, "unauthorized", "Owner sign-in required.", { "WWW-Authenticate": challenge(who.why) });
   if (Number(request.headers.get("content-length")) > MAX_BODY) return fail(413, "too-large", "Request too large.");

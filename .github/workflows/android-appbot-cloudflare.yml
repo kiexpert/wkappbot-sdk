@@ -170,6 +170,22 @@ jobs:
           set -euo pipefail
           # Repository variable, owner/name separated by spaces or commas. Unset closes the door to every runner.
           printf '%s' "${QWEN_RUNNER_REPOS:-none}" | npx --yes wrangler@4 secret put QWEN_RUNNER_REPOS --name wkappbot-mcp >/dev/null
+      - name: Give the Worker the hash of the runner key
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
+        working-directory: android-appbot/cloudflare-gateway
+        env:
+          QWEN_RUNNER_KEY: ${{ secrets.QWEN_RUNNER_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Only the hash leaves this step. No secret set: every runner key is refused.
+          key="$(printf '%s' "$QWEN_RUNNER_KEY" | tr -d '[:space:]')"
+          hash=none
+          if [ -n "$key" ]; then
+            [ "${#key}" -ge 32 ] || { echo "::error::QWEN_RUNNER_KEY is shorter than 32 characters"; exit 1; }
+            hash="$(printf '%s' "$key" | sha256sum | cut -d' ' -f1)"
+          fi
+          printf '%s' "$hash" | npx --yes wrangler@4 secret put QWEN_RUNNER_KEY_SHA256 --name wkappbot-mcp >/dev/null
       - name: Provision private GitHub access for encrypted OAuth vault
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
         working-directory: android-appbot/cloudflare-gateway
