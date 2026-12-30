@@ -1,3 +1,0 @@
-@expect "*Saved*"
-@gone "*App*#*Busy*"
-a11y click "*App*#*Save*"
