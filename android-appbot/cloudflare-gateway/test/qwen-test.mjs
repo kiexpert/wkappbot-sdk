@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
-import { handleChat, interceptAsk, withAskTool, budget, looksSecret, ownerBearer, ASK_TOOL, CHAT_NEURONS, DAY_NEURONS, MAX_OUTPUT_TOKENS } from "../src/qwen.js";
+import { createHash } from "node:crypto";
+import gateway from "../src/index.js";
+import { handleChat, interceptAsk, withAskTool, budget, looksSecret, ownerBearer, ASK_TOOL, CHAT_NEURONS, DAY_NEURONS, MAX_OUTPUT_TOKENS,
+  RUNNER_AUDIENCE, RUNNER_NEURONS, RUNNER_MAX_BYTES } from "../src/qwen.js";
 
 const store = new Map();
 const storage = { get: async k => structuredClone(store.get(k)), put: async (k, v) => void store.set(k, structuredClone(v)) };
 const now = 1_800_000_000_000;
-const spend = (door, neurons) => budget(storage, door, neurons, now);
+const spend = (door, neurons, reserve) => budget(storage, door, neurons, now, reserve);
 let ran = [], printed = [];
 for (const name of ["log", "error", "warn", "info"]) { const real = console[name]; console[name] = (...a) => { printed.push(a.join(" ")); real(...a); }; }
 const call = { id: "c1", type: "function", function: { name: "read", arguments: "{}" } };
@@ -136,6 +139,99 @@ await test("ask_qwen answers with its road, and the phone's tool list carries it
   assert.deepEqual((await offline.json()).result.tools.map(t => t.name), [ASK_TOOL.name]);
   const stranger = await withAskTool(list, Response.json({ error: "device_offline" }, { status: 503 }), new Request("https://x/mcp"), env, deps);
   assert.equal(stranger.status, 503);
+});
+const rsa = () => crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048,
+  publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+const pair = await rsa(), other = await rsa();
+const jwk = { ...(await crypto.subtle.exportKey("jwk", pair.publicKey)), kid: "k1" };
+const b64 = value => Buffer.from(value).toString("base64url");
+async function runnerToken(change = {}, key = pair.privateKey) {
+  const claims = { iss: "https://token.actions.githubusercontent.com", aud: RUNNER_AUDIENCE, exp: now / 1000 + 300,
+    repository: "octo/listed", ref: "refs/heads/main", event_name: "push", ...change };
+  const head = b64(JSON.stringify({ alg: "RS256", kid: "k1" })) + "." + b64(JSON.stringify(claims));
+  return head + "." + b64(Buffer.from(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(head))));
+}
+const open = { AI: ai, QWEN_RUNNER_REPOS: "octo/listed, octo/second" };
+const asRunner = async (token, e = open, body = ok) => handleChat(new Request("https://x/v1/chat/completions",
+  { method: "POST", headers: { authorization: "Bearer " + token }, body: JSON.stringify(body) }), e,
+  { ...deps, keys: async () => [jwk], now: () => now });
+await test("runner: a listed repository on main is answered and pays from the runner share only", async () => {
+  for (const event_name of ["push", "schedule", "workflow_dispatch"])
+    assert.equal((await asRunner(await runnerToken({ event_name }))).status, 200, event_name);
+  assert.equal((await asRunner(await runnerToken({ repository: "octo/second" }))).status, 200);
+  const { used } = await spend("chat", 0);
+  assert.equal(Math.round(used.runner), 400); assert.equal(used.chat, 0);
+});
+await test("runner: every other token is refused before the model, and the phone is not asked", async () => {
+  const cases = [["audience", await runnerToken({ aud: "wkappbot-qa" })], ["repository", await runnerToken({ repository: "octo/other" })],
+    ["ref", await runnerToken({ ref: "refs/heads/dev" })], ["event", await runnerToken({ event_name: "pull_request" })],
+    ["event", await runnerToken({ event_name: "pull_request_target" })],
+    ["event", await runnerToken({ event_name: "workflow_run" })], ["expired", await runnerToken({ exp: now / 1000 - 1 })],
+    ["signature", await runnerToken({}, other.privateKey)]];
+  for (const [stage, token] of cases) {
+    const r = await asRunner(token); assert.equal(r.status, 401, stage);
+    assert.ok(r.headers.get("www-authenticate").endsWith('error_description="runner token refused: ' + stage + '"'), stage);
+  }
+  for (const list of [undefined, "", "none"])
+    assert.equal((await asRunner(await runnerToken(), { AI: ai, QWEN_RUNNER_REPOS: list })).status, 401);
+  assert.equal(ran.length, 0);
+});
+await test("runner: its share ends without touching the owner's or the red check's", async () => {
+  await spend("runner", RUNNER_NEURONS - 10);
+  const r = await asRunner(await runnerToken()); assert.equal(r.status, 429); assert.equal(await code(r), "daily-cap");
+  assert.equal(ran.length, 0);
+  assert.equal((await chat(ok)).status, 200); assert.equal((await spend("qa", 0)).allowed, true);
+});
+await test("runner: parallel calls are reserved first, and a large request is refused", async () => {
+  const slow = { ...open, AI: { run: async () => { await new Promise(done => setTimeout(done, 50));
+    return { choices: [], usage: { neurons: 1 } }; } } };
+  // The test store is not the Durable Object's lock, so the calls start one tick apart.
+  const token = await runnerToken(), calls = [];
+  for (let i = 0; i < 6; i++) { calls.push(asRunner(token, slow)); await new Promise(done => setTimeout(done, 5)); }
+  const statuses = (await Promise.all(calls)).map(r => r.status);
+  assert.ok(statuses.includes(200) && statuses.includes(429), statuses.join());
+  const big = { ...ok, messages: [{ role: "user", content: "x".repeat(RUNNER_MAX_BYTES) }] };
+  assert.equal((await asRunner(token, open, big)).status, 413);
+  assert.equal((await chat(big)).status, 200);
+});
+const runnerKey = "k".repeat(48);
+const keyed = { AI: ai, QWEN_RUNNER_KEY_SHA256: createHash("sha256").update(runnerKey).digest("hex") };
+await test("runner key: the chat door answers it from the runner share", async () => {
+  assert.equal((await chat(ok, { authorization: "Bearer " + runnerKey }, keyed)).status, 200);
+  const { used } = await spend("chat", 0);
+  assert.equal(used.runner, 100); assert.equal(used.chat, 0);
+});
+await test("runner key: a wrong key, or no usable hash in the Worker, is refused", async () => {
+  assert.equal((await chat(ok, { authorization: "Bearer " + "x".repeat(48) }, keyed)).status, 401);
+  for (const hash of [undefined, "", "none", "abc"])
+    assert.equal((await chat(ok, { authorization: "Bearer " + runnerKey }, { AI: ai, QWEN_RUNNER_KEY_SHA256: hash })).status, 401);
+  assert.equal(ran.length, 0);
+});
+await test("runner key: /mcp and every other path refuse it before the phone is touched", async () => {
+  let touched = 0;
+  const DEVICE = { idFromName: () => 1, get: () => ({ fetch: async () => { touched++; return new Response("", { status: 503 }); } }) };
+  const e = { ...keyed, DEVICE, DEVICE_KEY: "a".repeat(64) };
+  const tool = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "a11y_tree", arguments: {} } });
+  for (const [path, method, scheme] of [["/mcp", "POST", "Bearer "], ["/mcp", "POST", "bearer  "], ["/mcp", "GET", "Bearer "],
+    ["/mcp", "DELETE", "Bearer "], ["/mcp/events", "GET", "Bearer "], ["/token", "POST", "Bearer "], ["/qa", "POST", "Bearer "]]) {
+    const r = await gateway.fetch(new Request("https://wkappbot-mcp.kiexpert.workers.dev" + path,
+      { method, headers: { authorization: scheme + runnerKey }, body: method === "POST" ? tool : undefined }), e);
+    assert.equal(r.status, 401, method + " " + path);
+  }
+  assert.equal(touched, 0); assert.equal(ran.length, 0);
+});
+await test("runner: a call with no reply gives its reservation back, a reply without usage keeps it", async () => {
+  const token = await runnerToken();
+  const big = { ...ok, messages: [{ role: "user", content: "x".repeat(14_000) }] };
+  let throws = 1;
+  const flaky = { ...open, AI: { run: async () => { if (throws--) throw Error("upstream broke");
+    return { choices: [], usage: { neurons: 1 } }; } } };
+  assert.equal((await asRunner(token, flaky, big)).status, 502);
+  assert.equal(Math.round((await spend("chat", 0)).used.runner), 0);
+  assert.equal((await asRunner(token, flaky, big)).status, 200);
+  store.clear();
+  assert.equal((await asRunner(token, { ...open, AI: { run: async () => ({ choices: [] }) } }, big)).status, 200);
+  assert.ok((await spend("chat", 0)).used.runner > 700);
 });
 await test("ask_qwen says when the answer was cut, and only then", async () => {
   const rpc = { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "ask_qwen", arguments: { prompt: "why" } } };

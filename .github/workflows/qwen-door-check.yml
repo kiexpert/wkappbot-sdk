@@ -1,0 +1,32 @@
+# Calls the gateway's chat door once with the runner key, to show the door works. The logs of this repository are
+# public: the address, the key, the prompt and the answer are never printed.
+name: Qwen door check
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call the chat door
+        env:
+          QWEN_RUNNER_URL: ${{ secrets.QWEN_RUNNER_URL }}
+          QWEN_RUNNER_KEY: ${{ secrets.QWEN_RUNNER_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="$(printf '%s' "$QWEN_RUNNER_URL" | tr -d '[:space:]')"
+          key="$(printf '%s' "$QWEN_RUNNER_KEY" | tr -d '[:space:]')"
+          [ -n "$url" ] && [ -n "$key" ] || { echo "::error::QWEN_RUNNER_URL or QWEN_RUNNER_KEY is not set"; exit 1; }
+          echo "::add-mask::$url"
+          echo "::add-mask::$key"
+          case "$url" in https://*) ;; *) echo "::error::The address is not https"; exit 1 ;; esac
+          # The header goes in on stdin, so the key is in no argument list. curl's own messages can name the host.
+          status="$(printf 'Authorization: Bearer %s\n' "$key" | curl -s --max-time 60 -o "$RUNNER_TEMP/answer.json" \
+            -w '%{http_code}' -H @- -H 'Content-Type: application/json' \
+            --data '{"model":"myqwen","max_tokens":20,"messages":[{"role":"user","content":"Say ok."}]}' "$url" 2>/dev/null)" || true
+          tokens="$(jq -r '.usage.total_tokens // "unknown"' "$RUNNER_TEMP/answer.json" 2>/dev/null || echo unknown)"
+          rm -f "$RUNNER_TEMP/answer.json"
+          echo "http=$status total_tokens=$tokens"
+          [ "$status" = 200 ]

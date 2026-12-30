@@ -1,9 +1,11 @@
 // The owner's own Qwen ("myqwen"), one core behind two doors: POST /v1/chat/completions (OpenAI shape) and the MCP
-// tool ask_qwen. The model is Workers AI's; nothing of a prompt or an answer is logged or stored. The answer is data:
+// tool ask_qwen. The chat door also takes a runner key (the Worker holds only its hash), or a GitHub Actions OIDC
+// token of a listed repository. Neither opens anything else. The model is Workers AI's; nothing of a prompt or an answer is logged or stored. The answer is data:
 // the gateway starts no tool and changes nothing because of it, it only hands tool_calls back to the caller.
 import { QA_MODEL, isQuota } from "./qa.js";
-import { BASE, getDeviceStub, noStore, relayStore } from "./gateway-shared.js";
+import { BASE, getDeviceStub, hexDigest, noStore, relayStore } from "./gateway-shared.js";
 import { relayPhoneToken } from "./relay-oauth.js";
+import { verify, claimsGithub } from "./gh-oidc.js";
 
 export const MODEL_NAME = "myqwen";
 export const MAX_OUTPUT_TOKENS = 800;
@@ -13,23 +15,32 @@ const MAX_BODY = 200_000;
 // CHAT_NEURONS of it, so the red-check advice (/qa) always keeps the rest.
 export const DAY_NEURONS = 10_000;
 export const CHAT_NEURONS = 6_000;
+// Runners (all listed repositories together) have their own share, so the owner keeps CHAT_NEURONS and /qa the rest.
+export const RUNNER_NEURONS = 1_000;
+// A runner's request is kept small and its worst case is reserved before the model runs, so parallel jobs cannot
+// all pass the same check.
+export const RUNNER_MAX_BYTES = 16_000;
 // Price list, neurons per million tokens: used when a reply carries no neuron count.
 export const neuronsOf = usage => Number(usage?.neurons) > 0 ? Number(usage.neurons)
   : ((usage?.prompt_tokens || 0) * 40909 + (usage?.completion_tokens || 0) * 290909) / 1e6;
 
-// The day's spend, in the Durable Object. door is "chat" or "qa"; a charge of 0 only asks.
-export async function budget(storage, door, neurons, now) {
+// The day's spend, in the Durable Object. door is "chat", "qa" or "runner"; a charge of 0 only asks, a negative one
+// gives back. With reserve the charge is taken only if it fits under the door's share and the day.
+export async function budget(storage, door, neurons, now, reserve = false) {
   const key = "ai-neurons:" + new Date(now).toISOString().slice(0, 10);
-  const used = (await storage.get(key)) || { chat: 0, qa: 0 };
-  if (neurons > 0) {
+  const used = { chat: 0, qa: 0, runner: 0, ...(await storage.get(key)) };
+  const total = used.chat + used.qa + used.runner;
+  const share = { chat: CHAT_NEURONS, runner: RUNNER_NEURONS }[door] ?? DAY_NEURONS;
+  const allowed = reserve ? used[door] + neurons <= share && total + neurons <= DAY_NEURONS
+    : total < DAY_NEURONS && used[door] < share;
+  if (neurons && (!reserve || allowed)) {
     used[door] += neurons;
     await storage.put(key, used);
   }
-  const allowed = used.chat + used.qa < DAY_NEURONS && (door !== "chat" || used.chat < CHAT_NEURONS);
   return { allowed, used };
 }
-export const budgetCall = env => async (door, neurons) => (await getDeviceStub(env).fetch("https://device.internal/ai-budget",
-  { method: "POST", body: JSON.stringify({ door, neurons, now: Date.now() }) })).json();
+export const budgetCall = env => async (door, neurons, reserve) => (await getDeviceStub(env).fetch("https://device.internal/ai-budget",
+  { method: "POST", body: JSON.stringify({ door, neurons, reserve, now: Date.now() }) })).json();
 
 // Text that looks like a token or a private key never leaves for the model.
 const SECRET = /gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}|rly_(?:at|rt|cd)_[0-9a-f]{32,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----/;
@@ -61,16 +72,46 @@ export async function ownerBearer(request, env) {
   return { ok: false, why: !probe || probe.status === 503 || probe.status === 504 ? "phone offline" : "phone refused" };
 }
 
+// The runner key, by hash and in constant time. No 64-hex hash in the Worker, no runner key at all.
+export async function isRunnerKey(token, env) {
+  const want = String(env.QWEN_RUNNER_KEY_SHA256 || "").toLowerCase();
+  if (!token || !/^[0-9a-f]{64}$/.test(want)) return false;
+  const got = await hexDigest(token);
+  let differs = 0;
+  for (let i = 0; i < 64; i++) differs |= got.charCodeAt(i) ^ want.charCodeAt(i);
+  return differs === 0;
+}
+export const RUNNER_AUDIENCE = "wkappbot-qwen";
+const RUNNER_EVENTS = ["push", "schedule", "workflow_dispatch"];
+// A workflow of a repository named in the Worker variable QWEN_RUNNER_REPOS, running on its main branch. No list,
+// no runner: the variable is the owner's switch.
+export async function runnerBearer(token, env, deps) {
+  const { why, claims } = await verify(token, RUNNER_AUDIENCE, deps);
+  const listed = String(env.QWEN_RUNNER_REPOS || "").split(/[\s,]+/).filter(name => name.includes("/"));
+  const stage = why || (!listed.includes(claims.repository) ? "repository"
+    : claims.ref !== "refs/heads/main" ? "ref" : !RUNNER_EVENTS.includes(claims.event_name) ? "event" : "");
+  return stage ? { ok: false, why: "runner token refused: " + stage } : { ok: true, runner: true };
+}
+
 // One model call inside the budget. Returns { out } or { status, code, message }.
-export async function run(env, input, spend) {
+export async function run(env, input, spend, door = "chat") {
   if (!env.AI) return { status: 503, code: "off", message: "The model is not configured." };
-  if (!(await spend("chat", 0)).allowed)
-    return { status: 429, code: "daily-cap", message: "Today's free share for chat is used up; it returns at 00:00 UTC." };
+  // A token is at least one byte, so bytes as prompt tokens plus the full output is the most a runner call can cost.
+  const held = door === "runner" ? neuronsOf({ prompt_tokens: new TextEncoder().encode(JSON.stringify(input)).length,
+    completion_tokens: input.max_completion_tokens }) : 0;
+  if (!(await spend(door, held, held > 0)).allowed)
+    return { status: 429, code: "daily-cap", message: "Today's free share for this door is used up; it returns at 00:00 UTC." };
+  let replied = false;
   try {
     const out = await env.AI.run(QA_MODEL, { ...input, chat_template_kwargs: { enable_thinking: false } });
-    await spend("chat", neuronsOf(out?.usage));
+    replied = true;
+    // A reply that reports nothing keeps the whole reservation.
+    const cost = neuronsOf(out?.usage);
+    await spend(door, cost ? cost - held : 0);
     return { out };
   } catch (error) {
+    // No reply, nothing spent: an outage must not use up the runners' day.
+    if (held && !replied) await spend(door, -held);
     if (/context (?:window|length)|maximum context|too (?:long|large)/i.test(String(error?.message || error)))
       return { status: 400, code: "context_length_exceeded", message: "The prompt is longer than the model takes." };
     return isQuota(error) ? { status: 429, code: "quota", message: "Workers AI refused the call for quota; it returns at 00:00 UTC." }
@@ -101,14 +142,18 @@ export function chunks(done, { includeUsage = false } = {}) {
   return new Response(events.join(""), { headers: { ...noStore, "Content-Type": "text/event-stream" } });
 }
 
-// POST /v1/chat/completions. deps: authorize(request, env), spend(door, neurons).
+// POST /v1/chat/completions. deps: authorize(request, env), spend(door, neurons, reserve), keys/now for runners.
 export async function handleChat(request, env, deps = {}) {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
-  const who = await (deps.authorize || ownerBearer)(request, env);
+  const bearer = /^Bearer (\S+)$/.exec(request.headers.get("authorization") || "")?.[1];
+  const who = await isRunnerKey(bearer, env) ? { ok: true, runner: true }
+    : bearer && claimsGithub(bearer) ? await runnerBearer(bearer, env, deps)
+    : await (deps.authorize || ownerBearer)(request, env);
   if (!who.ok) return fail(401, "unauthorized", "Owner sign-in required.", { "WWW-Authenticate": challenge(who.why) });
   if (Number(request.headers.get("content-length")) > MAX_BODY) return fail(413, "too-large", "Request too large.");
   const raw = await request.text();
-  if (raw.length > MAX_BODY) return fail(413, "too-large", "Request too large.");
+  if (raw.length > MAX_BODY || who.runner && new TextEncoder().encode(raw).length > RUNNER_MAX_BYTES)
+    return fail(413, "too-large", "Request too large.");
   let body;
   try { body = JSON.parse(raw); } catch { return fail(400, "bad-request", "The body is not JSON."); }
   if (body?.model !== MODEL_NAME) return fail(400, "model_not_found", "The only model is " + MODEL_NAME + ".");
@@ -117,7 +162,7 @@ export async function handleChat(request, env, deps = {}) {
   const cap = Number(body.max_completion_tokens ?? body.max_tokens) || MAX_OUTPUT_TOKENS;
   const input = { messages: body.messages, max_completion_tokens: Math.max(1, Math.min(MAX_OUTPUT_TOKENS, cap)) };
   for (const name of ["tools", "tool_choice", "temperature"]) if (body[name] !== undefined) input[name] = body[name];
-  const done = await run(env, input, deps.spend || budgetCall(env));
+  const done = await run(env, input, deps.spend || budgetCall(env), who.runner ? "runner" : "chat");
   if (!done.out) return fail(done.status, done.code, done.message);
   if (!Array.isArray(done.out.choices)) return fail(502, "error", "The model call failed.");
   const answer = { id: done.out.id || "chatcmpl-" + crypto.randomUUID(), object: "chat.completion",
