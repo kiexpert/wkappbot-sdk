@@ -1,0 +1,65 @@
+{
+  "band0_index.py": {
+    "commit": "11c99f9516561b0793f6b51db3b98259f4d09786",
+    "git_blob_sha1": "ed3e4b6ba656785af1ed50deb2a5e8cdaa9154ba",
+    "path": "experiments/rank15-band0-index/band0_index.py",
+    "sha256": "8505527142f2e8d2e3546cc4ceff050e80c4b2e9b8e871f5b4c722c78b9556e2",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/11c99f9516561b0793f6b51db3b98259f4d09786/experiments/rank15-band0-index/band0_index.py"
+  },
+  "commons-whisper.json": {
+    "commit": "03424958dc89fd8f7787bb87c310382c90d7e6f4",
+    "git_blob_sha1": "bb1d2c32fe035e561ffd427d0f23f6e485783fd0",
+    "path": "experiments/rank15-pool/whisper-commons-v1-20261230/candidates.json",
+    "sha256": "47c0b79ada7dbca875d89ddafc430391c958c3dfb2439e5ba165e1dd9bfe2a95",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/03424958dc89fd8f7787bb87c310382c90d7e6f4/experiments/rank15-pool/whisper-commons-v1-20261230/candidates.json"
+  },
+  "korean-lingua-coda-v3-delta.json": {
+    "commit": "0e687204174d5f482592e9010cb4b02eef656f8a",
+    "git_blob_sha1": "bf9169a6c3cc18f0e9395a3cd138e7e700898fcb",
+    "path": "experiments/rank15-pool/korean-lingua-coda-v3-delta/candidates.json",
+    "sha256": "7b9454bf8e748a6cac4fdf0bb10b2129e0015f008335d0a4f15d2c77d1fb19ef",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/0e687204174d5f482592e9010cb4b02eef656f8a/experiments/rank15-pool/korean-lingua-coda-v3-delta/candidates.json"
+  },
+  "korean-lingua-coda-v3.json": {
+    "commit": "0e687204174d5f482592e9010cb4b02eef656f8a",
+    "git_blob_sha1": "5a93a64efd37b6f6e729ed928289bc6d2e69a3a5",
+    "path": "experiments/rank15-pool/korean-lingua-coda-v3/candidates.json",
+    "sha256": "61e51bbbd50c991f33b42c111787ace794b585a188738bfe1ccdc0195ac45ff2",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/0e687204174d5f482592e9010cb4b02eef656f8a/experiments/rank15-pool/korean-lingua-coda-v3/candidates.json"
+  },
+  "lemon-whisper.json": {
+    "commit": "03424958dc89fd8f7787bb87c310382c90d7e6f4",
+    "git_blob_sha1": "17e4feacca53b88661d3b61ad73d8901081a7b4b",
+    "path": "experiments/rank15-pool/lemon-whisper-v1-20261230/actual-receipt.json",
+    "sha256": "d445637fb60c2916f7788823db787d59533ae68ad5d86dc8e1127e8689916b31",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/03424958dc89fd8f7787bb87c310382c90d7e6f4/experiments/rank15-pool/lemon-whisper-v1-20261230/actual-receipt.json"
+  },
+  "rosehill-whisper.json": {
+    "commit": "03424958dc89fd8f7787bb87c310382c90d7e6f4",
+    "git_blob_sha1": "2cd4fef39ec58d5c2e5d8d9a00b4e8a5bddb08a4",
+    "path": "experiments/rank15-pool/whisper-rate-source-20261230/actual-receipt.json",
+    "sha256": "95eb736ce5c568d39cadbddeaee4b1ded6b146d401ca3451f8d6f4101aa3456a",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/03424958dc89fd8f7787bb87c310382c90d7e6f4/experiments/rank15-pool/whisper-rate-source-20261230/actual-receipt.json"
+  },
+  "tech-new-telephony.json": {
+    "commit": "0e687204174d5f482592e9010cb4b02eef656f8a",
+    "git_blob_sha1": "2fd8b58cb36992059f071555ff048d19fabd3e66",
+    "path": "experiments/rank15-pool/tech-new-telephony/candidates.json",
+    "sha256": "def1e28d85356f7f06427a74871aba92df1af7a68d03e5c2ed121c65cfd19589",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/0e687204174d5f482592e9010cb4b02eef656f8a/experiments/rank15-pool/tech-new-telephony/candidates.json"
+  },
+  "topik.json": {
+    "commit": "edfad21a64573ff4e1a74e0a540414ef24c7b3c4",
+    "git_blob_sha1": "bfc3cd6eee87d5c4d9bb7c14f0d9f59edab8bfa8",
+    "path": "experiments/human-resonance-evidence-20261230/korean/actual-receipt.json",
+    "sha256": "f26a17ae53ec6f16c37623a61c05f4fac5b697a95c6a63baae4611089021a1b5",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/edfad21a64573ff4e1a74e0a540414ef24c7b3c4/experiments/human-resonance-evidence-20261230/korean/actual-receipt.json"
+  },
+  "whisper-preview-sector.json": {
+    "commit": "0e687204174d5f482592e9010cb4b02eef656f8a",
+    "git_blob_sha1": "924c0029552943ec8e67050847096ccbb3fd1a5c",
+    "path": "experiments/rank15-pool/whisper-preview-sector/candidates.json",
+    "sha256": "d2dd2b9c341800673e57baf9f52e443788c2b90b5cf5d20e5c43681e9dd63614",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/0e687204174d5f482592e9010cb4b02eef656f8a/experiments/rank15-pool/whisper-preview-sector/candidates.json"
+  }
+}

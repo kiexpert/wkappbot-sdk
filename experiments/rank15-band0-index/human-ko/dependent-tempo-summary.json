@@ -1,0 +1,39 @@
+{
+  "scope": "dependent tempo variants, NOT independent lexical recognition, original and variant same source",
+  "reference_recordings": 25,
+  "distinct_labels": 24,
+  "results": {
+    "1.5": {
+      "full8": {
+        "n": 25,
+        "strict": 24,
+        "tied": 24,
+        "top5": 25,
+        "overflow": 0
+      },
+      "B2": {
+        "n": 25,
+        "strict": 25,
+        "tied": 25,
+        "top5": 25,
+        "overflow": 0
+      }
+    },
+    "3": {
+      "full8": {
+        "n": 25,
+        "strict": 24,
+        "tied": 24,
+        "top5": 25,
+        "overflow": 0
+      },
+      "B2": {
+        "n": 25,
+        "strict": 24,
+        "tied": 24,
+        "top5": 25,
+        "overflow": 0
+      }
+    }
+  }
+}

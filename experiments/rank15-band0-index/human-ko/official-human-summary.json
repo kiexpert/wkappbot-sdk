@@ -1,0 +1,94 @@
+{
+  "scope": "actual isolated normal Korean, synthetic official gallery, full denominator; no live or whisper truth",
+  "official_sha": "f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc",
+  "gallery_labels": 3256,
+  "results": {
+    "1": {
+      "full8_40": {
+        "n": 25,
+        "covered": 21,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 1,
+        "other": 0
+      },
+      "B2_40": {
+        "n": 25,
+        "covered": 21,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 6,
+        "other": 0
+      },
+      "B2_96": {
+        "n": 25,
+        "covered": 21,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 0,
+        "other": 0
+      }
+    },
+    "1.5": {
+      "full8_40": {
+        "n": 25,
+        "covered": 21,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 1,
+        "other": 0
+      },
+      "B2_40": {
+        "n": 25,
+        "covered": 21,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 3,
+        "other": 0
+      },
+      "B2_96": {
+        "n": 25,
+        "covered": 21,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 0,
+        "other": 0
+      }
+    },
+    "3": {
+      "full8_40": {
+        "n": 25,
+        "covered": 21,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 0,
+        "other": 0
+      },
+      "B2_40": {
+        "n": 25,
+        "covered": 21,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 6,
+        "other": 0
+      },
+      "B2_96": {
+        "n": 25,
+        "covered": 21,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 0,
+        "other": 0
+      }
+    }
+  }
+}

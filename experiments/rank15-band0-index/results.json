@@ -1,0 +1,104 @@
+{
+  "source_sha": "f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc",
+  "pool_rows": 114575,
+  "gallery_labels": 3256,
+  "scope": "synthetic reference pool, full denominator includes all overflow and invalid",
+  "conditions": {
+    "whisper_to_voiced_s1": {
+      "full8_old": {
+        "n": 300,
+        "top1": 12,
+        "top1_tied": 13,
+        "top5": 31,
+        "overflow": 10,
+        "other": 0,
+        "p50_ms": 4.0186,
+        "p95_ms": 4.8885,
+        "max_ms": 7.1321
+      },
+      "B2_old": {
+        "n": 300,
+        "top1": 52,
+        "top1_tied": 58,
+        "top5": 119,
+        "overflow": 45,
+        "other": 0,
+        "p50_ms": 8.4447,
+        "p95_ms": 10.9524,
+        "max_ms": 17.6447
+      },
+      "B2_expand96": {
+        "n": 300,
+        "top1": 62,
+        "top1_tied": 69,
+        "top5": 140,
+        "overflow": 0,
+        "other": 0,
+        "p50_ms": 8.6762,
+        "p95_ms": 10.9159,
+        "max_ms": 22.7493,
+        "unchanged_old_nonoverflow_count": 255
+      },
+      "B2_expand192": {
+        "n": 300,
+        "top1": 62,
+        "top1_tied": 69,
+        "top5": 140,
+        "overflow": 0,
+        "other": 0,
+        "p50_ms": 8.7435,
+        "p95_ms": 12.0194,
+        "max_ms": 33.6722,
+        "unchanged_old_nonoverflow_count": 255
+      }
+    },
+    "voiced_to_voiced_wpm200": {
+      "full8_old": {
+        "n": 300,
+        "top1": 157,
+        "top1_tied": 181,
+        "top5": 254,
+        "overflow": 0,
+        "other": 0,
+        "p50_ms": 4.0628,
+        "p95_ms": 4.965,
+        "max_ms": 23.731
+      },
+      "B2_old": {
+        "n": 300,
+        "top1": 198,
+        "top1_tied": 226,
+        "top5": 286,
+        "overflow": 5,
+        "other": 0,
+        "p50_ms": 8.9067,
+        "p95_ms": 12.2626,
+        "max_ms": 39.104
+      },
+      "B2_expand96": {
+        "n": 300,
+        "top1": 201,
+        "top1_tied": 230,
+        "top5": 291,
+        "overflow": 0,
+        "other": 0,
+        "p50_ms": 8.6942,
+        "p95_ms": 14.5542,
+        "max_ms": 90.2369,
+        "unchanged_old_nonoverflow_count": 295
+      },
+      "B2_expand192": {
+        "n": 300,
+        "top1": 201,
+        "top1_tied": 230,
+        "top5": 291,
+        "overflow": 0,
+        "other": 0,
+        "p50_ms": 8.4174,
+        "p95_ms": 11.1003,
+        "max_ms": 36.6559,
+        "unchanged_old_nonoverflow_count": 295
+      }
+    }
+  }
+}
