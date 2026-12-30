@@ -247,3 +247,5 @@
 1.2.13
 # 1.2.14: kih main b59b62b6f28f7148ffc72940785f1de07ad921c0 (approval line from scripts/npm-approve-line.sh)
 1.2.14
+# 1.2.15: kih main 186256d (version and release note over 60536ada; package built from it scans with 0 hits under the archive scan), spokesman order 2026-12-30.
+1.2.15
