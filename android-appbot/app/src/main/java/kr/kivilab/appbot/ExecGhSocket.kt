@@ -15,7 +15,9 @@ import java.util.concurrent.TimeUnit
  * ends. The token stays in this process. Only the gh child itself is answered, told by the uid and pid the socket reports
  * for its peer: another program of the same user gets nothing.
  */
-internal class ExecGhSocket(private val token: String, folder: File) : AutoCloseable {
+internal class ExecGhSocket(private val token: String, folder: File,
+                            /** The command line was classified as only reading ([ExecGhAuth.writes]). */
+                            private val readOnly: Boolean) : AutoCloseable {
     val path: String = File(folder, "gh.sock").path
     private val bound = LocalSocket().apply { bind(LocalSocketAddress(path, LocalSocketAddress.Namespace.FILESYSTEM)) }
     private val server = LocalServerSocket(bound.fileDescriptor)
@@ -46,7 +48,7 @@ internal class ExecGhSocket(private val token: String, folder: File) : AutoClose
                 if (!known.await(10, TimeUnit.SECONDS)) return
                 val peer = client.peerCredentials
                 if (peer.uid != android.os.Process.myUid() || peer.pid != child) return
-                ExecGhGateway.exchange(client.inputStream, client.outputStream, token, ::send)
+                ExecGhGateway.exchange(client.inputStream, client.outputStream, token, readOnly, ::send)
             } catch (e: Exception) {
                 Log.w("AppBotShell", "a gh request was not answered: ${e.javaClass.simpleName}")
             }

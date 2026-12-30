@@ -9,6 +9,8 @@ Only `api.github.com` and `uploads.github.com` are served. With the sign-in thes
 - Anything gh starts `git` for (`repo clone`, `pr checkout`, git over https): gh has no other program on its `PATH`, and the placeholder opens nothing.
 - `gh api` or `--hostname` to any other host.
 
+A command classified as only reading signs `GET`, `HEAD` and a GraphQL query, nothing else.
+
 Refused at the socket, whatever words the command used: `DELETE` calls, forced ref updates, and GraphQL mutations that
 delete or move refs. Writes need the same owner approval as the `github_*` tools before the sign-in is given at all.
 

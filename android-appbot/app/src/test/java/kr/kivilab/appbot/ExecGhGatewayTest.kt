@@ -9,13 +9,13 @@ import java.io.IOException
 class ExecGhGatewayTest {
     private val token = "gho_" + "r".repeat(36)
 
-    private fun exchange(raw: String, answer: (ExecGhGateway.Request) -> ExecGhGateway.Response =
+    private fun exchange(raw: String, readOnly: Boolean = false, answer: (ExecGhGateway.Request) -> ExecGhGateway.Response =
         { ExecGhGateway.Response(200, "OK", listOf("Content-Type" to "application/json", "Transfer-Encoding" to "chunked"), "{}".byteInputStream()) })
         : Pair<List<ExecGhGateway.Request>, Pair<String, ByteArray>> {
         val seen = ArrayList<ExecGhGateway.Request>()
         var body = ByteArray(0)
         val out = ByteArrayOutputStream()
-        ExecGhGateway.exchange(raw.replace("\n", "\r\n").byteInputStream(), out, token) { r ->
+        ExecGhGateway.exchange(raw.replace("\n", "\r\n").byteInputStream(), out, token, readOnly) { r ->
             seen.add(r); body = r.body?.readBytes() ?: ByteArray(0); answer(r)
         }
         return seen to (out.toString("ISO-8859-1") to body)
@@ -57,6 +57,22 @@ class ExecGhGatewayTest {
         }
     }
 
+    @Test fun aReadingCommandSignsReadsOnly() {
+        fun sent(method: String, path: String, body: String = ""): Boolean {
+            val (seen, answer) = exchange("$method $path HTTP/1.1\nHost: api.github.com\nContent-Length: ${body.length}\n\n$body", readOnly = true)
+            if (seen.isEmpty()) assertTrue(answer.first, answer.first.startsWith("HTTP/1.1 403"))
+            return seen.isNotEmpty()
+        }
+        assertTrue(sent("GET", "/user"))
+        assertTrue(sent("HEAD", "/repos/o/r"))
+        assertTrue(sent("POST", "/graphql", "{\"query\":\"query{viewer{login}}\"}"))
+        assertFalse(sent("POST", "/graphql", "{\"query\":\"mutation{createIssue(input:{}){clientMutationId}}\"}"))
+        assertFalse(sent("POST", "/graphql"))
+        assertFalse(sent("POST", "/repos/o/r/issues", "{}"))
+        assertFalse(sent("PUT", "/repos/o/r/pulls/1/merge", "{}"))
+        assertFalse(sent("PATCH", "/repos/o/r", "{}"))
+    }
+
     @Test fun neitherTheEnvironmentNorTheConfigHoldsTheSignIn() {
         val env = ExecGhAuth.ghEnvironment(mapOf("PATH" to "/x"), ExecGhAuth.PLACEHOLDER)
         assertFalse(env.values.any { it == token })
@@ -75,7 +91,7 @@ class ExecGhGatewayTest {
             val (seen, answer) = exchange(raw)
             assertTrue(raw, seen.isEmpty() && answer.first.startsWith("HTTP/1.1 400"))
         }
-        val failed = exchange("GET /x HTTP/1.1\nHost: api.github.com\n\n") { throw IOException("secret detail") }.second.first
+        val failed = exchange("GET /x HTTP/1.1\nHost: api.github.com\n\n", answer = { throw IOException("secret detail") }).second.first
         assertTrue(failed, failed.startsWith("HTTP/1.1 502") && "secret detail" !in failed)
     }
 

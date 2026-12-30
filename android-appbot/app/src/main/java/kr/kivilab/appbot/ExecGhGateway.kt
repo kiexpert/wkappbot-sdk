@@ -26,9 +26,9 @@ internal object ExecGhGateway {
     private const val MAX_HEAD = 64 * 1024
 
     /** Reads one request from [input], sends it with [send] and writes the answer to [output]; the connection then closes. */
-    fun exchange(input: InputStream, output: OutputStream, token: String, send: (Request) -> Response) {
+    fun exchange(input: InputStream, output: OutputStream, token: String, readOnly: Boolean, send: (Request) -> Response) {
         val request = runCatching { read(input, token) }.getOrNull() ?: return write(output, Response(400, "Bad Request", emptyList(), null), false)
-        val (sent, refused) = runCatching { judged(request) }.getOrElse { request to "the request could not be read" }
+        val (sent, refused) = runCatching { judged(request, readOnly) }.getOrElse { request to "the request could not be read" }
         if (refused != null) return write(output, Response(403, "Forbidden", listOf("Content-Type" to "application/json"),
             "{\"message\":\"AppBot did not send this: $refused\"}".byteInputStream()), false)
         val response = try { send(sent) } catch (e: IOException) {
@@ -39,17 +39,21 @@ internal object ExecGhGateway {
     }
 
     private const val MAX_JUDGED = 1 shl 20
+    private val MUTATION = Regex("\\bmutation\\b")
     private val GIT_REF = Regex("/repos/[^/]+/[^/]+/git/refs/.+")
     private val DESTRUCTIVE_MUTATION = Regex("\\bdelete[A-Z][A-Za-z0-9]*\\s*[({]|\\bupdateRefs?\\s*\\(")
 
     /** Why this request may not go out with the sign-in (with the request to send, its body read back when it was judged). */
-    private fun judged(r: Request): Pair<Request, String?> {
+    private fun judged(r: Request, readOnly: Boolean): Pair<Request, String?> {
         if (r.host !in SIGNED_HOSTS) return r to "only GitHub's API hosts are reached with the sign-in"
         if (r.method == "DELETE") return r to "a delete call does not run with the saved sign-in"
         val path = java.net.URLDecoder.decode(r.path.substringBefore('?'), "UTF-8").trimEnd('/')
         val graphql = path == "/graphql"
+        // A command classified as only reading sends nothing that writes, whatever it turns out to do.
+        val reading = "a command that only reads sends nothing that writes"
+        if (readOnly && r.method != "GET" && r.method != "HEAD" && !(graphql && r.method == "POST")) return r to reading
         if (!graphql && !(r.method == "PATCH" && GIT_REF.matches(path))) return r to null
-        val body = r.body ?: return r to null
+        val body = r.body ?: return r to reading.takeIf { readOnly && r.method == "POST" }
         val bytes = ByteArrayOutputStream()
         val chunk = ByteArray(8192)
         while (true) {
@@ -60,6 +64,7 @@ internal object ExecGhGateway {
         }
         val json = org.json.JSONObject(bytes.toString("UTF-8"))
         val refused = when {
+            graphql && readOnly && MUTATION.containsMatchIn(json.optString("query")) -> reading
             graphql -> "a destructive GraphQL mutation does not run with the saved sign-in".takeIf {
                 DESTRUCTIVE_MUTATION.containsMatchIn(json.optString("query")) }
             else -> "a forced ref update does not run with the saved sign-in".takeIf { json.optString("force") == "true" }

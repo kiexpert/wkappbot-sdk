@@ -276,6 +276,19 @@ def main():
             return [held, a]
         print("     MEASURED sibling /proc/PID/environ: %s" % ("readable" if a["stdout"] == "1\n" else "not readable"), flush=True)
     row("measure whether an exec child can read another's environment", sibling_environ)
+    # The sign-in road of exec gh with a token that opens nothing: a 401 from GitHub itself means gh reached it through the socket.
+    def gh_socket():
+        adb("shell", "run-as", PKG, "rm", "-f", "files/gh-socket.txt")
+        adb("shell", "am", "broadcast", "-n", PKG + "/" + NS + ".DebugGhSocketReceiver")
+        text = ""
+        for _ in range(45):
+            time.sleep(2)
+            text = adb("shell", "run-as", PKG, "cat", "files/gh-socket.txt").decode(errors="replace")
+            if "\nEND" in text:
+                break
+        if text.count("Bad credentials") < 2:
+            return text[-600:] or "no answer"
+    row("bundled gh reaches GitHub through the app's socket (401 for a dummy token)", gh_socket)
     more_rows.run(sys.modules[__name__])
 
     print("RESULT %s: %d rows failed%s" % ("FAIL" if FAILED else "PASS", len(FAILED), " (%s)" % ", ".join(FAILED) if FAILED else ""))

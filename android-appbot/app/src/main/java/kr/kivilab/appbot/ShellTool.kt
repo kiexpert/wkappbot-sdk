@@ -93,7 +93,7 @@ object ShellTool {
         if (private != null) env = ExecGhHome.isolate(env, private)
         var socket: ExecGhSocket? = null
         return try {
-            if (ghToken != null) socket = ExecGhSocket(ghToken, private!!.apply { mkdirs() }).also { ExecGhHome.point(private, it.path) }
+            if (ghToken != null) socket = ExecGhSocket(ghToken, private!!.apply { mkdirs() }, !ExecGhAuth.writes(args)).also { ExecGhHome.point(private, it.path) }
             val out = ShellProcess.run(listOf(program) + args, dir, env, timeoutSec * 1000, ::kill, { child ->
                 socket?.expect(ShellProcess.pidOf(child))
                 started(child)
