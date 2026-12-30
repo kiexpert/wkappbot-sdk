@@ -15,7 +15,27 @@ SKIP_PATTERNS='kiwoom|hantoo|kis-web|super-ant|wkautoquant|nfrunlite|nkrunlite|h
 IMPL_PATTERNS='admin-eye-|elevated-eye-|elevated-proxy|all-sudo-proxy|eye-handoff-age|eye-tick-elevated|eye-tick-context-warned|eye-findallprompts|eye-health-mouse|eye-slack-thread-streaming|mcp-admin-core-swap|always-on-ai-automation-daemon-appbot-eye|think-eye-card|sudo-elevation-four-layers|sudo-proxy-cp949|wknotification-unified-dispatcher|file-as-scheduler-pending|conpty-enter-intercept|wkchat-conpty|hot-swap-zombie-guard|hot-swap-stuck-orphan|launcher-direct-core-routing|launcher-sudo-cold-start|launcher-aot-build-vswhere|launcher-console-encoding-3-mode|core-worker-logging-launcher|pulsestep-force-mode|iocp-stderr-default-buffered|korean-argv-cp949|ansi-color-output-auto-disable|suggest-safety-defense|suggest-co-resolve-2of2|suggest-cmd-guard|suggest-submit-similarity|suggest-requirement-error|suggest-forward-acknowledge|suggestions-jsonl-json-escape|autoheal-userinput-protection|claude-usage-slack-alert-state|skill-reminder-news-and-invocation|taskkill-compat-shim-a11y'
 
 # SKIP if content matches (Korean trading terms / personal info)
-CONTENT_SKIP_REGEX='키움|한투|영웅문|HTS|MTS\b|nfrunlite|nkrunlite|heroes4|kiwoom-condition|super-ant|wkautoquant|hantoo|kiexpert@naver|dcmmentary@naver'
+CONTENT_SKIP_REGEX='키움|한투|영웅문|HTS|MTS\b|nfrunlite|nkrunlite|heroes4|kiwoom-condition|super-ant|wkautoquant|hantoo'
+
+# Any address at a mail provider or at the maintainer's domain is personal: redacted, whoever it names.
+MAIL_PROVIDERS='\(naver\|gmail\|googlemail\|hanmail\|daum\|kakao\|nate\|outlook\|hotmail\|live\|yahoo\|icloud\|me\|proton\|protonmail\)\.\(com\|net\|me\|co\.kr\)'
+MAIL="[A-Za-z0-9._%+-]\+@$MAIL_PROVIDERS"
+
+# redact FILE: the text that is safe to publish.
+redact() {
+  sed \
+    -e 's|D:\\\\GitHub\\\\WKAppBot|<repo-root>|g' \
+    -e 's|D:\\GitHub\\WKAppBot|<repo-root>|g' \
+    -e 's|D:/GitHub/WKAppBot|<repo-root>|g' \
+    -e 's|D:\\\\SDK|<repo-root>|g' \
+    -e 's#C:\([\\/]\+\)Users\([\\/]\+\)[^\\/" <]\+#<user-home>#g' \
+    -e 's|[A-Za-z0-9._%+-]\+@kivilab\.co\.kr|<maintainer-email>|g' \
+    -e "s#$MAIL#<contact-redacted>#g" \
+    -e 's|xoxb-[a-zA-Z0-9-]\+|xoxb-REDACTED|g' \
+    -e 's|xapp-[a-zA-Z0-9-]\+|xapp-REDACTED|g' \
+    "$1"
+}
+if [ "${1:-}" = "--redact" ]; then redact "$2"; exit 0; fi
 
 copied=0; skipped=0; redacted=0
 mkdir -p "$DST"
@@ -49,21 +69,8 @@ for cat in "${CATEGORIES[@]}"; do
       continue
     fi
 
-    # Redact secrets and internal paths
-    redacted_content=$(sed \
-      -e 's|D:\\\\GitHub\\\\WKAppBot|<repo-root>|g' \
-      -e 's|D:\\GitHub\\WKAppBot|<repo-root>|g' \
-      -e 's|D:/GitHub/WKAppBot|<repo-root>|g' \
-      -e 's|D:\\\\SDK|<repo-root>|g' \
-      -e 's|C:\\\\Users\\\\kiexp|<user-home>|g' \
-      -e 's|C:\\Users\\kiexp|<user-home>|g' \
-      -e 's|C:/Users/kiexp|<user-home>|g' \
-      -e 's|kiexpert@kivilab\.co\.kr|<maintainer-email>|g' \
-      -e 's|kiexpert@naver\.com|<contact-redacted>|g' \
-      -e 's|dcmmentary@naver\.com|<contact-redacted>|g' \
-      -e 's|xoxb-[a-zA-Z0-9-]\+|xoxb-REDACTED|g' \
-      -e 's|xapp-[a-zA-Z0-9-]\+|xapp-REDACTED|g' \
-      "$src_file")
+    # Redact secrets, addresses and internal paths
+    redacted_content=$(redact "$src_file")
 
     # Write only if changed (idempotent)
     if [ -f "$dst_file" ] && [ "$(cat "$dst_file")" = "$redacted_content" ]; then
