@@ -504,6 +504,14 @@ done
 [ "$MCP_UP" = 1 ] || { echo "FAIL: the MCP server did not answer /health within 30 s after tapping the Home MCP switch"; exit 1; }
 # Stateless QA calls below carry no MCP session: the debug-only bypass lets them through. The lock proof itself runs at the END of this script (no live action is run by it).
 adb shell "run-as $PKG touch files/gate-bypass"
+# Measurement only: the browser_open stress job takes this setup and nothing after it.
+if [ "${BROWSER_STRESS:-}" = 1 ]; then
+  # The stress script restarts the app and reuses this script's UI helpers for it.
+  export -f $(compgen -A function)
+  export PKG NS
+  APPBOT_TEST_LOCAL_TOKEN="$TOKEN" APPBOT_PKG="$PKG" APPBOT_NS="$NS" python3 android-appbot/scripts/browser-open-stress.py
+  exit $?
+fi
 # NOTE: the multi-display steps below fail loudly (with dumpsys output) instead of skipping when the service cannot list a display.
 # Secondary display for the multi-display steps. Android's accessibility manager ignores TYPE_OVERLAY displays (what
 # overlay_display_devices makes: "Accessibility Display Listener: 1 valid display: 0" in dumpsys accessibility), so ask the emulator for a
