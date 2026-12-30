@@ -72,3 +72,16 @@ export function namedApkStatusProbe(body) {
         Object.keys(a).length === 0)) ? m : null;
   } catch { return null; }
 }
+
+// Diagnose the owner's exact, typed Agent.cmd help probe only. This never
+// changes action dispatch, receipt attribution, or the command's outcome.
+export function agentHelpProbe(body) {
+  try {
+    const m = JSON.parse(body), p = m?.params, a = p?.arguments, argv = a?.args;
+    return m?.jsonrpc === "2.0" && (typeof m.id === "string" || Number.isFinite(m.id)) &&
+      m.method === "tools/call" && p?.name === "wkappbot_cli" &&
+      a && typeof a === "object" && !Array.isArray(a) && Object.keys(a).every(k => k === "args" || k === "budget") &&
+      (a.budget === undefined || (Number.isInteger(a.budget) && a.budget >= 200 && a.budget <= 4000000)) &&
+      Array.isArray(argv) && argv.length === 3 && argv[0] === "exec" && argv[1] === "Agent.cmd" && argv[2] === "--help" ? m : null;
+  } catch { return null; }
+}
