@@ -1,5 +1,21 @@
 """Bounded, previously studied author-labelled whisper sources; rate variants only."""
+import argparse
 import csv,hashlib,io,json,pathlib,subprocess,time,urllib.request,urllib.error,wave
+def main_guard():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--run',action='store_true',help='explicitly acquire the bounded pinned source batch')
+    args=parser.parse_args()
+    if not args.run:
+        parser.print_help();raise SystemExit(0)
+    if not pathlib.Path('metadata.csv').is_file():
+        parser.error('--run requires pinned metadata.csv in the working directory')
+
+
+if __name__=='__main__':
+    main_guard()
+else:
+    raise RuntimeError('run this acquisition script explicitly via --run')
+
 import rank15_core as core
 H=lambda x:hashlib.sha256(x).hexdigest()
 P=pathlib.Path

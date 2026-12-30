@@ -154,7 +154,45 @@ def validate_technical_rate3(row, extra):
             and row['pcm_sha256']!=extra['parent_pcm_sha256'] and row['frames_sha256']!=extra['parent_rank_sha256'])
 
 
+def validate_ko_isolated_metadata_v2(row, extra):
+    rate=row['rate_requested']
+    identity=dict(source_sha=extra['source_sha256'],source_media_id=extra['source_media_id'],
+                  label_hint=extra['label_hint_word'],rate=rate,pcm_sha=row['pcm_sha256'],
+                  rank_sha=row['frames_sha256'],receipt_sha=extra['source_provenance_manifest_sha256'])
+    digest=hashlib.sha256(json.dumps(identity,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+    n=extra['sample_count'];total=extra['source_sample_count']
+    return (not any(t in str(extra) for t in ('libfile_', '/workspace/', '/tmp/', 'origin_library_file'))
+            and extra['candidate_sha256']==digest and row['origin_row']==int(digest[:15],16)
+            and row['lang']=='ko' and row['origin']==KO_ISOLATED_ORIGIN
+            and extra['label_hint_cp'] is None and re.fullmatch(r'[가-힣]{1,12}',extra['label_hint_word'])
+            and extra['label_hint_class']=='SOURCE_ISOLATED_METADATA_UNVERIFIED'
+            and extra['label_hint_provenance']=='SOURCE_STRUCTURED_TRANSCRIPTION_HINT'
+            and extra['role']=='KO_ISOLATED_SOURCE_HINT_ONLY' and extra['mode_hint']=='HUMAN_NORMAL_ISOLATED'
+            and extra['source_split']=='SOURCE_HINT' and extra['source_held'] is False
+            and extra['training_eligible'] is False and extra['historical_source_overlap'] is False
+            and extra['standard'] is False and extra['license']=='CC0-1.0' and extra['noise_condition']=='UNMEASURED'
+            and extra['source_url'].startswith('https://commons.wikimedia.org/wiki/File:')
+            and extra['source_ref']==extra['source_sha256'][:24]
+            and re.fullmatch(r'Q[1-9][0-9]*',extra['source_group'])
+            and re.fullmatch(r'Q[1-9][0-9]*',extra['source_record_id'])
+            and extra['source_group']!=extra['source_record_id']
+            and re.fullmatch(r'M[1-9][0-9]*',extra['source_media_id'])
+            and re.fullmatch(r'[0-9a-f]{40}',extra['source_sha1'])
+            and type(extra['source_revision']) is int and extra['source_revision']>0
+            and all(DIGEST.fullmatch(extra[k]) for k in ('source_manifest_sha256','record_proof_sha256',
+                  'speaker_proof_sha256','source_pcm_sha256','source_checkpoint_sha256'))
+            and extra['interpreter_status']=='NOT_RUN' and not any(k.startswith('interpreter_') and k!='interpreter_status' or k=='model_sha256' for k in extra)
+            and type(total) is int and total>0 and type(n) is int and 0<n<=total
+            and rate in (1.,1.5,2.,3.) and row['speed']==format(float(rate),'g')
+            and row['stretch_kind']==('none' if rate==1. else 'atempo:1.5+2' if rate==3. else 'atempo')
+            and extra['dependent_variant'] is (rate!=1.) and extra['independent_new_speaker'] is False
+            and row['rate_observed']==total/n
+            and (rate!=1. or (n==total and row['pcm_sha256']==extra['source_pcm_sha256'])))
+
+
 def validate_ko_isolated(row, extra):
+    if extra.get('source_metadata_version')=='commons-metadata-only-v2':
+        return validate_ko_isolated_metadata_v2(row,extra)
     import math
     rate=row['rate_requested']
     identity=dict(source_sha=extra['source_sha256'],source_media_id=extra['source_media_id'],

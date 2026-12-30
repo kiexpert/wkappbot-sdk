@@ -1,0 +1,112 @@
+{
+  "scope": "Linux host Python -S, Python socket/urlopen disabled; no JARS, noarg mode only, Windows remote CI pending",
+  "paths_verified": 70,
+  "passed": 26,
+  "total": 26,
+  "tests": [
+    {
+      "path": "experiments/rank15-pool/pool_candidate_contract.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/import_ko_isolated_metadata_v2.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/test_ko_isolated_metadata_v2.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/korean-lingua-coda-v2/metadata.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/korean-lingua-coda-v2/derive.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/korean-lingua-coda-v2/pool_check.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/korean-lingua-coda-v2/rank15_core.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/technical_hint_rows.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/import_technical_four_rate.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/tech-new-39c3-proof/audit_pool.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/tech-new-pager/align_segments.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/tech-new-pager/merge.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/tech-new-pager/rank15_core.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/tech-new-printing/align_segments.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/tech-new-printing/merge.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/tech-new-printing/rank15_core.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/import_whisper_utterances.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/test_whisper_utterances.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/test_lemon_whisper_utterances.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/lemon-whisper-v1-20261230/acquire.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/restore-review-118082-20261230/restore-inputs.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/restore-review-118082-20261230/verify-chain.sh",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/technical-rate-enroll/eval.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/technical-rate-gate/gate.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/test_technical_four_rate.py",
+      "exit_code": 0
+    },
+    {
+      "path": "experiments/rank15-pool/korean-zeroth-archive-v4-20261230/run.py",
+      "exit_code": 0
+    }
+  ]
+}

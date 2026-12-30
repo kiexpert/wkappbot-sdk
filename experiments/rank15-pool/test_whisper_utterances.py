@@ -1,10 +1,15 @@
+from contextlib import closing
 import json
 import os
 import pathlib
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 import pool_ingest as pool
+import import_whisper_utterances as importer
 from import_whisper_utterances import H,J,load_rows,run
 
 HERE=pathlib.Path(__file__).resolve().parent
@@ -34,7 +39,7 @@ class TestWhisperUtterance(unittest.TestCase):
                   ('label_hint_word','hello'),('source_scope','ALIGNED'),('source_row',-1),
                   ('license','CC0-1.0'),('source_pcm_sha256','a'*64),('parent_rank_sha256','a'*64)]:
             e=json.loads(r['extra']);e[k]=v;bad.append(dict(extra=J(e)))
-        with sqlite3.connect(':memory:') as c:
+        with closing(sqlite3.connect(':memory:')) as c, c:
             c.executescript(pool.SCHEMA_SQL)
             for v in bad:
                 with self.assertRaises(ValueError):pool.insert_rows(c,[rows[1],dict(r,**v)])
@@ -42,14 +47,17 @@ class TestWhisperUtterance(unittest.TestCase):
     def test_isolated_copy_and_alias(self):
         with tempfile.TemporaryDirectory() as t:
             t=pathlib.Path(t);base=t/'base.sqlite';out=t/'out.sqlite'
-            with sqlite3.connect(base) as c:
+            with closing(sqlite3.connect(base)) as c, c:
                 c.executescript(pool.SCHEMA_SQL);c.execute("insert into pool_meta values('schema_version','rank15-pool-v1')")
                 c.execute("insert into pool_meta values('sentinel','unchanged')")
                 c.execute("insert into tokens(sha256,lang,label,mode,noise,frames_blob,created_at) values('legacy','ko','test','normal','clean',x'0000','fixture')")
             sha=H(base.read_bytes());res=run(base,sha,out,*self.args())
             self.assertEqual((res['base_rows'],res['inserted'],res['repeat_inserted'],res['final_rows']),(1,72,0,73))
             self.assertEqual(H(base.read_bytes()),sha)
-            with self.assertRaises(ValueError):run(out,H(out.read_bytes()),t/'duplicate.sqlite',*self.args())
+            with closing(importer.read_db(out)) as probe:
+                with mock.patch.object(importer,'read_db',return_value=probe):
+                    with self.assertRaises(ValueError):run(out,H(out.read_bytes()),t/'duplicate.sqlite',*self.args())
+                with self.assertRaises(sqlite3.ProgrammingError):probe.execute('select 1')
             self.assertFalse((t/'duplicate.sqlite').exists())
     @unittest.skipUnless(os.getenv('UTTERANCE_FULL_BASE'),'exact review base unavailable')
     def test_full_exact_copy(self):
@@ -59,4 +67,14 @@ class TestWhisperUtterance(unittest.TestCase):
                 pathlib.Path(t)/'copy.sqlite',*self.args())
             self.assertEqual((r['base_rows'],r['inserted'],r['final_rows']),(118010,72,118082))
             self.assertEqual(r['copy_sha256'],'22b2f439e891cf7dfb9499051d3804777a01692a7dba6a92bce42f4416c17cb4')
+class TestWhisperCli(unittest.TestCase):
+    def test_selftest_cli(self):
+        cmd=[sys.executable,str(HERE/'import_whisper_utterances.py')]
+        r=subprocess.run(cmd,capture_output=True,text=True)
+        self.assertEqual(r.returncode,0)
+        self.assertIn('usage:',r.stdout)
+        invalid=subprocess.run(cmd+['--base','missing.sqlite'],capture_output=True,text=True)
+        self.assertEqual(invalid.returncode,2)
+        self.assertIn('required',invalid.stderr)
+
 if __name__=='__main__':unittest.main(verbosity=2)

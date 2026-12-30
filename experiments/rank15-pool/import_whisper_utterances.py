@@ -1,11 +1,13 @@
 """Review-only append of source-described unaligned human whisper utterances."""
 import argparse
+from contextlib import closing
 import hashlib
 import json
 import pathlib
 import sqlite3
 import shutil
 import struct
+import sys
 
 import pool_ingest as pool
 from pool_candidate_contract import WHISPER_UTTERANCE_ORIGIN,validate_row
@@ -168,46 +170,46 @@ def load_lemon_rows(r,s,receipt_sha,source_sha):
 def run(base,base_sha,output,*args):
     check(base.resolve()!=output.resolve() and not output.exists(),'new copy only')
     check(H(base.read_bytes())==base_sha,'base SHA mismatch')
-    rows=list(load_rows(*args));s=read_db(base)
-    check(s.execute('pragma integrity_check').fetchone()==('ok',),'corrupt base')
-    check(s.execute("select value from pool_meta where key='schema_version'").fetchone()==('rank15-pool-v1',),'wrong schema')
-    n=s.execute('select count(*) from tokens').fetchone()[0]
-    pcm={v for v, in s.execute('select pcm_sha256 from tokens where pcm_sha256 is not null')}
-    src={v for v, in s.execute("select json_extract(extra,'$.source_sha256') from tokens where json_valid(extra)=1") if v}
-    spcm={v for v, in s.execute("select json_extract(extra,'$.source_pcm_sha256') from tokens where json_valid(extra)=1") if v}
-    frames={v for v, in s.execute('select frames_sha256 from tokens where frames_sha256 is not null')}
-    ids={v for v, in s.execute('select sha256 from tokens')}
-    e=[json.loads(r['extra']) for r in rows]
-    check(not any(r['pcm_sha256'] in pcm|spcm or r['sha256'] in ids for r in rows),'existing PCM/key alias')
-    check(not any(x['source_sha256'] in src or x['source_pcm_sha256'] in pcm|spcm for x in e),'existing source alias')
-    check(len({r['origin_row'] for r in rows})==len(rows)==len({r['sha256'] for r in rows}),'candidate key collision')
-    overlap=sum(r['frames_sha256'] in frames for r in rows)
-    if any(x['source_url']=='https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr' for x in e):
-        check(overlap==0,'existing frame alias')
-    owned=False;c=None
-    try:
-        with output.open('xb') as f:
-            owned=True
-            with base.open('rb') as b:shutil.copyfileobj(b,f)
-        c=sqlite3.connect(output)
-        check(pool.insert_rows(c,rows)==(len(rows),0),'unexpected conflict')
-        check(pool.insert_rows(c,rows)==(0,len(rows)),'replay not idempotent')
-        maxid=s.execute('select max(id) from tokens').fetchone()[0] or 0
-        check(all(a==b for a,b in zip(s.execute('select * from tokens order by id'),
-             c.execute('select * from tokens where id<=? order by id',(maxid,)),strict=True)),'prior row changed')
-        check(list(s.execute('select * from pool_meta order by key'))==list(c.execute('select * from pool_meta order by key')),'prior metadata changed')
-        check(c.execute('pragma integrity_check').fetchone()==('ok',) and c.execute('pragma foreign_key_check').fetchall()==[],'copy invalid')
-        final=c.execute('select count(*) from tokens').fetchone()[0];check(final==n+len(rows),'count mismatch')
-        c.close();c=None;check(H(base.read_bytes())==base_sha,'base modified')
-    except BaseException:
-        if c is not None:c.close()
-        if owned:output.unlink(missing_ok=True)
-        raise
-    finally:s.close()
-    return dict(base_rows=n,inserted=len(rows),repeat_inserted=0,final_rows=final,actual_sources=len({x['source_sha256'] for x in e}),
-      known_pcm_overlap=0,known_source_overlap=0,frame_hash_overlap_retained=overlap,
-      prior_rows_equal=True,prior_meta_equal=True,verified_hits=0,verified_lexical=0,production_safe=False,
-      base_sha256=base_sha,copy_sha256=H(output.read_bytes()),receipt_sha256=args[1])
+    rows=list(load_rows(*args))
+    with closing(read_db(base)) as s:
+        check(s.execute('pragma integrity_check').fetchone()==('ok',),'corrupt base')
+        check(s.execute("select value from pool_meta where key='schema_version'").fetchone()==('rank15-pool-v1',),'wrong schema')
+        n=s.execute('select count(*) from tokens').fetchone()[0]
+        pcm={v for v, in s.execute('select pcm_sha256 from tokens where pcm_sha256 is not null')}
+        src={v for v, in s.execute("select json_extract(extra,'$.source_sha256') from tokens where json_valid(extra)=1") if v}
+        spcm={v for v, in s.execute("select json_extract(extra,'$.source_pcm_sha256') from tokens where json_valid(extra)=1") if v}
+        frames={v for v, in s.execute('select frames_sha256 from tokens where frames_sha256 is not null')}
+        ids={v for v, in s.execute('select sha256 from tokens')}
+        e=[json.loads(r['extra']) for r in rows]
+        check(not any(r['pcm_sha256'] in pcm|spcm or r['sha256'] in ids for r in rows),'existing PCM/key alias')
+        check(not any(x['source_sha256'] in src or x['source_pcm_sha256'] in pcm|spcm for x in e),'existing source alias')
+        check(len({r['origin_row'] for r in rows})==len(rows)==len({r['sha256'] for r in rows}),'candidate key collision')
+        overlap=sum(r['frames_sha256'] in frames for r in rows)
+        if any(x['source_url']=='https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr' for x in e):
+            check(overlap==0,'existing frame alias')
+        owned=False;c=None
+        try:
+            with output.open('xb') as f:
+                owned=True
+                with base.open('rb') as b:shutil.copyfileobj(b,f)
+            c=sqlite3.connect(output)
+            check(pool.insert_rows(c,rows)==(len(rows),0),'unexpected conflict')
+            check(pool.insert_rows(c,rows)==(0,len(rows)),'replay not idempotent')
+            maxid=s.execute('select max(id) from tokens').fetchone()[0] or 0
+            check(all(a==b for a,b in zip(s.execute('select * from tokens order by id'),
+                 c.execute('select * from tokens where id<=? order by id',(maxid,)),strict=True)),'prior row changed')
+            check(list(s.execute('select * from pool_meta order by key'))==list(c.execute('select * from pool_meta order by key')),'prior metadata changed')
+            check(c.execute('pragma integrity_check').fetchone()==('ok',) and c.execute('pragma foreign_key_check').fetchall()==[],'copy invalid')
+            final=c.execute('select count(*) from tokens').fetchone()[0];check(final==n+len(rows),'count mismatch')
+            c.close();c=None;check(H(base.read_bytes())==base_sha,'base modified')
+        except BaseException:
+            if c is not None:c.close()
+            if owned:output.unlink(missing_ok=True)
+            raise
+        return dict(base_rows=n,inserted=len(rows),repeat_inserted=0,final_rows=final,actual_sources=len({x['source_sha256'] for x in e}),
+          known_pcm_overlap=0,known_source_overlap=0,frame_hash_overlap_retained=overlap,
+          prior_rows_equal=True,prior_meta_equal=True,verified_hits=0,verified_lexical=0,production_safe=False,
+          base_sha256=base_sha,copy_sha256=H(output.read_bytes()),receipt_sha256=args[1])
 
 
 if __name__=='__main__':
@@ -216,4 +218,6 @@ if __name__=='__main__':
         p.add_argument('--'+n,required=True,type=pathlib.Path)
     for n in ('base-sha256','receipt-sha256','source-sha256'):
         p.add_argument('--'+n,required=True)
+    if len(sys.argv)==1:
+        p.print_help();raise SystemExit(0)
     a=p.parse_args();print(J(run(a.base,a.base_sha256,a.output_copy,a.receipt,a.receipt_sha256,a.source,a.source_sha256)))

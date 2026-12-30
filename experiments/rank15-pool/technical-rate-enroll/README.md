@@ -5,6 +5,8 @@ Primary strict58→69/414 (+2.66pp), Top5 142→190, Top20 244→324. Per-rate p
 Reproduce using exact prior `human-tech-diverse-v2-20261230/aligned-hints.json` as prior.json, `human-tech-vocab-growth-20261230/candidates.json` as new.json, `human-tech-rate3-20261230/candidates.json` as rate3.json, `human-tech-rich-actual-20261230/aggregate.json` as rich-aggregate.json, and official `rank15-main-pool-v1-20261230/main_pool.sqlite.gz` decompressed to main_pool.sqlite. All from prior public PR #1641 and release; SHA pins in evaluator, 3× exact Git blob checked. No copies of existing input data required in new commit.
 ```
 g++ -std=c++20 -O3 -shared -fPIC dtw24_native.cpp -o libdtw.so
-python eval.py
+python eval.py --run
 ```
 Public proof contains only aggregate metrics and source code/protocol; no source audio, transcripts, private features, individual predictions, data DB or binaries. Existing decoder untouched.
+
+No-argument invocation is a dependency-free usage check only (not a benchmark). Explicit `--run` is required and writes a separate `rerun-aggregate.json` by default.

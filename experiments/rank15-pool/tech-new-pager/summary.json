@@ -1,0 +1,87 @@
+{
+  "status": "TRAIN_HINT_CANDIDATE_ONLY",
+  "completed_segments": 5,
+  "missing": [],
+  "actual_source_seconds": 600.0,
+  "hints": 32,
+  "observations": 128,
+  "valid": 128,
+  "duplicate_pcm": 0,
+  "candidate_eligible": 128,
+  "rank_code_count": 3958,
+  "unique_terms": 21,
+  "terms": [
+    "assembly",
+    "automated",
+    "board",
+    "chip",
+    "component",
+    "components",
+    "frequency",
+    "interface",
+    "interrupt",
+    "machine",
+    "manufacturing",
+    "message",
+    "performance",
+    "pins",
+    "placement",
+    "process",
+    "production",
+    "prototype",
+    "radio",
+    "screen",
+    "system"
+  ],
+  "source_counts": {
+    "pager": {
+      "prototype": 2,
+      "manufacturing": 1,
+      "production": 1,
+      "interface": 2,
+      "frequency": 2,
+      "process": 3,
+      "system": 1,
+      "message": 1,
+      "screen": 1,
+      "radio": 1,
+      "chip": 2,
+      "interrupt": 1,
+      "assembly": 3,
+      "component": 1,
+      "performance": 1,
+      "pins": 2,
+      "placement": 1,
+      "components": 1,
+      "board": 2,
+      "machine": 2,
+      "automated": 1
+    }
+  },
+  "by_rate": {
+    "1": {
+      "observations": 32,
+      "valid": 32,
+      "eligible": 32
+    },
+    "1.5": {
+      "observations": 32,
+      "valid": 32,
+      "eligible": 32
+    },
+    "2": {
+      "observations": 32,
+      "valid": 32,
+      "eligible": 32
+    },
+    "3": {
+      "observations": 32,
+      "valid": 32,
+      "eligible": 32
+    }
+  },
+  "eligible_sources": 1,
+  "confirmed_hits": 0,
+  "score": null,
+  "qualification": "Actual human normal technical speech, provisional interpreter+caption agreement only; no independent labels or word accuracy/autoaccept/active insertion. Existing canonical DB collision check additionally required before import."
+}

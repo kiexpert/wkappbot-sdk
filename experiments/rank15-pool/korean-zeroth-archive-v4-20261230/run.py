@@ -1,11 +1,5 @@
 import pathlib,json,hashlib,urllib.request,urllib.parse,urllib.error,re,subprocess,time,sys
-import rank15_core as rank
-P=pathlib.Path(__file__).resolve().parent
 H=lambda b:hashlib.sha256(b).hexdigest()
-D=json.loads((P/'design.json').read_text())
-deny=json.loads((P/'deny.json').read_text())
-des=H((P/'design.json').read_bytes())
-denysha=H((P/'deny.json').read_bytes())
 def out(name,obj): (P/name).write_text(json.dumps(obj,ensure_ascii=False,indent=2,sort_keys=True)+'\n')
 def fetch(url,cap):
  with urllib.request.urlopen(url,timeout=60) as r:
@@ -58,13 +52,31 @@ def main():
   receipts.append(row)
   out('receipts.json',{'design_sha':des,'selection_sha':msh,'receipts':receipts})
   print('actual new public clip',i,'rates',len(obs),flush=True)
-receipts=[]
-try:
- main()
- out('status.json',{'status':'COMPLETE','actual_sources':len(receipts),'actual_rates':sum(len(x['observations']) for x in receipts),'confirmed_hits':0,'raw_retained':False})
-except urllib.error.HTTPError as e:
- out('status.json',{'status':'PROVIDER_STOP_'+str(e.code),'actual_sources':len(receipts),'actual_rates':sum(len(x['observations']) for x in receipts),'confirmed_hits':0,'raw_retained':False})
- print('provider HTTP',e.code,'stop no alternate',flush=True)
-except Exception as e:
- out('status.json',{'status':'STOP_'+type(e).__name__,'actual_sources':len(receipts),'actual_rates':sum(len(x['observations']) for x in receipts),'confirmed_hits':0,'raw_retained':False})
- print('stop',type(e).__name__,flush=True)
+def cli(argv):
+ usage="Usage: python run.py --run  (explicit single-shot public acquisition; no arguments is help only)"
+ if argv != ['--run']:
+  help_only=not argv or argv in (['--help'],['-h'])
+  print(usage,file=sys.stdout if help_only else sys.stderr)
+  return 0 if help_only else 2
+ # The generic Windows script self-test invokes scripts with no arguments.
+ # Only explicit --run may import the extractor, read inputs or contact provider.
+ global rank,P,D,deny,des,denysha,receipts
+ import rank15_core as rank
+ P=pathlib.Path(__file__).resolve().parent
+ D=json.loads((P/'design.json').read_text())
+ deny=json.loads((P/'deny.json').read_text())
+ des=H((P/'design.json').read_bytes())
+ denysha=H((P/'deny.json').read_bytes())
+ receipts=[]
+ try:
+  main()
+  out('status.json',{'status':'COMPLETE','actual_sources':len(receipts),'actual_rates':sum(len(x['observations']) for x in receipts),'confirmed_hits':0,'raw_retained':False})
+ except urllib.error.HTTPError as e:
+  out('status.json',{'status':'PROVIDER_STOP_'+str(e.code),'actual_sources':len(receipts),'actual_rates':sum(len(x['observations']) for x in receipts),'confirmed_hits':0,'raw_retained':False})
+  print('provider HTTP',e.code,'stop no alternate',flush=True)
+ except Exception as e:
+  out('status.json',{'status':'STOP_'+type(e).__name__,'actual_sources':len(receipts),'actual_rates':sum(len(x['observations']) for x in receipts),'confirmed_hits':0,'raw_retained':False})
+  print('stop',type(e).__name__,flush=True)
+ return 0
+if __name__=='__main__':
+ sys.exit(cli(sys.argv[1:]))

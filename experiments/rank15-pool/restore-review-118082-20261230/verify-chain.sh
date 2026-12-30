@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
+usage(){ echo 'Usage: bash verify-chain.sh --run   # Exact pinned reconstruction, no default work'; }
+case "${1:-}" in
+  ''|--help|-h) usage; echo 'Help only; no database operations performed.'; exit 0 ;;
+  --run) [[ $# == 1 ]] || { usage >&2; exit 2; } ;;
+  *) usage >&2; exit 2 ;;
+esac
 check(){ printf '%s  %s\n' "$1" "$2" | sha256sum -c -; }
 check f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc main_pool.sqlite
 python import_public_candidates.py --base main_pool.sqlite --base-sha256 f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc --output-copy pool117524.sqlite --manifest human-public/manifest.json 58d7174b56c295c8839047f6c6e558263066a1a796c80f391cf4c5fe85736f6b --manifest human-public/delta-10/manifest.json b2ad43560cb5ee75533599c6e09e4dd253b65bf5848a1b0da121fc84910b29cf --technical-receipt human-tech-diverse-v2-20261230/aligned-hints.json 544e314303b736656f3ff7aa75a1aa13dfec330aa0521020fcc415d21fe015f7 --technical-receipt human-tech-vocab-growth-20261230/candidates.json bfba099b25512a1630b031f7ff496e4e5f8a1f10118330bf6d10f8a1435cbbd1

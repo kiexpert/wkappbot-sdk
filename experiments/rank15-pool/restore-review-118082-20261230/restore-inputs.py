@@ -5,7 +5,13 @@ BASE='f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc'
 def sha(path):
     with path.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
 def main():
-    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--verify-existing',action='store_true');args=ap.parse_args()
+    ap=argparse.ArgumentParser(description=__doc__)
+    modes=ap.add_mutually_exclusive_group()
+    modes.add_argument('--run',action='store_true',help='restore pinned public input files')
+    modes.add_argument('--verify-existing',action='store_true',help='offline exact input verification')
+    args=ap.parse_args()
+    if not (args.run or args.verify_existing):
+        ap.print_help(); print('Help only; no downloads or checks performed.'); return
     manifest=pathlib.Path(__file__).with_name('restore-input-manifest.json');rows=json.loads(manifest.read_text())
     for row in rows:
         p=pathlib.Path(row['path']);assert not p.is_absolute() and '..' not in p.parts

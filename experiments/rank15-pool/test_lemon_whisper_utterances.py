@@ -1,6 +1,9 @@
 """Regression tests using exact public receipt, no private fixtures."""
+from contextlib import closing
 import json,os,pathlib,sqlite3,tempfile,unittest
+from unittest import mock
 import pool_ingest as pool
+import import_whisper_utterances as importer
 from import_whisper_utterances import H,J,load_rows,run
 
 HERE=pathlib.Path(__file__).resolve().parent
@@ -33,7 +36,7 @@ class TestLemon(unittest.TestCase):
                   ('source_file','en-dictation-whisper/041-slack-whisper.wav'),('source_group','other'),
                   ('source_metadata_sha256','bad'),('role','TRAIN'),('source_url','https://example.com')]:
             e=json.loads(r['extra']);e[k]=v;bad.append(dict(extra=J(e)))
-        with sqlite3.connect(':memory:') as c:
+        with closing(sqlite3.connect(':memory:')) as c, c:
             c.executescript(pool.SCHEMA_SQL)
             for v in bad:
                 with self.assertRaises(ValueError):pool.insert_rows(c,[rows[1],dict(r,**v)])
@@ -48,17 +51,20 @@ class TestLemon(unittest.TestCase):
     def test_copy_and_alias(self):
         with tempfile.TemporaryDirectory() as t:
             t=pathlib.Path(t);base=t/'base.sqlite';out=t/'out.sqlite'
-            with sqlite3.connect(base) as c:
+            with closing(sqlite3.connect(base)) as c, c:
                 c.executescript(pool.SCHEMA_SQL);c.execute("insert into pool_meta values('schema_version','rank15-pool-v1')")
                 c.execute("insert into pool_meta values('sentinel','unchanged')")
                 c.execute("insert into tokens(sha256,lang,label,mode,noise,frames_blob,created_at) values('legacy','ko','test','normal','clean',x'0000','fixture')")
             sha=H(base.read_bytes());res=run(base,sha,out,*self.args())
             self.assertEqual((res['base_rows'],res['inserted'],res['repeat_inserted'],res['final_rows']),(1,16,0,17))
             self.assertEqual(H(base.read_bytes()),sha)
-            with self.assertRaises(ValueError):run(out,H(out.read_bytes()),t/'duplicate.sqlite',*self.args())
+            with closing(importer.read_db(out)) as probe:
+                with mock.patch.object(importer,'read_db',return_value=probe):
+                    with self.assertRaises(ValueError):run(out,H(out.read_bytes()),t/'duplicate.sqlite',*self.args())
+                with self.assertRaises(sqlite3.ProgrammingError):probe.execute('select 1')
             self.assertFalse((t/'duplicate.sqlite').exists())
             # A content-identical rank in a legacy row blocks new source append, even if PCM/key differs.
-            with sqlite3.connect(base) as c:
+            with closing(sqlite3.connect(base)) as c, c:
                 c.execute('update tokens set frames_sha256=?',(self.rows()[0]['frames_sha256'],))
             with self.assertRaises(ValueError):run(base,H(base.read_bytes()),t/'alias.sqlite',*self.args())
             self.assertFalse((t/'alias.sqlite').exists())
