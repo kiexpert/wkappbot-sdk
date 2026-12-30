@@ -87,9 +87,9 @@
     "version": "6.9.10-1"
    },
    "openssh": {
-    "sha256": "bda71fb24948454d8d5902818cea0c9e2461e4154da839dacc06f4ce2d4ae45e",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssh/openssh_10.6p2-2_aarch64.deb",
-    "version": "10.6p2-2"
+    "sha256": "d2910a558e4e7fd0858b5f749b2f3541f73b062fb0e77fc88f1600f059d9a94d",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssh/openssh_10.7p2_aarch64.deb",
+    "version": "10.7p2"
    },
    "openssl": {
     "sha256": "7fc9cc8ce4e8212cabb70d782dbfdebffab1a42a5f9aee15b706be19e51a5368",
@@ -450,9 +450,9 @@
     "version": "6.9.10-1"
    },
    "openssh": {
-    "sha256": "3ccfa417cfa1114767fb267f149f59f41972c5c6d8e6460043ad251d7259dd88",
-    "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssh/openssh_10.6p2-2_x86_64.deb",
-    "version": "10.6p2-2"
+    "sha256": "35b21aca6c8ec3c26490c681be770472ccbadea9120a1cae6a2639d5e18c36c2",
+    "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssh/openssh_10.7p2_x86_64.deb",
+    "version": "10.7p2"
    },
    "openssl": {
     "sha256": "df37942cf8c626a925392607e920c1ba4e2afd6ff7a38c9b601bbce30c4e240c",
