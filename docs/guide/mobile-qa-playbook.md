@@ -98,6 +98,15 @@ restoring a snapshot does not create a remote or push content.
   semantic layer from image pixels. That fixture exercises the browser contract
   independently of a live phone.
 
+- **A WebView that stops loading after it was shown and then left alone.** Reproduce: put
+  the view on a screen, take it off, load a web page in it, wait about 6.5 minutes, then
+  open a `data:` page. It stays at progress 20, `loading`, attached to no window
+  ([5 of 5 stuck](https://github.com/kiexpert/wkappbot-sdk/actions/runs/52850376388/job/163611810516);
+  a view that was never shown, or left only 30 s, did not stick). Cure: give the stuck
+  view a private off-screen window and keep the same load, with no second request, then
+  take it back ([3 of 3 finished](https://github.com/kiexpert/wkappbot-sdk/actions/runs/52858833741/job/163640719359), about 2.7 s in all). The code is
+  `StallWait.kt` (pull request #1711). Why Chromium stops the load is not known.
+
 ## Android runtime, installs, and mobile CLI
 
 - **Signed release evidence.** For the
