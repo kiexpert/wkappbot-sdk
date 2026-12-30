@@ -30,6 +30,11 @@
       "cmd": "wkappbot skill read appbot-github-ci-runner-playbook-20261228-ref",
       "expect": "2026-12-28 evidence: 401 vs 200, run 51969093362 metrics, run 52302399037/52308470353 timings, run 52308135184 attempt 2",
       "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-selftest-and-agentcmd-verification-20261230",
+      "expect": "Safe no-argument smoke versus explicit workload, verified CI and Agent.cmd dispatch",
+      "prompt": null
     }
   ],
   "primary_cmd": null,
