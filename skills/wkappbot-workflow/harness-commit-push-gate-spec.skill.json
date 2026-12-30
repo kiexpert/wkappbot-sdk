@@ -11,7 +11,7 @@
     "PRINCIPLE 1 (AI-PROCESS-FIRST, absolute): accurate AI-process detection is the point, NOT the --model keyword. Detect the AI HOST by PROCESS NAME first (claude codex gemini agy), and ONLY then read that host OWN --model. NEVER extract a --model token from a NON-AI process. Engine enforces it: Test-Wk<Fam>Host runs BEFORE Get-Wk<Fam>ModelFromCmdLine -- host-test-first, model-extract-second.",
     "PRINCIPLE 2 (LINEAGE-ONLY): identity comes from a real AI process in THIS committer lineage, NEVER from a global Get-Process, NEVER from an env var, NEVER from a bare --model on a non-AI process. The global agy/gemini last-resorts MUST be skipped when the walk is merely CUT by a snapshot gap (sawClaudeHost + walkCutByGap) -- firing them fabricates an identity and poisoned a genuine Opus commit as agy-flash 2026-06-21.",
     "PRINCIPLE 3 (COMMIT-TIME NON-DETECTION = BUG): if the AI process cannot be detected at commit time that is a DEFECT to fix, not a normal fall-through. The live claude.exe still exists (just outside the cut chain) so the correct fix is robust live-AI-process detection: active-session PID-verified file + StartTime time-join. Never paper over with a global fallback.",
-    "PRO-GRADE POLICY (cheap-source-guard): only PRO models commit canonical source -- opus, gpt-5/o3/o4, gemini-pro, or human/ROOT. A NON-pro model (haiku, sonnet, gemini-flash, codex-mini) may commit a SOURCE file ONLY when the filename stem ends with -proto, -prove, -probe, or -<model-token> (sandbox to promote workflow). Non-source files (md, data) are unrestricted.",
+    "PRO-GRADE POLICY (cheap-source-guard): only PRO models commit canonical source -- opus, gpt-5/o3/o4, gemini-pro, sonnet, or human/ROOT. A NON-pro model (haiku, gemini-flash, codex-mini) may commit a SOURCE file ONLY when the filename stem ends with -proto, -prove, -probe, or -<model-token> (sandbox to promote workflow). Non-source files (md, data) are unrestricted.",
     "FAIL-OPEN vs FAIL-CLOSED: cheap-source-guard deliberately FAILS OPEN on broken machinery (no detector, not a repo, empty/undetectable model, internal error) so a poorly-integrated CLI can never brick EVERY commit in EVERY repo -- the pre-push gate is the backstop. detect-model.sh returns empty or ROOT when unsure (humans resolve to ROOT, allowed). A commit gate that errs toward BLOCK is a foot-gun.",
     "HOOK HYGIENE (mandatory): (a) hook STDOUT must be CLEAN JSON only -- a stray non-JSON line (e.g. a leaked model id from dot-sourcing the resolver) makes Claude Code fail to parse hookSpecificOutput and SILENTLY DROP all additionalContext; route stray Console.Out to stderr (claude-md-harness-rules step 26). (b) .ps1 sources must be PURE ASCII -- the pre-commit blocks BOM, em-dash, smart-quotes, Korean; sanitize first. (c) git and gh are busy-fleet and pace EXEMPT (a commit never needs delegation credit).",
     "VERIFY (run-not-parse, verify-tool-or-guard-synthetic-live-static): (1) bash .githooks/lib/detect-model.sh from a live Opus session returns opus, never agy-flash, never empty. (2) pipe a synthetic tool_use JSON to a hook capturing STDOUT ONLY and assert ConvertFrom-Json parses clean. (3) scan an edited .ps1 for bytes over 127 = zero. (4) a real Opus amend+push of a harness .ps1 passes cheap-source-guard AND pre-push gate with Model: opus.",
@@ -57,6 +57,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-06-21T05:12:31.3319932Z",
-  "updated": "2026-06-21T07:44:57.095354Z",
-  "version": "1.8"
+  "updated": "2026-12-30",
+  "version": "1.9"
 }

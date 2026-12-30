@@ -7,7 +7,7 @@
   "steps": [
     "SYMPTOM: runs fail in under 15s. Check gh run view --log-failed for billing or 403 clues.",
     "BUDGET FIX: edit Actions row at github.com/settings/billing/budgets and raise limit. CDP read: wkappbot a11y read with eval-js document.body.innerText on billing tab.",
-    "*** MISSING: sync push logs blank *** then fatal 403. Check: gh secret list --repo kiexpert/WKAppBot",
+    "*** MISSING: sync push logs blank *** then fatal 403. Check: gh secret list --repo kiexpert/WKAppBot. A 403 that says repository access is blocked (reason tos) is GitHub blocking the target repository: no token fixes it.",
     "PAT FIX: gh secret set *** --repo kiexpert/WKAppBot --body TOKEN where TOKEN comes from gh auth token",
     "RERUN: gh run rerun RUNID. Check result with gh run list."
   ],
@@ -43,6 +43,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-04-28T14:01:52.3360878Z",
-  "updated": "2026-04-28T14:01:52.3361018Z",
-  "version": "1.0"
+  "updated": "2026-12-30",
+  "version": "1.1"
 }

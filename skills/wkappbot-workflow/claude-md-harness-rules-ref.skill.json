@@ -10,7 +10,7 @@
     "Write\\(",
     "Bash\\(...)  covers Edit/Write tool + Bash appbot-edit/wkedit. wkcodex/wkclaude excluded (delegation wrappers).",
     "LOCK-CLEAR CATCH-22 RESOLVED (commit 53feb82): wkappbot skill edit no longer arms lock. Post-hook verb-anchors source-edit detection and excludes skill catalog ops. Earlier clean-text-only hygiene obsolete.",
-    "Edit/Write tool bypass confirmed: Bash appbot-edit on .ps1 BLOCKS, Edit TOOL on same .ps1 PASSES. Cause: early exit-0 in wkharness-guards.ps1 ~line 1430 short-circuits Edit/Write before harness eval.",
+    "Edit/Write tool bypass confirmed: Bash appbot-edit on .ps1 BLOCKS, Edit TOOL on same .ps1 PASSES. Cause: early exit-0 in wkharness-guards.ps1 ~line 1430 short-circuits Edit/Write before harness eval. Fixed 2026-05-27: the CLAUDE.md pattern itself now tells the edit tools apart.",
     "SELF-TEST: 72 deterministic cases in wkharness -Test. Gate global-load with env:WKHARNESS_SELFTEST to keep tests isolated from real user-level rules.",
     "TIER-GATE CASCADE BUG (2026-06-11): Invoke-WkTierGate blocks Agent dispatch when the LAST skill edited this session has tier-score < 60. An Opus session captures knowledge constantly, and each capture APPENDS to a T1 core (bloating it, lowering its score), so the gate fires on the just-bloated skill and blocks ALL following agent dispatches -- a cascade that punishes knowledge-ification itself. It even fired on claude-md-harness-rules which IS 3-tiered (has -howto/-ref) but scored 4 from a fat T1, so the 'split into 3-tier' fix message was wrong. FIXES: (1) capture to the -ref T3 tier, never the T1 core; (2) the gate should EXEMPT already-tiered skills (siblings -howto/-ref exist) and judge the CLUSTER not the bloated T1; (3) never block on a skill the session merely appended one step to. Workaround: append the capture to a slim -ref so the last-edited scores high and the gate clears."
   ],
@@ -38,6 +38,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-05-31T13:52:24.6516658Z",
-  "updated": "2026-06-10T16:58:07.8765968Z",
-  "version": "1.2"
+  "updated": "2026-12-30",
+  "version": "1.3"
 }
