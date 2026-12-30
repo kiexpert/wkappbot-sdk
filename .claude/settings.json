@@ -1,7 +1,0 @@
-{
-  "permissions": {
-    "allow": [
-      "Bash(bash scripts/npm-approve-line.sh *)"
-    ]
-  }
-}
