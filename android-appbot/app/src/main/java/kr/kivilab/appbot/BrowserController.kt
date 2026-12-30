@@ -76,6 +76,7 @@ object BrowserController {
     private const val PAGE_DIED = "the page process died; open the page again"
     val humanReason: String? get() = ownership.ownerReason
 
+    private var madeAt = 0L // when slot 1's view was made, for the record of a stuck open
     private const val SDK_HOME = "https://kiexpert.github.io/wkappbot-sdk/"
     private const val W = 1080
     private const val H = 1920
@@ -104,6 +105,7 @@ object BrowserController {
         w.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
         w.layout(0, 0, W, H)
         web = w
+        madeAt = SystemClock.elapsedRealtime()
         return w
     }
 
@@ -169,10 +171,11 @@ object BrowserController {
     }
 
     /** Main thread only. An open still waiting on this page is told that it will not get its answer. */
-    private fun begin(v: WebView, url: String): PageLoad {
+    private fun begin(v: WebView, url: String, again: Boolean = false): PageLoad {
         loads.remove(v)?.drop("another call opened a different page in this tab")
         nav(v).let { it.active = false; it.asked = 0L } // onPageStarted of this load turns it on again
-        val load = PageLoad(PageLoad.isJump(v.url, url), url)
+        // A second load of a stuck page never takes the finish of the load it replaces as its own.
+        val load = PageLoad(!again && PageLoad.isJump(v.url, url), url)
         loads[v] = load
         setStatus(v, TabStatus.LOADING)
         v.loadUrl(url)
@@ -476,7 +479,7 @@ object BrowserController {
     /** Load [url], wait for the main-frame load, and report status / title / chat textarea. */
     fun open(ctx: Context, url: String, controlReturn: ((Int) -> Unit)? = null): JSONObject {
         require(url.startsWith("https://") || url.startsWith("http://") || url.startsWith("data:text/html")) { "url must be http(s) or data:text/html" }
-        val (page, load) = onMain {
+        val (page, first) = onMain {
             requireAgentControl()
             gone.remove(1)
             val v = view(ctx)
@@ -485,7 +488,19 @@ object BrowserController {
             hasRequestedNavigation = true
             v to load
         }
-        val finished = load.done.await(45, TimeUnit.SECONDS)
+        var load = first
+        val waited = StallWait.wait(url.startsWith("data:"), object : StallWait.Page {
+            override fun awaitDone(ms: Long) = load.done.await(ms, TimeUnit.MILLISECONDS)
+            override fun look() = onMain { page.progress to page.isAttachedToWindow }
+            override fun reload(): Boolean {
+                if (BuildConfig.DEBUG) logUnfinished(ctx, page, load) // the retry must not lose the record
+                return onMain {
+                    if (humanReason != null || loads[page] !== load) false
+                    else { page.stopLoading(); load = begin(page, url, again = true); true }
+                }
+            }
+        }, SystemClock::elapsedRealtime)
+        val finished = waited.finished
         if (BuildConfig.DEBUG && !finished) logUnfinished(ctx, page, load)
         val landed = onMain {
             val current = loads[page] === load
@@ -498,6 +513,8 @@ object BrowserController {
             if (load.dropped) null else page.url
         }
         val r = JSONObject().put("url", url).put("finished", finished && !load.dropped)
+        if (waited.retried) r.put("retried", true)
+        if (waited.stuck) r.put("stuck", true).put("progress", waited.progress)
         load.error?.let { return r.put("error", it) }
         PageLoad.redirectedTo(url, landed)?.let { r.put("redirectedTo", it) }
         // Navigation Timing L2 carries the main document's HTTP status (Chromium 109+).
@@ -514,7 +531,16 @@ object BrowserController {
         val ready = state.substringBefore(':').takeIf { it == "loading" || it == "interactive" || it == "complete" } ?: "unknown"
         android.util.Log.d("AppBotBrowserProof", "open_doc view=$view progress=$progress ready=$ready " +
             "titleLen=${state.substringAfter(':', "").toIntOrNull() ?: -1} startedBy=${load.startedBy} starts=${load.starts} " +
-            "attached=${onMain { page.isAttachedToWindow }} shown=${onMain { page.isShown }}")
+            "attached=${onMain { page.isAttachedToWindow }} shown=${onMain { page.isShown }} " + ages(ctx))
+    }
+
+    /** Free memory, and how old the page view and the app process are, in numbers only. */
+    private fun ages(ctx: Context): String {
+        val memory = android.app.ActivityManager.MemoryInfo()
+        ctx.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(memory)
+        val at = SystemClock.elapsedRealtime()
+        return "freeMb=${memory.availMem / 1_048_576} viewAgeS=${(at - madeAt) / 1000} " +
+            "appAgeS=${(at - android.os.Process.getStartElapsedRealtime()) / 1000}"
     }
 
     /**

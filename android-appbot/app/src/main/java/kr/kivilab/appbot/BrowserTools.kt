@@ -20,7 +20,7 @@ object BrowserTools {
         .put("required", JSONArray().put("ref"))
 
     val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
-        Triple("browser_open", "Open an http(s) URL in the owner's in-app browser (offscreen Chromium WebView, persistent logins). Returns status, title, hasTextarea.", JSONObject()
+        Triple("browser_open", "Open an http(s) URL in the owner's in-app browser (offscreen Chromium WebView, persistent logins). Returns status, title, hasTextarea; a page that stopped loading answers stuck=true with its progress (a data: page is tried once more first, http(s) never).", JSONObject()
             .put("url", str("http(s) URL"))),
         Triple("browser_eval", "Run JavaScript in the in-app browser page; returns the JSON-encoded result", JSONObject()
             .put("js", str("JavaScript expression or IIFE"))),

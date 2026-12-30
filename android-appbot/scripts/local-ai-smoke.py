@@ -102,8 +102,9 @@ if main_activity:
     print("browser handoff fixture:", {"elapsedMs": round((time.monotonic() - before_open) * 1000),
           "ok": opened.get("ok") is True, "finished": outcome.get("finished") is True,
           "errorPresent": bool(opened.get("error") or outcome.get("error")),
-          "expectedTitle": outcome.get("title") == "AppBot control fixture"}, flush=True)
-    if not (opened.get("ok") is True and outcome.get("finished") is True):
+          "expectedTitle": outcome.get("title") == "AppBot control fixture",
+          "retried": outcome.get("retried") is True}, flush=True)
+    if not (opened.get("ok") is True and outcome.get("finished") is True) or outcome.get("retried") is True:
         try:
             # Only fixed booleans/counters from this debug diagnostic, never page text or URL.
             rows = adb("logcat", "-d", "-s", "AppBotBrowserProof:D", "*:S")
@@ -113,7 +114,8 @@ if main_activity:
                 print("browser handoff diagnostic:", line, flush=True)
             word = r"(?:none|asked|sdk-home|other-data|about|other-web|other)"
             document = (r"open_doc view=" + word + r" progress=\d+ ready=(?:loading|interactive|complete|unknown) "
-                        r"titleLen=-?\d+ startedBy=" + word + r" starts=\d+ attached=(?:true|false) shown=(?:true|false)")
+                        r"titleLen=-?\d+ startedBy=" + word + r" starts=\d+ attached=(?:true|false) shown=(?:true|false) "
+                        r"freeMb=\d+ viewAgeS=\d+ appAgeS=\d+")
             for line in re.findall(document, rows)[-3:]:
                 print("browser handoff document:", line, flush=True)
         except (subprocess.SubprocessError, OSError):
