@@ -130,7 +130,7 @@ jobs:
       wksh_x86_64: ${{ steps.wksh.outputs.x86_64 }}
     env:
       GH_TOKEN: ${{ github.token }}
-      WKSH_COMMIT: aad17d1066a1e28e6b1ecf747a0bcd74c0b2c4b2
+      WKSH_COMMIT: 436deed4244d5f3f6edfd0b37e7e73b565e005d6
       WKSH_SHA256_ARM64_V8A: ""
       WKSH_SHA256_X86_64: ""
     steps:
