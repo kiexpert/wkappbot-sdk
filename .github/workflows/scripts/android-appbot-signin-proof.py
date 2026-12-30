@@ -189,6 +189,9 @@ def run(apk):
     port = str(stand.server_address[1])
     # as android-appbot-anr-guard.sh: a launcher "not responding" dialog must not cover the screen
     adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
+    # Play services restarts itself on a fresh emulator, and Android then kills every process that holds its font
+    # provider, the sign-in page's among them. The stand-in needs nothing from it.
+    adb("shell", "pm", "disable-user", "--user", "0", "com.google.android.gms")
     adb("install", "-r", "-g", apk)
     adb("reverse", "tcp:" + port, "tcp:" + port)
 
