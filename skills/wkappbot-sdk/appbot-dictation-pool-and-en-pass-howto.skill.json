@@ -22,6 +22,9 @@
     "FUTURE VERIFIED RANKING: exact token lookup validates actual bytes/hash and returns all verified-answer candidates sorted verified_hits DESC, stable pair key last only for deterministic tie order; retain equal-hit alternative answers. Approximate retrieval preserves acoustic error ASC first, then verified_hits DESC for equal error (any wider comparable-distance class needs separate validation). Do not replace signed scoring, topM or coarse/tie boundary behavior, add a count to score, or convert obs_count to hits. A separate compatible signed-policy and end-to-end test is required before activation.",
     "CURRENT READ-ONLY REVIEW IMPORT (PR #1641): shared v1 has no verified-hit counter or trusted confirmation caller. Unknown noise stays unknown (noise:unmeasured); all public candidate origins use opaque human IDs, source hints/provenance in extra, canonical/codepoint NULL, verified_hit_increment=0, no lexical/training/auto admission. Phone-local v2 is distinct existing local storage: unknown writer stores obs_count=1 and correct_hit_count=0; evidence_key guards exact capture replay, not a verified answer. Confirmed local candidate lookup uses explicit label+mode+rate+hash; do not assume an active feedback updater.",
     "REPRODUCIBLE CHECKS: pin authorized source, exact bytes/hash, receipts, schema and existing DB SHA. Use a separate review copy for importer tests, never overwrite the base. Test new verified event/same answer, different competing answer, exact replay (including process restart), dependent transform, conflicting receipt, unknown advisory, digest/byte collision, atomic rollback, and concurrent receipt admission. Require all prior row tuples/metadata/DDL equal, integrity and FK pass, no new qualified claim without live verified caller. For Python scripts, no args must not fetch, restore, require scientific libraries or private scratch inputs; use explicit --run and lazy imports; close SQLite on every path using contextlib.closing or finally, not connection context alone. Run noargs with Python -S; actual default/full importer tests; Windows Script Self-Test and Artifact plus Security Scan at the exact PR head.",
+    "ZERO-HIT VISIBILITY REVIEW: run candidate_visibility_review_test.py (3 fixture cases; regular and -O) plus optional verify_candidate_visibility_copy.py --fixture-copy on exact V5 review copy. The separate candidate review query combines legacy labelled observations and verified pairs in one read snapshot, retains admissible competing labels and counts, excludes opaque/noise identities, checks bytes and hash, uses fixture-only partial legacy index. Existing verified-only API and original table rows remain unchanged.",
+    "LOCAL QUERY REVIEW: run verify_local_index_review.py --run --schema <exact Rank15LocalCandidateSchema.kt> --query <exact Rank15LocalDb.kt>. Exact Kotlin source SHA verification, in-memory 1,000 templates, current top20 vs proposed partial composite index, fingerprint equality/inequality and ANALYZE side effect. No runtime schema change. Default without --run prints usage. Maintain same single-table tagged logic and keep local-private records private.",
+    "RATE-2 SHORTLIST STUDY: compare existing Hamming sampling widths and topK/cap on the same held rate-2 observations with exact hash dedup. Record per-mode known-label candidate recall and cap-overflow; fine scoring and APK signed-policy parity remain independent gates. These are not recognized words or real human accuracy.",
     "NAVIGATION: rules -> appbot-dictation-pool-and-en-pass; dated measurements -> appbot-dictation-pool-and-en-pass-ref; app dictation umbrella -> appbot-android-dictation and appbot-android-dictation-recognition-dictionary."
   ],
   "requirements": [
@@ -129,11 +132,17 @@
     "experiments/rank15-pool/VERIFIED-HIT-OBSERVATION-CONTRACT-20261230.md",
     "experiments/rank15-pool/rank15-hit-contract-review/README.md",
     "notes/rank15-verified-local-hit-contract-20261230.md",
-    "notes/rank15-verified-hit-ranking-contract-20261230.md"
+    "notes/rank15-verified-hit-ranking-contract-20261230.md",
+    "experiments/rank15-pool/rank15-hit-contract-review/candidate_visibility_review_test.py",
+    "experiments/rank15-pool/rank15-hit-contract-review/verify_candidate_visibility_copy.py",
+    "experiments/rank15-pool/rank15-hit-contract-review/verify_local_index_review.py",
+    "notes/rank15-review-response-20261230.md",
+    "experiments/rank15-shortlist-recall-20261230/README.md",
+    "experiments/rank15-shortlist-recall-20261230/results.json"
   ],
   "regression_script": null,
   "author": "claude",
   "created": "2026-12-28",
   "updated": "2026-12-30",
-  "version": "1.1"
+  "version": "1.2"
 }

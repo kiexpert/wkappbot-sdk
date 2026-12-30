@@ -19,6 +19,9 @@
     "TRIGGER: you discuss what the syllable fingerprint contains at the start of a sound. ACTION: know the cut — experiments/rank15-expansion/rank15_core.py:103-105 drops every 512-sample frame whose power is below POWER_FLOOR = N*1e-6 (N=512, HOP=160, MAX_CODES=128), so the pre-onset / closure / 약한 기식 span before the first rise (첫 상승 전 구간) is excluded from the code sequence in the current 음절 지문. Round 7 (2026-12-28 afternoon) is measuring whether a pre-onset assist feature (low-energy frames, 10-90% rise slope, pre-rise spectral tilt) helps initial consonants; no result yet — do not claim a gain.",
     "TRIGGER: you check whether English is live in the app. ACTION: it is not — Rank15CandidateSearch has MAX_LABELS=897 and is syllables only (canonicalSyllableId 1..897); Whisper final is fixed p.language=\"ko\" (bridge.cpp:91) and the SenseVoice window is language=\"ko\" (window.cpp:29; r->lang is used only for the <|nospeech|> test at :54). English dictation assets in the repository: 0. Keep every claim as a host synthetic retrieval diagnostic, not a recognition rate or a phone result.",
     "TRIGGER: you report latencies. ACTION: say host CPU, 4-worker numpy/python: 358-label exhaustive scoring 57.479 ms/q normal and 35.166 ms/q whisper in G{1} (G{1,2} 90.333/105.681 ms/q); shortlist/cascade and device latency for English are not measured.",
+    "TRIGGER: read a confirmed-pair search that excludes zero-hit observations. ACTION: keep the verified-only API explicit; the candidate-review view must also show all admissible competing advisory labels from the same table with verified_hits=0 and their separate observation count. Never display opaque human:<digest> identifiers or nonlexical noise identities as answers. A validated source hint is advisory only; all product qualification remains false. Exact token bytes and NFC labels define candidate identity; distance first, then verified hits, then stable tie key; never erase equal candidates or change signed topM without a separate review.",
+    "TRIGGER: consider source tiers, local correction notes, index or database optimization. ACTION: use logical source/qualification tags in the existing table; keep existing official and private local-owner read-only JOIN boundaries. Never export owner capture or add disposable tier DBs or an error-notebook table as a shortcut. An unverified observation is not an error or a verified hit. The local v2 fingerprint includes sqlite_master, so adding an index or ANALYZE may invalidate the existing writer; require reviewed migration and actual Android tests rather than blindly enabling WAL/ANALYZE/optimize.",
+    "TRIGGER: coarse shortlist recall drops on real rate-2 stored observations. ACTION: tune existing signed coarseBits/topK/cap in a disposable host comparison first; report candidate recall separately from lexical accuracy, preserve ties/overflow, test fine-score latency and memory on device before changing signed policy. No new search framework or DB.",
     "NAVIGATION: schema, ingest, synth, evaluation, guard and POWER_FLOOR inspection commands are in appbot-dictation-pool-and-en-pass-howto; dated 2026-12-28 measurements, tables, hashes and file:line evidence are in appbot-dictation-pool-and-en-pass-ref."
   ],
   "requirements": [
@@ -129,11 +132,17 @@
     "experiments/rank15-pool/VERIFIED-HIT-OBSERVATION-CONTRACT-20261230.md",
     "experiments/rank15-pool/rank15-hit-contract-review/README.md",
     "notes/rank15-verified-local-hit-contract-20261230.md",
-    "notes/rank15-verified-hit-ranking-contract-20261230.md"
+    "notes/rank15-verified-hit-ranking-contract-20261230.md",
+    "experiments/rank15-pool/rank15-hit-contract-review/candidate_visibility_review_test.py",
+    "experiments/rank15-pool/rank15-hit-contract-review/verify_candidate_visibility_copy.py",
+    "experiments/rank15-pool/rank15-hit-contract-review/verify_local_index_review.py",
+    "notes/rank15-review-response-20261230.md",
+    "experiments/rank15-shortlist-recall-20261230/README.md",
+    "experiments/rank15-shortlist-recall-20261230/results.json"
   ],
   "regression_script": null,
   "author": "claude",
   "created": "2026-12-28",
   "updated": "2026-12-30",
-  "version": "1.1"
+  "version": "1.2"
 }
