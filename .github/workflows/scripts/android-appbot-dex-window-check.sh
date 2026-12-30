@@ -5,7 +5,19 @@
 # and must never come to the foreground on its own (tunnel start / the update check must not
 # disturb whatever the owner is actually looking at on that display).
 set -eu
+# Which activity each focus line names. Android may make an activity's window anew (another id) while the same activity
+# stays in front; what must not change is the package and activity.
+focused_activity() { sed -n 's/.*Window{[0-9a-f]* u[0-9]* \([^}]*\)}.*/\1/p'; }
+same_focus() { # before after
+  [ -n "$2" ] && [ "$(printf '%s\n' "$1" | focused_activity)" = "$(printf '%s\n' "$2" | focused_activity)" ]
+}
 if ! command -v adb >/dev/null 2>&1; then
+  line='  mCurrentFocus=Window{70c8830 u0 kr.kivilab.appbot.debug/kr.kivilab.appbot.MainActivity}'
+  same_focus "$line" "${line/70c8830/479eaa2}" || { echo "FAIL: a new window of the same activity was called a change"; exit 1; }
+  ! same_focus "$line" "${line/.MainActivity/.BrowserActivity}" || { echo "FAIL: another activity passed"; exit 1; }
+  ! same_focus "$line" "${line/kr.kivilab.appbot.debug\//com.other\/}" || { echo "FAIL: another package passed"; exit 1; }
+  ! same_focus "$line" "" || { echo "FAIL: lost focus passed"; exit 1; }
+  echo "PASS: focus is compared by package and activity"
   echo "SKIP: no adb on PATH -- this script only runs inside the android-appbot-build.yml emulator job"
   exit 0
 fi
@@ -283,5 +295,9 @@ sleep 2
 
 FOCUS_AFTER="$(focus_line)"
 echo "focus line mentioning MainActivity, after tunnel/update: $FOCUS_AFTER"
-[ "$FOCUS_BEFORE" = "$FOCUS_AFTER" ] || { echo "FAIL: focus on MainActivity changed after tunnel start + update check ($FOCUS_BEFORE -> $FOCUS_AFTER)"; exit 1; }
+same_focus "$FOCUS_BEFORE" "$FOCUS_AFTER" || {
+  echo "FAIL: focus on MainActivity changed after tunnel start + update check ($FOCUS_BEFORE -> $FOCUS_AFTER)"
+  adb logcat -d -v time 2>/dev/null | grep -E "ActivityTaskManager|ActivityManager: (Start|Killing)|WIN DEATH" | tail -40 || true
+  exit 1; }
+[ "$FOCUS_BEFORE" = "$FOCUS_AFTER" ] || echo "note: the window was made anew, same activity"
 echo "PASS: tunnel start + update check left MainActivity's own focus unchanged"
