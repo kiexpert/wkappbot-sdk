@@ -55,6 +55,25 @@ v4 (this revision) -- demographics (adult male/female, child, elder male/
     --preset all-demographics (all 5 profiles, matched seed/syllable);
     --whisper turns any profile into the voiceless (f0_hz=null) whisper.
 
+v5 (this revision) -- consonant locus formant transitions, coarticulation
+    and the stt-natural preset, all opt-in and byte-identical at the neutral
+default (locus_transition=0.0, coarticulate=0.0, vowel_scale=1.0):
+  * locus_transition (0..1, default 0.0): the first 35-65 ms of the vowel
+    nucleus glides (raised-cosine) from the consonant's articulation-place
+    locus (F1/F2/F3) to the vowel target formants: bilabial ㅂ/ㅍ/ㅃ (low
+    F1, F2 down ~800 Hz, F3 ~2200 Hz), alveolar ㄷ/ㅌ/ㄸ/ㅅ/ㅆ/ㅈ/ㅊ/ㅉ
+    (F2 ~1800 Hz, F3 ~2600 Hz), velar ㄱ/ㅋ/ㄲ (velar pinch: F2=F3 converge
+    at ~1300 Hz before back vowels / ~2150 Hz before front vowels), nasal
+    ㄴ/ㅁ (20-30 ms transition from the 250-300 Hz nasal murmur locus) and
+    liquid ㄹ (25-35 ms transition, lowered F3).  A nasal/liquid coda adds
+    a short 20-35 ms end-of-vowel formant glide toward the coda locus.
+  * coarticulate (0..1) + text helper: synthesize_text()/--text joins the
+    syllables of a Korean word with an equal-power crossfade (up to 12 ms,
+    no 100 ms silence gap) and a soft F0 declination (up to 6% across the
+    word) instead of cutting each syllable out of silence.
+  * --preset stt-natural: locus_transition=1.0, coarticulate=0.8,
+    wall_loss=0.35, vowel_scale=1.32 (+32% vowel length).
+
 No-argument run prints usage and exits 0 (Windows script self-test guard).
 """
 
@@ -156,6 +175,53 @@ NASAL_NOTCH_DEPTH = 0.55
 WALL_LOSS_K_BAND = (1.0, 0.55, 0.32, 0.20)
 WALL_DAMP_FC_HI = 5200.0
 WALL_DAMP_FC_LO = 2200.0
+
+# ---------------------------------------------------------------------------
+# v5: consonant locus transitions + coarticulation + stt-natural preset
+# ---------------------------------------------------------------------------
+STT_NATURAL_PRESET = "stt-natural"
+STT_NATURAL_DEFAULTS = {"locus_transition": 1.0, "coarticulate": 0.8,
+                        "wall_loss": 0.35, "vowel_scale": 1.32}
+VOWEL_SCALE_MIN = 0.5
+VOWEL_SCALE_MAX = 2.0
+# Articulation-place formant loci at vowel onset (adult-male 17.5 cm Hz,
+# F1/F2/F3).  Scaled by the same tract factor as the vowel targets and
+# blended with the vowel target by the locus_transition amount.
+LOCUS_BASE_FORMANTS = {
+    "bilabial": (250.0, 800.0, 2200.0),         # ㅂ/ㅍ/ㅃ: low F1, low F2, low F3
+    "alveolar": (300.0, 1800.0, 2600.0),        # ㄷ/ㅌ/ㄸ/ㅅ/ㅆ/ㅈ/ㅊ/ㅉ
+    "velar_back": (300.0, 1300.0, 1300.0),      # ㄱ/ㅋ/ㄲ + back vowel: velar pinch
+    "velar_front": (300.0, 2150.0, 2150.0),     # ㄱ/ㅋ/ㄲ + front vowel: velar pinch
+    "nasal_alveolar": (270.0, 1550.0, 2600.0),  # ㄴ onset murmur locus
+    "nasal_bilabial": (260.0, 900.0, 2200.0),   # ㅁ onset murmur locus
+    "liquid": (320.0, 1450.0, 2100.0),          # ㄹ tap/lateral (lowered F3)
+}
+LOCUS_BANDWIDTHS = (120.0, 150.0, 200.0)
+LOCUS_OBSTRUENT_MS = (35.0, 65.0)   # (min, max) transition length over amount 0..1
+LOCUS_NASAL_MS = (20.0, 30.0)
+LOCUS_LIQUID_MS = (25.0, 35.0)
+VELAR_FRONT_F2_HZ = 1700.0
+CONSONANT_PLACE = {
+    "ㅂ": "bilabial", "ㅍ": "bilabial", "ㅃ": "bilabial", "ㅁ": "nasal_bilabial",
+    "ㄷ": "alveolar", "ㅌ": "alveolar", "ㄸ": "alveolar", "ㅅ": "alveolar",
+    "ㅆ": "alveolar", "ㅈ": "alveolar", "ㅊ": "alveolar", "ㅉ": "alveolar",
+    "ㄴ": "nasal_alveolar", "ㄹ": "liquid",
+    "ㄱ": "velar", "ㅋ": "velar", "ㄲ": "velar",
+}
+# Nasal / liquid coda targets: the last 20-35 ms of the vowel glides from the
+# vowel target to these formants before the coda murmur / liquid tail.
+NASAL_CODA_LOCUS = {"ㄴ": (270.0, 1550.0, 2600.0),
+                    "ㅁ": (260.0, 900.0, 2200.0),
+                    "ㅇ": (280.0, 1100.0, 2400.0)}
+LIQUID_CODA_LOCUS = (320.0, 1450.0, 2100.0)
+# Coarticulation across syllables of a --text word: equal-power crossfade
+# overlap up to 12 ms and a soft F0 declination up to 6% over the word.
+# (A wider 24 ms x 0.8 = 19 ms overlap cut the previous syllable's vowel/coda
+# too hard and merged syllables for Whisper; 10-12 ms measured clearly better.)
+COARTIC_FADE_MAX_MS = 12.0
+COARTIC_F0_DECLINATION_MAX = 0.06
+COARTIC_LEGACY_GAP_MS = 100.0
+TEXT_TAIL_KEEP_MS = 15.0
 
 # Korean monophthongs: approximate (F1, F2, F3) centres and bandwidths in Hz.
 VOWELS = ("아", "이", "우", "에", "오", "으", "어")
@@ -430,6 +496,55 @@ def formant_glide(x, formants_a, formants_b, sr=SR, block=80, gains=FORMANT_GAIN
     return out
 
 
+def formant_path_filter(x, segments, sr=SR, block=40, gains=FORMANT_GAINS):
+    """Time-varying parallel formant resonators with continuous biquad state.
+
+    segments is a list of (n_samples, formants_from, formants_to, shape)
+    covering len(x).  Within each segment the formant centres and bandwidths
+    interpolate from formants_from to formants_to with shape:
+      'cos'   raised-cosine 0.5*(1-cos(pi*u))  (v5 locus transition)
+      'lin'   linear u                          (legacy diphthong glide)
+      'const' stay at formants_from
+    Coefficients update per block with the filter state carried across blocks
+    so the transition is continuous.  Energy is NOT adjusted here.
+    """
+    n = len(x)
+    if n == 0:
+        return []
+    out = [0.0] * n
+    for band, g in enumerate(gains):
+        s1 = 0.0
+        s2 = 0.0
+        pos = 0
+        for (seg_n, f_from, f_to, shape) in segments:
+            if seg_n <= 0:
+                continue
+            seg_end = min(n, pos + seg_n)
+            for start in range(pos, seg_end, block):
+                end = min(seg_end, start + block)
+                mid = ((start + end - 1) * 0.5 - pos) / max(1, seg_n - 1)
+                mid = max(0.0, min(1.0, mid))
+                if shape == "cos":
+                    w = 0.5 * (1.0 - math.cos(math.pi * mid))
+                elif shape == "lin":
+                    w = mid
+                else:
+                    w = 0.0
+                fa, bwa = f_from[band]
+                fb, bwb = f_to[band]
+                fc = fa + (fb - fa) * w
+                bw = bwa + (bwb - bwa) * w
+                b0, b1, b2, a1, a2 = biquad_bandpass(fc, bw, sr)
+                for i in range(start, end):
+                    v = x[i]
+                    y = b0 * v + s1
+                    s1 = b1 * v - a1 * y + s2
+                    s2 = b2 * v - a2 * y
+                    out[i] += g * y
+            pos = seg_end
+    return out
+
+
 def tract_scale(tract_len_cm=DEFAULT_TRACT_LEN_CM, lip_rounding=0.0, vtln=1.0,
                 vowel=None, vowel2=None):
     """Physical formant scale for the oral/vocal-tract anatomy model.
@@ -479,6 +594,85 @@ def vowel_formant_table(vowel, tract_len_cm=DEFAULT_TRACT_LEN_CM, lip_rounding=0
         else:
             m = s
         out.append((fc * m, bw * m * (1.0 + float(wall_loss) * WALL_LOSS_K_BAND[k])))
+    return tuple(out), gains
+
+
+def consonant_locus_place(consonant, vowel):
+    """Articulation-place locus key for an onset consonant (None: no locus).
+
+    Velar stops (ㄱ/ㅋ/ㄲ) pick the velar pinch frequency from the vowel:
+    a back vowel keeps F2/F3 converged low (~1300 Hz), a front vowel high
+    (~2150 Hz).  ㅇ (silent) and ㅎ (glottal) have no place locus.
+    """
+    if not consonant:
+        return None
+    place = CONSONANT_PLACE.get(consonant)
+    if place is None:
+        return None
+    if place == "velar":
+        f2 = VOWEL_FORMANTS[vowel][1][0]
+        return "velar_front" if f2 >= VELAR_FRONT_F2_HZ else "velar_back"
+    return place
+
+
+def locus_transition_ms(place, amount):
+    """Transition length for a place locus at amount 0..1 (0 = none)."""
+    a = float(amount)
+    if place is None or a <= 0.0:
+        return 0.0
+    if place in ("nasal_alveolar", "nasal_bilabial"):
+        lo, hi = LOCUS_NASAL_MS
+    elif place == "liquid":
+        lo, hi = LOCUS_LIQUID_MS
+    else:
+        lo, hi = LOCUS_OBSTRUENT_MS
+    return round(lo + (hi - lo) * min(1.0, a), 1)
+
+
+def locus_formant_table(place, vowel, tract_len_cm=DEFAULT_TRACT_LEN_CM,
+                        lip_rounding=0.0, vtln=1.0, formant_nonlinear=False,
+                        wall_loss=0.0, vowel2=None, amount=1.0):
+    """Formant targets (fc, bw) of a place locus, blended by amount.
+
+    amount=1.0 is the full consonant locus; amount=0.0 equals the vowel
+    target table (vowel_formant_table).  Centres/bandwidths use the same
+    tract scale and wall-loss widening as the vowel targets.
+    """
+    target, gains = vowel_formant_table(
+        vowel, tract_len_cm, lip_rounding, vtln, formant_nonlinear, wall_loss, vowel2)
+    return _locus_blend(LOCUS_BASE_FORMANTS[place], target, gains, vowel,
+                        tract_len_cm, lip_rounding, vtln, formant_nonlinear,
+                        wall_loss, vowel2, amount)
+
+
+def coda_locus_formant_table(base_formants, vowel, tract_len_cm=DEFAULT_TRACT_LEN_CM,
+                             lip_rounding=0.0, vtln=1.0, formant_nonlinear=False,
+                             wall_loss=0.0, vowel2=None, amount=1.0):
+    """Formant targets of a nasal/liquid coda locus, blended by amount."""
+    target, gains = vowel_formant_table(
+        vowel, tract_len_cm, lip_rounding, vtln, formant_nonlinear, wall_loss, vowel2)
+    return _locus_blend(base_formants, target, gains, vowel,
+                        tract_len_cm, lip_rounding, vtln, formant_nonlinear,
+                        wall_loss, vowel2, amount)
+
+
+def _locus_blend(base_fc, target, gains, vowel, tract_len_cm, lip_rounding,
+                 vtln, formant_nonlinear, wall_loss, vowel2, amount):
+    four = len(target) == 4
+    s = tract_scale(tract_len_cm, lip_rounding, vtln, vowel, vowel2)
+    a = max(0.0, min(1.0, float(amount)))
+    out = []
+    for k in range(len(target)):
+        if formant_nonlinear:
+            m = 1.0 + (s - 1.0) * NONLINEAR_GAMMA_4[k]
+        else:
+            m = s
+        fc_k = base_fc[k] if k < 3 else F4_BASE[0]
+        bw_k = LOCUS_BANDWIDTHS[k] if k < 3 else F4_BASE[1]
+        fc_l = fc_k * m
+        bw_l = bw_k * m * (1.0 + float(wall_loss) * WALL_LOSS_K_BAND[k])
+        out.append((target[k][0] + a * (fc_l - target[k][0]),
+                    target[k][1] + a * (bw_l - target[k][1])))
     return tuple(out), gains
 
 
@@ -786,7 +980,9 @@ def place(buf, start_idx, sig, gain):
 def vowel_signal(vowel, vowel2, n, f0, br, rng, equal_rms, strength, sr=SR,
                  vtln=1.0, spectral_tilt=0.0, tract_len_cm=DEFAULT_TRACT_LEN_CM,
                  lip_rounding=0.0, nasality=0.0, jitter=0.0, shimmer=0.0,
-                 wall_loss=0.0, formant_nonlinear=False, vib_rng=None):
+                 wall_loss=0.0, formant_nonlinear=False, vib_rng=None,
+                 locus_start=None, locus_trans_ms=0.0, coda_locus=None,
+                 coda_trans_ms=0.0):
     """Vowel nucleus source-filter mix, normalised to its target RMS level.
 
     vtln (vocal-tract-length normalisation factor, ~0.85..1.15) scales every
@@ -808,10 +1004,37 @@ def vowel_signal(vowel, vowel2, n, f0, br, rng, equal_rms, strength, sr=SR,
     else:
         formants_b = None
 
-    def filt(sig):
-        if formants_b is None:
-            return formant_filter(sig, formants_a, f_gains)
-        return formant_glide(sig, formants_a, formants_b, sr=sr, gains=f_gains)
+    # v5: onset locus transition (raised-cosine locus -> vowel target) and/or
+    # end-of-vowel coda glide.  Neutral defaults keep the legacy filter path.
+    trans_n = 0
+    coda_n = 0
+    if locus_start is not None and locus_trans_ms > 0.0:
+        trans_n = int(round(float(locus_trans_ms) * sr / 1000.0))
+        trans_n = max(0, min(n - 1, trans_n))
+    if coda_locus is not None and coda_trans_ms > 0.0:
+        coda_n = int(round(float(coda_trans_ms) * sr / 1000.0))
+        coda_n = max(0, min(n - 1 - trans_n, coda_n))
+    if trans_n > 0 or coda_n > 0:
+        segs = []
+        if trans_n > 0:
+            segs.append((trans_n, locus_start, formants_a, "cos"))
+        body_n = n - trans_n - coda_n
+        if body_n > 0:
+            if formants_b is not None:
+                segs.append((body_n, formants_a, formants_b, "lin"))
+            else:
+                segs.append((body_n, formants_a, formants_a, "const"))
+        if coda_n > 0:
+            tail_from = formants_b if formants_b is not None else formants_a
+            segs.append((coda_n, tail_from, coda_locus, "cos"))
+
+        def filt(sig):
+            return formant_path_filter(sig, segs, sr=sr, gains=f_gains)
+    else:
+        def filt(sig):
+            if formants_b is None:
+                return formant_filter(sig, formants_a, f_gains)
+            return formant_glide(sig, formants_a, formants_b, sr=sr, gains=f_gains)
 
     def nasal_filt(sig):
         return bq_apply(sig, biquad_bandpass(NASAL_POLE_FC, NASAL_POLE_BW, sr))
@@ -921,6 +1144,10 @@ def synthesize(spec, sample_id=None, extra_labels=None):
     shimmer = float(spec.get("shimmer", 0.0))
     wall_loss = float(spec.get("wall_loss", 0.0))
     formant_nonlinear = bool(spec.get("formant_nonlinear", False))
+    # v5: locus transition, coarticulation and vowel stretch (neutral defaults)
+    locus_transition = float(spec.get("locus_transition", 0.0))
+    coarticulate = float(spec.get("coarticulate", 0.0))
+    vowel_scale = float(spec.get("vowel_scale", 1.0))
 
     if vowel not in VOWEL_FORMANTS:
         raise ValueError("unknown vowel: %r" % (vowel,))
@@ -955,6 +1182,13 @@ def synthesize(spec, sample_id=None, extra_labels=None):
         raise ValueError("shimmer out of range (0..%.2f): %r" % (SHIMMER_MAX, shimmer))
     if not (0.0 <= wall_loss <= WALL_LOSS_MAX):
         raise ValueError("wall_loss out of range (0..1): %r" % (wall_loss,))
+    if not (0.0 <= locus_transition <= 1.0):
+        raise ValueError("locus_transition out of range (0..1): %r" % (locus_transition,))
+    if not (0.0 <= coarticulate <= 1.0):
+        raise ValueError("coarticulate out of range (0..1): %r" % (coarticulate,))
+    if not (VOWEL_SCALE_MIN <= vowel_scale <= VOWEL_SCALE_MAX):
+        raise ValueError("vowel_scale out of range (%.1f..%.1f): %r"
+                         % (VOWEL_SCALE_MIN, VOWEL_SCALE_MAX, vowel_scale))
     vowel2 = spec.get("vowel2")
     if equal_rms and vowel2 == vowel:
         vowel2 = None
@@ -966,7 +1200,22 @@ def synthesize(spec, sample_id=None, extra_labels=None):
             return round(v, 1)
         return round(v * tempo, 1)
 
-    vowel_ms = _tm(float(spec["vowel_ms"]))
+    raw_vowel_ms = float(spec["vowel_ms"])
+    if abs(vowel_scale - 1.0) > 1e-12:
+        raw_vowel_ms = round(raw_vowel_ms * vowel_scale, 1)
+    vowel_ms = _tm(raw_vowel_ms)
+
+    # ---- v5: consonant articulation-place locus (onset transition) ----
+    locus_place = None
+    locus_start = None
+    locus_ms = 0.0
+    if locus_transition > 0.0 and consonant:
+        locus_place = consonant_locus_place(consonant, vowel)
+        if locus_place is not None:
+            locus_ms = locus_transition_ms(locus_place, locus_transition)
+            locus_start, _lg = locus_formant_table(
+                locus_place, vowel, tract_len_cm, lip_rounding, vtln,
+                formant_nonlinear, wall_loss, vowel2, amount=locus_transition)
 
     # ---- durations (deterministic from seed) ----
     if consonant:
@@ -994,6 +1243,23 @@ def synthesize(spec, sample_id=None, extra_labels=None):
     if coda and coda_detail and cdd["kind"] == "burst":
         coda_tail_ms = _tm(rng_dur.uniform(*CODA_TAIL_MS))
 
+    # ---- v5: nasal/liquid coda formant glide at the end of the vowel ----
+    coda_locus = None
+    coda_locus_ms = 0.0
+    if locus_transition > 0.0 and coda and coda_detail:
+        coda_base = None
+        if cdd["kind"] == "murmur" and cdd["rep"] in NASAL_CODA_LOCUS:
+            coda_base = NASAL_CODA_LOCUS[cdd["rep"]]
+            lo_hi = LOCUS_NASAL_MS
+        elif coda_class == "liquid":
+            coda_base = LIQUID_CODA_LOCUS
+            lo_hi = LOCUS_LIQUID_MS
+        if coda_base is not None:
+            coda_locus_ms = round(lo_hi[0] + (lo_hi[1] - lo_hi[0]) * locus_transition, 1)
+            coda_locus, _cg = coda_locus_formant_table(
+                coda_base, vowel, tract_len_cm, lip_rounding, vtln,
+                formant_nonlinear, wall_loss, vowel2, amount=locus_transition)
+
     t0_ms = round(lead_ms + closure_ms, 1)
     vowel_start_ms = round(t0_ms + burst_ms + asp_ms, 1)
     coda_t0_ms = round(vowel_start_ms + vowel_ms + coda_closure_ms, 1) if coda else None
@@ -1015,7 +1281,9 @@ def synthesize(spec, sample_id=None, extra_labels=None):
                         tract_len_cm=tract_len_cm, lip_rounding=lip_rounding,
                         nasality=nasality, jitter=jitter, shimmer=shimmer,
                         wall_loss=wall_loss, formant_nonlinear=formant_nonlinear,
-                        vib_rng=vib_rng)
+                        vib_rng=vib_rng, locus_start=locus_start,
+                        locus_trans_ms=locus_ms, coda_locus=coda_locus,
+                        coda_trans_ms=coda_locus_ms)
     place(buf, v_idx, vsig, 1.0)
 
     # ---- onset consonant: closure (zeros) -> burst -> aspiration ----
@@ -1081,6 +1349,10 @@ def synthesize(spec, sample_id=None, extra_labels=None):
             cb = make_nasal_murmur(ncb, ns["fc"], ns["bw"], rng, sr,
                                    f2=ns["f2"], f2_gain=ns["f2_gain"],
                                    f2_bw=ns.get("f2_bw"))
+            if locus_transition > 0.0:
+                # v5: nasal murmur carries the ~1 kHz oral-nasal antiresonance
+                cb = scale_to_rms(
+                    apply_nasal_notch(cb, NASAL_NOTCH_DEPTH * 0.5 * locus_transition, sr), 1.0)
             place(buf, cb_idx, cb, cgain)
 
     # ---- optional low-band background (car / road rumble) SNR mix ----
@@ -1152,6 +1424,12 @@ def synthesize(spec, sample_id=None, extra_labels=None):
         "shimmer": round(shimmer, 3),
         "wall_loss": round(wall_loss, 3),
         "formant_nonlinear": formant_nonlinear,
+        "locus_transition": round(locus_transition, 3),
+        "locus_place": locus_place,
+        "locus_transition_ms": round(locus_ms, 1),
+        "coda_locus_transition_ms": round(coda_locus_ms, 1),
+        "coarticulate": round(coarticulate, 3),
+        "vowel_scale": round(vowel_scale, 3),
         "speaker_profile_id": spec.get("speaker_profile_id", "legacy_default"),
         "perturbation": {
             "vtln": round(vtln, 4),
@@ -1328,6 +1606,176 @@ def labels_jsonl(items):
                    for it in items)
 
 
+# --------------------------------------------------------------------------
+# v5: coarticulated word / phrase synthesis (--text helper)
+# --------------------------------------------------------------------------
+
+def _trim_tail(pcm, tail_ms=TEXT_TAIL_KEEP_MS, sr=SR):
+    """Cut a syllable clip after its last non-zero sample + tail_ms (v5 text)."""
+    last = 0
+    for k in range(len(pcm) - 1, -1, -1):
+        if pcm[k] != 0:
+            last = k
+            break
+    keep = int(round(tail_ms * sr / 1000.0))
+    return list(pcm[:min(len(pcm), last + keep)])
+
+
+def _crossfade_join(buf, nxt, fade_n):
+    """Equal-power crossfade: overlap buf's last fade_n samples with nxt's
+    first fade_n samples (output length = len(buf) + len(nxt) - f)."""
+    if fade_n <= 0 or not buf or not nxt:
+        return list(buf) + list(nxt)
+    f = min(int(fade_n), len(buf), len(nxt))
+    if f <= 0:
+        return list(buf) + list(nxt)
+    out = list(buf[:-f])
+    for i in range(f):
+        w = math.pi * 0.5 * (i + 1) / float(f)
+        out.append(buf[len(buf) - f + i] * math.cos(w) + nxt[i] * math.sin(w))
+    out.extend(nxt[f:])
+    return out
+
+
+def synthesize_text(text, seed=20261230, f0_hz=130.0, breathy_ratio=0.2,
+                    strength="normal", locus_transition=0.0, coarticulate=0.0,
+                    wall_loss=0.0, vowel_scale=1.0, tract_len_cm=DEFAULT_TRACT_LEN_CM,
+                    lip_rounding=0.0, nasality=0.0, jitter=0.0, shimmer=0.0,
+                    formant_nonlinear=False, vtln=1.0, tempo=1.0, spectral_tilt=0.0,
+                    snr_db=None, coda_detail=True, ae_e_distinct=True,
+                    preset=None, sample_id=None):
+    """v5 word/phrase helper: synthesise a Hangul string as ONE clip.
+
+    Each syllable j uses the hangul_weighted seed recipe (seed + j*7) and the
+    v5 settings.  With coarticulate=0 the syllables are joined with the legacy
+    100 ms silent gap (byte-identical to the legacy word assembly); with
+    coarticulate>0 adjacent syllables are equal-power crossfaded (overlap up
+    to COARTIC_FADE_MAX_MS * amount, no silent gap) and the voiced F0 falls
+    smoothly across the word (up to COARTIC_F0_DECLINATION_MAX * amount).
+    f0_hz=None or <= 0 gives a pure voiceless whisper (breath_ratio 1.0).
+    """
+    import hangul_weighted as hw  # local import: hangul_weighted imports us
+
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("text must be a non-empty Hangul string")
+    syllables = [ch for ch in text if not ch.isspace()]
+    for ch in syllables:
+        hw.decompose(ch)  # validates every character is a modern Hangul syllable
+    if not (0.0 <= float(locus_transition) <= 1.0):
+        raise ValueError("locus_transition out of range (0..1): %r" % (locus_transition,))
+    if not (0.0 <= float(coarticulate) <= 1.0):
+        raise ValueError("coarticulate out of range (0..1): %r" % (coarticulate,))
+    if not (VOWEL_SCALE_MIN <= float(vowel_scale) <= VOWEL_SCALE_MAX):
+        raise ValueError("vowel_scale out of range (%.1f..%.1f): %r"
+                         % (VOWEL_SCALE_MIN, VOWEL_SCALE_MAX, vowel_scale))
+    whisper = f0_hz is None or float(f0_hz) <= 0.0
+    n_syl = len(syllables)
+    decl = 0.0
+    if not whisper and n_syl > 1:
+        decl = COARTIC_F0_DECLINATION_MAX * float(coarticulate)
+    fade_ms = COARTIC_FADE_MAX_MS * float(coarticulate)
+    fade_n = int(round(fade_ms * SR / 1000.0)) if coarticulate > 0.0 else 0
+    if preset:
+        preset_name = preset
+    elif (locus_transition > 0.0 or coarticulate > 0.0 or vowel_scale != 1.0
+          or wall_loss > 0.0):
+        preset_name = STT_NATURAL_PRESET
+    else:
+        preset_name = "hangul_text"
+
+    total = []
+    syl_labels = []
+    for j, ch in enumerate(syllables):
+        syl_seed = int(seed) + j * 7
+        if whisper:
+            f0_j = 0.0
+            br_j = 1.0
+        else:
+            frac = (j / float(n_syl - 1)) if n_syl > 1 else 0.0
+            f0_j = round(float(f0_hz) * (1.0 - decl * frac), 2)
+            br_j = float(breathy_ratio)
+        ov = {"vtln": float(vtln), "f0_hz": f0_j, "breathy_ratio": br_j,
+              "tempo": float(tempo), "spectral_tilt": float(spectral_tilt),
+              "snr_db": snr_db}
+        spec, extra, _pert = hw.build_syllable_spec(
+            ch, syl_seed, "text_" + preset_name, {}, overrides=ov,
+            strength=strength, ae_e_distinct=ae_e_distinct, coda_detail=coda_detail)
+        spec["preset"] = preset_name
+        spec["lead_ms"] = 0.0
+        spec["locus_transition"] = float(locus_transition)
+        spec["coarticulate"] = float(coarticulate)
+        spec["vowel_scale"] = float(vowel_scale)
+        spec["tract_len_cm"] = float(tract_len_cm)
+        spec["lip_rounding"] = float(lip_rounding)
+        spec["nasality"] = float(nasality)
+        spec["jitter"] = float(jitter)
+        spec["shimmer"] = float(shimmer)
+        spec["wall_loss"] = float(wall_loss)
+        spec["formant_nonlinear"] = bool(formant_nonlinear)
+        sid = ("%s-s%02d" % (sample_id, j)) if sample_id else (
+            "%s-%d-s%02d" % (preset_name, seed, j))
+        pcm, lab = synthesize(spec, sample_id=sid, extra_labels=extra)
+        body = _trim_tail(pcm)
+        if j == 0:
+            total = list(body)
+        elif coarticulate > 0.0:
+            total = _crossfade_join(total, body, fade_n)
+        else:
+            total.extend([0] * int(round(COARTIC_LEGACY_GAP_MS * SR / 1000.0)))
+            total.extend(body)
+        syl_labels.append({
+            "sample_id": sid, "syllable": ch, "seed": syl_seed,
+            "consonant": spec.get("consonant"), "vowel": spec["vowel"],
+            "vowel2": spec.get("vowel2"), "coda": spec.get("coda"),
+            "vowel_ms": lab["vowel_ms"], "f0_hz": lab["f0_hz"],
+            "breath_ratio": lab["breath_ratio"],
+            "t0_ms": lab["t0_ms"], "vowel_onset_ms": lab["vowel_onset_ms"],
+            "vowel_end_ms": lab["vowel_end_ms"],
+            "duration_ms": lab["duration_ms"],
+            "locus_place": lab["locus_place"],
+            "locus_transition_ms": lab["locus_transition_ms"],
+            "coda_locus_transition_ms": lab["coda_locus_transition_ms"],
+        })
+
+    total_pcm = [max(-32768, min(32767, int(round(v)))) for v in total]
+    label = {
+        "sample_id": sample_id if sample_id is not None else (
+            "%s-%d" % (preset_name, seed)),
+        "preset": preset_name,
+        "kind": "text",
+        "text": "".join(syllables),
+        "seed": int(seed),
+        "sr_hz": SR,
+        "n_syllables": n_syl,
+        "n_samples": len(total_pcm),
+        "duration_ms": round(len(total_pcm) * 1000.0 / SR, 2),
+        "f0_hz": None if whisper else round(float(f0_hz), 2),
+        "breath_ratio": 1.0 if whisper else float(breathy_ratio),
+        "strength": strength,
+        "locus_transition": round(float(locus_transition), 3),
+        "coarticulate": round(float(coarticulate), 3),
+        "coarticulate_fade_ms": round(fade_ms, 1),
+        "f0_declination": round(decl, 4),
+        "vowel_scale": round(float(vowel_scale), 3),
+        "tract_len_cm": round(float(tract_len_cm), 2),
+        "lip_rounding": round(float(lip_rounding), 3),
+        "nasality": round(float(nasality), 3),
+        "jitter": round(float(jitter), 4),
+        "shimmer": round(float(shimmer), 3),
+        "wall_loss": round(float(wall_loss), 3),
+        "formant_nonlinear": bool(formant_nonlinear),
+        "vtln": round(float(vtln), 4),
+        "tempo": round(float(tempo), 4),
+        "spectral_tilt": round(float(spectral_tilt), 4),
+        "snr_db": float(snr_db) if snr_db is not None else None,
+        "coda_detail": bool(coda_detail),
+        "ae_e_mode": "distinct" if ae_e_distinct else "merged",
+        "syllables": syl_labels,
+        "wav_sha256": hashlib.sha256(pcm_to_wav_bytes(total_pcm, sr=SR)).hexdigest(),
+    }
+    return total_pcm, label
+
+
 def write_dataset(items, out_dir, write_wav=False, name="labels.jsonl"):
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -1346,11 +1794,15 @@ def build_parser():
         description="Deterministic physical whisper synthesiser (pure stdlib) "
                     "with v4 demographics and oral/vocal-tract anatomy.")
     ap.add_argument("--preset",
-                    choices=list(PRESETS) + ["all", MULTITEMPO_PRESET, DEMOGRAPHIC_PRESET],
-                    default="breathy_voiced",
-                    help="preset name; whisper-multitempo = pure whisper (f0_hz=0, "
+                    choices=list(PRESETS) + ["all", MULTITEMPO_PRESET, DEMOGRAPHIC_PRESET,
+                                             STT_NATURAL_PRESET],
+                    default=None,
+                    help="preset name (default breathy_voiced, or hangul_text with --text); "
+                         "whisper-multitempo = pure whisper (f0_hz=0, "
                          "breathy_ratio=1.0) at tempo 0.7/1.0/1.5 (3 samples per count); "
-                         "all-demographics = 5 matched age profiles (5 samples per count)")
+                         "all-demographics = 5 matched age profiles (5 samples per count); "
+                         "stt-natural = locus_transition 1.0 + coarticulate 0.8 + "
+                         "wall_loss 0.35 + vowel_scale 1.32 (use with --text)")
     ap.add_argument("--count", type=int, default=4, help="samples per preset / per age group")
     ap.add_argument("--seed", type=int, default=20261230)
     ap.add_argument("--out-dir", default=None,
@@ -1386,12 +1838,32 @@ def build_parser():
     ap.add_argument("--formant-nonlinear", action="store_true",
                     help="v4 nonlinear F2..F4 compression (gamma 0.92/0.80/0.70) for "
                          "short child / female tracts")
+    # ---- v5: consonant locus transition + coarticulation + text helper ----
+    ap.add_argument("--locus-transition", type=float, default=None,
+                    help="v5 consonant articulation-place F2/F3 locus transition 0..1 "
+                         "(default 0.0; stt-natural preset 1.0)")
+    ap.add_argument("--coarticulate", type=float, default=None,
+                    help="v5 syllable crossfade coarticulation 0..1 (with --text; "
+                         "default 0.0, stt-natural preset 0.8)")
+    ap.add_argument("--vowel-scale", type=float, default=None,
+                    help="v5 vowel length multiplier 0.5..2.0 (default 1.0; "
+                         "stt-natural preset 1.32 = +32%%)")
+    ap.add_argument("--text", default=None,
+                    help="v5 Hangul word/phrase helper: whitespace-separated tokens, "
+                         "each synthesised as one coarticulated sample")
+    ap.add_argument("--f0-hz", type=float, default=None,
+                    help="v5 text mode voiced F0 in Hz (0 = pure whisper f0_hz=null; "
+                         "default 130.0)")
+    ap.add_argument("--breathy-ratio", type=float, default=None,
+                    help="v5 text mode breath_ratio 0..1 (default 0.2 voiced / 1.0 whisper)")
     return ap
 
 
 def main(argv=None):
     ap = build_parser()
     args = ap.parse_args(argv)
+    if args.preset is None:
+        args.preset = "hangul_text" if args.text is not None else "breathy_voiced"
 
     anatomy = {}
     if args.tract_len_cm is not None:
@@ -1409,8 +1881,75 @@ def main(argv=None):
     if args.formant_nonlinear:
         anatomy["formant_nonlinear"] = True
 
+    # ---- v5: locus / coarticulation / vowel stretch (stt-natural preset) ----
+    stt_natural = args.preset == STT_NATURAL_PRESET
+    locus_transition = args.locus_transition
+    coarticulate = args.coarticulate
+    vowel_scale = args.vowel_scale
+    if stt_natural:
+        if locus_transition is None:
+            locus_transition = STT_NATURAL_DEFAULTS["locus_transition"]
+        if coarticulate is None:
+            coarticulate = STT_NATURAL_DEFAULTS["coarticulate"]
+        if vowel_scale is None:
+            vowel_scale = STT_NATURAL_DEFAULTS["vowel_scale"]
+        if "wall_loss" not in anatomy:
+            anatomy["wall_loss"] = STT_NATURAL_DEFAULTS["wall_loss"]
+    if locus_transition is not None:
+        anatomy["locus_transition"] = float(locus_transition)
+    if coarticulate is not None:
+        anatomy["coarticulate"] = float(coarticulate)
+    if vowel_scale is not None:
+        anatomy["vowel_scale"] = float(vowel_scale)
+
     items = []
-    if args.preset == DEMOGRAPHIC_PRESET or args.age_group is not None:
+    if args.text is not None or stt_natural:
+        # ---- v5 text helper: one coarticulated sample per whitespace token ----
+        if args.text is not None:
+            tokens = [t for t in args.text.split() if t]
+            if not tokens:
+                print("error: --text is empty", file=sys.stderr)
+                return 2
+        else:
+            tokens = [syl for syl, _c, _v in DEMO_SYLLABLES]
+        if args.f0_hz is None:
+            f0 = 130.0  # stt-natural default: natural voiced 130 Hz voice
+        elif args.f0_hz <= 0.0:
+            f0 = None
+        else:
+            f0 = float(args.f0_hz)
+        if args.breathy_ratio is None:
+            br = 1.0 if f0 is None else 0.2
+        else:
+            br = float(args.breathy_ratio)
+        if f0 is None and abs(br - 1.0) > 1e-9:
+            print("error: pure whisper (--f0-hz 0) requires --breathy-ratio 1.0",
+                  file=sys.stderr)
+            return 2
+        for i, tok in enumerate(tokens):
+            sid = "%s-text-%04d" % (args.preset, i)
+            seed_i = make_sample_seed(args.seed, i)
+            try:
+                pcm, lab = synthesize_text(
+                    tok, seed=seed_i, f0_hz=f0, breathy_ratio=br,
+                    strength="normal",
+                    locus_transition=anatomy.get("locus_transition", 0.0),
+                    coarticulate=anatomy.get("coarticulate", 0.0),
+                    vowel_scale=anatomy.get("vowel_scale", 1.0),
+                    wall_loss=anatomy.get("wall_loss", 0.0),
+                    tract_len_cm=anatomy.get("tract_len_cm", DEFAULT_TRACT_LEN_CM),
+                    lip_rounding=anatomy.get("lip_rounding", 0.0),
+                    nasality=anatomy.get("nasality", 0.0),
+                    jitter=anatomy.get("jitter", 0.0),
+                    shimmer=anatomy.get("shimmer", 0.0),
+                    formant_nonlinear=anatomy.get("formant_nonlinear", False),
+                    preset=args.preset, sample_id=sid)
+            except ValueError as exc:
+                print("error: %s" % exc, file=sys.stderr)
+                return 2
+            items.append({"label": lab, "pcm": pcm})
+        print("%s: %d text samples" % (args.preset, len(items)))
+    elif args.preset == DEMOGRAPHIC_PRESET or args.age_group is not None:
         if args.preset == DEMOGRAPHIC_PRESET and args.age_group is not None:
             print("error: choose either --preset all-demographics or --age-group", file=sys.stderr)
             return 2
@@ -1472,6 +2011,10 @@ if __name__ == "__main__":
         print("       [--age-group adult_male|adult_female|child|elder_male|elder_female] "
               "[--whisper] [--tract-len-cm 17.5] [--lip-rounding 0] [--nasality 0]")
         print("       [--jitter 0] [--shimmer 0] [--wall-loss 0] [--formant-nonlinear]")
+        print("       [--locus-transition 0] [--coarticulate 0] [--vowel-scale 1.0] "
+              "[--text \"가나다\"] [--f0-hz 130] [--breathy-ratio 0.2]")
+        print("       --preset stt-natural = locus 1.0 + coarticulate 0.8 + wall_loss 0.35 + "
+              "vowel_scale 1.32")
         print("see SPEC.md / README.md; contract tests: python test_phys_whisper_synth.py")
         sys.exit(0)
     sys.exit(main())

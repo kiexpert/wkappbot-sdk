@@ -136,6 +136,12 @@
 | jitter, shimmer | float | v4: 성대 주기/진폭 변동 (0–0.05 / 0–0.30; 유성 음원에만) |
 | wall_loss | float | v4: 연조직 구강벽 손실 0–1 (기본 0.0, 프리셋 0.25–0.50) |
 | formant_nonlinear | bool | v4: F2..F4 압축 스케일 옵션 (기본 false) |
+| locus_transition | float | v5: 초성 조음 로커스 전이 0–1 (기본 0.0; stt-natural 1.0) |
+| locus_place | str\|null | v5: 로커스 이름 `bilabial`/`alveolar`/`velar_back`/`velar_front`/`nasal_alveolar`/`nasal_bilabial`/`liquid` (레거시 `null`) |
+| locus_transition_ms | float | v5: 초성 로커스 전이 길이 ms (0 또는 20–65) |
+| coda_locus_transition_ms | float | v5: 비음/유음 종성 글라이드 길이 ms (0 또는 20–35) |
+| coarticulate | float | v5: 음절 크로스페이드 조음동화 0–1 (기본 0.0; stt-natural 0.8) |
+| vowel_scale | float | v5: 모음 핵 길이 배율 0.5–2.0 (기본 1.0; stt-natural 1.32) |
 | wav_sha256 | str | WAV 바이트 SHA-256 |
 
 ## 5. 3대 훈련 프리셋
@@ -189,6 +195,11 @@ python phys_whisper_synth.py --preset all-demographics --count 2 --seed 20261230
 python phys_whisper_synth.py --age-group elder_female --whisper --count 2 --seed 20261230 --out-dir out
 python phys_whisper_synth.py --age-group child --tract-len-cm 10.0 --formant-nonlinear --wall-loss 0.3 --out-dir out
 python phys_whisper_synth.py --preset breathy_voiced --count 2 --tract-len-cm 14.1 --lip-rounding 0.4 --nasality 0.3 --jitter 0.02 --shimmer 0.1 --wall-loss 0.45 --out-dir out
+# v5: 조음 로커스 전이 + 조음동화 단어/구절 헬퍼 (--text 공백 토큰 하나가 샘플 하나)
+python phys_whisper_synth.py --preset stt-natural --text "가나다 바나나 사과" --seed 20261230 --out-dir out --wav
+python phys_whisper_synth.py --preset stt-natural --text "가나다" --f0-hz 0 --out-dir out --wav          # 무성 속삭임
+python phys_whisper_synth.py --preset stt-natural --seed 20261230 --out-dir out                          # --text 없으면 핵심 CV 16음절
+python phys_whisper_synth.py --text "가나다" --locus-transition 0 --coarticulate 0 --vowel-scale 1.0 --out-dir out  # v4 OFF 레거시
 ```
 
 - `--out-dir`에 `labels.jsonl` 작성. `--wav` 시 샘플별 WAV도 작성(커밋 금지).
@@ -484,4 +495,149 @@ formant_nonlinear=false`)에서는 v1/v2/v3 합성과 **바이트 단위로 동�
 
 - 기존 v1 11/11 + v2 11/11 + v3 8/8 = **30/30 무회귀**, 합계 **39/39 PASS** (`-O` 동일, ASCII 출력). WAV 커밋 0, `public-safety-scan` 0 hits.
 - 한계(정직): 물리 대리 합성(실제 사람 성대/음색·조음 결합·자연 운율 아님). 비음 포/노치·연조직 감쇠·jitter/shimmer는 1차 대리 모델이고, 받침 코다·초성 자음 대역은 성도 스케일 대상이 아니며(모음 핵만), `hangul_weighted.py` 11,172 음절 CLI에는 v4 군집 인수를 배선하지 않았다.
+
+---
+
+# v5 — 자음 조음 로커스 전이 + 조음동화(coarticulation) + STT 자연 프리셋
+
+`#1660`(v4) 위에 스택된 v5 확장. 모든 v5 파라미터는 **옵트인**이고 중립 기본값
+(`locus_transition=0.0, coarticulate=0.0, vowel_scale=1.0`)에서는 v1–v4 합성과 **바이트 단위로
+동일하다**(기존 39/39 무회귀 + 신규 v5 8/8 = **47/47 PASS**).
+
+배경: `.synth-stt-check/REPORT.md`(2026-12-30 일반 STT 6모델 검증)의 1순위 결함 —
+① 초성 뒤 F2/F3 포먼트 전이(locus transition) 부재로 STT가 전부 `아`로 인식, ② 음절 간
+100 ms 무음 끊김(coarticulation 부재), ③ 짧은 모음 + 평탄 F0 — 을 물리적으로 보강했다.
+
+## 23. 조음 위치별 로커스 전이 (`--locus-transition`, 0–1, 기본 0.0)
+
+모음 핵의 첫 `T` ms 동안 포먼트 F1/F2/F3를 **조음 위치 로커스 → 모음 목표**로
+raised-cosine `w(u)=0.5(1−cos(πu))`으로 글라이드한다(블록 40샘플=2.5 ms, biquad 상태 연속).
+
+| 초성 (로커스) | F1/F2/F3 로커스 (성인남 17.5 cm 기준 Hz) | 전이 길이 T (amount 0→1) |
+|---|---|---|
+| 양순 ㅂ/ㅍ/ㅃ (`bilabial`) | **250 / 800 / 2200** — F1 낮게 시작, F2 하향, F3 낮춤 | 35→65 ms |
+| 치조 ㄷ/ㅌ/ㄸ/ㅅ/ㅆ/ㅈ/ㅊ/ㅉ (`alveolar`) | **300 / 1800 / 2600** | 35→65 ms |
+| 연구개 ㄱ/ㅋ/ㄲ + 후설 모음 (`velar_back`) | **300 / 1300 / 1300** — velar pinch(F2=F3 수렴) | 35→65 ms |
+| 연구개 ㄱ/ㅋ/ㄲ + 전설 모음 (`velar_front`) | **300 / 2150 / 2150** — velar pinch | 35→65 ms |
+| 비음 ㄴ (`nasal_alveolar`) | **270** / 1550 / 2600 (저역 비음 머머 로커스) | 20→30 ms |
+| 비음 ㅁ (`nasal_bilabial`) | **260** / 900 / 2200 | 20→30 ms |
+| 유음 ㄹ (`liquid`) | 320 / 1450 / **2100** — F3 하강 | 25→35 ms |
+| ㅇ(묵음)·ㅎ(성문) | 로커스 없음(레거시 경로 그대로) | — |
+
+- 로커스 중심·대역폭은 모음 목표와 같은 성도 스케일(`17.5/L`, lip_rounding, vtln, nonlinear,
+  wall_loss)을 따른다. 로커스 대역폭 기준 (120, 150, 200) Hz(F4는 3400 Hz 목표 그대로).
+- `amount`는 시작점과 전이 길이를 함께 블렌딩한다: `start = target + amount·(locus − target)`,
+  `T = lo + (hi − lo)·amount`. `amount=0`이면 레거시 경로와 바이트 동일.
+- **종성 글라이드**: `locus_transition>0`이면 비음 종성(ㄴ/ㅁ/ㅇ)·유음 종성(ㄹ)에서 모음 마지막
+  20–30 ms(비음)·25–35 ms(유음)가 종성 로커스(ㄴ 270/1550/2600, ㅁ 260/900/2200, ㅇ 280/1100/2400,
+  ㄹ 320/1450/2100 Hz)로 raised-cosine 글라이드하고, 비음 머머에는 ~1 kHz 반공명 노치
+  (깊이 0.55·0.5·amount)를 적용한다. 개방 음절(종성 없음)에는 글라이드가 없다.
+- 실측(voiced f0=130/br=0.0, 모음 첫 3–28 ms 대역 비): `바` 650–950 Hz **0.0362** vs `다` 0.0056
+  vs `가` 0.0023; `다` 1650–1950 Hz **0.0097** vs `바` 0.0001; velar pinch 전설 `기` 1950–2350 Hz
+  **0.0134** vs 후설 `구` 0.0006. `locus=0`이면 `바/다/가` 모두 **0.6827**로 동일(단서 0).
+- 종성 글라이드 실측: `간` 모음 중간 220–330 Hz 비 0.000 → 끝 25 ms **0.0605**, 1000–1350 Hz 비
+  0.1078→**0.0283**; `감` 0.0734(F2 0.1074→0.0731), `강` 0.059(F2 0.1080→0.0771), `갈` 0.105; 개방 `가` 끝 0.0015.
+  `locus=0` `간` 끝 저역 0.0042·F2 0.1151(중간 0.1158, 무변화).
+
+## 24. 조음동화와 단어/구절 헬퍼 (`--coarticulate`, `--text "가나다"`)
+
+- `synthesize_text(text, seed, ...)`: 한글 음절 문자열(공백 없음)을 **하나의 클립**으로 합성.
+  음절 j는 시드 `seed + j*7`로 `hangul_weighted.build_syllable_spec` 레시피를 그대로 쓴다.
+- `coarticulate=0`: 음절 본문(마지막 비영 샘플 + 15 ms)을 **레거시 100 ms 무음**으로 이어 붙인다
+  (기존 STT 검증의 단어 조립과 바이트 동일).
+- `coarticulate>0`: 인접 음절을 **등가전력(equal-power) 크로스페이드**로 겹친다 — 겹침
+  `fade_ms = 12.0 × coarticulate`(프리셋 0.8 → **9.6 ms** = 154샘플), 무음 간격 제거,
+  유성 F0는 단어 전체에서 `1 − 0.06·coarticulate·j/(n−1)`만큼 하향(프리셋 0.8 → **4.8%**).
+  속삭임(f0=null)은 하향 없음. (초기 24 ms 상한은 프리셋에서 19.2 ms 겹침이 앞 음절 모음·종성을
+  과하게 깎아 Whisper small 단어 jCER가 악화 → 12 ms 상한으로 조정.)
+- 실측 `가나다`(voiced f0=130, locus 1.0, wall_loss 0.35, vowel_scale 1.32): 가장 긴 저에너지(< −40 dB)
+  구간 **145 ms → 45 ms**(남은 45 ms는 `다` 파열 직전 폐쇄), 길이 **1311.8 → 1092.5 ms**,
+  F0 [130.0, 130.0, 130.0] → **[130.0, 126.9, 123.8] Hz**.
+- CLI `--text "가나다 바나나"`: 공백 토큰 하나가 샘플 하나. `--f0-hz`(0=무성), `--breathy-ratio`로
+  음성 조건을 고른다(기본 130 Hz / 0.2).
+
+## 25. `--preset stt-natural`
+
+| 항목 | 값 |
+|---|---|
+| `locus_transition` | **1.0** (전이 65 ms / 비음 30 ms / 유음 35 ms) |
+| `coarticulate` | **0.8** (`--text`에서 크로스페이드 9.6 ms, F0 하향 4.8%) |
+| `wall_loss` | **0.35** (F1 대역폭 ×1.35, 고역 감쇠 절단 5.2→4.15 kHz) |
+| `vowel_scale` | **1.32** (모음 핵 +32%; 요구 범위 +25~40% 안) |
+| text 기본 음성 | f0 130 Hz, breathy_ratio 0.2 (`--f0-hz 0` → `f0=null`, br 1.0) |
+
+- 개별 인수(`--locus-transition`, `--coarticulate`, `--vowel-scale`, `--wall-loss`)는 프리셋 값을 덮어쓴다.
+- `--preset stt-natural`만 주면(`--text` 없이) 핵심 CV 16음절(`DEMO_SYLLABLES`)을 한 음절씩 만든다.
+- 라벨 기록: `locus_transition`, `locus_place`, `locus_transition_ms`, `coda_locus_transition_ms`,
+  `coarticulate`, `vowel_scale` (단일 음절), 텍스트 샘플은 추가로 `kind:"text"`, `text`, `n_syllables`,
+  `coarticulate_fade_ms`, `f0_declination`, `syllables[...]`(음절별 시드·f0·vowel_ms·locus).
+
+## 26. v5 STT A/B 실측 (`results/v5_stt_ab.json`, WAV 커밋 0)
+
+- 코퍼스: **단음절 25 + 단어 12 × voiced/breathy/pure_whisper = 111클립**을 v4 OFF(중립 기본값,
+  commit `845e49d`)와 v5 ON(`--preset stt-natural`)으로 **같은 시드**로 각각 합성 → 222클립
+  (16 kHz mono WAV, 앞 300 ms + 뒤 500 ms 무음, 로컬 전용). v4 클립은 `.synth-stt-check`의
+  기존 검증 코퍼스와 WAV 바이트 동일함을 확인(같은 시드·같은 조립).
+- 엔진: sherpa-onnx `zipformer-korean-2024-06-24`(int8, greedy) · faster-whisper `small`
+  (CTranslate2 int8, beam 5, `temperature=0.0` 고정 — 기본 temperature fallback 목록은
+  저신뢰 클립에서 샘플링이 섞여 같은 WAV에도 출력이 16/99 바뀌어, A/B는 결정론 greedy로 측정) ·
+  whisper.cpp `large-v3-turbo q4_0`(pywhispercpp, greedy, `language=ko`).
+- 점수: **exact** = 정규화(공백·문장부호 제거) 완전 일치, **jCER** = 자모 레벤슈타인 ÷ 정답 자모 수.
+
+| 엔진 | 조건 | 종류 | n | v4 OFF exact | v5 stt-natural exact | v4 jCER | v5 jCER | v4 empty | v5 empty | v4 환각 | v5 환각 |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| sherpa-onnx 한국어 zipformer | voiced | syllable | 25 | 8.0% (2) | 8.0% (2) | 0.680 | 0.887 | 12% | 16% | 0% | 0% |
+| sherpa-onnx 한국어 zipformer | voiced | word | 12 | 0.0% (0) | 0.0% (0) | 0.759 | 0.814 | 25% | 42% | 0% | 0% |
+| sherpa-onnx 한국어 zipformer | breathy | syllable | 25 | 4.0% (1) | 4.0% (1) | 0.667 | 1.027 | 32% | 12% | 0% | 4% |
+| sherpa-onnx 한국어 zipformer | breathy | word | 12 | 0.0% (0) | 0.0% (0) | 0.653 | 0.882 | 17% | 25% | 8% | 8% |
+| sherpa-onnx 한국어 zipformer | pure_whisper | syllable | 25 | 0.0% (0) | 0.0% (0) | 0.980 | 1.087 | 84% | 84% | 0% | 0% |
+| sherpa-onnx 한국어 zipformer | pure_whisper | word | 12 | 0.0% (0) | 0.0% (0) | 0.967 | 0.967 | 92% | 67% | 0% | 0% |
+| **sherpa-onnx 한국어 zipformer** | **ALL** | **ALL** | 111 | **2.7% (3)** | **2.7% (3)** | **0.781** | **0.964** | 43% | 40% | 1% | 2% |
+| faster-whisper small | voiced | syllable | 25 | 0.0% (0) | 4.0% (1) | 1.000 | 0.893 | 100% | 64% | 0% | 0% |
+| faster-whisper small | voiced | word | 12 | 0.0% (0) | 0.0% (0) | 1.040 | 0.868 | 42% | 17% | 8% | 17% |
+| faster-whisper small | breathy | syllable | 25 | 0.0% (0) | 12.0% (3) | 0.940 | 0.813 | 88% | 48% | 0% | 4% |
+| faster-whisper small | breathy | word | 12 | 8.3% (1) | 0.0% (0) | 0.716 | 0.599 | 8% | 0% | 0% | 8% |
+| faster-whisper small | pure_whisper | syllable | 25 | 0.0% (0) | 0.0% (0) | 1.000 | 0.967 | 100% | 88% | 0% | 0% |
+| faster-whisper small | pure_whisper | word | 12 | 0.0% (0) | 0.0% (0) | 0.948 | 0.770 | 75% | 17% | 0% | 17% |
+| **faster-whisper small** | **ALL** | **ALL** | 111 | **0.9% (1)** | **3.6% (4)** | **0.955** | **0.844** | 78% | 49% | 1% | 5% |
+| whisper.cpp large-v3-turbo q4_0 | voiced | syllable | 25 | 4.0% (1) | 8.0% (2) | 1.633 | 1.800 | 8% | 0% | 24% | 28% |
+| whisper.cpp large-v3-turbo q4_0 | voiced | word | 12 | 16.7% (2) | 0.0% (0) | 0.963 | 0.854 | 0% | 0% | 25% | 17% |
+| whisper.cpp large-v3-turbo q4_0 | breathy | syllable | 25 | 4.0% (1) | 8.0% (2) | 1.347 | 1.567 | 4% | 4% | 16% | 16% |
+| whisper.cpp large-v3-turbo q4_0 | breathy | word | 12 | 16.7% (2) | 0.0% (0) | 0.600 | 0.820 | 0% | 0% | 17% | 25% |
+| whisper.cpp large-v3-turbo q4_0 | pure_whisper | syllable | 25 | 4.0% (1) | 8.0% (2) | 0.913 | 1.020 | 0% | 0% | 8% | 16% |
+| whisper.cpp large-v3-turbo q4_0 | pure_whisper | word | 12 | 0.0% (0) | 0.0% (0) | 0.804 | 0.802 | 0% | 0% | 17% | 50% |
+| **whisper.cpp large-v3-turbo q4_0** | **ALL** | **ALL** | 111 | **6.3% (7)** | **5.4% (6)** | **1.133** | **1.256** | 3% | 1% | 17% | 23% |
+
+**솔직한 해석**:
+- **좋아진 것**: Whisper small은 v5에서 빈 출력(음성을 '음성 아님'으로 판정)이 **78% → 49%**, 단음절
+  빈 출력 96% → 67%로 크게 줄고 단음절 exact **0% → 5.3%**(breathy 12.0%), 전체 jCER 0.955 → 0.844.
+  whisper.cpp turbo도 단음절 exact **4.0% → 8.0%**(voiced/breathy/pure_whisper 모두 4%→8%: `다`·`아`·`자`).
+  turbo voiced/pure_whisper 단어 jCER도 개선(0.963→0.854, 0.804→0.802)되고 `고양이`→`고야기`, `감사`→`가사`(pure_whisper)처럼
+  거의 맞는 출력이 나온다.
+- **안 좋아진 것 / 무변**: sherpa zipformer는 exact 2.7% 무변, jCER 0.781 → 0.964로 **악화**(로커스·전이를
+  '짜/쫙/진짜' 같은 파찰음·경음으로 인식). turbo 단어 exact는 **11.1% → 0%** (v4의 `사과`·`감사` 정확 일치 소실;
+  ㅅ 계열이 `자`로 읽힘), 전체 exact 6.3% → 5.4%, 환각 17% → 23%. small 단어 exact도 2.8% → 0%.
+- **결론**: v5는 '아' 포화·빈 출력 문제는 완화했지만 **word-level exact는 아직 v4보다 개선되지 않았다**.
+  일반 STT가 요구하는 성문 파형(고역 하모닉)·VOT·운율·자연 포먼트 통계는 여전히 부족하다. 원인별 분리 실험은
+  로컬 탐색으로만 수행(커밋 0): `coarticulate=0`(100 ms 간격 유지)일 때 small 단어 jCER 0.705 vs 0.8일 때 0.745,
+  `wall_loss=0`도 ㅅ→사 회복 없음, turbo words는 여전히 0% — 수치는 탐색적(단일 시드·온도 0 greedy).
+
+## 27. v5 계약 테스트 (`test_v5_locus.py`, 8/8 PASS) + 무회귀
+
+| # | 계약 | 실측 |
+|---|---|---|
+| 1 | 중립 v5 기본값 바이트 동일(레거시 경로)·v5 라벨 키·범위 검증(6건) | PCM/sha 동일 |
+| 2 | 로커스 표 방향(양순 800·치조 1800·연구개 pinch 1300/2150·비음 250–300·유음 F3↓)·전이 길이 35–65/20–30/25–35 ms·amount 블렌딩 | 표 중심 일치 |
+| 3 | 실측 모음 초입 F2 전이 방향: `바` 0.0362 vs `다` 0.0056, `다` 고역 0.0097 vs `바` 0.0001, `기` 0.0134 vs `구` 0.0006, `locus=0` 평탄(0.6827 동일) | 방향·수렴 확인 |
+| 4 | 비음/유음 종성 글라이드: `간` 꼬리 저역 0.000→0.0605·F2 0.1078→0.0283, `갈` 0.105, 개방 `가` 0.0015, `locus=0` 무변화 | 30/35 ms |
+| 5 | `--coarticulate` 경계 연속성: 최장 저에너지 구간 **145→45 ms**, 길이 1311.8→1092.5 ms, F0 [130,130,130]→[130,126.9,123.8], 등가전력 크로스페이드 산술, coarticulate=0은 100 ms 간격 레이아웃 | PASS |
+| 6 | `--text` 결정론·CLI(`--preset stt-natural --text ... --wav`) JSONL/WAV 바이트 동일·whisper(`--f0-hz 0`) 무성·`--text` 없으면 16 CV·비한글/무성+br≠1 은 exit 2 | 2토큰→2샘플 |
+| 7 | `stt-natural` 값(locus 1.0·coarticulate 0.8·wall_loss 0.35·vowel_scale 1.32, +25~40% 범위)·모음 실측 신장비 1.32 | PASS |
+| 8 | v5 속삭임 voicing 최악 0.0331 < 0.25 · 결정론 · `results/v5_stt_ab.json` 스키마(엔진≥2, 엔진별 222행, 칸별 25/12) · 공개 안전 마커 0 · WAV 0 | hits 0, wav 0 |
+
+- 기존 v1 11/11 + v2 11/11 + v3 8/8 + v4 9/9 = **39/39 무회귀**, 합계 **47/47 PASS** (`-O` 동일, ASCII 출력, 로컬 약 8 s).
+- `scripts/public-safety-scan.sh experiments/wkhush-phys-whisper-synth` → **0 hits**; WAV 파일 0.
+- 한계(정직): 로커스 값은 자연 발화 LPC 측정이 아닌 문헌 대표값 기반 대리 모델, 전이 1개 구간(raised-cosine)으로 협화음·
+  VOT·성문 파형 미모델. STT A/B는 단일 시드·111클립·temperature 0 greedy 측정이며 통계적 신뢰구간은 없다. `hangul_weighted.py`
+  CLI에는 v5 인수를 배선하지 않았고(스펙 키로는 동작), v4 5군집과 v5 프리셋 조합은 미배선이다.
 
