@@ -5,18 +5,20 @@ import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.util.Log
 import java.net.HttpURLConnection
+import java.io.File
 import java.net.URL
-import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * The socket one token-carrying gh run talks to ([ExecGhGateway]). The token stays in this process. Only the gh child
- * itself is answered, told by the pid the socket reports for its peer: another program of the same user gets nothing.
+ * The socket one token-carrying gh run talks to ([ExecGhGateway]), a file in that run's private folder, gone when the run
+ * ends. The token stays in this process. Only the gh child itself is answered, told by the uid and pid the socket reports
+ * for its peer: another program of the same user gets nothing.
  */
-internal class ExecGhSocket(private val token: String) : AutoCloseable {
-    val name = "appbot-gh-" + UUID.randomUUID()
-    private val server = LocalServerSocket(name)
+internal class ExecGhSocket(private val token: String, folder: File) : AutoCloseable {
+    val path: String = File(folder, "gh.sock").path
+    private val bound = LocalSocket().apply { bind(LocalSocketAddress(path, LocalSocketAddress.Namespace.FILESYSTEM)) }
+    private val server = LocalServerSocket(bound.fileDescriptor)
     private val known = CountDownLatch(1)
     @Volatile private var child = -1
     @Volatile private var closed = false
@@ -28,6 +30,7 @@ internal class ExecGhSocket(private val token: String) : AutoCloseable {
                 if (closed) client.close() else thread("appbot-gh") { serve(client) }
             }
             runCatching { server.close() }
+            runCatching { bound.close() }
         }
     }
 
@@ -73,7 +76,8 @@ internal class ExecGhSocket(private val token: String) : AutoCloseable {
         closed = true
         known.countDown()
         // accept() does not return when the server socket is closed under it, so one connection wakes it.
-        runCatching { LocalSocket().use { it.connect(LocalSocketAddress(name)) } }
+        runCatching { LocalSocket().use { it.connect(LocalSocketAddress(path, LocalSocketAddress.Namespace.FILESYSTEM)) } }
+        File(path).delete()
     }
 
     private fun thread(name: String, body: () -> Unit) = Thread({ body() }, name).apply { isDaemon = true }.start()

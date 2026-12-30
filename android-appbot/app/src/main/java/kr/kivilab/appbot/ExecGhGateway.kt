@@ -8,7 +8,9 @@ import java.io.OutputStream
 
 /**
  * One request of the bundled gh over its `http_unix_socket`, where it speaks plain HTTP/1.1. The sign-in is added here,
- * outside the gh process, and only for GitHub's own API hosts; what gh wrote in Authorization is a placeholder and is dropped.
+ * outside the gh process. Only the two hosts of GitHub's API are served, compared exactly; a request for any other host
+ * is refused, not forwarded. What gh wrote in Authorization is a placeholder and is dropped. The real method and path are
+ * judged here too, whatever words the command line used.
  */
 internal object ExecGhGateway {
     class Request(val method: String, val host: String, val path: String, val headers: List<Pair<String, String>>,
@@ -26,11 +28,43 @@ internal object ExecGhGateway {
     /** Reads one request from [input], sends it with [send] and writes the answer to [output]; the connection then closes. */
     fun exchange(input: InputStream, output: OutputStream, token: String, send: (Request) -> Response) {
         val request = runCatching { read(input, token) }.getOrNull() ?: return write(output, Response(400, "Bad Request", emptyList(), null), false)
-        val response = try { send(request) } catch (e: IOException) {
+        val (sent, refused) = runCatching { judged(request) }.getOrElse { request to "the request could not be read" }
+        if (refused != null) return write(output, Response(403, "Forbidden", listOf("Content-Type" to "application/json"),
+            "{\"message\":\"AppBot did not send this: $refused\"}".byteInputStream()), false)
+        val response = try { send(sent) } catch (e: IOException) {
             Response(502, "Bad Gateway", listOf("Content-Type" to "application/json"),
                 "{\"message\":\"AppBot could not reach GitHub (${e.javaClass.simpleName})\"}".byteInputStream())
         }
         write(output, response, request.method == "HEAD")
+    }
+
+    private const val MAX_JUDGED = 1 shl 20
+    private val GIT_REF = Regex("/repos/[^/]+/[^/]+/git/refs/.+")
+    private val DESTRUCTIVE_MUTATION = Regex("\\bdelete[A-Z][A-Za-z0-9]*\\s*[({]|\\bupdateRefs?\\s*\\(")
+
+    /** Why this request may not go out with the sign-in (with the request to send, its body read back when it was judged). */
+    private fun judged(r: Request): Pair<Request, String?> {
+        if (r.host !in SIGNED_HOSTS) return r to "only GitHub's API hosts are reached with the sign-in"
+        if (r.method == "DELETE") return r to "a delete call does not run with the saved sign-in"
+        val path = java.net.URLDecoder.decode(r.path.substringBefore('?'), "UTF-8").trimEnd('/')
+        val graphql = path == "/graphql"
+        if (!graphql && !(r.method == "PATCH" && GIT_REF.matches(path))) return r to null
+        val body = r.body ?: return r to null
+        val bytes = ByteArrayOutputStream()
+        val chunk = ByteArray(8192)
+        while (true) {
+            val n = body.read(chunk)
+            if (n < 0) break
+            if (bytes.size() + n > MAX_JUDGED) return r to "a request too long to be judged does not run with the saved sign-in"
+            bytes.write(chunk, 0, n)
+        }
+        val json = org.json.JSONObject(bytes.toString("UTF-8"))
+        val refused = when {
+            graphql -> "a destructive GraphQL mutation does not run with the saved sign-in".takeIf {
+                DESTRUCTIVE_MUTATION.containsMatchIn(json.optString("query")) }
+            else -> "a forced ref update does not run with the saved sign-in".takeIf { json.optString("force") == "true" }
+        }
+        return Request(r.method, r.host, r.path, r.headers, bytes.size().toLong(), bytes.toByteArray().inputStream()) to refused
     }
 
     private fun read(input: InputStream, token: String): Request {

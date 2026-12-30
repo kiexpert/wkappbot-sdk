@@ -23,7 +23,7 @@ class ExecGhGatewayTest {
 
     private fun values(r: ExecGhGateway.Request, name: String) = r.headers.filter { it.first.equals(name, true) }.map { it.second }
 
-    @Test fun theSignInReplacesThePlaceholderForGithubsHostsOnly() {
+    @Test fun theSignInReplacesThePlaceholderAndOtherHostsAreRefused() {
         val (seen, got) = exchange("PATCH /repos/o/r HTTP/1.1\nHost: api.github.com\nContent-Length: 12\nAuthorization: token placeholder\nConnection: close\n\n{\"name\":\"x\"}")
         val r = seen.single()
         assertEquals(listOf("PATCH", "api.github.com", "/repos/o/r"), listOf(r.method, r.host, r.path))
@@ -31,12 +31,44 @@ class ExecGhGatewayTest {
         assertEquals("{\"name\":\"x\"}", String(got.second))
         assertTrue(got.first, got.first.startsWith("HTTP/1.1 200 OK\r\n") && got.first.endsWith("Connection: close\r\n\r\n{}"))
         assertFalse(got.first, "chunked" in got.first || token in got.first)
-        for (host in listOf("objects.githubusercontent.com", "api.github.com.example.org", "github.com"))
-            assertEquals(host, emptyList<String>(), values(exchange("GET /x HTTP/1.1\nHost: $host\nAuthorization: token placeholder\n\n").first.single(), "Authorization"))
+        for (host in listOf("objects.githubusercontent.com", "api.github.com.example.org", "github.com", "API.github.com.")) {
+            val (none, answer) = exchange("GET /x HTTP/1.1\nHost: $host\nAuthorization: token placeholder\n\n")
+            assertTrue(host, none.isEmpty() && !answer.first.startsWith("HTTP/1.1 200"))
+        }
+    }
+
+    @Test fun theRealMethodAndPathAreJudgedAtTheSocket() {
+        fun json(method: String, path: String, body: String) =
+            "$method $path HTTP/1.1\nHost: api.github.com\nContent-Length: ${body.length}\n\n$body"
+        for (raw in listOf("DELETE /repos/o/r HTTP/1.1\nHost: api.github.com\n\n",
+            json("PATCH", "/repos/o/r/git/refs/heads/main", "{\"sha\":\"a\",\"force\":true}"),
+            json("PATCH", "/repos/o/r/git/refs/heads%2Fmain", "{\"force\":\"true\"}"),
+            json("POST", "/graphql", "{\"query\":\"mutation{deleteRef(input:{refId:1}){id}}\"}"),
+            json("POST", "/graphql", "not json"))) {
+            val (seen, answer) = exchange(raw)
+            assertTrue(raw, seen.isEmpty() && answer.first.startsWith("HTTP/1.1 403"))
+        }
+        for (raw in listOf(json("POST", "/graphql", "{\"query\":\"mutation{createPullRequest(input:{}){clientMutationId}}\"}"),
+            json("PATCH", "/repos/o/r/git/refs/heads/x", "{\"sha\":\"a\",\"force\":false}"),
+            json("PUT", "/repos/o/r/pulls/1/merge", "{}"))) {
+            val (seen, got) = exchange(raw)
+            assertEquals(raw, 1, seen.size)
+            assertEquals(raw.substringAfter("\n\n"), String(got.second))
+        }
+    }
+
+    @Test fun neitherTheEnvironmentNorTheConfigHoldsTheSignIn() {
+        val env = ExecGhAuth.ghEnvironment(mapOf("PATH" to "/x"), ExecGhAuth.PLACEHOLDER)
+        assertFalse(env.values.any { it == token })
+        val root = java.nio.file.Files.createTempDirectory("gh").toFile().also { java.io.File(it, "config").mkdirs() }
+        ExecGhHome.point(root, "/tmp/gh.sock")
+        val config = java.io.File(root, "config/config.yml").readText()
+        assertEquals("version: \"1\"\nhttp_unix_socket: \"/tmp/gh.sock\"\n", config)
+        assertNotNull(ExecGhAuth.argsRefusal(listOf("auth", "token")))
     }
 
     @Test fun aChunkedBodyArrivesWholeAndARefusedRequestIsNeverSent() {
-        val (_, got) = exchange("POST /graphql HTTP/1.1\nHost: api.github.com\nTransfer-Encoding: chunked\n\n3\nabc\n2\nde\n0\n\n")
+        val (_, got) = exchange("POST /repos/o/r/releases HTTP/1.1\nHost: api.github.com\nTransfer-Encoding: chunked\n\n3\nabc\n2\nde\n0\n\n")
         assertEquals("abcde", String(got.second))
         for (raw in listOf("GET http://evil/x HTTP/1.1\nHost: api.github.com\n\n", "GET /x HTTP/1.1\nHost: user@api.github.com\n\n",
             "GET /x HTTP/1.1\nHost: api.github.com:8080\n\n", "CONNECT /x HTTP/1.1\nHost: api.github.com\n\n", "GET /x HTTP/1.1\n\n")) {

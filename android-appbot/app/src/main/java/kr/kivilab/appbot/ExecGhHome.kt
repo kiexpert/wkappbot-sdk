@@ -4,7 +4,7 @@ package kr.kivilab.appbot
 internal object ExecGhHome {
     /** gh's own config in [root]: send every request to the app's socket of this run. */
     fun point(root: java.io.File, socket: String) =
-        java.io.File(root, "config/config.yml").writeText("version: \"1\"\nhttp_unix_socket: \"@$socket\"\n")
+        java.io.File(root, "config/config.yml").writeText("version: \"1\"\nhttp_unix_socket: \"$socket\"\n")
 
     /**
      * The token-carrying gh sees only its own empty folders (no alias, extension, socket or editor setting from the shared

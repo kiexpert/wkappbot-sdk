@@ -267,9 +267,11 @@ def main():
     row("a background job does not outlive its call", background_job)
     # A measurement, not a rule: can one exec child read another's environment? It decides where gh may get a token.
     def sibling_environ():
-        held = call("wkappbot_cli", {"args": ["exec", "bash", "-c", "echo $$ > probe.pid; APPBOT_PROBE=seen exec sleep 40"], "background": True})
+        # The holder is found by its own command line: a shell's exec need not keep the pid.
+        held = call("wkappbot_cli", {"args": ["exec", "bash", "-c", "APPBOT_PROBE=seen /system/bin/sleep 47"], "background": True})
         time.sleep(3)
-        a = exec_("tr '\\0' '\\n' < /proc/$(cat probe.pid)/environ | grep -c '^APPBOT_PROBE=seen$'; rm -f probe.pid")
+        a = exec_("for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline 2>/dev/null | grep -q '^/system/bin/sleep 47 $' || continue; "
+                  "tr '\\0' '\\n' < $p/environ 2>/dev/null | grep -c '^APPBOT_PROBE=seen$'; break; done")
         if a.get("stdout") not in ("0\n", "1\n"):
             return [held, a]
         print("     MEASURED sibling /proc/PID/environ: %s" % ("readable" if a["stdout"] == "1\n" else "not readable"), flush=True)
