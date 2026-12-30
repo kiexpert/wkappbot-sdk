@@ -20,10 +20,10 @@ made="Zz9""madeup""Value7"
 row "credential in a step" a.skill.json "{\"steps\":[\"set MAIL_PASSWORD=$made first\"]}" credential "$made"
 row "credential quoted" a.skill.json "{\"steps\":[\"API_KEY=\\\"$made\\\"\"]}" credential "$made"
 row "credential PIN" a.skill.json "{\"steps\":[\"PIN=$made\"]}" credential "$made"
-for c in "2099""가단""1234567" "2099""부해 ""999" "2099""다""99999"; do
+for c in "2099""가단""1234567" "2099""부해 ""999" "2099""다""99999" "2099""guhap""99999" "2099""/gahap/""99999" "2099""ah""99999" "2099""아""99999"; do
   row "case number (${#c} chars)" a.skill.json "{\"steps\":[\"see $c\"]}" case-number "$c"
 done
-row "years and counts are not case numbers" a.skill.json '{"steps":["2026 도 3 times","2026년 다 100"]}' "" ""
+row "years and counts are not case numbers" a.skill.json '{"steps":["2026 도 3 times","2026년 다 100","2026 ahead 1000","2026-ah-1"]}' "" ""
 row "a variable's name in a constant passes" a.js 'const API_KEY = "MADE_UP_ENV_NAME";' "" ""
 for v in "Made_Up""Value_X" "made_up""_value_77" "MADEUPVALUE""77X" "MADE_UP""_value" "MADE_UP""_NAME-x9"; do
   row "still refused: ${v:0:4}.. (${#v} chars)" a.js "const API_KEY = \"$v\";" credential "$v"

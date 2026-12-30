@@ -97,7 +97,7 @@ jobs:
           set -eu
           git config user.name "personal-docs-mail"
           git config user.email "personal-docs-mail@users.noreply.github.com"
-          git add -A resume/drafts/naver_mail resume/drafts/gmail_archive resume/applications/20260824_2026ah12916_court_costs/court_mail
+          git add -A resume/drafts/naver_mail resume/drafts/gmail_archive 'resume/applications/*/court_mail/*'
           if git diff --cached --quiet; then echo "no new mail"; exit 0; fi
           git commit -q -m "mail archive $(date -u +%F_%H%M) [cloud]"
           for i in 1 2 3 4; do
