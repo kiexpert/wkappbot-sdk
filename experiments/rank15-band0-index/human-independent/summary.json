@@ -1,0 +1,16 @@
+{
+  "cross_group_score": null,
+  "labels": [
+    "발",
+    "밤",
+    "배",
+    "산"
+  ],
+  "new_cross_group_matched_labels": [],
+  "observations": 16,
+  "positions": 553,
+  "receipt_sha": "8a55df41281dba598e95bbe742d0ab5caa139cea38767ece1507bbc90899e34f",
+  "source_count": 4,
+  "source_duration_s": 3.2693125,
+  "source_group_count": 2
+}

@@ -1,0 +1,204 @@
+{
+  "scope": "actual isolated Korean normal speech vs pinned synthetic candidate bank; no live/whisper/lexical claim beyond isolated label",
+  "source_count": 25,
+  "unique_labels": 24,
+  "bank_labels": 619,
+  "bank_observations": 4770,
+  "total_codes": 2149,
+  "rate_results": {
+    "1": {
+      "full8_40": {
+        "n": 25,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 0,
+        "invalid": 0,
+        "no_candidate": 0,
+        "p95_ms": 32.7132
+      },
+      "B2_40": {
+        "n": 25,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 1,
+        "overflow": 3,
+        "invalid": 0,
+        "no_candidate": 3,
+        "p95_ms": 56.0176
+      },
+      "B2_96": {
+        "n": 25,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 1,
+        "overflow": 0,
+        "invalid": 0,
+        "no_candidate": 0,
+        "p95_ms": 58.4259
+      }
+    },
+    "1.5": {
+      "full8_40": {
+        "n": 25,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 0,
+        "invalid": 0,
+        "no_candidate": 0,
+        "p95_ms": 30.3944
+      },
+      "B2_40": {
+        "n": 25,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 4,
+        "invalid": 0,
+        "no_candidate": 4,
+        "p95_ms": 50.2035
+      },
+      "B2_96": {
+        "n": 25,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 0,
+        "invalid": 0,
+        "no_candidate": 0,
+        "p95_ms": 61.8684
+      }
+    },
+    "3": {
+      "full8_40": {
+        "n": 25,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 0,
+        "invalid": 0,
+        "no_candidate": 0,
+        "p95_ms": 23.9363
+      },
+      "B2_40": {
+        "n": 25,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 4,
+        "invalid": 0,
+        "no_candidate": 4,
+        "p95_ms": 49.9485
+      },
+      "B2_96": {
+        "n": 25,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 0,
+        "invalid": 0,
+        "no_candidate": 0,
+        "p95_ms": 59.1593
+      }
+    }
+  },
+  "covered_label_results": {
+    "1": {
+      "full8_40": {
+        "n": 7,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 0,
+        "invalid": 0,
+        "no_candidate": 0,
+        "p95_ms": 32.7132
+      },
+      "B2_40": {
+        "n": 7,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 1,
+        "overflow": 1,
+        "invalid": 0,
+        "no_candidate": 1,
+        "p95_ms": 49.8675
+      },
+      "B2_96": {
+        "n": 7,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 1,
+        "overflow": 0,
+        "invalid": 0,
+        "no_candidate": 0,
+        "p95_ms": 75.411
+      }
+    },
+    "1.5": {
+      "full8_40": {
+        "n": 7,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 0,
+        "invalid": 0,
+        "no_candidate": 0,
+        "p95_ms": 30.3944
+      },
+      "B2_40": {
+        "n": 7,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 0,
+        "invalid": 0,
+        "no_candidate": 0,
+        "p95_ms": 56.0161
+      },
+      "B2_96": {
+        "n": 7,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 0,
+        "invalid": 0,
+        "no_candidate": 0,
+        "p95_ms": 49.1496
+      }
+    },
+    "3": {
+      "full8_40": {
+        "n": 7,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 0,
+        "invalid": 0,
+        "no_candidate": 0,
+        "p95_ms": 22.7571
+      },
+      "B2_40": {
+        "n": 7,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 1,
+        "invalid": 0,
+        "no_candidate": 1,
+        "p95_ms": 49.7497
+      },
+      "B2_96": {
+        "n": 7,
+        "top1": 0,
+        "top1_tied": 0,
+        "top5": 0,
+        "overflow": 0,
+        "invalid": 0,
+        "no_candidate": 0,
+        "p95_ms": 48.4416
+      }
+    }
+  }
+}

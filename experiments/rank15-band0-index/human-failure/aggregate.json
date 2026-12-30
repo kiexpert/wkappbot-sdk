@@ -1,0 +1,1017 @@
+{
+  "autoaccept": false,
+  "bounded_exact_parity": 300,
+  "counts": {
+    "apk/B2/raw": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 1
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 1
+      },
+      "coarse_included": 4,
+      "covered": 21,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 1
+      },
+      "n": 75,
+      "overflow40": 11,
+      "overflow96": 0,
+      "restricted_exhaustive_top1": 11,
+      "restricted_exhaustive_top5": 16
+    },
+    "apk/B2/trim": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 1
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 1
+      },
+      "coarse_included": 4,
+      "covered": 21,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 1
+      },
+      "n": 75,
+      "overflow40": 1,
+      "overflow96": 0,
+      "restricted_exhaustive_top1": 10,
+      "restricted_exhaustive_top5": 15
+    },
+    "apk/full8/raw": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 0,
+      "covered": 21,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 75,
+      "overflow40": 0,
+      "overflow96": 0,
+      "restricted_exhaustive_top1": 8,
+      "restricted_exhaustive_top5": 19
+    },
+    "apk/full8/trim": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 2,
+      "covered": 21,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 75,
+      "overflow40": 0,
+      "overflow96": 0,
+      "restricted_exhaustive_top1": 9,
+      "restricted_exhaustive_top5": 19
+    },
+    "official/B2/raw": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 0,
+      "covered": 63,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 75,
+      "overflow40": 15,
+      "overflow96": 0,
+      "restricted_exhaustive_top1": 12,
+      "restricted_exhaustive_top5": 32
+    },
+    "official/B2/synthetic_fast": {
+      "bounded40": {
+        "tied": 15,
+        "top1": 15,
+        "top5": 18
+      },
+      "bounded96": {
+        "tied": 15,
+        "top1": 15,
+        "top5": 18
+      },
+      "coarse_included": 18,
+      "covered": 20,
+      "exhaustive": {
+        "tied": 17,
+        "top1": 17,
+        "top5": 19
+      },
+      "n": 20,
+      "overflow40": 0,
+      "overflow96": 0,
+      "restricted_exhaustive_top1": 0,
+      "restricted_exhaustive_top5": 0
+    },
+    "official/B2/synthetic_whisper": {
+      "bounded40": {
+        "tied": 1,
+        "top1": 1,
+        "top5": 4
+      },
+      "bounded96": {
+        "tied": 1,
+        "top1": 1,
+        "top5": 5
+      },
+      "coarse_included": 8,
+      "covered": 20,
+      "exhaustive": {
+        "tied": 1,
+        "top1": 1,
+        "top5": 1
+      },
+      "n": 20,
+      "overflow40": 4,
+      "overflow96": 0,
+      "restricted_exhaustive_top1": 0,
+      "restricted_exhaustive_top5": 0
+    },
+    "official/B2/trim": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 2,
+      "covered": 63,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 75,
+      "overflow40": 15,
+      "overflow96": 0,
+      "restricted_exhaustive_top1": 9,
+      "restricted_exhaustive_top5": 30
+    },
+    "official/full8/raw": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 0,
+      "covered": 63,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 75,
+      "overflow40": 2,
+      "overflow96": 0,
+      "restricted_exhaustive_top1": 12,
+      "restricted_exhaustive_top5": 37
+    },
+    "official/full8/synthetic_fast": {
+      "bounded40": {
+        "tied": 12,
+        "top1": 12,
+        "top5": 14
+      },
+      "bounded96": {
+        "tied": 12,
+        "top1": 12,
+        "top5": 14
+      },
+      "coarse_included": 15,
+      "covered": 20,
+      "exhaustive": {
+        "tied": 12,
+        "top1": 12,
+        "top5": 17
+      },
+      "n": 20,
+      "overflow40": 0,
+      "overflow96": 0,
+      "restricted_exhaustive_top1": 0,
+      "restricted_exhaustive_top5": 0
+    },
+    "official/full8/synthetic_whisper": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 0,
+      "covered": 20,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 1
+      },
+      "n": 20,
+      "overflow40": 4,
+      "overflow96": 0,
+      "restricted_exhaustive_top1": 0,
+      "restricted_exhaustive_top5": 0
+    },
+    "official/full8/trim": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 1,
+      "covered": 63,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 75,
+      "overflow40": 3,
+      "overflow96": 0,
+      "restricted_exhaustive_top1": 13,
+      "restricted_exhaustive_top5": 39
+    }
+  },
+  "pins": {
+    "band0_index.py": "8505527142f2e8d2e3546cc4ceff050e80c4b2e9b8e871f5b4c722c78b9556e2",
+    "bench_band0_index.py": "3622a8ed3db1e368ddece804eeb1f07fad92015d6925c59b76e2c3ae9d258b18",
+    "human-ko/bank.bin": "ab14ad0673471860cfe3d8a05a308ab31f76e8392677b2038e47f69fd7c0a1ff",
+    "human-ko/human-observations.json": "cf6044ca99b2f99f4a9a4d119fac50b829e51c2e70af6cc376cf6cdfb533a9fe",
+    "human-ko/sources.json": "beaff531845f17e2cef1a3041d77c0f1820046461e3d78305e717772e54e1746",
+    "main_pool.sqlite": "f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc",
+    "rank15-expansion/rank15_core.py": "b3ce35dcbd20654a0f565dd4fd39e6be1e2e78ab4bd523cb834b3d343df63e0a"
+  },
+  "production": false,
+  "rank_medians_covered": {
+    "apk/B2/raw": {
+      "coarse_true": 109,
+      "distance_gap_in_arm_units": 55,
+      "exhaustive_true": 147,
+      "n": 21
+    },
+    "apk/B2/trim": {
+      "coarse_true": 42,
+      "distance_gap_in_arm_units": 53,
+      "exhaustive_true": 138,
+      "n": 21
+    },
+    "apk/full8/raw": {
+      "coarse_true": 101,
+      "distance_gap_in_arm_units": 63,
+      "exhaustive_true": 124,
+      "n": 21
+    },
+    "apk/full8/trim": {
+      "coarse_true": 124,
+      "distance_gap_in_arm_units": 75,
+      "exhaustive_true": 131,
+      "n": 21
+    },
+    "official/B2/raw": {
+      "coarse_true": 960,
+      "distance_gap_in_arm_units": 57,
+      "exhaustive_true": 1011,
+      "n": 63
+    },
+    "official/B2/synthetic_fast": {
+      "coarse_true": 3.0,
+      "distance_gap_in_arm_units": 0.0,
+      "exhaustive_true": 1.0,
+      "n": 20
+    },
+    "official/B2/synthetic_whisper": {
+      "coarse_true": 41.5,
+      "distance_gap_in_arm_units": 32.0,
+      "exhaustive_true": 113.5,
+      "n": 20
+    },
+    "official/B2/trim": {
+      "coarse_true": 716,
+      "distance_gap_in_arm_units": 61,
+      "exhaustive_true": 1026,
+      "n": 63
+    },
+    "official/full8/raw": {
+      "coarse_true": 916,
+      "distance_gap_in_arm_units": 70,
+      "exhaustive_true": 536,
+      "n": 63
+    },
+    "official/full8/synthetic_fast": {
+      "coarse_true": 3.5,
+      "distance_gap_in_arm_units": 0.0,
+      "exhaustive_true": 1.0,
+      "n": 20
+    },
+    "official/full8/synthetic_whisper": {
+      "coarse_true": 972.5,
+      "distance_gap_in_arm_units": 58.5,
+      "exhaustive_true": 949.5,
+      "n": 20
+    },
+    "official/full8/trim": {
+      "coarse_true": 980,
+      "distance_gap_in_arm_units": 78,
+      "exhaustive_true": 554,
+      "n": 63
+    }
+  },
+  "rate_counts": {
+    "apk/B2/raw/1": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 1
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 1
+      },
+      "coarse_included": 2,
+      "covered": 7,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 1
+      },
+      "n": 25,
+      "overflow40": 3,
+      "overflow96": 0
+    },
+    "apk/B2/raw/1.5": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 2,
+      "covered": 7,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 4,
+      "overflow96": 0
+    },
+    "apk/B2/raw/3": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 0,
+      "covered": 7,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 4,
+      "overflow96": 0
+    },
+    "apk/B2/trim/1": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 1
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 1
+      },
+      "coarse_included": 2,
+      "covered": 7,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 1
+      },
+      "n": 25,
+      "overflow40": 0,
+      "overflow96": 0
+    },
+    "apk/B2/trim/1.5": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 1,
+      "covered": 7,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 1,
+      "overflow96": 0
+    },
+    "apk/B2/trim/3": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 1,
+      "covered": 7,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 0,
+      "overflow96": 0
+    },
+    "apk/full8/raw/1": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 0,
+      "covered": 7,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 0,
+      "overflow96": 0
+    },
+    "apk/full8/raw/1.5": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 0,
+      "covered": 7,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 0,
+      "overflow96": 0
+    },
+    "apk/full8/raw/3": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 0,
+      "covered": 7,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 0,
+      "overflow96": 0
+    },
+    "apk/full8/trim/1": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 1,
+      "covered": 7,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 0,
+      "overflow96": 0
+    },
+    "apk/full8/trim/1.5": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 0,
+      "covered": 7,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 0,
+      "overflow96": 0
+    },
+    "apk/full8/trim/3": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 1,
+      "covered": 7,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 0,
+      "overflow96": 0
+    },
+    "official/B2/raw/1": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 0,
+      "covered": 21,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 6,
+      "overflow96": 0
+    },
+    "official/B2/raw/1.5": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 0,
+      "covered": 21,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 3,
+      "overflow96": 0
+    },
+    "official/B2/raw/3": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 0,
+      "covered": 21,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 6,
+      "overflow96": 0
+    },
+    "official/B2/trim/1": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 1,
+      "covered": 21,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 8,
+      "overflow96": 0
+    },
+    "official/B2/trim/1.5": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 1,
+      "covered": 21,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 2,
+      "overflow96": 0
+    },
+    "official/B2/trim/3": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 0,
+      "covered": 21,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 5,
+      "overflow96": 0
+    },
+    "official/full8/raw/1": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 0,
+      "covered": 21,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 1,
+      "overflow96": 0
+    },
+    "official/full8/raw/1.5": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 0,
+      "covered": 21,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 1,
+      "overflow96": 0
+    },
+    "official/full8/raw/3": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 0,
+      "covered": 21,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 0,
+      "overflow96": 0
+    },
+    "official/full8/trim/1": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 0,
+      "covered": 21,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 1,
+      "overflow96": 0
+    },
+    "official/full8/trim/1.5": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 1,
+      "covered": 21,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 1,
+      "overflow96": 0
+    },
+    "official/full8/trim/3": {
+      "bounded40": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "bounded96": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "coarse_included": 0,
+      "covered": 21,
+      "exhaustive": {
+        "tied": 0,
+        "top1": 0,
+        "top5": 0
+      },
+      "n": 25,
+      "overflow40": 1,
+      "overflow96": 0
+    }
+  },
+  "raw_replay": 75,
+  "removed_sample_median": 3718.0,
+  "repeat_same_label_same_contributor": {
+    "max_corr_and_lag": [
+      0.2895948707342551,
+      88
+    ],
+    "rows": [
+      {
+        "arm": "full8",
+        "matching_recording_top1": true,
+        "matching_recording_top5": true,
+        "query": 149997731,
+        "rate": "1",
+        "target": 149545073
+      },
+      {
+        "arm": "B2",
+        "matching_recording_top1": false,
+        "matching_recording_top5": true,
+        "query": 149997731,
+        "rate": "1",
+        "target": 149545073
+      },
+      {
+        "arm": "full8",
+        "matching_recording_top1": true,
+        "matching_recording_top5": true,
+        "query": 149997731,
+        "rate": "1.5",
+        "target": 149545073
+      },
+      {
+        "arm": "B2",
+        "matching_recording_top1": true,
+        "matching_recording_top5": true,
+        "query": 149997731,
+        "rate": "1.5",
+        "target": 149545073
+      },
+      {
+        "arm": "full8",
+        "matching_recording_top1": false,
+        "matching_recording_top5": true,
+        "query": 149997731,
+        "rate": "3",
+        "target": 149545073
+      },
+      {
+        "arm": "B2",
+        "matching_recording_top1": true,
+        "matching_recording_top5": true,
+        "query": 149997731,
+        "rate": "3",
+        "target": 149545073
+      },
+      {
+        "arm": "full8",
+        "matching_recording_top1": true,
+        "matching_recording_top5": true,
+        "query": 149545073,
+        "rate": "1",
+        "target": 149997731
+      },
+      {
+        "arm": "B2",
+        "matching_recording_top1": true,
+        "matching_recording_top5": true,
+        "query": 149545073,
+        "rate": "1",
+        "target": 149997731
+      },
+      {
+        "arm": "full8",
+        "matching_recording_top1": true,
+        "matching_recording_top5": true,
+        "query": 149545073,
+        "rate": "1.5",
+        "target": 149997731
+      },
+      {
+        "arm": "B2",
+        "matching_recording_top1": true,
+        "matching_recording_top5": true,
+        "query": 149545073,
+        "rate": "1.5",
+        "target": 149997731
+      },
+      {
+        "arm": "full8",
+        "matching_recording_top1": true,
+        "matching_recording_top5": true,
+        "query": 149545073,
+        "rate": "3",
+        "target": 149997731
+      },
+      {
+        "arm": "B2",
+        "matching_recording_top1": false,
+        "matching_recording_top5": true,
+        "query": 149545073,
+        "rate": "3",
+        "target": 149997731
+      }
+    ]
+  },
+  "scope": "post-hoc actual CC0 source-label diagnostic, not independently adjudicated nor human whisper, no tuning or promotion",
+  "trimmed_nonzero": 75,
+  "verified_hits": 0
+}
