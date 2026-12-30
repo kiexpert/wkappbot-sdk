@@ -1,7 +1,7 @@
 #!/bin/bash
 # AI News Briefing — HTTP-based HN search, direct output (no browser dependency).
 # Scheduled: 11:00 / 18:00 daily (lunch & dinner briefing)
-# Phase 1: raw HN results → Slack + speak (no AI filter — all CDP-based)
+# Phase 1: raw HN results → suggests + speak (no AI filter — all CDP-based)
 # Phase 2 (future): add API-based GPT/Claude filter when API key available
 
 WKAPPBOT="D:/GitHub/WKAppBot/bin/wkappbot.exe"
@@ -39,7 +39,6 @@ echo "[$TIMESTAMP] Found $ITEM_COUNT unique stories"
 
 if [ "$ITEM_COUNT" -eq 0 ]; then
   $WKAPPBOT speak "AI news: no results" 2>/dev/null
-  $WKAPPBOT slack send ":newspaper: AI News ($TIMESTAMP) — no results from HN" 2>/dev/null
   rm -f "$RAW" "$ITEMS"
   exit 0
 fi
@@ -51,24 +50,9 @@ while IFS='|' read title url; do
   SUGGEST_COUNT=$((SUGGEST_COUNT+1))
 done < "$ITEMS"
 
-# Step 3: Build Slack message
-SLACK_MSG=":newspaper: AI News Briefing ($TIMESTAMP)
-${ITEM_COUNT} stories from Hacker News
-"
-while IFS='|' read title url; do
-  SLACK_MSG+="
-• $title
-  $url"
-done < "$ITEMS"
-
-SLACK_MSG+="
-
-_${SUGGEST_COUNT} items registered as [AI-NEWS] suggests_"
-
-# Step 4: Announce
+# Step 3: Announce
 FIRST_TITLE=$(head -1 "$ITEMS" | cut -d'|' -f1)
 $WKAPPBOT speak "AI news briefing. ${FIRST_TITLE}" 2>/dev/null
-$WKAPPBOT slack send "$SLACK_MSG" 2>/dev/null
 
 rm -f "$RAW" "$ITEMS"
 echo "[$TIMESTAMP] AI News Briefing done ($SUGGEST_COUNT items)"
