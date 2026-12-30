@@ -1,0 +1,20 @@
+{
+  "status": "BLOCKED_PROVIDER_REQUESTS_STOPPED",
+  "verified_clips": 10,
+  "expected_clips": 76,
+  "verified_features": 33,
+  "expected_features": 237,
+  "observed_http_errors": 15,
+  "http_status": null,
+  "why": "Repeated HTTP errors; provider rate limits also observed by independent acquisition sector. Stopped by owner parent direction, exit130. No request retry or alternate endpoint.",
+  "protocol_sha": "4867a9f36f7bd4ea8dce182a78c093832e82df570af29b22ea754e23b954ffd0",
+  "extract_log_sha": "df8b2c40717558f049cdf143a1bcc69028688f6d5fb53a4fcd5a72c5bb5b8acd",
+  "source_clip_pcm_rank_verified_for_completed": true,
+  "partial_feature_cache_retained": false,
+  "score": null,
+  "pass_gate": null,
+  "raw_persisted": false,
+  "official_bank_expected_non_song_ko_rows": 110567,
+  "train_hint_intervals": 79,
+  "hint_groups": 33
+}
