@@ -112,7 +112,8 @@ echo "cloudflared --version -> $VERSION_OUT"
 echo "$VERSION_OUT" | grep -qi "cloudflared" || { echo "FAIL: bundled cloudflared did not exec from nativeLibraryDir"; exit 1; }
 
 tap_if_present() {
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  rm -f ui.xml; adb shell rm -f /sdcard/ui.xml || return 1   # a failed dump must not leave the previous screen to be read again
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null || true   # its exit code is not reliable: the pulled file judges it
   adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
   coords="$(python3 - "$1" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
@@ -134,9 +135,12 @@ PY
 # The Compose UI sets testTagsAsResourceId = true (MainActivity.onCreate), so every
 # Modifier.testTag("...") on a clickable element shows up here as that exact resource-id --
 # a stable selector independent of the (now Korean) visible label text.
+LOOKS=""   # what each look that missed had on screen (resource ids only), for the step that prints it
 tap_by_resid() {
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
-  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
+  rm -f ui.xml; adb shell rm -f /sdcard/ui.xml || return 1   # a failed dump must not leave the previous screen to be read again
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null || true   # its exit code is not reliable: the pulled file judges it
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || { LOOKS="${LOOKS}look for $1: no dump
+"; return 1; }
   coords="$(python3 - "$1" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
 want = sys.argv[1]
@@ -151,16 +155,21 @@ for n in tree.iter("node"):
         break
 PY
 )"
-  [ -n "$coords" ] || return 1
+  [ -n "$coords" ] || { LOOKS="${LOOKS}look for $1: $(grep -o 'resource-id="[^"]\+"' ui.xml | cut -d'"' -f2 | tr '\n' ' ')
+"; return 1; }
   adb shell input tap $coords
 }
 source "$(dirname "$0")/android-appbot-tap-retry.sh"
-tap_by_resid_required() {
-  tap_by_resid "$1" && return 0
-  echo "FAIL: resource-id not found in UI: $1" >&2
+# The focused window and the app's own log lines, for a failed look at the screen.
+ui_diag() {
   echo "--- diag: focus + app log ---" >&2
   adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E "mCurrentFocus|mFocusedApp" | head -4 >&2 || true
   adb logcat -d -t 400 2>/dev/null | grep -E "AppBotSkip|kr\.kivilab|AndroidRuntime|FATAL|ActivityManager.*(kivilab|Process)" | tail -40 >&2 || true
+}
+tap_by_resid_required() {
+  tap_by_resid "$1" && return 0
+  echo "FAIL: resource-id not found in UI: $1" >&2
+  ui_diag
   echo "--- ui.xml ---" >&2
   cat ui.xml >&2 2>/dev/null
   exit 1
@@ -294,7 +303,7 @@ except Exception as e:
 PY
   adb shell dumpsys window windows 2>/dev/null | tr -d '\r' | grep -E "Window #|mFrame|isOnScreen|touchable" | head -24 >&2 || true
 }
-settings_open_required() { settings_open || { echo "FAIL: could not expand Home's 고급 설정 section" >&2; cat ui.xml >&2 2>/dev/null; exit 1; }; }
+settings_open_required() { settings_open || { echo "FAIL: could not expand Home's 고급 설정 section" >&2; grep -o 'resource-id="[^"]\+"' ui.xml >&2 2>/dev/null; exit 1; }; }
 settings_close_required() { settings_close || { echo "FAIL: could not collapse Home's 고급 설정 section" >&2; exit 1; }; }
 # The Home screen keeps the service switches under a collapsed "Advanced" section: tap one of them,
 # opening Advanced first when the switch is not on screen, and closing it again so the layout the
@@ -1769,20 +1778,15 @@ URL="$URL" TOKEN="$TOKEN" python3 android-appbot/scripts/agent-dispatch-ci.py
 # One-time codes that arrive as notifications reach only the waiting flow (SMS-style text, no READ_SMS).
 URL="$URL" TOKEN="$TOKEN" APPBOT_PKG="$PKG" python3 android-appbot/scripts/code-routing-ci.py
 
-FOUND_REVOKE=""
-# Up to 15 swipes; when the list stops moving (identical UI dump after a swipe) reverse direction once.
-SWIPE_FROM=500; SWIPE_TO=1650; REVERSED=""; PREV_SUM=""
-for i in $(seq 1 15); do
-  if tap_by_resid "token_revoke_proof-second"; then FOUND_REVOKE=1; break; fi
-  SUM="$(md5sum ui.xml 2>/dev/null | cut -d' ' -f1)"
-  if [ -n "$PREV_SUM" ] && [ "$SUM" = "$PREV_SUM" ] && [ -z "$REVERSED" ]; then
-    SWIPE_FROM=1650; SWIPE_TO=500; REVERSED=1
-  fi
-  PREV_SUM="$SUM"
-  adb shell input swipe 540 "$SWIPE_FROM" 540 "$SWIPE_TO" 300
-  sleep 1
-done
-[ -n "$FOUND_REVOKE" ] || { echo "FAIL: token_revoke_proof-second not found after scrolling"; exit 1; }
+# The code-routing step leaves whatever screen it ended on: come back to our own settings list before looking for the row.
+adb shell cmd statusbar collapse >/dev/null 2>&1 || true
+adb shell am start -W -n "$PKG/$NS.MainActivity" >/dev/null
+ensure_app_focus || { echo "FAIL: AppBot is not in front before the revoke step"; ui_diag; exit 1; }
+settings_open_required
+BEFORE_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN2" -H 'Content-Type: application/json' --data "$INIT_BODY" "$URL")"
+[ "$BEFORE_CODE" = "200" ] || { echo "FAIL: the second token answered $BEFORE_CODE before the revoke, expected 200"; exit 1; }
+LOOKS=""
+tap_scroll_resid "token_revoke_proof-second" || { echo "FAIL: token_revoke_proof-second not found after scrolling"; printf '%s' "$LOOKS" >&2; ui_diag; exit 1; }
 sleep 1
 REVOKED_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN2" --data "$INIT_BODY" "$URL")"
 echo "tools call with revoked second token -> HTTP $REVOKED_CODE"

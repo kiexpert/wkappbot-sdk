@@ -1258,9 +1258,16 @@ jobs:
       - name: The emulator check reads only the live input focus
         working-directory: .
         run: sh .github/workflows/scripts/android-appbot-live-focus-test.sh
+      - name: The smoke step's long browser-open wait is bounded to that call
+        working-directory: .
+        run: python3 -I android-appbot/scripts/local-ai-smoke-timeout-selftest.py --run
+
       - name: The pinned gh carries REST and GraphQL over a unix socket
         working-directory: .
-        run: python3 -I android-appbot/scripts/gh-socket-proof.py
+        run: |
+          set -eu
+          python3 -I android-appbot/scripts/gh-socket-proof.py | tee gh-socket.log
+          grep -q "^GH SOCKET RESULT 2/2" gh-socket.log   # a run that skipped itself does not count here
 
       - name: Build the JVM host (compiles the app's McpActionGate, McpSessionIds and McpGateStage sources)
         run: gradle :jvmhost:installDist --no-daemon
@@ -1647,6 +1654,13 @@ jobs:
         run: |
           bash .github/workflows/scripts/android-emulator-preinstall.sh "${{ matrix.api }}" "google_apis" x86_64
 
+      # On record for the gh row, which needs a road to api.github.com: what this runner itself resolves.
+      - name: What this runner resolves
+        run: |
+          getent hosts api.github.com || echo "getent: no answer"
+          grep -n 'api\.github\.com' /etc/hosts || echo "/etc/hosts: no api.github.com line"
+          grep -n '^nameserver' /etc/resolv.conf || echo "/etc/resolv.conf: no nameserver line"
+
       - name: Run the rows
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1656,6 +1670,8 @@ jobs:
           profile: pixel_6
           disable-animations: true
           ram-size: 4096M
+          # its own name servers: through the runner's, some runners answer api.github.com with a loopback address
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -dns-server 8.8.8.8,1.1.1.1
           script: |
             python3 .github/workflows/scripts/android-appbot-wksh-rows.py apk/*.apk ${{ needs.fetch-cloudflared.outputs.wksh }}
             setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
