@@ -131,8 +131,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       WKSH_COMMIT: 436deed4244d5f3f6edfd0b37e7e73b565e005d6
-      WKSH_SHA256_ARM64_V8A: ""
-      WKSH_SHA256_X86_64: ""
+      WKSH_SHA256_ARM64_V8A: 45941bb36dedcd0a8dd8fc4fa9bc6753b1b545195d9c2c4bffb2c040bcfcbfd7
+      WKSH_SHA256_X86_64: d88ddd9b994bcf9d1ed009ebcdf78a988193fdccc5c9955221d3a666a18da8b2
     steps:
       - uses: actions/checkout@v4
 
