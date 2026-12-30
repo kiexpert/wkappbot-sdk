@@ -1,5 +1,0 @@
-PASS exhausted real lock drops one row; writer remains READY
-PASS subsequent actual row committed and duplicate key idempotent
-PASS transient real SQLite lock clears and same event commits on retry
-PASS revoke/Stop under real lock; only two prior authorized rows persisted, integrity ok
-PASS actual native COMMIT SQLITE_BUSY, logical flag false: fail closed without another BEGIN or leaked row
