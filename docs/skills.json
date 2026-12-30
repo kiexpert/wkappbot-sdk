@@ -1530,7 +1530,11 @@
       "모델라우팅",
       "3tier",
       "core",
-      "t1"
+      "t1",
+      "로컬섹터",
+      "큐웬",
+      "페어링없음",
+      "폴백"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run agent-cmd-model-routing-and-ask-qwen",
@@ -1739,7 +1743,9 @@
       "curl",
       "병렬섹터",
       "마이큐웬",
-      "호출"
+      "호출",
+      "t2",
+      "로컬섹터"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run agent-cmd-model-routing-and-ask-qwen-howto",
@@ -1766,7 +1772,9 @@
       "agy",
       "codex",
       "실측",
-      "마이큐웬"
+      "마이큐웬",
+      "t3",
+      "큐웬"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run agent-cmd-model-routing-and-ask-qwen-ref",
@@ -4286,7 +4294,11 @@
       "깃데이터API",
       "3tier",
       "core",
-      "t1"
+      "t1",
+      "안전브리지",
+      "깃허브만료",
+      "워크플로403",
+      "푸시게이트"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run appbot-github-tools-owner-git-exec-gh",
@@ -4312,7 +4324,10 @@
       "gh-api",
       "깃허브",
       "깃데이터API",
-      "워크플로패치"
+      "워크플로패치",
+      "t2",
+      "안전브리지",
+      "깃허브만료"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run appbot-github-tools-owner-git-exec-gh-howto",
@@ -4339,7 +4354,9 @@
       "403",
       "push-owner-gate",
       "실측",
-      "오류문"
+      "오류문",
+      "t3",
+      "푸시게이트"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run appbot-github-tools-owner-git-exec-gh-ref",
@@ -13806,7 +13823,9 @@
       "닷앱",
       "3tier",
       "core",
-      "t1"
+      "t1",
+      "비공개코어",
+      "공개SDK이관"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run wkappbot-core-sdk-public-split",
@@ -13835,7 +13854,9 @@
       "동결헤더",
       "계약테스트",
       "무료러너",
-      "사전빌드"
+      "사전빌드",
+      "t2",
+      "비공개코어"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run wkappbot-core-sdk-public-split-howto",
@@ -13862,7 +13883,9 @@
       "CI",
       "이관",
       "스냅샷",
-      "동결헤더"
+      "동결헤더",
+      "t3",
+      "공개SDK이관"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run wkappbot-core-sdk-public-split-ref",
@@ -19204,7 +19227,9 @@
       "protocol",
       "속삭속기",
       "평가방법",
-      "파라미터"
+      "파라미터",
+      "t2",
+      "토큰DSP"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run wkhush-token-dsp-lessons-20261230-howto",
@@ -19233,7 +19258,9 @@
       "FLEURS",
       "실측",
       "속삭속기",
-      "표"
+      "표",
+      "t3",
+      "음향벤치마크"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run wkhush-token-dsp-lessons-20261230-ref",
@@ -19273,7 +19300,11 @@
       "음토큰",
       "3tier",
       "core",
-      "t1"
+      "t1",
+      "토큰DSP",
+      "랭크",
+      "비트15",
+      "음향벤치마크"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run wkhush-token-dsp-lessons-20261230",

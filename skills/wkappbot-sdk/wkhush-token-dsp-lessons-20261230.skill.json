@@ -9,7 +9,8 @@
     "TRIGGER: a frame is not a new syllable attack (t0) - a tail, reverb or connected resonance. ACTION: set bit 15 (0x8000) as the resonance flag. As a signed int16 it reads negative (-32768..-1); hashing and bit operations use uint16_t with & 0x7FFF so the original is unchanged (frames_sha256 compatible). Measured on 13,140 clips / 505,884 frames: t0 40.66% vs resonance 59.34% (clean 53.1% -> reverb 64.1%; tempo 0.7/1.0/1.5 = 42.0/56.3/70.5%); & 0x7FFF hash invariance 13,140/13,140. Keeping t0 only raises whisper->voiced top5 62.2->85.1% but drops reverb top1 50.0->40.5% - resonance is a resource to switch on and off, not to throw away.",
     "TRIGGER: accompaniment or stationary noise (air-conditioner, engine) hides speech tokens, and you want to stop false tokens from the accompaniment alone. ACTION: measured 2026-12-31 - false-positive suppression failed for every method (the accompaniment-only side kept the same false tokens); reject that goal. Adopted instead: M1s stationarity broadband background subtraction + adaptive gate (opt-in, ML 0, ~155 KB per channel, ~90x realtime; recommended r_lo 0.16, r_hi 0.24, q=20, W=151, beta_max 1.5, gmin 0.1, 512-point Hann / hop 160, 3x3 gain smoothing). Clean is no-regression (Hush vocal 45/45 = 100%, hint 100%; FLEURS 406->408 tokens = 100%, hint 98.3%, bc 1.0000); FLEURS+accompaniment +5 dB 40.3->51.4%, 0 dB 26.4->38.2%; Hush+accompaniment 0 dB 45.2->59.3%; stationary noise 0 dB 19.5->45.8% (x2.35). Rejected: M2 HPSS (clean collapses to ~70%, hint 0-9%), M3 composite, --lowfreq-guard on by default (FLEURS 71.9%), combining B2_drop7 as preprocessing (gain 0). Limits: no lyric ground truth (measured through Hush/FLEURS mixes, side proxy and STT), stationary noise was synthesized.",
     "TRIGGER: you compare speakers with the single-byte speaker hint. ACTION: wk_speaker_fp is an 8-D fingerprint from gated frame medians (log_f0, h1h2_db, 8-band centroid/spread/slope, bc1/bc2, VTLN-robust log2(F2/F1)) plus an 8-byte int8 code (255 = invalid); gate rms >= -45 dBFS AND snr >= 3 dB (running-min noise floor) AND lf_share(<250 Hz) <= 0.80; voiced log-F0 IQR > 0.75 oct invalidates the pitch dimension. Results: synthetic 5-cluster voiced+clean AUROC 0.500->0.734 (EER 0.50->0.30); voiced across all noises 0.474->0.777 (EER 0.52->0.27); FLEURS ko_kr matched 0.779 (EER 0.28) vs hint 0.750; silence, white noise and low rumble rejected 100%. Honest limits: on FLEURS raw (whole-utterance pairs) and same-sex hard negatives the old default hint is higher (0.738 vs 0.663; 0.643 vs 0.532); synthetic near pairs keep overall 0.59-0.60; the constants are a fixed prior, not x-vector grade; not yet wired into the realtime pipeline.",
-    "TRIGGER: you cite these lessons in a public doc or skill. ACTION: numbers and concepts only - the implementation lives in the private core (wkhush/); the public repo carries only the frozen experiments/wk-shorthand-cpp/wk_token_spec.hpp and its 90-check contract test. Date every number, name the rejected hypotheses, and say which results are synthetic or small-sample."
+    "TRIGGER: you cite these lessons in a public doc or skill. ACTION: numbers and concepts only - the implementation lives in the private core (wkhush/); the public repo carries only the frozen experiments/wk-shorthand-cpp/wk_token_spec.hpp and its 90-check contract test. Date every number, name the rejected hypotheses, and say which results are synthetic or small-sample.",
+    "NAVIGATION: rules -> wkhush-token-dsp-lessons-20261230; evaluation protocols and parameters -> wkhush-token-dsp-lessons-20261230-howto; dated measurement tables and limits -> wkhush-token-dsp-lessons-20261230-ref; public/private boundary -> wkappbot-core-sdk-public-split; older dictation token work -> appbot-dictation-speaker-rhythm-noise-tokens."
   ],
   "requirements": [
     {
@@ -61,7 +62,11 @@
     "음토큰",
     "3tier",
     "core",
-    "t1"
+    "t1",
+    "토큰DSP",
+    "랭크",
+    "비트15",
+    "음향벤치마크"
   ],
   "source_refs": [
     "experiments/wk-shorthand-cpp/wk_token_spec.hpp",

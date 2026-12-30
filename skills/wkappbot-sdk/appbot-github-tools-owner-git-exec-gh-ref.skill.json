@@ -12,7 +12,8 @@
     "BRIDGE ANSWERS: not_enrolled (no Owner Git enrollment; message names wkappbot git login); github_sign_in_expired (refresh token rejected, stored credential kept); github_sign_in_renew_later (refresh network failure, stored kept); github_app_config_changed (App config changed). All ok:false, gh not run, token not injected. Debug/emulator build: Result.Off -> gh runs without a token as before. Unit test ExecGhOwnerAuthTest 7/7 PASS (plus existing ExecGhRouteTest 7/7, OwnerSignInKeptTest 6/6); honest limit: while the gh child runs, its /proc/<pid>/environ holds the token, and a same-uid /proc scan is not blocked; real-device exec gh success was not measured yet because the phone is not re-enrolled.",
     "WORKFLOWS 403: POST repos/{repo}/git/trees with a .github/workflows/** blob -> 403 'Resource not accessible by integration'; deleting a workflow file is allowed. Measured on PR #1714 (7 expected FAIL jobs) and PR #1715 (workflow patch attached in the PR body <details>, local file workflows.patch, git apply --check PASS on the PR head).",
     "PUSH-OWNER-GATE TEXTS: '[push-owner-gate] refused: pushing as unresolved, not the owner account' (private core PR #384 worktree) and '[push-owner-gate] refused: company/LDAP account PC, never push to github.com or gitlab.com' (company PC). Both PRs #384 and #1714/#1715 were created through the Git Data API after the refusal, with the remote tree sha checked against the local commit tree.",
-    "PR STATES 2026-12-31 07:36 KST: #1642 MERGED 2026-12-30T02:20:48Z (11:20 KST); #1712 MERGED 2026-12-30T21:09:13Z; #1716 MERGED 2026-12-30T22:17:02Z; #1683 OPEN; #1690 OPEN; #1688 OPEN; #1681 OPEN; #1714 OPEN Draft; #1715 OPEN MERGEABLE; private #384 OPEN."
+    "PR STATES 2026-12-31 07:36 KST: #1642 MERGED 2026-12-30T02:20:48Z (11:20 KST); #1712 MERGED 2026-12-30T21:09:13Z; #1716 MERGED 2026-12-30T22:17:02Z; #1683 OPEN; #1690 OPEN; #1688 OPEN; #1681 OPEN; #1714 OPEN Draft; #1715 OPEN MERGEABLE; private #384 OPEN.",
+    "NAVIGATION: rules -> appbot-github-tools-owner-git-exec-gh; howto -> appbot-github-tools-owner-git-exec-gh-howto; this ref; phone tool inventory -> appbot-phone-builtin-tools-ref."
   ],
   "requirements": [
     {
@@ -46,7 +47,9 @@
     "403",
     "push-owner-gate",
     "실측",
-    "오류문"
+    "오류문",
+    "t3",
+    "푸시게이트"
   ],
   "source_refs": [
     "android-appbot/app/src/main/java/**/appbot/ExecGhAuth.kt",

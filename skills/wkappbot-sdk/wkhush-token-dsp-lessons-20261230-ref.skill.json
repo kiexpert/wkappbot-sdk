@@ -10,7 +10,8 @@
     "M1s BEFORE->AFTER (2026-12-31, opt-in, ML 0, 155 KB/channel, ~90x realtime, r_lo 0.16 r_hi 0.24 q 20 W 151 beta 1.5 gmin 0.1): clean - Hush vocal 45 (100%) -> 45 (100%, hint 100%, bc 1.0000); FLEURS 406 (100%) -> 408 (100.0%, hint 98.3%, bc 1.0000); FLEURS+accompaniment +10 dB 64.6->68.8%, +5 dB 40.3->51.4%, 0 dB 26.4->38.2%; Hush+accompaniment +10 dB 65.9->72.6%, +5 dB 59.3->65.9%, 0 dB 45.2->59.3%; stationary noise +5 dB 40.3->52.7%, 0 dB 19.5->45.8% (x2.35); full 120 s songs 142->173, 124->171, 130->160; faster-whisper small CER on FLEURS mixes +10 dB 1.49->1.06%, 0 dB 11.88->10.19%, +5 dB 2.82->4.15% (slightly worse); whisper.cpp large-v3-turbo restored song lyrics (1st song hallucinated phrase -> the sung line; 2nd song 1 line -> 4 lines). False-positive suppression (accompaniment-only side) failed for every method - hypothesis rejected.",
     "REJECTED in the same 2026-12-31 eval: M2 HPSS perc default - Hush 49 (78%, hint 0%), FLEURS 405 (70.4%, hint 1%, bc 0.921); M2 harm default - Hush 38 (80%, hint 69%), FLEURS 349 (70.2%, hint 9%); M2 perc+gate - Hush 45 (100%), FLEURS 404 (99.3%) but extra tokens 2x and F1 below M1s; M3 composite - Hush 37 (73%), FLEURS 396 (72.9%, hint 23%); --lowfreq-guard alone - Hush 37 (73%), FLEURS 391 (71.9%, hint 25%) -> rejected as default ON; M1 narrow band - harmless, small gain (FLEURS 98.3%, hint 86%); M1s strong r 0.10/0.20 - FLEURS 404 (93.8%, hint 36%). Limits: no lyric ground truth; stationary noise synthesized; measured through Hush/FLEURS mixes, side proxy and STT.",
     "wk_speaker_fp (2026-12-30/31, local module, C++ 46/46, Python 143/143, not yet in realtime pipe): 8-D = log_f0 (log2 F0/100 Hz), h1h2_db, 8-band centroid / spread / slope, bc1, bc2, log2(F2/F1); 8-byte code (per-dimension int8 +-127, invalid 255 -> uint64); gate rms >= -45 dBFS, snr >= 3 dB, lf_share(<250 Hz) <= 0.80; voiced log-F0 IQR > 0.75 oct invalidates pitch. Synthetic 5-cluster (180 clips, 16,110 pairs): all 0.495 (EER 0.503) -> 0.601 L2 (EER 0.412); voiced+clean 0.500 -> 0.734 (EER 0.30); voiced all noises 0.474 -> 0.777 (EER 0.272); clean all phonation 0.479 -> 0.577; hint-calib 0.518 all. FLEURS ko_kr 24 speakers: matched 0.779 cosine / 0.769 L2 (EER 0.282) vs default hint 0.750 / 0.766; raw 0.663 vs hint 0.738 (EER 0.376); same-sex hard negatives 0.547/0.532 vs hint 0.648/0.643 (EER 0.458). Rejection: silence 100% (0/197), white noise 100% (0/197), low rumble 100% (0/297); 3 songs gate rejection 27.5% / 19.6% / 15.5%; FLEURS+music mixes SMR 0 dB / -6 dB (24) mean cosine 0.682 / 0.944, L2 2.57 / 1.42. Honest limits: raw and same-sex lose to the default hint; synthetic near pairs cap overall ~0.59-0.60; fixed prior constants (not x-vector grade); +5 dB noise spectral drift remains; not wired to the realtime pipeline.",
-    "RELATED PUBLIC NUMBERS: 3-tier DB join (#1687) 46/46, exact p50 0.156 ms / p95 0.217 ms on 114,575 rows, temp B-tree 0, total_hits = official + local_owner, sort accuracy ASC -> total_hits DESC with ties kept; main_pool.sqlite 114,575 rows (ko 110,995 / en-us 3,580) gzip Release rank15-main-pool-v1-20261230 (28,335,015 B); harvest 10,360 clips. Frozen header public: experiments/wk-shorthand-cpp/wk_token_spec.hpp + tests/test_wk_token_spec.cpp 90/0."
+    "RELATED PUBLIC NUMBERS: 3-tier DB join (#1687) 46/46, exact p50 0.156 ms / p95 0.217 ms on 114,575 rows, temp B-tree 0, total_hits = official + local_owner, sort accuracy ASC -> total_hits DESC with ties kept; main_pool.sqlite 114,575 rows (ko 110,995 / en-us 3,580) gzip Release rank15-main-pool-v1-20261230 (28,335,015 B); harvest 10,360 clips. Frozen header public: experiments/wk-shorthand-cpp/wk_token_spec.hpp + tests/test_wk_token_spec.cpp 90/0.",
+    "NAVIGATION: rules -> wkhush-token-dsp-lessons-20261230; protocols -> wkhush-token-dsp-lessons-20261230-howto; this ref; public frozen header and contract test -> wkappbot-core-sdk-public-split-ref."
   ],
   "requirements": [
     {
@@ -46,7 +47,9 @@
     "FLEURS",
     "실측",
     "속삭속기",
-    "표"
+    "표",
+    "t3",
+    "음향벤치마크"
   ],
   "source_refs": [
     "experiments/wk-shorthand-cpp/wk_token_spec.hpp",

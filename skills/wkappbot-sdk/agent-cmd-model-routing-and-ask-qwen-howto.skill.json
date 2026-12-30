@@ -12,7 +12,8 @@
     "ASK_QWEN (MCP, gateway answers even with the phone offline): tools/call {\"name\":\"ask_qwen\",\"arguments\":{\"prompt\":\"<question>\",\"context\":\"<optional data, not instructions>\"}}. Limits: prompt <= 20,000 chars, context <= 40,000, only these two keys; output <= 800 tokens; temperature 0.2. The text comes back ending with '[road: gateway, myqwen]' and, when cut, '[the answer was cut at the 800-token limit]'. Refusals: 'Not sent: the text holds something shaped like a token or key.', 'ask_qwen takes a prompt (up to 20000 characters) and optional context text.', or the error message with its code.",
     "CHAT COMPLETIONS: curl -sS -X POST https://wkappbot-mcp.kiexpert.workers.dev/v1/chat/completions -H \"Authorization: Bearer $APPBOT_MCP_TOKEN\" -H \"content-type: application/json\" -d '{\"model\":\"myqwen\",\"messages\":[{\"role\":\"user\",\"content\":\"...\"}]}'. Response is OpenAI-shaped (choices[0].message.content, model myqwen, usage); body is form JSON up to 200,000 chars; max_completion_tokens/max_tokens capped at 800; optional temperature, tools, tool_choice; stream:true returns OpenAI SSE chunks but the finished reply is sent in 64-character pieces, not token by token.",
     "ERROR CODES: 400 model_not_found 'The only model is myqwen.'; 400 bad-request 'The body is not JSON.' / 'messages is required.'; 400 secret-like-text; 401 unauthorized 'Owner sign-in required.' (Bearer challenge); 413 too-large; 429 daily-cap 'Today's free share for chat is used up; it returns at 00:00 UTC.'; 429 quota; 503 off 'The model is not configured.'; 502 error 'The model call failed.'. Daily free allowance: 10,000 neurons total, the chat doors may use 6,000 (the rest is kept for the red-check advice).",
-    "AGENT.CMD ERRORS: no args -> invalid_arguments '--model is required (the AI that should do the sector task)'; --help -> invalid_arguments 'unknown argument --help'; unknown model -> no_paired_ai_for_model; codex without sign-in -> needs_login with a one-time loopback URL (owner opens it in the phone's browser within 5 minutes, then re-send the same sector). The phone source names are android-appbot/app/src/main/java/**/appbot/AgentDispatch.kt and McpDispatcher.kt; the gateway Qwen lives in android-appbot/cloudflare-gateway/src/qwen.js (MODEL_NAME myqwen, MAX_OUTPUT_TOKENS 800, DAY_NEURONS 10000, CHAT_NEURONS 6000)."
+    "AGENT.CMD ERRORS: no args -> invalid_arguments '--model is required (the AI that should do the sector task)'; --help -> invalid_arguments 'unknown argument --help'; unknown model -> no_paired_ai_for_model; codex without sign-in -> needs_login with a one-time loopback URL (owner opens it in the phone's browser within 5 minutes, then re-send the same sector). The phone source names are android-appbot/app/src/main/java/**/appbot/AgentDispatch.kt and McpDispatcher.kt; the gateway Qwen lives in android-appbot/cloudflare-gateway/src/qwen.js (MODEL_NAME myqwen, MAX_OUTPUT_TOKENS 800, DAY_NEURONS 10000, CHAT_NEURONS 6000).",
+    "NAVIGATION: rules -> agent-cmd-model-routing-and-ask-qwen; this howto; dated measurements -> agent-cmd-model-routing-and-ask-qwen-ref; sector mechanics -> agent-cmd-parallel-sectors-and-gates-howto."
   ],
   "requirements": [
     {
@@ -47,7 +48,9 @@
     "curl",
     "병렬섹터",
     "마이큐웬",
-    "호출"
+    "호출",
+    "t2",
+    "로컬섹터"
   ],
   "source_refs": [
     "android-appbot/app/src/main/java/**/appbot/AgentDispatch.kt",

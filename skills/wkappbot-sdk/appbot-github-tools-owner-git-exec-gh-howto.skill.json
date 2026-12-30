@@ -12,7 +12,8 @@
     "GIT DATA API SCRIPT SHAPE (run from the local checkout at the commit you want to push; git push is refused by [push-owner-gate]): 1) local_parent=$(git rev-parse HEAD~1); local_tree=$(git rev-parse 'HEAD^{tree}'); msg=$(git log -1 --format=%B HEAD). 2) For each changed path: blob=$(gh api repos/$REPO/git/blobs -X POST --input - with {\"content\": base64, \"encoding\": \"base64\"}); require blob.sha == git rev-parse HEAD:path; keep {path, mode (git ls-tree HEAD -- path first field 100644/100755), type: blob, sha}. 3) base=$(gh api repos/$REPO/git/commits/$local_parent) gives base tree. tree=$(gh api repos/$REPO/git/trees -X POST --input - with {\"base_tree\": base.tree.sha, \"tree\": entries}); require tree.sha == local_tree. 4) commit=$(gh api repos/$REPO/git/commits -X POST with {\"message\": msg, \"tree\": tree.sha, \"parents\": [local_parent], \"author\": {...}, \"committer\": {...}}); require commit.tree.sha == local_tree. 5) gh api repos/$REPO/git/refs -X POST with {\"ref\": \"refs/heads/<branch>\", \"sha\": commit.sha}. 6) gh pr create --repo $REPO --head <branch> --base main --title ... --body-file body.md (add --draft when asked to keep it Draft).",
     "WORKFLOW PATCH TEMPLATE (when POST git/trees answers 403 Resource not accessible by integration for .github/workflows/**): write the diff locally with git diff -- .github/workflows > workflows.patch and check it applies on the PR head (git apply --check). In the PR body add: <details><summary>.github/workflows/... patch (apply by a workflows-permission account)</summary> then a fenced diff block with the patch, then </details>, and one line naming the local patch path. Never drop the workflow hunk to make CI green.",
     "VERIFY AFTER WRITE: gh pr view <n> --json state,isDraft,headRefOid,mergeable,files; gh api repos/$REPO/git/commits/<sha> --jq .tree.sha must equal git rev-parse 'HEAD^{tree}'; gh pr diff <n> --stat to confirm the intended files only.",
-    "PUBLIC TEXT RULES: 'the owner' / 주인님 only; no real names, no emails, no private paths; numbers and links only. Comment links for the two 2026-12-31 PRs: #1714 -> issues/1432#issuecomment-8235937879, #1715 -> issues/1432#issuecomment-8236201933."
+    "PUBLIC TEXT RULES: 'the owner' / 주인님 only; no real names, no emails, no private paths; numbers and links only. Comment links for the two 2026-12-31 PRs: #1714 -> issues/1432#issuecomment-8235937879, #1715 -> issues/1432#issuecomment-8236201933.",
+    "NAVIGATION: rules -> appbot-github-tools-owner-git-exec-gh; this howto; dated measurements -> appbot-github-tools-owner-git-exec-gh-ref; older phone tool calls -> appbot-phone-builtin-tools-howto; MCP session gates -> appbot-mcp-pairing-and-session-gates-howto."
   ],
   "requirements": [
     {
@@ -45,7 +46,10 @@
     "gh-api",
     "깃허브",
     "깃데이터API",
-    "워크플로패치"
+    "워크플로패치",
+    "t2",
+    "안전브리지",
+    "깃허브만료"
   ],
   "source_refs": [
     "android-appbot/app/src/main/java/**/appbot/ExecGhAuth.kt",

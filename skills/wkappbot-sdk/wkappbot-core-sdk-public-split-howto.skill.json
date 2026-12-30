@@ -10,7 +10,8 @@
     "ANDROID-APPBOT PREBUILT SPLIT PR #1715: https://github.com/kiexpert/wkappbot-sdk/pull/1715, branch chore/android-appbot-wkhush-prebuilt-split-20261231, head 481968f239bdf052ff252820e38fb33af2b61aab, MERGEABLE. Files (5): android-appbot/scripts/dictation-native/build-wkhush.sh, android-appbot/scripts/dictation-native/ci-wkhush.sh (new), android-appbot/scripts/dictation-native/README.md, android-appbot/app/build.gradle.kts, android-appbot/scripts/dictation-native/wasm/run_wasi_shim.js (vendored fallback). ci-wkhush.sh source order: legacy experiments/wk-shorthand-cpp -> private Release wkhush-prebuilt.tar.gz (vars WK_WKHUSH_PREBUILT_RELEASE + required pin WK_WKHUSH_PREBUILT_SHA256) -> private core sparse checkout wkhush/shorthand-cpp (secret WKAPPBOT_CORE_PAT, ref WK_WKHUSH_CORE_REF default WKSH_COMMIT -> main) -> stub; prints WK_WKHUSH_SHA and WK_WKHUSH_SHIM; a set-but-broken higher env fails closed. Local self-tests: bash android-appbot/scripts/dictation-native/build-wkhush.sh (no args) and bash android-appbot/scripts/dictation-native/ci-wkhush.sh (no args) both PASS; mock suite 17/17 PASS.",
     "WORKFLOW PATCH ROUTE: the GitHub App connection cannot write .github/workflows/** (POST git/trees -> 403 Resource not accessible by integration; delete only). The two workflow edits of each PR live as a diff inside the PR body <details> block (local copies workflows.patch). Who has workflows write applies them: git apply --check workflows.patch && git apply workflows.patch, then push. #1714 stays Draft and blocked until then; #1715 CI passes without its patch because the branch keeps a compatible legacy path.",
     "MERGE CHECKLIST: 1) apply the workflow patch attached to #1715 (or merge it with the patch applied) ; 2) set WKAPPBOT_CORE_PAT (contents read on kiexpert/WKAppBot) and optionally WK_WKHUSH_CORE_REF, or the prebuilt release vars WK_WKHUSH_PREBUILT_RELEASE + WK_WKHUSH_PREBUILT_SHA256; 3) merge private PR #384; 4) apply the workflow patch attached to #1714 and merge #1714. Open dot/* PRs touching the moved paths (#1651, #1652, #1654, #1660, #1661, #1662, #1665, #1672, #1680, #1681, #1688, #1613, #1687, #1690, #1693, #1682) hold content now in private #384 - close them or leave them, never merge them into public.",
-    "DO NOT: never push a private implementation file to the public repo 'as a draft' (the diff is public); never print or commit the PAT (secrets only); never upload source or build logs from the public runner job; never hand-edit docs/skills.json (after any skill change run node scripts/build-skills-registry.mjs and commit the regenerated docs/skills.json)."
+    "DO NOT: never push a private implementation file to the public repo 'as a draft' (the diff is public); never print or commit the PAT (secrets only); never upload source or build logs from the public runner job; never hand-edit docs/skills.json (after any skill change run node scripts/build-skills-registry.mjs and commit the regenerated docs/skills.json).",
+    "NAVIGATION: rules -> wkappbot-core-sdk-public-split; this howto; dated snapshot -> wkappbot-core-sdk-public-split-ref; 403 patch and Git Data API howto -> appbot-github-tools-owner-git-exec-gh-howto."
   ],
   "requirements": [
     {
@@ -46,7 +47,9 @@
     "동결헤더",
     "계약테스트",
     "무료러너",
-    "사전빌드"
+    "사전빌드",
+    "t2",
+    "비공개코어"
   ],
   "source_refs": [
     "experiments/wk-shorthand-cpp/wk_token_spec.hpp",

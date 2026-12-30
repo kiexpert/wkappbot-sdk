@@ -12,7 +12,8 @@
     "ASK_QWEN MEASURED ANSWER (same question as the myqwen test; tools/call ask_qwen): '저는 Alibaba Group의 Qwen입니다. / B2_drop7_rank는 Band 0(무음/소음)의 간섭을 제거하여 음성 구간(Band 1~7)의 에너지 대비 비율을 명확히 하고, 이를 통해 음성 시작점의 경계 정밀도를 높여 리콜을 개선합니다. / [road: gateway, myqwen]'. Generic explanation only - it did not touch the whisper-to-voiced recall mechanism, and cannot see the phone's tools. The same myqwen model is also POST /v1/chat/completions (model \"myqwen\").",
     "QWEN.JS CONSTANTS (public gateway source android-appbot/cloudflare-gateway/src/qwen.js): MODEL_NAME myqwen; MAX_OUTPUT_TOKENS 800; MAX_BODY 200_000; DAY_NEURONS 10_000; CHAT_NEURONS 6_000; ASK_TOOL schema {prompt <= 20000 required, context <= 40000 optional, additionalProperties false}; temperature 0.2; answer footer '[road: gateway, myqwen]' (+ cut notice '[the answer was cut at the 800-token limit]'); secret-shaped text regex refused before the model call; gateway BASE https://wkappbot-mcp.kiexpert.workers.dev; route /v1/chat/completions in index.js; nothing of a prompt or answer is logged or stored; the gateway starts no tool.",
     "AGY SECTOR MEASURED (PR #1715, 2026-12-31 ~07:00-07:05 KST): wkappbot_cli [\"exec\",\"Agent.cmd\",\"--model\",\"agy\",\"--brief\", ...] -> task_done 'task 242de32b228b4b9d (wkappbot_cli) done: {\"ok\":true,\"sectorId\":\"3a6cdca34ece\",\"to\":\"agy\",\"state\":\"running\",\"note\":\"the answer returns through ai_recv\"}' -> ai_recv messages of kind sector_answer in 9 parts, read-only analysis applied to the PR design; 0 screen changes. ai_ack was refused after the skills-lock expired (left unacknowledged).",
-    "CODEX: --model codex (ChatGPT account) answers needs_login with a one-time loopback URL the owner opens in the phone's own browser within 5 minutes; nothing is started until then; re-sending while the listener is alive returns the same URL. Sector limit 20 minutes (SECTOR_MS = 20 * 60_000)."
+    "CODEX: --model codex (ChatGPT account) answers needs_login with a one-time loopback URL the owner opens in the phone's own browser within 5 minutes; nothing is started until then; re-sending while the listener is alive returns the same URL. Sector limit 20 minutes (SECTOR_MS = 20 * 60_000).",
+    "NAVIGATION: rules -> agent-cmd-model-routing-and-ask-qwen; howto -> agent-cmd-model-routing-and-ask-qwen-howto; this ref; sector mechanics evidence -> agent-cmd-parallel-sectors-and-gates-ref."
   ],
   "requirements": [
     {
@@ -46,7 +47,9 @@
     "agy",
     "codex",
     "실측",
-    "마이큐웬"
+    "마이큐웬",
+    "t3",
+    "큐웬"
   ],
   "source_refs": [
     "android-appbot/app/src/main/java/**/appbot/AgentDispatch.kt",

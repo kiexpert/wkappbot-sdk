@@ -11,7 +11,8 @@
     "FROZEN HEADER: experiments/wk-shorthand-cpp/wk_token_spec.hpp, header-only 289 lines, body identical to 6da69f81 (#1688); top banner 'FROZEN REFERENCE SNAPSHOT — active development moved to the private WKAppBot core (kiexpert/WKAppBot, wkhush/shorthand-cpp/); updates are not real-time'. Contract test tests/test_wk_token_spec.cpp: 90 checks, no external file except the header; result line 'wk_token_spec_test: checks=90 failed=0 -> PASS'. The header holds wk_token_base / wk_token_is_resonance / wk_token_pack, a 32,768-entry constexpr LUT, the --ortho 5-bit positions (#1654), 3-tier weights (wk_tier_weight), wk_total_hits (uint64, exp_* excluded) and wk_promoted_verified_hits.",
     "#1432 comments: #1714 -> https://github.com/kiexpert/wkappbot-sdk/issues/1432#issuecomment-8235937879 ; #1715 -> https://github.com/kiexpert/wkappbot-sdk/issues/1432#issuecomment-8236201933 . Private core PR: https://github.com/kiexpert/WKAppBot/pull/384 .",
     "MERGE-ORDER DIALOGUE (owner, 2026-12-31): PR #1715 (+ patch) -> WKAPPBOT_CORE_PAT and WK_WKHUSH_CORE_REF (or prebuilt vars) set -> private PR #384 merged -> Draft PR #1714 (+ patch) merged. Public-runner security tip accepted: no source logs or artifacts uploaded, temp checkout removed after building the .so.",
-    "NOT MOVED YET: the GitHub Actions runner workflows of the private research (wkhush-release.yml and the experiment runner YAML) are not in #384; private hosted runners cost money, so a separate private workflow PR (Cloudflare runner failover or local zig c++ verification) was proposed."
+    "NOT MOVED YET: the GitHub Actions runner workflows of the private research (wkhush-release.yml and the experiment runner YAML) are not in #384; private hosted runners cost money, so a separate private workflow PR (Cloudflare runner failover or local zig c++ verification) was proposed.",
+    "NAVIGATION: rules -> wkappbot-core-sdk-public-split; howto -> wkappbot-core-sdk-public-split-howto; this ref; r2027 GitHub tool measurements -> appbot-github-tools-owner-git-exec-gh-ref."
   ],
   "requirements": [
     {
@@ -45,7 +46,9 @@
     "CI",
     "이관",
     "스냅샷",
-    "동결헤더"
+    "동결헤더",
+    "t3",
+    "공개SDK이관"
   ],
   "source_refs": [
     "experiments/wk-shorthand-cpp/wk_token_spec.hpp",

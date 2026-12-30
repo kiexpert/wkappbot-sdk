@@ -10,7 +10,8 @@
     "B2_drop7_rank PROTOCOL: build the derived ranking by removing Band 0 and renumbering the relative order of the 7 remaining bands; compare top1 / top5 / recall@24 on whisper->voiced and whisper speed=2 queries and count collisions, unique tokens and top-1 ties; the derived index frames_no_band0 uses one 32,768-entry FNV-1a LUT (hash 0x2957cbcb7786d105 verified over all entries) so the DTW loop is untouched; measure p50/p95 lookup and EXPLAIN for temp B-tree 0. Storage: +14.49 MiB (frames_no_band0 +9.73, ko-whisper partial +4.75); original 8-band index unchanged.",
     "M1s EVALUATION SETUP: conditions = Hush synth vocal clean (45 words), FLEURS ko_kr 24 sentences (406 words) clean, FLEURS + 1st/2nd song accompaniment mixes at SMR +10/+5/0 dB, Hush vocal + accompaniment at +10/+5/0 dB, stationary noise (air-conditioner / engine type) at +5/0 dB, accompaniment-only side as the false-positive proxy; metrics recall / extra / F1 against the clean tokens plus full-song token counts (120 s songs 142->173, 124->171, 130->160). Acceptance: the clean set must stay at 100% (no regression) before any noisy gain counts. Recommended M1s parameters: r_lo 0.16, r_hi 0.24, q 20, W 151, beta_max 1.5, gmin 0.1, 512-point Hann / hop 160, 3x3 gain smoothing; state ~155 KB per channel (257x151 float), ~90x realtime (120 s song in 1.3 s). M1 narrow-band is harmless but gives little; strong M1s (r 0.10/0.20) trades clean FLEURS down to 93.8%.",
     "SPEAKER FINGERPRINT PROTOCOL: synthetic set = 5 clusters (adult_male, adult_female, child, elder_male, elder_female) x voiced/breathy/whisper x clean/+15/+5 dB x 4 sentences = 180 clips, 16,110 pairs / 3,150 targets; FLEURS ko_kr 24 sentences / 24 speakers split front/back - matched = first half i vs second half j (576 pairs), raw = whole-utterance pairs (300), same-sex hard negatives; rejection = silence 2 s, white noise 2 s, low rumble 3 s, 3 songs (120 s, vocal present), FLEURS+music mixes at SMR 0 / -6 dB (24 mixes). Gates per frame: rms >= -45 dBFS, snr >= 3 dB from a running-min noise floor, lf_share(<250 Hz) <= 0.80; YIN two-stage dip voicing; log-F0 IQR > 0.75 oct invalidates the pitch dimension. Noise compensation: per-band running-min spectral subtraction with share floor 0.01 (+15 dB white noise cosine 0.9998, +5 dB 0.936; L2 0.074 / 1.30). Score by centred/scaled cosine and L2 with a fixed prior; the 8-byte code (per-dimension int8, +-127, 255 invalid) round-trips to the same score.",
-    "REPORTING: always ship the BEFORE table next to the AFTER table, list rejected methods, and state limits - e.g. M1s has no lyric ground truth and used synthetic stationary noise; speaker-fp loses to the default hint on FLEURS raw and same-sex hard negatives; synthetic near pairs cap overall AUROC near 0.60. Do not add code to public docs."
+    "REPORTING: always ship the BEFORE table next to the AFTER table, list rejected methods, and state limits - e.g. M1s has no lyric ground truth and used synthetic stationary noise; speaker-fp loses to the default hint on FLEURS raw and same-sex hard negatives; synthetic near pairs cap overall AUROC near 0.60. Do not add code to public docs.",
+    "NAVIGATION: rules -> wkhush-token-dsp-lessons-20261230; this howto; dated tables -> wkhush-token-dsp-lessons-20261230-ref; public frozen header pointer -> wkappbot-core-sdk-public-split-howto."
   ],
   "requirements": [
     {
@@ -46,7 +47,9 @@
     "protocol",
     "속삭속기",
     "평가방법",
-    "파라미터"
+    "파라미터",
+    "t2",
+    "토큰DSP"
   ],
   "source_refs": [
     "experiments/wk-shorthand-cpp/wk_token_spec.hpp",

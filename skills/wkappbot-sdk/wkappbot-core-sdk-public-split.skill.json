@@ -11,7 +11,8 @@
     "TRIGGER: the private core has a GitHub-hosted runner budget of $0. ACTION: never trigger a paid ubuntu-latest job on the private repo. Two free routes: (a) build on the public SDK's free runners - PR #1715's android-appbot/scripts/dictation-native/ci-wkhush.sh resolves the source in this order: WKHUSH_PREBUILT_DIR (verified against SHA256SUMS and the required pin WK_WKHUSH_PREBUILT_SHA256) -> WKHUSH_SRC_DIR -> legacy experiments/wk-shorthand-cpp -> stub, failing closed when a higher env is set but broken; with WKAPPBOT_CORE_PAT it sparse-checkouts only wkhush/shorthand-cpp from the private core at WK_WKHUSH_CORE_REF (default WKSH_COMMIT -> main). Never upload source logs or artifacts from that job: build the .so, then delete the temporary checkout. (b) build a prebuilt wkhush-prebuilt.tar.gz once (local or self-hosted runner), upload it to a private Release, and let the public runner download and verify only the SHA-256 pin.",
     "TRIGGER: you must edit .github/workflows/** on the public repo and POST git/trees answers 403 'Resource not accessible by integration'. ACTION: the GitHub App connection can only delete workflow files. Do not loop; commit every other file to the branch and attach the workflow diff as a <details> patch block in the PR body (name the local patch path and the git apply --check result); ask the owner or the representative with workflows permission to apply it. Never drop the workflow change just to make CI green - state which jobs stay red until the patch lands (#1714 CI: 6 PASS, 7 expected FAIL, 2 SKIP; #1715 CI: 27 PASS / 0 FAIL / 4 pending because its branch is compatible without the patch).",
     "TRIGGER: you publish a result from the private research (tokens, DSP, synthesis, speaker fingerprint) in public. ACTION: numbers, concepts, PR links and measured lessons only, as a code-free comment on #1432 or a skill; no private source, no private audio or person data; state plainly what is unverified or limited (synthetic-only, small sample) and that the public test proves only the frozen header contract.",
-    "TRIGGER: verifying the frozen header locally before you report. ACTION: compile zig c++ -std=c++20 -O2 -pthread -I. tests/test_wk_token_spec.cpp and require 'wk_token_spec_test: checks=90 failed=0 -> PASS'; the header is header-only (289 lines) and the 90 checks are the public contract (constants, 32,768-entry LUT, ortho bit positions, tier weights, hit helpers)."
+    "TRIGGER: verifying the frozen header locally before you report. ACTION: compile zig c++ -std=c++20 -O2 -pthread -I. tests/test_wk_token_spec.cpp and require 'wk_token_spec_test: checks=90 failed=0 -> PASS'; the header is header-only (289 lines) and the 90 checks are the public contract (constants, 32,768-entry LUT, ortho bit positions, tier weights, hit helpers).",
+    "NAVIGATION: rules -> wkappbot-core-sdk-public-split; exact PR facts, env knobs, commands and merge checklist -> wkappbot-core-sdk-public-split-howto; dated 2026-12-31 snapshot, PR states and CI counts -> wkappbot-core-sdk-public-split-ref; GitHub 403 patch route and Git Data API -> appbot-github-tools-owner-git-exec-gh; related numbers-only results -> wkhush-token-dsp-lessons-20261230."
   ],
   "requirements": [
     {
@@ -63,7 +64,9 @@
     "닷앱",
     "3tier",
     "core",
-    "t1"
+    "t1",
+    "비공개코어",
+    "공개SDK이관"
   ],
   "source_refs": [
     "experiments/wk-shorthand-cpp/wk_token_spec.hpp",

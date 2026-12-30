@@ -12,7 +12,8 @@
     "TRIGGER: a GitHub App token tries to write .github/workflows/** and the API answers 403 'Resource not accessible by integration' (POST git/trees). ACTION: this connection may only delete workflow files. Commit everything else, put the workflow diff in the PR body inside a <details> block (local patch path + git apply --check result), and ask the owner or the representative with workflows permission to apply it. List which checks stay red until the patch lands instead of hiding the gap.",
     "TRIGGER: git push is refused with '[push-owner-gate]' (measured texts: 'refused: pushing as unresolved, not the owner account' on the private core, and 'company/LDAP account PC, never push to github.com or gitlab.com' on the company PC). ACTION: when the task brief entrusts the PR to you, build the branch with the GitHub Git Data API through gh api - the same commit, not a copy of the files: POST repos/{repo}/git/blobs (base64 content; compare each blob sha with git rev-parse HEAD:<path>) -> POST repos/{repo}/git/trees with base_tree = parent commit tree and require tree sha == local HEAD^{tree} -> POST repos/{repo}/git/commits (message, parents, author/committer) -> POST repos/{repo}/git/refs refs/heads/<branch>. Then open the PR with gh pr create (or POST pulls). Verify the remote tree equals the local commit tree before creating the ref. Never paste a token, and never send files by a side channel after a refusal the brief did not cover.",
     "TRIGGER: an AppBot MCP github_* write answers github_no_matching_current_enrollment while reads work. ACTION: that repository is not enrolled for this phone; reads try the anonymous public API first. Do not loop writes: do the write through your own gh connection and verify with a read (github_fetch_issue / github_fetch_pr or gh pr view).",
-    "TRIGGER: you post a status comment for the representative. ACTION: issue #1432 on kiexpert/wkappbot-sdk is the single collection point; include PR URL, head SHA, CI counts, merge order and what stayed unverified. Write 'the owner' (주인님) in public text, never a real name or account email."
+    "TRIGGER: you post a status comment for the representative. ACTION: issue #1432 on kiexpert/wkappbot-sdk is the single collection point; include PR URL, head SHA, CI counts, merge order and what stayed unverified. Write 'the owner' (주인님) in public text, never a real name or account email.",
+    "NAVIGATION: rules -> appbot-github-tools-owner-git-exec-gh; calls and script shape -> appbot-github-tools-owner-git-exec-gh-howto; dated r2027 measurements and exact error strings -> appbot-github-tools-owner-git-exec-gh-ref; older phone built-in tools inventory and MCP gates -> appbot-phone-builtin-tools; workflows 403 route inside the split PRs -> wkappbot-core-sdk-public-split."
   ],
   "requirements": [
     {
@@ -57,7 +58,11 @@
     "깃데이터API",
     "3tier",
     "core",
-    "t1"
+    "t1",
+    "안전브리지",
+    "깃허브만료",
+    "워크플로403",
+    "푸시게이트"
   ],
   "source_refs": [
     "android-appbot/app/src/main/java/**/appbot/ExecGhAuth.kt",
