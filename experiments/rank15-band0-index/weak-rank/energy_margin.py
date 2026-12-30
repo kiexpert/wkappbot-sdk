@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Read-only actual human rank-energy margin diagnostic. No audio redistribution."""
 import argparse, hashlib, json, math, pathlib, subprocess, sys
-import numpy as np
 
 HERE = pathlib.Path(__file__).resolve().parent
 RATES = {'1':'anull', '1.5':'atempo=1.5', '3':'atempo=1.5,atempo=2'}
@@ -11,6 +10,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 def frame_evidence(raw, c):
+    import numpy as np
     x = np.frombuffer(raw, dtype='<i2').astype(np.float64) / 32768
     frames = (len(x) - c.N) // c.HOP + 1
     step = (frames + c.MAX_CODES - 1) // c.MAX_CODES
@@ -31,6 +31,7 @@ def frame_evidence(raw, c):
     return codes, np.asarray(gaps, dtype=np.float64)
 
 def measure(g):
+    import numpy as np
     n=len(g)
     return {'frames':n, 'positions':{name:{'exact_ties':int(np.count_nonzero(g[:,i]==0)),
             'within_db':{str(db):int(np.count_nonzero(g[:,i]<=db)) for db in (0.25,0.5,1,2,3)},
@@ -39,6 +40,7 @@ def measure(g):
             'all_weak_gaps_le_1db':int(np.count_nonzero((g[:,1:4]<=1).all(axis=1)))}
 
 def main(root, rank_path, out):
+    import numpy as np
     files = {'sources':root/'sources.json', 'observation':root/'human-observations.json', 'rank_core':rank_path}
     pins={k:digest(v.read_bytes()) for k,v in files.items()}
     expected={'sources':'beaff531845f17e2cef1a3041d77c0f1820046461e3d78305e717772e54e1746',
