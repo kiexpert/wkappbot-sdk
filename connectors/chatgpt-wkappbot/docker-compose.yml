@@ -1,5 +1,0 @@
-services:
-  relay:
-    build: .
-    ports:
-      - "8787:8787"

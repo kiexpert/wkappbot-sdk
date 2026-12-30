@@ -1,7 +1,0 @@
-alphabet 6720 3360 preimage_histogram [(1, 2520), (5, 840)]
-observations {'rows': 114575, 'frames': 4584789, 'four_known': 4460077, 'rows_with_four_known': 114571}
-raw_unique 100303 projected_unique 100264 merger_groups 37 max_raw_per_projection 3
-lang_mode_raw_groups 100498 lang_mode_projected_groups 100461 lang_mode_merger_groups 35
-competing_groups_old_new 3730 3731 new_cross_raw_label_pair_groups 1 new_label_pair_incidences 1 max_labels_old_new 6 6
-immutable_source f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc integrity ok
-No classification or recognition-rate measurement; production_qualified=False
