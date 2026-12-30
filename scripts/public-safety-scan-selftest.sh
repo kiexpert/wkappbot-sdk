@@ -20,6 +20,10 @@ made="Zz9""madeup""Value7"
 row "credential in a step" a.skill.json "{\"steps\":[\"set MAIL_PASSWORD=$made first\"]}" credential "$made"
 row "credential quoted" a.skill.json "{\"steps\":[\"API_KEY=\\\"$made\\\"\"]}" credential "$made"
 row "credential PIN" a.skill.json "{\"steps\":[\"PIN=$made\"]}" credential "$made"
+row "a variable's name in a constant passes" a.js 'const API_KEY = "MADE_UP_ENV_NAME";' "" ""
+for v in "Made_Up""Value_X" "made_up""_value_77" "MADEUPVALUE""77X" "MADE_UP""_value" "MADE_UP""_NAME-x9"; do
+  row "still refused: ${v:0:4}.. (${#v} chars)" a.js "const API_KEY = \"$v\";" credential "$v"
+done
 mail="nobody""@""made-up.example"
 row "email is named, not printed" a.skill.json "{\"steps\":[\"write $mail\"]}" email "$mail"
 row "placeholders and variables pass" a.skill.json '{"steps":["GH_TOKEN=$TOKEN","API_KEY=<your key>","SECRET_KEY=your-key-here","KEY=VALUE","CLIENT_SECRET=GOCSPX-..."]}' "" ""
