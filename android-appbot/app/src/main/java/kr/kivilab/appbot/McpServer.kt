@@ -920,6 +920,7 @@ class McpServer : Service() {
             arr.put(inventory).put(windowTree)
             // APK update tools are host-owned; signed JS bundles cannot shadow them.
             (updateTools() + AppSettingsTools.schemas() + GitHubTools.schemas()).forEach { arr.put(it) }
+            arr.put(AiAppSessionCaptureHost.schema())
             // The core supplies its own list; the in-app browser lives in the host, so append it.
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
             val guardIndex = (0 until arr.length()).firstOrNull { arr.getJSONObject(it).optString("name") == "a11y_type" }
@@ -948,6 +949,7 @@ class McpServer : Service() {
         return AiNotificationTools.addTools(JSONArray().put(inventory).put(windowTree)
             .put(tool("core_status", "Report the active Android runtime version and origin"))
             .also { arr -> (updateTools() + AppSettingsTools.schemas() + GitHubTools.schemas()).forEach { arr.put(it) } }
+            .also { arr -> arr.put(AiAppSessionCaptureHost.schema()) }
             .also { arr -> TASK_TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Bundled GitHub CLI: send an ARGV ARRAY [\"exec\",\"gh\",\"<args>...\"] (e.g. pr list, auth status, api ...); the harness judges it as a gh line before the app's bundled gh runs. Read-only dictation diagnostics: dictation status, model-status, review-status, archive-status. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI. To start a sector send an ARGV ARRAY with background true: [\"exec\",\"Agent.cmd\",\"--model\",\"agy\",\"--brief\",\"<text holding three wkappbot skill read lines>\"]; it returns a task_id at once, read it with task_status, then the answer with ai_recv. A ChatGPT-plan sector (--model codex) that needs the owner's sign-in answers with one sign-in address; add --new-login after --model codex only to replace a waiting address with a fresh one (the old address stops working).", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
@@ -1074,6 +1076,10 @@ class McpServer : Service() {
         }
         if (name in AppSettingsTools.names) {
             val result = AppSettingsTools.call(applicationContext, name, a)
+            return textResult(result.toString(), result.has("error"))
+        }
+        if (name == AiAppSessionCaptureHost.TOOL) {
+            val result = AiAppSessionCaptureHost.call(applicationContext, a)
             return textResult(result.toString(), result.has("error"))
         }
         if (name == "a11y_windows") {

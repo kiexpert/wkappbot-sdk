@@ -21,6 +21,7 @@
   "a11y_window_tree",
   "a11y_windows",
   "ai_ack",
+  "ai_app_session_capture",
   "ai_list",
   "ai_recv",
   "ai_send",

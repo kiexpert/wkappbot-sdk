@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot: opt-in AI app screen-session capture
+
+- New MCP tool `ai_app_session_capture` (default OFF, empty allowlist): registers the package name of an AI chat app and records settled screen updates to a bounded local JSONL file (`wk_a11y_session/v1`) under AppBot's private files dir. `metadata_only` (hash and counts) is the default; `summary` adds a bounded, whitespace-collapsed, deduplicated text of non-input nodes. Password fields, OTP/payment/auth screens and secure windows are skipped with counter-only accounting; no network, audio or screenshots. Spec: `android-appbot/docs/ai-app-a11y-session-capture.md`.
+
 ### Android AppBot: recorded flows
 
 - `flow save NAME --last N` turns what was just done into a `.flow` file; `flow run NAME` does it again on the phone with no model, stops at the first step that does not fit, asks for password blanks each time, and needs `--confirm` for a send, pay or delete step.
