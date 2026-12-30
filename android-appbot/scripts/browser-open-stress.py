@@ -117,8 +117,8 @@ def after_home():
     adb("am", "start", "-W", "-n", MAIN)
 
 
-SHAPES = (("cold", cold), ("sdk-home-loading", sdk_loading), ("warm-after-data-page", lambda: None),
-          ("back-from-launcher", after_home))
+# cold (40/40 finished) and sdk-home-loading (25/25) were measured in the first run, which ran out of time there.
+SHAPES = (("warm-after-data-page", lambda: None), ("back-from-launcher", after_home))
 failures = 0
 number = 0
 for shape, prepare in SHAPES:
