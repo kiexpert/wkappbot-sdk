@@ -31,6 +31,7 @@ on:
       - ".github/workflows/scripts/android-appbot-tested-tree.py"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
       - ".github/workflows/scripts/android-appbot-signin-proof.py"
+      - ".github/workflows/scripts/test_signin_dump_retry.py"
       - ".github/workflows/scripts/android-appbot-upgrade-proof-check.sh"
       - ".github/workflows/scripts/android-appbot-upgrade-apk-check.sh"
       - ".github/workflows/scripts/android-emulator-preinstall.sh"
@@ -67,6 +68,7 @@ on:
       - ".github/workflows/scripts/android-appbot-tested-tree.py"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
       - ".github/workflows/scripts/android-appbot-signin-proof.py"
+      - ".github/workflows/scripts/test_signin_dump_retry.py"
       - ".github/workflows/scripts/android-appbot-upgrade-proof-check.sh"
       - ".github/workflows/scripts/android-appbot-upgrade-apk-check.sh"
       - ".github/workflows/scripts/android-emulator-preinstall.sh"
@@ -277,9 +279,9 @@ jobs:
           assert len(cases) == 16, len(cases)
           assert all(c.find("failure") is None and c.find("error") is None and c.find("skipped") is None for c in cases)
           print("PASS: 16 YouTube rotation policy cases, including confirmed ad-end transitions")
-          # the live-word tests must be seen to run: print each class's counts and refuse none-ran or any failure
+          # the live-word and notice-wake tests must be seen to run: print each class's counts and refuse none-ran or any failure
           bad = []
-          for name in ("LiveWordStreamTest", "LiveModelTapOnlyTest"):
+          for name in ("LiveWordStreamTest", "LiveModelTapOnlyTest", "NoticeFollowTest", "ChatWakeRuleTest"):
               found = glob.glob("app/build/test-results/testDebugUnitTest/TEST-*." + name + ".xml")
               assert len(found) == 1, (name, found)
               suite = ET.parse(found[0]).getroot()
@@ -1288,7 +1290,7 @@ jobs:
           URL="$URL" TOKEN="$HOST_TOKEN" python3 scripts/host-dispatch-proof.py | tee dispatch.log
           grep -q "^HOST DISPATCH RESULT 10/10" dispatch.log
           URL="$URL" TOKEN="$HOST_TOKEN" python3 scripts/host-receipts-proof.py | tee receipts.log
-          grep -q "^HOST RECEIPTS RESULT 12/12" receipts.log
+          grep -q "^HOST RECEIPTS RESULT 13/13" receipts.log
           ! grep -q "^FAIL" proof.log sessions.log dispatch.log receipts.log
           echo "PASS: JVM host gate proof $(grep -c '^PASS' proof.log) PASS lines, RESULT 6/6 replay"
 
@@ -1300,6 +1302,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+
+      - name: The screen read retries only a dump that left no evidence
+        run: python3 -B .github/workflows/scripts/test_signin_dump_retry.py
 
       - uses: actions/download-artifact@v4
         with:

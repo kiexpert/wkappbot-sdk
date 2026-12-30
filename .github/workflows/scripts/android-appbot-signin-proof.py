@@ -16,6 +16,8 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import uuid
+import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PACKAGE = "kr.kivilab.appbot.debug"
@@ -126,13 +128,43 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
 
-def adb(*args):
-    return subprocess.run(["adb", *args], check=True, capture_output=True, text=True, timeout=120).stdout
+def adb(*args, timeout=120):
+    done = subprocess.run(["adb", *args], check=True, capture_output=True, text=True, timeout=timeout)
+    # uiautomator says why it wrote nothing on stderr and still exits 0
+    return done.stdout + (done.stderr if args[1:2] == ("uiautomator",) else "")
 
 
 def screen():
-    adb("shell", "uiautomator", "dump", "/sdcard/signin.xml")
-    return adb("shell", "cat", "/sdcard/signin.xml")
+    # A guest uiautomator killed mid-dump (137), or one that exits 0 without writing the file, is not UI evidence.
+    # Only retry those two, with a new path and no stale reads.
+    for attempt in range(3):
+        path = "/sdcard/signin-" + uuid.uuid4().hex + ".xml"
+        try:
+            adb("shell", "rm", "-f", path, timeout=5)
+            try:
+                said = adb("shell", "uiautomator", "dump", path, timeout=20)
+            except subprocess.CalledProcessError as error:
+                if error.returncode != 137 or attempt == 2:
+                    raise
+                print("UI dump exit 137; retrying fresh evidence (%d/2)" % (attempt + 1), flush=True)
+                time.sleep(1)
+                continue
+            if path not in said:  # a written dump names its file
+                if attempt == 2:
+                    raise RuntimeError("UI dump wrote no file in 3 attempts: " + said.strip())
+                print("UI dump wrote no file (%s); retrying fresh evidence (%d/2)" % (said.strip(), attempt + 1), flush=True)
+                time.sleep(1)
+                continue
+            xml = adb("shell", "cat", path, timeout=10)
+            if ET.fromstring(xml).tag != "hierarchy":
+                raise ValueError("UI dump root is not hierarchy")
+            return xml
+        finally:
+            # This per-attempt path is never reused even if teardown fails.
+            try:
+                adb("shell", "rm", "-f", path, timeout=5)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                print("UI dump cleanup unavailable: %s" % error, file=sys.stderr)
 
 
 def nodes(xml):
@@ -231,9 +263,14 @@ def run(apk):
     start("flow", stand.base)
     tap(wait("the sign-in button again", lambda: next((n for n in nodes(screen()) if n.get("text", "").upper() == "GITHUB 로그인"
                                                         and n.get("class", "").endswith("Button")), None), stand=stand))
-    button = wait("the unknown button", lambda: next((n for n in nodes(screen()) if n.get("text", "").lower() == "weiter zzz"),
-                                                     None), stand=stand)
+    def unknown_button():
+        return next((n for n in nodes(screen()) if n.get("text", "").lower() == "weiter zzz"), None)
+    wait("the unknown button", unknown_button, stand=stand)
     time.sleep(10)
+    if stand.approved is not None:
+        raise SystemExit("FAIL: the app pressed a button whose label it does not know")
+    # Reacquire current screen evidence after the negative-observation interval.
+    button = wait("the unknown button before the person's tap", unknown_button, stand=stand)
     if stand.approved is not None:
         raise SystemExit("FAIL: the app pressed a button whose label it does not know")
     tap(button)

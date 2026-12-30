@@ -164,7 +164,7 @@ case "$name" in
         mkdir -p "$HOME/.ssh"
         # no config file is read; OpenSSH takes its home from the password database, so the key places are named here
         exec "$program" -F none -o "UserKnownHostsFile=$HOME/.ssh/known_hosts" -o "IdentityFile=$HOME/.ssh/id_ed25519" \
-            -o StrictHostKeyChecking=accept-new "$@" ;;
+            -o "IdentityFile=$HOME/.ssh/id_ecdsa" -o StrictHostKeyChecking=accept-new "$@" ;;
     scp)
         options 46BCpqrvTO Pilco 0 "$@"
         unset SSH_ASKPASS SSH_ASKPASS_REQUIRE SSH_SK_PROVIDER

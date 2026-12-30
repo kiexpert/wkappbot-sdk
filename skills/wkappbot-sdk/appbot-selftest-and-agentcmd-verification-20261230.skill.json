@@ -1,0 +1,73 @@
+{
+  "id": "appbot-selftest-and-agentcmd-verification-20261230",
+  "app": "wkappbot-sdk",
+  "title": "AppBot verification gate: safe script entrypoints and genuine Agent.cmd dispatch",
+  "title_ko": "앱봇 검증 지혜반사: 스크립트 자체검사와 실제 Agent.cmd 출격",
+  "desc": "Recurrence-prevention rules for safe Windows script smoke, real explicit test, resource closure and verified Agent.cmd execution.",
+  "steps": [
+    "TRIGGER: add or change a research script. ACTION: distinguish the no-argument, no-dependency smoke entrypoint from a real benchmark. Print explicit usage/help only and exit 0 before git, data access, network, imports or subprocesses. An explicit --run and configured real dependencies must execute actual work or fail nonzero; never catch failures as success.",
+    "TRIGGER: use Python sqlite3 connection context manager. ACTION: use contextlib.closing around the connection and an inner transaction context when appropriate. Commit/rollback does not itself close the handle. Close before deleting or renaming temporary database files, and test Windows file-lock cleanup.",
+    "TRIGGER: submit a reviewed change. ACTION: run local syntax/help and actual explicit workload independently, then check exact head PR and push workflow events, both Windows script_selftest/selftest_sidecar and relevant security/platform CI. Do not infer full benchmark, Android device acceptance, or release from a smoke or pending workflow.",
+    "TRIGGER: Agent.cmd is requested. ACTION: distinguish hosted AppBot tool from native local Agent.cmd. Read required skills and use the supported actual scoped task/TODO route; report only task IDs and sector_answer as dispatch/answer evidence. Help/status cannot prove dispatch. A gate refusal is a stop condition for that call.",
+    "TRIGGER: hosted skill receipt is not recognized. ACTION: diagnose exact verified owner/session continuity with safe read-only evidence. Preserve authentication, same issued session binding, skill checks, and lease validity. Never alias unrelated sessions based on a shared credential or log correlation; no guard bypass. Native local profile continuity does not prove hosted adoption.",
+    "TRIGGER: package or local dependency unavailable. ACTION: check official pinned package/core and supported installer, retry only documented bounded attempts, and keep package frontdoor validation separate from successful delegated execution. Use another executor only if explicitly allowed, label it correctly.",
+    "NAVIGATION: commands in appbot-selftest-and-agentcmd-verification-20261230-howto; exact source and scoped evidence in appbot-selftest-and-agentcmd-verification-20261230-ref; existing CI and Agent.cmd rules appbot-github-ci-runner-playbook-20261228 and agent-cmd-parallel-sectors-and-gates."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-selftest-and-agentcmd-verification-20261230",
+      "expect": "Verified appbot-selftest-and-agentcmd-verification-20261230 guidance",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-selftest-and-agentcmd-verification-20261230-howto",
+      "expect": "Verified appbot-selftest-and-agentcmd-verification-20261230-howto guidance",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-selftest-and-agentcmd-verification-20261230-ref",
+      "expect": "Verified appbot-selftest-and-agentcmd-verification-20261230-ref guidance",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-github-ci-runner-playbook-20261228",
+      "expect": "Verified appbot-github-ci-runner-playbook-20261228 guidance",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read agent-cmd-parallel-sectors-and-gates",
+      "expect": "Verified agent-cmd-parallel-sectors-and-gates guidance",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "appbot",
+    "Agent.cmd",
+    "script_selftest",
+    "selftest_sidecar",
+    "Windows",
+    "SQLite",
+    "contextlib.closing",
+    "실행 검증",
+    "지혜반사",
+    "병렬 섹터",
+    "3tier",
+    "core",
+    "t1"
+  ],
+  "source_refs": [
+    ".github/workflows/script-selftest.yml",
+    ".github/workflows/script-selftest-artifact.yml",
+    ".github/workflows/scripts/run-script-selftests.mjs",
+    "android-appbot/cloudflare-gateway/src/bridge.js",
+    "android-appbot/cloudflare-gateway/src/on-load-diagnostics.js",
+    "skills/wkappbot-sdk/appbot-github-ci-runner-playbook-20261228.skill.json",
+    "skills/wkappbot-sdk/agent-cmd-parallel-sectors-and-gates.skill.json"
+  ],
+  "regression_script": null,
+  "author": "dot",
+  "created": "2026-12-30",
+  "updated": "2026-12-30",
+  "version": "1.0"
+}

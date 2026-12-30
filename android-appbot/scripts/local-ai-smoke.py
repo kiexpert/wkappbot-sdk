@@ -14,6 +14,10 @@ if not os.getenv("APPBOT_TEST_LOCAL_TOKEN"):
 TOKEN = os.environ["APPBOT_TEST_LOCAL_TOKEN"]
 PORT = int(os.getenv("APPBOT_SMOKE_PORT", "8765"))
 assert 1 <= PORT <= 65535
+RPC_TIMEOUT_SECONDS = 8
+# BrowserController.open can wait 45s for page load before querying the page.
+# Keep this one request bounded but allow the server to return its actual result.
+BROWSER_OPEN_TIMEOUT_SECONDS = 120
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -24,12 +28,12 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
 
-def rpc(method, params=None, session=None):
+def rpc(method, params=None, session=None, timeout=RPC_TIMEOUT_SECONDS):
     headers = {"Authorization": "Bearer " + TOKEN, "Content-Type": "application/json"}
     if session:
         headers["Mcp-Session-Id"] = session
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}).encode()
-    with OPENER.open(urllib.request.Request(f"http://127.0.0.1:{PORT}/mcp", body, headers), timeout=8) as res:
+    with OPENER.open(urllib.request.Request(f"http://127.0.0.1:{PORT}/mcp", body, headers), timeout=timeout) as res:
         return json.load(res)["result"], res.headers.get("Mcp-Session-Id")
 
 
@@ -41,7 +45,8 @@ def start(name):
 
 
 def call(sid, name, **params):
-    res, _ = rpc("tools/call", {"name": name, "arguments": params}, sid)
+    timeout = BROWSER_OPEN_TIMEOUT_SECONDS if name == "browser_open" else RPC_TIMEOUT_SECONDS
+    res, _ = rpc("tools/call", {"name": name, "arguments": params}, sid, timeout=timeout)
     return json.loads(res["content"][0]["text"])
 
 
@@ -90,7 +95,24 @@ if main_activity:
 
     browser_activity = main_activity.replace(".MainActivity", ".BrowserActivity").split("/")[-1]
     adb("am", "start", "-W", "-n", main_activity)
+    before_open = time.monotonic()
     opened = call(a, "browser_open", url="data:text/html,%3Ctitle%3EAppBot%20control%20fixture%3C%2Ftitle%3E")
+    outcome = opened.get("result")
+    outcome = outcome if isinstance(outcome, dict) else {}
+    print("browser handoff fixture:", {"elapsedMs": round((time.monotonic() - before_open) * 1000),
+          "ok": opened.get("ok") is True, "finished": outcome.get("finished") is True,
+          "errorPresent": bool(opened.get("error") or outcome.get("error")),
+          "expectedTitle": outcome.get("title") == "AppBot control fixture"}, flush=True)
+    if not (opened.get("ok") is True and outcome.get("finished") is True):
+        try:
+            # Only fixed booleans/counters from this debug diagnostic, never page text or URL.
+            rows = adb("logcat", "-d", "-s", "AppBotBrowserProof:D", "*:S")
+            pattern = r"open_wait finished=(?:true|false) started=(?:true|false) jump=(?:true|false) " \
+                      r"ignoredFinishes=\d+ dropped=(?:true|false) current=(?:true|false) errorPresent=(?:true|false)"
+            for line in re.findall(pattern, rows)[-3:]:
+                print("browser handoff diagnostic:", line, flush=True)
+        except (subprocess.SubprocessError, OSError):
+            print("browser handoff diagnostic unavailable", flush=True)
     assert opened["ok"] and opened["result"]["finished"]
     assert call(a, "browser_need_human", reason="Synthetic browser-control fixture")["ok"]
 
