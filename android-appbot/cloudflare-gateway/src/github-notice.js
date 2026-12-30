@@ -29,7 +29,9 @@ export async function signed(secret, raw, header) {
 function rulesFor(env, repo, event) {
   let rules; try { rules = JSON.parse(env.GITHUB_NOTICE_RULES || "[]"); } catch { return []; }
   if (!Array.isArray(rules)) return [];
-  return [...new Set(rules.filter(r => r?.repo === repo && r.events?.includes(event)).flatMap(r => Array.isArray(r.to) ? r.to : [])
+  // Repository names ignore letter case; "events" must be a list, so one name never matches inside another.
+  return [...new Set(rules.filter(r => String(r?.repo || "").toLowerCase() === repo.toLowerCase() &&
+    Array.isArray(r.events) && r.events.includes(event)).flatMap(r => Array.isArray(r.to) ? r.to : [])
     .filter(n => typeof n === "string" && n.length > 0 && n.length <= 64))];
 }
 
@@ -51,20 +53,42 @@ export function facts(event, body) {
     url: "https://github.com/" + repo + (pull ? "/pull/" : "/issues/") + number };
 }
 
-// Runs in the Durable Object: has this key been delivered? mark: remember it.
-export async function seenStore(storage, { keys, mark }) {
+// Runs in the Durable Object, one call at a time: claim the keys before telling (two arrivals at once cannot both win),
+// or release them when the phone was not reached.
+export async function seenStore(storage, { keys, release }) {
   const seen = (await storage.get("github-seen")) || [];
-  if (mark) await storage.put("github-seen", [...seen, ...keys.filter(k => !seen.includes(k))].slice(-MAX_SEEN));
-  return Response.json({ seen: keys.some(k => seen.includes(k)) });
+  if (release) {
+    await storage.put("github-seen", seen.filter(k => !keys.includes(k)));
+    return Response.json({ seen: false });
+  }
+  if (keys.some(k => seen.includes(k))) return Response.json({ seen: true });
+  await storage.put("github-seen", [...seen, ...keys].slice(-MAX_SEEN));
+  return Response.json({ seen: false });
+}
+
+// The body, or null past MAX_BODY bytes: reading stops there, whatever Content-Length said or did not say.
+async function boundedText(request) {
+  if (Number(request.headers.get("content-length")) > MAX_BODY) return null;
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+  const parts = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY) { await reader.cancel().catch(() => {}); return null; }
+    parts.push(value);
+  }
+  return new Blob(parts).text();
 }
 
 export async function handleWebhook(request, env) {
   const secret = String(env.GITHUB_WEBHOOK_SECRET || "");
   if (secret.length < 16 || !env.DEVICE) return new Response("Not found", { status: 404 });
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
-  if (Number(request.headers.get("content-length")) > MAX_BODY) return answer(413, "too-large");
-  const raw = await request.text();
-  if (raw.length > MAX_BODY) return answer(413, "too-large");
+  const raw = await boundedText(request);
+  if (raw === null) return answer(413, "too-large");
   if (!await signed(secret, raw, request.headers.get("x-hub-signature-256"))) return answer(401, "signature");
   const event = request.headers.get("x-github-event") || "";
   const delivery = request.headers.get("x-github-delivery") || "";
@@ -76,13 +100,15 @@ export async function handleWebhook(request, env) {
   if (!to.length) return answer(202, "not-watched");
   const stub = getDeviceStub(env);
   const keys = [delivery];
-  if (found.kind === "review_request") keys.push("review:" + found.repo + "#" + found.number + "@" + found.head);
-  const store = mark => stub.fetch("https://device.internal/github-seen", { method: "POST", body: JSON.stringify({ keys, mark }) });
+  if (found.kind === "review_request") keys.push("review:" + found.repo.toLowerCase() + "#" + found.number + "@" + found.head);
+  const store = release => stub.fetch("https://device.internal/github-seen", { method: "POST", body: JSON.stringify({ keys, release }) });
   if ((await (await store(false)).json()).seen) return answer(202, "already-told");
   const sent = await stub.fetch("https://device.internal/forward", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ method: "POST", path: "/github/notice", headers: { "content-type": "application/json" },
       body: JSON.stringify({ ...found, to }) }) }).catch(() => null);
-  if (sent?.status !== 200) return answer(503, "phone-not-reached"); // not marked: it can be redelivered by hand
-  await store(true);
+  if (sent?.status !== 200) { // released: it can be redelivered by hand
+    await store(true);
+    return answer(503, "phone-not-reached");
+  }
   return answer(200, "sent");
 }

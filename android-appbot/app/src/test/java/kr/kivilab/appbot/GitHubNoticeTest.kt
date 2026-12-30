@@ -22,6 +22,14 @@ class GitHubNoticeTest {
         assertEquals(400, GitHubNotice.deliver(body(kind = "task_done"), box))
     }
 
+    @Test fun aCloseRightAfterACommentIsNotSwallowed() {
+        box.seen("a", "alice")
+        fun send(event: String, action: String) = GitHubNotice.deliver(
+            body(kind = "github").replace("\"pull_request\"", "\"$event\"").replace("\"opened\"", "\"$action\""), box)
+        send("issue_comment", "created"); send("pull_request", "closed"); send("pull_request", "closed")
+        assertEquals(2, box.pending("a"))
+    }
+
     @Test fun oneTopicWithinAMinuteIsToldOnceAndTheQueueIsCapped() {
         box.seen("a", "alice")
         GitHubNotice.deliver(body(), box); GitHubNotice.deliver(body(), box)

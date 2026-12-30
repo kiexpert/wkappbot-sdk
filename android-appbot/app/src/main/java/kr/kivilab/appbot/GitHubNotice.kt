@@ -26,7 +26,7 @@ internal object GitHubNotice {
         val title = o.optString("title").replace(Regex("[\\p{C}\\s\"]+"), " ").trim().take(100)
         val text = "GitHub $kind: $repo#$number ($event $action) $url" + if (title.isEmpty()) "" else " title (data): \"$title\""
         var reached = 0
-        for (i in 0 until to.length()) reached += mailbox.outside(to.optString(i), kind, text, "$kind:$repo#$number")
+        for (i in 0 until to.length()) reached += mailbox.outside(to.optString(i), kind, text, "$kind:$repo#$number:$event:$action")
         return if (reached > 0) 200 else 404
     }
 }

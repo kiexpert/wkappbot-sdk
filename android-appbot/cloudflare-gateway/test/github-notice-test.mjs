@@ -60,4 +60,28 @@ await test("a comment is a plain notice; an unreached phone is not marked as tol
   assert.equal(facts("issue_comment", comment).url, "https://github.com/o/r/issues/9");
   assert.equal(facts("push", pr()), null);
 });
+await test("the same delivery arriving twice at once is told once", async () => {
+  const guid = id(), slow = { ...env, DEVICE: { idFromName: () => 1, get: () => ({ fetch: async (url, init) => {
+    if (url.endsWith("/forward")) await new Promise(done => setTimeout(done, 25));
+    return env.DEVICE.get().fetch(url, init);
+  } }) } };
+  const both = await Promise.all([hook(pr(), { guid, e: slow }), hook(pr(), { guid, e: slow })]);
+  assert.deepEqual(both.map(x => x[1]).sort(), ["already-told", "sent"]);
+  assert.equal(forwarded.length, 1);
+});
+await test("events must be a list, and repository names ignore letter case", async () => {
+  const withRules = list => ({ ...env, GITHUB_NOTICE_RULES: JSON.stringify(list) });
+  assert.deepEqual(await hook(pr(), { e: withRules([{ repo: "o/r", events: "pull_request_review_comment", to: ["alice"] }]) }),
+    [202, "not-watched"]);
+  assert.deepEqual(await hook(pr(), { e: withRules([{ repo: "O/R", events: ["pull_request"], to: ["alice"] }]) }), [200, "sent"]);
+});
+await test("a large body with no Content-Length is cut off before it is read whole", async () => {
+  let pulled = 0;
+  const body = new ReadableStream({ pull(c) { pulled++; if (pulled > 500) c.close(); else c.enqueue(new Uint8Array(100_000)); } });
+  const request = new Request("https://wkappbot-mcp.kiexpert.workers.dev/github/webhook", { method: "POST", body, duplex: "half" });
+  assert.equal(request.headers.get("content-length"), null);
+  assert.equal((await gateway.fetch(request, env)).status, 413);
+  assert.ok(pulled < 20, "read " + pulled);
+  assert.equal(forwarded.length, 0);
+});
 console.log(`GATEWAY GITHUB-NOTICE RESULT ${count}/${count}`);
