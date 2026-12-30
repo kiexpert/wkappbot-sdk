@@ -240,12 +240,23 @@ def validate_whisper_utterance(row, extra):
             and extra['candidate_sha256']==digest and row['origin_row']==int(digest[:15],16)
             and extra['label_hint_cp'] is None and extra['label_hint_word'] is None
             and extra['label_hint_provenance']=='UNALIGNED_NO_LEXICAL_LABEL'
-            and extra['role']=='ARCHIVE_ONLY_DEPENDENT_RATE_VARIANT'
-            and extra['mode_hint']=='ACTUAL_HUMAN_WHISPER_STYLE'
             and extra['mode_evidence']=='SOURCE_DESCRIPTION_NOT_CLASSIFIER'
             and extra['source_scope']=='UTTERANCE_ONLY_UNALIGNED'
-            and extra['source_url']=='https://huggingface.co/datasets/danielrosehill/ASR-Eval-Bench'
-            and extra['source_revision']=='3f37d946a6240b948c1861fc8766282bd2e98802'
+            and ((extra['source_url']=='https://huggingface.co/datasets/danielrosehill/ASR-Eval-Bench'
+                  and extra['source_revision']=='3f37d946a6240b948c1861fc8766282bd2e98802'
+                  and extra['role']=='ARCHIVE_ONLY_DEPENDENT_RATE_VARIANT'
+                  and extra['mode_hint']=='ACTUAL_HUMAN_WHISPER_STYLE')
+                 or (extra['source_url']=='https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr'
+                  and extra['source_revision']=='1aa347ee84acd5f8c83e8d0e23532c2e170062b6'
+                  and extra['role']=='HISTORICAL_ARCHIVE_ONLY'
+                  and extra['mode_hint']=='SOURCE_LABELLED_HUMAN_WHISPER'
+                  and extra['prior_source_population'] is True and extra['prior_original_exact_pin'] is False
+                  and extra['source_group']=='Hey-Lemon author-team single consenting study speaker'
+                  and extra['source_file'] in ('en-dictation-whisper/043-slack-whisper.wav',
+                    'en-dictation-whisper/041-slack-whisper.wav','en-dictation-whisper/055-google-docs-whisper.wav',
+                    'en-dictation-whisper/046-slack-whisper.wav')
+                  and int(extra['source_file'].split('/')[1][:3])==extra['source_row']
+                  and DIGEST.fullmatch(extra['source_metadata_sha256'])))
             and extra['license']=='CC BY 4.0' and extra['noise_condition']=='UNMEASURED'
             and extra['source_ref']==extra['source_sha256'][:24]
             and type(extra['source_row']) is int and extra['source_row']>=0

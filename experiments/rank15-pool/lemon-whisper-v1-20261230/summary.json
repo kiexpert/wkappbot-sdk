@@ -1,0 +1,14 @@
+{
+  "actual_sources": 4,
+  "dependent_valid": 12,
+  "design_sha": "94a7e7128236faedf4d575b97ac621e725d2c46f1f950bacac7ce1e6155edcbc",
+  "lexical_accuracy": null,
+  "new_independent_sources": 0,
+  "new_independent_speakers": 0,
+  "no_raw": true,
+  "prior_pool_overlap": "UNKNOWN_REVIEW_COPY_RESET",
+  "rank_codes": 1878,
+  "status": "complete",
+  "valid_distinct": 16,
+  "verified_hits": 0
+}

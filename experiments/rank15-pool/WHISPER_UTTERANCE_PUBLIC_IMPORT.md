@@ -11,3 +11,15 @@ Exact pinned review copy 118010 ->118082, all prior rows and metadata equal,
 integrity and FK passed, known PCM/source/frame overlaps zero and replay inserts0.
 Full test requires exact base file via UTTERANCE_FULL_BASE, public receipts via
 UTTERANCE_RECEIPT_DIR. Production consumers must exclude these rows.
+
+## Second licensed source — Hey-Lemon historic whisper
+Same existing origin and table, separate exact source URL/revision, source-specific
+receipt loader, explicit historical archive-only role, single author-team speaker
+group. Four shortest of all16 previously studied whispered recordings, 66.21875s.
+Four original rate observations are not new independent data; twelve rate variants
+are dependent. No prior original exact PCM/rank pin claim; exact current source SHA
+and metadata revision only. All16 packed sequences (1878 codes) pass validity;
+unknown noise, null lexical hint, no training/standard/hit/auto/lexical join.
+Known existing source, PCM or frame alias blocks this append. Tests take exact
+public receipt via LEMON_RECEIPT_DIR; optional LEMON_FULL_BASE requires pinned
+118082. No raw audio or scripts retained. CC BY4 attribution in exact design.
