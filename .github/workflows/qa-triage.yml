@@ -103,10 +103,14 @@ jobs:
             fi
           done < "$RUNNER_TEMP/red/jobs.tsv"
   measure:
-    name: Road 2 on five old red logs (times only, not a gate)
+    name: Road 2 on ten old red logs (${{ matrix.model }}, times only, not a gate)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [current, qwen3vl-4b, qwen3vl-8b]
     permissions:
       contents: read
       actions: read
@@ -116,20 +120,19 @@ jobs:
           persist-credentials: false
       - name: Self-test
         run: python3 .github/workflows/scripts/qa_triage.py
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/qa-road2/*.gguf
-            ~/qa-road2/*.zip
-          key: qa-road2-b6500-7485fe6f11af2943
-      - run: .github/workflows/scripts/qa_road2.sh "$HOME/qa-road2"
+      - name: Start the model
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          [ "$MODEL" != current ] || MODEL=
+          .github/workflows/scripts/qa_road2.sh "$HOME/qa-road2" $MODEL
       - name: Ask about jobs whose cause is already known
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           asked=0
-          for id in 162403471427 162391667070 162367283295 162270473569 162673448619; do
+          for id in $(jq -r '(.tuned + .untuned)[] | numbers' .github/qa-measure.json); do
             if ! curl -sfL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "$RUNNER_TEMP/$id.log"; then echo "job $id: log gone"; continue; fi
             step=$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id" --jq '(([.steps[] | select(.conclusion == "failure")][0].name) // .name)')
             echo "== job $id"
