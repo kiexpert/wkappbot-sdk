@@ -24,15 +24,19 @@ internal object AiWakeRunner {
     private const val CHANNEL = "appbot-notice-wake"
     private val debounce = WakeDebounce()
     private val pool = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "ai-wake").apply { isDaemon = true } }
+    private val trailing = TrailingWake(debounce) { ms, task -> pool.schedule({ task() }, ms, TimeUnit.MILLISECONDS) }
     /** Recipients with a wake or its retry chain in flight, so two never run for one recipient. */
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
 
     /** After a queued ai_send: wake the recipient (at most once a minute), in the background. Returns at once. */
     /** [quiet]: a notice never brings the app up; a hidden app gets one ordinary notification instead. */
     fun onQueued(ctx: Context, recipientId: String, target: WakeTarget, quiet: Boolean = false) {
-        if (!debounce.tryAcquire(recipientId) || !inFlight.add(recipientId)) return
         val app = ctx.applicationContext
-        pool.execute { attempt(app, recipientId, target, 1, quiet) }
+        fun start(to: WakeTarget) { if (inFlight.add(recipientId)) pool.execute { attempt(app, recipientId, to, 1, quiet) } }
+        if (!quiet) { if (debounce.tryAcquire(recipientId)) start(target); return }
+        val mailbox = AiNotificationTools.mailbox
+        fun still() = mailbox.wakeFor(recipientId)?.takeIf { mailbox.hasPending(recipientId) }
+        trailing.offer(recipientId, { still() != null }) { start(still() ?: target) }
     }
 
     private fun attempt(app: Context, recipientId: String, first: WakeTarget, n: Int, quiet: Boolean) {
@@ -78,7 +82,7 @@ internal object AiWakeRunner {
         return runCatching {
             nm.notify(pkg.hashCode(), Notification.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle(ctx.getString(R.string.notice_wake_title)).setContentText(ctx.getString(R.string.notice_wake_text))
-                .setContentIntent(open).setAutoCancel(true).build())
+                .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true).build())
             "notified"
         }.getOrDefault("notification_refused")
     }

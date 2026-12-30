@@ -76,7 +76,10 @@ internal class NoticeFollow(
 
     private fun event(session: String, e: NotificationEventGate.Event) {
         val pairing = synchronized(this) { followed[session] } ?: return
-        core.mailbox.event(pairing, session, e.toJson().toString())
+        if (!core.mailbox.event(pairing, session, e.toJson().toString())) return
+        // The chat app's own notification ("answer ready") must not wake it, or every answer starts the next one.
+        val address = core.mailbox.addressOf(pairing, session) ?: return
+        core.mailbox.wakeFor(address)?.takeIf { it.app != e.packageName }?.let { wake(address, it) }
     }
 
     /** A notice was queued for [pairing]: wake each followed conversation it is for, when it is not polling. */

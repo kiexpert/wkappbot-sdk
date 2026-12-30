@@ -200,14 +200,14 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     /** Told (pairing, session or null) after a device notice was queued; called without the mailbox lock. */
     @Volatile var onNotice: ((String, String?) -> Unit)? = null
 
-    /** A device event for one session: at most [MAX_EVENTS] wait, the oldest goes. False when the pairing is gone. */
+    /** A device event for one session: at most [MAX_EVENTS] wait, the oldest goes. False when the pairing is gone. Wakes a waiting receive only. */
     fun event(token: String, session: String, text: String): Boolean {
         synchronized(this) {
             if (token !in seats) return false
             val waiting = entries.entries.filter { it.value.note.kind == EVENT && it.value.receiverSession == session && !it.value.delivered }
             waiting.take((waiting.size - MAX_EVENTS + 1).coerceAtLeast(0)).map { it.key }.forEach { entries.remove(it) }
         }
-        notice(token, session, EVENT, text)
+        queue(token, session, EVENT, text) // the caller decides about a wake
         return true
     }
 

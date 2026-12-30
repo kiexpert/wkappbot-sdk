@@ -75,7 +75,15 @@ class NotificationEventGate(
      * `{event:"notification_arrived", package, ruleId, seq, ts}` to each active subscription whose rule allows the package; a package no subscribed
      * rule allows is ignored. Returns the delivered event facts (empty when nothing matched).
      */
-    @Synchronized fun record(packageName: String): List<JSONObject> {
+    fun record(packageName: String): List<JSONObject> {
+        val told = ArrayList<Pair<String, Event>>()
+        val delivered = collect(packageName, told)
+        // Outside the gate's lock: a listener takes its own locks, and their holders also call into this gate.
+        for ((session, event) in told) listener?.invoke(session, event)
+        return delivered
+    }
+
+    @Synchronized private fun collect(packageName: String, told: MutableList<Pair<String, Event>>): List<JSONObject> {
         if (!PACKAGE.matches(packageName)) return emptyList()
         purge()
         val ts = clock()
@@ -87,7 +95,7 @@ class NotificationEventGate(
                 s.ring.addLast(event)
                 while (s.ring.size > capacity) s.ring.removeFirst()
                 delivered.add(event.toJson())
-                listener?.invoke(session, event)
+                told.add(session to event)
             }
         }
         return delivered

@@ -76,6 +76,47 @@ class NoticeFollowTest {
         assertEquals("com.anthropic.claude", woken.single().second.app)
     }
 
+    @Test fun aNoticeDuringAToolCallCannotStopEitherThread() {
+        val core = core()
+        core.follow.follow("t", null, "s1", "claude-ai", setOf(chat))
+        val one = thread(isDaemon = true) { repeat(3_000) { gate.record(chat) } }
+        val two = thread(isDaemon = true) {
+            repeat(3_000) { core.follow.follow("t", null, "s1", "claude-ai", if (it % 2 == 0) setOf(chat) else setOf(chat, "com.other.app")) }
+        }
+        one.join(20_000); two.join(20_000)
+        assertFalse("a thread is stuck", one.isAlive || two.isAlive)
+    }
+
+    @Test fun theChatAppsOwnNotificationIsListedButDoesNotWakeIt() {
+        val core = core()
+        core.follow.follow("t", null, "s1", "claude-ai", setOf("com.anthropic.claude"))
+        gate.record("com.anthropic.claude")
+        assertEquals(1, core.mailbox.waitingEvents("pair-1", "s1"))
+        assertTrue(woken.isEmpty())
+    }
+
+    @Test fun aWakeRefusedInsideTheMinuteRunsAtItsEndOnlyIfStillWanted() {
+        val later = ArrayList<Pair<Long, () -> Unit>>()
+        val wake = TrailingWake(WakeDebounce({ now })) { ms, task -> later.add(ms to task) }
+        var runs = 0
+        var wanted = true
+        wake.offer("a", { wanted }) { runs++ }
+        now += 30_000
+        wake.offer("a", { wanted }) { runs++ }
+        wake.offer("a", { wanted }) { runs++ }
+        assertEquals(1, runs)
+        assertEquals(listOf(30_000L), later.map { it.first })
+        now += 30_000
+        later.removeAt(0).second()
+        assertEquals(2, runs)
+        now += 1
+        wake.offer("a", { wanted }) { runs++ }
+        wanted = false
+        now += WakeDebounce.INTERVAL_MS
+        later.removeAt(0).second()
+        assertEquals(2, runs)
+    }
+
     @Test fun onlyACompleteOnLoadReadCounts() {
         val g = McpActionGate()
         assertFalse(g.onloadRead("s"))

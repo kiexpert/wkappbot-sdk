@@ -40,7 +40,27 @@ internal class WakeDebounce(private val clock: () -> Long = { System.nanoTime() 
         return true
     }
 
+    /** How long until [key] may be woken again. */
+    @Synchronized fun remaining(key: String): Long = last[key]?.let { (it + intervalMs - clock()).coerceAtLeast(0) } ?: 0
+
     companion object { const val INTERVAL_MS = 60_000L }
+}
+
+/**
+ * [WakeDebounce] that does not lose the last one: a wake refused inside the interval is asked once more when it ends, and runs
+ * only if [wanted] still says so (something waits and the recipient is not polling).
+ */
+internal class TrailingWake(private val debounce: WakeDebounce, private val later: (Long, () -> Unit) -> Unit) {
+    private val waiting = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun offer(key: String, wanted: () -> Boolean, run: () -> Unit) {
+        if (debounce.tryAcquire(key)) return run()
+        if (!waiting.add(key)) return
+        later(debounce.remaining(key)) {
+            waiting.remove(key)
+            if (wanted()) offer(key, wanted, run)
+        }
+    }
 }
 
 /**
