@@ -20,11 +20,6 @@
       "prompt": null
     },
     {
-      "cmd": "wkappbot skill read headhunter-mail-manager",
-      "expect": "IMAP",
-      "prompt": null
-    },
-    {
       "cmd": "wkappbot a11y screenshot *Chrome*",
       "expect": "SAVED",
       "prompt": null

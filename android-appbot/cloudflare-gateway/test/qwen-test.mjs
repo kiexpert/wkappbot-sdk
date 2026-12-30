@@ -137,6 +137,14 @@ await test("ask_qwen answers with its road, and the phone's tool list carries it
   const stranger = await withAskTool(list, Response.json({ error: "device_offline" }, { status: 503 }), new Request("https://x/mcp"), env, deps);
   assert.equal(stranger.status, 503);
 });
+await test("ask_qwen says when the answer was cut, and only then", async () => {
+  const rpc = { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "ask_qwen", arguments: { prompt: "why" } } };
+  const ask = async finish_reason => (await (await interceptAsk(JSON.stringify(rpc), new Request("https://x/mcp", { headers: owner }),
+    { AI: { run: async () => ({ choices: [{ message: { content: "half" }, finish_reason }], usage: { neurons: 1 } }) } }, deps)).json())
+    .result.content[0].text;
+  assert.equal(await ask("length"), "half\n\n[the answer was cut at the 800-token limit]\n\n[road: gateway, myqwen]");
+  assert.equal(await ask("stop"), "half\n\n[road: gateway, myqwen]");
+});
 await test("nothing of a prompt or an answer is printed", async () => {
   await chat(ok); assert.ok(!printed.some(line => line.includes("canary-7f3a")));
 });
