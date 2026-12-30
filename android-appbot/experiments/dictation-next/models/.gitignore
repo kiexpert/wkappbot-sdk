@@ -1,9 +1,0 @@
-__pycache__/
-*.pyc
-cache/
-*.gguf
-*.nemo
-*.audio
-*.pcm
-*.wav
-*.flac
