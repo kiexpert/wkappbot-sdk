@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.os.SystemClock
 import android.view.View
 import android.webkit.ConsoleMessage
@@ -62,6 +63,7 @@ object BrowserController {
     private val sdkStatus = mutableStateOf<TabStatus?>(null) // slot 1; null until something was asked of it
     private val sdkHeld = mutableStateOf(false)
     internal val sdkTabStatus: TabStatus? get() = if (sdkHeld.value) TabStatus.HELD else sdkStatus.value
+    private const val TAG = "AppBotBrowser"
     private const val PASSWORD_PROBE = "!!document.querySelector('input[type=password]')"
     private val gone = mutableSetOf<Int>() // slots whose page process died and were not opened again. Main thread only.
     private val pending = PageWaiters<WebView>() // evals still waiting on a page. Main thread only.
@@ -139,16 +141,21 @@ object BrowserController {
     }
 
     private fun client() = object : WebViewClient() { // Also keeps web navigation inside a detached tab.
-        override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail) = pageGone(v)
+        override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail): Boolean {
+            Log.w(TAG, "page process gone crashed=${d.didCrash()}")
+            return pageGone(v)
+        }
         override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) {
             nav(v).asked = 0L
             loads[v]?.started = true
+            Log.i(TAG, "page started tracked=${loads[v] != null}")
             nav(v).let { it.seq += 1; it.active = true; it.error = null }
             setStatus(v, TabStatus.LOADING)
         }
         override fun onPageFinished(v: WebView, url: String) {
             nav(v).active = false
             CookieManager.getInstance().flush()
+            Log.i(TAG, "page finished tracked=${loads[v] != null} started=${loads[v]?.started}")
             loads[v]?.let { if (it.started || it.jump) it.done.countDown() }
             settle(v)
         }
@@ -176,6 +183,7 @@ object BrowserController {
         loads[v] = load
         setStatus(v, TabStatus.LOADING)
         v.loadUrl(url)
+        Log.i(TAG, "load asked jump=${load.jump}")
         return load
     }
 
@@ -486,6 +494,8 @@ object BrowserController {
             v to load
         }
         val finished = load.done.await(45, TimeUnit.SECONDS)
+        // Which callback never came: the address is not logged, only what the load saw.
+        if (!finished) Log.w(TAG, "load timed out started=${load.started} jump=${load.jump} error=${load.error != null}")
         val landed = onMain { loads.remove(page, load); if (load.dropped) null else page.url }
         val r = JSONObject().put("url", url).put("finished", finished && !load.dropped)
         load.error?.let { return r.put("error", it) }

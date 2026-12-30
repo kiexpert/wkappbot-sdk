@@ -90,8 +90,22 @@ if main_activity:
 
     browser_activity = main_activity.replace(".MainActivity", ".BrowserActivity").split("/")[-1]
     adb("am", "start", "-W", "-n", main_activity)
-    opened = call(a, "browser_open", url="data:text/html,%3Ctitle%3EAppBot%20control%20fixture%3C%2Ftitle%3E")
-    assert opened["ok"] and opened["result"]["finished"]
+    def why_not_loaded():
+        lines = subprocess.check_output(["adb", "logcat", "-d", "-v", "threadtime", "-t", "3000"], timeout=30, text=True,
+                                        errors="replace").splitlines()
+        wanted = re.compile(r"chromium|cr_|AppBotBrowser|WebView|AndroidRuntime|FATAL|ANR in|Choreographer|lowmemorykiller|"
+                            r"ActivityManager.*(kivilab|webview|sandboxed)")
+        print("\n".join([line for line in lines if wanted.search(line)][-200:]), flush=True)
+
+    try:
+        opened = call(a, "browser_open", url="data:text/html,%3Ctitle%3EAppBot%20control%20fixture%3C%2Ftitle%3E")
+    except Exception:
+        why_not_loaded()
+        raise
+    if not (opened.get("ok") and opened["result"]["finished"]):
+        print("browser_open answered: %s" % opened, flush=True)
+        why_not_loaded()
+    assert opened["ok"] and opened["result"]["finished"], opened
     assert call(a, "browser_need_human", reason="Synthetic browser-control fixture")["ok"]
 
     def browser_on_top():
