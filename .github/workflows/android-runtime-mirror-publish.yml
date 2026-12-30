@@ -1,0 +1,39 @@
+# Puts the runtime mirror's files on the prerelease pins.json names. Started by hand only; a dry run unless told otherwise.
+name: android-runtime-mirror-publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only say what would be uploaded"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-runtime-mirror-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect the mirror files
+        run: python3 android-appbot/runtimes/mirror.py "$RUNNER_TEMP/runtime-mirror"
+      - name: Publish (or say what would be published)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -eu
+          if [ "$DRY_RUN" = "false" ]; then
+            python3 android-appbot/runtimes/publish.py "$RUNNER_TEMP/runtime-mirror"
+          else
+            python3 android-appbot/runtimes/publish.py "$RUNNER_TEMP/runtime-mirror" --dry-run
+          fi
