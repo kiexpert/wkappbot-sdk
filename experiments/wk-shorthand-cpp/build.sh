@@ -39,6 +39,9 @@ $CXX $CXXFLAGS $FLAGS -I. -o wk_multi_track_1024_test tests/test_multi_track_102
 echo "[build] ok -> ./wk_multi_track_1024_test"
 $CXX $CXXFLAGS $FLAGS -I. -o wk_resonance_candidate_test tests/test_resonance_candidates.cpp wk_shorthand_capi.cpp wk_shorthand_pipe.cpp
 echo "[build] ok -> ./wk_resonance_candidate_test"
+# Token specification header contract test (Rank15 bit 15, B2_drop7_rank 32,768-entry LUT, ortho, tiers).
+$CXX $CXXFLAGS $FLAGS -I. -o wk_token_spec_test tests/test_wk_token_spec.cpp
+echo "[build] ok -> ./wk_token_spec_test"
 # No external files needed: runs the base-pipe + fingerprint contract against built-in synth.
 ./wk_wkhush_contract_test
 ./wk_self_voice_contract_test
@@ -46,3 +49,4 @@ echo "[build] ok -> ./wk_resonance_candidate_test"
 ./wk_multi_track_1024_test
 
 ./wk_resonance_candidate_test
+./wk_token_spec_test
