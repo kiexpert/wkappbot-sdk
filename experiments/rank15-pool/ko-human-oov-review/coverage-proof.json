@@ -1,0 +1,147 @@
+{
+  "pool_sha": "f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc",
+  "bank_sha": "ab14ad0673471860cfe3d8a05a308ab31f76e8392677b2038e47f69fd7c0a1ff",
+  "bank_bytes": 299504,
+  "bank_labels": 619,
+  "bank_refs": 4770,
+  "bank_origin": "WK15CAN2 original synthetic-only asset, no new training and not counted as human",
+  "receipt_sha": "61e51bbbd50c991f33b42c111787ace794b585a188738bfe1ccdc0195ac45ff2",
+  "known_word_labels": 0,
+  "all_words": 10,
+  "oov_queries": 40,
+  "queries": 40,
+  "exact_bank_rank_overlap": 0,
+  "word_coverage": [
+    {
+      "label": "가루",
+      "whole_pool": false,
+      "whole_bank": false,
+      "bank_constituents_present": [
+        "가",
+        "루"
+      ],
+      "bank_constituents_missing": [],
+      "pool_constituents_missing": []
+    },
+    {
+      "label": "가르치다",
+      "whole_pool": false,
+      "whole_bank": false,
+      "bank_constituents_present": [
+        "가",
+        "르",
+        "치",
+        "다"
+      ],
+      "bank_constituents_missing": [],
+      "pool_constituents_missing": []
+    },
+    {
+      "label": "가을",
+      "whole_pool": false,
+      "whole_bank": false,
+      "bank_constituents_present": [
+        "가"
+      ],
+      "bank_constituents_missing": [
+        "을"
+      ],
+      "pool_constituents_missing": []
+    },
+    {
+      "label": "게우다",
+      "whole_pool": false,
+      "whole_bank": false,
+      "bank_constituents_present": [
+        "게",
+        "우",
+        "다"
+      ],
+      "bank_constituents_missing": [],
+      "pool_constituents_missing": []
+    },
+    {
+      "label": "고기",
+      "whole_pool": false,
+      "whole_bank": false,
+      "bank_constituents_present": [
+        "고",
+        "기"
+      ],
+      "bank_constituents_missing": [],
+      "pool_constituents_missing": []
+    },
+    {
+      "label": "구부러지다",
+      "whole_pool": false,
+      "whole_bank": false,
+      "bank_constituents_present": [
+        "구",
+        "부",
+        "러",
+        "지",
+        "다"
+      ],
+      "bank_constituents_missing": [],
+      "pool_constituents_missing": []
+    },
+    {
+      "label": "까다",
+      "whole_pool": false,
+      "whole_bank": false,
+      "bank_constituents_present": [
+        "까",
+        "다"
+      ],
+      "bank_constituents_missing": [],
+      "pool_constituents_missing": []
+    },
+    {
+      "label": "깔다",
+      "whole_pool": false,
+      "whole_bank": false,
+      "bank_constituents_present": [
+        "다"
+      ],
+      "bank_constituents_missing": [
+        "깔"
+      ],
+      "pool_constituents_missing": []
+    },
+    {
+      "label": "깨다",
+      "whole_pool": false,
+      "whole_bank": false,
+      "bank_constituents_present": [
+        "깨",
+        "다"
+      ],
+      "bank_constituents_missing": [],
+      "pool_constituents_missing": []
+    },
+    {
+      "label": "꼬리",
+      "whole_pool": false,
+      "whole_bank": false,
+      "bank_constituents_present": [
+        "꼬",
+        "리"
+      ],
+      "bank_constituents_missing": [],
+      "pool_constituents_missing": []
+    }
+  ],
+  "bank_constituent_occurrences": {
+    "total": 26,
+    "covered": 24
+  },
+  "bank_constituent_types": {
+    "total": 19,
+    "covered": 17
+  },
+  "pool_constituent_types": {
+    "total": 19,
+    "covered": 19
+  },
+  "scope": "Human isolated metadata hints only. OOV whole words; no segmentation ground truth, no independent adjudication, no acceptance or word accuracy claim."
+}

@@ -11,3 +11,7 @@ From pool root, use the batch READMEs / importers and explicit --run or exact pi
 python human-candidates-1855-proof/verify_combined.py --run --base /exact/pool118378.sqlite --final /exact/pool118570.sqlite
 ```
 No-argument entry points are usage/pure tests only, not data acquisition. Source scripts under 400 lines. Existing #1641 restore chain remains pinned; no new database artifact is distributed.
+
+## Bounded cooldown recovery at 19:09 KST
+After the recorded 600-second cooldown, exactly the two still-uncollected original CC0 files succeeded without provider error. Add 8 tagged candidate rows/348 code positions, no independent new speaker. 118570 → 118578 SHA5bbc6e1fee57955978e0a452ba036f8032645bc0969e57320135ac92ce368e32. Current total new candidates since 118378 = 200 (48 Korean ordinary, 144 technical, 8 actual English whisper), 6229 codes, all previous tuples/meta/DDL exact, integrity/FK pass. See korean-lingua-coda-v3-delta and delta-combined-proof.json. Old 118570 proof intentionally immutable.
+Separate OOV finding: ko-human-oov-review checks the ten initial new Korean word recordings without training. Whole-word coverage 0/10, 40/40 speeds OOV; bundled syllable constituent coverage 17/19, full pool19/19. Both exact Kotlin candidate-only and wider research shortlist are not word recognition; genuine alignment/composition path needed. No word accuracy claim or forced expected-label segmentation.
