@@ -144,14 +144,14 @@ object BrowserController {
         override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail) = pageGone(v)
         override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) {
             nav(v).asked = 0L
-            loads[v]?.let { it.started = true; it.starts++; it.startedBy = PageLoad.kindOf(url, it.asked, SDK_HOME) }
+            loads[v]?.let { if (it.pageStarted(url)) { it.starts++; it.startedBy = PageLoad.kindOf(url, it.asked, SDK_HOME) } }
             nav(v).let { it.seq += 1; it.active = true; it.error = null }
             setStatus(v, TabStatus.LOADING)
         }
         override fun onPageFinished(v: WebView, url: String) {
             nav(v).active = false
             CookieManager.getInstance().flush()
-            loads[v]?.finishCallback()
+            loads[v]?.pageFinished(url)
             settle(v)
         }
         override fun shouldOverrideUrlLoading(v: WebView, req: android.webkit.WebResourceRequest): Boolean {
@@ -161,7 +161,7 @@ object BrowserController {
         override fun onReceivedError(v: WebView, req: android.webkit.WebResourceRequest, e: android.webkit.WebResourceError) {
             if (req.isForMainFrame) {
                 nav(v).let { it.active = false; it.asked = 0L; it.error = "${e.errorCode} ${e.description}" }
-                loads[v]?.let { it.error = "${e.errorCode} ${e.description}"; it.done.countDown() }
+                loads[v]?.takeIf { it.mine(req.url.toString()) }?.let { it.error = "${e.errorCode} ${e.description}"; it.done.countDown() }
                 setStatus(v, TabStatus.FAILED)
             }
         }
@@ -174,11 +174,12 @@ object BrowserController {
     private fun begin(v: WebView, url: String, again: Boolean = false): PageLoad {
         loads.remove(v)?.drop("another call opened a different page in this tab")
         nav(v).let { it.active = false; it.asked = 0L } // onPageStarted of this load turns it on again
-        // A second load of a stuck page never takes the finish of the load it replaces as its own.
-        val load = PageLoad(!again && PageLoad.isJump(v.url, url), url)
+        // A second load of a stuck page never takes a callback of the load it replaces as its own.
+        val address = if (again) PageLoad.retryAddress(url) else url
+        val load = PageLoad(!again && PageLoad.isJump(v.url, url), address, if (again) PageLoad.RETRY_MARK else null)
         loads[v] = load
         setStatus(v, TabStatus.LOADING)
-        v.loadUrl(url)
+        v.loadUrl(address)
         return load
     }
 
@@ -514,7 +515,8 @@ object BrowserController {
         }
         val r = JSONObject().put("url", url).put("finished", finished && !load.dropped)
         if (waited.retried) r.put("retried", true)
-        if (waited.stuck) r.put("stuck", true).put("progress", waited.progress)
+        // The load is not stopped: the page can still arrive after this answer.
+        if (waited.stuck) r.put("stuck", true).put("stillLoading", true).put("progress", waited.progress)
         load.error?.let { return r.put("error", it) }
         PageLoad.redirectedTo(url, landed)?.let { r.put("redirectedTo", it) }
         // Navigation Timing L2 carries the main document's HTTP status (Chromium 109+).

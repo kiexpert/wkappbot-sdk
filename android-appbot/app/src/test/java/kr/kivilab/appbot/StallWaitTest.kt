@@ -8,6 +8,7 @@ class StallWaitTest {
     private class Fake(private vararg val ends: Long?, val attached: Boolean = false, val mayReload: Boolean = true) : StallWait.Page {
         var clock = 0L
         var loads = 1
+        var reloads = 0 // the only road that stops a load (stopLoading) is reload()
         private var began = 0L
         override fun awaitDone(ms: Long): Boolean {
             clock += ms
@@ -18,6 +19,7 @@ class StallWaitTest {
         override fun reload(): Boolean {
             if (!mayReload) return false
             loads++
+            reloads++
             began = clock
             return true
         }
@@ -46,6 +48,32 @@ class StallWaitTest {
         assertTrue(!got.finished && !got.retried && got.stuck)
         assertEquals(1, page.loads)
         assertTrue(page.clock >= StallWait.WEB_STALL_MS)
+    }
+
+    @Test fun aWebPageThatEndsAt15sAnswersStuckAt10sAndItsLoadIsNotStopped() {
+        val page = Fake(15_000L)
+        val got = page.run(data = false)
+        assertTrue(got.stuck && !got.finished)
+        assertTrue(page.clock >= 10_000L && page.clock < 11_000L)
+        assertEquals(0, page.reloads)
+    }
+
+    @Test fun lateCallbacksOfTheFirstLoadAreNotTakenForTheSecond() {
+        val first = "data:text/html,<title>x</title>"
+        val again = PageLoad.retryAddress(first)
+        assertEquals("data:text/html;wkretry=1,<title>x</title>", again)
+        assertEquals("data:text/html;wkretry=1;base64,eA==", PageLoad.retryAddress("data:text/html;base64,eA=="))
+        val load = PageLoad(false, again, PageLoad.RETRY_MARK)
+        assertFalse(load.pageStarted(first)) // a start of the first load delivered late
+        load.pageFinished(first)
+        assertEquals(1L, load.done.count)
+        load.pageFinished(again) // before its own start: the existing gate
+        assertEquals(1L, load.done.count)
+        assertTrue(load.pageStarted(again))
+        load.pageFinished(first) // stopLoading's finish of the first load, after the second began
+        assertEquals(1L, load.done.count)
+        load.pageFinished(again)
+        assertEquals(0L, load.done.count)
     }
 
     @Test fun anHonestSlowDataPageUnderTheLimitIsNotReloaded() {
