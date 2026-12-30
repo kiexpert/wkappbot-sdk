@@ -37,7 +37,7 @@ for m in "nobody""@""example.com.made-up.net" "nobody""@""notexample.com" "git""
   row "still an address (${#m} chars)" a.js "write $m" email "$m"
 done
 row "PATH and PATTERN names, calls and regex literals pass" a.py "$(printf '%s\n' 'OUT_PATH = "/tmp/made-up-file"' 'SKILL_PATH_RE = /made\/[a-z]+/i;' 'MY_PATTERN = "made-up-words"' '_TOKEN = re.compile(r"x")' 'const TOKEN_RE = /tok_[A-Za-z0-9]{20,}/g;' 'API_KEY = loadTheKey()')" "" ""
-for v in "MY_PAT=$made" "MY_PAT_2=$made" "PASSWORD=\"$made(x)\"" "API_KEY=/$made" "API_KEY=$made.tail"; do
+for v in "SECRETKEY=$made" "AUTH_TOKENS=$made" "MYTOKEN=$made" "MY_PAT=$made" "MY_PAT_2=$made" "PASSWORD=\"$made(x)\"" "API_KEY=/$made" "API_KEY=$made.tail"; do
   row "still a credential: ${v%%=*} (${#v} chars)" a.py "$v" credential "$made"
 done
 pack() { # archive name, inner file content; leaves $tmp/d holding the archive
@@ -59,5 +59,11 @@ for a in p.tar.gz p.tgz p.zip; do
 done
 pack in.tar.gz "write $mail"; mv "$tmp/d/in.tar.gz" "$tmp/s/"; rm -rf "$tmp/s/sub"; tar -czf "$tmp/d/out.tgz" -C "$tmp/s" in.tar.gz
 archive_row "an archive inside an archive is opened" 1 "HIT $tmp/d/out.tgz!in.tar.gz!sub/in.txt:1 email"
+for x in js py; do
+  pack p.tar.gz ""; rm "$tmp/s/sub/in.txt"
+  printf '%s\n' "const who = \"$mail\";" "API_KEY = \"$made\"" > "$tmp/s/sub/in.$x"; tar -czf "$tmp/d/p.tar.gz" -C "$tmp/s" .
+  archive_row "a real-looking address in a .$x inside a tar.gz is refused" 1 "HIT $tmp/d/p.tar.gz!sub/in.$x:1 email"
+  archive_row "a real-looking key in a .$x inside a tar.gz is refused" 1 "HIT $tmp/d/p.tar.gz!sub/in.$x:2 credential"
+done
 echo "PUBLIC-SAFETY SELFTEST $pass/$total"
 [ "$pass" = "$total" ]

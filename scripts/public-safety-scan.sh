@@ -19,9 +19,9 @@ RESERVED='^[0-9]+:([^@]*@(([A-Za-z0-9-]+\.)*example\.(com|org|net)|([A-Za-z0-9-]
 HOMEPATH='Users[/\\]+kiexp'
 # Skills for the owner alone; they never belong in the public catalog.
 OWNER_ONLY='headhunter-mail-manager|mail-send-review-gate|naver-mail-sync-daily|naver-mail-sync-daily-howto|portal-site-tool-contract|willkim-schedule|wk-gg-main-script'
-# NAME=value where the name says it is a credential and the value is not a placeholder, a variable, or as a whole the
+# NAME=value where the name says it is a credential (the secret word a whole part of it: _PAT, not PATH) and the value is not a placeholder, a variable, or as a whole the
 # upper-case name of a variable (with an underscore).
-CREDENTIAL='(?<![A-Za-z0-9])(?:[A-Z0-9_]*(?:API_?KEY|_KEY|TOKEN|SECRET|PASSWORD|PASSWD|_PWD|_PIN|_PAT(?!H|TERN)|CREDENTIAL)[A-Z0-9_]*|PIN|PWD)\s*=\s*\\?["\x27]?(?![\$<%{*]|\.\.\.|xxx|your|redacted|example|placeholder)(?!(?<!["\x27])(?:[A-Za-z_][A-Za-z0-9_]*\.)*[A-Za-z_][A-Za-z0-9_]*\()(?!(?<!["\x27])/(?![/*])(?=[^/\n]*[\\\[(^$*+?|])(?:\\.|\[(?:\\.|[^\]\n])*\]|[^/\\\[\n])+/[dgimsuvy]*[ \t]*(?:[;,).]|$))(?![^\s"\x27]*\.\.\.)(?![A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?=[\s"\x27,;|)(\[\]\\]|$))[^\s"\x27,;|)(\[\]\\]{6,}'
+CREDENTIAL='(?<![A-Za-z0-9])(?:[A-Z0-9_]*(?:API_?KEY|SECRET_?KEY|_KEY|TOKEN|SECRET|PASSWORD|PASSWD|_PWD|_PIN|_PAT|CREDENTIAL)S?(?![A-Z])[A-Z0-9_]*|PIN|PWD)\s*=\s*\\?["\x27]?(?![\$<%{*]|\.\.\.|xxx|your|redacted|example|placeholder)(?!(?<!["\x27])(?:[A-Za-z_][A-Za-z0-9_]*\.)*[A-Za-z_][A-Za-z0-9_]*\()(?!(?<!["\x27])/(?![/*])(?=[^/\n]*[\\\[(^$*+?|])(?:\\.|\[(?:\\.|[^\]\n])*\]|[^/\\\[\n])+/[dgimsuvy]*[ \t]*(?:[;,).]|$))(?![^\s"\x27]*\.\.\.)(?![A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?=[\s"\x27,;|)(\[\]\\]|$))[^\s"\x27,;|)(\[\]\\]{6,}'
 # A Korean court or labour case number: year, case mark, serial.
 CASE='(?<![0-9])(?:19|20)[0-9]{2}(?: ?(?:가단|가합|가소|고단|고합|고정|구합|구단|카단|카합|차전|드단|드합|하단|하면|개회|타경|타채|부해|부노|차별|교섭) ?[0-9]{1,7}|(?:나|다|노|도|누|두|머|르|므|아|카)[0-9]{3,7}|[ _/-]?(?i:guhap|gudan|gahap|gadan|gaso|godan|gohap|gohab|kahap|kadan|deudan|deuhap|buhae|ah)[ _/-]?[0-9]{3,7})(?![0-9])'
 
