@@ -77,20 +77,23 @@ internal class AiNotificationCore(
         return arr
     }
 
+    /** The listed name of a session seat: `<pairing name> · <client name>` when the client named itself, else the pairing name. */
+    private fun sessionLabel(p: AiPairing, session: String): String = clientOf(session)?.let { "${p.name} · $it" } ?: p.name
+
     /** At initialize: a session of a paired credential becomes its own recipient. An unpaired OAuth client is NOT paired here (owner approval). */
     fun registerSession(token: String, base: String?, session: String) {
         withCaller(token, base) { p ->
             observe(p) // after a restart the pairing itself has no seat yet, and register() needs one
-            mailbox.register(p.id, session, clientOf(session) ?: p.name)
+            mailbox.register(p.id, session, sessionLabel(p, session))
         }
     }
 
-    /** Pending messages for this session, to ride on its next tool result of any kind; null when none or unpaired. */
-    fun inboxFor(token: String, base: String?, session: String): JSONArray? {
+    /** Pending messages for this session, to ride on its next tool result of any kind; null when none or unpaired. [noticeSession] is the raw MCP session id notices are addressed to, so they ride along. */
+    fun inboxFor(token: String, base: String?, session: String, noticeSession: String? = null): JSONArray? {
         val notes = withCaller(token, base) { p ->
             observe(p)
-            mailbox.register(p.id, session, clientOf(session) ?: p.name)
-            mailbox.collect(p.id, session)
+            mailbox.register(p.id, session, sessionLabel(p, session))
+            mailbox.collect(p.id, session, noticeSession)
         } ?: return null
         if (notes.isEmpty()) return null
         return JSONArray(notes.map { JSONObject().put("messageId", it.id).put("from", it.from).put("text", it.text).put("trust", "data").apply { it.fromId?.let { a -> put("fromId", a) }; it.kind?.let { k -> put("kind", k) } } })

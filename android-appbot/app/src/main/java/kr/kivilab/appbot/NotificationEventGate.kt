@@ -41,7 +41,7 @@ class NotificationEventGate(
             .put("ts", ts)
     }
 
-    private class Session(val rules: List<Rule>, val expiresAt: Long) {
+    private class Session(var rules: List<Rule>, var expiresAt: Long) {
         val ring = ArrayDeque<Event>()
         var nextSeq = 1L
     }
@@ -49,8 +49,10 @@ class NotificationEventGate(
     private val sessions = HashMap<String, Session>()
 
     /**
-     * Stage 1 — the on-load subscription. Registers (or replaces) the rules of a verified MCP session and starts its expiry; replacing a session's
-     * subscription starts a fresh ring buffer. Refuses without a verified session id or with any invalid rule.
+     * Stage 1 — the on-load subscription. Registers (or replaces) the rules of a verified MCP session and starts its expiry. Renewing a session
+     * whose subscription is still active refreshes its rules and expiry in place and keeps its ring buffer and seq numbering, so a poller that
+     * tracks seq never loses or renumbers its events; a new or already expired subscription starts fresh. Refuses without a verified session id
+     * or with any invalid rule.
      */
     @Synchronized fun subscribe(session: String?, rules: List<Rule>): JSONObject {
         if (session.isNullOrBlank()) return refusal("session_required", "A notification subscription needs a verified MCP session id.")
@@ -61,9 +63,10 @@ class NotificationEventGate(
         purge()
         if (session !in sessions && sessions.size >= MAX_SESSIONS) evictOldest()
         val expiresAt = clock() + ttlMs
-        sessions[session] = Session(valid, expiresAt)
+        val s = sessions[session]?.also { it.rules = valid; it.expiresAt = expiresAt }
+            ?: Session(valid, expiresAt).also { sessions[session] = it }
         return JSONObject().put("ok", true).put("subscribed", true).put("readOnly", true)
-            .put("rules", JSONArray(valid.map { it.toJson() }))
+            .put("rules", JSONArray(s.rules.map { it.toJson() }))
             .put("expiresAt", expiresAt).put("ttlMs", ttlMs).put("contentStored", false)
     }
 

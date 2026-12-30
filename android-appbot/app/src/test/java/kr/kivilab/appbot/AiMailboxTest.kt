@@ -193,6 +193,36 @@ class AiMailboxTest {
         assertTrue(live.receive("missing", waitMs = 5_000).isEmpty())
     }
 
+    @Test fun aWakeThatLandsBetweenFetchAndWaitIsNotMissed() {
+        // The clock sends a message at the exact moment after fetch() released the lock and before wait() starts.
+        var calls = 0
+        var armAt = -1
+        var sent = false
+        var to = ""
+        var live: AiMailbox? = null
+        val timed = AiMailbox {
+            calls++
+            if (armAt >= 0 && calls == armAt + 3 && !sent) { sent = true; live!!.send("a", to, "wake", "k") }
+            0L
+        }
+        live = timed
+        timed.seen("a", "A"); timed.seen("b", "B")
+        to = timed.peers().single { it.name == "B" }.id
+        armAt = calls
+        val started = System.nanoTime()
+        val notes = timed.receive("b", waitMs = 10_000)
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000
+        assertEquals("wake", notes.single().text)
+        assertTrue("returned after ${elapsedMs}ms: the wake landed between fetch and wait and was slept over", elapsedMs < 500)
+    }
+
+    @Test fun pendingCountsNoticesForTheRawSessionWhenAsked() {
+        box.seen("p1", "Pair", "p1")
+        box.notice("p1", "S", "task_done", "done")
+        assertEquals(0, box.pending("p1", "local-S"))
+        assertEquals(1, box.pending("p1", "local-S", "S"))
+    }
+
     @Test fun headerlessNamedCallerGetsItsOwnSeatOnTheSameToken() {
         val plain = peer("default")
         val duet = AiNotificationTools.seatOf(null, "Duet")
