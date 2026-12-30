@@ -1,36 +1,34 @@
 {
   "id": "wkhush-token-dsp-lessons-20261230",
   "app": "wkappbot-sdk",
-  "title": "WK-Hush shorthand DSP lessons (numbers only): B2_drop7_rank drops Band 0 and re-ranks 7 bands (whisper->voiced top1 x6.9), bit 15 resonance flag 0x8000 (& 0x7FFF hash unchanged), M1s stationarity broadband background subtraction + adaptive gate (clean 100%, stationary noise 0 dB x2.35), wk_speaker_fp 8-D fingerprint",
-  "title_ko": "속삭속기 음토큰·DSP 실증 교훈 (drop7·bit15·M1s·화자지문)",
-  "desc": "Code-free lessons from 2026-12-30/31 WK-Hush shorthand research: (1) B2_drop7_rank excludes Band 0 and re-ranks the remaining 7 bands - whisper->voiced top1 3.09->21.28% (x6.9), top5 11.72->49.55%, recall@24 26.70->70.89%, derived index frames_no_band0 +14.49 MiB, 32,768-entry LUT; (2) bit 15 (0x8000) marks resonance frames (not a new syllable attack), hashed and bit-cast with & 0x7FFF so frames_sha256 is unchanged; (3) M1s stationary (정상성) broadband noise-floor subtraction + adaptive gate: the false-positive suppression hypothesis was rejected, but M1s keeps clean at 100% and lifts stationary-noise 0 dB survival 19.5->45.8% (x2.35); M2 HPSS rejected (clean collapses to ~70%); (4) wk_speaker_fp 8-D fingerprint: synthetic voiced 0.474->0.777, FLEURS matched 0.779, silence/noise/rumble rejected 100%, raw and same-sex limits stated. Korean keywords: 속삭속기, 울림차, 밴드0, 배경감산, 적응게이트, 화자지문, 음토큰.",
+  "title": "WK-Hush shorthand token/DSP lessons (2026-12-30/31): pointer to the private core kiexpert/WKAppBot (wkhush/); public copy keeps only the frozen wk_token_spec.hpp + 90-check contract test",
+  "title_ko": "속삭속기 음토큰·DSP 교훈 — 비공개 코어 포인터",
+  "desc": "Pointer skill for the 2026-12-30/31 WK-Hush shorthand token and DSP work. The lessons themselves - implementation, tuned parameters, feature lists, gate thresholds and measurement tables - live only in the private core kiexpert/WKAppBot under wkhush/. The public kiexpert/wkappbot-sdk repo carries only the frozen reference snapshot experiments/wk-shorthand-cpp/wk_token_spec.hpp and its 90-check contract test tests/test_wk_token_spec.cpp. Korean keywords: 속삭속기, 음토큰, Rank15, 비공개 코어, 동결 헤더, 포인터.",
   "steps": [
-    "TRIGGER: you compare Rank15 tokens for whispered speech and a voiced Band 0 dominates the band order. ACTION: B2_drop7_rank drops Band 0 (the low band) and re-ranks the remaining 7 bands relative to each other: whisper->voiced top1 3.09->21.28% (x6.9), top5 11.72->49.55%, recall@24 26.70->70.89%, whisper speed=2 top1 0.94->10.97% (x11.7); collisions 0 (308 groups, 632 labels unchanged), unique tokens 2,934/3,256 unchanged, top-1 tie 17.3->26.5% (keep every tied answer). Simple masking (B1), 0.25x attenuation and the set variant (B2s) were rejected. Keep the original 8-band index and add a derived frames_no_band0 index (+14.49 MiB = +9.73 frames_no_band0 + 4.75 ko-whisper partial): one 32,768-entry LUT replaces the DTW loop (~4 ms) without touching it, because Band 0 sits in slot 0 for 92% of voiced frames and 27% of whisper, so naive masking misaligns. Derived lookup p50/p95 0.007/0.0078 ms vs 19.03/20.40 ms non-indexed (#1690, FNV-1a 0x2957cbcb7786d105, 31/31).",
-    "TRIGGER: a frame is not a new syllable attack (t0) - a tail, reverb or connected resonance. ACTION: set bit 15 (0x8000) as the resonance flag. As a signed int16 it reads negative (-32768..-1); hashing and bit operations use uint16_t with & 0x7FFF so the original is unchanged (frames_sha256 compatible). Measured on 13,140 clips / 505,884 frames: t0 40.66% vs resonance 59.34% (clean 53.1% -> reverb 64.1%; tempo 0.7/1.0/1.5 = 42.0/56.3/70.5%); & 0x7FFF hash invariance 13,140/13,140. Keeping t0 only raises whisper->voiced top5 62.2->85.1% but drops reverb top1 50.0->40.5% - resonance is a resource to switch on and off, not to throw away.",
-    "TRIGGER: accompaniment or stationary noise (air-conditioner, engine) hides speech tokens, and you want to stop false tokens from the accompaniment alone. ACTION: measured 2026-12-31 - false-positive suppression failed for every method (the accompaniment-only side kept the same false tokens); reject that goal. Adopted instead: M1s stationarity broadband background subtraction + adaptive gate (opt-in, ML 0, ~155 KB per channel, ~90x realtime; recommended r_lo 0.16, r_hi 0.24, q=20, W=151, beta_max 1.5, gmin 0.1, 512-point Hann / hop 160, 3x3 gain smoothing). Clean is no-regression (Hush vocal 45/45 = 100%, hint 100%; FLEURS 406->408 tokens = 100%, hint 98.3%, bc 1.0000); FLEURS+accompaniment +5 dB 40.3->51.4%, 0 dB 26.4->38.2%; Hush+accompaniment 0 dB 45.2->59.3%; stationary noise 0 dB 19.5->45.8% (x2.35). Rejected: M2 HPSS (clean collapses to ~70%, hint 0-9%), M3 composite, --lowfreq-guard on by default (FLEURS 71.9%), combining B2_drop7 as preprocessing (gain 0). Limits: no lyric ground truth (measured through Hush/FLEURS mixes, side proxy and STT), stationary noise was synthesized.",
-    "TRIGGER: you compare speakers with the single-byte speaker hint. ACTION: wk_speaker_fp is an 8-D fingerprint from gated frame medians (log_f0, h1h2_db, 8-band centroid/spread/slope, bc1/bc2, VTLN-robust log2(F2/F1)) plus an 8-byte int8 code (255 = invalid); gate rms >= -45 dBFS AND snr >= 3 dB (running-min noise floor) AND lf_share(<250 Hz) <= 0.80; voiced log-F0 IQR > 0.75 oct invalidates the pitch dimension. Results: synthetic 5-cluster voiced+clean AUROC 0.500->0.734 (EER 0.50->0.30); voiced across all noises 0.474->0.777 (EER 0.52->0.27); FLEURS ko_kr matched 0.779 (EER 0.28) vs hint 0.750; silence, white noise and low rumble rejected 100%. Honest limits: on FLEURS raw (whole-utterance pairs) and same-sex hard negatives the old default hint is higher (0.738 vs 0.663; 0.643 vs 0.532); synthetic near pairs keep overall 0.59-0.60; the constants are a fixed prior, not x-vector grade; not yet wired into the realtime pipeline.",
-    "TRIGGER: you cite these lessons in a public doc or skill. ACTION: numbers and concepts only - the implementation lives in the private core (wkhush/); the public repo carries only the frozen experiments/wk-shorthand-cpp/wk_token_spec.hpp and its 90-check contract test. Date every number, name the rejected hypotheses, and say which results are synthetic or small-sample.",
-    "NAVIGATION: rules -> wkhush-token-dsp-lessons-20261230; evaluation protocols and parameters -> wkhush-token-dsp-lessons-20261230-howto; dated measurement tables and limits -> wkhush-token-dsp-lessons-20261230-ref; public/private boundary -> wkappbot-core-sdk-public-split; older dictation token work -> appbot-dictation-speaker-rhythm-noise-tokens."
+    "TRIGGER: you need the WK-Hush shorthand token or DSP lesson details (parameters, features, thresholds or measurements). ACTION: read them in the private core kiexpert/WKAppBot under wkhush/ (wkhush/shorthand-cpp and the related rank15 modules). The public repo keeps no tuned parameters, feature lists, gate thresholds or measurement tables.",
+    "TRIGGER: you cite these lessons in a public doc, skill or PR. ACTION: point to the private core path instead of copying details. The public copy stays a short pointer: experiments/wk-shorthand-cpp/wk_token_spec.hpp (frozen reference snapshot) and tests/test_wk_token_spec.cpp (90 checks). Public cleanup Draft PR #1714 keeps only those two files with pointer READMEs.",
+    "TRIGGER: you need the public/private boundary for this material. ACTION: follow wkappbot-core-sdk-public-split - implementation and results go to the private core; the public SDK carries only the frozen header, its contract test, integration PRs and code-free commentary.",
+    "NAVIGATION: rules -> wkhush-token-dsp-lessons-20261230; this howto -> wkhush-token-dsp-lessons-20261230-howto; dated pointer snapshot -> wkhush-token-dsp-lessons-20261230-ref; public/private boundary -> wkappbot-core-sdk-public-split; older dictation token work -> appbot-dictation-speaker-rhythm-noise-tokens."
   ],
   "requirements": [
     {
       "cmd": "wkappbot skill read wkhush-token-dsp-lessons-20261230",
-      "expect": "code-free numbers and rules for drop7, bit 15, M1s and wk_speaker_fp",
+      "expect": "pointer to the private core for the WK-Hush shorthand token and DSP lessons",
       "prompt": null
     },
     {
       "cmd": "wkappbot skill read wkhush-token-dsp-lessons-20261230-howto",
-      "expect": "evaluation protocols, parameters and where the code and public pointer live",
+      "expect": "where the private core material lives and how to run the public contract test",
       "prompt": null
     },
     {
       "cmd": "wkappbot skill read wkhush-token-dsp-lessons-20261230-ref",
-      "expect": "dated 2026-12-30/31 measurement tables and limits",
+      "expect": "dated 2026-12-31 pointer snapshot",
       "prompt": null
     },
     {
       "cmd": "wkappbot skill read wkappbot-core-sdk-public-split",
-      "expect": "public/private boundary for these results",
+      "expect": "public/private boundary for this material",
       "prompt": null
     }
   ],
@@ -39,34 +37,17 @@
     "wkhush",
     "Rank15",
     "token",
-    "B2_drop7_rank",
-    "frames_no_band0",
-    "Band-0",
-    "bit-15",
-    "resonance",
-    "0x8000",
-    "0x7FFF",
-    "M1s",
-    "stationarity",
-    "HPSS",
-    "speaker-fp",
-    "wk_speaker_fp",
-    "AUROC",
-    "EER",
+    "pointer",
+    "private-core",
+    "WKAppBot",
     "속삭속기",
-    "울림차",
-    "밴드0",
-    "배경감산",
-    "적응게이트",
-    "화자지문",
     "음토큰",
+    "비공개코어",
+    "동결헤더",
     "3tier",
     "core",
     "t1",
-    "토큰DSP",
-    "랭크",
-    "비트15",
-    "음향벤치마크"
+    "토큰DSP"
   ],
   "source_refs": [
     "experiments/wk-shorthand-cpp/wk_token_spec.hpp",
