@@ -660,17 +660,18 @@ Do not use the name to imply endorsement or affiliation without written permissi
 
 ---
 
-## 🎵 Theme Song — 달려라 오빠, 허쉬 천이십사 (WK-Hush 1024)
+## 🎵 Theme Songs — 달려라 오빠, 허쉬 천이십사 · 허쉬 부르스 (WK-Hush 1024)
 
-[![Album cover for the WK-Hush 1024 theme song, 달려라 오빠, 허쉬 천이십사](https://github.com/kiexpert/wkappbot-sdk/releases/download/theme-song-wkhush-1024-v1/wkhush-1024-theme-cover.png)](https://github.com/kiexpert/wkappbot-sdk/releases/tag/theme-song-wkhush-1024-v1)
+Two official **WK-Hush 1024** theme songs for the whisper-shorthand engine (*속삭속기*) — a 2:00 Korean synth-rock pop anthem and a 2:00 Korean semi-trot, hosted as release assets.
 
-The official **WK-Hush 1024** theme song — a 2:00 Korean synth-rock pop anthem for the whisper-shorthand engine (*속삭속기*).
+| 🎸 1st single — Synth-rock pop | 🕺 2nd single — Trot |
+|:---:|:---:|
+| [![Album cover: 달려라 오빠, 허쉬 천이십사](https://github.com/kiexpert/wkappbot-sdk/releases/download/theme-song-wkhush-1024-v1/wkhush-1024-theme-cover.png)](https://github.com/kiexpert/wkappbot-sdk/releases/tag/theme-song-wkhush-1024-v1) | [![Album cover: 허쉬 부르스 (오빠의 올그린)](https://github.com/kiexpert/wkappbot-sdk/releases/download/theme-song-wkhush-1024-v1/wkhush-1024-trot-cover.png)](https://github.com/kiexpert/wkappbot-sdk/releases/tag/theme-song-wkhush-1024-v1) |
+| **《달려라 오빠, 허쉬 천이십사》** | **《허쉬 부르스 (오빠의 올그린)》** |
+| *"달려라 오빠, 허쉬 천이십사! 속삭임도 놓치지 마, 여섯 점 구 배로 뛰어가!"*<br>*(Run, oppa — Hush 1024! Don't miss even a whisper — sprint at 6.9×!)* | *"어기여차 달려라, 오빠의 허쉬 부르스!"*<br>*(Heave-ho, run — oppa's Hush blues!)* |
+| 🎧 **[Listen / download MP3 (2.8 MB)](https://github.com/kiexpert/wkappbot-sdk/releases/download/theme-song-wkhush-1024-v1/wkhush-1024-theme-song.mp3)** | 🎧 **[Listen / download MP3 (2.8 MB)](https://github.com/kiexpert/wkappbot-sdk/releases/download/theme-song-wkhush-1024-v1/wkhush-1024-trot-song.mp3)** |
 
-> 🎤 *"달려라 오빠, 허쉬 천이십사! 속삭임도 놓치지 마, 여섯 점 구 배로 뛰어가!"*
-> ("Run, oppa — Hush 1024! Don't miss even a whisper — sprint at 6.9×!")
-
-- 🎧 **[Listen / download the MP3 (2:00, 192 kbps, 2.8 MB)](https://github.com/kiexpert/wkappbot-sdk/releases/download/theme-song-wkhush-1024-v1/wkhush-1024-theme-song.mp3)**
-- 🖼️ **[Album cover PNG (1024×1024)](https://github.com/kiexpert/wkappbot-sdk/releases/download/theme-song-wkhush-1024-v1/wkhush-1024-theme-cover.png)**
+- 🖼️ Album covers (PNG, 1024×1024): [1st single](https://github.com/kiexpert/wkappbot-sdk/releases/download/theme-song-wkhush-1024-v1/wkhush-1024-theme-cover.png) · [2nd single](https://github.com/kiexpert/wkappbot-sdk/releases/download/theme-song-wkhush-1024-v1/wkhush-1024-trot-cover.png)
 - 📦 **[Release page & notes](https://github.com/kiexpert/wkappbot-sdk/releases/tag/theme-song-wkhush-1024-v1)**
 
 ---
