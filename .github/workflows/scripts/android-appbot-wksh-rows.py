@@ -190,6 +190,8 @@ def main():
                 or "/system/bin" not in lines[2].split(":") or not more_rows.work_folder(a.get("workDir", ""))):
             return a
     row("HOME, TMPDIR, PATH", environment)
+    if want == "wksh":  # the shell itself must give a child without HOME one; system-sh has no $BASH
+        row("a shell started without HOME", says('env -u HOME "$BASH" -c \'echo "$HOME"\'', "/\n"))
 
     def work_dir():
         a = exec_("echo made > wksh-row.txt && echo ok")
