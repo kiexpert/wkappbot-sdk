@@ -112,8 +112,8 @@ echo "cloudflared --version -> $VERSION_OUT"
 echo "$VERSION_OUT" | grep -qi "cloudflared" || { echo "FAIL: bundled cloudflared did not exec from nativeLibraryDir"; exit 1; }
 
 tap_if_present() {
-  adb shell rm -f /sdcard/ui.xml; rm -f ui.xml   # a failed dump must not leave the previous screen to be read again
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  rm -f ui.xml; adb shell rm -f /sdcard/ui.xml || return 1   # a failed dump must not leave the previous screen to be read again
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null || true   # its exit code is not reliable: the pulled file judges it
   adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
   coords="$(python3 - "$1" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
@@ -137,8 +137,8 @@ PY
 # a stable selector independent of the (now Korean) visible label text.
 LOOKS=""   # what each look that missed had on screen (resource ids only), for the step that prints it
 tap_by_resid() {
-  adb shell rm -f /sdcard/ui.xml; rm -f ui.xml   # a failed dump must not leave the previous screen to be read again
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  rm -f ui.xml; adb shell rm -f /sdcard/ui.xml || return 1   # a failed dump must not leave the previous screen to be read again
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null || true   # its exit code is not reliable: the pulled file judges it
   adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || { LOOKS="${LOOKS}look for $1: no dump
 "; return 1; }
   coords="$(python3 - "$1" <<'PY'
@@ -303,7 +303,7 @@ except Exception as e:
 PY
   adb shell dumpsys window windows 2>/dev/null | tr -d '\r' | grep -E "Window #|mFrame|isOnScreen|touchable" | head -24 >&2 || true
 }
-settings_open_required() { settings_open || { echo "FAIL: could not expand Home's 고급 설정 section" >&2; cat ui.xml >&2 2>/dev/null; exit 1; }; }
+settings_open_required() { settings_open || { echo "FAIL: could not expand Home's 고급 설정 section" >&2; grep -o 'resource-id="[^"]\+"' ui.xml >&2 2>/dev/null; exit 1; }; }
 settings_close_required() { settings_close || { echo "FAIL: could not collapse Home's 고급 설정 section" >&2; exit 1; }; }
 # The Home screen keeps the service switches under a collapsed "Advanced" section: tap one of them,
 # opening Advanced first when the switch is not on screen, and closing it again so the layout the
