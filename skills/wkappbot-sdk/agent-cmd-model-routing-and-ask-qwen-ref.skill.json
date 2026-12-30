@@ -1,0 +1,63 @@
+{
+  "id": "agent-cmd-model-routing-and-ask-qwen-ref",
+  "app": "wkappbot-sdk",
+  "title": "Agent.cmd routing ref: r2027 measurements - myqwen no_paired_ai_for_model verbatim, ai_list 9 recipients, ask_qwen answer with [road: gateway, myqwen], codex needs_login, sector 3a6cdca34ece agy run, qwen.js constants",
+  "title_ko": "폰 섹터 모델 라우팅 ref (r2027 실측·오류 원문)",
+  "desc": "T3 ref for agent-cmd-model-routing-and-ask-qwen. Dated 2026-12-31 measurements on build r2027 (7.14.826.2027): the verbatim no_paired_ai_for_model answer and its 7 name variants, ai_list entries, --help/no-arg errors, the ask_qwen answer text and footer, codex needs_login, the successful agy sector 3a6cdca34ece of PR #1715, and the qwen.js door constants.",
+  "steps": [
+    "BUILD r2027 (7.14.826.2027, 2026-12-31 ~07:17-07:24 KST): MCP serverInfo 7.14.826.2027 after install (7.14.813.1994 before), core bundled 7.14.826.2027, python 3.14.11, node 24.24.0. Zero screen changes during all calls below (no app launch, no UI touch).",
+    "AGENT.CMD ERRORS (verbatim): no args -> {\"ok\":false,\"error\":\"invalid_arguments\",\"message\":\"--model is required (the AI that should do the sector task)\"}; --help -> {\"ok\":false,\"error\":\"invalid_arguments\",\"message\":\"unknown argument --help\"}. --model myqwen with a 301-char read-only brief that passed the 3-line skill-read guard -> {\"ok\":false,\"error\":\"no_paired_ai_for_model\",\"message\":\"no paired, connected AI matches --model myqwen; ai_list shows who is connected\"}. The same error came for myqwen, qwen, Qwen, 마이큐웬, my-qwen, myqwen-local, ask-qwen, through both wkappbot_cli [\"exec\",\"Agent.cmd\",...] and the core short form [\"agent\",...]. No sectorId, no state (refused before dispatch), no sector_answer; ai_recv (leaseSeconds 45) returned messages:[].",
+    "AI_LIST on r2027 (9 recipients, every canReceive false): ChatGPT (6aad9673), ChatGPT (809ec431), ChatGPT (2ece), ChatGPT (8b6a, created after the install), ChatGPT (c093), ChatGPT · git-status-auth-check (f672, isSelf), 기본 (9698047c), 연결된 AI (0bb8c8f5), 연결된 AI (a927b7d1). No qwen name. No qwen executable in $HOME/bin, $HOME/.local/bin or .wkpkg.",
+    "ROUTING LOGIC (r2027 source): --model that names a local model runs an on-phone sector (agy / agy-*, Antigravity CLI Gemini; codex, ChatGPT account needing sign-in); otherwise the first paired AI whose name contains the --model string (self excluded) receives a sector_task; the brief guard requires 3+ 'wkappbot skill read <id>' lines. Source: android-appbot/app/src/main/java/**/appbot/AgentDispatch.kt, McpDispatcher.kt (no_paired_ai_for_model), android-appbot/scripts/agent-dispatch-ci.py.",
+    "ASK_QWEN MEASURED ANSWER (same question as the myqwen test; tools/call ask_qwen): '저는 Alibaba Group의 Qwen입니다. / B2_drop7_rank는 Band 0(무음/소음)의 간섭을 제거하여 음성 구간(Band 1~7)의 에너지 대비 비율을 명확히 하고, 이를 통해 음성 시작점의 경계 정밀도를 높여 리콜을 개선합니다. / [road: gateway, myqwen]'. Generic explanation only - it did not touch the whisper-to-voiced recall mechanism, and cannot see the phone's tools. The same myqwen model is also POST /v1/chat/completions (model \"myqwen\").",
+    "QWEN.JS CONSTANTS (public gateway source android-appbot/cloudflare-gateway/src/qwen.js): MODEL_NAME myqwen; MAX_OUTPUT_TOKENS 800; MAX_BODY 200_000; DAY_NEURONS 10_000; CHAT_NEURONS 6_000; ASK_TOOL schema {prompt <= 20000 required, context <= 40000 optional, additionalProperties false}; temperature 0.2; answer footer '[road: gateway, myqwen]' (+ cut notice '[the answer was cut at the 800-token limit]'); secret-shaped text regex refused before the model call; gateway BASE https://wkappbot-mcp.kiexpert.workers.dev; route /v1/chat/completions in index.js; nothing of a prompt or answer is logged or stored; the gateway starts no tool.",
+    "AGY SECTOR MEASURED (PR #1715, 2026-12-31 ~07:00-07:05 KST): wkappbot_cli [\"exec\",\"Agent.cmd\",\"--model\",\"agy\",\"--brief\", ...] -> task_done 'task 242de32b228b4b9d (wkappbot_cli) done: {\"ok\":true,\"sectorId\":\"3a6cdca34ece\",\"to\":\"agy\",\"state\":\"running\",\"note\":\"the answer returns through ai_recv\"}' -> ai_recv messages of kind sector_answer in 9 parts, read-only analysis applied to the PR design; 0 screen changes. ai_ack was refused after the skills-lock expired (left unacknowledged).",
+    "CODEX: --model codex (ChatGPT account) answers needs_login with a one-time loopback URL the owner opens in the phone's own browser within 5 minutes; nothing is started until then; re-sending while the listener is alive returns the same URL. Sector limit 20 minutes (SECTOR_MS = 20 * 60_000)."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read agent-cmd-model-routing-and-ask-qwen-ref",
+      "expect": "dated r2027 measurements and verbatim answers",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read agent-cmd-model-routing-and-ask-qwen",
+      "expect": "rules for Agent.cmd --model agy/codex and myqwen = ask_qwen",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read agent-cmd-model-routing-and-ask-qwen-howto",
+      "expect": "exact MCP calls for dispatch, ai_recv, ask_qwen and /v1/chat/completions",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": "wkappbot_cli",
+  "tags": [
+    "appbot",
+    "Agent.cmd",
+    "ref",
+    "3tier",
+    "measurement",
+    "r2027",
+    "myqwen",
+    "ask_qwen",
+    "no_paired_ai_for_model",
+    "ai_list",
+    "agy",
+    "codex",
+    "실측",
+    "마이큐웬"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/AgentDispatch.kt",
+    "android-appbot/app/src/main/java/**/appbot/McpDispatcher.kt",
+    "android-appbot/cloudflare-gateway/src/qwen.js",
+    "android-appbot/cloudflare-gateway/src/index.js",
+    "android-appbot/scripts/agent-dispatch-ci.py"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

@@ -1,0 +1,63 @@
+{
+  "id": "appbot-github-tools-owner-git-exec-gh-ref",
+  "app": "wkappbot-sdk",
+  "title": "AppBot GitHub tools ref: r2027 (7.14.826.2027) measurements - github_sign_in_expired strings, exec gh 17 refused forms and 9 allowed, #1683 bridge contract, #1642 refresh token, 403 message, push-owner-gate refusal texts",
+  "title_ko": "앱봇 GitHub 도구 ref (r2027 실측·거부 17형·오류 원문)",
+  "desc": "T3 ref for appbot-github-tools-owner-git-exec-gh. Dated 2026-12-31 measurements on build r2027 (7.14.826.2027): exact github_sign_in_expired answers for github_get_user_login and exec gh auth status, the #1683 ExecGhAuth bridge contract (17 refused forms, 9 allowed, 7/7 tests, env isolation from bash/sh/python3/node/wasm/agy), #1642 refresh token renewal, the 403 workflows message, the two push-owner-gate refusal texts, and PR states.",
+  "steps": [
+    "BUILD CHECK 2026-12-31 ~07:17-07:24 KST: apk_update_status installedVersionCode 2027 = latestVersionCode 2027 ('7.14.826.2027', lastCheck uptodate, latestSha256 64539c6925994746a29b8f0786cd401f453b1d15c5e93eb901a062d5da5fc8e8); core_status coreVersion 7.14.826.2027 coreOrigin bundled, python 3.14.11, node 24.24.0, shell wksh. Before this install the MCP serverInfo answered 7.14.813.1994; after the install it answered 7.14.826.2027.",
+    "OWNER GIT ON r2027: github_get_user_login -> {\"error\":\"github_sign_in_expired\",\"message\":\"The GitHub sign-in on this phone expired. Run `wkappbot git login` again, then repeat this call.\"}. wkappbot_cli [\"exec\",\"gh\",\"auth\",\"status\"] -> {\"ok\":false,\"error\":\"github_sign_in_expired\",\"message\":\"exec gh: The GitHub sign-in on this phone expired. Run `wkappbot git login` again, then repeat this call. No command was run and no GitHub token was used.\"} (212 B, no token printed). So both Owner Git and the bundled gh were still not re-enrolled right after the install.",
+    "EXEC GH SAFE BRIDGE (#1683, PR still OPEN on public main; behaviour answered on r2027): token GH_TOKEN/GITHUB_TOKEN set only in the gh child env for the call; removed from exec bash -c, sh, python3, node, wasm and agy children (ExecGhAuth.processEnvironment -> null -> ProcessBuilder.environment().remove; RuntimeHost.spawn clears it; ShellTool.run / childEnvironment strip it; ShellTool.runProgram(ghToken) is called only from ExecTool.runBundled when name == gh). No token file is written (no ~/.config/gh/hosts.yml; 0 B). Auth vault: refresh token prefix ghr_; renewIfDue reuses #1642 (renew once up to 10 minutes before expiry). Informational gh calls (--version/--help/help/version, pr list --help) skip token resolution.",
+    "17 REFUSED FORMS (argsRefusal, message carries the rule name only, 0 bytes of any ghp_ value): auth token; auth token -h <host>; -R o/r auth token; -h github.com auth token; --hostname github.com auth status --show-token; auth git-credential get; auth status --show-token; auth status -t; auth status --show-token=true; auth -h ... token; auth login; auth login --with-token; auth refresh; auth setup-git; auth token <secret>; and the -h/--hostname value-flag-skipping forms of the same list (tested 17 forms total). ALLOWED (9 tested): auth status, auth status --show-token=false, auth logout, auth --help, pr list, pr view, api ... -f body=<secret>, issue view, run view. Real gh 2.102 confirmed: gh -h github.com auth status runs auth status (so -h is a value flag and must be skipped when parsing).",
+    "BRIDGE ANSWERS: not_enrolled (no Owner Git enrollment; message names wkappbot git login); github_sign_in_expired (refresh token rejected, stored credential kept); github_sign_in_renew_later (refresh network failure, stored kept); github_app_config_changed (App config changed). All ok:false, gh not run, token not injected. Debug/emulator build: Result.Off -> gh runs without a token as before. Unit test ExecGhOwnerAuthTest 7/7 PASS (plus existing ExecGhRouteTest 7/7, OwnerSignInKeptTest 6/6); honest limit: while the gh child runs, its /proc/<pid>/environ holds the token, and a same-uid /proc scan is not blocked; real-device exec gh success was not measured yet because the phone is not re-enrolled.",
+    "WORKFLOWS 403: POST repos/{repo}/git/trees with a .github/workflows/** blob -> 403 'Resource not accessible by integration'; deleting a workflow file is allowed. Measured on PR #1714 (7 expected FAIL jobs) and PR #1715 (workflow patch attached in the PR body <details>, local file workflows.patch, git apply --check PASS on the PR head).",
+    "PUSH-OWNER-GATE TEXTS: '[push-owner-gate] refused: pushing as unresolved, not the owner account' (private core PR #384 worktree) and '[push-owner-gate] refused: company/LDAP account PC, never push to github.com or gitlab.com' (company PC). Both PRs #384 and #1714/#1715 were created through the Git Data API after the refusal, with the remote tree sha checked against the local commit tree.",
+    "PR STATES 2026-12-31 07:36 KST: #1642 MERGED 2026-12-30T02:20:48Z (11:20 KST); #1712 MERGED 2026-12-30T21:09:13Z; #1716 MERGED 2026-12-30T22:17:02Z; #1683 OPEN; #1690 OPEN; #1688 OPEN; #1681 OPEN; #1714 OPEN Draft; #1715 OPEN MERGEABLE; private #384 OPEN."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-github-tools-owner-git-exec-gh-ref",
+      "expect": "dated r2027 measurements and exact error strings",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-github-tools-owner-git-exec-gh",
+      "expect": "decision rules for Owner Git, exec gh bridge, expiry, 403 and Git Data API",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-github-tools-owner-git-exec-gh-howto",
+      "expect": "exact MCP calls, gh commands and the Git Data API script shape",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": "wkappbot_cli",
+  "tags": [
+    "appbot",
+    "github",
+    "ref",
+    "3tier",
+    "measurement",
+    "r2027",
+    "owner-git",
+    "exec-gh",
+    "github_sign_in_expired",
+    "17-forms",
+    "403",
+    "push-owner-gate",
+    "실측",
+    "오류문"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/ExecGhAuth.kt",
+    "android-appbot/app/src/main/java/**/appbot/OwnerGitWorkspace.kt",
+    "android-appbot/app/src/main/java/**/appbot/ExecTool.kt",
+    "android-appbot/app/src/main/java/**/appbot/ShellTool.kt",
+    "android-appbot/app/src/main/java/**/appbot/RuntimeHost.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

@@ -1,0 +1,63 @@
+{
+  "id": "agent-cmd-model-routing-and-ask-qwen-howto",
+  "app": "wkappbot-sdk",
+  "title": "Agent.cmd routing howto: exact wkappbot_cli exec Agent.cmd calls, 300-char read-only brief template, ai_recv / ai_ack loop, ask_qwen MCP call, POST /v1/chat/completions curl, error codes and limits",
+  "title_ko": "폰 섹터 모델 라우팅 howto (호출·브리프·ai_recv·ask_qwen)",
+  "desc": "T2 howto for agent-cmd-model-routing-and-ask-qwen. Paste-ready calls: MCP gates, wkappbot_cli exec Agent.cmd --model agy --brief with a three-line skill-read guard, ai_recv polling (leaseSeconds 45) and ai_ack, ai_list, ask_qwen via tools/call, POST https://wkappbot-mcp.kiexpert.workers.dev/v1/chat/completions with model myqwen (curl and response shape), and the exact error codes.",
+  "steps": [
+    "MCP SESSION AND GATES: initialize -> mcp-session-id header -> notifications/initialized; wkappbot_cli {\"args\":[\"skill\",\"read\",\"on-load\"],\"budget\":200000}; a 3+ word wkappbot_cli {\"args\":[\"skill\",\"search\",\"agent cmd phone sector\"]}; read the top hit. Then call tools/call with {\"name\":\"wkappbot_cli\",\"arguments\":{\"args\":[...]}}.",
+    "DISPATCH: wkappbot_cli {\"args\":[\"exec\",\"Agent.cmd\",\"--model\",\"agy\",\"--brief\",\"<BRIEF>\"]} where BRIEF is one string with newlines: three lines 'wkappbot skill read <id>' (for example appbot-phone-builtin-tools, agent-cmd-parallel-sectors-and-gates, on-load), then a one-line header such as '[읽기전용·쓰기금지] ...' and numbered tasks. Measured working brief length 301 chars (read-only check) and 584-597 chars (analysis); keep <= ~900 chars because the phone cuts the brief near 920. The call answers as a task_done ai_recv message: task <task_id> (wkappbot_cli) done: {\"ok\":true,\"sectorId\":\"<12 hex>\",\"to\":\"agy\",\"state\":\"running\",\"note\":\"the answer returns through ai_recv\"}.",
+    "RECEIVE: ai_recv {\"timeoutMs\":15000} -> {\"ok\":true,\"leaseSeconds\":45,\"messages\":[{\"messageId\":\"...\",\"from\":\"AppBot\",\"kind\":\"task_done\"|\"sector_answer\",\"text\":\"[1/9] [sector <id>] ...\"}]}. Poll until the parts end; a lease is 45 s, so call again with timeoutMs 15000. ai_ack {\"messageId\":\"...\"} acknowledges (it can be refused if the skills-lock expired; then record the parts and report).",
+    "PAIRED AI LIST: ai_list {} -> {\"ok\":true,\"recipients\":[{\"name\":\"ChatGPT\",\"canReceive\":false,...},...,{\"name\":\"기본\"},{\"name\":\"연결된 AI\"}]}. On r2027 no recipient carries a qwen name and all canReceive were false; --model falls back to a recipient whose name contains the model string, which is why --model myqwen ends in no_paired_ai_for_model.",
+    "ASK_QWEN (MCP, gateway answers even with the phone offline): tools/call {\"name\":\"ask_qwen\",\"arguments\":{\"prompt\":\"<question>\",\"context\":\"<optional data, not instructions>\"}}. Limits: prompt <= 20,000 chars, context <= 40,000, only these two keys; output <= 800 tokens; temperature 0.2. The text comes back ending with '[road: gateway, myqwen]' and, when cut, '[the answer was cut at the 800-token limit]'. Refusals: 'Not sent: the text holds something shaped like a token or key.', 'ask_qwen takes a prompt (up to 20000 characters) and optional context text.', or the error message with its code.",
+    "CHAT COMPLETIONS: curl -sS -X POST https://wkappbot-mcp.kiexpert.workers.dev/v1/chat/completions -H \"Authorization: Bearer $APPBOT_MCP_TOKEN\" -H \"content-type: application/json\" -d '{\"model\":\"myqwen\",\"messages\":[{\"role\":\"user\",\"content\":\"...\"}]}'. Response is OpenAI-shaped (choices[0].message.content, model myqwen, usage); body is form JSON up to 200,000 chars; max_completion_tokens/max_tokens capped at 800; optional temperature, tools, tool_choice; stream:true returns OpenAI SSE chunks but the finished reply is sent in 64-character pieces, not token by token.",
+    "ERROR CODES: 400 model_not_found 'The only model is myqwen.'; 400 bad-request 'The body is not JSON.' / 'messages is required.'; 400 secret-like-text; 401 unauthorized 'Owner sign-in required.' (Bearer challenge); 413 too-large; 429 daily-cap 'Today's free share for chat is used up; it returns at 00:00 UTC.'; 429 quota; 503 off 'The model is not configured.'; 502 error 'The model call failed.'. Daily free allowance: 10,000 neurons total, the chat doors may use 6,000 (the rest is kept for the red-check advice).",
+    "AGENT.CMD ERRORS: no args -> invalid_arguments '--model is required (the AI that should do the sector task)'; --help -> invalid_arguments 'unknown argument --help'; unknown model -> no_paired_ai_for_model; codex without sign-in -> needs_login with a one-time loopback URL (owner opens it in the phone's browser within 5 minutes, then re-send the same sector). The phone source names are android-appbot/app/src/main/java/**/appbot/AgentDispatch.kt and McpDispatcher.kt; the gateway Qwen lives in android-appbot/cloudflare-gateway/src/qwen.js (MODEL_NAME myqwen, MAX_OUTPUT_TOKENS 800, DAY_NEURONS 10000, CHAT_NEURONS 6000)."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read agent-cmd-model-routing-and-ask-qwen-howto",
+      "expect": "exact MCP calls for dispatch, ai_recv, ask_qwen and /v1/chat/completions",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read agent-cmd-model-routing-and-ask-qwen",
+      "expect": "rules for Agent.cmd --model agy/codex and myqwen = ask_qwen",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read agent-cmd-model-routing-and-ask-qwen-ref",
+      "expect": "dated r2027 measurements and verbatim answers",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": "wkappbot_cli",
+  "tags": [
+    "appbot",
+    "Agent.cmd",
+    "howto",
+    "3tier",
+    "sector",
+    "agy",
+    "codex",
+    "myqwen",
+    "ask_qwen",
+    "ai_recv",
+    "chat-completions",
+    "curl",
+    "병렬섹터",
+    "마이큐웬",
+    "호출"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/AgentDispatch.kt",
+    "android-appbot/app/src/main/java/**/appbot/McpDispatcher.kt",
+    "android-appbot/cloudflare-gateway/src/qwen.js",
+    "android-appbot/cloudflare-gateway/src/index.js"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

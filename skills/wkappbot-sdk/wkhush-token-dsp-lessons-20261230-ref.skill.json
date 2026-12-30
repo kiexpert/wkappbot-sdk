@@ -1,0 +1,60 @@
+{
+  "id": "wkhush-token-dsp-lessons-20261230-ref",
+  "app": "wkappbot-sdk",
+  "title": "WK-Hush DSP lessons ref: dated 2026-12-30/31 tables - B2_drop7_rank (3.09->21.28% top1, 49.55% top5, 70.89% recall@24, +14.49 MiB), bit 15 (13,140 clips, 59.34% resonance, & 0x7FFF 100%), M1s BEFORE->AFTER table, M2 HPSS collapse, wk_speaker_fp AUROC/EER and limits",
+  "title_ko": "속삭속기 DSP 교훈 ref (2026-12-30/31 실측 표·한계)",
+  "desc": "T3 ref for wkhush-token-dsp-lessons-20261230. Dated 2026-12-30/31 measurement tables: B2_drop7_rank top1/top5/recall@24, index latency and storage; bit 15 resonance share and hash invariance; M1s BEFORE->AFTER on clean, mixes and stationary noise with rejected M2 HPSS / M3 / lowfreq-guard; wk_speaker_fp synthetic and FLEURS AUROC/EER tables, rejection rates and honest limits.",
+  "steps": [
+    "B2_drop7_rank (2026-12-30, #1690 derived index): whisper->voiced top1 3.09->21.28% (x6.9), top5 11.72->49.55%, recall@24 26.70->70.89%; whisper speed=2 top1 0.94->10.97% (x11.7); collisions 0 (308 groups / 632 labels unchanged); unique tokens 2,934/3,256 unchanged; top-1 tie 17.3->26.5% (multi-answer must be kept); rejected: B1 simple masking, 0.25x attenuation, B2s set variant; storage +14.49 MiB (frames_no_band0 +9.73, ko whisper partial +4.75); frames_no_band0 FNV-1a 0x2957cbcb7786d105 all 32,768 entries match, 31/31 tests, derived lookup p50/p95 0.007/0.0078 ms vs non-indexed 19.03/20.40 ms; Band 0 in slot 0: voiced 92%, whisper 27%. As preprocessing combined with M1s the word match changed 0 (2026-12-31 M1s eval).",
+    "bit 15 resonance flag (2026-12-30): 13,140 clips / 505,884 frames; t0 40.66% vs resonance 59.34% (clean 53.1% -> reverb 64.1%; tempo 0.7/1.0/1.5 = 42.0/56.3/70.5%); & 0x7FFF hash invariance 13,140/13,140; t0-only keeps whisper->voiced top5 62.2->85.1% but reverb top1 falls 50.0->40.5%. int16_t reads negative (-32768..-1); use uint16_t & 0x7FFF for every hash/bit op. Helpers: wk_token_base / wk_token_is_resonance / wk_token_pack.",
+    "M1s BEFORE->AFTER (2026-12-31, opt-in, ML 0, 155 KB/channel, ~90x realtime, r_lo 0.16 r_hi 0.24 q 20 W 151 beta 1.5 gmin 0.1): clean - Hush vocal 45 (100%) -> 45 (100%, hint 100%, bc 1.0000); FLEURS 406 (100%) -> 408 (100.0%, hint 98.3%, bc 1.0000); FLEURS+accompaniment +10 dB 64.6->68.8%, +5 dB 40.3->51.4%, 0 dB 26.4->38.2%; Hush+accompaniment +10 dB 65.9->72.6%, +5 dB 59.3->65.9%, 0 dB 45.2->59.3%; stationary noise +5 dB 40.3->52.7%, 0 dB 19.5->45.8% (x2.35); full 120 s songs 142->173, 124->171, 130->160; faster-whisper small CER on FLEURS mixes +10 dB 1.49->1.06%, 0 dB 11.88->10.19%, +5 dB 2.82->4.15% (slightly worse); whisper.cpp large-v3-turbo restored song lyrics (1st song hallucinated phrase -> the sung line; 2nd song 1 line -> 4 lines). False-positive suppression (accompaniment-only side) failed for every method - hypothesis rejected.",
+    "REJECTED in the same 2026-12-31 eval: M2 HPSS perc default - Hush 49 (78%, hint 0%), FLEURS 405 (70.4%, hint 1%, bc 0.921); M2 harm default - Hush 38 (80%, hint 69%), FLEURS 349 (70.2%, hint 9%); M2 perc+gate - Hush 45 (100%), FLEURS 404 (99.3%) but extra tokens 2x and F1 below M1s; M3 composite - Hush 37 (73%), FLEURS 396 (72.9%, hint 23%); --lowfreq-guard alone - Hush 37 (73%), FLEURS 391 (71.9%, hint 25%) -> rejected as default ON; M1 narrow band - harmless, small gain (FLEURS 98.3%, hint 86%); M1s strong r 0.10/0.20 - FLEURS 404 (93.8%, hint 36%). Limits: no lyric ground truth; stationary noise synthesized; measured through Hush/FLEURS mixes, side proxy and STT.",
+    "wk_speaker_fp (2026-12-30/31, local module, C++ 46/46, Python 143/143, not yet in realtime pipe): 8-D = log_f0 (log2 F0/100 Hz), h1h2_db, 8-band centroid / spread / slope, bc1, bc2, log2(F2/F1); 8-byte code (per-dimension int8 +-127, invalid 255 -> uint64); gate rms >= -45 dBFS, snr >= 3 dB, lf_share(<250 Hz) <= 0.80; voiced log-F0 IQR > 0.75 oct invalidates pitch. Synthetic 5-cluster (180 clips, 16,110 pairs): all 0.495 (EER 0.503) -> 0.601 L2 (EER 0.412); voiced+clean 0.500 -> 0.734 (EER 0.30); voiced all noises 0.474 -> 0.777 (EER 0.272); clean all phonation 0.479 -> 0.577; hint-calib 0.518 all. FLEURS ko_kr 24 speakers: matched 0.779 cosine / 0.769 L2 (EER 0.282) vs default hint 0.750 / 0.766; raw 0.663 vs hint 0.738 (EER 0.376); same-sex hard negatives 0.547/0.532 vs hint 0.648/0.643 (EER 0.458). Rejection: silence 100% (0/197), white noise 100% (0/197), low rumble 100% (0/297); 3 songs gate rejection 27.5% / 19.6% / 15.5%; FLEURS+music mixes SMR 0 dB / -6 dB (24) mean cosine 0.682 / 0.944, L2 2.57 / 1.42. Honest limits: raw and same-sex lose to the default hint; synthetic near pairs cap overall ~0.59-0.60; fixed prior constants (not x-vector grade); +5 dB noise spectral drift remains; not wired to the realtime pipeline.",
+    "RELATED PUBLIC NUMBERS: 3-tier DB join (#1687) 46/46, exact p50 0.156 ms / p95 0.217 ms on 114,575 rows, temp B-tree 0, total_hits = official + local_owner, sort accuracy ASC -> total_hits DESC with ties kept; main_pool.sqlite 114,575 rows (ko 110,995 / en-us 3,580) gzip Release rank15-main-pool-v1-20261230 (28,335,015 B); harvest 10,360 clips. Frozen header public: experiments/wk-shorthand-cpp/wk_token_spec.hpp + tests/test_wk_token_spec.cpp 90/0."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read wkhush-token-dsp-lessons-20261230-ref",
+      "expect": "dated 2026-12-30/31 measurement tables and limits",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkhush-token-dsp-lessons-20261230",
+      "expect": "code-free numbers and rules for drop7, bit 15, M1s and wk_speaker_fp",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkhush-token-dsp-lessons-20261230-howto",
+      "expect": "evaluation protocols, parameters and where the code and public pointer live",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "wkhush",
+    "Rank15",
+    "ref",
+    "3tier",
+    "measurement",
+    "B2_drop7_rank",
+    "bit-15",
+    "M1s",
+    "HPSS",
+    "wk_speaker_fp",
+    "AUROC",
+    "EER",
+    "FLEURS",
+    "실측",
+    "속삭속기",
+    "표"
+  ],
+  "source_refs": [
+    "experiments/wk-shorthand-cpp/wk_token_spec.hpp",
+    "experiments/wk-shorthand-cpp/tests/test_wk_token_spec.cpp"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

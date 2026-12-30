@@ -1,0 +1,74 @@
+{
+  "id": "agent-cmd-model-routing-and-ask-qwen",
+  "app": "wkappbot-sdk",
+  "title": "Agent.cmd model routing on build r2027: --model agy (Antigravity Gemini) and --model codex run on-phone with zero screen change, --model myqwen is refused with no_paired_ai_for_model - use the gateway ask_qwen tool or POST /v1/chat/completions with model myqwen for light jobs",
+  "title_ko": "폰 병렬 섹터 모델 라우팅 (agy·codex / myqwen=ask_qwen)",
+  "desc": "Phone parallel-sector model routing measured on build r2027 (7.14.826.2027, 2026-12-31): wkappbot_cli exec Agent.cmd --model agy (Antigravity CLI, Gemini) and --model codex (ChatGPT account, needs_login sign-in) run as on-phone sectors whose answer arrives as an ai_recv message of kind sector_answer; the brief must carry three 'wkappbot skill read <id>' lines and is cut at about 920 chars. --model myqwen (and every name variant) answers no_paired_ai_for_model because ai_list has no qwen; myqwen is the gateway's own Qwen behind two doors - the MCP tool ask_qwen and POST https://wkappbot-mcp.kiexpert.workers.dev/v1/chat/completions with model myqwen - for summaries and light wording, advice only. Korean keywords: 병렬 섹터, 아쥐, 코덱스, 마이큐웬, 모델 라우팅, 가벼운 잡일.",
+  "steps": [
+    "TRIGGER: you dispatch a phone sector with wkappbot_cli [\"exec\",\"Agent.cmd\",\"--model\", M, \"--brief\", BRIEF]. ACTION: on r2027 Agent.cmd routes only to (a) on-phone local sectors --model agy (Antigravity CLI, Gemini; agy or agy-*) and --model codex (ChatGPT account, sign-in needed) or (b) the first paired AI whose name contains M (never itself; kind sector_task). The brief must start with three 'wkappbot skill read <id>' lines (agent-brief-guard) and is cut at about 920 characters (working briefs measured 584-597 chars). Dispatch returns task_id -> sectorId (state running); the answer arrives later as an ai_recv message of kind sector_answer whose text starts '[sector <sectorId>]' (split into numbered parts when long). Dispatch does not change the phone screen.",
+    "TRIGGER: Agent.cmd --model myqwen (or qwen, Qwen, 마이큐웬, my-qwen, myqwen-local, ask-qwen) answers {\"ok\":false,\"error\":\"no_paired_ai_for_model\",\"message\":\"no paired, connected AI matches --model myqwen; ai_list shows who is connected\"}. ACTION: measured on r2027 2026-12-31. ai_list holds only ChatGPT entries plus 기본 / 연결된 AI (all canReceive false) - no qwen anywhere, and no qwen executable exists in $HOME/bin, .local/bin or .wkpkg. No sector starts: no sectorId, no state, no sector_answer. Do not retry name variants; myqwen is not an Agent.cmd model.",
+    "TRIGGER: you want myqwen for a light job (summary, wording, simple Q&A). ACTION: call the gateway directly: MCP tool ask_qwen {\"prompt\":\"...\",\"context\":\"...\"} (prompt <= 20,000 chars, context <= 40,000, additionalProperties false) or POST https://wkappbot-mcp.kiexpert.workers.dev/v1/chat/completions with Bearer token and body {\"model\":\"myqwen\",\"messages\":[...]}. Both doors answer from Workers AI Qwen, work with the phone offline, cap output at 800 tokens, share a daily free allowance (chat door limited to 6,000 of 10,000 neurons, resets 00:00 UTC), refuse token-shaped text (400 secret-like-text), and the MCP answer ends with '[road: gateway, myqwen]'. It is advice only - it runs no phone tool and cannot see the phone's files or tools, so never use it for measurements; its measured answer about B2_drop7_rank was a generic explanation.",
+    "TRIGGER: Agent.cmd --model codex answers needs_login. ACTION: nothing was started; the owner opens the one-time loopback URL in the phone's own browser within five minutes and signs in, then the same sector is sent again. Do not loop dispatches.",
+    "TRIGGER: Agent.cmd is called with no args or with --help. ACTION: no args -> {\"ok\":false,\"error\":\"invalid_arguments\",\"message\":\"--model is required (the AI that should do the sector task)\"}; --help -> {\"ok\":false,\"error\":\"invalid_arguments\",\"message\":\"unknown argument --help\"}. A sector accepted and then denied at its first tool call is blocked, not completed - do not re-dispatch (family-hook gate self-check; see agent-cmd-parallel-sectors-and-gates). Sector limit 20 minutes ('timed out after 20 minutes').",
+    "TRIGGER: you write a brief for a phone sector. ACTION: three skill-read lines, then numbered read-only tasks, then the output shape; keep it under about 900 characters. State what is read-only and that no write, app launch or screen change is allowed. Good fit: a read-only review or checklist (PR #1715 used sector 3a6cdca34ece with agy, zero screen changes, and applied its 9 findings); not a fit for edits or long data dumps."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read agent-cmd-model-routing-and-ask-qwen",
+      "expect": "rules for Agent.cmd --model agy/codex and myqwen = ask_qwen",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read agent-cmd-model-routing-and-ask-qwen-howto",
+      "expect": "exact MCP calls for dispatch, ai_recv, ask_qwen and /v1/chat/completions",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read agent-cmd-model-routing-and-ask-qwen-ref",
+      "expect": "dated r2027 measurements and verbatim answers",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read agent-cmd-parallel-sectors-and-gates",
+      "expect": "Agent.cmd sector states, brief guard and gate self-check",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": "wkappbot_cli",
+  "tags": [
+    "appbot",
+    "Agent.cmd",
+    "sector",
+    "model-routing",
+    "agy",
+    "codex",
+    "myqwen",
+    "ask_qwen",
+    "no_paired_ai_for_model",
+    "ai_recv",
+    "sector_answer",
+    "chat-completions",
+    "Qwen",
+    "r2027",
+    "병렬섹터",
+    "아쥐",
+    "코덱스",
+    "마이큐웬",
+    "모델라우팅",
+    "3tier",
+    "core",
+    "t1"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/AgentDispatch.kt",
+    "android-appbot/app/src/main/java/**/appbot/McpDispatcher.kt",
+    "android-appbot/cloudflare-gateway/src/qwen.js",
+    "android-appbot/cloudflare-gateway/src/index.js",
+    "android-appbot/scripts/agent-dispatch-ci.py"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}
