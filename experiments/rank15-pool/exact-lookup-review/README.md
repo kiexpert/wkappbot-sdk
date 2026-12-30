@@ -1,9 +1,0 @@
-# Exact V1 token lookup proof: fail-closed revision
-
-Reviewer #1678 comment8221503783, exact prior edfe1b0e77a013070b3fc3d68f661866f967fbf8 blob8eadbab2eb2cc3550f89fd3e79be8734d4fb8c8c. Replaced bare assert conditions and literal-success values with explicit ValueError checks and measured booleans, including exact release SHA pin, actual-source/RAM/disk query parity, wrong-byte rejection, exact disposable row+row-count and index-only schema parity, measured integrity/FK, original-source rehash after disk and final review. All connections closed; original immutable SQLite file never written.
-
-This is the original V1 official token table and one disposable index only, separate from confirmed pair/evidence/receipt hit fixture; no new schema/table in the original, no verified hit updates, no acoustic recognition or device latency claim.
-
-Actual official source release SHA f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc, 114575 rows. Both ordinary and -O runs 72 queries each, identical actual ordered results and source hash, zero two-way EXCEPT for tokens/pool_meta/sqlite_sequence, counts114575/12/1 identical, schema index-only and integrity/FK okay. Host warm/uncontrolled cache timings only. New exact_lookup_review.json and exact_lookup_review_optimized.json are actual independent executions (not reused old timing).
-
-Run noargs (ordinary/-O) usage only. Actual proof: python3 exact_lookup_review.py --run /path/to/exact/main_pool.sqlite and python3 -O exact_lookup_review.py --run /path/to/exact/main_pool.sqlite. Tests: python3 -S test_exact_lookup_review.py and python3 -O -S test_exact_lookup_review.py (11/11 each). Tests use isolated synthetic fixture DB, intentionally mutate only test-owned source/copy, check wrong hashes, after-copy mutation, row/schema mutation, query mismatch and wrong-byte predicate; no release mutation. SHA and source pin cannot vanish under optimized Python.
