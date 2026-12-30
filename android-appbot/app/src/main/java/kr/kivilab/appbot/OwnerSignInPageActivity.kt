@@ -84,27 +84,31 @@ class OwnerSignInPageActivity : Activity() {
         if (page == OwnerGitDeviceFlow.Page.APPROVED) { setResult(RESULT_OK); finish(); return }
         val run = ++filling
         // With the permission page there is no code of this run: nothing is filled, so Continue and Authorize never follow.
-        if (page == OwnerGitDeviceFlow.Page.DEVICE_CODE) { if (code != null) fill(view, web, code, run, 0, confirmed = false); return }
+        if (page == OwnerGitDeviceFlow.Page.DEVICE_CODE) { if (code != null) fill(view, web, code, run, 0, confirms = 0); return }
         val signIn = OwnerGitDeviceFlow.signInPage(url, clientId, web)
         if (signIn == OwnerGitDeviceFlow.SignInPage.LOGIN) view.evaluateJavascript(OwnerGitDeviceFlow.focusLoginScript()) {}
         OwnerGitDeviceFlow.decide(page, signIn, ownCodeFilled, done)?.let { press(view, code, run, 0, it) }
     }
 
     /**
-     * Types the code, never presses anything here. The boxes are rendered after the load, so an empty page is asked again;
-     * one look after `filled` catches a page that re-rendered them empty. A newer page change ends the older run.
-     * Only after the confirming look does this run know its own code is in, and only then may Continue follow.
+     * Types the code, never presses anything here. The boxes are rendered after the load, so an empty page is asked again
+     * for [FILL_ATTEMPTS] looks (24 s). After `filled` the page is read back 400, 900 and 1500 ms after the fill, so a
+     * late redraw that empties the boxes is filled again. A newer page change ends the older run. Only after the last
+     * read-back does this run know its own code is in, and only then may Continue follow.
      */
-    private fun fill(view: WebView, web: String, code: String, run: Int, attempt: Int, confirmed: Boolean) {
+    private fun fill(view: WebView, web: String, code: String, run: Int, attempt: Int, confirms: Int) {
         if (run != filling || isFinishing) return
         view.evaluateJavascript(OwnerGitDeviceFlow.fillCodeScript(code)) { answer ->
             val filled = answer == "\"filled\""
             trace?.note("fill " + OwnerGitDeviceFlow.answer(answer).take(12))
-            val again = if (filled) !confirmed else answer != "\"already\""
-            if (again) {
-                if (attempt < FILL_ATTEMPTS && run == filling && !isFinishing &&
-                    OwnerGitDeviceFlow.page(view.url, web) == OwnerGitDeviceFlow.Page.DEVICE_CODE)
-                    view.postDelayed({ fill(view, web, code, run, attempt + 1, confirmed = filled) }, FILL_WAIT_MS)
+            val wait = when {
+                filled -> CONFIRM_GAPS_MS.getOrNull(confirms)
+                answer != "\"already\"" && attempt < FILL_ATTEMPTS -> FILL_WAIT_MS
+                else -> null
+            }
+            if (wait != null) {
+                if (run == filling && !isFinishing && OwnerGitDeviceFlow.page(view.url, web) == OwnerGitDeviceFlow.Page.DEVICE_CODE)
+                    view.postDelayed({ fill(view, web, code, run, attempt + 1, if (filled) confirms + 1 else 0) }, wait)
             } else if (filled) {
                 ownCodeFilled = true
                 press(view, code, run, 0, OwnerGitDeviceFlow.Press.CONTINUE)
@@ -143,7 +147,9 @@ class OwnerSignInPageActivity : Activity() {
         const val EXTRA_CODE = "code"
         const val EXTRA_CLIENT = "client"
         const val EXTRA_PAGE = "page"
-        private const val FILL_ATTEMPTS = 30
+        private const val FILL_ATTEMPTS = 60
+        /** Between a fill and its read-backs at 400, 900 and 1500 ms (from #1644). */
+        private val CONFIRM_GAPS_MS = longArrayOf(400L, 500L, 600L)
         /** 150 x 400 ms = 60 s: enough for the phone's saved-password suggestion to be tapped and filled. */
         private const val PRESS_ATTEMPTS = 150
         private const val FILL_WAIT_MS = 400L
