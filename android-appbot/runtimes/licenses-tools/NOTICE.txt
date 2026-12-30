@@ -68,5 +68,5 @@ libedit 20260512-3.1: BSD-style (COPYING)
   source: https://thrysoee.dk/editline/libedit-20260512-3.1.tar.gz
 libresolv-wrapper 1.1.8: BSD-style (LICENSE)
   source: https://ftp.samba.org/pub/cwrap/resolv_wrapper-1.1.8.tar.gz
-openssh 10.6p2: mixed BSD-style / ISC / MIT notices (LICENCE)
-  source: https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.6p2.tar.gz
+openssh 10.7p2: mixed BSD-style / ISC / MIT notices (LICENCE)
+  source: https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.7p2.tar.gz
