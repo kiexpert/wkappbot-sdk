@@ -1,0 +1,101 @@
+{
+  "license_allowed": [
+    "CC0-1.0"
+  ],
+  "old_provenance_files": 97,
+  "rate": [
+    1,
+    1.5,
+    2,
+    3
+  ],
+  "scope": "Separate actual Korean isolated-word CC0 educational/coda/technical acquisition from Wikimedia Commons/Lingua Libre, file title/source explicit transcription metadata only advisory, no human truth, no score, no autoaccept. Exact predeclared 17 sources excluding previously published97 provenance URLs, v1/v2 source/PCM deny and official pool. Check API file revision SHA1 license and transcription, then actual waveform 1/1.5/2/3x (3x chain atempo=1.5,atempo=2); derived transforms dependent, no synthetic, no true whisper claim. Stop on rate limit. Full media omitted from proof.",
+  "source_category": "https://commons.wikimedia.org/wiki/Category:Lingua_Libre_pronunciation-kor",
+  "sources": [
+    {
+      "label": "갇히다",
+      "speaker_group": "호로조",
+      "title": "File:LL-Q9176 (kor)-호로조-갇히다.wav"
+    },
+    {
+      "label": "갚다",
+      "speaker_group": "호로조",
+      "title": "File:LL-Q9176 (kor)-호로조-갚다.wav"
+    },
+    {
+      "label": "굳다",
+      "speaker_group": "호로조",
+      "title": "File:LL-Q9176 (kor)-호로조-굳다.wav"
+    },
+    {
+      "label": "굵다",
+      "speaker_group": "호로조",
+      "title": "File:LL-Q9176 (kor)-호로조-굵다.wav"
+    },
+    {
+      "label": "긁다",
+      "speaker_group": "호로조",
+      "title": "File:LL-Q9176 (kor)-호로조-긁다.wav"
+    },
+    {
+      "label": "계산하다",
+      "speaker_group": "호로조",
+      "title": "File:LL-Q9176 (kor)-호로조-계산하다.wav"
+    },
+    {
+      "label": "개발하다",
+      "speaker_group": "호로조",
+      "title": "File:LL-Q9176 (kor)-호로조-개발하다.wav"
+    },
+    {
+      "label": "규소",
+      "speaker_group": "호로조",
+      "title": "File:LL-Q9176 (kor)-호로조-규소.wav"
+    },
+    {
+      "label": "가돌리늄",
+      "speaker_group": "CHK2605",
+      "title": "File:LL-Q9176 (kor)-CHK2605-가돌리늄.wav"
+    },
+    {
+      "label": "갈륨",
+      "speaker_group": "CHK2605",
+      "title": "File:LL-Q9176 (kor)-CHK2605-갈륨.wav"
+    },
+    {
+      "label": "강철",
+      "speaker_group": "CHK2605",
+      "title": "File:LL-Q9176 (kor)-CHK2605-강철.wav"
+    },
+    {
+      "label": "구리",
+      "speaker_group": "CHK2605",
+      "title": "File:LL-Q9176 (kor)-CHK2605-구리.wav"
+    },
+    {
+      "label": "구조",
+      "speaker_group": "HappyMidnight",
+      "title": "File:LL-Q9176 (kor)-HappyMidnight-구조.wav"
+    },
+    {
+      "label": "과학",
+      "speaker_group": "Daniel Mietchen",
+      "title": "File:LL-Q9176 (kor)-Daniel Mietchen-과학.wav"
+    },
+    {
+      "label": "과학",
+      "speaker_group": "Jeebeen (호로조)",
+      "title": "File:LL-Q9176 (kor)-Jeebeen (호로조)-과학.wav"
+    },
+    {
+      "label": "낱말",
+      "speaker_group": "호로조",
+      "title": "File:LL-Q9176 (kor)-호로조-낱말.wav"
+    },
+    {
+      "label": "잎",
+      "speaker_group": "호로조",
+      "title": "File:LL-Q9176 (kor)-호로조-잎.wav"
+    }
+  ]
+}

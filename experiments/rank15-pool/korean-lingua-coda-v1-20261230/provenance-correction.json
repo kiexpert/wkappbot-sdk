@@ -1,0 +1,84 @@
+{
+  "reason": "P10369 is Lingua Libre recording identifier, not speaker. Corrected source-group metadata to explicit Commons Artist Speaker linked Q. Exact 11 source identities, waveform hashes, codes, timings and interpreter observations unchanged; no selection/scoring change.",
+  "original_manifest_sha": "a3383fe4076c8369e137556cded6302f8a8bd5fca93529417878a19bd69b7fac",
+  "corrected_manifest_sha": "b6b0197876d3014bfc062e90b1d6d7ebea81eb8bb12034c1fd6e8694d6d79843",
+  "corrections": [
+    {
+      "source_media_id": "M149537920",
+      "record_id": "Q1357838",
+      "speaker_group": "Q1357738",
+      "original_checkpoint_sha": "78ec8d4d00c113155c9068e22aea662c8ed20442a168bf6ceaa585fe1bd36494",
+      "corrected_checkpoint_sha": "d4944e98fe19cd7fec7838a41fc6bc3296e63c831823122f84def0672e825a82"
+    },
+    {
+      "source_media_id": "M149539473",
+      "record_id": "Q1357905",
+      "speaker_group": "Q1357738",
+      "original_checkpoint_sha": "84a184ab4d9f9edac1b37024661085d57c3430119a1edaeb0e49b4328d2dc0cf",
+      "corrected_checkpoint_sha": "0ac4405eabb79253771ec6d5ce9de5ba4ef23eefec31125338cbca01fa14d3ef"
+    },
+    {
+      "source_media_id": "M149539552",
+      "record_id": "Q1357955",
+      "speaker_group": "Q1357738",
+      "original_checkpoint_sha": "c352050394d2ac8e8d0c83b055056cbfb72e29c4aecdbe63183cb43aee0b2f88",
+      "corrected_checkpoint_sha": "340b3cdd7ab6f1168e9094a92f4a7581957a42a8a4d933b2626702261aad9c80"
+    },
+    {
+      "source_media_id": "M149543269",
+      "record_id": "Q1357983",
+      "speaker_group": "Q1357738",
+      "original_checkpoint_sha": "073c8cd1b405453037ac9eac6b619a9935c3330524b0b68e55c539a0f615791c",
+      "corrected_checkpoint_sha": "14c430ad9a42c6ef8500383247686be228663ea50bdaa598bc9d021999a5d49c"
+    },
+    {
+      "source_media_id": "M149543287",
+      "record_id": "Q1357994",
+      "speaker_group": "Q1357738",
+      "original_checkpoint_sha": "01d3a55dc20ef0814633b4ed098eaab82ab32901786522254b18192f02c2606d",
+      "corrected_checkpoint_sha": "aa1df677bb080a5b57d00d7c74b06622ec1ee69110f2e111e17ec49d12450f2b"
+    },
+    {
+      "source_media_id": "M149543304",
+      "record_id": "Q1358004",
+      "speaker_group": "Q1357738",
+      "original_checkpoint_sha": "5c07f7a9984f65a30a3c768c340dab985acc2194cf6086ef9d667b202d434b20",
+      "corrected_checkpoint_sha": "dc2eec3642345b4c7fdfefd7994829e0c42bea0de4d487bc03ec4f30504cce4a"
+    },
+    {
+      "source_media_id": "M149544433",
+      "record_id": "Q1358043",
+      "speaker_group": "Q1357738",
+      "original_checkpoint_sha": "0cc9a153df630fa29406e8e50a9d2faaced99adc67502b3451a7df019afd6273",
+      "corrected_checkpoint_sha": "006c6d5c99fd663c49ada0948364aa62ae43fa9105fdb2f64481627ff884906f"
+    },
+    {
+      "source_media_id": "M149545078",
+      "record_id": "Q1358144",
+      "speaker_group": "Q1357738",
+      "original_checkpoint_sha": "b295344a9a59841c3ac95a0b099886cb2a21e28dd954865d80b9420f8813a22e",
+      "corrected_checkpoint_sha": "ce80f6755c9cc963df3de7b8257cd6d46795d64e67793df15faf3ae6ae4d55d5"
+    },
+    {
+      "source_media_id": "M149545082",
+      "record_id": "Q1358148",
+      "speaker_group": "Q1357738",
+      "original_checkpoint_sha": "e5a319ea83118f455fd32e1368d4177ac73efc3d990e797b3574696c5c5d16b5",
+      "corrected_checkpoint_sha": "8472b5996a373f9cbbc0e5f50a817b5ad5110dc54f8288d3f6ed1957132bca38"
+    },
+    {
+      "source_media_id": "M149545092",
+      "record_id": "Q1358156",
+      "speaker_group": "Q1357738",
+      "original_checkpoint_sha": "507b2dd7c18a1fd30f85aa7c4728b831379c99d837bc79d43716ca17858c10b2",
+      "corrected_checkpoint_sha": "d674413ced49c4eec3c801632f83833de731f48180cf8d36570c61f071a7239a"
+    },
+    {
+      "source_media_id": "M83146314",
+      "record_id": "Q204111",
+      "speaker_group": "Q19861",
+      "original_checkpoint_sha": "2d203678932fee900605f92ab43baa3d2e8aacd9c79bc3c719dd4ce615b9e871",
+      "corrected_checkpoint_sha": "f5030ce01cc73a4625c5bf943aac4e351cec826cde6d5b8c0c11fdde216ad3f4"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "status": "COMPLETE",
+  "actual_source_recordings": 11,
+  "planned_recordings": 11,
+  "source_groups": 2,
+  "actual_unique_labels": 11,
+  "historical_source_overlap": 0,
+  "actual_rate_observations": 44,
+  "valid": 44,
+  "duplicate_pcm": 0,
+  "eligible": 44,
+  "audio_only_exact_label_matches": 1,
+  "eligible_by_rate": {
+    "1": 11,
+    "1.5": 11,
+    "2": 11,
+    "3": 11
+  },
+  "confirmed_hits": 0,
+  "score": null,
+  "qualification": "Actual public CC0 isolated human normal recordings, source structured transcription only advisory; supplementary unconditioned interpreter match not independent human adjudication. No true whisper, no automatic acceptance, no recognition accuracy."
+}
