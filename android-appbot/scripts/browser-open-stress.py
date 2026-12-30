@@ -190,7 +190,7 @@ def suite_order():
     proof = subprocess.run(["python3", ".github/workflows/scripts/android-appbot-browser-shot-proof.py"],
                            env=dict(os.environ, URL="http://127.0.0.1:8765/mcp", TOKEN=TOKEN), timeout=400)
     if proof.returncode:
-        print("  the screenshot proof failed rc=%d" % proof.returncode, flush=True)
+        raise RuntimeError("the screenshot proof failed rc=%d, so the suite's order was not walked" % proof.returncode)
     tool("browser_open", {"url": "https://chat.deepseek.com"})
     app_front()
 
@@ -204,7 +204,8 @@ failures = 0
 number = 0
 for road, prepare in ROADS[GROUP]:
     red, wrong_title, times, broke = 0, 0, [], 0
-    cold()  # every road starts with a new process: a view that was never on a screen
+    if GROUP != "real":  # the real row keeps the process and grants the check script set up, as the suite does
+        cold()  # every road starts with a new process: a view that was never on a screen
     for attempt in range(1, COUNT + 1):
         number += 1
         try:
