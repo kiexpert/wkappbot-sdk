@@ -113,7 +113,9 @@ def test_version_help():
     r = run(["synth", "--help"])
     check(r.returncode == 0 and "--text" in r.stdout and "--wall-loss" in r.stdout
           and "--speaker-hint" in r.stdout and "--ortho-voice" in r.stdout
-          and "--pitch-track" in r.stdout, "synth --help prints its options")
+          and "--pitch-track" in r.stdout and "--natural-glottal" in r.stdout
+          and "--residual-v2" in r.stdout and "--h1-boost" in r.stdout
+          and "--f0-contour" in r.stdout, "synth --help prints its options")
 
 
 def test_base_jsonl():
@@ -895,6 +897,29 @@ def test_synth_cli():
         _, opm, kpm = _synth_json(["--text", "아아아", "--pitch-track", "0,220,0"])
         check(kpm and opm and opm["voiced_mode"] == "voiced", "mixed pitch track with a voiced note reports voiced")
 
+        # v2 residual fixes: --natural-glottal (rank 1) / --residual-v2 (rank 2/3)
+        _, o_d, k_d = _synth_json(["--text", "가나다"])
+        _, o_ng, k_ng = _synth_json(["--text", "가나다", "--natural-glottal"])
+        _, o_v2, k_v2 = _synth_json(["--text", "가나다", "--residual-v2"])
+        check(k_ng and k_v2 and k_d and o_ng["sha256"] != o_d["sha256"] and o_v2["sha256"] != o_ng["sha256"],
+              "--natural-glottal / --residual-v2 accepted and change the output")
+        rv1 = _synth_run(["--text", "가나다", "--residual-v2"])
+        rv2 = _synth_run(["--text", "가나다", "--residual-v2"])
+        check(rv1.returncode == 0 and rv1.stdout == rv2.stdout, "--residual-v2 is byte-deterministic")
+        _, o_h1, k_h1 = _synth_json(["--text", "가나다", "--natural-glottal", "--h1-boost", "1.4"])
+        check(k_h1 and o_h1["sha256"] != o_ng["sha256"], "--h1-boost fine-tunes the natural glottal weight")
+        _, o_fc, k_fc = _synth_json(["--text", "가나다", "--f0-contour"])
+        check(k_fc and o_fc["sha256"] != o_d["sha256"], "--f0-contour alone accepted and changes the output")
+        _, o_ptv2, k_ptv2 = _synth_json(["--text", "아아아", "--residual-v2", "--pitch-track", "220,220,220"])
+        check(k_ptv2 and o_ptv2 and o_ptv2["voiced_mode"] == "voiced",
+              "--residual-v2 + --pitch-track accepted (explicit track wins)")
+        _, o_wv2, k_wv2 = _synth_json(["--text", "가나다", "--residual-v2", "--f0-hz", "0", "--breathy-ratio", "1.0"])
+        check(k_wv2 and o_wv2 and o_wv2["voiced_mode"] == "voiceless", "--residual-v2 + --f0-hz 0 stays voiceless")
+        _, o_f, k_f = _synth_json(["--text", "가나다", "--age-group", "adult_female"])
+        _, o_fng, k_fng = _synth_json(["--text", "가나다", "--age-group", "adult_female", "--natural-glottal"])
+        check(k_f and k_fng and o_fng["sha256"] != o_f["sha256"],
+              "--natural-glottal changes the adult_female preset (f0 210 -> 180)")
+
         # fail-closed parse errors: exit 2, nothing on stdout
         bad_cases = [
             ["synth"],
@@ -909,6 +934,9 @@ def test_synth_cli():
             ["synth", "--text", "가", "--pitch-track", "m69"],
             ["synth", "--text", "가", "--pitch-track", "220,"],
             ["synth", "--text", "가", "--pitch-track", "220", "--f0-hz", "130"],
+            ["synth", "--text", "가", "--h1-boost", "0.1"],
+            ["synth", "--text", "가", "--h2-boost", "9"],
+            ["synth", "--text", "가", "--h1-boost", "nan"],
             ["synth", "--text", "가" * 1400],
         ]
         violations = 0

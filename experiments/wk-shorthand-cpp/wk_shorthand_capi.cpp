@@ -90,6 +90,33 @@ wk::ksynth::Config ksynth_to_cpp(const WkSynthKoreanConfig* c) {
     return cfg;
 }
 
+wk::ksynth::Config ksynth_to_cpp_v2(const WkSynthKoreanConfigV2* c) {
+    if (!c) return wk::ksynth::Config{};
+    wk::ksynth::Config cfg = ksynth_to_cpp(&c->base);
+    cfg.h1_boost = c->h1_boost;
+    cfg.h2_boost = c->h2_boost;
+    cfg.natural_glottal = c->natural_glottal != 0;
+    cfg.residual_v2 = c->residual_v2 != 0;
+    cfg.f0_contour = c->f0_contour;
+    return cfg;
+}
+
+void fill_synth_result(const wk::ksynth::SynthResult& r, size_t total, WkSynthKoreanResult* res) {
+    if (!res) return;
+    res->samples = r.samples;
+    res->written = r.written;
+    res->duration_ms = r.duration_ms;
+    res->rms_dbfs = r.rms_dbfs;
+    res->voiced_mode = r.voiced_mode;
+    res->truncated = total > r.written ? 1 : 0;
+    res->f0_hz = r.f0_hz;
+    res->breathy_ratio = r.breathy_ratio;
+    res->tract_len_cm = r.tract_len_cm;
+    res->tempo = r.tempo;
+    res->wall_loss = r.wall_loss;
+    res->tilt_db = r.tilt_db;
+}
+
 }  // namespace
 
 extern "C" {
@@ -314,20 +341,42 @@ size_t wk_synth_korean_pcm(const WkSynthKoreanConfig* cfg, const char* text,
     }
     wk::ksynth::SynthResult r{};
     const size_t total = wk::ksynth::synthesize_pcm(ksynth_to_cpp(cfg), text, out, out_cap, &r);
-    if (res) {
-        res->samples = r.samples;
-        res->written = r.written;
-        res->duration_ms = r.duration_ms;
-        res->rms_dbfs = r.rms_dbfs;
-        res->voiced_mode = r.voiced_mode;
-        res->truncated = total > r.written ? 1 : 0;
-        res->f0_hz = r.f0_hz;
-        res->breathy_ratio = r.breathy_ratio;
-        res->tract_len_cm = r.tract_len_cm;
-        res->tempo = r.tempo;
-        res->wall_loss = r.wall_loss;
-        res->tilt_db = r.tilt_db;
+    fill_synth_result(r, total, res);
+    return total;
+}
+
+/* ---- additive wkhush synth v2 residual repairs (ABI 4 unchanged) ---- */
+void wk_synth_korean_config_default_v2(WkSynthKoreanConfigV2* cfg) {
+    if (!cfg) return;
+    WkSynthKoreanConfigV2 c{};
+    wk_synth_korean_config_default(&c.base);
+    c.h1_boost = -1.0;
+    c.h2_boost = -1.0;
+    c.natural_glottal = 0;
+    c.residual_v2 = 0;
+    c.f0_contour = -1;
+    *cfg = c;
+}
+
+size_t wk_synth_korean_length_v2(const WkSynthKoreanConfigV2* cfg, const char* text) {
+    WkSynthKoreanConfigV2 d;
+    if (!cfg) {
+        wk_synth_korean_config_default_v2(&d);
+        cfg = &d;
     }
+    return wk::ksynth::synthesize_length(ksynth_to_cpp_v2(cfg), text);
+}
+
+size_t wk_synth_korean_pcm_v2(const WkSynthKoreanConfigV2* cfg, const char* text,
+                              int16_t* out, size_t out_cap, WkSynthKoreanResult* res) {
+    WkSynthKoreanConfigV2 d;
+    if (!cfg) {
+        wk_synth_korean_config_default_v2(&d);
+        cfg = &d;
+    }
+    wk::ksynth::SynthResult r{};
+    const size_t total = wk::ksynth::synthesize_pcm(ksynth_to_cpp_v2(cfg), text, out, out_cap, &r);
+    fill_synth_result(r, total, res);
     return total;
 }
 

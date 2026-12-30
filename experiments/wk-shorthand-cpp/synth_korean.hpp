@@ -38,6 +38,16 @@
 //       A4 = 440 Hz); 0 = that syllable is whispered.  A short last note repeats; a
 //       35 ms raised-cosine portamento glides between voiced syllables.
 //
+// Residual-v2 opt-in repairs (off by default => legacy output is byte-identical):
+//   natural_glottal : rank-1 glottal low-band weight (H1 x 1.8, H2 x 1.25 via
+//       h1_boost/h2_boost) + adult_female preset f0 210 -> 180 Hz.
+//   residual_v2     : rank-2/3 bundle (implies natural_glottal): voiced harmonics to
+//       7.6 kHz + parallel F5/F6 (4.5/5.8 kHz) high-band resonance branch with radiation
+//       pre-emphasis, breath-noise gating concentrated on the attack, 45 ms vowel
+//       attack / 60 ms vowel release ramps, and natural f0 declination contour.
+//   f0_contour      : sentence/syllable f0 declination (auto-on with residual_v2; an
+//       explicit pitch_track always wins).
+//
 // Explicit scalar options (f0_hz / breathy_ratio / tract_len_cm) take precedence over
 // speaker_hint and ortho_voice fields; pitch_track overrides the per-syllable f0.
 #ifndef WK_SYNTH_KOREAN_HPP
@@ -62,9 +72,37 @@ inline constexpr int kXfade = 128;        // 8 ms syllable boundary crossfade
 inline constexpr int kFormantBlock = 80;  // 5 ms formant/f0 interpolation step
 inline constexpr int kFadeIn = 128;       // 8 ms utterance fade-in
 inline constexpr int kFadeOut = 160;      // 10 ms utterance fade-out
-inline constexpr int kMaxHarmonics = 48;
+inline constexpr int kMaxHarmonics = 96;  // residual-v2 harmonic cap (7.6 kHz at f0 >= 79 Hz)
+inline constexpr int kLegacyMaxHarmonics = 48;  // default path harmonic cap (unchanged)
 inline constexpr double kTargetRmsDbfs = -18.0;
 inline constexpr double kTractRefCm = 17.5;
+
+// ---- residual-v2 (rank 2/3 residual repairs) constants -------------------------
+inline constexpr double kV2HarmonicMaxHz = 7600.0;  // was 3200 Hz
+inline constexpr double kV2AttackMs = 35.0;         // vowel attack ramp (was 8 ms)
+inline constexpr double kV2ReleaseMs = 70.0;        // vowel release ramp (was 10 ms utterance fade only)
+inline constexpr double kV2VowelDecay = 0.24;       // v2 linear vowel decay (was 0.12)
+inline constexpr double kV2BreathOnsetMs = 12.0;    // breath noise stays full at the attack
+inline constexpr double kV2BreathRampMs = 40.0;     // smooth glide down into the steady vowel
+inline constexpr double kV2BreathSteady = 0.62;     // breath weight multiplier in voiced steady state
+inline constexpr double kV2BreathRelease = 0.90;    // breath weight multiplier at the vowel release
+// Parallel high-band resonance branch (F5/F6 resonators, tract-scaled).  The centres
+// start at the residual-report suggestion (~4.5/5.5 kHz); the 54-pair calibration moved
+// them to 3.3/4.6 kHz (male; x1.24 for adult_female) because the band table showed a
+// 3.3 kHz deficit and a 4.8-7.1 kHz surplus once the breath noise was gated.
+inline constexpr double kV2F5Hz = 3300.0;
+inline constexpr double kV2F5Bw = 900.0;
+inline constexpr double kV2F6Hz = 4600.0;
+inline constexpr double kV2F6Bw = 1000.0;
+inline constexpr double kV2F5Gain = 0.32;
+inline constexpr double kV2F6Gain = 0.05;
+inline constexpr double kV2RadCoef = 0.35;          // radiation pre-emphasis (1 - a z^-1)
+inline constexpr double kV2F0ContourRate = 22.0;    // semitones / s of voiced time
+inline constexpr double kV2F0ContourFloor = -6.0;   // semitones cap per phrase
+// ---- natural glottal (rank 1) constants ----------------------------------------
+inline constexpr double kNaturalH1Boost = 1.8;
+inline constexpr double kNaturalH2Boost = 1.25;
+inline constexpr double kNaturalFemaleF0 = 180.0;   // adult_female preset 210 -> 180 Hz
 
 // ---------------------------------------------------------------- age presets
 enum AgeGroup : int {
@@ -103,6 +141,12 @@ struct Config {
     int ortho_voice = -1;        // -1: none; 0 voiceless / 1 breathy / 2 voiced
     const double* pitch_hz = nullptr;  // optional per-syllable f0 Hz (0 = whisper)
     int pitch_count = 0;
+    // residual-v2 opt-in repairs (defaults off => legacy output byte-identical)
+    bool natural_glottal = false;
+    bool residual_v2 = false;
+    double h1_boost = -1.0;      // <0: auto (1.8 with natural_glottal, else 1.0); 0.25..4
+    double h2_boost = -1.0;      // <0: auto (1.25; or derived from h1_boost); 0.25..4
+    int f0_contour = -1;         // -1: auto (on with residual_v2); 0 off; 1 on
 };
 
 struct HintDecode {
@@ -147,6 +191,11 @@ struct Resolved {
     int pitch_count = 0;
     int voiced_mode = 1;  // summary: 1 voiced, 0 voiceless whisper
     uint64_t seed = 20261230ULL;
+    bool natural_glottal = false;
+    bool residual_v2 = false;
+    bool f0_contour = false;
+    double h1_boost = 1.0;
+    double h2_boost = 1.0;
 };
 
 // Precedence (highest first): explicit scalar config fields (f0_hz, breathy_ratio,
@@ -167,7 +216,25 @@ inline Resolved resolve_config(const Config& c) {
     r.tempo = std::clamp(std::isfinite(c.tempo) ? c.tempo : 1.0, 0.25, 4.0);
     r.wall_loss = c.wall_loss >= 0.0 ? std::clamp(c.wall_loss, 0.0, 1.0)
                                      : (c.prompt_mode ? 0.4 : 0.0);
+    // Residual-v2 opt-in repairs: natural_glottal is implied by residual_v2 or by an
+    // explicit H1/H2 boost.  Defaults leave h1_boost = h2_boost = 1.0 (legacy path).
+    const bool natural = c.natural_glottal || c.residual_v2 || c.h1_boost >= 0.0 || c.h2_boost >= 0.0;
+    r.natural_glottal = natural;
+    r.residual_v2 = c.residual_v2;
+    if (natural) {
+        const double h1 = std::isfinite(c.h1_boost) && c.h1_boost >= 0.0
+                              ? std::clamp(c.h1_boost, 0.25, 4.0) : kNaturalH1Boost;
+        r.h1_boost = h1;
+        if (std::isfinite(c.h2_boost) && c.h2_boost >= 0.0) {
+            r.h2_boost = std::clamp(c.h2_boost, 0.25, 4.0);
+        } else if (std::isfinite(c.h1_boost) && c.h1_boost >= 0.0) {
+            r.h2_boost = std::clamp(1.0 + (h1 - 1.0) * 0.3125, 0.25, 4.0);
+        } else {
+            r.h2_boost = kNaturalH2Boost;
+        }
+    }
     r.f0_hz = explicit_f0 ? c.f0_hz : ap.f0_hz;
+    if (!explicit_f0 && natural && ag == kAgeAdultFemale) r.f0_hz = kNaturalFemaleF0;
     double tract = explicit_tract ? c.tract_len_cm : ap.tract_len_cm;
     double br = explicit_br ? c.breathy_ratio : 0.35;
 
@@ -217,6 +284,11 @@ inline Resolved resolve_config(const Config& c) {
     } else {
         r.voiced_mode = (r.f0_hz > 0.0 && r.breathy_ratio < 1.0) ? 1 : 0;
     }
+    // f0 declination contour: explicit request wins, else auto-on with residual_v2.
+    // An explicit pitch track always takes precedence (the contour is suppressed).
+    if (c.f0_contour >= 0) r.f0_contour = c.f0_contour != 0;
+    else r.f0_contour = r.residual_v2;
+    if (r.pitch_count > 0 || r.voiced_mode == 0) r.f0_contour = false;
     return r;
 }
 
@@ -704,6 +776,11 @@ struct SynthCore {
     double wl_a = 0.0;
     double shelf_a = 0.0;
     double shelf_gain = 1.0;
+    // residual-v2 parallel high-band branch (F5/F6) + radiation pre-emphasis state
+    Res hb5, hb6;
+    double rad_prev = 0.0;
+    // residual-v2 natural f0 declination (semitones, relative to the syllable f0)
+    double contour_semi = 0.0;
 
     // glottal harmonic source state
     double phase = 0.0;
@@ -775,6 +852,7 @@ struct SynthCore {
         const bool voiced_on = pitch_hz > 0.0 && r.breathy_ratio < 1.0;
         const double wv = voiced_on ? (1.0 - r.breathy_ratio) : 0.0;
         const double wb = voiced_on ? r.breathy_ratio : 1.0;
+        const bool v2 = r.residual_v2;
 
         Breath breath;
         breath.init();
@@ -783,19 +861,28 @@ struct SynthCore {
         byp.set_highpass(3500.0);
         byp.reset();
         for (int j = 0; j < 4; ++j) res[j].reset();
+        hb5.reset();
+        hb6.reset();
+        rad_prev = 0.0;
         reset_post();
 
         const double tscale = kTractRefCm / r.tract_len_cm;
         const double f0_target = pitch_hz;
         double f0_from = f0_target;
         int glide_len = 0;
-        if (voiced_on && !murmur && prev_voiced_valid && prev_voiced_f0 > 0.0 &&
+        if (voiced_on && !r.f0_contour && !murmur && prev_voiced_valid && prev_voiced_f0 > 0.0 &&
             std::fabs(prev_voiced_f0 - f0_target) > 1e-6) {
             f0_from = prev_voiced_f0;
             glide_len = std::min(n, (int)std::llround(0.035 * (double)kSampleRate));
         }
+        auto contour_at = [&](int i) -> double {
+            const double off = std::max(kV2F0ContourFloor,
+                                        contour_semi - kV2F0ContourRate * (double)i / (double)kSampleRate);
+            return pitch_hz * std::pow(2.0, off / 12.0);
+        };
         auto f0_at = [&](int i) -> double {
             if (!voiced_on) return 0.0;
+            if (r.f0_contour) return contour_at(i);
             if (glide_len <= 0 || i >= glide_len) return f0_target;
             const double w = 0.5 * (1.0 - std::cos(kPi * (double)i / (double)glide_len));
             return f0_from + (f0_target - f0_from) * w;
@@ -823,15 +910,23 @@ struct SynthCore {
             double f0_blk1 = voiced_on ? f0_at(end - 1) : 0.0;
             if (voiced_on) {
                 const double fmid = std::max(40.0, 0.5 * (f0_blk0 + f0_blk1));
-                hk = (int)std::floor(3200.0 / fmid);
+                const int hcap = v2 ? kMaxHarmonics : kLegacyMaxHarmonics;
+                hk = (int)std::floor((v2 ? kV2HarmonicMaxHz : 3200.0) / fmid);
                 if (hk < 1) hk = 1;
-                if (hk > kMaxHarmonics) hk = kMaxHarmonics;
+                if (hk > hcap) hk = hcap;
                 double sq = 0.0;
                 for (int k = 0; k < hk; ++k) {
-                    ha[k] = std::pow((double)(k + 1), -1.1);
-                    sq += ha[k] * ha[k];
+                    double ak = std::pow((double)(k + 1), -1.1);
+                    if (k == 0) ak *= r.h1_boost;
+                    if (k == 1) ak *= r.h2_boost;
+                    ha[k] = ak;
+                    sq += ak * ak;
                 }
                 hnorm = 1.0 / std::sqrt(0.5 * sq + 1e-18);
+            }
+            if (v2) {
+                hb5.set(kV2F5Hz * tscale, kV2F5Bw * tscale);
+                hb6.set(kV2F6Hz * tscale, kV2F6Bw * tscale);
             }
             const double df0 = (end > start + 1 && voiced_on) ? (f0_blk1 - f0_blk0) / (double)(end - start - 1) : 0.0;
             for (int i = start; i < end; ++i) {
@@ -854,10 +949,37 @@ struct SynthCore {
                     voiced = sum * hnorm;
                 }
                 const double nb = breath.run(rng.gaussian()) * 1.15;
-                const double mix = wv * voiced + wb * nb;
+                double wb_t = wb;
+                if (v2 && voiced_on && !murmur && wb > 0.0) {
+                    // Breath gating: full breath noise localized on the attack, reduced
+                    // smoothly in the voiced steady state, easing back at the release.
+                    const int g_on = std::min(n, samples_of(kV2BreathOnsetMs));
+                    const int g_tr = std::max(1, std::min(n, samples_of(kV2BreathRampMs)));
+                    const int g_rl = std::min(n, samples_of(kV2ReleaseMs));
+                    double g = kV2BreathSteady;
+                    if (i < g_on) {
+                        g = 1.0;
+                    } else if (i < g_on + g_tr) {
+                        const double w = 0.5 * (1.0 - std::cos(kPi * (double)(i - g_on) / (double)g_tr));
+                        g = 1.0 + (kV2BreathSteady - 1.0) * w;
+                    }
+                    if (i >= n - g_rl) {
+                        const double w = 0.5 * (1.0 - std::cos(kPi * (double)(n - 1 - i) / (double)g_rl));
+                        g = g + (kV2BreathRelease - g) * w;
+                    }
+                    wb_t = wb * g;
+                }
+                const double mix = wv * voiced + wb_t * nb;
                 double y = mix;
                 for (int j = 0; j < 4; ++j) y = res[j].run(y);
-                if (wb > 0.0) y += 0.35 * wb * byp.run(nb);
+                if (wb > 0.0) y += 0.35 * wb_t * byp.run(nb);
+                if (v2 && voiced_on) {
+                    // Parallel F5/F6 high-band branch with radiation pre-emphasis (+6 dB/oct
+                    // style 1 - a z^-1) so 3.2-7.6 kHz harmonics follow the voiced envelope.
+                    const double rad = voiced - kV2RadCoef * rad_prev;
+                    rad_prev = voiced;
+                    y += kV2F5Gain * hb5.run(rad) + kV2F6Gain * hb6.run(rad);
+                }
                 y = post(y);
 
                 double env;
@@ -868,6 +990,16 @@ struct SynthCore {
                         const int j = n - 1 - i;
                         env *= 0.5 * (1.0 - std::cos(kPi * (double)(j + 1) / (double)rel));
                     }
+                } else if (v2) {
+                    const double u = n > 1 ? (double)i / (double)(n - 1) : 0.0;
+                    env = 1.0 - kV2VowelDecay * u;
+                    const int a2 = std::min(n, samples_of(kV2AttackMs));
+                    const int r2 = std::min(n, samples_of(kV2ReleaseMs));
+                    if (i < a2) env *= 0.5 * (1.0 - std::cos(kPi * (double)(i + 1) / (double)a2));
+                    if (i >= n - r2) {
+                        const int j = n - 1 - i;
+                        env *= 0.5 * (1.0 - std::cos(kPi * (double)(j + 1) / (double)r2));
+                    }
                 } else {
                     const double u = n > 1 ? (double)i / (double)(n - 1) : 0.0;
                     env = 1.0 - 0.12 * u;
@@ -876,9 +1008,15 @@ struct SynthCore {
                 em.push(y * env * gain);
             }
         }
-        if (voiced_on && !murmur) {
-            prev_voiced_f0 = f0_target;
-            prev_voiced_valid = true;
+        if (voiced_on) {
+            if (r.f0_contour) {
+                contour_semi = std::max(kV2F0ContourFloor,
+                                        contour_semi - kV2F0ContourRate * (double)n / (double)kSampleRate);
+            }
+            if (!murmur) {
+                prev_voiced_f0 = r.f0_contour ? contour_at(n - 1) : f0_target;
+                prev_voiced_valid = true;
+            }
         }
     }
 
@@ -1037,6 +1175,7 @@ struct SynthCore {
     void render(const char* text) {
         if (!text || !*text) return;
         const unsigned char* s = reinterpret_cast<const unsigned char*>(text);
+        contour_semi = 0.0;
         emit_silence(samples_of(20.0));
         size_t pos = 0;
         int syl_idx = 0;
@@ -1057,6 +1196,7 @@ struct SynthCore {
                     em.boundary();
                     emit_silence(samples_of(pms));
                 }
+                if (cp == '.' || cp == '!' || cp == '?' || cp == 0x3002u) contour_semi = 0.0;
             }
         }
         em.boundary();

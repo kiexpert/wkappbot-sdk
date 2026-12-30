@@ -18,6 +18,11 @@
 //   [11] --pitch-track: parser (Hz + note names), 220/330/440 rising f0 per syllable,
 //        0 = whispered syllable, short list repeats, no clipping, smooth joins
 //   [12] synthesis speed (x realtime) on a prompt sentence
+//   [13] --natural-glottal (v2 rank 1): H1 x 1.8 / H2 x 1.25 + adult_female f0 180,
+//        legacy byte-identity when off, --h1-boost fine-tune, explicit f0 wins
+//   [14] --residual-v2 (v2 rank 2/3): 7.6 kHz harmonics + F5/F6 branch (3.2-7.6 kHz
+//        share up), attack ramp, f0 declination, pitch-track precedence, whisper,
+//        truncation safety, determinism, null-config defaults
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -836,6 +841,229 @@ void test_pitch_track() {
     check(rz.voiced_mode == 0, "all-zero pitch track reports voiceless");
 }
 
+std::vector<int16_t> synth_v2(const WkSynthKoreanConfigV2& cfg, const std::string& text,
+                              WkSynthKoreanResult* out_res = nullptr) {
+    const size_t n = wk_synth_korean_length_v2(&cfg, text.c_str());
+    std::vector<int16_t> pcm(n, 0);
+    WkSynthKoreanResult r{};
+    const size_t got = wk_synth_korean_pcm_v2(&cfg, text.c_str(), pcm.data(), pcm.size(), &r);
+    if (got != n || r.written != n) std::printf("  FAIL: v2 synth length mismatch (%zu/%zu/%zu)\n", got, n, r.written);
+    if (out_res) *out_res = r;
+    return pcm;
+}
+
+WkSynthKoreanConfigV2 base_config_v2() {
+    WkSynthKoreanConfigV2 c;
+    wk_synth_korean_config_default_v2(&c);
+    return c;
+}
+
+// Peak power (dB) in [freq - tol, freq + tol] of the centre window.
+double seg_peak_db(const std::vector<int16_t>& pcm, int start, int len, double freq, double tol = 30.0) {
+    const auto p = power_spectrum(pcm, start, len);
+    const double df = (double)kSampleRate / (double)kNfft;
+    double mx = 0.0;
+    for (int k = 0; k <= kNfft / 2; ++k) {
+        const double f = (double)k * df;
+        if (std::fabs(f - freq) <= tol) mx = std::max(mx, p[(size_t)k]);
+    }
+    return 10.0 * std::log10(std::max(mx, 1e-18));
+}
+
+// 10% -> 90% attack time (ms) of the 5 ms RMS envelope over the whole clip.
+double env_attack_ms(const std::vector<int16_t>& pcm) {
+    const int fl = 80, hp = 40;  // 5 ms window, 2.5 ms hop
+    const int n = (int)pcm.size();
+    std::vector<double> e;
+    for (int s = 0; s + fl <= n; s += hp) e.push_back(seg_rms(pcm, s, fl));
+    if (e.empty()) return 0.0;
+    const double pk = *std::max_element(e.begin(), e.end());
+    if (pk <= 0.0) return 0.0;
+    int a10 = -1, a90 = -1;
+    for (size_t i = 0; i < e.size(); ++i) {
+        if (a10 < 0 && e[i] >= 0.1 * pk) a10 = (int)i;
+        if (a90 < 0 && e[i] >= 0.9 * pk) { a90 = (int)i; break; }
+    }
+    if (a10 < 0 || a90 < 0) return 0.0;
+    return (double)(a90 - a10) * (double)hp * 1000.0 / (double)kSampleRate;
+}
+
+void test_natural_glottal() {
+    std::printf("== [13] --natural-glottal (rank 1: H1/H2 weight + adult_female f0 180)\n");
+    // defaults leave the legacy v1 output byte-identical
+    WkSynthKoreanConfigV2 d = base_config_v2();
+    WkSynthKoreanConfig legacy = base_config();
+    const auto p_legacy = synth(legacy, "아아아");
+    const auto p_default_v2 = synth_v2(d, "아아아");
+    check(p_default_v2 == p_legacy, "v2 config defaults are byte-identical to the legacy synth");
+    check(d.h1_boost == -1.0 && d.h2_boost == -1.0 && d.natural_glottal == 0 && d.residual_v2 == 0 && d.f0_contour == -1,
+          "v2 config defaults: auto h1/h2, flags off");
+
+    WkSynthKoreanConfigV2 g = base_config_v2();
+    g.natural_glottal = 1;
+    WkSynthKoreanResult rg{};
+    const auto p_ng = synth_v2(g, "아아아", &rg);
+    check(p_ng != p_legacy, "natural_glottal changes the output bytes");
+    check(wk_synth_korean_length_v2(&g, "아아아") == p_legacy.size(), "natural_glottal keeps the sample count");
+
+    // resolved weights: H1 x 1.8, H2 x 1.25 defaults; explicit --h1-boost fine-tunes
+    wk::ksynth::Config kc;
+    kc.natural_glottal = true;
+    const wk::ksynth::Resolved rr = wk::ksynth::resolve_config(kc);
+    check(std::fabs(rr.h1_boost - 1.8) < 1e-9 && std::fabs(rr.h2_boost - 1.25) < 1e-9,
+          "natural_glottal resolves H1 x 1.8, H2 x 1.25");
+    kc.h1_boost = 1.4;
+    const wk::ksynth::Resolved rr14 = wk::ksynth::resolve_config(kc);
+    check(std::fabs(rr14.h1_boost - 1.4) < 1e-9 && std::fabs(rr14.h2_boost - 1.125) < 1e-9,
+          "explicit h1_boost fine-tunes (H2 follows 1+(H1-1)*0.3125)");
+    kc.h1_boost = 1.4;
+    kc.h2_boost = 1.5;
+    check(std::fabs(wk::ksynth::resolve_config(kc).h2_boost - 1.5) < 1e-9, "explicit h2_boost wins");
+
+    // low-band (80-300 Hz) linear energy share rises; H1-H2 grows
+    int st = 0, ln = 0;
+    third_window(p_legacy, 0, &st, &ln);
+    const double low_base = seg_band_ratio(p_legacy, st, ln, 80.0, 300.0);
+    int st2 = 0, ln2 = 0;
+    third_window(p_ng, 0, &st2, &ln2);
+    const double low_ng = seg_band_ratio(p_ng, st2, ln2, 80.0, 300.0);
+    check(low_ng > low_base * 1.5, "natural_glottal raises the 80-300 Hz linear energy share (>= 1.5x)");
+    const double h1h2_base = seg_peak_db(p_legacy, st, ln, 120.0) - seg_peak_db(p_legacy, st, ln, 240.0);
+    const double h1h2_ng = seg_peak_db(p_ng, st2, ln2, 120.0) - seg_peak_db(p_ng, st2, ln2, 240.0);
+    check(h1h2_ng > h1h2_base + 2.0, "natural_glottal raises H1-H2 by >= 2 dB");
+    check(count_clipped(p_ng) == 0, "natural_glottal has 0 clipped samples");
+    std::printf("  low-band share %.4f -> %.4f | H1-H2 %.2f -> %.2f dB\n", low_base, low_ng, h1h2_base, h1h2_ng);
+
+    // adult_female preset f0 210 -> 180 under natural_glottal; explicit f0 wins
+    WkSynthKoreanConfigV2 fc = base_config_v2();
+    fc.base.age_group = 1;
+    WkSynthKoreanResult rf0{};
+    synth_v2(fc, "가", &rf0);
+    check(std::fabs(rf0.f0_hz - 210.0) < 1e-9, "default adult_female preset stays 210 Hz");
+    fc.natural_glottal = 1;
+    WkSynthKoreanResult rf1{};
+    synth_v2(fc, "가", &rf1);
+    check(std::fabs(rf1.f0_hz - 180.0) < 1e-9, "natural_glottal moves adult_female preset f0 210 -> 180 Hz");
+    fc.base.f0_hz = 200.0;
+    WkSynthKoreanResult rf2{};
+    synth_v2(fc, "가", &rf2);
+    check(std::fabs(rf2.f0_hz - 200.0) < 1e-9, "explicit f0_hz still overrides the female preset");
+    WkSynthKoreanConfigV2 mc = base_config_v2();
+    mc.natural_glottal = 1;
+    WkSynthKoreanResult rm{};
+    synth_v2(mc, "가", &rm);
+    check(std::fabs(rm.f0_hz - 120.0) < 1e-9, "natural_glottal leaves adult_male preset f0 at 120 Hz");
+}
+
+void test_residual_v2() {
+    std::printf("== [14] --residual-v2 (rank 2/3: 7.6 kHz harmonics, F5/F6 branch, gating, envelopes, f0 contour)\n");
+    WkSynthKoreanConfigV2 c = base_config_v2();
+    c.residual_v2 = 1;
+    WkSynthKoreanResult r{};
+    const auto p = synth_v2(c, "아아아", &r);
+    check(r.voiced_mode == 1 && r.samples == r.written, "residual_v2 voiced, not truncated");
+    check(count_clipped(p) == 0, "residual_v2 has 0 clipped samples");
+    check(synth_v2(c, "아아아") == p, "residual_v2 is byte-deterministic");
+    WkSynthKoreanConfigV2 c2 = c;
+    c2.base.seed = 7;
+    check(synth_v2(c2, "아아아") != p, "a different seed changes the residual_v2 noise stream");
+
+    // residual_v2 implies natural_glottal + f0 contour
+    wk::ksynth::Config kc;
+    kc.residual_v2 = true;
+    const wk::ksynth::Resolved rr = wk::ksynth::resolve_config(kc);
+    check(rr.natural_glottal && std::fabs(rr.h1_boost - 1.8) < 1e-9 && rr.f0_contour,
+          "residual_v2 implies natural_glottal + f0 contour");
+
+    // high-band harmonics: 3.2-7.6 kHz linear share rises vs the legacy default
+    const auto p_leg = synth_v2(base_config_v2(), "아아아");
+    WkSynthKoreanConfigV2 g = base_config_v2();
+    g.natural_glottal = 1;
+    const auto p_ng = synth_v2(g, "아아아");
+    int st = 0, ln = 0;
+    third_window(p, 0, &st, &ln);
+    int stn = 0, lnn = 0;
+    third_window(p_ng, 0, &stn, &lnn);
+    int stl = 0, lnl = 0;
+    third_window(p_leg, 0, &stl, &lnl);
+    const double hi_v2 = seg_band_ratio(p, st, ln, 3200.0, 7600.0);
+    const double hi_ng = seg_band_ratio(p_ng, stn, lnn, 3200.0, 7600.0);
+    const double hi_leg = seg_band_ratio(p_leg, stl, lnl, 3200.0, 7600.0);
+    check(hi_v2 > hi_leg * 1.5 && hi_v2 >= hi_ng, "residual_v2 adds 3.2-7.6 kHz energy (>= 1.5x legacy, >= natural_glottal)");
+    // the voice now carries a harmonic above the legacy 3.2 kHz cutoff: H30 of 120 Hz = 3.6 kHz
+    WkSynthKoreanConfigV2 nc = c;
+    nc.f0_contour = 0;
+    const auto p_nc = synth_v2(nc, "아");
+    const auto p_leg_a = synth_v2(base_config_v2(), "아");
+    const double h30_base = seg_peak_db(p_leg_a, 0, (int)p_leg_a.size(), 3600.0);
+    const double h30_v2 = seg_peak_db(p_nc, 0, (int)p_nc.size(), 3600.0);
+    check(h30_v2 > h30_base + 6.0, "residual_v2 restores a 3.6 kHz harmonic peak (legacy cuts harmonics at 3.2 kHz)");
+
+    // vowel attack ramp: legacy 8 ms -> residual_v2 35 ms (single syllable "가")
+    const auto p_g_leg = synth_v2(base_config_v2(), "가");
+    const auto p_g = synth_v2(c, "가");
+    const double atk_base = env_attack_ms(p_g_leg);
+    const double atk_v2 = env_attack_ms(p_g);
+    check(atk_v2 > atk_base + 8.0, "residual_v2 vowel attack ramp is >= 8 ms longer");
+    std::printf("  hi-share legacy %.4f / ng %.4f / v2 %.4f | H30 3.6 kHz %.1f -> %.1f dB | attack %.1f -> %.1f ms\n",
+                hi_leg, hi_ng, hi_v2, h30_base, h30_v2, atk_base, atk_v2);
+
+    // natural f0 declination: first syllable higher than the fourth ("가가가가")
+    const auto p4 = synth_v2(c, "가가가가");
+    const int n4 = (int)p4.size() / 4;
+    const double f_first = seg_acf_f0(p4, n4 * 25 / 100, n4 * 55 / 100);
+    const double f_last = seg_acf_f0(p4, 3 * n4 + n4 * 25 / 100, n4 * 55 / 100);
+    check(f_first > f_last + 6.0, "residual_v2 f0 declination: first syllable higher than the last");
+    std::printf("  f0 declination 가가가가: first %.1f Hz -> last %.1f Hz\n", f_first, f_last);
+
+    // an explicit pitch track always wins over the contour
+    WkSynthKoreanConfigV2 pt = c;
+    const double notes[4] = {200.0, 200.0, 200.0, 200.0};
+    pt.base.pitch_hz = notes;
+    pt.base.pitch_count = 4;
+    wk::ksynth::Config kpt;
+    kpt.residual_v2 = true;
+    kpt.pitch_hz = notes;
+    kpt.pitch_count = 4;
+    check(!wk::ksynth::resolve_config(kpt).f0_contour, "an explicit pitch track disables the f0 contour");
+    const auto ppt = synth_v2(pt, "가가가가");
+    const double fp1 = seg_acf_f0(ppt, n4 * 25 / 100, n4 * 55 / 100);
+    const double fp4 = seg_acf_f0(ppt, 3 * n4 + n4 * 25 / 100, n4 * 55 / 100);
+    check(std::fabs(fp1 - 200.0) <= 14.0 && std::fabs(fp4 - 200.0) <= 14.0 && std::fabs(fp1 - fp4) < 8.0,
+          "pitch-track notes (200 Hz) are followed flat under residual_v2");
+
+    // explicit --f0-contour on/off
+    WkSynthKoreanConfigV2 fc = base_config_v2();
+    fc.f0_contour = 1;
+    const auto p_contour_only = synth_v2(fc, "가가가가");
+    const auto p_v2_no_contour = synth_v2([&] { WkSynthKoreanConfigV2 t = c; t.f0_contour = 0; return t; }(), "가가가가");
+    check(p_contour_only != synth_v2(base_config_v2(), "가가가가"), "--f0-contour alone changes the output");
+    check(p_v2_no_contour != p4, "explicit f0_contour=0 disables the contour inside residual_v2");
+
+    // whisper + residual_v2 stays a finite voiceless whisper
+    WkSynthKoreanConfigV2 wh = c;
+    wh.base.f0_hz = 0.0;
+    wh.base.breathy_ratio = 1.0;
+    WkSynthKoreanResult rw{};
+    const auto pw = synth_v2(wh, "가", &rw);
+    check(rw.voiced_mode == 0 && count_clipped(pw) == 0, "residual_v2 + f0 0 stays a finite voiceless whisper");
+
+    // ortho_voice 0 still overrides into voiceless
+    WkSynthKoreanConfigV2 ov = c;
+    ov.base.ortho_voice = 0;
+    WkSynthKoreanResult ro{};
+    const auto po = synth_v2(ov, "가", &ro);
+    check(ro.voiced_mode == 0 && count_clipped(po) == 0, "residual_v2 honors ortho_voice 0 (voiceless)");
+
+    // out_cap truncation is safe; null config falls back to defaults
+    std::vector<int16_t> small(1000, 1234);
+    WkSynthKoreanResult rt{};
+    const size_t tot = wk_synth_korean_pcm_v2(&c, "아아아", small.data(), small.size(), &rt);
+    check(tot > small.size() && rt.written == small.size() && rt.truncated == 1,
+          "v2 pcm truncation reports written/truncated safely");
+    check(wk_synth_korean_length_v2(nullptr, "가") > 0, "v2 API accepts a null config (defaults)");
+}
+
 void test_speed() {
     std::printf("== [12] synthesis speed\n");
     WkSynthKoreanConfig c = base_config();
@@ -875,6 +1103,8 @@ int main() {
     test_speaker_hint();
     test_ortho_voice();
     test_pitch_track();
+    test_natural_glottal();
+    test_residual_v2();
     test_speed();
     std::printf("wk_synth_korean_contract_test: checks=%d failed=%d -> %s\n", g_checks, g_failed,
                 g_failed == 0 ? "PASS" : "FAIL");

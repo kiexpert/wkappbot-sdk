@@ -1,0 +1,94 @@
+{
+ "schema": "wkhush-synth-korean-v2-validation-v1",
+ "date": "2026-12-30",
+ "compiler": "zig c++ 0.17.1 (clang front-end) -O3 -std=c++20 -pthread -ffp-contract=off",
+ "platform": "x86_64-linux",
+ "base_commit": "de8f00fcb269e1f9ab118920129de919a6b844a8 (PR #1662 feat/wkhush-builtin-phys-synth-20261230)",
+ "abi": "ABI v4 structs unchanged; additive WkSynthKoreanConfigV2 + wk_synth_korean_{config_default,length,pcm}_v2",
+ "new_contract_test": {
+  "name": "wk_synth_korean_contract_test",
+  "checks": 134,
+  "failed": 0,
+  "previous_checks": 103,
+  "added_v2_checks": 31,
+  "sections": [
+   "[13] --natural-glottal: v1 byte-identity by default, H1 x 1.8 / H2 x 1.25 resolution, --h1-boost fine-tune, low-band share 0.0964->0.1924, H1-H2 5.94->9.05 dB, female preset 210->180, explicit f0 wins",
+   "[14] --residual-v2: 3.2-7.6 kHz share 0.0013 (legacy) / 0.0023 (ng) -> 0.0028, 3.6 kHz harmonic peak +8.6 dB, attack 7.5->45.0 ms, f0 declination 114.3->85.6 Hz over 가가가가, pitch-track precedence, --f0-contour on/off, whisper, ortho_voice 0, truncation, null cfg"
+  ]
+ },
+ "cli_contract_test": {
+  "file": "tests/test_wkhush_cli.py",
+  "checks": 331,
+  "failed": 0,
+  "previous_checks": 324,
+  "added_v2_checks": 7,
+  "new_checks": [
+   "synth --help lists --natural-glottal/--residual-v2/--h1-boost/--f0-contour",
+   "--natural-glottal / --residual-v2 accepted and change output",
+   "--residual-v2 byte-deterministic",
+   "--h1-boost fine-tunes",
+   "--f0-contour accepted",
+   "--residual-v2 + --pitch-track",
+   "--residual-v2 + --f0-hz 0 voiceless",
+   "--natural-glottal female preset change",
+   "bad --h1-boost/--h2-boost values exit 2"
+  ]
+ },
+ "existing_cpp_contract_tests": {
+  "wk_wkhush_contract_test": {
+   "checks": 258,
+   "failed": 0
+  },
+  "wk_self_voice_contract_test": {
+   "checks": 38,
+   "failed": 0
+  },
+  "wk_phase0_contract_test": {
+   "checks": 71,
+   "failed": 0,
+   "stress_3600s": {
+    "accepted": 4909,
+    "onset_fft": 4909,
+    "allocs": 0,
+    "overflow": 0
+   }
+  },
+  "wk_multi_track_1024_test": {
+   "checks": 26,
+   "failed": 0
+  },
+  "wk_resonance_candidate_test": {
+   "checks": 28,
+   "failed": 0
+  }
+ },
+ "wasm": {
+  "build_wasm_sh": "PASS",
+  "bench_bytes": 187305,
+  "bench_os_bytes": 171140,
+  "reactor_bytes": 171546,
+  "reactor_exports_added": [
+   "wk_synth_korean_config_default_v2",
+   "wk_synth_korean_length_v2",
+   "wk_synth_korean_pcm_v2"
+  ],
+  "node_self_test": "PASS (node v24.24.0, wasm/run_node_wasi.mjs exit=0, 6/6 stages)"
+ },
+ "synth_speed": {
+  "text": "가나다, 안녕하세요. 오늘 날씨가 좋습니다.",
+  "mode": "prompt_mode",
+  "samples": 64261,
+  "audio_s": 4.02,
+  "synthesis_ms": 9.04,
+  "times_realtime": 444
+ },
+ "legacy_byte_identity": {
+  "default_v2_config_equals_v1_bytes": true,
+  "base_variant_54clips_match_previous_manifest_sha256": "54/54",
+  "wav_committed": 0,
+  "external_deps": 0,
+  "heap_alloc_during_synthesis": 0,
+  "base_variant_clips_match_previous_manifest_sha256": "36/36"
+ },
+ "residual_ab": "results/wkhush_synth_v2_residual_ab.json"
+}

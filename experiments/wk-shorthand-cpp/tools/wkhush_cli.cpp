@@ -761,6 +761,8 @@ void print_synth_usage(FILE* f) {
         "               [--seed U64] [--prompt-mode] [--wall-loss 0..1]\n"
         "               [--speaker-hint 0..255] [--ortho-voice 0|1|2]\n"
         "               [--pitch-track \"220,330,440\"|\"C4,D4,E4\"]\n"
+        "               [--natural-glottal] [--residual-v2] [--h1-boost X] [--h2-boost X]\n"
+        "               [--f0-contour]\n"
         "\n"
         "options:\n"
         "  --text TEXT        UTF-8 Hangul prompt; Hangul syllables are auto-decomposed\n"
@@ -786,6 +788,17 @@ void print_synth_usage(FILE* f) {
         "  --pitch-track LIST per-syllable f0 in Hz (\"220,330,440\") or note names\n"
         "                     (\"C4,D4,E4\", A4=440 Hz); 0 = whispered syllable; the last\n"
         "                     note repeats; 35 ms portamento joins voiced syllables\n"
+        "  --natural-glottal  opt-in residual rank-1 repair: glottal H1 x 1.8 / H2 x 1.25\n"
+        "                     and adult_female preset f0 210 -> 180 Hz\n"
+        "  --residual-v2      opt-in residual rank-2/3 bundle (implies --natural-glottal):\n"
+        "                     harmonics to 7.6 kHz, parallel F5/F6 high-band branch with\n"
+        "                     radiation pre-emphasis, attack-localized breath gating,\n"
+        "                     45 ms vowel attack / 60 ms release, natural f0 declination\n"
+        "  --h1-boost X       fine-tune the H1 weight (0.25..4.0; default 1.8 with\n"
+        "                     natural glottal; H2 follows 1 + (X-1)*0.3125 unless --h2-boost)\n"
+        "  --h2-boost X       fine-tune the H2 weight (0.25..4.0; default 1.25)\n"
+        "  --f0-contour       force the natural f0 declination contour on (auto-on with\n"
+        "                     --residual-v2; an explicit --pitch-track always wins)\n"
         "\n"
         "Precedence: explicit --f0-hz/--breathy-ratio/--tract-len-cm > --ortho-voice >\n"
         "--speaker-hint > --age-group.  --pitch-track overrides the per-syllable f0 and\n"
@@ -857,8 +870,9 @@ bool write_wav16(const char* path, const std::vector<uint8_t>& le_pcm) {
 }
 
 int run_synth_cli(int argc, char** argv) {
-    WkSynthKoreanConfig cfg;
-    wk_synth_korean_config_default(&cfg);
+    WkSynthKoreanConfigV2 cfg2;
+    wk_synth_korean_config_default_v2(&cfg2);
+    WkSynthKoreanConfig& cfg = cfg2.base;
     bool help = false;
     bool has_text = false, has_out = false, has_f0 = false, has_br = false;
     bool has_tempo = false, has_tract = false, has_seed = false, has_wall = false;
@@ -978,6 +992,22 @@ int run_synth_cli(int argc, char** argv) {
             if (!v) return 2;
             pitch_str = v;
             has_pitch = true;
+        } else if (a == "--natural-glottal") {
+            cfg2.natural_glottal = 1;
+        } else if (a == "--residual-v2") {
+            cfg2.residual_v2 = 1;
+        } else if (a == "--f0-contour") {
+            cfg2.f0_contour = 1;
+        } else if (a == "--h1-boost" || a == "--h2-boost") {
+            const char* v = need(a.c_str());
+            if (!v) return 2;
+            double x = 0.0;
+            if (!parse_double_full(v, &x) || x < 0.25 || x > 4.0) {
+                std::fprintf(stderr, "wkhush synth: %s needs 0.25..4.0\n", a.c_str());
+                return 2;
+            }
+            if (a == "--h1-boost") cfg2.h1_boost = x;
+            else cfg2.h2_boost = x;
         } else {
             std::fprintf(stderr, "wkhush synth: unknown argument (see `wkhush synth --help`)\n");
             return 2;
@@ -1042,7 +1072,7 @@ int run_synth_cli(int argc, char** argv) {
         cfg.pitch_count = pc;
     }
 
-    const size_t total = wk_synth_korean_length(&cfg, text.c_str());
+    const size_t total = wk_synth_korean_length_v2(&cfg2, text.c_str());
     if (total == 0) {
         std::fprintf(stderr, "wkhush synth: empty synthesis\n");
         return 1;
@@ -1053,7 +1083,7 @@ int run_synth_cli(int argc, char** argv) {
     }
     std::vector<int16_t> pcm(total, 0);
     WkSynthKoreanResult res{};
-    const size_t got = wk_synth_korean_pcm(&cfg, text.c_str(), pcm.data(), pcm.size(), &res);
+    const size_t got = wk_synth_korean_pcm_v2(&cfg2, text.c_str(), pcm.data(), pcm.size(), &res);
     if (got != total || res.written != total) {
         std::fprintf(stderr, "wkhush synth: synthesis failed\n");
         return 1;

@@ -72,6 +72,9 @@ $ZIG c++ -O3 -std=c++20 -pthread -ffp-contract=off -o wk_shorthand_bench bench.c
 ./wkhush synth --text "가나다" --ortho-voice 1                   # #1654 ortho voice 2b 역매핑 (0/1/2)
 ./wkhush synth --text "아아아" --pitch-track "220,330,440"       # 음절별 f0 멜로디 + 35 ms portamento
 ./wkhush synth --text "아아아" --pitch-track "C4,D4,E4"          # 음이름(A4=440) 지원
+./wkhush synth --text "가나다" --natural-glottal                # 잔차 1순위: H1×1.8/H2×1.25 + 여성 f0 180
+./wkhush synth --text "가나다" --residual-v2                  # 잔차 1~3순위 번들(고역 배음·게이팅·포락·F0 하강)
+./wkhush synth --text "가나다" --residual-v2 --h1-boost 1.4   # H1 가중 미세조정 (H2 자동 추종)
 ```
 
 - **CLI**: `wkhush synth --text <UTF-8>` (한글 19 초성×21 중성×28 종성 자동 분해, 비한글은 휴지/쉼표/마침표 포즈),
@@ -83,6 +86,20 @@ $ZIG c++ -O3 -std=c++20 -pthread -ffp-contract=off -o wk_shorthand_bench bench.c
 - **C ABI (additive, ABI 4 구조체 무변경)**: `WkSynthKoreanConfig`/`WkSynthKoreanResult`, `wk_synth_korean_config_default`,
   `wk_synth_korean_length`, `wk_synth_korean_pcm(cfg, text, out, out_cap, res)` — 호출자 버퍼에 int16 기록, 합성 중 힙 할당 0,
   `out_cap` 절단 안전(`truncated`·`written` 보고). `build_wasm.sh` reactor export 3개 추가.
+- **잔차 v2 옵트인 수리 (기본값 = 기존 출력과 바이트 동일)**: 54쌍 잔차 분석(`.synth-residual-check/REPORT.md`)의 1~3순위를
+  `--natural-glottal` / `--residual-v2` 옵트인으로만 적용한다. additive C ABI `WkSynthKoreanConfigV2`(v4 `WkSynthKoreanConfig`를
+  첫 필드로 포함, 기존 구조체·기존 함수 변경 없음) + `wk_synth_korean_config_default_v2` / `wk_synth_korean_length_v2` /
+  `wk_synth_korean_pcm_v2` (WASM reactor export 3개 추가).
+  - `--natural-glottal` (1순위): 글로탈 소스 H1×1.8/H2×1.25(`--h1-boost`/`--h2-boost` 0.25..4 미세조정; `h2` 미지정 시 `1+(h1-1)*0.3125`),
+    `adult_female` 프리셋 f0 210→180 Hz (명시 `--f0-hz`가 항상 우선).
+  - `--residual-v2` (2·3순위 묶음, `--natural-glottal` 포함): 유성 배음 상한 3.2→7.6 kHz(`kMaxHarmonics 96`) +
+    병렬 F5/F6 공명 브랜치 + 방사 pre-emphasis(`1 − 0.35 z⁻¹`), 어택에 국소화한 기식 노이즈 게이팅(지속 구간 0.62×),
+    모음 어택 35 ms / 릴리스 70 ms 램프, 문장·음절 자연 F0 하강(`--f0-contour` 단독 사용 가능; `--pitch-track` 지정 시 트랙 우선).
+  - 실측 54쌍: 총 잔차 **1,911 → 1,468 dB² (−23.2%)**, 80–300 Hz 선형비 **12.2% → 35.4%**(ref 38.4%),
+    H1–H2 **4.01 → 8.34 dB**(ref 7.29), F0 기울기 **+2.1 → −19.1 반음/s**(ref −22.4), HNR 7.39 → 6.07(ref 6.49),
+    clean(br 0.05) 총 잔차 2,808 → 1,644 dB² — `results/wkhush_synth_v2_residual_ab.json`.
+    한계: 대조군은 사람 실음원이 아니라 Edge-TTS 3보이스, F5/F6 중심은 보정 후 3.3/4.6 kHz(남성 기준, tract 스케일),
+    `decay15`는 84→63 ms(참조 144 ms; 클립 길이 차이).
 - **우선순위**: 명시 `--f0-hz`/`--breathy-ratio`/`--tract-len-cm` > `--ortho-voice` > `--speaker-hint` > `--age-group` 프리셋.
   `--pitch-track`은 음절별 f0를 덮어쓴다(0=그 음절 무성; 목록이 짧으면 마지막 음 반복; `--f0-hz`와 동시指定 불가).
 - **역매핑(거친 근사, 정직한 한계)**: `speaker_hint`는 1바이트다. `q1`(bc1) → 고역 셸프 ±9 dB·상대 tract 0.90..1.10·f0 1.08..0.88,
@@ -92,6 +109,9 @@ $ZIG c++ -O3 -std=c++20 -pthread -ffp-contract=off -o wk_shorthand_bench bench.c
 - **실측**: 합성 **437× 실시간**(4.02 s 프롬프트, 9.19 ms, x86_64 `-O3`), 신규 `wk_synth_korean_contract_test` **103/0**,
   CLI **324/0**, 기존 계약 전원 PASS, 3,600 s `accepted 4,909`·`allocs 0`·`overflow 0`, WASM 빌드+Node self-test PASS,
   기존 CLI 출력 baseline 바이트 동일 — `results/wkhush_synth_korean_validation.json`.
+- **잔차 v2 실측 (2026-12-30 후속)**: `wk_synth_korean_contract_test` **134/0** (`--natural-glottal`/`--residual-v2` 체크 31개 추가),
+  CLI **331/0**, 기존 계약 전원 PASS, WASM 빌드+Node self-test PASS — `results/wkhush_synth_v2_residual_ab.json`,
+  `results/wkhush_synth_korean_v2_validation.json`.
 
 ## 실행
 
