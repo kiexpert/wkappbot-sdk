@@ -8,7 +8,7 @@ class GitHubNoticeTest {
     private val box = AiMailbox { now }
     private fun body(number: Int = 7, to: String = "\"alice\"", kind: String = "review_request") =
         """{"kind":"$kind","repo":"o/r","number":$number,"event":"pull_request","action":"opened",
-            "url":"https://evil.example/pull/$number","to":[$to],"title":"Fix \\"it\\"\\nnow","body":"never shown"}"""
+            "url":"https://evil.example/pull/$number","to":[$to],"title":"Fix \"it\"\nnow","body":"never shown"}"""
 
     @Test fun onlyTheNamedRecipientGetsOneLineBuiltFromFacts() {
         box.seen("a", "alice"); box.seen("b", "bob")
