@@ -1,0 +1,16 @@
+{
+  "scope": "Post-hoc diagnostic of pinned actual human 25 recordings/75 dependent speed observations; metadata labels, not independent gold/whisper/recognition. No selection or deployment from this consumed panel.",
+  "reference_gallery": "Exactly prior diagnose.py: official immutable normal clean 1x WK15CAN2/WK15OBS2 first row per label, ordered label/id, 3256 labels; optional exact bundled WK15CAN2 all 4770 refs, 619 labels.",
+  "controls": "Exactly prior synthetic fast normal R8_F3SCALE wpm200 and synthetic whisper 1x WK15CAN2/WK15OBS2 first row each for the 20 matching previously observed labels. Existing synthetic observations, never human.",
+  "queries": "Pinned human-ko/human-observations.json raw stored 1/1.5/3x codes only; 75 queries 25 source IDs 24 labels, all OOV retained, no raw media/fresh transforms.",
+  "arms": [
+    {"name": "full8", "frame_cost": "15-bit XOR popcount; exact prior"},
+    {"name": "B2", "frame_cost": "drop band0 then 7 band-position mismatch count; exact prior"},
+    {"name": "leader_weak_set", "frame_cost": "4 * [loudest slot differs] + 4 - popcount(weak-set intersection)"},
+    {"name": "leader_weak_adjacent", "frame_cost": "leader_weak_set + sum(max(0, abs(weak-rank_a - weak-rank_b) - 1)) over common weak bands"}
+  ],
+  "alignment": "Exactly prior uniformly sampled 24 frames, ties-to-even; symmetric weighted DTW +/-4, all refs, min per label. No coarse shortlist or new thresholds. No oracle restricted gallery.",
+  "metrics": "Ordered top1 (distance then label), strict unique top1, correct top1 score boundary including ties, ordered top5, top5 score boundary including ties, true rank for covered labels; entire denominators and per-rate human. No final accepted answer. Rank ties explicit.",
+  "baseline_gate": "Verify exact prior diagnostic aggregates n/covered/ordered top1/minimum-boundary/top5-boundary and covered median exhaustive rank for each original arm/domain before any new-cost queries.",
+  "selection": "No policy activation or independent accuracy claim regardless of result; post-hoc evidence only; no new training or mutation."
+}
