@@ -1,0 +1,704 @@
+{
+  "stats": {
+    "base|1.0|all": {
+      "n": 7,
+      "strict": 0,
+      "top5": 0,
+      "p95": 3.4649593999688477
+    },
+    "base|1.0|paired": {
+      "n": 5,
+      "strict": 0,
+      "top5": 0,
+      "p95": 3.3576686000287737
+    },
+    "base|1.0|compiler": {
+      "n": 2,
+      "strict": 0,
+      "top5": 0,
+      "p95": 3.38472260002618
+    },
+    "base|1.0|binary": {
+      "n": 3,
+      "strict": 0,
+      "top5": 0,
+      "p95": 3.054111700021167
+    },
+    "base|1.5|all": {
+      "n": 7,
+      "strict": 0,
+      "top5": 0,
+      "p95": 3.562389800026722
+    },
+    "base|1.5|paired": {
+      "n": 5,
+      "strict": 0,
+      "top5": 0,
+      "p95": 3.514177400029439
+    },
+    "base|1.5|compiler": {
+      "n": 2,
+      "strict": 0,
+      "top5": 0,
+      "p95": 3.539722550027591
+    },
+    "base|1.5|binary": {
+      "n": 3,
+      "strict": 0,
+      "top5": 0,
+      "p95": 3.1686090000221157
+    },
+    "base|2.0|all": {
+      "n": 7,
+      "strict": 0,
+      "top5": 0,
+      "p95": 3.1218378000176017
+    },
+    "base|2.0|paired": {
+      "n": 5,
+      "strict": 0,
+      "top5": 0,
+      "p95": 2.9946367999855283
+    },
+    "base|2.0|compiler": {
+      "n": 2,
+      "strict": 0,
+      "top5": 0,
+      "p95": 3.020352549998506
+    },
+    "base|2.0|binary": {
+      "n": 3,
+      "strict": 0,
+      "top5": 0,
+      "p95": 2.794815199945333
+    },
+    "foot|1.0|all": {
+      "n": 7,
+      "strict": 0,
+      "top5": 0,
+      "p95": 4.245826700048383
+    },
+    "foot|1.0|paired": {
+      "n": 5,
+      "strict": 0,
+      "top5": 0,
+      "p95": 4.003115600062301
+    },
+    "foot|1.0|compiler": {
+      "n": 2,
+      "strict": 0,
+      "top5": 0,
+      "p95": 3.50382539995735
+    },
+    "foot|1.0|binary": {
+      "n": 3,
+      "strict": 0,
+      "top5": 0,
+      "p95": 4.051094500084673
+    },
+    "foot|1.5|all": {
+      "n": 7,
+      "strict": 0,
+      "top5": 0,
+      "p95": 5.303936200050429
+    },
+    "foot|1.5|paired": {
+      "n": 5,
+      "strict": 0,
+      "top5": 0,
+      "p95": 5.388570800050729
+    },
+    "foot|1.5|compiler": {
+      "n": 2,
+      "strict": 0,
+      "top5": 0,
+      "p95": 5.447935650050795
+    },
+    "foot|1.5|binary": {
+      "n": 3,
+      "strict": 0,
+      "top5": 0,
+      "p95": 4.631659500046226
+    },
+    "foot|2.0|all": {
+      "n": 7,
+      "strict": 0,
+      "top5": 0,
+      "p95": 4.844731300045168
+    },
+    "foot|2.0|paired": {
+      "n": 5,
+      "strict": 0,
+      "top5": 0,
+      "p95": 4.781277400024919
+    },
+    "foot|2.0|compiler": {
+      "n": 2,
+      "strict": 0,
+      "top5": 0,
+      "p95": 4.97534935003614
+    },
+    "foot|2.0|binary": {
+      "n": 3,
+      "strict": 0,
+      "top5": 0,
+      "p95": 3.597631200022988
+    }
+  },
+  "gate": {
+    "one_source_gain": false,
+    "rate_term_nonloss": true,
+    "top5_nonloss": true,
+    "latency": true
+  },
+  "pass_": false,
+  "rows": [
+    {
+      "label": "compiler",
+      "speaker": "724632",
+      "source_sha": "4bd37cf1f8ffeae95f49d254200ae42456a9817b5aa7ad8f940298216b52c76f",
+      "pcm_sha": "1a9132b5eaa42f78c7a8a6d0ccdb896b6c6559ebf205fa3085edc6d68963c665",
+      "paired": true,
+      "rate": 1.0,
+      "arm": "base",
+      "top1": "brother",
+      "strict": false,
+      "top5": false,
+      "ms": 2.726345999917612
+    },
+    {
+      "label": "compiler",
+      "speaker": "724632",
+      "source_sha": "4bd37cf1f8ffeae95f49d254200ae42456a9817b5aa7ad8f940298216b52c76f",
+      "pcm_sha": "1a9132b5eaa42f78c7a8a6d0ccdb896b6c6559ebf205fa3085edc6d68963c665",
+      "paired": true,
+      "rate": 1.0,
+      "arm": "foot",
+      "top1": "brother",
+      "strict": false,
+      "top5": false,
+      "ms": 3.5132299999531824
+    },
+    {
+      "label": "compiler",
+      "speaker": "724632",
+      "source_sha": "4bd37cf1f8ffeae95f49d254200ae42456a9817b5aa7ad8f940298216b52c76f",
+      "pcm_sha": "2b4e24567ac0acf145de6430ca63f08071cdf04bd62e14336d12023f1a7cadd2",
+      "paired": true,
+      "rate": 1.5,
+      "arm": "base",
+      "top1": "brother",
+      "strict": false,
+      "top5": false,
+      "ms": 3.5984390000294297
+    },
+    {
+      "label": "compiler",
+      "speaker": "724632",
+      "source_sha": "4bd37cf1f8ffeae95f49d254200ae42456a9817b5aa7ad8f940298216b52c76f",
+      "pcm_sha": "2b4e24567ac0acf145de6430ca63f08071cdf04bd62e14336d12023f1a7cadd2",
+      "paired": true,
+      "rate": 1.5,
+      "arm": "foot",
+      "top1": "brother",
+      "strict": false,
+      "top5": false,
+      "ms": 5.557840000051328
+    },
+    {
+      "label": "compiler",
+      "speaker": "724632",
+      "source_sha": "4bd37cf1f8ffeae95f49d254200ae42456a9817b5aa7ad8f940298216b52c76f",
+      "pcm_sha": "22ac355f68fd8f93b03483ce465216d4b04e418f1f4cde6843093c42b8fcc487",
+      "paired": true,
+      "rate": 2.0,
+      "arm": "base",
+      "top1": "brother",
+      "strict": false,
+      "top5": false,
+      "ms": 3.0438109999977314
+    },
+    {
+      "label": "compiler",
+      "speaker": "724632",
+      "source_sha": "4bd37cf1f8ffeae95f49d254200ae42456a9817b5aa7ad8f940298216b52c76f",
+      "pcm_sha": "22ac355f68fd8f93b03483ce465216d4b04e418f1f4cde6843093c42b8fcc487",
+      "paired": true,
+      "rate": 2.0,
+      "arm": "foot",
+      "top1": "brother",
+      "strict": false,
+      "top5": false,
+      "ms": 5.04004000003988
+    },
+    {
+      "label": "compiler",
+      "speaker": "1521702",
+      "source_sha": "5688a9cb0eb2ddef6be5affeeecc07e0cb6898300486d4a8e5ddd1f8e6cf340f",
+      "pcm_sha": "61d77edaae8956962678859084157a491d1afcbbc2bf62e6c1b652ec5fc0c646",
+      "paired": true,
+      "rate": 1.0,
+      "arm": "base",
+      "top1": "panda",
+      "strict": false,
+      "top5": false,
+      "ms": 3.419374000031894
+    },
+    {
+      "label": "compiler",
+      "speaker": "1521702",
+      "source_sha": "5688a9cb0eb2ddef6be5affeeecc07e0cb6898300486d4a8e5ddd1f8e6cf340f",
+      "pcm_sha": "61d77edaae8956962678859084157a491d1afcbbc2bf62e6c1b652ec5fc0c646",
+      "paired": true,
+      "rate": 1.0,
+      "arm": "foot",
+      "top1": "island",
+      "strict": false,
+      "top5": false,
+      "ms": 3.3251380000365316
+    },
+    {
+      "label": "compiler",
+      "speaker": "1521702",
+      "source_sha": "5688a9cb0eb2ddef6be5affeeecc07e0cb6898300486d4a8e5ddd1f8e6cf340f",
+      "pcm_sha": "f40ad41f2ed3d421a175363d631d4b7b4efe6bd7c254af86981e45d2abc1e332",
+      "paired": true,
+      "rate": 1.5,
+      "arm": "base",
+      "top1": "owl",
+      "strict": false,
+      "top5": false,
+      "ms": 2.424109999992652
+    },
+    {
+      "label": "compiler",
+      "speaker": "1521702",
+      "source_sha": "5688a9cb0eb2ddef6be5affeeecc07e0cb6898300486d4a8e5ddd1f8e6cf340f",
+      "pcm_sha": "f40ad41f2ed3d421a175363d631d4b7b4efe6bd7c254af86981e45d2abc1e332",
+      "paired": true,
+      "rate": 1.5,
+      "arm": "foot",
+      "top1": "up",
+      "strict": false,
+      "top5": false,
+      "ms": 3.359753000040655
+    },
+    {
+      "label": "compiler",
+      "speaker": "1521702",
+      "source_sha": "5688a9cb0eb2ddef6be5affeeecc07e0cb6898300486d4a8e5ddd1f8e6cf340f",
+      "pcm_sha": "7afa1363a5e130bff45d9b710d1afed24488ce515b8f692275f4a673f21ebb31",
+      "paired": true,
+      "rate": 2.0,
+      "arm": "base",
+      "top1": "panda",
+      "strict": false,
+      "top5": false,
+      "ms": 2.5746420000132275
+    },
+    {
+      "label": "compiler",
+      "speaker": "1521702",
+      "source_sha": "5688a9cb0eb2ddef6be5affeeecc07e0cb6898300486d4a8e5ddd1f8e6cf340f",
+      "pcm_sha": "7afa1363a5e130bff45d9b710d1afed24488ce515b8f692275f4a673f21ebb31",
+      "paired": true,
+      "rate": 2.0,
+      "arm": "foot",
+      "top1": "un",
+      "strict": false,
+      "top5": false,
+      "ms": 3.7462269999650744
+    },
+    {
+      "label": "compile",
+      "speaker": "1353723",
+      "source_sha": "60f8cc221da9fe6a954bb477d0d92356b2e2db4517c2c6026705771e6b69c2d4",
+      "pcm_sha": "b9bf328e13dd5e0f6064b972c61b950d69ee8725eb4fe012db71f2c4c1c1ba68",
+      "paired": false,
+      "rate": 1.0,
+      "arm": "base",
+      "top1": "ra",
+      "strict": false,
+      "top5": false,
+      "ms": 3.484495999941828
+    },
+    {
+      "label": "compile",
+      "speaker": "1353723",
+      "source_sha": "60f8cc221da9fe6a954bb477d0d92356b2e2db4517c2c6026705771e6b69c2d4",
+      "pcm_sha": "b9bf328e13dd5e0f6064b972c61b950d69ee8725eb4fe012db71f2c4c1c1ba68",
+      "paired": false,
+      "rate": 1.0,
+      "arm": "foot",
+      "top1": "ro",
+      "strict": false,
+      "top5": false,
+      "ms": 4.1207880000229125
+    },
+    {
+      "label": "compile",
+      "speaker": "1353723",
+      "source_sha": "60f8cc221da9fe6a954bb477d0d92356b2e2db4517c2c6026705771e6b69c2d4",
+      "pcm_sha": "2d8f520884745e2faa0ac9fe414d8223cf570218cfe40a1b515316980dcb4f21",
+      "paired": false,
+      "rate": 1.5,
+      "arm": "base",
+      "top1": "ma",
+      "strict": false,
+      "top5": false,
+      "ms": 3.4782750000204032
+    },
+    {
+      "label": "compile",
+      "speaker": "1353723",
+      "source_sha": "60f8cc221da9fe6a954bb477d0d92356b2e2db4517c2c6026705771e6b69c2d4",
+      "pcm_sha": "2d8f520884745e2faa0ac9fe414d8223cf570218cfe40a1b515316980dcb4f21",
+      "paired": false,
+      "rate": 1.5,
+      "arm": "foot",
+      "top1": "out",
+      "strict": false,
+      "top5": false,
+      "ms": 3.916024999966794
+    },
+    {
+      "label": "compile",
+      "speaker": "1353723",
+      "source_sha": "60f8cc221da9fe6a954bb477d0d92356b2e2db4517c2c6026705771e6b69c2d4",
+      "pcm_sha": "8c435812f6c7e6aa588160f63282ea0cc4382ca95ef2cd0bd642bd3beed19024",
+      "paired": false,
+      "rate": 2.0,
+      "arm": "base",
+      "top1": "ra",
+      "strict": false,
+      "top5": false,
+      "ms": 3.075390000049083
+    },
+    {
+      "label": "compile",
+      "speaker": "1353723",
+      "source_sha": "60f8cc221da9fe6a954bb477d0d92356b2e2db4517c2c6026705771e6b69c2d4",
+      "pcm_sha": "8c435812f6c7e6aa588160f63282ea0cc4382ca95ef2cd0bd642bd3beed19024",
+      "paired": false,
+      "rate": 2.0,
+      "arm": "foot",
+      "top1": "ru",
+      "strict": false,
+      "top5": false,
+      "ms": 3.989381999986108
+    },
+    {
+      "label": "processor",
+      "speaker": "747313",
+      "source_sha": "794e824581aaaaf78b824e0fab1b5d82ef2b860a11784213e24d4237db3dc08b",
+      "pcm_sha": "4f839ed14bffaaf836d242f300598b21c13068ac4bfa2de5f8c0d688ac101c53",
+      "paired": false,
+      "rate": 1.0,
+      "arm": "base",
+      "top1": "pull",
+      "strict": false,
+      "top5": false,
+      "ms": 2.637410000033924
+    },
+    {
+      "label": "processor",
+      "speaker": "747313",
+      "source_sha": "794e824581aaaaf78b824e0fab1b5d82ef2b860a11784213e24d4237db3dc08b",
+      "pcm_sha": "4f839ed14bffaaf836d242f300598b21c13068ac4bfa2de5f8c0d688ac101c53",
+      "paired": false,
+      "rate": 1.0,
+      "arm": "foot",
+      "top1": "farmer",
+      "strict": false,
+      "top5": false,
+      "ms": 4.2973580000307265
+    },
+    {
+      "label": "processor",
+      "speaker": "747313",
+      "source_sha": "794e824581aaaaf78b824e0fab1b5d82ef2b860a11784213e24d4237db3dc08b",
+      "pcm_sha": "2d469dac818948b89a4ed07f1082d4b4588ae45990d4dd176f765c718f6e4fd1",
+      "paired": false,
+      "rate": 1.5,
+      "arm": "base",
+      "top1": "jeep",
+      "strict": false,
+      "top5": false,
+      "ms": 2.9543529999500606
+    },
+    {
+      "label": "processor",
+      "speaker": "747313",
+      "source_sha": "794e824581aaaaf78b824e0fab1b5d82ef2b860a11784213e24d4237db3dc08b",
+      "pcm_sha": "2d469dac818948b89a4ed07f1082d4b4588ae45990d4dd176f765c718f6e4fd1",
+      "paired": false,
+      "rate": 1.5,
+      "arm": "foot",
+      "top1": "fi",
+      "strict": false,
+      "top5": false,
+      "ms": 3.9417120000280192
+    },
+    {
+      "label": "processor",
+      "speaker": "747313",
+      "source_sha": "794e824581aaaaf78b824e0fab1b5d82ef2b860a11784213e24d4237db3dc08b",
+      "pcm_sha": "afba6cd8f3d16938e0ed0cb49146bd8833a6a32b053ac5ef096a0bec973a32e1",
+      "paired": false,
+      "rate": 2.0,
+      "arm": "base",
+      "top1": "rock",
+      "strict": false,
+      "top5": false,
+      "ms": 3.1417440000041097
+    },
+    {
+      "label": "processor",
+      "speaker": "747313",
+      "source_sha": "794e824581aaaaf78b824e0fab1b5d82ef2b860a11784213e24d4237db3dc08b",
+      "pcm_sha": "afba6cd8f3d16938e0ed0cb49146bd8833a6a32b053ac5ef096a0bec973a32e1",
+      "paired": false,
+      "rate": 2.0,
+      "arm": "foot",
+      "top1": "brother",
+      "strict": false,
+      "top5": false,
+      "ms": 4.389011000057508
+    },
+    {
+      "label": "binary",
+      "speaker": "1191054",
+      "source_sha": "6811ce9accebf282571073fb4b57b8629e1334b84ab124631c17766c1e79c803",
+      "pcm_sha": "ab98a4889a78ec517fdbe6f7d2e728f7a27a55ef5014ddd371e9e7c329b28751",
+      "paired": true,
+      "rate": 1.0,
+      "arm": "base",
+      "top1": "fu",
+      "strict": false,
+      "top5": false,
+      "ms": 2.462982999986707
+    },
+    {
+      "label": "binary",
+      "speaker": "1191054",
+      "source_sha": "6811ce9accebf282571073fb4b57b8629e1334b84ab124631c17766c1e79c803",
+      "pcm_sha": "ab98a4889a78ec517fdbe6f7d2e728f7a27a55ef5014ddd371e9e7c329b28751",
+      "paired": true,
+      "rate": 1.0,
+      "arm": "foot",
+      "top1": "bu",
+      "strict": false,
+      "top5": false,
+      "ms": 3.0862699999261167
+    },
+    {
+      "label": "binary",
+      "speaker": "1191054",
+      "source_sha": "6811ce9accebf282571073fb4b57b8629e1334b84ab124631c17766c1e79c803",
+      "pcm_sha": "5c33ae03139677a1914ae8c177b0f105cee0a39e0583768ffdb8a8d7dfd05633",
+      "paired": true,
+      "rate": 1.5,
+      "arm": "base",
+      "top1": "purple",
+      "strict": false,
+      "top5": false,
+      "ms": 3.0919109999558714
+    },
+    {
+      "label": "binary",
+      "speaker": "1191054",
+      "source_sha": "6811ce9accebf282571073fb4b57b8629e1334b84ab124631c17766c1e79c803",
+      "pcm_sha": "5c33ae03139677a1914ae8c177b0f105cee0a39e0583768ffdb8a8d7dfd05633",
+      "paired": true,
+      "rate": 1.5,
+      "arm": "foot",
+      "top1": "mu",
+      "strict": false,
+      "top5": false,
+      "ms": 3.854318999970019
+    },
+    {
+      "label": "binary",
+      "speaker": "1191054",
+      "source_sha": "6811ce9accebf282571073fb4b57b8629e1334b84ab124631c17766c1e79c803",
+      "pcm_sha": "20fb889b421a7ee56413f4a9c947c1eec1f0e989770399051a492b6ed9d2b51f",
+      "paired": true,
+      "rate": 2.0,
+      "arm": "base",
+      "top1": "garden",
+      "strict": false,
+      "top5": false,
+      "ms": 2.4499090000063006
+    },
+    {
+      "label": "binary",
+      "speaker": "1191054",
+      "source_sha": "6811ce9accebf282571073fb4b57b8629e1334b84ab124631c17766c1e79c803",
+      "pcm_sha": "20fb889b421a7ee56413f4a9c947c1eec1f0e989770399051a492b6ed9d2b51f",
+      "paired": true,
+      "rate": 2.0,
+      "arm": "foot",
+      "top1": "mu",
+      "strict": false,
+      "top5": false,
+      "ms": 3.2179969999788227
+    },
+    {
+      "label": "binary",
+      "speaker": "51319",
+      "source_sha": "9d3e60d04cb3c3461e057e71353c20b4ca0875c1808377c4b9075daa0477dd4f",
+      "pcm_sha": "1de182bcaaf445c9c6751482930816c3876b03d808655208e2a9a495c346901a",
+      "paired": true,
+      "rate": 1.0,
+      "arm": "base",
+      "top1": "rabbit",
+      "strict": false,
+      "top5": false,
+      "ms": 3.1108470000162924
+    },
+    {
+      "label": "binary",
+      "speaker": "51319",
+      "source_sha": "9d3e60d04cb3c3461e057e71353c20b4ca0875c1808377c4b9075daa0477dd4f",
+      "pcm_sha": "1de182bcaaf445c9c6751482930816c3876b03d808655208e2a9a495c346901a",
+      "paired": true,
+      "rate": 1.0,
+      "arm": "foot",
+      "top1": "buy",
+      "strict": false,
+      "top5": false,
+      "ms": 4.125587000089581
+    },
+    {
+      "label": "binary",
+      "speaker": "51319",
+      "source_sha": "9d3e60d04cb3c3461e057e71353c20b4ca0875c1808377c4b9075daa0477dd4f",
+      "pcm_sha": "eed1c7bb73738cb29e55dcdebbed910277e923568c0980c2c8e36d235f7535a2",
+      "paired": true,
+      "rate": 1.5,
+      "arm": "base",
+      "top1": "pi",
+      "strict": false,
+      "top5": false,
+      "ms": 2.9740400000264344
+    },
+    {
+      "label": "binary",
+      "speaker": "51319",
+      "source_sha": "9d3e60d04cb3c3461e057e71353c20b4ca0875c1808377c4b9075daa0477dd4f",
+      "pcm_sha": "eed1c7bb73738cb29e55dcdebbed910277e923568c0980c2c8e36d235f7535a2",
+      "paired": true,
+      "rate": 1.5,
+      "arm": "foot",
+      "top1": "buy",
+      "strict": false,
+      "top5": false,
+      "ms": 3.9131490000272606
+    },
+    {
+      "label": "binary",
+      "speaker": "51319",
+      "source_sha": "9d3e60d04cb3c3461e057e71353c20b4ca0875c1808377c4b9075daa0477dd4f",
+      "pcm_sha": "e6a4c3b85669926af98e85737d807c16934d0fcd6235a37f9400e2baea282fe8",
+      "paired": true,
+      "rate": 2.0,
+      "arm": "base",
+      "top1": "buy",
+      "strict": false,
+      "top5": false,
+      "ms": 2.797939999936716
+    },
+    {
+      "label": "binary",
+      "speaker": "51319",
+      "source_sha": "9d3e60d04cb3c3461e057e71353c20b4ca0875c1808377c4b9075daa0477dd4f",
+      "pcm_sha": "e6a4c3b85669926af98e85737d807c16934d0fcd6235a37f9400e2baea282fe8",
+      "paired": true,
+      "rate": 2.0,
+      "arm": "foot",
+      "top1": "buy",
+      "strict": false,
+      "top5": false,
+      "ms": 3.6301090000279146
+    },
+    {
+      "label": "binary",
+      "speaker": "51319",
+      "source_sha": "a8f6ef27902ce901bdb5c7215d0a828dfcdb42a9ff58aad7097a190f97c8d538",
+      "pcm_sha": "f99c836886179f7e875b91a0c9752a2d6f839963157014ab60efb0f04f9363ae",
+      "paired": true,
+      "rate": 1.0,
+      "arm": "base",
+      "top1": "ru",
+      "strict": false,
+      "top5": false,
+      "ms": 2.5434940000650386
+    },
+    {
+      "label": "binary",
+      "speaker": "51319",
+      "source_sha": "a8f6ef27902ce901bdb5c7215d0a828dfcdb42a9ff58aad7097a190f97c8d538",
+      "pcm_sha": "f99c836886179f7e875b91a0c9752a2d6f839963157014ab60efb0f04f9363ae",
+      "paired": true,
+      "rate": 1.0,
+      "arm": "foot",
+      "top1": "ug",
+      "strict": false,
+      "top5": false,
+      "ms": 3.380662000040502
+    },
+    {
+      "label": "binary",
+      "speaker": "51319",
+      "source_sha": "a8f6ef27902ce901bdb5c7215d0a828dfcdb42a9ff58aad7097a190f97c8d538",
+      "pcm_sha": "a594c5f55bbcbeb392cb38f2df791b7345c7dfba078527bb20864c8b08c38a08",
+      "paired": true,
+      "rate": 1.5,
+      "arm": "base",
+      "top1": "brother",
+      "strict": false,
+      "top5": false,
+      "ms": 3.177131000029476
+    },
+    {
+      "label": "binary",
+      "speaker": "51319",
+      "source_sha": "a8f6ef27902ce901bdb5c7215d0a828dfcdb42a9ff58aad7097a190f97c8d538",
+      "pcm_sha": "a594c5f55bbcbeb392cb38f2df791b7345c7dfba078527bb20864c8b08c38a08",
+      "paired": true,
+      "rate": 1.5,
+      "arm": "foot",
+      "top1": "bird",
+      "strict": false,
+      "top5": false,
+      "ms": 4.711494000048333
+    },
+    {
+      "label": "binary",
+      "speaker": "51319",
+      "source_sha": "a8f6ef27902ce901bdb5c7215d0a828dfcdb42a9ff58aad7097a190f97c8d538",
+      "pcm_sha": "19a34815cbfb2fbcd9c3ed73e0a6f46df6954f7c52ff7a775ed5576dc1e35644",
+      "paired": true,
+      "rate": 2.0,
+      "arm": "base",
+      "top1": "ri",
+      "strict": false,
+      "top5": false,
+      "ms": 2.7666920000228856
+    },
+    {
+      "label": "binary",
+      "speaker": "51319",
+      "source_sha": "a8f6ef27902ce901bdb5c7215d0a828dfcdb42a9ff58aad7097a190f97c8d538",
+      "pcm_sha": "19a34815cbfb2fbcd9c3ed73e0a6f46df6954f7c52ff7a775ed5576dc1e35644",
+      "paired": true,
+      "rate": 2.0,
+      "arm": "foot",
+      "top1": "ri",
+      "strict": false,
+      "top5": false,
+      "ms": 3.3053309999786507
+    }
+  ],
+  "scope": "TRAIN-only feasibility, actual metadata-labelled sources, no independent external evaluation or autoaccept"
+}
