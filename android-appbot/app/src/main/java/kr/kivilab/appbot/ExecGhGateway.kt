@@ -32,8 +32,8 @@ internal object ExecGhGateway {
         if (refused != null) return write(output, Response(403, "Forbidden", listOf("Content-Type" to "application/json"),
             "{\"message\":\"AppBot did not send this: $refused\"}".byteInputStream()), false)
         val response = try { send(sent) } catch (e: IOException) {
-            Response(502, "Bad Gateway", listOf("Content-Type" to "application/json"),
-                "{\"message\":\"AppBot could not reach GitHub (${e.javaClass.simpleName})\"}".byteInputStream())
+            Response(502, "Bad Gateway", listOf("Content-Type" to "application/json"), org.json.JSONObject()
+                .put("message", "AppBot could not reach ${request.host} (${why(e)})").toString().byteInputStream())
         }
         write(output, response, request.method == "HEAD")
     }
@@ -77,6 +77,14 @@ internal object ExecGhGateway {
         // What goes out is what was judged: the body written again from the parsed object, so no second reading of it differs.
         val judgedBytes = json.toString().toByteArray(Charsets.UTF_8)
         return Request(r.method, r.host, r.path, r.headers, judgedBytes.size.toLong(), judgedBytes.inputStream()) to refused
+    }
+
+    private val URLS = Regex("[a-z]+://\\S+")
+
+    /** What a failed connection said (class, then host and errno); an address in it is cut, as it may carry a signed query. */
+    fun why(e: IOException): String {
+        val said = generateSequence<Throwable>(e) { it.cause }.take(3).mapNotNull { it.message }.distinct().joinToString("; ")
+        return (e.javaClass.simpleName + ": " + said.replace(URLS, "(address)")).take(300)
     }
 
     private fun read(input: InputStream, token: String): Request {

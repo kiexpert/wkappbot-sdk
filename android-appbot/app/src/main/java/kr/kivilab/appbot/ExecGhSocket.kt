@@ -55,7 +55,14 @@ internal class ExecGhSocket(private val token: String, folder: File,
         }
     }
 
-    private fun send(request: ExecGhGateway.Request): ExecGhGateway.Response {
+    private fun send(request: ExecGhGateway.Request): ExecGhGateway.Response = try {
+        forward(request)
+    } catch (e: java.io.IOException) {
+        Log.w("AppBotShell", "gh: could not reach ${request.host}: ${ExecGhGateway.why(e)}")
+        throw e
+    }
+
+    private fun forward(request: ExecGhGateway.Request): ExecGhGateway.Response {
         val connection = URL("https://${request.host}${request.path}").openConnection() as HttpURLConnection
         connection.instanceFollowRedirects = false // gh follows them itself, back through this socket
         connection.connectTimeout = 30_000

@@ -131,8 +131,12 @@ class ExecGhGatewayTest {
             val (seen, answer) = exchange(raw)
             assertTrue(raw, seen.isEmpty() && answer.first.startsWith("HTTP/1.1 400"))
         }
-        val failed = exchange("GET /x HTTP/1.1\nHost: api.github.com\n\n", answer = { throw IOException("secret detail") }).second.first
-        assertTrue(failed, failed.startsWith("HTTP/1.1 502") && "secret detail" !in failed)
+        val failed = exchange("GET /x HTTP/1.1\nHost: api.github.com\n\n", answer = {
+            throw java.net.ConnectException("Failed to connect to api.github.com/192.0.2.1:443 for https://h/x?sig=signed-part")
+        }).second.first
+        // The reason is told (class, host, address); a URL in it, which may carry a signed query, and the sign-in are not.
+        assertTrue(failed, failed.startsWith("HTTP/1.1 502") && "ConnectException" in failed && "192.0.2.1:443" in failed)
+        assertFalse(failed, "signed-part" in failed || token in failed)
     }
 
     @Test fun ghNeverHoldsTheSignInAndOnlyItsOwnProcessIsAnswered() {
