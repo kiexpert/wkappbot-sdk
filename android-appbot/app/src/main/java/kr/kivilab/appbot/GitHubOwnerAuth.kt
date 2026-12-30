@@ -28,7 +28,8 @@ internal class GitHubOwnerAuth internal constructor(
 
     // Not data classes: no generated toString() prints temporary secrets or access tokens.
     class Challenge(val code: String, internal val deviceCode: String, val lifetime: Long, val interval: Long)
-    class Session internal constructor(internal val token: String, val issued: Long, val expires: Long)
+    class Session internal constructor(internal val token: String, val issued: Long, val expires: Long,
+                                       internal val refresh: String? = null, internal val refreshExpires: Long = 0)
     sealed interface Poll {
         data object Pending : Poll
         data object SlowDown : Poll
@@ -66,12 +67,51 @@ internal class GitHubOwnerAuth internal constructor(
                     row.optString("token_type").equals("bearer", true) && row.optString("scope").isEmpty()) {
                     "GitHub did not return a fine-grained, expiring app user token"
                 }
-                // Device reauthorization is intentional; refresh tokens need not be stored.
                 val now = System.currentTimeMillis()
-                Poll.Granted(Session(token, now, now + lifetime * 1000L))
+                val (refresh, refreshExpires) = refreshOf(row, now)
+                Poll.Granted(Session(token, now, now + lifetime * 1000L, refresh, refreshExpires))
             }
             else -> error("GitHub authorization could not be completed")
         }
+    }
+
+    /** What one renewal of a saved sign-in came to. Only [Refused] asks the owner again; [Unavailable] keeps the saved sign-in. */
+    sealed interface Renewal {
+        class Renewed(val session: Session) : Renewal
+        data object Refused : Renewal
+        data object Unavailable : Renewal
+    }
+
+    /**
+     * Spends [refresh] once for a new access token and a new refresh token. No client secret is sent: GitHub asks for one
+     * only when the user token came from the web flow, and this app's token comes from the device flow.
+     * A GitHub error reply that names a dead refresh token is [Renewal.Refused]. Everything else, a network failure,
+     * GitHub 429 or 5xx, or a reply that is not an expiring app user token, is [Renewal.Unavailable].
+     */
+    fun renew(refresh: String): Renewal {
+        val row = try {
+            send(form("${endpoints.web}/login/oauth/access_token", "client_id" to config.clientId,
+                "grant_type" to "refresh_token", "refresh_token" to refresh))
+        } catch (_: Exception) {
+            return Renewal.Unavailable
+        }
+        if (row.has("error")) return if (row.optString("error") in REFUSALS) Renewal.Refused else Renewal.Unavailable
+        val token = row.optString("access_token")
+        if (token.isEmpty()) return Renewal.Unavailable
+        val lifetime = row.optLong("expires_in")
+        if (!isUserToken(token) || lifetime !in 60..28_800 ||
+            !row.optString("token_type").equals("bearer", true) || row.optString("scope").isNotEmpty()) return Renewal.Unavailable
+        val now = System.currentTimeMillis()
+        val (next, nextExpires) = refreshOf(row, now)
+        return Renewal.Renewed(Session(token, now, now + lifetime * 1000L, next, nextExpires))
+    }
+
+    /** The refresh token and its lapse time when GitHub sent a well-formed one; a lapse of 0 means GitHub did not say. */
+    private fun refreshOf(row: JSONObject, now: Long): Pair<String?, Long> {
+        val refresh = row.optString("refresh_token")
+        if (!isRefreshToken(refresh)) return null to 0L
+        val seconds = row.optLong("refresh_token_expires_in")
+        return refresh to (if (seconds in 1L..MAX_REFRESH_SECONDS) now + seconds * 1000L else 0L)
     }
 
     /** Which check left the list empty. [screen] is what the owner reads; neither names a token or a permission list. */
@@ -159,6 +199,11 @@ internal class GitHubOwnerAuth internal constructor(
         const val VERIFY_URL = "https://github.com/login/device"
         private const val MAX = 1_048_576L
         private const val MAX_PAGES = 50
+        private const val MAX_REFRESH_SECONDS = 31_536_000L
+        /** The errors that say this refresh token will never work again. Any other error keeps the saved sign-in. */
+        private val REFUSALS = setOf("bad_refresh_token", "invalid_grant", "incorrect_client_credentials")
+        private val refreshToken = Regex("[A-Za-z0-9_.-]{20,300}")
+        internal fun isRefreshToken(value: String): Boolean = refreshToken.matches(value)
         private const val INCOMPLETE = "GitHub returned an incomplete installation or repository list"
         private val repoName = Regex("[A-Za-z0-9](?:[A-Za-z0-9_-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9](?:[A-Za-z0-9_-]{0,78}[A-Za-z0-9])?")
         private val userToken = Regex("ghu_[A-Za-z0-9_]{20,240}")

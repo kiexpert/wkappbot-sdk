@@ -11,7 +11,7 @@ import java.util.UUID
  */
 class PendingCodeFlows(private val clock: () -> Long = System::currentTimeMillis,
                        private val extraSources: Set<String> = emptySet()) {
-    class Flow(val id: String, val owner: String, val service: String, val expiresAt: Long) {
+    class Flow(val id: String, val owner: String, val service: String, val expiresAt: Long, internal val first: Boolean = false) {
         @Volatile var code: String? = null
         @Volatile var source: String? = null
         internal val lock = Object()
@@ -22,12 +22,14 @@ class PendingCodeFlows(private val clock: () -> Long = System::currentTimeMillis
     private val flows = LinkedHashMap<String, Flow>()
     private val used = HashSet<String>() // hash of every consumed (flow, code), so a re-posted notification cannot fire twice
 
-    @Synchronized fun register(owner: String, service: String, ttlMs: Long = WINDOW_MS): Flow? {
+    /** [first] is the sign-in page's own flow: it is offered a code before any other, whatever their age. */
+    @Synchronized fun register(owner: String, service: String, ttlMs: Long = WINDOW_MS, first: Boolean = false): Flow? {
         val svc = service.lowercase().trim()
         if (svc !in SERVICES && svc != "test") return null
         purge()
+        if (first) flows.values.removeAll { it.first } // one sign-in page waits at a time: the newest
         if (flows.values.count { it.owner == owner } >= 4) return null
-        return Flow(UUID.randomUUID().toString().take(8), owner, svc, clock() + ttlMs.coerceIn(1_000, WINDOW_MS)).also { flows[it.id] = it }
+        return Flow(UUID.randomUUID().toString().take(8), owner, svc, clock() + ttlMs.coerceIn(1_000, WINDOW_MS), first).also { flows[it.id] = it }
     }
 
     @Synchronized fun pending(): Int { purge(); return flows.size }
@@ -40,7 +42,7 @@ class PendingCodeFlows(private val clock: () -> Long = System::currentTimeMillis
         val code = extractCode(n.title + " " + n.text) ?: return null
         if (n.pkg !in SOURCES && n.pkg !in extraSources) return null
         val blob = (n.title + " " + n.text).lowercase()
-        for (f in flows.values) {
+        for (f in flows.values.sortedByDescending { it.first }) {
             if (f.code != null) continue
             val named = SERVICES[f.service]?.any { it in blob || it == n.pkg } ?: (f.service == "test")
             if (!named) continue

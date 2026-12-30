@@ -13,6 +13,8 @@ internal enum class SignInCause(val code: String, val message: String) {
         "No GitHub sign-in on this phone. Run `wkappbot git login`, approve on GitHub, choose the repository, then repeat this call."),
     EXPIRED("github_sign_in_expired",
         "The GitHub sign-in on this phone expired. Run `wkappbot git login` again, then repeat this call."),
+    RENEW_LATER("github_sign_in_renew_later",
+        "The saved GitHub sign-in is kept while GitHub cannot be reached to renew it. Repeat this call shortly; if it keeps failing, run `wkappbot git login`."),
     CONFIG_CHANGED("github_app_config_changed",
         "This build's GitHub App settings differ from the saved sign-in. Run `wkappbot git login` again, then repeat this call."),
     OTHER_REPOSITORY("github_enrolled_for_other_repository",
@@ -34,13 +36,16 @@ internal enum class SignInCause(val code: String, val message: String) {
         class Saved(val token: String, val repository: String?, val repositoryId: Long, val client: String?,
                     val issued: Long, val expires: Long)
 
-        /** null = usable. [target] null checks the sign-in itself; [patAllowed] is for native Git, which also takes a token the owner typed in. */
+        /**
+         * null = usable. [target] null checks the sign-in itself; [patAllowed] is for native Git, which also takes a token the owner typed in.
+         * [renewPending]: a renewal was due and GitHub could not be reached, so a lapsed token waits instead of asking the owner.
+         */
         fun of(saved: Saved, config: GitHubOwnerAuth.Config, target: String?, now: Long, patAllowed: Boolean = false,
-               isPat: (String) -> Boolean = { false }): SignInCause? {
+               renewPending: Boolean = false, isPat: (String) -> Boolean = { false }): SignInCause? {
             if (patAllowed && isPat(saved.token)) return null
             if (!GitHubOwnerAuth.isUserToken(saved.token)) return NOT_SIGNED_IN
             if (saved.client != config.clientId || saved.repositoryId <= 0) return CONFIG_CHANGED
-            if (!GitHubOwnerAuth.isCurrent(saved.issued, saved.expires, now)) return EXPIRED
+            if (!GitHubOwnerAuth.isCurrent(saved.issued, saved.expires, now)) return if (renewPending) RENEW_LATER else EXPIRED
             return if (target != null && saved.repository != target) OTHER_REPOSITORY else null
         }
     }
