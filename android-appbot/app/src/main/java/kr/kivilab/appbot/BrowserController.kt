@@ -76,6 +76,7 @@ object BrowserController {
     private const val PAGE_DIED = "the page process died; open the page again"
     val humanReason: String? get() = ownership.ownerReason
 
+    private var madeAt = 0L // when slot 1's view was made, for the record of a stuck open
     private const val SDK_HOME = "https://kiexpert.github.io/wkappbot-sdk/"
     private const val W = 1080
     private const val H = 1920
@@ -104,6 +105,7 @@ object BrowserController {
         w.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
         w.layout(0, 0, W, H)
         web = w
+        madeAt = SystemClock.elapsedRealtime()
         return w
     }
 
@@ -485,7 +487,10 @@ object BrowserController {
             hasRequestedNavigation = true
             v to load
         }
-        val finished = load.done.await(45, TimeUnit.SECONDS)
+        val lender = Lender(ctx, page, load)
+        val waited = StallWait.wait(url.startsWith("data:"), lender, SystemClock::elapsedRealtime)
+        if (BuildConfig.DEBUG && waited.lent) lender.record(waited)
+        val finished = waited.finished
         if (BuildConfig.DEBUG && !finished) logUnfinished(ctx, page, load)
         val landed = onMain {
             val current = loads[page] === load
@@ -498,6 +503,9 @@ object BrowserController {
             if (load.dropped) null else page.url
         }
         val r = JSONObject().put("url", url).put("finished", finished && !load.dropped)
+        if (waited.lent) r.put("lent", true)
+        // The load is not stopped: the page can still arrive after this answer.
+        if (waited.stuck) r.put("stuck", true).put("stillLoading", true).put("progress", waited.progress)
         load.error?.let { return r.put("error", it) }
         PageLoad.redirectedTo(url, landed)?.let { r.put("redirectedTo", it) }
         // Navigation Timing L2 carries the main document's HTTP status (Chromium 109+).
@@ -507,6 +515,45 @@ object BrowserController {
         return r
     }
 
+    /** [StallWait]'s hands on the real view. A view on a screen or held by the owner is never moved. */
+    private class Lender(private val ctx: Context, private val page: WebView, private val load: PageLoad) : StallWait.Page {
+        private var back: BrowserShot.Loan? = null
+        private var before = ""
+        private var after = ""
+
+        override fun awaitDone(ms: Long) = load.done.await(ms, TimeUnit.MILLISECONDS)
+        override fun look() = onMain { page.progress to page.isAttachedToWindow }
+        override fun lend(): Boolean {
+            if (BuildConfig.DEBUG) logUnfinished(ctx, page, load)
+            return onMain {
+                if (humanReason != null || loads[page] !== load || page.isAttachedToWindow) false
+                else {
+                    before = sight()
+                    back = runCatching { BrowserShot.hold(ctx.applicationContext, page) }.getOrNull()
+                    back != null
+                }
+            }
+        }
+        override fun stillLent() = onMain { back?.held == true }
+        override fun giveBack() {
+            val give = back ?: return
+            back = null
+            onMain {
+                after = sight()
+                runCatching { give.giveBack() }
+            }
+        }
+        private fun sight() = "windowVisibility=${page.windowVisibility} hasFocus=${page.hasWindowFocus()}"
+
+        /** Which step helped, in numbers and fixed words only. */
+        fun record(got: StallWait.Outcome) {
+            val screenOn = ctx.getSystemService(android.os.PowerManager::class.java).isInteractive
+            val (priority, waived) = onMain { page.rendererRequestedPriority to page.rendererPriorityWaivedWhenNotVisible }
+            android.util.Log.d("AppBotBrowserProof", "open_lend finished=${got.finished} movedMs=${got.movedMs} " +
+                "finishedMs=${got.finishedMs} before $before after $after priority=$priority waived=$waived screenOn=$screenOn")
+        }
+    }
+
     /** Debug builds: which document the view holds when an open never finished, in fixed words and numbers only. */
     private fun logUnfinished(ctx: Context, page: WebView, load: PageLoad) {
         val (view, progress) = onMain { PageLoad.kindOf(page.url, load.asked, SDK_HOME) to page.progress }
@@ -514,7 +561,16 @@ object BrowserController {
         val ready = state.substringBefore(':').takeIf { it == "loading" || it == "interactive" || it == "complete" } ?: "unknown"
         android.util.Log.d("AppBotBrowserProof", "open_doc view=$view progress=$progress ready=$ready " +
             "titleLen=${state.substringAfter(':', "").toIntOrNull() ?: -1} startedBy=${load.startedBy} starts=${load.starts} " +
-            "attached=${onMain { page.isAttachedToWindow }} shown=${onMain { page.isShown }}")
+            "attached=${onMain { page.isAttachedToWindow }} shown=${onMain { page.isShown }} " + ages(ctx))
+    }
+
+    /** Free memory, and how old the page view and the app process are, in numbers only. */
+    private fun ages(ctx: Context): String {
+        val memory = android.app.ActivityManager.MemoryInfo()
+        ctx.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(memory)
+        val at = SystemClock.elapsedRealtime()
+        return "freeMb=${memory.availMem / 1_048_576} viewAgeS=${(at - madeAt) / 1000} " +
+            "appAgeS=${(at - android.os.Process.getStartElapsedRealtime()) / 1000}"
     }
 
     /**

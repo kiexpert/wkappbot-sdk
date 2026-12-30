@@ -93,8 +93,20 @@ internal object BrowserShot {
         return Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
     }
 
+    /**
+     * [page] in the private window a picture uses, for a load that stopped while it had none. Nothing shows on the
+     * owner's screen and the window takes no focus. A screen of the owner's may take the page out at any moment: the
+     * loan then ends and [Loan.giveBack] leaves the page where it is. Main thread only.
+     */
+    fun hold(ctx: Context, page: WebView): Loan = Lent(ctx, page)
+
+    interface Loan {
+        val held: Boolean
+        fun giveBack()
+    }
+
     /** [page] in a window of its own on a private display, until [giveBack]. Main thread only. */
-    private class Lent(ctx: Context, private val page: WebView) {
+    private class Lent(ctx: Context, private val page: WebView) : Loan {
         private val width = if (page.width > 0) page.width else W
         private val height = if (page.height > 0) page.height else H
         private val parent = page.parent as? ViewGroup
@@ -126,7 +138,9 @@ internal object BrowserShot {
             }
         }
 
-        fun giveBack() {
+        override val held: Boolean get() = holder != null && page.parent === holder
+
+        override fun giveBack() {
             // The owner may have opened the browser meanwhile and taken the page: then it is already where it belongs.
             if (page.parent === holder && holder != null) holder?.removeView(page)
             runCatching { window?.dismiss() }
