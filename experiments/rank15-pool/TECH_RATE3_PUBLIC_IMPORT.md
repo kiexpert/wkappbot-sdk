@@ -1,0 +1,11 @@
+# English technical actual 3x dependent-rate candidate import
+
+Copy-only exact prior review snapshot SHA d2ed09687afe74a2473f37915970041e5b53d7e02e50dcc7e02b7a0d55b89da3 (117761). New candidate receipt SHA7ba83528529a1705551709817c9bbc731e0c106abb2b789e03da8dc42c891d3e; attribution SHA6d46bf53dafa1146a320c2b2e3e9a81d091ad779a0078fcb1314909a1877017e. Prior/growth receipts exact pinned in importer: SHA544e314303b736656f3ff7aa75a1aa13dfec330aa0521020fcc415d21fe015f7 and bfba099b25512a1630b031f7ff496e4e5f8a1f10118330bf6d10f8a1435cbbd1.
+
+    python import_technical_rate3.py --base PRIOR.sqlite --base-sha256 d2ed09687afe74a2473f37915970041e5b53d7e02e50dcc7e02b7a0d55b89da3 --output-copy NEW.sqlite --receipt candidates.json --receipt-sha256 7ba83528529a1705551709817c9bbc731e0c106abb2b789e03da8dc42c891d3e --attribution attribution.json --attribution-sha256 6d46bf53dafa1146a320c2b2e3e9a81d091ad779a0078fcb1314909a1877017e --prior prior.json --growth new.json
+
+Actual 201/201 nominal 3x transformations, chained atempo=1.5,atempo=2; measured duration ratios 2.29–3.59 due to short clips. Derived variants of existing 201 parent intervals, same six CCC CC BY 4.0 source groups and 38 terms, zero independent new speakers, zero novel vocabulary. Exact source excerpt evidence and parent 1x PCM/rank/word interval verified against pinned receipts and stored parent rows. No latest external held sources included. Former exposed TEST Asahi parent descendants (19) stay historical-held archive-only; other 182 also unconfirmed and training_eligible=false. No auto, lexical join, standard, or verified hit.
+
+Measured prior117761→117962, copy SHA7df7d29715c3967c1086612eae71e2f23fd42f4f7fe0c5bd3fccbec8c270a446. All old rows and metadata identical, known PCM/rank overlap0, replay0, integrity/FK pass. Does not establish recognition accuracy. Same one-table review schema, no production write, no raw audio or caption payloads. Exact source-only proposal; actual production consumers must exclude new origin.
+
+Tests: python test_technical_rate3.py (two self-contained groups; full test skipped unless RATE3_BASE, RATE3_FINAL, RATE3_RECEIPT, RATE3_ATTR, RATE3_PRIOR, RATE3_GROWTH explicitly set). Full three groups passed including 25 unsafe mutations rejected atomically and all prior/new rows equal. Prior English/Korean smoke groups pass.

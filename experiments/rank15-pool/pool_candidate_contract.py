@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 ORIGIN = 'HUMAN_PUBLIC_CANDIDATE_V1'
 TECH_ORIGIN = 'HUMAN_PUBLIC_TECH_HINT_V1'
 KO_WORD_ORIGIN = 'HUMAN_PUBLIC_KO_WORD_HINT_V1'
+TECH_RATE3_ORIGIN = 'HUMAN_PUBLIC_TECH_RATE3_HINT_V1'
 OPAQUE = re.compile(r'human:[0-9a-f]{64}\Z')
 DIGEST = re.compile(r'[0-9a-f]{64}\Z')
 MARKER = 'candidate-only'
@@ -113,11 +114,48 @@ def validate_ko_word(row, extra):
             and row['stretch_kind']==('none' if row['rate_requested']==1. else 'atempo'))
 
 
+def validate_technical_rate3(row, extra):
+    import math
+    old=dict(extra,candidate_sha256=extra['parent_candidate_sha256'],
+             source_provenance_manifest_sha256=extra['parent_receipt_sha256'],
+             sample_count=extra['parent_sample_count'],role=extra['parent_role'])
+    parent=dict(row,origin=TECH_ORIGIN,origin_row=int(old['candidate_sha256'][:15],16),
+                rate_requested=1.,speed='1',stretch_kind='none',
+                pcm_sha256=extra['parent_pcm_sha256'],frames_sha256=extra['parent_rank_sha256'])
+    parent_fields=('en-us','human:'+old['candidate_sha256'],'normal','unknown','1','none',
+                   parent['frames_sha256'],TECH_ORIGIN,parent['origin_row'])
+    parent_key=hashlib.sha256('\x1f'.join(map(str,parent_fields)).encode()).hexdigest()
+    identity=dict(parent_row_sha=extra['parent_row_sha256'],rate=3.,
+                  receipt_sha=extra['source_provenance_manifest_sha256'],
+                  pcm_sha=row['pcm_sha256'],rank_sha=row['frames_sha256'],
+                  recipe=extra['recipe'])
+    digest=hashlib.sha256(json.dumps(identity,sort_keys=True,ensure_ascii=False,
+                   separators=(',',':')).encode()).hexdigest()
+    held=extra['source_held']
+    ratio=extra['actual_duration_ratio']
+    return (validate_technical(parent,old) and old['source_split'] in ('TRAIN','TRAIN_HINT')
+            and extra['parent_row_sha256']==parent_key
+            and extra['candidate_sha256']==digest and row['origin_row']==int(digest[:15],16)
+            and extra['role']==('HISTORICAL_HELD_TECH_RATE_VARIANT' if held else 'TECH_DEPENDENT_RATE_HINT_ONLY')
+            and extra['rate_variant_role']=='TRAIN_HINT_DEPENDENT_RATE_VARIANT'
+            and extra['source_mode']=='HUMAN_NORMAL_TECHNICAL_TALK'
+            and extra['dependent_variant'] is True and extra['independent_new_speaker'] is False
+            and extra['training_eligible'] is False and extra['standard'] is False
+            and row['rate_requested']==3. and row['speed']=='3' and row['stretch_kind']=='atempo:1.5+2'
+            and extra['recipe']=='atempo=1.5,atempo=2'
+            and type(extra['sample_count']) is int and 0<extra['sample_count']<old['sample_count']
+            and type(ratio) in (int,float) and math.isfinite(ratio)
+            and abs(ratio-old['sample_count']/extra['sample_count'])<1e-9
+            and row['rate_observed']==ratio and DIGEST.fullmatch(extra['parent_receipt_sha256'])
+            and DIGEST.fullmatch(extra['parent_pcm_sha256']) and DIGEST.fullmatch(extra['parent_rank_sha256'])
+            and row['pcm_sha256']!=extra['parent_pcm_sha256'] and row['frames_sha256']!=extra['parent_rank_sha256'])
+
+
 def validate_row(row):
     """Validate new candidate lane; do not reinterpret historic clean/noisy rows."""
     noise = row.get('noise')
     label = row.get('label', '')
-    candidate = (noise == 'unknown' or row.get('origin') in (ORIGIN,TECH_ORIGIN,KO_WORD_ORIGIN)
+    candidate = (noise == 'unknown' or row.get('origin') in (ORIGIN,TECH_ORIGIN,KO_WORD_ORIGIN,TECH_RATE3_ORIGIN)
                  or isinstance(label, str) and label.startswith('human:'))
     if not candidate:
         if noise not in ('clean', 'noisy'):
@@ -131,7 +169,7 @@ def validate_row(row):
         source_url = urlsplit(extra['source_url'])
         valid = (
             noise == 'unknown'
-            and (row['origin'],row['lang']) in ((ORIGIN,'ko'),(TECH_ORIGIN,'en-us'),(KO_WORD_ORIGIN,'ko'))
+            and (row['origin'],row['lang']) in ((ORIGIN,'ko'),(TECH_ORIGIN,'en-us'),(KO_WORD_ORIGIN,'ko'),(TECH_RATE3_ORIGIN,'en-us'))
             and row['source'] == 'human-public'
             and row['mode'] == 'normal' and OPAQUE.fullmatch(label)
             and label == 'human:' + digest
@@ -141,7 +179,7 @@ def validate_row(row):
             and set(tags) == REQUIRED_TAGS | {'license:' + license_name}
             and license_name in LICENSE_URLS
             and extra['license_url'] == LICENSE_URLS[license_name]
-            and (license_name != 'CC BY 4.0' or row['origin'] in (TECH_ORIGIN,KO_WORD_ORIGIN))
+            and (license_name != 'CC BY 4.0' or row['origin'] in (TECH_ORIGIN,KO_WORD_ORIGIN,TECH_RATE3_ORIGIN))
             and source_url.scheme == 'https' and bool(source_url.hostname)
             and not (source_url.username or source_url.password or source_url.query or source_url.fragment)
             and DIGEST.fullmatch(extra['source_sha256'])
@@ -160,6 +198,8 @@ def validate_row(row):
             valid = valid and validate_technical(row,extra)
         if row['origin'] == KO_WORD_ORIGIN:
             valid = valid and validate_ko_word(row,extra)
+        if row['origin'] == TECH_RATE3_ORIGIN:
+            valid = valid and validate_technical_rate3(row,extra)
         if not valid:
             raise ValueError('unconfirmed human candidate contract')
         blob = row['frames_blob']
