@@ -32,6 +32,7 @@ on:
       - .github/npm-release-approved.txt
       - scripts/public-safety-mask.py
       - scripts/public-safety-scan.sh
+      - scripts/public-safety-unpack.py
       - .github/public-safety-markers.txt
   # Hourly pick-up of a new wkappbot-code version on the target main (public repo, Linux runner: no minutes billed;
   # an unchanged tgz makes no Pages commit). The automation cannot dispatch or re-run (403), so the schedule is the road.

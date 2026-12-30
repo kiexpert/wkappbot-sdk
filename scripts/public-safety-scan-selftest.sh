@@ -31,5 +31,33 @@ done
 mail="nobody""@""made-up.example"
 row "email is named, not printed" a.skill.json "{\"steps\":[\"write $mail\"]}" email "$mail"
 row "placeholders and variables pass" a.skill.json '{"steps":["GH_TOKEN=$TOKEN","API_KEY=<your key>","SECRET_KEY=your-key-here","KEY=VALUE","CLIENT_SECRET=GOCSPX-..."]}' "" ""
+# Shapes that are code or nobody's address pass; a real-looking address or key in the same file does not.
+row "reserved domains and ssh remotes pass" a.js "$(printf '%s\n' "a""@""example.com b""@""sub.example.org c""@""made.invalid d""@""test.local e""@""made.test" "git""@""github.com:o/r.git git""@""gitlab.com:o/r.git")" "" ""
+for m in "nobody""@""example.com.made-up.net" "nobody""@""notexample.com" "git""@""made-up.example" "nobody""@""github.com"; do
+  row "still an address (${#m} chars)" a.js "write $m" email "$m"
+done
+row "PATH and PATTERN names, calls and regex literals pass" a.py "$(printf '%s\n' 'OUT_PATH = "/tmp/made-up-file"' 'SKILL_PATH_RE = /made\/[a-z]+/i;' 'MY_PATTERN = "made-up-words"' '_TOKEN = re.compile(r"x")' 'const TOKEN_RE = /tok_[A-Za-z0-9]{20,}/g;' 'API_KEY = loadTheKey()')" "" ""
+for v in "MY_PAT=$made" "MY_PAT_2=$made" "PASSWORD=\"$made(x)\"" "API_KEY=/$made" "API_KEY=$made.tail"; do
+  row "still a credential: ${v%%=*} (${#v} chars)" a.py "$v" credential "$made"
+done
+pack() { # archive name, inner file content; leaves $tmp/d holding the archive
+  rm -rf "$tmp/d" "$tmp/s"; mkdir -p "$tmp/d" "$tmp/s/sub"; printf '%s\n' "$2" > "$tmp/s/sub/in.txt"
+  case "$1" in
+    *.zip) (cd "$tmp/s" && python3 -I -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1],"w",zipfile.ZIP_DEFLATED).write("sub/in.txt")' "$tmp/d/$1") ;;
+    *) tar -czf "$tmp/d/$1" -C "$tmp/s" . ;;
+  esac
+}
+archive_row() { # name, wanted rc, wanted output line ("" = none)
+  total=$((total+1)); out="$(bash "$here/public-safety-scan.sh" "$tmp/d" 2>&1)"; rc=$?
+  if [ "$rc" = "$2" ] && { [ -z "$3" ] || printf '%s\n' "$out" | grep -qxF "$3"; } && ! printf '%s' "$out" | grep -qF "$mail"; then
+    pass=$((pass+1)); echo "PASS $1"; else echo "FAIL $1 (rc $rc)"; fi
+}
+for a in p.tar.gz p.tgz p.zip; do
+  pack "$a" "write $mail"; archive_row "private marker inside $a is refused" 1 "HIT $tmp/d/$a!sub/in.txt:1 email"
+  pack "$a" "nothing here"; archive_row "clean $a passes" 0 "PUBLIC-SAFETY HITS 0"
+  printf 'not an archive\n' > "$tmp/d/$a"; archive_row "broken $a is refused" 1 "HIT $tmp/d/$a archive-unreadable"
+done
+pack in.tar.gz "write $mail"; mv "$tmp/d/in.tar.gz" "$tmp/s/"; rm -rf "$tmp/s/sub"; tar -czf "$tmp/d/out.tgz" -C "$tmp/s" in.tar.gz
+archive_row "an archive inside an archive is opened" 1 "HIT $tmp/d/out.tgz!in.tar.gz!sub/in.txt:1 email"
 echo "PUBLIC-SAFETY SELFTEST $pass/$total"
 [ "$pass" = "$total" ]
