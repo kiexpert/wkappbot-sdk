@@ -38,7 +38,8 @@ object ShellTool {
         val shell = shell(ctx)
         val env = environment(ctx, shell.path)
         PhoneShell.linkShell(File(ctx.filesDir, "shell-bin"), shell.path)
-        return env + CliBroker.environment(ctx)
+        // A command-line agent the app starts never carries the Owner Git token variables.
+        return ExecGhAuth.processEnvironment(env + CliBroker.environment(ctx))
     }
 
     /** The exec shell of this app start; the first caller runs the self-check (McpServer does so when it starts). */
@@ -63,7 +64,9 @@ object ShellTool {
         val path = shell?.path ?: PhoneShell.SYSTEM_PATH
         // "sh" keeps the app's own environment but for HOME and `nohup`; exec adds python3 and node ([runtimes]) under its own HOME and TMPDIR.
         // Both get WKAPPBOT_CLI_SOCKET: the `wkappbot` link in PATH talks to CliBroker (read-only skill catalogue verbs).
-        val env = (if (shell == null) mapOf("HOME" to ExecTool.home(ctx.filesDir).path, "PATH" to path(ctx, System.getenv("PATH"))) else runtimes + environment(ctx, path, runtimes["PATH"])) + CliBroker.environment(ctx)
+        // No shell ever gets GH_TOKEN / GITHUB_TOKEN: both are removed from the child's environment ([ExecGhAuth.processEnvironment]).
+        val base: Map<String, String?> = (if (shell == null) mapOf("HOME" to ExecTool.home(ctx.filesDir).path, "PATH" to path(ctx, System.getenv("PATH"))) else runtimes + environment(ctx, path, runtimes["PATH"])) + CliBroker.environment(ctx)
+        val env = ExecGhAuth.processEnvironment(base)
         return try {
             ShellProcess.run(listOf(path, "-c", prefix + cmd), dir, env, timeoutSec * 1000, ::kill, started, exact).toString()
         } catch (e: java.io.IOException) {
@@ -75,16 +78,32 @@ object ShellTool {
      * Runs one program with its arguments directly ([program] is an absolute path: a bundled tool's link in runtimes/bin),
      * under exec's environment: the same HOME, TMPDIR, PATH (runtimes/bin first), work folder and timeout. Nothing is
      * logged here: the caller writes the audit line (the subcommand summary only, never an argument value).
+     *
+     * [ghToken] is the one secret this launcher accepts, and only the bundled gh caller passes it ([ExecTool.runBundled]):
+     * the child holds a placeholder and the token is added to its requests outside it ([ExecGhSocket]). Every other launch leaves
+     * it null and has GH_TOKEN / GITHUB_TOKEN removed ([ExecGhAuth.ghEnvironment]).
      */
     fun runProgram(ctx: Context, program: String, args: List<String>, dir: File, timeoutSec: Long = TIMEOUT_SEC,
-                   started: (Process) -> Unit = {}): String {
+                   started: (Process) -> Unit = {}, ghToken: String? = null): String {
         val shell = shell(ctx)
         val runtimes = runCatching { RuntimeHost.environment(ctx, dir) }.getOrDefault(emptyMap())
-        val env = runtimes + environment(ctx, shell.path, runtimes["PATH"]) + CliBroker.environment(ctx)
+        val base: Map<String, String?> = runtimes + environment(ctx, shell.path, runtimes["PATH"]) + CliBroker.environment(ctx)
+        var env = ExecGhAuth.ghEnvironment(base, ghToken?.let { ExecGhAuth.PLACEHOLDER })
+        val private = ghToken?.let { File(ctx.cacheDir, "gh-" + java.util.UUID.randomUUID()) }
+        if (private != null) env = ExecGhHome.isolate(env, private)
+        var socket: ExecGhSocket? = null
         return try {
-            ShellProcess.run(listOf(program) + args, dir, env, timeoutSec * 1000, ::kill, started).toString()
+            if (ghToken != null) socket = ExecGhSocket(ghToken, private!!.apply { mkdirs() }, !ExecGhAuth.writes(args)).also { ExecGhHome.point(private, it.path) }
+            val out = ShellProcess.run(listOf(program) + args, dir, env, timeoutSec * 1000, ::kill, { child ->
+                socket?.expect(ShellProcess.pidOf(child))
+                started(child)
+            })
+            (if (ghToken != null) ExecGhAuth.mask(out, ghToken) else out).toString()
         } catch (e: java.io.IOException) {
             JSONObject().put("ok", false).put("error", "could not start ${program.substringAfterLast('/')}: ${e.message}").toString()
+        } finally {
+            socket?.close()
+            private?.deleteRecursively()
         }
     }
 

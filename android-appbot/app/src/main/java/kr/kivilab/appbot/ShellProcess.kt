@@ -127,7 +127,7 @@ object ShellProcess {
     }.getOrDefault(false)
 
     /** The process id: Java 9's pid() on a JVM, the field of the same name on Android. */
-    private fun pidOf(process: Process): Int? = runCatching {
+    internal fun pidOf(process: Process): Int? = runCatching {
         (Process::class.java.getMethod("pid").invoke(process) as Long).toInt()
     }.recoverCatching {
         process.javaClass.getDeclaredField("pid").apply { isAccessible = true }.getInt(process)

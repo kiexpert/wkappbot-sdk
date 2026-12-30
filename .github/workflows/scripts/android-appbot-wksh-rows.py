@@ -265,6 +265,35 @@ def main():
         if left:
             return "the background job outlived its call"
     row("a background job does not outlive its call", background_job)
+    # A measurement, not a rule: can one exec child read another's environment? It decides where gh may get a token.
+    def sibling_environ():
+        # The holder is found by its own command line: a shell's exec need not keep the pid.
+        held = call("wkappbot_cli", {"args": ["exec", "bash", "-c", "APPBOT_PROBE=seen /system/bin/sleep 47"], "background": True})
+        time.sleep(3)
+        a = exec_("for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline 2>/dev/null | grep -q '^/system/bin/sleep 47 $' || continue; "
+                  "tr '\\0' '\\n' < $p/environ 2>/dev/null | grep -c '^APPBOT_PROBE=seen$'; break; done")
+        if a.get("stdout") not in ("0\n", "1\n"):
+            return [held, a]
+        print("     MEASURED sibling /proc/PID/environ: %s" % ("readable" if a["stdout"] == "1\n" else "not readable"), flush=True)
+    row("measure whether an exec child can read another's environment", sibling_environ)
+    # The sign-in road of exec gh with a token that opens nothing: a 401 from GitHub itself means gh reached it through the socket.
+    def gh_socket():
+        adb("shell", "run-as", PKG, "rm", "-f", "files/gh-socket.txt")
+        adb("shell", "am", "broadcast", "-n", PKG + "/" + NS + ".DebugGhSocketReceiver")
+        text = ""
+        for _ in range(45):
+            time.sleep(2)
+            text = adb("shell", "run-as", PKG, "cat", "files/gh-socket.txt").decode(errors="replace")
+            if "\nEND" in text:
+                break
+        # Printed pass or fail, so "no network on this emulator" and "our road fails" read differently.
+        print("     " + next((line for line in text.splitlines() if line.startswith("CONTROL ")), "no control line")[:600], flush=True)
+        for said in re.findall(r"could not reach [^\\\"]{0,300}", text)[:2]:
+            print("     " + said, flush=True)
+        print("     Bad credentials answers: %d" % text.count("Bad credentials"), flush=True)
+        if text.count("Bad credentials") < 2:
+            return text[-600:] or "no answer"
+    row("bundled gh reaches GitHub through the app's socket (401 for a dummy token)", gh_socket)
     more_rows.run(sys.modules[__name__])
 
     print("RESULT %s: %d rows failed%s" % ("FAIL" if FAILED else "PASS", len(FAILED), " (%s)" % ", ".join(FAILED) if FAILED else ""))
