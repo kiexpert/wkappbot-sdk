@@ -24,6 +24,16 @@ SOURCES = {
 }
 
 
+def package_texts(data):
+    """Licence statements and shipped scripts of a .deb; build notes that merely mention the GPL are not read."""
+    texts = {}
+    for path, body in deb_members(data).items():
+        inside = path[len(TERMUX):] if path.startswith(TERMUX) else path
+        if mirror_tools.stated(inside) and not body.startswith(b"\x7fELF"):
+            texts[inside] = body.decode("utf-8", "replace")
+    return texts
+
+
 def main():
     if len(sys.argv) == 1:
         import selftest
@@ -46,7 +56,7 @@ def main():
         "| file | version | upstream source |",
         "|---|---|---|",
     ]
-    sums, licences, listed = [], {}, set()
+    sums, licences, listed, duties = [], {}, set(), {}
     for abi_pins in pins["abis"].values():
         for pin in abi_pins["debs"]:
             data = fetch(pin, cache, pins.get("mirror"))
@@ -60,12 +70,14 @@ def main():
             for path, body in deb_members(data).items():
                 if path.startswith(TERMUX + "share/doc/") and path.endswith(("copyright", "LICENSE")) and len(body) > 200:
                     licences[pin["name"]] = body
+            item = mirror_tools.gpl_item(pin["name"], package_texts(data))
+            if item:
+                duties[pin["name"]] = item + ({"version": pin["version"]},)
     # The command line tools (tools-pins.json), each with its licence row and source address.
     table = mirror_tools.rows()
     tool_pins = json.loads((HERE / "tools-pins.json").read_text())
     covered = {(p["name"], p["version"]) for abi_pins in pins["abis"].values() for p in abi_pins["debs"]}
     notes += ["", "Command line tools:", "", "| file | version | source |", "|---|---|---|"]
-    duties = {}
     for arch in sorted(tool_pins):
         for tool, pin in sorted(tool_pins[arch]["packages"].items()):
             pin = {"name": tool, **pin}
@@ -73,13 +85,7 @@ def main():
             name = asset_name(pin)
             (out / name).write_bytes(data)
             sums.append(f"{hashlib.sha256(data).hexdigest()}  {name}")
-            texts = {}
-            if name.endswith(".deb"):
-                for path, body in deb_members(data).items():
-                    inside = path[len(TERMUX):] if path.startswith(TERMUX) else path
-                    # licence statements and shipped scripts; build notes that merely mention the GPL are not read
-                    if mirror_tools.stated(inside) and not body.startswith(b"\x7fELF"):
-                        texts[inside] = body.decode("utf-8", "replace")
+            texts = package_texts(data) if name.endswith(".deb") else {}
             if (tool, pin["version"]) in covered:  # the same package as one of pins.json: listed and licensed above
                 continue
             row, files = mirror_tools.row_for(tool, pin["version"], table)
