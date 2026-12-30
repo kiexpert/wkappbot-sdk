@@ -1,0 +1,28 @@
+name: Native MCP session profile
+on:
+  pull_request:
+    paths:
+      - 'android-appbot/mcp-bridge/**'
+      - '.github/workflows/mcp-native-session-profile.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'android-appbot/mcp-bridge/**'
+      - '.github/workflows/mcp-native-session-profile.yml'
+permissions:
+  contents: read
+jobs:
+  local-profile-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Existing bridge and persistent local profile tests
+        working-directory: android-appbot/mcp-bridge
+        run: |
+          node selftest.mjs
+          node session-profile-test.mjs
+          node session-profile-entrypoint-test.mjs

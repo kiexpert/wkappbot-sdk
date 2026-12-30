@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { createHmac, randomBytes } from "node:crypto";
+import { openSessionProfile } from "./session-profile.mjs";
 
 const BASE = (process.env.APPBOT_GATEWAY || "https://wkappbot-mcp.kiexpert.workers.dev").replace(/\/$/, "");
 const TOKEN_FILE = process.env.APPBOT_TOKEN_FILE || join(homedir(), ".wkappbot", "appbot-token.json");
@@ -73,9 +74,24 @@ function initializedSession(response, request) {
       typeof answer.result.protocolVersion === "string" && !("error" in answer) ? response.session : null;
   } catch { return null; }
 }
+function clearProfileLease(state) {
+  try { state.profile?.clear(); }
+  catch (e) { state.profileBroken = true; throw e; }
+}
 function invalidateSession(state) {
+  // Memory first: a storage failure must never leave a live old session in use.
+  state.resumedNotice = false;
+  state.pendingInit = null;
   state.session = null;
   state.sessionToken = null;
+  clearProfileLease(state);
+}
+function saveProfileLease(state, bearer, params, id, result) {
+  try { state.profile?.save(BASE, bearer, params, id, result); }
+  catch (e) {
+    state.session = null; state.sessionToken = null; state.pendingInit = null;
+    state.profileBroken = true; throw e;
+  }
 }
 async function renewToken(tok) {
   return tok.seat ? mintSeatToken() : refresh(tok);
@@ -98,6 +114,7 @@ async function reopenSession(state, tok) {
   if (ready.status !== 202) return null;
   state.session = next;
   state.sessionToken = tok.access_token;
+  saveProfileLease(state, tok.access_token, init.params, next, JSON.parse(unwrap(response.text)).result);
   return { tok };
 }
 export async function forward(line, state) {
@@ -107,10 +124,42 @@ export async function forward(line, state) {
   const fail = (m) => notification ? null : JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: m } });
   const resetMessage = "AppBot MCP session ended; the previous tool was not replayed. Read on-load in the new session before retrying.";
   try {
-    if (initialize) { invalidateSession(state); state.initLine = null; }
+    if (state.profileBroken) return fail("AppBot local profile storage failed; no tool ran.");
+    // Only a process's first downstream initialize may resume its explicitly
+    // enrolled local profile. A second initialize is deliberately fresh.
+    const tryResume = initialize && state.profile && !state.profileAttempted;
+    if (initialize) { if (!tryResume) invalidateSession(state); state.profileAttempted = true; state.initLine = null; }
     let tok = state.tok ?? (state.tok = loadToken());
+    // Seat tokens have separate mint/rotation provenance. Until a verified
+    // seat-profile binding exists, never resume through this opt-in road.
+    if (state.profile && (tok?.seat || process.env.APPBOT_SEAT_ID || process.env.APPBOT_SEAT_KEY)) {
+      invalidateSession(state);
+      return fail("Persistent native profile is unavailable for seat authentication.");
+    }
     if (tok?.seat && tok.expires_at < Date.now() + 60000) tok = state.tok = null;
     if (!tok?.access_token) tok = state.tok = await mintSeatToken();
+    if (tryResume) {
+      const lease = tok?.access_token ? state.profile.load(BASE, tok.access_token, msg.params) : null;
+      if (lease) {
+        // Exact current phone authentication AND existing lease must pass.
+        // A downstream profile identity is never sent as permission.
+        const probe = { jsonrpc: "2.0", id: randomBytes(16).toString("hex"), method: "tools/list", params: {} };
+        const verified = await post("/mcp", JSON.stringify(probe), tok.access_token, lease.sid);
+        let reply; try { reply = JSON.parse(unwrap(verified.text)); } catch {}
+        if (verified.status === 200 && reply?.jsonrpc === "2.0" && reply.id === probe.id &&
+            Array.isArray(reply.result?.tools) && reply.result?._meta?.["appbot/isolatedDiagnostic"] === true && !("error" in reply)) {
+          state.session = lease.sid; state.sessionToken = tok.access_token;
+          state.initLine = line; state.resumedNotice = true;
+          // This is the original matched upstream initialize result for the
+          // still-valid session, not a newly invented session or receipt.
+          return JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: lease.result });
+        }
+      }
+      clearProfileLease(state); // identity remains; lease must freshly initialize.
+    }
+    if (notification && msg.method === "notifications/initialized" && state.resumedNotice) {
+      state.resumedNotice = false; return null; // upstream was already initialized
+    }
     if (state.session && state.sessionToken !== tok?.access_token) {
       invalidateSession(state);
       return fail(resetMessage);
@@ -157,7 +206,13 @@ export async function forward(line, state) {
     } else {
       r = await post("/skills/mcp", line);
     }
-    if (notification) return null;
+    if (notification) {
+      if (msg.method === "notifications/initialized" && r.status === 202 && state.session && state.pendingInit) {
+        saveProfileLease(state, state.sessionToken, state.pendingInit.params, state.session, state.pendingInit.result);
+        state.pendingInit = null;
+      }
+      return null;
+    }
     if (r.status === 503) return fail("AppBot phone is offline; skill search still works via wkappbot_cli 'skill ...'");
     if (r.status >= 400 || !r.text.trim()) return fail("gateway HTTP " + r.status);
     if (initialize) {
@@ -165,7 +220,7 @@ export async function forward(line, state) {
         const answer = JSON.parse(unwrap(r.text));
         if (answer?.jsonrpc === "2.0" && answer.id === msg.id && answer.result &&
             typeof answer.result === "object" && !Array.isArray(answer.result) && !("error" in answer))
-          state.initLine = line;
+          { state.initLine = line; if (state.session) state.pendingInit = { params: msg.params, result: answer.result }; }
       } catch {}
     }
     return unwrap(r.text);
@@ -173,6 +228,11 @@ export async function forward(line, state) {
 }
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("wkappbot-mcp-bridge")) {
   const state = {};
+  if (process.env.APPBOT_SESSION_PROFILE_DIR) {
+    state.profile = openSessionProfile(process.env.APPBOT_SESSION_PROFILE_DIR);
+    process.once("exit", () => state.profile.close());
+    for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { state.profile.close(); process.exit(0); });
+  }
   const rl = createInterface({ input: process.stdin });
   let chain = Promise.resolve();
   rl.on("line", (line) => { if (line.trim()) chain = chain.then(async () => { const out = await forward(line, state); if (out) process.stdout.write(out + "\n"); }); });
