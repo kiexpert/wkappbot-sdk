@@ -16,6 +16,8 @@ IMPL_PATTERNS='admin-eye-|elevated-eye-|elevated-proxy|all-sudo-proxy|eye-handof
 
 # SKIP if content matches (Korean trading terms / personal info)
 CONTENT_SKIP_REGEX='키움|한투|영웅문|HTS|MTS\b|nfrunlite|nkrunlite|heroes4|kiwoom-condition|super-ant|wkautoquant|hantoo'
+# A skill that names a personal address is skipped whole, whoever the address is: it is private work, not only a line.
+PERSONAL_MAIL='[A-Za-z0-9._%+-]+@(naver|gmail|googlemail|hanmail|daum|kakao|nate|outlook|hotmail|live|yahoo|icloud|proton|protonmail)\.'
 
 # Any address at a mail provider or at the maintainer's domain is personal: redacted, whoever it names.
 MAIL_PROVIDERS='\(naver\|gmail\|googlemail\|hanmail\|daum\|kakao\|nate\|outlook\|hotmail\|live\|yahoo\|icloud\|me\|proton\|protonmail\)\.\(com\|net\|me\|co\.kr\)'
@@ -36,6 +38,8 @@ redact() {
     "$1"
 }
 if [ "${1:-}" = "--redact" ]; then redact "$2"; exit 0; fi
+skip_content() { grep -qE "$CONTENT_SKIP_REGEX" "$1" || grep -qiE "$PERSONAL_MAIL" "$1"; }
+if [ "${1:-}" = "--would-skip" ]; then skip_content "$2"; exit; fi
 
 copied=0; skipped=0; redacted=0
 mkdir -p "$DST"
@@ -64,7 +68,7 @@ for cat in "${CATEGORIES[@]}"; do
     fi
 
     # Content-based skip
-    if grep -qE "$CONTENT_SKIP_REGEX" "$src_file"; then
+    if skip_content "$src_file"; then
       skipped=$((skipped + 1))
       continue
     fi
