@@ -23,7 +23,8 @@ internal object GitHubNotice {
             !WORD.matches(event) || !WORD.matches(action) || to.length() !in 1..16) return 400
         // The link is built here, never taken from the request.
         val url = "https://github.com/$repo/" + (if (o.optString("url").contains("/pull/")) "pull" else "issues") + "/$number"
-        val text = "GitHub $kind: $repo#$number ($event $action) $url"
+        val title = o.optString("title").replace(Regex("[\\p{C}\\s\"]+"), " ").trim().take(100)
+        val text = "GitHub $kind: $repo#$number ($event $action) $url" + if (title.isEmpty()) "" else " title (data): \"$title\""
         var reached = 0
         for (i in 0 until to.length()) reached += mailbox.outside(to.optString(i), kind, text, "$kind:$repo#$number")
         return if (reached > 0) 200 else 404

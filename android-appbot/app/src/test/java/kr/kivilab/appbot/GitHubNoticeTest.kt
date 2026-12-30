@@ -8,13 +8,13 @@ class GitHubNoticeTest {
     private val box = AiMailbox { now }
     private fun body(number: Int = 7, to: String = "\"alice\"", kind: String = "review_request") =
         """{"kind":"$kind","repo":"o/r","number":$number,"event":"pull_request","action":"opened",
-            "url":"https://evil.example/pull/$number","to":[$to],"title":"never shown"}"""
+            "url":"https://evil.example/pull/$number","to":[$to],"title":"Fix \\"it\\"\\nnow","body":"never shown"}"""
 
     @Test fun onlyTheNamedRecipientGetsOneLineBuiltFromFacts() {
         box.seen("a", "alice"); box.seen("b", "bob")
         assertEquals(200, GitHubNotice.deliver(body(), box))
         val notes = box.receive("a")
-        assertEquals(listOf("GitHub review_request: o/r#7 (pull_request opened) https://github.com/o/r/pull/7"), notes.map { it.text })
+        assertEquals(listOf("GitHub review_request: o/r#7 (pull_request opened) https://github.com/o/r/pull/7 title (data): \"Fix it now\""), notes.map { it.text })
         assertEquals("review_request", notes[0].kind)
         assertTrue(box.receive("b").isEmpty())
         assertEquals(404, GitHubNotice.deliver(body(to = "\"carol\""), box))

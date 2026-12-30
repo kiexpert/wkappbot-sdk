@@ -14,7 +14,7 @@ const env = { GITHUB_WEBHOOK_SECRET: secret, GITHUB_NOTICE_RULES: rules, DEVICE:
     forwarded.push(JSON.parse(init.body)); return new Response("", { status: phone });
   } }) } };
 const pr = (change = {}, action = "opened") => ({ action, repository: { full_name: "o/r", private: true },
-  pull_request: { number: 7, draft: false, title: "SECRET TITLE", body: "SECRET BODY", head: { sha: "a".repeat(40) }, ...change } });
+  pull_request: { number: 7, draft: false, title: "Fix \"it\"\nnow\u202e", body: "SECRET BODY", head: { sha: "a".repeat(40) }, ...change } });
 let delivery = 0;
 const id = () => "00000000-0000-0000-0000-" + String(++delivery).padStart(12, "0");
 async function hook(body, { event = "pull_request", e = env, key = secret, guid = id() } = {}) {
@@ -34,12 +34,12 @@ await test("not set up: 404; wrong signature: refused; nothing reaches the phone
   assert.deepEqual(await hook({ ...pr(), repository: { full_name: "o/other" } }), [202, "not-watched"]);
   assert.equal(forwarded.length, 0);
 });
-await test("a ready pull request becomes a review request with facts only", async () => {
+await test("a ready pull request becomes a review request: facts and a one-line title, no body", async () => {
   assert.deepEqual(await hook(pr()), [200, "sent"]);
   assert.equal(forwarded[0].path, "/github/notice");
   const sent = JSON.parse(forwarded[0].body);
   assert.deepEqual(sent, { kind: "review_request", event: "pull_request", action: "opened", repo: "o/r", number: 7,
-    head: "a".repeat(40), url: "https://github.com/o/r/pull/7", to: ["alice"] });
+    head: "a".repeat(40), title: "Fix it now", url: "https://github.com/o/r/pull/7", to: ["alice"] });
   assert.ok(!forwarded[0].body.includes("SECRET"));
 });
 await test("drafts ask nobody; one request per pull request and head; a delivery is told once", async () => {

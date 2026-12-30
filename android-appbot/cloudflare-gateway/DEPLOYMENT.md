@@ -61,3 +61,22 @@ enrolls once and is then reached at `/d/<deviceId>/mcp`; `/d/<phone id>/mcp` is 
 
 Not in this step: Worker-side OAuth for a non-phone device (clients use a token issued by the device itself), removing an enrolled device (the registry function exists,
 the endpoint comes with the phone's Settings screen), and the device-side connector (the JVM host and the Node handler dial `/device/connect`).
+
+## GitHub notices to the AI mailbox
+
+A repository webhook becomes a short notice (repository, number, kind, one-line title, link) for the recipients the owner lists. Nothing changes for anyone not listed. Off until both repository values exist and the gateway is deployed:
+
+- Secret `APPBOT_GITHUB_WEBHOOK_SECRET`: a random string of 32 or more characters.
+- Variable `APPBOT_GITHUB_NOTICE_RULES`: per repository, for example `[{"repo":"owner/name","events":["pull_request","pull_request_review","pull_request_review_comment","issues","issue_comment"],"to":["name as ai_list shows it"]}]`.
+
+Then in that repository, Settings, Webhooks, Add webhook:
+
+| Field | Value |
+|---|---|
+| Payload URL | `https://wkappbot-mcp.kiexpert.workers.dev/github/webhook` |
+| Content type | `application/json` |
+| Secret | the same string as `APPBOT_GITHUB_WEBHOOK_SECRET` |
+| SSL verification | enabled |
+| Events | "Let me select individual events": Pull requests, Pull request reviews, Pull request review comments, Issues, Issue comments |
+
+GitHub's ping should show 200. A delivery while the phone is offline shows 503 and is not retried by GitHub: redeliver it from the webhook page.
