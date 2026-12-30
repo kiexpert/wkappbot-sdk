@@ -1,0 +1,3 @@
+# Source-derived candidate data
+
+Two actual public English technical conference recordings were published under CC BY 4.0, with source links and named creator attribution in design.json and segment provenance. Keep attribution and the CC BY 4.0 license (https://creativecommons.org/licenses/by/4.0/) for the source-derived Rank15 acoustic sketches and metadata. No source recordings, full captions, model, or private/device data are included. All 372 sequences (124 independent source intervals, three dependent rates) are TRAIN_HINT advisory, confirmed_hits=0, no auto-accept or lexical promotion, no independent validation/recognition rate. Do not treat role or captions as verified lexical labels.
