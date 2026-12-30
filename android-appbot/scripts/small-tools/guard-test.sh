@@ -52,6 +52,64 @@ refused gh extension install cli/cli; refused gh extension list; refused gh copi
 refused gh alias set --shell x id; refused gh alias list; refused gh codespace ssh; refused gh skill install x
 refused gh pr view 1 --web; refused gh pr list -w; refused gh browse; refused gh browse -R o/r
 refused gh pr create --editor; refused gh pr create -e; refused gh issue comment 1 -e; refused gh -- repo list
+# gh policy on the final argv: credentials, destroying commands, gh api pflag forms, graphql mutations, force=true
+refused gh auth token; refused gh auth token --hostname github.com; refused gh --hostname github.com auth token
+refused gh auth -h github.com token; refused gh auth git-credential get; refused gh auth setup-git
+refused gh auth status -t; refused gh auth status --show-token; refused gh auth status -at; refused gh auth status -th github.com
+refused gh auth refresh --scopes repo,delete_repo; refused gh auth refresh --scopes=repo; refused gh auth refresh -s repo
+refused gh repo delete octo/demo --yes; refused gh repo delete octo/demo
+refused gh repo edit octo/demo --visibility public; refused gh repo edit octo/demo --visibility=public
+refused gh repo edit --visibility public octo/demo; refused gh repo edit --description x --visibility public
+refused gh release delete v1 --yes; refused gh release delete v1; refused gh ssh-key delete 123 --yes
+refused gh pr merge 1638 --admin --squash; refused gh pr merge --admin 1638; refused gh pr merge 1638 --admin=true
+refused gh secret list; refused gh secret set ACTIONS_TOKEN --body x; refused gh secret delete FOO
+refused gh variable list; refused gh variable set X --body y; refused gh variable delete X --yes; refused gh variable get X
+refused gh api -X DELETE repos/octo/demo; refused gh api -X=DELETE repos/octo/demo; refused gh api -XDELETE repos/octo/demo
+refused gh api --method DELETE repos/octo/demo; refused gh api --method=DELETE repos/octo/demo; refused gh api -X delete repos/octo/demo
+refused gh api -X DELETE /repos/octo/demo/; refused gh api -X DELETE https://api.github.com/repos/octo/demo
+refused gh api -X DELETE repos/octo/demo/git/refs/heads/x; refused gh api -X DELETE repos/octo/demo/branches/main
+refused gh api --method DELETE repos/octo/demo/git/refs/heads/x; refused gh api -XDELETE repos/octo/demo/branches/main
+refused gh api -X DELETE repos/octo/demo/contents/README.md -f message=x -f sha=abc
+refused gh api -X DELETE repos/octo/demo/environments/production; refused gh api -X DELETE repos/octo/demo/releases/1
+refused gh api -X DELETE repos/octo/demo/issues/../contents/README.md; refused gh api -X DELETE repos/octo/demo/issues/%2e%2e/contents/x
+refused gh api -X DELETE repos/octo/demo/contents/issues/x
+refused gh api -X PATCH repos/octo/demo/git/refs/heads/x -Fforce=true -F sha=abc
+refused gh api -X PATCH repos/octo/demo/git/refs/heads/x -F force=true -F sha=abc
+refused gh api -X PATCH repos/octo/demo/git/refs/heads/x --field=force=true --field=sha=abc
+refused gh api -X PATCH repos/octo/demo/git/refs/heads/x --raw-field=force=true
+refused gh api -X PATCH repos/octo/demo/git/refs/heads/x -f force=true; refused gh api -X PATCH repos/octo/demo/git/refs/heads/x -F force=1
+refused gh api -X PATCH repos/octo/demo/git/refs/heads/x -F force=@f
+refused gh api graphql -f 'query=mutation { deleteRepository(input: {repositoryId: "x"}) { clientMutationId } }'
+refused gh api graphql -fquery=mutation_deleteRef; refused gh api graphql --field='query=mutation { deleteRef }'
+refused gh api graphql -F query=@q.graphql; refused gh api graphql --input q.json; refused gh api --input q.json graphql
+refused gh api -X POST graphql -f query='mutation { deleteRepository }'
+refused gh api graphql -f 'query=query { viewer { login } }' -f 'query=mutation { x }'; refused gh api -X DELETE graphql --input q.json
+refused gh -R octo/demo api -X DELETE repos/octo/demo; refused gh --repo=octo/demo api --method DELETE repos/octo/demo
+refused gh api -X DELETE repos/octo/demo --hostname x; refused gh api --hostname x -X DELETE repos/octo/demo
+refused gh api -X GET -X DELETE repos/octo/demo; refused gh api -i -X DELETE repos/o/r; refused gh auth token --help=false
+runs gh pr list --json number; runs gh pr list --repo octo/demo --json number; runs gh --repo octo/demo pr list --json number
+runs gh -R octo/demo pr list; runs gh issue view 1432; runs gh pr diff 7 --repo octo/demo
+runs gh api repos/x/y; runs gh api -X GET repos/octo/demo; runs gh api repos/octo/demo/issues/7/comments
+runs gh api -X DELETE repos/octo/demo/issues/7/labels/bug; runs gh api -X DELETE repos/octo/demo/labels/bug
+runs gh api -X DELETE repos/octo/demo/pulls/comments/9; runs gh api -X DELETE repos/octo/demo/milestones/2
+runs gh api -X DELETE repos/o/r/issues/7/labels/bug; runs gh api -X DELETE repos/{owner}/{repo}/issues/7/labels/bug
+runs gh api -X PATCH repos/octo/demo/git/refs/heads/x -F sha=abc; runs gh api -X PATCH repos/octo/demo/git/refs/heads/x -F force=false -F sha=abc
+runs gh api -X PATCH repos/octo/demo/git/refs/heads/x -F sha=abc -X GET
+runs gh api graphql -f 'query=query { viewer { login } }'; runs gh api graphql -f query='{ viewer { login } }'
+runs gh api graphql --field query='query { viewer { login } }'; runs gh api --field=query='query { viewer { login } }' graphql
+runs gh api -X DELETE repos/octo/demo/issues/7/labels/bug --help
+runs gh auth status --show-token=false; runs gh auth status --hostname github.com; runs gh auth status -h github.com
+runs gh auth status -t --show-token=false; runs gh auth token --help; runs gh auth setup-git --help
+runs gh repo edit --visibility private octo/demo; runs gh repo edit octo/demo --visibility internal
+runs gh repo delete --help; runs gh repo delete octo/demo --help; runs gh repo delete -h
+runs gh release list; runs gh release delete --help; runs gh release delete v1 -y --help
+runs gh pr merge 1638 --squash; runs gh pr merge 1638 --admin=false; runs gh pr merge 1638 -m --admin=false
+runs gh secret list --help; runs gh variable list --help; runs gh variable set X --body y --help
+runs gh ssh-key list; runs gh ssh-key delete --help; runs gh --version
+row "a gh refusal names the command, never the argument value" \
+    'out=$(sh "$T/gh" secret set ACTIONS_TOKEN --body SUPERSECRET123 2>&1); rc=$?; [ $rc -ne 0 ] && case "$out" in *SUPERSECRET*|*ACTIONS_TOKEN*) false ;; *) true ;; esac'
+row "a gh api refusal repeats no endpoint" \
+    'out=$(sh "$T/gh" api -X DELETE repos/octo/demo 2>&1); rc=$?; [ $rc -ne 0 ] && case "$out" in *repos/*|*octo*) false ;; *) true ;; esac'
 printf '#!/bin/sh\necho "$GH_EDITOR|$GH_BROWSER|$GH_PAGER"\n' > "$T/libwkt_gh.so"
 row "gh gets its own editor, browser and pager, not the environment's" \
     '[ "$(EDITOR=vim GH_EDITOR=vim GH_BROWSER=xdg-open GH_PAGER=less sh "$T/gh" pr list)" = "true|true|cat" ]'

@@ -28,6 +28,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Android AppBot
 
+- The bundled `gh` wrapper now judges the final argv after every shell expansion: `gh auth token`, `gh auth git-credential`, `gh auth status --show-token|-t`, `gh auth refresh --scopes`, `gh auth setup-git`, `gh repo delete`, `gh repo edit --visibility public`, `gh release delete`, `gh ssh-key delete`, `gh pr merge --admin`, `gh secret`/`gh variable` list/set/delete, `gh api` DELETE of a repository, git ref, content, environment or release (issue, pull request, label and milestone deletes still run), `gh api` field `force=true` (`-Fforce=true`, `--field=force=true`, `--raw-field=force=true`) and a `gh api graphql` mutation are refused with exit 126; `-h`/`--help` is still allowed and the message names the command, never an argument value.
 - `exec bash -c` / `exec sh -c` run on the APK's own shell (`wksh`) on Android 14 and later, after a short self-check at app start; older phones keep `/system/bin/sh`. Every answer names the shell (`shell`, `shellReason`), and `core_status` reports it. The time limit and the end of a call now end the processes the call started; `nohup` and `setsid` jobs keep running.
 - HOME of `exec`, `python3` and `node` is `files/work/home`.
 - A command still running after 12 seconds answers with a `task_id` to read with `task_status`, instead of failing with a gateway 502.
