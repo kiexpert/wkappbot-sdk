@@ -1,0 +1,1191 @@
+{
+  "interpretation": "Single actual isolated speech source; measured IR controlled convolution, not a field paired recording. No classification truth for overlapping frames. RoomDescription shared/mismatched; identify files A/B only. Direct-front and annotation windows are operational masks, not individually separated physical paths.",
+  "observations": [
+    {
+      "annotation_samples_48k": [
+        188,
+        356,
+        390,
+        390,
+        522,
+        1171,
+        1214
+      ],
+      "component_overlap_10ms_grid": {
+        "annotated_only": 8,
+        "both": 60,
+        "front_only": 0,
+        "neither": 125
+      },
+      "conditions": {
+        "front": {
+          "bit15_set": 0,
+          "code_count": 30,
+          "low15_sha256": "44c98dc855715db6f43df79d34536380a0e93866c43e3f356a36ff418f6aed16",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 12,
+            "rejected": 0
+          },
+          "pcm_sha256": "e0082835feeef6fc93987c1aa2a606e410cb7b84f567b61a4fab8a5d1295cad0",
+          "raw_words_sha256": "44c98dc855715db6f43df79d34536380a0e93866c43e3f356a36ff418f6aed16",
+          "rms_dbfs": -26.27087432595235,
+          "samples": 31274,
+          "unknown_bits": 30
+        },
+        "front_plus_annotated": {
+          "bit15_set": 0,
+          "code_count": 33,
+          "low15_sha256": "7f0ae1fd99048ae4cd112410acc0fc9082322fb8fff606f6fd11be0d547b3d5e",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 360,
+            "first_provisional_ms": 40,
+            "provisional_records": 15,
+            "rejected": 0
+          },
+          "pcm_sha256": "1768048aa9e849ca35bc0ad111243f11fd4b798e80f8c89bcab0e302a88e7621",
+          "raw_words_sha256": "7f0ae1fd99048ae4cd112410acc0fc9082322fb8fff606f6fd11be0d547b3d5e",
+          "rms_dbfs": -26.54987713911538,
+          "samples": 31274,
+          "unknown_bits": 33
+        },
+        "full": {
+          "bit15_set": 0,
+          "code_count": 33,
+          "low15_sha256": "9b544d6f442b49f7e291f7bf9cc63a1f9fea797c181a11b3f9166b225c8276a8",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 360,
+            "first_provisional_ms": 40,
+            "provisional_records": 16,
+            "rejected": 0
+          },
+          "pcm_sha256": "d5296fa40b2a328363e9725a9b00473c2ad3406d0c79690d5d5dfbc64574cb2b",
+          "raw_words_sha256": "9b544d6f442b49f7e291f7bf9cc63a1f9fea797c181a11b3f9166b225c8276a8",
+          "rms_dbfs": -26.084411168906286,
+          "samples": 31274,
+          "unknown_bits": 33
+        },
+        "full_quiet_30dB": {
+          "bit15_set": 0,
+          "code_count": 20,
+          "low15_sha256": "28efceed17ff8a8b6d7a5d4ad037e3784c7ede2f7659aeb1e29249cff979a660",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 360,
+            "first_provisional_ms": 250,
+            "provisional_records": 13,
+            "rejected": 0
+          },
+          "pcm_sha256": "f09d729d7e6838064739abd984ca5cd08532ed66c37f9f2a3893d61b0850d99a",
+          "raw_words_sha256": "28efceed17ff8a8b6d7a5d4ad037e3784c7ede2f7659aeb1e29249cff979a660",
+          "rms_dbfs": -56.08439391418553,
+          "samples": 31274,
+          "unknown_bits": 20
+        }
+      },
+      "direct_annotated_sample_48k": 188,
+      "direct_annotation_abs_error_samples": 2,
+      "direct_cut_sample_48k": 248,
+      "direct_peak_sample_48k": 186,
+      "early_to_front_energy_db": -7.209198986004135,
+      "ir_file": "dEchorate_room000000_src1_arr1_mics1-5.sofa",
+      "ir_sha256": "26a76bbafb80af0dc29a6838ae9d8fdc4846249c8a4e60a2ef87d13b87496b07",
+      "mic_index_one_based": 1,
+      "reflection_mask_union_samples_48k": 296,
+      "relative_early_reflection_ms": [
+        3.5085887932241886,
+        4.203596843508543,
+        4.2230767733991685,
+        6.963409495155471,
+        20.474723279553082,
+        21.38692377186747
+      ],
+      "residual_to_front_energy_db": -5.402234762389141,
+      "room_description": "room_code:020002->is reflective?floor:0_ceiling:1_west:0_south:0_east:0_north:1_hasFornituer?:1",
+      "room_file": "A",
+      "shared_gain": 63.4519065610907
+    },
+    {
+      "annotation_samples_48k": [
+        183,
+        353,
+        387,
+        395,
+        519,
+        1172,
+        1209
+      ],
+      "component_overlap_10ms_grid": {
+        "annotated_only": 1,
+        "both": 59,
+        "front_only": 1,
+        "neither": 132
+      },
+      "conditions": {
+        "front": {
+          "bit15_set": 0,
+          "code_count": 30,
+          "low15_sha256": "5a2ef7ace2acb904aee702cca3682e148f99417a355afb57fb0627d80ead1867",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 12,
+            "rejected": 0
+          },
+          "pcm_sha256": "80d76f719f62158b3e6526203b42c6a7456e3e6101a9c375fca0915ceb7828c2",
+          "raw_words_sha256": "5a2ef7ace2acb904aee702cca3682e148f99417a355afb57fb0627d80ead1867",
+          "rms_dbfs": -26.27088860793709,
+          "samples": 31274,
+          "unknown_bits": 30
+        },
+        "front_plus_annotated": {
+          "bit15_set": 0,
+          "code_count": 31,
+          "low15_sha256": "d039641dbc0dbcdb8b805e3bb1e7146c64d430829099efd3fc50612d3df70c99",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 13,
+            "rejected": 0
+          },
+          "pcm_sha256": "5fa3c87866a9d67eae0c171244fb1f60ce345201e278a59977e4723a0d4e984a",
+          "raw_words_sha256": "d039641dbc0dbcdb8b805e3bb1e7146c64d430829099efd3fc50612d3df70c99",
+          "rms_dbfs": -26.307283837083162,
+          "samples": 31274,
+          "unknown_bits": 31
+        },
+        "full": {
+          "bit15_set": 0,
+          "code_count": 30,
+          "low15_sha256": "38b6fd6fe0959eab3597ec64cd233a8f3c0d0a4e71e45c239fec1bc11e3a637f",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 17,
+            "rejected": 0
+          },
+          "pcm_sha256": "7f23eaab046dcc7d62359358884cbc8af91144f38b7735150250dea6f213cfe6",
+          "raw_words_sha256": "38b6fd6fe0959eab3597ec64cd233a8f3c0d0a4e71e45c239fec1bc11e3a637f",
+          "rms_dbfs": -25.434606835357908,
+          "samples": 31274,
+          "unknown_bits": 30
+        },
+        "full_quiet_30dB": {
+          "bit15_set": 0,
+          "code_count": 17,
+          "low15_sha256": "bb0fc25bec6963f8b6d8ef0a80cb8049a31bf6631a4dfb694965cfa926960c8f",
+          "native": {
+            "active": 1,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 250,
+            "provisional_records": 13,
+            "rejected": 0
+          },
+          "pcm_sha256": "7a46d067150500c5e19151e89a52fc3f3bd4d679330d370dab6a227a2543ffa9",
+          "raw_words_sha256": "bb0fc25bec6963f8b6d8ef0a80cb8049a31bf6631a4dfb694965cfa926960c8f",
+          "rms_dbfs": -55.43403494848099,
+          "samples": 31274,
+          "unknown_bits": 17
+        }
+      },
+      "direct_annotated_sample_48k": 183,
+      "direct_annotation_abs_error_samples": 1,
+      "direct_cut_sample_48k": 243,
+      "direct_peak_sample_48k": 182,
+      "early_to_front_energy_db": -9.725370941577271,
+      "ir_file": "dEchorate_room000000_src1_arr1_mics1-5.sofa",
+      "ir_sha256": "26a76bbafb80af0dc29a6838ae9d8fdc4846249c8a4e60a2ef87d13b87496b07",
+      "mic_index_one_based": 2,
+      "reflection_mask_union_samples_48k": 298,
+      "relative_early_reflection_ms": [
+        3.560087905084307,
+        4.259942343212687,
+        4.4252381452461504,
+        7.0019328625170125,
+        20.608365358249245,
+        21.383458157474934
+      ],
+      "residual_to_front_energy_db": -6.149842170834261,
+      "room_description": "room_code:020002->is reflective?floor:0_ceiling:1_west:0_south:0_east:0_north:1_hasFornituer?:1",
+      "room_file": "A",
+      "shared_gain": 46.62767773365325
+    },
+    {
+      "annotation_samples_48k": [
+        176,
+        350,
+        384,
+        401,
+        515,
+        1173,
+        1202
+      ],
+      "component_overlap_10ms_grid": {
+        "annotated_only": 2,
+        "both": 59,
+        "front_only": 1,
+        "neither": 131
+      },
+      "conditions": {
+        "front": {
+          "bit15_set": 0,
+          "code_count": 30,
+          "low15_sha256": "d59fea0f064c6f28bdfd38f6278f94861659db4c2bce40ac335f8495edb499d5",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 13,
+            "rejected": 0
+          },
+          "pcm_sha256": "401fb8315ac97088eec164c97e8c2d65fd698cd7f5938b972b8706b8c3d34350",
+          "raw_words_sha256": "d59fea0f064c6f28bdfd38f6278f94861659db4c2bce40ac335f8495edb499d5",
+          "rms_dbfs": -26.27086832968644,
+          "samples": 31274,
+          "unknown_bits": 30
+        },
+        "front_plus_annotated": {
+          "bit15_set": 0,
+          "code_count": 31,
+          "low15_sha256": "f2f199fe35978f2a536b5be9dbf8cfe255f7fda4dcec4922f72f914a3916f908",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 13,
+            "rejected": 0
+          },
+          "pcm_sha256": "4af51fd89be3be8700258ff2b263d7b72208d8766ff197bb19b17f5566db7382",
+          "raw_words_sha256": "f2f199fe35978f2a536b5be9dbf8cfe255f7fda4dcec4922f72f914a3916f908",
+          "rms_dbfs": -25.710567035328644,
+          "samples": 31274,
+          "unknown_bits": 31
+        },
+        "full": {
+          "bit15_set": 0,
+          "code_count": 31,
+          "low15_sha256": "e74f3b595e199ce997ffb985dca1b5f9734b14ec5cab860c71260ebbbe7c906d",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 13,
+            "rejected": 0
+          },
+          "pcm_sha256": "5c640e550dcf2b22ae20c3880d0b442dca9eacc7c2b72241d30471a57ef4685b",
+          "raw_words_sha256": "e74f3b595e199ce997ffb985dca1b5f9734b14ec5cab860c71260ebbbe7c906d",
+          "rms_dbfs": -24.925168430863028,
+          "samples": 31274,
+          "unknown_bits": 31
+        },
+        "full_quiet_30dB": {
+          "bit15_set": 0,
+          "code_count": 17,
+          "low15_sha256": "9c7e1e513ddc8bd7ad6e2e65f8502bac28eaa300c1ef4492415b3e1035c7d517",
+          "native": {
+            "active": 1,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 250,
+            "provisional_records": 10,
+            "rejected": 0
+          },
+          "pcm_sha256": "c8792f5ca65f6393c0118601e767aae8dfe460e747a7ebb3ef97e6dd84a7b619",
+          "raw_words_sha256": "9c7e1e513ddc8bd7ad6e2e65f8502bac28eaa300c1ef4492415b3e1035c7d517",
+          "rms_dbfs": -54.925022113758885,
+          "samples": 31274,
+          "unknown_bits": 17
+        }
+      },
+      "direct_annotated_sample_48k": 176,
+      "direct_annotation_abs_error_samples": 1,
+      "direct_cut_sample_48k": 236,
+      "direct_peak_sample_48k": 175,
+      "early_to_front_energy_db": -11.229628518541002,
+      "ir_file": "dEchorate_room000000_src1_arr1_mics1-5.sofa",
+      "ir_sha256": "26a76bbafb80af0dc29a6838ae9d8fdc4846249c8a4e60a2ef87d13b87496b07",
+      "mic_index_one_based": 3,
+      "reflection_mask_union_samples_48k": 299,
+      "relative_early_reflection_ms": [
+        3.6257512782204717,
+        4.331581583059032,
+        4.6780106526211975,
+        7.050533829252307,
+        20.775468774489724,
+        21.378503118983915
+      ],
+      "residual_to_front_energy_db": -7.092855870877544,
+      "room_description": "room_code:020002->is reflective?floor:0_ceiling:1_west:0_south:0_east:0_north:1_hasFornituer?:1",
+      "room_file": "A",
+      "shared_gain": 44.83015402866462
+    },
+    {
+      "annotation_samples_48k": [
+        168,
+        346,
+        380,
+        408,
+        509,
+        1176,
+        1194
+      ],
+      "component_overlap_10ms_grid": {
+        "annotated_only": 8,
+        "both": 60,
+        "front_only": 0,
+        "neither": 125
+      },
+      "conditions": {
+        "front": {
+          "bit15_set": 0,
+          "code_count": 30,
+          "low15_sha256": "04b273a2a622a0c6d14958d3e9a5359acb7bfd059750bd02f1782cc5cd5bf2bc",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 13,
+            "rejected": 0
+          },
+          "pcm_sha256": "40cd440f6aa613c29bb635c2a0210bcd837e04755399e2796be5d8888a3e522d",
+          "raw_words_sha256": "04b273a2a622a0c6d14958d3e9a5359acb7bfd059750bd02f1782cc5cd5bf2bc",
+          "rms_dbfs": -26.270883405061845,
+          "samples": 31274,
+          "unknown_bits": 30
+        },
+        "front_plus_annotated": {
+          "bit15_set": 0,
+          "code_count": 33,
+          "low15_sha256": "6e10ca19d5a156f918c9c6f789d4bd92bf4eb221b73ec89175e0a78aea1e4e32",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 15,
+            "rejected": 0
+          },
+          "pcm_sha256": "cfcb3eaf8f0d462b3da6e4945d71e9ddc3b12d43a052ee7c9683f42287b7927a",
+          "raw_words_sha256": "6e10ca19d5a156f918c9c6f789d4bd92bf4eb221b73ec89175e0a78aea1e4e32",
+          "rms_dbfs": -25.489977206069668,
+          "samples": 31274,
+          "unknown_bits": 33
+        },
+        "full": {
+          "bit15_set": 0,
+          "code_count": 34,
+          "low15_sha256": "92a1a1516c92fa5259fae225e7f5c159e04907f8f3623fc980fb6a2b3ead5264",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 18,
+            "rejected": 0
+          },
+          "pcm_sha256": "ccefadc7a10a1f74560df36f6e371d037950d4fce3d0cb19415b4c98fcd089ab",
+          "raw_words_sha256": "92a1a1516c92fa5259fae225e7f5c159e04907f8f3623fc980fb6a2b3ead5264",
+          "rms_dbfs": -25.154391685285216,
+          "samples": 31274,
+          "unknown_bits": 34
+        },
+        "full_quiet_30dB": {
+          "bit15_set": 0,
+          "code_count": 20,
+          "low15_sha256": "93599f8d1dc6d50d5c958cd40774a1217352ccc4cbcada38c13011e822e937a9",
+          "native": {
+            "active": 1,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 250,
+            "provisional_records": 13,
+            "rejected": 0
+          },
+          "pcm_sha256": "41ae7add6a8bfde39bc16681d896118ead4e6d94dea1d073471791c27cd12d6e",
+          "raw_words_sha256": "93599f8d1dc6d50d5c958cd40774a1217352ccc4cbcada38c13011e822e937a9",
+          "rms_dbfs": -55.154363408293506,
+          "samples": 31274,
+          "unknown_bits": 20
+        }
+      },
+      "direct_annotated_sample_48k": 168,
+      "direct_annotation_abs_error_samples": 2,
+      "direct_cut_sample_48k": 228,
+      "direct_peak_sample_48k": 166,
+      "early_to_front_energy_db": -7.286190075954768,
+      "ir_file": "dEchorate_room000000_src1_arr1_mics1-5.sofa",
+      "ir_sha256": "26a76bbafb80af0dc29a6838ae9d8fdc4846249c8a4e60a2ef87d13b87496b07",
+      "mic_index_one_based": 4,
+      "reflection_mask_union_samples_48k": 299,
+      "relative_early_reflection_ms": [
+        3.7132172490566564,
+        4.426660209970869,
+        5.006544229512243,
+        7.114369658434308,
+        20.99264849975143,
+        21.37089430632584
+      ],
+      "residual_to_front_energy_db": -7.624733970368133,
+      "room_description": "room_code:020002->is reflective?floor:0_ceiling:1_west:0_south:0_east:0_north:1_hasFornituer?:1",
+      "room_file": "A",
+      "shared_gain": 38.657015636771625
+    },
+    {
+      "annotation_samples_48k": [
+        155,
+        340,
+        375,
+        420,
+        502,
+        1179,
+        1180
+      ],
+      "component_overlap_10ms_grid": {
+        "annotated_only": 8,
+        "both": 60,
+        "front_only": 0,
+        "neither": 125
+      },
+      "conditions": {
+        "front": {
+          "bit15_set": 0,
+          "code_count": 30,
+          "low15_sha256": "4d56b56792e6825b991136a95e65d1558f1b25c2735b9afdeb7666075986cd12",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 13,
+            "rejected": 0
+          },
+          "pcm_sha256": "e78e9f736a5864f955f171a7a55b13b89150c972a2bf761b85d798a8c379c127",
+          "raw_words_sha256": "4d56b56792e6825b991136a95e65d1558f1b25c2735b9afdeb7666075986cd12",
+          "rms_dbfs": -26.270881009541615,
+          "samples": 31274,
+          "unknown_bits": 30
+        },
+        "front_plus_annotated": {
+          "bit15_set": 0,
+          "code_count": 33,
+          "low15_sha256": "7eaead15afea81bede74f9f838a7cf6618cd96917bacba4ceb1af84e971b9a54",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 18,
+            "rejected": 0
+          },
+          "pcm_sha256": "d2f6b673989e5ee1bf685b101a6ee8cc122aab4b4a7d0efdef48af146a6fe94b",
+          "raw_words_sha256": "7eaead15afea81bede74f9f838a7cf6618cd96917bacba4ceb1af84e971b9a54",
+          "rms_dbfs": -26.19915855249427,
+          "samples": 31274,
+          "unknown_bits": 33
+        },
+        "full": {
+          "bit15_set": 0,
+          "code_count": 35,
+          "low15_sha256": "790578c898d434d394207c493f53b3993d2d8dcb89aadb7673e2e1f53e37e770",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 360,
+            "first_provisional_ms": 40,
+            "provisional_records": 14,
+            "rejected": 0
+          },
+          "pcm_sha256": "aa20ddd9296526e89350a4fe85ac0cb30c6383e9c4fdd5fee2ac7a7ee75edc00",
+          "raw_words_sha256": "790578c898d434d394207c493f53b3993d2d8dcb89aadb7673e2e1f53e37e770",
+          "rms_dbfs": -25.135429467679963,
+          "samples": 31274,
+          "unknown_bits": 35
+        },
+        "full_quiet_30dB": {
+          "bit15_set": 0,
+          "code_count": 20,
+          "low15_sha256": "ca3a9ac641eac26dcfdbc158f99e72b654607c94b4df20516fa73e4d7b6ce519",
+          "native": {
+            "active": 1,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 360,
+            "first_provisional_ms": 250,
+            "provisional_records": 10,
+            "rejected": 0
+          },
+          "pcm_sha256": "86478b1d585773a6e2207919688ec469d1d173c9317d0fac973c37d4e4c42ae7",
+          "raw_words_sha256": "ca3a9ac641eac26dcfdbc158f99e72b654607c94b4df20516fa73e4d7b6ce519",
+          "rms_dbfs": -55.13553265589543,
+          "samples": 31274,
+          "unknown_bits": 20
+        }
+      },
+      "direct_annotated_sample_48k": 155,
+      "direct_annotation_abs_error_samples": 3,
+      "direct_cut_sample_48k": 215,
+      "direct_peak_sample_48k": 152,
+      "early_to_front_energy_db": -6.841244040585899,
+      "ir_file": "dEchorate_room000000_src1_arr1_mics1-5.sofa",
+      "ir_sha256": "26a76bbafb80af0dc29a6838ae9d8fdc4846249c8a4e60a2ef87d13b87496b07",
+      "mic_index_one_based": 5,
+      "reflection_mask_union_samples_48k": 300,
+      "relative_early_reflection_ms": [
+        3.852225044385396,
+        4.576973145192719,
+        5.511176881989236,
+        7.213676811229763,
+        21.32614181906656,
+        21.356124562963682
+      ],
+      "residual_to_front_energy_db": -7.5856069354796185,
+      "room_description": "room_code:020002->is reflective?floor:0_ceiling:1_west:0_south:0_east:0_north:1_hasFornituer?:1",
+      "room_file": "A",
+      "shared_gain": 31.980958290703192
+    },
+    {
+      "annotation_samples_48k": [
+        188,
+        356,
+        390,
+        390,
+        522,
+        1171,
+        1214
+      ],
+      "component_overlap_10ms_grid": {
+        "annotated_only": 8,
+        "both": 60,
+        "front_only": 0,
+        "neither": 125
+      },
+      "conditions": {
+        "front": {
+          "bit15_set": 0,
+          "code_count": 30,
+          "low15_sha256": "7c0b66e85897017645d3a8190b38701ed64b53f6eca1d433e02cd82944da56e1",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 12,
+            "rejected": 0
+          },
+          "pcm_sha256": "aaff3d1310d105a09b4630f3bc787dfef0bc14b06799c286a5e620af21df99e2",
+          "raw_words_sha256": "7c0b66e85897017645d3a8190b38701ed64b53f6eca1d433e02cd82944da56e1",
+          "rms_dbfs": -26.270881167313927,
+          "samples": 31274,
+          "unknown_bits": 30
+        },
+        "front_plus_annotated": {
+          "bit15_set": 0,
+          "code_count": 32,
+          "low15_sha256": "aaf382971d3ccc248f2217fac7d7bf7ad37547c3303c5593e0f923142848058a",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 360,
+            "first_provisional_ms": 40,
+            "provisional_records": 16,
+            "rejected": 0
+          },
+          "pcm_sha256": "732ef1325963a4bd28b14a6d71d3b7cb92fd8eae1b24888ab33e04562fdc6133",
+          "raw_words_sha256": "aaf382971d3ccc248f2217fac7d7bf7ad37547c3303c5593e0f923142848058a",
+          "rms_dbfs": -25.96609279178209,
+          "samples": 31274,
+          "unknown_bits": 32
+        },
+        "full": {
+          "bit15_set": 0,
+          "code_count": 34,
+          "low15_sha256": "4797df2554ee299f81c777559e61a063033341692a9fc0e1a3a8c3084bdb840f",
+          "native": {
+            "active": 1,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 660,
+            "first_provisional_ms": 40,
+            "provisional_records": 11,
+            "rejected": 0
+          },
+          "pcm_sha256": "713a6addf0e0b761e9dd101e28cef073e963f319592a4b3f1ee0e5361b695a8e",
+          "raw_words_sha256": "4797df2554ee299f81c777559e61a063033341692a9fc0e1a3a8c3084bdb840f",
+          "rms_dbfs": -26.217612193378667,
+          "samples": 31274,
+          "unknown_bits": 34
+        },
+        "full_quiet_30dB": {
+          "bit15_set": 0,
+          "code_count": 20,
+          "low15_sha256": "b24d94b5a33f1c8350b73fa0f4d8f07c56a8b0bdd011e2c45c704b7822c44164",
+          "native": {
+            "active": 1,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 660,
+            "first_provisional_ms": 250,
+            "provisional_records": 8,
+            "rejected": 0
+          },
+          "pcm_sha256": "9452c1be5dece49db10cb5039dd4b90767bc92d1535ee98af612f40b11160776",
+          "raw_words_sha256": "b24d94b5a33f1c8350b73fa0f4d8f07c56a8b0bdd011e2c45c704b7822c44164",
+          "rms_dbfs": -56.21708733036361,
+          "samples": 31274,
+          "unknown_bits": 20
+        }
+      },
+      "direct_annotated_sample_48k": 188,
+      "direct_annotation_abs_error_samples": 2,
+      "direct_cut_sample_48k": 248,
+      "direct_peak_sample_48k": 186,
+      "early_to_front_energy_db": -4.624504765036893,
+      "ir_file": "dEchorate_room000001_src1_arr1_mics1-5.sofa",
+      "ir_sha256": "53b0807a35cce74ea589e4dd1fe55310c9b13ecd9317ecc78d176119385a3c0d",
+      "mic_index_one_based": 1,
+      "reflection_mask_union_samples_48k": 296,
+      "relative_early_reflection_ms": [
+        3.5085887932241886,
+        4.203596843508543,
+        4.2230767733991685,
+        6.963409495155471,
+        20.474723279553082,
+        21.38692377186747
+      ],
+      "residual_to_front_energy_db": -5.37559259152302,
+      "room_description": "room_code:020002->is reflective?floor:0_ceiling:1_west:0_south:0_east:0_north:1_hasFornituer?:1",
+      "room_file": "B",
+      "shared_gain": 62.523702798212355
+    },
+    {
+      "annotation_samples_48k": [
+        183,
+        353,
+        387,
+        395,
+        519,
+        1172,
+        1209
+      ],
+      "component_overlap_10ms_grid": {
+        "annotated_only": 1,
+        "both": 59,
+        "front_only": 1,
+        "neither": 132
+      },
+      "conditions": {
+        "front": {
+          "bit15_set": 0,
+          "code_count": 30,
+          "low15_sha256": "c5897295977e65ce2683a89669afbffb388506442156aa40f17db7d0d09a8d11",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 12,
+            "rejected": 0
+          },
+          "pcm_sha256": "5131856fff2541a0399893ecbbbaea15ace189fe2663cf719abb6d6a59816d2e",
+          "raw_words_sha256": "c5897295977e65ce2683a89669afbffb388506442156aa40f17db7d0d09a8d11",
+          "rms_dbfs": -26.270862881820886,
+          "samples": 31274,
+          "unknown_bits": 30
+        },
+        "front_plus_annotated": {
+          "bit15_set": 0,
+          "code_count": 30,
+          "low15_sha256": "4fbbe044e60f1474c5aadf21bd6b99819f8351ea662f53dc29676b6a54058f7c",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 360,
+            "first_provisional_ms": 40,
+            "provisional_records": 15,
+            "rejected": 0
+          },
+          "pcm_sha256": "e8b560967825eb35ad924ad3925356efc52ec7e30aa447736c62ba9bf1f4011a",
+          "raw_words_sha256": "4fbbe044e60f1474c5aadf21bd6b99819f8351ea662f53dc29676b6a54058f7c",
+          "rms_dbfs": -26.067285658999847,
+          "samples": 31274,
+          "unknown_bits": 30
+        },
+        "full": {
+          "bit15_set": 0,
+          "code_count": 31,
+          "low15_sha256": "c760bad65f691cd005de0097c195b9ff578634945d029e5c30157d6b5bfd06e8",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 360,
+            "first_provisional_ms": 40,
+            "provisional_records": 14,
+            "rejected": 0
+          },
+          "pcm_sha256": "82881a25d759de8f82b87c7382697036bf9d0f932e5594d9c6a98d4eb8819caf",
+          "raw_words_sha256": "c760bad65f691cd005de0097c195b9ff578634945d029e5c30157d6b5bfd06e8",
+          "rms_dbfs": -26.028617080885276,
+          "samples": 31274,
+          "unknown_bits": 31
+        },
+        "full_quiet_30dB": {
+          "bit15_set": 0,
+          "code_count": 17,
+          "low15_sha256": "ab1bc944a8e0cf9a1db2f0f1b60ac4bbf02b3e5f9ac6ce302ff97b234b414a39",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 360,
+            "first_provisional_ms": 250,
+            "provisional_records": 9,
+            "rejected": 0
+          },
+          "pcm_sha256": "12ec2edd27d5964b4ea762eed3a03957c8d0c30ec1029c9f8ca32d54adc63656",
+          "raw_words_sha256": "ab1bc944a8e0cf9a1db2f0f1b60ac4bbf02b3e5f9ac6ce302ff97b234b414a39",
+          "rms_dbfs": -56.028681247536156,
+          "samples": 31274,
+          "unknown_bits": 17
+        }
+      },
+      "direct_annotated_sample_48k": 183,
+      "direct_annotation_abs_error_samples": 1,
+      "direct_cut_sample_48k": 243,
+      "direct_peak_sample_48k": 182,
+      "early_to_front_energy_db": -5.661342689979638,
+      "ir_file": "dEchorate_room000001_src1_arr1_mics1-5.sofa",
+      "ir_sha256": "53b0807a35cce74ea589e4dd1fe55310c9b13ecd9317ecc78d176119385a3c0d",
+      "mic_index_one_based": 2,
+      "reflection_mask_union_samples_48k": 298,
+      "relative_early_reflection_ms": [
+        3.560087905084307,
+        4.259942343212687,
+        4.4252381452461504,
+        7.0019328625170125,
+        20.608365358249245,
+        21.383458157474934
+      ],
+      "residual_to_front_energy_db": -6.785602705591941,
+      "room_description": "room_code:020002->is reflective?floor:0_ceiling:1_west:0_south:0_east:0_north:1_hasFornituer?:1",
+      "room_file": "B",
+      "shared_gain": 46.46926199473359
+    },
+    {
+      "annotation_samples_48k": [
+        176,
+        350,
+        384,
+        401,
+        515,
+        1173,
+        1202
+      ],
+      "component_overlap_10ms_grid": {
+        "annotated_only": 2,
+        "both": 59,
+        "front_only": 1,
+        "neither": 131
+      },
+      "conditions": {
+        "front": {
+          "bit15_set": 0,
+          "code_count": 30,
+          "low15_sha256": "5189cb8138ecb94f445bb0d185f4ff09385f9c0d03c94bcb6a562b4bfe0f4759",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 12,
+            "rejected": 0
+          },
+          "pcm_sha256": "91e618a19588e903a8bd911de3c3189e378df12fbde77b5db71ffb6ea3b516c9",
+          "raw_words_sha256": "5189cb8138ecb94f445bb0d185f4ff09385f9c0d03c94bcb6a562b4bfe0f4759",
+          "rms_dbfs": -26.270889976487048,
+          "samples": 31274,
+          "unknown_bits": 30
+        },
+        "front_plus_annotated": {
+          "bit15_set": 0,
+          "code_count": 30,
+          "low15_sha256": "a8ce229824c4badb73d975916e3670b66d26ce9339ee39aa093a042868bef7f7",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 12,
+            "rejected": 0
+          },
+          "pcm_sha256": "4c8f6ada5ce8b2b21dd4dcc1e573cd6bf71ba3457603d734c7c8a9ca0ad826d2",
+          "raw_words_sha256": "a8ce229824c4badb73d975916e3670b66d26ce9339ee39aa093a042868bef7f7",
+          "rms_dbfs": -25.983887665128982,
+          "samples": 31274,
+          "unknown_bits": 30
+        },
+        "full": {
+          "bit15_set": 0,
+          "code_count": 31,
+          "low15_sha256": "d17f605a6a4296e62668d15a35a8d7bc37bd50e35bb6b758b6dcf2c6ed0b9c32",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 13,
+            "rejected": 0
+          },
+          "pcm_sha256": "3ae4fb1a56bf4011b1238fa07eeda5b2974cf7c5d5a13d05f51b8cde5344bb3a",
+          "raw_words_sha256": "d17f605a6a4296e62668d15a35a8d7bc37bd50e35bb6b758b6dcf2c6ed0b9c32",
+          "rms_dbfs": -25.537484270704184,
+          "samples": 31274,
+          "unknown_bits": 31
+        },
+        "full_quiet_30dB": {
+          "bit15_set": 0,
+          "code_count": 17,
+          "low15_sha256": "d0636842bb3a655932fcba82fdbc6aae2488ed09d88365f27961b9fd8a354805",
+          "native": {
+            "active": 1,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 250,
+            "provisional_records": 8,
+            "rejected": 0
+          },
+          "pcm_sha256": "94ed5bc628fee7186eea50bd8b897402bd411e8d6643ca487a3f29c235ab3716",
+          "raw_words_sha256": "d0636842bb3a655932fcba82fdbc6aae2488ed09d88365f27961b9fd8a354805",
+          "rms_dbfs": -55.53728560949287,
+          "samples": 31274,
+          "unknown_bits": 17
+        }
+      },
+      "direct_annotated_sample_48k": 176,
+      "direct_annotation_abs_error_samples": 1,
+      "direct_cut_sample_48k": 236,
+      "direct_peak_sample_48k": 175,
+      "early_to_front_energy_db": -6.437324149320541,
+      "ir_file": "dEchorate_room000001_src1_arr1_mics1-5.sofa",
+      "ir_sha256": "53b0807a35cce74ea589e4dd1fe55310c9b13ecd9317ecc78d176119385a3c0d",
+      "mic_index_one_based": 3,
+      "reflection_mask_union_samples_48k": 299,
+      "relative_early_reflection_ms": [
+        3.6257512782204717,
+        4.331581583059032,
+        4.6780106526211975,
+        7.050533829252307,
+        20.775468774489724,
+        21.378503118983915
+      ],
+      "residual_to_front_energy_db": -7.482794943393706,
+      "room_description": "room_code:020002->is reflective?floor:0_ceiling:1_west:0_south:0_east:0_north:1_hasFornituer?:1",
+      "room_file": "B",
+      "shared_gain": 44.6996340102903
+    },
+    {
+      "annotation_samples_48k": [
+        168,
+        346,
+        380,
+        408,
+        509,
+        1176,
+        1194
+      ],
+      "component_overlap_10ms_grid": {
+        "annotated_only": 7,
+        "both": 60,
+        "front_only": 0,
+        "neither": 126
+      },
+      "conditions": {
+        "front": {
+          "bit15_set": 0,
+          "code_count": 30,
+          "low15_sha256": "57c2ef2fc9aafcb599ed47374156f0f45d76d84ef80390a5c563a93795493b38",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 13,
+            "rejected": 0
+          },
+          "pcm_sha256": "b838fb7960564ea2c91ddd4fdd063c8f13793c3d3c004bd6d98b9418774871ea",
+          "raw_words_sha256": "57c2ef2fc9aafcb599ed47374156f0f45d76d84ef80390a5c563a93795493b38",
+          "rms_dbfs": -26.2708650268363,
+          "samples": 31274,
+          "unknown_bits": 30
+        },
+        "front_plus_annotated": {
+          "bit15_set": 0,
+          "code_count": 33,
+          "low15_sha256": "903af551562fccfbf9718029e009610ca74b920bac2db9f6597dd5f2c81244fa",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 15,
+            "rejected": 0
+          },
+          "pcm_sha256": "47c20908b8274ec982b338992b5d1f3b57dc86dddef1b5631512b5bf38007cc8",
+          "raw_words_sha256": "903af551562fccfbf9718029e009610ca74b920bac2db9f6597dd5f2c81244fa",
+          "rms_dbfs": -25.796547016197856,
+          "samples": 31274,
+          "unknown_bits": 33
+        },
+        "full": {
+          "bit15_set": 0,
+          "code_count": 34,
+          "low15_sha256": "3e0a5d97ab63fc50c3e946017eb288e9cedf0984170a0f9d9bb550741639b003",
+          "native": {
+            "active": 1,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 360,
+            "first_provisional_ms": 40,
+            "provisional_records": 14,
+            "rejected": 0
+          },
+          "pcm_sha256": "32c482bc99d21eb9a823050f21d88e2709edd9c11ff4a3c6e2398561571e3e15",
+          "raw_words_sha256": "3e0a5d97ab63fc50c3e946017eb288e9cedf0984170a0f9d9bb550741639b003",
+          "rms_dbfs": -25.762717749655405,
+          "samples": 31274,
+          "unknown_bits": 34
+        },
+        "full_quiet_30dB": {
+          "bit15_set": 0,
+          "code_count": 20,
+          "low15_sha256": "e55bab9202c57ad0749d94628cd4335bf66a9f35b22c90e35b54f5f5738445c2",
+          "native": {
+            "active": 1,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 360,
+            "first_provisional_ms": 250,
+            "provisional_records": 9,
+            "rejected": 0
+          },
+          "pcm_sha256": "47b61595d5522006b7536d8ff17310cbd281b6a0359b59b12415beec06c9e516",
+          "raw_words_sha256": "e55bab9202c57ad0749d94628cd4335bf66a9f35b22c90e35b54f5f5738445c2",
+          "rms_dbfs": -55.76241731930807,
+          "samples": 31274,
+          "unknown_bits": 20
+        }
+      },
+      "direct_annotated_sample_48k": 168,
+      "direct_annotation_abs_error_samples": 2,
+      "direct_cut_sample_48k": 228,
+      "direct_peak_sample_48k": 166,
+      "early_to_front_energy_db": -4.679814649697628,
+      "ir_file": "dEchorate_room000001_src1_arr1_mics1-5.sofa",
+      "ir_sha256": "53b0807a35cce74ea589e4dd1fe55310c9b13ecd9317ecc78d176119385a3c0d",
+      "mic_index_one_based": 4,
+      "reflection_mask_union_samples_48k": 299,
+      "relative_early_reflection_ms": [
+        3.7132172490566564,
+        4.426660209970869,
+        5.006544229512243,
+        7.114369658434308,
+        20.99264849975143,
+        21.37089430632584
+      ],
+      "residual_to_front_energy_db": -7.0777201890343004,
+      "room_description": "room_code:020002->is reflective?floor:0_ceiling:1_west:0_south:0_east:0_north:1_hasFornituer?:1",
+      "room_file": "B",
+      "shared_gain": 38.58741182810219
+    },
+    {
+      "annotation_samples_48k": [
+        155,
+        340,
+        375,
+        420,
+        502,
+        1179,
+        1180
+      ],
+      "component_overlap_10ms_grid": {
+        "annotated_only": 7,
+        "both": 60,
+        "front_only": 0,
+        "neither": 126
+      },
+      "conditions": {
+        "front": {
+          "bit15_set": 0,
+          "code_count": 30,
+          "low15_sha256": "05c7bb0c794d4c3e52beb32e9f497bd9a4fa08feaeabc7b6f8d14af2000e2899",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 380,
+            "first_provisional_ms": 40,
+            "provisional_records": 14,
+            "rejected": 0
+          },
+          "pcm_sha256": "b2b3e2a678bb2d3988159ae6769ba86ec160277c4bdc217f61bfacc5a75989dc",
+          "raw_words_sha256": "05c7bb0c794d4c3e52beb32e9f497bd9a4fa08feaeabc7b6f8d14af2000e2899",
+          "rms_dbfs": -26.270879294103775,
+          "samples": 31274,
+          "unknown_bits": 30
+        },
+        "front_plus_annotated": {
+          "bit15_set": 0,
+          "code_count": 33,
+          "low15_sha256": "31c17115912cef23c804c920bdf95558365e0c00ce82de34f7165d4be1a6a76e",
+          "native": {
+            "active": 2,
+            "echo_suppressed": 0,
+            "ended": 1,
+            "first_active_ms": 360,
+            "first_provisional_ms": 40,
+            "provisional_records": 15,
+            "rejected": 0
+          },
+          "pcm_sha256": "9e3da923305c17a4c4773f5d6616bce1299a17e87bc8d28d48231df80931b17c",
+          "raw_words_sha256": "31c17115912cef23c804c920bdf95558365e0c00ce82de34f7165d4be1a6a76e",
+          "rms_dbfs": -26.811247146065472,
+          "samples": 31274,
+          "unknown_bits": 33
+        },
+        "full": {
+          "bit15_set": 0,
+          "code_count": 34,
+          "low15_sha256": "83f51ce655c64e0dc45b0b8d5fbf9cb3f9856aa1f7ff88a44c213cfe891660e7",
+          "native": {
+            "active": 0,
+            "echo_suppressed": 0,
+            "ended": 0,
+            "first_active_ms": null,
+            "first_provisional_ms": 40,
+            "provisional_records": 14,
+            "rejected": 0
+          },
+          "pcm_sha256": "7ee2ff732f0d122424cf191552fcea4b54b0f4f05c8c5c1cdd0d7337f1f6adfc",
+          "raw_words_sha256": "83f51ce655c64e0dc45b0b8d5fbf9cb3f9856aa1f7ff88a44c213cfe891660e7",
+          "rms_dbfs": -25.94276899536617,
+          "samples": 31274,
+          "unknown_bits": 34
+        },
+        "full_quiet_30dB": {
+          "bit15_set": 0,
+          "code_count": 20,
+          "low15_sha256": "f7aae6ed060bbf9673eaa5f526cc3255039bed4cdd6b78c578084883995f2144",
+          "native": {
+            "active": 0,
+            "echo_suppressed": 0,
+            "ended": 0,
+            "first_active_ms": null,
+            "first_provisional_ms": 250,
+            "provisional_records": 10,
+            "rejected": 0
+          },
+          "pcm_sha256": "474d19323a922db4d9888225d798e6914951d0e9a15b08327e816d112017e933",
+          "raw_words_sha256": "f7aae6ed060bbf9673eaa5f526cc3255039bed4cdd6b78c578084883995f2144",
+          "rms_dbfs": -55.94263546062172,
+          "samples": 31274,
+          "unknown_bits": 20
+        }
+      },
+      "direct_annotated_sample_48k": 155,
+      "direct_annotation_abs_error_samples": 3,
+      "direct_cut_sample_48k": 215,
+      "direct_peak_sample_48k": 152,
+      "early_to_front_energy_db": -4.786062310703882,
+      "ir_file": "dEchorate_room000001_src1_arr1_mics1-5.sofa",
+      "ir_sha256": "53b0807a35cce74ea589e4dd1fe55310c9b13ecd9317ecc78d176119385a3c0d",
+      "mic_index_one_based": 5,
+      "reflection_mask_union_samples_48k": 300,
+      "relative_early_reflection_ms": [
+        3.852225044385396,
+        4.576973145192719,
+        5.511176881989236,
+        7.213676811229763,
+        21.32614181906656,
+        21.356124562963682
+      ],
+      "residual_to_front_energy_db": -6.781905070799484,
+      "room_description": "room_code:020002->is reflective?floor:0_ceiling:1_west:0_south:0_east:0_north:1_hasFornituer?:1",
+      "room_file": "B",
+      "shared_gain": 31.911508342081163
+    }
+  ],
+  "product_qualified": false,
+  "proof": {
+    "h5py": "3.15.1",
+    "native_binary_sha256": "db58ed94da8375696404a145aad221c2502934beb85ba058878cfdfb00420f30",
+    "native_reader_sha256": "b6c3039315486398874717e6c8baeb9ee9884641617bf5ee321ca7720d9af700",
+    "numpy": "2.3.5",
+    "rank15_git_blob": "a4ea4ad21627554416d493d0aeb4e0330c14fe61",
+    "scipy": "1.17.0"
+  },
+  "provenance": {
+    "annotation_sha256": "1c2810a2dc3870c75276a4b954c36b884e31b291483190634b2030040061317e",
+    "dataset": "dEchorate",
+    "embedded_sofa_license": "The MIT License (MIT) Copyright (c) 2019, Diego Di Carlo. Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
+    "human_source_attribution": "Lingua Libre / Wikimedia Commons / \ud638\ub85c\uc870",
+    "human_source_license": "CC0-1.0",
+    "human_source_sha256": "7f7984d9d719400d78c1761eb1784009a830faa598a80531788712bb333ac16c",
+    "human_source_url": "https://commons.wikimedia.org/wiki/File:LL-Q9176_(kor)-%ED%98%B8%EB%A1%9C%EC%A1%B0-%EB%82%98%EB%B9%84.wav",
+    "original_data": "https://zenodo.org/records/4626590",
+    "original_license": "CC BY 4.0",
+    "paper": "https://doi.org/10.1186/s13636-021-00229-0",
+    "sofa_source": "https://sofacoustics.org/data/database/dechorate/",
+    "source_pcm_sha256": "e67338f9a34477b273055994d7aa9713aa607e3c4c672aab2bbd5aaba32171a1",
+    "source_rank_sha256": "be461c0626e004a6b316e39c6c6fbe0a15f6b043cc2e698413696362f5f7d00c"
+  },
+  "schema": "dechorate-controlled-early-review-v1",
+  "verified_hits": 0
+}
