@@ -1,5 +1,9 @@
 package kr.kivilab.appbot
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -17,37 +21,40 @@ import java.util.concurrent.TimeUnit
 /** Types a recipient's fixed wake phrase into its app and presses send ([WakeSession]). The queue stays as it is. */
 internal object AiWakeRunner {
     private const val TAG = "AppBotWake"
+    private const val CHANNEL = "appbot-notice-wake"
     private val debounce = WakeDebounce()
     private val pool = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "ai-wake").apply { isDaemon = true } }
     /** Recipients with a wake or its retry chain in flight, so two never run for one recipient. */
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
 
     /** After a queued ai_send: wake the recipient (at most once a minute), in the background. Returns at once. */
-    fun onQueued(ctx: Context, recipientId: String, target: WakeTarget) {
+    /** [quiet]: a notice never brings the app up; a hidden app gets one ordinary notification instead. */
+    fun onQueued(ctx: Context, recipientId: String, target: WakeTarget, quiet: Boolean = false) {
         if (!debounce.tryAcquire(recipientId) || !inFlight.add(recipientId)) return
         val app = ctx.applicationContext
-        pool.execute { attempt(app, recipientId, target, 1) }
+        pool.execute { attempt(app, recipientId, target, 1, quiet) }
     }
 
-    private fun attempt(app: Context, recipientId: String, first: WakeTarget, n: Int) {
+    private fun attempt(app: Context, recipientId: String, first: WakeTarget, n: Int, quiet: Boolean) {
         val mailbox = AiNotificationTools.mailbox
         // A retry looks again: the message may be fetched, the recipient polling, or its wake target changed.
         val target = if (n == 1) first else mailbox.wakeFor(recipientId)?.takeIf { mailbox.hasPending(recipientId) }
         if (target == null) { inFlight.remove(recipientId); return }
         // Types and clicks outside the MCP tool call that queued it, so it counts as tool activity on its own.
-        val outcome = runCatching { WindowCapture.activity.during { run(app, target) } }.getOrElse { "error" }
+        val outcome = runCatching { WindowCapture.activity.during { run(app, target, quiet) } }.getOrElse { "error" }
         mailbox.noteWake(recipientId, outcome)
         Log.i(TAG, "wake ${target.app} try $n: $outcome")
         if (WakeRetry.retryable(outcome) && n < WakeRetry.MAX_ATTEMPTS)
-            pool.schedule({ attempt(app, recipientId, target, n + 1) }, WakeRetry.DELAY_MS, TimeUnit.MILLISECONDS)
+            pool.schedule({ attempt(app, recipientId, target, n + 1, quiet) }, WakeRetry.DELAY_MS, TimeUnit.MILLISECONDS)
         else inFlight.remove(recipientId)
     }
 
-    internal fun run(ctx: Context, t: WakeTarget): String {
+    internal fun run(ctx: Context, t: WakeTarget, quiet: Boolean = false): String {
         val svc = AppBotA11yService.instance ?: return "accessibility_unavailable"
         val previous = svc.rootInActiveWindow?.packageName?.toString()
         val screen = Screen(ctx, svc, t)
         val action = WakePolicy.decide(screen.inputs().isNotEmpty())
+        if (action == WakeAction.LAUNCH_THEN_TYPE && quiet) return tap(ctx, t.app)
         if (action == WakeAction.LAUNCH_THEN_TYPE) {
             val intent = ctx.packageManager.getLaunchIntentForPackage(t.app) ?: return "not_launchable"
             svc.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -59,6 +66,21 @@ internal object AiWakeRunner {
         } finally {
             if (action == WakeAction.LAUNCH_THEN_TYPE) restore(ctx, svc, previous, t.app)
         }
+    }
+
+    /** One notification that opens the chat app when the owner taps it. */
+    private fun tap(ctx: Context, pkg: String): String {
+        val intent = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return "not_launchable"
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, ctx.getString(R.string.notice_wake_channel), NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(ctx, pkg.hashCode(), intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return runCatching {
+            nm.notify(pkg.hashCode(), Notification.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(ctx.getString(R.string.notice_wake_title)).setContentText(ctx.getString(R.string.notice_wake_text))
+                .setContentIntent(open).setAutoCancel(true).build())
+            "notified"
+        }.getOrDefault("notification_refused")
     }
 
     /** Back to what the user had on screen before the wake (best effort; skipped when it was AppBot or the target). */

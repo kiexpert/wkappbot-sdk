@@ -22,6 +22,11 @@ internal object AiNotificationTools {
         ownPackage = { app().packageName },
         sendGate = { argv -> CoreCommandGate.validate(app(), CoreCommandGate.cliLine(argv, null)) },
         onWakeQueued = { id, wake -> AiWakeRunner.onQueued(app(), id, wake) },
+        store = object : NoticeStore {
+            override fun get(key: String) = NoticeApps.prefs(app()).getString("client:$key", null)
+            override fun put(key: String, value: String) { NoticeApps.prefs(app()).edit().putString("client:$key", value).apply() }
+        },
+        onNoticeWake = { id, wake -> AiWakeRunner.onQueued(app(), id, wake, quiet = true) },
     )
 
     private fun pairings(c: Context) = ClientSessions.list(c).map { AiPairing(it.pairingId, it.name) } + ChatGptOAuth.pairings(c)

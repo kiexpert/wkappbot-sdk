@@ -95,7 +95,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     @Synchronized fun collect(token: String, session: String): List<Note> {
         purge(clock())
         if (seats[seatKey(token, session)] == null) return emptyList()
-        return entries.values.filter { it.isFor(token, session) && !it.delivered }.map {
+        return entries.values.filter { it.isFor(token, session) && !it.delivered && it.note.kind != EVENT }.map {
             if (!it.fetched) fetchedCount++
             it.fetched = true
             it.note
@@ -162,7 +162,10 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     }
 
     /** A device-generated notice (task_done, task_failed ...) for the exact session that started the work; survives between polls. */
-    @Synchronized fun notice(token: String, session: String?, kind: String, text: String): Result {
+    fun notice(token: String, session: String?, kind: String, text: String): Result =
+        queue(token, session, kind, text).also { onNotice?.invoke(token, session) }
+
+    @Synchronized private fun queue(token: String, session: String?, kind: String, text: String): Result {
         val now = clock()
         purge(now)
         // a sector's answer is the work itself: a long one arrives whole, in numbered notices
@@ -193,6 +196,29 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         if (pairings.isNotEmpty()) wake()
         return pairings.size
     }
+
+    /** Told (pairing, session or null) after a device notice was queued; called without the mailbox lock. */
+    @Volatile var onNotice: ((String, String?) -> Unit)? = null
+
+    /** A device event for one session: at most [MAX_EVENTS] wait, the oldest goes. False when the pairing is gone. */
+    fun event(token: String, session: String, text: String): Boolean {
+        synchronized(this) {
+            if (token !in seats) return false
+            val waiting = entries.entries.filter { it.value.note.kind == EVENT && it.value.receiverSession == session && !it.value.delivered }
+            waiting.take((waiting.size - MAX_EVENTS + 1).coerceAtLeast(0)).map { it.key }.forEach { entries.remove(it) }
+        }
+        notice(token, session, EVENT, text)
+        return true
+    }
+
+    /** Device events waiting for this session; they are read with receive, never carried on another tool's result. */
+    @Synchronized fun waitingEvents(token: String, session: String): Int {
+        purge(clock())
+        return entries.values.count { it.note.kind == EVENT && it.isForSeat(token, session, session) && !it.delivered }
+    }
+
+    /** The wake target AppBot chose for a session's own seat. */
+    @Synchronized fun setWake(token: String, session: String, wake: WakeTarget) { seats[seatKey(token, session)]?.wake = wake }
 
     /** [text] as `[i/n] ...` pieces of at most [MAX_TEXT]; past [MAX_PARTS] the last one says how much was cut. */
     private fun numbered(text: String): List<String> {
@@ -383,6 +409,8 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         private const val OUTSIDE = "outside:"
         const val JOIN_MS = 60_000L
         const val MAX_OUTSIDE = 20
+        const val EVENT = "notification_arrived"
+        const val MAX_EVENTS = 100
         private const val MAX_PARTS = 16
         private const val PART_HEAD = 8
         private const val CUT_ROOM = 64

@@ -248,6 +248,13 @@ internal class McpDispatcher(
         // content[0].text as JSON). Placed after the budget and the error capture, so neither the budget
         // cut nor the last-error text ever sees the briefing. A null session id fails open (no briefing).
         McpGateStage.appendBriefing(registry.gate, verifiedSession, r)
+        // Reading on-load subscribes this session by itself; every later call renews it.
+        if (!isolatedDiagnostic && !sector && verifiedSession != null && localHeader == null && registry.gate.onloadRead(verifiedSession)) {
+            fun say(line: String) = (r.optJSONArray("content") ?: JSONArray().also { r.put("content", it) }).put(JSONObject().put("type", "text").put("text", line))
+            notify.follow.follow(token, publicBase, verifiedSession, notify.clientOf(LocalAiTools.journalId(verifiedSession)), backend.noticeApps())?.let { say(it) }
+            if (!notify.owns(name)) notify.withCaller(token, publicBase) { notify.mailbox.waitingEvents(it.id, verifiedSession) }
+                ?.takeIf { it > 0 }?.let { say("$it notices waiting: ai_recv") }
+        }
         // INBOX (item 15): a registered session never has to call ai_recv; its queued messages ride on its next tool result.
         if (!isolatedDiagnostic && !sector && verifiedSession != null && localHeader == null && !notify.owns(name)) {
             notify.inboxFor(token, publicBase, verifiedSession)?.let { inbox ->

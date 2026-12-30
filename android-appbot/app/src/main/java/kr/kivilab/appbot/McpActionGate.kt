@@ -72,6 +72,14 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         return true
     }
 
+    /** The read that clears the skills lock is done: every required skill, or (where no list is required) on-load itself. */
+    fun onloadRead(session: String): Boolean {
+        val st = states[session] ?: return false
+        val r = required ?: return !listRequired && "on-load" in st.seen
+        settle(st, r)
+        return r.skills.isNotEmpty() && r.skills.keys.all { st.read[it] == r.version }
+    }
+
     private val onloadServed = ConcurrentHashMap.newKeySet<String>()
     private val states = ConcurrentHashMap<String, State>()
     @Volatile private var unverifiedRefusals = 0

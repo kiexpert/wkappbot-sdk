@@ -23,6 +23,9 @@ internal class AiNotificationCore(
     /** A queued message reached a recipient that is not polling but registered a wake target. */
     private val onWakeQueued: (recipientId: String, wake: WakeTarget) -> Unit,
     val mailbox: AiMailbox = AiMailbox(),
+    events: NotificationEventGate = NotificationEventGate.shared,
+    store: NoticeStore = NoticeStore.Memory(),
+    onNoticeWake: (String, WakeTarget) -> Unit = { _, _ -> },
 ) {
     /** Optional long-poll argument of receive (same name as a11y_wait's). */
     /** Optional caller name (display, and the seat of a caller without a session header). */
@@ -47,12 +50,15 @@ internal class AiNotificationCore(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 128
     }
 
+    /** Sessions that read on-load; see [NoticeFollow]. */
+    val follow: NoticeFollow by lazy { NoticeFollow(this, events, store, onNoticeWake) }
+
     fun rememberClient(session: String, clientName: String?) {
         val name = clientName?.filter { !it.isISOControl() }?.trim()?.take(40)?.takeIf { it.isNotEmpty() } ?: return
         synchronized(sessionClients) { sessionClients[session] = name }
     }
 
-    private fun clientOf(session: String?): String? =
+    fun clientOf(session: String?): String? =
         session?.let { synchronized(sessionClients) { sessionClients[it] } }
 
     fun addTools(arr: JSONArray): JSONArray {

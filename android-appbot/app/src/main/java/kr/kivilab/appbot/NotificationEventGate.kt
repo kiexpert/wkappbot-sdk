@@ -48,11 +48,14 @@ class NotificationEventGate(
 
     private val sessions = HashMap<String, Session>()
 
+    /** Told each delivered event and the session it is for. */
+    @Volatile var listener: ((String, Event) -> Unit)? = null
+
     /**
      * Stage 1 — the on-load subscription. Registers (or replaces) the rules of a verified MCP session and starts its expiry; replacing a session's
      * subscription starts a fresh ring buffer. Refuses without a verified session id or with any invalid rule.
      */
-    @Synchronized fun subscribe(session: String?, rules: List<Rule>): JSONObject {
+    @Synchronized fun subscribe(session: String?, rules: List<Rule>, forMs: Long = ttlMs): JSONObject {
         if (session.isNullOrBlank()) return refusal("session_required", "A notification subscription needs a verified MCP session id.")
         if (rules.isEmpty() || rules.any { !RULE_ID.matches(it.ruleId) || !PACKAGE.matches(it.packageName) })
             return refusal("invalid_rule", "Each rule needs a ruleId (letters, digits, . _ -, up to 64) and a packageName (e.g. com.example.app).")
@@ -60,11 +63,11 @@ class NotificationEventGate(
         if (valid.size > MAX_RULES) return refusal("too_many_rules", "At most $MAX_RULES rules per session.")
         purge()
         if (session !in sessions && sessions.size >= MAX_SESSIONS) evictOldest()
-        val expiresAt = clock() + ttlMs
+        val expiresAt = clock() + forMs
         sessions[session] = Session(valid, expiresAt)
         return JSONObject().put("ok", true).put("subscribed", true).put("readOnly", true)
             .put("rules", JSONArray(valid.map { it.toJson() }))
-            .put("expiresAt", expiresAt).put("ttlMs", ttlMs).put("contentStored", false)
+            .put("expiresAt", expiresAt).put("ttlMs", forMs).put("contentStored", false)
     }
 
     /**
@@ -77,13 +80,14 @@ class NotificationEventGate(
         purge()
         val ts = clock()
         val delivered = ArrayList<JSONObject>()
-        for (s in sessions.values) {
+        for ((session, s) in sessions) {
             for (rule in s.rules) {
                 if (rule.packageName != packageName) continue
                 val event = Event(packageName, rule.ruleId, s.nextSeq++, ts)
                 s.ring.addLast(event)
                 while (s.ring.size > capacity) s.ring.removeFirst()
                 delivered.add(event.toJson())
+                listener?.invoke(session, event)
             }
         }
         return delivered

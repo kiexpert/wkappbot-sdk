@@ -86,3 +86,13 @@ This is a documentation handoff, not an instruction to merge a pending patch, mo
 ## Session registration and the inbox
 
 A session of an already paired credential is registered at `initialize` as its own recipient (listed by `ai_list`, addressable by `ai_send`) without a receive lease, so `canReceive` stays honest. Messages queued for it ride on its next tool result of any kind as an `inbox` field plus a trailing text block (data, not instructions); acknowledge with `ai_ack`. `ai_list` reports `delivery.fetched` and `delivery.acked` counters.
+
+## Following without asking: the on-load subscription
+
+A session that has read on-load (the read that clears the skills lock) follows the phone from its next tool call, with no extra call and no new refusal (`NoticeFollow`).
+
+- **Device events** arrive in `ai_recv` as `{event, package, ruleId, seq, ts}`, only for the apps the owner picked in the app's notice card (none at first). Never a title or a text. At most 100 wait per session; the subscription ends with the MCP session (24 h).
+- Other tool results say `N notices waiting: ai_recv`; events themselves are not copied into them.
+- **Wake:** for a known chat client (`claude-ai`, `openai-mcp`/`chatgpt`) AppBot types its fixed phrase when the app is visible and the conversation is not polling, at most once a minute. A hidden app is not launched: one notification opens it on tap. Any other client gets no wake, and the on-load answer says so.
+- The wake is kept in memory and set again by the conversation's next tool call, also after an AppBot restart.
+- **Not yet read from a real screen:** the input and send-button names of both chat apps. A wrong name ends as `input_not_found` in `ai_list`; nothing is typed.
