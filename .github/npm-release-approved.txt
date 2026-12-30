@@ -249,3 +249,5 @@
 1.2.14
 # 1.2.15: kih main 93653697d08039f709df408a4fef70f4d8eb6588, farm run 52803930222 green (harness-windows-qa on that commit), spokesman order 2026-12-30.
 1.2.15
+# 1.2.16: kih main 127563a64baa808516cd9794f42d49f400364df7, farm run 52852024829 green (harness-windows-qa on that commit), spokesman order 2026-12-30.
+1.2.16
