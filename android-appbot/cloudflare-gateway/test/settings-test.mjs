@@ -64,6 +64,11 @@ await test("bad names, methods and sizes are refused", async () => {
   data.set("settings:settings", Object.fromEntries(Array.from({ length: MAX_NAMES }, (_, i) => ["N" + i, { value: "v" }])));
   assert.equal((await put("/settings/ONE_MORE", "v")).status, 409);
 });
+await test("a value is limited in bytes, so a full area still fits in one stored entry", async () => {
+  for (const path of ["/settings/BIG", "/secrets/BIG"]) assert.equal((await put(path, "한".repeat(4096))).status, 400, path);
+  assert.equal(data.has("settings:settings") || data.has("settings:secrets"), false);
+  assert.equal((await put("/settings/FITS", "한".repeat(Math.floor(MAX_VALUE / 3)))).status, 200);
+});
 await test("the log names who, what and when, never a value", async () => {
   await put("/settings/MODE", "canary-value-91c"); await put("/secrets/GH_TOKEN", "canary-value-91c"); await call("/settings/MODE");
   const log = (await call("/settings-log")).body.log;

@@ -9,10 +9,11 @@ const PATH = /^\/(settings|secrets)(?:\/([^/]*))?$/;
 const NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 // A name like this belongs in the sealed store.
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIAL|COOKIE|PRIVATE|(^|_)(PIN|PAT|PASS)(_|$)/;
+// Bytes of UTF-8, not characters: each area is one stored entry, and the Durable Object takes 2 MB for one.
 export const MAX_VALUE = 4096;
 export const MAX_NAMES = 200;
 export const MAX_LOG = 500;
-// A value of MAX_VALUE characters written as JSON, every one of them escaped, still fits.
+// A value of MAX_VALUE bytes written as JSON, every character of it escaped, still fits.
 export const MAX_BODY = MAX_VALUE * 6 + 64;
 export const secretContext = name => "WKAppBot/secret-v1/" + name;
 
@@ -87,7 +88,7 @@ export async function handleSettings(request, env, deps = {}) {
     const raw = await cappedText(request);
     if (raw === null) return no(413, "too-large");
     try { value = JSON.parse(raw).value; } catch { return no(400, "bad-request"); }
-    if (typeof value !== "string" || !value || value.length > MAX_VALUE) return no(400, "value");
+    if (typeof value !== "string" || !value || new TextEncoder().encode(value).byteLength > MAX_VALUE) return no(400, "value");
     if (area === "settings" && (SECRET_NAME.test(name) || looksSecret(value))) return no(400, "looks-secret");
   }
   // Which sign-in did it, without keeping anything of the sign-in itself.
