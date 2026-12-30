@@ -23,6 +23,7 @@
     "TRIGGER: consider source tiers, local correction notes, index or database optimization. ACTION: use logical source/qualification tags in the existing table; keep existing official and private local-owner read-only JOIN boundaries. Never export owner capture or add disposable tier DBs or an error-notebook table as a shortcut. An unverified observation is not an error or a verified hit. The local v2 fingerprint includes sqlite_master, so adding an index or ANALYZE may invalidate the existing writer; require reviewed migration and actual Android tests rather than blindly enabling WAL/ANALYZE/optimize.",
     "TRIGGER: coarse shortlist recall drops on real rate-2 stored observations. ACTION: tune existing signed coarseBits/topK/cap in a disposable host comparison first; report candidate recall separately from lexical accuracy, preserve ties/overflow, test fine-score latency and memory on device before changing signed policy. No new search framework or DB.",
     "TRIGGER: a review proposes bit15 non_t0_resonance. ACTION: preserve existing Rank15 low15 signature, exact raw signed asset and observation hashes, original event receipts and all competing labels. First verify canonical masked byte identity; old clear bit is UNKNOWN, not a classified T0. Any future bit15 semantics require explicit validated version/producer and raw/canonical identities; non-T0 and unknown observations are retained. Current legacy writer and signed parsers reject high-bit words. No activation, reinterpretation or guessed onset classes without reviewed producer/consumer migration and real labelled acoustic evidence.",
+    "TRIGGER: review proposes drop-Band0 retrieval. ACTION: distinguish a full acoustic seven-band re-ranking from projection of existing compressed top5. Band0 covers 70–1021 Hz, not only F0; removing it from an existing word can leave only four known ranks, never invent a fifth. Keep raw signature/hash and hit identity; auxiliary search key only with distinct version and all ties preserved. Validate actual human voiced/whisper held data and migration/latency before activation.",
     "NAVIGATION: schema, ingest, synth, evaluation, guard and POWER_FLOOR inspection commands are in appbot-dictation-pool-and-en-pass-howto; dated 2026-12-28 measurements, tables, hashes and file:line evidence are in appbot-dictation-pool-and-en-pass-ref."
   ],
   "requirements": [
@@ -141,11 +142,13 @@
     "experiments/rank15-shortlist-recall-20261230/README.md",
     "experiments/rank15-shortlist-recall-20261230/results.json",
     "notes/rank15-bit15-compatibility-review-20261230.md",
-    "experiments/rank15-bit15-review-20261230/verify_bit15.py"
+    "experiments/rank15-bit15-review-20261230/verify_bit15.py",
+    "notes/rank15-drop-band0-review-20261230.md",
+    "experiments/rank15-no-band0-review-20261230/audit.py"
   ],
   "regression_script": null,
   "author": "claude",
   "created": "2026-12-28",
   "updated": "2026-12-30",
-  "version": "1.3"
+  "version": "1.4"
 }

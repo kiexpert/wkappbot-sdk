@@ -26,6 +26,7 @@
     "LOCAL QUERY REVIEW: run verify_local_index_review.py --run --schema <exact Rank15LocalCandidateSchema.kt> --query <exact Rank15LocalDb.kt>. Exact Kotlin source SHA verification, in-memory 1,000 templates, current top20 vs proposed partial composite index, fingerprint equality/inequality and ANALYZE side effect. No runtime schema change. Default without --run prints usage. Maintain same single-table tagged logic and keep local-private records private.",
     "RATE-2 SHORTLIST STUDY: compare existing Hamming sampling widths and topK/cap on the same held rate-2 observations with exact hash dedup. Record per-mode known-label candidate recall and cap-overflow; fine scoring and APK signed-policy parity remain independent gates. These are not recognized words or real human accuracy.",
     "BIT15 PROPOSAL COMPATIBILITY: run verify_bit15.py --pool <exact released main_pool.sqlite> (immutable read, noargs usage). Validate every original packed word/hash, synthetic mixed flags with same canonical lower15 signature but distinct raw hash, malformed/legacy rejection, and preserve old identity. Existing v1 raw frames_blob/hash, observation receipt and signed whole-file digests must not be replaced with masked values. No additional table; versioned metadata/encoding and actual classifier remain separate future review.",
+    "DROP-BAND0 REVIEW: explicitly run rank15-no-band0-review-20261230/audit.py --run <exact official v1 SQLite>; no args usage. Enumerate 6720 legal ordered top5 words; drop ID0 and left-pad a remaining four-rank auxiliary projection with reserved 0 only in that projection namespace. Compare exact raw vs projected sequence/label collisions per language/mode and preserve raw observation identity. A full-energy 7-band re-encode is a different experiment requiring source evidence. No canonical rewrite, new table or signed-parameter change.",
     "NAVIGATION: rules -> appbot-dictation-pool-and-en-pass; dated measurements -> appbot-dictation-pool-and-en-pass-ref; app dictation umbrella -> appbot-android-dictation and appbot-android-dictation-recognition-dictionary."
   ],
   "requirements": [
@@ -141,11 +142,13 @@
     "experiments/rank15-shortlist-recall-20261230/README.md",
     "experiments/rank15-shortlist-recall-20261230/results.json",
     "notes/rank15-bit15-compatibility-review-20261230.md",
-    "experiments/rank15-bit15-review-20261230/verify_bit15.py"
+    "experiments/rank15-bit15-review-20261230/verify_bit15.py",
+    "notes/rank15-drop-band0-review-20261230.md",
+    "experiments/rank15-no-band0-review-20261230/audit.py"
   ],
   "regression_script": null,
   "author": "claude",
   "created": "2026-12-28",
   "updated": "2026-12-30",
-  "version": "1.3"
+  "version": "1.4"
 }
