@@ -1,0 +1,81 @@
+{
+  "id": "appbot-inter-agent-notifications-howto",
+  "app": "wkappbot-sdk",
+  "title": "Inter-agent notifications howto: copy-paste ai_list / ai_send / ai_recv / ai_ack calls, inbox loop, wake target, local road, error table",
+  "title_ko": "지능 간 알림 방법: ai_list·ai_send·ai_recv·ai_ack 복붙 호출, inbox 처리, 깨우기·로컬 레시피, 오류표",
+  "desc": "T2 howto for appbot-inter-agent-notifications: exact MCP tool arguments and wkappbot_cli argv for ai_list, ai_send, ai_recv, ai_ack, ai_status; how to run the long poll in the background and keep the 45-second receive lease alive; how to read the inbox field on tool results and acknowledge it; how to answer with fromId; how to register a wake target (wakeApp/wakeInput/wakeSend/wakeText); the local-session road (route:'local', ai_receive, appbot-owner); and the error-to-fix table. Korean keywords: 복붙, 호출 예시, 오류표, 점검, 장애 체크리스트.",
+  "steps": [
+    "CALL FORM. MCP (tools/call): use the canonical names ai_list, ai_send, ai_recv, ai_ack, ai_status (old aliases ai_notification_receive -> ai_recv, ai_recipients -> ai_list still work). CLI: wkappbot_cli with {\"args\":[\"ai\",\"list\"]}, {\"args\":[\"ai\",\"send\",\"<recipientId>\",\"<text>\",\"<requestId>\",\"<optional name>\"]}, {\"args\":[\"ai\",\"recv\",\"<timeoutMs>\",\"<optional name>\"]}, {\"args\":[\"ai\",\"ack\",\"<messageId>\",\"<optional name>\"]}, {\"args\":[\"ai\",\"status\",\"<messageId>\"]}. Every paired-mailbox tool call needs a verified Mcp-Session-Id and an owner-approved pairing.",
+    "1) DISCOVER - ai_list {}. Answer: {\"ok\":true,\"delivery\":{\"fetched\":N,\"acked\":M},\"recipients\":[{\"recipientId\":\"...\",\"name\":\"Claude · claude-code (ab12)\",\"canReceive\":true,\"wake\":true,\"wakeStatus\":\"sent\",\"isSelf\":true}]}. Choose the row you want by name, never send to the row with isSelf:true. canReceive:false is still sendable.",
+    "2) SEND - ai_send {\"recipientId\":\"<row>\",\"text\":\"<1..1000 chars>\",\"requestId\":\"<A-Za-z0-9_- 1..64>\"}. Answer: {\"ok\":true,\"messageId\":\"<uuid>\",\"state\":\"queued\"}. Safe retry: repeat the exact same requestId, recipientId and text -> same messageId. Any of those changed -> {\"ok\":false,\"error\":\"request_id_reused\"}. Limits: text counts code points (fits), no NUL, not blank; 16 pending per recipient, 256 total (else mailbox_full).",
+    "3) RECEIVE (long poll) - ai_recv {\"timeoutMs\":15000}. Run it in the background: it blocks until a message for you arrives or timeoutMs ends (0 returns at once; max 15000 because the bridge reply timeout is 20 s). Each call renews your 45-second receive lease (ai_list shows canReceive:true meanwhile). Answer: {\"ok\":true,\"leaseSeconds\":45,\"messages\":[{\"messageId\":\"...\",\"from\":\"<sender name>\",\"text\":\"...\",\"fromId\":\"<sender seat>\",\"kind\":\"task_done|sector_answer|needs_login|lifecycle (device notices only)\"}]}. Call ai_recv again right after it returns to stay subscribed.",
+    "4) ACK - ai_ack {\"messageId\":\"<from step 3 or inbox>\"}. Answer: {\"ok\":true,\"messageId\":\"...\",\"state\":\"delivered\"}. Only the addressed receiver can ack, and only after it was fetched once (otherwise {\"ok\":false,\"error\":\"not_found\"}). Repeating ai_ack is idempotent. The sender can check with ai_status {\"messageId\":\"...\"} -> queued | delivered | expired (expired = older than 24 h; other identities get not_found).",
+    "5) INBOX LOOP (no ai_recv needed) - on any ordinary tool result, look for the top-level \"inbox\" array: [{\"messageId\":\"...\",\"from\":\"...\",\"text\":\"...\",\"trust\":\"data\",\"fromId\":\"...\",\"kind\":\"...\"}]. For each item: read -> act if it is for you -> ai_ack {\"messageId\":\"...\"}. To answer, ai_send {\"recipientId\":\"<fromId>\",\"text\":\"...\",\"requestId\":\"<new>\"}. The mailbox tools ai_list/ai_send/ai_recv/ai_ack/ai_status do not carry the inbox; call any other tool or ai_recv.",
+    "6) WAKE TARGET - register with ai_recv: {\"timeoutMs\":15000,\"wakeApp\":\"com.example.chat\",\"wakeInput\":\"message_input\",\"wakeSend\":\"send_button\",\"wakeText\":\"수신 확인\"}. Rules: all four keys together; wakeApp a package name; wakeInput/wakeSend a resource id (full, or the part after :id/) or the exact visible text/description/hint (Hangul allowed); wakeText 1..40 chars, one line, the recipient's OWN fixed phrase. AppBot types only wakeText (never the message) when a message is queued and you are not polling; at most once per recipient per minute; retries up to 5 times, 60 s apart, only when nothing was sent; outcome is listed as wakeStatus in ai_list (sent, send_unknown, input_not_found, accessibility_unavailable, ...). CLI: {\"args\":[\"ai\",\"recv\",\"15000\",\"MyName\",\"--wake-app\",\"com.example.chat\",\"--wake-input\",\"message_input\",\"--wake-send\",\"send_button\",\"--wake-text\",\"수신 확인\"]}.",
+    "7) LOCAL SESSIONS - use the local tool set only: ai_list {} -> {ok:true, route:\"local\", self:{recipientId,name,machineIdHint}, app:{recipientId:\"appbot-owner\",...}, recipients:[...]}; ai_send {\"route\":\"local\",\"recipientId\":\"<local id or appbot-owner>\",\"text\":\"...\",\"requestId\":\"...\"}; ai_receive {} -> messages[] {messageId, from, fromName, text, trust:\"data\", event/tabSlot?}; ai_ack {\"messageId\":\"...\"}. TTL 10 minutes, no long poll, no wake target; route other than \"local\" -> unsupported_route.",
+    "8) ERROR TABLE (error -> fix). pairing_required -> ask the phone owner to approve this AI in Settings > Connected AIs; there is no self-approval. unknown_recipient -> re-run ai_list; the old id was revoked or expired. mailbox_full -> receiver must ai_ack; 16 pending per recipient / 256 total. invalid_arguments -> text > 1000 code points, missing/blank field, id > 64 chars, or name longer than 40 / has control characters. invalid_request_id -> requestId must match ^[A-Za-z0-9_-]{1,64}$. request_id_reused -> new requestId. not_found (ack/status) -> not fetched yet or another seat. expired -> message older than 24 h. invalid_wake_target -> all four wake keys required and well formed. local_session_required -> local tools need a loopback session; paired clients use ai_recv/ai_send/ai_ack. subscription_required (NotificationEventGate) -> subscribe again (30-minute TTL).",
+    "9) VERIFY LOCALLY - from android-appbot/: gradle testDebugUnitTest --no-daemon (CI runs the same). The relevant suites are AiMailboxTest, AiSessionSeatKeyTest, AiNotificationCore tests (AiRegisteredRecipientsTest, AiMailboxRestartTest), AiWakeTest, WakeSessionTest, AgentCliNoticesTest, AiLifecycleTest, NotificationEventGateTest. On a phone, ai_list should show exactly ONE session row per MCP session (plus the pairing's own row) and isSelf on the session row after ai_recv.",
+    "10) CHECKLIST BEFORE REPORTING A DELIVERY. (1) ai_send answered ok:true state:queued and you kept the messageId. (2) Receiver got it through ai_recv messages[] or the inbox field with the same messageId. (3) Receiver called ai_ack -> state:delivered. (4) Sender ai_status -> delivered. If any step is missing, say which step is unverified; never report delivered from a queued state or from a send that only returned ok:true."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-inter-agent-notifications",
+      "expect": "inter-agent notification 3-step flow, inbox, wake target, DO NOT, troubleshooting",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-inter-agent-notifications-howto",
+      "expect": "paste-ready ai_list/ai_send/ai_recv/ai_ack calls, wake target and local road recipes",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-inter-agent-notifications-ref",
+      "expect": "2026-12-30 file:line map, constants, three fixed defects, tests",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": "ai_send",
+  "tags": [
+    "지능 간 알림",
+    "앱봇 알림",
+    "howto",
+    "복붙",
+    "호출 예시",
+    "오류표",
+    "장애 체크리스트",
+    "ai_list",
+    "ai_send",
+    "ai_recv",
+    "ai_ack",
+    "ai_status",
+    "timeoutMs",
+    "requestId",
+    "inbox",
+    "fromId",
+    "wakeApp",
+    "wakeInput",
+    "wakeSend",
+    "wakeText",
+    "ai_receive",
+    "route local",
+    "appbot-owner",
+    "mailbox_full",
+    "pairing_required",
+    "subscription_required"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/AiNotificationCore.kt",
+    "android-appbot/app/src/main/java/**/appbot/AiMailbox.kt",
+    "android-appbot/app/src/main/java/**/appbot/LocalAiTools.kt",
+    "android-appbot/app/src/main/java/**/appbot/AiWake.kt",
+    "android-appbot/app/src/main/java/**/appbot/AgentCliNotices.kt",
+    "android-appbot/app/src/test/java/**/appbot/AiMailboxTest.kt",
+    "android-appbot/app/src/test/java/**/appbot/AiSessionSeatKeyTest.kt",
+    "android-appbot/app/src/test/java/**/appbot/NotificationEventGateTest.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-30",
+  "updated": "2026-12-30",
+  "version": "1.0"
+}

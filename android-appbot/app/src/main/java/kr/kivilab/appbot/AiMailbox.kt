@@ -42,6 +42,8 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     private val expired = linkedMapOf<String, String?>()
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
     private val arrivals = Object() as java.lang.Object
+    /** Bumped on every [wake] under the [arrivals] lock, so a poll that marked it before [fetch] never sleeps through a wake that landed meanwhile. */
+    private var arrivalGen = 0L
 
     /** Told after a change that [snapshot] would show; called with the mailbox lock held, so it must only schedule the write. */
     @Volatile var onChange: (() -> Unit)? = null
@@ -91,11 +93,11 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         seat.seen = now
     }
 
-    /** Pending messages of a registered session, handed over with its next tool result (no lease change). Acknowledge with ai_ack. */
-    @Synchronized fun collect(token: String, session: String): List<Note> {
+    /** Pending messages of a registered session, handed over with its next tool result (no lease change). Acknowledge with ai_ack. Notices addressed to the raw MCP session ([alsoSession]) ride along. */
+    @Synchronized fun collect(token: String, session: String, alsoSession: String? = null): List<Note> {
         purge(clock())
         if (seats[seatKey(token, session)] == null) return emptyList()
-        return entries.values.filter { it.isFor(token, session) && !it.delivered }.map {
+        return entries.values.filter { it.isForSeat(token, session, alsoSession) && !it.delivered }.map {
             if (!it.fetched) fetchedCount++
             it.fetched = true
             it.note
@@ -229,10 +231,12 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     fun receive(token: String, session: String? = null, label: String? = null, waitMs: Long = 0, wake: WakeTarget? = null, alsoSession: String? = null): List<Note> {
         val deadline = clock() + waitMs.coerceIn(0, MAX_WAIT_MS)
         while (true) {
+            // Mark before fetching: a message sent between fetch and wait bumps the generation, so the poll looks again instead of sleeping a slice.
+            val mark = synchronized(arrivals) { arrivalGen }
             val notes = fetch(token, session, label, wake, alsoSession) ?: return emptyList()
             val left = deadline - clock()
             if (notes.isNotEmpty() || left <= 0) return notes
-            synchronized(arrivals) { arrivals.wait(left.coerceAtMost(WAIT_SLICE_MS)) }
+            synchronized(arrivals) { if (arrivalGen == mark) arrivals.wait(left.coerceAtMost(WAIT_SLICE_MS)) }
         }
     }
 
@@ -275,9 +279,9 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         seats.values.forEach { it.receiveUntil = Long.MIN_VALUE }
     }
 
-    @Synchronized fun pending(token: String, session: String? = null): Int {
+    @Synchronized fun pending(token: String, session: String? = null, alsoSession: String? = null): Int {
         purge(clock())
-        return entries.values.count { it.isFor(token, session) && !it.delivered }
+        return entries.values.count { it.isForSeat(token, session, alsoSession) && !it.delivered }
     }
 
     @Synchronized fun ack(token: String, id: String, session: String? = null, alsoSession: String? = null): Result {
@@ -362,7 +366,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         return true
     }
 
-    private fun wake() = synchronized(arrivals) { arrivals.notifyAll() }
+    private fun wake() = synchronized(arrivals) { arrivalGen++; arrivals.notifyAll() }
 
     private fun purge(now: Long) {
         entries.values.removeAll { e -> (now - e.note.createdAt >= RETAIN_MS).also { if (it) expired[e.note.id] = e.sender } }

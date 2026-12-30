@@ -143,6 +143,26 @@ class NotificationEventGateTest {
         assertTrue(g.record(kiwoom).isEmpty())
     }
 
+    @Test fun renewingAnActiveSubscriptionKeepsItsRingAndSequenceNumbers() {
+        val g = gate(ttlMs = 1_000)
+        assertTrue(g.subscribe("s1", listOf(rule("kiwoom-fill", kiwoom))).getBoolean("ok"))
+        g.record(kiwoom); g.record(kiwoom)
+        now += 600
+        // Renew before expiry: the buffer and seq continue, nothing is dropped or renumbered.
+        assertTrue(g.subscribe("s1", listOf(rule("kiwoom-fill", kiwoom))).getBoolean("ok"))
+        assertEquals(2, g.recent("s1").getInt("count"))
+        assertEquals(3L, g.record(kiwoom).single().getLong("seq"))
+        assertTrue(g.detail("s1", 1).getBoolean("ok"))
+        // A renewal also replaces the rules in place.
+        assertTrue(g.subscribe("s1", listOf(rule("sms-code", sms))).getBoolean("ok"))
+        assertTrue(g.record(kiwoom).isEmpty())
+        assertEquals(4L, g.record(sms).single().getLong("seq"))
+        // Past the expiry the old subscription is gone: subscribing again starts a fresh buffer.
+        now += 1_001
+        assertTrue(g.subscribe("s1", listOf(rule("sms-code", sms))).getBoolean("ok"))
+        assertEquals(0, g.recent("s1").getInt("count"))
+    }
+
     @Test fun subscribeValidatesSessionAndRules() {
         val g = gate()
         assertEquals("session_required", g.subscribe(null, listOf(rule("r", kiwoom))).getString("error"))

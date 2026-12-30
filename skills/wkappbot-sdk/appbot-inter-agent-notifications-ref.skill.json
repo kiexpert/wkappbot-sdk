@@ -1,0 +1,78 @@
+{
+  "id": "appbot-inter-agent-notifications-ref",
+  "app": "wkappbot-sdk",
+  "title": "Inter-agent notifications ref (2026-12-30): file:line map, constants, three fixed defects (seat key, lost wake, gate renewal) and tests",
+  "title_ko": "지능 간 알림 기록 (2026-12-30): 파일:줄 지도, 상수, 고친 결함 3건(좌석 키·잠진 깨우기·구독 갱신)과 테스트",
+  "desc": "T3 ref for appbot-inter-agent-notifications: dated 2026-12-30 evidence from kiexpert/wkappbot-sdk (branch fix/inter-agent-notif-smooth-20261230, base main d9f0368). Exact file:line map of AiMailbox.kt, AiNotificationCore.kt, AiNotificationTools.kt, McpDispatcher.kt, McpServer.kt, NotificationEventGate.kt, LocalAiTools.kt, AiWake.kt, AiWakeRunner.kt, AiLifecycle.kt. Every constant (lease 45 s, max wait 15 s, retain 24 h, max text 1000, 16/256 caps, wake 60 s / 5 retries / 40 chars, gate TTL 30 min / capacity 100 / 32 rules / 1024 sessions, local TTL 10 min). The three defects diagnosed and fixed in the same PR, with the tests that reproduce them. Korean keywords: 기록, 근거, 상수, 결함, 수정.",
+  "steps": [
+    "SCOPE & DATE. 2026-12-30 snapshot of kiexpert/wkappbot-sdk, base main d9f0368 (after PR #1631), branch fix/inter-agent-notif-smooth-20261230 (review PR, not merged). All facts below come from reading origin/main sources; no phone measurement is claimed in this skill.",
+    "FILE MAP (main sources under android-appbot/app/src/main/java/**/appbot/). AiMailbox.kt: mailbox core (seats, entries, send/ack/status/pending/peers/collect/receive/fetch/snapshot/restore/wake/purge). AiNotificationCore.kt: MCP tools ai_list/ai_send/ai_recv/ai_ack/ai_status, CLI parser, addTools, registerSession, inboxFor. AiNotificationTools.kt: Android Context binding. McpDispatcher.kt: tools/call routing, inbox field on tool results, initialize registration, agentDispatch sector_task, browser controlReturned. McpServer.kt: SSE hint aiNotificationsPending. AiWake.kt / AiWakeRunner.kt / WakeSession.kt: WakeTarget parse, debounce, retry, typing. AiLifecycle.kt / AiLifecycleHost.kt: stopping / back-online notices. LocalAiTools.kt: local-session mailbox (route:local). NotificationEventGate.kt: package-only notification event gate. AppBotNotificationListener.kt: listener hook calling NotificationEventGate.record(packageName).",
+    "CONSTANTS (exact). AiMailbox: MAX_TEXT=1000, REQUEST_ID=^[A-Za-z0-9_-]{1,64}$, MAX_PARTS=16, LEASE_MS=45_000, RETAIN_MS=86_400_000, MAX_WAIT_MS=15_000, WAIT_SLICE_MS=1_000, PEER_MS=300_000, MAX_SUBSCRIBERS=64; caps: entries.size>=256 or 16 undelivered for one seat -> mailbox_full; expired map newest 256. WakeTarget: MAX_TEXT=40; WakeDebounce INTERVAL_MS=60_000; WakeRetry MAX_ATTEMPTS=5, DELAY_MS=60_000; retryable set = accessibility_unavailable, not_launchable, input_not_found, input_ambiguous, draft_clear_failed, owner_typing, type_rejected, send_not_found, send_rejected. LocalAiTools: TTL=600_000, APP_ID=appbot-owner, journalId=local-<32 hex of sha256('appbot-local-journal:'+header)>. NotificationEventGate: SUBSCRIPTION_TTL_MS=30*60_000, DEFAULT_CAPACITY=100, DEFAULT_LIMIT=20, MAX_RULES=32, MAX_SESSIONS=1024.",
+    "DEFECT 1 (fixed) - one MCP session was two recipients. McpDispatcher.initialize called notify.registerSession(token, base, verifiedSession) with the RAW 32-hex Mcp-Session-Id, while every ai_* call goes through sessionKey = LocalAiTools.journalId(verifiedSession) (the 'local-<32hex>' key) and rememberClient/controlReturned also use the journal id. Effects on main d9f0368: (a) ai_list listed two session seats for one session ('<pairing> (xxxx)' from initialize and '<pairing> · <client> (yyyy)' from ai_recv), so AgentDispatch.pick could pick the stale seat; (b) messages sent to the subscribed seat (receiverSession = journal id) never rode on the tool-result inbox, because McpDispatcher called notify.inboxFor(..., verifiedSession raw) -> AiMailbox.collect(token, raw); (c) a session's own ai_send to its pairing seat came back in its own inbox, because senderSession was the journal id but collect compared it with the raw id; (d) isSelf marked the pairing row instead of the session row before ai_recv; (e) the client name remembered at initialize (keyed by journal id) was not found for the raw key, so the session seat lacked ' · <client>'. FIX: McpDispatcher.initialize -> registerSession(..., LocalAiTools.journalId(verifiedSession)); McpDispatcher inbox block -> inboxFor(token, base, LocalAiTools.journalId(verifiedSession), verifiedSession); AiNotificationCore.inboxFor(token, base, session, noticeSession = null) -> mailbox.collect(p.id, session, noticeSession); AiMailbox.collect(token, session, alsoSession = null) and pending(token, session = null, alsoSession = null) use Entry.isForSeat (already used by receive/ack); sessionLabel = '<pairing> · <client>' or pairing name; agentDispatch sector_task senderSession -> journalId(session); McpServer SSE aiNotificationsPending -> pending(pairing.id, key, checked) so notices (raw-session receiverSession) count too. Tests: AiSessionSeatKeyTest (oneSessionIsOneRecipientAndIsMarkedAsSelf, aMessageForTheSubscribedSeatRidesOnTheNextToolResult, aSessionNeverReadsItsOwnNoteBackFromThePairingSeat, aNoticeForTheRawSessionStillRidesOnTheNextToolResult) and AiMailboxTest.pendingCountsNoticesForTheRawSessionWhenAsked.",
+    "DEFECT 2 (fixed) - long poll could sleep over a wake. AiMailbox.receive ran fetch() (synchronized on the mailbox), released the lock, then entered synchronized(arrivals){ arrivals.wait(...) }. A send() that committed between fetch returning empty and wait starting called wake()/notifyAll with no waiter, so the receiver slept a full WAIT_SLICE_MS (1000 ms) before refetching and getting the message. FIX: a generation counter arrivalGen (guarded by arrivals) is bumped in wake(); receive takes mark = arrivalGen under the arrivals lock before fetch and only calls wait when arrivalGen == mark, otherwise it loops and refetches at once. Test: AiMailboxTest.aWakeThatLandsBetweenFetchAndWaitIsNotMissed (clock lambda sends at the third clock call, i.e. after fetch and before wait; asserts return in < 500 ms instead of ~1000 ms).",
+    "DEFECT 3 (fixed) - renewing a NotificationEventGate subscription wiped its buffer and seq. NotificationEventGate.SUBSCRIPTION_TTL_MS is 30 minutes and its own remedy says to renew by subscribing again, but subscribe() always did sessions[session] = Session(valid, expiresAt), which dropped the ring buffer (capacity 100) and reset nextSeq to 1. A poller that tracks seq lost all retained events and saw duplicate seq numbers after every renewal. FIX: Session.rules and Session.expiresAt became var; subscribe() refreshes rules and expiry in place when the session is still active (purge() already removed expired ones), keeping ring and nextSeq; a new or expired subscription still starts fresh at seq 1. Test: NotificationEventGateTest.renewingAnActiveSubscriptionKeepsItsRingAndSequenceNumbers.",
+    "KNOWN BOUNDARIES (not changed, verified on main). Wake targets, receive leases and device notices (kind != null or tabSlot != null) are intentionally not persisted in ai_mailbox.json (only AI-to-AI notes survive a restart; 4 MB file cap, 200 ms coalesced write). Snapshot keeps at most the last 256 notes and seats only for subscription seats. NotificationEventGate has no MCP tool wiring on main d9f0368 (the listener calls record only; subscribe/recent/detail are exercised by unit tests). AgentDispatch.pick excludes only the pairing row (selfId = row whose name == pairing name), so --model equal to the caller's own model can still match the caller's own session row - left as a follow-up.",
+    "VERIFICATION. Pure Kotlin/JVM unit tests (android-appbot: gradle testDebugUnitTest --no-daemon). Existing suites to keep green: AiMailboxTest, AiMailboxRestartTest, AiRegisteredRecipientsTest, AiWakeTest, WakeSessionTest, AgentCliNoticesTest, AiLifecycleTest, NotificationEventGateTest, AgentDispatchTest, McpIsolatedCardTest, ChatGptLocalRoadTest. PR CI on the same branch: android-appbot-build (JVM host gate proof, Build debug APK), Security Scan, skill validation (validate_skills.py, validate_skill_chain.py, public-safety-scan.sh skills). docs/skills.json was regenerated only with 'node scripts/build-skills-registry.mjs' - never edited by hand."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-inter-agent-notifications",
+      "expect": "inter-agent notification 3-step flow, inbox, wake target, DO NOT, troubleshooting",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-inter-agent-notifications-howto",
+      "expect": "paste-ready ai_list/ai_send/ai_recv/ai_ack calls, wake target and local road recipes",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-inter-agent-notifications-ref",
+      "expect": "2026-12-30 file:line map, constants, three fixed defects, tests",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": "ai_recv",
+  "tags": [
+    "지능 간 알림",
+    "앱봇 알림",
+    "ref",
+    "기록",
+    "근거",
+    "상수",
+    "결함",
+    "수정",
+    "AiMailbox",
+    "AiNotificationCore",
+    "McpDispatcher",
+    "NotificationEventGate",
+    "journalId",
+    "seat key",
+    "arrivalGen",
+    "lost wakeup",
+    "ring buffer",
+    "seq",
+    "AiSessionSeatKeyTest",
+    "renewal",
+    "2026-12-30"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/AiMailbox.kt",
+    "android-appbot/app/src/main/java/**/appbot/AiNotificationCore.kt",
+    "android-appbot/app/src/main/java/**/appbot/AiNotificationTools.kt",
+    "android-appbot/app/src/main/java/**/appbot/McpDispatcher.kt",
+    "android-appbot/app/src/main/java/**/appbot/McpServer.kt",
+    "android-appbot/app/src/main/java/**/appbot/NotificationEventGate.kt",
+    "android-appbot/app/src/main/java/**/appbot/LocalAiTools.kt",
+    "android-appbot/app/src/main/java/**/appbot/AiWake.kt",
+    "android-appbot/app/src/main/java/**/appbot/AiWakeRunner.kt",
+    "android-appbot/app/src/main/java/**/appbot/AiLifecycle.kt",
+    "android-appbot/app/src/test/java/**/appbot/AiSessionSeatKeyTest.kt",
+    "android-appbot/app/src/test/java/**/appbot/AiMailboxTest.kt",
+    "android-appbot/app/src/test/java/**/appbot/NotificationEventGateTest.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-30",
+  "updated": "2026-12-30",
+  "version": "1.0"
+}
