@@ -156,16 +156,17 @@ const asRunner = async (token, e = open, body = ok) => handleChat(new Request("h
   { method: "POST", headers: { authorization: "Bearer " + token }, body: JSON.stringify(body) }), e,
   { ...deps, keys: async () => [jwk], now: () => now });
 await test("runner: a listed repository on main is answered and pays from the runner share only", async () => {
-  for (const event_name of ["push", "schedule", "workflow_dispatch", "workflow_run"])
+  for (const event_name of ["push", "schedule", "workflow_dispatch"])
     assert.equal((await asRunner(await runnerToken({ event_name }))).status, 200, event_name);
   assert.equal((await asRunner(await runnerToken({ repository: "octo/second" }))).status, 200);
   const { used } = await spend("chat", 0);
-  assert.equal(Math.round(used.runner), 500); assert.equal(used.chat, 0);
+  assert.equal(Math.round(used.runner), 400); assert.equal(used.chat, 0);
 });
 await test("runner: every other token is refused before the model, and the phone is not asked", async () => {
   const cases = [["audience", await runnerToken({ aud: "wkappbot-qa" })], ["repository", await runnerToken({ repository: "octo/other" })],
     ["ref", await runnerToken({ ref: "refs/heads/dev" })], ["event", await runnerToken({ event_name: "pull_request" })],
-    ["event", await runnerToken({ event_name: "pull_request_target" })], ["expired", await runnerToken({ exp: now / 1000 - 1 })],
+    ["event", await runnerToken({ event_name: "pull_request_target" })],
+    ["event", await runnerToken({ event_name: "workflow_run" })], ["expired", await runnerToken({ exp: now / 1000 - 1 })],
     ["signature", await runnerToken({}, other.privateKey)]];
   for (const [stage, token] of cases) {
     const r = await asRunner(token); assert.equal(r.status, 401, stage);

@@ -82,7 +82,7 @@ export async function isRunnerKey(token, env) {
   return differs === 0;
 }
 export const RUNNER_AUDIENCE = "wkappbot-qwen";
-const RUNNER_EVENTS = ["push", "schedule", "workflow_dispatch", "workflow_run"];
+const RUNNER_EVENTS = ["push", "schedule", "workflow_dispatch"];
 // A workflow of a repository named in the Worker variable QWEN_RUNNER_REPOS, running on its main branch. No list,
 // no runner: the variable is the owner's switch.
 export async function runnerBearer(token, env, deps) {

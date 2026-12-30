@@ -73,6 +73,6 @@ Two repository secrets, both set by the owner:
 
 `.github/workflows/qwen-door-check.yml` (started by hand) shows how a job calls it: secrets masked, only the status and token count printed, since the logs here are public. Runs for pull requests from forks get no secret; do not use `pull_request_target`.
 
-A second way needs no stored key: a GitHub Actions OIDC token (audience `wkappbot-qwen`) of a repository listed in the repository variable `APPBOT_QWEN_RUNNER_REPOS`, on `refs/heads/main`, event `push`, `schedule`, `workflow_dispatch` or `workflow_run`. Unset refuses all of them.
+A second way needs no stored key: a GitHub Actions OIDC token (audience `wkappbot-qwen`) of a repository listed in the repository variable `APPBOT_QWEN_RUNNER_REPOS`, on `refs/heads/main`, event `push`, `schedule` or `workflow_dispatch` (not `workflow_run`, which can carry fork content). Unset refuses all of them.
 
 Share: 1,000 neurons a day for all runners together, request body up to 16,000 bytes.
