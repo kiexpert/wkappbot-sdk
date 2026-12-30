@@ -160,8 +160,8 @@ class NotificationEventGate(
         private val RULE_ID = Regex("[A-Za-z0-9._-]{1,64}")
         private val PACKAGE = Regex("[A-Za-z0-9_]{1,100}(\\.[A-Za-z0-9_]{1,100})*")
         private const val REMEDY = "This notification event read was refused: no active subscription for this session. Register one at on-load " +
-            "(notifications_subscribe) with the verified MCP session id and its allowed package rules first; a subscription expires after " +
-            "${SUBSCRIPTION_TTL_MS / 60_000} minutes without renewal."
+            "(notifications_subscribe) with the verified MCP session id and its allowed package rules first; a subscription expires unless renewed " +
+            "(after ${SUBSCRIPTION_TTL_MS / 60_000} minutes unless a longer time was given)."
 
         /** The one gate of the process; the notification listener hook records into it. */
         val shared: NotificationEventGate by lazy { NotificationEventGate() }

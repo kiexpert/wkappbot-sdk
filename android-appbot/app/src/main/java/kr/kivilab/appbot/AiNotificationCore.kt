@@ -25,7 +25,9 @@ internal class AiNotificationCore(
     val mailbox: AiMailbox = AiMailbox(),
     events: NotificationEventGate = NotificationEventGate.shared,
     store: NoticeStore = NoticeStore.Memory(),
-    onNoticeWake: (String, WakeTarget) -> Unit = { _, _ -> },
+    screen: () -> ChatSnap? = { null },
+    onNoticeWake: (NoticeTarget) -> Unit = {},
+    clock: () -> Long = System::currentTimeMillis,
 ) {
     /** Optional long-poll argument of receive (same name as a11y_wait's). */
     /** Optional caller name (display, and the seat of a caller without a session header). */
@@ -51,7 +53,7 @@ internal class AiNotificationCore(
     }
 
     /** Sessions that read on-load; see [NoticeFollow]. */
-    val follow: NoticeFollow by lazy { NoticeFollow(this, events, store, onNoticeWake) }
+    val follow: NoticeFollow by lazy { NoticeFollow(this, events, store, screen, onNoticeWake, clock) }
 
     fun rememberClient(session: String, clientName: String?) {
         val name = clientName?.filter { !it.isISOControl() }?.trim()?.take(40)?.takeIf { it.isNotEmpty() } ?: return

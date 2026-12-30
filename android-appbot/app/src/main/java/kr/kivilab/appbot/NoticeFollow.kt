@@ -2,19 +2,7 @@ package kr.kivilab.appbot
 
 import java.security.MessageDigest
 
-/** Which app a chat client lives in. The control names are not yet read from a real screen: a wrong one gives input_not_found, nothing typed. */
-internal object ChatWake {
-    const val PHRASE = "AppBot 알림: ai_recv 확인"
-    private val TABLE = listOf(
-        setOf("claude-ai") to WakeTarget("com.anthropic.claude", "Chat with Claude", "Send message", PHRASE),
-        setOf("openai-mcp", "chatgpt") to WakeTarget("com.openai.chatgpt", "Ask ChatGPT", "Send prompt", PHRASE),
-    )
-
-    /** Exact client names only: a cloud or command-line client is not the chat app of this phone. Null when unknown or two rows fit. */
-    fun forClient(client: String?): WakeTarget? = TABLE.filter { client?.lowercase() in it.first }.singleOrNull()?.second
-}
-
-/** A few strings that survive a restart of the app (the client name of a session, by a hash of its id). */
+/** A few strings that survive a restart of the app (per session, by a hash of its id); never in a tool result or a log. */
 internal interface NoticeStore {
     fun get(key: String): String?
     fun put(key: String, value: String)
@@ -26,18 +14,25 @@ internal interface NoticeStore {
     }
 }
 
+/** Where a notice wakes: the chat app and conversation that were in front when the session read on-load. */
+internal data class NoticeTarget(val session: String, val app: String, val title: String)
+
 /**
  * A session that has read on-load follows the phone without asking: mailbox notices, events of the apps the owner picked (facts only,
- * as [NotificationEventGate] defines them), and a wake of its chat app while it is not polling. Renewed by every later tool call.
+ * as [NotificationEventGate] defines them), and a wake of its chat app while it is not polling.
  */
 internal class NoticeFollow(
     private val core: AiNotificationCore,
     private val events: NotificationEventGate,
     private val store: NoticeStore,
-    private val wake: (String, WakeTarget) -> Unit,
+    private val screen: () -> ChatSnap?,
+    private val wake: (NoticeTarget) -> Unit,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    private val followed = object : LinkedHashMap<String, String>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > MAX_FOLLOWED
+    private class Followed(val pairing: String, var seen: Long, var target: NoticeTarget? = null)
+
+    private val followed = object : LinkedHashMap<String, Followed>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Followed>?) = size > MAX_FOLLOWED
     }
     private val picked = HashMap<String, Set<String>>()
 
@@ -46,56 +41,98 @@ internal class NoticeFollow(
         core.mailbox.onNotice = ::queued
     }
 
-    /** Returns the line for the on-load answer the first time this session follows, else null. */
+    /** Called after every tool call of a session that read on-load. Returns a line for its answer when something changed, else null. */
     fun follow(token: String, base: String?, session: String, client: String?, apps: Set<String>): String? {
         val key = key(session)
-        client?.let { store.put(key, it) }
-        val name = client ?: store.get(key)
+        client?.let { store.put("client:$key", it) }
+        val name = client ?: store.get("client:$key")
         val pairing = core.withCaller(token, base) {
             core.observe(it)
             core.mailbox.register(it.id, session, name ?: it.name)
             it.id
         } ?: return null
-        val target = ChatWake.forClient(name)
-        if (target != null) core.mailbox.setWake(pairing, session, target)
-        val first = synchronized(this) { followed.put(session, pairing) == null }
+        val state: Followed
+        val first: Boolean
+        synchronized(this) {
+            val old = followed[session]
+            first = old == null
+            state = old ?: Followed(pairing, clock())
+            state.seen = clock()
+            followed[session] = state
+        }
         val wanted = apps.sorted().take(NotificationEventGate.MAX_RULES).toSet()
         synchronized(this) {
+            val now = events.checkSubscription(session)
             if (wanted.isEmpty()) { events.unsubscribe(session); picked.remove(session) }
-            else if (picked[session] != wanted || !events.checkSubscription(session).optBoolean("ok")) {
+            // Renewed when the pick changed or the subscription is within an hour of its end.
+            else if (picked[session] != wanted || !now.optBoolean("ok") || now.optLong("expiresAt") - clock() < RENEW_MS) {
                 events.subscribe(session, wanted.map { NotificationEventGate.Rule(RULE, it) }, McpSessionIds.TTL_MS)
                 picked[session] = wanted
             }
         }
-        if (!first) return null
+        val before = state.target
+        val why = if (before == null) register(session, state, name) else null
+        if (!first) return if (before == null && state.target != null) "AppBot wake: registered for this conversation." else null
         return "AppBot: this conversation now follows phone notices" +
             (if (wanted.isEmpty()) " (the owner has picked no app for device events yet)" else " and events of ${wanted.size} app(s)") +
-            "; read them with ai_recv." +
-            (if (target == null) " No wake: this client's app is not known, so it must poll ai_recv." else " AppBot can wake ${target.app}.")
+            "; read them with ai_recv. Wake: " + (if (state.target != null) "registered for this conversation." else "not registered ($why).")
+    }
+
+    /** Remembers the chat app and conversation in front, or says why not. A restart keeps what was remembered. */
+    private fun register(session: String, state: Followed, client: String?): String? {
+        val app = ChatWakeRule.appFor(client) ?: return "this client is not a chat app of the phone"
+        val key = "wake:" + key(session)
+        store.get(key)?.split('\n', limit = 2)?.takeIf { it.size == 2 && it[0] == app }?.let {
+            state.target = NoticeTarget(session, it[0], it[1])
+            return null
+        }
+        val snap = runCatching(screen).getOrNull() ?: return "AppBot cannot read the screen now"
+        if (snap.app != app) return "the chat app is not in front"
+        if (ChatWakeRule.input(snap) == null) return "no input field in front"
+        val title = ChatWakeRule.title(snap)
+        if (title.isBlank() || '\n' in title) return "no conversation title to tell it apart"
+        store.put(key, "$app\n$title")
+        state.target = NoticeTarget(session, app, title)
+        return null
+    }
+
+    /** Null unless this session may be woken now: seen lately, the newest one of its chat app, and not polling. */
+    @Synchronized private fun wakeable(session: String): NoticeTarget? {
+        val state = followed.entries.firstOrNull { it.key == session }?.value ?: return null
+        val target = state.target ?: return null
+        if (clock() - state.seen > SEEN_MS) return null
+        if (followed.values.any { it.target?.app == target.app && it.seen > state.seen }) return null
+        return target.takeUnless { core.mailbox.polling(state.pairing, session) }
+    }
+
+    /** For the trailing and repeated tries: still wakeable and something unread. */
+    fun stillWanted(session: String): Boolean {
+        if (wakeable(session) == null) return false
+        val pairing = synchronized(this) { followed.entries.firstOrNull { it.key == session }?.value?.pairing } ?: return false
+        return core.mailbox.waiting(pairing, session) > 0
     }
 
     private fun event(session: String, e: NotificationEventGate.Event) {
-        val pairing = synchronized(this) { followed[session] } ?: return
+        val pairing = synchronized(this) { followed.entries.firstOrNull { it.key == session }?.value?.pairing } ?: return
         if (!core.mailbox.event(pairing, session, e.toJson().toString())) return
         // The chat app's own notification ("answer ready") must not wake it, or every answer starts the next one.
-        val address = core.mailbox.addressOf(pairing, session) ?: return
-        core.mailbox.wakeFor(address)?.takeIf { it.app != e.packageName }?.let { wake(address, it) }
+        wakeable(session)?.takeIf { it.app != e.packageName }?.let(wake)
     }
 
-    /** A notice was queued for [pairing]: wake each followed conversation it is for, when it is not polling. */
+    /** A notice was queued for [pairing]: wake what it is for. */
     private fun queued(pairing: String, session: String?) {
-        val sessions = synchronized(this) { followed.filter { it.value == pairing && (session == null || it.key == session) }.keys.toList() }
-        for (s in sessions) {
-            val address = core.mailbox.addressOf(pairing, s) ?: continue
-            core.mailbox.wakeFor(address)?.let { wake(address, it) }
-        }
+        val sessions = synchronized(this) { followed.entries.filter { it.value.pairing == pairing && (session == null || it.key == session) }.map { it.key } }
+        for (s in sessions) wakeable(s)?.let(wake)
     }
 
     private fun key(session: String) =
         MessageDigest.getInstance("SHA-256").digest(session.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
 
-    private companion object {
-        const val RULE = "owner"
-        const val MAX_FOLLOWED = 128
+    companion object {
+        private const val RULE = "owner"
+        private const val MAX_FOLLOWED = 128
+        /** A conversation that made no call for this long is not woken. */
+        const val SEEN_MS = 2L * 3600_000
+        private const val RENEW_MS = 3600_000L
     }
 }

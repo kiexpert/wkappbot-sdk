@@ -8,15 +8,18 @@ class NoticeFollowTest {
     private var now = 0L
     private val gate = NotificationEventGate({ now })
     private val store = NoticeStore.Memory()
-    private val woken = ArrayList<Pair<String, WakeTarget>>()
-    private val debounce = WakeDebounce({ now })
+    private val woken = ArrayList<NoticeTarget>()
+    private var front: ChatSnap? = claude()
+    private fun claude(title: String = "Trip plan", app: String = "com.anthropic.claude") = ChatSnap(app, 2316, listOf(
+        ChatNode(0, "android.widget.TextView", text = title, left = 100, top = 80, right = 600, bottom = 140),
+        ChatNode(1, "android.widget.EditText", left = 77, top = 1154, right = 828, bottom = 1280, editable = true, focused = true)))
     private val resolver = object : PairingResolver {
         override fun <T> withCaller(token: String, base: String?, task: (AiPairing) -> T): T? = task(AiPairing("pair-1", "phone AI"))
         override fun registered() = listOf(AiPairing("pair-1", "phone AI"))
     }
     private fun core() = AiNotificationCore(resolver = resolver, ownPackage = { "kr.kivilab.appbot" }, sendGate = { null },
-        onWakeQueued = { _, _ -> }, events = gate, store = store,
-        onNoticeWake = { id, w -> if (debounce.tryAcquire(id)) woken.add(id to w) })
+        onWakeQueued = { _, _ -> }, events = gate, store = store, screen = { front },
+        onNoticeWake = { woken.add(it) }, clock = { now })
     private val chat = "com.kakao.talk"
     private fun texts(core: AiNotificationCore, session: String = "s1", waitMs: Long = 0) =
         core.mailbox.receive("pair-1", session, waitMs = waitMs, alsoSession = session).map { it.text }
@@ -26,7 +29,7 @@ class NoticeFollowTest {
         core.follow
         assertTrue(gate.record(chat).isEmpty())
         val line = core.follow.follow("t", null, "s1", "claude-ai", setOf(chat))!!
-        assertTrue(line, "1 app(s)" in line && "com.anthropic.claude" in line)
+        assertTrue(line, "1 app(s)" in line && "Wake: registered" in line && "Trip plan" !in line)
         assertNull(core.follow.follow("t", null, "s1", "claude-ai", setOf(chat)))
         var got = emptyList<String>()
         val waiting = thread { got = texts(core, waitMs = 10_000) }
@@ -50,30 +53,45 @@ class NoticeFollowTest {
         assertTrue(gate.record(chat).isEmpty())
     }
 
-    @Test fun aKnownClientIsWokenOnceForTenEventsAndAnUnknownOneNever() {
+    @Test fun onlyAChatClientWhoseOwnAppIsInFrontIsRegistered() {
         val core = core()
-        core.follow.follow("t", null, "s1", "claude-ai", setOf(chat))
-        repeat(10) { gate.record(chat) }
-        assertEquals(1, woken.size)
-        assertEquals("com.anthropic.claude", woken[0].second.app)
-        assertEquals(ChatWake.PHRASE, woken[0].second.text)
-        assertEquals(10, core.mailbox.waitingEvents("pair-1", "s1"))
-        assertTrue("events never ride on another result", core.mailbox.collect("pair-1", "s1").isEmpty())
-        woken.clear()
-        val other = core.follow.follow("t", null, "s2", "claude-code", setOf(chat))!!
-        assertTrue(other, "No wake" in other)
-        now += WakeDebounce.INTERVAL_MS + 1
+        for ((client, app) in listOf("claude-code" to "com.anthropic.claude", "claude-ai" to "com.kakao.talk",
+            "claude-ai" to "com.android.chrome", "claude-ai" to "com.openai.chatgpt", "openai-mcp" to "com.anthropic.claude")) {
+            front = claude(app = app)
+            val line = core.follow.follow("t", null, "s-$client-$app", client, setOf(chat))!!
+            assertTrue("$client $app $line", "not registered" in line)
+        }
         gate.record(chat)
-        assertEquals(1, woken.size)
-        for (name in listOf(null, "claude", "claude-ai chatgpt", "my-claude-ai")) assertNull(name, ChatWake.forClient(name))
+        assertTrue(woken.isEmpty())
+        front = claude(app = "kr.kivilab.appbot")
+        core.follow.follow("t", null, "later", "claude-ai", setOf(chat))
+        front = claude()
+        assertEquals("AppBot wake: registered for this conversation.", core.follow.follow("t", null, "later", "claude-ai", setOf(chat)))
     }
 
-    @Test fun theWakeComesBackAfterARestartByTheNextCall() {
-        core().follow.follow("t", null, "s1", "claude-ai", setOf(chat))
-        val restarted = core()
-        restarted.follow.follow("t", null, "s1", null, setOf(chat))
+    @Test fun onlyTheNewestLiveSessionOfAChatAppIsWoken() {
+        val core = core()
+        core.follow.follow("t", null, "old", "claude-ai", setOf(chat))
+        now += 1_000
+        core.follow.follow("t", null, "new", "claude-ai", setOf(chat))
         gate.record(chat)
-        assertEquals("com.anthropic.claude", woken.single().second.app)
+        assertEquals(listOf("new"), woken.map { it.session })
+        assertEquals(1, core.mailbox.waitingEvents("pair-1", "old"))
+        assertTrue(core.follow.stillWanted("new"))
+        assertFalse(core.follow.stillWanted("old"))
+        woken.clear()
+        now += NoticeFollow.SEEN_MS + 1
+        gate.record(chat)
+        assertTrue("a conversation that stopped calling is left alone", woken.isEmpty())
+    }
+
+    @Test fun theRegistrationOutlivesARestart() {
+        core().follow.follow("t", null, "s1", "claude-ai", setOf(chat))
+        front = null
+        val restarted = core()
+        assertTrue("registered" in restarted.follow.follow("t", null, "s1", null, setOf(chat))!!)
+        gate.record(chat)
+        assertEquals("Trip plan", woken.single().title)
     }
 
     @Test fun aNoticeDuringAToolCallCannotStopEitherThread() {
@@ -109,12 +127,23 @@ class NoticeFollowTest {
         now += 30_000
         later.removeAt(0).second()
         assertEquals(2, runs)
+        // Of two refused ones, the newer is the one that runs.
+        var newer = 0
+        now += 1
+        wake.offer("b", { true }) { }
+        wake.offer("b", { false }) { }
+        wake.offer("b", { true }) { newer++ }
+        now += WakeDebounce.INTERVAL_MS
+        later.removeAt(0).second()
+        assertEquals(1, newer)
+        wake.offer("a", { wanted }) { runs++ }
+        assertEquals(3, runs)
         now += 1
         wake.offer("a", { wanted }) { runs++ }
         wanted = false
         now += WakeDebounce.INTERVAL_MS
         later.removeAt(0).second()
-        assertEquals(2, runs)
+        assertEquals(3, runs)
     }
 
     @Test fun onlyACompleteOnLoadReadCounts() {

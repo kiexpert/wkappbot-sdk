@@ -4,10 +4,12 @@
         <exclude domain="sharedpref" path="wk_owner_git_enrollment.xml" />
         <exclude domain="sharedpref" path="dictation_preferences.xml" />
         <exclude domain="sharedpref" path="appbot_wkadb.xml" />
+        <exclude domain="sharedpref" path="appbot_notices.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="wk_owner_git_enrollment.xml" />
         <exclude domain="sharedpref" path="dictation_preferences.xml" />
         <exclude domain="sharedpref" path="appbot_wkadb.xml" />
+        <exclude domain="sharedpref" path="appbot_notices.xml" />
     </device-transfer>
 </data-extraction-rules>
