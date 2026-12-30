@@ -11297,25 +11297,6 @@
     "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=harness%3Askill-guard%20cross-repo%20CLAUDE.md%20lookup%20design&label=daily"
   },
   {
-    "id": "headhunter-mail-manager",
-    "title": "Headhunter email watcher: Naver IMAP auto-draft + notify",
-    "desc": "Naver IMAP poller that detects headhunter emails, auto-drafts Korean reply using resume data, notifies via wkappbot pending_prompts, sends via SMTP after user approval.",
-    "tags": [
-      "naver",
-      "imap",
-      "headhunter",
-      "email",
-      "resume",
-      "automation"
-    ],
-    "repo": "kiexpert/wkappbot-sdk",
-    "command": "wkappbot skill run headhunter-mail-manager",
-    "status": "public",
-    "sourcePath": "skills/wkappbot-workflow/headhunter-mail-manager.skill.json",
-    "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-workflow/headhunter-mail-manager.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Headhunter%20email%20watcher%3A%20Naver%20IMAP%20auto-draft%20%2B%20notify&label=daily"
-  },
-  {
     "id": "headhunter-email-workflow-naver-imap-scan-doc-form-fill-and-reply",
     "title": "Headhunter Email Workflow -- Naver IMAP scan, DOC form fill, and reply",
     "desc": "End-to-end headhunter email handling: scan Naver IMAP for real headhunter emails (not newsletter spam), download their DOC template attachment, fill it with resume data, and reply with filled form.",
