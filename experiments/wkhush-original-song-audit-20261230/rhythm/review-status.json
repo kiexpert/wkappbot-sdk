@@ -1,0 +1,93 @@
+{
+  "native_cli_config": "default lattice5_echo_on, tempo_adapt off; phase0/fingerprints on",
+  "native_reader_config": "Android n_words=5 echo_shadow=1 tempo_adapt=1 max_tracks=1024 max_echo_tracks=1024",
+  "product_qualified": false,
+  "reports": [
+    {
+      "rates": [
+        {
+          "active_fraction": 0.6806086811907534,
+          "grid_status": "UNVERIFIED_HYPOTHESES",
+          "rate": 1.0
+        },
+        {
+          "active_fraction": 0.3087960074859638,
+          "grid_status": "UNVERIFIED_HYPOTHESES",
+          "rate": 1.5
+        },
+        {
+          "active_fraction": 0.03745318352059925,
+          "grid_status": "UNVERIFIED_HYPOTHESES",
+          "rate": 3.0
+        }
+      ],
+      "sha256": "c65fae245493bcf76bf0231be6349655e6c0dff7b7ba3c32592d8a00b2480e38",
+      "source": "result.json"
+    },
+    {
+      "rates": [
+        {
+          "active_fraction": 0.6806086811907534,
+          "grid_status": "UNVERIFIED_HYPOTHESES",
+          "rate": 1.0
+        },
+        {
+          "active_fraction": 0.08009981285090455,
+          "grid_status": "UNVERIFIED_HYPOTHESES",
+          "rate": 1.5
+        },
+        {
+          "active_fraction": 0.0,
+          "grid_status": "FALLBACK_HYPOTHESES_ONLY",
+          "rate": 3.0
+        }
+      ],
+      "sha256": "2c278980907406525cda8333aaac91da54aba14079205537a954c79c369201c6",
+      "source": "tempo-probe.json"
+    },
+    {
+      "rates": [
+        {
+          "active_fraction": 0.6876456876456877,
+          "grid_status": "UNVERIFIED_HYPOTHESES",
+          "rate": 1.0
+        },
+        {
+          "active_fraction": 0.3840389659048333,
+          "grid_status": "UNVERIFIED_HYPOTHESES",
+          "rate": 1.5
+        },
+        {
+          "active_fraction": 0.0437172120909318,
+          "grid_status": "UNVERIFIED_HYPOTHESES",
+          "rate": 3.0
+        }
+      ],
+      "sha256": "4819b6db93ea8a227b7915a22640bb39c829b2d57b57e5e41f1bdefc2e05f3ba",
+      "source": "result-second.json"
+    },
+    {
+      "rates": [
+        {
+          "active_fraction": 0.6876456876456877,
+          "grid_status": "UNVERIFIED_HYPOTHESES",
+          "rate": 1.0
+        },
+        {
+          "active_fraction": 0.10902959910078681,
+          "grid_status": "UNVERIFIED_HYPOTHESES",
+          "rate": 1.5
+        },
+        {
+          "active_fraction": 0.0,
+          "grid_status": "FALLBACK_HYPOTHESES_ONLY",
+          "rate": 3.0
+        }
+      ],
+      "sha256": "3a89be30734121acfb0ed4a4d4dc5f9f78187460b9ff86c199479f2e7243375d",
+      "source": "tempo-probe-second.json"
+    }
+  ],
+  "schema": "review-annotations-only-v1",
+  "verified_accuracy": null
+}
