@@ -149,7 +149,7 @@ def read_db(path):
     return c
 
 
-def run(base, output, base_sha, manifest_specs):
+def run(base, output, base_sha, manifest_specs, technical_specs=()):
     require(base.resolve()!=output.resolve() and not output.exists(),'refuse existing output or base overwrite')
     require(H(base.read_bytes())==base_sha,'base SHA mismatch')
     s=read_db(base)
@@ -169,6 +169,23 @@ def run(base, output, base_sha, manifest_specs):
             ids.add(row['sha256']);ordinals.add(row['origin_row'])
             ph=row['pcm_sha256'];require(ph not in seen,'cross-manifest PCM alias')
             seen.add(ph);hints+=r['label_hint_cp'] is not None;roles[r['role']]+=1;source_refs.add(r['source_ref']);hint_classes[hint_class(r)]+=1
+            if ph in known_pcm:
+                aliases+=1
+                continue
+            overlaps+=row['frames_sha256'] in known_frame
+            rows.append(row)
+    technical_count=0; technical_roles=collections.Counter(); technical_terms=set(); technical_sources={}
+    from technical_hint_rows import load_rows
+    for path,sha in technical_specs:
+        require(sha not in manifest_hashes,'duplicate technical receipt')
+        manifest_hashes.add(sha)
+        for row in load_rows(path,sha):
+            require(row['sha256'] not in ids and row['origin_row'] not in ordinals,'duplicate technical key/ordinal')
+            ids.add(row['sha256']);ordinals.add(row['origin_row'])
+            ph=row['pcm_sha256'];require(ph not in seen,'cross-receipt PCM alias')
+            seen.add(ph);technical_count+=1
+            e=json.loads(row['extra']);require(technical_sources.setdefault(e['source_sha256'],sha)==sha,'cross-receipt technical source overlap');technical_roles[e['role']]+=1;technical_terms.add(e['label_hint_word'])
+            hints+=1;roles[e['role']]+=1;hint_classes[e['label_hint_class']]+=1;source_refs.add(e['source_ref'])
             if ph in known_pcm:
                 aliases+=1
                 continue
@@ -210,7 +227,7 @@ def run(base, output, base_sha, manifest_specs):
                 exact_existing_pcm_aliases=aliases,known_base_pcm_distinct=len(known_pcm),
                 frame_hash_overlap_retained=overlaps,inserted=inserted,repeat_inserted=0,final_rows=final,
                 source_label_hints=hints,verified_lexical=0,verified_hit_increment=0,
-                roles=dict(roles),hint_classes=dict(hint_classes),original_sha256=base_sha,copy_sha256=H(output.read_bytes()),
+                roles=dict(roles),technical_candidates=technical_count,technical_roles=dict(technical_roles),technical_terms=len(technical_terms),hint_classes=dict(hint_classes),original_sha256=base_sha,copy_sha256=H(output.read_bytes()),
                 production_safe=False,all_prior_rows_equal=True)
 
 
@@ -220,5 +237,6 @@ if __name__=='__main__':
     ap.add_argument('--base-sha256',required=True)
     ap.add_argument('--output-copy',type=pathlib.Path,required=True)
     ap.add_argument('--manifest',nargs=2,action='append',metavar=('PATH','SHA256'),required=True)
+    ap.add_argument('--technical-receipt',nargs=2,action='append',metavar=('PATH','SHA256'),default=[])
     a=ap.parse_args()
-    print(J(run(a.base,a.output_copy,a.base_sha256,[(pathlib.Path(p),h) for p,h in a.manifest])))
+    print(J(run(a.base,a.output_copy,a.base_sha256,[(pathlib.Path(p),h) for p,h in a.manifest],[(pathlib.Path(p),h) for p,h in a.technical_receipt])))

@@ -5,6 +5,7 @@ import re
 from urllib.parse import urlsplit
 
 ORIGIN = 'HUMAN_PUBLIC_CANDIDATE_V1'
+TECH_ORIGIN = 'HUMAN_PUBLIC_TECH_HINT_V1'
 OPAQUE = re.compile(r'human:[0-9a-f]{64}\Z')
 DIGEST = re.compile(r'[0-9a-f]{64}\Z')
 MARKER = 'candidate-only'
@@ -14,6 +15,7 @@ LICENSE_URLS = {
     'CC BY-SA 4.0': 'https://creativecommons.org/licenses/by-sa/4.0/',
     'CC-BY-SA-4.0': 'https://creativecommons.org/licenses/by-sa/4.0/',
     'CC-BY-3.0': 'https://creativecommons.org/licenses/by/3.0/',
+    'CC BY 4.0': 'https://creativecommons.org/licenses/by/4.0/',
     'CC-BY-4.0': 'https://creativecommons.org/licenses/by/4.0/',
     'CC0': 'https://creativecommons.org/publicdomain/zero/1.0/',
     'CC0-1.0': 'https://creativecommons.org/publicdomain/zero/1.0/',
@@ -22,11 +24,58 @@ LICENSE_URLS = {
 }
 
 
+def validate_technical(row, extra):
+    import math
+    split = extra['source_split']
+    previous = extra['previous_source_split']
+    held = split == 'TEST' or previous == 'TEST'
+    expected_role = 'HISTORICAL_HELD_TECH_HINT' if held else 'TECH_REFERENCE_HINT_ONLY'
+    values = [extra[k] for k in ('start_ms','end_ms','asr_start_ms','asr_end_ms',
+                                  'caption_start_ms','caption_end_ms','confidence')]
+    if any(t in str(extra) for t in ('libfile_', '/workspace/', '/tmp/', 'origin_library_file')):
+        return False
+    if not all(type(x) in (int,float) and math.isfinite(x) for x in values):
+        return False
+    a,b,x,y,c,d,conf = values
+    identity=dict(source_sha=extra['source_sha256'],start_ms=a,end_ms=b,
+                  term=extra['label_hint_word'],rate=row['rate_requested'],
+                  pcm_sha=row['pcm_sha256'],rank_sha=row['frames_sha256'],
+                  source_split=split,previous_source_split=previous,
+                  receipt_sha=extra['source_provenance_manifest_sha256'])
+    digest=hashlib.sha256(json.dumps(identity,sort_keys=True,ensure_ascii=False,
+                   separators=(',',':')).encode()).hexdigest()
+    return (extra['candidate_sha256']==digest and row['origin_row']==int(digest[:15],16)
+            and row['lang'] == 'en-us' and row['origin'] == TECH_ORIGIN
+            and extra['label_hint_cp'] is None
+            and re.fullmatch(r"[a-z]+(?:'[a-z]+)?",extra['label_hint_word'])
+            and split in ('TRAIN_HINT','TRAIN','TEST') and previous in (None,'TRAIN','TEST')
+            and not (split == 'TRAIN_HINT' and previous is not None)
+            and extra['role'] == expected_role and extra['source_held'] is held
+            and extra['training_eligible'] is False
+            and extra['label_hint_provenance'] == 'INTERPRETER_AND_CAPTION_AGREEMENT_HINT'
+            and extra['license'] == 'CC BY 4.0'
+            and extra['noise_condition'] == 'UNMEASURED'
+            and extra['source_ref'] == extra['source_sha256'][:24]
+            and DIGEST.fullmatch(extra['source_excerpt_pcm_sha256'])
+            and DIGEST.fullmatch(extra['source_design_sha256'])
+            and (extra['source_checkpoint_sha256'] is None or DIGEST.fullmatch(extra['source_checkpoint_sha256']))
+            and DIGEST.fullmatch(extra['caption_sha256'])
+            and DIGEST.fullmatch(extra['model_sha256'])
+            and 0 <= a <= x < y <= b and .12-1e-6 <= (y-x)/1000 <= 1.5+1e-6
+            and 0 <= c <= (x+y)/2 <= d and min(y,d)-max(x,c) >= .7*(y-x)-1e-6
+            and .8 <= conf <= 1.
+            and row['rate_requested'] in (1.,1.5,2.)
+            and type(extra['sample_count']) is int and extra['sample_count'] > 0
+            and (row['rate_requested'] != 1. or abs(extra['sample_count']-(b-a)*16)<=1)
+            and row['speed']==format(float(row['rate_requested']),'g')
+            and row['stretch_kind']==('none' if row['rate_requested']==1. else 'atempo'))
+
+
 def validate_row(row):
     """Validate new candidate lane; do not reinterpret historic clean/noisy rows."""
     noise = row.get('noise')
     label = row.get('label', '')
-    candidate = (noise == 'unknown' or row.get('origin') == ORIGIN
+    candidate = (noise == 'unknown' or row.get('origin') in (ORIGIN,TECH_ORIGIN)
                  or isinstance(label, str) and label.startswith('human:'))
     if not candidate:
         if noise not in ('clean', 'noisy'):
@@ -39,8 +88,9 @@ def validate_row(row):
         license_name = extra['license']
         source_url = urlsplit(extra['source_url'])
         valid = (
-            noise == 'unknown' and row['origin'] == ORIGIN
-            and row['source'] == 'human-public' and row['lang'] == 'ko'
+            noise == 'unknown'
+            and (row['origin'],row['lang']) in ((ORIGIN,'ko'),(TECH_ORIGIN,'en-us'))
+            and row['source'] == 'human-public'
             and row['mode'] == 'normal' and OPAQUE.fullmatch(label)
             and label == 'human:' + digest
             and row['codepoint'] is None and row['canonical_id'] is None
@@ -49,6 +99,7 @@ def validate_row(row):
             and set(tags) == REQUIRED_TAGS | {'license:' + license_name}
             and license_name in LICENSE_URLS
             and extra['license_url'] == LICENSE_URLS[license_name]
+            and (license_name != 'CC BY 4.0' or row['origin'] == TECH_ORIGIN)
             and source_url.scheme == 'https' and bool(source_url.hostname)
             and not (source_url.username or source_url.password or source_url.query or source_url.fragment)
             and DIGEST.fullmatch(extra['source_sha256'])
@@ -63,6 +114,8 @@ def validate_row(row):
             and DIGEST.fullmatch(extra['source_provenance_manifest_sha256'])
             and re.fullmatch(r'[0-9a-f]{24}', extra['source_ref'])
         )
+        if row['origin'] == TECH_ORIGIN:
+            valid = valid and validate_technical(row,extra)
         if not valid:
             raise ValueError('unconfirmed human candidate contract')
         blob = row['frames_blob']
