@@ -24,6 +24,10 @@ for c in "2099""가단""1234567" "2099""부해 ""999" "2099""다""99999"; do
   row "case number (${#c} chars)" a.skill.json "{\"steps\":[\"see $c\"]}" case-number "$c"
 done
 row "years and counts are not case numbers" a.skill.json '{"steps":["2026 도 3 times","2026년 다 100"]}' "" ""
+row "a variable's name in a constant passes" a.js 'const API_KEY = "MADE_UP_ENV_NAME";' "" ""
+for v in "Made_Up""Value_X" "made_up""_value_77" "MADEUPVALUE""77X" "MADE_UP""_value" "MADE_UP""_NAME-x9"; do
+  row "still refused: ${v:0:4}.. (${#v} chars)" a.js "const API_KEY = \"$v\";" credential "$v"
+done
 mail="nobody""@""made-up.example"
 row "email is named, not printed" a.skill.json "{\"steps\":[\"write $mail\"]}" email "$mail"
 row "placeholders and variables pass" a.skill.json '{"steps":["GH_TOKEN=$TOKEN","API_KEY=<your key>","SECRET_KEY=your-key-here","KEY=VALUE","CLIENT_SECRET=GOCSPX-..."]}' "" ""
