@@ -28,6 +28,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Android AppBot
 
+- The shipped OpenSSH is 10.7p2. Its `ssh-keygen` creates ECDSA P-384 keys by default, so the phone's `ssh` offers `id_ecdsa` as well as `id_ed25519`; host and user names typed on the command line may no longer contain `* ? [ ]`.
 - `exec bash -c` / `exec sh -c` run on the APK's own shell (`wksh`) on Android 14 and later, after a short self-check at app start; older phones keep `/system/bin/sh`. Every answer names the shell (`shell`, `shellReason`), and `core_status` reports it. The time limit and the end of a call now end the processes the call started; `nohup` and `setsid` jobs keep running.
 - HOME of `exec`, `python3` and `node` is `files/work/home`.
 - A command still running after 12 seconds answers with a `task_id` to read with `task_status`, instead of failing with a gateway 502.
