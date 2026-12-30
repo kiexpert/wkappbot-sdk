@@ -1,5 +1,7 @@
 """Offline mutation tests for the rehydration contract; no media or network."""
 import copy
+import errno
+from unittest.mock import patch
 import tempfile
 import unittest
 from pathlib import Path
@@ -50,6 +52,22 @@ class GuardTest(unittest.TestCase):
             p=Path(t);f=p/"audio-42.flac";f.write_bytes(b"wrong")
             with self.assertRaises(ValueError):ensure_audio(p,ROW,lambda *_:self.fail("download on bad cache"))
             self.assertEqual(f.read_bytes(),b"wrong")
+
+    def test_wrong_known_design_stops_before_private_read(self):
+        with tempfile.TemporaryDirectory() as t:
+            p=Path(t);folder=p/"korean-tech-train-20261230";folder.mkdir()
+            (folder/"design.json").write_text("{}",encoding="utf-8")
+            with self.assertRaisesRegex(ValueError,"committed receipt pin mismatch"):
+                run(folder,p/"cache",p/"private-does-not-exist")
+            self.assertFalse((p/"cache").exists())
+
+    def test_unsupported_hardlink_fails_closed(self):
+        with tempfile.TemporaryDirectory() as t:
+            p=Path(t)
+            with patch("verified_tech_audio.os.link",side_effect=OSError(errno.EOPNOTSUPP,"unsupported")):
+                with self.assertRaisesRegex(ValueError,"atomic hard-link support"):
+                    ensure_audio(p,ROW,lambda *_:RAW)
+            self.assertEqual(list(p.iterdir()),[])
 
     def test_absent_revision_receipts(self):
         with tempfile.TemporaryDirectory() as t:

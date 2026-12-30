@@ -1,6 +1,7 @@
 """Rehydrate already-receipted public speech; never learn expected hashes from new bytes."""
 import argparse
 import concurrent.futures
+import errno
 import hashlib
 import json
 import os
@@ -111,6 +112,10 @@ def ensure_audio(cache, row, download=fetch):
             check(not path.is_symlink(), "cache symlink refused")
             with path.open("rb") as f:
                 verify(f.read(size+1),size,sha)
+        except OSError as error:
+            if error.errno in (errno.EPERM, errno.EXDEV, errno.EOPNOTSUPP, errno.ENOSYS):
+                raise ValueError("cache requires atomic hard-link support on the host filesystem; no file was replaced") from error
+            raise
     finally:
         tmp.unlink()
     return "verified"
@@ -123,7 +128,7 @@ def run(folder, cache, private):
     pub,_ = pinned(folder/"selection-manifest.json",pin[1])
     receipt,_ = pinned(folder/"audio-acquisition.json",pin[2])
     check(pub["design_sha"] == digest(raw), "selection design hash mismatch")
-    plan = preflight(design,pub["selection"],receipt,json.loads(private.read_text()))
+    plan = preflight(design,pub["selection"],receipt,json.loads(private.read_text(encoding="utf-8")))
     cache.mkdir(parents=True,exist_ok=True)
     workers = 3 if folder.name == "korean-tech-train-20261230" else 4
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
