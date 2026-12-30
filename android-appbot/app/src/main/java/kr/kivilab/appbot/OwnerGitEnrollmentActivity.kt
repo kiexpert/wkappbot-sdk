@@ -29,6 +29,7 @@ class OwnerGitEnrollmentActivity : Activity() {
     private var authorization: Future<*>? = null
     private var ownerChallenge: Pair<() -> Unit, () -> Unit>? = null
     private var deviceCode: String? = null
+    private var signInClient = ""
     @Volatile private var pollWake: CountDownLatch? = null
 
     private var inFront = false
@@ -49,7 +50,8 @@ class OwnerGitEnrollmentActivity : Activity() {
         if (Build.VERSION.SDK_INT < 28) { openExternal(GitHubOwnerAuth.VERIFY_URL); return }
         val started = OwnerSignInPage.open(SystemClock.elapsedRealtime()) {
             startActivityForResult(Intent(this, OwnerSignInPageActivity::class.java)
-                .putExtra(OwnerSignInPageActivity.EXTRA_CODE, value), SIGN_IN_PAGE)
+                .putExtra(OwnerSignInPageActivity.EXTRA_CODE, value)
+                .putExtra(OwnerSignInPageActivity.EXTRA_CLIENT, signInClient), SIGN_IN_PAGE)
         }
         if (!started) openExternal(GitHubOwnerAuth.VERIFY_URL)
     }
@@ -74,6 +76,7 @@ class OwnerGitEnrollmentActivity : Activity() {
 
     private fun showGitHub(page: LinearLayout, config: GitHubOwnerAuth.Config) {
         val api = GitHubOwnerAuth(config, GitHubEndpoints.current(this))
+        signInClient = config.clientId
         fun label(value: String) = TextView(this).apply { text = value; page.addView(this) }
         fun button(value: String) = Button(this).apply { text = value; page.addView(this) }
         label("GitHub에 로그인하면 앱봇이 쓸 저장소가 모두 선택된 채로 보여요. 한 번 누르면 연결돼요. 토큰은 입력하지 않아요.")

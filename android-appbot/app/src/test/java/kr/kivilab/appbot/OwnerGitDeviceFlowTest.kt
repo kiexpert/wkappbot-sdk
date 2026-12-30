@@ -129,4 +129,97 @@ class OwnerGitDeviceFlowTest {
         assertEquals("copied AB••-••4D AB••-••4D", OwnerGitDeviceFlow.redact("copied ABC1-234D ABC1-234D", "ABC1-234D"))
         assertEquals("nothing to redact", OwnerGitDeviceFlow.redact("nothing to redact", null))
     }
+
+    @Test fun signInPagesAreClassifiedOnTheSameOriginRule() {
+        val id = "Iv1.app"
+        assertEquals(OwnerGitDeviceFlow.SignInPage.LOGIN, OwnerGitDeviceFlow.signInPage("https://github.com/login", id))
+        assertEquals(OwnerGitDeviceFlow.SignInPage.LOGIN, OwnerGitDeviceFlow.signInPage("https://github.com/login/?return_to=%2F", id))
+        assertEquals(OwnerGitDeviceFlow.SignInPage.TWO_FACTOR, OwnerGitDeviceFlow.signInPage("https://github.com/sessions/two-factor/app", id))
+        assertEquals(OwnerGitDeviceFlow.SignInPage.TWO_FACTOR, OwnerGitDeviceFlow.signInPage("https://github.com/sessions/verified-device", id))
+        assertEquals(OwnerGitDeviceFlow.SignInPage.AUTHORIZE,
+            OwnerGitDeviceFlow.signInPage("https://github.com/login/oauth/authorize?client_id=Iv1.app&state=x", id))
+        assertEquals(OwnerGitDeviceFlow.SignInPage.AUTHORIZE,
+            OwnerGitDeviceFlow.signInPage("https://github.com/login/device/confirmation", id))
+        assertEquals(OwnerGitDeviceFlow.SignInPage.OTHER, OwnerGitDeviceFlow.signInPage("https://github.com/login/device/success", id))
+        for (other in listOf(
+            "http://github.com/login", "https://github.com.evil.test/login", "https://user@github.com/login",
+            "https://github.com/login/device", "https://github.com/login/oauth/authorize?client_id=Iv1.other",
+            "https://github.com/login/oauth/authorize", "https://github.com/login/oauth/authorize?client_id=",
+            "https://github.com/sessions/two-factor-evil", "https://github.com/sessions", "about:blank", null,
+        )) assertEquals(other.toString(), OwnerGitDeviceFlow.SignInPage.OTHER, OwnerGitDeviceFlow.signInPage(other, id))
+        assertEquals(OwnerGitDeviceFlow.SignInPage.OTHER,
+            OwnerGitDeviceFlow.signInPage("https://github.com/login/oauth/authorize?client_id=Iv1.app", ""))
+    }
+
+    @Test fun aPressIsMadeOnlyWhereTheRulesAllowIt() {
+        val none = emptySet<OwnerGitDeviceFlow.Press>()
+        val c = OwnerGitDeviceFlow.Press.CONTINUE
+        val si = OwnerGitDeviceFlow.Press.SIGN_IN
+        val au = OwnerGitDeviceFlow.Press.AUTHORIZE
+        val dev = OwnerGitDeviceFlow.Page.DEVICE_CODE
+        val other = OwnerGitDeviceFlow.Page.OTHER
+        val login = OwnerGitDeviceFlow.SignInPage.LOGIN
+        val authorize = OwnerGitDeviceFlow.SignInPage.AUTHORIZE
+        val twoFactor = OwnerGitDeviceFlow.SignInPage.TWO_FACTOR
+        val none2 = OwnerGitDeviceFlow.SignInPage.OTHER
+        assertEquals(c, OwnerGitDeviceFlow.decide(dev, none2, true, none))
+        assertNull(OwnerGitDeviceFlow.decide(dev, none2, false, none))
+        assertNull(OwnerGitDeviceFlow.decide(dev, none2, true, setOf(c)))
+        assertEquals(si, OwnerGitDeviceFlow.decide(other, login, false, none))
+        assertNull(OwnerGitDeviceFlow.decide(other, login, true, setOf(si)))
+        assertEquals(au, OwnerGitDeviceFlow.decide(other, authorize, true, none))
+        assertNull(OwnerGitDeviceFlow.decide(other, authorize, false, none))
+        for (filled in listOf(true, false)) {
+            assertNull(OwnerGitDeviceFlow.decide(other, twoFactor, filled, none)) // two-factor: the owner's
+            assertNull(OwnerGitDeviceFlow.decide(other, none2, filled, none))
+        }
+        assertNull(OwnerGitDeviceFlow.decide(OwnerGitDeviceFlow.Page.APPROVED, none2, true, none))
+    }
+
+    @Test fun pressScriptsAnswerOnlyAWordAndNeverReturnAValue() {
+        val allowed = setOf("pressed", "not-ready", "no-code")
+        val scripts = listOf(
+            OwnerGitDeviceFlow.pressScript(OwnerGitDeviceFlow.Press.CONTINUE, "abcd-1234"),
+            OwnerGitDeviceFlow.pressScript(OwnerGitDeviceFlow.Press.SIGN_IN),
+            OwnerGitDeviceFlow.pressScript(OwnerGitDeviceFlow.Press.AUTHORIZE),
+        )
+        for (js in scripts) {
+            for (m in Regex("return '([^']*)'").findAll(js)) assertTrue(m.groupValues[1], m.groupValues[1] in allowed)
+            assertFalse(js.contains("value.length")) // a filled field is read for emptiness only
+            assertFalse(Regex("return\\s+\\w+\\.value").containsMatchIn(js))
+            assertFalse(js.contains("console") || js.contains("Log."))
+        }
+        assertTrue(scripts[0].contains("\"ABCD-1234\"") && scripts[0].contains("press('Continue')"))
+        assertTrue(scripts[1].contains("login_field") && scripts[1].contains("'password'") && scripts[1].contains("press('Sign in')"))
+        assertTrue(scripts[2].contains("press('Authorize',true)"))
+    }
+
+    @Test fun continueRefusesAnyCodeThisRunDidNotAskFor() {
+        val refused = OwnerGitDeviceFlow.pressScript(OwnerGitDeviceFlow.Press.CONTINUE, "not a code")
+        assertEquals("(function(){return 'no-code'})()", refused)
+        assertFalse(refused.contains("click"))
+        assertTrue(OwnerGitDeviceFlow.pressScript(OwnerGitDeviceFlow.Press.CONTINUE, "ABCD-1234").contains("held()"))
+    }
+
+    @Test fun aButtonThatIsNotThereOrStillDisabledIsAskedAgain() {
+        for (press in OwnerGitDeviceFlow.Press.entries) {
+            val js = OwnerGitDeviceFlow.pressScript(press, "ABCD-1234")
+            assertTrue(js.contains("&&!els[i].disabled){els[i].click();return 'pressed'}}return 'not-ready'}"))
+        }
+    }
+
+    @Test fun pressAnswersAreReadAsWords() {
+        assertEquals("pressed", OwnerGitDeviceFlow.answer("\"pressed\""))
+        assertEquals("not-ready", OwnerGitDeviceFlow.answer("\"not-ready\""))
+        assertEquals("", OwnerGitDeviceFlow.answer(null))
+    }
+
+    @Test fun theAutofillHooksAreOnTheSignInPageAndItsWindowStaysSecure() {
+        val page = java.io.File("src/main/java/kr/kivilab/appbot/OwnerSignInPageActivity.kt").readText()
+        assertTrue("View.IMPORTANT_FOR_AUTOFILL_YES" in page)
+        assertTrue("getSystemService(AutofillManager::class.java)?.commit()" in page)
+        assertTrue("FLAG_SECURE" in page)
+        assertTrue("callingActivity?.className != OwnerGitEnrollmentActivity" in page)
+        assertFalse("EditText" in page) // the app shows no field of its own for the password
+    }
 }
