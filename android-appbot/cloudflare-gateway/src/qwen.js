@@ -101,13 +101,17 @@ export async function run(env, input, spend, door = "chat") {
     completion_tokens: input.max_completion_tokens }) : 0;
   if (!(await spend(door, held, held > 0)).allowed)
     return { status: 429, code: "daily-cap", message: "Today's free share for this door is used up; it returns at 00:00 UTC." };
+  let replied = false;
   try {
     const out = await env.AI.run(QA_MODEL, { ...input, chat_template_kwargs: { enable_thinking: false } });
+    replied = true;
     // A reply that reports nothing keeps the whole reservation.
     const cost = neuronsOf(out?.usage);
     await spend(door, cost ? cost - held : 0);
     return { out };
   } catch (error) {
+    // No reply, nothing spent: an outage must not use up the runners' day.
+    if (held && !replied) await spend(door, -held);
     if (/context (?:window|length)|maximum context|too (?:long|large)/i.test(String(error?.message || error)))
       return { status: 400, code: "context_length_exceeded", message: "The prompt is longer than the model takes." };
     return isQuota(error) ? { status: 429, code: "quota", message: "Workers AI refused the call for quota; it returns at 00:00 UTC." }

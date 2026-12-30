@@ -220,6 +220,19 @@ await test("runner key: /mcp and every other path refuse it before the phone is 
   }
   assert.equal(touched, 0); assert.equal(ran.length, 0);
 });
+await test("runner: a call with no reply gives its reservation back, a reply without usage keeps it", async () => {
+  const token = await runnerToken();
+  const big = { ...ok, messages: [{ role: "user", content: "x".repeat(14_000) }] };
+  let throws = 1;
+  const flaky = { ...open, AI: { run: async () => { if (throws--) throw Error("upstream broke");
+    return { choices: [], usage: { neurons: 1 } }; } } };
+  assert.equal((await asRunner(token, flaky, big)).status, 502);
+  assert.equal(Math.round((await spend("chat", 0)).used.runner), 0);
+  assert.equal((await asRunner(token, flaky, big)).status, 200);
+  store.clear();
+  assert.equal((await asRunner(token, { ...open, AI: { run: async () => ({ choices: [] }) } }, big)).status, 200);
+  assert.ok((await spend("chat", 0)).used.runner > 700);
+});
 await test("nothing of a prompt or an answer is printed", async () => {
   await chat(ok); assert.ok(!printed.some(line => line.includes("canary-7f3a")));
 });
