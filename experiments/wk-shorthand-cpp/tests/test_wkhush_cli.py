@@ -10,6 +10,9 @@ Checks:
   - --shorthand --jsonl base rows: exact 8-key schema, <= 158 B, ASCII, seq/ts order
   - --fingerprints: 8 base keys unchanged + 12 appended scalar fingerprint keys
   - --hint-calib: opt-in speaker_hint bc2 grid recalibration (default OFF, changes speaker_hint only)
+  - --ortho: opt-in orthogonal syllable token (coda 2b + hell 1b + voice 2b, no duration
+    bit): 8 base keys unchanged + 4 appended scalar keys (ortho_coda, ortho_hell,
+    ortho_voice, ortho_bits), deterministic, default OFF byte-identical
   - default text mode: plain one-line-per-event shorthand record (no JSON, no ANSI)
   - --speak: default OFF; only when given it writes WKHUSH_SPEAK lines to stderr
     while stdout (text or JSONL) stays byte-identical
@@ -42,6 +45,7 @@ FP_KEYS = ["speaker_hint", "rhythm_hz", "noise_mask", "echo_parent",
            "bc1", "bc2", "bc3", "bc4", "bc5", "bc6", "vtl_est", "rps_delta"]
 SELF_KEYS = ["self_suppressed", "self_lag_ms", "self_sim", "self_ref"]
 PHASE0_KEYS = ["t0_ms", "ipc", "mixed_guard", "aligned_residual"]
+ORTHO_KEYS = ["ortho_coda", "ortho_hell", "ortho_voice", "ortho_bits"]
 
 checks = 0
 failed = 0
@@ -108,7 +112,8 @@ def test_version_help():
     r = run(["--help"])
     check(r.returncode == 0 and "--shorthand" in r.stdout and "--fingerprints" in r.stdout
           and "--phase0" in r.stdout and "--tempo-adapt" in r.stdout
-          and "--hint-calib" in r.stdout, "--help prints the usage")
+          and "--hint-calib" in r.stdout and "--ortho" in r.stdout,
+          "--help prints the usage")
 
 
 def test_base_jsonl():
@@ -250,6 +255,87 @@ def test_phase0(base_rows):
     tags = [x for x in ps if x["kind"] == "self_voice"]
     check(len(tags) == 12 and all(x["t0_ms"] == 0 and x["aligned_residual"] == 0 for x in tags),
           "self_voice tag rows carry zero phase0 scalars")
+
+
+def test_ortho(base_rows):
+    print("== --ortho (opt-in orthogonal syllable token: coda 2b + hell 1b + voice 2b)")
+    # fail-closed: --ortho needs --jsonl
+    r = run(["--shorthand", "--ortho", "--synth", "train_clean", "--fast"])
+    check(r.returncode == 2 and r.stdout == "", "--ortho without --jsonl is rejected fail-closed")
+    # default OFF: no ortho key and byte-identical to the saved base rows
+    r0 = run(["--shorthand", "--jsonl", "--synth", "train_clean", "--fast"])
+    check(r0.stdout == "\n".join(base_rows) + "\n", "default path (no --ortho) is byte-identical to base rows")
+
+    r = run(["--shorthand", "--jsonl", "--ortho", "--synth", "train_clean", "--fast"])
+    check(r.returncode == 0, "--ortho train_clean exits 0")
+    rows = lines_of(r.stdout)
+    parsed = [json.loads(l) for l in rows]
+    check(len(parsed) == len(base_rows), "--ortho keeps the same row count")
+    viol = 0
+    active = 0
+    prev_ts = -1
+    for i, (line, row) in enumerate(zip(rows, parsed)):
+        if list(row.keys()) != BASE_KEYS + ORTHO_KEYS:
+            viol += 1
+            continue
+        if any(ord(c) >= 0x7F for c in line):
+            viol += 1
+        if any("dur" in k for k in row.keys()):
+            viol += 1  # the duration bit is deliberately absent
+        if row["seq"] != i or row["ts_ms"] < prev_ts:
+            viol += 1
+        prev_ts = row["ts_ms"]
+        if row["kind"] == "syllable" and row["status"] == "active":
+            active += 1
+            c, hh, v = row["ortho_coda"], row["ortho_hell"], row["ortho_voice"]
+            if not (isinstance(c, int) and 0 <= c <= 3):
+                viol += 1
+            if not (isinstance(hh, int) and 0 <= hh <= 1):
+                viol += 1
+            if not (isinstance(v, int) and 0 <= v <= 2):
+                viol += 1
+            exp = "%d%d%d%d%d" % ((c >> 1) & 1, c & 1, hh & 1, (v >> 1) & 1, v & 1)
+            if row["ortho_bits"] != exp:
+                viol += 1
+        else:
+            if not (row["ortho_coda"] == 0 and row["ortho_hell"] == 0 and row["ortho_voice"] == 0
+                    and row["ortho_bits"] == "00000"):
+                viol += 1
+    check(viol == 0, "--ortho rows = 8 base + 4 scalar ortho keys (ranges, bits=cc h vv, no dur, zeros, ts order)")
+    check(active == 24, "--ortho carries a token on all 24 active syllables")
+    check(all(all(row[k] == json.loads(base_rows[i])[k] for k in BASE_KEYS)
+              for i, row in enumerate(parsed)),
+          "--ortho keeps every base key value identical to the OFF rows")
+    check(r.stderr.count("wkhush-ortho: tokens=24") == 1, "stderr reports wkhush-ortho: tokens=24")
+    r2 = run(["--shorthand", "--jsonl", "--ortho", "--synth", "train_clean", "--fast"])
+    check(r.stdout == r2.stdout, "--ortho output is deterministic")
+
+    # combination with --fingerprints --phase0: ortho keys are appended last
+    rf = run(["--shorthand", "--jsonl", "--fingerprints", "--phase0", "--ortho",
+              "--synth", "train_clean", "--fast"])
+    check(rf.returncode == 0, "--fingerprints --phase0 --ortho exits 0")
+    pf = [json.loads(l) for l in lines_of(rf.stdout)]
+    check(all(list(x.keys()) == BASE_KEYS + FP_KEYS + PHASE0_KEYS + ORTHO_KEYS for x in pf),
+          "--fingerprints --phase0 --ortho = 8 base + 12 fp + 4 phase0 + 4 ortho keys")
+
+    # combination with --speak --self-echo: self rows carry zero ortho keys
+    rs = run(["--shorthand", "--jsonl", "--speak", "--self-echo", "--ortho",
+              "--synth", "self_loop_140", "--fast"])
+    check(rs.returncode == 0, "--ortho --speak --self-echo exits 0")
+    ps = [json.loads(l) for l in lines_of(rs.stdout)]
+    check(all(list(x.keys()) == BASE_KEYS + SELF_KEYS + ORTHO_KEYS for x in ps),
+          "--ortho --self-echo = 8 base + 4 self + 4 ortho keys")
+    tags = [x for x in ps if x["kind"] == "self_voice"]
+    check(len(tags) == 12 and all(x["ortho_coda"] == 0 and x["ortho_hell"] == 0 and x["ortho_voice"] == 0
+                                  and x["ortho_bits"] == "00000" for x in tags),
+          "self_voice tag rows carry zero ortho keys")
+
+    # the held syllable row is still emitted before later rows, with its own theta time
+    rp = run(["--shorthand", "--jsonl", "--ortho", "--fingerprints", "--synth", "train_tau140", "--fast"])
+    check(rp.returncode == 0, "--ortho --fingerprints train_tau140 exits 0")
+    pt = [json.loads(l) for l in lines_of(rp.stdout)]
+    check(all(x["ts_ms"] >= y["ts_ms"] for y, x in zip(pt, pt[1:])), "--ortho train_tau140 ts_ms stays monotonic")
+    check(any(x["kind"] == "echo_suppressed" for x in pt), "--ortho train_tau140 still carries echo rows")
 
 
 def test_tempo_adapt():
@@ -737,6 +823,7 @@ def main():
     base_rows = test_base_jsonl()
     test_fingerprints(base_rows)
     test_phase0(base_rows)
+    test_ortho(base_rows)
     test_tempo_adapt()
     test_hint_calib()
     test_text_mode()

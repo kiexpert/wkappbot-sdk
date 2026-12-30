@@ -143,6 +143,8 @@ struct WkPipe {
     bool phase0 = false;
     // ---- opt-in speaker-hint grid recalibration (default OFF) ----
     bool hint_calib = false;
+    // ---- opt-in orthogonal syllable token (default OFF) ----
+    bool ortho = false;
     int n_syll = 0;
     double sum_bc1 = 0.0;
     double sum_bc2 = 0.0;
@@ -202,12 +204,37 @@ void append_phase0(std::string& line, const Phase0Out& p0) {
     append_fixed(line, p0.aligned_residual, 3);
 }
 
+// Opt-in orthogonal token keys: ortho_coda, ortho_hell, ortho_voice, ortho_bits.
+// Non-syllable rows (null token or valid == 0) carry zeros / "00000".  The
+// bits string is the 5-bit code "cc h vv" (MSB -> LSB: coda 2b, hell 1b,
+// voice 2b); there is deliberately no duration bit.
+void append_ortho(std::string& line, const WkOrthoToken* o) {
+    int coda = 0, hell = 0, voice = 0;
+    if (o && o->valid) {
+        coda = o->coda & 3;
+        hell = o->hell & 1;
+        voice = o->voice & 3;
+    }
+    line += ",\"ortho_coda\":";
+    append_i64(line, coda);
+    line += ",\"ortho_hell\":";
+    append_i64(line, hell);
+    line += ",\"ortho_voice\":";
+    append_i64(line, voice);
+    char bits[6] = {(char)('0' + ((coda >> 1) & 1)), (char)('0' + (coda & 1)),
+                    (char)('0' + hell), (char)('0' + ((voice >> 1) & 1)),
+                    (char)('0' + (voice & 1)), 0};
+    line += ",\"ortho_bits\":\"";
+    line += bits;
+    line += "\"";
+}
+
 void emit_row(WkPipe* p, int64_t ts_ms, const char* kind, bool has_track, int64_t track_id,
               bool echo_suppressed, double tempo_delta, const char* status, const FpOut* fp,
               const char* source = WK_PIPE_SOURCE_ID, const SelfOut* self = nullptr,
-              const Phase0Out* p0 = nullptr) {
+              const Phase0Out* p0 = nullptr, const WkOrthoToken* ortho = nullptr) {
     std::string line;
-    line.reserve((fp ? 480 : 260) + (p->phase0 ? 100 : 0));
+    line.reserve((fp ? 480 : 260) + (p->phase0 ? 100 : 0) + (p->ortho ? 90 : 0));
     line += "{\"seq\":";
     append_u64(line, p->seq);
     line += ",\"ts_ms\":";
@@ -248,6 +275,7 @@ void emit_row(WkPipe* p, int64_t ts_ms, const char* kind, bool has_track, int64_
         const Phase0Out po = p0 ? *p0 : Phase0Out{};
         append_phase0(line, po);
     }
+    if (p->ortho) append_ortho(line, ortho);
     line += "}\n";
 
     write_line(p, line);
@@ -412,6 +440,13 @@ void wk_pipe_set_self_voice(WkPipe* p, int enabled) {
 
 int wk_pipe_self_voice_enabled(const WkPipe* p) { return p && p->self_voice ? 1 : 0; }
 
+void wk_pipe_set_ortho(WkPipe* p, int enabled) {
+    if (!p) return;
+    p->ortho = enabled != 0;
+}
+
+int wk_pipe_ortho_enabled(const WkPipe* p) { return p && p->ortho ? 1 : 0; }
+
 void wk_pipe_reset(WkPipe* p) {
     if (!p) return;
     p->seq = 0;
@@ -436,6 +471,10 @@ void wk_pipe_reset(WkPipe* p) {
 }
 
 int wk_pipe_push_event(WkPipe* p, const WkCapiEvent* ev) {
+    return wk_pipe_push_event_ortho(p, ev, nullptr);
+}
+
+int wk_pipe_push_event_ortho(WkPipe* p, const WkCapiEvent* ev, const WkOrthoToken* ortho) {
     if (!p || !ev) return 0;
     int64_t ts_ms = to_ms(ev->time_s);
     if (ts_ms < p->last_ts_ms) ts_ms = p->last_ts_ms;  // rows never go back in time
@@ -475,7 +514,7 @@ int wk_pipe_push_event(WkPipe* p, const WkCapiEvent* ev) {
             }
             emit_row(p, ts_ms, "syllable", true, id, false, 0.0, "active",
                      p->fingerprints ? &fp : nullptr, WK_PIPE_SOURCE_ID, nullptr,
-                     p->phase0 ? &p0 : nullptr);
+                     p->phase0 ? &p0 : nullptr, ortho);
             remember_syllable(p, ev->time_s, id);
             p->last_track_id = id;
             p->has_syllable = true;

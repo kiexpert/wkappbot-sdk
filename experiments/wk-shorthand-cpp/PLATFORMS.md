@@ -26,12 +26,12 @@
 
 | 파일 | 역할 |
 | --- | --- |
-| `tools/wkhush_cli.cpp` | CLI 본체 (`--shorthand --jsonl --fingerprints --phase0 --tempo-adapt --hint-calib --speak --self-echo`, stdin/WAV/RAW/synth 입력, SIGINT, fail-closed 파싱) |
-| `wk_shorthand_capi.h/.cpp` | C ABI (ABI 4: `WkCapiEvent` 끝에 `t0_ms/ipc/mixed_guard/aligned_residual`, `WkRunnerConfig` +`phase0`/`tempo_adapt`, `WkRunnerStats` +`onset_fft_count`), `WK_CAPI_EV_SELF_VOICE`, `wk_runner_set_pipe_fingerprints`/`_self_voice`/`_phase0`/`_hint_calib` |
-| `wk_shorthand_pipe.h/.cpp` | NDJSON 파이프 (기본 8키) + 옵트인 지문 확장 12키 + 옵트인 자가음성 확장 4키 (`self_suppressed`, `self_lag_ms`, `self_sim`, `self_ref`) + 옵트인 **음절 t₀(Syllable T-zero)** 확장 4키 (`t0_ms`, `ipc`, `mixed_guard`, `aligned_residual`) + 옵트인 `--hint-calib` speaker_hint `bc2` 격자 재보정(기본 OFF) |
+| `tools/wkhush_cli.cpp` | CLI 본체 (`--shorthand --jsonl --fingerprints --phase0 --tempo-adapt --hint-calib --ortho --speak --self-echo`, stdin/WAV/RAW/synth 입력, SIGINT, fail-closed 파싱) |
+| `wk_shorthand_capi.h/.cpp` | C ABI (ABI 4: `WkCapiEvent` 끝에 `t0_ms/ipc/mixed_guard/aligned_residual`, `WkRunnerConfig` +`phase0`/`tempo_adapt`, `WkRunnerStats` +`onset_fft_count`), `WK_CAPI_EV_SELF_VOICE`, `wk_runner_set_pipe_fingerprints`/`_self_voice`/`_phase0`/`_hint_calib`, 옵트인 `--ortho` additive (`wk_runner_set_ortho`/`_pipe_ortho`/`flush_ortho`/`ortho_count`/`last_ortho` + `WkOrthoToken`, ABI 4 구조체 무변경) |
+| `wk_shorthand_pipe.h/.cpp` | NDJSON 파이프 (기본 8키) + 옵트인 지문 확장 12키 + 옵트인 자가음성 확장 4키 (`self_suppressed`, `self_lag_ms`, `self_sim`, `self_ref`) + 옵트인 **음절 t₀(Syllable T-zero)** 확장 4키 (`t0_ms`, `ipc`, `mixed_guard`, `aligned_residual`) + 옵트인 **직교 토큰 `--ortho`** 확장 4키 (`ortho_coda`, `ortho_hell`, `ortho_voice`, `ortho_bits`) + 옵트인 `--hint-calib` speaker_hint `bc2` 격자 재보정(기본 OFF) |
 | `self_voice.hpp` | Self-Echo Suppressor (참조 마커 메모리 링, 20~400 ms 지연 정규화 상관, 파형 대조·국소 우세 검증) |
 | `self_voice_scenarios.hpp` | 무음 합성 루프백 시나리오 6종 (폰 스피커·마이크 호출 0) |
-| `lattice_runner.hpp`, `theta_pll_bezier.hpp`, `synth.hpp` | 기존 C++20 코어 (8밴드 에너지에서 `bc[1..6]`·`vtl_est`만 추가 계산, 기존 수치 불변) + `Phase0Analyzer` **음절 t₀** (옵트인·온셋당 512-pt FFT 1회·고정 버퍼·힙 할당 0) |
+| `lattice_runner.hpp`, `theta_pll_bezier.hpp`, `synth.hpp`, `ortho_token.hpp` | 기존 C++20 코어 (8밴드 에너지에서 `bc[1..6]`·`vtl_est`만 추가 계산, 기존 수치 불변) + `Phase0Analyzer` **음절 t₀** (옵트인·온셋당 512-pt FFT 1회·고정 버퍼·힙 할당 0) + `OrthoAnalyzer` **직교 토큰** (옵트인·고정 버퍼·스텝 중 힙 할당 0, `ortho_token.hpp`) |
 
 ---
 
@@ -43,6 +43,7 @@ CXX="zig c++" ./build.sh           # -> ./wkhush, ./wk_wkhush_contract_test, ./w
 ./wk_wkhush_contract_test          # C++ 파이프/지문 계약 테스트
 ./wk_self_voice_contract_test      # C++ 자기 목소리 계약 테스트 (무음 합성 루프백 케이스 ①②③)
 ./wk_phase0_contract_test          # C++ 음절 t₀(Syllable T-zero) 계약 테스트 + 3,600초 스트레스
+./wk_ortho_token_contract_test     # C++ 직교 음절 토큰(coda/hell/voice) 계약 테스트 + 3,600초 스트레스
 python3 tests/test_wkhush_cli.py   # CLI 계약 테스트 (stdin/WAV/SIGINT/fail-closed 포함)
 ```
 
@@ -59,6 +60,7 @@ cmake -S . -B build && cmake --build build --target wkhush wk_wkhush_contract_te
 ./wkhush --shorthand --jsonl --synth train_clean --fast | jq .kind
 ./wkhush --shorthand --jsonl --fingerprints --synth train_tau140 --fast > out.jsonl
 ./wkhush --shorthand --jsonl --phase0 --synth train_clean --fast              # 음절 t₀ 4키
+./wkhush --shorthand --jsonl --ortho --synth train_clean --fast               # 직교 토큰 4키 (coda/hell/voice/bits)
 ./wkhush --shorthand --jsonl --speak --synth loop          # Ctrl+C 까지 실시간, speak 훅은 stderr
 ./wkhush --shorthand --jsonl --speak --self-echo --synth self_loop_140 --fast   # [wkhush 목소리] 태그
 ./wkhush --shorthand --speak --self-echo --synth self_loop_140 --fast           # 텍스트 [wkhush 목소리]
@@ -86,6 +88,7 @@ adb shell "chmod +x /data/local/tmp/wkhush && /data/local/tmp/wkhush --shorthand
 - 앱내 스트리밍은 `libwk_shorthand_jni.so` + `ShorthandPipeAdapter` (기존 경로) 그대로.
 - `--fingerprints` 12키는 `wk_runner_set_pipe_fingerprints(h, 1)` 한 줄로 켠다 (JNI 브리지에는 아직 노출 안 함).
 - `--hint-calib`(`speaker_hint` `bc2` 격자 재보정)는 `wk_runner_set_pipe_hint_calib(h, 1)` 한 줄로 켠다(기본 OFF, JNI 브리지 미노출).
+- `--ortho`(직교 음절 토큰: `ortho_coda`/`ortho_hell`/`ortho_voice`/`ortho_bits`, dur 비트 없음)는 `wk_runner_set_ortho(h, 1)` + `wk_runner_set_pipe_ortho(h, 1)` 로 켠다(기본 OFF, JNI 브리지 미노출, ABI 4 구조체 무변경).
 - `--speak` 훅(Android): CLI는 `WKHUSH_SPEAK syl id=… t=… votes=…` 줄을 stderr로 보낸다.
   앱 어댑터는 `ExecTool.runWasm` → `WkhushSpeakBridge` → 기존 `SpeakTool.kt`(`speak` 도구, `TextToSpeech.speak`)로
   이 줄을 받아 속삭임 톤 프리셋(rate 0.85 · pitch 0.90 · volume 0.35)으로 발화한다. `--speak`를 명시한 실행에서만 동작하고

@@ -17,7 +17,8 @@ Python 기준본(`syllable-lattice-echo/lattice_lib.py` + `ThetaPLLBezierLong` r
 | 파일 | 역할 | 줄 수 |
 |---|---|---:|
 | `theta_pll_bezier.hpp` | `ThetaPLLBezierLong` (20ms 프레임, 127칸 원형/rebase 단조 deque, 3차 베지어 주기 곡선, 제로 힙 할당) + `TempoHinter` | 512 |
-| `lattice_runner.hpp` | `LatticeRunner` (10ms hop, 512 Hann 8밴드, **Overlapping Per-Syllable Lattice N=1/2/3/5**, **Echo Shadow Track**, 100/100 트랙·에코 캡, `on_event(const WkEvent&)` 훅, **음절 t₀(Syllable T-zero) `Phase0Analyzer`** — Event-Triggered Onset FFT) | 1376 |
+| `ortho_token.hpp` | **직교 음절 토큰 `OrthoAnalyzer`** (옵트인 `--ortho`): coda 2b + hell 1b + voice 2b, 128프레임 hop 이력·1.024 s 오디오 링·1024-pt ACF FFT, 전부 고정 버퍼(스텝 중 힙 할당 0) | 609 |
+| `lattice_runner.hpp` | `LatticeRunner` (10ms hop, 512 Hann 8밴드, **Overlapping Per-Syllable Lattice N=1/2/3/5**, **Echo Shadow Track**, 100/100 트랙·에코 캡, `on_event(const WkEvent&)` 훅, **음절 t₀(Syllable T-zero) `Phase0Analyzer`** — Event-Triggered Onset FFT, **`set_ortho` 옵트인 직교 토큰 이벤트 큐**) | 1567 |
 | `multi_track_engine.hpp` | `MultiTrackEngine` (N-트랙 병렬 팬아웃: 트랙마다 1개 `LatticeRunner` + 락프리 SPSC 링, 워커 스레드 풀, ko/en 쌍 라우팅 슬롯) | 197 |
 | `wk_shorthand_capi.h` | 얇은 `extern "C"` C ABI (ABI 4: ABI 3의 음절 t₀ `t0_ms/ipc/mixed_guard/aligned_residual`, `phase0`, `onset_fft_count` + `tempo_adapt` 추가) | 144 |
 | `wk_shorthand_capi.cpp` | C ABI 구현 (핸들 생성/리셋/부분 hop 캐리/콜백 트램폴린/통계) | 229 |
@@ -26,17 +27,18 @@ Python 기준본(`syllable-lattice-echo/lattice_lib.py` + `ThetaPLLBezierLong` r
 | `tools/compare_parity.py` | Python 기준본 `py_ref.json` 대비 27필드×36런=972 체크 비교기 | 159 |
 | `tools/time_py.py` · `tools/time_js.js` | 같은 6×6 입력으로 Python/JS 기준본 처리 시간 계측 | 71 / 58 |
 | `tests/test_theta_rebase.cpp` | 127칸 deque rebase 발동·overflow 0 단위 테스트 (상승 램프 5000프레임 → rebase 9757회, overflow 0 PASS) | 21 |
-| `wk_shorthand_pipe.h/.cpp` | 옵트인 NDJSON 파이프(기본 8키) + `--fingerprints` 지문 확장 12키 + `--self-echo` 자가음성 확장 4키 + `--phase0` 음절 t₀ 확장 4키 + `--hint-calib` speaker_hint bc2 격자 재보정(기본 OFF) | 167 / 576 |
+| `wk_shorthand_pipe.h/.cpp` | 옵트인 NDJSON 파이프(기본 8키) + `--fingerprints` 지문 확장 12키 + `--self-echo` 자가음성 확장 4키 + `--phase0` 음절 t₀ 확장 4키 + `--ortho` 직교 토큰 확장 4키(`ortho_coda`/`ortho_hell`/`ortho_voice`/`ortho_bits`) + `--hint-calib` speaker_hint bc2 격자 재보정(기본 OFF) | 182 / 615 |
 | `self_voice.hpp` | **Self-Echo Suppressor** — `--speak` 자기 목소리 참조 마커 링버퍼(메모리 전용)·20~400 ms 지연 정규화 상관·파형 대조 게이트 | 640 |
 | `self_voice_scenarios.hpp` | 무음 합성 루프백 시나리오 6종 (`self_loop_060/140/250`, `self_mix_alternate`, `self_mix_overlap`, `self_user_only`) + 기준 라벨 | 297 |
-| `tools/wkhush_cli.cpp` | **`wkhush` CLI** (`--shorthand --jsonl --fingerprints --phase0 --tempo-adapt --hint-calib --speak --self-echo`, stdin/WAV/RAW/synth, SIGINT, fail-closed) | 989 |
+| `tools/wkhush_cli.cpp` | **`wkhush` CLI** (`--shorthand --jsonl --fingerprints --phase0 --tempo-adapt --hint-calib --ortho --speak --self-echo`, stdin/WAV/RAW/synth, SIGINT, fail-closed) | 1046 |
 | `tests/test_wkhush_contract.cpp` | C++ 파이프/지문 계약 테스트 (합성 내장, 인자 불필요; `--hint-calib` 포함 258) | 396 |
 | `tests/test_self_voice_contract.cpp` | C++ Self-Echo Suppressor 계약 테스트 (케이스 ①②③, 무음 합성 루프백, 인자 불필요) | 455 |
 | `tests/test_phase0_contract.cpp` | C++ **음절 t₀(Syllable T-zero)** 계약 테스트: 임펄스/온셋 IPC·mixed_guard, 지연 반사/배경 사인 혼합, t₀ 정렬 시간 이동 불변, `onset_fft_count == emitted syllables`, 3,600초 스트레스(힙 0·µs/onset) | 720 |
 | `tests/test_multi_track_1024.cpp` | C++ **1,024트랙 포화** 계약 테스트: `max_tracks`/`max_echo_tracks` 클램프(512·1024 수용, 4096→1024, 0→1), `collect_events=0` 1,024트랙 생성 시 요청 바이트 < 512 MiB, 1스레드·4스레드 1,024트랙 전 트랙 완주·동일 카운트·루프 힙 할당 0·theta overflow 0, `max_tracks=1024` 옵트인 출력 동일 | 277 |
-| `tests/test_wkhush_cli.py` | CLI 계약 테스트 (무인자 안전: 바이너리 없으면 skip → exit 0; `--phase0`·`--tempo-adapt`·`--hint-calib` 포함 278) | 756 |
+| `tests/test_wkhush_cli.py` | CLI 계약 테스트 (무인자 안전: 바이너리 없으면 skip → exit 0; `--phase0`·`--tempo-adapt`·`--hint-calib`·`--ortho` 포함 295) | 843 |
+| `tests/test_ortho_token_contract.cpp` | C++ **직교 음절 토큰(ortho)** 계약 테스트: 개방/파열/비음/유음 coda 0/1/2/3, 단모음/이중모음 hell 0/1, 무성/기식/유성 voice 0/1/2, OFF 바이트 동일·키 스키마·결정성·비음절 0·결합, 3,600초 스트레스(힙 0·overflow 0·4,909) — 인메모리 합성, 70 | 769 |
 | `PLATFORMS.md` | 5개 플랫폼 빌드/문서 매트릭스 | 156 |
-| `build.sh` · `CMakeLists.txt` | 빌드 스크립트 (`wkhush`, `wk_wkhush_contract_test`, `wk_self_voice_contract_test`, `wk_phase0_contract_test`, `wk_multi_track_1024_test` 타깃 포함) | — |
+| `build.sh` · `CMakeLists.txt` | 빌드 스크립트 (`wkhush`, `wk_wkhush_contract_test`, `wk_self_voice_contract_test`, `wk_phase0_contract_test`, `wk_multi_track_1024_test`, `wk_ortho_token_contract_test` 타깃 포함) | — |
 
 ## 빌드
 
@@ -249,14 +251,14 @@ java -Dwk.pipe.fixtures=tests/fixtures -cp out:junit.jar:hamcrest.jar:kotlin-std
 
 ## `wkhush` CLI — 멀티플랫폼 프로토타입 (2026-12-29)
 
-확정 인터페이스는 **ASCII 영문 플래그 전용**이다: **`wkhush --shorthand --jsonl --fingerprints --phase0 --tempo-adapt --hint-calib --speak --self-echo`**.
+확정 인터페이스는 **ASCII 영문 플래그 전용**이다: **`wkhush --shorthand --jsonl --fingerprints --phase0 --tempo-adapt --hint-calib --ortho --speak --self-echo`**.
 기존 C ABI(`wk_shorthand_capi`)와 파이프(`wk_shorthand_pipe`)를 그대로 감싸는 얇은 실행 파일이며,
 기존 이벤트 수치(패리티 972/972)는 변경하지 않았다.
 
 ### 사용법
 
 ```sh
-wkhush --shorthand [--jsonl] [--fingerprints] [--phase0] [--tempo-adapt] [--hint-calib] [--speak] [--self-echo]
+wkhush --shorthand [--jsonl] [--fingerprints] [--phase0] [--tempo-adapt] [--hint-calib] [--ortho] [--speak] [--self-echo]
        [--wav FILE | --raw FILE | --synth NAME | --stdin]
        [--config NAME] [--chunk SAMPLES] [--fast]
 wkhush --version
@@ -271,6 +273,7 @@ wkhush --help
 | `--phase0` | 옵트인 **음절 t₀(Syllable T-zero)** 확장: 확정 음절마다 Event-Triggered Onset FFT 1회 → `t0_ms`, `ipc`, `mixed_guard`, `aligned_residual` 4키 추가 (**`--jsonl` 필수**; 없으면 fail-closed exit 2, 기본 OFF) |
 | `--tempo-adapt` | 옵트인 **배속 적응 θ-PLL 타이밍**: 추적 음절 주기가 200 ms 기준보다 짧을 때 엔벨로프 평활·피크 불응기·최소 게이트 연속 창을 주기에 맞춰 줄인다(빠른 발화/1.5×–2× 배속; 기본 OFF, 기준 이상이면 동작 불변) |
 | `--hint-calib` | 옵트인 **speaker_hint bc2 격자 재보정**: 러닝 평균 `bc2`의 4비트 하위 니블 격자를 기존 `[-12,-4]`(실제 음성/음악 99–100%에서 `q2=15` 포화) 대신 `[-5.4,+1.0]` 0.4 간격 16칸으로 바꿔 `q2` 포화를 없앤다 (**`--fingerprints` 필수**; 없으면 fail-closed exit 2, 기본 OFF, `speaker_hint`만 변경) |
+| `--ortho` | 옵트인 **직교 음절 토큰**: 기존 8밴드 Top-5 15-bit 코드는 그대로 두고 `ortho_coda`(0 개방/1 파열/2 비음/3 유음)·`ortho_hell`(0/1 이중모음·전이)·`ortho_voice`(0 무성/1 기식/2 유성)·`ortho_bits`(5-bit `"cc h vv"`) 4키 추가. `dur` 비트 없음 (**`--jsonl` 필수**; 없으면 fail-closed exit 2, 기본 OFF) |
 | `--speak` | **명시할 때만** 속삭임 TTS/훅 (`WKHUSH_SPEAK` stderr 줄; 기본 OFF). stdout은 그대로라 파이프 안전 |
 | `--self-echo` | **명시할 때만** `--speak` 자기 목소리가 마이크로 돌아온 것을 인지해 `[wkhush 목소리]` 태그(`self_voice`)로 출력하고 사용자 음절 전사에서 제거 (**`--speak` 필수**; 기본 OFF) |
 | `--wav FILE` | 16 kHz PCM16 WAV (모노, 스테레오는 다운믹스). 44.1 kHz·24 bit·비RIFF는 exit 2 |
@@ -282,8 +285,8 @@ wkhush --help
 | `--fast` | 파일/합성 입력의 실시간 페이싱 끄기 (테스트·벤치용) |
 
 - **종료 코드**: 정상 EOF 또는 `Ctrl+C` → **0** (마지막 승인 트랙에 `status:"ended"` 행 1개) / 사용·입력 오류 → **2** (stdout에 아무것도 쓰지 않음, fail-closed) / 런타임 실패 → 1.
-- **파싱 오류 fail-closed 예**: 알 수 없는 플래그, `--shorthand` 없음, `--fingerprints` without `--jsonl`, `--hint-calib` without `--fingerprints`, `--self-echo` without `--speak`, 값 없는 `--wav`, 없는 파일, 모르는 `--config`/`--synth`, 입력 소스 2개 — 모두 exit 2 + stderr 한 줄, stdout 0 B.
-- 요약 한 줄은 stderr로만 나간다 (`wkhush: source=… rows=… (syl=… rej=… echo=… tempo=… ended=…) audio=…s stop=eof|signal`). `--self-echo` 면 둘째 줄 `wkhush-self: refs_added=… refs_in_ring=… self_tags=… self_drop=… self_keep=… span_masked=… feature_cand=… wave_rej=…` 가 추가된다. `--phase0` 면 `wkhush-phase0: onset_fft=… syllables=… ratio=…` 줄이 추가된다(승인 음절 수 == 전대역 온셋 FFT 횟수 증명).
+- **파싱 오류 fail-closed 예**: 알 수 없는 플래그, `--shorthand` 없음, `--fingerprints` without `--jsonl`, `--hint-calib` without `--fingerprints`, `--ortho` without `--jsonl`, `--self-echo` without `--speak`, 값 없는 `--wav`, 없는 파일, 모르는 `--config`/`--synth`, 입력 소스 2개 — 모두 exit 2 + stderr 한 줄, stdout 0 B.
+- 요약 한 줄은 stderr로만 나간다 (`wkhush: source=… rows=… (syl=… rej=… echo=… tempo=… ended=…) audio=…s stop=eof|signal`). `--self-echo` 면 둘째 줄 `wkhush-self: refs_added=… refs_in_ring=… self_tags=… self_drop=… self_keep=… span_masked=… feature_cand=… wave_rej=…` 가 추가된다. `--phase0` 면 `wkhush-phase0: onset_fft=… syllables=… ratio=…` 줄이 추가된다(승인 음절 수 == 전대역 온셋 FFT 횟수 증명). `--ortho` 면 `wkhush-ortho: tokens=…` 줄이 추가된다.
 
 ### 예시
 
@@ -292,6 +295,7 @@ wkhush --shorthand --synth train_clean --fast                  # 사람용 1줄
 wkhush --shorthand --jsonl --synth train_clean --fast | jq .kind
 wkhush --shorthand --jsonl --fingerprints --synth train_tau140 --fast > meeting.jsonl
 wkhush --shorthand --jsonl --phase0 --synth train_clean --fast        # 음절 t₀ 4키 추가
+wkhush --shorthand --jsonl --ortho --synth train_clean --fast        # 직교 토큰 4키 추가
 wkhush --shorthand --jsonl --speak --synth loop                # Ctrl+C까지
 arecord -f S16_LE -r 16000 -c 1 -t raw | wkhush --shorthand --jsonl --stdin
 ```
@@ -504,6 +508,55 @@ stderr 둘째 줄: `wkhush-phase0: onset_fft=24 syllables=24 ratio=1.000`. C ABI
 - 상세 결과: `results/wkhush_hint_calib_validation.json`.
 - **한계**: 격자 상·하한은 공개 실음원 2종(강연 1인 + 음악 85트랙)의 러닝 평균 분포에서 나온 것으로, 그 범위 밖 화자(매우 낮은/높은 평균 `bc2`)는 이전처럼 가장자리로 포화한다(의도된 클램프). `speaker_hint` 는 여전히 익명 세션 태그 프로토타입이며 신원이 아니다. 첫 1–2행(첫 프레임 과도값)은 새 격자에서도 상단 칸에 들어간다(평균 0.11%).
 
+## 직교 음절 토큰 `ortho` (coda 2b + hell 1b + voice 2b) — 옵트인 `--ortho`, 기본 OFF
+
+> **A/B 실측 승자 공식의 C++/WASM 구현** (`/workspace/.token-ab-1136/REPORT.md`, 74음절×3seed×11조건=2,442클립):
+> 기존 **8밴드 Top-5 15-bit 코드와 ABI 4 구조체는 통째로 그대로 둔다.** Top-3 축소안(`ㅏ/ㅓ` 97.2%→2.8% 붕괴)과
+> `dur` 1b(변별 0·시드 불일치)는 **채택하지 않았고**, 8밴드 Top-5 옆에 직교 5-bit를 **옵트인 `ortho` 필드로 덧붙인다**.
+
+### 세 비트 (`ortho_token.hpp`, 스텝 중 힙 할당 0 · 고정 버퍼)
+
+| 필드 | 비트 | 정의 (실측 임계, `tokab.py` 기준 동일) |
+|---|---:|---|
+| `ortho_coda` | 2 | 0 개방 \| 1 파열 \| 2 비음 \| 3 유음. 리드 100 ms 잡음바닥(이벤트 전 450 ms 안 6프레임 블록 최소 중앙값) 감산 후 마지막 활성(`≥0.15·peak`) 프레임 뒤 tail: `≥3` 연속 프레임이 `≥0.002·peak`이면 murmur(지배 8밴드 `≥1`이면 유음, 아니면 비음), 1–2프레임이면 파열, 없으면 개방 |
+| `ortho_hell` | 1 | 활성 핵심(`≥0.25·peak`, 실패 시 `≥0.10·peak`) 앞/뒤 반쪽의 24 로그밴드(200–7800 Hz, 512-pt hop FFT 빈) 분포 Hellinger `√(1−Σ√(p·q)) ≥ 0.30` → 1 (이중모음·공명 전이) |
+| `ortho_voice` | 2 | 피크 프레임 중심 64 ms(1024 표본) 창 파워스펙트럼 − 2×리드 잡음 periodogram(3창 평균, 100 ms 리드) → ACF `r(lag)·r(2·lag)` 최대(lag 32..268 = 80–300 Hz). `<0.22` 0 무성/속삭임 \| `0.22–0.33` 1 반기식 \| `≥0.33` 2 유성 |
+
+- **`dur` 비트 없음** (합성기에서 seed 종속·변별 0으로 기각). 계약 테스트가 행 키에 `dur`가 없음을 검사한다.
+- 분석은 이벤트 앵커·지연 확정: 승인 음절의 경계 hop에서 대기 등록 → 128프레임(1.28 s) hop 이력(P·8밴드 E·24 로그밴드 HE)과 1.024 s 오디오 링으로 6-hop 정적(피크의 1% 미만) 또는 최대 400 ms 룩어헤드에서 확정, 스트림 끝에서는 `wk_runner_flush_ortho`로 flush. 오디오 끝은 마지막 5%-RMS 표본 + 14 ms 패드로 잘라 참조 클립(`#1630` v2)의 끝 조건을 재현한다(연속 침묵 꼬리가 모음 감쇠를 “파열”로 오분류하지 않게).
+- 확정 전까지 승인 음절 이벤트는 러너 안의 순서 보존 큐(64칸 고정)에 머물고 뒤의 이벤트도 같은 큐로 함께 배출된다 → `seq`/`ts_ms`가 거꾸로 가지 않고 `ts_ms`는 원래 경계 시각을 유지한다. `ortho` ON이어도 accepted/rejected/echo 카운트는 OFF와 동일하다.
+- 옵트인: `ortho` OFF(기본)면 분석기 자체가 없다(추가 메모리 8 B 포인터) — 기본 경로의 출력·JSONL·C ABI·3,600초 4,909는 **바이트 동일**.
+
+### JSONL (`--ortho`, `--jsonl` 필수, 기본 OFF)
+
+기본 8키 뒤(그리고 `--fingerprints` 12키 · `--phase0` 4키 뒤)에 스칼라 4키를 붙인다.비음절 행(`rejected`/`echo_suppressed`/`tempo_hint`/`self_voice`/`ended`)은 `0,0,0,"00000"`.
+
+```json
+{"seq":0,"ts_ms":200,"source":"wk-shorthand","kind":"syllable","track_id":"wk:syl:0","echo_suppressed":false,"tempo_delta":0.000,"status":"active","ortho_coda":0,"ortho_hell":0,"ortho_voice":2,"ortho_bits":"00010"}
+```
+
+- `ortho_bits` = 5비트 문자열 `"cc h vv"` (MSB→LSB: coda 2b, hell 1b, voice 2b; 위 표 2·1·2비트의 이어붙이기).
+- C ABI(additive only, ABI 4 구조체 무변경): `wk_runner_set_ortho(h, 1)` / `wk_runner_ortho(h)`, `wk_runner_set_pipe_ortho(h, 1)`, `wk_pipe_set_ortho(p, 1)` / `wk_pipe_ortho_enabled(p)`, `wk_pipe_push_event_ortho(p, ev, &tok)` (기존 `wk_pipe_push_event`는 0 토큰), `wk_runner_flush_ortho(h)`, `wk_runner_ortho_count(h)`, `wk_runner_last_ortho(h, &tok)`; 토큰은 `WkOrthoToken {coda,hell,voice,valid}`로 `WkCapiEvent` 옆에 전달. `build_wasm.sh` reactor export에 전부 포함.
+
+### 실측 (`#1630` v2 합성 음원, 호스트 x86_64 `wkhush --ortho`, 74음절×3seed=222클립/조건)
+
+결과 JSON: `results/wkhush_ortho_validation.json` (`tokab.py` 참조 비트와의 일치도 함께 기록).
+
+| 조건 | accepted | coda 4-class | 받침 유무 | murmur 종류 | hell: 이중모음→1 | hell: 단모음→0 | voice 분포 | tokab 참조 일치(coda/hell/voice) |
+|---|---:|---:|---:|---:|---:|---:|---|---|
+| clean (f0 120, br 0.3) | 222/222 | **212/222 = 95.5%** | **100%** (42/42) | **100%** (12/12) | **24/24** | 188/198 (FP 10) | v2 222 | **222/222 · 222/222 · 222/222** |
+| br000 (br 0.0) | 222/222 | 95.0% | 100% | 100% | 24/24 | 184/198 | v2 222 | 221/222 · 222/222 · 222/222 |
+| br050 (br 0.5) | 222/222 | 95.5% | 100% | 100% | 24/24 | 188/198 | v0 197 · **v1 25** | 222/222 · 222/222 · 221/222 |
+| br100 (f0 0, br 1.0 속삭임) | 222/222 | 95.5% | 100% | 100% | 20/24 | 193/198 | **v0 222** | 222/222 · 219/222 · 222/222 |
+| snr5 (차량 저역 +5 dB) | 84/222 (37.8%) | 70.2%* | — | — | 15/15 | 69/69 | v2 72·v1 11·v0 1 | 61/84 · 84/84 · 84/84 |
+| snr0 (0 dB) | 0/222 (0%) | — | — | — | — | — | — | — |
+
+- **BEFORE→AFTER**: 기본 경로의 8밴드 Top-5 토큰은 받침 유무 **0%**·murmur 종류 **0%**·유성↔속삭임 구분 81.1%(REPORT)였고, ortho 5-bit로 받침 유무 **100%**·murmur 종류 **100%**·이중모음 hell **24/24**·voiced↔whisper **100%** (clean v2 222 vs br100 v0 222)를 얻는다 — REPORT의 `A8ch`/`D8nd` 실측과 같은 방향·같은 수준.
+- clean/br*의 tokab 참조와의 100% 일치는 `tokab.py`(클립 단위 오프라인 기준) 비트와 스트리밍 구현이 같은 값을 낸다는 뜻이다. coda 4-class 95.5%의 10오분류는 모두 파열 받침이 유음/비음 murmur로 보이는 참조 고유 오류이고(‘받침 있음’은 100%), 파열 위치(각/갇/갑)나 중화 동음은 분리하지 못한다(REPORT와 같은 한계).
+- `snr5`의 낮은 accepted는 본 PR 이전 기본 러너가 저역 차량소음에서 무너지는 현상(별도 PR #1651 `--lowfreq-guard`가 다룸) 때문이며, 이벤트가 난 84클립에서 ortho는 참조와 hell 84/84·voice 84/84·coda 61/84 일치했다. `snr0`은 이벤트 0.
+- `3,600초` 스트레스 (`wk_ortho_token_contract_test` [7], ortho ON + phase0): 360,000 hop · accepted **4,909**(OFF 동일) · ortho 토큰 **4,909** · **힙 할당 0** · theta overflow **0** · **~1.61 s (≈2,240× 실시간, OFF 1.32 s)** · 순서 역전 0. 기본 스트레스(`bench stress --seconds 3600`, ortho OFF): 4,909 · allocs 0 · overflow 0 (무변경).
+- 계약 테스트: `wk_ortho_token_contract_test` **70 checks, 0 failed → PASS** (개방 0·파열 1·비음 2·유음 3, mono hell 0·diph hell 1, whisper v0·breathy v1·voiced v2, OFF 바이트 동일·8+4키 스키마·결정성·비음절 0·`bits` 일관·dur 없음·결합 8+12+4+4·수동 push·스트레스) · `tests/test_wkhush_cli.py` **295 checks, 0 failed → PASS** · 기존 C++ 계약 테스트 전원 PASS(258/38/71/26/28).
+
 ## 정직한 한계
 
 - 모든 RTF/메모리는 **호스트 x86_64 컨테이너 수치**다. Android NDK/ART 실기기 수치는 이 환경에 NDK 가 없어 측정하지 않았다.
@@ -530,6 +583,7 @@ stderr 둘째 줄: `wkhush-phase0: onset_fft=24 syllables=24 ratio=1.000`. C ABI
 - **ABI 3**에서 `WkCapiEvent` 끝에 `t0_ms/ipc/mixed_guard/aligned_residual`, `WkRunnerConfig` 끝에 `phase0`, `WkRunnerStats` 끝에 `onset_fft_count`를 추가했다(append-only). 기본 OFF 경로·패리티 27필드는 무변경이다.
 - **ABI 4**에서 `WkRunnerConfig` 끝에 `tempo_adapt`(1)만 추가했다(append-only, 기본 0). `WkCapiEvent`·`WkRunnerStats`·기본 경로·패리티 27필드는 무변경이다.
 - **음절 t₀(phase0)의 한계**: `t0_ms`·`ipc`·`mixed_guard`·`aligned_residual`은 합성 임펄스/온셋/반사/사인/노이즈 단위 테스트와 `train_clean`·`train_tau140`·3,600초 합성 스트림에서만 검증한 **진단 스칼라**다. 실제 사람 음성(FLEURS 등)에서의 잔차 분포·오플래그율·인식률 영향은 측정하지 않았다. 합성 모음(`train_clean` 등)은 위상이 무작위인 지속 하모닉이라 t₀가 창 중심(≈이벤트−10 ms)으로, `mixed_guard`는 0.35–0.99로 나온다 — 이 값은 "첫 어택의 임펄스성"을 판단하는 신뢰도이지 음절 인식 정답이 아니다. 3,600초 스트레스의 `µs/onset`(7–12 µs 추가분, 전체 ≈320 µs/onset)은 호스트 x86_64 수치이며 모바일에서는 미측정이다. `t0_ms`는 스트림 절대 시각(ms)이고 추정 불가 시 0, `mixed_guard`는 1, `aligned_residual`은 π(3.142)이다.
+- **직교 토큰(ortho)의 한계**: 실측은 `#1630` v2 **물리 대리 합성**(실제 사람 음색 아님)과 호스트 x86_64에서만 했다. 실제 사람 속삭임·폰 ARM 실기기·실음원 WER은 미측정이고, 임계값(coda/hell/voice)은 합성 프로브에서 정한 값이라 사람 데이터 재보정이 필요하다. 파열 받침 세부 장소(각/갇/갑)와 중화 동음은 분리하지 못하며(파열 받침 30클립 중 10개가 liquid/nasal murmur로 분류 — 참조와 동일한 오류), `--ortho` ON은 승인 음절 행을 최대 400 ms 늦게 내보낸다(순서·시각은 유지). 연속 발화에서 모음 감쇠 꼬리는 오디오 끝 14 ms 패드 규칙으로 참조 클립과 같은 끝 조건을 맞췄다.
 
 ## Releases
 

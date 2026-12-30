@@ -152,6 +152,43 @@ void wk_runner_set_resonance_enabled(WkRunnerHandle* h, int32_t enabled);
 void wk_runner_get_resonance_stats(WkRunnerHandle* h, WkResonanceStats* out);
 int32_t wk_runner_get_resonance_candidate(WkRunnerHandle* h, size_t index, WkResonanceCandidate* out);
 
+/* ---- opt-in orthogonal syllable token (ABI 4 additive, default OFF) -------
+ * The existing 8-band Top-5 15-bit token code and every ABI 4 record stay
+ * unchanged.  Switching this on adds an opt-in per-syllable orthogonal token
+ * computed from the same 512-point hop frames (no extra per-hop FFT):
+ *   coda   2 bits  0 open | 1 plosive | 2 nasal | 3 liquid
+ *                  (tail after the last active frame; >= 3 tail frames ->
+ *                  murmur, dominant 8-band >= 1 -> liquid, else nasal)
+ *   hell   1 bit   24 log-band (200-7800 Hz) Hellinger distance of the first
+ *                  vs second half of the loud core >= 0.30 (diphthong/glide)
+ *   voice  2 bits  noise-subtracted spectral ACF r(lag) * r(2 lag), 80-300 Hz,
+ *                  64 ms window at the peak frame: 0 unvoiced < 0.22 |
+ *                  1 breathy 0.22-0.33 | 2 voiced >= 0.33
+ * There is no duration bit (zero discrimination in the #1630 v2 A/B report).
+ *
+ * The token travels beside the unchanged WkCapiEvent as WkOrthoToken (through
+ * wk_pipe_push_event_ortho, or wk_runner_last_ortho inside a callback).
+ * With ortho on, accepted syllable events are held in order until the token is
+ * ready (at most 400 ms of coda lookahead); call wk_runner_flush_ortho(h) at
+ * end of stream before wk_runner_finish_pipe(h) to emit the last token.
+ * Default OFF -> every output and every existing call is byte-identical. */
+typedef struct WkOrthoToken {
+    int32_t coda;   /* 0 open | 1 plosive | 2 nasal | 3 liquid */
+    int32_t hell;   /* 0 | 1 */
+    int32_t voice;  /* 0 unvoiced | 1 breathy | 2 voiced */
+    int32_t valid;  /* 1 = computed for this syllable, 0 = zeros */
+} WkOrthoToken;
+void wk_runner_set_ortho(WkRunnerHandle* h, int32_t enabled);
+int32_t wk_runner_ortho(const WkRunnerHandle* h);
+/* Pipe row formatting + delivery of the token (no-op without an attached pipe). */
+void wk_runner_set_pipe_ortho(WkRunnerHandle* h, int32_t enabled);
+/* Finalize pending syllable tokens with the frames seen so far and emit the
+ * held events (end of stream).  Idempotent; no-op when ortho is OFF. */
+void wk_runner_flush_ortho(WkRunnerHandle* h);
+int64_t wk_runner_ortho_count(const WkRunnerHandle* h);
+/* Token carried by the last event delivered to the callback / pipe. */
+int32_t wk_runner_last_ortho(const WkRunnerHandle* h, WkOrthoToken* out);
+
 /* ---- library info ---- */
 const char* wk_shorthand_version(void);
 int32_t wk_shorthand_abi_version(void);

@@ -139,6 +139,21 @@ int wk_pipe_phase0_enabled(const WkPipe* p);
 void wk_pipe_set_hint_calib(WkPipe* p, int enabled);
 int wk_pipe_hint_calib_enabled(const WkPipe* p);
 
+/* ---- opt-in orthogonal token extension (default OFF) ----------------------
+ * When enabled every row keeps its existing keys in the same order and appends
+ * four scalar keys from the opt-in syllable token (wk_runner_set_ortho):
+ *   ortho_coda   0 open | 1 plosive | 2 nasal | 3 liquid
+ *   ortho_hell   0 | 1 (diphthong / formant transition)
+ *   ortho_voice  0 unvoiced | 1 breathy | 2 voiced
+ *   ortho_bits   5-bit binary string "cc h vv" (MSB -> LSB: coda, hell, voice)
+ * Non-syllable rows (rejected / echo_suppressed / tempo_hint / self_voice /
+ * ended) carry 0, 0, 0, "00000".  There is no duration bit.  The token is
+ * passed beside the unchanged WkCapiEvent (wk_pipe_push_event_ortho); a plain
+ * wk_pipe_push_event() row carries zeros.  Default OFF -> rows are unchanged. */
+void wk_pipe_set_ortho(WkPipe* p, int enabled);
+int wk_pipe_ortho_enabled(const WkPipe* p);
+int wk_pipe_push_event_ortho(WkPipe* p, const WkCapiEvent* ev, const WkOrthoToken* ortho);
+
 /* ---- runner integration (opt-in, default OFF) -----------------------------
  * A runner created by wk_runner_create() has no pipe: its event path is the
  * existing callback only.  wk_runner_enable_pipe() attaches a pipe to that

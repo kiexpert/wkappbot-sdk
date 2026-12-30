@@ -1,0 +1,345 @@
+{
+ "schema": "wkhush-ortho-validation-v1",
+ "synth": "#1630 v2 (experiments/wkhush-phys-whisper-synth)",
+ "panel": 74,
+ "seeds": [
+  20261230,
+  20269149,
+  20277068
+ ],
+ "conditions": {
+  "clean": {
+   "n_clips": 222,
+   "accepted": 222,
+   "missing_event": 0,
+   "accept_rate": 1.0,
+   "coda_confusion": {
+    "liquid->liquid": 3,
+    "nasal->nasal": 9,
+    "open->open": 180,
+    "plosive->liquid": 8,
+    "plosive->nasal": 2,
+    "plosive->plosive": 20
+   },
+   "coda_accuracy_on_accepted": 0.955,
+   "hell_glide_total": 24,
+   "hell_glide_hit": 24,
+   "hell_nonglide_total": 198,
+   "hell_nonglide_ok": 188,
+   "voice_hist": {
+    "2": 222
+   },
+   "voice_by_phonation": {
+    "f0=120.0,br=0.3->v2": 222
+   },
+   "agreement_with_tokab": {
+    "bits_ok": [
+     222,
+     222
+    ],
+    "coda_eq_tokab": [
+     222,
+     222
+    ],
+    "hell_eq_tokab": [
+     222,
+     222
+    ],
+    "voice_eq_tokab": [
+     222,
+     222
+    ]
+   }
+  },
+  "br000": {
+   "n_clips": 222,
+   "accepted": 222,
+   "missing_event": 0,
+   "accept_rate": 1.0,
+   "coda_confusion": {
+    "liquid->liquid": 3,
+    "nasal->nasal": 9,
+    "open->open": 179,
+    "open->plosive": 1,
+    "plosive->liquid": 8,
+    "plosive->nasal": 2,
+    "plosive->plosive": 20
+   },
+   "coda_accuracy_on_accepted": 0.95,
+   "hell_glide_total": 24,
+   "hell_glide_hit": 24,
+   "hell_nonglide_total": 198,
+   "hell_nonglide_ok": 184,
+   "voice_hist": {
+    "2": 222
+   },
+   "voice_by_phonation": {
+    "f0=120.0,br=0.0->v2": 222
+   },
+   "agreement_with_tokab": {
+    "bits_ok": [
+     222,
+     222
+    ],
+    "coda_eq_tokab": [
+     221,
+     222
+    ],
+    "hell_eq_tokab": [
+     222,
+     222
+    ],
+    "voice_eq_tokab": [
+     222,
+     222
+    ]
+   }
+  },
+  "br050": {
+   "n_clips": 222,
+   "accepted": 222,
+   "missing_event": 0,
+   "accept_rate": 1.0,
+   "coda_confusion": {
+    "liquid->liquid": 3,
+    "nasal->nasal": 9,
+    "open->open": 180,
+    "plosive->liquid": 8,
+    "plosive->nasal": 2,
+    "plosive->plosive": 20
+   },
+   "coda_accuracy_on_accepted": 0.955,
+   "hell_glide_total": 24,
+   "hell_glide_hit": 24,
+   "hell_nonglide_total": 198,
+   "hell_nonglide_ok": 188,
+   "voice_hist": {
+    "0": 197,
+    "1": 25
+   },
+   "voice_by_phonation": {
+    "f0=120.0,br=0.5->v0": 197,
+    "f0=120.0,br=0.5->v1": 25
+   },
+   "agreement_with_tokab": {
+    "bits_ok": [
+     222,
+     222
+    ],
+    "coda_eq_tokab": [
+     222,
+     222
+    ],
+    "hell_eq_tokab": [
+     222,
+     222
+    ],
+    "voice_eq_tokab": [
+     221,
+     222
+    ]
+   }
+  },
+  "br100": {
+   "n_clips": 222,
+   "accepted": 222,
+   "missing_event": 0,
+   "accept_rate": 1.0,
+   "coda_confusion": {
+    "liquid->liquid": 3,
+    "nasal->nasal": 9,
+    "open->open": 180,
+    "plosive->liquid": 8,
+    "plosive->nasal": 2,
+    "plosive->plosive": 20
+   },
+   "coda_accuracy_on_accepted": 0.955,
+   "hell_glide_total": 24,
+   "hell_glide_hit": 20,
+   "hell_nonglide_total": 198,
+   "hell_nonglide_ok": 193,
+   "voice_hist": {
+    "0": 222
+   },
+   "voice_by_phonation": {
+    "f0=None,br=1.0->v0": 222
+   },
+   "agreement_with_tokab": {
+    "bits_ok": [
+     222,
+     222
+    ],
+    "coda_eq_tokab": [
+     222,
+     222
+    ],
+    "hell_eq_tokab": [
+     219,
+     222
+    ],
+    "voice_eq_tokab": [
+     222,
+     222
+    ]
+   }
+  },
+  "snr5": {
+   "n_clips": 222,
+   "accepted": 84,
+   "missing_event": 138,
+   "accept_rate": 0.378,
+   "coda_confusion": {
+    "liquid->no_event": 3,
+    "nasal->no_event": 4,
+    "nasal->open": 4,
+    "nasal->plosive": 1,
+    "open->no_event": 121,
+    "open->open": 59,
+    "plosive->nasal": 10,
+    "plosive->no_event": 10,
+    "plosive->open": 10
+   },
+   "coda_accuracy_on_accepted": 0.702,
+   "hell_glide_total": 15,
+   "hell_glide_hit": 15,
+   "hell_nonglide_total": 69,
+   "hell_nonglide_ok": 69,
+   "voice_hist": {
+    "0": 1,
+    "1": 11,
+    "2": 72
+   },
+   "voice_by_phonation": {
+    "f0=120.0,br=0.3->v0": 1,
+    "f0=120.0,br=0.3->v1": 11,
+    "f0=120.0,br=0.3->v2": 72
+   },
+   "agreement_with_tokab": {
+    "bits_ok": [
+     84,
+     84
+    ],
+    "coda_eq_tokab": [
+     61,
+     84
+    ],
+    "hell_eq_tokab": [
+     84,
+     84
+    ],
+    "voice_eq_tokab": [
+     84,
+     84
+    ]
+   }
+  },
+  "snr0": {
+   "n_clips": 222,
+   "accepted": 0,
+   "missing_event": 222,
+   "accept_rate": 0.0,
+   "coda_confusion": {
+    "liquid->no_event": 3,
+    "nasal->no_event": 9,
+    "open->no_event": 180,
+    "plosive->no_event": 30
+   },
+   "coda_accuracy_on_accepted": 0.0,
+   "hell_glide_total": 0,
+   "hell_glide_hit": 0,
+   "hell_nonglide_total": 0,
+   "hell_nonglide_ok": 0,
+   "voice_hist": {},
+   "voice_by_phonation": {},
+   "agreement_with_tokab": {}
+  }
+ },
+ "thresholds": {
+  "coda_tail_rel": 0.002,
+  "coda_murmur_run": 3,
+  "loud_rel": 0.15,
+  "hell_thr": 0.3,
+  "voice_low": 0.22,
+  "voice_high": 0.33
+ },
+ "cli": {
+  "flag": "--ortho",
+  "keys": [
+   "ortho_coda",
+   "ortho_hell",
+   "ortho_voice",
+   "ortho_bits"
+  ],
+  "bits": "cc h vv (2+1+2 bits); no duration bit"
+ },
+ "host": {
+  "platform": "x86_64 Linux container, zig c++ 0.17.1, -O3 -ffp-contract=off",
+  "binary": "wkhush --shorthand --jsonl --ortho --fast"
+ },
+ "stress_3600s_ortho_on": {
+  "hops": 360000,
+  "accepted": 4909,
+  "ortho_tokens": 4909,
+  "heap_allocs_during_steps": 0,
+  "theta_overflow": 0,
+  "elapsed_s_on": 1.6,
+  "elapsed_s_off": 1.33,
+  "x_realtime_on": 2246,
+  "event_order_reversed": 0,
+  "note": "wk_ortho_token_contract_test [7]: LatticeRunner N=5 echo=1 phase0=1, 5-syllable train loop; same as bench stress"
+ },
+ "stress_3600s_default_off": {
+  "accepted": 4909,
+  "heap_allocs_during_steps": 0,
+  "theta_overflow": 0,
+  "x_realtime": 2787,
+  "note": "wk_shorthand_bench stress --seconds 3600 (default path, ortho OFF): accepted 4,909, allocs 0, overflow 0, ~2,600-2,900x realtime; byte-identical to pre-change"
+ },
+ "contract_tests": {
+  "wk_ortho_token_contract_test": {
+   "checks": 70,
+   "failed": 0,
+   "status": "PASS"
+  },
+  "tests/test_wkhush_cli.py": {
+   "checks": 295,
+   "failed": 0,
+   "status": "PASS"
+  },
+  "existing_cpp": {
+   "wk_wkhush_contract_test": "258/0 PASS",
+   "wk_self_voice_contract_test": "38/0 PASS",
+   "wk_phase0_contract_test": "71/0 PASS",
+   "wk_multi_track_1024_test": "26/0 PASS",
+   "wk_resonance_candidate_test": "28/0 PASS"
+  }
+ },
+ "before_after": {
+  "existing_token_8band_top5_15bit": "unchanged (no code/ABI change)",
+  "coda_presence_clean": {
+   "before": "0.0% (8-band Top-5 cannot see coda)",
+   "after": "100% (42/42 coda clips, 180/180 open)"
+  },
+  "coda_murmur_type_clean": {
+   "before": "0.0%",
+   "after": "100% (12/12 nasal vs liquid)"
+  },
+  "coda_4class_clean": {
+   "accuracy": "95.5% (212/222, same confusion as tokab reference; 10 plosive->murmur)"
+  },
+  "hell_diphthong_glide_clean": {
+   "before": "n/a",
+   "after": "24/24 = 100% (monophthong 188/198 = 95.0%)"
+  },
+  "voice_voiced_vs_whisper": {
+   "clean_voice2": 222,
+   "whisper_br100_voice0": 222,
+   "separation": "100%"
+  },
+  "voice_breathy_br050": {
+   "v1": 25,
+   "v0": 197,
+   "of": 222
+  }
+ }
+}

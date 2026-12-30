@@ -21,10 +21,13 @@
 #include <cstring>
 #include <algorithm>
 #include <array>
+#include <memory>
+#include <new>
 #include <vector>
 
 #include "theta_pll_bezier.hpp"
 #include "resonance_candidates.hpp"
+#include "ortho_token.hpp"
 
 namespace wk {
 
@@ -335,6 +338,13 @@ struct WkEvent {
     double ipc = 0.0;             // inter-band phase coherence 0..1
     double mixed_guard = 0.0;     // Mixed Guard Band energy share 0..1
     double aligned_residual = 0.0;  // energy-weighted mean |aligned phase residual| (rad)
+    // opt-in orthogonal syllable token (LatticeRunner::set_ortho; 0 when off).
+    // Valid only on accepted syllable events while ortho is enabled; every
+    // other event and the default path carry zeros.
+    uint8_t ortho_coda = 0;   // 0 open | 1 plosive | 2 nasal | 3 liquid
+    uint8_t ortho_hell = 0;   // 0 | 1 (diphthong / formant transition)
+    uint8_t ortho_voice = 0;  // 0 unvoiced | 1 breathy | 2 voiced
+    uint8_t ortho_valid = 0;  // 1 when computed for this syllable
 };
 
 using WkEventHook = void (*)(const WkEvent& ev, void* ctx);
@@ -474,6 +484,10 @@ public:
         hinter_.reset();
         phase0_.reset();
         resonance_.reset();
+        if (ortho_) {
+            ortho_->az.reset();
+            ortho_->q_head = ortho_->q_tail = ortho_->q_count = 0;
+        }
         buf_.fill(0);
         audio_ring_.fill(0);
         total_samples_ = 0;
@@ -538,6 +552,36 @@ public:
     }
     void set_lang(int32_t lang) { lang_ = lang; }
     void set_resonance_enabled(bool enabled) { resonance_.enable(enabled); }
+
+    // ---- opt-in orthogonal syllable token (coda 2b + hell 1b + voice 2b) ----
+    // Default OFF: every existing path is byte-identical.  When switched on,
+    // the analyzer is created once here (outside the stream loop); every step
+    // afterwards uses its fixed buffers only (zero heap allocation in step()).
+    // Accepted syllable events are held behind an in-order queue until the
+    // deferred token (<= 400 ms coda lookahead) is ready.
+    static constexpr int kOrthoQueueCap = 64;
+    void set_ortho(bool on) {
+        if (on) {
+            if (!ortho_) {
+                ortho_.reset(new (std::nothrow) OrthoState());
+                if (!ortho_) return;
+            }
+            ortho_->az.reset();
+            ortho_->q_head = ortho_->q_tail = ortho_->q_count = 0;
+        } else if (ortho_) {
+            flush_ortho();
+            ortho_.reset();
+        }
+    }
+    bool ortho_enabled() const { return (bool)ortho_; }
+    int64_t ortho_count() const { return ortho_ ? ortho_->az.analyzed_count() : 0; }
+    // Finalize every pending syllable token with the frames seen so far and
+    // emit the held events (end of stream).  Idempotent; no-op when off.
+    void flush_ortho() {
+        if (!ortho_) return;
+        ortho_->az.finalize_all(hop_idx_);
+        flush_ortho_ready();
+    }
     const ResonanceCandidates& resonance() const { return resonance_; }
 
     // Feed exactly one 10 ms hop: 160 int16 samples starting at hop[offset].
@@ -559,6 +603,7 @@ public:
         bool has_be = false;
         bool has_resonance_fft = false;
         double spectrum_power = 0.0;
+        double frame_pw = 0.0;
         std::array<double, 8> be{};
         if (hop_idx_ >= 3) {
             double pw = 0.0;
@@ -567,6 +612,7 @@ public:
                 tmp_[i] = x;
                 pw += x * x;
             }
+            frame_pw = pw;
             spectrum_power = pw / kNfft;
             const bool original_fft = pw >= tb.power_floor;
             if (original_fft || (resonance_.enabled() && spectrum_power >= 3.16227766017e-8)) {
@@ -586,6 +632,38 @@ public:
         }
 
         resonance_.observe(re_, im_, spectrum_power, has_resonance_fft, total_samples_ * 1000 / kSR);
+
+        // ---- opt-in orthogonal token analyzer (set_ortho; default OFF) ----
+        if (ortho_) {
+            // The analyzer's hop frame is the runner's 512-point frame: hop h
+            // equals the reference frame h-3 ([160(h-3), 160(h-3)+512)).
+            double opw = 0.0;
+            bool ohave = false;
+            if (hop_idx_ >= 3) {
+                opw = frame_pw;
+                ohave = has_be;
+            } else {
+                for (int i = 0; i < kNfft; ++i) {
+                    const double x = buf_[i] / 32768.0;
+                    opw += x * x;
+                }
+                ohave = opw >= tb.power_floor;
+                if (ohave) {
+                    for (int i = 0; i < kNfft; ++i) {
+                        re_[i] = (buf_[i] / 32768.0) * tb.hann[i];
+                        im_[i] = 0.0;
+                    }
+                    fft512(re_, im_, tb);
+                    be.fill(0.0);
+                    for (int k = 0; k <= kNfft / 2; ++k) {
+                        const int band = tb.band_of_bin[k];
+                        if (band >= 0) be[band] += re_[k] * re_[k] + im_[k] * im_[k];
+                    }
+                }
+            }
+            ortho_->az.push_hop(hop_idx_, hop + offset, opw, ohave ? be.data() : nullptr, ohave,
+                                ohave ? re_ : nullptr, ohave ? im_ : nullptr);
+        }
 
         // ---- per-20 ms theta-PLL frame (every 2 hops) ----
         if ((hop_idx_ & 1) == 1 && hop_idx_ >= 1) {
@@ -848,6 +926,10 @@ public:
             m_.sum_echo_frames += ne;
             ++m_.n_theta_frames;
         }
+        if (ortho_) {
+            ortho_->az.progress(hop_idx_);
+            flush_ortho_ready();
+        }
         resonance_.finish_hop();
     }
 
@@ -1040,7 +1122,86 @@ private:
         ev.aligned_residual = r3(r.aligned_residual);
     }
 
-    inline void emit(const WkEvent& ev) { on_event(ev); }
+    inline void emit(const WkEvent& ev) {
+        if (!ortho_) {
+            on_event(ev);
+            return;
+        }
+        // Opt-in ortho token: a confirmed syllable waits until its deferred
+        // token is ready (coda tail lookahead); events behind it queue in
+        // order so sequence and timestamps never run backwards.
+        if (ev.kind == WK_EV_SYLLABLE) {
+            const int slot = ortho_->az.register_pending(hop_idx_);
+            queue_ortho_event(ev, slot);
+        } else {
+            if (ortho_->q_count == 0) {
+                on_event(ev);
+                return;
+            }
+            queue_ortho_event(ev, -1);
+        }
+        flush_ortho_ready();
+    }
+
+    struct QueuedEmit {
+        WkEvent ev;
+        int16_t slot = -1;
+        bool ready = false;
+    };
+    struct OrthoState {
+        OrthoAnalyzer az;
+        QueuedEmit q[kOrthoQueueCap];
+        int q_head = 0;
+        int q_tail = 0;
+        int q_count = 0;
+    };
+
+    void queue_ortho_event(const WkEvent& ev, int slot) {
+        if (!ortho_) return;
+        if (ortho_->q_count >= kOrthoQueueCap) {
+            ortho_->az.finalize_all(hop_idx_);
+            flush_ortho_ready();
+            if (ortho_->q_count >= kOrthoQueueCap) {
+                on_event(ev);  // last resort; unreachable in practice (<= 400 ms hold)
+                return;
+            }
+        }
+        QueuedEmit& q = ortho_->q[ortho_->q_tail];
+        q.ev = ev;
+        q.slot = (int16_t)slot;
+        q.ready = false;
+        ortho_->q_tail = (ortho_->q_tail + 1) % kOrthoQueueCap;
+        ++ortho_->q_count;
+    }
+
+    void flush_ortho_ready() {
+        if (!ortho_) return;
+        int slot = -1;
+        OrthoToken tok;
+        while (ortho_->az.take_ready(slot, tok)) {
+            int i = ortho_->q_head;
+            for (int n = 0; n < ortho_->q_count; ++n) {
+                QueuedEmit& q = ortho_->q[i];
+                if (q.slot == slot && !q.ready) {
+                    q.ev.ortho_coda = tok.coda;
+                    q.ev.ortho_hell = tok.hell;
+                    q.ev.ortho_voice = tok.voice;
+                    q.ev.ortho_valid = 1;
+                    q.ready = true;
+                    break;
+                }
+                i = (i + 1) % kOrthoQueueCap;
+            }
+        }
+        while (ortho_->q_count > 0) {
+            QueuedEmit& h = ortho_->q[ortho_->q_head];
+            if (h.slot >= 0 && !h.ready) break;
+            const WkEvent e = h.ev;
+            ortho_->q_head = (ortho_->q_head + 1) % kOrthoQueueCap;
+            --ortho_->q_count;
+            on_event(e);
+        }
+    }
 
     template <class V, class T>
     static inline void push_cap(V& v, const T& x) {
@@ -1339,6 +1500,7 @@ private:
     TempoHinter hinter_;
     Phase0Analyzer phase0_;
     ResonanceCandidates resonance_;
+    std::unique_ptr<OrthoState> ortho_;  // opt-in orthogonal token (null when OFF)
 
     std::array<int16_t, kBufLen> buf_{};
     std::array<int16_t, kRingLen> audio_ring_{};

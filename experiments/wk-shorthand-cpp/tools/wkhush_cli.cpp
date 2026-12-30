@@ -2,7 +2,7 @@
 // C ABI (wk_shorthand_capi.cpp) + the opt-in NDJSON pipe (wk_shorthand_pipe.cpp).
 //
 //   wkhush --shorthand [--jsonl] [--fingerprints] [--phase0] [--tempo-adapt]
-//          [--hint-calib] [--speak]
+//          [--hint-calib] [--ortho] [--speak]
 //          [--wav FILE | --raw FILE | --synth NAME | --stdin]
 //          [--config NAME] [--chunk SAMPLES] [--fast]
 //   wkhush --version
@@ -13,6 +13,10 @@
 // --fingerprints (requires --jsonl): append 12 scalar fingerprint keys.
 // --hint-calib (requires --fingerprints): recalibrated bc2 grid for speaker_hint
 //              (running-mean bc2 [-5.4, +1.0], 16 bins of 0.4; default OFF).
+// --ortho (requires --jsonl): opt-in orthogonal syllable token: append
+//              ortho_coda (0 open/1 plosive/2 nasal/3 liquid), ortho_hell (0/1),
+//              ortho_voice (0 unvoiced/1 breathy/2 voiced), ortho_bits (5-bit
+//              "cc h vv"); no duration bit; default OFF.
 // --speak: opt-in speak hook, default OFF; writes WKHUSH_SPEAK lines to stderr
 //          (and a soft BEL when stderr is a terminal) for accepted syllables.
 //          stdout stays pure so `wkhush --shorthand --jsonl | jq` is safe.
@@ -177,7 +181,7 @@ void print_usage(FILE* f) {
         "\n"
         "usage:\n"
         "  wkhush --shorthand [--jsonl] [--fingerprints] [--phase0] [--tempo-adapt]\n"
-        "         [--hint-calib] [--speak] [--self-echo] [--wav FILE | --raw FILE | --synth NAME | --stdin]\n"
+        "         [--hint-calib] [--ortho] [--speak] [--self-echo] [--wav FILE | --raw FILE | --synth NAME | --stdin]\n"
         "         [--config NAME] [--chunk SAMPLES] [--fast]\n"
         "  wkhush --version\n"
         "  wkhush --help\n"
@@ -196,6 +200,12 @@ void print_usage(FILE* f) {
         "  --hint-calib    opt-in speaker-hint bc2 grid recalibration: 16 bins of 0.4\n"
         "                  over running-mean bc2 [-5.4, +1.0] instead of [-12, -4]\n"
         "                  (requires --fingerprints); default OFF\n"
+        "  --ortho         opt-in orthogonal syllable token (the existing 8-band Top-5\n"
+        "                  15-bit code stays unchanged): appends ortho_coda (0 open,\n"
+        "                  1 plosive, 2 nasal, 3 liquid), ortho_hell (0/1 diphthong),\n"
+        "                  ortho_voice (0 unvoiced, 1 breathy, 2 voiced) and ortho_bits\n"
+        "                  (5-bit \"cc h vv\"); no duration bit (requires --jsonl);\n"
+        "                  default OFF\n"
         "  --speak         opt-in speak hook on stderr; default OFF\n"
         "  --self-echo     detect the spoken self voice returning to the mic and tag it\n"
         "                  [wkhush 목소리] (kind self_voice, removed from user syllables);\n"
@@ -221,6 +231,7 @@ struct Options {
     bool phase0 = false;
     bool tempo_adapt = false;
     bool hint_calib = false;
+    bool ortho = false;
     bool speak = false;
     bool self_echo = false;
     bool fast = false;
@@ -279,6 +290,8 @@ int parse_args(int argc, char** argv, Options* o) {
             o->tempo_adapt = true;
         } else if (a == "--hint-calib") {
             o->hint_calib = true;
+        } else if (a == "--ortho") {
+            o->ortho = true;
         } else if (a == "--speak") {
             o->speak = true;
         } else if (a == "--self-echo") {
@@ -333,6 +346,10 @@ int parse_args(int argc, char** argv, Options* o) {
     }
     if (o->hint_calib && !o->fingerprints) {
         std::fprintf(stderr, "wkhush: --hint-calib requires --fingerprints\n");
+        return 2;
+    }
+    if (o->ortho && !o->jsonl) {
+        std::fprintf(stderr, "wkhush: --ortho requires --jsonl\n");
         return 2;
     }
     if (o->self_echo && !o->speak) {
@@ -488,13 +505,20 @@ struct CliCtx {
 // before they are classified and emitted.
 constexpr double kSelfHoldS = 1.10;
 
+struct HeldEvent {
+    WkCapiEvent ev{};
+    WkOrthoToken tok{};
+};
+
 struct SelfEchoCtx {
     bool enabled = false;
+    bool ortho = false;
     bool scenario_refs = false;  // scenario preloaded its own reference markers
+    WkRunnerHandle* runner = nullptr;
     CliCtx* cli = nullptr;
     WkPipe* pipe = nullptr;
     wk::sv::SelfVoiceSuppressor sv;
-    std::vector<WkCapiEvent> pending;
+    std::vector<HeldEvent> pending;
     size_t det_tags = 0;
     int self_tags = 0;
     int self_drops = 0;
@@ -562,9 +586,12 @@ void cli_event(const WkCapiEvent* ev, void* user) {
 }
 
 // ---- self-echo pipeline ----------------------------------------------------
-void self_emit_user_event(SelfEchoCtx* sc, const WkCapiEvent* ev) {
+void self_emit_user_event(SelfEchoCtx* sc, const WkCapiEvent* ev, const WkOrthoToken* tok) {
     ++sc->events_out;
-    if (sc->pipe) wk_pipe_push_event(sc->pipe, ev);
+    if (sc->pipe) {
+        if (sc->ortho) wk_pipe_push_event_ortho(sc->pipe, ev, tok);
+        else wk_pipe_push_event(sc->pipe, ev);
+    }
     CliCtx* cli = sc->cli;
     if (!cli) return;
     note_event(ev, cli);
@@ -588,7 +615,14 @@ void self_emit_tag(SelfEchoCtx* sc, const wk::sv::Detection& d) {
     sev.gain = std::round(d.gain * 1000.0) / 1000.0;
     sev.env = std::round(d.env_corr * 1000.0) / 1000.0;
     ++sc->events_out;
-    if (sc->pipe) wk_pipe_push_event(sc->pipe, &sev);
+    if (sc->pipe) {
+        if (sc->ortho) {
+            const WkOrthoToken zero{};
+            wk_pipe_push_event_ortho(sc->pipe, &sev, &zero);
+        } else {
+            wk_pipe_push_event(sc->pipe, &sev);
+        }
+    }
     CliCtx* cli = sc->cli;
     if (cli) {
         note_event(&sev, cli);
@@ -611,7 +645,7 @@ void self_drain_tags(SelfEchoCtx* sc, double cutoff_s) {
     }
 }
 
-void self_handle_event(SelfEchoCtx* sc, const WkCapiEvent* ev) {
+void self_handle_event(SelfEchoCtx* sc, const WkCapiEvent* ev, const WkOrthoToken* tok) {
     if (ev->kind == WK_CAPI_EV_SYLLABLE) {
         const int span = sc->sv.span_at(ev->time_s);
         if (span >= 0) {
@@ -622,7 +656,7 @@ void self_handle_event(SelfEchoCtx* sc, const WkCapiEvent* ev) {
             }
             ++sc->self_keeps;  // another voice overlapping the echo: keep it
         }
-        self_emit_user_event(sc, ev);
+        self_emit_user_event(sc, ev, tok);
         return;
     }
     if (ev->kind == WK_CAPI_EV_ECHO_SUPPRESSED || ev->kind == WK_CAPI_EV_REJECTED ||
@@ -632,22 +666,26 @@ void self_handle_event(SelfEchoCtx* sc, const WkCapiEvent* ev) {
             return;
         }
     }
-    self_emit_user_event(sc, ev);
+    self_emit_user_event(sc, ev, tok);
 }
 
 void self_flush(SelfEchoCtx* sc, double cutoff_s, bool all) {
-    while (!sc->pending.empty() && (all || sc->pending.front().time_s <= cutoff_s)) {
-        const WkCapiEvent ev = sc->pending.front();
+    while (!sc->pending.empty() && (all || sc->pending.front().ev.time_s <= cutoff_s)) {
+        const HeldEvent he = sc->pending.front();
         sc->pending.erase(sc->pending.begin());
-        self_drain_tags(sc, ev.time_s);
-        self_handle_event(sc, &ev);
+        self_drain_tags(sc, he.ev.time_s);
+        self_handle_event(sc, &he.ev, &he.tok);
     }
     self_drain_tags(sc, all ? 1e30 : cutoff_s);
 }
 
 void self_raw_event(const WkCapiEvent* ev, void* user) {
     if (!ev || !user) return;
-    static_cast<SelfEchoCtx*>(user)->pending.push_back(*ev);
+    SelfEchoCtx* sc = static_cast<SelfEchoCtx*>(user);
+    HeldEvent he;
+    he.ev = *ev;
+    if (sc->ortho && sc->runner) wk_runner_last_ortho(sc->runner, &he.tok);
+    sc->pending.push_back(he);
 }
 
 struct JsonlOutput {
@@ -739,6 +777,9 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "wkhush: runner create failed\n");
         return 1;
     }
+    // Opt-in orthogonal syllable token: analysis ON here; rows get the four
+    // ortho_* keys only when the pipe's ortho extension is also switched on.
+    if (opt.ortho) wk_runner_set_ortho(h, 1);
 
     CliCtx ctx;
     ctx.text = !opt.jsonl;
@@ -751,6 +792,8 @@ int main(int argc, char** argv) {
     wk_pipe_config_default(&pc);
     SelfEchoCtx sc;
     sc.enabled = opt.self_echo;
+    sc.ortho = opt.ortho;
+    sc.runner = h;
     sc.cli = &ctx;
     WkPipe* manual_pipe = nullptr;
     JsonlOutput jsonl_output;
@@ -767,6 +810,7 @@ int main(int argc, char** argv) {
         if (opt.fingerprints) wk_pipe_set_fingerprints(manual_pipe, 1);
         if (opt.phase0) wk_pipe_set_phase0(manual_pipe, 1);
         if (opt.hint_calib) wk_pipe_set_hint_calib(manual_pipe, 1);
+        if (opt.ortho) wk_pipe_set_ortho(manual_pipe, 1);
         sc.pipe = manual_pipe;
         wk_runner_set_callback(h, &self_raw_event, &sc);
     } else {
@@ -778,6 +822,7 @@ int main(int argc, char** argv) {
         if (opt.fingerprints) wk_runner_set_pipe_fingerprints(h, 1);
         if (opt.phase0) wk_runner_set_pipe_phase0(h, 1);
         if (opt.hint_calib) wk_runner_set_pipe_hint_calib(h, 1);
+        if (opt.ortho) wk_runner_set_pipe_ortho(h, 1);
         if (ctx.text || ctx.speak) wk_runner_set_callback(h, &cli_event, &ctx);
     }
 
@@ -930,6 +975,9 @@ int main(int argc, char** argv) {
     const bool stopped_by_signal = g_stop != 0;
 
     wk_runner_flush_partial(h);
+    // Opt-in ortho: finalize the pending syllable tokens with the frames seen
+    // so far (emits the held syllable events before the ended row).
+    if (opt.ortho) wk_runner_flush_ortho(h);
     int ended = 0;
     if (opt.self_echo) {
         sc.sv.flush_partial();
@@ -975,6 +1023,9 @@ int main(int argc, char** argv) {
                                      : (onset_fft == 0 ? 1.0 : 0.0);
         std::fprintf(stderr, "wkhush-phase0: onset_fft=%lld syllables=%lld ratio=%.3f\n", onset_fft, syl,
                      ratio);
+    }
+    if (opt.ortho) {
+        std::fprintf(stderr, "wkhush-ortho: tokens=%lld\n", (long long)wk_runner_ortho_count(h));
     }
     WkResonanceStats rs{};
     wk_runner_get_resonance_stats(h, &rs);

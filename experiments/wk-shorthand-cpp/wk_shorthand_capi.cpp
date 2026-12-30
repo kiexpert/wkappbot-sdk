@@ -14,6 +14,8 @@ struct WkRunnerHandle {
     int32_t carry_len = 0;
     int16_t carry[wk::kHop] = {0};
     WkPipe* pipe = nullptr;   /* opt-in NDJSON pipe; NULL = default OFF */
+    int32_t ortho = 0;        /* opt-in orthogonal syllable token; default OFF */
+    WkOrthoToken last_ortho{}; /* token carried by the last delivered event */
 };
 
 namespace {
@@ -47,7 +49,14 @@ void capi_trampoline(const wk::WkEvent& e, void* ctx) {
     ce.ipc = e.ipc;
     ce.mixed_guard = e.mixed_guard;
     ce.aligned_residual = e.aligned_residual;
-    if (h->pipe) wk_pipe_push_event(h->pipe, &ce);
+    h->last_ortho.coda = (int32_t)e.ortho_coda;
+    h->last_ortho.hell = (int32_t)e.ortho_hell;
+    h->last_ortho.voice = (int32_t)e.ortho_voice;
+    h->last_ortho.valid = (int32_t)e.ortho_valid;
+    if (h->pipe) {
+        if (h->ortho) wk_pipe_push_event_ortho(h->pipe, &ce, &h->last_ortho);
+        else wk_pipe_push_event(h->pipe, &ce);
+    }
     if (h->cb) h->cb(&ce, h->user);
 }
 
@@ -112,6 +121,7 @@ void wk_runner_destroy(WkRunnerHandle* h) {
 
 void wk_runner_reset(WkRunnerHandle* h, const WkRunnerConfig* cfg) {
     if (!h) return;
+    h->last_ortho = WkOrthoToken{};
     if (cfg) {
         h->runner.init(to_cpp(cfg));
         h->runner.set_event_hook(&capi_trampoline, h);
@@ -125,6 +135,42 @@ void wk_runner_reset(WkRunnerHandle* h, const WkRunnerConfig* cfg) {
 
 void wk_runner_set_resonance_enabled(WkRunnerHandle* h, int32_t enabled) {
     if (h) h->runner.set_resonance_enabled(enabled != 0);
+}
+
+/* Opt-in orthogonal syllable token (ABI 4 additive, default OFF). */
+void wk_runner_set_ortho(WkRunnerHandle* h, int32_t enabled) {
+    if (!h) return;
+    // Runner first: when disabling it is still flagged while it flushes its
+    // held events, so those rows keep their ortho token; then update the handle.
+    h->runner.set_ortho(enabled != 0);
+    h->ortho = enabled != 0 ? 1 : 0;
+    if (h->pipe && h->ortho) wk_pipe_set_ortho(h->pipe, 1);
+    h->last_ortho = WkOrthoToken{};
+}
+
+int32_t wk_runner_ortho(const WkRunnerHandle* h) {
+    return (h && h->runner.ortho_enabled()) ? 1 : 0;
+}
+
+void wk_runner_set_pipe_ortho(WkRunnerHandle* h, int32_t enabled) {
+    if (!h || !h->pipe) return;
+    wk_pipe_set_ortho(h->pipe, enabled);
+}
+
+void wk_runner_flush_ortho(WkRunnerHandle* h) {
+    if (h) h->runner.flush_ortho();
+}
+
+int64_t wk_runner_ortho_count(const WkRunnerHandle* h) {
+    return h ? h->runner.ortho_count() : 0;
+}
+
+int32_t wk_runner_last_ortho(const WkRunnerHandle* h, WkOrthoToken* out) {
+    if (!out) return 0;
+    *out = WkOrthoToken{};
+    if (!h) return 0;
+    *out = h->last_ortho;
+    return h->last_ortho.valid ? 1 : 0;
 }
 
 void wk_runner_get_resonance_stats(WkRunnerHandle* h, WkResonanceStats* out) {
@@ -222,6 +268,7 @@ int wk_runner_enable_pipe(WkRunnerHandle* h, const WkPipeConfig* cfg, WkPipeSink
     if (!h) return 0;
     if (h->pipe) wk_pipe_destroy(h->pipe);
     h->pipe = wk_pipe_create(cfg, sink, user);
+    if (h->pipe && h->ortho) wk_pipe_set_ortho(h->pipe, 1);
     return h->pipe ? 1 : 0;
 }
 
