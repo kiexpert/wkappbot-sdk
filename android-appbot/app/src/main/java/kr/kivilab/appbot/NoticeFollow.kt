@@ -1,6 +1,9 @@
 package kr.kivilab.appbot
 
 import java.security.MessageDigest
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** A few strings that survive a restart of the app (per session, by a hash of its id); never in a tool result or a log. */
 internal interface NoticeStore {
@@ -14,11 +17,11 @@ internal interface NoticeStore {
     }
 }
 
-/** Where a notice wakes: the chat app and conversation that were in front when the session read on-load. */
+/** Where a notice wakes: the chat app and conversation that were in front when the session's subscribe call arrived. */
 internal data class NoticeTarget(val session: String, val app: String, val title: String)
 
 /**
- * A session that has read on-load follows the phone without asking: mailbox notices, events of the apps the owner picked (facts only,
+ * A session that has made its subscribe call follows the phone: mailbox notices, events of the apps the owner picked (facts only,
  * as [NotificationEventGate] defines them), and a wake of its chat app while it is not polling.
  */
 internal class NoticeFollow(
@@ -41,8 +44,14 @@ internal class NoticeFollow(
         core.mailbox.onNotice = ::queued
     }
 
-    /** Called after every tool call of a session that read on-load. Returns a line for its answer when something changed, else null. */
-    fun follow(token: String, base: String?, session: String, client: String?, apps: Set<String>): String? {
+    // The screen is read on its own thread with a time limit, so the call that asked still answers fast.
+    private val reader = Executors.newCachedThreadPool { r -> Thread(r, "notice-detect").apply { isDaemon = true } }
+
+    /**
+     * The subscribe call ([detect]) and every later call of that session. With [detect] a session that has no wake target
+     * looks for one now, and the line for its answer is returned; without it the subscription is only renewed.
+     */
+    fun follow(token: String, base: String?, session: String, client: String?, apps: Set<String>, detect: Boolean): String? {
         val key = key(session)
         client?.let { store.put("client:$key", it) }
         val name = client ?: store.get("client:$key")
@@ -51,14 +60,8 @@ internal class NoticeFollow(
             core.mailbox.register(it.id, session, name ?: it.name)
             it.id
         } ?: return null
-        val state: Followed
-        val first: Boolean
-        synchronized(this) {
-            val old = followed[session]
-            first = old == null
-            state = old ?: Followed(pairing, clock())
-            state.seen = clock()
-            followed[session] = state
+        val state = synchronized(this) {
+            (followed[session] ?: Followed(pairing, clock())).also { it.seen = clock(); followed[session] = it }
         }
         val wanted = apps.sorted().take(NotificationEventGate.MAX_RULES).toSet()
         synchronized(this) {
@@ -70,12 +73,12 @@ internal class NoticeFollow(
                 picked[session] = wanted
             }
         }
-        val before = state.target
-        val why = if (before == null) register(session, state, name) else null
-        if (!first) return if (before == null && state.target != null) "AppBot wake: registered for this conversation." else null
-        return "AppBot: this conversation now follows phone notices" +
+        if (!detect) return null
+        val why = if (state.target == null) register(session, state, name) else null
+        return "AppBot subscribed: this conversation follows phone notices" +
             (if (wanted.isEmpty()) " (the owner has picked no app for device events yet)" else " and events of ${wanted.size} app(s)") +
-            "; read them with ai_recv. Wake: " + (if (state.target != null) "registered for this conversation." else "not registered ($why).")
+            (if (state.target != null) ". Wake target: registered for this conversation." else
+                ". No wake target ($why): read notices with ai_recv; they also come with your next tool results.")
     }
 
     /** Remembers the chat app and conversation in front, or says why not. A restart keeps what was remembered. */
@@ -86,11 +89,16 @@ internal class NoticeFollow(
             state.target = NoticeTarget(session, it[0], it[1])
             return null
         }
-        val snap = runCatching(screen).getOrNull() ?: return "AppBot cannot read the screen now"
+        val snap = runCatching { reader.submit(Callable { screen() }).get(DETECT_MS, TimeUnit.MILLISECONDS) }.getOrNull()
+            ?: return "AppBot cannot read the screen now"
         if (snap.app != app) return "the chat app is not in front"
         if (ChatWakeRule.input(snap) == null) return "no input field in front"
         val title = ChatWakeRule.title(snap)
         if (title.isBlank() || '\n' in title) return "no conversation title to tell it apart"
+        val taken = synchronized(this) {
+            followed.values.any { it !== state && it.target?.app == app && it.target?.title == title && clock() - it.seen < HELD_MS }
+        }
+        if (taken) return "that conversation is another session's wake target"
         store.put(key, "$app\n$title")
         state.target = NoticeTarget(session, app, title)
         return null
@@ -133,6 +141,9 @@ internal class NoticeFollow(
         private const val MAX_FOLLOWED = 128
         /** A conversation that made no call for this long is not woken. */
         const val SEEN_MS = 2L * 3600_000
+        /** A conversation another session called from this recently stays that session's. */
+        const val HELD_MS = 10L * 60_000
+        private const val DETECT_MS = 1500L
         private const val RENEW_MS = 3600_000L
     }
 }

@@ -6,6 +6,7 @@ import kotlin.concurrent.thread
 
 class NoticeFollowTest {
     private var now = 0L
+    private var looked = 0
     private val gate = NotificationEventGate({ now })
     private val store = NoticeStore.Memory()
     private val woken = ArrayList<NoticeTarget>()
@@ -18,7 +19,7 @@ class NoticeFollowTest {
         override fun registered() = listOf(AiPairing("pair-1", "phone AI"))
     }
     private fun core() = AiNotificationCore(resolver = resolver, ownPackage = { "kr.kivilab.appbot" }, sendGate = { null },
-        onWakeQueued = { _, _ -> }, events = gate, store = store, screen = { front },
+        onWakeQueued = { _, _ -> }, events = gate, store = store, screen = { looked++; front },
         onNoticeWake = { woken.add(it) }, clock = { now })
     private val chat = "com.kakao.talk"
     private fun texts(core: AiNotificationCore, session: String = "s1", waitMs: Long = 0) =
@@ -28,9 +29,9 @@ class NoticeFollowTest {
         val core = core()
         core.follow
         assertTrue(gate.record(chat).isEmpty())
-        val line = core.follow.follow("t", null, "s1", "claude-ai", setOf(chat))!!
-        assertTrue(line, "1 app(s)" in line && "Wake: registered" in line && "Trip plan" !in line)
-        assertNull(core.follow.follow("t", null, "s1", "claude-ai", setOf(chat)))
+        val line = core.follow.follow("t", null, "s1", "claude-ai", setOf(chat), true)!!
+        assertTrue(line, "1 app(s)" in line && "Wake target: registered" in line && "Trip plan" !in line)
+        assertNull(core.follow.follow("t", null, "s1", "claude-ai", setOf(chat), false))
         var got = emptyList<String>()
         val waiting = thread { got = texts(core, waitMs = 10_000) }
         Thread.sleep(100)
@@ -45,9 +46,9 @@ class NoticeFollowTest {
 
     @Test fun nothingAfterTheSessionEndsAndNothingWithoutAPickedApp() {
         val core = core()
-        core.follow.follow("t", null, "s1", "claude-ai", emptySet())
+        core.follow.follow("t", null, "s1", "claude-ai", emptySet(), true)
         assertTrue(gate.record(chat).isEmpty())
-        core.follow.follow("t", null, "s1", "claude-ai", setOf(chat))
+        core.follow.follow("t", null, "s1", "claude-ai", setOf(chat), true)
         assertEquals(1, gate.record(chat).size)
         now += McpSessionIds.TTL_MS + 1
         assertTrue(gate.record(chat).isEmpty())
@@ -56,24 +57,25 @@ class NoticeFollowTest {
     @Test fun onlyAChatClientWhoseOwnAppIsInFrontIsRegistered() {
         val core = core()
         for ((client, app) in listOf("claude-code" to "com.anthropic.claude", "claude-ai" to "com.kakao.talk",
-            "claude-ai" to "com.android.chrome", "claude-ai" to "com.openai.chatgpt", "openai-mcp" to "com.anthropic.claude")) {
+            "claude-ai" to "com.android.chrome", "claude-ai" to "com.example.bank", "claude-ai" to "com.openai.chatgpt", "openai-mcp" to "com.anthropic.claude")) {
             front = claude(app = app)
-            val line = core.follow.follow("t", null, "s-$client-$app", client, setOf(chat))!!
-            assertTrue("$client $app $line", "not registered" in line)
+            val line = core.follow.follow("t", null, "s-$client-$app", client, setOf(chat), true)!!
+            assertTrue("$client $app $line", "No wake target" in line)
         }
         gate.record(chat)
         assertTrue(woken.isEmpty())
         front = claude(app = "kr.kivilab.appbot")
-        core.follow.follow("t", null, "later", "claude-ai", setOf(chat))
+        core.follow.follow("t", null, "later", "claude-ai", setOf(chat), true)
         front = claude()
-        assertEquals("AppBot wake: registered for this conversation.", core.follow.follow("t", null, "later", "claude-ai", setOf(chat)))
+        assertTrue("Wake target: registered" in core.follow.follow("t", null, "later", "claude-ai", setOf(chat), true)!!)
     }
 
     @Test fun onlyTheNewestLiveSessionOfAChatAppIsWoken() {
         val core = core()
-        core.follow.follow("t", null, "old", "claude-ai", setOf(chat))
+        core.follow.follow("t", null, "old", "claude-ai", setOf(chat), true)
         now += 1_000
-        core.follow.follow("t", null, "new", "claude-ai", setOf(chat))
+        front = claude("Other talk")
+        core.follow.follow("t", null, "new", "claude-ai", setOf(chat), true)
         gate.record(chat)
         assertEquals(listOf("new"), woken.map { it.session })
         assertEquals(1, core.mailbox.waitingEvents("pair-1", "old"))
@@ -85,21 +87,47 @@ class NoticeFollowTest {
         assertTrue("a conversation that stopped calling is left alone", woken.isEmpty())
     }
 
+    @Test fun aSecondSessionDoesNotTakeTheFirstOnesConversation() {
+        val core = core()
+        core.follow.follow("t", null, "first", "claude-ai", setOf(chat), true)
+        val line = core.follow.follow("t", null, "second", "claude-ai", setOf(chat), true)!!
+        assertTrue(line, "another session" in line)
+        gate.record(chat)
+        assertEquals(listOf("first"), woken.map { it.session })
+    }
+
+    @Test fun untilTheSubscribeCallOnlyTheWaysOutAreOpen() {
+        val g = McpActionGate()
+        fun refused(tool: String, vararg argv: String, notices: Boolean = true) = g.check("s", tool,
+            org.json.JSONObject().put("args", org.json.JSONArray(argv.toList())), notices) is McpActionGate.Decision.Refuse
+        g.recordRead("s", "on-load", null, null)
+        assertFalse("a caller that cannot follow is not gated", refused("a11y_tree", notices = false))
+        for (tool in listOf("a11y_tree", "a11y_click", "app_list")) assertTrue(tool, refused(tool))
+        for (tool in listOf("ai_ack", "ai_status", "ai_list", "core_status", "task_status")) assertFalse(tool, refused(tool))
+        for (verb in listOf("read", "search", "list")) assertFalse(verb, refused("wkappbot_cli", "skill", verb, "on-load"))
+        assertFalse(refused("wkappbot_cli", "ai", "ack", "1"))
+        assertFalse(g.subscribed("s"))
+        val text = (g.check("s", "a11y_tree", org.json.JSONObject(), true) as McpActionGate.Decision.Refuse).text
+        assertTrue(text, text.endsWith("ai_recv {\"timeoutMs\":0}"))
+        assertFalse(refused("ai_recv"))
+        assertFalse(refused("a11y_tree"))
+    }
+
     @Test fun theRegistrationOutlivesARestart() {
-        core().follow.follow("t", null, "s1", "claude-ai", setOf(chat))
+        core().follow.follow("t", null, "s1", "claude-ai", setOf(chat), true)
         front = null
         val restarted = core()
-        assertTrue("registered" in restarted.follow.follow("t", null, "s1", null, setOf(chat))!!)
+        assertTrue("target: registered" in restarted.follow.follow("t", null, "s1", null, setOf(chat), true)!!)
         gate.record(chat)
         assertEquals("Trip plan", woken.single().title)
     }
 
     @Test fun aNoticeDuringAToolCallCannotStopEitherThread() {
         val core = core()
-        core.follow.follow("t", null, "s1", "claude-ai", setOf(chat))
+        core.follow.follow("t", null, "s1", "claude-ai", setOf(chat), true)
         val one = thread(isDaemon = true) { repeat(3_000) { gate.record(chat) } }
         val two = thread(isDaemon = true) {
-            repeat(3_000) { core.follow.follow("t", null, "s1", "claude-ai", if (it % 2 == 0) setOf(chat) else setOf(chat, "com.other.app")) }
+            repeat(3_000) { core.follow.follow("t", null, "s1", "claude-ai", if (it % 2 == 0) setOf(chat) else setOf(chat, "com.other.app"), true) }
         }
         one.join(20_000); two.join(20_000)
         assertFalse("a thread is stuck", one.isAlive || two.isAlive)
@@ -107,7 +135,7 @@ class NoticeFollowTest {
 
     @Test fun theChatAppsOwnNotificationIsListedButDoesNotWakeIt() {
         val core = core()
-        core.follow.follow("t", null, "s1", "claude-ai", setOf("com.anthropic.claude"))
+        core.follow.follow("t", null, "s1", "claude-ai", setOf("com.anthropic.claude"), true)
         gate.record("com.anthropic.claude")
         assertEquals(1, core.mailbox.waitingEvents("pair-1", "s1"))
         assertTrue(woken.isEmpty())
@@ -169,7 +197,7 @@ class NoticeFollowTest {
         val sessions = McpSessionIds()
         val notify = AiNotificationCore(
             resolver = object : PairingResolver { override fun <T> withCaller(token: String, base: String?, task: (AiPairing) -> T): T? = registry.withNamed(token, task) },
-            ownPackage = { "test" }, sendGate = { null }, onWakeQueued = { _, _ -> }, events = gate, store = store)
+            ownPackage = { "test" }, sendGate = { null }, onWakeQueued = { _, _ -> }, events = gate, store = store, screen = { looked++; front })
         val backend = object : McpBackend {
             override val debuggable = true
             override fun gateBypassed() = true
@@ -191,9 +219,12 @@ class NoticeFollowTest {
         fun cli(vararg words: String) = send("tools/call", org.json.JSONObject().put("name", "wkappbot_cli")
             .put("arguments", org.json.JSONObject().put("args", org.json.JSONArray(words.toList()))))
         send("initialize", org.json.JSONObject().put("clientInfo", org.json.JSONObject().put("name", "claude-ai")))
-        assertFalse("follows phone notices" in cli("a11y", "tree"))
-        assertTrue("nothing before on-load", gate.record(chat).isEmpty())
-        assertTrue("follows phone notices" in cli("skill", "read", "on-load"))
+        assertFalse("phone notices" in cli("a11y", "tree"))
+        assertFalse("follows phone notices" in cli("skill", "read", "on-load"))
+        assertTrue("nothing before the subscribe call", gate.record(chat).isEmpty())
+        assertEquals("the skill read looks at no screen", 0, looked)
+        val sub = send("tools/call", org.json.JSONObject().put("name", "ai_recv").put("arguments", org.json.JSONObject().put("timeoutMs", 0)))
+        assertTrue(sub, "follows phone notices" in sub)
         assertEquals(1, gate.record(chat).size)
         val other = cli("a11y", "tree")
         assertTrue(other, "1 notices waiting: ai_recv" in other)

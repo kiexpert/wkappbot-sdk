@@ -79,7 +79,11 @@ check("still closed (no list), and the refusal names the read it already holds: 
 
 # 2. the list arrives: what was received counts at once
 check("the host accepts the required list (the Worker's GET /skills/required body)", required("v-proof-1") == {"applied": True, "version": "v-proof-1"})
+# With the read counted the session owes its one subscribe call: other phone tools name it until it is made.
+owed = text(call(A, "a11y_tap", {}))
+call(A, "ai_recv", {"timeoutMs": 0})
 check("(b) fetch recovered: the read received earlier counts and ordinary lookup and action reach the fixture in session A",
+      owed.startswith("REFUSED[subscribe-lock]") and 'ai_recv {"timeoutMs":0}' in owed and
       "Wi-Fi" in text(call(A, "a11y_windows", {})) and "a11y_tap ran" in text(call(A, "a11y_tap", {})))
 canonical = json.loads(text(call(A, "ai_recv", {"timeoutMs": 0})))
 connector = json.loads(text(call(A, "ai_notification_receive", {})))

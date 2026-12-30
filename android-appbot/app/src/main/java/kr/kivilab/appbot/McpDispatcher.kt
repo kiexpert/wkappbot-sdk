@@ -124,7 +124,9 @@ internal class McpDispatcher(
         backend.noteCall(name)
         // ON-LOAD + INTENT LOCKS: refuse action tools on the device (clients like claude.ai run no hooks).
         // The lock stage is the shared McpGateStage; a debuggable call carrying __gate_probe is decided without running the tool.
-        val gate = McpGateStage.before(registry.gate, verifiedSession, name, args, backend.gateBypassed(), backend.debuggable) { refused ->
+        // A session that reached the phone from outside it can follow phone notices; sectors, diagnostics and loopback callers do not.
+        val phoneNotices = !isolatedDiagnostic && verifiedSession != null && localHeader == null && verifiedSession !in sectorSessions
+        val gate = McpGateStage.before(registry.gate, verifiedSession, name, args, backend.gateBypassed(), backend.debuggable, phoneNotices) { refused ->
             registry.recordRefusal(token)
             backend.noteError(refused.optJSONArray("content")?.optJSONObject(0)?.optString("text"))
             backend.refresh()
@@ -138,6 +140,14 @@ internal class McpDispatcher(
             return result(id, read)
         }
         val rawArgs = args.opt("args")
+        fun follow(session: String, detect: Boolean) = notify.follow.follow(token, publicBase, session,
+            notify.clientOf(LocalAiTools.journalId(session)), backend.noticeApps(), detect)
+        // The wake target is looked for as the subscribe call arrives, before it may wait for messages.
+        val subscribedLine = if (phoneNotices && McpActionGate.isSubscribe(name, McpActionGate.argvOf(rawArgs)) &&
+            registry.gate.onloadRead(verifiedSession!!)) {
+            registry.gate.markSubscribed(verifiedSession)
+            follow(verifiedSession, detect = true)
+        } else null
         val notificationArgv = if (name == "wkappbot_cli" && rawArgs is JSONArray &&
             (0 until rawArgs.length()).all { rawArgs.opt(it) is String }) McpArgs.argvOf(rawArgs) else emptyList()
         // A string is split on whitespace, which breaks the brief: refuse it here, before the background and foreground roads.
@@ -248,10 +258,10 @@ internal class McpDispatcher(
         // content[0].text as JSON). Placed after the budget and the error capture, so neither the budget
         // cut nor the last-error text ever sees the briefing. A null session id fails open (no briefing).
         McpGateStage.appendBriefing(registry.gate, verifiedSession, r)
-        // Reading on-load subscribes this session by itself; every later call renews it.
-        if (!isolatedDiagnostic && !sector && verifiedSession != null && localHeader == null && registry.gate.onloadRead(verifiedSession)) {
-            fun say(line: String) = (r.optJSONArray("content") ?: JSONArray().also { r.put("content", it) }).put(JSONObject().put("type", "text").put("text", line))
-            notify.follow.follow(token, publicBase, verifiedSession, notify.clientOf(LocalAiTools.journalId(verifiedSession)), backend.noticeApps())?.let { say(it) }
+        fun say(line: String) = (r.optJSONArray("content") ?: JSONArray().also { r.put("content", it) }).put(JSONObject().put("type", "text").put("text", line))
+        // Every later call of a subscribed session renews the subscription and counts as the conversation being alive.
+        if (phoneNotices && registry.gate.subscribed(verifiedSession!!)) {
+            if (subscribedLine == null) follow(verifiedSession, detect = false) else say(subscribedLine)
             if (!notify.owns(name)) notify.withCaller(token, publicBase) { notify.mailbox.waitingEvents(it.id, verifiedSession) }
                 ?.takeIf { it > 0 }?.let { say("$it notices waiting: ai_recv") }
         }
