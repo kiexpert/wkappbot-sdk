@@ -23,6 +23,21 @@ class PageLoadTest {
         assertFalse(PageLoad.isJump(null, "https://a.example/x#part"))
     }
 
+    @Test fun diagnosticDoesNotAcceptAnUnstartedFinish() {
+        val load = PageLoad(false)
+        load.finishCallback()
+        assertEquals(1, load.ignoredFinishCallbacks)
+        assertEquals(1L, load.done.count)
+        load.started = true
+        load.finishCallback()
+        assertEquals(0L, load.done.count)
+        assertEquals(1, load.ignoredFinishCallbacks)
+        val jump = PageLoad(true)
+        jump.finishCallback()
+        assertEquals(0L, jump.done.count)
+        assertEquals(0, jump.ignoredFinishCallbacks)
+    }
+
     @Test fun aFinishedLoadIsNotDroppedAfterwards() {
         val load = PageLoad(false)
         load.done.countDown()
