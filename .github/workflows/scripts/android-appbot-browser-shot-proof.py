@@ -87,7 +87,9 @@ def adb(*args):
 
 
 def focused():
-    return next((line.strip() for line in adb("dumpsys", "window").splitlines() if "mCurrentFocus" in line), "")
+    """The activity on top. `dumpsys window` can hold a second, stale focus line, so the activity stack is asked."""
+    return next((line.strip() for line in adb("dumpsys", "activity", "activities").splitlines()
+                 if "topResumedActivity=" in line), "")
 
 
 def covered():
