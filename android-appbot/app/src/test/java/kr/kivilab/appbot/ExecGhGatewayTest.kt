@@ -23,7 +23,7 @@ class ExecGhGatewayTest {
 
     private fun values(r: ExecGhGateway.Request, name: String) = r.headers.filter { it.first.equals(name, true) }.map { it.second }
 
-    @Test fun theSignInReplacesThePlaceholderAndOtherHostsAreRefused() {
+    @Test fun theSignInReplacesThePlaceholderForGithubsHostsOnly() {
         val (seen, got) = exchange("PATCH /repos/o/r HTTP/1.1\nHost: api.github.com\nContent-Length: 12\nAuthorization: token placeholder\nConnection: close\n\n{\"name\":\"x\"}")
         val r = seen.single()
         assertEquals(listOf("PATCH", "api.github.com", "/repos/o/r"), listOf(r.method, r.host, r.path))
@@ -31,10 +31,35 @@ class ExecGhGatewayTest {
         assertEquals("{\"name\":\"x\"}", String(got.second))
         assertTrue(got.first, got.first.startsWith("HTTP/1.1 200 OK\r\n") && got.first.endsWith("Connection: close\r\n\r\n{}"))
         assertFalse(got.first, "chunked" in got.first || token in got.first)
-        for (host in listOf("objects.githubusercontent.com", "api.github.com.example.org", "github.com", "API.github.com.")) {
-            val (none, answer) = exchange("GET /x HTTP/1.1\nHost: $host\nAuthorization: token placeholder\n\n")
-            assertTrue(host, none.isEmpty() && !answer.first.startsWith("HTTP/1.1 200"))
+        for (host in listOf("objects.githubusercontent.com", "api.github.com.example.org", "github.com")) {
+            val sent = exchange("GET /x HTTP/1.1\nHost: $host\nAuthorization: token placeholder\n\n", readOnly = true).first.single()
+            assertEquals(host, emptyList<String>(), values(sent, "Authorization"))
         }
+    }
+
+    @Test fun aRedirectIsSignedAtTheApiAndUnsignedAtTheSecondHost() {
+        val first = exchange("GET /repos/o/r/actions/runs/1/logs HTTP/1.1\nHost: api.github.com\n\n", readOnly = true) {
+            ExecGhGateway.Response(302, "Found", listOf("Location" to "https://store.example.net/log?sig=1"), null)
+        }
+        assertEquals(listOf("token $token"), values(first.first.single(), "Authorization"))
+        assertTrue(first.second.first, "Location: https://store.example.net/log?sig=1" in first.second.first)
+        val second = exchange("GET /log?sig=1 HTTP/1.1\nHost: store.example.net\nAuthorization: token placeholder\n\n", readOnly = true)
+        assertEquals(emptyList<String>(), values(second.first.single(), "Authorization"))
+    }
+
+    @Test fun aMethodOverrideIsDroppedAndAMutationIsReadByItsNameAlone() {
+        val sent = exchange("POST /repos/o/r/issues HTTP/1.1\nHost: api.github.com\nX-HTTP-Method-Override: DELETE\n" +
+            "X-Method-Override: DELETE\nx-http-method: DELETE\nContent-Length: 2\n\n{}").first.single()
+        assertTrue(sent.headers.toString(), sent.headers.none { "method" in it.first.lowercase() })
+        fun graphql(body: String, path: String = "/graphql") =
+            exchange("POST $path HTTP/1.1\nHost: api.github.com\nContent-Length: ${body.length}\n\n$body")
+        for (body in listOf("{\"query\":\"mutation{deleteRef #x\\n(input:{refId:1}){clientMutationId}}\"}",
+            "{\"query\":\"mutation{updateRefs #x\\n(input:{}){clientMutationId}}\"}"))
+            assertTrue(body, graphql(body).first.isEmpty())
+        assertTrue(graphql("{\"query\":\"mutation{deleteRef(input:{}){id}}\"}", "//graphql").first.isEmpty())
+        // Two keys of one name: whatever goes out holds one of them, the one that was judged.
+        val twice = graphql("{\"query\":\"mutation{deleteRef(input:{}){id}}\",\"query\":\"query{viewer{login}}\"}")
+        assertTrue(twice.first.isEmpty() || String(twice.second.second).split("\"query\":").size == 2)
     }
 
     @Test fun theRealMethodAndPathAreJudgedAtTheSocket() {
@@ -53,7 +78,10 @@ class ExecGhGatewayTest {
             json("PUT", "/repos/o/r/pulls/1/merge", "{}"))) {
             val (seen, got) = exchange(raw)
             assertEquals(raw, 1, seen.size)
-            assertEquals(raw.substringAfter("\n\n"), String(got.second))
+            val sent = String(got.second)
+            // A judged body goes out written again from what was judged; its keys may come in another order.
+            assertEquals(raw, org.json.JSONObject(raw.substringAfter("\n\n")).toString().length, sent.length)
+            for (key in org.json.JSONObject(sent).keys()) assertEquals(raw, org.json.JSONObject(raw.substringAfter("\n\n"))[key], org.json.JSONObject(sent)[key])
         }
     }
 

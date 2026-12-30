@@ -8,9 +8,9 @@ import java.io.OutputStream
 
 /**
  * One request of the bundled gh over its `http_unix_socket`, where it speaks plain HTTP/1.1. The sign-in is added here,
- * outside the gh process. Only the two hosts of GitHub's API are served, compared exactly; a request for any other host
- * is refused, not forwarded. What gh wrote in Authorization is a placeholder and is dropped. The real method and path are
- * judged here too, whatever words the command line used.
+ * outside the gh process, only for the two hosts of GitHub's API, compared exactly; a request for another host (where a
+ * download or a log redirects to) goes on unsigned. What gh wrote in Authorization is a placeholder and is dropped. The
+ * real method and path of a signed request are judged here too, whatever words the command line used.
  */
 internal object ExecGhGateway {
     class Request(val method: String, val host: String, val path: String, val headers: List<Pair<String, String>>,
@@ -40,14 +40,15 @@ internal object ExecGhGateway {
 
     private const val MAX_JUDGED = 1 shl 20
     private val MUTATION = Regex("\\bmutation\\b")
+    private val SLASHES = Regex("/+")
     private val GIT_REF = Regex("/repos/[^/]+/[^/]+/git/refs/.+")
-    private val DESTRUCTIVE_MUTATION = Regex("\\bdelete[A-Z][A-Za-z0-9]*\\s*[({]|\\bupdateRefs?\\s*\\(")
+    private val DESTRUCTIVE_MUTATION = Regex("\\bdelete[A-Z][A-Za-z0-9]*|\\bupdateRefs?\\b")
 
     /** Why this request may not go out with the sign-in (with the request to send, its body read back when it was judged). */
     private fun judged(r: Request, readOnly: Boolean): Pair<Request, String?> {
-        if (r.host !in SIGNED_HOSTS) return r to "only GitHub's API hosts are reached with the sign-in"
+        if (r.host !in SIGNED_HOSTS) return r to null // it carries no sign-in
         if (r.method == "DELETE") return r to "a delete call does not run with the saved sign-in"
-        val path = java.net.URLDecoder.decode(r.path.substringBefore('?'), "UTF-8").trimEnd('/')
+        val path = java.net.URLDecoder.decode(r.path.substringBefore('?'), "UTF-8").replace(SLASHES, "/").trimEnd('/')
         val graphql = path == "/graphql"
         // A command classified as only reading sends nothing that writes, whatever it turns out to do.
         val reading = "a command that only reads sends nothing that writes"
@@ -69,7 +70,9 @@ internal object ExecGhGateway {
                 DESTRUCTIVE_MUTATION.containsMatchIn(json.optString("query")) }
             else -> "a forced ref update does not run with the saved sign-in".takeIf { json.optString("force") == "true" }
         }
-        return Request(r.method, r.host, r.path, r.headers, bytes.size().toLong(), bytes.toByteArray().inputStream()) to refused
+        // What goes out is what was judged: the body written again from the parsed object, so no second reading of it differs.
+        val judgedBytes = json.toString().toByteArray(Charsets.UTF_8)
+        return Request(r.method, r.host, r.path, r.headers, judgedBytes.size.toLong(), judgedBytes.inputStream()) to refused
     }
 
     private fun read(input: InputStream, token: String): Request {
@@ -96,7 +99,9 @@ internal object ExecGhGateway {
         fun value(name: String) = all.filter { it.first.equals(name, ignoreCase = true) }.map { it.second }
         val host = value("host").single().lowercase()
         require(HOST.matches(host))
-        val headers = all.filterNot { it.first.lowercase() in NOT_FORWARDED }.toMutableList()
+        // A method override header would ask for another method than the one judged.
+        val headers = all.filterNot { it.first.lowercase().let { n -> n in NOT_FORWARDED || (n.startsWith("x-") && "method" in n) } }
+            .toMutableList()
         if (host in SIGNED_HOSTS) headers.add("Authorization" to "token $token")
         if (value("transfer-encoding").any { it.equals("chunked", ignoreCase = true) })
             return Request(start[0], host, start[1], headers, -1, Chunked(input))
