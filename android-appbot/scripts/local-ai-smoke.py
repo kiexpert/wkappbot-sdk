@@ -95,7 +95,24 @@ if main_activity:
 
     browser_activity = main_activity.replace(".MainActivity", ".BrowserActivity").split("/")[-1]
     adb("am", "start", "-W", "-n", main_activity)
+    before_open = time.monotonic()
     opened = call(a, "browser_open", url="data:text/html,%3Ctitle%3EAppBot%20control%20fixture%3C%2Ftitle%3E")
+    outcome = opened.get("result")
+    outcome = outcome if isinstance(outcome, dict) else {}
+    print("browser handoff fixture:", {"elapsedMs": round((time.monotonic() - before_open) * 1000),
+          "ok": opened.get("ok") is True, "finished": outcome.get("finished") is True,
+          "errorPresent": bool(opened.get("error") or outcome.get("error")),
+          "expectedTitle": outcome.get("title") == "AppBot control fixture"}, flush=True)
+    if not (opened.get("ok") is True and outcome.get("finished") is True):
+        try:
+            # Only fixed booleans/counters from this debug diagnostic, never page text or URL.
+            rows = adb("logcat", "-d", "-s", "AppBotBrowserProof:D", "*:S")
+            pattern = r"open_wait finished=(?:true|false) started=(?:true|false) jump=(?:true|false) " \
+                      r"ignoredFinishes=\d+ dropped=(?:true|false) current=(?:true|false) errorPresent=(?:true|false)"
+            for line in re.findall(pattern, rows)[-3:]:
+                print("browser handoff diagnostic:", line, flush=True)
+        except (subprocess.SubprocessError, OSError):
+            print("browser handoff diagnostic unavailable", flush=True)
     assert opened["ok"] and opened["result"]["finished"]
     assert call(a, "browser_need_human", reason="Synthetic browser-control fixture")["ok"]
 
