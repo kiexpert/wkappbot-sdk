@@ -983,27 +983,71 @@ MCP_CLI_VERSION="$(mcp_tool wkappbot_cli '{"args":["version"]}')"
 }
 echo "PASS: Settings, core_status, and guarded MCP version agree: $UI_CORE_VERSION"
 # The code is made only after the screen lock: a throwaway test PIN for this step. The tap alone shows no code.
+# Nothing is typed before the lock prompt is on screen. A failure prints the window, the resource ids and the stage,
+# never the code, the screen's text or the PIN.
+pairing_dump() {  # the screen into pairing-ui.xml; a failed dump leaves no file, never the last screen
+  rm -f pairing-ui.xml
+  adb shell rm -f /sdcard/appbot-oauth-ui.xml || true
+  adb shell uiautomator dump /sdcard/appbot-oauth-ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/appbot-oauth-ui.xml pairing-ui.xml >/dev/null 2>&1
+}
+pairing_prompt_up() {  # a password field of the system's own lock screen
+  python3 -c '
+import sys, xml.etree.ElementTree as ET
+nodes = ET.parse("pairing-ui.xml").getroot().iter("node")
+sys.exit(0 if any(n.get("password") == "true" and n.get("package") in ("com.android.systemui", "com.android.settings") for n in nodes) else 1)
+' 2>/dev/null
+}
+pairing_fail() {  # message, stage
+  echo "FAIL: $1"
+  echo "  stage: $2"
+  echo "  window: $(top_focus_line)"
+  echo "  resource ids: $(grep -o 'resource-id="[^"]\+"' pairing-ui.xml 2>/dev/null | cut -d'"' -f2 | sort -u | tr '\n' ' ')"
+  rm -f pairing-ui.xml
+  adb shell locksettings clear --old 1234 >/dev/null 2>&1 || true
+  exit 1
+}
+pairing_wait_prompt() {  # up to 30 s; a code on screen before the PIN fails on any look
+  local end=$((SECONDS + 30))
+  while [ "$SECONDS" -lt "$end" ]; do
+    if pairing_dump; then
+      if grep -q 'resource-id="chatgpt_pairing_code"' pairing-ui.xml; then pairing_fail "a code was shown before the screen lock" "waiting for the prompt"; fi
+      if pairing_prompt_up; then return 0; fi
+    fi
+    sleep 1
+  done
+  return 1
+}
 adb shell locksettings set-pin 1234 >/dev/null
 tap_scroll_required "chatgpt_generate_code"
-sleep 3
-adb shell uiautomator dump /sdcard/appbot-oauth-ui.xml >/dev/null
-if adb shell cat /sdcard/appbot-oauth-ui.xml | grep -q 'resource-id="chatgpt_pairing_code"'; then echo "FAIL: a code was shown before the screen lock"; exit 1; fi
+if ! pairing_wait_prompt; then
+  tap_by_resid "chatgpt_generate_code" || pairing_fail "the screen lock prompt never came" "no prompt, button not on screen"
+  echo "pairing: no lock prompt after 30 s, tapped the button once more"
+  pairing_wait_prompt || pairing_fail "the screen lock prompt never came" "no prompt, after the second tap"
+fi
 adb shell input text 1234
 adb shell input keyevent 66
-sleep 3
-adb shell locksettings clear --old 1234 >/dev/null
-adb shell uiautomator dump /sdcard/appbot-oauth-ui.xml >/dev/null
-PAIRING_CODE="$(adb shell cat /sdcard/appbot-oauth-ui.xml | python3 -c '
-import xml.etree.ElementTree as ET, sys
-root=ET.fromstring(sys.stdin.read())
-for item in root.iter("node"):
+PAIRING_CODE=""
+PAIRING_END=$((SECONDS + 30))
+while [ "$SECONDS" -lt "$PAIRING_END" ] && [ -z "$PAIRING_CODE" ]; do
+  sleep 1
+  pairing_dump || continue
+  PAIRING_CODE="$(python3 -c '
+import xml.etree.ElementTree as ET
+for item in ET.parse("pairing-ui.xml").getroot().iter("node"):
     if item.get("resource-id") == "chatgpt_pairing_code":
         text=item.get("text", "")
         if len(text)==24 and all(ch in "0123456789abcdef" for ch in text):
             print(text, end="")
         break
-')"
-[ -n "$PAIRING_CODE" ] || { echo "FAIL: owner pairing code not shown on phone Settings UI"; exit 1; }
+' 2>/dev/null || true)"
+done
+if [ -z "$PAIRING_CODE" ]; then
+  if pairing_prompt_up; then pairing_fail "owner pairing code not shown on phone Settings UI" "prompt still there"; fi
+  pairing_fail "owner pairing code not shown on phone Settings UI" "code missing"
+fi
+adb shell locksettings clear --old 1234 >/dev/null
+rm -f pairing-ui.xml  # it holds the code
 APPBOT_PAIRING_CODE="$PAIRING_CODE" python3 android-appbot/scripts/chatgpt-oauth-ci.py
 unset PAIRING_CODE
 settings_close_required
