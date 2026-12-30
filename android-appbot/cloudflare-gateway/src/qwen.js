@@ -155,7 +155,9 @@ export async function interceptAsk(body, request, env, deps = {}) {
       { role: "user", content: prompt }] }, deps.spend || budgetCall(env));
   if (!done.out) return toolText(msg.id, done.message + " (" + done.code + ")", true);
   const text = done.out.choices?.[0]?.message?.content;
-  return typeof text === "string" ? toolText(msg.id, text + "\n\n[road: gateway, " + MODEL_NAME + "]", false)
+  const cut = done.out.choices?.[0]?.finish_reason === "length"
+    ? "\n\n[the answer was cut at the " + MAX_OUTPUT_TOKENS + "-token limit]" : "";
+  return typeof text === "string" ? toolText(msg.id, text + cut + "\n\n[road: gateway, " + MODEL_NAME + "]", false)
     : toolText(msg.id, "The model call failed. (error)", true);
 }
 
