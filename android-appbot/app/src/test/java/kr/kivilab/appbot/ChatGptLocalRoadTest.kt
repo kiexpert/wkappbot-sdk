@@ -267,6 +267,7 @@ class ChatGptLocalRoadTest {
         // The caller itself passes the gate the phone enforces in a release build: its own on-load read and intent search.
         assertTrue(host.registry.gate.recordRead(caller, "on-load", null, null))
         assertTrue(host.registry.gate.recordSearch(caller, 3))
+        host.call(caller, "ai", "recv", "0") // the caller's one subscribe call
         val brief = "wkappbot skill read a\nwkappbot skill read b\nwkappbot skill read c\nreview"
         val started = host.call(caller, "exec", "Agent.cmd", "--model", "codex", "--brief", brief)
         assertTrue(started, started.contains("sectorId"))

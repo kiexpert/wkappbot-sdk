@@ -30,6 +30,11 @@
       "cmd": "wkappbot skill read agent-cmd-parallel-sectors-and-gates-ref",
       "expect": "2026-12-28 timeline, exact strings, hashes",
       "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-selftest-and-agentcmd-verification-20261230",
+      "expect": "Safe no-argument smoke versus explicit workload, verified CI and Agent.cmd dispatch",
+      "prompt": null
     }
   ],
   "primary_cmd": "wkappbot_cli",

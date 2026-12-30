@@ -18,6 +18,16 @@
     "POWER_FLOOR fact (rank15_core.py on main d602f5c): N=512, HOP=160, MAX_CODES=128 (line 23); 8 band EDGES (line 24); POWER_FLOOR = N*1e-6 (line 42); sketch() lines 98-105: frames = (len(x)-N)//HOP + 1; step = ceil(frames/MAX_CODES); if dot(seg,seg) < POWER_FLOOR: continue; then Hann rFFT, band energies, top-5. Pre-onset / closure (폐쇄) / weak aspiration (약한 기식) frames before the first rise are skipped and never become rank15 codes. Code sketch: 512 Hann, hop 160 (10 ms), 8 bands, top-5 ranked packed 15 bits. Round 7 (2026-12-28 afternoon, in progress) tests pre-onset assist features — no measured result yet.",
     "App state (main d602f5c): Rank15CandidateSearch.kt:48-55 MAX_LABELS=897, MAX_OBS_PER_LABEL=10, canonicalSyllableId 1..897 ('syllables only'); bridge.cpp:91 p.language=\"ko\"; window.cpp:29 language=\"ko\"; window.cpp:54 r->lang only for <|nospeech|>; bridge.cpp p.n_threads=2 (4 threads 32 s vs 2 threads 1.7 s beside the live engine); English dictation assets in the repo 0; automatic language promotion forbidden.",
     "Honest limits and PR state: synthetic eSpeak only (human whisper 0); 358-label exhaustive scoring (no shortlist/cascade); latency host numpy/python 4-worker (35-57 ms/q, load-dependent); G{1,2} single recipe without variable-rate/cascade; equiv = rate-1 code-bit identity (IPA-equiv secondary); PR #1451 (round 3) and #1455 (round 4) open, not merged; the English experiment (experiments/rank15-english) and the pool (experiments/rank15-pool) live in the local experiment workspace and are not committed to the repo. Related umbrella: appbot-android-dictation; dictionary: appbot-android-dictation-recognition-dictionary.",
+    "2026-12-30 v1 AUDIT (official released rank15-main-pool-v1-20261230): 114,575 rows and 114,575 unique observation keys; raw SQLite SHA f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc. 8,993 same token+answer repeated groups (19,324 rows); 3,730 competing-answer groups (8,451 rows, max six answers); no verified hit column or existing hit extra keys. These are observation repetitions, not verified-answer counts. No destructive history change. Review-only one-table evidence/aggregate transaction fixture V5 actual 9/9 ordinary Python and -O: replay, alternate answers, rollback, malformed SQL, exact/approx ordering, direct OR REPLACE guards with recursive triggers OFF, concurrency17 hits/16 replays/1 conflict. Full disposable copy114580 =114575 historical+2 fixture pairs+3 evidence; pair counts2 and1, old tuples/table names/meta unchanged, integrity/FK PASS, no actual human hits. Fixture V5 full copy SHA0222cee7bde5872032768cbb20400a1e0930560d5583083310b704e79ad48454; exact-search direct index plan and no temporary B-tree. This is not an implemented production policy.",
+    "2026-12-30 current phone-local source audit, exact main 56112f0d16db4f99b8f57ae10aedf8ed5915eeb3: Rank15LocalCandidateWriter.kt actual INSERT stores unknown event with obs_count=1, correct_hit_count=0, unverified label/mode/rate; evidence_key unique per event. Existing Rank15LocalCandidateSchema.kt UNIQUE(label_cp, mode, rate_bucket, codes_hash) preserves alternate answers, but LEGACY_LABELED forbids evidence_key and no durable verified-receipt admission exists. PrivateDictationEditDialog.kt whole text edit is not aligned token verification; Rank15AdvisoryEngine production alignment is null. Four actual disposable SQLite tests passed (unknown events/replay, competing labels, legacy receipt restriction, integrity); no actual Android updater/caller, no migration.",
+    "2026-12-30 18:00 KST #1641 review-only pool snapshot, exact head 03424958dc89fd8f7787bb87c310382c90d7e6f4: exact 118,082 prior copy reproduced; +296 observations / 11,405 code positions (16 Hey-Lemon actual human whisper dependent-rate candidates, 44 Korean CC0 ordinary pronunciation candidates, 236 technical normal talk candidates) => 118,378 rows. Final SQLite SHA2651a98d2afa8a995bcfe683a29a6af3915d928f647cb625d22eb419119fb4ad; prior 114575/118082/118098/118142 tuples, metadata and DDL equal; integrity ok/FK0, known overlaps0, replays0, verified hits0, no active qualification. #1629 licensed source archive 2,328 prior observations/97 source entries unchanged, generic same-table candidate contract; no duplicate physical database or destructive split. https://github.com/kiexpert/wkappbot-sdk/pull/1641 ; https://github.com/kiexpert/wkappbot-sdk/pull/1629",
+    "2026-12-30 exact ranking audit main56112f0d: current Rank15CandidateSearch acoustic minimum per label with coarse/top-five ties, signed Rank15PolicySearch exact topM stage-1 can omit an equal competitor beyond bound, Rank15LocalJoin confidence weighting with no repeated-reference vote; local DB returns confirmed legacy templates ordered confidence/obs_count/time/hash, not correct_hit_count. Proposed lookup fixture sorts exact hits DESC, preserves equal-hit ties, approximate error ASC then hits DESC only for equal error; tests prove 2>1, equal-hit alternatives retained, fresh evidence flips order, lower acoustic distance wins. Independent actual v1 host lookup review, 114575 rows projected RAM and 72 exact queries, p95 32.703768→0.02148 ms using candidate lookup index (frames_sha256,lang,mode,label,id); disk-backed warm-cache copy p95 36.818457→0.045675 ms; all answers unchanged, wrong bytes rejected, old rows/meta/sequence unchanged, integrity/FK pass. No hit column in v1, lookup-only, no device latency or recognition claim. Current signed policy unchanged; no production caller.",
+    "2026-12-30 REVIEW/CI recurrence: PR #1641 comment 8215502971 identified Windows noarg scripts requiring arguments/scientific dependencies and SQLite temporary file handle leak; additionally restore/acquisition scripts implicitly fetched data. Fix explicit --run usage, lazy imports, contextlib.closing/finally, including failed preflight; 26/26 noarg checks with Python -S/network disabled, exact Linux restore matches 118082, importer default/full tests including old-row, replay and rollback checks. Official exact 03424958 push Script Self-Test run52716572830 SUCCESS, Script Self-Test (Artifact) run52716572655 SUCCESS, PR Security Scan run52716580755 SUCCESS. No claim of live Android recognition or verified hit writer; draft #1641 unmerged at checkpoint.",
+    "2026-12-30 review #1678 comment 8216917244: verified-only lookup did hide legacy zero-hit alternatives, not delete rows. Separate same-table candidate visibility proof: 3/3 regular and -O; exact V5 disposable copy checked nine multi-answer groups, eight genuine four-way Korean label groups all four retained, max-six group is nonlexical noisy identifiers (not six answer labels), source records preserved. Synthetic first confirmation keeps all four candidates (one fixture verified hit, three zero). No runtime activation. Source hints require existing validated contract; never return opaque IDs.",
+    "2026-12-30 local sorted-query audit exact current main Kotlin source: disposable in-memory 1,000 rows current idx_local_rank15_obs_lookup uses temporary B-tree; candidate same-table partial composite index produces identical top20 without temporary sort. Current fingerprint af58c328a2d990783b170b62ed5f1d66649ea107e929335dd8a1362d4d99fb7e changes to 9ed3d18666e88445ebf4d7b5c616cf47f1f1a1adde449ada9fe252dc2453dd86 after adding index and 4ccd14631aca420e8403d6f1afde655d19d011e6c21de28c9a4a21a0b843d7d9 after ANALYZE creates sqlite_stat1. Current v2 ready rejects both mutations; require reviewed migration. Do not alter bootstrap journal mode or signed policy blindly.",
+    "2026-12-30 independent host rate2 shortlist diagnostic on exact official 114575 rows, 300 queries each normal/whisper, same-label known candidate coverage (not lexical recognition): H8/K24/cap40 422/600=70.33%, overflow4; H32/K24/cap40 551/600=91.83%; H32/K48/cap96 578/600=96.33%; H32/K96/cap192 593/600=98.83%; H32/K192/cap384 595/600=99.17%; H32 arms zero overflow. Not actual signed APK gallery or runtime latency. Existing signed parameters support exploration; hold production until held family, full DTW and physical device performance proof.",
+    "2026-12-30 #1678 review comment8217373732 proposed bit15 non_t0_resonance. Exact official raw pool SHA f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc read-only scan: 114575/114575 raw and masked stored SHA match, 4,584,789 words, high-bit set0, odd-length0. Synthetic mixed flags change raw digest and reproduce canonical masked digest; no actual T0 judgement. Existing Rank15CandidateSearch/Rank15PolicySearch, local writer, WK15OBS1 archive, signed WK15CAN2 and policy paths reject flagged words or verify raw digests. Treat historical bit0 as UNKNOWN; no production format change or accuracy claim.",
+    "2026-12-30 #1678 comment8217504737 B2 synthetic hypothesis; independent actual stored-top5 projection on original114575 rows: 4,460,077/4,584,789 frames have four known ranks (97.24%); 6720 possible words→3360 projected keys; actual raw distinct sequence100303→100264, 37 merger groups; within lang/mode100498→100461, 35 merger groups; competing-label groups3730→3731, one new label pair incidence, maximum six labels unchanged. Full-energy B2 synthetic result not reproduced here, and actual human cross-phonation gain not established. Original SHA unchanged, no production.",
     "NAVIGATION: rules -> appbot-dictation-pool-and-en-pass; commands -> appbot-dictation-pool-and-en-pass-howto."
   ],
   "requirements": [
@@ -101,7 +111,12 @@
     "92.9",
     "3tier",
     "ref",
-    "t3"
+    "t3",
+    "verified-hit",
+    "observation-receipt",
+    "competing-answer",
+    "unknown-noise",
+    "noarg-selftest"
   ],
   "source_refs": [
     "experiments/rank15-expansion/rank15_core.py",
@@ -116,11 +131,25 @@
     "android-appbot/app/src/main/java/**/appbot/ui/Rank15CandidateSearch.kt",
     "android-appbot/app/src/main/cpp/dictation/bridge.cpp",
     "android-appbot/app/src/main/cpp/dictation-stream/window.cpp",
-    "experiments/whisper-domain/RESEARCH_JOURNAL.md"
+    "experiments/whisper-domain/RESEARCH_JOURNAL.md",
+    "experiments/rank15-pool/VERIFIED-HIT-OBSERVATION-CONTRACT-20261230.md",
+    "experiments/rank15-pool/rank15-hit-contract-review/README.md",
+    "notes/rank15-verified-local-hit-contract-20261230.md",
+    "notes/rank15-verified-hit-ranking-contract-20261230.md",
+    "experiments/rank15-pool/rank15-hit-contract-review/candidate_visibility_review_test.py",
+    "experiments/rank15-pool/rank15-hit-contract-review/verify_candidate_visibility_copy.py",
+    "experiments/rank15-pool/rank15-hit-contract-review/verify_local_index_review.py",
+    "notes/rank15-review-response-20261230.md",
+    "experiments/rank15-shortlist-recall-20261230/README.md",
+    "experiments/rank15-shortlist-recall-20261230/results.json",
+    "notes/rank15-bit15-compatibility-review-20261230.md",
+    "experiments/rank15-bit15-review-20261230/verify_bit15.py",
+    "notes/rank15-drop-band0-review-20261230.md",
+    "experiments/rank15-no-band0-review-20261230/audit.py"
   ],
   "regression_script": null,
   "author": "claude",
   "created": "2026-12-28",
-  "updated": "2026-12-28",
-  "version": "1.0"
+  "updated": "2026-12-30",
+  "version": "1.4"
 }

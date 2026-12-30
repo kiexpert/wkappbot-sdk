@@ -795,6 +795,7 @@ class McpServer : Service() {
         } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
             null
         }
+        override fun noticeApps(): Set<String> = NoticeApps.picked(applicationContext)
         override fun noteCall(name: String) { lastToolCallAtMs = System.currentTimeMillis(); lastToolName = name }
         override fun noteError(text: String?) { lastToolCallError = text }
         override fun refresh() = refreshNotification()

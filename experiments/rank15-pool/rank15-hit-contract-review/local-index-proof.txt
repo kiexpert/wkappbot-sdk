@@ -1,0 +1,4 @@
+current [(5, 0, 59, 'SEARCH local_rank15_observation USING INDEX idx_local_rank15_obs_lookup (mode=? AND label_cp=? AND rate_bucket=?)'), (50, 0, 0, 'USE TEMP B-TREE FOR ORDER BY')] rows 20 fingerprint af58c328a2d990783b170b62ed5f1d66649ea107e929335dd8a1362d4d99fb7e
+proposed index [(5, 0, 59, 'SEARCH local_rank15_observation USING INDEX idx_local_rank15_review_order (mode=? AND label_cp=? AND rate_bucket=?)')] rows 20 fingerprint 9ed3d18666e88445ebf4d7b5c616cf47f1f1a1adde449ada9fe252dc2453dd86
+ANALYZE fingerprint 4ccd14631aca420e8403d6f1afde655d19d011e6c21de28c9a4a21a0b843d7d9 stat1 (1,)
+PASS exact query temp sort reproduced; candidate index eliminates sort with byte-identical top20; unreviewed index or ANALYZE invalidates current v2 fingerprint; no production changes
