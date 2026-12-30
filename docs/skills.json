@@ -18779,18 +18779,6 @@
     "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=wk-codexbal%3A%20codex%20pace%20from%20session-log&label=daily"
   },
   {
-    "id": "wk-gg-main-script",
-    "title": "wk-gg-main script automation",
-    "desc": "wk-gg-main.cmd automation script architecture and how to maintain it",
-    "tags": [],
-    "repo": "kiexpert/wkappbot-sdk",
-    "command": "wkappbot skill run wk-gg-main-script",
-    "status": "public",
-    "sourcePath": "skills/wkappbot-workflow/wk-gg-main-script.skill.json",
-    "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-workflow/wk-gg-main-script.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=wk-gg-main%20script%20automation&label=daily"
-  },
-  {
     "id": "wk-gitsync",
     "title": "wk-gitsync.ps1 -- repo-safe fetch+rebase+push as WillKim tool",
     "desc": "Encapsulates git fetch + rebase onto origin/main + push as a single WillKim tool, bypassing the git-concurrent-guard (raw git pull/rebase is guard-blocked for the AI)",

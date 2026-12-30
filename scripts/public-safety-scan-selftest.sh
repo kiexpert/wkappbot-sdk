@@ -11,7 +11,7 @@ row() { # name, file name, content, wanted rule ("" = must pass), made-up value 
   if [ "$rc" = "$want_rc" ] && [ "$found" = 0 ] && { [ -z "$5" ] || ! printf '%s' "$out" | grep -qF "$5"; }; then
     pass=$((pass+1)); echo "PASS $1"; else echo "FAIL $1 (rc $rc)"; fi
 }
-for id in headhunter-mail-manager mail-send-review-gate naver-mail-sync-daily naver-mail-sync-daily-howto portal-site-tool-contract willkim-schedule; do
+for id in headhunter-mail-manager mail-send-review-gate naver-mail-sync-daily naver-mail-sync-daily-howto portal-site-tool-contract willkim-schedule wk-gg-main-script; do
   row "owner-only file $id" "$id.skill.json" '{"steps":[]}' owner-only-id ""
   row "owner-only id $id" other.skill.json "{\"id\": \"$id\"}" owner-only-id ""
 done
@@ -20,6 +20,10 @@ made="Zz9""madeup""Value7"
 row "credential in a step" a.skill.json "{\"steps\":[\"set MAIL_PASSWORD=$made first\"]}" credential "$made"
 row "credential quoted" a.skill.json "{\"steps\":[\"API_KEY=\\\"$made\\\"\"]}" credential "$made"
 row "credential PIN" a.skill.json "{\"steps\":[\"PIN=$made\"]}" credential "$made"
+for c in "2099""가단""1234567" "2099""부해 ""999" "2099""다""99999"; do
+  row "case number (${#c} chars)" a.skill.json "{\"steps\":[\"see $c\"]}" case-number "$c"
+done
+row "years and counts are not case numbers" a.skill.json '{"steps":["2026 도 3 times","2026년 다 100"]}' "" ""
 mail="nobody""@""made-up.example"
 row "email is named, not printed" a.skill.json "{\"steps\":[\"write $mail\"]}" email "$mail"
 row "placeholders and variables pass" a.skill.json '{"steps":["GH_TOKEN=$TOKEN","API_KEY=<your key>","SECRET_KEY=your-key-here","KEY=VALUE","CLIENT_SECRET=GOCSPX-..."]}' "" ""

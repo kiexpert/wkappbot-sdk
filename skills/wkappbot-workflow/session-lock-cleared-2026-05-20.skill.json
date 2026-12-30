@@ -18,11 +18,6 @@
       "cmd": "wkappbot skill read suggest-workflow",
       "expect": "resolve",
       "prompt": null
-    },
-    {
-      "cmd": "wkappbot skill read naver-mail-sync-daily",
-      "expect": "naver_mail",
-      "prompt": null
     }
   ],
   "primary_cmd": null,
