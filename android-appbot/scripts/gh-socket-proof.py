@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The bundled gh (the pinned x86_64 release) sends REST and GraphQL as plain HTTP over http_unix_socket, with the
 placeholder as its only credential. A stand-in answers on the socket; nothing here reaches GitHub through gh."""
-import hashlib, io, json, os, pathlib, socket, subprocess, tarfile, tempfile, threading, urllib.request
+import hashlib, io, json, os, pathlib, platform, socket, subprocess, sys, tarfile, tempfile, threading, urllib.request
 
 PLACEHOLDER = "appbot-adds-the-sign-in"
 PINS = pathlib.Path(__file__).resolve().parents[1] / "runtimes" / "tools-pins.json"
@@ -44,6 +44,10 @@ def serve(server, seen):
 
 
 def main():
+    # it runs the linux_amd64 gh over a unix socket
+    if sys.platform != "linux" or platform.machine() != "x86_64":
+        print("gh-socket-proof: nothing to run here (not Linux x86_64); it runs in android-appbot-build's JVM host job")
+        return
     pin = pinned()
     with tempfile.TemporaryDirectory() as root:
         root = pathlib.Path(root)

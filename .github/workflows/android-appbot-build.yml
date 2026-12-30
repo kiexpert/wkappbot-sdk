@@ -1264,7 +1264,10 @@ jobs:
 
       - name: The pinned gh carries REST and GraphQL over a unix socket
         working-directory: .
-        run: python3 -I android-appbot/scripts/gh-socket-proof.py
+        run: |
+          set -eu
+          python3 -I android-appbot/scripts/gh-socket-proof.py | tee gh-socket.log
+          grep -q "^GH SOCKET RESULT 2/2" gh-socket.log   # a run that skipped itself does not count here
 
       - name: Build the JVM host (compiles the app's McpActionGate, McpSessionIds and McpGateStage sources)
         run: gradle :jvmhost:installDist --no-daemon
