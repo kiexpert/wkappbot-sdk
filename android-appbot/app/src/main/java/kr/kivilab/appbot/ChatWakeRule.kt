@@ -72,8 +72,11 @@ internal object ChatWakeRule {
         if (title.isBlank() || title(first) != title) return Outcome.OTHER_CONVERSATION
         if (busy(first)) return Outcome.BUSY
         val box = input(first) ?: return Outcome.NO_INPUT
-        if (box.text.isNotEmpty()) return Outcome.DRAFT
-        if (!device.write(box, "", PHRASE)) return Outcome.DRAFT
+        // A box holding exactly the phrase is a try of ours that was left behind: go on to the press step.
+        if (box.text != PHRASE) {
+            if (box.text.isNotEmpty()) return Outcome.DRAFT
+            if (!device.write(box, "", PHRASE)) return Outcome.DRAFT
+        }
         // Take the phrase back only while the box holds exactly it; anything else is the owner's by now.
         fun abort(): Outcome {
             here()?.let { s -> input(s)?.takeIf { it.text == PHRASE }?.let { device.write(it, PHRASE, "") } }

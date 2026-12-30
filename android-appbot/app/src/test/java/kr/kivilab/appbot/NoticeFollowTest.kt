@@ -7,13 +7,15 @@ import kotlin.concurrent.thread
 class NoticeFollowTest {
     private var now = 0L
     private var looked = 0
+    private var lookedAt = 0L
     private val gate = NotificationEventGate({ now })
     private val store = NoticeStore.Memory()
     private val woken = ArrayList<NoticeTarget>()
     private var front: ChatSnap? = claude()
     private fun claude(title: String = "Trip plan", app: String = "com.anthropic.claude") = ChatSnap(app, 2316, listOf(
         ChatNode(0, "android.widget.TextView", text = title, left = 100, top = 80, right = 600, bottom = 140),
-        ChatNode(1, "android.widget.EditText", left = 77, top = 1154, right = 828, bottom = 1280, editable = true, focused = true)))
+        ChatNode(1, "android.widget.EditText", left = 77, top = 1154, right = 828, bottom = 1280, editable = true, focused = true),
+        ChatNode(2, "android.widget.Button", desc = "응답 중지", left = 726, top = 1275, right = 852, bottom = 1401, clickable = true)))
     private val resolver = object : PairingResolver {
         override fun <T> withCaller(token: String, base: String?, task: (AiPairing) -> T): T? = task(AiPairing("pair-1", "phone AI"))
         override fun registered() = listOf(AiPairing("pair-1", "phone AI"))
@@ -87,6 +89,28 @@ class NoticeFollowTest {
         assertTrue("a conversation that stopped calling is left alone", woken.isEmpty())
     }
 
+    @Test fun aClientOnAComputerDoesNotTakeThePhonesIdleConversation() {
+        val core = core()
+        front = claude().let { it.copy(nodes = it.nodes.dropLast(1)) }
+        val line = core.follow.follow("t", null, "s1", "claude-ai", setOf(chat), true)!!
+        assertTrue(line, "not the one answering" in line)
+        gate.record(chat)
+        assertTrue(woken.isEmpty())
+        front = claude()
+        assertTrue("target: registered" in core.follow.follow("t", null, "s1", "claude-ai", setOf(chat), true)!!)
+    }
+
+    @Test fun aDraftTriedTenTimesNotifiesOnceUntilTheSessionCallsAgain() {
+        val core = core()
+        core.follow.follow("t", null, "s1", "claude-ai", setOf(chat), true)
+        fun notifications() = (1..10).count { ChatWakeRule.Outcome.DRAFT.notify && core.follow.tellOnce("s1") }
+        assertEquals(1, notifications())
+        core.follow.follow("t", null, "s1", "claude-ai", setOf(chat), false)
+        assertEquals(1, notifications())
+        val waker = java.io.File("src/main/java/kr/kivilab/appbot/NoticeWaker.kt").readText()
+        assertEquals("every notification goes through tellOnce", 1, Regex("tap\\(app, target\\.app\\)").findAll(waker).count())
+    }
+
     @Test fun aSecondSessionDoesNotTakeTheFirstOnesConversation() {
         val core = core()
         core.follow.follow("t", null, "first", "claude-ai", setOf(chat), true)
@@ -96,11 +120,29 @@ class NoticeFollowTest {
         assertEquals(listOf("first"), woken.map { it.session })
     }
 
+    @Test fun theSubscribeStepIsOwedOnlyAfterTheOtherLocksAndAgainByANewSessionId() {
+        val g = McpActionGate().apply { listRequired = true; setRequired(RequiredSkills("v1", mapOf("on-load" to "a".repeat(64)))) }
+        fun lock(session: String, tool: String) = (g.check(session, tool, org.json.JSONObject(), true) as? McpActionGate.Decision.Refuse)?.lock
+        assertEquals("skills", lock("s", "ai_recv"))
+        assertEquals("skills", lock("s", "a11y_tap"))
+        g.recordRead("s", "on-load", null, null)
+        assertEquals("intent", lock("s", "ai_recv"))
+        assertEquals("intent", lock("s", "a11y_tap"))
+        g.recordSearch("s", 3)
+        assertEquals("subscribe", lock("s", "a11y_tap"))
+        assertNull(lock("s", "ai_recv"))
+        assertNull(lock("s", "a11y_tap"))
+        g.recordRead("new-id", "on-load", null, null)
+        g.recordSearch("new-id", 3)
+        assertEquals("subscribe", lock("new-id", "a11y_tap"))
+    }
+
     @Test fun untilTheSubscribeCallOnlyTheWaysOutAreOpen() {
         val g = McpActionGate()
         fun refused(tool: String, vararg argv: String, notices: Boolean = true) = g.check("s", tool,
             org.json.JSONObject().put("args", org.json.JSONArray(argv.toList())), notices) is McpActionGate.Decision.Refuse
         g.recordRead("s", "on-load", null, null)
+        g.markOnloadServed("s"); g.recordSearch("s", 3) // the other locks are satisfied first
         assertFalse("a caller that cannot follow is not gated", refused("a11y_tree", notices = false))
         for (tool in listOf("a11y_tree", "a11y_click", "app_list")) assertTrue(tool, refused(tool))
         for (tool in listOf("ai_ack", "ai_status", "ai_list", "core_status", "task_status")) assertFalse(tool, refused(tool))
@@ -197,7 +239,7 @@ class NoticeFollowTest {
         val sessions = McpSessionIds()
         val notify = AiNotificationCore(
             resolver = object : PairingResolver { override fun <T> withCaller(token: String, base: String?, task: (AiPairing) -> T): T? = registry.withNamed(token, task) },
-            ownPackage = { "test" }, sendGate = { null }, onWakeQueued = { _, _ -> }, events = gate, store = store, screen = { looked++; front })
+            ownPackage = { "test" }, sendGate = { null }, onWakeQueued = { _, _ -> }, events = gate, store = store, screen = { looked++; lookedAt = System.nanoTime(); front })
         val backend = object : McpBackend {
             override val debuggable = true
             override fun gateBypassed() = true
@@ -223,7 +265,9 @@ class NoticeFollowTest {
         assertFalse("follows phone notices" in cli("skill", "read", "on-load"))
         assertTrue("nothing before the subscribe call", gate.record(chat).isEmpty())
         assertEquals("the skill read looks at no screen", 0, looked)
-        val sub = send("tools/call", org.json.JSONObject().put("name", "ai_recv").put("arguments", org.json.JSONObject().put("timeoutMs", 0)))
+        val asked = System.nanoTime()
+        val sub = send("tools/call", org.json.JSONObject().put("name", "ai_recv").put("arguments", org.json.JSONObject().put("timeoutMs", 1_500)))
+        assertTrue("the screen is read before the wait", looked == 1 && (lookedAt - asked) / 1_000_000 < 1_000)
         assertTrue(sub, "follows phone notices" in sub)
         assertEquals(1, gate.record(chat).size)
         val other = cli("a11y", "tree")

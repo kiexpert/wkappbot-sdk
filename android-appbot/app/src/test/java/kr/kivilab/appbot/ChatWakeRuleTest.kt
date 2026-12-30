@@ -64,6 +64,12 @@ class ChatWakeRuleTest {
         assertEquals("하던 말", p.box); assertEquals(0, p.clicks); assertTrue(p.written.isEmpty())
     }
 
+    @Test fun aPhraseLeftBehindIsSentOnceNotTakenForADraft() {
+        val p = Phone().apply { box = PHRASE }
+        assertEquals(Outcome.SENT, wake(p))
+        assertEquals(1, p.clicks); assertTrue(p.written.isEmpty())
+    }
+
     @Test fun anotherConversationAnotherAppOrARunningAnswerTypesNothing() {
         assertEquals(Outcome.OTHER_CONVERSATION, Phone().apply { title = "Other" }.let { p -> wake(p).also { assertTrue(p.written.isEmpty()) } })
         assertEquals(Outcome.NOT_IN_FRONT, Phone().apply { front = "com.kakao.talk" }.let { p -> wake(p).also { assertTrue(p.written.isEmpty()) } })

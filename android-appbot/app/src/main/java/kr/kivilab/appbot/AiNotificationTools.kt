@@ -27,7 +27,7 @@ internal object AiNotificationTools {
             override fun put(key: String, value: String) { NoticeApps.prefs(app()).edit().putString(key, value).apply() }
         },
         screen = { NoticeWaker.snapshot() },
-        onNoticeWake = { target -> NoticeWaker.offer(app(), target, { core.follow.stillWanted(target.session) }) },
+        onNoticeWake = { target -> NoticeWaker.offer(app(), target, { core.follow.stillWanted(target.session) }, { core.follow.tellOnce(target.session) }) },
     )
 
     private fun pairings(c: Context) = ClientSessions.list(c).map { AiPairing(it.pairingId, it.name) } + ChatGptOAuth.pairings(c)

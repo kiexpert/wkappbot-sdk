@@ -32,7 +32,7 @@ internal class NoticeFollow(
     private val wake: (NoticeTarget) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    private class Followed(val pairing: String, var seen: Long, var target: NoticeTarget? = null)
+    private class Followed(val pairing: String, var seen: Long, var target: NoticeTarget? = null, var told: Boolean = false)
 
     private val followed = object : LinkedHashMap<String, Followed>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Followed>?) = size > MAX_FOLLOWED
@@ -61,7 +61,7 @@ internal class NoticeFollow(
             it.id
         } ?: return null
         val state = synchronized(this) {
-            (followed[session] ?: Followed(pairing, clock())).also { it.seen = clock(); followed[session] = it }
+            (followed[session] ?: Followed(pairing, clock())).also { it.seen = clock(); it.told = false; followed[session] = it }
         }
         val wanted = apps.sorted().take(NotificationEventGate.MAX_RULES).toSet()
         synchronized(this) {
@@ -92,6 +92,8 @@ internal class NoticeFollow(
         val snap = runCatching { reader.submit(Callable { screen() }).get(DETECT_MS, TimeUnit.MILLISECONDS) }.getOrNull()
             ?: return "AppBot cannot read the screen now"
         if (snap.app != app) return "the chat app is not in front"
+        // The caller is answering while its call runs: without a stop button the front conversation is someone else's.
+        if (!ChatWakeRule.busy(snap)) return "the conversation in front is not the one answering this call"
         if (ChatWakeRule.input(snap) == null) return "no input field in front"
         val title = ChatWakeRule.title(snap)
         if (title.isBlank() || '\n' in title) return "no conversation title to tell it apart"
@@ -111,6 +113,12 @@ internal class NoticeFollow(
         if (clock() - state.seen > SEEN_MS) return null
         if (followed.values.any { it.target?.app == target.app && it.seen > state.seen }) return null
         return target.takeUnless { core.mailbox.polling(state.pairing, session) }
+    }
+
+    /** True once per unread batch: the next notification comes only after the session has called again. */
+    @Synchronized fun tellOnce(session: String): Boolean {
+        val state = followed.entries.firstOrNull { it.key == session }?.value ?: return false
+        return !state.told.also { state.told = true }
     }
 
     /** For the trailing and repeated tries: still wakeable and something unread. */
