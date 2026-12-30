@@ -111,6 +111,11 @@ if main_activity:
                       r"ignoredFinishes=\d+ dropped=(?:true|false) current=(?:true|false) errorPresent=(?:true|false)"
             for line in re.findall(pattern, rows)[-3:]:
                 print("browser handoff diagnostic:", line, flush=True)
+            word = r"(?:none|asked|sdk-home|other-data|about|other-web|other)"
+            document = (r"open_doc view=" + word + r" progress=\d+ ready=(?:loading|interactive|complete|unknown) "
+                        r"titleLen=-?\d+ startedBy=" + word + r" starts=\d+ attached=(?:true|false) shown=(?:true|false)")
+            for line in re.findall(document, rows)[-3:]:
+                print("browser handoff document:", line, flush=True)
         except (subprocess.SubprocessError, OSError):
             print("browser handoff diagnostic unavailable", flush=True)
     assert opened["ok"] and opened["result"]["finished"]

@@ -142,7 +142,7 @@ object BrowserController {
         override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail) = pageGone(v)
         override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) {
             nav(v).asked = 0L
-            loads[v]?.started = true
+            loads[v]?.let { it.started = true; it.starts++; it.startedBy = PageLoad.kindOf(url, it.asked, SDK_HOME) }
             nav(v).let { it.seq += 1; it.active = true; it.error = null }
             setStatus(v, TabStatus.LOADING)
         }
@@ -172,7 +172,7 @@ object BrowserController {
     private fun begin(v: WebView, url: String): PageLoad {
         loads.remove(v)?.drop("another call opened a different page in this tab")
         nav(v).let { it.active = false; it.asked = 0L } // onPageStarted of this load turns it on again
-        val load = PageLoad(PageLoad.isJump(v.url, url))
+        val load = PageLoad(PageLoad.isJump(v.url, url), url)
         loads[v] = load
         setStatus(v, TabStatus.LOADING)
         v.loadUrl(url)
@@ -486,6 +486,7 @@ object BrowserController {
             v to load
         }
         val finished = load.done.await(45, TimeUnit.SECONDS)
+        if (BuildConfig.DEBUG && !finished) logUnfinished(ctx, page, load)
         val landed = onMain {
             val current = loads[page] === load
             if (BuildConfig.DEBUG && (!finished || load.dropped)) {
@@ -504,6 +505,16 @@ object BrowserController {
         r.put("title", JSONObject("{\"t\":${evalRaw(ctx, "document.title")}}").optString("t"))
         r.put("hasTextarea", evalRaw(ctx, "!!document.querySelector('textarea')") == "true")
         return r
+    }
+
+    /** Debug builds: which document the view holds when an open never finished, in fixed words and numbers only. */
+    private fun logUnfinished(ctx: Context, page: WebView, load: PageLoad) {
+        val (view, progress) = onMain { PageLoad.kindOf(page.url, load.asked, SDK_HOME) to page.progress }
+        val state = runCatching { evalRaw(ctx, "document.readyState+':'+document.title.length", 5_000).trim('"') }.getOrDefault("")
+        val ready = state.substringBefore(':').takeIf { it == "loading" || it == "interactive" || it == "complete" } ?: "unknown"
+        android.util.Log.d("AppBotBrowserProof", "open_doc view=$view progress=$progress ready=$ready " +
+            "titleLen=${state.substringAfter(':', "").toIntOrNull() ?: -1} startedBy=${load.startedBy} starts=${load.starts} " +
+            "attached=${onMain { page.isAttachedToWindow }} shown=${onMain { page.isShown }}")
     }
 
     /**
