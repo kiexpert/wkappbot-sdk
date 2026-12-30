@@ -82,7 +82,7 @@ jobs:
           path: |
             ~/qa-road2/*.gguf
             ~/qa-road2/*.zip
-          key: qa-road2-b6500-7485fe6f11af2943
+          key: qa-road2-b7100-66358cb18bb6b3b1
       - name: Road 2, a Qwen model on this runner
         if: steps.left.outputs.road2 == 'true'
         continue-on-error: true
@@ -121,7 +121,7 @@ jobs:
           path: |
             ~/qa-road2/*.gguf
             ~/qa-road2/*.zip
-          key: qa-road2-b6500-7485fe6f11af2943
+          key: qa-road2-b7100-66358cb18bb6b3b1
       - run: .github/workflows/scripts/qa_road2.sh "$HOME/qa-road2"
       - name: Ask about jobs whose cause is already known
         env:
