@@ -1,4 +1,0 @@
-# Core packages that may be missing from the npm registry after a publish without turning the run red.
-# One package name per line; the text after the first space is the reason. Any other missing core still fails.
-# Delete a line to restore the hard alarm for that package.
-wkappbot-core-win32-x64 npm 403 spam-detection on the package name, owner route pending (owner's npm support ticket or a new name/scope)

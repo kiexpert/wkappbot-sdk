@@ -1,1 +1,0 @@
-Provisional resonance and rhythm candidates are tracked live without altering confirmed syllables or existing NDJSON. Adds candidate-state C ABI queries, weak-energy FFT support, and bounded tracking diagnostics.
