@@ -323,7 +323,12 @@ internal object OwnerGitWorkspace {
         }
     }
 
-    private fun login(ctx: Context, requestOwner: Boolean): JSONObject {
+    private fun login(ctx: Context, requestOwner: Boolean): JSONObject = loginAnswer(ctx, requestOwner).apply {
+        // `git status` also shows what the last sign-in page run saw (no value, code or account name).
+        OwnerSignInTrace.last().takeIf { !requestOwner && it.isNotEmpty() }?.let { put("lastSignInTrace", org.json.JSONArray(it)) }
+    }
+
+    private fun loginAnswer(ctx: Context, requestOwner: Boolean): JSONObject {
         val config = githubSignIn
         val local = runCatching {
             val state = prefs(ctx)

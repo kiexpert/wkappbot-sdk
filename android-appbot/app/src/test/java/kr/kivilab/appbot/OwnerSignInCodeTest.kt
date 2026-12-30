@@ -42,6 +42,42 @@ class OwnerSignInCodeTest {
         assertTrue(branch.substringBefore("unbind(c)").contains("c.started = false"))
     }
 
+    @Test fun aDroppedSignInFlowTakesNoLaterCode() {
+        val flows = PendingCodeFlows({ 1_000L })
+        val page = SignInCodeFlows(flows)
+        val left = page.open("run-1")!!
+        val tool = flows.register("some-tool", "github")!!
+        page.drop("run-1")
+        assertSame(tool, flows.offer(PendingCodeFlows.Notice("com.google.android.gm", "GitHub", "Your GitHub code is 482913")))
+        assertNull(left.code)
+    }
+
+    @Test fun aNewSignInFlowReplacesTheOlderOne() {
+        val flows = PendingCodeFlows({ 1_000L })
+        val page = SignInCodeFlows(flows)
+        val older = page.open("run-1")!!
+        val newer = page.open("run-2")!!
+        assertEquals(1, flows.pending())
+        assertSame(newer, flows.offer(PendingCodeFlows.Notice("com.google.android.gm", "GitHub", "Your GitHub code is 482913")))
+        assertNull(older.code)
+    }
+
+    @Test fun theTraceHidesNamesDigitsAndAddresses() {
+        assertEquals("/orgs/[hidden]/sso", OwnerSignInTrace.path("/orgs/someone/sso?x=1"))
+        assertEquals("/sessions/two-factor/app", OwnerSignInTrace.path("/sessions/two-factor/app"))
+        assertEquals("[off-site]", OwnerSignInTrace.path(null))
+        assertEquals("[hidden]", OwnerSignInTrace.label("Send to +82 10 1234"))
+        assertEquals("[hidden]", OwnerSignInTrace.label("who@example.com"))
+        assertEquals("Continue as [hidden]", OwnerSignInTrace.label("Continue  as somebody"))
+        assertEquals("buttons: \"Authorize app\" (disabled), \"[hidden]\"",
+            OwnerSignInTrace.buttonsLine("\"[[\\\"Authorize app\\\",true],[\\\"code 123456\\\",false]]\""))
+        OwnerSignInTrace.add("r1", "a"); OwnerSignInTrace.add("r1", "a"); OwnerSignInTrace.add("r1", "b")
+        assertEquals(listOf("a", "b"), OwnerSignInTrace.last())
+        OwnerSignInTrace.add("r2", "c")
+        assertEquals(listOf("c"), OwnerSignInTrace.last())
+        assertFalse(OwnerSignInTrace.buttonsScript().contains("input[name"))
+    }
+
     @Test fun aPageOffGithubIsNeverClassified() {
         val url = "https://evil.test/sessions/two-factor/sms"
         assertNull(OwnerGitDeviceFlow.pathOn(url, GitHubEndpoints.DEFAULT.web))

@@ -26,6 +26,7 @@ class OwnerSignInPageActivity : Activity() {
     private var web: WebView? = null
     private var filling = 0
     private var ownCodeFilled = false
+    private var trace: OwnerSignInTraceSender? = null
     private var clientId = ""
     private val done = mutableSetOf<OwnerGitDeviceFlow.Press>()
 
@@ -43,6 +44,7 @@ class OwnerSignInPageActivity : Activity() {
         // Release builds: github.com. A debug build may stand in a loopback server for the emulator proof.
         val endpoints = GitHubEndpoints.current(this)
         if (target != null && !OwnerSignInPage.allows(target, endpoints.web)) { finish(); return }
+        trace = OwnerSignInTraceSender(applicationContext, intent.getStringExtra(OwnerSignInCodeBridge.EXTRA_RUN))
         val view = WebView(this)
         web = view
         view.settings.javaScriptEnabled = true
@@ -67,13 +69,17 @@ class OwnerSignInPageActivity : Activity() {
             override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean { finish(); return true }
         }
         setContentView(view)
-        view.loadUrl(target ?: endpoints.verifyUrl)
+        view.loadUrl(target ?: endpoints.verifyUrl, mapOf("Accept-Language" to "en")) // the labels this screen knows
         // The page never outlives the longest device code.
         view.postDelayed({ finish() }, OwnerSignInPage.MAX_OPEN_MS)
     }
 
     private fun arrived(view: WebView, url: String, web: String, code: String?) {
         OwnerSignInCodeBridge.pageArrived(this, view, url, web)
+        trace?.note("page " + OwnerSignInTrace.path(OwnerGitDeviceFlow.pathOn(url, web)))
+        for (after in longArrayOf(1_000L, 8_000L)) view.postDelayed({ // buttons are drawn and enabled after the load
+            if (!isFinishing) view.evaluateJavascript(OwnerSignInTrace.buttonsScript()) { trace?.note(OwnerSignInTrace.buttonsLine(it)) }
+        }, after)
         val page = OwnerGitDeviceFlow.page(url, web)
         if (page == OwnerGitDeviceFlow.Page.APPROVED) { setResult(RESULT_OK); finish(); return }
         val run = ++filling
@@ -93,6 +99,7 @@ class OwnerSignInPageActivity : Activity() {
         if (run != filling || isFinishing) return
         view.evaluateJavascript(OwnerGitDeviceFlow.fillCodeScript(code)) { answer ->
             val filled = answer == "\"filled\""
+            trace?.note("fill " + OwnerGitDeviceFlow.answer(answer).take(12))
             val again = if (filled) !confirmed else answer != "\"already\""
             if (again) {
                 if (attempt < FILL_ATTEMPTS && run == filling && !isFinishing &&
@@ -109,6 +116,7 @@ class OwnerSignInPageActivity : Activity() {
     private fun press(view: WebView, code: String?, run: Int, attempt: Int, kind: OwnerGitDeviceFlow.Press) {
         if (run != filling || isFinishing || kind in done) return
         view.evaluateJavascript(OwnerGitDeviceFlow.pressScript(kind, code)) { answer ->
+            trace?.note("press ${kind.name.lowercase()} " + OwnerGitDeviceFlow.answer(answer).take(12))
             when (OwnerGitDeviceFlow.answer(answer)) {
                 "pressed" -> {
                     done += kind
@@ -125,6 +133,7 @@ class OwnerSignInPageActivity : Activity() {
 
     override fun onDestroy() {
         OwnerSignInCodeBridge.pageClosed()
+        trace?.close()
         web?.destroy()
         web = null
         super.onDestroy()

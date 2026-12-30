@@ -27,6 +27,7 @@ class PendingCodeFlows(private val clock: () -> Long = System::currentTimeMillis
         val svc = service.lowercase().trim()
         if (svc !in SERVICES && svc != "test") return null
         purge()
+        if (first) flows.values.removeAll { it.first } // one sign-in page waits at a time: the newest
         if (flows.values.count { it.owner == owner } >= 4) return null
         return Flow(UUID.randomUUID().toString().take(8), owner, svc, clock() + ttlMs.coerceIn(1_000, WINDOW_MS), first).also { flows[it.id] = it }
     }

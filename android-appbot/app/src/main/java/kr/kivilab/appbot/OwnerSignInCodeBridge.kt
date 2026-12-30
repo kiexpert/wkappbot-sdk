@@ -28,26 +28,41 @@ class OwnerSignInCodeService : Service() {
 
     override fun onBind(intent: Intent?): IBinder = messenger.binder
 
+    private var waiting: SignInCodeFlows? = null
+
+    @Synchronized private fun waiting(): SignInCodeFlows =
+        waiting ?: SignInCodeFlows(CodeRouting.flows(applicationContext)).also { waiting = it }
+
     override fun onDestroy() {
         worker.shutdownNow()
         super.onDestroy()
     }
 
     private fun serve(msg: Message) {
+        val run = msg.data.getString(KEY_RUN)
+        when (msg.what) {
+            OwnerSignInCode.WHAT_DROP -> { run?.let { waiting().drop(it) }; return }
+            OwnerSignInCode.WHAT_TRACE -> {
+                val line = msg.data.getString(KEY_LINE)
+                if (run != null && line != null) OwnerSignInTrace.add(run, line)
+                return
+            }
+        }
         val reply = msg.replyTo ?: return
         if (msg.what != OwnerSignInCode.WHAT_START) return
-        val run = msg.data.getString(KEY_RUN)
         val app = applicationContext
         if (!OwnerSignInCodeRuns.begin(run)) return answer(reply, OwnerSignInCode.WHAT_REFUSED)
         if (!CodeRouting.listenerEnabled(app)) {
             OwnerSignInCodeRuns.finish(run!!, deliveredCode = false)
             return answer(reply, OwnerSignInCode.WHAT_NO_ACCESS)
         }
-        val flow = CodeRouting.flows(app).register(OWNER, "github", first = true)
+        val flow = waiting().open(run!!)
         if (flow == null) {
             OwnerSignInCodeRuns.finish(run!!, deliveredCode = false)
             return answer(reply, OwnerSignInCode.WHAT_BUSY)
         }
+        // The page's process dying drops the flow at once.
+        runCatching { reply.binder.linkToDeath({ waiting().drop(run) }, 0) }
         answer(reply, OwnerSignInCode.WHAT_STARTED)
         worker.execute {
             // The wait runs off the main thread. Only this run's messenger gets the code.
@@ -65,7 +80,7 @@ class OwnerSignInCodeService : Service() {
     companion object {
         const val KEY_RUN = "run"
         const val KEY_CODE = "code"
-        private const val OWNER = "owner-signin"
+        const val KEY_LINE = "line"
         private const val TAG = "AppBotCode"
     }
 }
@@ -85,6 +100,7 @@ internal object OwnerSignInCodeBridge {
         var view: WebView? = null
         var web = ""
         var connection: ServiceConnection? = null
+        var service: Messenger? = null
         var started = false
         var sentFor: String? = null
         var verifiedFor: String? = null
@@ -109,7 +125,12 @@ internal object OwnerSignInCodeBridge {
 
     /** The page process is closing: the connection to the main process is released. */
     fun pageClosed() {
-        client?.let { unbind(it) }
+        client?.let {
+            val drop = Message.obtain(null, OwnerSignInCode.WHAT_DROP)
+            drop.data = Bundle().apply { putString(OwnerSignInCodeService.KEY_RUN, it.run) }
+            runCatching { it.service?.send(drop) }
+            unbind(it)
+        }
         client = null
     }
 
@@ -117,6 +138,7 @@ internal object OwnerSignInCodeBridge {
         val conn = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, binder: IBinder) {
                 val to = Messenger(binder)
+                c.service = to
                 val reply = Messenger(Handler(Looper.getMainLooper()) { m -> onReply(c, m); true })
                 runCatching {
                     to.send(Message.obtain(null, OwnerSignInCode.WHAT_START).apply {

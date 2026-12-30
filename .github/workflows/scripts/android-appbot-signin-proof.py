@@ -48,6 +48,10 @@ function render(){
 function done(){
   var code=state.join('');
   if(sent||code.length!==9||location.search.indexOf('step=direct')>=0)return;
+  if(MANUAL&&!window.tapped){ // no label this app knows: only a person's tap goes on
+    if(!document.getElementById('other')){var b=document.createElement('button');b.id='other';b.textContent='Weiter zzz';
+      b.onclick=function(){window.tapped=true;b.disabled=true;done()};app.appendChild(b)}
+    return}
   sent=true;trace('full');
   setTimeout(function(){fetch('/approve?code='+code).then(function(){
     history.pushState({},'','/login/device/success');app.innerHTML='<h1>Congratulations</h1>'})},500);
@@ -64,6 +68,7 @@ class Stand(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Handler)
         self.base = "http://127.0.0.1:%d" % self.server_address[1]
         self.approved = None
+        self.manual = False  # True: the page waits for a button whose label the app does not know
         self.began, self.trail = time.time(), []  # what the page reported, printed only when a wait fails
 
 
@@ -87,7 +92,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urllib.parse.urlparse(self.path)
         if url.path == "/login/device":
-            self.reply(PAGE, "text/html; charset=utf-8")
+            self.reply(PAGE.replace("<script>", "<script>var MANUAL=%s;" % ("true" if self.server.manual else "false"), 1),
+                       "text/html; charset=utf-8")
         elif url.path == "/approve":
             self.server.approved = urllib.parse.parse_qs(url.query).get("code", [""])[0]
             self.reply({})
@@ -216,6 +222,21 @@ def run(apk):
     if set(rows.values()) != {"true"}:
         raise SystemExit("FAIL: not every repository is ticked: %r" % rows)
     print("PASS flow: the repository list is in front with all %d ticked" % len(rows))
+
+    # Every label unknown: the page stays open, the app presses nothing, the person's own tap still signs in and saves.
+    stand.manual, stand.approved = True, None
+    start("flow", stand.base)
+    tap(wait("the sign-in button again", lambda: next((n for n in nodes(screen()) if n.get("text", "").upper() == "GITHUB 로그인"
+                                                        and n.get("class", "").endswith("Button")), None), stand=stand))
+    button = wait("the unknown button", lambda: next((n for n in nodes(screen()) if n.get("text", "").lower() == "weiter zzz"),
+                                                     None), stand=stand)
+    time.sleep(10)
+    if stand.approved is not None:
+        raise SystemExit("FAIL: the app pressed a button whose label it does not know")
+    tap(button)
+    wait("the code after the person's own tap", lambda: stand.approved == CODE, stand=stand)
+    wait("the repository list after a manual tap", listed, stand=stand)
+    print("PASS manual: an unknown label is left to the person, and the sign-in still completes")
 
 
 def self_test():

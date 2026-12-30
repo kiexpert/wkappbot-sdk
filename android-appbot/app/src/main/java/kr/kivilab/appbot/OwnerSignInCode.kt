@@ -18,6 +18,8 @@ internal object OwnerSignInCode {
     const val WHAT_REFUSED = 5
     const val WHAT_CODE = 6
     const val WHAT_TIMEOUT = 7
+    const val WHAT_DROP = 8 // the page stopped waiting: its flow is dropped
+    const val WHAT_TRACE = 9 // one line of OwnerSignInTrace
 
     /** How long one sign-in run waits for its code: the same window as the code router. */
     const val WAIT_MS = PendingCodeFlows.WINDOW_MS
@@ -129,6 +131,17 @@ internal class SignInCodeRuns(private val clock: () -> Long = System::currentTim
     }
 
     @Synchronized fun close(token: String) { expiry.remove(token) }
+}
+
+/** The sign-in page's one waiting flow in [flows]. Dropping it means no later code is taken by a page that left. */
+internal class SignInCodeFlows(private val flows: PendingCodeFlows) {
+    private val open = HashMap<String, PendingCodeFlows.Flow>()
+
+    /** A new sign-in flow replaces the older one (see [PendingCodeFlows.register]). */
+    @Synchronized fun open(run: String): PendingCodeFlows.Flow? =
+        flows.register("owner-signin", "github", first = true)?.also { open[run] = it }
+
+    @Synchronized fun drop(run: String) { open.remove(run)?.let(flows::cancel) }
 }
 
 /** The one run registry of the main process: the enrollment screen issues, the bridge service answers. */
