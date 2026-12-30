@@ -506,6 +506,9 @@ done
 adb shell "run-as $PKG touch files/gate-bypass"
 # Measurement only: the browser_open stress job takes this setup and nothing after it.
 if [ "${BROWSER_STRESS:-}" = 1 ]; then
+  # The stress script restarts the app and reuses this script's UI helpers for it.
+  export -f $(compgen -A function)
+  export PKG NS
   APPBOT_TEST_LOCAL_TOKEN="$TOKEN" APPBOT_PKG="$PKG" APPBOT_NS="$NS" python3 android-appbot/scripts/browser-open-stress.py
   exit $?
 fi

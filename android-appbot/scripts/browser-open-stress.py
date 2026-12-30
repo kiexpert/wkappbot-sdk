@@ -69,7 +69,9 @@ def cold():
     adb("settings", "put", "secure", "accessibility_enabled", "1")
     adb("am", "start", "-W", "-n", MAIN)
     if not wait_healthy(8):
-        if not tap("home_mcp_switch") or not wait_healthy(30):
+        # The check script's own tap: the switch can sit under Home's collapsed section.
+        subprocess.run(["bash", "-c", "tap_home_switch home_mcp_switch"], timeout=240)
+        if not wait_healthy(30):
             raise RuntimeError("the MCP server did not come back after a restart")
 
 
