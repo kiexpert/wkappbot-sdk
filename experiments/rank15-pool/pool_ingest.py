@@ -30,6 +30,7 @@ import sqlite3
 import struct
 import sys
 import time
+from pool_candidate_contract import validate_row, UNMEASURED
 
 HERE = pathlib.Path(__file__).resolve().parent
 DB_PATH = HERE / 'main_pool.sqlite'
@@ -56,7 +57,7 @@ CREATE TABLE IF NOT EXISTS tokens (
   label TEXT NOT NULL,                    -- syllable / word text
   codepoint INTEGER,                      -- Unicode codepoint (ko syllables)
   mode TEXT NOT NULL,                     -- 'normal' | 'whisper'
-  noise TEXT NOT NULL DEFAULT 'clean',    -- 'clean' | 'noisy'
+  noise TEXT NOT NULL DEFAULT 'clean',    -- 'clean' | 'noisy' | review-only 'unknown'
   speed TEXT,                             -- '1','1.5','2','3','4' ...
   stretch_kind TEXT,                      -- 'atempo' | 'none' | 'warp:...' ...
   source TEXT,                            -- 'espeak-wasm' | 'espeak-native' ...
@@ -126,10 +127,14 @@ def tags_for(noise='clean', extra_tags=(), noise_kind=None):
     tags = []
     if noise == 'clean':
         tags.append('무노이즈')
-    else:
+    elif noise == 'noisy':
         tags.append('잡음포함')
         if noise_kind:
             tags.append(f'noise:{noise_kind}')
+    elif noise == 'unknown' and noise_kind is None:
+        tags.append(UNMEASURED)
+    else:
+        raise ValueError('unsupported noise or noise kind')
     for t in extra_tags:
         if t and t not in tags:
             tags.append(t)
@@ -138,6 +143,9 @@ def tags_for(noise='clean', extra_tags=(), noise_kind=None):
 
 def insert_rows(conn, rows):
     """rows: list of dicts with token columns. Returns (inserted, skipped)."""
+    rows = list(rows)
+    for r in rows:
+        validate_row(r)
     cols = ['sha256', 'lang', 'label', 'codepoint', 'mode', 'noise', 'speed',
             'stretch_kind', 'source', 'synth_ver', 'round', 'tags', 'frames_blob',
             'created_at', 'origin', 'origin_row', 'code_count', 'frames_sha256',
@@ -344,6 +352,8 @@ def stats():
             "SELECT COUNT(*) FROM tokens WHERE noise='clean' AND tags NOT LIKE '%무노이즈%'").fetchone()[0])
         print('   noisy w/o 잡음포함:', conn.execute(
             "SELECT COUNT(*) FROM tokens WHERE noise='noisy' AND tags NOT LIKE '%잡음포함%'").fetchone()[0])
+        print('   unknown candidate count:', conn.execute(
+            "SELECT COUNT(*) FROM tokens WHERE noise='unknown'").fetchone()[0])
         print('polyglot check sample:')
         for r in conn.execute('SELECT label, mode, speed, stretch_kind, source, synth_ver, round, tags, code_count FROM tokens ORDER BY id LIMIT 3'):
             print('  ', r)
