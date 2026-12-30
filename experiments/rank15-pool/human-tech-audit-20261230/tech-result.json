@@ -1,0 +1,133 @@
+{
+  "coverage": {
+    "fex": {
+      "caption_words": 95,
+      "bank_words": 12,
+      "distinct": 71,
+      "distinct_bank": 8,
+      "expert_tokens": 3,
+      "expert_tokens_in_bank": 2,
+      "expert_distinct": [
+        "arm",
+        "linux"
+      ],
+      "expert_in_bank": [
+        "arm"
+      ]
+    },
+    "text": {
+      "caption_words": 89,
+      "bank_words": 13,
+      "distinct": 58,
+      "distinct_bank": 6,
+      "expert_tokens": 0,
+      "expert_tokens_in_bank": 0,
+      "expert_distinct": [],
+      "expert_in_bank": []
+    }
+  },
+  "manifest": [
+    {
+      "source": "fex",
+      "author": "Tony Wasserka",
+      "url": "https://media.ccc.de/v/39c3-breaking-architecture-barriers-running-x86-games-and-apps-on-arm",
+      "license": "CC BY 4.0",
+      "audio_sha": "76fb071e883cd7f0d7f151d708b5ed0810d1a847a4a3f0a98f0fe78179716a63",
+      "captions_sha": "26ddde6d5dbbeb1c3b39406b50cb6c19fdb8badf355da14fa5b69408b5ea5e97",
+      "full_cues": 475,
+      "single_word_cues": 1,
+      "selection": "0.2\u20131.5s one normalized word cue, held for candidate diagnostic only"
+    },
+    {
+      "source": "text",
+      "author": "Nicolas Rougier",
+      "url": "https://media.ccc.de/v/39c3-the-art-of-text-rendering",
+      "license": "CC BY 4.0",
+      "audio_sha": "d4fe736e41211145a7c0472fbd657dccd5e43749315c292e98dfc53ea15de9e2",
+      "captions_sha": "6a20ecf86cb0733960d6a016e6e97f18c600c684f38dca0a0fcc429651ddcc73",
+      "full_cues": 500,
+      "single_word_cues": 0,
+      "selection": "0.2\u20131.5s one normalized word cue, held for candidate diagnostic only"
+    }
+  ],
+  "candidates": [
+    {
+      "source": "fex",
+      "source_sha": "76fb071e883cd7f0d7f151d708b5ed0810d1a847a4a3f0a98f0fe78179716a63",
+      "caption_start": 1637.089,
+      "caption_end": 1638.369,
+      "label": "but",
+      "rate": 1.0,
+      "known": false,
+      "rank_ready": true,
+      "pcm_sha": "2eb5b34b08e8f2801779356c6888258e72af782b1dcdd9ebdfbe9931aa65ddbb",
+      "strict": false,
+      "top5": false,
+      "top1": "red",
+      "ms": 2.5379350000775958
+    },
+    {
+      "source": "fex",
+      "source_sha": "76fb071e883cd7f0d7f151d708b5ed0810d1a847a4a3f0a98f0fe78179716a63",
+      "caption_start": 1637.089,
+      "caption_end": 1638.369,
+      "label": "but",
+      "rate": 1.5,
+      "known": false,
+      "rank_ready": true,
+      "pcm_sha": "d0b804eacaa6218dd8803d29d16b389abea3853ed4b01c9135b4b8c31170c2a8",
+      "strict": false,
+      "top5": false,
+      "top1": "ru",
+      "ms": 4.602783999985149
+    },
+    {
+      "source": "fex",
+      "source_sha": "76fb071e883cd7f0d7f151d708b5ed0810d1a847a4a3f0a98f0fe78179716a63",
+      "caption_start": 1637.089,
+      "caption_end": 1638.369,
+      "label": "but",
+      "rate": 2.0,
+      "known": false,
+      "rank_ready": true,
+      "pcm_sha": "a6f84b3de6db2923612a436d9cd308989c199362b3fe7b8f5834bb833b949fb8",
+      "strict": false,
+      "top5": false,
+      "top1": "ru",
+      "ms": 4.348977999939052
+    }
+  ],
+  "word_recognition": "NOT_AVAILABLE: official rank comparator is not a continuous word decoder; provisional single-cue diagnostic only",
+  "bank_rows": 3580,
+  "bank_labels": 358,
+  "expert_terms_present": [
+    "arm"
+  ],
+  "expert_terms_missing": [
+    "architecture",
+    "architectures",
+    "binary",
+    "cache",
+    "compiler",
+    "cpu",
+    "emulation",
+    "emulator",
+    "font",
+    "fonts",
+    "glyph",
+    "glyphs",
+    "gpu",
+    "kerning",
+    "linux",
+    "memory",
+    "rasterization",
+    "register",
+    "rendering",
+    "shaping",
+    "steam",
+    "typography",
+    "unicode",
+    "wine",
+    "x86"
+  ]
+}

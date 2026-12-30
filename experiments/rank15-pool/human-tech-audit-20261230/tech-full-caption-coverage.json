@@ -1,0 +1,48 @@
+{
+  "fex": {
+    "total": 5488,
+    "covered": 817,
+    "unique": 1130,
+    "covered_unique": 69,
+    "expert_count": {
+      "architecture": 2,
+      "arm": 33,
+      "binary": 4,
+      "compiler": 2,
+      "cpu": 6,
+      "emulation": 6,
+      "emulator": 3,
+      "gpu": 4,
+      "linux": 15,
+      "memory": 4,
+      "register": 1,
+      "steam": 4,
+      "wine": 8,
+      "x86": 37
+    },
+    "expert_covered": {
+      "arm": 33
+    }
+  },
+  "text": {
+    "total": 5662,
+    "covered": 758,
+    "unique": 835,
+    "covered_unique": 60,
+    "expert_count": {
+      "cpu": 2,
+      "font": 24,
+      "fonts": 4,
+      "glyph": 39,
+      "glyphs": 11,
+      "gpu": 14,
+      "kerning": 8,
+      "rasterization": 2,
+      "rendering": 24,
+      "shaping": 17,
+      "typography": 5,
+      "unicode": 11
+    },
+    "expert_covered": {}
+  }
+}
