@@ -43,13 +43,6 @@ internal object OwnerGitDeviceFlow {
     }
 
     /**
-     * JavaScript that types [code] into GitHub's device page and reads it back. The page has one box per character, found
-     * by [boxesScript]; a single field is the fallback. It answers `filled`
-     * only when the boxes hold the whole code, `already` when the owner typed something else (left as it is),
-     * `partial` when the page did not keep a character, `no-field` when there is nothing to fill yet. It never
-     * clicks, sends or presses anything: the presses are [pressScript]'s, and only after this run's own fill.
-     */
-    /**
      * `codeBoxes(ok)`: the eight character boxes of the code page, or null. Nine-box page (`user-code-0..3,5..8`, a dash
      * at 4) or eight-box page (`0..7`), each box found by id and then by `name`; last, exactly eight `input[data-next]`
      * in page order. The fill and the Continue check both use it, so what one fills the other can read.
@@ -62,6 +55,13 @@ var eight=[0,1,2,3,4,5,6,7].map(box);if(eight.every(ok))return eight;
 var next=[].slice.call(document.querySelectorAll('input[data-next]')).filter(ok);
 return next.length===8?next:null}"""
 
+    /**
+     * JavaScript that types [code] into GitHub's device page and reads it back. The page has one box per character, found
+     * by [boxesScript]; a single field is the fallback. It answers `filled`
+     * only when the boxes hold the whole code, `already` when the owner typed something else (left as it is),
+     * `partial` when the page did not keep a character, `no-field` when there is nothing to fill yet. It never
+     * clicks, sends or presses anything: the presses are [pressScript]'s, and only after this run's own fill.
+     */
     fun fillCodeScript(code: String?): String {
         val value = clipboardCode(code) ?: return "(function(){return 'no-code'})()"
         val quoted = "\"$value\"" // [CODE] leaves only A-Z, 0-9 and '-', so quotes cannot appear.
