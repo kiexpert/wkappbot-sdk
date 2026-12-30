@@ -191,18 +191,8 @@ def main():
             return a
     row("HOME, TMPDIR, PATH", environment)
     if want == "wksh":  # the shell itself must give a child without HOME one; system-sh has no $BASH
-        child = says('env -u HOME "$BASH" -c \'echo "$HOME"\'', "/\n")
-
-        def without_home():
-            problem = child()
-            if problem:  # measured, one exec each, to tell which part lost the "$BASH" word
-                for source in ('printf \'[%s]\' "$BASH" "$0"', "set | grep ^BASH=", "env -u HOME printenv PATH",
-                               'unset HOME; "$BASH" -c \'echo "$HOME"\'', 'printf \'[%s]\' env -u HOME "$BASH" -c x'):
-                    a = exec_(source)
-                    print("     measure %s => rc=%s out=%r err=%r" % (source, a.get("exitCode"),
-                          a.get("stdout", "")[:300], (a.get("stderr") or a.get("refused") or "")[:200]), flush=True)
-            return problem
-        row("a shell started without HOME", without_home)
+        # Not through `env -u HOME "$BASH"`: the app's install path holds "==", so env reads "$BASH" as NAME=value.
+        row("a shell started without HOME", says('(unset HOME; "$BASH" -c \'echo "$HOME"\')', "/\n"))
 
     def work_dir():
         a = exec_("echo made > wksh-row.txt && echo ok")
