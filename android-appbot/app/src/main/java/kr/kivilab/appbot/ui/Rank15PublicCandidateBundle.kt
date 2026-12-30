@@ -10,6 +10,7 @@ internal class Rank15PublicCandidateBundle private constructor(
     private val labels: List<Label>,
     private val search: Rank15CandidateSearch,
     private val observations: List<Rank15CandidateSearch.Observation>,
+    private val verifiedBankSha: String,
 ) {
     data class Label(val spelling: Char, val publicCanonicalId: Int?)
     data class Candidate(val label: Label, val distance: Int)
@@ -19,6 +20,7 @@ internal class Rank15PublicCandidateBundle private constructor(
     val labelCount get() = labels.size
     val observationCount get() = OBSERVATIONS
     fun labelFor(spelling: Char): Label? = labels.firstOrNull { it.spelling == spelling }
+    internal fun matchesVerifiedBank(sha: String): Boolean = verifiedBankSha == sha
     internal fun sameReviewLabels(other: Rank15PublicCandidateBundle): Boolean = labels.toSet() == other.labels.toSet()
     fun reviewAlignedSequence(rank15: IntArray): Review {
         val result = search.query(rank15)
@@ -83,7 +85,7 @@ internal class Rank15PublicCandidateBundle private constructor(
                 if (it.read() != -1) return null
                 val expected = expectedSha.chunked(2).map { h -> h.toInt(16).toByte() }.toByteArray()
                 if (!MessageDigest.isEqual(expected, MessageDigest.getInstance("SHA-256").digest(bytes))) return null
-                parse(bytes)
+                parse(bytes, expectedSha)
             }
         } catch (cancel: java.util.concurrent.CancellationException) { throw cancel }
         catch (interrupted: java.nio.channels.ClosedByInterruptException) { throw interrupted }
@@ -92,7 +94,7 @@ internal class Rank15PublicCandidateBundle private constructor(
         catch (interrupted: InterruptedException) { throw interrupted }
         catch (_: Exception) { null }
 
-        private fun parse(bytes: ByteArray): Rank15PublicCandidateBundle? {
+        private fun parse(bytes: ByteArray, expectedSha: String): Rank15PublicCandidateBundle? {
             val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
             fun u16() = b.short.toInt() and 65535
             fun u8() = b.get().toInt() and 255
@@ -130,7 +132,7 @@ internal class Rank15PublicCandidateBundle private constructor(
             if (b.hasRemaining() || labels.size != LABELS || canonical.size != 264 ||
                 !provenance.contentEquals(intArrayOf(0,2376,2130,264))) return null
             return Rank15PublicCandidateBundle(labels.toList(), Rank15CandidateSearch.build(observations) ?: return null,
-                observations.toList())
+                observations.toList(), expectedSha)
         }
     }
 }

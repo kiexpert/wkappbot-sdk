@@ -149,6 +149,19 @@ class DictationEngineSwapTest {
                 assertEquals(4L, lease.version)
                 assertArrayEquals(changed, Files.readAllBytes(lease.file(Kind.RANK15_BANK)!!))
             }
+            // Regression: the prior API could mix the old bank with the newly active policy.
+            val stale = requireNotNull(Rank15PublicCandidateBundle.load(oldBank.inputStream()))
+            val fresh = requireNotNull(Rank15PublicCandidateBundle.loadSignedReview(changed.inputStream(), changed.size, sha256(changed)))
+            val active = requireNotNull(Rank15EnginePolicy.parse(v4.bytes[Kind.RANK15_POLICY]!!))
+            assertTrue(stale.policyReviewAlignedSequence(smokeSequence, active) != null)
+            assertEquals(null, AndroidRecognizerData.withBoundPolicy<Boolean>(s, stale) { error("stale bank reviewed") })
+            assertTrue(AndroidRecognizerData.withBoundPolicy(s, fresh) { policy ->
+                assertFalse(s.idle())
+                assertEquals(4, policy.policyVersion)
+                assertFalse(s.rollbackPrevious().confirmed)
+                fresh.policyReviewAlignedSequence(smokeSequence, policy) != null
+            } == true)
+            assertTrue(s.idle())
             // Roll back to the immediately prior verified bundle, then to the APK-bundled default.
             assertCommitted(s.rollbackPrevious())
             assertEquals(RecognizerDataStore.State(2, 0, 4), s.current())

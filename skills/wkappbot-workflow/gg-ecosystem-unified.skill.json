@@ -12,11 +12,6 @@
   ],
   "requirements": [
     {
-      "cmd": "wkappbot skill read wk-gg-main-script",
-      "expect": "Step Count Contract",
-      "prompt": null
-    },
-    {
       "cmd": "wkappbot skill read nightly-schedule-guard",
       "expect": "CronCreate",
       "prompt": null

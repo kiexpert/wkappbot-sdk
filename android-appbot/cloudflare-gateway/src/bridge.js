@@ -3,6 +3,7 @@ import { BASE, BRIDGE_METHODS, MAX_BODY, deviceAuthorized, enc, getDeviceStub, h
 import { loadVault, saveVault } from "./auth-vault.js";
 import { interceptMcpSkill, skillReceiptTarget } from "./skills.js";
 import { interceptAsk, withAskTool, challenge } from "./qwen.js";
+import { unauthorizedResponse } from "./public-help.js";
 import { receiptFrame, receiptCallerKey, REQUIRED_SKILL_IDS, DEAD_SESSION_REASONS, RECEIPT_REASONS } from "./required-skills.js";
 import { DEVICE_ID, deviceKeyValid, deviceRecords, enrollDevice, issuePairingCode } from "./devices.js";
 import { isClaudeCallback, isRelayClient, relayHandle, relayMetadata, relayPhoneToken, revokeGrant } from "./relay-oauth.js";
@@ -123,8 +124,8 @@ export async function bridgeRequest(request, env, url) {
   const bearer = (auth || "").match(/^Bearer (\S+)$/)?.[1] || "";
   if (url.pathname === "/mcp" && bearer.startsWith("rly_")) {
     relayGrant = await relayPhoneToken(store, bearer, ctx.now);
-    if (!relayGrant) return new Response("", { status: 401, headers: { "Cache-Control": "no-store",
-      "WWW-Authenticate": challenge("unknown or expired relay grant") } });
+    if (!relayGrant) return unauthorizedResponse({ "Cache-Control": "no-store" }, true,
+      () => challenge("unknown or expired relay grant"));
     auth = "Bearer " + relayGrant.phone;
   }
   // Explicit proof of possession resumes ONE previously verified phone
@@ -175,7 +176,7 @@ export async function bridgeRequest(request, env, url) {
   };
   if (url.pathname === "/mcp" && request.method === "POST" && auth) {
     const asked = await interceptAsk(body, new Request(BASE + "/mcp", { headers: { authorization: relayGrant ? request.headers.get("authorization") : auth } }), env);
-    if (asked) return asked;
+    if (asked) return asked.status === 401 ? unauthorizedResponse(asked.headers, false, challenge) : asked;
     let servedSkill;
     const local = await interceptMcpSkill(body, env, skill => { servedSkill = skill; });
     if (local) {
@@ -277,11 +278,8 @@ export async function bridgeRequest(request, env, url) {
     if (listed !== reply) return listed;
   }
   // A bearer that came and was refused is named so (RFC 6750); without one the phone's challenge stays as it is.
-  if (url.pathname === "/mcp" && reply.status === 401 && request.headers.has("authorization")) {
-    const headers = new Headers(reply.headers);
-    headers.set("www-authenticate", challenge("phone refused"));
-    return new Response(reply.body, { status: 401, headers });
-  }
+  if (url.pathname === "/mcp" && reply.status === 401)
+    return unauthorizedResponse(reply.headers, request.headers.has("authorization"), challenge);
   const namedProbe = url.pathname === "/mcp" && request.method === "POST" ? (namedWindowsProbe(body) || namedApkStatusProbe(body)) : null;
   if (url.pathname === "/mcp" && request.method === "POST" && auth && reply.ok && (isOnLoadStatusProbe(body) || namedProbe)) {
     const trace = await onLoadTrace(headers["mcp-session-id"]);

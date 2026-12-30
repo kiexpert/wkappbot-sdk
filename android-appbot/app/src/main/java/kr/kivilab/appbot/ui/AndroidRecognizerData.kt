@@ -12,6 +12,7 @@ import kr.kivilab.appbot.ui.recognizerdata.RecognizerDataStore
 import kr.kivilab.appbot.ui.recognizerdata.RecognizerDataTrustRoot
 import kr.kivilab.appbot.ui.recognizerdata.ReviewDataFallback
 import kr.kivilab.appbot.ui.recognizerdata.expectedDataOrNull
+import kr.kivilab.appbot.ui.recognizerdata.sha256
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -85,6 +86,36 @@ internal object AndroidRecognizerData {
                     .use { it.moveToFirst() && it.getInt(0)==1352 && it.getInt(1)==0 && it.getInt(2)==0 }
         }
     } catch (_: SQLiteException) { false }
+
+    /** Bind the cached, verified bank to the exact active signed policy and keep that lease
+     * throughout the review, including any local confirmed-template lookup. A changed bank
+     * requires the caller to reload; the APK-bundled and previously loaded banks stay reviewable
+     * without the active policy using the original candidate-only API. */
+    internal fun <T> withBoundPolicy(store: RecognizerDataStore, bank: Rank15PublicCandidateBundle,
+                                     review: (Rank15EnginePolicy) -> T): T? = expectedDataOrNull {
+        store.acquire().use { lease ->
+            if (lease.version == 0L) return@expectedDataOrNull null
+            val bankEntry = lease.descriptor(Kind.RANK15_BANK) ?: return@expectedDataOrNull null
+            if (!bank.matchesVerifiedBank(bankEntry.sha256)) return@expectedDataOrNull null
+            val policyEntry = lease.descriptor(Kind.RANK15_POLICY) ?: return@expectedDataOrNull null
+            val policyFile = lease.file(Kind.RANK15_POLICY) ?: return@expectedDataOrNull null
+            if (policyEntry.size !in 1..Rank15EnginePolicy.FILE_CAP.toLong() ||
+                !Files.isRegularFile(policyFile, NOFOLLOW_LINKS)) return@expectedDataOrNull null
+            val bytes = ByteArray(policyEntry.size.toInt())
+            Files.newInputStream(policyFile, NOFOLLOW_LINKS).use { input ->
+                var offset = 0
+                while (offset < bytes.size) {
+                    val n = input.read(bytes, offset, bytes.size - offset)
+                    if (n <= 0) return@expectedDataOrNull null
+                    offset += n
+                }
+                if (input.read() != -1) return@expectedDataOrNull null
+            }
+            if (sha256(bytes) != policyEntry.sha256) return@expectedDataOrNull null
+            val policy = Rank15EnginePolicy.parse(bytes) ?: return@expectedDataOrNull null
+            review(policy)
+        }
+    }
 
     /** Actual existing review loader, under an immutable leased snapshot, only if future explicit caller approves.
      * If not configured, lock busy, corrupt, or no rank overlay, existing bundled asset is used unchanged. */
