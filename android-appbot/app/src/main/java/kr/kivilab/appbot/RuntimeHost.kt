@@ -160,6 +160,8 @@ object RuntimeHost {
         val builder = ProcessBuilder(File(nativeDir(ctx), runtime.launcher).path, "--wait").directory(dir)
         builder.environment().putAll(environment(ctx, dir))
         builder.environment().putAll(script)
+        // python3, node and wasm never get the Owner Git token variables (only the bundled gh child is handed them).
+        ExecGhAuth.clear(builder.environment())
         return builder.start()
     }
 
