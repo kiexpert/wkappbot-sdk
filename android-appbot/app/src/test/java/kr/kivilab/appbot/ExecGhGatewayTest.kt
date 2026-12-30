@@ -101,6 +101,18 @@ class ExecGhGatewayTest {
         assertFalse(sent("PATCH", "/repos/o/r", "{}"))
     }
 
+    @Test fun aQueryOnAJudgedPathAndDotSegmentsAreNotSent() {
+        fun sent(method: String, path: String, body: String = "") =
+            exchange("$method $path HTTP/1.1\nHost: api.github.com\nContent-Length: ${body.length}\n\n$body").first.isNotEmpty()
+        assertFalse(sent("PATCH", "/repos/o/r/git/refs/heads/x?force=true&sha=a"))
+        assertFalse(sent("PATCH", "/repos/o/r/git/refs/heads/x?force=true", "{\"sha\":\"a\"}"))
+        assertFalse(sent("POST", "/graphql?query=x", "{\"query\":\"query{viewer{login}}\"}"))
+        for (path in listOf("/repos/o/r/./git/refs/heads/x", "/repos/o/r/x/../git/refs/heads/x", "/repos/o/r/x/%2e%2E/git",
+            "/repos/o/r/%2E/x", "/repos/o/r/x%2F..%2Fy", "/..")) assertFalse(path, sent("GET", path))
+        assertTrue(sent("GET", "/repos/o/r/git/refs/heads?per_page=5"))
+        assertTrue(sent("GET", "/repos/o/r/compare/a...b"))
+    }
+
     @Test fun neitherTheEnvironmentNorTheConfigHoldsTheSignIn() {
         val env = ExecGhAuth.ghEnvironment(mapOf("PATH" to "/x"), ExecGhAuth.PLACEHOLDER)
         assertFalse(env.values.any { it == token })

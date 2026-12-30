@@ -49,11 +49,15 @@ internal object ExecGhGateway {
         if (r.host !in SIGNED_HOSTS) return r to null // it carries no sign-in
         if (r.method == "DELETE") return r to "a delete call does not run with the saved sign-in"
         val path = java.net.URLDecoder.decode(r.path.substringBefore('?'), "UTF-8").replace(SLASHES, "/").trimEnd('/')
+        // The server may resolve a dot segment into a path the patterns below did not match.
+        if (path.split('/').any { it == "." || it == ".." }) return r to "a path with dot segments does not run with the saved sign-in"
         val graphql = path == "/graphql"
         // A command classified as only reading sends nothing that writes, whatever it turns out to do.
         val reading = "a command that only reads sends nothing that writes"
         if (readOnly && r.method != "GET" && r.method != "HEAD" && !(graphql && r.method == "POST")) return r to reading
         if (!graphql && !(r.method == "PATCH" && GIT_REF.matches(path))) return r to null
+        // Only the body is judged here, so nothing may be said in the address.
+        if ('?' in r.path) return r to "a judged call takes no query string with the saved sign-in"
         val body = r.body ?: return r to reading.takeIf { readOnly && r.method == "POST" }
         val bytes = ByteArrayOutputStream()
         val chunk = ByteArray(8192)
