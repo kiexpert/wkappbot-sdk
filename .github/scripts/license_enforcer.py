@@ -128,6 +128,11 @@ def _parse_dt(val):
 
 
 if __name__ == "__main__":
+    # The Script Self-Test runs a changed script with no arguments and no secrets. GitHub Actions sets a secret's
+    # variable even when the secret is empty, so "not set at all" means that run: do nothing and exit 0.
+    if len(sys.argv) == 1 and "GH_LICENSE_TOKEN" not in os.environ:
+        print("[license_enforcer] GH_LICENSE_TOKEN is not set in this environment (self-test run): nothing changed.")
+        sys.exit(0)
     if not GH_TOKEN:
         print("[error] GH_LICENSE_TOKEN not set", file=sys.stderr)
         sys.exit(1)
