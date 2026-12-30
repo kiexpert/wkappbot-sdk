@@ -660,6 +660,21 @@ Do not use the name to imply endorsement or affiliation without written permissi
 
 ---
 
+## 🎵 Theme Song — 달려라 오빠, 허쉬 천이십사 (WK-Hush 1024)
+
+[![Album cover for the WK-Hush 1024 theme song, 달려라 오빠, 허쉬 천이십사](https://github.com/kiexpert/wkappbot-sdk/releases/download/theme-song-wkhush-1024-v1/wkhush-1024-theme-cover.png)](https://github.com/kiexpert/wkappbot-sdk/releases/tag/theme-song-wkhush-1024-v1)
+
+The official **WK-Hush 1024** theme song — a 2:00 Korean synth-rock pop anthem for the whisper-shorthand engine (*속삭속기*).
+
+> 🎤 *"달려라 오빠, 허쉬 천이십사! 속삭임도 놓치지 마, 여섯 점 구 배로 뛰어가!"*
+> ("Run, oppa — Hush 1024! Don't miss even a whisper — sprint at 6.9×!")
+
+- 🎧 **[Listen / download the MP3 (2:00, 192 kbps, 2.8 MB)](https://github.com/kiexpert/wkappbot-sdk/releases/download/theme-song-wkhush-1024-v1/wkhush-1024-theme-song.mp3)**
+- 🖼️ **[Album cover PNG (1024×1024)](https://github.com/kiexpert/wkappbot-sdk/releases/download/theme-song-wkhush-1024-v1/wkhush-1024-theme-cover.png)**
+- 📦 **[Release page & notes](https://github.com/kiexpert/wkappbot-sdk/releases/tag/theme-song-wkhush-1024-v1)**
+
+---
+
 ## Support This Project
 
 If WKAppBot saves you time, consider buying me a coffee ☕
