@@ -51,8 +51,9 @@ def urlopen(req, timeout=0):
 p.gh, urllib.request.urlopen = gh, urlopen
 
 
-def tx(tid, value, note, currency="USD"):
-    return {"transaction_info": {"transaction_id": tid, "transaction_note": note,
+def tx(tid, value, note, currency="USD", age=timedelta(hours=1)):
+    when = (datetime.now(timezone.utc) - age).strftime("%Y-%m-%dT%H:%M:%S+0000")
+    return {"transaction_info": {"transaction_id": tid, "transaction_note": note, "transaction_initiation_date": when,
                                  "transaction_amount": {"value": value, "currency_code": currency}}}
 
 
@@ -77,25 +78,32 @@ def main():
     world["state"]["auth_failed_on"] = "2000-01-01"
     assert run()[0] == 1
     # (b) the documented address; any API error is red and does not move on.
-    for status in (404, 403, 500):
+    for status in (404, 500):
         last = reset(search=status)
         assert run()[0] == 1 and world["state"]["last_checked"] == last, status
+    last = reset(search=403)
+    code, text = run()
+    assert code == 1 and "enable Transaction Search" in text and run()[0] == 0 and world["state"]["last_checked"] == last
     reset(); run()
     assert "/v1/reporting/transactions?" in world["urls"][-1]
     # (c) the window overlaps, long gaps are cut into windows, every page is read, nobody is served twice.
-    last = reset([tx("T1", "100", "first"), tx("T2", "100", "second")], pages=2)
+    last = reset([tx("T1", "100", "@first"), tx("T2", "100", "@second")], pages=2)
     assert run()[0] == 0 and granted == ["first", "second"]
     start = urllib.parse.parse_qs(urllib.parse.urlsplit(world["urls"][1]).query)["start_date"][0]
     assert datetime.fromisoformat(last) - datetime.fromisoformat(start) == p.OVERLAP >= timedelta(hours=3)
     assert run()[0] == 0 and granted == ["first", "second"]
     reset(age=timedelta(days=100)); run()
     assert sum("/reporting/" in u for u in world["urls"]) == 4
+    # After a long silence, older payments are a manual look; newer ones are served.
+    reset([tx("O1", "100", "@older", age=timedelta(days=40)), tx("N1", "100", "@newer")], age=timedelta(days=100))
+    code, text = run()
+    assert code == 1 and granted == ["newer"] and "1 PayPal payment(s)" in text
     # (d) only the form a buyer is told to write; the rest is a manual look, red after the others are served.
-    for note, user in [("octo-cat", "octo-cat"), (" @octo ", "octo"), ("GitHub: octo", "octo"), ("github id @octo", "octo"),
-                       ("깃허브 아이디: octo", "octo"), ("thanks for the tool", None), ("my id is octo", None),
-                       ("github", None), ("a--b", None), ("", None)]:
+    for note, user in [("@octo-cat", "octo-cat"), (" @octo ", "octo"), ("GitHub: octo", "octo"), ("github:@octo", "octo"),
+                       ("octo", None), ("thanks", None), ("thanks for the tool", None), ("github id @octo", None),
+                       ("my id is @octo", None), ("@a--b", None), ("", None)]:
         assert p.parse_github_user(note) == user, note
-    reset([tx("A1", "100", "thanks for the tool"), tx("A2", "100", "octo"), tx("A3", "1", "tiny"),
+    reset([tx("A1", "100", "thanks for the tool"), tx("A2", "100", "@octo"), tx("A3", "1", "tiny"),
            tx("A4", "50000", "won", "KRW"), tx("A5", "-20", "")])
     code, text = run()
     assert code == 1 and granted == ["octo"] and "3 PayPal payment(s)" in text and "thanks" not in text

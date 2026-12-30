@@ -14,6 +14,8 @@ MAX_IDS       = 1000
 # PayPal: "a maximum of three hours for executed transactions to appear"; each run looks back further than that.
 OVERLAP       = timedelta(hours=4)
 WINDOW        = timedelta(days=30)   # one search may span at most 31 days
+# After a longer silence than this, a person may have served older payments by hand: none is granted by itself.
+STALE         = timedelta(days=3)
 
 
 def gh(method, path, body=None):
@@ -64,7 +66,7 @@ def grant(user, days, amount):
 
 
 class Refused(Exception):
-    """PayPal answered 401 to the configured keys."""
+    """PayPal answered 401 to the configured keys, or 403 to the search. args: state key, what to say."""
 
 
 def paypal_token():
@@ -80,7 +82,7 @@ def paypal_token():
             return json.loads(r.read())["access_token"]
     except urllib.error.HTTPError as e:
         if e.code == 401:
-            raise Refused()
+            raise Refused("auth_failed_on", "PayPal refuses the configured keys (401): no payment can be seen")
         sys.exit(f"::error::PayPal sign-in failed (HTTP {e.code})")
 
 
@@ -98,6 +100,8 @@ def paypal_transactions(token, start_date, end_date):
             with urllib.request.urlopen(req, timeout=30) as r:
                 data = json.loads(r.read())
         except urllib.error.HTTPError as e:
+            if e.code == 403:
+                raise Refused("search_refused_on", "PayPal refuses the search (403): enable Transaction Search for the app")
             sys.exit(f"::error::PayPal transaction search failed (HTTP {e.code}); the window stays unread")
         found += data.get("transaction_details", [])
         if page >= int(data.get("total_pages") or 0):
@@ -125,15 +129,20 @@ def save_state(state):
     state["_sha"] = result.get("content", {}).get("sha")
 
 
-# What a buyer is told to write: the GitHub ID, alone or after "GitHub" (SUBSCRIBE.md).
-NOTE = re.compile(r"(?:(?:github|깃허브)\s*(?:id|아이디)?\s*[:=]?\s*)?@?([a-z0-9](?:-?[a-z0-9]){0,38})", re.I)
+# What a buyer is told to write (SUBSCRIBE.md): @id, or github:id. A bare word could be anything ("thanks").
+NOTE = re.compile(r"(?:@|github\s*:\s*@?)([a-z0-9](?:-?[a-z0-9]){0,38})", re.I)
 
 
 def parse_github_user(note):
     m = NOTE.fullmatch((note or "").strip())
-    if not m or m.group(1).lower() in ("github", "id"):
-        return None
-    return m.group(1)
+    return m.group(1) if m else None
+
+
+def paid_before(info, moment):
+    try:
+        return datetime.fromisoformat(info["transaction_initiation_date"]) < moment
+    except (KeyError, ValueError, TypeError):
+        return True  # no readable date: treated as old
 
 
 def main():
@@ -159,52 +168,57 @@ def main():
     seen = set(processed)
     now = datetime.now(timezone.utc)
 
-    try:
-        token = paypal_token()
-    except Refused:
-        # Red once a day, not at every 15-minute run; last_checked stays, so nothing is skipped.
-        today = now.date().isoformat()
-        if state.get("auth_failed_on") == today:
-            print("PayPal still refuses the keys (reported today)")
-            return
-        state["auth_failed_on"] = today
-        save_state(state)
-        sys.exit("::error::PayPal refuses the configured keys (401): no payment can be seen")
-    state.pop("auth_failed_on", None)
-
     last_checked = state.get("last_checked")
     last = datetime.fromisoformat(last_checked) if last_checked else now - timedelta(hours=24)
     start = last - OVERLAP
+    stale = now - last > STALE
     manual = 0  # paid, but nothing could be granted: a person has to look
-    while True:
-        end = min(start + WINDOW, now)
-        transactions = paypal_transactions(token, start.isoformat(), end.isoformat())
-        print(f"Fetched {len(transactions)} transactions from {start.date()} to {end.date()}")
-        for tx in transactions:
-            info = tx.get("transaction_info", {})
-            tid = info.get("transaction_id", "")
-            money = info.get("transaction_amount", {})
-            amount = float(money.get("value", "0"))
-            if not tid or tid in seen or amount <= 0:  # money going out is not a purchase
-                continue
-            MAX_DAYS_PER_GRANT = 180  # cap: prevent runaway stacking from large single payments
-            days = min(MAX_DAYS_PER_GRANT, math.floor(amount * 30 / 100))
-            user = parse_github_user(info.get("transaction_note", ""))
-            if money.get("currency_code") != "USD" or days <= 0 or not user:
-                manual += 1
-                print(f"::warning::PayPal payment ending {tid[-4:]} cannot be granted by itself (currency, amount or note)")
-            else:
-                grant(user, days, amount)
-            processed.append(tid)
-            seen.add(tid)
-            # Saved at once: a later failure must not grant this one again.
-            state["processed_ids"] = processed[-MAX_IDS:]
+    try:
+        token = paypal_token()
+        while True:
+            end = min(start + WINDOW, now)
+            transactions = paypal_transactions(token, start.isoformat(), end.isoformat())
+            print(f"Fetched {len(transactions)} transactions from {start.date()} to {end.date()}")
+            for tx in transactions:
+                info = tx.get("transaction_info", {})
+                tid = info.get("transaction_id", "")
+                money = info.get("transaction_amount", {})
+                amount = float(money.get("value", "0"))
+                if not tid or tid in seen or amount <= 0:  # money going out is not a purchase
+                    continue
+                MAX_DAYS_PER_GRANT = 180  # cap: prevent runaway stacking from large single payments
+                days = min(MAX_DAYS_PER_GRANT, math.floor(amount * 30 / 100))
+                user = parse_github_user(info.get("transaction_note", ""))
+                old = stale and paid_before(info, now - STALE)
+                if old or money.get("currency_code") != "USD" or days <= 0 or not user:
+                    manual += 1
+                    print(f"::warning::PayPal payment ending {tid[-4:]} cannot be granted by itself (old, currency, amount or note)")
+                else:
+                    grant(user, days, amount)
+                processed.append(tid)
+                seen.add(tid)
+                # Saved at once: a later failure must not grant this one again.
+                state["processed_ids"] = processed[-MAX_IDS:]
+                save_state(state)
+            state["last_checked"] = max(end, last).isoformat()
             save_state(state)
-        state["last_checked"] = max(end, last).isoformat()
+            if end >= now:
+                break
+            start = end
+        state.pop("auth_failed_on", None)
+        state.pop("search_refused_on", None)
         save_state(state)
-        if end >= now:
-            break
-        start = end
+
+    except Refused as refused:
+        # Red once a day, not at every 15-minute run; last_checked stays, so nothing is skipped.
+        key, message = refused.args
+        today = now.date().isoformat()
+        if state.get(key) == today:
+            print("PayPal still refuses (reported today)")
+            return
+        state[key] = today
+        save_state(state)
+        sys.exit("::error::" + message)
 
     print("State updated.")
     # Red only after every other payment is served and the state is saved: GitHub then mails the owner.

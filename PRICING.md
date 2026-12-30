@@ -44,7 +44,7 @@ Pick any one — both activate automatically within minutes.
 | Sudo 108일 | $363 | [paypal.me/kiexpert](https://paypal.me/kiexpert) |
 
 1. 위 링크에서 금액 입력
-2. **Memo에 GitHub 아이디** 적기 (필수!)
+2. **Memo에 `@GitHub아이디`** 적기 (예: `@octocat`, 다른 말 없이, 필수!)
 3. 끝 — 수분 내 자동 활성화
 
 ### ⭐ Option B — GitHub Sponsors (**자동 활성화**)
