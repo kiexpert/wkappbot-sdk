@@ -16,6 +16,12 @@
     "ROUND 7 (in progress, 2026-12-28 afternoon): design is an initial-consonant minimal-pair set (plain/aspirated/tense series), normal and whisper, multi-speed, clean samples tagged '무노이즈' and round='r7-preonset' in the same pool; no measurements are reported yet — do not cite any pre-onset gain.",
     "DO NOT: prune or select representatives under 1,000,000 rows; overwrite or delete WK15CAN2/WK15OBS2; merge languages into one auto pass; use an LLM on the real-time path; store human audio or claim recognition rates from eSpeak data; put account or personal data in the pool.",
     "VERIFY BEFORE REPORTING: original bins unchanged (WK15CAN2 sha256 ab14ad06...a1ff, 299,504 B; WK15OBS2 sha256 a7a5984a...3f37, 3,061,566 B); pool row count, tags, unique sha256; rerun inserts 0; script py_compile and no-arg usage exit 0; for any skill change run python3 .github/scripts/validate_skills.py; python3 .github/scripts/validate_skill_chain.py; bash scripts/public-safety-scan.sh skills.",
+    "2026-12-30 OBSERVATION VS VERIFIED HIT SPEC (future, not implemented): use separate stable identities for the acoustic candidate pair and the original observation. Candidate identity includes codec namespace, exact packed bytes/hash, language and verified answer; preserve existing applicable mode/rate qualifiers. Observation identity binds the exact original source/event and sample span, not derived speed, gain, or a replay. Require a trusted aligned receipt with owner-verified answer, actual mode/rate, route/session and correction revision; no whole-text position, TTS, decoder agreement or label hint is sufficient. Compare bytes as well as hashes.",
+    "CONFIRMATION TRANSACTION (proposal only): in the same existing table, keep original observation/evidence and competing answers; validate authorization, route, receipt, exact bytes/hash and distinct observation inside one atomic transaction. Admit the evidence once before incrementing the matching verified pair, or create the distinct verified-answer candidate. Exact replay => no increment; conflicting receipt/answer for one original event => stop for explicit adjudication; crash/revocation before admission => no partial counter update. Historical counts/NULL remain unknown, not converted to hits. Only independently verified counts may inform later candidate ordering under reviewed policy; never automatic acceptance. Do not add a separate database/table or delete legacy rows. A reviewed schema migration and real aligned caller are prerequisites.",
+    "KEY AND INDEX SPEC (future): current v1 id INTEGER PRIMARY KEY AUTOINCREMENT and sha256 TEXT NOT NULL UNIQUE distinguish physical row ID from replay-safe observation key (includes label and origin/origin_row). Preserve both. Candidate pair identity separately binds exact codec bytes/hash, language, mode and NFC answer; original observation receipt independently identifies source/span and excludes dependent-rate replay. Fixed codec v1 review-only partial index confirmed_exact_search uses (lang, mode, frames_sha256, verified_hits DESC, pair_sha256) WHERE row_kind='confirmed-pair'; pair identity retains codec namespace. The pair SHA is a deterministic tie key, not correctness. Query filters actual frames_blob as well as frames_sha256. Fixture EXPLAIN direct SEARCH on lang, mode, frames_sha256 with no temporary B-tree. Exact lookup restricts confirmed pairs, checks actual bytes, and retains ties. Approximate retrieval must compute existing acoustic score first, then hit order only at equal score; no invented score tolerance. Validate actual EXPLAIN QUERY PLAN, absence of avoidable sort, exact collisions, parity and speed under full authorized gallery, not just fixture. No deployed index or verified caller is implied.",
+    "FUTURE VERIFIED RANKING: exact token lookup validates actual bytes/hash and returns all verified-answer candidates sorted verified_hits DESC, stable pair key last only for deterministic tie order; retain equal-hit alternative answers. Approximate retrieval preserves acoustic error ASC first, then verified_hits DESC for equal error (any wider comparable-distance class needs separate validation). Do not replace signed scoring, topM or coarse/tie boundary behavior, add a count to score, or convert obs_count to hits. A separate compatible signed-policy and end-to-end test is required before activation.",
+    "CURRENT READ-ONLY REVIEW IMPORT (PR #1641): shared v1 has no verified-hit counter or trusted confirmation caller. Unknown noise stays unknown (noise:unmeasured); all public candidate origins use opaque human IDs, source hints/provenance in extra, canonical/codepoint NULL, verified_hit_increment=0, no lexical/training/auto admission. Phone-local v2 is distinct existing local storage: unknown writer stores obs_count=1 and correct_hit_count=0; evidence_key guards exact capture replay, not a verified answer. Confirmed local candidate lookup uses explicit label+mode+rate+hash; do not assume an active feedback updater.",
+    "REPRODUCIBLE CHECKS: pin authorized source, exact bytes/hash, receipts, schema and existing DB SHA. Use a separate review copy for importer tests, never overwrite the base. Test new verified event/same answer, different competing answer, exact replay (including process restart), dependent transform, conflicting receipt, unknown advisory, digest/byte collision, atomic rollback, and concurrent receipt admission. Require all prior row tuples/metadata/DDL equal, integrity and FK pass, no new qualified claim without live verified caller. For Python scripts, no args must not fetch, restore, require scientific libraries or private scratch inputs; use explicit --run and lazy imports; close SQLite on every path using contextlib.closing or finally, not connection context alone. Run noargs with Python -S; actual default/full importer tests; Windows Script Self-Test and Artifact plus Security Scan at the exact PR head.",
     "NAVIGATION: rules -> appbot-dictation-pool-and-en-pass; dated measurements -> appbot-dictation-pool-and-en-pass-ref; app dictation umbrella -> appbot-android-dictation and appbot-android-dictation-recognition-dictionary."
   ],
   "requirements": [
@@ -99,7 +105,12 @@
     "92.9",
     "3tier",
     "howto",
-    "t2"
+    "t2",
+    "verified-hit",
+    "observation-receipt",
+    "competing-answer",
+    "unknown-noise",
+    "noarg-selftest"
   ],
   "source_refs": [
     "experiments/rank15-expansion/rank15_core.py",
@@ -114,11 +125,15 @@
     "android-appbot/app/src/main/java/**/appbot/ui/Rank15CandidateSearch.kt",
     "android-appbot/app/src/main/cpp/dictation/bridge.cpp",
     "android-appbot/app/src/main/cpp/dictation-stream/window.cpp",
-    "experiments/whisper-domain/RESEARCH_JOURNAL.md"
+    "experiments/whisper-domain/RESEARCH_JOURNAL.md",
+    "experiments/rank15-pool/VERIFIED-HIT-OBSERVATION-CONTRACT-20261230.md",
+    "experiments/rank15-pool/rank15-hit-contract-review/README.md",
+    "notes/rank15-verified-local-hit-contract-20261230.md",
+    "notes/rank15-verified-hit-ranking-contract-20261230.md"
   ],
   "regression_script": null,
   "author": "claude",
   "created": "2026-12-28",
-  "updated": "2026-12-28",
-  "version": "1.0"
+  "updated": "2026-12-30",
+  "version": "1.1"
 }
