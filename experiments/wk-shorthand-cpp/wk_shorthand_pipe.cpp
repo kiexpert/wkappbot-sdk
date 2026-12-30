@@ -436,7 +436,7 @@ void wk_pipe_reset(WkPipe* p) {
 }
 
 int wk_pipe_push_event(WkPipe* p, const WkCapiEvent* ev) {
-    if (!p || !ev) return 0;
+    if (!p || !ev || p->finished) return 0;
     int64_t ts_ms = to_ms(ev->time_s);
     if (ts_ms < p->last_ts_ms) ts_ms = p->last_ts_ms;  // rows never go back in time
 

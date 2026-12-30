@@ -269,6 +269,12 @@ bool unit_mapping() {
     check(field_int(lines[6], "ts_ms") == 9000, "ended ts equals last ts");
     check(wk_pipe_finish(p) == 0, "second finish is a no-op");
     check(wk_pipe_rows_emitted(p) == 7, "emitted counter");
+    check(wk_pipe_push_event(p, &syl) == 0, "late syllable after finish ignored");
+    check(wk_pipe_push_event(p, &rej) == 0, "late rejection after finish ignored");
+    check(wk_pipe_push_event(p, &echo) == 0, "late echo after finish ignored");
+    check(wk_pipe_push_event(p, &hint) == 0, "late tempo after finish ignored");
+    check(lines.size() == 7 && wk_pipe_rows_emitted(p) == 7 && wk_pipe_rows_filtered(p) == 0, "closed counters unchanged");
+    check(wk_pipe_finish(p) == 0, "late push cannot reopen closed stream");
 
     // Reset starts a new stream.
     wk_pipe_reset(p);
@@ -296,6 +302,10 @@ bool unit_mapping() {
     WkPipeConfig only = pc;
     WkPipe* q = wk_pipe_create(&only, &sink_collect, &lines);
     check(wk_pipe_finish(q) == 0, "empty stream finish emits nothing");
+    check(wk_pipe_push_event(q, &syl) == 0, "empty finished stream stays closed");
+    check(lines.empty() && wk_pipe_rows_emitted(q) == 0, "empty closed stream emits nothing");
+    wk_pipe_reset(q);
+    check(wk_pipe_push_event(q, &syl) == 1, "reset reopens empty finished stream");
     wk_pipe_destroy(q);
 
     return g_failed == before;

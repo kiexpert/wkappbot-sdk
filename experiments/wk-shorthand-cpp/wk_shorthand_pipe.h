@@ -72,7 +72,8 @@ void wk_pipe_set_sink(WkPipe* p, WkPipeSink sink, void* user);
 /* New stream/session: clears seq, timestamps, parent ring and counters. */
 void wk_pipe_reset(WkPipe* p);
 
-/* Feed one C-ABI event.  Returns 1 when a row was written, 0 when filtered out. */
+/* Feed one C-ABI event. Returns 1 when a row was written, 0 when filtered out.
+ * After finish, pushes are ignored without changing counters until reset. */
 int wk_pipe_push_event(WkPipe* p, const WkCapiEvent* ev);
 /* Close the stream: emits one status "ended" row for the last accepted track
  * (when enabled and any syllable row exists).  Calling it again is a no-op. */
