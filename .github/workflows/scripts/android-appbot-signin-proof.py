@@ -27,12 +27,18 @@ PAGE = """<!doctype html><meta name=viewport content="width=device-width"><title
 <div id=app><h1>Signed in as proof-owner</h1></div>
 <script>
 var state=['','','','','-','','','',''], app=document.getElementById('app'), sent=false;
+function trace(what){navigator.sendBeacon('/trace?what='+what+'&at='+encodeURIComponent(location.pathname+location.search)
+  +'&shown='+document.visibilityState+'&boxes='+encodeURIComponent(state.join('').replace(/ /g,'_')))}
+['visibilitychange','pagehide','pageshow'].forEach(function(n){addEventListener(n,function(){trace(n)})});
+window.onerror=function(m){trace('error-'+encodeURIComponent(m))};
+trace('load');
 function render(){
   if(!document.getElementById('user-code-0')){
     app.innerHTML='<h1>Enter the code</h1>'+state.map(function(v,i){
       return '<input id="user-code-'+i+'" size=1'+(i==4?' readonly value="-"':' maxlength=1')+'>'}).join('');
+    trace('boxes-rendered');
     state.forEach(function(v,i){var e=document.getElementById('user-code-'+i);
-      e.addEventListener('input',function(){state[i]=e.value.slice(0,1);render();
+      e.addEventListener('input',function(){state[i]=e.value.slice(0,1);trace('input-'+i);render();
         if(i<8){var n=document.getElementById('user-code-'+(i==3?5:i+1));if(n)n.focus()}done()});
       e.addEventListener('paste',function(ev){ev.preventDefault();state[i]=ev.clipboardData.getData('text').slice(0,1);render()});
     });
@@ -42,7 +48,7 @@ function render(){
 function done(){
   var code=state.join('');
   if(sent||code.length!==9||location.search.indexOf('step=direct')>=0)return;
-  sent=true;
+  sent=true;trace('full');
   setTimeout(function(){fetch('/approve?code='+code).then(function(){
     history.pushState({},'','/login/device/success');app.innerHTML='<h1>Congratulations</h1>'})},500);
 }
@@ -58,11 +64,15 @@ class Stand(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Handler)
         self.base = "http://127.0.0.1:%d" % self.server_address[1]
         self.approved = None
+        self.began, self.trail = time.time(), []  # what the page reported, printed only when a wait fails
 
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         print("stand-in:", self.command, self.path.split("?")[0], flush=True)
+
+    def trace(self, url):
+        self.server.trail.append("%.1fs %s" % (time.time() - self.server.began, urllib.parse.unquote(url.query)))
 
     def reply(self, body, kind="application/json"):
         data = (body if isinstance(body, str) else json.dumps(body)).encode()
@@ -94,7 +104,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        if self.path == "/login/device/code":
+        url = urllib.parse.urlparse(self.path)
+        if url.path == "/trace":
+            self.trace(url)
+            self.reply({})
+        elif self.path == "/login/device/code":
             self.reply({"device_code": "d" * 40, "user_code": CODE, "verification_uri": self.server.base + "/login/device",
                         "expires_in": 900, "interval": 5})
         elif self.path == "/login/oauth/access_token":
@@ -119,7 +133,26 @@ def nodes(xml):
     return [dict(re.findall(r'([\w-]+)="([^"]*)"', n)) for n in re.findall(r"<node [^>]*>", xml)]
 
 
-def wait(what, probe, seconds=90):
+def why_it_left(stand):
+    """For a failed wait: where the page last was, which windows and activities there are, and who ended whom."""
+    print("--- the page's own trail ---")
+    print("\n".join(stand.trail[-40:]) if stand and stand.trail else "(the page never reported)")
+    for title, command, wanted in [
+            ("window focus", ["dumpsys", "window"], r"mCurrentFocus|mFocusedApp"),
+            ("windows", ["dumpsys", "window", "windows"], r"Window #\d+"),
+            ("activities", ["dumpsys", "activity", "activities"], r"Hist +#|ResumedActivity"),
+            ("processes", ["ps", "-A"], r"kivilab|webview|sandboxed"),
+            ("who started or ended what", ["logcat", "-d", "-v", "time"],
+             r"(ActivityTaskManager|ActivityManager|WindowManager|chromium|AndroidRuntime|lowmemorykiller|DEBUG).*"
+             r"(kivilab|owner_signin|OwnerSignIn|webview|FATAL|crash)")]:
+        print("--- %s ---" % title)
+        try:
+            print("\n".join([line for line in adb("shell", *command).splitlines() if re.search(wanted, line)][-60:]))
+        except Exception as error:  # the report must not hide the failure it describes
+            print("not available: %s" % error)
+
+
+def wait(what, probe, seconds=90, stand=None):
     end = time.time() + seconds
     while True:
         found = probe()
@@ -128,6 +161,7 @@ def wait(what, probe, seconds=90):
         if time.time() > end:
             print(screen())
             print(adb("logcat", "-d", "-t", "200"))
+            why_it_left(stand)
             raise SystemExit("FAIL: timed out waiting for " + what)
         time.sleep(2)
 
@@ -168,9 +202,9 @@ def run(apk):
     start("flow", stand.base)
     button = wait("the sign-in button", lambda: next((n for n in nodes(screen())  # buttons are drawn in capitals
                                                     if n.get("text", "").upper() == "GITHUB 로그인"
-                                                    and n.get("class", "").endswith("Button")), None))
+                                                    and n.get("class", "").endswith("Button")), None), stand=stand)
     tap(button)
-    wait("the approval page to open by itself and send the code", lambda: stand.approved == CODE)
+    wait("the approval page to open by itself and send the code", lambda: stand.approved == CODE, stand=stand)
     print("PASS flow: the page opened without a second press and received the whole code after a change without a load")
 
     def listed():
@@ -178,7 +212,7 @@ def run(apk):
         rows = {n.get("text"): n.get("checked") for n in all_nodes if n.get("text") in REPOSITORIES}
         return rows if len(rows) == len(REPOSITORIES) else None
 
-    rows = wait("the repository list", listed)
+    rows = wait("the repository list", listed, stand=stand)
     if set(rows.values()) != {"true"}:
         raise SystemExit("FAIL: not every repository is ticked: %r" % rows)
     print("PASS flow: the repository list is in front with all %d ticked" % len(rows))
@@ -192,6 +226,7 @@ def self_test():
         return json.load(urllib.request.urlopen(urllib.request.Request(stand.base + path, data=b"x=1"), timeout=10))
 
     assert post("/login/device/code")["user_code"] == CODE
+    assert post("/trace?what=load&at=%2Flogin") == {} and stand.trail[-1].endswith("what=load&at=/login")
     assert post("/login/oauth/access_token") == {"error": "authorization_pending"}
     urllib.request.urlopen(stand.base + "/approve?code=" + CODE, timeout=10).read()
     assert post("/login/oauth/access_token")["access_token"].startswith("ghu_")

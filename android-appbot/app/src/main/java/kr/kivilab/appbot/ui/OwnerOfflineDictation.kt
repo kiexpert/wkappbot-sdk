@@ -35,6 +35,7 @@ internal class OwnerOfflineDictation private constructor() {
     })
     private val activeReview = AtomicReference<WhisperReviewStore.Capture?>()
     private val activeRankAdvisory = AtomicReference<Rank15AdvisoryWorker?>()
+    private val activeLocalRank15 = AtomicReference<Rank15LocalCaptureOutput?>()
     /** Anonymous voice numbers of this capture only; forgotten when it stops. */
     private val speakers = LiveUtteranceSpeakers(embed = SpeakerEmbeddingEngine::embed)
 
@@ -95,6 +96,7 @@ internal class OwnerOfflineDictation private constructor() {
         SavedSentenceSpeakers.current.settle() // before the voices are forgotten
         speakers.close()
         activeRankAdvisory.getAndSet(null)?.close()
+        activeLocalRank15.getAndSet(null)?.close()
         activeReview.getAndSet(null)?.close()
         activeDecoder.get()?.stop()
         activeFinalPool.get()?.cancel()
@@ -161,6 +163,13 @@ internal class OwnerOfflineDictation private constructor() {
                         val review = WhisperReviewStore.current.beginAuthorizedDefault(permitted)
                         run.activeReview.set(review)
                         if (!permitted()) return@execute
+                        // Explicit owner-enabled capture and current microphone FGS only.
+                        // Private observation setup is asynchronous; never wait for its DB.
+                        val localRank15 = Rank15LocalCaptureOutput.open(app) {
+                            permitted() && owner.isAuthorized()
+                        }
+                        run.activeLocalRank15.set(localRank15)
+                        if (!permitted()) { run.activeLocalRank15.getAndSet(null)?.close(); return@execute }
                         // Default metadata within the already authorized session selects one lexical-probe decode, never a second live decode.
                         // Continuous capture is not quiescent: do not retain retry PCM or invoke retry here.
                         lateinit var graph: OfflineDictationPipeline
@@ -244,7 +253,8 @@ internal class OwnerOfflineDictation private constructor() {
                                 run.presentation.heldOrdinal(key)?.let(run.speakers::confirmedOf)
                             },
                             // A timed-out final falls back to the row's words as they show now, late words included.
-                            liveTextNow = run.presentation::waitingText)
+                            liveTextNow = run.presentation::waitingText,
+                            candidateOutput = localRank15)
                         pipeline = graph
                         run.activeGraph.set(graph)
                         source = null

@@ -200,3 +200,117 @@ python phys_whisper_synth.py --preset all --count 8 --seed 20261230 --out-dir ou
   전이 Hellinger 수치는 이 합성 픽스처 기준이다. 실제 속삭임 성능 수치가 아니다.
 - `wkhush` 바이너리 연동 스모크는 포함하지 않았다(CI에 빌드 산출물이 없음). 이 폴더
   단독으로 테스트가 완결된다.
+
+---
+
+# v2 확장 — 11,172 한글 · 인기도 가중 · 혼동 쌍 · 화자지문
+
+`hangul_weighted.py` / `test_hangul_weighted.py`가 위 v1 합성기를 감싸 확장한다.
+기존 3프리셋 경로와 `test_phys_whisper_synth.py` 11/11은 무변경·무회귀다.
+
+## 11. 현대 한글 11,172 전수 분해·매핑
+
+- 코드포인트 `U+AC00`..`U+D7A3`: `idx = cp - 0xAC00`,
+  `초성 = idx // 588`, `중성 = (idx % 588) // 28`, `종성 = idx % 28`.
+- **초성 19**: ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ.
+  기존 8종(ㄱㄷㅂㅋㅌㅍㅅㅎ) + 경음/파찰음/비음/유음/묵음. `ㅇ`는 묵음(none, 사건 없음).
+  비음·유음은 저역 murmur, 경음/기식/파찰은 기존 burst/frication 채널을 대역만 바꿔 쓴다.
+- **중성 21**: 7개 기본 모음 포먼트(아 이 우 에 오 으 어)로 매핑. 이중모음은 2모음 글라이드.
+
+| 중성 | 매핑 | 중성 | 매핑 | 중성 | 매핑 |
+|---|---|---|---|---|---|
+| ㅏ | 아 | ㅓ | 어 | ㅗ | 오 |
+| ㅜ | 우 | ㅡ | 으 | ㅣ | 이 |
+| ㅐ/ㅔ | 에(공유 근사) | ㅑ | 이→아 | ㅕ | 이→어 |
+| ㅛ | 이→오 | ㅠ | 이→우 | ㅒ/ㅖ | 이→에 |
+| ㅘ | 우→아 | ㅙ/ㅞ | 우→에 | ㅚ/ㅟ | 우→이 |
+| ㅝ | 우→어 | ㅢ | 으→이 | | |
+
+- **종성 28(빈 종성 포함) → 7종 중화 대표음**:
+
+| 대표음 | 받침 | 종성 음향 |
+|---|---|---|
+| ㄱ | ㄱ ㄲ ㅋ ㄳ ㄺ | 폐쇄 무음 + 약한 burst(fc 1800) |
+| ㄷ | ㄷ ㅅ ㅆ ㅈ ㅊ ㅌ ㅎ | 폐쇄 무음 + 약한 burst(fc 3600) |
+| ㅂ | ㅂ ㅍ ㄼ ㄿ ㅄ | 폐쇄 무음 + 약한 burst(fc 1000) |
+| ㄴ | ㄴ ㄵ ㄶ | 비음 murmur(저역) |
+| ㄹ | ㄹ ㄽ ㄾ ㅀ | 유음 murmur |
+| ㅁ | ㅁ ㄻ | 비음 murmur |
+| ㅇ | ㅇ | 비음 murmur(ng) |
+
+- 라벨에 `jamo_initial`, `jamo_medial`, `jamo_final`, `final_rep`, `target_syllable`,
+  `syllable_codepoint` 기록. `target_syllable`로 재합성했을 때 원 음절과 일치한다.
+- 대표 합성 검증: 초성 19 + 중성 21 + 종성 27 = 66 대표 음절 전부 성공(테스트 10).
+
+## 12. 인기도 가중 (`--weight-mode`)
+
+- **기본 prior**: `experiments/pronunciation-tts/priority.csv` 재사용(새 파일 복사 없음).
+  `cp,frequency_rank,token_count` 1,022행, 토큰 합 59,411, 출처 Google FLEURS Korean
+  train.tsv CC BY 4.0(`experiments/pronunciation-tts/README.md`). `frequency_rank` 1..1022
+  유일, 1위 `다`(cp 45796). **순위 없는 10,150음절은 빈도 미주장** → 동일 최저 티어(rank 1023),
+  가중치 0, `min_samples` 바닥만 받는다.
+- 파일이 없을 때만 **내장 해석적 prior 근사**(초성×중성×종성 대략 가중치 곱, 말뭉치 빈도표 아님).
+- `--freq-table FILE`: JSON(`{"가": n}`/`{"syllables": {...}}`) 또는 CSV
+  (`cp,frequency_rank,token_count` 또는 `syllable,weight`)로 교체. 누락 음절은 0점·바닥 유지.
+- 가중치: `zipf` = 양수 순위의 `1/rank`, `log` = `log(1+score)`, `sqrt` = `sqrt(score)`(기본),
+  `uniform` = 1.
+- 할당: `counts = min_samples`(전 11,172) + 나머지 예산을 가중치 비례 최대잔여법(Hamilton,
+  동점은 코드포인트 순)으로 정수 분배. 합은 정확히 `total`, `total < 11172*min_samples`는 오류.
+- 실측 (`total=44,688`, `min_samples=1`, 기본 priority.csv):
+
+| 모드 | top1 | top100 | 평균 top300 | 평균 bottom3000 | max | min |
+|---|---|---|---|---|---|---|
+| zipf | 9.99% | 52.1% | 94.50 | 1.00 | 4465 | 1 |
+| log | 0.22% | 16.5% | 59.98 | 1.00 | 97 | 1 |
+| sqrt | 0.65% | 27.5% | 76.03 | 1.00 | 291 | 1 |
+| uniform | 0.01% | 0.9% | 4.00 | 4.00 | 4 | 4 |
+
+## 13. 혼동 쌍 하드네거티브
+
+- 그룹 16개: 초성 5(`onset_velar/alveolar/bilabial/sibilant/affricate`),
+  중성 4(`vowel_a_eo`, `vowel_o_u`, `vowel_ae_e`, `vowel_eo_eu`),
+  종성 중화 7(`final_rep_G/D/B/N/R/M/NG`).
+- `confusion_neighbors(syllable)`은 해당 음절의 최소대립 이웃(초성/중성/종성 한 자모만 다른 음절)을
+  결정론적 순서로 반환한다. 관계는 상호 대칭이다.
+- 타게팅 쌍 생성: 같은 seed·같은 perturbation(같은 speaker_profile_id 포함)을 공유하는 2샘플.
+  라벨: `confusion_group`, `error_pair_of`(상대 sample_id), `error_pair_syllable`(상대 음절).
+  일반(비쌍) 샘플은 두 필드가 `null`.
+
+## 14. 화자지문 변조와 타게팅 인수
+
+- 샘플별 결정론적 perturbation: `vtln`(포먼트·대역폭 × 1/vtln, 0.85..1.15),
+  `f0_hz`(0 → null 순수 무성 속삭임 + breathy_ratio 1.0), `breathy_ratio`, `tempo`(모든 구간 길이 배율),
+  `spectral_tilt`(1 kHz 고역 셸프, tilt∈[-1,1] → ±6 dB), `snr_db`(저역 차량 노이즈).
+- 프로파일 7종: `adult_male_low/high`, `adult_female_low/high`, `adult_male_cabin`,
+  `adult_female_cabin`, `whisper_voiceless`(f0 0, br 1.0). 미지정 시 시드로 자동 선택.
+- `--speaker-profile <id|json파일|인라인JSON>`의 값은 단일값 또는 `min:max` 범위.
+- 개별 인수 `--vtln`, `--f0-hz`, `--breathy-ratio`, `--tempo`, `--spectral-tilt`, `--snr-db`가
+  프로파일을 덮어쓴다. `f0_hz=0`이면 `breathy_ratio=1.0` 강제(불일치 인수는 ValueError).
+- `--target-syllables` / `--confusion-group`과 조합해 특정 화자지문×혼동 쌍만 집중 생성.
+- 라벨: `speaker_profile_id`, `perturbation{vtln, f0_hz, breathy_ratio, tempo, spectral_tilt, snr_db}`
+  및 루트 `vtln`, `tempo`, `spectral_tilt` 미러. v1 프리셋은 기본값(1.0/0.0, `legacy_default`).
+
+## 15. v2 계약 테스트 실측 (`test_hangul_weighted.py`, 11/11, 약 3 s)
+
+| # | 계약 | 실측 |
+|---|---|---|
+| 1 | 11,172 전 음절·분해 왕복·할당 | unique 11172, missing 0, min 1 |
+| 2 | priority.csv 기본 prior | 1022 ranked, 합 59411, rank1 다, unranked rank 1023 |
+| 3 | 인기도 단조성·완만성 | sqrt top1 0.65% / log 0.22% / zipf 9.99%, uniform 균등 |
+| 4 | freq-table JSON/CSV 주입·거부 | JSON [98,4,1], CSV PASS |
+| 5 | 화자지문 다양성(동일 음절 40회) | 7/7 프로파일, vtln 40종·범위 0.287·SD 0.084, F0 35종, WAV 40/40 |
+| 6 | 고정 타게팅 CLI 메타+음향 | F0 108.1×6(목표108), SNR 11.0–12.3(목표12±2.5), vtln centroid 1181/1077/1017 Hz, tempo 0.88, tilt 비 0.58/2.78/11.56 |
+| 7 | JSON 프로파일 범위 | 6샘플 전부 범위 내 |
+| 8 | 무성 속삭임 f0=0 | voicing 0.0928<0.20, f0 null, br 1.0, 상충 거부 |
+| 9 | 혼동 쌍 라벨 | 16그룹, 대칭, 쌍 seed/perturbation 공유, 상호 sample_id |
+| 10 | 전 자모 합성 | 66 대표 음절, 이중모음 ㅘ=우→아 |
+| 11 | 시드 결정론+로컬 안전 스캔 | PASS, hit 0 |
+
+## 16. v2 한계 (정직)
+
+- 물리 대리 합성: 실제 인간 음색·조음 결합·자연 운율 없음. 실음원 WER/인식률 아님.
+- priority.csv는 FLEURS 1,347문장(59,411토큰)의 철자 빈도 근사, 1,022음절만 순위 있고
+  10,150음절은 빈도 미주장(바닥 1개). 내장 fallback은 해석적 근사(빈도표 아님).
+- ㅐ/ㅔ 포먼트 공유, 이중모음 2모음 글라이드, 종성 7종 중화 대표음만 모델링.
+- spectral_tilt는 1 kHz 셸프 ±6 dB, VTLN은 포먼트 일괄 스케일의 단순 근사.
+- 화자지문 변조는 합성 파라미터 분산이며 화자 인식도 수치가 아니다.

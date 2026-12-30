@@ -746,6 +746,7 @@ jobs:
         with:
           gradle-version: "8.9"
       - name: Build fixture-free native libraries for the debug proof
+        id: dictation-proof-native
         run: |
           set -euo pipefail
           ndk="$ANDROID_HOME/ndk/27.2.12479018"
@@ -753,11 +754,19 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
           fi
           bash android-git-proof/build-owner-android.sh "$ndk" "$RUNNER_TEMP/dictation-proof-jni"
+          sha="$(bash android-appbot/scripts/dictation-native/build-wkhush.sh "$ndk" "$RUNNER_TEMP/dictation-proof-wkhush" x86_64)"
+          [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
+          echo "wkhush_sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Build disposable debug app plus instrumentation APK
         working-directory: android-appbot
+        env:
+          WKHUSH_DEBUG_SHA: ${{ steps.dictation-proof-native.outputs.wkhush_sha }}
         run: |
+          set -euo pipefail
           gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -PwkDictationLocalGitProof=true \
-            "-PwkDictationLocalGitProofLibDir=$RUNNER_TEMP/dictation-proof-jni"
+            "-PwkDictationLocalGitProofLibDir=$RUNNER_TEMP/dictation-proof-jni" \
+            "-PwkWkHushDebugJniDir=$RUNNER_TEMP/dictation-proof-wkhush" \
+            "-PwkWkHushDebugJniSha256=$WKHUSH_DEBUG_SHA"
           mkdir -p "$RUNNER_TEMP/dictation-test-apks"
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
             "$RUNNER_TEMP/dictation-test-apks/archive.apk"
@@ -765,9 +774,13 @@ jobs:
           # APK using that same supported path instead of relying on extra manifest entries.
           gradle :app:assembleDebugAndroidTest --no-daemon -PwkDictationLocalGitProof=true \
             -PwkDictationMultiSourceVisualProof=true \
-            "-PwkDictationLocalGitProofLibDir=$RUNNER_TEMP/dictation-proof-jni"
+            "-PwkDictationLocalGitProofLibDir=$RUNNER_TEMP/dictation-proof-jni" \
+            "-PwkWkHushDebugJniDir=$RUNNER_TEMP/dictation-proof-wkhush" \
+            "-PwkWkHushDebugJniSha256=$WKHUSH_DEBUG_SHA"
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
             "$RUNNER_TEMP/dictation-test-apks/visual.apk"
+          test "$(unzip -p app/build/outputs/apk/debug/app-debug.apk lib/x86_64/libwk_shorthand_jni.so | sha256sum | cut -d' ' -f1)" = "$WKHUSH_DEBUG_SHA"
+          echo "PASS: archive APK contains exact x86_64 WkHush JNI"
           # Inspect the produced APKs, not just the source manifest.
           for kind in archive visual; do
             "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print \
