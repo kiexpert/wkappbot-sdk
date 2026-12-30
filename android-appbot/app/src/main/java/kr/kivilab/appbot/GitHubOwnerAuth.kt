@@ -202,7 +202,8 @@ internal class GitHubOwnerAuth internal constructor(
         private const val MAX_REFRESH_SECONDS = 31_536_000L
         /** The errors that say this refresh token will never work again. Any other error keeps the saved sign-in. */
         private val REFUSALS = setOf("bad_refresh_token", "invalid_grant", "incorrect_client_credentials")
-        private val refreshToken = Regex("[A-Za-z0-9_.-]{20,300}")
+        /** GitHub issues refresh tokens with the `ghr_` prefix, like the `ghu_` user token; nothing else is taken for one. */
+        private val refreshToken = Regex("ghr_[A-Za-z0-9_]{20,240}")
         internal fun isRefreshToken(value: String): Boolean = refreshToken.matches(value)
         private const val INCOMPLETE = "GitHub returned an incomplete installation or repository list"
         private val repoName = Regex("[A-Za-z0-9](?:[A-Za-z0-9_-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9](?:[A-Za-z0-9_-]{0,78}[A-Za-z0-9])?")
