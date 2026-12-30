@@ -28,6 +28,18 @@ What this adds on top of PR #1620:
   * Targeted speaker-print x confusion-group CLI arguments so a single
     combination can be generated in isolation (see README).
 
+v3 additions (this revision, contract tests in test_v3_gaps.py):
+  * Distinct ㅐ / ㅔ micro formants (ㅐ F1 560 / F2 1820 Hz, ㅔ F1 470 /
+    F2 1960 Hz) by default; --ae-e-merged restores the v2 shared 에 path.
+  * Coda acoustics: open vs plosive (closure + burst + voiceless release
+    tail) vs nasal (low-frequency resonance tail, F1+F2 per ㄴ/ㅁ/ㅇ) vs
+    liquid (formant transition tail).  --legacy-coda restores v2 codas.
+  * --weight-mode factorized: fills the 10,150 priority.csv-unranked
+    syllables with jamo-marginal independence priors estimated from the
+    1,022 ranked rows (Laplace-smoothed; sqrt-compressed like sqrt mode).
+  * --tempo is a duration multiplier (0.7 fast .. 2.5 slow), documented in
+    --help / README / SPEC; the CLI contract is unchanged.
+
 No-argument run prints usage and exits 0 (Windows CI script self-test guard).
 """
 
@@ -72,13 +84,24 @@ assert len(INITIALS) * len(MEDIALS) * len(FINALS) == N_SYLLABLES
 # target or None).  Compound vowels/diphthongs are approximated as a formant
 # glide; ㅐ/ㅔ share the 에 formant set (approximation, documented).
 MEDIAL_SPECS = {
-    "ㅏ": ("아", None), "ㅐ": ("에", None), "ㅑ": ("이", "아"), "ㅒ": ("이", "에"),
-    "ㅓ": ("어", None), "ㅔ": ("에", None), "ㅕ": ("이", "어"), "ㅖ": ("이", "에"),
-    "ㅗ": ("오", None), "ㅘ": ("우", "아"), "ㅙ": ("우", "에"), "ㅚ": ("우", "이"),
-    "ㅛ": ("이", "오"), "ㅜ": ("우", None), "ㅝ": ("우", "어"), "ㅞ": ("우", "에"),
+    "ㅏ": ("아", None), "ㅐ": ("ㅐ", None), "ㅑ": ("이", "아"), "ㅒ": ("이", "ㅐ"),
+    "ㅓ": ("어", None), "ㅔ": ("ㅔ", None), "ㅕ": ("이", "어"), "ㅖ": ("이", "ㅔ"),
+    "ㅗ": ("오", None), "ㅘ": ("우", "아"), "ㅙ": ("우", "ㅐ"), "ㅚ": ("우", "이"),
+    "ㅛ": ("이", "오"), "ㅜ": ("우", None), "ㅝ": ("우", "어"), "ㅞ": ("우", "ㅔ"),
     "ㅟ": ("우", "이"), "ㅠ": ("이", "우"), "ㅡ": ("으", None), "ㅢ": ("으", "이"),
     "ㅣ": ("이", None),
 }
+# v2 compatibility: ㅐ and ㅔ shared the 에 formants (--ae-e-merged).
+LEGACY_AE_E = {"ㅐ": "에", "ㅔ": "에"}
+
+
+def medial_vowels(medial, ae_e_distinct=True):
+    """Return (base_vowel, glide_vowel) for one medial jamo."""
+    base_vowel, glide = MEDIAL_SPECS[medial]
+    if ae_e_distinct:
+        return base_vowel, glide
+    return (LEGACY_AE_E.get(base_vowel, base_vowel),
+            LEGACY_AE_E.get(glide, glide) if glide else glide)
 
 # 27 final jamo -> 7-way neutralised surface representative.
 FINAL_REP = {}
@@ -219,7 +242,8 @@ FINAL_PRIOR = {
     "ㅎ": 2.0, "ㄲ": 0.5, "ㅆ": 1.5, "ㄳ": 0.1, "ㄵ": 0.2, "ㄶ": 0.3, "ㄺ": 0.3,
     "ㄻ": 0.3, "ㄼ": 0.3, "ㄽ": 0.1, "ㄾ": 0.1, "ㄿ": 0.1, "ㅀ": 0.2, "ㅄ": 0.1,
 }
-WEIGHT_MODES = ("zipf", "log", "sqrt", "uniform")
+WEIGHT_MODES = ("zipf", "log", "sqrt", "uniform", "factorized")
+JAMO_SMOOTH = 1.0  # Laplace pseudo-token mass per jamo for factorized priors
 
 
 def _scores_from_pairs(pairs):
@@ -347,17 +371,76 @@ def popularity_ranks(scores):
     return ranks
 
 
+def estimate_jamo_priors(scores):
+    """Estimate initial/medial/final jamo marginals from the ranked rows.
+
+    Only syllables with a positive frequency score contribute (priority.csv
+    has 1,022 of them).  Laplace smoothing (JAMO_SMOOTH pseudo-tokens per
+    jamo) keeps every one of the 19/21/28 jamo strictly positive, including
+    finals/medials absent from the ranked table (e.g. final ㄿ, medial ㅒ).
+    Returns (total_tokens, p_initial, p_medial, p_final).
+    """
+    total = 0.0
+    init_c = dict((k, 0.0) for k in INITIALS)
+    med_c = dict((k, 0.0) for k in MEDIALS)
+    fin_c = dict((k, 0.0) for k in FINALS)
+    for idx, s in enumerate(scores):
+        if s <= 0.0:
+            continue
+        L, V, T = decompose(chr(0xAC00 + idx))
+        init_c[L] += s
+        med_c[V] += s
+        fin_c[T] += s
+        total += s
+    if total <= 0.0:
+        raise ValueError("cannot estimate jamo priors: no positive syllable scores")
+    a = JAMO_SMOOTH
+    p_init = dict((k, (init_c[k] + a) / (total + a * len(INITIALS))) for k in INITIALS)
+    p_med = dict((k, (med_c[k] + a) / (total + a * len(MEDIALS))) for k in MEDIALS)
+    p_fin = dict((k, (fin_c[k] + a) / (total + a * len(FINALS))) for k in FINALS)
+    return total, p_init, p_med, p_fin
+
+
+def factorized_scores(scores):
+    """Ranked syllables keep their actual score; unranked syllables get the
+    independence estimate total * P(initial) * P(medial) * P(final) from the
+    ranked rows (a natural Korean pronunciation prior for the 10,150
+    priority.csv-unranked syllables instead of one flat zero tier)."""
+    total, p_init, p_med, p_fin = estimate_jamo_priors(scores)
+    out = [0.0] * len(scores)
+    for idx, s in enumerate(scores):
+        if s > 0.0:
+            out[idx] = s
+            continue
+        L, V, T = decompose(chr(0xAC00 + idx))
+        out[idx] = total * p_init[L] * p_med[V] * p_fin[T]
+    return out
+
+
+def effective_scores(scores, weight_mode):
+    """Scores used for ranking/reporting under a weight mode."""
+    if scores is None:
+        scores = default_popularity_scores()
+    if weight_mode == "factorized":
+        return factorized_scores(scores)
+    return scores
+
+
 def rank_weights(scores, mode):
     """Gentle monotone popularity weights from actual frequency scores.
 
-    uniform : 1 for every syllable (flat, no popularity effect)
-    sqrt    : sqrt(score)         (default; compressed, gentle)
-    log     : log(1 + score)      (gentlest non-uniform compression)
-    zipf    : 1 / rank among positive scores (classic rank Zipf, steepest)
+    uniform    : 1 for every syllable (flat, no popularity effect)
+    sqrt       : sqrt(score)         (default; compressed, gentle)
+    log        : log(1 + score)      (gentlest non-uniform compression)
+    zipf       : 1 / rank among positive scores (classic rank Zipf, steepest)
+    factorized : sqrt of ranked actual score, or sqrt of the jamo-marginal
+                 independence estimate total * P(L) * P(V) * P(T) for the
+                 unranked syllables (fills the 10,150 flat-zero tier with a
+                 natural Korean pronunciation prior; still floor >= 1).
 
-    Syllables with score 0 (e.g. the 10,150 unranked syllables of
-    priority.csv) get weight 0: they still receive the min_samples >= 1
-    floor, but no extra popularity budget.
+    In zipf/sqrt/log, syllables with score 0 (e.g. the 10,150 unranked
+    syllables of priority.csv) get weight 0: they still receive the
+    min_samples >= 1 floor, but no extra popularity budget.
     """
     if mode not in WEIGHT_MODES:
         raise ValueError("unknown weight mode: %r" % (mode,))
@@ -368,6 +451,9 @@ def rank_weights(scores, mode):
         return [math.sqrt(s) if s > 0.0 else 0.0 for s in scores]
     if mode == "log":
         return [math.log1p(s) if s > 0.0 else 0.0 for s in scores]
+    if mode == "factorized":
+        eff = factorized_scores(scores)
+        return [math.sqrt(s) if s > 0.0 else 0.0 for s in eff]
     # zipf: rank among positive-score syllables only
     pos = [i for i in range(n) if scores[i] > 0.0]
     pos.sort(key=lambda i: (-scores[i], i))
@@ -605,11 +691,11 @@ def _profile_for_seed(seed, explicit_profile):
 # --------------------------------------------------------------------------
 
 def build_syllable_spec(syllable, seed, profile_id, profile, overrides=None,
-                        strength=None):
+                        strength=None, ae_e_distinct=True, coda_detail=True):
     """Build one synth spec + extra labels + perturbation for a syllable."""
     pert = resolve_perturbation(profile_id, profile, seed, overrides=overrides)
     L, V, T = decompose(syllable)
-    base_vowel, glide = MEDIAL_SPECS[V]
+    base_vowel, glide = medial_vowels(V, ae_e_distinct=ae_e_distinct)
     rng = random.Random(int(seed) ^ 0x3C0FFEE)
     if strength is None:
         strength = rng.choice(("normal", "normal", "weak", "ultra_weak"))
@@ -620,12 +706,13 @@ def build_syllable_spec(syllable, seed, profile_id, profile, overrides=None,
         strength=strength, f0_hz=pert["f0_hz"], breath_ratio=pert["breathy_ratio"],
         equal_rms=False, vowel_ms=vowel_ms, snr_db=pert["snr_db"],
         vtln=pert["vtln"], tempo=pert["tempo"], spectral_tilt=pert["spectral_tilt"],
-        allow_glide=True, speaker_profile_id=profile_id)
+        allow_glide=True, speaker_profile_id=profile_id, coda_detail=coda_detail)
     extra = {
         "target_syllable": syllable,
         "syllable_codepoint": ord(syllable),
         "jamo_initial": L, "jamo_medial": V, "jamo_final": T,
         "final_rep": FINAL_REP.get(T) if T else None,
+        "ae_e_mode": "distinct" if ae_e_distinct else "merged",
         "confusion_group": None,
         "error_pair_of": None,
         "error_pair_syllable": None,
@@ -666,7 +753,8 @@ def plan_samples(count, base_seed=20261230, weight_mode="sqrt", min_samples=1,
         if scores is None:
             scores = default_popularity_scores()
         counts = allocate_counts(count, weight_mode, min_samples, scores)
-        ranks = popularity_ranks(scores)
+        rank_scores = effective_scores(scores, weight_mode)
+        ranks = popularity_ranks(rank_scores)
         for idx in range(N_SYLLABLES):
             c = counts[idx]
             if c <= 0:
@@ -681,7 +769,7 @@ def plan_samples(count, base_seed=20261230, weight_mode="sqrt", min_samples=1,
                     "confusion_group": None, "error_pair_of": None,
                     "error_pair_syllable": None, "weight_mode": weight_mode,
                     "popularity_rank": ranks[idx],
-                    "popularity_score": round(float(scores[idx]), 4),
+                    "popularity_score": round(float(rank_scores[idx]), 4),
                 })
         return plan
 
@@ -757,7 +845,7 @@ def plan_samples(count, base_seed=20261230, weight_mode="sqrt", min_samples=1,
 def generate_items(count, base_seed=20261230, weight_mode="sqrt", min_samples=1,
                    scores=None, target_syllables=None, confusion_group=None,
                    speaker_profile=None, overrides=None, strength=None,
-                   start_index=0):
+                   start_index=0, ae_e_distinct=True, coda_detail=True):
     """Plan + synthesise samples.  Returns list of {"label", "pcm"} dicts."""
     plan = plan_samples(
         count, base_seed=base_seed, weight_mode=weight_mode,
@@ -769,7 +857,7 @@ def generate_items(count, base_seed=20261230, weight_mode="sqrt", min_samples=1,
         pid, prof = _profile_for_seed(p["seed"], speaker_profile)
         spec, extra, _pert = build_syllable_spec(
             p["syllable"], p["seed"], pid, prof, overrides=overrides,
-            strength=strength)
+            strength=strength, ae_e_distinct=ae_e_distinct, coda_detail=coda_detail)
         extra["confusion_group"] = p["confusion_group"]
         extra["error_pair_of"] = p["error_pair_of"]
         extra["error_pair_syllable"] = p["error_pair_syllable"]
@@ -786,22 +874,34 @@ def generate_items(count, base_seed=20261230, weight_mode="sqrt", min_samples=1,
 # CLI
 # --------------------------------------------------------------------------
 
+TEMPO_NOTE = (
+    "NOTE: --tempo is a duration multiplier, not a playback speed. Every segment "
+    "length (closure/burst/aspiration/vowel/coda) is multiplied by it: "
+    "0.7 = fast (30% shorter), 1.0 = original, 2.5 = slow (2.5x longer)."
+)
+
 USAGE = (
     "hangul_weighted: 11,172-syllable weighted / speaker-print / confusion-pair "
     "whisper synth (pure stdlib)\n"
-    "usage: python hangul_weighted.py --count N [--weight-mode zipf|log|sqrt|uniform]\n"
+    "usage: python hangul_weighted.py --count N "
+    "[--weight-mode zipf|log|sqrt|uniform|factorized]\n"
     "         [--min-samples 1] [--freq-table FILE] [--seed S] [--out-dir DIR] [--wav]\n"
     "         [--target-syllables SYL1,SYL2] [--confusion-group onset_velar|vowel_a_eo|final_rep_D|...]\n"
     "         [--speaker-profile id|file.json] [--vtln 0.85:1.15] [--f0-hz 0|100|90:150]\n"
     "         [--breathy-ratio 0:0.7] [--tempo 0.9:1.1] [--spectral-tilt -1:1] [--snr-db 8:16]\n"
+    "         [--ae-e-merged] [--legacy-coda]\n"
     "         [--plan-only] [--list-profiles] [--list-confusion-groups]\n"
-    "see README.md / SPEC.md; tests: python test_hangul_weighted.py\n"
+    "tempo = duration multiplier (0.7 fast / 2.5 slow), NOT a speed multiplier\n"
+    "see README.md / SPEC.md; tests: python test_hangul_weighted.py, "
+    "python test_v3_gaps.py\n"
 )
 
 
 def build_parser():
     ap = argparse.ArgumentParser(
-        description="11,172-syllable weighted Hangul whisper synthesiser (pure stdlib).")
+        description="11,172-syllable weighted Hangul whisper synthesiser (pure stdlib).",
+        epilog=TEMPO_NOTE,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--count", type=int, default=N_SYLLABLES,
                     help="total samples (default 11172); weighted mode needs >= 11172*min-samples")
     ap.add_argument("--seed", type=int, default=20261230)
@@ -818,9 +918,16 @@ def build_parser():
     ap.add_argument("--vtln", default=None, help="scalar or min:max, e.g. 1.1 or 0.85:1.15")
     ap.add_argument("--f0-hz", default=None, help="0=pure whisper, scalar, or min:max")
     ap.add_argument("--breathy-ratio", default=None)
-    ap.add_argument("--tempo", default=None)
+    ap.add_argument("--tempo", default=None,
+                    help="duration multiplier for every segment (closure/burst/aspiration/"
+                         "vowel/coda): 0.7 = fast (shorter), 1.0 = original, 2.5 = slow "
+                         "(longer); NOT a speed multiplier")
     ap.add_argument("--spectral-tilt", default=None)
     ap.add_argument("--snr-db", default=None)
+    ap.add_argument("--ae-e-merged", action="store_true",
+                    help="legacy v2: ㅐ and ㅔ share the 에 formants (default: distinct ㅐ/ㅔ)")
+    ap.add_argument("--legacy-coda", action="store_true",
+                    help="legacy v2 coda acoustics (default: v3 open/plosive/nasal/liquid)")
     ap.add_argument("--strength", choices=list(pws.STRENGTHS), default=None)
     ap.add_argument("--plan-only", action="store_true")
     ap.add_argument("--list-profiles", action="store_true")
@@ -856,7 +963,7 @@ def main(argv=None):
         if not targeted:
             counts = allocate_counts(args.count, args.weight_mode, args.min_samples,
                                      scores)
-            rep = allocation_report(counts, scores)
+            rep = allocation_report(counts, effective_scores(scores, args.weight_mode))
             print("plan: prior=%s weight_mode=%s %s"
                   % (default_prior_name() if scores is None else "custom_freq_table",
                      args.weight_mode, json.dumps(rep, sort_keys=True)))
@@ -877,7 +984,8 @@ def main(argv=None):
         args.count, base_seed=args.seed, weight_mode=args.weight_mode,
         min_samples=args.min_samples, scores=scores, target_syllables=targets,
         confusion_group=args.confusion_group, speaker_profile=profile,
-        overrides=overrides, strength=args.strength)
+        overrides=overrides, strength=args.strength,
+        ae_e_distinct=not args.ae_e_merged, coda_detail=not args.legacy_coda)
     path = pws.write_dataset(items, args.out_dir, write_wav=args.wav)
     print("generated: %d samples" % len(items))
     print("labels: %s (%d lines)" % (path, len(items)))

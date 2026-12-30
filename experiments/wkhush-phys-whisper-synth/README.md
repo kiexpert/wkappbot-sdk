@@ -1,12 +1,18 @@
-# wkhush-phys-whisper-synth — 약한발음·무성·기식 물리 속삭 합성기 (+ v2 11,172 한글·인기도·화자지문)
+# wkhush-phys-whisper-synth — 약한발음·무성·기식 물리 속삭 합성기 (+ v2 11,172 한글·인기도·화자지문 + v3 ㅐ/ㅔ·받침·tempo·factorized·multitempo)
 
 `wkhush` 약한발음 강화·미세조정·평가용 **결정론적 물리 `source-filter` 속삭임 합성기**와
 정답 라벨 JSONL 생성기다. Python 표준 라이브러리만 사용(외부 패키지 0), 오디오 바이너리
 커밋 0, 기존 프로덕션 코드 무변경.
 
 - **v1 (#1620)**: 3개 훈련 프리셋(`breathy_voiced`, `pure_whisper_no_f0`, `weak_consonant_t0`), 계약 테스트 11종.
-- **v2 (이 PR)**: **현대 한글 11,172자 전수(19×21×28)**, **인기도 비례 가중 샘플링**, **혼동 쌍 하드네거티브**,
-  **화자지문(스피커프린트) 변조/타게팅**, 계약 테스트 11종 추가 → **합계 22/22 PASS**.
+- **v2 (#1630)**: **현대 한글 11,172자 전수(19×21×28)**, **인기도 비례 가중 샘플링**, **혼동 쌍 하드네거티브**,
+  **화자지문(스피커프린트) 변조/타게팅**, 계약 테스트 11종 추가.
+- **v3 (이 PR)**: ① **ㅐ/ㅔ 미세 포먼트 분리**(기본 ON, `--ae-e-merged` 하위호환), ② **받침 코다 음향 구분**
+  (무종성 / 폐쇄음 release tail / 비음 저역 공명 / 유음 포먼트 전이, `--legacy-coda` 하위호환),
+  ③ **`--tempo` = duration multiplier** 문서 명시(0.7 빠름 / 2.5 느림, 동작 무변경),
+  ④ **`--weight-mode factorized`** (priority.csv 1,022행 자모 주변 확률로 미순위 10,150음절 가중),
+  ⑤ **`--preset whisper-multitempo`** (순수 무성 속삭 × tempo 0.7/1.0/1.5 원샷, 3샘플/카운트).
+  계약 테스트 8종 추가 → **합계 30/30 PASS** (`-O` 동일, ASCII 출력).
 
 > ⚠️ **한계**: 실제 인간 음색이 아니다. 하모닉/대역 노이즈 음원 + 3개 모음 포먼트
 > 공명기로 만든 물리 대리 데이터이며, 경계·비율·강화 학습용 정답 라벨이다. 음성 인식기
@@ -19,9 +25,10 @@
 |---|---|
 | `phys_whisper_synth.py` | v1 합성기 + 3 프리셋 + 라벨 JSONL/CLI (stdlib only). v2 확장: 19 초성/28 종성, VTLN·tempo·tilt·speaker perturbation |
 | `test_phys_whisper_synth.py` | v1 계약 테스트 11종 (무인자, 약 1 s) |
-| `hangul_weighted.py` | **v2**: 11,172 한글 분해·인기도 가중·혼동 쌍·화자지문 프로파일/타게팅 CLI |
+| `hangul_weighted.py` | **v2**: 11,172 한글 분해·인기도 가중·혼동 쌍·화자지문 프로파일/타게팅 CLI. **v3**: ㅐ/ㅔ 분리·코다 음향·factorized·tempo 문서화 |
 | `test_hangul_weighted.py` | **v2** 계약 테스트 11종 (무인자, 약 3 s) |
-| `SPEC.md` | 신호 모델, 라벨 정의, 프리셋, v2 분해/가중/혼동/화자지문 스펙, 실측치, 한계 |
+| `test_v3_gaps.py` | **v3** 계약 테스트 8종 (무인자, 약 2 s) |
+| `SPEC.md` | 신호 모델, 라벨 정의, 프리셋, v2/v3 분해·가중·혼동·화자지문·코다·tempo 스펙, 실측치, 한계 |
 | `README.md` | 이 문서 |
 
 ## 빠른 실행
@@ -31,12 +38,20 @@
 python test_phys_whisper_synth.py
 # v2 계약 테스트 (11/11)
 python test_hangul_weighted.py
+# v3 계약 테스트 (8/8)
+python test_v3_gaps.py
 
 # v1 라벨 생성
 python phys_whisper_synth.py --preset all --count 8 --seed 20261230 --out-dir out --wav --snr-db 10
 
+# v3: 순수 무성 속삭임 × tempo 3속도 (0.7 빠름 / 1.0 보통 / 1.5 느림) 원샷 프리셋 (--count 2 → 6샘플)
+python phys_whisper_synth.py --preset whisper-multitempo --count 2 --seed 20261230 --out-dir out --wav
+
 # v2: 11,172 전 음절 커버리지 계획(가중 sqrt, 총 44,688 샘플)만 출력
 python hangul_weighted.py --count 44688 --weight-mode sqrt --plan-only
+# v3: 미순위 10,150음절까지 자모 주변 확률로 가중하는 factorized 모드
+python hangul_weighted.py --count 44688 --weight-mode factorized --plan-only
+# v3: ㅐ/ㅔ 분리·코다 음향 기본 ON; v2 바이트 동일이 필요하면 --ae-e-merged --legacy-coda
 
 # v2 타게팅: 특정 화자지문 × 특정 혼동 쌍만 집중 생성 (고정 인수)
 python hangul_weighted.py --confusion-group onset_velar --target-syllables 가,각,간 --speaker-profile adult_male_low --vtln 1.10 --f0-hz 108 --breathy-ratio 0.4 --tempo 0.9 --spectral-tilt -0.2 --snr-db 12 --count 12 --out-dir out --wav
@@ -65,9 +80,9 @@ python hangul_weighted.py --confusion-group vowel_a_eo --speaker-profile my_prof
 
 - `INITIALS` 19 × `MEDIALS` 21 × `FINALS` 28 = **11,172 음절 (`U+AC00`..`U+D7A3`)**.
 - 초성 19종 전부 매핑: 기존 8종(ㄱㄷㅂㅋㅌㅍㅅㅎ) + 경음(ㄲㄸㅃㅆㅉ)·파찰음(ㅈㅊ)·비음/유음(ㄴㅁㄹ)·묵음 ㅇ.
-- 중성 21종: 7개 기본 모음 포먼트 + 이중모음은 글라이드(예: ㅘ = 우→아, ㅢ = 으→이). ㅐ/ㅔ는 에 포먼트 공유(근사).
-- 종성 28종(빈 종성 포함): 27개 받침을 **7종 중화 대표음** ㄱ/ㄷ/ㅂ/ㄴ/ㄹ/ㅁ/ㅇ에 매핑.
-  파열 대표음은 약한 폐쇄+burst, 비음/유음은 저역 murmur.
+- 중성 21종: 7개 기본 모음 포먼트 + 이중모음은 글라이드(예: ㅘ = 우→아, ㅢ = 으→이). **v3부터 ㅐ/ㅔ는 별도 미세 포먼트**(ㅐ F1 560/F2 1820 Hz, ㅔ F1 470/F2 1960 Hz)이고 이중모음 ㅒ/ㅖ/ㅙ/ㅞ의 끝도 ㅐ/ㅔ로 분리된다. `--ae-e-merged`는 v2의 에 공유 근사를 그대로 재현한다.
+- 종성 28종(빈 종성 포함): 27개 받침을 **7종 중화 대표음** ㄱ/ㄷ/ㅂ/ㄴ/ㄹ/ㅁ/ㅇ에 매핑한다.
+  v3부터 코다 음향이 무종성/폐쇄음/비음/유음 4범주로 실제 구분된다(§v3).
 - `allocate_counts(total, weight_mode, min_samples=1)`: 전 음절에 `min_samples` 바닥(기본 1) 보장,
   나머지 예산만 인기도 가중 분배 → **누락 0, unique == 11,172**.
 - `--count`가 `11172 × min_samples` 미만이면 명시적 오류.
@@ -88,6 +103,7 @@ Korean train.tsv CC BY 4.0 — `experiments/pronunciation-tts/README.md` 참조)
 | `zipf` | 양수 score 순위의 `1/rank` | 가장 급함(고빈도 쏠림 있음, top1 ≈ 10%) |
 | `log` | `log(1+score)` | 가장 완만 |
 | `sqrt` **(기본)** | `sqrt(score)` | 완만·단조, top1 < 1% |
+| `factorized` (v3) | 순위 있음 `sqrt(score)`, 미순위 `sqrt(total·P(초)·P(중)·P(종))` | `priority.csv` 1,022행에서 추정한 자모 주변 확률(Laplace α=1)로 **10,150 미순위 음절에 자연스러운 가중**; 바닥 1 보장 |
 | `uniform` | 1 | 인기도 무시, 균등(각 4개) |
 
 실측 (`total = 44,688 = 11,172×4`, `min_samples=1`, 기본 `priority.csv`):
@@ -100,6 +116,16 @@ Korean train.tsv CC BY 4.0 — `experiments/pronunciation-tts/README.md` 참조)
 | `uniform` | 0.01% | 0.9% | 4.0 | 4.0 | 4 | 4 | 0 |
 
 → 고빈도 그룹 평균 샘플 수 > 저빈도 그룹(단조), 전 모드 11,172 전 음절 커버(누락 0).
+
+v3 `factorized` 실측(`total = 44,688`, 기본 `priority.csv`, `p=initial·medial·final marginals`):
+
+| 모드 | top1 비율 | top100 비율 | 평균 top300 | 평균 bottom3000 | 최대 count | 최소 count | 누락 |
+|---|---|---|---|---|---|---|---|
+| `factorized` | 0.35% | 14.9% | 41.87 | 1.00 | 157 | 1 | 0 |
+
+- 미순위 10,150음절이 균등 바닥 1이 아니라 **31개 count 단계(최대 42)**로 퍼지고, 상위 500 미순위 평균 **12.48** vs 하위 500 평균 **1.00**.
+- 순위표 밖 흔한 자모 조합(`갓` 13, `뎌` 42, `엉` 등)이 희귀 조합(`뷁`, `쀍`, `쒜` → 1)보다 높은 가중을 받는다.
+- 기본값은 `sqrt` 그대로(무회귀: max 291, min 1, 누락 0).
 
 ## v2: 혼동 쌍 하드네거티브 (`confusion`)
 
@@ -135,6 +161,9 @@ Korean train.tsv CC BY 4.0 — `experiments/pronunciation-tts/README.md` 참조)
 - 개별 인수는 프로파일에 덮어쓴다. `f0_hz=0`이면 `breathy_ratio=1.0` 강제(상충 값은 오류).
 - `--target-syllables 가,각` / `--confusion-group <name>`와 조합해 **특정 화자지문 × 특정 혼동 쌍**만 집중 생성.
 - `spectral_tilt`는 1 kHz 고역 셸프(−1..+1 → −6..+6 dB), `vtln`은 모든 포먼트 중심·대역폭을 `1/vtln` 배율.
+- **`--tempo` = duration multiplier**: 모든 구간 길이(closure/burst/aspiration/vowel/coda)에 곱하는 **길이 배율**이다.
+  **`0.7` = 빠름(30% 짧음), `1.0` = 원본, `2.5` = 느림(2.5배 길음)** — 배속(speed)이 아니라 반대 방향이므로 주의.
+  `--help`, 이 README, `SPEC.md` §14에 명시되어 있고 기존 CLI 계약·동작은 바뀌지 않았다(0.7이 1.0보다 짧고 2.5가 더 길다).
 
 ## v2 계약 테스트 실측 (`test_hangul_weighted.py`, 11/11 PASS, 약 3 s)
 
@@ -164,19 +193,79 @@ Korean train.tsv CC BY 4.0 — `experiments/pronunciation-tts/README.md` 참조)
   변경 커밋의 스크립트를 인자 없이 직접 실행한다 → 4개 `.py` 모두 무인자 exit 0, 출력 ASCII.
 - 외부 패키지 0이라 setup 단계가 필요 없다. `priority.csv`는 레포 파일(13 KB)만 읽는다.
 
+## v3 보강 (이 PR, 2026-12-30 극한 스트레스 리포트의 구멍 4종 + multitempo)
+
+### ① ㅐ / ㅔ 미세 포먼트 분리 (기본 ON)
+
+| 중성 | F1 (BW) Hz | F2 (BW) Hz | F3 (BW) Hz |
+|---|---|---|---|
+| ㅐ | **560** (85) | **1820** (120) | 2600 (190) |
+| ㅔ | **470** (80) | **1960** (120) | 2600 (190) |
+| (legacy `에`) | 500 (80) | 1900 (120) | 2600 (190) |
+
+- 한국어 음향학의 보수적 서울 기준(ㅐ가 ㅔ보다 더 열림=높은 F1·조금 낮은 F2)의 **소규모 실제 차이**다. 현대 화자의 ㅐ/ㅔ 합류는 한계로 명시한다.
+- 같은 시드 실측: WAV 상이, 스펙트럼 중심 **ㅐ 1265.6 Hz < ㅔ 1337.0 Hz**, F1 대역(430–650 Hz) 비 **0.454 > 0.407**, F2 대역(1750–2050 Hz) 비 **0.251 < 0.282**.
+- 기존 v1 프리셋 7모음(`VOWELS`)과 legacy `에` 포먼트는 무변경. `--ae-e-merged`(또는 `ae_e_distinct=False`)는 v2 바이트 동일.
+
+### ② 받침(종성) 코다 음향 구분 (`coda_detail=true` 기본, `--legacy-coda`로 v2 복원)
+
+| 코다 범주 | 구현 | 실측(모음 아, 시드 123456–123459 평균) |
+|---|---|---|
+| 무종성(open) | 모음 페이드아웃 뒤 추가 에너지 없음 | 꼬리 RMS **0.0** |
+| 폐쇄음 ㄱ/ㄷ/ㅂ | 폐쇄 무음(25–45 ms) → burst(5–10 ms) → **무성 release tail**(14–22 ms, 고역 대역 노이즈 감쇠) | 꼬리 고역(1–6 kHz) 비 **0.73–1.00**, 꼬리/모음 **0.19** |
+| 비음 ㄴ/ㅁ/ㅇ | **저역 공명 murmur**(F1 300/270/330 Hz + 약한 F2 1500/850/1100 Hz) | 저역(60–600 Hz) 비 **0.89–0.90**, 중심 **374–434 Hz**, F2 밴드 우세비 **2.7–19.5배** |
+| 유음 ㄹ | **포먼트 전이**(직전 모음 포먼트 → 유음 320/1450/2500 Hz 글라이드) | 저역 비 **0.16**, 중심 **1329 Hz**, 전이 Hellinger **0.641**, 모음 의존 Hellinger **0.588** |
+
+- 무종성+7대표음 = **8종 WAV 전부 상이**. 비음은 직전 모음과 무관한 정지 공명(같은 시드에서 ㅏ/ㅜ 코다 본체 바이트 동일), 유음은 직전 모음에 따라 달라져 "포먼트 전이"임을 정량 확인한다.
+- 라벨에 `coda_type`(`open|plosive|nasal|liquid`), `coda_tail_ms`, `coda_detail` 추가. 기존 `coda_class`/`coda_closure_ms`/`coda_burst_ms`/`coda_t0_ms` 키·산술은 그대로다.
+- `--legacy-coda`(또는 spec `coda_detail=false`)는 v2 합성을 바이트 동일 재현한다(폐쇄음 release tail 0).
+
+### ③ `--tempo` 방향 문서화
+
+`--help`(hangul_weighted `--tempo` + epilog), 이 README, `SPEC.md` §14에
+"**tempo = duration multiplier (0.7 fast / 2.5 slow), NOT a speed multiplier**"를 명시했다. CLI 동작·라벨 계약 무변경.
+
+### ④ `--weight-mode factorized`
+
+`priority.csv` 1,022개 순위 행(토큰 합 59,411)에서 초성 19 / 중성 21 / 종성 28의 주변 확률을 추정한다(Laplace α=1, 순위표에 없는 종성 ㄿ·중성 ㅒ 등도 양수).
+순위가 있는 음절은 실제 score, 미순위 10,150음절은 `total × P(초) × P(중) × P(종)`의 `sqrt` 가중으로 채운다. `min_samples=1` 바닥·11,172 커버리지·`sqrt` 기본값은 그대로다. 상세 수치는 §인기도 가중 표 참조.
+
+### ⑤ `--preset whisper-multitempo` (원샷 프리셋)
+
+- `f0_hz=0`(→ `null`), `breathy_ratio=1.0` 순수 무성 속삭임을 **tempo 0.7(빠름) / 1.0(보통) / 1.5(느림)** 3속도로 한 번에 생성한다.
+- `--count N` → **3N 샘플**(동일 seed·음절·자음·강도 공유, 길이만 tempo로 스케일).
+- 실측(seed 20261230, count 2): 그룹0 길이 `303.3 / 386.1 / 524.2 ms`, 그룹1 `255.2 / 317.4 / 421.1 ms` → 0.7 < 1.0 < 1.5, 전부 `f0_hz=null`·`breath_ratio=1.0`, 최악 voicing **0.1433 < 0.25**.
+- 라벨: `preset="whisper-multitempo"`, `tempo`, `tempo_group`, `sample_id="whisper-multitempo-%04d-t07|t10|t15"`.
+
+### v3 계약 테스트 (`test_v3_gaps.py`, 8/8 PASS)
+
+| # | 계약 | 실측 |
+|---|---|---|
+| 1 | ㅐ/ㅔ 포먼트 분리·WAV 상이·F1/F2 방향·`--ae-e-merged` 하위호환 | centroid 1265.6/1337.0 Hz, F1 0.454/0.407 |
+| 2 | 무종성 꼬리 0 vs 폐쇄음 closure+burst+무성 tail, legacy coda 0 | 꼬리 고역 0.73–1.00, legacy tail 0 |
+| 3 | 비음 저역 공명(ㄴ/ㅁ/ㅇ F2 구분)·정지성(모음 무관) | 저역 0.886–0.904, F2 비 2.7–19.5 |
+| 4 | 유음 포먼트 전이(모음 의존·전이 H)·8종 WAV 상이 | H 0.641 / 0.588, 8/8 상이 |
+| 5 | `tempo` duration multiplier `--help`·README·SPEC + 길이 순서 | 0.7 < 1.0 < 2.5, vowel 비 0.700 |
+| 6 | `factorized` 11,172 커버·미순위 비균등·기본 sqrt 무회귀·CLI | 미순위 max 42, 31단계, top500 12.48 vs 1.00 |
+| 7 | `whisper-multitempo` 3속도 원샷·무성·길이 순서·결정론 | 6샘플, 0.7<1.0<1.5, voicing 0.1433 |
+| 8 | v3 경로 시드 결정론·로컬 공개 안전 마커 0·WAV 파일 0 | hits 0, wav 0 |
+
+- 기존 v1 11/11 + v2 11/11 = **22/22 무회귀**, 합계 **30/30 PASS**.
+- `scripts/public-safety-scan.sh experiments/wkhush-phys-whisper-synth` → **0 hits**.
+
 ## 한계 (정직)
 
 - **물리 대리 합성 데이터다.** 하모닉+대역 노이즈 음원과 3개 모음 공명기 근사로 실제 인간 음색,
   조음 결합(coarticulation), 화자 개성, 자연 운율이 없다. 실음원 WER/인식률과 별개 검증 필요.
 - `priority.csv`는 FLEURS 한국어 1,347문장(59,411토큰)에서 나온 **철자 빈도 근사**로 1,022음절만
-  순위가 있고 나머지 10,150음절은 빈도가 주장되지 않는다 → 그 티어는 바닥 1개뿐이다.
-  내장 fallback prior는 자모별 대략 가중치의 곱이라 말뭉치 빈도가 아니다.
-- 중성 ㅐ/ㅔ는 같은 에 포먼트를 공유하고 이중모음은 2모음 글라이드 근사, 종성은 7종 중화 대표음만
-  모델링한다(27개 받침의 실제 음향 차이 없음). 발음 정밀도 데이터가 아니다.
+  순위가 있다. `factorized`의 미순위 10,150음절 가중은 **독립 가정(total×P(초)P(중)P(종))의 추정**이지 실측 빈도가 아니다(예: `뎌`가 과대 추정될 수 있음). `min_samples=1` 바닥 보장.
+- ㅐ/ㅔ 분리는 보수적 서울 기준의 **소규모 포먼트 오프셋**이고 현대 한국어의 ㅐ/ㅔ 합류·개인차·조음 결합은 반영하지 못한다. 이중모음은 2모음 글라이드 근사. 받침은 여전히 7종 중화 대표음 단위이며 27개 받침 자모별 차이(ㄳ/ㄺ 등)는 없다 — v3 코다 보강은 **무종성/폐쇄음/비음/유음 4범주** 구분이다.
 - `spectral_tilt`는 1 kHz 고역 셸프 ±6 dB, VTLN은 포먼트 일괄 1/vtln 스케일의 단순 근사다.
 - 화자지문 변조는 합성 파라미터 공간의 분산이며 실제 화자 인식 성능/화자 구분도 수치가 아니다.
+- `whisper-multitempo`는 같은 음절을 길이만 바꾼 합성 triplet이며 실제 말하기 속도 변화의 스펙트럴 재조정(감쇠·협화음 변화)은 없다.
+- v3 음향 지표(F2 밴드 우세비, 전이 Hellinger)는 고정 시드 4개 평균 기준의 계약 수치이며 실제 음성에서의 분리 성능이 아니다.
 
 ## 관련
 
-- 이슈 #1432 (WkHush 추적), PR #1620 (v1 합성기), PR #1613의 24 log 밴드 Hellinger 지표 공유.
+- 이슈 #1432 (WkHush 추적), PR #1620 (v1 합성기), PR #1630 (v2 합성기, 이 PR의 모체), PR #1613의 24 log 밴드 Hellinger 지표 공유.
 - `wkhush` C++ 코어(`experiments/wk-shorthand-cpp/`)와 프로덕션 코드는 변경하지 않는다.
