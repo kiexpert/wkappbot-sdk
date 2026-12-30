@@ -86,6 +86,11 @@ concurrency:
   group: android-appbot-build-${{ github.ref }}
   cancel-in-progress: true
 
+# Every emulator step below starts with these: the emulator-runner action's own defaults plus name servers of its own,
+# because through the runner's some runners answer api.github.com with a loopback address.
+env:
+  EMULATOR_OPTIONS: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
+
 jobs:
   # A push to main whose tree a merged pull request already passed skips the emulator jobs that ran there; signed build,
   # upgrade proof and signed smoke still run before publishing. Any doubt answers false and everything runs.
@@ -814,6 +819,7 @@ jobs:
       - name: Prove owner confirmation and actual Android private Git history
         uses: reactivecircus/android-emulator-runner@v2
         with:
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
           api-level: 34
           target: google_apis
           arch: x86_64
@@ -869,6 +875,7 @@ jobs:
       - name: Probe private file identity and fail-closed corruption handling
         uses: reactivecircus/android-emulator-runner@v2
         with:
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
           api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
@@ -1188,6 +1195,7 @@ jobs:
       - name: Run emulator and prove the upgrade install
         uses: reactivecircus/android-emulator-runner@v2
         with:
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
           api-level: 34
           target: google_apis
           arch: x86_64
@@ -1330,6 +1338,7 @@ jobs:
       - name: Nine-box sign-in page, old script red, new script green, up to the repository list
         uses: reactivecircus/android-emulator-runner@v2
         with:
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
           api-level: 34
           target: google_apis
           arch: x86_64
@@ -1383,6 +1392,7 @@ jobs:
           # A PR carrying the label mcp-full runs the whole suite.
           MCP_CHECK_MODE: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'mcp-full') && 'fast' || 'full' }}
         with:
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
           api-level: 34
           target: google_apis
           arch: x86_64
@@ -1479,6 +1489,7 @@ jobs:
       - name: Prove the runtimes through the app's MCP server
         uses: reactivecircus/android-emulator-runner@v2
         with:
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
           api-level: 36
           target: ${{ matrix.target }}
           arch: x86_64
@@ -1521,6 +1532,7 @@ jobs:
       - name: Run emulator and capture screenshots
         uses: reactivecircus/android-emulator-runner@v2
         with:
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
           api-level: 34
           target: google_apis
           arch: x86_64
@@ -1564,6 +1576,7 @@ jobs:
       - name: Run emulator and check DeX/freeform windowing
         uses: reactivecircus/android-emulator-runner@v2
         with:
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
           api-level: 34
           target: google_apis
           arch: x86_64
@@ -1664,14 +1677,13 @@ jobs:
       - name: Run the rows
         uses: reactivecircus/android-emulator-runner@v2
         with:
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
           api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
           disable-animations: true
           ram-size: 4096M
-          # its own name servers: through the runner's, some runners answer api.github.com with a loopback address
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -dns-server 8.8.8.8,1.1.1.1
           script: |
             python3 .github/workflows/scripts/android-appbot-wksh-rows.py apk/*.apk ${{ needs.fetch-cloudflared.outputs.wksh }}
             setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
@@ -1706,6 +1718,7 @@ jobs:
       - name: Open Settings and read the actual core in the signed app
         uses: reactivecircus/android-emulator-runner@v2
         with:
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
           api-level: 34
           target: google_apis
           arch: x86_64
@@ -1976,6 +1989,7 @@ jobs:
       - name: Run emulator and prove the disclosure screen shows first
         uses: reactivecircus/android-emulator-runner@v2
         with:
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
           api-level: 34
           target: google_apis
           arch: x86_64
@@ -2013,6 +2027,7 @@ jobs:
       - name: Run emulator and prove the core hot-swap
         uses: reactivecircus/android-emulator-runner@v2
         with:
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
           api-level: 34
           target: google_apis
           arch: x86_64
