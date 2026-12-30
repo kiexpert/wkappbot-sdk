@@ -1,4 +1,5 @@
 import { countCall } from "./qa.js";
+import { budget } from "./qwen.js";
 // The Durable Object that holds the phone socket (see DeviceConnection).
 import { seatGate } from "./seat.js";
 import { RECEIPT_REASONS } from "./required-skills.js";
@@ -43,6 +44,11 @@ export class DeviceConnection {
     if (path === "/qa-count" && request.method === "POST") {
       const { now } = await request.json();
       return this.ctx.blockConcurrencyWhile(async () => Response.json(await countCall(this.ctx.storage, now)));
+    }
+    if (path === "/ai-budget" && request.method === "POST") {
+      const { door, neurons, now } = await request.json();
+      if (door !== "chat" && door !== "qa") return new Response("Bad request", { status: 400 });
+      return this.ctx.blockConcurrencyWhile(async () => Response.json(await budget(this.ctx.storage, door, Number(neurons) || 0, now)));
     }
     if (path === "/relay-kv" && request.method === "POST") {
       const { op, key, value } = await request.json();

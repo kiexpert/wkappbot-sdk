@@ -6,6 +6,7 @@ import { skillsHttp } from "./skills.js";
 import { requiredHttp, REQUIRED_SKILL_IDS } from "./required-skills.js";
 import { handleSeatToken } from "./seat.js";
 import { handleQa } from "./qa.js";
+import { handleChat, budgetCall } from "./qwen.js";
 import { hasContinuationMaterial, continuationRefusal, refusalId } from "./explicit-continuation.js";
 export { DeviceConnection } from "./device-connection.js";
 
@@ -110,7 +111,12 @@ export default {
     if (url.pathname === "/qa" && request.method === "POST") {
       if (!env.DEVICE) return new Response("Unavailable", { status: 503 }); // no daily counter, no call
       return handleQa(request, env, { count: async () => (await getDeviceStub(env).fetch("https://device.internal/qa-count",
-        { method: "POST", body: JSON.stringify({ now: Date.now() }) })).json() });
+        { method: "POST", body: JSON.stringify({ now: Date.now() }) })).json(), spend: budgetCall(env) });
+    }
+    // The owner's own Qwen, OpenAI shape, behind the owner check of /mcp; see qwen.js.
+    if (url.pathname === "/v1/chat/completions") {
+      if (!env.DEVICE) return new Response("Unavailable", { status: 503 }); // no owner check and no budget, no call
+      return handleChat(request, env);
     }
     // Narrow owner CI probe; never return screen contents or OAuth credentials.
     if (url.pathname === "/owner-probe" && request.method === "POST") return handleOwnerProbe(request, env, url, bridgeConfigured);
