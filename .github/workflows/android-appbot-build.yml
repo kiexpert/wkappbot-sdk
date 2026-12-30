@@ -89,7 +89,7 @@ concurrency:
 # Every emulator step below starts with these: the emulator-runner action's own defaults plus name servers of its own,
 # because through the runner's some runners answer api.github.com with a loopback address.
 env:
-  EMULATOR_OPTIONS: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -dns-server 8.8.8.8,1.1.1.1
+  EMULATOR_OPTIONS: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
 
 jobs:
   # A push to main whose tree a merged pull request already passed skips the emulator jobs that ran there; signed build,
