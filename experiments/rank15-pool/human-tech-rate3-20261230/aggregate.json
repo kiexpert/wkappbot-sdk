@@ -1,0 +1,192 @@
+{
+  "protocol_sha": "b3efcabfb39555614219920f24edc399eb8c5fe74547621f027eaac1c70a5621",
+  "prior_receipt_pins": {
+    "prior.json": "544e314303b736656f3ff7aa75a1aa13dfec330aa0521020fcc415d21fe015f7",
+    "new.json": "bfba099b25512a1630b031f7ff496e4e5f8a1f10118330bf6d10f8a1435cbbd1"
+  },
+  "excerpts_verified": 18,
+  "source_groups": 6,
+  "original_intervals": 201,
+  "prior_rate_observations": 603,
+  "prior_valid": 603,
+  "prior_unique_pcm": 603,
+  "prior_unique_valid_rank": 603,
+  "prior_distinct_values": 793,
+  "rate3": {
+    "attempts": 201,
+    "valid": 201,
+    "invalid": 0,
+    "unique_pcm": 201,
+    "unique_valid_rank": 201,
+    "novel_valid_rank_global_count": 201,
+    "unique_novel_rank_global": 201,
+    "novel_pcm_global_count": 201,
+    "novel_rank_same_interval": 201,
+    "novel_pcm_same_interval": 201,
+    "valid_code_positions": 2606,
+    "distinct_values": 376,
+    "new_values_vs_prior": 20,
+    "terms_with_valid": 38,
+    "terms_with_novel_rate_rank": 38,
+    "median_code_positions": 12.0,
+    "actual_duration_ratio_range": [
+      2.292263610315186,
+      3.59375
+    ]
+  },
+  "by_source": {
+    "asahi": {
+      "attempts": 19,
+      "valid": 19,
+      "invalid": 0,
+      "unique_pcm": 19,
+      "unique_valid_rank": 19,
+      "novel_valid_rank_global_count": 19,
+      "unique_novel_rank_global": 19,
+      "novel_pcm_global_count": 19,
+      "novel_rank_same_interval": 19,
+      "novel_pcm_same_interval": 19,
+      "valid_code_positions": 173,
+      "distinct_values": 57,
+      "new_values_vs_prior": 2,
+      "terms_with_valid": 5,
+      "terms_with_novel_rate_rank": 5,
+      "median_code_positions": 8.0,
+      "actual_duration_ratio_range": [
+        2.6211228896741265,
+        3.3333333333333335
+      ]
+    },
+    "build": {
+      "attempts": 65,
+      "valid": 65,
+      "invalid": 0,
+      "unique_pcm": 65,
+      "unique_valid_rank": 65,
+      "novel_valid_rank_global_count": 65,
+      "unique_novel_rank_global": 65,
+      "novel_pcm_global_count": 65,
+      "novel_rank_same_interval": 65,
+      "novel_pcm_same_interval": 65,
+      "valid_code_positions": 960,
+      "distinct_values": 200,
+      "new_values_vs_prior": 7,
+      "terms_with_valid": 20,
+      "terms_with_novel_rate_rank": 20,
+      "median_code_positions": 13.0,
+      "actual_duration_ratio_range": [
+        2.3293172690763053,
+        3.3333333333333335
+      ]
+    },
+    "fex": {
+      "attempts": 27,
+      "valid": 27,
+      "invalid": 0,
+      "unique_pcm": 27,
+      "unique_valid_rank": 27,
+      "novel_valid_rank_global_count": 27,
+      "unique_novel_rank_global": 27,
+      "novel_pcm_global_count": 27,
+      "novel_rank_same_interval": 27,
+      "novel_pcm_same_interval": 27,
+      "valid_code_positions": 309,
+      "distinct_values": 99,
+      "new_values_vs_prior": 2,
+      "terms_with_valid": 7,
+      "terms_with_novel_rate_rank": 7,
+      "median_code_positions": 11.0,
+      "actual_duration_ratio_range": [
+        2.292263610315186,
+        3.3333333333333335
+      ]
+    },
+    "manufacture": {
+      "attempts": 59,
+      "valid": 59,
+      "invalid": 0,
+      "unique_pcm": 59,
+      "unique_valid_rank": 59,
+      "novel_valid_rank_global_count": 59,
+      "unique_novel_rank_global": 59,
+      "novel_pcm_global_count": 59,
+      "novel_rank_same_interval": 59,
+      "novel_pcm_same_interval": 59,
+      "valid_code_positions": 805,
+      "distinct_values": 199,
+      "new_values_vs_prior": 5,
+      "terms_with_valid": 20,
+      "terms_with_novel_rate_rank": 20,
+      "median_code_positions": 13.0,
+      "actual_duration_ratio_range": [
+        2.3843782117163412,
+        3.59375
+      ]
+    },
+    "xous": {
+      "attempts": 25,
+      "valid": 25,
+      "invalid": 0,
+      "unique_pcm": 25,
+      "unique_valid_rank": 25,
+      "novel_valid_rank_global_count": 25,
+      "unique_novel_rank_global": 25,
+      "novel_pcm_global_count": 25,
+      "novel_rank_same_interval": 25,
+      "novel_pcm_same_interval": 25,
+      "valid_code_positions": 279,
+      "distinct_values": 79,
+      "new_values_vs_prior": 2,
+      "terms_with_valid": 4,
+      "terms_with_novel_rate_rank": 4,
+      "median_code_positions": 10.0,
+      "actual_duration_ratio_range": [
+        2.345803842264914,
+        3.4375
+      ]
+    },
+    "zen": {
+      "attempts": 6,
+      "valid": 6,
+      "invalid": 0,
+      "unique_pcm": 6,
+      "unique_valid_rank": 6,
+      "novel_valid_rank_global_count": 6,
+      "unique_novel_rank_global": 6,
+      "novel_pcm_global_count": 6,
+      "novel_rank_same_interval": 6,
+      "novel_pcm_same_interval": 6,
+      "valid_code_positions": 80,
+      "distinct_values": 48,
+      "new_values_vs_prior": 2,
+      "terms_with_valid": 3,
+      "terms_with_novel_rate_rank": 3,
+      "median_code_positions": 13.5,
+      "actual_duration_ratio_range": [
+        2.3811230585424132,
+        3.3470052083333335
+      ]
+    }
+  },
+  "by_old_rate": {
+    "1": {
+      "valid": 201,
+      "median_code_positions": 41.0,
+      "valid_code_positions": 8477
+    },
+    "1.5": {
+      "valid": 201,
+      "median_code_positions": 27.0,
+      "valid_code_positions": 5690
+    },
+    "2": {
+      "valid": 201,
+      "median_code_positions": 19.0,
+      "valid_code_positions": 4066
+    }
+  },
+  "candidate_sha": "7ba83528529a1705551709817c9bbc731e0c106abb2b789e03da8dc42c891d3e",
+  "independent_new_speakers": 0,
+  "confirmed_hits": 0,
+  "lexical_score": null
+}

@@ -1,0 +1,38 @@
+{
+  "fex": {
+    "author": "Tony Wasserka",
+    "source_url": "https://media.ccc.de/v/39c3-breaking-architecture-barriers-running-x86-games-and-apps-on-arm",
+    "license": "CC BY 4.0",
+    "source_audio_sha": "76fb071e883cd7f0d7f151d708b5ed0810d1a847a4a3f0a98f0fe78179716a63"
+  },
+  "xous": {
+    "author": "bunnie; Sean Cross",
+    "source_url": "https://media.ccc.de/v/39c3-xous-a-pure-rust-rethink-of-the-embedded-operating-system",
+    "license": "CC BY 4.0",
+    "source_audio_sha": "26c7e2710212fa877855a90296131676a3995d1b3ab4a92ec1c471c5d7c6117a"
+  },
+  "asahi": {
+    "author": "sven",
+    "source_url": "https://media.ccc.de/v/39c3-asahi-linux-porting-linux-to-apple-silicon",
+    "license": "CC BY 4.0",
+    "source_audio_sha": "2c8dfedf6736a860b44eb5d27fbb16edf2ef1efd206f840579301c170da197a5"
+  },
+  "zen": {
+    "author": "Benjamin Kollenda",
+    "source_url": "https://media.ccc.de/v/39c3-the-angry-path-to-zen-amd-zen-microcode-tools-and-insights",
+    "license": "CC BY 4.0",
+    "source_audio_sha": "3bc8d3f6f79161950af02a413819ed95c8a4c965f81a5c448bb2d707f5d7fe03"
+  },
+  "build": {
+    "author": "Kliment",
+    "source_url": "https://media.ccc.de/v/39c3-building-hardware-easier-than-ever-harder-than-it-should-be",
+    "license": "CC BY 4.0",
+    "source_audio_sha": "9abfac27307e58d9867a86ce43dffc5d9e20aff5d946f450d527cc57a0cf8cfc"
+  },
+  "manufacture": {
+    "author": "Augustin Bielefeld; Alexander Willer",
+    "source_url": "https://media.ccc.de/v/39c3-in-house-electronics-manufacturing-from-scratch-how-hard-can-it-be",
+    "license": "CC BY 4.0",
+    "source_audio_sha": "4a4adea1c087bb72a0d30a32a8439571ac8a17ceb44debfc938eac7eab98f77e"
+  }
+}
