@@ -987,7 +987,9 @@ class Tier3Reader:
         self.status: dict[str, str] = {}
         self.exp_schemas: list[str] = []
         self.attached: list[str] = []
-        self._conn = sqlite3.connect(":memory:")
+        # uri=True sets SQLITE_OPEN_URI on the connection, so ATTACH file:<path>?mode=ro
+        # is parsed as a URI on every platform (Windows needs this explicitly).
+        self._conn = sqlite3.connect(":memory:", uri=True)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute(f"PRAGMA busy_timeout={int(busy_timeout_ms)}")
         try:
