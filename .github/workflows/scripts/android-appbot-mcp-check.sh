@@ -135,10 +135,12 @@ PY
 # The Compose UI sets testTagsAsResourceId = true (MainActivity.onCreate), so every
 # Modifier.testTag("...") on a clickable element shows up here as that exact resource-id --
 # a stable selector independent of the (now Korean) visible label text.
+LOOKS=""   # what each look that missed had on screen (resource ids only), for the step that prints it
 tap_by_resid() {
   adb shell rm -f /sdcard/ui.xml; rm -f ui.xml   # a failed dump must not leave the previous screen to be read again
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null
-  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || { LOOKS="${LOOKS}look for $1: no dump
+"; return 1; }
   coords="$(python3 - "$1" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
 want = sys.argv[1]
@@ -153,7 +155,8 @@ for n in tree.iter("node"):
         break
 PY
 )"
-  [ -n "$coords" ] || return 1
+  [ -n "$coords" ] || { LOOKS="${LOOKS}look for $1: $(grep -o 'resource-id="[^"]\+"' ui.xml | cut -d'"' -f2 | tr '\n' ' ')
+"; return 1; }
   adb shell input tap $coords
 }
 source "$(dirname "$0")/android-appbot-tap-retry.sh"
@@ -1775,24 +1778,15 @@ URL="$URL" TOKEN="$TOKEN" python3 android-appbot/scripts/agent-dispatch-ci.py
 # One-time codes that arrive as notifications reach only the waiting flow (SMS-style text, no READ_SMS).
 URL="$URL" TOKEN="$TOKEN" APPBOT_PKG="$PKG" python3 android-appbot/scripts/code-routing-ci.py
 
-FOUND_REVOKE=""
-# Up to 15 swipes; when the list stops moving (identical UI dump after a swipe) reverse direction once.
-SWIPE_FROM=500; SWIPE_TO=1650; REVERSED=""; PREV_SUM=""; LOOKS=""
-for i in $(seq 1 15); do
-  if tap_by_resid "token_revoke_proof-second"; then FOUND_REVOKE=1; break; fi
-  SUM="$(md5sum ui.xml 2>/dev/null | cut -d' ' -f1)"
-  SEEN="no dump"
-  [ ! -s ui.xml ] || SEEN="$(grep -o 'resource-id="[^"]\+"' ui.xml | cut -d'"' -f2 | tr '\n' ' ')"
-  LOOKS="${LOOKS}look $i (swipe $SWIPE_FROM to $SWIPE_TO): $SEEN
-"
-  if [ -n "$PREV_SUM" ] && [ "$SUM" = "$PREV_SUM" ] && [ -z "$REVERSED" ]; then
-    SWIPE_FROM=1650; SWIPE_TO=500; REVERSED=1
-  fi
-  PREV_SUM="$SUM"
-  adb shell input swipe 540 "$SWIPE_FROM" 540 "$SWIPE_TO" 300
-  sleep 1
-done
-[ -n "$FOUND_REVOKE" ] || { echo "FAIL: token_revoke_proof-second not found after scrolling"; printf '%s' "$LOOKS" >&2; ui_diag; exit 1; }
+# The code-routing step leaves whatever screen it ended on: come back to our own settings list before looking for the row.
+adb shell cmd statusbar collapse >/dev/null 2>&1 || true
+adb shell am start -W -n "$PKG/$NS.MainActivity" >/dev/null
+ensure_app_focus || { echo "FAIL: AppBot is not in front before the revoke step"; ui_diag; exit 1; }
+settings_open_required
+BEFORE_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN2" -H 'Content-Type: application/json' --data "$INIT_BODY" "$URL")"
+[ "$BEFORE_CODE" = "200" ] || { echo "FAIL: the second token answered $BEFORE_CODE before the revoke, expected 200"; exit 1; }
+LOOKS=""
+tap_scroll_resid "token_revoke_proof-second" || { echo "FAIL: token_revoke_proof-second not found after scrolling"; printf '%s' "$LOOKS" >&2; ui_diag; exit 1; }
 sleep 1
 REVOKED_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN2" --data "$INIT_BODY" "$URL")"
 echo "tools call with revoked second token -> HTTP $REVOKED_CODE"
