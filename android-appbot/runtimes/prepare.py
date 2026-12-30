@@ -32,7 +32,7 @@ import tools
 HERE = pathlib.Path(__file__).resolve().parent
 TERMUX = "data/data/com.termux/files/usr/"
 LIMIT = 80 * 1024 * 1024
-mirror_missing = False  # one missing file means no mirror: do not ask it for the other thirteen
+MIRROR = json.loads((HERE / "pins.json").read_text())["mirror"]
 
 # Left out on purpose: each of these reads other processes or calls arbitrary native code, which would go round the
 # command gate (see RuntimePolicy.kt). The rest is test code. _posixsubprocess is in although python3 starts no program:
@@ -143,35 +143,38 @@ def trim_icu(library):
     return package[:header] + bytes(out)
 
 
-def asset_name(pin):
-    """The file's name in the mirror release (GitHub does not keep ':' in asset names)."""
-    return pin["url"].rsplit("/", 1)[1].replace(":", ".")
-
-
 def download(pin, mirror):
-    """Termux keeps only its newest packages, so those are also mirrored; the digest decides what is accepted."""
-    global mirror_missing
-    sources = [pin["url"]]
-    if mirror and pin["url"].endswith(".deb") and not mirror_missing:
-        sources.insert(0, mirror + asset_name(pin))
-    for url in sources:
+    """Our copy first, then the original address: Termux removes old versions. The pinned sha256 decides what is
+    accepted from either; the mirror names each file by that digest."""
+    sources = ([(mirror + pin["sha256"], "mirror")] if mirror else []) + [(pin["url"], "original")]
+    refused = False
+    for url, where in sources:
         try:
             with urllib.request.urlopen(url, timeout=180) as response:
-                return response.read(LIMIT + 1)
+                data = response.read(LIMIT + 1)
         except OSError as error:
-            if url != pin["url"]:
-                mirror_missing = True
-                print(f"runtime mirror not available ({error}): using the original addresses")
+            if where == "mirror":
+                print(f"runtime mirror has no file for {pin['name']} {pin['version']} ({error}): using the original address")
             else:
                 print(f"runtime download failed: {url}: {error}")
+            continue
+        if len(data) <= LIMIT and hashlib.sha256(data).hexdigest() == pin["sha256"]:
+            return data
+        refused = True
+        print(f"runtime pin mismatch from the {where} address: {pin['name']} {pin['version']} ({url})")
+    if refused:
+        raise SystemExit(f"runtime pin mismatch: {pin['name']} {pin['version']} ({pin['url']})")
     raise SystemExit(f"no source left for {pin['name']} {pin['version']}")
 
 
 def fetch(pin, cache, mirror=None):
     target = cache / pin["sha256"]
-    data = target.read_bytes() if target.exists() else download(pin, mirror)
-    if len(data) > LIMIT or hashlib.sha256(data).hexdigest() != pin["sha256"]:
-        raise SystemExit(f"runtime pin mismatch: {pin['name']} {pin['version']} ({pin['url']})")
+    if target.exists():
+        data = target.read_bytes()
+        if hashlib.sha256(data).hexdigest() != pin["sha256"]:
+            raise SystemExit(f"runtime pin mismatch: {pin['name']} {pin['version']} ({pin['url']})")
+        return data
+    data = download(pin, MIRROR if mirror is None else mirror)
     target.write_bytes(data)
     return data
 
@@ -311,7 +314,7 @@ def main():
         (build / "wkboot.h").write_text(f"#define WK_NODE_BOOT {boot}\n")
         notes = {}
         for pin in abi_pins["debs"]:
-            members = deb_members(fetch(pin, cache, pins.get("mirror")))
+            members = deb_members(fetch(pin, cache))
             for source, packaged in NODE_FILES[pin["name"]]:
                 data = members[TERMUX + source]
                 if pin["name"] == "libicu" and packaged == "libwkidt.so":

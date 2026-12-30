@@ -13,6 +13,7 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import prepare  # noqa: E402
 import tools  # noqa: E402
+import mirror as mirror_files  # noqa: E402
 
 
 def check(condition, label):
@@ -105,8 +106,35 @@ def run():
             check(False, "other bytes are refused")
         except SystemExit as error:
             check("pin mismatch" in str(error), "other bytes are refused")
-    check(prepare.asset_name({"url": "https://x/openssl_1:4.1.1_aarch64.deb"}) == "openssl_1.4.1.1_aarch64.deb",
-          "mirror asset names carry no colon")
+    with tempfile.TemporaryDirectory() as folder:
+        root = pathlib.Path(folder)
+        for name in ("mirror", "upstream", "cache"):
+            (root / name).mkdir()
+        digest = hashlib.sha256(b"good").hexdigest()
+        pin = {"name": "x", "version": "1", "url": (root / "upstream" / "x.deb").as_uri(), "sha256": digest}
+        mirror = (root / "mirror").as_uri() + "/"
+
+        def got(label, mirrored, original):
+            (root / "cache" / digest).unlink(missing_ok=True)
+            for file, body in ((root / "mirror" / digest, mirrored), (root / "upstream" / "x.deb", original)):
+                file.unlink(missing_ok=True)
+                if body is not None:
+                    file.write_bytes(body)
+            try:
+                return prepare.fetch(pin, root / "cache", mirror)
+            except SystemExit as error:
+                return str(error)
+
+        check(got("mirror", b"good", None) == b"good", "the mirror copy is used when the original is gone")
+        check(got("wrong", b"goop", b"good") == b"good", "a wrong byte in the mirror copy is refused for the original")
+        check(got("missing", None, b"good") == b"good", "a file the mirror lacks comes from the original")
+        check("pin mismatch" in got("both wrong", b"goop", None), "a wrong mirror byte with no original is refused")
+        check("no source left" in got("neither", None, None), "no file anywhere stops the build")
+        check(not (root / "cache" / digest).exists(), "refused bytes are not cached")
+
+    listed = mirror_files.pinned()
+    check(len({p["sha256"] for p in listed}) == len(listed), "each digest is mirrored once")
+    check(all(p["name"] in mirror_files.licences() for p in listed), "every pinned package has a licence row")
 
     archive = release_tar({"gh_2.108.0_linux_arm64/bin/gh": b"binary", "gh_2.108.0_linux_arm64/LICENSE": b"MIT"})
     check(prepare.tar_members(archive) == {"bin/gh": b"binary", "LICENSE": b"MIT"},
