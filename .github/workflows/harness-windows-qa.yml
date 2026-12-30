@@ -204,7 +204,7 @@ jobs:
           LEG_ID: ${{ github.job }}:${{ join(matrix.*, '-') }}
           N: ${{ inputs.respawn || '0' }}
           PARENT: ${{ inputs.parent || github.run_id }}
-          HARNESS_REF: ${{ inputs.harness_ref || 'main' }}
+          HARNESS_REF: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}
           BREAK_GUARD: ${{ inputs.break_guard && 'true' || 'false' }}
           FAKE_NEXT: ${{ inputs.fake_net_fail == 'all' && 'all' || '0' }}
           REF: ${{ github.ref_name }}
@@ -298,7 +298,7 @@ jobs:
           LEG_ID: ${{ github.job }}:${{ join(matrix.*, '-') }}
           N: ${{ inputs.respawn || '0' }}
           PARENT: ${{ inputs.parent || github.run_id }}
-          HARNESS_REF: ${{ inputs.harness_ref || 'main' }}
+          HARNESS_REF: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}
           BREAK_GUARD: ${{ inputs.break_guard && 'true' || 'false' }}
           FAKE_NEXT: ${{ inputs.fake_net_fail == 'all' && 'all' || '0' }}
           REF: ${{ github.ref_name }}
@@ -341,7 +341,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
-          ref: ${{ inputs.harness_ref || 'main' }}
+          ref: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
       - name: Harness ref from the commit message (push runs)
@@ -822,7 +822,7 @@ jobs:
           LEG_ID: ${{ github.job }}:${{ join(matrix.*, '-') }}
           N: ${{ inputs.respawn || '0' }}
           PARENT: ${{ inputs.parent || github.run_id }}
-          HARNESS_REF: ${{ inputs.harness_ref || 'main' }}
+          HARNESS_REF: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}
           BREAK_GUARD: ${{ inputs.break_guard && 'true' || 'false' }}
           FAKE_NEXT: ${{ inputs.fake_net_fail == 'all' && 'all' || '0' }}
           REF: ${{ github.ref_name }}
@@ -871,7 +871,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
-          ref: ${{ inputs.harness_ref || 'main' }}
+          ref: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
       - name: Harness ref from the commit message (push runs)
@@ -993,7 +993,7 @@ jobs:
           LEG_ID: ${{ github.job }}:${{ join(matrix.*, '-') }}
           N: ${{ inputs.respawn || '0' }}
           PARENT: ${{ inputs.parent || github.run_id }}
-          HARNESS_REF: ${{ inputs.harness_ref || 'main' }}
+          HARNESS_REF: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}
           BREAK_GUARD: ${{ inputs.break_guard && 'true' || 'false' }}
           FAKE_NEXT: ${{ inputs.fake_net_fail == 'all' && 'all' || '0' }}
           REF: ${{ github.ref_name }}
@@ -1013,7 +1013,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
-        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: "${{ inputs.harness_ref || 'main' }}", token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih, fetch-depth: 50 }
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: "${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}", token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih, fetch-depth: 50 }
       - name: Harness ref from the commit message (push runs)
         # Same rule as the other jobs: a "harness-ref: <kih branch or sha>" line in the head commit message tests
         # that kih head; main when there is none. Depth 50 keeps the history the bytecap gate reads.
@@ -1141,7 +1141,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
-          ref: ${{ inputs.harness_ref || 'main' }}
+          ref: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
       - name: Harness ref from the commit message (push runs)
@@ -1197,6 +1197,22 @@ jobs:
           rc=0; out=$(node "$t" 2>&1) || rc=$?
           printf '%s\n' "$out" | grep -E '^(FAIL|RESULT)' || true
           exit "$rc"
+      - name: Proof suites of this kih head (counts and red row ids only)
+        if: (!cancelled()) && env.LEG_OFF != '1'
+        shell: bash
+        working-directory: kih
+        run: |
+          red=0
+          for t in wkjs/guards/pre/skill-tag-korean wkjs/guards/common/tag-mess wkjs/githooks/tool-named seat-inbox wkjs agent/qwen-relay agent/limit-switch agent/agent; do
+            f=tools/$t.selftest.js; [ "$t" != wkjs ] || f=tools/wkjs/selftest.js
+            if [ ! -f "$f" ]; then echo "SUITE $t MISSING"; red=1; continue; fi
+            rc=0; out=$(node "$f" 2>&1) || rc=$?
+            printf '%s\n' "$out" | grep -E '^SKIP' | awk -v t="$t" '{print "SKIPPED", t}' || true
+            echo "SUITE $t rc=$rc $(printf '%s\n' "$out" | grep -E '^RESULT ' | tail -1)"
+            printf '%s\n' "$out" | grep -E '^FAIL' | awk -v t="$t" '{print "RED", t, $2}' || true
+            [ "$rc" = 0 ] || red=1
+          done
+          exit "$red"
       - name: Remove pwsh from PATH (none leg)
         # Runs after a red selftest too, so one red row never hides the suites below.
         if: (!cancelled()) && (matrix.ps == 'none') && env.LEG_OFF != '1'
@@ -1252,7 +1268,7 @@ jobs:
           LEG_ID: ${{ github.job }}:${{ join(matrix.*, '-') }}
           N: ${{ inputs.respawn || '0' }}
           PARENT: ${{ inputs.parent || github.run_id }}
-          HARNESS_REF: ${{ inputs.harness_ref || 'main' }}
+          HARNESS_REF: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}
           BREAK_GUARD: ${{ inputs.break_guard && 'true' || 'false' }}
           FAKE_NEXT: ${{ inputs.fake_net_fail == 'all' && 'all' || '0' }}
           REF: ${{ github.ref_name }}
@@ -1306,7 +1322,7 @@ jobs:
       - name: The live Pages leg runs for main only
         if: matrix.py == 'live' && env.LEG_OFF != '1'
         env:
-          HARNESS_REF: ${{ inputs.harness_ref || 'main' }}
+          HARNESS_REF: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}
         run: |
           if [ "$HARNESS_REF" != main ]; then echo "LEG_OFF=1" >> "$GITHUB_ENV"; echo "live Pages leg is for main only: off for this ref"; fi
       - uses: actions/checkout@v5
@@ -1319,7 +1335,7 @@ jobs:
       - name: Check out the harness ref under test
         if: matrix.py != 'live' && env.LEG_OFF != '1'
         uses: actions/checkout@v5
-        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: "${{ inputs.harness_ref || 'main' }}", token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih }
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: "${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}", token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih }
       - name: Pack that ref's harness package and serve it on this machine
         if: matrix.py != 'live' && env.LEG_OFF != '1'
         run: |
@@ -1493,7 +1509,7 @@ jobs:
           LEG_ID: ${{ github.job }}:${{ join(matrix.*, '-') }}
           N: ${{ inputs.respawn || '0' }}
           PARENT: ${{ inputs.parent || github.run_id }}
-          HARNESS_REF: ${{ inputs.harness_ref || 'main' }}
+          HARNESS_REF: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}
           BREAK_GUARD: ${{ inputs.break_guard && 'true' || 'false' }}
           FAKE_NEXT: ${{ inputs.fake_net_fail == 'all' && 'all' || '0' }}
           REF: ${{ github.ref_name }}
@@ -1543,7 +1559,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
-          ref: ${{ inputs.harness_ref || 'main' }}
+          ref: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
       - name: Harness ref from the commit message (push runs)
@@ -1599,7 +1615,7 @@ jobs:
           LEG_ID: ${{ github.job }}:${{ join(matrix.*, '-') }}
           N: ${{ inputs.respawn || '0' }}
           PARENT: ${{ inputs.parent || github.run_id }}
-          HARNESS_REF: ${{ inputs.harness_ref || 'main' }}
+          HARNESS_REF: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}
           BREAK_GUARD: ${{ inputs.break_guard && 'true' || 'false' }}
           FAKE_NEXT: ${{ inputs.fake_net_fail == 'all' && 'all' || '0' }}
           REF: ${{ github.ref_name }}
@@ -1876,7 +1892,7 @@ jobs:
           LEG_ID: ${{ github.job }}:${{ join(matrix.*, '-') }}
           N: ${{ inputs.respawn || '0' }}
           PARENT: ${{ inputs.parent || github.run_id }}
-          HARNESS_REF: ${{ inputs.harness_ref || 'main' }}
+          HARNESS_REF: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}
           BREAK_GUARD: ${{ inputs.break_guard && 'true' || 'false' }}
           FAKE_NEXT: ${{ inputs.fake_net_fail == 'all' && 'all' || '0' }}
           REF: ${{ github.ref_name }}
@@ -1920,7 +1936,7 @@ jobs:
         if: env.LEG_OFF != '1'
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
-          ref: ${{ inputs.harness_ref || 'main' }}   # named: without it checkout asks the API for the default branch, on the account's quota
+          ref: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}   # named: without it checkout asks the API for the default branch, on the account's quota
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
       - name: Harness ref from the commit message (push runs)
@@ -1960,7 +1976,7 @@ jobs:
           LEG_ID: ${{ github.job }}:${{ join(matrix.*, '-') }}
           N: ${{ inputs.respawn || '0' }}
           PARENT: ${{ inputs.parent || github.run_id }}
-          HARNESS_REF: ${{ inputs.harness_ref || 'main' }}
+          HARNESS_REF: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}
           BREAK_GUARD: ${{ inputs.break_guard && 'true' || 'false' }}
           FAKE_NEXT: ${{ inputs.fake_net_fail == 'all' && 'all' || '0' }}
           REF: ${{ github.ref_name }}
@@ -2006,7 +2022,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
-          ref: ${{ inputs.harness_ref || 'main' }}
+          ref: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
       - name: Harness ref from the commit message (push runs)
@@ -2073,7 +2089,7 @@ jobs:
           LEG_ID: ${{ github.job }}:${{ join(matrix.*, '-') }}
           N: ${{ inputs.respawn || '0' }}
           PARENT: ${{ inputs.parent || github.run_id }}
-          HARNESS_REF: ${{ inputs.harness_ref || 'main' }}
+          HARNESS_REF: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}
           BREAK_GUARD: ${{ inputs.break_guard && 'true' || 'false' }}
           FAKE_NEXT: ${{ inputs.fake_net_fail == 'all' && 'all' || '0' }}
           REF: ${{ github.ref_name }}
@@ -2120,7 +2136,7 @@ jobs:
         if: env.LEG_OFF != '1'
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
-          ref: ${{ inputs.harness_ref || 'main' }}   # named: without it checkout asks the API for the default branch, on the account's quota
+          ref: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}   # named: without it checkout asks the API for the default branch, on the account's quota
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
       - name: Harness ref from the commit message (push runs)
@@ -2159,7 +2175,7 @@ jobs:
           LEG_ID: ${{ github.job }}:${{ join(matrix.*, '-') }}
           N: ${{ inputs.respawn || '0' }}
           PARENT: ${{ inputs.parent || github.run_id }}
-          HARNESS_REF: ${{ inputs.harness_ref || 'main' }}
+          HARNESS_REF: ${{ inputs.harness_ref || '43470de3eca1a6c1e047f7d4ea2184b430b3c603' }}
           BREAK_GUARD: ${{ inputs.break_guard && 'true' || 'false' }}
           FAKE_NEXT: ${{ inputs.fake_net_fail == 'all' && 'all' || '0' }}
           REF: ${{ github.ref_name }}
