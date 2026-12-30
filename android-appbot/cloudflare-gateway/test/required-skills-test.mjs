@@ -5,6 +5,7 @@ import gateway from "../src/index.js";
 import { DeviceConnection } from "../src/device-connection.js";
 import { requiredList, resetRequiredCache, receiptFrame, receiptCallerKey } from "../src/required-skills.js";
 import { skillReceiptTarget, resetSkillCache } from "../src/skills.js";
+import { checkAgentHelpDiagnostic } from "./agent-help-diagnostic-fixture.mjs";
 
 const BASE = "https://wkappbot-mcp.kiexpert.workers.dev";
 let onLoad = { id: "on-load", title: "on-load", desc: "d", steps: ["one", "two"] };
@@ -420,6 +421,7 @@ await test("hosted MCP client must retain the exact initialize session across sk
   // A stable logical-conversation hint diagnoses the changed transport, but
   // does NOT unlock a new session. A forged same value has no effect either.
   assert.equal(hostMatch(different.content[0].text), hostTrace);
+  await checkAgentHelpDiagnostic({ post, tokenA, tokenB, first, second, hostMeta, hostTrace, refusalTrace, hostMatch });
   const named = (token, session, meta=hostMeta, name="a11y_windows", args={}, id=7) => post(JSON.stringify({jsonrpc:"2.0", id, method:"tools/call", params:{name,arguments:args,_meta:meta}}), token, session);
   const namedSame = (await (await named(tokenA, first)).json()).result;
   assert.equal(namedSame.content[0].text, "fixture status reached");
@@ -526,7 +528,7 @@ await test("hosted MCP client must retain the exact initialize session across sk
   const third = await init(tokenA);
   const after404 = (await (await probe(tokenA, third)).json()).result;
   assert.equal(after404.isError, true, "reinitialize does not inherit receipts");
-  assert.deepEqual(reached, [first, first, first, second]);
+  assert.deepEqual(reached, [first, first, first, first, second]);
   assert.equal(doBridge.pending.size, 0);
   assert.equal(doBridge.pendingReceipts.size, 0);
 });
