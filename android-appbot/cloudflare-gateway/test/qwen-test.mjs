@@ -50,14 +50,42 @@ await test("tool calls come back in OpenAI shape, thinking off, output capped", 
   assert.equal(ran[0].max_completion_tokens, MAX_OUTPUT_TOKENS); assert.equal(ran[0].chat_template_kwargs.enable_thinking, false);
   assert.equal(ran[0].tools.length, 1);
 });
-await test("wrong model, streaming, bad body and token-shaped text are refused", async () => {
+await test("wrong model, bad body and token-shaped text are refused", async () => {
   assert.equal(await code(await chat({ ...ok, model: "other" })), "model_not_found");
-  assert.equal(await code(await chat({ ...ok, stream: true })), "no-streaming");
   assert.equal(await code(await chat("nonsense")), "bad-request");
   const token = "ghp_" + "a".repeat(36);
   assert.equal(await code(await chat({ model: "myqwen", messages: [{ role: "tool", tool_call_id: "c1", content: "key " + token }] })), "secret-like-text");
   assert.ok(looksSecret("-----BEGIN RSA PRIVATE KEY-----")); assert.ok(!looksSecret("an ordinary sentence about keys"));
   assert.equal(ran.length, 0);
+});
+const sse = async r => {
+  assert.equal(r.headers.get("content-type"), "text/event-stream");
+  const lines = (await r.text()).split("\n\n").filter(Boolean).map(l => l.replace(/^data: /, ""));
+  assert.equal(lines.pop(), "[DONE]");
+  return lines.map(JSON.parse);
+};
+await test("stream: tool calls arrive as OpenAI deltas with their finish reason, spend counted once", async () => {
+  const events = await sse(await chat({ ...ok, stream: true, stream_options: { include_usage: true } }));
+  assert.ok(events.every(e => e.object === "chat.completion.chunk" && e.model === "myqwen"));
+  assert.deepEqual(events[0].choices[0].delta, { role: "assistant" });
+  assert.deepEqual(events[1].choices[0].delta.tool_calls, [{ index: 0, ...call }]);
+  assert.equal(events[2].choices[0].finish_reason, "tool_calls");
+  assert.deepEqual(events[3].choices, []); assert.equal(events[3].usage.completion_tokens, 5);
+  assert.equal((await spend("chat", 0)).used.chat, 100);
+});
+await test("stream: text comes whole in pieces, never splitting a character; no usage unless asked", async () => {
+  const long = "가😀".repeat(100);
+  const events = await sse(await chat({ ...ok, stream: true }, owner,
+    { AI: { run: async () => ({ choices: [{ message: { content: long }, finish_reason: "stop" }], usage: { neurons: 1 } }) } }));
+  const pieces = events.map(e => e.choices[0].delta.content).filter(Boolean);
+  assert.ok(pieces.length > 1); assert.equal(pieces.join(""), long);
+  assert.ok(pieces.every(p => p.isWellFormed()));
+  assert.equal(events.at(-1).choices[0].finish_reason, "stop"); assert.ok(events.every(e => e.usage === undefined));
+});
+await test("stream: a refusal or a used-up share is plain JSON with its status, not a stream", async () => {
+  assert.equal((await chat({ ...ok, stream: true }, {})).status, 401);
+  await spend("chat", CHAT_NEURONS);
+  const r = await chat({ ...ok, stream: true }); assert.equal(r.status, 429); assert.equal(await code(r), "daily-cap");
 });
 await test("chat stops at its share and /qa keeps the rest of the day", async () => {
   await spend("chat", CHAT_NEURONS);

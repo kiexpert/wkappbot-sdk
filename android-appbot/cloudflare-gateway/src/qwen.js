@@ -78,6 +78,28 @@ export async function run(env, input, spend) {
   }
 }
 
+// The reply as OpenAI server-sent chunks. The model is asked once and its finished reply is then sent in pieces, so
+// the text does not arrive token by token; auth, limits and spend are those of the plain call. Errors come before the
+// stream starts, as plain JSON with their status.
+export function chunks(done, { includeUsage = false } = {}) {
+  const base = { id: done.id, object: "chat.completion.chunk", created: done.created, model: done.model };
+  const events = [];
+  const push = (choices, extra = {}) => events.push("data: " + JSON.stringify({ ...base, choices, ...extra }) + "\n\n");
+  for (const [position, choice] of done.choices.entries()) {
+    const index = choice.index ?? position, message = choice.message || {};
+    const delta = value => push([{ index, delta: value, finish_reason: null }]);
+    delta({ role: "assistant" });
+    // Whole code points per piece, so no piece ends inside a character.
+    const points = Array.from(message.content || "");
+    for (let at = 0; at < points.length; at += 64) delta({ content: points.slice(at, at + 64).join("") });
+    (message.tool_calls || []).forEach((call, n) => delta({ tool_calls: [{ index: n, ...call }] }));
+    push([{ index, delta: {}, finish_reason: choice.finish_reason || (message.tool_calls ? "tool_calls" : "stop") }]);
+  }
+  if (includeUsage) push([], { usage: done.usage });
+  events.push("data: [DONE]\n\n");
+  return new Response(events.join(""), { headers: { ...noStore, "Content-Type": "text/event-stream" } });
+}
+
 // POST /v1/chat/completions. deps: authorize(request, env), spend(door, neurons).
 export async function handleChat(request, env, deps = {}) {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
@@ -89,7 +111,6 @@ export async function handleChat(request, env, deps = {}) {
   let body;
   try { body = JSON.parse(raw); } catch { return fail(400, "bad-request", "The body is not JSON."); }
   if (body?.model !== MODEL_NAME) return fail(400, "model_not_found", "The only model is " + MODEL_NAME + ".");
-  if (body.stream) return fail(400, "no-streaming", "Streaming is not offered.");
   if (!Array.isArray(body.messages) || !body.messages.length) return fail(400, "bad-request", "messages is required.");
   if (looksSecret([body.messages, body.tools])) return fail(400, "secret-like-text", "The text holds something shaped like a token or key; it was not sent.");
   const cap = Number(body.max_completion_tokens ?? body.max_tokens) || MAX_OUTPUT_TOKENS;
@@ -98,9 +119,11 @@ export async function handleChat(request, env, deps = {}) {
   const done = await run(env, input, deps.spend || budgetCall(env));
   if (!done.out) return fail(done.status, done.code, done.message);
   if (!Array.isArray(done.out.choices)) return fail(502, "error", "The model call failed.");
-  return Response.json({ id: done.out.id || "chatcmpl-" + crypto.randomUUID(), object: "chat.completion",
+  const answer = { id: done.out.id || "chatcmpl-" + crypto.randomUUID(), object: "chat.completion",
     created: done.out.created || Math.floor(Date.now() / 1000), model: MODEL_NAME, choices: done.out.choices,
-    usage: done.out.usage || null }, { headers: noStore });
+    usage: done.out.usage || null };
+  return body.stream === true ? chunks(answer, { includeUsage: body.stream_options?.include_usage === true })
+    : Response.json(answer, { headers: noStore });
 }
 
 export const ASK_TOOL = {
