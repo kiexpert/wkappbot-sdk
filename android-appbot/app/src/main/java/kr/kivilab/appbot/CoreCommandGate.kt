@@ -56,6 +56,9 @@ internal object CoreCommandGate {
         if ('\u0000' in line || line.toByteArray(Charsets.UTF_8).size > MAX_GH_BYTES) {
             return "WKAppBot harness refused the command or could not verify it."
         }
+        // The static gh guard first, independent of the bundled harness rules: a credential dump (gh auth token,
+        // --show-token) and the gh risk classes (repo/ref deletion, forced ref) are refused even before the engine runs.
+        GhCommandGuard.lineRefusal(line)?.let { return it }
         LongCommandGate.refusal({ ctx.assets.open(LongCommandGate.ASSET) }, line, ctx.filesDir.path, LONG_TIMEOUT_MS)
             ?.let { return "WKAppBot harness refused the command: $it" }
         return try {
@@ -64,6 +67,19 @@ internal object CoreCommandGate {
         } catch (_: Exception) {
             "WKAppBot harness refused the command or could not verify it."
         }
+    }
+
+    /**
+     * A shell command text (`exec bash -c "..."`, `sh ...`): the shell hook the generic gate runs does not carry the
+     * gh risk floor (it lives in the JS judge), so every gh command the text starts is judged here as the plain
+     * `gh ...` line it is — the static gh guard first, then [ghRefusal] (the same floor a typed or bundled `exec gh` gets).
+     */
+    fun shellGhRefusal(ctx: Context, text: String): String? {
+        for (args in GhCommandGuard.ghCommands(text)) {
+            GhCommandGuard.staticRefusal(args)?.let { return it }
+            ghRefusal(ctx, GhCommandGuard.ghLine(args))?.let { return it }
+        }
+        return null
     }
 
     private fun asset(ctx: Context) = LiteShellGate.Asset { ctx.assets.open("wkharness-lite.sh") }

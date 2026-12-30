@@ -14,6 +14,9 @@ import java.io.File
  * - The default work folder is `work` under HOME, a private folder of the app; the answer always says which folder it used (`workDir`).
  *   Documents is reached only when a command names it. HOME is [home] and TMPDIR the app's cache, on either shell.
  * - EVERY command line passes the harness first (CoreCommandGate on the exact command text, in McpServer.runCli); a refused command never starts.
+ *   A shell text that starts a `gh` command (`exec bash -c "gh ..."`, `sh ...`) is also judged as that plain `gh ...`
+ *   line (the gh risk floor and the credential-dump rule, [CoreCommandGate.shellGhRefusal]), so a wrapper cannot hide a
+ *   `gh repo delete` or a `gh auth token` from the gate.
  * - Only `-c <command text>` is accepted. A script FILE would hide its content from the harness, so it is refused rather than run unseen.
  * - `python3 -c <code>` and `node -e <code>` run in the runtimes packaged in the APK (RuntimeHost), directly or inside
  *   `exec bash -c`. A script file (`exec node FILE ARGS`) runs only as the exact text that was read once and judged by the
