@@ -5,7 +5,6 @@ gmail_support_bot.py — Auto-read and reply to license/support emails.
 Auth: OAuth2 Desktop flow. Requires env vars:
   GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN
   GH_LICENSE_TOKEN  (for license status lookups)
-  SLACK_BOT_TOKEN   (optional Slack notifications)
 
 Usage:
   python gmail_support_bot.py          # process unread emails once
@@ -20,8 +19,6 @@ CLIENT_ID     = os.environ.get("GMAIL_CLIENT_ID", "")
 CLIENT_SECRET = os.environ.get("GMAIL_CLIENT_SECRET", "")
 REFRESH_TOKEN = os.environ.get("GMAIL_REFRESH_TOKEN", "")
 GH_TOKEN      = os.environ.get("GH_LICENSE_TOKEN", "")
-SLACK_TOKEN   = os.environ.get("SLACK_BOT_TOKEN", "")
-SLACK_CHANNEL = "C0APNELH2LR"
 SUPPORT_EMAIL = "kiexpert@kivilab.co.kr"
 LICENSE_LABEL = "wkappbot-support"   # Gmail label to apply on processed emails
 DRY_RUN       = "--dry-run" in __import__("sys").argv
@@ -384,13 +381,6 @@ def process_emails():
         })
         processed += 1
         print(f"  ✓ Replied and marked processed")
-
-        # Slack notification
-        if SLACK_TOKEN:
-            slack_msg = f"📧 wkappbot 지원 이메일 답변 완료\nFrom: {sender}\nSubject: {subject}\n자동 답변 발송됨"
-            _req("https://slack.com/api/chat.postMessage", "POST",
-                 json.dumps({"channel": SLACK_CHANNEL, "text": slack_msg}).encode(),
-                 {"Authorization": f"Bearer {SLACK_TOKEN}", "Content-Type": "application/json"})
 
     print(f"\n[gmail_bot] Done. Processed {processed}/{len(messages)} emails.")
     return processed

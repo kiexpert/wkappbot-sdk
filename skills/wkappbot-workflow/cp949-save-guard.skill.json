@@ -25,7 +25,7 @@
       "prompt": null
     },
     {
-      "cmd": "& .\\tools\\cp949_save_guard.ps1 -Path .\\employment-issue\\cases\\central-2025-buhae-9390\\hearing-prep\\README.md",
+      "cmd": "& .\\tools\\cp949_save_guard.ps1 -Path .\\project-folder\\cases\\case-folder\\hearing-prep\\README.md",
       "expect": "[CP949-GUARD] OK",
       "prompt": null
     }

@@ -33,7 +33,6 @@ jobs:
           GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
           GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
           GH_LICENSE_TOKEN:    ${{ secrets.GH_LICENSE_TOKEN }}
-          SLACK_BOT_TOKEN:     ${{ secrets.SLACK_BOT_TOKEN }}
         run: |
           ARGS=""
           if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then

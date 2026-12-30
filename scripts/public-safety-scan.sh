@@ -19,7 +19,7 @@ OWNER_ONLY='headhunter-mail-manager|mail-send-review-gate|naver-mail-sync-daily|
 # upper-case name of a variable (with an underscore).
 CREDENTIAL='(?<![A-Za-z0-9])(?:[A-Z0-9_]*(?:API_?KEY|_KEY|TOKEN|SECRET|PASSWORD|PASSWD|_PWD|_PIN|_PAT|CREDENTIAL)[A-Z0-9_]*|PIN|PWD)\s*=\s*\\?["\x27]?(?![\$<%{*]|\.\.\.|xxx|your|redacted|example|placeholder)(?![^\s"\x27]*\.\.\.)(?![A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?=[\s"\x27,;|)(\[\]\\]|$))[^\s"\x27,;|)(\[\]\\]{6,}'
 # A Korean court or labour case number: year, case mark, serial.
-CASE='(?<![0-9])(?:19|20)[0-9]{2}(?: ?(?:가단|가합|가소|고단|고합|고정|구합|구단|카단|카합|차전|드단|드합|하단|하면|개회|타경|타채|부해|부노|차별|교섭) ?[0-9]{1,7}|(?:나|다|노|도|누|두|머|르|므)[0-9]{3,7})(?![0-9])'
+CASE='(?<![0-9])(?:19|20)[0-9]{2}(?: ?(?:가단|가합|가소|고단|고합|고정|구합|구단|카단|카합|차전|드단|드합|하단|하면|개회|타경|타채|부해|부노|차별|교섭) ?[0-9]{1,7}|(?:나|다|노|도|누|두|머|르|므|아|카)[0-9]{3,7}|[ _/-]?(?i:guhap|gudan|gahap|gadan|gaso|godan|gohap|gohab|kahap|kadan|deudan|deuhap|buhae|ah)[ _/-]?[0-9]{3,7})(?![0-9])'
 
 hits=0
 while IFS= read -r -d '' f; do
