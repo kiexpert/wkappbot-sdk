@@ -120,18 +120,20 @@ class NoticeFollowTest {
         assertEquals(listOf("first"), woken.map { it.session })
     }
 
-    @Test fun theSubscribeStepFollowsTheSkillsReadAndIsOwedAgainByANewSessionId() {
+    @Test fun theSubscribeStepIsOwedOnlyAfterTheOtherLocksAndAgainByANewSessionId() {
         val g = McpActionGate().apply { listRequired = true; setRequired(RequiredSkills("v1", mapOf("on-load" to "a".repeat(64)))) }
         fun lock(session: String, tool: String) = (g.check(session, tool, org.json.JSONObject(), true) as? McpActionGate.Decision.Refuse)?.lock
         assertEquals("skills", lock("s", "ai_recv"))
         assertEquals("skills", lock("s", "a11y_tap"))
         g.recordRead("s", "on-load", null, null)
-        assertEquals("subscribe", lock("s", "a11y_tap"))
-        assertNull(lock("s", "ai_recv"))
+        assertEquals("intent", lock("s", "ai_recv"))
         assertEquals("intent", lock("s", "a11y_tap"))
         g.recordSearch("s", 3)
+        assertEquals("subscribe", lock("s", "a11y_tap"))
+        assertNull(lock("s", "ai_recv"))
         assertNull(lock("s", "a11y_tap"))
         g.recordRead("new-id", "on-load", null, null)
+        g.recordSearch("new-id", 3)
         assertEquals("subscribe", lock("new-id", "a11y_tap"))
     }
 
@@ -162,6 +164,7 @@ class NoticeFollowTest {
         fun refused(tool: String, vararg argv: String, notices: Boolean = true) = g.check("s", tool,
             org.json.JSONObject().put("args", org.json.JSONArray(argv.toList())), notices) is McpActionGate.Decision.Refuse
         g.recordRead("s", "on-load", null, null)
+        g.markOnloadServed("s"); g.recordSearch("s", 3) // the other locks are satisfied first
         assertFalse("a caller that cannot follow is not gated", refused("a11y_tree", notices = false))
         for (tool in listOf("a11y_tree", "a11y_click", "app_list")) assertTrue(tool, refused(tool))
         for (tool in listOf("ai_ack", "ai_status", "ai_list", "core_status", "task_status")) assertFalse(tool, refused(tool))
