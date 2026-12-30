@@ -51,4 +51,24 @@ class ExecGhHardeningTest {
         assertTrue(ExecGhAuth.mask(JSONObject().put("stderr", "exec: \"git\": executable file not found in \$PATH"), token)
             .getString("note").contains("-R owner/name"))
     }
+
+    @Test fun aWriteIsKnownByWhatItDoesAndNeedsTheOwnersApproval() {
+        fun a(line: String) = line.split(' ')
+        for (line in listOf("pr merge 1", "release create v1", "secret set NAME", "issue create -t x", "pr -R o/r merge 1",
+            "api -X PUT repos/o/r/pulls/1/merge", "api -iX DELETE repos/o/r", "api -X=DELETE repos/o/r", "api --method=patch repos/o/r",
+            "api repos/o/r/issues -f title=x", "api repos/o/r/issues -ftitle=x", "api repos/o/r/issues --input body.json",
+            "api graphql -f query=mutation{x}", "api graphql -F query=@q.graphql", "pr --unknown list merge"))
+            assertEquals(line, ExecGhAuth.Gate.ASK_OWNER, ExecGhAuth.ownerGate(a(line), false))
+        for (line in listOf("pr list", "pr -R o/r view 1", "run watch 5", "secret list", "search issues x", "auth status",
+            "api user", "api -X GET search/issues -f q=x", "api repos/o/r --jq .name", "api graphql -f query=query{viewer{login}}",
+            "release create --help"))
+            assertEquals(line, ExecGhAuth.Gate.WITHOUT_SIGN_IN, ExecGhAuth.ownerGate(a(line), false))
+        assertEquals(ExecGhAuth.Gate.WITH_SIGN_IN, ExecGhAuth.ownerGate(a("release create v1"), true))
+        assertEquals(ExecGhAuth.Gate.WITH_SIGN_IN, ExecGhAuth.ownerGate(a("pr list"), true))
+        assertEquals(ExecGhAuth.Gate.WITHOUT_SIGN_IN, ExecGhAuth.ownerGate(a("alias set x y"), true))
+        // The server asks with the same approval the github_* writes read, before the tool can start.
+        val server = java.io.File("src/main/java/kr/kivilab/appbot/McpServer.kt").readText()
+        val gate = server.indexOf("ExecGhAuth.ownerGate(b.args, BuildConfig.OWNER_GIT_RELEASE && ownerGitOAuth)")
+        assertTrue("$gate", gate > 0 && gate < server.indexOf("\"exec\" -> return execCli(argv, exec)"))
+    }
 }

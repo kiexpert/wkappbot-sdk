@@ -122,6 +122,78 @@ internal object ExecGhAuth {
         return null
     }
 
+    /** What the owner's GitHub approval (the gate the github_* tools use) lets one `exec gh` run do. */
+    enum class Gate { WITH_SIGN_IN, WITHOUT_SIGN_IN, ASK_OWNER }
+
+    /** With the approval gh gets the sign-in. Without it a read runs signed out and a write asks the owner, as github_* does. */
+    fun ownerGate(args: List<String>, approved: Boolean): Gate = when {
+        informational(args) -> Gate.WITHOUT_SIGN_IN
+        approved -> if (mayCarryToken(args)) Gate.WITH_SIGN_IN else Gate.WITHOUT_SIGN_IN
+        writes(args) -> Gate.ASK_OWNER
+        else -> Gate.WITHOUT_SIGN_IN
+    }
+
+    private val READ_SUBS = setOf("list", "view", "status", "diff", "checks", "watch", "download", "get", "check",
+        "item-list", "field-list")
+
+    /** True unless the command is known to only read: an unknown word or form counts as a write. */
+    fun writes(args: List<String>): Boolean {
+        val at = verbIndex(args)
+        val verb = args.getOrNull(at)?.lowercase() ?: return false
+        val rest = args.drop(at + 1)
+        if (verb == "api") return apiWrites(rest)
+        if (verb == "search" || verb == "status") return false
+        if (verb !in TOKEN_VERBS && verb != "auth") return false // never carries the sign-in
+        var i = 0
+        while (i < rest.size && rest[i].startsWith("-")) {
+            i += when {
+                rest[i] == "-R" || rest[i] == "--repo" -> 2
+                rest[i].startsWith("--repo=") || rest[i].startsWith("-R") -> 1
+                else -> return true
+            }
+        }
+        val sub = rest.getOrNull(i)?.lowercase() ?: return false // the bare command only prints its help
+        return sub !in READ_SUBS
+    }
+
+    private const val API_VALUE_SHORTS = "XfFHqtp"
+    private val API_FIELDS = setOf("--field", "--raw-field", "--input")
+    private val API_VALUE_LONGS = API_FIELDS + setOf("--method", "--header", "--jq", "--template", "--preview", "--cache", "--hostname")
+
+    /** `gh api` by what it sends, after its flag forms are normalised: the method given, else POST once it has a body. */
+    private fun apiWrites(words: List<String>): Boolean {
+        var method: String? = null
+        var body = false
+        var fromFile = false
+        val plain = ArrayList<String>()
+        val values = ArrayList<String>()
+        fun take(flag: String, value: String) {
+            if (flag == "--method" || flag == "X") method = value.trim().uppercase()
+            if (flag in API_FIELDS || flag == "f" || flag == "F") {
+                body = true
+                values.add(value)
+                if (flag == "--input" || ((flag == "--field" || flag == "F") && "=@" in value)) fromFile = true
+            }
+        }
+        var i = 0
+        while (i < words.size) {
+            val w = words[i++]
+            if (w.startsWith("--")) {
+                val name = w.substringBefore('=')
+                if (name in API_VALUE_LONGS) take(name, if ('=' in w) w.substringAfter('=') else words.getOrNull(i++).orEmpty())
+            } else if (w.startsWith("-") && w.length > 1) {
+                for (at in 1 until w.length) if (w[at] in API_VALUE_SHORTS) {
+                    take(w[at].toString(), w.substring(at + 1).removePrefix("=").ifEmpty { words.getOrNull(i++).orEmpty() })
+                    break
+                }
+            } else plain.add(w)
+        }
+        // A GraphQL query is a POST that reads; a mutation, or a query this cannot see, writes.
+        if (plain.any { it.trim('/').equals("graphql", ignoreCase = true) })
+            return fromFile || values.any { it.contains("mutation", ignoreCase = true) } || (method != null && method != "POST" && method != "GET")
+        return (method ?: if (body) "POST" else "GET") !in setOf("GET", "HEAD")
+    }
+
     /** The exact token out of both streams; a stream cut at its cap may end in part of one, which goes too. */
     fun mask(result: JSONObject, token: String): JSONObject {
         for (name in listOf("stdout", "stderr")) {

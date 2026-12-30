@@ -1160,6 +1160,14 @@ class McpServer : Service() {
             if ((exec as? ExecTool.Parsed.Bundled)?.name == "gh") bundledLine?.let { line ->
                 CoreCommandGate.ghRefusal(applicationContext, line)?.let { return textResult(it, true) }
             }
+            // The same owner approval as the github_* tools: without it gh gets no sign-in, and a write asks the owner.
+            (exec as? ExecTool.Parsed.Bundled)?.takeIf { it.name == "gh" }?.let { b ->
+                when (ExecGhAuth.ownerGate(b.args, BuildConfig.OWNER_GIT_RELEASE && ownerGitOAuth)) {
+                    ExecGhAuth.Gate.ASK_OWNER -> return ownerRefusal("GitHub writes require the paired owner repository connection", ownerAsk)
+                    ExecGhAuth.Gate.WITH_SIGN_IN -> b.withSignIn = true
+                    ExecGhAuth.Gate.WITHOUT_SIGN_IN -> Unit
+                }
+            }
             (exec as? ExecTool.Parsed.Code)?.let { code ->
                 for (module in code.modules) {
                     val own = ExecTool.Parsed.Code(code.runtime, module.text)

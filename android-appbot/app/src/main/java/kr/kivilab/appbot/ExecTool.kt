@@ -52,7 +52,10 @@ object ExecTool {
          * A bundled small tool from the APK's runtimes bin ([name], e.g. `gh`; [args] the program's arguments): run by its
          * link in the native library folder through the tool's own guard (runtimes/wkguard-tool.sh).
          */
-        class Bundled(val name: String, val args: List<String>) : Parsed()
+        class Bundled(val name: String, val args: List<String>) : Parsed() {
+            /** Set only by the caller that holds the owner's GitHub approval ([ExecGhAuth.ownerGate]). */
+            var withSignIn = false
+        }
     }
 
     private val SHELLS = setOf("bash", "sh")
@@ -319,7 +322,7 @@ object ExecTool {
         var ghToken: String? = null
         if (b.name == "gh") {
             ExecGhAuth.argsRefusal(b.args)?.let { return ExecGhAuth.credentialAnswer(it) }
-            if (!ExecGhAuth.informational(b.args)) if (ExecGhAuth.mayCarryToken(b.args)) when (val auth = OwnerGitWorkspace.execGhAuth(ctx)) {
+            if (!ExecGhAuth.informational(b.args)) if (b.withSignIn && ExecGhAuth.mayCarryToken(b.args)) when (val auth = OwnerGitWorkspace.execGhAuth(ctx)) {
                 is ExecGhAuth.Result.Refused -> return ExecGhAuth.refusalAnswer(auth)
                 is ExecGhAuth.Result.Granted -> ghToken = auth.token
                 ExecGhAuth.Result.Off -> ghToken = null

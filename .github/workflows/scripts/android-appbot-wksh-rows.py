@@ -265,6 +265,15 @@ def main():
         if left:
             return "the background job outlived its call"
     row("a background job does not outlive its call", background_job)
+    # A measurement, not a rule: can one exec child read another's environment? It decides where gh may get a token.
+    def sibling_environ():
+        held = call("wkappbot_cli", {"args": ["exec", "bash", "-c", "echo $$ > probe.pid; APPBOT_PROBE=seen exec sleep 40"], "background": True})
+        time.sleep(3)
+        a = exec_("tr '\\0' '\\n' < /proc/$(cat probe.pid)/environ | grep -c '^APPBOT_PROBE=seen$'; rm -f probe.pid")
+        if a.get("stdout") not in ("0\n", "1\n"):
+            return [held, a]
+        print("     MEASURED sibling /proc/PID/environ: %s" % ("readable" if a["stdout"] == "1\n" else "not readable"), flush=True)
+    row("measure whether an exec child can read another's environment", sibling_environ)
     more_rows.run(sys.modules[__name__])
 
     print("RESULT %s: %d rows failed%s" % ("FAIL" if FAILED else "PASS", len(FAILED), " (%s)" % ", ".join(FAILED) if FAILED else ""))
