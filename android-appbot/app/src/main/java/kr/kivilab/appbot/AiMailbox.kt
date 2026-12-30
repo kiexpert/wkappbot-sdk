@@ -175,6 +175,25 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         return state(added.first())
     }
 
+    /**
+     * A notice about something outside the phone, for every pairing shown as [name]. One [topic] within [JOIN_MS] is told once,
+     * and at most [MAX_OUTSIDE] of them wait per pairing (the oldest goes). Returns how many pairings carry that name.
+     */
+    @Synchronized fun outside(name: String, kind: String, text: String, topic: String): Int {
+        val now = clock()
+        purge(now)
+        val pairings = seats.values.filter { it.session == null && it.name == name }.map { it.owner }.distinct()
+        for (pairing in pairings) {
+            val waiting = entries.entries.filter { it.value.target == pairing && it.value.key.startsWith(OUTSIDE) && !it.value.delivered }
+            if (waiting.any { it.value.key == OUTSIDE + topic && now - it.value.note.createdAt < JOIN_MS }) continue
+            waiting.take((waiting.size - MAX_OUTSIDE + 1).coerceAtLeast(0)).map { it.key }.forEach { entries.remove(it) }
+            val id = UUID.randomUUID().toString()
+            entries[id] = Entry(null, pairing, Note(id, "AppBot", text.take(MAX_TEXT), now, kind = kind), OUTSIDE + topic)
+        }
+        if (pairings.isNotEmpty()) wake()
+        return pairings.size
+    }
+
     /** [text] as `[i/n] ...` pieces of at most [MAX_TEXT]; past [MAX_PARTS] the last one says how much was cut. */
     private fun numbered(text: String): List<String> {
         val pieces = ArrayList<String>()
@@ -361,6 +380,9 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         const val REQUEST_ID = "^[A-Za-z0-9_-]{1,64}$"
         /** The limit counts characters (code points), as the schema's maxLength does. */
         fun fits(text: String) = text.codePointCount(0, text.length) <= MAX_TEXT
+        private const val OUTSIDE = "outside:"
+        const val JOIN_MS = 60_000L
+        const val MAX_OUTSIDE = 20
         private const val MAX_PARTS = 16
         private const val PART_HEAD = 8
         private const val CUT_ROOM = 64

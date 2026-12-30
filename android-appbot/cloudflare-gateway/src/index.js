@@ -6,6 +6,7 @@ import { skillsHttp } from "./skills.js";
 import { requiredHttp, REQUIRED_SKILL_IDS } from "./required-skills.js";
 import { handleSeatToken } from "./seat.js";
 import { handleQa } from "./qa.js";
+import { handleWebhook } from "./github-notice.js";
 import { helpResponse } from "./public-help.js";
 import { handleChat, budgetCall } from "./qwen.js";
 import { hasContinuationMaterial, continuationRefusal, refusalId } from "./explicit-continuation.js";
@@ -119,6 +120,8 @@ export default {
       if (!env.DEVICE) return new Response("Unavailable", { status: 503 }); // no owner check and no budget, no call
       return handleChat(request, env);
     }
+    // GitHub webhook to the AI mailbox; answers 404 until the owner sets it up. See github-notice.js.
+    if (url.pathname === "/github/webhook") return handleWebhook(request, env);
     // Narrow owner CI probe; never return screen contents or OAuth credentials.
     if (url.pathname === "/owner-probe" && request.method === "POST") return handleOwnerProbe(request, env, url, bridgeConfigured);
     // OpenAI developer portal requires this exact URL and plaintext token.

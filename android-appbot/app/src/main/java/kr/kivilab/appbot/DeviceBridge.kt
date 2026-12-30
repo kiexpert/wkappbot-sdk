@@ -203,7 +203,8 @@ object DeviceBridge {
         val path = target.substringBefore("?")
         val reply = JSONObject().put("type", "http_response").put("id", id)
         try {
-            require(path in routes && target.startsWith("/") && !target.contains('#'))
+            // GitHubNotice.PATH is the gateway's own, not one it forwards for a client: not in [routes].
+            require((path in routes || path == GitHubNotice.PATH) && target.startsWith("/") && !target.contains('#'))
             require(method == "GET" || method == "POST")
             val body = msg.optString("body")
             require(body.toByteArray(Charsets.UTF_8).size <= MAX_BODY)

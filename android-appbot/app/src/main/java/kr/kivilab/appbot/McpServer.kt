@@ -605,6 +605,12 @@ class McpServer : Service() {
                 respond(writer, 405, "", headers = mapOf("Allow" to "POST"))
                 return
             }
+            // A notice about GitHub from the gateway: only over the device bridge, whose proof never leaves this process.
+            if (method == "POST" && path == GitHubNotice.PATH) {
+                val fromBridge = headers["x-appbot-bridge-proof"] == DeviceBridge.proof
+                respond(writer, if (fromBridge) GitHubNotice.deliver(requestBody, AiNotificationTools.mailbox) else 404, "")
+                return
+            }
             if (!requestLine.startsWith("POST /mcp ")) {
                 respond(writer, 404, "")
                 return

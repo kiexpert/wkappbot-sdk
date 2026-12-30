@@ -48,6 +48,7 @@ jobs:
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/qa-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/qwen-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/public-help-test.mjs
+          node --experimental-default-type=module android-appbot/cloudflare-gateway/test/github-notice-test.mjs
       - name: Resolve account if missing
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID == ''
         run: |
@@ -161,6 +162,19 @@ jobs:
           printf '%s' "$SEAT_KEY" | npx --yes wrangler@4 secret put SEAT_KEY --name wkappbot-mcp >/dev/null
           printf '%s' "$SEAT_CLIENT_ID" | npx --yes wrangler@4 secret put SEAT_CLIENT_ID --name wkappbot-mcp >/dev/null
           echo "Seat token mint configured (values not printed)"
+      - name: Set up the GitHub notice webhook when the owner provides it
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
+        working-directory: android-appbot/cloudflare-gateway
+        env:
+          WEBHOOK_SECRET: ${{ secrets.APPBOT_GITHUB_WEBHOOK_SECRET }}
+          NOTICE_RULES: ${{ vars.APPBOT_GITHUB_NOTICE_RULES }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Either one missing keeps the road closed: no secret answers 404, no rules send nothing.
+          printf '%s' "${NOTICE_RULES:-[]}" | npx --yes wrangler@4 secret put GITHUB_NOTICE_RULES --name wkappbot-mcp >/dev/null
+          if [ -z "$WEBHOOK_SECRET" ]; then echo "No webhook secret; the webhook stays off"; exit 0; fi
+          printf '%s' "$WEBHOOK_SECRET" | npx --yes wrangler@4 secret put GITHUB_WEBHOOK_SECRET --name wkappbot-mcp >/dev/null
       - name: Provision private GitHub access for encrypted OAuth vault
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
         working-directory: android-appbot/cloudflare-gateway
