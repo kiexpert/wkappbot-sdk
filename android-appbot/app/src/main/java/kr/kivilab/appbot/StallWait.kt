@@ -20,6 +20,8 @@ internal object StallWait {
         fun look(): Pair<Int, Boolean>
         /** Gives the view the private window; false when it may not or cannot (owner holds it, attached, no window). */
         fun lend(): Boolean
+        /** False once a screen of the owner's took the view out of the private window. */
+        fun stillLent(): Boolean
         /** Takes the view back. Called exactly once after a [lend] that answered true. */
         fun giveBack()
     }
@@ -37,12 +39,15 @@ internal object StallWait {
         var last = -1
         var lentAt = -1L
         var moved = -1L
+        var holding = false
+        fun end() { if (holding) { holding = false; page.giveBack() } }
         try {
             while (true) {
                 if (page.awaitDone(STEP_MS)) {
                     val done = if (lentAt < 0) -1L else now() - lentAt
                     return Outcome(true, lentAt >= 0, false, 100, moved, done)
                 }
+                if (holding && !page.stillLent()) end() // the owner opened the browser: the loan is over
                 val (progress, attached) = page.look()
                 val at = now()
                 if (progress != last) {
@@ -51,15 +56,15 @@ internal object StallWait {
                     since = at
                 }
                 // A view on a screen is left alone: a data: page there is only waited for.
-                val ours = lentAt >= 0 || !attached
+                val ours = holding || !attached
                 if (at - since >= limit && (ours || !data)) {
-                    if (lentAt < 0 && !attached && page.lend()) { lentAt = now(); since = lentAt; continue }
+                    if (lentAt < 0 && !attached && page.lend()) { holding = true; lentAt = now(); since = lentAt; continue }
                     return Outcome(false, lentAt >= 0, true, progress, moved)
                 }
                 if (at - start >= CAP_MS) return Outcome(false, lentAt >= 0, false, progress, moved)
             }
         } finally {
-            if (lentAt >= 0) page.giveBack()
+            end()
         }
     }
 }

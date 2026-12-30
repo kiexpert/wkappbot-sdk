@@ -517,7 +517,7 @@ object BrowserController {
 
     /** [StallWait]'s hands on the real view. A view on a screen or held by the owner is never moved. */
     private class Lender(private val ctx: Context, private val page: WebView, private val load: PageLoad) : StallWait.Page {
-        private var back: (() -> Unit)? = null
+        private var back: BrowserShot.Loan? = null
         private var before = ""
         private var after = ""
 
@@ -534,12 +534,13 @@ object BrowserController {
                 }
             }
         }
+        override fun stillLent() = onMain { back?.held == true }
         override fun giveBack() {
             val give = back ?: return
             back = null
             onMain {
                 after = sight()
-                runCatching(give)
+                runCatching { give.giveBack() }
             }
         }
         private fun sight() = "windowVisibility=${page.windowVisibility} hasFocus=${page.hasWindowFocus()}"

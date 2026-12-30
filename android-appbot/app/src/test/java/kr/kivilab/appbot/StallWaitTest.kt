@@ -11,24 +11,28 @@ class StallWaitTest {
     private class Fake(
         private val ownEndMs: Long? = null, private val afterLendMs: Long? = null, private val droppedAtMs: Long? = null,
         private val attached: Boolean = false, private val mayLend: Boolean = true,
+        private val ownerTakesAtMs: Long? = null,
     ) : StallWait.Page {
         var clock = 0L
         var lends = 0
         var givenBack = 0
+        var givenBackAtMs = -1L
         private var lentAt = -1L
         override fun awaitDone(ms: Long): Boolean {
             clock += ms
             return (ownEndMs != null && clock >= ownEndMs) || (droppedAtMs != null && clock >= droppedAtMs) ||
                 (lentAt >= 0 && afterLendMs != null && clock - lentAt >= afterLendMs)
         }
-        override fun look() = (if (lentAt >= 0 && afterLendMs != null) 60 else 20) to (attached || lentAt >= 0)
+        override fun look() = (if (lentAt >= 0 && afterLendMs != null) 60 else 20) to
+            (attached || lentAt >= 0 || (ownerTakesAtMs != null && clock >= ownerTakesAtMs))
         override fun lend(): Boolean {
             if (!mayLend) return false
             lends++
             lentAt = clock
             return true
         }
-        override fun giveBack() { givenBack++ }
+        override fun giveBack() { givenBack++; givenBackAtMs = clock }
+        override fun stillLent() = ownerTakesAtMs == null || clock < ownerTakesAtMs
         fun run(data: Boolean) = StallWait.wait(data, this) { clock }
     }
 
@@ -83,6 +87,15 @@ class StallWaitTest {
         assertTrue(got.finished && !got.lent)
         assertEquals(0, page.lends)
         assertEquals(0, page.givenBack)
+    }
+
+    @Test fun theOwnerOpeningTheBrowserEndsTheLoanAtOnceAndTheViewStaysHis() {
+        val page = Fake(ownerTakesAtMs = 3_000, ownEndMs = 9_000)
+        val got = page.run(data = true)
+        assertEquals(1, page.lends)
+        assertEquals(1, page.givenBack) // once, when he took it: never again later
+        assertEquals(3_000L, page.givenBackAtMs)
+        assertTrue(got.finished && !got.stuck) // on his screen a data: page is only waited for
     }
 
     @Test fun aViewOnAScreenOrOneThatCannotBeLentIsLeftAlone() {
