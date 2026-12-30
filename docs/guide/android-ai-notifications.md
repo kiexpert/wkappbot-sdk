@@ -89,7 +89,7 @@ A session of an already paired credential is registered at `initialize` as its o
 
 ## Following without asking: the on-load subscription
 
-A session that has read on-load (the read that clears the skills lock) and reaches the phone from outside it subscribes once with `ai_recv {"timeoutMs":0}` (`NoticeFollow`). Once every other lock is satisfied, the same gate refuses other phone tools and names that call; skill read/search/show/list, `ai_ack` and the status reads stay open. A new session id owes it again. Loopback callers and sectors are not gated.
+A session that has read on-load (the read that clears the skills lock) and reaches the phone from outside it subscribes once with `ai_recv {"timeoutMs":0}` (`NoticeFollow`). Until then the same gate refuses other phone tools and names that call; skill read/search/show/list, `ai_ack` and the status reads stay open. A new session id owes it again. Loopback callers and sectors are not gated.
 
 - **Device events** arrive in `ai_recv` as `{event, package, ruleId, seq, ts}`, only for the apps the owner picked in the app's notice card (none at first). Never a title or a text. At most 100 wait per session; the subscription ends with the MCP session (24 h).
 - Other tool results say `N notices waiting: ai_recv`; events themselves are not copied into them.
