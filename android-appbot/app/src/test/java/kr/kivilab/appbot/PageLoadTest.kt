@@ -38,6 +38,14 @@ class PageLoadTest {
         assertEquals(0, jump.ignoredFinishCallbacks)
     }
 
+    @Test fun aLoggedAddressIsOnlyAFixedWord() {
+        val asked = "data:text/html,<title>x</title>"
+        val home = "https://h.example/sdk/"
+        assertEquals(listOf("asked", "sdk-home", "other-data", "about", "other-web", "none", "other"),
+            listOf(asked, home + "page", "data:text/html,y", "about:blank", "https://a.example/?code=secret", null, "file:///x")
+                .map { PageLoad.kindOf(it, asked, home) })
+    }
+
     @Test fun aFinishedLoadIsNotDroppedAfterwards() {
         val load = PageLoad(false)
         load.done.countDown()

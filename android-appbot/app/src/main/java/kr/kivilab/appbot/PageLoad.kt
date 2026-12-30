@@ -4,7 +4,10 @@ import java.net.URI
 import java.util.concurrent.CountDownLatch
 
 /** One requested navigation of one page, so an open answers about its own page. Mutated on the main thread. */
-internal class PageLoad(val jump: Boolean) {
+internal class PageLoad(val jump: Boolean, /** The address asked for; only compared, never logged. */ val asked: String = "") {
+    /** Debug record of the starts counted for this open: how many, and the kind ([kindOf]) of the last one. */
+    var starts = 0
+    var startedBy = "none"
     val done = CountDownLatch(1)
     /** The page reported this navigation starting; a finish reported before that belongs to the one it replaced. */
     var started = false
@@ -30,6 +33,16 @@ internal class PageLoad(val jump: Boolean) {
     }
 
     companion object {
+        /** A page address as one of a few fixed words, safe to log: never the address itself. */
+        fun kindOf(url: String?, asked: String, home: String): String = when {
+            url.isNullOrEmpty() -> "none"
+            url == asked -> "asked"
+            url.startsWith(home) -> "sdk-home"
+            url.startsWith("data:") -> "other-data"
+            url.startsWith("about:") -> "about"
+            url.startsWith("https://") || url.startsWith("http://") -> "other-web"
+            else -> "other"
+        }
         /** A move to a #part of the page already shown reports no start, only a finish. */
         fun isJump(shown: String?, asked: String): Boolean =
             shown != null && '#' in asked && shown.substringBefore('#') == asked.substringBefore('#')
