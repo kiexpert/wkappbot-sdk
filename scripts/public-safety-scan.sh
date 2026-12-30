@@ -15,8 +15,9 @@ NOREPLY='(no-?reply|users\.noreply\.github\.com)'
 HOMEPATH='Users[/\\]+kiexp'
 # Skills for the owner alone; they never belong in the public catalog.
 OWNER_ONLY='headhunter-mail-manager|mail-send-review-gate|naver-mail-sync-daily|naver-mail-sync-daily-howto|portal-site-tool-contract|willkim-schedule'
-# NAME=value where the name says it is a credential and the value is not a placeholder or a variable.
-CREDENTIAL='(?<![A-Za-z0-9])(?:[A-Z0-9_]*(?:API_?KEY|_KEY|TOKEN|SECRET|PASSWORD|PASSWD|_PWD|_PIN|_PAT|CREDENTIAL)[A-Z0-9_]*|PIN|PWD)\s*=\s*\\?["\x27]?(?![\$<%{*]|\.\.\.|xxx|your|redacted|example|placeholder)(?![^\s"\x27]*\.\.\.)[^\s"\x27,;|)(\[\]\\]{6,}'
+# NAME=value where the name says it is a credential and the value is not a placeholder, a variable, or as a whole the
+# upper-case name of a variable (with an underscore).
+CREDENTIAL='(?<![A-Za-z0-9])(?:[A-Z0-9_]*(?:API_?KEY|_KEY|TOKEN|SECRET|PASSWORD|PASSWD|_PWD|_PIN|_PAT|CREDENTIAL)[A-Z0-9_]*|PIN|PWD)\s*=\s*\\?["\x27]?(?![\$<%{*]|\.\.\.|xxx|your|redacted|example|placeholder)(?![^\s"\x27]*\.\.\.)(?![A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?=[\s"\x27,;|)(\[\]\\]|$))[^\s"\x27,;|)(\[\]\\]{6,}'
 
 hits=0
 while IFS= read -r -d '' f; do
