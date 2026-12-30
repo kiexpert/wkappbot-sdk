@@ -72,7 +72,24 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         return true
     }
 
+    /** The read that clears the skills lock is done: every required skill, or (where no list is required) on-load itself. */
+    fun onloadRead(session: String): Boolean {
+        val st = states[session] ?: return false
+        val r = required ?: return !listRequired && "on-load" in st.seen
+        settle(st, r)
+        return r.skills.isNotEmpty() && r.skills.keys.all { st.read[it] == r.version }
+    }
+
     private val onloadServed = ConcurrentHashMap.newKeySet<String>()
+    private val subscribedSessions = ConcurrentHashMap.newKeySet<String>()
+
+    /** True once this session made its subscribe call ([isSubscribe]); one is enough for the whole session. */
+    fun subscribed(session: String): Boolean = session in subscribedSessions
+    fun markSubscribed(session: String) { subscribedSessions.add(session) }
+    /** Sessions refused for the subscribe step, by caller: that caller's next subscribe call counts for them under any session id. */
+    private val owedByCaller = ConcurrentHashMap<String, MutableSet<String>>()
+
+    private fun creditSubscribe(caller: String) { owedByCaller.remove(caller)?.forEach(::markSubscribed) }
     private val states = ConcurrentHashMap<String, State>()
     @Volatile private var unverifiedRefusals = 0
 
@@ -88,7 +105,20 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
     }
 
     /** Decide one tools/call. [args] are the raw tool arguments (wkappbot_cli: `args` string or argv array). */
-    fun check(session: String?, tool: String, args: JSONObject): Decision {
+    fun check(session: String?, tool: String, args: JSONObject, phoneNotices: Boolean = false, caller: String? = null): Decision {
+        val argv = if (tool == "wkappbot_cli") argvOf(args.opt("args")) else emptyList()
+        // The client's session id may differ between calls: the subscribe call also settles what this caller was refused.
+        if (phoneNotices && caller != null && isSubscribe(tool, argv)) creditSubscribe(caller)
+        val decision = locks(session, tool, args)
+        // The subscribe step is owed only once every other lock is satisfied, so no tool skips a lock and none points back at another.
+        if (decision !is Decision.Allow || !phoneNotices || session == null || subscribed(session) || !onloadRead(session)) return decision
+        if (isSubscribe(tool, argv)) { markSubscribed(session); return decision }
+        if (opensBeforeSubscribe(tool, argv)) return decision
+        if (caller != null && owedByCaller.size < MAX_SESSIONS) owedByCaller.getOrPut(caller) { ConcurrentHashMap.newKeySet() }.add(session)
+        return refuse(session, "subscribe", SUBSCRIBE_TEXT)
+    }
+
+    private fun locks(session: String?, tool: String, args: JSONObject): Decision {
         val argv = if (tool == "wkappbot_cli") argvOf(args.opt("args")) else emptyList()
         val skillSearchWords = skillSearchWords(argv)
         if (skillSearchWords != null) {
@@ -185,6 +215,20 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         private const val REMEDY_ONLOAD = "This action did NOT run. Read the briefing above, then $REMEDY"
         private const val INTENT_TEXT = "This action did NOT run: this session has not stated the phone owner's intent. One move: $REMEDY " +
             "The lock re-arms after 30 minutes without a skill search."
+        const val SUBSCRIBE_CALL = "ai_recv {\"timeoutMs\":0}"
+        private const val SUBSCRIBE_TEXT = "This action did NOT run: this session has not subscribed to phone notices. " +
+            "Make this one call, then retry: $SUBSCRIBE_CALL"
+        private val OPEN_BEFORE_SUBSCRIBE = setOf("ai_ack", "ai_status", "ai_list", "core_status", "core_check", "task_status",
+            "perm_status", "ime_status")
+
+        /** The subscribe call, as the tool or as `ai recv` through wkappbot_cli. */
+        fun isSubscribe(tool: String, argv: List<String>): Boolean =
+            tool == "ai_recv" || (tool == "wkappbot_cli" && argv.take(2) == listOf("ai", "recv"))
+
+        private fun opensBeforeSubscribe(tool: String, argv: List<String>): Boolean = tool in OPEN_BEFORE_SUBSCRIBE ||
+            (tool == "wkappbot_cli" && (gatewayVerb(argv) || argv.firstOrNull() == "dictation" ||
+                (argv.firstOrNull() == "ai" && argv.getOrNull(1) in setOf("ack", "status", "list"))))
+
         private const val NO_SESSION_TEXT = "This action did NOT run: the call carries no verified MCP session id (send the Mcp-Session-Id " +
             "issued by initialize), so the on-load and intent locks cannot be satisfied. Re-initialize, then $REMEDY"
 

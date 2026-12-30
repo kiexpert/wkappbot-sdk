@@ -42,6 +42,8 @@ internal interface McpBackend {
     fun skillCommand(argv: List<String>): Pair<String, Boolean>? = null
     /** UI/status hooks of the foreground service. */
     fun noteCall(name: String) {}
+    /** Packages whose notifications become device events, as the owner picked them (none at first). */
+    fun noticeApps(): Set<String> = emptySet()
     fun noteError(text: String?) {}
     fun refresh() {}
     /** Google Play build: one explicit action at a time. [playIsAction] marks the tools it guards; [playBegin] false = refuse as busy. */

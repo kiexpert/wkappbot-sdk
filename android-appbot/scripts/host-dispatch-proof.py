@@ -154,6 +154,7 @@ for session in (A, B):
     assert req("/admin/receipt", {"type": "gate_receipt", "session": session, "kind": "read",
                                  "skill": "on-load", "hash": "d" * 64, "list_version": "isolated-proof"}, TOK)[1]["applied"]
     assert req("/admin/receipt", {"type": "gate_receipt", "session": session, "kind": "search", "words": 3}, TOK)[1]["applied"]
+    call(TOK if session == A else SECOND, session, "ai_recv", {"timeoutMs": 0})  # the one subscribe call
 
 bad_cases = [
     ("wkappbot_cli", {"args": ["apk-update", "request", "1", "x"]}, MARK),
