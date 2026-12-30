@@ -94,6 +94,7 @@ internal fun AiNotificationCard(draft: AiNotificationDraft, showStatus: Boolean 
     Card(Modifier.fillMaxWidth().testTag("ai_notification_card")) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.ai_notify_title), style = MaterialTheme.typography.titleMedium)
+            NoticeAppsRow()
             if (peers.isEmpty()) {
                 Text(stringResource(R.string.ai_notify_no_peers))
             } else {

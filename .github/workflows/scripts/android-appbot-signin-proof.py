@@ -129,22 +129,30 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def adb(*args, timeout=120):
-    return subprocess.run(["adb", *args], check=True, capture_output=True, text=True, timeout=timeout).stdout
+    done = subprocess.run(["adb", *args], check=True, capture_output=True, text=True, timeout=timeout)
+    # uiautomator says why it wrote nothing on stderr and still exits 0
+    return done.stdout + (done.stderr if args[1:2] == ("uiautomator",) else "")
 
 
 def screen():
-    # A guest uiautomator killed mid-dump (137) is not UI evidence.
-    # Only retry that exact failure, with a new path and no stale reads.
+    # A guest uiautomator killed mid-dump (137), or one that exits 0 without writing the file, is not UI evidence.
+    # Only retry those two, with a new path and no stale reads.
     for attempt in range(3):
         path = "/sdcard/signin-" + uuid.uuid4().hex + ".xml"
         try:
             adb("shell", "rm", "-f", path, timeout=5)
             try:
-                adb("shell", "uiautomator", "dump", path, timeout=20)
+                said = adb("shell", "uiautomator", "dump", path, timeout=20)
             except subprocess.CalledProcessError as error:
                 if error.returncode != 137 or attempt == 2:
                     raise
                 print("UI dump exit 137; retrying fresh evidence (%d/2)" % (attempt + 1), flush=True)
+                time.sleep(1)
+                continue
+            if path not in said:  # a written dump names its file
+                if attempt == 2:
+                    raise RuntimeError("UI dump wrote no file in 3 attempts: " + said.strip())
+                print("UI dump wrote no file (%s); retrying fresh evidence (%d/2)" % (said.strip(), attempt + 1), flush=True)
                 time.sleep(1)
                 continue
             xml = adb("shell", "cat", path, timeout=10)

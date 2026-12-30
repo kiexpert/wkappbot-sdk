@@ -151,6 +151,14 @@
     <string name="settings_core_updated">코어를 업데이트했어요.</string>
     <string name="settings_core_no_update">설치할 새 코어가 없어요.</string>
     <string name="settings_core_update_unavailable">코어 업데이트를 적용하지 못했어요.</string>
+    <string name="notice_apps_title">AI에 알려 줄 앱</string>
+    <string name="notice_apps_none">아직 고른 앱이 없어요. 고른 앱에 알림이 오면, 앱 이름과 시각만 AI에게 알려요.</string>
+    <string name="notice_apps_some">%1$d개 앱을 골랐어요. 알림의 제목과 내용은 보내지 않아요.</string>
+    <string name="notice_apps_pick">앱 고르기</string>
+    <string name="notice_apps_done">완료</string>
+    <string name="notice_wake_channel">AI 알림 깨우기</string>
+    <string name="notice_wake_title">AI가 확인할 알림이 있어요</string>
+    <string name="notice_wake_text">눌러서 대화 앱을 열어 주세요.</string>
     <string name="ai_notify_title">AI에 알림 보내기</string>
     <string name="ai_notify_no_peers">최근 연결된 AI가 없어요.</string>
     <string name="ai_notify_select">받는 AI 선택</string>

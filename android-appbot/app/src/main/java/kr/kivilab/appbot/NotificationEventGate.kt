@@ -48,11 +48,14 @@ class NotificationEventGate(
 
     private val sessions = HashMap<String, Session>()
 
+    /** Told each delivered event and the session it is for. */
+    @Volatile var listener: ((String, Event) -> Unit)? = null
+
     /**
      * Stage 1 — the on-load subscription. Registers (or replaces) the rules of a verified MCP session and starts its expiry; replacing a session's
      * subscription starts a fresh ring buffer. Refuses without a verified session id or with any invalid rule.
      */
-    @Synchronized fun subscribe(session: String?, rules: List<Rule>): JSONObject {
+    @Synchronized fun subscribe(session: String?, rules: List<Rule>, forMs: Long = ttlMs): JSONObject {
         if (session.isNullOrBlank()) return refusal("session_required", "A notification subscription needs a verified MCP session id.")
         if (rules.isEmpty() || rules.any { !RULE_ID.matches(it.ruleId) || !PACKAGE.matches(it.packageName) })
             return refusal("invalid_rule", "Each rule needs a ruleId (letters, digits, . _ -, up to 64) and a packageName (e.g. com.example.app).")
@@ -60,11 +63,11 @@ class NotificationEventGate(
         if (valid.size > MAX_RULES) return refusal("too_many_rules", "At most $MAX_RULES rules per session.")
         purge()
         if (session !in sessions && sessions.size >= MAX_SESSIONS) evictOldest()
-        val expiresAt = clock() + ttlMs
+        val expiresAt = clock() + forMs
         sessions[session] = Session(valid, expiresAt)
         return JSONObject().put("ok", true).put("subscribed", true).put("readOnly", true)
             .put("rules", JSONArray(valid.map { it.toJson() }))
-            .put("expiresAt", expiresAt).put("ttlMs", ttlMs).put("contentStored", false)
+            .put("expiresAt", expiresAt).put("ttlMs", forMs).put("contentStored", false)
     }
 
     /**
@@ -72,18 +75,27 @@ class NotificationEventGate(
      * `{event:"notification_arrived", package, ruleId, seq, ts}` to each active subscription whose rule allows the package; a package no subscribed
      * rule allows is ignored. Returns the delivered event facts (empty when nothing matched).
      */
-    @Synchronized fun record(packageName: String): List<JSONObject> {
+    fun record(packageName: String): List<JSONObject> {
+        val told = ArrayList<Pair<String, Event>>()
+        val delivered = collect(packageName, told)
+        // Outside the gate's lock: a listener takes its own locks, and their holders also call into this gate.
+        for ((session, event) in told) listener?.invoke(session, event)
+        return delivered
+    }
+
+    @Synchronized private fun collect(packageName: String, told: MutableList<Pair<String, Event>>): List<JSONObject> {
         if (!PACKAGE.matches(packageName)) return emptyList()
         purge()
         val ts = clock()
         val delivered = ArrayList<JSONObject>()
-        for (s in sessions.values) {
+        for ((session, s) in sessions) {
             for (rule in s.rules) {
                 if (rule.packageName != packageName) continue
                 val event = Event(packageName, rule.ruleId, s.nextSeq++, ts)
                 s.ring.addLast(event)
                 while (s.ring.size > capacity) s.ring.removeFirst()
                 delivered.add(event.toJson())
+                told.add(session to event)
             }
         }
         return delivered
@@ -148,8 +160,8 @@ class NotificationEventGate(
         private val RULE_ID = Regex("[A-Za-z0-9._-]{1,64}")
         private val PACKAGE = Regex("[A-Za-z0-9_]{1,100}(\\.[A-Za-z0-9_]{1,100})*")
         private const val REMEDY = "This notification event read was refused: no active subscription for this session. Register one at on-load " +
-            "(notifications_subscribe) with the verified MCP session id and its allowed package rules first; a subscription expires after " +
-            "${SUBSCRIPTION_TTL_MS / 60_000} minutes without renewal."
+            "(notifications_subscribe) with the verified MCP session id and its allowed package rules first; a subscription expires unless renewed " +
+            "(after ${SUBSCRIPTION_TTL_MS / 60_000} minutes unless a longer time was given)."
 
         /** The one gate of the process; the notification listener hook records into it. */
         val shared: NotificationEventGate by lazy { NotificationEventGate() }

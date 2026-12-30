@@ -13,7 +13,7 @@ internal object AiNotificationTools {
     private fun bound(c: Context): AiNotificationCore { if (ctx == null) ctx = c.applicationContext ?: c; return core }
     private fun app(): Context = checkNotNull(ctx) { "AiNotificationTools used before it was bound to a Context" }
 
-    private val core = AiNotificationCore(
+    private val core: AiNotificationCore = AiNotificationCore(
         resolver = object : PairingResolver {
             override fun <T> withCaller(token: String, base: String?, task: (AiPairing) -> T): T? =
                 ClientSessions.withNamed(app(), token, task) ?: base?.let { ChatGptOAuth.withPairing(app(), token, it, task) }
@@ -22,6 +22,12 @@ internal object AiNotificationTools {
         ownPackage = { app().packageName },
         sendGate = { argv -> CoreCommandGate.validate(app(), CoreCommandGate.cliLine(argv, null)) },
         onWakeQueued = { id, wake -> AiWakeRunner.onQueued(app(), id, wake) },
+        store = object : NoticeStore {
+            override fun get(key: String) = NoticeApps.prefs(app()).getString(key, null)
+            override fun put(key: String, value: String) { NoticeApps.prefs(app()).edit().putString(key, value).apply() }
+        },
+        screen = { NoticeWaker.snapshot() },
+        onNoticeWake = { target -> NoticeWaker.offer(app(), target, { core.follow.stillWanted(target.session) }, { core.follow.tellOnce(target.session) }, core.follow.memory(target.session)) },
     )
 
     private fun pairings(c: Context) = ClientSessions.list(c).map { AiPairing(it.pairingId, it.name) } + ChatGptOAuth.pairings(c)
