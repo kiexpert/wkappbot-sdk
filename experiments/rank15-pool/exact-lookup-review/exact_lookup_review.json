@@ -42,18 +42,19 @@
   ],
   "baseline_timing": {
     "n": 72,
-    "median_ms": 26.118381,
-    "p95_ms": 32.703768
+    "median_ms": 25.964129999999997,
+    "p95_ms": 40.056586
   },
   "index_plan": [
     "SEARCH tokens USING INDEX fixture_exact_lookup (frames_sha256=? AND lang=? AND mode=?)"
   ],
   "index_timing": {
     "n": 72,
-    "median_ms": 0.008641,
-    "p95_ms": 0.02148
+    "median_ms": 0.0179685,
+    "p95_ms": 0.055163
   },
   "all_results_identical": true,
+  "source_query_parity": true,
   "wrong_bytes_rejected": true,
   "unique_answers_max": 6,
   "disk_review": {
@@ -67,16 +68,19 @@
     ],
     "before_timing": {
       "n": 72,
-      "median_ms": 32.2786275,
-      "p95_ms": 36.818457
+      "median_ms": 51.700825,
+      "p95_ms": 58.390982
     },
     "after_timing": {
       "n": 72,
-      "median_ms": 0.011747,
-      "p95_ms": 0.045675
+      "median_ms": 0.010669999999999999,
+      "p95_ms": 0.027531
     },
     "timing_scope": "same disk-backed SQLite connection; OS cache not flushed; no cold-cache claim",
     "rows_identical": true,
+    "query_parity": true,
+    "source_query_parity": true,
+    "wrong_bytes_rejected": true,
     "differences": {
       "tokens": [
         0,
@@ -89,6 +93,20 @@
       "sqlite_sequence": [
         0,
         0
+      ]
+    },
+    "counts": {
+      "tokens": [
+        114575,
+        114575
+      ],
+      "pool_meta": [
+        12,
+        12
+      ],
+      "sqlite_sequence": [
+        1,
+        1
       ]
     },
     "tables": [

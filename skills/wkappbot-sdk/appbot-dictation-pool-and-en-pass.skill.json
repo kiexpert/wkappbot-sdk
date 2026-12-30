@@ -24,6 +24,7 @@
     "TRIGGER: coarse shortlist recall drops on real rate-2 stored observations. ACTION: tune existing signed coarseBits/topK/cap in a disposable host comparison first; report candidate recall separately from lexical accuracy, preserve ties/overflow, test fine-score latency and memory on device before changing signed policy. No new search framework or DB.",
     "TRIGGER: a review proposes bit15 non_t0_resonance. ACTION: preserve existing Rank15 low15 signature, exact raw signed asset and observation hashes, original event receipts and all competing labels. First verify canonical masked byte identity; old clear bit is UNKNOWN, not a classified T0. Any future bit15 semantics require explicit validated version/producer and raw/canonical identities; non-T0 and unknown observations are retained. Current legacy writer and signed parsers reject high-bit words. No activation, reinterpretation or guessed onset classes without reviewed producer/consumer migration and real labelled acoustic evidence.",
     "TRIGGER: review proposes drop-Band0 retrieval. ACTION: distinguish a full acoustic seven-band re-ranking from projection of existing compressed top5. Band0 covers 70–1021 Hz, not only F0; removing it from an existing word can leave only four known ranks, never invent a fifth. Keep raw signature/hash and hit identity; auxiliary search key only with distinct version and all ties preserved. Validate actual human voiced/whisper held data and migration/latency before activation.",
+    "TRIGGER: reviewer challenges verified hit admission or proof strength. ACTION: bind confirmed evidence to an immutable stored receipt and exact canonical bytes, language, mode, answer and observation identity in one atomic transaction; fixture capability/FK is not production authentication or a privileged-writer boundary. Reject raw evidence with absent/mismatched receipt with FKs on or off, replays/conflicts, and OR REPLACE. Run independent mutation tests that fail when each unique index is nonunique, derived proof values from actual comparisons, and use explicit fail-closed checks under ordinary Python and -O. Keep official release unchanged and count only independent authenticated local events once; aggregate official + local disjoint receipts at read time.",
     "NAVIGATION: schema, ingest, synth, evaluation, guard and POWER_FLOOR inspection commands are in appbot-dictation-pool-and-en-pass-howto; dated 2026-12-28 measurements, tables, hashes and file:line evidence are in appbot-dictation-pool-and-en-pass-ref."
   ],
   "requirements": [
@@ -144,11 +145,14 @@
     "notes/rank15-bit15-compatibility-review-20261230.md",
     "experiments/rank15-bit15-review-20261230/verify_bit15.py",
     "notes/rank15-drop-band0-review-20261230.md",
-    "experiments/rank15-no-band0-review-20261230/audit.py"
+    "experiments/rank15-no-band0-review-20261230/audit.py",
+    "experiments/rank15-pool/rank15-hit-contract-review/test_receipt_guards.py",
+    "experiments/rank15-pool/rank15-hit-contract-review/disposable-proof-v6.json",
+    "experiments/rank15-pool/exact-lookup-review/test_exact_lookup_review.py"
   ],
   "regression_script": null,
   "author": "claude",
   "created": "2026-12-28",
   "updated": "2026-12-30",
-  "version": "1.4"
+  "version": "1.5"
 }

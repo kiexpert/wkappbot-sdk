@@ -24,7 +24,8 @@ confirmed/auto/lexical join and require verified_hit_increment=0.
 ## Proposed explicit migration, no new table
 One existing tokens table only; preserve every legacy row and its key, payload,
 metadata. Add row_kind (legacy-observation default, confirmed-pair,
-confirmed-evidence), pair_sha256, observation_sha256, verified_hits default 0,
+confirmed-receipt, confirmed-evidence), pair_sha256, observation_sha256, verified_hits default 0,
+receipt_sha256 (evidence-only self-FK to tokens.sha256),
 and partial unique indexes (one aggregate per pair; one evidence per observation).
 CHECKs require non-null digest-shaped keys for confirmed rows, integer
 nonnegative counts, legacy keys null/count zero, and evidence count zero.
@@ -44,13 +45,19 @@ issued by an authenticated source/confirmation verifier, not trusting caller-
 supplied booleans, advisory ASR, titles, captions, or training hints.
 
 Transaction BEGIN IMMEDIATE: hard runtime input checks (never Python assert),
-check receipt identity and current evidence/count binding, then insert immutable
-evidence row. AFTER INSERT trigger updates existing pair or inserts only if absent using
+check receipt identity and current evidence/count binding, then insert the
+immutable admitted receipt and its exact-bound evidence row. The evidence self-FK
+references the receipt in the same tokens table; an exact-field trigger rejects
+missing, forged or mismatched receipts even if foreign_keys is disabled. AFTER INSERT trigger updates existing pair or inserts only if absent using
 actual indexed evidence count in the same statement; before insert/update
 triggers enforce count equality. Confirmed evidence and pair identity cannot
 be changed or deleted; evidence disagreement and integer overflow fail closed.
-Any failure rolls back both rows. BEFORE INSERT/UPDATE collision guards reject OR REPLACE of confirmed pair/evidence by ID, SHA, pair or observation key, even with recursive triggers OFF. All pair metadata immutable except evidence-bound count. Recursive triggers also enabled by guarded API;
-this is not authorization against arbitrary SQL/DDL access.
+Any failure rolls back receipt, evidence and aggregate. BEFORE INSERT/UPDATE collision guards reject OR REPLACE of confirmed pair/evidence by ID, SHA, pair or observation key, even with recursive triggers OFF. All pair metadata immutable except evidence-bound count. Recursive triggers also enabled by guarded API;
+the fixture connection callback authorizes only the exact validated receipt tuple.
+It is reset immediately; raw SQL cannot mint a receipt using an unmanaged or
+default-denied connection. This is NOT authentication against a privileged caller
+who can register SQL functions or change DB/DDL. A real verifier must exist outside
+SQLite; no production caller or schema is enabled.
 Same exact pair with a fresh independently confirmed receipt increments only the
 aggregate; competing answer inserts its own aggregate. Store pair answer in
 extra, labels opaque and noise unknown for review-only nonlexical fixture rows.
@@ -73,17 +80,22 @@ activate unknown/held/advisory rows. No new tables and no production writes.
 
 ## Reproduction and limits
 pair_hit_proposal_test.py is a **fixture-only model** with a private test sentinel,
-no real authenticated confirmation caller or production entrypoint. Nine tests (ordinary Python and python -O): same pair fresh/replay/dependent
+no real authenticated confirmation caller or production entrypoint. Ten base tests (ordinary Python and python -O): exact unique index metadata plus same pair fresh/replay/dependent
 rate, competing answer rank, mode, unknown/conflicting receipt, injected atomic
 rollback and unchanged legacy, malformed runtime/SQL and overflow rejection,
 concurrent independent writers (17 hits, 16 replays, one conflict), and exact/approx
 ordering (2>1, preserved 2/2 tie, fresh increment flips order; lower acoustic
 distance always wins despite fewer hits), plus direct INSERT/UPDATE OR REPLACE regressions under recursive_triggers=OFF.
+`test_receipt_guards.py` adds five tests: raw SQL mint attempts with FK ON/OFF,
+unknown unmanaged connection, immutable receipt binding and transaction rollback,
+duplicate pair/evidence rejection with replacement trigger removed in isolated
+fixtures, and exact mutation of each unique index proving duplicates otherwise
+become possible. The base metadata check catches either nonunique mutation.
 verify_disposable_copy.py accepts only explicit exact original release and a
 new output fixture path. Actual full-size disposable test preserved all 114575
-legacy field tuples, pool_meta, table names; 2 fixture pairs and 3 fixture
-evidence rows, verified counts 2 and 1, original historical counts zero; final
-fixture-only 114580 rows, integrity/FK PASS, original SHA unchanged. Full
+legacy field tuples, pool_meta, table names; 2 fixture pairs, 3 admitted receipts and 3 fixture evidence rows, verified counts 2 and 1,
+original historical counts zero; final fixture-only 114583 rows, integrity/FK PASS,
+original SHA unchanged. Full
 disposable verifier also ran under python -O with explicit exception checks.
 No human/audio verified hit was created. Never distribute disposable fixture
 DB or deploy these provisional columns until a trusted caller and consumer gates

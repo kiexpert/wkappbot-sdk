@@ -10,7 +10,7 @@ FIXTURE_VERIFIER_PROOF=object()
 DDL=pathlib.Path(__file__).with_name('v1_tokens.sql').read_text()
 PROPOSED_DDL="""
 ALTER TABLE tokens ADD COLUMN row_kind TEXT NOT NULL DEFAULT 'legacy-observation'
-  CHECK(row_kind IN ('legacy-observation','confirmed-pair','confirmed-evidence'));
+  CHECK(row_kind IN ('legacy-observation','confirmed-pair','confirmed-receipt','confirmed-evidence'));
 ALTER TABLE tokens ADD COLUMN pair_sha256 TEXT;
 ALTER TABLE tokens ADD COLUMN observation_sha256 TEXT;
 ALTER TABLE tokens ADD COLUMN verified_hits INTEGER NOT NULL DEFAULT 0 CHECK(
@@ -18,10 +18,14 @@ ALTER TABLE tokens ADD COLUMN verified_hits INTEGER NOT NULL DEFAULT 0 CHECK(
   ((row_kind='legacy-observation' AND pair_sha256 IS NULL AND observation_sha256 IS NULL AND verified_hits=0)
    OR (row_kind='confirmed-pair' AND pair_sha256 IS NOT NULL AND length(pair_sha256)=64
        AND pair_sha256 NOT GLOB '*[^0-9a-f]*' AND observation_sha256 IS NULL AND verified_hits>0)
-   OR (row_kind='confirmed-evidence' AND pair_sha256 IS NOT NULL AND length(pair_sha256)=64
+   OR (row_kind IN ('confirmed-receipt','confirmed-evidence') AND pair_sha256 IS NOT NULL AND length(pair_sha256)=64
        AND pair_sha256 NOT GLOB '*[^0-9a-f]*' AND observation_sha256 IS NOT NULL
        AND length(observation_sha256)=64 AND observation_sha256 NOT GLOB '*[^0-9a-f]*'
        AND verified_hits=0)));
+ALTER TABLE tokens ADD COLUMN receipt_sha256 TEXT REFERENCES tokens(sha256)
+ CHECK((row_kind='confirmed-evidence' AND receipt_sha256 IS NOT NULL AND length(receipt_sha256)=64
+        AND receipt_sha256 NOT GLOB '*[^0-9a-f]*') OR
+       (row_kind!='confirmed-evidence' AND receipt_sha256 IS NULL));
 CREATE UNIQUE INDEX pair_once ON tokens(pair_sha256) WHERE row_kind='confirmed-pair';
 CREATE UNIQUE INDEX confirmed_observation_once ON tokens(observation_sha256)
   WHERE row_kind='confirmed-evidence';
@@ -33,7 +37,7 @@ WHEN NEW.row_kind='confirmed-pair' AND NEW.verified_hits !=
   (SELECT count(*) FROM tokens WHERE row_kind='confirmed-evidence' AND pair_sha256=NEW.pair_sha256)
 BEGIN SELECT RAISE(ABORT,'pair count must match evidence'); END;
 CREATE TRIGGER confirmed_update_guard BEFORE UPDATE ON tokens
-WHEN OLD.row_kind='confirmed-evidence' OR (OLD.row_kind='legacy-observation' AND NEW.row_kind!='legacy-observation')
+WHEN OLD.row_kind IN ('confirmed-receipt','confirmed-evidence') OR (OLD.row_kind='legacy-observation' AND NEW.row_kind!='legacy-observation')
  OR (OLD.row_kind='confirmed-pair' AND (
    NEW.id IS NOT OLD.id OR NEW.sha256 IS NOT OLD.sha256 OR NEW.lang IS NOT OLD.lang
    OR NEW.label IS NOT OLD.label OR NEW.codepoint IS NOT OLD.codepoint OR NEW.mode IS NOT OLD.mode
@@ -44,6 +48,7 @@ WHEN OLD.row_kind='confirmed-evidence' OR (OLD.row_kind='legacy-observation' AND
    OR NEW.frames_sha256 IS NOT OLD.frames_sha256 OR NEW.pcm_sha256 IS NOT OLD.pcm_sha256 OR NEW.rate_requested IS NOT OLD.rate_requested
    OR NEW.rate_observed IS NOT OLD.rate_observed OR NEW.canonical_id IS NOT OLD.canonical_id OR NEW.extra IS NOT OLD.extra
    OR NEW.row_kind IS NOT OLD.row_kind OR NEW.pair_sha256 IS NOT OLD.pair_sha256 OR NEW.observation_sha256 IS NOT OLD.observation_sha256
+   OR NEW.receipt_sha256 IS NOT OLD.receipt_sha256
    OR NEW.verified_hits !=
     (SELECT count(*) FROM tokens WHERE row_kind='confirmed-evidence' AND pair_sha256=OLD.pair_sha256)))
 BEGIN SELECT RAISE(ABORT,'confirmed identity immutable; count must match evidence'); END;
@@ -64,6 +69,18 @@ BEGIN SELECT RAISE(ABORT,'confirmed replacement forbidden'); END;
 CREATE TRIGGER confirmed_delete_guard BEFORE DELETE ON tokens
 WHEN OLD.row_kind!='legacy-observation'
 BEGIN SELECT RAISE(ABORT,'confirmed receipt or pair immutable'); END;
+CREATE TRIGGER verified_receipt_guard BEFORE INSERT ON tokens
+WHEN NEW.row_kind='confirmed-receipt' AND fixture_receipt_admitted(
+ NEW.sha256,NEW.pair_sha256,NEW.observation_sha256,NEW.lang,NEW.mode,
+ NEW.frames_blob,NEW.frames_sha256,NEW.extra) IS NOT 1
+BEGIN SELECT RAISE(ABORT,'receipt requires trusted fixture admission'); END;
+CREATE TRIGGER evidence_receipt_guard BEFORE INSERT ON tokens
+WHEN NEW.row_kind='confirmed-evidence' AND NOT EXISTS(SELECT 1 FROM tokens r
+ WHERE r.sha256=NEW.receipt_sha256 AND r.row_kind='confirmed-receipt'
+ AND r.pair_sha256=NEW.pair_sha256 AND r.observation_sha256=NEW.observation_sha256
+ AND r.lang=NEW.lang AND r.mode=NEW.mode AND r.frames_blob=NEW.frames_blob
+ AND r.frames_sha256=NEW.frames_sha256 AND r.extra=NEW.extra)
+BEGIN SELECT RAISE(ABORT,'evidence requires matching stored receipt'); END;
 CREATE TRIGGER evidence_identity_guard BEFORE INSERT ON tokens
 WHEN NEW.row_kind='confirmed-evidence' AND (
    NEW.lang NOT IN ('ko','en-us') OR NEW.mode NOT IN ('normal','whisper') OR NEW.noise!='unknown'
@@ -89,9 +106,16 @@ END;
 """
 
 
+def setup_connection(c):
+    # Test-only connection capability, not protection against a privileged DB writer.
+    c.create_function('fixture_receipt_admitted',8,lambda *a:0)
+    c.execute('pragma foreign_keys=ON')
+    c.execute('pragma recursive_triggers=ON')
+
+
 def fixture_db():
     c=sqlite3.connect(':memory:')
-    c.execute('pragma recursive_triggers=ON')
+    setup_connection(c)
     c.executescript(DDL+PROPOSED_DDL)
     return c
 
@@ -130,8 +154,10 @@ def fixture_confirm(c, event, proof, fail_after_evidence=False):
     observation=H(J(['rank15-v1',event['source_sha'],event['start'],event['end']]).encode())
     source_extra=J(dict(answer=answer,source_sha=event['source_sha'],start=event['start'],end=event['end'],
                         rate=event['rate'],proof_sha=event['proof_sha']))
-    # One writer transaction, evidence first. Any error rolls both back.
-    c.execute('pragma recursive_triggers=ON')
+    # One writer transaction: admitted receipt, evidence, aggregate. All rollback together.
+    receipt=H(('receipt:'+observation).encode())
+    bound=(receipt,pair,observation,event['lang'],event['mode'],b,H(b),source_extra)
+    setup_connection(c)
     c.execute('BEGIN IMMEDIATE')
     try:
         old=c.execute("select pair_sha256 from tokens where row_kind='confirmed-evidence' and observation_sha256=?",
@@ -145,12 +171,23 @@ def fixture_confirm(c, event, proof, fail_after_evidence=False):
             if old[0]!=pair:raise ValueError('same evidence, conflicting answer/token: review required')
             c.commit();return 'REPLAY'
         if evidence_count>=2**63-1:raise ValueError('verified hit overflow')
+        # Only this exact validated tuple may create its immutable receipt.
+        c.create_function('fixture_receipt_admitted',8,lambda *a:int(a==bound))
+        try:
+            c.execute("""insert into tokens
+                (sha256,lang,label,mode,noise,frames_blob,created_at,origin,frames_sha256,
+                 extra,row_kind,pair_sha256,observation_sha256,verified_hits)
+                values(?,?,?,?,?,?,?,?,?,?,?,?,?,0)""",
+                (receipt,event['lang'],'hit-receipt:'+observation,event['mode'],'unknown',b,
+                 'fixture','PROPOSAL_ONLY',H(b),source_extra,'confirmed-receipt',pair,observation))
+        finally:
+            c.create_function('fixture_receipt_admitted',8,lambda *a:0)
         # Trigger materializes/updates pair from actual evidence count in this same statement.
         c.execute("""insert into tokens
-             (sha256,lang,label,mode,noise,frames_blob,created_at,origin,frames_sha256,extra,row_kind,pair_sha256,observation_sha256,verified_hits)
-             values(?,?,?,?,?,?,?,?,?,?,?,?,?,0)""",
+             (sha256,lang,label,mode,noise,frames_blob,created_at,origin,frames_sha256,extra,row_kind,pair_sha256,observation_sha256,verified_hits,receipt_sha256)
+             values(?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)""",
              (H(('evidence:'+observation).encode()),event['lang'],'hit-evidence:'+observation,event['mode'],'unknown',
-              b,'fixture','PROPOSAL_ONLY',H(b),source_extra,'confirmed-evidence',pair,observation))
+              b,'fixture','PROPOSAL_ONLY',H(b),source_extra,'confirmed-evidence',pair,observation,receipt))
         if fail_after_evidence:raise RuntimeError('fixture interrupted after evidence and trigger')
         got=c.execute("select verified_hits from tokens where row_kind='confirmed-pair' and pair_sha256=?",(pair,)).fetchone()
         if got!=(evidence_count+1,):raise ValueError('pair materialization failed')
@@ -204,6 +241,12 @@ def rank_candidates(c,lang,mode,token=None,distances=None):
 
 
 class TestProposal(unittest.TestCase):
+    def test_unique_key_schema(self):
+        with closing(fixture_db()) as c:
+            indexes={r[1]:(r[2],r[4]) for r in c.execute('pragma index_list(tokens)')}
+            for name,col in (('pair_once','pair_sha256'),('confirmed_observation_once','observation_sha256')):
+                self.assertEqual(indexes[name],(1,1))
+                self.assertEqual([r[2] for r in c.execute('pragma index_info('+name+')')],[col])
     def test_same_pair_distinct_observation_and_replay(self):
         with closing(fixture_db()) as c:
             self.assertEqual(fixture_confirm(c,event(),FIXTURE_VERIFIER_PROOF),'INSERT_PAIR')
