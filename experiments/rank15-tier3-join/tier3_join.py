@@ -31,6 +31,8 @@ label-diverse K distinct answers).  `frames_sha256` is always computed on the lo
 15 bits (kTokenBaseMask = 0x7FFF); the bit-15 resonance flag is exposed separately.
 
 Run with no arguments: prints usage and exits 0 (CI Script Self-Test safe).
+The join connection opens with sqlite3.connect(":memory:", uri=True) so
+ATTACH file:<path>?mode=ro is URI-parsed on Windows and Linux alike.
 """
 from __future__ import annotations
 

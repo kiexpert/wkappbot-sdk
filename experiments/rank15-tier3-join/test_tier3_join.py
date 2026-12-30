@@ -2,8 +2,9 @@
 """Unit tests for the Rank15 three-tier DB join + error_notebook reference module.
 
 Pure standard library (unittest + sqlite3).  Run with no arguments: the whole
-suite runs and exits 0 on success (CI Script Self-Test safe).  `python -O` is
-also supported because tests use explicit assertions/raises, not `assert`.
+suite runs and exits 0 on success (CI Script Self-Test safe, Windows and Linux).
+`python -O` is also supported because tests use explicit assertions/raises,
+not `assert`.
 """
 from __future__ import annotations
 

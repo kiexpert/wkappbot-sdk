@@ -17,6 +17,7 @@ Rules (spec supplement v0.2 sec. 6 E1-E4):
       (evidence_kind IN owner_correction, verified_receipt) adds +1, once per
       unique evidence_key; replay gives 0.
 
+Stdlib only (no numpy, no sqlite close leakage: callers keep one writer conn).
 No-arg execution prints usage and exits 0 (CI Script Self-Test safe).
 """
 from __future__ import annotations

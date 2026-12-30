@@ -11,6 +11,7 @@ local_owner.sqlite + exp_<agent>.sqlite in a temp dir, then measures exact
 open/ATTACH.  No DB binary or raw audio is written into the repository.
 
 No arguments: prints usage and exits 0 (CI Script Self-Test safe).
+The read-only ATTACH uses uri=True on the join connection (Windows and Linux).
 """
 from __future__ import annotations
 
