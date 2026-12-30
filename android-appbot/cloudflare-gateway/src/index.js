@@ -7,6 +7,7 @@ import { requiredHttp, REQUIRED_SKILL_IDS } from "./required-skills.js";
 import { handleSeatToken } from "./seat.js";
 import { handleQa } from "./qa.js";
 import { handleChat, budgetCall, isRunnerKey } from "./qwen.js";
+import { handleSettings, isSettingsPath } from "./settings.js";
 import { hasContinuationMaterial, continuationRefusal, refusalId } from "./explicit-continuation.js";
 export { DeviceConnection } from "./device-connection.js";
 
@@ -121,6 +122,11 @@ export default {
     if (url.pathname === "/v1/chat/completions") {
       if (!env.DEVICE) return new Response("Unavailable", { status: 503 }); // no owner check and no budget, no call
       return handleChat(request, env);
+    }
+    // Shared settings and the sealed store, owner only; see settings.js.
+    if (isSettingsPath(url.pathname)) {
+      if (!env.DEVICE) return new Response("Unavailable", { status: 503 });
+      return handleSettings(request, env);
     }
     // Narrow owner CI probe; never return screen contents or OAuth credentials.
     if (url.pathname === "/owner-probe" && request.method === "POST") return handleOwnerProbe(request, env, url, bridgeConfigured);

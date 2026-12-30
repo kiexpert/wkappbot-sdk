@@ -47,6 +47,7 @@ jobs:
           grep -q "^GATEWAY OWNER-PROBE RESULT 11/11" owner-probe.log
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/qa-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/qwen-test.mjs
+          node --experimental-default-type=module android-appbot/cloudflare-gateway/test/settings-test.mjs
       - name: Resolve account if missing
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID == ''
         run: |
@@ -186,6 +187,18 @@ jobs:
             hash="$(printf '%s' "$key" | sha256sum | cut -d' ' -f1)"
           fi
           printf '%s' "$hash" | npx --yes wrangler@4 secret put QWEN_RUNNER_KEY_SHA256 --name wkappbot-mcp >/dev/null
+      - name: Give the Worker the sealing key of the secret store
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
+        working-directory: android-appbot/cloudflare-gateway
+        env:
+          SECRET_STORE_KEY: ${{ secrets.APPBOT_SECRET_STORE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Unset: the sealed store takes nothing. An earlier key is never cleared or replaced by an empty one.
+          if [ -z "$SECRET_STORE_KEY" ]; then echo "No sealing key; the sealed store stays off"; exit 0; fi
+          [ "${#SECRET_STORE_KEY}" -ge 32 ] || { echo "::error::APPBOT_SECRET_STORE_KEY is shorter than 32 characters"; exit 1; }
+          printf '%s' "$SECRET_STORE_KEY" | npx --yes wrangler@4 secret put SECRET_STORE_KEY --name wkappbot-mcp >/dev/null
       - name: Provision private GitHub access for encrypted OAuth vault
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
         working-directory: android-appbot/cloudflare-gateway

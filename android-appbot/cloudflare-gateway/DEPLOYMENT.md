@@ -76,3 +76,11 @@ Two repository secrets, both set by the owner:
 A second way needs no stored key: a GitHub Actions OIDC token (audience `wkappbot-qwen`) of a repository listed in the repository variable `APPBOT_QWEN_RUNNER_REPOS`, on `refs/heads/main`, event `push`, `schedule` or `workflow_dispatch` (not `workflow_run`, which can carry fork content). Unset refuses all of them.
 
 Share: 1,000 neurons a day for all runners together, request body up to 16,000 bytes.
+
+## Shared settings and the sealed store
+
+Owner sign-in only; the runner key is refused.
+
+- `GET /settings`, `GET|PUT|DELETE /settings/NAME` with `{"value":"..."}`: named values that are not secret. A name or value that looks like a key, token or password is refused.
+- `GET /secrets` (names and dates), `PUT|DELETE /secrets/NAME`: sealed with the Worker secret `SECRET_STORE_KEY` (repository secret `APPBOT_SECRET_STORE_KEY`, 32 characters or more; unset keeps nothing). There is no reader yet. Changing the key leaves old boxes unreadable.
+- `GET /settings-log`: the last 500 reads and changes: time, a short mark of the sign-in, action, name.
