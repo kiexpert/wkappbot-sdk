@@ -6,6 +6,7 @@ import { skillsHttp } from "./skills.js";
 import { requiredHttp, REQUIRED_SKILL_IDS } from "./required-skills.js";
 import { handleSeatToken } from "./seat.js";
 import { handleQa } from "./qa.js";
+import { helpResponse } from "./public-help.js";
 import { handleChat, budgetCall } from "./qwen.js";
 import { hasContinuationMaterial, continuationRefusal, refusalId } from "./explicit-continuation.js";
 export { DeviceConnection } from "./device-connection.js";
@@ -142,6 +143,7 @@ export default {
         headers: { "Cache-Control": "no-store" }
       });
     }
+    if (url.pathname === "/" && request.method === "GET") return helpResponse();
     if (bridgeConfigured) return bridgeRequest(request, env, url);
     if (url.pathname === "/device/connect") return new Response("Device key not provisioned", { status: 503 });
     const methods = METHODS.get(url.pathname);
