@@ -1,0 +1,131 @@
+{
+  "design_sha": "70b84c04fbc5de6ddb65b7d47a22342a9dbbfb145a43f7ef87d1e1ef4c786c38",
+  "model_sha": "eea36124087fed26c59996a4761519458e3bd185e8ea9d9865ad8760c4a1d989",
+  "source": {
+    "row_idx": 21051,
+    "source_id_sha": "89fb24fbc038ea2406af4d3f59a3ff607645b202150e60c08d60d2d2024735f3",
+    "source_group_sha": "cc7d28917898b31bfe5629b28f57867304e3b740f640983c1dfa12dda5415ed3",
+    "transcript_sha": "c640e561c3491376b56f49ca44dcd6e86774487b1f6b719bfb834a07055d2418",
+    "eligible_terms": [
+      "개발"
+    ],
+    "source_sha": "feb16d86c46c4d5d217c01bd9d8ea1482e1d56de8e620b14805b94a34f935132",
+    "pcm_sha": "fca287d6fd58c42c13dde25c9e144f8cb273ae50fd08f786c716c1cb64744c4a",
+    "samples": 154241,
+    "sample_rate": 16000,
+    "mode": "HUMAN_NORMAL_READ",
+    "noise": "UNMEASURED",
+    "role": "TRAIN_HINT",
+    "license": "CC BY 4.0",
+    "source_revision": "1fe937899f828af822293d05e086200946088bdf",
+    "asr_runtime_s": 2.5869827610000016,
+    "asr_word_count": 23,
+    "reasons": {}
+  },
+  "hints": [
+    {
+      "term": "개발",
+      "start_sample": 130880,
+      "end_sample": 136000,
+      "asr_start": 8.19,
+      "asr_end": 8.49,
+      "confidence": 1.0,
+      "source_row": 21051,
+      "source_group_sha": "cc7d28917898b31bfe5629b28f57867304e3b740f640983c1dfa12dda5415ed3",
+      "source_id_sha": "89fb24fbc038ea2406af4d3f59a3ff607645b202150e60c08d60d2d2024735f3",
+      "label_role": "CORPUS_TRANSCRIPT_AND_UNCONDITIONED_INTERPRETER_AGREEMENT_HINT",
+      "source_sha": "feb16d86c46c4d5d217c01bd9d8ea1482e1d56de8e620b14805b94a34f935132",
+      "observations": [
+        {
+          "rate": 1.0,
+          "samples": 5120,
+          "pcm_sha": "66b8aab627bc5268bbc414203aa9a9bd45be8aa87eb77ede05abdc012791a835",
+          "rank_sha": "ee2bd31fe52e891da7aa2aa7b0942a523d4a45d54ed13226e13f58f5f894f9cd",
+          "codes": [
+            2867,
+            20899,
+            2979,
+            2979,
+            2419,
+            2398,
+            2286,
+            2250,
+            2257,
+            2201,
+            794,
+            738,
+            1634,
+            741,
+            1116,
+            1116,
+            1117,
+            1116,
+            1116,
+            1676,
+            1249,
+            1228,
+            1676,
+            1637,
+            1805,
+            1805,
+            1802
+          ],
+          "valid": true
+        },
+        {
+          "rate": 1.5,
+          "samples": 3413,
+          "pcm_sha": "9371aaf07ee32ce0eb1caeaec6ba7d96f2639cfd7604c25250d37989442a88f7",
+          "rank_sha": "ae368ec2fb847fa521ed1343c963c0a278934ccfc9a62f481e21f9fdd232c434",
+          "codes": [
+            2979,
+            2979,
+            2867,
+            2419,
+            2286,
+            2253,
+            1802,
+            2138,
+            738,
+            1634,
+            1116,
+            1116,
+            1116,
+            1116,
+            1676,
+            1249,
+            1117,
+            1637,
+            1802
+          ],
+          "valid": true
+        },
+        {
+          "rate": 2.0,
+          "samples": 2716,
+          "pcm_sha": "b8348d568d10fb1b52319192e08c25b057e00cbdeaa5c8d34690b921bd3f4843",
+          "rank_sha": "e6d9cc922db4a1c8494af8e9b6218906e19a24629cf7457a934b6b3cd44bcd2f",
+          "codes": [
+            2979,
+            2979,
+            2867,
+            2398,
+            2250,
+            2257,
+            2201,
+            1116,
+            1116,
+            1116,
+            1249,
+            1249,
+            1229,
+            1676
+          ],
+          "valid": true
+        }
+      ],
+      "confirmed_hits": 0,
+      "autoaccept": false
+    }
+  ]
+}

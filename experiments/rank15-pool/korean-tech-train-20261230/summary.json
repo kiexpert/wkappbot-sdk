@@ -1,0 +1,62 @@
+{
+  "role": "TRAIN_HINT_ONLY",
+  "actual_source_clips": 19,
+  "actual_source_groups": 8,
+  "actual_seconds": 190.099625,
+  "historical_source_overlap": 0,
+  "actual_word_hints": 18,
+  "actual_rate_observations": 54,
+  "valid": 54,
+  "duplicates": 0,
+  "eligible": 54,
+  "eligible_terms": [
+    "개발",
+    "네트워크",
+    "모바일",
+    "보안",
+    "설계",
+    "스마트폰",
+    "연구",
+    "온라인",
+    "인공지능",
+    "인터넷",
+    "전력",
+    "정보",
+    "컴퓨터",
+    "프로그램"
+  ],
+  "term_counts": {
+    "인터넷": 1,
+    "온라인": 2,
+    "인공지능": 1,
+    "프로그램": 2,
+    "네트워크": 1,
+    "정보": 1,
+    "개발": 2,
+    "컴퓨터": 1,
+    "모바일": 2,
+    "전력": 1,
+    "보안": 1,
+    "설계": 1,
+    "스마트폰": 1,
+    "연구": 1
+  },
+  "hint_groups": 8,
+  "by_rate": {
+    "1": {
+      "actual": 18,
+      "eligible": 18
+    },
+    "1.5": {
+      "actual": 18,
+      "eligible": 18
+    },
+    "2": {
+      "actual": 18,
+      "eligible": 18
+    }
+  },
+  "confirmed_hits": 0,
+  "score": null,
+  "qualification": "Actual normal Korean read speech, exact corpus transcript and unconditioned Korean Vosk token/time agreement, possible model/corpus overlap, not technical YouTube or human-adjudicated standalone ground truth. All candidates nonactive; no training/automatic acceptance claim."
+}

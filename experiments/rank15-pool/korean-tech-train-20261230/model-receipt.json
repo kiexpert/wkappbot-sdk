@@ -1,0 +1,7 @@
+{
+  "source": "https://alphacephei.com/vosk/models/vosk-model-small-ko-0.22.zip",
+  "sha256": "eea36124087fed26c59996a4761519458e3bd185e8ea9d9865ad8760c4a1d989",
+  "license": "Apache 2.0",
+  "api": "0.3.45",
+  "role": "ADVISORY_ONLY"
+}
