@@ -1,0 +1,123 @@
+{
+  "source_sha": "f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc",
+  "sqlite": "3.55.0",
+  "source_rows": 114575,
+  "source_exact_plan": [
+    "SEARCH tokens USING INDEX idx_tokens_label_mode (lang=?)",
+    "USE TEMP B-TREE FOR LAST TERM OF ORDER BY"
+  ],
+  "source_indices": [
+    [
+      "sqlite_autoindex_tokens_1",
+      null
+    ],
+    [
+      "idx_tokens_lang_round",
+      "CREATE INDEX idx_tokens_lang_round ON tokens(lang, round)"
+    ],
+    [
+      "idx_tokens_label_mode",
+      "CREATE INDEX idx_tokens_label_mode ON tokens(lang, label, mode)"
+    ],
+    [
+      "idx_tokens_noise",
+      "CREATE INDEX idx_tokens_noise ON tokens(noise)"
+    ],
+    [
+      "idx_tokens_origin",
+      "CREATE INDEX idx_tokens_origin ON tokens(origin)"
+    ],
+    [
+      "idx_tokens_mode",
+      "CREATE INDEX idx_tokens_mode ON tokens(lang, mode, noise)"
+    ]
+  ],
+  "source_query": "select id,label from tokens where frames_sha256=? and lang=? and mode=? and frames_blob=? order by label,id",
+  "replay_groups": 24,
+  "selected_group_rule": "24 highest distinct answer counts then row counts then SHA",
+  "timing_scope": "actual rows projected into same RAM table for both arms; no verified counts or ranking change",
+  "baseline_plan": [
+    "SEARCH tokens USING INDEX idx_tokens_label_mode (lang=?)",
+    "USE TEMP B-TREE FOR LAST TERM OF ORDER BY"
+  ],
+  "baseline_timing": {
+    "n": 72,
+    "median_ms": 25.964129999999997,
+    "p95_ms": 40.056586
+  },
+  "index_plan": [
+    "SEARCH tokens USING INDEX fixture_exact_lookup (frames_sha256=? AND lang=? AND mode=?)"
+  ],
+  "index_timing": {
+    "n": 72,
+    "median_ms": 0.0179685,
+    "p95_ms": 0.055163
+  },
+  "all_results_identical": true,
+  "source_query_parity": true,
+  "wrong_bytes_rejected": true,
+  "unique_answers_max": 6,
+  "disk_review": {
+    "index_sql": "CREATE INDEX review_exact_lookup ON tokens(frames_sha256,lang,mode,label,id)",
+    "before_plan": [
+      "SEARCH tokens USING INDEX idx_tokens_label_mode (lang=?)",
+      "USE TEMP B-TREE FOR LAST TERM OF ORDER BY"
+    ],
+    "after_plan": [
+      "SEARCH tokens USING INDEX review_exact_lookup (frames_sha256=? AND lang=? AND mode=?)"
+    ],
+    "before_timing": {
+      "n": 72,
+      "median_ms": 51.700825,
+      "p95_ms": 58.390982
+    },
+    "after_timing": {
+      "n": 72,
+      "median_ms": 0.010669999999999999,
+      "p95_ms": 0.027531
+    },
+    "timing_scope": "same disk-backed SQLite connection; OS cache not flushed; no cold-cache claim",
+    "rows_identical": true,
+    "query_parity": true,
+    "source_query_parity": true,
+    "wrong_bytes_rejected": true,
+    "differences": {
+      "tokens": [
+        0,
+        0
+      ],
+      "pool_meta": [
+        0,
+        0
+      ],
+      "sqlite_sequence": [
+        0,
+        0
+      ]
+    },
+    "counts": {
+      "tokens": [
+        114575,
+        114575
+      ],
+      "pool_meta": [
+        12,
+        12
+      ],
+      "sqlite_sequence": [
+        1,
+        1
+      ]
+    },
+    "tables": [
+      "pool_meta",
+      "sqlite_sequence",
+      "tokens"
+    ],
+    "integrity": "ok",
+    "fk_errors": 0,
+    "no_original_mutation": true,
+    "disposable_index_only": true
+  },
+  "source_untouched": true
+}

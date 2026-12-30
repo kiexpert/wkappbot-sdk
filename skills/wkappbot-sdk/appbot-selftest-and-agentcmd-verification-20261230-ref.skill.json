@@ -1,0 +1,72 @@
+{
+  "id": "appbot-selftest-and-agentcmd-verification-20261230-ref",
+  "app": "wkappbot-sdk",
+  "title": "AppBot verification gate evidence: CI, native package and hosted transport",
+  "title_ko": "앱봇 검증 근거: CI·네이티브 패키지·호스트 전송",
+  "desc": "Scoped evidence and boundaries for Windows CI, native frontdoor, hosted skill receipt, and production acceptance.",
+  "steps": [
+    "CI contract: .github/workflows/scripts/run-script-selftests.mjs selfTestOne runs ordinary .sh files as capture('bash', [file]); both Windows workflows rely on that no-argument invocation. Safe smoke is not proof of any database or acoustic benchmark.",
+    "Reviewed checkpoint 2026-12-30: PR #1641 final head 03424958 Windows script_selftest/selftest_sidecar and security passed; PR #1674 head 0411be7 Windows and security passed, Android was pending at checkpoint. Recheck current exact run before claiming deployment or full pass. #1674 run-host.sh adds a usage-only no-JARS smoke, preserves actual pinned Kotlin/JDBC proof invocation. No fake benchmark result.",
+    "Gateway #1673 head 21013b9: required-skills 21/21 + isolated continuation 29/29 and official PR CI passed. Diagnostic provides safe, exact Agent.cmd --help refusal evidence; hosted receipt/session continuity remains unresolved. Read-only diagnostics do not authorize dispatch or change the guard.",
+    "Native official npm wkappbot-code 1.2.13, embedded harness: actual Agent.cmd --help and --status proved frontdoor works; status states no delegation dispatched. Correct next step requires supported scoped TODO and full official dependencies. Core install tried its documented three downloads; no actual sector ID observed; no device execution claim. Keep local native process distinct from hosted phone route.",
+    "Use source and tests as ground truth, then refresh live evidence at the same verified caller/route. Record the successful next step instead of accumulating old failure narration.",
+    "NAVIGATION: appbot-selftest-and-agentcmd-verification-20261230 and appbot-selftest-and-agentcmd-verification-20261230-howto."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-selftest-and-agentcmd-verification-20261230",
+      "expect": "Verified appbot-selftest-and-agentcmd-verification-20261230 guidance",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-selftest-and-agentcmd-verification-20261230-howto",
+      "expect": "Verified appbot-selftest-and-agentcmd-verification-20261230-howto guidance",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-selftest-and-agentcmd-verification-20261230-ref",
+      "expect": "Verified appbot-selftest-and-agentcmd-verification-20261230-ref guidance",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-github-ci-runner-playbook-20261228",
+      "expect": "Verified appbot-github-ci-runner-playbook-20261228 guidance",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read agent-cmd-parallel-sectors-and-gates",
+      "expect": "Verified agent-cmd-parallel-sectors-and-gates guidance",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "appbot",
+    "Agent.cmd",
+    "script_selftest",
+    "selftest_sidecar",
+    "Windows",
+    "SQLite",
+    "contextlib.closing",
+    "실행 검증",
+    "지혜반사",
+    "병렬 섹터",
+    "3tier",
+    "ref",
+    "t3"
+  ],
+  "source_refs": [
+    ".github/workflows/script-selftest.yml",
+    ".github/workflows/script-selftest-artifact.yml",
+    ".github/workflows/scripts/run-script-selftests.mjs",
+    "android-appbot/cloudflare-gateway/src/bridge.js",
+    "android-appbot/cloudflare-gateway/src/on-load-diagnostics.js",
+    "skills/wkappbot-sdk/appbot-github-ci-runner-playbook-20261228.skill.json",
+    "skills/wkappbot-sdk/agent-cmd-parallel-sectors-and-gates.skill.json"
+  ],
+  "regression_script": null,
+  "author": "dot",
+  "created": "2026-12-30",
+  "updated": "2026-12-30",
+  "version": "1.0"
+}
