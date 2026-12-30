@@ -877,6 +877,8 @@ bcall browser_click '{"selector":"#b"}' | grep -q clicked || { echo "FAIL: brows
 B_SHOT="$(bcall browser_screenshot '{}' | python3 -c 'import json,sys; print(len(json.loads(json.load(sys.stdin)["result"]["content"][0]["text"])["result"]))')"
 [ "$B_SHOT" -gt 1000 ] || { echo "FAIL: browser_screenshot too small ($B_SHOT)"; exit 1; }
 echo "PASS: in-app browser open/type/eval/click/screenshot"
+# The picture must be the page even while another app is in front (a blank PNG passes the size check above).
+URL="$URL" TOKEN="$TOKEN" python3 .github/workflows/scripts/android-appbot-browser-shot-proof.py
 # DeepSeek proof (owner order): the in-app browser, driven over the same bearer-token MCP route this job already uses, opens a
 # real chat site. The proof line reports what the site really answered (HTTP status, page title, whether a chat textarea exists);
 # only a malformed tool answer fails the job, because a third-party site that is down or shows a bot check is not this app's defect.

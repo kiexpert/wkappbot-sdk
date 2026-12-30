@@ -4,11 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Base64
 import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.JsPromptResult
@@ -22,7 +20,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -576,16 +573,9 @@ object BrowserController {
         else{Object.getOwnPropertyDescriptor(p,'value').set.call(e,${q(text)})}
         e.dispatchEvent(new Event('input',{bubbles:true}));return 'typed'})()""", 15_000, slot, dataOnly), "typed")
 
-    /** PNG of the current page, base64. Draws the (offscreen or foreground) WebView into a bitmap. */
-    fun screenshot(ctx: Context, slot: Int = 1, dataOnly: Boolean = false): String = onMain {
-        val (w, _) = target(ctx, slot, dataOnly)
-        val bw = if (w.width > 0) w.width else W
-        val bh = if (w.height > 0) w.height else H
-        val bmp = Bitmap.createBitmap(bw / 2, bh / 2, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp); c.scale(0.5f, 0.5f); w.draw(c)
-        val bos = ByteArrayOutputStream(); bmp.compress(Bitmap.CompressFormat.PNG, 90, bos)
-        Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
-    }
+    /** PNG of the current page, base64, whether or not it is on screen (see [BrowserShot]). */
+    fun screenshot(ctx: Context, slot: Int = 1, dataOnly: Boolean = false): String =
+        BrowserShot.png(ctx, onMain { target(ctx, slot, dataOnly).first })
 
     /** The screenshot, refused while a sensitive field is on the page. */
     fun guardedScreenshot(ctx: Context): String {
@@ -594,24 +584,35 @@ object BrowserController {
     }
 
     /** Pop the browser to the foreground for a login / captcha / SMS step the owner does himself. */
-    fun needHuman(ctx: Context, reason: String, touchToTakeover: Boolean = false): String = onMain {
-        check(humanReason == null) { "이미 사용자가 브라우저를 조작 중이에요." }
-        openDefaultIfUnused(ctx)
-        val label = reason.take(160).ifBlank { "직접 조작" }
-        if (!touchToTakeover) takeOver(label, explicit = true)
-        try {
-            val intent = Intent(ctx, BrowserActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra("reason", label)
-                .putExtra("touchToTakeover", touchToTakeover)
-            ctx.startActivity(intent)
-        } catch (e: Exception) {
-            humanDone(notify = false)
-            throw e
+    fun needHuman(ctx: Context, reason: String, touchToTakeover: Boolean = false): String {
+        val asked = onMain {
+            check(humanReason == null) { "이미 사용자가 브라우저를 조작 중이에요." }
+            openDefaultIfUnused(ctx)
+            val label = reason.take(160).ifBlank { "직접 조작" }
+            if (!touchToTakeover) takeOver(label, explicit = true)
+            try {
+                val intent = Intent(ctx, BrowserActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra("reason", label)
+                    .putExtra("touchToTakeover", touchToTakeover)
+                // The accessibility service may start activities from the background; the application context may not.
+                (AppBotA11yService.instance ?: ctx).startActivity(intent)
+            } catch (e: Exception) {
+                humanDone(notify = false)
+                throw e
+            }
+            if (touchToTakeover) "브라우저 열기를 요청했어요. 페이지를 터치하면 직접 조작할 수 있어요."
+            else "직접 조작을 요청했어요. 완료를 누르면 앱봇이 이어서 조작해요."
         }
-        if (touchToTakeover) "브라우저 열기를 요청했어요. 페이지를 터치하면 직접 조작할 수 있어요."
-        else "직접 조작을 요청했어요. 완료를 누르면 앱봇이 이어서 조작해요."
+        // Android can drop a start, or put something else in front, without a word: say what the screen really shows.
+        if (Looper.myLooper() == Looper.getMainLooper()) return asked
+        val until = SystemClock.elapsedRealtime() + FRONT_MS
+        while (!BrowserActivity.inFront && SystemClock.elapsedRealtime() < until) Thread.sleep(100)
+        return if (BrowserActivity.inFront) asked else "$asked $NOT_IN_FRONT"
     }
+
+    private const val FRONT_MS = 3_000L
+    private const val NOT_IN_FRONT = "다만 브라우저가 아직 화면 앞에 뜨지 않았어요. 휴대폰에서 앱봇을 열어 주세요."
 
     internal fun takeOver(reason: String, explicit: Boolean = false) = onMain {
         if (ownership.takeOver(reason, explicit)) updateDebugging()

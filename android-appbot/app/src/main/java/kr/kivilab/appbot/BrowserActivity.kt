@@ -13,6 +13,12 @@ import androidx.appcompat.app.AppCompatActivity
  * WebView goes back offscreen with the same session.
  */
 class BrowserActivity : AppCompatActivity() {
+    companion object {
+        /** True while this screen is resumed. */
+        @Volatile var inFront = false
+            private set
+    }
+
     private var root: LinearLayout? = null
     private var tab: Button? = null
 
@@ -83,10 +89,11 @@ class BrowserActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        inFront = true
         refreshTab()
     }
 
-    override fun onPause() { super.onPause(); BrowserController.release() }
+    override fun onPause() { inFront = false; super.onPause(); BrowserController.release() }
 
     override fun onDestroy() {
         BrowserController.onSdkPageGone = null
