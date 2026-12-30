@@ -1459,7 +1459,11 @@ jobs:
   # Measurement only (not for main): how often browser_open fails to finish, per shape.
   browser-open-stress:
     if: github.event_name == 'pull_request'
-    name: browser_open stress (API 34)
+    name: browser_open roads (API 34, ${{ matrix.group }})
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [roads, real]
     needs: [build-apk]
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -1484,6 +1488,7 @@ jobs:
           MCP_CHECK_MODE: fast
           MCP_CHECK_DEADLINE: "3000"
           BROWSER_STRESS: "1"
+          STRESS_GROUP: ${{ matrix.group }}
         with:
           emulator-options: ${{ env.EMULATOR_OPTIONS }}
           api-level: 34

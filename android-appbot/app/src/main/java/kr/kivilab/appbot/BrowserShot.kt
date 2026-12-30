@@ -93,6 +93,12 @@ internal object BrowserShot {
         return Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
     }
 
+    /** Measurement only: the same holder a picture uses; returns how to give the page back. Main thread only. */
+    fun holdForProbe(ctx: Context, page: WebView): () -> Unit {
+        val lent = Lent(ctx, page)
+        return { lent.giveBack() }
+    }
+
     /** [page] in a window of its own on a private display, until [giveBack]. Main thread only. */
     private class Lent(ctx: Context, private val page: WebView) {
         private val width = if (page.width > 0) page.width else W

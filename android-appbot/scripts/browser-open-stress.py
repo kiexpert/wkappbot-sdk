@@ -17,7 +17,8 @@ if not os.getenv("APPBOT_TEST_LOCAL_TOKEN"):
 TOKEN = os.environ["APPBOT_TEST_LOCAL_TOKEN"]
 PKG = os.environ["APPBOT_PKG"]
 NS = os.environ["APPBOT_NS"]
-COUNT = int(os.getenv("BROWSER_STRESS_COUNT", "40"))
+COUNT = int(os.getenv("BROWSER_STRESS_COUNT", "20"))
+GROUP = os.getenv("STRESS_GROUP", "roads")
 MAIN = PKG + "/" + NS + ".MainActivity"
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -94,42 +95,130 @@ def open_page(number):
 
 def diagnostics():
     rows = adb("logcat", "-d", "-s", "AppBotBrowserProof:D", "*:S", check=False)
-    word = r"(?:none|asked|sdk-home|other-data|about|other-web|other)"
-    for pattern in (r"open_wait finished=(?:true|false) started=(?:true|false) jump=(?:true|false) ignoredFinishes=\d+ "
-                    r"dropped=(?:true|false) current=(?:true|false) errorPresent=(?:true|false)",
-                    r"open_doc view=" + word + r" progress=\d+ ready=(?:loading|interactive|complete|unknown) "
-                    r"titleLen=-?\d+ startedBy=" + word + r" starts=\d+ attached=(?:true|false) shown=(?:true|false)"):
-        for line in re.findall(pattern, rows)[-2:]:
-            print("  " + line, flush=True)
+    for line in re.findall(r"(open_(?:wait|doc|more) [A-Za-z0-9_=\- ]+)", rows)[-3:]:
+        print("  " + line, flush=True)
 
 
-def sdk_loading():
-    """A new process whose SDK tab has just begun loading its home page."""
-    cold()
-    if not tap("appbot_sdk_tab"):
-        raise RuntimeError("the SDK tab was not on screen")
+def tool(name, arguments):
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}).encode()
+    request = urllib.request.Request("http://127.0.0.1:8765/mcp", body,
+                                     {"Authorization": "Bearer " + TOKEN, "Content-Type": "application/json"})
+    with OPENER.open(request, timeout=120) as response:
+        return json.load(response)["result"]["content"][0]["text"]
 
 
-def after_home():
-    """The real suite's shape: the app comes back from the background just before the open."""
-    adb("input", "keyevent", "3")
-    time.sleep(1)
+def top():
+    return next((line for line in adb("dumpsys", "activity", "activities").splitlines() if "topResumedActivity=" in line), "")
+
+
+def wait_top(word, present=True):
+    for _ in range(60):
+        if (word in top()) == present:
+            return
+        time.sleep(.5)
+    raise RuntimeError("the screen never changed: " + word)
+
+
+def app_front():
     adb("am", "start", "-W", "-n", MAIN)
+    wait_top("MainActivity")
 
 
-# cold (40/40 finished) and sdk-home-loading (25/25) were measured in the first run, which ran out of time there.
-SHAPES = (("warm-after-data-page", lambda: None), ("back-from-launcher", after_home))
+def owner_screen_and_back():
+    """Road a: BrowserActivity takes the page, BACK detaches it."""
+    tool("browser_need_human", {"reason": "measure", "touchToTakeover": True})
+    wait_top("BrowserActivity")
+    time.sleep(1)
+    adb("input", "keyevent", "BACK")
+    wait_top("BrowserActivity", present=False)
+    time.sleep(1)
+
+
+def sdk_tab_then_owner_screen():
+    """The page is in Home's SDK tab when the browser screen takes it."""
+    app_front()
+    if not tap("appbot_sdk_tab"):
+        raise RuntimeError("no SDK tab")
+    time.sleep(1)
+    owner_screen_and_back()
+
+
+def sdk_tab_then_leave():
+    """Home's SDK tab shows the page, the guide tab takes it off the screen."""
+    app_front()
+    if not tap("appbot_sdk_tab"):
+        raise RuntimeError("no SDK tab")
+    time.sleep(2)
+    if not tap("appbot_guide_tab"):
+        raise RuntimeError("no guide tab")
+    time.sleep(1)
+
+
+def page_process_killed():
+    """The page process dies: the app throws the view away."""
+    rows = adb("ps", "-A", "-o", "PID,NAME").splitlines()
+    pids = [r.split()[0] for r in rows if "sandboxed_process" in r]
+    if not pids:
+        print("  no page process found", flush=True)
+    for pid in pids:
+        adb("su", "0", "kill", "-9", pid, check=False)
+    time.sleep(1)
+
+
+def extra_tab_closed():
+    tool("wkappbot_cli", {"args": ["cdp", "open", "data:text/html,<title>two</title>", "--tab", "2"]})
+    tool("wkappbot_cli", {"args": ["cdp", "close", "--tab", "2"]})
+
+
+def covered_screenshot():
+    """Road d: a picture while another app is in front lends the page to a private window and takes it back."""
+    adb("input", "keyevent", "HOME")
+    wait_top("launcher")
+    time.sleep(2)
+    tool("browser_screenshot", {})
+
+
+def suite_order():
+    """Road e: the real suite's browser calls before the red open, in its order."""
+    page = ("data:text/html,<title>wk-browser-selftest</title><textarea id=t></textarea>"
+            "<button id=b onclick=document.title='clicked'>go</button>")
+    tool("browser_open", {"url": page})
+    tool("browser_type", {"selector": "#t", "text": "hello"})
+    tool("browser_eval", {"js": "document.getElementById('t').value"})
+    tool("browser_click", {"selector": "#b"})
+    tool("browser_screenshot", {})
+    proof = subprocess.run(["python3", ".github/workflows/scripts/android-appbot-browser-shot-proof.py"],
+                           env=dict(os.environ, URL="http://127.0.0.1:8765/mcp", TOKEN=TOKEN), timeout=400)
+    if proof.returncode:
+        print("  the screenshot proof failed rc=%d" % proof.returncode, flush=True)
+    tool("browser_open", {"url": "https://chat.deepseek.com"})
+    app_front()
+
+
+ROADS = {"roads": (("control-never-attached", lambda: None), ("a-owner-screen-and-back", owner_screen_and_back),
+                   ("a2-sdk-tab-then-owner-screen", sdk_tab_then_owner_screen), ("a3-sdk-tab-then-guide", sdk_tab_then_leave),
+                   ("b-page-process-killed", page_process_killed), ("c-extra-tab-closed", extra_tab_closed),
+                   ("d-covered-screenshot", covered_screenshot)),
+         "real": (("e-suite-order", suite_order),)}
 failures = 0
 number = 0
-for shape, prepare in SHAPES:
-    red, wrong_title, times = 0, 0, []
-    cold()
+for road, prepare in ROADS[GROUP]:
+    red, wrong_title, times, broke = 0, 0, [], 0
+    cold()  # every road starts with a new process: a view that was never on a screen
     for attempt in range(1, COUNT + 1):
         number += 1
-        prepare()
+        try:
+            prepare()
+        except Exception as e:  # a road that cannot be walked is reported, not counted as an open
+            broke += 1
+            print("road=%s n=%d setup failed: %s" % (road, attempt, e), flush=True)
+            if broke >= 3:
+                break
+            cold()
+            continue
         finished, elapsed, title_ok, error = open_page(number)
         times.append(elapsed)
-        print("stress shape=%s n=%d finished=%s ms=%d titleOk=%s error=%s" % (shape, attempt, finished, elapsed, title_ok, error), flush=True)
+        print("road=%s n=%d finished=%s ms=%d titleOk=%s error=%s" % (road, attempt, finished, elapsed, title_ok, error), flush=True)
         wrong_title += not title_ok
         if not finished:
             red += 1
@@ -137,7 +226,7 @@ for shape, prepare in SHAPES:
             if red >= 5:
                 break
     times.sort()
-    print("STRESS RESULT shape=%s attempts=%d unfinished=%d wrongTitle=%d medianMs=%d maxMs=%d"
-          % (shape, len(times), red, wrong_title, times[len(times) // 2], times[-1]), flush=True)
+    print("STRESS RESULT road=%s opens=%d unfinished=%d wrongTitle=%d setupFailed=%d medianMs=%d maxMs=%d"
+          % (road, len(times), red, wrong_title, broke, times[len(times) // 2] if times else -1, times[-1] if times else -1), flush=True)
     failures += red + wrong_title
 sys.exit(1 if failures else 0)

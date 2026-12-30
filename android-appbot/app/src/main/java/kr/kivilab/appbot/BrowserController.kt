@@ -515,6 +515,20 @@ object BrowserController {
         android.util.Log.d("AppBotBrowserProof", "open_doc view=$view progress=$progress ready=$ready " +
             "titleLen=${state.substringAfter(':', "").toIntOrNull() ?: -1} startedBy=${load.startedBy} starts=${load.starts} " +
             "attached=${onMain { page.isAttachedToWindow }} shown=${onMain { page.isShown }}")
+        // Measurement branch only: what a stuck page is like, and whether giving it a window finishes the same load.
+        val seen = runCatching { evalRaw(ctx, "document.visibilityState+':'+document.hasFocus()", 5_000).trim('"') }.getOrDefault("")
+        val before = onMain {
+            "windowVisibility=${page.windowVisibility} parent=${page.parent != null} priority=${page.rendererRequestedPriority} " +
+                "waived=${page.rendererPriorityWaivedWhenNotVisible} focus=${page.hasWindowFocus()}"
+        }
+        Thread.sleep(5_000)
+        val alone = onMain { page.progress }
+        val giveBack = onMain { runCatching { BrowserShot.holdForProbe(ctx.applicationContext, page) }.getOrNull() }
+        val finished = giveBack != null && load.done.await(10, TimeUnit.SECONDS)
+        val held = onMain { page.progress }
+        giveBack?.let { onMain { it() } }
+        android.util.Log.d("AppBotBrowserProof", "open_more visibility=${seen.substringBefore(':')} hasFocus=${seen.substringAfter(':', "")} " +
+            "$before progressAfter5s=$alone held=${giveBack != null} finishedWhenHeld=$finished progressHeld=$held")
     }
 
     /**
