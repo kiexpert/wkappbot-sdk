@@ -23,6 +23,10 @@ import java.io.File
  * - `exec gh [args...]`: the bundled GitHub CLI (`runtimes/bin/gh` -> `libwkguard.sh.so` -> `libwkt_gh.so`) is looked up
  *   before `$HOME/bin` and `$HOME/.local/bin` ([DIRECT_BUNDLED], [bin]). The harness judges the line as a plain `gh ...`
  *   command (the gh risk floor, [CoreCommandGate.ghRefusal]) before it runs; the audit line names the subcommand only.
+ *   The saved Owner Git token is added to the requests of the gh child, and only of it, outside that process
+ *   ([ExecGhAuth], [OwnerGitWorkspace.execGhAuth]); no shell, python3, node or other program gets either variable.
+ *   `gh auth token` / `--show-token` / `git-credential` and the auth subcommands that write a credential to disk are
+ *   refused before the token is resolved ([ExecGhAuth.argsRefusal]).
  * - Any other `exec <name> [args...]`: a program the user put in `$HOME/bin` (then `$HOME/.local/bin`) runs when one
  *   is there — `<name>.wasm` with the packaged node and the WASI shim (`wasm/run_wasi_shim.js`), else `<name>.js` /
  *   `<name>.mjs` through the node script road above ([bin]). Only a single name is looked up (letters, digits, `.`,
@@ -48,7 +52,10 @@ object ExecTool {
          * A bundled small tool from the APK's runtimes bin ([name], e.g. `gh`; [args] the program's arguments): run by its
          * link in the native library folder through the tool's own guard (runtimes/wkguard-tool.sh).
          */
-        class Bundled(val name: String, val args: List<String>) : Parsed()
+        class Bundled(val name: String, val args: List<String>) : Parsed() {
+            /** Set only by the caller that holds the owner's GitHub approval ([ExecGhAuth.ownerGate]). */
+            var withSignIn = false
+        }
     }
 
     private val SHELLS = setOf("bash", "sh")
@@ -301,14 +308,29 @@ object ExecTool {
      * Runs a harness-approved bundled tool (`exec gh ...`): the runtimes bin link (files/runtimes/bin/<name>, a link to the
      * guard in the native library folder) with exec's own HOME, TMPDIR and PATH, in the work folder. The audit line names
      * the tool and its subcommand only — never an option value or a token.
+     *
+     * For the bundled gh only: a credential dump or credential-writing auth subcommand is refused before anything else;
+     * otherwise the saved Owner Git token is resolved (renewing once when due) and passed to THIS child's environment
+     * alone ([ShellTool.runProgram] `ghToken`). With no Owner Git sign-in in the build the token is null and gh runs as
+     * before; a missing or expired sign-in answers a fixed code instead of running gh without a token.
      */
     fun runBundled(ctx: Context, b: Parsed.Bundled): JSONObject {
         val dir = workDir(ctx)
         val program = RuntimeHost.bundledTool(ctx, b.name)
             ?: return JSONObject().put("ok", false)
                 .put("error", "exec ${b.name}: the bundled ${b.name} is not in this build; nothing was run")
+        var ghToken: String? = null
+        if (b.name == "gh") {
+            ExecGhAuth.argsRefusal(b.args)?.let { return ExecGhAuth.credentialAnswer(it) }
+            if (!ExecGhAuth.informational(b.args)) if (b.withSignIn && ExecGhAuth.mayCarryToken(b.args)) when (val auth = OwnerGitWorkspace.execGhAuth(ctx)) {
+                is ExecGhAuth.Result.Refused -> return ExecGhAuth.refusalAnswer(auth)
+                is ExecGhAuth.Result.Granted -> ghToken = auth.token
+                ExecGhAuth.Result.Off -> ghToken = null
+            }
+            if (ghToken != null) ExecGhAuth.writeRefusal(b.args)?.let { return ExecGhAuth.credentialAnswer(it) }
+        }
         Log.i("AppBotShell", "wkappbot_cli exec ${bundledSummary(b)} (${b.args.size} args)")
-        val out = ShellTool.runProgram(ctx, program.path, b.args, dir, TIMEOUT_SEC)
+        val out = ShellTool.runProgram(ctx, program.path, b.args, dir, TIMEOUT_SEC, ghToken = ghToken)
         return runCatching { JSONObject(out).put("workDir", dir.path).put("bundled", b.name) }
             .getOrElse { JSONObject().put("ok", false).put("error", out) }
     }

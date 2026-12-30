@@ -1,0 +1,135 @@
+{
+  "asset": "second",
+  "asset_sha256": "573109cc5d1adaeb4d5620ffca9214b86c53c05f7ef761894a8991234f59c7f9",
+  "asset_size": 2891264,
+  "cli_sha256": "db58ed94da8375696404a145aad221c2502934beb85ba058878cfdfb00420f30",
+  "codec_blob": "7567f4d20d4daf10d79326ca9f51d1d69912e958",
+  "numpy": "2.3.5",
+  "reader_sha256": "b6c3039315486398874717e6c8baeb9ee9884641617bf5ee321ca7720d9af700",
+  "recognized_truth": "unavailable: no independent instrument stems/score; no reported recognition accuracy",
+  "results": [
+    {
+      "duration": 120.144,
+      "grid": {
+        "global_drum_candidates": {
+          "0": 146,
+          "1": 31,
+          "2": 143
+        },
+        "global_grid_active_fraction": 0.6876456876456877,
+        "local20_drum_candidates": {
+          "0": 183,
+          "1": 62,
+          "2": 226
+        },
+        "local20_median_active_fraction": 0.78,
+        "median_grid_z": 9.887913993423016,
+        "source_algorithm_seconds": 4.656901828000002
+      },
+      "native": {
+        "cli_rows": 689,
+        "cli_seconds": 0.18985380700001997,
+        "echo_events": 0,
+        "provisional_records": 2698,
+        "provisional_spawned": 2698,
+        "reader_seconds": 0.17825661599999876,
+        "rejected_events": 507,
+        "syllable_events": 124,
+        "tempo_events": 57,
+        "terminal_rows": 1
+      },
+      "rate": 1.0,
+      "samples": 1922304,
+      "tempo_transform": "none"
+    },
+    {
+      "duration": 80.0950625,
+      "grid": {
+        "global_drum_candidates": {
+          "0": 69,
+          "1": 30,
+          "2": 80
+        },
+        "global_grid_active_fraction": 0.3840389659048333,
+        "local20_drum_candidates": {
+          "0": 86,
+          "1": 9,
+          "2": 87
+        },
+        "local20_median_active_fraction": 0.35,
+        "median_grid_z": 8.54203985260366,
+        "source_algorithm_seconds": 3.357494298000006
+      },
+      "native": {
+        "cli_rows": 466,
+        "cli_seconds": 0.12628747899998416,
+        "echo_events": 0,
+        "provisional_records": 2073,
+        "provisional_spawned": 2073,
+        "reader_seconds": 0.11011225099997546,
+        "rejected_events": 311,
+        "syllable_events": 120,
+        "tempo_events": 34,
+        "terminal_rows": 1
+      },
+      "rate": 1.5,
+      "samples": 1281521,
+      "tempo_normalized_self_agreement": {
+        "baseline_candidates": 320,
+        "matched": 93,
+        "self_f1": 0.3727454909819639,
+        "self_precision": 0.5195530726256983,
+        "self_recall": 0.290625,
+        "tolerance_source_ms": 80,
+        "variant_candidates": 179
+      },
+      "tempo_transform": "atempo=1.5"
+    },
+    {
+      "duration": 40.0521875,
+      "grid": {
+        "global_drum_candidates": {
+          "0": 25,
+          "1": 8,
+          "2": 33
+        },
+        "global_grid_active_fraction": 0.0437172120909318,
+        "local20_drum_candidates": {
+          "0": 52,
+          "1": 6,
+          "2": 61
+        },
+        "local20_median_active_fraction": 0.015,
+        "median_grid_z": 7.073270591295318,
+        "source_algorithm_seconds": 2.5214180830000146
+      },
+      "native": {
+        "cli_rows": 252,
+        "cli_seconds": 0.06438039799996886,
+        "echo_events": 0,
+        "provisional_records": 1136,
+        "provisional_spawned": 1136,
+        "reader_seconds": 0.07095121200001131,
+        "rejected_events": 153,
+        "syllable_events": 82,
+        "tempo_events": 16,
+        "terminal_rows": 1
+      },
+      "rate": 3.0,
+      "samples": 640835,
+      "tempo_normalized_self_agreement": {
+        "baseline_candidates": 320,
+        "matched": 0,
+        "self_f1": 0,
+        "self_precision": 0.0,
+        "self_recall": 0.0,
+        "tolerance_source_ms": 80,
+        "variant_candidates": 66
+      },
+      "tempo_transform": "atempo=1.5,atempo=2"
+    }
+  ],
+  "schema": "theme-song-aggregate-review-v1",
+  "scope": "Exact restricted source functions only; no full WSSC1 run or reproduction, no lexical/pitch export",
+  "source_url": "https://github.com/kiexpert/wkappbot-sdk/releases/tag/theme-song-wkhush-1024-v1"
+}

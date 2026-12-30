@@ -1262,6 +1262,10 @@ jobs:
         working-directory: .
         run: python3 -I android-appbot/scripts/local-ai-smoke-timeout-selftest.py --run
 
+      - name: The pinned gh carries REST and GraphQL over a unix socket
+        working-directory: .
+        run: python3 -I android-appbot/scripts/gh-socket-proof.py
+
       - name: Build the JVM host (compiles the app's McpActionGate, McpSessionIds and McpGateStage sources)
         run: gradle :jvmhost:installDist --no-daemon
       - name: On-load + intent lock proof and the item 13 replay against the host (same script as the emulator job)

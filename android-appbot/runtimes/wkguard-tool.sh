@@ -2,7 +2,8 @@
 # Some tools can start another program from an argument, which the command gate never reads. The tool's name is a link
 # to this file; the ordinary forms of those arguments are refused and everything else goes to the program unchanged.
 # It is a guard, not a sandbox: the program beside this file, named by its full path, is not covered.
-self=$(readlink -f "$0")
+# the app may start a tool with an empty PATH
+self=$(PATH="$PATH:/system/bin" readlink -f "$0")
 name=${0##*/}
 program="${self%/*}/libwkt_$name.so"
 [ "$name" = ssh-keygen ] && program="${self%/*}/libwkt_ssh_keygen.so"

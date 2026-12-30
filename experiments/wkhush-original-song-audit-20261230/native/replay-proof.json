@@ -1,0 +1,12 @@
+{
+  "all_stable_fields_identical": true,
+  "excluded_host_timing_fields": [
+    "wall_s",
+    "rtf",
+    "helper_runtime_s"
+  ],
+  "first_sha": "f011c04a4a37c2efa2fa3178ae0b4ceece6303c590c9027d317c18052c362a81",
+  "second_original_sha": "aea3e7203b5f62b1b62d80efd8e178085d086e95e66f85cf00a97cec88bb760d",
+  "second_repeat_runs": 28,
+  "second_replay_sha": "b9c11434b89246fbcc851a08c9bc3eccc03b8bb011fca5e3dbc593a382bcce6c"
+}

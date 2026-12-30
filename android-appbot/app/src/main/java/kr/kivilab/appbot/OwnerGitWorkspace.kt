@@ -144,6 +144,38 @@ internal object OwnerGitWorkspace {
         }.getOrNull()
     }
 
+    /**
+     * The credential for one bundled `exec gh` run: the saved Owner Git token, renewed once first when it is due
+     * ([renewIfDue]). The token is handed back only inside [ExecGhAuth.Result.Granted] for the gh child's own
+     * environment — never logged, never written to a file. [ExecGhAuth.Result.Off] when this build has no Owner Git
+     * GitHub sign-in (debug / emulator: gh runs unauthenticated as before); no sign-in, an expired one, a failed
+     * renewal or an unreadable store is a [ExecGhAuth.Result.Refused] with a fixed code and the next step.
+     */
+    fun execGhAuth(ctx: Context): ExecGhAuth.Result = synchronized(lock) {
+        val config = githubSignIn ?: return@synchronized ExecGhAuth.Result.Off
+        val state = runCatching { prefs(ctx) }.getOrNull()
+            ?: return@synchronized ExecGhAuth.Result.Refused("enrollment_store_unavailable",
+                "The private Git enrollment could not be read. Run `wkappbot git login` to connect GitHub.")
+        execGhAuth(state, config, GitHubOwnerAuth(config, GitHubEndpoints.current(ctx)),
+            System.currentTimeMillis(), android.os.SystemClock.elapsedRealtime())
+    }
+
+    /** The same decision from a given store and auth client: one renewal attempt when due, then the token or the reason. */
+    internal fun execGhAuth(state: android.content.SharedPreferences, config: GitHubOwnerAuth.Config,
+                            auth: GitHubOwnerAuth, now: Long, elapsed: Long): ExecGhAuth.Result {
+        val stored = state.getString("token", null).orEmpty()
+        // A legacy fine-grained PAT enrollment has no expiry or refresh; it is granted only with a bound repository.
+        if (tokenPattern.matches(stored)) {
+            return if (bindings(state).selected() != null) ExecGhAuth.Result.Granted(stored)
+                else ExecGhAuth.Result.Refused(ExecGhAuth.NOT_ENROLLED, SignInCause.NOT_SIGNED_IN.message)
+        }
+        val renew = renewIfDue(state, config, auth, now, elapsed)
+        val cause = cause(state, config, null, renewPending = renew == Renew.PENDING)
+        if (cause != null) return ExecGhAuth.Result.Refused(
+            if (cause == SignInCause.NOT_SIGNED_IN) ExecGhAuth.NOT_ENROLLED else cause.code, cause.message)
+        return ExecGhAuth.Result.Granted(state.getString("token", null).orEmpty())
+    }
+
     private fun enrolledIds(ctx: Context): Set<Long> = synchronized(lock) {
         runCatching { bindings(prefs(ctx)).entries.map { it.id }.toSet() }.getOrDefault(emptySet())
     }
