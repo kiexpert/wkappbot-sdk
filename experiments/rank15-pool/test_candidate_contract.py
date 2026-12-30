@@ -1,6 +1,7 @@
 import json
 import pathlib
 import sqlite3
+import struct
 import hashlib
 import os
 import unittest
@@ -20,7 +21,7 @@ class Test(unittest.TestCase):
         # Synthetic bytes are a structural test fixture only, never training data.
         h = lambda b: hashlib.sha256(b).hexdigest()
         digest = h(str(n).encode())
-        blob = b'\x9e\x02\x76\x02'
+        blob = struct.pack('<HH', 787, 794) if noise == 'unknown' else b'\x9e\x02\x76\x02'
         label = 'human:' + digest if noise == 'unknown' else '가'
         origin = 'HUMAN_PUBLIC_CANDIDATE_V1' if noise == 'unknown' else 'WK15OBS2'
         extra = dict(candidate_sha256=digest, confirmed=False, auto_accept=False,
@@ -88,6 +89,25 @@ class Test(unittest.TestCase):
                 bad=dict(ref,**changes)
                 with self.assertRaises(ValueError): p.insert_rows(c,[self.rows[1],bad])
                 self.assertEqual(c.execute('select count(*) from tokens').fetchone()[0],0)
+
+    def test_rehashed_duplicate_band_codes_are_rejected_atomically(self):
+        with sqlite3.connect(':memory:') as c:
+            c.executescript(p.SCHEMA_SQL)
+            def rehashed(values):
+                row = dict(self.rows[0], frames_blob=struct.pack('<HH', *values))
+                row['frames_sha256'] = hashlib.sha256(row['frames_blob']).hexdigest()
+                row['sha256'] = p.sha_key(row['lang'], row['label'], row['mode'],
+                    row['noise'], row['speed'], row['stretch_kind'],
+                    row['frames_sha256'], row['origin'], row['origin_row'])
+                return row
+            for values in ((630, 794), (787, 630), (0, 794), (787 | 32768, 794)):
+                with self.assertRaises(ValueError):
+                    p.insert_rows(c, [self.rows[1], rehashed(values)])
+                self.assertEqual(c.execute('select count(*) from tokens').fetchone()[0], 0)
+            positive = rehashed((794, 787))
+            self.assertEqual(p.insert_rows(c, [positive]), (1, 0))
+            self.assertEqual(p.insert_rows(c, [positive]), (0, 1))
+            self.assertEqual(p.insert_rows(c, self.rows), (2, 0))
 
     def test_small_candidate_append(self):
         with sqlite3.connect(':memory:') as c:

@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+import struct
 from urllib.parse import urlsplit
 
 ORIGIN = 'HUMAN_PUBLIC_CANDIDATE_V1'
@@ -370,7 +371,9 @@ def validate_row(row):
         blob = row['frames_blob']
         count = row['code_count']
         if not (isinstance(blob, bytes) and type(count) is int and 0 < count <= 128
-                and len(blob) == count * 2 and not any(blob[i] & 128 for i in range(1, len(blob), 2))
+                and len(blob) == count * 2
+                and all(v < 32768 and len({(v >> shift) & 7 for shift in range(0, 13, 3)}) == 5
+                        for v, in struct.iter_unpack('<H', blob))
                 and hashlib.sha256(blob).hexdigest() == row['frames_sha256']):
             raise ValueError('invalid packed codes')
         fields = ('lang', 'label', 'mode', 'noise', 'speed', 'stretch_kind',
