@@ -149,7 +149,7 @@ object BrowserController {
         override fun onPageFinished(v: WebView, url: String) {
             nav(v).active = false
             CookieManager.getInstance().flush()
-            loads[v]?.let { if (it.started || it.jump) it.done.countDown() }
+            loads[v]?.finishCallback()
             settle(v)
         }
         override fun shouldOverrideUrlLoading(v: WebView, req: android.webkit.WebResourceRequest): Boolean {
@@ -486,7 +486,16 @@ object BrowserController {
             v to load
         }
         val finished = load.done.await(45, TimeUnit.SECONDS)
-        val landed = onMain { loads.remove(page, load); if (load.dropped) null else page.url }
+        val landed = onMain {
+            val current = loads[page] === load
+            if (BuildConfig.DEBUG && (!finished || load.dropped)) {
+                android.util.Log.d("AppBotBrowserProof", "open_wait finished=$finished started=${load.started} " +
+                    "jump=${load.jump} ignoredFinishes=${load.ignoredFinishCallbacks} dropped=${load.dropped} " +
+                    "current=$current errorPresent=${load.error != null}")
+            }
+            loads.remove(page, load)
+            if (load.dropped) null else page.url
+        }
         val r = JSONObject().put("url", url).put("finished", finished && !load.dropped)
         load.error?.let { return r.put("error", it) }
         PageLoad.redirectedTo(url, landed)?.let { r.put("redirectedTo", it) }
