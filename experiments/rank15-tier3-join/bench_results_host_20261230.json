@@ -1,0 +1,48 @@
+{
+  "pool": "main_pool.sqlite",
+  "migration": {
+    "rows": 114575,
+    "hash_mismatch": 0,
+    "resonance_frames": 0,
+    "skipped_invalid": 0,
+    "integrity": "ok",
+    "index_count": 2,
+    "official_sha256": "49a23062e949b7fc22923e3fb6c3d20cdda149cfa91296ce8e17662964551ebe"
+  },
+  "migration_ms": 5091.8,
+  "official_rows": 114575,
+  "local_observations": 6667,
+  "error_notebook_rows": 13333,
+  "local_label_rows": 5000,
+  "exp_rows": 5000,
+  "query_set_size": 320,
+  "multi_answer_groups": 3730,
+  "cold_open_attach_ms": 53.953,
+  "exact_3tier_join": {
+    "n": 200,
+    "p50_ms": 0.1559,
+    "p95_ms": 0.2167,
+    "max_ms": 0.5101
+  },
+  "exact_rows_mean": 4.46,
+  "label_top20": {
+    "n": 200,
+    "p50_ms": 0.0089,
+    "p95_ms": 0.0136,
+    "max_ms": 0.2282
+  },
+  "error_pattern_stats": {
+    "n": 50,
+    "p50_ms": 10.2188,
+    "p95_ms": 11.0464,
+    "max_ms": 24.9058
+  },
+  "local_hits_agg": {
+    "n": 100,
+    "p50_ms": 0.003,
+    "p95_ms": 0.0034,
+    "max_ms": 0.029
+  },
+  "explain_gate_queries": 16,
+  "explain_temp_btree": 0
+}
