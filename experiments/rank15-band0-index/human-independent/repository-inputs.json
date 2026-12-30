@@ -1,0 +1,9 @@
+{
+  "acquisition_receipt_sha256": "8a55df41281dba598e95bbe742d0ab5caa139cea38767ece1507bbc90899e34f",
+  "original_and_enriched_prior_observation_projection_equal": true,
+  "original_and_enriched_prior_source_projection_equal": true,
+  "prior_repo_observations_sha256": "cf6044ca99b2f99f4a9a4d119fac50b829e51c2e70af6cc376cf6cdfb533a9fe",
+  "prior_repo_sources_sha256": "beaff531845f17e2cef1a3041d77c0f1820046461e3d78305e717772e54e1746",
+  "selection_from_original_list_sha256": "a19f5343edd6c41b1dfc60cf05858bce1e7565b886bf7f861246c5dd9cb370b7",
+  "source_selection_sha256": "b0401078494b79c4ae1a3bd8d8300e1ab6a9dcf90b65c5e17f0c32700c615d15"
+}
