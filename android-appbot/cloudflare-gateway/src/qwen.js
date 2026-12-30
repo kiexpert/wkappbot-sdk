@@ -85,14 +85,15 @@ export function chunks(done, { includeUsage = false } = {}) {
   const base = { id: done.id, object: "chat.completion.chunk", created: done.created, model: done.model };
   const events = [];
   const push = (choices, extra = {}) => events.push("data: " + JSON.stringify({ ...base, choices, ...extra }) + "\n\n");
-  for (const [position, choice] of done.choices.entries()) {
+  // A reply with no choice still ends with a finish reason, never with [DONE] alone.
+  for (const [position, choice] of (done.choices.length ? done.choices : [{}]).entries()) {
     const index = choice.index ?? position, message = choice.message || {};
     const delta = value => push([{ index, delta: value, finish_reason: null }]);
     delta({ role: "assistant" });
     // Whole code points per piece, so no piece ends inside a character.
     const points = Array.from(message.content || "");
     for (let at = 0; at < points.length; at += 64) delta({ content: points.slice(at, at + 64).join("") });
-    (message.tool_calls || []).forEach((call, n) => delta({ tool_calls: [{ index: n, ...call }] }));
+    (message.tool_calls || []).forEach((call, n) => delta({ tool_calls: [{ ...call, index: n }] }));
     push([{ index, delta: {}, finish_reason: choice.finish_reason || (message.tool_calls ? "tool_calls" : "stop") }]);
   }
   if (includeUsage) push([], { usage: done.usage });

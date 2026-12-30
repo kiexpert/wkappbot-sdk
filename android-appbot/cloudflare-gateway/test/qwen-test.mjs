@@ -87,6 +87,15 @@ await test("stream: a refusal or a used-up share is plain JSON with its status, 
   await spend("chat", CHAT_NEURONS);
   const r = await chat({ ...ok, stream: true }); assert.equal(r.status, 429); assert.equal(await code(r), "daily-cap");
 });
+await test("stream: an empty choices list still finishes, and a call's own index does not move it", async () => {
+  const reply = choices => ({ AI: { run: async () => ({ choices, usage: { neurons: 1 } }) } });
+  const empty = await sse(await chat({ ...ok, stream: true }, owner, reply([])));
+  assert.deepEqual(empty.at(-1).choices, [{ index: 0, delta: {}, finish_reason: "stop" }]);
+  const events = await sse(await chat({ ...ok, stream: true }, owner,
+    reply([{ message: { content: null, tool_calls: [{ ...call, index: 7 }] } }])));
+  assert.equal(events[1].choices[0].delta.tool_calls[0].index, 0);
+  assert.equal(events.at(-1).choices[0].finish_reason, "tool_calls");
+});
 await test("chat stops at its share and /qa keeps the rest of the day", async () => {
   await spend("chat", CHAT_NEURONS);
   const r = await chat(ok); assert.equal(r.status, 429); assert.equal(await code(r), "daily-cap");
