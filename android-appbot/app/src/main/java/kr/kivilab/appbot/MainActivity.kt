@@ -120,6 +120,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         codeGate = PairingCodeGate(LockPrompt(savedInstanceState?.getString(KEY_CODE_ASKED))) { ChatGptOAuth.generatePairingCode() }
         ClientSessions.ensureAtLeastOne(this)
+        // Opt-in AI app screen-session capture: no-op unless the owner turned it on.
+        runCatching { AiAppSessionCaptureHost.onAppStart(this) }
         screen = if (playDisclosurePending()) {
             Screen.PLAY_DISCLOSURE // Google Play build: the prominent accessibility disclosure comes first, before anything else
         } else if (getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DISCLOSURE_SHOWN, false)) {

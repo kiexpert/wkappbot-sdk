@@ -71,12 +71,15 @@ class AppBotA11yService : AccessibilityService() {
         }
         AppReplacedReceiver.finishRelaunchFromA11y(applicationContext)
         instance = this
+        runCatching { AiAppSessionCaptureHost.onServiceConnected(this) }
         secondarySkip.start()
         updateYoutubeRotationRecovery()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         A11yLlmTools.noteEvent()
+        // Opt-in AI app screen-session capture: a single pref read and return while OFF.
+        runCatching { AiAppSessionCaptureHost.onAccessibilityEvent(this, event) }
         youtubeRotation.onEvent(event)
         // Tree is read on demand by the MCP server; no event caching here.
         // Skip-ad is the one thing driven by the event stream itself, not polled on demand: the
@@ -108,6 +111,7 @@ class AppBotA11yService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        runCatching { AiAppSessionCaptureHost.detach() }
         skipRescan.cancel()
         secondarySkip.stop()
         youtubeRotation.stop()
@@ -115,6 +119,7 @@ class AppBotA11yService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        runCatching { AiAppSessionCaptureHost.detach() }
         skipRescan.cancel()
         secondarySkip.stop()
         youtubeRotation.stop()
