@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
+usage() {
+  printf '%s\n' 'Usage: JARS=<pinned Kotlin/JDBC classpath> bash run-host.sh [--run]' \
+    'See README for dependencies. No arguments and no JARS: help only (no test run).'
+}
+case $# in
+  0) if [[ -z "${JARS:-}" ]]; then usage; exit 0; fi ;;
+  1) case "$1" in --help|-h) usage; exit 0;; --run) ;; *) usage >&2; exit 2;; esac ;;
+  *) usage >&2; exit 2 ;;
+esac
 : "${JARS:?Set JARS to the pinned Kotlin/JDBC compiler and runtime classpath in README.md}"
 root=$(git rev-parse --show-toplevel)
 here=$(cd "$(dirname "$0")" && pwd)
