@@ -1,0 +1,70 @@
+{
+  "role": "TRAIN_HINT_ONLY",
+  "actual_source_clips": 65,
+  "actual_source_groups": 30,
+  "previously_seen_groups": 3,
+  "new_groups": 27,
+  "actual_seconds": 600.2938125,
+  "historical_source_overlap": 0,
+  "actual_word_hints": 61,
+  "actual_rate_observations": 183,
+  "valid": 183,
+  "duplicates": 0,
+  "eligible": 183,
+  "eligible_terms": [
+    "개발",
+    "과학",
+    "기술",
+    "네트워크",
+    "디지털",
+    "모바일",
+    "분석",
+    "설계",
+    "스마트폰",
+    "연구",
+    "온라인",
+    "인공지능",
+    "인터넷",
+    "전력",
+    "정보",
+    "컴퓨터",
+    "프로그램"
+  ],
+  "term_counts": {
+    "연구": 5,
+    "설계": 2,
+    "모바일": 6,
+    "개발": 7,
+    "분석": 3,
+    "스마트폰": 7,
+    "온라인": 10,
+    "인공지능": 5,
+    "네트워크": 3,
+    "컴퓨터": 2,
+    "과학": 3,
+    "전력": 1,
+    "정보": 1,
+    "프로그램": 2,
+    "기술": 1,
+    "인터넷": 2,
+    "디지털": 1
+  },
+  "hint_groups": 27,
+  "by_rate": {
+    "1": {
+      "actual": 61,
+      "eligible": 61
+    },
+    "1.5": {
+      "actual": 61,
+      "eligible": 61
+    },
+    "2": {
+      "actual": 61,
+      "eligible": 61
+    }
+  },
+  "confirmed_hits": 0,
+  "score": null,
+  "qualification": "Actual normal Korean read speech, exact corpus transcript and unconditioned Korean Vosk token/time agreement, possible model/corpus overlap, not technical YouTube or human-adjudicated standalone ground truth. All candidates nonactive; no training/automatic acceptance claim."
+}

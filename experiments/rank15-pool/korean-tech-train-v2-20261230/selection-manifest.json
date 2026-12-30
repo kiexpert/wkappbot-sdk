@@ -1,0 +1,747 @@
+{
+  "design_sha": "95b4030435a3b5b87fdf8af93d3712bae54ca6f22fcf5685476e3a07821a51dc",
+  "windows": [
+    {
+      "offset": 250,
+      "length": 100,
+      "response_sha": "d696ae497710318428ff385eccf4a7e88cfe9871b7a5f51d326cb61581d40a2d"
+    },
+    {
+      "offset": 950,
+      "length": 100,
+      "response_sha": "01503bbf7b9999ddfa5c6ae1b44d787ff6e707150e9c2138552da50e54dbd132"
+    },
+    {
+      "offset": 1650,
+      "length": 100,
+      "response_sha": "f595bf3446c8676e93e75d062dc20c3d9f2f29214dc06b23bed0613e8d4ae4dc"
+    },
+    {
+      "offset": 2350,
+      "length": 100,
+      "response_sha": "66d59ec7349d6d6ae99080c22b9fdad98f5be30d54a79f0f91852e247802dc0c"
+    },
+    {
+      "offset": 3050,
+      "length": 100,
+      "response_sha": "d8454813282754624ca8fb7f8149b60afc27cbe1dc92cbb4d19212ab40f9ef41"
+    },
+    {
+      "offset": 3750,
+      "length": 100,
+      "response_sha": "0d5f693726a7b0be7e326721a802ab62611a7714bebadac356dd4167eb09a17d"
+    },
+    {
+      "offset": 4450,
+      "length": 100,
+      "response_sha": "52cc4c51c380f415e938615963ecbaedfa46ea2cbfbc4bfc1c28572a6658fcfe"
+    },
+    {
+      "offset": 5150,
+      "length": 100,
+      "response_sha": "d9333b5c6f8ab904f3f0eb05f98b2f8daded0434a38621542c4acf7f69be1f38"
+    },
+    {
+      "offset": 5850,
+      "length": 100,
+      "response_sha": "09f0a8cd1f82b22514c645d4460d60072d5de81348944f6c0b215163d8e1b837"
+    },
+    {
+      "offset": 6550,
+      "length": 100,
+      "response_sha": "055b9afd49c90280c5f17a1853b1d2bb163c4af07c60ac6049494d806ae4a19d"
+    },
+    {
+      "offset": 7250,
+      "length": 100,
+      "response_sha": "dd7694cb84d42c51d6e60e26300db77e27f2b510d70bef51315432dfd8d12abd"
+    },
+    {
+      "offset": 7950,
+      "length": 100,
+      "response_sha": "75c1e20af3e9a74e7d1705f7c6d4b6f8fde6aca50a5e74b74f6a4631a4dd20a5"
+    },
+    {
+      "offset": 8650,
+      "length": 100,
+      "response_sha": "07779da958eaebc23173b97189e4003ff1650860d1106d42a525489e379271b9"
+    },
+    {
+      "offset": 9350,
+      "length": 100,
+      "response_sha": "a404683467170884d3d26d8a46b93be4452711c9a667ea51a4bc57076056dacc"
+    },
+    {
+      "offset": 10050,
+      "length": 100,
+      "response_sha": "0956bf3f7e5ecdb37a20e9d3527a98107ac03d7608aaaafaa564b8e37f2887c7"
+    },
+    {
+      "offset": 10750,
+      "length": 100,
+      "response_sha": "9c44ad4acc5276fcca3fa333502403a367bbda159f4c56305f036373b83f68e0"
+    },
+    {
+      "offset": 11450,
+      "length": 100,
+      "response_sha": "f44440deb42f8e757fa00e07fc72eaadcda2709afe07a9aa8594a7613ecd372d"
+    },
+    {
+      "offset": 12150,
+      "length": 100,
+      "response_sha": "4f9ce9dbd5e68a567ff2bd9793edfe2344dcdd4a99faff9a8f0c0782cfda3abd"
+    },
+    {
+      "offset": 12850,
+      "length": 100,
+      "response_sha": "7c112949cc2b6d49958b9da4ea987306537201c7c573915d014d53211257358d"
+    },
+    {
+      "offset": 13550,
+      "length": 100,
+      "response_sha": "d7d5df9125e965d12d3df488da0af1b3b3f3c135034e5cb3dc94b42403f63eab"
+    },
+    {
+      "offset": 14250,
+      "length": 100,
+      "response_sha": "33e14fb12bcbc01fe9adfa0bdd6374a6cb4706aca51a5ed73f707d111e1f5dc1"
+    },
+    {
+      "offset": 14950,
+      "length": 100,
+      "response_sha": "a912643f89a070d7ac66aa36a9310afd119791d5ac3005b4a217714eb8989567"
+    },
+    {
+      "offset": 15650,
+      "length": 100,
+      "response_sha": "194155379b62e69dd4f4ac258369de50d9048bebedc969dc4dfc2e140db1b8a1"
+    },
+    {
+      "offset": 16350,
+      "length": 100,
+      "response_sha": "d7bfbdddb0e70fa1fbaecb14d8827c9e77488e0f11ebffe93c9f29b36b53540c"
+    },
+    {
+      "offset": 17050,
+      "length": 100,
+      "response_sha": "165616f5e5bfdddedf8e8f14f12755bc420d6081a77cf4d35c4e4fd4eb94b06e"
+    },
+    {
+      "offset": 17750,
+      "length": 100,
+      "response_sha": "388ba19f618d71565d26d9af0031e5d65640a00fc70bdb63613d055fe56f6463"
+    },
+    {
+      "offset": 18450,
+      "length": 100,
+      "response_sha": "9db7e03c92e5e59fe585deee1b020c493dce6961cb2ca2d936b1de7670be19b0"
+    },
+    {
+      "offset": 19150,
+      "length": 100,
+      "response_sha": "f5af74de67c5f4b932e7a37f5287be16ae9c67f1b358033faab77206d0743371"
+    },
+    {
+      "offset": 19850,
+      "length": 100,
+      "response_sha": "43770e6239ca993409b33529899755f5fa0db5738cc676ef0fd6278ab572ed48"
+    },
+    {
+      "offset": 20550,
+      "length": 100,
+      "response_sha": "6ec2022f7a6c67be79ba55e60723b42f82a8371262cca0bf8fb62fd8366742c0"
+    }
+  ],
+  "rows_examined": 3000,
+  "selected_rows": 65,
+  "selected_groups": 30,
+  "selection": [
+    {
+      "row_idx": 3805,
+      "source_id_sha": "6e1b34aa196ad81173491f558c63d3ccbee5358e1d1499b011747117e987dc84",
+      "source_group_sha": "04f23bb63fd9489db446e15c18b46170ea3cc729ec074ed9a5dd2f0d10130180",
+      "transcript_sha": "fafd75f15548b9035edd9667e32e3897e3613d3c2c53f23f2d4e6d503d1fe035",
+      "eligible_terms": [
+        "연구"
+      ]
+    },
+    {
+      "row_idx": 12872,
+      "source_id_sha": "6e15def59e4ea59b339957ed755246252bc326954e376c0496cead63d43612bf",
+      "source_group_sha": "05c7fb4772f4cfc71aaebe9c3a75c7bd6497ac82fca17762a2766950ba529288",
+      "transcript_sha": "26b3cc4f4bfe9fc801c64c2d46538bb4dbf6277ee8dcc7fea7936a6cc1f62651",
+      "eligible_terms": [
+        "설계"
+      ]
+    },
+    {
+      "row_idx": 18463,
+      "source_id_sha": "42bee6aa20b8ccde3fe2c8c4036b249fffd0a00115b6292aa3b5dc09b7191897",
+      "source_group_sha": "068ca9c38697255f678e5722c3f6a5678f0202ef3d3da94e449af1896460dae0",
+      "transcript_sha": "94b64b738d31450807750c13442cd2b55d736e8c34415ede83015d25b2a89e05",
+      "eligible_terms": [
+        "모바일"
+      ]
+    },
+    {
+      "row_idx": 1665,
+      "source_id_sha": "9639f5b9214b49dff3b856cde9ef79b2f0201dc596081e061f16a4bebaf231c0",
+      "source_group_sha": "11515f09187017664d97c93b0f5b3dff2976c3665c42b9ca6753fe0281585751",
+      "transcript_sha": "bae421757c756dd619fffbe41da0682324d1c3d049839624f715b76f199722ff",
+      "eligible_terms": [
+        "연구"
+      ]
+    },
+    {
+      "row_idx": 8003,
+      "source_id_sha": "60131d59b05f35c0f61c170d703c8ee36ec47624e4ef68230886aed0e50d0170",
+      "source_group_sha": "184af6924b61a23b5c6ea1a2ebd6b7c5848aeb005b392eea15519547f5f30fd1",
+      "transcript_sha": "e65647a24f52e4a17eb8a0227aae997e0aa6d11838640ea3ae834d749c150208",
+      "eligible_terms": [
+        "개발"
+      ]
+    },
+    {
+      "row_idx": 17757,
+      "source_id_sha": "0bb20c4fe79b8c9cf0ba4a3302f6a4bea4bfd5b8c54e19ecb145b7bbb931a0c2",
+      "source_group_sha": "1b30dd8dbb995198bb8854674b81aca2ff2c06c160780bf630ca25a3f168ad16",
+      "transcript_sha": "3d362371f1331bffa2df77319190b995c56765a5bc018c4e1e5bcab092fe5933",
+      "eligible_terms": [
+        "분석"
+      ]
+    },
+    {
+      "row_idx": 12236,
+      "source_id_sha": "1d4062a9c36a8a47ddd269726b54e1023619e4df7898dc886e083c2acc8baecc",
+      "source_group_sha": "29f486873eb9050275aa55e59df7108f7a5a7414195ec9cb4ac11b1d7b26484e",
+      "transcript_sha": "5025151b5b9e02a58100483c31409e7254aec5b63e16b46475735fb12c2e0789",
+      "eligible_terms": [
+        "스마트폰"
+      ]
+    },
+    {
+      "row_idx": 3054,
+      "source_id_sha": "3a1ec1c95b31a9a0db3d2561c5c4079e3c633f270a51a5de312b2f0c0966590c",
+      "source_group_sha": "2aab4c1bb2f0afb32541bbc58aeedfe395b8781fda6a164d3aac31100b078bde",
+      "transcript_sha": "f93154cfe3e3ecca7235323807b33839efe588e39dda71f2b3fe7292b8076f0b",
+      "eligible_terms": [
+        "온라인"
+      ]
+    },
+    {
+      "row_idx": 2377,
+      "source_id_sha": "778c9d61ff400580cea13f6f81ec1702ad46a16c58ee53dc323a7588b738cc71",
+      "source_group_sha": "30917466accdf8fb801adaa121fa9b32108a931f0fced465a18e975cbba028cc",
+      "transcript_sha": "196c63e0856de529c12795c9a12433456ad95bd6d4e39f81a6221f69355c5e50",
+      "eligible_terms": [
+        "인공지능"
+      ]
+    },
+    {
+      "row_idx": 17055,
+      "source_id_sha": "c738100652d00a50761ca9e3e71b632ecbf6a1c92c6b04c0b3d86267e67aa072",
+      "source_group_sha": "3274d1b1adebf116c3efe5b279b1ea3f042a50e18befe275ede18e726ce4da5c",
+      "transcript_sha": "e22792b323f7b6ae2de41f1f240cf7494c3f7d72abcb815ed34de4444f6eb49e",
+      "eligible_terms": [
+        "네트워크"
+      ]
+    },
+    {
+      "row_idx": 1714,
+      "source_id_sha": "a9ab65cbbe8371d0fe0a70e342d20bb0f3c5eee5113e0b8feaa627a7c514bbbc",
+      "source_group_sha": "351d4bc344785ed10fe877145db0938e029d219d2c1b9740f27631baabaf4634",
+      "transcript_sha": "106c7d91d52bff1ccd8801f091531e5861df3e5267206b27f6445f98a3c293ac",
+      "eligible_terms": [
+        "전자"
+      ]
+    },
+    {
+      "row_idx": 16444,
+      "source_id_sha": "7b2dee85f7d48f9df5e2bdac599458da21729fc85dccdc09883ec4a4c664726d",
+      "source_group_sha": "57901452acb47d42ade6c195254ecc91d7f18c51277ab64438c6759820f8713a",
+      "transcript_sha": "3d362371f1331bffa2df77319190b995c56765a5bc018c4e1e5bcab092fe5933",
+      "eligible_terms": [
+        "분석"
+      ]
+    },
+    {
+      "row_idx": 6589,
+      "source_id_sha": "cc17e7e31a6e57a8db02204ba754cbb581cfd71b4911b63e6b7f1e53eece972a",
+      "source_group_sha": "5cfb123dee353a7ccc77908d43e4b410cc15ca222376767d4138207df75b419d",
+      "transcript_sha": "77f923d80c6c4912d89477c7bbfb0c7097a8f53737aa5b7f4e8157b5999ccd0f",
+      "eligible_terms": [
+        "온라인"
+      ]
+    },
+    {
+      "row_idx": 15044,
+      "source_id_sha": "812149e6740687661081cf298b7dc5e8811b4afdac0abcf4a41215a8805a0084",
+      "source_group_sha": "708272fefdf1f70b65890fcdb0a56b085720efc9d7d202f7f22ce0106e128734",
+      "transcript_sha": "e1ee62be0505d74b3d99fdea7b0053fbf672874d12e16ea9afa0bd7f1493b8e6",
+      "eligible_terms": [
+        "전력"
+      ]
+    },
+    {
+      "row_idx": 19152,
+      "source_id_sha": "514710ca5152dbe954d2ef18f8bbe01de79950ede51c7461cd53709a71f2e2e0",
+      "source_group_sha": "73eeff2f54c9513b950b2b42b6d152a3a4d27f06376649277e65446ed54be931",
+      "transcript_sha": "7007a52bc0612e36449ca1233e4b57a0500c9f9701d35911a675d168b3ca3e22",
+      "eligible_terms": [
+        "스마트폰"
+      ]
+    },
+    {
+      "row_idx": 14304,
+      "source_id_sha": "6ebe6622941db7f3a1362181e74eef8b07b821e84682c8afd913bd0866094ab8",
+      "source_group_sha": "76187d1e5d41721eaeb26cf11cdba1db03d5789d4786a75db39a2b3efbc3ff7d",
+      "transcript_sha": "f53c423750b7f08cddb2401b671b0086cb0fbc654f86fcf4441997afc8634b26",
+      "eligible_terms": [
+        "컴퓨터"
+      ]
+    },
+    {
+      "row_idx": 317,
+      "source_id_sha": "8af7b05789276cdc03f1806c1e2b3d64543f0c28a034dfd05fe6878363b66cc6",
+      "source_group_sha": "7b2320a4a88439699d9229363e3e38102367f8bbca832e75cba3a888b069f307",
+      "transcript_sha": "7007a52bc0612e36449ca1233e4b57a0500c9f9701d35911a675d168b3ca3e22",
+      "eligible_terms": [
+        "스마트폰"
+      ]
+    },
+    {
+      "row_idx": 8722,
+      "source_id_sha": "1549af6e56c361215216a50fa128ca5cbdb743a6fe69ae0e3ec5e4e4211a0b52",
+      "source_group_sha": "824af849289453a2f7a9fa67a7bb64cbf7508b9d65402f2783cde550d585e883",
+      "transcript_sha": "52632e049ff913ec532056c822dbe58c8d780df33fdcdd99039725571dbfe4ee",
+      "eligible_terms": [
+        "설계"
+      ]
+    },
+    {
+      "row_idx": 4460,
+      "source_id_sha": "43e49bcd15be720f30a873f0c8f5309cfc91f7bc44efd34fc5cc781c7efa4372",
+      "source_group_sha": "8b2af15bc4569d0e4bf4b2c67fd37e37a3a162a8208620374bf0519cc8762ec6",
+      "transcript_sha": "3475cd5585d002b9c5e78cc96941ffb9e31593407d72fde363e936f0fd4521a8",
+      "eligible_terms": [
+        "온라인"
+      ]
+    },
+    {
+      "row_idx": 20550,
+      "source_id_sha": "e0cf5ed9c9f9bd34151cee871c0b41721fe7993c2a0c53f9e22f396c42c680aa",
+      "source_group_sha": "8fbbf02db3d0b71901baf7616d70d333c35561e463af90cd3204f49977d8b515",
+      "transcript_sha": "e1ee62be0505d74b3d99fdea7b0053fbf672874d12e16ea9afa0bd7f1493b8e6",
+      "eligible_terms": [
+        "전력"
+      ]
+    },
+    {
+      "row_idx": 12171,
+      "source_id_sha": "e71e104b8e1401b01e12499fa73d542d9a2af1fa0d1360c8cb5532cca76390cd",
+      "source_group_sha": "95da027bea6b1e2bc495a4af8ff87e84652f928b465079f72bfaca9e00ed1f35",
+      "transcript_sha": "33a6046d892cfd64782be93a7881478ee965c7fb62036aebd93edf2b30e5d4ed",
+      "eligible_terms": [
+        "온라인"
+      ]
+    },
+    {
+      "row_idx": 971,
+      "source_id_sha": "d0c0705ef63f6c5c02b950b3f672f984acfba20cf178dffd008c920971a97ddb",
+      "source_group_sha": "b263a2e48faeca66fc00780d565ba9d5dda411d7867c1fa92c8bff8f4f9e85c3",
+      "transcript_sha": "69ab91b5b8a58dfb66c0efc14c07f81af57776ea8d7da882add519af8f1f430f",
+      "eligible_terms": [
+        "개발"
+      ]
+    },
+    {
+      "row_idx": 15701,
+      "source_id_sha": "03230866f829dd2688b46ed7dfbe17498a059ff0236e81846fe9a1de7a9e667d",
+      "source_group_sha": "c5e23b064f0b0120bd35f991fa7f1cb95b62946c43e9cd2525757c7464996a9c",
+      "transcript_sha": "6935ba002f2184a6fdf072eed32b541af913e9ccc0c52064b16de290549d86d7",
+      "eligible_terms": [
+        "모바일"
+      ]
+    },
+    {
+      "row_idx": 19864,
+      "source_id_sha": "32c810ddb0a83689caf7873de1101c7c1a9fdbb2fbda5994a37632c66fc2e73f",
+      "source_group_sha": "c92867cd51bc61b110ff296b158aaae30ac87023cb8d2f057a80f82ea9a2df26",
+      "transcript_sha": "499d0ea446aafdb38a5ce359aa4e4b928869d631c1ea7369b7c375cf1ca542e6",
+      "eligible_terms": [
+        "온라인"
+      ]
+    },
+    {
+      "row_idx": 7313,
+      "source_id_sha": "f9e405b3eb2386592b34603c8caf30bb282e033b61d582f827046820984900ae",
+      "source_group_sha": "c92f100461925134e1c6b65822593bf04a2cd79a7afbfcc2b2328e48133c7696",
+      "transcript_sha": "c640e561c3491376b56f49ca44dcd6e86774487b1f6b719bfb834a07055d2418",
+      "eligible_terms": [
+        "개발"
+      ]
+    },
+    {
+      "row_idx": 9373,
+      "source_id_sha": "71b7610429eb9f040193abea7a03cc70878b4e536cd29854fe5acc6294e1c699",
+      "source_group_sha": "d1d1b0e04f56996536b3a80a5380c39f76b21a138fb678ce207db56d8a56d4f2",
+      "transcript_sha": "06bd819109f08af93e41ea67fa288e67a6be2a4bb8ff139e2e3149ee534c6370",
+      "eligible_terms": [
+        "과학"
+      ]
+    },
+    {
+      "row_idx": 10798,
+      "source_id_sha": "4bd3c73a1b2552a77b25053fb25b50fe62f588e4109c40089f5f44b2ad0dea5b",
+      "source_group_sha": "d3e1206984a7680647521a59ade23ea72140f48d7255771562539c5cb5b642d3",
+      "transcript_sha": "e1ee62be0505d74b3d99fdea7b0053fbf672874d12e16ea9afa0bd7f1493b8e6",
+      "eligible_terms": [
+        "전력"
+      ]
+    },
+    {
+      "row_idx": 5180,
+      "source_id_sha": "22258d4bf796a61a7edb2851d09ab942af9e46fc5896a71cd4028fc77f1fda19",
+      "source_group_sha": "e6078e6d16b9be50037bbf96d56c0359a3eb2017bec10554f4c82075648e5b86",
+      "transcript_sha": "3c2b20d5e331b8cba44abbf694ce84b945fefff735145f7692ff80ff58fb83fc",
+      "eligible_terms": [
+        "정보"
+      ]
+    },
+    {
+      "row_idx": 9395,
+      "source_id_sha": "b50c5dd7be3fc079c29622879f1a7b1b351fe50785d2b273b0c36663c80b1e99",
+      "source_group_sha": "ea003adbb1db0d59d8f9f8212ad86df33e3041487c6212d8e933821cd18718a0",
+      "transcript_sha": "5025151b5b9e02a58100483c31409e7254aec5b63e16b46475735fb12c2e0789",
+      "eligible_terms": [
+        "스마트폰"
+      ]
+    },
+    {
+      "row_idx": 12943,
+      "source_id_sha": "88992a343e55f1d83f3dfe7214499b8f955ead99f48a0017311b40b943d2eed1",
+      "source_group_sha": "f122111287993738204b910fec8363b43577934af9f74f5ce1321a8afe6b97df",
+      "transcript_sha": "cd0ca59aa9a8a333ac96f37c105c2f0ff5bc46b5bd55d6ab925a09b8c59dc431",
+      "eligible_terms": [
+        "인공지능",
+        "프로그램"
+      ]
+    },
+    {
+      "row_idx": 12878,
+      "source_id_sha": "0575f9a9f6a59419c63f7b04a7797c2de7d2caa9b7d222db2449d3eb041adc81",
+      "source_group_sha": "05c7fb4772f4cfc71aaebe9c3a75c7bd6497ac82fca17762a2766950ba529288",
+      "transcript_sha": "77f923d80c6c4912d89477c7bbfb0c7097a8f53737aa5b7f4e8157b5999ccd0f",
+      "eligible_terms": [
+        "온라인"
+      ]
+    },
+    {
+      "row_idx": 18510,
+      "source_id_sha": "0014de7628db070ecd0f17280a6210c371b5798afe6018e19aeab2761b014bba",
+      "source_group_sha": "068ca9c38697255f678e5722c3f6a5678f0202ef3d3da94e449af1896460dae0",
+      "transcript_sha": "196c63e0856de529c12795c9a12433456ad95bd6d4e39f81a6221f69355c5e50",
+      "eligible_terms": [
+        "인공지능"
+      ]
+    },
+    {
+      "row_idx": 8008,
+      "source_id_sha": "030a80dbe3c8bcc65f1d086928e41b826234ebc659929308ba78dec7b9fd2f2c",
+      "source_group_sha": "184af6924b61a23b5c6ea1a2ebd6b7c5848aeb005b392eea15519547f5f30fd1",
+      "transcript_sha": "dcf6258369609ba397be30e44e59510f8b2c5853bb9727a981ff17e631692f11",
+      "eligible_terms": [
+        "스마트폰"
+      ]
+    },
+    {
+      "row_idx": 17804,
+      "source_id_sha": "24fa7c03173da58dc966c05ef865c8bb849214724f765e1e8ed3579dc0f79de0",
+      "source_group_sha": "1b30dd8dbb995198bb8854674b81aca2ff2c06c160780bf630ca25a3f168ad16",
+      "transcript_sha": "95ed7d60e82a9ebb53acbcb24d77848bbbb66bfe43c2a10dcf909648c60082e9",
+      "eligible_terms": [
+        "기술"
+      ]
+    },
+    {
+      "row_idx": 3102,
+      "source_id_sha": "6c9a3c685686e2e784df5e05da1dd03e4b5a91bb9ff676547ff8d44fefc62b15",
+      "source_group_sha": "2aab4c1bb2f0afb32541bbc58aeedfe395b8781fda6a164d3aac31100b078bde",
+      "transcript_sha": "196c63e0856de529c12795c9a12433456ad95bd6d4e39f81a6221f69355c5e50",
+      "eligible_terms": [
+        "인공지능"
+      ]
+    },
+    {
+      "row_idx": 2445,
+      "source_id_sha": "572aa99a5dc8b62946355f73cd52712587f51ad53114e6c5ad934815678e02ab",
+      "source_group_sha": "30917466accdf8fb801adaa121fa9b32108a931f0fced465a18e975cbba028cc",
+      "transcript_sha": "3d362371f1331bffa2df77319190b995c56765a5bc018c4e1e5bcab092fe5933",
+      "eligible_terms": [
+        "분석"
+      ]
+    },
+    {
+      "row_idx": 17105,
+      "source_id_sha": "9fc20acf99c4ab4e65e39fca1abbaee649d1344de1db571ac5f25337c73bcdda",
+      "source_group_sha": "3274d1b1adebf116c3efe5b279b1ea3f042a50e18befe275ede18e726ce4da5c",
+      "transcript_sha": "f93154cfe3e3ecca7235323807b33839efe588e39dda71f2b3fe7292b8076f0b",
+      "eligible_terms": [
+        "온라인"
+      ]
+    },
+    {
+      "row_idx": 6629,
+      "source_id_sha": "74795d551020a8ea34897571e7bf44d895725d52bffa425f8c7a75a10890df4a",
+      "source_group_sha": "5cfb123dee353a7ccc77908d43e4b410cc15ca222376767d4138207df75b419d",
+      "transcript_sha": "dcf6258369609ba397be30e44e59510f8b2c5853bb9727a981ff17e631692f11",
+      "eligible_terms": [
+        "스마트폰"
+      ]
+    },
+    {
+      "row_idx": 19167,
+      "source_id_sha": "b7a5122cbab0145900f2c7d3e61603dc8a4750101e87ebad258dc609af066f33",
+      "source_group_sha": "73eeff2f54c9513b950b2b42b6d152a3a4d27f06376649277e65446ed54be931",
+      "transcript_sha": "e65647a24f52e4a17eb8a0227aae997e0aa6d11838640ea3ae834d749c150208",
+      "eligible_terms": [
+        "개발"
+      ]
+    },
+    {
+      "row_idx": 4520,
+      "source_id_sha": "3b47544cd1d2642572302095256e0b6fd5d20b212462c2ddf8807d40cfd4e096",
+      "source_group_sha": "8b2af15bc4569d0e4bf4b2c67fd37e37a3a162a8208620374bf0519cc8762ec6",
+      "transcript_sha": "69ab91b5b8a58dfb66c0efc14c07f81af57776ea8d7da882add519af8f1f430f",
+      "eligible_terms": [
+        "개발"
+      ]
+    },
+    {
+      "row_idx": 20558,
+      "source_id_sha": "39dbb45d6cfd1ac570f362dc7cbf8bf99bc46a16944b8435baa3f2ec3dcde47a",
+      "source_group_sha": "8fbbf02db3d0b71901baf7616d70d333c35561e463af90cd3204f49977d8b515",
+      "transcript_sha": "e22792b323f7b6ae2de41f1f240cf7494c3f7d72abcb815ed34de4444f6eb49e",
+      "eligible_terms": [
+        "네트워크"
+      ]
+    },
+    {
+      "row_idx": 12188,
+      "source_id_sha": "273fe268b3d53a45eec5cfaa9d2b7b07e105bbadc79ebad0dfda3ad2a8d87a80",
+      "source_group_sha": "95da027bea6b1e2bc495a4af8ff87e84652f928b465079f72bfaca9e00ed1f35",
+      "transcript_sha": "091e9c18365e03bf43e81c336abade08058d794593d8bb77e886f59de3569730",
+      "eligible_terms": [
+        "설계"
+      ]
+    },
+    {
+      "row_idx": 975,
+      "source_id_sha": "ecd9b2991bbcae856dc4e570bc72916f53dcd29e477e1633ed4b3c90ec443f8b",
+      "source_group_sha": "b263a2e48faeca66fc00780d565ba9d5dda411d7867c1fa92c8bff8f4f9e85c3",
+      "transcript_sha": "1fd5022fcd6bef70d7910afa242ccfccd9c349c632b3e99d5e9dd044f27531a3",
+      "eligible_terms": [
+        "인공지능",
+        "프로그램"
+      ]
+    },
+    {
+      "row_idx": 15703,
+      "source_id_sha": "aec058e2f866f8dfc8be3d2e6db18fce4327f28ad0969bbf6e6109d1c3268cbe",
+      "source_group_sha": "c5e23b064f0b0120bd35f991fa7f1cb95b62946c43e9cd2525757c7464996a9c",
+      "transcript_sha": "732be3a51a856c3100804c2c526028c9901bf76a1afe634d1acefd98f1f294d4",
+      "eligible_terms": [
+        "개발"
+      ]
+    },
+    {
+      "row_idx": 19945,
+      "source_id_sha": "e4529f13037c54f43092ec36d0eba52f72847ac69a56da48008ff8a431c49f8b",
+      "source_group_sha": "c92867cd51bc61b110ff296b158aaae30ac87023cb8d2f057a80f82ea9a2df26",
+      "transcript_sha": "08ee685b6b2e0743aba61b9fcb9fbff14840bb5b7ce55414857f1dc31f191dfe",
+      "eligible_terms": [
+        "인터넷"
+      ]
+    },
+    {
+      "row_idx": 7323,
+      "source_id_sha": "936dc530cdf27ca29cf0e19ab003fd11af23da7cb97396b291728f4b4536d015",
+      "source_group_sha": "c92f100461925134e1c6b65822593bf04a2cd79a7afbfcc2b2328e48133c7696",
+      "transcript_sha": "106c7d91d52bff1ccd8801f091531e5861df3e5267206b27f6445f98a3c293ac",
+      "eligible_terms": [
+        "전자"
+      ]
+    },
+    {
+      "row_idx": 10801,
+      "source_id_sha": "506d2ec153815a529a83bbd4f1db9811e1c8ea3ee1bc4e87bb620d2ec43db5aa",
+      "source_group_sha": "d3e1206984a7680647521a59ade23ea72140f48d7255771562539c5cb5b642d3",
+      "transcript_sha": "e22792b323f7b6ae2de41f1f240cf7494c3f7d72abcb815ed34de4444f6eb49e",
+      "eligible_terms": [
+        "네트워크"
+      ]
+    },
+    {
+      "row_idx": 5227,
+      "source_id_sha": "9dc6e38df268833713b3c0b8daa37045c6b36071100ae1db130459ada8de291d",
+      "source_group_sha": "e6078e6d16b9be50037bbf96d56c0359a3eb2017bec10554f4c82075648e5b86",
+      "transcript_sha": "f9387d04e9258bf803e75ae99b1b14c58e47906ac69a890105aaa6a8323f25b5",
+      "eligible_terms": [
+        "온라인"
+      ]
+    },
+    {
+      "row_idx": 9432,
+      "source_id_sha": "3ed2d2332fa6c62e5cb78d8648289a9e1fc7d0085996e084550d6688df01d7e4",
+      "source_group_sha": "ea003adbb1db0d59d8f9f8212ad86df33e3041487c6212d8e933821cd18718a0",
+      "transcript_sha": "499d0ea446aafdb38a5ce359aa4e4b928869d631c1ea7369b7c375cf1ca542e6",
+      "eligible_terms": [
+        "온라인"
+      ]
+    },
+    {
+      "row_idx": 12932,
+      "source_id_sha": "3d2bc93ecbd798e66fbc93062aabb5f6f950b5a1bde75af1f7a424d6cf12179d",
+      "source_group_sha": "05c7fb4772f4cfc71aaebe9c3a75c7bd6497ac82fca17762a2766950ba529288",
+      "transcript_sha": "06bd819109f08af93e41ea67fa288e67a6be2a4bb8ff139e2e3149ee534c6370",
+      "eligible_terms": [
+        "과학"
+      ]
+    },
+    {
+      "row_idx": 18522,
+      "source_id_sha": "2bcc2596e76c7dab7b160c124291c89fd6a3812abdf74c156f29874b0a35eaec",
+      "source_group_sha": "068ca9c38697255f678e5722c3f6a5678f0202ef3d3da94e449af1896460dae0",
+      "transcript_sha": "ffc6d06a927229f59e786cd02d7192292290722c69869f164d4e113fb6b6ed12",
+      "eligible_terms": [
+        "연구"
+      ]
+    },
+    {
+      "row_idx": 8038,
+      "source_id_sha": "2013ff7f42ffeed69cbeb074765ee1ec1b9cbdb75bb25d00dc1fcaf10584a83b",
+      "source_group_sha": "184af6924b61a23b5c6ea1a2ebd6b7c5848aeb005b392eea15519547f5f30fd1",
+      "transcript_sha": "6bf64994f0d309fb134b3b4aa3ff2893d481e7dfe448c35cfb0ca4ceb5ec247a",
+      "eligible_terms": [
+        "디지털"
+      ]
+    },
+    {
+      "row_idx": 17839,
+      "source_id_sha": "6cde2f19f51c5a07772ddf1a51ff17ed9bf26b007132debc1a9741c24081e07d",
+      "source_group_sha": "1b30dd8dbb995198bb8854674b81aca2ff2c06c160780bf630ca25a3f168ad16",
+      "transcript_sha": "fafd75f15548b9035edd9667e32e3897e3613d3c2c53f23f2d4e6d503d1fe035",
+      "eligible_terms": [
+        "연구"
+      ]
+    },
+    {
+      "row_idx": 3110,
+      "source_id_sha": "d661260adf2228a2673b864f4fe0ba3b2de3320e48706a3374305927bd5051da",
+      "source_group_sha": "2aab4c1bb2f0afb32541bbc58aeedfe395b8781fda6a164d3aac31100b078bde",
+      "transcript_sha": "77f923d80c6c4912d89477c7bbfb0c7097a8f53737aa5b7f4e8157b5999ccd0f",
+      "eligible_terms": [
+        "온라인"
+      ]
+    },
+    {
+      "row_idx": 19203,
+      "source_id_sha": "23078ac0521c9b293b61a07f09867814fd715dcbc17307e3c33161ca4c845d1b",
+      "source_group_sha": "73eeff2f54c9513b950b2b42b6d152a3a4d27f06376649277e65446ed54be931",
+      "transcript_sha": "e7454e8e66044f2e6faaaf2ed01e9a805d0c2ecce7b312e95fd5131a6dd718b5",
+      "eligible_terms": [
+        "연구"
+      ]
+    },
+    {
+      "row_idx": 20595,
+      "source_id_sha": "79985ba74c0d1f0bc6c77b11c747aa8af5a91240372cb23c8c28778fb0bc7fdc",
+      "source_group_sha": "8fbbf02db3d0b71901baf7616d70d333c35561e463af90cd3204f49977d8b515",
+      "transcript_sha": "b889283a916956a9f733f309fe48577c569e8afaeb001cc80fe1a7d0c2a9163a",
+      "eligible_terms": [
+        "인터넷"
+      ]
+    },
+    {
+      "row_idx": 15708,
+      "source_id_sha": "76aaa541ef6d62a7d8f56d67cc0b64f8f4e6b15539fb42b5ca39453ec3378086",
+      "source_group_sha": "c5e23b064f0b0120bd35f991fa7f1cb95b62946c43e9cd2525757c7464996a9c",
+      "transcript_sha": "8f70bd45211d11f93e64cd520806a5c0e6c00bf62e9ddd6c4cf9a8ada7fd1ddc",
+      "eligible_terms": [
+        "모바일"
+      ]
+    },
+    {
+      "row_idx": 10833,
+      "source_id_sha": "18dbf76089f623f2b1fefb06debc0ee2a5106844bac48f0f8e035bd81363ae26",
+      "source_group_sha": "d3e1206984a7680647521a59ade23ea72140f48d7255771562539c5cb5b642d3",
+      "transcript_sha": "732be3a51a856c3100804c2c526028c9901bf76a1afe634d1acefd98f1f294d4",
+      "eligible_terms": [
+        "개발"
+      ]
+    },
+    {
+      "row_idx": 8049,
+      "source_id_sha": "06a4dd5ba2957db81a91b5aebf8554e082628062dc7b1de6605c1838bbfafb84",
+      "source_group_sha": "184af6924b61a23b5c6ea1a2ebd6b7c5848aeb005b392eea15519547f5f30fd1",
+      "transcript_sha": "e7454e8e66044f2e6faaaf2ed01e9a805d0c2ecce7b312e95fd5131a6dd718b5",
+      "eligible_terms": [
+        "연구"
+      ]
+    },
+    {
+      "row_idx": 20602,
+      "source_id_sha": "3295df41aa1c9bbaca8bd9e5fb88f11dc8b7d9abdac9ad8e88bf8cd3ce1fa24a",
+      "source_group_sha": "8fbbf02db3d0b71901baf7616d70d333c35561e463af90cd3204f49977d8b515",
+      "transcript_sha": "8f70bd45211d11f93e64cd520806a5c0e6c00bf62e9ddd6c4cf9a8ada7fd1ddc",
+      "eligible_terms": [
+        "모바일"
+      ]
+    },
+    {
+      "row_idx": 15718,
+      "source_id_sha": "d41867dada5f0a851e099b5b1742160d544046148e5c7bba43a45649e16e8873",
+      "source_group_sha": "c5e23b064f0b0120bd35f991fa7f1cb95b62946c43e9cd2525757c7464996a9c",
+      "transcript_sha": "5025151b5b9e02a58100483c31409e7254aec5b63e16b46475735fb12c2e0789",
+      "eligible_terms": [
+        "스마트폰"
+      ]
+    },
+    {
+      "row_idx": 10835,
+      "source_id_sha": "8bb72e68cca94ffbd26e5a86aa2805442d7cd7690a39ba2212bfee856c52d310",
+      "source_group_sha": "d3e1206984a7680647521a59ade23ea72140f48d7255771562539c5cb5b642d3",
+      "transcript_sha": "fe6083d26aa98266a8cba9ddceef1ed5135c2872fb1377dcc2969456665948ca",
+      "eligible_terms": [
+        "과학"
+      ]
+    },
+    {
+      "row_idx": 20621,
+      "source_id_sha": "bc8f6bf194d192c8a2175080c45ceb4c75999b90423b37e85a06f6b77df36400",
+      "source_group_sha": "8fbbf02db3d0b71901baf7616d70d333c35561e463af90cd3204f49977d8b515",
+      "transcript_sha": "94b64b738d31450807750c13442cd2b55d736e8c34415ede83015d25b2a89e05",
+      "eligible_terms": [
+        "모바일"
+      ]
+    },
+    {
+      "row_idx": 15737,
+      "source_id_sha": "8581fe3ce79e285f85a3738a3b485cd58648689ae7da6d7322fe1027d868a804",
+      "source_group_sha": "c5e23b064f0b0120bd35f991fa7f1cb95b62946c43e9cd2525757c7464996a9c",
+      "transcript_sha": "b6364027aabc8c3fa9738f8bb8c7797c9e23a469f6e118d81516e278088a91e8",
+      "eligible_terms": [
+        "컴퓨터"
+      ]
+    },
+    {
+      "row_idx": 10836,
+      "source_id_sha": "105f4178654ff0ffae317e5b430fb8dff544c9f4b50adf7dead5a0ef5343ccfc",
+      "source_group_sha": "d3e1206984a7680647521a59ade23ea72140f48d7255771562539c5cb5b642d3",
+      "transcript_sha": "8f70bd45211d11f93e64cd520806a5c0e6c00bf62e9ddd6c4cf9a8ada7fd1ddc",
+      "eligible_terms": [
+        "모바일"
+      ]
+    }
+  ]
+}
