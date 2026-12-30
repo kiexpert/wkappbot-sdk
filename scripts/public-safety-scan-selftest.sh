@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Red rows for public-safety-scan.sh with made-up values: each must be refused by its rule, and no value printed.
+set -u
+here="$(cd "$(dirname "$0")" && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; total=0
+row() { # name, file name, content, wanted rule ("" = must pass), made-up value that must not be printed
+  total=$((total+1)); rm -rf "$tmp/d"; mkdir -p "$tmp/d"; printf '%s\n' "$3" > "$tmp/d/$2"
+  out="$(bash "$here/public-safety-scan.sh" "$tmp/d" 2>&1)"; rc=$?
+  if [ -z "$4" ]; then want_rc=0; found=0; else want_rc=1; found=0; printf '%s' "$out" | grep -q " $4\$" || found=1; fi
+  if [ "$rc" = "$want_rc" ] && [ "$found" = 0 ] && { [ -z "$5" ] || ! printf '%s' "$out" | grep -qF "$5"; }; then
+    pass=$((pass+1)); echo "PASS $1"; else echo "FAIL $1 (rc $rc)"; fi
+}
+for id in headhunter-mail-manager mail-send-review-gate naver-mail-sync-daily naver-mail-sync-daily-howto portal-site-tool-contract willkim-schedule; do
+  row "owner-only file $id" "$id.skill.json" '{"steps":[]}' owner-only-id ""
+  row "owner-only id $id" other.skill.json "{\"id\": \"$id\"}" owner-only-id ""
+done
+row "private skill" a.skill.json '{"id":"a","private": true}' private-skill ""
+made="Zz9""madeup""Value7"
+row "credential in a step" a.skill.json "{\"steps\":[\"set MAIL_PASSWORD=$made first\"]}" credential "$made"
+row "credential quoted" a.skill.json "{\"steps\":[\"API_KEY=\\\"$made\\\"\"]}" credential "$made"
+row "credential PIN" a.skill.json "{\"steps\":[\"PIN=$made\"]}" credential "$made"
+mail="nobody""@""made-up.example"
+row "email is named, not printed" a.skill.json "{\"steps\":[\"write $mail\"]}" email "$mail"
+row "placeholders and variables pass" a.skill.json '{"steps":["GH_TOKEN=$TOKEN","API_KEY=<your key>","SECRET_KEY=your-key-here","KEY=VALUE","CLIENT_SECRET=GOCSPX-..."]}' "" ""
+echo "PUBLIC-SAFETY SELFTEST $pass/$total"
+[ "$pass" = "$total" ]
