@@ -1,0 +1,123 @@
+package kr.kivilab.appbot
+
+import java.io.ByteArrayOutputStream
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+
+/**
+ * One request of the bundled gh over its `http_unix_socket`, where it speaks plain HTTP/1.1. The sign-in is added here,
+ * outside the gh process, and only for GitHub's own API hosts; what gh wrote in Authorization is a placeholder and is dropped.
+ */
+internal object ExecGhGateway {
+    class Request(val method: String, val host: String, val path: String, val headers: List<Pair<String, String>>,
+                  /** -1: not known (the request came in chunks). */ val length: Long, val body: InputStream?)
+
+    class Response(val status: Int, val reason: String, val headers: List<Pair<String, String>>, val body: InputStream?)
+
+    private val SIGNED_HOSTS = setOf("api.github.com", "uploads.github.com")
+    private val METHODS = setOf("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE")
+    private val HOST = Regex("[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")
+    private val NOT_FORWARDED = setOf("host", "authorization", "proxy-authorization", "connection", "content-length", "transfer-encoding", "expect")
+    private val NOT_RETURNED = setOf("connection", "content-length", "transfer-encoding", "keep-alive")
+    private const val MAX_HEAD = 64 * 1024
+
+    /** Reads one request from [input], sends it with [send] and writes the answer to [output]; the connection then closes. */
+    fun exchange(input: InputStream, output: OutputStream, token: String, send: (Request) -> Response) {
+        val request = runCatching { read(input, token) }.getOrNull() ?: return write(output, Response(400, "Bad Request", emptyList(), null), false)
+        val response = try { send(request) } catch (e: IOException) {
+            Response(502, "Bad Gateway", listOf("Content-Type" to "application/json"),
+                "{\"message\":\"AppBot could not reach GitHub (${e.javaClass.simpleName})\"}".byteInputStream())
+        }
+        write(output, response, request.method == "HEAD")
+    }
+
+    private fun read(input: InputStream, token: String): Request {
+        var total = 0
+        fun line(): String {
+            val out = ByteArrayOutputStream()
+            while (true) {
+                val b = input.read()
+                if (b < 0 || ++total > MAX_HEAD) throw IOException("cut or too long")
+                if (b == '\n'.code) return out.toString("ISO-8859-1").removeSuffix("\r")
+                out.write(b)
+            }
+        }
+        val start = line().split(' ')
+        require(start.size == 3 && start[0] in METHODS && start[1].startsWith("/"))
+        val all = ArrayList<Pair<String, String>>()
+        while (true) {
+            val h = line()
+            if (h.isEmpty()) break
+            val colon = h.indexOf(':')
+            require(colon > 0)
+            all.add(h.substring(0, colon).trim() to h.substring(colon + 1).trim())
+        }
+        fun value(name: String) = all.filter { it.first.equals(name, ignoreCase = true) }.map { it.second }
+        val host = value("host").single().lowercase()
+        require(HOST.matches(host))
+        val headers = all.filterNot { it.first.lowercase() in NOT_FORWARDED }.toMutableList()
+        if (host in SIGNED_HOSTS) headers.add("Authorization" to "token $token")
+        if (value("transfer-encoding").any { it.equals("chunked", ignoreCase = true) })
+            return Request(start[0], host, start[1], headers, -1, Chunked(input))
+        val length = value("content-length").singleOrNull()?.toLong() ?: 0
+        require(length >= 0)
+        return Request(start[0], host, start[1], headers, length, if (length == 0L) null else Limited(input, length))
+    }
+
+    private fun write(output: OutputStream, response: Response, headOnly: Boolean) {
+        val head = StringBuilder("HTTP/1.1 ${response.status} ${response.reason}\r\n")
+        for ((name, value) in response.headers) if (name.lowercase() !in NOT_RETURNED) head.append("$name: $value\r\n")
+        // The body ends where the connection does.
+        head.append("Connection: close\r\n\r\n")
+        output.write(head.toString().toByteArray(Charsets.ISO_8859_1))
+        if (!headOnly) response.body?.use { it.copyTo(output) }
+        output.flush()
+    }
+
+    private class Limited(input: InputStream, private var left: Long) : FilterInputStream(input) {
+        override fun read(): Int = if (left <= 0) -1 else super.read().also { if (it >= 0) left-- else throw IOException("cut") }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (left <= 0) return -1
+            val n = super.read(b, off, minOf(len.toLong(), left).toInt())
+            if (n < 0) throw IOException("cut")
+            left -= n
+            return n
+        }
+        override fun close() = Unit
+    }
+
+    private class Chunked(private val source: InputStream) : InputStream() {
+        private var left = 0L
+        private var done = false
+
+        private fun line(): String {
+            val out = StringBuilder()
+            while (true) {
+                val b = source.read()
+                if (b < 0 || out.length > 64) throw IOException("bad chunk")
+                if (b == '\n'.code) return out.toString().trimEnd('\r')
+                out.append(b.toChar())
+            }
+        }
+
+        override fun read(): Int {
+            val one = ByteArray(1)
+            return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xff
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (done) return -1
+            if (left == 0L) {
+                left = line().substringBefore(';').trim().toLongOrNull(16) ?: throw IOException("bad chunk")
+                if (left == 0L) { while (line().isNotEmpty()) Unit; done = true; return -1 }
+            }
+            val n = source.read(b, off, minOf(len.toLong(), left).toInt())
+            if (n < 0) throw IOException("cut")
+            left -= n
+            if (left == 0L) line()
+            return n
+        }
+    }
+}

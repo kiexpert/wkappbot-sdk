@@ -23,7 +23,7 @@ import java.io.File
  * - `exec gh [args...]`: the bundled GitHub CLI (`runtimes/bin/gh` -> `libwkguard.sh.so` -> `libwkt_gh.so`) is looked up
  *   before `$HOME/bin` and `$HOME/.local/bin` ([DIRECT_BUNDLED], [bin]). The harness judges the line as a plain `gh ...`
  *   command (the gh risk floor, [CoreCommandGate.ghRefusal]) before it runs; the audit line names the subcommand only.
- *   The gh child — and only it — receives the saved Owner Git token as GH_TOKEN / GITHUB_TOKEN in its own environment
+ *   The saved Owner Git token is added to the requests of the gh child, and only of it, outside that process
  *   ([ExecGhAuth], [OwnerGitWorkspace.execGhAuth]); no shell, python3, node or other program gets either variable.
  *   `gh auth token` / `--show-token` / `git-credential` and the auth subcommands that write a credential to disk are
  *   refused before the token is resolved ([ExecGhAuth.argsRefusal]).

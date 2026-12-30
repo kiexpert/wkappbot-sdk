@@ -80,7 +80,7 @@ object ShellTool {
      * logged here: the caller writes the audit line (the subcommand summary only, never an argument value).
      *
      * [ghToken] is the one secret this launcher accepts, and only the bundled gh caller passes it ([ExecTool.runBundled]):
-     * the token pair then exists in THIS child's environment alone, for the length of the call. Every other launch leaves
+     * the child holds a placeholder and the token is added to its requests outside it ([ExecGhSocket]). Every other launch leaves
      * it null and has GH_TOKEN / GITHUB_TOKEN removed ([ExecGhAuth.ghEnvironment]).
      */
     fun runProgram(ctx: Context, program: String, args: List<String>, dir: File, timeoutSec: Long = TIMEOUT_SEC,
@@ -88,15 +88,21 @@ object ShellTool {
         val shell = shell(ctx)
         val runtimes = runCatching { RuntimeHost.environment(ctx, dir) }.getOrDefault(emptyMap())
         val base: Map<String, String?> = runtimes + environment(ctx, shell.path, runtimes["PATH"]) + CliBroker.environment(ctx)
-        var env = ExecGhAuth.ghEnvironment(base, ghToken)
+        var env = ExecGhAuth.ghEnvironment(base, ghToken?.let { ExecGhAuth.PLACEHOLDER })
         val private = ghToken?.let { File(ctx.cacheDir, "gh-" + java.util.UUID.randomUUID()) }
         if (private != null) env = ExecGhHome.isolate(env, private)
+        var socket: ExecGhSocket? = null
         return try {
-            val out = ShellProcess.run(listOf(program) + args, dir, env, timeoutSec * 1000, ::kill, started)
+            if (ghToken != null) socket = ExecGhSocket(ghToken).also { ExecGhHome.point(private!!, it.name) }
+            val out = ShellProcess.run(listOf(program) + args, dir, env, timeoutSec * 1000, ::kill, { child ->
+                socket?.expect(ShellProcess.pidOf(child))
+                started(child)
+            })
             (if (ghToken != null) ExecGhAuth.mask(out, ghToken) else out).toString()
         } catch (e: java.io.IOException) {
             JSONObject().put("ok", false).put("error", "could not start ${program.substringAfterLast('/')}: ${e.message}").toString()
         } finally {
+            socket?.close()
             private?.deleteRecursively()
         }
     }

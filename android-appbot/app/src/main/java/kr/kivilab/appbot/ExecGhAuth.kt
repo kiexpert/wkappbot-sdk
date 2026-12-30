@@ -5,9 +5,9 @@ import org.json.JSONObject
 /**
  * Owner Git → bundled `exec gh` credential bridge, the pure rules (no Android type, so the JVM tests judge them).
  *
- * The saved Owner Git token is never written to a gh config file, a hosts file or any other file. It reaches exactly
- * one place: the environment of the bundled gh process itself, as `GH_TOKEN` / `GITHUB_TOKEN` in that child's own
- * environment map ([ghEnvironment]). Every other launch (shells, python3, node, wasm, other programs) removes both
+ * The saved Owner Git token is never written to a gh config file, a hosts file or any other file, and it enters no child:
+ * the bundled gh gets [PLACEHOLDER] as `GH_TOKEN` / `GITHUB_TOKEN` in its own environment map ([ghEnvironment]) and the
+ * app adds the token to its requests ([ExecGhGateway]). Every other launch (shells, python3, node, wasm, other programs) removes both
  * variables ([processEnvironment], [clear]), so a general shell can never read the token with `env` / `printenv` and
  * an inherited value cannot reach any child either. Because the gh process does carry the token, the subcommands
  * that would print or store a credential are refused before the token is resolved ([argsRefusal]).
@@ -15,6 +15,8 @@ import org.json.JSONObject
 internal object ExecGhAuth {
     const val GH_TOKEN = "GH_TOKEN"
     const val GITHUB_TOKEN = "GITHUB_TOKEN"
+    /** What the gh child holds instead of the sign-in: it opens nothing anywhere ([ExecGhGateway] drops it). */
+    const val PLACEHOLDER = "appbot-adds-the-sign-in"
     /** The error code when no Owner Git sign-in is saved on the phone. */
     const val NOT_ENROLLED = "not_enrolled"
 
