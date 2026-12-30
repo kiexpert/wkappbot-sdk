@@ -1,0 +1,9 @@
+# Exact technical-source rehydration guard
+
+Addresses the audio-fetch/cache part of review #1641 comment 8223231102. This is a source-only stacked review; the existing branch and all original observations, receipts and database rows remain unchanged. No live network or audio acquisition was performed in these tests.
+
+The three historical entry points now use one shared verifier and require an explicit run. The first two folders have 19 and 65 already established audio receipts. Prior committed design/selection/acquisition blobs are pinned, row identities and expected byte counts/SHA256 are required, and both cached input and freshly downloaded bytes must match. A changed cache is refused without deleting or replacing it; a new file is linked only after digest validation. The third folder has no committed selection/acquisition receipts at the reviewed parent, so its replay refuses before I/O. New collection needs a separately reviewed provenance receipt, not a silently invented checksum. No default run changes data or contacts any source.
+
+`python -S korean-tech-train-20261230/fetch_audio.py` is help-only. Explicit replay uses `--run --cache-dir <authorized-local-cache> --private-selection <authorized-local-selection-json>`; never commit private selection, source audio or caches. This does not run the historical derivation or promote candidates.
+
+Tests: `python test_verified_tech_audio.py` and `python -O test_verified_tech_audio.py`, 9/9 each, with offline non-audio fixtures only. All four entry scripts exit 0 without arguments in normal/-O bare Python. Mutation cases include wrong identity, URL, missing/duplicate receipt, wrong new bytes or cached bytes, absent v3 receipt. No network or original waveform was read or modified. Original source license rules remain; other review items (compact archive, license manifest, all-consumer test, aligned temp-path changes) are separate and still open.
