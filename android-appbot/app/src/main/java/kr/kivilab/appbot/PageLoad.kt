@@ -4,9 +4,7 @@ import java.net.URI
 import java.util.concurrent.CountDownLatch
 
 /** One requested navigation of one page, so an open answers about its own page. Mutated on the main thread. */
-internal class PageLoad(val jump: Boolean, /** The address asked for; only compared, never logged. */ val asked: String = "",
-                        /** Set on a second load: only callbacks whose address starts with this are its own. */
-                        private val only: String? = null) {
+internal class PageLoad(val jump: Boolean, /** The address asked for; only compared, never logged. */ val asked: String = "") {
     /** Debug record of the starts counted for this open: how many, and the kind ([kindOf]) of the last one. */
     var starts = 0
     var startedBy = "none"
@@ -15,12 +13,6 @@ internal class PageLoad(val jump: Boolean, /** The address asked for; only compa
     var started = false
     var ignoredFinishCallbacks = 0
         private set
-
-    /** The page reported a start at [url]; false when it is a start of the load this one replaced. */
-    fun pageStarted(url: String): Boolean = mine(url).also { if (it) started = true }
-    fun pageFinished(url: String) { if (mine(url)) finishCallback() }
-    /** Whether a callback naming [url] can be about this load. */
-    fun mine(url: String) = only == null || url.startsWith(only)
 
     /** Preserve the existing finish gate; count only callbacks ignored before start. */
     fun finishCallback() {
@@ -41,13 +33,6 @@ internal class PageLoad(val jump: Boolean, /** The address asked for; only compa
     }
 
     companion object {
-        /**
-         * A stopped load can still report its finish after the second one began, with the same address. So the second
-         * load of a data: page carries a media type parameter the first did not: same page, another address.
-         */
-        const val RETRY_MARK = "data:text/html;wkretry=1"
-        fun retryAddress(url: String) = RETRY_MARK + url.substring("data:text/html".length)
-
         /** A page address as one of a few fixed words, safe to log: never the address itself. */
         fun kindOf(url: String?, asked: String, home: String): String = when {
             url.isNullOrEmpty() -> "none"

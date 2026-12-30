@@ -93,6 +93,15 @@ internal object BrowserShot {
         return Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
     }
 
+    /**
+     * [page] in the private window a picture uses, for a load that stopped while it had none. Nothing shows on the
+     * owner's screen and the window takes no focus. Returns how to give the page back. Main thread only.
+     */
+    fun hold(ctx: Context, page: WebView): () -> Unit {
+        val lent = Lent(ctx, page)
+        return { lent.giveBack() }
+    }
+
     /** [page] in a window of its own on a private display, until [giveBack]. Main thread only. */
     private class Lent(ctx: Context, private val page: WebView) {
         private val width = if (page.width > 0) page.width else W

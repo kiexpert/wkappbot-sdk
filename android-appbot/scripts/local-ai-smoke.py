@@ -103,8 +103,8 @@ if main_activity:
           "ok": opened.get("ok") is True, "finished": outcome.get("finished") is True,
           "errorPresent": bool(opened.get("error") or outcome.get("error")),
           "expectedTitle": outcome.get("title") == "AppBot control fixture",
-          "retried": outcome.get("retried") is True}, flush=True)
-    if not (opened.get("ok") is True and outcome.get("finished") is True) or outcome.get("retried") is True:
+          "lent": outcome.get("lent") is True}, flush=True)
+    if not (opened.get("ok") is True and outcome.get("finished") is True) or outcome.get("lent") is True:
         try:
             # Only fixed booleans/counters from this debug diagnostic, never page text or URL.
             rows = adb("logcat", "-d", "-s", "AppBotBrowserProof:D", "*:S")
@@ -118,6 +118,11 @@ if main_activity:
                         r"freeMb=\d+ viewAgeS=\d+ appAgeS=\d+")
             for line in re.findall(document, rows)[-3:]:
                 print("browser handoff document:", line, flush=True)
+            sight = r"windowVisibility=\d+ hasFocus=(?:true|false)"
+            lend = (r"open_lend finished=(?:true|false) movedMs=-?\d+ finishedMs=-?\d+ before " + sight + " after " + sight +
+                    r" priority=\d+ waived=(?:true|false) screenOn=(?:true|false)")
+            for line in re.findall(lend, rows)[-3:]:
+                print("browser handoff lending:", line, flush=True)
         except (subprocess.SubprocessError, OSError):
             print("browser handoff diagnostic unavailable", flush=True)
     assert opened["ok"] and opened["result"]["finished"]

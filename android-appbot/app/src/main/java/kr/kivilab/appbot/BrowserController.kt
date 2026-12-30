@@ -144,14 +144,14 @@ object BrowserController {
         override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail) = pageGone(v)
         override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) {
             nav(v).asked = 0L
-            loads[v]?.let { if (it.pageStarted(url)) { it.starts++; it.startedBy = PageLoad.kindOf(url, it.asked, SDK_HOME) } }
+            loads[v]?.let { it.started = true; it.starts++; it.startedBy = PageLoad.kindOf(url, it.asked, SDK_HOME) }
             nav(v).let { it.seq += 1; it.active = true; it.error = null }
             setStatus(v, TabStatus.LOADING)
         }
         override fun onPageFinished(v: WebView, url: String) {
             nav(v).active = false
             CookieManager.getInstance().flush()
-            loads[v]?.pageFinished(url)
+            loads[v]?.finishCallback()
             settle(v)
         }
         override fun shouldOverrideUrlLoading(v: WebView, req: android.webkit.WebResourceRequest): Boolean {
@@ -161,7 +161,7 @@ object BrowserController {
         override fun onReceivedError(v: WebView, req: android.webkit.WebResourceRequest, e: android.webkit.WebResourceError) {
             if (req.isForMainFrame) {
                 nav(v).let { it.active = false; it.asked = 0L; it.error = "${e.errorCode} ${e.description}" }
-                loads[v]?.takeIf { it.mine(req.url.toString()) }?.let { it.error = "${e.errorCode} ${e.description}"; it.done.countDown() }
+                loads[v]?.let { it.error = "${e.errorCode} ${e.description}"; it.done.countDown() }
                 setStatus(v, TabStatus.FAILED)
             }
         }
@@ -171,15 +171,13 @@ object BrowserController {
     }
 
     /** Main thread only. An open still waiting on this page is told that it will not get its answer. */
-    private fun begin(v: WebView, url: String, again: Boolean = false): PageLoad {
+    private fun begin(v: WebView, url: String): PageLoad {
         loads.remove(v)?.drop("another call opened a different page in this tab")
         nav(v).let { it.active = false; it.asked = 0L } // onPageStarted of this load turns it on again
-        // A second load of a stuck page never takes a callback of the load it replaces as its own.
-        val address = if (again) PageLoad.retryAddress(url) else url
-        val load = PageLoad(!again && PageLoad.isJump(v.url, url), address, if (again) PageLoad.RETRY_MARK else null)
+        val load = PageLoad(PageLoad.isJump(v.url, url), url)
         loads[v] = load
         setStatus(v, TabStatus.LOADING)
-        v.loadUrl(address)
+        v.loadUrl(url)
         return load
     }
 
@@ -480,7 +478,7 @@ object BrowserController {
     /** Load [url], wait for the main-frame load, and report status / title / chat textarea. */
     fun open(ctx: Context, url: String, controlReturn: ((Int) -> Unit)? = null): JSONObject {
         require(url.startsWith("https://") || url.startsWith("http://") || url.startsWith("data:text/html")) { "url must be http(s) or data:text/html" }
-        val (page, first) = onMain {
+        val (page, load) = onMain {
             requireAgentControl()
             gone.remove(1)
             val v = view(ctx)
@@ -489,18 +487,9 @@ object BrowserController {
             hasRequestedNavigation = true
             v to load
         }
-        var load = first
-        val waited = StallWait.wait(url.startsWith("data:"), object : StallWait.Page {
-            override fun awaitDone(ms: Long) = load.done.await(ms, TimeUnit.MILLISECONDS)
-            override fun look() = onMain { page.progress to page.isAttachedToWindow }
-            override fun reload(): Boolean {
-                if (BuildConfig.DEBUG) logUnfinished(ctx, page, load) // the retry must not lose the record
-                return onMain {
-                    if (humanReason != null || loads[page] !== load) false
-                    else { page.stopLoading(); load = begin(page, url, again = true); true }
-                }
-            }
-        }, SystemClock::elapsedRealtime)
+        val lender = Lender(ctx, page, load)
+        val waited = StallWait.wait(url.startsWith("data:"), lender, SystemClock::elapsedRealtime)
+        if (BuildConfig.DEBUG && waited.lent) lender.record(waited)
         val finished = waited.finished
         if (BuildConfig.DEBUG && !finished) logUnfinished(ctx, page, load)
         val landed = onMain {
@@ -514,7 +503,7 @@ object BrowserController {
             if (load.dropped) null else page.url
         }
         val r = JSONObject().put("url", url).put("finished", finished && !load.dropped)
-        if (waited.retried) r.put("retried", true)
+        if (waited.lent) r.put("lent", true)
         // The load is not stopped: the page can still arrive after this answer.
         if (waited.stuck) r.put("stuck", true).put("stillLoading", true).put("progress", waited.progress)
         load.error?.let { return r.put("error", it) }
@@ -524,6 +513,44 @@ object BrowserController {
         r.put("title", JSONObject("{\"t\":${evalRaw(ctx, "document.title")}}").optString("t"))
         r.put("hasTextarea", evalRaw(ctx, "!!document.querySelector('textarea')") == "true")
         return r
+    }
+
+    /** [StallWait]'s hands on the real view. A view on a screen or held by the owner is never moved. */
+    private class Lender(private val ctx: Context, private val page: WebView, private val load: PageLoad) : StallWait.Page {
+        private var back: (() -> Unit)? = null
+        private var before = ""
+        private var after = ""
+
+        override fun awaitDone(ms: Long) = load.done.await(ms, TimeUnit.MILLISECONDS)
+        override fun look() = onMain { page.progress to page.isAttachedToWindow }
+        override fun lend(): Boolean {
+            if (BuildConfig.DEBUG) logUnfinished(ctx, page, load)
+            return onMain {
+                if (humanReason != null || loads[page] !== load || page.isAttachedToWindow) false
+                else {
+                    before = sight()
+                    back = runCatching { BrowserShot.hold(ctx.applicationContext, page) }.getOrNull()
+                    back != null
+                }
+            }
+        }
+        override fun giveBack() {
+            val give = back ?: return
+            back = null
+            onMain {
+                after = sight()
+                runCatching(give)
+            }
+        }
+        private fun sight() = "windowVisibility=${page.windowVisibility} hasFocus=${page.hasWindowFocus()}"
+
+        /** Which step helped, in numbers and fixed words only. */
+        fun record(got: StallWait.Outcome) {
+            val screenOn = ctx.getSystemService(android.os.PowerManager::class.java).isInteractive
+            val (priority, waived) = onMain { page.rendererRequestedPriority to page.rendererPriorityWaivedWhenNotVisible }
+            android.util.Log.d("AppBotBrowserProof", "open_lend finished=${got.finished} movedMs=${got.movedMs} " +
+                "finishedMs=${got.finishedMs} before $before after $after priority=$priority waived=$waived screenOn=$screenOn")
+        }
     }
 
     /** Debug builds: which document the view holds when an open never finished, in fixed words and numbers only. */
