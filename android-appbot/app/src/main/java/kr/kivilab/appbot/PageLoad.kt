@@ -8,6 +8,14 @@ internal class PageLoad(val jump: Boolean) {
     val done = CountDownLatch(1)
     /** The page reported this navigation starting; a finish reported before that belongs to the one it replaced. */
     var started = false
+    var ignoredFinishCallbacks = 0
+        private set
+
+    /** Preserve the existing finish gate; count only callbacks ignored before start. */
+    fun finishCallback() {
+        if (started || jump) done.countDown()
+        else if (ignoredFinishCallbacks < Int.MAX_VALUE) ignoredFinishCallbacks++
+    }
     var error: String? = null
     var httpStatus = 0
     /** Given up on from outside: a newer open, a closed tab, a dead page. */
