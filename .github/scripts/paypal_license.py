@@ -3,8 +3,10 @@ import base64, json, math, os, re, sys, urllib.request
 from datetime import datetime, timezone, timedelta
 
 LICENSE_REPO  = "kiexpert/wkappbot-sdk"
+SLACK_CHANNEL = "C0APNELH2LR"
 GH_API        = "https://api.github.com"
 GH_TOKEN      = os.environ.get("GH_LICENSE_TOKEN", "")
+SLACK_TOKEN   = os.environ.get("SLACK_BOT_TOKEN", "")
 PP_CLIENT_ID  = os.environ.get("PAYPAL_CLIENT_ID", "")
 PP_SECRET     = os.environ.get("PAYPAL_CLIENT_SECRET", "")
 # Default: production. Override PAYPAL_API_BASE=https://api-m.sandbox.paypal.com for sandbox testing.
@@ -33,6 +35,26 @@ def gh(method, path, body=None):
         return None
 
 
+def slack_notify(msg):
+    if not SLACK_TOKEN:
+        print(f"[Slack skip] {msg}")
+        return
+    payload = json.dumps({"channel": SLACK_CHANNEL, "text": msg}).encode()
+    req = urllib.request.Request(
+        "https://slack.com/api/chat.postMessage",
+        data=payload,
+        headers={"Authorization": f"Bearer {SLACK_TOKEN}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            result = json.loads(r.read())
+            if not result.get("ok"):
+                print(f"Slack error: {result.get('error')}")
+    except Exception as e:
+        print(f"Slack failed: {e}")
+
+
 def tier_from_amount(amount):
     return "sudo" if amount >= 363 else "cdp"
 
@@ -57,6 +79,7 @@ def grant(user, days, amount):
     sha = get_file_sha(user)
     gh("PUT", f"/repos/{LICENSE_REPO}/collaborators/{user}", {"permission": perm})
     write(user, tier_str, new_cdp, new_sudo, existing_sha=sha)
+    slack_notify(f"✅ @{user} granted {days} days {tier.upper()} access (${amount:.0f} PayPal) expires {exp.date()}")
     print(f"Granted: {user} tier={tier} days={days} expires={exp.date()}")
 
 
@@ -174,13 +197,15 @@ def main():
         days = min(MAX_DAYS_PER_GRANT, max(1, math.floor(amount * 30 / 100))) if amount > 0 else 0
 
         if days <= 0:
-            print(f"::warning::PayPal payment ending {tid[-4:]} yields 0 days: skipped, look in PayPal activity")
+            slack_notify(f"⚠️ PayPal tx {tid}: amount=${amount:.2f} yields 0 days — skipped")
             processed.add(tid)
             continue
 
         user = parse_github_user(note)
         if not user:
-            print(f"::warning::PayPal payment ending {tid[-4:]} names no GitHub user: no licence granted, follow up from PayPal activity")
+            payer = tx.get("payer_info", {})
+            payer_email = payer.get("email_address", "unknown")
+            slack_notify(f"⚠️ PayPal tx {tid}: no GitHub username in note '{note}' (payer: {payer_email}, ${amount:.2f}) — manual follow-up needed")
             processed.add(tid)
             continue
 
