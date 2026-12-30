@@ -12,7 +12,7 @@
     "#1432 comments: #1714 -> https://github.com/kiexpert/wkappbot-sdk/issues/1432#issuecomment-8235937879 ; #1715 -> https://github.com/kiexpert/wkappbot-sdk/issues/1432#issuecomment-8236201933 . Private core PR: https://github.com/kiexpert/WKAppBot/pull/384 .",
     "MERGE-ORDER DIALOGUE (owner, 2026-12-31): PR #1715 (+ patch) -> WKAPPBOT_CORE_PAT and WK_WKHUSH_CORE_REF (or prebuilt vars) set -> private PR #384 merged -> Draft PR #1714 (+ patch) merged. Public-runner security tip accepted: no source logs or artifacts uploaded, temp checkout removed after building the .so.",
     "NOT MOVED YET: the GitHub Actions runner workflows of the private research (wkhush-release.yml and the experiment runner YAML) are not in #384; private hosted runners cost money, so a separate private workflow PR (Cloudflare runner failover or local zig c++ verification) was proposed.",
-    "NAVIGATION: rules -> wkappbot-core-sdk-public-split; howto -> wkappbot-core-sdk-public-split-howto; this ref; r2027 GitHub tool measurements -> appbot-github-tools-owner-git-exec-gh-ref."
+    "NAVIGATION: rules -> wkappbot-core-sdk-public-split; howto -> wkappbot-core-sdk-public-split-howto; this ref; r2027 GitHub tool measurements -> appbot-github-tools-owner-git-exec-gh-ref. public PR and skill hygiene 4-rule checklist -> public-pr-and-skill-hygiene-checklist."
   ],
   "requirements": [
     {

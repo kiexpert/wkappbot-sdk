@@ -13,7 +13,7 @@
     "WORKFLOWS 403: POST repos/{repo}/git/trees with a .github/workflows/** blob -> 403 'Resource not accessible by integration'; deleting a workflow file is allowed. Measured on PR #1714 (7 expected FAIL jobs) and PR #1715 (workflow patch attached in the PR body <details>, local file workflows.patch, git apply --check PASS on the PR head).",
     "PUSH-OWNER-GATE: the global pre-push hook refuses a push before anything is sent, with a message prefixed '[push-owner-gate]'. Measured 2026-12-31: a push from a git identity that is not the owner account was refused with 'refused: pushing as unresolved, not the owner account'. Refusal wording in other environments varies and is not reproduced here. A refused push is reported as-is (exact message, branch, local commit SHA) and not routed around.",
     "PR STATES 2026-12-31 07:36 KST: #1642 MERGED 2026-12-30T02:20:48Z (11:20 KST); #1712 MERGED 2026-12-30T21:09:13Z; #1716 MERGED 2026-12-30T22:17:02Z; #1683 OPEN; #1690 OPEN; #1688 OPEN; #1681 OPEN; #1714 OPEN Draft; #1715 OPEN MERGEABLE; private #384 OPEN.",
-    "NAVIGATION: rules -> appbot-github-tools-owner-git-exec-gh; howto -> appbot-github-tools-owner-git-exec-gh-howto; this ref; phone tool inventory -> appbot-phone-builtin-tools-ref."
+    "NAVIGATION: rules -> appbot-github-tools-owner-git-exec-gh; howto -> appbot-github-tools-owner-git-exec-gh-howto; this ref; phone tool inventory -> appbot-phone-builtin-tools-ref. public PR and skill hygiene 4-rule checklist -> public-pr-and-skill-hygiene-checklist."
   ],
   "requirements": [
     {

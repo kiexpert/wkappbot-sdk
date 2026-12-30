@@ -13,7 +13,7 @@
     "WORKFLOW PATCH TEMPLATE (when POST git/trees answers 403 Resource not accessible by integration for .github/workflows/**): write the diff locally with git diff -- .github/workflows > workflows.patch and check it applies on the PR head (git apply --check). In the PR body add: <details><summary>.github/workflows/... patch (apply by a workflows-permission account)</summary> then a fenced diff block with the patch, then </details>, and one line naming the local patch path. Never drop the workflow hunk to make CI green.",
     "VERIFY AFTER WRITE: gh pr view <n> --json state,isDraft,headRefOid,mergeable,files; gh api repos/$REPO/git/commits/<sha> --jq .tree.sha must equal git rev-parse 'HEAD^{tree}'; gh pr diff <n> --stat to confirm the intended files only.",
     "PUBLIC TEXT RULES: use neutral public wording ('the owner' or 'the repository owner'); never a real name, an account email or a private path; numbers and links only. Comment links for the two 2026-12-31 PRs: #1714 -> issues/1432#issuecomment-8235937879, #1715 -> issues/1432#issuecomment-8236201933.",
-    "NAVIGATION: rules -> appbot-github-tools-owner-git-exec-gh; this howto; dated measurements -> appbot-github-tools-owner-git-exec-gh-ref; older phone tool calls -> appbot-phone-builtin-tools-howto; MCP session gates -> appbot-mcp-pairing-and-session-gates-howto."
+    "NAVIGATION: rules -> appbot-github-tools-owner-git-exec-gh; this howto; dated measurements -> appbot-github-tools-owner-git-exec-gh-ref; older phone tool calls -> appbot-phone-builtin-tools-howto; MCP session gates -> appbot-mcp-pairing-and-session-gates-howto. public PR and skill hygiene 4-rule checklist -> public-pr-and-skill-hygiene-checklist."
   ],
   "requirements": [
     {

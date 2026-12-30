@@ -8,7 +8,7 @@
     "TRIGGER: you need the WK-Hush shorthand token or DSP lesson details (parameters, features, thresholds or measurements). ACTION: read them in the private core kiexpert/WKAppBot under wkhush/ (wkhush/shorthand-cpp and the related rank15 modules). The public repo keeps no tuned parameters, feature lists, gate thresholds or measurement tables.",
     "TRIGGER: you cite these lessons in a public doc, skill or PR. ACTION: point to the private core path instead of copying details. The public copy stays a short pointer: experiments/wk-shorthand-cpp/wk_token_spec.hpp (frozen reference snapshot) and tests/test_wk_token_spec.cpp (90 checks). Public cleanup Draft PR #1714 keeps only those two files with pointer READMEs.",
     "TRIGGER: you need the public/private boundary for this material. ACTION: follow wkappbot-core-sdk-public-split - implementation and results go to the private core; the public SDK carries only the frozen header, its contract test, integration PRs and code-free commentary.",
-    "NAVIGATION: rules -> wkhush-token-dsp-lessons-20261230; this howto -> wkhush-token-dsp-lessons-20261230-howto; dated pointer snapshot -> wkhush-token-dsp-lessons-20261230-ref; public/private boundary -> wkappbot-core-sdk-public-split; older dictation token work -> appbot-dictation-speaker-rhythm-noise-tokens."
+    "NAVIGATION: rules -> wkhush-token-dsp-lessons-20261230; this howto -> wkhush-token-dsp-lessons-20261230-howto; dated pointer snapshot -> wkhush-token-dsp-lessons-20261230-ref; public/private boundary -> wkappbot-core-sdk-public-split; older dictation token work -> appbot-dictation-speaker-rhythm-noise-tokens. public PR and skill hygiene 4-rule checklist -> public-pr-and-skill-hygiene-checklist."
   ],
   "requirements": [
     {

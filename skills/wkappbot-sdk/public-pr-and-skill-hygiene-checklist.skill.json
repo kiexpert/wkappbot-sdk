@@ -1,0 +1,84 @@
+{
+  "id": "public-pr-and-skill-hygiene-checklist",
+  "app": "wkappbot-sdk",
+  "title": "Public PR and skill hygiene checklist (4 rules): a refused push is reported, not routed around; neutral wording only; no private-core implementation, tuned parameters, feature lists, gate thresholds or numeric tables; no quoted instruction in a public PR body",
+  "title_ko": "공개 PR·스킬 위생 4원칙 체크리스트 (거부된 push 보고·중립 표현·비공개 코어 경계·지시문 인용 금지)",
+  "desc": "T1 checklist skill for anyone writing public text in kiexpert/wkappbot-sdk (skills/**/*.skill.json, PR title or body, commit message, comment). Four rules in order: (R1) a refused push is reported, not routed around - record the refusal message, branch and local commit SHA, report and stop; (R2) neutral wording only - 'the owner' or 'the repository owner', no private form of address, real name, account email, workplace, directory account or personal path; (R3) the public SDK carries no private-core implementation, tuned parameters, feature lists, gate thresholds or numeric tables - only the pointer to the private core kiexpert/WKAppBot (wkhush/) plus the frozen header experiments/wk-shorthand-cpp/wk_token_spec.hpp and its 90-check contract test; (R4) no quoted instruction from a chat in a public PR body or comment - a neutral, fact-based summary only. Ends with the four local checks (validate_skills.py, validate_skill_chain.py, public-safety-scan.sh, check-intent-contract.py --self-test) and the docs/skills.json generator rule. Korean keywords: 공개 PR, 스킬 위생, 4원칙, 체크리스트, 거부된 push, 우회 금지, 중립 표현, 비공개 코어, 동결 헤더, 지시문 인용 금지, 위생 검사.",
+  "steps": [
+    "TRIGGER: you are about to write anything that goes public on kiexpert/wkappbot-sdk - a skill file under skills/**/*.skill.json, a PR title or body, a commit message, or a comment. ACTION: run this 4-rule checklist before writing a single line. R1 - a refused push is reported, not routed around. R2 - neutral wording only. R3 - no private-core implementation, tuned parameters, feature lists, gate thresholds or numeric tables in the public SDK. R4 - no quoted instruction in a public PR body or comment. Steps 2-5 give each rule, step 6 is the local check gate, step 7 routes to the related skill; this T1 stays the single source of the four rules.",
+    "TRIGGER: git push is refused, for example with '[push-owner-gate]'. ACTION: a refused push is reported, not routed around. Record the exact refusal message, the branch name and the local commit SHA, report them to the requester, and stop. Do not rebuild the same commit through another API, transport or side channel to get past the refusal. Never paste a token into text, a log or a report.",
+    "TRIGGER: you write text that becomes public (skill JSON, PR title or body, commit message, comment, issue comment). ACTION: neutral wording only. Refer to 'the owner' or 'the repository owner'. Never write a private form of address, a real name, an account email, or the name of a workplace, employer, directory account, computer or personal filesystem path. Describe behaviour generically (a sign-in or enrollment refusal, a gate message) rather than naming the local machine or account that produced it.",
+    "TRIGGER: public content would describe private-core implementation - shorthand tokens, DSP, synthesis, speaker fingerprint or experiment runners. ACTION: the public MIT repo carries no private-core source, no tuned parameters, no feature lists, no gate thresholds and no numeric measurement tables. Keep only the pointer: the private core kiexpert/WKAppBot (module wkhush/), the frozen header experiments/wk-shorthand-cpp/wk_token_spec.hpp and its 90-check contract test experiments/wk-shorthand-cpp/tests/test_wk_token_spec.cpp. Numbers, concepts, PR links and measured lessons may appear only as a code-free summary comment on issue #1432 or a pointer skill, with what stayed unverified stated plainly.",
+    "TRIGGER: you draft a public PR body or comment. ACTION: no quoted instruction from a chat - not verbatim, not in quotation marks, and not as 'the owner asked ...'. Write a neutral, fact-based summary: what changed, why in terms of the repository's own rules, the changed files and line counts, the verification commands and results, and what stayed unverified. A chat message, a private form of address or a private reason never appears in the public text.",
+    "TRIGGER: before you commit any skills/** change or open the PR. ACTION: run these four local checks and require all four green: python3 .github/scripts/validate_skills.py; python3 .github/scripts/validate_skill_chain.py; bash scripts/public-safety-scan.sh skills (must print PUBLIC-SAFETY HITS 0); python3 scripts/check-intent-contract.py --self-test. Regenerate docs/skills.json only with node scripts/build-skills-registry.mjs and never hand-edit it. Public-safety markers (private words, emails, home paths, credentials, case numbers) live in .github/public-safety-markers.txt.",
+    "TRIGGER: you need the decision detail behind one rule, or the skills this checklist extends. ACTION: R1 refused push, sign-in expiry and workflows 403 -> appbot-github-tools-owner-git-exec-gh; R3 private core vs public SDK split, frozen header and merge order -> wkappbot-core-sdk-public-split; R3 pointer-only DSP rule -> wkhush-token-dsp-lessons-20261230. When verification commands or wording tables grow beyond this short list, split them into a -howto companion; when real refusal or rejection cases accumulate, split them into a -ref companion.",
+    "NAVIGATION: this checklist -> public-pr-and-skill-hygiene-checklist; refused push and GitHub tools -> appbot-github-tools-owner-git-exec-gh; private core and public SDK split -> wkappbot-core-sdk-public-split; DSP pointer-only rule -> wkhush-token-dsp-lessons-20261230; check scripts -> .github/scripts/validate_skills.py, .github/scripts/validate_skill_chain.py, scripts/public-safety-scan.sh, scripts/check-intent-contract.py, scripts/build-skills-registry.mjs."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read public-pr-and-skill-hygiene-checklist",
+      "expect": "4-rule public PR and skill hygiene checklist",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-github-tools-owner-git-exec-gh",
+      "expect": "refused push reported, not routed around",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkappbot-core-sdk-public-split",
+      "expect": "private core vs public SDK boundary and frozen header pointer",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkhush-token-dsp-lessons-20261230",
+      "expect": "pointer-only rule for private-core DSP lessons",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "wkappbot",
+    "public-pr",
+    "skill-hygiene",
+    "checklist",
+    "push-owner-gate",
+    "refused-push",
+    "no-bypass",
+    "neutral-wording",
+    "private-core",
+    "frozen-header",
+    "core-sdk-split",
+    "no-user-quote",
+    "public-safety-scan",
+    "공개PR",
+    "스킬위생",
+    "스킬체크리스트",
+    "위생4원칙",
+    "거부푸시",
+    "거부된push",
+    "우회금지",
+    "중립표현",
+    "비공개코어",
+    "동결헤더",
+    "수치표금지",
+    "지시인용금지",
+    "t1",
+    "core"
+  ],
+  "source_refs": [
+    ".github/public-safety-markers.txt",
+    "scripts/public-safety-scan.sh",
+    ".github/scripts/validate_skills.py",
+    ".github/scripts/validate_skill_chain.py",
+    "scripts/check-intent-contract.py",
+    "scripts/build-skills-registry.mjs",
+    "experiments/wk-shorthand-cpp/wk_token_spec.hpp",
+    "experiments/wk-shorthand-cpp/tests/test_wk_token_spec.cpp"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

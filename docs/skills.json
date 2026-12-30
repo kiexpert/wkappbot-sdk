@@ -4296,7 +4296,9 @@
       "안전브리지",
       "깃허브만료",
       "워크플로403",
-      "푸시게이트"
+      "푸시게이트",
+      "hygiene-checklist",
+      "공개PR위생"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run appbot-github-tools-owner-git-exec-gh",
@@ -13821,7 +13823,9 @@
       "core",
       "t1",
       "비공개코어",
-      "공개SDK이관"
+      "공개SDK이관",
+      "hygiene-checklist",
+      "공개PR위생"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run wkappbot-core-sdk-public-split",
@@ -14084,6 +14088,46 @@
     "sourcePath": "skills/wkappbot/public-launcher-datadir-use-wkappbot-home-or-userprofile-wkappbot.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot/public-launcher-datadir-use-wkappbot-home-or-userprofile-wkappbot.skill.json",
     "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Public%20launcher%20DataDir%3A%20use%20WKAPPBOT_HOME%20or%20%25USERPROFILE%25%2F.wkappbot&label=daily"
+  },
+  {
+    "id": "public-pr-and-skill-hygiene-checklist",
+    "title": "Public PR and skill hygiene checklist (4 rules): a refused push is reported, not routed around; neutral wording only; no private-core implementation, tuned parameters, feature lists, gate thresholds or numeric tables; no quoted instruction in a public PR body",
+    "desc": "T1 checklist skill for anyone writing public text in kiexpert/wkappbot-sdk (skills/**/*.skill.json, PR title or body, commit message, comment). Four rules in order: (R1) a refused push is reported, not routed around - record the refusal message, branch and local commit SHA, report and stop; (R2) neutral wording only - 'the owner' or 'the repository owner', no private form of address, real name, account email, workplace, directory account or personal path; (R3) the public SDK carries no private-core implementation, tuned parameters, feature lists, gate thresholds or numeric tables - only the pointer to the private core kiexpert/WKAppBot (wkhush/) plus the frozen header experiments/wk-shorthand-cpp/wk_token_spec.hpp and its 90-check contract test; (R4) no quoted instruction from a chat in a public PR body or comment - a neutral, fact-based summary only. Ends with the four local checks (validate_skills.py, validate_skill_chain.py, public-safety-scan.sh, check-intent-contract.py --self-test) and the docs/skills.json generator rule. Korean keywords: 공개 PR, 스킬 위생, 4원칙, 체크리스트, 거부된 push, 우회 금지, 중립 표현, 비공개 코어, 동결 헤더, 지시문 인용 금지, 위생 검사.",
+    "tags": [
+      "wkappbot",
+      "public-pr",
+      "skill-hygiene",
+      "checklist",
+      "push-owner-gate",
+      "refused-push",
+      "no-bypass",
+      "neutral-wording",
+      "private-core",
+      "frozen-header",
+      "core-sdk-split",
+      "no-user-quote",
+      "public-safety-scan",
+      "공개PR",
+      "스킬위생",
+      "스킬체크리스트",
+      "위생4원칙",
+      "거부푸시",
+      "거부된push",
+      "우회금지",
+      "중립표현",
+      "비공개코어",
+      "동결헤더",
+      "수치표금지",
+      "지시인용금지",
+      "t1",
+      "core"
+    ],
+    "repo": "kiexpert/wkappbot-sdk",
+    "command": "wkappbot skill run public-pr-and-skill-hygiene-checklist",
+    "status": "public",
+    "sourcePath": "skills/wkappbot-sdk/public-pr-and-skill-hygiene-checklist.skill.json",
+    "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/public-pr-and-skill-hygiene-checklist.skill.json",
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Public%20PR%20and%20skill%20hygiene%20checklist%20(4%20rules)%3A%20a%20refused%20push%20is%20reported%2C%20not%20routed%20around%3B%20neutral%20wording%20only%3B%20no%20private-core%20implementation%2C%20tuned%20parameters%2C%20feature%20lists%2C%20gate%20thresholds%20or%20numeric%20tables%3B%20no%20quoted%20instruction%20in%20a%20public%20PR%20body&label=daily"
   },
   {
     "id": "public-repo-checklist-pre-release-audit-for-secrets-and-pii",
