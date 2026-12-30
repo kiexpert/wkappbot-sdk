@@ -167,7 +167,7 @@ def show():
             return
         time.sleep(1)
     why()
-    raise SystemExit("FAIL: the browser never came to the front: " + focused())
+    raise SystemExit("FAIL: the browser never came to the front: %s; the tool had answered: %s" % (focused(), text[:300]))
 
 
 def proof():

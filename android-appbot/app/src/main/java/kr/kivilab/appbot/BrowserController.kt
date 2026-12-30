@@ -584,24 +584,35 @@ object BrowserController {
     }
 
     /** Pop the browser to the foreground for a login / captcha / SMS step the owner does himself. */
-    fun needHuman(ctx: Context, reason: String, touchToTakeover: Boolean = false): String = onMain {
-        check(humanReason == null) { "이미 사용자가 브라우저를 조작 중이에요." }
-        openDefaultIfUnused(ctx)
-        val label = reason.take(160).ifBlank { "직접 조작" }
-        if (!touchToTakeover) takeOver(label, explicit = true)
-        try {
-            val intent = Intent(ctx, BrowserActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra("reason", label)
-                .putExtra("touchToTakeover", touchToTakeover)
-            ctx.startActivity(intent)
-        } catch (e: Exception) {
-            humanDone(notify = false)
-            throw e
+    fun needHuman(ctx: Context, reason: String, touchToTakeover: Boolean = false): String {
+        val asked = onMain {
+            check(humanReason == null) { "이미 사용자가 브라우저를 조작 중이에요." }
+            openDefaultIfUnused(ctx)
+            val label = reason.take(160).ifBlank { "직접 조작" }
+            if (!touchToTakeover) takeOver(label, explicit = true)
+            try {
+                val intent = Intent(ctx, BrowserActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra("reason", label)
+                    .putExtra("touchToTakeover", touchToTakeover)
+                // The accessibility service may start activities from the background; the application context may not.
+                (AppBotA11yService.instance ?: ctx).startActivity(intent)
+            } catch (e: Exception) {
+                humanDone(notify = false)
+                throw e
+            }
+            if (touchToTakeover) "브라우저 열기를 요청했어요. 페이지를 터치하면 직접 조작할 수 있어요."
+            else "직접 조작을 요청했어요. 완료를 누르면 앱봇이 이어서 조작해요."
         }
-        if (touchToTakeover) "브라우저 열기를 요청했어요. 페이지를 터치하면 직접 조작할 수 있어요."
-        else "직접 조작을 요청했어요. 완료를 누르면 앱봇이 이어서 조작해요."
+        // Android can drop a start, or put something else in front, without a word: say what the screen really shows.
+        if (Looper.myLooper() == Looper.getMainLooper()) return asked
+        val until = SystemClock.elapsedRealtime() + FRONT_MS
+        while (!BrowserActivity.inFront && SystemClock.elapsedRealtime() < until) Thread.sleep(100)
+        return if (BrowserActivity.inFront) asked else "$asked $NOT_IN_FRONT"
     }
+
+    private const val FRONT_MS = 3_000L
+    private const val NOT_IN_FRONT = "다만 브라우저가 아직 화면 앞에 뜨지 않았어요. 휴대폰에서 앱봇을 열어 주세요."
 
     internal fun takeOver(reason: String, explicit: Boolean = false) = onMain {
         if (ownership.takeOver(reason, explicit)) updateDebugging()
