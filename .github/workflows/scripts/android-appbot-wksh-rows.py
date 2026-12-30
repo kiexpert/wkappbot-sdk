@@ -287,11 +287,14 @@ def main():
             if "\nEND" in text:
                 break
         # Printed pass or fail, so "no network on this emulator" and "our road fails" read differently.
-        print("     " + next((line for line in text.splitlines() if line.startswith("CONTROL ")), "no control line")[:600], flush=True)
+        control = next((line for line in text.splitlines() if line.startswith("CONTROL ")), "no control line")[:600]
+        print("     " + control, flush=True)
         for said in re.findall(r"could not reach [^\\\"]{0,300}", text)[:2]:
             print("     " + said, flush=True)
         print("     Bad credentials answers: %d" % text.count("Bad credentials"), flush=True)
         if text.count("Bad credentials") < 2:
+            if control.startswith("CONTROL ") and " connected" not in control and "HttpsURLConnection: HTTP " not in control:
+                return "the emulator has no road to GitHub (the control connection failed too, without the app's socket): " + control
             return text[-600:] or "no answer"
     row("bundled gh reaches GitHub through the app's socket (401 for a dummy token)", gh_socket)
     more_rows.run(sys.modules[__name__])
