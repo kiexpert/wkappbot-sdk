@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import base64, json, math, os, re, sys, urllib.request
+import base64, json, math, os, re, sys, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
 
 LICENSE_REPO  = "kiexpert/wkappbot-sdk"
@@ -11,6 +11,9 @@ PP_SECRET     = os.environ.get("PAYPAL_CLIENT_SECRET", "")
 PP_API_BASE   = os.environ.get("PAYPAL_API_BASE", "https://api-m.paypal.com")
 STATE_PATH    = f"/repos/{LICENSE_REPO}/contents/.github/paypal_state.json"
 MAX_IDS       = 1000
+# PayPal: "a maximum of three hours for executed transactions to appear"; each run looks back further than that.
+OVERLAP       = timedelta(hours=4)
+WINDOW        = timedelta(days=30)   # one search may span at most 31 days
 
 
 def gh(method, path, body=None):
@@ -60,10 +63,11 @@ def grant(user, days, amount):
     print(f"Granted: {user} tier={tier} days={days} expires={exp.date()}")
 
 
+class Refused(Exception):
+    """PayPal answered 401 to the configured keys."""
+
+
 def paypal_token():
-    if not PP_CLIENT_ID or not PP_SECRET:
-        print("PayPal credentials not configured — skipping (no PAYPAL_CLIENT_ID/SECRET)")
-        sys.exit(0)
     creds = base64.b64encode(f"{PP_CLIENT_ID}:{PP_SECRET}".encode()).decode()
     req = urllib.request.Request(
         f"{PP_API_BASE}/v1/oauth2/token",
@@ -76,66 +80,66 @@ def paypal_token():
             return json.loads(r.read())["access_token"]
     except urllib.error.HTTPError as e:
         if e.code == 401:
-            print(f"PayPal credentials invalid or not Live (401) — skipping until Live credentials are configured")
-            sys.exit(0)
-        raise
+            raise Refused()
+        sys.exit(f"::error::PayPal sign-in failed (HTTP {e.code})")
 
 
 def paypal_transactions(token, start_date, end_date):
-    params = (
-        f"start_date={urllib.parse.quote(start_date)}"
-        f"&end_date={urllib.parse.quote(end_date)}"
-        f"&fields=all&transaction_status=S"
-    )
-    req = urllib.request.Request(
-        f"{PP_API_BASE}/v2/reporting/transactions?{params}",
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            data = json.loads(r.read())
-        return data.get("transaction_details", [])
-    except urllib.error.HTTPError as e:
-        body = e.read().decode()
-        if e.code == 404:
-            print(f"PayPal transactions: no results (404) — likely no transactions in range or Transaction Search not enabled on app")
-            return []
-        print(f"PayPal transactions API error {e.code}: {body}")
-        return []
+    """Every page of the window. Any error ends the run, so the window is asked again next time."""
+    found, page = [], 1
+    while True:
+        params = urllib.parse.urlencode({"start_date": start_date, "end_date": end_date, "fields": "all",
+                                         "transaction_status": "S", "page_size": 500, "page": page})
+        req = urllib.request.Request(
+            f"{PP_API_BASE}/v1/reporting/transactions?{params}",
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                data = json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            sys.exit(f"::error::PayPal transaction search failed (HTTP {e.code}); the window stays unread")
+        found += data.get("transaction_details", [])
+        if page >= int(data.get("total_pages") or 0):
+            return found
+        page += 1
 
 
 def load_state():
     raw = gh("GET", STATE_PATH)
-    if raw and raw.get("content"):
-        content = base64.b64decode(raw["content"]).decode()
-        state = json.loads(content)
-        state["_sha"] = raw.get("sha")
-        return state
-    return {"processed_ids": [], "last_checked": None, "_sha": None}
+    if not (raw and raw.get("content")):
+        sys.exit("::error::the payment state could not be read; nothing was done")
+    state = json.loads(base64.b64decode(raw["content"]).decode())
+    state["_sha"] = raw.get("sha")
+    return state
 
 
 def save_state(state):
-    sha = state.pop("_sha", None)
-    encoded = base64.b64encode(json.dumps(state, indent=2).encode()).decode()
+    encoded = base64.b64encode(json.dumps({k: v for k, v in state.items() if k != "_sha"}, indent=2).encode()).decode()
     body = {"message": "chore(paypal): update state [skip ci]", "content": encoded}
-    if sha:
-        body["sha"] = sha
-    gh("PUT", STATE_PATH, body)
+    if state.get("_sha"):
+        body["sha"] = state["_sha"]
+    result = gh("PUT", STATE_PATH, body)
+    if not result:
+        sys.exit("::error::the payment state could not be saved; stopping before anything is done twice")
+    state["_sha"] = result.get("content", {}).get("sha")
+
+
+# What a buyer is told to write: the GitHub ID, alone or after "GitHub" (SUBSCRIBE.md).
+NOTE = re.compile(r"(?:(?:github|깃허브)\s*(?:id|아이디)?\s*[:=]?\s*)?@?([a-z0-9](?:-?[a-z0-9]){0,38})", re.I)
 
 
 def parse_github_user(note):
-    if not note:
+    m = NOTE.fullmatch((note or "").strip())
+    if not m or m.group(1).lower() in ("github", "id"):
         return None
-    m = re.search(r"@?([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?)", note)
-    return m.group(1) if m else None
+    return m.group(1)
 
 
 def main():
     if not GH_TOKEN:
         print("GH_LICENSE_TOKEN not set -- skipping license check (CI environment)")
         sys.exit(0)
-
-    import urllib.parse
 
     # Test mode: skip PayPal API, directly grant to test user
     test_user = os.environ.get("TEST_USER", "").strip()
@@ -151,54 +155,61 @@ def main():
         sys.exit(1)
 
     state = load_state()
-    processed = set(state.get("processed_ids", []))
+    processed = list(state.get("processed_ids", []))  # oldest first, so the cut drops the oldest
+    seen = set(processed)
     now = datetime.now(timezone.utc)
+
+    try:
+        token = paypal_token()
+    except Refused:
+        # Red once a day, not at every 15-minute run; last_checked stays, so nothing is skipped.
+        today = now.date().isoformat()
+        if state.get("auth_failed_on") == today:
+            print("PayPal still refuses the keys (reported today)")
+            return
+        state["auth_failed_on"] = today
+        save_state(state)
+        sys.exit("::error::PayPal refuses the configured keys (401): no payment can be seen")
+    state.pop("auth_failed_on", None)
+
     last_checked = state.get("last_checked")
-    start_date = last_checked if last_checked else (now - timedelta(hours=24)).isoformat()
-    end_date = now.isoformat()
-
-    token = paypal_token()
-    transactions = paypal_transactions(token, start_date, end_date)
-    print(f"Fetched {len(transactions)} transactions since {start_date}")
-
+    last = datetime.fromisoformat(last_checked) if last_checked else now - timedelta(hours=24)
+    start = last - OVERLAP
     manual = 0  # paid, but nothing could be granted: a person has to look
-    for tx in transactions:
-        info = tx.get("transaction_info", {})
-        tid = info.get("transaction_id", "")
-        if not tid or tid in processed:
-            continue
+    while True:
+        end = min(start + WINDOW, now)
+        transactions = paypal_transactions(token, start.isoformat(), end.isoformat())
+        print(f"Fetched {len(transactions)} transactions from {start.date()} to {end.date()}")
+        for tx in transactions:
+            info = tx.get("transaction_info", {})
+            tid = info.get("transaction_id", "")
+            money = info.get("transaction_amount", {})
+            amount = float(money.get("value", "0"))
+            if not tid or tid in seen or amount <= 0:  # money going out is not a purchase
+                continue
+            MAX_DAYS_PER_GRANT = 180  # cap: prevent runaway stacking from large single payments
+            days = min(MAX_DAYS_PER_GRANT, math.floor(amount * 30 / 100))
+            user = parse_github_user(info.get("transaction_note", ""))
+            if money.get("currency_code") != "USD" or days <= 0 or not user:
+                manual += 1
+                print(f"::warning::PayPal payment ending {tid[-4:]} cannot be granted by itself (currency, amount or note)")
+            else:
+                grant(user, days, amount)
+            processed.append(tid)
+            seen.add(tid)
+            # Saved at once: a later failure must not grant this one again.
+            state["processed_ids"] = processed[-MAX_IDS:]
+            save_state(state)
+        state["last_checked"] = max(end, last).isoformat()
+        save_state(state)
+        if end >= now:
+            break
+        start = end
 
-        note = info.get("transaction_note", "")
-        amount_str = info.get("transaction_amount", {}).get("value", "0")
-        amount = float(amount_str)
-        MAX_DAYS_PER_GRANT = 180  # cap: prevent runaway stacking from large single payments
-        days = min(MAX_DAYS_PER_GRANT, max(1, math.floor(amount * 30 / 100))) if amount > 0 else 0
-
-        if days <= 0:
-            manual += 1
-            print(f"::warning::PayPal payment ending {tid[-4:]} yields 0 days: skipped, look in PayPal activity")
-            processed.add(tid)
-            continue
-
-        user = parse_github_user(note)
-        if not user:
-            manual += 1
-            print(f"::warning::PayPal payment ending {tid[-4:]} names no GitHub user: no licence granted, follow up from PayPal activity")
-            processed.add(tid)
-            continue
-
-        grant(user, days, amount)
-        processed.add(tid)
-
-    ids_list = list(processed)[-MAX_IDS:]
-    state["processed_ids"] = ids_list
-    state["last_checked"] = end_date
-    save_state(state)
     print("State updated.")
     # Red only after every other payment is served and the state is saved: GitHub then mails the owner.
     if manual:
-        print(f"::error::{manual} PayPal payment(s) need a manual look in PayPal activity: nothing was granted")
-        sys.exit(1)
+        sys.exit(f"::error::{manual} PayPal payment(s) need a manual look in PayPal activity: nothing was granted")
 
 
 if __name__ == "__main__":
