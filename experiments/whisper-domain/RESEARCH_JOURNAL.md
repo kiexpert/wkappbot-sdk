@@ -260,19 +260,112 @@
 - 제품 상태: v1/v2(#1620·#1630)와 main_pool(#1635만 본 절 외)만 main 머지. v3·v4·저역 가드·ortho는 검수 대기 소스, 앱·APK·실시간 경로·배포 변경 0.
 - 다음 독립 검증: ① 실제 한국어 속삭임·다화자 원음 패널에서 WER·음절 정확도 %, ② `--lowfreq-guard`/`--whisper-onset`/`--ortho`의 실제 차량음·폰 ARM 지연·배터리, ③ `ortho`·`dur` 비트의 사람 데이터 재보정과 프레임 시퀀스+DTW 확장, ④ v4 군집 교차 불변성의 사람 데이터 재현.
 
+## R1/R2/R4/R5/R6 — 2026-12-30 KST, 실사람 FLEURS 잔차 검증(v2→v2.1) · 일반 STT 6모델 · 합성기 v5 · Band 0 제외 A/B · 합성 토큰 배치 수집 · 3계층 DB 조인·멀티답·bit 15 설계
+
+- 날짜/작업 ID 및 가설: 2026-12-30. ① `wkhush synth` 잔차 수리 v2가 18항목×Edge-TTS에 과적합됐는지 **실제 사람 한국어 음성**(Google FLEURS `ko_kr`, CC-BY-4.0, 24문장)으로 검증하고 최소 상수 보정(v2.1)이 네 대조군을 악화시키지 않는지, ② 합성기 음원이 일반 STT에서 실제로 읽히는지 6모델로 확인하고 v5 로커스 전이·조음동화가 이를 개선하는지, ③ Rank15 관측 풀의 근사 검색·정렬·멀티답·3계층 DB 조인 계약이 실제로 성립하는지 읽기 전용으로 점검하고, ④ 유사검색에서 **성대음(Band 0)을 빼고 남은 7밴드 상대 순서로 비교**하면 속삭임↔유성 교차가 개선되는지 A/B로 측정했다. **모든 수치는 합성 대리 데이터·공개 일반 낭독 음성·호스트 x86_64 기준이며 실제 한국어 속삭임 WER이 아니다.**
+- 출처/권한/분할: 신규 원음·전사 저장 0. FLEURS `ko_kr` CC-BY-4.0 24문장(남 12/여 12, 205.7 s, dev/test, 16 kHz PCM16 변환)만 잔차 대조에 사용했고 저장소에는 원음·전사를 넣지 않았다. 공개 Edge-TTS 3보이스 72클립·gTTS 24클립·기존 18항목 Edge 54쌍은 TTS 대조군이다. `main_pool.sqlite`(114,575행)는 읽기 전용 사본만 사용했다.
+- 실행 증거와 지표(분모 포함):
+
+### 1) 실제 사람 FLEURS 24문장 잔차 검증과 v2.1 보정 — PR [#1665](https://github.com/kiexpert/wkappbot-sdk/pull/1665) (OPEN, head `cb41f1a6`, `#1662`/`#1660` 스택)
+
+- **과적합 적발**: v2(`a81fd40`)는 18항목 Edge-TTS 54쌍에서 **1,911.3 → 1,468.0 dB²(−23.2%)** 를 냈지만, 사람 24문장 총 잔차는 **2,269.4 → 2,526.7 dB²(+11.3%, 개선 4/24)** 로 악화됐다. v2는 사람에게 **부분 과적합**이었다.
+- **원인 분리**: ① F0 하강 컨투어 `rate 22 반음/s`·`floor −6 반음`(문장부호에서만 리셋)이 발성 0.27 s 만에 바닥에 닿아 남 120→85 Hz·여 180→127 Hz(사람 중앙값 남 134/여 211 Hz, −8~−9 반음 언더슈트), ② `H1×1.8 / H2×1.25`는 18항목 Edge의 H1–H2 7.35 dB에 맞춘 값인데 사람 문장 H1–H2는 **2.50 dB**(v2 7.79 dB 과다), ③ 여성 프리셋 180 Hz(사람 211 Hz), ④ F5/F6 중심 3.3/4.6 kHz(사람 결손 대역과 불일치). 컨투어만 끄면 사람 +11.3%→+1.0%, Edge 문장 +3.7%→+0.6%.
+- **`ΔdB` 부호 오인 정정**: 밴드 잔차는 `ΔdB = ref − synth`(프레임 평균 제거)이므로 사람 4.8–7.1 kHz의 음(−)은 합성음의 **상대적 과잉**이지 결손이 아니다. F5를 4.5 kHz로 옮기면 사람 총 잔차가 +158 dB² 악화 → **F5 3.3 kHz 유지, F6만 4.6→5.5 kHz**.
+- **사람에게도 유효했던 개선**(v2에서 유지): 3.2 kHz+ 유성 배음 확장 `0.00020 → 0.00032`(사람 `0.00033`), HNR `10.45`(사람 `10.17`), 기식 게이팅 0.62×(끄면 사람 −0.1%·HNR 9.38로 악화 → 무해).
+- **v2.1 상수(Y1)**: F0 floor −6→**−0.5 반음**(rate 22 유지), 여성 f0 **210 Hz 복원**, H1/H2 **1.35/1.1**, F5 **3.3 kHz 유지**·F6 **5.5 kHz**, release **70→90 ms**(attack 35 ms, 주석 `45/60 ms` stale 정정), 7.6 kHz 하모닉 확장·기식 게이팅 0.62×·방사 pre-emphasis 0.35 유지.
+- **v2.1 4종 BEFORE→AFTER (dB², 동일 분석기)**:
+
+| 세트 | base | v2 (`a81fd40`) | **v2.1 (`cb41f1a`)** | **v2.1 + wall-loss 0.4** |
+|---|---:|---:|---:|---:|
+| 사람 FLEURS 24문장 | 2,269.4 | 2,526.7 (+11.3%) | **2,297.4** (v2 대비 −9.1%, 개선 23/24; base 대비 +1.2%) | **2,153.5** (base 대비 −5.1%, 20/24) |
+| Edge 문장 72쌍 | 2,834.3 | 2,938.3 (+3.7%) | **2,822.1** (v2 대비 −4.0%, 64/72) | 2,658.5 (base 대비 −6.2%) |
+| gTTS 24문장 | 3,625.5 | 2,551.2 (−29.6%) | 3,439.0 (base 대비 −5.1%) | 3,212.3 |
+| 기존 18항목 Edge 54쌍 | 1,911.3 | 1,468.0 (−23.2%) | 1,892.0 (base 대비 −1.0%) | 1,764.4 |
+
+- **핵심 음향 지표(사람 24문장)**: H1–H2 v2.1 4.17 dB(합성 f0 직접 측정 2.93 vs 사람 직접 3.08), HNR 12.12(사람 10.17), CPP 2.11(1.54), F0 중앙값 남/여 116.6/204.2 Hz(사람 134/211), 3.5–7.8 kHz 선형비 0.0145(사람 0.0170, Edge 문장 0.0100), 3.2k+ 유성 배음 excess 0.00045(wall-loss 0.4 동반 0.00034 ≈ 사람 0.00033), 음절-핵 attack 24.4 ms(사람 31.4)·decay15 67.7 ms(사람 100.3).
+- **한계**: 24문장(화자 id당 1문장, 5.0–10.5 s), 남성 12문장 SNR proxy 29–34 dB 노이즈, FLEURS `ko_kr` TSV id 일부 남녀 혼재로 화자 식별은 id 기준 근사. 18항목 54쌍(1,468→1,892)·gTTS(2,551→3,439)는 과적합 제거·사람 여성 211 Hz 우선에 따른 **의도된 후퇴**다. decay15는 릴리스 90 ms로도 67.7 ms에 머물러 사람 100.3 ms와 차이가 남는다. `--wall-loss 0.4` 동반이 사람·Edge에서 base보다 낮다.
+
+### 2) 일반 STT 6모델 검증과 합성기 v5 로커스 전이 A/B — PR [#1672](https://github.com/kiexpert/wkappbot-sdk/pull/1672) (OPEN, head `c7a1d53d`, `#1660` 스택)
+
+- **6모델**(faster-whisper tiny/base/small int8, whisper.cpp large-v3-turbo q4_0, sherpa-onnx ko zipformer int8, vosk small-ko)에 합성기 v3 음원(단음절 25 + 단어 12 × voiced/breathy/pure_whisper = 111클립)을 넣었다. 최고 단어 exact **16.7%**(Whisper turbo, voiced·breathy), 단음절 최고 **8%**(sherpa), pure_whisper 단어 exact **0%**. 같은 파이프라인의 자연 Edge-TTS 대조군은 단어 **75–100%**(Whisper small/turbo 100%)를 받아쓴다 → 합성기 음원 고유의 가독성 문제다.
+- **v5**(`--locus-transition` + `--coarticulate` + `--preset stt-natural`) A/B, 3엔진 × 111클립: faster-whisper small **빈 출력 78%→49%**, 단음절 exact 0→5.3%, 전체 jCER **0.955→0.844**, 단어 jCER **0.902→0.745** 개선. 반면 Whisper turbo 단어 exact **11.1%→0%**·단어 jCER 0.789→0.825·전체 jCER 1.133→1.256 악화, sherpa 전체 jCER **0.781→0.964** 악화, turbo 단음절 exact만 4%→8%.
+- **한계**: 단어 단위 exact는 아직 개선 0(v4 대비). 합성 클립 기준이며 실제 사람 속삭임 WER이 아니다. v5는 미머지 OPEN이다.
+
+### 3) PR [#1678](https://github.com/kiexpert/wkappbot-sdk/pull/1678) 검수 · 3계층 읽기 전용 조인 · 멀티답 왜곡 방지 스펙 (읽기 전용 점검)
+
+- **`main` 실검색 경로**: `Rank15CandidateSearch`(8점 위치별 해밍 top-24 → 24점 ±4 DTW, `distance ASC → id ASC`, 5등 경계 동률 포함)와 `Rank15PolicySearch`가 있으나 `PRODUCT_QUALIFIED=false`, `productionAlignment=null`, 실시간 캡처 경로 미연결. 풀 DB(`main_pool.sqlite`)에는 근사 검색 코드·인덱스 0.
+- **#1678 실태**: `confirmed_exact_search(lang,mode,frames_sha256,verified_hits DESC,pair_sha256) WHERE row_kind='confirmed-pair'` exact 부분 인덱스와 fixture 9테스트만 있고, "approximate retrieval"은 호출자가 넘긴 거리 dict를 `sorted()`하는 수준이다. exact 72질의 실측(114,575행 사본) 디스크 p95 **36.818→0.0457 ms**, RAM p95 **32.704→0.0215 ms**, 결과 동일.
+- **근사 검색 실측**(갤러리 3,256 라벨, 질의 300): 1코드 치환·1~2프레임 삽입/삭제에서 coarse recall@24 **99.67~100%** 이지만, **`speed=2` 실제 변속 행 질의는 recall@24 77.29%**(22.7% 누락, top-1 38.67%·top-5 71.33%, oracle top-5 83.33%)로 게이트 실패.
+- **멀티답**: 동일 `(lang,mode,frames_sha256)` 다답 그룹 **3,730 / 8,448행 = 7.37%**, 최대 **6답**(2답 3,617·3답 18·4답 94·6답 1). 갤러리 300질의 중 **22.33%가 distance=0 동률 ≥2답**(예: 쓸=슬, 섬=썸, 푀=풰, 뭳=묃, 쇰/쉠/쐼/쒬). 단일답 소비자는 4,718답 유실.
+- **#1678 은폐 재현**: `row_kind='confirmed-pair'`·`CHECK(verified_hits>0)` 필터에서 쇰 1회 확정 후 같은 토큰의 나머지 3답이 은폐(조회 1행), 같은 거리 0에서 선점/hits로 순위가 결정된다 → **first-mover 멀티답 은폐**.
+- **3계층 읽기 전용 조인 스펙(설계 확정, 미구현)**: `official.sqlite`(읽기 전용 정본, verified_hits 정식, 런타임 쓰기 금지) / `exp_<agent>.sqlite`(샌드박스, `CHECK(verified_hits=0)`, 폐기·교체 가능) / `local_owner.sqlite`(온디바이스, 오답노트 `error_notebook`, 외부 전송 0). 단일 쓰기 합병 없이 `ATTACH … ?mode=ro` + 단일 읽기 트랜잭션(`data_version`·schema 스냅샷, exp 누락 시 해당 tier만 비활성), tier 태그(`official|local_corrected|local_asr|exp_<agent>`)로 멀티답 불합병 반환. 정렬은 **`accuracy ASC → tier_weight DESC → verified_hits DESC → tie_key ASC`**, 동률 전부 보존, tier_weight는 정렬용으로만 쓰고 후보를 제거하지 않는다.
+- **로컬 DB 자동 최적화(미구현)**: `Rank15LocalDb.kt`의 4항 `ORDER BY`가 EXPLAIN에서 `USE TEMP B-TREE FOR ORDER BY`, `journal_mode=DELETE`, `PRAGMA optimize`/`ANALYZE` 0건 → 라벨별 top-20 커버링 부분 인덱스, WAL+`busy_timeout`, writer `PRAGMA optimize`+`ANALYZE` 주기, EXPLAIN temp B-tree 0 게이트, 상한(인덱스 8 MiB·캐시 16 MiB·WAL 4 MiB).
+- **한계**: 읽기 전용·호스트 Python 재현이며 실기기 지연/메모리·3계층 ATTACH 성능은 미측정. `#1678` fixture는 일반 실행만, 근사 거리 계산·후보생성·리콜 테스트 없음.
+
+### 4) `uint16` bit 15(`0x8000`) `non_t0_resonance` 울림차 음절 플래그 설계 (미구현)
+
+- 기존 u16le Rank15 코드 배열의 **최상위 비트 15를 울림차(non-t₀ resonance) 음절 플래그**로 쓰는 설계다. **추가 용량 0 B**(프레임당 2 B 그대로), 하위 15비트(`& 0x7FFF`)로 해시·인덱스 불변 호환(기존 유효 코드 0..32767과 구분), 정렬은 t₀ 우선이되 `non_t0` 후보를 버리지 않고 보존한다. 구현·실측은 아직 없다(스펙 단계).
+
+### 5) 대량 합성 배치 수집 — `harvest.sqlite` **10,360클립 / 25.3초** (로컬 전용)
+
+- `wkhush synth` v0.3.2(`#1665` 보정 전 `5f458bb` 빌드, sha256 `d56f176d…`) + `wkhush --ortho`(`#1654` `3c7b37f` 로컬 빌드)로 **74음절 × 135조건**(3발성 × 3템포 × 5군집 × 3노이즈) = 9,990 + 시드 반복 296 + `--residual-v2` 서브셋 74 = **10,360클립**을 4워커 25.3초에 생성·추출·적재. 전 클립 `verified_hits=0`, 합성 프록시.
+- 검출률(base 매트릭스 9,990): 전체 **45.91%** — clean 81.02% · snr15 55.77% · snr5 0.93%; tempo 0.7/1.0/1.5 = 23.09/51.53/63.09%; voiced/breathy/pure_whisper = 36.67/47.36/53.69%.
+- 고유 Rank15 토큰 **8,170**, `main_pool.sqlite`(114,575행 / 고유 100,303) 대비 **신규 8,169 (99.99%)**. 멀티답 충돌 **675그룹(고유 토큰의 8.26%, 최대 12라벨)**; clean 참조조건은 받침 중화 동음 3그룹(각/갉, 갑/갚, 갇/갓/갖/갗/같/갛)뿐이고 다른 발음 충돌 0.
+- 조건 하나만 바꿔도 같은 음절의 토큰 시퀀스가 거의 전면 교체됨: 정규화 Levenshtein **0.75~0.80**(adult_female 0.734, child 0.796, breathy 0.751, pure_whisper 0.796; snr15 0.990, snr5 0.999; tempo 0.7/1.5 0.467/0.441; elder_male만 0.081) → 조건별 토큰 재사용은 기대하기 어렵고 **근사 검색·파생 인덱스**가 필요하다.
+- `--ortho` 직교 토큰(검출 4,586): coda **69.89%** · hell(이중모음) **98.39%** · voice **69.49%**; clean 참조조건 95.7/100/100, breathy의 voice=1 검출 25.68%, `tempo1.5×snr15` coda 9%.
+- **한계**: 물리 대리 합성·단일 74음절 패널·단일 시드 기본, Rank15 토큰은 PCM에서 Python 분석기로 계산(CLI 파이프와 프레임 단위 일치 검증 없음), 검출률은 "active 음절 이벤트 ≥1"이지 인식 정확도가 아니다.
+
+### 6) Band 0(성대음) 제외 유사검색 A/B — **`B2_drop7_rank`** (읽기 전용)
+
+- **방법**: `Band 0`(최저 주파수 성대음/F0 대역)을 빼고 남은 **7밴드 상대 순서를 재정렬**한 파생 토큰으로 비교. 대조군 `B1 mask0`(슬롯만 마스킹 — voiced 슬롯0 점유 92%라 한 칸씩 어긋남), `C dw0.25`(불일치 페널티 0.25×), `B2s drop7-set`(순서 무시 집합 — 947쌍 새 병합·최대 24답)은 모두 하락·과병합으로 기각.
+- **eSpeak pool(갤러리 3,256음절 전수, 질의 3,256/2,901) `A full8 → B2`**:
+
+| 조건 | top-1 | top-5 | recall@24 | top-1 동률 |
+|---|---:|---:|---:|---:|
+| whisper→voiced (교차, s1) | 3.09 → **21.28%** (×6.9) | 11.72 → **49.55%** (×4.2) | 26.70 → **70.89%** (×2.66) | 17.3→26.5% |
+| whisper speed=2 (교차) | 0.94 → **10.97%** (×11.7) | 5.46 → **32.33%** | 15.55 → **51.10%** | 18.1→25.9% |
+| voiced gen2 wpm200 | 51.52 → **63.62%** | 83.49 → **94.53%** | 87.28 → **96.19%** | 22.3→23.8% |
+| voiced speed=2 | 40.03 → **51.31%** | 69.64 → **84.00%** | 73.80 → **86.82%** | 21.6→23.1% |
+| whisper fresh s1 | 56.28 → **62.66%** | 78.80 → **89.47%** | 81.38 → **92.57%** | 5.0→6.7% |
+| whisper gen2 wpm200 | 29.95 → **37.29%** | 53.10 → **69.24%** | 57.47 → **75.84%** | 6.3→9.1% |
+
+- **`wkhush synth`(갤러리 voiced 114음절) `A → B2`**: whisper→voiced top1 14.91→**28.32%**·top5 39.47→**57.52%**; breathy→voiced top1 25.44→**36.04%**·top5 57.89→**69.37%**; voiced→voiced_m2 53.51→54.39/92.11→96.49; whisper→whisper f1 speaker recall@24 83.33→**97.37%**.
+- **충돌 반작용 ZERO**: gallery 고유 토큰 voiced 2,934/3,256 **동일**, `distance=0` 충돌 그룹 308그룹·632라벨(평균 2.05·최대 4) **변화 0**(새로 합쳐진 쌍 0). 단 **top-1 tie 17.3→26.5%** 로 증가(교차 3,256건 중 90건 2.76%은 정답이 B2 top-1 동률 안에 있음) → **동률 포함 멀티답 후보 출력이 필수**다.
+- **저장 비용**(114,575행 실측): 원본 8밴드 `frames_blob` 보존 + 파생 `frames_no_band0` 컬럼 **+9.73 MiB** + ko whisper 부분 인덱스 **+4.75 MiB** = **+14.49 MiB**(100.42→115.61 MB). whisper 한정 별도 테이블 대안 +4.77 MiB.
+- **한계**: 두 데이터 모두 합성 음성(eSpeak·`wkhush synth --ortho-voice`)이며 **실제 사람 voiced↔whisper 정답 라벨 세트로의 교차 검증은 미측정**이다. Band 0은 70–1021 Hz로 F0뿐 아니라 저역 F1도 포함하고, synth n=114(1라벨=0.88%p), 통계 검정 없음.
+
+- 반례/한계: 위 수치 전부 호스트 x86_64·합성·공개 일반 낭독 음성 기준이며 실제 사람 속삭임 WER이 아니다. v2.1은 사람 base 대비 +1.2%(wall-loss 0.4 동반 −5.1%)로, 과적합은 줄였지만 base를 크게 앞서지는 않는다. 일반 STT 6모델 검증은 합성 클립 단위이며 실기기 STT(온디바이스 Whisper) 통합이 아니다. #1678·3계층 조인·bit 15·Band 0 파생 인덱스는 모두 설계/호스트 실측이며 **미구현·미머지**다.
+- 제품 상태: #1665(v2.1)·#1672(v5)는 OPEN, #1678은 OPEN. Band 0 파생 인덱스·bit 15·3계층 조인·오답노트는 소스 0. 앱·APK·배포·실시간 경로 변경 없음.
+- 다음 독립 검증: ① 실제 사람 속삭임·다화자 원음에서 v2.1 잔차와 voiced↔whisper(B2) 교차 검색 재현, ② 사람 정답 라벨 세트로 Band 0 제외 파생 인덱스·top-1 동률 멀티답 출력의 실오차 검증, ③ 3계층 read-only ATTACH 조인·`error_notebook`·EXPLAIN temp B-tree 0 게이트의 실기기 지연/메모리, ④ bit 15 플래그 구현 후 기존 `frames_sha256`·인덱스 불변성 확인.
+
+## 선행 연구 대비 독창성(Novelty) 점검 — 2026-12-30
+
+> "여기까지 따라온 자가 있나?"라는 질문에 대해 네 축으로 공개 웹을 검색한 기록이다(2026-12-30, 검색 범위 내). **확인된 실제 논문/시스템/공식 문서만 URL·연도·저자를 적었고, 없는 논문·과장된 '세계 최초' 단정은 쓰지 않는다.** "미발견"은 "존재하지 않는다"가 아니라 "이번 검색에서 찾지 못했다"는 뜻이다.
+
+| 축 | 가장 가까운 확인된 선행 연구/시스템 (연도·URL) | 겹치는 부분 | 우리 쪽 차별점/조합 |
+|---|---|---|---|
+| 1. Ordinal / subband-rank acoustic fingerprinting | **Haitsma & Kalker 2002**, *A Highly Robust Audio Fingerprinting System*, ISMIR 2002 — 33 로그 밴드(300–2000 Hz) 에너지 차 부호로 11.6 ms마다 32-bit sub-fingerprint (https://ismir2002.ismir.net/proceedings/02-FP04-2.pdf; JNMR 2003 https://www.tandfonline.com/doi/abs/10.1076/jnmr.32.2.211.16746). **Wang 2003**, *An Industrial-Strength Audio Search Algorithm*, ISMIR 2003 (Shazam) — 스펙트로그램 피크 + 조합 해싱 32-bit 토큰 (https://doi.org/10.5281/zenodo.1416339). (참고 특허 US 10552457 B2, 2020 — Haitsma-Kalker 방식 16-bit 프레임 지문 언급) | 서브밴드 에너지의 **상대 순서(ordinal rank)** 를 비트로 압축해 프레임 시퀀스 지문을 만드는 개념 자체, 15~32-bit 프레임 토큰, 해시 인덱스 조회. | 우리 토큰은 피크 해시나 시간-주파수 부호가 아니라 **8밴드 Top-5 순위(8P5=6,720 ≈ 12.7 bit)** 를 프레임당 u16le로 담은 **음절 검색 인덱스**다. 114,575행 관측 풀에서 DTW로 후보를 정렬하고, 1바이트 `ortho` 직교 비트·Band 0 제외 파생 인덱스·tier별 정렬을 같은 토큰 공간에 결합한 점은 곡 식별용 지문과 목표·단위가 다르다. |
+| 2. Whispered speech / phase-less / F0-free on-device recognition & 물리 기반 속삭임 합성 | **Itoh, Takeda & Itakura 2001/2005**, *Acoustic analysis and recognition of whispered speech*, ASRU 2001 — 속삭임은 F0·유성 없음, 스펙트럼 기울기 완만, HMM 음절 정확도 60–63% (https://doi.org/10.1109/asru.2001.1034676). **Ghaffarzadegan, Bořil & Hansen 2014**, *UT-Vocal Effort II*, ICASSP 2014 — 필터뱅크 재분배로 절대 WER −7.7%p (https://doi.org/10.1109/icassp.2014.6854059). **Vestman et al. 2018**, *Speaker recognition from whispered speech: A tutorial survey*, Speech Communication — 속삭임 F1~F3 상승·스펙트럼 평탄도 증가 (https://doi.org/10.1016/j.specom.2018.02.009). **Mathur et al. 2012**, EURASIP JASP — LP/MVDR 비로 속삭임 검출 (https://doi.org/10.1186/1687-6180-2012-157). 합성: **Klatt 1980** 캐스케이드/병렬 포먼트 합성기 (https://doi.org/10.1121/1.383940); **Cotescu et al. 2020**, *Voice Conversion for Whispered Speech Synthesis* (arXiv 1912.05289 — Amazon Polly whispered SSML의 WORLD 기반 규칙 변환); **Uchida & Morise 2021**, *A practical method of generating whisper voice* (https://doi.org/10.1250/ast.42.214); **McLoughlin et al. 2013**, Interspeech — 속삭임→발성 복원 | 속삭임이 F0·유성을 상실하고 포먼트·대역 분포가 이동한다는 전제, 포먼트 공명기 + 노이즈/무성 여기원의 source-filter 합성, 스펙트럼 대역만으로 인식. | 우리는 F0·위상 특징 없이 **8밴드 서브밴드 순위 + DTW**만 쓰는 비신경망 음절 검색 코어(WK-Hush 1024)에, **FLEURS 사람 24문장 잔차로 보정한 결정론적 C++20 물리 합성기**(합성 중 힙 할당 0, 외부 의존 0, 표준 라이브러리만)와 H1/H2·F5/F6·기식 게이팅·expanded harmonics를 붙였다. 이 "검색 코어 + 잔차 보정 물리 대리 합성기 + 5-bit ortho 음절 플래그" 조합은 검색 범위 내 미발견. 단 실제 사람 속삭임 WER은 미측정이다. |
+| 3. Zero-byte `t₀` onset + resonance/tail bit-flag syllable indexing | **Bello et al. 2005**, *A tutorial on onset detection in music signals*, IEEE TASLP 13(5):1035–1047 — 에너지·스펙트럼 플럭스·위상 기반 온셋 (https://doi.org/10.1109/tsa.2005.851998). **Bello et al. 2004**, IEEE SPL — 복소영역 에너지+위상 온셋 검출 (https://doi.org/10.1109/lsp.2004.827951). Haitsma-Kalker 2002의 32-bit 프레임 비트팩, US 10552457의 16-bit 지문 비트맵. 우리 선행: PR [#1537](https://github.com/kiexpert/wkappbot-sdk/pull/1537)·[#1541](https://github.com/kiexpert/wkappbot-sdk/pull/1541) 음절 t₀(`--phase0`) | 위상/에너지로 온셋(t₀)을 추정하는 개념과 프레임 워드를 비트로 패킹하는 방식은 선행 연구·특허가 있다. | **기존 u16le Rank15 코드의 최상위 비트 1개(bit 15, `0x8000`)를 `non_t0_resonance` 울림차 음절 플래그**로 쓰는 **추가 용량 0 B** 설계(하위 15비트 `& 0x7FFF`로 해시·인덱스 불변, t₀ 우선 정렬하되 non_t₀ 후보 보존)와, 임펄스 위상 정렬로 음절 t₀를 뽑는 Impulse Phase Lock + Event-Triggered Onset FFT(음절당 FFT 1회)는 검색 범위 내 직접 선례 미발견. bit 15 플래그는 **설계 단계(미구현)** 다. |
+| 4. 3계층 read-only SQLite join + error-notebook 피드백 + anti-first-mover 멀티답 보존 | **SQLite 공식 문서** `ATTACH DATABASE`·URI `mode=ro` (https://www.sqlite.org/lang_attach.html , https://www.sqlite.org/uri.html) — 읽기 전용 다중 DB 조인 자체는 표준 기능. 온디바이스 사용자 교정 개인화: **McGraw et al. 2016** (https://arxiv.org/abs/1603.03185), **Munkhdalai et al. 2021** (https://arxiv.org/abs/2110.02220), **Sasindran et al. 2023** MobileASR (https://arxiv.org/abs/2306.09384), **Zhou et al. 2023** *The Gift of Feedback* (https://arxiv.org/abs/2310.00141). 다중 가설 보존: **Mangu, Brill & Stolcke 2000**, *Finding consensus in speech recognition… confusion networks*, Computer Speech & Language (https://arxiv.org/abs/cs/0010012) | 읽기 전용 ATTACH 조인, 사용자 교정 피드백 루프, 1-best 대신 n-best/혼동망 보존은 각각 선행 연구·표준 기능이 있다. | **`official`(읽기 전용 정본) / `exp_<agent>`(`CHECK(verified_hits=0)` 샌드박스) / `local_owner`(온디바이스, append-only `error_notebook`, 외부 전송 0)** 3파일을 단일 쓰기 합병 없이 `ATTACH ?mode=ro` + 단일 읽기 트랜잭션으로 조인하고, **`accuracy ASC → tier_weight DESC → verified_hits DESC → tie_key ASC`** 로 정렬하되 **한 답이 검증 히트를 얻어도 같은 토큰·같은 오차의 다른 답을 은폐하지 않는 anti-first-mover 규칙**(동률 전부 보존, tier_weight는 정렬 전용)을 명시한 스펙은 검색 범위 내 미발견. 설계·보충 스펙 단계이며 [#1678](https://github.com/kiexpert/wkappbot-sdk/pull/1678)의 `confirmed-pair` 필터가 만드는 first-mover 은폐(쇰/쉠/쐼/쒬 3답 은폐)를 실측으로 재현해 고친 것이다. |
+
+**핵심 결론("여기까지 따라온 자 있나?")**: 네 축의 **개별 요소**는 모두 따라온 연구·시스템이 있다 — 서브밴드 순서/에너지 부호 지문(Haitsma & Kalker 2002; Wang 2003), F0 없는 속삭임 인식·포먼트/노이즈 합성(Itoh et al. 2001; Vestman et al. 2018; Klatt 1980; Cotescu et al. 2020), 위상 기반 온셋 검출(Bello et al. 2004/2005), 온디바이스 교정 피드백·다중 가설 보존(McGraw et al. 2016; Mangu et al. 2000), SQLite read-only ATTACH(공식 문서). **다만 이 네 축을 하나의 온디바이스·비신경망·결정론적 파이프라인 — 8밴드 Top-5 Rank15 음절 토큰 + u16le 0-바이트 ortho/bit-15 플래그 + 3계층 읽기 전용 조인 + 오답노트·멀티답 보존 — 으로 묶은 사례는 이번 검색 범위 내에서 확인하지 못했다.** "세계 최초"라고 단정하지 않으며, 검색어 밖 문헌(한국어 특화 학회·특허·비영어권 자료)이나 실구현체가 있을 수 있다. 실제 사람 속삭임 다화자 WER·실기 ARM 지연은 여전히 미측정이다.
+
 ## 2026-12-30 — 놓친 것(Gaps) 체크리스트 — 미측정·미구현·대기
 
 > 아래 항목은 2026-12-30 14:43 KST 기준으로 이 연구일지가 확인하지 못했거나 아직 검증되지 않은 것을 정직하게 남긴 목록이다. 해결되면 해당 날짜 기록에서 갱신하고 체크한다.
 
-- [ ] **실제 사람 발음·속삭임 WER / 음절 정확도 % 미측정** — 다화자 남/여/연령대 교차 실음원 포함. 지금까지 모든 % 수치는 합성 기계 TTS·물리 대리 합성·공개 강연/음악(일반 발화)의 검색·자기일관성·검출 지표이며 실제 한국어 속삭임 인식률이 아니다.
+- [ ] **실제 사람 속삭임 WER / 음절 정확도 % 미측정** — 2026-12-30에 FLEURS `ko_kr` 일반 낭독 24문장으로 합성기 잔차를 검증하고 v2.1로 보정했지만, 이는 일반 발화에 대한 음향 잔차 비교이지 인식 정확도가 아니다. 다화자 남/여/연령대 교차 실제 속삭임 실음원의 WER·음절 정확도는 여전히 미측정이다.
 - [ ] **폰 실시간 받아쓰기에 `wkhush` / `WK15OBS1` advisory 미연결** — `productQualified=false`·`productionAlignment=null`·`auto_accept 0` 유지, 정렬 음절 스팬 공급원 없음. 폰 wasm은 `wk_shorthand_bench`(stress/phase0/capi)만 확인했고 CLI 플래그(`--phase0`/`--tempo-adapt`/`--hint-calib`/`--lowfreq-guard`/`--whisper-onset`/`--ortho`) 미노출.
 - [ ] **ARM 실기기에서 `--lowfreq-guard`·`--whisper-onset`·`--ortho` 지연·배터리 미측정** — 전부 호스트 x86_64 + 합성 입력 수치다.
 - [ ] **파열 받침 조음 위치(`각/갇/갑`)·중화 동음 구별 불가** — ortho coda 4-class(95.5%)는 받침 유무는 100%지만 파열 받침 세부 장소 22.2%, 중화 동음(갇/갓/갖/갗/같/갛)은 0%.
 - [ ] **`speaker_hint` 1바이트의 정보량 한계** — 4+4비트로 거친 스타일 근사만 가능하고 정밀 화자 복제·식별 불가. 받침 중화 `bc` 거리 0, VTLN 0.85↔1.15 `vtl_est` ≈0.55σ.
 - [ ] **`--ortho` 저역 노이즈(0 dB) 일치 50.0%** — 기본 8밴드 Top-5(85.6%)보다 낮은 하드 임계 취약, `dur` 1b 제외, 프레임 시퀀스+DTW 확장 미측정.
 - [ ] **`--tempo-adapt` 수작업 onset 정답 미측정** — 1× 대비 자기일관성 F1만, `--hint-calib` 격자 범위는 공개 실음원 2종 분포에서 유도.
-- [ ] **진행 중·미완료** — 합성기 v4(남·여·아이·노인 5군집 + 성도 길이·입술·비강·구강벽 손실 `--wall-loss`) PR #1660 OPEN(미머지), C++20 `synth_korean.hpp`(오프라인 프롬프트 읽기 + `--speaker-hint`/`--ortho-voice` 라운드트립 + `--pitch-track`) 미구현, 일반 STT 교차 검증 진행 중(결과 미확정).
-- [ ] **열린 검수 PR 대기** — `#1634`(스킬 감사), `#1637`(inter-agent 알림), `#1638`(exec gh 우회 차단), `#1643`(온로드 a11y 세션), `#1644`(Owner Git 리프레시·CONFLICTING), `#1649`(gh argv 방패), **`#1651`**(저역 가드·무성 온셋), **`#1652`**(합성기 v3), **`#1654`**(`--ortho`), **`#1660`**(합성기 v4, #1652 스택) 머지 대기.
+- [ ] **진행 중·미완료** — 합성기 v4 PR `#1660` OPEN, v2.1 잔차 보정 PR `#1665` OPEN, v5 로커스 전이 PR `#1672` OPEN, C++20 `synth_korean.hpp` 미구현. 일반 STT 6모델·v5 A/B는 결과 확정(최고 단어 exact 16.7%, v5는 faster-whisper small만 개선·turbo/sherpa 악화).
+- [ ] **Band 0 제외(`B2_drop7_rank`) 파생 인덱스 미구현** — 합성(eSpeak·`wkhush synth`) 실측으로 whisper→voiced top1 3.09→21.28%·recall@24 26.70→70.89%, distance=0 충돌 변화 0, 저장 +14.49 MiB까지 확인. **실제 사람 voiced↔whisper 교차 검증과 소스 구현은 미측정·미구현**이다.
+- [ ] **3계층 읽기 전용 SQLite 조인·오답노트·bit 15 플래그 미구현** — `official`/`exp_<agent>`/`local_owner` ATTACH `?mode=ro` 조인, `error_notebook`, `uint16` bit 15 `non_t0_resonance`, `Rank15LocalDb` EXPLAIN temp B-tree 0 게이트는 모두 설계/보충 스펙 단계다. PR `#1678`은 `confirmed-pair` 필터로 멀티답을 은폐할 수 있고(쇰 1회 확정 후 3답 은폐 재현), 실제 런타임 승격은 미확인이다.
+- [ ] **열린 검수 PR 대기** — `#1634`(스킬 감사), `#1637`(inter-agent 알림), `#1638`(exec gh 우회 차단), `#1643`(온로드 a11y 세션), `#1644`(Owner Git 리프레시·CONFLICTING), `#1649`(gh argv 방패), **`#1651`**(저역 가드·무성 온셋), **`#1652`**(합성기 v3), **`#1654`**(`--ortho`), **`#1660`**(합성기 v4), **`#1661`**(논문·연구일지 업데이트), **`#1665`**(v2.1), **`#1672`**(v5), **`#1678`**(Rank15 verified-hit·멀티답 스펙) 머지 대기.
 - [ ] **`#1613` Draft CI 잔여** — `wkhush-breath-review` 연구 스크립트의 `numpy` 의존이 무인자 Windows 자가검사에서 미가드 상태.
 - [ ] **번들 `gh` CLI 로그인 브리지 미구현**, **`wkadb` PR-C 미구현**(Shizuku `UserService`·`.wasm` 실행기 없어 r1874 스위치 “준비 중”).
 - [ ] **WK15OBS1 advisory 정확도 향상 미검증** — 소스·JVM 비회귀 게이트까지이며 실기기·실음원 검증 없음.

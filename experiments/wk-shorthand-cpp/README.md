@@ -575,9 +575,21 @@ See [RESONANCE_CANDIDATES.md](RESONANCE_CANDIDATES.md) for the additive live aco
 - **`#1652`** 합성기 v3: ㅐ/ㅔ 분리·받침 코다 4범주·`--weight-mode factorized`·`--preset whisper-multitempo`, 30/30 PASS.
 - **`#1654`** `--ortho`(coda 2b + hell 1b + voice 2b): **Top-3 축소는 기각**(ㅏ/ㅓ 97.2→2.8% 붕괴, `dur` 1b는 변별 0으로 폐기), 기존 8밴드 Top-5 유지 + ortho 5b → MI 2.92→3.64 bit, 참조 tokab **222/222**, 받침 유무 100%, murmur 100%, hell 이중모음 24/24, voiced↔whisper 100%, 3,600초 **2,246×**(allocs 0).
 - **`#1660`** 합성기 v4(#1652 스택): 남·여·아이·노인 5군집 + 성도 길이·입술·비강·`--wall-loss` 구강벽 손실, 39/39 PASS. **진행 중.**
+- **`#1661`** 논문·연구일지 2026-12-29~30 업데이트 + Gaps 체크리스트(문서 4파일, OPEN).
+- **`#1665`** synth v2.1 실사람 보정(head `cb41f1a6`, `#1662`/`#1660` 스택): FLEURS `ko_kr` 24문장에서 v2의 과적합(+11.3%)을 적발하고 Y1(F0 floor −0.5 st·여성 210 Hz·H1/H2 1.35/1.1·F6 5.5 kHz·release 90 ms)로 사람 2,297.4 dB²(v2 대비 −9.1%, 개선 23/24; base 대비 +1.2%), `--wall-loss 0.4` 동반 2,153.5(base 대비 −5.1%). Edge 문장 2,822.1(−4.0% vs v2), gTTS·18항목은 의도된 후퇴. 계약 137/0·CLI 331/0·WASM PASS, 기본 OFF 36클립 SHA 동일.
+- **`#1672`** 합성기 v5 자음 조음 로커스 전이 + 조음동화 + `stt-natural` 프리셋(`#1660` 스택, head `c7a1d53d`): 일반 STT 6모델에서 v3 최고 단어 exact 16.7%(Whisper turbo)·pure_whisper 0%(자연 Edge-TTS 75–100%)→ v5는 faster-whisper small 빈 출력 78→49%·단어 jCER 0.902→0.745 개선, turbo 단어 exact 11.1→0%·sherpa jCER 0.781→0.964 악화. 47/47 PASS.
+- **`#1678`** Rank15 verified-hit 관측 계약·멀티답 정렬 스펙(head `adc83388`, OPEN): exact 부분 인덱스 `confirmed_exact_search`·72질의 디스크 p95 36.818→0.0457 ms. 단 `confirmed-pair` 필터의 first-mover 멀티답 은폐(쇰 1회 확정 후 3답 은폐)가 재현됐고, `speed=2` 근사 recall@24 77.29%·갤러리 22.33% distance=0 동률. 3계층 read-only 조인(official / exp_<agent> / local_owner + `error_notebook`)·`uint16` bit 15 `non_t0_resonance`는 연구일지에 보충 스펙으로 기록(미구현).
+
+### 2026-12-30 오후 추가 실측
+- **실사람 잔차 검증(v2→v2.1)**: Google FLEURS `ko_kr` 24문장(남 12/여 12, CC-BY-4.0, 원음 미커밋). v2(`a81fd40`)는 18항목 Edge 54쌍 −23.2%였지만 사람 24문장 **+11.3%(2,269.4→2,526.7 dB²)** 로 부분 과적합. `ΔdB = ref − synth` 부호 오인 정정으로 **F5 3.3 kHz 유지·F6 5.5 kHz**. v2.1 사람 **2,297.4(−9.1% vs v2, 23/24)**, Edge 문장 2,822.1(−4.0%), gTTS 3,439.0·18항목 1,892.0(후퇴). 사람에게도 유효했던 것: 3.2 kHz+ 유성 배음 확장 0.00020→0.00032(사람 0.00033), HNR 10.45(사람 10.17), 기식 게이팅 무해.
+- **일반 STT 6모델·v5 A/B**: 위 `#1672` 참고. 6모델 = faster-whisper tiny/base/small int8, whisper.cpp large-v3-turbo q4_0, sherpa-onnx ko zipformer int8, vosk small-ko.
+- **Band 0(성대음) 제외 유사검색 `B2_drop7_rank`**(읽기 전용 A/B): Band 0을 빼고 남은 7밴드 상대 순서를 재정렬. eSpeak pool 3,256음절에서 whisper→voiced **top1 3.09→21.28%(×6.9)·top5 11.72→49.55%(×4.2)·recall@24 26.70→70.89%(×2.66)**, whisper speed=2 top1 0.94→10.97%(×11.7)·recall@24 15.55→51.10%. voiced→voiced 무회귀가 아니라 상승(top1 51.52→63.62%, top5 83.49→94.53%). `wkhush synth` 114음절 whisper→voiced top1 14.91→28.32%. **distance=0 충돌 그룹 308그룹·632라벨 변화 0**, 고유 토큰 2,934/3,256 동일, 단 top-1 tie 17.3→26.5% → 동률 포함 멀티답 후보 필수. 저장 비용 **+14.49 MiB**(원본 8밴드 보존 + `frames_no_band0` +9.73 MiB + 부분 인덱스 +4.75 MiB). 대조 B1 mask0·C dw0.25는 하락, B2s 집합은 과병합(947쌍·최대 24답)으로 기각. **실제 사람 voiced↔whisper 교차 검증은 미측정**.
+- **대량 합성 배치 수집**: 74음절 × 135조건 = 10,360클립을 25.3초에 생성·적재. 검출률 45.91%(clean 81.02%·snr15 55.77%·snr5 0.93%), 고유 Rank15 토큰 8,170·`main_pool` 대비 신규 **8,169(99.99%)**, 멀티답 충돌 675그룹(최대 12라벨; clean 참조조건은 받침 중화 동음 3그룹뿐), 조건 1개 변경 시 Levenshtein 0.75~0.80 → 파생 인덱스 필요성 근거.
+- **선행 연구 대비 독창성(Novelty) 점검**: 네 축(ordinal/subband-rank 지문 · F0 없는 속삭임 인식/물리 합성 · 0바이트 t₀/비트 플래그 음절 인덱스 · 3계층 read-only 조인+오답노트·멀티답 보존)의 개별 요소는 선행 연구·표준 기능이 있으나(Haitsma & Kalker 2002, Wang 2003, Itoh et al. 2001, Vestman et al. 2018, Klatt 1980, Bello et al. 2004/2005, McGraw et al. 2016, Mangu et al. 2000, SQLite ATTACH 문서 등), 이 네 축을 하나의 온디바이스·비신경망·결정론적 파이프라인으로 묶은 사례는 검색 범위 내 미발견. 상세 표는 [연구일지 → 선행 연구 대비 독창성](../whisper-domain/RESEARCH_JOURNAL.md).
 
 ### 놓친 것 (Gaps) — 미측정·미구현
-- 실제 사람 발음/속삭임 **WER·음절 정확도 % 미측정**(다화자 남/여/연령대 교차 실음원 포함).
+- 실제 사람 **속삭임 WER·음절 정확도 % 미측정**(다화자 남/여/연령대 교차 실음원 포함). FLEURS `ko_kr` 24문장은 일반 낭독 잔차 검증(v2.1)일 뿐 인식 정확도가 아니다.
+- **Band 0 제외 파생 인덱스·3계층 read-only 조인·오답노트·`uint16` bit 15 플래그 미구현** — Band 0 A/B는 합성 실측뿐(사람 voiced↔whisper 교차 미측정), `#1678`은 `confirmed-pair` 필터의 first-mover 멀티답 은폐가 재현됨.
 - 폰 실시간 받아쓰기에 `wkhush`/`WK15OBS1` advisory **미연결**(`productQualified=false`); 폰 wasm은 bench(stress/phase0/capi) 경로만 확인, CLI 플래그 미노출.
 - ARM 실기기에서 `--lowfreq-guard`/`--whisper-onset`/`--ortho` **지연·배터리 미측정**(호스트 x86_64 + 합성 수치만).
 - 파열 받침 조음 위치(`각/갇/갑`, 22.2%)·중화 동음(0%) 구별 불가.
