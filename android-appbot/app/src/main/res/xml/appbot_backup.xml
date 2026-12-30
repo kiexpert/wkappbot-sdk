@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<full-backup-content>
-    <exclude domain="sharedpref" path="wk_owner_git_enrollment.xml" />
-    <exclude domain="sharedpref" path="dictation_preferences.xml" />
-    <exclude domain="sharedpref" path="appbot_wkadb.xml" />
-    <exclude domain="sharedpref" path="appbot_notices.xml" />
-</full-backup-content>
