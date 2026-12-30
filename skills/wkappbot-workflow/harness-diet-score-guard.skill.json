@@ -5,7 +5,7 @@
   "title_ko": null,
   "desc": "Warns/blocks when CLAUDE.md diet-score is below target (bloated/drifted), because it loads every session and a fat instruction file taxes all future context. Slim it via md-heal.",
   "steps": [
-    "TRIGGER: fires when the project CLAUDE.md diet-score is under 80 -- too long, drifted, or history-heavy in the always-loaded instruction file.",
+    "TRIGGER: fires when the project CLAUDE.md diet-score is under 60 (block) or under 80 (warn) -- too long, drifted, or history-heavy in the always-loaded instruction file.",
     "FIX: run the heal -- wkappbot skill read md-heal (and claudemd-slim-plan) -- tier it, move history to refs, replace verbose sections with skill pointers. Raising the score clears the gate.",
     "WHY: CLAUDE.md is per-session context; bloat burns tokens on every load for every model. See: claudemd-slim-plan, claude-md-guide."
   ],
@@ -39,6 +39,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-06-12T06:35:05.9620488Z",
-  "updated": "2026-06-12T06:35:05.9620611Z",
-  "version": "1.0"
+  "updated": "2026-12-30",
+  "version": "1.1"
 }

@@ -6,7 +6,7 @@
   "desc": "Read .wkappbot/hq/logs/errors.jsonl, aggregate by command pattern, file suggest for patterns >=5 hits. Claude main duty at every gg cycle.",
   "steps": [
     "AFTER TRIAGE: clear resolved errors by rotating the file: Copy-Item .wkappbot\\hq\\logs\\errors.jsonl .wkappbot\\hq\\logs\\errors.jsonl.bak; ''>>.wkappbot\\hq\\logs\\errors.jsonl (or wkappbot logcat --clear-errors if available).",
-    "LOG FILE: .wkappbot/hq/logs/errors.jsonl -- each line is JSON with ts, cmd, exit, log fields. All non-zero exit wkappbot commands append here automatically.",
+    "LOG FILE: .wkappbot/hq/logs/errors.jsonl -- each line is JSON with ts, cmd, exit, log fields. Only commands routed through the Eye or the MCP runner append here; a plain direct CLI call leaves no line.",
     "AGGREGATE (PowerShell): lines=Get-Content .wkappbot\\hq\\logs\\errors.jsonl; ctr=@{}; foreach line: d=ConvertFrom-Json; cmd=d.cmd strip core exe prefix + normalize URLs/graps/big-nums; ctr[cmd]++. Sort by count desc, top 15.",
     "TRIAGE RULE: skip eye --replace-pid (normal restart). Patterns >=5 hits and not known-WAD = actionable. File wkappbot suggest for each actionable pattern.",
     "KNOWN WAD (skip): eye --replace-pid N (daemon restart). eye alone (daemon init). mcp wkappbot_cli (MCP probe -- check if MCP server needs restart if count high).",
@@ -45,6 +45,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-05-23T17:24:54.9732989Z",
-  "updated": "2026-06-28T21:12:05.3752793Z",
-  "version": "1.15"
+  "updated": "2026-12-30",
+  "version": "1.16"
 }
