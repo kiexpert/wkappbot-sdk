@@ -109,6 +109,11 @@ def test_version_help():
     check(r.returncode == 0 and "--shorthand" in r.stdout and "--fingerprints" in r.stdout
           and "--phase0" in r.stdout and "--tempo-adapt" in r.stdout
           and "--hint-calib" in r.stdout, "--help prints the usage")
+    check("wkhush synth" in r.stdout, "--help mentions the synth subcommand")
+    r = run(["synth", "--help"])
+    check(r.returncode == 0 and "--text" in r.stdout and "--wall-loss" in r.stdout
+          and "--speaker-hint" in r.stdout and "--ortho-voice" in r.stdout
+          and "--pitch-track" in r.stdout, "synth --help prints its options")
 
 
 def test_base_jsonl():
@@ -726,6 +731,194 @@ def test_utf8_output():
         check(after == "437", "the console's code page is put back")
 
 
+SYNTH_KEYS = ["samples", "duration_ms", "rms_dbfs", "sha256", "voiced_mode"]
+
+
+def _synth_run(args):
+    return run(["synth"] + args)
+
+
+def _synth_json(args):
+    r = _synth_run(args)
+    ok = r.returncode == 0
+    obj = None
+    lines = r.stdout.splitlines()
+    if len(lines) == 1:
+        try:
+            obj = json.loads(lines[0])
+        except Exception:
+            ok = False
+    else:
+        ok = False
+    return r, obj, ok
+
+
+def _wav_pcm(data):
+    hdr = struct.unpack("<4sI4s4sIHHIIHH4sI", data[:44])
+    n = (len(data) - 44) // 2
+    pcm = struct.unpack("<%dh" % n, data[44:44 + 2 * n])
+    return hdr, pcm
+
+
+def _acf_f0(pcm, start, length):
+    seg = [pcm[start + i] / 32768.0 for i in range(length)]
+    mean = sum(seg) / len(seg)
+    seg = [v - mean for v in seg]
+    e0 = sum(v * v for v in seg)
+    lo, hi = int(16000 / 600), int(16000 / 70)
+    ac = []
+    for lag in range(lo, hi + 1):
+        s = 0.0
+        for i in range(0, length - lag):
+            s += seg[i] * seg[i + lag]
+        ac.append(s / e0)
+    mx = max(ac)
+    for i, v in enumerate(ac):
+        if v >= 0.9 * mx:
+            return 16000.0 / (lo + i)
+    return 0.0
+
+
+def test_synth_cli():
+    print("== wkhush synth (built-in Korean physical prompt synthesizer)")
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = os.path.join(tmp, "prompt.wav")
+        r, obj, ok = _synth_json(["--text", "가나다, 안녕하세요.", "--out", wav])
+        check(ok, "synth JSON summary on stdout (single line)")
+        check(obj is not None and list(obj.keys()) == SYNTH_KEYS, "summary has exactly the 5-key schema")
+        check(r.stdout.isascii() and "\r" not in r.stdout, "stdout summary is ASCII with bare newline")
+        if obj:
+            check(obj["samples"] > 1000 and abs(obj["duration_ms"] - obj["samples"] / 16.0) < 1.0,
+                  "duration_ms matches samples at 16 kHz")
+            check(abs(obj["rms_dbfs"] + 18.0) < 1.0, "RMS normalised near -18 dBFS")
+            check(isinstance(obj["sha256"], str) and len(obj["sha256"]) == 64
+                  and all(c in "0123456789abcdef" for c in obj["sha256"]), "sha256 is 64 lowercase hex")
+            check(obj["voiced_mode"] == "voiced", "default mode is voiced")
+        data = open(wav, "rb").read()
+        hdr, pcm = _wav_pcm(data)
+        riff, riff_size, wave, fmt, fmt_size, afmt, ch, rate, brate, align, bits, dtag, dsize = hdr
+        check(riff == b"RIFF" and wave == b"WAVE" and fmt == b"fmt " and dtag == b"data", "WAV chunks RIFF/WAVE/fmt/data")
+        check(afmt == 1 and ch == 1 and rate == 16000 and bits == 16 and align == 2 and brate == 32000,
+              "WAV is 16 kHz mono PCM16")
+        check(len(data) == 44 + dsize and riff_size == 36 + dsize and dsize == len(pcm) * 2, "WAV sizes consistent")
+        if obj:
+            check(dsize == obj["samples"] * 2, "WAV data size matches summary samples")
+            check(__import__("hashlib").sha256(data[44:]).hexdigest() == obj["sha256"],
+                  "summary sha256 equals the WAV data bytes")
+        check(max(abs(v) for v in pcm) < 32767, "no clipped samples")
+
+        # determinism + prompt mode
+        r1 = _synth_run(["--text", "가나다, 안녕하세요."])
+        r2 = _synth_run(["--text", "가나다, 안녕하세요."])
+        check(r1.returncode == 0 and r1.stdout == r2.stdout, "same synth command is byte-deterministic")
+        rp = _synth_run(["--text", "가나다, 안녕하세요.", "--prompt-mode"])
+        rp4 = _synth_run(["--text", "가나다, 안녕하세요.", "--prompt-mode", "--wall-loss", "0.4"])
+        rp0 = _synth_run(["--text", "가나다, 안녕하세요.", "--prompt-mode", "--wall-loss", "0"])
+        check(rp.returncode == 0 and rp.stdout != r1.stdout, "--prompt-mode changes the output")
+        check(rp.stdout == rp4.stdout, "prompt-mode default wall-loss is 0.4 (explicit 0.4 identical)")
+        check(rp0.stdout != rp.stdout, "explicit --wall-loss 0 overrides the prompt-mode default")
+
+        # age groups + tempo + f0/breathy validation
+        hashes = set()
+        for ag in ["adult_male", "adult_female", "child", "elder_male", "elder_female"]:
+            ra, oa, oka = _synth_json(["--text", "가나다", "--age-group", ag])
+            check(oka, "--age-group %s accepted" % ag)
+            if oa:
+                hashes.add(oa["sha256"])
+        check(len(hashes) == 5, "all 5 age groups give distinct audio")
+        _, o_half, ok_h = _synth_json(["--text", "가나다", "--tempo", "0.5"])
+        _, o_one, _ = _synth_json(["--text", "가나다"])
+        check(ok_h and o_half and abs(o_half["samples"] / o_one["samples"] - 0.5) < 0.08,
+              "--tempo 0.5 halves the duration")
+        _, o_w, ok_w = _synth_json(["--text", "가나다", "--f0-hz", "0"])
+        check(ok_w and o_w and o_w["voiced_mode"] == "voiceless", "--f0-hz 0 is voiceless whisper")
+        _, o_wb, ok_wb = _synth_json(["--text", "가나다", "--f0-hz", "0", "--breathy-ratio", "1.0"])
+        check(ok_wb and o_wb and o_wb["sha256"] == o_w["sha256"], "--f0-hz 0 --breathy-ratio 1.0 is the same whisper")
+
+        # wall-loss acoustic effect: 0 vs 0.8 differ and 0.8 softens the high band
+        wl0 = os.path.join(tmp, "wl0.wav")
+        wl8 = os.path.join(tmp, "wl8.wav")
+        _, ow0, ok0 = _synth_json(["--text", "아아아", "--wall-loss", "0", "--out", wl0])
+        _, ow8, ok8 = _synth_json(["--text", "아아아", "--wall-loss", "0.8", "--out", wl8])
+        check(ok0 and ok8 and ow0["sha256"] != ow8["sha256"], "--wall-loss 0 vs 0.8 differs")
+        if ok0 and ok8:
+            _, p0 = _wav_pcm(open(wl0, "rb").read())
+            _, p8 = _wav_pcm(open(wl8, "rb").read())
+            def diff_ratio(p):
+                sr = sum(v * v for v in p)
+                sd = sum((p[i + 1] - p[i]) ** 2 for i in range(len(p) - 1))
+                return (sd / sr) ** 0.5
+            check(diff_ratio(p8) < diff_ratio(p0), "--wall-loss 0.8 reduces the high-band energy proxy")
+
+        # speaker-hint: distinct coarse tones, one-byte range validated
+        hs = []
+        for h in ["15", "143", "255"]:
+            rh, oh, okh = _synth_json(["--text", "아아아", "--speaker-hint", h])
+            check(okh, "--speaker-hint %s accepted" % h)
+            hs.append(oh["sha256"] if oh else None)
+        check(len(set(hs)) == 3, "different speaker_hint bytes give different audio")
+
+        # ortho-voice inverse mapping (0 == f0-hz 0), explicit flags win
+        _, o0, k0 = _synth_json(["--text", "가나다", "--ortho-voice", "0"])
+        _, o1, k1 = _synth_json(["--text", "가나다", "--ortho-voice", "1"])
+        _, o2, k2 = _synth_json(["--text", "가나다", "--ortho-voice", "2"])
+        check(k0 and k1 and k2 and o0["voiced_mode"] == "voiceless" and o1["voiced_mode"] == "voiced"
+              and o2["voiced_mode"] == "voiced", "--ortho-voice 0/1/2 -> voiceless/breathy/voiced")
+        check(o0["sha256"] == o_w["sha256"], "--ortho-voice 0 equals --f0-hz 0 whisper bytes")
+        check(len({o0["sha256"], o1["sha256"], o2["sha256"]}) == 3, "ortho-voice 0/1/2 audio distinct")
+        _, oov, kov = _synth_json(["--text", "가나다", "--ortho-voice", "0", "--f0-hz", "120",
+                                   "--breathy-ratio", "0"])
+        _, obase, kbase = _synth_json(["--text", "가나다", "--f0-hz", "120", "--breathy-ratio", "0"])
+        check(kov and kbase and oov["sha256"] == obase["sha256"] and oov["voiced_mode"] == "voiced",
+              "explicit --f0-hz/--breathy-ratio override --ortho-voice 0")
+
+        # pitch-track: Hz and note names, 0 = whisper, rising f0 per syllable
+        pt_wav = os.path.join(tmp, "pt.wav")
+        _, opt, kpt = _synth_json(["--text", "아아아", "--pitch-track", "220,330,440", "--out", pt_wav])
+        check(kpt and opt and opt["voiced_mode"] == "voiced", "--pitch-track 220,330,440 synthesizes")
+        if kpt:
+            _, pt_pcm = _wav_pcm(open(pt_wav, "rb").read())
+            n = len(pt_pcm)
+            third = n // 3
+            f0s = []
+            for k in range(3):
+                st = k * third + third * 25 // 100
+                f0s.append(_acf_f0(pt_pcm, st, third * 55 // 100))
+            check(f0s[0] < f0s[1] < f0s[2], "pitch-track f0 rises across the three syllables")
+            check(abs(f0s[0] - 220.0) <= 12.0 and abs(f0s[1] - 330.0) <= 15.0 and abs(f0s[2] - 440.0) <= 18.0,
+                  "pitch-track per-syllable f0 ~ 220 / 330 / 440 Hz")
+            check(max(abs(v) for v in pt_pcm) < 32767, "pitch-track output has no clipped samples")
+        _, octx, kct = _synth_json(["--text", "아아아", "--pitch-track", "C4,D4,E4"])
+        check(kct and octx and octx["sha256"] != opt["sha256"], "note-name pitch track (C4,D4,E4) accepted")
+        _, opz, kpz = _synth_json(["--text", "아아아", "--pitch-track", "0,0,0"])
+        check(kpz and opz and opz["voiced_mode"] == "voiceless", "pitch-track 0 = whispered syllable")
+        _, opm, kpm = _synth_json(["--text", "아아아", "--pitch-track", "0,220,0"])
+        check(kpm and opm and opm["voiced_mode"] == "voiced", "mixed pitch track with a voiced note reports voiced")
+
+        # fail-closed parse errors: exit 2, nothing on stdout
+        bad_cases = [
+            ["synth"],
+            ["synth", "--text"],
+            ["synth", "--text", "가", "--bogus"],
+            ["synth", "--text", "가", "--age-group", "alien"],
+            ["synth", "--text", "가", "--tempo", "9"],
+            ["synth", "--text", "가", "--f0-hz", "0", "--breathy-ratio", "0.5"],
+            ["synth", "--text", "가", "--wall-loss", "2"],
+            ["synth", "--text", "가", "--speaker-hint", "256"],
+            ["synth", "--text", "가", "--ortho-voice", "3"],
+            ["synth", "--text", "가", "--pitch-track", "m69"],
+            ["synth", "--text", "가", "--pitch-track", "220,"],
+            ["synth", "--text", "가", "--pitch-track", "220", "--f0-hz", "130"],
+            ["synth", "--text", "가" * 1400],
+        ]
+        violations = 0
+        for args in bad_cases:
+            rb = run(args)
+            if rb.returncode != 2 or rb.stdout != "":
+                violations += 1
+        check(violations == 0, "synth parse/validation errors are fail-closed (exit 2, empty stdout)")
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(errors="backslashreplace")  # a failing row must print on a cp1252 console too
@@ -748,6 +941,7 @@ def main():
     test_sigint_backpressure()
     test_self_echo()
     test_utf8_output()
+    test_synth_cli()
     print("wkhush CLI contract test: checks=%d failed=%d -> %s" % (checks, failed, "PASS" if failed == 0 else "FAIL"))
     return 0 if failed == 0 else 1
 

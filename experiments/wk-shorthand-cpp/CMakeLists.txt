@@ -71,6 +71,12 @@ add_executable(wk_reset_carry_test tests/test_reset_carry.cpp)
 target_include_directories(wk_reset_carry_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(wk_reset_carry_test PRIVATE Threads::Threads)
 
+# Built-in Korean physical prompt synthesizer contract test (synth_korean.hpp + additive C ABI).
+add_executable(wk_synth_korean_contract_test tests/test_synth_korean_contract.cpp)
+target_include_directories(wk_synth_korean_contract_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(wk_synth_korean_contract_test PRIVATE -O3 -ffp-contract=off)
+target_link_libraries(wk_synth_korean_contract_test PRIVATE wk_shorthand Threads::Threads)
+
 if(ANDROID)
   # Android NDK JNI library (real <jni.h> comes from the NDK toolchain).
   # The wkhush target above also builds under the NDK toolchain (arm64-v8a).

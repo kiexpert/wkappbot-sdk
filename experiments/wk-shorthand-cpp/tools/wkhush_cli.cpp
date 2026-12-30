@@ -48,6 +48,7 @@
 #include "self_voice.hpp"
 #include "self_voice_scenarios.hpp"
 #include "synth.hpp"
+#include "synth_korean.hpp"
 #include "wk_shorthand_capi.h"
 #include "wk_shorthand_pipe.h"
 
@@ -101,6 +102,47 @@ void use_utf8_console() {
     g_console_cp = before;
     std::atexit(restore_console_cp);
     SetConsoleCtrlHandler(on_console_control, TRUE);
+}
+
+// UTF-8 argv rebuilt from the wide Windows command line (CRT argv is ANSI code page,
+// which would corrupt Korean --text on a non-Korean Windows runner).
+std::vector<std::string> wide_argv_utf8() {
+    std::vector<std::string> out;
+    const wchar_t* cmd = GetCommandLineW();
+    if (!cmd) return out;
+    size_t i = 0;
+    auto push_arg = [&](const std::wstring& w) {
+        int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+        std::string s(n > 0 ? (size_t)n : 0, '\0');
+        if (n > 0) WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), s.data(), n, nullptr, nullptr);
+        out.push_back(std::move(s));
+    };
+    while (cmd[i]) {
+        while (cmd[i] == L' ' || cmd[i] == L'\t') ++i;
+        if (!cmd[i]) break;
+        std::wstring arg;
+        bool inq = false;
+        while (cmd[i]) {
+            if (!inq && (cmd[i] == L' ' || cmd[i] == L'\t')) break;
+            if (cmd[i] == L'\\') {
+                size_t bs = 0;
+                while (cmd[i] == L'\\') { ++bs; ++i; }
+                if (cmd[i] == L'"') {
+                    arg.append(bs / 2, L'\\');
+                    if (bs % 2 == 1) { arg.push_back(L'"'); ++i; }
+                    else { inq = !inq; ++i; }
+                } else {
+                    arg.append(bs, L'\\');
+                }
+                continue;
+            }
+            if (cmd[i] == L'"') { inq = !inq; ++i; continue; }
+            arg.push_back(cmd[i]);
+            ++i;
+        }
+        push_arg(arg);
+    }
+    return out;
 }
 #endif
 
@@ -181,7 +223,8 @@ void print_usage(FILE* f) {
         "         [--config NAME] [--chunk SAMPLES] [--fast]\n"
         "  wkhush --version\n"
         "  wkhush --help\n"
-        "\n"
+        "  wkhush synth --text \"<text>\" [--out FILE.wav] [options]\n"
+        "                  built-in Korean physical prompt synthesizer (see `wkhush synth --help`)\n"        "\n"
         "flags:\n"
         "  --shorthand     stream shorthand events until end of input or Ctrl+C\n"
         "  --jsonl         NDJSON rows on stdout (8 scalar keys, pipe-safe)\n"
@@ -699,6 +742,343 @@ void pace_to_realtime(std::chrono::steady_clock::time_point t0, uint64_t samples
 
 }  // namespace
 
+// ---- `wkhush synth`: built-in Korean physical prompt synthesizer --------------
+// Opt-in subcommand; the existing --shorthand paths above are untouched.
+namespace {
+
+constexpr size_t kMaxSynthTextBytes = 4096;
+constexpr size_t kMaxSynthSamples = 16000ULL * 600ULL;  // 10 minutes cap
+
+void print_synth_usage(FILE* f) {
+    std::fprintf(
+        f,
+        "wkhush synth - built-in deterministic Korean physical prompt synthesizer\n"
+        "\n"
+        "usage:\n"
+        "  wkhush synth --text \"<UTF-8 text>\" [--out FILE.wav]\n"
+        "               [--age-group adult_male|adult_female|child|elder_male|elder_female]\n"
+        "               [--f0-hz HZ] [--breathy-ratio 0..1] [--tempo 0.25..4] [--tract-len-cm CM]\n"
+        "               [--seed U64] [--prompt-mode] [--wall-loss 0..1]\n"
+        "               [--speaker-hint 0..255] [--ortho-voice 0|1|2]\n"
+        "               [--pitch-track \"220,330,440\"|\"C4,D4,E4\"]\n"
+        "\n"
+        "options:\n"
+        "  --text TEXT        UTF-8 Hangul prompt; Hangul syllables are auto-decomposed\n"
+        "                     (19 initial x 21 medial x 28 final); non-Hangul chars become pauses\n"
+        "  --out FILE.wav     write a 16 kHz mono PCM16 WAV (never commit WAV files)\n"
+        "  --age-group NAME   adult_male (17.5 cm, f0 120) default | adult_female (14.1, 210) |\n"
+        "                     child (10.8, 280) | elder_male (17.8, 105) | elder_female (14.4, 190)\n"
+        "  --f0-hz HZ         0 = pure voiceless whisper (breathy 1.0); default = age preset\n"
+        "  --breathy-ratio R  0 voiced .. 1 pure breath noise (default 0.35)\n"
+        "  --tempo X          duration scale 0.25..4.0 (default 1.0)\n"
+        "  --tract-len-cm CM  vocal tract length override (default by age group)\n"
+        "  --seed U64         deterministic noise seed (default 20261230)\n"
+        "  --prompt-mode      clean prompt listening: comma 130 ms / sentence 240 ms pauses,\n"
+        "                     auto wall-loss 0.4 and clean fades\n"
+        "  --wall-loss W      0..1 soft oral-wall loss: F1-weighted bandwidth widening\n"
+        "                     (B1>B2>B3>B4) + 1st-order high-frequency tissue low-pass\n"
+        "                     (default 0.0; prompt-mode default 0.4; explicit value wins)\n"
+        "  --speaker-hint H   coarse inverse of a wkhush speaker_hint byte (0..255):\n"
+        "                     bc1 nibble -> shelf / relative tract length / f0 scale,\n"
+        "                     bc2 nibble -> breathy ratio (1-byte approximation, not identity)\n"
+        "  --ortho-voice V    inverse of #1654 --ortho voice 2 bits: 0 voiceless whisper,\n"
+        "                     1 breathy (~0.5), 2 voiced (~0.0)\n"
+        "  --pitch-track LIST per-syllable f0 in Hz (\"220,330,440\") or note names\n"
+        "                     (\"C4,D4,E4\", A4=440 Hz); 0 = whispered syllable; the last\n"
+        "                     note repeats; 35 ms portamento joins voiced syllables\n"
+        "\n"
+        "Precedence: explicit --f0-hz/--breathy-ratio/--tract-len-cm > --ortho-voice >\n"
+        "--speaker-hint > --age-group.  --pitch-track overrides the per-syllable f0 and\n"
+        "cannot be combined with --f0-hz.  --f0-hz 0 needs --breathy-ratio 1.0 if given.\n"
+        "stdout: one JSON line with samples, duration_ms, rms_dbfs, sha256 (of the int16\n"
+        "little-endian PCM bytes) and voiced_mode (\"voiced\" or \"voiceless\").\n");
+}
+
+bool parse_double_full(const char* s, double* out) {
+    if (!s || !*s) return false;
+    char* end = nullptr;
+    const double v = std::strtod(s, &end);
+    if (!end || *end != '\0' || !std::isfinite(v)) return false;
+    *out = v;
+    return true;
+}
+
+bool parse_i64_full(const char* s, long long* out) {
+    if (!s || !*s) return false;
+    char* end = nullptr;
+    const long long v = std::strtoll(s, &end, 10);
+    if (!end || *end != '\0') return false;
+    *out = v;
+    return true;
+}
+
+bool parse_u64_full(const char* s, uint64_t* out) {
+    if (!s || !*s || s[0] == '-') return false;
+    char* end = nullptr;
+    const unsigned long long v = std::strtoull(s, &end, 10);
+    if (!end || *end != '\0') return false;
+    *out = (uint64_t)v;
+    return true;
+}
+
+const char* kAgeNames[5] = {"adult_male", "adult_female", "child", "elder_male", "elder_female"};
+
+bool write_wav16(const char* path, const std::vector<uint8_t>& le_pcm) {
+    FILE* f = std::fopen(path, "wb");
+    if (!f) return false;
+    const uint32_t data_size = (uint32_t)le_pcm.size();
+    uint8_t hdr[44];
+    auto put32 = [&](int off, uint32_t v) {
+        hdr[off] = (uint8_t)(v & 0xFF);
+        hdr[off + 1] = (uint8_t)((v >> 8) & 0xFF);
+        hdr[off + 2] = (uint8_t)((v >> 16) & 0xFF);
+        hdr[off + 3] = (uint8_t)((v >> 24) & 0xFF);
+    };
+    auto put16 = [&](int off, uint16_t v) {
+        hdr[off] = (uint8_t)(v & 0xFF);
+        hdr[off + 1] = (uint8_t)((v >> 8) & 0xFF);
+    };
+    std::memcpy(hdr, "RIFF", 4);
+    put32(4, 36u + data_size);
+    std::memcpy(hdr + 8, "WAVEfmt ", 8);
+    put32(16, 16);
+    put16(20, 1);       // PCM
+    put16(22, 1);       // mono
+    put32(24, 16000);   // sample rate
+    put32(28, 32000);   // byte rate
+    put16(32, 2);       // block align
+    put16(34, 16);      // bits
+    std::memcpy(hdr + 36, "data", 4);
+    put32(40, data_size);
+    bool ok = std::fwrite(hdr, 1, 44, f) == 44;
+    if (ok && data_size > 0) ok = std::fwrite(le_pcm.data(), 1, data_size, f) == data_size;
+    if (std::fclose(f) != 0) ok = false;
+    return ok;
+}
+
+int run_synth_cli(int argc, char** argv) {
+    WkSynthKoreanConfig cfg;
+    wk_synth_korean_config_default(&cfg);
+    bool help = false;
+    bool has_text = false, has_out = false, has_f0 = false, has_br = false;
+    bool has_tempo = false, has_tract = false, has_seed = false, has_wall = false;
+    bool has_hint = false, has_ortho = false, has_pitch = false, has_age = false;
+    std::string text, out_path, pitch_str, age_name;
+
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        auto need = [&](const char* flag) -> const char* {
+            if (i + 1 >= argc) {
+                std::fprintf(stderr, "wkhush synth: %s requires a value\n", flag);
+                return nullptr;
+            }
+            return argv[++i];
+        };
+        if (a == "--help" || a == "-h") {
+            help = true;
+        } else if (a == "--prompt-mode") {
+            cfg.prompt_mode = 1;
+        } else if (a == "--text") {
+            const char* v = need("--text");
+            if (!v) return 2;
+            text = v;
+            has_text = true;
+        } else if (a == "--out") {
+            const char* v = need("--out");
+            if (!v) return 2;
+            out_path = v;
+            has_out = true;
+        } else if (a == "--age-group") {
+            const char* v = need("--age-group");
+            if (!v) return 2;
+            age_name = v;
+            has_age = true;
+        } else if (a == "--f0-hz") {
+            const char* v = need("--f0-hz");
+            if (!v) return 2;
+            double x = 0.0;
+            if (!parse_double_full(v, &x) || x < 0.0 || x > 1500.0) {
+                std::fprintf(stderr, "wkhush synth: --f0-hz needs 0..1500 Hz\n");
+                return 2;
+            }
+            cfg.f0_hz = x;
+            has_f0 = true;
+        } else if (a == "--breathy-ratio") {
+            const char* v = need("--breathy-ratio");
+            if (!v) return 2;
+            double x = 0.0;
+            if (!parse_double_full(v, &x) || x < 0.0 || x > 1.0) {
+                std::fprintf(stderr, "wkhush synth: --breathy-ratio needs 0..1\n");
+                return 2;
+            }
+            cfg.breathy_ratio = x;
+            has_br = true;
+        } else if (a == "--tempo") {
+            const char* v = need("--tempo");
+            if (!v) return 2;
+            double x = 0.0;
+            if (!parse_double_full(v, &x) || x < 0.25 || x > 4.0) {
+                std::fprintf(stderr, "wkhush synth: --tempo needs 0.25..4.0\n");
+                return 2;
+            }
+            cfg.tempo = x;
+            has_tempo = true;
+        } else if (a == "--tract-len-cm") {
+            const char* v = need("--tract-len-cm");
+            if (!v) return 2;
+            double x = 0.0;
+            if (!parse_double_full(v, &x) || x < 6.0 || x > 30.0) {
+                std::fprintf(stderr, "wkhush synth: --tract-len-cm needs 6..30 cm\n");
+                return 2;
+            }
+            cfg.tract_len_cm = x;
+            has_tract = true;
+        } else if (a == "--seed") {
+            const char* v = need("--seed");
+            if (!v) return 2;
+            uint64_t x = 0;
+            if (!parse_u64_full(v, &x)) {
+                std::fprintf(stderr, "wkhush synth: --seed needs an unsigned 64-bit integer\n");
+                return 2;
+            }
+            cfg.seed = x;
+            has_seed = true;
+        } else if (a == "--wall-loss") {
+            const char* v = need("--wall-loss");
+            if (!v) return 2;
+            double x = 0.0;
+            if (!parse_double_full(v, &x) || x < 0.0 || x > 1.0) {
+                std::fprintf(stderr, "wkhush synth: --wall-loss needs 0..1\n");
+                return 2;
+            }
+            cfg.wall_loss = x;
+            has_wall = true;
+        } else if (a == "--speaker-hint") {
+            const char* v = need("--speaker-hint");
+            if (!v) return 2;
+            long long x = 0;
+            if (!parse_i64_full(v, &x) || x < 0 || x > 255) {
+                std::fprintf(stderr, "wkhush synth: --speaker-hint needs 0..255\n");
+                return 2;
+            }
+            cfg.speaker_hint = (int32_t)x;
+            has_hint = true;
+        } else if (a == "--ortho-voice") {
+            const char* v = need("--ortho-voice");
+            if (!v) return 2;
+            long long x = 0;
+            if (!parse_i64_full(v, &x) || x < 0 || x > 2) {
+                std::fprintf(stderr, "wkhush synth: --ortho-voice needs 0, 1 or 2\n");
+                return 2;
+            }
+            cfg.ortho_voice = (int32_t)x;
+            has_ortho = true;
+        } else if (a == "--pitch-track") {
+            const char* v = need("--pitch-track");
+            if (!v) return 2;
+            pitch_str = v;
+            has_pitch = true;
+        } else {
+            std::fprintf(stderr, "wkhush synth: unknown argument (see `wkhush synth --help`)\n");
+            return 2;
+        }
+    }
+    (void)has_seed;
+    (void)has_age;
+    (void)has_hint;
+    (void)has_ortho;
+    (void)has_tempo;
+    (void)has_tract;
+    (void)has_wall;
+    if (help) {
+        print_synth_usage(stdout);
+        return 0;
+    }
+    if (!has_text || text.empty()) {
+        std::fprintf(stderr, "wkhush synth: --text is required (see `wkhush synth --help`)\n");
+        return 2;
+    }
+    if (text.size() > kMaxSynthTextBytes) {
+        std::fprintf(stderr, "wkhush synth: --text is too long (%zu > %zu bytes)\n", text.size(), kMaxSynthTextBytes);
+        return 2;
+    }
+    if (has_age) {
+        int found = -1;
+        for (int k = 0; k < 5; ++k) {
+            if (age_name == kAgeNames[k]) found = k;
+        }
+        if (found < 0) {
+            std::fprintf(stderr, "wkhush synth: unknown --age-group (see `wkhush synth --help`)\n");
+            return 2;
+        }
+        cfg.age_group = found;
+    }
+    if (has_f0 && cfg.f0_hz == 0.0 && has_br && cfg.breathy_ratio != 1.0) {
+        std::fprintf(stderr, "wkhush synth: --f0-hz 0 (voiceless) requires --breathy-ratio 1.0\n");
+        return 2;
+    }
+    if (has_f0 && has_pitch) {
+        std::fprintf(stderr, "wkhush synth: --pitch-track cannot be combined with --f0-hz\n");
+        return 2;
+    }
+    std::vector<double> pitch;
+    if (has_pitch) {
+        size_t cap = 1;
+        for (char c : pitch_str) {
+            if (c == ',') ++cap;
+        }
+        if (cap > 1024) {
+            std::fprintf(stderr, "wkhush synth: --pitch-track has too many notes (max 1024)\n");
+            return 2;
+        }
+        pitch.assign(cap, 0.0);
+        const int pc = wk::ksynth::parse_pitch_track(pitch_str.c_str(), pitch.data(), (int)cap);
+        if (pc <= 0) {
+            std::fprintf(stderr, "wkhush synth: --pitch-track needs Hz values or note names (e.g. 220,330 or C4,D4)\n");
+            return 2;
+        }
+        pitch.resize((size_t)pc);
+        cfg.pitch_hz = pitch.data();
+        cfg.pitch_count = pc;
+    }
+
+    const size_t total = wk_synth_korean_length(&cfg, text.c_str());
+    if (total == 0) {
+        std::fprintf(stderr, "wkhush synth: empty synthesis\n");
+        return 1;
+    }
+    if (total > kMaxSynthSamples) {
+        std::fprintf(stderr, "wkhush synth: text is too long (%zu samples > %zu)\n", total, kMaxSynthSamples);
+        return 2;
+    }
+    std::vector<int16_t> pcm(total, 0);
+    WkSynthKoreanResult res{};
+    const size_t got = wk_synth_korean_pcm(&cfg, text.c_str(), pcm.data(), pcm.size(), &res);
+    if (got != total || res.written != total) {
+        std::fprintf(stderr, "wkhush synth: synthesis failed\n");
+        return 1;
+    }
+    std::vector<uint8_t> le(total * 2);
+    for (size_t i = 0; i < total; ++i) {
+        const uint16_t u = (uint16_t)pcm[i];
+        le[2 * i] = (uint8_t)(u & 0xFF);
+        le[2 * i + 1] = (uint8_t)((u >> 8) & 0xFF);
+    }
+    char hex[65];
+    wk::ksynth::sha256_hex(le.data(), le.size(), hex);
+    if (has_out) {
+        if (!write_wav16(out_path.c_str(), le)) {
+            std::fprintf(stderr, "wkhush synth: cannot write the WAV file\n");
+            return 1;
+        }
+    }
+    std::printf("{\"samples\":%zu,\"duration_ms\":%.2f,\"rms_dbfs\":%.2f,\"sha256\":\"%s\",\"voiced_mode\":\"%s\"}\n",
+                res.samples, res.duration_ms, res.rms_dbfs, hex, res.voiced_mode ? "voiced" : "voiceless");
+    return 0;
+}
+
+}  // namespace
+
 int main(int argc, char** argv) {
 #ifdef _WIN32
     // Binary mode: raw PCM on stdin must not be CRLF-translated or truncated at
@@ -707,6 +1087,20 @@ int main(int argc, char** argv) {
     _setmode(_fileno(stdout), _O_BINARY);
     use_utf8_console();
 #endif
+    // Opt-in `wkhush synth` subcommand: built-in Korean physical prompt synthesizer.
+    // The existing --shorthand CLI below is unchanged.
+    if (argc > 1 && std::strcmp(argv[1], "synth") == 0) {
+#ifdef _WIN32
+        // CRT argv arrives in the ANSI code page; rebuild UTF-8 args from the wide
+        // command line so Korean --text survives on Windows.
+        std::vector<std::string> wargs = wide_argv_utf8();
+        std::vector<char*> wptr;
+        wptr.reserve(wargs.size());
+        for (auto& s : wargs) wptr.push_back(s.data());
+        if (wptr.size() >= 2) return run_synth_cli((int)wptr.size() - 1, wptr.data() + 1);
+#endif
+        return run_synth_cli(argc - 1, argv + 1);
+    }
     Options opt;
     const int pr = parse_args(argc, argv, &opt);
     if (pr != 0) return pr;

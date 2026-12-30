@@ -39,6 +39,9 @@ $CXX $CXXFLAGS $FLAGS -I. -o wk_multi_track_1024_test tests/test_multi_track_102
 echo "[build] ok -> ./wk_multi_track_1024_test"
 $CXX $CXXFLAGS $FLAGS -I. -o wk_resonance_candidate_test tests/test_resonance_candidates.cpp wk_shorthand_capi.cpp wk_shorthand_pipe.cpp
 echo "[build] ok -> ./wk_resonance_candidate_test"
+# Built-in Korean physical prompt synthesizer contract test (synth_korean.hpp + additive C ABI).
+$CXX $CXXFLAGS $FLAGS -I. -o wk_synth_korean_contract_test tests/test_synth_korean_contract.cpp wk_shorthand_capi.cpp wk_shorthand_pipe.cpp
+echo "[build] ok -> ./wk_synth_korean_contract_test"
 # No external files needed: runs the base-pipe + fingerprint contract against built-in synth.
 ./wk_wkhush_contract_test
 ./wk_self_voice_contract_test
@@ -46,3 +49,4 @@ echo "[build] ok -> ./wk_resonance_candidate_test"
 ./wk_multi_track_1024_test
 
 ./wk_resonance_candidate_test
+./wk_synth_korean_contract_test

@@ -4,6 +4,7 @@
 #include <new>
 
 #include "lattice_runner.hpp"
+#include "synth_korean.hpp"
 #include "wk_shorthand_pipe.h"
 
 struct WkRunnerHandle {
@@ -68,6 +69,24 @@ wk::LatticeConfig to_cpp(const WkRunnerConfig* c) {
     cfg.valley_thr = c->valley_thr > 0.0 ? c->valley_thr : 0.70;
     cfg.echo_win_max = c->echo_win_max > 0.0 ? c->echo_win_max : 0.220;
     cfg.echo_wave_thr = c->echo_wave_thr > 0.0 ? c->echo_wave_thr : 0.90;
+    return cfg;
+}
+
+wk::ksynth::Config ksynth_to_cpp(const WkSynthKoreanConfig* c) {
+    wk::ksynth::Config cfg;
+    if (!c) return cfg;
+    cfg.age_group = c->age_group;
+    cfg.f0_hz = c->f0_hz;
+    cfg.breathy_ratio = c->breathy_ratio;
+    cfg.tempo = c->tempo;
+    cfg.tract_len_cm = c->tract_len_cm;
+    cfg.wall_loss = c->wall_loss;
+    cfg.seed = c->seed;
+    cfg.prompt_mode = c->prompt_mode != 0;
+    cfg.speaker_hint = c->speaker_hint;
+    cfg.ortho_voice = c->ortho_voice;
+    cfg.pitch_hz = c->pitch_hz;
+    cfg.pitch_count = c->pitch_count;
     return cfg;
 }
 
@@ -256,6 +275,60 @@ void wk_runner_set_pipe_phase0(WkRunnerHandle* h, int enabled) {
 void wk_runner_set_pipe_hint_calib(WkRunnerHandle* h, int enabled) {
     if (!h || !h->pipe) return;
     wk_pipe_set_hint_calib(h->pipe, enabled);
+}
+
+/* ---- additive built-in Korean physical prompt synthesizer (ABI 4 unchanged) ---- */
+void wk_synth_korean_config_default(WkSynthKoreanConfig* cfg) {
+    if (!cfg) return;
+    WkSynthKoreanConfig c{};
+    c.age_group = 0;
+    c.f0_hz = -1.0;
+    c.breathy_ratio = -1.0;
+    c.tempo = 1.0;
+    c.tract_len_cm = -1.0;
+    c.wall_loss = -1.0;
+    c.seed = 20261230ULL;
+    c.prompt_mode = 0;
+    c.speaker_hint = -1;
+    c.ortho_voice = -1;
+    c.pitch_hz = nullptr;
+    c.pitch_count = 0;
+    *cfg = c;
+}
+
+size_t wk_synth_korean_length(const WkSynthKoreanConfig* cfg, const char* text) {
+    WkSynthKoreanConfig d;
+    if (!cfg) {
+        wk_synth_korean_config_default(&d);
+        cfg = &d;
+    }
+    return wk::ksynth::synthesize_length(ksynth_to_cpp(cfg), text);
+}
+
+size_t wk_synth_korean_pcm(const WkSynthKoreanConfig* cfg, const char* text,
+                           int16_t* out, size_t out_cap, WkSynthKoreanResult* res) {
+    WkSynthKoreanConfig d;
+    if (!cfg) {
+        wk_synth_korean_config_default(&d);
+        cfg = &d;
+    }
+    wk::ksynth::SynthResult r{};
+    const size_t total = wk::ksynth::synthesize_pcm(ksynth_to_cpp(cfg), text, out, out_cap, &r);
+    if (res) {
+        res->samples = r.samples;
+        res->written = r.written;
+        res->duration_ms = r.duration_ms;
+        res->rms_dbfs = r.rms_dbfs;
+        res->voiced_mode = r.voiced_mode;
+        res->truncated = total > r.written ? 1 : 0;
+        res->f0_hz = r.f0_hz;
+        res->breathy_ratio = r.breathy_ratio;
+        res->tract_len_cm = r.tract_len_cm;
+        res->tempo = r.tempo;
+        res->wall_loss = r.wall_loss;
+        res->tilt_db = r.tilt_db;
+    }
+    return total;
 }
 
 }  // extern "C"

@@ -26,7 +26,8 @@
 
 | 파일 | 역할 |
 | --- | --- |
-| `tools/wkhush_cli.cpp` | CLI 본체 (`--shorthand --jsonl --fingerprints --phase0 --tempo-adapt --hint-calib --speak --self-echo`, stdin/WAV/RAW/synth 입력, SIGINT, fail-closed 파싱) |
+| `tools/wkhush_cli.cpp` | CLI 본체 (`--shorthand --jsonl --fingerprints --phase0 --tempo-adapt --hint-calib --speak --self-echo`, stdin/WAV/RAW/synth 입력, SIGINT, fail-closed 파싱) + 옵트인 `wkhush synth` 서브명령(내장 한국어 물리 합성기, Windows wide argv UTF-8 변환 포함) |
+| `synth_korean.hpp` | 내장 한국어 물리 프롬프트 합성기 (헤더-온리 C++20, 힙 할당 0, ABI 4 무변경 additive C 함수는 `wk_shorthand_capi.h/.cpp`에 선언·구현) |
 | `wk_shorthand_capi.h/.cpp` | C ABI (ABI 4: `WkCapiEvent` 끝에 `t0_ms/ipc/mixed_guard/aligned_residual`, `WkRunnerConfig` +`phase0`/`tempo_adapt`, `WkRunnerStats` +`onset_fft_count`), `WK_CAPI_EV_SELF_VOICE`, `wk_runner_set_pipe_fingerprints`/`_self_voice`/`_phase0`/`_hint_calib` |
 | `wk_shorthand_pipe.h/.cpp` | NDJSON 파이프 (기본 8키) + 옵트인 지문 확장 12키 + 옵트인 자가음성 확장 4키 (`self_suppressed`, `self_lag_ms`, `self_sim`, `self_ref`) + 옵트인 **음절 t₀(Syllable T-zero)** 확장 4키 (`t0_ms`, `ipc`, `mixed_guard`, `aligned_residual`) + 옵트인 `--hint-calib` speaker_hint `bc2` 격자 재보정(기본 OFF) |
 | `self_voice.hpp` | Self-Echo Suppressor (참조 마커 메모리 링, 20~400 ms 지연 정규화 상관, 파형 대조·국소 우세 검증) |

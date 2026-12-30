@@ -156,6 +156,50 @@ int32_t wk_runner_get_resonance_candidate(WkRunnerHandle* h, size_t index, WkRes
 const char* wk_shorthand_version(void);
 int32_t wk_shorthand_abi_version(void);
 
+/* ---- additive built-in Korean physical prompt synthesizer (ABI 4 unchanged) ----
+ * Header-only core in synth_korean.hpp: UTF-8 Hangul text -> 16 kHz mono int16 PCM
+ * (source-filter physical formants, deterministic splitmix64 noise, f0_hz = 0 pure
+ * voiceless whisper).  No existing struct or export changed; these are new symbols.
+ * wk_synth_korean_pcm writes into the caller buffer and performs zero heap
+ * allocation during synthesis.  Same config + seed => byte-identical PCM. */
+typedef struct WkSynthKoreanConfig {
+    int32_t age_group;       /* 0 adult_male, 1 adult_female, 2 child, 3 elder_male, 4 elder_female */
+    double f0_hz;            /* <0 = age-group default; 0 = pure voiceless whisper */
+    double breathy_ratio;    /* <0 = default 0.35 (1.0 when f0_hz == 0); 0..1 */
+    double tempo;            /* duration scale 0.25..4.0 (default 1.0) */
+    double tract_len_cm;     /* <0 = age-group default (17.5 / 14.1 / 10.8 / 17.8 / 14.4) */
+    double wall_loss;        /* <0 = auto (prompt_mode ? 0.4 : 0.0); 0..1 soft oral-wall loss */
+    uint64_t seed;           /* deterministic PRNG seed */
+    int32_t prompt_mode;     /* 1 = clean prompt-listening fades + punctuation pauses */
+    int32_t speaker_hint;    /* <0 = none; 0..255 coarse wkhush speaker_hint inverse map */
+    int32_t ortho_voice;     /* <0 = none; 0 voiceless / 1 breathy / 2 voiced (#1654 inverse) */
+    const double* pitch_hz;  /* optional per-syllable f0 Hz array (0 = whispered syllable) */
+    int32_t pitch_count;     /* element count of pitch_hz */
+} WkSynthKoreanConfig;
+
+typedef struct WkSynthKoreanResult {
+    size_t samples;          /* total samples for the full text */
+    size_t written;          /* samples written to out (<= out_cap) */
+    double duration_ms;
+    double rms_dbfs;         /* RMS of the written int16 output */
+    int32_t voiced_mode;     /* 1 = voiced, 0 = voiceless whisper */
+    int32_t truncated;       /* 1 = samples > written (out_cap too small) */
+    double f0_hz;            /* resolved global f0 (0 = voiceless) */
+    double breathy_ratio;    /* resolved */
+    double tract_len_cm;     /* resolved */
+    double tempo;            /* resolved */
+    double wall_loss;        /* resolved */
+    double tilt_db;          /* speaker-hint high-band shelf in dB (0 = none) */
+} WkSynthKoreanResult;
+
+void wk_synth_korean_config_default(WkSynthKoreanConfig* cfg);
+/* Full sample count for the text (no output written). */
+size_t wk_synth_korean_length(const WkSynthKoreanConfig* cfg, const char* text);
+/* Writes min(total, out_cap) int16 samples to out; returns the full sample count.
+ * Zero heap allocation; out_cap is never exceeded.  res may be NULL. */
+size_t wk_synth_korean_pcm(const WkSynthKoreanConfig* cfg, const char* text,
+                           int16_t* out, size_t out_cap, WkSynthKoreanResult* res);
+
 #ifdef __cplusplus
 }  /* extern "C" */
 #endif

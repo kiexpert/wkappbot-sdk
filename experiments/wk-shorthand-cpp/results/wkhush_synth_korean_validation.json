@@ -1,0 +1,97 @@
+{
+  "schema": "wkhush-synth-korean-validation-v1",
+  "date": "2026-12-30",
+  "compiler": "zig c++ 0.17.1 (clang front-end) -O3 -std=c++20 -pthread -ffp-contract=off",
+  "platform": "x86_64-linux",
+  "new_contract_test": {"name": "wk_synth_korean_contract_test", "checks": 103, "failed": 0},
+  "cli_contract_test": {"file": "tests/test_wkhush_cli.py", "checks": 324, "failed": 0, "existing_checks": 278, "added_synth_checks": 46},
+  "existing_cpp_contract_tests": {
+    "wk_wkhush_contract_test": {"checks": 258, "failed": 0},
+    "wk_self_voice_contract_test": {"checks": 38, "failed": 0},
+    "wk_phase0_contract_test": {"checks": 71, "failed": 0},
+    "wk_multi_track_1024_test": {"checks": 26, "failed": 0},
+    "wk_resonance_candidate_test": {"checks": 28, "failed": 0},
+    "stress_3600s": {"accepted": 4909, "onset_fft": 4909, "heap_allocs_during_steps": 0, "theta_overflow": 0}
+  },
+  "regression_baseline_cli_outputs": "byte-identical to origin/main build for --jsonl / --fingerprints / --phase0 / --speak / --hint-calib combinations",
+  "speed": {
+    "text": "가나다, 안녕하세요. 오늘 날씨가 좋습니다.",
+    "mode": "prompt_mode",
+    "samples": 64261,
+    "audio_s": 4.02,
+    "synthesis_ms": 9.19,
+    "times_realtime": 437
+  },
+  "voiced_vs_voiceless": {
+    "f0_voiced_hz": 130,
+    "f0_whisper_hz": 0,
+    "lowband_60_300_voiced_db": -10.38,
+    "lowband_60_300_whisper_db": -37.08,
+    "lowband_diff_db": 26.70,
+    "harmonicity_voiced": 0.878,
+    "harmonicity_whisper": 0.266
+  },
+  "age_group_centroid_hz": {
+    "child_10.8cm": 1515.7,
+    "adult_female_14.1cm": 1131.5,
+    "elder_female_14.4cm": 1026.2,
+    "adult_male_17.5cm": 863.2,
+    "elder_male_17.8cm": 814.7
+  },
+  "ae_vs_e": {
+    "centroid_ae_hz": 452.6,
+    "centroid_e_hz": 358.9,
+    "f2_1500_2600_share_ae": 0.0352,
+    "f2_1500_2600_share_e": 0.0154
+  },
+  "wall_loss": {
+    "sharpness_db_0.0": 12.12,
+    "sharpness_db_0.8": 10.35,
+    "centroid_hz_0.0": 848.8,
+    "centroid_hz_0.8": 714.3,
+    "high_band_2k_7.8k_share_0.0": 0.0038,
+    "high_band_2k_7.8k_share_0.8": 0.0028,
+    "default_wall_loss": 0.0,
+    "prompt_mode_default_wall_loss": 0.4
+  },
+  "speaker_hint_sweep_avg_centroid_hz": {
+    "0x0F": 1212.2,
+    "0x4F": 1139.8,
+    "0x8F": 1041.0,
+    "0xCF": 934.8,
+    "0xFF": 879.4
+  },
+  "speaker_hint_decode": {
+    "bc1_grid": "q1 + 8.0 (q1 = high nibble 0..15)",
+    "bc2_grid_calibrated": "0.4*q2 - 5.2 (q2 = low nibble 0..15, range -5.2..+0.8)",
+    "tilt_db": "(1 - 2*q1/15) * 9 dB",
+    "tract_scale": "0.90 + 0.20*q1/15",
+    "f0_scale": "1.08 - 0.20*q1/15",
+    "breathy": "0.12 + 0.58*q2/15"
+  },
+  "ortho_voice": {
+    "lowband_60_400_share": {"0": 0.0005, "1": 0.0812, "2": 0.1467},
+    "harmonicity": {"0": 0.266, "1": 0.649, "2": 0.892},
+    "voiced_mode": {"0": 0, "1": 1, "2": 1},
+    "breathy_ratio": {"0": 1.0, "1": 0.5, "2": 0.0}
+  },
+  "pitch_track": {
+    "hz_220_330_440_measured_acf_hz": [222, 333, 444],
+    "note_C4_D4_E4_parsed_hz": [261.63, 293.66, 329.63],
+    "mixed_150_0_300_measured_hz": [151, 0, 302],
+    "whisper_syllable_harmonicity": 0.257,
+    "max_abs_sample_jump": 0.210,
+    "clipped_samples": 0
+  },
+  "wasm": {
+    "bench_wasm_bytes": 187305,
+    "bench_os_wasm_bytes": 171140,
+    "reactor_wasm_bytes": 153411,
+    "reactor_synth_exports": ["wk_synth_korean_config_default", "wk_synth_korean_length", "wk_synth_korean_pcm"],
+    "node_selftest": "exit 0, 0 FAIL (node v24.24.0, node:wasi)",
+    "reactor_call_text_samples": 28049,
+    "reactor_call_matches_native": true
+  },
+  "public_safety_scan_new_files": 0,
+  "public_safety_scan_added_lines": 0
+}

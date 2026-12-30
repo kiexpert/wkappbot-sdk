@@ -22,6 +22,7 @@ Python 기준본(`syllable-lattice-echo/lattice_lib.py` + `ThetaPLLBezierLong` r
 | `wk_shorthand_capi.h` | 얇은 `extern "C"` C ABI (ABI 4: ABI 3의 음절 t₀ `t0_ms/ipc/mixed_guard/aligned_residual`, `phase0`, `onset_fft_count` + `tempo_adapt` 추가) | 144 |
 | `wk_shorthand_capi.cpp` | C ABI 구현 (핸들 생성/리셋/부분 hop 캐리/콜백 트램폴린/통계) | 229 |
 | `synth.hpp` | 인메모리 결정적 합성 3종 생성기 (음절열·긴 모음 비브라토·RIR 벽 반사) | 191 |
+| `synth_korean.hpp` | **내장 한국어 물리 프롬프트 합성기** (헤더-온리 C++20, 외부 의존 0, 힙 할당 0): UTF-8 한글 19×21×28 자동 분해, ㅐ/ㅔ 분리 포먼트·받침 4범주, 4-캐스케이드 포먼트 + `tract_len_cm` 5군집, `f0=0` 무성 속삭임·`breathy_ratio`, `tempo`, 8ms 음절 크로스페이드, `--wall-loss` 연조직 손실, `--speaker-hint`/`--ortho-voice` 역매핑, `--pitch-track` 멜로디+portamento, SHA-256 | — |
 | `bench.cpp` | `synth` / `parity` / `stress`(3,600초) / **`phase0`(음절 t₀ 벤치)** / `multi`(N트랙×스레드) / `capi` 셀프테스트 + JSON 출력 (실험 기본 지표 기본 ON) | 1083 |
 | `tools/compare_parity.py` | Python 기준본 `py_ref.json` 대비 27필드×36런=972 체크 비교기 | 159 |
 | `tools/time_py.py` · `tools/time_js.js` | 같은 6×6 입력으로 Python/JS 기준본 처리 시간 계측 | 71 / 58 |
@@ -34,7 +35,8 @@ Python 기준본(`syllable-lattice-echo/lattice_lib.py` + `ThetaPLLBezierLong` r
 | `tests/test_self_voice_contract.cpp` | C++ Self-Echo Suppressor 계약 테스트 (케이스 ①②③, 무음 합성 루프백, 인자 불필요) | 455 |
 | `tests/test_phase0_contract.cpp` | C++ **음절 t₀(Syllable T-zero)** 계약 테스트: 임펄스/온셋 IPC·mixed_guard, 지연 반사/배경 사인 혼합, t₀ 정렬 시간 이동 불변, `onset_fft_count == emitted syllables`, 3,600초 스트레스(힙 0·µs/onset) | 720 |
 | `tests/test_multi_track_1024.cpp` | C++ **1,024트랙 포화** 계약 테스트: `max_tracks`/`max_echo_tracks` 클램프(512·1024 수용, 4096→1024, 0→1), `collect_events=0` 1,024트랙 생성 시 요청 바이트 < 512 MiB, 1스레드·4스레드 1,024트랙 전 트랙 완주·동일 카운트·루프 힙 할당 0·theta overflow 0, `max_tracks=1024` 옵트인 출력 동일 | 277 |
-| `tests/test_wkhush_cli.py` | CLI 계약 테스트 (무인자 안전: 바이너리 없으면 skip → exit 0; `--phase0`·`--tempo-adapt`·`--hint-calib` 포함 278) | 756 |
+| `tests/test_wkhush_cli.py` | CLI 계약 테스트 (무인자 안전: 바이너리 없으면 skip → exit 0; `--phase0`·`--tempo-adapt`·`--hint-calib`·`wkhush synth` 포함 324) | 756 |
+| `tests/test_synth_korean_contract.cpp` | **내장 한국어 물리 합성기 계약 테스트 103 체크**: 한글 분해/휴지, `f0=0` 무성 vs 130 유성 저역 에너지, 5군집 tract 스펙트럼 이동, ㅐ/ㅔ 분리, 시드 결정론, `out_cap` 절단 안전, NaN/Inf 0, `wall_loss` 첨예도, `speaker_hint` centroid 단조, `ortho_voice` 0/1/2, `pitch_track` f0 상승, 합성 속도 | — |
 | `PLATFORMS.md` | 5개 플랫폼 빌드/문서 매트릭스 | 156 |
 | `build.sh` · `CMakeLists.txt` | 빌드 스크립트 (`wkhush`, `wk_wkhush_contract_test`, `wk_self_voice_contract_test`, `wk_phase0_contract_test`, `wk_multi_track_1024_test` 타깃 포함) | — |
 
@@ -53,6 +55,43 @@ $ZIG c++ -O3 -std=c++20 -pthread -ffp-contract=off -o wk_shorthand_bench bench.c
 - 외부 패키지 의존 **0** (헤더 온리 + `.cpp` 2개). 정적 라이브러리로는 `wk_shorthand_capi.cpp` 하나만 링크하면 된다.
 - **WebAssembly (wasm32-wasi, 172.5 KiB)**: `ZIG=/path/to/zig ./build_wasm.sh` → `build/wk_shorthand_bench.wasm`
   (패리티 972/972 · 호스트 Node 24 `node:wasi` · 3,600초 스트림; 음절 t₀(phase0) 추가 후 재빌드 크기 176,613 B) — [`wasm/README.md`](wasm/README.md)
+
+## 내장 한국어 물리 프롬프트 합성기 — `wkhush synth` (옵트인, 기본 경로 무변경)
+
+`wkhush`에 **순수 헤더-온리 C++20 물리 합성기**를 넣어, 한글 프롬프트 텍스트를 16 kHz PCM/WAV로
+직접 읽는다(외부 의존 0, 합성 중 힙 할당 0, 동일 시드 바이트 동일). 기본 `--shorthand` 경로·ABI v4
+구조체·기존 계약 테스트는 통째로 그대로다.
+
+```sh
+./wkhush synth --text "가나다, 안녕하세요."                       # stdout: 5키 JSON 요약만
+./wkhush synth --text "가나다, 안녕하세요." --prompt-mode --out prompt.wav
+./wkhush synth --text "가나다" --age-group child --tempo 0.9
+./wkhush synth --text "가나다" --f0-hz 0                          # 순수 무성 속삭임
+./wkhush synth --text "가나다" --wall-loss 0.8                   # 구강벽 손실 (F1 대역폭 확대 + 고역 감쇠)
+./wkhush synth --text "가나다" --speaker-hint 0x8F               # speaker_hint 1바이트 coarse 역매핑
+./wkhush synth --text "가나다" --ortho-voice 1                   # #1654 ortho voice 2b 역매핑 (0/1/2)
+./wkhush synth --text "아아아" --pitch-track "220,330,440"       # 음절별 f0 멜로디 + 35 ms portamento
+./wkhush synth --text "아아아" --pitch-track "C4,D4,E4"          # 음이름(A4=440) 지원
+```
+
+- **CLI**: `wkhush synth --text <UTF-8>` (한글 19 초성×21 중성×28 종성 자동 분해, 비한글은 휴지/쉼표/마침표 포즈),
+  `--out FILE.wav`(16 kHz mono PCM16; WAV 커밋 금지), `--age-group adult_male|adult_female|child|elder_male|elder_female`
+  (tract 17.5/14.1/10.8/17.8/14.4 cm), `--f0-hz`, `--breathy-ratio`, `--tempo`, `--tract-len-cm`, `--seed`,
+  `--prompt-mode`(쉼표 130 ms/문장 240 ms 휴지 + 자동 `wall_loss=0.4`), `--wall-loss 0..1`, `--speaker-hint 0..255`,
+  `--ortho-voice 0|1|2`, `--pitch-track "Hz|음이름,..."`. `--out` 미지명 시 stdout에는 `samples`, `duration_ms`,
+  `rms_dbfs`, `sha256`(int16 LE PCM SHA-256), `voiced_mode` 5키 JSON 한 줄만 출력한다. 파싱/검증 오류는 exit 2·stdout 0(fail-closed).
+- **C ABI (additive, ABI 4 구조체 무변경)**: `WkSynthKoreanConfig`/`WkSynthKoreanResult`, `wk_synth_korean_config_default`,
+  `wk_synth_korean_length`, `wk_synth_korean_pcm(cfg, text, out, out_cap, res)` — 호출자 버퍼에 int16 기록, 합성 중 힙 할당 0,
+  `out_cap` 절단 안전(`truncated`·`written` 보고). `build_wasm.sh` reactor export 3개 추가.
+- **우선순위**: 명시 `--f0-hz`/`--breathy-ratio`/`--tract-len-cm` > `--ortho-voice` > `--speaker-hint` > `--age-group` 프리셋.
+  `--pitch-track`은 음절별 f0를 덮어쓴다(0=그 음절 무성; 목록이 짧으면 마지막 음 반복; `--f0-hz`와 동시指定 불가).
+- **역매핑(거친 근사, 정직한 한계)**: `speaker_hint`는 1바이트다. `q1`(bc1) → 고역 셸프 ±9 dB·상대 tract 0.90..1.10·f0 1.08..0.88,
+  `q2`(calibrated bc2 격자 [-5.4,+1.0]) → `breathy_ratio` 0.12..0.70. `ortho_voice` 2b는 0 무성(f0=0, br=1.0)/1 반기식(br=0.5)/2 유성(br=0.0).
+  이는 **정밀 개인 음색 복제(화자 인식)가 아니라 거친 스펙트럼·발성 스타일 근사**다. 톤은 Klatt식 물리 합성이라 실제 사람
+  자연음이 아니며, Android `AudioTrack` 직접 재생 연결은 후속 PR이다.
+- **실측**: 합성 **437× 실시간**(4.02 s 프롬프트, 9.19 ms, x86_64 `-O3`), 신규 `wk_synth_korean_contract_test` **103/0**,
+  CLI **324/0**, 기존 계약 전원 PASS, 3,600 s `accepted 4,909`·`allocs 0`·`overflow 0`, WASM 빌드+Node self-test PASS,
+  기존 CLI 출력 baseline 바이트 동일 — `results/wkhush_synth_korean_validation.json`.
 
 ## 실행
 

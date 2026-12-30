@@ -31,6 +31,9 @@ $ZIG c++ -O3 -std=c++20 -ffp-contract=off -fno-exceptions \
   -Wl,--export=wk_runner_set_pipe_fingerprints \
   -Wl,--export=wk_runner_set_resonance_enabled -Wl,--export=wk_runner_get_resonance_stats \
   -Wl,--export=wk_runner_get_resonance_candidate \
+  -Wl,--export=wk_synth_korean_config_default \
+  -Wl,--export=wk_synth_korean_length \
+  -Wl,--export=wk_synth_korean_pcm \
   -o build/wk_shorthand_capi_reactor.wasm wk_shorthand_capi.cpp wk_shorthand_pipe.cpp
 
 ls -l build/*.wasm
