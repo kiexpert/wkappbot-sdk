@@ -196,8 +196,8 @@ def main():
         def without_home():
             problem = child()
             if problem:  # measured, one exec each, to tell which part lost the "$BASH" word
-                for source in ("""printf '[%s]' "$BASH" "$0"""", "set | grep ^BASH=", "env -u HOME printenv PATH",
-                               """unset HOME; "$BASH" -c 'echo "$HOME"'""", """printf '[%s]' env -u HOME "$BASH" -c x"""):
+                for source in ('printf \'[%s]\' "$BASH" "$0"', "set | grep ^BASH=", "env -u HOME printenv PATH",
+                               'unset HOME; "$BASH" -c \'echo "$HOME"\'', 'printf \'[%s]\' env -u HOME "$BASH" -c x'):
                     a = exec_(source)
                     print("     measure %s => rc=%s out=%r err=%r" % (source, a.get("exitCode"),
                           a.get("stdout", "")[:300], (a.get("stderr") or a.get("refused") or "")[:200]), flush=True)
