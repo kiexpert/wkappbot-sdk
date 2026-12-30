@@ -2,6 +2,7 @@ package kr.kivilab.appbot.ui
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDatabaseLockedException
 import java.io.File
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -169,6 +170,7 @@ internal class Rank15LocalCandidateWriter(
                     when (append(db, record)) {
                         1 -> observed.incrementAndGet()
                         0 -> duplicates.incrementAndGet()
+                        -2 -> dropped.incrementAndGet()
                         else -> refused.incrementAndGet()
                     }
                 } finally { record.bytes.fill(0) }
@@ -184,6 +186,25 @@ internal class Rank15LocalCandidateWriter(
         }
     }
 
+    /** Retry only failure to acquire the transaction, before any SQL body.
+     * A commit/rollback error is never retried on this connection: Android's
+     * logical inTransaction flag can already be false after a native end error. */
+    private fun beginWithRetry(db: SQLiteDatabase, r: Record): Int {
+        repeat(3) { attempt ->
+            if (!current(r.route)) return -1
+            try {
+                db.beginTransactionNonExclusive()
+                return 0
+            } catch (locked: SQLiteDatabaseLockedException) {
+                if (db.inTransaction()) throw locked
+                if (!current(r.route)) return -1
+                if (attempt == 2) return -2
+                Thread.sleep(20L * (attempt + 1))
+            }
+        }
+        return -2
+    }
+
     private fun append(db: SQLiteDatabase, r: Record): Int {
         val partition = seed.get() ?: return -1
         val codeHash = sha(r.bytes)
@@ -194,8 +215,11 @@ internal class Rank15LocalCandidateWriter(
         }.digest()
         // SQL literal derived only from a fixed-length SHA-256, not user-provided SQL/text.
         val keyHex = keyDigest.joinToString("") { "%02x".format(it.toInt() and 255) }
-        db.beginTransactionNonExclusive()
+        var begun = false
         try {
+            val start = beginWithRetry(db, r)
+            if (start != 0) return start
+            begun = true
             if (!current(r.route)) return -1
             val prior = db.rawQuery("SELECT codes_hash,codes,evidence_kind,span_samples,gain_db FROM local_rank15_observation WHERE evidence_key=X'$keyHex'", null).use { c ->
                 if (!c.moveToFirst()) null else MessageDigest.isEqual(c.getBlob(0),codeHash) &&
@@ -217,7 +241,10 @@ internal class Rank15LocalCandidateWriter(
             if (!current(r.route)) return -1
             db.setTransactionSuccessful()
             return 1
-        } finally { db.endTransaction(); codeHash.fill(0); keyDigest.fill(0) }
+        } finally {
+            try { if (begun) db.endTransaction() }
+            finally { codeHash.fill(0); keyDigest.fill(0) }
+        }
     }
 
     override fun close() {
