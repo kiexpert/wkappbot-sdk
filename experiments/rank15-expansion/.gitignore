@@ -1,7 +1,0 @@
-# Large/regenerable local outputs of rank15_expand.py (see README.md)
-work/
-*.sqlite
-.mcp_session
-node_modules/
-__pycache__/
-*.self-test.txt
