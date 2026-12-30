@@ -26,6 +26,7 @@
     "2026-12-30 review #1678 comment 8216917244: verified-only lookup did hide legacy zero-hit alternatives, not delete rows. Separate same-table candidate visibility proof: 3/3 regular and -O; exact V5 disposable copy checked nine multi-answer groups, eight genuine four-way Korean label groups all four retained, max-six group is nonlexical noisy identifiers (not six answer labels), source records preserved. Synthetic first confirmation keeps all four candidates (one fixture verified hit, three zero). No runtime activation. Source hints require existing validated contract; never return opaque IDs.",
     "2026-12-30 local sorted-query audit exact current main Kotlin source: disposable in-memory 1,000 rows current idx_local_rank15_obs_lookup uses temporary B-tree; candidate same-table partial composite index produces identical top20 without temporary sort. Current fingerprint af58c328a2d990783b170b62ed5f1d66649ea107e929335dd8a1362d4d99fb7e changes to 9ed3d18666e88445ebf4d7b5c616cf47f1f1a1adde449ada9fe252dc2453dd86 after adding index and 4ccd14631aca420e8403d6f1afde655d19d011e6c21de28c9a4a21a0b843d7d9 after ANALYZE creates sqlite_stat1. Current v2 ready rejects both mutations; require reviewed migration. Do not alter bootstrap journal mode or signed policy blindly.",
     "2026-12-30 independent host rate2 shortlist diagnostic on exact official 114575 rows, 300 queries each normal/whisper, same-label known candidate coverage (not lexical recognition): H8/K24/cap40 422/600=70.33%, overflow4; H32/K24/cap40 551/600=91.83%; H32/K48/cap96 578/600=96.33%; H32/K96/cap192 593/600=98.83%; H32/K192/cap384 595/600=99.17%; H32 arms zero overflow. Not actual signed APK gallery or runtime latency. Existing signed parameters support exploration; hold production until held family, full DTW and physical device performance proof.",
+    "2026-12-30 #1678 review comment8217373732 proposed bit15 non_t0_resonance. Exact official raw pool SHA f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc read-only scan: 114575/114575 raw and masked stored SHA match, 4,584,789 words, high-bit set0, odd-length0. Synthetic mixed flags change raw digest and reproduce canonical masked digest; no actual T0 judgement. Existing Rank15CandidateSearch/Rank15PolicySearch, local writer, WK15OBS1 archive, signed WK15CAN2 and policy paths reject flagged words or verify raw digests. Treat historical bit0 as UNKNOWN; no production format change or accuracy claim.",
     "NAVIGATION: rules -> appbot-dictation-pool-and-en-pass; commands -> appbot-dictation-pool-and-en-pass-howto."
   ],
   "requirements": [
@@ -139,11 +140,13 @@
     "experiments/rank15-pool/rank15-hit-contract-review/verify_local_index_review.py",
     "notes/rank15-review-response-20261230.md",
     "experiments/rank15-shortlist-recall-20261230/README.md",
-    "experiments/rank15-shortlist-recall-20261230/results.json"
+    "experiments/rank15-shortlist-recall-20261230/results.json",
+    "notes/rank15-bit15-compatibility-review-20261230.md",
+    "experiments/rank15-bit15-review-20261230/verify_bit15.py"
   ],
   "regression_script": null,
   "author": "claude",
   "created": "2026-12-28",
   "updated": "2026-12-30",
-  "version": "1.2"
+  "version": "1.3"
 }
