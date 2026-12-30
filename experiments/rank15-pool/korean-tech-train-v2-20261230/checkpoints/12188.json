@@ -1,0 +1,133 @@
+{
+  "design_sha": "95b4030435a3b5b87fdf8af93d3712bae54ca6f22fcf5685476e3a07821a51dc",
+  "model_sha": "eea36124087fed26c59996a4761519458e3bd185e8ea9d9865ad8760c4a1d989",
+  "source": {
+    "row_idx": 12188,
+    "source_id_sha": "273fe268b3d53a45eec5cfaa9d2b7b07e105bbadc79ebad0dfda3ad2a8d87a80",
+    "source_group_sha": "95da027bea6b1e2bc495a4af8ff87e84652f928b465079f72bfaca9e00ed1f35",
+    "transcript_sha": "091e9c18365e03bf43e81c336abade08058d794593d8bb77e886f59de3569730",
+    "eligible_terms": [
+      "설계"
+    ],
+    "source_sha": "5b7c3f66a363141a4d3fbed8d165166b14c82d1f87628a028de8b19fcb723f7d",
+    "pcm_sha": "0579b0f8132c1e7afe6c117843c382c962797e66217b927ca44c56b7289204cf",
+    "samples": 139335,
+    "sample_rate": 16000,
+    "mode": "HUMAN_NORMAL_READ",
+    "noise": "UNMEASURED",
+    "role": "TRAIN_HINT",
+    "license": "CC BY 4.0",
+    "source_revision": "1fe937899f828af822293d05e086200946088bdf",
+    "asr_runtime_s": 3.195228240000006,
+    "asr_word_count": 20,
+    "reasons": {}
+  },
+  "hints": [
+    {
+      "term": "설계",
+      "start_sample": 43520,
+      "end_sample": 48640,
+      "asr_start": 2.73,
+      "asr_end": 3.03,
+      "confidence": 1.0,
+      "source_row": 12188,
+      "source_group_sha": "95da027bea6b1e2bc495a4af8ff87e84652f928b465079f72bfaca9e00ed1f35",
+      "source_id_sha": "273fe268b3d53a45eec5cfaa9d2b7b07e105bbadc79ebad0dfda3ad2a8d87a80",
+      "label_role": "CORPUS_TRANSCRIPT_AND_UNCONDITIONED_INTERPRETER_AGREEMENT_HINT",
+      "source_sha": "5b7c3f66a363141a4d3fbed8d165166b14c82d1f87628a028de8b19fcb723f7d",
+      "observations": [
+        {
+          "rate": 1.0,
+          "samples": 5120,
+          "pcm_sha": "f431573e1c48a1ad83e30e3740866ba5d73aafccf45f12b45d54973bd3cf915e",
+          "rank_sha": "4ad0d6a42ba4ccbbb254459ea737b5ccd987fd5bbe4c2783657b18954620daa2",
+          "codes": [
+            27162,
+            27162,
+            3411,
+            1451,
+            2739,
+            1369,
+            1229,
+            1229,
+            668,
+            724,
+            1620,
+            725,
+            725,
+            725,
+            669,
+            724,
+            669,
+            724,
+            1809,
+            1834,
+            1833,
+            1805,
+            1637,
+            1805,
+            1805,
+            1620,
+            1620,
+            724,
+            1634
+          ],
+          "valid": true
+        },
+        {
+          "rate": 1.5,
+          "samples": 3335,
+          "pcm_sha": "ece44ab2eeff1d7bb442d517514c010c6530b15fbfed625ef88f75914d2ab4c2",
+          "rank_sha": "a05367517eaf8bd0ae806f9f127e7f1bb351bc158cd40cdfbd83b41d1aeb9814",
+          "codes": [
+            27162,
+            27162,
+            3411,
+            1437,
+            1229,
+            724,
+            724,
+            725,
+            725,
+            669,
+            668,
+            1809,
+            1813,
+            1833,
+            1805,
+            1637,
+            1634,
+            1634
+          ],
+          "valid": true
+        },
+        {
+          "rate": 2.0,
+          "samples": 2772,
+          "pcm_sha": "7e91ffa42fa1213bbcf43b58ca0fed7743650a7327edd038050d3ebbd045826b",
+          "rank_sha": "98bc0ce967df6256b28a6c843c9ac20e22abf0d9c1347ed057b7699f50b2c171",
+          "codes": [
+            23578,
+            2739,
+            1229,
+            1229,
+            725,
+            725,
+            725,
+            1621,
+            1809,
+            1809,
+            1638,
+            1805,
+            1805,
+            1634,
+            1228
+          ],
+          "valid": true
+        }
+      ],
+      "confirmed_hits": 0,
+      "autoaccept": false
+    }
+  ]
+}
