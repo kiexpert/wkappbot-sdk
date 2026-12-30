@@ -36,6 +36,8 @@ class FakeAdb:
             self.dump_paths.append(file)
             assert timeout == 20
             outcome = self.outcomes.pop(0)
+            if outcome == 'nofile':
+                return 'ERROR: could not get idle state.\n'
             if outcome:
                 # Even syntactically valid XML from a killed dump must never be read.
                 self.files[file] = STALE
@@ -84,6 +86,21 @@ class TestFreshDump(unittest.TestCase):
         self.assertEqual(len(set(a.dump_paths)), 3)
         self.assertEqual(self.sleeps, 2)
         self.assertEqual(a.files, {})
+
+    def test_no_file_then_fresh(self):
+        a = FakeAdb(['nofile', 0])
+        self.assertEqual(self.perform(a), XML)
+        self.assertEqual(a.cat_paths, [a.dump_paths[1]])
+        self.assertEqual(len(set(a.dump_paths)), 2)
+        self.assertEqual(self.sleeps, 1)
+
+    def test_no_file_three_times_fails_with_its_output(self):
+        a = FakeAdb(['nofile'] * 3)
+        with self.assertRaisesRegex(RuntimeError, 'could not get idle state'):
+            self.perform(a)
+        self.assertEqual(a.cat_paths, [])
+        self.assertEqual(len(set(a.dump_paths)), 3)
+        self.assertEqual(self.sleeps, 2)
 
     def test_other_exit_fails_immediately(self):
         a = FakeAdb([1, 0])

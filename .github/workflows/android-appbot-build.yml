@@ -31,6 +31,7 @@ on:
       - ".github/workflows/scripts/android-appbot-tested-tree.py"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
       - ".github/workflows/scripts/android-appbot-signin-proof.py"
+      - ".github/workflows/scripts/test_signin_dump_retry.py"
       - ".github/workflows/scripts/android-appbot-upgrade-proof-check.sh"
       - ".github/workflows/scripts/android-appbot-upgrade-apk-check.sh"
       - ".github/workflows/scripts/android-emulator-preinstall.sh"
@@ -67,6 +68,7 @@ on:
       - ".github/workflows/scripts/android-appbot-tested-tree.py"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
       - ".github/workflows/scripts/android-appbot-signin-proof.py"
+      - ".github/workflows/scripts/test_signin_dump_retry.py"
       - ".github/workflows/scripts/android-appbot-upgrade-proof-check.sh"
       - ".github/workflows/scripts/android-appbot-upgrade-apk-check.sh"
       - ".github/workflows/scripts/android-emulator-preinstall.sh"
@@ -1296,6 +1298,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+
+      - name: The screen read retries only a dump that left no evidence
+        run: python3 -B .github/workflows/scripts/test_signin_dump_retry.py
 
       - uses: actions/download-artifact@v4
         with:
