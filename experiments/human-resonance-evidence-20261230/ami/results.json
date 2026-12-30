@@ -1,0 +1,110 @@
+{
+  "dataset": "edinburghcstr/ami",
+  "split": "train",
+  "offset": 0,
+  "count_each": 100,
+  "matching_metadata_pairs": 5,
+  "license": "CC BY 4.0; University of Edinburgh and AMI consortium; https://groups.inf.ed.ac.uk/ami/download/",
+  "pairs": [
+    {
+      "meeting": "EN2001a",
+      "speaker": "MEE067",
+      "begin_s": 987.77,
+      "end_s": 989.44,
+      "near": {
+        "row_idx": 56,
+        "audio_id": "AMI_EN2001a_H03_MEE067_0098777_0098944",
+        "mic": "H03",
+        "source_sha256": "6b430a036aaa57069e75f6d08a26dbfb3c33ceb75d0801c45fc385d6fad0747a",
+        "pcm_sha256": "30d788e432c76a0977d1ba4f3385ab077d1e8d42919cb76d4e28ad2c174de483",
+        "samples": 26720
+      },
+      "far": {
+        "row_idx": 68,
+        "audio_id": "AMI_EN2001a_sdm_MEE067_0098777_0098944",
+        "mic": "SDM1",
+        "source_sha256": "6a0fdda3480f27553e53862fe75e9e437bda35875fad66bf72125ea75b26fd5d",
+        "pcm_sha256": "7a7f5ae72b9cc7790d48d014d89d7d76e2b8cddac1f1257fb3a2625293987a8b",
+        "samples": 26720
+      },
+      "metrics": {
+        "cross_correlation_lag_samples": 187,
+        "rho": -0.6119,
+        "gain": -0.40301,
+        "scalar_residual_fraction": 0.62558,
+        "frames20ms": 82,
+        "near_bottom20_far_above_median": 3,
+        "log_power_correlation": 0.80157,
+        "residual_power_fraction_p50": 0.96062,
+        "non_t0_class": "UNKNOWN"
+      }
+    },
+    {
+      "meeting": "EN2001a",
+      "speaker": "MEO069",
+      "begin_s": 231.74,
+      "end_s": 236.51,
+      "near": {
+        "row_idx": 58,
+        "audio_id": "AMI_EN2001a_H04_MEO069_0023174_0023651",
+        "mic": "H04",
+        "source_sha256": "95e38347c8911e3697ab8af26188e0053657860cd00e89527d8ea9ea30f2b278",
+        "pcm_sha256": "d3575646d015dd2ea07de497820c49445b2ef4a84ecbe185f2f72944d7a018ad",
+        "samples": 76320
+      },
+      "far": {
+        "row_idx": 43,
+        "audio_id": "AMI_EN2001a_sdm_MEO069_0023174_0023651",
+        "mic": "SDM1",
+        "source_sha256": "7913296cdaf675fa08124a3ea43b07bccc4570797aba821ea058ce4ed234fe1f",
+        "pcm_sha256": "98cd4bf51c0314e3f4de76a09786eab8b40f12590e8879590910a568f53e4ead",
+        "samples": 76320
+      },
+      "metrics": {
+        "cross_correlation_lag_samples": 281,
+        "rho": 0.37799,
+        "gain": 0.07711,
+        "scalar_residual_fraction": 0.85712,
+        "frames20ms": 237,
+        "near_bottom20_far_above_median": 4,
+        "log_power_correlation": 0.65257,
+        "residual_power_fraction_p50": 0.99202,
+        "non_t0_class": "UNKNOWN"
+      }
+    },
+    {
+      "meeting": "EN2001a",
+      "speaker": "MEO069",
+      "begin_s": 1455.15,
+      "end_s": 1461.52,
+      "near": {
+        "row_idx": 3,
+        "audio_id": "AMI_EN2001a_H04_MEO069_0145515_0146152",
+        "mic": "H04",
+        "source_sha256": "8186d64266934d35649eaaa8b92b4f6d47b0c4d472f2026f1111090936cbcd8c",
+        "pcm_sha256": "0bfdd2132d3d0fb95cc5fb55000affaed59e5ce5228065fd2f54e996d7e6bcc1",
+        "samples": 101920
+      },
+      "far": {
+        "row_idx": 99,
+        "audio_id": "AMI_EN2001a_sdm_MEO069_0145515_0146152",
+        "mic": "SDM1",
+        "source_sha256": "1b4fc4a65a2c3b098e37cef96bd6bf59fd2bef10c648db6b1763824bdc8c9d32",
+        "pcm_sha256": "2eaa33a05a293e69c12712fc8d4394c5bb3b0e5425b66ed62f76fb6cc7005e70",
+        "samples": 101920
+      },
+      "metrics": {
+        "cross_correlation_lag_samples": 282,
+        "rho": 0.35422,
+        "gain": 0.0731,
+        "scalar_residual_fraction": 0.87453,
+        "frames20ms": 317,
+        "near_bottom20_far_above_median": 1,
+        "log_power_correlation": 0.738,
+        "residual_power_fraction_p50": 0.96859,
+        "non_t0_class": "UNKNOWN"
+      }
+    }
+  ],
+  "interpretation": "Physical synchronized near/far channels; fitted residual also includes mic response, noise and other talkers. No clean impulse response, direct path, t0 or non-t0 verified label."
+}

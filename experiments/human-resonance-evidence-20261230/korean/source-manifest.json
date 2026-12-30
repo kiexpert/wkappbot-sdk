@@ -1,0 +1,26 @@
+{
+  "metadata_response_sha256": "04cf7cc6a9f2642d0f34dee011487e5f27074d020f4fa026a848cc543e595eac",
+  "requested": 4,
+  "eligible": 0,
+  "sources": [],
+  "excluded": [
+    [
+      "File:LL-Q9176 (kor)-HappyMidnight-같이 갈 수 있나요?.wav",
+      "source metadata mismatch"
+    ],
+    [
+      "File:LL-Q9176 (kor)-HappyMidnight-그를 담당한 의사들은 업무 일정을 좀 줄이라고 그에게 말했다..wav",
+      "source metadata mismatch"
+    ],
+    [
+      "File:LL-Q9176 (kor)-HappyMidnight-그리고 어디 갈 거예요?.wav",
+      "source metadata mismatch"
+    ],
+    [
+      "File:LL-Q9176 (kor)-HappyMidnight-나이가 어떻게 되세요?.wav",
+      "source metadata mismatch"
+    ]
+  ],
+  "no_verified_label": true,
+  "no_room_geometry": true
+}

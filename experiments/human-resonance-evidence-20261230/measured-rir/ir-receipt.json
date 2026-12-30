@@ -1,0 +1,31 @@
+{
+  "source": "https://www.iks.rwth-aachen.de/fileadmin/user_upload/downloads/forschung/tools-downloads/air_database_release_1_4.zip",
+  "archive_size": 202650373,
+  "downloaded_bytes": 761906,
+  "files": [
+    {
+      "member": "AIR_1_4/license.txt",
+      "sha256": "576e14bfd0215f50085d9980f8586f2cd3e69b0db43cbf1cb12aa49807406347",
+      "size": 1341,
+      "crc32": "0xd7e5c2b6"
+    },
+    {
+      "member": "AIR_1_4/readme.txt",
+      "sha256": "4bbf73d029d4696654eed903ff75648b47c86241fd0c44f568974f71230f27f0",
+      "size": 211,
+      "crc32": "0xef438913"
+    },
+    {
+      "member": "AIR_1_4/air_binaural_office_0_0_1.mat",
+      "sha256": "6c68964439e90316f6144df836e2fabd02e9380758192a2482f3de5b60d222e1",
+      "size": 245499,
+      "crc32": "0x978360b0"
+    },
+    {
+      "member": "AIR_1_4/air_binaural_lecture_0_0_1.mat",
+      "sha256": "c8d158cecf6398bfeab039adb3d5e2e6c38d73244da13dceb978ef7a0c926bd9",
+      "size": 488434,
+      "crc32": "0x10689eb"
+    }
+  ]
+}

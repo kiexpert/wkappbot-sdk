@@ -1,0 +1,13 @@
+{
+  "all_down": "all eight raw band powers strictly fall versus predecessor",
+  "bit15": "UNASSIGNED_UNKNOWN",
+  "hop_samples": 160,
+  "interpretation": "observable transition only; cannot distinguish T0, reflection, new source or syllable ground truth",
+  "reference": "immediate preceding full hop, not decimated predecessor",
+  "rise_proxy": "active and predecessor below floor, or delta_db>=3 and positive_normalized_band_flux>=0.15",
+  "sample_rate": 16000,
+  "source_codec": "Rank15 low15 unchanged, no high-bit assignment",
+  "stable_proxy": "active predecessor and abs(delta_db)<=1 and positive_normalized_band_flux<=0.05",
+  "version": "rank15-frame-transition-physics-v1",
+  "window_samples": 512
+}

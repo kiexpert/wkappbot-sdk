@@ -1,0 +1,77 @@
+{
+  "actual_sources": 1,
+  "actual_observations": 4,
+  "rank_codes": 351,
+  "source_seconds": 4.368125,
+  "per_rate": [
+    {
+      "rate": 1,
+      "codes": 98,
+      "events": {
+        "syllable": 10,
+        "rejected": 4,
+        "tempo_hint": 1
+      },
+      "candidate_records": 69,
+      "transition_proxies": {
+        "OTHER_UNKNOWN": 63,
+        "RISE_PROXY": 7,
+        "STABLE_PROXY": 28
+      },
+      "all_band_down": 7,
+      "event_timestamp_overlaps": 9
+    },
+    {
+      "rate": 1.5,
+      "codes": 88,
+      "events": {
+        "syllable": 11,
+        "rejected": 2,
+        "tempo_hint": 1
+      },
+      "candidate_records": 55,
+      "transition_proxies": {
+        "OTHER_UNKNOWN": 63,
+        "RISE_PROXY": 6,
+        "STABLE_PROXY": 19
+      },
+      "all_band_down": 9,
+      "event_timestamp_overlaps": 10
+    },
+    {
+      "rate": 2,
+      "codes": 98,
+      "events": {
+        "syllable": 9,
+        "rejected": 2
+      },
+      "candidate_records": 50,
+      "transition_proxies": {
+        "OTHER_UNKNOWN": 69,
+        "RISE_PROXY": 9,
+        "STABLE_PROXY": 20
+      },
+      "all_band_down": 12,
+      "event_timestamp_overlaps": 8
+    },
+    {
+      "rate": 3,
+      "codes": 67,
+      "events": {
+        "syllable": 5,
+        "rejected": 4
+      },
+      "candidate_records": 39,
+      "transition_proxies": {
+        "RISE_PROXY": 5,
+        "OTHER_UNKNOWN": 47,
+        "STABLE_PROXY": 15
+      },
+      "all_band_down": 9,
+      "event_timestamp_overlaps": 4
+    }
+  ],
+  "receipt_sha": "f26a17ae53ec6f16c37623a61c05f4fac5b697a95c6a63baae4611089021a1b5",
+  "confirmed_hits": 0,
+  "bit15_assigned": false
+}
