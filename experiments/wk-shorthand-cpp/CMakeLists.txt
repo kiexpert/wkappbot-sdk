@@ -66,6 +66,12 @@ target_include_directories(wk_resonance_candidate_test PRIVATE ${CMAKE_CURRENT_S
 target_compile_options(wk_resonance_candidate_test PRIVATE -O3 -ffp-contract=off)
 target_link_libraries(wk_resonance_candidate_test PRIVATE wk_shorthand Threads::Threads)
 
+# Opt-in low-frequency car-noise guard and voiceless short-vowel onset contract test.
+add_executable(wk_lowfreq_onset_contract_test tests/test_lowfreq_onset_contract.cpp)
+target_include_directories(wk_lowfreq_onset_contract_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(wk_lowfreq_onset_contract_test PRIVATE -O3 -ffp-contract=off)
+target_link_libraries(wk_lowfreq_onset_contract_test PRIVATE wk_shorthand Threads::Threads)
+
 # reset() drops the carried partial hop.
 add_executable(wk_reset_carry_test tests/test_reset_carry.cpp)
 target_include_directories(wk_reset_carry_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

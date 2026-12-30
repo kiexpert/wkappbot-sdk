@@ -155,6 +155,16 @@ public:
     bool tempo_adapt() const { return tempo_adapt_; }
     double adapt_scale() const { return adapt_scale_; }
 
+    // Opt-in voiceless-onset relaxation (default OFF; LatticeConfig::whisper_onset,
+    // --whisper-onset).  A voiceless syllable whose vowel is shorter than the
+    // 80 ms minimum gate run (4 frames) peaks after 1-3 gate frames, so the
+    // fixed-window tracker drops it.  When this switch is on and the caller
+    // marks the frame voiceless (whisper_like), the minimum gate run is lowered
+    // to 2 frames (40 ms); every other constant is unchanged and with the
+    // switch off (default) the tracker is bit-identical to before.
+    void set_whisper_onset(bool on) { whisper_onset_ = on; }
+    bool whisper_onset() const { return whisper_onset_; }
+
     void reset() {
         n_ = 0;
         db_hist_[0] = db_hist_[1] = db_hist_[2] = 0.0;
@@ -190,8 +200,12 @@ public:
 
     // Feed one 20 ms frame's linear RMS (0..1) and the cheap wind/hum guards.
     // Pass zcr_na=true / hf_na=true to disable a guard (Python None).
+    // spectral_ok=false blocks the gate from OPENING on this frame only (the
+    // low-frequency guard's high-band share test; default true = unchanged).
+    // whisper_like marks a voiceless frame for the opt-in whisper_onset mode.
     StepOut step(double rms, double zcr = 0.0, double hf_ratio = 0.0,
-                 bool zcr_na = false, bool hf_na = false) {
+                 bool zcr_na = false, bool hf_na = false,
+                 bool spectral_ok = true, bool whisper_like = false) {
         const int frame = n_;
         ++n_;
         const double db = db_of(rms);
@@ -219,7 +233,7 @@ public:
         // energy gate with hysteresis + hangover
         if (!gate_) {
             ++off_frames_;
-            if (db_med > on_thr && zcr_ok) {
+            if (db_med > on_thr && zcr_ok && spectral_ok) {
                 gate_ = true;
                 hang_ = kHangFrames;
                 run_frames_ = 0;
@@ -260,8 +274,9 @@ public:
             // peak refractory with adapt_scale_ (5 -> 4 -> 3 -> 2 frames when
             // the tracked period is short); default keeps the fixed values.
             const bool adaptive_now = tempo_adapt_ && adapt_scale_ < 0.999;
-            const int gate_run_eff =
+            int gate_run_eff =
                 adaptive_now ? std::max(2, std::min(4, (int)std::lround(4.0 * adapt_scale_))) : kMinGateRun;
+            if (whisper_onset_ && whisper_like && gate_run_eff > 2) gate_run_eff = 2;
             const double refractory_eff =
                 adaptive_now ? (double)std::max(2, std::min(5, (int)std::lround(5.0 * adapt_scale_)))
                              : kRefractoryFrames;
@@ -437,6 +452,7 @@ private:
     BezierPeriodCurve period_curve_;
     double t_ema_frames_ = 10.0;
     bool tempo_adapt_ = false;
+    bool whisper_onset_ = false;
     double adapt_scale_ = 1.0;
     bool have_interval_ = false;
     int last_boundary_frame_ = -100000;

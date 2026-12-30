@@ -352,6 +352,8 @@ struct LatticeConfig {
     bool echo_shadow = false;
     bool phase0 = false;          // opt-in event-triggered onset FFT (Syllable T-zero), default OFF
     bool tempo_adapt = false;     // opt-in tempo-adaptive theta-PLL timing (default OFF; see theta_pll_bezier.hpp)
+    bool lowfreq_guard = false;   // opt-in ~500 Hz high-pass theta input + high-band share gate + flat-noise guard (default OFF)
+    bool whisper_onset = false;   // opt-in voiceless (low <300 Hz share) early-peak onset relaxation (default OFF)
     double echo_win_min = 0.035;
     double echo_win_max = 0.220;
     double echo_sim_thr = 0.90;
@@ -464,6 +466,8 @@ public:
         if (cfg_.max_echo_tracks < 1) cfg_.max_echo_tracks = 1;
         ensure_lags();
         det_.set_tempo_adapt(cfg_.tempo_adapt);
+        det_.set_whisper_onset(cfg_.whisper_onset);
+        init_hpf();
         tracks_.reserve((size_t)cfg_.max_tracks + 1);
         echoes_.reserve((size_t)cfg_.max_echo_tracks + 1);
         reset();
@@ -476,6 +480,12 @@ public:
         resonance_.reset();
         buf_.fill(0);
         audio_ring_.fill(0);
+        hpf_buf_.fill(0.0);
+        hpf1_.reset();
+        hpf2_.reset();
+        hop_low300_share_ = 1.0;
+        hop_hi_share_ = 0.0;
+        have_hop_shape_ = false;
         total_samples_ = 0;
         carry_len_ = 0;
         hop_idx_ = -1;
@@ -538,6 +548,15 @@ public:
     }
     void set_lang(int32_t lang) { lang_ = lang; }
     void set_resonance_enabled(bool enabled) { resonance_.enable(enabled); }
+    // Opt-in low-frequency noise guard (default OFF; no-op flag change only).
+    void set_lowfreq_guard(bool enabled) { cfg_.lowfreq_guard = enabled; }
+    bool lowfreq_guard() const { return cfg_.lowfreq_guard; }
+    // Opt-in voiceless short-vowel onset relaxation (default OFF).
+    void set_whisper_onset(bool enabled) {
+        cfg_.whisper_onset = enabled;
+        det_.set_whisper_onset(enabled);
+    }
+    bool whisper_onset() const { return cfg_.whisper_onset; }
     const ResonanceCandidates& resonance() const { return resonance_; }
 
     // Feed exactly one 10 ms hop: 160 int16 samples starting at hop[offset].
@@ -547,6 +566,16 @@ public:
         // slide 640-sample buffer left by one hop, append this hop
         std::memmove(buf_.data(), buf_.data() + kHop, (size_t)(kBufLen - kHop) * sizeof(int16_t));
         std::memcpy(buf_.data() + (kBufLen - kHop), hop + offset, (size_t)kHop * sizeof(int16_t));
+        // Opt-in low-frequency guard: feed the same hop through the 4th-order
+        // 500 Hz high-pass (cascaded biquads, zero allocation) into a parallel
+        // 640-sample sliding buffer.  Default OFF: this block does not run.
+        if (cfg_.lowfreq_guard) {
+            std::memmove(hpf_buf_.data(), hpf_buf_.data() + kHop, (size_t)(kBufLen - kHop) * sizeof(double));
+            for (int i = 0; i < kHop; ++i) {
+                const double x = (double)hop[offset + i] / 32768.0;
+                hpf_buf_[kBufLen - kHop + i] = hpf2_.run(hpf1_.run(x));
+            }
+        }
         // write this hop into the rolling audio ring
         int rp = (int)(total_samples_ % kRingLen);
         for (int i = 0; i < kHop; ++i) {
@@ -558,6 +587,7 @@ public:
         // ---- per-hop 512-point Hann frame -> 8-band energy ----
         bool has_be = false;
         bool has_resonance_fft = false;
+        have_hop_shape_ = false;
         double spectrum_power = 0.0;
         std::array<double, 8> be{};
         if (hop_idx_ >= 3) {
@@ -580,6 +610,25 @@ public:
                     int band = tb.band_of_bin[k];
                     if (band >= 0) be[band] += re_[k] * re_[k] + im_[k] * im_[k];
                 }
+                if (cfg_.whisper_onset || cfg_.lowfreq_guard) {
+                    // Low-band shape shares of the hop spectrum, opt-in only:
+                    //   low300: 62.5-281.25 Hz share (bins 2..9) -> voiceless
+                    //           estimate (clean voiced vowels carry F0 harmonics /
+                    //           voice bar >=3%; breathy whisper <1%).
+                    //   hi:     energy share above 1021 Hz -> car rumble / hum
+                    //           stays below 5% on every frame while speech in
+                    //           -5 dB noise keeps >= ~20%.
+                    double e_low = 0.0, e_low1021 = 0.0, e_tot = 0.0;
+                    for (int k = 1; k <= kNfft / 2; ++k) {
+                        const double p = re_[k] * re_[k] + im_[k] * im_[k];
+                        e_tot += p;
+                        if (k >= 2 && k <= 9) e_low += p;
+                        if (k <= 32) e_low1021 += p;
+                    }
+                    hop_low300_share_ = e_tot > 0.0 ? e_low / e_tot : 1.0;
+                    hop_hi_share_ = e_tot > 0.0 ? 1.0 - e_low1021 / e_tot : 0.0;
+                    have_hop_shape_ = true;
+                }
                 has_resonance_fft = true;
                 has_be = original_fft;
             }
@@ -591,12 +640,16 @@ public:
         if ((hop_idx_ & 1) == 1 && hop_idx_ >= 1) {
             const int frOff = kBufLen - kFrame;  // 320
             double sum2 = 0.0;
+            double full_sum2 = 0.0;
             for (int i = 0; i < kFrame; ++i) {
-                double fx = buf_[frOff + i] / 32768.0;
+                const double ofx = buf_[frOff + i] / 32768.0;
+                full_sum2 += ofx * ofx;
+                const double fx = cfg_.lowfreq_guard ? hpf_buf_[frOff + i] : ofx;
                 tmp_[i] = fx;
                 sum2 += fx * fx;
             }
             const double rms = std::sqrt(sum2 / kFrame);
+            const double full_rms = std::sqrt(full_sum2 / kFrame);
             int zc = 0;
             bool prev_neg = tmp_[0] < 0.0;
             for (int i = 1; i < kFrame; ++i) {
@@ -612,7 +665,20 @@ public:
             }
             const double hf = (hfsum / (kFrame - 1)) / (sum2 / kFrame + 1e-12);
 
-            const auto o = det_.step(rms, zcr, hf);
+            // Low-frequency guard: the theta-PLL sees the ~500 Hz high-pass
+            // envelope.  A frame may not OPEN the gate unless its high-band
+            // (>=500 Hz) amplitude share is >=22% AND its spectrum above
+            // 1021 Hz carries >=5% of the hop energy: low-band-only car rumble
+            // / hum frames (share <20%, >1021 Hz <4.2%) are rejected.
+            bool spectral_ok = true;
+            double hp_share = 1.0;
+            if (cfg_.lowfreq_guard) {
+                hp_share = full_rms > 1e-9 ? rms / full_rms : 0.0;
+                spectral_ok = hp_share >= 0.22 && have_hop_shape_ && hop_hi_share_ >= 0.05;
+            }
+            bool whisper_like = false;
+            if (cfg_.whisper_onset && have_hop_shape_) whisper_like = hop_low300_share_ < 0.02;
+            const auto o = det_.step(rms, zcr, hf, false, false, spectral_ok, whisper_like);
 
             ++frame_idx_;
             const int64_t fi = frame_idx_;
@@ -631,6 +697,9 @@ public:
                     double vr = 0.0;
                     if (rms_between(last_raw_frame_, fi, vr)) valley = vr;
                 }
+                // Flat (no-valley) low-band frame: a noise plateau, not a syllable
+                // onset.  Only evaluated when the low-frequency guard is on.
+                const bool noise_flat = cfg_.lowfreq_guard && valley > cfg_.valley_thr && hp_share < 0.5;
                 const double period_s = std::min(std::max(o.period_ms / 1000.0, 0.125), 0.50);
                 std::array<double, 8> desc{};
                 if (has_be) desc = desc_from_energy(be);
@@ -696,6 +765,21 @@ public:
                     if (have_em) {
                         ++m_.echo_suppressed;
                         push_echo_event(ev_t, t, em, desc, bc, vtl_est);
+                    } else if (noise_flat) {
+                        ++m_.rejected_votes;
+                        WkEvent ev;
+                        ev.kind = WK_EV_REJECTED;
+                        ev.lang = lang_;
+                        ev.id = cand_id;
+                        ev.frame = fi;
+                        ev.time_s = ev_t;
+                        ev.valley = ev_valley;
+                        ev.period_s = ev_period;
+                        ev.rms = ev_rms;
+                        ev.env = ev_env;
+                        ev.votes = 0;
+                        attach_fp(ev);
+                        emit(ev);
                     } else {
                         ++m_.accepted;
                         if (cfg_.collect_events) {
@@ -755,10 +839,16 @@ public:
                         if (cfg_.collect_events) push_cap(votes_all_, votes);
                         bool bootstrap = false;
                         bool accept;
+                        int min_votes_eff = cfg_.min_votes;
+                        if (cfg_.whisper_onset && whisper_like && min_votes_eff > 1) min_votes_eff = 1;
                         if (gate_run_accepted_ == 0) {
-                            accept = true;
-                            bootstrap = true;
-                        } else if (votes >= cfg_.min_votes) {
+                            if (noise_flat) {
+                                accept = false;
+                            } else {
+                                accept = true;
+                                bootstrap = true;
+                            }
+                        } else if (votes >= min_votes_eff) {
                             accept = true;
                         } else if (votes >= 1 && nt < cfg_.min_votes) {
                             accept = true;
@@ -946,6 +1036,42 @@ public:
     }
 
 private:
+    // 4th-order Butterworth high-pass (two cascaded transposed-free biquads,
+    // direct form I; zero allocation).  Used only when lowfreq_guard is on.
+    struct HpfStage {
+        double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
+        double x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0;
+        void set(double fc, double q, double sr) {
+            const double w0 = kTwoPi * fc / sr;
+            const double c = std::cos(w0), s = std::sin(w0);
+            const double alpha = s / (2.0 * q);
+            const double nb0 = (1.0 + c) / 2.0, nb1 = -(1.0 + c), nb2 = nb0;
+            const double a0 = 1.0 + alpha, na1 = -2.0 * c, na2 = 1.0 - alpha;
+            b0 = nb0 / a0;
+            b1 = nb1 / a0;
+            b2 = nb2 / a0;
+            a1 = -na1 / a0;
+            a2 = -na2 / a0;
+            reset();
+        }
+        void reset() { x1 = x2 = y1 = y2 = 0.0; }
+        double run(double x) {
+            const double y = b0 * x + b1 * x1 + b2 * x2 + a1 * y1 + a2 * y2;
+            x2 = x1;
+            x1 = x;
+            y2 = y1;
+            y1 = y;
+            return y;
+        }
+    };
+
+    void init_hpf() {
+        // 500 Hz 4th-order Butterworth HPF at 16 kHz (Q = 0.5412 / 1.3066):
+        // the ~500 Hz wall that removes the 45-70 Hz hum and 320 Hz car rumble.
+        hpf1_.set(500.0, 0.54119610, (double)kSR);
+        hpf2_.set(500.0, 1.30656296, (double)kSR);
+    }
+
     struct EchoMatch {
         int idx = -1;
         double parent_t = 0.0;
@@ -1341,6 +1467,11 @@ private:
     ResonanceCandidates resonance_;
 
     std::array<int16_t, kBufLen> buf_{};
+    std::array<double, kBufLen> hpf_buf_{};
+    HpfStage hpf1_, hpf2_;
+    double hop_low300_share_ = 1.0;
+    double hop_hi_share_ = 0.0;
+    bool have_hop_shape_ = false;
     std::array<int16_t, kRingLen> audio_ring_{};
     int64_t total_samples_ = 0;
     int64_t hop_idx_ = -1;

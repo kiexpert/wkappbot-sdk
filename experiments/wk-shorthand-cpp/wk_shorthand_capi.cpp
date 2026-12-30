@@ -127,6 +127,20 @@ void wk_runner_set_resonance_enabled(WkRunnerHandle* h, int32_t enabled) {
     if (h) h->runner.set_resonance_enabled(enabled != 0);
 }
 
+/* Opt-in low-frequency noise guard / voiceless onset (ABI 4 additive). */
+void wk_runner_set_lowfreq_guard(WkRunnerHandle* h, int32_t enabled) {
+    if (h) h->runner.set_lowfreq_guard(enabled != 0);
+}
+int32_t wk_runner_lowfreq_guard(const WkRunnerHandle* h) {
+    return (h && h->runner.lowfreq_guard()) ? 1 : 0;
+}
+void wk_runner_set_whisper_onset(WkRunnerHandle* h, int32_t enabled) {
+    if (h) h->runner.set_whisper_onset(enabled != 0);
+}
+int32_t wk_runner_whisper_onset(const WkRunnerHandle* h) {
+    return (h && h->runner.whisper_onset()) ? 1 : 0;
+}
+
 void wk_runner_get_resonance_stats(WkRunnerHandle* h, WkResonanceStats* out) {
     if (!out) return;
     *out = {};

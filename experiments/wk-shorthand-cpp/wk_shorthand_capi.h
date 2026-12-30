@@ -152,6 +152,24 @@ void wk_runner_set_resonance_enabled(WkRunnerHandle* h, int32_t enabled);
 void wk_runner_get_resonance_stats(WkRunnerHandle* h, WkResonanceStats* out);
 int32_t wk_runner_get_resonance_candidate(WkRunnerHandle* h, size_t index, WkResonanceCandidate* out);
 
+/* ---- opt-in low-frequency noise guard / voiceless onset (ABI 4 additive) ----
+ * Both switch runner behaviour reached from the lattice loop, default 0 (OFF)
+ * so every existing caller and the default path stay bit-identical:
+ *   wk_runner_set_lowfreq_guard(h, 1)  (--lowfreq-guard): the theta-PLL sees a
+ *       4th-order 500 Hz high-pass envelope, a frame whose high-band (<500 Hz
+ *       removed) share is below 25% cannot open the gate, and a flat low-band
+ *       plateau (valley > valley_thr) is not accepted.
+ *   wk_runner_set_whisper_onset(h, 1)  (--whisper-onset): when the hop spectrum
+ *       carries <2% of its energy in 62.5-281.25 Hz (voiceless estimate) the
+ *       minimum gate run drops from 4 to 2 frames and the lattice vote
+ *       threshold becomes 1.
+ * Additive functions only: WkRunnerConfig / WkCapiEvent / WkRunnerStats are
+ * unchanged (ABI 4). */
+void wk_runner_set_lowfreq_guard(WkRunnerHandle* h, int32_t enabled);
+int32_t wk_runner_lowfreq_guard(const WkRunnerHandle* h);
+void wk_runner_set_whisper_onset(WkRunnerHandle* h, int32_t enabled);
+int32_t wk_runner_whisper_onset(const WkRunnerHandle* h);
+
 /* ---- library info ---- */
 const char* wk_shorthand_version(void);
 int32_t wk_shorthand_abi_version(void);

@@ -1,0 +1,924 @@
+{
+ "schema": "wkhush-lowfreq-whisper-hintcalib-validation-v1",
+ "date": "2026-12-30",
+ "host": "Linux x86_64 container (4 vCPU)",
+ "wkhush_version": "0.3.2 (wk-shorthand ABI 4, pipe schema 1)",
+ "synth": "experiments/wkhush-phys-whisper-synth (#1630 v2 physical whisper synth, seed 20261230, 16-syllable COMMON CV)",
+ "note": "Synthetic proxy only (no real human voice, no phone ARM). WAVs were generated in a temporary directory and removed; no WAV is committed. Default path (no new flags) is identical to BEFORE.",
+ "default_unchanged": true,
+ "snr": {
+  "before_default": {
+   "snr_voiced_clean": {
+    "accept_clips": 16,
+    "n": 16,
+    "accept_rate_pct": 100.0,
+    "onset_rate_pct": 100.0
+   },
+   "snr_voiced_p15": {
+    "accept_clips": 16,
+    "n": 16,
+    "accept_rate_pct": 100.0,
+    "onset_rate_pct": 100.0
+   },
+   "snr_voiced_p5": {
+    "accept_clips": 4,
+    "n": 16,
+    "accept_rate_pct": 25.0,
+    "onset_rate_pct": 25.0
+   },
+   "snr_voiced_p0": {
+    "accept_clips": 0,
+    "n": 16,
+    "accept_rate_pct": 0.0,
+    "onset_rate_pct": 0.0
+   },
+   "snr_voiced_m5": {
+    "accept_clips": 0,
+    "n": 16,
+    "accept_rate_pct": 0.0,
+    "onset_rate_pct": 0.0
+   },
+   "snr_whisper_clean": {
+    "accept_clips": 15,
+    "n": 16,
+    "accept_rate_pct": 93.8,
+    "onset_rate_pct": 93.8
+   },
+   "snr_whisper_p15": {
+    "accept_clips": 15,
+    "n": 16,
+    "accept_rate_pct": 93.8,
+    "onset_rate_pct": 93.8
+   },
+   "snr_whisper_p5": {
+    "accept_clips": 2,
+    "n": 16,
+    "accept_rate_pct": 12.5,
+    "onset_rate_pct": 12.5
+   },
+   "snr_whisper_p0": {
+    "accept_clips": 0,
+    "n": 16,
+    "accept_rate_pct": 0.0,
+    "onset_rate_pct": 0.0
+   },
+   "snr_whisper_m5": {
+    "accept_clips": 0,
+    "n": 16,
+    "accept_rate_pct": 0.0,
+    "onset_rate_pct": 0.0
+   }
+  },
+  "after_default": {
+   "snr_voiced_clean": {
+    "accept_clips": 16,
+    "n": 16,
+    "accept_rate_pct": 100.0,
+    "onset_rate_pct": 100.0
+   },
+   "snr_voiced_p15": {
+    "accept_clips": 16,
+    "n": 16,
+    "accept_rate_pct": 100.0,
+    "onset_rate_pct": 100.0
+   },
+   "snr_voiced_p5": {
+    "accept_clips": 4,
+    "n": 16,
+    "accept_rate_pct": 25.0,
+    "onset_rate_pct": 25.0
+   },
+   "snr_voiced_p0": {
+    "accept_clips": 0,
+    "n": 16,
+    "accept_rate_pct": 0.0,
+    "onset_rate_pct": 0.0
+   },
+   "snr_voiced_m5": {
+    "accept_clips": 0,
+    "n": 16,
+    "accept_rate_pct": 0.0,
+    "onset_rate_pct": 0.0
+   },
+   "snr_whisper_clean": {
+    "accept_clips": 15,
+    "n": 16,
+    "accept_rate_pct": 93.8,
+    "onset_rate_pct": 93.8
+   },
+   "snr_whisper_p15": {
+    "accept_clips": 15,
+    "n": 16,
+    "accept_rate_pct": 93.8,
+    "onset_rate_pct": 93.8
+   },
+   "snr_whisper_p5": {
+    "accept_clips": 2,
+    "n": 16,
+    "accept_rate_pct": 12.5,
+    "onset_rate_pct": 12.5
+   },
+   "snr_whisper_p0": {
+    "accept_clips": 0,
+    "n": 16,
+    "accept_rate_pct": 0.0,
+    "onset_rate_pct": 0.0
+   },
+   "snr_whisper_m5": {
+    "accept_clips": 0,
+    "n": 16,
+    "accept_rate_pct": 0.0,
+    "onset_rate_pct": 0.0
+   }
+  },
+  "after_lowfreq_guard": {
+   "snr_voiced_clean": {
+    "accept_clips": 16,
+    "n": 16,
+    "accept_rate_pct": 100.0,
+    "onset_rate_pct": 100.0
+   },
+   "snr_voiced_p15": {
+    "accept_clips": 16,
+    "n": 16,
+    "accept_rate_pct": 100.0,
+    "onset_rate_pct": 100.0
+   },
+   "snr_voiced_p5": {
+    "accept_clips": 16,
+    "n": 16,
+    "accept_rate_pct": 100.0,
+    "onset_rate_pct": 100.0
+   },
+   "snr_voiced_p0": {
+    "accept_clips": 16,
+    "n": 16,
+    "accept_rate_pct": 100.0,
+    "onset_rate_pct": 100.0
+   },
+   "snr_voiced_m5": {
+    "accept_clips": 4,
+    "n": 16,
+    "accept_rate_pct": 25.0,
+    "onset_rate_pct": 25.0
+   },
+   "snr_whisper_clean": {
+    "accept_clips": 15,
+    "n": 16,
+    "accept_rate_pct": 93.8,
+    "onset_rate_pct": 93.8
+   },
+   "snr_whisper_p15": {
+    "accept_clips": 15,
+    "n": 16,
+    "accept_rate_pct": 93.8,
+    "onset_rate_pct": 93.8
+   },
+   "snr_whisper_p5": {
+    "accept_clips": 15,
+    "n": 16,
+    "accept_rate_pct": 93.8,
+    "onset_rate_pct": 93.8
+   },
+   "snr_whisper_p0": {
+    "accept_clips": 15,
+    "n": 16,
+    "accept_rate_pct": 93.8,
+    "onset_rate_pct": 93.8
+   },
+   "snr_whisper_m5": {
+    "accept_clips": 7,
+    "n": 16,
+    "accept_rate_pct": 43.8,
+    "onset_rate_pct": 43.8
+   }
+  },
+  "after_both": {
+   "snr_voiced_clean": {
+    "accept_clips": 16,
+    "n": 16,
+    "accept_rate_pct": 100.0,
+    "onset_rate_pct": 93.8
+   },
+   "snr_voiced_p15": {
+    "accept_clips": 16,
+    "n": 16,
+    "accept_rate_pct": 100.0,
+    "onset_rate_pct": 100.0
+   },
+   "snr_voiced_p5": {
+    "accept_clips": 16,
+    "n": 16,
+    "accept_rate_pct": 100.0,
+    "onset_rate_pct": 100.0
+   },
+   "snr_voiced_p0": {
+    "accept_clips": 16,
+    "n": 16,
+    "accept_rate_pct": 100.0,
+    "onset_rate_pct": 100.0
+   },
+   "snr_voiced_m5": {
+    "accept_clips": 4,
+    "n": 16,
+    "accept_rate_pct": 25.0,
+    "onset_rate_pct": 25.0
+   },
+   "snr_whisper_clean": {
+    "accept_clips": 16,
+    "n": 16,
+    "accept_rate_pct": 100.0,
+    "onset_rate_pct": 93.8
+   },
+   "snr_whisper_p15": {
+    "accept_clips": 16,
+    "n": 16,
+    "accept_rate_pct": 100.0,
+    "onset_rate_pct": 100.0
+   },
+   "snr_whisper_p5": {
+    "accept_clips": 15,
+    "n": 16,
+    "accept_rate_pct": 93.8,
+    "onset_rate_pct": 93.8
+   },
+   "snr_whisper_p0": {
+    "accept_clips": 15,
+    "n": 16,
+    "accept_rate_pct": 93.8,
+    "onset_rate_pct": 93.8
+   },
+   "snr_whisper_m5": {
+    "accept_clips": 7,
+    "n": 16,
+    "accept_rate_pct": 43.8,
+    "onset_rate_pct": 43.8
+   }
+  }
+ },
+ "boundary": {
+  "before_default": {
+   "noise_only_m10": {
+    "accepted": 0,
+    "of_segments": 16,
+    "accept_pct": 0.0
+   },
+   "speech_clips_m10": {
+    "accepted": 16,
+    "of_segments": 16,
+    "accept_pct": 100.0
+   }
+  },
+  "after_default": {
+   "noise_only_m10": {
+    "accepted": 0,
+    "of_segments": 16,
+    "accept_pct": 0.0
+   },
+   "speech_clips_m10": {
+    "accepted": 16,
+    "of_segments": 16,
+    "accept_pct": 100.0
+   }
+  },
+  "after_lowfreq_guard": {
+   "noise_only_m10": {
+    "accepted": 0,
+    "of_segments": 16,
+    "accept_pct": 0.0
+   },
+   "speech_clips_m10": {
+    "accepted": 15,
+    "of_segments": 16,
+    "accept_pct": 93.8
+   }
+  }
+ },
+ "whisper_sweep": {
+  "before_default": {
+   "whisper_100": {
+    "accept_clips": 1,
+    "n": 4,
+    "onset_clips": 1
+   },
+   "whisper_120": {
+    "accept_clips": 1,
+    "n": 4,
+    "onset_clips": 1
+   },
+   "whisper_140": {
+    "accept_clips": 1,
+    "n": 4,
+    "onset_clips": 1
+   },
+   "whisper_160": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_180": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_200": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_220": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_250": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "voiced_100": {
+    "accept_clips": 1,
+    "n": 4,
+    "onset_clips": 1
+   },
+   "voiced_120": {
+    "accept_clips": 1,
+    "n": 4,
+    "onset_clips": 1
+   },
+   "voiced_140": {
+    "accept_clips": 3,
+    "n": 4,
+    "onset_clips": 3
+   },
+   "voiced_160": {
+    "accept_clips": 3,
+    "n": 4,
+    "onset_clips": 3
+   },
+   "voiced_180": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "voiced_200": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "voiced_220": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "voiced_250": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   }
+  },
+  "after_default": {
+   "whisper_100": {
+    "accept_clips": 1,
+    "n": 4,
+    "onset_clips": 1
+   },
+   "whisper_120": {
+    "accept_clips": 1,
+    "n": 4,
+    "onset_clips": 1
+   },
+   "whisper_140": {
+    "accept_clips": 1,
+    "n": 4,
+    "onset_clips": 1
+   },
+   "whisper_160": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_180": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_200": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_220": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_250": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "voiced_100": {
+    "accept_clips": 1,
+    "n": 4,
+    "onset_clips": 1
+   },
+   "voiced_120": {
+    "accept_clips": 1,
+    "n": 4,
+    "onset_clips": 1
+   },
+   "voiced_140": {
+    "accept_clips": 3,
+    "n": 4,
+    "onset_clips": 3
+   },
+   "voiced_160": {
+    "accept_clips": 3,
+    "n": 4,
+    "onset_clips": 3
+   },
+   "voiced_180": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "voiced_200": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "voiced_220": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "voiced_250": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   }
+  },
+  "after_whisper_onset": {
+   "whisper_100": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_120": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_140": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_160": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_180": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_200": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_220": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_250": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "voiced_100": {
+    "accept_clips": 1,
+    "n": 4,
+    "onset_clips": 1
+   },
+   "voiced_120": {
+    "accept_clips": 1,
+    "n": 4,
+    "onset_clips": 1
+   },
+   "voiced_140": {
+    "accept_clips": 3,
+    "n": 4,
+    "onset_clips": 3
+   },
+   "voiced_160": {
+    "accept_clips": 3,
+    "n": 4,
+    "onset_clips": 3
+   },
+   "voiced_180": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "voiced_200": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "voiced_220": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "voiced_250": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   }
+  },
+  "after_both": {
+   "whisper_100": {
+    "accept_clips": 3,
+    "n": 4,
+    "onset_clips": 3
+   },
+   "whisper_120": {
+    "accept_clips": 3,
+    "n": 4,
+    "onset_clips": 3
+   },
+   "whisper_140": {
+    "accept_clips": 3,
+    "n": 4,
+    "onset_clips": 3
+   },
+   "whisper_160": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_180": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_200": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_220": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "whisper_250": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "voiced_100": {
+    "accept_clips": 0,
+    "n": 4,
+    "onset_clips": 0
+   },
+   "voiced_120": {
+    "accept_clips": 0,
+    "n": 4,
+    "onset_clips": 0
+   },
+   "voiced_140": {
+    "accept_clips": 1,
+    "n": 4,
+    "onset_clips": 1
+   },
+   "voiced_160": {
+    "accept_clips": 3,
+    "n": 4,
+    "onset_clips": 3
+   },
+   "voiced_180": {
+    "accept_clips": 3,
+    "n": 4,
+    "onset_clips": 3
+   },
+   "voiced_200": {
+    "accept_clips": 3,
+    "n": 4,
+    "onset_clips": 3
+   },
+   "voiced_220": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   },
+   "voiced_250": {
+    "accept_clips": 4,
+    "n": 4,
+    "onset_clips": 4
+   }
+  }
+ },
+ "speaker_hint": {
+  "before_default": {
+   "br0.0": {
+    "unique": 2,
+    "entropy_bits": 0.337,
+    "top1_pct": 93.8,
+    "values": {
+     "207": 1,
+     "255": 15
+    }
+   },
+   "br0.5": {
+    "unique": 4,
+    "entropy_bits": 1.703,
+    "top1_pct": 50.0,
+    "values": {
+     "11": 1,
+     "47": 4,
+     "63": 3,
+     "79": 8
+    }
+   },
+   "br1.0_whisper": {
+    "unique": 8,
+    "entropy_bits": 2.873,
+    "top1_pct": 20.0,
+    "values": {
+     "4": 1,
+     "14": 1,
+     "15": 2,
+     "31": 3,
+     "43": 1,
+     "46": 2,
+     "47": 3,
+     "63": 2
+    }
+   }
+  },
+  "before_hint_calib": {
+   "br0.0": {
+    "unique": 4,
+    "entropy_bits": 1.424,
+    "top1_pct": 62.5,
+    "values": {
+     "197": 1,
+     "245": 10,
+     "250": 4,
+     "254": 1
+    }
+   },
+   "br0.5": {
+    "unique": 12,
+    "entropy_bits": 3.453,
+    "top1_pct": 18.8,
+    "values": {
+     "0": 1,
+     "35": 1,
+     "36": 1,
+     "38": 1,
+     "41": 1,
+     "52": 1,
+     "54": 1,
+     "57": 1,
+     "70": 3,
+     "71": 2,
+     "72": 2,
+     "74": 1
+    }
+   },
+   "br1.0_whisper": {
+    "unique": 12,
+    "entropy_bits": 3.507,
+    "top1_pct": 13.3,
+    "values": {
+     "0": 2,
+     "1": 1,
+     "2": 1,
+     "21": 1,
+     "22": 1,
+     "24": 1,
+     "32": 2,
+     "33": 1,
+     "37": 1,
+     "38": 2,
+     "50": 1,
+     "54": 1
+    }
+   }
+  },
+  "after_default": {
+   "br0.0": {
+    "unique": 2,
+    "entropy_bits": 0.337,
+    "top1_pct": 93.8,
+    "values": {
+     "207": 1,
+     "255": 15
+    }
+   },
+   "br0.5": {
+    "unique": 4,
+    "entropy_bits": 1.703,
+    "top1_pct": 50.0,
+    "values": {
+     "11": 1,
+     "47": 4,
+     "63": 3,
+     "79": 8
+    }
+   },
+   "br1.0_whisper": {
+    "unique": 8,
+    "entropy_bits": 2.873,
+    "top1_pct": 20.0,
+    "values": {
+     "4": 1,
+     "14": 1,
+     "15": 2,
+     "31": 3,
+     "43": 1,
+     "46": 2,
+     "47": 3,
+     "63": 2
+    }
+   }
+  },
+  "after_lowfreq_guard": {
+   "br0.0": {
+    "unique": 1,
+    "entropy_bits": -0.0,
+    "top1_pct": 100.0,
+    "values": {
+     "255": 14
+    }
+   },
+   "br0.5": {
+    "unique": 5,
+    "entropy_bits": 1.875,
+    "top1_pct": 50.0,
+    "values": {
+     "11": 1,
+     "47": 4,
+     "63": 2,
+     "78": 1,
+     "79": 8
+    }
+   },
+   "br1.0_whisper": {
+    "unique": 7,
+    "entropy_bits": 2.689,
+    "top1_pct": 20.0,
+    "values": {
+     "4": 1,
+     "14": 1,
+     "15": 3,
+     "31": 3,
+     "46": 2,
+     "47": 3,
+     "63": 2
+    }
+   }
+  }
+ },
+ "bench_3600_default": {
+  "phase0": {
+   "schema": "wk-phase0-bench-v1",
+   "seconds": 3600,
+   "hops": 360000,
+   "accepted": 4909,
+   "onset_fft_count": 4909,
+   "onset_fft_ratio": 1,
+   "heap_allocs_during_steps": 0,
+   "theta_overflow": 0,
+   "elapsed_on_s": 1.1702579,
+   "elapsed_off_s": 1.122541533,
+   "x_realtime": 3076.24498839102,
+   "us_per_onset": 9.72018068853123,
+   "us_per_onset_total": 238.390283153392,
+   "ipc_mean": 0.726442452638014,
+   "mixed_guard_mean": 0.763313098390769,
+   "aligned_residual_mean": 1.32334793236906,
+   "t0_ms_mean": 1800009.86555307,
+   "ok": true
+  },
+  "stress_main": {
+   "mode": "lattice",
+   "n_words": 5,
+   "echo_shadow": 1,
+   "seconds": 3600,
+   "hops": 360000,
+   "hops_processed": 360000,
+   "theta_frames": 180000,
+   "elapsed_s": 1.130490963,
+   "rtf": 0.0003140252675,
+   "x_realtime": 3184.45712334279,
+   "us_per_hop": 3.140252675,
+   "ns_per_theta_frame": 6280.50535,
+   "peak_rss_kb": 4008,
+   "rss_before_kb": 2476,
+   "hwm_before_kb": 3172,
+   "peak_rss_delta_kb": 836,
+   "heap_allocs_during_steps": 0,
+   "heap_bytes_during_steps": 0,
+   "crashed": false,
+   "overflow": 0,
+   "theta_rebase_count": 0,
+   "raw_candidates": 13090,
+   "accepted": 4909,
+   "rejected_votes": 6544,
+   "echo_suppressed": 1637,
+   "bootstrap_accepts": 1638,
+   "expired_ttl": 11447,
+   "expired_cap": 0,
+   "expired_echo": 4909,
+   "cap_hit_events": 0,
+   "peak_tracks": 7,
+   "mean_tracks": 6.807,
+   "peak_echoes": 1,
+   "mean_echoes": 0.718,
+   "peak_total": 8,
+   "tracks_end": 6,
+   "echoes_end": 0,
+   "n_tempo_hints": 1402,
+   "hook_events": 14492,
+   "phase0": true,
+   "onset_fft_count": 4909,
+   "onset_fft_ratio": 1,
+   "ipc_mean": 0.726442452638014,
+   "mixed_guard_mean": 0.763313098390769,
+   "aligned_residual_mean": 1.32334793236906,
+   "t0_ms_mean": 1800009.86555307,
+   "ok": true
+  },
+  "stress_baseline": {
+   "mode": "baseline",
+   "n_words": 2,
+   "echo_shadow": 0,
+   "seconds": 3600,
+   "hops": 360000,
+   "hops_processed": 360000,
+   "theta_frames": 180000,
+   "elapsed_s": 1.119818214,
+   "rtf": 0.000311060615,
+   "x_realtime": 3214.80750624762,
+   "us_per_hop": 3.11060615,
+   "ns_per_theta_frame": 6221.2123,
+   "peak_rss_kb": 4348,
+   "rss_before_kb": 3676,
+   "hwm_before_kb": 3972,
+   "peak_rss_delta_kb": 376,
+   "heap_allocs_during_steps": 0,
+   "heap_bytes_during_steps": 0,
+   "crashed": false,
+   "overflow": 0,
+   "theta_rebase_count": 0,
+   "raw_candidates": 13090,
+   "accepted": 13090,
+   "rejected_votes": 0,
+   "echo_suppressed": 0,
+   "bootstrap_accepts": 0,
+   "expired_ttl": 0,
+   "expired_cap": 0,
+   "expired_echo": 0,
+   "cap_hit_events": 0,
+   "peak_tracks": 1,
+   "mean_tracks": 1,
+   "peak_echoes": 0,
+   "mean_echoes": 0,
+   "peak_total": 1,
+   "tracks_end": 0,
+   "echoes_end": 0,
+   "n_tempo_hints": 1402,
+   "hook_events": 14492,
+   "phase0": true,
+   "onset_fft_count": 13090,
+   "onset_fft_ratio": 1,
+   "ipc_mean": 0.860270817417886,
+   "mixed_guard_mean": 0.699754392666153,
+   "aligned_residual_mean": 1.15540053475947,
+   "t0_ms_mean": 1799954.96730328,
+   "ok": true
+  }
+ },
+ "tests": {
+  "wk_wkhush_contract_test": "258/0 PASS",
+  "wk_self_voice_contract_test": "38/0 PASS",
+  "wk_phase0_contract_test": "71/0 PASS (3600s accepted 4909)",
+  "wk_multi_track_1024_test": "26/0 PASS",
+  "wk_resonance_candidate_test": "28/0 PASS",
+  "wk_lowfreq_onset_contract_test": "28/0 PASS",
+  "test_wkhush_cli.py": "284/0 PASS"
+ },
+ "flags": {
+  "--lowfreq-guard": "wk_runner_set_lowfreq_guard(h,1): 4th-order ~500 Hz HPF theta input; gate opens only if high-band(>=500 Hz) amplitude share >=22% AND >1021 Hz spectrum share >=5%; flat low-band plateau (valley>thr & share<0.5) not accepted",
+  "--whisper-onset": "wk_runner_set_whisper_onset(h,1): hop 512-pt spectrum 62.5-281.25 Hz energy share <2% (voiceless estimate) -> theta-PLL min gate run 4->2 frames, lattice min_votes 2->1",
+  "--hint-calib": "kept opt-in default OFF: promoting to default ON in --fingerprints would break tests/test_wkhush_cli.py::test_hint_calib and tests/test_wkhush_contract.cpp (5) default-OFF byte-identical contracts"
+ }
+}

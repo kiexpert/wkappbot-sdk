@@ -16,11 +16,11 @@ Python 기준본(`syllable-lattice-echo/lattice_lib.py` + `ThetaPLLBezierLong` r
 
 | 파일 | 역할 | 줄 수 |
 |---|---|---:|
-| `theta_pll_bezier.hpp` | `ThetaPLLBezierLong` (20ms 프레임, 127칸 원형/rebase 단조 deque, 3차 베지어 주기 곡선, 제로 힙 할당) + `TempoHinter` | 512 |
-| `lattice_runner.hpp` | `LatticeRunner` (10ms hop, 512 Hann 8밴드, **Overlapping Per-Syllable Lattice N=1/2/3/5**, **Echo Shadow Track**, 100/100 트랙·에코 캡, `on_event(const WkEvent&)` 훅, **음절 t₀(Syllable T-zero) `Phase0Analyzer`** — Event-Triggered Onset FFT) | 1376 |
+| `theta_pll_bezier.hpp` | `ThetaPLLBezierLong` (20ms 프레임, 127칸 원형/rebase 단조 deque, 3차 베지어 주기 곡선, 제로 힙 할당) + `TempoHinter` + 옵트인 `whisper_onset`·`spectral_ok` 게이트 인자 | 571 |
+| `lattice_runner.hpp` | `LatticeRunner` (10ms hop, 512 Hann 8밴드, **Overlapping Per-Syllable Lattice N=1/2/3/5**, **Echo Shadow Track**, 100/100 트랙·에코 캡, `on_event(const WkEvent&)` 훅, **음절 t₀(Syllable T-zero) `Phase0Analyzer`** — Event-Triggered Onset FFT, 옵트인 `lowfreq_guard`(~500 Hz 4차 HPF·고역 share 게이트·평탄 저역 차단)·`whisper_onset`) | 1536 |
 | `multi_track_engine.hpp` | `MultiTrackEngine` (N-트랙 병렬 팬아웃: 트랙마다 1개 `LatticeRunner` + 락프리 SPSC 링, 워커 스레드 풀, ko/en 쌍 라우팅 슬롯) | 197 |
-| `wk_shorthand_capi.h` | 얇은 `extern "C"` C ABI (ABI 4: ABI 3의 음절 t₀ `t0_ms/ipc/mixed_guard/aligned_residual`, `phase0`, `onset_fft_count` + `tempo_adapt` 추가) | 144 |
-| `wk_shorthand_capi.cpp` | C ABI 구현 (핸들 생성/리셋/부분 hop 캐리/콜백 트램폴린/통계) | 229 |
+| `wk_shorthand_capi.h` | 얇은 `extern "C"` C ABI (ABI 4: ABI 3의 음절 t₀ `t0_ms/ipc/mixed_guard/aligned_residual`, `phase0`, `onset_fft_count` + `tempo_adapt` 추가 + `wk_runner_set_lowfreq_guard/_whisper_onset` additive setter) | 181 |
+| `wk_shorthand_capi.cpp` | C ABI 구현 (핸들 생성/리셋/부분 hop 캐리/콜백 트램플린/통계) | 275 |
 | `synth.hpp` | 인메모리 결정적 합성 3종 생성기 (음절열·긴 모음 비브라토·RIR 벽 반사) | 191 |
 | `bench.cpp` | `synth` / `parity` / `stress`(3,600초) / **`phase0`(음절 t₀ 벤치)** / `multi`(N트랙×스레드) / `capi` 셀프테스트 + JSON 출력 (실험 기본 지표 기본 ON) | 1083 |
 | `tools/compare_parity.py` | Python 기준본 `py_ref.json` 대비 27필드×36런=972 체크 비교기 | 159 |
@@ -29,14 +29,15 @@ Python 기준본(`syllable-lattice-echo/lattice_lib.py` + `ThetaPLLBezierLong` r
 | `wk_shorthand_pipe.h/.cpp` | 옵트인 NDJSON 파이프(기본 8키) + `--fingerprints` 지문 확장 12키 + `--self-echo` 자가음성 확장 4키 + `--phase0` 음절 t₀ 확장 4키 + `--hint-calib` speaker_hint bc2 격자 재보정(기본 OFF) | 167 / 576 |
 | `self_voice.hpp` | **Self-Echo Suppressor** — `--speak` 자기 목소리 참조 마커 링버퍼(메모리 전용)·20~400 ms 지연 정규화 상관·파형 대조 게이트 | 640 |
 | `self_voice_scenarios.hpp` | 무음 합성 루프백 시나리오 6종 (`self_loop_060/140/250`, `self_mix_alternate`, `self_mix_overlap`, `self_user_only`) + 기준 라벨 | 297 |
-| `tools/wkhush_cli.cpp` | **`wkhush` CLI** (`--shorthand --jsonl --fingerprints --phase0 --tempo-adapt --hint-calib --speak --self-echo`, stdin/WAV/RAW/synth, SIGINT, fail-closed) | 989 |
+| `tools/wkhush_cli.cpp` | **`wkhush` CLI** (`--shorthand --jsonl --fingerprints --phase0 --tempo-adapt --hint-calib --lowfreq-guard --whisper-onset --speak --self-echo`, stdin/WAV/RAW/synth, SIGINT, fail-closed) | 1015 |
 | `tests/test_wkhush_contract.cpp` | C++ 파이프/지문 계약 테스트 (합성 내장, 인자 불필요; `--hint-calib` 포함 258) | 396 |
 | `tests/test_self_voice_contract.cpp` | C++ Self-Echo Suppressor 계약 테스트 (케이스 ①②③, 무음 합성 루프백, 인자 불필요) | 455 |
 | `tests/test_phase0_contract.cpp` | C++ **음절 t₀(Syllable T-zero)** 계약 테스트: 임펄스/온셋 IPC·mixed_guard, 지연 반사/배경 사인 혼합, t₀ 정렬 시간 이동 불변, `onset_fft_count == emitted syllables`, 3,600초 스트레스(힙 0·µs/onset) | 720 |
 | `tests/test_multi_track_1024.cpp` | C++ **1,024트랙 포화** 계약 테스트: `max_tracks`/`max_echo_tracks` 클램프(512·1024 수용, 4096→1024, 0→1), `collect_events=0` 1,024트랙 생성 시 요청 바이트 < 512 MiB, 1스레드·4스레드 1,024트랙 전 트랙 완주·동일 카운트·루프 힙 할당 0·theta overflow 0, `max_tracks=1024` 옵트인 출력 동일 | 277 |
-| `tests/test_wkhush_cli.py` | CLI 계약 테스트 (무인자 안전: 바이너리 없으면 skip → exit 0; `--phase0`·`--tempo-adapt`·`--hint-calib` 포함 278) | 756 |
+| `tests/test_wkhush_cli.py` | CLI 계약 테스트 (무인자 안전: 바이너리 없으면 skip → exit 0; `--phase0`·`--tempo-adapt`·`--hint-calib`·`--lowfreq-guard`·`--whisper-onset` 포함 284) | 779 |
+| `tests/test_lowfreq_onset_contract.cpp` | C++ 저역 노이즈 가드·무성 짧은 모음 온셋 계약 테스트 (저역 차량 노이즈 SNR 매트릭스, 무음→잡음 경계, 100 ms 무성 모음, 기본값/ABI 4, 양 플래그 힙 0) | 388 |
 | `PLATFORMS.md` | 5개 플랫폼 빌드/문서 매트릭스 | 156 |
-| `build.sh` · `CMakeLists.txt` | 빌드 스크립트 (`wkhush`, `wk_wkhush_contract_test`, `wk_self_voice_contract_test`, `wk_phase0_contract_test`, `wk_multi_track_1024_test` 타깃 포함) | — |
+| `build.sh` · `CMakeLists.txt` | 빌드 스크립트 (`wkhush`, `wk_wkhush_contract_test`, `wk_self_voice_contract_test`, `wk_phase0_contract_test`, `wk_multi_track_1024_test`, `wk_lowfreq_onset_contract_test` 타깃 포함) | — |
 
 ## 빌드
 
@@ -249,14 +250,15 @@ java -Dwk.pipe.fixtures=tests/fixtures -cp out:junit.jar:hamcrest.jar:kotlin-std
 
 ## `wkhush` CLI — 멀티플랫폼 프로토타입 (2026-12-29)
 
-확정 인터페이스는 **ASCII 영문 플래그 전용**이다: **`wkhush --shorthand --jsonl --fingerprints --phase0 --tempo-adapt --hint-calib --speak --self-echo`**.
+확정 인터페이스는 **ASCII 영문 플래그 전용**이다: **`wkhush --shorthand --jsonl --fingerprints --phase0 --tempo-adapt --hint-calib --lowfreq-guard --whisper-onset --speak --self-echo`**.
 기존 C ABI(`wk_shorthand_capi`)와 파이프(`wk_shorthand_pipe`)를 그대로 감싸는 얇은 실행 파일이며,
 기존 이벤트 수치(패리티 972/972)는 변경하지 않았다.
 
 ### 사용법
 
 ```sh
-wkhush --shorthand [--jsonl] [--fingerprints] [--phase0] [--tempo-adapt] [--hint-calib] [--speak] [--self-echo]
+wkhush --shorthand [--jsonl] [--fingerprints] [--phase0] [--tempo-adapt] [--hint-calib]
+       [--lowfreq-guard] [--whisper-onset] [--speak] [--self-echo]
        [--wav FILE | --raw FILE | --synth NAME | --stdin]
        [--config NAME] [--chunk SAMPLES] [--fast]
 wkhush --version
@@ -271,6 +273,8 @@ wkhush --help
 | `--phase0` | 옵트인 **음절 t₀(Syllable T-zero)** 확장: 확정 음절마다 Event-Triggered Onset FFT 1회 → `t0_ms`, `ipc`, `mixed_guard`, `aligned_residual` 4키 추가 (**`--jsonl` 필수**; 없으면 fail-closed exit 2, 기본 OFF) |
 | `--tempo-adapt` | 옵트인 **배속 적응 θ-PLL 타이밍**: 추적 음절 주기가 200 ms 기준보다 짧을 때 엔벨로프 평활·피크 불응기·최소 게이트 연속 창을 주기에 맞춰 줄인다(빠른 발화/1.5×–2× 배속; 기본 OFF, 기준 이상이면 동작 불변) |
 | `--hint-calib` | 옵트인 **speaker_hint bc2 격자 재보정**: 러닝 평균 `bc2`의 4비트 하위 니블 격자를 기존 `[-12,-4]`(실제 음성/음악 99–100%에서 `q2=15` 포화) 대신 `[-5.4,+1.0]` 0.4 간격 16칸으로 바꿔 `q2` 포화를 없앤다 (**`--fingerprints` 필수**; 없으면 fail-closed exit 2, 기본 OFF, `speaker_hint`만 변경) |
+| `--lowfreq-guard` | 옵트인 **저역 차량 럼블/험 가드**: θ-PLL이 ~500 Hz 4차 버터워스 고역통과 포락을 보고, 고역(≥500 Hz) 진폭 share < 22% 또는 1021 Hz 초과 스펙트럼 에너지 < 5% 인 저역 전용 프레임은 게이트를 열지 못하며, 계곡 없는 평탄 저역 플래토(`valley > valley_thr` & share < 0.5)는 승인하지 않는다(기본 OFF, 옵트인 시 3,600초 기준선 4,909는 무변경) |
+| `--whisper-onset` | 옵트인 **무성 짧은 모음(<200 ms) 온셋 완화**: 홉 스펙트럼의 62.5–281.25 Hz 에너지 share < 2%(무성 추정)이면 θ-PLL 최소 게이트 연속(4→2프레임)과 래티스 투표 임계(2→1)를 완화한다(기본 OFF, 유성 구간은 불변) |
 | `--speak` | **명시할 때만** 속삭임 TTS/훅 (`WKHUSH_SPEAK` stderr 줄; 기본 OFF). stdout은 그대로라 파이프 안전 |
 | `--self-echo` | **명시할 때만** `--speak` 자기 목소리가 마이크로 돌아온 것을 인지해 `[wkhush 목소리]` 태그(`self_voice`)로 출력하고 사용자 음절 전사에서 제거 (**`--speak` 필수**; 기본 OFF) |
 | `--wav FILE` | 16 kHz PCM16 WAV (모노, 스테레오는 다운믹스). 44.1 kHz·24 bit·비RIFF는 exit 2 |
@@ -451,9 +455,9 @@ stderr 둘째 줄: `wkhush-phase0: onset_fft=24 syllables=24 ratio=1.000`. C ABI
 | `train_tau140` (에코 포함) | `onset_fft_count` **23** == accepted 23 (에코 11·raw 35는 온셋 FFT 미실행, 에코 행 phase0 키 0) |
 | `wk_phase0_contract_test` | **71 checks, 0 failed → PASS** |
 | 3,600초 스트레스 (N=5 echo=1) | 360,000 hop · accepted **4,909** · `onset_fft_count` **4,909** (ratio 1.000) · 힙 할당 **0** · overflow **0** · 크래시 0 · **~1.53 s (≈2,300× 실시간)** · **µs/onset ≈ 7–12 µs** (phase0 OFF 대비 추가분, 전체 예산 ≈ 320 µs/onset) · ipc_mean 0.726 · mixed_guard_mean 0.763 · aligned_residual_mean 1.323 rad |
-| 기본 OFF/패리티 | `wk_wkhush_contract_test` **230/0** · `test_wkhush_cli.py` **259/0** · 파이썬 기준본 패리티 **972/972** · 무플래그 JSONL 8키 불변 (ABI 4 변경은 `WkRunnerConfig` 끝 `tempo_adapt` 필드 1개 append-only, 기본 0) |
+| 기본 OFF/패리티 | `wk_wkhush_contract_test` **258/0** · `wk_self_voice_contract_test` **38/0** · `wk_phase0_contract_test` **71/0** · `wk_multi_track_1024_test` **26/0** · `wk_resonance_candidate_test` **28/0** · `wk_lowfreq_onset_contract_test` **28/0** · `test_wkhush_cli.py` **284/0** · 파이썬 기준본 패리티 **972/972** · 무플래그 JSONL 8키 불변 (ABI 4 구조체 변경 없음: `--lowfreq-guard`/`--whisper-onset`은 additive setter만) |
 | WASM | `build_wasm.sh` 재빌드 OK (`wk_shorthand_bench.wasm` 176,613 B) · Node 24 `node:wasi` `all` PASS (capi·stress·phase0 PASS) |
-| ABI | **ABI 4** (append-only): ABI 3의 `t0_ms/ipc/mixed_guard/aligned_residual`, `phase0`, `onset_fft_count` + `WkRunnerConfig` 끝 `tempo_adapt`; C# 미러 `AbiVersion = 4`, CLI 0.3.1 |
+| ABI | **ABI 4** (구조체 무변경): ABI 3의 `t0_ms/ipc/mixed_guard/aligned_residual`, `phase0`, `onset_fft_count` + `WkRunnerConfig` 끝 `tempo_adapt` + additive `wk_runner_set_lowfreq_guard/_whisper_onset`(기본 0); C# 미러 `AbiVersion = 4`, CLI 0.3.2 |
 
 - `bench phase0 --seconds 3600`: `results/wkhush_phase0_bench.json` · `wk_phase0_contract_test --out results/wkhush_phase0_contract.json`.
 - `bench stress`도 기본으로 `phase0=true`라 `[stress]` 줄과 JSON에 `onset_fft`, `ratio`, `ipc_mean`, `mixed_guard_mean`, `aligned_residual_mean`, `t0_ms_mean`가 들어간다. `bench capi`도 phase0를 켜고 C ABI 이벤트의 4스칼라와 `onset_fft_count` 일치를 검사한다. **`parity` 경로는 기본 OFF(phase0=false) 그대로**다.
@@ -504,6 +508,50 @@ stderr 둘째 줄: `wkhush-phase0: onset_fft=24 syllables=24 ratio=1.000`. C ABI
 - 상세 결과: `results/wkhush_hint_calib_validation.json`.
 - **한계**: 격자 상·하한은 공개 실음원 2종(강연 1인 + 음악 85트랙)의 러닝 평균 분포에서 나온 것으로, 그 범위 밖 화자(매우 낮은/높은 평균 `bc2`)는 이전처럼 가장자리로 포화한다(의도된 클램프). `speaker_hint` 는 여전히 익명 세션 태그 프로토타입이며 신원이 아니다. 첫 1–2행(첫 프레임 과도값)은 새 격자에서도 상단 칸에 들어간다(평균 0.11%).
 
+### `--lowfreq-guard` · `--whisper-onset` (옵트인 저역 차량 노이즈 가드·무성 ㅇ-초성 짧은 모음 온셋, 기본 OFF)
+
+`/workspace/.wkhush-extreme-1059/REPORT.md`의 3대 붕괴 지점 중 ①저역 자동차 노이즈(SNR +5 dB에서 25%/12.5%, 0 dB 이하 0%)와 ②무성 ㅇ-초성 + 모음 <200 ms 블라인드(100–180 ms 0/4)를 최소 수술로 다룬다. 기존 기본 경로·ABI 4 구조체·3,600초 기준선(accepted 4,909)은 그대로이고, 두 동작은 러너 setter `wk_runner_set_lowfreq_guard(h,1)` / `wk_runner_set_whisper_onset(h,1)`(CLI `--lowfreq-guard` / `--whisper-onset`)로만 켜진다.
+
+- **① `--lowfreq-guard`**: θ-PLL 입력 20 ms 프레임을 4차 버터워스 ~500 Hz 고역통과(직렬 biquad 2단, 힙 0)로 보내고(zcr/hf 가드도 같은 고역 신호에서 계산), 게이트를 열 때 그 프레임의 고역(≥500 Hz) 진폭 share ≥ 22% **및** 1021 Hz 초과 스펙트럼 에너지 ≥ 5% 를 요구한다(320 Hz 저역통과 차량 노이즈+45–70 Hz 험은 share <20%, >1021 Hz <4.2%). 계곡 없이 평탄한 저역 플래토(`valley > valley_thr` & share < 0.5)는 부트스트랩 승인하지 않는다.
+- **② `--whisper-onset`**: 무성 추정은 **홉 512-pt 스펙트럼의 62.5–281.25 Hz 에너지 share < 2%** 로 한다. (리포트의 `ipc<0.25`·`mixed_guard>0.65`는 합격 음절의 온셋 FFT 뒤에만 존재하고 프레임별 값은 유성 0.27 vs 무성 0.22 로 분리되지 않아, 대신 깨끗한 #1630 v2 모음에서 유성 p10 3.2% vs 무성 최대 0.8% 로 갈리는 저역 하모닉/보이스바 share를 무성 추정으로 썼다.) 무성 추정 프레임에서는 θ-PLL 최소 게이트 연속을 4→2프레임, 래티스 투표 임계를 2→1 로 완화한다. 유성 구간(share ≥ 2%)은 그대로다.
+
+**#1630 합성기 v2 실측 BEFORE → AFTER (호스트 Linux x86_64, `wkhush 0.3.2` ABI 4, 16음절 공통 CV `가 나 다 라 마 바 사 아 자 하 고 구 기 노 도 보`, seed 20261230, 단독 클립 16개/조건, 공통 `--jsonl --fingerprints --phase0 --fast --wav`)**
+
+| 조건 (단독 클립 16개) | BEFORE (기본) | AFTER `--lowfreq-guard` |
+|---|---:|---:|
+| voiced clean / +15 dB | 16/16 · 16/16 | 16/16 · 16/16 |
+| voiced **+5 dB** | 4/16 (25.0%) | **16/16 (100%)** |
+| voiced **0 dB** | 0/16 (0%) | **16/16 (100%)** |
+| voiced −5 dB | 0/16 (0%) | **4/16 (25.0%)** |
+| whisper clean / +15 dB | 15/16 · 15/16 | 15/16 · 15/16 |
+| whisper **+5 dB** | 2/16 (12.5%) | **15/16 (93.8%)** |
+| whisper **0 dB** | 0/16 (0%) | **15/16 (93.8%)** |
+| whisper −5 dB | 0/16 (0%) | **7/16 (43.8%)** |
+| 무음→−10 dB 잡음(저역 차량 노이즈만, 40 ms 간격 16구간) | 0/16 | 0/16 |
+| −10 dB 잡음 섞인 클립 40 ms 간격 스트림 | 16/16 | 15/16 |
+
+- 기본 경로(`--lowfreq-guard` 없음)는 모든 조건에서 BEFORE와 동일하다(위 표 BEFORE = AFTER 기본).
+- `--lowfreq-guard` ON에서 피크 위치가 달라져 `bc`/`speaker_hint` 값이 미세하게 변한다(예: br0.0 16클립 고유 2→1).
+
+| 무성 ㅇ-초성 모음 길이(4클립: 아·이·우·에, normal, 모음 끝 뒤 200 ms 패드) | BEFORE | AFTER `--whisper-onset` |
+|---|---:|---:|
+| 100 ms / 120 ms / 140 ms | 1/4 · 1/4 · 1/4 | **4/4 · 4/4 · 4/4** |
+| 160–250 ms | 4/4 | 4/4 |
+| voiced 100/120/140/160/180 ms | 1/1/3/3/4 | 1/1/3/3/4 (불변) |
+
+- 패드 없이 클립이 모음 끝에서 끊기면 피크 확정 프레임이 없어 BEFORE/AFTER 모두 1/4로 같다 — 스트림에서는 다음 프레임이 이어지므로 패드 200 ms가 실제 조건이다.
+
+| `speaker_hint` 16클립 고유 수 / 엔트로피 (bits) | 기본(Q2 옛 격자) | `--hint-calib` |
+|---|---:|---:|
+| voiced br=0.0 | 2 / 0.337 | **4 / 1.424** |
+| voiced br=0.5 | 4 / 1.703 | **12 / 3.453** |
+| whisper br=1.0 | 8 / 2.873 | **12 / 3.507** |
+
+- `--hint-calib`은 **기본 OFF 유지**로 결정했다. `--fingerprints` 모드에서 기본 ON으로 승격하면 `tests/test_wkhush_cli.py::test_hint_calib`(--hint-calib OFF/ON 바이트 비교·`any_diff`·`low_zero` assert)와 `tests/test_wkhush_contract.cpp` (5)의 `hint_calib default OFF keeps fingerprint rows byte-identical` 계약이 깨지고, 문서화된 C API 파이프 기본 동작("default OFF")도 바꿔야 한다. 그래서 기본 경로는 그대로 두고, 계약 테스트를 한 줄도 깨지 않은 채 옵트인 `--hint-calib`의 실측 개선(위 표)을 그대로 제시한다.
+- 회귀 테스트: `tests/test_lowfreq_onset_contract.cpp` (28검사) — `synth.hpp` 인메모리 저역 차량 노이즈(320 Hz 2차 LP + 30 Hz HP + 45–70 Hz 험)로 +5/0/−5 dB 모음 검출, 무음→잡음 경계 0, 3초 연속 잡음 플래토 0, 무성 100 ms 모음 0/4→4/4, 유성 불변, 기본 OFF/C ABI setter/ABI 4, 양 플래그 200클립 힙 할당 0·overflow 0. `tests/test_wkhush_cli.py`에 두 플래그 6검사 추가(284/0).
+- 기존 3,600초 벤치(기본): `wk_shorthand_bench phase0 3600` → accepted **4,909** · onset_fft **4,909** (ratio 1.000) · allocs **0** · overflow **0** · **~3,076–3,197× 실시간**(1.12–1.17 s); `stress 3600`도 accepted 4,909 그대로.
+- **한계**: ① 호스트 x86_64 · #1630 물리 대리 합성(실제 사람 음색/실차 아님, 폰 ARM 미측정). ② 저역 가드는 320 Hz 저역통과 럼블+45–70 Hz 험 형태에 맞춘 share 임계(22%/5%)이고, 다른 스펙트럼(광대역 도로 소음·차량 내 음악·에어컨)은 미측정. −5 dB는 25–44% 부분 회복, −10 dB 연속 잡음은 여전히 0이다. ③ 무성 추정은 프레임별 저역(62.5–281 Hz) share 프록시이며 온셋 FFT의 `ipc`/`mixed_guard` 가 아니다; 잡음이 낀 무성 구간은 저역이 잡음으로 차 share가 커져 무성 완화가 적용되지 않는다(`--lowfreq-guard`와 함께 켜도 합성 무성 100–140 ms는 3/4). ④ `--lowfreq-guard` ON은 고역 포락으로 경계 시각이 달라져 `bc`/`speaker_hint`가 미세하게 변한다. ⑤ 상세 수치: `results/wkhush_lowfreq_validation.json`.
+
 ## 정직한 한계
 
 - 모든 RTF/메모리는 **호스트 x86_64 컨테이너 수치**다. Android NDK/ART 실기기 수치는 이 환경에 NDK 가 없어 측정하지 않았다.
@@ -529,6 +577,7 @@ stderr 둘째 줄: `wkhush-phase0: onset_fft=24 syllables=24 ratio=1.000`. C ABI
 - ABI를 2로 올렸다(`WkCapiEvent` 끝에 `bc[6]`, `vtl_est` 추가); `results/bench_all.json`의 `abi_version: 1`은 그 저장 기록 당시 값이다.
 - **ABI 3**에서 `WkCapiEvent` 끝에 `t0_ms/ipc/mixed_guard/aligned_residual`, `WkRunnerConfig` 끝에 `phase0`, `WkRunnerStats` 끝에 `onset_fft_count`를 추가했다(append-only). 기본 OFF 경로·패리티 27필드는 무변경이다.
 - **ABI 4**에서 `WkRunnerConfig` 끝에 `tempo_adapt`(1)만 추가했다(append-only, 기본 0). `WkCapiEvent`·`WkRunnerStats`·기본 경로·패리티 27필드는 무변경이다.
+- **`--lowfreq-guard`·`--whisper-onset`의 한계**: additive setter로만 켜지는 옵트인이며 #1630 합성기 v2(320 Hz 저역통과 차량 노이즈+45–70 Hz 험·물리 대리 합성 모음)와 `synth.hpp` 인메모리 대리 자극에서만 검증했다. 실제 사람 음색·실차 녹음·폰 ARM 성능/지연은 미측정이다. `--lowfreq-guard` ON은 프레임 경계가 달라져 `bc`/`speaker_hint`가 미세하게 변한다.
 - **음절 t₀(phase0)의 한계**: `t0_ms`·`ipc`·`mixed_guard`·`aligned_residual`은 합성 임펄스/온셋/반사/사인/노이즈 단위 테스트와 `train_clean`·`train_tau140`·3,600초 합성 스트림에서만 검증한 **진단 스칼라**다. 실제 사람 음성(FLEURS 등)에서의 잔차 분포·오플래그율·인식률 영향은 측정하지 않았다. 합성 모음(`train_clean` 등)은 위상이 무작위인 지속 하모닉이라 t₀가 창 중심(≈이벤트−10 ms)으로, `mixed_guard`는 0.35–0.99로 나온다 — 이 값은 "첫 어택의 임펄스성"을 판단하는 신뢰도이지 음절 인식 정답이 아니다. 3,600초 스트레스의 `µs/onset`(7–12 µs 추가분, 전체 ≈320 µs/onset)은 호스트 x86_64 수치이며 모바일에서는 미측정이다. `t0_ms`는 스트림 절대 시각(ms)이고 추정 불가 시 0, `mixed_guard`는 1, `aligned_residual`은 π(3.142)이다.
 
 ## Releases

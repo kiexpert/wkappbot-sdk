@@ -26,12 +26,12 @@
 
 | 파일 | 역할 |
 | --- | --- |
-| `tools/wkhush_cli.cpp` | CLI 본체 (`--shorthand --jsonl --fingerprints --phase0 --tempo-adapt --hint-calib --speak --self-echo`, stdin/WAV/RAW/synth 입력, SIGINT, fail-closed 파싱) |
-| `wk_shorthand_capi.h/.cpp` | C ABI (ABI 4: `WkCapiEvent` 끝에 `t0_ms/ipc/mixed_guard/aligned_residual`, `WkRunnerConfig` +`phase0`/`tempo_adapt`, `WkRunnerStats` +`onset_fft_count`), `WK_CAPI_EV_SELF_VOICE`, `wk_runner_set_pipe_fingerprints`/`_self_voice`/`_phase0`/`_hint_calib` |
+| `tools/wkhush_cli.cpp` | CLI 본체 (`--shorthand --jsonl --fingerprints --phase0 --tempo-adapt --hint-calib --lowfreq-guard --whisper-onset --speak --self-echo`, stdin/WAV/RAW/synth 입력, SIGINT, fail-closed 파싱) |
+| `wk_shorthand_capi.h/.cpp` | C ABI (ABI 4: `WkCapiEvent` 끝에 `t0_ms/ipc/mixed_guard/aligned_residual`, `WkRunnerConfig` +`phase0`/`tempo_adapt`, `WkRunnerStats` +`onset_fft_count`), `WK_CAPI_EV_SELF_VOICE`, `wk_runner_set_pipe_fingerprints`/`_self_voice`/`_phase0`/`_hint_calib`, additive `wk_runner_set_lowfreq_guard`/`wk_runner_lowfreq_guard`/`wk_runner_set_whisper_onset`/`wk_runner_whisper_onset` (구조체 무변경) |
 | `wk_shorthand_pipe.h/.cpp` | NDJSON 파이프 (기본 8키) + 옵트인 지문 확장 12키 + 옵트인 자가음성 확장 4키 (`self_suppressed`, `self_lag_ms`, `self_sim`, `self_ref`) + 옵트인 **음절 t₀(Syllable T-zero)** 확장 4키 (`t0_ms`, `ipc`, `mixed_guard`, `aligned_residual`) + 옵트인 `--hint-calib` speaker_hint `bc2` 격자 재보정(기본 OFF) |
 | `self_voice.hpp` | Self-Echo Suppressor (참조 마커 메모리 링, 20~400 ms 지연 정규화 상관, 파형 대조·국소 우세 검증) |
 | `self_voice_scenarios.hpp` | 무음 합성 루프백 시나리오 6종 (폰 스피커·마이크 호출 0) |
-| `lattice_runner.hpp`, `theta_pll_bezier.hpp`, `synth.hpp` | 기존 C++20 코어 (8밴드 에너지에서 `bc[1..6]`·`vtl_est`만 추가 계산, 기존 수치 불변) + `Phase0Analyzer` **음절 t₀** (옵트인·온셋당 512-pt FFT 1회·고정 버퍼·힙 할당 0) |
+| `lattice_runner.hpp`, `theta_pll_bezier.hpp`, `synth.hpp` | 기존 C++20 코어 (8밴드 에너지에서 `bc[1..6]`·`vtl_est`만 추가 계산, 기존 수치 불변) + `Phase0Analyzer` **음절 t₀** (옵트인·온셋당 512-pt FFT 1회·고정 버퍼·힙 할당 0) + 옵트인 `lowfreq_guard`(~500 Hz 4차 HPF·고역 share 게이트·평탄 저역 차단)·`whisper_onset` (기본 OFF) |
 
 ---
 
@@ -86,6 +86,7 @@ adb shell "chmod +x /data/local/tmp/wkhush && /data/local/tmp/wkhush --shorthand
 - 앱내 스트리밍은 `libwk_shorthand_jni.so` + `ShorthandPipeAdapter` (기존 경로) 그대로.
 - `--fingerprints` 12키는 `wk_runner_set_pipe_fingerprints(h, 1)` 한 줄로 켠다 (JNI 브리지에는 아직 노출 안 함).
 - `--hint-calib`(`speaker_hint` `bc2` 격자 재보정)는 `wk_runner_set_pipe_hint_calib(h, 1)` 한 줄로 켠다(기본 OFF, JNI 브리지 미노출).
+- `--lowfreq-guard`(저역 차량 노이즈 가드)·`--whisper-onset`(무성 짧은 모음 온셋 완화)은 `wk_runner_set_lowfreq_guard(h, 1)` / `wk_runner_set_whisper_onset(h, 1)` 로 켠다(기본 OFF, ABI 4 구조체 변경 없음, JNI 브리지 미노출).
 - `--speak` 훅(Android): CLI는 `WKHUSH_SPEAK syl id=… t=… votes=…` 줄을 stderr로 보낸다.
   앱 어댑터는 `ExecTool.runWasm` → `WkhushSpeakBridge` → 기존 `SpeakTool.kt`(`speak` 도구, `TextToSpeech.speak`)로
   이 줄을 받아 속삭임 톤 프리셋(rate 0.85 · pitch 0.90 · volume 0.35)으로 발화한다. `--speak`를 명시한 실행에서만 동작하고

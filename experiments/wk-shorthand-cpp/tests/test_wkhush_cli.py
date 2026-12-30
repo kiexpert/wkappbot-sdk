@@ -10,6 +10,8 @@ Checks:
   - --shorthand --jsonl base rows: exact 8-key schema, <= 158 B, ASCII, seq/ts order
   - --fingerprints: 8 base keys unchanged + 12 appended scalar fingerprint keys
   - --hint-calib: opt-in speaker_hint bc2 grid recalibration (default OFF, changes speaker_hint only)
+  - --lowfreq-guard / --whisper-onset: opt-in low-frequency noise guard and voiceless
+    short-vowel onset relaxation (default OFF; standalone flags, same key schema)
   - default text mode: plain one-line-per-event shorthand record (no JSON, no ANSI)
   - --speak: default OFF; only when given it writes WKHUSH_SPEAK lines to stderr
     while stdout (text or JSONL) stays byte-identical
@@ -331,6 +333,26 @@ def test_hint_calib():
     pc = [json.loads(l) for l in lines_of(rc.stdout)]
     check(rc.returncode == 0 and all(list(x.keys()) == BASE_KEYS + FP_KEYS + PHASE0_KEYS for x in pc),
           "--hint-calib combines with --tempo-adapt/--phase0 (8+12+4 keys)")
+
+
+def test_lowfreq_whisper_flags():
+    print("== --lowfreq-guard / --whisper-onset (opt-in noise guard and voiceless onset)")
+    h = run(["--help"])
+    check("--lowfreq-guard" in h.stdout and "--whisper-onset" in h.stdout,
+          "--help lists --lowfreq-guard and --whisper-onset")
+    args = ["--shorthand", "--jsonl", "--fingerprints", "--lowfreq-guard", "--whisper-onset",
+            "--synth", "train_clean", "--fast"]
+    r = run(args)
+    check(r.returncode == 0, "--lowfreq-guard --whisper-onset run exits 0")
+    rows = [json.loads(l) for l in lines_of(r.stdout)]
+    check(len(rows) > 0 and all(list(x.keys()) == BASE_KEYS + FP_KEYS for x in rows),
+          "both flags keep the 8+12 key schema")
+    active = [x for x in rows if x["kind"] == "syllable" and x["status"] == "active"]
+    check(len(active) >= 20, "clean train still accepted with both flags on")
+    r2 = run(args)
+    check(r2.stdout == r.stdout, "--lowfreq-guard --whisper-onset is deterministic")
+    rt = run(["--shorthand", "--lowfreq-guard", "--whisper-onset", "--synth", "train_clean", "--fast"])
+    check(rt.returncode == 0 and rt.stdout != "", "both flags work in text mode without --jsonl")
 
 
 def test_text_mode():
@@ -739,6 +761,7 @@ def main():
     test_phase0(base_rows)
     test_tempo_adapt()
     test_hint_calib()
+    test_lowfreq_whisper_flags()
     test_text_mode()
     test_speak()
     test_parse_errors()

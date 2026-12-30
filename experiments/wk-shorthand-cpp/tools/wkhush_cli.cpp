@@ -2,7 +2,7 @@
 // C ABI (wk_shorthand_capi.cpp) + the opt-in NDJSON pipe (wk_shorthand_pipe.cpp).
 //
 //   wkhush --shorthand [--jsonl] [--fingerprints] [--phase0] [--tempo-adapt]
-//          [--hint-calib] [--speak]
+//          [--hint-calib] [--lowfreq-guard] [--whisper-onset] [--speak]
 //          [--wav FILE | --raw FILE | --synth NAME | --stdin]
 //          [--config NAME] [--chunk SAMPLES] [--fast]
 //   wkhush --version
@@ -13,6 +13,10 @@
 // --fingerprints (requires --jsonl): append 12 scalar fingerprint keys.
 // --hint-calib (requires --fingerprints): recalibrated bc2 grid for speaker_hint
 //              (running-mean bc2 [-5.4, +1.0], 16 bins of 0.4; default OFF).
+// --lowfreq-guard: opt-in 500 Hz high-pass theta envelope + high-band share gate +
+//              flat low-band plateau rejection (car rumble / hum; default OFF).
+// --whisper-onset: opt-in voiceless short-vowel onset relaxation (gate run 2,
+//              vote threshold 1 when <2% of hop energy is in 62.5-281 Hz; default OFF).
 // --speak: opt-in speak hook, default OFF; writes WKHUSH_SPEAK lines to stderr
 //          (and a soft BEL when stderr is a terminal) for accepted syllables.
 //          stdout stays pure so `wkhush --shorthand --jsonl | jq` is safe.
@@ -177,7 +181,8 @@ void print_usage(FILE* f) {
         "\n"
         "usage:\n"
         "  wkhush --shorthand [--jsonl] [--fingerprints] [--phase0] [--tempo-adapt]\n"
-        "         [--hint-calib] [--speak] [--self-echo] [--wav FILE | --raw FILE | --synth NAME | --stdin]\n"
+        "         [--hint-calib] [--lowfreq-guard] [--whisper-onset] [--speak] [--self-echo]\n"
+        "         [--wav FILE | --raw FILE | --synth NAME | --stdin]\n"
         "         [--config NAME] [--chunk SAMPLES] [--fast]\n"
         "  wkhush --version\n"
         "  wkhush --help\n"
@@ -196,6 +201,13 @@ void print_usage(FILE* f) {
         "  --hint-calib    opt-in speaker-hint bc2 grid recalibration: 16 bins of 0.4\n"
         "                  over running-mean bc2 [-5.4, +1.0] instead of [-12, -4]\n"
         "                  (requires --fingerprints); default OFF\n"
+        "  --lowfreq-guard opt-in low-frequency (car rumble/hum) guard: theta-PLL sees\n"
+        "                  a 4th-order ~500 Hz high-pass envelope, low-band-only frames\n"
+        "                  cannot open the gate, flat low-band plateaus are not accepted;\n"
+        "                  default OFF\n"
+        "  --whisper-onset opt-in voiceless short-vowel (<200 ms) onset: when <2%% of\n"
+        "                  hop energy is in 62.5-281.25 Hz the minimum gate run is 2\n"
+        "                  frames and the lattice vote threshold is 1; default OFF\n"
         "  --speak         opt-in speak hook on stderr; default OFF\n"
         "  --self-echo     detect the spoken self voice returning to the mic and tag it\n"
         "                  [wkhush 목소리] (kind self_voice, removed from user syllables);\n"
@@ -221,6 +233,8 @@ struct Options {
     bool phase0 = false;
     bool tempo_adapt = false;
     bool hint_calib = false;
+    bool lowfreq_guard = false;
+    bool whisper_onset = false;
     bool speak = false;
     bool self_echo = false;
     bool fast = false;
@@ -279,6 +293,10 @@ int parse_args(int argc, char** argv, Options* o) {
             o->tempo_adapt = true;
         } else if (a == "--hint-calib") {
             o->hint_calib = true;
+        } else if (a == "--lowfreq-guard") {
+            o->lowfreq_guard = true;
+        } else if (a == "--whisper-onset") {
+            o->whisper_onset = true;
         } else if (a == "--speak") {
             o->speak = true;
         } else if (a == "--self-echo") {
@@ -739,6 +757,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "wkhush: runner create failed\n");
         return 1;
     }
+    if (opt.lowfreq_guard) wk_runner_set_lowfreq_guard(h, 1);
+    if (opt.whisper_onset) wk_runner_set_whisper_onset(h, 1);
 
     CliCtx ctx;
     ctx.text = !opt.jsonl;
