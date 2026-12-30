@@ -1,0 +1,28 @@
+{
+  "actual_source_clips": 10,
+  "novel_source_clips": 10,
+  "source_groups": 1,
+  "actual_seconds": 9.392,
+  "labels": 10,
+  "actual_observations": 40,
+  "valid": 40,
+  "eligible": 40,
+  "distinct_new_pcm": 40,
+  "distinct_new_rank": 40,
+  "positions": 1611,
+  "errors": [
+    {
+      "type": "HTTPError",
+      "status": 429,
+      "retry_after": "600"
+    }
+  ],
+  "prior_source_entries": 119,
+  "prior_unique_source_hashes": 118,
+  "prior_observation_count": 2416,
+  "prior_deny_pcm_count": 2548,
+  "prior_deny_frames_count": 2416,
+  "confirmed_hits": 0,
+  "lexical_score": null,
+  "candidate_sha": "61e51bbbd50c991f33b42c111787ace794b585a188738bfe1ccdc0195ac45ff2"
+}
