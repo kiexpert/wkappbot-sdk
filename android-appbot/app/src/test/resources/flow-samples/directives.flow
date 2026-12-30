@@ -1,4 +1,0 @@
-@timeout 20
-@confirm
-a11y click "*Mail*#*Send*"
-a11y click "*App*#*OK*"
