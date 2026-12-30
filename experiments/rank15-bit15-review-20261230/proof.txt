@@ -1,2 +1,0 @@
-{'rows': 114575, 'raw_sha_matches': 114575, 'masked_sha_matches': 114575, 'words': 4584789, 'high_bit_words': 0, 'odd_blob_rows': 0}
-PASS mixed raw SHA differs / masked SHA matches / legacy code gate rejects flagged words; 3 raw observations retained, original SHA unchanged
