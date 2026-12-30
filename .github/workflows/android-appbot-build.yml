@@ -1456,6 +1456,45 @@ jobs:
             update-notice-fail.png
           if-no-files-found: ignore
 
+  # Measurement only (not for main): how often browser_open fails to finish, per shape.
+  browser-open-stress:
+    if: github.event_name == 'pull_request'
+    name: browser_open stress (API 34)
+    needs: [build-apk]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-appbot-debug-apk
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Pre-install the emulator packages (retry a broken download)
+        working-directory: ${{ github.workspace }}
+        run: |
+          bash .github/workflows/scripts/android-emulator-preinstall.sh "34" "google_apis" x86_64
+      - name: Open pages many times
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          MCP_CHECK_MODE: fast
+          MCP_CHECK_DEADLINE: "3000"
+          BROWSER_STRESS: "1"
+        with:
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            bash .github/workflows/scripts/android-appbot-mcp-check.sh
+            setsid sh -c "sleep 60; pkill -KILL -f '[q]emu-system|[n]etsimd|[c]rashpad_handler'" >/dev/null 2>&1 </dev/null &
+
   # python3 and node on the phone (scripts/runtimes-ci.py): SDK 36, with 4 KB and 16 KB memory pages.
   emulator-runtimes:
     if: needs.tested-tree.outputs.tested != 'true'
