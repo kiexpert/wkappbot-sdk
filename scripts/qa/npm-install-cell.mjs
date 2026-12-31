@@ -8,7 +8,8 @@
 // Two verdict sets, by the version under test. Up to 1.2.17 the installer brings the five programs itself. The repair (a
 // packed PACKAGE, or a newer version) lays front shims only: (a) install and doctor leave wkappbot-code alone in the prefix,
 // (b) the first `claude --version` installs Claude Code alone and answers, (c) a second call fetches nothing, and
-// (d) `install --with-ai-clis` still downloads them all (mode with-ai-clis, repair only).
+// (d) `install --with-ai-clis` still downloads the four AI tools (mode with-ai-clis, repair only); opencode-ai waits for its
+// first run. With a package under test, `update` (published to published) says nothing about it: SKIP.
 // A slow runner is a slow old PC: seconds are recorded, never judged. Only a step silent for 180 s is stopped.
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -95,7 +96,7 @@ const claudeExe = () => path.join(modules, '@anthropic-ai', 'claude-code', 'bin'
 const size = (f) => { try { return fs.statSync(f).size; } catch { return 'missing'; } };
 const newer = (a, b) => a.localeCompare(b, undefined, { numeric: true }) > 0;
 const repair = !!PACKAGE || newer(VERSION, '1.2.17');
-const FIVE = ['@anthropic-ai/claude-code', '@google/gemini-cli', '@openai/codex', '@qwen-code/qwen-code', 'opencode-ai'];
+const AI_TOOLS = ['@anthropic-ai/claude-code', '@google/gemini-cli', '@openai/codex', '@qwen-code/qwen-code']; // what --with-ai-clis promises
 const bytesUnder = (d) => { try { return fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
   .reduce((n, e) => n + fs.statSync(path.join(e.parentPath || e.path, e.name)).size, 0); } catch { return 0; } };
 const alone = (when) => { const h = held(); console.log(`node_modules of the prefix ${when}: ${h.join(' ')}`); need(h.join() === 'wkappbot-code', `${when} the prefix holds ${h.join(' ') || 'nothing'}`); };
@@ -141,7 +142,26 @@ async function updatePacked() {
   need((await step('wkappbot-code update', 'wkappbot-code', ['update', '--no-npm'])).rc === 0, 'update failed');
   need(installed() === target, `update left ${installed()}, the target is ${target}`);
   await tally();
-  await onlyOurPackage();
+  await nothingMoreFetched();
+}
+// The published 1.2.17 starts a worker on its first command that fetches the five programs; an update cannot take that
+// back. So: wait until that worker has ended, note what the prefix holds, and the new version must not add to it.
+async function nothingMoreFetched() {
+  const started = Date.now();
+  let ended = false;
+  while (!ended && Date.now() - started < 600_000) {
+    ended = (await step('doctor, is the old setup over', 'wkappbot-code', ['doctor'])).out.includes('background setup finished');
+    if (!ended) await new Promise((r) => setTimeout(r, 30_000));
+  }
+  need(ended, 'doctor never said "background setup finished"');
+  const before = held();
+  console.log(`node_modules of the prefix when that setup ended: ${before.join(' ')}`);
+  need((await step('new version: install --no-npm', 'wkappbot-code', ['install', '--no-npm'])).rc === 0, 'installer of the new version failed');
+  await tally();
+  await new Promise((r) => setTimeout(r, 60_000));
+  const after = held(), grew = after.filter((p) => !before.includes(p));
+  console.log(`node_modules of the prefix 60 s later: ${after.join(' ')}`);
+  need(!grew.length, `the new version added ${grew.join(' ')}`);
 }
 async function autoUpdate(off) {
   need((await step('npm install', npm, ['install', '-g', PACKAGE])).rc === 0, 'npm install failed');
@@ -189,9 +209,10 @@ async function main() {
     await claudeAnswers();
     return;
   }
-  if (MODE === 'with-ai-clis' && !repair) { skipped = true; return; }
+  if (MODE === 'with-ai-clis' && !repair) { skipped = 'needs the repair'; return; }
+  if (MODE === 'update' && (PACKAGE || process.env.KIH_REF)) { skipped = 'published to published, says nothing about the package under test'; return; }
   if (['update-packed', 'auto-update', 'auto-update-off'].includes(MODE)) {
-    if (!PACKAGE) { skipped = true; return; }
+    if (!PACKAGE) { skipped = 'needs the repair'; return; }
     return MODE === 'update-packed' ? updatePacked() : autoUpdate(MODE === 'auto-update-off');
   }
   const spec = MODE === 'update' ? 'wkappbot-code@1.2.16' : PACKAGE || `wkappbot-code@${VERSION}`;
@@ -213,7 +234,7 @@ async function main() {
   if (MODE === 'full') await (repair ? firstAndSecondCall() : claudeAnswers());
   if (MODE === 'with-ai-clis') {
     const h = held();
-    need(FIVE.every((p) => h.includes(p)), `--with-ai-clis left ${h.join(' ')}`);
+    need(h.join() === [...AI_TOOLS, 'wkappbot-code'].sort().join(), `--with-ai-clis left ${h.join(' ') || 'nothing'}, not the four AI tools and wkappbot-code`);
     await claudeAnswers();
   }
   if (MODE === 'update') {
@@ -225,12 +246,12 @@ async function main() {
   if (MODE === 'no-npm' || MODE === 'update') await onlyOurPackage();
 }
 
-let skipped = false;
+let skipped = ''; // why the cell was not judged
 try { await main(); } catch (e) { why.push(e.message); }
 const row = {
   os: process.env.CELL_OS, npm: NPM_MAJOR, mode: MODE, verdict: skipped ? 'SKIP' : why.length ? 'RED' : 'GREEN', why, steps,
   seconds: Math.round(steps.reduce((n, s) => n + s.seconds, 0)), mb: Math.round(steps.reduce((n, s) => n + (s.mb || 0), 0)),
 };
 fs.writeFileSync(path.join(RUNNER_TEMP, 'cell.json'), JSON.stringify(row, null, 1));
-console.log(`\nCELL ${row.os} npm${row.npm} ${row.mode}: ${row.verdict}${why.length ? ' -- ' + why.join('; ') : ''}${skipped ? ' (needs the repair)' : ''}`);
+console.log(`\nCELL ${row.os} npm${row.npm} ${row.mode}: ${row.verdict}${why.length ? ' -- ' + why.join('; ') : ''}${skipped ? ` (${skipped})` : ''}`);
 process.exit(why.length ? 1 : 0);
