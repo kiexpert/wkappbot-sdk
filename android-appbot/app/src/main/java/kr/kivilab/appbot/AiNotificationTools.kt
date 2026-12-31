@@ -26,11 +26,13 @@ internal object AiNotificationTools {
             override fun get(key: String) = NoticeApps.prefs(app()).getString(key, null)
             override fun put(key: String, value: String) { NoticeApps.prefs(app()).edit().putString(key, value).apply() }
         },
+        watch = { pairing, name, args -> GitHubWatchAndroid.call(app(), pairing, name, args) },
         screen = { NoticeWaker.snapshot() },
         onNoticeWake = { target -> NoticeWaker.offer(app(), target, { core.follow.stillWanted(target.session) }, { core.follow.tellOnce(target.session) }, core.follow.memory(target.session)) },
     )
 
     private fun pairings(c: Context) = ClientSessions.list(c).map { AiPairing(it.pairingId, it.name) } + ChatGptOAuth.pairings(c)
+    internal fun registeredPairings(c: Context) = pairings(c.applicationContext ?: c)
     /** For the owner's recipient picker. Reads both pairing stores, each under its own lock. */
     fun syncRegistered(c: Context) = bound(c).mailbox.sync(pairings(c.applicationContext ?: c))
 

@@ -28,6 +28,7 @@ internal class AiNotificationCore(
     screen: () -> ChatSnap? = { null },
     onNoticeWake: (NoticeTarget) -> Unit = {},
     clock: () -> Long = System::currentTimeMillis,
+    private val watch: ((AiPairing, String, JSONObject) -> JSONObject)? = null,
 ) {
     /** Optional long-poll argument of receive (same name as a11y_wait's). */
     /** Optional caller name (display, and the seat of a caller without a session header). */
@@ -45,7 +46,8 @@ internal class AiNotificationCore(
     private val names = specs.map { it.first }.toSet()
 
     /** ai_list/ai_send/ai_ack/ai_status are also the local-session mailbox names; only a local session gets those. */
-    fun owns(name: String) = name in names
+    private val watchNames = if (watch != null) setOf("github_watch", "github_watch_list", "github_unwatch") else emptySet()
+    fun owns(name: String) = name in names || name in watchNames
 
     /** clientInfo name per verified MCP session (display only, bounded). */
     private val sessionClients = object : LinkedHashMap<String, String>(16, 0.75f, true) {
@@ -64,7 +66,7 @@ internal class AiNotificationCore(
         session?.let { synchronized(sessionClients) { sessionClients[it] } }
 
     fun addTools(arr: JSONArray): JSONArray {
-        for (i in arr.length() - 1 downTo 0) if (arr.optJSONObject(i)?.optString("name") in names) arr.remove(i)
+        for (i in arr.length() - 1 downTo 0) if (arr.optJSONObject(i)?.optString("name") in (names + watchNames)) arr.remove(i)
         for ((name, desc, args) in specs) {
             val props = JSONObject()
             args.forEach { key -> props.put(key, JSONObject().put("type", "string")
@@ -81,6 +83,20 @@ internal class AiNotificationCore(
                     .put("required", JSONArray(args)).put("additionalProperties", false))
                 .put("annotations", JSONObject().put("readOnlyHint", name == LIST || name == STATUS)
                     .put("destructiveHint", false).put("openWorldHint", name == SEND)))
+        }
+        if(watch!=null) {
+            fun add(name:String,description:String,props:JSONObject,required:List<String>,readOnly:Boolean){
+                arr.put(JSONObject().put("name",name).put("description",description).put("inputSchema",
+                    JSONObject().put("type","object").put("properties",props).put("required",JSONArray(required))
+                        .put("additionalProperties",false)).put("annotations",JSONObject().put("readOnlyHint",readOnly)
+                        .put("destructiveHint",false).put("openWorldHint",false)))
+            }
+            add("github_watch","Propose a watch for this registered pairing only. Owner confirms on phone; pending is not active.",
+                JSONObject().put("repo",JSONObject().put("type","string")).put("pull",JSONObject().put("type","integer").put("minimum",1))
+                    .put("events",JSONObject().put("type","array").put("items",JSONObject().put("type","string")
+                        .put("enum",JSONArray(GitHubWatchRegistry.EVENTS.sorted())))),listOf("repo","events"),false)
+            add("github_watch_list","List this authenticated pairing's watches and sync status.",JSONObject(),emptyList(),true)
+            add("github_unwatch","Remove a watch belonging to this pairing.",JSONObject().put("id",JSONObject().put("type","string")),listOf("id"),false)
         }
         return arr
     }
@@ -112,6 +128,18 @@ internal class AiNotificationCore(
     fun <T> withCaller(token: String, base: String?, task: (AiPairing) -> T): T? = resolver.withCaller(token, base, task)
 
     fun cli(token: String, base: String?, argv: List<String>, session: String? = null, noticeSession: String? = null): JSONObject {
+        if(watch!=null) when(argv.getOrNull(1)){
+            "watch-list" -> if(argv.size==2)return call(token,base,"github_watch_list",JSONObject(),session,noticeSession)!!
+            "unwatch" -> if(argv.size==3)return call(token,base,"github_unwatch",JSONObject().put("id",argv[2]),session,noticeSession)!!
+            "watch" -> {
+                val repo=argv.getOrNull(2)?:return failure("invalid_arguments")
+                val events=argv.getOrNull(3)?.split(",")?:return failure("invalid_arguments")
+                if(argv.size !in 4..5)return failure("invalid_arguments")
+                val args=JSONObject().put("repo",repo).put("events",JSONArray(events))
+                if(argv.size==5)args.put("pull",argv[4].toIntOrNull()?:return failure("invalid_arguments"))
+                return call(token,base,"github_watch",args,session,noticeSession)!!
+            }
+        }
         val tool = when (argv.getOrNull(1)) {
             "list" -> LIST
             "send" -> SEND
@@ -197,6 +225,10 @@ internal class AiNotificationCore(
 
     /** [session] is the seat key (the journal id of the verified MCP session); [noticeSession] the raw session id notices are addressed to, so ai_recv and ai_ack also see them. */
     fun call(token: String, base: String?, name: String, args: JSONObject, session: String? = null, noticeSession: String? = null): JSONObject? {
+        if(name in watchNames) {
+            val pairing=withCaller(token,base){it}?:return pairingRequired()
+            return watch?.invoke(pairing,name,args)
+        }
         if (name !in names) return null
         if (withCaller(token, base) { true } != true) return pairingRequired()
         val keys = specs.first { it.first == name }.third
