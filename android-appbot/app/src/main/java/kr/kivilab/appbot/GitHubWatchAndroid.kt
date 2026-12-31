@@ -134,7 +134,7 @@ class OwnerWatchConsentActivity:Activity(){
         label(draft.spec.events.sorted().joinToString(", "))
         label(if(draft.revokeId==null)"등록된 지능에 변경 사실만 전달합니다. 제목·본문·댓글 내용은 보내지 않습니다." else "이 감시의 새 알림을 중지합니다.")
         page.addView(Button(this).apply{text="화면 잠금으로 확인";filterTouchesWhenObscured=true;setOnClickListener{confirmLock()}})
-        page.addView(Button(this).apply{text="거절";setOnClickListener{GitHubWatchAndroid.deny(id);finish()}})
+        page.addView(Button(this).apply{text="거절";setOnClickListener{GitHubWatchAndroid.deny(this@OwnerWatchConsentActivity.id);finish()}})
         setContentView(page)
     }
     @Suppress("DEPRECATION")
