@@ -92,20 +92,50 @@ export async function handleWebhook(request, env) {
   if (event === "ping") return answer(200, "pong");
   if (!/^[0-9a-f-]{36}$/i.test(delivery)) return answer(400, "delivery");
   let body; try { body = JSON.parse(raw); } catch { return answer(400, "not-json"); } // content type must be JSON
-  const found = facts(event, body);
-  const to = found ? rulesFor(env, found.repo, event) : [];
-  if (!to.length) return answer(202, "not-watched");
-  const stub = getDeviceStub(env);
-  const keys = [delivery];
-  if (found.kind === "review_request") keys.push("review:" + found.repo.toLowerCase() + "#" + found.number + "@" + found.head);
-  const store = release => stub.fetch("https://device.internal/github-seen", { method: "POST", body: JSON.stringify({ keys, release }) });
-  if ((await (await store(false)).json()).seen) return answer(202, "already-told");
-  const sent = await stub.fetch("https://device.internal/forward", { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ method: "POST", path: "/github/notice", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...found, to }) }) }).catch(() => null);
-  if (sent?.status !== 200) { // released: it can be redelivered by hand
-    await store(true);
-    return answer(503, "phone-not-reached");
+  let found = facts(event, body);
+  const legacy = !!found;
+  const registryEnabled = env.GITHUB_WATCH_REGISTRY_ENABLED === "1";
+  // Synchronize is a new explicit registry event, not a change to legacy static rules.
+  if (!found && registryEnabled && event === "pull_request" && body?.action === "synchronize" &&
+      body?.pull_request?.draft === false) {
+    const opened = facts(event, { ...body, action: "opened" });
+    if (opened) found = { ...opened, kind: "github", action: "synchronize" };
   }
-  return answer(200, "sent");
+  const to = legacy && found ? rulesFor(env, found.repo, event) : [];
+  if (!found) return answer(202, "not-watched");
+  const stub = getDeviceStub(env);
+  let registry = false;
+  const repoId = body?.repository?.id;
+  const pull = !!(body?.pull_request || body?.issue?.pull_request);
+  if (registryEnabled && Number.isSafeInteger(repoId) && repoId > 0 && pull) {
+    const result = await stub.fetch("https://device.internal/github-watch-match", { method: "POST",
+      body: JSON.stringify({ repoId, repo: found.repo, pull, number: found.number, event }) }).catch(() => null);
+    if(!result?.ok)return answer(503,"watch-lookup-unavailable");
+    const matched=(await result.json().catch(()=>null))?.matched;
+    if(typeof matched!=="boolean")return answer(503,"watch-lookup-unavailable");
+    registry=matched;
+  }
+  if (!to.length && !registry) return answer(202, "not-watched");
+  async function deliver(keys, recipients, dynamic) {
+    const store = release => stub.fetch("https://device.internal/github-seen", { method: "POST", body: JSON.stringify({ keys, release }) });
+    if ((await (await store(false)).json()).seen) return "already-told";
+    const sent = await stub.fetch("https://device.internal/forward", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ method: "POST", path: "/github/notice", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...found, to: recipients, ...(dynamic ? { registry: true, repoId, pull, delivery } : {}) }) }) }).catch(() => null);
+    if (sent?.status !== 200) {
+      await store(true);
+      return "phone-not-reached";
+    }
+    return "sent";
+  }
+  const outcomes=[];
+  if(to.length) {
+    const legacyKeys=[delivery];
+    if(found.kind==="review_request")legacyKeys.push("review:"+found.repo.toLowerCase()+"#"+found.number+"@"+found.head);
+    outcomes.push(await deliver(legacyKeys,to,false));
+  }
+  // Separate delivery claims: a legacy review reservation cannot hide a new registry event.
+  if(registry)outcomes.push(await deliver(["watch:"+delivery],[],true));
+  if(outcomes.includes("phone-not-reached"))return answer(503,"phone-not-reached");
+  return outcomes.includes("sent")?answer(200,"sent"):answer(202,"already-told");
 }

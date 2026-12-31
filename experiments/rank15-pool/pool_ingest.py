@@ -12,6 +12,7 @@ Rules (user steering, 2026-12-28):
   * Clean tokens: noise='clean' AND tags contains "무노이즈".
     Noisy tokens:  noise='noisy' AND tags contains "잡음포함"
                    (+ noise kind tag when known, e.g. "noise:white", "snr:10dB").
+    Unmeasured tokens: noise='unmeasured' AND tags contains "noise:unmeasured".
 
 Columns (see SCHEMA.md):
   id, sha256 UNIQUE, lang, label, codepoint, mode, noise, speed, stretch_kind,
@@ -56,13 +57,13 @@ CREATE TABLE IF NOT EXISTS tokens (
   label TEXT NOT NULL,                    -- syllable / word text
   codepoint INTEGER,                      -- Unicode codepoint (ko syllables)
   mode TEXT NOT NULL,                     -- 'normal' | 'whisper'
-  noise TEXT NOT NULL DEFAULT 'clean',    -- 'clean' | 'noisy'
+  noise TEXT NOT NULL DEFAULT 'clean',    -- 'clean' | 'noisy' | 'unmeasured'
   speed TEXT,                             -- '1','1.5','2','3','4' ...
   stretch_kind TEXT,                      -- 'atempo' | 'none' | 'warp:...' ...
   source TEXT,                            -- 'espeak-wasm' | 'espeak-native' ...
   synth_ver TEXT,                         -- generator version string
   round TEXT,                             -- 'r6' etc
-  tags TEXT NOT NULL DEFAULT '[]',        -- JSON array (contains 무노이즈 / 잡음포함)
+  tags TEXT NOT NULL DEFAULT '[]',        -- JSON array (noise classification tag)
   frames_blob BLOB NOT NULL,              -- Rank15 raw bytes (u16le code sequence)
   created_at TEXT NOT NULL,               -- ISO-8601 UTC
   origin TEXT,                            -- WK15OBS2 | WK15OBS1 | WK15CAN2 | R6_VARWARP
@@ -126,6 +127,8 @@ def tags_for(noise='clean', extra_tags=(), noise_kind=None):
     tags = []
     if noise == 'clean':
         tags.append('무노이즈')
+    elif noise == 'unmeasured':
+        tags.append('noise:unmeasured')
     else:
         tags.append('잡음포함')
         if noise_kind:
@@ -371,3 +374,4 @@ def main():
 
 if __name__ == '__main__':
     sys.exit(main())
+

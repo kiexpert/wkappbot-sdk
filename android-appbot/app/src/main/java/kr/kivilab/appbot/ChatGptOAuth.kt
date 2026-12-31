@@ -98,16 +98,19 @@ object ChatGptOAuth {
     @Synchronized fun liveCode(): String? = pairing?.takeIf { System.currentTimeMillis() < pairingExpires }
     @Synchronized fun pairingSecondsLeft() =
         if (pairing == null) 0L else ((pairingExpires - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
-    @Synchronized fun revokeAll(ctx: Context) {
-        pairing = null
-        attempts = 0
-        val existing = arr(ctx, TOKENS)
-        if (!prefs(ctx).edit().clear().commit()) return
-        unpairedPresence.clear()
-        for (i in 0 until existing.length()) {
-            existing.optJSONObject(i)?.optString("pairing_id")?.let(AiNotificationTools.mailbox::revoke)
+    fun revokeAll(ctx: Context) {
+        synchronized(this) {
+            pairing = null; attempts = 0
+            val p=prefs(ctx); val existing=arr(ctx,TOKENS)
+            val ids=WatchRevocationJournal.pairingIds(existing)
+            if(!WatchRevocationJournal.mark(p,p.edit().clear(),ids).commit())return
+            unpairedPresence.clear()
+            ids.forEach(AiNotificationTools.mailbox::revoke)
         }
+        GitHubWatchAndroid.reconcileRevocations(ctx)
     }
+    @Synchronized internal fun watchRevocations(ctx:Context)=WatchRevocationJournal.pending(prefs(ctx))
+    @Synchronized internal fun ackWatchRevocations(ctx:Context,ids:Set<String>)=WatchRevocationJournal.ack(prefs(ctx),ids)
 
     private fun consumePairing(value: String): Boolean {
         if (pairing == null || System.currentTimeMillis() >= pairingExpires || attempts <= 0) return false

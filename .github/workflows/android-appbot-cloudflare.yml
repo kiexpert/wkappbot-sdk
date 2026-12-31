@@ -49,6 +49,8 @@ jobs:
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/qwen-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/public-help-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/github-notice-test.mjs
+          node --experimental-default-type=module android-appbot/cloudflare-gateway/test/github-watch-registry-test.mjs
+          node --experimental-default-type=module android-appbot/cloudflare-gateway/test/github-watch-socket-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/settings-test.mjs
       - name: Resolve account if missing
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID == ''
@@ -170,10 +172,15 @@ jobs:
           WEBHOOK_SECRET: ${{ secrets.APPBOT_GITHUB_WEBHOOK_SECRET }}
           # A secret, not a variable: a step's env is printed in this public log, and the rules name repositories and people.
           NOTICE_RULES: ${{ secrets.APPBOT_GITHUB_NOTICE_RULES }}
+          WATCH_REGISTRY: ${{ vars.APPBOT_GITHUB_WATCH_REGISTRY_ENABLED }}
         shell: bash
         run: |
           set -euo pipefail
-          # Either one missing keeps the road closed: no secret answers 404, no rules send nothing.
+          # Dynamic registry is explicit owner opt-in; absence always disables it.
+          flag=0
+          if [ "${WATCH_REGISTRY:-}" = 1 ] && [ "${#WEBHOOK_SECRET}" -ge 16 ]; then flag=1; fi
+          printf '%s' "$flag" | npx --yes wrangler@4 secret put GITHUB_WATCH_REGISTRY_ENABLED --name wkappbot-mcp >/dev/null
+          # Legacy rules and signed webhook configuration remain separate.
           printf '%s' "${NOTICE_RULES:-[]}" | npx --yes wrangler@4 secret put GITHUB_NOTICE_RULES --name wkappbot-mcp >/dev/null
           if [ -z "$WEBHOOK_SECRET" ]; then echo "No webhook secret; the webhook stays off"; exit 0; fi
           [ "${#WEBHOOK_SECRET}" -ge 16 ] || { echo "::error::webhook secret is shorter than 16 characters"; exit 1; }

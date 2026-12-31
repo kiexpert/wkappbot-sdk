@@ -608,7 +608,15 @@ class McpServer : Service() {
             // A notice about GitHub from the gateway: only over the device bridge, whose proof never leaves this process.
             if (method == "POST" && path == GitHubNotice.PATH) {
                 val fromBridge = headers["x-appbot-bridge-proof"] == DeviceBridge.proof
-                respond(writer, if (fromBridge) GitHubNotice.deliver(requestBody, AiNotificationTools.mailbox) else 404, "")
+                val status=if(fromBridge && runCatching{JSONObject(requestBody).optBoolean("registry",false)}.getOrDefault(false)) {
+                    if(!GitHubWatchAndroid.reconcileRevocations(applicationContext)){respond(writer,503,"");return}
+                    AiNotificationTools.syncRegistered(applicationContext)
+                    val ids=AiNotificationTools.registeredPairings(applicationContext).map{it.id}.toSet()
+                    GitHubNotice.deliver(requestBody,AiNotificationTools.mailbox,GitHubWatchAndroid.registry(applicationContext),ids,{ AiMailboxFile.flushNow() }) { id,repo ->
+                        OwnerGitWorkspace.watchStillEnrolled(applicationContext,id,repo)
+                    }
+                } else if(fromBridge) GitHubNotice.deliver(requestBody,AiNotificationTools.mailbox) else 404
+                respond(writer,status,"")
                 return
             }
             if (!requestLine.startsWith("POST /mcp ")) {

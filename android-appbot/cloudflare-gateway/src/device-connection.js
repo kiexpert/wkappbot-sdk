@@ -1,5 +1,6 @@
 import { countCall } from "./qa.js";
 import { seenStore } from "./github-notice.js";
+import { applyWatchSync, watchMatches, WATCH_BODY } from "./github-watch-registry.js";
 import { budget } from "./qwen.js";
 import { settingsStore } from "./settings.js";
 // The Durable Object that holds the phone socket (see DeviceConnection).
@@ -52,6 +53,14 @@ export class DeviceConnection {
       const { door, neurons, now } = await request.json();
       if (door !== "chat" && door !== "qa") return new Response("Bad request", { status: 400 });
       return this.ctx.blockConcurrencyWhile(async () => Response.json(await budget(this.ctx.storage, door, Number(neurons) || 0, now)));
+    }
+    if (path === "/github-watch-match" && request.method === "POST") {
+      if (this.env.GITHUB_WATCH_REGISTRY_ENABLED !== "1") return Response.json({ matched: false });
+      const raw=await request.text();
+      if (raw.length > 2048) return new Response("Bad request", { status: 400 });
+      let fact; try { fact=JSON.parse(raw); } catch { return new Response("Bad request", { status: 400 }); }
+      const matched=await watchMatches(this.ctx.storage,fact);
+      return matched===null ? new Response("Watch store unavailable",{status:503}) : Response.json({matched});
     }
     if (path === "/github-seen" && request.method === "POST") {
       const ask = await request.json();
@@ -203,6 +212,37 @@ export class DeviceConnection {
     if (ws !== this.onlineSocket() || typeof message !== "string") return;
     let msg;
     try { msg = JSON.parse(message); } catch { return; }
+    if (msg.type === "watch_sync_hello") {
+      if (message.length>2048 || Object.keys(msg).length!==2 || typeof msg.nonce!=="string" || !/^[A-Za-z0-9_-]{16,80}$/.test(msg.nonce)) return;
+      return this.ctx.blockConcurrencyWhile(async () => {
+        if (ws!==this.onlineSocket()) return;
+        if (this.env.GITHUB_WATCH_REGISTRY_ENABLED!=="1") {
+          try { ws.send(JSON.stringify({type:"watch_sync_ready",nonce:msg.nonce,ok:false,reason:"disabled"})); } catch {}
+          return;
+        }
+        try {
+          const previous=ws.deserializeAttachment()||{};
+          const epoch=previous.watchEpoch||crypto.randomUUID();
+          if(!previous.watchEpoch)ws.serializeAttachment({...previous,watchEpoch:epoch});
+          ws.send(JSON.stringify({type:"watch_sync_ready",nonce:msg.nonce,ok:true,epoch}));
+        } catch {}
+      });
+    }
+    if (msg.type === "watch_sync") {
+      if (message.length > WATCH_BODY) return;
+      if (this.env.GITHUB_WATCH_REGISTRY_ENABLED !== "1") {
+        if(Number.isSafeInteger(msg.revision) && typeof msg.nonce==="string" && /^[A-Za-z0-9_-]{16,80}$/.test(msg.nonce))
+          try { ws.send(JSON.stringify({type:"watch_sync_ack",revision:msg.revision,nonce:msg.nonce,ok:false,reason:"disabled"})); } catch {}
+        return;
+      }
+      return this.ctx.blockConcurrencyWhile(async () => {
+        if (ws !== this.onlineSocket()) return;
+        const out = await applyWatchSync(this.ctx.storage, msg, () => ws === this.onlineSocket(), ws.deserializeAttachment()?.watchEpoch);
+        if (ws === this.onlineSocket()) {
+          try { ws.send(JSON.stringify({ type: "watch_sync_ack", epoch: msg.epoch, revision: msg.revision, nonce: msg.nonce, ...out })); } catch {}
+        }
+      });
+    }
     if (msg.type === "gate_receipt_ack" && typeof msg.ack === "string") {
       const wait = this.pendingReceipts.get(msg.ack);
       if (wait?.socket === ws && ["recorded", "pending_catalog", "phone_rejected"].includes(msg.status))
