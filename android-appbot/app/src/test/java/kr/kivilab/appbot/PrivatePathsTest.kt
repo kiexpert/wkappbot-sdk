@@ -67,4 +67,24 @@ class PrivatePathsTest {
     }
 
     @Test fun anOrdinaryCommandOfShStillRuns() = none(files, "ls", "ls work", "cat work/home/work/notes.txt", "echo ok")
+    @Test fun ordinaryGlobWithMoreThan256MatchesIsNotTruncated() {
+        val bulk = File(work, "bulk").apply { mkdirs() }
+        repeat(300) { File(bulk, "sample-$it.txt").createNewFile() }
+        assertEquals(300, PrivatePaths.walk(bulk, "*.txt").size)
+        assertFalse(PrivatePaths.names("ls bulk/*.txt", work, home, files))
+        assertFalse(PrivatePaths.names("ls bulk", work, home, files, PrivatePaths.WalkBudget(0)))
+    }
+    @Test fun nonmatchingDirectoryEntriesConsumeSharedBudget() {
+        val bulk = File(work, "ordinary").apply { mkdirs() }
+        repeat(8) { File(bulk, "sample-$it.txt").createNewFile() }
+        assertTrue(PrivatePaths.names("ls ordinary/*.bin", work, home, files, PrivatePaths.WalkBudget(4)))
+        assertFalse(PrivatePaths.names("ls ordinary/*.bin", work, home, files, PrivatePaths.WalkBudget(40)))
+        assertTrue(runCatching { PrivatePaths.walk(bulk, "*.bin", PrivatePaths.WalkBudget(4)) }.isFailure)
+        assertTrue(PrivatePaths.names("ls ordinary/*.bin ordinary/*.dat", work, home, files, PrivatePaths.WalkBudget(15)))
+        assertFalse(PrivatePaths.names("ls ordinary/*.bin ordinary/*.dat", work, home, files, PrivatePaths.WalkBudget(80)))
+    }
+    @Test fun missingOrNonDirectoryGlobRemainsEmpty() {
+        assertTrue(PrivatePaths.walk(work, "missing/*.txt").isEmpty())
+        assertTrue(PrivatePaths.walk(work, "notes.txt/*.txt").isEmpty())
+    }
 }
