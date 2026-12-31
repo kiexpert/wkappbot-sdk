@@ -1,0 +1,58 @@
+{
+  "id": "pickle-reflection-ref",
+  "app": "wkappbot-workflow",
+  "title": "Pickle Reflection reference (T3): four dated incidents in four facts (symptom, root_cause, fix, proof) and cross-links to sibling reflections and the public PR hygiene checklist",
+  "title_ko": "피클 반성문 근거: 4요소 사례(증상·근본 원인·수정·증명)와 선배 지능 반성문 연결",
+  "desc": "T3 ref. Reference companion of pickle-reflection: four incidents from 2026-12-31 rewritten in neutral technical form as four facts - symptom, root_cause, fix, proof - followed by cross-links to the sibling reflection skills dot-intent-reflection, gpt-reflection, codex-reflection, opus-self-reflection and gemini-pro-reflection, and to public-pr-and-skill-hygiene-checklist (in open PR #1717 until merged). Korean keywords: 피클 반성 사례, 증상, 근본 원인, 수정, 증명, 선배 지능, 교차링크, 공개 PR 위생.",
+  "steps": [
+    "INCIDENT 1 | symptom: a reversible guard-hardening improvement and a technical reply on a public pull request were paused behind an approval prompt instead of proceeding. | root_cause: an extra confirmation step was added by inference, the over-cautious pattern dot-intent-reflection warns against. | fix: reversible improvement or bugfix pull requests and GitHub technical collaboration replies proceed without an approval prompt and report the result afterwards. | proof: the autonomy setting was recorded as ask-when-hard-to-undo, allowing reversible improvement pull requests and GitHub technical replies without a prompt.",
+    "INCIDENT 2 | symptom: the main session ground through the task alone and attached the on-phone Agent.cmd --model agy parallel sector only after the first review and the early work (a solo-grind start). | root_cause: a solo-grind habit - the main session doing the work itself instead of delegating (a listed trap in opus-self-reflection). | fix: put the on-phone Agent.cmd --model agy parallel sector (zero screen change) into the departing brief from step 1. | proof: the next task brief carried the sector lines as its first step, the sector was dispatched before any file edit, and its sectorId was recorded in the report.",
+    "INCIDENT 3 | symptom: a public pull request review returned four hygiene items - advice that routed around a refused push, a private form of address, tuned values, and a quoted chat instruction (review of PR #1717). | root_cause: the draft was written without a pre-scan of the public/private boundary. | fix: fix the four rules in the T1 checklist public-pr-and-skill-hygiene-checklist (in open PR #1717 until merged) and scan every new file and the pull request text before posting. | proof: PR #1717 validate_skills all passed and public-safety 0 hits.",
+    "INCIDENT 4 | symptom: a state a tool could check was asked back to the owner for confirmation. | root_cause: the habit of checking the tool first was missing. | fix: compare with gh, the AppBot MCP or the actual artifact directly, then report only the conclusion (codex-reflection: do not trust rc=0 alone; read the real output). | proof: the root cause of PR #1673 (session header) was reproduced directly and answered on the public pull request.",
+    "CROSS-LINKS: dot-intent-reflection (missing and unrequested limits caught with evidence; REFLEX BEFORE EDIT); gpt-reflection (machine checks over apology text); codex-reflection (exit code 0 is not success - read the real output); opus-self-reflection (no bypass, do not skip delegation; the solo-grind trap); gemini-pro-reflection (no empty-step shells; visible steps and runnable proof); public-pr-and-skill-hygiene-checklist (the four public rules, in open PR #1717 until merged). Each owns its own rule set; this reference only points to them.",
+    "NAVIGATION: rules -> pickle-reflection; checklist and commands -> pickle-reflection-howto; this reference -> pickle-reflection-ref; siblings -> dot-intent-reflection, gpt-reflection, codex-reflection, opus-self-reflection, gemini-pro-reflection; hygiene four rules -> public-pr-and-skill-hygiene-checklist (in open PR #1717)."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read pickle-reflection-ref",
+      "expect": "root_cause",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read pickle-reflection",
+      "expect": "FIVE RULES",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read codex-reflection",
+      "expect": "false-success",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "pickle",
+    "3tier",
+    "t3",
+    "ref",
+    "pr-1717",
+    "evidence",
+    "incident",
+    "four-facts",
+    "cross-link",
+    "피클",
+    "반성사례",
+    "증상",
+    "근본원인",
+    "증명",
+    "선배지능",
+    "교차링크",
+    "공개위생"
+  ],
+  "source_refs": null,
+  "regression_script": null,
+  "author": "pickle",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}
