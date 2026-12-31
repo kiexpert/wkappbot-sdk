@@ -197,6 +197,21 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         return pairings.size
     }
 
+    /** Exact registered pairing only; never names, never drop pending watches to make room. */
+    @Synchronized fun outsidePairing(pairing: String, kind: String, text: String, topic: String): Boolean {
+        val now=clock()
+        purge(now)
+        if(seats.values.none{it.session==null && it.registered && it.owner==pairing})return false
+        if(entries.values.any{it.target==pairing && it.key==WATCH_OUTSIDE+topic})return true
+        if(entries.size>=MAX_ENTRIES || entries.values.count{it.target==pairing && it.key.startsWith(WATCH_OUTSIDE) && !it.delivered}>=MAX_OUTSIDE)
+            return false
+        val id=UUID.randomUUID().toString()
+        entries[id]=Entry(null,pairing,Note(id,"AppBot",text.take(MAX_TEXT),now,kind=kind),WATCH_OUTSIDE+topic)
+        onChange?.invoke()
+        wake()
+        return true
+    }
+
     /** Told (pairing, session or null) after a device notice was queued; called without the mailbox lock. */
     @Volatile var onNotice: ((String, String?) -> Unit)? = null
 
@@ -368,9 +383,13 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
             people.put(JSONObject().put("id", it.id).put("owner", it.owner).put("session", it.session).put("name", it.name).put("age", now - it.seen))
         }
         val notes = JSONArray()
-        entries.values.filter { it.note.kind == null && it.note.tabSlot == null }.forEach {
+        entries.values.filter {
+            it.note.tabSlot == null && (it.note.kind == null ||
+                it.key.startsWith(WATCH_OUTSIDE) && it.note.kind in setOf("github","review_request"))
+        }.forEach {
             notes.put(JSONObject().put("id", it.note.id).put("from", it.note.from).put("text", it.note.text).put("age", now - it.note.createdAt)
                 .putOpt("fromId", it.note.fromId).putOpt("sender", it.sender).put("target", it.target).put("key", it.key)
+                .putOpt("watchKind",if(it.key.startsWith(WATCH_OUTSIDE))it.note.kind else null)
                 .put("delivered", it.delivered).put("fetched", it.fetched)
                 .putOpt("receiverSession", it.receiverSession).putOpt("senderSession", it.senderSession))
         }
@@ -394,9 +413,13 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
             }
             val n = root.getJSONArray("notes")
             for (i in 0 until n.length()) n.getJSONObject(i).let {
+                val key=it.getString("key")
+                val kind=text(it,"watchKind")
+                if(key.startsWith(WATCH_OUTSIDE) && kind !in setOf("github","review_request"))return false
+                if(!key.startsWith(WATCH_OUTSIDE) && kind!=null)return false
                 notes.add(Entry(text(it, "sender"), it.getString("target"),
-                    Note(it.getString("id"), it.getString("from"), it.getString("text").take(MAX_TEXT), at(it), fromId = text(it, "fromId")),
-                    it.getString("key"), it.getBoolean("delivered"), it.getBoolean("fetched"), text(it, "receiverSession"), text(it, "senderSession")))
+                    Note(it.getString("id"), it.getString("from"), it.getString("text").take(MAX_TEXT), at(it), kind=kind,fromId = text(it, "fromId")),
+                    key, it.getBoolean("delivered"), it.getBoolean("fetched"), text(it, "receiverSession"), text(it, "senderSession")))
             }
         } catch (_: org.json.JSONException) { return false }
         for (seat in people) if (seats.values.none { it.id == seat.id }) seats.putIfAbsent(seatKey(seat.owner, seat.session), seat)
@@ -425,6 +448,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         /** The limit counts characters (code points), as the schema's maxLength does. */
         fun fits(text: String) = text.codePointCount(0, text.length) <= MAX_TEXT
         private const val OUTSIDE = "outside:"
+        private const val WATCH_OUTSIDE = "watch-outside:"
         const val JOIN_MS = 60_000L
         const val MAX_OUTSIDE = 20
         const val EVENT = "notification_arrived"

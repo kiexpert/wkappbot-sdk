@@ -202,6 +202,22 @@ internal object OwnerGitWorkspace {
         if (verb == null) reply else GitHubPermissionNeed.explain(reply, verb, access.permissions)
     }
 
+    /** The existing owner-ticked repo and live installation check, returning only nonsecret identity. */
+    internal fun verifyWatchRepo(ctx: Context, target: String): JSONObject = synchronized(lock) {
+        val state = runCatching { prefs(ctx) }.getOrNull() ?: return GitHubWriteTools.error("github_enrollment_unavailable")
+        val entry = bindings(state).entries.firstOrNull { it.repo.equals(target, true) }
+            ?: return GitHubWriteTools.error("repository_not_enrolled")
+        withRepositoryCredential(ctx, entry.repo) {
+            JSONObject().put("ok", true).put("repo", entry.repo).put("repoId", entry.id)
+        }
+    }
+
+    internal fun watchStillEnrolled(ctx: Context, repoId: Long, repo: String): Boolean {
+        // Recheck live installation access, not just a stale local binding. No token leaves this method.
+        val check=verifyWatchRepo(ctx,repo)
+        return check.optBoolean("ok") && check.optLong("repoId")==repoId && check.optString("repo").equals(repo,true)
+    }
+
     fun githubIssueDetails(ctx: Context, query: GitHubIssueDetails.Query): JSONObject = synchronized(lock) {
         val state = runCatching { prefs(ctx) }.getOrNull()
             ?: return GitHubWriteTools.error("github_enrollment_unavailable")
