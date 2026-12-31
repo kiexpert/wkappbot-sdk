@@ -25,7 +25,7 @@ Every run ended; no cap overflow. Candidate windows are unioned by onset sample 
 The pinned official Rank15 pool raw SHA256 `f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc` was verified; on an isolated copy 114575 original rows remained identical, 2809 candidate rows/48137 code positions were inserted, repeat insertion added zero, SQLite integrity_check passed. The candidate label is "unknown"; verified lexical answers/hits = 0, no promotion into the recognition label bank. Four playback rates of one recording are not independent speakers. Do not interpret counts as WER, CER, accuracy, or a Korean whisper result.
 
 ## Reproduce
-Place the four source WAVs under audio/ in a writable work directory, verify hashes above, and place the pinned official main_pool.sqlite there (do not modify it). Prepare 16 kHz mono PCM16 WAV rate variants under runs/ named e.g. 040-slack-whisper-1.5x.wav (use atempo=1.5, atempo=2, and atempo=1.5,atempo=2 for 3x). Run the verified public CLI against all four wave files and transformed variants, named runs/<clip>-<rate>x-<config>.ndjson:
+The four original pilot WAVs are documented above. The current expanded script pins all 16 source WAVs (see EXPANSION.md); place them under audio/ in a writable work directory, verify hashes above, and place the pinned official main_pool.sqlite there (do not modify it). Prepare 16 kHz mono PCM16 WAV rate variants under runs/ named e.g. 040-slack-whisper-1.5x.wav (use atempo=1.5, atempo=2, and atempo=1.5,atempo=2 for 3x). Run the verified public CLI against all 16 wave files and transformed variants, named runs/<clip>-<rate>x-<config>.ndjson:
 ```
 wkhush --shorthand --jsonl --fingerprints --phase0 --tempo-adapt --config lattice5_echo_on --fast --wav input.wav
 ```
@@ -34,3 +34,7 @@ Repeat with baseline_echo_off. Invoke the ingest script from that work directory
 `candidate-token-delta.jsonl.gz` is an attributable compressed export of the 2,809 rows only, with Rank15 frames in hexadecimal and no raw recordings. SHA-256 `4fe46b176151b06b030643bab41a8147ddcc874e87c763dc0b0d7f1ddc0d4907`. It is a review artifact rather than a production release, with no independent lexical qualification.
 
 Review follow-up: the same 2,809 source windows and 48,137 codes were reproduced exactly (old/new frame and PCM SHA and code count all identical). Fresh copy +2,809, replay +0; source pool SHA and all 114,575 rows/metadata unchanged. Self-test passes normal, optimized, and no-site-packages Python, including removing the earlier onset and reordering rows. Synthetic data is only a temporary self-test and not part of the exported human observations.
+
+## Full dataset expansion
+
+See [EXPANSION.md](EXPANSION.md) for the complete 16-clip human-whisper pilot, pinned source hashes in the script, additional 4,481-row export, and unchanged prior 2,809-row result.

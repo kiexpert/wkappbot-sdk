@@ -24,16 +24,47 @@ REVISION = '1aa347ee84acd5f8c83e8d0e23532c2e170062b6'
 ORIGIN = 'HUMAN_WHISPER_HEYLEMON_1aa347ee'
 POOL_SHA = 'f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc'
 RATES = ('1', '1.5', '2', '3')
-CLIPS = ('040-slack-whisper', '042-slack-whisper',
-         '070-notion-whisper', '071-notion-whisper')
+CLIPS = (
+    '040-slack-whisper',
+    '041-slack-whisper',
+    '042-slack-whisper',
+    '043-slack-whisper',
+    '046-slack-whisper',
+    '055-google-docs-whisper',
+    '058-google-docs-whisper',
+    '063-google-docs-whisper',
+    '070-notion-whisper',
+    '071-notion-whisper',
+    '072-notion-whisper',
+    '073-notion-whisper',
+    '075-notion-whisper',
+    '108-claude-code-whisper',
+    '115-cursor-whisper',
+    '118-cursor-whisper',
+)
 CLIP_HASHES = (
     'ecc9fbfaf96599064308773375a38c653ce4a86f5891cfbad37a481c00d0dc68',
+    'e31a462d6fe88b2efd5539596c2e153ee0c88ef5592ff7321ee00b34df8cdaec',
     '21c5c08682a3282651809e732624bbe2a87669432df7f2dbd446f47f28dcb030',
+    '9b39abc5ad31a6c66ccaa53d8f6e9e43872309f948ddc8619b340826061c7bcc',
+    '69cd6631684f51694e129cd5458326a8debe89ff5dad6c351d22178e9aaf3ddd',
+    'a693eb259a67122c9f9bceeffd818db61cddf4b69eee46079df10d8070040275',
+    'a790d651537ace31a00c4e2184d1fbfe273580aa38e7a8f264ece34352e0fe2d',
+    '9bc97ae3971f311c86ea5533bf894cc79c247d52e61c8a2b38d1634cd8f41f62',
     'eafd6ae579d0ed6e3547fdbc6813eaaf227a4a82b151f9329c08170687604114',
     '32534cdc36810da9f577be70e7da16863011e0b230f35a979796665884906442',
+    'bdfc406df069171ae9afe3677f35f50c5f151313be89291f2b22321fd4430bc0',
+    '01a5257ed55ac92d6286814a17895f5762707f0dea4e41bb0baad8a41ecdd41e',
+    'b2a9ce8340e810ecca527752a817f0b095c33ae75415088a6f17f9a806e4368a',
+    'c990241e39a20499e129cd5aae973576a9c82956b392c2853fc504164547d2e8',
+    '721e33e65c75a7dfe4756a0f1fb78949c3c6bf19698e198bb8bec96ed461b7bf',
+    'b68bf95627894c7176ab95bb07914a649972444994d35b48687d88c86a1bdb7f',
 )
 CONFIGS = ('baseline_echo_off', 'lattice5_echo_on')
 STAMP = '2026-12-31T16:15:00Z'
+EXPANSION_STAMP = '2026-12-31T18:45:00Z'
+PILOT_CLIPS = frozenset(('040-slack-whisper', '042-slack-whisper',
+                         '070-notion-whisper', '071-notion-whisper'))
 
 
 def require(condition, message):
@@ -89,7 +120,9 @@ def candidate(clip, rate, pcm, start, end, configs):
                 noise='unmeasured', speed=rate, stretch_kind=stretch,
                 source='hey-lemon-human', synth_ver='none',
                 round='human-whisper-pilot', tags=json.dumps(tags, ensure_ascii=False),
-                frames_blob=blob, created_at=STAMP, origin=ORIGIN, origin_row=row,
+                frames_blob=blob,
+                created_at=STAMP if clip in PILOT_CLIPS else EXPANSION_STAMP,
+                origin=ORIGIN, origin_row=row,
                 code_count=len(codes), frames_sha256=frame_hash,
                 pcm_sha256=digest(chunk), rate_requested=float(rate),
                 rate_observed=None, canonical_id=None, extra=json.dumps(extra))
