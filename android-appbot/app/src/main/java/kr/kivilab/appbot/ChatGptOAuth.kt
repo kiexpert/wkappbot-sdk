@@ -209,7 +209,8 @@ object ChatGptOAuth {
                     "<input type=\"hidden\" name=\"" + escape(it.key) + "\" value=\"" + escape(it.value) + "\">"
                 }
                 val regd = client(ctx, p["client_id"].orEmpty())
-                val host = Regex("^https://([^/]+)").find(p["redirect_uri"].orEmpty())?.groupValues?.get(1).orEmpty()
+                // The checked return address is https for the cloud services and plain http for a loopback callback.
+                val host = Regex("^https?://([^/]+)").find(p["redirect_uri"].orEmpty())?.groupValues?.get(1).orEmpty()
                 val pend = approval.request(p.filterKeys { it in names }, regd?.optString("client_name").orEmpty(), host)
                 if (pend != null) ConsentLauncher.show(ctx, pend.id)
                 val waiting = if (pend != null) """<p id="s">Waiting for approval on your phone&hellip; tap <b>Allow</b> on the WKAppBot card and confirm with your screen lock.</p>
