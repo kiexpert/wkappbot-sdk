@@ -13,7 +13,7 @@ internal object RecursiveRead {
     private val SHORT = Regex("-[A-Za-z0-9]+")
 
     /** [text] has `$HOME`, `~` and `$PWD` already written out; [target] is the record folder's real path. */
-    fun fromAbove(text: String, start: File, home: File, target: File, depth: Int = 0): Boolean {
+    fun fromAbove(text: String, start: File, home: File, target: File, depth: Int = 0, budget: PrivatePaths.WalkBudget = PrivatePaths.WalkBudget()): Boolean {
         var cwd = start
         for (words in commands(text)) {
             var i = 0
@@ -30,7 +30,7 @@ internal object RecursiveRead {
             if (name in SHELLS) {
                 val at = rest.indexOfFirst { SHORT.matches(it) && 'c' in it }
                 val inner = rest.getOrNull(at + 1)
-                if (at >= 0 && inner != null && depth < 3 && fromAbove(inner, cwd, home, target, depth + 1)) return true
+                if (at >= 0 && inner != null && depth < 3 && fromAbove(inner, cwd, home, target, depth + 1, budget)) return true
                 continue
             }
             if (name == "cd") {
@@ -41,7 +41,7 @@ internal object RecursiveRead {
             val folders = read(name, rest) ?: continue
             val all = if (folders.isEmpty()) listOf(".") else folders
             for (path in all) {
-                val found = PrivatePaths.walk(if (path.startsWith("/")) File("/") else cwd, path)
+                val found = PrivatePaths.walk(if (path.startsWith("/")) File("/") else cwd, path, budget)
                 if (found.mapNotNull(PrivatePaths::real).any { above(it, target) }) return true
             }
         }

@@ -40,15 +40,26 @@ internal object CoreCommandGate {
      * to start: [shellText] is the text a shell or runtime would get, [line] the line the harness judges, and [start] the
      * folder it starts in (the work folder for `exec`, the files folder for `sh`).
      */
-    fun refusal(ctx: Context, line: String, shellText: String?, start: File = ExecTool.workDir(ctx)): String? =
+    fun refusal(ctx: Context, line: String, shellText: String?, start: File = ExecTool.workDir(ctx),
+                allowDeniedOpen: Boolean = false): String? =
         (shellText?.let { text ->
-            privateRefusal {
-                namesPrivateData(text, ctx.packageName) ||
-                    PrivatePaths.names(text, start, ExecTool.home(ctx.filesDir), ctx.filesDir)
+            privatePathRefusal {
+                if (namesPrivateData(text, ctx.packageName)) PrivatePaths.Verdict.MATCH
+                else PrivatePaths.verdict(text, start, ExecTool.home(ctx.filesDir), ctx.filesDir,
+                    PrivatePaths.WalkBudget(allowDeniedOpen = allowDeniedOpen))
             }
         }) ?: validate(ctx, line)?.let { UNVERIFIED }
 
     private const val UNVERIFIED = "WKAppBot harness refused the command or could not verify it."
+
+    internal fun privatePathRefusal(check: () -> PrivatePaths.Verdict): String? = try {
+        when (check()) {
+            PrivatePaths.Verdict.CLEAR -> null
+            PrivatePaths.Verdict.MATCH -> "WKAppBot harness refused the command: it names the app's private data."
+            PrivatePaths.Verdict.LIMIT -> "WKAppBot harness refused the command: wildcard directory scan limit exceeded; narrow the path."
+            PrivatePaths.Verdict.UNVERIFIED -> UNVERIFIED
+        }
+    } catch (_: Throwable) { UNVERIFIED }
 
     /**
      * The private-data verdict of [names]. A check that throws, an Error too (a class that failed to load), refuses with a
