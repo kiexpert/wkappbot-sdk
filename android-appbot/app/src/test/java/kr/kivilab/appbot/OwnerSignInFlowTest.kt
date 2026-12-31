@@ -26,11 +26,13 @@ class OwnerSignInFlowTest {
         assertNull(cause(saved(repo = "a/c"), target = null))
         assertEquals(5, SignInCause.entries.map { it.code }.toSet().size)
         assertEquals(5, SignInCause.entries.map { it.message }.toSet().size)
-        SignInCause.entries.forEach { assertTrue(it.code, "git login" in it.message) }
+        // Every answer leaves the sign-in to the owner: an AI reports it and goes on over its own connection.
+        SignInCause.entries.forEach {
+            assertTrue(it.code, "do not run `wkappbot git login` yourself" in it.message && "use your own GitHub connection" in it.message)
+        }
         assertEquals("a/c", SignInCause.OTHER_REPOSITORY.error("a/c").getString("enrolled_repository"))
         assertFalse(SignInCause.EXPIRED.error("a/c").has("enrolled_repository"))
         assertFalse(SignInCause.EXPIRED.error().toString().contains(token))
-        assertEquals(setOf(SignInCause.NOT_SIGNED_IN, SignInCause.EXPIRED), SignInCause.entries.filter { it.raisesPrompt }.toSet())
     }
 
     @Test fun nativeGitStillTakesATypedToken() {
@@ -44,8 +46,7 @@ class OwnerSignInFlowTest {
         assertEquals(SignInCause.EXPIRED, SignInCause.of(lapsed, config, "a/b", 10_000))
         val waiting = SignInCause.of(lapsed, config, "a/b", 10_000, renewPending = true)
         assertEquals(SignInCause.RENEW_LATER, waiting)
-        assertFalse(waiting!!.raisesPrompt)
-        assertEquals("github_sign_in_renew_later", waiting.error().getString("error"))
+        assertEquals("github_sign_in_renew_later", waiting!!.error().getString("error"))
         assertFalse(waiting.error().toString().contains(token))
         assertNull(SignInCause.of(saved(), config, "a/b", 10_000, renewPending = true)) // a valid sign-in is untouched
     }
@@ -133,27 +134,22 @@ class OwnerSignInFlowTest {
 
 
     @Test fun aWriteThatCannotWorkIsAnsweredBeforeAnyCardAndAnEnrolledOneGoesOn() {
-        var raised = 0
         var looked = 0
         fun gate(cause: SignInCause?, oauth: Boolean = false, mayAsk: Boolean = true, release: Boolean = true) =
-            OwnerSignInGate.answer(release, oauth, mayAsk, { looked++; cause }, { raised++ }, { "a/c" })
-        // McpServer returns a non-null answer at once, so no consent card follows it
+            OwnerSignInGate.answer(release, oauth, mayAsk, { looked++; cause }, { "a/c" })
+        // McpServer returns a non-null answer at once, so no consent card follows it. The gate has no way to raise a prompt.
         for (cause in listOf(SignInCause.NOT_SIGNED_IN, SignInCause.EXPIRED)) {
             val answer = gate(cause)!!
-            assertEquals("owner_github_sign_in_pending", answer.getString("error"))
-            assertEquals(cause.code, answer.getString("reason"))
-            assertTrue("repeat this call" in answer.getString("message"))
+            assertEquals(cause.code, answer.getString("error"))
+            assertFalse(answer.getBoolean("ok"))
         }
-        assertEquals(2, raised)
         assertEquals("a/c", gate(SignInCause.OTHER_REPOSITORY, oauth = true)!!.getString("enrolled_repository"))
         assertFalse(gate(SignInCause.OTHER_REPOSITORY)!!.has("enrolled_repository"))
         assertEquals("github_app_config_changed", gate(SignInCause.CONFIG_CHANGED)!!.getString("error"))
-        assertEquals(2, raised)
         assertNull(gate(null, oauth = true)) // enrolled: the call is unchanged
         looked = 0
-        assertNull(gate(SignInCause.NOT_SIGNED_IN, mayAsk = false))
+        assertNull(gate(SignInCause.NOT_SIGNED_IN, mayAsk = false)) // an unknown caller learns nothing
         assertNull(gate(SignInCause.NOT_SIGNED_IN, release = false))
         assertEquals(0, looked)
-        assertEquals(2, raised)
     }
 }
