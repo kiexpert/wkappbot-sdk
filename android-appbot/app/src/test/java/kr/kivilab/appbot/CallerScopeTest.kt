@@ -55,6 +55,8 @@ class CallerScopeTest {
             override fun codeWait(owner: String, service: String, timeoutMs: Long) = JSONObject()
             override fun coreBudget(request: String): String? = null
             override fun filesDir() = dir
+            override fun flowDir() = File(dir, "flows")
+            override fun flowSeal(text: String) = "seal-" + SessionLog.sha(text)
         }
         private val dispatcher = McpDispatcher(registry, ids, notify, LocalAiTools(ids::isLocal, { "host" }),
             McpSessionRecorder(registry, { SessionLog(root, "t") }, { _, _, _, _ -> HarnessVerdict("allow") },
@@ -193,5 +195,104 @@ class CallerScopeTest {
         assertTrue(answer, "do not make up a session number" in answer)
         assertEquals(emptyList<String>(), where("forged-word"))
         assertEquals(files, root.walkTopDown().count { it.isFile })
+    }
+
+    private fun Phone.background(session: String?) =
+        JSONObject(call(session, "wkappbot_cli", JSONObject().put("args", JSONArray(listOf("slow"))).put("background", true))).getString("task_id")
+    private fun Phone.task(session: String?, verb: String, id: String) = JSONObject(call(session, verb, JSONObject().put("task_id", id)))
+    private fun Phone.saveFlow(session: String?, name: String): JSONObject {
+        cli(session, "app", "launch", "p.q")
+        return JSONObject(cli(session, "flow", "save", name, "--last", "1"))
+    }
+    private fun Phone.flows(session: String?) = JSONObject(cli(session, "flow", "list")).getJSONArray("flows").toString()
+
+    @Test fun t9AnotherAppCannotReadOrCancelATaskAndTheSameAppStillCanAfterAReconnect() {
+        val p = Phone()
+        val a = p.open("app-a"); val b = p.open("app-b")
+        val task = p.background(a)
+        assertEquals("not_found", p.task(b, "task_status", task).getString("error"))
+        assertEquals("not_found", p.task(b, "task_cancel", task).getString("error"))
+        val again = p.open("app-a")
+        assertEquals("done", generateSequence { p.task(again, "task_status", task).getString("status") }.take(500)
+            .onEach { if (it == "running") Thread.sleep(10) }.first { it != "running" })
+    }
+
+    @Test fun t10AnotherAppNeitherListsNorOverwritesAFlow() {
+        val p = Phone()
+        val a = p.open("app-a"); val b = p.open("app-b")
+        assertTrue(p.saveFlow(a, "mine").getBoolean("ok"))
+        assertEquals("[]", p.flows(b))
+        assertFalse(p.saveFlow(b, "mine").getBoolean("ok"))
+        for (verb in listOf("show", "run", "rm")) assertFalse(verb, JSONObject(p.cli(b, "flow", verb, "mine")).getBoolean("ok"))
+        assertEquals("[\"mine\"]", p.flows(p.open("app-a")))
+    }
+
+    @Test fun t10AFlowSavedBeforeStaysTheTokensUntilItsNameIsSavedAgain() {
+        val p = Phone()
+        val owner = SessionLog.ownerKey(token)
+        FlowBook({ "seal-" + SessionLog.sha(it) }) { File(dir, "flows") }
+            .save("old", owner, FlowFormat.Flow(emptyList(), listOf(FlowFormat.Step(listOf("app", "launch", "p.q"), confirm = false))))
+        val kept = File(dir, "flows/old.owner").readText()
+        val a = p.open("app-a"); val b = p.open("app-b")
+        for (app in listOf(a, b)) {
+            assertEquals("[\"old\"]", p.flows(app))
+            assertTrue(p.cli(app, "flow", "run", "old"), JSONObject(p.cli(app, "flow", "run", "old")).getBoolean("ok"))
+        }
+        assertEquals("running a flow leaves its owner file alone", kept, File(dir, "flows/old.owner").readText())
+        assertTrue(p.saveFlow(b, "old").getBoolean("ok"))
+        assertEquals("[]", p.flows(a))
+    }
+
+    @Test fun aClientThatNamedNothingIsToldToNameItselfAndTakesNoFlowName() {
+        val p = Phone()
+        fun nameless() = p.open(null).also { p.initialize(it, "") }
+        for (session in listOf(nameless(), nameless())) {
+            val answer = p.saveFlow(session, "mine")
+            assertFalse(answer.toString(), answer.getBoolean("ok"))
+            assertTrue(answer.toString(), "clientInfo.name" in answer.getString("error"))
+        }
+        assertTrue(p.saveFlow(p.open("app-a"), "mine").getBoolean("ok"))
+    }
+
+    @Test fun t12ACallWithNoNumberReachesNoAppsRecordingsTasksOrFlows() {
+        val p = Phone()
+        val a = p.open("app-a"); val b = p.open("app-b")
+        p.say(a, "alpha-word"); p.say(b, "beta-word")
+        val tasks = listOf(p.background(a), p.background(b))
+        p.saveFlow(a, "of-a"); p.saveFlow(b, "of-b")
+        assertTrue(p.listed(null).all { it.startsWith("unknown/") })
+        for (task in tasks) assertEquals("not_found", p.task(null, "task_status", task).getString("error"))
+        assertEquals("[]", p.flows(null))
+        for (answer in listOf(p.call(null, "session_list", JSONObject()), p.cli(null, "flow", "list"), p.task(null, "task_status", tasks[0]).toString()))
+            assertTrue(answer, CallerScope.NUMBERLESS_NOTE in answer)
+        assertFalse(CallerScope.NUMBERLESS_NOTE in p.call(a, "session_list", JSONObject()))
+    }
+
+    @Test fun t14OneAppOpeningManySessionsDoesNotPushOutAnother() {
+        val p = Phone()
+        val a = p.open("app-a")
+        repeat(40) { p.open("app-b") }
+        assertEquals(listOf(record("app-a", a)), p.listed(a))
+    }
+
+    @Test fun t15RecordingsMadeWithoutANumberStay() {
+        val p = Phone()
+        p.say(null, "loose-word")
+        val before = root.walkTopDown().filter { it.isFile }.map { it.path }.toSet()
+        p.say(p.open("app-a"), "alpha-word")
+        p.listed(null)
+        assertTrue(root.walkTopDown().filter { it.isFile }.map { it.path }.toSet().containsAll(before))
+        assertEquals(listOf("unknown"), where("loose-word"))
+    }
+
+    @Test fun aNumberIssuedBeforeClientsWereSavedTakesTheClientOfItsOwnRecord() {
+        val p = Phone()
+        val a = p.open("app-a")
+        p.say(a, "alpha-word")
+        kept = kept!!.lines().joinToString("\n") { it.split(' ').take(3).joinToString(" ") }
+        val after = Phone()
+        assertEquals(listOf(record("app-a", a)), after.listed(a))
+        after.say(a, "later-word")
+        assertEquals(listOf("app-a"), where("later-word"))
     }
 }

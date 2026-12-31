@@ -14,6 +14,9 @@ class McpSessionRecorder(
     /** Tools whose own calls are not written to the log (reading the log is not logged into the log). */
     private val unlogged: (String) -> Boolean,
 ) {
+    /** The client of a record kept under this session number before clients were saved with the number. */
+    fun earlierClient(owner: String, sessionId: String): String? = runCatching { log().soleClientOf(owner, sessionId) }.getOrNull()
+
     class Rec(val request: () -> Unit, val reply: (JSONObject?) -> Unit, val verdict: HarnessVerdict = HarnessVerdict("allow"))
 
     companion object {

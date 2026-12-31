@@ -74,6 +74,8 @@ class SessionLog(private val root: File, private val appVersion: String, private
     }
 
     private fun iso(ms: Long): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(ms))
+    fun soleClientOf(owner: String, sessionId: String): String? = SessionTools.soleClient(root, owner, sessionId)
+
     private fun dir(c: Caller) = File(root, c.folder).also { it.mkdirs() }
     /** A session id already owned by ANOTHER caller (same folder, same id) is never appended to: this caller gets its own `<id>-<key>` session. */
     private fun effId(c: Caller, sessionId: String): String {
@@ -265,7 +267,10 @@ object SessionTools {
         Triple("session_pull", "Pull the session files the Cloudflare Worker recorded (GET /v1/sessions, needs a pairing token with the sessions.read scope) into files/sessions/wksig-<label>/. baseUrl (https) and token are used for the requests only and never stored, unless gate=true: then the same pairing (scope gate.answer) also starts the app gate, which answers the Worker's gate requests with harness-core; the token is then kept encrypted until gate=false.",
             JSONObject().put("baseUrl", JSONObject().put("type", "string")).put("token", JSONObject().put("type", "string")).put("gate", JSONObject().put("type", "boolean"))),
     )
-    fun call(root: File, name: String, args: JSONObject, scope: CallerScope?): JSONObject? = when (name) {
+    fun call(root: File, name: String, args: JSONObject, scope: CallerScope?): JSONObject? =
+        answer(root, name, args, scope)?.also { if (scope?.numbered == false) it.put("note", CallerScope.NUMBERLESS_NOTE) }
+
+    private fun answer(root: File, name: String, args: JSONObject, scope: CallerScope?): JSONObject? = when (name) {
         "session_list" -> list(root, scope, args.optInt("limit", LIST_DEFAULT), args.optInt("offset", 0))
         "session_read" -> read(root, args, scope)
         "session_export" -> SessionExport.manifest(root, scope)
@@ -307,6 +312,11 @@ object SessionTools {
         if (from + page.size < mine.size) result.put("nextOffset", from + page.size)
         return result
     }
+    /** The one client whose record of [sessionId] this owner holds; null when none or several do. */
+    fun soleClient(root: File, owner: String, sessionId: String): String? =
+        root.listFiles()?.filter { it.isDirectory }?.map { File(it, "${Caller.sanitize(sessionId)}.jsonl") }
+            ?.filter { it.isFile && ownedBy(it, owner) }?.map { clientOf(it) }?.filter { it != CallerScope.UNKNOWN }?.distinct()?.singleOrNull()
+
     fun read(root: File, args: JSONObject, scope: CallerScope?): JSONObject {
         val client = args.optString("client"); val file = args.optString("file")
         if (!SAFE.matches(client) || !SAFE.matches(file) || client.startsWith(".") || file.startsWith(".")) return JSONObject().put("ok", false).put("error", "invalid_arguments").put("message", "client and file must be names from session_list")
