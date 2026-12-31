@@ -113,11 +113,7 @@ jobs:
             foreach ($x in @($p.ExclusionExtension | Where-Object { $_ })) { Remove-MpPreference -ExclusionExtension $x }
           } catch { Write-Output "the runner refused a change: $($_.Exception.Message)" }
           Start-Sleep 10
-          $st = Get-MpComputerStatus; $p = Get-MpPreference
-          $n = @(@($p.ExclusionPath) + @($p.ExclusionProcess) + @($p.ExclusionExtension) | Where-Object { $_ }).Count
-          $state = "real-time=$($st.RealTimeProtectionEnabled) exclusions=$n tamper=$($st.IsTamperProtected)"
-          Write-Output $state
-          "DEFENDER_STATE=$state" >> $env:GITHUB_ENV
+          & scripts/qa/defender-state.ps1 -Read
       - name: Install, check and install again
         if: matrix.leg != 'limited-user'
         shell: bash
