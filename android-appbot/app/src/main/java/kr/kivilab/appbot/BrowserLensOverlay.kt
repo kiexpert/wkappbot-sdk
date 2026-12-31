@@ -33,7 +33,7 @@ import java.lang.ref.WeakReference
  * [BrowserLensCore] (pure, unit tested); this object only reads the page probe, draws the crop and
  * puts the small translucent card in the top-right corner while AppBot is in the background.
  *
- * Opt-in: off unless the "browser_lens" preference key "enabled" is true ([BrowserLensCore.DEFAULT_ENABLED]).
+ * On by default (opt-out): shows unless the "browser_lens" preference key "enabled" is set to false ([BrowserLensCore.DEFAULT_ENABLED]).
  * Needs the draw-over-other-apps permission; without it every call quietly does nothing.
  * The window is FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL | FLAG_LAYOUT_IN_SCREEN so it never
  * takes keyboard focus from the owner's chat; only a tap (reopen the browser tab) or a swipe
@@ -46,7 +46,7 @@ object BrowserLens {
 
     private val main = Handler(Looper.getMainLooper())
     private var state = BrowserLensState()
-    private var overlay: LinearLayout? = null
+    @Volatile private var overlay: LinearLayout? = null
     private var titleView: TextView? = null
     private var cropView: ImageView? = null
     private var previewView: TextView? = null
@@ -100,11 +100,22 @@ object BrowserLens {
 
     /**
      * Called from the in-app browser after the page or its focus changed. A no-op while the
-     * opt-in flag is off (the default), so the existing browser path is unchanged.
+     * owner turned the lens off, so the browser path is unchanged when disabled; also a no-op
+     * without draw-over-other-apps permission, so nothing is armed or probed there either. If
+     * the permission was revoked while a card was up, the card and its probe are cleared.
      */
     fun requestRefresh(ctx: Context, web: WebView, slot: Int = 1) {
         val app = ctx.applicationContext
         if (!isEnabled(app)) return
+        if (!Settings.canDrawOverlays(app)) {
+            // Permission can go away while the card is on screen: drop it so no stale or
+            // detached window survives. With no card there is nothing to clear and no post.
+            if (overlay != null) main.post {
+                forgetPage()
+                lastCtx?.let { removeOverlay(it) }
+            }
+            return
+        }
         if (Looper.myLooper() == Looper.getMainLooper()) armRefresh(app, web, slot)
         else main.post { armRefresh(app, web, slot) }
     }
