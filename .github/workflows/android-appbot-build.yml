@@ -1775,6 +1775,19 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           TAG=android-appbot-v0.1.0-debug
+          # upload_asset TAG FILE...: replaces the assets; a server error is tried again (three tries, 20 s then 40 s).
+          # Callers keep the file a reader follows (a version file, the core manifest) last, after what it points to.
+          upload_asset() {
+            local try
+            for try in 1 2 3; do
+              gh release upload "$@" --clobber && return 0
+              [ "$try" = 3 ] && break
+              echo "::warning::gh release upload failed (try $try of 3)"
+              sleep $((try * 20))
+            done
+            echo "::error::gh release upload failed three times"
+            return 1
+          }
           APK="$(ls apk/*.apk | head -n 1)"
           cp "$APK" apk/appbot-debug.apk
           NOTES="Debug APK of the WKAppBot Android app (accessibility-driven phone control with a localhost MCP server). Sideload only; built and emulator-verified by CI run ${{ github.run_id }}."
@@ -1832,10 +1845,10 @@ jobs:
           # The debug package is a supported in-place update channel, not a disposable
           # runner-signed APK. Do not publish it without its metadata and release peer.
           [ -n "$REL" ] || { echo "::error::Stable signed release artifact missing"; exit 1; }
-          gh release upload "$TAG" apk/appbot-debug.apk --clobber
+          upload_asset "$TAG" apk/appbot-debug.apk
           if [ -n "$REL" ]; then
-            gh release upload "$TAG" apk/appbot-release.apk --clobber
-            gh release upload "$TAG" apk/appbot-version.json apk/appbot-debug-version.json --clobber
+            upload_asset "$TAG" apk/appbot-release.apk
+            upload_asset "$TAG" apk/appbot-version.json apk/appbot-debug-version.json
           fi
           # The core update channel: manifest.json + core-<version>.js on the rolling tag (CoreHost.DEFAULT_UPDATE_URL). It used to be a copy of the
           # committed 1.0.0 stub on Pages, so core_status always said 1.0.0. Only the newest core stays; the channel is then fetched back from its public
@@ -1843,7 +1856,8 @@ jobs:
           if [ -f signed-core/manifest.json ]; then
             CVER="$(python3 -c "import json;print(json.load(open('signed-core/manifest.json'))['version'])")"
             [ "$CVER" != "1.0.0" ] || { echo "::error::refusing to publish a 1.0.0 core channel"; exit 1; }
-            gh release upload "$TAG" signed-core/manifest.json "signed-core/core-$CVER.js" --clobber
+            upload_asset "$TAG" "signed-core/core-$CVER.js"
+            upload_asset "$TAG" signed-core/manifest.json
             gh release view "$TAG" --json assets -q '.assets[].name' | grep -E '^core-.*\.js$' | grep -vx "core-$CVER.js" | while read -r old; do gh release delete-asset "$TAG" "$old" -y; done || true
             CH="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
             curl -fsSL --retry 5 --retry-delay 3 "$CH/manifest.json" -o chan-manifest.json
@@ -1864,7 +1878,7 @@ jobs:
           shopt -s nullglob
           SHOTS=(screenshots/*.png)
           if [ "${#SHOTS[@]}" -gt 0 ]; then
-            gh release upload "$TAG" "${SHOTS[@]}" --clobber
+            upload_asset "$TAG" "${SHOTS[@]}"
           fi
           # One feature per release (owner order): besides the rolling tag the in-app updater follows, every merged build is kept as its OWN prerelease
           # android-appbot-r<run number> with the same assets, so each feature's APK stays downloadable and verifiable after the next merge.
@@ -1875,7 +1889,8 @@ jobs:
           if ! gh release view "$RTAG" >/dev/null 2>&1; then
             gh release create "$RTAG" --prerelease --target "$GITHUB_SHA" --title "WKAppBot Android build ${{ github.run_number }}" --notes "$RNOTES"
           fi
-          gh release upload "$RTAG" apk/appbot-debug.apk apk/appbot-release.apk apk/appbot-version.json apk/appbot-debug-version.json --clobber
+          upload_asset "$RTAG" apk/appbot-debug.apk apk/appbot-release.apk
+          upload_asset "$RTAG" apk/appbot-version.json apk/appbot-debug-version.json
           echo "per-run release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$RTAG (release sha256 $R_SHA, debug sha256 $D_SHA)"
           echo "release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
 
