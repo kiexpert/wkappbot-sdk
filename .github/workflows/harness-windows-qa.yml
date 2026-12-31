@@ -6,7 +6,7 @@ name: Harness QA (Windows + macOS)
 # Only RESULT and CASE lines are printed; nothing from the harness repo is published.
 # Proof run 2026-11-26: kih main e096cd5d (O11-O13: PRs 438-441) before wkappbot-code 0.3.61.
 # Proof run 2026-12-26: kih main f91d189a5e (web install file restored), pushed to start the run.
-# Proof run 2026-12-31: harness head a244f51b, pushed to start the run.
+# Proof run 2026-12-31: harness head baf1fc00, pushed to start the run.
 
 # RESPAWN ON A BAD NETWORK (owner 2026-11-09, the scalper-runner road; the same road as wkappbot-code-os-qa.yml): every
 # job leg first probes the hosts it needs (curl --retry 6 --retry-delay 5). A leg whose runner has a dead network does
@@ -1162,6 +1162,11 @@ jobs:
         if: env.LEG_OFF != '1'
         with:
           node-version: '20'
+      - name: Install the codex CLI for the gate rows (ps none legs; the pwsh legs show the SKIP lines)
+        if: env.LEG_OFF != '1' && matrix.ps == 'none'
+        run: |
+          npm i -g @openai/codex@latest > "$RUNNER_TEMP/codex-npm.log" 2>&1 || tail -5 "$RUNNER_TEMP/codex-npm.log"
+          codex --version || echo "codex is not installed: the gate rows print SKIP"
       - name: Harness commit and hosts
         if: env.LEG_OFF != '1'
         working-directory: kih
