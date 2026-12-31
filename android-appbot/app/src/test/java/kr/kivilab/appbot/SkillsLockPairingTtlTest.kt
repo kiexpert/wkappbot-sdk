@@ -161,4 +161,39 @@ class SkillsLockPairingTtlTest {
         g.noteSessionPairing("s2", p1)
         assertEquals("intent", lock(g.check("s2", "a11y_tap", tap)))
     }
+
+    private class PairingSwitchStore(override var enabled: Boolean = false) : SkillsLockPairingStore
+
+    @Test fun anMcpToolCannotTurnThePairingSwitchOnOnlyTheOwnerSettingsScreenCan() {
+        val store = PairingSwitchStore()
+        val sw = SkillsLockPairingOwnerSwitch(store)
+        // app_settings_set acts as MCP_TOOL: an enable attempt is refused and leaves the switch off.
+        for (actor in listOf(WkadbPolicy.SwitchActor.MCP_TOOL, WkadbPolicy.SwitchActor.INTENT)) {
+            assertEquals("owner_only", sw.set(actor, true))
+            assertFalse(sw.enabled)
+        }
+        assertEquals("owner_only", SkillsLockPairingPolicy.refusal(WkadbPolicy.SwitchActor.MCP_TOOL, true))
+        assertNull(SkillsLockPairingPolicy.refusal(WkadbPolicy.SwitchActor.OWNER, true))
+        // The owner's app settings card (SwitchActor.OWNER) is the only way to turn it on.
+        assertNull(sw.set(WkadbPolicy.SwitchActor.OWNER, true))
+        assertTrue(sw.enabled)
+    }
+
+    @Test fun aToolMayTurnThePairingSwitchOffButCanNeverTurnItBackOn() {
+        val store = PairingSwitchStore(enabled = true)
+        val sw = SkillsLockPairingOwnerSwitch(store)
+        assertNull(sw.set(WkadbPolicy.SwitchActor.MCP_TOOL, false))
+        assertFalse(sw.enabled)
+        assertEquals("owner_only", sw.set(WkadbPolicy.SwitchActor.MCP_TOOL, true))
+        assertFalse(sw.enabled)
+        assertNull(sw.set(WkadbPolicy.SwitchActor.OWNER, false))
+        assertFalse(sw.enabled)
+    }
+
+    @Test fun theOwnerSwitchDescriptorTellsToolsTheyCannotWriteIt() {
+        val o = SkillsLockPairingPolicy.ownerSwitchJson()
+        assertEquals(SkillsLockPairingPolicy.OPT_IN_PATH, o.getString("where"))
+        assertFalse(o.getBoolean("writableByTools"))
+        assertEquals("skills_lock_pairing", SkillsLockPairingPolicy.SETTING)
+    }
 }

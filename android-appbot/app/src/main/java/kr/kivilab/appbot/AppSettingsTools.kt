@@ -13,8 +13,8 @@ internal object AppSettingsTools {
     val names = setOf(GET, SET)
 
     fun schemas(): List<JSONObject> = listOf(
-        schema(GET, "Read AppBot video ad automation, status overlay and mini browser lens settings.", false),
-        schema(SET, "Enable or disable AppBot video ad automation, the status overlay, the mini browser lens (on by default, opt-out) or the 24-hour pairing skills-lock receipt, without opening the app. The overlays require existing Android permission; poll app_settings_get for its actual state.", true)
+        schema(GET, "Read AppBot video ad automation, status overlay, mini browser lens and pairing skills-lock switches (the pairing ownerSwitch says tools cannot turn it on).", false),
+        schema(SET, "Enable or disable AppBot video ad automation, the status overlay, the mini browser lens (on by default, opt-out), or turn off the 24-hour pairing skills-lock receipt, without opening the app. The pairing receipt can only be read or turned off through tools: turning it on is owner-only in the AppBot app settings screen (ownerSwitch.writableByTools=false). The overlays require existing Android permission; poll app_settings_get for its actual state.", true)
     )
 
     private fun schema(name: String, description: String, write: Boolean): JSONObject {
@@ -38,6 +38,7 @@ internal object AppSettingsTools {
         .put("eyeOverlayPermissionGranted", Settings.canDrawOverlays(ctx))
         .put("browserLensEnabled", BrowserLens.isEnabled(ctx))
         .put("skillsLockPairingEnabled", SkillsLockPairingSetting.isEnabled(ctx))
+        .put("skillsLockPairingOwnerSwitch", SkillsLockPairingPolicy.ownerSwitchJson())
 
     private fun error(ctx: Context, code: String) = status(ctx).put("error", code)
 
@@ -65,7 +66,11 @@ internal object AppSettingsTools {
                     return error(ctx, "android_service_start_blocked")
                 }
             }
-            "skills_lock_pairing" -> SkillsLockPairingSetting.setEnabled(ctx, enabled)
+            SkillsLockPairingPolicy.SETTING -> {
+                val refusal = SkillsLockPairingSetting.setEnabled(ctx, enabled, WkadbPolicy.SwitchActor.MCP_TOOL)
+                if (refusal != null) return error(ctx, refusal).put("setting", setting)
+                    .put("requestedEnabled", enabled).put("ownerSwitch", SkillsLockPairingPolicy.ownerSwitchJson())
+            }
             else -> return error(ctx, "invalid_arguments")
         }
         return status(ctx).put("accepted", true).put("setting", setting).put("requestedEnabled", enabled)
@@ -75,20 +80,31 @@ internal object AppSettingsTools {
 /**
  * Owner switch for the opt-in pairing skills-lock receipt (off by default): when on, a required-skill read counts for the same pairingId and list version
  * for 24 hours across its MCP sessions. It never covers another pairing, and turning it off or revoking/rotating the pairing forgets every pairing read.
+ * The switch itself follows [SkillsLockPairingPolicy]: only the owner in the app settings screen turns it on; a tool can only turn it off.
  */
 internal object SkillsLockPairingSetting {
     private const val PREFS = "appbot_settings"
-    private const val KEY_ENABLED = "skills_lock_pairing"
+    private const val KEY_ENABLED = SkillsLockPairingPolicy.SETTING
 
-    fun isEnabled(ctx: Context): Boolean = runCatching {
-        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
-    }.getOrDefault(false)
+    private fun store(ctx: Context): SkillsLockPairingStore = object : SkillsLockPairingStore {
+        private val prefs = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        override var enabled: Boolean
+            get() = prefs.getBoolean(KEY_ENABLED, false)
+            set(value) { prefs.edit().putBoolean(KEY_ENABLED, value).apply() }
+    }
 
-    fun setEnabled(ctx: Context, enabled: Boolean) {
-        runCatching {
-            ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, enabled).apply()
-        }
+    fun isEnabled(ctx: Context): Boolean = runCatching { store(ctx).enabled }.getOrDefault(false)
+
+    /**
+     * Changes the switch for [actor]. Returns null when applied, or the refusal code (owner_only) when only the
+     * owner in the app settings screen may make this change; a refused call leaves the stored switch unchanged.
+     */
+    fun setEnabled(ctx: Context, enabled: Boolean, actor: WkadbPolicy.SwitchActor): String? {
+        val refusal = runCatching { SkillsLockPairingOwnerSwitch(store(ctx)).set(actor, enabled) }
+            .getOrElse { return "unavailable" }
+        if (refusal != null) return refusal
         apply(ctx)
+        return null
     }
 
     /** Loads the persisted switch into the gate (called when the app's registry binds). */
