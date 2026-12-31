@@ -12,11 +12,16 @@
 - [AppBot Android dictation skill](../../skills/wkappbot-sdk/appbot-android-dictation.skill.json): `wkappbot skill read appbot-android-dictation`
 - [Reproduction and unit CI](../../.github/workflows/tempo-pattern-search.yml)
 - [Android releases](https://github.com/kiexpert/wkappbot-sdk/releases): real signed package and device verification are separate milestones.
+- Latest journal entries (2026-12-29~30): WK-Hush 1024, 1,024-track fan-out, syllable t₀ `--phase0`, `--tempo-adapt`, `--hint-calib`, physical whisper synthesiser v1–v4, audio-token A/B & `--ortho`, plus the [Gaps checklist](RESEARCH_JOURNAL.md).
 
 ## Evidence map / 실측 결과
 
 | Area | Reproducible study | Finding and boundary |
 | --- | --- | --- |
+| R1/R4/R5 WK-Hush 1024 C++20 tracker | [wk-shorthand-cpp](../wk-shorthand-cpp/README.md), [journal](RESEARCH_JOURNAL.md) | Host x86_64 only: 972/972 parity, 3,600 s stream 3,116× realtime, 1,024-track fan-out 6,048× (peak RSS 151.6 MB, 0 heap allocs), syllable t₀ `--phase0` ≈2,300× with FFT count = accepted syllables. Synthetic inputs; not human accuracy or phone realtime integration. |
+| R4 audio token A/B & `--ortho` | [journal 2026-12-30](RESEARCH_JOURNAL.md) | Top-3 reduction rejected (ㅏ/ㅓ 97.2→2.8% on 74-syllable × 3-seed × 11-condition synthetic v2 clips); keep 8-band Top-5 + optional ortho 5-bit (coda 2b, hell 1b, voice 2b; MI 2.92→3.64 bit). Host synthetic proxy; 0 dB agreement drops 85.6→50.0%. |
+| R1 physical whisper synthesiser | [wkhush-phys-whisper-synth](../wkhush-phys-whisper-synth/README.md), [journal](RESEARCH_JOURNAL.md) | Deterministic stdlib source-filter proxy: 11,172 Hangul, priority-weighted, 16 confusion groups, 7 speaker profiles (v2 merged); v3/v4 open PRs add ㅐ/ㅔ, coda 4-class, factorized weights, 5 demographic clusters and wall loss. Synthetic proxy only, not human WER. |
+| R1 rank15 observation pool | [rank15-pool](../rank15-pool/README.md) | Release `rank15-main-pool-v1-20261230`: 114,575 rows (gzip 28,335,015 B), 99.77% synthetic + 260 Google FLEURS CC-BY-4.0 derived sketches (0.23%), no raw audio. |
 | R1 compact pronunciation features | [Six-tempo contrast audit](../pronunciation-tts/contrast-audit/README.md) | 11,172 synthetic syllables, 66,987 valid feature views. Similar spellings remain unresolved; not human recognition accuracy. |
 | R1/R3 noise-tolerant candidates | [PCEN/partial-DTW retrieval](noisy-partial-retrieval/README.md) | Real Korean normal-reading sentence classes, different recordings; at -5 dB top5 3→6/11, top1 1→2/11. Noisy positives not safe to accept. |
 | R3/R5 domestic noise | [Kitchen noise analogue](kitchen-noise-pilot/README.md) | 40 actual decodes, fixed Wiener worsened both speech CER and target-absent text. No claim of Pickle comparative performance. |
