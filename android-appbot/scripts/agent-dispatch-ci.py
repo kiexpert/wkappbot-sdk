@@ -42,6 +42,10 @@ res, r = call("wkappbot_cli", {"args": ["exec", "Agent.cmd", "--model", "codex",
 check("a brief without three skill reads is refused on the device (brief_guard)", res.get("isError") and r.get("error") == "brief_guard")
 res, r = call("wkappbot_cli", {"args": ["exec", "Agent.cmd", "--model", "codex", "--brief", "wkappbot skill read a\nwkappbot skill read b\nwkappbot skill read c\nDo it."]})
 check("a brief without the model's own reflection is refused (REFUSED[reflection-lock])", res.get("isError") and r.get("error") == "brief_guard" and "REFUSED[reflection-lock]" in r.get("message", "") and "gpt-reflection" in r.get("message", ""))
+res, r = call("wkappbot_cli", {"args": ["exec", "Agent.cmd", "--model", "codex", "--brief", "wkappbot skill read a\nwkappbot skill read b\nwkappbot skill read c\nDo it."]})
+check("the next codex call stays blocked (reflection-lock debt)", res.get("isError") and "REFUSED[reflection-lock]" in r.get("message", "") and "wkappbot skill read gpt-reflection" in r.get("message", ""))
+res, r = call("wkappbot_cli", {"args": ["exec", "Agent.cmd", "--model", "codex", "--brief", brief]})
+check("a brief carrying the reflection line clears the debt and is delivered", r.get("ok") is True and r.get("sectorId"))
 res, r = call("wkappbot_cli", {"args": ["exec", "Agent.cmd", "--model", "nonexistent-ai", "--brief", brief]})
 check("a model with no paired AI is refused with a reason", res.get("isError") and r.get("error") == "no_paired_ai_for_model")
 

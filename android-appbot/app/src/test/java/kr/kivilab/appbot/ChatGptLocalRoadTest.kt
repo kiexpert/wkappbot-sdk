@@ -402,6 +402,21 @@ class ChatGptLocalRoadTest {
         }
     }
 
+    @Test
+    fun theReflectionLockRunsThroughTheDispatcherForAgentCmd() {
+        val host = Host(tmp.newFolder())
+        val caller = host.initialize()
+        host.call(caller, "skill", "search", "three", "word", "intent")
+        val missing = "wkappbot skill read a\nwkappbot skill read b\nwkappbot skill read c\nreview"
+        val first = host.call(caller, "exec", "Agent.cmd", "--model", "codex", "--brief", missing)
+        assertTrue(first, first.contains("REFUSED[reflection-lock]") && first.contains("wkappbot skill read gpt-reflection"))
+        val next = host.call(caller, "exec", "Agent.cmd", "--model", "codex", "--brief", missing)
+        assertTrue(next, next.contains("REFUSED[reflection-lock]") && next.contains("gpt-reflection"))
+        val good = "wkappbot skill read gpt-reflection\n" + missing
+        val started = host.call(caller, "exec", "Agent.cmd", "--model", "codex", "--brief", good)
+        assertTrue(started, started.contains("sectorId"))
+    }
+
     private fun query(url: String) = url.substringAfter('?').split('&').associate {
         it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8")
     }

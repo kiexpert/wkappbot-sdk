@@ -49,14 +49,22 @@ class AgentDispatchTest {
         assertEquals("agy-gemini-pro-reflection", AgentDispatch.reflectionSkillFor("agy-gemini-pro"))
         assertEquals("agy-gemini-flash-reflection", AgentDispatch.reflectionSkillFor("agy-flash"))
         assertEquals("agy-gemini-flash-reflection", AgentDispatch.reflectionSkillFor("agy-gemini-flash-lite")) // the phone catalogue serves no lite reflection
+        assertEquals("agy-gemini-pro-reflection", AgentDispatch.reflectionSkillFor("agy-pro"))
+        assertEquals("agy-gemini-pro-reflection", AgentDispatch.reflectionSkillFor("agy-pro-low"))
+        assertEquals("gemini-pro-reflection", AgentDispatch.reflectionSkillFor("gemini-pro"))
+        assertEquals("agy-root-reflection", AgentDispatch.reflectionSkillFor("agy-gpt")) // equal-length tie goes to the agy family
+        assertEquals("agy-gemini-flash-reflection", AgentDispatch.reflectionSkillFor(" AGY-Flash "))
+        assertEquals("gpt-mini-reflection", AgentDispatch.reflectionSkillFor("Codex-Mini"))
         assertNull(AgentDispatch.reflectionSkillFor("proof-second"))
     }
 
     @Test fun everyReflectionSkillIdIsInThePhoneCatalogue() {
         val index = org.json.JSONArray(java.io.File("../cloudflare-gateway/src/skills-index.json").readText())
         val ids = (0 until index.length()).map { index.getJSONArray(it).getString(1) }.toSet()
-        for (m in listOf("haiku", "sonnet", "opus", "codex", "codex-mini", "flash", "agy", "agy-gemini-pro", "agy-flash", "agy-gemini-flash-lite"))
-            assertTrue("catalogue lacks ${AgentDispatch.reflectionSkillFor(m)} for model $m", AgentDispatch.reflectionSkillFor(m) in ids)
+        for (m in listOf("haiku", "sonnet", "opus", "codex", "codex-mini", "flash", "gemini-pro", "agy", "agy-pro", "agy-pro-low", "agy-gemini-pro", "agy-flash", "agy-gemini-flash-lite", "agy-gpt")) {
+            val id = AgentDispatch.reflectionSkillFor(m)!!
+            assertTrue("catalogue lacks $id for model $m", id in ids)
+        }
     }
 
     @Test fun noEnvironmentVariableIsConsultedByTheGuard() {
@@ -72,11 +80,17 @@ class AgentDispatchTest {
             assertNotNull(refusal)
             assertTrue(refusal!!.startsWith("REFUSED[reflection-lock]:"))
             assertTrue(refusal.contains("wkappbot skill read $refl"))
-            // the whole read line counts, a -ref sibling does not
+            // the whole read line counts, a -ref or -howto sibling does not
             assertNotNull(AgentDispatch.guard(model, "wkappbot skill read $refl-ref\n$brief"))
+            assertNotNull(AgentDispatch.guard(model, "wkappbot skill read $refl-howto\n$brief"))
             assertNull(AgentDispatch.guard(model, "wkappbot skill read $refl\n$brief"))
+            // quoted, backticked, sentence-final period and upper case still count
+            assertNull(AgentDispatch.guard(model, "WKAPPBOT SKILL READ $refl.\n$brief"))
+            assertNull(AgentDispatch.guard(model, "`wkappbot skill read $refl`\n$brief"))
+            assertNull(AgentDispatch.guard(model, "\"wkappbot skill read $refl\"\n$brief"))
         }
         assertNull(AgentDispatch.guard("agy", agyBrief))
+        assertNotNull(AgentDispatch.guard("agy", "wkappbot skill read agy-gemini-pro-reflection\nwkappbot skill read a\nwkappbot skill read b")) // the pro reflection line does not stand in for the root one
     }
 
     @Test fun aMissedReflectionBlocksTheNextAgentCmdCallUntilABriefCarriesIt() {
@@ -86,6 +100,7 @@ class AgentDispatchTest {
         val missed = lock.check("owner:s1", "agy", brief)
         assertTrue(missed!!.startsWith("REFUSED[reflection-lock]:"))
         assertEquals("agy-root-reflection", lock.owed("owner:s1"))
+        assertNull(lock.check("owner:s2", "agy", agyBrief)) // another session has no debt while owner:s1 owes
         val next = lock.check("owner:s1", "agy", brief) // the next agy call stays blocked, naming the exact skill id
         assertTrue(next!!.startsWith("REFUSED[reflection-lock]:"))
         assertTrue(next.contains("wkappbot skill read agy-root-reflection"))
@@ -93,7 +108,6 @@ class AgentDispatchTest {
         assertEquals("agy-root-reflection", lock.owed("owner:s1")) // and leaves the agy debt owed
         assertNull(lock.check("owner:s1", "agy", agyBrief)) // the line added: passes and clears the debt
         assertNull(lock.owed("owner:s1"))
-        assertNull(lock.check("owner:s2", "agy", agyBrief)) // another session owes nothing
     }
 
     @Test fun theModelPicksAPairedPeerByNameNeverTheCallerItself() {

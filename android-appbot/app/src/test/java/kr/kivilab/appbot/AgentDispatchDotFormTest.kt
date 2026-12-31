@@ -21,6 +21,9 @@ class AgentDispatchDotFormTest {
         assertNull(AgentDispatch.guard("agy", brief))
         assertNotNull(AgentDispatch.guard("agy", "wkappbot skill read agent-on-load\nwkappbot skill read agy-root-reflection\nno third read"))
         assertNotNull(AgentDispatch.guard("agy", "wkappbot skill read agent-on-load\nwkappbot skill read haiku-reflection\nwkappbot skill read android-appbot-a11y-mcp-app-howto\nno agy reflection"))
+        val missing = AgentDispatch.guard("agy", "wkappbot skill read agent-on-load\nwkappbot skill read haiku-reflection\nwkappbot skill read android-appbot-a11y-mcp-app-howto\nno agy reflection")!!
+        assertTrue(missing.startsWith("REFUSED[reflection-lock]:"))
+        assertTrue(missing.contains("wkappbot skill read agy-root-reflection"))
     }
 
     @Test fun onlyASectorCallSentAsOneStringIsRefused() {
