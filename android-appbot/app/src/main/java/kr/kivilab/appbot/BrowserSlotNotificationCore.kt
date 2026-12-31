@@ -38,6 +38,14 @@ internal object BrowserSlotNotificationCore {
     /** The single group summary id; never equal to a slot card's id. */
     fun summaryId(): Int = SUMMARY_ID
 
+    /** PendingIntent request codes and data URIs of the close and swipe-dismiss actions sit in their own bands. */
+    const val CLOSE_REQUEST_BASE = 7820
+    const val DISMISS_REQUEST_BASE = 7840
+    fun closeRequestCode(slot: Int): Int { require(validSlot(slot)) { "browser slot must be $MIN_SLOT..$MAX_SLOT: $slot" }; return CLOSE_REQUEST_BASE + slot }
+    fun dismissRequestCode(slot: Int): Int { require(validSlot(slot)) { "browser slot must be $MIN_SLOT..$MAX_SLOT: $slot" }; return DISMISS_REQUEST_BASE + slot }
+    /** A distinct data URI per action and slot, so two PendingIntents never share filterEquals(). */
+    fun intentData(kind: String, slot: Int): String = "appbot://browser-slot/$kind/$slot"
+
     /**
      * The domain shown on a slot card, from the page address only: user info, path, query and
      * fragment never reach the card. A data: page has no domain and shows its fixed label.
@@ -55,18 +63,23 @@ internal object BrowserSlotNotificationCore {
     /**
      * A page title made safe for a notification: URLs lose their user info and query/fragment
      * tail, control characters are dropped, whitespace collapses, and the line is capped. A
-     * sensitive address (sign-in, payment, recovery) never shows a title at all.
+     * sensitive address (sign-in, payment, recovery), a sign-in state, a title that is just a URL
+     * and an address that cannot be parsed never show a title at all (fail-closed).
      */
-    fun titleOf(title: String?, url: String?): String? {
+    fun titleOf(title: String?, url: String?, status: TabStatus? = null): String? {
         if (title.isNullOrBlank()) return null
-        if (BrowserLensCore.sensitiveUrlReason(url.orEmpty()) != null) return null
+        if (status == TabStatus.LOGIN) return null
+        val u = url.orEmpty().trim()
+        val host = runCatching { java.net.URI(u).host }.getOrNull()
+        if (host == null && !u.startsWith("data:", ignoreCase = true)) return null
+        if (BrowserLensCore.sensitiveUrlReason(u) != null) return null
         var t = noControls(title)
         t = t.replace(Regex("(?i)\\b([a-z][a-z0-9+.-]*://)[^\\s/@]+@")) { it.groupValues[1] }
         t = t.replace(Regex("(?i)\\b([a-z][a-z0-9+.-]*://[^\\s?#]+)[?#]\\S*")) { it.groupValues[1] }
         t = t.replace(Regex("\\S*[?#]\\S*[=&]\\S*"), " ")
         t = t.replace(Regex("(?i)\\b(password|passwd|pwd|token|secret|otp|cvc|cvv)=[^\\s&]*"), " ")
-        val line = BrowserLensCore.cleanTitle(t, masked = false, url.orEmpty())
-        if (line.isEmpty() || line.equals(hostOf(url), ignoreCase = true)) return null
+        val line = BrowserLensCore.cleanTitle(t, masked = false, u)
+        if (line.isEmpty() || line.matches(Regex("(?i)^[a-z][a-z0-9+.-]*://\\S*$")) || line.equals(hostOf(u), ignoreCase = true)) return null
         return line
     }
 
@@ -116,10 +129,13 @@ internal object BrowserSlotNotificationCore {
 
     fun apply(state: State, event: Event): Change = when (event) {
         is Event.Changed -> {
-            if (!validSlot(event.slot.slot)) Change(state, emptyList(), emptyList(), summaryText(state.slots.values))
+            val s = event.slot
+            if (!validSlot(s.slot)) Change(state, emptyList(), emptyList(), summaryText(state.slots.values))
             else {
-                val next = state.copy(slots = state.slots + (event.slot.slot to event.slot))
-                Change(next, emptyList(), listOf(event.slot), summaryText(next.slots.values))
+                val next = state.copy(slots = state.slots + (s.slot to s))
+                // Same card content already on screen (a redirect fires PAGE_STARTED again): no second post.
+                val same = state.slots[s.slot] == s
+                Change(next, emptyList(), if (same) emptyList() else listOf(s), summaryText(next.slots.values))
             }
         }
         is Event.Closed -> {

@@ -29,6 +29,13 @@ class BrowserSlotNotificationTest {
         assertFalse(summaryId() in ids) // summary differs from every slot card
         assertFalse(BrowserSlotNotificationCore.validSlot(0))
         assertFalse(BrowserSlotNotificationCore.validSlot(10))
+        // Close/dismiss PendingIntents live in their own request-code bands and carry distinct data URIs.
+        val close = (1..9).map { BrowserSlotNotificationCore.closeRequestCode(it) }
+        val dismiss = (1..9).map { BrowserSlotNotificationCore.dismissRequestCode(it) }
+        assertEquals(27, (ids + close + dismiss).toSet().size)
+        assertFalse(summaryId() in close || summaryId() in dismiss)
+        assertTrue(BrowserSlotNotificationCore.intentData("open", 2) != BrowserSlotNotificationCore.intentData("close", 2))
+        assertTrue(BrowserSlotNotificationCore.intentData("open", 2) != BrowserSlotNotificationCore.intentData("open", 3))
     }
 
     @Test fun hostShowsOnlyTheDomainAndNeverASecretQuery() {
@@ -55,6 +62,10 @@ class BrowserSlotNotificationTest {
             val out = titleOf(raw, "https://example.com/")
             assertTrue("$raw -> $out", out == null || (out.isNotEmpty() && !out.contains("hunter2") && !out.contains("code=123")))
         }
+        // Fail-closed: a sign-in state, an unparseable address and a title that is just the URL show no title.
+        assertNull(titleOf("Account owner", "https://example.com/", TabStatus.LOGIN))
+        assertNull(titleOf("Account owner", "not a url"))
+        assertNull(titleOf("https://example.com/private?a=1#b=2", "https://example.com/private"))
     }
 
     @Test fun statusWordsAndCardLines() {
@@ -86,6 +97,12 @@ class BrowserSlotNotificationTest {
         val done = apply(login.state, Event.Changed(Slot(2, "a.com", "Home", TabStatus.DONE)))
         assertEquals(TabStatus.DONE, done.state.slots.getValue(2).status)
         assertEquals("브라우저 탭 1개 · 완료 1", done.summary)
+
+        // The same card content again (a redirect fires PAGE_STARTED once more) is not posted twice.
+        val again = apply(done.state, Event.Changed(Slot(2, "a.com", "Home", TabStatus.DONE)))
+        assertTrue(again.post.isEmpty())
+        assertTrue(again.cancel.isEmpty())
+        assertEquals(done.state, again.state)
     }
 
     @Test fun closingATabCancelsItsCardAndRefreshesTheSummary() {

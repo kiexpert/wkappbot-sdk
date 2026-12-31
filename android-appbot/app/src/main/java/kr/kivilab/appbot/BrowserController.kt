@@ -258,21 +258,29 @@ object BrowserController {
         nav(v).let { it.active = false; it.asked = 0L } // onPageStarted of this load turns it on again
         val load = PageLoad(PageLoad.isJump(v.url, url), url)
         loads[v] = load
-        setStatus(v, TabStatus.LOADING)
+        setStatus(v, TabStatus.LOADING, url)
         v.loadUrl(url)
         return load
     }
 
     /** Main thread only. */
-    private fun setStatus(v: WebView, s: TabStatus) {
-        if (v === web) { sdkStatus.value = s; notifySlot(v, 1, s) }
-        else extra.values.firstOrNull { it.view === v }?.let { publish(it, it.tab.copy(status = s)); notifySlot(v, it.tab.id, s) }
+    private fun setStatus(v: WebView, s: TabStatus, urlOverride: String? = null) {
+        if (v === web) { sdkStatus.value = s; notifySlot(v, 1, s, urlOverride) }
+        else extra.values.firstOrNull { it.view === v }?.let { publish(it, it.tab.copy(status = s)); notifySlot(v, it.tab.id, s, urlOverride) }
     }
 
-    /** Tells the slot's notification card what the page is doing; the card is built from the cleaned domain/title only. */
-    private fun notifySlot(v: WebView, slot: Int, status: TabStatus) {
+    /**
+     * Tells the slot's notification card what the page is doing. The card is built from the cleaned
+     * domain/title only; the SDK tab's own home page is not browser work and stays out of the shade.
+     */
+    private fun notifySlot(v: WebView, slot: Int, status: TabStatus, urlOverride: String? = null) {
         val ctx = appCtx ?: return
-        BrowserSlotNotifications.update(ctx, slot, v.url, v.title, extra[slot]?.tab?.label, status)
+        val url = urlOverride ?: v.url
+        if (slot == 1 && url.orEmpty().startsWith(SDK_HOME)) {
+            BrowserSlotNotifications.closed(ctx, 1)
+            return
+        }
+        BrowserSlotNotifications.update(ctx, slot, url, if (urlOverride == null) v.title else null, extra[slot]?.tab?.label, status)
     }
 
     /** Main thread only. The only writer of the tab list after a tab was added. */
@@ -312,7 +320,7 @@ object BrowserController {
             page.view.evaluateJavascript(TabProbe.SCRIPT) {
                 if (extra[page.tab.id] !== page) return@evaluateJavascript
                 when (TabProbe.verdict(it)) {
-                    TabProbe.Verdict.LOGIN -> publish(page, page.tab.copy(status = TabStatus.LOGIN))
+                    TabProbe.Verdict.LOGIN -> { publish(page, page.tab.copy(status = TabStatus.LOGIN)); notifySlot(page.view, page.tab.id, TabStatus.LOGIN) }
                     TabProbe.Verdict.CLOSE -> if (expired(page)) closeExtraTab(page.tab.id)
                     TabProbe.Verdict.KEEP -> {}
                 }
@@ -365,11 +373,15 @@ object BrowserController {
     }
 
     private fun updateDebugging() { // called after every ownership change, so the tabs' holder is refreshed here too
+        val sdkWasHeld = sdkHeld.value
         sdkHeld.value = humanReason != null
+        if (sdkWasHeld != sdkHeld.value && sdkStatus.value != null) {
+            web?.let { notifySlot(it, 1, if (sdkHeld.value) TabStatus.HELD else sdkStatus.value ?: TabStatus.LOADING) }
+        }
         extra.values.forEach {
             val held = it.owner.ownerReason != null
             if (held) it.seen = true
-            if (held != it.tab.held) { it.touch(); publish(it, it.tab.copy(held = held)) }
+            if (held != it.tab.held) { it.touch(); publish(it, it.tab.copy(held = held)); notifySlot(it.view, it.tab.id, if (held) TabStatus.HELD else it.tab.status) }
         }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG && humanReason == null && extra.values.none { it.owner.ownerReason != null })
     }
@@ -627,6 +639,13 @@ object BrowserController {
 
     /** The notification card's close action: closes one numbered tab. The SDK tab (slot 1) is never closed. */
     internal fun closeSlot(slot: Int) = onMain { if (slot != 1) closeExtraTab(slot) }
+
+    /** Re-posts a card for every live slot (notifications switched back on after an opt-out). */
+    internal fun resyncSlotNotifications() = onMain {
+        if (appCtx == null) return@onMain
+        web?.let { notifySlot(it, 1, if (sdkHeld.value) TabStatus.HELD else sdkStatus.value ?: return@let) }
+        extra.values.forEach { notifySlot(it.view, it.tab.id, if (it.tab.held) TabStatus.HELD else it.tab.status) }
+    }
 
     /**
      * browser_open on a named slot. Slot 1 is the SDK tab and takes [open] unchanged; 2..9 opens that numbered tab,

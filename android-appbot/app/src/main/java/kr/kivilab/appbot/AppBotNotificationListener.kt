@@ -23,6 +23,8 @@ class AppBotNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() { android.util.Log.i("AppBotCode", "listener connected") }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        // AppBot's own cards (slot cards, MCP status) never hold a one-time code: skip them so they do not churn the router.
+        if (sbn.packageName == packageName) return
         val extras = sbn.notification?.extras ?: return
         val title = extras.getCharSequence("android.title")?.toString().orEmpty()
         val text = allText(extras)
