@@ -35,11 +35,11 @@ object SessionExport {
         return c
     }
 
-    fun manifest(root: File, callerKey: String?): JSONObject {
+    fun manifest(root: File, scope: CallerScope?): JSONObject {
         val files = JSONArray(); val byId = HashMap<String, MutableSet<String>>()
         var rows = 0; var use = 0; var res = 0; var unmatched = 0
         root.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name }?.forEach { d ->
-            d.listFiles()?.filter { it.isFile && it.name.endsWith(".jsonl") && SessionTools.ownedBy(it, callerKey) }?.sortedBy { it.name }?.forEach { f ->
+            d.listFiles()?.filter { it.isFile && it.name.endsWith(".jsonl") && SessionTools.visible(it, scope) }?.sortedBy { it.name }?.forEach { f ->
                 val c = count(f.readText())
                 c.sessionId?.let { byId.getOrPut(it) { sortedSetOf() }.add(d.name) }
                 rows += c.rows; use += c.toolUse; res += c.toolResult; unmatched += c.unmatched

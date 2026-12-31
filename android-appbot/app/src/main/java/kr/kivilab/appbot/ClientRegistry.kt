@@ -165,9 +165,6 @@ class ClientRegistry(
         if (initializeClientInfo != null) s.clientInfo = initializeClientInfo
     }
 
-    /** The clientInfo this token's last initialize carried (name, version), or null. */
-    fun clientInfoFor(token: String): JSONObject? = sessions[digest(token)]?.clientInfo
-
     /** clientInfo per MCP session id: clients sharing one token must not rename each other's session files. */
     private val sessionClients = ConcurrentHashMap<String, JSONObject>()
     private val sessionClaudeIds = ConcurrentHashMap<String, String>()
@@ -177,11 +174,6 @@ class ClientRegistry(
     }
     fun clientInfoForSession(session: String?): JSONObject? = session?.let { sessionClients[it] }
     fun claudeSessionForSession(session: String?): String? = session?.let { sessionClaudeIds[it] }
-
-    /** The Claude client's own session id, sent once at initialize; later rows of the same token reuse it. */
-    private val claudeSessions = ConcurrentHashMap<String, String>()
-    fun claudeSessionFor(token: String): String? = claudeSessions[token]
-    fun rememberClaudeSession(token: String, id: String) { claudeSessions[token] = id }
 
     /** Count one on-load/intent-lock refusal against this token's live session (shown in /health sessions). */
     fun recordRefusal(token: String) { sessions[digest(token)]?.let { it.lockRefusals += 1 } }

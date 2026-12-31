@@ -26,7 +26,7 @@ class HippoOwnerTest {
     }
     private fun ask(token: String?, vararg argv: String) = JSONObject(
         HippoBroker.answer(listOf(token ?: "-") + argv) { a, key -> HippoCore.run(root, a, key) }.first)
-    private fun <T> launch(key: String, use: (String) -> T): T = HippoCallers.during(key) {
+    private fun <T> launch(key: String, use: (String) -> T): T = CallerScope.during(CallerScope(key, "client", null)) {
         val token = HippoCallers.issue()!!
         try { use(token) } finally { HippoCallers.release(token) }
     }
@@ -71,7 +71,7 @@ class HippoOwnerTest {
 
     @Test fun outsideAToolCallNoTokenIsGiven() {
         assertEquals(null, HippoCallers.issue())
-        HippoCallers.during("") { assertEquals(null, HippoCallers.issue()) }
+        CallerScope.during(null) { assertEquals(null, HippoCallers.issue()) }
     }
 
     @Test fun aHugeLineIsNotSearchedAndTheAnswerSaysSo() {

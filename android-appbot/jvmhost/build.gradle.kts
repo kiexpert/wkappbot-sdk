@@ -10,7 +10,7 @@ dependencies {
 }
 
 // Shared source set: copy exactly these app files (they must stay free of Android imports) and compile them here.
-val sharedFromApp = listOf("McpActionGate.kt", "GhCommentRule.kt", "GhPrBodyRule.kt", "GhShape.kt", "McpSessionIds.kt", "McpGateStage.kt", "AiPairing.kt", "ClientRegistry.kt", "HarnessVerdict.kt",
+val sharedFromApp = listOf("McpActionGate.kt", "GhCommentRule.kt", "GhPrBodyRule.kt", "GhShape.kt", "McpSessionIds.kt", "CallerScope.kt", "McpGateStage.kt", "AiPairing.kt", "ClientRegistry.kt", "HarnessVerdict.kt",
     "McpSessionRecorder.kt", "SessionLog.kt", "SessionExport.kt", "SessionPull.kt", "AiNotificationCore.kt", "GitHubWatchRegistry.kt", "AiMailbox.kt", "AiWake.kt", "NoticeFollow.kt", "ChatWakeRule.kt", "LocalAiTools.kt",
     "OutputBudget.kt", "ParityTable.kt", "BackgroundTasks.kt", "AgentDispatch.kt", "AgentCliNotices.kt", "CodeRouter.kt", "NotificationEventGate.kt", "McpArgs.kt", "RequiredSkills.kt", "GateReceipts.kt", "McpBackend.kt", "McpDispatcher.kt", "BrowserTabState.kt", "BrowserLensCore.kt", "BrowserLensLease.kt", "McpIsolatedDiagnostic.kt", "OwnerWriteConsent.kt", "ScreenSecret.kt",
     "FlowFormat.kt", "FlowBook.kt", "FlowRunner.kt", "FlowSteps.kt", "FlowDispatch.kt", "PhoneSteps.kt", "WkadbPolicy.kt", "WkadbGuestHost.kt", "PcmProbePolicy.kt", "ui/UiSlotHost.kt", "wkweb/WkwebHost.kt")

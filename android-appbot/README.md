@@ -78,6 +78,14 @@ core version, ChatGPT pairing, the fixed Cloudflare bridge, tokens, connected cl
 and the AI-notification settings) is under the collapsed **고급 설정** row on Home, which expands inline
 below the row and stays open when you come back from the AI-notification screen.
 
+## Recordings are kept per app
+
+Each app reads and searches only its own recordings (`session_list`, `session_read`, `session_export`, `session_pull`, `wkhippo`).
+An app is told apart by the client name it declares at `initialize`, fixed to the session number the phone issues; send that
+`Mcp-Session-Id` on every call. Several sessions of the same app read each other's recordings. A call with no session number is
+recorded as `unknown` and reads only that numberless record. This separates apps from each other by name; it is not protection
+against a hostile holder of the same token, who can declare any name.
+
 ## Connect a model
 
 1. Install the APK, open WKAppBot, acknowledge the Consent screen, then toggle the **손쉬운 사용

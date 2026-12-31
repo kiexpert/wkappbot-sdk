@@ -1453,9 +1453,11 @@ add_field_text() { add_field_attr text; }
 focus_add_field() {
   local i
   for i in 1 2 3 4; do
+    echo "add field tap $i: bounds=$(add_field_attr bounds)"
     tap_by_resid "settings_add_token_field" || true
     sleep 1
     [ "$(add_field_attr focused)" = "true" ] && return 0
+    recover_guide_tab && continue
     echo "add field not focused after tap $i (bounds=$(add_field_attr bounds), enabled=$(add_field_attr enabled)); nudging the list and tapping again"
     adb shell input swipe 540 1300 540 1050 200; sleep 1
   done
@@ -1488,7 +1490,6 @@ for from in here top slow; do
   done
 done
 [ -n "$FOUND_ADD_FIELD" ] || { echo "FAIL: settings_add_token_field not found after scrolling"; exit 1; }
-focus_add_field || echo "warn: the add field never reported focus; typing anyway (the read-back below decides)"
 # The token is written with commit() (synchronous), so a miss here means the UI taps did not take (the red run 48963651134 of PR 870: focus on MainActivity,
 # no crash, no token). The same run steps passed on main's run 48955524190. Type + tap is retried up to 3 times, each followed by a 6 s poll of the prefs.
 # Text typed before the keyboard's input connection is up is silently dropped (red run 50545749728: three attempts, no token): wait for the IME,
@@ -1535,6 +1536,7 @@ press_add_button() {
   tap_by_resid "settings_add_token_button" && return 0
   close_keyboard
   tap_by_resid "settings_add_token_button" && return 0
+  recover_guide_tab || true
   print_rows "button miss"
   find_add_field_again || echo "warn: the add field was not found again"
   if [ "$(add_field_text)" != "proof-second" ]; then
@@ -1552,6 +1554,30 @@ press_add_button() {
   done
   tap_by_resid_required "settings_add_token_button"
 }
+# Home has two tabs. On the SDK tab the dump shows only the tab strip (the web page hides from it), so every look at Settings comes back
+# empty (job 164100792708). Say what is on screen, go back to the guide ONCE, open Settings again and find the field; a second time fails the run.
+GUIDE_RECOVERED=""
+on_sdk_tab() {
+  row_shown "appbot_sdk_tab" || return 1
+  python3 - <<'PY'
+import sys, xml.etree.ElementTree as ET
+on = [n.get("resource-id") for n in ET.parse("ui.xml").iter("node") if n.get("selected") == "true"]
+sys.exit(0 if "appbot_sdk_tab" in on else 1)
+PY
+}
+recover_guide_tab() {
+  [ -z "$GUIDE_RECOVERED" ] && on_sdk_tab || return 1
+  GUIDE_RECOVERED=1
+  echo "the app is on the SDK tab, not the guide; screen: $(grep -o ' text="[^"]\+"' ui.xml | tr '\n' ' ')"
+  adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E "mCurrentFocus|mFocusedApp" || true
+  adb shell dumpsys input_method 2>/dev/null | tr -d '\r' | grep -m1 mInputShown || true
+  close_keyboard
+  tap_by_resid_required "appbot_guide_tab"
+  sleep 1
+  settings_open_required
+  find_add_field_again || echo "warn: the add field was not found again"
+}
+focus_add_field || echo "warn: the add field never reported focus; typing anyway (the read-back below decides)"
 TOKEN2=""
 for attempt in 1 2 3; do
   if [ "$attempt" -gt 1 ]; then
@@ -1710,6 +1736,28 @@ MISSING="$(as_token2 session_read '{"client":"unknown","file":"no-such-session.j
 [ "$FOREIGN" = "$MISSING" ] && printf '%s' "$FOREIGN" | grep -q '"error":"not_found"' || { echo "FAIL: a foreign session file did not answer like a missing one: $FOREIGN"; exit 1; }
 mcp_tool session_read "$OWN_FIRST" | grep -q '"ok":true' || { echo "FAIL: the owner can no longer read its own session file"; exit 1; }
 echo "PASS: session_list and session_read are scoped to the authenticated caller (a foreign file reads as not_found)"
+
+# Two apps on ONE token keep their recordings apart: each initializes under its own client name and sees only that name's files.
+app_session() { # app_session NAME -> the Mcp-Session-Id of an initialize with that clientInfo name
+  curl -s -D - -o /dev/null -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"$1\",\"version\":\"1\"}}}" "$URL" | tr -d '\r' | awk -F': ' 'tolower($1)=="mcp-session-id"{print $2}'
+}
+as_app() { # as_app SESSION TOOL ARGS -> the reply's text
+  curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Mcp-Session-Id: $1" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$2\",\"arguments\":$3}}" "$URL" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["content"][0]["text"])'
+}
+APP_A="$(app_session scope-app-a)"; APP_B="$(app_session scope-app-b)"
+[ -n "$APP_A" ] && [ -n "$APP_B" ] || { echo "FAIL: initialize did not issue the two app sessions"; exit 1; }
+A_LIST="$(as_app "$APP_A" session_list '{}')"; B_LIST="$(as_app "$APP_B" session_list '{}')"
+A_LIST="$A_LIST" B_LIST="$B_LIST" python3 - <<'PYAPPS'
+import json, os
+for name, listed in (("scope-app-a", "A_LIST"), ("scope-app-b", "B_LIST")):
+    rows = json.loads(os.environ[listed]).get("sessions", [])
+    assert rows and {r["client"] for r in rows} == {name}, (name, "sees", sorted({r["client"] for r in rows}))
+print("apps: each of two client names on one token lists only its own recordings")
+PYAPPS
+A_FIRST="$(printf '%s' "$A_LIST" | python3 -c 'import json,sys; x=json.load(sys.stdin)["sessions"][0]; print(json.dumps({"client":x["client"],"file":x["file"],"maxBytes":4096}))')"
+CROSS="$(as_app "$APP_B" session_read "$A_FIRST")"
+printf '%s' "$CROSS" | grep -q '"error":"not_found"' || { echo "FAIL: one app read another app's recording: $(printf '%s' "$CROSS" | head -c 120)"; exit 1; }
+echo "PASS: recordings of two apps on one token stay apart"
 PAGE="$(mcp_tool session_list '{"limit":1}')"
 printf '%s' "$PAGE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert len(d["sessions"])==1 and d["total"]>=1 and (d["total"]==1 or d["nextOffset"]==1), d' || { echo "FAIL: session_list does not honour limit: $PAGE"; exit 1; }
 echo "PASS: session_list answers a page and the total"

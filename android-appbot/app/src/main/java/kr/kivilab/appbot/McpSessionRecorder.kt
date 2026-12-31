@@ -29,21 +29,20 @@ class McpSessionRecorder(
     fun hide(secrets: List<String>) { if (secrets.isNotEmpty()) runCatching { log().hide(secrets) } }
 
     /** [record] is the request as it may be written; [req] is what the judge reads. */
-    fun begin(req: JSONObject, token: String, uid: Int?, pkg: String?, header: String?, record: JSONObject = req): Rec? {
+    fun begin(req: JSONObject, token: String, uid: Int?, pkg: String?, header: String?, record: JSONObject = req, client: String? = null): Rec? {
         val method = req.optString("method")
         if (method != "initialize" && method != "tools/call") return null
         val params = req.optJSONObject("params") ?: JSONObject()
         val ci = (if (method == "initialize") params.optJSONObject("clientInfo") else null)
-            ?: clients.clientInfoForSession(header) ?: clients.clientInfoFor(token)
+            ?: clients.clientInfoForSession(header)
         // a Claude client may pass its own session id (initialize clientInfo._meta / params._meta) and the tool_use id of the call (params._meta)
         val meta = params.optJSONObject("_meta")
         val claudeSid = (meta?.optString("claudeSessionId") ?: ci?.optJSONObject("_meta")?.optString("claudeSessionId"))?.takeIf { it.isNotEmpty() && it.length <= 128 }
-            ?: clients.claudeSessionForSession(header) ?: clients.claudeSessionFor(token)
+            ?: clients.claudeSessionForSession(header)
         if (method == "initialize") {
-            if (claudeSid != null) clients.rememberClaudeSession(token, claudeSid)
             if (header != null) clients.rememberSessionClient(header, params.optJSONObject("clientInfo"), claudeSid)
         }
-        val caller = Caller(ci?.optString("name")?.ifEmpty { null }, ci?.optString("version")?.ifEmpty { null }, pkg, uid, claudeSid, SessionLog.ownerKey(token))
+        val caller = Caller(ci?.optString("name")?.ifEmpty { null }, ci?.optString("version")?.ifEmpty { null }, pkg, uid, claudeSid, SessionLog.ownerKey(token), client)
         val claudeToolUseId = meta?.optString("claudeToolUseId")?.takeIf { it.isNotEmpty() } ?: meta?.optString("claudecode/toolUseId")?.takeIf { it.isNotEmpty() }
         val sid = header?.takeIf { it.isNotBlank() } ?: SessionLog.derivedSessionId(token, caller.name)
         val transcript = log()
