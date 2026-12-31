@@ -23,7 +23,9 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
         val streamsNotBegun: Long = 0,
         // Additive reason counters beside dropped_clips / finals_from_live_words: they never change those totals.
         val droppedBracketRemark: Long = 0, val droppedArchiveRefusal: Long = 0, val droppedNoLive: Long = 0,
-        val fromLiveDecodeNull: Long = 0, val finalLimitHits: Long = 0) {
+        val fromLiveDecodeNull: Long = 0, val finalLimitHits: Long = 0, val collapsedRepeatLoop: Long = 0,
+        /** Repeat count of the last folded final ([FinalFold.repeats]), a diagnostic value without any text. */
+        val collapsedRepeatLast: Int = 0) {
         /** One additive reason counter, by name. */
         fun reason(kind: Reason): Long = when (kind) {
             Reason.DROPPED_BRACKET_REMARK -> droppedBracketRemark
@@ -31,6 +33,7 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
             Reason.DROPPED_NO_LIVE -> droppedNoLive
             Reason.FROM_LIVE_DECODE_NULL -> fromLiveDecodeNull
             Reason.FINAL_LIMIT_HIT -> finalLimitHits
+            Reason.COLLAPSED_REPEAT_LOOP -> collapsedRepeatLoop
         }
     }
 
@@ -93,7 +96,9 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
         DROPPED_ARCHIVE_REFUSAL(ThreadTag.ARCHIVE, "dropped_archive_refusal"),
         DROPPED_NO_LIVE(ThreadTag.FINAL_QUEUE, "dropped_no_live"),
         FROM_LIVE_DECODE_NULL(ThreadTag.FINAL_QUEUE, "from_live_decode_null"),
-        FINAL_LIMIT_HIT(ThreadTag.FINAL_QUEUE, "final_limit_hits")
+        FINAL_LIMIT_HIT(ThreadTag.FINAL_QUEUE, "final_limit_hits"),
+        /** A decoded final that was one phrase repeated over and over was archived as that phrase once. */
+        COLLAPSED_REPEAT_LOOP(ThreadTag.ARCHIVE, "collapsed_repeat_loop")
     }
 
     @Synchronized fun reason(kind: Reason) {
@@ -103,7 +108,13 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
             Reason.DROPPED_NO_LIVE -> state.copy(droppedNoLive = state.droppedNoLive + 1)
             Reason.FROM_LIVE_DECODE_NULL -> state.copy(fromLiveDecodeNull = state.fromLiveDecodeNull + 1)
             Reason.FINAL_LIMIT_HIT -> state.copy(finalLimitHits = state.finalLimitHits + 1)
+            Reason.COLLAPSED_REPEAT_LOOP -> state.copy(collapsedRepeatLoop = state.collapsedRepeatLoop + 1)
         }
+    }
+
+    /** The repeat count of a folded final, beside its count: lets the speech-rate line be checked against real use. */
+    @Synchronized fun repeatCollapsed(repeats: Int) {
+        if (repeats > 0) state = state.copy(collapsedRepeatLast = repeats)
     }
 
     @Synchronized fun streamBegun() {
@@ -254,6 +265,8 @@ internal object DictationLiveReport {
                 .put("dropped_no_live", i.stats.droppedNoLive)
                 .put("from_live_decode_null", i.stats.fromLiveDecodeNull)
                 .put("final_limit_hits", i.stats.finalLimitHits)
+                .put("collapsed_repeat_loop", i.stats.collapsedRepeatLoop)
+                .put("collapsed_repeat_last", i.stats.collapsedRepeatLast)
                 // The same additive counters grouped by the worker thread that observes them.
                 .put("reason_threads", JSONObject().apply {
                     for (tag in DictationLiveStats.ThreadTag.entries) put(tag.key, JSONObject().apply {
