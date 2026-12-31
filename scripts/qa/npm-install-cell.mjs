@@ -140,20 +140,30 @@ async function updatePacked() {
   need(newer(target, '1.2.17'), `the packed package is ${target}, not above 1.2.17: nothing to update to`);
   serve(PACKAGE, target);
   need((await step('wkappbot-code update', 'wkappbot-code', ['update', '--no-npm'])).rc === 0, 'update failed');
+  await oldSetupEnded(); // before anything is judged
   need(installed() === target, `update left ${installed()}, the target is ${target}`);
   await tally();
   await nothingMoreFetched();
 }
-// The published 1.2.17 starts a worker on its first command that fetches the five programs; an update cannot take that
-// back. So: wait until that worker has ended, note what the prefix holds, and the new version must not add to it.
-async function nothingMoreFetched() {
+// A doctor output that shows its count line and no wait that is still open. "background setup finished" is printed only by
+// the call that itself waited on a living worker; once the worker is gone the command says nothing about it.
+function setupOver(out) {
+  if (!/doctor: \d+ PASS/.test(out)) return false;
+  const open = Math.max(out.lastIndexOf('still running'), out.lastIndexOf('waiting for the background setup to finish'));
+  return open < 0 || out.indexOf('background setup finished', open) >= 0;
+}
+async function oldSetupEnded() {
   const started = Date.now();
   let ended = false;
   while (!ended && Date.now() - started < 600_000) {
-    ended = (await step('doctor, is the old setup over', 'wkappbot-code', ['doctor'])).out.includes('background setup finished');
+    ended = setupOver((await step('doctor, is the old setup over', 'wkappbot-code', ['doctor'])).out);
     if (!ended) await new Promise((r) => setTimeout(r, 30_000));
   }
-  need(ended, 'doctor never said "background setup finished"');
+  need(ended, 'the background setup of the old version did not end');
+}
+// The published 1.2.17 starts a worker on its first command that fetches the five programs; an update cannot take that
+// back. So, once that worker has ended: note what the prefix holds, and the new version must not add to it.
+async function nothingMoreFetched() {
   const before = held();
   console.log(`node_modules of the prefix when that setup ended: ${before.join(' ')}`);
   need((await step('new version: install --no-npm', 'wkappbot-code', ['install', '--no-npm'])).rc === 0, 'installer of the new version failed');
