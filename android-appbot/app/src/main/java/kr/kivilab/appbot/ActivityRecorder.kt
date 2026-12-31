@@ -11,6 +11,8 @@ internal object ActivityRecorder {
     const val MAX_SESSIONS = 64
     /** A session whose last tool call is this recent reads as running on its card. */
     const val RUNNING_MS = 60_000L
+    /** Seats not used for a day drop off the cards. */
+    const val STALE_MS = 24L * 3600_000
 
     const val STATE_QUEUED = "queued"
     const val STATE_RUNNING = "running"
@@ -61,11 +63,11 @@ internal object ActivityRecorder {
         seat.lastUsedAt = at
     }
 
-    @Synchronized fun features(): List<ActivityCardCore.Feature> =
-        features.values.map { ActivityCardCore.Feature(it.feature, it.label, it.state, it.lastUsedAt) }
+    @Synchronized fun features(now: Long = System.currentTimeMillis()): List<ActivityCardCore.Feature> =
+        features.values.filter { now - it.lastUsedAt <= STALE_MS }.map { ActivityCardCore.Feature(it.feature, it.label, it.state, it.lastUsedAt) }
 
     @Synchronized fun sessions(now: Long = System.currentTimeMillis()): List<ActivityCardCore.Session> =
-        sessions.values.map {
+        sessions.values.filter { now - it.lastUsedAt <= STALE_MS }.map {
             val state = when {
                 it.tools == 0 -> STATE_QUEUED
                 now - it.lastUsedAt <= RUNNING_MS -> STATE_RUNNING

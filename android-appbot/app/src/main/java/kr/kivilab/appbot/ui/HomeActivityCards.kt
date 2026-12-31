@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,6 +48,7 @@ internal fun HomeActivityCards(onOpenSlot: (Int) -> Unit) {
         }
     }
     val gate = remember { ActivityCardCore.OrderGate() }
+    val listState = rememberLazyListState()
     var cards by remember { mutableStateOf(gate.shown()) }
     LaunchedEffect(latest) {
         val now = SystemClock.elapsedRealtime()
@@ -54,8 +56,15 @@ internal fun HomeActivityCards(onOpenSlot: (Int) -> Unit) {
         val wait = gate.pendingMs(now)
         if (wait > 0) {
             delay(wait)
+            // Respect the owner's scroll: a reorder waits until the strip is no longer being scrolled.
+            while (listState.isScrollInProgress) delay(100)
             cards = gate.submit(SystemClock.elapsedRealtime(), latest)
         }
+    }
+    // At the very start of the strip keep the new first card in view; a scrolled owner is never moved.
+    LaunchedEffect(cards) {
+        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 && !listState.isScrollInProgress)
+            listState.scrollToItem(0)
     }
     Column(modifier = Modifier.fillMaxWidth().testTag("home_activity_cards"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("최근 사용", style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("home_activity_title"))
@@ -65,6 +74,7 @@ internal fun HomeActivityCards(onOpenSlot: (Int) -> Unit) {
             return@Column
         }
         LazyRow(
+            state = listState,
             modifier = Modifier.fillMaxWidth().testTag("home_activity_row"),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {

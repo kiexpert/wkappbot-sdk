@@ -109,12 +109,18 @@ internal object ActivityCardCore {
      */
     fun sanitize(raw: String?, max: Int = MAX_LABEL_CHARS): String {
         if (raw.isNullOrEmpty()) return ""
+        // Line breaks become spaces; controls and invisible format characters (zero-width, BiDi) are
+        // dropped BEFORE any masking, so they can never split a keyword past a pattern or spoof a label.
         var t = raw.map { if (it == '\n' || it == '\r' || it == '\t') ' ' else it }
-            .filter { !it.isISOControl() }.joinToString("")
+            .filter { !it.isISOControl() && Character.getType(it) != Character.FORMAT.toInt() }.joinToString("")
         t = t.replace(Regex("(?i)\\b([a-z][a-z0-9+.-]*://)[^\\s/@]+@")) { it.groupValues[1] }
         t = t.replace(Regex("(?i)\\b([a-z][a-z0-9+.-]*://[^\\s?#]+)[?#]\\S*")) { it.groupValues[1] }
-        t = t.replace(Regex("(?i)\\b(password|passwd|pwd|token|secret|otp|cvc|cvv|code|key)=[^\\s&]*"), " ")
-        t = t.replace(Regex("\\S*[?#]\\S*[=&]\\S*"), " ")
+        // Any query or fragment token is dropped (OAuth callbacks carry access_token in the #fragment).
+        t = t.replace(Regex("\\S*[?#]\\S*"), " ")
+        // key=value secrets: password, tokens, signatures, API keys, session ids, OTPs.
+        t = t.replace(Regex("(?i)\\b(password|passwd|pwd|passcode|token|access_token|refresh_token|id_token|secret|apikey|api_key|session|sig|signature|auth|bearer|otp|cvc|cvv|code|key)=[^\\s&\"]*"), " ")
+        // Bare credential shapes: GitHub tokens, OpenAI keys, Google API keys, JWTs.
+        t = t.replace(Regex("\\b(gh[pousr]_[A-Za-z0-9]{6,}|github_pat_[A-Za-z0-9_]{6,}|sk-[A-Za-z0-9_-]{6,}|AIza[A-Za-z0-9_-]{6,}|eyJ[A-Za-z0-9_-]{6,}\\.[A-Za-z0-9_.-]*)\\b"), " ")
         t = t.replace(Regex("\\s+"), " ").trim()
         return t.take(max)
     }

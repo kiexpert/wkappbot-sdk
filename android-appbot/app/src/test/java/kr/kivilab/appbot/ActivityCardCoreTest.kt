@@ -119,6 +119,19 @@ class ActivityCardCoreTest {
         assertFalse(text.contains("\n"))
     }
 
+    @Test fun fragmentsBareTokensAndZeroWidthSecretsAreErased() {
+        val frag = ActivityCardCore.sanitize("https://cb.example/#access_token=SECRET123&x=1")
+        assertFalse(frag, frag.contains("SECRET123"))
+        assertFalse(frag, frag.contains("#"))
+        val bare = ActivityCardCore.sanitize("ghp_ABCDEF123456 sk-proj123456 AIzaSyABC123456 eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig")
+        for (secret in listOf("ghp_ABCDEF123456", "sk-proj123456", "AIzaSyABC123456", "eyJhbGciOiJIUzI1NiJ9")) {
+            assertFalse(secret, bare.contains(secret))
+        }
+        // A zero-width character cannot split a keyword past the masking pattern.
+        val zw = ActivityCardCore.sanitize("pass\u200Bword=hunter2")
+        assertFalse(zw, zw.contains("hunter2"))
+    }
+
     @Test fun sanitizeIsOneLineAndCapped() {
         val s = ActivityCardCore.sanitize("  hello\t\nworld  ", max = 8)
         assertEquals("hello wo", s)
@@ -192,14 +205,14 @@ class ActivityCardCoreTest {
         s = ActivityRecorder.sessions(2_000 + ActivityRecorder.RUNNING_MS)
         assertEquals("running", s[0].state)
         assertEquals(1, s[0].toolCount)
-        assertEquals("dictation", ActivityRecorder.features().single().feature)
-        assertEquals("완료", ActivityRecorder.features().single().state)
+        assertEquals("dictation", ActivityRecorder.features(2_000).single().feature)
+        assertEquals("완료", ActivityRecorder.features(2_000).single().state)
 
         ActivityRecorder.noteToolCall("j1", "Claude", "a11y_click", ok = false, at = 3_000)
         s = ActivityRecorder.sessions(3_000 + ActivityRecorder.RUNNING_MS + 1)
         assertEquals("idle", s[0].state)
         assertEquals(2, s[0].toolCount)
-        assertEquals("오류", ActivityRecorder.features().first { it.feature == "a11y" }.state)
+        assertEquals("오류", ActivityRecorder.features(3_000).first { it.feature == "a11y" }.state)
 
         // One seat per journal id: another call of the same session never makes a second seat.
         ActivityRecorder.noteToolCall("j1", "Claude", "browser_open", at = 4_000)
@@ -207,7 +220,10 @@ class ActivityCardCoreTest {
         // A call without a verified session still records its feature, but creates no session seat.
         ActivityRecorder.noteToolCall(null, null, "wkadb_create", at = 5_000)
         assertEquals(1, ActivityRecorder.sessions(5_000).size)
-        assertTrue(ActivityRecorder.features().any { it.feature == "wkadb" })
+        assertTrue(ActivityRecorder.features(5_000).any { it.feature == "wkadb" })
+        // A seat unused for more than a day drops off the cards.
+        assertTrue(ActivityRecorder.sessions(5_000 + ActivityRecorder.STALE_MS + 1).isEmpty())
+        assertTrue(ActivityRecorder.features(5_000 + ActivityRecorder.STALE_MS + 1).isEmpty())
     }
 
     @Test fun recorderLabelsAreSanitized() {
