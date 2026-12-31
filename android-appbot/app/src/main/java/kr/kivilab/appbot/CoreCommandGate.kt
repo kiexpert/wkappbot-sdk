@@ -3,6 +3,7 @@ package kr.kivilab.appbot
 import android.content.Context
 import kr.kivilab.appbot.guard.LiteShellGate
 import org.json.JSONObject
+import java.io.File
 
 /** Defense in depth for existing command paths, not a sandbox or a shell execution API. */
 internal object CoreCommandGate {
@@ -36,10 +37,12 @@ internal object CoreCommandGate {
 
     /**
      * Why a command may not run, or null. The one judgement for `exec` over MCP and for a program python3 asks the app
-     * to start: [shellText] is the text a shell or runtime would get, [line] the line the harness judges.
+     * to start: [shellText] is the text a shell or runtime would get, [line] the line the harness judges, and [start] the
+     * folder it starts in (the work folder for `exec`, the files folder for `sh`).
      */
-    fun refusal(ctx: Context, line: String, shellText: String?): String? = when {
-        shellText != null && namesPrivateData(shellText, ctx.packageName) ->
+    fun refusal(ctx: Context, line: String, shellText: String?, start: File = ExecTool.workDir(ctx)): String? = when {
+        shellText != null && (namesPrivateData(shellText, ctx.packageName) ||
+            PrivatePaths.names(shellText, start, ExecTool.home(ctx.filesDir), ctx.filesDir)) ->
             "WKAppBot harness refused the command: it names the app's private data."
         validate(ctx, line) != null -> "WKAppBot harness refused the command or could not verify it."
         else -> null

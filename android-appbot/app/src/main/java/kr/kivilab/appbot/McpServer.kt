@@ -1154,7 +1154,8 @@ class McpServer : Service() {
             }
             // A GitHub write is judged once, as its gh command (below): its JSON argv says nothing the gh line does not.
             val githubWrite = GitHubWriteTools.owns(argv) || GitHubReviewLifecycle.owns(argv)
-            if (!githubWrite) CoreCommandGate.refusal(applicationContext, bundledLine ?: CoreCommandGate.cliLine(judged, shell ?: execRun?.command), shellText)
+            if (!githubWrite) CoreCommandGate.refusal(applicationContext, bundledLine ?: CoreCommandGate.cliLine(judged, shell ?: execRun?.command), shellText,
+                if (shell != null) applicationContext.filesDir else ExecTool.workDir(applicationContext))
                 ?.let { return textResult(it, true) }
             // Every local file the judged node script loads is judged on its own, with the same gate, before anything runs.
             // Every GitHub write is also judged as the gh command that means the same, whole.
