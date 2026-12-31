@@ -29,10 +29,10 @@ fi
 
 # Cron fallback: compare with the core sha kih bin/ was last published from.
 last=""
+# Asked from the API, which follows the path through the whole history: a shallow clone lost the record once kih had
+# moved more than its depth past the last publish, and every hourly run then built everything again.
 if [ -n "${KIH_TOKEN:-}" ]; then
-  git clone --quiet --depth 200 --filter=blob:none --no-checkout \
-    "https://x-access-token:${KIH_TOKEN}@github.com/kiexpert/wkappbot-kih.git" kih-log
-  last="$(git -C kih-log log -1 --format=%B --grep='WKAppBot@' -- bin/MANIFEST.md \
+  last="$(GH_TOKEN="$KIH_TOKEN" gh api "repos/kiexpert/wkappbot-kih/commits?path=bin/MANIFEST.md&per_page=100" --jq '.[].commit.message' \
           | grep -oE 'WKAppBot@[0-9a-f]{40}' | head -1 | cut -d@ -f2 || true)"
 fi
 echo "core main: $sha; kih bin/ last published from: ${last:-unknown}"
