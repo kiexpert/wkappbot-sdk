@@ -71,8 +71,14 @@ class GitHubWatchNoticeTest {
         val cannotWrite=AiMailboxFile.attachWriter(AiMailbox(),blocked)
         assertFalse(cannotWrite())
         val corrupt=java.io.File(dir,"corrupt.json").apply{writeText("not-json")}
-        assertFalse(AiMailboxFile.attachWriter(AiMailbox(),corrupt)())
-        assertEquals("not-json",corrupt.readText())
+        val recovered=AiMailbox{100L};recovered.sync(listOf(pair))
+        val writer=AiMailboxFile.attachWriter(recovered,corrupt){1000L}
+        assertTrue(recovered.outsidePairing("a","github","synthetic notice","synthetic-recovery"));assertTrue(writer());assertEquals("not-json",dir.listFiles()!!.single{it.name.startsWith("corrupt.json.corrupt-")}.readText())
+        val restored=AiMailbox{200L};assertTrue(restored.restore(corrupt.readText(),1100L));restored.sync(listOf(pair));assertEquals("synthetic notice",restored.receive("a","session",waitMs=0).single().text)
+        val retry=java.io.File(dir,"retry.json").apply{writeText("bad-json")};var attempts=0
+        val retryWrite=AiMailboxFile.attachWriter(AiMailbox(),retry,moveCorrupt={old,backup-> ++attempts>2 && old.renameTo(backup)}){1000L}
+        assertFalse(retryWrite());assertEquals("bad-json",retry.readText());assertTrue(retryWrite())
+        assertEquals("bad-json",dir.listFiles()!!.single{it.name.startsWith("retry.json.corrupt-")}.readText())
         dir.deleteRecursively()
     }
 }

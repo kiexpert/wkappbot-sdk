@@ -26,18 +26,20 @@ function normalize(rows) {
 }
 
 // Called by DeviceConnection only from its currently authenticated owner socket and under DO serialization.
-export async function applyWatchSync(storage, frame, stillCurrent) {
-  if (!exact(frame,["type","revision","nonce","rows"]) || frame.type !== "watch_sync" ||
-      !Number.isSafeInteger(frame.revision) || frame.revision < 1 || !NONCE.test(frame.nonce || "")) return {ok:false,reason:"invalid"};
+export async function applyWatchSync(storage, frame, stillCurrent, expectedEpoch) {
+  if (!exact(frame,["type","epoch","revision","nonce","rows"]) || frame.type !== "watch_sync" ||
+      typeof expectedEpoch !== "string" || !NONCE.test(expectedEpoch) || frame.epoch !== expectedEpoch ||
+      !Number.isSafeInteger(frame.revision) || frame.revision < 0 || !NONCE.test(frame.nonce || "")) return {ok:false,reason:"invalid"};
   const rows=normalize(frame.rows);
-  if(!rows) return {ok:false,reason:"invalid"};
+  if(!rows || (frame.revision===0 && rows.length!==0)) return {ok:false,reason:"invalid"};
   const old=await storage.get(KEY);
   if(!stillCurrent())return {ok:false,reason:"stale_socket"};
   if(old && (!Number.isSafeInteger(old.revision)||!Array.isArray(old.rows)))return {ok:false,reason:"store_invalid"};
-  if(old?.revision>frame.revision)return {ok:false,reason:"stale_revision"};
-  if(old?.revision===frame.revision && JSON.stringify(old.rows)!==JSON.stringify(rows))return {ok:false,reason:"revision_conflict"};
-  if(old?.revision!==frame.revision) await storage.put(KEY,{revision:frame.revision,rows});
-  return {ok:true,revision:frame.revision,nonce:frame.nonce};
+  const same=old?.epoch===expectedEpoch;
+  if(same && old.revision>frame.revision)return {ok:false,reason:"stale_revision"};
+  if(same && old.revision===frame.revision && JSON.stringify(old.rows)!==JSON.stringify(rows))return {ok:false,reason:"revision_conflict"};
+  if(!same || old.revision!==frame.revision) await storage.put(KEY,{epoch:expectedEpoch,revision:frame.revision,rows});
+  return {ok:true,epoch:expectedEpoch,revision:frame.revision,nonce:frame.nonce};
 }
 
 // Only non-content facts from the verified GitHub webhook reach this internal lookup.

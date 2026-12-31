@@ -609,6 +609,7 @@ class McpServer : Service() {
             if (method == "POST" && path == GitHubNotice.PATH) {
                 val fromBridge = headers["x-appbot-bridge-proof"] == DeviceBridge.proof
                 val status=if(fromBridge && runCatching{JSONObject(requestBody).optBoolean("registry",false)}.getOrDefault(false)) {
+                    if(!GitHubWatchAndroid.reconcileRevocations(applicationContext)){respond(writer,503,"");return}
                     AiNotificationTools.syncRegistered(applicationContext)
                     val ids=AiNotificationTools.registeredPairings(applicationContext).map{it.id}.toSet()
                     GitHubNotice.deliver(requestBody,AiNotificationTools.mailbox,GitHubWatchAndroid.registry(applicationContext),ids,{ AiMailboxFile.flushNow() }) { id,repo ->

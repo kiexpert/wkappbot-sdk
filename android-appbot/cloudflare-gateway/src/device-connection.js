@@ -212,6 +212,22 @@ export class DeviceConnection {
     if (ws !== this.onlineSocket() || typeof message !== "string") return;
     let msg;
     try { msg = JSON.parse(message); } catch { return; }
+    if (msg.type === "watch_sync_hello") {
+      if (message.length>2048 || Object.keys(msg).length!==2 || typeof msg.nonce!=="string" || !/^[A-Za-z0-9_-]{16,80}$/.test(msg.nonce)) return;
+      return this.ctx.blockConcurrencyWhile(async () => {
+        if (ws!==this.onlineSocket()) return;
+        if (this.env.GITHUB_WATCH_REGISTRY_ENABLED!=="1") {
+          try { ws.send(JSON.stringify({type:"watch_sync_ready",nonce:msg.nonce,ok:false,reason:"disabled"})); } catch {}
+          return;
+        }
+        try {
+          const previous=ws.deserializeAttachment()||{};
+          const epoch=previous.watchEpoch||crypto.randomUUID();
+          if(!previous.watchEpoch)ws.serializeAttachment({...previous,watchEpoch:epoch});
+          ws.send(JSON.stringify({type:"watch_sync_ready",nonce:msg.nonce,ok:true,epoch}));
+        } catch {}
+      });
+    }
     if (msg.type === "watch_sync") {
       if (message.length > WATCH_BODY) return;
       if (this.env.GITHUB_WATCH_REGISTRY_ENABLED !== "1") {
@@ -221,9 +237,9 @@ export class DeviceConnection {
       }
       return this.ctx.blockConcurrencyWhile(async () => {
         if (ws !== this.onlineSocket()) return;
-        const out = await applyWatchSync(this.ctx.storage, msg, () => ws === this.onlineSocket());
+        const out = await applyWatchSync(this.ctx.storage, msg, () => ws === this.onlineSocket(), ws.deserializeAttachment()?.watchEpoch);
         if (ws === this.onlineSocket()) {
-          try { ws.send(JSON.stringify({ type: "watch_sync_ack", revision: msg.revision, nonce: msg.nonce, ...out })); } catch {}
+          try { ws.send(JSON.stringify({ type: "watch_sync_ack", epoch: msg.epoch, revision: msg.revision, nonce: msg.nonce, ...out })); } catch {}
         }
       });
     }

@@ -61,19 +61,19 @@ class GitHubWatchRegistryTest {
 
     @Test fun snapshotNeverCarriesPairingIdentityAndRevisionSurvivesRestart(){
         val mem=Mem();val a=GitHubWatchRegistry(mem)
-        assertNull(a.snapshot("synthetic_nonce_0001"))
+        assertEquals(0L,a.snapshot("synthetic_nonce_0001","synthetic_epoch_0001")!!.getLong("revision"))
         val one=a.register(repo,spec).watch!!;a.register(peer,spec)
-        val snap=a.snapshot("synthetic_nonce_0001")!!
+        val snap=a.snapshot("synthetic_nonce_0001","synthetic_epoch_0001")!!
         assertEquals(2L,snap.getLong("revision"))
         assertEquals(1,snap.getJSONArray("rows").length())
         assertFalse(snap.toString().contains("pair-a"));assertFalse(snap.toString().contains("pair-b"))
         val b=GitHubWatchRegistry(mem)
         assertTrue(b.remove("pair-a",one.id).ok)
-        val next=b.snapshot("synthetic_nonce_0002")!!
+        val next=b.snapshot("synthetic_nonce_0002","synthetic_epoch_0001")!!
         assertEquals(3L,next.getLong("revision"))
         assertEquals(1,next.getJSONArray("rows").length())
         assertTrue(b.acceptVerifiedFact(f,setOf("pair-b")).recipients.contains("pair-b"))
-        assertEquals(3L,b.snapshot("synthetic_nonce_0003")!!.getLong("revision"))
+        assertEquals(3L,b.snapshot("synthetic_nonce_0003","synthetic_epoch_0001")!!.getLong("revision"))
     }
 
     @Test fun unwatchCompletionOrdersBeforeSubsequentEnqueue(){
@@ -100,5 +100,14 @@ class GitHubWatchRegistryTest {
             assertTrue(r.acceptVerifiedFact(f,setOf("pair-a")){enqueued++;true}.ok)
             assertEquals(0,enqueued)
         }finally{release.countDown();pool.shutdownNow()}
+    }
+    @Test fun explicitlyRevokedPairingStopsBlockingOthers() {
+        val mem=Mem();val a=GitHubWatchRegistry(mem);a.register(repo,spec);a.register(peer,spec)
+        assertFalse(a.acceptVerifiedFact(f,setOf("pair-b")).ok)
+        mem.fail=true;assertFalse(a.removePairings(setOf("pair-a")).ok);assertEquals(1,a.list("pair-a")!!.size)
+        mem.fail=false;assertTrue(a.removePairings(setOf("pair-a")).ok)
+        val b=GitHubWatchRegistry(mem);val admission=b.acceptVerifiedFact(f,setOf("pair-b"))
+        assertTrue(admission.ok);assertEquals(setOf("pair-b"),admission.recipients)
+        assertEquals("already_absent",b.removePairings(setOf("pair-a")).reason)
     }
 }

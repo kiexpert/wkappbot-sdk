@@ -19,10 +19,8 @@ import kotlin.concurrent.thread
 
 /** Private registration state. A remote AI can propose only for its own verified pairing. */
 internal object GitHubWatchAndroid {
-    data class Draft(val id:String,val pairing:AiPairing,val scope:GitHubWatchRegistry.Scope,val spec:GitHubWatchRegistry.Spec,val revokeId:String?=null)
     @Volatile private var instance:GitHubWatchRegistry?=null
-    private val pending=LinkedHashMap<String,Draft>()
-    private const val MAX_PENDING=16
+    private val pending=GitHubWatchDraftQueue(android.os.SystemClock::elapsedRealtime)
     fun registry(ctx:Context):GitHubWatchRegistry=instance?:synchronized(this){
         instance?:GitHubWatchRegistry(object:GitHubWatchRegistry.Store{
             private val prefs by lazy {
@@ -36,6 +34,19 @@ internal object GitHubWatchAndroid {
             override fun write(value:String)=prefs.edit().putString("watches",value).commit()
         }).also{instance=it}
     }
+    /** Retry durable revocation markers outside both credential-store locks. */
+    fun reconcileRevocations(ctx:Context,notify:Boolean=true):Boolean=runCatching {
+        val named=ClientSessions.watchRevocations(ctx)
+        val oauth=ChatGptOAuth.watchRevocations(ctx)
+        val ids=named+oauth
+        if(ids.isEmpty())return@runCatching true
+        val result=registry(ctx).removePairings(ids)
+        if(!result.ok)return@runCatching false
+        if(named.isNotEmpty())ClientSessions.ackWatchRevocations(ctx,named)
+        if(oauth.isNotEmpty())ChatGptOAuth.ackWatchRevocations(ctx,oauth)
+        if(result.reason=="removed" && notify)DeviceBridge.notifyWatchesChanged(ctx)
+        true
+    }.getOrDefault(false)
     private fun failure(reason:String)=JSONObject().put("ok",false).put("reason",reason)
     private fun row(w:GitHubWatchRegistry.Watch)=JSONObject().put("id",w.id).put("repo",w.scope.repo)
         .put("repoId",w.scope.repoId).put("pull",w.spec.pull?:JSONObject.NULL)
@@ -65,12 +76,8 @@ internal object GitHubWatchAndroid {
                 val mine=registry(ctx).list(pairing.id)?:return failure("store_unavailable")
                 val existing=mine.firstOrNull{it.scope==scope&&it.spec==spec}
                 if(existing!=null){DeviceBridge.notifyWatchesChanged(ctx);return JSONObject().put("ok",true).put("watch",row(existing))}
-                val draft=synchronized(this){
-                    pending.values.firstOrNull{it.scope==scope&&it.spec==spec&&it.revokeId==null}?:run {
-                        if(pending.size>=MAX_PENDING)return failure("pending_limit")
-                        Draft(UUID.randomUUID().toString(),pairing,scope,spec).also{pending[it.id]=it}
-                    }
-                }
+                val proposal=pending.propose(pairing,scope,spec)
+                val draft=proposal.draft?:return failure(proposal.reason)
                 JSONObject().put("ok",false).put("reason","owner_confirmation_required").put("requestId",draft.id)
                     .put("remedy","Open Connected AIs > GitHub watches on the phone and confirm the exact repository and filters with the screen lock.")
             }
@@ -80,23 +87,19 @@ internal object GitHubWatchAndroid {
     /** Local owner UI can inspect and request revocation of any watch; confirmation still needs screen lock. */
     fun ownerRows(ctx:Context)=registry(ctx).ownerRows().orEmpty()
     fun requestOwnerRemoval(ctx:Context,id:String):String? {
-        val watch=registry(ctx).ownerRows()?.firstOrNull{it.id==id}?:return null
+        val rows=registry(ctx).ownerRows()?:return null
+        val watch=rows.firstOrNull{it.id==id}?:return null
         val pairing=AiNotificationTools.registeredPairings(ctx).firstOrNull{it.id==watch.scope.pairingId}
-            ?:AiPairing(watch.scope.pairingId,"revoked pairing")
-        return synchronized(this){
-            pending.values.firstOrNull{it.revokeId==id}?.id ?: run{
-                if(pending.size>=MAX_PENDING)return@synchronized null
-                Draft(UUID.randomUUID().toString(),pairing,watch.scope,watch.spec,id).also{pending[it.id]=it}.id
-            }
-        }
+            ?:AiPairing(watch.scope.pairingId,"해제된 연결")
+        return pending.revoke(pairing,watch,rows.map{it.id}.toSet())
     }
-    @Synchronized fun drafts():List<Draft> = pending.values.toList()
-    @Synchronized fun draft(id:String)=pending[id]
-    @Synchronized fun deny(id:String){pending.remove(id)}
+    fun drafts()=pending.list()
+    fun draft(id:String)=pending.get(id)
+    fun deny(id:String)=pending.deny(id)
     fun approvalIntent(ctx:Context,id:String)=Intent(ctx,OwnerWatchConsentActivity::class.java).putExtra("watch",id)
     /** Only the non-exported screen-lock activity calls after a successful exact approval. Reverify authorization before commit. */
     fun confirm(ctx:Context,id:String):Boolean {
-        val draft=synchronized(this){pending.remove(id)}?:return false
+        val draft=pending.take(id)?:return false
         if(draft.revokeId!=null) {
             val result=registry(ctx).remove(draft.pairing.id,draft.revokeId)
             if(result.ok)DeviceBridge.notifyWatchesChanged(ctx)
@@ -124,22 +127,22 @@ class OwnerWatchConsentActivity:Activity(){
         val draft=GitHubWatchAndroid.draft(id)?:run{finish();return}
         val page=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(32,48,32,32)}
         fun label(text:String){page.addView(TextView(this).apply{this.text=text;textSize=16f})}
-        label(if(draft.revokeId==null)"Approve GitHub watch" else "Revoke GitHub watch")
-        label("Recipient: "+draft.pairing.name+" · "+draft.pairing.id.takeLast(6))
+        label(if(draft.revokeId==null)"GitHub 감시 승인" else "GitHub 감시 해제")
+        label("받는 지능: "+draft.pairing.name+" · "+draft.pairing.id.takeLast(6))
         label(draft.scope.repo+" (#"+draft.scope.repoId+")")
-        label(draft.spec.pull?.let{"PR #$it"}?:"All pull requests")
+        label(draft.spec.pull?.let{"PR #$it"}?:"모든 PR")
         label(draft.spec.events.sorted().joinToString(", "))
-        label(if(draft.revokeId==null)"Only facts are sent to this registered pairing. No titles, bodies or comments." else "Stop new notices for this exact watch.")
-        page.addView(Button(this).apply{text="Confirm with screen lock";filterTouchesWhenObscured=true;setOnClickListener{confirmLock()}})
-        page.addView(Button(this).apply{text="Deny";setOnClickListener{GitHubWatchAndroid.deny(id);finish()}})
+        label(if(draft.revokeId==null)"등록된 지능에 변경 사실만 전달합니다. 제목·본문·댓글 내용은 보내지 않습니다." else "이 감시의 새 알림을 중지합니다.")
+        page.addView(Button(this).apply{text="화면 잠금으로 확인";filterTouchesWhenObscured=true;setOnClickListener{confirmLock()}})
+        page.addView(Button(this).apply{text="거절";setOnClickListener{GitHubWatchAndroid.deny(id);finish()}})
         setContentView(page)
     }
     @Suppress("DEPRECATION")
     private fun confirmLock(){
         if(asked||GitHubWatchAndroid.draft(id)==null)return
         val guard=getSystemService(KeyguardManager::class.java)
-        val intent=if(guard.isDeviceSecure)guard.createConfirmDeviceCredentialIntent("Approve GitHub watch","Confirm the watch shown on the phone") else null
-        if(intent==null){Toast.makeText(this,"A screen lock is required",Toast.LENGTH_LONG).show();return}
+        val intent=if(guard.isDeviceSecure)guard.createConfirmDeviceCredentialIntent("GitHub 감시 승인","화면에 표시된 감시 설정을 확인하세요") else null
+        if(intent==null){Toast.makeText(this,"화면 잠금 설정이 필요합니다",Toast.LENGTH_LONG).show();return}
         asked=true
         startActivityForResult(intent,1)
     }
@@ -153,7 +156,7 @@ class OwnerWatchConsentActivity:Activity(){
         val exact=id
         thread(name="github-watch-approval",isDaemon=true){
             val ok=GitHubWatchAndroid.confirm(applicationContext,exact)
-            runOnUiThread{Toast.makeText(this,if(ok)"Watch updated" else "Watch not changed",Toast.LENGTH_LONG).show();finish()}
+            runOnUiThread{Toast.makeText(this,if(ok)"감시 설정 완료" else "감시 설정이 변경되지 않았습니다",Toast.LENGTH_LONG).show();finish()}
         }
     }
 }

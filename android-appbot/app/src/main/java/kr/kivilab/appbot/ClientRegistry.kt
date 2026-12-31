@@ -13,6 +13,7 @@ interface TokenStore {
     fun legacyToken(): String?
     /** Persist [json]; false when it could not be written (the caller then fails loudly). */
     fun write(json: String): Boolean
+    fun writeRevocation(json: String, pairingId: String): Boolean = write(json)
     /** Removes the pre-feature token once the named list holds its digest. */
     fun forgetLegacy() {}
 }
@@ -71,10 +72,10 @@ class ClientRegistry(
         return bytes.joinToString("") { "%02x".format(it) }
     }
 
-    private fun save(entries: List<TokenEntry>) {
+    private fun save(entries: List<TokenEntry>, revokedPairingId: String? = null) {
         val arr = JSONArray()
         entries.forEach { arr.put(JSONObject().put("tokenSha256", it.id).put("name", it.name).put("pairingId", it.pairingId)) }
-        check(store.write(arr.toString())) { "Could not persist named pairings" }
+        check(if(revokedPairingId==null)store.write(arr.toString()) else store.writeRevocation(arr.toString(),revokedPairingId)) { "Could not persist named pairings" }
     }
 
     /** All named tokens, migrating the legacy single token (if any) into one named "기본" entry. */
@@ -132,7 +133,7 @@ class ClientRegistry(
     @Synchronized fun revoke(id: String) {
         val entries = list()
         val old = entries.singleOrNull { it.id == id } ?: return
-        save(entries.filterNot { it.id == id })
+        save(entries.filterNot { it.id == id },old.pairingId)
         sessions.remove(id)
         fresh.remove(id)
         onRevoke(old.pairingId)

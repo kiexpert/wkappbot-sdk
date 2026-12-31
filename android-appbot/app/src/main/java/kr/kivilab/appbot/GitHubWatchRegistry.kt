@@ -79,6 +79,19 @@ internal class GitHubWatchRegistry(private val store: Store, private val newId: 
         Reply(true,"removed",row)
     }
 
+    /** Explicitly revoked pairing IDs only, never infer revocation from temporary absence. */
+    fun removePairings(ids:Set<String>):Reply = synchronized(lock) {
+        if(ids.any{!validId(it)})return@synchronized Reply(false,"invalid_pairing")
+        val state=load()?:return@synchronized Reply(false,"store_unavailable")
+        val kept=state.rows.filterNot{it.scope.pairingId in ids}
+        if(kept.size==state.rows.size) {
+            if(state.revision>0 && !save(state))return@synchronized Reply(false,"store_unavailable")
+            return@synchronized Reply(true,"already_absent")
+        }
+        if(!save(state.copy(revision=state.revision+1,rows=kept)))return@synchronized Reply(false,"store_unavailable")
+        Reply(true,"removed")
+    }
+
     /**
      * Called ONLY from the existing authenticated bridge's verified GitHub notice route,
      * after its HMAC/owner repository rule check. Pairing registry is independently current.
@@ -108,15 +121,13 @@ internal class GitHubWatchRegistry(private val store: Store, private val newId: 
     internal fun ownerRows():List<Watch>?=synchronized(lock){load()?.rows}
 
     /** Existing owner bridge only: an authenticated transport sends this, not caller-supplied JSON. */
-    fun snapshot(nonce: String): JSONObject? = synchronized(lock) {
-        if(!Regex("^[A-Za-z0-9_-]{16,80}$").matches(nonce))return@synchronized null
+    fun snapshot(nonce: String, epoch: String): JSONObject? = synchronized(lock) {
+        if(!Regex("^[A-Za-z0-9_-]{16,80}$").matches(nonce)||!Regex("^[A-Za-z0-9_-]{16,80}$").matches(epoch))return@synchronized null
         val state=load()?:return@synchronized null
-        // No history after clearing app data: explicit bridge enrollment is needed to reset an old gateway revision.
-        if(state.revision==0L)return@synchronized null
         val interests=state.rows.map{w->JSONObject().put("repo",w.scope.repo.lowercase(java.util.Locale.ROOT))
             .put("repoId",w.scope.repoId).put("pull",w.spec.pull ?: JSONObject.NULL)
             .put("events",JSONArray(w.spec.events.sorted()))}.distinctBy{it.toString()}
-        JSONObject().put("type","watch_sync").put("revision",state.revision).put("nonce",nonce)
+        JSONObject().put("type","watch_sync").put("epoch",epoch).put("revision",state.revision).put("nonce",nonce)
             .put("rows",JSONArray(interests))
     }
 

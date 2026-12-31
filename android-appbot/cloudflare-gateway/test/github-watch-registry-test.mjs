@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import {createHmac} from "node:crypto";
-import {applyWatchSync,watchMatches} from "../src/github-watch-registry.js";
+import {applyWatchSync as syncWithEpoch,watchMatches} from "../src/github-watch-registry.js";
 import {handleWebhook,seenStore} from "../src/github-notice.js";
 const mem=new Map(), storage={get:async k=>mem.get(k),put:async (k,v)=>mem.set(k,v)};
 const secret="synthetic-not-a-real-secret",nonce="synthetic_nonce_0001";
 let cases=0, forwarded=[], looked=0;
 const row={repo:"owner/repo",repoId:42,pull:12,events:["pull_request","issue_comment"]};
-const frame=(revision=1,rows=[row])=>({type:"watch_sync",revision,nonce,rows});
+const epoch="server_epoch_synthetic_a";
+const frame=(revision=1,rows=[row])=>({type:"watch_sync",epoch,revision,nonce,rows});
+const applyWatchSync=(storage,frame,current)=>syncWithEpoch(storage,frame,current,epoch);
 const fact={repoId:42,repo:"OWNER/repo",pull:true,number:12,event:"pull_request"};
 const env={GITHUB_WEBHOOK_SECRET:secret,GITHUB_WATCH_REGISTRY_ENABLED:"1",GITHUB_NOTICE_RULES:"[]",DEVICE:{idFromName:()=>1,get:()=>({fetch:async(url,init)=>{
   const obj=JSON.parse(init.body);
@@ -84,5 +86,15 @@ await test("corrupt watch snapshot makes eligible lookup retryable",async()=>{
  const bad={...env,DEVICE:{idFromName:()=>1,get:()=>({fetch:async()=>new Response("",{status:503})})}};
  assert.deepEqual(await hook(body(),{e:bad}),[503,"watch-lookup-unavailable"]);
  assert.equal(forwarded.length,0);
+});
+await test("authenticated new epoch can reset to empty, old epoch cannot replay",async()=>{
+ const next="server_epoch_synthetic_b";
+ assert.equal((await applyWatchSync(storage,frame(99),()=>true)).ok,true);
+ assert.equal((await syncWithEpoch(storage,{...frame(0,[]),epoch:next},()=>true,next)).ok,true);
+ assert.equal(await watchMatches(storage,fact),false);
+ assert.equal((await syncWithEpoch(storage,frame(100),()=>true,next)).ok,false);
+ assert.equal((await syncWithEpoch(storage,{...frame(0),epoch:next},()=>true,next)).ok,false);
+ assert.equal((await syncWithEpoch(storage,{...frame(1),epoch:next},()=>true,next)).ok,true);
+ assert.equal(await watchMatches(storage,fact),true);
 });
 console.log("PASS",cases,"gateway cases");

@@ -175,17 +175,17 @@ private fun GitHubWatchDraftCard() {
     }}
     Card(Modifier.fillMaxWidth().testTag("github_watch_drafts")) {
         Column(Modifier.padding(12.dp), verticalArrangement=Arrangement.spacedBy(4.dp)){
-            Text("GitHub watches",style=MaterialTheme.typography.titleMedium)
+            Text("GitHub 감시",style=MaterialTheme.typography.titleMedium)
             watches.forEach { watch ->
-                Text(watch.scope.repo+" · "+(watch.spec.pull?.let{"PR #$it"}?:"all PRs")+" · "+if(watch.active)"webhook observed" else "pending")
+                Text(watch.scope.repo+" · "+(watch.spec.pull?.let{"PR #$it"}?:"모든 PR")+" · "+if(watch.active)"웹훅 수신 확인" else "수신 대기")
                 TextButton(onClick={
                     GitHubWatchAndroid.requestOwnerRemoval(context,watch.id)?.let{context.startActivity(GitHubWatchAndroid.approvalIntent(context,it))}
-                }){Text("Revoke")}
+                }){Text("해제")}
             }
-            if(drafts.isEmpty())Text("No pending owner confirmations")
+            if(drafts.isEmpty())Text("승인 대기 없음")
             drafts.forEach { draft ->
-                Text(draft.scope.repo+" · "+(draft.spec.pull?.let{"PR #$it"}?:"all PRs")+" · "+draft.pairing.name)
-                TextButton(onClick={context.startActivity(GitHubWatchAndroid.approvalIntent(context,draft.id))}){Text(if(draft.revokeId==null)"Review" else "Review revocation")}
+                Text(draft.scope.repo+" · "+(draft.spec.pull?.let{"PR #$it"}?:"모든 PR")+" · "+draft.pairing.name)
+                TextButton(onClick={context.startActivity(GitHubWatchAndroid.approvalIntent(context,draft.id))}){Text(if(draft.revokeId==null)"확인" else "해제 확인")}
             }
         }
     }

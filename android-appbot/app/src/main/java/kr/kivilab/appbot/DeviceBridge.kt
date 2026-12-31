@@ -92,20 +92,55 @@ object DeviceBridge {
     @Volatile private var generation = 0
     @Volatile internal var watchSyncState = "not_synced"
         private set
-    private data class WatchSync(val socket: WebSocket, val revision: Long, val nonce: String)
+    private data class WatchSync(val socket: WebSocket, val epoch: String, val revision: Long, val nonce: String)
+    private data class WatchHello(val socket: WebSocket, val nonce: String)
+    private var watchEpoch:String?=null
+    private var watchHello:WatchHello?=null
     private var watchSync: WatchSync? = null
     private var watchTimeout:java.util.concurrent.ScheduledFuture<*>?=null
     private val watchTimers=java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r,"watch-ack").apply{isDaemon=true} }
 
     /** Owner-authorized registry snapshot over the existing device-authenticated socket. */
-    @Synchronized internal fun notifyWatchesChanged(ctx: Context) = sendWatchSnapshot(ctx,0)
+    @Synchronized internal fun notifyWatchesChanged(ctx: Context) {
+        if(watchEpoch!=null)sendWatchSnapshot(ctx,0) else if(watchHello==null)sendWatchHello(ctx,0)
+    }
+
+    private fun resetWatchSync() {
+        watchEpoch=null;watchHello=null;watchSync=null;watchTimeout?.cancel(false);watchSyncState="not_synced"
+    }
+
+    @Synchronized private fun sendWatchHello(ctx:Context, attempt:Int) {
+        val socket=currentSocket?:return
+        if(!enabled||state!="CONNECTED")return
+        val exact=WatchHello(socket,java.util.UUID.randomUUID().toString())
+        watchTimeout?.cancel(false);watchHello=exact;watchSyncState="pending_epoch"
+        if(!socket.send(JSONObject().put("type","watch_sync_hello").put("nonce",exact.nonce).toString())) {
+            watchHello=null;watchSyncState="not_synced";return
+        }
+        watchTimeout=watchTimers.schedule({synchronized(this){
+            if(watchHello===exact){watchHello=null;watchSyncState="ack_timeout"
+                if(attempt<2 && socket===currentSocket && enabled && state=="CONNECTED")sendWatchHello(ctx,attempt+1)
+            }
+        }},15,TimeUnit.SECONDS)
+    }
+
+    @Synchronized private fun watchReady(ctx:Context,socket:WebSocket,frame:JSONObject) {
+        val exact=watchHello?:return
+        if(socket!==currentSocket || exact.socket!==socket || !enabled || frame.optString("nonce")!=exact.nonce || frame.opt("ok") !is Boolean)return
+        watchHello=null;watchTimeout?.cancel(false)
+        if(!frame.optBoolean("ok")){watchSyncState=if(frame.optString("reason")=="disabled")"disabled" else "rejected";return}
+        val epoch=frame.opt("epoch") as? String
+        if(epoch==null||!Regex("^[A-Za-z0-9_-]{16,80}$").matches(epoch)){watchSyncState="rejected";return}
+        watchEpoch=epoch;sendWatchSnapshot(ctx,0)
+    }
 
     @Synchronized private fun sendWatchSnapshot(ctx: Context, attempt:Int) {
         val socket = currentSocket ?: return
         if (!enabled || state != "CONNECTED") return
+        val epoch=watchEpoch?:return
         val nonce = java.util.UUID.randomUUID().toString()
-        val frame=GitHubWatchAndroid.registry(ctx).snapshot(nonce) ?: return
-        val exact = WatchSync(socket,frame.getLong("revision"),nonce)
+        val frame=GitHubWatchAndroid.registry(ctx).snapshot(nonce,epoch) ?: run { watchSyncState="store_unavailable";return }
+        val exact = WatchSync(socket,epoch,frame.getLong("revision"),nonce)
         watchTimeout?.cancel(false)
         watchSync = exact
         watchSyncState="pending_ack"
@@ -123,7 +158,8 @@ object DeviceBridge {
     @Synchronized private fun watchAck(socket: WebSocket, frame: JSONObject) {
         val pending=watchSync ?: return
         if(socket!==currentSocket || pending.socket!==socket || !enabled ||
-            frame.optLong("revision")!=pending.revision || frame.optString("nonce")!=pending.nonce) return
+            frame.optString("epoch")!=pending.epoch || watchEpoch!=pending.epoch ||
+            frame.optLong("revision")!=pending.revision || frame.optString("nonce")!=pending.nonce || frame.opt("ok") !is Boolean) return
         watchSync=null
         watchTimeout?.cancel(false)
         watchSyncState=if(frame.optBoolean("ok"))"synced" else if(frame.optString("reason")=="disabled")"disabled" else "rejected"
@@ -162,14 +198,19 @@ object DeviceBridge {
                             currentSocket = webSocket
                             RequiredSkillsSync.refreshAsync(app, client)
                             state = "CONNECTED"
-                            watchSyncState = "not_synced"
+                            synchronized(DeviceBridge){resetWatchSync()}
                             lastError = null
                             delayMs = 1_000L
-                            notifyWatchesChanged(app)
+                            if(GitHubWatchAndroid.reconcileRevocations(app,notify=false))notifyWatchesChanged(app)
+                            else watchSyncState="store_unavailable"
                         } else webSocket.close(1000, "Owner disabled")
                     }
                     override fun onMessage(webSocket: WebSocket, text: String) {
                         if (!enabled || serial != generation || text.length > MAX_BODY * 2) return
+                        if (text.length < 2048 && text.startsWith("{\"type\":\"watch_sync_ready\"")) {
+                            val frame=runCatching{JSONObject(text)}.getOrNull()?:return
+                            watchReady(app,webSocket,frame);return
+                        }
                         if (text.length < 2048 && text.startsWith("{\"type\":\"watch_sync_ack\"")) {
                             val frame=runCatching { JSONObject(text) }.getOrNull() ?: return
                             watchAck(webSocket,frame)
@@ -202,14 +243,14 @@ object DeviceBridge {
                     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                         if (enabled && serial == generation) {
                             state = "RECONNECTING"
-                            synchronized(DeviceBridge) { if(webSocket===currentSocket){watchSync=null;watchTimeout?.cancel(false);watchSyncState="not_synced"} }
+                            synchronized(DeviceBridge) { if(webSocket===currentSocket){resetWatchSync()} }
                             lastError = if (response != null) "WebSocket HTTP " + response.code
                                         else t.javaClass.simpleName
                         }
                         disconnected.countDown()
                     }
                     override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                        synchronized(DeviceBridge) { if(webSocket===currentSocket){watchSync=null;watchTimeout?.cancel(false);watchSyncState="not_synced"} }
+                        synchronized(DeviceBridge) { if(webSocket===currentSocket){resetWatchSync()} }
                         disconnected.countDown()
                     }
                     override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -235,9 +276,7 @@ object DeviceBridge {
         currentSocket?.close(1000, "Owner disabled")
         currentSocket?.cancel()
         currentSocket = null
-        watchSync=null
-        watchTimeout?.cancel(false)
-        watchSyncState="not_synced"
+        resetWatchSync()
     }
 
     /** Known only inside this process: what tells McpServer a request really came over this bridge. Never sent off the phone. */
