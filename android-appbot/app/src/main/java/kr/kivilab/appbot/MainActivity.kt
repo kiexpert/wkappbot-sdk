@@ -127,7 +127,8 @@ class MainActivity : ComponentActivity() {
         } else {
             Screen.CONSENT
         }
-        applyDebugIntentOverrides(intent)
+        // a recreated screen gets its old launch intent again: what that launch forced has already happened
+        applyDebugIntentOverrides(intent, firstCreation = savedInstanceState == null)
         scheduleUpdateChecks()
         GateClient.resume(this) // the app gate, when the owner turned it on earlier
         // Automatic path prepares a verified cache and ordinary notice only.
@@ -716,9 +717,9 @@ class MainActivity : ComponentActivity() {
     // --- Debug-only CI hooks: see UpdateManager.setDebugBaseUrlOverride's own doc comment for why
     // these are safe on a release build (DeviceChecks.isDebugBuild reads AGP's own manifest flag).
 
-    private fun applyDebugIntentOverrides(intent: Intent?) {
+    private fun applyDebugIntentOverrides(intent: Intent?, firstCreation: Boolean = true) {
         intent?.getStringExtra("debug_update_base_url")?.let { UpdateManager.setDebugBaseUrlOverride(this, it) }
-        if (DeviceChecks.isDebugBuild(this) && intent?.getBooleanExtra("debug_force_consent", false) == true) {
+        if (firstCreation && DeviceChecks.isDebugBuild(this) && intent?.getBooleanExtra("debug_force_consent", false) == true) {
             screen = Screen.CONSENT
         }
         // CI scripts that test other features (core hot-swap, DeX window, screenshots) must not be pulled into Settings

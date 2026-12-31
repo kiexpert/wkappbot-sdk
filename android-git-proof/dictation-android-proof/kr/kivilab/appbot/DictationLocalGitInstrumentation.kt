@@ -122,8 +122,6 @@ class DictationLocalGitInstrumentation : Instrumentation() {
         }
     }
 
-    // Synthetic data spans multiple Android CursorWindows; a separate SQLite writer
-    // must wait until the entire explicit snapshot has finished reading.
     /** Android recreates a screen at any time (theme, font size, memory). The forced consent is one CI request: after the
      * consent was given it must not come back with the same launch intent (main run 52968597839 met the consent screen later). */
     private fun proveForcedConsentCountsOnce(main: Activity) {
@@ -135,6 +133,8 @@ class DictationLocalGitInstrumentation : Instrumentation() {
         find("home_dictation_open", timeout = 30_000)
     }
 
+    // Synthetic data spans multiple Android CursorWindows; a separate SQLite writer
+    // must wait until the entire explicit snapshot has finished reading.
     private fun proveStableSnapshot(app: android.content.Context) {
         val count = 1600
         val body = "x".repeat(3990)
