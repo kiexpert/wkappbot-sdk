@@ -1,21 +1,65 @@
 import java.util.ArrayDeque
 import kr.kivilab.appbot.ImeTextCommit
+import org.json.JSONObject
 import kr.kivilab.appbot.ui.WhisperImeReviewHint
 import kr.kivilab.appbot.ui.SpeakerImeButtonProjection
 import kr.kivilab.appbot.ui.VoiceHangulReview
 
+// Fake editor holding real text and an active composing region, with the InputConnection
+// semantics the production code relies on: commitText replaces the composing region, and
+// finishComposingText keeps it as plain text.
 private class InputConnection {
     val committed = mutableListOf<String>()
     val calls = mutableListOf<String>()
     var batchAccepted = true
+    var text = ""
+    var composing: String? = null
+    fun displayed() = text + (composing ?: "")
     fun beginBatchEdit(): Boolean { calls += "beginBatchEdit"; return batchAccepted }
     fun endBatchEdit() { calls += "endBatchEdit" }
-    fun finishComposingText() { calls += "finishComposingText" }
-    fun commitText(text: String, cursor: Int): Boolean {
-        check(cursor == 1)
-        committed += text
-        calls += "commitText:$text"
+    fun finishComposingText(): Boolean {
+        calls += "finishComposingText"
+        composing?.let { text += it }
+        composing = null
         return true
+    }
+    fun setComposingText(value: String, cursor: Int): Boolean {
+        check(cursor == 1)
+        calls += "setComposingText:$value"
+        composing = value.ifEmpty { null }
+        return true
+    }
+    fun commitText(value: String, cursor: Int): Boolean {
+        check(cursor == 1)
+        committed += value
+        calls += "commitText:$value"
+        text += value
+        composing = null
+        return true
+    }
+    fun deleteSurroundingText(n: Int, before: Int): Boolean {
+        check(before == 0)
+        calls += "deleteSurroundingText:$n"
+        text = displayed().dropLast(n)
+        composing = null
+        return true
+    }
+    fun sendKeyEvent(event: KeyEvent): Boolean { calls += "sendKeyEvent:${event.keyCode}"; return true }
+    fun composingByOtherKeyboard(value: String) { composing = value }
+}
+private class KeyEvent(val action: Int, val keyCode: Int) {
+    companion object {
+        const val ACTION_DOWN = 0
+        const val ACTION_UP = 1
+        const val KEYCODE_ENTER = 66
+        const val KEYCODE_DEL = 67
+        const val KEYCODE_TAB = 61
+        const val KEYCODE_SPACE = 62
+        const val KEYCODE_BACK = 4
+        const val KEYCODE_DPAD_UP = 19
+        const val KEYCODE_DPAD_DOWN = 20
+        const val KEYCODE_DPAD_LEFT = 21
+        const val KEYCODE_DPAD_RIGHT = 22
     }
 }
 private class EditorInfo(
@@ -66,6 +110,7 @@ private class Replay {
     val ui = Ui(); private val archiveIo = Io()
     var currentInputConnection: InputConnection? = InputConnection()
     var currentInputEditorInfo: EditorInfo? = EditorInfo()
+    val imeTextCommit = ImeTextCommit()
     private var editorEpoch = 0L
     private var viewActive = false
     private var loading = false
@@ -170,6 +215,88 @@ fun main() {
             r.start(); r.finishWork()
             checkNotNull(r.button())(); r.finishWork()
             check(r.currentInputConnection!!.calls.isEmpty())
+        },
+        "foreign-composing-then-caption-appends-after-it" to {
+            val r = Replay(); r.start(); r.finishWork()
+            val c = r.currentInputConnection!!
+            c.composingByOtherKeyboard("안녕")
+            checkNotNull(r.button())(); r.finishWork()
+            check(c.displayed() == "안녕다음 정류장은 City Hall입니다.")
+        },
+        "tool-composing-then-commit-replaces-in-place" to {
+            val r = Replay(); r.start(); r.finishWork()
+            val c = r.currentInputConnection!!
+            check("\"ok\":true" in r.typeText("하", true))
+            check("\"ok\":true" in r.typeText("한", true))
+            val out = r.typeText("한글", false)
+            check("\"ok\":true" in out && "\"len\":2" in out)
+            check(c.displayed() == "한글")
+            check(c.calls == listOf("setComposingText:하", "setComposingText:한", "commitText:한글"))
+        },
+        "foreign-composing-then-commit-keeps-the-word" to {
+            val r = Replay(); r.start(); r.finishWork()
+            val c = r.currentInputConnection!!
+            c.composingByOtherKeyboard("안녕")
+            val out = r.typeText("와", false)
+            check("\"ok\":true" in out)
+            check(c.displayed() == "안녕와")
+            check(c.calls == listOf("beginBatchEdit", "finishComposingText", "commitText:와", "endBatchEdit"))
+        },
+        "tool-composing-then-empty-commit-cancels-it" to {
+            val r = Replay(); r.start(); r.finishWork()
+            val c = r.currentInputConnection!!
+            check("\"ok\":true" in r.typeText("한", true))
+            val out = r.typeText("", false)
+            check("\"ok\":true" in out && "\"len\":0" in out)
+            check(c.displayed() == "")
+            check(c.composing == null)
+            check(c.calls == listOf("setComposingText:한", "commitText:"))
+        },
+        "foreign-composing-with-empty-commit-behaves-as-before" to {
+            val r = Replay(); r.start(); r.finishWork()
+            val c = r.currentInputConnection!!
+            c.composingByOtherKeyboard("안녕")
+            val out = r.typeText("", false)
+            check("\"ok\":true" in out && "\"len\":0" in out)
+            check(c.displayed() == "")
+            check(c.calls == listOf("commitText:"))
+        },
+        "ownership-ends-on-finish-key-delete-and-editor-switch" to {
+            run {
+                val r = Replay(); r.start(); r.finishWork()
+                val c = r.currentInputConnection!!
+                r.typeText("한", true); r.finishComposing()
+                r.typeText("한글", false)
+                check(c.displayed() == "한한글")
+                check("finishComposingText" in c.calls.drop(1))
+            }
+            run {
+                val r = Replay(); r.start(); r.finishWork()
+                val c = r.currentInputConnection!!
+                r.typeText("한", true); r.sendKey("SPACE")
+                val mark = c.calls.size
+                r.typeText("한글", false)
+                check(c.calls.drop(mark).first() == "beginBatchEdit")
+                check(c.displayed() == "한한글")
+            }
+            run {
+                val r = Replay(); r.start(); r.finishWork()
+                val c = r.currentInputConnection!!
+                r.typeText("한", true); r.deleteBefore(0)
+                val mark = c.calls.size
+                r.typeText("한글", false)
+                check(c.calls.drop(mark).first() == "beginBatchEdit")
+            }
+            run {
+                val r = Replay(); r.start(); r.finishWork()
+                val c = r.currentInputConnection!!
+                r.typeText("한", true)
+                r.stop(); r.start(); r.finishWork()
+                val mark = c.calls.size
+                r.typeText("한글", false)
+                check(c.calls.drop(mark).first() == "beginBatchEdit")
+                check(c.displayed() == "한한글")
+            }
         },
         "review-mark-is-label-only-never-committed" to {
             val r = Replay()
