@@ -102,6 +102,24 @@ await test("Claude connector callbacks pass, look-alikes are refused", async () 
     assert.equal(response.status, 502, bad);
   }
 });
+await test("loopback callbacks for a local CLI pass, look-alikes are refused", async () => {
+  for (const ok of ["http://127.0.0.1:53682/callback", "http://localhost:53682/callback",
+                    "http://127.0.0.1:39053/callback/BKj9umzr4ef_"]) {
+    const response = await call("/authorize?" + new URLSearchParams({ client_id: "client", state: "s", redirect_uri: ok }));
+    const redirect = new URL(response.headers.get("location"));
+    assert.equal(redirect.origin + redirect.pathname, ok, ok);
+    assert.equal(redirect.searchParams.get("code"), "opaque", ok);
+    assert.equal(redirect.searchParams.get("iss"), BASE, ok);
+  }
+  for (const bad of ["https://127.0.0.1:53682/callback", "http://127.0.0.1.evil.com:53682/callback",
+    "http://127.0.0.1@evil.com:53682/callback", "http://user@127.0.0.1:53682/callback",
+    "http://127.0.0.1:80/callback", "http://127.0.0.1/callback", "http://127.0.0.1:0/callback",
+    "http://127.0.0.1:53682/evil", "http://127.0.0.1:53682/callback/abc", "http://127.0.0.2:53682/callback",
+    "http://[::1]:53682/callback", "http://127.0.0.1:53682/callback#frag"]) {
+    const response = await call("/authorize?" + new URLSearchParams({ client_id: "client", state: "s", redirect_uri: bad }));
+    assert.equal(response.status, 502, bad);
+  }
+});
 console.log("ALL PASS: " + count + " Cloudflare MCP gateway checks");
 
 const key = "a".repeat(64);

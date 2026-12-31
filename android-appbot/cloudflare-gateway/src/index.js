@@ -69,11 +69,26 @@ function metadata(body, path, upstream) {
 // Claude custom-connector OAuth callbacks, exact origin + path only.
 const CLAUDE_CALLBACKS = new Set(["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"]);
 
+// RFC 8252 loopback callbacks the phone OAuth server registers for a local CLI (for example the Codex CLI): plain
+// http, 127.0.0.1 or localhost, an explicit unprivileged port, /callback or /callback/<id>, no credentials or fragment.
+// The same shape as the phone's OAuthClientRules.LOOPBACK, so the tunnel road and the bridge road both carry it.
+function isLoopbackCallback(u) {
+  if (u.protocol !== "http:" || u.username || u.password || u.hash) return false;
+  if (u.hostname !== "127.0.0.1" && u.hostname !== "localhost") return false;
+  const port = Number(u.port);
+  if (!u.port || !Number.isInteger(port) || port < 1024 || port > 65535) return false;
+  return u.pathname === "/callback" || /^\/callback\/[A-Za-z0-9_-]{8,64}$/.test(u.pathname);
+}
+
 function redirectLocation(value, upstream) {
-  // Phone OAuth authorizes only ChatGPT and Claude callback URLs. Never create open redirects.
+  // Phone OAuth authorizes only the ChatGPT and Claude callbacks and a strict loopback callback. Never create open redirects.
   let u;
   try { u = new URL(value); } catch { return null; }
   if (u.protocol === "https:" && !u.port && !u.username && !u.password && CLAUDE_CALLBACKS.has(u.origin + u.pathname)) {
+    if (u.searchParams.get("iss") === upstream) u.searchParams.set("iss", BASE);
+    return u.toString();
+  }
+  if (isLoopbackCallback(u)) {
     if (u.searchParams.get("iss") === upstream) u.searchParams.set("iss", BASE);
     return u.toString();
   }
