@@ -1,6 +1,12 @@
 ## Summary
 What does this PR do?
 
+## Spec and author (required: fill each line, alone on its line)
+<!-- Spec = the document in this repository, or a skill, that says what the change must and must not do. The check pr-duties reads these lines. -->
+Spec: PATH
+- Your app name
+Ref: wkappbot skill read ID
+
 ## Changes
 - 
 - 
