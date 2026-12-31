@@ -99,3 +99,26 @@ Tool: `github_watch {repo, events, pull?}` (or typed app CLI argv `ai watch owne
 After approval the phone persists the watch and sends a monotonic revision snapshot over the existing authenticated owner bridge. Each authenticated current socket obtains a gateway-issued synchronization epoch via hello/ready. Revisions are monotonic within that epoch; a new authenticated socket may replace the old snapshot, including an empty revision-zero snapshot after reinstall. Old sockets, mismatched epochs, and regressing revisions are refused. No pairing identity, credential, content, or callback is sent in that snapshot. The gateway checks the current device socket, returns the exact revision/nonce ACK, and forwards only signed matching GitHub facts. The phone rechecks its local watch and current owner GitHub installation access and active paired recipient, so an offline unwatch still blocks new local delivery even if cloud routing lags. Pending ACK and webhook observed are separate statuses. A direct external ChatGPT/Dot wake is NOT implemented by the local mailbox route; the supported existing platform subscription is separate.
 
 Watch notices use the existing private mailbox file and require a successful serialized file commit before HTTP 200. Corrupt mailbox files are preserved in a private quarantine sibling before a fresh file can be written; a failed quarantine remains retryable. Host restart and disk-error fixtures cover this path; OS power loss has not been tested. This registration does not guarantee lossless push delivery across offline phones or expired grants. The independent durable gateway replay queue is a separate reviewed change; a failed mailbox/lookup or unavailable registered pairing returns 503 for manual redelivery. Explicit pairing revocation is journaled with the credential-store update and reconciled durably with the watch registry; temporary offline/rotated grants are not treated as revocations. An owner may revoke a stale watch through the Korean phone UI. Unapproved add drafts have a ten-minute monotonic TTL, at most two per pairing and sixteen globally; owner revoke drafts use a separate bounded queue. Approved registrations do not expire by these draft limits. Pending already-accepted notices are not recalled by unwatch. Never claim actual signed webhook receipt, live phone activation, or fresh Dot turn from host CI alone.
+
+## Offline tool-call alert (opt-in, off unless set)
+
+When a real MCP `tools/call` reaches the gateway while the phone's WebSocket is down (`device_offline`, HTTP 503), the
+gateway can send one short alert. With the value unset (the default) nothing changes: same responses, no alert, and the
+Durable Object is not asked.
+
+- Worker secret `OFFLINE_ALERT_WEBHOOK_URL`: where the alert goes. A `ntfy.*` host (for example `https://ntfy.sh/<topic>`)
+  gets a plain-text POST (`AppBot offline: tool call received (2026-…Z)`, `Title: AppBot offline`); any other http(s) URL
+  gets a small JSON POST `{"event":"appbot_offline","text":"AppBot offline: tool call received","at":"…"}`.
+- Optional Worker variable `OFFLINE_ALERT_COOLDOWN_MS` (default `300000`, 5 minutes, capped at one day): one alert per
+  window. The window is kept in the `DeviceConnection` Durable Object; the device reconnecting (`/device/connect`) clears
+  it, so the next offline tool call alerts at once.
+- It triggers only for `POST /mcp` with an authorization header whose JSON-RPC body is a `tools/call` (a batch holding one
+  counts). `GET /health`, `tools/list`, `initialize`, OAuth routes, SSE `GET /mcp`, unauthenticated calls and the other
+  503s (`device_disconnected`, timeout) never alert. `ask_qwen` is answered by the gateway and never reaches the forward.
+- The alert carries no bearer, session id, tool name or argument — only the fixed sentence and the time. Delivery runs in
+  `ctx.waitUntil`, so the 503 response is not delayed. The URL can hold an ntfy topic secret: it is never logged.
+- FCM extension point: `notifyOfflineToolCall` in `src/offline-alert.js` marks with one line where a Firebase Cloud
+  Messaging push (`sendFcmPush(env, alert)`, `alert` is only `{ text, at }`) goes beside the webhook.
+- Setting it: the deploy workflow does not touch this value. Set it in the Cloudflare dashboard (Worker `wkappbot-mcp`,
+  Settings, Variables and Secrets) or with `npx wrangler@4 secret put OFFLINE_ALERT_WEBHOOK_URL --name wkappbot-mcp`
+  from `android-appbot/cloudflare-gateway`; `OFFLINE_ALERT_COOLDOWN_MS` can be a plain text variable.

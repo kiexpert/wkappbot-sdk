@@ -10,8 +10,9 @@ import { isClaudeCallback, isRelayClient, relayHandle, relayMetadata, relayPhone
 import { parseContinuation, continuationOwner, continuationRefusal, hasContinuationMaterial, refusalId, ISOLATED_DIAGNOSTIC_META } from "./explicit-continuation.js";
 
 import { onLoadTrace, hostedTrace, isOnLoadStatusProbe, namedWindowsProbe, namedApkStatusProbe, agentHelpProbe } from "./on-load-diagnostics.js";
+import { isToolCallRequest, notifyOfflineToolCall, offlineAlertUrl } from "./offline-alert.js";
 
-export async function bridgeRequest(request, env, url) {
+export async function bridgeRequest(request, env, url, execCtx) {
   const stub = getDeviceStub(env);
   const registry = relayStore(stub);
   const phoneId = (await hexDigest(env.DEVICE_KEY)).slice(0, 24);
@@ -272,6 +273,13 @@ export async function bridgeRequest(request, env, url) {
     body: JSON.stringify({ method: request.method, path: url.pathname + url.search,
                            headers, body, ...(continuation ? { _continuationGeneration: continuationGeneration } : {}) })
   });
+  // Opt-in offline alert (offline-alert.js): only a real MCP tools/call that reached the gateway while the phone is offline;
+  // delivery runs in waitUntil so the 503 is never delayed. /health, tools/list, initialize, OAuth and the internal
+  // owner-probe (which passes no ctx) never alert.
+  if (execCtx?.waitUntil && reply.status === 503 && url.pathname === "/mcp" && request.method === "POST" && auth &&
+      offlineAlertUrl(env) && isToolCallRequest(body)) {
+    execCtx.waitUntil(notifyOfflineToolCall(env, stub, reply.clone(), Date.now()));
+  }
   if (relayGrant && reply.status === 401) await revokeGrant(store, relayGrant.grantId); // phone token revoked in the app
   if (url.pathname === "/mcp" && request.method === "POST" && auth && (reply.status === 503 || reply.ok)) {
     const listed = await withAskTool(body, reply, new Request(BASE + "/mcp", { headers: { authorization: request.headers.get("authorization") || auth } }), env);

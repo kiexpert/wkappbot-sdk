@@ -7,6 +7,7 @@ import { settingsStore } from "./settings.js";
 import { seatGate } from "./seat.js";
 import { RECEIPT_REASONS } from "./required-skills.js";
 import { ContinuationVault } from "./explicit-continuation.js";
+import { offlineAlertGate, resetOfflineAlert } from "./offline-alert.js";
 
 // Single-owner Durable Object: one phone socket and a bounded number of
 // in-flight HTTP requests. WebSocket hibernation avoids always-on CPU billing.
@@ -125,6 +126,11 @@ export class DeviceConnection {
         catch { finish("phone_offline"); }
       });
     }
+    if (path === "/offline-alert" && request.method === "POST") {
+      // Internal only: one opt-in offline alert per cooldown window (see offline-alert.js).
+      const ask = await request.json().catch(() => ({}));
+      return this.ctx.blockConcurrencyWhile(() => offlineAlertGate(this.ctx.storage, ask));
+    }
     if (path === "/status")
       return Response.json({ online: !!this.onlineSocket() });
     if (path === "/connect") {
@@ -136,6 +142,7 @@ export class DeviceConnection {
       const pair = new WebSocketPair();
       const client = pair[0], server = pair[1];
       this.ctx.acceptWebSocket(server);
+      await resetOfflineAlert(this.ctx.storage); // device online again: the next offline tool call may alert at once
       return new Response(null, { status: 101, webSocket: client });
     }
     if (path !== "/forward" || request.method !== "POST")
