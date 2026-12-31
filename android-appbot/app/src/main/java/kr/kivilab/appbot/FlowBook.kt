@@ -62,10 +62,17 @@ internal class FlowBook(
         return FlowFormat.Flow(blanks, steps)
     }
 
+    /**
+     * True when [owner] (a [CallerScope.key]) may see, run and replace what [holder] saved. A flow saved before flows were kept
+     * per app holds the bare owner key in its sealed owner file: it is left as it is, and stays any app's of that token until the
+     * same name is saved again, which makes it that app's.
+     */
+    fun mine(holder: String?, owner: String) = holder == owner || holder == owner.substringBefore('/')
+
     @Synchronized fun save(name: String, owner: String, flow: FlowFormat.Flow) {
         val text = requireNotNull(file(name, "flow")) { "a flow name is 1 to 40 letters, digits, _ or -" }
         val holder = owner(name)
-        require(holder == null || holder == owner) { "a flow of that name belongs to another client" }
+        require(holder == null || mine(holder, owner)) { "a flow of that name belongs to another client" }
         val mark = requireNotNull(sealOf(name, owner, FlowFormat.write(flow))) { NO_KEY }
         text.parentFile?.mkdirs()
         text.writeText(FlowFormat.write(flow))
@@ -84,7 +91,7 @@ internal class FlowBook(
     fun text(name: String): String? = file(name, "flow")?.takeIf { it.isFile }?.readText()
     fun owner(name: String): String? = file(name, "owner")?.takeIf { it.isFile }?.readText()?.substringBefore('\n')
     fun names(owner: String): List<String> = dir()?.listFiles { f -> f.name.endsWith(".flow") }.orEmpty()
-        .map { it.name.removeSuffix(".flow") }.filter { owner(it) == owner }.sorted()
+        .map { it.name.removeSuffix(".flow") }.filter { mine(owner(it), owner) }.sorted()
 
     fun remove(name: String) {
         file(name, "flow")?.delete()
