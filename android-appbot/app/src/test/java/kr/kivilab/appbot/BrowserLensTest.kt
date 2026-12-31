@@ -23,8 +23,8 @@ class BrowserLensTest {
         focusLabel: String = "",
     ) = LensPageInfo(tabId, title, url, focus, focusSensitive, password, secure, focusLabel)
 
-    @Test fun lensIsOptInAndTranslucentInTheTopRightCorner() {
-        assertFalse(BrowserLensCore.DEFAULT_ENABLED)
+    @Test fun lensIsOnByDefaultAndTranslucentInTheTopRightCorner() {
+        assertTrue(BrowserLensCore.DEFAULT_ENABLED)
         // Light glass tint: translucent, not the old heavy 0.82 dark rectangle.
         assertTrue(BrowserLensCore.OVERLAY_ALPHA in 0.45f..0.55f)
         assertTrue(BrowserLensCore.BORDER_ALPHA > 0f)
@@ -130,7 +130,7 @@ class BrowserLensTest {
         assertEquals("Card payment", BrowserLensCore.cleanTitle("Card payment", masked = true, url = "https://www.bank.example/pay"))
     }
 
-    @Test fun defaultOffShowsNothing() {
+    @Test fun disabledShowsNothing() {
         val off = BrowserLensCore.reduce(BrowserLensState(), LensEvent.Page(page(), w, h, enabled = false, appInForeground = false))
         assertFalse(off.visible)
         assertFalse(off.enabled)

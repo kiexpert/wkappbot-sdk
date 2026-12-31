@@ -69,8 +69,8 @@ sealed class LensEvent {
 }
 
 object BrowserLensCore {
-    /** Opt-in: the lens stays off until the owner's preference says otherwise. */
-    const val DEFAULT_ENABLED = false
+    /** On by default (opt-out): the lens shows unless the owner's "browser_lens" preference turns it off. */
+    const val DEFAULT_ENABLED = true
     /** Card opacity over the screen behind it: a light glass tint, not a heavy dark rectangle. */
     const val OVERLAY_ALPHA = 0.48f
     /** Faint fill behind the crop image (never opaque black). */
@@ -241,7 +241,7 @@ object BrowserLensCore {
         return lines
     }
 
-    /** The whole lens state machine: default off, background shows, AppBot in front hides, swipe dismisses, tap reopens. */
+    /** The whole lens state machine: default on (opt-out), background shows, AppBot in front hides, swipe dismisses, tap reopens. */
     fun reduce(state: BrowserLensState, event: LensEvent): BrowserLensState = when (event) {
         is LensEvent.Page -> pageState(state, event)
         is LensEvent.AppForeground ->

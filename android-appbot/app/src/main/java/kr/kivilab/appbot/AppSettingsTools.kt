@@ -14,7 +14,7 @@ internal object AppSettingsTools {
 
     fun schemas(): List<JSONObject> = listOf(
         schema(GET, "Read AppBot video ad automation, status overlay and mini browser lens settings.", false),
-        schema(SET, "Enable or disable AppBot video ad automation, the status overlay or the mini browser lens (off by default) without opening the app. The overlays require existing Android permission; poll app_settings_get for its actual state.", true)
+        schema(SET, "Enable or disable AppBot video ad automation, the status overlay or the mini browser lens (on by default, opt-out) without opening the app. The overlays require existing Android permission; poll app_settings_get for its actual state.", true)
     )
 
     private fun schema(name: String, description: String, write: Boolean): JSONObject {

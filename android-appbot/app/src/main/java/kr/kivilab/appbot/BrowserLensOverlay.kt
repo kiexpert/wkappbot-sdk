@@ -33,7 +33,7 @@ import java.lang.ref.WeakReference
  * [BrowserLensCore] (pure, unit tested); this object only reads the page probe, draws the crop and
  * puts the small translucent card in the top-right corner while AppBot is in the background.
  *
- * Opt-in: off unless the "browser_lens" preference key "enabled" is true ([BrowserLensCore.DEFAULT_ENABLED]).
+ * On by default (opt-out): shows unless the "browser_lens" preference key "enabled" is set to false ([BrowserLensCore.DEFAULT_ENABLED]).
  * Needs the draw-over-other-apps permission; without it every call quietly does nothing.
  * The window is FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL | FLAG_LAYOUT_IN_SCREEN so it never
  * takes keyboard focus from the owner's chat; only a tap (reopen the browser tab) or a swipe
@@ -100,7 +100,7 @@ object BrowserLens {
 
     /**
      * Called from the in-app browser after the page or its focus changed. A no-op while the
-     * opt-in flag is off (the default), so the existing browser path is unchanged.
+     * owner turned the lens off, so the browser path is unchanged when disabled.
      */
     fun requestRefresh(ctx: Context, web: WebView, slot: Int = 1) {
         val app = ctx.applicationContext
