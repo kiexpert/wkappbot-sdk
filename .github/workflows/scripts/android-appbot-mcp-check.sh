@@ -1556,6 +1556,17 @@ press_add_button() {
 }
 # Home has two tabs. On the SDK tab the dump shows only the tab strip (the web page hides from it), so every look at Settings comes back
 # empty (job 164100792708). Say what is on screen, go back to the guide ONCE, open Settings again and find the field; a second time fails the run.
+# A fling can leave only a few pixels of the field's row under the pinned header (job 164148274230: bounds [84,422][781,430]). The add button, beside
+# the field, is then above the list, and every later step scrolls further past it. Drag the list back until the button is on screen.
+unclip_add_row() {
+  local i
+  for i in 1 2 3 4; do
+    row_shown "settings_add_token_button" && return 0
+    echo "add button not on screen (field bounds=$(add_field_attr bounds)); dragging the list back"
+    adb shell input swipe 540 900 540 1100 600
+    sleep 1
+  done
+}
 GUIDE_RECOVERED=""
 on_sdk_tab() {
   row_shown "appbot_sdk_tab" || return 1
@@ -1577,7 +1588,9 @@ recover_guide_tab() {
   sleep 1
   settings_open_required
   find_add_field_again || echo "warn: the add field was not found again"
+  unclip_add_row
 }
+unclip_add_row
 focus_add_field || echo "warn: the add field never reported focus; typing anyway (the read-back below decides)"
 TOKEN2=""
 for attempt in 1 2 3; do
