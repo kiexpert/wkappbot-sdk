@@ -393,6 +393,7 @@ internal object OwnerGitWorkspace {
                     put("repository", all.selected()?.repo)
                     put("repositories", org.json.JSONArray(all.entries.map { it.repo }))
                 }
+                .putLasting(ctx)
                 .put("message", "The enrolled credential will be verified by GitHub when used.")
         }
         if (local == OwnerGitLoginStatus.Local.STORE_UNAVAILABLE) return JSONObject()
@@ -412,12 +413,20 @@ internal object OwnerGitWorkspace {
                     GitHubOwnerPrompt.lastOutcome()?.let { put("lastSignIn", it) }
                     GitHubOwnerPrompt.lastReason()?.let { put("lastSignInReason", it) }
                 }
+                .putLasting(ctx)
         }
         if (config == null) return JSONObject().put("ok", false).put("state", "sign_in_unavailable")
             .put("error", "GitHub App sign-in is not provisioned in this build. Use an already enrolled local credential.")
         GitHubOwnerPrompt.requestOwner(ctx)
         return JSONObject().put("ok", false).put("state", "owner_approval_required")
             .put("error", "앱봇의 두 번째 탭에서 GitHub 로그인을 진행해 주세요.")
+    }
+
+    /** Adds `signInLasts` when an app sign-in is saved; a store that cannot be read adds nothing. */
+    private fun JSONObject.putLasting(ctx: Context): JSONObject = apply {
+        val state = runCatching { prefs(ctx) }.getOrNull() ?: return@apply
+        if (GitHubOwnerAuth.isUserToken(state.getString("token", null).orEmpty()))
+            put("signInLasts", OwnerGitLoginStatus.lasting(state.getLong("expires", 0), state.getString(REFRESH, null) != null))
     }
 
     private fun createSystemCa(ca: File) = SystemCaBundle.write(ca)

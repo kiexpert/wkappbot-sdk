@@ -39,7 +39,27 @@ class GitHubOwnerAuthTest {
         assertTrue(runCatching { bad.start() }.isFailure)
     }
 
-    @Test fun typedPollStatesAndRejectClassicScopesOrNonExpiringToken() {
+    @Test fun aGrantWithNoEndIsKeptAsOneThatNeverEndsAndIsNeverDueForRenewal() {
+        val endless = """{"access_token":"$validToken","scope":"","token_type":"bearer"}"""
+        val replies = ArrayDeque(listOf(codes, endless))
+        val api = GitHubOwnerAuth(config) { JSONObject(replies.removeFirst()) }
+        val session = (api.poll(api.start()) as GitHubOwnerAuth.Poll.Granted).session
+        assertEquals(GitHubOwnerAuth.NEVER, session.expires)
+        val inTenYears = session.issued + 10L * 365 * 86_400_000L
+        assertTrue(GitHubOwnerAuth.isCurrent(session.issued, session.expires, inTenYears))
+        assertFalse(GitHubOwnerAuth.isCurrent(session.issued, session.expires, session.issued - 1))
+        assertFalse(OwnerGitLoginStatus.renewDue(session.expires, inTenYears))
+        val renewed = GitHubOwnerAuth(config) { JSONObject(endless) }.renew(refresh) as GitHubOwnerAuth.Renewal.Renewed
+        assertEquals(GitHubOwnerAuth.NEVER, renewed.session.expires)
+        // Without an end the other checks still hold: another kind of token or a classic scope is refused.
+        for (other in listOf(endless.replace("ghu_", "gho_"), endless.replace("\"scope\":\"\"", "\"scope\":\"repo\""))) {
+            val bad = ArrayDeque(listOf(codes, other))
+            val refusing = GitHubOwnerAuth(config) { JSONObject(bad.removeFirst()) }
+            assertTrue(runCatching { refusing.poll(refusing.start()) }.isFailure)
+        }
+    }
+
+    @Test fun typedPollStatesAndRejectClassicScopesOrAnUnknownLength() {
         fun result(payload: String): Result<GitHubOwnerAuth.Poll> = runCatching {
             val replies = ArrayDeque(listOf(codes, payload))
             val api = GitHubOwnerAuth(config) { JSONObject(replies.removeFirst()) }
@@ -51,6 +71,8 @@ class GitHubOwnerAuthTest {
         assertEquals(GitHubOwnerAuth.Poll.Expired, result("""{"error":"expired_token"}""").getOrThrow())
         assertTrue(result(approved.replace("ghu_", "gho_")).isFailure)
         assertTrue(result(approved.replace("28800", "0")).isFailure)
+        assertTrue(result(approved.replace("28800", "null")).isFailure)
+        assertTrue(result(approved.replace("28800", "28801")).isFailure)
         assertTrue(result(approved.replace("\"scope\":\"\"", "\"scope\":\"repo\"")).isFailure)
         assertTrue(result("""{"error":"unexpected", "error_description":"$validToken"}""")
             .exceptionOrNull()!!.message!!.contains(validToken).not())

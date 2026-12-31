@@ -22,6 +22,14 @@ class OwnerGitLoginStatusTest {
     @Test fun expiryIsReportedAtTheExactDeadline() {
         assertEquals(EXPIRED, OwnerGitLoginStatus.evaluate(true, true, APP_USER, true, 1_000, 10_000, 10_000))
     }
+    @Test fun aSignInWithNoEndStaysEnrolledAndSaysSo() {
+        val never = GitHubOwnerAuth.NEVER
+        assertEquals(ENROLLED, OwnerGitLoginStatus.evaluate(true, true, APP_USER, true, 1_000, never, 400L * 86_400_000L))
+        assertEquals(INVALID, OwnerGitLoginStatus.evaluate(true, true, APP_USER, true, 1_000, never, 999))
+        assertEquals("never_expires", OwnerGitLoginStatus.lasting(never, renewable = false))
+        assertEquals("renews_itself", OwnerGitLoginStatus.lasting(10_000, renewable = true))
+        assertEquals("ends_within_8_hours", OwnerGitLoginStatus.lasting(10_000, renewable = false))
+    }
     @Test fun aRenewalIsDueWithinTenMinutesOfExpiryAndAfterIt() {
         val tenMinutes = 10 * 60 * 1_000L
         assertTrue(OwnerGitLoginStatus.renewDue(expires = 1_000 + tenMinutes - 1, now = 1_000))

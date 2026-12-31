@@ -21,7 +21,7 @@ internal enum class SignInCause(val code: String, val message: String) {
     CONFIG_CHANGED("github_app_config_changed",
         "This build's GitHub App settings differ from the saved sign-in. $OWNER_STEP"),
     OTHER_REPOSITORY("github_enrolled_for_other_repository",
-        "That repository was not ticked at sign-in; it can be ticked at the next one, after this one expires (at most 8 hours). $OWNER_STEP");
+        "That repository was not ticked at sign-in; it can be ticked at the next one. $OWNER_STEP");
 
     fun error(enrolled: String? = null): JSONObject = JSONObject().put("error", code).put("message", message).also {
         if (this == OTHER_REPOSITORY && enrolled != null) it.put("enrolled_repository", enrolled)

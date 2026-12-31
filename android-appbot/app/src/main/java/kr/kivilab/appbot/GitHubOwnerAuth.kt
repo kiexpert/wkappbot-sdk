@@ -62,14 +62,14 @@ internal class GitHubOwnerAuth internal constructor(
             "expired_token" -> Poll.Expired
             "" -> {
                 val token = row.optString("access_token")
-                val lifetime = row.optLong("expires_in")
-                check(isUserToken(token) && lifetime in 60..28_800 &&
-                    row.optString("token_type").equals("bearer", true) && row.optString("scope").isEmpty()) {
-                    "GitHub did not return a fine-grained, expiring app user token"
-                }
                 val now = System.currentTimeMillis()
+                val ends = endOf(row, now)
+                check(isUserToken(token) && ends > 0 &&
+                    row.optString("token_type").equals("bearer", true) && row.optString("scope").isEmpty()) {
+                    "GitHub did not return a fine-grained app user token"
+                }
                 val (refresh, refreshExpires) = refreshOf(row, now)
-                Poll.Granted(Session(token, now, now + lifetime * 1000L, refresh, refreshExpires))
+                Poll.Granted(Session(token, now, ends, refresh, refreshExpires))
             }
             else -> error("GitHub authorization could not be completed")
         }
@@ -86,7 +86,7 @@ internal class GitHubOwnerAuth internal constructor(
      * Spends [refresh] once for a new access token and a new refresh token. No client secret is sent: GitHub asks for one
      * only when the user token came from the web flow, and this app's token comes from the device flow.
      * A GitHub error reply that names a dead refresh token is [Renewal.Refused]. Everything else, a network failure,
-     * GitHub 429 or 5xx, or a reply that is not an expiring app user token, is [Renewal.Unavailable].
+     * GitHub 429 or 5xx, or a reply that is not an app user token, is [Renewal.Unavailable].
      */
     fun renew(refresh: String): Renewal {
         val row = try {
@@ -98,12 +98,22 @@ internal class GitHubOwnerAuth internal constructor(
         if (row.has("error")) return if (row.optString("error") in REFUSALS) Renewal.Refused else Renewal.Unavailable
         val token = row.optString("access_token")
         if (token.isEmpty()) return Renewal.Unavailable
-        val lifetime = row.optLong("expires_in")
-        if (!isUserToken(token) || lifetime !in 60..28_800 ||
-            !row.optString("token_type").equals("bearer", true) || row.optString("scope").isNotEmpty()) return Renewal.Unavailable
         val now = System.currentTimeMillis()
+        val ends = endOf(row, now)
+        if (!isUserToken(token) || ends <= 0 ||
+            !row.optString("token_type").equals("bearer", true) || row.optString("scope").isNotEmpty()) return Renewal.Unavailable
         val (next, nextExpires) = refreshOf(row, now)
-        return Renewal.Renewed(Session(token, now, now + lifetime * 1000L, next, nextExpires))
+        return Renewal.Renewed(Session(token, now, ends, next, nextExpires))
+    }
+
+    /**
+     * When the access token ends: [NEVER] when GitHub names no `expires_in`, which is what it sends once the GitHub App's
+     * own setting "User-to-server token expiration" is opted out. 0 when the length it names is not one this app takes.
+     */
+    private fun endOf(row: JSONObject, now: Long): Long {
+        if (!row.has("expires_in")) return NEVER
+        val seconds = row.optLong("expires_in")
+        return if (seconds in 60L..28_800L) now + seconds * 1000L else 0L
     }
 
     /** The refresh token and its lapse time when GitHub sent a well-formed one; a lapse of 0 means GitHub did not say. */
@@ -197,6 +207,8 @@ internal class GitHubOwnerAuth internal constructor(
 
     companion object {
         const val VERIFY_URL = "https://github.com/login/device"
+        /** The saved end of a sign-in that has none. */
+        internal const val NEVER = Long.MAX_VALUE
         private const val MAX = 1_048_576L
         private const val MAX_PAGES = 50
         private const val MAX_REFRESH_SECONDS = 31_536_000L
@@ -210,7 +222,7 @@ internal class GitHubOwnerAuth internal constructor(
         internal fun isUserToken(value: String): Boolean = userToken.matches(value)
         internal fun isRepoName(value: String): Boolean = repoName.matches(value)
         internal fun isCurrent(issued: Long, expires: Long, now: Long): Boolean =
-            issued > 0 && expires > issued && expires - issued <= 28_800_000L && now in issued until expires
+            issued > 0 && expires > issued && (expires == NEVER || expires - issued <= 28_800_000L) && now in issued until expires
 
         private val client = OkHttpClient.Builder()
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)

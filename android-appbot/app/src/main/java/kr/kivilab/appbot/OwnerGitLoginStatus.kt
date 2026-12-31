@@ -31,9 +31,17 @@ internal object OwnerGitLoginStatus {
         if (!bindingValid || credential == Credential.UNKNOWN) return Local.INVALID
         if (credential == Credential.PAT) return Local.ENROLLED
         if (!appMatches) return Local.APP_MISMATCH
-        if (issued <= 0 || expires <= issued || expires - issued > 28_800_000L || now < issued) return Local.INVALID
+        if (issued <= 0 || expires <= issued || now < issued ||
+            expires != GitHubOwnerAuth.NEVER && expires - issued > 28_800_000L) return Local.INVALID
         if (now < expires) return Local.ENROLLED
         return if (renewPending) Local.RENEW_PENDING else Local.EXPIRED
+    }
+
+    /** How long the saved app sign-in lasts, for `git status`: an AI must not ask the owner for one that ends. */
+    fun lasting(expires: Long, renewable: Boolean): String = when {
+        expires == GitHubOwnerAuth.NEVER -> "never_expires"
+        renewable -> "renews_itself"
+        else -> "ends_within_8_hours"
     }
 
     /** Lead time before expiry at which a saved sign-in with a refresh token is renewed: fewer than ten minutes left, or already lapsed. */
