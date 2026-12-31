@@ -721,7 +721,6 @@ class McpServer : Service() {
         val answer = OwnerSignInGate.answer(BuildConfig.OWNER_GIT_RELEASE, ownerGitOAuth,
             ask != null && !OwnerWrite.consent(this).denied(ask.tokenId),
             { OwnerGitWorkspace.signInProblem(applicationContext, target, nativeGit) },
-            { GitHubOwnerPrompt.requestOwner(applicationContext) },
             { OwnerGitWorkspace.enrolledRepository(applicationContext) }) ?: return null
         return textResult(answer.toString(), true).put("structuredContent", answer)
     }

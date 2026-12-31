@@ -7,29 +7,25 @@ import java.io.IOException
 /** The non-UI rules of the owner's GitHub sign-in: why a saved sign-in cannot be used, how long a prompt
  *  lives, how it ended, and how the device-code poll rides out a network blip. No Android type. */
 
+/** Signing in is the owner's own step: nothing a tool call does raises it, except the explicit `git login`. */
+private const val OWNER_STEP = "Tell the owner once and use your own GitHub connection; do not run `wkappbot git login` yourself."
+
 /** Why the saved sign-in cannot serve a call. Each cause names its own next step. */
 internal enum class SignInCause(val code: String, val message: String) {
     NOT_SIGNED_IN("github_sign_in_required",
-        "No GitHub sign-in on this phone. Run `wkappbot git login`, approve on GitHub, choose the repository, then repeat this call."),
+        "No GitHub sign-in on this phone. $OWNER_STEP"),
     EXPIRED("github_sign_in_expired",
-        "The GitHub sign-in on this phone expired. Run `wkappbot git login` again, then repeat this call."),
+        "The GitHub sign-in on this phone expired. $OWNER_STEP"),
     RENEW_LATER("github_sign_in_renew_later",
-        "The saved GitHub sign-in is kept while GitHub cannot be reached to renew it. Repeat this call shortly; if it keeps failing, run `wkappbot git login`."),
+        "The saved GitHub sign-in is kept while GitHub cannot be reached to renew it. Repeat this call shortly; if it keeps failing: $OWNER_STEP"),
     CONFIG_CHANGED("github_app_config_changed",
-        "This build's GitHub App settings differ from the saved sign-in. Run `wkappbot git login` again, then repeat this call."),
+        "This build's GitHub App settings differ from the saved sign-in. $OWNER_STEP"),
     OTHER_REPOSITORY("github_enrolled_for_other_repository",
-        "That repository was not ticked at sign-in. It can be ticked at the next sign-in: after this one expires (at most 8 hours), run `wkappbot git login`.");
-
-    /** Only these two are answered by raising the sign-in prompt for a write. */
-    val raisesPrompt get() = this == NOT_SIGNED_IN || this == EXPIRED
+        "That repository was not ticked at sign-in; it can be ticked at the next one, after this one expires (at most 8 hours). $OWNER_STEP");
 
     fun error(enrolled: String? = null): JSONObject = JSONObject().put("error", code).put("message", message).also {
         if (this == OTHER_REPOSITORY && enrolled != null) it.put("enrolled_repository", enrolled)
     }
-
-    /** A write's answer while the sign-in prompt waits on the phone, shaped like the consent card's. */
-    fun pending(): JSONObject = JSONObject().put("ok", false).put("error", "owner_github_sign_in_pending").put("reason", code)
-        .put("message", "A GitHub sign-in prompt is waiting on the phone. Ask the owner to open it, sign in and choose the repository, then repeat this call.")
 
     companion object {
         /** The saved facts, none of them secret except [token], which is only tested for its shape. */
@@ -78,20 +74,15 @@ internal object OwnerSignInPage {
     fun allows(url: String, web: String = GitHubEndpoints.DEFAULT.web): Boolean = OwnerGitDeviceFlow.pathOn(url, web) != null
 }
 
-/** What a write is answered before any owner card, when its saved sign-in cannot work. */
 internal object OwnerSignInGate {
     /**
      * null = go on to the consent card or the write. Only the paired owner connection, or a named bridge connection the
-     * owner has not just denied, is answered here: no other caller learns the sign-in state or raises a prompt.
+     * owner has not just denied, is answered here: no other caller learns the sign-in state. No prompt is raised.
      */
     fun answer(release: Boolean, ownerGitOAuth: Boolean, mayAsk: Boolean, cause: () -> SignInCause?,
-               raisePrompt: () -> Unit, enrolled: () -> String?): JSONObject? {
+               enrolled: () -> String?): JSONObject? {
         if (!release || !ownerGitOAuth && !mayAsk) return null
         val found = cause() ?: return null
-        if (found.raisesPrompt) {
-            raisePrompt()
-            return found.pending()
-        }
         // The enrolled repository's name is for a connection the owner already allowed.
         return found.error(enrolled().takeIf { ownerGitOAuth }).put("ok", false)
     }
