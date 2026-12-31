@@ -1,0 +1,76 @@
+name: wkappbot-code under npm 12
+
+# npm 12 does not run the install script of a package the user has not allowed. @anthropic-ai/claude-code needs its script:
+# without it claude.exe stays a small text file, while the installer can still say OK. This Windows leg installs
+# wkappbot-code as a new user under npm 12 and requires `claude --version` to answer.
+# `control` installs Claude Code alone with its script allowed: it shows the check can pass on the same runner.
+on:
+  push:
+    branches: [main, 'claude/npm12-*']
+    paths: ['.github/workflows/wkappbot-code-npm12-qa.yml']
+  workflow_dispatch:
+    inputs:
+      version: { description: "published wkappbot-code version", type: string, default: '' }
+      kih_ref: { description: "full sha of the harness repository: test the package packed from it instead", type: string, default: '' }
+
+permissions:
+  contents: read
+
+env:
+  # A push run tests these; change KIH_REF to prove a repair that is not published yet.
+  VERSION: ${{ inputs.version || '1.2.17' }}
+  KIH_REF: ${{ inputs.kih_ref || '' }}
+
+jobs:
+  claude-answers:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [installer, control]
+    name: claude answers (${{ matrix.mode }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: npm 12
+        shell: bash
+        run: |
+          npm i -g npm@12
+          v="$(npm --version)"; echo "npm $v, node $(node --version)"
+          case "$v" in 12.*) ;; *) echo "::error::this leg needs npm 12"; exit 1 ;; esac
+      - name: Pack the package from the harness repository
+        if: matrix.mode == 'installer' && env.KIH_REF != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.KIH_PUSH_PAT || secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          printf '%s' "$KIH_REF" | grep -qE '^[0-9a-f]{40}$' || { echo "KIH_REF must be a full sha"; exit 1; }
+          bash .github/scripts/clone-kih.sh
+          git -C kih fetch -q --depth 1 origin "$KIH_REF" && git -C kih checkout -q --detach "$KIH_REF"
+          mkdir -p "$RUNNER_TEMP/tgz"
+          ( cd kih/wkappbot-code && npm pack -s --ignore-scripts --pack-destination "$(cygpath -m "$RUNNER_TEMP")/tgz" >/dev/null )
+          rm -rf kih
+          echo "PACKAGE=$(cygpath -m "$(ls "$RUNNER_TEMP"/tgz/*.tgz | head -1)")" >> "$GITHUB_ENV"
+      - name: Install as a new user, then ask claude for its version
+        shell: bash
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          if command -v claude >/dev/null 2>&1; then echo "::error::this runner already has a claude: not a clean machine"; exit 1; fi
+          u="$RUNNER_TEMP/newuser"; mkdir -p "$u/AppData/Roaming" "$u/AppData/Local" "$u/prefix"
+          export HOME="$u" USERPROFILE="$(cygpath -w "$u")" APPDATA="$(cygpath -w "$u/AppData/Roaming")"
+          export LOCALAPPDATA="$(cygpath -w "$u/AppData/Local")" npm_config_prefix="$(cygpath -w "$u/prefix")"
+          export PATH="$u/prefix:$PATH"
+          if [ "$MODE" = control ]; then
+            npm i -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code
+          else
+            spec="${PACKAGE:-wkappbot-code@$VERSION}"; echo "installing $(basename "$spec")"
+            npm i -g "$spec"
+            wkappbot-code.cmd install < /dev/null; echo "installer rc=$?"
+          fi
+          exe="$u/prefix/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
+          [ -f "$exe" ] && echo "claude.exe is $(stat -c %s "$exe") bytes" || echo "no claude.exe under the new prefix"
+          AI_CLI_REQUIRED=claude bash scripts/qa/ai-cli-cases.sh
