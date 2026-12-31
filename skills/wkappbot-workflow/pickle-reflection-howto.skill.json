@@ -1,0 +1,73 @@
+{
+  "id": "pickle-reflection-howto",
+  "app": "wkappbot-workflow",
+  "title": "Pickle Reflection howto (T2): pre-flight, hygiene and post-flight checklist with the exact verification commands (build-skills-registry, validate_skills, validate_skill_chain, public-safety-scan, check-intent-contract --self-test)",
+  "title_ko": "피클 반성문 실행 절차: 출발 전·공개 위생·보고 후 체크리스트와 검증 명령",
+  "desc": "T2 howto. Procedural companion of pickle-reflection. Three checkpoints in order - PRE-FLIGHT (is the request reversible or hard to undo; is the phone sector in the brief from step 1), HYGIENE (the four public rules, exact local check commands, docs/skills.json only via the official generator), POST-FLIGHT (verify the real output and remote revision, keep evidence kinds apart, report shape). Korean keywords: 피클 반성 실행 절차, 출발 전 체크, 공개 위생 체크, 보고 후 체크, 검증 명령, 공식 생성기.",
+  "steps": [
+    "PRE-FLIGHT: (1) Is the request a reversible improvement or bugfix pull request, a CI repair, a review follow-up or a GitHub technical collaboration reply? -> proceed without an approval prompt and report the result afterwards. (2) Is it spending money, a real trade, a third-party call, message, email or public post in the owner's name, a deletion or cancellation, a merge to main or a release? -> ask the owner first. (3) Does the departing brief carry the on-phone Agent.cmd --model agy parallel sector (zero screen change) from step 1? If not, add it before the first file edit.",
+    "PHONE SECTOR FROM STEP 1: the brief is three lines 'wkappbot skill read <id>' (for example agent-cmd-parallel-sectors-and-gates, on-load, on-load-howto), a one-line header with the read-only / no-write / no-app-launch boundary, then numbered tasks; keep it under about 900 characters because the phone cuts the brief near 920. Dispatch: wkappbot_cli {\"args\":[\"exec\",\"Agent.cmd\",\"--model\",\"agy\",\"--brief\",BRIEF]} -> {\"ok\":true,\"sectorId\":\"<12 hex>\",\"to\":\"agy\",\"state\":\"running\"}. Poll ai_recv {\"timeoutMs\":15000}; the answer is a sector_answer whose text starts '[sector <sectorId>]' and may be split into numbered parts. Record the sectorId in the report. Screen change: zero.",
+    "HYGIENE - four rules before any public text (skills/**, pull request title or body, commit message, comment): R1 a refused push such as [push-owner-gate] is recorded with the exact message, branch and local commit SHA and reported as-is; it is never routed around through another API or channel. R2 neutral wording only: 'the owner' or 'the repository owner'; no private form of address, real name, account email, workplace, employer, directory account or personal path. R3 no private-core (kiexpert/WKAppBot) implementation, tuned parameters, feature lists, gate thresholds or numeric tables - pointer only. R4 no quoted chat instruction - a neutral, fact-based summary of what changed, why, the changed files, the verification results and what stayed unverified.",
+    "HYGIENE - generator rule: docs/skills.json is regenerated only with the official generator, never hand-edited. Command, from the repository root: node scripts/build-skills-registry.mjs (it rewrites docs/skills.json from skills/**/*.skill.json and bin/wkappbot.hq/skills). Then check git diff --stat docs/skills.json shows only the registry entries for the skill files you added (the list grows by exactly the number of files added).",
+    "HYGIENE - exact local check commands, run from the repository root and require all green before the commit: python3 .github/scripts/validate_skills.py ; python3 .github/scripts/validate_skill_chain.py ; bash scripts/public-safety-scan.sh skills (must print PUBLIC-SAFETY HITS 0) ; python3 scripts/check-intent-contract.py --self-test (must print PASS: intent contract fixtures). Add a local scan of the new files and the pull request text for private forms of address, real names and quoted instructions and require 0 hits; keep that pattern list out of the public files. Private markers live in .github/public-safety-markers.txt.",
+    "POST-FLIGHT - before you report done: read the real output, the diff and the remote head (for example gh pr view <n> --json headRefOid,state,mergeable and the check list); exit code 0 and a 'done' line are not proof (codex-reflection). Keep the evidence kinds apart: source change, CI result, deployment and install on a device are four different facts.",
+    "POST-FLIGHT - report shape: result first (what was achieved), then the identifiers - branch, head SHA, pull request URL, changed files, the phone sectorId and the feedback applied, the registry entry count change, each check result and the CI state. If a push was refused, quote the refusal message verbatim and do not describe any way around it. Keep it short; state unverified items as unverified.",
+    "NAVIGATION: rules -> pickle-reflection; this howto -> pickle-reflection-howto; four-fact incidents -> pickle-reflection-ref; the four public rules in detail -> public-pr-and-skill-hygiene-checklist (in open PR #1717 until merged); intent contract -> dot-intent-reflection; phone sector mechanics -> agent-cmd-parallel-sectors-and-gates-howto."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read pickle-reflection-howto",
+      "expect": "PRE-FLIGHT",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read pickle-reflection",
+      "expect": "FIVE RULES",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read pickle-reflection-ref",
+      "expect": "root_cause",
+      "prompt": null
+    },
+    {
+      "cmd": "python3 scripts/check-intent-contract.py --self-test",
+      "expect": "PASS: intent contract fixtures",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "pickle",
+    "3tier",
+    "t2",
+    "howto",
+    "checklist",
+    "pr-hygiene",
+    "pre-flight",
+    "post-flight",
+    "verification",
+    "generator",
+    "피클",
+    "실행절차",
+    "체크리스트",
+    "출발전",
+    "보고후",
+    "검증명령",
+    "공개위생",
+    "공식생성기"
+  ],
+  "source_refs": [
+    ".github/scripts/validate_skills.py",
+    ".github/scripts/validate_skill_chain.py",
+    "scripts/public-safety-scan.sh",
+    "scripts/check-intent-contract.py",
+    "scripts/build-skills-registry.mjs",
+    ".github/public-safety-markers.txt"
+  ],
+  "regression_script": null,
+  "author": "pickle",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

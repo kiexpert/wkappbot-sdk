@@ -1,0 +1,82 @@
+{
+  "id": "pickle-reflection",
+  "app": "wkappbot-workflow",
+  "title": "Pickle Reflection (T1 core): reversible improvement PRs and GitHub technical replies run without an approval prompt; phone Agent.cmd --model agy sector from step 1 with zero screen switch; verify real output and remote revision; public PR and skill hygiene four rules; docs/skills.json only via the official generator",
+  "title_ko": "피클 반성문: 가역 개선 PR 무승인 실행 · 1단계 폰 아쥐 병렬 섹터 · 실제 출력 검증 · 공개 PR 위생 4원칙",
+  "desc": "T1 core. Reflection from the main assistant's own 2026-12-31 incident record, written as a machine check rather than an apology; the four-fact incidents (symptom / root_cause / fix / proof) are in pickle-reflection-ref. FIVE RULES: R1 reversible improvement or bugfix PRs and GitHub technical collaboration replies proceed without an extra approval prompt and report the result afterwards, while irreversible, external, money, delete, cancel and merge actions still ask the owner first; R2 the departing brief carries the on-phone Agent.cmd --model agy parallel sector (zero screen change) from step 1; R3 verify actual output and the remote revision instead of exit code 0 alone, and keep source, CI, deployment and install evidence apart; R4 follow the public PR and skill hygiene four rules (public-pr-and-skill-hygiene-checklist, in open PR #1717 until merged); R5 regenerate docs/skills.json only with the official generator node scripts/build-skills-registry.mjs, never hand-edit it, and close with a NAVIGATION step. Search keywords (English): pickle, reflection, reversible-pr, no-approval-gate, github-collab, agy-parallel-sector, zero-screen-switch, remote-revision-proof, public-pr-hygiene, skills-json-generator. Korean keywords: 피클 반성, 되돌릴 수 있는 PR, 승인창 생략, 화면 전환 0, 아쥐 병렬 섹터, 원격 리비전 증거, 공개 PR 위생, 공식 생성기, 재발 방지, 지식화.",
+  "steps": [
+    "TRIGGER: a new request is a reversible improvement or bugfix pull request, a CI repair, a review follow-up, or a GitHub technical collaboration reply on an issue or pull request. ACTION: R1 - proceed without an extra approval prompt and report the result afterwards (changed files, verification, remaining risk). Do not add a confirmation step by inference; dot-intent-reflection warns against over-cautious extra gates.",
+    "TRIGGER: the request spends money, places a real trade, reaches a third party in the owner's name (a call, a message, an email, a public post), deletes or cancels something, merges to main, or releases. ACTION: R1, the other half - stop and get the owner's consent first. Prepare everything up to that point (whom to reach, what to ask, what it would settle), then hand back the single remaining question with its terms.",
+    "TRIGGER: you build the departing brief for any task, before the first file edit. ACTION: R2 - put the on-phone parallel sector in the brief from step 1: wkappbot_cli exec Agent.cmd --model agy --brief '<three wkappbot skill read lines + numbered tasks, under about 900 characters>'. It runs on the phone with zero screen change and answers through ai_recv as a sector_answer; dispatch it at the start, not after the first review or the early work (solo grinding is a listed trap in opus-self-reflection). Sector mechanics: agent-cmd-parallel-sectors-and-gates.",
+    "TRIGGER: you are about to report a change as done, or to ask the owner about a state a tool can check. ACTION: R3 - check it yourself first (gh, the AppBot MCP, the actual artifact, the remote head SHA); never trust exit code 0 or a 'done' line alone (codex-reflection). Read the real output, the diff and the remote revision, and never let source, CI, deployment and install evidence stand in for one another (dot-intent-reflection).",
+    "TRIGGER: you write anything that goes public on kiexpert/wkappbot-sdk - a skills/**/*.skill.json file, a pull request title or body, a commit message, a comment. ACTION: R4 - apply the public PR and skill hygiene four rules (public-pr-and-skill-hygiene-checklist, in open PR #1717 until merged): a refused push such as [push-owner-gate] is recorded with its exact message, branch and local commit SHA and reported as-is, never routed around; neutral wording only ('the owner', no private form of address, real name, account email, workplace or personal path); no private-core (kiexpert/WKAppBot) implementation, tuned parameters, feature lists, gate thresholds or numeric tables, pointer only; no quoted chat instruction in a PR body or comment.",
+    "TRIGGER: you add or edit a skill file. ACTION: R5 - regenerate docs/skills.json only with the official generator (node scripts/build-skills-registry.mjs); hand-editing docs/skills.json is forbidden. Run the full check set in pickle-reflection-howto and require every check green before the commit.",
+    "NAVIGATION: rules -> pickle-reflection; checklist, exact commands and report shape -> pickle-reflection-howto; dated four-fact incidents -> pickle-reflection-ref; intent and missing-evidence discipline -> dot-intent-reflection; machine checks over apology -> gpt-reflection; exit code 0 is not success -> codex-reflection; solo-grind and backdoor traps -> opus-self-reflection; empty-step shells -> gemini-pro-reflection; the four hygiene rules in detail -> public-pr-and-skill-hygiene-checklist (in open PR #1717); phone sector mechanics -> agent-cmd-parallel-sectors-and-gates."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read pickle-reflection",
+      "expect": "FIVE RULES",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read pickle-reflection-howto",
+      "expect": "PRE-FLIGHT",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read pickle-reflection-ref",
+      "expect": "root_cause",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read dot-intent-reflection",
+      "expect": "REFLEX BEFORE EDIT",
+      "prompt": null
+    },
+    {
+      "cmd": "python3 scripts/check-intent-contract.py --self-test",
+      "expect": "PASS: intent contract fixtures",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "pickle",
+    "reflection",
+    "3tier",
+    "t1",
+    "core",
+    "reversible-pr",
+    "no-approval-gate",
+    "github-collab",
+    "agy-sector",
+    "zero-screen-switch",
+    "remote-revision-proof",
+    "public-hygiene",
+    "skills-json",
+    "피클",
+    "반성",
+    "반성문",
+    "승인창생략",
+    "가역개선",
+    "병렬섹터",
+    "아쥐",
+    "공개위생",
+    "원격리비전",
+    "공식생성기",
+    "지식화"
+  ],
+  "source_refs": [
+    ".github/scripts/validate_skills.py",
+    ".github/scripts/validate_skill_chain.py",
+    "scripts/public-safety-scan.sh",
+    "scripts/check-intent-contract.py",
+    "scripts/build-skills-registry.mjs"
+  ],
+  "regression_script": "scripts/check-intent-contract.py",
+  "author": "pickle",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}
