@@ -27,12 +27,17 @@ internal object BrowserSlotNotifications {
     const val EXTRA_SLOT = "browserSlot"
     /** Close action extra: the slot whose card's 닫기 was pressed. */
     const val EXTRA_CLOSE_SLOT = "slot"
+    const val EXTRA_EPOCH = "browserSlotEpoch"
     const val ACTION_CLOSE = "kr.kivilab.appbot.BROWSER_SLOT_CLOSE"
     const val ACTION_DISMISS = "kr.kivilab.appbot.BROWSER_SLOT_DISMISS"
     private const val CHANNEL_NAME = "브라우저 탭"
 
     private val main = Handler(Looper.getMainLooper())
     private var state = BrowserSlotNotificationCore.State()
+    private val epochs = BrowserSlotNotificationCore.ActionEpochs()
+
+    /** Used only by the main-thread notification receiver and Activity/tab strip. */
+    internal fun isCurrent(slot: Int, token: String?): Boolean = epochs.matches(slot, token)
 
     fun isEnabled(ctx: Context): Boolean = runCatching {
         ctx.applicationContext.getSharedPreferences(BrowserSlotNotificationCore.PREFS, Context.MODE_PRIVATE)
@@ -104,55 +109,61 @@ internal object BrowserSlotNotifications {
     }
 
     private fun applyEvent(ctx: Context, event: BrowserSlotNotificationCore.Event) {
+        when (event) {
+            is BrowserSlotNotificationCore.Event.Closed -> epochs.clear(event.slot)
+            BrowserSlotNotificationCore.Event.Cleared -> epochs.clearAll()
+            else -> Unit
+        }
         val nm = manager(ctx) ?: return
         val change = BrowserSlotNotificationCore.apply(state, event)
         if (!isEnabled(ctx) || !channelOpen(ctx, nm)) {
             // Take down whatever is on screen but keep the model, so a later change posts again.
             val ids = state.slots.keys.map { BrowserSlotNotificationCore.idOf(it) } + BrowserSlotNotificationCore.summaryId()
             for (id in ids) runCatching { nm.cancel(id) }
-            state = change.state
+            epochs.clearAll()
+            state = BrowserSlotNotificationCore.State()
             return
         }
         state = change.state
         for (id in change.cancel) runCatching { nm.cancel(id) }
-        for (slot in change.post) runCatching { nm.notify(BrowserSlotNotificationCore.idOf(slot.slot), slotCard(ctx, slot)) }
+        for (slot in change.post) runCatching { nm.notify(BrowserSlotNotificationCore.idOf(slot.slot), slotCard(ctx, slot, epochs.issue(slot.slot))) }
         val summary = change.summary
         if (summary == null) runCatching { nm.cancel(BrowserSlotNotificationCore.summaryId()) }
         else runCatching { nm.notify(BrowserSlotNotificationCore.summaryId(), summaryCard(ctx, summary)) }
     }
 
-    private fun openApp(ctx: Context, slot: Int?): PendingIntent {
+    private fun openApp(ctx: Context, slot: Int?, epoch: String? = null): PendingIntent {
         val request = if (slot != null) BrowserSlotNotificationCore.idOf(slot) else BrowserSlotNotificationCore.summaryId()
         val kind = if (slot != null) "open" else "summary"
         val intent = Intent(ctx, MainActivity::class.java)
-            .setData(Uri.parse(BrowserSlotNotificationCore.intentData(kind, slot ?: 0)))
+            .setData(Uri.parse(BrowserSlotNotificationCore.intentData(kind, slot ?: 0, epoch)))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        if (slot != null) intent.putExtra(EXTRA_SLOT, slot)
+        if (slot != null) intent.putExtra(EXTRA_SLOT, slot).putExtra(EXTRA_EPOCH, epoch)
         return PendingIntent.getActivity(ctx, request, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
-    private fun actionIntent(ctx: Context, action: String, kind: String, request: (Int) -> Int, slot: Int): PendingIntent {
+    private fun actionIntent(ctx: Context, action: String, kind: String, request: (Int) -> Int, slot: Int, epoch: String): PendingIntent {
         val intent = Intent(ctx, BrowserSlotCloseReceiver::class.java).setAction(action)
-            .setData(Uri.parse(BrowserSlotNotificationCore.intentData(kind, slot)))
-            .putExtra(EXTRA_CLOSE_SLOT, slot)
+            .setData(Uri.parse(BrowserSlotNotificationCore.intentData(kind, slot, epoch)))
+            .putExtra(EXTRA_CLOSE_SLOT, slot).putExtra(EXTRA_EPOCH, epoch)
         return PendingIntent.getBroadcast(ctx, request(slot), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
-    private fun closeAction(ctx: Context, slot: Int): Notification.Action =
+    private fun closeAction(ctx: Context, slot: Int, epoch: String): Notification.Action =
         Notification.Action.Builder(null, "닫기",
-            actionIntent(ctx, ACTION_CLOSE, "close", { BrowserSlotNotificationCore.closeRequestCode(it) }, slot)).build()
+            actionIntent(ctx, ACTION_CLOSE, "close", { BrowserSlotNotificationCore.closeRequestCode(it) }, slot, epoch)).build()
 
-    private fun dismissIntent(ctx: Context, slot: Int): PendingIntent =
-        actionIntent(ctx, ACTION_DISMISS, "dismiss", { BrowserSlotNotificationCore.dismissRequestCode(it) }, slot)
+    private fun dismissIntent(ctx: Context, slot: Int, epoch: String): PendingIntent =
+        actionIntent(ctx, ACTION_DISMISS, "dismiss", { BrowserSlotNotificationCore.dismissRequestCode(it) }, slot, epoch)
 
-    private fun slotCard(ctx: Context, slot: BrowserSlotNotificationCore.Slot): Notification {
+    private fun slotCard(ctx: Context, slot: BrowserSlotNotificationCore.Slot, epoch: String): Notification {
         val loading = slot.status == TabStatus.LOADING
         val builder = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(BrowserSlotNotificationCore.titleLine(slot.slot, slot.host))
             .setContentText(BrowserSlotNotificationCore.textLine(slot.status, slot.title))
-            .setContentIntent(openApp(ctx, slot.slot))
-            .setDeleteIntent(dismissIntent(ctx, slot.slot))
+            .setContentIntent(openApp(ctx, slot.slot, epoch))
+            .setDeleteIntent(dismissIntent(ctx, slot.slot, epoch))
             .setGroup(BrowserSlotNotificationCore.GROUP_KEY)
             .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
             .setSortKey(slot.slot.toString())
@@ -164,7 +175,7 @@ internal object BrowserSlotNotifications {
             .setOngoing(loading)
         if (loading) builder.setProgress(0, 0, true)
         // The SDK tab (slot 1) is never closed, so its card has no close action; swipe dismisses it.
-        if (slot.slot != 1) builder.addAction(closeAction(ctx, slot.slot))
+        if (slot.slot != 1) builder.addAction(closeAction(ctx, slot.slot, epoch))
         return builder.build()
     }
 
@@ -187,7 +198,7 @@ internal object BrowserSlotNotifications {
 class BrowserSlotCloseReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val slot = intent.getIntExtra(BrowserSlotNotifications.EXTRA_CLOSE_SLOT, 0)
-        if (!BrowserSlotNotificationCore.validSlot(slot)) return
+        if (!BrowserSlotNotifications.isCurrent(slot, intent.getStringExtra(BrowserSlotNotifications.EXTRA_EPOCH))) return
         when (intent.action) {
             BrowserSlotNotifications.ACTION_CLOSE -> {
                 BrowserController.closeSlot(slot) // slot 2..9: closeExtraTab; slot 1: never closed

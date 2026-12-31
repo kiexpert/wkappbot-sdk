@@ -72,7 +72,7 @@ internal fun HomeSdkTabs(
     val openSlot by BrowserController.openSlotRequest
     LaunchedEffect(openSlot) {
         val slot = openSlot ?: return@LaunchedEffect
-        BrowserController.openSlotRequest.value = null
+        if (!BrowserController.consumeOpenSlot(slot)) return@LaunchedEffect
         onLeaveGuide()
         if (slot > 1) BrowserController.selectExtraTab(slot)
         selected = if (slot == 1) -1 else slot

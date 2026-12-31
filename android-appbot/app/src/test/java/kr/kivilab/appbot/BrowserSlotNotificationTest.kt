@@ -144,4 +144,24 @@ class BrowserSlotNotificationTest {
         assertTrue(out.post.isEmpty())
         assertNull(out.summary)
     }
+    @Test fun staleActionsNeverMatchAReusedSlot() {
+        var next = 0
+        val epochs = BrowserSlotNotificationCore.ActionEpochs { "epoch-${++next}" }
+        val one = epochs.issue(2)
+        val other = epochs.issue(3)
+        assertEquals(one, epochs.issue(2)) // ordinary status changes keep the same card identity
+        epochs.clear(2)
+        val replacement = epochs.issue(2)
+        assertFalse(epochs.matches(2, one))
+        assertTrue(epochs.matches(2, replacement))
+        assertTrue(epochs.matches(3, other))
+        assertFalse(epochs.matches(2, null))
+        for (kind in listOf("open", "close", "dismiss")) {
+            assertFalse(BrowserSlotNotificationCore.intentData(kind, 2, one) == BrowserSlotNotificationCore.intentData(kind, 2, replacement))
+        }
+        epochs.clearAll()
+        assertFalse(epochs.matches(2, replacement))
+        assertFalse(epochs.matches(3, other))
+        assertFalse(BrowserSlotNotificationCore.ActionEpochs().matches(2, replacement))
+    }
 }
