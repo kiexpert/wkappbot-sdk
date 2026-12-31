@@ -34,6 +34,8 @@ internal class OfflineDictationPipeline(
     private val liveTextNow: (Any) -> String? = { null },
     /** Additive reason counters beside [onSubmitted]: they never replace or change what those totals count. */
     private val onReason: (DictationLiveStats.Reason) -> Unit = {},
+    /** How many times the phrase repeated in the last folded final ([foldRepeatedFinal]); the text itself is never passed. */
+    private val onRepeatCollapsed: (Int) -> Unit = {},
     candidateOutput: WkHushRank15Capture.Output? = null,
 ) : AutoCloseable {
     interface Recognizer {
@@ -169,7 +171,8 @@ internal class OfflineDictationPipeline(
         if (whisperWindow?.consume(frame,length,keepingUpNow()) { borrowed,count,probe ->
                 check(authorized())
                 val identity=archiveEndpoint(current,
-                    Observation.Endpoint(probe.reviewText,OfflineDictationResults.Evidence.CONFIRMED_REVIEW), needIdentity=true)
+                    Observation.Endpoint(probe.reviewText,OfflineDictationResults.Evidence.CONFIRMED_REVIEW), needIdentity=true,
+                    audioMs = count * 1000L / SAMPLE_RATE_HZ)
                 if (identity != null && routeCurrent(current) && canary?.mayProbe() == true) {
                     canary.admit(identity, borrowed, count, probe,
                         allowAcousticHint = keepingUpNow(refresh = true),
@@ -187,7 +190,7 @@ internal class OfflineDictationPipeline(
             check(authorized())
             val text = probe.reviewText
             val obs = Observation.Endpoint(text, OfflineDictationResults.Evidence.CONFIRMED_REVIEW)
-            val identity = archiveEndpoint(current, obs, needIdentity = true)
+            val identity = archiveEndpoint(current, obs, needIdentity = true, audioMs = count * 1000L / SAMPLE_RATE_HZ)
             if (identity != null && routeCurrent(current)) {
                 canary.admit(identity, borrowed, count, probe,
                     allowAcousticHint = keepingUpNow(refresh = true),
@@ -261,15 +264,23 @@ internal class OfflineDictationPipeline(
             }
             return
         }
+        // Whisper can fill a short final with the same phrase over and over: keep the phrase once when it is faster
+        // than a person can say it. The audio length is the decoded sentence's own.
+        val folded = foldRepeatedFinal(decoded.endpoint.text, final.pending.pcm.size * 1000L / SAMPLE_RATE_HZ)
+        val text = folded.text
+        if (folded.repeats > 0) {
+            onReason(DictationLiveStats.Reason.COLLAPSED_REPEAT_LOOP)
+            onRepeatCollapsed(folded.repeats)
+        }
         // Words that were recognized and shown live are not thrown away for an empty final or a remark such as "(music)".
-        if (!live.isNullOrBlank() && decoded.endpoint.text.let { it.isBlank() || isBracketRemarkOnly(it) }) {
+        if (!live.isNullOrBlank() && text.let { it.isBlank() || isBracketRemarkOnly(it) }) {
             archiveFromLive(final)
             return
         }
-        onFinalText(final.key, decoded.endpoint.text)
+        onFinalText(final.key, text)
         val probe = decoded.probe
         val identity = if (probe != null) results.retryIdentity(final.key) else null
-        val result = try { submitToArchive(current, final.key, final.order, decoded.endpoint) }
+        val result = try { submitToArchive(current, final.key, final.order, decoded.endpoint.copy(text = text)) }
         finally { finished(final) } // the live row goes in the same step as the archive entry arrives
         if (result != OfflineDictationResults.Outcome.ARCHIVED || identity == null || probe == null) return
         if (routeCurrent(current) && canary?.mayProbe() == true) {
@@ -280,14 +291,20 @@ internal class OfflineDictationPipeline(
     }
 
     private fun archiveEndpoint(current: OfflineDictationResults.Route, obs: Observation.Endpoint,
-        needIdentity: Boolean): DeferredRecognitionQueue.Key? {
+        needIdentity: Boolean, audioMs: Long? = null): DeferredRecognitionQueue.Key? {
         if (!routeCurrent(current)) return null
         if (obs.evidence == OfflineDictationResults.Evidence.UNVERIFIED) {
             endUtterance(); return null
         }
         val key = currentUtterance(current) ?: return null
         val identity = if (needIdentity) results.retryIdentity(key) else null
-        val result = submitToArchive(current, key, step++, obs)
+        // A caller that knows the decoded audio passes its length; without one (null) the text stays as decoded.
+        val folded = foldRepeatedFinal(obs.text, audioMs)
+        if (folded.repeats > 0) {
+            onReason(DictationLiveStats.Reason.COLLAPSED_REPEAT_LOOP)
+            onRepeatCollapsed(folded.repeats)
+        }
+        val result = submitToArchive(current, key, step++, obs.copy(text = folded.text))
         endUtterance()
         return if (result == OfflineDictationResults.Outcome.ARCHIVED) identity else null
     }
@@ -376,6 +393,9 @@ internal class OfflineDictationPipeline(
 }
 
 private val BRACKET_REMARK = Regex("""\([^()]*\)|\[[^\[\]]*\]""")
+
+/** 16 kHz: the sample count of a final's audio read as milliseconds. */
+private const val SAMPLE_RATE_HZ = 16_000L
 
 /** True when the final holds at least one bracketed remark and nothing else, such as "(끝)" or "[음악]".
  * A final that mixes words and brackets is kept unchanged; a blank final is not a remark. */
