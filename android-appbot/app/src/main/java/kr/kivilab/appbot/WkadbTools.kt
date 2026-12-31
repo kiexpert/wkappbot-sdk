@@ -18,7 +18,9 @@ import java.io.FileOutputStream
  *    read once into memory, checked against the pinned sha256 and every host gate call is audited.
  *
  * The Shizuku shell service is not wired in this build: `wkadb_create` returns the policy decision only, and the
- * facts here carry no shell uid (so an enabled policy still refuses as shell_service_disconnected).
+ * facts here carry no shell uid (so an enabled policy still refuses as shell_service_disconnected). While the owner
+ * switch is on, the only device fact read is whether the Shizuku app is installed (WkadbDeviceProbe -> PackageManager
+ * only); nothing is probed while the switch is off or in the Google Play build.
  */
 internal object WkadbTools {
     const val STATUS = "wkadb_status"
@@ -36,7 +38,7 @@ internal object WkadbTools {
         // readOnlyHint stays false: McpActionGate (unchanged) does not list this tool as read-only, so it is gated
         // like any other tool and the advertised hint must not promise less gating than the phone applies.
         JSONObject().put("name", STATUS)
-            .put("description", "Read the wkadb virtual-display channel status. Default OFF: until the phone owner turns wkadb on in the AppBot app, the answer is owner_opt_in_off and nothing changes. Takes no arguments and changes nothing.")
+            .put("description", "Read the wkadb virtual-display channel status. Default OFF: until the phone owner turns wkadb on in the AppBot app, the answer is owner_opt_in_off and nothing changes. Takes no arguments and changes nothing. With the switch on, shizuku.detection says what was checked (package_manager = install state only; running and permission are not wired yet).")
             .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject()).put("additionalProperties", false))
             .put("annotations", JSONObject().put("readOnlyHint", false).put("destructiveHint", false).put("openWorldHint", false)),
         JSONObject().put("name", CREATE)
@@ -55,11 +57,17 @@ internal object WkadbTools {
         if (name !in NAMES) return null
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val generation = prefs.getLong(KEY_GENERATION, 0L)
+        val enabled = prefs.getBoolean(KEY_ENABLED, false)
+        // Default OFF, and the Google Play build: nothing is probed and no PackageManager call is made.
+        val signals = if (enabled && !BuildConfig.PLAY) WkadbDeviceProbe.signals(ctx) else WkadbShizukuProbe.Signals()
         val facts = WkadbGuestHost.Facts(
-            enabled = prefs.getBoolean(KEY_ENABLED, false),
+            enabled = enabled,
             generation = generation,
             expectedGeneration = generation,
             sdkInt = Build.VERSION.SDK_INT,
+            shizuku = WkadbShizukuProbe.facts(signals),
+            shizukuDetection = signals.detection,
+            playBuild = BuildConfig.PLAY,
         )
         val guest = guestHost(ctx, prefs)
         return if (name == STATUS) WkadbGuestHost.decideStatus(facts, guest.host, guest.error, args)

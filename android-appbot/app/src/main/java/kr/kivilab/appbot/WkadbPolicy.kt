@@ -331,6 +331,8 @@ internal object WkadbPolicy {
         val version: Int? = null,
         val backend: String? = null,
         val permission: String = "unknown",
+        /** What was actually observed to fill this status (e.g. "package_manager" = install state only). */
+        val detection: String = "none",
     )
 
     data class WirelessAdbStatus(
@@ -412,7 +414,8 @@ internal object WkadbPolicy {
             .put("running", shizuku.running)
             .put("version", nullable(shizuku.version))
             .put("backend", nullable(shizuku.backend))
-            .put("permission", shizuku.permission))
+            .put("permission", shizuku.permission)
+            .put("detection", shizuku.detection))
         obj.put("wirelessAdb", JSONObject()
             .put("available", wirelessAdb.available)
             .put("paired", wirelessAdb.paired)
