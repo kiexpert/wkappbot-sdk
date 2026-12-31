@@ -71,6 +71,12 @@ add_executable(wk_reset_carry_test tests/test_reset_carry.cpp)
 target_include_directories(wk_reset_carry_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(wk_reset_carry_test PRIVATE Threads::Threads)
 
+# Token specification header contract test (Rank15 bit 15, B2_drop7_rank LUT, ortho, tiers).
+# Header-only: no library link needed.
+add_executable(wk_token_spec_test tests/test_wk_token_spec.cpp)
+target_include_directories(wk_token_spec_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(wk_token_spec_test PRIVATE -O3 -ffp-contract=off)
+
 if(ANDROID)
   # Android NDK JNI library (real <jni.h> comes from the NDK toolchain).
   # The wkhush target above also builds under the NDK toolchain (arm64-v8a).

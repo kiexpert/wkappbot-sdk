@@ -34,9 +34,11 @@ Python 기준본(`syllable-lattice-echo/lattice_lib.py` + `ThetaPLLBezierLong` r
 | `tests/test_self_voice_contract.cpp` | C++ Self-Echo Suppressor 계약 테스트 (케이스 ①②③, 무음 합성 루프백, 인자 불필요) | 455 |
 | `tests/test_phase0_contract.cpp` | C++ **음절 t₀(Syllable T-zero)** 계약 테스트: 임펄스/온셋 IPC·mixed_guard, 지연 반사/배경 사인 혼합, t₀ 정렬 시간 이동 불변, `onset_fft_count == emitted syllables`, 3,600초 스트레스(힙 0·µs/onset) | 720 |
 | `tests/test_multi_track_1024.cpp` | C++ **1,024트랙 포화** 계약 테스트: `max_tracks`/`max_echo_tracks` 클램프(512·1024 수용, 4096→1024, 0→1), `collect_events=0` 1,024트랙 생성 시 요청 바이트 < 512 MiB, 1스레드·4스레드 1,024트랙 전 트랙 완주·동일 카운트·루프 힙 할당 0·theta overflow 0, `max_tracks=1024` 옵트인 출력 동일 | 277 |
+| `wk_token_spec.hpp` | **토큰 스펙 단일 헤더** (헤더 온리 C++20·`constexpr`·힙 할당 0): Rank15 15-bit + `bit 15` `non_t0_resonance`(`wk_token_base`/`is_resonance`/`pack`), **`B2_drop7_rank` 32,768-entry LUT**(`wk_token_drop_band0`), ortho 5-bit `coda/hell/voice` pack/unpack(`#1654` `ortho_bits` `"cc h vv"`), 3계층 DB 조인 `Tier`/`wk_tier_weight` + 적중 합산·승격 헬퍼(`wk_total_hits`, `wk_promoted_verified_hits`) | 289 |
+| `tests/test_wk_token_spec.cpp` | `wk_token_spec.hpp` 계약 테스트: `pack/base/is_resonance` 경계 + 32,768×2 전수 스윕, LUT FNV-1a 64 골든·88 쌍·전수 참조 대조·idempotence·bit 15 보존·B2 거리·`rank15_core.py` 에너지 순서 골든, ortho 32조합, 티어 가중·적중 합산 오버플로 경계·`ExpSandbox`→0 승격 불변, 힙 할당 0 (90 체크) | 498 |
 | `tests/test_wkhush_cli.py` | CLI 계약 테스트 (무인자 안전: 바이너리 없으면 skip → exit 0; `--phase0`·`--tempo-adapt`·`--hint-calib` 포함 278) | 756 |
 | `PLATFORMS.md` | 5개 플랫폼 빌드/문서 매트릭스 | 156 |
-| `build.sh` · `CMakeLists.txt` | 빌드 스크립트 (`wkhush`, `wk_wkhush_contract_test`, `wk_self_voice_contract_test`, `wk_phase0_contract_test`, `wk_multi_track_1024_test` 타깃 포함) | — |
+| `build.sh` · `CMakeLists.txt` | 빌드 스크립트 (`wkhush`, `wk_wkhush_contract_test`, `wk_self_voice_contract_test`, `wk_phase0_contract_test`, `wk_multi_track_1024_test`, `wk_token_spec_test` 타깃 포함) | — |
 
 ## 빌드
 
@@ -503,6 +505,17 @@ stderr 둘째 줄: `wkhush-phase0: onset_fft=24 syllables=24 ratio=1.000`. C ABI
 - OFF 6런 출력은 변경 전(PR #1580) 빌드와 `cmp` **바이트 동일**. ON에서 `speaker_hint` 외 다른 키가 달라진 행 **0/6런**.
 - 상세 결과: `results/wkhush_hint_calib_validation.json`.
 - **한계**: 격자 상·하한은 공개 실음원 2종(강연 1인 + 음악 85트랙)의 러닝 평균 분포에서 나온 것으로, 그 범위 밖 화자(매우 낮은/높은 평균 `bc2`)는 이전처럼 가장자리로 포화한다(의도된 클램프). `speaker_hint` 는 여전히 익명 세션 태그 프로토타입이며 신원이 아니다. 첫 1–2행(첫 프레임 과도값)은 새 격자에서도 상단 칸에 들어간다(평균 0.11%).
+
+## 토큰 스펙 단일 헤더 (`wk_token_spec.hpp`) — 2026-12-30
+
+`wk_token_spec.hpp`는 헤더 온리 C++20(`constexpr`, 힙 할당 0) **단일 진실 공급원**이다. 기존 트래커 모듈(`lattice_runner.hpp`·`wk_shorthand_pipe.cpp`·C ABI)은 이번에 바꾸지 않는다(빌드·동작·ABI 4 구조체·`docs/skills.json` 무회귀).
+
+- **Rank15 워드(16-bit)**: 하위 `bits 14..0` = 기존 8밴드 Top-5 15-bit 시그니처(`kTokenBaseMask = 0x7FFF`, `frames_sha256`·`main_pool.sqlite` `114,575`행 해시 불변 정본), `bit 15` = `non_t0_resonance`(`kTokenResonanceBit = 0x8000`; `int16_t`로 음수 `< 0`이면 울림차 음절, `0..32767`이면 t₀ 직접 타격). `wk_token_base` / `wk_token_is_resonance` / `wk_token_pack`.
+- **`B2_drop7_rank` 32,768-entry LUT**: Band 0(70–1021 Hz) 슬롯을 제거하고 남은 밴드 1..7의 상대 순서를 왼쪽으로 당겨 재정렬(`[0,a,b,c,d] → [a,b,c,d,0]`), 꼬리는 0 패딩. `constexpr` 정적 초기화(읽기 전용·힙 할당 0). `wk_token_drop_band0_base(base15)` + `wk_token_drop_band0(w)`(상위 `bit 15` 보존), `wk_token_drop7_lut()`. `band0_ab.py` `RANK`/`SLOTS`와 전수 일치(FNV-1a 64 `0x2957cbcb7786d105`).
+- **ortho 5-bit 토큰**: `coda 2b (bit 4..3)` + `hell 1b (bit 2)` + `voice 2b (bit 1..0)` — `#1654` `ortho_token.hpp`의 `ortho_bits` `"cc h vv"`(MSB→LSB)와 비트 위치 완전 일치, `dur` 비트 없음. `wk_ortho_pack` / `wk_ortho_coda` / `wk_ortho_hell` / `wk_ortho_voice`.
+- **3계층 DB 조인 정렬 가중**: `enum class Tier { OfficialVerified, LocalCorrected, LocalAsr, ExpSandbox }` + `wk_tier_weight` → `3/2/1/0`. 정렬 키 `accuracy_key ASC → tier_weight DESC → verified_hits DESC → tie_key ASC`의 동률 해소용이며, 미검증·동률 후보 제거에는 쓰지 않는다.
+- **적중 합산·승격 헬퍼**: `wk_total_hits(official_hits, local_hits)` → `uint64_t` (로컬 DB 적중을 조인 시 overflow-safe 합산; `exp_*` 샌드박스 적중은 항상 0이라 인수에서 제외). `wk_promoted_verified_hits(source_tier, existing_hits)` → `uint32_t` (`ExpSandbox` / `LocalAsr`는 승격 시 무조건 `0` = `verified_hits=0` 불변, `OfficialVerified` / `LocalCorrected`만 `existing_hits` 유지).
+- 검증: `tests/test_wk_token_spec.cpp` **90 체크 PASS** (`wk_token_spec_test`, 인자·외부 파일 불필요).
 
 ## 정직한 한계
 
