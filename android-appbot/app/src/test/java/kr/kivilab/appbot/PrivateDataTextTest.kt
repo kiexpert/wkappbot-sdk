@@ -15,6 +15,13 @@ class PrivateDataTextTest {
             assertTrue(line, refused(line))
     }
 
+    @Test fun aCheckThatThrowsRefusesWithASentence() {
+        for (fault in listOf<() -> Boolean>({ throw ExceptionInInitializerError() }, { throw NoClassDefFoundError() },
+                { throw IllegalStateException() }))
+            assertTrue(CoreCommandGate.privateRefusal(fault)!!.startsWith("WKAppBot harness refused"))
+        assertNull(CoreCommandGate.privateRefusal { false })
+    }
+
     @Test fun ordinaryPathsWithSimilarWordsPass() {
         for (line in listOf("cat my_shared_prefs.txt", "ls shared_prefs_backup", "cat notes-shared_prefs.md", "ls Documents/databases",
                 "cat databases.csv", "grep -r shared_prefs app/src", "ls project/res/shared_prefs", "cat shared_prefs.xml",

@@ -40,12 +40,24 @@ internal object CoreCommandGate {
      * to start: [shellText] is the text a shell or runtime would get, [line] the line the harness judges, and [start] the
      * folder it starts in (the work folder for `exec`, the files folder for `sh`).
      */
-    fun refusal(ctx: Context, line: String, shellText: String?, start: File = ExecTool.workDir(ctx)): String? = when {
-        shellText != null && (namesPrivateData(shellText, ctx.packageName) ||
-            PrivatePaths.names(shellText, start, ExecTool.home(ctx.filesDir), ctx.filesDir)) ->
-            "WKAppBot harness refused the command: it names the app's private data."
-        validate(ctx, line) != null -> "WKAppBot harness refused the command or could not verify it."
-        else -> null
+    fun refusal(ctx: Context, line: String, shellText: String?, start: File = ExecTool.workDir(ctx)): String? =
+        (shellText?.let { text ->
+            privateRefusal {
+                namesPrivateData(text, ctx.packageName) ||
+                    PrivatePaths.names(text, start, ExecTool.home(ctx.filesDir), ctx.filesDir)
+            }
+        }) ?: validate(ctx, line)?.let { UNVERIFIED }
+
+    private const val UNVERIFIED = "WKAppBot harness refused the command or could not verify it."
+
+    /**
+     * The private-data verdict of [names]. A check that throws, an Error too (a class that failed to load), refuses with a
+     * sentence: the request thread must answer, never die.
+     */
+    internal fun privateRefusal(names: () -> Boolean): String? = try {
+        if (names()) "WKAppBot harness refused the command: it names the app's private data." else null
+    } catch (e: Throwable) {
+        UNVERIFIED
     }
 
     /** The longest comment GitHub takes is 65536 characters; its gh line with quotes written out stays under this. */

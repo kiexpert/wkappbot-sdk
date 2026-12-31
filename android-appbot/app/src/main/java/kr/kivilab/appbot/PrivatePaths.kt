@@ -10,10 +10,10 @@ internal object PrivatePaths {
     private const val PRIVATE = "sessions"
     private const val MAX_BASES = 16
     private const val MAX_MATCHES = 256
-    private val SEPARATORS = Regex("[\\s;&|<>()\"'`,=:{}]+")
+    private val SEPARATORS = Regex("[\\s;&|<>()\"'`,=:\\{\\}]+")
     private val QUOTING = Regex("[\"'\\\\]")
-    private val HOME = Regex("\\$\\{HOME}|\\\$HOME(?![A-Za-z0-9_])")
-    private val PWD = Regex("\\$\\{PWD}|\\\$PWD(?![A-Za-z0-9_])")
+    private val HOME = Regex("\\$\\{HOME\\}|\\\$HOME(?![A-Za-z0-9_])")
+    private val PWD = Regex("\\$\\{PWD\\}|\\\$PWD(?![A-Za-z0-9_])")
     private val TILDE = Regex("(?<![^\\s\"'=(:;&|<>])~(?![^/\\s\"');&|<>])")
 
     /** [start] is the folder the command starts in, [home] its HOME, [files] the app's files folder. */
