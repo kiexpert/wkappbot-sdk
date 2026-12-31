@@ -154,6 +154,51 @@
   Module._load = function (request, parent, isMain) {
     return request === 'child_process' || request === 'node:child_process' ? childProcess : realLoad.apply(this, arguments);
   };
+  // Worker threads (--allow-worker). A Worker may name its own Node flags, which would drop --permission, and it starts
+  // without this bootstrap. So every Worker is made here: from a code string only, with this process's flags, and with
+  // this same guard run in it first. workerGuard is also sent into each Worker as text, so it uses nothing from outside.
+  // Everything is read and frozen before any caller code runs.
+  function workerGuard(flagsJson) {
+    const wt = require('node:worker_threads');
+    const Module = require('node:module');
+    const Real = wt.Worker;
+    const { parse, stringify } = JSON;
+    const { construct } = Reflect;
+    const refuse = (what) => { throw new Error(`${what} is refused on the phone`); };
+    const source = `(${workerGuard})(${stringify(flagsJson)});\n`;
+    const Guarded = new Proxy(Real, {
+      construct(target, args, newTarget) {
+        const code = args[0];
+        const options = { ...args[1] };
+        if (typeof code !== 'string' || options.eval !== true) refuse('a Worker from a file or URL (pass code with eval: true)');
+        options.eval = true;
+        options.execArgv = parse(flagsJson);
+        return construct(target, [source + 'eval(' + stringify(code) + ');', options], newTarget);
+      },
+    });
+    const fixed = (object, name, value) => Object.defineProperty(object, name, { value, writable: false, configurable: false, enumerable: true });
+    fixed(Real.prototype, 'constructor', Guarded);
+    fixed(wt, 'Worker', Guarded);
+    // a loader-hooks thread would be a second way to start code outside this guard
+    fixed(Module, 'register', () => refuse('module.register'));
+    // In a Worker, only built-in modules load: no file was judged for it.
+    if (!wt.isMainThread) {
+      const resolveFile = Module._resolveFilename;
+      fixed(Module, '_resolveFilename', function (request, ...rest) {
+        if (!Module.isBuiltin(request)) refuse(`require('${request}') in a Worker`);
+        return resolveFile.call(this, request, ...rest);
+      });
+      Module.registerHooks({
+        resolve(specifier, context, nextResolve) {
+          const resolved = nextResolve(specifier, context);
+          if (!String(resolved.url).startsWith('node:')) refuse(`'${specifier}' in a Worker`);
+          return resolved;
+        },
+      });
+    }
+    Module.syncBuiltinESMExports();
+  }
+
   // The local files the app judged (ExecModules.kt): absolute path -> the exact text that the gate saw.
   const modulesJson = process.env.WKRT_MODULES;
   delete process.env.WKRT_MODULES;
@@ -201,6 +246,7 @@
       throw new Error(`'${specifier}' is refused on the phone: only built-in modules load, a local file is not judged`);
     },
   });
+  workerGuard(JSON.stringify(process.execArgv));
   let file = path.join(process.cwd(), '[eval]');
   if (scriptFile !== undefined) {
     file = scriptFile;
