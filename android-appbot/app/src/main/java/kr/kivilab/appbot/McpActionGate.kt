@@ -149,6 +149,9 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         GhCommentRule.body(tool, args, argv)?.let { body ->
             GhCommentRule.refusal(body, state(session).seen)?.let { return refuse(session, "comment-skill", it) }
         }
+        GhPrBodyRule.body(tool, args, argv)?.let { body ->
+            GhPrBodyRule.refusal(body)?.let { return refuse(session, "pr-body", it) }
+        }
         return Decision.Allow
     }
 
