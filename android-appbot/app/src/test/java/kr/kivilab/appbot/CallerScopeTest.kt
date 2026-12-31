@@ -243,6 +243,17 @@ class CallerScopeTest {
         assertEquals("[]", p.flows(a))
     }
 
+    @Test fun aClientThatNamedNothingIsToldToNameItselfAndTakesNoFlowName() {
+        val p = Phone()
+        fun nameless() = p.open(null).also { p.initialize(it, "") }
+        for (session in listOf(nameless(), nameless())) {
+            val answer = p.saveFlow(session, "mine")
+            assertFalse(answer.toString(), answer.getBoolean("ok"))
+            assertTrue(answer.toString(), "clientInfo.name" in answer.getString("error"))
+        }
+        assertTrue(p.saveFlow(p.open("app-a"), "mine").getBoolean("ok"))
+    }
+
     @Test fun t12ACallWithNoNumberReachesNoAppsRecordingsTasksOrFlows() {
         val p = Phone()
         val a = p.open("app-a"); val b = p.open("app-b")

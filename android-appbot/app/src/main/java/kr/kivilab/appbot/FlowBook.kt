@@ -71,6 +71,8 @@ internal class FlowBook(
 
     @Synchronized fun save(name: String, owner: String, flow: FlowFormat.Flow) {
         val text = requireNotNull(file(name, "flow")) { "a flow name is 1 to 40 letters, digits, _ or -" }
+        // a flow outlives its session, so a client that named nothing could never reach its own again, and would hold the name
+        require(owner.count { it == '/' } < 2) { NAMELESS }
         val holder = owner(name)
         require(holder == null || mine(holder, owner)) { "a flow of that name belongs to another client" }
         val mark = requireNotNull(sealOf(name, owner, FlowFormat.write(flow))) { NO_KEY }
@@ -103,6 +105,7 @@ internal class FlowBook(
 
     private companion object {
         const val NO_KEY = "flows cannot be kept on this phone: it gives no key to seal them with"
+        const val NAMELESS = "this client named nothing, so a flow could not be kept for it: send clientInfo.name at initialize"
         const val KEEP = 50
         val NAME = Regex("[A-Za-z0-9_-]{1,40}")
     }

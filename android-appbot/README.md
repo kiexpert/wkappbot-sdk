@@ -87,7 +87,8 @@ recorded as `unknown` and reads only that numberless record. This separates apps
 against a hostile holder of the same token, who can declare any name.
 
 Background task ids and saved flows are kept per app the same way. A flow saved by an earlier version stays usable by every app
-on that token until its name is saved again. A record copied by `session_pull` before this change is listed again after the next
+on that token until its name is saved again. A client that names nothing at
+`initialize` cannot save a flow: send `clientInfo.name`. A record copied by `session_pull` before this change is listed again after the next
 pull. Each app keeps up to 32 live session numbers and each token 128; past that the least recently used one is dropped.
 
 ## Connect a model
