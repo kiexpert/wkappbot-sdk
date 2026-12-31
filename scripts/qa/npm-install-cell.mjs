@@ -1,6 +1,10 @@
 // npm-install-cell.mjs -- one cell of .github/workflows/wkappbot-code-npm12-qa.yml: install wkappbot-code as a new user
 // (empty HOME, empty prefix, empty npm cache) under npm <NPM_MAJOR> in one MODE, judge it, and write cell.json.
-//   MODE  full | no-npm | no-ai-clis | with-ai-clis | update | control      (env; also NPM_MAJOR, VERSION, PACKAGE, RUNNER_TEMP)
+//   MODE  full | no-npm | no-ai-clis | with-ai-clis | update | update-packed | auto-update | auto-update-off | control
+//         (env; also NPM_MAJOR, VERSION, PACKAGE, RUNNER_TEMP)
+// The last three before control need a packed PACKAGE (else SKIP): 1.2.17 updated to it; the package updating itself in the
+// background to a higher copy of itself after one plain command, keeping the options of its install; and the same with
+// WKAPPBOT_CODE_AUTO_UPDATE=0, where nothing changes. The update target is a local version.json (WKAPPBOT_CODE_UPDATE_URL).
 // Two verdict sets, by the version under test. Up to 1.2.17 the installer brings the five programs itself. The repair (a
 // packed PACKAGE, or a newer version) lays front shims only: (a) install and doctor leave wkappbot-code alone in the prefix,
 // (b) the first `claude --version` installs Claude Code alone and answers, (c) a second call fetches nothing, and
@@ -9,6 +13,8 @@
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 
 const { MODE, NPM_MAJOR, VERSION, PACKAGE = '', RUNNER_TEMP } = process.env;
 const WIN = process.platform === 'win32';
@@ -109,6 +115,58 @@ async function firstAndSecondCall() {
   await claudeAnswers('second claude --version');
   need(held().join() === h.join() && bytesUnder(cache) + bytesUnder(prefix) === before, 'the second call fetched something');
 }
+const installed = () => { try { return JSON.parse(fs.readFileSync(path.join(modules, 'wkappbot-code', 'package.json'), 'utf8')).version; } catch { return 'missing'; } };
+const versionIn = async (tgz) => { const d = dir('peek'); execFileSync('tar', ['-xzf', path.basename(tgz), '-C', path.relative(path.dirname(tgz), d)], { cwd: path.dirname(tgz) });
+  return JSON.parse(fs.readFileSync(path.join(d, 'package', 'package.json'), 'utf8')).version; };
+// the update page: version.json beside the tgz, as the published one is laid out
+function serve(tgz, version) {
+  const d = dir('page');
+  fs.copyFileSync(tgz, path.join(d, 'wkappbot-code.tgz'));
+  fs.writeFileSync(path.join(d, 'version.json'), JSON.stringify({ name: 'wkappbot-code', version, tgz: 'wkappbot-code.tgz',
+    sha256: crypto.createHash('sha256').update(fs.readFileSync(tgz)).digest('hex') }));
+  env.WKAPPBOT_CODE_UPDATE_URL = pathToFileURL(path.join(d, 'version.json')).href;
+}
+async function tally() {
+  const doc = await step('wkappbot-code doctor', 'wkappbot-code', ['doctor']);
+  const fails = /doctor: .*?(\d+) FAIL/.exec(doc.out);
+  need(!!fails && fails[1] === '0', fails ? `doctor ${fails[1]} FAIL` : 'doctor printed no tally');
+}
+async function updatePacked() {
+  need((await step('npm install', npm, ['install', '-g', 'wkappbot-code@1.2.17'])).rc === 0, 'npm install failed');
+  need((await step('wkappbot-code install', 'wkappbot-code', ['install', '--no-npm'])).rc === 0, 'installer failed');
+  const target = await versionIn(PACKAGE);
+  need(newer(target, '1.2.17'), `the packed package is ${target}, not above 1.2.17: nothing to update to`);
+  serve(PACKAGE, target);
+  need((await step('wkappbot-code update', 'wkappbot-code', ['update', '--no-npm'])).rc === 0, 'update failed');
+  need(installed() === target, `update left ${installed()}, the target is ${target}`);
+  await tally();
+  await onlyOurPackage();
+}
+async function autoUpdate(off) {
+  need((await step('npm install', npm, ['install', '-g', PACKAGE])).rc === 0, 'npm install failed');
+  need((await step('wkappbot-code install', 'wkappbot-code', ['install', '--no-harness'])).rc === 0, 'installer failed');
+  const start = installed();
+  const next = start.replace(/(\d+)(?=\D*$)/, (n) => String(Number(n) + 1));
+  const copy = dir('bumped');
+  execFileSync('tar', ['-xzf', path.basename(PACKAGE), '-C', path.relative(path.dirname(PACKAGE), copy)], { cwd: path.dirname(PACKAGE) });
+  const manifest = path.join(copy, 'package', 'package.json');
+  fs.writeFileSync(manifest, JSON.stringify({ ...JSON.parse(fs.readFileSync(manifest, 'utf8')), version: next }));
+  execFileSync(WIN ? 'npm.cmd' : 'npm', ['pack', '--ignore-scripts', '--silent'], { cwd: path.join(copy, 'package'), env, shell: WIN });
+  serve(path.join(copy, 'package', `wkappbot-code-${next}.tgz`), next);
+  fs.rmSync(path.join(home, '.wkappbot-code', 'last-update-check'), { force: true }); // the daily stamp of the install
+  if (off) env.WKAPPBOT_CODE_AUTO_UPDATE = '0';
+  await step('one plain command', 'wkappbot-code', ['config']);
+  const started = Date.now(), limit = off ? 180_000 : 600_000;
+  while (Date.now() - started < limit && (off || installed() !== next)) await new Promise((r) => setTimeout(r, 10_000));
+  steps.push({ name: 'wait for the background update', rc: 0, seconds: Math.round((Date.now() - started) / 1000), mb: 0 });
+  console.log(`installed: ${installed()} (was ${start}, offered ${next})`);
+  if (off) need(installed() === start, `switched off, yet ${start} became ${installed()}`);
+  else {
+    await new Promise((r) => setTimeout(r, 60_000)); // the rest of the background work
+    need(installed() === next, `still ${installed()}, ${next} was offered`);
+    need(!fs.existsSync(path.join(home, '.wk-harness')), 'the option of the install (--no-harness) was not kept');
+  }
+}
 async function onlyOurPackage() {
   const now = held();
   await new Promise((r) => setTimeout(r, 60_000));
@@ -131,6 +189,10 @@ async function main() {
     return;
   }
   if (MODE === 'with-ai-clis' && !repair) { skipped = true; return; }
+  if (['update-packed', 'auto-update', 'auto-update-off'].includes(MODE)) {
+    if (!PACKAGE) { skipped = true; return; }
+    return MODE === 'update-packed' ? updatePacked() : autoUpdate(MODE === 'auto-update-off');
+  }
   const spec = MODE === 'update' ? 'wkappbot-code@1.2.16' : PACKAGE || `wkappbot-code@${VERSION}`;
   const got = await step('npm install', npm, ['install', '-g', spec]);
   need(got.rc === 0, `npm install rc ${got.rc}`);
@@ -169,5 +231,5 @@ const row = {
   seconds: Math.round(steps.reduce((n, s) => n + s.seconds, 0)), mb: Math.round(steps.reduce((n, s) => n + (s.mb || 0), 0)),
 };
 fs.writeFileSync(path.join(RUNNER_TEMP, 'cell.json'), JSON.stringify(row, null, 1));
-console.log(`\nCELL ${row.os} npm${row.npm} ${row.mode}: ${row.verdict}${why.length ? ' -- ' + why.join('; ') : ''}${skipped ? ' (the version under test has no --with-ai-clis)' : ''}`);
+console.log(`\nCELL ${row.os} npm${row.npm} ${row.mode}: ${row.verdict}${why.length ? ' -- ' + why.join('; ') : ''}${skipped ? ' (needs the repair)' : ''}`);
 process.exit(why.length ? 1 : 0);

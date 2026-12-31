@@ -28,9 +28,11 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
         npm: ['11', '12']
-        mode: [full, no-npm, no-ai-clis, with-ai-clis, update]
+        mode: [full, no-npm, no-ai-clis, with-ai-clis, update, update-packed]
         include:
           - { os: windows-latest, npm: '12', mode: control }
+          - { os: windows-latest, npm: '12', mode: auto-update }
+          - { os: windows-latest, npm: '12', mode: auto-update-off }
     name: ${{ matrix.os }} npm ${{ matrix.npm }} ${{ matrix.mode }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
