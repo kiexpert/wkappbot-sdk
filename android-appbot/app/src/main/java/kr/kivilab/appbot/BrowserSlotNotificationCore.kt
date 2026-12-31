@@ -70,8 +70,9 @@ internal object BrowserSlotNotificationCore {
         if (title.isNullOrBlank()) return null
         if (status == TabStatus.LOGIN) return null
         val u = url.orEmpty().trim()
+        if (u.startsWith("data:", ignoreCase = true)) return null // never the data: page body as a title
         val host = runCatching { java.net.URI(u).host }.getOrNull()
-        if (host == null && !u.startsWith("data:", ignoreCase = true)) return null
+        if (host == null) return null
         if (BrowserLensCore.sensitiveUrlReason(u) != null) return null
         var t = noControls(title)
         t = t.replace(Regex("(?i)\\b([a-z][a-z0-9+.-]*://)[^\\s/@]+@")) { it.groupValues[1] }
@@ -100,9 +101,9 @@ internal object BrowserSlotNotificationCore {
         return if (clean.isEmpty()) statusText(status) else "${statusText(status)} · $clean"
     }
 
-    /** Group summary line, or null when no slot is active. */
+    /** Group summary line, or null when a single card (or none) needs no group wrapper. */
     fun summaryText(slots: Collection<Slot>): String? {
-        if (slots.isEmpty()) return null
+        if (slots.size < 2) return null
         val counts = slots.groupingBy { it.status }.eachCount()
         val parts = ArrayList<String>()
         parts.add("브라우저 탭 ${slots.size}개")
@@ -140,8 +141,11 @@ internal object BrowserSlotNotificationCore {
         }
         is Event.Closed -> {
             val next = state.copy(slots = state.slots - event.slot)
-            val cancel = if (validSlot(event.slot)) listOf(idOf(event.slot)) else emptyList()
-            Change(next, cancel, emptyList(), summaryText(next.slots.values))
+            val summary = summaryText(next.slots.values)
+            val cancel = ArrayList<Int>()
+            if (summary == null) cancel.add(summaryId()) // the group summary goes once fewer than two cards remain
+            if (validSlot(event.slot)) cancel.add(idOf(event.slot))
+            Change(next, cancel, emptyList(), summary)
         }
         Event.Cleared -> Change(State(), listOf(summaryId()) + state.slots.keys.filter(::validSlot).sorted().map(::idOf),
             emptyList(), null)

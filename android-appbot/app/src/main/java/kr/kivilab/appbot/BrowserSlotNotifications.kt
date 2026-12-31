@@ -153,6 +153,7 @@ internal object BrowserSlotNotifications {
             .setDeleteIntent(dismissIntent(ctx, slot.slot))
             .setGroup(BrowserSlotNotificationCore.GROUP_KEY)
             .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+            .setSortKey(slot.slot.toString())
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setAutoCancel(true)

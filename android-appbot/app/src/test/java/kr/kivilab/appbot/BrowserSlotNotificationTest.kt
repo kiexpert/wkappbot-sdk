@@ -66,6 +66,7 @@ class BrowserSlotNotificationTest {
         assertNull(titleOf("Account owner", "https://example.com/", TabStatus.LOGIN))
         assertNull(titleOf("Account owner", "not a url"))
         assertNull(titleOf("https://example.com/private?a=1#b=2", "https://example.com/private"))
+        assertNull(titleOf("data page body", "data:text/html,secret"))
     }
 
     @Test fun statusWordsAndCardLines() {
@@ -86,17 +87,17 @@ class BrowserSlotNotificationTest {
         assertEquals(setOf(2), loading.state.slots.keys)
         assertEquals(listOf(7802), loading.post.map { idOf(it.slot) })
         assertTrue(loading.cancel.isEmpty())
-        assertEquals("브라우저 탭 1개 · 로딩 중 1", loading.summary)
+        assertNull(loading.summary) // one card needs no group summary
 
         val login = apply(loading.state, Event.Changed(Slot(2, "a.com", "Sign in", TabStatus.LOGIN)))
         assertEquals(1, login.state.slots.size) // never two cards for one slot
         assertEquals(TabStatus.LOGIN, login.state.slots.getValue(2).status)
         assertEquals(listOf(7802), login.post.map { idOf(it.slot) })
-        assertEquals("브라우저 탭 1개 · 로그인 필요 1", login.summary)
+        assertNull(login.summary)
 
         val done = apply(login.state, Event.Changed(Slot(2, "a.com", "Home", TabStatus.DONE)))
         assertEquals(TabStatus.DONE, done.state.slots.getValue(2).status)
-        assertEquals("브라우저 탭 1개 · 완료 1", done.summary)
+        assertNull(done.summary)
 
         // The same card content again (a redirect fires PAGE_STARTED once more) is not posted twice.
         val again = apply(done.state, Event.Changed(Slot(2, "a.com", "Home", TabStatus.DONE)))
@@ -111,18 +112,18 @@ class BrowserSlotNotificationTest {
         assertEquals("브라우저 탭 2개 · 로딩 중 1 · 완료 1", summaryText(state.slots.values))
 
         val closed = apply(state, Event.Closed(2))
-        assertEquals(listOf(7802), closed.cancel) // the closed slot's card is cancelled at once
+        assertEquals(listOf(7800, 7802), closed.cancel) // one card left: its slot card and the group summary go at once
         assertTrue(closed.post.isEmpty())
         assertEquals(setOf(3), closed.state.slots.keys)
-        assertEquals("브라우저 탭 1개 · 완료 1", closed.summary)
+        assertNull(closed.summary)
 
         val last = apply(closed.state, Event.Closed(3))
-        assertEquals(listOf(7803), last.cancel)
-        assertNull(last.summary) // no slots left: the group summary goes too
+        assertEquals(listOf(7800, 7803), last.cancel)
+        assertNull(last.summary)
         assertTrue(last.state.slots.isEmpty())
 
         val unknown = apply(State(), Event.Closed(5))
-        assertEquals(listOf(7805), unknown.cancel) // cancelling an unknown slot is harmless
+        assertEquals(listOf(7800, 7805), unknown.cancel) // cancelling an unknown slot is harmless
         assertNull(unknown.summary)
     }
 
