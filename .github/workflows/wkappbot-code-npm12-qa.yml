@@ -73,7 +73,8 @@ jobs:
           else
             spec="${PACKAGE:-wkappbot-code@$VERSION}"; echo "installing $(basename "$spec")"
             npm i -g "$spec"
-            wkappbot-code.cmd install < /dev/null; echo "installer rc=$?"
+            rc=0; wkappbot-code.cmd install < /dev/null || rc=$?
+            echo "installer rc=$rc"   # not judged: the question is whether claude answers
           fi
           exe="$u/prefix/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
           [ -f "$exe" ] && echo "claude.exe is $(stat -c %s "$exe") bytes" || echo "no claude.exe under the new prefix"
