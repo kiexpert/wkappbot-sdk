@@ -19,7 +19,7 @@ permissions:
 env:
   # A push run tests these; change KIH_REF to prove a repair that is not published yet.
   VERSION: ${{ inputs.version || '1.2.17' }}
-  KIH_REF: ${{ inputs.kih_ref || '05a69d44b0b804c1cd6c9b3c9916c5045bbe5147' }}
+  KIH_REF: ${{ inputs.kih_ref || 'eb71052515a1500305da0111bdebd1fc562fa608' }}
 
 jobs:
   cell:
