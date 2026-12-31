@@ -8,6 +8,10 @@
 set -eu
 # A bare assertion under set -e used to end the script with exit 1 and no message (run 50538882609, auto-update proof): name the command and line.
 set -E
+# A helper called above its definition is only "command not found", which an `if` or `||` swallows: a run then spent minutes looking (run
+# 53015353908). Bash runs this handler in a subshell, so it signals the script itself to stop.
+trap 'exit 1' USR1
+command_not_found_handle() { echo "FAIL: command not found: $1" >&2; kill -USR1 $$; return 127; }
 trap 'rc=$?; echo "FAIL: command failed (exit $rc) at line $LINENO: $BASH_COMMAND" >&2' ERR
 # Guard for the generic cross-repo Script Self-Test harness (script-selftest.yml /
 # script-selftest-artifact.yml), which runs every changed *.sh file standalone on a plain Windows
@@ -136,6 +140,35 @@ PY
 # Modifier.testTag("...") on a clickable element shows up here as that exact resource-id --
 # a stable selector independent of the (now Korean) visible label text.
 LOOKS=""   # what each look that missed had on screen (resource ids only), for the step that prints it
+# Is the row on screen now? Looks only, taps nothing.
+row_shown() {
+  adb shell rm -f /sdcard/ui.xml; rm -f ui.xml
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
+  grep -q "resource-id=\"$1\"" ui.xml
+}
+# A row counts as found only when it is wholly on screen: a fling can leave 8 px of the add row under the pinned header (job 164148274230: field
+# [84,422][781,430]), and the add button BESIDE the field is then above the list. Under 60 px, or starting at the header's edge, is not on screen yet.
+whole_field() {
+  python3 - "$1" <<'PY_WHOLE'
+import re, sys, xml.etree.ElementTree as ET
+b = {n.get("resource-id"): list(map(int, re.findall(r"\d+", n.get("bounds") or ""))) for n in ET.parse(sys.argv[1]).iter("node")}
+f, head = b.get("settings_add_token_field"), b.get("home_advanced_toggle")
+sys.exit(0 if f and f[3] - f[1] >= 60 and not (head and head[1] < f[1] <= head[3] + 24) else 1)
+PY_WHOLE
+}
+# 0 when the add field is wholly on screen, dragging the list back for a row that shows only its edge; 1 when the field is not there.
+add_row_whole() {
+  local i
+  for i in 1 2 3 4 5; do
+    row_shown "settings_add_token_field" || return 1
+    whole_field ui.xml && return 0
+    echo "add field is only partly on screen; dragging the list back"
+    adb shell input swipe 540 1000 540 1300 600
+    sleep 1
+  done
+  return 1
+}
 tap_by_resid() {
   [ "$1" != "settings_add_token_field" ] || add_row_whole || return 1   # never tap the edge of a row
   rm -f ui.xml; adb shell rm -f /sdcard/ui.xml || return 1   # a failed dump must not leave the previous screen to be read again
@@ -1449,28 +1482,6 @@ except Exception:
 PYF
 }
 add_field_text() { add_field_attr text; }
-# A row counts as found only when it is wholly on screen: a fling can leave 8 px of the add row under the pinned header (job 164148274230: field
-# [84,422][781,430]), and the add button BESIDE the field is then above the list. Under 60 px, or starting at the header's edge, is not on screen yet.
-whole_field() {
-  python3 - "$1" <<'PY_WHOLE'
-import re, sys, xml.etree.ElementTree as ET
-b = {n.get("resource-id"): list(map(int, re.findall(r"\d+", n.get("bounds") or ""))) for n in ET.parse(sys.argv[1]).iter("node")}
-f, head = b.get("settings_add_token_field"), b.get("home_advanced_toggle")
-sys.exit(0 if f and f[3] - f[1] >= 60 and not (head and head[1] < f[1] <= head[3] + 24) else 1)
-PY_WHOLE
-}
-# 0 when the add field is wholly on screen, dragging the list back for a row that shows only its edge; 1 when the field is not there.
-add_row_whole() {
-  local i
-  for i in 1 2 3 4 5; do
-    row_shown "settings_add_token_field" || return 1
-    whole_field ui.xml && return 0
-    echo "add field is only partly on screen; dragging the list back"
-    adb shell input swipe 540 1000 540 1300 600
-    sleep 1
-  done
-  return 1
-}
 # Tap the field until it reports focus (red main run 50557687230: the text never landed, the IME never showed, three retypes all read back ''): a tap that
 # does not focus the field is repeated after a small scroll, and the last attributes are printed so the next red run says why.
 focus_add_field() {
@@ -1531,13 +1542,6 @@ type_second_name() {
 }
 close_keyboard() {
   if adb shell dumpsys input_method | grep -q "mInputShown=true"; then adb shell input keyevent KEYCODE_BACK; sleep 1; fi
-}
-# Is the row on screen now? Looks only, taps nothing.
-row_shown() {
-  adb shell rm -f /sdcard/ui.xml; rm -f ui.xml
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
-  grep -q "resource-id=\"$1\"" ui.xml
 }
 # Back to the add field from wherever the list is: from the top, in short slow drags.
 find_add_field_again() {
