@@ -54,6 +54,15 @@ internal fun HomeSdkTabs(
             selected = -1
         }
     }
+    // A tap on a browser slot card or the mini lens asks for the tab it shows: the SDK tab (-1) or a numbered tab in the strip.
+    val openSlot by BrowserController.openSlotRequest
+    LaunchedEffect(openSlot) {
+        val slot = openSlot ?: return@LaunchedEffect
+        BrowserController.openSlotRequest.value = null
+        onLeaveGuide()
+        if (slot > 1) BrowserController.selectExtraTab(slot)
+        selected = if (slot == 1) -1 else slot
+    }
     val extra = BrowserController.extraTabs
     val extraIndex = extra.indexOfFirst { it.id == selected }
     val entries = TabStrip.entries(extra)
@@ -73,6 +82,7 @@ internal fun HomeSdkTabs(
                         val status = BrowserController.sdkTabStatus?.let { " · " + statusWord(it) }.orEmpty()
                         Tab(selected = selectedIndex == 1, onClick = {
                             onLeaveGuide()
+                            BrowserController.markSlotUsed(1)
                             if (selected == -1 && gitRequest == null) BrowserController.humanDone()
                             selected = -1
                         }, modifier = Modifier.testTag("appbot_sdk_tab"),

@@ -73,6 +73,7 @@ internal fun HomeScreen(
     homeTextVisible: Boolean,
     notificationDraft: AiNotificationDraft,
     onOpenDictation: () -> Unit,
+    activityCards: @Composable () -> Unit = {},
     updateCard: @Composable () -> Unit,
     settingsContent: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
@@ -129,6 +130,8 @@ internal fun HomeScreen(
                     StatusHeroCard(a11yEnabled && mcpRunning, connectedAis, unpairedCount, unpairedLatestAgeSeconds)
                 }
             }
+            // Recently used browser tabs, features and AI sessions, motion-sorted by last use.
+            item(key = "home_activity_cards") { activityCards() }
             item { NeedsAttentionCard(pending) }
             // Android 13+ sideload setup guide. Android settings control the actual permission.
             if (wizardShown) {
@@ -410,5 +413,5 @@ private fun VersionFooter(versionName: String, latestVersionName: String?, lastE
     }
 }
 
-/** Index of the first Advanced item in the Home list: hero, needs card, then the wizard when it is still shown, then the toggle. */
-private fun advancedItemIndex(wizardShown: Boolean): Int = if (wizardShown) 3 else 2
+/** Index of the update item right above the Advanced section: hero, activity cards, needs card, then the wizard when it is still shown, then the toggle. */
+private fun advancedItemIndex(wizardShown: Boolean): Int = if (wizardShown) 4 else 3

@@ -89,6 +89,8 @@ internal class McpDispatcher(
                 registry.recordActivity(token, clientInfo)
                 // Display label of this session's notification seat: clients sharing one token each get their own.
                 verifiedSession?.let { notify.rememberClient(LocalAiTools.journalId(it), clientInfo?.optString("name")) }
+                // The home activity cards show one seat per journal id from its first initialize.
+                verifiedSession?.let { ActivityRecorder.noteSession(LocalAiTools.journalId(it), clientInfo?.optString("name")?.takeIf { n -> n.isNotBlank() } ?: registry.nameFor(token)) }
                 // The seat key is the journal id of the session (the same key ai_recv/ai_send/ai_ack use): one MCP session, one recipient.
                 if (verifiedSession != null && localHeader == null) notify.registerSession(token, publicBase, LocalAiTools.journalId(verifiedSession))
                 localHeader?.let { localAi.register(SessionLog.ownerKey(token), it, clientInfo?.optString("name").orEmpty()) }
@@ -237,6 +239,9 @@ internal class McpDispatcher(
                     .put("note", "still running: read it with task_status {task_id}, stop it with task_cancel").toString(), false)
             }
             else backend.callToolAsking(name, args, ownerGitOAuth, ownerKey, controlReturn, asking)
+        // Home activity cards: the session seat (journal id) and its feature family, never the call's arguments.
+        sessionKey?.let { ActivityRecorder.noteToolCall(it, notify.clientOf(it) ?: registry.nameFor(token), name,
+            McpArgs.argvOf(rawArgs), ok = !r.optBoolean("isError", false)) }
         flows.note("$ownerKey:${sessionKey.orEmpty()}", name, args, aim, r)
         // A projected argument or a budget-truncated response is not a complete
         // locally served skill read. Credit only what was actually returned.
