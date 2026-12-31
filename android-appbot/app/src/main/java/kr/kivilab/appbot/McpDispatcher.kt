@@ -37,11 +37,20 @@ internal class McpDispatcher(
             val id = parsed?.opt("id") ?: return null
             return error(id, -32602, "invalid isolated diagnostic")
         }
+        // a number the phone did not issue is refused, never adopted, and records nothing
+        if (sessionHeader != null && verifiedSession == null && parsed?.optString("method") != "initialize")
+            return parsed?.opt("id")?.let { error(it, -32001, McpSessionIds.NOT_FOUND_MESSAGE) }
         val issuedLocal = verifiedSession?.takeIf { sessionIds.isLocal(owner, it) }
-        val journalHeader = issuedLocal?.let(LocalAiTools::journalId) ?: sessionHeader
+        val journalHeader = issuedLocal?.let(LocalAiTools::journalId) ?: verifiedSession
+        // the client is named by the session's initialize, once; a call without a number is nobody's in particular
+        if (verifiedSession != null && parsed?.optString("method") == "initialize")
+            sessionIds.bindClient(verifiedSession, Caller.sanitize(callerPackage
+                ?: parsed.optJSONObject("params")?.optJSONObject("clientInfo")?.optString("name")?.ifEmpty { null } ?: CallerScope.UNKNOWN))
+        val scope = CallerScope(owner, verifiedSession?.let(sessionIds::clientOf) ?: CallerScope.UNKNOWN,
+            journalHeader ?: SessionLog.derivedSessionId(token, null))
         val logged = parsed?.let { flows.forLog(it) }
         logged?.let { recorder.hide(it.secrets) }
-        val rec = logged?.let { recorder.begin(it.request, token, callerUid, callerPackage, journalHeader, it.record) }
+        val rec = logged?.let { recorder.begin(it.request, token, callerUid, callerPackage, journalHeader, it.record, scope.client) }
         rec?.request()
         // Google Play build: one explicit user-requested action per request, never a batch and never two at once (the Accessibility API policy)
         val tool = if (parsed?.optString("method") == "tools/call") AiNotificationCore.canonicalToolName(parsed.optJSONObject("params")?.optString("name").orEmpty()) else ""
@@ -62,7 +71,7 @@ internal class McpDispatcher(
                     .put("error", "harness_precheck_blocked")
                     .put("phase", "pre_execution"))
                 result(parsed!!.opt("id") ?: JSONObject.NULL, refused)
-            } else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession, isolation == McpIsolatedDiagnostic.Isolation.DIAGNOSTIC, ownerAsk)
+            } else CallerScope.during(scope) { dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession, isolation == McpIsolatedDiagnostic.Isolation.DIAGNOSTIC, ownerAsk) }
         } finally { if (playAction) backend.playEnd() }
         // before the recorder, so the session log never holds it either
         val safe = reply?.let { ScreenSecret.scrub(it, backend.liveSecret()) }
@@ -179,11 +188,12 @@ internal class McpDispatcher(
             return result(id, textResult("dictation status commands require a foreground call", true))
         if (args.optBoolean("background", false) && name in BackgroundTasks.ELIGIBLE && !flows.isFlowCall(name, args)) {
             val plain = JSONObject(args.toString()).also { it.remove("background") }
-            val task = tasks.start(if (name == "code_wait") taskOwners.first() else ownerKey, name, {
+            val scope = CallerScope.current()
+            val task = tasks.start(if (name == "code_wait") taskOwners.first() else ownerKey, name, { CallerScope.during(scope) {
                 if (name == "code_wait") codeWait(plain, token, publicBase, verifiedSession)
                 else if (name == "wkappbot_cli" && AgentDispatch.matches(notificationArgv)) agentDispatch(notificationArgv, token, publicBase, verifiedSession)
                 else backend.callToolAsking(name, plain, ownerGitOAuth, ownerKey, null, asking)
-            }) { t -> announce(t, args.optString("service"), token, publicBase, verifiedSession) }
+            } }) { t -> announce(t, args.optString("service"), token, publicBase, verifiedSession) }
             return result(id, textResult(JSONObject().put("ok", true).put("task_id", task.id).put("status", "running").toString(), false))
         }
         if (flows.isFlowCall(name, args)) {
@@ -230,9 +240,10 @@ internal class McpDispatcher(
             else if (name == "wkappbot_cli" && controlReturn == null && !backend.playIsAction(name) &&
                 McpArgs.argvOf(rawArgs).firstOrNull()?.lowercase() in DETACHABLE) {
                 budgeted = true
-                val (done, task) = tasks.runOrDetach(ownerKey, name, detachAfterMs, {
+                val scope = CallerScope.current()
+                val (done, task) = tasks.runOrDetach(ownerKey, name, detachAfterMs, { CallerScope.during(scope) {
                     backend.callToolAsking(name, args, ownerGitOAuth, ownerKey, null, asking).also { r -> if (budget != null) OutputBudget.apply(budget, r) { backend.coreBudget(it) } }
-                }) { t -> announce(t, "", token, publicBase, verifiedSession) }
+                } }) { t -> announce(t, "", token, publicBase, verifiedSession) }
                 done ?: textResult(JSONObject().put("ok", true).put("task_id", task.id).put("status", "running")
                     .put("note", "still running: read it with task_status {task_id}, stop it with task_cancel").toString(), false)
             }
@@ -357,7 +368,9 @@ internal class McpDispatcher(
 
     /** The commands of one local sector: ordinary tools/call requests of a session of its own, through [dispatch], while its caller stays paired. */
     private inner class SectorRoad(private val token: String, private val base: String?) {
-        private val opened = lazy { sessionIds.open(SessionLog.ownerKey(token)).also { sectorSessions.add(it) } }
+        // a sector's session is its starter's app: it records and reads as that client
+        private val client = CallerScope.current()?.client ?: CallerScope.UNKNOWN
+        private val opened = lazy { sessionIds.open(SessionLog.ownerKey(token)).also { sessionIds.bindClient(it, client); sectorSessions.add(it) } }
 
         fun run(words: List<String>): Pair<String, Boolean> {
             if (notify.withCaller(token, base) { true } != true) return "the pairing that started this sector has ended" to true

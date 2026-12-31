@@ -761,10 +761,10 @@ class McpServer : Service() {
         override fun serverVersion() = DeviceChecks.appVersionName(applicationContext)
         override fun toolList() = this@McpServer.toolList()
         override fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?) =
-            WindowCapture.activity.during { HippoCallers.during(callerKey) { this@McpServer.callTool(name, args, ownerGitOAuth, callerKey, controlReturn) } }
+            WindowCapture.activity.during { this@McpServer.callTool(name, args, ownerGitOAuth, callerKey, controlReturn) }
         override fun liveSecret() = ChatGptOAuth.liveCode()
         override fun callToolAsking(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?, ownerAsk: OwnerAsk?) =
-            WindowCapture.activity.during { HippoCallers.during(callerKey) { this@McpServer.callTool(name, args, ownerGitOAuth, callerKey, controlReturn, ownerAsk) } }
+            WindowCapture.activity.during { this@McpServer.callTool(name, args, ownerGitOAuth, callerKey, controlReturn, ownerAsk) }
         override fun ownWindowRead(name: String, args: JSONObject) = WindowCapture.activity.during {
             OwnerSignInPage.refusal(android.os.SystemClock.elapsedRealtime())?.let { textResult(it, true) }
                 ?: OwnWindowRead.call(name, args)
@@ -1325,7 +1325,7 @@ class McpServer : Service() {
         MediaTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         // media_pcm_probe is a host tool too (PR #1480): answer it before the signed core does.
         MediaCodecPcmProbe.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
-        SessionTools.call(SessionLogs.root(applicationContext), name, a, callerKey)?.let { j ->
+        SessionTools.call(SessionLogs.root(applicationContext), name, a, CallerScope.current())?.let { j ->
             // session_pull gate:true also starts the app gate with the same pairing (scope gate.answer); gate:false stops it and clears the stored token
             if (name == "session_pull" && a.has("gate")) j.put("gate", if (a.optBoolean("gate")) GateClient.start(applicationContext, a.optString("baseUrl"), a.optString("token")) else GateClient.stop(applicationContext))
             return textResult(j.toString(), !j.optBoolean("ok"))

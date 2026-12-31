@@ -14,7 +14,7 @@ import java.io.File
  * else. Read-only: nothing is written, deleted, started or fetched.
  *
  * What counts as a session: a `*.jsonl` file directly under `files/sessions/<client>/` that the asking caller owns
- * ([SessionTools.ownedBy], the rule `session_list` uses); another caller's file, or one with no sidecar, stays hidden.
+ * ([SessionTools.visible], the rule every reader uses); another caller's or another app's file stays hidden.
  * Every read stops at its byte bound and never holds more than [MAX_LINE] of a line.
  * Every command but `help` answers one JSON object; `help` (and no arguments) prints [USAGE]. No Android types here, so
  * the JVM unit tests run it.
@@ -41,32 +41,32 @@ object HippoCore {
     private const val TOOL_RESULT = "\"type\":\"tool_result\""
 
     /** The answer text and whether it is a failure. Unknown or missing verbs answer the usage, never a guess. */
-    fun run(root: File, argv: List<String>, callerKey: String?): Pair<String, Boolean> {
+    fun run(root: File, argv: List<String>, scope: CallerScope?): Pair<String, Boolean> {
         val head = argv.firstOrNull()?.lowercase() ?: return USAGE to true
         return when (head) {
             "help", "--help", "-h" -> USAGE to false
-            "stats" -> if (argv.size == 1) stats(root, callerKey) else USAGE to true
-            "list" -> list(root, argv.drop(1), callerKey)
-            "search" -> search(root, argv.drop(1), callerKey)
+            "stats" -> if (argv.size == 1) stats(root, scope) else USAGE to true
+            "list" -> list(root, argv.drop(1), scope)
+            "search" -> search(root, argv.drop(1), scope)
             else -> READ_ONLY to true
         }
     }
 
     /**
-     * Every session file [callerKey] may see: `<root>/<client>/<name>.jsonl` whose owner sidecar names it (`<id>.owner`, also for
+     * Every session file [scope] may see: `<root>/<client>/<name>.jsonl` whose owner sidecar names it (`<id>.owner`, also for
      * rotated `<id>.<n>.jsonl`), newest first. A file whose name is not a plain session name is never opened.
      */
-    fun sessions(root: File, callerKey: String?): List<File> {
+    fun sessions(root: File, scope: CallerScope?): List<File> {
         val folders = root.listFiles()?.filter { it.isDirectory } ?: return emptyList()
         return folders.flatMap { d ->
             d.listFiles()?.filter { f ->
-                f.isFile && f.name.endsWith(".jsonl") && SESSION_NAME.matches(f.name) && SessionTools.ownedBy(f, callerKey)
+                f.isFile && f.name.endsWith(".jsonl") && SESSION_NAME.matches(f.name) && SessionTools.visible(f, scope)
             } ?: emptyList()
         }.sortedWith(compareByDescending<File> { it.lastModified() }.thenBy { it.parentFile.name }.thenBy { it.name })
     }
     private val SESSION_NAME = Regex("^[A-Za-z0-9._-]{1,128}$")
 
-    private fun list(root: File, args: List<String>, callerKey: String?): Pair<String, Boolean> {
+    private fun list(root: File, args: List<String>, scope: CallerScope?): Pair<String, Boolean> {
         var limit = LIST_DEFAULT
         var offset = 0
         var i = 0
@@ -79,7 +79,7 @@ object HippoCore {
             }
             i += 2
         }
-        val all = sessions(root, callerKey)
+        val all = sessions(root, scope)
         val from = offset.coerceIn(0, all.size)
         val page = all.subList(from, minOf(from + limit, all.size))
         val out = JSONArray()
@@ -99,7 +99,7 @@ object HippoCore {
         return answer.toString() to false
     }
 
-    private fun search(root: File, args: List<String>, callerKey: String?): Pair<String, Boolean> {
+    private fun search(root: File, args: List<String>, scope: CallerScope?): Pair<String, Boolean> {
         var limit = SEARCH_DEFAULT
         val words = ArrayList<String>()
         var i = 0
@@ -118,7 +118,7 @@ object HippoCore {
         var files = 0
         var bytes = 0L
         var truncated = false
-        val all = sessions(root, callerKey)
+        val all = sessions(root, scope)
         var full = false
         for (f in all.take(MAX_FILES)) {
             if (bytes >= SEARCH_BYTES) { truncated = true; break }
@@ -156,11 +156,11 @@ object HippoCore {
         return (if (start > 0) "…" else "") + text + (if (end < line.length || text.length < end - start) "…" else "")
     }
 
-    private fun stats(root: File, callerKey: String?): Pair<String, Boolean> {
+    private fun stats(root: File, scope: CallerScope?): Pair<String, Boolean> {
         val byClient = LinkedHashMap<String, LongArray>() // sessions, bytes, rows, toolUse, toolResult
         var bytes = 0L
         var truncated = false
-        for (f in sessions(root, callerKey)) {
+        for (f in sessions(root, scope)) {
             if (bytes >= STATS_BYTES) { truncated = true; break }
             val c = byClient.getOrPut(f.parentFile.name) { LongArray(5) }
             c[0]++

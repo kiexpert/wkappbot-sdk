@@ -50,7 +50,7 @@ internal object HippoBroker {
             try {
                 client.soTimeout = 10_000
                 val fields = CliBroker.readArgs(client.inputStream) ?: return
-                val (text, failed) = answer(fields) { argv, key -> HippoCore.run(SessionLogs.root(ctx), argv, key) }
+                val (text, failed) = answer(fields) { argv, scope -> HippoCore.run(SessionLogs.root(ctx), argv, scope) }
                 CliBroker.writeReply(client.outputStream, text, failed)
             } catch (e: Exception) {
                 Log.w("AppBotShell", "the wkhippo command was not answered", e) // no reply: the client says so
@@ -64,7 +64,7 @@ internal object HippoBroker {
      * The answer for one request: [fields] is the launch token and then the command line; the caller is looked up by the
      * token, and nobody for one the app did not give out. [run] is [HippoCore.run] over the session folder.
      */
-    internal fun answer(fields: List<String>, run: (List<String>, String?) -> Pair<String, Boolean>): Pair<String, Boolean> =
-        runCatching { run(fields.drop(1), HippoCallers.keyOf(fields.firstOrNull())) }
+    internal fun answer(fields: List<String>, run: (List<String>, CallerScope?) -> Pair<String, Boolean>): Pair<String, Boolean> =
+        runCatching { run(fields.drop(1), HippoCallers.scopeOf(fields.firstOrNull())) }
             .getOrElse { "wkhippo could not read the session folder" to true }
 }

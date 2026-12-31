@@ -1710,6 +1710,28 @@ MISSING="$(as_token2 session_read '{"client":"unknown","file":"no-such-session.j
 [ "$FOREIGN" = "$MISSING" ] && printf '%s' "$FOREIGN" | grep -q '"error":"not_found"' || { echo "FAIL: a foreign session file did not answer like a missing one: $FOREIGN"; exit 1; }
 mcp_tool session_read "$OWN_FIRST" | grep -q '"ok":true' || { echo "FAIL: the owner can no longer read its own session file"; exit 1; }
 echo "PASS: session_list and session_read are scoped to the authenticated caller (a foreign file reads as not_found)"
+
+# Two apps on ONE token keep their recordings apart: each initializes under its own client name and sees only that name's files.
+app_session() { # app_session NAME -> the Mcp-Session-Id of an initialize with that clientInfo name
+  curl -s -D - -o /dev/null -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"$1\",\"version\":\"1\"}}}" "$URL" | tr -d '\r' | awk -F': ' 'tolower($1)=="mcp-session-id"{print $2}'
+}
+as_app() { # as_app SESSION TOOL ARGS -> the reply's text
+  curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Mcp-Session-Id: $1" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$2\",\"arguments\":$3}}" "$URL" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["content"][0]["text"])'
+}
+APP_A="$(app_session scope-app-a)"; APP_B="$(app_session scope-app-b)"
+[ -n "$APP_A" ] && [ -n "$APP_B" ] || { echo "FAIL: initialize did not issue the two app sessions"; exit 1; }
+A_LIST="$(as_app "$APP_A" session_list '{}')"; B_LIST="$(as_app "$APP_B" session_list '{}')"
+A_LIST="$A_LIST" B_LIST="$B_LIST" python3 - <<'PYAPPS'
+import json, os
+for name, listed in (("scope-app-a", "A_LIST"), ("scope-app-b", "B_LIST")):
+    rows = json.loads(os.environ[listed]).get("sessions", [])
+    assert rows and {r["client"] for r in rows} == {name}, (name, "sees", sorted({r["client"] for r in rows}))
+print("apps: each of two client names on one token lists only its own recordings")
+PYAPPS
+A_FIRST="$(printf '%s' "$A_LIST" | python3 -c 'import json,sys; x=json.load(sys.stdin)["sessions"][0]; print(json.dumps({"client":x["client"],"file":x["file"],"maxBytes":4096}))')"
+CROSS="$(as_app "$APP_B" session_read "$A_FIRST")"
+printf '%s' "$CROSS" | grep -q '"error":"not_found"' || { echo "FAIL: one app read another app's recording: $(printf '%s' "$CROSS" | head -c 120)"; exit 1; }
+echo "PASS: recordings of two apps on one token stay apart"
 PAGE="$(mcp_tool session_list '{"limit":1}')"
 printf '%s' "$PAGE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert len(d["sessions"])==1 and d["total"]>=1 and (d["total"]==1 or d["nextOffset"]==1), d' || { echo "FAIL: session_list does not honour limit: $PAGE"; exit 1; }
 echo "PASS: session_list answers a page and the total"

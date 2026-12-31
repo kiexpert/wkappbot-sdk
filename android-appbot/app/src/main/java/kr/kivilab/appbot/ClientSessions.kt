@@ -55,12 +55,9 @@ object ClientSessions {
     fun isValid(ctx: Context, token: String): Boolean = bound(ctx).isValid(token)
     fun recordActivity(ctx: Context, token: String, initializeClientInfo: JSONObject? = null) = bound(ctx).recordActivity(token, initializeClientInfo)
 
-    fun clientInfoFor(token: String): JSONObject? = registry.clientInfoFor(token)
     fun rememberSessionClient(session: String, info: JSONObject?, claudeId: String?) = registry.rememberSessionClient(session, info, claudeId)
     fun clientInfoForSession(session: String?): JSONObject? = registry.clientInfoForSession(session)
     fun claudeSessionForSession(session: String?): String? = registry.claudeSessionForSession(session)
-    fun claudeSessionFor(token: String): String? = registry.claudeSessionFor(token)
-    fun rememberClaudeSession(token: String, id: String) = registry.rememberClaudeSession(token, id)
     fun recordRefusal(token: String) = registry.recordRefusal(token)
     fun recordToolCall(token: String) = registry.recordToolCall(token)
     fun markOnloadServed(id: String?): Boolean = registry.markOnloadServed(id)
