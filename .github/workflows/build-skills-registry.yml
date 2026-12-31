@@ -29,8 +29,8 @@ jobs:
       - name: Commit generated registry
         continue-on-error: true  # main is protected; push requires PR
         run: |
-          git config user.name github-actions
-          git config user.email github-actions@github.com
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add docs/skills.json
           git diff --cached --quiet || git commit -m "chore: update generated skills registry"
           git push

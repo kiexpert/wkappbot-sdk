@@ -94,7 +94,7 @@ jobs:
         run: |
           for d in ans req; do
             git -C "$d" config user.name relay-bot
-            git -C "$d" config user.email relay-bot@users.noreply.github.com
+            git -C "$d" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           done
           # Stage a queue folder only when it exists on disk or still has tracked files: an empty queue has no folder
           # (git keeps no empty dirs), and `git add -A req` on it died with "pathspec 'req' did not match any files".

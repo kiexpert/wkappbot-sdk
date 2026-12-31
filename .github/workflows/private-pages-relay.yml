@@ -111,7 +111,7 @@ jobs:
           cd out
           git init -q -b gh-pages
           git config user.name "pages-relay"
-          git config user.email "pages-relay@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A && git commit -q -m "publish ${SITE_DIR} $(date -u +%FT%TZ)"
           git push -q -f "https://x-access-token:${TOK}@github.com/${REPO}.git" gh-pages
           echo "pushed $(git ls-files | wc -l) files"
@@ -176,7 +176,7 @@ jobs:
           fi
           cd m
           git config user.name "pages-relay"
-          git config user.email "pages-relay@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           existing=""
           for p in $paths; do [ -e "$p" ] && existing="$existing $p"; done
           [ -n "$existing" ] || { echo "nothing to write"; exit 0; }

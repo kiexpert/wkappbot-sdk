@@ -80,7 +80,7 @@ jobs:
           mkdir relay && cp results.json relay/ && cd relay
           git init -q -b relay/blackbox
           git config user.name "blackbox-relay"
-          git config user.email "blackbox-relay@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A && git commit -q -m "blackbox results $(date -u +%FT%TZ)"
           git push -q -f "https://x-access-token:${TOK}@github.com/${REPO}.git" relay/blackbox
           echo "results handed to relay/blackbox"
