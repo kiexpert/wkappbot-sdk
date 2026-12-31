@@ -21,7 +21,11 @@ internal object AiNotificationTools {
         },
         ownPackage = { app().packageName },
         sendGate = { argv -> CoreCommandGate.validate(app(), CoreCommandGate.cliLine(argv, null)) },
-        onWakeQueued = { id, wake -> AiWakeRunner.onQueued(app(), id, wake) },
+        onWakeQueued = { id, wake ->
+            AiWakeRunner.onQueued(app(), id, wake)
+            // The queued recipient is not polling: its app may be in front, where a bell wakes it (opt-in; AiBellNudge).
+            AiBellNudge.onQueued(app(), id)
+        },
         store = object : NoticeStore {
             override fun get(key: String) = NoticeApps.prefs(app()).getString(key, null)
             override fun put(key: String, value: String) { NoticeApps.prefs(app()).edit().putString(key, value).apply() }

@@ -13,14 +13,14 @@ internal object AppSettingsTools {
     val names = setOf(GET, SET)
 
     fun schemas(): List<JSONObject> = listOf(
-        schema(GET, "Read AppBot video ad automation, status overlay, mini browser lens and pairing skills-lock switches (the pairing ownerSwitch says tools cannot turn it on).", false),
-        schema(SET, "Enable or disable AppBot video ad automation, the status overlay, the mini browser lens (on by default, opt-out), or turn off the 24-hour pairing skills-lock receipt, without opening the app. The pairing receipt can only be read or turned off through tools: turning it on is owner-only in the AppBot app settings screen (ownerSwitch.writableByTools=false). The overlays require existing Android permission; poll app_settings_get for its actual state.", true)
+        schema(GET, "Read AppBot video ad automation, status overlay, mini browser lens, the pairing skills-lock switch and the AI bell nudge switch (each ownerSwitch says tools cannot turn it on).", false),
+        schema(SET, "Enable or disable AppBot video ad automation, the status overlay, the mini browser lens (on by default, opt-out), turn off the 24-hour pairing skills-lock receipt or turn off the AI bell nudge, without opening the app. The pairing receipt and the AI bell nudge can only be read or turned off through tools: turning either on is owner-only in the AppBot app settings screen (ownerSwitch.writableByTools=false). The overlays require existing Android permission; poll app_settings_get for its actual state.", true)
     )
 
     private fun schema(name: String, description: String, write: Boolean): JSONObject {
         val props = JSONObject()
         if (write) props.put("setting", JSONObject().put("type", "string")
-            .put("enum", JSONArray(listOf("video_ad_skip", "eye_overlay", "browser_lens", "skills_lock_pairing"))))
+            .put("enum", JSONArray(listOf("video_ad_skip", "eye_overlay", "browser_lens", "skills_lock_pairing", AiBellNudge.SETTING))))
             .put("enabled", JSONObject().put("type", "boolean"))
         val schema = JSONObject().put("type", "object").put("properties", props)
             .put("additionalProperties", false)
@@ -39,6 +39,8 @@ internal object AppSettingsTools {
         .put("browserLensEnabled", BrowserLens.isEnabled(ctx))
         .put("skillsLockPairingEnabled", SkillsLockPairingSetting.isEnabled(ctx))
         .put("skillsLockPairingOwnerSwitch", SkillsLockPairingPolicy.ownerSwitchJson())
+        .put("aiBellNudgeEnabled", AiBellNudge.isEnabled(ctx))
+        .put("aiBellNudgeOwnerSwitch", AiBellNudgeSwitchPolicy.ownerSwitchJson())
 
     private fun error(ctx: Context, code: String) = status(ctx).put("error", code)
 
@@ -52,6 +54,11 @@ internal object AppSettingsTools {
             "browser_lens" -> {
                 if (enabled && !Settings.canDrawOverlays(ctx)) return error(ctx, "android_overlay_permission_required")
                 BrowserLens.setEnabled(ctx, enabled)
+            }
+            AiBellNudge.SETTING -> {
+                val refusal = AiBellNudge.setEnabled(ctx, enabled, WkadbPolicy.SwitchActor.MCP_TOOL)
+                if (refusal != null) return error(ctx, refusal).put("setting", setting)
+                    .put("requestedEnabled", enabled).put("ownerSwitch", AiBellNudgeSwitchPolicy.ownerSwitchJson())
             }
             "eye_overlay" -> {
                 if (enabled && !Settings.canDrawOverlays(ctx)) return error(ctx, "android_overlay_permission_required")

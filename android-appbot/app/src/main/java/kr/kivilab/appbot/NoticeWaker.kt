@@ -42,6 +42,12 @@ internal object NoticeWaker {
     /** The focused application window now, or null without the accessibility service. */
     fun snapshot(): ChatSnap? = Screen.of()?.read()
 
+    /**
+     * The window in front as the notice wake reads and writes it (nothing is launched, a locked screen has no window), for another
+     * front-of-screen user: the bell nudge ([AiBellNudge]). Null without the accessibility service.
+     */
+    internal fun device(): ChatDevice? = Screen.of()
+
     private class Screen(private val svc: AppBotA11yService) : ChatDevice {
         private var nodes = emptyList<AccessibilityNodeInfo>()
 

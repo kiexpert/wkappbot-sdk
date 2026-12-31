@@ -379,6 +379,32 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         return entries.values.any { it.isFor(seat.owner, seat.session) && !it.fetched && !it.delivered }
     }
 
+    /** A recipient the bell nudge may wake: its seat id, the pairing its unacknowledged notices are addressed to, and its wake target. */
+    data class Nudge(val recipientId: String, val pairing: String, val wake: WakeTarget)
+
+    /**
+     * Recipients that registered a wake target for [app] (null: any app), still have an unacknowledged notice and are not
+     * polling now, so a bell in front of that app may wake them. Read-only; no message text. See [AiBellNudge].
+     */
+    @Synchronized fun nudgeTargets(app: String?): List<Nudge> {
+        val now = clock()
+        purge(now)
+        return seats.values.mapNotNull { seat ->
+            val wake = seat.wake ?: return@mapNotNull null
+            if (app != null && wake.app != app) return@mapNotNull null
+            // A live receive lease means the recipient reads its notices by itself; a bell is not needed.
+            if (seat.receiveUntil > now) return@mapNotNull null
+            if (entries.values.none { it.target == seat.owner && !it.delivered }) return@mapNotNull null
+            Nudge(seat.id, seat.owner, wake)
+        }
+    }
+
+    /** Ids of the notices addressed to [pairing] that nobody has acknowledged yet: the bell nudge's dedupe key. */
+    @Synchronized fun unackedIds(pairing: String): List<String> {
+        purge(clock())
+        return entries.values.filter { it.target == pairing && !it.delivered }.map { it.note.id }
+    }
+
     /**
      * The AI messages and the recipients they are addressed to, for the next start of the app. [wall] is the wall clock now: ages are
      * stored, because the mailbox clock starts again. Left out: receive leases and wake targets (a recipient registers those again
