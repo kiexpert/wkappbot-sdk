@@ -43,6 +43,7 @@ internal object OwnerGitWorkspace {
     private const val BINDINGS = "repos"
     private const val REFRESH = "refresh"
     private const val REFRESH_EXPIRES = "refreshExpires"
+    private const val RENEWED_AT = "renewedAt"
 
     /** The grant's access token and, when GitHub sent one, its refresh token: one editor, so one commit saves both. */
     private fun android.content.SharedPreferences.Editor.putGrant(s: GitHubOwnerAuth.Session): android.content.SharedPreferences.Editor {
@@ -77,7 +78,7 @@ internal object OwnerGitWorkspace {
         return when (val outcome = auth.renew(refresh)) {
             is GitHubOwnerAuth.Renewal.Renewed -> {
                 // GitHub has already spent the old refresh token: a save that fails is tried once more.
-                val save = { state.edit().putGrant(outcome.session).commit() }
+                val save = { state.edit().putGrant(outcome.session).putLong(RENEWED_AT, now).commit() }
                 if (save() || save()) Renew.RENEWED else Renew.PENDING
             }
             GitHubOwnerAuth.Renewal.Refused -> {
@@ -120,7 +121,8 @@ internal object OwnerGitWorkspace {
     /** The owner's own disconnect, the one road that removes a saved sign-in. */
     internal fun revoke(state: android.content.SharedPreferences): Boolean =
         // Keep only non-secret checkout identity so a future sign-in resumes the same branch.
-        state.edit().remove("token").remove("issued").remove("expires").remove(REFRESH).remove(REFRESH_EXPIRES).commit()
+        state.edit().remove("token").remove("issued").remove("expires").remove(REFRESH).remove(REFRESH_EXPIRES)
+            .remove(RENEWED_AT).commit()
 
     /** The facts for [target] when it is enrolled, else for the current repository. */
     private fun saved(state: android.content.SharedPreferences, target: String?): SignInCause.Companion.Saved {
@@ -378,9 +380,13 @@ internal object OwnerGitWorkspace {
 
     private fun loginAnswer(ctx: Context, requestOwner: Boolean): JSONObject {
         val config = githubSignIn
+        var renew: Renew? = null
+        var hasRefresh = false
         val local = runCatching {
             val state = prefs(ctx)
-            val renew = config?.let { renewIfDue(ctx, state, it) } ?: Renew.NOT_DUE
+            val outcome = config?.let { renewIfDue(ctx, state, it) } ?: Renew.NOT_DUE
+            renew = outcome
+            hasRefresh = state.getString(REFRESH, null) != null
             val token = state.getString("token", null).orEmpty()
             val entry = bindings(state).selected()
             val repo = entry?.repo.orEmpty()
@@ -398,7 +404,7 @@ internal object OwnerGitWorkspace {
                 (entry?.id ?: 0) > 0
             OwnerGitLoginStatus.evaluate(true, bindingValid, credential, appMatches,
                 state.getLong("issued", 0), state.getLong("expires", 0), System.currentTimeMillis(),
-                renewPending = renew == Renew.PENDING)
+                renewPending = outcome == Renew.PENDING)
         }.getOrDefault(OwnerGitLoginStatus.Local.STORE_UNAVAILABLE)
         if (local == OwnerGitLoginStatus.Local.ENROLLED) {
             if (requestOwner) GitHubOwnerPrompt.clear(ctx)
@@ -409,12 +415,13 @@ internal object OwnerGitWorkspace {
                     put("repository", all.selected()?.repo)
                     put("repositories", org.json.JSONArray(all.entries.map { it.repo }))
                 }
-                .putLasting(ctx)
+                .putSignInFacts(ctx, renew)
                 .put("message", "The enrolled credential will be verified by GitHub when used.")
         }
         if (local == OwnerGitLoginStatus.Local.STORE_UNAVAILABLE) return JSONObject()
             .put("ok", false).put("state", local.wire)
             .put("error", "The private Git enrollment could not be read. No sign-in prompt was opened.")
+        val reason = OwnerGitLoginStatus.signInReason(local, hasRefresh, refreshState(hasRefresh, renew))
         if (!requestOwner) {
             val pending = GitHubOwnerPrompt.status()
             val phase = when {
@@ -428,21 +435,48 @@ internal object OwnerGitWorkspace {
                 .apply {
                     GitHubOwnerPrompt.lastOutcome()?.let { put("lastSignIn", it) }
                     GitHubOwnerPrompt.lastReason()?.let { put("lastSignInReason", it) }
+                    reason?.let { put("signInReason", it) }
                 }
-                .putLasting(ctx)
+                .putSignInFacts(ctx, renew)
         }
         if (config == null) return JSONObject().put("ok", false).put("state", "sign_in_unavailable")
             .put("error", "GitHub App sign-in is not provisioned in this build. Use an already enrolled local credential.")
+            .apply { reason?.let { put("reason", it) } }
         GitHubOwnerPrompt.requestOwner(ctx)
         return JSONObject().put("ok", false).put("state", "owner_approval_required")
             .put("error", "앱봇의 두 번째 탭에서 GitHub 로그인을 진행해 주세요.")
+            .apply { reason?.let { put("reason", it) } }
+            .put("nextStep", JSONObject()
+                .put("tab", "second (SDK)")
+                .put("button", "GitHub 로그인 계속")
+                .put("notification", "앱봇에서 GitHub 연결")
+                .put("screen", "OwnerGitEnrollmentActivity"))
+            .putSignInFacts(ctx, renew)
     }
 
-    /** Adds `signInLasts` when an app sign-in is saved; a store that cannot be read adds nothing. */
-    private fun JSONObject.putLasting(ctx: Context): JSONObject = apply {
+    /** How the last renewal check reads in `git status`; a saved refresh token not yet due is [OwnerGitLoginStatus.Refresh.READY]. */
+    internal fun refreshState(hasRefresh: Boolean, renew: Renew?): OwnerGitLoginStatus.Refresh = when {
+        !hasRefresh -> OwnerGitLoginStatus.Refresh.MISSING
+        renew == Renew.RENEWED -> OwnerGitLoginStatus.Refresh.RENEWED
+        renew == Renew.PENDING -> OwnerGitLoginStatus.Refresh.PENDING
+        renew == Renew.REFUSED -> OwnerGitLoginStatus.Refresh.REFUSED
+        else -> OwnerGitLoginStatus.Refresh.READY
+    }
+
+    /** Adds the non-secret sign-in facts to `git status` when an app sign-in is saved; an unreadable store adds nothing. */
+    private fun JSONObject.putSignInFacts(ctx: Context, renew: Renew?): JSONObject = apply {
         val state = runCatching { prefs(ctx) }.getOrNull() ?: return@apply
-        if (GitHubOwnerAuth.isUserToken(state.getString("token", null).orEmpty()))
-            put("signInLasts", OwnerGitLoginStatus.lasting(state.getLong("expires", 0), state.getString(REFRESH, null) != null))
+        val token = state.getString("token", null).orEmpty()
+        val credential = when {
+            token.isEmpty() -> OwnerGitLoginStatus.Credential.NONE
+            tokenPattern.matches(token) -> OwnerGitLoginStatus.Credential.PAT
+            GitHubOwnerAuth.isUserToken(token) -> OwnerGitLoginStatus.Credential.APP_USER
+            else -> OwnerGitLoginStatus.Credential.UNKNOWN
+        }
+        val hasRefresh = state.getString(REFRESH, null) != null
+        val facts = OwnerGitLoginStatus.facts(credential, hasRefresh, state.getLong("expires", 0),
+            state.getLong(REFRESH_EXPIRES, 0), state.getLong(RENEWED_AT, 0), refreshState(hasRefresh, renew))
+        for (key in facts.keys()) put(key, facts.get(key))
     }
 
     private fun createSystemCa(ca: File) = SystemCaBundle.write(ca)
