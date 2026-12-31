@@ -84,6 +84,7 @@
 
         <receiver android:name=".ConsentReceiver" android:exported="false" />
 
+        <activity android:name=".OwnerWatchConsentActivity" android:exported="false" android:excludeFromRecents="true" />
         <activity android:name=".OwnerWriteConsentActivity" android:exported="false"
             android:launchMode="singleTop" android:excludeFromRecents="true" android:showWhenLocked="true" android:turnScreenOn="true"
             android:label="GitHub write request" />

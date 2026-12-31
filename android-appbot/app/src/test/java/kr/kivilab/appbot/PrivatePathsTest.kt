@@ -67,4 +67,56 @@ class PrivatePathsTest {
     }
 
     @Test fun anOrdinaryCommandOfShStillRuns() = none(files, "ls", "ls work", "cat work/home/work/notes.txt", "echo ok")
+    @Test fun ordinaryGlobWithMoreThan256MatchesIsNotTruncated() {
+        val bulk = File(work, "bulk").apply { mkdirs() }
+        repeat(300) { File(bulk, "sample-$it.txt").createNewFile() }
+        assertEquals(300, PrivatePaths.walk(bulk, "*.txt").size)
+        assertFalse(PrivatePaths.names("ls bulk/*.txt", work, home, files))
+        assertFalse(PrivatePaths.names("ls bulk", work, home, files, PrivatePaths.WalkBudget(0)))
+    }
+    @Test fun nonmatchingDirectoryEntriesConsumeSharedBudget() {
+        val bulk = File(work, "ordinary").apply { mkdirs() }
+        repeat(8) { File(bulk, "sample-$it.txt").createNewFile() }
+        assertTrue(PrivatePaths.names("ls ordinary/*.bin", work, home, files, PrivatePaths.WalkBudget(4)))
+        assertFalse(PrivatePaths.names("ls ordinary/*.bin", work, home, files, PrivatePaths.WalkBudget(40)))
+        assertTrue(runCatching { PrivatePaths.walk(bulk, "*.bin", PrivatePaths.WalkBudget(4)) }.isFailure)
+        assertTrue(PrivatePaths.names("ls ordinary/*.bin ordinary/*.dat", work, home, files, PrivatePaths.WalkBudget(15)))
+        assertFalse(PrivatePaths.names("ls ordinary/*.bin ordinary/*.dat", work, home, files, PrivatePaths.WalkBudget(80)))
+    }
+    @Test fun missingOrNonDirectoryGlobRemainsEmpty() {
+        assertTrue(PrivatePaths.walk(work, "missing/*.txt").isEmpty())
+        assertTrue(PrivatePaths.walk(work, "notes.txt/*.txt").isEmpty())
+    }
+    @Test fun deniedDirectoryOnlyCountsAsEmptyForSameAuthorityOpen() {
+        val open: (java.nio.file.Path) -> java.nio.file.DirectoryStream<java.nio.file.Path> = {
+            throw java.nio.file.AccessDeniedException("synthetic")
+        }
+        val command = "ls ordinary/*.txt"
+        assertEquals(PrivatePaths.Verdict.CLEAR, PrivatePaths.verdict(command, work, home, files, PrivatePaths.WalkBudget(allowDeniedOpen = true, opener = open)))
+        assertEquals(PrivatePaths.Verdict.UNVERIFIED, PrivatePaths.verdict(command, work, home, files, PrivatePaths.WalkBudget(opener = open)))
+        val broken: (java.nio.file.Path) -> java.nio.file.DirectoryStream<java.nio.file.Path> = { throw java.io.IOException("synthetic") }
+        assertEquals(PrivatePaths.Verdict.UNVERIFIED, PrivatePaths.verdict(command, work, home, files, PrivatePaths.WalkBudget(allowDeniedOpen = true, opener = broken)))
+    }
+    @Test fun iteratorDeniedAfterOpenIsNotAnEmptyExpansion() {
+        val open: (java.nio.file.Path) -> java.nio.file.DirectoryStream<java.nio.file.Path> = {
+            object : java.nio.file.DirectoryStream<java.nio.file.Path> {
+                override fun close() {}
+                override fun iterator(): MutableIterator<java.nio.file.Path> = object : MutableIterator<java.nio.file.Path> {
+                    override fun hasNext(): Boolean = throw java.nio.file.DirectoryIteratorException(java.nio.file.AccessDeniedException("synthetic"))
+                    override fun next(): java.nio.file.Path = throw NoSuchElementException()
+                    override fun remove() = throw UnsupportedOperationException()
+                }
+            }
+        }
+        assertEquals(PrivatePaths.Verdict.UNVERIFIED, PrivatePaths.verdict("ls ordinary/*.txt", work, home, files, PrivatePaths.WalkBudget(allowDeniedOpen = true, opener = open)))
+    }
+    @Test fun limitHasOwnDiagnosticAndStillRefuses() {
+        val verdict = PrivatePaths.verdict("ls ordinary/*.txt", work, home, files, PrivatePaths.WalkBudget(0))
+        assertEquals(PrivatePaths.Verdict.LIMIT, verdict)
+        val msg = CoreCommandGate.privatePathRefusal { verdict }
+        assertTrue(msg!!.contains("narrow the path"))
+        assertNotEquals(CoreCommandGate.privatePathRefusal { PrivatePaths.Verdict.MATCH }, msg)
+        assertNotEquals(CoreCommandGate.privatePathRefusal { PrivatePaths.Verdict.UNVERIFIED }, msg)
+        assertNull(CoreCommandGate.privatePathRefusal { PrivatePaths.Verdict.CLEAR })
+    }
 }

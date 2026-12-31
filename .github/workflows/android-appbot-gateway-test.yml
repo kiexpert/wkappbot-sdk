@@ -24,7 +24,7 @@ jobs:
           set -euo pipefail
           for f in android-appbot/cloudflare-gateway/src/*.js; do node --input-type=module --check < "$f"; done
           for f in android-appbot/cloudflare-gateway/src/*.js; do [ "$(wc -l < "$f")" -lt 400 ] || { echo "FAIL: $f is 400+ lines (the source-file cap)"; exit 1; }; done
-          for t in gateway skills seat relay-oauth auth-vault auth-vault-integration devices owner-probe required-skills qa qwen public-help github-notice settings; do
+          for t in gateway skills seat relay-oauth auth-vault auth-vault-integration devices owner-probe required-skills qa qwen public-help github-notice github-watch-registry github-watch-socket settings; do
             node --experimental-default-type=module "android-appbot/cloudflare-gateway/test/$t-test.mjs" | tee "$t.log"
           done
           grep -q "^GATEWAY DEVICES RESULT 9/9" devices.log

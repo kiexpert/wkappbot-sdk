@@ -619,7 +619,7 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","a11y_ocr","app_list","ai_list","ai_status","dictation_status","media_list","media_read","media_pcm_probe") or tool["name"] in github_read), (tool["name"], a)
+    assert a["readOnlyHint"] == (tool["name"] in ("github_watch_list","a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","a11y_ocr","app_list","ai_list","ai_status","dictation_status","media_list","media_read","media_pcm_probe") or tool["name"] in github_read), (tool["name"], a)
     if tool["name"].startswith("github_"):
         n = tool["name"]
         assert a["destructiveHint"] == (n == "github_merge_pull_request"), (n, a)
@@ -1453,9 +1453,11 @@ add_field_text() { add_field_attr text; }
 focus_add_field() {
   local i
   for i in 1 2 3 4; do
+    echo "add field tap $i: bounds=$(add_field_attr bounds)"
     tap_by_resid "settings_add_token_field" || true
     sleep 1
     [ "$(add_field_attr focused)" = "true" ] && return 0
+    recover_guide_tab && continue
     echo "add field not focused after tap $i (bounds=$(add_field_attr bounds), enabled=$(add_field_attr enabled)); nudging the list and tapping again"
     adb shell input swipe 540 1300 540 1050 200; sleep 1
   done
@@ -1488,7 +1490,6 @@ for from in here top slow; do
   done
 done
 [ -n "$FOUND_ADD_FIELD" ] || { echo "FAIL: settings_add_token_field not found after scrolling"; exit 1; }
-focus_add_field || echo "warn: the add field never reported focus; typing anyway (the read-back below decides)"
 # The token is written with commit() (synchronous), so a miss here means the UI taps did not take (the red run 48963651134 of PR 870: focus on MainActivity,
 # no crash, no token). The same run steps passed on main's run 48955524190. Type + tap is retried up to 3 times, each followed by a 6 s poll of the prefs.
 # Text typed before the keyboard's input connection is up is silently dropped (red run 50545749728: three attempts, no token): wait for the IME,
@@ -1535,6 +1536,7 @@ press_add_button() {
   tap_by_resid "settings_add_token_button" && return 0
   close_keyboard
   tap_by_resid "settings_add_token_button" && return 0
+  recover_guide_tab || true
   print_rows "button miss"
   find_add_field_again || echo "warn: the add field was not found again"
   if [ "$(add_field_text)" != "proof-second" ]; then
@@ -1552,6 +1554,30 @@ press_add_button() {
   done
   tap_by_resid_required "settings_add_token_button"
 }
+# Home has two tabs. On the SDK tab the dump shows only the tab strip (the web page hides from it), so every look at Settings comes back
+# empty (job 164100792708). Say what is on screen, go back to the guide ONCE, open Settings again and find the field; a second time fails the run.
+GUIDE_RECOVERED=""
+on_sdk_tab() {
+  row_shown "appbot_sdk_tab" || return 1
+  python3 - <<'PY'
+import sys, xml.etree.ElementTree as ET
+on = [n.get("resource-id") for n in ET.parse("ui.xml").iter("node") if n.get("selected") == "true"]
+sys.exit(0 if "appbot_sdk_tab" in on else 1)
+PY
+}
+recover_guide_tab() {
+  [ -z "$GUIDE_RECOVERED" ] && on_sdk_tab || return 1
+  GUIDE_RECOVERED=1
+  echo "the app is on the SDK tab, not the guide; screen: $(grep -o ' text="[^"]\+"' ui.xml | tr '\n' ' ')"
+  adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E "mCurrentFocus|mFocusedApp" || true
+  adb shell dumpsys input_method 2>/dev/null | tr -d '\r' | grep -m1 mInputShown || true
+  close_keyboard
+  tap_by_resid_required "appbot_guide_tab"
+  sleep 1
+  settings_open_required
+  find_add_field_again || echo "warn: the add field was not found again"
+}
+focus_add_field || echo "warn: the add field never reported focus; typing anyway (the read-back below decides)"
 TOKEN2=""
 for attempt in 1 2 3; do
   if [ "$attempt" -gt 1 ]; then

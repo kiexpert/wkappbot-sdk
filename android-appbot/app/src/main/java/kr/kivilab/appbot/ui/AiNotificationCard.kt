@@ -38,6 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kr.kivilab.appbot.AiMailbox
 import kr.kivilab.appbot.AiNotificationTools
+import kr.kivilab.appbot.GitHubWatchAndroid
 import kr.kivilab.appbot.McpServer
 import kr.kivilab.appbot.R
 
@@ -64,6 +65,7 @@ internal fun AiNotificationsScreen(draft: AiNotificationDraft, visible: Boolean,
     }) { padding ->
         if (visible) PrivateDictationTimeline(draft, Modifier.fillMaxSize().padding(padding).imePadding().padding(16.dp)) {
             AiNotificationCard(draft, showStatus = false)
+            GitHubWatchDraftCard()
         }
     }
 }
@@ -158,4 +160,33 @@ internal fun AiNotificationStatus(record: AiMailbox.Result, timelineSummary: Boo
         maxLines = if (compact) 1 else Int.MAX_VALUE,
         overflow = if (compact) TextOverflow.Ellipsis else TextOverflow.Clip)
 
+}
+
+
+@Composable
+private fun GitHubWatchDraftCard() {
+    val context=LocalContext.current
+    var drafts by remember { mutableStateOf(GitHubWatchAndroid.drafts()) }
+    var watches by remember { mutableStateOf(emptyList<kr.kivilab.appbot.GitHubWatchRegistry.Watch>()) }
+    LaunchedEffect(Unit){while(true){
+        drafts=GitHubWatchAndroid.drafts()
+        watches=withContext(Dispatchers.IO){GitHubWatchAndroid.ownerRows(context)}
+        delay(1000)
+    }}
+    Card(Modifier.fillMaxWidth().testTag("github_watch_drafts")) {
+        Column(Modifier.padding(12.dp), verticalArrangement=Arrangement.spacedBy(4.dp)){
+            Text("GitHub 감시",style=MaterialTheme.typography.titleMedium)
+            watches.forEach { watch ->
+                Text(watch.scope.repo+" · "+(watch.spec.pull?.let{"PR #$it"}?:"모든 PR")+" · "+if(watch.active)"웹훅 수신 확인" else "수신 대기")
+                TextButton(onClick={
+                    GitHubWatchAndroid.requestOwnerRemoval(context,watch.id)?.let{context.startActivity(GitHubWatchAndroid.approvalIntent(context,it))}
+                }){Text("해제")}
+            }
+            if(drafts.isEmpty())Text("승인 대기 없음")
+            drafts.forEach { draft ->
+                Text(draft.scope.repo+" · "+(draft.spec.pull?.let{"PR #$it"}?:"모든 PR")+" · "+draft.pairing.name)
+                TextButton(onClick={context.startActivity(GitHubWatchAndroid.approvalIntent(context,draft.id))}){Text(if(draft.revokeId==null)"확인" else "해제 확인")}
+            }
+        }
+    }
 }

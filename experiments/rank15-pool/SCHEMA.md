@@ -20,6 +20,7 @@ Transport: `main_pool.sqlite.gz` (28,335,015 B, sha256
   - clean  → `noise='clean'` and `tags` JSON includes `"무노이즈"`.
   - noisy  → `noise='noisy'` and `tags` JSON includes `"잡음포함"` (+ noise kind tag
     e.g. `"noise:white"`, `"snr:10dB"`).
+  - unmeasured → `noise='unmeasured'` and tag `"noise:unmeasured"`; neither clean nor noisy is asserted. No DDL or original release changes.
 
 ## Columns
 
@@ -31,17 +32,17 @@ Transport: `main_pool.sqlite.gz` (28,335,015 B, sha256
 | `label` | syllable / word text |
 | `codepoint` | Unicode codepoint (ko syllables; NULL for en words) |
 | `mode` | `normal` / `whisper` |
-| `noise` | `clean` / `noisy` |
+| `noise` | `clean` / `noisy` / `unmeasured` |
 | `speed` | `1`, `1.5`, `2`, `3`, `4` ... (text) |
 | `stretch_kind` | `atempo` / `none` / `warp:<id>` ... |
 | `source` | `espeak-wasm`, `espeak-native`, `fleurs-ko_kr`, `synthetic` |
 | `synth_ver` | generator version string |
 | `round` | `r6`, `en-r1`, ... |
-| `tags` | JSON array string, always contains `무노이즈` or `잡음포함` |
+| `tags` | JSON array string, contains the corresponding noise classification tag (`무노이즈`, `잡음포함`, or `noise:unmeasured`) |
 | `frames_blob` | Rank15 raw bytes (u16le, 5×3-bit band ranks per frame) |
 | `created_at` | ISO-8601 UTC |
 | `origin` | dataset origin: `WK15OBS2`, `WK15OBS1`, `WK15CAN2`, `R6_VARWARP`, ... |
-| `origin_row` | row ordinal inside origin (starts at 0 or 1 as in source) |
+| `origin_row` | stable row identity inside origin (ordinal for immutable sources; source clip/rate/onset for the human-whisper pilot) |
 | `code_count` | number of Rank15 frames |
 | `frames_sha256` | sha256 of `frames_blob` |
 | `pcm_sha256` | optional (source PCM hash when the source has it) |
@@ -112,3 +113,4 @@ Ingest script (this dir): `pool_ingest.py` — `python3 pool_ingest.py init | in
 114,315 rows (99.77%) are synthetic (eSpeak-NG TTS and synthetic derivations); 260 rows
 (0.23%) are Google FLEURS `ko_kr` human-speech-derived Rank15 sketch frames (no audio).
 This pool is **not** a real-human ASR/WER benchmark.
+
