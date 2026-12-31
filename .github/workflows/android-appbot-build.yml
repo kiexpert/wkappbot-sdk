@@ -1788,6 +1788,32 @@ jobs:
             echo "::error::gh release upload failed three times"
             return 1
           }
+          # ensure_release TAG CREATE-ARGS...: the release TAG exists afterwards, and MADE=1 when this call created it. A server or network error
+          # is tried again (three tries, 20 s then 40 s); "already exists" is done; any other 4xx fails at once.
+          ensure_release() {
+            local tag="$1" try out
+            shift
+            MADE=0
+            for try in 1 2 3; do
+              gh release view "$tag" >/dev/null 2>&1 && return 0
+              if out="$(gh release create "$tag" "$@" 2>&1)"; then
+                printf '%s\n' "$out"
+                MADE=1
+                return 0
+              fi
+              printf '%s\n' "$out"
+              case "$out" in *already_exists*|*"already exists"*) return 0 ;; esac
+              if grep -qE 'HTTP 4[0-9][0-9]' <<<"$out"; then
+                echo "::error::gh release create $tag was refused"
+                return 1
+              fi
+              [ "$try" = 3 ] && break
+              echo "::warning::gh release create $tag failed (try $try of 3)"
+              sleep $((try * 20))
+            done
+            echo "::error::gh release create $tag failed three times"
+            return 1
+          }
           APK="$(ls apk/*.apk | head -n 1)"
           cp "$APK" apk/appbot-debug.apk
           NOTES="Debug APK of the WKAppBot Android app (accessibility-driven phone control with a localhost MCP server). Sideload only; built and emulator-verified by CI run ${{ github.run_id }}."
@@ -1835,13 +1861,10 @@ jobs:
           )
           "
           fi
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --prerelease --target "$GITHUB_SHA" \
-              --title "WKAppBot Android 0.1.0 (debug build)" \
-              --notes "$NOTES"
-          else
-            gh release edit "$TAG" --notes "$NOTES"
-          fi
+          ensure_release "$TAG" --prerelease --target "$GITHUB_SHA" \
+            --title "WKAppBot Android 0.1.0 (debug build)" \
+            --notes "$NOTES"
+          [ "$MADE" = 1 ] || gh release edit "$TAG" --notes "$NOTES"
           # The debug package is a supported in-place update channel, not a disposable
           # runner-signed APK. Do not publish it without its metadata and release peer.
           [ -n "$REL" ] || { echo "::error::Stable signed release artifact missing"; exit 1; }
@@ -1886,9 +1909,7 @@ jobs:
           D_SHA="$(sha256sum apk/appbot-debug.apk | awk '{print $1}')"
           R_SHA="$(sha256sum apk/appbot-release.apk | awk '{print $1}')"
           RNOTES="Immutable per-run build of the WKAppBot Android app: CI run ${{ github.run_number }} (https://github.com/$GITHUB_REPOSITORY/actions/runs/${{ github.run_id }}), commit $GITHUB_SHA. appbot-release.apk sha256 $R_SHA; appbot-debug.apk sha256 $D_SHA. The rolling tag $TAG always carries the latest build."
-          if ! gh release view "$RTAG" >/dev/null 2>&1; then
-            gh release create "$RTAG" --prerelease --target "$GITHUB_SHA" --title "WKAppBot Android build ${{ github.run_number }}" --notes "$RNOTES"
-          fi
+          ensure_release "$RTAG" --prerelease --target "$GITHUB_SHA" --title "WKAppBot Android build ${{ github.run_number }}" --notes "$RNOTES"
           upload_asset "$RTAG" apk/appbot-debug.apk apk/appbot-release.apk
           upload_asset "$RTAG" apk/appbot-version.json apk/appbot-debug-version.json
           echo "per-run release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$RTAG (release sha256 $R_SHA, debug sha256 $D_SHA)"
