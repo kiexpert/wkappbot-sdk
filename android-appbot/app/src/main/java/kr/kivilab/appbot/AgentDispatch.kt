@@ -1,17 +1,41 @@
 package kr.kivilab.appbot
 
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * `wkappbot_cli exec Agent.cmd --model M --file BRIEF` (or the core verb `agent`) on the phone: no model CLI runs here. The brief is
  * delivered to a paired, subscribed AI chosen by --model (kind sector_task), a sector id comes back at once, and the answer returns
- * through ai_recv. The same front door runs first: the device locks (McpActionGate) and the brief guard (three skill reads).
+ * through ai_recv. The same front door runs first: the device locks (McpActionGate) and the brief guard (three skill reads, and the
+ * dispatched model's own reflection skill by name, as the harness brief guard already requires on the desktop).
  */
 internal object AgentDispatch {
     const val MIN_SKILL_READS = 3
     /** What one command of a local sector may return, and the budget asked for it: a skill read cut on the way never counts as read. */
     const val SECTOR_OUTPUT = 60_000
     private val skillRead = Regex("""(?m)\bskill\s+read\s+\S+""")
+
+    /**
+     * The dispatched model's own reflection skill. The keys are the harness brief guard's own static map
+     * (tools/wkjs/guards/pre/agent-brief.js REFL_MAP, from Get-WkAfgReflectionSkillId) plus the agy family refs the root family
+     * resolver prints (tools/wkjs/root/family.js childRefs: agy, agy-gemini-pro, agy-flash, agy-gemini-flash-lite); the longest
+     * key contained in the model name wins. Null when the model has no reflection skill (a paired AI name we do not know).
+     */
+    private val REFLECTION_SKILLS = listOf(
+        "agy-gemini-flash-lite" to "agy-gemini-flash-lite-reflection",
+        "agy-gemini-flash" to "agy-gemini-flash-reflection",
+        "agy-gemini-pro" to "agy-gemini-pro-reflection",
+        "agy-flash" to "agy-gemini-flash-reflection",
+        "codex-mini" to "gpt-mini-reflection",
+        "gpt-mini" to "gpt-mini-reflection",
+        "gemini" to "gemini-flash-reflection",
+        "flash" to "gemini-flash-reflection",
+        "haiku" to "haiku-reflection",
+        "sonnet" to "sonnet-reflection",
+        "codex" to "gpt-reflection",
+        "gpt" to "gpt-reflection",
+        "opus" to "opus-self-reflection",
+        "agy" to "agy-root-reflection")
 
     /** [newLogin]: `--new-login`, a fresh ChatGPT-plan sign-in address (the waiting one is closed); off unless asked. */
     class Request(val model: String, val brief: String, val newLogin: Boolean = false)
@@ -47,10 +71,59 @@ internal object AgentDispatch {
         return Parsed.Ok(Request(m, brief, newLogin))
     }
 
-    /** Brief guard: a sector must show it read its skills first. */
-    fun guard(brief: String): String? =
-        if (skillRead.findAll(brief).count() >= MIN_SKILL_READS) null
-        else "brief_guard: the brief must include at least $MIN_SKILL_READS `wkappbot skill read <id>` lines (the sector reads them first); nothing was sent."
+    /** The dispatched model's own reflection skill id, or null when [model] has none. */
+    fun reflectionSkillFor(model: String): String? {
+        val m = model.trim().lowercase()
+        if (m.isEmpty()) return null
+        var best: String? = null
+        var bestLen = 0
+        for ((key, id) in REFLECTION_SKILLS)
+            if (key.length > bestLen && m.contains(key)) { bestLen = key.length; best = id }
+        return best
+    }
+
+    /** True when the brief carries the whole read line `wkappbot skill read <id>`; a -howto or -ref sibling does not stand in for it. */
+    fun namesSkillRead(brief: String, id: String): Boolean =
+        Regex("""(?i)\bskill\s+read\s+""" + Regex.escape(id) + """(?![A-Za-z0-9_.-])""").containsMatchIn(brief)
+
+    /** Brief guard: a sector must show it read its skills first, and must name the dispatched model's own reflection skill. */
+    fun guard(model: String, brief: String): String? {
+        if (skillRead.findAll(brief).count() < MIN_SKILL_READS)
+            return "brief_guard: the brief must include at least $MIN_SKILL_READS `wkappbot skill read <id>` lines (the sector reads them first); nothing was sent."
+        val refl = reflectionSkillFor(model) ?: return null
+        if (namesSkillRead(brief, refl)) return null
+        return "REFUSED[reflection-lock]: the brief for --model $model does not require the model's own reflection skill. " +
+            "Add this line and send again: wkappbot skill read $refl (the dispatched model's own reflection); nothing was sent."
+    }
+
+    /**
+     * The reflection lock across Agent.cmd calls of one caller (owner key = SessionLog.ownerKey(token)). A call whose brief leaves
+     * out the model's own reflection skill is refused and leaves that skill owed: the caller's next Agent.cmd call is refused with
+     * REFUSED[reflection-lock] naming the exact skill id until a brief carries its `wkappbot skill read <id>` line. The first call
+     * owes nothing, and a brief that carries the line passes at once and clears the debt. No environment variable or setting
+     * turns it off; only its own map is shared state.
+     */
+    class ReflectionLock {
+        private val owedBy = ConcurrentHashMap<String, String>()
+
+        /** Null when the brief may be sent; else the refusal text. */
+        fun check(owner: String, model: String, brief: String): String? {
+            val owed = owedBy[owner]
+            if (owed != null && !namesSkillRead(brief, owed))
+                return "REFUSED[reflection-lock]: the previous Agent.cmd brief did not require the model's own reflection skill. " +
+                    "Add this line and send again: wkappbot skill read $owed (the dispatched model's own reflection); nothing was sent."
+            val refusal = guard(model, brief)
+            if (refusal != null) {
+                if (refusal.startsWith("REFUSED[reflection-lock]")) reflectionSkillFor(model)?.let { owedBy[owner] = it }
+                return refusal
+            }
+            if (owed != null) owedBy.remove(owner, owed)
+            return null
+        }
+
+        /** The reflection skill id this caller still owes, or null. */
+        fun owed(owner: String): String? = owedBy[owner]
+    }
 
     /** The first peer whose name contains [model], never the caller itself. */
     fun pick(peers: List<AiMailbox.Peer>, model: String, selfId: String?): AiMailbox.Peer? =

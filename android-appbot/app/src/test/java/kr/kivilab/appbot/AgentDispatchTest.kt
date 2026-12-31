@@ -5,6 +5,8 @@ import org.junit.Test
 
 class AgentDispatchTest {
     private val brief = "wkappbot skill read a\nwkappbot skill read b\nwkappbot skill read c\nDo the thing."
+    private val codexBrief = "wkappbot skill read gpt-reflection\n$brief"
+    private val agyBrief = "wkappbot skill read agy-root-reflection\n$brief"
 
     @Test fun execAgentCmdAndTheAgentVerbAreRecognised() {
         assertTrue(AgentDispatch.matches(listOf("exec", "Agent.cmd", "--model", "codex")))
@@ -30,9 +32,70 @@ class AgentDispatchTest {
     }
 
     @Test fun aBriefWithoutThreeSkillReadsIsRefusedAndOneWithThemPasses() {
-        assertNull(AgentDispatch.guard(brief))
-        assertNotNull(AgentDispatch.guard("wkappbot skill read a\nwkappbot skill read b\nDo it."))
-        assertNotNull(AgentDispatch.guard("just do it"))
+        assertNull(AgentDispatch.guard("codex", codexBrief))
+        assertNotNull(AgentDispatch.guard("codex", "wkappbot skill read a\nwkappbot skill read b\nDo it."))
+        assertNotNull(AgentDispatch.guard("codex", "just do it"))
+        assertNull(AgentDispatch.guard("proof-second", brief)) // a model with no reflection skill keeps the three-read floor
+    }
+
+    @Test fun theReflectionSkillComesFromTheHarnessMapAndTheAgyFamily() {
+        assertEquals("haiku-reflection", AgentDispatch.reflectionSkillFor("haiku"))
+        assertEquals("sonnet-reflection", AgentDispatch.reflectionSkillFor("sonnet"))
+        assertEquals("opus-self-reflection", AgentDispatch.reflectionSkillFor("opus"))
+        assertEquals("gpt-reflection", AgentDispatch.reflectionSkillFor("codex"))
+        assertEquals("gpt-mini-reflection", AgentDispatch.reflectionSkillFor("codex-mini"))
+        assertEquals("gemini-flash-reflection", AgentDispatch.reflectionSkillFor("flash"))
+        assertEquals("agy-root-reflection", AgentDispatch.reflectionSkillFor("agy"))
+        assertEquals("agy-gemini-pro-reflection", AgentDispatch.reflectionSkillFor("agy-gemini-pro"))
+        assertEquals("agy-gemini-flash-reflection", AgentDispatch.reflectionSkillFor("agy-flash"))
+        assertEquals("agy-gemini-flash-lite-reflection", AgentDispatch.reflectionSkillFor("agy-gemini-flash-lite"))
+        assertNull(AgentDispatch.reflectionSkillFor("proof-second"))
+    }
+
+    @Test fun aBriefWithoutTheModelsOwnReflectionIsRefusedWithTheExactSkillId() {
+        for (model in listOf("agy", "codex")) {
+            val refl = AgentDispatch.reflectionSkillFor(model)!!
+            val refusal = AgentDispatch.guard(model, brief)
+            assertNotNull(refusal)
+            assertTrue(refusal!!.startsWith("REFUSED[reflection-lock]:"))
+            assertTrue(refusal.contains("wkappbot skill read $refl"))
+            // the whole read line counts, a -ref sibling does not
+            assertNotNull(AgentDispatch.guard(model, "wkappbot skill read $refl-ref\n$brief"))
+            assertNull(AgentDispatch.guard(model, "wkappbot skill read $refl\n$brief"))
+        }
+        assertNull(AgentDispatch.guard("agy", agyBrief))
+    }
+
+    @Test fun aMissedReflectionBlocksTheNextAgentCmdCallUntilABriefCarriesIt() {
+        val lock = AgentDispatch.ReflectionLock()
+        assertNull(lock.check("owner", "agy", agyBrief)) // first call names the reflection: passes at once
+        assertNull(lock.owed("owner"))
+        val missed = lock.check("owner", "agy", brief)
+        assertTrue(missed!!.startsWith("REFUSED[reflection-lock]:"))
+        assertEquals("agy-root-reflection", lock.owed("owner"))
+        val next = lock.check("owner", "agy", brief) // the next call stays blocked, naming the exact skill id
+        assertTrue(next!!.startsWith("REFUSED[reflection-lock]:"))
+        assertTrue(next.contains("wkappbot skill read agy-root-reflection"))
+        assertNull(lock.check("owner", "agy", agyBrief)) // the line added: passes and clears the debt
+        assertNull(lock.owed("owner"))
+        assertNull(lock.check("other", "agy", agyBrief))
+    }
+
+    @Test fun bypassEnvironmentVariablesDoNotTurnTheReflectionLockOff() {
+        val names = listOf("AGENT_REFLECTION_SKIP", "REFLECTION_LOCK_OFF", "SKIP_REFLECTION_LOCK", "WKHARNESS_SKIP_REFLECTION", "WK_REFLECTION_BYPASS")
+        val saved = names.associateWith { System.getProperty(it) }
+        try {
+            names.forEach { System.setProperty(it, "1") }
+            val lock = AgentDispatch.ReflectionLock()
+            assertTrue(lock.check("owner", "agy", brief)!!.startsWith("REFUSED[reflection-lock]:"))
+            assertNotNull(AgentDispatch.guard("agy", brief))
+            assertNotNull(lock.check("owner", "codex", brief))
+        } finally {
+            names.forEach { n ->
+                val v = saved[n]
+                if (v != null) System.setProperty(n, v) else System.clearProperty(n)
+            }
+        }
     }
 
     @Test fun theModelPicksAPairedPeerByNameNeverTheCallerItself() {
