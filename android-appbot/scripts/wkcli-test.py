@@ -119,7 +119,31 @@ def main():
         code, out, err = run(["skill", "list"], server(b"0late", seen, hold=True))
         check(code == 0 and out == b"late", "a slow answer inside the time limit arrives")
 
-    print("PASS: wkappbot client" if not failed else f"FAIL: {len(failed)} rows")
+        # the same wkcli.c compiled again as wkhippo (libwkhippo.so): own name, own socket variable, same wire
+        hippo = pathlib.Path(folder) / "libwkhippo.so"
+        subprocess.run(["cc", "-O2", "-Wall", "-Werror", '-DWKCLI_NAME="wkhippo"', '-DWKCLI_ENV="WKHIPPO_SOCKET"',
+                        str(HERE.parent / "runtimes" / "wkcli.c"), "-o", str(hippo)], check=True)
+
+        def run_hippo(args, socket_name=None, timeout=30):
+            env = {"PATH": "/usr/bin:/bin"}
+            if socket_name is not None:
+                env["WKHIPPO_SOCKET"] = socket_name
+            done = subprocess.run([str(hippo)] + args, env=env, capture_output=True, timeout=timeout)
+            return done.returncode, done.stdout, done.stderr
+
+        code, out, err = run_hippo(["help"], server(b"0usage: wkhippo <command>", seen))
+        check(code == 0 and out.startswith(b"usage: wkhippo") and seen and seen[-1] == ["help"],
+              "wkhippo: its arguments reach the app on its own socket and the answer is printed")
+        code, out, err = run_hippo(["remember", "x"], server(b"1wkhippo on this phone is read-only", seen))
+        check(code == 1 and b"read-only" in out, "wkhippo: a refused verb is exit 1 with the app's text")
+        code, out, err = run_hippo(["help"])
+        check(code == 2 and b"wkhippo: this shell was not started by the app (WKHIPPO_SOCKET is not set)" in err and out == b"",
+              "wkhippo: without its socket variable it says so under its own name")
+        code, out, err = run_hippo(["help"], "wkhippo-" + uuid.uuid4().hex)
+        check(code == 2 and err.startswith(b"wkhippo:") and out == b"",
+              "wkhippo: a socket nobody listens on is exit 2 under its own name")
+
+    print("PASS: wkappbot and wkhippo clients" if not failed else f"FAIL: {len(failed)} rows")
     return 1 if failed else 0
 
 

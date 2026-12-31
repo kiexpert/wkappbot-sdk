@@ -51,13 +51,15 @@ object PhoneShell {
     }
 
     /**
-     * [bin]/nohup points at the APK's script and [bin]/wkappbot at the app's CLI bridge (libwkcli.so: the read-only skill
-     * catalogue only, [CliBroker]); redone when an update moved the native library folder. Returns [bin].
+     * [bin]/nohup points at the APK's script, [bin]/wkappbot at the app's CLI bridge (libwkcli.so: the read-only skill
+     * catalogue only, [CliBroker]) and [bin]/wkhippo at its read-only session reader (libwkhippo.so, [HippoBroker]);
+     * redone when an update moved the native library folder. Returns [bin].
      */
     @Synchronized
     fun linkPrograms(bin: File, shipped: File): File {
         link(File(bin, "nohup"), File(shipped, "libwknohup.so"))
         link(File(bin, "wkappbot"), File(shipped, "libwkcli.so"))
+        link(File(bin, "wkhippo"), File(shipped, "libwkhippo.so"))
         return bin
     }
 

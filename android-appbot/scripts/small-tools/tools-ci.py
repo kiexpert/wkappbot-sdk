@@ -33,6 +33,8 @@ ROWS = [
 ROWS.append(("sqlite3", "sqlite3 --version && sqlite3 표$$.db 'create table t(a); insert into t values(42); select a from t'",
              "42", True))
 ROWS.append(("gh", "gh --version && gh config get git_protocol", "gh version 2.108.0", True))
+# the bundled read-only session reader: its own usage and stats (empty or not, one JSON object each)
+ROWS.append(("wkhippo", "wkhippo help && wkhippo stats", "usage: wkhippo", True))
 # (tool, command): the argument can start a program, so the tool itself refuses it
 REFUSALS = [
     ("rg", "rg --pre cat 바늘 건초.txt"), ("rg", "rg -z 바늘 건초.txt"), ("fd", "fd 건초 -x cat"), ("fd", "fd -HX cat"),
@@ -49,6 +51,10 @@ REFUSALS += [("ssh", "ssh -o ProxyCommand=id -T git@github.com"), ("scp", "scp -
              ("ssh-keygen", "ssh-keygen -D /system/lib64/libc.so"), ("kubectl", "kubectl edit configmap c")]
 REFUSALS += [("gh", "gh extension install cli/cli"), ("gh", "gh copilot suggest x"), ("gh", "gh alias set --shell x id"),
              ("gh", "gh co"), ("gh", "gh pr view 1 --web"), ("gh", "gh issue comment 1 -e"), ("gh", "gh browse")]
+# wkhippo is read-only: any verb but help, stats, list and search is refused by the tool itself
+REFUSALS += [("wkhippo", "wkhippo remember 비밀"), ("wkhippo", "wkhippo delete s1")]
+# the bundled tools reached by `exec <name>` directly (no shell): (tool, verb, text the answer carries)
+DIRECT = [("wkhippo", "stats", '"ok":true')]
 # sqlite3 is built without the commands that start a program or load a library: (command, text it must not print)
 ABSENT = [("sqlite3 :memory: '.shell id'", "uid="), ("sqlite3 :memory: '.system id'", "uid="),
           ("sqlite3 :memory: '.load ./x'", "cannot open"), ("""sqlite3 :memory: '.output "|id"' 'select 1'""", "uid="),
@@ -145,7 +151,19 @@ def main():
         said = said or "task did not finish"
         passed += ok
         print(f"{'PASS' if ok else 'FAIL'} api{api} sqlite3 cannot: {command} -> {said.strip()[:200]}", flush=True)
-    total = len(ROWS) + len(REFUSALS) + len(ABSENT)
+    for tool, verb, want in DIRECT:
+        said = follow(app.cli("exec", tool, verb), app.tool)
+        body, ok = "", False
+        if said is not None:
+            try:
+                answer = json.loads(said)
+                body = answer.get("stdout", "") + answer.get("stderr", "")
+                ok = bool(answer.get("ok")) and answer.get("bundled") == tool and want in body
+            except ValueError:
+                body = said
+        passed += ok
+        print(f"{'PASS' if ok else 'FAIL'} api{api} exec {tool} {verb}: {(body.strip()[:200] or str(said)[:200])}", flush=True)
+    total = len(ROWS) + len(REFUSALS) + len(ABSENT) + len(DIRECT)
     print(f"RESULT api{api} {passed}/{total}")
     return 0 if passed == total else 1
 
@@ -174,7 +192,7 @@ def check_rows():
     import tools
     pins = json.loads((HERE.parents[1] / "runtimes" / "tools-pins.json").read_text())["x86_64"]["tools"]
     names = {binary.rsplit("/", 1)[1] for info in pins.values() for binary in info["bins"]}
-    names |= {alias for tool in pins for alias in tools.ALIASES.get(tool, ())} | {"sqlite3"}
+    names |= {alias for tool in pins for alias in tools.ALIASES.get(tool, ())} | {"sqlite3", "wkhippo"}
     missing = names - {row[0] for row in ROWS}
     if missing:
         raise SystemExit(f"FAIL: linked names without a row: {sorted(missing)}")
