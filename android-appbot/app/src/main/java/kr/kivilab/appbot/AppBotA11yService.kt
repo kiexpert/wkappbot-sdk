@@ -1,6 +1,7 @@
 package kr.kivilab.appbot
 
 import android.accessibilityservice.AccessibilityService
+import android.app.ActivityOptions
 import android.util.Log
 import android.os.Looper
 import android.os.Handler
@@ -56,7 +57,10 @@ class AppBotA11yService : AccessibilityService() {
     internal fun updateYoutubeRotationRecovery() {
         youtubeRotation.configure()
         secondarySkip.refresh()
-        if (!YoutubeSkipAd.isEnabled(this)) skipRescan.cancel()
+        if (!YoutubeSkipAd.isEnabled(this)) {
+            skipRescan.cancel()
+            cancelFocusRestore()
+        }
     }
 
     override fun onServiceConnected() {
@@ -109,6 +113,7 @@ class AppBotA11yService : AccessibilityService() {
 
     override fun onDestroy() {
         skipRescan.cancel()
+        cancelFocusRestore()
         secondarySkip.stop()
         youtubeRotation.stop()
         super.onDestroy()
@@ -116,6 +121,7 @@ class AppBotA11yService : AccessibilityService() {
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         skipRescan.cancel()
+        cancelFocusRestore()
         secondarySkip.stop()
         youtubeRotation.stop()
         instance = null
@@ -379,9 +385,115 @@ class AppBotA11yService : AccessibilityService() {
         // On a REAL external display the framework activates the window an accessibility action lands in, so the input focus moves to that
         // display (measured on CI runs 50506833775 / 50511575095 / 50514134667: ACTION_CLICK and a display-addressed tap gesture both do; an
         // ACCESSIBILITY_FOCUS restore does not bring it back). On the phone screen the press never moves focus. One code path: ACTION_CLICK.
+        // The phone screen's focused app is noted just before the press and brought back only if the focus really moved (SkipAdFocusRestorePolicy).
+        val previousFocus = displayZeroFocusBeforeSkip(windowId)
         if (!control.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return stopped("action_refused")
         skipPressGuard.notePressed(control, SystemClock.elapsedRealtime())
+        if (previousFocus != null) scheduleFocusRestore(previousFocus)
         return finishSkipAttempt(packageName, secondary, "action_dispatched")
+    }
+
+    /** Application windows of every display, as the pure focus-restore rules read them. */
+    private fun focusWindows(): List<SkipAdFocusRestorePolicy.Window> =
+        WindowInventory.displays(this).flatMap { (display, windows) ->
+            windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.map { w ->
+                SkipAdFocusRestorePolicy.Window(display, w.root?.packageName?.toString(), w.title?.toString(), w.isFocused)
+            }
+        }
+
+    /** Display id holding [windowId]'s window (API 30+), or 0 when it cannot be resolved or is the phone screen. */
+    private fun windowDisplayId(windowId: Int): Int {
+        if (Build.VERSION.SDK_INT < 30) return 0
+        val all = windowsOnAllDisplays
+        for (i in 0 until all.size()) if (all.valueAt(i).any { it.id == windowId }) return all.keyAt(i)
+        return 0
+    }
+
+    /**
+     * The display-0 app to bring back after a skip press into [windowId]'s window, or null when the press is on the phone
+     * screen (never moves focus) or the focused app is excluded. Never waits: read before the press, used after it.
+     */
+    private fun displayZeroFocusBeforeSkip(windowId: Int): SkipAdFocusRestorePolicy.PreviousFocus? {
+        val targetDisplay = windowDisplayId(windowId)
+        if (targetDisplay <= 0) return null
+        return SkipAdFocusRestorePolicy.snapshot(
+            windows = focusWindows(),
+            targetDisplayId = targetDisplay,
+            ownApp = { it == packageName || it.startsWith("kr.kivilab.appbot") },
+            targetPackage = { YoutubeSkipAd.targetPackageMatches(this, it) },
+            sensitive = { pkg, label -> WkadbPolicy.looksFinancial(pkg, label) },
+            launchable = { packageManager.getLaunchIntentForPackage(it) != null }
+        )
+    }
+
+    private data class PendingFocusRestore(
+        val token: Int,
+        val previous: SkipAdFocusRestorePolicy.PreviousFocus,
+        val startedAtMs: Long,
+        var attempted: Boolean = false
+    )
+
+    @Volatile private var focusRestoreToken = 0
+    @Volatile private var pendingFocusRestore: PendingFocusRestore? = null
+    private val focusRestoreCheck = Runnable { checkFocusRestore() }
+
+    private fun scheduleFocusRestore(previous: SkipAdFocusRestorePolicy.PreviousFocus) {
+        val token = ++focusRestoreToken
+        pendingFocusRestore = PendingFocusRestore(token, previous, SystemClock.elapsedRealtime())
+        skipHandler.removeCallbacks(focusRestoreCheck)
+        skipHandler.postDelayed(focusRestoreCheck, SkipAdFocusRestorePolicy.CHECK_DELAY_MS)
+    }
+
+    private fun cancelFocusRestore() {
+        focusRestoreToken++
+        pendingFocusRestore = null
+        skipHandler.removeCallbacks(focusRestoreCheck)
+    }
+
+    /** Bounded wait for the asynchronous focus move; at most one restore is launched per press, a failure is not retried. */
+    private fun checkFocusRestore() {
+        val pending = pendingFocusRestore ?: return
+        if (pending.token != focusRestoreToken) return
+        if (getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true) {
+            pendingFocusRestore = null
+            return
+        }
+        val after = focusWindows()
+        if (SkipAdFocusRestorePolicy.phoneAppChanged(pending.previous, after)) {
+            // The owner switched to another app on the phone screen: that choice wins over any restore.
+            pendingFocusRestore = null
+            return
+        }
+        val moved = SkipAdFocusRestorePolicy.focusMovedToExternalTarget(after) {
+            YoutubeSkipAd.targetPackageMatches(this, it)
+        }
+        if (SkipAdFocusRestorePolicy.shouldRestore(pending.previous, moved, pending.attempted)) {
+            pending.attempted = true
+            pendingFocusRestore = null
+            restoreDisplayZeroFocus(pending.previous)
+            return
+        }
+        val elapsed = SystemClock.elapsedRealtime() - pending.startedAtMs
+        if (SkipAdFocusRestorePolicy.keepWaiting(pending.previous, moved, pending.attempted, elapsed)) {
+            skipHandler.postDelayed(focusRestoreCheck, SkipAdFocusRestorePolicy.CHECK_DELAY_MS)
+        } else {
+            pendingFocusRestore = null
+        }
+    }
+
+    /** Bring the saved app back to the phone screen (display 0), the same public path app_focus uses. */
+    private fun restoreDisplayZeroFocus(previous: SkipAdFocusRestorePolicy.PreviousFocus) {
+        try {
+            val launch = packageManager.getLaunchIntentForPackage(previous.packageName) ?: return
+            // NEW_TASK brings the app's existing task (with its current top screen) forward; no REORDER_TO_FRONT.
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            val options = ActivityOptions.makeBasic()
+            if (Build.VERSION.SDK_INT >= 30) options.setLaunchDisplayId(android.view.Display.DEFAULT_DISPLAY)
+            startActivity(launch, options.toBundle())
+            Log.i("AppBotSkipAd", "focus restore: display 0")
+        } catch (_: Exception) {
+            // Silent: the press already succeeded and the owner's screen stays where it is when Android refuses.
+        }
     }
 
     /**
