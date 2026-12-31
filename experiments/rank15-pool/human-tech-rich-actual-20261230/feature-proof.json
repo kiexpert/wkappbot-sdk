@@ -1,0 +1,16 @@
+{
+  "actual_features": 603,
+  "source_groups": 6,
+  "original_intervals": 201,
+  "all_source_segment_pcm_rank_verified": true,
+  "shape_format": "24x16 int8 \u00d72 dB, no raw",
+  "cache_sha": "ea5212d3574d017a277b57f2442f419dec02ad986f2d9f5a65b5901f2e2f81c0",
+  "counts": {
+    "asahi": 57,
+    "build": 195,
+    "fex": 81,
+    "manufacture": 177,
+    "xous": 75,
+    "zen": 18
+  }
+}

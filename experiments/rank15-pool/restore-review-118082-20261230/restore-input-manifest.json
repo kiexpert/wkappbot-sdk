@@ -1,0 +1,207 @@
+[
+  {
+    "path": "pool_ingest.py",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/pool_ingest.py",
+    "sha256": "413f4ae3c5a5b231397bd6bedbb3e8269b475ddd6fde2a13b8d5cdeb391568b3"
+  },
+  {
+    "path": "pool_candidate_contract.py",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/pool_candidate_contract.py",
+    "sha256": "955d33237d264c8786a1110b7964129bd1eb90a5229130ddbab552b74d715aef"
+  },
+  {
+    "path": "import_public_candidates.py",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/import_public_candidates.py",
+    "sha256": "96a081b706f02adf90e84a3fbf5476fb5c8a052c68069a5adcc43a754c9562ed"
+  },
+  {
+    "path": "technical_hint_rows.py",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/technical_hint_rows.py",
+    "sha256": "811e0e0b15044e210cf884fd25763c708615a2129b0c6d88b595f5b670a211fb"
+  },
+  {
+    "path": "import_technical_rate3.py",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/import_technical_rate3.py",
+    "sha256": "8b642f2d052bfe64a2b6f1d6fa22df031f89f162766a735e954251a3d5441b81"
+  },
+  {
+    "path": "import_korean_word_candidates.py",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/import_korean_word_candidates.py",
+    "sha256": "4576ef2f7a9bee879d9ea31654f23d6dcfbb5462a19769cb48399abdb7dc9327"
+  },
+  {
+    "path": "import_ko_isolated_candidates.py",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/import_ko_isolated_candidates.py",
+    "sha256": "18b755dfc586f1a6f1970e2ec2d7cc2b45912c6b5cc11b2e8b0eaf936e1a0e60"
+  },
+  {
+    "path": "import_whisper_candidates.py",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/import_whisper_candidates.py",
+    "sha256": "40ed07585caed1fd37dd09e8a811ac48f4c23f251dd773c8a5e533df17436fb2"
+  },
+  {
+    "path": "import_whisper_utterances.py",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/import_whisper_utterances.py",
+    "sha256": "b6b036ea8d121e567d2da9fb467772671029053d3a146eea87ee3c27fea63573"
+  },
+  {
+    "path": "human-public/candidate-cc-by-3-01.ndjson.gz",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/be109b95495b6e79f32dbab867e98232e2a12b39/experiments/human-rank15-candidates/20261230/candidate-cc-by-3-01.ndjson.gz",
+    "sha256": "7aee576ffea43f2883959e248ec3619de4d24a0c367783cf17776a6f18728ab4"
+  },
+  {
+    "path": "human-public/candidate-cc-by-4-01.ndjson.gz",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/be109b95495b6e79f32dbab867e98232e2a12b39/experiments/human-rank15-candidates/20261230/candidate-cc-by-4-01.ndjson.gz",
+    "sha256": "2e62dea6d0b369cb1dc6ad8400538769356ec3300045b7c4b14adb0c509f4cbb"
+  },
+  {
+    "path": "human-public/candidate-cc-by-4-02.ndjson.gz",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/be109b95495b6e79f32dbab867e98232e2a12b39/experiments/human-rank15-candidates/20261230/candidate-cc-by-4-02.ndjson.gz",
+    "sha256": "3f0889433cc9aed53d049b595195c905ec42a43106fc0d61d18d84600fe71b96"
+  },
+  {
+    "path": "human-public/candidate-cc-by-sa-4-01.ndjson.gz",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/be109b95495b6e79f32dbab867e98232e2a12b39/experiments/human-rank15-candidates/20261230/candidate-cc-by-sa-4-01.ndjson.gz",
+    "sha256": "efe4296a652ef604a8b998f17a78124b5e598d19339d601313ec4b96e4120e31"
+  },
+  {
+    "path": "human-public/candidate-cc0-01.ndjson.gz",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/be109b95495b6e79f32dbab867e98232e2a12b39/experiments/human-rank15-candidates/20261230/candidate-cc0-01.ndjson.gz",
+    "sha256": "06c78719c8d3946b1e29dd67664cfd74dbc359d814328b947905f312174a2633"
+  },
+  {
+    "path": "human-public/candidate-us-public-domain-01.ndjson.gz",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/be109b95495b6e79f32dbab867e98232e2a12b39/experiments/human-rank15-candidates/20261230/candidate-us-public-domain-01.ndjson.gz",
+    "sha256": "a36c15ed091311aa289fc958918e2956c9cbdcd6912fd7f6396ebe77f33ac39f"
+  },
+  {
+    "path": "human-public/candidate-us-public-domain-02.ndjson.gz",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/be109b95495b6e79f32dbab867e98232e2a12b39/experiments/human-rank15-candidates/20261230/candidate-us-public-domain-02.ndjson.gz",
+    "sha256": "24c1ba225ce07136260c216d4da37fc1825758ac7114f5e6957489e0783a129a"
+  },
+  {
+    "path": "human-public/candidate-us-public-domain-03.ndjson.gz",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/be109b95495b6e79f32dbab867e98232e2a12b39/experiments/human-rank15-candidates/20261230/candidate-us-public-domain-03.ndjson.gz",
+    "sha256": "f6e25253436d8881c6c9705d27e8565a4475f83e5cd41169e0508381af0ccfd2"
+  },
+  {
+    "path": "human-public/manifest.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/be109b95495b6e79f32dbab867e98232e2a12b39/experiments/human-rank15-candidates/20261230/manifest.json",
+    "sha256": "58d7174b56c295c8839047f6c6e558263066a1a796c80f391cf4c5fe85736f6b"
+  },
+  {
+    "path": "human-public/source-provenance.json.gz",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/be109b95495b6e79f32dbab867e98232e2a12b39/experiments/human-rank15-candidates/20261230/source-provenance.json.gz",
+    "sha256": "cb08a13a914ebb6c2c5a0c82ebbab880f48ea377313b4431498b4b55cf9006de"
+  },
+  {
+    "path": "human-tech-diverse-v2-20261230/aligned-hints.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/human-tech-diverse-v2-20261230/aligned-hints.json",
+    "sha256": "544e314303b736656f3ff7aa75a1aa13dfec330aa0521020fcc415d21fe015f7"
+  },
+  {
+    "path": "human-tech-rate3-20261230/attribution.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/human-tech-rate3-20261230/attribution.json",
+    "sha256": "6d46bf53dafa1146a320c2b2e3e9a81d091ad779a0078fcb1314909a1877017e"
+  },
+  {
+    "path": "human-tech-rate3-20261230/candidates.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/human-tech-rate3-20261230/candidates.json",
+    "sha256": "7ba83528529a1705551709817c9bbc731e0c106abb2b789e03da8dc42c891d3e"
+  },
+  {
+    "path": "human-tech-vocab-growth-20261230/candidates.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/human-tech-vocab-growth-20261230/candidates.json",
+    "sha256": "bfba099b25512a1630b031f7ff496e4e5f8a1f10118330bf6d10f8a1435cbbd1"
+  },
+  {
+    "path": "korean-lingua-coda-v1-20261230/candidates.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/korean-lingua-coda-v1-20261230/candidates.json",
+    "sha256": "e933f3bd37b32f3eeed0f1e4abe51363be9e9919ba1451d93e674c927b1e26e8"
+  },
+  {
+    "path": "korean-lingua-coda-v1-20261230/design.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/korean-lingua-coda-v1-20261230/design.json",
+    "sha256": "0548d3c19134baf3f0a0779d16b96119cbd3ea19914b2a2ed40daf0e41c7500c"
+  },
+  {
+    "path": "korean-lingua-coda-v1-20261230/provenance-correction.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/korean-lingua-coda-v1-20261230/provenance-correction.json",
+    "sha256": "a68d2d83d07690c5687fd65f1294ad01ac9971c493956b9c6db982eb49d1607d"
+  },
+  {
+    "path": "korean-lingua-coda-v1-20261230/source-manifest.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/korean-lingua-coda-v1-20261230/source-manifest.json",
+    "sha256": "b6b0197876d3014bfc062e90b1d6d7ebea81eb8bb12034c1fd6e8694d6d79843"
+  },
+  {
+    "path": "korean-tech-train-20261230/candidates.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/korean-tech-train-20261230/candidates.json",
+    "sha256": "35b906835c5ab903d9aa92bd4598b102ef29292004361fab4866d546ed34ef44"
+  },
+  {
+    "path": "korean-tech-train-20261230/design.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/korean-tech-train-20261230/design.json",
+    "sha256": "70b84c04fbc5de6ddb65b7d47a22342a9dbbfb145a43f7ef87d1e1ef4c786c38"
+  },
+  {
+    "path": "korean-tech-train-20261230/selection-manifest.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/korean-tech-train-20261230/selection-manifest.json",
+    "sha256": "343fad093d1201d3331937273ee9c629cd93ce37bb564bd3435a9a7cbd6076c0"
+  },
+  {
+    "path": "korean-tech-train-v2-20261230/candidates.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/korean-tech-train-v2-20261230/candidates.json",
+    "sha256": "5c9e1a7f5fc3f1ec0ff2ecb6cd0c08adf33c37fa305872b51378ff249a9aa249"
+  },
+  {
+    "path": "korean-tech-train-v2-20261230/design.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/korean-tech-train-v2-20261230/design.json",
+    "sha256": "95b4030435a3b5b87fdf8af93d3712bae54ca6f22fcf5685476e3a07821a51dc"
+  },
+  {
+    "path": "korean-tech-train-v2-20261230/selection-manifest.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/korean-tech-train-v2-20261230/selection-manifest.json",
+    "sha256": "95f930e8c267158ac7719fb32479a9e548ce69c7bdfac732ecba3b4d6d6d852a"
+  },
+  {
+    "path": "whisper-commons-v1-20261230/candidates.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/whisper-commons-v1-20261230/candidates.json",
+    "sha256": "47c0b79ada7dbca875d89ddafc430391c958c3dfb2439e5ba165e1dd9bfe2a95"
+  },
+  {
+    "path": "whisper-commons-v1-20261230/source.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/whisper-commons-v1-20261230/source.json",
+    "sha256": "61d1e7a38df6f969a1d4244bf013b8afd6200321ed99dfa909900dc687282644"
+  },
+  {
+    "path": "whisper-rate-source-20261230/actual-receipt.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/whisper-rate-source-20261230/actual-receipt.json",
+    "sha256": "95eb736ce5c568d39cadbddeaee4b1ded6b146d401ca3451f8d6f4101aa3456a"
+  },
+  {
+    "path": "whisper-rate-source-20261230/source-pins.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/d4ab061ebf7411e88929ecddfa3e004d2dd4cbe9/experiments/rank15-pool/whisper-rate-source-20261230/source-pins.json",
+    "sha256": "e47ce9b4d583bfdfd225cef5ec7b2004f83d09ae8ff9cd9985469a13fef4aa4f"
+  },
+  {
+    "path": "human-public/delta-10/candidate-cc0-01.ndjson.gz",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/be109b95495b6e79f32dbab867e98232e2a12b39/experiments/human-rank15-candidates/20261230/delta-10/candidate-cc0-01.ndjson.gz",
+    "sha256": "ba77d63edb3c1dc984eafbbaf177046b59c007fecd6504533ed8f5e95c825a66"
+  },
+  {
+    "path": "human-public/delta-10/manifest.json",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/be109b95495b6e79f32dbab867e98232e2a12b39/experiments/human-rank15-candidates/20261230/delta-10/manifest.json",
+    "sha256": "b2ad43560cb5ee75533599c6e09e4dd253b65bf5848a1b0da121fc84910b29cf"
+  },
+  {
+    "path": "human-public/delta-10/source-provenance.json.gz",
+    "url": "https://raw.githubusercontent.com/kiexpert/wkappbot-sdk/be109b95495b6e79f32dbab867e98232e2a12b39/experiments/human-rank15-candidates/20261230/delta-10/source-provenance.json.gz",
+    "sha256": "ec50f820b2c6447d65e5c99bceae5be07b5ddb002cc402630532850b116a272a"
+  },
+  {
+    "path": "main_pool.sqlite.gz",
+    "url": "https://github.com/kiexpert/wkappbot-sdk/releases/download/rank15-main-pool-v1-20261230/main_pool.sqlite.gz",
+    "sha256": "0489e9e94a60249fba4ac0e39f9cd90e6d925fee6fac6013dcc969ab51490c12"
+  }
+]

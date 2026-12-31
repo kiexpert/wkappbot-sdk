@@ -1,0 +1,15 @@
+# Exact main read-only consumer audit (f13e56b0f3d5f919ea823b3838184af3dad91c07)
+
+Public source search: main_pool.sqlite 27 results; pool_meta 12; frames_blob 20; frames_sha256 28; rank15-pool 22. Search index is not an exhaustive proof of external/local consumers.
+
+- experiments/rank15-pool/pool_ingest.py blob 70946a2eca7251cf043107291684509adaca05ec: v1 tags_for treats anything not clean as noisy, insert_rows previously did not validate domain, stats groups exact noise values. Patch explicitly handles unknown and guards its insertion; old clean/noisy semantics preserved.
+- experiments/rank15-pool/SCHEMA.md blob ab53586e6b6d25bd264e8d7397d4f9ecb6ae490e: explicit clean/noisy only; docs extension is proposed review contract, not a production migration.
+- Experiments round8, round10, round11, rhythm-bezier-pll, impulse-phase-lock, speech-sep-light, song-score-codec import ingest helper or use append/count paths. Their existing classified rows remain unaffected. None shown loading unknown into lexical search. Their complete benchmark datasets are not available for integration rerun.
+- experiments/wkhush-human-tempo-review/merge_pickle_pool.py blob 494e5b6f6d3c308f3ec55174fe7081ce2099c98a lines 13, 40–41: separate prior known manifest identity requires canonical_id==0 and exact equality; not the new opaque lane. No change.
+- experiments/pronunciation-rank15-bundle/append_human.py blob f2a2590fd84668855b7cdef3f9ffd6cd0a02c2a1 lines 91–100, 138–173: exact pre-existing 100 manifest rows, estimated-not-verified noise, separate candidate archive roles, no new SQLite pool reader. No change.
+- android-appbot/.../Rank15PublicCandidateBundle.kt blob d835a3399245238ceb357c5c3d5f555161b536cb lines 64–73, 95–132: signed fixed bin asset; not SQLite pool.
+- android-appbot/.../Rank15CandidateSearch.kt blob 2ae717257da8a9d0f1c5271bd536f206139f1612 lines 53–59: bounded numeric reference IDs; no pool reader. No change to production.
+
+Local normal checkout: python test_candidate_contract.py inside experiments/rank15-pool; four self-contained groups PASS, full snapshot group SKIP. Optional explicit RANK15_TEST_BASE and RANK15_TEST_CANDIDATE_COPY paths enable fifth full snapshot group; all five PASS; 2,328 exact actual rows append against published 114,575 base in memory, replay zero, all existing rows preserved; 27 invalid candidate mutations rejected atomically, legacy clean/noisy helper and insertion stable. SQLite integrity passes. No Android device or external consumer proof. Keep public snapshot and candidate package separate until complete integration contract accepted; never distribute candidate-only-copy.sqlite as updated production pool. 
+
+Exact caller source audit additionally fetched round8 f960d66, round11 8c12878, round10 1f39fda, speech-sep e5f85e1, rhythm bba5c2a, impulse cd4e5d1 and song a0fcd17 at the pinned main. Their actual row builders classify clean/noisy (no unknown or missing noise intended), and stats compare exact values. No external consumer exhaustive proof.

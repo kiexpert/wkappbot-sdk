@@ -1,0 +1,38 @@
+{
+  "attribution": "Harras Mansoor, Muhammad Wisal, Hassan Bhatti, Masood Shakir (2026), Beyond Word Error Rate: A Failure Taxonomy of Streaming Dictation ASR; Hey Lemon Computing",
+  "chosen": [
+    {
+      "duration_s": 12.97,
+      "file": "en-dictation-whisper/043-slack-whisper.wav"
+    },
+    {
+      "duration_s": 16.04,
+      "file": "en-dictation-whisper/041-slack-whisper.wav"
+    },
+    {
+      "duration_s": 16.55,
+      "file": "en-dictation-whisper/055-google-docs-whisper.wav"
+    },
+    {
+      "duration_s": 20.65,
+      "file": "en-dictation-whisper/046-slack-whisper.wav"
+    }
+  ],
+  "dataset": "hey-lemon/streaming-dictation-asr",
+  "extractor_sha": "b3ce35dcbd20654a0f565dd4fd39e6be1e2e78ab4bd523cb834b3d343df63e0a",
+  "license": "CC BY 4.0",
+  "metadata_sha": "0412d8c57f46e834c3ab83895a9c26c101e1fb2ec51cb9ce426b7cc1d2672488",
+  "rates": {
+    "1": "",
+    "1.5": "atempo=1.5",
+    "2": "atempo=2",
+    "3": "atempo=1.5,atempo=2"
+  },
+  "raw_retained": false,
+  "revision": "1aa347ee84acd5f8c83e8d0e23532c2e170062b6",
+  "script_retained": false,
+  "selection": "four shortest metadata whisper recordings; all previously studied source population, not independent",
+  "source_card": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr",
+  "source_group": "Hey-Lemon author-team single consenting study speaker",
+  "total_whisper_count": 16
+}

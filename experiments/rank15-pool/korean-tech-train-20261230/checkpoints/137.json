@@ -1,0 +1,28 @@
+{
+  "design_sha": "70b84c04fbc5de6ddb65b7d47a22342a9dbbfb145a43f7ef87d1e1ef4c786c38",
+  "model_sha": "eea36124087fed26c59996a4761519458e3bd185e8ea9d9865ad8760c4a1d989",
+  "source": {
+    "row_idx": 137,
+    "source_id_sha": "162fde3cc418ed64f4918ea2feb83e3aaff582cc88ebb17fa2917cf5b4af6a81",
+    "source_group_sha": "7b2320a4a88439699d9229363e3e38102367f8bbca832e75cba3a888b069f307",
+    "transcript_sha": "4440abf16b107814aaa6947fe49aef8e29cae9d59516bb093bef945ce68a7115",
+    "eligible_terms": [
+      "통신"
+    ],
+    "source_sha": "a996b3bf5bb95a5a0234ecfcc54a721c78f0c5c014aa748f2925cdae60dcae11",
+    "pcm_sha": "28ca5c172baff014d27039fcd5a16be653ea8f2a37db401de6713fe791aaad01",
+    "samples": 121281,
+    "sample_rate": 16000,
+    "mode": "HUMAN_NORMAL_READ",
+    "noise": "UNMEASURED",
+    "role": "TRAIN_HINT",
+    "license": "CC BY 4.0",
+    "source_revision": "1fe937899f828af822293d05e086200946088bdf",
+    "asr_runtime_s": 2.280792517000009,
+    "asr_word_count": 19,
+    "reasons": {
+      "통신": "no_unique_asr_match"
+    }
+  },
+  "hints": []
+}

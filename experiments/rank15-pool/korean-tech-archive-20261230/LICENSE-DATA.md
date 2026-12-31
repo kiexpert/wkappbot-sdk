@@ -1,0 +1,3 @@
+# CC BY 4.0 public Korean source archive
+
+Source Zeroth-Korean SLR40, Lucas Jo (Atlas Guide) and Wonkyum Lee (Gridspace); see https://us.openslr.org/resources/40/about.html and https://creativecommons.org/licenses/by/4.0/ . Public source identifiers in the receipt are pseudonymous dataset-group metadata, not identity claims. Derived Rank15 feature sequences from 33 entire read utterances are attributed and licensed CC BY 4.0. No audio, transcript text, names or private device data are included. The official test corpus has been exposed and all rows are archive-only; no word/phoneme alignment, train/standard/auto/verified label or recognition-rate claim. Not included in the 117,524 candidate DB copy.

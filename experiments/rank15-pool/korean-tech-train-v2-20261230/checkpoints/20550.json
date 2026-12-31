@@ -1,0 +1,28 @@
+{
+  "design_sha": "95b4030435a3b5b87fdf8af93d3712bae54ca6f22fcf5685476e3a07821a51dc",
+  "model_sha": "eea36124087fed26c59996a4761519458e3bd185e8ea9d9865ad8760c4a1d989",
+  "source": {
+    "row_idx": 20550,
+    "source_id_sha": "e0cf5ed9c9f9bd34151cee871c0b41721fe7993c2a0c53f9e22f396c42c680aa",
+    "source_group_sha": "8fbbf02db3d0b71901baf7616d70d333c35561e463af90cd3204f49977d8b515",
+    "transcript_sha": "e1ee62be0505d74b3d99fdea7b0053fbf672874d12e16ea9afa0bd7f1493b8e6",
+    "eligible_terms": [
+      "전력"
+    ],
+    "source_sha": "893fb8501073abcf19803bda3dd6951278de1a255d267d377e4b5926802545e3",
+    "pcm_sha": "d98a69f166e20c31c1c2a39cd1c895db3d5d3eb01df6d3415ace4e5d8589f0fd",
+    "samples": 161703,
+    "sample_rate": 16000,
+    "mode": "HUMAN_NORMAL_READ",
+    "noise": "UNMEASURED",
+    "role": "TRAIN_HINT",
+    "license": "CC BY 4.0",
+    "source_revision": "1fe937899f828af822293d05e086200946088bdf",
+    "asr_runtime_s": 3.007571553000048,
+    "asr_word_count": 37,
+    "reasons": {
+      "전력": "confidence"
+    }
+  },
+  "hints": []
+}

@@ -1,0 +1,37 @@
+{
+  "hint_rule": "Vosk small English 0.15 official Apache2 model unconstrained audio-only decoding, word timestamps and confidence, no caption/expected word/grammar input. Match target normalized word exact to unique occurrence in a publisher caption cue containing word midpoint and >=70% duration overlap, conf>=0.8, duration>=0.12 and <=1.5 sec; drop ambiguous overlapping cues. Reference label and interval are independent-decoder + caption agreement hints, NOT human adjudicated ground truth. Fixed source extraction 10ms pre/post padding, whole interval from source, all qualifying actual occurrences retained. Reference labels not passed to query search or candidate scoring. Word rate transform 1/1.5/2 held dependent; only 1x TRAIN references.",
+  "prior_receipt_sha": "fe7a2157acafca30785dd57afcc11e9622a9e5d740bf7a2fcd8bcdc2c049b93f",
+  "scope": "Version 2 new experiment: old FEX/Xous TRAIN and exposed Asahi TEST are now TRAIN only; new Zen TRAIN and WiFi independent held TEST, distinct named publisher presenters. 180\u2013780 seconds each new source, total 20 minutes fresh. No scoring on Asahi again; no parameter tuning.",
+  "score": "Exact official English3580 R1 bank baseline vs add all qualified TRAIN actual hints, full unmodified SDK Rank15 DTW24 \u00b14 diag2 HV1 popcount, all labels, exact feature code and SHA. Report known coverage, unique top1/top5 candidate match by held term/1x/1.5/2, independent source groups, host postfeature latency. No continuous word decoder or own-recognition claim. If no test terms overlapping train report limitation. No active standard, no DB writes; actual underived audio and captions not published. Compare three arms official only, official+original FEX/Xous, official+all four TRAIN groups. Same fixed matching. No fallback substitute held group selected on outcome; no production.",
+  "source_groups": {
+    "asahi": "TRAIN formerly exposed test",
+    "fex": "TRAIN",
+    "wifi": "TEST Henri J\u00e4ger",
+    "xous": "TRAIN",
+    "zen": "TRAIN Benjamin Kollenda"
+  },
+  "source_links": {
+    "wifi": [
+      "https://media.ccc.de/v/39c3-cracking-open-what-makes-apple-s-low-latency-wifi-so-fast",
+      "https://cdn.media.ccc.de/congress/2025/mp3/39c3-1874-eng-Cracking_open_what_makes_Apples_Low-Latency_WiFi_so_fast_mp3.mp3",
+      "https://static.media.ccc.de/media/congress/2025/1874-c8fe18e8-6cd5-5354-aad7-1a51e64fd529-eng.vtt"
+    ],
+    "zen": [
+      "https://media.ccc.de/v/39c3-the-angry-path-to-zen-amd-zen-microcode-tools-and-insights",
+      "https://cdn.media.ccc.de/congress/2025/mp3/39c3-1729-eng-The_Angry_Path_to_Zen_AMD_Zen_Microcode_Tools_and_Insights_mp3.mp3",
+      "https://static.media.ccc.de/media/congress/2025/1729-d921f5af-9d6b-5ff3-8fe8-147467b23c65-eng.vtt"
+    ]
+  },
+  "terms": [
+    "arm",
+    "linux",
+    "kernel",
+    "memory",
+    "hardware",
+    "software",
+    "driver",
+    "system",
+    "code",
+    "chip"
+  ]
+}

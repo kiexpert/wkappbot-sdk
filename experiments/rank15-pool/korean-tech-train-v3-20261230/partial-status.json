@@ -1,0 +1,152 @@
+{
+  "status": "PARTIAL_METADATA_PROVIDER_429_NO_AUDIO",
+  "design_sha": "b6cc35d2176d4ed560edf0bf32ca413b8a0b6f408106e759e87012c67be5b77c",
+  "completed_windows": 20,
+  "metadata_rows": 2000,
+  "planned_windows": 30,
+  "missing_offsets": [
+    14400,
+    15100,
+    15800,
+    16500,
+    17200,
+    17900,
+    18600,
+    19300,
+    20000,
+    20700
+  ],
+  "windows": [
+    {
+      "offset": 400,
+      "rows": 100,
+      "response_sha": "465c1009deaacb47aafef690712003e8ba969b66655bd9eca14e3a81104c41ec"
+    },
+    {
+      "offset": 1100,
+      "rows": 100,
+      "response_sha": "d087b9d202175cd017a662f741034ff1f2dab6bb9266c36a4bdc4d88bec049fc"
+    },
+    {
+      "offset": 1800,
+      "rows": 100,
+      "response_sha": "e69ec1d96ff59d9be7eaacfc33fa897593822a8b77f44c0cfd3b5364d4418852"
+    },
+    {
+      "offset": 2500,
+      "rows": 100,
+      "response_sha": "6ddf9b3170e154bd87bb8b74e0ba427aefa9a2e795b0acb22af19c9252801a05"
+    },
+    {
+      "offset": 3200,
+      "rows": 100,
+      "response_sha": "52bcca25a98f3eed4ae072cddd93931af2393083bd4a846999235a88bda69444"
+    },
+    {
+      "offset": 3900,
+      "rows": 100,
+      "response_sha": "994c26e88e0ea336f378469182221b7721934bad3c3010447b3830b4c6983a8c"
+    },
+    {
+      "offset": 4600,
+      "rows": 100,
+      "response_sha": "bd37e836707a89c691bd36a2b4baca50c8c114de63103669a20771c591cddd64"
+    },
+    {
+      "offset": 5300,
+      "rows": 100,
+      "response_sha": "f626d3089b04828eaafc2f1d812cb93167c7cb44807c32f1d1287360b1cd3ce8"
+    },
+    {
+      "offset": 6000,
+      "rows": 100,
+      "response_sha": "dc5b2945538c61f76a6b21ac43dbab2e777c1f26553e9117ebbd6c5334af7bd9"
+    },
+    {
+      "offset": 6700,
+      "rows": 100,
+      "response_sha": "40ce14f8059d1695a37e3f12c0d073a35774c5f1b5284d751362f580b50ff05f"
+    },
+    {
+      "offset": 7400,
+      "rows": 100,
+      "response_sha": "b47959baedfd48689d2a3e6cfbcd901a4c4d07b6aafe98533aeb456f6eb59e7f"
+    },
+    {
+      "offset": 8100,
+      "rows": 100,
+      "response_sha": "c108802fc0c8c18f03d96a3d2d508b14447b3b59cb5aa8b31e9188aa3716ba40"
+    },
+    {
+      "offset": 8800,
+      "rows": 100,
+      "response_sha": "43291eafb6ba5e93151711ff5fcc022afe60bc9f604dfef1d469d1533fb6b679"
+    },
+    {
+      "offset": 9500,
+      "rows": 100,
+      "response_sha": "df14cc6a774422ae39d5ddc06081ba25e7a541b7c7413544b669024751c0976b"
+    },
+    {
+      "offset": 10200,
+      "rows": 100,
+      "response_sha": "2d1385f704864ee834e3b8fa0823a38c203cfddf33c6bf27f692f2acce7f9d5b"
+    },
+    {
+      "offset": 10900,
+      "rows": 100,
+      "response_sha": "25c53ea2efe3ef597ad6bf7a38485ca92baff3576cee613d2d41694d482889aa"
+    },
+    {
+      "offset": 11600,
+      "rows": 100,
+      "response_sha": "23e64f72b7395e501665ba4fd268529eee6ba57793663a0fcd83f5e7b6ee2a54"
+    },
+    {
+      "offset": 12300,
+      "rows": 100,
+      "response_sha": "b2092f8abb422653558fb5d6542d6b3bebea1597fdc6a8fd3e16711864c8c082"
+    },
+    {
+      "offset": 13000,
+      "rows": 100,
+      "response_sha": "112f80daac88cc65a21a2fa77fd4984dd81ed5b7d96483b609eacc5f0166a46d"
+    },
+    {
+      "offset": 13700,
+      "rows": 100,
+      "response_sha": "414443f62abeb44dd37a0dbd26dae32e03d8a88487c823042a0bcc7a9e8a38a7"
+    }
+  ],
+  "term_bearing_metadata_rows": 36,
+  "source_groups_with_term_metadata": 19,
+  "term_counts": {
+    "인터넷": 1,
+    "학습": 2,
+    "모델": 1,
+    "인공지능": 1,
+    "보안": 1,
+    "버전": 1,
+    "인식": 2,
+    "전기": 1,
+    "소리": 3,
+    "설계": 3,
+    "온라인": 9,
+    "과학": 1,
+    "데이터": 1,
+    "스마트폰": 1,
+    "실행": 1,
+    "훈련": 1,
+    "분석": 1,
+    "분리": 1,
+    "측정": 2,
+    "개발": 1,
+    "컴퓨터": 1
+  },
+  "actual_audio_clips": 0,
+  "actual_word_hints": 0,
+  "actual_rate_observations": 0,
+  "confirmed_hits": 0,
+  "score": null,
+  "next": "Resume missing windows only after provider permits; do not bypass rate limit; exact full selection before deriving; source/PCM deny remains. Private raw metadata retained only to resume, never published."
+}

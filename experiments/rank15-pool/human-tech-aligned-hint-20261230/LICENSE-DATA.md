@@ -1,0 +1,3 @@
+# Source-derived speech research data
+
+`aligned-hints.json` contains only compressed Rank15 acoustic sketches, interval/role metadata and hashes. Each source was published under CC BY 4.0; retain explicit source attribution and CC BY 4.0 for source-derived research data (https://creativecommons.org/licenses/by/4.0/). No raw audio, full transcript or caption file, or private device data is provided. Vosk model is not included; its agreement with publisher captions is a provisional label hint, NOT independently verified ground truth. Source-held test sequences must never be enrolled in training or tuning; do not use this package as an active recognition dictionary or claim continuous word recognition.

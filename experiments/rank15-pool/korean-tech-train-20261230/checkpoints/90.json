@@ -1,0 +1,127 @@
+{
+  "design_sha": "70b84c04fbc5de6ddb65b7d47a22342a9dbbfb145a43f7ef87d1e1ef4c786c38",
+  "model_sha": "eea36124087fed26c59996a4761519458e3bd185e8ea9d9865ad8760c4a1d989",
+  "source": {
+    "row_idx": 90,
+    "source_id_sha": "c5aa17e1a869fd432f34409ef9af4c519fd35e3866536b75a60564e5dbf55f96",
+    "source_group_sha": "7b2320a4a88439699d9229363e3e38102367f8bbca832e75cba3a888b069f307",
+    "transcript_sha": "e5c584784d2316a8d2d46797adcd87a47c6a6a927b780130aeaeffd2c7c6320b",
+    "eligible_terms": [
+      "연구"
+    ],
+    "source_sha": "1421a54ddac3111a07951a663daab0c0c78e565c65e94f49077888f4ac88d14f",
+    "pcm_sha": "b25fb1f36a834f579461735053ed7d3c2951aec4e716986d89454188069e159d",
+    "samples": 164149,
+    "sample_rate": 16000,
+    "mode": "HUMAN_NORMAL_READ",
+    "noise": "UNMEASURED",
+    "role": "TRAIN_HINT",
+    "license": "CC BY 4.0",
+    "source_revision": "1fe937899f828af822293d05e086200946088bdf",
+    "asr_runtime_s": 2.7619721369999866,
+    "asr_word_count": 25,
+    "reasons": {}
+  },
+  "hints": [
+    {
+      "term": "연구",
+      "start_sample": 94400,
+      "end_sample": 99040,
+      "asr_start": 5.91,
+      "asr_end": 6.18,
+      "confidence": 1.0,
+      "source_row": 90,
+      "source_group_sha": "7b2320a4a88439699d9229363e3e38102367f8bbca832e75cba3a888b069f307",
+      "source_id_sha": "c5aa17e1a869fd432f34409ef9af4c519fd35e3866536b75a60564e5dbf55f96",
+      "label_role": "CORPUS_TRANSCRIPT_AND_UNCONDITIONED_INTERPRETER_AGREEMENT_HINT",
+      "source_sha": "1421a54ddac3111a07951a663daab0c0c78e565c65e94f49077888f4ac88d14f",
+      "observations": [
+        {
+          "rate": 1.0,
+          "samples": 4640,
+          "pcm_sha": "91d73ad78656716e44c07de2741dbab8b60797dbe2385ba2ba5e96d7173a79b0",
+          "rank_sha": "3cebac3decbdabd077051141460176028940a63c583910a3fcd6f5b3595f22ae",
+          "codes": [
+            2282,
+            1833,
+            1833,
+            741,
+            797,
+            811,
+            860,
+            741,
+            741,
+            741,
+            738,
+            1634,
+            1634,
+            1621,
+            1634,
+            1637,
+            1644,
+            1868,
+            2652,
+            2827,
+            2827,
+            2827,
+            2827,
+            2841,
+            2841,
+            2841
+          ],
+          "valid": true
+        },
+        {
+          "rate": 1.5,
+          "samples": 3346,
+          "pcm_sha": "3a0f2a660d4eb67702d7641a4ecbdcb2e3a8406dee2a22558723f86834245f82",
+          "rank_sha": "0093b26bb3231994990983ef70bb7ffd98ae5c8c8bcdea9385c13e5ead7076d3",
+          "codes": [
+            1833,
+            1833,
+            741,
+            741,
+            741,
+            741,
+            741,
+            1637,
+            1644,
+            1634,
+            1644,
+            2652,
+            2659,
+            2827,
+            2827,
+            2827,
+            2841,
+            2841
+          ],
+          "valid": true
+        },
+        {
+          "rate": 2.0,
+          "samples": 2294,
+          "pcm_sha": "060323dccc1412ea828e5a8fc443a7aecce5474fccfe2b7f017cdaa7c9a672a5",
+          "rank_sha": "01df7a4c2f54b5e249f06690d2b58339d1e499b200af5298407b1b7e47266cc8",
+          "codes": [
+            797,
+            797,
+            811,
+            811,
+            741,
+            1634,
+            1634,
+            1644,
+            1868,
+            2659,
+            2827,
+            2841
+          ],
+          "valid": true
+        }
+      ],
+      "confirmed_hits": 0,
+      "autoaccept": false
+    }
+  ]
+}

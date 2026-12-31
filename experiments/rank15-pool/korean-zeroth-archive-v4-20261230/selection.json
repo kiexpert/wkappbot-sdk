@@ -1,0 +1,9 @@
+{
+  "denied_prior_rows": 100,
+  "deny_sha": "15b1cffb10f5de6bb59933c4abbe8bb17ba7bdd6db5933a311f11c2ce9401afe",
+  "design_sha": "8859db62e5d96c9337432e60f119c7d14cca81503984f2c1e0dfd3c55c947112",
+  "eligible_rows": 0,
+  "metadata_rows": 100,
+  "response_sha": "fb7bcb7a563e9f45ee2108889be016be478ceedc31f311890d22b3c948a41a62",
+  "selection": []
+}

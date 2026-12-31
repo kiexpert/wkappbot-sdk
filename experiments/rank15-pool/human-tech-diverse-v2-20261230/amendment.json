@@ -1,0 +1,13 @@
+{
+  "amendment": "After two VM resets with zero source alignment checkpoints and no scores. New source audio is decoded into five 120s independent local ASR contexts, contiguous same original 180\u2013780s excerpt. Fresh ASR recognizer per segment, no contextual text or expected term prompts. Exclude target words with less than 150ms margin from either segment boundary to avoid truncated words. Original source groups and terms, hint thresholds, source licenses, all score arms unchanged. Original 71 hints remain frozen (not recomputed); Asahi exposed prior test now train only. New results not directly identical to full-context alignment. Every segment atomically checkpointed independently, final scoring only all ten verified. No candidate tuning. Source hashes exact previous verified.",
+  "guard_seconds": 0.15,
+  "original_design_sha": "c733ea0f9f306c99b5d41b1e655c4486d201f664382c39e00a0f79a92811a867",
+  "seconds": 120,
+  "segments": [
+    180,
+    300,
+    420,
+    540,
+    660
+  ]
+}

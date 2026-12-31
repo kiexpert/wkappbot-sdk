@@ -1,0 +1,616 @@
+{
+  "checks": {
+    "variable": {
+      "directional_gain": false,
+      "rate_nonloss": false,
+      "speed": false,
+      "top5_nonloss": false
+    }
+  },
+  "paired_terms": {
+    "fex": [
+      "arm",
+      "code",
+      "kernel",
+      "linux",
+      "system"
+    ],
+    "xous": [
+      "arm",
+      "linux",
+      "memory",
+      "system"
+    ],
+    "zen": [
+      "code",
+      "memory",
+      "system"
+    ]
+  },
+  "passes": [],
+  "scope": "TRAIN-source diagnostic only; Asahi fixed reference never scored; WiFi excluded; no acceptance",
+  "source_counts": {
+    "asahi": 19,
+    "fex": 27,
+    "xous": 25,
+    "zen": 6
+  },
+  "stats": {
+    "base|fex|1.0|all": {
+      "known": 21,
+      "n": 27,
+      "p95": 2.9117570999858344,
+      "strict": 5,
+      "top20": 13,
+      "top5": 11
+    },
+    "base|fex|1.0|oov": {
+      "known": 0,
+      "n": 6,
+      "p95": 2.910917249963063,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "base|fex|1.0|paired": {
+      "known": 21,
+      "n": 21,
+      "p95": 2.8465639999808445,
+      "strict": 5,
+      "top20": 13,
+      "top5": 11
+    },
+    "base|fex|1.5|all": {
+      "known": 21,
+      "n": 27,
+      "p95": 3.7227989999848883,
+      "strict": 3,
+      "top20": 14,
+      "top5": 10
+    },
+    "base|fex|1.5|oov": {
+      "known": 0,
+      "n": 6,
+      "p95": 3.06364100001133,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "base|fex|1.5|paired": {
+      "known": 21,
+      "n": 21,
+      "p95": 3.9822719999733636,
+      "strict": 3,
+      "top20": 14,
+      "top5": 10
+    },
+    "base|fex|2.0|all": {
+      "known": 21,
+      "n": 27,
+      "p95": 2.9409098000030554,
+      "strict": 4,
+      "top20": 13,
+      "top5": 10
+    },
+    "base|fex|2.0|oov": {
+      "known": 0,
+      "n": 6,
+      "p95": 2.9525217499895007,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "base|fex|2.0|paired": {
+      "known": 21,
+      "n": 21,
+      "p95": 2.924029999974209,
+      "strict": 4,
+      "top20": 13,
+      "top5": 10
+    },
+    "base|fex|all|all": {
+      "known": 63,
+      "n": 81,
+      "p95": 2.9879479999976866,
+      "strict": 12,
+      "top20": 40,
+      "top5": 31
+    },
+    "base|fex|all|oov": {
+      "known": 0,
+      "n": 18,
+      "p95": 3.0073600999998007,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "base|fex|all|paired": {
+      "known": 63,
+      "n": 63,
+      "p95": 2.9472993000126735,
+      "strict": 12,
+      "top20": 40,
+      "top5": 31
+    },
+    "base|xous|1.0|all": {
+      "known": 25,
+      "n": 25,
+      "p95": 3.427574999989246,
+      "strict": 6,
+      "top20": 19,
+      "top5": 13
+    },
+    "base|xous|1.0|oov": {
+      "known": 0,
+      "n": 0,
+      "p95": null,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "base|xous|1.0|paired": {
+      "known": 25,
+      "n": 25,
+      "p95": 3.427574999989246,
+      "strict": 6,
+      "top20": 19,
+      "top5": 13
+    },
+    "base|xous|1.5|all": {
+      "known": 25,
+      "n": 25,
+      "p95": 3.4177482000018236,
+      "strict": 5,
+      "top20": 20,
+      "top5": 12
+    },
+    "base|xous|1.5|oov": {
+      "known": 0,
+      "n": 0,
+      "p95": null,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "base|xous|1.5|paired": {
+      "known": 25,
+      "n": 25,
+      "p95": 3.4177482000018236,
+      "strict": 5,
+      "top20": 20,
+      "top5": 12
+    },
+    "base|xous|2.0|all": {
+      "known": 25,
+      "n": 25,
+      "p95": 3.2829335999963405,
+      "strict": 8,
+      "top20": 20,
+      "top5": 12
+    },
+    "base|xous|2.0|oov": {
+      "known": 0,
+      "n": 0,
+      "p95": null,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "base|xous|2.0|paired": {
+      "known": 25,
+      "n": 25,
+      "p95": 3.2829335999963405,
+      "strict": 8,
+      "top20": 20,
+      "top5": 12
+    },
+    "base|xous|all|all": {
+      "known": 75,
+      "n": 75,
+      "p95": 3.4690446000013253,
+      "strict": 19,
+      "top20": 59,
+      "top5": 37
+    },
+    "base|xous|all|oov": {
+      "known": 0,
+      "n": 0,
+      "p95": null,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "base|xous|all|paired": {
+      "known": 75,
+      "n": 75,
+      "p95": 3.4690446000013253,
+      "strict": 19,
+      "top20": 59,
+      "top5": 37
+    },
+    "base|zen|1.0|all": {
+      "known": 6,
+      "n": 6,
+      "p95": 3.036149249979303,
+      "strict": 1,
+      "top20": 2,
+      "top5": 1
+    },
+    "base|zen|1.0|oov": {
+      "known": 0,
+      "n": 0,
+      "p95": null,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "base|zen|1.0|paired": {
+      "known": 6,
+      "n": 6,
+      "p95": 3.036149249979303,
+      "strict": 1,
+      "top20": 2,
+      "top5": 1
+    },
+    "base|zen|1.5|all": {
+      "known": 6,
+      "n": 6,
+      "p95": 2.9889922500103694,
+      "strict": 1,
+      "top20": 2,
+      "top5": 1
+    },
+    "base|zen|1.5|oov": {
+      "known": 0,
+      "n": 0,
+      "p95": null,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "base|zen|1.5|paired": {
+      "known": 6,
+      "n": 6,
+      "p95": 2.9889922500103694,
+      "strict": 1,
+      "top20": 2,
+      "top5": 1
+    },
+    "base|zen|2.0|all": {
+      "known": 6,
+      "n": 6,
+      "p95": 3.5954162499933773,
+      "strict": 1,
+      "top20": 4,
+      "top5": 3
+    },
+    "base|zen|2.0|oov": {
+      "known": 0,
+      "n": 0,
+      "p95": null,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "base|zen|2.0|paired": {
+      "known": 6,
+      "n": 6,
+      "p95": 3.5954162499933773,
+      "strict": 1,
+      "top20": 4,
+      "top5": 3
+    },
+    "base|zen|all|all": {
+      "known": 18,
+      "n": 18,
+      "p95": 3.3932456499883297,
+      "strict": 3,
+      "top20": 8,
+      "top5": 5
+    },
+    "base|zen|all|oov": {
+      "known": 0,
+      "n": 0,
+      "p95": null,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "base|zen|all|paired": {
+      "known": 18,
+      "n": 18,
+      "p95": 3.3932456499883297,
+      "strict": 3,
+      "top20": 8,
+      "top5": 5
+    },
+    "variable|fex|1.0|all": {
+      "known": 21,
+      "n": 27,
+      "p95": 13.092583000042168,
+      "strict": 5,
+      "top20": 15,
+      "top5": 9
+    },
+    "variable|fex|1.0|oov": {
+      "known": 0,
+      "n": 6,
+      "p95": 12.757680500044444,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "variable|fex|1.0|paired": {
+      "known": 21,
+      "n": 21,
+      "p95": 12.629225000011957,
+      "strict": 5,
+      "top20": 15,
+      "top5": 9
+    },
+    "variable|fex|1.5|all": {
+      "known": 21,
+      "n": 27,
+      "p95": 8.648897599982774,
+      "strict": 4,
+      "top20": 11,
+      "top5": 8
+    },
+    "variable|fex|1.5|oov": {
+      "known": 0,
+      "n": 6,
+      "p95": 8.407834249965163,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "variable|fex|1.5|paired": {
+      "known": 21,
+      "n": 21,
+      "p95": 8.14187500003527,
+      "strict": 4,
+      "top20": 11,
+      "top5": 8
+    },
+    "variable|fex|2.0|all": {
+      "known": 21,
+      "n": 27,
+      "p95": 6.726566699921932,
+      "strict": 1,
+      "top20": 13,
+      "top5": 8
+    },
+    "variable|fex|2.0|oov": {
+      "known": 0,
+      "n": 6,
+      "p95": 6.570309249923412,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "variable|fex|2.0|paired": {
+      "known": 21,
+      "n": 21,
+      "p95": 6.420539999965058,
+      "strict": 1,
+      "top20": 13,
+      "top5": 8
+    },
+    "variable|fex|all|all": {
+      "known": 63,
+      "n": 81,
+      "p95": 11.157227000012426,
+      "strict": 10,
+      "top20": 39,
+      "top5": 25
+    },
+    "variable|fex|all|oov": {
+      "known": 0,
+      "n": 18,
+      "p95": 11.477317700018826,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "variable|fex|all|paired": {
+      "known": 63,
+      "n": 63,
+      "p95": 10.748314699992534,
+      "strict": 10,
+      "top20": 39,
+      "top5": 25
+    },
+    "variable|xous|1.0|all": {
+      "known": 25,
+      "n": 25,
+      "p95": 12.093640999955824,
+      "strict": 9,
+      "top20": 20,
+      "top5": 12
+    },
+    "variable|xous|1.0|oov": {
+      "known": 0,
+      "n": 0,
+      "p95": null,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "variable|xous|1.0|paired": {
+      "known": 25,
+      "n": 25,
+      "p95": 12.093640999955824,
+      "strict": 9,
+      "top20": 20,
+      "top5": 12
+    },
+    "variable|xous|1.5|all": {
+      "known": 25,
+      "n": 25,
+      "p95": 8.429725600001346,
+      "strict": 6,
+      "top20": 19,
+      "top5": 9
+    },
+    "variable|xous|1.5|oov": {
+      "known": 0,
+      "n": 0,
+      "p95": null,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "variable|xous|1.5|paired": {
+      "known": 25,
+      "n": 25,
+      "p95": 8.429725600001346,
+      "strict": 6,
+      "top20": 19,
+      "top5": 9
+    },
+    "variable|xous|2.0|all": {
+      "known": 25,
+      "n": 25,
+      "p95": 6.7685664000236985,
+      "strict": 3,
+      "top20": 14,
+      "top5": 9
+    },
+    "variable|xous|2.0|oov": {
+      "known": 0,
+      "n": 0,
+      "p95": null,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "variable|xous|2.0|paired": {
+      "known": 25,
+      "n": 25,
+      "p95": 6.7685664000236985,
+      "strict": 3,
+      "top20": 14,
+      "top5": 9
+    },
+    "variable|xous|all|all": {
+      "known": 75,
+      "n": 75,
+      "p95": 11.36638420002214,
+      "strict": 18,
+      "top20": 53,
+      "top5": 30
+    },
+    "variable|xous|all|oov": {
+      "known": 0,
+      "n": 0,
+      "p95": null,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "variable|xous|all|paired": {
+      "known": 75,
+      "n": 75,
+      "p95": 11.36638420002214,
+      "strict": 18,
+      "top20": 53,
+      "top5": 30
+    },
+    "variable|zen|1.0|all": {
+      "known": 6,
+      "n": 6,
+      "p95": 14.128099499998825,
+      "strict": 1,
+      "top20": 5,
+      "top5": 2
+    },
+    "variable|zen|1.0|oov": {
+      "known": 0,
+      "n": 0,
+      "p95": null,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "variable|zen|1.0|paired": {
+      "known": 6,
+      "n": 6,
+      "p95": 14.128099499998825,
+      "strict": 1,
+      "top20": 5,
+      "top5": 2
+    },
+    "variable|zen|1.5|all": {
+      "known": 6,
+      "n": 6,
+      "p95": 9.916040499987844,
+      "strict": 1,
+      "top20": 3,
+      "top5": 1
+    },
+    "variable|zen|1.5|oov": {
+      "known": 0,
+      "n": 0,
+      "p95": null,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "variable|zen|1.5|paired": {
+      "known": 6,
+      "n": 6,
+      "p95": 9.916040499987844,
+      "strict": 1,
+      "top20": 3,
+      "top5": 1
+    },
+    "variable|zen|2.0|all": {
+      "known": 6,
+      "n": 6,
+      "p95": 7.818387750035072,
+      "strict": 1,
+      "top20": 3,
+      "top5": 3
+    },
+    "variable|zen|2.0|oov": {
+      "known": 0,
+      "n": 0,
+      "p95": null,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "variable|zen|2.0|paired": {
+      "known": 6,
+      "n": 6,
+      "p95": 7.818387750035072,
+      "strict": 1,
+      "top20": 3,
+      "top5": 3
+    },
+    "variable|zen|all|all": {
+      "known": 18,
+      "n": 18,
+      "p95": 11.342672700016003,
+      "strict": 3,
+      "top20": 11,
+      "top5": 6
+    },
+    "variable|zen|all|oov": {
+      "known": 0,
+      "n": 0,
+      "p95": null,
+      "strict": 0,
+      "top20": 0,
+      "top5": 0
+    },
+    "variable|zen|all|paired": {
+      "known": 18,
+      "n": 18,
+      "p95": 11.342672700016003,
+      "strict": 3,
+      "top20": 11,
+      "top5": 6
+    }
+  }
+}

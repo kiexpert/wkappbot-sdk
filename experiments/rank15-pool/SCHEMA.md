@@ -18,6 +18,7 @@ Transport: `main_pool.sqlite.gz` (28,335,015 B, sha256
   only copies live here.
 - Tag rule (user steering):
   - clean  → `noise='clean'` and `tags` JSON includes `"무노이즈"`.
+  - unknown → review-only human candidate; neither noise classification tag. See compatibility contract below.
   - noisy  → `noise='noisy'` and `tags` JSON includes `"잡음포함"` (+ noise kind tag
     e.g. `"noise:white"`, `"snr:10dB"`).
 
@@ -31,7 +32,7 @@ Transport: `main_pool.sqlite.gz` (28,335,015 B, sha256
 | `label` | syllable / word text |
 | `codepoint` | Unicode codepoint (ko syllables; NULL for en words) |
 | `mode` | `normal` / `whisper` |
-| `noise` | `clean` / `noisy` |
+| `noise` | `clean` / `noisy` / review-only `unknown` |
 | `speed` | `1`, `1.5`, `2`, `3`, `4` ... (text) |
 | `stretch_kind` | `atempo` / `none` / `warp:<id>` ... |
 | `source` | `espeak-wasm`, `espeak-native`, `fleurs-ko_kr`, `synthetic` |
@@ -112,3 +113,29 @@ Ingest script (this dir): `pool_ingest.py` — `python3 pool_ingest.py init | in
 114,315 rows (99.77%) are synthetic (eSpeak-NG TTS and synthetic derivations); 260 rows
 (0.23%) are Google FLEURS `ko_kr` human-speech-derived Rank15 sketch frames (no audio).
 This pool is **not** a real-human ASR/WER benchmark.
+
+
+## Proposed compatibility contract: human public review candidates
+
+No new table or migration of existing row values. The unknown lane is accepted only with origin HUMAN_PUBLIC_CANDIDATE_V1, an opaque human:<candidate SHA256> label, NULL codepoint/canonical_id, explicit human and candidate-only tags, noise:unmeasured (not either legacy classification), and false confirmed/auto_accept/lexical_join_eligible with zero verified_hit_increment in extra. Preserve source license and provenance. Do not equate unknown with clean or noisy, use in noise calibration, auto-enroll, or put in lexical galleries. Existing published v1 snapshot remains immutable. External consumers must be audited before this lane is distributed.
+
+The candidate lane requires the exact six tags (human, candidate-only, noise:unmeasured, no-lexical-join, no-auto-accept, and license:<approved license>); no extra contradictory classification tags. source_ref, source SHA-256, provenance manifest SHA-256, source HTTPS URL without credentials, attribution, modifications, role and exact approved license URL are validated for structure, not a substitute for verifying the pinned public source manifest.
+
+Technical English review-only extension: origin HUMAN_PUBLIC_TECH_HINT_V1, lang en-us, same opaque identity/noise unknown/null canonical+codepoint and no verified hit/auto/join. The word hint comes from interpreter/caption agreement only and is kept in extra.label_hint_word with explicit source/previous split, source_held, source interval, model/caption/PCM/rank and receipt hashes. All training_eligible=false, including advisory TRAIN_HINT; a former TEST remains historical held regardless of later experimental role. Existing ko lane unchanged. Production matchers and lexical exports must exclude these rows; full consumer integration remains unverified.
+
+Korean read-word review extension: origin HUMAN_PUBLIC_KO_WORD_HINT_V1, lang ko, opaque label and null canonical/codepoint; corpus/interpreter interval agreement is a word hint only. Preserve source row, revision, source/PCM/group/transcript/checkpoint/model/design/receipt hashes and exact sample bounds in extra. TRAIN_HINT names acquisition role, never actual training enrollment; training_eligible=false, lexical_join_eligible=false, auto_accept=false, confirmed=false, verified_hit_increment=0. Noise unmeasured, never clean/noisy. Do not use as canonical lexical evidence. Existing Korean syllable and English candidate lanes remain unchanged. Production consumers must exclude these rows.
+
+English technical dependent 3x review origin HUMAN_PUBLIC_TECH_RATE3_HINT_V1: nominal rate_requested=3, speed='3', exact chained recipe atempo=1.5,atempo=2 with measured actual_duration_ratio in rate_observed. Opaque label, unknown noise, null canonical/codepoint; exact parent 1x row/receipt/PCM/rank SHA and unchanged source/word/timing/held history. All dependent_variant=true, independent_new_speaker=false, training_eligible=false, standard=false, no verified hits, no automatic acceptance or lexical join. Former TEST source descendants remain archive-only. Existing English 1/1.5/2 and Korean lane contract unchanged. Production consumers must exclude these rows.
+
+Korean CC0 isolated word/coda candidate origin HUMAN_PUBLIC_KO_ISOLATED_HINT_V1: opaque Korean label/null codepoint+canonical, unknown noise, source metadata word hint only. Explicit source P9533 transcription and corrected Artist Speaker Q group, distinct Lingua record Q identifier, Commons media ID/revision/SHA1, source/PCM/checkpoint/manifest/correction/model/receipt hashes. Four 1/1.5/2/3x dependent-rate variants; 3x chained atempo. Supplemental interpreter exact match is advisory only. training_eligible=false, lexical_join_eligible=false, confirmed=false, auto_accept=false, verified_hit_increment=0. No independent-new-speaker claim. Existing lanes unchanged, production consumers must exclude these rows.
+
+Human isolated whisper review origin HUMAN_PUBLIC_WHISPER_HINT_V1: lang en-us, mode whisper, noise unknown, opaque label and null canonical/codepoint. Source-owner caption is an unverified word hint; source-described phonation is not independent classification. Source revision, attribution, source/PCM/receipt digests, license CC0, exact 1/1.5/2/3x dependent variants, chained 3x, measured duration ratio. No lexical join, training, standard, auto-accept, hit increments, or independent speaker claim. Production consumers must exclude these rows.
+
+Human unaligned whispered utterance archive origin HUMAN_PUBLIC_WHISPER_UTTERANCE_V1:
+lang en-us, mode whisper, noise unknown, nonlexical opaque label, null codepoint,
+canonical_id, and null lexical hint. Source-held archival only, with CC BY 4.0
+attribution and immutable dataset revision/row/source SHA, parent PCM+rank hashes,
+receipt and source-pin manifests, exact rate recipe and observed duration ratio.
+No phonetic label, independently confirmed phonation, speaker identity, new
+speaker, training, standard, lexical join, auto-accept or verified hit claim.
+Existing isolated whisper CC0 and other review-only lanes remain unchanged.

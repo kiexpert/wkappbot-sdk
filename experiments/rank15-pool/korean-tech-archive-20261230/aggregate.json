@@ -1,0 +1,36 @@
+{
+  "scope": "Zeroth CC BY4 official test archive; 33 term-bearing sentence recordings, not word-aligned or YouTuber; actual utterance Rank15 only",
+  "source": {
+    "mirror": "kresnik/zeroth_korean",
+    "revision": "1fe937899f828af822293d05e086200946088bdf",
+    "sha": "2f6382b902622ede1bf35e5a167a9b06b0f1b8c896e1947324b8b5180fca7502"
+  },
+  "full_test_rows": 457,
+  "full_test_speaker_groups": 10,
+  "selected_rows": 33,
+  "selected_speaker_groups": 10,
+  "term_counts": {
+    "연구": 13,
+    "프로그램": 2,
+    "스마트폰": 1,
+    "과학": 3,
+    "정보": 5,
+    "통신": 2,
+    "온라인": 3,
+    "기술": 1,
+    "인터넷": 2,
+    "보안": 1,
+    "전자": 2,
+    "기기": 1,
+    "모바일": 1,
+    "서버": 1
+  },
+  "total_seconds": 343.8010625,
+  "rank_positions": 3073,
+  "unique_rank_sha": 33,
+  "unique_pcm_sha": 33,
+  "word_aligned": 0,
+  "truth_labels": 0,
+  "autoaccepted": 0,
+  "actual_human_whisper": 0
+}

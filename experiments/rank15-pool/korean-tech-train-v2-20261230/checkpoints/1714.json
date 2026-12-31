@@ -1,0 +1,28 @@
+{
+  "design_sha": "95b4030435a3b5b87fdf8af93d3712bae54ca6f22fcf5685476e3a07821a51dc",
+  "model_sha": "eea36124087fed26c59996a4761519458e3bd185e8ea9d9865ad8760c4a1d989",
+  "source": {
+    "row_idx": 1714,
+    "source_id_sha": "a9ab65cbbe8371d0fe0a70e342d20bb0f3c5eee5113e0b8feaa627a7c514bbbc",
+    "source_group_sha": "351d4bc344785ed10fe877145db0938e029d219d2c1b9740f27631baabaf4634",
+    "transcript_sha": "106c7d91d52bff1ccd8801f091531e5861df3e5267206b27f6445f98a3c293ac",
+    "eligible_terms": [
+      "전자"
+    ],
+    "source_sha": "3e1d3de4f70a6f3be2ba62939ea845152340109abf372e192be1aa17aa61f1ce",
+    "pcm_sha": "a90812009af6c323ec057bd848c9f845c172318f25ac9a870a1540c78b4fc9cf",
+    "samples": 101216,
+    "sample_rate": 16000,
+    "mode": "HUMAN_NORMAL_READ",
+    "noise": "UNMEASURED",
+    "role": "TRAIN_HINT",
+    "license": "CC BY 4.0",
+    "source_revision": "1fe937899f828af822293d05e086200946088bdf",
+    "asr_runtime_s": 2.5470996839999316,
+    "asr_word_count": 8,
+    "reasons": {
+      "전자": "no_unique_asr_match"
+    }
+  },
+  "hints": []
+}

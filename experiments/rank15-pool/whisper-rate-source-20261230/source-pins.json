@@ -1,0 +1,133 @@
+{
+  "dataset": "danielrosehill/ASR-Eval-Bench",
+  "revision": "3f37d946a6240b948c1861fc8766282bd2e98802",
+  "license": "CC BY 4.0",
+  "creator": "Daniel Rosehill",
+  "source_card": "https://huggingface.co/datasets/danielrosehill/ASR-Eval-Bench",
+  "author_repo": "https://github.com/danielrosehill/ASR-Eval-Bench",
+  "source_kind": "author-labelled actual human whispered style",
+  "original_25_aggregate_only": true,
+  "verified_source_pins": [
+    {
+      "row_idx": 39,
+      "source_sha": "3cc7d5c89f713ef302a56f6316be1d1c7fa4e75ab764826ea4e838b3b894d902",
+      "original_pcm_sha": "08d4b47a2f916ae5eea9c25d9ce7a1e6e644c57bb9bf9c8c5f379a645076359e",
+      "samples": 84619,
+      "original_rank_sha": "e833f757dd33a56b61c5ff28c5dfe1925e2e2a1a045910e8a08dbb490aad6ca8",
+      "original_rank_count": 106
+    },
+    {
+      "row_idx": 93,
+      "source_sha": "791c90560568315aa2c36d8c91004bf324f6557ef069f96d2fb3568ced1949a5",
+      "original_pcm_sha": "3029a5c9333cb510eda70e9b5b02e14ef53cf4cead8e9daa6ba21425a9ad6a35",
+      "samples": 63989,
+      "original_rank_sha": "d653edcd4ef626de8e06ec313d348ab6f9fc69f7edd6166157614b2260d92b9e",
+      "original_rank_count": 100
+    },
+    {
+      "row_idx": 94,
+      "source_sha": "31d77b194621eb4c73697dcb001269a009f507472400183158c95000b32617de",
+      "original_pcm_sha": "b12f1434cf572ab64f46d51be31ca3bed41e5df192690f457d2364c6022b017c",
+      "samples": 81611,
+      "original_rank_sha": "d4410fc465f834cc51582e6167d92f06e37e9eab66367cbe3dc152a26f11ee7e",
+      "original_rank_count": 127
+    },
+    {
+      "row_idx": 95,
+      "source_sha": "bcb47202633dc3b0877eaf91797986bff41877545b2de0ea22887d4512891280",
+      "original_pcm_sha": "4bf65346c719a7248adba9a695b97a19bdffcb1b69103b39fcbfcf0f9ec2536d",
+      "samples": 72096,
+      "original_rank_sha": "f20dd4533a50132fc9f3266f5fe545dc63bba018b535ef97d506c10215e91207",
+      "original_rank_count": 112
+    },
+    {
+      "row_idx": 96,
+      "source_sha": "8fa4787723987f10f2ad7f3805db8799e50417b8cbdcba18e0c65bb37e6c4f3a"
+    },
+    {
+      "row_idx": 97,
+      "source_sha": "f766f2308a9b5ad8f0b7fdb3deb8d42cba3e9c74f762240f8704711a22fc519c"
+    },
+    {
+      "row_idx": 98,
+      "source_sha": "b24f4464fc41d3b27eebcd24472fc040b273d1836497fdd135b55207f8aa7726",
+      "original_pcm_sha": "0391ca59cd0932130acfe987dbf68f7a0c85db9af8d7c57c52482e2a8c005e48",
+      "samples": 61387,
+      "original_rank_sha": "a293d497873c56f65f96cdf5d1d764b8a5267a273bb464bce1f8e1cba342bee1",
+      "original_rank_count": 127
+    },
+    {
+      "row_idx": 99,
+      "source_sha": "62f593ec0ef9fb3795a3b340a1fb8edd6453e904e9e333b59d9085e465e62315",
+      "original_pcm_sha": "9dfd53379d12914fefaff77b456e67b48f9bbd2972e6059a8c99a94025ee4fbe",
+      "samples": 72949,
+      "original_rank_sha": "526a1610d21b7d941cb52815213ec4d3d12a71ddba24c76caa001d332c8c8add",
+      "original_rank_count": 114
+    },
+    {
+      "row_idx": 100,
+      "source_sha": "a43118bfb896cba8e629bce51ea42840faf17130185c1313addb4db262efd2a1",
+      "original_pcm_sha": "7dc54275cdb5202aa29e273a33ca1b47006b9e352da6d055b3ce93f5fa6f0f92",
+      "samples": 81312,
+      "original_rank_sha": "8d74703e8f291da8b688033e92f121551bb7048a3432734e21c35d4251a7209c",
+      "original_rank_count": 127
+    },
+    {
+      "row_idx": 101,
+      "source_sha": "bbb0f40a54b49c736575796fdba45fedac1482bb912580f98f26b97cb4ab0848"
+    },
+    {
+      "row_idx": 102,
+      "source_sha": "80aa909f9d22b552279391ee25e0d3aa47789246b2e7e9e06232f0efd1c6600e",
+      "original_pcm_sha": "4dddb10990fb6166aae614b1684432654f92cc0eeb03788b1e4b763cc5bb5ac6",
+      "samples": 66549,
+      "original_rank_sha": "4a004649ab7c41c78cee53141f7deee5d73f1e2f799961a50cc84145904391de",
+      "original_rank_count": 104
+    },
+    {
+      "row_idx": 103,
+      "source_sha": "4181d2b51c6417c795046323599827218ef02e7b3fadf33407723accf2fa2b87",
+      "original_pcm_sha": "f08137c15360bf604890fb989a6f6adebb03ad3004850de14dea6168b8bde38a",
+      "samples": 58869,
+      "original_rank_sha": "b62a944edc1df04110eb8a876fd0845a57ecf72cd8b25d465445f97d8d7a9628",
+      "original_rank_count": 122
+    },
+    {
+      "row_idx": 104,
+      "source_sha": "0ee1fad45ffda3322d1be1ded742daada0353022240b6915cdee923ddabe0b00"
+    },
+    {
+      "row_idx": 105,
+      "source_sha": "c2872aa91eae2c8fe9477adb10d2633f4e7f9117415fc3497a7a67589ed59fd5",
+      "original_pcm_sha": "751477211f7aeacb8cdf95b7e5a43e156bbe8ea84c5b43809ac3b070c743118e",
+      "samples": 75765,
+      "original_rank_sha": "94985964094980a84d79515e154a959259a8095f486e183d031bf0d09f677de9",
+      "original_rank_count": 118
+    },
+    {
+      "row_idx": 106,
+      "source_sha": "1f5ab0910b27ea965df15a543b2d427ac95261a06aa01313637f90c2dd449e28"
+    },
+    {
+      "row_idx": 107,
+      "source_sha": "251029cef61ec663af03851a7855f4801ad44940927c2a84b0363a2faa9a65d2"
+    },
+    {
+      "row_idx": 254,
+      "source_sha": "b1d9a249717127abbc04d8405c0f7558926134ab309bdd6214507788b856342c",
+      "original_pcm_sha": "65d332fb354906296c74e891e0d769fa24f7a2e5e1981ff613b1eafc96928dcc",
+      "samples": 105205,
+      "original_rank_sha": "e63ab7743ac2ed9d3c639e2536fc36947b843caaea3bd094008af939265b214b",
+      "original_rank_count": 110
+    },
+    {
+      "row_idx": 259,
+      "source_sha": "44df41358c6c4507e57947b855c03cb48a3e02afe4ff6933cd68701fa4eaeec9",
+      "original_pcm_sha": "2990fa700ba9e09d5d218f74a9a29c31c88aa29a1ba860095cd84e8e5bf423af",
+      "samples": 102475,
+      "original_rank_sha": "10840a2081e88ce69a5377f03bd7bf422d90626a7c2c569cb7560116d086382b",
+      "original_rank_count": 128
+    }
+  ],
+  "raw_available": false
+}

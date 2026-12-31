@@ -1,0 +1,21 @@
+{
+  "model_sha": "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498",
+  "amendment_sha": "8dc0a6983f3fbe3c295ff3ffc5061c029b17f90f0b6a2348390b6d4280ec82cd",
+  "source": {
+    "segment_offset": 420,
+    "source": "wifi",
+    "split": "TEST",
+    "author": "Henri J\u00e4ger",
+    "source_url": "https://media.ccc.de/v/39c3-cracking-open-what-makes-apple-s-low-latency-wifi-so-fast",
+    "license": "CC BY 4.0",
+    "audio_sha": "33e7b3472fd0e8146f0c7f1489c2dac46242296992ce438951433bfb6525c27d",
+    "caption_sha": "dc3e2930aa66261861b2652a39a05d58bdc711fccd1bee3465334e48f7b7c318",
+    "excerpt_pcm_sha": "aaaff299ca7e199e248da871d4a48b194b76eefb026a7ea14349dae1d75f41f1",
+    "excerpt_samples": 1920000,
+    "asr_runtime_s": 10.256415632,
+    "asr_words": 224,
+    "hint_count": 0,
+    "reject_reasons": {}
+  },
+  "hints": []
+}

@@ -1,0 +1,124 @@
+{
+  "model_sha": "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498",
+  "design_sha": "5a2388d10c1066134c0a22d7b55936cc1159b0a3864941e3fb8c122c711011fb",
+  "source": {
+    "segment_offset": 540,
+    "source": "craft",
+    "split": "TEST_HINT",
+    "author": "bleeptrack",
+    "source_url": "https://media.ccc.de/v/39c3-code-to-craft-procedural-generation-for-the-physical-world",
+    "license": "CC BY 4.0",
+    "audio_sha": "8a12774cf2e4c74f88f837ba215ef1c7cd697abeb80f0d2415ec3b50a90201b5",
+    "caption_sha": "6a9754f22d512227ea91c8e7971e49bf61c33554d801db67a9a94eb52cbd923d",
+    "excerpt_pcm_sha": "58bd407ec6abaa08ea804fe9763d3d00ccd4ef56776ff67bd0414d3adc517c36",
+    "excerpt_samples": 1920000,
+    "asr_runtime_s": 12.602894902000003,
+    "asr_words": 385,
+    "hint_count": 1,
+    "reject_reasons": {
+      "confidence": 2,
+      "caption": 1
+    }
+  },
+  "hints": [
+    {
+      "source": "craft",
+      "split": "TEST_HINT",
+      "term": "machine",
+      "source_sha": "8a12774cf2e4c74f88f837ba215ef1c7cd697abeb80f0d2415ec3b50a90201b5",
+      "start_ms": 553250.0,
+      "end_ms": 553540.0,
+      "asr_start_ms": 553260.0,
+      "asr_end_ms": 553530.0,
+      "confidence": 1.0,
+      "caption_start_ms": 552730.0,
+      "caption_end_ms": 555870.0,
+      "label_role": "INTERPRETER_AND_CAPTION_AGREEMENT_HINT",
+      "confirmed_hits": 0,
+      "autoaccept": false,
+      "observations": [
+        {
+          "rate": 1.0,
+          "samples": 4640,
+          "pcm_sha": "40b5f53713e459d8ceccf588f88dd7ef51b272ecc453a04f14fd18777c9a6f89",
+          "rank_sha": "475b4938ced4844ea9ddc9405ca9633203b2e0a8cfb3579f002982d2507fb1fd",
+          "codes": [
+            668,
+            1116,
+            1228,
+            2262,
+            14510,
+            14704,
+            18288,
+            14705,
+            14706,
+            14678,
+            14662,
+            14382,
+            1838,
+            1838,
+            2282,
+            2282,
+            2282,
+            1833,
+            2281,
+            2281,
+            1805,
+            1802,
+            1802,
+            1634,
+            724,
+            1620
+          ],
+          "valid": true
+        },
+        {
+          "rate": 1.5,
+          "samples": 3186,
+          "pcm_sha": "142fb036783c9e1ef3965c7878b7b6cc058283ebd46593e1891ce6739317695c",
+          "rank_sha": "ff58df2ad5b46a708bc1458ada1880c361f4c060735d16553676e2b5628f615e",
+          "codes": [
+            668,
+            1116,
+            1813,
+            17962,
+            14678,
+            14517,
+            14662,
+            14382,
+            1838,
+            2286,
+            2281,
+            2281,
+            1833,
+            1833,
+            1802,
+            1634,
+            724
+          ],
+          "valid": true
+        },
+        {
+          "rate": 2.0,
+          "samples": 2217,
+          "pcm_sha": "8e665c630fee4d7401be05dd6fe5538233e47addd27b7e746c58677c4b844e6a",
+          "rank_sha": "9464c0108bf3441f75b800dee530bb2dbd97e7a0afcd54c8542d554bee63496b",
+          "codes": [
+            668,
+            2201,
+            14510,
+            14704,
+            14662,
+            14382,
+            2286,
+            2281,
+            1833,
+            1833,
+            1805
+          ],
+          "valid": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "status": "TRAIN_HINT_CANDIDATE_ONLY",
+  "completed_segments": 5,
+  "missing": [],
+  "actual_source_seconds": 600.0,
+  "hints": 27,
+  "observations": 108,
+  "valid": 108,
+  "duplicate_pcm": 0,
+  "candidate_eligible": 108,
+  "rank_code_count": 3982,
+  "unique_terms": 12,
+  "terms": [
+    "angles",
+    "design",
+    "engineering",
+    "interfaces",
+    "material",
+    "mechanical",
+    "printers",
+    "printing",
+    "process",
+    "software",
+    "strength",
+    "tolerances"
+  ],
+  "source_counts": {
+    "printing": {
+      "printers": 1,
+      "printing": 3,
+      "design": 7,
+      "software": 1,
+      "engineering": 4,
+      "angles": 1,
+      "interfaces": 2,
+      "mechanical": 1,
+      "material": 1,
+      "strength": 3,
+      "process": 2,
+      "tolerances": 1
+    }
+  },
+  "by_rate": {
+    "1": {
+      "observations": 27,
+      "valid": 27,
+      "eligible": 27
+    },
+    "1.5": {
+      "observations": 27,
+      "valid": 27,
+      "eligible": 27
+    },
+    "2": {
+      "observations": 27,
+      "valid": 27,
+      "eligible": 27
+    },
+    "3": {
+      "observations": 27,
+      "valid": 27,
+      "eligible": 27
+    }
+  },
+  "eligible_sources": 1,
+  "confirmed_hits": 0,
+  "score": null,
+  "qualification": "Actual human normal technical speech, provisional interpreter+caption agreement only; no independent labels or word accuracy/autoaccept/active insertion. Existing canonical DB collision check additionally required before import."
+}

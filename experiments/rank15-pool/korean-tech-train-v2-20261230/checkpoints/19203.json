@@ -1,0 +1,28 @@
+{
+  "design_sha": "95b4030435a3b5b87fdf8af93d3712bae54ca6f22fcf5685476e3a07821a51dc",
+  "model_sha": "eea36124087fed26c59996a4761519458e3bd185e8ea9d9865ad8760c4a1d989",
+  "source": {
+    "row_idx": 19203,
+    "source_id_sha": "23078ac0521c9b293b61a07f09867814fd715dcbc17307e3c33161ca4c845d1b",
+    "source_group_sha": "73eeff2f54c9513b950b2b42b6d152a3a4d27f06376649277e65446ed54be931",
+    "transcript_sha": "e7454e8e66044f2e6faaaf2ed01e9a805d0c2ecce7b312e95fd5131a6dd718b5",
+    "eligible_terms": [
+      "연구"
+    ],
+    "source_sha": "3726d09a676cf6b48f3e16e39687c25cd4b354c8ea5a849bfd653a6a5ce8250e",
+    "pcm_sha": "10d9a0612b7830598d99c7f749a30c24ce66bf8f5ce6981f81c6def1f24f0664",
+    "samples": 165126,
+    "sample_rate": 16000,
+    "mode": "HUMAN_NORMAL_READ",
+    "noise": "UNMEASURED",
+    "role": "TRAIN_HINT",
+    "license": "CC BY 4.0",
+    "source_revision": "1fe937899f828af822293d05e086200946088bdf",
+    "asr_runtime_s": 3.6528524020000077,
+    "asr_word_count": 25,
+    "reasons": {
+      "연구": "confidence"
+    }
+  },
+  "hints": []
+}

@@ -1,0 +1,4 @@
+PASS exact byte+hash, tag split, confirmed only, repetitions counted as occurrences not hits
+PASS preceding 4096-row cutoff cannot be expanded by matching filter
+PASS no deletion or promotion; SQLite integrity ok
+QUERY PLAN [(2, 0, 0, 'CO-ROUTINE (subquery-1)'), (6, 2, 216, 'SCAN local_rank15_observation'), (24, 0, 136, 'SCAN (subquery-1)'), (47, 0, 0, 'USE TEMP B-TREE FOR GROUP BY')]
