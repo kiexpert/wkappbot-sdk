@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.Display
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -57,6 +58,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** True while MainActivity is the top resumed activity; app_focus polls it to prove AppBot really came to the front. */
         @Volatile var topResumed = false
+        /** Display of MainActivity's window while it is top resumed: 0 = phone screen, DeX/external displays are other ids. */
+        @Volatile var topResumedDisplay = Display.INVALID_DISPLAY
         private const val KEY_DISCLOSURE_SHOWN = "disclosure_shown"
         private const val KEY_PLAY_DISCLOSURE_ACCEPTED = "play_disclosure_accepted"
         private const val KEY_CODE_ASKED = "code_asked"
@@ -272,6 +275,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         dictationForeground = true
         topResumed = true
+        topResumedDisplay = windowDisplayId()
         homeTextVisible = true
         OwnPage.current.secure = { window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0 }
         OwnPage.current.report(OwnPage.RESUMED, true)
@@ -292,6 +296,7 @@ class MainActivity : ComponentActivity() {
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
         super.onTopResumedActivityChanged(isTopResumedActivity)
         topResumed = isTopResumedActivity
+        topResumedDisplay = if (isTopResumedActivity) windowDisplayId() else Display.INVALID_DISPLAY
         if (isTopResumedActivity) scheduleFirstSetup()
         else {
             unscheduleFirstSetup()
@@ -322,6 +327,7 @@ class MainActivity : ComponentActivity() {
         dictationForeground = false
         super.onPause()
         topResumed = false
+        topResumedDisplay = Display.INVALID_DISPLAY
         homeTextVisible = false
         OwnPage.current.report(OwnPage.RESUMED, false)
         ticking = false
@@ -350,8 +356,15 @@ class MainActivity : ComponentActivity() {
             if (intent.getBooleanExtra("debug_update_metadata_only", false)) UpdateManager.checkMetadata(this)
             else UpdateManager.checkNow(this, automatic = intent.getBooleanExtra("debug_update_automatic_stage", false))
         }
+        // A lens tap asked for a tab to be shown: make sure the home tab strip is the screen that receives it.
+        if (BrowserController.openSlotRequest.value != null) screen = Screen.HOME
         refreshAll()
     }
+
+    /** The display the window is on (0 = phone screen; a DeX monitor has its own id). */
+    private fun windowDisplayId(): Int = runCatching {
+        window?.decorView?.display?.displayId ?: Display.DEFAULT_DISPLAY
+    }.getOrDefault(Display.DEFAULT_DISPLAY)
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)

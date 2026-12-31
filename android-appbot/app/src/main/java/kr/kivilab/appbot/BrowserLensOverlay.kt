@@ -2,6 +2,7 @@ package kr.kivilab.appbot
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.ActivityOptions
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -17,6 +18,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
+import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -401,6 +403,12 @@ object BrowserLens {
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             }
+            val hint = TextView(ctx).apply {
+                setTextColor(Color.argb(190, 255, 255, 255))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                gravity = Gravity.END
+                text = BrowserLensCore.TAP_HINT
+            }
             val card = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(pad, pad, pad, pad)
@@ -417,6 +425,7 @@ object BrowserLens {
                     dp(ctx, BrowserLensCore.LENS_WIDTH_DP / BrowserLensCore.CROP_ASPECT)))
                 addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 addView(mask, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(hint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 visibility = View.GONE
                 // The card is for the owner's eyes: not a node the a11y tools read.
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -469,11 +478,24 @@ object BrowserLens {
         }.onFailure { lastError = it.toString() }.getOrNull()
     }
 
+    /**
+     * A tap opens the tab the lens shows, on the display the card is on (the phone screen). The SDK tab
+     * (slot 1) keeps its own full-screen BrowserActivity; a numbered tab (slots 2..9) lives in the home
+     * tab strip, so the strip is asked to select that slot and AppBot opens with it in front.
+     */
     private fun openBrowserTab(ctx: Context) {
+        val slot = BrowserLensCore.tapSlot(state.tabId, lastSlot)
         runCatching {
-            ctx.startActivity(Intent(ctx, BrowserActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra("reason", "\uBBF8\uB2C8 \uB3CB\uBCF4\uAE30"))
+            if (BrowserLensCore.tapTarget(slot) == BrowserLensCore.LensTapTarget.HOME_TAB) {
+                BrowserController.requestOpenSlot(slot)
+                val options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY)
+                (AppBotA11yService.instance ?: ctx).startActivity(Intent(ctx, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), options.toBundle())
+            } else {
+                ctx.startActivity(Intent(ctx, BrowserActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra("reason", "\uBBF8\uB2C8 \uB3CB\uBCF4\uAE30"))
+            }
         }.onFailure { lastError = it.toString() }
     }
 

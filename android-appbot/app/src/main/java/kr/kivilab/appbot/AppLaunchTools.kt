@@ -1,8 +1,10 @@
 package kr.kivilab.appbot
 
+import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.util.Log
 import android.view.accessibility.AccessibilityWindowInfo
@@ -16,13 +18,15 @@ import org.json.JSONObject
  */
 object AppLaunchTools {
     private fun str(desc: String) = JSONObject().put("type", "string").put("description", desc)
+    private fun int(desc: String) = JSONObject().put("type", "integer").put("description", desc)
 
     val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
         Triple("app_list", "List launchable apps (label, package)", JSONObject()),
         Triple("app_launch", "Launch an external app by exact package name or unique visible label; AppBot itself stays in the background", JSONObject()
             .put("packageName", str("Exact package name, e.g. com.android.settings"))
             .put("label", str("Visible app label to match when packageName is not given"))),
-        Triple("app_focus", "Bring AppBot's own screen to the front (owner-approved, explicit: REORDER_TO_FRONT of MainActivity) and verify it is the top resumed activity. Return the owner to the previous app with global_action back", JSONObject()),
+        Triple("app_focus", "Bring AppBot's own screen to the front (owner-approved, explicit: REORDER_TO_FRONT of MainActivity) and verify it is the top resumed activity. Optional displayId asks for a display (0 = phone screen; a DeX/external monitor has another id) through ActivityOptions.setLaunchDisplayId, and the answer names requestedDisplayId, actualDisplayId, displayMatches and the active display ids. Return the owner to the previous app with global_action back", JSONObject()
+            .put("displayId", int("Display to bring AppBot onto (0 = the phone screen; others = DeX/external). Omit to bring the task forward on the display it already sits on"))),
         Triple("intent", "Fire a generic intent (deep link): an action, optional data URI, optional string extras. ACTION_VIEW of an http(s) URL opens inside AppBot's own browser (the owner taps Done to return); extras.external=\"true\" or any non-web intent uses the outside app", JSONObject()
             .put("action", str("e.g. android.intent.action.VIEW, android.intent.action.DIAL"))
             .put("data", str("A URI, e.g. https://..., tel:..., geo:..."))
@@ -45,7 +49,7 @@ object AppLaunchTools {
     private fun perform(ctx: Context, name: String, a: JSONObject): String? = when (name) {
         "app_list" -> list(ctx)
         "app_launch" -> launch(ctx, a.optString("packageName"), a.optString("label"))
-        "app_focus" -> focusSelf(ctx)
+        "app_focus" -> focusSelf(ctx, a)
         "intent" -> fireIntent(ctx, a.optString("action"), a.optString("data"), a.optJSONObject("extras"))
         else -> null
     }
@@ -105,20 +109,42 @@ object AppLaunchTools {
     /**
      * Owner 2026-12-19: a screen test needs AppBot in front and the owner cannot do that himself while he types in another app. This is the one
      * explicit road: the accessibility service (allowed to start activities from the background) starts MainActivity with REORDER_TO_FRONT.
-     * Core candidate: yes, Windows analogue: SetForegroundWindow on the AppBot window.
+     * Owner 2026-12-31: a phone with a DeX monitor has several displays and the old check only proved MainActivity.topResumed while hard-coding
+     * display 0, so an existing task on the DeX display read as success. The check now reads the window's real display. With displayId the launch
+     * goes through the public ActivityOptions.setLaunchDisplayId (an existing task is moved there when Android allows it) and only that display
+     * counts as verified. Core candidate: yes, Windows analogue: SetForegroundWindow on the AppBot window.
      */
-    private fun focusSelf(ctx: Context): String {
+    private fun focusSelf(ctx: Context, a: JSONObject): String {
+        if (AppFocusReport.badDisplayArgument(a))
+            return refused("invalid_target", "displayId must be a non-negative integer display id (0 = the phone screen)")
+        val requested = AppFocusReport.requestedDisplay(a)
         val svc = AppBotA11yService.instance
             ?: return refused("accessibility_unavailable", "cannot start an activity from the background without the accessibility service")
+        val active = activeDisplays(ctx)
+        if (requested != null && !AppFocusReport.displayKnown(requested, active))
+            return AppFocusReport.unknownDisplay(requested, active).toString()
         try {
-            svc.startActivity(Intent(ctx, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            val intent = Intent(ctx, MainActivity::class.java)
+            if (requested == null) {
+                svc.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            } else {
+                val options = ActivityOptions.makeBasic().setLaunchDisplayId(requested)
+                svc.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), options.toBundle())
+            }
         } catch (_: Exception) {
-            return refused("focus_rejected", "Android rejected the request to bring AppBot forward")
+            return JSONObject(refused("focus_rejected", "Android rejected the request to bring AppBot forward"))
+                .put("requestedDisplayId", requested ?: JSONObject.NULL).toString()
         }
-        awaitVerifiedForeground(poll = { if (MainActivity.topResumed) ForegroundWindow(0, -1) else null }, pause = { Thread.sleep(150) })
-            ?: return refused("foreground_unconfirmed", "AppBot was asked to come forward; it is not the top resumed activity", requested = true)
-        return JSONObject().put("ok", true).put("package", ctx.packageName).put("foregroundVerified", true).toString()
+        val window = awaitVerifiedForeground(
+            poll = { if (MainActivity.topResumed && MainActivity.topResumedDisplay >= 0) ForegroundWindow(MainActivity.topResumedDisplay, -1) else null },
+            pause = { Thread.sleep(150) })
+        return AppFocusReport.report(ctx.packageName, requested, window?.displayId, activeDisplays(ctx)).toString()
+    }
+
+    /** Every display Android reports right now: 0 is the phone screen, a DeX monitor has its own id. */
+    private fun activeDisplays(ctx: Context): List<Int> {
+        val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return emptyList()
+        return runCatching { dm.displays?.map { it.displayId } }.getOrNull() ?: emptyList()
     }
 
     /** Read fresh on every call: the windows, the active one, and whether an expected package is the focused window. */
