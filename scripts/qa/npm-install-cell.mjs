@@ -46,7 +46,14 @@ function step(name, command, args, extra = {}) {
   const started = Date.now(), before = received();
   return new Promise((resolve) => {
     const quoted = WIN ? args.map((a) => (/[\s&^()]/.test(a) ? `"${a}"` : a)) : args;
-    const child = spawn(command, quoted, { env: { ...env, ...extra }, shell: WIN, detached: !WIN, stdio: ['ignore', 'pipe', 'pipe'], cwd: home });
+    let child;
+    try {
+      child = spawn(command, quoted, { env: { ...env, ...extra }, shell: WIN, detached: !WIN, stdio: ['ignore', 'pipe', 'pipe'], cwd: home });
+    } catch (e) { // a stub in place of a program makes spawn itself throw (ENOEXEC on macOS)
+      steps.push({ name, rc: e.code || 'could not start', seconds: 0, mb: 0 });
+      console.log(`--- ${name}: could not start: ${e.code || e.message}`);
+      return resolve({ ...steps[steps.length - 1], out: e.message });
+    }
     let out = '', silent = false, timer;
     const stop = () => {
       silent = true;
