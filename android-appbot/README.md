@@ -417,7 +417,8 @@ IME window without revealing its package or tree; these are not guessed.
 
 Use `a11y_window_tree` with the exact `packageName`, `displayId`, and
 `windowId` from that list. Optional `maxNodes` (1–600, default 200) and
-`maxDepth` (0–24, default 12) bound traversal; `truncated` reports budget
+`maxDepth` (0–600, default 600 — the node budget is the real bound, so the
+depth cap never cuts a real window) bound traversal; `truncated` reports budget
 limits and `filtered` indicates that Android omitted or we skipped nodes.
 An editor role and `supportsSetText` reflect Android's own node metadata and
 do not promise a write will succeed. Node indexes are local to one response.

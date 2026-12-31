@@ -29,7 +29,8 @@ object A11yInspect {
 
     private class Counter(var n: Int = 0)
 
-    private fun build(n: AccessibilityNodeInfo, ref: String, depth: Int, origin: Rect, c: Counter, parent: InspectPage.Node?, root: Boolean, pkg: String): InspectPage.Node? {
+    private fun build(n: AccessibilityNodeInfo, ref: String, origin: Rect, c: Counter, parent: InspectPage.Node?, root: Boolean, pkg: String,
+                      seen: HashSet<AccessibilityNodeInfo>): InspectPage.Node? {
         if (c.n >= MAX_NODES) return null
         c.n++
         val r = Rect(); n.getBoundsInScreen(r)
@@ -74,13 +75,13 @@ object A11yInspect {
         if (rel.width() <= 0 || rel.height() <= 0) base -= 40
         if (!node.interactive && name.isEmpty()) base -= 10 else if (!node.interactive) base -= 5
         node.base = base
-        if (depth < 40) {
-            for (k in 0 until n.childCount) {
-                val ch = n.getChild(k) ?: continue
-                val cn = build(ch, "$ref.$k", depth + 1, origin, c, node, false, pkg) ?: break
-                cn.index = node.children.size
-                node.children.add(cn)
-            }
+        // No depth cap: a deep wrapper chain is cut by MAX_NODES and by InspectPage.fit's byte budget instead.
+        for (k in 0 until n.childCount) {
+            val ch = n.getChild(k) ?: continue
+            if (!seen.add(ch)) continue
+            val cn = build(ch, "$ref.$k", origin, c, node, false, pkg, seen) ?: break
+            cn.index = node.children.size
+            node.children.add(cn)
         }
         return node
     }
@@ -99,7 +100,7 @@ object A11yInspect {
         val origin = Rect(); rootInfo.getBoundsInScreen(origin)
         val pkg = rootInfo.packageName?.toString().orEmpty()
         val counter = Counter()
-        val root = build(rootInfo, "0", 0, origin, counter, null, true, pkg)
+        val root = build(rootInfo, "0", origin, counter, null, true, pkg, HashSet<AccessibilityNodeInfo>().also { it.add(rootInfo) })
             ?: return JSONObject().put("ok", false).put("error", "no_window").put("message", "The window has no readable tree.")
         val displayId = svc.displayOf(svc.allWindows().firstOrNull { it.id == rootInfo.windowId } ?: return JSONObject().put("ok", false).put("error", "no_window"))
         InspectPage.score(root, terms)
