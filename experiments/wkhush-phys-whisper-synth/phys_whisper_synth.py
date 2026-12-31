@@ -24,6 +24,16 @@ This is a physical proxy dataset for weak/breathy/voiceless reinforcement
 learning and evaluation, NOT a recording of a human voice and NOT a speech
 recognizer.
 
+Note: the spec/label field "tempo" is a duration multiplier for every
+segment (0.7 = fast / 1.0 = original / 2.5 = slow), NOT a playback speed.
+
+v3 (this revision):
+  * --preset whisper-multitempo: one-shot pure whisper (f0_hz=null,
+    breath_ratio=1.0) at 3 tempos 0.7 / 1.0 / 1.5, matched triplets.
+  * distinct ㅐ/ㅔ formants; v3 coda acoustics (open / plosive release tail /
+    nasal low-frequency resonance / liquid formant transition) controlled by
+    spec "coda_detail" (default true; --legacy-coda restores v2 bytes).
+
 No-argument run prints usage and exits 0 (Windows script self-test guard).
 """
 
@@ -43,6 +53,8 @@ TARGET_RMS_DBFS = -18.0
 STRENGTH_DB = {"normal": 0.0, "weak": -4.0, "ultra_weak": -8.0}
 STRENGTHS = ("normal", "weak", "ultra_weak")
 PRESETS = ("breathy_voiced", "pure_whisper_no_f0", "weak_consonant_t0")
+MULTITEMPO_PRESET = "whisper-multitempo"
+MULTITEMPO_TEMPOS = (0.7, 1.0, 1.5)
 
 # Korean monophthongs: approximate (F1, F2, F3) centres and bandwidths in Hz.
 VOWELS = ("아", "이", "우", "에", "오", "으", "어")
@@ -55,6 +67,13 @@ VOWEL_FORMANTS = {
     "으": ((400.0, 70.0), (1400.0, 110.0), (2500.0, 180.0)),
     "어": ((600.0, 85.0), (1000.0, 100.0), (2500.0, 180.0)),
 }
+
+# v3 distinct ㅐ/ㅔ (ae/e) micro formants.  Conservative Seoul Korean acoustics:
+# ㅐ is slightly more open (higher F1) with a slightly lower (backer) F2 than
+# ㅔ.  The legacy base vowel "에" above is left untouched for the v1 presets and
+# for the optional merged compatibility path (hangul_weighted --ae-e-merged).
+VOWEL_FORMANTS["ㅐ"] = ((560.0, 85.0), (1820.0, 120.0), (2600.0, 190.0))
+VOWEL_FORMANTS["ㅔ"] = ((470.0, 80.0), (1960.0, 120.0), (2600.0, 190.0))
 FORMANT_GAINS = (1.0, 0.65, 0.40)
 VOICE_BAR_FC = 250.0
 VOICE_BAR_GAIN = 0.35
@@ -133,6 +152,26 @@ _coda_group("ㅁ", ("ㅁ", "ㄻ"), "nasal", 280.0, 460.0,
             "murmur", (0.0, 0.0), (35.0, 55.0))
 _coda_group("ㅇ", ("ㅇ",), "nasal", 330.0, 520.0,
             "murmur", (0.0, 0.0), (35.0, 60.0))
+
+# v3 coda acoustics (coda_detail=true, default).  Each coda category gets a
+# physically distinct tail after the vowel:
+#   open   : vowel fades out, no post-vocalic energy (nothing placed after
+#            vowel_end_ms; the energy slope drops to zero)
+#   plosive: closure silence -> burst -> short voiceless release tail
+#            (decaying band noise at the coda burst channel)
+#   nasal  : low-frequency narrow resonance tail (F1 nasal murmur + weak F2:
+#            ㄴ 300/1500 Hz, ㅁ 270/850 Hz, ㅇ 330/1100 Hz), no silent gap
+#   liquid : formant transition tail gliding from the vowel formants into
+#            the liquid targets (320/1450/2500 Hz)
+# coda_detail=false reproduces the v2 synthesis byte-for-byte.
+CODA_NASAL_RES = {
+    "ㄴ": {"fc": 300.0, "bw": 55.0, "f2": 1500.0, "f2_bw": 70.0, "f2_gain": 0.35},
+    "ㅁ": {"fc": 270.0, "bw": 50.0, "f2": 850.0, "f2_bw": 55.0, "f2_gain": 0.30},
+    "ㅇ": {"fc": 330.0, "bw": 55.0, "f2": 1100.0, "f2_bw": 60.0, "f2_gain": 0.28},
+}
+LIQUID_CODA_FORMANTS = ((320.0, 90.0), (1450.0, 150.0), (2500.0, 200.0))
+CODA_TAIL_MS = (14.0, 22.0)
+CODA_TAIL_LEVEL = 0.55
 
 # Consonant burst and aspiration level relative to the vowel nucleus RMS.
 BURST_LEVEL = {"normal": 0.70, "weak": 0.25, "ultra_weak": 0.10}
@@ -424,6 +463,63 @@ def make_murmur(n_b, fc, bw, rng, sr=SR):
     return scale_to_rms(out, 1.0)
 
 
+def make_nasal_murmur(n_b, fc, bw, rng, sr=SR, f2=None, f2_gain=0.0, f2_bw=None):
+    """v3 nasal coda tail: low-frequency narrow band-pass resonances excited
+    by pink low-band noise (F1 nasal murmur plus a weaker F2), soft attack and
+    decay, unit RMS before the caller's level gain."""
+    if n_b <= 0:
+        return []
+    src = band_noise(n_b, rng, 80.0, 2600.0, sr, pink=0.5)
+    y = bq_apply(src, biquad_bandpass(fc, max(24.0, float(bw)), sr))
+    if f2:
+        fb = float(f2_bw) if f2_bw else max(40.0, float(bw) * 1.4)
+        y2 = bq_apply(src, biquad_bandpass(float(f2), max(30.0, fb), sr))
+        y = [y[i] + float(f2_gain) * y2[i] for i in range(len(y))]
+    ni = min(n_b, max(1, int(round(4.0 * sr / 1000.0))))
+    no = min(n_b, max(1, int(round(18.0 * sr / 1000.0))))
+    out = list(y)
+    for i in range(ni):
+        out[i] *= 0.5 * (1.0 - math.cos(math.pi * (i + 1) / ni))
+    for i in range(no):
+        out[n_b - 1 - i] *= 0.5 * (1.0 - math.cos(math.pi * (i + 1) / no))
+    return scale_to_rms(out, 1.0)
+
+
+def make_liquid_transition(n_b, formants_from, formants_to, rng, sr=SR):
+    """v3 liquid coda tail: band noise through resonators gliding from the
+    preceding vowel formants into the liquid formants with a decaying
+    envelope (a lateral/tap-like formant transition), unit RMS."""
+    if n_b <= 0:
+        return []
+    src = band_noise(n_b, rng, 150.0, 4500.0, sr, pink=0.25)
+    y = formant_glide(src, formants_from, formants_to, sr=sr)
+    tau = max(1.0, n_b / 2.4)
+    out = [y[i] * math.exp(-i / tau) for i in range(len(y))]
+    ni = min(n_b, max(1, int(round(2.0 * sr / 1000.0))))
+    for i in range(ni):
+        out[i] *= 0.5 * (1.0 - math.cos(math.pi * (i + 1) / ni))
+    no = min(n_b, max(1, int(round(6.0 * sr / 1000.0))))
+    for i in range(no):
+        out[n_b - 1 - i] *= 0.5 * (1.0 - math.cos(math.pi * (i + 1) / no))
+    return scale_to_rms(out, 1.0)
+
+
+def make_release_tail(n_t, fc, bw, rng, sr=SR):
+    """v3 voiceless release tail after a coda plosive burst: short decaying
+    band-limited noise at the (widened) burst channel, unit RMS."""
+    if n_t <= 0:
+        return []
+    w = white_noise(n_t, rng)
+    y = scale_to_rms(
+        bq_apply(w, biquad_bandpass(min(fc * 1.15, sr * 0.45), max(60.0, bw * 1.8), sr)), 1.0)
+    tau = max(1.0, n_t / 3.0)
+    out = [y[i] * math.exp(-i / tau) for i in range(n_t)]
+    ni = min(n_t, max(1, int(round(2.0 * sr / 1000.0))))
+    for i in range(ni):
+        out[i] *= 0.5 * (1.0 - math.cos(math.pi * (i + 1) / ni))
+    return scale_to_rms(out, 1.0)
+
+
 def make_aspiration(n_a, rng, sr=SR):
     """Aspiration / breath transition noise ramping into the vowel onset."""
     if n_a <= 0:
@@ -548,6 +644,7 @@ def synthesize(spec, sample_id=None, extra_labels=None):
     vowel_ms = round(float(spec["vowel_ms"]), 1)
     snr_db = spec.get("snr_db")
     lead_ms = float(spec.get("lead_ms", LEAD_MS))
+    coda_detail = bool(spec.get("coda_detail", True))
 
     if vowel not in VOWEL_FORMANTS:
         raise ValueError("unknown vowel: %r" % (vowel,))
@@ -604,11 +701,15 @@ def synthesize(spec, sample_id=None, extra_labels=None):
         coda_class = None
         coda_closure_ms = 0.0
         coda_burst_ms = 0.0
+    coda_tail_ms = 0.0
+    if coda and coda_detail and cdd["kind"] == "burst":
+        coda_tail_ms = _tm(rng_dur.uniform(*CODA_TAIL_MS))
 
     t0_ms = round(lead_ms + closure_ms, 1)
     vowel_start_ms = round(t0_ms + burst_ms + asp_ms, 1)
     coda_t0_ms = round(vowel_start_ms + vowel_ms + coda_closure_ms, 1) if coda else None
-    end_ms = vowel_start_ms + vowel_ms + (coda_closure_ms + coda_burst_ms if coda else 0.0) + 10.0
+    end_ms = vowel_start_ms + vowel_ms + (
+        coda_closure_ms + coda_burst_ms + coda_tail_ms if coda else 0.0) + 10.0
     n = int(round(end_ms * sr / 1000.0))
     buf = [0.0] * n
 
@@ -652,12 +753,39 @@ def synthesize(spec, sample_id=None, extra_labels=None):
     if coda:
         cb_idx = int(round((vowel_start_ms + vowel_ms + coda_closure_ms) * sr / 1000.0))
         ncb = int(round(coda_burst_ms * sr / 1000.0))
-        if cdd["kind"] == "murmur":
-            cb = make_murmur(ncb, cdd["fc"], cdd["bw"], rng, sr)
-        else:
+        cgain = target * BURST_LEVEL[strength] * 0.6 * CLASS_LEVEL.get(coda_class, 1.0)
+        if not coda_detail:
+            # v2 legacy behaviour (byte-identical when coda_detail=false)
+            if cdd["kind"] == "murmur":
+                cb = make_murmur(ncb, cdd["fc"], cdd["bw"], rng, sr)
+            else:
+                cb = make_burst(ncb, cdd["fc"], cdd["bw"], rng, sr)
+            place(buf, cb_idx, cb, cgain)
+        elif cdd["kind"] == "burst":
+            # plosive coda: closure silence -> burst -> voiceless release tail
             cb = make_burst(ncb, cdd["fc"], cdd["bw"], rng, sr)
-        place(buf, cb_idx, cb,
-              target * BURST_LEVEL[strength] * 0.6 * CLASS_LEVEL.get(coda_class, 1.0))
+            place(buf, cb_idx, cb, cgain)
+            nct = int(round(coda_tail_ms * sr / 1000.0))
+            if nct > 0:
+                t_sig = make_release_tail(nct, cdd["fc"], cdd["bw"], rng, sr)
+                place(buf, cb_idx + ncb, t_sig, cgain * CODA_TAIL_LEVEL)
+        elif coda_class == "liquid":
+            # liquid coda: formant transition tail (vowel -> liquid formants)
+            vt_scale = (1.0 / vtln) if abs(vtln - 1.0) > 1e-9 else 1.0
+            glide_key = vowel2 if (vowel2 and vowel2 in VOWEL_FORMANTS) else vowel
+            forms_from = tuple((fc * vt_scale, bw * vt_scale)
+                               for fc, bw in VOWEL_FORMANTS[glide_key])
+            forms_to = tuple((fc * vt_scale, bw * vt_scale)
+                             for fc, bw in LIQUID_CODA_FORMANTS)
+            cb = make_liquid_transition(ncb, forms_from, forms_to, rng, sr)
+            place(buf, cb_idx, cb, cgain)
+        else:
+            # nasal coda: low-frequency resonance tail (F1 murmur + weak F2)
+            ns = CODA_NASAL_RES[cdd["rep"]]
+            cb = make_nasal_murmur(ncb, ns["fc"], ns["bw"], rng, sr,
+                                   f2=ns["f2"], f2_gain=ns["f2_gain"],
+                                   f2_bw=ns.get("f2_bw"))
+            place(buf, cb_idx, cb, cgain)
 
     # ---- optional low-band background (car / road rumble) SNR mix ----
     if snr_db is not None:
@@ -673,6 +801,16 @@ def synthesize(spec, sample_id=None, extra_labels=None):
             buf[i] += bg[i]
 
     pcm = [_clip16(v) for v in buf]
+
+    if coda:
+        if cdd["kind"] == "burst":
+            coda_type = "plosive"
+        elif coda_class == "liquid":
+            coda_type = "liquid"
+        else:
+            coda_type = "nasal"
+    else:
+        coda_type = "open"
 
     label = {
         "sample_id": sample_id if sample_id is not None else ("%s-%d" % (preset, seed)),
@@ -697,8 +835,11 @@ def synthesize(spec, sample_id=None, extra_labels=None):
         "consonant": consonant or None,
         "consonant_class": cls,
         "coda_class": coda_class,
+        "coda_type": coda_type,
         "coda_closure_ms": round(coda_closure_ms, 1) if coda else None,
         "coda_burst_ms": round(coda_burst_ms, 1) if coda else None,
+        "coda_tail_ms": round(coda_tail_ms, 1) if coda else None,
+        "coda_detail": coda_detail,
         "coda_t0_ms": coda_t0_ms,
         "equal_rms": equal_rms,
         "snr_db": float(snr_db) if snr_db is not None else None,
@@ -774,15 +915,41 @@ def sample_spec(preset, seed, snr_db=None):
     return spec
 
 
-def generate_dataset(preset, count, base_seed=20261230, snr_db=None, start_index=0):
+def generate_dataset(preset, count, base_seed=20261230, snr_db=None, start_index=0,
+                     coda_detail=True):
     """Generate `count` samples of one preset; returns list of dicts."""
     items = []
     for i in range(start_index, start_index + count):
         seed = make_sample_seed(base_seed, i)
         spec = sample_spec(preset, seed, snr_db=snr_db)
+        spec["coda_detail"] = bool(coda_detail)
         sample_id = "%s-%04d" % (preset, i)
         pcm, label = synthesize(spec, sample_id=sample_id)
         items.append({"label": label, "pcm": pcm})
+    return items
+
+
+def generate_multitempo_dataset(count, base_seed=20261230, snr_db=None, start_index=0):
+    """One-shot pure-whisper (f0_hz = null, breath_ratio = 1.0) x 3 tempos.
+
+    For each index a matched triplet is generated at tempo 0.7 (fast),
+    1.0 (normal) and 1.5 (slow).  The three samples share the same seed,
+    syllable, consonant, strength and vowel length BEFORE the tempo
+    multiplier, so only segment durations differ (0.7 < 1.0 < 1.5).
+    Returns 3 * count items.
+    """
+    items = []
+    for i in range(start_index, start_index + count):
+        seed = make_sample_seed(base_seed, i)
+        base = sample_spec("pure_whisper_no_f0", seed, snr_db=snr_db)
+        for tempo in MULTITEMPO_TEMPOS:
+            spec = dict(base)
+            spec["preset"] = MULTITEMPO_PRESET
+            spec["tempo"] = float(tempo)
+            sample_id = "%s-%04d-t%02d" % (MULTITEMPO_PRESET, i, int(round(tempo * 10)))
+            pcm, label = synthesize(spec, sample_id=sample_id)
+            label["tempo_group"] = i
+            items.append({"label": label, "pcm": pcm})
     return items
 
 
@@ -807,7 +974,11 @@ def write_dataset(items, out_dir, write_wav=False, name="labels.jsonl"):
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Deterministic physical whisper synthesiser (pure stdlib).")
-    ap.add_argument("--preset", choices=list(PRESETS) + ["all"], default="breathy_voiced")
+    ap.add_argument("--preset",
+                    choices=list(PRESETS) + ["all", MULTITEMPO_PRESET],
+                    default="breathy_voiced",
+                    help="preset name; whisper-multitempo = pure whisper (f0_hz=0, "
+                         "breathy_ratio=1.0) at tempo 0.7/1.0/1.5 (3 samples per count)")
     ap.add_argument("--count", type=int, default=4, help="samples per preset")
     ap.add_argument("--seed", type=int, default=20261230)
     ap.add_argument("--out-dir", default=None,
@@ -816,15 +987,24 @@ def main(argv=None):
                     help="also write 16 kHz mono WAV files (do not commit them)")
     ap.add_argument("--snr-db", type=float, default=None,
                     help="mix low-band car/road background noise at this SNR (dB)")
+    ap.add_argument("--legacy-coda", action="store_true",
+                    help="legacy v2 coda acoustics (default: v3 open/plosive/nasal/liquid)")
     args = ap.parse_args(argv)
 
-    presets = PRESETS if args.preset == "all" else (args.preset,)
     items = []
-    for p in presets:
-        batch = generate_dataset(p, args.count, args.seed, snr_db=args.snr_db,
-                                 start_index=len(items))
+    if args.preset == MULTITEMPO_PRESET:
+        batch = generate_multitempo_dataset(args.count, args.seed, snr_db=args.snr_db,
+                                            start_index=len(items))
         items.extend(batch)
-        print("%s: %d samples" % (p, len(batch)))
+        print("%s: %d samples" % (MULTITEMPO_PRESET, len(batch)))
+    else:
+        presets = PRESETS if args.preset == "all" else (args.preset,)
+        for p in presets:
+            batch = generate_dataset(p, args.count, args.seed, snr_db=args.snr_db,
+                                     start_index=len(items),
+                                     coda_detail=not args.legacy_coda)
+            items.extend(batch)
+            print("%s: %d samples" % (p, len(batch)))
     if args.out_dir:
         path = write_dataset(items, args.out_dir, write_wav=args.wav)
         print("labels: %s (%d lines)" % (path, len(items)))
@@ -837,8 +1017,9 @@ if __name__ == "__main__":
     if len(sys.argv) == 1:
         print("phys_whisper_synth: deterministic pure-stdlib physical whisper synthesiser")
         print("usage: python phys_whisper_synth.py "
-              "--preset breathy_voiced|pure_whisper_no_f0|weak_consonant_t0|all "
-              "--count N --seed S [--out-dir DIR] [--wav] [--snr-db 10]")
+              "--preset breathy_voiced|pure_whisper_no_f0|weak_consonant_t0|all|"
+              "whisper-multitempo "
+              "--count N --seed S [--out-dir DIR] [--wav] [--snr-db 10] [--legacy-coda]")
         print("see SPEC.md / README.md; contract tests: python test_phys_whisper_synth.py")
         sys.exit(0)
     sys.exit(main())
