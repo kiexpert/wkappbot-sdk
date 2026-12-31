@@ -1,6 +1,10 @@
 // npm-install-cell.mjs -- one cell of .github/workflows/wkappbot-code-npm12-qa.yml: install wkappbot-code as a new user
 // (empty HOME, empty prefix, empty npm cache) under npm <NPM_MAJOR> in one MODE, judge it, and write cell.json.
-//   MODE  full | no-npm | no-ai-clis | update | control      (env; also NPM_MAJOR, VERSION, PACKAGE, RUNNER_TEMP)
+//   MODE  full | no-npm | no-ai-clis | with-ai-clis | update | control      (env; also NPM_MAJOR, VERSION, PACKAGE, RUNNER_TEMP)
+// Two verdict sets, by the version under test. Up to 1.2.17 the installer brings the five programs itself. The repair (a
+// packed PACKAGE, or a newer version) lays front shims only: (a) install and doctor leave wkappbot-code alone in the prefix,
+// (b) the first `claude --version` installs Claude Code alone and answers, (c) a second call fetches nothing, and
+// (d) `install --with-ai-clis` still downloads them all (mode with-ai-clis, repair only).
 // A slow runner is a slow old PC: seconds are recorded, never judged. Only a step silent for 180 s is stopped.
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -26,7 +30,7 @@ Object.assign(env, {
   XDG_CONFIG_HOME: dir('home', '.config'), XDG_DATA_HOME: dir('home', '.local', 'share'), XDG_CACHE_HOME: dir('home', '.cache'),
   npm_config_prefix: prefix, npm_config_cache: cache,
 });
-env.PATH = [binOf(tool), binOf(prefix), env.PATH].join(path.delimiter);
+env.PATH = [binOf(tool), binOf(prefix), path.join(home, '.local', 'bin'), env.PATH].join(path.delimiter);
 
 function received() { // bytes the machine has received so far
   try {
@@ -82,13 +86,28 @@ const held = () => (fs.existsSync(modules) ? fs.readdirSync(modules) : []).filte
   .flatMap((n) => (n.startsWith('@') ? fs.readdirSync(path.join(modules, n)).map((m) => `${n}/${m}`) : [n])).sort();
 const claudeExe = () => path.join(modules, '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
 const size = (f) => { try { return fs.statSync(f).size; } catch { return 'missing'; } };
+const newer = (a, b) => a.localeCompare(b, undefined, { numeric: true }) > 0;
+const repair = !!PACKAGE || newer(VERSION, '1.2.17');
+const FIVE = ['@anthropic-ai/claude-code', '@google/gemini-cli', '@openai/codex', '@qwen-code/qwen-code', 'opencode-ai'];
+const bytesUnder = (d) => { try { return fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
+  .reduce((n, e) => n + fs.statSync(path.join(e.parentPath || e.path, e.name)).size, 0); } catch { return 0; } };
+const alone = (when) => { const h = held(); console.log(`node_modules of the prefix ${when}: ${h.join(' ')}`); need(h.join() === 'wkappbot-code', `${when} the prefix holds ${h.join(' ') || 'nothing'}`); };
 const why = [];
 const need = (ok, reason) => { if (!ok) why.push(reason); };
 
-async function claudeAnswers() {
-  const r = await step('claude --version', 'claude', ['--version']);
+async function claudeAnswers(name = 'claude --version') {
+  const r = await step(name, 'claude', ['--version']);
   console.log(`claude.exe is ${size(claudeExe())} bytes`);
   need(r.rc === 0 && /\d+\.\d+\.\d+/.test(r.out), `claude does not answer (claude.exe ${size(claudeExe())} bytes)`);
+}
+// (b) and (c): the laid shim brings Claude Code alone on the first call, and nothing on the second
+async function firstAndSecondCall() {
+  await claudeAnswers('first claude --version');
+  const h = held();
+  need(h.join() === '@anthropic-ai/claude-code,wkappbot-code', `after the first call the prefix holds ${h.join(' ') || 'nothing'}`);
+  const before = bytesUnder(cache) + bytesUnder(prefix);
+  await claudeAnswers('second claude --version');
+  need(held().join() === h.join() && bytesUnder(cache) + bytesUnder(prefix) === before, 'the second call fetched something');
 }
 async function onlyOurPackage() {
   const now = held();
@@ -111,20 +130,29 @@ async function main() {
     await claudeAnswers();
     return;
   }
+  if (MODE === 'with-ai-clis' && !repair) { skipped = true; return; }
   const spec = MODE === 'update' ? 'wkappbot-code@1.2.16' : PACKAGE || `wkappbot-code@${VERSION}`;
   const got = await step('npm install', npm, ['install', '-g', spec]);
   need(got.rc === 0, `npm install rc ${got.rc}`);
-  const flags = { full: [], 'no-npm': ['--no-npm'], 'no-ai-clis': ['--no-ai-clis'], update: ['--no-npm'] }[MODE];
+  const flags = { full: [], 'no-npm': ['--no-npm'], 'no-ai-clis': ['--no-ai-clis'], 'with-ai-clis': ['--with-ai-clis'], update: ['--no-npm'] }[MODE];
   const inst = await step('wkappbot-code install', 'wkappbot-code', ['install', ...flags]);
   need(inst.rc === 0, `installer rc ${inst.rc}`);
   if (MODE === 'update') {
     const up = await step('wkappbot-code update', 'wkappbot-code', ['update', '--no-npm']);
     need(up.rc === 0, `update rc ${up.rc}`);
   }
+  const lazy = repair && (MODE === 'full' || MODE === 'no-ai-clis' || MODE === 'no-npm');
+  if (lazy) alone('after install');
   const doc = await step('wkappbot-code doctor', 'wkappbot-code', ['doctor']);
   const fails = /doctor: .*?(\d+) FAIL/.exec(doc.out);
   need(!!fails && fails[1] === '0', fails ? `doctor ${fails[1]} FAIL` : 'doctor printed no tally');
-  if (MODE === 'full') await claudeAnswers();
+  if (lazy) alone('after doctor');
+  if (MODE === 'full') await (repair ? firstAndSecondCall() : claudeAnswers());
+  if (MODE === 'with-ai-clis') {
+    const h = held();
+    need(FIVE.every((p) => h.includes(p)), `--with-ai-clis left ${h.join(' ')}`);
+    await claudeAnswers();
+  }
   if (MODE === 'update') {
     const newest = (await step('newest version', npm, ['view', 'wkappbot-code', 'version'])).out.trim();
     let now = 'missing';
@@ -134,11 +162,12 @@ async function main() {
   if (MODE === 'no-npm' || MODE === 'update') await onlyOurPackage();
 }
 
+let skipped = false;
 try { await main(); } catch (e) { why.push(e.message); }
 const row = {
-  os: process.env.CELL_OS, npm: NPM_MAJOR, mode: MODE, verdict: why.length ? 'RED' : 'GREEN', why, steps,
+  os: process.env.CELL_OS, npm: NPM_MAJOR, mode: MODE, verdict: skipped ? 'SKIP' : why.length ? 'RED' : 'GREEN', why, steps,
   seconds: Math.round(steps.reduce((n, s) => n + s.seconds, 0)), mb: Math.round(steps.reduce((n, s) => n + (s.mb || 0), 0)),
 };
 fs.writeFileSync(path.join(RUNNER_TEMP, 'cell.json'), JSON.stringify(row, null, 1));
-console.log(`\nCELL ${row.os} npm${row.npm} ${row.mode}: ${row.verdict}${why.length ? ' -- ' + why.join('; ') : ''}`);
+console.log(`\nCELL ${row.os} npm${row.npm} ${row.mode}: ${row.verdict}${why.length ? ' -- ' + why.join('; ') : ''}${skipped ? ' (the version under test has no --with-ai-clis)' : ''}`);
 process.exit(why.length ? 1 : 0);
