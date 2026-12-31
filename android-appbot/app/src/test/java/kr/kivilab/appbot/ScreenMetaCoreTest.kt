@@ -159,4 +159,75 @@ class ScreenMetaCoreTest {
         assertEquals(0, d.getJSONArray("lastKinds").length())
         assertTrue(d.isNull("lastAtElapsedMs"))
     }
+
+    @Test fun aBurstOfWindowEventsGetsOneLeadingReadAndOneTrailingReadAfterTheLastEvent() {
+        val c = ScreenMetaCoalescer(200L)
+        assertEquals(ScreenMetaCoalescer.Action.ReadNow, c.onEvent(1_000L))
+        assertEquals(ScreenMetaCoalescer.Action.None, c.onReadDone(1_010L))
+        assertEquals(ScreenMetaCoalescer.Action.ReadAfter(200L), c.onEvent(1_050L))
+        assertEquals(ScreenMetaCoalescer.Action.ReadAfter(200L), c.onEvent(1_120L))
+        assertEquals(ScreenMetaCoalescer.Action.ReadAfter(80L), c.onTrailingDue(1_240L))
+        assertEquals(ScreenMetaCoalescer.Action.ReadNow, c.onTrailingDue(1_320L))
+        assertEquals(ScreenMetaCoalescer.Action.None, c.onReadDone(1_330L))
+        assertEquals(ScreenMetaCoalescer.Action.None, c.onTrailingDue(1_600L))
+    }
+
+    @Test fun anEventWhileAReadIsRunningIsNotDroppedAndGetsItsTrailingRead() {
+        val c = ScreenMetaCoalescer(200L)
+        assertEquals(ScreenMetaCoalescer.Action.ReadNow, c.onEvent(2_000L))
+        assertEquals(ScreenMetaCoalescer.Action.None, c.onEvent(2_030L))
+        assertEquals(ScreenMetaCoalescer.Action.ReadAfter(170L), c.onReadDone(2_060L))
+        assertEquals(ScreenMetaCoalescer.Action.ReadNow, c.onTrailingDue(2_230L))
+        assertEquals(ScreenMetaCoalescer.Action.None, c.onReadDone(2_240L))
+    }
+
+    @Test fun anEventAfterTheWindowPassedIsReadAtOnce() {
+        val c = ScreenMetaCoalescer(200L)
+        assertEquals(ScreenMetaCoalescer.Action.ReadNow, c.onEvent(3_000L))
+        assertEquals(ScreenMetaCoalescer.Action.None, c.onReadDone(3_010L))
+        assertEquals(ScreenMetaCoalescer.Action.ReadNow, c.onEvent(3_210L))
+        assertEquals(ScreenMetaCoalescer.Action.None, c.onReadDone(3_220L))
+    }
+
+    @Test fun anEventDuringASlowReadThatPassedTheWindowGetsAnImmediateTrailingRead() {
+        val c = ScreenMetaCoalescer(200L)
+        assertEquals(ScreenMetaCoalescer.Action.ReadNow, c.onEvent(4_000L))
+        assertEquals(ScreenMetaCoalescer.Action.None, c.onEvent(4_050L))
+        assertEquals(ScreenMetaCoalescer.Action.ReadNow, c.onReadDone(4_300L))
+        assertEquals(ScreenMetaCoalescer.Action.None, c.onReadDone(4_310L))
+    }
+
+    @Test fun repeatedEventsInsideTheWindowStillGetReads() {
+        val c = ScreenMetaCoalescer(200L, 1_000L)
+        assertEquals(ScreenMetaCoalescer.Action.ReadNow, c.onEvent(5_000L))
+        assertEquals(ScreenMetaCoalescer.Action.None, c.onReadDone(5_010L))
+        assertEquals(ScreenMetaCoalescer.Action.ReadAfter(200L), c.onEvent(5_100L))
+        // 200 ms after the last read the next event is read at once: a stream of events cannot starve the snapshot
+        assertEquals(ScreenMetaCoalescer.Action.ReadNow, c.onEvent(5_200L))
+        assertEquals(ScreenMetaCoalescer.Action.None, c.onReadDone(5_210L))
+        assertEquals(ScreenMetaCoalescer.Action.ReadAfter(200L), c.onEvent(5_300L))
+        assertEquals(ScreenMetaCoalescer.Action.ReadAfter(200L), c.onTrailingDue(5_300L))
+        assertEquals(ScreenMetaCoalescer.Action.ReadNow, c.onTrailingDue(5_500L))
+        assertEquals(ScreenMetaCoalescer.Action.None, c.onReadDone(5_510L))
+    }
+
+    @Test fun maxWaitCapsTheTrailingWaitWhenTheQuietWindowIsLonger() {
+        val c = ScreenMetaCoalescer(1_000L, 300L)
+        assertEquals(ScreenMetaCoalescer.Action.ReadNow, c.onEvent(1_000L))
+        assertEquals(ScreenMetaCoalescer.Action.None, c.onReadDone(1_010L))
+        assertEquals(ScreenMetaCoalescer.Action.ReadAfter(100L), c.onEvent(1_200L)) // min(1200+1000, 1000+300) = 1300
+        assertEquals(ScreenMetaCoalescer.Action.ReadAfter(50L), c.onEvent(1_250L))
+        assertEquals(ScreenMetaCoalescer.Action.ReadNow, c.onTrailingDue(1_300L))
+        assertEquals(ScreenMetaCoalescer.Action.None, c.onReadDone(1_310L))
+    }
+
+    @Test fun resetForgetsTheBurstSoTheNextEventReadsAtOnce() {
+        val c = ScreenMetaCoalescer(200L)
+        assertEquals(ScreenMetaCoalescer.Action.ReadNow, c.onEvent(7_000L))
+        assertEquals(ScreenMetaCoalescer.Action.None, c.onReadDone(7_010L))
+        assertEquals(ScreenMetaCoalescer.Action.ReadAfter(200L), c.onEvent(7_050L))
+        c.reset()
+        assertEquals(ScreenMetaCoalescer.Action.None, c.onTrailingDue(7_250L))
+        assertEquals(ScreenMetaCoalescer.Action.ReadNow, c.onEvent(7_060L))
+    }
 }

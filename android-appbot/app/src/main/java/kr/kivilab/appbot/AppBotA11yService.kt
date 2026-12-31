@@ -87,7 +87,7 @@ class AppBotA11yService : AccessibilityService() {
         // thread (package, window id, display id, IME visibility/package/bounds; never text, suggestions or passwords).
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            ScreenMetaWatch.onWindowEvent(this)
+            ScreenMetaWatch.onWindowEvent()
         }
         val packageName = event.packageName?.toString() ?: return
         if (YoutubeSkipAd.targetPackageMatches(this, packageName)) {
@@ -117,6 +117,7 @@ class AppBotA11yService : AccessibilityService() {
         skipRescan.cancel()
         secondarySkip.stop()
         youtubeRotation.stop()
+        ScreenMetaWatch.cancel()
         super.onDestroy()
     }
 
@@ -124,6 +125,7 @@ class AppBotA11yService : AccessibilityService() {
         skipRescan.cancel()
         secondarySkip.stop()
         youtubeRotation.stop()
+        ScreenMetaWatch.cancel()
         instance = null
         return super.onUnbind(intent)
     }

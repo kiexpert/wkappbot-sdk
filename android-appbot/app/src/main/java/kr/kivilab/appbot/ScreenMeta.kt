@@ -124,29 +124,135 @@ internal class ScreenMetaHistory {
 }
 
 /**
+ * Coalesces window events into snapshot reads without dropping any change (pure Kotlin, no Android types).
+ *
+ * A burst is one leading read (the first event at least [windowMs] after the last read) plus one guaranteed
+ * trailing read [windowMs] after the last event of the burst - the same whether that event arrived inside the
+ * window or while a read was running. To keep a continuous stream of events (scrolling, animation) from starving
+ * the snapshot, a trailing read is also due at most [maxWaitMs] after the last read. Every event therefore ends
+ * in a snapshot of the latest window list (for example a keyboard that came up right after a window change).
+ */
+internal class ScreenMetaCoalescer(private val windowMs: Long = 200L, private val maxWaitMs: Long = 1_000L) {
+    sealed class Action {
+        object None : Action()
+        object ReadNow : Action()
+        data class ReadAfter(val delayMs: Long) : Action()
+    }
+
+    private val lock = Any()
+    private var lastReadAtMs: Long? = null
+    private var lastEventAtMs: Long = 0L
+    private var reading = false
+    private var dirty = false
+
+    /** One window/focus/IME event at [nowMs]. Returns what the watcher should do next. */
+    fun onEvent(nowMs: Long): Action = synchronized(lock) {
+        lastEventAtMs = nowMs
+        dirty = true
+        if (reading) return Action.None
+        val last = lastReadAtMs
+        if (last == null || nowMs - last >= windowMs) {
+            begin(nowMs)
+            return Action.ReadNow
+        }
+        val due = dueAtMs()
+        if (nowMs >= due) { begin(nowMs); return Action.ReadNow }
+        Action.ReadAfter(due - nowMs)
+    }
+
+    /** The read that began at [nowMs] finished: an event that arrived during the read gets its trailing read. */
+    fun onReadDone(nowMs: Long): Action = synchronized(lock) {
+        reading = false
+        if (!dirty) return Action.None
+        val wait = (dueAtMs() - nowMs).coerceAtLeast(0L)
+        if (wait == 0L) { begin(nowMs); return Action.ReadNow }
+        Action.ReadAfter(wait)
+    }
+
+    /** The trailing timer fired at [nowMs]: read once the window since the last event (or the max wait) has passed. */
+    fun onTrailingDue(nowMs: Long): Action = synchronized(lock) {
+        if (!dirty || reading) return Action.None
+        val due = dueAtMs()
+        if (nowMs < due) return Action.ReadAfter(due - nowMs)
+        begin(nowMs)
+        Action.ReadNow
+    }
+
+    /** Forgets the current burst (the accessibility service unbound): the next event reads at once. */
+    fun reset() = synchronized(lock) {
+        lastReadAtMs = null; lastEventAtMs = 0L; reading = false; dirty = false
+    }
+
+    /** The trailing read is due [windowMs] after the last event, but no later than [maxWaitMs] after the last read. */
+    private fun dueAtMs(): Long {
+        val quiet = lastEventAtMs + windowMs
+        val last = lastReadAtMs ?: return quiet
+        return minOf(quiet, last + maxWaitMs)
+    }
+
+    private fun begin(nowMs: Long) { reading = true; lastReadAtMs = nowMs; dirty = false }
+}
+
+/**
  * The process-wide snapshot watcher: the accessibility event stream refreshes metadata off the main thread when
- * window focus or the keyboard changes, and every precheck read records the live snapshot too. Debounced to one
- * snapshot per 200 ms so a burst of window events costs one read.
+ * window focus or the keyboard changes, and every precheck read records the live snapshot too. A burst of window
+ * events [ScreenMetaCoalescer]s into one leading read and one trailing read after the last event, so an event inside
+ * the 200 ms window or one arriving while a read is running is never dropped.
  */
 internal object ScreenMetaWatch {
     private val history = ScreenMetaHistory()
-    @Volatile private var lastEventAtMs = 0L
-    private val pending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val coalescer = ScreenMetaCoalescer(200L, 1_000L)
+    private val scheduler = java.util.concurrent.ScheduledThreadPoolExecutor(1) { r ->
+        Thread(r, "appbot-screen-meta").apply { isDaemon = true }
+    }.apply { removeOnCancelPolicy = true }
+    private val timerGeneration = java.util.concurrent.atomic.AtomicLong()
 
     /** Called from the accessibility event stream on window/focus/IME changes. Never blocks the caller. */
-    fun onWindowEvent(svc: AppBotA11yService) {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastEventAtMs < 200) return
-        lastEventAtMs = now
-        if (!pending.compareAndSet(false, true)) return
-        Thread({
+    fun onWindowEvent() {
+        val at = android.os.SystemClock.elapsedRealtime()
+        when (val action = coalescer.onEvent(at)) {
+            is ScreenMetaCoalescer.Action.ReadNow -> runRead()
+            is ScreenMetaCoalescer.Action.ReadAfter -> scheduleTrailing(action.delayMs)
+            ScreenMetaCoalescer.Action.None -> {}
+        }
+    }
+
+    /** Drops pending trailing reads when the accessibility service unbinds: no stale read after the service stops. */
+    fun cancel() {
+        timerGeneration.incrementAndGet()
+        coalescer.reset()
+        runCatching { scheduler.purge() }
+    }
+
+    private fun runRead() {
+        scheduler.execute {
             try {
-                history.record(ScreenMetaReader.read(svc), android.os.SystemClock.elapsedRealtime())
+                // Look the service up at read time: a queued read must not hold a reference to an unbound service.
+                val svc = AppBotA11yService.instance
+                if (svc != null) history.record(ScreenMetaReader.read(svc), android.os.SystemClock.elapsedRealtime())
             } catch (_: Exception) {
             } finally {
-                pending.set(false)
+                when (val next = coalescer.onReadDone(android.os.SystemClock.elapsedRealtime())) {
+                    is ScreenMetaCoalescer.Action.ReadNow -> runRead()
+                    is ScreenMetaCoalescer.Action.ReadAfter -> scheduleTrailing(next.delayMs)
+                    ScreenMetaCoalescer.Action.None -> {}
+                }
             }
-        }, "appbot-screen-meta").apply { isDaemon = true }.start()
+        }
+    }
+
+    private fun scheduleTrailing(delayMs: Long) {
+        val generation = timerGeneration.incrementAndGet()
+        runCatching {
+            scheduler.schedule({
+                if (generation != timerGeneration.get()) return@schedule
+                when (val next = coalescer.onTrailingDue(android.os.SystemClock.elapsedRealtime())) {
+                    is ScreenMetaCoalescer.Action.ReadNow -> runRead()
+                    is ScreenMetaCoalescer.Action.ReadAfter -> scheduleTrailing(next.delayMs)
+                    ScreenMetaCoalescer.Action.None -> {}
+                }
+            }, delayMs.coerceAtLeast(0L), java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
     }
 
     /** The change summary for the precheck block after recording [meta] as the newest snapshot. */

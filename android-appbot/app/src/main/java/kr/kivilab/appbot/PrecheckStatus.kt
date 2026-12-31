@@ -102,12 +102,24 @@ internal object PrecheckStatus {
 
     fun ownerGitJson(loginState: String): JSONObject = JSONObject().put("loginState", loginState)
 
+    /** The post-subscribe display block: display ids plus the screen/focus/IME metadata. */
     fun displayJson(displayIds: List<Int>, meta: ScreenMeta, changes: JSONObject = JSONObject()): JSONObject {
         val o = JSONObject().put("displayIds", JSONArray(displayIds.distinct().sorted().take(32)))
         val metaJson = ScreenMetaCore.json(meta)
         for (key in metaJson.keys()) o.put(key, metaJson.get(key))
         return o.put("changes", changes)
     }
+
+    /**
+     * The pre-subscribe display block: display ids only. core_status is open before the subscribe step
+     * (OPEN_BEFORE_SUBSCRIBE), so the focus/IME screen fields of a11y_windows stay out until the session subscribed;
+     * [SCREEN_META_AFTER_SUBSCRIBE] tells why the screen fields are missing.
+     */
+    fun preSubscribeDisplayJson(displayIds: List<Int>): JSONObject = JSONObject()
+        .put("displayIds", JSONArray(displayIds.distinct().sorted().take(32)))
+        .put("screenMeta", SCREEN_META_AFTER_SUBSCRIBE)
+
+    const val SCREEN_META_AFTER_SUBSCRIBE = "after_subscribe"
 
     fun json(process: JSONObject, runtimeFiles: JSONObject, children: JSONObject, permissions: JSONObject,
              mail: JSONObject, skillsLock: JSONObject, ownerGit: JSONObject, display: JSONObject): JSONObject =
@@ -121,8 +133,11 @@ internal object PrecheckStatus {
             .put("ownerGit", ownerGit)
             .put("display", display)
 
-    /** Reads the facts for core_status. Read-only and never throws. */
-    fun read(ctx: Context, backgroundTasks: Int, procPrograms: Int): JSONObject {
+    /**
+     * Reads the facts for core_status. Read-only and never throws. [subscribed] says the calling session passed
+     * the subscribe step: only then are the focus/IME screen fields (the a11y_windows view) included.
+     */
+    fun read(ctx: Context, backgroundTasks: Int, procPrograms: Int, subscribed: Boolean = false): JSONObject {
         val app = ctx.applicationContext ?: ctx
         val mem = ActivityManager.MemoryInfo()
         runCatching { app.getSystemService(ActivityManager::class.java)?.getMemoryInfo(mem) }
@@ -158,12 +173,18 @@ internal object PrecheckStatus {
         val listRequired = runCatching { gate.listRequired }.getOrDefault(false)
         // The store is read only: no renewal attempt, no prompt and no GitHub request from a status call.
         val ownerGit = runCatching { OwnerGitWorkspace.loginState(app) }.getOrDefault("none")
-        val svc = AppBotA11yService.instance
-        // Metadata only: focused package/window/display and the input-method window (package, bounds) when it is up.
-        val screen = svc?.let { runCatching { ScreenMetaReader.read(it) }.getOrNull() } ?: NO_SCREEN_META
-        // Focus and keyboard changes against the previous snapshot (also recorded from the accessibility event stream).
-        val screenChanges = runCatching { ScreenMetaWatch.describe(screen, SystemClock.elapsedRealtime()) }
-            .getOrDefault(JSONObject())
+        val display = if (subscribed) {
+            val svc = AppBotA11yService.instance
+            // Metadata only: focused package/window/display and the input-method window (package, bounds) when it is up.
+            val screen = svc?.let { runCatching { ScreenMetaReader.read(it) }.getOrNull() } ?: NO_SCREEN_META
+            // Focus and keyboard changes against the previous snapshot (also recorded from the accessibility event stream).
+            val screenChanges = runCatching { ScreenMetaWatch.describe(screen, SystemClock.elapsedRealtime()) }
+                .getOrDefault(JSONObject())
+            displayJson(displayIds(app, svc), screen, screenChanges)
+        } else {
+            // Before the subscribe step: no screen read, no change history, display ids from DisplayManager only.
+            preSubscribeDisplayJson(displayIds(app, null))
+        }
 
         return json(
             processJson(Process.myPid(), processName(app), BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(),
@@ -175,7 +196,7 @@ internal object PrecheckStatus {
             mailJson(recipients, leases, wakeSet, queued),
             skillsLockJson(listVersion, listRequired),
             ownerGitJson(ownerGit),
-            displayJson(displayIds(app, svc), screen, screenChanges),
+            display,
         )
     }
 

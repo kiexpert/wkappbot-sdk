@@ -29,7 +29,7 @@ class McpIsolatedCardTest {
         override fun serverVersion() = "t"
         override fun toolList() = JSONArray()
         override fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?) = JSONObject()
-        override fun callToolAsking(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?, ownerAsk: OwnerAsk?): JSONObject {
+        override fun callToolAsking(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?, ownerAsk: OwnerAsk?, screenMetaAllowed: Boolean): JSONObject {
             asked.add(ownerAsk)
             return McpGateStage.textResult("ran", false)
         }

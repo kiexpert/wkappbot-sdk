@@ -163,6 +163,16 @@ class PrecheckStatusTest {
     private fun changes(count: Int, kinds: List<String>, at: Long): JSONObject = JSONObject()
         .put("count", count).put("lastKinds", org.json.JSONArray(kinds)).put("lastAtElapsedMs", at)
 
+    @Test fun beforeTheSubscribeStepTheDisplayBlockHasOnlyDisplayIds() {
+        val ids = PrecheckStatus.preSubscribeDisplayJson(listOf(2, 0, 2))
+        assertEquals(setOf("displayIds", "screenMeta"), ids.keys().asSequence().toSet())
+        assertEquals(listOf(0, 2), ints(ids, "displayIds"))
+        assertEquals("after_subscribe", ids.getString("screenMeta"))
+        val text = ids.toString()
+        for (hidden in listOf("focusedPackage", "focusedWindowId", "displayId\"", "imeVisible", "imePackage", "imeBounds", "changes"))
+            assertFalse("pre-subscribe display block carries $hidden", text.contains(hidden))
+    }
+
     @Test fun theReportHasAllEightSections() {
         val report = PrecheckStatus.json(PrecheckStatus.processJson(1, "p", "v", 1L, false, emptyList(),
             0L, 0L, 0L, 0L, 0L, false, 0L, 0L, 0L), JSONObject(), JSONObject(), JSONObject(), JSONObject(),
