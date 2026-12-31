@@ -1,0 +1,128 @@
+package kr.kivilab.appbot
+
+import kr.kivilab.appbot.BrowserSlotNotificationCore.Event
+import kr.kivilab.appbot.BrowserSlotNotificationCore.Slot
+import kr.kivilab.appbot.BrowserSlotNotificationCore.State
+import kr.kivilab.appbot.BrowserSlotNotificationCore.apply
+import kr.kivilab.appbot.BrowserSlotNotificationCore.hostOf
+import kr.kivilab.appbot.BrowserSlotNotificationCore.idOf
+import kr.kivilab.appbot.BrowserSlotNotificationCore.statusText
+import kr.kivilab.appbot.BrowserSlotNotificationCore.summaryId
+import kr.kivilab.appbot.BrowserSlotNotificationCore.summaryText
+import kr.kivilab.appbot.BrowserSlotNotificationCore.textLine
+import kr.kivilab.appbot.BrowserSlotNotificationCore.titleLine
+import kr.kivilab.appbot.BrowserSlotNotificationCore.titleOf
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BrowserSlotNotificationTest {
+    @Test fun groupKeyAndSlotIdsAreDeterministicAndUnique() {
+        assertEquals("appbot_browser_slots", BrowserSlotNotificationCore.GROUP_KEY)
+        assertEquals(7800, summaryId())
+        val ids = (1..9).map { idOf(it) }
+        assertEquals((1..9).map { 7800 + it }, ids)
+        assertEquals(ids, (1..9).map { idOf(it) }) // same slot, same id every time
+        assertEquals(ids.size, ids.toSet().size) // one card per slot, never shared
+        assertFalse(summaryId() in ids) // summary differs from every slot card
+        assertFalse(BrowserSlotNotificationCore.validSlot(0))
+        assertFalse(BrowserSlotNotificationCore.validSlot(10))
+    }
+
+    @Test fun hostShowsOnlyTheDomainAndNeverASecretQuery() {
+        assertEquals("example.com", hostOf("https://user:hunter2@example.com:8443/private?a=1&token=abc#frag"))
+        assertEquals("example.com", hostOf("https://www.example.com/path?password=hunter2"))
+        assertEquals("data page", hostOf("data:text/html,<p>token=abc</p>"))
+        assertEquals("example.com", hostOf("", "example.com"))
+        assertEquals("", hostOf("not a url", null))
+        assertFalse(hostOf("https://example.com/?password=hunter2").contains("hunter2"))
+        assertFalse(hostOf("https://example.com/?token=abc").contains("token"))
+    }
+
+    @Test fun titleDropsQueriesUserInfoAndPasswordFields() {
+        assertEquals("Dashboard https://example.com/a",
+            titleOf("Dashboard https://example.com/a?token=SECRET", "https://example.com/a"))
+        assertNull(titleOf("secret?user=bob&password=hunter2", "https://example.com/"))
+        assertNull(titleOf("Sign in", "https://example.com/login")) // sign-in pages never show a title
+        assertNull(titleOf("example.com", "https://www.example.com/")) // host alone adds nothing
+        val long = titleOf("x".repeat(200), "https://example.com/")!!
+        assertTrue(long.length <= BrowserSlotNotificationCore.MAX_TITLE_CHARS)
+        val cleaned = titleOf("News\nToday\u0007", "https://example.com/")!!
+        assertEquals("News Today", cleaned)
+        for (raw in listOf("token=abc", "https://u:p@example.com/x?code=123", "password=hunter2")) {
+            val out = titleOf(raw, "https://example.com/")
+            assertTrue("$raw -> $out", out == null || (out.isNotEmpty() && !out.contains("hunter2") && !out.contains("code=123")))
+        }
+    }
+
+    @Test fun statusWordsAndCardLines() {
+        assertEquals("로딩 중", statusText(TabStatus.LOADING))
+        assertEquals("로그인 필요", statusText(TabStatus.LOGIN))
+        assertEquals("완료", statusText(TabStatus.DONE))
+        assertEquals("실패", statusText(TabStatus.FAILED))
+        assertEquals("사용자 조작 중", statusText(TabStatus.HELD))
+        assertEquals("브라우저 3 · example.com", titleLine(3, "example.com"))
+        assertEquals("브라우저 2 · 페이지", titleLine(2, ""))
+        assertEquals("로딩 중", textLine(TabStatus.LOADING, null))
+        assertEquals("로그인 필요 · Sign in", textLine(TabStatus.LOGIN, "Sign in"))
+        assertEquals("완료", textLine(TabStatus.DONE, ""))
+    }
+
+    @Test fun aSlotCardIsReplacedInPlaceAsItsStatusMoves() {
+        val loading = apply(State(), Event.Changed(Slot(2, "a.com", null, TabStatus.LOADING)))
+        assertEquals(setOf(2), loading.state.slots.keys)
+        assertEquals(listOf(7802), loading.post.map { idOf(it.slot) })
+        assertTrue(loading.cancel.isEmpty())
+        assertEquals("브라우저 탭 1개 · 로딩 중 1", loading.summary)
+
+        val login = apply(loading.state, Event.Changed(Slot(2, "a.com", "Sign in", TabStatus.LOGIN)))
+        assertEquals(1, login.state.slots.size) // never two cards for one slot
+        assertEquals(TabStatus.LOGIN, login.state.slots.getValue(2).status)
+        assertEquals(listOf(7802), login.post.map { idOf(it.slot) })
+        assertEquals("브라우저 탭 1개 · 로그인 필요 1", login.summary)
+
+        val done = apply(login.state, Event.Changed(Slot(2, "a.com", "Home", TabStatus.DONE)))
+        assertEquals(TabStatus.DONE, done.state.slots.getValue(2).status)
+        assertEquals("브라우저 탭 1개 · 완료 1", done.summary)
+    }
+
+    @Test fun closingATabCancelsItsCardAndRefreshesTheSummary() {
+        var state = apply(State(), Event.Changed(Slot(2, "a.com", null, TabStatus.LOADING))).state
+        state = apply(state, Event.Changed(Slot(3, "b.com", null, TabStatus.DONE))).state
+        assertEquals("브라우저 탭 2개 · 로딩 중 1 · 완료 1", summaryText(state.slots.values))
+
+        val closed = apply(state, Event.Closed(2))
+        assertEquals(listOf(7802), closed.cancel) // the closed slot's card is cancelled at once
+        assertTrue(closed.post.isEmpty())
+        assertEquals(setOf(3), closed.state.slots.keys)
+        assertEquals("브라우저 탭 1개 · 완료 1", closed.summary)
+
+        val last = apply(closed.state, Event.Closed(3))
+        assertEquals(listOf(7803), last.cancel)
+        assertNull(last.summary) // no slots left: the group summary goes too
+        assertTrue(last.state.slots.isEmpty())
+
+        val unknown = apply(State(), Event.Closed(5))
+        assertEquals(listOf(7805), unknown.cancel) // cancelling an unknown slot is harmless
+        assertNull(unknown.summary)
+    }
+
+    @Test fun clearingCancelsEveryCardAndTheSummary() {
+        var state = apply(State(), Event.Changed(Slot(2, "a.com", null, TabStatus.LOADING))).state
+        state = apply(state, Event.Changed(Slot(4, "b.com", null, TabStatus.LOGIN))).state
+        val cleared = apply(state, Event.Cleared)
+        assertTrue(cleared.state.slots.isEmpty())
+        assertNull(cleared.summary)
+        assertTrue(cleared.post.isEmpty())
+        assertEquals(listOf(7800, 7802, 7804), cleared.cancel)
+    }
+
+    @Test fun invalidSlotsAreIgnored() {
+        val out = apply(State(), Event.Changed(Slot(0, "a.com", null, TabStatus.LOADING)))
+        assertTrue(out.state.slots.isEmpty())
+        assertTrue(out.post.isEmpty())
+        assertNull(out.summary)
+    }
+}

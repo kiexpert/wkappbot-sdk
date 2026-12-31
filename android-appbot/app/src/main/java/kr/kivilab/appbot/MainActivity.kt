@@ -130,6 +130,7 @@ class MainActivity : ComponentActivity() {
         }
         // a recreated screen gets its old launch intent again: what that launch forced has already happened
         applyDebugIntentOverrides(intent, firstCreation = savedInstanceState == null)
+        requestSlotFromNotification(intent)
         scheduleUpdateChecks()
         GateClient.resume(this) // the app gate, when the owner turned it on earlier
         // Automatic path prepares a verified cache and ordinary notice only.
@@ -346,10 +347,13 @@ class MainActivity : ComponentActivity() {
         }
         val hasDebugUpdateOverride = intent.hasExtra("debug_update_base_url")
         applyDebugIntentOverrides(intent)
+        requestSlotFromNotification(intent)
         if (hasDebugUpdateOverride && DeviceChecks.isDebugBuild(this)) {
             if (intent.getBooleanExtra("debug_update_metadata_only", false)) UpdateManager.checkMetadata(this)
             else UpdateManager.checkNow(this, automatic = intent.getBooleanExtra("debug_update_automatic_stage", false))
         }
+        // A slot card or lens tap asked for a tab to be shown: make sure the home tab strip is the screen that receives it.
+        if (BrowserController.openSlotRequest.value != null) screen = Screen.HOME
         refreshAll()
     }
 
@@ -743,6 +747,15 @@ class MainActivity : ComponentActivity() {
         if (intent?.hasExtra("debug_skip_ad_fixture_mode") == true) {
             YoutubeSkipAd.setDebugFixtureMode(this, intent.getBooleanExtra("debug_skip_ad_fixture_mode", false))
         }
+    }
+
+    /** A browser slot card opened AppBot: HomeSdkTabs shows that slot's tab when Home mounts. */
+    private fun requestSlotFromNotification(intent: Intent?): Boolean {
+        val slot = intent?.getIntExtra(BrowserSlotNotifications.EXTRA_SLOT, 0) ?: 0
+        if (!BrowserSlotNotificationCore.validSlot(slot)) return false
+        intent?.removeExtra(BrowserSlotNotifications.EXTRA_SLOT)
+        BrowserController.requestOpenSlot(slot)
+        return true
     }
 
     private fun scheduleUpdateChecks() {
