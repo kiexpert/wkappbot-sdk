@@ -126,7 +126,6 @@
 | vowel2 | str\|null | equal_rms glide 목표 모음 |
 | consonant | str\|null | 초성 자음 글자 |
 | coda_class, coda_closure_ms, coda_burst_ms, coda_t0_ms | | 선택 종성 |
-| coda_type, coda_tail_ms, coda_detail | str, float\|null, bool | v3: `open|plosive|nasal|liquid`, 폐쇄음 release tail 길이, v3 코다 음향 적용 여부 |
 | snr_db, bg_noise | float\|null, str\|null | 배경 노이즈 SNR과 `car_lowband` |
 | vowel_target_rms_dbfs | float | 강도 반영 모음 목표 RMS |
 | wav_sha256 | str | WAV 바이트 SHA-256 |
@@ -176,13 +175,10 @@
 python phys_whisper_synth.py                       # 사용법 출력, exit 0 (CI no-arg 가드)
 python phys_whisper_synth.py --preset breathy_voiced --count 4 --seed 20261230 --out-dir out
 python phys_whisper_synth.py --preset all --count 8 --seed 20261230 --out-dir out --wav --snr-db 10
-python phys_whisper_synth.py --preset whisper-multitempo --count 2 --seed 20261230 --out-dir out --wav  # v3: 3N 샘플
 ```
 
 - `--out-dir`에 `labels.jsonl` 작성. `--wav` 시 샘플별 WAV도 작성(커밋 금지).
 - `--snr-db`는 세 프리셋 모두에 배경 노이즈를 섞는다.
-- v3: `--preset whisper-multitempo`(순수 무성 속삭 × tempo 0.7/1.0/1.5, `--count N` → 3N 샘플),
-  `--legacy-coda`(v2 코다 바이트 동일).
 
 ## 9. CI 라우팅 메모
 
@@ -225,27 +221,22 @@ python phys_whisper_synth.py --preset whisper-multitempo --count 2 --seed 202612
 |---|---|---|---|---|---|
 | ㅏ | 아 | ㅓ | 어 | ㅗ | 오 |
 | ㅜ | 우 | ㅡ | 으 | ㅣ | 이 |
-| ㅐ | **ㅐ (v3 별도 포먼트)** | ㅔ | **ㅔ (v3 별도 포먼트)** | ㅑ | 이→아 |
-| ㅕ | 이→어 | ㅛ | 이→오 | ㅠ | 이→우 |
-| ㅒ | 이→ㅐ | ㅖ | 이→ㅔ | ㅘ | 우→아 |
-| ㅙ | 우→ㅐ | ㅞ | 우→ㅔ | ㅚ/ㅟ | 우→이 |
+| ㅐ/ㅔ | 에(공유 근사) | ㅑ | 이→아 | ㅕ | 이→어 |
+| ㅛ | 이→오 | ㅠ | 이→우 | ㅒ/ㅖ | 이→에 |
+| ㅘ | 우→아 | ㅙ/ㅞ | 우→에 | ㅚ/ㅟ | 우→이 |
 | ㅝ | 우→어 | ㅢ | 으→이 | | |
-
-- v3 ㅐ/ㅔ 포먼트: **ㅐ F1 560 (BW 85) / F2 1820 (120) / F3 2600 (190) Hz**, **ㅔ F1 470 (80) / F2 1960 (120) / F3 2600 (190) Hz**(보수적 서울 기준: ㅐ가 더 열림·조금 낮은 F2). legacy `에`(500/1900/2600)는 v1 프리셋·`--ae-e-merged` 호환용으로 남긴다.
 
 - **종성 28(빈 종성 포함) → 7종 중화 대표음**:
 
-| 대표음 | 받침 | 종성 음향 (v3 기본) |
+| 대표음 | 받침 | 종성 음향 |
 |---|---|---|
-| ㄱ | ㄱ ㄲ ㅋ ㄳ ㄺ | 폐쇄 무음 + burst(fc 1800) + **무성 release tail** |
-| ㄷ | ㄷ ㅅ ㅆ ㅈ ㅊ ㅌ ㅎ | 폐쇄 무음 + burst(fc 3600) + **무성 release tail** |
-| ㅂ | ㅂ ㅍ ㄼ ㄿ ㅄ | 폐쇄 무음 + burst(fc 1000) + **무성 release tail** |
-| ㄴ | ㄴ ㄵ ㄶ | **저역 공명** F1 300 Hz + F2 1500 Hz |
-| ㄹ | ㄹ ㄽ ㄾ ㅀ | **포먼트 전이** 모음 → 320/1450/2500 Hz |
-| ㅁ | ㅁ ㄻ | **저역 공명** F1 270 Hz + F2 850 Hz |
-| ㅇ | ㅇ | **저역 공명** F1 330 Hz + F2 1100 Hz |
-
-- v3 코다 상세는 §17 참조. `coda_detail=false`(`--legacy-coda`)는 v2의 murmur/burst 음향을 바이트 동일 재현한다.
+| ㄱ | ㄱ ㄲ ㅋ ㄳ ㄺ | 폐쇄 무음 + 약한 burst(fc 1800) |
+| ㄷ | ㄷ ㅅ ㅆ ㅈ ㅊ ㅌ ㅎ | 폐쇄 무음 + 약한 burst(fc 3600) |
+| ㅂ | ㅂ ㅍ ㄼ ㄿ ㅄ | 폐쇄 무음 + 약한 burst(fc 1000) |
+| ㄴ | ㄴ ㄵ ㄶ | 비음 murmur(저역) |
+| ㄹ | ㄹ ㄽ ㄾ ㅀ | 유음 murmur |
+| ㅁ | ㅁ ㄻ | 비음 murmur |
+| ㅇ | ㅇ | 비음 murmur(ng) |
 
 - 라벨에 `jamo_initial`, `jamo_medial`, `jamo_final`, `final_rep`, `target_syllable`,
   `syllable_codepoint` 기록. `target_syllable`로 재합성했을 때 원 음절과 일치한다.
@@ -262,12 +253,7 @@ python phys_whisper_synth.py --preset whisper-multitempo --count 2 --seed 202612
 - `--freq-table FILE`: JSON(`{"가": n}`/`{"syllables": {...}}`) 또는 CSV
   (`cp,frequency_rank,token_count` 또는 `syllable,weight`)로 교체. 누락 음절은 0점·바닥 유지.
 - 가중치: `zipf` = 양수 순위의 `1/rank`, `log` = `log(1+score)`, `sqrt` = `sqrt(score)`(기본),
-  `uniform` = 1, **`factorized`(v3)** = 순위 있음 `sqrt(score)` / 미순위 `sqrt(total·P(초)·P(중)·P(종))`.
-- `factorized`의 자모 주변 확률은 순위 행(score>0, 1,022음절·토큰 합 59,411)에서 추정하고
-  Laplace α=1로 모든 19/21/28 자모를 양수로 만든다. 미순위 10,150음절이 단일 바닥 티어가 아니라
-  자연스러운 한국어 발음 분포(31개 count 단계, 최대 42)를 받는다. 실측(`total=44,688`):
-  top1 0.35%, top100 14.9%, 평균 top300 41.87, bottom3000 1.00, 최대 157, 최소 1, 누락 0;
-  미순위 상위 500 평균 12.48 vs 하위 500 1.00. 기본값은 `sqrt` 그대로다.
+  `uniform` = 1.
 - 할당: `counts = min_samples`(전 11,172) + 나머지 예산을 가중치 비례 최대잔여법(Hamilton,
   동점은 코드포인트 순)으로 정수 분배. 합은 정확히 `total`, `total < 11172*min_samples`는 오류.
 - 실측 (`total=44,688`, `min_samples=1`, 기본 priority.csv):
@@ -293,8 +279,8 @@ python phys_whisper_synth.py --preset whisper-multitempo --count 2 --seed 202612
 ## 14. 화자지문 변조와 타게팅 인수
 
 - 샘플별 결정론적 perturbation: `vtln`(포먼트·대역폭 × 1/vtln, 0.85..1.15),
-  `f0_hz`(0 → null 순수 무성 속삭임 + breathy_ratio 1.0), `breathy_ratio`, `tempo`(모든 구간 길이 배율:
-  **duration multiplier — `0.7` 빠름 / `1.0` 원본 / `2.5` 느림, 배속(speed)이 아님**), `spectral_tilt`(1 kHz 고역 셸프, tilt∈[-1,1] → ±6 dB), `snr_db`(저역 차량 노이즈).
+  `f0_hz`(0 → null 순수 무성 속삭임 + breathy_ratio 1.0), `breathy_ratio`, `tempo`(모든 구간 길이 배율),
+  `spectral_tilt`(1 kHz 고역 셸프, tilt∈[-1,1] → ±6 dB), `snr_db`(저역 차량 노이즈).
 - 프로파일 7종: `adult_male_low/high`, `adult_female_low/high`, `adult_male_cabin`,
   `adult_female_cabin`, `whisper_voiceless`(f0 0, br 1.0). 미지정 시 시드로 자동 선택.
 - `--speaker-profile <id|json파일|인라인JSON>`의 값은 단일값 또는 `min:max` 범위.
@@ -324,76 +310,7 @@ python phys_whisper_synth.py --preset whisper-multitempo --count 2 --seed 202612
 
 - 물리 대리 합성: 실제 인간 음색·조음 결합·자연 운율 없음. 실음원 WER/인식률 아님.
 - priority.csv는 FLEURS 1,347문장(59,411토큰)의 철자 빈도 근사, 1,022음절만 순위 있고
-  10,150음절은 빈도 미주장(v2에서는 바닥 1개; v3 `factorized`는 자모 독립 추정으로 채움).
-  내장 fallback은 해석적 근사(빈도표 아님).
-- v2에서는 ㅐ/ㅔ 포먼트가 같았고 종성 7종 중화 대표음만 모델링했다(→ v3 §17에서 ㅐ/ㅔ 분리·코다 음향 구분).
-  받침 27개 자모 개별 차이(ㄳ/ㄺ 등)는 v3도 없음.
+  10,150음절은 빈도 미주장(바닥 1개). 내장 fallback은 해석적 근사(빈도표 아님).
+- ㅐ/ㅔ 포먼트 공유, 이중모음 2모음 글라이드, 종성 7종 중화 대표음만 모델링.
 - spectral_tilt는 1 kHz 셸프 ±6 dB, VTLN은 포먼트 일괄 스케일의 단순 근사.
 - 화자지문 변조는 합성 파라미터 분산이며 화자 인식도 수치가 아니다.
-
----
-
-# v3 보강 — ㅐ/ㅔ · 코다 음향 · tempo 방향 · factorized · whisper-multitempo
-
-## 17. v3 변경 사항
-
-### 17.1 ㅐ/ㅔ 미세 포먼트 (기본 ON, `--ae-e-merged` 하위호환)
-
-- `VOWEL_FORMANTS["ㅐ"] = ((560,85),(1820,120),(2600,190))`, `VOWEL_FORMANTS["ㅔ"] = ((470,80),(1960,120),(2600,190))`.
-- 중성 ㅐ/ㅔ 및 이중모음 ㅒ/ㅖ/ㅙ/ㅞ의 글라이드 끝이 별도 포먼트를 쓴다. legacy `에`는 불변.
-- 실측(고정 시드 2개 평균, 모음 세그먼트): 스펙트럼 중심 ㅐ **1265.6 Hz** < ㅔ **1337.0 Hz**,
-  F1 대역(430–650 Hz) 비 ㅐ **0.454** > ㅔ **0.407**, F2 대역(1750–2050 Hz) 비 ㅐ **0.251** < ㅔ **0.282**, WAV 상이.
-- 라벨 `ae_e_mode`: `distinct`(기본) / `merged`.
-- 한계: 보수적 서울 기준의 소규모 오프셋이며 현대 ㅐ/ㅔ 합류·개인차는 반영하지 못한다.
-
-### 17.2 코다 음향 (`coda_detail=true` 기본, `--legacy-coda` / spec `coda_detail=false`로 v2 복원)
-
-- 무종성(open): 모음 페이드아웃 뒤 추가 에너지 없음(꼬리 RMS 0.0).
-- 폐쇄음 ㄱ/ㄷ/ㅂ: 폐쇄 무음(25–45 ms) → burst(5–10 ms) → **무성 release tail**(14–22 ms,
-  `fc×1.15` 대역·`bw×1.8` 감쇠 노이즈, burst의 0.55배). 꼬리 고역(1–6 kHz) 비 0.73–1.00.
-- 비음 ㄴ/ㅁ/ㅇ: 저역 공명 murmur(핑크 80–2600 Hz 여기에 F1/F2 협대역 공명기):
-  ㄴ F1 300(BW 55)+F2 1500(70,gain .35), ㅁ 270(50)+850(55,.30), ㅇ 330(55)+1100(60,.28).
-  저역(60–600 Hz) 비 **0.89–0.90**, 스펙트럼 중심 **374–434 Hz**, 자기 F2 밴드 우세비 **2.7–19.5배**.
-  직전 모음과 무관한 정지 공명(같은 시드에서 모음 ㅏ/ㅜ 코다 본체 동일).
-- 유음 ㄹ: 직전 모음 포먼트 → 유음 320/1450/2500 Hz로 글라이드하는 포먼트 전이 tail.
-  저역 비 **0.16**, 중심 **1329 Hz**, 전이(first/last third) Hellinger **0.641**, 모음 의존 Hellinger **0.588**.
-- 무종성+7대표음 8종 WAV 전부 상이. 라벨 `coda_type`(`open|plosive|nasal|liquid`), `coda_tail_ms`, `coda_detail` 추가.
-
-### 17.3 `--tempo` = duration multiplier
-
-- `hangul_weighted.py --help`(`--tempo` help + epilog), `README.md`, `SPEC.md` §14에
-  "tempo = duration multiplier (0.7 fast / 2.5 slow), NOT a speed multiplier" 명시.
-- 동작·CLI 계약 무변경: 0.7이 1.0보다 짧고 2.5가 더 길다(0.7에서 `vowel_ms` 비 0.700 확인).
-
-### 17.4 `--weight-mode factorized`
-
-- `estimate_jamo_priors(scores)` → `(total, p_initial, p_medial, p_final)` (Laplace α=1).
-- `factorized_scores(scores)` → 순위 음절은 실제 score 유지, 미순위는 `total·P(L)·P(V)·P(T)`.
-- `rank_weights(scores, "factorized")` = `sqrt(effective_score)`.
-- 실측(`total=44,688`): 11,172 커버(누락 0), 미순위 10,150이 31개 count 단계·최대 42,
-  상위 500 평균 12.48 vs 하위 500 1.00, `갓` 13 > `뷁` 1. 기본 `sqrt`는 max 291 그대로(무회귀).
-- 한계: 자모 독립 가정 추정이라 실제 빈도가 아니다(예: `뎌` 과대 추정).
-
-### 17.5 `--preset whisper-multitempo` (phys_whisper_synth.py)
-
-- `f0_hz=null`, `breath_ratio=1.0` 순수 무성 속삭임 × `MULTITEMPO_TEMPOS = (0.7, 1.0, 1.5)`.
-- `--count N` → **3N 샘플**. 같은 index의 triplet은 seed·음절·자음·강도·원래 모음 길이를 공유해 길이만 tempo로 스케일.
-- 실측(seed 20261230, count 2): 그룹0 `303.3 / 386.1 / 524.2 ms`, 그룹1 `255.2 / 317.4 / 421.1 ms`,
-  전부 `f0_hz=null`·`breath_ratio=1.0`, 최악 voicing 0.1433 < 0.25.
-- 라벨 `preset="whisper-multitempo"`, `tempo_group`, `tempo`; sample_id `whisper-multitempo-%04d-t07|t10|t15`.
-
-## 18. v3 계약 테스트 (`test_v3_gaps.py`, 8/8 PASS) + 무회귀
-
-| # | 계약 | 실측 |
-|---|---|---|
-| 1 | ㅐ/ㅔ 포먼트 분리·WAV 상이·F1/F2 방향·`--ae-e-merged` | centroid 1265.6/1337.0 Hz, F1 0.454/0.407 |
-| 2 | 무종성 꼬리 0 vs 폐쇄음 closure+burst+무성 tail, legacy tail 0 | 꼬리 고역 0.73–1.00 |
-| 3 | 비음 저역 공명·F2 구분·모음 무관 정지성 | 저역 0.886–0.904, F2 비 2.7–19.5 |
-| 4 | 유음 포먼트 전이·8종 WAV 상이 | 전이 H 0.641, 모음 의존 H 0.588, 8/8 |
-| 5 | tempo duration multiplier 문서 + 길이 순서 | 0.7 < 1.0 < 2.5, 비 0.700 |
-| 6 | factorized 11,172·비균등 미순위·sqrt 무회귀·CLI | max 42, 31단계, 12.48 vs 1.00 |
-| 7 | whisper-multitempo 3속도·무성·길이 순서·결정론 | 6샘플, 0.7<1.0<1.5, voicing 0.1433 |
-| 8 | v3 시드 결정론·로컬 공개 안전 마커 0·WAV 0 | hits 0, wav 0 |
-
-- 기존 `test_phys_whisper_synth.py` 11/11 + `test_hangul_weighted.py` 11/11 = **22/22 무회귀**.
-- 합계 **30/30 PASS** (`-O` 동일, ASCII 출력), WAV 커밋 0, `public-safety-scan` 0 hits.
