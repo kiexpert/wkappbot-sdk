@@ -115,12 +115,12 @@ object AppLaunchTools {
      * counts as verified. Core candidate: yes, Windows analogue: SetForegroundWindow on the AppBot window.
      */
     private fun focusSelf(ctx: Context, a: JSONObject): String {
-        if (AppFocusReport.badDisplayArgument(a))
-            return refused("invalid_target", "displayId must be a non-negative integer display id (0 = the phone screen)")
-        val requested = AppFocusReport.requestedDisplay(a)
-        val svc = AppBotA11yService.instance
-            ?: return refused("accessibility_unavailable", "cannot start an activity from the background without the accessibility service")
         val active = activeDisplays(ctx)
+        if (AppFocusReport.badDisplayArgument(a)) return AppFocusReport.rejected("invalid_target",
+            "displayId must be a whole non-negative display id (0 = the phone screen)", null, active).toString()
+        val requested = AppFocusReport.requestedDisplay(a)
+        val svc = AppBotA11yService.instance ?: return AppFocusReport.rejected("accessibility_unavailable",
+            "cannot start an activity from the background without the accessibility service", requested, active).toString()
         if (requested != null && !AppFocusReport.displayKnown(requested, active))
             return AppFocusReport.unknownDisplay(requested, active).toString()
         try {
@@ -132,19 +132,29 @@ object AppLaunchTools {
                 svc.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), options.toBundle())
             }
         } catch (_: Exception) {
-            return JSONObject(refused("focus_rejected", "Android rejected the request to bring AppBot forward"))
-                .put("requestedDisplayId", requested ?: JSONObject.NULL).toString()
+            return AppFocusReport.rejected("focus_rejected", "Android rejected the request to bring AppBot forward", requested, active).toString()
         }
-        val window = awaitVerifiedForeground(
-            poll = { if (MainActivity.topResumed && MainActivity.topResumedDisplay >= 0) ForegroundWindow(MainActivity.topResumedDisplay, -1) else null },
-            pause = { Thread.sleep(150) })
-        return AppFocusReport.report(ctx.packageName, requested, window?.displayId, activeDisplays(ctx)).toString()
+        // Two equal sightings in a row settle it. With a requested display only that display counts, and the
+        // poll keeps waiting for it so Android can move an existing task there before a mismatch is reported.
+        val attempts = if (requested == null) 10 else 20
+        val seen = ArrayList<Int?>()
+        var confirmed: Int? = null
+        for (i in 0 until attempts) {
+            seen.add(if (MainActivity.topResumed) MainActivity.topResumedDisplay.takeIf { it >= 0 } else null)
+            confirmed = AppFocusReport.confirmed(requested, seen)
+            if (confirmed != null) break
+            if (i + 1 < attempts) Thread.sleep(150)
+        }
+        val actual = confirmed ?: AppFocusReport.finalDisplay(requested, seen)
+        return AppFocusReport.report(ctx.packageName, requested, actual, activeDisplays(ctx)).toString()
     }
 
-    /** Every display Android reports right now: 0 is the phone screen, a DeX monitor has its own id. */
+    /** Every attached display Android reports right now: 0 is the phone screen, a DeX monitor has its own id. */
     private fun activeDisplays(ctx: Context): List<Int> {
         val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return emptyList()
-        return runCatching { dm.displays?.map { it.displayId } }.getOrNull() ?: emptyList()
+        return runCatching {
+            dm.displays?.filter { it.state != android.view.Display.STATE_OFF }?.map { it.displayId }
+        }.getOrNull() ?: emptyList()
     }
 
     /** Read fresh on every call: the windows, the active one, and whether an expected package is the focused window. */

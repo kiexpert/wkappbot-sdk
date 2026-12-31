@@ -356,15 +356,24 @@ class MainActivity : ComponentActivity() {
             if (intent.getBooleanExtra("debug_update_metadata_only", false)) UpdateManager.checkMetadata(this)
             else UpdateManager.checkNow(this, automatic = intent.getBooleanExtra("debug_update_automatic_stage", false))
         }
-        // A lens tap asked for a tab to be shown: make sure the home tab strip is the screen that receives it.
-        if (BrowserController.openSlotRequest.value != null) screen = Screen.HOME
+        // A lens tap asked for a tab to be shown: leave the consent screens alone, open the home tab strip
+        // from the other home screens, and drop the request where the strip cannot be shown.
+        if (BrowserController.openSlotRequest.value != null) {
+            when (screen) {
+                Screen.AI_NOTIFICATIONS, Screen.DICTATION_RECORDS -> screen = Screen.HOME
+                Screen.PLAY_DISCLOSURE, Screen.CONSENT -> BrowserController.clearOpenSlotRequest()
+                else -> {}
+            }
+        }
         refreshAll()
     }
 
-    /** The display the window is on (0 = phone screen; a DeX monitor has its own id). */
-    private fun windowDisplayId(): Int = runCatching {
-        window?.decorView?.display?.displayId ?: Display.DEFAULT_DISPLAY
-    }.getOrDefault(Display.DEFAULT_DISPLAY)
+    /** The display the window is on (0 = phone screen; a DeX monitor has its own id), or INVALID_DISPLAY when unknown. */
+    private fun windowDisplayId(): Int {
+        // Activity.getDisplay() is API 30+; the decor view's display is the fallback on older releases.
+        val id = if (Build.VERSION.SDK_INT >= 30) display?.displayId else window?.decorView?.display?.displayId
+        return id?.takeIf { it >= 0 } ?: Display.INVALID_DISPLAY
+    }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)

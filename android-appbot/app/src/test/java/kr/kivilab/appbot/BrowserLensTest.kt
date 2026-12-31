@@ -495,7 +495,7 @@ class BrowserLensTest {
         assertEquals(BrowserLensCore.LensTapTarget.HOME_TAB, BrowserLensCore.tapTarget(2))
         assertEquals(BrowserLensCore.LensTapTarget.HOME_TAB, BrowserLensCore.tapTarget(9))
         // A masked sign-in tab keeps its slot (and still has no crop).
-        val login = BrowserLensCore.reduce(BrowserLensState(), LensEvent.Page(
+        val login = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(2)), LensEvent.Page(
             page(url = "https://nid.naver.com/nidlogin.login", title = "NAVER", password = true, tabId = 2), w, h, enabled = true))
         assertTrue(login.masked)
         assertNull(login.cropRect)

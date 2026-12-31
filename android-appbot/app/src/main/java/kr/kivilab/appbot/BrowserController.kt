@@ -530,7 +530,12 @@ object BrowserController {
 
     /** Ask the home tab strip to show [slot] in front (2..9 = numbered tabs, 1 = the SDK tab). */
     internal fun requestOpenSlot(slot: Int) {
-        if (slot >= 1) openSlotRequest.value = slot
+        if (slot >= 1) onMain { openSlotRequest.value = slot }
+    }
+
+    /** Drop a pending lens request (the tab closed, the launch failed, or the owner must stay on consent). */
+    internal fun clearOpenSlotRequest(slot: Int? = null) = onMain {
+        if (slot == null || openSlotRequest.value == slot) openSlotRequest.value = null
     }
 
     /** Marks [slot] as just used by the owner (a tab strip tap), so the home activity cards put it first. */
@@ -593,6 +598,7 @@ object BrowserController {
 
     internal fun closeExtraTab(id: Int) = onMain {
         if (visibleExtra == id) visibleExtra = null
+        if (openSlotRequest.value == id) openSlotRequest.value = null
         val page = extra.remove(id)
         if (page != null) {
             pending.release(page.view)

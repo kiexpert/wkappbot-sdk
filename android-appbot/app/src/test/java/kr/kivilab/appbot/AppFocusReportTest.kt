@@ -53,16 +53,21 @@ class AppFocusReportTest {
         assertEquals(listOf(0), ints(d))
     }
 
-    @Test fun theDisplayArgumentIsAnOptionalNonNegativeInteger() {
+    @Test fun theDisplayArgumentIsAnOptionalWholeNonNegativeInteger() {
         assertNull(AppFocusReport.requestedDisplay(JSONObject()))
         assertNull(AppFocusReport.requestedDisplay(JSONObject().put("displayId", JSONObject.NULL)))
         assertEquals(0, AppFocusReport.requestedDisplay(JSONObject().put("displayId", 0)))
         assertEquals(235, AppFocusReport.requestedDisplay(JSONObject().put("displayId", 235)))
-        assertEquals(2, AppFocusReport.requestedDisplay(JSONObject().put("displayId", 2.0)))
+        assertEquals(2, AppFocusReport.requestedDisplay(JSONObject().put("displayId", 2.0))) // a JSON number 2
+        assertEquals(7, AppFocusReport.requestedDisplay(JSONObject().put("displayId", 7L)))
         assertFalse(AppFocusReport.badDisplayArgument(JSONObject()))
         assertFalse(AppFocusReport.badDisplayArgument(JSONObject().put("displayId", 0)))
-        assertTrue(AppFocusReport.badDisplayArgument(JSONObject().put("displayId", -1)))
-        assertTrue(AppFocusReport.badDisplayArgument(JSONObject().put("displayId", "0")))
+        // Fractions, negatives, strings, booleans and out-of-range numbers are refused, not truncated.
+        for (bad in listOf(1.5, 2.9, -1, -7L, "0", true, Long.MAX_VALUE, (Int.MAX_VALUE.toLong() + 1))) {
+            val a = JSONObject().put("displayId", bad)
+            assertNull(bad.toString(), AppFocusReport.requestedDisplay(a))
+            assertTrue(bad.toString(), AppFocusReport.badDisplayArgument(a))
+        }
     }
 
     @Test fun anUnknownDisplayIsRefusedWithTheActiveDisplays() {
@@ -74,6 +79,32 @@ class AppFocusReportTest {
         assertEquals("unknown_display", refused.getString("error"))
         assertEquals(7, refused.getInt("requestedDisplayId"))
         assertTrue(refused.isNull("actualDisplayId"))
+        assertFalse(refused.getBoolean("displayMatches"))
         assertEquals(listOf(0, 235), ints(refused))
+    }
+
+    @Test fun aLaunchThatNeverRanStillCarriesTheSameFields() {
+        val r = AppFocusReport.rejected("focus_rejected", "Android rejected the request", 0, listOf(235, 0))
+        assertFalse(r.getBoolean("ok"))
+        assertEquals("focus_rejected", r.getString("error"))
+        assertFalse(r.getBoolean("foregroundVerified"))
+        assertEquals(0, r.getInt("requestedDisplayId"))
+        assertTrue(r.isNull("actualDisplayId"))
+        assertFalse(r.getBoolean("displayMatches"))
+        assertEquals(listOf(0, 235), ints(r))
+    }
+
+    @Test fun aRequestedDisplayWaitsForThatDisplayBeforeMismatch() {
+        // Already top-resumed on the DeX display while the ask moves the task to the phone screen:
+        // the first two sightings must not settle as a mismatch; the move's sightings do.
+        assertEquals(0, AppFocusReport.confirmed(0, listOf(235, 235, 0, 0)))
+        assertNull(AppFocusReport.confirmed(0, listOf(235, 235)))
+        assertEquals(235, AppFocusReport.finalDisplay(0, listOf(235, 235)))
+        assertNull(AppFocusReport.finalDisplay(0, listOf(null, null)))
+        // No display asked: any display seen twice settles it, as before.
+        assertEquals(235, AppFocusReport.confirmed(null, listOf(235, 235)))
+        assertEquals(0, AppFocusReport.confirmed(null, listOf(235, 0, 0)))
+        assertNull(AppFocusReport.confirmed(null, listOf(235, 0, null)))
+        assertNull(AppFocusReport.finalDisplay(null, listOf(235, 0, null)))
     }
 }

@@ -138,7 +138,10 @@ object BrowserLens {
     fun onTabClosed(tabId: Int) {
         main.post {
             closeSlot(tabId)
-            if (lastSlot == tabId) forgetPage()
+            if (lastSlot == tabId) {
+                lastSlot = 1
+                forgetPage()
+            }
             if (state.tabId == tabId) {
                 state = BrowserLensCore.reduce(state, LensEvent.TabClosed)
                 render(null)
@@ -485,18 +488,23 @@ object BrowserLens {
      */
     private fun openBrowserTab(ctx: Context) {
         val slot = BrowserLensCore.tapSlot(state.tabId, lastSlot)
+        val home = BrowserLensCore.tapTarget(slot) == BrowserLensCore.LensTapTarget.HOME_TAB
+        if (home) BrowserController.requestOpenSlot(slot)
         runCatching {
-            if (BrowserLensCore.tapTarget(slot) == BrowserLensCore.LensTapTarget.HOME_TAB) {
-                BrowserController.requestOpenSlot(slot)
-                val options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY)
+            // The card is on the phone screen: open on that display even when AppBot's task sits on a DeX monitor.
+            val options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY)
+            if (home) {
                 (AppBotA11yService.instance ?: ctx).startActivity(Intent(ctx, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), options.toBundle())
             } else {
                 ctx.startActivity(Intent(ctx, BrowserActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    .putExtra("reason", "\uBBF8\uB2C8 \uB3CB\uBCF4\uAE30"))
+                    .putExtra("reason", "\uBBF8\uB2C8 \uB3CB\uBCF4\uAE30"), options.toBundle())
             }
-        }.onFailure { lastError = it.toString() }
+        }.onFailure {
+            if (home) BrowserController.clearOpenSlotRequest(slot) // nothing opened: do not jump to it on a later launch
+            lastError = it.toString()
+        }
     }
 
     private fun removeOverlay(ctx: Context) {
