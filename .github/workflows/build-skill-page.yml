@@ -31,8 +31,8 @@ jobs:
         run: python scripts/build-skill-page.py
       - name: Commit generated pages
         run: |
-          git config user.name github-actions
-          git config user.email github-actions@github.com
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add docs/skills/
           git diff --cached --quiet && echo 'No changes' || (git commit -m 'chore: auto-rebuild skill pages [skip ci]' && git push)
 
