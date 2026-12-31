@@ -525,7 +525,7 @@ jobs:
           printf '%s' "$PW" > drop/ANDROID_RELEASE_KEY_PASSWORD
           cd drop
           git config user.name "android-release-keystore"
-          git config user.email "android-release-keystore@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add ANDROID_RELEASE_KEYSTORE ANDROID_RELEASE_KEY_PASSWORD
           git commit -q -m "drop: ANDROID_RELEASE_KEYSTORE + ANDROID_RELEASE_KEY_PASSWORD"
           for i in 1 2 3; do
@@ -629,7 +629,7 @@ jobs:
           cp "$RUNNER_TEMP/core-private.b64" drop/CORE_SIGNING_PRIVATE_KEY
           cd drop
           git config user.name "android-core-signing-key"
-          git config user.email "android-core-signing-key@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add CORE_SIGNING_PRIVATE_KEY
           git commit -q -m "drop: CORE_SIGNING_PRIVATE_KEY"
           for i in 1 2 3; do

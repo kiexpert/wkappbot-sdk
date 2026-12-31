@@ -231,7 +231,7 @@ jobs:
           mkdir relay && cp "$f" relay/ && cd relay
           git init -q -b relay/intelligence-e2e
           git config user.name "im-live-relay"
-          git config user.email "im-live-relay@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A && git commit -q -m "intelligence e2e proof run ${GITHUB_RUN_ID} $(date -u +%FT%TZ)"
           git push -q -f "https://x-access-token:${TOK}@github.com/${REPO}.git" relay/intelligence-e2e
           echo "proof (mode live) handed to relay/intelligence-e2e"

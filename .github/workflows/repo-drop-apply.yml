@@ -60,7 +60,7 @@ jobs:
         run: |
           set -eu
           git config --global user.name "repo-drop-apply"
-          git config --global user.email "repo-drop-apply@users.noreply.github.com"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           made=0; kept=0
           for f in drop/*; do
             [ -f "$f" ] || continue

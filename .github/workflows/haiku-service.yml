@@ -135,7 +135,7 @@ jobs:
           printf '{"schema":1,"service":"haiku-daemon","state":"starting","kill_switch":"closed","queue":0,"requests_today":0,"answered_count":0,"last_answer_at":null,"last_latency_ms":null,"run_id":"%s","runner_id":"%s","started_at":"%s","updated_at":"%s"}\n' \
             "$GITHUB_RUN_ID" "$RUNNER_NAME" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > status.json
           git add status.json
-          git -c user.name=haiku-service -c user.email=haiku-service@users.noreply.github.com commit -qm "status: reset by run $GITHUB_RUN_ID"
+          git -c user.name=haiku-service -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "status: reset by run $GITHUB_RUN_ID"
           git push -q --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:$STATUS_BRANCH"
       - name: Install Claude Code
         if: steps.gate.outputs.ready == 'true'

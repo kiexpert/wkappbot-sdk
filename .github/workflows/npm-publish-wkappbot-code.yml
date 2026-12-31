@@ -462,7 +462,7 @@ jobs:
           printf '{"name":"%s","version":"%s","tgz":"wk-appbot-code.tgz","sha256":"%s","moved_to":"wkappbot-code/wkappbot-code.tgz"}\n' "$PKG" "$VER" "$SHA" > "$D/appbot-code/version.json"
           cd pages
           git config user.name "pages-relay"
-          git config user.email "pages-relay@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "${A}wkappbot-code" "${A}appbot-code"
           if git diff --cached --quiet; then echo "wkappbot-code on Pages unchanged"; exit 0; fi
           git commit -q -m "wkappbot-code $VER $(date -u +%FT%TZ)"

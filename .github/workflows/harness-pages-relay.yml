@@ -95,7 +95,7 @@ jobs:
           fi
           url="https://x-access-token:${TOK}@github.com/${REPO}.git"
           git -C pages config user.name "pages-relay"
-          git -C pages config user.email "pages-relay@users.noreply.github.com"
+          git -C pages config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           apply() {
             mkdir -p pages/webvm && cp src/webvm/index.html pages/webvm/index.html && cp built/qa.html pages/webvm/qa.html \
               && printf %s "$fp" > pages/webvm/FINGERPRINT && touch pages/.nojekyll || return 1
