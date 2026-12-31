@@ -1,0 +1,137 @@
+// npm-install-cell.mjs -- one cell of .github/workflows/wkappbot-code-npm12-qa.yml: install wkappbot-code as a new user
+// (empty HOME, empty prefix, empty npm cache) under npm <NPM_MAJOR> in one MODE, judge it, and write cell.json.
+//   MODE  full | no-npm | no-ai-clis | update | control      (env; also NPM_MAJOR, VERSION, PACKAGE, RUNNER_TEMP)
+// A slow runner is a slow old PC: seconds are recorded, never judged. Only a step silent for 180 s is stopped.
+import { spawn, execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const { MODE, NPM_MAJOR, VERSION, PACKAGE = '', RUNNER_TEMP } = process.env;
+const WIN = process.platform === 'win32';
+const SILENCE_MS = 180_000;
+const root = fs.mkdtempSync(path.join(RUNNER_TEMP, 'cell-'));
+const dir = (...p) => { const d = path.join(root, ...p); fs.mkdirSync(d, { recursive: true }); return d; };
+const home = dir('home'), prefix = dir('prefix'), tool = dir('npmtool'), cache = dir('cache');
+const binOf = (p) => (WIN ? p : path.join(p, 'bin'));
+const modules = WIN ? path.join(prefix, 'node_modules') : path.join(prefix, 'lib', 'node_modules');
+
+// the new user's environment: nothing of the runner's CI variables, tokens or npm settings
+const env = {};
+for (const [k, v] of Object.entries(process.env)) {
+  if (/^(CI$|GITHUB_|RUNNER_|ACTIONS_|npm_config_|GH_|NODE_AUTH)|TOKEN/i.test(k)) continue;
+  env[WIN && k.toUpperCase() === 'PATH' ? 'PATH' : k] = v;
+}
+Object.assign(env, {
+  HOME: home, USERPROFILE: home, APPDATA: dir('home', 'AppData', 'Roaming'), LOCALAPPDATA: dir('home', 'AppData', 'Local'),
+  XDG_CONFIG_HOME: dir('home', '.config'), XDG_DATA_HOME: dir('home', '.local', 'share'), XDG_CACHE_HOME: dir('home', '.cache'),
+  npm_config_prefix: prefix, npm_config_cache: cache,
+});
+env.PATH = [binOf(tool), binOf(prefix), env.PATH].join(path.delimiter);
+
+function received() { // bytes the machine has received so far
+  try {
+    if (WIN) return Number(execFileSync('powershell', ['-NoProfile', '-Command', '(Get-NetAdapterStatistics | Measure-Object ReceivedBytes -Sum).Sum']).toString().trim());
+    if (process.platform === 'darwin') {
+      return execFileSync('netstat', ['-ibn']).toString().split('\n').filter((l) => l.includes('<Link#') && !l.startsWith('lo'))
+        .reduce((n, l) => { const c = l.trim().split(/\s+/); return n + Number(c[c.length - 5] || 0); }, 0);
+    }
+    return fs.readdirSync('/sys/class/net').filter((i) => i !== 'lo')
+      .reduce((n, i) => n + Number(fs.readFileSync(`/sys/class/net/${i}/statistics/rx_bytes`, 'utf8')), 0);
+  } catch { return NaN; }
+}
+
+const steps = [];
+function step(name, command, args, extra = {}) {
+  console.log(`\n=== ${name}: ${command} ${args.join(' ')}`);
+  const started = Date.now(), before = received();
+  return new Promise((resolve) => {
+    const quoted = WIN ? args.map((a) => (/[\s&^()]/.test(a) ? `"${a}"` : a)) : args;
+    const child = spawn(command, quoted, { env: { ...env, ...extra }, shell: WIN, detached: !WIN, stdio: ['ignore', 'pipe', 'pipe'], cwd: home });
+    let out = '', silent = false, timer;
+    const stop = () => {
+      silent = true;
+      try { if (WIN) execFileSync('taskkill', ['/T', '/F', '/PID', String(child.pid)]); else process.kill(-child.pid, 'SIGKILL'); } catch {}
+    };
+    const arm = () => { clearTimeout(timer); timer = setTimeout(stop, SILENCE_MS); };
+    arm();
+    for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { arm(); out += d; process.stdout.write(d); });
+    let done = false;
+    const end = (rc) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      const row = { name, rc: silent ? 'silent 180 s' : rc, seconds: Math.round((Date.now() - started) / 100) / 10, mb: Math.round((received() - before) / 1e5) / 10 };
+      steps.push(row);
+      console.log(`--- ${name}: rc=${row.rc} ${row.seconds} s ${row.mb} MB`);
+      resolve({ ...row, out });
+    };
+    // 'exit', not 'close': a background worker the command leaves behind keeps the pipes open
+    child.on('exit', (code) => setTimeout(() => end(code), 2000));
+    child.on('error', (e) => { out += e.message; end('could not start'); });
+  });
+}
+
+const held = () => (fs.existsSync(modules) ? fs.readdirSync(modules) : []).filter((n) => !n.startsWith('.'))
+  .flatMap((n) => (n.startsWith('@') ? fs.readdirSync(path.join(modules, n)).map((m) => `${n}/${m}`) : [n])).sort();
+const claudeExe = () => path.join(modules, '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
+const size = (f) => { try { return fs.statSync(f).size; } catch { return 'missing'; } };
+const why = [];
+const need = (ok, reason) => { if (!ok) why.push(reason); };
+
+async function claudeAnswers() {
+  const r = await step('claude --version', 'claude', ['--version']);
+  console.log(`claude.exe is ${size(claudeExe())} bytes`);
+  need(r.rc === 0 && /\d+\.\d+\.\d+/.test(r.out), `claude does not answer (claude.exe ${size(claudeExe())} bytes)`);
+}
+async function onlyOurPackage() {
+  const now = held();
+  await new Promise((r) => setTimeout(r, 60_000));
+  const later = held();
+  console.log(`node_modules of the prefix: ${now.join(' ')}\n60 s later: ${later.join(' ')}`);
+  need(later.join() === 'wkappbot-code', `the prefix holds ${later.join(' ') || 'nothing'}`);
+}
+
+const npm = 'npm';
+async function main() {
+  await step(`get npm ${NPM_MAJOR}`, npm, ['install', '-g', '--prefix', tool, `npm@${NPM_MAJOR}`]);
+  const v = (await step('npm --version', npm, ['--version'])).out.trim();
+  if (v.split('.')[0] !== NPM_MAJOR) { why.push(`npm is ${v}, not ${NPM_MAJOR}`); return; }
+  if (MODE === 'control') {
+    await step('claude-code without permission', npm, ['install', '-g', '@anthropic-ai/claude-code']);
+    console.log(`without permission: claude.exe is ${size(claudeExe())} bytes`);
+    await step('remove it', npm, ['uninstall', '-g', '@anthropic-ai/claude-code']);
+    await step('claude-code allowed', npm, ['install', '-g', '--allow-scripts=@anthropic-ai/claude-code', '@anthropic-ai/claude-code']);
+    await claudeAnswers();
+    return;
+  }
+  const spec = MODE === 'update' ? 'wkappbot-code@1.2.16' : PACKAGE || `wkappbot-code@${VERSION}`;
+  const got = await step('npm install', npm, ['install', '-g', spec]);
+  need(got.rc === 0, `npm install rc ${got.rc}`);
+  const flags = { full: [], 'no-npm': ['--no-npm'], 'no-ai-clis': ['--no-ai-clis'], update: ['--no-npm'] }[MODE];
+  const inst = await step('wkappbot-code install', 'wkappbot-code', ['install', ...flags]);
+  need(inst.rc === 0, `installer rc ${inst.rc}`);
+  if (MODE === 'update') {
+    const up = await step('wkappbot-code update', 'wkappbot-code', ['update', '--no-npm']);
+    need(up.rc === 0, `update rc ${up.rc}`);
+  }
+  const doc = await step('wkappbot-code doctor', 'wkappbot-code', ['doctor']);
+  const fails = /doctor: .*?(\d+) FAIL/.exec(doc.out);
+  need(!!fails && fails[1] === '0', fails ? `doctor ${fails[1]} FAIL` : 'doctor printed no tally');
+  if (MODE === 'full') await claudeAnswers();
+  if (MODE === 'update') {
+    const newest = (await step('newest version', npm, ['view', 'wkappbot-code', 'version'])).out.trim();
+    let now = 'missing';
+    try { now = JSON.parse(fs.readFileSync(path.join(modules, 'wkappbot-code', 'package.json'), 'utf8')).version; } catch {}
+    need(now === newest, `update left ${now}, newest is ${newest}`);
+  }
+  if (MODE === 'no-npm' || MODE === 'update') await onlyOurPackage();
+}
+
+try { await main(); } catch (e) { why.push(e.message); }
+const row = {
+  os: process.env.CELL_OS, npm: NPM_MAJOR, mode: MODE, verdict: why.length ? 'RED' : 'GREEN', why, steps,
+  seconds: Math.round(steps.reduce((n, s) => n + s.seconds, 0)), mb: Math.round(steps.reduce((n, s) => n + (s.mb || 0), 0)),
+};
+fs.writeFileSync(path.join(RUNNER_TEMP, 'cell.json'), JSON.stringify(row, null, 1));
+console.log(`\nCELL ${row.os} npm${row.npm} ${row.mode}: ${row.verdict}${why.length ? ' -- ' + why.join('; ') : ''}`);
+process.exit(why.length ? 1 : 0);

@@ -1,13 +1,13 @@
 name: wkappbot-code under npm 12
 
-# npm 12 does not run the install script of a package the user has not allowed. @anthropic-ai/claude-code needs its script:
-# without it claude.exe stays a small text file, while the installer can still say OK. This Windows leg installs
-# wkappbot-code as a new user under npm 12 and requires `claude --version` to answer.
-# `control` installs Claude Code alone with its script allowed: it shows the check can pass on the same runner.
+# The installer's options side by side, as a new user, on three systems under npm 11 and 12, with seconds and MB per step.
+# npm 12 does not run the install script of a package the user has not allowed, so claude.exe stays a small text file
+# while the installer can still say OK. `control` installs Claude Code alone with its script allowed: it shows the check
+# can pass. Known red on 1.2.17: npm 12 full, and update with --no-npm.
 on:
   push:
     branches: [main, 'claude/npm12-*']
-    paths: ['.github/workflows/wkappbot-code-npm12-qa.yml']
+    paths: ['.github/workflows/wkappbot-code-npm12-qa.yml', 'scripts/qa/npm-install-cell.mjs', 'scripts/qa/npm-install-table.mjs']
   workflow_dispatch:
     inputs:
       version: { description: "published wkappbot-code version", type: string, default: '' }
@@ -22,60 +22,58 @@ env:
   KIH_REF: ${{ inputs.kih_ref || '' }}
 
 jobs:
-  claude-answers:
+  cell:
     strategy:
       fail-fast: false
       matrix:
-        mode: [installer, control]
-    name: claude answers (${{ matrix.mode }})
-    runs-on: windows-latest
-    timeout-minutes: 30
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        npm: ['11', '12']
+        mode: [full, no-npm, no-ai-clis, update]
+        include:
+          - { os: windows-latest, npm: '12', mode: control }
+    name: ${{ matrix.os }} npm ${{ matrix.npm }} ${{ matrix.mode }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      CELL_OS: ${{ matrix.os }}
+      NPM_MAJOR: ${{ matrix.npm }}
+      MODE: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
       - name: Pack the package from the harness repository
-        if: matrix.mode == 'installer' && env.KIH_REF != ''
+        if: env.KIH_REF != '' && matrix.mode != 'control' && matrix.mode != 'update'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.KIH_PUSH_PAT || secrets.WKAPPBOT_CORE_PAT }}
         run: |
           printf '%s' "$KIH_REF" | grep -qE '^[0-9a-f]{40}$' || { echo "KIH_REF must be a full sha"; exit 1; }
+          tmp="$RUNNER_TEMP"; command -v cygpath >/dev/null 2>&1 && tmp="$(cygpath -m "$RUNNER_TEMP")"
           bash .github/scripts/clone-kih.sh
           git -C kih fetch -q --depth 1 origin "$KIH_REF" && git -C kih checkout -q --detach "$KIH_REF"
-          mkdir -p "$RUNNER_TEMP/tgz"
-          ( cd kih/wkappbot-code && npm pack -s --ignore-scripts --pack-destination "$(cygpath -m "$RUNNER_TEMP")/tgz" >/dev/null )
+          mkdir -p "$tmp/tgz"
+          ( cd kih/wkappbot-code && npm pack -s --ignore-scripts --pack-destination "$tmp/tgz" >/dev/null )
           rm -rf kih
-          echo "PACKAGE=$(cygpath -m "$(ls "$RUNNER_TEMP"/tgz/*.tgz | head -1)")" >> "$GITHUB_ENV"
-      - name: Install as a new user, then ask claude for its version
-        shell: bash
-        env:
-          MODE: ${{ matrix.mode }}
-        run: |
-          if command -v claude >/dev/null 2>&1; then echo "::error::this runner already has a claude: not a clean machine"; exit 1; fi
-          # a unix path: a drive colon would split PATH and break the shims of npm
-          u="$(cygpath -u "$RUNNER_TEMP")/newuser"; mkdir -p "$u/AppData/Roaming" "$u/AppData/Local" "$u/prefix"
-          export HOME="$u" USERPROFILE="$(cygpath -w "$u")" APPDATA="$(cygpath -w "$u/AppData/Roaming")"
-          export LOCALAPPDATA="$(cygpath -w "$u/AppData/Local")" npm_config_prefix="$(cygpath -w "$u/prefix")"
-          export PATH="$u/prefix:$PATH"
-          # npm 12 goes into the new prefix: on Windows the npm launcher runs the npm it finds there, else the one Node
-          # ships (npm 11, which only warns), so the version is asked here and not before
-          npm i -g npm@12
-          hash -r; v="$(npm --version)"; echo "npm $v, node $(node --version)"
-          case "$v" in 12.*) ;; *) echo "::error::this leg needs npm 12, got $v"; exit 1 ;; esac
-          if [ "$MODE" = control ]; then
-            # first what npm 12 does on its own (measured, not judged), then with the script allowed
-            npm i -g @anthropic-ai/claude-code
-            echo "without permission: claude.exe is $(stat -c %s "$u/prefix/node_modules/@anthropic-ai/claude-code/bin/claude.exe" 2>/dev/null || echo missing) bytes"
-            npm uninstall -g @anthropic-ai/claude-code
-            npm i -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code
-          else
-            spec="${PACKAGE:-wkappbot-code@$VERSION}"; echo "installing $(basename "$spec")"
-            npm i -g "$spec"
-            rc=0; wkappbot-code.cmd install < /dev/null || rc=$?
-            echo "installer rc=$rc"   # not judged: the question is whether claude answers
-          fi
-          exe="$u/prefix/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
-          [ -f "$exe" ] && echo "claude.exe is $(stat -c %s "$exe") bytes" || echo "no claude.exe under the new prefix"
-          AI_CLI_REQUIRED=claude bash scripts/qa/ai-cli-cases.sh
+          echo "PACKAGE=$(ls "$tmp"/tgz/*.tgz | head -1)" >> "$GITHUB_ENV"
+      - name: Install and judge
+        run: node scripts/qa/npm-install-cell.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cell-${{ matrix.os }}-${{ matrix.npm }}-${{ matrix.mode }}
+          path: ${{ runner.temp }}/cell.json
+          if-no-files-found: ignore
+
+  table:
+    needs: cell
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          pattern: cell-*
+          path: ${{ runner.temp }}/cells
+      - run: node scripts/qa/npm-install-table.mjs "$RUNNER_TEMP/cells"
