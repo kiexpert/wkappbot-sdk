@@ -9,6 +9,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - `flow save NAME --last N` turns what was just done into a `.flow` file; `flow run NAME` does it again on the phone with no model, stops at the first step that does not fit, asks for password blanks each time, and needs `--confirm` for a send, pay or delete step.
 
+### Android AppBot: exec wkhippo (read-only)
+
+- `exec wkhippo help | stats | list | search` is bundled in the APK (runtimes/bin/wkhippo -> libwkhippo.so -> HippoBroker -> HippoCore) and needs no separate install. It is the phone's read-only reader of the app's recorded session files (files/sessions, the files with an owner sidecar); every other verb is refused, and it writes, fetches and starts nothing. The desktop `bin/wkhippo.sh` is a PowerShell wkwrap shim and cannot run on Android.
+
 ### Android AppBot: python3 modules
 
 - `import subprocess`, `asyncio`, `venv` and `sqlite3` work on the phone.

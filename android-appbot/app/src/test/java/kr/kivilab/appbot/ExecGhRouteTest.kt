@@ -34,8 +34,8 @@ class ExecGhRouteTest {
         assertNull(lookup(home, "exec", "gh", "pr", "list", bundled = emptySet()))
     }
 
-    @Test fun onlyGhIsConnectedByDirectExecToday() {
-        assertEquals(setOf("gh"), ExecTool.DIRECT_BUNDLED)
+    @Test fun onlyGhAndWkhippoAreConnectedByDirectExecToday() {
+        assertEquals(setOf("gh", "wkhippo"), ExecTool.DIRECT_BUNDLED)
         // a name outside the bundled set keeps the old road: no $HOME file, so the app launcher answers
         assertNull(lookup(home(), "exec", "jq", "--version"))
         assertNull(lookup(home(), "exec", "rg", "pattern"))

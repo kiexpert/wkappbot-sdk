@@ -3,8 +3,17 @@
  * It sends its arguments to the app (CliBroker.kt) over the abstract socket named in WKAPPBOT_CLI_SOCKET and prints the
  * app's answer. The app answers only the read-only skill catalogue verbs (skill read|search|list, reflex <words>) and
  * refuses every other verb: nothing sent here starts a program, reads a file or changes anything.
+ * The same file is compiled a second time as libwkhippo.so (`exec wkhippo` / the `wkhippo` link in PATH) with
+ * -DWKCLI_NAME='"wkhippo"' -DWKCLI_ENV='"WKHIPPO_SOCKET"': its arguments go to HippoBroker.kt, the app's read-only
+ * reader of its own recorded session files (help | stats | list | search); every other verb is refused there.
  * Wire: each argument, then a NUL, then one more NUL; back: '0' (ok) or '1' (failed), then the UTF-8 text.
  * Exit: 0 the app answered ok, 1 the app refused or failed (its text is printed), 2 the app could not be reached. */
+#ifndef WKCLI_NAME
+#define WKCLI_NAME "wkappbot"
+#endif
+#ifndef WKCLI_ENV
+#define WKCLI_ENV "WKAPPBOT_CLI_SOCKET"
+#endif
 #define _GNU_SOURCE
 #include <errno.h>
 #include <signal.h>
@@ -20,7 +29,7 @@
 #define SECONDS 60
 
 static int no(const char *why) {
-    fprintf(stderr, "wkappbot: %s\n", why);
+    fprintf(stderr, WKCLI_NAME ": %s\n", why);
     return 2;
 }
 
@@ -35,8 +44,8 @@ static int send_all(int fd, const char *data, size_t length) {
 }
 
 int main(int argc, char **argv) {
-    const char *name = getenv("WKAPPBOT_CLI_SOCKET");
-    if (name == NULL || *name == '\0') return no("this shell was not started by the app (WKAPPBOT_CLI_SOCKET is not set)");
+    const char *name = getenv(WKCLI_ENV);
+    if (name == NULL || *name == '\0') return no("this shell was not started by the app (" WKCLI_ENV " is not set)");
     size_t name_length = strlen(name);
     struct sockaddr_un address = {.sun_family = AF_UNIX};
     if (name_length >= sizeof address.sun_path - 1) return no("the socket name is too long");

@@ -133,6 +133,7 @@ class PhoneShellTest {
             PhoneShell.linkPrograms(bin, File(tmp, apk))
             assertEquals(File(tmp, "$apk/libwknohup.so").toPath(), Files.readSymbolicLink(File(bin, "nohup").toPath()))
             assertEquals(File(tmp, "$apk/libwkcli.so").toPath(), Files.readSymbolicLink(File(bin, "wkappbot").toPath()))
+            assertEquals(File(tmp, "$apk/libwkhippo.so").toPath(), Files.readSymbolicLink(File(bin, "wkhippo").toPath()))
         }
     }
 

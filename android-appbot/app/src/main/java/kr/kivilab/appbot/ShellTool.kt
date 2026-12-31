@@ -39,7 +39,7 @@ object ShellTool {
         val env = environment(ctx, shell.path)
         PhoneShell.linkShell(File(ctx.filesDir, "shell-bin"), shell.path)
         // A command-line agent the app starts never carries the Owner Git token variables.
-        return ExecGhAuth.processEnvironment(env + CliBroker.environment(ctx))
+        return ExecGhAuth.processEnvironment(env + CliBroker.environment(ctx) + HippoBroker.environment(ctx))
     }
 
     /** The exec shell of this app start; the first caller runs the self-check (McpServer does so when it starts). */
@@ -65,7 +65,7 @@ object ShellTool {
         // "sh" keeps the app's own environment but for HOME and `nohup`; exec adds python3 and node ([runtimes]) under its own HOME and TMPDIR.
         // Both get WKAPPBOT_CLI_SOCKET: the `wkappbot` link in PATH talks to CliBroker (read-only skill catalogue verbs).
         // No shell ever gets GH_TOKEN / GITHUB_TOKEN: both are removed from the child's environment ([ExecGhAuth.processEnvironment]).
-        val base: Map<String, String?> = (if (shell == null) mapOf("HOME" to ExecTool.home(ctx.filesDir).path, "PATH" to path(ctx, System.getenv("PATH"))) else runtimes + environment(ctx, path, runtimes["PATH"])) + CliBroker.environment(ctx)
+        val base: Map<String, String?> = (if (shell == null) mapOf("HOME" to ExecTool.home(ctx.filesDir).path, "PATH" to path(ctx, System.getenv("PATH"))) else runtimes + environment(ctx, path, runtimes["PATH"])) + CliBroker.environment(ctx) + HippoBroker.environment(ctx)
         val env = ExecGhAuth.processEnvironment(base)
         return try {
             ShellProcess.run(listOf(path, "-c", prefix + cmd), dir, env, timeoutSec * 1000, ::kill, started, exact).toString()
@@ -87,7 +87,7 @@ object ShellTool {
                    started: (Process) -> Unit = {}, ghToken: String? = null): String {
         val shell = shell(ctx)
         val runtimes = runCatching { RuntimeHost.environment(ctx, dir) }.getOrDefault(emptyMap())
-        val base: Map<String, String?> = runtimes + environment(ctx, shell.path, runtimes["PATH"]) + CliBroker.environment(ctx)
+        val base: Map<String, String?> = runtimes + environment(ctx, shell.path, runtimes["PATH"]) + CliBroker.environment(ctx) + HippoBroker.environment(ctx)
         var env = ExecGhAuth.ghEnvironment(base, ghToken?.let { ExecGhAuth.PLACEHOLDER })
         val private = ghToken?.let { File(ctx.cacheDir, "gh-" + java.util.UUID.randomUUID()) }
         if (private != null) env = ExecGhHome.isolate(env, private)
