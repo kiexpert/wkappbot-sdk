@@ -1821,7 +1821,7 @@
   {
     "id": "agy-gemini-pro-reflection",
     "title": "Agy-Gemini-Pro Reflection",
-    "desc": "T1 core. Formal reflection for agy-gemini-pro sessions regarding harness integration, on-load compliance, and family isolation rules.",
+    "desc": "T1 core. Formal reflection for agy-gemini-pro sessions regarding harness integration, on-load compliance, and family isolation rules. Includes the 2026-12-31 Agent.cmd --model agy dispatch lessons: the 1,000-character brief cap (invalid_brief), the single-lane agy_busy back-off, and a polling cap when no sector_answer arrives. Korean keywords: 아쥐, 브리프 한도, 단일 차선, 무응답, 재발방지.",
     "tags": [
       "agy",
       "reflection",
@@ -1864,7 +1864,7 @@
   {
     "id": "agy-root-reflection",
     "title": "Agy-Root Reflection: The Hongik Harness Connection & Compliance",
-    "desc": "T1 core. Formal reflection for agy-root sessions regarding harness integration, on-load compliance, and family isolation rules. Dated incidents/bugs: agy-root-reflection-ref.",
+    "desc": "T1 core. Formal reflection for agy-root sessions regarding harness integration, on-load compliance, and family isolation rules. Dated incidents/bugs: agy-root-reflection-ref. Includes the 2026-12-31 Agent.cmd --model agy dispatch lessons: the 1,000-character brief cap (invalid_brief), the single-lane agy_busy back-off, and a polling cap when no sector_answer arrives. Korean keywords: 아쥐, 브리프 한도, 단일 차선, 무응답, 재발방지.",
     "tags": [
       "agy",
       " reflection",

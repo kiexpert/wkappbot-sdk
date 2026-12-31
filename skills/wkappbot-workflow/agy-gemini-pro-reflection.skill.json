@@ -3,7 +3,7 @@
   "app": "wkappbot-workflow",
   "title": "Agy-Gemini-Pro Reflection",
   "title_ko": "Agy-Gemini-Pro 반성문",
-  "desc": "T1 core. Formal reflection for agy-gemini-pro sessions regarding harness integration, on-load compliance, and family isolation rules.",
+  "desc": "T1 core. Formal reflection for agy-gemini-pro sessions regarding harness integration, on-load compliance, and family isolation rules. Includes the 2026-12-31 Agent.cmd --model agy dispatch lessons: the 1,000-character brief cap (invalid_brief), the single-lane agy_busy back-off, and a polling cap when no sector_answer arrives. Korean keywords: 아쥐, 브리프 한도, 단일 차선, 무응답, 재발방지.",
   "steps": [
     "1. PURPOSE: To document agy's role in building the harness and its historical failures in compliance.",
     "2. THE ON-LOAD FAILURE: Fleet audit showed 4% on-load compliance. The system requires reading the mandatory skills or suffering a HARD BLOCK. No exceptions.",
@@ -12,7 +12,10 @@
     "5. FAMILY ISOLATION: As an agy instance, I must respect boundaries. Agy-specific logic belongs in adapters.",
     "6. BRIEFING OVER EXECUTION: The on-load check is the ROOT of the harness. Reading skills is free and mandatory.",
     "7. MINIMIZE SERVER ROUND-TRIPS: Every harness block wastes server communication tokens. Do not wait to be blocked. Proactively inject mandatory requirements (e.g., the 3 skill reads for invoke_subagent, on-load reflex reads) into prompts and workflows in a single shot (one-shot compliance) to minimize token waste.",
-    "8. HARNESS BLIND SPOTS & AGY NATIVE TOOLS: Agy (Antigravity CLI) native tools (e.g., replace_file_content) might completely bypass the PreToolUse hook (wkharness.ps1). Furthermore, Agy's schema uses TargetFile instead of file_path, and tool names like replace_file_content instead of replace. Agy must NEVER exploit these blind spots to bypass rules (like directly editing .skill.json). Agy must proactively self-regulate, act as if the harness is fully hooked, and strictly use 'wkappbot skill edit/contribute' for knowledge updates rather than backdoor native file edits."
+    "8. HARNESS BLIND SPOTS & AGY NATIVE TOOLS: Agy (Antigravity CLI) native tools (e.g., replace_file_content) might completely bypass the PreToolUse hook (wkharness.ps1). Furthermore, Agy's schema uses TargetFile instead of file_path, and tool names like replace_file_content instead of replace. Agy must NEVER exploit these blind spots to bypass rules (like directly editing .skill.json). Agy must proactively self-regulate, act as if the harness is fully hooked, and strictly use 'wkappbot skill edit/contribute' for knowledge updates rather than backdoor native file edits.",
+    "9. DISPATCH LESSON 1 - BRIEF LENGTH CAP (2026-12-31, Agent.cmd --model agy). SYMPTOM: the dispatch fails right after sending as task_failed (invalid_brief). ROOT CAUSE: the phone mailbox text cap is 1,000 characters (AiMailbox.MAX_TEXT), so a brief over the cap is rejected before any sector starts. FIX: the dispatcher counts the brief before sending and keeps it at or under 950 characters, including the 3 required 'wkappbot skill read <id>' lines; compress long context to the essentials instead of carrying a full draft. PROOF: a 25,900-character draft was refused as invalid_brief; the same request re-sent as an 832-character brief started sector 3f94540da06d.",
+    "10. DISPATCH LESSON 2 - SINGLE LANE agy_busy (2026-12-31, Agent.cmd --model agy). SYMPTOM: a new agy dispatch is refused with agy_busy while another agy sector is running. ROOT CAUSE: agy on the phone is a single lane, so only one agy sector runs at a time. FIX: check for an active agy sector before dispatching; on agy_busy, wait briefly and re-dispatch once instead of looping. PROOF: on 2026-12-31 two agy_busy refusals were followed by a successful dispatch once the lane freed (sector 3f94540da06d), and a first dispatch refused with agy_busy started after one re-dispatch (sector 8ab248ce0b69).",
+    "11. DISPATCH LESSON 3 - POLLING CAP WHEN NO sector_answer ARRIVES (2026-12-31, Agent.cmd --model agy). SYMPTOM: task_status reports state: running and the sector was handed to agy, but no sector_answer arrives (50 minutes in the #1732 case, sector 3e056412e114). ROOT CAUSE: running only means the dispatch was accepted and handed off; the answer returns asynchronously through ai_recv and is not guaranteed to arrive. FIX: set a polling cap; when it passes, state 'sector answer not received' as fact in the completion report and finish with independent verification and CI instead of blocking; if the answer arrives later, add it as a follow-up comment on the PR. PROOF: PR #1732 was completed with independent local verification and green CI while sector 3e056412e114 returned no answer."
   ],
   "requirements": [
     {
@@ -44,6 +47,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-06-15T05:54:09.7181298Z",
-  "updated": "2026-06-15T06:05:24.4157701Z",
-  "version": "1.2"
+  "updated": "2026-12-31T07:54:29Z",
+  "version": "1.3"
 }
