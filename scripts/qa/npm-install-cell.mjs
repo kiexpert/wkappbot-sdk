@@ -40,7 +40,8 @@ env.PATH = [binOf(tool), binOf(prefix), path.join(home, '.local', 'bin'), env.PA
 
 function received() { // bytes the machine has received so far
   try {
-    if (WIN) return Number(execFileSync('powershell', ['-NoProfile', '-Command', '(Get-NetAdapterStatistics | Measure-Object ReceivedBytes -Sum).Sum']).toString().trim());
+    // the largest adapter, not the sum: on some runners a virtual and a physical adapter both count the same bytes
+    if (WIN) return Number(execFileSync('powershell', ['-NoProfile', '-Command', '(Get-NetAdapterStatistics | Measure-Object ReceivedBytes -Maximum).Maximum']).toString().trim());
     if (process.platform === 'darwin') {
       return execFileSync('netstat', ['-ibn']).toString().split('\n').filter((l) => l.includes('<Link#') && !l.startsWith('lo'))
         .reduce((n, l) => { const c = l.trim().split(/\s+/); return n + Number(c[c.length - 5] || 0); }, 0);
