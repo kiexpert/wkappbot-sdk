@@ -464,6 +464,10 @@ The answer is the same JSON as `exec bash -c`, plus `started` (`waiting` or `fre
 - Settings has a switch that turns `python3` / `node` off (on by default), also inside `exec bash -c`; a second one
   only stops the waiting processes. A shell running under the app's uid can undo the app's settings.
 - `exec` text that names the app's private data is refused. That reads text only; it is not a boundary.
+  Wildcard verification streams directory entries within one 4,096-visit command budget, including recursive checks.
+  Literal paths do not enumerate directories. An exhausted budget requests a narrower path; other unverified I/O refuses.
+  Open-time access denial is an empty expansion only for an ordinary app-owned shell launched under the same UID.
+  Generic runtime or unknown authority and iterator-time failures remain unverified; no privilege is added.
 - Client tokens are stored as digests only and shown once, when made.
 - While the service runs, one idle `python3` and one idle `node` wait, each used once. They are closed under memory
   pressure or battery saver. Settings has a switch (on by default); `core_status` shows `runtimes`.

@@ -87,4 +87,36 @@ class PrivatePathsTest {
         assertTrue(PrivatePaths.walk(work, "missing/*.txt").isEmpty())
         assertTrue(PrivatePaths.walk(work, "notes.txt/*.txt").isEmpty())
     }
+    @Test fun deniedDirectoryOnlyCountsAsEmptyForSameAuthorityOpen() {
+        val open: (java.nio.file.Path) -> java.nio.file.DirectoryStream<java.nio.file.Path> = {
+            throw java.nio.file.AccessDeniedException("synthetic")
+        }
+        val command = "ls ordinary/*.txt"
+        assertEquals(PrivatePaths.Verdict.CLEAR, PrivatePaths.verdict(command, work, home, files, PrivatePaths.WalkBudget(allowDeniedOpen = true, opener = open)))
+        assertEquals(PrivatePaths.Verdict.UNVERIFIED, PrivatePaths.verdict(command, work, home, files, PrivatePaths.WalkBudget(opener = open)))
+        val broken: (java.nio.file.Path) -> java.nio.file.DirectoryStream<java.nio.file.Path> = { throw java.io.IOException("synthetic") }
+        assertEquals(PrivatePaths.Verdict.UNVERIFIED, PrivatePaths.verdict(command, work, home, files, PrivatePaths.WalkBudget(allowDeniedOpen = true, opener = broken)))
+    }
+    @Test fun iteratorDeniedAfterOpenIsNotAnEmptyExpansion() {
+        val open: (java.nio.file.Path) -> java.nio.file.DirectoryStream<java.nio.file.Path> = {
+            object : java.nio.file.DirectoryStream<java.nio.file.Path> {
+                override fun close() {}
+                override fun iterator(): MutableIterator<java.nio.file.Path> = object : MutableIterator<java.nio.file.Path> {
+                    override fun hasNext(): Boolean = throw java.nio.file.DirectoryIteratorException(java.nio.file.AccessDeniedException("synthetic"))
+                    override fun next(): java.nio.file.Path = throw NoSuchElementException()
+                    override fun remove() = throw UnsupportedOperationException()
+                }
+            }
+        }
+        assertEquals(PrivatePaths.Verdict.UNVERIFIED, PrivatePaths.verdict("ls ordinary/*.txt", work, home, files, PrivatePaths.WalkBudget(allowDeniedOpen = true, opener = open)))
+    }
+    @Test fun limitHasOwnDiagnosticAndStillRefuses() {
+        val verdict = PrivatePaths.verdict("ls ordinary/*.txt", work, home, files, PrivatePaths.WalkBudget(0))
+        assertEquals(PrivatePaths.Verdict.LIMIT, verdict)
+        val msg = CoreCommandGate.privatePathRefusal { verdict }
+        assertTrue(msg!!.contains("narrow the path"))
+        assertNotEquals(CoreCommandGate.privatePathRefusal { PrivatePaths.Verdict.MATCH }, msg)
+        assertNotEquals(CoreCommandGate.privatePathRefusal { PrivatePaths.Verdict.UNVERIFIED }, msg)
+        assertNull(CoreCommandGate.privatePathRefusal { PrivatePaths.Verdict.CLEAR })
+    }
 }

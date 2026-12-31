@@ -2,7 +2,10 @@ package kr.kivilab.appbot
 
 import java.io.File
 import java.io.IOException
+import java.nio.file.AccessDeniedException
 import java.nio.file.DirectoryIteratorException
+import java.nio.file.DirectoryStream
+import java.nio.file.Path
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.NotDirectoryException
@@ -17,10 +20,20 @@ internal object PrivatePaths {
     // One budget for all wildcard expansions in a command, including the recursive check.
     // Literal paths do not enumerate directories. Do not truncate an ordinary 257-file glob.
     private const val MAX_VISITS = 4096
-    private class WalkIncomplete : IllegalStateException("Private path traversal incomplete")
-    internal class WalkBudget(private val limit: Int = MAX_VISITS) {
+    enum class Verdict { CLEAR, MATCH, LIMIT, UNVERIFIED }
+    private class WalkIncomplete(val verdict: Verdict) : IllegalStateException("Private path traversal incomplete")
+    internal class WalkBudget(private val limit: Int = MAX_VISITS,
+                              private val allowDeniedOpen: Boolean = false,
+                              private val opener: (Path) -> DirectoryStream<Path> = { Files.newDirectoryStream(it) }) {
         private var visits = 0
-        fun visit() { if (visits >= limit) throw WalkIncomplete(); visits++ }
+        fun visit() { if (visits >= limit) throw WalkIncomplete(Verdict.LIMIT); visits++ }
+        fun open(d: File): DirectoryStream<Path>? = try {
+            opener(d.toPath())
+        } catch (_: NoSuchFileException) { null }
+        catch (_: NotDirectoryException) { null }
+        catch (_: AccessDeniedException) { if (allowDeniedOpen) null else throw WalkIncomplete(Verdict.UNVERIFIED) }
+        catch (_: IOException) { throw WalkIncomplete(Verdict.UNVERIFIED) }
+        catch (_: SecurityException) { throw WalkIncomplete(Verdict.UNVERIFIED) }
     }
     private val SEPARATORS = Regex("[\\s;&|<>()\"'`,=:\\{\\}]+")
     private val QUOTING = Regex("[\"'\\\\]")
@@ -29,13 +42,16 @@ internal object PrivatePaths {
     private val TILDE = Regex("(?<![^\\s\"'=(:;&|<>])~(?![^/\\s\"');&|<>])")
 
     /** [start] is the folder the command starts in, [home] its HOME, [files] the app's files folder. */
-    fun names(text: String, start: File, home: File, files: File, budget: WalkBudget = WalkBudget()): Boolean {
+    fun names(text: String, start: File, home: File, files: File, budget: WalkBudget = WalkBudget()): Boolean =
+        verdict(text, start, home, files, budget) != Verdict.CLEAR
+
+    fun verdict(text: String, start: File, home: File, files: File, budget: WalkBudget = WalkBudget()): Verdict {
         return try {
-            val target = real(File(files, PRIVATE)) ?: return true
-            // twice: as written, and with the quoting a shell would remove taken out
-            listOf(text, text.replace(QUOTING, "")).distinct().any { leads(it, start, home, target, budget) } ||
+            val target = real(File(files, PRIVATE)) ?: return Verdict.UNVERIFIED
+            val match = listOf(text, text.replace(QUOTING, "")).distinct().any { leads(it, start, home, target, budget) } ||
                 RecursiveRead.fromAbove(expand(text, start, home), start, home, target, budget = budget)
-        } catch (_: WalkIncomplete) { true }
+            if (match) Verdict.MATCH else Verdict.CLEAR
+        } catch (e: WalkIncomplete) { e.verdict }
     }
 
     private fun expand(text: String, start: File, home: File): String =
@@ -69,19 +85,18 @@ internal object PrivatePaths {
                 val found = ArrayList<File>()
                 for (d in at) {
                     budget.visit()
+                    val stream = budget.open(d) ?: continue
                     try {
-                        Files.newDirectoryStream(d.toPath()).use { entries ->
+                        stream.use { entries ->
                             for (entry in entries) {
                                 budget.visit()
                                 val f = entry.toFile()
                                 if (pattern.matches(f.name)) found.add(f)
                             }
                         }
-                    } catch (_: NoSuchFileException) { /* no matching directory */ }
-                    catch (_: NotDirectoryException) { /* ordinary non-directory */ }
-                    catch (_: IOException) { throw WalkIncomplete() }
-                    catch (_: DirectoryIteratorException) { throw WalkIncomplete() }
-                    catch (_: SecurityException) { throw WalkIncomplete() }
+                    } catch (_: IOException) { throw WalkIncomplete(Verdict.UNVERIFIED) }
+                    catch (_: DirectoryIteratorException) { throw WalkIncomplete(Verdict.UNVERIFIED) }
+                    catch (_: SecurityException) { throw WalkIncomplete(Verdict.UNVERIFIED) }
                 }
                 found
             }
