@@ -1568,6 +1568,7 @@ PY
 recover_guide_tab() {
   [ -z "$GUIDE_RECOVERED" ] && on_sdk_tab || return 1
   GUIDE_RECOVERED=1
+  echo "::warning::the app left the guide tab during the second-token steps; recovering once"
   echo "the app is on the SDK tab, not the guide; screen: $(grep -o ' text="[^"]\+"' ui.xml | tr '\n' ' ')"
   adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E "mCurrentFocus|mFocusedApp" || true
   adb shell dumpsys input_method 2>/dev/null | tr -d '\r' | grep -m1 mInputShown || true
