@@ -10,13 +10,15 @@ import org.json.JSONObject
 /** Read-only, OS-exposed window capabilities. No text, input actions, capture, or new permissions. */
 internal object WindowInventory {
     private const val MAX_WINDOWS = 48
-    private const val MAX_DEPTH = 24
     private const val MAX_NODES = 600
+    /** Depth cap equals the node budget: a chain cannot be deeper than its nodes, so the depth cap never cuts a real tree. */
+    internal const val MAX_DEPTH = MAX_NODES
     private const val MAX_EDGES = 2400
     internal data class Window(val display: Int, val info: AccessibilityWindowInfo, val
         root: AccessibilityNodeInfo?, val pkg: String?, val bounds: Rect)
     private data class Walk(val maxNodes: Int, val maxDepth: Int, var nodes: Int = 0,
-        var edges: Int = 0, var truncated: Boolean = false, var filtered: Boolean = false)
+        var edges: Int = 0, var truncated: Boolean = false, var filtered: Boolean = false,
+        val seen: HashSet<AccessibilityNodeInfo> = HashSet())
 
     private fun error(code: String) = JSONObject().put("error", code)
     private fun error(code: String, message: String) = JSONObject().put("error", code).put("message", message)
@@ -129,6 +131,7 @@ internal object WindowInventory {
             state.edges++
             val next = node.getChild(j)
             if (next == null) { state.filtered = true; continue }
+            if (!state.seen.add(next)) { state.filtered = true; continue }
             walk(next, w, depth + 1, state)?.let { child.put(it) }
         }
         return JSONObject().put("index", i).put("role", role).put("bounds", rect(b))
@@ -151,7 +154,7 @@ internal object WindowInventory {
         if (missing.isNotEmpty())
             return error("invalid_target", "missing or invalid required fields: ${missing.joinToString(", ")} (take all three from a11y_windows)")
         if (pkg == null || display == null || window == null) return error("invalid_target")
-        val maxDepth = (if (a.has("maxDepth")) a.opt("maxDepth") as? Int else 12)
+        val maxDepth = (if (a.has("maxDepth")) a.opt("maxDepth") as? Int else MAX_DEPTH)
             ?.takeIf { it in 0..MAX_DEPTH } ?: return error("invalid_limits")
         val maxNodes = (if (a.has("maxNodes")) a.opt("maxNodes") as? Int else 200)
             ?.takeIf { it in 1..MAX_NODES } ?: return error("invalid_limits")
@@ -166,6 +169,7 @@ internal object WindowInventory {
         if (!scan.readable) return error("tree_unavailable")
         val root = w.root ?: return error("tree_unavailable")
         val state = Walk(maxNodes, maxDepth)
+        state.seen.add(root)
         val output = walk(root, w, 0, state) ?: return error("tree_unavailable")
         // Re-resolve after fetching descendants; never return an older snapshot for a vanished,
         // replaced, resized, or re-typed target. Legacy active-window routes are not consulted.

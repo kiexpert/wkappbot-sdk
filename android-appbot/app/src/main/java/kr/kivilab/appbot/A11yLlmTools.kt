@@ -177,26 +177,13 @@ object A11yLlmTools {
 
     // ---- tree walk -------------------------------------------------------------------------------------------------
 
-    /** Depth-first walk; [visit] gets (ref, node) and returns false to stop. Returns true when the budget ended it. */
-    private fun walk(root: AccessibilityNodeInfo, budget: Int, visit: (String, AccessibilityNodeInfo) -> Boolean): Boolean {
-        var left = budget
-        var stopped = false
-        var truncated = false
-        fun go(n: AccessibilityNodeInfo, ref: String, depth: Int) {
-            if (stopped || truncated) return
-            if (left <= 0) { truncated = true; return }
-            left--
-            if (!visit(ref, n)) { stopped = true; return }
-            if (depth >= 40) return
-            for (idx in 0 until n.childCount) {
-                val c = n.getChild(idx) ?: continue
-                go(c, "$ref.$idx", depth + 1)
-                if (stopped || truncated) return
-            }
-        }
-        go(root, "0", 0)
-        return truncated
-    }
+    /**
+     * Depth-first walk shared by the a11y tree reads; [visit] gets (ref, node) and returns false to stop.
+     * Returns true when the node budget ended the walk. There is no depth cap: a Compose / WebView screen
+     * nests labelled controls 36-60+ wrapper panes deep, and the node budget alone bounds the work.
+     */
+    internal fun walk(root: AccessibilityNodeInfo, budget: Int, visit: (String, AccessibilityNodeInfo) -> Boolean): Boolean =
+        a11yTreeWalk(root, budget, { it.childCount }, { n, idx -> n.getChild(idx) }, visit)
 
     private fun nodeAt(root: AccessibilityNodeInfo, ref: String): AccessibilityNodeInfo? {
         val parts = ref.trim().split('.')
@@ -276,8 +263,8 @@ object A11yLlmTools {
         return EmptyTreeReason.Facts(total, visible, useful)
     }
 
-    /** Nested JSON with refs and only the state that differs from the default. */
-    private fun jsonNode(ref: String, n: AccessibilityNodeInfo, depth: Int, left: IntArray): JSONObject {
+    /** Nested JSON with refs and only the state that differs from the default; [left] is the node budget, there is no depth cap. */
+    private fun jsonNode(ref: String, n: AccessibilityNodeInfo, left: IntArray, seen: HashSet<AccessibilityNodeInfo>): JSONObject {
         left[0]--
         val o = JSONObject().put("ref", ref).put("class", role(n))
         n.text?.toString()?.takeIf { it.isNotEmpty() }?.let { o.put("text", ScreenSecret.nodeText(n.viewIdResourceName, it)) }
@@ -294,12 +281,13 @@ object A11yLlmTools {
         if (n.isPassword) o.put("password", true)
         val r = boundsOf(n)
         o.put("bounds", JSONArray(listOf(r.left, r.top, r.right, r.bottom)))
-        if (depth < 40 && n.childCount > 0) {
+        if (n.childCount > 0) {
             val kids = JSONArray()
             for (idx in 0 until n.childCount) {
                 if (left[0] <= 0) { o.put("truncated", true); break }
                 val c = n.getChild(idx) ?: continue
-                kids.put(jsonNode("$ref.$idx", c, depth + 1, left))
+                if (!seen.add(c)) continue
+                kids.put(jsonNode("$ref.$idx", c, left, seen))
             }
             if (kids.length() > 0) o.put("children", kids)
         }
@@ -579,7 +567,7 @@ object A11yLlmTools {
             return out
         }
         val left = intArrayOf(max)
-        val tree = jsonNode("0", root, 0, left)
+        val tree = jsonNode("0", root, left, HashSet<AccessibilityNodeInfo>().also { it.add(root) })
         val out = JSONObject().put("ok", true).put("package", root.packageName?.toString().orEmpty()).put("windowId", root.windowId)
             .put("nodes", max - left[0]).put("truncated", left[0] <= 0).put("tree", tree)
         // a tree with nothing usable in it (root only, nothing visible, nothing labelled) says why, like the empty snapshot does
@@ -1138,6 +1126,39 @@ object A11yLlmTools {
         return JSONObject().put("ok", true).put("package", root.packageName?.toString().orEmpty()).put("windowId", root.windowId)
             .put("count", arr.length()).put("matches", arr)
     }
+}
+
+/**
+ * The tree walk behind [A11yLlmTools.walk], generic over the node type so a plain JVM unit test covers it.
+ * No depth cap: the node budget ends the walk, and a node already visited is skipped once more (a cyclic or
+ * shared child), [visit] gets each node's child-index ref ("0", "0.3", "0.3.1") and returns false to stop.
+ * Returns true when [budget] ended it.
+ */
+internal fun <N> a11yTreeWalk(
+    root: N,
+    budget: Int,
+    childCount: (N) -> Int,
+    child: (N, Int) -> N?,
+    visit: (String, N) -> Boolean
+): Boolean {
+    var left = budget
+    var stopped = false
+    var truncated = false
+    val seen = HashSet<Any?>()
+    fun go(n: N, ref: String) {
+        if (stopped || truncated) return
+        if (!seen.add(n)) return
+        if (left <= 0) { truncated = true; return }
+        left--
+        if (!visit(ref, n)) { stopped = true; return }
+        for (idx in 0 until childCount(n)) {
+            val c = child(n, idx) ?: continue
+            go(c, "$ref.$idx")
+            if (stopped || truncated) return
+        }
+    }
+    go(root, "0")
+    return truncated
 }
 
 /** Which nodes the compact tree keeps. Compose reports desc-only tabs as not "visible to user", so a labelled node

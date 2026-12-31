@@ -912,7 +912,7 @@ class McpServer : Service() {
         val windowTree = tool("a11y_window_tree", "Read the structure and editor capabilities of one exact visible window from a11y_windows. No text, keyboard suggestions, screenshots, or actions.",
             JSONObject().put("packageName", JSONObject().put("type", "string"))
                 .put("displayId", intType(0, Int.MAX_VALUE)).put("windowId", intType(0, Int.MAX_VALUE))
-                .put("maxNodes", intType(1, 600)).put("maxDepth", intType(0, 24))
+                .put("maxNodes", intType(1, 600)).put("maxDepth", intType(0, WindowInventory.MAX_DEPTH))
         ).also { it.getJSONObject("inputSchema")
             .put("required", JSONArray(listOf("packageName", "displayId", "windowId")))
             .put("additionalProperties", false) }

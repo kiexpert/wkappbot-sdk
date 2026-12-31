@@ -192,17 +192,19 @@ class AppBotA11yService : AccessibilityService() {
     internal fun kakaoWindows(): List<KakaoWindow<AccessibilityNodeInfo>> =
         WindowInventory.kakaoWindows(this)
 
-    fun dumpTree(maxDepth: Int = 32): JSONObject {
+    /** [maxDepth] is the caller's optional cut; the default has no depth cap and the 2000-node budget bounds the tree. */
+    fun dumpTree(maxDepth: Int = Int.MAX_VALUE): JSONObject {
         val root = activeOrTopRoot() ?: return JSONObject().put("error", "no active window")
         val remaining = intArrayOf(2000)
-        val output = nodeToJson(root, 0, maxDepth.coerceIn(1, 32), remaining)
+        val output = nodeToJson(root, 0, maxDepth.coerceAtLeast(1), remaining, HashSet<AccessibilityNodeInfo>().also { it.add(root) })
         output.put("treeNodeBudget", 2000)
         output.put("treeNodeCount", 2000 - remaining[0])
         output.put("treeTruncated", remaining[0] == 0)
         return output
     }
 
-    private fun nodeToJson(node: AccessibilityNodeInfo, depth: Int, maxDepth: Int, remaining: IntArray): JSONObject {
+    private fun nodeToJson(node: AccessibilityNodeInfo, depth: Int, maxDepth: Int, remaining: IntArray,
+                           seen: HashSet<AccessibilityNodeInfo>): JSONObject {
         if (remaining[0] <= 0) return JSONObject().put("truncated", true)
         remaining[0]--
         val o = JSONObject()
@@ -222,7 +224,9 @@ class AppBotA11yService : AccessibilityService() {
             val kids = JSONArray()
             for (i in 0 until node.childCount) {
                 if (remaining[0] <= 0) break
-                node.getChild(i)?.let { kids.put(nodeToJson(it, depth + 1, maxDepth, remaining)) }
+                val c = node.getChild(i) ?: continue
+                if (!seen.add(c)) continue
+                kids.put(nodeToJson(c, depth + 1, maxDepth, remaining, seen))
             }
             o.put("children", kids)
         } else if (node.childCount > 0) {
@@ -242,15 +246,11 @@ class AppBotA11yService : AccessibilityService() {
         root: AccessibilityNodeInfo,
         query: String,
         limit: Int,
-        maxDepth: Int = 32,
         extra: (AccessibilityNodeInfo) -> Boolean = { true }
     ): List<AccessibilityNodeInfo> {
         val q = query.lowercase()
         val out = ArrayList<AccessibilityNodeInfo>()
-        val remaining = intArrayOf(2000)
-        fun walk(node: AccessibilityNodeInfo, depth: Int) {
-            if (remaining[0] <= 0 || out.size >= limit) return
-            remaining[0]--
+        A11yLlmTools.walk(root, 2000) { _, node ->
             val text = ScreenSecret.nodeText(node.viewIdResourceName, node.text?.toString().orEmpty())
             val desc = node.contentDescription?.toString().orEmpty()
             val id = node.viewIdResourceName.orEmpty()
@@ -258,13 +258,8 @@ class AppBotA11yService : AccessibilityService() {
                 extra(node)) {
                 out.add(node)
             }
-            if (depth >= maxDepth) return
-            for (i in 0 until node.childCount) {
-                if (remaining[0] <= 0 || out.size >= limit) return
-                node.getChild(i)?.let { walk(it, depth + 1) }
-            }
+            out.size < limit
         }
-        walk(root, 0)
         return out
     }
 
@@ -391,9 +386,9 @@ class AppBotA11yService : AccessibilityService() {
 
     /**
      * Visible, enabled, skip-labelled nodes of [root]'s window. The framework's own id and text
-     * lookups run inside the app and are not bound by our walk's depth and node budget (YouTube's
-     * player overlay can sit deeper than 32 levels under the watch page); the bounded walk is kept as
-     * the fallback for labels those lookups miss.
+     * lookups run inside the app and are not bound by our walk's node budget (YouTube's player
+     * overlay can sit deep under the watch page); the bounded walk is kept as the fallback for
+     * labels those lookups miss.
      */
     private fun skipLabelNodes(
         root: AccessibilityNodeInfo,
@@ -413,7 +408,7 @@ class AppBotA11yService : AccessibilityService() {
         for (id in YoutubeSkipAd.youtubeSkipViewIds) runCatching { add(root.findAccessibilityNodeInfosByViewId(id)) }
         for (word in YoutubeSkipAd.skipSearchWords) runCatching { add(root.findAccessibilityNodeInfosByText(word)) }
         if (found.isNotEmpty()) return found
-        return matchNodes(root, "", MAX_SKIP_HITS, maxDepth = 64, extra = ::eligible)
+        return matchNodes(root, "", MAX_SKIP_HITS, ::eligible)
     }
 
     /**
@@ -503,11 +498,17 @@ class AppBotA11yService : AccessibilityService() {
         val root = activeOrTopRoot() ?: return NodeWriteCode.STALE_WINDOW
         if (!inScope(root)) return NodeWriteCode.STALE_WINDOW
         val candidates = ArrayList<AccessibilityNodeInfo>(2)
+        val seen = HashSet<AccessibilityNodeInfo>()
         var remaining = 2000
         var complete = true
-        fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+        fun walk(n: AccessibilityNodeInfo?) {
             if (candidates.size >= 2) return
-            if (n == null || remaining-- <= 0 || depth > 32) {
+            if (n == null) {
+                complete = false
+                return
+            }
+            if (!seen.add(n)) return
+            if (remaining-- <= 0) {
                 complete = false
                 return
             }
@@ -517,10 +518,10 @@ class AppBotA11yService : AccessibilityService() {
                     if (remaining <= 0) complete = false
                     break
                 }
-                walk(n.getChild(i), depth + 1)
+                walk(n.getChild(i))
             }
         }
-        walk(root, 0)
+        walk(root)
         if (candidates.size > 1) return NodeWriteCode.AMBIGUOUS_TARGET
         // a unique match is typed even when the walk was cut short; the search only reports INCOMPLETE_TREE when it found nothing
         if (!complete && candidates.isEmpty()) return NodeWriteCode.INCOMPLETE_TREE
