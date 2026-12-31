@@ -24,6 +24,9 @@ internal class McpDispatcher(
 ) {
     internal val flows = FlowDispatch(backend)
 
+    /** Running background-task count for the precheck block of core_status. */
+    fun activeTaskCount(): Int = tasks.runningCount()
+
     /** JSON-RPC dispatch. Returns null for notifications (no id). `token` identifies the caller for the registry -- never logged or echoed back. */
     fun dispatch(raw: String, token: String, ownerGitOAuth: Boolean = false,
                  publicBase: String? = null, callerUid: Int? = null, callerPackage: String? = null,

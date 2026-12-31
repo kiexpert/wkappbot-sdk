@@ -86,4 +86,11 @@ internal object OwnerGitLoginStatus {
         if (hasRefresh && refreshExpires > 0) put("refreshExpiresAt", refreshExpires)
         if (renewedAt > 0) put("lastRenewedAt", renewedAt)
     }
+
+    /** The three-word precheck state for core_status: enrolled, expired or none (a pending renewal reads as expired). */
+    fun precheckState(local: Local): String = when (local) {
+        Local.ENROLLED -> "enrolled"
+        Local.EXPIRED, Local.RENEW_PENDING -> "expired"
+        else -> "none"
+    }
 }

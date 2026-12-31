@@ -256,4 +256,26 @@ class AiMailboxTest {
         assertTrue(box.send(null, "addr-b", "owner", "k5").ok)
         assertEquals(null, box.receive("b").last().fromId)
     }
+
+    @Test fun precheckCountersFollowLeasesAndQueuedMessagesWithoutIdentity() {
+        val to = peer("alice")
+        peer("bob")
+        assertEquals(2, box.recipientCount())
+        assertEquals(0, box.activeLeaseCount())
+        assertFalse(box.anyWakeTarget())
+        assertTrue(box.send(null, to, "one", "k1").ok)
+        assertTrue(box.send(null, to, "two", "k2").ok)
+        assertEquals(2, box.queuedCount())
+        val notes = box.receive("alice", wake = WakeTarget("com.example.app", "input", "send", "ping"))
+        assertEquals(2, notes.size)
+        assertEquals(1, box.activeLeaseCount())
+        assertTrue(box.anyWakeTarget())
+        assertEquals("fetched but unacknowledged still counts as queued", 2, box.queuedCount())
+        for (n in notes) assertEquals("delivered", box.ack("alice", n.id).state)
+        assertEquals(0, box.queuedCount())
+        now += AiMailbox.LEASE_MS
+        assertEquals(0, box.activeLeaseCount())
+        assertEquals(2, box.recipientCount())
+        assertTrue(box.anyWakeTarget())
+    }
 }

@@ -35,6 +35,17 @@ object DeviceChecks {
             PackageManager.PERMISSION_GRANTED
     }
 
+    /** Whether this app may draw over other apps (the browser lens and eye overlay). Read-only. */
+    fun canDrawOverlays(ctx: Context): Boolean = runCatching { Settings.canDrawOverlays(ctx) }.getOrDefault(false)
+
+    /** The Shizuku package whose installation the precheck reports (installed or not only; no service state). */
+    const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+
+    /** Whether the Shizuku app is installed: a package lookup only (the manifest queries this exact package). */
+    fun isShizukuInstalled(ctx: Context): Boolean = runCatching {
+        ctx.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0); true
+    }.getOrDefault(false)
+
     /** True for a debug build (AGP sets this manifest flag); never a Play Store signing fact. */
     fun isDebugBuild(ctx: Context): Boolean =
         (ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0

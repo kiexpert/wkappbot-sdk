@@ -20,7 +20,7 @@
     <!-- Exact target for the owner-requested launch workflow; no broad package visibility. -->
     <queries>
         <package android:name="com.kakao.talk" />
-        <!-- wkadb_status: the Shizuku install check (package only, read-only). -->
+        <!-- wkadb_status: the Shizuku install check (package only, read-only). precheck only reports whether the Shizuku app is installed; no service state is read. -->
         <package android:name="moe.shizuku.privileged.api" />
         <!-- app_list and app_launch: every app with a launcher icon (without this Android 11+ shows only system apps). -->
         <intent>

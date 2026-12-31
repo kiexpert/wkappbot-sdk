@@ -1058,7 +1058,9 @@ class McpServer : Service() {
         if (name == "core_status") return textResult(CoreHost.status(applicationContext)
             .put("shell", ShellTool.status(applicationContext))
             .put("runtimes", RuntimeHost.status(applicationContext))
-            .put("refusedConnections", OAuthClientRules.refusedReport()).toString(), false)
+            .put("refusedConnections", OAuthClientRules.refusedReport())
+            .put("precheck", PrecheckStatus.read(applicationContext, dispatcher.activeTaskCount(), ProcBroker.activeProgramCount()))
+            .toString(), false)
         // Core-first: an accessibility verb the core exports is answered by the core, not by the app's temporary copy (CoreRoute).
         if (CoreRoute.routable(name)) {
             val listed = CoreHost.toolsListJson(applicationContext)

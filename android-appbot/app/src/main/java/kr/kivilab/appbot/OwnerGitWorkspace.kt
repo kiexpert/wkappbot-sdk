@@ -137,6 +137,35 @@ internal object OwnerGitWorkspace {
         SignInCause.of(saved(state, target), config, target, System.currentTimeMillis(), nativeGit,
             renewPending = renewPending, isPat = tokenPattern::matches)
 
+    /**
+     * The non-secret login state word for core_status: enrolled, expired or none. Reads the local store only: no
+     * renewal attempt, no login prompt and no GitHub request.
+     */
+    fun loginState(ctx: Context): String = synchronized(lock) {
+        val local = runCatching {
+            val state = prefs(ctx)
+            val config = githubSignIn
+            val token = state.getString("token", null).orEmpty()
+            val entry = bindings(state).selected()
+            val repo = entry?.repo.orEmpty()
+            val branch = entry?.let { OwnerGitBranch.stored(it.branch, it.exact) }
+            val lease = entry?.lease.orEmpty()
+            val bindingValid = repositoryPattern.matches(repo) && branch != null &&
+                runCatching { UUID.fromString(lease).toString() == lease }.getOrDefault(false)
+            val credential = when {
+                token.isEmpty() -> OwnerGitLoginStatus.Credential.NONE
+                tokenPattern.matches(token) -> OwnerGitLoginStatus.Credential.PAT
+                GitHubOwnerAuth.isUserToken(token) -> OwnerGitLoginStatus.Credential.APP_USER
+                else -> OwnerGitLoginStatus.Credential.UNKNOWN
+            }
+            val appMatches = config != null && config.clientId == state.getString("githubClient", null) &&
+                (entry?.id ?: 0) > 0
+            OwnerGitLoginStatus.evaluate(true, bindingValid, credential, appMatches,
+                state.getLong("issued", 0), state.getLong("expires", 0), System.currentTimeMillis())
+        }.getOrDefault(OwnerGitLoginStatus.Local.NONE)
+        OwnerGitLoginStatus.precheckState(local)
+    }
+
     /** Why a write for [target] cannot work with what is saved, or null. A due renewal runs first. An unreadable store stays with the call itself. */
     fun signInProblem(ctx: Context, target: String?, nativeGit: Boolean = false): SignInCause? = synchronized(lock) {
         val config = githubSignIn ?: return@synchronized null

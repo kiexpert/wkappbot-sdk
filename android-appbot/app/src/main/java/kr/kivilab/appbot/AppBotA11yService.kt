@@ -83,6 +83,12 @@ class AppBotA11yService : AccessibilityService() {
         // button must be pressed the moment it appears, not whenever an AI next happens to call
         // a11y_tree.
         event ?: return
+        // Metadata-only screen watch: a focus or keyboard (IME) change refreshes the precheck snapshot off the main
+        // thread (package, window id, display id, IME visibility/package/bounds; never text, suggestions or passwords).
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            ScreenMetaWatch.onWindowEvent(this)
+        }
         val packageName = event.packageName?.toString() ?: return
         if (YoutubeSkipAd.targetPackageMatches(this, packageName)) {
             onSkipAdEvent(packageName, event.windowId)
