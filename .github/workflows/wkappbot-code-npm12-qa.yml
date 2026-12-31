@@ -60,11 +60,16 @@ jobs:
           MODE: ${{ matrix.mode }}
         run: |
           if command -v claude >/dev/null 2>&1; then echo "::error::this runner already has a claude: not a clean machine"; exit 1; fi
-          u="$RUNNER_TEMP/newuser"; mkdir -p "$u/AppData/Roaming" "$u/AppData/Local" "$u/prefix"
+          # a unix path: a drive colon would split PATH and break the shims of npm
+          u="$(cygpath -u "$RUNNER_TEMP")/newuser"; mkdir -p "$u/AppData/Roaming" "$u/AppData/Local" "$u/prefix"
           export HOME="$u" USERPROFILE="$(cygpath -w "$u")" APPDATA="$(cygpath -w "$u/AppData/Roaming")"
           export LOCALAPPDATA="$(cygpath -w "$u/AppData/Local")" npm_config_prefix="$(cygpath -w "$u/prefix")"
           export PATH="$u/prefix:$PATH"
           if [ "$MODE" = control ]; then
+            # first what npm 12 does on its own (measured, not judged), then with the script allowed
+            npm i -g @anthropic-ai/claude-code
+            echo "without permission: claude.exe is $(stat -c %s "$u/prefix/node_modules/@anthropic-ai/claude-code/bin/claude.exe" 2>/dev/null || echo missing) bytes"
+            npm uninstall -g @anthropic-ai/claude-code
             npm i -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code
           else
             spec="${PACKAGE:-wkappbot-code@$VERSION}"; echo "installing $(basename "$spec")"
