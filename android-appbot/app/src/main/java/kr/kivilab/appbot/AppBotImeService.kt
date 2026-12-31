@@ -229,7 +229,17 @@ class AppBotImeService : InputMethodService() {
                 if (current && acceptsCaptions(currentInputEditorInfo) &&
                     editor === currentInputEditorInfo && connection === currentInputConnection) {
                     // Do not retry a failed or invalid connection, and never send an editor action.
-                    try { connection.commitText(entry.displayedText(), 1) } catch (_: RuntimeException) { }
+                    // commitText replaces the editor's composing region, so finish it first: the Korean
+                    // word still being composed (and its spacing) stays, then the caption follows it.
+                    try {
+                        ImeTextCommit.afterComposing(
+                            entry.displayedText(),
+                            beginBatchEdit = { connection.beginBatchEdit() },
+                            endBatchEdit = { connection.endBatchEdit() },
+                            finishComposing = { connection.finishComposingText() },
+                            commit = { value, cursor -> connection.commitText(value, cursor) },
+                        )
+                    } catch (_: RuntimeException) { }
                 }
                 loadStrip()
             }
@@ -245,7 +255,14 @@ class AppBotImeService : InputMethodService() {
     fun typeText(text: String, compose: Boolean = false): String {
         val ic = currentInputConnection ?: return jsonError("no input connection")
         return try {
-            val accepted = if (compose) ic.setComposingText(text, 1) else ic.commitText(text, 1)
+            val accepted = if (compose) ic.setComposingText(text, 1)
+                else ImeTextCommit.afterComposing(
+                    text,
+                    beginBatchEdit = { ic.beginBatchEdit() },
+                    endBatchEdit = { ic.endBatchEdit() },
+                    finishComposing = { ic.finishComposingText() },
+                    commit = { value, cursor -> ic.commitText(value, cursor) },
+                )
             if (accepted) JSONObject().put("ok", true).put("len", text.length).toString()
             else jsonError("editor rejected text")
         } catch (e: Exception) {

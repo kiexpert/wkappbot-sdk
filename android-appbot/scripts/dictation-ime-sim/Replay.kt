@@ -1,13 +1,20 @@
 import java.util.ArrayDeque
+import kr.kivilab.appbot.ImeTextCommit
 import kr.kivilab.appbot.ui.WhisperImeReviewHint
 import kr.kivilab.appbot.ui.SpeakerImeButtonProjection
 import kr.kivilab.appbot.ui.VoiceHangulReview
 
 private class InputConnection {
     val committed = mutableListOf<String>()
+    val calls = mutableListOf<String>()
+    var batchAccepted = true
+    fun beginBatchEdit(): Boolean { calls += "beginBatchEdit"; return batchAccepted }
+    fun endBatchEdit() { calls += "endBatchEdit" }
+    fun finishComposingText() { calls += "finishComposingText" }
     fun commitText(text: String, cursor: Int): Boolean {
         check(cursor == 1)
         committed += text
+        calls += "commitText:$text"
         return true
     }
 }
@@ -139,6 +146,30 @@ fun main() {
             r.start(); r.finishWork(); r.tick()
             check(r.reads == 0 && r.reviewReads == 0 && r.button() == null)
             check("검토 대기" !in r.header())
+        },
+        "caption-tap-ends-composing-before-commit" to {
+            val r = Replay(); r.start(); r.finishWork()
+            checkNotNull(r.button())(); r.finishWork()
+            val connection = r.currentInputConnection!!
+            check(connection.calls == listOf("beginBatchEdit", "finishComposingText",
+                "commitText:다음 정류장은 City Hall입니다.", "endBatchEdit"))
+            check(connection.committed == listOf("다음 정류장은 City Hall입니다."))
+        },
+        "caption-tap-ends-batch-only-when-the-editor-accepted-it" to {
+            val r = Replay()
+            r.currentInputConnection!!.batchAccepted = false
+            r.start(); r.finishWork()
+            checkNotNull(r.button())(); r.finishWork()
+            val connection = r.currentInputConnection!!
+            check(connection.calls == listOf("beginBatchEdit", "finishComposingText",
+                "commitText:다음 정류장은 City Hall입니다."))
+        },
+        "empty-caption-never-ends-composing-or-commits" to {
+            val r = Replay()
+            r.sentences = listOf(PrivateDictationArchive.Entry(""))
+            r.start(); r.finishWork()
+            checkNotNull(r.button())(); r.finishWork()
+            check(r.currentInputConnection!!.calls.isEmpty())
         },
         "review-mark-is-label-only-never-committed" to {
             val r = Replay()
