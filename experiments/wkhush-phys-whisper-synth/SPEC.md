@@ -129,13 +129,6 @@
 | coda_type, coda_tail_ms, coda_detail | str, float\|null, bool | v3: `open|plosive|nasal|liquid`, 폐쇄음 release tail 길이, v3 코다 음향 적용 여부 |
 | snr_db, bg_noise | float\|null, str\|null | 배경 노이즈 SNR과 `car_lowband` |
 | vowel_target_rms_dbfs | float | 강도 반영 모음 목표 RMS |
-| age_group | str\|null | v4: `adult_male`/`adult_female`/`child`/`elder_male`/`elder_female` (legacy 경로는 `null`) |
-| tract_len_cm | float | v4: 성도 길이 8.5–21.0 cm (기본 17.5) |
-| lip_rounding | float | v4: 입술 둥굴리기 0–1 (기본 0.0) |
-| nasality | float | v4: 비강 커플링 0–1 (기본 0.0) |
-| jitter, shimmer | float | v4: 성대 주기/진폭 변동 (0–0.05 / 0–0.30; 유성 음원에만) |
-| wall_loss | float | v4: 연조직 구강벽 손실 0–1 (기본 0.0, 프리셋 0.25–0.50) |
-| formant_nonlinear | bool | v4: F2..F4 압축 스케일 옵션 (기본 false) |
 | wav_sha256 | str | WAV 바이트 SHA-256 |
 
 ## 5. 3대 훈련 프리셋
@@ -184,21 +177,12 @@ python phys_whisper_synth.py                       # 사용법 출력, exit 0 (C
 python phys_whisper_synth.py --preset breathy_voiced --count 4 --seed 20261230 --out-dir out
 python phys_whisper_synth.py --preset all --count 8 --seed 20261230 --out-dir out --wav --snr-db 10
 python phys_whisper_synth.py --preset whisper-multitempo --count 2 --seed 20261230 --out-dir out --wav  # v3: 3N 샘플
-# v4: 5군집(all-demographics) 원샷, 각 count개 (5N 샘플), 매칭 시드·음절
-python phys_whisper_synth.py --preset all-demographics --count 2 --seed 20261230 --out-dir out --wav
-python phys_whisper_synth.py --age-group elder_female --whisper --count 2 --seed 20261230 --out-dir out
-python phys_whisper_synth.py --age-group child --tract-len-cm 10.0 --formant-nonlinear --wall-loss 0.3 --out-dir out
-python phys_whisper_synth.py --preset breathy_voiced --count 2 --tract-len-cm 14.1 --lip-rounding 0.4 --nasality 0.3 --jitter 0.02 --shimmer 0.1 --wall-loss 0.45 --out-dir out
 ```
 
 - `--out-dir`에 `labels.jsonl` 작성. `--wav` 시 샘플별 WAV도 작성(커밋 금지).
 - `--snr-db`는 세 프리셋 모두에 배경 노이즈를 섞는다.
 - v3: `--preset whisper-multitempo`(순수 무성 속삭 × tempo 0.7/1.0/1.5, `--count N` → 3N 샘플),
   `--legacy-coda`(v2 코다 바이트 동일).
-- v4: `--preset all-demographics`(5군집 × count) 또는 `--age-group <id>`(단일 군집),
-  `--whisper`(f0=null 순수 무성으로 같은 군집 생성), 및 해부 인수 `--tract-len-cm`,
-  `--lip-rounding`, `--nasality`, `--jitter`, `--shimmer`, `--wall-loss`,
-  `--formant-nonlinear`(비군집 프리셋에도 오버레이 가능).
 
 ## 9. CI 라우팅 메모
 
@@ -413,75 +397,3 @@ python phys_whisper_synth.py --preset breathy_voiced --count 2 --tract-len-cm 14
 
 - 기존 `test_phys_whisper_synth.py` 11/11 + `test_hangul_weighted.py` 11/11 = **22/22 무회귀**.
 - 합계 **30/30 PASS** (`-O` 동일, ASCII 출력), WAV 커밋 0, `public-safety-scan` 0 hits.
-
----
-
-# v4 — 남·여·아이·노인(4+1 군집) + 구강/성도 구조 물리 모델
-
-`#1652`(v3) 위에 스택된 v4 확장. 모든 v4 파라미터는 **옵트인**이고 중립 기본값
-(`tract_len_cm=17.5, lip_rounding=0, nasality=0, jitter=0, shimmer=0, wall_loss=0,
-formant_nonlinear=false`)에서는 v1/v2/v3 합성과 **바이트 단위로 동일**하다(기존 30/30 무회귀).
-
-## 19. 구강/성도 물리 파라미터
-
-| 파라미터 | 범위(기본) | 물리 모델 |
-|---|---|---|
-| `tract_len_cm` | 8.5–21.0 (17.5) | `s = 17.5 / tract_len_cm`. 포먼트 F1/F2/F3/F4 **중심과 대역폭**을 같은 `s`로 스케일. 비중립이면 F4 공명기(기본 3400 Hz, BW 240, gain 0.22)가 합류해 4공명기 필터가 된다. 어른 남성 17.5 / 여성 14.1 / 아이 10.8 / 노인 남 17.8 / 노인 여 14.5 cm. |
-| `formant_nonlinear` | bool (false) | `m_k = 1 + (s-1)·gamma_k`, gamma = (1.0, 0.92, 0.80, 0.70): F1은 그대로 두고 F2–F4를 압축(짧은 아이 성도에서 F3/F4 과도 상승 방지). |
-| `lip_rounding` | 0–1 (0.0) | 실효 성도 길이 `L_eff = L·(1 + 0.12·r_eff)` → `s = 17.5/L_eff`. `r_eff = lip_rounding`(우/오) 또는 `0.6·lip_rounding`(다른 모음): F1–F4를 낮춤. |
-| `nasality` | 0–1 (0.0) | 비음 공명(pole) 275 Hz(BW 90) 병렬 공명을 0.80·nasality로 가산, 구강-비강 반공명 노치 1 kHz(BW 260, notch depth 0.55·nasality) 혼합. f0=null 속삭임에도 적용. |
-| `wall_loss` | 0–1 (0.0, 프리셋 0.25–0.50) | 연조직 구강벽 손실(강체 쇠파이프 아님): `B_eff = B_scale·(1 + wall_loss·k_band)`, k=(1.0, 0.55, 0.32, 0.20) F1>F2>F3>F4, **중심은 이동 없음**. 추가로 1차 저역통과 고역 감쇠(절단 5.2 kHz → 2.2 kHz, wall_loss 0→1). 비중립이면 F4 합류. |
-| `jitter` | 0–0.05 (0.0) | 유성 성문원 전용. 성대 주기마다 N(0,1) 균일 대신 `u∈[-1,1]`로 `T_k = T0·(1 + jitter·u)` (순간 F0 = `f0/T_k`), 위상 연속. `f0=null` 속삭임에는 주기 운동이 없어 무변화. |
-| `shimmer` | 0–0.30 (0.0) | 같은 성대 주기마다 진폭 `1 + shimmer·w` (`w∈[-1,1]`). 전용 시드 RNG `seed ^ 0x4A17`으로 결정론 유지. |
-
-- 실측(`아`, voiced f0=120/br=0.3): 성도 21→8.5 cm에서 F1 대역 중심 **672 → 804(17.5) → 994 → 1281 → 1648 Hz**, F2 **1027 → 1249 → 1557 → 2014 → 2511 Hz**, F3 **2116 → 2565 → 3117 → 4043 → 5194 Hz**, F4 **2788 → 4282 → 5659 → 6485 Hz** (기대 중심에서 ±8% 내). 아이(10.8) 비선형: F3 4051→3741 Hz(F2 1944→1885, F4 5509→4877), F1/F2는 그대로.
-- `lip_rounding` 0→0.5→1.0 F2 비: **아 1.000/0.975/0.932, 우 1.000/0.927/0.884** (원순 모음에서 더 크게 하향).
-- `nasality` 0→0.5→1.0: 저역(220–330 Hz) 비 **0.0023 → 0.1126 → 0.2955**, 노치(850–1150 Hz) 비 **0.0321 → 0.0249 → 0.0158**. 속삭임에서도 저역 비 0.0000 → 0.0278, voicing < 0.25.
-- `wall_loss` 0→0.35→0.5→1.0: F1 첨예도(±45 Hz/±22% 대역 비) **0.566 → 0.511 → 0.492 → 0.440**, 고역(3.5–7.8 kHz) 비 **0.0105 → 0.0077 → 0.0069 → 0.0037** (속삭임 고역 비 0.0587 → 0.0265), F1 대역폭 ×2.0 (wall_loss=1).
-- `jitter` 0→0.05: 하모닉 voicing coherence 0.660 → 0.062. `shimmer` 0→0.30: 20 ms 블록 RMS CV 0.044 → 0.120.
-
-## 20. 5군집 프리셋 (`--preset all-demographics` / `--age-group`)
-
-| age_group | tract_len_cm | f0_hz | breath_ratio | spectral_tilt | tempo | jitter | shimmer | wall_loss |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `adult_male` | 17.5 | 120.0 | 0.20 | −0.20 (낮은/어두운) | 1.00 | 0.008 | 0.03 | 0.35 |
-| `adult_female` | 14.1 | 215.0 | 0.32 | +0.25 (밝은) | 1.00 | 0.010 | 0.04 | 0.35 |
-| `child` | 10.8 | 300.0 | 0.10 (맑은 성문) | +0.20 | 1.00 | 0.006 | 0.02 | 0.25 |
-| `elder_male` | 17.8 | 112.0 | 0.42 | −0.30 (노화로 어두움) | **1.18** | 0.020 | 0.15 | 0.50 |
-| `elder_female` | 14.5 | 180.0 | 0.48 | +0.05 (밝기 감소) | **1.18** | 0.022 | 0.17 | 0.50 |
-
-- `--preset all-demographics --count N`: 5군집 × N = **5N 샘플**. index i는 5군집 모두에서 **같은 seed와 같은 핵심 CV 음절**(DEMO_SYLLABLES 16개: 가/나/다/라/마/바/사/아/자/하/고/구/기/노/도/보)을 공유한다 → 매칭 비교.
-- `--age-group <id>`: 단일 군집만. `--whisper`와 조합하면 같은 성도/프리셋 해부 메타를 유지한 채 `f0_hz=null, breath_ratio=1.0` 무성 속삭임으로 생성.
-- 개별 해부 CLI 인수(`--tract-len-cm` 등)는 프리셋 값을 덮어쓴다. `--preset all-demographics`와 `--age-group` 동시 지정은 오류(exit 2).
-- 라벨: `age_group`, `tract_len_cm`, `lip_rounding`, `nasality`, `jitter`, `shimmer`, `wall_loss`, `formant_nonlinear`, `demographic_index`(+ `--whisper`면 `whisper:true`). sample_id `all-demographics-<group>-<index:04d>`.
-- 실측(seed 20261230, count 2): f0 추정 성인남 119.7 / 성인여 213.8 / 아이 298.1 / 노인남 111.9 / 노인여 179.8 Hz; 스펙트럼 중심 아이 1252 > 성인여 1184 > 성인남 795 Hz; 노인 tempo 1.18로 길이 ×1.18; 노인 voicing coherence 하락(남 0.839→0.394, 여 0.602→0.274).
-
-## 21. v4 교차 불변성 실측 — wkhush 5군집 매트릭스 (`results/wkhush_v4_demographics_matrix.json`)
-
-- 로컬 측정: origin/main `3a6458d`의 wkhush **0.3.2 (ABI 4)** 빌드(`zig c++ -O3 -std=c++20 -pthread -ffp-contract=off`), PR #1654(`--ortho`) 미머지라 기본 8밴드 Top-5 토큰 + `--hint-calib`. flags `--shorthand --jsonl --fingerprints --phase0 --fast`.
-- 입력: 16 핵심 CV 음절 × 5군집 × 2 seed(20261230/20261231) × voiced/whisper = 320클립(완전 합성, clean, WAV 커밋 0).
-- **accepted**: voiced 80/80, whisper 80/80 (그룹별 16/16, active 행 1.00/클립).
-- **Top-5 토큰(8밴드, 순서 일치율)**: voiced 교차군집 평균 **0.0875** (같은 성별 성인↔노인: 남 0.1875, 여 0.375; 남↔여 0.3125; **아이↔누구나 0.00**). 그룹 내 다른 seed 일치 0.725 → 하락은 seed 잡음이 아니라 해부 이동 탓.
-- **Top-5 집합(상위 5밴드 집합) 일치율**: voiced 평균 **0.631** (남↔여 0.62, 남↔노인남 0.88, 여↔노인여 0.88, 아이 0.50–0.62), whisper 평균 **0.444** (아이↔누구나 **0.00** — 짧은 성도의 F1 1296 Hz가 1021–1397 밴드 경계를 넘어 감).
-- **speaker_hint (`--hint-calib`)**: 교차군집 평균 0.013(voiced)/0.063(whisper)로 거의 0 → 서로 다른 군집을 다른 화자 태그로 본다. 단, 그룹 내 다른 seed 끼리도 일치 0.00–0.44(평균 0.175/0.238), 그룹별 고유 hint 7–13/16(기본 6–13) → hint는 클립별 태그이지 안정적인 군집·음절 id가 아니다.
-- **강점**: wkhush 검출/수락은 성도·화자 변동에 80/80로 견고; 남↔여↔노인 voiced Top-5 집합 보존.
-- **붕괴 지점**: ① 아이(짧은 성도·높은 F1–F4) — voiced 순서 0.00, whisper 집합 0.00. ② 노인 거칠기(jitter/shimmer)·기식·wall_loss — 같은 성별 성인끼리도 순서 0.19/0.38. ③ whisper는 상위 밴드(B5–B7) 순위 불안정으로 voiced보다 집합 일치 하락(0.444 vs 0.631).
-- 한계: 물리 대리 합성(사람 녹음 아님) · 잡음(SNR) 조건 미포함 · 기본 Top-5 토큰만(직교 `--ortho` 비트는 #1654 머지 후).
-
-## 22. v4 계약 테스트 (`test_v4_anatomy.py`, 9/9 PASS) + 무회귀
-
-| # | 계약 | 실측 |
-|---|---|---|
-| 1 | 중립 기본값 v1/v2/v3 바이트 동일·v4 메타 키·범위 검증 | PCM/sha 동일, 검증 9건 |
-| 2 | 성도 길이 단조(F1–F4↑)·대역폭 스케일·비선형 F2–F4 압축 | F1 672→1648, F3 4051→3741 |
-| 3 | `lip_rounding` F1–F3 하향·원순 모음 강화 | F2 비 아 0.932 < 우 0.884 |
-| 4 | `nasality` 저역 공명↑·1 kHz 노치↓·속삭임 유지 | 저역 0.0023→0.2955, 노치 0.0321→0.0158 |
-| 5 | **`wall_loss` F1 첨예도↓·고역↓·F1>F2>F3>F4 대역폭 확대** | 첨예도 0.566→0.440, 고역 0.0105→0.0037 |
-| 6 | jitter 하모닉 응집 저하·shimmer 블록 CV↑·속삭임 무변·결정론 | voicing 0.660→0.062, CV 0.044→0.120 |
-| 7 | 5군집 프리셋·`all-demographics` 결정론·wav 바이트·F0·중심·tempo·노인 차이 | 10샘플, 5/5, F0 119.7–298.1 Hz |
-| 8 | 순수 속삭임(f0=null) × 5군집 무회귀 | 10샘플, 최악 voicing 0.0813 |
-| 9 | v4 시드 결정론·로컬 공개 안전 마커 0·WAV 0 | hits 0, wav 0 |
-
-- 기존 v1 11/11 + v2 11/11 + v3 8/8 = **30/30 무회귀**, 합계 **39/39 PASS** (`-O` 동일, ASCII 출력). WAV 커밋 0, `public-safety-scan` 0 hits.
-- 한계(정직): 물리 대리 합성(실제 사람 성대/음색·조음 결합·자연 운율 아님). 비음 포/노치·연조직 감쇠·jitter/shimmer는 1차 대리 모델이고, 받침 코다·초성 자음 대역은 성도 스케일 대상이 아니며(모음 핵만), `hangul_weighted.py` 11,172 음절 CLI에는 v4 군집 인수를 배선하지 않았다.
-

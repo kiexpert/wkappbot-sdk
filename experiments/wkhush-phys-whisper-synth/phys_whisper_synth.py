@@ -27,33 +27,12 @@ recognizer.
 Note: the spec/label field "tempo" is a duration multiplier for every
 segment (0.7 = fast / 1.0 = original / 2.5 = slow), NOT a playback speed.
 
-v3:
+v3 (this revision):
   * --preset whisper-multitempo: one-shot pure whisper (f0_hz=null,
     breath_ratio=1.0) at 3 tempos 0.7 / 1.0 / 1.5, matched triplets.
   * distinct ㅐ/ㅔ formants; v3 coda acoustics (open / plosive release tail /
     nasal low-frequency resonance / liquid formant transition) controlled by
     spec "coda_detail" (default true; --legacy-coda restores v2 bytes).
-
-v4 (this revision) -- demographics (adult male/female, child, elder male/
-    female) + a physical oral/vocal-tract anatomy model, all opt-in and
-    byte-identical at the neutral default:
-  * tract_len_cm (8.5..21.0 cm, default 17.5 adult male): scale s = 17.5/L
-    multiplies formant centres and bandwidths F1/F2/F3/F4; optional
-    formant_nonlinear compresses F2..F4 (gamma 0.92/0.80/0.70) so a short
-    child tract does not push the upper formants unrealistically high.
-  * lip_rounding (0..1): effective tract lengthening, stronger on rounded
-    vowels (우/오) -> F1/F2/F3/F4 down.
-  * nasality (0..1): nasal pole (~275 Hz) coupling + oral-nasal
-    antiresonance notch (~1 kHz) proxy.
-  * wall_loss (0..1): soft oral-tissue wall loss -- F1 > F2 > F3 > F4
-    bandwidth widening (B_eff = B*(1 + wall_loss*k_band)) plus a smooth
-    high-frequency tissue damping roll-off (one-pole low-pass).
-  * jitter (0..0.05) / shimmer (0..0.30): deterministic per-glottal-cycle
-    period / amplitude variation of the voiced source (no effect on f0=null
-    whisper, which has no vocal-fold periodicity).
-  * --age-group <adult_male|adult_female|child|elder_male|elder_female> and
-    --preset all-demographics (all 5 profiles, matched seed/syllable);
-    --whisper turns any profile into the voiceless (f0_hz=null) whisper.
 
 No-argument run prints usage and exits 0 (Windows script self-test guard).
 """
@@ -76,86 +55,6 @@ STRENGTHS = ("normal", "weak", "ultra_weak")
 PRESETS = ("breathy_voiced", "pure_whisper_no_f0", "weak_consonant_t0")
 MULTITEMPO_PRESET = "whisper-multitempo"
 MULTITEMPO_TEMPOS = (0.7, 1.0, 1.5)
-
-# ---------------------------------------------------------------------------
-# v4: demographics + oral/vocal-tract anatomy physical model (opt-in)
-# ---------------------------------------------------------------------------
-DEMOGRAPHIC_PRESET = "all-demographics"
-DEMOGRAPHIC_GROUPS = ("adult_male", "adult_female", "child", "elder_male", "elder_female")
-
-# Five deterministic demographic source-filter profiles.  tract_len_cm follows
-# the adult-male 17.5 cm reference and typical female (14.1 cm) / child
-# (10.8 cm) vocal-tract lengths; elder speakers keep their sex-typical tract
-# with slight atrophy (17.8 / 14.5 cm), lowered F0, larger jitter/shimmer,
-# more breathiness, a darker (aged) spectral tilt and a 1.18x slower tempo
-# (tempo is a duration multiplier: 1.18 = 18% longer segments).  wall_loss is
-# the soft oral-tissue wall loss (0 = rigid pipe, 1 = heavily damped): mild in
-# adults, lower in children (more compliant tissue), higher in elders.
-DEMOGRAPHIC_PRESETS = {
-    "adult_male": {
-        "tract_len_cm": 17.5, "f0_hz": 120.0, "breath_ratio": 0.20,
-        "spectral_tilt": -0.20, "tempo": 1.0, "jitter": 0.008, "shimmer": 0.03,
-        "nasality": 0.0, "lip_rounding": 0.0, "wall_loss": 0.35,
-        "formant_nonlinear": False},
-    "adult_female": {
-        "tract_len_cm": 14.1, "f0_hz": 215.0, "breath_ratio": 0.32,
-        "spectral_tilt": 0.25, "tempo": 1.0, "jitter": 0.010, "shimmer": 0.04,
-        "nasality": 0.0, "lip_rounding": 0.0, "wall_loss": 0.35,
-        "formant_nonlinear": False},
-    "child": {
-        "tract_len_cm": 10.8, "f0_hz": 300.0, "breath_ratio": 0.10,
-        "spectral_tilt": 0.20, "tempo": 1.0, "jitter": 0.006, "shimmer": 0.02,
-        "nasality": 0.0, "lip_rounding": 0.0, "wall_loss": 0.25,
-        "formant_nonlinear": False},
-    "elder_male": {
-        "tract_len_cm": 17.8, "f0_hz": 112.0, "breath_ratio": 0.42,
-        "spectral_tilt": -0.30, "tempo": 1.18, "jitter": 0.020, "shimmer": 0.15,
-        "nasality": 0.0, "lip_rounding": 0.0, "wall_loss": 0.50,
-        "formant_nonlinear": False},
-    "elder_female": {
-        "tract_len_cm": 14.5, "f0_hz": 180.0, "breath_ratio": 0.48,
-        "spectral_tilt": 0.05, "tempo": 1.18, "jitter": 0.022, "shimmer": 0.17,
-        "nasality": 0.0, "lip_rounding": 0.0, "wall_loss": 0.50,
-        "formant_nonlinear": False},
-}
-
-# Core CV syllables cycled by the demographic presets (matched across groups:
-# the same index uses the same seed AND the same syllable for all 5 groups).
-DEMO_SYLLABLES = (
-    ("가", "ㄱ", "아"), ("나", "ㄴ", "아"), ("다", "ㄷ", "아"), ("라", "ㄹ", "아"),
-    ("마", "ㅁ", "아"), ("바", "ㅂ", "아"), ("사", "ㅅ", "아"), ("아", None, "아"),
-    ("자", "ㅈ", "아"), ("하", "ㅎ", "아"), ("고", "ㄱ", "오"), ("구", "ㄱ", "우"),
-    ("기", "ㄱ", "이"), ("노", "ㄴ", "오"), ("도", "ㄷ", "오"), ("보", "ㅂ", "오"),
-)
-
-# Neutral (legacy) anatomy defaults.  When every one of these stays neutral
-# the synthesis path is byte-for-byte the v1/v2/v3 path.
-DEFAULT_TRACT_LEN_CM = 17.5
-TRACT_LEN_MIN = 8.5
-TRACT_LEN_MAX = 21.0
-JITTER_MAX = 0.05
-SHIMMER_MAX = 0.30
-WALL_LOSS_MAX = 1.0
-F4_BASE = (3400.0, 240.0)            # Hz centre, Hz bandwidth (adult male F4)
-FORMANT_GAINS_4 = (1.0, 0.65, 0.40, 0.22)
-# Nonlinear F3/F1 (and F2/F4) compression: m_k = 1 + (s-1)*gamma_k.
-NONLINEAR_GAMMA_4 = (1.0, 0.92, 0.80, 0.70)
-# Lip rounding/protrusion lengthens the effective acoustic tube (max +12%).
-LIP_ROUND_LEN_GAIN = 0.12
-ROUNDED_VOWELS = ("우", "오")
-# Nasal coupling proxy: a low-frequency nasal pole around 275 Hz plus an
-# oral-nasal antiresonance notch around 1 kHz.
-NASAL_POLE_FC = 275.0
-NASAL_POLE_BW = 90.0
-NASAL_BRANCH_GAIN = 0.80
-NASAL_NOTCH_FC = 1000.0
-NASAL_NOTCH_BW = 260.0
-NASAL_NOTCH_DEPTH = 0.55
-# Soft oral-wall loss: bandwidth widening B_eff = B*(1 + wall_loss*k_band)
-# with k(F1) > k(F2) > k(F3) > k(F4), plus a high-frequency damping roll-off.
-WALL_LOSS_K_BAND = (1.0, 0.55, 0.32, 0.20)
-WALL_DAMP_FC_HI = 5200.0
-WALL_DAMP_FC_LO = 2200.0
 
 # Korean monophthongs: approximate (F1, F2, F3) centres and bandwidths in Hz.
 VOWELS = ("아", "이", "우", "에", "오", "으", "어")
@@ -318,16 +217,6 @@ def biquad_highpass(fc, q=0.70710678, sr=SR):
     return (b0 / a0, -2.0 * b0 / a0, b0 / a0, -2.0 * c / a0, (1.0 - alpha) / a0)
 
 
-def biquad_notch(fc, bw, sr=SR):
-    """RBJ band-stop (notch) biquad, unity gain outside the stop band."""
-    q = max(0.1, fc / max(1e-6, bw))
-    w0 = 2.0 * math.pi * min(max(fc, 1.0), sr * 0.48) / sr
-    alpha = math.sin(w0) / (2.0 * q)
-    c = math.cos(w0)
-    a0 = 1.0 + alpha
-    return (1.0 / a0, -2.0 * c / a0, 1.0 / a0, -2.0 * c / a0, (1.0 - alpha) / a0)
-
-
 def bq_apply(x, coeffs):
     """Transposed direct-form II biquad filter, returns a new list."""
     b0, b1, b2, a1, a2 = coeffs
@@ -390,17 +279,17 @@ def apply_spectral_tilt(x, tilt, sr=SR, fc=1000.0):
     return [low[i] + g * (x[i] - low[i]) for i in range(len(x))]
 
 
-def formant_filter(x, formants, gains=FORMANT_GAINS):
-    """Parallel 2nd-order band-pass formant resonators (F1/F2/F3[/F4])."""
+def formant_filter(x, formants):
+    """Parallel 2nd-order band-pass formant resonators (F1/F2/F3)."""
     out = [0.0] * len(x)
-    for (fc, bw), g in zip(formants, gains):
+    for (fc, bw), g in zip(formants, FORMANT_GAINS):
         y = bq_apply(x, biquad_bandpass(fc, bw))
         for i in range(len(x)):
             out[i] += g * y[i]
     return out
 
 
-def formant_glide(x, formants_a, formants_b, sr=SR, block=80, gains=FORMANT_GAINS):
+def formant_glide(x, formants_a, formants_b, sr=SR, block=80):
     """Formant resonators whose centres glide linearly a -> b over the segment.
 
     The biquad state is carried across coefficient blocks so the transition
@@ -410,7 +299,7 @@ def formant_glide(x, formants_a, formants_b, sr=SR, block=80, gains=FORMANT_GAIN
     if n == 0:
         return []
     out = [0.0] * n
-    for band, g in enumerate(gains):
+    for band, g in enumerate(FORMANT_GAINS):
         fa, bw_a = formants_a[band]
         fb, bw_b = formants_b[band]
         s1 = 0.0
@@ -428,87 +317,6 @@ def formant_glide(x, formants_a, formants_b, sr=SR, block=80, gains=FORMANT_GAIN
                 s2 = b2 * v - a2 * y
                 out[i] += g * y
     return out
-
-
-def tract_scale(tract_len_cm=DEFAULT_TRACT_LEN_CM, lip_rounding=0.0, vtln=1.0,
-                vowel=None, vowel2=None):
-    """Physical formant scale for the oral/vocal-tract anatomy model.
-
-    s = (17.5 / tract_len_cm) / vtln / (1 + LIP_ROUND_LEN_GAIN * r_eff)
-    r_eff is lip_rounding, weighted 1.0 on rounded vowels (우/오) and 0.6
-    elsewhere (lip rounding/protrusion lengthens the effective tube).
-    """
-    if vowel in ROUNDED_VOWELS or vowel2 in ROUNDED_VOWELS:
-        r_eff = float(lip_rounding)
-    else:
-        r_eff = 0.6 * float(lip_rounding)
-    return ((DEFAULT_TRACT_LEN_CM / float(tract_len_cm)) / float(vtln)
-            / (1.0 + LIP_ROUND_LEN_GAIN * r_eff))
-
-
-def anatomy_active(tract_len_cm=DEFAULT_TRACT_LEN_CM, lip_rounding=0.0, wall_loss=0.0):
-    """True when any v4 anatomy parameter is non-neutral.
-
-    Only then does the 4-formant (F4) resonator join the vowel filter; the
-    neutral default keeps the legacy 3-formant synthesis byte-for-byte.
-    """
-    return (abs(float(tract_len_cm) - DEFAULT_TRACT_LEN_CM) > 1e-9
-            or float(lip_rounding) > 1e-12 or float(wall_loss) > 1e-12)
-
-
-def vowel_formant_table(vowel, tract_len_cm=DEFAULT_TRACT_LEN_CM, lip_rounding=0.0,
-                        vtln=1.0, formant_nonlinear=False, wall_loss=0.0,
-                        vowel2=None):
-    """Scaled (centre, bandwidth) pairs and gains for one vowel.
-
-    - centres and bandwidths are multiplied by s = tract_scale(...)
-    - formant_nonlinear=True compresses the upper bands: m_k = 1+(s-1)*gamma_k
-      with gamma = (1.0, 0.92, 0.80, 0.70) for F1..F4 (a short child tract does
-      not push F3/F4 unrealistically high)
-    - wall_loss widens each bandwidth: B_eff = B*m*(1 + wall_loss*k_band),
-      k = (1.0, 0.55, 0.32, 0.20) for F1..F4, and enables the F4 resonator
-    """
-    four = anatomy_active(tract_len_cm, lip_rounding, wall_loss)
-    s = tract_scale(tract_len_cm, lip_rounding, vtln, vowel, vowel2)
-    bands = tuple(VOWEL_FORMANTS[vowel]) + ((F4_BASE,) if four else ())
-    gains = FORMANT_GAINS_4[:len(bands)] if four else FORMANT_GAINS
-    out = []
-    for k, (fc, bw) in enumerate(bands):
-        if formant_nonlinear:
-            m = 1.0 + (s - 1.0) * NONLINEAR_GAMMA_4[k]
-        else:
-            m = s
-        out.append((fc * m, bw * m * (1.0 + float(wall_loss) * WALL_LOSS_K_BAND[k])))
-    return tuple(out), gains
-
-
-def apply_wall_damping(x, wall_loss, sr=SR):
-    """Soft oral-wall / radiation high-frequency damping roll-off.
-
-    One-pole low-pass whose cutoff falls from 5.2 kHz (wall_loss 0) to
-    2.2 kHz (wall_loss 1): a rigid pipe keeps the highs, soft cheek/mucosa
-    absorb them.
-    """
-    w = float(wall_loss)
-    if not x or w <= 1e-12:
-        return list(x)
-    fc = WALL_DAMP_FC_HI - (WALL_DAMP_FC_HI - WALL_DAMP_FC_LO) * min(1.0, w)
-    a = 1.0 - math.exp(-2.0 * math.pi * fc / sr)
-    out = [0.0] * len(x)
-    lp = 0.0
-    for i in range(len(x)):
-        lp += a * (x[i] - lp)
-        out[i] = lp
-    return out
-
-
-def apply_nasal_notch(x, depth, sr=SR):
-    """Oral-nasal antiresonance proxy: blend toward a ~1 kHz band-stop."""
-    d = float(depth)
-    if not x or d <= 1e-12:
-        return list(x)
-    y = bq_apply(x, biquad_notch(NASAL_NOTCH_FC, NASAL_NOTCH_BW, sr))
-    return [(1.0 - d) * x[i] + d * y[i] for i in range(len(x))]
 
 
 def voiced_source(n, f0, sr=SR, max_hz=3200.0):
@@ -531,53 +339,6 @@ def voiced_source(n, f0, sr=SR, max_hz=3200.0):
         for i in range(n):
             out[i] += a * im
             re, im = re * c - im * s, im * c + re * s
-    return scale_to_rms(out, 1.0)
-
-
-def voiced_source_variable(n, f0, sr=SR, max_hz=3200.0, jitter=0.0, shimmer=0.0,
-                           rng=None):
-    """Glottal harmonic source with deterministic cycle-to-cycle jitter/shimmer.
-
-    Each nominal glottal cycle draws u, w in [-1, 1] from a dedicated seeded
-    RNG: the cycle duration (and instantaneous F0) is scaled by (1 + jitter*u)
-    and the cycle amplitude by (1 + shimmer*w).  Harmonic phases stay
-    continuous across cycles (per-harmonic rotation accumulator).  Used only
-    when jitter > 0 or shimmer > 0, so the legacy voiced_source path is
-    untouched.
-    """
-    if n <= 0:
-        return []
-    k_max = max(1, int(max_hz / f0))
-    rng = rng if rng is not None else random.Random(0x9E37)
-    cycles = []
-    nom = sr / float(f0)
-    i = 0
-    while i < n:
-        u = rng.uniform(-1.0, 1.0) if jitter > 0.0 else 0.0
-        w = rng.uniform(-1.0, 1.0) if shimmer > 0.0 else 0.0
-        dur = max(2.0, nom * (1.0 + float(jitter) * u))
-        j = min(n, i + int(round(dur)))
-        if j <= i:
-            j = min(n, i + 1)
-        f_inst = f0 / (1.0 + float(jitter) * u)
-        cycles.append((i, j, f_inst, 1.0 + float(shimmer) * w))
-        i = j
-    out = [0.0] * n
-    re = [1.0] * (k_max + 1)
-    im = [0.0] * (k_max + 1)
-    for (a, b, f_inst, amp) in cycles:
-        for k in range(1, k_max + 1):
-            coef = (1.0 / (k ** 1.1)) * amp
-            dphi = 2.0 * math.pi * k * f_inst / sr
-            c = math.cos(dphi)
-            s = math.sin(dphi)
-            rk = re[k]
-            ik = im[k]
-            for idx in range(a, b):
-                out[idx] += coef * ik
-                rk, ik = rk * c - ik * s, ik * c + rk * s
-            re[k] = rk
-            im[k] = ik
     return scale_to_rms(out, 1.0)
 
 
@@ -784,37 +545,26 @@ def place(buf, start_idx, sig, gain):
 # --------------------------------------------------------------------------
 
 def vowel_signal(vowel, vowel2, n, f0, br, rng, equal_rms, strength, sr=SR,
-                 vtln=1.0, spectral_tilt=0.0, tract_len_cm=DEFAULT_TRACT_LEN_CM,
-                 lip_rounding=0.0, nasality=0.0, jitter=0.0, shimmer=0.0,
-                 wall_loss=0.0, formant_nonlinear=False, vib_rng=None):
+                 vtln=1.0, spectral_tilt=0.0):
     """Vowel nucleus source-filter mix, normalised to its target RMS level.
 
     vtln (vocal-tract-length normalisation factor, ~0.85..1.15) scales every
     formant centre and bandwidth by 1/vtln: a longer tract (vtln > 1) lowers
     the formants.  spectral_tilt applies a high-band shelf in [-1, +1].
-
-    v4 anatomy (all neutral by default -> legacy path): tract_len_cm,
-    lip_rounding, formant_nonlinear (vowel_formant_table), wall_loss
-    (bandwidth widening + high-frequency damping), nasality (nasal pole +
-    antiresonance notch), jitter/shimmer (variable glottal source).
     """
-    formants_a, f_gains = vowel_formant_table(
-        vowel, tract_len_cm, lip_rounding, vtln, formant_nonlinear, wall_loss, vowel2)
-    glide = vowel2 is not None and vowel2 != vowel and vowel2 in VOWEL_FORMANTS
-    if glide:
-        formants_b = vowel_formant_table(
-            vowel2, tract_len_cm, lip_rounding, vtln, formant_nonlinear, wall_loss,
-            vowel)[0]
+    if abs(float(vtln) - 1.0) > 1e-9:
+        s = 1.0 / float(vtln)
+        scale_f = lambda forms: tuple((fc * s, bw * s) for fc, bw in forms)
     else:
-        formants_b = None
+        scale_f = lambda forms: forms
+    formants_a = scale_f(VOWEL_FORMANTS[vowel])
+    glide = vowel2 is not None and vowel2 != vowel and vowel2 in VOWEL_FORMANTS
+    formants_b = scale_f(VOWEL_FORMANTS[vowel2]) if glide else None
 
     def filt(sig):
         if formants_b is None:
-            return formant_filter(sig, formants_a, f_gains)
-        return formant_glide(sig, formants_a, formants_b, sr=sr, gains=f_gains)
-
-    def nasal_filt(sig):
-        return bq_apply(sig, biquad_bandpass(NASAL_POLE_FC, NASAL_POLE_BW, sr))
+            return formant_filter(sig, formants_a)
+        return formant_glide(sig, formants_a, formants_b, sr=sr)
 
     # breath path: band-limited pink-tilted noise through formants + high bypass
     breath_src = band_noise(n, rng, 1000.0, 7000.0, sr, pink=0.25)
@@ -825,31 +575,14 @@ def vowel_signal(vowel, vowel2, n, f0, br, rng, equal_rms, strength, sr=SR,
 
     if f0 is None:
         mixed = breath_unit
-        if nasality > 1e-12:
-            nb = scale_to_rms(nasal_filt(breath_src), 1.0)
-            mixed = [mixed[i] + NASAL_BRANCH_GAIN * nasality * nb[i] for i in range(n)]
     else:
-        if jitter > 1e-12 or shimmer > 1e-12:
-            voiced_src = voiced_source_variable(
-                n, f0, sr, jitter=jitter, shimmer=shimmer, rng=vib_rng)
-        else:
-            voiced_src = voiced_source(n, f0, sr)
+        voiced_src = voiced_source(n, f0, sr)
         v_fil = scale_to_rms(filt(voiced_src), 1.0)
         lp = scale_to_rms(bq_apply(voiced_src, biquad_lowpass(VOICE_BAR_FC, 0.70710678, sr)), 1.0)
         voiced_unit = scale_to_rms(
             [v_fil[i] + VOICE_BAR_GAIN * lp[i] for i in range(n)], 1.0)
         wv = 1.0 - br
         mixed = [wv * voiced_unit[i] + br * breath_unit[i] for i in range(n)]
-        if nasality > 1e-12:
-            nv = scale_to_rms(nasal_filt(voiced_src), 1.0)
-            nb = scale_to_rms(nasal_filt(breath_src), 1.0)
-            g = NASAL_BRANCH_GAIN * nasality
-            mixed = [mixed[i] + g * (wv * nv[i] + br * nb[i]) for i in range(n)]
-
-    if nasality > 1e-12:
-        mixed = apply_nasal_notch(mixed, NASAL_NOTCH_DEPTH * nasality, sr)
-    if wall_loss > 1e-12:
-        mixed = apply_wall_damping(mixed, wall_loss, sr)
 
     if abs(float(spectral_tilt)) > 1e-12:
         mixed = apply_spectral_tilt(mixed, spectral_tilt, sr)
@@ -912,15 +645,6 @@ def synthesize(spec, sample_id=None, extra_labels=None):
     snr_db = spec.get("snr_db")
     lead_ms = float(spec.get("lead_ms", LEAD_MS))
     coda_detail = bool(spec.get("coda_detail", True))
-    # v4 anatomy (neutral defaults keep the legacy synthesis byte-identical)
-    age_group = spec.get("age_group")
-    tract_len_cm = float(spec.get("tract_len_cm", DEFAULT_TRACT_LEN_CM))
-    lip_rounding = float(spec.get("lip_rounding", 0.0))
-    nasality = float(spec.get("nasality", 0.0))
-    jitter = float(spec.get("jitter", 0.0))
-    shimmer = float(spec.get("shimmer", 0.0))
-    wall_loss = float(spec.get("wall_loss", 0.0))
-    formant_nonlinear = bool(spec.get("formant_nonlinear", False))
 
     if vowel not in VOWEL_FORMANTS:
         raise ValueError("unknown vowel: %r" % (vowel,))
@@ -942,19 +666,6 @@ def synthesize(spec, sample_id=None, extra_labels=None):
         raise ValueError("tempo out of range (0.25..4.0): %r" % (tempo,))
     if not (-3.0 <= spectral_tilt <= 3.0):
         raise ValueError("spectral_tilt out of range (-3..3): %r" % (spectral_tilt,))
-    if not (TRACT_LEN_MIN <= tract_len_cm <= TRACT_LEN_MAX):
-        raise ValueError("tract_len_cm out of range (%.1f..%.1f): %r"
-                         % (TRACT_LEN_MIN, TRACT_LEN_MAX, tract_len_cm))
-    if not (0.0 <= lip_rounding <= 1.0):
-        raise ValueError("lip_rounding out of range (0..1): %r" % (lip_rounding,))
-    if not (0.0 <= nasality <= 1.0):
-        raise ValueError("nasality out of range (0..1): %r" % (nasality,))
-    if not (0.0 <= jitter <= JITTER_MAX):
-        raise ValueError("jitter out of range (0..%.2f): %r" % (JITTER_MAX, jitter))
-    if not (0.0 <= shimmer <= SHIMMER_MAX):
-        raise ValueError("shimmer out of range (0..%.2f): %r" % (SHIMMER_MAX, shimmer))
-    if not (0.0 <= wall_loss <= WALL_LOSS_MAX):
-        raise ValueError("wall_loss out of range (0..1): %r" % (wall_loss,))
     vowel2 = spec.get("vowel2")
     if equal_rms and vowel2 == vowel:
         vowel2 = None
@@ -1007,15 +718,8 @@ def synthesize(spec, sample_id=None, extra_labels=None):
     # ---- vowel nucleus ----
     v_idx = int(round(vowel_start_ms * sr / 1000.0))
     nv = int(round(vowel_ms * sr / 1000.0))
-    vib_rng = None
-    if jitter > 1e-12 or shimmer > 1e-12:
-        vib_rng = random.Random(seed ^ 0x4A17)
     vsig = vowel_signal(vowel, vowel2, nv, f0, br, rng, equal_rms, strength, sr,
-                        vtln=vtln, spectral_tilt=spectral_tilt,
-                        tract_len_cm=tract_len_cm, lip_rounding=lip_rounding,
-                        nasality=nasality, jitter=jitter, shimmer=shimmer,
-                        wall_loss=wall_loss, formant_nonlinear=formant_nonlinear,
-                        vib_rng=vib_rng)
+                        vtln=vtln, spectral_tilt=spectral_tilt)
     place(buf, v_idx, vsig, 1.0)
 
     # ---- onset consonant: closure (zeros) -> burst -> aspiration ----
@@ -1144,14 +848,6 @@ def synthesize(spec, sample_id=None, extra_labels=None):
         "vtln": round(vtln, 4),
         "tempo": round(tempo, 4),
         "spectral_tilt": round(spectral_tilt, 4),
-        "age_group": age_group,
-        "tract_len_cm": round(tract_len_cm, 2),
-        "lip_rounding": round(lip_rounding, 3),
-        "nasality": round(nasality, 3),
-        "jitter": round(jitter, 4),
-        "shimmer": round(shimmer, 3),
-        "wall_loss": round(wall_loss, 3),
-        "formant_nonlinear": formant_nonlinear,
         "speaker_profile_id": spec.get("speaker_profile_id", "legacy_default"),
         "perturbation": {
             "vtln": round(vtln, 4),
@@ -1220,82 +916,16 @@ def sample_spec(preset, seed, snr_db=None):
 
 
 def generate_dataset(preset, count, base_seed=20261230, snr_db=None, start_index=0,
-                     coda_detail=True, anatomy=None):
-    """Generate `count` samples of one preset; returns list of dicts.
-
-    anatomy (optional dict) overlays v4 anatomy keys (tract_len_cm,
-    lip_rounding, nasality, jitter, shimmer, wall_loss, formant_nonlinear) on
-    every sampled spec; when None the legacy path is byte-identical.
-    """
+                     coda_detail=True):
+    """Generate `count` samples of one preset; returns list of dicts."""
     items = []
     for i in range(start_index, start_index + count):
         seed = make_sample_seed(base_seed, i)
         spec = sample_spec(preset, seed, snr_db=snr_db)
         spec["coda_detail"] = bool(coda_detail)
-        if anatomy:
-            spec.update(anatomy)
         sample_id = "%s-%04d" % (preset, i)
         pcm, label = synthesize(spec, sample_id=sample_id)
         items.append({"label": label, "pcm": pcm})
-    return items
-
-
-def demographic_spec(group, index, base_seed=20261230, snr_db=None, whisper=False,
-                     overrides=None, preset_label=None):
-    """Deterministic spec for one age-group sample (matched by `index`).
-
-    The same index uses the same seed AND the same core syllable for every
-    group, so the 5 demographic profiles form a matched comparison.
-    """
-    if group not in DEMOGRAPHIC_PRESETS:
-        raise ValueError("unknown age group: %r" % (group,))
-    prof = dict(DEMOGRAPHIC_PRESETS[group])
-    if overrides:
-        prof.update(overrides)
-    seed = make_sample_seed(base_seed, index)
-    syllable, consonant, vowel = DEMO_SYLLABLES[index % len(DEMO_SYLLABLES)]
-    rng = random.Random(seed ^ 0x51EC)
-    vowel_ms = round(rng.uniform(180.0, 260.0), 1)
-    f0 = None if whisper else float(prof["f0_hz"])
-    br = 1.0 if whisper else float(prof["breath_ratio"])
-    spec = dict(
-        preset=preset_label or DEMOGRAPHIC_PRESET, seed=seed, vowel=vowel, vowel2=None,
-        consonant=consonant, coda=None, strength="normal", f0_hz=f0, breath_ratio=br,
-        equal_rms=False, vowel_ms=vowel_ms, spectral_tilt=float(prof["spectral_tilt"]),
-        tempo=float(prof["tempo"]), age_group=group,
-        tract_len_cm=float(prof["tract_len_cm"]), lip_rounding=float(prof["lip_rounding"]),
-        nasality=float(prof["nasality"]), jitter=float(prof["jitter"]),
-        shimmer=float(prof["shimmer"]), wall_loss=float(prof["wall_loss"]),
-        formant_nonlinear=bool(prof["formant_nonlinear"]))
-    if snr_db is not None:
-        spec["snr_db"] = float(snr_db)
-    return spec, syllable
-
-
-def generate_demographics_dataset(count, groups=None, base_seed=20261230, snr_db=None,
-                                  start_index=0, whisper=False, overrides=None,
-                                  preset_label=None):
-    """Generate matched demographic samples: for each group, `count` samples.
-
-    Returns len(groups) * count items.  sample_id =
-    all-demographics-<group>-<index> (or demographics-<group>-<index> when a
-    single --age-group is used).  With whisper=True every profile keeps its
-    tract/anatomy parameters but f0_hz = null and breath_ratio = 1.0.
-    """
-    if groups is None:
-        groups = DEMOGRAPHIC_GROUPS
-    items = []
-    for group in groups:
-        for i in range(start_index, start_index + count):
-            spec, _syl = demographic_spec(
-                group, i, base_seed=base_seed, snr_db=snr_db, whisper=whisper,
-                overrides=overrides, preset_label=preset_label)
-            sample_id = "%s-%s-%04d" % (preset_label or DEMOGRAPHIC_PRESET, group, i)
-            pcm, label = synthesize(spec, sample_id=sample_id)
-            label["demographic_index"] = i
-            if whisper:
-                label["whisper"] = True
-            items.append({"label": label, "pcm": pcm})
     return items
 
 
@@ -1341,17 +971,15 @@ def write_dataset(items, out_dir, write_wav=False, name="labels.jsonl"):
     return target
 
 
-def build_parser():
+def main(argv=None):
     ap = argparse.ArgumentParser(
-        description="Deterministic physical whisper synthesiser (pure stdlib) "
-                    "with v4 demographics and oral/vocal-tract anatomy.")
+        description="Deterministic physical whisper synthesiser (pure stdlib).")
     ap.add_argument("--preset",
-                    choices=list(PRESETS) + ["all", MULTITEMPO_PRESET, DEMOGRAPHIC_PRESET],
+                    choices=list(PRESETS) + ["all", MULTITEMPO_PRESET],
                     default="breathy_voiced",
                     help="preset name; whisper-multitempo = pure whisper (f0_hz=0, "
-                         "breathy_ratio=1.0) at tempo 0.7/1.0/1.5 (3 samples per count); "
-                         "all-demographics = 5 matched age profiles (5 samples per count)")
-    ap.add_argument("--count", type=int, default=4, help="samples per preset / per age group")
+                         "breathy_ratio=1.0) at tempo 0.7/1.0/1.5 (3 samples per count)")
+    ap.add_argument("--count", type=int, default=4, help="samples per preset")
     ap.add_argument("--seed", type=int, default=20261230)
     ap.add_argument("--out-dir", default=None,
                     help="write labels.jsonl (and WAVs with --wav) here")
@@ -1361,88 +989,12 @@ def build_parser():
                     help="mix low-band car/road background noise at this SNR (dB)")
     ap.add_argument("--legacy-coda", action="store_true",
                     help="legacy v2 coda acoustics (default: v3 open/plosive/nasal/liquid)")
-    # ---- v4: demographics + anatomy ----
-    ap.add_argument("--age-group", choices=list(DEMOGRAPHIC_GROUPS), default=None,
-                    help="v4 demographic profile: adult_male | adult_female | child | "
-                         "elder_male | elder_female (5 matched profiles with "
-                         "--preset all-demographics)")
-    ap.add_argument("--whisper", action="store_true",
-                    help="v4: force voiceless whisper (f0_hz=null, breath_ratio=1.0) on "
-                         "the chosen age group / demographic preset")
-    ap.add_argument("--tract-len-cm", type=float, default=None,
-                    help="v4 vocal-tract length 8.5..21.0 cm (default 17.5 adult male); "
-                         "scale = 17.5/L scales F1..F4 and bandwidths")
-    ap.add_argument("--lip-rounding", type=float, default=None,
-                    help="v4 lip rounding/protrusion 0..1 (lower F1..F4, stronger on 우/오)")
-    ap.add_argument("--nasality", type=float, default=None,
-                    help="v4 nasal coupling 0..1 (~275 Hz nasal pole + ~1 kHz notch)")
-    ap.add_argument("--jitter", type=float, default=None,
-                    help="v4 glottal period jitter 0..0.05 (voiced source only)")
-    ap.add_argument("--shimmer", type=float, default=None,
-                    help="v4 glottal amplitude shimmer 0..0.30 (voiced source only)")
-    ap.add_argument("--wall-loss", type=float, default=None,
-                    help="v4 soft oral-wall loss 0..1 (F1>F2>F3>F4 bandwidth widening + "
-                         "high-frequency damping; default 0.0, 0.35-0.50 in presets)")
-    ap.add_argument("--formant-nonlinear", action="store_true",
-                    help="v4 nonlinear F2..F4 compression (gamma 0.92/0.80/0.70) for "
-                         "short child / female tracts")
-    return ap
-
-
-def main(argv=None):
-    ap = build_parser()
     args = ap.parse_args(argv)
 
-    anatomy = {}
-    if args.tract_len_cm is not None:
-        anatomy["tract_len_cm"] = float(args.tract_len_cm)
-    if args.lip_rounding is not None:
-        anatomy["lip_rounding"] = float(args.lip_rounding)
-    if args.nasality is not None:
-        anatomy["nasality"] = float(args.nasality)
-    if args.jitter is not None:
-        anatomy["jitter"] = float(args.jitter)
-    if args.shimmer is not None:
-        anatomy["shimmer"] = float(args.shimmer)
-    if args.wall_loss is not None:
-        anatomy["wall_loss"] = float(args.wall_loss)
-    if args.formant_nonlinear:
-        anatomy["formant_nonlinear"] = True
-
     items = []
-    if args.preset == DEMOGRAPHIC_PRESET or args.age_group is not None:
-        if args.preset == DEMOGRAPHIC_PRESET and args.age_group is not None:
-            print("error: choose either --preset all-demographics or --age-group", file=sys.stderr)
-            return 2
-        if args.preset == DEMOGRAPHIC_PRESET:
-            groups = list(DEMOGRAPHIC_GROUPS)
-        else:
-            groups = [args.age_group]
-        batch = generate_demographics_dataset(
-            args.count, groups=groups, base_seed=args.seed, snr_db=args.snr_db,
-            whisper=args.whisper, overrides=anatomy or None,
-            preset_label=DEMOGRAPHIC_PRESET)
-        items.extend(batch)
-        for g in groups:
-            print("%s %s: %d samples" % (DEMOGRAPHIC_PRESET, g, args.count))
-    elif args.preset == MULTITEMPO_PRESET:
+    if args.preset == MULTITEMPO_PRESET:
         batch = generate_multitempo_dataset(args.count, args.seed, snr_db=args.snr_db,
                                             start_index=len(items))
-        if anatomy:
-            # anatomy overrides on top of the sampled multi-tempo specs
-            batch = []
-            for i in range(args.count):
-                seed = make_sample_seed(args.seed, i)
-                base = sample_spec("pure_whisper_no_f0", seed, snr_db=args.snr_db)
-                for tempo in MULTITEMPO_TEMPOS:
-                    spec = dict(base)
-                    spec["preset"] = MULTITEMPO_PRESET
-                    spec["tempo"] = float(tempo)
-                    spec.update(anatomy)
-                    sid = "%s-%04d-t%02d" % (MULTITEMPO_PRESET, i, int(round(tempo * 10)))
-                    pcm, lab = synthesize(spec, sample_id=sid)
-                    lab["tempo_group"] = i
-                    batch.append({"label": lab, "pcm": pcm})
         items.extend(batch)
         print("%s: %d samples" % (MULTITEMPO_PRESET, len(batch)))
     else:
@@ -1450,8 +1002,7 @@ def main(argv=None):
         for p in presets:
             batch = generate_dataset(p, args.count, args.seed, snr_db=args.snr_db,
                                      start_index=len(items),
-                                     coda_detail=not args.legacy_coda,
-                                     anatomy=anatomy or None)
+                                     coda_detail=not args.legacy_coda)
             items.extend(batch)
             print("%s: %d samples" % (p, len(batch)))
     if args.out_dir:
@@ -1467,11 +1018,8 @@ if __name__ == "__main__":
         print("phys_whisper_synth: deterministic pure-stdlib physical whisper synthesiser")
         print("usage: python phys_whisper_synth.py "
               "--preset breathy_voiced|pure_whisper_no_f0|weak_consonant_t0|all|"
-              "whisper-multitempo|all-demographics "
+              "whisper-multitempo "
               "--count N --seed S [--out-dir DIR] [--wav] [--snr-db 10] [--legacy-coda]")
-        print("       [--age-group adult_male|adult_female|child|elder_male|elder_female] "
-              "[--whisper] [--tract-len-cm 17.5] [--lip-rounding 0] [--nasality 0]")
-        print("       [--jitter 0] [--shimmer 0] [--wall-loss 0] [--formant-nonlinear]")
         print("see SPEC.md / README.md; contract tests: python test_phys_whisper_synth.py")
         sys.exit(0)
     sys.exit(main())
