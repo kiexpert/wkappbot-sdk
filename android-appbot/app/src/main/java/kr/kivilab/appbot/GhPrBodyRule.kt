@@ -13,18 +13,28 @@ internal object GhPrBodyRule {
     /** What the refusal calls the line, what a good one looks like, and the test for one trimmed line. */
     private class Line(val name: String, val example: String, val matches: (String) -> Boolean)
 
-    private val SPEC = Regex("Spec: (?:skill +)?(\\S+)")
-    private val REF = Regex("Ref: wkappbot skill read (\\S+)")
+    // The forms of `judge` in pr-duties.js: letter case is ignored, a value may stand in backticks.
+    private val SPEC = Regex("Spec:[ \\t]*`?([^`]*?)`?", RegexOption.IGNORE_CASE)
+    private val SPEC_SKILL = Regex("(?:wkappbot )?skill (?:read )?([A-Za-z0-9_.-]+)", RegexOption.IGNORE_CASE)
+    private val SPEC_PATH = Regex("(?!/|[A-Za-z]:|https?:)[A-Za-z0-9_.@/-]*[A-Za-z0-9_-]\\.[A-Za-z0-9]{1,8}(?:#\\S+)?")
+    /** The line may end in the keep option with its quoted sentence, the form a private repository asks for. */
+    private val REF = Regex("Ref:[ \\t]*`?wkappbot skill read (?!ID\\b)[A-Za-z0-9_.-]+`?(?:[ \\t]+--keep[ \\t]+(?:'.*'|\".*\"))?`?",
+        RegexOption.IGNORE_CASE)
+    private val APP = Regex("[-\u2013\u2014][ \\t]*(.+)")
+    private val HIDDEN = Regex("<!--[\\s\\S]*?-->")
+
+    private fun spec(line: String): Boolean {
+        val value = SPEC.matchEntire(line)?.groupValues?.get(1) ?: return false
+        SPEC_SKILL.matchEntire(value)?.let { return !it.groupValues[1].equals("ID", ignoreCase = true) }
+        return SPEC_PATH.matches(value)
+    }
+
     private val LINES = listOf(
-        Line("Spec line (\"Spec: PATH\" or \"Spec: skill ID\")", "Spec: skill on-load") { line ->
-            SPEC.matchEntire(line)?.let { it.groupValues[1] !in setOf("PATH", "ID", "skill") } == true
-        },
+        Line("Spec line (\"Spec: PATH\" or \"Spec: skill ID\")", "Spec: skill on-load", ::spec),
         Line("App Name line (\"- App Name\", one of ${APPS.joinToString(", ")})", "- Claude Code") { line ->
-            line.startsWith("- ") && line.removePrefix("- ") in APPS
+            APP.matchEntire(line)?.let { m -> APPS.any { it.equals(m.groupValues[1], ignoreCase = true) } } == true
         },
-        Line("Ref line (\"Ref: wkappbot skill read ID\")", "Ref: wkappbot skill read on-load") { line ->
-            REF.matchEntire(line)?.let { it.groupValues[1] != "ID" } == true
-        },
+        Line("Ref line (\"Ref: wkappbot skill read ID\")", "Ref: wkappbot skill read on-load") { REF.matches(it) },
     )
 
     /** The body this call would give a pull request, or null when it gives none. A create without a body gives an empty one. */
@@ -44,7 +54,7 @@ internal object GhPrBodyRule {
 
     /** null when the body may be sent, else why not. */
     fun refusal(body: String): String? {
-        val present = body.split('\n').map { it.trim() }
+        val present = body.replace(HIDDEN, "").split('\n').map { it.trim() }
         val missing = LINES.filter { line -> present.none(line.matches) }
         if (missing.isEmpty()) return null
         return "This pull request was NOT sent. Missing: ${missing.joinToString("; ") { it.name }}. " +

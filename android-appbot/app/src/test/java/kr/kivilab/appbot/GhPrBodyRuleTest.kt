@@ -44,6 +44,31 @@ class GhPrBodyRuleTest {
         passes("github_create_pull_request", create("x\r\n$spec \r\n$app\r\n$ref\r\n"))
     }
 
+    @Test fun aRefLineMayCarryTheKeepOption() {
+        passes("github_create_pull_request", create("$spec\n$app\n$ref --keep 'one quoted sentence, with a comma'"))
+        passes("github_create_pull_request", create("$spec\n$app\n$ref --keep \"it's kept\""))
+    }
+
+    // The same bodies that `judge` in .github/scripts/pr-duties.js accepts.
+    @Test fun lettersDashesSkillReadAndBackticksReadAsInTheGitHubCheck() {
+        for (body in listOf(
+            "spec: docs/x.md\n- claude code\nref: wkappbot skill read on-load",
+            "$spec\n\u2014 Claude Code\n$ref",
+            "$spec\n\u2013Codex\n$ref",
+            "Spec: skill read on-load\n$app\n$ref",
+            "Spec: wkappbot skill read on-load\n$app\n$ref",
+            "Spec: `docs/x.md`\n$app\nRef: `wkappbot skill read on-load`",
+            "Spec: `skill on-load`\n$app\n$ref",
+            "Spec: docs/x.md#part\n$app\n$ref",
+        )) passes("github_create_pull_request", create(body))
+    }
+
+    @Test fun aSpecThatIsNoPathOrSkillAndAHiddenLineCountAsMissing() {
+        for (bad in listOf("Spec: the design", "Spec: /abs/x.md", "Spec: https://a.b/x.md", "Spec: skill read ID", "Spec: `PATH`"))
+            missing("github_create_pull_request", create("$bad\n$app\n$ref"), "Spec")
+        missing("github_create_pull_request", create("<!--\n$spec\n$app\n$ref\n-->"), "Spec", "App Name", "Ref")
+    }
+
     @Test fun eachMissingLineIsNamed() {
         missing("github_create_pull_request", create("$app\n$ref"), "Spec")
         missing("github_create_pull_request", create("$spec\n$ref"), "App Name")
