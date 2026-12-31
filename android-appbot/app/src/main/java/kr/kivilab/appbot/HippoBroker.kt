@@ -19,11 +19,14 @@ import java.util.concurrent.Semaphore
  * starts no program, reads no file but the session folder and reaches the network never.
  */
 internal object HippoBroker {
+    /** The environment variable of a launch's own token; `wkhippo` sends it ahead of its arguments. */
+    const val TOKEN = "WKHIPPO_TOKEN"
     private val running = Semaphore(4)
     private var name: String? = null
 
     /** What the `wkhippo` link needs, in the environment of a shell the app starts. Starts the socket on first use. */
-    fun environment(ctx: Context): Map<String, String> = mapOf("WKHIPPO_SOCKET" to name(ctx))
+    fun environment(ctx: Context): Map<String, String> =
+        mapOf("WKHIPPO_SOCKET" to name(ctx), TOKEN to (HippoCallers.issue() ?: "-"))
 
     @Synchronized
     private fun name(ctx: Context): String = name ?: run {
@@ -46,8 +49,8 @@ internal object HippoBroker {
             if (!running.tryAcquire()) return
             try {
                 client.soTimeout = 10_000
-                val argv = CliBroker.readArgs(client.inputStream) ?: return
-                val (text, failed) = answer(argv) { HippoCore.run(SessionLogs.root(ctx), it) }
+                val fields = CliBroker.readArgs(client.inputStream) ?: return
+                val (text, failed) = answer(fields) { argv, key -> HippoCore.run(SessionLogs.root(ctx), argv, key) }
                 CliBroker.writeReply(client.outputStream, text, failed)
             } catch (e: Exception) {
                 Log.w("AppBotShell", "the wkhippo command was not answered", e) // no reply: the client says so
@@ -57,7 +60,11 @@ internal object HippoBroker {
         }
     }
 
-    /** The answer for one command line. [run] is [HippoCore.run] over the session folder; a test stands in for it. */
-    internal fun answer(argv: List<String>, run: (List<String>) -> Pair<String, Boolean>): Pair<String, Boolean> =
-        runCatching { run(argv) }.getOrElse { "wkhippo could not read the session folder" to true }
+    /**
+     * The answer for one request: [fields] is the launch token and then the command line; the caller is looked up by the
+     * token, and nobody for one the app did not give out. [run] is [HippoCore.run] over the session folder.
+     */
+    internal fun answer(fields: List<String>, run: (List<String>, String?) -> Pair<String, Boolean>): Pair<String, Boolean> =
+        runCatching { run(fields.drop(1), HippoCallers.keyOf(fields.firstOrNull())) }
+            .getOrElse { "wkhippo could not read the session folder" to true }
 }

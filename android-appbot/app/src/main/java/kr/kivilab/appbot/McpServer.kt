@@ -761,10 +761,10 @@ class McpServer : Service() {
         override fun serverVersion() = DeviceChecks.appVersionName(applicationContext)
         override fun toolList() = this@McpServer.toolList()
         override fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?) =
-            WindowCapture.activity.during { this@McpServer.callTool(name, args, ownerGitOAuth, callerKey, controlReturn) }
+            WindowCapture.activity.during { HippoCallers.during(callerKey) { this@McpServer.callTool(name, args, ownerGitOAuth, callerKey, controlReturn) } }
         override fun liveSecret() = ChatGptOAuth.liveCode()
         override fun callToolAsking(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?, ownerAsk: OwnerAsk?) =
-            WindowCapture.activity.during { this@McpServer.callTool(name, args, ownerGitOAuth, callerKey, controlReturn, ownerAsk) }
+            WindowCapture.activity.during { HippoCallers.during(callerKey) { this@McpServer.callTool(name, args, ownerGitOAuth, callerKey, controlReturn, ownerAsk) } }
         override fun ownWindowRead(name: String, args: JSONObject) = WindowCapture.activity.during {
             OwnerSignInPage.refusal(android.os.SystemClock.elapsedRealtime())?.let { textResult(it, true) }
                 ?: OwnWindowRead.call(name, args)

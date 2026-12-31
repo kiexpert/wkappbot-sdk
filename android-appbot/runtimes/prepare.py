@@ -366,6 +366,7 @@ def main():
         subprocess.run(cc + ["-fPIE", "-pie", str(HERE / "wkcli.c"), "-o", str(libs / "libwkcli.so")], check=True)
         # the same client again as `wkhippo` (HippoBroker.kt): its own name and socket variable, bundled like a small tool
         subprocess.run(cc + ["-fPIE", "-pie", '-DWKCLI_NAME="wkhippo"', '-DWKCLI_ENV="WKHIPPO_SOCKET"',
+                             '-DWKCLI_TOKEN="WKHIPPO_TOKEN"',
                              str(HERE / "wkcli.c"), "-o", str(libs / "libwkhippo.so")], check=True)
         index["tools"][abi]["bin/wkhippo"] = "libwkhippo.so"
         index["toolFiles"][abi].append("libwkhippo.so")
