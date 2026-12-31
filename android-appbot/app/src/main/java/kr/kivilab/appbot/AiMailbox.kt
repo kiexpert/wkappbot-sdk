@@ -23,7 +23,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
                     val wakeStatus: String? = null, val registered: Boolean = false)
     /** [fromId] is the sender's listed recipient id, so a receiver can answer; null for the device owner and for device notices. */
     data class Note(val id: String, val from: String, val text: String, val createdAt: Long, val tabSlot: Int? = null, val kind: String? = null, val fromId: String? = null)
-    data class Result(val state: String, val id: String? = null) {
+    data class Result(val state: String, val id: String? = null, val fetched: Boolean = false) {
         val ok get() = state == "queued" || state == "delivered"
     }
 
@@ -91,11 +91,11 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         seat.seen = now
     }
 
-    /** Pending messages of a registered session, handed over with its next tool result (no lease change). Acknowledge with ai_ack. */
-    @Synchronized fun collect(token: String, session: String): List<Note> {
+    /** Pending messages of a registered session, handed over with its next tool result (no lease change). Acknowledge with ai_ack. Notices addressed to the raw MCP session ([alsoSession]) ride along. */
+    @Synchronized fun collect(token: String, session: String, alsoSession: String? = null): List<Note> {
         purge(clock())
         if (seats[seatKey(token, session)] == null) return emptyList()
-        return entries.values.filter { it.isFor(token, session) && !it.delivered && it.note.kind != EVENT }.map {
+        return entries.values.filter { it.isForSeat(token, session, alsoSession) && !it.delivered && it.note.kind != EVENT }.map {
             if (!it.fetched) fetchedCount++
             it.fetched = true
             it.note
@@ -224,10 +224,10 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     @Synchronized fun polling(token: String, session: String): Boolean =
         seats[seatKey(token, session)]?.let { it.receiveUntil > clock() } == true
 
-    /** Messages and events this session has not read yet. */
-    @Synchronized fun waiting(token: String, session: String): Int {
+    /** Messages and events this session has not read yet. [alsoSession]: the raw MCP session id notices and events are addressed to. */
+    @Synchronized fun waiting(token: String, session: String, alsoSession: String? = session): Int {
         purge(clock())
-        return entries.values.count { it.isForSeat(token, session, session) && !it.fetched && !it.delivered }
+        return entries.values.count { it.isForSeat(token, session, alsoSession) && !it.fetched && !it.delivered }
     }
 
     /** [text] as `[i/n] ...` pieces of at most [MAX_TEXT]; past [MAX_PARTS] the last one says how much was cut. */
@@ -329,6 +329,14 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
             ?: Result(if (id in expired && expired[id] == sender) "expired" else "not_found")
     }
 
+    /** One recipient as listed by [peers]: whether it is polling now and whether it has a wake target. Null when [to] is not a seat. */
+    @Synchronized fun peer(to: String): Peer? {
+        val now = clock()
+        val seat = seats.values.singleOrNull { it.id == to } ?: return null
+        val ready = if (seat.session == null) seats.values.any { it.owner == seat.owner && it.receiveUntil > now } else seat.receiveUntil > now
+        return Peer(seat.id, seat.name, ready, seat.wake != null, seat.wakeStatus, seat.registered)
+    }
+
     /** The wake target of recipient [to] when it exists and the recipient is not polling right now, else null. */
     @Synchronized fun wakeFor(to: String): WakeTarget? {
         val seat = seats.values.singleOrNull { it.id == to } ?: return null
@@ -409,7 +417,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         if (subs.size > MAX_SUBSCRIBERS) subs.sortedBy { it.seen }.take(subs.size - MAX_SUBSCRIBERS)
             .forEach { stale -> seats.values.remove(stale) }
     }
-    private fun state(e: Entry) = Result(if (e.delivered) "delivered" else "queued", e.note.id)
+    private fun state(e: Entry) = Result(if (e.delivered) "delivered" else "queued", e.note.id, e.fetched)
 
     companion object {
         const val MAX_TEXT = 1000

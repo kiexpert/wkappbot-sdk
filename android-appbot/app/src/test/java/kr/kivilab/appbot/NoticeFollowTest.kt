@@ -25,7 +25,7 @@ class NoticeFollowTest {
         onNoticeWake = { woken.add(it) }, clock = { now })
     private val chat = "com.kakao.talk"
     private fun texts(core: AiNotificationCore, session: String = "s1", waitMs: Long = 0) =
-        core.mailbox.receive("pair-1", session, waitMs = waitMs, alsoSession = session).map { it.text }
+        core.mailbox.receive("pair-1", LocalAiTools.journalId(session), waitMs = waitMs, alsoSession = session).map { it.text }
 
     @Test fun nothingBeforeOnLoadThenFactsOnlyWithinASecond() {
         val core = core()
@@ -203,6 +203,24 @@ class NoticeFollowTest {
         gate.record("com.anthropic.claude")
         assertEquals(1, core.mailbox.waitingEvents("pair-1", "s1"))
         assertTrue(woken.isEmpty())
+    }
+
+    @Test fun aPollingSessionIsNotWokenAndItsSeatFollowsTheJournalKey() {
+        val core = core()
+        val seat = LocalAiTools.journalId("s1")
+        core.follow.follow("t", null, "s1", "claude-ai", setOf(chat), true)
+        val registered = core.mailbox.peers().single { it.name.startsWith("claude-ai") }
+        gate.record(chat)
+        assertEquals(listOf("s1"), woken.map { it.session })
+        woken.clear()
+        // ai_recv subscribes the journal-id seat (the dispatcher passes the journal id as the seat key)
+        core.mailbox.receive("pair-1", seat, alsoSession = "s1")
+        assertTrue(core.mailbox.polling("pair-1", seat))
+        gate.record(chat)
+        assertTrue("a polling session is not woken", woken.isEmpty())
+        // a message to the subscribed seat is what stillWanted counts (it used to be looked up under the raw session id)
+        assertTrue(core.mailbox.send(null, registered.id, "ping", "k-poll").ok)
+        assertEquals(core.mailbox.waiting("pair-1", "s1") + 1, core.mailbox.waiting("pair-1", seat, "s1"))
     }
 
     @Test fun aWakeRefusedInsideTheMinuteRunsAtItsEndOnlyIfStillWanted() {

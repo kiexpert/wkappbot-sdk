@@ -47,6 +47,9 @@ internal class NoticeFollow(
     // The screen is read on its own thread with a time limit, so the call that asked still answers fast.
     private val reader = Executors.newCachedThreadPool { r -> Thread(r, "notice-detect").apply { isDaemon = true } }
 
+    /** The session's mailbox seat key (journal id), the same key ai_recv/ai_send/ai_ack use. [session] itself is the raw MCP session id events and notices are addressed to. */
+    private fun seat(session: String) = LocalAiTools.journalId(session)
+
     /**
      * The subscribe call ([detect]) and every later call of that session. With [detect] a session that has no wake target
      * looks for one now, and the line for its answer is returned; without it the subscription is only renewed.
@@ -57,7 +60,7 @@ internal class NoticeFollow(
         val name = client ?: store.get("client:$key")
         val pairing = core.withCaller(token, base) {
             core.observe(it)
-            core.mailbox.register(it.id, session, name ?: it.name)
+            core.mailbox.register(it.id, seat(session), name ?: it.name)
             it.id
         } ?: return null
         val state = synchronized(this) {
@@ -113,7 +116,7 @@ internal class NoticeFollow(
         val target = state.target ?: return null
         if (clock() - state.seen > SEEN_MS) return null
         if (followed.values.any { it.target?.app == target.app && it.seen > state.seen }) return null
-        return target.takeUnless { core.mailbox.polling(state.pairing, session) }
+        return target.takeUnless { core.mailbox.polling(state.pairing, seat(session)) }
     }
 
     /** True once per unread batch: the next notification comes only after the session has called again. */
@@ -134,7 +137,7 @@ internal class NoticeFollow(
     fun stillWanted(session: String): Boolean {
         if (wakeable(session) == null) return false
         val pairing = synchronized(this) { followed.entries.firstOrNull { it.key == session }?.value?.pairing } ?: return false
-        return core.mailbox.waiting(pairing, session) > 0
+        return core.mailbox.waiting(pairing, seat(session), session) > 0
     }
 
     private fun event(session: String, e: NotificationEventGate.Event) {

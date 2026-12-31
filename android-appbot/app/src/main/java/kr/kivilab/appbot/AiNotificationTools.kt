@@ -42,7 +42,8 @@ internal object AiNotificationTools {
     fun rememberClient(session: String, clientName: String?) = core.rememberClient(session, clientName)
     fun addTools(arr: JSONArray): JSONArray = core.addTools(arr)
     fun registerSession(ctx: Context, token: String, base: String?, session: String) = bound(ctx).registerSession(token, base, session)
-    fun inboxFor(ctx: Context, token: String, base: String?, session: String): JSONArray? = bound(ctx).inboxFor(token, base, session)
+    fun inboxFor(ctx: Context, token: String, base: String?, session: String, noticeSession: String? = null): JSONArray? =
+        bound(ctx).inboxFor(token, base, session, noticeSession)
     fun observe(pairing: AiPairing) = core.observe(pairing)
     fun <T> withCaller(ctx: Context, token: String, base: String?, task: (AiPairing) -> T): T? = bound(ctx).withCaller(token, base, task)
     fun cli(ctx: Context, token: String, base: String?, argv: List<String>, session: String? = null, noticeSession: String? = null): JSONObject =
