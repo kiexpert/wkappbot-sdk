@@ -251,3 +251,5 @@
 1.2.15
 # 1.2.16: kih main 127563a64baa808516cd9794f42d49f400364df7, farm run 52852024829 green (harness-windows-qa on that commit), spokesman order 2026-12-30.
 1.2.16
+# 1.2.17: kih main 762bd64c95aca274c19889e80cdf5fb2e26530d6 (approval line from scripts/npm-approve-line.sh)
+1.2.17
