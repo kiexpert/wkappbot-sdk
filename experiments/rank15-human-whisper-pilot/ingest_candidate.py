@@ -1,64 +1,234 @@
 """CC BY 4.0 human whisper acoustic observations; no inferred lexical answer."""
-import glob, pathlib, wave, json, sqlite3, hashlib, shutil, math, re, collections
+import argparse
+import collections
+import hashlib
+import json
+import math
+import pathlib
+import shutil
+import sqlite3
+import struct
 import sys
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "rank15-expansion"))
-from rank15_core import sketch,valid_sequence,pack_codes
-root=pathlib.Path('.')
-source='https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr'
-revision='1aa347ee84acd5f8c83e8d0e23532c2e170062b6'
-orig=root/'main_pool.sqlite'
-dest=root/'main_pool-candidate.sqlite'
-if not dest.exists(): shutil.copy2(orig,dest)
-sha=lambda x:hashlib.sha256(x).hexdigest()
-assert sha(orig.read_bytes())=='f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc'
-conn=sqlite3.connect(dest)
-conn.execute('PRAGMA busy_timeout=15000')
-conn.execute('PRAGMA journal_mode=WAL')
-sql='INSERT OR IGNORE INTO tokens(sha256,lang,label,mode,noise,speed,stretch_kind,source,synth_ver,round,tags,frames_blob,created_at,origin,origin_row,code_count,frames_sha256,pcm_sha256,rate_requested,rate_observed,extra) VALUES ('+','.join('?'*21)+')'
-rows=[]; stats=collections.Counter(); seen=set()
-for stem in sorted({p.name.rsplit('-',1)[0] for p in root.glob('runs/*-lattice5_echo_on.ndjson')}):
- clip,rate=stem.rsplit('-',1);rate=rate.rstrip('x')
- wav=root/'audio'/f'{clip}.wav' if rate=='1' else root/'runs'/f'{stem}.wav'
- with wave.open(str(wav)) as w:
-  assert (w.getnchannels(),w.getsampwidth(),w.getframerate())==(1,2,16000)
-  pcm=w.readframes(w.getnframes())
- positions=collections.defaultdict(set)
- for cfg in ('baseline_echo_off','lattice5_echo_on'):
-  for line in open(root/'runs'/f'{stem}-{cfg}.ndjson'):
-   r=json.loads(line)
-   if r['kind']!='syllable' or r['status']!='active':continue
-   sample=round(r['t0_ms']*16)
-   if 0<=sample<len(pcm)//2:positions[sample].add(cfg)
-    # Candidate windows are not exact phoneme boundaries.
- starts=sorted(positions)
- for i,start in enumerate(starts):
-  end=min(start+6400,starts[i+1] if i+1<len(starts) else len(pcm)//2,len(pcm)//2)
-  lo=max(0,start-320)
-  if end-lo<512:stats['too_short']+=1;continue
-  chunk=pcm[lo*2:end*2]
-  ph=sha(chunk)
-  if (clip,rate,ph) in seen:stats['duplicate_pcm']+=1;continue
-  seen.add((clip,rate,ph))
-  codes=sketch(chunk)
-  if not valid_sequence(codes):stats['empty_or_invalid']+=1;continue
-  b=pack_codes(codes);h=sha(b)
-  origin='HUMAN_WHISPER_HEYLEMON_1aa347ee'
-  origin_row=len(rows)
-  key=sha('\x1f'.join(['en-us','unknown','whisper','clean',rate,'none' if rate=='1' else 'atempo',h,origin,str(origin_row)]).encode())
-  tags=['무노이즈','noise:unmeasured','human','source-described-whisper','unverified','candidate-only','no-lexical-label','CC-BY-4.0','same-speaker','onset-window']
-  extra=dict(dataset=source,revision=revision,clip=clip,rate=rate,onset_sample=start,window_start=lo,window_end=end,configs=sorted(positions[start]),label_status='unknown',license='CC BY 4.0',attribution='Hey Lemon / Streaming Dictation ASR',noise_status='no augmentation; natural noise unmeasured',exact_syllable_alignment=False,hits=0)
-  rows.append((key,'en-us','unknown','whisper','clean',rate,'none' if rate=='1' else 'atempo','hey-lemon-human','none','human-whisper-pilot',json.dumps(tags,ensure_ascii=False),b,'2026-12-31T16:15:00Z',origin,origin_row,len(codes),h,ph,float(rate),None,json.dumps(extra,ensure_ascii=False)))
-  stats[rate]+=1
-before=conn.execute('SELECT count(*) FROM tokens').fetchone()[0]
-conn.executemany(sql,rows);conn.commit()
-after=conn.execute('SELECT count(*) FROM tokens').fetchone()[0]
-conn.executemany(sql,rows);conn.commit()
-assert conn.execute('SELECT count(*) FROM tokens').fetchone()[0]==after
-conn.execute('ATTACH DATABASE ? AS original',(str(orig.resolve()),))
-old=conn.execute('SELECT count(*) FROM original.tokens').fetchone()[0]
-assert old==114575
-assert conn.execute('SELECT count(*) FROM (SELECT * FROM original.tokens EXCEPT SELECT * FROM main.tokens)').fetchone()[0]==0
-assert conn.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
-stats.update({'original':old,'new_rows':after-old,'added_this_run':after-before,'final':after,'code_positions':sum(r[15] for r in rows),'verified_labels':0})
-print(json.dumps(stats,ensure_ascii=False));open('candidate-summary.json','w').write(json.dumps(stats,indent=2))
-conn.close()
+import tempfile
+import wave
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent / name) for name in (
+    'rank15-expansion', 'rank15-pool', 'pronunciation-rank15-subset')]
+import rank15_core as core
+from pool_ingest import SCHEMA_SQL, insert_rows, sha_key, tags_for
+
+SOURCE = 'https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr'
+REVISION = '1aa347ee84acd5f8c83e8d0e23532c2e170062b6'
+ORIGIN = 'HUMAN_WHISPER_HEYLEMON_1aa347ee'
+POOL_SHA = 'f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc'
+RATES = ('1', '1.5', '2', '3')
+CLIPS = ('040-slack-whisper', '042-slack-whisper',
+         '070-notion-whisper', '071-notion-whisper')
+CLIP_HASHES = (
+    'ecc9fbfaf96599064308773375a38c653ce4a86f5891cfbad37a481c00d0dc68',
+    '21c5c08682a3282651809e732624bbe2a87669432df7f2dbd446f47f28dcb030',
+    'eafd6ae579d0ed6e3547fdbc6813eaaf227a4a82b151f9329c08170687604114',
+    '32534cdc36810da9f577be70e7da16863011e0b230f35a979796665884906442',
+)
+CONFIGS = ('baseline_echo_off', 'lattice5_echo_on')
+STAMP = '2026-12-31T16:15:00Z'
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def encode(pcm):
+    # The existing reference radix-2 implementation keeps the CI self-test
+    # executable without NumPy; production pilot uses the existing NumPy port.
+    if core.np is None:
+        from rank15_subset import sketch
+        return core.unpack_codes(sketch(pcm))
+    return core.sketch(pcm)
+
+
+def origin_row(clip, rate, start):
+    """Fixed source clip number, rate ordinal, sample index; not filter order."""
+    require(clip in CLIPS and rate in RATES, 'unknown pilot clip/rate')
+    require(isinstance(start, int) and 0 <= start < 10**9, 'onset out of range')
+    return (int(clip[:3]) * 10 + RATES.index(rate)) * 10**9 + start
+
+
+def candidate(clip, rate, pcm, start, end, configs):
+    lo = max(0, start - 320)
+    if end - lo < 512:
+        return None
+    chunk = pcm[lo*2:end*2]
+    codes = encode(chunk)
+    if not core.valid_sequence(codes):
+        return None
+    blob = core.pack_codes(codes)
+    frame_hash = digest(blob)
+    stretch = 'none' if rate == '1' else 'atempo'
+    row = origin_row(clip, rate, start)
+    tags = tags_for('unmeasured', [
+        'human', 'source-described-whisper', 'unverified', 'candidate-only',
+        'no-lexical-label', 'CC-BY-4.0', 'same-speaker', 'onset-window'])
+    extra = dict(dataset=SOURCE, revision=REVISION, clip=clip, rate=rate,
+                 onset_sample=start, window_start=lo, window_end=end,
+                 configs=sorted(configs), label_status='unknown',
+                 license='CC BY 4.0',
+                 attribution='Hey Lemon / Streaming Dictation ASR',
+                 noise_status='no augmentation; natural noise unmeasured',
+                 exact_syllable_alignment=False, hits=0)
+    return dict(sha256=sha_key('en-us', 'unknown', 'whisper', 'unmeasured',
+                               rate, stretch, frame_hash, ORIGIN, row),
+                lang='en-us', label='unknown', codepoint=None, mode='whisper',
+                noise='unmeasured', speed=rate, stretch_kind=stretch,
+                source='hey-lemon-human', synth_ver='none',
+                round='human-whisper-pilot', tags=json.dumps(tags, ensure_ascii=False),
+                frames_blob=blob, created_at=STAMP, origin=ORIGIN, origin_row=row,
+                code_count=len(codes), frames_sha256=frame_hash,
+                pcm_sha256=digest(chunk), rate_requested=float(rate),
+                rate_observed=None, canonical_id=None, extra=json.dumps(extra))
+
+
+def read_pcm(path):
+    with wave.open(str(path)) as w:
+        require((w.getnchannels(), w.getsampwidth(), w.getframerate()) ==
+                (1, 2, 16000), 'expected 16 kHz mono PCM16')
+        return w.readframes(w.getnframes())
+
+
+def collect(root):
+    rows = []
+    stats = collections.Counter()
+    seen = set()
+    for clip, expected in zip(CLIPS, CLIP_HASHES):
+        original = root / 'audio' / f'{clip}.wav'
+        require(digest(original.read_bytes()) == expected, 'source WAV hash mismatch')
+        for rate in RATES:
+            stem = f'{clip}-{rate}x'
+            wav = original if rate == '1' else root / 'runs' / f'{stem}.wav'
+            pcm = read_pcm(wav)
+            positions = collections.defaultdict(set)
+            for cfg in CONFIGS:
+                with (root / 'runs' / f'{stem}-{cfg}.ndjson').open() as f:
+                    for line in f:
+                        r = json.loads(line)
+                        if r['kind'] != 'syllable' or r['status'] != 'active':
+                            continue
+                        onset = r['t0_ms']
+                        if not isinstance(onset, (int, float)) or not math.isfinite(onset):
+                            continue
+                        sample = round(onset * 16)
+                        if 0 <= sample < len(pcm)//2:
+                            positions[sample].add(cfg)
+            starts = sorted(positions)
+            for i, start in enumerate(starts):
+                end = min(start + 6400, starts[i+1] if i+1 < len(starts)
+                          else len(pcm)//2, len(pcm)//2)
+                row = candidate(clip, rate, pcm, start, end, positions[start])
+                if row is None:
+                    stats['too_short_or_invalid'] += 1
+                    continue
+                # Content-identical same clip/rate windows are distinct
+                # observations at distinct starts, not order-dependent dedup.
+                if row['sha256'] in seen:
+                    stats['duplicate_identity'] += 1
+                    continue
+                seen.add(row['sha256'])
+                rows.append(row)
+                stats[rate] += 1
+    require(bool(rows), 'no acoustic candidate rows')
+    return rows, stats
+
+
+def merge(orig, dest, rows, expected_original):
+    require(orig.resolve() != dest.resolve(), 'cannot edit original pool')
+    if not dest.exists():
+        shutil.copy2(orig, dest)
+    with sqlite3.connect(dest, uri=True) as conn:
+        conn.execute('PRAGMA busy_timeout=15000')
+        conn.execute('PRAGMA journal_mode=WAL')
+        conn.execute('ATTACH DATABASE ? AS original', (orig.resolve().as_uri() + "?mode=ro",))
+        old = conn.execute('SELECT count(*) FROM original.tokens').fetchone()[0]
+        require(old == expected_original, 'unexpected original row count')
+        require(conn.execute(
+            "SELECT COUNT(*) FROM tokens WHERE origin=? AND noise<>?",
+            (ORIGIN, 'unmeasured')).fetchone()[0] == 0,
+            'old pilot artifact: use a fresh output copy')
+        before = conn.execute('SELECT count(*) FROM tokens').fetchone()[0]
+        added, _ = insert_rows(conn, rows)
+        after = conn.execute('SELECT count(*) FROM tokens').fetchone()[0]
+        require(after == before + added, 'insert count mismatch')
+        again, _ = insert_rows(conn, rows)
+        require(again == 0, 'repeat insert changed the pool')
+        require(conn.execute('SELECT count(*) FROM tokens').fetchone()[0] == after,
+                'repeat insert changed count')
+        require(conn.execute('SELECT count(*) FROM (SELECT * FROM original.tokens '
+                             'EXCEPT SELECT * FROM main.tokens)').fetchone()[0] == 0,
+                'original token changed')
+        require(conn.execute('SELECT count(*) FROM (SELECT * FROM original.pool_meta '
+                             'EXCEPT SELECT * FROM main.pool_meta)').fetchone()[0] == 0,
+                'original metadata changed')
+        require(conn.execute('PRAGMA integrity_check').fetchone()[0] == 'ok',
+                'SQLite integrity failure')
+        return dict(original=old, new_rows=after-old, added_this_run=added,
+                    final=after, code_positions=sum(r['code_count'] for r in rows),
+                    verified_labels=0)
+
+
+def selftest():
+    # Synthetic waveform solely tests encoding and DB identity, not recognition.
+    pcm = struct.pack('<' + 'h'*6400, *(int(12000*math.sin(i*0.17)) for i in range(6400)))
+    clip = CLIPS[0]
+    a = candidate(clip, '1', pcm, 320, 2240, CONFIGS)
+    b = candidate(clip, '1', pcm, 2240, 5120, CONFIGS)
+    require(a is not None and b is not None, 'synthetic acoustic candidate failed')
+    require(a['origin_row'] != b['origin_row'] and a['sha256'] != b['sha256'],
+            'distinct onset keys collided')
+    require(a['noise'] == 'unmeasured' and '무노이즈' not in a['tags'] and
+            '잡음포함' not in a['tags'] and 'noise:unmeasured' in a['tags'],
+            'unmeasured mislabeled')
+    with tempfile.TemporaryDirectory() as tmp:
+        orig = pathlib.Path(tmp) / 'original.sqlite'
+        dest = pathlib.Path(tmp) / 'candidate.sqlite'
+        with sqlite3.connect(orig) as conn:
+            conn.executescript(SCHEMA_SQL)
+        old_hash = digest(orig.read_bytes())
+        require(merge(orig, dest, [a], 0)['new_rows'] == 1, 'single row self-test')
+        require(merge(orig, dest, [a, b], 0)['new_rows'] == 2, 'second onset missing')
+        require(merge(orig, dest, [b], 0)['added_this_run'] == 0,
+                'dropping earlier onset duplicated later row')
+        require(merge(orig, dest, [b, a], 0)['added_this_run'] == 0,
+                'reordering duplicated rows')
+        require(digest(orig.read_bytes()) == old_hash, 'original modified')
+    print('PASS: actual Rank15 candidate, unmeasured noise, exact duplicate, '
+          'removed earlier onset, reordered input, original unchanged')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--self-test', action='store_true')
+    group.add_argument('--ingest', action='store_true')
+    parser.add_argument('--work-dir', type=pathlib.Path, default=pathlib.Path('.'))
+    parser.add_argument('--output', type=pathlib.Path)
+    args = parser.parse_args()
+    if not args.ingest:
+        selftest()
+        return
+    root = args.work_dir.resolve()
+    orig = root / 'main_pool.sqlite'
+    require(digest(orig.read_bytes()) == POOL_SHA, 'original pool hash mismatch')
+    rows, stats = collect(root)
+    dest = args.output.resolve() if args.output else root / 'main_pool-candidate.sqlite'
+    stats.update(merge(orig, dest, rows, 114575))
+    require(digest(orig.read_bytes()) == POOL_SHA, 'original pool changed')
+    print(json.dumps(stats, ensure_ascii=False))
+
+
+if __name__ == '__main__':
+    main()

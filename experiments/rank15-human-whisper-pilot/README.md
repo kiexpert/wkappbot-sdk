@@ -20,7 +20,7 @@ The public WkHush 0.3.2 Linux x64 release archive SHA256 is `a695432e623708df78f
 | 3 | 263 | 452 | 412 |
 | Total | 1581 | 2980 | 2809 |
 
-Every run ended; no cap overflow. Candidate windows are unioned by onset sample per clip/rate, bounded to next onset or 400 ms, with up to 20 ms preroll. They are NOT exact syllable boundaries. Each has source/rate/window provenance and no inferred lexical label. Clean in the existing schema means no added noise; natural noise remains unmeasured.
+Every run ended; no cap overflow. Candidate windows are unioned by onset sample per clip/rate, bounded to next onset or 400 ms, with up to 20 ms preroll. They are NOT exact syllable boundaries. Each has source/rate/window provenance and no inferred lexical label. Natural noise remains unmeasured: every row uses `noise=unmeasured` and `noise:unmeasured`; neither clean nor noisy is asserted. The existing one-table schema and original release are preserved. Stable origin_row is `(clip_number * 10 + rate_index) * 1_000_000_000 + onset_sample` with fixed rates 1/1.5/2/3; it does not depend on the surviving row order.
 
 The pinned official Rank15 pool raw SHA256 `f8489ed38cfad129b6febc57d90662603c9aad75731281d637f139e953e3ecfc` was verified; on an isolated copy 114575 original rows remained identical, 2809 candidate rows/48137 code positions were inserted, repeat insertion added zero, SQLite integrity_check passed. The candidate label is "unknown"; verified lexical answers/hits = 0, no promotion into the recognition label bank. Four playback rates of one recording are not independent speakers. Do not interpret counts as WER, CER, accuracy, or a Korean whisper result.
 
@@ -29,6 +29,8 @@ Place the four source WAVs under audio/ in a writable work directory, verify has
 ```
 wkhush --shorthand --jsonl --fingerprints --phase0 --tempo-adapt --config lattice5_echo_on --fast --wav input.wav
 ```
-Repeat with baseline_echo_off. Invoke the ingest script from that work directory via its repo path. It uses the existing Rank15 expansion encoder and inserts into a copy, not the production database. See SCHEMA.md in rank15-pool for the original key and schema.
+Repeat with baseline_echo_off. Invoke the ingest script from that work directory via its repo path with `--ingest --output main_pool-candidate-v2.sqlite`. A fresh output is required if the earlier review-only clean-tagged pilot has already been inserted; the tool will not silently modify that older copy. Running without arguments or `--self-test` runs the isolated, NumPy-optional synthetic candidate/SQLite self-test, not the human ingest. It uses the existing Rank15 expansion encoder and inserts into a copy, not the production database. See SCHEMA.md in rank15-pool for the original key and schema.
 
-`candidate-token-delta.jsonl.gz` is an attributable compressed export of the 2,809 rows only, with Rank15 frames in hexadecimal and no raw recordings. SHA-256 `ac28bc058fe80cd40242dffbeaa207fc3db2a31606f7f9aca63d131cc51940b5`. It is a review artifact rather than a production release, with no independent lexical qualification.
+`candidate-token-delta.jsonl.gz` is an attributable compressed export of the 2,809 rows only, with Rank15 frames in hexadecimal and no raw recordings. SHA-256 `4fe46b176151b06b030643bab41a8147ddcc874e87c763dc0b0d7f1ddc0d4907`. It is a review artifact rather than a production release, with no independent lexical qualification.
+
+Review follow-up: the same 2,809 source windows and 48,137 codes were reproduced exactly (old/new frame and PCM SHA and code count all identical). Fresh copy +2,809, replay +0; source pool SHA and all 114,575 rows/metadata unchanged. Self-test passes normal, optimized, and no-site-packages Python, including removing the earlier onset and reordering rows. Synthetic data is only a temporary self-test and not part of the exported human observations.
