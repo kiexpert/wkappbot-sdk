@@ -102,6 +102,8 @@
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/a11y-command-cheatsheet.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/agent-debrief-gate.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/agent-failure-reflection-gate.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/agy-gemini-pro-reflection.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/agy-root-reflection.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/harness-engineering-korean-interview.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/ai-news-briefing.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/anthropic-computer-use-cross-platform.html</loc></url>
@@ -319,8 +321,6 @@
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/agent-cmd-pace-exempt.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/agy-gemini-flash-reflection.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/agy-gemini-agy-proxy-reflection.html</loc></url>
-<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/agy-gemini-pro-reflection.html</loc></url>
-<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/agy-root-reflection.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/ai-auto-router-fallback-on-model-error.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/wkappbot-workflow-appbot-shared-reflection.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/appbot-telemetry-promotion.html</loc></url>
@@ -403,6 +403,7 @@
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/handoff-checklist.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/inspect-before-automate.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/focusless-first-principle.html</loc></url>
+<url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot-workflow/pickle-reflection.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot/admin-eye-init-test-verify-sudo-pipe-encoding-after-startup.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot/agy-gemini-pro-reflection-harness-wiring-redos-shim-logger-permission-unification.html</loc></url>
 <url><loc>https://kiexpert.github.io/wkappbot-sdk/skills/wkappbot/automating-legacy-mfc-apps-with-no-uia-hts-playbook.html</loc></url>
