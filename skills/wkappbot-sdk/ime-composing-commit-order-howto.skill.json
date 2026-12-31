@@ -1,0 +1,62 @@
+{
+  "id": "ime-composing-commit-order-howto",
+  "app": "wkappbot-sdk",
+  "title": "IME commit order howto: PR #1737 5 files (+185/-3), ImeTextCommit.afterComposing code, AppBotImeService insertCaption/typeText change, ImeTextCommitTest 6 tests, Replay 20/20 (main 17/20), the open review finding (compose=true -> compose=false double text '한한글', empty string behavior, fake editor with real composing region), CI 29 SUCCESS, head fb38a076 open",
+  "title_ko": "IME 커밋 순서 howto (파일·테스트·리뷰 finding)",
+  "desc": "T2 howto for ime-composing-commit-order. PR #1737 (branch fix/ime-finish-composing-before-commit-20261231, head fb38a076, open on 2026-12-31): the 5 changed files, ImeTextCommit.afterComposing behavior, what stayed unchanged (compose=true, deleteBefore, sendKey), local test results (JUnit 6, Replay 20/20 vs main 17/20), CI 29 SUCCESS / 0 FAIL / 9 SKIPPED, and the representative's review comment of 2026-12-31 19:53 KST that asks to track composition ownership and add a real composing-region fake editor.",
+  "steps": [
+    "PR #1737 FACTS: https://github.com/kiexpert/wkappbot-sdk/pull/1737, branch fix/ime-finish-composing-before-commit-20261231, base main 3d17ba6a, head fb38a076, OPEN on 2026-12-31, 5 files +185/-3: ImeTextCommit.kt (new 36), AppBotImeService.kt (+19/-2), app/src/test/java/**/appbot/ImeTextCommitTest.kt (new 96), android-appbot/scripts/dictation-ime-sim/Replay.kt (+31), android-appbot/scripts/test-ime-recovery-sim.py (+3/-1).",
+    "CODE (ImeTextCommit.kt, pure Kotlin, no Android types): internal object ImeTextCommit { fun afterComposing(text: String, beginBatchEdit: () -> Boolean, endBatchEdit: () -> Unit, finishComposing: () -> Unit, commit: (String, Int) -> Boolean): Boolean { if (text.isEmpty()) return false; val batched = beginBatchEdit(); try { finishComposing(); return commit(text, 1) } finally { if (batched) endBatchEdit() } } }. AppBotImeService.insertCaption keeps the existing editorEpoch/acceptsCaptions/inserting/same EditorInfo+InputConnection guards and RuntimeException safety, and replaces commitText with afterComposing; no automatic space added. typeText(compose=false) uses the same order; compose=true still calls setComposingText. deleteBefore and sendKey unchanged.",
+    "SYMPTOM AND CAUSE: AppBotImeService.insertCaption() (caption button tap) and typeText(compose=false) (ime_type, a11y_type fallback) called InputConnection.commitText while a composing region remained. commitText replaces the composing region, so the Korean syllable/word being composed and the spacing around it were overwritten.",
+    "TESTS: local kotlinc 2.0.20 + JDK 17: JUnit ImeTextCommitTest OK (6 tests): composing finish -> commit order and batch edit order; space/cursor preserved; empty no-op; editor rejects commit still finishes composing; batch rejected -> endBatchEdit not called; commit throws -> finally ends batch. scripts/dictation-ime-sim/Replay.kt: fake InputConnection records beginBatchEdit/endBatchEdit/finishComposingText; 3 new cases (caption tap call order, batch rejected -> no endBatchEdit, empty caption no-op); python3 scripts/test-ime-recovery-sim.py compiles ImeTextCommit.kt too; -Werror compile then RESULT 20/20; running the same replay on main source fails the 3 new cases (17/20).",
+    "OPEN REVIEW FINDING (representative, 2026-12-31 19:53 KST on head fb38a076): caption insert is accepted. typeText(compose=false) has a problem before merge: ime_type can call compose=true '하', '한' then compose=false '한글'; on main commitText replaces and gives '한글', but this PR calls finishComposingText first (commits '한') then appends '한글' -> '한한글'. Suggestion: track the source of the composing region (set when typeText(compose=true) creates it; clear on commit, delete, key send, editor change) - if it is the tool's own composition use commitText replace, otherwise finishComposingText first. Empty string: main ime_type(\"\", compose=false) cleared the composed text and returned ok; this PR does nothing and returns 'editor rejected text' - keep the old behavior if the intent is to cancel the tool's composition. Tests: call-order-only fakes miss both cases; add a fake editor that really holds a composing region and compares final text: (1) '한'(true) then '한글'(false) -> '한글'; (2) another app's '안녕' then caption -> '안녕' + caption; (3) '한'(true) then ''(false) -> empty. The reviewer noted this came from reading the code, not a phone run, and suggested splitting the caption fix first if urgent.",
+    "CI at head fb38a076: rollup 29 SUCCESS / 0 FAIL / 9 SKIPPED. Android SDK absent locally; gradle testDebugUnitTest/APK build run in CI. Smart IME window audit in the PR: Dictation*, Whisper*, VoiceHangulReview, WhisperImeReviewHint, live strip and review UI never touch InputConnection; only AppBotImeService calls commitText/setComposingText; insertCaption runs async after archiveIo via ui.post and can insert at a moved cursor; no automatic spacing (existing contract).",
+    "NAVIGATION: rules -> ime-composing-commit-order; this howto; related -> appbot-android-dictation, hangul-ime-relay-architecture-and-sync-pattern; map -> android-appbot-evening-hardening-20261231."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read ime-composing-commit-order-howto",
+      "expect": "files, tests, Replay cases and the open review finding for PR #1737",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read ime-composing-commit-order",
+      "expect": "rule statement",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation",
+      "expect": "existing AppBot Android dictation context",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "IME",
+    "howto",
+    "finishComposingText",
+    "commitText",
+    "ImeTextCommit",
+    "afterComposing",
+    "ImeTextCommitTest",
+    "Replay",
+    "composing-region",
+    "review-finding",
+    "t2",
+    "한글 조합 howto",
+    "IME howto",
+    "조합 확정",
+    "리뷰 지적"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/ImeTextCommit.kt",
+    "android-appbot/app/src/main/java/**/appbot/AppBotImeService.kt",
+    "android-appbot/app/src/test/java/**/appbot/ImeTextCommitTest.kt",
+    "android-appbot/scripts/dictation-ime-sim/Replay.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

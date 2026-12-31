@@ -1,0 +1,61 @@
+{
+  "id": "wkadb-shizuku-fail-closed-probe-howto",
+  "app": "wkappbot-sdk",
+  "title": "wkadb Shizuku probe howto: PR #1730 7 files (+255/-5), package moe.shizuku.privileged.api, <queries> manifest line, WkadbShizukuProbe.facts table, playBuild = BuildConfig.PLAY fix, 30 JVM tests OK (WkadbShizukuProbeTest 7), CI 27 SUCCESS, merged 2026-12-31 20:03 KST",
+  "title_ko": "wkadb Shizuku probe howto (상태표·파일·테스트)",
+  "desc": "T2 howto for wkadb-shizuku-fail-closed-probe. PR #1730 (branch feat/wkadb-mcp-status-wiring-20261231, head 822613b1f8c92634f6d6e6b6481a4a2bc6cb86b0, merged 2026-12-31 20:02-20:03 KST): file list with line counts, the exact normalization rules, the state table, what stayed blocked (no dependency, no binding, no permission request), local JVM test results 30 OK, and CI 27 SUCCESS / 0 FAIL / 9 SKIPPED.",
+  "steps": [
+    "PR #1730 FACTS: https://github.com/kiexpert/wkappbot-sdk/pull/1730, branch feat/wkadb-mcp-status-wiring-20261231, base main 596192a8, head 822613b1f8c92634f6d6e6b6481a4a2bc6cb86b0 (1 commit; local 463f0a04 has the same tree), MERGED 2026-12-31 20:03 KST, 7 files +255/-5: WkadbShizukuProbe.kt (new, pure Kotlin/JVM, Android imports 0), WkadbDeviceProbe.kt (new, Android), WkadbTools.kt (+12/-3), WkadbGuestHost.kt (+3/-1), WkadbPolicy.kt (+4/-1), AndroidManifest.xml (+2), WkadbShizukuProbeTest.kt (new, 7 tests).",
+    "NORMALIZATION (WkadbShizukuProbe): PACKAGE = \"moe.shizuku.privileged.api\"; DETECTION_NONE = \"none\"; DETECTION_PACKAGE_MANAGER = \"package_manager\"; data class Signals(installed: Boolean? = null, running: Boolean? = null, permissionGranted: Boolean? = null, detection: String = DETECTION_NONE); facts(): installed = signals.installed == true; running = installed && signals.running == true; granted = running && signals.permissionGranted == true. WkadbDeviceProbe reads only getPackageInfo(PACKAGE, 0): NameNotFoundException -> installed=false, other failure -> installed=null; running/permission stay null (=false).",
+    "STATE TABLE (switch ON): probe not run (switch OFF or Play) -> (F,F,F) disabled (owner_opt_in_off), no shizuku block; not installed / probe failed -> (F,F,F) shizuku_missing, detection package_manager; installed, running unobserved -> (T,F,F) shizuku_stopped, detection package_manager; installed+running, permission not allowed (future) -> (T,T,F) permission_required; all true (future) -> (T,T,T) ready, but wkadb_create answers shell_service_disconnected. Contradictions: (F,T,T)->(F,F,F), (T,F,T)->(T,F,F), (null,T,T)->(F,F,F), (T,T,null)->(T,T,F).",
+    "GUARDS KEPT: switch OFF owner_opt_in_off; lock screen, financial apps, FLAG_SECURE, main display 0, shellUid=2000 in WkadbPolicy unchanged; wkadb_status invalid_arguments; wkadb_create playBuild=true -> unsupported; API<33 -> unsupported_sdk. No new dependency (no dev.rikka.shizuku:api/provider - the provider would merge into the Play manifest); Shizuku binder, requestPermission(), WkadbCard switch and virtual display creation are out of this PR.",
+    "LOCAL TESTS: kotlinc 2.x + JRE 17 + JUnit 4.13.2 with real org.json, compiled against Android stubs (Context/SharedPreferences/PackageManager/Build/BuildConfig.PLAY) -> 0 errors, 0 warnings; WkadbPolicyTest + WkadbGuestHostTest + WkadbShizukuProbeTest = 30 tests OK, 0 failed. WkadbShizukuProbeTest 7 cases: default OFF no probe + disabled + owner_opt_in_off; 4 state transitions; contradiction/null fail-closed; detection reported with shell.uid=null; ready still shell_service_disconnected for wkadb_create; Play build unsupported; existing guards priority (API<33, invalid args, guest asset error).",
+    "CI at head 822613b1: rollup 27 SUCCESS / 0 FAIL / 9 SKIPPED (android-appbot-build: Build debug APK with gradle testDebugUnitTest --no-daemon; Security Scan: Tracked name check, TruffleHog, Gitleaks). Verified with gh pr view on 2026-12-31 21:30 KST.",
+    "NAVIGATION: rules -> wkadb-shizuku-fail-closed-probe; this howto; existing wkadb -> appbot-focusless-and-wkadb, appbot-focusless-and-wkadb-howto; map -> android-appbot-evening-hardening-20261231."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read wkadb-shizuku-fail-closed-probe-howto",
+      "expect": "state table, files, tests and merged state for PR #1730",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkadb-shizuku-fail-closed-probe",
+      "expect": "rule statement",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-focusless-and-wkadb",
+      "expect": "existing wkadb policy context",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "wkadb",
+    "howto",
+    "shizuku",
+    "wkadb_status",
+    "package_manager",
+    "detection",
+    "playBuild",
+    "queries",
+    "t2",
+    "쉬즈쿠 howto",
+    "wkadb 상태",
+    "상태표",
+    "테스트 30"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/WkadbShizukuProbe.kt",
+    "android-appbot/app/src/main/java/**/appbot/WkadbDeviceProbe.kt",
+    "android-appbot/app/src/main/java/**/appbot/WkadbTools.kt",
+    "android-appbot/app/src/main/AndroidManifest.xml",
+    "android-appbot/app/src/test/java/**/appbot/WkadbShizukuProbeTest.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

@@ -1,0 +1,77 @@
+{
+  "id": "a11y-tree-depth-uncapped-node-budget",
+  "app": "wkappbot-sdk",
+  "title": "a11y tree fixed depth caps removed (32/40/24): reach Compose/WebView controls 36-150+ panes deep, reuse A11yLlmTools.walk for every caller, keep the existing node budgets (2000/2500/600, edges 2400) as the real limit, and guard cycles/shared children with a HashSet visited set",
+  "title_ko": "a11y 트리 깊이 제한 제거와 노드 예산 (32/40/24 컷 제거 · 기존 walk 재사용 · HashSet 순환 가드)",
+  "desc": "Rule skill from PR #1731 (head 5b474d54, merged 2026-12-31 20:03 KST). a11y_tree, a11y_find, a11y_click(text), a11y_type, a11y_snapshot, a11y_inspect and a11y_window_tree cut the accessibility tree at fixed depth (32 in dumpTree/matchNodes/writeNodeText, 40 in A11yLlmTools.walk/jsonNode/A11yInspect.build, 24 in WindowInventory.MAX_DEPTH) and missed real controls in deep Compose/WebView screens. The fix removes the depth cut, lets the node budget stop the walk, reuses one generic a11yTreeWalk (A11yLlmTools.walk) everywhere and adds a HashSet<AccessibilityNodeInfo> visited guard; A11yTreeWalkTest 8 JVM tests. Korean keywords: 접근성 트리, a11y_tree, a11y_find, 깊이 제한, 깊이 컷, maxDepth, 32, 40, 24, Compose 깊은 화면, WebView, 노드 예산, 2000, 2500, 600, 순환 가드, HashSet, walk 재사용, ref 경로, 트리 잘림, truncated, a11y_window_tree, WindowInventory.",
+  "steps": [
+    "START HERE - public text hygiene: neutral wording only (the owner / the repository owner), no private-core path or parameter, no chat quote, no secret value; a refused push is reported, not routed around. Then follow this rule and read its -howto for exact files, commands and test counts.",
+    "TRIGGER: a11y_tree / a11y_find / a11y_click(text) misses controls 36+ panes deep in a Compose/WebView screen. ACTION: remove the fixed depth caps and let the existing node budget be the only ceiling. Before: dumpTree default maxDepth 32 with coerceIn(1, 32), matchNodes default 32 with its own recursive worker, writeNodeText depth > 32, A11yLlmTools.walk depth >= 40 (private), jsonNode depth < 40, A11yInspect.build depth < 40, WindowInventory.MAX_DEPTH = 24 and a11y_window_tree schema maxDepth 0..24 (unspecified default 12). After: dumpTree default Int.MAX_VALUE / coerceAtLeast(1), matchNodes and all callers reuse A11yLlmTools.walk (internal generic a11yTreeWalk), jsonNode/A11yInspect.build unbounded, WindowInventory.MAX_DEPTH = MAX_NODES (600) and default 600, schema max 600. Budgets stay 2000 (dumpTree, matchNodes, writeNodeText), 2500 (A11yInspect), 600 nodes + 2400 edges (WindowInventory).",
+    "TRIGGER: you replace a depth cut that also stopped runaway recursion. ACTION: keep the node budget and add a visited guard in every recursive walk: a HashSet<AccessibilityNodeInfo> (identity = sourceNodeId + windowId) skips a node already visited, so a cycle or a shared child never recurses deeper. Do not add a new traversal object or an explicit stack - keep one walk function and delete the duplicate worker (matchNodes).",
+    "TRIGGER: a node has null child slots. ACTION: keep the child index in the ref path so refs stay stable (example 0.1.0), and keep visit early-stop (visit returning false ends the walk).",
+    "TRIGGER: you decide whether a nearby depth cap goes with this change. ACTION: leave other owners' caps alone and list them as follow-ups: AiWakeRunner.find / NoticeWaker.read depth > 40, YoutubeRotationRecovery depth > 30, WindowCapturePolicy.scan MAX_DEPTH = 60 (sensitive-field safety scan; incomplete scan refuses the capture - fail closed, keep), A11yLlmTools.press() ancestor search hops < 12.",
+    "TRIGGER: a11y_click(query=\"Dot\") does not click a non-clickable child. ACTION: clickByText -> matchNodes looks only at the self -> parent chain for isClickable; call a11y_click with nth/ref/package so A11yLlmTools.click -> press() uses the ladder: node -> clickable ancestor -> smallest clickable container whose bounds hold the center -> gesture tap. Deep-screen clickable ancestors beyond 12 hops fall through to bounds/gesture.",
+    "TRIGGER: you verify the change without an Android SDK. ACTION: compile and run the pure JVM test A11yTreeWalkTest (kotlinc + JUnit 4.13.2), 8 tests: ref under 36/40/60/99/100/150-deep wrappers, full visit of 61 nodes, truncation exactly at budget exhaustion, 300-deep chain stopped at budget 100, early stop on visit false, null child slot index (0.1.0), cycle visited once, shared child visited once. Keep the response fields treeNodeBudget, treeNodeCount, treeTruncated, truncated and the compact shortening unchanged. Update README (0-600 / default 600) and CHANGELOG.",
+    "NAVIGATION: rules -> a11y-tree-depth-uncapped-node-budget; before/after table, files and tests -> a11y-tree-depth-uncapped-node-budget-howto; related -> a11y-find, appbot-focusless-and-wkadb; map -> android-appbot-evening-hardening-20261231."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read a11y-tree-depth-uncapped-node-budget",
+      "expect": "removed a11y depth caps, node budgets, walk reuse and cycle guard",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read a11y-tree-depth-uncapped-node-budget-howto",
+      "expect": "before/after table, files and test details",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read a11y-find",
+      "expect": "existing a11y find skill",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "a11y",
+    "a11y_tree",
+    "a11y_find",
+    "a11y_window_tree",
+    "depth",
+    "maxDepth",
+    "node-budget",
+    "cycle-guard",
+    "HashSet",
+    "A11yTreeWalkTest",
+    "A11yLlmTools",
+    "AppBotA11yService",
+    "WindowInventory",
+    "compaction",
+    "Compose",
+    "WebView",
+    "truncated",
+    "t1",
+    "접근성 트리",
+    "깊이 제한",
+    "깊이 컷",
+    "노드 예산",
+    "순환 가드",
+    "트리 잘림",
+    "깊은 화면",
+    "트리 탐색",
+    "core"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/A11yLlmTools.kt",
+    "android-appbot/app/src/main/java/**/appbot/AppBotA11yService.kt",
+    "android-appbot/app/src/main/java/**/appbot/A11yInspect.kt",
+    "android-appbot/app/src/main/java/**/appbot/WindowInventory.kt",
+    "android-appbot/app/src/main/java/**/appbot/McpServer.kt",
+    "android-appbot/app/src/test/java/**/appbot/A11yTreeWalkTest.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

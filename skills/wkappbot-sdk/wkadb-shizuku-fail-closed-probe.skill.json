@@ -1,0 +1,81 @@
+{
+  "id": "wkadb-shizuku-fail-closed-probe",
+  "app": "wkappbot-sdk",
+  "title": "wkadb Shizuku fail-closed probe and Play-build guard: PackageManager-only install check with <queries> package visibility, fail-closed running/permission normalization, detection='package_manager', and the missing playBuild = BuildConfig.PLAY field that made a Play build answer the wrong state",
+  "title_ko": "wkadb Shizuku fail-closed probe와 Play 빌드 가드 (패키지 조회만 · 모순 폐기 · detection · playBuild 누락)",
+  "desc": "Rule skill from PR #1730 (head 822613b1, merged 2026-12-31 20:03 KST). wkadb_status now reads the phone's real Shizuku install state without binding a service or adding a dependency: PackageManager.getPackageInfo('moe.shizuku.privileged.api', 0) only, <queries> added for Android 11+ package visibility, signals normalized fail-closed into WkadbPolicy.ShizukuFacts (running only if installed, permission only if running, null/contradiction dropped), a detection string says what was actually checked, and WkadbTools passes playBuild = BuildConfig.PLAY (a field that was missing). Korean keywords: Shizuku, 쉬즈쿠, wkadb_status, wkadb, 설치 상태, 패키지 조회, fail-closed, fail closed, 모순 폐기, detection, package_manager, playBuild, BuildConfig.PLAY, Play 빌드, queries, 패키지 가시성, owner_opt_in_off, shizuku_missing, shizuku_stopped, permission_required, ready.",
+  "steps": [
+    "START HERE - public text hygiene: neutral wording only (the owner / the repository owner), no private-core path or parameter, no chat quote, no secret value; a refused push is reported, not routed around. Then follow this rule and read its -howto for exact files, commands and test counts.",
+    "TRIGGER: wkadb_status must answer whether Shizuku is installed on the phone. ACTION: read one fact only - PackageManager.getPackageInfo(\"moe.shizuku.privileged.api\", 0) in WkadbDeviceProbe.kt. NameNotFoundException -> installed=false; any other failure -> installed=null (treated as not installed). Never bind a Shizuku service, request a permission, start a service, or add the Shizuku api/provider dependency (its provider merges into the Play manifest). Add <queries><package android:name=\"moe.shizuku.privileged.api\" /></queries> to AndroidManifest.xml: without it Android 11+ package visibility returns NameNotFoundException and always reports shizuku_missing.",
+    "TRIGGER: you normalize raw Shizuku signals. ACTION: fail closed in pure Kotlin (WkadbShizukuProbe.facts): installed = (installed == true); running = installed && running == true; permissionGranted = running && permissionGranted == true. null/unknown is never true. Drop contradictions instead of trusting them: (F,T,T)->(F,F,F), (T,F,T)->(T,F,F), (null,T,T)->(F,F,F), (T,T,null)->(T,T,F). Report shizuku.detection (none | package_manager | a future caller name) so running=false that was not measured is not read as a measurement.",
+    "TRIGGER: you check the Play build and opt-in switch guards. ACTION: WkadbTools.call() probes only when enabled && !BuildConfig.PLAY, and passes playBuild = BuildConfig.PLAY into the policy input - a missing playBuild field lets a Play build report shizuku_missing instead of unsupported. A switch-OFF or Play build makes zero PackageManager calls (disabled, owner_opt_in_off, no shizuku block).",
+    "TRIGGER: you read the state table. ACTION: switch OFF -> disabled (owner_opt_in_off); not installed / probe failed -> shizuku_missing (detection package_manager); installed, running unobserved -> shizuku_stopped (detection package_manager); installed+running, permission not yet allowed -> permission_required; all true -> ready, but wkadb_create still answers shell_service_disconnected (shell.uid=null). Existing guards unchanged: lock screen, financial apps, FLAG_SECURE, main display 0, shellUid=2000; invalid_arguments; API<33 unsupported_sdk.",
+    "TRIGGER: you add a new field to a policy output. ACTION: give the data class / facts holder a default (ShizukuStatus.detection: String = \"none\", Facts.shizukuDetection: String = \"none\") so the existing payload key set stays identical except the one new key, and the output exposes it as wkadb_status.shizuku.detection.",
+    "TRIGGER: you propose the next step. ACTION: the honest next unit is (1) Shizuku api + provider in non-Play source sets only, fill running/permission via pingBinder()/checkSelfPermission() in WkadbDeviceProbe.signals() with detection shizuku_api, then (2) the WkadbCard switch (owner consent) and shellUid supply. Do not claim running was measured when only PackageManager was read.",
+    "NAVIGATION: rules -> wkadb-shizuku-fail-closed-probe; file list, state table, tests -> wkadb-shizuku-fail-closed-probe-howto; existing wkadb skills -> appbot-focusless-and-wkadb, appbot-focusless-and-wkadb-howto, wkadb-wasm-policy-pr-a-20261229; note appbot-focusless-and-wkadb records the 2026-12-28 state (Shizuku AIDL not wired yet) while this skill is the 2026-12-31 PackageManager-only probe; map -> android-appbot-evening-hardening-20261231."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read wkadb-shizuku-fail-closed-probe",
+      "expect": "fail-closed Shizuku probe, detection field and Play build guard",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkadb-shizuku-fail-closed-probe-howto",
+      "expect": "state table, files, test counts and merged state",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-focusless-and-wkadb",
+      "expect": "existing wkadb policy context",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "wkadb",
+    "shizuku",
+    "wkadb_status",
+    "package-probe",
+    "fail-closed",
+    "detection",
+    "package_manager",
+    "playBuild",
+    "BuildConfig.PLAY",
+    "Play-build",
+    "queries",
+    "package-visibility",
+    "WkadbShizukuProbe",
+    "WkadbDeviceProbe",
+    "owner_opt_in_off",
+    "shizuku_missing",
+    "shizuku_stopped",
+    "permission_required",
+    "ready",
+    "t1",
+    "쉬즈쿠",
+    "시즈쿠",
+    "설치 상태",
+    "패키지 조회",
+    "패키지 가시성",
+    "플레이 빌드",
+    "모순 폐기",
+    "fail closed",
+    "프로브",
+    "core"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/WkadbShizukuProbe.kt",
+    "android-appbot/app/src/main/java/**/appbot/WkadbDeviceProbe.kt",
+    "android-appbot/app/src/main/java/**/appbot/WkadbTools.kt",
+    "android-appbot/app/src/main/java/**/appbot/WkadbPolicy.kt",
+    "android-appbot/app/src/main/java/**/appbot/WkadbGuestHost.kt",
+    "android-appbot/app/src/main/AndroidManifest.xml",
+    "android-appbot/app/src/test/java/**/appbot/WkadbShizukuProbeTest.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

@@ -1,0 +1,82 @@
+{
+  "id": "android-native-bundled-tool-bridge",
+  "app": "wkappbot-sdk",
+  "title": "Native read-only bundled tool for Android: exec wkhippo (libwkhippo.so <-> HippoBroker <-> HippoCore) built by recompiling runtimes/wkcli.c with WKCLI_NAME/WKCLI_ENV, reusing the CliBroker socket wire, read-only verbs help|stats|list|search, DIRECT_BUNDLED routing and verb-only audit; a PowerShell shim (bin/wkhippo.sh -> wkwrap.ps1) is not portable so replace it with a native bundle",
+  "title_ko": "안드로이드 네이티브 번들 도구 브리지 (libwkhippo.so ↔ HippoBroker ↔ HippoCore, PowerShell 심 미호환 대안)",
+  "desc": "Rule skill from PR #1734 (head 7bab82b2, merged 2026-12-31 20:03 KST). bin/wkhippo.sh in the repo is a wkwrap shell shim that execs powershell wkwrap.ps1 (Windows-only) and ExecTool already refuses pwsh/powershell/py/npm/npx, so exec wkhippo was wired as a native read-only bundled tool: recompile runtimes/wkcli.c with -DWKCLI_NAME=\"wkhippo\" -DWKCLI_ENV=\"WKHIPPO_SOCKET\" to libwkhippo.so, bridge HippoBroker.kt on the same CliBroker socket wire, core HippoCore.kt with zero Android imports, read verbs only (help, stats, list, search) over owner-sidecar session files; no gh token path, no writes. Korean keywords: wkhippo, exec wkhippo, 번들 도구, 네이티브 번들, HippoBroker, HippoCore, libwkhippo.so, wkcli.c, WKHIPPO_SOCKET, CliBroker, DIRECT_BUNDLED, PowerShell 심, wkwrap, 읽기 전용, 세션 기록, 사이드카, help, stats, list, search.",
+  "steps": [
+    "START HERE - public text hygiene: neutral wording only (the owner / the repository owner), no private-core path or parameter, no chat quote, no secret value; a refused push is reported, not routed around. Then follow this rule and read its -howto for exact files, commands and test counts.",
+    "TRIGGER: you plan to bundle a shell script tool (bin/wkhippo.sh) into Android. ACTION: inspect what it really is first. bin/wkhippo.sh is a wkwrap shim: SELF=$(basename \"$0\" .sh) then exec powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"${DIR}/wkwrap.ps1\" \"$SELF\" \"$@\". bin/wkhippo.cmd is Windows-only, wkwrap.ps1 is not in the public tree, PowerShell is not on Android and ExecTool.NOT_INSTALLED already refuses pwsh/powershell/py/npm/npx. Do not ship the shim; record the block plainly and build a native read-only tool with the existing bundled pattern.",
+    "TRIGGER: you add a native bundled tool (libwkhippo.so <-> HippoBroker <-> HippoCore). ACTION: (1) Client - compile android-appbot/runtimes/wkcli.c a second time with -DWKCLI_NAME=\"wkhippo\" -DWKCLI_ENV=\"WKHIPPO_SOCKET\" (defaults for wkappbot/WKAPPBOT_CLI_SOCKET unchanged) in runtimes/prepare.py, register tools[abi][\"bin/wkhippo\"]=\"libwkhippo.so\" and toolFiles. (2) Bridge - HippoBroker.kt reuses the CliBroker abstract socket wire (NUL-separated args, 0/1 status + UTF-8 text), peer uid check, 4 concurrent, CliBroker.readArgs/writeReply; pass HippoBroker.environment(ctx) in ShellTool run/runProgram/childEnvironment. (3) Core - HippoCore.kt has zero Android imports and accepts only help | stats | list [--limit N] [--offset N] | search <words...> [--limit N]; any other verb (write-shaped included) is refused with exit 1. (4) Route - ExecTool.DIRECT_BUNDLED = setOf(\"gh\", \"wkhippo\") so exec wkhippo ... runs as a bundled tool when present; audit summary keeps only the verb (search words never logged). (5) PATH - PhoneShell.linkPrograms adds shell-bin/wkhippo -> libwkhippo.so so exec bash -c \"wkhippo stats\" works.",
+    "TRIGGER: token and security boundary. ACTION: keep wkhippo outside the gh-only branch of runBundled so the Owner Git token is never resolved, injected or socket-routed (ghToken null). Read only files/sessions/<client>/<name>.jsonl that have an owner sidecar (<id>.owner; rotation <id>.<n>.jsonl too), the same rule as session_list / SessionTools.ownerFileFor; hide files without a sidecar. SessionLog already masks secret values at write time. No write, delete, process start or network.",
+    "TRIGGER: output limits. ACTION: help = usage text; stats = per client and total sessions, bytes, rows, toolUse, toolResult (may be truncated); list newest first, default 20, max 100, fields client/file/bytes/rows/modifiedAt, nextOffset; search case-insensitive substring, limit default 20 max 100, snippet 200 chars, 400 files / 16 MiB cap, truncated flag; JSON single object per call.",
+    "TRIGGER: you write the honesty section. ACTION: state what it is not - no desktop wkhippo index or query verbs (trace/recall/foresee/studied/pending/roots), data not on Android; it reads the app's own session folder as the app uid and does not filter claimed files by caller key (sidecar-less files hidden); not verified on a physical device (emulator CI + unit tests only).",
+    "TRIGGER: you verify. ACTION: HippoCoreTest 8/8, ExecHippoRouteTest + ExecGhRouteTest 11/11, PhoneShellTest link case; wkcli-test.py 16/16 (wkappbot 12 + wkhippo 4: WKHIPPO_SOCKET env, own name in messages, exit code); tools-ci.py self-check 'every linked name has a row (21 names, 22 rows)'; runtimes/prepare.py selftest; harness gate passes wkhippo list|stats|search|help|remember lines and refuses rm -rf /. Emulator CI: wkhippo help && wkhippo stats succeeds, remember/delete exit 1, direct exec wkhippo stats reports bundled wkhippo; rows 52/52 on API 31/34/36.",
+    "NAVIGATION: rules -> android-native-bundled-tool-bridge; file list, commands and CI counts -> android-native-bundled-tool-bridge-howto; related -> appbot-focusless-and-wkadb, appbot-phone-builtin-tools, agent-cmd-parallel-sectors-and-gates; map -> android-appbot-evening-hardening-20261231."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read android-native-bundled-tool-bridge",
+      "expect": "native bundled tool bridge pattern and PowerShell shim block",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read android-native-bundled-tool-bridge-howto",
+      "expect": "files, verbs, limits, test and CI facts for PR #1734",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-focusless-and-wkadb",
+      "expect": "existing AppBot Android bundled patterns",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "wkhippo",
+    "exec-wkhippo",
+    "bundled-tool",
+    "native-bridge",
+    "HippoBroker",
+    "HippoCore",
+    "libwkhippo.so",
+    "wkcli.c",
+    "WKCLI_NAME",
+    "WKCLI_ENV",
+    "WKHIPPO_SOCKET",
+    "CliBroker",
+    "DIRECT_BUNDLED",
+    "PhoneShell",
+    "read-only",
+    "session-log",
+    "sidecar",
+    "PowerShell-shim",
+    "wkwrap",
+    "t1",
+    "번들 도구",
+    "내장도구",
+    "네이티브 번들",
+    "읽기 전용",
+    "세션 기록",
+    "파워셸 심",
+    "help",
+    "stats",
+    "list",
+    "search",
+    "core"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/HippoCore.kt",
+    "android-appbot/app/src/main/java/**/appbot/HippoBroker.kt",
+    "android-appbot/app/src/main/java/**/appbot/ExecTool.kt",
+    "android-appbot/app/src/main/java/**/appbot/ShellTool.kt",
+    "android-appbot/app/src/main/java/**/appbot/PhoneShell.kt",
+    "android-appbot/runtimes/wkcli.c",
+    "android-appbot/runtimes/prepare.py"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

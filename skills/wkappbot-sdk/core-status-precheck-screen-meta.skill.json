@@ -1,0 +1,84 @@
+{
+  "id": "core-status-precheck-screen-meta",
+  "app": "wkappbot-sdk",
+  "title": "core_status.precheck read-only preflight block + ScreenMetaWatch: 8 sections (process, runtimeFiles, children, permissions, mail 4 keys, skillsLock, ownerGit, display), focus/IME window metadata with 0 B of text or password fields, 200 ms debounce on window events, no precheck on unauthenticated /health",
+  "title_ko": "core_status.precheck 프리체크 블록과 ScreenMetaWatch (포커스·IME 메타, 텍스트·비번 0 B)",
+  "desc": "Rule skill from PR #1735 (head f4a15f52, open on 2026-12-31). Instead of a new framework, core_status gains one precheck key assembled by PrecheckStatus.kt (pure JSON formatters + Android read, every collector inside runCatching). It reports process/runtime/permission/mail/skills-lock/Owner Git/display facts and a ScreenMetaWatch that records focus and IME window metadata changes (focus_changed, ime_visible, ime_hidden, ime_package_changed, ime_bounds_changed) without ever reading node text, contentDescription, hint, editable content, keyboard suggestions or password fields (0 B). Mail block is 4 keys only (recipients, activeLeases, wakeTargetSet, queued). Korean keywords: core_status, precheck, 프리체크, 진단, 사전 점검, ScreenMeta, ScreenMetaWatch, 포커스 전환, IME 열림, 키보드, imeVisible, imeBounds, changes, 0B, 비밀값 0, 프로세스, 런타임, 권한, mail, skillsLock, ownerGit, display, runCatching, /health.",
+  "steps": [
+    "START HERE - public text hygiene: neutral wording only (the owner / the repository owner), no private-core path or parameter, no chat quote, no secret value; a refused push is reported, not routed around. Then follow this rule and read its -howto for exact files, commands and test counts.",
+    "TRIGGER: you need a preflight diagnostic before an automation run. ACTION: extend the existing core_status with one precheck key instead of building a new framework. PrecheckStatus.kt holds the pure JSON formatters (processJson, runtimeFilesJson, childrenJson, permissionsJson, mailJson, skillsLockJson, ownerGitJson, displayJson, json) and the Android collector read(ctx, backgroundTasks, procPrograms); wrap every collector in runCatching so status never fails. Read-only: no writes, prompts, process start, message send, display or screen switch.",
+    "TRIGGER: what precheck reports. ACTION: 8 sections. process: pid, processName, versionName, versionCode, play (raw boolean), abis, memory (heapMaxBytes/heapTotalBytes/heapFreeBytes + availMemBytes/totalMemBytes/lowMemory), uptimeMs, startedAtEpochMs, startedElapsedRealtimeMs. runtimeFiles: libwkcli/libwkhippo/libwksh/libwkpython/libwknode_run/libwkt_gh (nativeLibraryDir file exists), wkhush ($HOME/bin or $HOME/.local/bin, same rule as exec), python3/node (installed + launcher), gh (bundled tool list). children: waitingRuntimes, backgroundTasks, procPrograms, total. permissions: accessibilityServiceEnabled/Bound, canDrawOverlays, notificationPermissionGranted, shizukuInstalled (package lookup only), batteryOptimizationExempt. mail: recipients, activeLeases, wakeTargetSet, queued ONLY. skillsLock: listVersion, listRequired. ownerGit: loginState enrolled|expired|none (local read only). display: displayIds, focusedPackage, focusedWindowId, displayId, imeVisible, imePackage, imeBounds, changes.",
+    "TRIGGER: you guard the secret boundary of precheck. ACTION: the mail block has only its 4 keys - never token, session id, recipient id or name, message or notice body, wake app/resource id or text. display reads only AccessibilityWindowInfo id, display, type, isFocused/isActive, bounds and the candidate window root packageName: never node text, contentDescription, hint, editable content, keyboard suggestions or password fields (0 B). IME detection uses the OS window type TYPE_INPUT_METHOD only. Never add precheck to the unauthenticated /health route - authenticated core_status only. ownerGit.loginState is three words only and does not verify or refresh the token on the server.",
+    "TRIGGER: you track focus and IME metadata changes. ACTION: ScreenMeta.kt = ScreenMeta data class, ScreenMetaCore (pick, changes, json), ScreenMetaHistory (consecutive snapshot compare -> focus_changed, ime_visible, ime_hidden, ime_package_changed, ime_bounds_changed including height and position), ScreenMetaWatch (process-global, 200 ms debounce, snapshot off the main thread), ScreenMetaReader (window id, display id, type, focused/active, bounds, root packageName only). AppBotA11yService calls ScreenMetaWatch.onWindowEvent(this) on TYPE_WINDOW_STATE_CHANGED and TYPE_WINDOWS_CHANGED. focused window wins, active window is the fallback; changes = {count, lastKinds, lastAtElapsedMs}; a restarted process starts from baseline; accessibility not bound -> null / imeVisible=false.",
+    "TRIGGER: you add a counting accessor to a mailbox or task holder. ACTION: keep it numeric or boolean only (AiMailbox.recipientCount/activeLeaseCount/anyWakeTarget/queuedCount, BackgroundTasks.runningCount, McpDispatcher.activeTaskCount, ProcBroker.activeProgramCount with the semaphore limit of 8) - never return ids, names, bodies or wake targets. DeviceChecks adds canDrawOverlays(ctx), SHIZUKU_PACKAGE and isShizukuInstalled(ctx); add the same <queries> Shizuku package line as PR #1730.",
+    "TRIGGER: you verify. ACTION: PrecheckStatusTest 10 tests (section key sets, play flag, 120-char clamp, native file presence in a temp dir, wkhush lookup, python3/node/gh false when absent, children sums, 6 permission keys, mail 4 keys plus forbidden strings wakeApp/wakeText/session/token/name/id/text not present, 7 display fields + changes + null handling, 8 section keys, ownerGit mapping) and ScreenMetaCoreTest 15 tests (focus+IME snapshot, no keyboard, focused beats active, active fallback, imeVisible true with unknown package, no windows, json exactly its keys and no text/suggestion/content/hint/password/editable/token/session, 120-char clamp, bad bounds dropped, baseline diff 0, focus change, ime_visible/ime_hidden, bounds height/position, package change, simultaneous kinds, history count/lastKinds/lastAtElapsedMs) plus AiMailboxTest 1.",
+    "NAVIGATION: rules -> core-status-precheck-screen-meta; all 8 sections, file list, tests and CI -> core-status-precheck-screen-meta-howto; related -> appbot-focusless-and-wkadb, appbot-android-dictation, appbot-mcp-gateway; map -> android-appbot-evening-hardening-20261231."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read core-status-precheck-screen-meta",
+      "expect": "core_status.precheck 8 sections, 0 B boundary and ScreenMetaWatch rules",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read core-status-precheck-screen-meta-howto",
+      "expect": "section keys, files, tests and CI for PR #1735",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-focusless-and-wkadb",
+      "expect": "existing AppBot Android context",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "core_status",
+    "precheck",
+    "status",
+    "ScreenMeta",
+    "ScreenMetaWatch",
+    "ScreenMetaCore",
+    "ScreenMetaHistory",
+    "focus_changed",
+    "ime_visible",
+    "ime_hidden",
+    "ime_bounds_changed",
+    "imePackage",
+    "imeBounds",
+    "0B",
+    "mail",
+    "skillsLock",
+    "ownerGit",
+    "display",
+    "runCatching",
+    "PrecheckStatus",
+    "t1",
+    "프리체크",
+    "사전 점검",
+    "진단",
+    "포커스",
+    "키보드",
+    "IME 메타",
+    "비밀값 0",
+    "프로세스",
+    "런타임",
+    "권한",
+    "core"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/PrecheckStatus.kt",
+    "android-appbot/app/src/main/java/**/appbot/ScreenMeta.kt",
+    "android-appbot/app/src/main/java/**/appbot/McpServer.kt",
+    "android-appbot/app/src/main/java/**/appbot/AiMailbox.kt",
+    "android-appbot/app/src/main/java/**/appbot/AppBotA11yService.kt",
+    "android-appbot/app/src/main/java/**/appbot/OwnerGitLoginStatus.kt",
+    "android-appbot/app/src/test/java/**/appbot/PrecheckStatusTest.kt",
+    "android-appbot/app/src/test/java/**/appbot/ScreenMetaCoreTest.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

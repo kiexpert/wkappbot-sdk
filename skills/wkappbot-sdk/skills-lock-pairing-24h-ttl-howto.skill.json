@@ -1,0 +1,64 @@
+{
+  "id": "skills-lock-pairing-24h-ttl-howto",
+  "app": "wkappbot-sdk",
+  "title": "skills-lock pairing TTL howto: PR #1732 9 files (+378/-5), app_settings_set skills_lock_pairing, pairingReads key and 24h TTL, invalidation table, 64 JVM tests, JVM host proofs gate 6/6 sessions 8/8 dispatch 20/20 receipts 13/13 pairing 11/11, QA route POST /admin/pairing-ttl, CI 29 SUCCESS",
+  "title_ko": "skills-lock 페어링 TTL howto (설정·키·무효표·증명)",
+  "desc": "T2 howto for skills-lock-pairing-24h-ttl. PR #1732 (branch feat/skills-lock-pairing-24h-ttl-20261231, head 66012336, open on 2026-12-31): file list with line counts, setting name and JSON, pairing read key and TTL, the 7-row keying/expiry table, JVM unit tests 64/0, JVM host proofs, the QA route POST /admin/pairing-ttl and the skills-lock-pairing-proof.py 11 checks, why opt-in (existing host-dispatch-proof), and CI 29 SUCCESS / 0 FAIL / 9 SKIPPED.",
+  "steps": [
+    "PR #1732 FACTS: https://github.com/kiexpert/wkappbot-sdk/pull/1732, branch feat/skills-lock-pairing-24h-ttl-20261231, head 66012336, OPEN on 2026-12-31, 9 files +378/-5: McpActionGate.kt (+61/-1), McpDispatcher.kt (+2), ClientRegistry.kt (+5), AppSettingsTools.kt (+29/-2), ClientSessions.kt (+1/-1), jvmhost/src/main/kotlin/HostMain.kt (+8), app/src/test/java/**/appbot/SkillsLockPairingTtlTest.kt (+164, new), android-appbot/scripts/skills-lock-pairing-proof.py (+99, new), android-appbot/scripts/host-receipts-proof.py (+9/-1).",
+    "SETTING: app_settings_set {\"setting\":\"skills_lock_pairing\",\"enabled\":true}; app_settings_get shows skillsLockPairingEnabled; persisted in ClientSessions and loaded when the registry binds. Default off. Turning it off calls setSkillsLockPairingTtl(0) and clears every pairing read. McpActionGate: @Volatile var skillsLockPairingTtlMs = 0L (24h = 86,400,000 ms); private class PairingRead(version: String, hash: String?, atMs: Long); pairingReads: ConcurrentHashMap<String, ConcurrentHashMap<String, PairingRead>> (pairingId -> skill id -> latest read); sessionPairing: ConcurrentHashMap<String, String> (verified session id -> pairingId, taught only by an authenticated dispatch); clearPairing(pairingId) removes pairingReads and that pairing's session bindings.",
+    "KEYING AND EXPIRY TABLE: same pairingId, same listVersion, same hash, age < 24h, fresh session -> skills-lock cleared, intent-lock still applies to the fresh session; age >= 24h (23:59:59 passes, 24:00:00 and 24:00:01 expire) -> REFUSED[skills-lock]; different pairingId (other token/device) -> REFUSED[skills-lock]; list version or content hash change -> REFUSED[skills-lock] immediately; token revoked/rotated or opt-in off -> pairing read deleted immediately; no session -> pairing binding -> no pairing receipt; intent-lock unchanged (per session, 30-minute idle re-arm).",
+    "WHY OPT-IN: the existing security proof host-dispatch-proof.py requires that a fresh verified session E on the same token is refused for a11y_windows/a11y_screenshot after session A read on-load, and that an isolated session C does not inherit the read. Default-on pairing TTL would let those sessions pass and weaken the 'different verified session' guarantee, so the switch stays off and all four existing host proofs stay unmodified and green.",
+    "TESTS AND PROOFS: JVM unit tests 64 tests 0 failures (SkillsLockPairingTtlTest 23:59:59 pass / 24:00:00 and 24:00:01 expire / version change / hash change / other pairing / unbound session / revoke through ClientRegistry / opt-in off / intent-lock per session / gateway receipt mirrors to pairing; plus RequiredSkillsGateTest, McpActionGateTest, GateReceiptRejectionTest, SkillLockRemedyTest). JVM host proofs: gate RESULT 6/6 replay, sessions 8/8, dispatch 20/20, receipts 13/13, pairing 11/11. CI jobs: Build debug APK, JVM host gate proof, Emulator MCP checks.",
+    "CI at head 66012336: rollup 29 SUCCESS / 0 FAIL / 9 SKIPPED. Follow-up note in the PR: bind the 24h continuity to the a11y input-field path and the ongoing on-screen conversation instead of the full pairing + list version scope. No merge; review-only PR; no private-core content, no chat quotes.",
+    "NAVIGATION: rules -> skills-lock-pairing-24h-ttl; this howto; related -> harness-source-edit-requires-skill-lock; map -> android-appbot-evening-hardening-20261231."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read skills-lock-pairing-24h-ttl-howto",
+      "expect": "setting, keying table, proofs and tests for PR #1732",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read skills-lock-pairing-24h-ttl",
+      "expect": "rule statement",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read harness-source-edit-requires-skill-lock",
+      "expect": "related skill lock rule",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "skills-lock",
+    "howto",
+    "pairing",
+    "TTL",
+    "24h",
+    "skills_lock_pairing",
+    "McpActionGate",
+    "skills-lock-pairing-proof.py",
+    "host-receipts-proof.py",
+    "intent-lock",
+    "t2",
+    "스킬 락 howto",
+    "페어링 TTL",
+    "설정",
+    "무효",
+    "증명"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/McpActionGate.kt",
+    "android-appbot/app/src/main/java/**/appbot/AppSettingsTools.kt",
+    "android-appbot/scripts/skills-lock-pairing-proof.py",
+    "android-appbot/scripts/host-receipts-proof.py",
+    "android-appbot/app/src/test/java/**/appbot/SkillsLockPairingTtlTest.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}
