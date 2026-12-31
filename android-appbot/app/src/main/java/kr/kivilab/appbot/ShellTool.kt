@@ -71,6 +71,8 @@ object ShellTool {
             ShellProcess.run(listOf(path, "-c", prefix + cmd), dir, env, timeoutSec * 1000, ::kill, started, exact).toString()
         } catch (e: java.io.IOException) {
             JSONObject().put("ok", false).put("error", "could not start shell: ${e.message}").toString()
+        } finally {
+            HippoCallers.release(env[HippoBroker.TOKEN])
         }
     }
 
@@ -104,6 +106,7 @@ object ShellTool {
         } finally {
             socket?.close()
             private?.deleteRecursively()
+            HippoCallers.release(base[HippoBroker.TOKEN])
         }
     }
 

@@ -6,6 +6,8 @@
  * The same file is compiled a second time as libwkhippo.so (`exec wkhippo` / the `wkhippo` link in PATH) with
  * -DWKCLI_NAME='"wkhippo"' -DWKCLI_ENV='"WKHIPPO_SOCKET"': its arguments go to HippoBroker.kt, the app's read-only
  * reader of its own recorded session files (help | stats | list | search); every other verb is refused there.
+ * wkhippo is also built with -DWKCLI_TOKEN='"WKHIPPO_TOKEN"': that variable's value ("-" when unset) is sent ahead of the
+ * arguments, and the app answers only over the recordings of the caller it gave the token to.
  * Wire: each argument, then a NUL, then one more NUL; back: '0' (ok) or '1' (failed), then the UTF-8 text.
  * Exit: 0 the app answered ok, 1 the app refused or failed (its text is printed), 2 the app could not be reached. */
 #ifndef WKCLI_NAME
@@ -50,6 +52,11 @@ int main(int argc, char **argv) {
     struct sockaddr_un address = {.sun_family = AF_UNIX};
     if (name_length >= sizeof address.sun_path - 1) return no("the socket name is too long");
     size_t length = 1; /* the empty argument that ends the request */
+#ifdef WKCLI_TOKEN
+    const char *token = getenv(WKCLI_TOKEN);
+    if (token == NULL || *token == '\0') token = "-";
+    length += strlen(token) + 1;
+#endif
     for (int i = 1; i < argc; i++) {
         size_t arg = strlen(argv[i]);
         if (arg == 0) return no("an empty argument cannot be sent");
@@ -67,6 +74,9 @@ int main(int argc, char **argv) {
     socklen_t size = sizeof peer;
     if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &size) || peer.uid != getuid()) return no("not the app's socket");
 
+#ifdef WKCLI_TOKEN
+    if (!send_all(fd, token, strlen(token)) || !send_all(fd, "", 1)) return no("the arguments were not sent");
+#endif
     for (int i = 1; i < argc; i++) {
         if (!send_all(fd, argv[i], strlen(argv[i])) || !send_all(fd, "", 1)) return no("the arguments were not sent");
     }

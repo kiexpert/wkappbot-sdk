@@ -60,10 +60,10 @@ class ExecHippoRouteTest {
 
     @Test fun theBrokerAnswersThroughHippoCoreAndFailsClosed() {
         val root = java.nio.file.Files.createTempDirectory("hippo-broker").toFile()
-        val (text, failed) = HippoBroker.answer(listOf("help")) { HippoCore.run(root, it) }
+        val (text, failed) = HippoBroker.answer(listOf("-", "help")) { argv, key -> HippoCore.run(root, argv, key) }
         assertEquals(HippoCore.USAGE to false, text to failed)
         // an exception inside the reader is a failed answer, never a crash of the socket thread
-        val (err, bad) = HippoBroker.answer(listOf("list")) { throw IllegalStateException("boom") }
+        val (err, bad) = HippoBroker.answer(listOf("-", "list")) { _, _ -> throw IllegalStateException("boom") }
         assertTrue(bad)
         assertTrue(err, err.contains("could not read"))
     }
