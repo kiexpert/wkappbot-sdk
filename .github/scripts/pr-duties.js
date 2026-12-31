@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // pr-duties.js -- does a pull request say where its spec is, which app wrote it and which skill governs it?
-// Used by .github/workflows/pr-duties.yml. Reads the body as DATA through the API; never checks out or runs code of the request.
+// Used by .github/workflows/pr-duties.yml (the sweep, on a schedule). Reads the body as DATA through the API; never checks out or runs code of the request.
 //   node pr-duties.js one   REPO NUMBER   exit 1 when a ready request misses a line, and keep one comment on it up to date
 //   node pr-duties.js sweep REPO          set the commit status pr-duties on every ready request (for a repository whose own
 //                                         Actions do not run); prints counts only, since the repository may be private
@@ -83,6 +83,10 @@ async function one(repo, number, call) {
   return v.missing.length ? 1 : 0;
 }
 
+// The name of a missing line in a commit status (140 characters at most).
+const shortName = (text) => (text.startsWith('`Spec:` names') ? 'an existing Spec file'
+  : text.startsWith('`Spec:') ? 'Spec:' : text.startsWith('`- App') ? '- App Name' : 'Ref:');
+
 async function sweep(repo, call) {
   const n = { ready: 0, hold: 0, set: 0 };
   for (let page = 1; ; page++) {
@@ -94,7 +98,7 @@ async function sweep(repo, call) {
       if (v.missing.length) n.hold++;
       const state = v.missing.length ? 'failure' : 'success';
       const description = v.missing.length
-        ? 'HOLD: add Spec:, - App Name and Ref: lines to the description (' + v.missing.length + ' missing)' : 'spec, app and skill named';
+        ? 'HOLD: the description lacks ' + v.missing.map(shortName).join(', ') : 'spec, app and skill named';
       const all = (await call('repos/' + repo + '/commits/' + pr.head.sha + '/statuses?per_page=100')) || [];
       const last = all.find((s) => s.context === 'pr-duties');
       if (last && last.state === state && last.description === description) continue;

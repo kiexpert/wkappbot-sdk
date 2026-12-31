@@ -1,11 +1,10 @@
 name: PR duties
-# A ready pull request says where its spec is, which app wrote it and which skill governs it; else this check is red and one
-# comment names the missing lines and the AppBot app. Harness seats are stopped earlier, by their own guard.
-# SECURITY: pull_request_target runs the workflow and the script of the BASE branch, so a request cannot switch its own check off.
-# Never check out, build or run the head of the request here; the script reads the description as data through the API.
+# A ready pull request says where its spec is, which app wrote it and which skill governs it; else its head gets the red
+# commit status pr-duties that names the missing lines. Harness seats are stopped earlier, by their own guard.
+# The schedule runs the workflow and the script of main, so a request cannot switch its own check off. Never check out, build or
+# run the head of a request here; the script reads the description and the head through the API only.
+# No pull_request_target: GitHub refuses to start it on a public repository unless an Actions policy allows it.
 on:
-  pull_request_target:
-    types: [opened, edited, reopened, ready_for_review, synchronize]
   pull_request:
     paths: ['.github/workflows/pr-duties.yml', '.github/scripts/pr-duties*.js', '.github/pull_request_template.md']
   schedule:
@@ -24,24 +23,21 @@ jobs:
         with: { persist-credentials: false }
       - run: node .github/scripts/pr-duties.selftest.js
 
-  duties:
-    if: github.event_name == 'pull_request_target'
+  sdk:
+    if: github.event_name == 'schedule' && github.repository == 'kiexpert/wkappbot-sdk'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
-      pull-requests: write
-    concurrency:
-      group: pr-duties-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
+      pull-requests: read
+      statuses: write
     steps:
-      - uses: actions/checkout@v4   # the base branch, by design of pull_request_target
+      - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - name: Read the description
+      - name: Mark the ready requests of this repository
         env:
           GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.pull_request.number }}
-        run: node .github/scripts/pr-duties.js one "$GITHUB_REPOSITORY" "$NUMBER"
+        run: node .github/scripts/pr-duties.js sweep "$GITHUB_REPOSITORY"
 
   core:
     # the core repository's own Actions do not run, so its requests get a commit status from here; counts only in this log

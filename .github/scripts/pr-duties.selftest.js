@@ -76,6 +76,20 @@ const BOT = { type: 'Bot' };
   f = fake([pr('nothing')], { statuses: same });
   await d.sweep('o/r', f.call);
   ok('s3-unchanged-status-is-not-written-again', f.writes.length === 0, f.writes);
+  // This repository's own requests: judged by the scheduled sweep, the status text names what is missing.
+  f = fake([pr('')]);
+  await d.sweep('kiexpert/wkappbot-sdk', f.call);
+  ok('s4-sdk-request-with-no-lines-is-marked-on-its-head', f.writes.length === 1 && f.writes[0].p === 'repos/kiexpert/wkappbot-sdk/statuses/' + 'a'.repeat(40)
+    && f.writes[0].data.state === 'failure' && f.writes[0].data.description === 'HOLD: the description lacks Spec:, - App Name, Ref:', f.writes);
+  f = fake([pr(FULL.replace(/Ref:.*/, ''))]);
+  await d.sweep('kiexpert/wkappbot-sdk', f.call);
+  ok('s5-status-names-only-the-missing-line', f.writes[0].data.description === 'HOLD: the description lacks Ref:', f.writes);
+  f = fake([pr(FULL)], { files: [] });
+  await d.sweep('kiexpert/wkappbot-sdk', f.call);
+  ok('s6-status-names-a-spec-file-that-does-not-exist', f.writes[0].data.description === 'HOLD: the description lacks an existing Spec file', f.writes);
+  const flow = fs.readFileSync(path.join(__dirname, '..', 'workflows', 'pr-duties.yml'), 'utf8').replace(/\r\n/g, '\n').replace(/^\s*#.*$/gm, '');
+  ok('w1-the-schedule-sweeps-this-repository-with-status-rights', /statuses: write/.test(flow) && /pr-duties\.js sweep "\$GITHUB_REPOSITORY"/.test(flow), flow);
+  ok('w2-no-trigger-that-cannot-start-and-no-checkout-of-a-request', !/pull_request_target|ref:/.test(flow), flow);
   console.log('RESULT pr-duties ' + pass + '/' + total);
   process.exitCode = pass === total ? 0 : 1;
 })();
