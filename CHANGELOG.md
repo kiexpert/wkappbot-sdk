@@ -55,6 +55,23 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
+## [7.14.386-sdk] - 2026-12-30
+
+### Fixed
+
+- A git call that waits on an Eye which does not answer now ends after 30 seconds, instead of waiting without end, and says the command was most likely not started.
+- Words such as "usage limit" typed in wkchat no longer end the session.
+- `CMD --help` answered by the Eye prints the help and exits 0, and later commands keep their output.
+- A skill marked private stays private after an edit, and its tags and requirements survive edits.
+- In the built-in shell (`wksh`), `[[ ]]` with `=~` and repeated groups, `$HOME` and `$USER` answer as in bash.
+- `kill %1` right after `cmd &` succeeds, as in bash.
+
+### Known issues
+
+- An already started spare core sends no acknowledgement, so a git call through it still waits as before.
+
+---
+
 ## [7.14.328-sdk] - 2026-12-28
 
 ### Fixed
