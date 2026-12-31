@@ -32,6 +32,8 @@ internal class McpDispatcher(
         val parsed = runCatching { JSONObject(raw) }.getOrNull()
         val owner = SessionLog.ownerKey(token)
         val verifiedSession = sessionHeader?.takeIf { sessionIds.check(owner, it) }
+        // The session belongs to this authenticated caller's pairing: a gateway receipt for the session may also count for the pairing (opt-in TTL).
+        if (verifiedSession != null) registry.pairingIdFor(token)?.let { registry.gate.noteSessionPairing(verifiedSession, it) }
         val isolation = McpIsolatedDiagnostic.classify(parsed)
         if (isolation == McpIsolatedDiagnostic.Isolation.INVALID || (isolation == McpIsolatedDiagnostic.Isolation.DIAGNOSTIC && verifiedSession == null)) {
             val id = parsed?.opt("id") ?: return null

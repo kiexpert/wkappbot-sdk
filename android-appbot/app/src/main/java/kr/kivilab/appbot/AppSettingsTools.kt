@@ -14,13 +14,13 @@ internal object AppSettingsTools {
 
     fun schemas(): List<JSONObject> = listOf(
         schema(GET, "Read AppBot video ad automation, status overlay and mini browser lens settings.", false),
-        schema(SET, "Enable or disable AppBot video ad automation, the status overlay or the mini browser lens (on by default, opt-out) without opening the app. The overlays require existing Android permission; poll app_settings_get for its actual state.", true)
+        schema(SET, "Enable or disable AppBot video ad automation, the status overlay, the mini browser lens (on by default, opt-out) or the 24-hour pairing skills-lock receipt, without opening the app. The overlays require existing Android permission; poll app_settings_get for its actual state.", true)
     )
 
     private fun schema(name: String, description: String, write: Boolean): JSONObject {
         val props = JSONObject()
         if (write) props.put("setting", JSONObject().put("type", "string")
-            .put("enum", JSONArray(listOf("video_ad_skip", "eye_overlay", "browser_lens"))))
+            .put("enum", JSONArray(listOf("video_ad_skip", "eye_overlay", "browser_lens", "skills_lock_pairing"))))
             .put("enabled", JSONObject().put("type", "boolean"))
         val schema = JSONObject().put("type", "object").put("properties", props)
             .put("additionalProperties", false)
@@ -37,6 +37,7 @@ internal object AppSettingsTools {
         .put("eyeOverlayShowing", EyeOverlayService.isShowing)
         .put("eyeOverlayPermissionGranted", Settings.canDrawOverlays(ctx))
         .put("browserLensEnabled", BrowserLens.isEnabled(ctx))
+        .put("skillsLockPairingEnabled", SkillsLockPairingSetting.isEnabled(ctx))
 
     private fun error(ctx: Context, code: String) = status(ctx).put("error", code)
 
@@ -64,8 +65,34 @@ internal object AppSettingsTools {
                     return error(ctx, "android_service_start_blocked")
                 }
             }
+            "skills_lock_pairing" -> SkillsLockPairingSetting.setEnabled(ctx, enabled)
             else -> return error(ctx, "invalid_arguments")
         }
         return status(ctx).put("accepted", true).put("setting", setting).put("requestedEnabled", enabled)
+    }
+}
+
+/**
+ * Owner switch for the opt-in pairing skills-lock receipt (off by default): when on, a required-skill read counts for the same pairingId and list version
+ * for 24 hours across its MCP sessions. It never covers another pairing, and turning it off or revoking/rotating the pairing forgets every pairing read.
+ */
+internal object SkillsLockPairingSetting {
+    private const val PREFS = "appbot_settings"
+    private const val KEY_ENABLED = "skills_lock_pairing"
+
+    fun isEnabled(ctx: Context): Boolean = runCatching {
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
+    }.getOrDefault(false)
+
+    fun setEnabled(ctx: Context, enabled: Boolean) {
+        runCatching {
+            ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, enabled).apply()
+        }
+        apply(ctx)
+    }
+
+    /** Loads the persisted switch into the gate (called when the app's registry binds). */
+    fun apply(ctx: Context) {
+        ClientSessions.gate.setSkillsLockPairingTtl(if (isEnabled(ctx)) McpActionGate.PAIRING_TTL_MS else 0L)
     }
 }
