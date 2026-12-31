@@ -185,7 +185,7 @@ class ChatGptLocalRoadTest {
         val host = Host(tmp.newFolder())
         val caller = host.initialize()
         host.call(caller, "skill", "search", "three", "word", "intent")
-        val brief = "wkappbot skill read a\nwkappbot skill read b\nwkappbot skill read c\nreview"
+        val brief = "wkappbot skill read gpt-reflection\nwkappbot skill read a\nwkappbot skill read b\nwkappbot skill read c\nreview"
         val started = host.call(caller, "exec", "Agent.cmd", "--model", "codex", "--brief", brief)
         assertTrue(started, started.contains("sectorId"))
         val cli = host.backend.cli!!
@@ -268,7 +268,7 @@ class ChatGptLocalRoadTest {
         assertTrue(host.registry.gate.recordRead(caller, "on-load", null, null))
         assertTrue(host.registry.gate.recordSearch(caller, 3))
         host.call(caller, "ai", "recv", "0") // the caller's one subscribe call
-        val brief = "wkappbot skill read a\nwkappbot skill read b\nwkappbot skill read c\nreview"
+        val brief = "wkappbot skill read gpt-reflection\nwkappbot skill read a\nwkappbot skill read b\nwkappbot skill read c\nreview"
         val started = host.call(caller, "exec", "Agent.cmd", "--model", "codex", "--brief", brief)
         assertTrue(started, started.contains("sectorId"))
         return Triple(host, host.backend.cli!!, listOf("git", "read", "file",
@@ -279,7 +279,7 @@ class ChatGptLocalRoadTest {
     fun aPairedCodexKeepsItsWorkUntilThisPhoneCanRunTheSector() {
         val host = Host(tmp.newFolder())
         val caller = host.initialize()
-        val brief = "wkappbot skill read a\nwkappbot skill read b\nwkappbot skill read c\nreview"
+        val brief = "wkappbot skill read gpt-reflection\nwkappbot skill read a\nwkappbot skill read b\nwkappbot skill read c\nreview"
         fun send(): String {
             host.call(caller, "skill", "search", "three", "word", "intent")
             return host.call(caller, "exec", "Agent.cmd", "--model", "codex", "--brief", brief)
@@ -400,6 +400,21 @@ class ChatGptLocalRoadTest {
             this.cli = cli
             return JSONObject().put("ok", true).put("sectorId", "s")
         }
+    }
+
+    @Test
+    fun theReflectionLockRunsThroughTheDispatcherForAgentCmd() {
+        val host = Host(tmp.newFolder())
+        val caller = host.initialize()
+        host.call(caller, "skill", "search", "three", "word", "intent")
+        val missing = "wkappbot skill read a\nwkappbot skill read b\nwkappbot skill read c\nreview"
+        val first = host.call(caller, "exec", "Agent.cmd", "--model", "codex", "--brief", missing)
+        assertTrue(first, first.contains("REFUSED[reflection-lock]") && first.contains("wkappbot skill read gpt-reflection"))
+        val next = host.call(caller, "exec", "Agent.cmd", "--model", "codex", "--brief", missing)
+        assertTrue(next, next.contains("REFUSED[reflection-lock]") && next.contains("gpt-reflection"))
+        val good = "wkappbot skill read gpt-reflection\n" + missing
+        val started = host.call(caller, "exec", "Agent.cmd", "--model", "codex", "--brief", good)
+        assertTrue(started, started.contains("sectorId"))
     }
 
     private fun query(url: String) = url.substringAfter('?').split('&').associate {
