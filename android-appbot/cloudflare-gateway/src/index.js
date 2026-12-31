@@ -72,23 +72,37 @@ const CLAUDE_CALLBACKS = new Set(["https://claude.ai/api/mcp/auth_callback", "ht
 // RFC 8252 loopback callbacks the phone OAuth server registers for a local CLI (for example the Codex CLI): plain
 // http, 127.0.0.1 or localhost, an explicit unprivileged port, /callback or /callback/<id>, no credentials or fragment.
 // The same shape as the phone's OAuthClientRules.LOOPBACK, so the tunnel road and the bridge road both carry it.
-function isLoopbackCallback(u) {
+// The raw text before the query must match that shape exactly, and WHATWG URL parsing must reproduce the same
+// canonical origin + path: normalized look-alikes (uppercase scheme or host, leading-zero port, backslash, stripped
+// tab/CR/LF, dot segments, 127.1 or a decimal IP) are refused.
+const LOOPBACK_PREFIX = /^http:\/\/(127\.0\.0\.1|localhost):([1-9][0-9]{3,4})(\/callback(?:\/[A-Za-z0-9_-]{8,64})?)$/;
+
+function isLoopbackCallback(value) {
+  if (/[\s\u0000-\u001f\u007f\\#]/.test(value)) return false;
+  const cut = value.indexOf("?");
+  const raw = cut < 0 ? value : value.slice(0, cut);
+  const m = LOOPBACK_PREFIX.exec(raw);
+  if (!m) return false;
+  const port = Number(m[2]);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) return false;
+  let u;
+  try { u = new URL(value); } catch { return false; }
   if (u.protocol !== "http:" || u.username || u.password || u.hash) return false;
-  if (u.hostname !== "127.0.0.1" && u.hostname !== "localhost") return false;
-  const port = Number(u.port);
-  if (!u.port || !Number.isInteger(port) || port < 1024 || port > 65535) return false;
-  return u.pathname === "/callback" || /^\/callback\/[A-Za-z0-9_-]{8,64}$/.test(u.pathname);
+  if (u.hostname !== m[1] || u.port !== m[2] || u.pathname !== m[3]) return false;
+  if (u.origin + u.pathname !== raw) return false;
+  return u;
 }
 
-function redirectLocation(value, upstream) {
+export function redirectLocation(value, upstream) {
   // Phone OAuth authorizes only the ChatGPT and Claude callbacks and a strict loopback callback. Never create open redirects.
+  const loopback = isLoopbackCallback(value);
+  if (loopback) {
+    if (loopback.searchParams.get("iss") === upstream) loopback.searchParams.set("iss", BASE);
+    return loopback.toString();
+  }
   let u;
   try { u = new URL(value); } catch { return null; }
   if (u.protocol === "https:" && !u.port && !u.username && !u.password && CLAUDE_CALLBACKS.has(u.origin + u.pathname)) {
-    if (u.searchParams.get("iss") === upstream) u.searchParams.set("iss", BASE);
-    return u.toString();
-  }
-  if (isLoopbackCallback(u)) {
     if (u.searchParams.get("iss") === upstream) u.searchParams.set("iss", BASE);
     return u.toString();
   }
