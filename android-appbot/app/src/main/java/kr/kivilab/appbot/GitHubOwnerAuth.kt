@@ -246,10 +246,10 @@ internal class GitHubOwnerAuth internal constructor(
          */
         internal fun reply(code: Int, text: String): JSONObject {
             if (code == 429 || code >= 500) throw GitHubUnavailable()
-            if (code in 200..299) return JSONObject(text)
+            if (code in 200..299) return runCatching { JSONObject(text) }.getOrElse { error("GitHub returned an unreadable reply") }
             if (code == 400 || code == 401) {
                 val row = runCatching { JSONObject(text) }.getOrNull()
-                if (row != null && row.optString("error").isNotEmpty()) return row
+                if ((row?.opt("error") as? String)?.isNotEmpty() == true) return row
             }
             error("GitHub rejected the request")
         }

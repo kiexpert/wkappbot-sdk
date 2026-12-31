@@ -275,11 +275,24 @@ class GitHubOwnerAuthTest {
         assertEquals(GitHubOwnerAuth.Renewal.Unavailable, GitHubOwnerAuth(config) {
             GitHubOwnerAuth.reply(503, "<html>unavailable</html>")
         }.renew(refresh))
+        assertTrue(runCatching { GitHubOwnerAuth.reply(429, "<html>slow down</html>") }.exceptionOrNull() is GitHubUnavailable)
         for (code in listOf(400, 401, 403)) {
             assertTrue(GitHubOwnerAuth(config) { GitHubOwnerAuth.reply(code, """{"message":"nope"}""") }.renew(refresh)
                 is GitHubOwnerAuth.Renewal.Unavailable)
-            assertTrue(runCatching { GitHubOwnerAuth.reply(code, "not json") }.isFailure)
+            // A 403 is never an OAuth refusal even when its body looks like one; a null error is not an error code.
+            val expected = if (code == 403) GitHubOwnerAuth.Renewal.Unavailable else GitHubOwnerAuth.Renewal.Refused
+            assertEquals(expected,
+                GitHubOwnerAuth(config) { GitHubOwnerAuth.reply(code, """{"error":"bad_refresh_token"}""") }.renew(refresh))
+            assertEquals(GitHubOwnerAuth.Renewal.Unavailable,
+                GitHubOwnerAuth(config) { GitHubOwnerAuth.reply(code, """{"error":null}""") }.renew(refresh))
+            val failed = runCatching { GitHubOwnerAuth.reply(code, "not json $refresh $validToken") }
+            assertTrue(failed.isFailure)
+            assertFalse(failed.exceptionOrNull()!!.message.orEmpty().contains(validToken) ||
+                failed.exceptionOrNull()!!.message.orEmpty().contains(refresh))
         }
+        val unreadable = runCatching { GitHubOwnerAuth.reply(200, "not json $validToken") }
+        assertTrue(unreadable.isFailure)
+        assertFalse(unreadable.exceptionOrNull()!!.message.orEmpty().contains(validToken))
     }
 
     @Test fun aRenewalNeverPrintsTheRefreshOrAccessToken() {

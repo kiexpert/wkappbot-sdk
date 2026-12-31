@@ -83,7 +83,9 @@ class OwnerGitLoginStatusTest {
             refreshExpires = 0L, renewedAt = 0L, refresh = OwnerGitLoginStatus.Refresh.MISSING)
         assertEquals("never_expires", endless.getString("signInLasts"))
         assertFalse(endless.has("expiresAt"))
-        // A legacy PAT enrollment has no app sign-in facts to add.
-        assertTrue(OwnerGitLoginStatus.facts(PAT, false, 0L, 0L, 0L, OwnerGitLoginStatus.Refresh.MISSING).isEmpty)
+        // A legacy PAT enrollment has no app sign-in facts to add; a damaged grant adds no zero timestamps.
+        assertEquals(0, OwnerGitLoginStatus.facts(PAT, false, 0L, 0L, 0L, OwnerGitLoginStatus.Refresh.MISSING).length())
+        assertFalse(OwnerGitLoginStatus.facts(APP_USER, false, 0L, 0L, 0L, OwnerGitLoginStatus.Refresh.MISSING)
+            .has("expiresAt"))
     }
 }

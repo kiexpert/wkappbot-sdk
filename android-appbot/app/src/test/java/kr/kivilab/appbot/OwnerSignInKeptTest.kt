@@ -68,6 +68,7 @@ class OwnerSignInKeptTest {
         assertEquals(OwnerGitWorkspace.Renew.REFUSED, renew(store, refusing, 1_000_000L + 300_000L))
         assertEquals(2, asked)
         assertEquals(before, store.values)
+        assertFalse(store.contains("renewedAt"))
     }
 
     @Test fun anExpiryALapsedRefreshTimeAndANetworkFaultKeepTheStoredSignIn() {
@@ -96,7 +97,9 @@ class OwnerSignInKeptTest {
         assertEquals(OwnerGitLoginStatus.Refresh.PENDING, OwnerGitWorkspace.refreshState(true, OwnerGitWorkspace.Renew.PENDING))
         assertEquals(OwnerGitLoginStatus.Refresh.REFUSED, OwnerGitWorkspace.refreshState(true, OwnerGitWorkspace.Renew.REFUSED))
         assertEquals(OwnerGitLoginStatus.Refresh.MISSING, OwnerGitWorkspace.refreshState(false, OwnerGitWorkspace.Renew.NOT_DUE))
-        assertFalse(OwnerGitWorkspace.refreshState(true, OwnerGitWorkspace.Renew.RENEWED).wire.contains("$token"))
+        val facts = OwnerGitLoginStatus.facts(OwnerGitLoginStatus.Credential.APP_USER, true, now + 28_800_000L,
+            now + 15_897_600_000L, now, OwnerGitLoginStatus.Refresh.RENEWED).toString()
+        assertFalse(facts.contains(token) || facts.contains(refresh) || facts.contains("owner/repo"))
     }
 
     @Test fun aFailedSaveAfterARenewalIsTriedOnceMore() {
@@ -107,6 +110,7 @@ class OwnerSignInKeptTest {
         assertEquals(OwnerGitWorkspace.Renew.RENEWED, renew(once, renewed))
         assertEquals(next, once.values["refresh"])
         assertEquals(OwnerGitWorkspace.Renew.PENDING, renew(signedIn().apply { failures = 2 }, renewed))
+        assertFalse(signedIn().apply { failures = 2 }.also { renew(it, renewed) }.contains("renewedAt"))
     }
 
     @Test fun theOwnersDisconnectStillRemovesBoth() {

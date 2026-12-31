@@ -82,7 +82,7 @@ internal object OwnerGitLoginStatus {
         put("signInLasts", lasting(expires, hasRefresh))
         put("hasRefreshToken", hasRefresh)
         put("refreshState", refresh.wire)
-        if (expires != GitHubOwnerAuth.NEVER) put("expiresAt", expires)
+        if (expires > 0 && expires != GitHubOwnerAuth.NEVER) put("expiresAt", expires)
         if (hasRefresh && refreshExpires > 0) put("refreshExpiresAt", refreshExpires)
         if (renewedAt > 0) put("lastRenewedAt", renewedAt)
     }
