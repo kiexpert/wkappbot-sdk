@@ -3,6 +3,7 @@ package kr.kivilab.appbot.ui
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -33,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -158,6 +162,7 @@ private fun DeviceBridgeCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatGptPairingCard(
     code: String?,
@@ -172,8 +177,14 @@ private fun ChatGptPairingCard(
             Text("ChatGPT 웹에서 이 폰의 Cloudflare URL + /mcp를 등록한 후, 승인 화면이 열리면 이 폰에서 페어링 코드(pairing code)를 생성해 입력하세요. 화면 읽기와 터치, 입력 권한이 허용됩니다.",
                 style = MaterialTheme.typography.bodySmall)
             if (code != null && seconds > 0) {
+                // The code appears above the button that made it: with the card's top scrolled off, only "copy" was on screen.
+                val codeView = remember { BringIntoViewRequester() }
+                LaunchedEffect(code) {
+                    withFrameNanos { }  // the new row is placed after this frame
+                    codeView.bringIntoView()
+                }
                 Text(code, style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.testTag("chatgpt_pairing_code"))
+                    modifier = Modifier.bringIntoViewRequester(codeView).testTag("chatgpt_pairing_code"))
                 Button(onClick = onCopy, modifier = Modifier.testTag("chatgpt_copy_code")) { Text("코드 복사") }
                 Text("유효 시간: $seconds 초 (한 번 사용하면 무효)", style = MaterialTheme.typography.bodySmall)
             }
