@@ -1,5 +1,6 @@
 """CC BY 4.0 human whisper acoustic observations; no inferred lexical answer."""
 import argparse
+from contextlib import closing
 import collections
 import hashlib
 import json
@@ -149,7 +150,7 @@ def merge(orig, dest, rows, expected_original):
     require(orig.resolve() != dest.resolve(), 'cannot edit original pool')
     if not dest.exists():
         shutil.copy2(orig, dest)
-    with sqlite3.connect(dest, uri=True) as conn:
+    with closing(sqlite3.connect(dest, uri=True)) as conn, conn:
         conn.execute('PRAGMA busy_timeout=15000')
         conn.execute('PRAGMA journal_mode=WAL')
         conn.execute('ATTACH DATABASE ? AS original', (orig.resolve().as_uri() + "?mode=ro",))
@@ -192,10 +193,21 @@ def selftest():
     require(a['noise'] == 'unmeasured' and '무노이즈' not in a['tags'] and
             '잡음포함' not in a['tags'] and 'noise:unmeasured' in a['tags'],
             'unmeasured mislabeled')
-    with tempfile.TemporaryDirectory() as tmp:
+    # Keep strong references so GC cannot hide leaked database handles on
+    # POSIX (Windows fails TemporaryDirectory cleanup if handles remain open).
+    from unittest.mock import patch
+    opened = []
+    real_connect = sqlite3.connect
+
+    def track(*args, **kwargs):
+        conn = real_connect(*args, **kwargs)
+        opened.append(conn)
+        return conn
+
+    with tempfile.TemporaryDirectory() as tmp, patch.object(sqlite3, 'connect', track):
         orig = pathlib.Path(tmp) / 'original.sqlite'
         dest = pathlib.Path(tmp) / 'candidate.sqlite'
-        with sqlite3.connect(orig) as conn:
+        with closing(sqlite3.connect(orig)) as conn, conn:
             conn.executescript(SCHEMA_SQL)
         old_hash = digest(orig.read_bytes())
         require(merge(orig, dest, [a], 0)['new_rows'] == 1, 'single row self-test')
@@ -205,8 +217,22 @@ def selftest():
         require(merge(orig, dest, [b, a], 0)['added_this_run'] == 0,
                 'reordering duplicated rows')
         require(digest(orig.read_bytes()) == old_hash, 'original modified')
+        try:
+            merge(orig, dest, [a], 1)
+        except ValueError as exc:
+            require(str(exc) == 'unexpected original row count', 'wrong failure')
+        else:
+            raise ValueError('wrong original count unexpectedly accepted')
+        require(len(opened) == 6, 'connection tracking incomplete')
+        for db in opened:
+            try:
+                db.execute('SELECT 1')
+            except sqlite3.ProgrammingError:
+                pass
+            else:
+                raise ValueError('SQLite connection left open')
     print('PASS: actual Rank15 candidate, unmeasured noise, exact duplicate, '
-          'removed earlier onset, reordered input, original unchanged')
+          'removed earlier onset, reordered input, original unchanged, all connections closed')
 
 
 def main():
