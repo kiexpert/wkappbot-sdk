@@ -100,11 +100,13 @@ object BrowserLens {
 
     /**
      * Called from the in-app browser after the page or its focus changed. A no-op while the
-     * owner turned the lens off, so the browser path is unchanged when disabled.
+     * owner turned the lens off, so the browser path is unchanged when disabled; also a no-op
+     * without draw-over-other-apps permission, so nothing is armed or probed there either.
      */
     fun requestRefresh(ctx: Context, web: WebView, slot: Int = 1) {
         val app = ctx.applicationContext
         if (!isEnabled(app)) return
+        if (!Settings.canDrawOverlays(app)) return
         if (Looper.myLooper() == Looper.getMainLooper()) armRefresh(app, web, slot)
         else main.post { armRefresh(app, web, slot) }
     }
