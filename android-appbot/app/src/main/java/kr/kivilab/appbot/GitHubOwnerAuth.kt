@@ -231,13 +231,27 @@ internal class GitHubOwnerAuth internal constructor(
         private fun request(request: Request): JSONObject {
             return client.newCall(request).execute().use { response ->
                 if (response.code == 429 || response.code >= 500) throw GitHubUnavailable()
-                if (!response.isSuccessful) error("GitHub rejected the request")
                 val body = checkNotNull(response.body)
                 check(body.contentLength() <= MAX)
                 val source = body.source()
                 check(!source.request(MAX + 1))
-                JSONObject(source.readUtf8())
+                reply(response.code, source.readUtf8())
             }
+        }
+
+        /**
+         * The JSON answer for HTTP [code] with [text]. GitHub's OAuth token endpoint names a refused grant
+         * (`bad_refresh_token`, `invalid_grant`) in a JSON error body with HTTP 400 or 401; that body is returned so
+         * [renew] and [poll] can tell a refusal apart from GitHub being unreachable. Any other refused status is an error.
+         */
+        internal fun reply(code: Int, text: String): JSONObject {
+            if (code == 429 || code >= 500) throw GitHubUnavailable()
+            if (code in 200..299) return JSONObject(text)
+            if (code == 400 || code == 401) {
+                val row = runCatching { JSONObject(text) }.getOrNull()
+                if (row != null && row.optString("error").isNotEmpty()) return row
+            }
+            error("GitHub rejected the request")
         }
     }
 }

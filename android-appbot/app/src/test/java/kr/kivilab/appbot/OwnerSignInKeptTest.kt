@@ -85,6 +85,20 @@ class OwnerSignInKeptTest {
         assertEquals(refresh, store.values["refresh"])
     }
 
+    @Test fun aRenewalRecordsWhenItSucceededAndAStatusNamesTheRefreshState() {
+        val store = signedIn()
+        val renewed = auth { JSONObject("""{"access_token":"$token","expires_in":28800,"scope":"","token_type":"bearer",
+            "refresh_token":"$refresh","refresh_token_expires_in":15897600}""") }
+        assertEquals(OwnerGitWorkspace.Renew.RENEWED, renew(store, renewed, elapsed = 1_000_000L))
+        assertEquals(now, store.values["renewedAt"])
+        assertEquals(OwnerGitLoginStatus.Refresh.RENEWED, OwnerGitWorkspace.refreshState(true, OwnerGitWorkspace.Renew.RENEWED))
+        assertEquals(OwnerGitLoginStatus.Refresh.READY, OwnerGitWorkspace.refreshState(true, OwnerGitWorkspace.Renew.NOT_DUE))
+        assertEquals(OwnerGitLoginStatus.Refresh.PENDING, OwnerGitWorkspace.refreshState(true, OwnerGitWorkspace.Renew.PENDING))
+        assertEquals(OwnerGitLoginStatus.Refresh.REFUSED, OwnerGitWorkspace.refreshState(true, OwnerGitWorkspace.Renew.REFUSED))
+        assertEquals(OwnerGitLoginStatus.Refresh.MISSING, OwnerGitWorkspace.refreshState(false, OwnerGitWorkspace.Renew.NOT_DUE))
+        assertFalse(OwnerGitWorkspace.refreshState(true, OwnerGitWorkspace.Renew.RENEWED).wire.contains("$token"))
+    }
+
     @Test fun aFailedSaveAfterARenewalIsTriedOnceMore() {
         val next = "ghr_" + "d".repeat(60)
         val renewed = auth { JSONObject("""{"access_token":"$token","expires_in":28800,"scope":"","token_type":"bearer",
@@ -96,10 +110,11 @@ class OwnerSignInKeptTest {
     }
 
     @Test fun theOwnersDisconnectStillRemovesBoth() {
-        val store = signedIn()
+        val store = signedIn().apply { values["renewedAt"] = now }
         assertTrue(OwnerGitWorkspace.revoke(store))
         assertFalse(store.contains("token"))
         assertFalse(store.contains("refresh"))
+        assertFalse(store.contains("renewedAt"))
     }
 
     @Test fun onlyRevokeRemovesTheTokenInTheWorkspace() {

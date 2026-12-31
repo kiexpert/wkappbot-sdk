@@ -264,6 +264,24 @@ class GitHubOwnerAuthTest {
             GitHubOwnerAuth(config) { JSONObject(approved.replace("ghu_", "gho_")) }.renew(refresh))
     }
 
+    @Test fun aTokenErrorBodySentWithHttp400IsReadAsADeadRefreshTokenAndRefused() {
+        // GitHub answers a dead refresh token with HTTP 400 and a JSON error body, not a 200.
+        val dead = GitHubOwnerAuth.reply(400, """{"error":"bad_refresh_token","error_description":"The refresh token passed is incorrect or expired."}""")
+        assertEquals("bad_refresh_token", dead.getString("error"))
+        assertEquals(GitHubOwnerAuth.Renewal.Refused, GitHubOwnerAuth(config) { dead }.renew(refresh))
+        assertEquals("invalid_grant", GitHubOwnerAuth.reply(401, """{"error":"invalid_grant"}""").getString("error"))
+        assertEquals(validToken, GitHubOwnerAuth.reply(200, approved).getString("access_token"))
+        // A temporary GitHub fault still keeps the sign-in; a refusal without an error body does not name a dead token.
+        assertEquals(GitHubOwnerAuth.Renewal.Unavailable, GitHubOwnerAuth(config) {
+            GitHubOwnerAuth.reply(503, "<html>unavailable</html>")
+        }.renew(refresh))
+        for (code in listOf(400, 401, 403)) {
+            assertTrue(GitHubOwnerAuth(config) { GitHubOwnerAuth.reply(code, """{"message":"nope"}""") }.renew(refresh)
+                is GitHubOwnerAuth.Renewal.Unavailable)
+            assertTrue(runCatching { GitHubOwnerAuth.reply(code, "not json") }.isFailure)
+        }
+    }
+
     @Test fun aRenewalNeverPrintsTheRefreshOrAccessToken() {
         val refused = GitHubOwnerAuth(config) {
             JSONObject("""{"error":"bad_refresh_token","error_description":"$refresh $validToken"}""")

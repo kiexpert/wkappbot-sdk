@@ -1,5 +1,7 @@
 package kr.kivilab.appbot
 
+import org.json.JSONObject
+
 /**
  * Only non-secret facts go into the status decision. It never starts the owner's login prompt or contacts GitHub;
  * a renewal that is due is done by OwnerGitWorkspace before this decision runs.
@@ -48,4 +50,40 @@ internal object OwnerGitLoginStatus {
     const val RENEW_BEFORE_MS = 10 * 60 * 1_000L
 
     fun renewDue(expires: Long, now: Long): Boolean = expires - now < RENEW_BEFORE_MS
+
+    /** The renewal state `git status` prints: [MISSING] when no refresh token is saved, [READY] when one waits for its due time. */
+    enum class Refresh(val wire: String) {
+        MISSING("missing"), READY("ready"), RENEWED("renewed"), PENDING("pending"), REFUSED("refused")
+    }
+
+    /** Why the owner's sign-in is needed now, as a fixed code; null when no owner sign-in is needed. */
+    fun signInReason(local: Local, hasRefresh: Boolean, refresh: Refresh): String? = when (local) {
+        Local.ENROLLED -> null
+        Local.NONE -> "not_signed_in"
+        Local.RENEW_PENDING -> "renew_pending"
+        Local.INVALID -> Local.INVALID.wire
+        Local.APP_MISMATCH -> Local.APP_MISMATCH.wire
+        Local.STORE_UNAVAILABLE -> Local.STORE_UNAVAILABLE.wire
+        Local.EXPIRED -> when {
+            refresh == Refresh.REFUSED -> "refresh_refused"
+            refresh == Refresh.PENDING -> "renew_pending"
+            !hasRefresh -> "refresh_missing"
+            else -> "expired"
+        }
+    }
+
+    /**
+     * The non-secret facts `git status` adds for a saved app sign-in: how long it lasts, whether a refresh token is
+     * saved, what the last renewal check did and when the last renewal succeeded. Never a token, code or account name.
+     */
+    fun facts(credential: Credential, hasRefresh: Boolean, expires: Long, refreshExpires: Long,
+              renewedAt: Long, refresh: Refresh): JSONObject = JSONObject().apply {
+        if (credential != Credential.APP_USER) return@apply
+        put("signInLasts", lasting(expires, hasRefresh))
+        put("hasRefreshToken", hasRefresh)
+        put("refreshState", refresh.wire)
+        if (expires != GitHubOwnerAuth.NEVER) put("expiresAt", expires)
+        if (hasRefresh && refreshExpires > 0) put("refreshExpiresAt", refreshExpires)
+        if (renewedAt > 0) put("lastRenewedAt", renewedAt)
+    }
 }
