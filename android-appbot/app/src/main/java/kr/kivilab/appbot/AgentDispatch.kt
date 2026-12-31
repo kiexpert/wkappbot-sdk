@@ -18,11 +18,12 @@ internal object AgentDispatch {
     /**
      * The dispatched model's own reflection skill. The keys are the harness brief guard's own static map
      * (tools/wkjs/guards/pre/agent-brief.js REFL_MAP, from Get-WkAfgReflectionSkillId) plus the agy family refs the root family
-     * resolver prints (tools/wkjs/root/family.js childRefs: agy, agy-gemini-pro, agy-flash, agy-gemini-flash-lite); the longest
-     * key contained in the model name wins. Null when the model has no reflection skill (a paired AI name we do not know).
+     * resolver prints (tools/wkjs/root/family.js childRefs: agy, agy-gemini-pro, agy-flash); the longest key contained in the
+     * model name wins. Every mapped id is a skill the phone catalogue serves (cloudflare-gateway/src/skills-index.json; a unit
+     * test pins that): an lite/mini agy model therefore reads agy-gemini-flash-reflection, whose id the catalogue holds.
+     * Null when the model has no reflection skill (a paired AI name we do not know).
      */
     private val REFLECTION_SKILLS = listOf(
-        "agy-gemini-flash-lite" to "agy-gemini-flash-lite-reflection",
         "agy-gemini-flash" to "agy-gemini-flash-reflection",
         "agy-gemini-pro" to "agy-gemini-pro-reflection",
         "agy-flash" to "agy-gemini-flash-reflection",
@@ -97,32 +98,36 @@ internal object AgentDispatch {
     }
 
     /**
-     * The reflection lock across Agent.cmd calls of one caller (owner key = SessionLog.ownerKey(token)). A call whose brief leaves
-     * out the model's own reflection skill is refused and leaves that skill owed: the caller's next Agent.cmd call is refused with
-     * REFUSED[reflection-lock] naming the exact skill id until a brief carries its `wkappbot skill read <id>` line. The first call
-     * owes nothing, and a brief that carries the line passes at once and clears the debt. No environment variable or setting
-     * turns it off; only its own map is shared state.
+     * The reflection lock across Agent.cmd calls of one caller (key = token owner + verified MCP session id, so two apps behind
+     * the same connector token keep separate debts). A call whose brief leaves out the model's own reflection skill is refused
+     * and leaves that skill owed: the next Agent.cmd call for the same reflection skill (its model) is refused with
+     * REFUSED[reflection-lock] naming the exact skill id until a brief carries its `wkappbot skill read <id>` line. A call for
+     * another model is judged by [guard] alone and never blocked by another model's debt. The first call owes nothing, and a
+     * brief that carries the line passes at once and clears the debt. No environment variable or setting turns it off; only its
+     * own map is shared state.
      */
     class ReflectionLock {
-        private val owedBy = ConcurrentHashMap<String, String>()
+        private class Debt(val model: String, val skill: String)
+        private val owedBy = ConcurrentHashMap<String, Debt>()
 
-        /** Null when the brief may be sent; else the refusal text. */
-        fun check(owner: String, model: String, brief: String): String? {
-            val owed = owedBy[owner]
-            if (owed != null && !namesSkillRead(brief, owed))
-                return "REFUSED[reflection-lock]: the previous Agent.cmd brief did not require the model's own reflection skill. " +
-                    "Add this line and send again: wkappbot skill read $owed (the dispatched model's own reflection); nothing was sent."
+        /** Null when the brief may be sent; else the refusal text. [caller] is the owner key with the verified session id. */
+        fun check(caller: String, model: String, brief: String): String? {
+            val owed = owedBy[caller]
+            val skill = reflectionSkillFor(model)
+            if (owed != null && owed.skill == skill && !namesSkillRead(brief, owed.skill))
+                return "REFUSED[reflection-lock]: the previous Agent.cmd brief for --model ${owed.model} did not require the model's own " +
+                    "reflection skill. Add this line and send again: wkappbot skill read ${owed.skill} (the dispatched model's own reflection); nothing was sent."
             val refusal = guard(model, brief)
             if (refusal != null) {
-                if (refusal.startsWith("REFUSED[reflection-lock]")) reflectionSkillFor(model)?.let { owedBy[owner] = it }
+                if (refusal.startsWith("REFUSED[reflection-lock]") && skill != null) owedBy[caller] = Debt(model, skill)
                 return refusal
             }
-            if (owed != null) owedBy.remove(owner, owed)
+            if (owed != null && owed.skill == skill) owedBy.remove(caller, owed)
             return null
         }
 
         /** The reflection skill id this caller still owes, or null. */
-        fun owed(owner: String): String? = owedBy[owner]
+        fun owed(caller: String): String? = owedBy[caller]?.skill
     }
 
     /** The first peer whose name contains [model], never the caller itself. */

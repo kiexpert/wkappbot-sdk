@@ -322,7 +322,8 @@ internal class McpDispatcher(
             is AgentDispatch.Parsed.Error -> return fail(p.code, p.message)
             is AgentDispatch.Parsed.Ok -> p.request
         }
-        reflectionLock.check(SessionLog.ownerKey(token), req.model, req.brief)?.let { return fail("brief_guard", it) }
+        val caller = SessionLog.ownerKey(token) + ":" + (session?.takeIf { it.isNotBlank() } ?: "nosession")
+        reflectionLock.check(caller, req.model, req.brief)?.let { return fail("brief_guard", it) }
         // A sector of this phone goes first once it can run; before that a paired AI of the same name keeps its work.
         val toPaired = backend.runsLocally(req.model) && !backend.localReady(req.model) && notify.withCaller(token, base) { me ->
             notify.mailbox.peers().let { peers -> AgentDispatch.pick(peers, req.model, peers.firstOrNull { it.name == me.name }?.id) } != null
@@ -355,7 +356,7 @@ internal class McpDispatcher(
     /** Sessions of this phone's own sectors: every lock applies to them, but they hold no mailbox seat, so no sector takes its caller's messages. */
     private val sectorSessions = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
-    /** The phone brief guard's reflection lock: one owed reflection skill per caller (token owner), across Agent.cmd calls. */
+    /** The phone brief guard's reflection lock: one owed reflection skill per caller (token owner + verified session id), across Agent.cmd calls. */
     private val reflectionLock = AgentDispatch.ReflectionLock()
 
     /** The commands of one local sector: ordinary tools/call requests of a session of its own, through [dispatch], while its caller stays paired. */

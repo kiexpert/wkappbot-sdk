@@ -48,8 +48,21 @@ class AgentDispatchTest {
         assertEquals("agy-root-reflection", AgentDispatch.reflectionSkillFor("agy"))
         assertEquals("agy-gemini-pro-reflection", AgentDispatch.reflectionSkillFor("agy-gemini-pro"))
         assertEquals("agy-gemini-flash-reflection", AgentDispatch.reflectionSkillFor("agy-flash"))
-        assertEquals("agy-gemini-flash-lite-reflection", AgentDispatch.reflectionSkillFor("agy-gemini-flash-lite"))
+        assertEquals("agy-gemini-flash-reflection", AgentDispatch.reflectionSkillFor("agy-gemini-flash-lite")) // the phone catalogue serves no lite reflection
         assertNull(AgentDispatch.reflectionSkillFor("proof-second"))
+    }
+
+    @Test fun everyReflectionSkillIdIsInThePhoneCatalogue() {
+        val index = org.json.JSONArray(java.io.File("../cloudflare-gateway/src/skills-index.json").readText())
+        val ids = (0 until index.length()).map { index.getJSONArray(it).getString(1) }.toSet()
+        for (m in listOf("haiku", "sonnet", "opus", "codex", "codex-mini", "flash", "agy", "agy-gemini-pro", "agy-flash", "agy-gemini-flash-lite"))
+            assertTrue("catalogue lacks ${AgentDispatch.reflectionSkillFor(m)} for model $m", AgentDispatch.reflectionSkillFor(m) in ids)
+    }
+
+    @Test fun noEnvironmentVariableIsConsultedByTheGuard() {
+        val source = java.io.File("src/main/java/kr/kivilab/appbot/AgentDispatch.kt").readText()
+        assertFalse(source.contains("getenv"))
+        assertFalse(source.contains("getProperty"))
     }
 
     @Test fun aBriefWithoutTheModelsOwnReflectionIsRefusedWithTheExactSkillId() {
@@ -68,34 +81,19 @@ class AgentDispatchTest {
 
     @Test fun aMissedReflectionBlocksTheNextAgentCmdCallUntilABriefCarriesIt() {
         val lock = AgentDispatch.ReflectionLock()
-        assertNull(lock.check("owner", "agy", agyBrief)) // first call names the reflection: passes at once
-        assertNull(lock.owed("owner"))
-        val missed = lock.check("owner", "agy", brief)
+        assertNull(lock.check("owner:s1", "agy", agyBrief)) // first call names the reflection: passes at once
+        assertNull(lock.owed("owner:s1"))
+        val missed = lock.check("owner:s1", "agy", brief)
         assertTrue(missed!!.startsWith("REFUSED[reflection-lock]:"))
-        assertEquals("agy-root-reflection", lock.owed("owner"))
-        val next = lock.check("owner", "agy", brief) // the next call stays blocked, naming the exact skill id
+        assertEquals("agy-root-reflection", lock.owed("owner:s1"))
+        val next = lock.check("owner:s1", "agy", brief) // the next agy call stays blocked, naming the exact skill id
         assertTrue(next!!.startsWith("REFUSED[reflection-lock]:"))
         assertTrue(next.contains("wkappbot skill read agy-root-reflection"))
-        assertNull(lock.check("owner", "agy", agyBrief)) // the line added: passes and clears the debt
-        assertNull(lock.owed("owner"))
-        assertNull(lock.check("other", "agy", agyBrief))
-    }
-
-    @Test fun bypassEnvironmentVariablesDoNotTurnTheReflectionLockOff() {
-        val names = listOf("AGENT_REFLECTION_SKIP", "REFLECTION_LOCK_OFF", "SKIP_REFLECTION_LOCK", "WKHARNESS_SKIP_REFLECTION", "WK_REFLECTION_BYPASS")
-        val saved = names.associateWith { System.getProperty(it) }
-        try {
-            names.forEach { System.setProperty(it, "1") }
-            val lock = AgentDispatch.ReflectionLock()
-            assertTrue(lock.check("owner", "agy", brief)!!.startsWith("REFUSED[reflection-lock]:"))
-            assertNotNull(AgentDispatch.guard("agy", brief))
-            assertNotNull(lock.check("owner", "codex", brief))
-        } finally {
-            names.forEach { n ->
-                val v = saved[n]
-                if (v != null) System.setProperty(n, v) else System.clearProperty(n)
-            }
-        }
+        assertNull(lock.check("owner:s1", "codex", codexBrief)) // a correct call for another model passes on its own guard
+        assertEquals("agy-root-reflection", lock.owed("owner:s1")) // and leaves the agy debt owed
+        assertNull(lock.check("owner:s1", "agy", agyBrief)) // the line added: passes and clears the debt
+        assertNull(lock.owed("owner:s1"))
+        assertNull(lock.check("owner:s2", "agy", agyBrief)) // another session owes nothing
     }
 
     @Test fun theModelPicksAPairedPeerByNameNeverTheCallerItself() {
