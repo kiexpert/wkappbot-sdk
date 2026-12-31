@@ -46,7 +46,7 @@ object BrowserLens {
 
     private val main = Handler(Looper.getMainLooper())
     private var state = BrowserLensState()
-    private var overlay: LinearLayout? = null
+    @Volatile private var overlay: LinearLayout? = null
     private var titleView: TextView? = null
     private var cropView: ImageView? = null
     private var previewView: TextView? = null
@@ -101,12 +101,21 @@ object BrowserLens {
     /**
      * Called from the in-app browser after the page or its focus changed. A no-op while the
      * owner turned the lens off, so the browser path is unchanged when disabled; also a no-op
-     * without draw-over-other-apps permission, so nothing is armed or probed there either.
+     * without draw-over-other-apps permission, so nothing is armed or probed there either. If
+     * the permission was revoked while a card was up, the card and its probe are cleared.
      */
     fun requestRefresh(ctx: Context, web: WebView, slot: Int = 1) {
         val app = ctx.applicationContext
         if (!isEnabled(app)) return
-        if (!Settings.canDrawOverlays(app)) return
+        if (!Settings.canDrawOverlays(app)) {
+            // Permission can go away while the card is on screen: drop it so no stale or
+            // detached window survives. With no card there is nothing to clear and no post.
+            if (overlay != null) main.post {
+                forgetPage()
+                lastCtx?.let { removeOverlay(it) }
+            }
+            return
+        }
         if (Looper.myLooper() == Looper.getMainLooper()) armRefresh(app, web, slot)
         else main.post { armRefresh(app, web, slot) }
     }
