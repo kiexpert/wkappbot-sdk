@@ -176,6 +176,14 @@ and the chain grows from one life to the next.
 
 Current binary: `wkappbot --version` reports the installed build number; the public repo's latest tagged release is on the [Releases page](https://github.com/kiexpert/wkappbot-sdk/releases/latest) (v7.14.x-sdk, core v7.14, 2026-12-12). Curated highlights below cover through v7.14 (eye pipe hardening and a faster eye client) -- see [Releases](https://github.com/kiexpert/wkappbot-sdk/releases) and [CHANGELOG.md](CHANGELOG.md) for everything.
 
+### v7.14.328-sdk: wksh runs a script one complete command at a time (core v7.14)
+
+- **The built-in shell (`wksh`) reads and runs a script one complete command at a time, as bash does**, so a command can change how the lines after it are read.
+- **`wksh` reports a failed write in one line** and returns non-zero instead of ending in an exception; `sort` says why a file cannot be read, and process substitution names the command that failed.
+- **`file edit` with a multi-line `--old-string` no longer removes the blanks outside the match.**
+- **`eye stop` ends the background Eye on macOS and returns once it is really gone.**
+- Known issues are listed in [CHANGELOG.md](CHANGELOG.md).
+
 ### v7.14.310-sdk: shared output files keep every line, one Eye at a time (core v7.14)
 
 - **In wksh, commands that write to the same redirected file at the same time keep all their output**: parts of a pipeline, background jobs, or a second `>>` on one file. 7.14.309 could lose some of it.

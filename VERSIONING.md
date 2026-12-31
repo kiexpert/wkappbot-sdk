@@ -34,7 +34,11 @@ Features committed before the bump will show under the old minor version.
 
 ## Current version
 
-`v7.14.310-sdk` -- base 7.14 bumped at 2026-12-12 -- eye pipe hardening on Linux, macOS and Windows, a faster native eye client (the eye's socket name changed: restart the eye after upgrading), smaller core, `a11y inspect --format html`, `phone:` grap (core v7.14; the SDK release tag is v7.14.N-sdk with N counted by the pipeline).
+`v7.14.328-sdk` -- base 7.14 bumped at 2026-12-12 -- wksh runs a script one complete command at a time and reports a failed write in one line, `file edit` keeps the blanks outside a multi-line match, `eye stop` on macOS ends the background Eye and returns once it is gone (core v7.14; the SDK release tag is v7.14.N-sdk with N counted by the pipeline).
+
+## Previous version
+
+`v7.14.310-sdk` -- base 7.14 bumped at 2026-12-12 -- eye pipe hardening on Linux, macOS and Windows, a faster native eye client (the eye's socket name changed: restart the eye after upgrading), smaller core, `a11y inspect --format html`, `phone:` grap (core v7.14).
 
 ## Previous version
 
