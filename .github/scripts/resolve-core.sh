@@ -5,6 +5,43 @@
 # Env: GH_TOKEN (core read), KIH_TOKEN (kih read), CORE_REPO, CORE_REF, EVENT (github.event_name).
 # Writes sha=<40 hex> and build=true|false to $GITHUB_OUTPUT.
 set -euo pipefail
+# No settings at all = self-test (script-selftest runs every changed script this way): a stand-in gh answers the record
+# query, and a stand-in git shows no record in any clone, as a shallow clone of a busy repository does.
+selftest() {
+  local me tmp sha pass=0 total=0
+  me="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+  tmp="$(mktemp -d)"
+  sha=0123456789abcdef0123456789abcdef01234567
+  mkdir -p "$tmp/bin"
+  cat > "$tmp/bin/gh" <<FAKE
+#!/usr/bin/env bash
+[ "\$FAKE_GH" = ok ] && [ "\$GH_TOKEN" = kih ] || { echo '{"message":"Not Found"}'; exit 1; }
+case "\$2" in
+  "repos/kiexpert/wkappbot-kih/commits?path=bin/MANIFEST.md&"*)
+    printf 'bin: a later change with no record\nbin: platform binaries from WKAppBot@$sha\n' ;;
+  *) exit 1 ;;
+esac
+FAKE
+  printf '#!/usr/bin/env bash\n[ "$1" = clone ] && mkdir -p "${@: -1}"\nexit 0\n' > "$tmp/bin/git"
+  chmod +x "$tmp/bin/gh" "$tmp/bin/git"
+  row() {  # row NAME FAKE_GH EVENT WANT_BUILD
+    local got
+    total=$((total + 1))
+    got="$(env -u GITHUB_OUTPUT PATH="$tmp/bin:$PATH" FAKE_GH="$2" GH_TOKEN=core KIH_TOKEN=kih CORE_REPO=o/core \
+      CORE_REF="$sha" EVENT="$3" bash "$me" 2>&1 | grep -m1 '^build=')"
+    if [ "$got" = "build=$4" ]; then pass=$((pass + 1)); echo "PASS $1"; else echo "FAIL $1 -- got '$got'"; fi
+  }
+  row "record found: the hourly run does not build" ok schedule false
+  row "record unreadable: the hourly run builds" down schedule true
+  row "a push builds whatever the record says" ok push true
+  rm -rf "$tmp"
+  echo "RESULT resolve-core $pass/$total"
+  [ "$pass" = "$total" ]
+}
+if [ -z "${CORE_REPO:-}${CORE_REF:-}${EVENT:-}" ]; then
+  selftest
+  exit
+fi
 : "${GH_TOKEN:?WKAPPBOT_CORE_PAT secret is not set}"
 : "${CORE_REPO:?CORE_REPO not set}"
 ref="${CORE_REF:-main}"
