@@ -51,5 +51,20 @@ class PrivatePathsTest {
         "cat ../notes.txt", "cat \$HOME/notes.txt", "python3 -c 'sessions = []; print(sessions)'", "grep -r sessions .",
         "cat ../../../sessions.md", "ls /data/local/tmp")
 
+    @Test fun aRecursiveReadFromAboveIsRefused() {
+        all(files, "grep -r word .", "grep -rn word", "grep -nR word", "grep --recursive word .", "find . -name '*.jsonl'", "find",
+            "rg word", "ls -R", "cp -a . work/copy", "zip -r out.zip .", "echo a && grep -r word .", "sh -c 'grep -r word .'",
+            "bash -c \"find . -name x\"", "ls work | xargs grep -r word .", "timeout 5 grep -r word .")
+        all(work, "tar c ../../..", "grep -r word ../../..", "cd ../../.. && grep -r word .", "cd ../../..; find . -type f",
+            "find / -name x", "cp -r \$HOME/../.. copy", "tar czf out.tgz ../../..")
+    }
+
+    @Test fun aRecursiveReadInsideTheWorkFolderStillRuns() {
+        none(work, "grep -r word .", "grep -rn word", "find . -name '*.kt'", "find", "ls -R", "rg word", "tar c .",
+            "cp -r . copy", "cp -r src ../copy", "zip -r out.zip .", "du -a ../../..", "ls", "ls ..", "grep word ../notes.txt")
+        none(files, "ls", "ls ..", "ls work", "grep -r word work", "find work -name '*.kt'", "grep word work/home/work/notes.txt",
+            "du -s .", "cd work && grep -r word .")
+    }
+
     @Test fun anOrdinaryCommandOfShStillRuns() = none(files, "ls", "ls work", "cat work/home/work/notes.txt", "echo ok")
 }
