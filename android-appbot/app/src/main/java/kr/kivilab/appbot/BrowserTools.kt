@@ -20,8 +20,10 @@ object BrowserTools {
         .put("required", JSONArray().put("ref"))
 
     val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
-        Triple("browser_open", "Open an http(s) URL in the owner's in-app browser (offscreen Chromium WebView, persistent logins). Returns status, title, hasTextarea; a page with no progress for a while answers stuck=true, stillLoading=true and its progress: the load is not stopped, so look again with browser_snapshot (the view is first given a private window for the same load, lent=true; never a second request).", JSONObject()
-            .put("url", str("http(s) URL"))),
+        Triple("browser_open", "Open an http(s) URL in the owner's in-app browser (offscreen Chromium WebView, persistent logins). Desktop mode is the default: a desktop Chrome User-Agent (the WebView's own Chrome version) and a wide viewport, so sites serve their PC pages; pass mode \"mobile\" to use the WebView's Android User-Agent for this tab instead (it stays until changed). A public http:// URL is upgraded to https:// (cleartext stays off) and answers upgradedFrom. Returns status, title, hasTextarea; a page with no progress for a while answers stuck=true, stillLoading=true and its progress: the load is not stopped, so look again with browser_snapshot (the view is first given a private window for the same load, lent=true; never a second request).", JSONObject()
+            .put("url", str("http(s) URL"))
+            .put("mode", JSONObject().put("type", "string").put("enum", JSONArray().put("desktop").put("mobile"))
+                .put("description", "Browser mode for this tab: desktop (default, desktop Chrome User-Agent + wide viewport) or mobile (WebView's own Android User-Agent + default viewport). Omitted: the tab keeps its current mode."))),
         Triple("browser_eval", "Run JavaScript in the in-app browser page; returns the JSON-encoded result", JSONObject()
             .put("js", str("JavaScript expression or IIFE"))),
         Triple("browser_screenshot", "Base64 PNG of the in-app browser page; refused while a password, one-time code or card field is on it", JSONObject()),
@@ -216,12 +218,20 @@ object BrowserTools {
         return out.toString()
     }
 
+    /** browser_open's optional mode: null when absent (the tab keeps its mode); refused when not desktop or mobile. */
+    internal fun openMode(a: JSONObject): BrowserMode? {
+        if (!a.has("mode")) return null
+        val mode = BrowserMode.parse(a.opt("mode") as? String)
+        require(mode != null) { "mode must be desktop or mobile" }
+        return mode
+    }
+
     fun call(ctx: Context, name: String, a: JSONObject, controlReturn: ((Int) -> Unit)? = null): String? {
         if (name !in NAMES) return null
         return try {
             val b = BrowserController
             val data: Any = when (name) {
-                "browser_open" -> b.open(ctx, a.optString("url"), controlReturn)
+                "browser_open" -> b.open(ctx, a.optString("url"), controlReturn, openMode(a))
                 "browser_eval" -> b.eval(ctx, a.optString("js"))
                 "browser_screenshot" -> b.guardedScreenshot(ctx)
                 "browser_snapshot" -> snapshot(ctx, a)
@@ -243,14 +253,14 @@ object BrowserTools {
         val v = argv.getOrNull(1)?.lowercase().orEmpty()
         val a = JSONObject()
         val tool = when (v) {
-            "open" -> "browser_open".also { a.put("url", argv.getOrNull(2).orEmpty()) }
+            "open" -> "browser_open".also { a.put("url", argv.getOrNull(2).orEmpty()); argv.getOrNull(3)?.let { m -> a.put("mode", m) } }
             "eval" -> "browser_eval".also { a.put("js", argv.drop(2).joinToString(" ")) }
             "screenshot" -> "browser_screenshot"
             "type" -> "browser_type".also { a.put("selector", argv.getOrNull(2).orEmpty()).put("text", argv.drop(3).joinToString(" ")) }
             "click" -> "browser_click".also { a.put("selector", argv.getOrNull(2).orEmpty()) }
             "show" -> "browser_need_human".also { a.put("touchToTakeover", true).put("reason", "직접 조작") }
             "human" -> "browser_need_human".also { a.put("reason", argv.drop(2).joinToString(" ").ifEmpty { "login / captcha / SMS code" }) }
-            else -> return "{\"ok\":false,\"error\":\"usage: browser open <url>|eval <js>|screenshot|type <selector> <text>|click <selector>|human <reason>\"}"
+            else -> return "{\"ok\":false,\"error\":\"usage: browser open <url> [desktop|mobile]|eval <js>|screenshot|type <selector> <text>|click <selector>|human <reason>\"}"
         }
         return call(ctx, tool, a, controlReturn)!!
     }
