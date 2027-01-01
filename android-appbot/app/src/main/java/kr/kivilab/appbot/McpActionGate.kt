@@ -42,29 +42,31 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
     private val sessionPairing = ConcurrentHashMap<String, String>()
 
     /** Turns the opt-in pairing TTL on (milliseconds) or off (0, which also forgets every pairing read). */
-    fun setSkillsLockPairingTtl(ms: Long) {
+    @Synchronized fun setSkillsLockPairingTtl(ms: Long) {
         skillsLockPairingTtlMs = if (ms > 0) ms else 0L
         if (ms <= 0) pairingReads.clear()
     }
 
     /** Binds a verified session id to its pairing, so receipts for that session can also count for the pairing. */
-    fun noteSessionPairing(session: String, pairingId: String) {
+    @Synchronized fun noteSessionPairing(session: String, pairingId: String) {
         if (session.isEmpty() || pairingId.isEmpty()) return
         if (sessionPairing.size >= MAX_SESSIONS * 4) sessionPairing.clear()
         sessionPairing[session] = pairingId
     }
 
     /** A pairing ended (token revoked or rotated): its pairing reads and session bindings are gone at once. */
-    fun clearPairing(pairingId: String) {
+    @Synchronized fun clearPairing(pairingId: String) {
         pairingReads.remove(pairingId)
         sessionPairing.entries.removeIf { it.value == pairingId }
     }
 
-    private fun rememberPairingRead(session: String, id: String, hash: String?, version: String) {
+    @Synchronized private fun rememberPairingRead(session: String, id: String, hash: String?, version: String, pending: Boolean = false) {
         if (skillsLockPairingTtlMs <= 0) return
         val pairingId = sessionPairing[session] ?: return
         if (!pairingReads.containsKey(pairingId) && pairingReads.size >= MAX_PAIRINGS) prunePairingReads()
-        pairingReads.getOrPut(pairingId) { ConcurrentHashMap() }[id] = PairingRead(version, hash, clock())
+        val reads = pairingReads.getOrPut(pairingId) { ConcurrentHashMap() }
+        if (pending && !reads.containsKey(id) && reads.size >= RequiredSkills.MAX_SKILLS) return
+        reads[id] = PairingRead(version, hash, clock())
     }
 
     private fun prunePairingReads() {
@@ -73,14 +75,14 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         if (pairingReads.size >= MAX_PAIRINGS) pairingReads.clear()
     }
 
-    private fun pairingReadValid(pairingId: String?, id: String, r: RequiredSkills): Boolean {
+    @Synchronized private fun pairingReadValid(pairingId: String?, id: String, r: RequiredSkills, now: Long): Boolean {
         val ttl = skillsLockPairingTtlMs
         if (ttl <= 0 || pairingId == null) return false
         val read = pairingReads[pairingId]?.get(id) ?: return false
         val want = r.skills[id] ?: return false
         if (read.version != r.version) return false
         if (read.hash != null && read.hash != want) return false
-        val age = clock() - read.atMs
+        val age = now - read.atMs
         return age >= 0 && age < ttl
     }
     /** Release builds fail closed for every non-bootstrap tool until their required list is satisfied. */
@@ -97,12 +99,17 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
      * A required skill was read in [session]: through the phone's own wkappbot_cli (no [hash]/[version]: the phone served it) or through the gateway
      * (a receipt with the list version and the content hash it served). Counts only for the current list version and, when given, the list's own hash.
      */
-    fun recordRead(session: String, id: String, hash: String?, version: String?): Boolean {
+    @Synchronized fun recordRead(session: String, id: String, hash: String?, version: String?): Boolean {
         if (id.matches(SKILL_ID)) state(session).seen.add(id.lowercase())
         val r = required
         if (r == null) { // no list yet: keep what arrived, it counts the moment the list does
             if (!id.matches(SKILL_ID)) return false
             state(session).pending[id] = hash to version
+            // A complete gateway receipt already has its list identity and content hash.
+            // Remember it for the opt-in pairing at arrival, not later settlement: only the
+            // exact future list can admit it, with the original TTL and current revocation.
+            if (!hash.isNullOrEmpty() && !version.isNullOrEmpty())
+                rememberPairingRead(session, id, hash, version, pending = true)
             return true
         }
         val want = r.skills[id] ?: return false
@@ -191,10 +198,7 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
             return refuse(session, "skills", notReceivedText(state(session).pending.keys.sorted()))
         }
         if (r != null) {
-            val st = state(session)
-            settle(st, r)
-            val pairing = sessionPairing[session]
-            val missing = r.skills.keys.filter { st.read[it] != r.version && !pairingReadValid(pairing, it, r) }
+            val missing = missingRequiredSkills(session, r)
             if (missing.isNotEmpty()) return refuse(session, "skills", skillsText(r.version, missing))
         }
         // A verified complete on-load read is the release startup proof. If a
@@ -210,6 +214,15 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
             GhPrBodyRule.refusal(body)?.let { return refuse(session, "pr-body", it) }
         }
         return Decision.Allow
+    }
+
+    /** One coherent pairing snapshot per decision; no partial mix across disable/revoke or rebinding. */
+    @Synchronized private fun missingRequiredSkills(session: String, r: RequiredSkills): List<String> {
+        val st = state(session)
+        settle(st, r)
+        val pairing = sessionPairing[session]
+        val now = clock()
+        return r.skills.keys.filter { st.read[it] != r.version && !pairingReadValid(pairing, it, r, now) }
     }
 
     /** Reads kept while no list was held count now, when they match the list the session is gated on (version and hash as the receipt gave them). */
