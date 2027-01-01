@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        prefix: [bare, own]   # bare: npm's own default, as on a new PC; own: the runner's npm prefix, a folder off the Path
+        prefix: [bare, own, npm]   # bare: npm's own default, as on a new PC; own: the runner's npm prefix, a folder off the Path; npm: Node.js stays, plain npm i -g, then the first wkcode run
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -48,11 +48,13 @@ jobs:
           Start-Process -WindowStyle Hidden -FilePath $py -ArgumentList '-m','http.server','18765','--bind','127.0.0.1','--directory',$serve
           Start-Sleep 3
           Rename-Item 'C:\Program Files\Git' 'Git-hidden'
-          $names = 'node.exe','npm.cmd','git.exe','bash.exe','sh.exe','winget.exe','xz.exe'
+          $npmOnly = '${{ matrix.prefix }}' -eq 'npm'
+          $names = @('git.exe','bash.exe','sh.exe','winget.exe','xz.exe') + $(if (-not $npmOnly) { 'node.exe','npm.cmd' })
           $env:Path = (($env:Path -split ';') | Where-Object { $d = $_; $d -and ($d -notmatch 'System32$') -and -not ($names | Where-Object { Test-Path (Join-Path $d $_) }) }) -join ';'
           $env:Path = "$env:SystemRoot\System32;$env:Path"
-          foreach ($n in 'node','npm','git','winget','xz') { $c = Get-Command $n -ErrorAction SilentlyContinue; if ($c) { Write-Host "STILL THERE: $n $($c.Source)"; exit 1 } }
-          Write-Host 'node, npm, git, winget and xz are gone'
+          $gone = @('git','winget','xz') + $(if (-not $npmOnly) { 'node','npm' })
+          foreach ($n in $gone) { $c = Get-Command $n -ErrorAction SilentlyContinue; if ($c) { Write-Host "STILL THERE: $n $($c.Source)"; exit 1 } }
+          Write-Host "gone: $($gone -join ', ')"
           Remove-Item "$env:LOCALAPPDATA\Programs\Git" -Recurse -Force -ErrorAction SilentlyContinue
           Get-AppxPackage Microsoft.WindowsTerminal* | ForEach-Object { Write-Host "runner already has $($_.PackageFullName) status $($_.Status)" }
           $apps = "$env:LOCALAPPDATA\Microsoft\WindowsApps"
@@ -65,9 +67,18 @@ jobs:
           $env:WK_SETUP_BASE = 'http://127.0.0.1:18765'
           if ('${{ matrix.prefix }}' -eq 'bare') { Get-ChildItem env: | Where-Object { $_.Name -ieq 'npm_config_prefix' } | ForEach-Object { Remove-Item "env:$($_.Name)" } }
           $env:WK_NPM_SPEC = Join-Path $serve 'pkg.tgz'
+          if ($npmOnly) {
+            & npm.cmd i -g $env:WK_NPM_SPEC 2>&1 | Out-String | Write-Host
+            $state = "$env:USERPROFILE\.wkappbot-code"
+            & wkcode.cmd 2>&1 | Out-String | Write-Host   # the first run, with no terminal: it starts the setup worker and returns
+            for ($i = 0; $i -lt 600 -and -not (Test-Path "$state\postinstall.done"); $i++) { Start-Sleep 1 }
+            Write-Host "setup worker: done file after $i s: $(Test-Path "$state\postinstall.done")"
+            Get-Content "$state\postinstall.log" -Tail 60 -ErrorAction SilentlyContinue | Write-Host
+          } else {
           powershell -NoProfile -Command "irm http://127.0.0.1:18765/setup.ps1 | iex; 'WINDOW STILL OPEN'"
+          }
           Write-Host '--- what the setup brought, asked as a new window would: the machine Path without the runner''s own tools, then the user Path ---'
-          $tools = 'node.exe','git.exe','bash.exe','sh.exe','winget.exe','xz.exe'
+          $tools = @('git.exe','bash.exe','sh.exe','winget.exe','xz.exe') + $(if (-not $npmOnly) { 'node.exe' })
           $machine = [Environment]::GetEnvironmentVariable('Path','Machine') -split ';' | Where-Object { $d = $_; $d -and -not ($tools | Where-Object { Test-Path (Join-Path $d $_) }) }
           $env:Path = (@("$env:SystemRoot\System32") + $machine + [Environment]::GetEnvironmentVariable('Path','User')) -join ';'
           $bad = 0
