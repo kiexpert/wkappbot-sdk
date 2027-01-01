@@ -21,9 +21,10 @@ import java.util.concurrent.TimeUnit
  * is bounded: at most [AiBellNudgePolicy.MAX_FORCE_ATTEMPTS] attempts per unacknowledged batch, one per cooldown, never
  * while the owner is typing, and never for an app that is not installed.
  *
- * What it never does: it never writes into an unverified conversation or over the owner's words, never puts message text
- * or a notice id in a log or a notification (the bell is one emoji, the notification is AppBot's own fixed text), and
- * never starts anything unless the owner turned the setting on ([isEnabled] is false until the owner does).
+ * What it never does: it never writes into an unverified conversation or over the owner's words and never puts message
+ * text or a notice id in a log or a notification (the bell is one emoji, the notification is AppBot's own fixed text).
+ * It has no switch and no per-app block list: it is always active, and the only apps it touches are the conversations
+ * [NoticeFollow] registered.
  *
  * Wiring:
  *  - [AppBotA11yService.onAccessibilityEvent] -> [onForeground]: an app came to the front;
@@ -31,9 +32,6 @@ import java.util.concurrent.TimeUnit
  *  - [onPending] for any other caller with the pairing that owns the unacknowledged notices.
  */
 internal object AiBellNudge {
-    /** `app_settings_set {"setting":"ai_bell_nudge","enabled":false}` may only turn it OFF; see [AiBellNudgeSwitchPolicy]. */
-    const val SETTING = AiBellNudgeSwitchPolicy.SETTING
-    private const val KEY_ENABLED = "ai_bell_nudge_enabled"
     private const val TAG = "AppBotBellNudge"
     /** Bound on a single attempt's chained steps, so a screen that never settles cannot keep a recipient in flight. */
     private const val MAX_ROUNDS = 12
@@ -54,38 +52,11 @@ internal object AiBellNudge {
     private val scans = WakeDebounce(intervalMs = 1_500L)
     /** The app the owner had before a forced launch, so the screen can be given back when the attempt ends. */
     private val restoreTo = ConcurrentHashMap<String, String>()
-
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
-
-    fun isEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_ENABLED, false)
-
-    /**
-     * Changes the switch for [actor]: null when applied, or the refusal code (`owner_only`) — a tool may only turn it off,
-     * the owner's app settings screen ([WkadbPolicy.SwitchActor.OWNER]) may turn it on. Turning it off also takes back a
-     * bell of ours that is waiting in an input.
-     */
-    fun setEnabled(ctx: Context, enabled: Boolean, actor: WkadbPolicy.SwitchActor = WkadbPolicy.SwitchActor.MCP_TOOL): String? {
-        AiBellNudgeSwitchPolicy.refusal(actor, enabled)?.let { return it }
-        prefs(ctx).edit().putBoolean(KEY_ENABLED, enabled).apply()
-        if (!enabled) {
-            val appCtx = ctx.applicationContext ?: ctx
-            pool.execute { takeBackWaiting(appCtx, null) }
-        }
-        Log.i(TAG, "bell nudge " + if (enabled) "on" else "off")
-        return null
-    }
+    /** Which recipient's input holds a BELL AppBot itself wrote: a BELL text nobody wrote for us is the owner's draft. */
+    private val bellOwned = BellOwnership()
 
     /** [app] came to the front: look, at most once per 1.5 s per app, for its followed conversations with unacknowledged notices. */
     fun onForeground(ctx: Context, app: String) {
-        if (!isEnabled(ctx)) {
-            // Turned off while a bell of ours was waiting in this app: take it back now that the app is in front.
-            val typed = policies.typedRecipients()
-            if (typed.isNotEmpty() && scans.tryAcquire(app)) {
-                val appCtx = ctx.applicationContext ?: ctx
-                pool.execute { takeBackWaiting(appCtx, app) }
-            }
-            return
-        }
         if (!scans.tryAcquire(app)) return
         val appCtx = ctx.applicationContext ?: ctx
         pool.execute {
@@ -97,7 +68,6 @@ internal object AiBellNudge {
 
     /** A notice was queued for a followed conversation that is not polling: that conversation may need the bell. */
     fun onNotice(ctx: Context, target: NoticeTarget) {
-        if (!isEnabled(ctx)) return
         val appCtx = ctx.applicationContext ?: ctx
         pool.execute {
             val core = runCatching { AiNotificationTools.bind(appCtx) }.getOrNull() ?: return@execute
@@ -108,7 +78,6 @@ internal object AiBellNudge {
 
     /** A pairing has unacknowledged notices: try its followed conversations now (the documented third entry point). */
     fun onPending(ctx: Context, pairing: String) {
-        if (!isEnabled(ctx)) return
         val appCtx = ctx.applicationContext ?: ctx
         pool.execute {
             val core = runCatching { AiNotificationTools.bind(appCtx) }.getOrNull() ?: return@execute
@@ -148,23 +117,20 @@ internal object AiBellNudge {
         val snap = device?.read()
         val inFront = snap != null && snap.app == app
         val input = snap?.takeIf { inFront }?.let { ChatWakeRule.input(it) }
-        val bellTyped = input != null && input.text == AiBellNudgePolicy.BELL
+        // Only a BELL AppBot wrote and read back is ours; a BELL the owner typed is their draft (never sent, never erased).
+        val bellTyped = bellOwned.isOurBell(recipientId, input?.text)
         val title = follow.titleForSeat(recipientId, app)?.takeIf { it.isNotBlank() }
         val titleMatches = title != null && snap != null && inFront && ChatWakeRule.title(snap) == title
         val session = follow.sessionForSeat(recipientId)
         val policy = policies.forRecipient(recipientId)
         val imeOpen = AppBotA11yService.instance?.windows?.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } == true
-        // Never take the screen away from a bank or brokerage app (a transfer confirmation may be on it), like the owner's own typing.
-        val financialInFront = snap != null && !inFront && WkadbPolicy.looksFinancial(snap.app)
         val decision = policy.decide(BellNudgeRequest(
-            enabled = isEnabled(ctx),
             unackedIds = mailbox.unackedIds(pairing, recipientId, session).toSet(),
             targetInFront = inFront,
             titleKnown = title != null,
             titleMatches = titleMatches,
             targetPolling = mailbox.polling(pairing, recipientId),
             userTypingElsewhere = snap != null && !inFront && (imeOpen || snap.nodes.any { it.editable && it.focused }),
-            sensitiveAppInFront = financialInFront,
             targetBusy = inFront && snap != null && ChatWakeRule.busy(snap),
             userDraftPresent = input != null && input.text.isNotEmpty() && !bellTyped,
             inputPresent = input != null,
@@ -175,22 +141,25 @@ internal object AiBellNudge {
         Log.i(TAG, "bell nudge $app: " + decision.action)
         val dev = device
         val box = input
-        return when (decision.action) {
+        val wait = when (decision.action) {
             BellNudgeAction.TYPE_AND_WAIT -> {
                 if (dev == null || box == null || title == null) 0L
                 else WindowCapture.activity.during {
                     if (bellTyped) decision.waitMs
-                    else if (dev.write(box, "", AiBellNudgePolicy.BELL) && bellInInput(dev, app, title)) decision.waitMs
-                    else { policy.clearTypedBell(); 0L }
+                    else if (dev.write(box, "", AiBellNudgePolicy.BELL) && bellInInput(dev, app, title)) {
+                        bellOwned.markWrote(recipientId)
+                        decision.waitMs
+                    } else { policy.clearTypedBell(); 0L }
                 }
             }
             BellNudgeAction.SEND_NOW -> {
                 val sent = if (dev == null || title == null) false
-                    else WindowCapture.activity.during { press(dev, app, title, box, bellTyped) }
+                    else WindowCapture.activity.during { press(dev, app, title, box, bellTyped) { bellOwned.markWrote(recipientId) } }
                 if (!sent) {
                     policy.notSent(decision.targetIds)
-                    // A press refused with our bell still in the input: keep the memory so it can be taken back.
-                    if (dev != null && title != null && bellInInput(dev, app, title)) policy.markBellLeft()
+                    // A press refused with our own bell still in the input: keep the memory so it can be taken back.
+                    // A BELL we did not write is the owner's draft and never becomes ours.
+                    if (dev != null && title != null && bellOwned.holds(recipientId) && bellInInput(dev, app, title)) policy.markBellLeft()
                 }
                 Log.i(TAG, "bell nudge $app sent: $sent")
                 0L
@@ -212,7 +181,7 @@ internal object AiBellNudge {
                 NoticeWaker.tap(ctx, app)
                 0L
             }
-            BellNudgeAction.SKIP_USER_ACTIVE, BellNudgeAction.SKIP_SENSITIVE_APP, BellNudgeAction.SKIP_NO_DEVICE,
+            BellNudgeAction.SKIP_USER_ACTIVE, BellNudgeAction.SKIP_NO_DEVICE,
             BellNudgeAction.SKIP_COOLDOWN -> RECHECK_MS
             else -> {
                 if (decision.eraseBell && bellTyped && titleMatches && dev != null && box != null)
@@ -220,6 +189,9 @@ internal object AiBellNudge {
                 0L
             }
         }
+        // Ownership follows the policy's memory: once it forgets the bell (sent, stopped, cleared) the text is not ours.
+        if (!policy.hasTypedBell()) bellOwned.clear(recipientId)
+        return wait
     }
 
     /** True when [app] is installed and has a launch intent: an uninstalled app is never forced and never typed into. */
@@ -252,38 +224,15 @@ internal object AiBellNudge {
     }
 
     /**
-     * Takes back a bell of ours that is waiting in an input (the owner turned the setting off): only inside the exact
-     * registered conversation in front. A bell in a conversation that is not in front is remembered and taken back when
-     * that app comes to the front ([onForeground] with the switch off).
+     * The bell is already in the input (ours), or goes in now, and then the send control is pressed. [onTyped] is called
+     * only after AppBot's own write of the bell was read back in the registered conversation — that is what makes it ours.
      */
-    private fun takeBackWaiting(ctx: Context, app: String?) {
-        val typed = policies.typedRecipients()
-        if (typed.isEmpty()) return
-        val core = runCatching { AiNotificationTools.bind(ctx) }.getOrNull() ?: return
-        val targets = typed.associateWith { id -> core.follow.targetForSeat(id) }
-        // A recipient whose conversation is no longer known has nothing we could erase.
-        targets.filterValues { it == null }.keys.forEach { policies.forRecipient(it).forget() }
-        val mine = targets.filter { (_, target) -> target != null && (app == null || target.app == app) }
-        if (mine.isEmpty()) return
-        val device = NoticeWaker.device() ?: return
-        val snap = device.read() ?: return
-        for ((id, target) in mine) {
-            target ?: continue
-            if (snap.app != target.app || ChatWakeRule.title(snap) != target.title) continue
-            val box = ChatWakeRule.input(snap)
-            if (box != null && box.text == AiBellNudgePolicy.BELL) {
-                val erased = WindowCapture.activity.during { device.write(box, AiBellNudgePolicy.BELL, "") }
-                if (!erased) continue
-            }
-            policies.forRecipient(id).forget()
-        }
-    }
-
-    /** The bell is already in the input, or goes in now, and then the send control is pressed. */
-    private fun press(device: ChatDevice, app: String, title: String, input: ChatNode?, bellTyped: Boolean): Boolean {
+    private fun press(device: ChatDevice, app: String, title: String, input: ChatNode?, bellTyped: Boolean, onTyped: () -> Unit = {}): Boolean {
         if (!bellTyped) {
+            // An input that already holds text (the owner's own BELL included) is never overwritten.
             if (input == null || input.text.isNotEmpty()) return false
             if (!device.write(input, "", AiBellNudgePolicy.BELL) || !bellInInput(device, app, title)) return false
+            onTyped()
         }
         // Some apps show their send control only once there is text, so it is awaited; every step reads the input again.
         for (i in 0 until SEND_POLLS) {

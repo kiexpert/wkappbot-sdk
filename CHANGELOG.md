@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot: AI bell nudge trigger and subscribe after a file receipt
+
+- An `ai_send` message queued for a followed AI conversation now reaches the bell nudge path (`AiMailbox.onSent` -> `NoticeFollow` -> `AiBellNudge.onNotice`), so an unanswered message is nudged without waiting for the app to come to the front.
+- The bell nudge has no switch and no per-app block list: it is always active (the `ai_bell_nudge` setting, its owner-only `app_settings_set`/`app_settings_get` entry, the AppBot settings card and the bell-nudge-only `SKIP_SENSITIVE_APP` / `looksFinancial` refusal are removed). The WKADB browser's own finance-app boundary and the skills-lock pairing switch are unchanged.
+- A `🔔` in the target input is treated as the bell only when AppBot's own write was read back there (`BellOwnership`): a lone `🔔` the owner typed is the owner's draft and is never sent or erased.
+- A fresh MCP session that passes the skills lock by the opt-in pairing receipt or the AI app's sealed session-file receipt is no longer locked out of the subscribe step: it is not refused for the subscribe call, and when it calls `ai_recv` itself that call is credited and `NoticeFollow.follow(detect = true)` registers its follow target (the bell nudge's wake target). `McpActionGate.readSatisfied` is the credited-subscribe condition; `onloadRead` keeps meaning the session's own read, so a session that read in-session still owes the subscribe call.
+
 ### Android AppBot: recorded flows
 
 - `flow save NAME --last N` turns what was just done into a `.flow` file; `flow run NAME` does it again on the phone with no model, stops at the first step that does not fit, asks for password blanks each time, and needs `--confirm` for a send, pay or delete step.
