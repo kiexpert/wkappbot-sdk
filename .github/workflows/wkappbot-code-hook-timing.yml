@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
-          ref: eb71052515a1500305da0111bdebd1fc562fa608
+          ref: 708310015891847ed56dcd22b75a363d74339c6e
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
       - name: time the pre hook
