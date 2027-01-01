@@ -9,6 +9,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Base64
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Read-only `agent usage` / `Agent.cmd --usage`: real server figures only, `unverified` with no percent otherwise. */
 class AgentUsageTest {
@@ -19,12 +23,13 @@ class AgentUsageTest {
         return o.toString()
     }
 
+    private fun whamBody(): String = JSONObject().put("plan_type", "plus").put("rate_limit", JSONObject()
+        .put("primary_window", JSONObject(payload(5.0, 18000, resetAt = 1790000000L)))
+        .put("secondary_window", JSONObject(payload(22.0, 604800, resetAt = 1790500000L)))).toString()
+
     @Test
     fun whamUsageBodyGivesWeeklyAndSessionRemainingFromTheServersUsedPercent() {
-        val body = JSONObject().put("plan_type", "plus").put("rate_limit", JSONObject()
-            .put("primary_window", JSONObject(payload(5.0, 18000, resetAt = 1790000000L)))
-            .put("secondary_window", JSONObject(payload(22.0, 604800, resetAt = 1790500000L)))).toString()
-        val answer = AgentUsage.fromWhamUsage("codex", 200, emptyMap(), body)
+        val answer = AgentUsage.fromWhamUsage("codex", 200, emptyMap(), whamBody())
         assertEquals("verified", answer.getString("status"))
         assertEquals("chatgpt-wham-usage", answer.getString("source"))
         assertEquals("plus", answer.getString("planType"))
@@ -37,6 +42,10 @@ class AgentUsageTest {
         val five = answer.getJSONObject("fiveHour")
         assertEquals(95.0, five.getDouble("remainingPct"), 0.0001)
         assertEquals(300, five.getInt("windowMinutes"))
+        val windows = answer.getJSONArray("windows")
+        assertEquals(2, windows.length())
+        assertEquals("fiveHour", windows.getJSONObject(0).getString("kind"))
+        assertEquals("weekly", windows.getJSONObject(1).getString("kind"))
         assertTrue(answer.getString("message").contains("weekly 78.0% left"))
     }
 
@@ -49,6 +58,42 @@ class AgentUsageTest {
         assertEquals("verified", answer.getString("status"))
         assertEquals(70.0, answer.getJSONObject("weekly").getDouble("remainingPct"), 0.0001)
         assertTrue("a Pro login has no 5-hour window", answer.isNull("fiveHour"))
+        assertEquals("weekly", answer.getJSONArray("windows").getJSONObject(0).getString("kind"))
+    }
+
+    @Test
+    fun aWindowThatIsNotNearFiveHoursKeepsItsOwnLengthAndIsNotCalledFiveHour() {
+        val day = JSONObject().put("rate_limit", JSONObject()
+            .put("primary_window", JSONObject(payload(40.0, 86400, resetAt = 1790500000L)))
+            .put("secondary_window", JSONObject.NULL)).toString()
+        val answer = AgentUsage.fromWhamUsage("codex", 200, emptyMap(), day)
+        assertEquals("verified", answer.getString("status"))
+        assertTrue("a one-day window is not a 5-hour window", answer.isNull("fiveHour") && answer.isNull("weekly"))
+        val w = answer.getJSONArray("windows").getJSONObject(0)
+        assertEquals("window", w.getString("kind"))
+        assertEquals(1440, w.getInt("windowMinutes"))
+        assertEquals(60.0, w.getDouble("remainingPct"), 0.0001)
+        assertTrue(answer.getString("message").contains("window 1440m 60.0% left"))
+        val unknown = JSONObject().put("rate_limit", JSONObject()
+            .put("primary_window", JSONObject().put("used_percent", 10.0)).put("secondary_window", JSONObject.NULL)).toString()
+        val noLength = AgentUsage.fromWhamUsage("codex", 200, emptyMap(), unknown)
+        assertEquals("verified", noLength.getString("status"))
+        assertTrue(noLength.isNull("fiveHour"))
+        assertEquals("window", noLength.getJSONArray("windows").getJSONObject(0).getString("kind"))
+    }
+
+    @Test
+    fun aFullDayWindowIsWeeklyAndAFifteenMinuteWindowIsNotFiveHour() {
+        val now = 1_000_000L
+        assertEquals("weekly", AgentUsage.kindOf(AgentUsage.Window(50.0, 50.0, 10080, null)))
+        assertEquals("fiveHour", AgentUsage.kindOf(AgentUsage.Window(50.0, 50.0, 300, null)))
+        assertEquals("fiveHour", AgentUsage.kindOf(AgentUsage.Window(50.0, 50.0, 240, null)))
+        assertEquals("window", AgentUsage.kindOf(AgentUsage.Window(50.0, 50.0, 1440, null)))
+        assertEquals("window", AgentUsage.kindOf(AgentUsage.Window(50.0, 50.0, 900, null)))
+        assertEquals("window", AgentUsage.kindOf(AgentUsage.Window(50.0, 50.0, null, now)))
+        val nineHundred = JSONObject().put("rate_limit", JSONObject()
+            .put("primary_window", JSONObject(payload(10.0, 900, resetAt = 1790000000L))).put("secondary_window", JSONObject.NULL)).toString()
+        assertTrue(AgentUsage.fromWhamUsage("codex", 200, emptyMap(), nineHundred).isNull("fiveHour"))
     }
 
     @Test
@@ -78,6 +123,7 @@ class AgentUsageTest {
         assertEquals("unverified", refused.getString("status"))
         assertEquals("usage_endpoint_status_401", refused.getString("reason"))
         assertTrue(refused.isNull("weekly") && refused.isNull("fiveHour"))
+        assertEquals(0, refused.getJSONArray("windows").length())
         assertFalse(refused.toString().contains("%"))
         val empty = AgentUsage.fromWhamUsage("codex", 200, emptyMap(), "{}")
         assertEquals("unverified", empty.getString("status"))
@@ -98,34 +144,15 @@ class AgentUsageTest {
     }
 
     @Test
-    fun sessionLogLastRateLimitsSnapshotIsUsed() {
-        val early = JSONObject().put("type", "event_msg").put("payload", JSONObject().put("type", "token_count")
-            .put("rate_limits", JSONObject().put("primary", JSONObject().put("used_percent", 1.0).put("window_minutes", 300))
-                .put("secondary", JSONObject().put("used_percent", 10.0).put("window_minutes", 10080)))).toString()
-        val last = JSONObject().put("type", "event_msg").put("payload", JSONObject().put("type", "token_count")
-            .put("rate_limits", JSONObject().put("limit_id", "codex").put("plan_type", "plus")
-                .put("primary", JSONObject().put("used_percent", 62.0).put("window_minutes", 300).put("resets_at", 1790000000L))
-                .put("secondary", JSONObject().put("used_percent", 81.0).put("window_minutes", 10080).put("resets_at", 1790500000L)))).toString()
-        val log = listOf("{\"type\":\"session_meta\"}", early, "{\"type\":\"response_item\"}", last, "").joinToString("\n")
-        val answer = AgentUsage.fromSessionLog("codex", log)
-        assertEquals("verified", answer.getString("status"))
-        assertEquals("codex-session-log", answer.getString("source"))
-        assertEquals(19.0, answer.getJSONObject("weekly").getDouble("remainingPct"), 0.0001)
-        assertEquals(38.0, answer.getJSONObject("fiveHour").getDouble("remainingPct"), 0.0001)
-        assertEquals(1790500000L, answer.getJSONObject("weekly").getLong("resetsAt"))
-        val none = AgentUsage.fromSessionLog("codex", "{\"type\":\"response_item\"}\n")
-        assertEquals("unverified", none.getString("status"))
-        assertEquals("no_usage_in_output", none.getString("reason"))
-    }
-
-    @Test
-    fun balanceSnapshotWithRealRemainingPctIsVerified() {
-        val text = JSONObject().put("source", "codex-cli-status")
+    fun balanceSnapshotWithRealRemainingPctAndARecordedTimeIsVerified() {
+        val text = JSONObject().put("source", "codex-cli-status").put("capturedAt", 1790000000L)
             .put("weekly", JSONObject().put("remainingPct", 78.0).put("resetAt", 1790500000L).put("windowHours", 168))
-            .put("fiveHour", JSONObject().put("remainingPct", 95.0).put("resetAt", 1790000000L).put("windowHours", 5)).toString()
-        val answer = AgentUsage.fromBalanceJson("codex", text)
+            .put("fiveHour", JSONObject().put("remainingPct", 95.0).put("resetAt", 1790300000L).put("windowHours", 5)).toString()
+        val answer = AgentUsage.fromBalanceJson("codex", text, nowSeconds = 1790000000L, liveReason = "usage_endpoint_status_401")
         assertEquals("verified", answer.getString("status"))
         assertEquals("codex-cli-status", answer.getString("source"))
+        assertEquals("2026-09-21T14:13:20Z", answer.getString("asOf"))
+        assertEquals("usage_endpoint_status_401", answer.getString("liveReason"))
         assertEquals(78.0, answer.getJSONObject("weekly").getDouble("remainingPct"), 0.0001)
         assertEquals(10080, answer.getJSONObject("weekly").getInt("windowMinutes"))
         assertEquals(95.0, answer.getJSONObject("fiveHour").getDouble("remainingPct"), 0.0001)
@@ -136,7 +163,7 @@ class AgentUsageTest {
         val text = JSONObject().put("source", "sqlite-auto").put("capturedAt", 1790000000L)
             .put("weekly", JSONObject().put("tokM", 6.15).put("resetAt", 1790500000L).put("topModel", "gpt-5"))
             .put("fiveHour", JSONObject().put("tokM", 0.4)).toString()
-        val answer = AgentUsage.fromBalanceJson("codex", text)
+        val answer = AgentUsage.fromBalanceJson("codex", text, nowSeconds = 1790000000L)
         assertEquals("unverified", answer.getString("status"))
         assertEquals("limit_unverified", answer.getString("reason"))
         assertEquals("codex-balance", answer.getString("source"))
@@ -148,8 +175,9 @@ class AgentUsageTest {
 
     @Test
     fun balanceSnapshotWithOutOfRangeRemainingPctIsUntrusted() {
-        val text = JSONObject().put("source", "codex-cli-status").put("weekly", JSONObject().put("remainingPct", 344)).toString()
-        val answer = AgentUsage.fromBalanceJson("codex", text)
+        val text = JSONObject().put("source", "codex-cli-status").put("capturedAt", 1790000000L)
+            .put("weekly", JSONObject().put("remainingPct", 344)).toString()
+        val answer = AgentUsage.fromBalanceJson("codex", text, nowSeconds = 1790000000L)
         assertEquals("unverified", answer.getString("status"))
         assertEquals("remaining_pct_out_of_range", answer.getString("reason"))
         assertFalse(answer.toString().contains("344"))
@@ -158,17 +186,84 @@ class AgentUsageTest {
     }
 
     @Test
-    fun statusPanelParsesTheLeftPercentAndEmptyOutputIsUnverified() {
-        val panel = "\u001B[2m  Weekly limit: [#####-----] 78% left (resets 19:18 on 12 May)\u001B[0m\n" +
-            "  5h limit: [#########-] 97% left (resets 14:00)\n"
-        val answer = AgentUsage.fromStatusPanel("codex", panel)
+    fun aSnapshotWithNoRecordedTimeOrAPassedResetIsUnverifiedWithTheLiveReason() {
+        val now = 1790600000L
+        val noTime = JSONObject().put("source", "codex-cli-status")
+            .put("weekly", JSONObject().put("remainingPct", 78.0).put("resetAt", 1790900000L)).toString()
+        val unknown = AgentUsage.fromBalanceJson("codex", noTime, nowSeconds = now, liveReason = "not_signed_in")
+        assertEquals("unverified", unknown.getString("status"))
+        assertEquals("snapshot_time_unknown", unknown.getString("reason"))
+        assertEquals("not_signed_in", unknown.getString("liveReason"))
+        assertTrue(unknown.isNull("weekly"))
+        val passed = JSONObject().put("source", "codex-cli-status").put("capturedAt", 1789000000L)
+            .put("weekly", JSONObject().put("remainingPct", 78.0).put("resetAt", 1790500000L)).toString()
+        val expired = AgentUsage.fromBalanceJson("codex", passed, nowSeconds = now, liveReason = "usage_endpoint_status_403")
+        assertEquals("unverified", expired.getString("status"))
+        assertEquals("snapshot_expired", expired.getString("reason"))
+        assertEquals("usage_endpoint_status_403", expired.getString("liveReason"))
+        assertEquals("2026-09-10T00:26:40Z", expired.getString("asOf"))
+        assertTrue(expired.isNull("weekly"))
+    }
+
+    @Test
+    fun withSnapshotPrefersLiveAndAnnotatesARecentlyRecordedSnapshot() {
+        val now = 1790000000L
+        val verified = AgentUsage.fromWhamUsage("codex", 200, emptyMap(), whamBody())
+        assertEquals(verified, ChatGptUsage.withSnapshot(verified, "{}", now * 1000))
+        val live = AgentUsage.unverified("codex", "not_signed_in", "not signed in")
+        val fresh = JSONObject().put("source", "codex-cli-status").put("capturedAt", 1790000000L)
+            .put("weekly", JSONObject().put("remainingPct", 78.0).put("resetAt", 1790500000L)).toString()
+        val fromSnapshot = ChatGptUsage.withSnapshot(live, fresh, now * 1000)
+        assertEquals("verified", fromSnapshot.getString("status"))
+        assertEquals("not_signed_in", fromSnapshot.getString("liveReason"))
+        assertEquals("2026-09-21T14:13:20Z", fromSnapshot.getString("asOf"))
+        val stale = JSONObject().put("source", "codex-cli-status").put("capturedAt", 1780000000L)
+            .put("weekly", JSONObject().put("remainingPct", 78.0).put("resetAt", 1780500000L)).toString()
+        val expired = ChatGptUsage.withSnapshot(live, stale, now * 1000)
+        assertEquals("unverified", expired.getString("status"))
+        assertEquals("snapshot_expired", expired.getString("reason"))
+        assertEquals("not_signed_in", expired.getString("liveReason"))
+        assertEquals("no snapshot keeps the live answer", live, ChatGptUsage.withSnapshot(live, null, now * 1000))
+        assertEquals("unreadable snapshot keeps the live answer", live, ChatGptUsage.withSnapshot(live, "not json", now * 1000))
+    }
+
+    @Test
+    fun jsonNullValuesAreAbsentAndHugeOrBadResetOrLengthValuesNeverCrash() {
+        val body = JSONObject().put("plan_type", JSONObject.NULL).put("rate_limit", JSONObject()
+            .put("primary_window", JSONObject().put("used_percent", 5.0).put("limit_window_seconds", 18000).put("reset_at", 99_999_999_999_999L))
+            .put("secondary_window", JSONObject(payload(22.0, 604800, resetAt = 99_999_999_999_999L)))).toString()
+        val answer = AgentUsage.fromWhamUsage("codex", 200, emptyMap(), body)
         assertEquals("verified", answer.getString("status"))
-        assertEquals("codex-cli-status", answer.getString("source"))
-        assertEquals(78.0, answer.getJSONObject("weekly").getDouble("remainingPct"), 0.0001)
-        assertEquals(97.0, answer.getJSONObject("fiveHour").getDouble("remainingPct"), 0.0001)
-        val empty = AgentUsage.fromStatusPanel("codex", "   \n")
-        assertEquals("unverified", empty.getString("status"))
-        assertEquals("no_usage_in_output", empty.getString("reason"))
+        assertFalse("a JSON null plan_type is not the text null", answer.has("planType"))
+        assertFalse("a reset time past 2100 is dropped, never passed to Instant", answer.getJSONObject("weekly").has("resetsAt"))
+        assertFalse(answer.getJSONObject("weekly").has("resetAt"))
+        val huge = JSONObject().put("rate_limit", JSONObject()
+            .put("primary_window", JSONObject().put("used_percent", 1.0).put("limit_window_seconds", 18000).put("reset_after_seconds", 1e18))).toString()
+        val a2 = AgentUsage.fromWhamUsage("codex", 200, emptyMap(), huge, nowSeconds = 1000)
+        assertFalse(a2.getJSONObject("fiveHour").has("resetsAt"))
+        val h = mapOf("x-codex-primary-used-percent" to "10", "x-codex-primary-window-minutes" to "NaN",
+            "x-codex-secondary-used-percent" to "20", "x-codex-secondary-window-minutes" to "0")
+        val a3 = AgentUsage.fromWhamUsage("codex", 200, h, "{}")
+        assertTrue("unusable lengths are not called fiveHour", a3.isNull("fiveHour") && a3.isNull("weekly"))
+        assertEquals("window", a3.getJSONArray("windows").getJSONObject(0).getString("kind"))
+        val b64 = { s: String -> Base64.getUrlEncoder().withoutPadding().encodeToString(s.toByteArray()) }
+        val nullClaim = JSONObject().put("chatgpt_account_id", JSONObject.NULL).toString()
+        assertNull("a JSON null account id is not the text null", AgentUsage.accountIdFromIdToken(b64("{}") + "." + b64(nullClaim) + ".sig"))
+        val fallback = JSONObject().put("https://api.openai.com/auth", JSONObject().put("chatgpt_account_id", JSONObject.NULL))
+            .put("chatgpt_account_id", "acct_top").toString()
+        assertEquals("acct_top", AgentUsage.accountIdFromIdToken(b64("{}") + "." + b64(fallback) + ".sig"))
+    }
+
+    @Test
+    fun aBalanceSnapshotAcceptsIsoAndMillisResetAtAndANullSource() {
+        val iso = JSONObject().put("source", JSONObject.NULL).put("capturedAt", 1790000000L)
+            .put("weekly", JSONObject().put("remainingPct", 50.0).put("resetAt", "2026-09-27T09:06:40Z"))
+            .put("fiveHour", JSONObject().put("remainingPct", 90.0).put("resetAt", 1790300000000L)).toString()
+        val answer = AgentUsage.fromBalanceJson("codex", iso, nowSeconds = 1790000000L)
+        assertEquals("verified", answer.getString("status"))
+        assertEquals("codex-balance", answer.getString("source"))
+        assertEquals(1790500000L, answer.getJSONObject("weekly").getLong("resetsAt"))
+        assertEquals(1790300000L, answer.getJSONObject("fiveHour").getLong("resetsAt"))
     }
 
     @Test
@@ -199,12 +294,7 @@ class AgentUsageTest {
         val idToken = b64("{}") + "." + b64(JSONObject().put("chatgpt_account_id", "acct_77").toString()) + ".sig"
         val now = 1_000_000L
         val store = Store(ChatGptToken("client-1", "old-access", "refresh-1", idToken, now + 1000L, setOf(ChatGptPlanAuth.REQUIRED_SCOPE)))
-        val body = JSONObject().put("plan_type", "plus").put("rate_limit", JSONObject()
-            .put("primary_window", JSONObject(payload(5.0, 18000, resetAt = 1790000000L)))
-            .put("secondary_window", JSONObject(payload(22.0, 604800, resetAt = 1790500000L)))).toString()
-        val network = FakeNetwork(200, emptyMap(), body, refreshJson = JSONObject()
-            .put("access_token", "new-access").put("refresh_token", "refresh-2").put("expires_in", 3600)
-            .put("scope", ChatGptPlanAuth.SCOPES).toString())
+        val network = FakeNetwork(200, emptyMap(), whamBody(), refreshJson = refreshJson("new-access"))
         val answer = ChatGptUsage.fetch(network, store, nowMillis = now)
         assertEquals("verified", answer.getString("status"))
         assertEquals(78.0, answer.getJSONObject("weekly").getDouble("remainingPct"), 0.0001)
@@ -229,6 +319,64 @@ class AgentUsageTest {
         assertEquals("usage_endpoint_status_403", answer.getString("reason"))
         assertTrue(answer.isNull("weekly") && answer.isNull("fiveHour"))
         assertFalse(answer.toString().contains("secret-access-token") || answer.toString().contains("refresh-1"))
+    }
+
+    @Test
+    fun twoCallersRenewAnExpiringSignInOnceAndBothGetTheNewToken() {
+        val now = 2_000_000L
+        val expiring = ChatGptToken("client-1", "old-access", "refresh-1", "", now + 1000L, setOf(ChatGptPlanAuth.REQUIRED_SCOPE))
+        val store = Store(expiring)
+        val refreshStarted = CountDownLatch(1)
+        val releaseRefresh = CountDownLatch(1)
+        val refreshes = AtomicInteger()
+        val usageAuth = Collections.synchronizedList(ArrayList<String>())
+        val network = object : ChatGptNetwork {
+            override fun request(request: ChatGptHttpRequest): ChatGptHttpResponse {
+                if (request.url == ChatGptPlanAuth.TOKEN_URL) {
+                    refreshes.incrementAndGet()
+                    refreshStarted.countDown()
+                    releaseRefresh.await(5, TimeUnit.SECONDS)
+                    return ChatGptHttpResponse(200, emptyMap(), refreshJson("new-access"))
+                }
+                usageAuth += request.headers["Authorization"].orEmpty()
+                return ChatGptHttpResponse(200, emptyMap(), whamBody())
+            }
+            override fun openLines(request: ChatGptHttpRequest): ChatGptLineReader = throw UnsupportedOperationException()
+        }
+        val answers = arrayOfNulls<JSONObject>(2)
+        val first = Thread { answers[0] = ChatGptUsage.fetch(network, store, now) }
+        first.start()
+        assertTrue(refreshStarted.await(5, TimeUnit.SECONDS))
+        val second = Thread { answers[1] = ChatGptUsage.fetch(network, store, now) }
+        second.start()
+        Thread.sleep(200) // the second caller is waiting on the renewal lock while the first refresh is in flight
+        releaseRefresh.countDown()
+        first.join(5000); second.join(5000)
+        assertEquals("one network refresh for both callers", 1, refreshes.get())
+        assertEquals("new-access", store.load()!!.accessToken)
+        assertEquals("verified", answers[0]!!.getString("status"))
+        assertEquals("verified", answers[1]!!.getString("status"))
+        assertEquals(listOf("Bearer new-access", "Bearer new-access"), usageAuth.toList())
+    }
+
+    @Test
+    fun a401WithTheSameStoredTokenRenewsOnceAndAChangedStoreIsKept() {
+        val now = 3_000_000L
+        val stale = ChatGptToken("client-1", "stale-access", "refresh-1", "", now + 3_600_000L, setOf(ChatGptPlanAuth.REQUIRED_SCOPE))
+        val store = Store(stale)
+        val network = FakeNetwork(200, emptyMap(), whamBody(), refreshJson = refreshJson("fresh-access"))
+        val renewed = ChatGptPlanAuth.renew(network, store, stale = stale, force = true, nowMillis = now)
+        assertEquals("fresh-access", renewed.accessToken)
+        assertEquals(1, network.requests.size)
+        // a caller still holding the old token gets the stored renewal without another network refresh
+        val again = ChatGptPlanAuth.renew(network, store, stale = stale, force = true, nowMillis = now)
+        assertEquals("fresh-access", again.accessToken)
+        assertEquals(1, network.requests.size)
+        // a token that is not near expiry and got no 401 is returned as is, never refreshed (even with stale set)
+        val store2 = Store(ChatGptToken("client-1", "calm-access", "refresh-1", "", now + 3_600_000L, setOf(ChatGptPlanAuth.REQUIRED_SCOPE)))
+        val calm = ChatGptToken("client-1", "calm-access", "refresh-1", "", now + 3_600_000L, setOf(ChatGptPlanAuth.REQUIRED_SCOPE))
+        assertEquals("calm-access", ChatGptPlanAuth.renew(network, store2, stale = calm, nowMillis = now).accessToken)
+        assertEquals(1, network.requests.size)
     }
 
     @Test
@@ -309,10 +457,14 @@ class AgentUsageTest {
     }
 
     private class Store(private var token: ChatGptToken?) : ChatGptTokenStore {
-        var saved: ChatGptToken? = null
-        override fun load() = token
-        override fun save(token: ChatGptToken) { this.token = token; saved = token }
+        @Volatile var saved: ChatGptToken? = null
+        @Synchronized override fun load() = token
+        @Synchronized override fun save(token: ChatGptToken) { this.token = token; saved = token }
     }
+
+    private fun refreshJson(access: String): String = JSONObject()
+        .put("access_token", access).put("refresh_token", "refresh-2").put("expires_in", 3600)
+        .put("scope", ChatGptPlanAuth.SCOPES).toString()
 
     private class FakeNetwork(
         private val status: Int,

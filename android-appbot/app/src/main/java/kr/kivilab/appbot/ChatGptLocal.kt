@@ -18,16 +18,15 @@ internal class ChatGptLocal(private val files: File) {
 
     /**
      * Read-only Codex usage: live ChatGPT-plan usage when signed in; otherwise a `codex_balance.json` snapshot the owner left in the
-     * app's files folder answers (verified only when it carries a real remainingPct — a `sqlite-auto` USED-only snapshot stays unverified).
+     * app's files folder answers, carrying its recorded time and the live failure reason (and staying unverified when it has no
+     * time, its reset time has passed, or it carries USED tokens only).
      */
     fun usage(): JSONObject {
         val live = ChatGptUsage.fetch(network, vault, play = Distribution.PLAY)
         if (Distribution.PLAY || live.optString("status") == AgentUsage.STATUS_VERIFIED) return live
         val file = File(files, SNAPSHOT)
-        val snapshot = if (file.isFile && file.length() < 256_000) runCatching { AgentUsage.fromBalanceJson(ChatGptUsage.MODEL, file.readText()) }.getOrNull() else null
-        if (snapshot != null && snapshot.optString("status") == AgentUsage.STATUS_VERIFIED) return snapshot
-        if (snapshot != null && live.optString("reason") == "not_signed_in") return snapshot
-        return live
+        val snapshot = if (file.isFile && file.length() < 256_000) runCatching { file.readText() }.getOrNull() else null
+        return ChatGptUsage.withSnapshot(live, snapshot)
     }
 
     fun start(brief: String, newLogin: Boolean, cli: SectorCli, deliver: (String) -> Unit): JSONObject = ChatGptDispatch(
