@@ -1,0 +1,822 @@
+{
+  "actual_source_count": 2,
+  "autoaccept": false,
+  "confirmed_hits": 0,
+  "counts": {
+    "rejected:ignored": 43,
+    "syllable:active": 25,
+    "syllable:ended": 8,
+    "tempo_hint:active": 4
+  },
+  "errors": [],
+  "frame_measurement_sha": "cb46d36f7a970ca83c4cfbd2201ba0cf5d929f56b7989de9eef1468ba5856e9a",
+  "native_main_prefix": "4cabf2e",
+  "native_sha256": "db58ed94da8375696404a145aad221c2502934beb85ba058878cfdfb00420f30",
+  "observations": [
+    {
+      "alignment": "UNKNOWN_NO_PER_WORD_NATIVE_CLASSIFIER",
+      "context_low15_sha": "1e87a8568f98d331fc2a33c6514ab1e04a0ec29dbcccf1338f62f4285e5a3cf1",
+      "counts": {
+        "rejected:ignored": 15,
+        "syllable:active": 5,
+        "syllable:ended": 1,
+        "tempo_hint:active": 1
+      },
+      "dependent_rate": 1,
+      "pcm_sha": "076bc50efd0b3d78f86f72b88d6268d2a816a1f6874850fbebd03b58efcdf161",
+      "source_id": 252653,
+      "span_events": [
+        {
+          "aligned_residual": 1.053,
+          "echo_suppressed": false,
+          "ipc": 0.112,
+          "kind": "syllable",
+          "mixed_guard": 0.586,
+          "rhythm_hz": 5.0,
+          "seq": 0,
+          "status": "active",
+          "t0_ms": 1109.0,
+          "ts_ms": 1120
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 1,
+          "status": "ignored",
+          "ts_ms": 1380
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 2,
+          "status": "ignored",
+          "ts_ms": 1600
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 3,
+          "status": "ignored",
+          "ts_ms": 1720
+        },
+        {
+          "aligned_residual": 0.243,
+          "echo_suppressed": false,
+          "ipc": 0.404,
+          "kind": "syllable",
+          "mixed_guard": 0.176,
+          "rhythm_hz": 4.953,
+          "seq": 4,
+          "status": "active",
+          "t0_ms": 2629.4,
+          "ts_ms": 2640
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 5,
+          "status": "ignored",
+          "ts_ms": 3000
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 6,
+          "status": "ignored",
+          "ts_ms": 3280
+        },
+        {
+          "aligned_residual": 1.371,
+          "echo_suppressed": false,
+          "ipc": 0.171,
+          "kind": "syllable",
+          "mixed_guard": 0.757,
+          "rhythm_hz": 3.771,
+          "seq": 7,
+          "status": "active",
+          "t0_ms": 4050.9,
+          "ts_ms": 4060
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 8,
+          "status": "ignored",
+          "ts_ms": 4380
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 9,
+          "status": "ignored",
+          "ts_ms": 4600
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "tempo_hint",
+          "seq": 10,
+          "status": "active",
+          "ts_ms": 4720
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 11,
+          "status": "ignored",
+          "ts_ms": 4720
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 12,
+          "status": "ignored",
+          "ts_ms": 4900
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 13,
+          "status": "ignored",
+          "ts_ms": 5000
+        },
+        {
+          "aligned_residual": 0.084,
+          "echo_suppressed": false,
+          "ipc": 0.857,
+          "kind": "syllable",
+          "mixed_guard": 0.043,
+          "rhythm_hz": 6.039,
+          "seq": 14,
+          "status": "active",
+          "t0_ms": 6129.7,
+          "ts_ms": 6140
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 15,
+          "status": "ignored",
+          "ts_ms": 6320
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 16,
+          "status": "ignored",
+          "ts_ms": 6440
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 17,
+          "status": "ignored",
+          "ts_ms": 6620
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 18,
+          "status": "ignored",
+          "ts_ms": 6880
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 19,
+          "status": "ignored",
+          "ts_ms": 7000
+        },
+        {
+          "aligned_residual": 0.921,
+          "echo_suppressed": false,
+          "ipc": 0.305,
+          "kind": "syllable",
+          "mixed_guard": 0.784,
+          "rhythm_hz": 5.865,
+          "seq": 20,
+          "status": "active",
+          "t0_ms": 7212.1,
+          "ts_ms": 7220
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "syllable",
+          "seq": 21,
+          "status": "ended",
+          "ts_ms": 7220
+        }
+      ]
+    },
+    {
+      "alignment": "UNKNOWN_NO_PER_WORD_NATIVE_CLASSIFIER",
+      "context_low15_sha": "00be9420cff4b69e15e4defd81df63a23914209b807656525caf065bf228bc41",
+      "counts": {
+        "rejected:ignored": 10,
+        "syllable:active": 4,
+        "syllable:ended": 1,
+        "tempo_hint:active": 1
+      },
+      "dependent_rate": 1.5,
+      "pcm_sha": "df8f6467a41d16496bd35ee86faa93711ebb68f399ee5839f05d75adad281277",
+      "source_id": 252653,
+      "span_events": [
+        {
+          "aligned_residual": 0.945,
+          "echo_suppressed": false,
+          "ipc": 0.401,
+          "kind": "syllable",
+          "mixed_guard": 0.491,
+          "rhythm_hz": 5.0,
+          "seq": 0,
+          "status": "active",
+          "t0_ms": 748.7,
+          "ts_ms": 760
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 1,
+          "status": "ignored",
+          "ts_ms": 920
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 2,
+          "status": "ignored",
+          "ts_ms": 1100
+        },
+        {
+          "aligned_residual": 0.339,
+          "echo_suppressed": false,
+          "ipc": 0.466,
+          "kind": "syllable",
+          "mixed_guard": 0.113,
+          "rhythm_hz": 5.988,
+          "seq": 3,
+          "status": "active",
+          "t0_ms": 1788.6,
+          "ts_ms": 1800
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 4,
+          "status": "ignored",
+          "ts_ms": 2040
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 5,
+          "status": "ignored",
+          "ts_ms": 2200
+        },
+        {
+          "aligned_residual": 1.233,
+          "echo_suppressed": false,
+          "ipc": 0.285,
+          "kind": "syllable",
+          "mixed_guard": 0.839,
+          "rhythm_hz": 5.519,
+          "seq": 6,
+          "status": "active",
+          "t0_ms": 2729.1,
+          "ts_ms": 2740
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 7,
+          "status": "ignored",
+          "ts_ms": 2960
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 8,
+          "status": "ignored",
+          "ts_ms": 3080
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "tempo_hint",
+          "seq": 9,
+          "status": "active",
+          "ts_ms": 3200
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 10,
+          "status": "ignored",
+          "ts_ms": 3200
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 11,
+          "status": "ignored",
+          "ts_ms": 3380
+        },
+        {
+          "aligned_residual": 1.079,
+          "echo_suppressed": false,
+          "ipc": 0.173,
+          "kind": "syllable",
+          "mixed_guard": 0.595,
+          "rhythm_hz": 6.192,
+          "seq": 12,
+          "status": "active",
+          "t0_ms": 4230.2,
+          "ts_ms": 4240
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 13,
+          "status": "ignored",
+          "ts_ms": 4440
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 14,
+          "status": "ignored",
+          "ts_ms": 4620
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "syllable",
+          "seq": 15,
+          "status": "ended",
+          "ts_ms": 4620
+        }
+      ]
+    },
+    {
+      "alignment": "UNKNOWN_NO_PER_WORD_NATIVE_CLASSIFIER",
+      "context_low15_sha": "77d0cd44bb0e9c3897e699033f40dab473a27d63e2c8fb75baf07be5e2198d29",
+      "counts": {
+        "rejected:ignored": 10,
+        "syllable:active": 5,
+        "syllable:ended": 1,
+        "tempo_hint:active": 1
+      },
+      "dependent_rate": 2,
+      "pcm_sha": "eb395f7d9d88e88002ded3693ec238367cb4537f75670309cb9e4fd6b647353b",
+      "source_id": 252653,
+      "span_events": [
+        {
+          "aligned_residual": 0.454,
+          "echo_suppressed": false,
+          "ipc": 0.4,
+          "kind": "syllable",
+          "mixed_guard": 0.285,
+          "rhythm_hz": 5.0,
+          "seq": 0,
+          "status": "active",
+          "t0_ms": 547.8,
+          "ts_ms": 560
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 1,
+          "status": "ignored",
+          "ts_ms": 700
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 2,
+          "status": "ignored",
+          "ts_ms": 840
+        },
+        {
+          "aligned_residual": 0.1,
+          "echo_suppressed": false,
+          "ipc": 0.98,
+          "kind": "syllable",
+          "mixed_guard": 0.003,
+          "rhythm_hz": 7.067,
+          "seq": 3,
+          "status": "active",
+          "t0_ms": 1349.5,
+          "ts_ms": 1360
+        },
+        {
+          "aligned_residual": 0.709,
+          "echo_suppressed": false,
+          "ipc": 0.36,
+          "kind": "syllable",
+          "mixed_guard": 0.439,
+          "rhythm_hz": 7.143,
+          "seq": 4,
+          "status": "active",
+          "t0_ms": 1531.2,
+          "ts_ms": 1540
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 5,
+          "status": "ignored",
+          "ts_ms": 1660
+        },
+        {
+          "aligned_residual": 1.278,
+          "echo_suppressed": false,
+          "ipc": 0.339,
+          "kind": "syllable",
+          "mixed_guard": 0.744,
+          "rhythm_hz": 7.037,
+          "seq": 6,
+          "status": "active",
+          "t0_ms": 2049.7,
+          "ts_ms": 2060
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 7,
+          "status": "ignored",
+          "ts_ms": 2220
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 8,
+          "status": "ignored",
+          "ts_ms": 2320
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 9,
+          "status": "ignored",
+          "ts_ms": 2560
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "tempo_hint",
+          "seq": 10,
+          "status": "active",
+          "ts_ms": 3080
+        },
+        {
+          "aligned_residual": 0.039,
+          "echo_suppressed": false,
+          "ipc": 0.0,
+          "kind": "syllable",
+          "mixed_guard": 0.0,
+          "rhythm_hz": 5.149,
+          "seq": 11,
+          "status": "active",
+          "t0_ms": 3071.7,
+          "ts_ms": 3080
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 12,
+          "status": "ignored",
+          "ts_ms": 3200
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 13,
+          "status": "ignored",
+          "ts_ms": 3340
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 14,
+          "status": "ignored",
+          "ts_ms": 3460
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 15,
+          "status": "ignored",
+          "ts_ms": 3660
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "syllable",
+          "seq": 16,
+          "status": "ended",
+          "ts_ms": 3660
+        }
+      ]
+    },
+    {
+      "alignment": "UNKNOWN_NO_PER_WORD_NATIVE_CLASSIFIER",
+      "context_low15_sha": "9a8b5c036abcb46163ef9bfaaef82dfcf939a509e1dc2696c2c7a7249de4c2d6",
+      "counts": {
+        "rejected:ignored": 4,
+        "syllable:active": 4,
+        "syllable:ended": 1,
+        "tempo_hint:active": 1
+      },
+      "dependent_rate": 3,
+      "pcm_sha": "758f87e7879185418df25f22428dad79b7d55a2cb26237ca9ce869ece6928c77",
+      "source_id": 252653,
+      "span_events": [
+        {
+          "aligned_residual": 1.343,
+          "echo_suppressed": false,
+          "ipc": 0.162,
+          "kind": "syllable",
+          "mixed_guard": 0.701,
+          "rhythm_hz": 5.0,
+          "seq": 0,
+          "status": "active",
+          "t0_ms": 471.0,
+          "ts_ms": 480
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 1,
+          "status": "ignored",
+          "ts_ms": 580
+        },
+        {
+          "aligned_residual": 1.316,
+          "echo_suppressed": false,
+          "ipc": 0.207,
+          "kind": "syllable",
+          "mixed_guard": 0.803,
+          "rhythm_hz": 7.8,
+          "seq": 2,
+          "status": "active",
+          "t0_ms": 1029.7,
+          "ts_ms": 1040
+        },
+        {
+          "aligned_residual": 1.195,
+          "echo_suppressed": false,
+          "ipc": 0.114,
+          "kind": "syllable",
+          "mixed_guard": 0.737,
+          "rhythm_hz": 8.0,
+          "seq": 3,
+          "status": "active",
+          "t0_ms": 1490.1,
+          "ts_ms": 1500
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 4,
+          "status": "ignored",
+          "ts_ms": 1620
+        },
+        {
+          "aligned_residual": 1.429,
+          "echo_suppressed": false,
+          "ipc": 0.25,
+          "kind": "syllable",
+          "mixed_guard": 0.798,
+          "rhythm_hz": 5.294,
+          "seq": 5,
+          "status": "active",
+          "t0_ms": 2246.2,
+          "ts_ms": 2260
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "tempo_hint",
+          "seq": 6,
+          "status": "active",
+          "ts_ms": 2360
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 7,
+          "status": "ignored",
+          "ts_ms": 2360
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 8,
+          "status": "ignored",
+          "ts_ms": 2460
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "syllable",
+          "seq": 9,
+          "status": "ended",
+          "ts_ms": 2460
+        }
+      ]
+    },
+    {
+      "alignment": "UNKNOWN_NO_PER_WORD_NATIVE_CLASSIFIER",
+      "context_low15_sha": "a026111e3e0611a0eef7b0661d8173136b44850c854c42c139a1e83d7764bf26",
+      "counts": {
+        "rejected:ignored": 2,
+        "syllable:active": 2,
+        "syllable:ended": 1
+      },
+      "dependent_rate": 1,
+      "pcm_sha": "ff69799f054d7978e67c92ad24ca45a18ee20e30729827aad52ef007a3998bd6",
+      "source_id": 131267,
+      "span_events": [
+        {
+          "aligned_residual": 1.372,
+          "echo_suppressed": false,
+          "ipc": 0.22,
+          "kind": "syllable",
+          "mixed_guard": 0.721,
+          "rhythm_hz": 5.0,
+          "seq": 0,
+          "status": "active",
+          "t0_ms": 230.4,
+          "ts_ms": 240
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 1,
+          "status": "ignored",
+          "ts_ms": 340
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 2,
+          "status": "ignored",
+          "ts_ms": 500
+        },
+        {
+          "aligned_residual": 0.213,
+          "echo_suppressed": false,
+          "ipc": 0.282,
+          "kind": "syllable",
+          "mixed_guard": 0.104,
+          "rhythm_hz": 7.479,
+          "seq": 3,
+          "status": "active",
+          "t0_ms": 709.9,
+          "ts_ms": 720
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "syllable",
+          "seq": 4,
+          "status": "ended",
+          "ts_ms": 720
+        }
+      ]
+    },
+    {
+      "alignment": "UNKNOWN_NO_PER_WORD_NATIVE_CLASSIFIER",
+      "context_low15_sha": "8c3dad7d3a7d14009f27f28c0c3457861635bb5f55f910cfb3cf41c69a1db68f",
+      "counts": {
+        "rejected:ignored": 1,
+        "syllable:active": 2,
+        "syllable:ended": 1
+      },
+      "dependent_rate": 1.5,
+      "pcm_sha": "b910bb0c7a342e3b5d97b7fa5e128f12c578374366919d1b392213f701a5ffc3",
+      "source_id": 131267,
+      "span_events": [
+        {
+          "aligned_residual": 1.475,
+          "echo_suppressed": false,
+          "ipc": 0.055,
+          "kind": "syllable",
+          "mixed_guard": 0.859,
+          "rhythm_hz": 5.0,
+          "seq": 0,
+          "status": "active",
+          "t0_ms": 168.1,
+          "ts_ms": 180
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 1,
+          "status": "ignored",
+          "ts_ms": 340
+        },
+        {
+          "aligned_residual": 0.794,
+          "echo_suppressed": false,
+          "ipc": 0.336,
+          "kind": "syllable",
+          "mixed_guard": 0.349,
+          "rhythm_hz": 5.556,
+          "seq": 2,
+          "status": "active",
+          "t0_ms": 489.3,
+          "ts_ms": 500
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "syllable",
+          "seq": 3,
+          "status": "ended",
+          "ts_ms": 500
+        }
+      ]
+    },
+    {
+      "alignment": "UNKNOWN_NO_PER_WORD_NATIVE_CLASSIFIER",
+      "context_low15_sha": "d95b1935431e9fb85f3f0d72307d0dc19cc3760f2039c7537a6ace75e1065693",
+      "counts": {
+        "syllable:active": 2,
+        "syllable:ended": 1
+      },
+      "dependent_rate": 2,
+      "pcm_sha": "579cb0a18b93cb0959dc82fef627e87df73dfa2ac0f3d7bccf747f7525565a66",
+      "source_id": 131267,
+      "span_events": [
+        {
+          "aligned_residual": 0.935,
+          "echo_suppressed": false,
+          "ipc": 0.221,
+          "kind": "syllable",
+          "mixed_guard": 0.623,
+          "rhythm_hz": 5.0,
+          "seq": 0,
+          "status": "active",
+          "t0_ms": 151.9,
+          "ts_ms": 160
+        },
+        {
+          "aligned_residual": 0.244,
+          "echo_suppressed": false,
+          "ipc": 0.258,
+          "kind": "syllable",
+          "mixed_guard": 0.124,
+          "rhythm_hz": 5.0,
+          "seq": 1,
+          "status": "active",
+          "t0_ms": 370.0,
+          "ts_ms": 380
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "syllable",
+          "seq": 2,
+          "status": "ended",
+          "ts_ms": 380
+        }
+      ]
+    },
+    {
+      "alignment": "UNKNOWN_NO_PER_WORD_NATIVE_CLASSIFIER",
+      "context_low15_sha": "6367cd84442a023539f709b680ea3817499e7d306dd44bb43d9fec23bb0a6e50",
+      "counts": {
+        "rejected:ignored": 1,
+        "syllable:active": 1,
+        "syllable:ended": 1
+      },
+      "dependent_rate": 3,
+      "pcm_sha": "a8ade72619394957ced68220595f38e1564d8c31b1810c7b97ef05e8c568cfab",
+      "source_id": 131267,
+      "span_events": [
+        {
+          "aligned_residual": 1.291,
+          "echo_suppressed": false,
+          "ipc": 0.093,
+          "kind": "syllable",
+          "mixed_guard": 0.757,
+          "rhythm_hz": 5.0,
+          "seq": 0,
+          "status": "active",
+          "t0_ms": 111.9,
+          "ts_ms": 120
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "rejected",
+          "seq": 1,
+          "status": "ignored",
+          "ts_ms": 280
+        },
+        {
+          "echo_suppressed": false,
+          "kind": "syllable",
+          "seq": 2,
+          "status": "ended",
+          "ts_ms": 280
+        }
+      ]
+    }
+  ],
+  "raw_retained": false,
+  "semantics": "native reported event-level hypotheses, not independent T0/echo labels; no per-word bit15 set",
+  "source_receipt_sha": "d2dd2b9c341800673e57baf9f52e443788c2b90b5cf5d20e5c43681e9dd63614",
+  "valid_replays": 8,
+  "voice_identity_retained": false
+}

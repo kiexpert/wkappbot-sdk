@@ -1,0 +1,398 @@
+{
+  "commit": "4cabf2efebab035558331f97e6470eb62a734d19",
+  "source_checks": [
+    {
+      "file": "OwnerOfflineDictation.kt",
+      "git_blob": "ce1b6c9a75028ba7867b10ec8885d95a4ed94008",
+      "anchors": [
+        {
+          "anchor": "Rank15LocalCaptureOutput.open(app)",
+          "lines": [
+            168
+          ]
+        },
+        {
+          "anchor": "Rank15AdvisoryContract.productionAlignment()",
+          "lines": [
+            185
+          ]
+        },
+        {
+          "anchor": "if (Rank15AdvisoryContract.productQualified() && alignment != null)",
+          "lines": [
+            186
+          ]
+        },
+        {
+          "anchor": "decoder.decodeReviewOnly(pcm, count)",
+          "lines": [
+            206
+          ]
+        },
+        {
+          "anchor": "decoder.decodeLivePrefix(pcm, count)",
+          "lines": [
+            216
+          ]
+        },
+        {
+          "anchor": "DictationWindowEngine.current(app) ?: DictationStreamEngine.current()",
+          "lines": [
+            223
+          ]
+        },
+        {
+          "anchor": "candidateOutput = localRank15",
+          "lines": [
+            257
+          ]
+        }
+      ]
+    },
+    {
+      "file": "WkHushRank15Capture.kt",
+      "git_blob": "e81962735dd406ba73b97ed64f74ef1064f91b41",
+      "anchors": [
+        {
+          "anchor": "Rank15 code nor a syllable boundary",
+          "lines": [
+            13
+          ]
+        },
+        {
+          "anchor": "private const val PRE = 640",
+          "lines": [
+            30
+          ]
+        },
+        {
+          "anchor": "private const val POST = 2240",
+          "lines": [
+            31
+          ]
+        },
+        {
+          "anchor": "pending.addLast(Pending(id, maxOf(0L, at-PRE), at+POST))",
+          "lines": [
+            88
+          ]
+        },
+        {
+          "anchor": "output.offer(w.generation, w.pending.ordinal, codes, w.pcm.size, gain)",
+          "lines": [
+            121
+          ]
+        }
+      ]
+    },
+    {
+      "file": "Rank15AdvisoryEngine.kt",
+      "git_blob": "c900420ac032a1056b60f0874661e8ab04169197",
+      "anchors": [
+        {
+          "anchor": "private const val PRODUCT_QUALIFIED = false",
+          "lines": [
+            12
+          ]
+        },
+        {
+          "anchor": "fun productionAlignment(): AlignmentProvider? = null",
+          "lines": [
+            14
+          ]
+        },
+        {
+          "anchor": "RAM-only diagnostics, not a recognized label",
+          "lines": [
+            40
+          ]
+        },
+        {
+          "anchor": "fun review(pcm: ShortArray, count: Int, verifiedQuietPrefix: Int?): Metadata?",
+          "lines": [
+            47,
+            53
+          ]
+        }
+      ]
+    },
+    {
+      "file": "DeferredReviewCanary.kt",
+      "git_blob": "1217fa27ee5b8f67439245b6b51a5e0d4e85b3c1",
+      "anchors": [
+        {
+          "anchor": "rankAdvisory != null && rankAlignment != null",
+          "lines": [
+            61
+          ]
+        },
+        {
+          "anchor": "rankAlignment.alignedSpan(key, count)",
+          "lines": [
+            62
+          ]
+        },
+        {
+          "anchor": "review?.showRankReview(it.key,it.metadata)",
+          "lines": [
+            103
+          ]
+        }
+      ]
+    },
+    {
+      "file": "Rank15LocalCaptureOutput.kt",
+      "git_blob": "d7f4e93a980afc513a6b7419ff9f2dbdde3cf739",
+      "anchors": [
+        {
+          "anchor": "writer.offer(routeGeneration, spanOrdinal, codes, spanSamples, gainDb)",
+          "lines": [
+            19
+          ]
+        }
+      ]
+    },
+    {
+      "file": "Rank15LocalCandidateWriter.kt",
+      "git_blob": "a8e62f2ed3e1729ff318c8db4ad98ecc3e5d6b45",
+      "anchors": [
+        {
+          "anchor": "Kind.UNCLASSIFIED_CAPTURE",
+          "lines": [
+            97
+          ]
+        },
+        {
+          "anchor": "Kind.GAIN_RECOVERED_CAPTURE",
+          "lines": [
+            95
+          ]
+        },
+        {
+          "anchor": "correct_hit_count,gain_db",
+          "lines": [
+            232
+          ]
+        }
+      ]
+    },
+    {
+      "file": "Rank15AdvisoryWorker.kt",
+      "git_blob": "95e3505973c532d397b2852fc67d1af84a95e855",
+      "anchors": [
+        {
+          "anchor": "No archive, renderer, ASR, speaker or text callbacks",
+          "lines": [
+            4
+          ]
+        },
+        {
+          "anchor": "engine.review(w.pcm,w.pcm.size,w.prefix)",
+          "lines": [
+            89
+          ]
+        }
+      ]
+    },
+    {
+      "file": "Rank15PublicCandidateBundle.kt",
+      "git_blob": "506d8b261dbe8ec23b43685e4e87828aa6e7e6a4",
+      "anchors": [
+        {
+          "anchor": "data class Label(val spelling: Char",
+          "lines": [
+            15
+          ]
+        },
+        {
+          "anchor": "val spelling = u16().toChar()",
+          "lines": [
+            113
+          ]
+        },
+        {
+          "anchor": "Rank15CandidateSearch.build(observations)",
+          "lines": [
+            134
+          ]
+        }
+      ]
+    },
+    {
+      "file": "OfflineDictationPipeline.kt",
+      "git_blob": "7997e475aeef2b0a1d5de7dbbd7eacc53de5a926",
+      "anchors": [
+        {
+          "anchor": "candidateOutput = candidateOutput",
+          "lines": [
+            103
+          ]
+        },
+        {
+          "anchor": "onFinalText(final.key, decoded.endpoint.text)",
+          "lines": [
+            269
+          ]
+        }
+      ]
+    },
+    {
+      "file": "AsyncDictationPump.kt",
+      "git_blob": "a0c4d1800e0f2e49162e2616ffd351bd35c95af9",
+      "anchors": [
+        {
+          "anchor": "WkHushCaptureTracker.open(candidateOutput)",
+          "lines": [
+            273
+          ]
+        },
+        {
+          "anchor": "tracker?.feed(pcm, count)",
+          "lines": [
+            289
+          ]
+        }
+      ]
+    },
+    {
+      "file": "LiveWordStream.kt",
+      "git_blob": "c19581a4996c872ce59322c877dd38643cd6cd01",
+      "anchors": [
+        {
+          "anchor": "data class Token(val startSeconds: Float, val text: String)",
+          "lines": [
+            15
+          ]
+        },
+        {
+          "anchor": "private fun words(tokens: List<StreamingAsr.Token>)",
+          "lines": [
+            108
+          ]
+        },
+        {
+          "anchor": "t.text.startsWith(\" \") || t.text.startsWith(\"▁\")",
+          "lines": [
+            112
+          ]
+        },
+        {
+          "anchor": "asr.feed(lifted, 0, count)",
+          "lines": [
+            152,
+            153
+          ]
+        }
+      ]
+    },
+    {
+      "file": "DictationWindowEngine.kt",
+      "git_blob": "65911b4a302e2b765daef6f3f779fd96e78b43ca",
+      "anchors": [
+        {
+          "anchor": "DictationWindowNative.decode(handle, pcm, count)",
+          "lines": [
+            47
+          ]
+        }
+      ]
+    },
+    {
+      "file": "DictationStreamEngine.kt",
+      "git_blob": "f0bf7591f466e0ddebe7144df77ef8444f477ed2",
+      "anchors": [
+        {
+          "anchor": "fun load(context: Context)",
+          "lines": [
+            33
+          ]
+        }
+      ]
+    },
+    {
+      "file": "OfflineWhisperSession.kt",
+      "git_blob": "0df590704829a1cc235c5b3d16ac4a12a72e0203",
+      "anchors": [
+        {
+          "anchor": "WhisperPcmBridge.decode(ptr, frame, count",
+          "lines": [
+            20
+          ]
+        },
+        {
+          "anchor": "WhisperPcmBridge.decodeWithLexicalProbabilities",
+          "lines": [
+            55
+          ]
+        }
+      ]
+    },
+    {
+      "file": "WhisperReviewStore.kt",
+      "git_blob": "cdf578f6e896ee3b7804ac07d505ee0a97f357df",
+      "anchors": [
+        {
+          "anchor": "rows[key] = row.copy(rankReview = metadata)",
+          "lines": [
+            104
+          ]
+        },
+        {
+          "anchor": "never returns text for archive or IME",
+          "lines": [
+            157
+          ]
+        }
+      ]
+    }
+  ],
+  "receipt": {
+    "source_pr": 1679,
+    "source_pr_head": "0e687204174d5f482592e9010cb4b02eef656f8a",
+    "receipt_git_blob": "5a93a64efd37b6f6e729ed928289bc6d2e69a3a5",
+    "receipt_sha256": "61e51bbbd50c991f33b42c111787ace794b585a188738bfe1ccdc0195ac45ff2",
+    "source_count": 10,
+    "query_count": 40,
+    "source_fields": [
+      "attribution",
+      "audio_url",
+      "autoaccept",
+      "bytes",
+      "confirmed_hits",
+      "label",
+      "label_role",
+      "license",
+      "mode",
+      "noise",
+      "pcm_sha",
+      "role",
+      "samples",
+      "source_group_hint",
+      "source_media_id",
+      "source_revision",
+      "source_sha",
+      "source_sha1",
+      "source_url",
+      "title"
+    ],
+    "observation_fields": [
+      "autoaccept",
+      "candidate_eligible",
+      "codes",
+      "confirmed_hits",
+      "duplicate_exact_pcm_or_rank",
+      "pcm_sha",
+      "rank_sha",
+      "rate",
+      "recipe",
+      "samples",
+      "standard",
+      "valid"
+    ],
+    "annotated_internal_boundaries": 0,
+    "raw_audio_available_in_receipt": false
+  },
+  "oracle_status": "NOT_RUN_NO_RANK15_COMPOSER_OR_INDEPENDENT_BOUNDARIES",
+  "recognition_score": null,
+  "production_change": false
+}
