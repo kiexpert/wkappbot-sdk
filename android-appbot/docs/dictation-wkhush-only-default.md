@@ -120,8 +120,10 @@ real recognition rate is not measured by this change. `dictation_status` says so
   and the old streaming/whisper model files on purpose; `wkhush_only.py` asserts `asr_mode=wkhush_only`,
   no live engine/model/text and a fed native acoustic tracker; `poll.py` plays public test speech and
   asserts no live text, no saved sentence, zero whisper counters and the native tracker collecting
-  every frame. The old two-voice live-row job tested the removed external-ASR text path and was removed
-  from `dictation-status-mcp-proof.yml`.
+  every frame. The old `voices` job in `dictation-status-mcp-proof.yml` (once a two-voice picture of the
+  removed external-ASR live rows) now runs this same shipped `proof.sh` track because the proof no longer
+  branches on `WK_VOICES`; its stale name/extra fetch steps are a workflow-file follow-up (needs GitHub
+  App `workflows` permission). The unused `voices.py` live-row script is kept for Phase 2 cleanup.
 
 ## Phase 2 (not this change)
 
