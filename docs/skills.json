@@ -13423,6 +13423,41 @@
     "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=PayPal%20Developer%20Dashboard%20CDP%20Login%20and%20App%20Creation&label=daily"
   },
   {
+    "id": "pc-hush-device-howto",
+    "title": "PC Hush device howto: whisper and it is typed",
+    "desc": "How to build, check and tune the PC whisper keyboard (wkappbot whisper hush): owner token database, decoder, ring, Ctrl+digit bubble and the recording rules. The PC version is the reference that Android follows.",
+    "tags": [
+      "허쉬디바이스=hush-device",
+      "속삭임=whisper",
+      "속삭토큰=rank15",
+      "말풍선=bubble",
+      "위스퍼링=whisper-ring"
+    ],
+    "repo": "kiexpert/wkappbot-sdk",
+    "command": "wkappbot skill run pc-hush-device-howto",
+    "status": "public",
+    "sourcePath": "skills/wkappbot-sdk/pc-hush-device-howto.skill.json",
+    "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/pc-hush-device-howto.skill.json",
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=PC%20Hush%20device%20howto%3A%20whisper%20and%20it%20is%20typed&label=daily"
+  },
+  {
+    "id": "pc-phone-page-howto",
+    "title": "PC phone page howto: the owner's phone as a web page drawn by the PC core",
+    "desc": "Contract for the PC page that shows and drives the owner's Android phone in a browser, prettier than Microsoft Phone Link: panes, data roads, safety rules and proof.",
+    "tags": [
+      "폰페이지=phone-page",
+      "휴대폰연결=phone-link",
+      "폰화면=phone-screen",
+      "웹렌더링=web-render"
+    ],
+    "repo": "kiexpert/wkappbot-sdk",
+    "command": "wkappbot skill run pc-phone-page-howto",
+    "status": "public",
+    "sourcePath": "skills/wkappbot-sdk/pc-phone-page-howto.skill.json",
+    "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/pc-phone-page-howto.skill.json",
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=PC%20phone%20page%20howto%3A%20the%20owner's%20phone%20as%20a%20web%20page%20drawn%20by%20the%20PC%20core&label=daily"
+  },
+  {
     "id": "per-repository-window-persistence",
     "title": "Per-Repository Window Placement Persistence",
     "desc": "T1 core. Mechanism for saving and restoring terminal window handle (HWND) position and size per project repository. Ensures UI continuity across sessions.",
