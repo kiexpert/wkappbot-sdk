@@ -52,6 +52,13 @@ refused gh extension install cli/cli; refused gh extension list; refused gh copi
 refused gh alias set --shell x id; refused gh alias list; refused gh codespace ssh; refused gh skill install x
 refused gh pr view 1 --web; refused gh pr list -w; refused gh browse; refused gh browse -R o/r
 refused gh pr create --editor; refused gh pr create -e; refused gh issue comment 1 -e; refused gh -- repo list
+# gh event: only "event listen", as the first two words; a flag before or between them can make gh read another command
+runs gh event listen --resource https://github.com/o/r/pull/1 --event com.github.pull_request.state.changed.v1 --timeout 20s
+runs gh event listen --help
+refused gh event; refused gh event --help; refused gh event other; refused gh event subscription list
+refused gh event subscription delete x; refused gh event subscription listen
+refused gh event --resource listen subscription delete x; refused gh event -x listen subscription list
+refused gh event -- listen; refused gh -x event listen; refused gh --repo o/r event listen
 printf '#!/bin/sh\necho "$GH_EDITOR|$GH_BROWSER|$GH_PAGER"\n' > "$T/libwkt_gh.so"
 row "gh gets its own editor, browser and pager, not the environment's" \
     '[ "$(EDITOR=vim GH_EDITOR=vim GH_BROWSER=xdg-open GH_PAGER=less sh "$T/gh" pr list)" = "true|true|cat" ]'
