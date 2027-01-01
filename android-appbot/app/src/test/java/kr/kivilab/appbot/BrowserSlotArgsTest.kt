@@ -207,8 +207,9 @@ class BrowserSlotArgsTest {
         assertTrue(controller.contains("val checked = BrowserOpenRoute.checkedUrl(url) ?: error(\"url must be http(s) or data:text/html\")"))
         assertTrue(controller.contains("return BrowserSlotArgs.upgradedFrom(checked, openCdp(ctx, BrowserOpenRoute(checked, slot, mode), controlReturn))"))
         assertTrue(controller.contains("fun slotOpen(slot: Int): Boolean = onMain"))
-        // A numbered slot that closed between the tool's check and the WebView lookup still answers slot_not_open.
-        assertTrue(controller.contains("check(slot !in gone) { if (slot == 1) PAGE_DIED else BrowserSlotArgs.notOpen(slot) }"))
+        // A numbered slot that closed between the tool's check and the WebView lookup still answers slot_not_open;
+        // a page process that died keeps its own PAGE_DIED message on every slot (cdp eval --tab N checks it).
+        assertTrue(controller.contains("check(slot !in gone) { PAGE_DIED }"))
         assertTrue(controller.contains("else extra[slot]?.let { it.view to it.owner } ?: error(BrowserSlotArgs.notOpen(slot))"))
         val needHuman = controller.substring(controller.indexOf("fun needHuman("), controller.indexOf("const val EXTRA_SLOT"))
         assertTrue(needHuman.contains("extra[slot]?.takeIf { slot !in gone } ?: error(BrowserSlotArgs.notOpen(slot))"))

@@ -366,8 +366,9 @@ object BrowserController {
 
     /** The page and input owner behind a slot: 1 = the SDK tab, 2..9 = the numbered tabs of `cdp open --tab N`. Main thread only. */
     private fun target(ctx: Context, slot: Int, dataOnly: Boolean): Pair<WebView, BrowserOwnership> {
-        // A numbered slot that closed or died (also between a tool's check and this call) is refused as slot_not_open.
-        check(slot !in gone) { if (slot == 1) PAGE_DIED else BrowserSlotArgs.notOpen(slot) }
+        // A page process that died says so on every slot (cdp eval --tab N and browser_snapshot both report it).
+        check(slot !in gone) { PAGE_DIED }
+        // A numbered slot that was never opened or was closed (also between a tool's check and this call) is slot_not_open.
         val (v, o) = if (slot == 1) view(ctx) to ownership
             else extra[slot]?.let { it.view to it.owner } ?: error(BrowserSlotArgs.notOpen(slot))
         check(o.ownerReason == null) { "사용자가 브라우저를 조작 중이에요." }
