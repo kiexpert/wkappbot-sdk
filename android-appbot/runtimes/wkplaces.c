@@ -98,6 +98,10 @@ int wk_node_args(const char *out[WK_NODE_ARGS]) {
     const char *folders[] = {p->work, p->work_given, p->temp, p->temp_given, p->home, p->home_given};
     int k = 0;
     out[k++] = "--permission";
+    /* worker_threads (WebAssembly compute): a default Worker inherits all these flags; --disable-warning silences the
+       PERM0006 SecurityWarning that --allow-worker prints at every start and every Worker */
+    out[k++] = "--allow-worker";
+    out[k++] = "--disable-warning=PERM0006";
     out[k++] = "--allow-fs-read=*";
     size_t inside = strlen(p->work);
     for (int i = 0; i < 6; i++) {
