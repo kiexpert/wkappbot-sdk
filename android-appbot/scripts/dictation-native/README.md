@@ -144,9 +144,10 @@ cannot hold the binaries). Pin the tarball digest in the repository variable bel
 Used by `android-appbot-build.yml` and `dictation-status-mcp-proof.yml`. Resolution order:
 
 1. `WKHUSH_PREBUILT_DIR` / `WKHUSH_SRC_DIR` already set by the job.
-2. In-repo `experiments/wk-shorthand-cpp/` (legacy; the proof jobs of a pull request take this path). A job that has
-   `WKAPPBOT_CORE_PAT` and names `WK_WKHUSH_PREBUILT_RELEASE` or `WK_WKHUSH_CORE_REF` skips it and goes to 3 and 4; if
-   neither gives a source the job fails, it does not return to the in-repo copy.
+2. In-repo `experiments/wk-shorthand-cpp/` (legacy; the proof jobs of a pull request take this path). A job that
+   names `WK_WKHUSH_PREBUILT_RELEASE` or `WK_WKHUSH_CORE_REF` skips it and goes to 3 and 4; with no
+   `WKAPPBOT_CORE_PAT` or no source there the job fails, it returns neither to the in-repo copy nor to the stub.
+   The log names the source that was built: in-repo, the core commit, or the prebuilt archive digest.
 3. Prebuilt release: repository variable `WK_WKHUSH_PREBUILT_RELEASE` (tag of `kiexpert/WKAppBot`
    with asset `wkhush-prebuilt.tar.gz`) + secret `WKAPPBOT_CORE_PAT` + repository variable
    `WK_WKHUSH_PREBUILT_SHA256` (required trust anchor: the 64-hex tarball digest; a release without
