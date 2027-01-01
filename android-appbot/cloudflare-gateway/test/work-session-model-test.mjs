@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {WorkSessionModel} from './work-session-model.mjs';
+const digest=v=>createHash('sha256').update(v).digest('hex');
+const base=Object.fromEntries(['host','grant','device','work','catalog','grantEpoch','deviceEpoch','catalogEpoch'].map(k=>[k,digest(k)]));
+let now=1000,cases=0;
+const trusted=new WeakMap();
+const evidence=(scope=base)=>{const key={};trusted.set(key,{current:{...scope}});return key;};
+const verifier=x=>trusted.get(x)?.current??null;
+const make=(opts={})=>new WorkSessionModel({verify:verifier,now:()=>now,...opts});
+function test(fn){fn();cases++;}
+test(()=>{const m=make(),a=evidence();assert.equal(m.issue({...base,verified:true}),null);assert.equal(m.matches(a,'ws1_'+'0'.repeat(64)),false);const h=m.issue(a);assert.match(h,/^ws1_[0-9a-f]{64}$/);assert.ok(m.matches(a,h));assert.notEqual(h,m.issue(a));});
+test(()=>{const m=make(),a=evidence(),h=m.issue(a);for(const field of Object.keys(base)){const b=evidence({...base,[field]:digest(field+'other')});assert.equal(m.matches(b,h),false);assert.equal(m.close(b,h),false);}assert.ok(m.matches(a,h));});
+test(()=>{const m=make(),a=evidence(),h=m.issue(a);trusted.get(a).current=null;assert.equal(m.matches(a,h),false);assert.equal(m.issue(a),null);trusted.get(a).current={...base,grantEpoch:digest('regrant')};assert.equal(m.matches(a,h),false);});
+test(()=>{const m=make(),a=evidence(),h=m.issue(a);trusted.get(a).current={...base,grantEpoch:digest('rotate')};assert.equal(m.matches(a,h),false);assert.ok(m.matches(a,m.issue(a)));});
+test(()=>{const m=make({ttlMs:10}),a=evidence(),h=m.issue(a);now+=9;assert.ok(m.matches(a,h));now++;assert.equal(m.matches(a,h),false);now+=20;assert.equal(m.matches(a,h),false);});
+test(()=>{const m=make({capacity:1}),a=evidence(),h=m.issue(a);assert.equal(m.issue(a),null);assert.ok(m.close(a,h));assert.equal(m.matches(a,h),false);assert.equal(m.close(a,h),false);assert.ok(m.issue(a));});
+test(()=>{const m=make(),a=evidence(),h=m.issue(a);assert.equal(make().matches(a,h),false);now--;assert.equal(m.matches(a,h),false);now++;assert.equal(m.matches(a,h),false);});
+test(()=>{const m=make(),a=evidence(),h=m.issue(a);for(const bad of [null,{},[],h.toUpperCase(),h+'x','ws1_'+'0'.repeat(63)])assert.equal(m.matches(a,bad),false);assert.ok(m.matches(a,h));});
+test(()=>{const a=evidence(),m=make({verify:()=>{throw Error('fixture unavailable');}});assert.equal(m.issue(a),null);assert.equal(m.matches(a,'ws1_'+'0'.repeat(64)),false);});
+test(()=>{const m=make(),a=evidence(),h=m.issue(a);for(const field of ['catalog','catalogEpoch','deviceEpoch','work']){trusted.get(a).current={...base,[field]:digest(field+'next')};assert.equal(m.matches(a,h),false);}});
+test(()=>{let fail=false;const m=make({now:()=>{if(fail)throw Error('clock unavailable');return now;}}),a=evidence(),h=m.issue(a);fail=true;assert.equal(m.matches(a,h),false);fail=false;assert.equal(m.matches(a,h),false);});
+test(()=>{const m=make(),a=evidence({...base,host:'not-a-verified-digest'});assert.equal(m.issue(a),null);assert.throws(()=>make({capacity:129}));assert.throws(()=>make({ttlMs:300001}));});
+console.log('WORK SESSION MODEL '+cases+'/'+cases+' PASS (test-only; no dispatch or authority)');
