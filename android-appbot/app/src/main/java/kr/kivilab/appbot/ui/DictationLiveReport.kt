@@ -29,7 +29,9 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
         /** Repeat count of the last folded final ([FinalFold.repeats]), a diagnostic value without any text. */
         val collapsedRepeatLast: Int = 0,
         /** Fusion between the Whisper final and the whole-clip SenseVoice live text ([DictationFusion]). */
-        val whisperWon: Long = 0, val senseVoiceWon: Long = 0, val altPreserved: Long = 0) {
+        val whisperWon: Long = 0, val senseVoiceWon: Long = 0, val altPreserved: Long = 0,
+        /** Last fresh Silero VAD probability (0..1), recorded as a metric only; never gates collection. */
+        val vadProbability: Float? = null) {
         /** One additive reason counter, by name. */
         fun reason(kind: Reason): Long = when (kind) {
             Reason.DROPPED_BRACKET_REMARK -> droppedBracketRemark
@@ -144,6 +146,11 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
     @Synchronized fun streamEnded() { if (state.streamOpen) state = state.copy(streamOpen = false) }
     @Synchronized fun streamNotBegun() { state = state.copy(streamsNotBegun = state.streamsNotBegun + 1) }
 
+    /** Metric only: the latest fresh Silero VAD probability, no effect on recognition or collection. */
+    @Synchronized fun vadProbability(score: Float) {
+        if (score.isFinite() && score in 0f..1f) state = state.copy(vadProbability = score)
+    }
+
     /** One begun stream ended: its input level and lift replace the last values; [words] false counts a silent stream. */
     @Synchronized fun streamUtterance(levels: LiftReadout?, words: Boolean) {
         state = state.copy(inputDbfs = levels?.inputDbfs, liftDb = levels?.liftDb,
@@ -199,8 +206,8 @@ internal object DictationLiveReport {
     const val MAX_SENTENCES = 20
     private const val MAX_TEXT = 500
     const val MODEL_ID = "sherpa-onnx-streaming-zipformer-korean-2024-06-16"
-    const val DESCRIPTION = "Read dictation state without opening or changing anything: live word model, engine, capture, input mode, " +
-        "processing line, live rows, last saved sentences and counters. Never starts or stops the microphone and returns no audio. " +
+    const val DESCRIPTION = "Read dictation state without opening or changing anything: shipped wkhush-only mode (asr_mode), capture, " +
+        "input mode, processing line, live rows, last saved sentences and counters. Never starts or stops the microphone and returns no audio. " +
         "Recognized words are included only while the owner's Settings switch \"MCP 창 캡처 허용\" is on; otherwise counts, lengths and times. " +
         "The local clip ring shows only counts, bytes and the newest file name, never audio or clip text."
 
@@ -218,9 +225,7 @@ internal object DictationLiveReport {
     data class Inputs(val model: Model, val engineLoaded: Boolean, val active: Boolean, val mode: DictationStereoTrial.Mode?,
         val backlog: DictationBacklogMonitor.Level, val queueLost: Boolean, val stats: DictationLiveStats.Snapshot,
         val saved: List<Sentence>?, val versionCode: Long, val nowMs: Long,
-        val clips: DictationClipSummary? = null,
-        /** Default WKHUSH_ONLY: no external sentence model (whisper.cpp/SenseVoice/Zipformer/fusion) is wired. */
-        val asrMode: DictationAsrPolicy.Mode = DictationAsrPolicy.Mode.WKHUSH_ONLY)
+        val clips: DictationClipSummary? = null)
 
     /** [grant] is null while the owner's switch is off, else its generation: a change while building withholds the words. */
     fun json(inputs: Inputs, grant: () -> Long?): JSONObject {
@@ -247,14 +252,8 @@ internal object DictationLiveReport {
                 .put("idle_reason", when {
                     !i.active -> "dictation_off"
                     i.stats.streamOpen -> null
-                    !i.asrMode.externalSentenceModels -> "external_asr_off"
-                    !i.engineLoaded -> when {
-                        downloading != null -> "model_downloading"
-                        !i.model.ready -> "model_absent"
-                        else -> "engine_not_loaded"
-                    }
-                    i.stats.lastStreamFailed -> "last_stream_failed"
-                    else -> "waiting_for_speech"
+                    // Shipped wkhush-only policy: no external sentence model is part of the session.
+                    else -> "external_asr_off"
                 } ?: JSONObject.NULL)
                 .put("streams_begun", if (started) i.stats.streamsBegun else JSONObject.NULL)
                 .put("word_updates", if (started) i.stats.wordUpdates else JSONObject.NULL)
@@ -264,7 +263,9 @@ internal object DictationLiveReport {
                 .put("silent_streams", if (started) i.stats.silentStreams else JSONObject.NULL)
                 .put("streams_not_begun", if (started) i.stats.streamsNotBegun else JSONObject.NULL))
             .put("dictation_active", i.active)
-            .put("asr_mode", DictationAsrPolicy.wireName(i.asrMode))
+            .put("asr_mode", DictationAsrPolicy.WIRE_NAME)
+            // Metric only: Silero VAD probability never gates syllables, tokens or their collection.
+            .put("vad_probability", i.stats.vadProbability ?: JSONObject.NULL)
             .put("input_mode", when {
                 mode == null -> null
                 mode == DictationStereoTrial.Mode.VERIFIED_STEREO -> "stereo"

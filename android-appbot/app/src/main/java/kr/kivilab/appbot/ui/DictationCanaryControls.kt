@@ -11,12 +11,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,8 +44,8 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
         return
     }
     val owner = LocalContext.current.findDictationOwner() ?: return
-    var streamPackaged by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { streamPackaged = withContext(Dispatchers.IO) { DictationStreamEngine.packaged } }
+    var enginePackaged by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { enginePackaged = withContext(Dispatchers.IO) { DictationStreamEngine.packaged } }
     var phase by remember { mutableStateOf(DictationForegroundGate.Phase.OFF) }
     var status by remember { mutableStateOf("") }
     var backlog by remember { mutableStateOf(DictationBacklogMonitor.Level.KEEPING_UP) }
@@ -82,7 +78,6 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
     val enabled = DictationAutoStartup.enabled(owner)
     val setup = DictationAutoStartup.setup
     val preparing = setup == DictationAutoStartup.Setup.MODELS || setup == DictationAutoStartup.Setup.CONNECTION
-    var externalAsr by remember { mutableStateOf(DictationAutoStartup.externalAsrEnabled(owner)) }
     val captureControl: @Composable () -> Unit = {
         DictationCaptureStopControl(showStop, phase, preparing, enabled, showGuideState) {
             status = ""; DictationAutoStartup.stop(owner)
@@ -104,15 +99,8 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
         if (!compact) {
             Text("오프라인 속삭속기", style = MaterialTheme.typography.titleMedium)
-            Text("켜면 필요한 모델(약 ${if (externalAsr) DictationCanaryModels.externalAsrDownloadMegabytes else DictationCanaryModels.downloadMegabytes}MB)을 한 번 받습니다. 이후 앱봇을 열면 속삭속기가 자동 시작돼요. 음성 파일은 저장하거나 전송하지 않아요.")
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("외부 ASR 실험 모드 (whisper.cpp·SenseVoice, 기본 OFF)", modifier = Modifier.weight(1f))
-                Switch(checked = externalAsr, onCheckedChange = { on ->
-                    externalAsr = on
-                    DictationAutoStartup.setExternalAsrEnabled(owner, on)
-                }, modifier = Modifier.testTag("dictation_external_asr_switch"))
-            }
-            Text("기본은 속삭토큰(음향) 전용이라 외부 문장 모델이 결과에 개입하지 않아요. 켜면 예전 whisper 최종문·SenseVoice 라이브·퓨전이 별도 텍스트 모드로만 돌고(다음 시작부터), 속삭토큰 결과에는 섞이지 않아요.",
+            Text("켜면 필요한 모델(약 ${DictationCanaryModels.downloadMegabytes}MB)을 한 번 받습니다. 이후 앱봇을 열면 속삭속기가 자동 시작돼요. 음성 파일은 저장하거나 전송하지 않아요.")
+            Text("속삭토큰(음향)만으로 동작해요. 외부 ASR·문장 모델·자동교정은 쓰지 않아요.",
                 style = MaterialTheme.typography.bodySmall)
         }
         if (showGuideState) {
@@ -149,31 +137,29 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
             captureControl()
         }
         if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
-        if (streamPackaged) DictationStreamDownloadRow()
+        if (enginePackaged) DictationSpeakerDownloadRow()
     }
 }
 
-/** The live model files and native handles have separate readiness states. */
+/** Separate allowed analysis: the CAM++ speaker print model. Never offers or loads an ASR engine. */
 @Composable
-private fun DictationStreamDownloadRow() {
+private fun DictationSpeakerDownloadRow() {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    var files by remember { mutableStateOf<LiveModelFiles?>(null) }
-    var wordReady by remember { mutableStateOf(false) }
+    var files by remember { mutableStateOf<StreamModelIntegrity.FilesState?>(null) }
     var speakerReady by remember { mutableStateOf(false) }
     var percent by remember { mutableStateOf<Int?>(null) }
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(context) { files = DictationModelDownload.liveFiles(context) }
+    LaunchedEffect(context) { files = DictationModelDownload.speakerFiles(context) }
     LaunchedEffect(context) {
         while (true) {
-            wordReady = DictationStreamEngine.current() != null
             speakerReady = SpeakerEmbeddingEngine.ready
             delay(250)
         }
     }
     val state = files
     if (state == null) {
-        Text("실시간 단어·화자 모델 확인 중", style = MaterialTheme.typography.labelMedium)
+        Text("화자 모델 확인 중", style = MaterialTheme.typography.labelMedium)
         return
     }
     fun label(name: String, bytes: StreamModelIntegrity.FilesState, nativeReady: Boolean): String = when (bytes) {
@@ -181,27 +167,24 @@ private fun DictationStreamDownloadRow() {
         StreamModelIntegrity.FilesState.VERIFIED_IDENTITY_UNAVAILABLE -> "$name 파일 확인됨 · 안전한 로드 검증 불가"
         StreamModelIntegrity.FilesState.INVALID_OR_MISSING -> "$name 파일 미확인"
     }
-    Text(label("단어", state.words, wordReady) + " / " + label("화자", state.speaker, speakerReady),
-        style = MaterialTheme.typography.labelMedium)
-    val missing = state.missing
-    val name = if (missing == listOf(DictationCanaryModels.speaker)) "화자 구분 모델" else "실시간 단어·화자 모델"
+    Text(label("화자", state, speakerReady), style = MaterialTheme.typography.labelMedium)
     val running = percent
     if (running != null) {
-        Text("$name 받는 중 $running%", style = MaterialTheme.typography.labelMedium)
+        Text("화자 구분 모델 받는 중 $running%", style = MaterialTheme.typography.labelMedium)
         return
     }
-    if (!state.needsCheck) return
+    if (state != StreamModelIntegrity.FilesState.INVALID_OR_MISSING) return
     TextButton(onClick = {
         failed = false
         percent = 0
         scope.launch {
             try {
-                val ok = DictationModelDownload.prepareStreaming(context) { value -> percent = value }
-                files = DictationModelDownload.liveFiles(context)
+                val ok = DictationModelDownload.prepareSpeaker(context) { value -> percent = value }
+                files = DictationModelDownload.speakerFiles(context)
                 failed = !ok
             } finally { percent = null }
         }
-    }) { Text(if (missing.isEmpty()) "모델 다시 확인" else "$name 받기 (약 ${DictationCanaryModels.megabytes(missing)}MB)") }
+    }) { Text("화자 구분 모델 받기 (약 ${DictationCanaryModels.megabytes(listOf(DictationCanaryModels.speaker))}MB)") }
     if (failed) Text("모델을 확인하지 못했어요. 다시 눌러 주세요.", style = MaterialTheme.typography.bodySmall)
 }
 
