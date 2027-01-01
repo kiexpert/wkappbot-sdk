@@ -368,18 +368,26 @@ internal class McpDispatcher(
         val parsed = AgentDispatch.parse(argv, if (files != null) AgentDispatch.fileReader(files) else { _ -> null })
         // Read-only usage: no brief, no sector, no reflection debt; the backend answers verified numbers or unverified with a reason.
         if (parsed is AgentDispatch.Parsed.Usage) return textResult(backend.agentUsage(parsed.model).toString(), false)
+        // Explicit opt-in install (`--install`): no brief, no sector, no reflection debt; the host answers a named result.
+        if (parsed is AgentDispatch.Parsed.Install) {
+            val installed = backend.agentInstall(parsed.model, parsed.version)
+            return textResult(installed.toString(), !installed.optBoolean("ok"))
+        }
         val req = when (parsed) {
             is AgentDispatch.Parsed.Error -> return fail(parsed.code, parsed.message)
             is AgentDispatch.Parsed.Ok -> parsed.request
             is AgentDispatch.Parsed.Usage -> return fail("invalid_arguments", "usage needs no brief")
+            is AgentDispatch.Parsed.Install -> return fail("invalid_arguments", "--install needs no brief")
         }
         val caller = SessionLog.ownerKey(token) + ":" + (session?.takeIf { it.isNotBlank() } ?: "nosession")
         reflectionLock.check(caller, req.model, req.brief)?.let { return fail("brief_guard", it) }
         // A sector of this phone goes first once it can run; before that a paired AI of the same name keeps its work.
-        val toPaired = backend.runsLocally(req.model) && !backend.localReady(req.model) && notify.withCaller(token, base) { me ->
+        val runsLocally = backend.runsLocally(req.model)
+        val localReady = !runsLocally || backend.localReady(req.model)
+        val pairedMatch = runsLocally && !localReady && notify.withCaller(token, base) { me ->
             notify.mailbox.peers().let { peers -> AgentDispatch.pick(peers, req.model, peers.firstOrNull { it.name == me.name }?.id) } != null
         } == true
-        if (backend.runsLocally(req.model) && !toPaired) {
+        if (AgentDispatch.useLocalSector(runsLocally, localReady, pairedMatch)) {
             val me = notify.withCaller(token, base) { it.id } ?: return fail("pairing_required", "this client has no pairing to answer on")
             val road = SectorRoad(token, base)
             val r = backend.localSector(req.model, req.brief, req.newLogin, road::run) { text ->

@@ -59,7 +59,8 @@ internal object AgyRuntime {
         } finally { conn.disconnect() }
     }
 
-    private fun https(url: String, max: Int): String? {
+    /** One HTTPS GET of at most [max] bytes; shared with [ClaudeRuntime], which reads npm registry metadata the same way. */
+    internal fun https(url: String, max: Int): String? {
         if (!url.startsWith("https://")) return null
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 15_000; conn.readTimeout = 30_000

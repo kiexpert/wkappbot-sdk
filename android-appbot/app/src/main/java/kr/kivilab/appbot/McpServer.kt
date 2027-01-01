@@ -786,16 +786,27 @@ class McpServer : Service() {
         override fun codeWait(owner: String, service: String, timeoutMs: Long) = CodeRouting.wait(applicationContext, owner, service, timeoutMs)
         override fun coreBudget(request: String) = CoreHost.budget(applicationContext, request)
         override fun filesDir() = this@McpServer.filesDir
-        override fun runsLocally(model: String) = AgyCommand.isLocal(model) || ChatGptDispatch.isLocal(model)
-        override fun localReady(model: String) = !ChatGptDispatch.isLocal(model) || chatGpt.ready()
+        override fun runsLocally(model: String) = AgyCommand.isLocal(model) || ChatGptDispatch.isLocal(model) || ClaudeCommand.isLocal(model)
+        override fun localReady(model: String) = when {
+            ChatGptDispatch.isLocal(model) -> chatGpt.ready()
+            ClaudeCommand.isLocal(model) -> claude.ready()
+            else -> true
+        }
         private val chatGpt by lazy { ChatGptLocal(this@McpServer.filesDir) }
         private val agy by lazy {
             AgyLocal(this@McpServer.filesDir, ::assetText, ::installedVersion, { JudgeBroker.environment(applicationContext) },
                 { ShellTool.childEnvironment(applicationContext) })
         }
-        override fun localSector(model: String, brief: String, newLogin: Boolean, cli: SectorCli, deliver: (String) -> Unit) =
-            if (ChatGptDispatch.isLocal(model)) chatGpt.start(brief, newLogin, cli, deliver)
-            else agy.start(model, brief, deliver)
+        private val claude by lazy { ClaudeLocal(this@McpServer.filesDir) { ShellTool.childEnvironment(applicationContext) } }
+        override fun localSector(model: String, brief: String, newLogin: Boolean, cli: SectorCli, deliver: (String) -> Unit) = when {
+            ChatGptDispatch.isLocal(model) -> chatGpt.start(brief, newLogin, cli, deliver)
+            ClaudeCommand.isLocal(model) -> claude.start(model, brief, deliver)
+            else -> agy.start(model, brief, deliver)
+        }
+        /** Explicit opt-in install (`Agent.cmd --model claude --install`): the claude road reads the npm metadata and refuses or installs. */
+        override fun agentInstall(model: String, version: String?): JSONObject = if (ClaudeCommand.isLocal(model)) claude.install(version)
+            else JSONObject().put("ok", false).put("error", "no_local_install")
+                .put("message", "--install installs only a local model CLI on this phone; --model $model has no local installer (agy installs itself on first use)")
         /** The agy section beside the codex answer (and the whole answer for `--model agy`); an unexpected failure stays honest. */
         private fun agyUsage(model: String = AgyUsage.MODEL): JSONObject = try {
             agy.usage(model)
@@ -818,6 +829,8 @@ class McpServer : Service() {
                     "the agy usage did not finish in time; no percentage was read"))
             }
             AgyCommand.isLocal(model) -> agyUsage(model)
+            ClaudeCommand.isLocal(model) -> AgentUsage.unverified(model, "no_local_usage_source",
+                "the claude CLI has no local usage read on this phone; no percentage was read")
             else -> AgentUsage.unverified(model, "no_local_usage_source",
                 "this phone reads usage only for its codex ChatGPT plan and agy CLI; --model $model has no usage source here")
         }
@@ -994,7 +1007,7 @@ class McpServer : Service() {
             .put(tool("core_status", "Report the active Android runtime version and origin"))
             .also { arr -> (updateTools() + AppSettingsTools.schemas() + GitHubTools.schemas()).forEach { arr.put(it) } }
             .also { arr -> TASK_TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
-            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Bundled GitHub CLI: send an ARGV ARRAY [\"exec\",\"gh\",\"<args>...\"] (e.g. pr list, auth status, api ...); the harness judges it as a gh line before the app's bundled gh runs. Read-only dictation diagnostics: dictation status, model-status, review-status, archive-status. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI. To start a sector send an ARGV ARRAY with background true: [\"exec\",\"Agent.cmd\",\"--model\",\"agy\",\"--brief\",\"<text holding three wkappbot skill read lines, one of them the model's own reflection skill such as agy-root-reflection>\"]; it returns a task_id at once, read it with task_status, then the answer with ai_recv. A ChatGPT-plan sector (--model codex) that needs the owner's sign-in answers with one sign-in address; add --new-login after --model codex only to replace a waiting address with a fresh one (the old address stops working). Read-only usage: send an ARGV ARRAY [\"agent\",\"usage\"] or [\"exec\",\"Agent.cmd\",\"--usage\"] (optionally --model codex|agy, default codex): codex returns the server-reported Codex weekly/5h remainingPct, reset time and source, or status unverified with a reason and no percentage when no signed-in usage source answers, and carries an \"agy\" section beside those fields; --model agy returns the agy CLI's own quota (`antigravity usage --json`, weekly/5h per model group) plus local counters (starts/outcomes/agy_busy/429 backoff), with unmeasured items marked available:false.", JSONObject()
+            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Bundled GitHub CLI: send an ARGV ARRAY [\"exec\",\"gh\",\"<args>...\"] (e.g. pr list, auth status, api ...); the harness judges it as a gh line before the app's bundled gh runs. Read-only dictation diagnostics: dictation status, model-status, review-status, archive-status. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI. To start a sector send an ARGV ARRAY with background true: [\"exec\",\"Agent.cmd\",\"--model\",\"agy\",\"--brief\",\"<text holding three wkappbot skill read lines, one of them the model's own reflection skill such as agy-root-reflection>\"]; it returns a task_id at once, read it with task_status, then the answer with ai_recv. A ChatGPT-plan sector (--model codex) that needs the owner's sign-in answers with one sign-in address; add --new-login after --model codex only to replace a waiting address with a fresh one (the old address stops working). Read-only usage: send an ARGV ARRAY [\"agent\",\"usage\"] or [\"exec\",\"Agent.cmd\",\"--usage\"] (optionally --model codex|agy, default codex): codex returns the server-reported Codex weekly/5h remainingPct, reset time and source, or status unverified with a reason and no percentage when no signed-in usage source answers, and carries an \"agy\" section beside those fields; --model agy returns the agy CLI's own quota (`antigravity usage --json`, weekly/5h per model group) plus local counters (starts/outcomes/agy_busy/429 backoff), with unmeasured items marked available:false. A standalone Claude Code CLI sector uses --model claude, claude-sonnet, claude-opus or claude-haiku with the same brief guard; it answers claude_not_installed until the binary is installed (and hooks_not_ready until the claude PreToolUse hook is wired), and an explicit opt-in [\"exec\", \"Agent.cmd\", \"--model\", \"claude\", \"--install\"] reads the npm registry metadata and returns a named reason when Anthropic publishes no Android native build (nothing is downloaded then).", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
                     .put(JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))))))

@@ -23,7 +23,9 @@ internal object AgentDispatch {
      * earlier key (agy before gpt, so agy-gpt is the agy family as root/family.js resolves it). Every mapped id is a skill the
      * phone catalogue serves (cloudflare-gateway/src/skills-index.json; a unit test pins that): an lite/mini agy model therefore
      * reads agy-gemini-flash-reflection, whose id the catalogue holds.
-     * Null when the model has no reflection skill (a paired AI name we do not know).
+     * Null when the model has no reflection skill (a paired AI name we do not know, or bare `claude` which the harness
+     * REFL_MAP also leaves unmapped: its `claude-sonnet` / `claude-opus` / `claude-haiku` names hit the `sonnet` / `opus` /
+     * `haiku` keys below, exactly as the desktop resolves them).
      */
     private val REFLECTION_SKILLS = listOf(
         "agy-gemini-flash" to "agy-gemini-flash-reflection",
@@ -48,6 +50,8 @@ internal object AgentDispatch {
     sealed class Parsed {
         class Ok(val request: Request) : Parsed()
         class Usage(val model: String) : Parsed()
+        /** `--install`: the explicit opt-in install of a local model CLI (`--model M --install [--version V]`, no brief, no sector). */
+        class Install(val model: String, val version: String? = null) : Parsed()
         class Error(val code: String, val message: String) : Parsed()
     }
 
@@ -62,6 +66,7 @@ internal object AgentDispatch {
     fun parse(argv: List<String>, readFile: (String) -> String?): Parsed {
         val rest = if (argv.firstOrNull()?.lowercase() == "agent") argv.drop(1) else argv.drop(2)
         if (rest.firstOrNull()?.lowercase() == "usage" || "--usage" in rest) return parseUsage(rest)
+        if ("--install" in rest) return parseInstall(rest)
         var model: String? = null; var file: String? = null; var inline: String? = null; var newLogin = false
         var i = 0
         while (i < rest.size) {
@@ -100,6 +105,32 @@ internal object AgentDispatch {
             i++
         }
         return Parsed.Usage(model)
+    }
+
+    /** `--install --model M [--version V]`: an explicit opt-in action, not a sector; it takes no brief and runs neither guard. */
+    private fun parseInstall(rest: List<String>): Parsed {
+        var model: String? = null
+        var version: String? = null
+        var i = 0
+        while (i < rest.size) {
+            when (val word = rest[i]) {
+                "--install" -> Unit
+                "--model" -> {
+                    val m = rest.getOrNull(i + 1)?.trim().orEmpty()
+                    if (m.isEmpty() || m.length > 40) return Parsed.Error("invalid_arguments", "--model needs the model name")
+                    model = m; i++
+                }
+                "--version" -> {
+                    val v = rest.getOrNull(i + 1)?.trim().orEmpty()
+                    if (!ClaudeRelease.validVersion(v)) return Parsed.Error("invalid_arguments", "--version needs a version like 2.1.358")
+                    version = v; i++
+                }
+                else -> return Parsed.Error("invalid_arguments", "unknown argument $word for --install (it takes only --model and --version)")
+            }
+            i++
+        }
+        val m = model ?: return Parsed.Error("invalid_arguments", "--install needs --model (the local CLI to install, e.g. claude)")
+        return Parsed.Install(m, version)
     }
 
     /** The dispatched model's own reflection skill id, or null when [model] has none. */
@@ -159,6 +190,14 @@ internal object AgentDispatch {
         /** The reflection skill id this caller still owes, or null. */
         @Synchronized fun owed(caller: String): String? = owedBy[caller]?.skill
     }
+
+    /**
+     * Where a brief goes: the phone's own local sector (`true`) or the paired-AI mailbox (`false`). A host that runs
+     * [model] locally keeps it, except while it is not ready and a paired AI of the same name is connected — that
+     * paired routing is never taken away. `--install` never reaches this decision (it is answered before routing).
+     */
+    fun useLocalSector(runsLocally: Boolean, localReady: Boolean, hasMatchingPairedPeer: Boolean): Boolean =
+        runsLocally && !(!localReady && hasMatchingPairedPeer)
 
     /** The first peer whose name contains [model], never the caller itself. */
     fun pick(peers: List<AiMailbox.Peer>, model: String, selfId: String?): AiMailbox.Peer? =
