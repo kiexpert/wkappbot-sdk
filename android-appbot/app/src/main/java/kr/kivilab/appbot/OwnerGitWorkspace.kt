@@ -176,7 +176,7 @@ internal object OwnerGitWorkspace {
             OwnerGitLoginStatus.evaluate(true, bindingValid, credential, appMatches,
                 state.getLong("issued", 0), state.getLong("expires", 0), System.currentTimeMillis())
         }.getOrDefault(OwnerGitLoginStatus.Local.NONE)
-        OwnerGitLoginStatus.precheckState(local)
+        return OwnerGitLoginStatus.precheckState(local)
     }
 
     /** Why a write for [target] cannot work with what is saved, or null. A due renewal runs first. An unreadable store stays with the call itself. */
