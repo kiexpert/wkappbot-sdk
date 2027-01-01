@@ -15,6 +15,10 @@ permissions:
 
 jobs:
   setup:
+    strategy:
+      fail-fast: false
+      matrix:
+        prefix: [bare, own]   # bare: npm's own default, as on a new PC; own: the runner's npm prefix, a folder off the Path
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -50,7 +54,9 @@ jobs:
           foreach ($n in 'node','npm','git','winget','xz') { $c = Get-Command $n -ErrorAction SilentlyContinue; if ($c) { Write-Host "STILL THERE: $n $($c.Source)"; exit 1 } }
           Write-Host 'node, npm, git, winget and xz are gone'
           Remove-Item "$env:LOCALAPPDATA\Programs\Git" -Recurse -Force -ErrorAction SilentlyContinue
-          $env:WK_HARNESS_BASE = 'http://127.0.0.1:18765'
+          Get-AppxPackage Microsoft.WindowsTerminal* | ForEach-Object { Write-Host "runner already has $($_.PackageFullName) status $($_.Status)" }
+          $env:WK_SETUP_BASE = 'http://127.0.0.1:18765'
+          if ('${{ matrix.prefix }}' -eq 'bare') { Get-ChildItem env: | Where-Object { $_.Name -ieq 'npm_config_prefix' } | ForEach-Object { Remove-Item "env:$($_.Name)" } }
           $env:WK_NPM_SPEC = Join-Path $serve 'pkg.tgz'
           powershell -NoProfile -Command "irm http://127.0.0.1:18765/setup.ps1 | iex; 'WINDOW STILL OPEN'"
           Write-Host '--- what the setup brought, asked in a fresh user PATH ---'
