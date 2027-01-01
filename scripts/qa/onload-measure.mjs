@@ -213,9 +213,10 @@ async function measure() {
   const show = async (tag, args) => {
     const r = await step(`measure ${tag}: wkappbot ${args.join(' ')}`, exe, args, { QUIET: '1' });
     console.log(`MEASURE ${tag} rc=${r.rc} at ${new Date().toISOString()}`);
-    if (args[0] === 'skill') r.out.split(/\r?\n/).slice(0, 5).forEach((l) => console.log(`MEASURE ${tag} | ${l.slice(0, 200)}`));
+    if (args.includes('skill')) r.out.split(/\r?\n/).slice(0, 5).forEach((l) => console.log(`MEASURE ${tag} | ${l.slice(0, 200)}`));
   };
   await show('2 read', ['skill', 'read', 'on-load']);
+  await show('2b only-core read', ['--only-core', 'skill', 'read', 'on-load']);
   await show('3a hotswap', ['eye', 'hotswap']);
   await show('3b read', ['skill', 'read', 'on-load']);
 }
