@@ -152,12 +152,16 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         return true
     }
 
-    /** The read that clears the skills lock is done: every required skill, or (where no list is required) on-load itself. */
-    fun onloadRead(session: String): Boolean {
-        val st = states[session] ?: return false
-        val r = required ?: return !listRequired && "on-load" in st.seen
-        settle(st, r)
-        return r.skills.isNotEmpty() && r.skills.keys.all { st.read[it] == r.version }
+    /**
+     * The read that clears the skills lock is done: every required skill, or (where no list is required) on-load itself.
+     * The same evidence [missingRequiredSkills] accepts counts here too — this session's own read, the opt-in pairing
+     * receipt, and the sealed receipt in the AI app's session file — so a fresh session that passes the skills lock by
+     * file receipt is still asked for (and credited with) its subscribe call (#1796 regression: it was let through
+     * without one, so it never subscribed to phone notices or registered its wake target).
+     */
+    @Synchronized fun onloadRead(session: String): Boolean {
+        val r = required ?: return states[session]?.let { !listRequired && "on-load" in it.seen } == true
+        return r.skills.isNotEmpty() && missingRequiredSkills(session, r).isEmpty()
     }
 
     private val onloadServed = ConcurrentHashMap.newKeySet<String>()

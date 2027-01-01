@@ -11,6 +11,7 @@ class NoticeFollowTest {
     private val gate = NotificationEventGate({ now })
     private val store = NoticeStore.Memory()
     private val woken = ArrayList<NoticeTarget>()
+    private val messageWoken = ArrayList<NoticeTarget>()
     private var front: ChatSnap? = claude()
     private fun claude(title: String = "Trip plan", app: String = "com.anthropic.claude") = ChatSnap(app, 2316, listOf(
         ChatNode(0, "android.widget.TextView", text = title, left = 100, top = 80, right = 600, bottom = 140),
@@ -22,7 +23,7 @@ class NoticeFollowTest {
     }
     private fun core() = AiNotificationCore(resolver = resolver, ownPackage = { "kr.kivilab.appbot" }, sendGate = { null },
         onWakeQueued = { _, _ -> }, events = gate, store = store, screen = { looked++; front },
-        onNoticeWake = { woken.add(it) }, clock = { now })
+        onNoticeWake = { woken.add(it) }, clock = { now }, onMessageWake = { messageWoken.add(it) })
     private val chat = "com.kakao.talk"
     private fun texts(core: AiNotificationCore, session: String = "s1", waitMs: Long = 0) =
         core.mailbox.receive("pair-1", LocalAiTools.journalId(session), waitMs = waitMs, alsoSession = session).map { it.text }
@@ -254,6 +255,36 @@ class NoticeFollowTest {
         now += WakeDebounce.INTERVAL_MS
         later.removeAt(0).second()
         assertEquals(3, runs)
+    }
+
+    @Test fun anAiSendToAFollowedConversationThatIsNotPollingReachesTheBellNudgePath() {
+        val core = core()
+        core.follow.follow("t", null, "s1", "claude-ai", setOf(chat), true)
+        val registered = core.mailbox.peers().single { it.name.startsWith("claude-ai") }
+        val seat = LocalAiTools.journalId("s1")
+        assertTrue(core.mailbox.send(null, registered.id, "ping", "k-bell").ok)
+        assertEquals(listOf("s1"), messageWoken.map { it.session })
+        assertEquals("Trip plan", messageWoken.single().title)
+        assertTrue("a queued ai_send is not a device notice", woken.isEmpty())
+        assertEquals("the message waits in that seat's unacked ids", 1, core.mailbox.unackedIds("pair-1", seat, "s1").size)
+        // The same message retried with the same request id queues nothing new and wakes nobody again.
+        messageWoken.clear()
+        assertTrue(core.mailbox.send(null, registered.id, "ping", "k-bell").ok)
+        assertTrue(messageWoken.isEmpty())
+        // A polling conversation reads by itself and is not nudged.
+        core.mailbox.receive("pair-1", seat, alsoSession = "s1")
+        assertTrue(core.mailbox.send(null, registered.id, "pong", "k-bell-2").ok)
+        assertTrue("a polling session is not nudged by an ai_send", messageWoken.isEmpty())
+    }
+
+    @Test fun withNoMessageWakeWiredAnAiSendStartsNoNoticeWake() {
+        val quiet = AiNotificationCore(resolver = resolver, ownPackage = { "kr.kivilab.appbot" }, sendGate = { null },
+            onWakeQueued = { _, _ -> }, events = gate, store = store, screen = { front },
+            onNoticeWake = { woken.add(it) }, clock = { now })
+        quiet.follow.follow("t", null, "s1", "claude-ai", setOf(chat), true)
+        val registered = quiet.mailbox.peers().single { it.name.startsWith("claude-ai") }
+        assertTrue(quiet.mailbox.send(null, registered.id, "ping", "k-quiet").ok)
+        assertTrue("the bell nudge off leaves the notice wake as it was", woken.isEmpty())
     }
 
     @Test fun onlyACompleteOnLoadReadCounts() {

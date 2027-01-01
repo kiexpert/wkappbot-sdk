@@ -34,6 +34,11 @@ internal object AiNotificationTools {
             if (AiBellNudge.isEnabled(app())) AiBellNudge.onNotice(app(), target)
             else NoticeWaker.offer(app(), target, { core.follow.stillWanted(target.session) }, { core.follow.tellOnce(target.session) }, core.follow.memory(target.session))
         },
+        onMessageWake = { target ->
+            // An ai_send message to a followed conversation that is not polling starts the bell nudge too; off (default)
+            // nothing is added and the plain notice wake / the recipient's own wake target stay exactly as they were.
+            if (AiBellNudge.isEnabled(app())) AiBellNudge.onNotice(app(), target)
+        },
     )
 
     private fun pairings(c: Context) = ClientSessions.list(c).map { AiPairing(it.pairingId, it.name) } + ChatGptOAuth.pairings(c)

@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot: AI bell nudge trigger and subscribe after a file receipt
+
+- An `ai_send` message queued for a followed AI conversation now reaches the bell nudge path when the owner's `ai_bell_nudge` switch is on (`AiMailbox.onSent` -> `NoticeFollow` -> `AiBellNudge.onNotice`), so an unanswered message is nudged without waiting for the app to come to the front. With the switch off (default) nothing changes.
+- A fresh MCP session that passes the skills lock by the AI app's sealed session-file receipt is now asked for (and credited with) the phone-notices subscribe call, exactly like a session that read in-session: `McpActionGate.onloadRead` accepts the same file and pairing receipts `missingRequiredSkills` accepts. Previously such a session skipped the subscribe step and never registered its wake target, so the bell nudge found no target.
+
 ### Android AppBot: recorded flows
 
 - `flow save NAME --last N` turns what was just done into a `.flow` file; `flow run NAME` does it again on the phone with no model, stops at the first step that does not fit, asks for password blanks each time, and needs `--confirm` for a send, pay or delete step.
