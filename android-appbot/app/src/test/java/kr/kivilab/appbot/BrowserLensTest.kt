@@ -487,4 +487,29 @@ class BrowserLensTest {
         val back = BrowserLensCore.reduce(other, LensEvent.Page(page(url = urlA), w, h, enabled = true))
         assertTrue(back.visible)
     }
+
+    @Test fun aTapOpensTheSlotTheLensShows() {
+        // Slot 1 is the SDK tab with its own full-screen browser; slots 2..9 are tabs of the home tab strip.
+        assertEquals(BrowserLensCore.LensTapTarget.BROWSER_ACTIVITY, BrowserLensCore.tapTarget(0))
+        assertEquals(BrowserLensCore.LensTapTarget.BROWSER_ACTIVITY, BrowserLensCore.tapTarget(1))
+        assertEquals(BrowserLensCore.LensTapTarget.HOME_TAB, BrowserLensCore.tapTarget(2))
+        assertEquals(BrowserLensCore.LensTapTarget.HOME_TAB, BrowserLensCore.tapTarget(9))
+        // A masked sign-in tab keeps its slot (and still has no crop).
+        val login = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(2)), LensEvent.Page(
+            page(url = "https://nid.naver.com/nidlogin.login", title = "NAVER", password = true, tabId = 2), w, h, enabled = true))
+        assertTrue(login.masked)
+        assertNull(login.cropRect)
+        assertEquals(2, login.tabId)
+        assertEquals(2, BrowserLensCore.tapSlot(login.tabId, 1))
+        // No tab on the state: the slot it was last refreshed for; never an invalid slot.
+        assertEquals(3, BrowserLensCore.tapSlot(0, 3))
+        assertEquals(1, BrowserLensCore.tapSlot(0, 0))
+        // The card carries the short tap hint, and the overlay stays secure and asks for the tab's slot.
+        assertEquals("\uD0ED\uD558\uC5EC \uC5F4\uAE30", BrowserLensCore.TAP_HINT)
+        val overlay = java.io.File("src/main/java/kr/kivilab/appbot/BrowserLensOverlay.kt").readText()
+        assertTrue("FLAG_SECURE" in overlay)
+        assertTrue("BrowserLensCore.TAP_HINT" in overlay)
+        assertTrue("BrowserController.requestOpenSlot(" in overlay)
+        assertTrue("setLaunchDisplayId(Display.DEFAULT_DISPLAY)" in overlay)
+    }
 }

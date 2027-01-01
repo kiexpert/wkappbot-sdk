@@ -72,9 +72,15 @@ internal fun HomeSdkTabs(
     val openSlot by BrowserController.openSlotRequest
     LaunchedEffect(openSlot) {
         val slot = openSlot ?: return@LaunchedEffect
-        BrowserController.openSlotRequest.value = null
+        BrowserController.clearOpenSlotRequest(slot)
         onLeaveGuide()
-        if (slot > 1) BrowserController.selectExtraTab(slot)
+        if (slot > 1) {
+            // Closed since the tap: stay on the current tab instead of falling back to the SDK tab.
+            if (BrowserController.extraTabs.none { it.id == slot }) return@LaunchedEffect
+            // The owner tapped the card to work in this tab himself: hand the tab over at once.
+            BrowserController.takeExtraTab(slot)
+            BrowserController.selectExtraTab(slot)
+        }
         selected = if (slot == 1) -1 else slot
     }
     val extra = BrowserController.extraTabs
