@@ -922,6 +922,8 @@ B_SHOT="$(bcall browser_screenshot '{}' | python3 -c 'import json,sys; print(len
 echo "PASS: in-app browser open/type/eval/click/screenshot"
 # The picture must be the page even while another app is in front (a blank PNG passes the size check above).
 URL="$URL" TOKEN="$TOKEN" python3 .github/workflows/scripts/android-appbot-browser-shot-proof.py
+# And the page as it is now after every scroll: 24 rounds, never blank, never the round before.
+URL="$URL" TOKEN="$TOKEN" python3 android-appbot/scripts/browser-shot-scroll-proof.py
 # DeepSeek proof (owner order): the in-app browser, driven over the same bearer-token MCP route this job already uses, opens a
 # real chat site. The proof line reports what the site really answered (HTTP status, page title, whether a chat textarea exists);
 # only a malformed tool answer fails the job, because a third-party site that is down or shows a bot check is not this app's defect.
