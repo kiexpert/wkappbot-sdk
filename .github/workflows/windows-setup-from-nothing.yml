@@ -19,7 +19,10 @@ jobs:
       fail-fast: false
       matrix:
         prefix: [bare, own, npm]   # bare: npm's own default, as on a new PC; own: the runner's npm prefix, a folder off the Path; npm: Node.js stays, plain npm i -g, then the first wkcode run
-    runs-on: windows-latest
+        os: [windows-latest]
+        include:
+          - { prefix: bare, os: windows-2022 }   # build 20348, the hosted image nearest to Windows 10 (19045); no hosted runner has Windows 10 itself
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
       HARNESS_REF: ${{ inputs.harness_ref || 'claude/cool-hopper-bch6cs' }}
@@ -46,6 +49,7 @@ jobs:
           WK_TERMINAL: '1'
         run: |
           $ErrorActionPreference = 'Continue'
+          Write-Host "Windows: $((Get-CimInstance Win32_OperatingSystem).Caption) build $([Environment]::OSVersion.Version.Build)"
           $serve = Join-Path $env:RUNNER_TEMP 'serve'
           $py = (Get-Command python).Source
           Start-Process -WindowStyle Hidden -FilePath $py -ArgumentList '-m','http.server','18765','--bind','127.0.0.1','--directory',$serve
