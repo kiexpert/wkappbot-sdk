@@ -14,12 +14,20 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,43 +88,65 @@ internal fun HomeSdkTabs(
     BackHandler(selected != 0) { selected = 0 }
     val selectedColor = MaterialTheme.colorScheme.primary
     val unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val rowScroll = rememberScrollState()
+    // Content edges of each tab, so the selected tab can be brought into view without any slot index.
+    val tabEdges = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
+    LaunchedEffect(selectedEntry, entries.size) {
+        val (left, right) = tabEdges[TabStrip.key(selectedEntry)] ?: return@LaunchedEffect
+        val viewport = rowScroll.viewportSize
+        val target = when {
+            left < rowScroll.value -> left
+            right > rowScroll.value + viewport -> right - viewport
+            else -> return@LaunchedEffect
+        }
+        rowScroll.animateScrollTo(target.coerceIn(0, rowScroll.maxValue))
+    }
     Column(Modifier.fillMaxSize()) {
         // A plain scrolling Row, not Material3's scrollable tab row: a tab moving between the owner's and the AI's
         // groups changes the row's tab count (3 <-> 4 when the AI header comes and goes), and the Material3 row
         // indexed its previous layout's tab position list with the new selected index, crashing the process with
         // IndexOutOfBoundsException: Index 3 out of bounds for length 3. Selection is taken per entry from
         // TabStrip.selectedEntry (matched by tab id), so nothing is indexed by row slot at all.
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rowScroll).selectableGroup()) {
             entries.forEach { entry ->
-                when (entry) {
-                    TabStrip.Entry.Guide -> Tab(selected = entry == selectedEntry, onClick = { selected = 0 },
-                        modifier = Modifier.defaultMinSize(minWidth = 90.dp).testTag("appbot_guide_tab"),
-                        selectedContentColor = selectedColor, unselectedContentColor = unselectedColor,
-                        text = { Text("안내") })
-                    TabStrip.Entry.Sdk -> {
-                        val status = BrowserController.sdkTabStatus?.let { " · " + statusWord(it) }.orEmpty()
-                        Tab(selected = entry == selectedEntry, onClick = {
-                            onLeaveGuide()
-                            BrowserController.markSlotUsed(1)
-                            if (selected == -1 && gitRequest == null) BrowserController.humanDone()
-                            selected = -1
-                        }, modifier = Modifier.defaultMinSize(minWidth = 90.dp).testTag("appbot_sdk_tab"),
+                key(TabStrip.key(entry)) {
+                    val tabModifier = Modifier
+                        .defaultMinSize(minWidth = 90.dp)
+                        .onGloballyPositioned {
+                            val left = it.positionInParent().x.toInt()
+                            tabEdges[TabStrip.key(entry)] = left to left + it.size.width
+                        }
+                        .tabUnderline(entry == selectedEntry, selectedColor)
+                    when (entry) {
+                        TabStrip.Entry.Guide -> Tab(selected = entry == selectedEntry, onClick = { selected = 0 },
+                            modifier = tabModifier.testTag("appbot_guide_tab"),
                             selectedContentColor = selectedColor, unselectedContentColor = unselectedColor,
-                            text = { Text(if (gitRequest == null) "1 SDK$status" else "GitHub 로그인") })
-                    }
-                    TabStrip.Entry.AiHeader -> Tab(selected = false, onClick = {}, enabled = false,
-                        modifier = Modifier.defaultMinSize(minWidth = 90.dp).testTag("appbot_ai_tabs"),
-                        text = { Text(stringResource(R.string.tab_group_ai)) })
-                    is TabStrip.Entry.Page -> key(entry.tab.id) {
-                        val tab = entry.tab
-                        Tab(selected = entry == selectedEntry, onClick = {
-                            onLeaveGuide()
-                            if (selected == tab.id) BrowserController.resumeExtraTab(tab.id)
-                            BrowserController.selectExtraTab(tab.id)
-                            selected = tab.id
-                        }, modifier = Modifier.defaultMinSize(minWidth = 90.dp).testTag("appbot_web_tab_${tab.id}"),
-                            selectedContentColor = selectedColor, unselectedContentColor = unselectedColor,
-                            text = { Text("${tab.id} ${tab.label} · ${statusWord(tab.shown)}") })
+                            text = { Text("안내") })
+                        TabStrip.Entry.Sdk -> {
+                            val status = BrowserController.sdkTabStatus?.let { " · " + statusWord(it) }.orEmpty()
+                            Tab(selected = entry == selectedEntry, onClick = {
+                                onLeaveGuide()
+                                BrowserController.markSlotUsed(1)
+                                if (selected == -1 && gitRequest == null) BrowserController.humanDone()
+                                selected = -1
+                            }, modifier = tabModifier.testTag("appbot_sdk_tab"),
+                                selectedContentColor = selectedColor, unselectedContentColor = unselectedColor,
+                                text = { Text(if (gitRequest == null) "1 SDK$status" else "GitHub 로그인") })
+                        }
+                        TabStrip.Entry.AiHeader -> Tab(selected = false, onClick = {}, enabled = false,
+                            modifier = tabModifier.testTag("appbot_ai_tabs"),
+                            text = { Text(stringResource(R.string.tab_group_ai)) })
+                        is TabStrip.Entry.Page -> {
+                            val tab = entry.tab
+                            Tab(selected = entry == selectedEntry, onClick = {
+                                onLeaveGuide()
+                                if (selected == tab.id) BrowserController.resumeExtraTab(tab.id)
+                                BrowserController.selectExtraTab(tab.id)
+                                selected = tab.id
+                            }, modifier = tabModifier.testTag("appbot_web_tab_${tab.id}"),
+                                selectedContentColor = selectedColor, unselectedContentColor = unselectedColor,
+                                text = { Text("${tab.id} ${tab.label} · ${statusWord(tab.shown)}") })
+                        }
                     }
                 }
             }
@@ -133,6 +163,13 @@ internal fun HomeSdkTabs(
         }
     }
 }
+
+/** A 3.dp bar along the bottom of the selected tab. Draws only; never reads a row position. */
+private fun Modifier.tabUnderline(selected: Boolean, color: Color): Modifier =
+    if (!selected) this else drawBehind {
+        val bar = 3.dp.toPx()
+        drawRect(color = color, topLeft = Offset(0f, size.height - bar), size = Size(size.width, bar))
+    }
 
 @Composable
 private fun statusWord(status: TabStatus): String = stringResource(when (status) {

@@ -83,6 +83,14 @@ internal object TabStrip {
             if (ai.isEmpty()) emptyList() else listOf(Entry.AiHeader) + ai.map { Entry.Page(it) }
     }
 
+    /** Stable identity of a row entry for Compose keys: the same tab keeps its key when it moves between groups. */
+    fun key(entry: Entry): String = when (entry) {
+        Entry.Guide -> "guide"
+        Entry.Sdk -> "sdk"
+        Entry.AiHeader -> "ai"
+        is Entry.Page -> "page-${entry.tab.id}"
+    }
+
     /**
      * The entry shown as selected: the guide (0), the page of the selected tab id, or the SDK tab (-1, and the
      * fallback for a tab that is gone). Selection is looked up by tab id, never by row slot, so a tab that moves

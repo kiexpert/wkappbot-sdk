@@ -128,5 +128,29 @@ class BrowserTabStateTest {
         assertFalse(source.contains("tabPositions"))
         assertTrue("the tab strip must be a plain horizontally scrolling Row", source.contains(".horizontalScroll("))
         assertTrue("selection must come from TabStrip.selectedEntry by entry", source.contains("TabStrip.selectedEntry("))
+        assertTrue("every entry must be keyed by its stable tab key, not its slot", source.contains("key(TabStrip.key(entry))"))
+        assertTrue("the selected tab must keep a visible underline", source.contains(".tabUnderline("))
+    }
+
+    @Test fun everyEntryHasAStableKeyAcrossHeldChanges() {
+        val ai = ExtraTab(2, "a")
+        val owner = ExtraTab(3, "b", held = true)
+        val before = TabStrip.entries(listOf(ai, owner)).map { TabStrip.key(it) }
+        val after = TabStrip.entries(listOf(ai.copy(held = true), owner.copy(held = false))).map { TabStrip.key(it) }
+        assertEquals(listOf("guide", "sdk", "page-3", "ai", "page-2"), before)
+        assertEquals(listOf("guide", "sdk", "page-2", "ai", "page-3"), after)
+        assertEquals(before.toSet(), after.toSet())
+    }
+
+    @Test fun theSelectedEntryIsAlwaysOneOfTheRowsOwnEntries() {
+        val ai = ExtraTab(2, "a")
+        val rows = listOf(TabStrip.entries(emptyList()), TabStrip.entries(listOf(ai)),
+            TabStrip.entries(listOf(ai.copy(held = true))), TabStrip.entries(listOf(ai, ExtraTab(3, "b"))))
+        for (entries in rows) for (selected in listOf(-1, 0, 2, 3, 99)) {
+            val entry = TabStrip.selectedEntry(entries, selected)
+            assertTrue("$selected -> $entry missing from $entries", entries.contains(entry))
+            assertTrue(TabStrip.position(entries, selected) in entries.indices)
+            assertEquals(1, entries.count { it == entry })
+        }
     }
 }
