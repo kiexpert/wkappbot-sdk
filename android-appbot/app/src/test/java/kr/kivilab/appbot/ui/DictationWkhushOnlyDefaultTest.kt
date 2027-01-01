@@ -298,7 +298,17 @@ class DictationWkhushOnlyDefaultTest {
         assertFalse(controls.contains("dictation_external_asr_switch"))
         assertFalse(controls.contains("외부 ASR 실험 모드"))
         assertFalse(controls.contains("setExternalAsrEnabled"))
-        assertTrue(controls.contains("DictationModelDownload.prepareSpeaker("))
+        // 2027-01-02 shorthand-only screen: no switch/toggle, no speaker download row,
+        // no queue/route/status phrases. Start/stop and microphone guidance stay.
+        assertFalse(controls.contains("Switch("))
+        assertFalse(controls.contains("DictationSpeakerDownloadRow"))
+        assertFalse(controls.contains("prepareSpeaker"))
+        assertFalse(controls.contains("DictationQueueStateLabel"))
+        assertFalse(controls.contains("DictationCaptureRouteLabel"))
+        assertFalse(controls.contains("약한 음향 단서"))
+        assertTrue(controls.contains("DictationCaptureStopControl("))
+        assertTrue(controls.contains("Manifest.permission.RECORD_AUDIO"))
+        assertTrue(controls.contains("자동 속삭속기 켜기"))
 
         val status = File(main, "DictationStatus.kt").readText()
         assertFalse(status.contains("externalAsr"))

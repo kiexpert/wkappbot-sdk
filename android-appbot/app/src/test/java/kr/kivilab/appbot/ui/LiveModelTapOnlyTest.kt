@@ -14,14 +14,14 @@ class LiveModelTapOnlyTest {
     private val sources = main.walk().filter { it.isFile && (it.extension == "kt" || it.extension == "java") }.toList()
     private fun using(text: String) = sources.filter { text in it.readText() }.map { it.name }.sorted()
 
-    @Test fun theOnlyCallerIsTheOwnerTapAndItShowsThePercent() {
-        assertEquals(listOf("DictationCanaryControls.kt"), using("DictationModelDownload.prepareSpeaker("))
-        val row = File(main, "ui/DictationCanaryControls.kt").readText().substringAfter("fun DictationSpeakerDownloadRow()")
-        val call = row.indexOf("DictationModelDownload.prepareSpeaker(")
-        val tap = row.indexOf("TextButton(onClick")
-        assertTrue("the download sits inside the button's onClick", tap in 0 until call && call < row.indexOf("}) { Text("))
-        assertTrue(row.contains("$" + "running%"))
-        assertTrue(row.contains("화자 구분 모델 받기 (약"))
+    @Test fun theShorthandScreenNoLongerDrawsASpeakerDownloadRow() {
+        // Owner direction 2027-01-02: the dictation screen shows pure shorthand only, so the
+        // optional CAM++ speaker print has no download row or status text on that screen.
+        assertEquals(emptyList<String>(), using("DictationModelDownload.prepareSpeaker("))
+        val controls = File(main, "ui/DictationCanaryControls.kt").readText()
+        assertFalse(controls.contains("DictationSpeakerDownloadRow"))
+        assertFalse(controls.contains("prepareSpeaker"))
+        assertFalse(controls.contains("DictationModelDownload"))
     }
 
     @Test fun speakerModelIsTheOnlyOptionalPinAndSizedFromItsOwnBytes() {

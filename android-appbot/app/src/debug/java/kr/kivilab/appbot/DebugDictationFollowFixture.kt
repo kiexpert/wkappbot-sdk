@@ -24,6 +24,7 @@ import kr.kivilab.appbot.ui.DictationForegroundGate
 import kr.kivilab.appbot.ui.DictationLiveRows
 import kr.kivilab.appbot.ui.DictationLiveSourceRow
 import kr.kivilab.appbot.ui.DictationStartupPolicy
+import kr.kivilab.appbot.ui.dictationMemoStyle
 import kr.kivilab.appbot.ui.LocalCaptionPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -50,9 +51,9 @@ internal fun DebugDictationFollowFixture() {
         Text("합성 가로 스크롤 · 준비 취소 QA")
         val text = "첫 문장 " + "이전 합성 문장 ".repeat(12) +
             " · 후속 토큰 ".repeat(revision * 6) + "최신 끝 $revision"
-        DictationLiveSourceRow(DictationLiveRows.Row("follow-fixture", LocalCaptionPreview.View("", text),
+        DictationLiveSourceRow(DictationLiveRows.Row("follow-fixture", LocalCaptionPreview.View(text, ""),
             sourceState = DictationLiveRows.SourceState.ACTIVE, speakerLabel = "화자 1"),
-            MaterialTheme.typography.bodyMedium)
+            dictationMemoStyle(true))
         TextButton(onClick = { scope.launch { delay(100); revision++ } },
             modifier = Modifier.testTag("fixture_follow_overlap")) { Text("겹치는 합성 갱신") }
         TextButton(onClick = { revision++ }, modifier = Modifier.testTag("fixture_follow_next")) { Text("합성 갱신 $revision") }

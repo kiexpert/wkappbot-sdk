@@ -8,7 +8,13 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import java.io.File
 
-/** Real emulator accessibility + UiAutomation screenshot proof of the synthetic Compose fixture. */
+/**
+ * Real emulator accessibility + UiAutomation screenshot proof of the synthetic Compose fixture.
+ * Since the owner direction of 2027-01-02 the dictation row draws pure shorthand only:
+ * recognized text (stable) or the whisper-token code of unread audio, in a fixed-width
+ * (monospace + tabular figures) style, with no speaker placeholder label, status suffix,
+ * parenthesis decoration, status badge, metric graph or guess text.
+ */
 internal class DictationMultiSourceVisualProof(private val instrumentation: Instrumentation) {
     private val app get() = instrumentation.targetContext
     private val automation get() = instrumentation.uiAutomation
@@ -28,15 +34,16 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
     private fun tag(node: AccessibilityNodeInfo) = node.viewIdResourceName?.substringAfterLast('/')
     private fun bounds(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)
 
-    /** [said] is a status that the row no longer shows as text but must still say (stateDescription). */
-    private data class ExpectedRow(val label: String, val text: String, val said: String? = null)
+    /** Expected single shorthand line of one fixture row. [token] selects the unread
+     * whisper-token row; otherwise it is recognized text. */
+    private data class ExpectedRow(val text: String, val token: Boolean = false)
     private fun awaitRowSnapshot(expected: Map<String, ExpectedRow>) {
         val deadline = SystemClock.uptimeMillis() + 15_000
         while (SystemClock.uptimeMillis() < deadline) {
             val root = automation.rootInActiveWindow
             val visible = ownedVisible(root)
             // Each outer wrapper preserves fixture source identity while the actual row
-            // independently exposes the production preview/progress semantics.
+            // independently exposes the production shorthand semantics.
             val rows = visible.filter { tag(it)?.startsWith("fixture_multi_row_") == true }
             val ids = rows.map { tag(it)!!.removePrefix("fixture_multi_row_") }
             if (root?.packageName?.toString() == app.packageName &&
@@ -45,11 +52,13 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
                 val matches = rows.all { row ->
                     val expectation = expected.getValue(tag(row)!!.removePrefix("fixture_multi_row_"))
                     val children = ownedVisible(row)
-                    val labels = children.filter { tag(it) == "local_dictation_live_speaker_label" }
-                    labels.size == 1 && labels.single().text?.toString()?.trim() == expectation.label &&
-                        children.any { it.text?.toString()?.trim() == expectation.text } &&
-                        (expectation.said == null || children.any { it.stateDescription?.toString()?.contains(expectation.said) == true }) &&
-                        bounds(labels.single()).left == bounds(row).left && bounds(row).height() > 0
+                    val body = children.filter { tag(it) == "dictation_live_horizontal_body" }
+                    val productionTag = if (expectation.token) "local_dictation_live_progress" else "local_dictation_live_preview"
+                    val production = children.filter { tag(it) == productionTag }
+                    body.size == 1 && body.single().text?.toString()?.trim() == expectation.text &&
+                        production.size == 1 &&
+                        production.single().stateDescription?.toString() == (if (expectation.token) "속삭토큰" else "인식된 글자") &&
+                        bounds(body.single()).height() > 0
                 }
                 if (matches) {
                     val rowBounds = rows.map(::bounds).sortedBy { it.top }
@@ -61,7 +70,7 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             }
             SystemClock.sleep(100)
         }
-        error("Expected live rows and fixed labels: $expected; observed synthetic fixture: ${syntheticRowsDescription()}")
+        error("Expected shorthand live rows: $expected; observed synthetic fixture: ${syntheticRowsDescription()}")
     }
 
     private fun syntheticRowsDescription(): String {
@@ -133,41 +142,49 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             val output = File(app.filesDir, "dictation-multi-source-visual").apply {
                 check(!exists()); check(mkdir())
             }
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 (=Ag)"),
-                "fixture-d" to ExpectedRow("언논 2 :", "셋째 확인 (=EQ)", "미확정 음향 · 화자 미배정")))
+            // revision 0: two recognized rows plus one unread token row. Recognized rows
+            // never repeat their token beside the text.
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("첫째 준비"),
+                "fixture-d" to ExpectedRow("셋째 확인"),
+                "unassigned" to ExpectedRow("AQ", token = true)))
             val guide = ownedVisible(automation.rootInActiveWindow)
             check(guide.any { tag(it) == "home_dictation_card" })
             check(guide.any { tag(it) == "home_dictation_feed" })
             val compactState = guide.single { tag(it) == "dictation_guide_current_state" }
-            check(compactState.text?.toString() == "마이크 활성 · 모노(경로 없음) · 처리 중")
-            check(compactState.stateDescription?.toString()?.contains("스테레오 연결 경로 정보 없음") == true)
+            check(compactState.text?.toString() == "마이크 활성")
+            check(compactState.stateDescription?.toString() == "마이크 활성")
             check(guide.none { tag(it) == "dictation_guide_queue_state" || tag(it) == "dictation_capture_route_status" })
             check(guide.none { it.text?.toString() == "실시간 속기" })
+            check(guide.none { tag(it) == "local_dictation_live_speaker_label" })
             check(guide.none { it.text?.toString()?.contains("속삭속기가 밀리고 있어요.") == true })
             check(guide.count { it.text?.toString()?.contains("일부 음성이 빠졌어요.") == true } == 1)
             check(guide.none { it.text?.toString()?.contains("교정중") == true })
             screenshot(File(output, "01-unassigned.png"))
             clickFixture("fixture_full_records")
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 (=Ag)"),
-                "fixture-d" to ExpectedRow("언논 2 :", "셋째 확인 (=EQ)", "미확정 음향 · 화자 미배정")))
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("첫째 준비"),
+                "fixture-d" to ExpectedRow("셋째 확인"),
+                "unassigned" to ExpectedRow("AQ", token = true)))
             next()
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 완료 (=Aw)"),
-                "fixture-d" to ExpectedRow("언논 2 :", "셋째 장치 점검 (=Eg)"),
-                "fixture-b" to ExpectedRow("언논 3 :", "둘째 연결 중 (=Ag)")))
+            // revision 1: the provisional row (fixture-b) replaces the earlier unread
+            // track-b row; its tentative suffix " 중" is never drawn.
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("첫째 준비 완료"),
+                "fixture-d" to ExpectedRow("셋째 장치 점검"),
+                "fixture-b" to ExpectedRow("둘째 연결")))
             scrollArchiveWhileLive()
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 준비 완료 (=Aw)"),
-                "fixture-d" to ExpectedRow("언논 2 :", "셋째 장치 점검 (=Eg)"),
-                "fixture-b" to ExpectedRow("언논 3 :", "둘째 연결 중 (=Ag)")))
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("첫째 준비 완료"),
+                "fixture-d" to ExpectedRow("셋째 장치 점검"),
+                "fixture-b" to ExpectedRow("둘째 연결")))
             screenshot(File(output, "02-provisional.png"))
             next()
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "첫째 전송 시작 (=BA)"),
-                "fixture-d" to ExpectedRow("언논 2 :", "셋째 점검 완료 (=Ew)"),
-                "fixture-c" to ExpectedRow("화자 3 :", "둘째 연결 완료 (=FA)")))
+            // revision 2: the confirmed row (fixture-c) replaces fixture-b on the same track.
+            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("첫째 전송 시작"),
+                "fixture-d" to ExpectedRow("셋째 점검 완료"),
+                "fixture-c" to ExpectedRow("둘째 연결 완료")))
             screenshot(File(output, "03-reassigned.png"))
             next()
-            // A real active empty provider update keeps its speaker row; ended B is removed.
-            awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("언논 1 :", "(대기 중)…"),
-                "fixture-d" to ExpectedRow("언논 2 :", "셋째 점검 완료 (=Ew)")))
+            // revision 3: fixture-a lost its text and token, so nothing is drawn for it
+            // (no waiting placeholder); the ended confirmed row is removed.
+            awaitRowSnapshot(mapOf("fixture-d" to ExpectedRow("셋째 점검 완료")))
             next()
             // Complete revoked snapshot clears every live row, while archive fixture survives.
             awaitRowSnapshot(emptyMap())
@@ -186,19 +203,17 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
         try {
             val output = File(app.filesDir, "dictation-multi-source-visual")
             check(output.isDirectory)
-            val a2 = ExpectedRow("화자 1 :", "The morning dream arrived at the center (=Ag)")
-            val a4 = ExpectedRow("화자 1 :", "The morning train arrives at the central station. Please keep a ticket ready. (=Aw)")
-            val d2 = ExpectedRow("화자 2 :", "The bloomer book is lying beside (=EQ)")
-            val d4 = ExpectedRow("화자 2 :", "The bloomer book is lying beside the open window, coated on the table. (=Ew)")
-            val d2Unassigned = ExpectedRow("화자 2 :", "The bloomer book is lying beside (=EQ)",
-                "미확정 음향 · 화자 미배정")
-            val b2 = ExpectedRow("화자 3? :", "Power Engineering Project (=Eg)")
-            val b4 = ExpectedRow("화자 3 :", "Our engineering project improves voicing speech the next (=FA)")
-            awaitRowSnapshot(mapOf("fixture-a" to a2, "fixture-d" to d2Unassigned))
+            val a2 = ExpectedRow("The morning dream arrived at the center")
+            val a4 = ExpectedRow("The morning train arrives at the central station. Please keep a ticket ready.")
+            val d2 = ExpectedRow("The bloomer book is lying beside")
+            val d4 = ExpectedRow("The bloomer book is lying beside the open window, coated on the table.")
+            val b2 = ExpectedRow("Power Engineering Project")
+            val b4 = ExpectedRow("Our engineering project improves voicing speech the next")
+            awaitRowSnapshot(mapOf("fixture-a" to a2, "fixture-d" to d2))
             screenshot(File(output, "04-replay-initial.png"))
             awaitRowSnapshot(mapOf("fixture-a" to a2, "fixture-d" to d2, "fixture-b" to b2))
             awaitRowSnapshot(mapOf("fixture-a" to a4, "fixture-d" to d2, "fixture-b" to b2))
-            // Long live text must show a fixed ellipsis after its fixed label,
+            // Long recognized text must show a fixed ellipsis after its scroll anchor,
             // not an unlabeled clipped string. Screenshot checks latest suffix.
             val rowA = ownedVisible(automation.rootInActiveWindow).single { tag(it) == "fixture_multi_row_fixture-a" }
             val ellipseDeadline = SystemClock.uptimeMillis() + 5_000
@@ -260,12 +275,13 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
                 }
                 error("Actual horizontal scroll did not reach requested end")
             }
-            fun assertName() {
-                val name = requireNotNull(current("local_dictation_live_speaker_label"))
-                check(name.text?.toString()?.trim() == "화자 1 :" && bounds(name).left == bounds(requireNotNull(current("fixture_multi_follow"))).left)
+            fun assertRow() {
+                val body = requireNotNull(current("dictation_live_horizontal_body"))
+                val row = requireNotNull(current("local_dictation_live_preview"))
+                check(bounds(body).left >= bounds(row).left && bounds(body).height() > 0)
             }
             await("initial actual tail") { tail() && current("dictation_left_ellipsis") != null }
-            assertName()
+            assertRow()
             // A delayed real fixture revision overlaps an accessibility scroll.
             // The host test independently forces the exact single-sample race.
             clickFixture("fixture_follow_overlap")
@@ -280,7 +296,7 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             await("new revision delivered without losing manual anchor") {
                 bodyContains("최신 끝 2") && left()
             }
-            assertName()
+            assertRow()
             screenshot(File(output, "08-horizontal-anchor-preserved.png"))
             scrollToEnd(true, ::tail)
             clickFixture("fixture_follow_next")
@@ -288,7 +304,7 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
                 bodyContains("최신 끝 3") && tail() &&
                     current("dictation_left_ellipsis") != null
             }
-            assertName()
+            assertRow()
             screenshot(File(output, "09-horizontal-follow-resumed.png"))
             for ((stage, button) in listOf("MODELS" to "fixture_prepare_models", "CONNECTION" to "fixture_prepare_connection")) {
                 clickFixture(button)
@@ -341,8 +357,8 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
                 val density = requireNotNull(current("fixture_density_dpi")?.text).toString().toFloat()
                 val state = current("dictation_guide_current_state")
                 if (compact) {
-                    check(state?.text?.toString() == "마이크 활성 · 모노(경로 없음) · 처리 중")
-                    check(state?.stateDescription?.toString()?.contains("스테레오 연결 경로 정보 없음") == true)
+                    check(state?.text?.toString() == "마이크 활성")
+                    check(state?.stateDescription?.toString() == "마이크 활성")
                     check(current("dictation_guide_queue_state") == null && current("dictation_capture_route_status") == null)
                     check(current("fixture_density_empty") == null)
                 } else check(current("fixture_density_empty") != null)
@@ -379,8 +395,8 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
                     SystemClock.sleep(100)
                 }
                 val state = requireNotNull(current("dictation_guide_current_state"))
-                check(state.text?.toString() == "마이크 비활성 · 직전 실패: $reason · 입력 누락")
-                check(state.stateDescription?.toString()?.contains("직전 시도:") == true)
+                check(state.text?.toString() == "마이크 비활성 · 직전 실패: $reason")
+                check(state.stateDescription?.toString()?.contains("직전 실패:") == true)
                 check(current("dictation_stop_capture") == null)
                 screenshot(File(output, "14-density-terminal-$suffix.png"))
             }
