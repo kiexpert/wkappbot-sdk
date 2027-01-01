@@ -125,7 +125,7 @@ class BrowserSlotArgsTest {
         assertTrue(at >= 0 && end > at)
         val call = tools.substring(at, end)
         for (line in listOf(
-            "\"browser_open\" -> b.open(ctx, a.optString(\"url\"), controlReturn)",
+            "\"browser_open\" -> b.open(ctx, a.optString(\"url\"), controlReturn, openMode(a))",
             "\"browser_eval\" -> b.eval(ctx, a.optString(\"js\"))",
             "\"browser_screenshot\" -> b.guardedScreenshot(ctx)",
             "\"browser_snapshot\" -> snapshot(ctx, a)",
@@ -151,7 +151,7 @@ class BrowserSlotArgsTest {
         assertTrue(start >= 0 && end > start)
         val slotted = tools.substring(start, end)
         for (line in listOf(
-            "if (name == \"browser_open\") return b.openSlot(ctx, a.optString(\"url\"), slot, controlReturn)",
+            "if (name == \"browser_open\") return b.openSlot(ctx, a.optString(\"url\"), slot, controlReturn, openMode(a))",
             "BrowserSlotArgs.requireOpen(slot) { b.slotOpen(it) }",
             "\"browser_eval\" -> b.eval(ctx, a.optString(\"js\"), slot)",
             "\"browser_screenshot\" -> b.guardedScreenshot(ctx, slot)",
@@ -202,10 +202,10 @@ class BrowserSlotArgsTest {
     /** browser_open on slot 2..9 opens or reuses that numbered tab; need_human shows that tab, not slot 1. */
     @Test fun numberedSlotOpenAndNeedHumanTargetThatSlot() {
         val controller = source("BrowserController.kt")
-        assertTrue(controller.contains("fun openSlot(ctx: Context, url: String, slot: Int, controlReturn: ((Int) -> Unit)? = null): JSONObject"))
-        assertTrue(controller.contains("if (slot == 1) return open(ctx, url, controlReturn)"))
+        assertTrue(controller.contains("fun openSlot(ctx: Context, url: String, slot: Int, controlReturn: ((Int) -> Unit)? = null, mode: BrowserMode? = null): JSONObject"))
+        assertTrue(controller.contains("if (slot == 1) return open(ctx, url, controlReturn, mode)"))
         assertTrue(controller.contains("val checked = BrowserOpenRoute.checkedUrl(url) ?: error(\"url must be http(s) or data:text/html\")"))
-        assertTrue(controller.contains("return openCdp(ctx, BrowserOpenRoute(checked, slot), controlReturn)"))
+        assertTrue(controller.contains("return BrowserSlotArgs.upgradedFrom(checked, openCdp(ctx, BrowserOpenRoute(checked, slot, mode), controlReturn))"))
         assertTrue(controller.contains("fun slotOpen(slot: Int): Boolean = onMain"))
         // A numbered slot that closed between the tool's check and the WebView lookup still answers slot_not_open.
         assertTrue(controller.contains("check(slot !in gone) { if (slot == 1) PAGE_DIED else BrowserSlotArgs.notOpen(slot) }"))
@@ -245,5 +245,63 @@ class BrowserSlotArgsTest {
         val tools = source("BrowserTools.kt")
         assertTrue(tools.contains("private val scripts = ConcurrentHashMap<String, String>()"))
         println("PASS snapshotRefsAndDeltaStateLiveInEachPagesOwnWindow")
+    }
+
+    /** Regression: a numbered slot open carries the same optional mode as slot 1, and a bad mode is refused. */
+    @Test fun aNumberedSlotOpenCarriesTheModeOptionLikeSlotOne() {
+        val mobile = JSONObject().put("url", "https://a.test/").put("slot", 2).put("mode", "mobile")
+        assertEquals(BrowserMode.MOBILE, BrowserTools.openMode(mobile))
+        assertEquals(BrowserMode.DESKTOP, BrowserTools.openMode(JSONObject().put("slot", 9).put("mode", "desktop")))
+        assertNull("mode omitted keeps the tab's mode", BrowserTools.openMode(JSONObject().put("slot", 2)))
+        for (bad in listOf<Any>("tablet", "", true, 2)) {
+            val msg = refusal { BrowserTools.openMode(JSONObject().put("slot", 2).put("mode", bad)) }
+            assertTrue("mode=$bad -> $msg", msg.contains("mode must be desktop or mobile"))
+        }
+        // The mode travels with the slot into the route openCdp gets (never dropped on the way).
+        val route = BrowserOpenRoute("https://a.test/", 2, BrowserMode.MOBILE)
+        assertEquals(2, route.slot)
+        assertEquals(BrowserMode.MOBILE, route.mode)
+        val tools = source("BrowserTools.kt")
+        assertTrue(tools.contains("if (name == \"browser_open\") return b.openSlot(ctx, a.optString(\"url\"), slot, controlReturn, openMode(a))"))
+        val controller = source("BrowserController.kt")
+        assertTrue(controller.contains("openCdp(ctx, BrowserOpenRoute(checked, slot, mode), controlReturn)"))
+        println("PASS aNumberedSlotOpenCarriesTheModeOptionLikeSlotOne")
+    }
+
+    /** Regression: main's cdp open parse keeps --mode and any option order (never the old fixed 3..5 arg shape). */
+    @Test fun cdpOpenParseKeepsModeAndAnyOptionOrder() {
+        val u = "https://example.com/a"
+        val r1 = BrowserOpenRoute.parse(listOf("cdp", "open", u, "--tab", "2", "--mode", "mobile"))!!
+        val r2 = BrowserOpenRoute.parse(listOf("cdp", "open", u, "--mode", "mobile", "--tab", "2"))!!
+        assertEquals(2, r1.slot); assertEquals(BrowserMode.MOBILE, r1.mode)
+        assertEquals(2, r2.slot); assertEquals(BrowserMode.MOBILE, r2.mode)
+        val r3 = BrowserOpenRoute.parse(listOf("cdp", "open", u, "--mode", "desktop"))!!
+        assertEquals(1, r3.slot); assertEquals(BrowserMode.DESKTOP, r3.mode)
+        val r4 = BrowserOpenRoute.parse(listOf("cdp", "open", u, "--new-tab", "--mode", "mobile"))!!
+        assertEquals(0, r4.slot); assertEquals(BrowserMode.MOBILE, r4.mode)
+        assertNull(BrowserOpenRoute.parse(listOf("cdp", "open", u, "--tab", "2", "--mode", "tablet")))
+        assertNull(BrowserOpenRoute.parse(listOf("cdp", "open", u, "--mode", "mobile", "--mode", "desktop")))
+        assertNull(BrowserOpenRoute.parse(listOf("cdp", "open", u, "--tab", "2", "--tab", "3")))
+        assertNull(BrowserOpenRoute.parse(listOf("cdp", "open", u, "--unknown")))
+        assertNull(BrowserOpenRoute.parse(listOf("cdp", "open")))
+        println("PASS cdpOpenParseKeepsModeAndAnyOptionOrder")
+    }
+
+    /** Regression: browser_open answers an http -> https upgrade as upgradedFrom on every slot (openCdp says upgradedTo). */
+    @Test fun browserOpenAnswersUpgradedFromOnEverySlot() {
+        val upgraded = JSONObject().put("tabId", "web-2").put("slot", 2).put("created", true).put("upgradedTo", "https://a.test/")
+        val mapped = BrowserSlotArgs.upgradedFrom("http://a.test/", upgraded)
+        assertEquals("http://a.test/", mapped.getString("upgradedFrom"))
+        assertFalse("the openCdp-only name is not left beside it", mapped.has("upgradedTo"))
+        assertEquals("web-2", mapped.getString("tabId")); assertEquals(2, mapped.getInt("slot"))
+        val plain = JSONObject().put("slot", 2).put("title", "t")
+        val same = BrowserSlotArgs.upgradedFrom("https://a.test/", plain)
+        assertFalse("no upgrade, no upgradedFrom", same.has("upgradedFrom"))
+        assertEquals("t", same.getString("title"))
+        // Slot 1's open() already answers upgradedFrom; openSlot maps the numbered-slot answer to the same key.
+        val controller = source("BrowserController.kt")
+        assertTrue(controller.contains("if (target != url) r.put(\"upgradedFrom\", url)"))
+        assertTrue(controller.contains("return BrowserSlotArgs.upgradedFrom(checked, openCdp(ctx, BrowserOpenRoute(checked, slot, mode), controlReturn))"))
+        println("PASS browserOpenAnswersUpgradedFromOnEverySlot")
     }
 }

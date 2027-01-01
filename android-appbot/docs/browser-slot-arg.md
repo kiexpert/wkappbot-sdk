@@ -23,12 +23,18 @@
 - **slot 2..9**: 그 번호 탭의 WebView만 대상으로 실행합니다. 모든 도구가 `eval`·`waitIdle`·`navSeq`·
   `afterAction`·`guardedScreenshot`·`needHuman`에 같은 slot을 넘깁니다.
   - 탭이 없거나 닫혔거나 페이지 프로세스가 죽었으면 `browser_open`을 뺀 모든 도구가
-    `{"ok":false,"error":"slot_not_open: no browser tab is open in slot N; open it with browser_open {\"url\": ..., \"slot\": N}","code":"slot_not_open"}`
+    `{"ok":false,"error":"slot_not_open: no browser tab in slot N (open it with browser_open {\"url\": ..., \"slot\": N})","code":"slot_not_open"}`
     로 거절합니다. **slot 1로 조용히 대체하지 않습니다.**
   - `browser_open {"url": ..., "slot": N}`은 그 번호 탭을 엽니다(`cdp open --tab N`과 같은 `openCdp` 경로,
-    결과에 `tabId: "web-N"`, `slot`, `created`). 이미 있으면 그 탭을 재사용합니다. 사용자가 그 탭을
+    결과에 `tabId: "web-N"`, `slot`, `created`, `mode`). 이미 있으면 그 탭을 재사용합니다. 사용자가 그 탭을
     조작/열람 중이면 `BrowserTabSlots.refusal`로 거절합니다. URL 규칙은 `cdp open`과 같습니다
     (`BrowserOpenRoute.checkedUrl`: http(s) 또는 `data:text/html`, 공백·제어문자·자격증명 불가).
+  - `mode` 옵션(`"desktop"`/`"mobile"`)은 탭 번호와 무관하게 같은 규칙으로 전달됩니다. `browser_open
+    {"url": ..., "slot": 2, "mode": "mobile"}`은 그 번호 탭에 적용되고, 잘못된 `mode`는 슬롯 1처럼
+    `mode must be desktop or mobile`로 거절되며, 생략하면 그 탭의 현재 모드를 유지합니다.
+  - http→https 업그레이드 결과: `browser_open`은 탭 번호와 상관없이 **`upgradedFrom`**(요청한 URL)으로
+    답합니다. `cdp open`/`openCdp`의 `upgradedTo`와 같은 업그레이드를 `browser_open` 쪽 이름으로 옯긴
+    것입니다(`BrowserSlotArgs.upgradedFrom`).
   - `browser_need_human` slot 2..9: 그 탭의 소유권을 사용자에게 넘기고(`takeOver`), 홈 탭 스트립에 그 번호
     탭을 요청(`openSlotRequest`)한 뒤 `MainActivity`를 앞으로 가져옵니다(인텐트 extra `browser_slot`;
     `CONSENT`/`PLAY_DISCLOSURE` 화면은 건너뛰지 않음). 사용자가 탭을 한 번 더 누르면(`resumeExtraTab`)
