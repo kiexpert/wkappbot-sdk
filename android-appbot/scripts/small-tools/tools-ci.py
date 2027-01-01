@@ -59,7 +59,7 @@ DIRECT = [("wkhippo", ["stats"], '"ok":true'), ("jq", ["-n", "40+2"], "42"), ("r
           ("fd", ["--version"], "fd "), ("fzf", ["--version"], "0."), ("yq", ["-n", "40+2"], "42"), ("zip", ["-h"], "Zip 3.0"),
           ("less", ["--version"], "less "), ("xz", ["--version"], "xz "), ("unxz", ["--version"], "xz "),
           ("xzcat", ["--version"], "xz "), ("zstd", ["--version"], "Zstandard"), ("unzstd", ["--version"], "Zstandard"),
-          ("zstdcat", ["--version"], "Zstandard"), ("sqlite3", [":memory:", "select 40+2"], "42"),
+          ("zstdcat", ["--version"], "1.6.0"), ("sqlite3", [":memory:", "select 40+2"], "42"),
           ("openssl", ["list", "-providers"], "default"), ("ssh", ["-Q", "cipher"], "aes256"),
           ("ssh-keygen", ["-Q", "-f", "none", "none"], "none"), ("scp", ["-3"], "usage: scp"),
           ("kubectl", ["completion", "bash"], "kubectl"), ("gh", ["--version"], "gh version")]
