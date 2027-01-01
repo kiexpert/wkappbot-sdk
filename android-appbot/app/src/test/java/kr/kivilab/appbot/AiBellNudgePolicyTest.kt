@@ -77,6 +77,35 @@ class AiBellNudgePolicyTest {
         assertEquals(BellNudgeAction.TYPE_AND_WAIT, p.decide(ask()).action)
     }
 
+    @Test fun anOwnersOwnBellDraftIsNeverSentOrErased() {
+        val p = policy()
+        val ownership = BellOwnership()
+        // The owner typed a lone 🔔 into the input: the text equals the bell, but no AppBot write made it ours.
+        assertFalse("the text alone is not ownership", ownership.isOurBell("a", AiBellNudgePolicy.BELL))
+        val draft = p.decide(ask(draft = true, bell = ownership.isOurBell("a", AiBellNudgePolicy.BELL)))
+        assertEquals(BellNudgeAction.SKIP_USER_DRAFT, draft.action)
+        assertFalse("an owner's 🔔 is never erased", draft.eraseBell)
+        assertTrue("an owner's 🔔 is never sent", draft.targetIds.isEmpty())
+        // Even after the grace the same text is still the owner's: the batch being acknowledged erases nothing either.
+        now += 9_000
+        assertEquals(BellNudgeAction.SKIP_USER_DRAFT, p.decide(ask(draft = true, bell = false)).action)
+        val acked = p.decide(ask(pending = emptySet(), draft = true, bell = false))
+        assertEquals(BellNudgeAction.CANCEL_ACKED, acked.action)
+        assertFalse(acked.eraseBell)
+        // Only the bell AppBot wrote and read back is ours: that one waits the grace, then goes out.
+        ownership.markWrote("a")
+        assertTrue(ownership.isOurBell("a", AiBellNudgePolicy.BELL))
+        assertEquals(BellNudgeAction.TYPE_AND_WAIT, p.decide(ask(bell = true)).action)
+        now += 9_000
+        assertEquals(BellNudgeAction.SEND_NOW, p.decide(ask(bell = true)).action)
+        // Once the policy forgets the bell (or another recipient's is in question) the same text is a stranger's again.
+        ownership.clear("a")
+        assertFalse(ownership.isOurBell("a", AiBellNudgePolicy.BELL))
+        assertFalse(ownership.isOurBell("b", AiBellNudgePolicy.BELL))
+        assertFalse(ownership.isOurBell("a", null))
+        assertFalse(ownership.isOurBell("a", "🔔🔔"))
+    }
+
     @Test fun typingElsewhereStopsTheWaitAndKeepsTheBellForTheAppsReturn() {
         val p = policy()
         p.decide(ask())
@@ -424,6 +453,20 @@ class AiBellNudgeNoSwitchNoAppBlockTest {
             Regex("AiBellNudge\\.onNotice\\(app\\(\\), target\\)").findAll(tools).count())
         assertFalse("the bell nudge wake is still gated by a switch", "AiBellNudge.isEnabled" in tools)
         assertFalse("the plain notice wake is still wired next to the bell", "NoticeWaker.offer" in tools)
+    }
+
+    @Test fun theBellInTheInputIsOursOnlyAfterAppBotsOwnWriteWasReadBack() {
+        val nudge = src("AiBellNudge.kt")
+        // Ownership gates sending and erasing: bare text equality is never enough (the owner may type a 🔔 draft).
+        assertTrue("the request's bellTyped comes from BellOwnership", "bellOwned.isOurBell(recipientId, input?.text)" in nudge)
+        assertFalse("text-only bell detection is back", "input != null && input.text == AiBellNudgePolicy.BELL" in nudge)
+        // Ownership is marked only after the write was read back, and never before.
+        assertTrue("the bell is marked ours only after dev.write + bellInInput",
+            "dev.write(box, \"\", AiBellNudgePolicy.BELL) && bellInInput(dev, app, title)" in nudge)
+        assertEquals("marked after the TYPE_AND_WAIT write and after press's own write", 2,
+            Regex("bellOwned\\.markWrote\\(recipientId\\)").findAll(nudge).count())
+        assertTrue("press reports its own write back", "onTyped()" in nudge)
+        assertTrue("a refused press only keeps a bell we own", "bellOwned.holds(recipientId) && bellInInput(dev, app, title)" in nudge)
     }
 }
 

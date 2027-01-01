@@ -28,9 +28,10 @@ package kr.kivilab.appbot
  *
  * The owner's words are never touched: a draft at any point ends the attempt with [BellNudgeAction.SKIP_USER_DRAFT], and
  * the bell is only ever typed into the conversation whose title matches the one registered for this recipient
- * ([BellNudgeRequest.titleKnown] / [BellNudgeRequest.titleMatches]). A bell this policy typed is remembered
- * ([hasTypedBell]) even while another app or another conversation is in front, so the caller can take it back when the
- * conversation returns.
+ * ([BellNudgeRequest.titleKnown] / [BellNudgeRequest.titleMatches]). A BELL in the input is ours only when AppBot's own
+ * write was read back there ([BellOwnership]): a lone 🔔 the owner typed is the owner's draft, never sent and never
+ * erased. A bell this policy typed is remembered ([hasTypedBell]) even while another app or another conversation is in
+ * front, so the caller can take it back when the conversation returns.
  */
 internal class AiBellNudgePolicy(
     private val idleGraceMs: Long = DEFAULT_IDLE_GRACE_MS,
@@ -243,6 +244,29 @@ internal class AiBellNudgePolicies(
     companion object { const val MAX_RECIPIENTS = 64 }
 }
 
+/**
+ * Ownership of the [AiBellNudgePolicy.BELL] sitting in a target input, per recipient: the text alone is never proof the
+ * bell is AppBot's — the owner can type 🔔 as their own draft. Only the write AppBot made and read back in the registered
+ * conversation ([markWrote]) makes that exact text ours, so a BELL nobody wrote for us stays the owner's draft and is
+ * never sent or erased (the same rule as [ChatWakeRule.wake]'s typed memory). Thread-safe; one instance for the phone.
+ */
+internal class BellOwnership {
+    private val owned = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** AppBot's own bell write was read back in the registered conversation: the BELL there is ours from now on. */
+    fun markWrote(recipientId: String) { owned.add(recipientId) }
+
+    /** The recipient's bell is no longer ours (sent, stopped, erased, or the policy forgot it). */
+    fun clear(recipientId: String) { owned.remove(recipientId) }
+
+    /** True while AppBot's own bell write is the one that put the bell there. */
+    fun holds(recipientId: String): Boolean = recipientId in owned
+
+    /** True only for the exact BELL text when AppBot's own write put it there; any other BELL text is the owner's draft. */
+    fun isOurBell(recipientId: String, inputText: String?): Boolean =
+        inputText == AiBellNudgePolicy.BELL && recipientId in owned
+}
+
 /** What the phone sees of one attempt. Every field comes from the mailbox or from the window in front, never from a guess. */
 internal data class BellNudgeRequest(
     /** Notices queued for the recipient that nobody has acknowledged yet. */
@@ -263,7 +287,7 @@ internal data class BellNudgeRequest(
     val userDraftPresent: Boolean = false,
     /** A visible, editable, non-password input of the target was found. */
     val inputPresent: Boolean = true,
-    /** The input holds exactly [AiBellNudgePolicy.BELL], this attempt's own mark. */
+    /** The input holds exactly [AiBellNudgePolicy.BELL], and it is the mark AppBot itself wrote there ([BellOwnership]). */
     val bellTyped: Boolean = false,
     /** The screen can be read and typed now (accessibility service bound, not behind the lock screen). */
     val accessibilityAvailable: Boolean = true,
