@@ -42,10 +42,7 @@ internal class ChatGptSector(
             var token = tokens.load()
                 ?: throw IllegalStateException("ChatGPT plan is not signed in")
             fun renew() {
-                if (token.expiresAtMillis - System.currentTimeMillis() < REFRESH_MARGIN_MILLIS) {
-                    token = ChatGptPlanAuth.refresh(network, token)
-                    tokens.save(token)
-                }
+                token = ChatGptPlanAuth.renew(network, tokens, stale = token)
             }
             fun ended(turns: Int) = Result(if (cancelled()) "cancelled" else "time limit reached", turns, true)
             renew()
@@ -59,8 +56,7 @@ internal class ChatGptSector(
                 }
                 renew()
                 val stream = request(token, history, selectedModel, stopped) {
-                    token = it
-                    tokens.save(it)
+                    token = it // already saved inside ChatGptPlanAuth.renew, under the one renewal lock
                 }
                 if (!stream.completed) {
                     return ended(turn)
@@ -120,7 +116,7 @@ internal class ChatGptSector(
             val lines = network.openLines(request)
             if (lines.status == 401 && attempt == 0) {
                 lines.close()
-                current = ChatGptPlanAuth.refresh(network, current)
+                current = ChatGptPlanAuth.renew(network, tokens, stale = current, force = true)
                 refreshed(current)
                 return@repeat
             }
@@ -143,7 +139,7 @@ internal class ChatGptSector(
         const val MAX_TURNS = 40
         const val MAX_TOOL_OUTPUT = AgentDispatch.SECTOR_OUTPUT
         const val MAX_MILLIS = 10 * 60 * 1000L
-        const val REFRESH_MARGIN_MILLIS = 60 * 1000L
+        const val REFRESH_MARGIN_MILLIS = ChatGptPlanAuth.REFRESH_MARGIN_MILLIS
         private val LOCK = AtomicBoolean(false)
     }
 }

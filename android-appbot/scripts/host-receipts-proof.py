@@ -2,7 +2,8 @@
 """R1 proof against the JVM host (env URL = its /mcp endpoint, TOKEN = its main token): the phone's required-skill lock with gateway receipts.
 The host's /admin/required and /admin/receipt routes stand in for the phone's DeviceBridge (cache the Worker's list, apply a gate_receipt frame);
 the Worker half (GET /skills/required, receipts for gateway-answered skill calls) is proven by the gateway suite 'GATEWAY REQUIRED RESULT'.
-Prints one PASS/FAIL line per check and 'HOST RECEIPTS RESULT n/n'. Run LAST: it leaves a required list set on the host."""
+Prints one PASS/FAIL line per check and 'HOST RECEIPTS RESULT n/n'. Run LAST: it leaves a required list set on the host, then runs the opt-in pairing
+skills-lock proof (skills-lock-pairing-proof.py) in the same log."""
 import json, os, sys, urllib.error, urllib.request
 
 if "URL" not in os.environ or "TOKEN" not in os.environ:
@@ -115,6 +116,13 @@ check("a wrong-hash receipt for B is refused", not receipt(B, kind="read", skill
 required("v-proof-2")
 r = notice(A)
 check("a new list version makes A read again; the refusal names the new version v-proof-2", r is not None and "v-proof-2" in r)
+
+# 4. opt-in pairing skills-lock proof (its own script, same host): its PASS/FAIL lines appear in this log and are checked like the rest.
+import runpy
+try:
+    runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "skills-lock-pairing-proof.py"), run_name="__main__")
+except SystemExit as e:
+    if e.code not in (0, None): sys.exit(e.code)
 
 print("HOST RECEIPTS RESULT %d/%d" % (ok, done))
 sys.exit(0 if ok == done else 1)
