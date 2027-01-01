@@ -17,7 +17,7 @@ class SkillReceiptLogTest {
     private val tap = JSONObject()
 
     /** The app; a second one over the same files is the app after a restart. */
-    private inner class Phone(version: String? = "v1") {
+    private inner class Phone(version: String? = "v1", key: String? = "this phone") {
         val ids = McpSessionIds({ now }, store = object : McpSessionIds.Store {
             override fun load() = kept
             override fun save(text: String) { kept = text }
@@ -31,7 +31,7 @@ class SkillReceiptLogTest {
         })
         val gate = McpActionGate { now }.also {
             it.listRequired = true
-            it.receipts = SkillReceiptLog(ids, registry, { log }, { s -> s in sectors })
+            it.receipts = SkillReceiptLog(ids, registry, { log }, { text -> key?.let { k -> SessionLog.sha(k + text) } }, { s -> s in sectors })
             if (version != null) it.setRequired(RequiredSkills(version, mapOf("on-load" to hash)))
         }
         fun open(client: String?, by: String = owner) = ids.open(by).also { s -> client?.let { ids.bindClient(s, it) } }
@@ -103,6 +103,55 @@ class SkillReceiptLogTest {
         assertEquals("skills", p.lock(p.open("chatgpt")))
         p.gate.setRequired(RequiredSkills("v1", mapOf("on-load" to hash)))
         assertEquals("intent", p.lock(p.open("chatgpt")))
+    }
+
+    private fun files() = root.walkTopDown().filter { it.name.endsWith(".jsonl") }.toList()
+    /** Rewrites every stored row, then starts the app again. */
+    private fun lockAfter(change: (JSONObject) -> Unit): String? {
+        files().forEach { f -> f.writeText(f.readLines().joinToString("") { l -> JSONObject(l).also(change).toString() + "\n" }) }
+        return Phone().let { it.lock(it.open("chatgpt")) }
+    }
+
+    @Test fun aRowThisPhoneDidNotSealOpensNothing() {
+        val p = Phone(); p.read(p.open("chatgpt")); p.search(p.open("chatgpt"))
+        assertNull(lockAfter { })
+        val otherPhone = Phone(key = "another phone")
+        assertEquals("skills", otherPhone.lock(otherPhone.open("chatgpt")))
+        assertEquals("skills", lockAfter { if (it.getString("kind") == "read") it.put("atMs", it.getLong("atMs") + 1) })
+        assertEquals("skills", lockAfter { it.remove("seal") })
+    }
+
+    @Test fun aSealedFileOfAnotherAppOrAnotherTokenOpensNothing() {
+        val p = Phone(); val s = p.open("chatgpt"); p.read(s); p.search(s)
+        val text = File(root, "chatgpt/$s.jsonl").readText()
+        File(root, "claude").mkdirs(); File(root, "claude/x.jsonl").writeText(text); File(root, "claude/x.owner").writeText(owner)
+        File(root, "chatgpt/y.jsonl").writeText(text); File(root, "chatgpt/y.owner").writeText(other)
+        val again = Phone()
+        assertEquals("skills", again.lock(again.open("claude")))
+        assertEquals("skills", again.lock(again.open("chatgpt", other)))
+    }
+
+    @Test fun aPulledFileOpensNothingEvenWithASealedRow() {
+        val p = Phone(); val s = p.open("wksig-x"); p.read(s); p.search(s)
+        val text = File(root, "wksig-x/$s.jsonl").readText()
+        assertTrue(SessionPull.validJsonl(text))
+        p.log.clearRecords()
+        val id = "0".repeat(32) + "~abc"
+        val pulled = SessionPull.pull(root, "https://worker.example", "t", CallerScope(owner, "wksig-x", s, true)) { url, _ ->
+            200 to if (url.endsWith("/v1/sessions")) JSONObject().put("sessions", org.json.JSONArray().put(JSONObject().put("id", id).put("label", "x"))).toString() else text
+        }
+        assertEquals(1, pulled.getInt("pulled"))
+        assertTrue(File(root, "wksig-x/abc.jsonl").isFile)
+        assertEquals("skills", p.lock(p.open("wksig-x")))
+        assertEquals("skills", Phone().let { it.lock(it.open("wksig-x")) })
+    }
+
+    @Test fun withNoKeyEveryLockStaysPerSession() {
+        val p = Phone(key = null); val s = p.open("chatgpt")
+        assertTrue(p.read(s)); assertTrue(p.search(s))
+        assertNull(p.lock(s))
+        assertEquals("skills", p.lock(p.open("chatgpt")))
+        assertTrue(rows().isEmpty())
     }
 
     @Test fun deletingTheRecordsForgetsTheReads() {

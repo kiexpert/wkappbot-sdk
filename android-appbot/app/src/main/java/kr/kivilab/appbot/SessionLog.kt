@@ -150,10 +150,10 @@ class SessionLog(private val root: File, private val appVersion: String, private
     fun recordSkillReceipt(c: Caller, sessionId: String, receipt: JSONObject) =
         write(c, sessionId, "system", null, null, JSONObject(receipt.toString()).put("subtype", "skill_receipt"))
 
-    /** Those rows of every session of [client] that [owner] wrote, from files touched since [sinceMs]. */
+    /** Those rows of every session of [client] that [owner] wrote, from files touched since [sinceMs]; a pulled file (it has a `.client` sidecar) never counts. */
     fun receiptRows(owner: String, client: String, sinceMs: Long): List<JSONObject> =
         File(root, client).listFiles { f -> f.isFile && f.name.endsWith(".jsonl") && f.lastModified() >= sinceMs }.orEmpty()
-            .filter { SessionTools.ownedBy(it, owner) }.flatMap { f ->
+            .filter { SessionTools.ownedBy(it, owner) && !SessionTools.pulled(it) }.flatMap { f ->
                 runCatching { f.useLines { l -> l.filter { "\"skill_receipt\"" in it }.mapNotNull { runCatching { JSONObject(it) }.getOrNull() }
                     .filter { it.optString("subtype") == "skill_receipt" }.toList() } }.getOrDefault(emptyList())
             }
@@ -299,6 +299,7 @@ object SessionTools {
     /** True only when the file has an owner sidecar naming this caller; no caller key or no sidecar means no. */
     fun ownedBy(f: File, callerKey: String?): Boolean =
         callerKey != null && ownerFileFor(f).let { o -> o.isFile && o.readText().trim() == callerKey }
+    fun pulled(f: File): Boolean = ownerFileFor(f).let { File(it.parentFile, it.name.removeSuffix(".owner") + ".client") }.exists()
     /** The client a record belongs to: its `<id>.client` sidecar (pulled files), else the folder it was written to. */
     fun clientOf(f: File): String = ownerFileFor(f).let { File(it.parentFile, it.name.removeSuffix(".owner") + ".client") }
         .let { if (it.isFile) it.readText().trim() else f.parentFile.name }

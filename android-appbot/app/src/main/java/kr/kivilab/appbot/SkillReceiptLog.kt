@@ -8,14 +8,16 @@ import org.json.JSONObject
  *
  * The gateway answers `skill read` and `skill search` itself, so those calls never reached a session file, and a client that opens a new MCP
  * session for every call could never satisfy a lock kept per session. Each accepted read or search is now one row of its session's file:
- *   {"type":"system","subtype":"skill_receipt","kind":"read","skill":"on-load","hash":"<sha256>","listVersion":"<v>","atMs":<ms>}
- *   {"type":"system","subtype":"skill_receipt","kind":"search","words":<n>,"atMs":<ms>}
+ *   {"type":"system","subtype":"skill_receipt","kind":"read","skill":"on-load","hash":"<sha256>","listVersion":"<v>","atMs":<ms>,"seal":"<hmac>"}
+ *   {"type":"system","subtype":"skill_receipt","kind":"search","words":<n>,"atMs":<ms>,"seal":"<hmac>"}
  * and [McpActionGate] looks here when its own session has none. Only files of the same token owner AND the same client count; a session that named
  * no client, a direct local one and a sector ([isSector], a fresh agent that must read for itself) neither write nor use them.
+ * The record folder also holds files this phone did not write (`session_pull`), so a row counts only with a [seal] made here over its token owner,
+ * client and content; the key never leaves the Android keystore. With no seal (no key) nothing is saved and every lock stays per session.
  * The files are read once per app; after that the newest receipts are held in memory until the owner deletes the records.
  */
 class SkillReceiptLog(private val sessions: McpSessionIds, private val clients: ClientRegistry, private val log: () -> SessionLog,
-                      private val isSector: (String) -> Boolean = { false }) : McpActionGate.Receipts {
+                      private val seal: (String) -> String?, private val isSector: (String) -> Boolean = { false }) : McpActionGate.Receipts {
     private class App(val clears: Int) { val reads = HashMap<String, McpActionGate.Receipt>(); var searchedAt: Long? = null }
     private val apps = HashMap<String, App>()
 
@@ -32,10 +34,16 @@ class SkillReceiptLog(private val sessions: McpSessionIds, private val clients: 
         val clears = log().clears
         apps[key]?.takeIf { it.clears == clears }?.let { return it }
         val fresh = App(clears)
-        log().receiptRows(c.ownerKey!!, c.folder, now - McpActionGate.PAIRING_TTL_MS).forEach { take(fresh, it) }
+        // the newest sealed row of each skill, and of the searches, is all the locks ask for
+        log().receiptRows(c.ownerKey!!, c.folder, now - McpActionGate.PAIRING_TTL_MS).groupBy { it.optString("kind") + " " + it.optString("skill") }
+            .values.forEach { rows -> rows.sortedByDescending { it.optLong("atMs") }.firstOrNull { sealed(c, it) }?.let { take(fresh, it) } }
         apps[key] = fresh
         return fresh
     }
+
+    private fun sealOf(c: Caller, row: JSONObject): String? =
+        seal("skill_receipt\n" + Canonical.json(org.json.JSONArray(listOf(c.ownerKey, c.folder) + SEALED.map { row.opt(it)?.toString() ?: "" })))
+    private fun sealed(c: Caller, row: JSONObject): Boolean = row.optString("seal").let { it.isNotEmpty() && it == sealOf(c, row) }
 
     private fun take(app: App, row: JSONObject) {
         val at = row.optLong("atMs", 0)
@@ -54,8 +62,9 @@ class SkillReceiptLog(private val sessions: McpSessionIds, private val clients: 
     @Synchronized private fun save(session: String, atMs: Long, row: JSONObject) {
         runCatching {
             val c = caller(session) ?: return
+            row.put("atMs", atMs).put("seal", sealOf(c, row) ?: return)
             val held = app(c, atMs)
-            log().recordSkillReceipt(c, session, row.put("atMs", atMs))
+            log().recordSkillReceipt(c, session, row)
             take(held, row)
         }
     }
@@ -70,4 +79,6 @@ class SkillReceiptLog(private val sessions: McpSessionIds, private val clients: 
 
     @Synchronized override fun searchedAt(session: String, now: Long): Long? =
         runCatching { caller(session)?.let { app(it, now).searchedAt } }.getOrNull()
+
+    private companion object { val SEALED = listOf("kind", "skill", "hash", "listVersion", "words", "atMs") }
 }
