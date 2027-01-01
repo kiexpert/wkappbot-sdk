@@ -44,7 +44,12 @@ internal object AgentDispatch {
 
     /** [newLogin]: `--new-login`, a fresh ChatGPT-plan sign-in address (the waiting one is closed); off unless asked. */
     class Request(val model: String, val brief: String, val newLogin: Boolean = false)
-    sealed class Parsed { class Ok(val request: Request) : Parsed(); class Error(val code: String, val message: String) : Parsed() }
+    /** [model] of a read-only `agent usage [--model M]` / `Agent.cmd --usage [--model M]` call: no brief, no sector, no guard. */
+    sealed class Parsed {
+        class Ok(val request: Request) : Parsed()
+        class Usage(val model: String) : Parsed()
+        class Error(val code: String, val message: String) : Parsed()
+    }
 
     fun matches(argv: List<String>): Boolean =
         argv.firstOrNull()?.lowercase() == "agent" ||
@@ -56,6 +61,7 @@ internal object AgentDispatch {
     /** [readFile] resolves --file (the app reads it from its own files folder only). */
     fun parse(argv: List<String>, readFile: (String) -> String?): Parsed {
         val rest = if (argv.firstOrNull()?.lowercase() == "agent") argv.drop(1) else argv.drop(2)
+        if (rest.firstOrNull()?.lowercase() == "usage" || "--usage" in rest) return parseUsage(rest)
         var model: String? = null; var file: String? = null; var inline: String? = null; var newLogin = false
         var i = 0
         while (i < rest.size) {
@@ -74,6 +80,26 @@ internal object AgentDispatch {
             ?: return Parsed.Error("invalid_arguments", "give --file BRIEF or --brief TEXT")
         if (brief.isBlank() || brief.length > AiMailbox.MAX_TEXT - 80) return Parsed.Error("invalid_brief", "the brief is empty or too long")
         return Parsed.Ok(Request(m, brief, newLogin))
+    }
+
+    /** `usage` is the verb (first word) or `--usage` a flag; `--model` picks the model and defaults to codex, the ChatGPT-plan sector. */
+    private fun parseUsage(rest: List<String>): Parsed {
+        var model = "codex"
+        var i = 0
+        while (i < rest.size) {
+            when (val word = rest[i]) {
+                "--usage" -> Unit
+                "usage" -> if (i != 0) return Parsed.Error("invalid_arguments", "unknown argument $word for usage")
+                "--model" -> {
+                    val m = rest.getOrNull(i + 1)?.trim().orEmpty()
+                    if (m.isEmpty() || m.length > 40) return Parsed.Error("invalid_arguments", "--model needs the model name")
+                    model = m; i++
+                }
+                else -> return Parsed.Error("invalid_arguments", "unknown argument $word for usage")
+            }
+            i++
+        }
+        return Parsed.Usage(model)
     }
 
     /** The dispatched model's own reflection skill id, or null when [model] has none. */
