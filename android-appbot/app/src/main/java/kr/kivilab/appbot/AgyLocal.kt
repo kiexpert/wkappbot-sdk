@@ -25,6 +25,7 @@ internal class AgyLocal(
             program = File(files, "agy/antigravity"),
             workRoot = File(files, "agy/work"),
             home = home,
+            ledger = ledger(),
             install = { AgyRuntime.install(it) },
             run = { argv, cwd, h, ms, watch -> AgyRuntime.run(argv, cwd, h, ms, watch, env = shell() + judge()) },
             deliver = deliver,
@@ -52,6 +53,41 @@ internal class AgyLocal(
             }
         }
         return reply ?: failed("agy_unavailable", "the agy road gave no answer")
+    }
+
+    private fun ledger(): AgyUsageLedger = AgyUsageLedger(File(files, "agy/usage-events.jsonl"))
+
+    /**
+     * Read-only agy usage (`wkappbot_cli agent usage --model agy`): runs the CLI's own `usage --json` subcommand
+     * (agy 1.6.4 `Show account quota usage`) with the same program, HOME and environment the agy road uses, and adds the
+     * local measurements AgyDispatch recorded. The command's own log goes to a temporary file under the work folder (not
+     * the agy log folder) and is deleted right after; the CLI output is parsed by [AgyUsage] and never echoed.
+     */
+    fun usage(model: String = AgyUsage.MODEL): JSONObject {
+        val home = ExecTool.home(files)
+        val logDir = AgyHookLines.logDir(home)
+        val ledger = ledger()
+        val now = System.currentTimeMillis()
+        fun answer(quota: JSONObject) = AgyUsage.withLocal(
+            quota, ledger.lines(), logDir, now, AgyDispatch.activeSectors(), AgyDispatch.processBusy())
+        if (Distribution.PLAY) return answer(AgyUsage.unverified(model, "not_available_in_this_build",
+            "the Google Play build does not run the local agy CLI, so no agy usage is read"))
+        val bin = listOf(File(files, "agy/antigravity"), File(home, "agy/antigravity")).firstOrNull { it.isFile }
+            ?: return answer(AgyUsage.unverified(model, "agy_not_installed",
+                "the agy CLI is not installed on this phone (no antigravity program); no agy usage was read"))
+        val work = File(files, "agy/work").apply { mkdirs() }
+        // A unique file per call: two reads at once (or a killed process's leftover) can never share or delete each other's log.
+        val log = File(work, "agy-usage-cli-" + java.util.UUID.randomUUID().toString().take(8) + ".log")
+        val run = try {
+            AgyRuntime.run(AgyCommand.usageArgs(bin.path, log.path), work, home, AgyUsage.USAGE_MS, null,
+                env = shell() + judge())
+        } catch (e: Exception) {
+            return answer(AgyUsage.unverified(model, "usage_command_failed",
+                "the agy usage command could not start (${e.javaClass.simpleName}); no percentage was read"))
+        } finally {
+            log.delete()
+        }
+        return answer(AgyUsage.fromCliOutput(model, run.exit, run.timedOut, run.output, now))
     }
 
     /** The agy and codex PreToolUse hook. The bundled gate and script are written under the app files, then merged and read back. */

@@ -51,6 +51,10 @@ internal object AgyCommand {
 
     fun statusArgs(binary: String): List<String> = listOf(LINKER, binary, "login", "--status")
 
+    /** Read-only `antigravity usage --json` (agy 1.6.4 has this subcommand: "Show account quota usage"). The global
+     * `--log-file` flag comes before the subcommand so this read does not add a file to the agy log folder. */
+    fun usageArgs(binary: String, logFile: String): List<String> = listOf(LINKER, binary, "--log-file", logFile, "usage", "--json")
+
     /** Prints the sign-in URL, then waits for the authorization code on stdin. */
     fun signInArgs(binary: String): List<String> = listOf(LINKER, binary, "login", "--no-browser")
 
