@@ -152,4 +152,4 @@ if __name__ == "__main__":
         sys.exit(self_test())
     p = argparse.ArgumentParser()
     p.add_argument("--out", type=pathlib.Path, required=True)
-    sys.exit(run(p.parse_args()))
+    sys.exit(run(p.parse_args().out))
