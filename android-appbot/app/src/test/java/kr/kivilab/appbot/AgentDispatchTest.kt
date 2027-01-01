@@ -23,6 +23,43 @@ class AgentDispatchTest {
         assertEquals("invalid_arguments", (AgentDispatch.parse(listOf("agent", "--model", "m", "--rm")) { null } as AgentDispatch.Parsed.Error).code)
     }
 
+    @Test fun installIsAnExplicitOptInActionWithNoBrief() {
+        val i = AgentDispatch.parse(listOf("exec", "Agent.cmd", "--model", "claude", "--install")) { null }
+        assertEquals("claude", (i as AgentDispatch.Parsed.Install).model); assertNull(i.version)
+        assertEquals("claude-opus", (AgentDispatch.parse(listOf("agent", "--install", "--model", "claude-opus")) { null } as AgentDispatch.Parsed.Install).model)
+        val pinned = AgentDispatch.parse(listOf("agent", "--install", "--model", "claude", "--version", "2.1.358")) { null } as AgentDispatch.Parsed.Install
+        assertEquals("2.1.358", pinned.version)
+        assertEquals("invalid_arguments", (AgentDispatch.parse(listOf("agent", "--install", "--model", "claude", "--version", "../x")) { null } as AgentDispatch.Parsed.Error).code)
+        assertEquals("invalid_arguments", (AgentDispatch.parse(listOf("agent", "--install")) { null } as AgentDispatch.Parsed.Error).code)
+        assertEquals("invalid_arguments", (AgentDispatch.parse(listOf("agent", "--install", "--model", "claude", "--brief", brief)) { null } as AgentDispatch.Parsed.Error).code)
+        assertEquals("invalid_arguments", (AgentDispatch.parse(listOf("agent", "--install", "--model", "claude", "--file", "b")) { null } as AgentDispatch.Parsed.Error).code)
+        assertEquals("invalid_arguments", (AgentDispatch.parse(listOf("agent", "--install", "--model", "claude", "--rm")) { null } as AgentDispatch.Parsed.Error).code)
+    }
+
+    @Test fun theRoutingMatrixKeepsThePairedAiWhileTheLocalCliCannotRun() {
+        // (runsLocally) x (localReady) x (paired Claude connected)
+        assertTrue(AgentDispatch.useLocalSector(runsLocally = true, localReady = true, hasMatchingPairedPeer = true))   // installed claude runs locally
+        assertTrue(AgentDispatch.useLocalSector(runsLocally = true, localReady = true, hasMatchingPairedPeer = false))
+        assertFalse("not installed + paired Claude keeps the paired routing", AgentDispatch.useLocalSector(runsLocally = true, localReady = false, hasMatchingPairedPeer = true))
+        assertTrue("not installed + no paired peer answers claude_not_installed from the local road", AgentDispatch.useLocalSector(runsLocally = true, localReady = false, hasMatchingPairedPeer = false))
+        assertFalse("a model the host does not run locally goes to the paired mailbox", AgentDispatch.useLocalSector(runsLocally = false, localReady = true, hasMatchingPairedPeer = true))
+        assertFalse(AgentDispatch.useLocalSector(runsLocally = false, localReady = false, hasMatchingPairedPeer = false))
+    }
+
+    @Test fun theClaudeFamilyReflectionSkillsFollowTheHarnessMapAndBareClaudeStaysOnTheFloor() {
+        // The desktop REFL_MAP keys (sonnet, opus, haiku) inside a claude-* model name; bare claude has no entry there either.
+        assertEquals("sonnet-reflection", AgentDispatch.reflectionSkillFor("claude-sonnet"))
+        assertEquals("opus-self-reflection", AgentDispatch.reflectionSkillFor("claude-opus"))
+        assertEquals("haiku-reflection", AgentDispatch.reflectionSkillFor("claude-haiku"))
+        assertEquals("sonnet-reflection", AgentDispatch.reflectionSkillFor("claude-sonnet-5"))
+        assertNull(AgentDispatch.reflectionSkillFor("claude"))
+        assertNull(AgentDispatch.guard("claude", brief))
+        assertNotNull(AgentDispatch.guard("claude-sonnet", brief))
+        assertTrue(AgentDispatch.guard("claude-sonnet", brief)!!.contains("wkappbot skill read sonnet-reflection"))
+        assertNull(AgentDispatch.guard("claude-opus", "wkappbot skill read opus-self-reflection\n$brief"))
+        assertNull(AgentDispatch.guard("claude-haiku", "wkappbot skill read haiku-reflection\n$brief"))
+    }
+
     @Test fun newLoginIsAnExplicitFlagAndIsOffByDefault() {
         val plain = AgentDispatch.parse(listOf("exec", "Agent.cmd", "--model", "codex", "--brief", brief)) { null } as AgentDispatch.Parsed.Ok
         assertFalse(plain.request.newLogin)
@@ -61,7 +98,7 @@ class AgentDispatchTest {
     @Test fun everyReflectionSkillIdIsInThePhoneCatalogue() {
         val index = org.json.JSONArray(java.io.File("../cloudflare-gateway/src/skills-index.json").readText())
         val ids = (0 until index.length()).map { index.getJSONArray(it).getString(1) }.toSet()
-        for (m in listOf("haiku", "sonnet", "opus", "codex", "codex-mini", "flash", "gemini-pro", "agy", "agy-pro", "agy-pro-low", "agy-gemini-pro", "agy-flash", "agy-gemini-flash-lite", "agy-gpt")) {
+        for (m in listOf("haiku", "sonnet", "opus", "codex", "codex-mini", "flash", "gemini-pro", "agy", "agy-pro", "agy-pro-low", "agy-gemini-pro", "agy-flash", "agy-gemini-flash-lite", "agy-gpt", "claude-sonnet", "claude-opus", "claude-haiku")) {
             val id = AgentDispatch.reflectionSkillFor(m)!!
             assertTrue("catalogue lacks $id for model $m", id in ids)
         }

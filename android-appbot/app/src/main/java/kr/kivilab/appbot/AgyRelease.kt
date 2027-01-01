@@ -36,12 +36,12 @@ internal object AgyRelease {
         u.scheme == "https" && u.host == HOST && u.port == -1 && u.userInfo == null && u.rawPath.orEmpty().startsWith(PATH_PREFIX) && !url.contains("..")
     } catch (e: URISyntaxException) { false }
 
-    /** Streams [input] (the packed archive) into the entry at [dest]; a failure leaves neither [dest] nor its `.part` file. */
-    fun install(m: Manifest, input: InputStream, dest: File, maxPacked: Long = MAX_PACKED, maxUnpacked: Long = MAX_UNPACKED): Installed {
+    /** Streams [input] (the packed archive) into the entry [entry] (agy's `antigravity` by default; the Claude release passes its npm entry name) at [dest]; a failure leaves neither [dest] nor its `.part` file. */
+    fun install(m: Manifest, input: InputStream, dest: File, maxPacked: Long = MAX_PACKED, maxUnpacked: Long = MAX_UNPACKED, entry: String = ENTRY): Installed {
         val part = File(dest.parentFile, dest.name + ".part").also { it.delete() }
         val digest = MessageDigest.getInstance("SHA-512")
         var packed = 0L
-        var entry = -1L
+        var size = -1L
         try {
             val hashed = object : InputStream() {
                 override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 1) -1 else it[0].toInt() and 0xff }
@@ -55,14 +55,14 @@ internal object AgyRelease {
                     return n
                 }
             }
-            GZIPInputStream(hashed).use { entry = untar(it, part, maxUnpacked) }
+            GZIPInputStream(hashed).use { size = untar(it, part, maxUnpacked, entry) }
             val rest = ByteArray(8192); while (hashed.read(rest, 0, rest.size) > 0) Unit // trailing packed bytes are hashed too
             if (digest.digest().joinToString("") { "%02x".format(it) } != m.sha512) return fail(part, "digest_mismatch")
-            if (entry < 0) return fail(part, "entry_missing")
+            if (size < 0) return fail(part, "entry_missing")
             part.setExecutable(true, false)
             // Rename replaces an older program in one step; deleting it first would leave none when the rename fails.
             if (!part.renameTo(dest)) return fail(part, "rename_failed")
-            return Installed.Ok(dest, entry)
+            return Installed.Ok(dest, size)
         } catch (e: IOException) {
             return fail(part, e.message ?: "io_error")
         } catch (e: RuntimeException) {
@@ -72,8 +72,8 @@ internal object AgyRelease {
 
     private fun fail(part: File, code: String): Installed { part.delete(); return Installed.Failed(code) }
 
-    /** Walks a ustar stream: the one regular entry named exactly [ENTRY] (no path) goes to [part]; every other entry is skipped. Returns its size or -1. */
-    private fun untar(src: InputStream, part: File, maxUnpacked: Long): Long {
+    /** Walks a ustar stream: the one regular entry named exactly [name] (no path; agy's `antigravity`) goes to [part]; every other entry is skipped. Returns its size or -1. */
+    private fun untar(src: InputStream, part: File, maxUnpacked: Long, name: String): Long {
         val h = ByteArray(512)
         var total = 0L
         var entry = -1L
@@ -84,7 +84,7 @@ internal object AgyRelease {
             if (total > maxUnpacked) throw IOException("unpacked_too_large")
             val prefix = if (ascii(h, 257, 5) == "ustar") ascii(h, 345, 155) else ""
             val full = if (prefix.isEmpty()) ascii(h, 0, 100) else "$prefix/${ascii(h, 0, 100)}"
-            val wanted = entry < 0 && (h[156] == 0.toByte() || h[156] == '0'.code.toByte()) && full == ENTRY
+            val wanted = entry < 0 && (h[156] == 0.toByte() || h[156] == '0'.code.toByte()) && full == name
             if (wanted) { FileOutputStream(part).use { copy(src, size, it) }; entry = size } else copy(src, size, null)
             copy(src, (512L - size % 512L) % 512L, null)
         }
