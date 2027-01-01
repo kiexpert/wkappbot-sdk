@@ -1,0 +1,60 @@
+name: wkappbot-code selftest timing
+
+# One-off, on its own branch: only the selftest step of the harness QA, streamed, on the two desktop systems.
+on:
+  push:
+    branches: ['claude/selftest-measure-*']
+
+permissions:
+  contents: read
+
+env:
+  HARNESS_REF: eb71052515a1500305da0111bdebd1fc562fa608
+
+jobs:
+  selftest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/wkappbot-kih
+          ref: ${{ env.HARNESS_REF }}
+          token: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          path: kih
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6
+        with:
+          python-version: '3.x'
+      - name: python3 alias
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command python3 -ErrorAction SilentlyContinue)) {
+            $py = (Get-Command python).Source
+            Copy-Item $py (Join-Path (Split-Path $py) 'python3.exe')
+          }
+          python3 --version
+      - name: git identity
+        shell: bash
+        run: git config --global user.email ci@example.com; git config --global user.name ci
+      - name: wkappbot-code selftest, streamed
+        shell: bash
+        working-directory: kih
+        run: |
+          set +e
+          # Streamed while it runs, so a hang shows where it stands: case ids, times and verdicts only, no case descriptions.
+          log="$RUNNER_TEMP/wk-selftest.out"
+          bash wkappbot-code/selftest.sh --synthetic-only 2>&1 | tee "$log" | awk '
+            /selftest-progress\]/ { sub(/.*selftest-progress\] /, ""); split($0, w, " ")
+              if (w[1] == "END" && match($0, / (PASS|FAIL) dt=[0-9.]+/)) print ". END " w[2] substr($0, RSTART, RLENGTH)
+              else if (w[1] == "HUNG") { l = ""; if (match($0, /last case: [^ )]+/)) l = substr($0, RSTART, RLENGTH); print ". HUNG " w[2] " " l }
+              else print ". " substr($0, 1, 120)
+              fflush(); next }
+            /^(RESULT|SKIP)/ { print substr($0, 1, 200); fflush(); next }
+            /^FAIL/ { print substr($0, 1, 600); fflush() }'
+          rc=${PIPESTATUS[0]}; out=$(cat "$log")
+          r=$(printf '%s\n' "$out" | grep '^RESULT' | tail -1); echo "$r (rc=$rc)"; exit "$rc"
