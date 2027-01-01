@@ -1,0 +1,59 @@
+name: wkappbot-code on-load measurement
+
+# One-off, on its own branch: Windows, npm 11, mode full. Leg A packs the package as the install matrix does
+# (no scripts, no baked harness); leg B packs it the way npm-publish-wkappbot-code.yml does (prepack, mask, repack).
+on:
+  push:
+    branches: ['claude/onload-measure-*']
+
+permissions:
+  contents: read
+
+env:
+  KIH_REF: eb71052515a1500305da0111bdebd1fc562fa608
+  VERSION: '1.2.17'
+
+jobs:
+  leg:
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [A-as-matrix, B-as-publish]
+    name: leg ${{ matrix.leg }}
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      CELL_OS: windows-latest
+      NPM_MAJOR: '11'
+      MODE: full
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Pack the package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.KIH_PUSH_PAT || secrets.WKAPPBOT_CORE_PAT }}
+          LEG: ${{ matrix.leg }}
+        run: |
+          set -eu
+          tmp="$(cygpath -m "$RUNNER_TEMP")"
+          bash .github/scripts/clone-kih.sh >/dev/null
+          git -C kih fetch -q --depth 1 origin "$KIH_REF" && git -C kih checkout -q --detach "$KIH_REF"
+          mkdir -p "$tmp/tgz" "$tmp/x"
+          if [ "$LEG" = A-as-matrix ]; then
+            ( cd kih/wkappbot-code && npm pack -s --ignore-scripts --pack-destination "$tmp/tgz" >/dev/null 2>&1 )
+          else
+            ( cd kih/wkappbot-code && npm pack -s --pack-destination "$tmp/x" >/dev/null 2>&1 )
+            tar -xzf "$(cd "$tmp/x" && ls *.tgz | head -1 | sed "s|^|$RUNNER_TEMP/x/|" | cygpath -u -f -)" -C "$(cygpath -u "$tmp/x")"
+            python -I scripts/public-safety-mask.py "$tmp/x/package" >/dev/null 2>&1 || { echo "mask step failed"; exit 1; }
+            ( cd "$tmp/x/package" && npm pack -s --pack-destination "$tmp/tgz" >/dev/null 2>&1 )
+          fi
+          rm -rf kih
+          pkg="$(ls "$tmp"/tgz/*.tgz | head -1)"
+          baked="$(tar -tzf "$(cygpath -u "$pkg")" | grep -c '^package/harness/' || true)"
+          echo "MEASURE package leg=$LEG harness-folder-files=$baked"
+          echo "PACKAGE=$pkg" >> "$GITHUB_ENV"
+      - name: Install, measure, then doctor
+        run: node scripts/qa/onload-measure.mjs
