@@ -85,7 +85,7 @@ internal class McpDispatcher(
             // result below reaches rec?.reply, so the transcript always gets its tool_result row (no orphan tool_use).
             // Errors (out of memory and the like) are left to propagate as before.
             result(parsed?.opt("id") ?: JSONObject.NULL,
-                textResult("internal error while running the tool: " + e.javaClass.simpleName, true))
+                textResult("internal error: " + e.javaClass.simpleName + " (outcome unknown; check state before retrying)", true))
         } finally { if (playAction) backend.playEnd() }
         // before the recorder, so the session log never holds it either
         val safe = reply?.let { ScreenSecret.scrub(it, backend.liveSecret()) }
