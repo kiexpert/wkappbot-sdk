@@ -13,6 +13,7 @@ import android.os.PowerManager
 import android.provider.MediaStore
 import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import org.json.JSONArray
 import org.json.JSONObject
 
