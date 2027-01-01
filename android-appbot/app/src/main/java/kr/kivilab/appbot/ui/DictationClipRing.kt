@@ -68,6 +68,9 @@ internal data class DictationClipSummary(
     /** Queue drops and encode failures since this app process started; counts only. */
     val dropped: Long = 0,
     val failed: Long = 0,
+    /** Filler-only and non-speech (snore, silence, too short) clips kept out of the ring; counts only. */
+    val skippedFiller: Long = 0,
+    val skippedNonspeech: Long = 0,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("count", count)
@@ -80,6 +83,8 @@ internal data class DictationClipSummary(
         .put("latest_format", latestFormat ?: JSONObject.NULL)
         .put("dropped", dropped)
         .put("failed", failed)
+        .put("skipped_filler", skippedFiller)
+        .put("skipped_nonspeech", skippedNonspeech)
         .put("scope", "app_private_no_backup")
 
     companion object {
@@ -87,10 +92,12 @@ internal data class DictationClipSummary(
     }
 }
 
-/** Process-wide clip worker counters (no audio, no text). Shown as `clip_ring.dropped` / `failed`. */
+/** Process-wide clip counters (no audio, no text). Shown as `clip_ring.dropped`, `failed`, `skipped_filler`, `skipped_nonspeech`. */
 internal object DictationClipTelemetry {
     val dropped = AtomicLong(0)
     val failed = AtomicLong(0)
+    val skippedFiller = AtomicLong(0)
+    val skippedNonspeech = AtomicLong(0)
 }
 
 /** One encoder candidate: writes 16-bit mono PCM [count] samples into [out] and returns the byte count, or null. */
@@ -378,11 +385,18 @@ internal class DictationClipRingStore(
  * Hands finalized sentence audio to the store on one background thread. [offer] runs on the dictation
  * worker and never waits for encoding or disk I/O; it copies the sentence PCM before returning because
  * the caller wipes its own buffer right after. A full queue or any encoder failure only drops a clip.
+ *
+ * Before anything is copied or queued, [guard] decides whether the clip is a spoken sentence at all:
+ * filler-only lines and non-speech (snore, hum, silence, too short) are skipped and counted in
+ * [skippedFiller]/[skippedNonspeech] instead of being stored. A guard that throws keeps the clip
+ * (fail-open): a guard defect must never drop a real sentence, and it can never reach dictation.
  */
 internal class DictationClipArchiver(
     private val store: DictationClipRingStore,
     private val maxPending: Int = 8,
     executor: ExecutorService? = null,
+    private val guard: (text: String, pcm: ShortArray, count: Int) -> DictationClipSpeechGuard.Verdict =
+        { text, pcm, count -> DictationClipSpeechGuard.evaluate(text, pcm, count) },
 ) : AutoCloseable {
     private val owned = executor == null
     private val worker: ExecutorService = executor ?: Executors.newSingleThreadExecutor { runnable ->
@@ -392,14 +406,32 @@ internal class DictationClipArchiver(
     private val savedCount = AtomicLong(0)
     private val droppedCount = AtomicLong(0)
     private val failedCount = AtomicLong(0)
+    private val skippedFillerCount = AtomicLong(0)
+    private val skippedNonspeechCount = AtomicLong(0)
     private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
 
     val saved: Long get() = savedCount.get()
     val dropped: Long get() = droppedCount.get()
     val failed: Long get() = failedCount.get()
+    val skippedFiller: Long get() = skippedFillerCount.get()
+    val skippedNonspeech: Long get() = skippedNonspeechCount.get()
 
     fun offer(id: String, atMs: Long, text: String, pcm: ShortArray, count: Int) {
         if (closed.get() || count <= 0 || count > pcm.size) return
+        // Filler and non-speech clips are rejected before the PCM copy and before a queue slot is taken.
+        val verdict = try { guard(text, pcm, count) } catch (_: Throwable) {
+            DictationClipSpeechGuard.Verdict.KEEP
+        }
+        if (verdict != DictationClipSpeechGuard.Verdict.KEEP) {
+            if (verdict == DictationClipSpeechGuard.Verdict.SKIP_FILLER) {
+                skippedFillerCount.incrementAndGet()
+                DictationClipTelemetry.skippedFiller.incrementAndGet()
+            } else {
+                skippedNonspeechCount.incrementAndGet()
+                DictationClipTelemetry.skippedNonspeech.incrementAndGet()
+            }
+            return
+        }
         if (pending.incrementAndGet() > maxPending) {
             pending.decrementAndGet()
             droppedCount.incrementAndGet()

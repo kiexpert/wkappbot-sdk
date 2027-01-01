@@ -529,6 +529,13 @@ private fun DictationClipRingCard() {
                 else "문장 ${s.count}개 / 최대 ${s.max}개 · ${s.totalBytes / 1024} KB · 폰 안에만 보관하고 밖으로 보내지 않아요",
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("settings_clip_ring_summary"),
             )
+            if (s != null && (s.skippedFiller > 0 || s.skippedNonspeech > 0)) {
+                Text(
+                    "제외됨: 추임새 ${s.skippedFiller}개 · 코골이/비발화 ${s.skippedNonspeech}개",
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                    modifier = Modifier.testTag("settings_clip_ring_skipped"),
+                )
+            }
             clips.forEach { clip ->
                 val time = remember(clip.atMs) {
                     java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.KOREA).format(java.util.Date(clip.atMs))
