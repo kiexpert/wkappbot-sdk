@@ -7,10 +7,25 @@ class BrowserOpenRouteTest {
     @Test fun defaultReusesSdkAndExplicitFlagCreatesTab() {
         val base = listOf("cdp", "open", "https://example.com/a")
         assertEquals(1, BrowserOpenRoute.parse(base)!!.slot)
+        assertNull(BrowserOpenRoute.parse(base)!!.mode)
         assertEquals(0, BrowserOpenRoute.parse(base + "--new-tab")!!.slot)
         assertEquals(7, BrowserOpenRoute.parse(base + listOf("--tab", "7"))!!.slot)
         assertEquals(9, BrowserOpenRoute.parse(base + listOf("--new-tab", "9"))!!.slot)
         assertNull(BrowserOpenRoute.parse(base + listOf("--tab", "10")))
+    }
+
+    @Test fun theModeFlagSelectsDesktopOrMobileForThatTab() {
+        val base = listOf("cdp", "open", "https://example.com/a")
+        assertEquals(BrowserMode.MOBILE, BrowserOpenRoute.parse(base + listOf("--mode", "mobile"))!!.mode)
+        assertEquals(BrowserMode.DESKTOP, BrowserOpenRoute.parse(base + listOf("--mode", "desktop"))!!.mode)
+        val both = BrowserOpenRoute.parse(base + listOf("--tab", "3", "--mode", "mobile"))!!
+        assertEquals(3, both.slot); assertEquals(BrowserMode.MOBILE, both.mode)
+        val reversed = BrowserOpenRoute.parse(base + listOf("--mode", "mobile", "--new-tab", "5"))!!
+        assertEquals(5, reversed.slot); assertEquals(BrowserMode.MOBILE, reversed.mode)
+        assertNull(BrowserOpenRoute.parse(base + listOf("--mode", "tablet")))
+        assertNull(BrowserOpenRoute.parse(base + listOf("--mode")))
+        assertNull(BrowserOpenRoute.parse(base + listOf("--mode", "mobile", "--mode", "desktop")))
+        assertNull(BrowserOpenRoute.parse(base + listOf("--tab", "2", "--tab", "3")))
     }
 
     @Test fun rejectsUnknownFlagsMalformedTargetsAndCredentials() {
@@ -31,6 +46,10 @@ class BrowserOpenRouteTest {
         assertTrue(why("https://a.test", "--unknown").contains("모르는 옵션"))
         assertTrue(why("https://a.test", "--tab", "10").contains("0~9"))
         assertTrue(why("https://a.test", "--tab", "10").endsWith(BrowserOpenRoute.USAGE))
+        assertTrue(why("https://a.test", "--mode", "tablet").contains("desktop 또는 mobile"))
+        assertTrue(why("https://a.test", "--mode").contains("desktop 또는 mobile"))
+        assertTrue(why("https://a.test", "--tab", "2", "--tab", "3").contains("하나만"))
+        assertTrue(BrowserOpenRoute.USAGE.contains("--mode desktop|mobile"))
     }
 
     @Test fun autoUsesFirstFreeSlotBeforeReusingAnything() {
