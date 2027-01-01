@@ -94,7 +94,15 @@ internal object ExecGhAuth {
     private val TOKEN_VERBS = setOf("api", "cache", "gist", "gpg-key", "issue", "label", "org", "pr", "project", "release",
         "repo", "ruleset", "run", "search", "secret", "ssh-key", "status", "variable", "workflow")
 
+    /**
+     * `gh event listen`, the one `event` form that carries the sign-in. Both words come first, as the guard requires: gh
+     * takes the word after a flag it does not know yet as that flag's value, so a flag between them can select another
+     * subcommand (`event subscription` manages the account's subscriptions).
+     */
+    private fun eventListen(args: List<String>) = args.size >= 2 && args[0] == "event" && args[1] == "listen"
+
     fun mayCarryToken(args: List<String>): Boolean {
+        if (eventListen(args)) return true
         val verb = args.getOrNull(verbIndex(args))?.lowercase() ?: return false
         if (verb in TOKEN_VERBS) return true
         return verb == "auth" && args.drop(verbIndex(args) + 1).firstOrNull { !it.startsWith("-") }?.lowercase() == "status"
@@ -146,6 +154,9 @@ internal object ExecGhAuth {
         val at = verbIndex(args)
         val verb = args.getOrNull(at)?.lowercase() ?: return false
         val rest = args.drop(at + 1)
+        // A write on purpose: it creates a 24 hour subscription on the owner's account, so it needs the owner's approval,
+        // and the gateway's read-only mode would refuse the POST that creates it.
+        if (eventListen(args)) return true
         if (verb == "api") return apiWrites(rest)
         if (verb == "search" || verb == "status") return false
         if (verb !in TOKEN_VERBS && verb != "auth") return false // never carries the sign-in
