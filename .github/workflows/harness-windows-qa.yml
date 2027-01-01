@@ -816,7 +816,17 @@ jobs:
           # Needs node, npm and python3 (aliased above). Drives the OpenCode plugin the way OpenCode does, plus the
           # installer, doctor, update and config parts with every network part mocked.
           set +e   # the runner's bash -e would exit on the failing $( ) before any FAIL line is printed
-          out=$(bash wkappbot-code/selftest.sh --synthetic-only 2>&1); rc=$?
+          # Streamed while it runs, so a hang shows where it stands: case ids, times and verdicts only, no case descriptions.
+          log="$RUNNER_TEMP/wk-selftest.out"
+          bash wkappbot-code/selftest.sh --synthetic-only 2>&1 | tee "$log" | awk '
+            /selftest-progress\]/ { sub(/.*selftest-progress\] /, ""); split($0, w, " ")
+              if (w[1] == "END" && match($0, / (PASS|FAIL) dt=[0-9.]+/)) print ". END " w[2] substr($0, RSTART, RLENGTH)
+              else if (w[1] == "HUNG") { l = ""; if (match($0, /last case: [^ )]+/)) l = substr($0, RSTART, RLENGTH); print ". HUNG " w[2] " " l }
+              else print ". " substr($0, 1, 120)
+              fflush(); next }
+            /^(RESULT|SKIP)/ { print substr($0, 1, 200); fflush(); next }
+            /^FAIL/ { print substr($0, 1, 600); fflush() }'
+          rc=${PIPESTATUS[0]}; out=$(cat "$log")
           # a FAIL detail can span lines: print each FAIL line plus its continuation up to the next PASS/FAIL/RESULT line
           printf '%s\n' "$out" | awk '/^(PASS|FAIL|RESULT)/{f=0} /^FAIL/{f=1} f||/^RESULT/' | cut -c1-600
           # a row that sits at its own time limit is a hang, not a wrong answer: name every row of 10 s or more
