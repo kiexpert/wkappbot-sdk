@@ -17,5 +17,4 @@ jobs:
     - name: Enforce license permissions
       env:
         GH_LICENSE_TOKEN: ${{ secrets.GH_LICENSE_TOKEN }}
-        SLACK_BOT_TOKEN:  ${{ secrets.SLACK_BOT_TOKEN }}
       run: python3 .github/scripts/license_enforcer.py
