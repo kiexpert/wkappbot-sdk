@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Poll dictation_status once while the app runs in its SHIPPED default mode (no external_asr_opt_in).
-Default mode is the pure wkhush acoustic path: no whisper.cpp, no SenseVoice/Zipformer live words and no
-fusion may be loaded or counted, while the native wkhush acoustic tracker is fed every frame.
+"""Poll dictation_status once while the app runs in its SHIPPED mode: pure wkhush acoustic path.
+The external-ASR opt-in was removed; proof.sh even stages the legacy external_asr_opt_in=true setting and old model
+files, which must be ignored fail-closed: no whisper.cpp, no SenseVoice/Zipformer live words, no fusion, no live
+text, while the native wkhush acoustic tracker is fed every frame.
 No arguments: offline self-test. Reports hold counts and state names only, never recognized text."""
 import argparse, json, os, pathlib, subprocess, sys, time, urllib.request
 

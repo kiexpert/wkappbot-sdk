@@ -160,6 +160,18 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         return r.skills.isNotEmpty() && r.skills.keys.all { st.read[it] == r.version }
     }
 
+    /**
+     * The skills lock is satisfied for [session] by any evidence [missingRequiredSkills] accepts: its own read, the opt-in
+     * pairing receipt, or the sealed receipt in the AI app's session file. Such a session (a per-session-call app that
+     * passed by file receipt) is NOT demanded to make the subscribe call — [onloadRead] alone keeps demanding it, as
+     * before — but when it calls `ai_recv` itself the subscribe call and its follow/wake-target registration are
+     * credited ([McpActionGate.check] and McpDispatcher's subscribe line).
+     */
+    @Synchronized fun readSatisfied(session: String): Boolean {
+        val r = required ?: return onloadRead(session)
+        return r.skills.isNotEmpty() && missingRequiredSkills(session, r).isEmpty()
+    }
+
     private val onloadServed = ConcurrentHashMap.newKeySet<String>()
     private val subscribedSessions = ConcurrentHashMap.newKeySet<String>()
 
@@ -191,8 +203,13 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         if (phoneNotices && caller != null && isSubscribe(tool, argv)) creditSubscribe(caller)
         val decision = locks(session, tool, args)
         // The subscribe step is owed only once every other lock is satisfied, so no tool skips a lock and none points back at another.
-        if (decision !is Decision.Allow || !phoneNotices || session == null || subscribed(session) || !onloadRead(session)) return decision
+        if (decision !is Decision.Allow || !phoneNotices || session == null || subscribed(session)) return decision
+        val ownRead = onloadRead(session)
+        // A session that passed the skills lock by a pairing or file receipt is never refused for the subscribe call; when
+        // it calls ai_recv itself that call is credited (markSubscribed + NoticeFollow.follow(detect = true)).
+        if (!ownRead && !readSatisfied(session)) return decision
         if (isSubscribe(tool, argv)) { markSubscribed(session); return decision }
+        if (!ownRead) return decision
         if (opensBeforeSubscribe(tool, argv)) return decision
         if (caller != null && owedByCaller.size < MAX_SESSIONS) owedByCaller.getOrPut(caller) { ConcurrentHashMap.newKeySet() }.add(session)
         return refuse(session, "subscribe", SUBSCRIBE_TEXT)
