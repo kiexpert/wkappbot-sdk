@@ -69,6 +69,7 @@ internal object BrowserSlotNotificationCore {
     fun titleOf(title: String?, url: String?, status: TabStatus? = null): String? {
         if (title.isNullOrBlank()) return null
         if (status == TabStatus.LOGIN) return null
+        if (status == TabStatus.LOADING) return null // the WebView's title can still be the previous page while a new one loads
         val u = url.orEmpty().trim()
         if (u.startsWith("data:", ignoreCase = true)) return null // never the data: page body as a title
         val host = runCatching { java.net.URI(u).host }.getOrNull()

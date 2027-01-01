@@ -54,7 +54,9 @@ internal object BrowserSlotNotifications {
         val app = ctx.applicationContext
         onMain {
             val nm = manager(app) ?: return@onMain
-            val live = state.slots.keys.map { BrowserSlotNotificationCore.idOf(it) } + BrowserSlotNotificationCore.summaryId()
+            // The group summary (7800) is only kept while two or more live cards need it.
+            val live = state.slots.keys.map { BrowserSlotNotificationCore.idOf(it) } +
+                (if (state.slots.size >= 2) listOf(BrowserSlotNotificationCore.summaryId()) else emptyList())
             val top = BrowserSlotNotificationCore.ID_BASE + BrowserSlotNotificationCore.MAX_SLOT
             val active = runCatching { nm.activeNotifications }.getOrNull().orEmpty()
             for (n in active) {

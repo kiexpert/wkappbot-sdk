@@ -348,13 +348,13 @@ class MainActivity : ComponentActivity() {
         }
         val hasDebugUpdateOverride = intent.hasExtra("debug_update_base_url")
         applyDebugIntentOverrides(intent)
-        requestSlotFromNotification(intent)
         if (hasDebugUpdateOverride && DeviceChecks.isDebugBuild(this)) {
             if (intent.getBooleanExtra("debug_update_metadata_only", false)) UpdateManager.checkMetadata(this)
             else UpdateManager.checkNow(this, automatic = intent.getBooleanExtra("debug_update_automatic_stage", false))
         }
         // A slot card or lens tap asked for a tab to be shown: make sure the home tab strip is the screen that receives it.
-        if (BrowserController.openSlotRequest.value != null) screen = Screen.HOME
+        // Only THIS intent carrying the card's extra moves the screen; a leftover request or any other intent does not.
+        if (requestSlotFromNotification(intent)) screen = Screen.HOME
         refreshAll()
     }
 

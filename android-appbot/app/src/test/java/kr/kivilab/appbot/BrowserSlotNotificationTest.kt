@@ -64,6 +64,7 @@ class BrowserSlotNotificationTest {
         }
         // Fail-closed: a sign-in state, an unparseable address and a title that is just the URL show no title.
         assertNull(titleOf("Account owner", "https://example.com/", TabStatus.LOGIN))
+        assertNull(titleOf("Previous page title", "https://example.com/", TabStatus.LOADING)) // loading never shows the last page's title
         assertNull(titleOf("Account owner", "not a url"))
         assertNull(titleOf("https://example.com/private?a=1#b=2", "https://example.com/private"))
         assertNull(titleOf("data page body", "data:text/html,secret"))
