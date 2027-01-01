@@ -73,7 +73,11 @@ check("a gateway read receipt under the opt-in is recorded", receipt(S3, "v-pair
 S4 = init("pair-d")
 check("opt-in on: a fresh session of the SAME pairing passes skills-lock and is stopped only by intent-lock", lock(S4) == "intent-lock")
 call(S4, "wkappbot_cli", {"args": ["skill", "search", "prove", "pairing", "ttl"]})
-check("the same session opens after its own 3-word skill search (intent-lock stays per session)", lock(S4) is None)
+# A fresh session that passed the skills lock by the pairing receipt still owes the one subscribe call (#1796 follow-up).
+val owedSubscribeCall = lock(S4) == "subscribe-lock"
+call(S4, "ai_recv", {"timeoutMs": 0})
+check("the same session opens after its own 3-word skill search and the one subscribe call (intent-lock stays per session)",
+      owedSubscribeCall && lock(S4) is None)
 
 # 3. Another pairing never shares the receipt.
 _, _, second = req("/admin/token", {"name": "pair-other"})
