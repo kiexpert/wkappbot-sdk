@@ -38,6 +38,7 @@ class DictationModelDownloadTest {
         assertFalse(DictationAsrPolicy.needsWhisperAsrModel(DictationAsrPolicy.Mode.WKHUSH_ONLY))
         assertTrue(DictationAsrPolicy.needsWhisperAsrModel(DictationAsrPolicy.Mode.EXTERNAL_ASR_OPT_IN))
         assertTrue(DictationAsrPolicy.needsVadModel(DictationAsrPolicy.Mode.WKHUSH_ONLY))
+    }
 
     @Test fun onlyTrustedHttpsEndpoints() {
         assertTrue(DictationModelDownload.allowed(URI("https://huggingface.co/a")))
