@@ -789,16 +789,25 @@ class McpServer : Service() {
         override fun runsLocally(model: String) = AgyCommand.isLocal(model) || ChatGptDispatch.isLocal(model)
         override fun localReady(model: String) = !ChatGptDispatch.isLocal(model) || chatGpt.ready()
         private val chatGpt by lazy { ChatGptLocal(this@McpServer.filesDir) }
+        private val agy by lazy {
+            AgyLocal(this@McpServer.filesDir, ::assetText, ::installedVersion, { JudgeBroker.environment(applicationContext) },
+                { ShellTool.childEnvironment(applicationContext) })
+        }
         override fun localSector(model: String, brief: String, newLogin: Boolean, cli: SectorCli, deliver: (String) -> Unit) =
             if (ChatGptDispatch.isLocal(model)) chatGpt.start(brief, newLogin, cli, deliver)
-            else AgyLocal(this@McpServer.filesDir, ::assetText, ::installedVersion, { JudgeBroker.environment(applicationContext) },
-                { ShellTool.childEnvironment(applicationContext) }).start(model, brief, deliver)
+            else agy.start(model, brief, deliver)
+        /** The agy section beside the codex answer (and the whole answer for `--model agy`); an unexpected failure stays honest. */
+        private fun agyUsage(model: String = AgyUsage.MODEL): JSONObject = try {
+            agy.usage(model)
+        } catch (e: Exception) {
+            AgyUsage.unverified(model, "usage_read_failed",
+                "the agy usage could not be read (${e.javaClass.simpleName}); no percentage was read")
+        }
         override fun agentUsage(model: String): JSONObject = when {
-            ChatGptDispatch.isLocal(model) -> chatGpt.usage()
-            AgyCommand.isLocal(model) -> AgentUsage.unverified(model, "no_local_usage_source",
-                "the agy CLI reports no usage percentage on this phone; only the codex ChatGPT plan has a usage source")
+            ChatGptDispatch.isLocal(model) -> AgyUsage.attach(chatGpt.usage(), agyUsage())
+            AgyCommand.isLocal(model) -> agyUsage(model)
             else -> AgentUsage.unverified(model, "no_local_usage_source",
-                "this phone reads usage only for its codex ChatGPT plan; --model $model has no usage source here")
+                "this phone reads usage only for its codex ChatGPT plan and agy CLI; --model $model has no usage source here")
         }
         override fun skillCommand(argv: List<String>) = SkillCatalogue.answer(argv)
         private fun assetText(name: String): String? = try {
@@ -973,7 +982,7 @@ class McpServer : Service() {
             .put(tool("core_status", "Report the active Android runtime version and origin"))
             .also { arr -> (updateTools() + AppSettingsTools.schemas() + GitHubTools.schemas()).forEach { arr.put(it) } }
             .also { arr -> TASK_TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
-            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Bundled GitHub CLI: send an ARGV ARRAY [\"exec\",\"gh\",\"<args>...\"] (e.g. pr list, auth status, api ...); the harness judges it as a gh line before the app's bundled gh runs. Read-only dictation diagnostics: dictation status, model-status, review-status, archive-status. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI. To start a sector send an ARGV ARRAY with background true: [\"exec\",\"Agent.cmd\",\"--model\",\"agy\",\"--brief\",\"<text holding three wkappbot skill read lines, one of them the model's own reflection skill such as agy-root-reflection>\"]; it returns a task_id at once, read it with task_status, then the answer with ai_recv. A ChatGPT-plan sector (--model codex) that needs the owner's sign-in answers with one sign-in address; add --new-login after --model codex only to replace a waiting address with a fresh one (the old address stops working). Read-only usage: send an ARGV ARRAY [\"agent\",\"usage\"] or [\"exec\",\"Agent.cmd\",\"--usage\"] (optionally --model codex|agy, default codex): it returns the server-reported Codex weekly/5h remainingPct, reset time and source, or status unverified with a reason and no percentage when no signed-in usage source answers.", JSONObject()
+            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Bundled GitHub CLI: send an ARGV ARRAY [\"exec\",\"gh\",\"<args>...\"] (e.g. pr list, auth status, api ...); the harness judges it as a gh line before the app's bundled gh runs. Read-only dictation diagnostics: dictation status, model-status, review-status, archive-status. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI. To start a sector send an ARGV ARRAY with background true: [\"exec\",\"Agent.cmd\",\"--model\",\"agy\",\"--brief\",\"<text holding three wkappbot skill read lines, one of them the model's own reflection skill such as agy-root-reflection>\"]; it returns a task_id at once, read it with task_status, then the answer with ai_recv. A ChatGPT-plan sector (--model codex) that needs the owner's sign-in answers with one sign-in address; add --new-login after --model codex only to replace a waiting address with a fresh one (the old address stops working). Read-only usage: send an ARGV ARRAY [\"agent\",\"usage\"] or [\"exec\",\"Agent.cmd\",\"--usage\"] (optionally --model codex|agy, default codex): codex returns the server-reported Codex weekly/5h remainingPct, reset time and source, or status unverified with a reason and no percentage when no signed-in usage source answers, and carries an \"agy\" section beside those fields; --model agy returns the agy CLI's own quota (`antigravity usage --json`, weekly/5h per model group) plus local counters (starts/outcomes/agy_busy/429 backoff), with unmeasured items marked available:false.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
                     .put(JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))))))

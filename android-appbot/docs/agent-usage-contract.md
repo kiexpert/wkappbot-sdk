@@ -77,3 +77,79 @@ The sector's `renew()`, the sector's 401 retry and `ChatGptUsage.fetch` all call
 beside a sector can never spend the single-use refresh token twice or overwrite a newer sign-in with an older one. A
 completed browser sign-in exchanges its code outside the lock and saves through `ChatGptPlanAuth.saveSignIn` under the same
 lock, so a renewal that was already in flight cannot overwrite the newer sign-in.
+
+## `agy` section (Antigravity CLI)
+
+Implementation: `AgyUsage.kt`, `AgyLocal.kt`, `AgyDispatch.kt`, `AgyCommand.kt`, `McpServer.kt`.
+Tests: `android-appbot/app/src/test/java/kr/kivilab/appbot/AgyUsageTest.kt`.
+
+`agent usage` (default `codex`) keeps every codex field exactly as it was and adds an **`agy`** object beside them. `--model agy`
+(or any `agy*` alias) returns that object as the top-level answer (with `model` echoing the requested name). A codex answer never
+loses or changes a field because the agy section was added.
+
+### Quota: the CLI's own `usage` subcommand (`source: "agy-cli-usage"`)
+
+Measured on the phone with agy 1.6.4: `antigravity help` lists `usage  Show account quota usage`. The app runs
+`/system/bin/linker64 <agy binary> --log-file <files>/agy/work/agy-usage-cli.log usage --json` with the same HOME, work folder and
+environment as an agy sector, a 30 s ceiling, and deletes the temporary CLI log right after. The global `--log-file` flag
+sits before the subcommand so this read does not add a file to the agy log folder.
+
+The JSON answer's `command.data.groups[].buckets[]` is the only source of percentages:
+
+- each group has a `name` (e.g. `Gemini Models`, `Claude and GPT models`) and buckets with `window` (`weekly` / `5h`),
+  `remaining_fraction` (0..1) and `reset_time` (ISO-8601 UTC, optional);
+- `remainingPct = round2(remaining_fraction * 100)`, `usedPct = round2(100 - remainingPct)`. A fraction that is not a finite
+  number in `0..1` is **dropped** (never clamped, never derived). A `reset_time` outside 1..2100-01-01 is dropped;
+- `weekly` → `windowMinutes: 10080`, `5h` → `windowMinutes: 300` (`kind: "weekly" | "fiveHour"`); any other window name is
+  `kind: "window"` with no guessed length. Withholding a length is not a percentage;
+- `groups[]` keeps one entry per model family: `{name, weekly, fiveHour, windows[]}`. `windows[]` is every bucket flattened,
+  each carrying `group` and `kind`. The top-level `weekly` / `fiveHour` are the first bucket of that kind in the first group
+  (the Gemini group for the default `agy` models); each window also names its `group` and, when safe, its `bucketId`;
+- `message` is a one-line summary per group. The CLI's free-text `response`, raw stdout, log lines and any text outside a
+  group/bucket's `name` / `id` are never copied into the answer, so a sign-in URL, one-time code or e-mail can never leak.
+
+`status: "verified"`, `available: true` only when at least one bucket carried a readable fraction. Anything else is
+`status: "unverified"`, `available: false`, `weekly`/`fiveHour` = `null`, empty `groups[]`/`windows[]`, a `reason` and a message:
+
+- `not_available_in_this_build` (Google Play build), `agy_not_installed` (no antigravity program);
+- `usage_command_timeout`, `usage_command_exit_<code>`, `not_signed_in` (exit != 0 with a not-signed-in message),
+  `usage_command_failed`, `invalid_usage_response`, `usage_command_status_<STATUS>` (the JSON's `status` is not `SUCCESS`),
+  `no_usage_in_response` (no valid bucket), `usage_read_failed`.
+
+### Local measurements (`measured`) and honest gaps (`unmeasured`)
+
+`AgyDispatch` writes an append-only local event file `<files>/agy/usage-events.jsonl` (best-effort; a write failure never
+changes or stops a sector): `refused{code}` for every refusal (including `agy_busy` from the two-sector cap and the
+one-process slot, `needs_login`, `hooks_not_ready`, `install_failed`, `status_failed`, `hooks_not_logged`),
+`start{sector}` when a sector starts, and `end{sector, outcome}` (`ok | failed | timeout | stopped | needs_login`) when it
+finishes. When the agy output carries a spent-quota / rate-limit phrase (`Individual quota reached`, `RESOURCE_EXHAUSTED`,
+`quota ... exceeded`, `usage limit`, `rate limit`, `too many requests`) or an HTTP 429 next to an HTTP/rate-limit word, the
+`end` event adds `rateLimited: true` and, only when the text states `Resets in NhMm` (the harness's existing family-quota
+wording), `resetAt` (Unix seconds).
+
+`measured` in every agy answer (verified or not) counts only those recorded facts and live state:
+
+- `today` / `total`: `starts`, `ok`, `failed`, `timeout`, `stopped`, `needsLogin`, `busyRefusals`, `rateLimitHits`
+  (today = the device's local date);
+- `last`: `startAt`, `endAt`, `busyRefusalAt`, `rateLimitAt`, `outcome`; `since`: first recorded event;
+- `backoff`: `active` and `until` when the last rate-limit hit reported a reset time (`available: true`), else
+  `available: false, status: "unmeasured"` with `reset_time_not_reported_by_agy` / `reset_time_out_of_range`;
+- `now`: `runningSectors` (live agy sector count) and `processRunning` (single-process slot held);
+- `agyCliLogs`: the agy CLI's own `cli-*.log` files under `<home>/.gemini/antigravity-cli/log` — `total`, `today`,
+  `latestAt`; `available: false, status: "unmeasured", reason: "agy_log_dir_missing"` when there is no such folder.
+
+`unmeasured` always says what is not available and why, never with a guessed number:
+
+- `quota` (`available: false, status: "unmeasured"`) when the quota read was not verified, with the same reason code;
+- `backoffUntil` when the backoff reset time is unknown;
+- `agyCliLogs` when the log folder is missing or unreadable;
+- `historyBeforeLedger` — sector starts/outcomes, `agy_busy` refusals and rate-limit hits were not recorded before the build
+  that writes the ledger; those earlier events are not reconstructed;
+- `perModelQuota` (`agy_cli_reports_quota_per_model_group_only`) — the CLI reports quota per model group
+  (`Gemini Models`, `Claude and GPT models`), never per individual model;
+- `tokenUsage` (`agy_usage_command_reports_no_token_count`) — the `usage` command's token counters are not a usage figure
+  and are not shown as one.
+
+`agy_busy` and 429 history are measured from the ledger onward; the agy CLI itself exposes no usage percentage outside
+`usage --json` and logs no quota values (`quota_manager.go: doRefreshQuota: starting reload` only), so no percentage is read
+or inferred from its logs or its OAuth token file.

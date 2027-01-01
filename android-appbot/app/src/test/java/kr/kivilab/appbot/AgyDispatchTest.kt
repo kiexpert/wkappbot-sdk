@@ -1,6 +1,7 @@
 package kr.kivilab.appbot
 
 import java.io.File
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -58,7 +59,8 @@ class AgyDispatchTest {
     private fun tasks(f: Fakes) = f.runs.filter { it.contains("-p") }.map { it[it.indexOf("-p") + 1] }
 
     private fun dispatch(f: Fakes, play: Boolean = false, programExists: Boolean = true, queue: MutableList<() -> Unit>? = null,
-                         hooks: () -> FamilyHookResult = { FamilyHookResult.Ready }): AgyDispatch {
+                         hooks: () -> FamilyHookResult = { FamilyHookResult.Ready },
+                         ledger: AgyUsageLedger? = null): AgyDispatch {
         val program = File(tmp, "antigravity-${System.nanoTime()}").also { if (programExists) it.writeText("bin") }
         return AgyDispatch(
             play = play,
@@ -72,7 +74,40 @@ class AgyDispatchTest {
             background = { task -> if (queue != null) queue += { task() } else task() },
             hooks = hooks,
             proof = proof(f),
+            ledger = ledger,
         )
+    }
+
+    @Test fun theLedgerRecordsBusyRefusalsStartsAndOutcomesForUsage() {
+        val f = Fakes()
+        val ledger = AgyUsageLedger(File(tmp, "usage-events.jsonl"))
+        val queue = mutableListOf<() -> Unit>()
+        val d = dispatch(f, queue = queue, ledger = ledger)
+        assertTrue(start(d)[0] is AgyDispatch.Reply.Started)
+        assertTrue(start(d)[0] is AgyDispatch.Reply.Started)
+        assertEquals("agy_busy", (start(d)[0] as AgyDispatch.Reply.Refused).code)
+        val mid = ledger.lines().map { JSONObject(it) }
+        assertEquals(1, mid.count { it.optString("e") == "refused" && it.optString("code") == "agy_busy" })
+        assertEquals(2, mid.count { it.optString("e") == "start" })
+        assertTrue("no end is recorded while the sectors are parked", mid.none { it.optString("e") == "end" })
+        queue.removeAt(0)(); queue.removeAt(0)()
+        val done = ledger.lines().map { JSONObject(it) }
+        assertEquals(2, done.count { it.optString("e") == "end" && it.optString("outcome") == "ok" })
+    }
+
+    @Test fun aRateLimitMessageInTheAgyOutputIsRecordedWithItsResetTime() {
+        val f = Fakes().apply { oneShot = AgyRun(1, "Individual quota reached; Resets in 2h14m", false) }
+        val ledger = AgyUsageLedger(File(tmp, "rate-ledger.jsonl"))
+        start(dispatch(f, ledger = ledger))
+        val end = ledger.lines().map { JSONObject(it) }.single { it.optString("e") == "end" }
+        assertEquals("failed", end.getString("outcome"))
+        assertTrue(end.getBoolean("rateLimited"))
+        val nowSec = System.currentTimeMillis() / 1000L
+        val reset = end.getLong("resetAt")
+        assertTrue(reset in (nowSec + 2 * 3600L + 14 * 60L - 60L)..(nowSec + 2 * 3600L + 14 * 60L + 60L))
+        val m = AgyUsage.measured(ledger.lines(), null, System.currentTimeMillis(), 0, false)
+        assertEquals(1, m.getJSONObject("total").getInt("rateLimitHits"))
+        assertTrue(m.getJSONObject("backoff").getBoolean("active"))
     }
 
     private fun start(d: AgyDispatch, model: String = "agy", text: String = brief): List<AgyDispatch.Reply> {
@@ -94,6 +129,13 @@ class AgyDispatchTest {
         val r = start(dispatch(f, play = true, programExists = false))
         assertEquals("not_available_in_this_build", (r.single() as AgyDispatch.Reply.Refused).code)
         assertEquals(0, f.installs); assertTrue(f.runs.isEmpty())
+    }
+
+    @Test fun theLedgerNeverChangesASectorOutcome() {
+        val f = Fakes()
+        val ledger = AgyUsageLedger(File(tmp, "unwritable").apply { writeText("x") }.resolve("child.jsonl"))
+        assertTrue(start(dispatch(f, ledger = ledger)).single() is AgyDispatch.Reply.Started)
+        assertEquals(listOf("[sector abc123def456] the answer"), f.delivered)
     }
 
     @Test fun notSignedInAnswersNeedsLoginAndStartsNothingElse() {
