@@ -19,6 +19,9 @@ class BrowserHttpsPolicyTest {
         assertNull(BrowserHttpsPolicy.upgrade("about:blank"))
         assertNull(BrowserHttpsPolicy.upgrade("javascript:alert(1)"))
         assertNull(BrowserHttpsPolicy.upgrade("http://example.com/frame", mainFrame = false))
+        assertNull(BrowserHttpsPolicy.upgrade("http://example.com/login", mainFrame = true, method = "POST"))
+        assertNull(BrowserHttpsPolicy.upgrade("http://example.com/x", mainFrame = true, method = "PUT"))
+        assertEquals("https://example.com/x", BrowserHttpsPolicy.upgrade("http://example.com/x", mainFrame = true, method = "get"))
         assertNull(BrowserHttpsPolicy.upgrade(null))
         assertNull(BrowserHttpsPolicy.upgrade("http://exa mple.com/"))
         assertNull(BrowserHttpsPolicy.upgrade("http:///path"))
@@ -45,10 +48,11 @@ class BrowserHttpsPolicyTest {
 
     @Test fun hostChecksCoverTheListedRanges() {
         for (h in listOf("localhost", "LOCALHOST", "a.localhost", "127.0.0.1", "127.8.9.1", "10.1.2.3", "192.168.5.5",
-            "172.16.0.1", "172.31.9.9", "::1", "[::1]", "printer.local", "intranet", "0.0.0.0", "169.254.0.1"))
+            "172.16.0.1", "172.31.9.9", "::1", "[::1]", "printer.local", "intranet", "0.0.0.0", "169.254.0.1",
+            "100.64.0.1", "100.127.255.254", "::", "fc00::1", "fd12:3456::1", "fe80::1", "::ffff:192.168.1.5", "::ffff:10.0.0.1"))
             assertTrue(h, BrowserHttpsPolicy.isLocalOrPrivateHost(h))
         for (h in listOf("example.com", "172.15.0.1", "172.32.0.1", "192.169.0.1", "11.0.0.1", "8.8.8.8",
-            "2001:4860:4860::8888", "", null))
+            "100.63.0.1", "100.128.0.1", "2001:4860:4860::8888", "::ffff:8.8.8.8", "", null))
             assertFalse(h ?: "null", BrowserHttpsPolicy.isLocalOrPrivateHost(h))
     }
 
@@ -102,6 +106,7 @@ class BrowserHttpsPolicyTest {
         assertNull(g.decide("https://a.test/", true, 0))
         assertNull(g.decide("http://localhost:8765/", true, 0))
         assertNull(g.decide("http://a.test/1", false, 0))
+        assertNull(g.decide("http://a.test/1", true, 0, method = "POST"))
         assertEquals("https://a.test/1", g.decide("http://a.test/1", true, 0))
         assertEquals("https://a.test/2", g.decide("http://a.test/2", true, 1))
         assertNull(g.decide("http://a.test/3", true, 2))

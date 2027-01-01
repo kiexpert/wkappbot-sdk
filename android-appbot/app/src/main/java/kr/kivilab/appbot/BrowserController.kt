@@ -121,10 +121,15 @@ object BrowserController {
         if (v != null) applyMode(ctx, v, modeOf(ctx, slot))
     }
 
-    /** Re-applies the default to every live WebView that has no explicit slot choice (after the setting changed). */
+    /**
+     * Re-applies the default to every live WebView and drops per-slot choices, so the global switch always takes
+     * effect. A per-slot mode set by browser_open / cdp open --mode holds until the switch changes or the tab closes.
+     */
     internal fun refreshModes(ctx: Context) = onMain {
-        web?.let { if (1 !in slotModes) applyMode(ctx, it, defaultMode(ctx)) }
-        extra.values.forEach { p -> if (p.tab.id !in slotModes) applyMode(ctx, p.view, defaultMode(ctx)) }
+        slotModes.clear()
+        val mode = defaultMode(ctx)
+        web?.let { applyMode(ctx, it, mode) }
+        extra.values.forEach { p -> applyMode(ctx, p.view, mode) }
     }
 
     /**
@@ -221,8 +226,9 @@ object BrowserController {
         override fun shouldOverrideUrlLoading(v: WebView, req: android.webkit.WebResourceRequest): Boolean {
             if (req.isForMainFrame) {
                 nav(v).let { it.asked = System.nanoTime(); it.error = null }
-                // Cleartext stays off: a plain-http main-frame navigation or redirect goes to https instead.
-                val https = httpsGuard(v).decide(req.url?.toString(), mainFrame = true, nowMs = SystemClock.elapsedRealtime())
+                // Cleartext stays off: a plain-http main-frame GET navigation or redirect goes to https instead.
+                val https = httpsGuard(v).decide(req.url?.toString(), mainFrame = true,
+                    nowMs = SystemClock.elapsedRealtime(), method = req.method)
                 if (https != null) {
                     v.loadUrl(https)
                     return true
