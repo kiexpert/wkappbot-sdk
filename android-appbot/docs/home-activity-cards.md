@@ -33,8 +33,9 @@
   **`browser_*` 도구 호출이 그 슬롯에서 성공할 때도** 갱신됩니다(`BrowserTools.call` →
   `markSlotUsed(slot)`). 슬롯 1은 SDK 탭, 2..9는 번호 탭이고 `#1790`의 슬롯 라우팅은 그대로입니다.
 - 세션은 **인증된 pairing scope + `client` + 앱 세션 id**로 뭉칩니다. pairing scope는 인증된
-  pairing의 안정 ID(명명 토큰 또는 OAuth pairing, 토큰 로테이션에도 유지)를 일방향 짧은 키로
-  해시한 값이고, pairing이 없으면 이 자격증명의 일방향 owner key를 씁니다. 세션 id는 AI 앱이
+  pairing의 안정 ID(명명 토큰 또는 OAuth pairing, 토큰 로테이션에도 유지)를 **전체 SHA-256 hex**
+  (`p`+64자리, 단축 절단 없음)로 해시한 값이고, pairing이 없으면 이 자격증명의 일방향 owner
+  key(`u`+`SessionLog.ownerKey`)를 씁니다. 세션 id는 AI 앱이
   보내는 자기 세션 id(`claudeSessionId`, initialize의 `clientInfo._meta` 또는 tool call의
   `params._meta`)가 있으면 그것을, 없으면 해시된 MCP 세션 번호(`LocalAiTools.journalId`)를 씁니다.
   - **다른 pairing**이 같은 `client`·session id 문자열을 선언해도 `scope`가 달라 두 카드로 분리되고,
@@ -78,12 +79,14 @@ UI는 그 결과만 그립니다.
   아닙니다. 전송 전에 `AiMailbox.seatOwner(address)`로 그 좌석이 **지금도 같은 owner pairing · 같은
   mailbox session**에 속하는지 확인하고, 사라진/바뀐/모호한 좌석은 `unknown_recipient`·`stale_seat`로
   거절하며 다른 좌석으로 폴백하지 않습니다.
-  - **최신 연결 세대 보호**: `McpDispatcher`가 MCP 세션 번호마다 initialize에서 새 세대 번호를
-    발급하고, `ActivityRecorder`는 **더 새로운 세대만** 주소를 쓰게 합니다. 새 세대가 검증된 메일박스
-    좌석이 없으면 주소를 비웁니다(fail-closed). 오래 걸린 이전 세션의 호출이 늦게 끝나거나 시작해도
-    이전(`notifyId`) 주소로 최신 재연결 주소를 덮어쓰지 않습니다(`finish()`는 주소를 건드리지 않음).
-    화면이 열린 동안 주소가 바뀌면 클릭 시점의 최신 주소로 가고(갱신), 최신 세대에 주소가 없으면
-    전송이 차단됩니다.
+  - **최신 연결 세대 보호**: 세대 번호는 **MCP 세션 번호 발급 수명**에 붙습니다 — `McpSessionIds.open()`이
+    세션 번호를 발급할 때 단조 증가 세대를 부여하고 `generationOf(id)`로 돌려줍니다(만료·축출된
+    번호는 `null`; 크기 상한으로 세대 표를 `clear()`하지 않음). `ActivityRecorder`는 **양수인 더 새로운
+    세대만** 주소를 쓰고, 알 수 없는/만료된 번호(세대 0)나 이전 세대 호출은 주소를 쓰지 못합니다.
+    새 세대가 검증된 메일박스 좌석이 없으면 주소를 비웁니다(fail-closed). 오래 걸린 이전 세션의
+    호출이 늦게 끝나거나 시작해도 이전(`notifyId`) 주소로 최신 재연결 주소를 덮어쓰지 않습니다
+    (`finish()`는 주소를 건드리지 않음). 화면이 열린 동안 주소가 바뀌면 클릭 시점의 최신 주소로 가고
+    (갱신), 최신 세대에 주소가 없으면 전송이 차단됩니다.
   - 빈 문자열·공백만 있으면 버튼이 비활성이고 `ActivityNotice.validate`도 거절합니다. 길이는
     `AiMailbox.MAX_TEXT`(1000 코드 포인트)까지 입력 단계에서 제한합니다.
   - 결과는 `ActivityNotice.statusText`로 한 줄 표시합니다: 보냄(`알림을 보냈어요 · 세션의 다음
@@ -110,9 +113,10 @@ UI는 그 결과만 그립니다.
 ## 테스트로 고정한 것
 
 - `ActivityCardCoreTest.kt` — 세션+웹탭 혼합 정렬(`lastUsedAt` DESC·키 동률), `tab:<slot>` /
-  `session:<pairing scope>:<client>:<id>` 키, 같은 (scope, client, session) 뭉침과 다른 client·다른
-  pairing scope 분리, 빈/고아 세션 미표시, 세대 보호(이전 호출 완료가 최신 주소를 못 덮음·새 세대
-  주소 없음 시 비움),
+  `session:<pairing scope>:<client>:<id>` 키(전체 SHA-256 scope), 같은 (scope, client, session)
+  뭉침과 다른 client·다른 pairing scope 분리, 빈/고아 세션 미표시, 세대 보호(이전 호출 완료·이전
+  세대 시작이 최신 주소를 못 덮음, 세대 0은 주소를 못 씀, 새 세대 주소 없음 시 비움), 동시 최초
+  호출 경합 안전성(한 좌석·최신 세대 주소 유지),
   상한, 정제(쿼리·fragment·userinfo·password/token=·ghp_/sk-/AIza/JWT·zero-width), `featureOf`/
   `toolLabel`, 제목 꼬리·상세(`도구 N회 · 최근 …`), `OrderGate` 디바운스/깜빡임/배지 즉시 반영,
   `ActivityRecorder` 진행 카운트(실행 중 → 방금 사용 → 유휴, 동시 진행, 1회성 end, 오류, 카운트 0 하한),
@@ -127,7 +131,8 @@ UI는 그 결과만 그립니다.
   첫 도구 호출이 `session:<pairing scope>:<client>:<journal>` 카드 생성, 카드의 알림 타깃으로 소유자
   알림 전송, 같은 `claudeSessionId`가 MCP 재연결을 건너 한 카드, tool call `_meta`에만 오는
   `claudeSessionId`도 뭉침, 다른 클라이언트는 별도 카드, **다른 pairing이 같은 client/sid를 선언하면
-  별도 카드이며 알림 좌석이 섞이지 않음**.
+  별도 카드이며 알림 좌석이 섞이지 않음**, **만료(GC)된 옛 세션 번호의 호출은 거절되고 최신 주소를
+  덮지 못함**(`ActivityGenerationGcTest`).
 - `ui/HomeActivityCardsSourceTest.kt` — 소스 수준 고정: `LazyRow` 없음(세로 `LazyListScope` 항목 +
   `animateItem`), `combinedClickable` + `CardInteraction.onSingleTap/onDoubleTap` + `fullscreenTarget`,
   `repeatOnLifecycle(STARTED)` 안의 폴링과 `remember` 첫 스냅샷, 개입 화면의 입력박스·전송 버튼·

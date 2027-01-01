@@ -73,7 +73,7 @@ internal object ActivityRecorder {
      */
     @Synchronized fun noteSession(scope: String?, client: String?, sessionId: String?, label: String?,
                                   notifyId: String? = null, notifyOwner: String? = null, notifySession: String? = null,
-                                  generation: Long = 0L, at: Long = System.currentTimeMillis()) {
+                                  generation: Long = 1L, at: Long = System.currentTimeMillis()) {
         val id = cleanId(sessionId) ?: return
         val sc = ActivityCardCore.sanitize(scope)
         val c = cleanClient(client, label)
@@ -96,7 +96,7 @@ internal object ActivityRecorder {
     @Synchronized fun beginToolCall(scope: String?, client: String?, sessionId: String?, label: String?,
                                     tool: String, argv: List<String> = emptyList(),
                                     notifyId: String? = null, notifyOwner: String? = null, notifySession: String? = null,
-                                    generation: Long = 0L, at: Long = System.currentTimeMillis()): Call {
+                                    generation: Long = 1L, at: Long = System.currentTimeMillis()): Call {
         val id = cleanId(sessionId)
         val sc = ActivityCardCore.sanitize(scope)
         val c = cleanClient(client, label)
@@ -175,9 +175,10 @@ internal object ActivityRecorder {
      * The address binding follows only the newest authenticated connection generation. A newer
      * generation replaces it -- including clearing it when that newer connection has no verified
      * mailbox seat (fail-closed, never keep an older address); an older generation's call is ignored.
+     * A non-positive generation (unknown/evicted/expired session number) never writes an address.
      */
     private fun applyAddress(seat: SessionSeat, generation: Long, notifyId: String?, notifyOwner: String?, notifySession: String?) {
-        if (generation < seat.addressGeneration) return
+        if (generation <= 0L || generation < seat.addressGeneration) return
         seat.addressGeneration = generation
         seat.notifyId = notifyId?.takeIf { it.isNotBlank() }
         seat.notifyOwner = if (seat.notifyId == null) null else notifyOwner?.takeIf { it.isNotBlank() }

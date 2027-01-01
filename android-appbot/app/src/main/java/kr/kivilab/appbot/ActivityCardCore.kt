@@ -69,7 +69,7 @@ internal object ActivityCardCore {
     const val PIN_MS = 5_000L
     const val MAX_LABEL_CHARS = 40
     const val MAX_STATE_CHARS = 20
-    const val MAX_KEY_PART = 64
+    const val MAX_KEY_PART = 128
     const val UNKNOWN_LABEL = "페이지"
     const val UNKNOWN_SESSION = "세션"
 

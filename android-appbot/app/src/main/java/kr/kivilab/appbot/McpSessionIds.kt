@@ -36,18 +36,27 @@ class McpSessionIds(private val clock: () -> Long = { System.currentTimeMillis()
             .joinToString("") { "%02x".format(it) }
     }
 
-    private class Entry(val owner: String, val expiresAt: Long, val local: Boolean, var client: String? = null)
+    private class Entry(val owner: String, val expiresAt: Long, val local: Boolean, var client: String? = null, val generation: Long)
     /** By the hash of the id, least recently used first. */
     private val live = LinkedHashMap<String, Entry>()
+    /**
+     * Connection generation counter, tied to session number issuance: every [open] gets the next
+     * value, so a reconnect's new number is always newer than an older one. It is never reset or
+     * cleared by a size cap -- a number that left [live] (evicted, expired) simply has no generation.
+     */
+    private var generationCounter = 0L
 
     init {
         // One line per id: hash, expiry, owner and, once its initialize named one, the client. An unreadable line is skipped; unreadable storage means no kept ids, as before.
+        // Rows are written least recently used first, so the loaded order keeps the newest number with the highest generation.
         runCatching { store?.load() }.getOrNull()?.lineSequence()?.forEach { line ->
             val f = line.split(' ', limit = 4); val expiresAt = f.getOrNull(1)?.toLongOrNull()
             if (f.size >= 3 && KEPT.matches(f[0]) && expiresAt != null && expiresAt > clock() && expiresAt <= clock() + TTL_MS)
-                add(f[0], Entry(f[2], expiresAt, false, f.getOrNull(3)?.takeIf { CLIENT.matches(it) }))
+                add(f[0], Entry(f[2], expiresAt, false, f.getOrNull(3)?.takeIf { CLIENT.matches(it) }, generation = nextGeneration()))
         }
     }
+
+    private fun nextGeneration(): Long = ++generationCounter
 
     private fun add(key: String, entry: Entry) {
         live[key] = entry
@@ -74,7 +83,7 @@ class McpSessionIds(private val clock: () -> Long = { System.currentTimeMillis()
     @Synchronized fun open(owner: String, local: Boolean = false): String {
         val bytes = ByteArray(16).also { rng.nextBytes(it) }
         val id = bytes.joinToString("") { "%02x".format(it) }
-        add(hash(id), Entry(owner, clock() + TTL_MS, local))
+        add(hash(id), Entry(owner, clock() + TTL_MS, local, generation = nextGeneration()))
         if (!local) keep()
         return id
     }
@@ -89,6 +98,21 @@ class McpSessionIds(private val clock: () -> Long = { System.currentTimeMillis()
         if (!e.local) keep()
     }
     @Synchronized fun clientOf(id: String): String? = if (isIssuedIdShape(id)) live[hash(id)]?.client else null
+
+    /**
+     * The connection generation of a live session number: assigned when the number was issued and
+     * monotonic across reconnects. Null for an unknown, evicted or expired number (expired entries
+     * are dropped here): callers must treat null as no verified connection and never let it write
+     * an owner-notice address. There is no size cap or reset that could hand an old number a new
+     * generation.
+     */
+    @Synchronized fun generationOf(id: String): Long? {
+        if (!isIssuedIdShape(id)) return null
+        val key = hash(id)
+        val e = live[key] ?: return null
+        if (e.expiresAt <= clock()) { live.remove(key); return null }
+        return e.generation
+    }
 
     /** The owner key and the named client of a live id; null for a direct local one or one that named no client. */
     @Synchronized fun seatOf(id: String): Pair<String, String>? {

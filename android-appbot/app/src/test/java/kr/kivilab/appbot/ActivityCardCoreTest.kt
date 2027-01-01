@@ -6,6 +6,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** Pure JVM tests for the home activity feed: order, ties, (client, session) grouping, safe labels, the reorder debounce and the recorder. */
 class ActivityCardCoreTest {
@@ -411,6 +414,67 @@ class ActivityCardCoreTest {
         // A newer connection with no verified mailbox seat clears the address (fail-closed, no old address kept).
         ActivityRecorder.noteSession("p-scope", "claude", "sid-9", "claude-code", notifyId = null, generation = 3, at = 500)
         assertNull(ActivityRecorder.noticeTarget(key))
+        // A non-positive generation (unknown/evicted/expired session number) never writes an address.
+        ActivityRecorder.noteSession("p-scope", "claude", "sid-9", "claude-code",
+            notifyId = "addr-unknown", notifyOwner = "pair-1", notifySession = "journal-x", generation = 0, at = 600)
+        assertNull(ActivityRecorder.noticeTarget(key))
+        ActivityRecorder.beginToolCall("p-scope", "claude", "sid-9", "claude-code", "core_status",
+            notifyId = "addr-unknown", notifyOwner = "pair-1", notifySession = "journal-x", generation = 0, at = 610).end(at = 620)
+        assertNull(ActivityRecorder.noticeTarget(key))
+        // On a brand-new seat a generation-0 call also leaves no notice target behind.
+        ActivityRecorder.beginToolCall("p-scope", "claude", "sid-unknown", "claude-code", "core_status",
+            notifyId = "addr-unknown", notifyOwner = "pair-1", notifySession = "journal-x", generation = 0, at = 630).end(at = 640)
+        assertNull(ActivityRecorder.noticeTarget(ActivityCardCore.sessionKey("p-scope", "claude", "sid-unknown")))
+    }
+
+    @Test fun concurrentFirstCallsKeepOneSeatAndTheNewestGenerationAddress() {
+        val pool = Executors.newFixedThreadPool(8)
+        try {
+            // 16 threads race the very first call of one brand-new session: one seat, 16 counted calls, bounded notes.
+            val start = CountDownLatch(1)
+            val firsts = (1..16).map { i ->
+                pool.submit {
+                    start.await()
+                    ActivityRecorder.beginToolCall("p-race", "claude", "sid-race", "claude-code", "core_status",
+                        notifyId = "addr-$i", notifyOwner = "pair-race", notifySession = "journal-$i", generation = 7, at = 1_000L + i).end(at = 2_000L + i)
+                }
+            }
+            start.countDown()
+            firsts.forEach { it.get(5, TimeUnit.SECONDS) }
+            val seat = ActivityRecorder.sessions(5_000).single { it.sessionId == "sid-race" }
+            assertEquals(16, seat.toolCount)
+            assertTrue(seat.recent.size <= ActivityRecorder.MAX_RECENT_CALLS)
+            val firstTarget = ActivityRecorder.noticeTarget(ActivityCardCore.sessionKey(seat))
+            assertTrue(firstTarget != null && firstTarget.owner == "pair-race")
+
+            // An older generation racing a reconnect's newer generation: once both are done the newer address always wins.
+            repeat(30) { round ->
+                val sid = "sid-race-gen-$round"
+                val go = CountDownLatch(1)
+                val oldGen = 10L * round + 1
+                val newGen = oldGen + 1
+                val oldCall = pool.submit {
+                    go.await()
+                    ActivityRecorder.beginToolCall("p-race", "claude", sid, "claude-code", "core_status",
+                        notifyId = "old-$round", notifyOwner = "pair-race", notifySession = "j-old-$round", generation = oldGen, at = 100).end(at = 110)
+                }
+                val newCall = pool.submit {
+                    go.await()
+                    ActivityRecorder.noteSession("p-race", "claude", sid, "claude-code",
+                        notifyId = "new-$round", notifyOwner = "pair-race", notifySession = "j-new-$round", generation = newGen, at = 200)
+                    ActivityRecorder.beginToolCall("p-race", "claude", sid, "claude-code", "core_status",
+                        notifyId = "new-$round", notifyOwner = "pair-race", notifySession = "j-new-$round", generation = newGen, at = 210).end(at = 220)
+                }
+                go.countDown()
+                oldCall.get(5, TimeUnit.SECONDS)
+                newCall.get(5, TimeUnit.SECONDS)
+                val target = ActivityRecorder.noticeTarget(ActivityCardCore.sessionKey("p-race", "claude", sid))
+                assertEquals("new-$round", target?.recipientId)
+                assertEquals("j-new-$round", target?.session)
+            }
+        } finally {
+            pool.shutdownNow()
+        }
     }
 
     @Test fun recorderLabelsAreSanitized() {
