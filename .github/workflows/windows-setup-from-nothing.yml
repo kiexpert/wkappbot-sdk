@@ -26,6 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '${{ env.HARNESS_REF }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih, persist-credentials: false }
+      - uses: actions/checkout@v5
+        with: { path: sdk, sparse-checkout: .github/scripts, persist-credentials: false }
       - name: Pack the package and put the two scripts in a folder
         shell: bash
         run: |
@@ -35,6 +37,7 @@ jobs:
           (cd kih/wkappbot-code && npm pack -s --pack-destination "$(cygpath -m "$W")" > "$W/pack.log" 2>&1) || { echo "FAIL pack"; tail -n 3 "$W/pack.log" | sed -E 's#[^ ]*[/\\][^ ]*#<path>#g' | cut -c1-160; exit 1; }
           cp kih/webvm/x64-build/setup.ps1 kih/webvm/x64-build/install.ps1 "$W/"
           mv "$W"/wkappbot-code-*.tgz "$W/pkg.tgz"; rm -f "$W/pack.log"; rm -rf kih
+          cp sdk/.github/scripts/windows-portable-git-probe.mjs "$W/probe.mjs"
           ls "$W"
       - name: Take Node.js, Git and winget away, then run the one line in Windows PowerShell 5.1
         shell: powershell
@@ -98,5 +101,9 @@ jobs:
           Write-Host $d
           $fails = ([regex]::Matches($d, '(?m)^\W*FAIL\b')).Count
           Write-Host "RESULT missing $bad, doctor FAIL rows $fails"
-          if ($bad -or $fails) { exit 1 }
+          Write-Host '--- the portable Git alone: login helper, remembered login, skill, wkhippo, links (Python hidden too) ---'
+          $env:Path = (($env:Path -split ';') | Where-Object { $d = $_; $d -and -not ('python.exe','python3.exe','py.exe' | Where-Object { Test-Path (Join-Path $d $_) }) }) -join ';'
+          & node "$env:RUNNER_TEMP\serve\probe.mjs"
+          $probe = $LASTEXITCODE
+          if ($bad -or $fails -or $probe) { exit 1 }
           exit 0
