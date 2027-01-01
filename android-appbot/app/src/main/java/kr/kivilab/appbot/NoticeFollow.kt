@@ -88,7 +88,7 @@ internal class NoticeFollow(
     private fun register(session: String, state: Followed, client: String?): String? {
         val app = ChatWakeRule.appFor(client) ?: return "this client is not a chat app of the phone"
         val key = "wake:" + key(session)
-        store.get(key)?.split('\n', limit = 2)?.takeIf { it.size == 2 && it[0] == app }?.let {
+        store.get(key)?.split('\n', limit = 2)?.takeIf { it.size == 2 && it[0] == app && it[1].isNotBlank() }?.let {
             state.target = NoticeTarget(session, it[0], it[1])
             return null
         }
@@ -143,11 +143,14 @@ internal class NoticeFollow(
     /** The mailbox seat key of [session] (journal id): the same key ai_recv/ai_send/ai_ack use. */
     fun seatKey(session: String): String = seat(session)
 
+    /** The followed state of [session]; read through the entries, so a lookup never changes the access-order LRU. */
+    private fun state(session: String): Followed? = followed.entries.firstOrNull { it.key == session }?.value
+
     /** The pairing that owns [session]'s followed seat, or null when the session is not followed. */
-    @Synchronized fun pairingOf(session: String): String? = followed[session]?.pairing
+    @Synchronized fun pairingOf(session: String): String? = state(session)?.pairing
 
     /** The registered conversation target (app and title) of [session], or null. */
-    @Synchronized fun targetOf(session: String): NoticeTarget? = followed[session]?.target
+    @Synchronized fun targetOf(session: String): NoticeTarget? = state(session)?.target
 
     /** The registered conversation target of the mailbox seat [seatKey], or null (read-only, for the bell nudge). */
     @Synchronized fun targetForSeat(seatKey: String): NoticeTarget? =
@@ -156,6 +159,7 @@ internal class NoticeFollow(
     /** The conversation title registered for the mailbox seat [seatKey] in [app], or null when none is known. */
     @Synchronized fun titleForSeat(seatKey: String, app: String): String? =
         followed.entries.firstOrNull { seat(it.key) == seatKey && it.value.target?.app == app }?.value?.target?.title
+            ?.takeIf { it.isNotBlank() }
 
     /** The raw MCP session id followed under mailbox seat [seatKey], or null. */
     @Synchronized fun sessionForSeat(seatKey: String): String? =
@@ -163,10 +167,10 @@ internal class NoticeFollow(
 
     /** Followed conversations that may be woken now (seen lately, newest of their app, not polling), for [app] or any app. */
     @Synchronized fun wakeTargets(app: String? = null): List<Pair<String, NoticeTarget>> =
-        followed.keys.toList().mapNotNull { session ->
+        followed.entries.toList().mapNotNull { (session, state) ->
             val target = wakeable(session) ?: return@mapNotNull null
             if (app != null && target.app != app) return@mapNotNull null
-            followed[session]?.pairing?.let { it to target }
+            state.pairing to target
         }
 
     private fun event(session: String, e: NotificationEventGate.Event) {

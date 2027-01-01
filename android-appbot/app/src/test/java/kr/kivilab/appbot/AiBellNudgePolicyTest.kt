@@ -174,6 +174,55 @@ class AiBellNudgePolicyTest {
         assertEquals(BellNudgeAction.SEND_NOW, p.decide(ask(bell = true)).action)
     }
 
+    @Test fun turningOffOrAcknowledgingInAnotherConversationKeepsTheBellForItsReturn() {
+        val p = policy()
+        p.decide(ask())
+        now += 1_000
+        // Same app, another conversation open: nothing can be erased here, so the typed bell must stay remembered.
+        val other = p.decide(ask(enabled = false, titleMatches = false))
+        assertEquals(BellNudgeAction.DISABLED, other.action)
+        assertFalse(other.eraseBell)
+        assertTrue(p.hasTypedBell())
+        val back = p.decide(ask(enabled = true, pending = emptySet(), bell = true))
+        assertEquals(BellNudgeAction.CANCEL_ACKED, back.action)
+        assertTrue(back.eraseBell)
+        assertFalse(p.hasTypedBell())
+    }
+
+    @Test fun aFailedWriteAndARefusedPressKeepTheBellMemoryHonest() {
+        val p = policy()
+        // The bell was decided but the write failed: no ghost memory of a bell that is not there.
+        p.decide(ask())
+        p.clearTypedBell()
+        assertFalse(p.hasTypedBell())
+        assertEquals(BellNudgeAction.TYPE_AND_WAIT, p.decide(ask()).action)
+        now += 9_000
+        val sent = p.decide(ask(bell = true))
+        assertEquals(BellNudgeAction.SEND_NOW, sent.action)
+        // The press was refused with our bell still in the input: the memory comes back so it is taken back.
+        p.notSent(sent.targetIds)
+        p.markBellLeft()
+        assertTrue(p.hasTypedBell())
+        assertEquals(BellNudgeAction.SKIP_COOLDOWN, p.decide(ask(bell = true)).action)
+    }
+
+    @Test fun anInterruptionRestartsTheOffScreenGrace() {
+        val p = policy()
+        val first = p.decide(ask(inFront = false))
+        assertEquals(BellNudgeAction.WAIT_FORCE, first.action)
+        now += 4_000
+        // The owner starts typing (or the screen locks): the grace starts over afterwards.
+        assertEquals(BellNudgeAction.SKIP_USER_ACTIVE, p.decide(ask(inFront = false, typing = true)).action)
+        now += 1_000
+        assertEquals(BellNudgeAction.WAIT_FORCE, p.decide(ask(inFront = false)).action)
+        assertEquals(9_000L, p.decide(ask(inFront = false)).waitMs)
+        // The target conversation came to the front meanwhile: the grace starts over from the next off-screen moment.
+        assertEquals(BellNudgeAction.SKIP_USER_DRAFT, p.decide(ask(draft = true)).action)
+        now += 1_000
+        assertEquals(BellNudgeAction.WAIT_FORCE, p.decide(ask(inFront = false)).action)
+        assertEquals(9_000L, p.decide(ask(inFront = false)).waitMs)
+    }
+
     @Test fun aBellLeftInAnAppThatWasSwitchedAwayIsTakenBackWhenItReturns() {
         val p = policy()
         p.decide(ask())

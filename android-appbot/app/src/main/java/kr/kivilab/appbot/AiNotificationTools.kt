@@ -29,9 +29,10 @@ internal object AiNotificationTools {
         watch = { pairing, name, args -> GitHubWatchAndroid.call(app(), pairing, name, args) },
         screen = { NoticeWaker.snapshot() },
         onNoticeWake = { target ->
-            NoticeWaker.offer(app(), target, { core.follow.stillWanted(target.session) }, { core.follow.tellOnce(target.session) }, core.follow.memory(target.session))
-            // A notice was queued for a followed conversation that is not polling: opt-in, the bell nudge may force it (AiBellNudge).
-            AiBellNudge.onNotice(app(), target)
+            // With the bell nudge on (owner-only switch) it is the single notice-nudging path for this app: the plain notice
+            // wake and the bell would otherwise type into the same input at once. Off (default): the notice wake as before.
+            if (AiBellNudge.isEnabled(app())) AiBellNudge.onNotice(app(), target)
+            else NoticeWaker.offer(app(), target, { core.follow.stillWanted(target.session) }, { core.follow.tellOnce(target.session) }, core.follow.memory(target.session))
         },
     )
 

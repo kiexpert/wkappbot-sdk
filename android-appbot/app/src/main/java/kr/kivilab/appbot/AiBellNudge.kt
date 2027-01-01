@@ -1,10 +1,10 @@
 package kr.kivilab.appbot
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import android.view.accessibility.AccessibilityWindowInfo
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -36,9 +36,11 @@ internal object AiBellNudge {
     private const val KEY_ENABLED = "ai_bell_nudge_enabled"
     private const val TAG = "AppBotBellNudge"
     /** Bound on a single attempt's chained steps, so a screen that never settles cannot keep a recipient in flight. */
-    private const val MAX_ROUNDS = 8
+    private const val MAX_ROUNDS = 12
     private const val SEND_POLLS = 8
     private const val SEND_PAUSE_MS = 150L
+    /** Bounded re-check after a skip that can clear by itself (owner stops typing, screen unlocks, cooldown ends). */
+    private const val RECHECK_MS = 10_000L
     /** Time a launched app gets to show its window before the next decision reads the screen again. */
     private const val FORCE_SETTLE_MS = 1_500L
     /** Pause before giving the screen back to the app the owner had (as [AiWakeRunner] does). */
@@ -77,7 +79,8 @@ internal object AiBellNudge {
     fun onForeground(ctx: Context, app: String) {
         if (!isEnabled(ctx)) {
             // Turned off while a bell of ours was waiting in this app: take it back now that the app is in front.
-            if (policies.typedRecipients().isNotEmpty()) {
+            val typed = policies.typedRecipients()
+            if (typed.isNotEmpty() && scans.tryAcquire(app)) {
                 val appCtx = ctx.applicationContext ?: ctx
                 pool.execute { takeBackWaiting(appCtx, app) }
             }
@@ -132,7 +135,7 @@ internal object AiBellNudge {
             pool.schedule({ step(ctx, recipientId, pairing, app, round + 1) }, wait, TimeUnit.MILLISECONDS)
         } else {
             inFlight.remove(recipientId)
-            restore(ctx, recipientId)
+            restore(ctx, recipientId, app)
         }
     }
 
@@ -146,17 +149,19 @@ internal object AiBellNudge {
         val inFront = snap != null && snap.app == app
         val input = snap?.takeIf { inFront }?.let { ChatWakeRule.input(it) }
         val bellTyped = input != null && input.text == AiBellNudgePolicy.BELL
-        val title = follow.titleForSeat(recipientId, app)
+        val title = follow.titleForSeat(recipientId, app)?.takeIf { it.isNotBlank() }
+        val titleMatches = title != null && snap != null && inFront && ChatWakeRule.title(snap) == title
         val session = follow.sessionForSeat(recipientId)
         val policy = policies.forRecipient(recipientId)
+        val imeOpen = AppBotA11yService.instance?.windows?.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } == true
         val decision = policy.decide(BellNudgeRequest(
             enabled = isEnabled(ctx),
             unackedIds = mailbox.unackedIds(pairing, recipientId, session).toSet(),
             targetInFront = inFront,
             titleKnown = title != null,
-            titleMatches = title != null && snap != null && inFront && ChatWakeRule.title(snap) == title,
+            titleMatches = titleMatches,
             targetPolling = mailbox.polling(pairing, recipientId),
-            userTypingElsewhere = snap != null && !inFront && snap.nodes.any { it.editable && it.focused },
+            userTypingElsewhere = snap != null && !inFront && (imeOpen || snap.nodes.any { it.editable && it.focused }),
             targetBusy = inFront && snap != null && ChatWakeRule.busy(snap),
             userDraftPresent = input != null && input.text.isNotEmpty() && !bellTyped,
             inputPresent = input != null,
@@ -172,21 +177,27 @@ internal object AiBellNudge {
                 if (dev == null || box == null || title == null) 0L
                 else WindowCapture.activity.during {
                     if (bellTyped) decision.waitMs
-                    else if (dev.write(box, "", AiBellNudgePolicy.BELL) && bellInInput(dev, app, title)) decision.waitMs else 0L
+                    else if (dev.write(box, "", AiBellNudgePolicy.BELL) && bellInInput(dev, app, title)) decision.waitMs
+                    else { policy.clearTypedBell(); 0L }
                 }
             }
             BellNudgeAction.SEND_NOW -> {
                 val sent = if (dev == null || title == null) false
                     else WindowCapture.activity.during { press(dev, app, title, box, bellTyped) }
-                if (!sent) policy.notSent(decision.targetIds)
+                if (!sent) {
+                    policy.notSent(decision.targetIds)
+                    // A press refused with our bell still in the input: keep the memory so it can be taken back.
+                    if (dev != null && title != null && bellInInput(dev, app, title)) policy.markBellLeft()
+                }
                 Log.i(TAG, "bell nudge $app sent: $sent")
                 0L
             }
             BellNudgeAction.WAIT_FORCE -> decision.waitMs
             BellNudgeAction.FORCE_WAKE -> {
-                val previous = AppBotA11yService.instance?.rootInActiveWindow?.packageName?.toString()
+                val previous = snap?.app
                 if (!launch(ctx, app)) {
-                    policy.notSent(decision.targetIds)
+                    // Launch refused: fail safe to one AppBot notification that opens the app on tap.
+                    NoticeWaker.tap(ctx, app)
                     0L
                 } else {
                     if (previous != null && previous != app && previous != ctx.packageName) restoreTo[recipientId] = previous
@@ -198,8 +209,9 @@ internal object AiBellNudge {
                 NoticeWaker.tap(ctx, app)
                 0L
             }
+            BellNudgeAction.SKIP_USER_ACTIVE, BellNudgeAction.SKIP_NO_DEVICE, BellNudgeAction.SKIP_COOLDOWN -> RECHECK_MS
             else -> {
-                if (decision.eraseBell && bellTyped && dev != null && box != null && title != null)
+                if (decision.eraseBell && bellTyped && titleMatches && dev != null && box != null)
                     WindowCapture.activity.during { dev.write(box, AiBellNudgePolicy.BELL, "") }
                 0L
             }
@@ -217,16 +229,22 @@ internal object AiBellNudge {
         return runCatching { svc.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false)
     }
 
-    /** Gives the screen back to the app the owner had before a forced launch (best effort; skipped when it is already there). */
-    private fun restore(ctx: Context, recipientId: String) {
+    /**
+     * Gives the screen back to the app the owner had before a forced launch, only while the target [app] is still the
+     * window in front and the screen is unlocked — a screen the owner moved on to is never taken over. Runs off the
+     * chain so no other recipient waits for the pause.
+     */
+    private fun restore(ctx: Context, recipientId: String, app: String) {
         val previous = restoreTo.remove(recipientId) ?: return
-        val svc = AppBotA11yService.instance ?: return
-        runCatching {
-            if (svc.rootInActiveWindow?.packageName?.toString() == previous) return
-            Thread.sleep(RESTORE_PAUSE_MS)
-            ctx.packageManager.getLaunchIntentForPackage(previous)
-                ?.let { svc.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        }
+        pool.schedule({
+            val svc = AppBotA11yService.instance ?: return@schedule
+            runCatching {
+                if (svc.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) return@runCatching
+                if (svc.rootInActiveWindow?.packageName?.toString() != app) return@runCatching
+                ctx.packageManager.getLaunchIntentForPackage(previous)
+                    ?.let { svc.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+        }, RESTORE_PAUSE_MS, TimeUnit.MILLISECONDS)
     }
 
     /**
@@ -238,16 +256,21 @@ internal object AiBellNudge {
         val typed = policies.typedRecipients()
         if (typed.isEmpty()) return
         val core = runCatching { AiNotificationTools.bind(ctx) }.getOrNull() ?: return
+        val targets = typed.associateWith { id -> core.follow.targetForSeat(id) }
+        // A recipient whose conversation is no longer known has nothing we could erase.
+        targets.filterValues { it == null }.keys.forEach { policies.forRecipient(it).forget() }
+        val mine = targets.filter { (_, target) -> target != null && (app == null || target.app == app) }
+        if (mine.isEmpty()) return
         val device = NoticeWaker.device() ?: return
         val snap = device.read() ?: return
-        for (id in typed) {
-            val target = core.follow.targetForSeat(id)
-            if (target == null) { policies.forRecipient(id).forget(); continue }
-            if (app != null && target.app != app) continue
+        for ((id, target) in mine) {
+            target ?: continue
             if (snap.app != target.app || ChatWakeRule.title(snap) != target.title) continue
             val box = ChatWakeRule.input(snap)
-            if (box != null && box.text == AiBellNudgePolicy.BELL)
-                WindowCapture.activity.during { device.write(box, AiBellNudgePolicy.BELL, "") }
+            if (box != null && box.text == AiBellNudgePolicy.BELL) {
+                val erased = WindowCapture.activity.during { device.write(box, AiBellNudgePolicy.BELL, "") }
+                if (!erased) continue
+            }
             policies.forRecipient(id).forget()
         }
     }

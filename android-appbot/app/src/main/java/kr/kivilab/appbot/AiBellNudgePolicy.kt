@@ -80,8 +80,8 @@ internal class AiBellNudgePolicy(
     private fun offScreen(now: Long, request: BellNudgeRequest): BellNudgeDecision {
         // The grace restarts from the moment the target conversation is in front again.
         waitingSince = null
-        if (!request.accessibilityAvailable) return keep(BellNudgeAction.SKIP_NO_DEVICE)
-        if (request.userTypingElsewhere) return keep(BellNudgeAction.SKIP_USER_ACTIVE)
+        if (!request.accessibilityAvailable) { forceSince = null; return keep(BellNudgeAction.SKIP_NO_DEVICE) }
+        if (request.userTypingElsewhere) { forceSince = null; return keep(BellNudgeAction.SKIP_USER_ACTIVE) }
         if (!request.targetInstalled) {
             // Nothing to launch or open: fail safe and do not try this batch again.
             forceAttempts = maxForceAttempts
@@ -104,6 +104,8 @@ internal class AiBellNudgePolicy(
 
     /** The target's app is in front: only its own conversation, an empty input and an idle AI get the bell. */
     private fun inFront(now: Long, request: BellNudgeRequest): BellNudgeDecision {
+        // Back in front: an off-screen grace starts over from the next moment the conversation is not in front.
+        forceSince = null
         if (!request.titleKnown) return stop(BellNudgeAction.SKIP_NO_TITLE)
         if (!request.titleMatches) {
             // Another conversation is open; a bell of ours may still sit in the target conversation's input.
@@ -133,6 +135,18 @@ internal class AiBellNudgePolicy(
      */
     @Synchronized fun notSent(ids: Collection<String>) {
         ids.forEach { nudged.remove(it) }
+    }
+
+    /** The write of the bell failed: nothing of ours is in the input, so a bell is not remembered. */
+    @Synchronized fun clearTypedBell() {
+        typedBell = false
+        waitingSince = null
+    }
+
+    /** A press was refused but the bell of ours still sits in the input: remember it so it can be taken back. */
+    @Synchronized fun markBellLeft() {
+        typedBell = true
+        waitingSince = null
     }
 
     /** Forgets every mark, the cooldown and a waiting bell (the owner turned the setting off, or the target changed). */
@@ -169,8 +183,9 @@ internal class AiBellNudgePolicy(
         return BellNudgeDecision(action, eraseBell = false)
     }
 
+    /** Only the exact registered conversation in front can show or erase a bell of ours; anything else remembers it. */
     private fun stopOrKeep(request: BellNudgeRequest, action: BellNudgeAction): BellNudgeDecision =
-        if (request.targetInFront) stop(action) else keep(action)
+        if (request.targetInFront && request.titleKnown && request.titleMatches) stop(action) else keep(action)
 
     /** The bell goes out: every notice it wakes is marked, so none of them is nudged a second time. */
     private fun send(now: Long, ids: Set<String>): BellNudgeDecision {
