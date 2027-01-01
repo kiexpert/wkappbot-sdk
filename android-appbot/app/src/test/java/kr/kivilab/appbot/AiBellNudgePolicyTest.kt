@@ -15,10 +15,11 @@ class AiBellNudgePolicyTest {
     private fun ask(enabled: Boolean = true, pending: Set<String> = setOf("a"), inFront: Boolean = true,
                     polling: Boolean = false, typing: Boolean = false, busy: Boolean = false, draft: Boolean = false,
                     input: Boolean = true, bell: Boolean = false, titleKnown: Boolean = true, titleMatches: Boolean = true,
-                    readable: Boolean = true, installed: Boolean = true) =
+                    readable: Boolean = true, installed: Boolean = true, sensitive: Boolean = false) =
         BellNudgeRequest(
             enabled = enabled, unackedIds = pending, targetInFront = inFront, titleKnown = titleKnown,
-            titleMatches = titleMatches, targetPolling = polling, userTypingElsewhere = typing, targetBusy = busy,
+            titleMatches = titleMatches, targetPolling = polling, userTypingElsewhere = typing,
+            sensitiveAppInFront = sensitive, targetBusy = busy,
             userDraftPresent = draft, inputPresent = input, bellTyped = bell, accessibilityAvailable = readable,
             targetInstalled = installed,
         )
@@ -139,6 +140,42 @@ class AiBellNudgePolicyTest {
         assertEquals(BellNudgeAction.WAIT_FORCE, wait.action)
         now += 9_000
         assertEquals(BellNudgeAction.FORCE_WAKE, p.decide(ask(inFront = false)).action)
+    }
+
+    @Test fun aBankingAppInFrontIsNeverTakenOverAndNeverSpendsAnAttempt() {
+        val p = policy()
+        // A transfer confirmation (no text field, not locked): the force is skipped, like the owner typing elsewhere.
+        val skipped = p.decide(ask(inFront = false, sensitive = true))
+        assertEquals(BellNudgeAction.SKIP_SENSITIVE_APP, skipped.action)
+        assertTrue(skipped.targetIds.isEmpty())
+        // No attempt was spent: the grace starts over and the force still has its full three tries afterwards.
+        val wait = p.decide(ask(inFront = false))
+        assertEquals(BellNudgeAction.WAIT_FORCE, wait.action)
+        assertEquals(9_000L, wait.waitMs)
+        now += 9_000
+        assertEquals(BellNudgeAction.FORCE_WAKE, p.decide(ask(inFront = false)).action)
+        now += 60_000
+        p.decide(ask(inFront = false))
+        now += 9_000
+        assertEquals(BellNudgeAction.FORCE_WAKE, p.decide(ask(inFront = false)).action)
+        now += 60_000
+        p.decide(ask(inFront = false))
+        now += 9_000
+        assertEquals(BellNudgeAction.FORCE_WAKE, p.decide(ask(inFront = false)).action)
+    }
+
+    @Test fun aForcedLaunchThatShowedAnotherConversationNeverTakesTheScreenAgain() {
+        val p = policy()
+        p.decide(ask(inFront = false))
+        now += 9_000
+        assertEquals(BellNudgeAction.FORCE_WAKE, p.decide(ask(inFront = false)).action)
+        // The launched app came to the front on another conversation: nothing is typed and the attempt is noted.
+        assertEquals(BellNudgeAction.SKIP_OTHER_CONVERSATION, p.decide(ask(titleMatches = false)).action)
+        now += 60_000
+        assertEquals(BellNudgeAction.WAIT_FORCE, p.decide(ask(inFront = false)).action)
+        now += 9_000
+        // The next forced try only notifies: the screen is not taken a second time for this batch.
+        assertEquals(BellNudgeAction.FORCE_NOTIFY, p.decide(ask(inFront = false)).action)
     }
 
     @Test fun anUninstalledAppFailsSafeAndStops() {

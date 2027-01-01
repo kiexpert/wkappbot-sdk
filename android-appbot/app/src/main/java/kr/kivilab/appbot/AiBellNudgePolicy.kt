@@ -55,6 +55,8 @@ internal class AiBellNudgePolicy(
     private var forceSince: Long? = null
     /** Forced launches/notifications spent on the current unacknowledged batch. */
     private var forceAttempts: Int = 0
+    /** A forced launch already showed another conversation: never steal the screen for this batch again (notify only). */
+    private var launchMissed: Boolean = false
 
     @Synchronized fun decide(request: BellNudgeRequest): BellNudgeDecision {
         val now = clock()
@@ -62,11 +64,13 @@ internal class AiBellNudgePolicy(
         if (request.unackedIds.isEmpty()) {
             forceSince = null
             forceAttempts = 0
+            launchMissed = false
             return stopOrKeep(request, BellNudgeAction.CANCEL_ACKED)
         }
         if (request.unackedIds.none { it !in nudged }) {
             forceSince = null
             forceAttempts = 0
+            launchMissed = false
             return stopOrKeep(request, BellNudgeAction.SKIP_ALREADY_NUDGED)
         }
         val last = lastSentAt
@@ -81,6 +85,7 @@ internal class AiBellNudgePolicy(
         // The grace restarts from the moment the target conversation is in front again.
         waitingSince = null
         if (!request.accessibilityAvailable) { forceSince = null; return keep(BellNudgeAction.SKIP_NO_DEVICE) }
+        if (request.sensitiveAppInFront) { forceSince = null; return keep(BellNudgeAction.SKIP_SENSITIVE_APP) }
         if (request.userTypingElsewhere) { forceSince = null; return keep(BellNudgeAction.SKIP_USER_ACTIVE) }
         if (!request.targetInstalled) {
             // Nothing to launch or open: fail safe and do not try this batch again.
@@ -98,7 +103,8 @@ internal class AiBellNudgePolicy(
         forceSince = null
         forceAttempts++
         lastForceAt = now
-        val action = if (request.titleKnown) BellNudgeAction.FORCE_WAKE else BellNudgeAction.FORCE_NOTIFY
+        // A launch that already landed on another conversation is not repeated: only the app's own notification remains.
+        val action = if (request.titleKnown && !launchMissed) BellNudgeAction.FORCE_WAKE else BellNudgeAction.FORCE_NOTIFY
         return BellNudgeDecision(action, targetIds = request.unackedIds)
     }
 
@@ -109,6 +115,7 @@ internal class AiBellNudgePolicy(
         if (!request.titleKnown) return stop(BellNudgeAction.SKIP_NO_TITLE)
         if (!request.titleMatches) {
             // Another conversation is open; a bell of ours may still sit in the target conversation's input.
+            if (forceAttempts > 0) launchMissed = true
             return keep(BellNudgeAction.SKIP_OTHER_CONVERSATION)
         }
         if (request.userTypingElsewhere) return keep(BellNudgeAction.SKIP_USER_ACTIVE)
@@ -158,6 +165,7 @@ internal class AiBellNudgePolicy(
         typedBell = false
         forceSince = null
         forceAttempts = 0
+        launchMissed = false
     }
 
     /** How long until this target may be nudged again; 0 when it may be nudged now. */
@@ -194,6 +202,7 @@ internal class AiBellNudgePolicy(
         lastSentAt = now
         forceSince = null
         forceAttempts = 0
+        launchMissed = false
         ids.forEach { nudged[it] = now }
         return BellNudgeDecision(BellNudgeAction.SEND_NOW, targetIds = ids)
     }
@@ -279,6 +288,8 @@ internal data class BellNudgeRequest(
     val targetPolling: Boolean = false,
     /** The owner is typing in some other app. */
     val userTypingElsewhere: Boolean = false,
+    /** A bank or brokerage app is in front ([WkadbPolicy.looksFinancial]): never take that screen away. */
+    val sensitiveAppInFront: Boolean = false,
     /** The AI is still answering (its stop control is showing). */
     val targetBusy: Boolean = false,
     /** The target's input holds the owner's words. */
@@ -316,6 +327,8 @@ internal enum class BellNudgeAction {
     SKIP_TARGET_POLLING,
     /** The owner is typing somewhere else: never force a screen change under the owner's hands. */
     SKIP_USER_ACTIVE,
+    /** A bank or brokerage app is in front: never take that screen away for a bell. */
+    SKIP_SENSITIVE_APP,
     /** The recipient's app is not the window in front and cannot be forced right now. */
     SKIP_NOT_IN_FRONT,
     /** The conversation title this recipient is registered under is not known, so the bell never types blind. */

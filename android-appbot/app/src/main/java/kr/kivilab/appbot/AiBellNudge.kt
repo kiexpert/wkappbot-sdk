@@ -154,6 +154,8 @@ internal object AiBellNudge {
         val session = follow.sessionForSeat(recipientId)
         val policy = policies.forRecipient(recipientId)
         val imeOpen = AppBotA11yService.instance?.windows?.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } == true
+        // Never take the screen away from a bank or brokerage app (a transfer confirmation may be on it), like the owner's own typing.
+        val financialInFront = snap != null && !inFront && WkadbPolicy.looksFinancial(snap.app)
         val decision = policy.decide(BellNudgeRequest(
             enabled = isEnabled(ctx),
             unackedIds = mailbox.unackedIds(pairing, recipientId, session).toSet(),
@@ -162,6 +164,7 @@ internal object AiBellNudge {
             titleMatches = titleMatches,
             targetPolling = mailbox.polling(pairing, recipientId),
             userTypingElsewhere = snap != null && !inFront && (imeOpen || snap.nodes.any { it.editable && it.focused }),
+            sensitiveAppInFront = financialInFront,
             targetBusy = inFront && snap != null && ChatWakeRule.busy(snap),
             userDraftPresent = input != null && input.text.isNotEmpty() && !bellTyped,
             inputPresent = input != null,
@@ -209,7 +212,8 @@ internal object AiBellNudge {
                 NoticeWaker.tap(ctx, app)
                 0L
             }
-            BellNudgeAction.SKIP_USER_ACTIVE, BellNudgeAction.SKIP_NO_DEVICE, BellNudgeAction.SKIP_COOLDOWN -> RECHECK_MS
+            BellNudgeAction.SKIP_USER_ACTIVE, BellNudgeAction.SKIP_SENSITIVE_APP, BellNudgeAction.SKIP_NO_DEVICE,
+            BellNudgeAction.SKIP_COOLDOWN -> RECHECK_MS
             else -> {
                 if (decision.eraseBell && bellTyped && titleMatches && dev != null && box != null)
                     WindowCapture.activity.during { dev.write(box, AiBellNudgePolicy.BELL, "") }
