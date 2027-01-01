@@ -347,4 +347,71 @@ class NoticeFollowTest {
         val got = send("tools/call", org.json.JSONObject().put("name", "ai_recv").put("arguments", org.json.JSONObject().put("timeoutMs", 0)))
         assertTrue(got, "notification_arrived" in got && chat in got)
     }
+
+    @Test fun aFileReceiptSessionPassesItsFirstActionAndCallingAiRecvRegistersItsFollow() {
+        val token = "test-token-0123456789"
+        val registry = ClientRegistry(object : TokenStore {
+            private var json: String? = null
+            override fun read() = json
+            override fun legacyToken(): String? = null
+            override fun write(json: String): Boolean { this.json = json; return true }
+        }).also { it.addWithToken(token, "tester") }
+        val hash = "b".repeat(64)
+        // The AI app's sealed session file: another session of the same app read on-load and searched.
+        val receipts = object : McpActionGate.Receipts {
+            private val reads = HashMap<String, McpActionGate.Receipt>()
+            private var searched: Long? = null
+            override fun saveRead(session: String, id: String, hash: String, version: String, atMs: Long) {
+                reads[id] = McpActionGate.Receipt(version, hash, atMs)
+            }
+            override fun saveSearch(session: String, words: Int, atMs: Long) { searched = atMs }
+            override fun read(session: String, id: String, now: Long) = reads[id]
+            override fun searchedAt(session: String, now: Long) = searched
+        }
+        registry.gate.listRequired = true
+        registry.gate.setRequired(RequiredSkills("v1", mapOf("on-load" to hash)))
+        val dir = java.nio.file.Files.createTempDirectory("follow-receipt").toFile()
+        val sessions = McpSessionIds()
+        val notify = AiNotificationCore(
+            resolver = object : PairingResolver { override fun <T> withCaller(token: String, base: String?, task: (AiPairing) -> T): T? = registry.withNamed(token, task) },
+            ownPackage = { "kr.kivilab.appbot" }, sendGate = { null }, onWakeQueued = { _, _ -> },
+            events = gate, store = store, screen = { front })
+        val backend = object : McpBackend {
+            override val debuggable = true
+            override fun gateBypassed() = true
+            override fun serverVersion() = "t"
+            override fun toolList() = org.json.JSONArray()
+            override fun noticeApps() = setOf(chat)
+            override fun callTool(name: String, args: org.json.JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?) =
+                McpGateStage.textResult("ran", false)
+            override fun observeUnpaired(token: String, publicBase: String, toolCall: Boolean) {}
+            override fun codeWait(owner: String, service: String, timeoutMs: Long) = org.json.JSONObject()
+            override fun coreBudget(request: String): String? = null
+            override fun filesDir() = dir
+        }
+        val dispatcher = McpDispatcher(registry, sessions, notify, LocalAiTools(sessions::isLocal, { "host" }),
+            McpSessionRecorder(registry, { SessionLog(java.io.File(dir, "log"), "t") }, { _, _, _, _ -> HarnessVerdict("allow") }, { false }), backend)
+        // The dispatcher wires its own receipt log at construction; this test stands in the app's sealed session file.
+        registry.gate.receipts = receipts
+        assertTrue(registry.gate.recordRead("earlier-session", "on-load", hash, "v1"))
+        assertTrue(registry.gate.recordSearch("earlier-session", 4))
+        val session = sessions.open(SessionLog.ownerKey(token))
+        fun send(method: String, params: org.json.JSONObject) = dispatcher.dispatch(org.json.JSONObject().put("jsonrpc", "2.0").put("id", 1)
+            .put("method", method).put("params", params).toString(), token, sessionHeader = session).toString()
+        send("initialize", org.json.JSONObject().put("clientInfo", org.json.JSONObject().put("name", "claude-ai")))
+        // 1) fresh session with only the app's file receipt: its first action passes, no subscribe refusal.
+        val first = send("tools/call", org.json.JSONObject().put("name", "wkappbot_cli")
+            .put("arguments", org.json.JSONObject().put("args", org.json.JSONArray(listOf("a11y", "tree")))))
+        assertFalse(first, "REFUSED" in first)
+        assertFalse("not subscribed yet", registry.gate.subscribed(session))
+        val seat = LocalAiTools.journalId(session)
+        assertTrue("no follow target before the subscribe call", notify.follow.targetForSeat(seat) == null)
+        // 2) the session itself calls ai_recv: credited, and follow(detect = true) registers its follow target.
+        val sub = send("tools/call", org.json.JSONObject().put("name", "ai_recv").put("arguments", org.json.JSONObject().put("timeoutMs", 0)))
+        assertTrue(sub, "Wake target: registered" in sub)
+        assertTrue("ai_recv credited the subscribe call", registry.gate.subscribed(session))
+        // The session is polling right after its ai_recv, so it is no wake target *now*; its registered conversation is what the bell reads.
+        assertEquals("Trip plan", notify.follow.titleForSeat(seat, "com.anthropic.claude"))
+        assertEquals("com.anthropic.claude", notify.follow.targetForSeat(seat)?.app)
+    }
 }

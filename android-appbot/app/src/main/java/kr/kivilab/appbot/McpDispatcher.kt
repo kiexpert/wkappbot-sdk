@@ -174,9 +174,10 @@ internal class McpDispatcher(
         val rawArgs = args.opt("args")
         fun follow(session: String, detect: Boolean) = notify.follow.follow(token, publicBase, session,
             notify.clientOf(LocalAiTools.journalId(session)), backend.noticeApps(), detect)
-        // The wake target is looked for as the subscribe call arrives, before it may wait for messages.
+        // The wake target is looked for as the subscribe call arrives, before it may wait for messages. A session that passed
+        // the skills lock by a pairing or file receipt is credited here too (it was never refused for the subscribe call).
         val subscribedLine = if (phoneNotices && McpActionGate.isSubscribe(name, McpActionGate.argvOf(rawArgs)) &&
-            registry.gate.onloadRead(verifiedSession!!)) {
+            registry.gate.readSatisfied(verifiedSession!!)) {
             registry.gate.markSubscribed(verifiedSession)
             follow(verifiedSession, detect = true)
         } else null

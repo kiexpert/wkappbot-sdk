@@ -5,10 +5,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * #1796 follow-up: a fresh MCP session of an AI app whose own sealed session file already holds the required skill reads
- * passes the skills lock by that file receipt. It must still be asked for (and credited with) the phone-notices subscribe
- * call, and it must be able to make that call itself: otherwise the subscribe step was skipped, `markSubscribed` and
- * `NoticeFollow.follow(detect = true)` never ran, and the conversation never became a wake target for the bell nudge.
+ * #1796 follow-up: a fresh MCP session of an AI app whose own sealed session file (or the opt-in pairing receipt)
+ * already holds the required skill reads passes the skills lock by that receipt. Such a session is NOT refused for the
+ * subscribe call (#1796 follow-up review: `creditSubscribe` only frees sessions that were refused, so demanding the
+ * subscribe call from a per-session-call app would lock it out for good) — but when it calls `ai_recv` itself the
+ * subscribe call is credited (`subscribed`), so `NoticeFollow.follow(detect = true)` registers its wake target.
+ * `onloadRead` stays the session's own read, the condition that still owes the subscribe call.
  */
 class FileReceiptSubscribeTest {
     private var now = 1_000_000L
@@ -39,38 +41,56 @@ class FileReceiptSubscribeTest {
     private fun lock(c: McpActionGate, session: String, tool: String, notices: Boolean = true) =
         (c.check(session, tool, JSONObject(), notices) as? McpActionGate.Decision.Refuse)?.lock
 
-    @Test fun aFileReceiptSatisfiesTheSkillsLockAndStillOwesTheSubscribeCall() {
+    @Test fun aFileReceiptSatisfiesTheSkillsLockAndItsFirstActionIsNotRefused() {
         val g = gate()
         readOnLoad(g, "chatgpt/old")
         // The fresh session read nothing itself: its app's file receipt is all it has.
-        assertTrue("the file receipt is accepted as the on-load read", g.onloadRead("chatgpt/new"))
-        assertEquals("the fresh session owes the subscribe call", "subscribe", lock(g, "chatgpt/new", "a11y_tap"))
-        // Calling ai_recv itself is allowed and counts as the subscribe call.
+        assertFalse("a receipt is not this session's own read", g.onloadRead("chatgpt/new"))
+        assertTrue("the file receipt satisfies the skills lock", g.readSatisfied("chatgpt/new"))
+        assertNull("no subscribe refusal for a receipt-passed session", lock(g, "chatgpt/new", "a11y_tap"))
+        assertNull("its next action passes too, without a subscribe call", lock(g, "chatgpt/new", "a11y_tap"))
+        assertFalse(g.subscribed("chatgpt/new"))
+        // Calling ai_recv itself is credited: the session is subscribed and actions still run.
         assertNull(lock(g, "chatgpt/new", "ai_recv"))
-        assertTrue("the ai_recv call credited the session", g.subscribed("chatgpt/new"))
-        assertNull("after subscribing the action runs", lock(g, "chatgpt/new", "a11y_tap"))
-        // A different app's file does not open the lock.
-        assertFalse(g.onloadRead("claude/new"))
-        assertEquals("skills", lock(g, "claude/new", "a11y_tap"))
+        assertTrue("ai_recv credits the receipt-passed session", g.subscribed("chatgpt/new"))
+        assertNull(lock(g, "chatgpt/new", "a11y_tap"))
+    }
+
+    @Test fun aSessionWithItsOwnReadStillOwesTheSubscribeCall() {
+        val g = gate()
+        g.recordRead("own/session", "on-load", hash, "v1")
+        g.recordSearch("own/session", 4)
+        assertTrue(g.onloadRead("own/session"))
+        assertEquals("subscribe", lock(g, "own/session", "a11y_tap"))
+        assertNull(lock(g, "own/session", "ai_recv"))
+        assertTrue(g.subscribed("own/session"))
+        assertNull(lock(g, "own/session", "a11y_tap"))
     }
 
     @Test fun aFileReceiptForAnotherListVersionStillLocks() {
         val g = gate()
         readOnLoad(g, "chatgpt/old")
         g.setRequired(RequiredSkills("v2", mapOf("on-load" to hash)))
-        assertFalse("an old list version's receipt does not count", g.onloadRead("chatgpt/new"))
+        assertFalse("an old list version's receipt does not count", g.readSatisfied("chatgpt/new"))
         assertEquals("skills", lock(g, "chatgpt/new", "ai_recv"))
         g.setRequired(RequiredSkills("v1", mapOf("on-load" to hash)))
-        assertTrue(g.onloadRead("chatgpt/new"))
-        assertEquals("subscribe", lock(g, "chatgpt/new", "a11y_tap"))
+        assertTrue(g.readSatisfied("chatgpt/new"))
+        assertNull(lock(g, "chatgpt/new", "a11y_tap"))
     }
 
     @Test fun aFileReceiptThatIsATooOldDoesNotCountAfterADay() {
         val g = gate()
         readOnLoad(g, "chatgpt/old")
         now += McpActionGate.PAIRING_TTL_MS
-        assertFalse(g.onloadRead("chatgpt/new"))
+        assertFalse(g.readSatisfied("chatgpt/new"))
         assertEquals("skills", lock(g, "chatgpt/new", "ai_recv"))
+    }
+
+    @Test fun aDifferentAppsFileDoesNotOpenTheLock() {
+        val g = gate()
+        readOnLoad(g, "chatgpt/old")
+        assertFalse(g.readSatisfied("claude/new"))
+        assertEquals("skills", lock(g, "claude/new", "a11y_tap"))
     }
 
     @Test fun withNoFileReceiptsASessionStillLocksAndTheOldNoListRuleIsUnchanged() {
@@ -79,9 +99,12 @@ class FileReceiptSubscribeTest {
         assertFalse(g.subscribed("chatgpt/new"))
         val legacy = McpActionGate { now }
         assertFalse(legacy.onloadRead("s"))
+        assertFalse(legacy.readSatisfied("s"))
         legacy.recordRead("s", "on-load", null, null)
         assertTrue(legacy.onloadRead("s"))
+        assertTrue(legacy.readSatisfied("s"))
         legacy.listRequired = true
         assertFalse("an empty list still requires the list", legacy.onloadRead("s"))
+        assertFalse(legacy.readSatisfied("s"))
     }
 }
