@@ -90,6 +90,12 @@ class McpSessionIds(private val clock: () -> Long = { System.currentTimeMillis()
     }
     @Synchronized fun clientOf(id: String): String? = if (isIssuedIdShape(id)) live[hash(id)]?.client else null
 
+    /** The owner key and the named client of a live id; null for a direct local one or one that named no client. */
+    @Synchronized fun seatOf(id: String): Pair<String, String>? {
+        val e = (if (isIssuedIdShape(id)) live[hash(id)] else null) ?: return null
+        return e.client?.takeIf { !e.local && e.expiresAt > clock() }?.let { e.owner to it }
+    }
+
     /** True only for a live id minted for exactly this owner. */
     @Synchronized fun check(owner: String, id: String): Boolean {
         if (!isIssuedIdShape(id)) return false

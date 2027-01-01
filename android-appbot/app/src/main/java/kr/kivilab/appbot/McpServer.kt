@@ -744,8 +744,10 @@ class McpServer : Service() {
         })
     }
 
-    internal fun gatewayReceiptRejection(frame: JSONObject): String? =
-        GateReceipts.sessionRejection(sessionIds, frame)
+    internal fun gatewayReceiptRejection(frame: JSONObject): String? {
+        dispatcher // wires the receipt log: a receipt may be the first thing that arrives after a restart
+        return GateReceipts.sessionRejection(sessionIds, frame)
+    }
     private val localAi = LocalAiTools({ owner, id -> sessionIds.isLocal(owner, id) }, { DeviceBridgeKeys.id(applicationContext).takeLast(8) }).also { t -> AppChat.tools = t; t.onIncoming = { id, name, text -> if (!MainActivity.topResumed) AiReplyNotification.post(applicationContext, id, name, text) } }
 
     private fun respond(w: BufferedWriter, code: Int, body: String, type: String = "text/plain", headers: Map<String, String> = emptyMap()) {

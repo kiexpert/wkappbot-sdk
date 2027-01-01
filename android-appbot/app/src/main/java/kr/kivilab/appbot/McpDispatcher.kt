@@ -406,6 +406,7 @@ internal class McpDispatcher(
 
     /** Sessions of this phone's own sectors: every lock applies to them, but they hold no mailbox seat, so no sector takes its caller's messages. */
     private val sectorSessions = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    init { registry.gate.receipts = recorder.receipts(sessionIds, backend::flowSeal) { it in sectorSessions } }
 
     /** The phone brief guard's reflection lock: one owed reflection skill per caller (token owner + verified session id), across Agent.cmd calls. */
     private val reflectionLock = AgentDispatch.ReflectionLock()

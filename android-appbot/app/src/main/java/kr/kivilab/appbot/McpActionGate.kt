@@ -41,6 +41,18 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
     /** Verified MCP session id -> the pairing that owns it; taught only by an authenticated dispatch. */
     private val sessionPairing = ConcurrentHashMap<String, String>()
 
+    /** One skill read: the list version and content hash it was served under, and when. */
+    class Receipt(val version: String, val hash: String, val atMs: Long)
+    /** What each AI app's own session files on the phone say it read and searched ([SkillReceiptLog]). */
+    interface Receipts {
+        fun saveRead(session: String, id: String, hash: String, version: String, atMs: Long)
+        fun saveSearch(session: String, words: Int, atMs: Long)
+        fun read(session: String, id: String, now: Long): Receipt?
+        fun searchedAt(session: String, now: Long): Long?
+    }
+    /** Null (unit tests, a host without files) keeps every lock per session. */
+    @Volatile var receipts: Receipts? = null
+
     /** Turns the opt-in pairing TTL on (milliseconds) or off (0, which also forgets every pairing read). */
     @Synchronized fun setSkillsLockPairingTtl(ms: Long) {
         skillsLockPairingTtlMs = if (ms > 0) ms else 0L
@@ -108,8 +120,10 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
             // A complete gateway receipt already has its list identity and content hash.
             // Remember it for the opt-in pairing at arrival, not later settlement: only the
             // exact future list can admit it, with the original TTL and current revocation.
-            if (!hash.isNullOrEmpty() && !version.isNullOrEmpty())
+            if (!hash.isNullOrEmpty() && !version.isNullOrEmpty()) {
                 rememberPairingRead(session, id, hash, version, pending = true)
+                receipts?.saveRead(session, id, hash, version, clock())
+            }
             return true
         }
         val want = r.skills[id] ?: return false
@@ -117,6 +131,7 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         if (!hash.isNullOrEmpty() && hash != want) return false
         state(session).read[id] = r.version
         rememberPairingRead(session, id, hash, r.version)
+        receipts?.saveRead(session, id, want, r.version, clock())
         return true
     }
 
@@ -131,7 +146,9 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
     /** A skill search of [words] words answered by the gateway counts as the intent statement, as when the phone answers it. */
     fun recordSearch(session: String, words: Int): Boolean {
         if (words < MIN_SEARCH_WORDS) return false
-        state(session).lastSkillSearchAtMs = clock()
+        val now = clock()
+        state(session).lastSkillSearchAtMs = now
+        receipts?.saveSearch(session, words, now)
         return true
     }
 
@@ -205,8 +222,9 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         // future list omits it, keep the legacy first-action briefing as well.
         if (listRequired && r?.skills?.containsKey("on-load") != true && markOnloadServed(session))
             return refuse(session, "on-load", "$BRIEFING\n\n$REMEDY_ONLOAD")
-        val last = state(session).lastSkillSearchAtMs
-        if (last == null || clock() - last >= INTENT_IDLE_MS) return refuse(session, "intent", INTENT_TEXT)
+        val now = clock()
+        fun fresh(at: Long?) = at != null && now - at < INTENT_IDLE_MS
+        if (!fresh(state(session).lastSkillSearchAtMs) && !fresh(receipts?.searchedAt(session, now))) return refuse(session, "intent", INTENT_TEXT)
         GhCommentRule.body(tool, args, argv)?.let { body ->
             GhCommentRule.refusal(body, state(session).seen)?.let { return refuse(session, "comment-skill", it) }
         }
@@ -222,7 +240,13 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         settle(st, r)
         val pairing = sessionPairing[session]
         val now = clock()
-        return r.skills.keys.filter { st.read[it] != r.version && !pairingReadValid(pairing, it, r, now) }
+        return r.skills.keys.filter { st.read[it] != r.version && !pairingReadValid(pairing, it, r, now) && !fileReadValid(session, it, r, now) }
+    }
+
+    /** The same app read this skill in another of its sessions: same list version, same content, within a day. */
+    private fun fileReadValid(session: String, id: String, r: RequiredSkills, now: Long): Boolean {
+        val read = receipts?.read(session, id, now) ?: return false
+        return read.version == r.version && read.hash == r.skills[id] && now - read.atMs in 0 until PAIRING_TTL_MS
     }
 
     /** Reads kept while no list was held count now, when they match the list the session is gated on (version and hash as the receipt gave them). */

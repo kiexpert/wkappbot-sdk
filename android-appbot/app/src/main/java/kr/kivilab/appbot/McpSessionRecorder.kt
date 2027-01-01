@@ -14,6 +14,9 @@ class McpSessionRecorder(
     /** Tools whose own calls are not written to the log (reading the log is not logged into the log). */
     private val unlogged: (String) -> Boolean,
 ) {
+    /** The skill reads and searches of each AI app, kept in and answered from the same files. */
+    internal fun receipts(sessions: McpSessionIds, seal: (String) -> String?, isSector: (String) -> Boolean) = SkillReceiptLog(sessions, clients, log, seal, isSector)
+
     /** The client of a record kept under this session number before clients were saved with the number. */
     fun earlierClient(owner: String, sessionId: String): String? = runCatching { log().soleClientOf(owner, sessionId) }.getOrNull()
 
