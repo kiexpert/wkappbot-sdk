@@ -320,7 +320,11 @@ internal class OfflineDictationPipeline(
             onReason(DictationLiveStats.Reason.DROPPED_BRACKET_REMARK)
             return OfflineDictationResults.Outcome.REJECTED
         }
+        // A filler-only final ("음", "- 음.", "어어") never becomes a normal sentence line: it starts a filler line, and joins
+        // the previous filler line with ", " when that line is close and short enough ([DictationFillerFilter]).
+        val filler = DictationFillerFilter.fillerOnlyLine(obs.text)
         val identity = results.retryIdentity(key) // read before the write ends this utterance
+        if (filler != null) return submitFiller(current, key, order, filler, obs.evidence, fromLive, identity)
         // No audio is consumed here: the measured input span is explicitly zero.
         fun tryArchive(): OfflineDictationResults.Outcome {
             val work = { results.submitFinal(key, order, obs.text, obs.evidence) }
@@ -338,6 +342,43 @@ internal class OfflineDictationPipeline(
         onSubmitted(result == OfflineDictationResults.Outcome.ARCHIVED, fromLive)
         if (result != OfflineDictationResults.Outcome.ARCHIVED) onReason(DictationLiveStats.Reason.DROPPED_ARCHIVE_REFUSAL)
         return result
+    }
+
+    /** Archive stage for a filler-only final: joined into the previous filler line (no new line), or its own filler line. */
+    private fun submitFiller(current: OfflineDictationResults.Route, key: OfflineDictationResults.Utterance,
+        order: Long, filler: String, evidence: OfflineDictationResults.Evidence, fromLive: Boolean,
+        identity: DeferredRecognitionQueue.Key?): OfflineDictationResults.Outcome? {
+        fun tryArchive(): OfflineDictationResults.FillerOutcome {
+            val work = { results.submitFiller(key, order, filler, evidence) }
+            return workerTiming?.measure(DictationWorkerTiming.Stage.ARCHIVE, 0,
+                { routeCurrent(current) }, work) ?: work()
+        }
+        var result = tryArchive()
+        if (result == OfflineDictationResults.FillerOutcome.RETRY_REQUIRED) {
+            check(authorized())
+            if (!routeCurrent(current)) return null
+            result = tryArchive()
+        }
+        return when (result) {
+            OfflineDictationResults.FillerOutcome.MERGED -> {
+                // No new archive line: the previous filler line now holds this sound. Only the reason counter moves.
+                outcome = Outcome.ARCHIVED
+                onReason(DictationLiveStats.Reason.MERGED_FILLER)
+                OfflineDictationResults.Outcome.ARCHIVED
+            }
+            OfflineDictationResults.FillerOutcome.INSERTED -> {
+                outcome = Outcome.ARCHIVED
+                identity?.let { onSaved(key, it) }
+                onSubmitted(true, fromLive)
+                OfflineDictationResults.Outcome.ARCHIVED
+            }
+            OfflineDictationResults.FillerOutcome.REJECTED, OfflineDictationResults.FillerOutcome.RETRY_REQUIRED -> {
+                outcome = Outcome.FINAL_NOT_SAVED
+                onSubmitted(false, fromLive)
+                onReason(DictationLiveStats.Reason.DROPPED_ARCHIVE_REFUSAL)
+                OfflineDictationResults.Outcome.REJECTED
+            }
+        }
     }
 
     /** Internal canary seam only. Calling code must guarantee no new live capture PCM

@@ -183,6 +183,18 @@ public final class PrivateDictationArchive implements AutoCloseable {
         }
     }
 
+    /** Joins a filler-only word to the previous filler line's text. Only the exact unedited original changes; revision stays. */
+    public boolean rewriteOriginal(String session, long sequence, String original, String replacement) {
+        if (!validKey(session, sequence) || !validText(original) || !validText(replacement)) return false;
+        try (SQLiteStatement s = db.compileStatement(DictationArchiveSql.APPEND_ORIGINAL)) {
+            s.bindString(1, replacement);
+            s.bindString(2, session);
+            s.bindLong(3, sequence);
+            s.bindString(4, original);
+            return s.executeUpdateDelete() == 1;
+        }
+    }
+
     public boolean saveEdit(String session, long sequence, long revision, String replacement) {
         if (!validKey(session, sequence) || revision < 0 || !validText(replacement)) return false;
         try (SQLiteStatement s = db.compileStatement(DictationArchiveSql.EDIT)) {

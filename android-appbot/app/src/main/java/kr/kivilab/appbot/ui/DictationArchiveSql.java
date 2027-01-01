@@ -22,6 +22,8 @@ final class DictationArchiveSql {
     static final String SELECT_IME = "SELECT session_key,sentence_seq,spoken_at,original_text,eligible,edit_text,revision FROM transcript_final WHERE eligible=1 OR edit_text IS NOT NULL ORDER BY spoken_at DESC,session_key,sentence_seq DESC LIMIT 9";
     static final String APPROVE = "UPDATE transcript_final SET eligible=1,revision=revision+1 WHERE session_key=? AND sentence_seq=? AND revision=? AND eligible=0 AND edit_text IS NULL AND original_text=?";
     static final String EDIT = "UPDATE transcript_final SET edit_text=?,revision=revision+1 WHERE session_key=? AND sentence_seq=? AND revision=? AND coalesce(edit_text,original_text)<>?";
+    // A filler-only final joins the previous filler line: its original text only, unedited rows only, revision kept.
+    static final String APPEND_ORIGINAL = "UPDATE transcript_final SET original_text=? WHERE session_key=? AND sentence_seq=? AND original_text=? AND edit_text IS NULL AND revision=0";
     static final String DELETE_SESSION = "DELETE FROM transcript_final WHERE session_key=?";
     private DictationArchiveSql() {}
 }

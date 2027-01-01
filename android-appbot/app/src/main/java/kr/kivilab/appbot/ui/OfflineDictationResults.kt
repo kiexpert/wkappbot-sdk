@@ -37,9 +37,16 @@ internal class OfflineDictationResults(
 
     enum class Write { INSERTED, ALREADY_EXISTS, TEMPORARILY_UNAVAILABLE }
     enum class Outcome { ARCHIVED, REJECTED, RETRY_REQUIRED }
+    /** What a filler-only final became: joined into the previous filler line, its own filler line, or neither. */
+    enum class FillerOutcome { MERGED, INSERTED, REJECTED, RETRY_REQUIRED }
+    /** The sink's answer to a filler-only final; [merged] true when it joined the previous filler line. */
+    data class FillerWrite(val write: Write, val merged: Boolean = false)
 
     fun interface Sink {
         fun appendFinal(sessionId: String, sequence: Long, spokenAt: Long, text: String, imeEligible: Boolean): Write
+        /** A filler-only word ("음"): joined into the previous filler line when the sink allows it, else its own line. */
+        fun appendFiller(sessionId: String, sequence: Long, spokenAt: Long, filler: String, imeEligible: Boolean): FillerWrite =
+            FillerWrite(appendFinal(sessionId, sequence, spokenAt, filler, imeEligible))
     }
 
     private data class ActiveSession(val key: Session, val storageId: String, var next: Long = 0)
@@ -152,6 +159,22 @@ internal class OfflineDictationResults(
             Write.ALREADY_EXISTS -> { finish(key); Outcome.REJECTED }
             // Do not hold final text in the adapter; caller may resubmit exactly while route is active.
             Write.TEMPORARILY_UNAVAILABLE -> Outcome.RETRY_REQUIRED
+        }
+    }
+
+    /** A filler-only single word (already normalized by [DictationFillerFilter]): same admission and linearization as [submitFinal]. */
+    @Synchronized fun submitFiller(key: Utterance, decoderStep: Long, filler: String, evidence: Evidence): FillerOutcome {
+        val state = find(key) ?: return FillerOutcome.REJECTED
+        val active = session ?: return FillerOutcome.REJECTED
+        if (!active.key.isAuthorized() || route?.key?.isAuthorized() != true || decoderStep <= state.lastUpdate ||
+            evidence == Evidence.UNVERIFIED || !validFinalText(filler)) return FillerOutcome.REJECTED
+        if (!active.key.isAuthorized() || route?.key?.isAuthorized() != true) return FillerOutcome.REJECTED
+        val result = sink.appendFiller(active.storageId, state.sequence, state.spokenAt, filler,
+            evidence == Evidence.CONFIRMED_CAPTION)
+        return when (result.write) {
+            Write.INSERTED -> { finish(key); if (result.merged) FillerOutcome.MERGED else FillerOutcome.INSERTED }
+            Write.ALREADY_EXISTS -> { finish(key); FillerOutcome.REJECTED }
+            Write.TEMPORARILY_UNAVAILABLE -> FillerOutcome.RETRY_REQUIRED
         }
     }
 
