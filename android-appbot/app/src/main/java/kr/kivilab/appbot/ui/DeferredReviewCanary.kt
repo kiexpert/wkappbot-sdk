@@ -30,16 +30,23 @@ internal class DeferredReviewCanary(
         (review?.isCurrent() != false)
     fun mayProbe(): Boolean { workerOnly(); return allowed() }
 
+    /** True when an archived sentence's alternative text will be kept in the current review overlay (RAM only). */
+    fun keepsAlternatives(): Boolean {
+        workerOnly()
+        return allowed() && review?.isCurrent() == true
+    }
+
     fun admit(key: DeferredRecognitionQueue.Key, pcm: ShortArray, count: Int,
         probe: OfflineWhisperSession.LexicalProbe, allowAcousticHint: Boolean = true,
         optionalCurrent: () -> Boolean = { true },
+        altText: String? = null,
     ): Boolean {
         workerOnly()
         if (!allowed()) { close(); return false }
         if (session != null && session != key.session) return false
         session = key.session
         val evidence = probe.evidence
-        val newReview = review?.recordArchived(key, evidence, retryThreshold, count) == true
+        val newReview = review?.recordArchived(key, evidence, retryThreshold, count, altText) == true
         // Only an actual low-confidence, newly archived opt-in row earns the
         // bounded acoustic pass. No extra ASR or hard gate.
         if (allowAcousticHint && newReview && evidence != null && evidence.geometricMean < retryThreshold &&

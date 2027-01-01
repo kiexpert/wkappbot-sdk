@@ -13,6 +13,8 @@ internal data class LiveWord(val text: String, val stable: Boolean, val lane: Li
 /** The streaming recognizer seam: [feed] takes 16 kHz mono and returns every token of the current utterance with its start time. */
 internal interface StreamingAsr {
     data class Token(val startSeconds: Float, val text: String)
+    /** True for the whole-clip window recognizer (SenseVoice), an engine other than Whisper. */
+    val wholeClipWindow: Boolean get() = false
     fun feed(pcm: ShortArray, offset: Int, count: Int): List<Token>
     /** End of the utterance: every token once the model's look-ahead is flushed. No [feed] again before [reset]. */
     fun finish(): List<Token> = emptyList()
@@ -26,6 +28,8 @@ internal interface StreamingAsr {
  * words never reach the archive or the IME.
  */
 internal interface LiveWordStream {
+    /** True when this utterance's words come from the whole-clip window recognizer (SenseVoice), an engine other than Whisper. */
+    val wholeClipWindow: Boolean get() = false
     /** Called at the first frame of an utterance. False = no streaming engine; the caller keeps its own preview for this utterance. */
     fun begin(): Boolean
     /** One 20 ms frame. [balanceDb] is channel 0 over channel 1 in dB, null for mono. Null = nothing changed. */
@@ -134,6 +138,7 @@ internal class StreamingLiveWords(
     override var failed = false
         private set
     override val levels: LiftReadout get() = LiftReadout(lift.inputDbfs(), lift.liftDb())
+    override val wholeClipWindow: Boolean get() = active?.wholeClipWindow == true
 
     override fun begin(): Boolean {
         reset()

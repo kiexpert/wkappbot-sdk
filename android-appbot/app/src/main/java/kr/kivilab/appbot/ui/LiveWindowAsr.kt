@@ -14,6 +14,7 @@ internal class LiveWindowAsr(
     private val worker: Executor,
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : StreamingAsr {
+    override val wholeClipWindow: Boolean get() = true
     private val lock = Object()
     private var pcm = ShortArray(RATE * 4)
     private var count = 0

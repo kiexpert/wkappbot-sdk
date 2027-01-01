@@ -27,7 +27,9 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
         val mergedFiller: Long = 0,
         val fromLiveDecodeNull: Long = 0, val finalLimitHits: Long = 0, val collapsedRepeatLoop: Long = 0,
         /** Repeat count of the last folded final ([FinalFold.repeats]), a diagnostic value without any text. */
-        val collapsedRepeatLast: Int = 0) {
+        val collapsedRepeatLast: Int = 0,
+        /** Fusion between the Whisper final and the whole-clip SenseVoice live text ([DictationFusion]). */
+        val whisperWon: Long = 0, val senseVoiceWon: Long = 0, val altPreserved: Long = 0) {
         /** One additive reason counter, by name. */
         fun reason(kind: Reason): Long = when (kind) {
             Reason.DROPPED_BRACKET_REMARK -> droppedBracketRemark
@@ -37,6 +39,9 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
             Reason.FROM_LIVE_DECODE_NULL -> fromLiveDecodeNull
             Reason.FINAL_LIMIT_HIT -> finalLimitHits
             Reason.COLLAPSED_REPEAT_LOOP -> collapsedRepeatLoop
+            Reason.WHISPER_WON -> whisperWon
+            Reason.SENSEVOICE_WON -> senseVoiceWon
+            Reason.ALT_PRESERVED -> altPreserved
         }
     }
 
@@ -103,7 +108,13 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
         FROM_LIVE_DECODE_NULL(ThreadTag.FINAL_QUEUE, "from_live_decode_null"),
         FINAL_LIMIT_HIT(ThreadTag.FINAL_QUEUE, "final_limit_hits"),
         /** A decoded final that was one phrase repeated over and over was archived as that phrase once. */
-        COLLAPSED_REPEAT_LOOP(ThreadTag.ARCHIVE, "collapsed_repeat_loop")
+        COLLAPSED_REPEAT_LOOP(ThreadTag.ARCHIVE, "collapsed_repeat_loop"),
+        /** Fusion compared a whole-clip SenseVoice alternative and kept the Whisper final. */
+        WHISPER_WON(ThreadTag.FINAL_QUEUE, "whisper_won"),
+        /** Fusion replaced a very low confidence Whisper final with the whole-clip SenseVoice text. */
+        SENSEVOICE_WON(ThreadTag.FINAL_QUEUE, "sensevoice_won"),
+        /** Fusion kept Whisper under doubt and preserved the live SenseVoice text as an alternative (review overlay). */
+        ALT_PRESERVED(ThreadTag.FINAL_QUEUE, "alt_preserved")
     }
 
     @Synchronized fun reason(kind: Reason) {
@@ -115,6 +126,9 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
             Reason.FROM_LIVE_DECODE_NULL -> state.copy(fromLiveDecodeNull = state.fromLiveDecodeNull + 1)
             Reason.FINAL_LIMIT_HIT -> state.copy(finalLimitHits = state.finalLimitHits + 1)
             Reason.COLLAPSED_REPEAT_LOOP -> state.copy(collapsedRepeatLoop = state.collapsedRepeatLoop + 1)
+            Reason.WHISPER_WON -> state.copy(whisperWon = state.whisperWon + 1)
+            Reason.SENSEVOICE_WON -> state.copy(senseVoiceWon = state.senseVoiceWon + 1)
+            Reason.ALT_PRESERVED -> state.copy(altPreserved = state.altPreserved + 1)
         }
     }
 
@@ -148,6 +162,7 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
 /** Counts what the streaming recognizer did, without changing what the utterance sees. */
 internal class CountedLiveWordStream(private val inner: LiveWordStream, private val stats: DictationLiveStats) : LiveWordStream {
     override val failed: Boolean get() = inner.failed
+    override val wholeClipWindow: Boolean get() = inner.wholeClipWindow
     override val levels: LiftReadout? get() = inner.levels
     // Per utterance: whether its stream began and whether it showed any word.
     private var begun = false
@@ -277,6 +292,9 @@ internal object DictationLiveReport {
                 .put("final_limit_hits", i.stats.finalLimitHits)
                 .put("collapsed_repeat_loop", i.stats.collapsedRepeatLoop)
                 .put("collapsed_repeat_last", i.stats.collapsedRepeatLast)
+                .put("whisper_won", i.stats.whisperWon)
+                .put("sensevoice_won", i.stats.senseVoiceWon)
+                .put("alt_preserved", i.stats.altPreserved)
                 // The same additive counters grouped by the worker thread that observes them.
                 .put("reason_threads", JSONObject().apply {
                     for (tag in DictationLiveStats.ThreadTag.entries) put(tag.key, JSONObject().apply {
