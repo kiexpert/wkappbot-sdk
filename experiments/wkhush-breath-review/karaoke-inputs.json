@@ -1,0 +1,47 @@
+[
+  {
+    "id": "solo",
+    "commons": "https://commons.wikimedia.org/wiki/File:Foster_-_Schumann-Heink_-_Old_Folks_at_Home_%28rec._1918%29.ogg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/f/f2/Foster_-_Schumann-Heink_-_Old_Folks_at_Home_%28rec._1918%29.ogg",
+    "sha1": "92b23eff07dd3493eaa0eadf0f69909bbfd0f53b",
+    "sha256": "830f8f228a9d0afd785ce19f8917110d0da4dd3b5ecdc7f1f9a6ac30ca306918",
+    "bytes": 3793472,
+    "rights": "YouTube-derived archival 1918 PD"
+  },
+  {
+    "id": "chorus",
+    "commons": "https://commons.wikimedia.org/wiki/File:Down_the_Field_%281%29_Yale_Songs_Medley_Shannon_Four_%281922%29.ogg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/6/6d/Down_the_Field_%281%29_Yale_Songs_Medley_Shannon_Four_%281922%29.ogg",
+    "sha1": "9154571016967fd64a785fdaa4c4a049b6d31f49",
+    "sha256": "a5999a75e46ca525fb3d147ee67d80e26d2154f78e88d32b8255c45f6dd27f9a",
+    "bytes": 474879,
+    "rights": "YouTube-derived archival 1922 PD"
+  },
+  {
+    "id": "piano",
+    "commons": "https://commons.wikimedia.org/wiki/File:Felix_Arndt_%22From_Soup_to_Nuts%22_%28February_20%2C_1914%29_Victor_17558_%3D_ragtime_composer_of_%22Nola%22_piano.ogg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/4/44/Felix_Arndt_%22From_Soup_to_Nuts%22_%28February_20%2C_1914%29_Victor_17558_%3D_ragtime_composer_of_%22Nola%22_piano.ogg",
+    "sha1": "bf8c57d524422c569eb3fdbcba3ef2df519606e5",
+    "sha256": "3a0c933f4ddef031481fd9e76eac8c35cb831e7b895178d37050345aafea235c",
+    "bytes": 3027998,
+    "rights": "YouTube-derived archival 1914 PD instrumental"
+  },
+  {
+    "id": "arirang",
+    "commons": "https://commons.wikimedia.org/wiki/File:Arirang.ogg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/c/c2/Arirang.ogg",
+    "sha1": "c11a1f9f5512c86c327ff980f419cd03e7097660",
+    "sha256": "6c830a3429112eb68d820c8333aa031f6a744d08622995f42c87ddd98e46a33b",
+    "bytes": 1461879,
+    "rights": "US Army official PD chorus 2005"
+  },
+  {
+    "id": "arirang_strings",
+    "commons": "https://commons.wikimedia.org/wiki/File:Arirang_%28USAS%29.ogg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/6/6b/Arirang_%28USAS%29.ogg",
+    "sha1": "47a9aaad664be10cc87d11d31a5ad1ab035bf252",
+    "sha256": "78e5c479a89a85da61e8673611dbb2286d115318f12fda41ff945238cc39e14f",
+    "bytes": 1994092,
+    "rights": "US Army official PD tenor strings 2007"
+  }
+]

@@ -1,0 +1,218 @@
+{
+  "rank1": [
+    {
+      "split": "fit",
+      "kind": "instrument",
+      "total": 992,
+      "retained": 181
+    },
+    {
+      "split": "fit",
+      "kind": "normal",
+      "total": 354,
+      "retained": 354
+    },
+    {
+      "split": "fit",
+      "kind": "vocal",
+      "total": 787,
+      "retained": 748
+    },
+    {
+      "split": "fit",
+      "kind": "whisper",
+      "total": 455,
+      "retained": 455
+    },
+    {
+      "split": "test",
+      "kind": "instrument",
+      "total": 637,
+      "retained": 535
+    },
+    {
+      "split": "test",
+      "kind": "normal",
+      "total": 401,
+      "retained": 396
+    },
+    {
+      "split": "test",
+      "kind": "vocal",
+      "total": 948,
+      "retained": 940
+    },
+    {
+      "split": "test",
+      "kind": "whisper",
+      "total": 477,
+      "retained": 477
+    },
+    {
+      "split": "test_dictation",
+      "kind": "whisper",
+      "total": 1949,
+      "retained": 1946
+    }
+  ],
+  "rank2": [
+    {
+      "split": "fit",
+      "kind": "instrument",
+      "total": 1629,
+      "retained": 732
+    },
+    {
+      "split": "fit",
+      "kind": "normal",
+      "total": 354,
+      "retained": 353
+    },
+    {
+      "split": "fit",
+      "kind": "vocal",
+      "total": 1735,
+      "retained": 1649
+    },
+    {
+      "split": "fit",
+      "kind": "whisper",
+      "total": 455,
+      "retained": 455
+    },
+    {
+      "split": "test",
+      "kind": "instrument",
+      "total": 1890,
+      "retained": 1701
+    },
+    {
+      "split": "test",
+      "kind": "normal",
+      "total": 401,
+      "retained": 398
+    },
+    {
+      "split": "test",
+      "kind": "vocal",
+      "total": 957,
+      "retained": 895
+    },
+    {
+      "split": "test",
+      "kind": "whisper",
+      "total": 477,
+      "retained": 477
+    },
+    {
+      "split": "test_dictation",
+      "kind": "whisper",
+      "total": 1949,
+      "retained": 1949
+    }
+  ],
+  "fingerprint": [
+    {
+      "semitones": 0,
+      "total": 25,
+      "absolute": 23,
+      "shift_aligned": 19,
+      "interval_autocorr": 20,
+      "hybrid": 23
+    },
+    {
+      "semitones": -7,
+      "total": 25,
+      "absolute": 10,
+      "shift_aligned": 16,
+      "interval_autocorr": 6,
+      "hybrid": 21
+    },
+    {
+      "semitones": -4,
+      "total": 25,
+      "absolute": 9,
+      "shift_aligned": 17,
+      "interval_autocorr": 9,
+      "hybrid": 21
+    },
+    {
+      "semitones": 4,
+      "total": 25,
+      "absolute": 18,
+      "shift_aligned": 19,
+      "interval_autocorr": 15,
+      "hybrid": 23
+    },
+    {
+      "semitones": 7,
+      "total": 25,
+      "absolute": 12,
+      "shift_aligned": 17,
+      "interval_autocorr": 7,
+      "hybrid": 20
+    }
+  ],
+  "nsynth": [
+    {
+      "family": "brass",
+      "total": 37,
+      "absolute": 14,
+      "shift_aligned": 8,
+      "harmonic": 7,
+      "envelope": 15,
+      "hybrid": 13,
+      "oracle_hybrid": 9
+    },
+    {
+      "family": "guitar",
+      "total": 44,
+      "absolute": 4,
+      "shift_aligned": 13,
+      "harmonic": 8,
+      "envelope": 14,
+      "hybrid": 20,
+      "oracle_hybrid": 21
+    },
+    {
+      "family": "keyboard",
+      "total": 14,
+      "absolute": 1,
+      "shift_aligned": 1,
+      "harmonic": 5,
+      "envelope": 4,
+      "hybrid": 7,
+      "oracle_hybrid": 7
+    },
+    {
+      "family": "mallet",
+      "total": 17,
+      "absolute": 0,
+      "shift_aligned": 1,
+      "harmonic": 17,
+      "envelope": 0,
+      "hybrid": 10,
+      "oracle_hybrid": 12
+    },
+    {
+      "family": "reed",
+      "total": 31,
+      "absolute": 3,
+      "shift_aligned": 6,
+      "harmonic": 4,
+      "envelope": 23,
+      "hybrid": 17,
+      "oracle_hybrid": 16
+    },
+    {
+      "family": "string",
+      "total": 9,
+      "absolute": 8,
+      "shift_aligned": 8,
+      "harmonic": 0,
+      "envelope": 8,
+      "hybrid": 8,
+      "oracle_hybrid": 8
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+[
+  {
+    "id": "band",
+    "rate": 1,
+    "n": 395,
+    "retained_v1": 393,
+    "retained_v2": 392
+  },
+  {
+    "id": "band",
+    "rate": 1.5,
+    "n": 382,
+    "retained_v1": 379,
+    "retained_v2": 381
+  },
+  {
+    "id": "band",
+    "rate": 3,
+    "n": 356,
+    "retained_v1": 356,
+    "retained_v2": 356
+  },
+  {
+    "id": "tango",
+    "rate": 1,
+    "n": 295,
+    "retained_v1": 194,
+    "retained_v2": 191
+  },
+  {
+    "id": "tango",
+    "rate": 1.5,
+    "n": 259,
+    "retained_v1": 182,
+    "retained_v2": 201
+  },
+  {
+    "id": "tango",
+    "rate": 3,
+    "n": 203,
+    "retained_v1": 163,
+    "retained_v2": 180
+  },
+  {
+    "id": "tango_vocal",
+    "rate": 1,
+    "n": 375,
+    "retained_v1": 339,
+    "retained_v2": 349
+  },
+  {
+    "id": "tango_vocal",
+    "rate": 1.5,
+    "n": 366,
+    "retained_v1": 334,
+    "retained_v2": 340
+  },
+  {
+    "id": "tango_vocal",
+    "rate": 3,
+    "n": 216,
+    "retained_v1": 195,
+    "retained_v2": 206
+  }
+]

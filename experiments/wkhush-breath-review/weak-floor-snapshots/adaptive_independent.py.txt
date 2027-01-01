@@ -1,0 +1,77 @@
+"""Fresh validation of noise-floor experiments against CC-BY human whisper.
+No raw audio retained; digital insertion is not a linguistic boundary."""
+import concurrent.futures as cf,json,subprocess
+from pathlib import Path
+import numpy as np
+from scipy.signal import butter,sosfilt
+from study import page,source
+FS=16000; PRE=40000; T0=2500
+EX={'base75':'/tmp/root-whisper-scanner','fixed85':'/tmp/root-whisper-tune/scanner85','fixed90':'/tmp/root-whisper-tune/scanner90','adaptive2s':'/tmp/root-whisper-tune/scanner-adaptive2s','adaptive':'/tmp/root-whisper-tune/scanner-adaptive'}
+CONDS=('weak65clean','weak75clean','stationary65+10','stationary65+0','stationary75+10','stationary75+0','rising_floor+10','rising_floor+0','falling_floor+10','falling_floor+0')
+def scale(x,db):return x/max(1e-10,np.sqrt(np.mean(x*x)))*10**(db/20)
+def fixture(x,c,key):
+    y=np.r_[np.zeros(PRE),x,np.zeros(8000)];rng=np.random.default_rng(key)
+    if c.endswith('clean'):
+        return scale(y,-75 if '75' in c else -65),np.zeros_like(y)
+    b=sosfilt(butter(1,2200,fs=FS,output='sos'),rng.normal(size=len(y)))
+    if c.startswith('stationary'): floor=-75 if '75' in c else -65;b=scale(b,floor)
+    elif c.startswith('rising'):
+        floor=-65;b=scale(b,-65);b[:22400]*=.1
+    else:
+        floor=-75;b=scale(b,-75);b[:22400]*=10.0
+    db=int(c.split('+')[1])
+    # Specify SNR relative to active speech samples and post-transition floor.
+    y=np.r_[np.zeros(PRE),scale(x,floor+db),np.zeros(8000)]
+    return y+b,b
+def scan(exe,x):
+    pcm=np.asarray(np.clip(x,-.999,.999)*32768,dtype='<i2').tobytes()
+    return json.loads(subprocess.check_output([exe],input=pcm))
+def one(a,old):
+    m,x,sha,n=source(a);assert sha==old['sha256'] and n==old['bytes']
+    N=len(x)//160;v=np.sqrt(np.mean(x[:N*160].reshape(N,160)**2,axis=1));ok=np.flatnonzero(v>=.02*max(v))
+    if not len(ok):return []
+    x=x[max(0,int(ok[0])*160-160):][:3*FS];x[-min(160,len(x)):]*=np.linspace(1,0,min(160,len(x)))
+    key=int(sha[:12],16);rows=[]
+    for c in CONDS:
+        y,bg=fixture(x,c,key);vals={}
+        for k,exe in EX.items():
+            q=scan(exe,y);z=scan(exe,bg)
+            ts=[r[0] for r in q['candidates']];cs=[r[0] for r in z['candidates']]
+            hi=[t for t in ts if T0<=t<=T0+120];u=[t for t in hi if all(abs(t-v)>30 for v in cs)]
+            vals[k]=dict(events=len(ts),pre=sum(t<T0 for t in ts),hit=bool(hi),unique=bool(u),delay=min(hi)-T0 if hi else None,
+               confirmed_count=len(q['accepted']),old_event_rows=q['old_event_rows'],peak=q['peak'],cap=q['cap'],
+               bg_count=len(cs),bg_pre=sum(t<T0 for t in cs),bg_post=sum(t>=T0 for t in cs),bg_entry=sum(T0<=t<=T0+120 for t in cs))
+        assert all(vals[k]['old_event_rows']==vals['base75']['old_event_rows'] and vals[k]['confirmed_count']==vals['base75']['confirmed_count'] for k in EX)
+        rows.append(dict(id=m['id'],condition=c,seconds=len(y)/FS,arms=vals,sha256=sha))
+    return rows
+def save(rows,errors):
+    s={}
+    for c in CONDS:
+        rr=[r for r in rows if r['condition']==c];d={}
+        if not rr:continue
+        for k in EX:
+            v=[r['arms'][k] for r in rr]
+            d[k]=dict(n=len(v),hits=sum(z['hit'] for z in v),unique=sum(z['unique']for z in v),events=sum(z['events'] for z in v),pre=sum(z['pre'] for z in v),event_rate=sum(z['events']for z in v)/sum(r['seconds'] for r in rr),peak=max(z['peak'] for z in v),cap=sum(z['cap'] for z in v),
+                bg_count=sum(z['bg_count'] for z in v),bg_pre=sum(z['bg_pre'] for z in v),bg_post=sum(z['bg_post'] for z in v),bg_entry=sum(z['bg_entry'] for z in v))
+        s[c]=d
+    Path('adaptive-independent-results.json').write_text(json.dumps(dict(scope='Actual human CC BY4 whispered style, one speaker; 2.5s stationary/changing simulated noise preroll; digital entry not lexical.',rows=rows,summary=s,errors=errors),indent=2))
+def main():
+    olds={r['index']:r for r in json.loads(Path('results.json').read_text())['records']}
+    init=json.load(open('/tmp/new-real-whisper-study/rows.json'))['rows']
+    rows=[];errors=[]
+    with cf.ThreadPoolExecutor(max_workers=5) as p:
+        others=[p.submit(page,o) for o in [100,200]]
+        for batch in [init]:
+            for a,f in [(a,p.submit(one,a,olds[a['row_idx']])) for a in batch if a['row_idx'] in olds]:
+                try:rows+=f.result();print('done',a['row_idx'],len(rows)//len(CONDS),flush=True)
+                except Exception as e:errors.append([a['row_idx'],type(e).__name__]);print('ERR',repr(e),flush=True)
+                save(rows,errors)
+        remaining=[]
+        for f in others:
+            try:remaining+=f.result()
+            except Exception as e:errors.append(['page',type(e).__name__])
+        for a,f in [(a,p.submit(one,a,olds[a['row_idx']])) for a in remaining if a['row_idx'] in olds]:
+            try:rows+=f.result();print('done',a['row_idx'],len(rows)//len(CONDS),flush=True)
+            except Exception as e:errors.append([a['row_idx'],type(e).__name__]);print('ERR',repr(e),flush=True)
+            save(rows,errors)
+if __name__=='__main__':main()

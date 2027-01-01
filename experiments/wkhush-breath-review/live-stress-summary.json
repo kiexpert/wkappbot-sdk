@@ -1,0 +1,1266 @@
+{
+  "scope": "Actual live candidate C ABI enabled vs disabled exact existing events for all fixtures, real previously-used dev utterances and breath controls. Digital clip-entry only, not true speech-onset, word accuracy or device speed. NC research only.",
+  "scanner_sha": "0587279f3585ff22268e3bb08cbc5e29a8692947f8f2e2b378e9097deb5ea3da",
+  "source": "Expresso dev exact sha verified by loader; HFA exact PCM hashes verified.",
+  "totals": {
+    "rows": 1507,
+    "seconds": 3816.1739375,
+    "existing_rows": 16106,
+    "peak": 68,
+    "cap": 0,
+    "enabled_rtf_p95": 0.0016566230580092138,
+    "disabled_rtf_p95": 0.0014401085030403256
+  },
+  "summary": {
+    "normal/breath0": {
+      "n": 61,
+      "seconds": 167.7210625,
+      "confirmed_hit120": 7,
+      "confirmed_count": 249,
+      "old_event_rows": 948,
+      "peak": 57,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 765,
+          "pre": 95,
+          "hit": 45,
+          "unique": 24,
+          "p95": 97.99999999999997
+        },
+        "flux": {
+          "count": 436,
+          "pre": 68,
+          "hit": 37,
+          "unique": 31,
+          "p95": 100.0
+        },
+        "shape": {
+          "count": 869,
+          "pre": 49,
+          "hit": 54,
+          "unique": 37,
+          "p95": 113.49999999999994
+        },
+        "strict": {
+          "count": 723,
+          "pre": 9,
+          "hit": 40,
+          "unique": 38,
+          "p95": 120.0
+        },
+        "rhythm": {
+          "count": 881,
+          "pre": 2,
+          "hit": 8,
+          "unique": 4,
+          "p95": 110.0
+        },
+        "all": {
+          "count": 3253,
+          "pre": 156,
+          "hit": 59,
+          "unique": 33,
+          "p95": 100.99999999999994
+        }
+      }
+    },
+    "normal/breath10": {
+      "n": 61,
+      "seconds": 167.7210625,
+      "confirmed_hit120": 6,
+      "confirmed_count": 344,
+      "old_event_rows": 979,
+      "peak": 58,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 795,
+          "pre": 89,
+          "hit": 54,
+          "unique": 40,
+          "p95": 80.0
+        },
+        "flux": {
+          "count": 550,
+          "pre": 66,
+          "hit": 50,
+          "unique": 48,
+          "p95": 80.0
+        },
+        "shape": {
+          "count": 833,
+          "pre": 43,
+          "hit": 57,
+          "unique": 42,
+          "p95": 100.0
+        },
+        "strict": {
+          "count": 812,
+          "pre": 9,
+          "hit": 45,
+          "unique": 43,
+          "p95": 117.99999999999997
+        },
+        "rhythm": {
+          "count": 905,
+          "pre": 2,
+          "hit": 7,
+          "unique": 6,
+          "p95": 110.0
+        },
+        "all": {
+          "count": 3438,
+          "pre": 146,
+          "hit": 61,
+          "unique": 39,
+          "p95": 80.0
+        }
+      }
+    },
+    "normal/clean": {
+      "n": 61,
+      "seconds": 167.7210625,
+      "confirmed_hit120": 7,
+      "confirmed_count": 405,
+      "old_event_rows": 788,
+      "peak": 58,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 678,
+          "pre": 0,
+          "hit": 61,
+          "unique": 61,
+          "p95": 20.0
+        },
+        "flux": {
+          "count": 567,
+          "pre": 0,
+          "hit": 61,
+          "unique": 61,
+          "p95": 20.0
+        },
+        "shape": {
+          "count": 685,
+          "pre": 0,
+          "hit": 48,
+          "unique": 48,
+          "p95": 110.0
+        },
+        "strict": {
+          "count": 757,
+          "pre": 0,
+          "hit": 27,
+          "unique": 27,
+          "p95": 120.0
+        },
+        "rhythm": {
+          "count": 733,
+          "pre": 0,
+          "hit": 7,
+          "unique": 7,
+          "p95": 110.0
+        },
+        "all": {
+          "count": 2900,
+          "pre": 0,
+          "hit": 61,
+          "unique": 61,
+          "p95": 20.0
+        }
+      }
+    },
+    "normal/echo": {
+      "n": 61,
+      "seconds": 167.7210625,
+      "confirmed_hit120": 7,
+      "confirmed_count": 364,
+      "old_event_rows": 840,
+      "peak": 60,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 661,
+          "pre": 0,
+          "hit": 61,
+          "unique": 61,
+          "p95": 20.0
+        },
+        "flux": {
+          "count": 455,
+          "pre": 0,
+          "hit": 61,
+          "unique": 61,
+          "p95": 20.0
+        },
+        "shape": {
+          "count": 871,
+          "pre": 0,
+          "hit": 52,
+          "unique": 52,
+          "p95": 114.49999999999996
+        },
+        "strict": {
+          "count": 817,
+          "pre": 0,
+          "hit": 25,
+          "unique": 25,
+          "p95": 120.0
+        },
+        "rhythm": {
+          "count": 781,
+          "pre": 0,
+          "hit": 7,
+          "unique": 7,
+          "p95": 110.0
+        },
+        "all": {
+          "count": 3130,
+          "pre": 0,
+          "hit": 61,
+          "unique": 61,
+          "p95": 20.0
+        }
+      }
+    },
+    "normal/quiet12": {
+      "n": 61,
+      "seconds": 167.7210625,
+      "confirmed_hit120": 0,
+      "confirmed_count": 397,
+      "old_event_rows": 776,
+      "peak": 58,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 674,
+          "pre": 0,
+          "hit": 61,
+          "unique": 61,
+          "p95": 30.0
+        },
+        "flux": {
+          "count": 583,
+          "pre": 0,
+          "hit": 61,
+          "unique": 61,
+          "p95": 30.0
+        },
+        "shape": {
+          "count": 670,
+          "pre": 0,
+          "hit": 47,
+          "unique": 47,
+          "p95": 110.0
+        },
+        "strict": {
+          "count": 742,
+          "pre": 0,
+          "hit": 27,
+          "unique": 27,
+          "p95": 120.0
+        },
+        "rhythm": {
+          "count": 724,
+          "pre": 0,
+          "hit": 0,
+          "unique": 0,
+          "p95": null
+        },
+        "all": {
+          "count": 2861,
+          "pre": 0,
+          "hit": 61,
+          "unique": 61,
+          "p95": 30.0
+        }
+      }
+    },
+    "normal/quiet50": {
+      "n": 61,
+      "seconds": 167.7210625,
+      "confirmed_hit120": 0,
+      "confirmed_count": 358,
+      "old_event_rows": 709,
+      "peak": 56,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 631,
+          "pre": 0,
+          "hit": 60,
+          "unique": 60,
+          "p95": 50.49999999999997
+        },
+        "flux": {
+          "count": 553,
+          "pre": 0,
+          "hit": 60,
+          "unique": 60,
+          "p95": 50.49999999999997
+        },
+        "shape": {
+          "count": 630,
+          "pre": 0,
+          "hit": 44,
+          "unique": 44,
+          "p95": 110.0
+        },
+        "strict": {
+          "count": 707,
+          "pre": 0,
+          "hit": 26,
+          "unique": 26,
+          "p95": 120.0
+        },
+        "rhythm": {
+          "count": 662,
+          "pre": 0,
+          "hit": 0,
+          "unique": 0,
+          "p95": null
+        },
+        "all": {
+          "count": 2676,
+          "pre": 0,
+          "hit": 60,
+          "unique": 60,
+          "p95": 50.49999999999997
+        }
+      }
+    },
+    "normal/quiet65": {
+      "n": 61,
+      "seconds": 167.7210625,
+      "confirmed_hit120": 0,
+      "confirmed_count": 113,
+      "old_event_rows": 134,
+      "peak": 43,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 565,
+          "pre": 0,
+          "hit": 54,
+          "unique": 54,
+          "p95": 73.49999999999994
+        },
+        "flux": {
+          "count": 503,
+          "pre": 0,
+          "hit": 54,
+          "unique": 54,
+          "p95": 73.49999999999994
+        },
+        "shape": {
+          "count": 590,
+          "pre": 0,
+          "hit": 28,
+          "unique": 28,
+          "p95": 120.0
+        },
+        "strict": {
+          "count": 574,
+          "pre": 0,
+          "hit": 14,
+          "unique": 14,
+          "p95": 120.0
+        },
+        "rhythm": {
+          "count": 134,
+          "pre": 0,
+          "hit": 0,
+          "unique": 0,
+          "p95": null
+        },
+        "all": {
+          "count": 1905,
+          "pre": 0,
+          "hit": 54,
+          "unique": 54,
+          "p95": 73.49999999999994
+        }
+      }
+    },
+    "normal/quiet65_echo": {
+      "n": 61,
+      "seconds": 167.7210625,
+      "confirmed_hit120": 0,
+      "confirmed_count": 117,
+      "old_event_rows": 152,
+      "peak": 47,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 595,
+          "pre": 0,
+          "hit": 54,
+          "unique": 54,
+          "p95": 80.0
+        },
+        "flux": {
+          "count": 420,
+          "pre": 0,
+          "hit": 54,
+          "unique": 54,
+          "p95": 80.0
+        },
+        "shape": {
+          "count": 676,
+          "pre": 0,
+          "hit": 30,
+          "unique": 30,
+          "p95": 120.0
+        },
+        "strict": {
+          "count": 634,
+          "pre": 0,
+          "hit": 14,
+          "unique": 14,
+          "p95": 120.0
+        },
+        "rhythm": {
+          "count": 152,
+          "pre": 0,
+          "hit": 0,
+          "unique": 0,
+          "p95": null
+        },
+        "all": {
+          "count": 2090,
+          "pre": 0,
+          "hit": 54,
+          "unique": 54,
+          "p95": 80.0
+        }
+      }
+    },
+    "normal/tempo1.5": {
+      "n": 61,
+      "seconds": 122.446125,
+      "confirmed_hit120": 6,
+      "confirmed_count": 322,
+      "old_event_rows": 610,
+      "peak": 65,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 564,
+          "pre": 0,
+          "hit": 61,
+          "unique": 61,
+          "p95": 20.0
+        },
+        "flux": {
+          "count": 519,
+          "pre": 0,
+          "hit": 61,
+          "unique": 61,
+          "p95": 20.0
+        },
+        "shape": {
+          "count": 422,
+          "pre": 0,
+          "hit": 52,
+          "unique": 52,
+          "p95": 110.0
+        },
+        "strict": {
+          "count": 541,
+          "pre": 0,
+          "hit": 35,
+          "unique": 35,
+          "p95": 120.0
+        },
+        "rhythm": {
+          "count": 569,
+          "pre": 0,
+          "hit": 6,
+          "unique": 6,
+          "p95": 110.0
+        },
+        "all": {
+          "count": 2209,
+          "pre": 0,
+          "hit": 61,
+          "unique": 61,
+          "p95": 20.0
+        }
+      }
+    },
+    "normal/tempo3": {
+      "n": 61,
+      "seconds": 76.57175,
+      "confirmed_hit120": 15,
+      "confirmed_count": 182,
+      "old_event_rows": 342,
+      "peak": 33,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 357,
+          "pre": 0,
+          "hit": 61,
+          "unique": 61,
+          "p95": 20.0
+        },
+        "flux": {
+          "count": 373,
+          "pre": 0,
+          "hit": 61,
+          "unique": 61,
+          "p95": 20.0
+        },
+        "shape": {
+          "count": 183,
+          "pre": 0,
+          "hit": 58,
+          "unique": 58,
+          "p95": 110.0
+        },
+        "strict": {
+          "count": 251,
+          "pre": 0,
+          "hit": 49,
+          "unique": 49,
+          "p95": 120.0
+        },
+        "rhythm": {
+          "count": 329,
+          "pre": 0,
+          "hit": 15,
+          "unique": 15,
+          "p95": 110.0
+        },
+        "all": {
+          "count": 1206,
+          "pre": 0,
+          "hit": 61,
+          "unique": 61,
+          "p95": 20.0
+        }
+      }
+    },
+    "normal/tempo3_breath0_echo": {
+      "n": 61,
+      "seconds": 76.57175,
+      "confirmed_hit120": 11,
+      "confirmed_count": 93,
+      "old_event_rows": 318,
+      "peak": 41,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 438,
+          "pre": 94,
+          "hit": 55,
+          "unique": 35,
+          "p95": 102.99999999999997
+        },
+        "flux": {
+          "count": 254,
+          "pre": 69,
+          "hit": 41,
+          "unique": 35,
+          "p95": 70.0
+        },
+        "shape": {
+          "count": 437,
+          "pre": 49,
+          "hit": 57,
+          "unique": 39,
+          "p95": 100.0
+        },
+        "strict": {
+          "count": 363,
+          "pre": 9,
+          "hit": 49,
+          "unique": 47,
+          "p95": 105.99999999999994
+        },
+        "rhythm": {
+          "count": 300,
+          "pre": 2,
+          "hit": 11,
+          "unique": 6,
+          "p95": 110.0
+        },
+        "all": {
+          "count": 1542,
+          "pre": 156,
+          "hit": 61,
+          "unique": 38,
+          "p95": 70.0
+        }
+      }
+    },
+    "whisper/breath0": {
+      "n": 76,
+      "seconds": 228.69375,
+      "confirmed_hit120": 7,
+      "confirmed_count": 341,
+      "old_event_rows": 1329,
+      "peak": 62,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 1132,
+          "pre": 124,
+          "hit": 46,
+          "unique": 20,
+          "p95": 110.0
+        },
+        "flux": {
+          "count": 569,
+          "pre": 88,
+          "hit": 23,
+          "unique": 16,
+          "p95": 78.99999999999999
+        },
+        "shape": {
+          "count": 1275,
+          "pre": 46,
+          "hit": 51,
+          "unique": 14,
+          "p95": 120.0
+        },
+        "strict": {
+          "count": 982,
+          "pre": 4,
+          "hit": 26,
+          "unique": 18,
+          "p95": 110.0
+        },
+        "rhythm": {
+          "count": 1236,
+          "pre": 6,
+          "hit": 8,
+          "unique": 1,
+          "p95": 110.0
+        },
+        "all": {
+          "count": 4670,
+          "pre": 183,
+          "hit": 64,
+          "unique": 23,
+          "p95": 98.49999999999994
+        }
+      }
+    },
+    "whisper/breath10": {
+      "n": 76,
+      "seconds": 228.69375,
+      "confirmed_hit120": 7,
+      "confirmed_count": 459,
+      "old_event_rows": 1377,
+      "peak": 67,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 1266,
+          "pre": 114,
+          "hit": 58,
+          "unique": 41,
+          "p95": 71.49999999999999
+        },
+        "flux": {
+          "count": 707,
+          "pre": 79,
+          "hit": 33,
+          "unique": 29,
+          "p95": 61.99999999999996
+        },
+        "shape": {
+          "count": 1205,
+          "pre": 40,
+          "hit": 52,
+          "unique": 22,
+          "p95": 110.0
+        },
+        "strict": {
+          "count": 1201,
+          "pre": 4,
+          "hit": 36,
+          "unique": 28,
+          "p95": 110.0
+        },
+        "rhythm": {
+          "count": 1281,
+          "pre": 6,
+          "hit": 8,
+          "unique": 2,
+          "p95": 110.0
+        },
+        "all": {
+          "count": 5005,
+          "pre": 163,
+          "hit": 68,
+          "unique": 37,
+          "p95": 70.0
+        }
+      }
+    },
+    "whisper/clean": {
+      "n": 76,
+      "seconds": 228.69375,
+      "confirmed_hit120": 3,
+      "confirmed_count": 499,
+      "old_event_rows": 1158,
+      "peak": 67,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 1173,
+          "pre": 0,
+          "hit": 76,
+          "unique": 76,
+          "p95": 20.0
+        },
+        "flux": {
+          "count": 786,
+          "pre": 0,
+          "hit": 76,
+          "unique": 76,
+          "p95": 20.0
+        },
+        "shape": {
+          "count": 1015,
+          "pre": 0,
+          "hit": 34,
+          "unique": 34,
+          "p95": 110.0
+        },
+        "strict": {
+          "count": 1184,
+          "pre": 0,
+          "hit": 23,
+          "unique": 23,
+          "p95": 110.0
+        },
+        "rhythm": {
+          "count": 1071,
+          "pre": 0,
+          "hit": 3,
+          "unique": 3,
+          "p95": 110.0
+        },
+        "all": {
+          "count": 4595,
+          "pre": 0,
+          "hit": 76,
+          "unique": 76,
+          "p95": 20.0
+        }
+      }
+    },
+    "whisper/echo": {
+      "n": 76,
+      "seconds": 228.69375,
+      "confirmed_hit120": 3,
+      "confirmed_count": 467,
+      "old_event_rows": 1281,
+      "peak": 68,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 1097,
+          "pre": 0,
+          "hit": 76,
+          "unique": 76,
+          "p95": 20.0
+        },
+        "flux": {
+          "count": 640,
+          "pre": 0,
+          "hit": 76,
+          "unique": 76,
+          "p95": 20.0
+        },
+        "shape": {
+          "count": 1295,
+          "pre": 0,
+          "hit": 36,
+          "unique": 36,
+          "p95": 110.0
+        },
+        "strict": {
+          "count": 1022,
+          "pre": 0,
+          "hit": 20,
+          "unique": 20,
+          "p95": 110.5
+        },
+        "rhythm": {
+          "count": 1194,
+          "pre": 0,
+          "hit": 3,
+          "unique": 3,
+          "p95": 110.0
+        },
+        "all": {
+          "count": 4562,
+          "pre": 0,
+          "hit": 76,
+          "unique": 76,
+          "p95": 20.0
+        }
+      }
+    },
+    "whisper/quiet12": {
+      "n": 76,
+      "seconds": 228.69375,
+      "confirmed_hit120": 1,
+      "confirmed_count": 496,
+      "old_event_rows": 1153,
+      "peak": 68,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 1164,
+          "pre": 0,
+          "hit": 76,
+          "unique": 76,
+          "p95": 30.0
+        },
+        "flux": {
+          "count": 780,
+          "pre": 0,
+          "hit": 76,
+          "unique": 76,
+          "p95": 30.0
+        },
+        "shape": {
+          "count": 1000,
+          "pre": 0,
+          "hit": 34,
+          "unique": 34,
+          "p95": 110.0
+        },
+        "strict": {
+          "count": 1168,
+          "pre": 0,
+          "hit": 23,
+          "unique": 23,
+          "p95": 110.0
+        },
+        "rhythm": {
+          "count": 1067,
+          "pre": 0,
+          "hit": 1,
+          "unique": 1,
+          "p95": 110.0
+        },
+        "all": {
+          "count": 4546,
+          "pre": 0,
+          "hit": 76,
+          "unique": 76,
+          "p95": 30.0
+        }
+      }
+    },
+    "whisper/quiet50": {
+      "n": 76,
+      "seconds": 228.69375,
+      "confirmed_hit120": 0,
+      "confirmed_count": 481,
+      "old_event_rows": 1122,
+      "peak": 63,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 1141,
+          "pre": 0,
+          "hit": 76,
+          "unique": 76,
+          "p95": 32.5
+        },
+        "flux": {
+          "count": 780,
+          "pre": 0,
+          "hit": 76,
+          "unique": 76,
+          "p95": 32.5
+        },
+        "shape": {
+          "count": 999,
+          "pre": 0,
+          "hit": 36,
+          "unique": 36,
+          "p95": 120.0
+        },
+        "strict": {
+          "count": 1163,
+          "pre": 0,
+          "hit": 21,
+          "unique": 21,
+          "p95": 110.0
+        },
+        "rhythm": {
+          "count": 1038,
+          "pre": 0,
+          "hit": 0,
+          "unique": 0,
+          "p95": null
+        },
+        "all": {
+          "count": 4489,
+          "pre": 0,
+          "hit": 76,
+          "unique": 76,
+          "p95": 32.5
+        }
+      }
+    },
+    "whisper/quiet65": {
+      "n": 76,
+      "seconds": 228.69375,
+      "confirmed_hit120": 0,
+      "confirmed_count": 112,
+      "old_event_rows": 129,
+      "peak": 51,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 1056,
+          "pre": 0,
+          "hit": 58,
+          "unique": 58,
+          "p95": 80.0
+        },
+        "flux": {
+          "count": 837,
+          "pre": 0,
+          "hit": 59,
+          "unique": 59,
+          "p95": 80.0
+        },
+        "shape": {
+          "count": 965,
+          "pre": 0,
+          "hit": 24,
+          "unique": 24,
+          "p95": 120.0
+        },
+        "strict": {
+          "count": 924,
+          "pre": 0,
+          "hit": 12,
+          "unique": 12,
+          "p95": 120.0
+        },
+        "rhythm": {
+          "count": 128,
+          "pre": 0,
+          "hit": 0,
+          "unique": 0,
+          "p95": null
+        },
+        "all": {
+          "count": 3208,
+          "pre": 0,
+          "hit": 59,
+          "unique": 59,
+          "p95": 80.0
+        }
+      }
+    },
+    "whisper/quiet65_echo": {
+      "n": 76,
+      "seconds": 228.69375,
+      "confirmed_hit120": 0,
+      "confirmed_count": 103,
+      "old_event_rows": 118,
+      "peak": 52,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 973,
+          "pre": 0,
+          "hit": 62,
+          "unique": 62,
+          "p95": 89.49999999999996
+        },
+        "flux": {
+          "count": 680,
+          "pre": 0,
+          "hit": 63,
+          "unique": 63,
+          "p95": 88.99999999999999
+        },
+        "shape": {
+          "count": 1044,
+          "pre": 0,
+          "hit": 22,
+          "unique": 22,
+          "p95": 120.0
+        },
+        "strict": {
+          "count": 797,
+          "pre": 0,
+          "hit": 11,
+          "unique": 11,
+          "p95": 120.0
+        },
+        "rhythm": {
+          "count": 117,
+          "pre": 0,
+          "hit": 0,
+          "unique": 0,
+          "p95": null
+        },
+        "all": {
+          "count": 3039,
+          "pre": 0,
+          "hit": 63,
+          "unique": 63,
+          "p95": 88.99999999999999
+        }
+      }
+    },
+    "whisper/tempo1.5": {
+      "n": 76,
+      "seconds": 165.6355625,
+      "confirmed_hit120": 5,
+      "confirmed_count": 395,
+      "old_event_rows": 896,
+      "peak": 65,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 871,
+          "pre": 0,
+          "hit": 76,
+          "unique": 76,
+          "p95": 20.0
+        },
+        "flux": {
+          "count": 764,
+          "pre": 0,
+          "hit": 76,
+          "unique": 76,
+          "p95": 20.0
+        },
+        "shape": {
+          "count": 631,
+          "pre": 0,
+          "hit": 55,
+          "unique": 55,
+          "p95": 120.0
+        },
+        "strict": {
+          "count": 848,
+          "pre": 0,
+          "hit": 30,
+          "unique": 30,
+          "p95": 120.0
+        },
+        "rhythm": {
+          "count": 838,
+          "pre": 0,
+          "hit": 5,
+          "unique": 5,
+          "p95": 110.0
+        },
+        "all": {
+          "count": 3311,
+          "pre": 0,
+          "hit": 76,
+          "unique": 76,
+          "p95": 20.0
+        }
+      }
+    },
+    "whisper/tempo3": {
+      "n": 76,
+      "seconds": 101.815125,
+      "confirmed_hit120": 5,
+      "confirmed_count": 216,
+      "old_event_rows": 507,
+      "peak": 36,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 493,
+          "pre": 0,
+          "hit": 76,
+          "unique": 76,
+          "p95": 20.0
+        },
+        "flux": {
+          "count": 521,
+          "pre": 0,
+          "hit": 76,
+          "unique": 76,
+          "p95": 20.0
+        },
+        "shape": {
+          "count": 307,
+          "pre": 0,
+          "hit": 70,
+          "unique": 70,
+          "p95": 100.0
+        },
+        "strict": {
+          "count": 424,
+          "pre": 0,
+          "hit": 45,
+          "unique": 45,
+          "p95": 120.0
+        },
+        "rhythm": {
+          "count": 482,
+          "pre": 0,
+          "hit": 5,
+          "unique": 5,
+          "p95": 110.0
+        },
+        "all": {
+          "count": 1820,
+          "pre": 0,
+          "hit": 76,
+          "unique": 76,
+          "p95": 20.0
+        }
+      }
+    },
+    "whisper/tempo3_breath0_echo": {
+      "n": 76,
+      "seconds": 101.815125,
+      "confirmed_hit120": 8,
+      "confirmed_count": 128,
+      "old_event_rows": 440,
+      "peak": 48,
+      "cap": 0,
+      "arms": {
+        "rise": {
+          "count": 568,
+          "pre": 123,
+          "hit": 60,
+          "unique": 36,
+          "p95": 100.0
+        },
+        "flux": {
+          "count": 337,
+          "pre": 88,
+          "hit": 46,
+          "unique": 39,
+          "p95": 90.0
+        },
+        "shape": {
+          "count": 613,
+          "pre": 47,
+          "hit": 67,
+          "unique": 33,
+          "p95": 100.0
+        },
+        "strict": {
+          "count": 431,
+          "pre": 4,
+          "hit": 51,
+          "unique": 43,
+          "p95": 120.0
+        },
+        "rhythm": {
+          "count": 414,
+          "pre": 6,
+          "hit": 9,
+          "unique": 3,
+          "p95": 102.0
+        },
+        "all": {
+          "count": 2055,
+          "pre": 184,
+          "hit": 73,
+          "unique": 45,
+          "p95": 83.99999999999991
+        }
+      }
+    }
+  },
+  "breath": [
+    {
+      "id": "audio/HFA_HVP_BreathNoiseAirstreams_Exhale_Decrescendo_Take01.wav",
+      "seconds": 4.9569375,
+      "candidates": 69,
+      "strict": 2,
+      "rhythm": 29,
+      "confirmed": 1,
+      "peak": 39
+    },
+    {
+      "id": "audio/HFA_HVP_BreathNoiseAirstreams_Exhale_NeutralSteady_Take01.wav",
+      "seconds": 4.424875,
+      "candidates": 55,
+      "strict": 1,
+      "rhythm": 28,
+      "confirmed": 1,
+      "peak": 31
+    },
+    {
+      "id": "audio/HFA_HVP_BreathNoiseAirstreams_Exhale_ShortBursts_Take01.wav",
+      "seconds": 1.8551875,
+      "candidates": 25,
+      "strict": 5,
+      "rhythm": 3,
+      "confirmed": 3,
+      "peak": 25
+    },
+    {
+      "id": "audio/HFA_HVP_InhalesReversePhonation_Physiological_InhaleToExhale_Low_Take_1.wav",
+      "seconds": 6.5594375,
+      "candidates": 14,
+      "strict": 2,
+      "rhythm": 0,
+      "confirmed": 0,
+      "peak": 8
+    },
+    {
+      "id": "audio/HFA_HVP_InhalesReversePhonation_Physiological_SharpGasp_Take_1.wav",
+      "seconds": 0.704875,
+      "candidates": 7,
+      "strict": 1,
+      "rhythm": 1,
+      "confirmed": 1,
+      "peak": 7
+    },
+    {
+      "id": "audio/HFA_HVP_InhalesReversePhonation_Physiological_WhisperInhale_Take_1.wav",
+      "seconds": 5.5264375,
+      "candidates": 69,
+      "strict": 2,
+      "rhythm": 35,
+      "confirmed": 2,
+      "peak": 39
+    },
+    {
+      "id": "audio/HFA_HVP_BreathingCyclesPhysiology_Fast_Shallow_Take01.wav",
+      "seconds": 8.6839375,
+      "candidates": 140,
+      "strict": 5,
+      "rhythm": 50,
+      "confirmed": 8,
+      "peak": 39
+    },
+    {
+      "id": "audio/HFA_HVP_BreathingCyclesPhysiology_Hold_Inhale_Take01.wav",
+      "seconds": 6.940375,
+      "candidates": 103,
+      "strict": 1,
+      "rhythm": 47,
+      "confirmed": 3,
+      "peak": 37
+    },
+    {
+      "id": "audio/HFA_HVP_BreathingCyclesPhysiology_Neutral_Relaxed_Take01.wav",
+      "seconds": 7.9361875,
+      "candidates": 152,
+      "strict": 3,
+      "rhythm": 61,
+      "confirmed": 7,
+      "peak": 46
+    }
+  ],
+  "numeric_evidence_sha256": "66b22642a345a144d53059f9f6cef4ed67cdce5b84c6be1277e4ce6481a6465d"
+}

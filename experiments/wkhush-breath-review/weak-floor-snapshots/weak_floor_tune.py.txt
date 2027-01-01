@@ -1,0 +1,62 @@
+"""Controlled weak-whisper candidate floor comparison, no production change.
+Same actual recordings; no independent validation within this shard.
+Use source SHA verified by previous train3 probe; no linguistic ground truth."""
+import argparse,concurrent.futures,hashlib,json,pathlib
+import numpy as np,pyarrow.parquet as pq
+from scipy.signal import butter,sosfilt
+from expresso_train3_stress import decode,scan,h,FS,SHA
+CONDS=('weak65','weak75','weak65echo','weak65pink0','noise75','noise85')
+def scale(x,db):return x/max(1e-10,np.sqrt(np.mean(x*x)))*10**(db/20)
+def fixture(x,c,key):
+ y=np.r_[np.zeros(4000),x,np.zeros(4000)];rng=np.random.default_rng(key)
+ db=-75 if c=='weak75' else -65
+ y=scale(y,db)
+ if c=='weak65echo':
+  z=y.copy()
+  for d,g in ((13,.37),(37,-.28),(82,.22),(161,.12)):
+   i=d*16;y[i:]+=g*z[:-i]
+ b=np.zeros_like(y)
+ if 'pink' in c or 'noise' in c:
+  b=sosfilt(butter(1,2200,fs=16000,output='sos'),rng.normal(size=len(y)))
+  b=scale(b,-75 if c=='noise75' else -85 if c=='noise85' else -65)
+  if c.startswith('noise'):y=np.zeros_like(y)
+ return y+b,b
+def one(task):
+ exes,id,sp,raw=task;x=decode(raw);n=len(x)//160
+ v=np.sqrt(np.mean(x[:n*160].reshape(n,160)**2,axis=1));ok=np.flatnonzero(v>=.02*max(v))
+ if not len(ok):return []
+ x=x[max(0,int(ok[0])*160-160):][:8*FS];x[-min(160,len(x)):]*=np.linspace(1,0,min(160,len(x)))
+ key=int(h(raw)[:12],16);rows=[]
+ for c in CONDS:
+  y,bg=fixture(x,c,key)
+  vals={}
+  for k,exe in exes.items():
+   a=scan(exe,y);z=scan(exe,bg) if c=='weak65pink0' else None
+   ts=[r[0] for r in a['candidates']];cs=[r[0] for r in z['candidates']] if z else []
+   hi=[t for t in ts if 250<=t<=370];u=[t for t in hi if all(abs(t-v)>30 for v in cs)]
+   vals[k]=dict(events=len(ts),pre=sum(t<250 for t in ts),hit=bool(hi),unique=bool(u),delay=min(hi)-250 if hi else None,
+     confirmed_count=len(a['accepted']),old_event_rows=a['old_event_rows'],peak=a['peak'],cap=a['cap'])
+  rows.append(dict(id=id,speaker_group=sp,condition=c,seconds=len(y)/16000,arms=vals))
+ return rows
+def main():
+ p=argparse.ArgumentParser();p.add_argument('--base',type=pathlib.Path,required=True);p.add_argument('--floor85',type=pathlib.Path,required=True);p.add_argument('--floor90',type=pathlib.Path,required=True);p.add_argument('--adaptive',type=pathlib.Path);p.add_argument('--data',type=pathlib.Path,required=True);p.add_argument('--out',type=pathlib.Path,required=True);a=p.parse_args();assert not a.out.exists() and h(a.data.read_bytes())==SHA
+ data=pq.ParquetFile(a.data).read(columns=['id','speaker_id','style','audio']).to_pylist();w=[r for r in data if r['style']=='whisper']
+ ex={'75':a.base,'85':a.floor85,'90':a.floor90};
+ if a.adaptive:ex['adaptive90']=a.adaptive
+ tasks=[(ex,r['id'],int(r['speaker_id']),r['audio']['bytes'])for r in w]
+ rows=[]
+ with concurrent.futures.ProcessPoolExecutor(max_workers=4) as pool:
+  for i,rr in enumerate(pool.map(one,tasks),1):
+   rows+=rr
+   if i%32==0:print(i,'/',len(tasks),flush=True)
+ s={}
+ for sp in sorted({r['speaker_group'] for r in rows}):
+  for c in CONDS:
+   rr=[r for r in rows if r['speaker_group']==sp and r['condition']==c];d={}
+   for k in ex:
+    v=[r['arms'][k] for r in rr];d[k]=dict(n=len(v),hits=sum(z['hit'] for z in v),unique=sum(z['unique']for z in v),events=sum(z['events'] for z in v),pre=sum(z['pre'] for z in v),event_rate=sum(z['events']for z in v)/sum(r['seconds'] for r in rr),peak=max(z['peak'] for z in v),cap=sum(z['cap'] for z in v))
+    # Verify confirmed path across thresholds separately from per-arm on/off parity.
+    assert all(r['arms'][k]['old_event_rows']==r['arms']['75']['old_event_rows'] and r['arms'][k]['confirmed_count']==r['arms']['75']['confirmed_count'] for r in rr)
+   s[f'group{sp}/{c}']=d;print(sp,c,d,flush=True)
+ a.out.write_text(json.dumps(dict(scope='Speech-style labels from Expresso train3 (NC research only); all whisper rows in speaker group2, no independent speaker holdout; same corpus. Digital entry, not lexical. Noise-only hit metric is a fixed reference window and not a speech hit.',rows=rows,summary=s),indent=2))
+if __name__=='__main__':main()

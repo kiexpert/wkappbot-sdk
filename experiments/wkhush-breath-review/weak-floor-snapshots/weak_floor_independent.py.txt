@@ -1,0 +1,73 @@
+"""Independent CC BY4 human whisper validation for the three C ABI floors.
+Uses same controlled fixture definitions as root Expresso test; no audio output."""
+import concurrent.futures as cf,json,sys,subprocess
+from pathlib import Path
+import numpy as np
+from scipy.signal import butter,sosfilt
+from study import page,source
+CONDS=('weak65','weak75','weak65echo','weak65pink0','noise75','noise85')
+EX={'75':'/tmp/root-whisper-scanner','85':'/tmp/root-whisper-tune/scanner85','90':'/tmp/root-whisper-tune/scanner90'}
+def scale(x,db):return x/max(1e-10,np.sqrt(np.mean(x*x)))*10**(db/20)
+def fixture(x,c,key):
+    y=np.r_[np.zeros(4000),x,np.zeros(4000)];rng=np.random.default_rng(key)
+    y=scale(y,-75 if c=='weak75' else -65)
+    if c=='weak65echo':
+        z=y.copy()
+        for d,g in ((13,.37),(37,-.28),(82,.22),(161,.12)):
+            i=d*16;y[i:]+=g*z[:-i]
+    b=np.zeros_like(y)
+    if 'pink' in c or 'noise' in c:
+        b=sosfilt(butter(1,2200,fs=16000,output='sos'),rng.normal(size=len(y)))
+        b=scale(b,-75 if c=='noise75' else -85 if c=='noise85' else -65)
+        if c.startswith('noise'):y=np.zeros_like(y)
+    return y+b,b
+def scan(exe,x):
+    pcm=np.asarray(np.clip(x,-.999,.999)*32768,dtype='<i2').tobytes()
+    return json.loads(subprocess.check_output([exe],input=pcm))
+def one(a,old):
+    m,x,sha,n=source(a);assert sha==old['sha256'] and n==old['bytes']
+    N=len(x)//160;v=np.sqrt(np.mean(x[:N*160].reshape(N,160)**2,axis=1));ok=np.flatnonzero(v>=.02*max(v))
+    if not len(ok):return []
+    x=x[max(0,int(ok[0])*160-160):][:8*16000];x[-min(160,len(x)):]*=np.linspace(1,0,min(160,len(x)))
+    key=int(sha[:12],16);rows=[]
+    for c in CONDS:
+        y,bg=fixture(x,c,key);vals={}
+        for k,exe in EX.items():
+            a=scan(exe,y);z=scan(exe,bg) if c=='weak65pink0' else None
+            ts=[r[0] for r in a['candidates']];cs=[r[0] for r in z['candidates']] if z else []
+            hi=[t for t in ts if 250<=t<=370];u=[t for t in hi if all(abs(t-v)>30 for v in cs)]
+            vals[k]=dict(events=len(ts),pre=sum(t<250 for t in ts),hit=bool(hi),unique=bool(u),delay=min(hi)-250 if hi else None,
+               confirmed_count=len(a['accepted']),old_event_rows=a['old_event_rows'],peak=a['peak'],cap=a['cap'],bg_events=len(cs))
+        assert all(vals[k]['old_event_rows']==vals['75']['old_event_rows'] and vals[k]['confirmed_count']==vals['75']['confirmed_count'] for k in EX)
+        rows.append(dict(id=m['id'],condition=c,seconds=len(y)/16000,arms=vals,sha256=sha))
+    return rows
+def save(rows,errors):
+    s={}
+    for c in CONDS:
+        rr=[r for r in rows if r['condition']==c];d={}
+        if not rr:continue
+        for k in EX:
+            v=[r['arms'][k] for r in rr]
+            d[k]=dict(n=len(v),hits=sum(z['hit'] for z in v),unique=sum(z['unique']for z in v),events=sum(z['events'] for z in v),pre=sum(z['pre'] for z in v),event_rate=sum(z['events']for z in v)/sum(r['seconds'] for r in rr),peak=max(z['peak'] for z in v),cap=sum(z['cap'] for z in v),bg_events=sum(z['bg_events'] for z in v))
+        s[c]=d
+    Path('weak-floor-independent-results.json').write_text(json.dumps(dict(scope='Independent human CC BY4 whisper-style, one speaker; digital entry, not lexical alignment. Noise-only hit not speech hit.',rows=rows,summary=s,errors=errors),indent=2))
+def main():
+    olds={r['index']:r for r in json.loads(Path('results.json').read_text())['records']}
+    init=json.load(open('/tmp/new-real-whisper-study/rows.json'))['rows']
+    rows=[];errors=[]
+    with cf.ThreadPoolExecutor(max_workers=5) as p:
+        others=[p.submit(page,o) for o in [100,200]]
+        for batch in [init]:
+            for a,f in [(a,p.submit(one,a,olds[a['row_idx']])) for a in batch if a['row_idx'] in olds]:
+                try:rows+=f.result();print('done',a['row_idx'],len(rows)//6,flush=True)
+                except Exception as e:errors.append([a['row_idx'],type(e).__name__]);print('ERR',repr(e),flush=True)
+                save(rows,errors)
+        remaining=[]
+        for f in others:
+            try:remaining+=f.result()
+            except Exception as e:errors.append(['page',type(e).__name__])
+        for a,f in [(a,p.submit(one,a,olds[a['row_idx']])) for a in remaining if a['row_idx'] in olds]:
+            try:rows+=f.result();print('done',a['row_idx'],len(rows)//6,flush=True)
+            except Exception as e:errors.append([a['row_idx'],type(e).__name__]);print('ERR',repr(e),flush=True)
+            save(rows,errors)
+if __name__=='__main__':main()

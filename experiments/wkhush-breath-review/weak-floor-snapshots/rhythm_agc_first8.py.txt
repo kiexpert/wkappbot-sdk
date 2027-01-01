@@ -1,0 +1,20 @@
+"""Same exact first8 human whisper source tests for rhythm-armed AGC."""
+import concurrent.futures as cf,json
+from pathlib import Path
+import agc_independent as impl
+impl.EX={'base75':'/tmp/root-whisper-scanner','agc':'/tmp/root-whisper-tune/scanner-agc','rhythm-agc':'/tmp/root-whisper-tune/scanner-rhythm-agc'}
+olds={r['index']:r for r in json.loads(Path('results.json').read_text())['records']}
+initial=json.load(open('/tmp/new-real-whisper-study/rows.json'))['rows']
+sel=[a for a in initial if a['row_idx'] in olds]
+rows=[];errs=[]
+with cf.ThreadPoolExecutor(max_workers=4) as p:
+    for a,f in [(a,p.submit(impl.one,a,olds[a['row_idx']])) for a in sel]:
+        try:rows+=f.result();print('done rhythm',a['row_idx'],flush=True)
+        except Exception as e:errs.append([a['row_idx'],type(e).__name__]);print('ERR',repr(e),flush=True)
+        sums={}
+        for c in sorted({r['condition']for r in rows}):
+            rr=[r for r in rows if r['condition']==c];sums[c]={}
+            for k in impl.EX:
+                v=[r['arms'][k]for r in rr];pr=[z for z in v if z['prior_accepted']]
+                sums[c][k]=dict(n=len(v),unique=sum(z['unique']for z in v),hits=sum(z['hit']for z in v),bg_count=sum(z['bg_count']for z in v),bg_post=sum(z['bg_post']for z in v),bg_idle=sum(z['bg_idle']for z in v),prior_accepted=len(pr),unique_if_prior_accepted=sum(z['unique']for z in pr),cap=sum(z['cap']for z in v))
+        Path('rhythm-agc-first8-results.json').write_text(json.dumps(dict(rows=rows,summary=sums,errors=errs),indent=2))

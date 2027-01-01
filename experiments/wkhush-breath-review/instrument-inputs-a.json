@@ -1,0 +1,38 @@
+[
+  {
+    "id": "trio",
+    "commons": "https://commons.wikimedia.org/wiki/File:Gramophone-11491-248010.ogg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/2/29/Gramophone-11491-248010.ogg",
+    "sha1": "0da86b52f939b4f3689822aa29773542f31fd263",
+    "sha256": "a55bb4c62fd32634f6219c6a3a5a4ae0b37ab1296da255612abf8aa02a1d52cb",
+    "bytes": 3838706,
+    "rights": "PD 1910 violin flute harp"
+  },
+  {
+    "id": "reitz",
+    "commons": "https://commons.wikimedia.org/wiki/File:%22Cupid%27s_Garden_Intermezzo%22_-_William_H._Reitz_-_1914.oga",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/f/f3/%22Cupid%27s_Garden_Intermezzo%22_-_William_H._Reitz_-_1914.oga",
+    "sha1": "326db6a87ad0d33d6181580c26d7b84fa9800ade",
+    "sha256": "1cd511c30b3405963a5ae96b455a64e99bd4d89aa24e6dbcae0743fbd4940321",
+    "bytes": 2045640,
+    "rights": "PD 1914 acoustic instrumental"
+  },
+  {
+    "id": "duo",
+    "commons": "https://commons.wikimedia.org/wiki/File:%22The_Chanticleer_Rag%22%2C_by_Collins_%26_Harlan_%28Sept._1910%29.oga",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/9/9f/%22The_Chanticleer_Rag%22%2C_by_Collins_%26_Harlan_%28Sept._1910%29.oga",
+    "sha1": "8c5ee5ad908ccb742611becba06082207f1db5e4",
+    "sha256": "33653c87b0d0aa3b7220904f01507e1ca7c94fdcf1cd7f3f5b5cee4b81f13f38",
+    "bytes": 3177386,
+    "rights": "PD 1910 vocal duet"
+  },
+  {
+    "id": "soprano",
+    "commons": "https://commons.wikimedia.org/wiki/File:Victor-74442-c16082.ogg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Victor-74442-c16082.ogg",
+    "sha1": "b5aa860206d2da3a84fc1e44dc2cd9235e2950a4",
+    "sha256": "cad46b814e9cefebcac12f41a5d5d7074cd176d298e8cb3b8da7a30bc0799a4d",
+    "bytes": 24371181,
+    "rights": "PD 1915 soprano and quartet"
+  }
+]

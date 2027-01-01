@@ -1,0 +1,29 @@
+[
+  {
+    "id": "band",
+    "commons": "https://commons.wikimedia.org/wiki/File:1914_Prince%E2%80%99s_Band_-_Ballin%E2%80%99_The_Jack_%28instrumental%29.opus",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/d/d8/1914_Prince%E2%80%99s_Band_-_Ballin%E2%80%99_The_Jack_%28instrumental%29.opus",
+    "sha1": "fd32103fefa469fb40f4ff954c87d9b8fca84cec",
+    "sha256": "87c1429c29ad995e92946c6de960538b5ad8c49a832efca38cec2f30e496ed16",
+    "bytes": 2857573,
+    "rights": "instrumental band 1914 PD"
+  },
+  {
+    "id": "tango",
+    "commons": "https://commons.wikimedia.org/wiki/File:JuanMaglio_Pacho-LaGauchaManuela-%281912%29.ogg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/8/89/JuanMaglio_Pacho-LaGauchaManuela-%281912%29.ogg",
+    "sha1": "6d73f89a32238e7f9533a3ba3db90f0891c61a12",
+    "sha256": "48bb47952f694750885a6d8e4ac2b0ae14829274126e04626b52af0dd85e05e9",
+    "bytes": 3090038,
+    "rights": "instrumental tango quartet 1912 PD"
+  },
+  {
+    "id": "tango_vocal",
+    "commons": "https://commons.wikimedia.org/wiki/File:Pechador-Linda_Thelma_%281909%29.ogg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/f/f4/Pechador-Linda_Thelma_%281909%29.ogg",
+    "sha1": "6cb7fc57c47179ac7f362f8cecc461e3e37dcd15",
+    "sha256": "e5fac771236d64d6ca981ed19f3189bd59817d455a75c74a033b3d78f9d1f6bc",
+    "bytes": 1730554,
+    "rights": "vocal/piano tango 1909 PD"
+  }
+]

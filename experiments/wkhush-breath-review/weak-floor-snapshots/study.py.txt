@@ -1,0 +1,80 @@
+"""Research-only acoustic detection; published human CC BY4 whisper-style data.
+No audio/text serialized, source IDs only. Labels not independent phoneme alignment."""
+import concurrent.futures as cf
+import io,json,hashlib,os,subprocess,sys,time,urllib.request,wave
+from pathlib import Path
+import numpy as np
+TMP=Path('/tmp/new-real-whisper-study')
+SCANNER='/tmp/root-whisper-scanner'
+BASE='https://datasets-server.huggingface.co/rows?dataset=danielrosehill%2FASR-Eval-Bench&config=default&split=test&length=100&offset='
+def get(url):
+    with urllib.request.urlopen(url,timeout=40) as x: return x.read()
+def page(offset):
+    return json.loads(get(BASE+str(offset)))['rows']
+def source(a):
+    r=a['row']; raw=get(r['audio'][0]['src'])
+    with wave.open(io.BytesIO(raw),'rb') as w:
+        assert w.getframerate()==16000 and w.getnchannels()==1 and w.getsampwidth()==2
+        x=np.frombuffer(w.readframes(w.getnframes()),'<i2').astype(np.float32)/32768
+    return r,x,hashlib.sha256(raw).hexdigest(),len(raw)
+def scan(x):
+    pcm=np.asarray(np.clip(x,-.999,.999)*32768,dtype='<i2').tobytes()
+    p=subprocess.run([SCANNER],input=pcm,capture_output=True,check=True)
+    return json.loads(p.stdout)
+def fixtures(x):
+    # Truncate duration; digitally place clip at t=250ms; no phoneme alignment.
+    x=x[:48000]
+    rms=np.sqrt(np.mean(x*x)+1e-12)
+    x=x*min(0.08/rms,.8/max(np.max(np.abs(x)),1e-12))
+    rng=np.random.default_rng(42)
+    def pad(y):return np.r_[np.zeros(4000),y,np.zeros(4000)]
+    def speed(y,f):
+        b=subprocess.check_output(['ffmpeg','-hide_banner','-loglevel','error','-f','f32le','-ar','16000','-ac','1','-i','pipe:0','-af','atempo='+str(f),'-f','f32le','pipe:1'],input=y.astype('<f4').tobytes())
+        return np.frombuffer(b,'<f4')
+    def echo(y):
+        z=y.copy()
+        for d,g in [(640,.5),(1760,.25),(2880,.12)]:
+            z[d:]+=g*y[:-d]
+        return z
+    for name,y in [('clean',pad(x)),('quiet50',pad(x)*(.003162/np.sqrt(np.mean(x*x)+1e-12))),('speed1.5',pad(speed(x,1.5))),('speed3',pad(speed(x,3))),('echo',echo(pad(x)))]:
+        yield name,y,None
+    y=echo(pad(speed(x,3)))
+    for db in [10,0,-5]:
+        v=rng.normal(size=len(y)); v=np.convolve(v,[1,.75,.3,-.1],mode='same')
+        v*=np.sqrt(np.mean(y*y)+1e-12)/np.sqrt(np.mean(v*v))/10**(db/20)
+        yield 'speed3_echo_noise'+str(db),y+v,v
+def summarize(z,bg):
+    cand=z['candidates']; accepted=z['accepted']
+    hit=[c for c in cand if 250<=c[0]<=370]
+    strict=[c for c in hit if c[1]&8]
+    old=[t for t in accepted if 250<=t<=370]
+    unique=[c for c in hit if bg is None or all(abs(c[0]-d[0])>30 for d in bg['candidates'])]
+    return dict(events=len(cand),strict=sum(bool(c[1]&8) for c in cand),accepted=len(accepted),
+        hit=bool(hit),strict_hit=bool(strict),old_hit=bool(old),unique=bool(unique),
+        latency=min((c[0]-250 for c in hit),default=None),
+        confirmed_latency=min((t-250 for t in old),default=None),
+        bg_events=len(bg['candidates']) if bg else 0,hop_count=z['hops'],
+        enabled_ms=z['enabled_ms'],disabled_ms=z['disabled_ms'],peak=z['peak'],cap=z['cap'],legacy_rows=z['old_event_rows'])
+def evaluate(a):
+    r,x,sha,n=source(a)
+    rec=dict(index=a['row_idx'],id=r['id'],duration=len(x)/16000,bytes=n,sha256=sha,
+        language=r.get('hebrew_pronunciation'),dimensions=r['dimensions'],device=r['device_slug'],snr_db=r['snr_db'],
+        mode='human_whisper_style',license='CC BY 4.0',syllable_alignment=False,source_split=r['split'])
+    rec['tests']={name:summarize(scan(y),scan(bg) if bg is not None else None) for name,y,bg in fixtures(x)}
+    return rec
+def main():
+    pages=[]
+    with cf.ThreadPoolExecutor(max_workers=4) as pool:
+        for off,f in [(i,pool.submit(page,i)) for i in range(0,500,100)]:
+            try:pages+=f.result()
+            except Exception as e:print('PAGE',off,repr(e),flush=True)
+    sel=[a for a in pages if 'whispered' in a['row']['dimensions'] and not any('sing' in str(v).lower() for v in a['row']['dimensions']) and not a['row']['clipped']]
+    print('selected',len(sel),'from',len(pages),'rows',flush=True)
+    res=[]; err=[]
+    with cf.ThreadPoolExecutor(max_workers=4) as pool:
+        for a,f in [(a,pool.submit(evaluate,a)) for a in sel]:
+            try:
+                res.append(f.result()); print('ok',a['row_idx'],flush=True)
+            except Exception as e:err.append(dict(index=a['row_idx'],error=type(e).__name__)); print('ERR',a['row_idx'],repr(e),flush=True)
+            Path('results.json').write_text(json.dumps(dict(records=res,errors=err,selected=len(sel),dataset_rows=len(pages)),indent=2))
+if __name__=='__main__':main()

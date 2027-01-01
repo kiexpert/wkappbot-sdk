@@ -1,0 +1,103 @@
+"""Fresh human whisper style clips: actual WkHush C ABI candidate parity plus tagged unknown rank15 windows.
+Research-only CC BY-NC source. No raw audio or transcripts in outputs, no canonical DB writes."""
+import argparse,base64,collections,concurrent.futures,gzip,hashlib,json,pathlib,subprocess
+import numpy as np
+import pyarrow.parquet as pq
+from scipy.signal import butter,sosfilt
+from rank15_core import sketch,valid_sequence,pack_codes
+FS=16000;SHA='c749c01e5043f6de6f297335096c7716089925f9bb8926e396d45625e56989d7'
+CONDS=('clean','quiet50','quiet65','tempo1.5','tempo3','echo','tempo3_echo_pink0')
+FLAGS={'rise':1,'flux':2,'shape':4,'strict':8,'rhythm':16,'all':31}
+def h(b):return hashlib.sha256(b).hexdigest()
+def pcm(x):return np.clip(np.rint(x*32768),-32768,32767).astype('<i2').tobytes()
+def decode(raw):
+ p=subprocess.run(['ffmpeg','-v','error','-i','pipe:0','-vn','-ac','1','-ar','16000','-f','s16le','pipe:1'],input=raw,capture_output=True,check=True,timeout=15)
+ return np.frombuffer(p.stdout,'<i2').astype(float)/32768
+def tempo(x,r):
+ if r==1:return x
+ f='atempo=1.5' if r==1.5 else 'atempo=1.5,atempo=2'
+ p=subprocess.run(['ffmpeg','-v','error','-f','s16le','-ar','16000','-ac','1','-i','pipe:0','-af',f,'-f','s16le','pipe:1'],input=pcm(x),capture_output=True,check=True,timeout=15)
+ return np.frombuffer(p.stdout,'<i2').astype(float)/32768
+def scan(exe,x):
+ p=subprocess.run([str(exe)],input=pcm(x),capture_output=True,check=True,timeout=15)
+ a=json.loads(p.stdout);assert a['cap']==0 and a['peak']<=1024;return a
+def fixture(x,c,key):
+ rate=1.5 if c=='tempo1.5' else 3 if c in ('tempo3','tempo3_echo_pink0') else 1
+ y=tempo(x,rate);y=np.r_[np.zeros(4000),y,np.zeros(4000)]
+ if c in ('quiet50','quiet65'):
+  db=-50 if c=='quiet50' else -65;y=y/max(1e-10,np.sqrt(np.mean(y*y)))*10**(db/20)
+ if c in ('echo','tempo3_echo_pink0'):
+  z=y.copy()
+  for ms,g in ((13,.37),(37,-.28),(82,.22),(161,.12)):
+   i=ms*16;y[i:]+=g*z[:-i]
+ ctrl=np.zeros(len(y))
+ if c=='tempo3_echo_pink0':
+  rng=np.random.default_rng(key);ctrl=sosfilt(butter(1,2200,fs=16000,output='sos'),rng.normal(size=len(y)))
+  ctrl*=np.sqrt(np.mean(y*y)/max(1e-12,np.mean(ctrl*ctrl)))
+ q=max(1,np.max(abs(y+ctrl))/.95)
+ return (y+ctrl)/q,ctrl/q,rate
+def extract_tokens(y,a,m,c):
+ # Approximate candidate window, NOT a label: keep onset lead and a bounded
+ # 120ms span for every provisional candidate, even if windows overlap.
+ rr=[]
+ for t,flag,score in a['candidates']:
+  start=max(0,(t-40)*16);end=min(len(y),(t+80)*16);raw=pcm(y[start:end])
+  codes=sketch(raw) if len(raw)>=1024 else []
+  blob=pack_codes(codes) if valid_sequence(codes) else None
+  record=dict(source_id=m['id'],source_speaker_group=m['speaker_group'],source_sha256=m['source_sha'],mode_tag=m['mode'],condition=c,
+     t0_decision_ms=t,start_sample=start,end_sample_exclusive=end,evidence_flags=flag,shape_score=score,window_rule='t0-minus40-plus80ms-provisional',
+     label=None,canonical_id=None,verified_hit_increment=0,license='CC-BY-NC-4.0',tags=['human','whisper_style','unknown_label','research_noncommercial','candidate_only','no_auto_accept'],
+     pcm_sha256=h(raw),result='valid-unknown-candidate' if blob else 'invalid-or-short',code_count=len(codes) if blob else 0,
+     frames_sha256=h(blob) if blob else None,frames_base64=base64.b64encode(blob).decode() if blob else None)
+  record['candidate_sha256']=h(json.dumps(record,sort_keys=True,separators=(',',':')).encode());rr.append(record)
+ return rr
+def one(task):
+ exe,m,b=task;x=decode(b);n=len(x)//160
+ rms=np.sqrt(np.mean(x[:n*160].reshape(n,160)**2,axis=1));ok=np.flatnonzero(rms>=.02*max(rms))
+ if not len(ok):return [],[]
+ trim=max(0,int(ok[0])*160-160);x=x[trim:trim+8*FS];x[-min(160,len(x)):]*=np.linspace(1,0,min(160,len(x)))
+ key=int(m['source_sha'][:12],16);rows=[];tokens=[]
+ for c in CONDS:
+  y,ctrl,rate=fixture(x,c,key);a=scan(exe,y);bg=scan(exe,ctrl) if np.any(ctrl) else None
+  d=dict(id=m['id'],mode=m['mode'],speaker_group=m['speaker_group'],condition=c,seconds=len(y)/16000,source_seconds=len(x)/16000,
+      enabled_ms=a['enabled_ms'],disabled_ms=a['disabled_ms'],old_event_rows=a['old_event_rows'],peak=a['peak'],cap=a['cap'],arms={})
+  for name,v in FLAGS.items():
+   ts=[z[0] for z in a['candidates'] if z[1]&v];bs=[z[0] for z in bg['candidates'] if z[1]&v] if bg else []
+   hits=[z for z in ts if 250<=z<=370];unique=[z for z in hits if all(abs(z-w)>30 for w in bs)]
+   d['arms'][name]=dict(events=len(ts),hit=bool(hits),unique=bool(unique),delay=min(hits)-250 if hits else None,pre=sum(z<250 for z in ts))
+  acc=[z for z in a['accepted'] if 250<=z<=600]
+  d['confirmed120']=any(z<=370 for z in acc);d['confirmed350']=bool(acc);d['confirmed_delay']=min(acc)-250 if acc else None
+  d['confirmed_count']=len(a['accepted']);rows.append(d)
+  if m['mode']=='whisper' and c in ('clean','tempo3'):
+   tokens.extend(extract_tokens(y,a,m,c))
+ return rows,tokens
+def main():
+ p=argparse.ArgumentParser();p.add_argument('--scanner',required=True,type=pathlib.Path);p.add_argument('--data',required=True,type=pathlib.Path);p.add_argument('--out',required=True,type=pathlib.Path);p.add_argument('--tokens',required=True,type=pathlib.Path);a=p.parse_args()
+ assert not a.out.exists() and not a.tokens.exists() and h(a.data.read_bytes())==SHA
+ q=pq.ParquetFile(a.data);allrows=q.read(columns=['id','speaker_id','style','text','audio']).to_pylist()
+ # Same shard matches, not independent-speaker truth; normal controls pinned by ID sort.
+ whispers=[r for r in allrows if r['style']=='whisper'];normal={ (r['speaker_id'],r['text'].strip().casefold()):r for r in allrows if r['style']=='default'}
+ pairs=[normal[(r['speaker_id'],r['text'].strip().casefold())] for r in whispers if (r['speaker_id'],r['text'].strip().casefold()) in normal]
+ pairs=sorted({r['id']:r for r in pairs}.values(),key=lambda r:h(str(r['id']).encode()))[:64]
+ print('new whisper',len(whispers),'paired default',len(pairs),flush=True)
+ tasks=[]
+ for r in whispers+pairs:
+  b=r['audio']['bytes'];tasks.append((a.scanner,dict(id=r['id'],speaker_group=int(r['speaker_id']),mode='whisper' if r['style']=='whisper' else 'normal',source_sha=h(b)),b))
+ rows=[];token_count=collections.Counter();seen=set();codes=0
+ with gzip.open(a.tokens,'wt',encoding='utf8') as g,concurrent.futures.ProcessPoolExecutor(max_workers=4) as ex:
+  for i,(rr,tt) in enumerate(ex.map(one,tasks),1):
+   rows+=rr
+   for t in tt:
+    assert t['candidate_sha256'] not in seen;seen.add(t['candidate_sha256']);token_count[t['result']]+=1;codes+=t['code_count'];g.write(json.dumps(t,separators=(',',':'))+'\n')
+   if i%32==0:print('processed',i,'/',len(tasks),'tokens',len(seen),flush=True)
+ summ={}
+ for key in sorted({(r['mode'],r['condition'])for r in rows}):
+  rr=[r for r in rows if (r['mode'],r['condition'])==key];sm=dict(n=len(rr),confirmed120=sum(r['confirmed120'] for r in rr),confirmed350=sum(r['confirmed350'] for r in rr),peak=max(r['peak'] for r in rr),arms={})
+  for k in FLAGS:
+   z=[r['arms'][k] for r in rr];dt=[v['delay'] for v in z if v['delay'] is not None]
+   sm['arms'][k]=dict(hit=sum(v['hit'] for v in z),unique=sum(v['unique'] for v in z),events=sum(v['events'] for v in z),pre=sum(v['pre'] for v in z),p95=float(np.percentile(dt,95)) if dt else None)
+  summ['/'.join(key)]=sm;print('/'.join(key),sm['n'],sm['arms']['all'],sm['confirmed120'],sm['confirmed350'],flush=True)
+ total=dict(fixtures=len(rows),seconds=sum(r['seconds'] for r in rows),existing_rows=sum(r['old_event_rows'] for r in rows),peak=max(r['peak'] for r in rows),cap=sum(r['cap'] for r in rows),p95_rtf_enabled=float(np.percentile([r['enabled_ms']/r['seconds']/1000 for r in rows],95)),p95_rtf_disabled=float(np.percentile([r['disabled_ms']/r['seconds']/1000 for r in rows],95)))
+ result=dict(scope='Previously unused Expresso train shard utterances, same corpus speaker groups (2/3), NC research only, inserted clip entry is not a linguistic boundary. No lexical gold segments, no DB writes.',source_sha=SHA,scanner_sha=h(a.scanner.read_bytes()),whisper_clips=len(whispers),normal_controls=len(pairs),totals=total,summary=summ,token_summary=dict(count=len(seen),statuses=token_count,codes=codes,sha256=h(a.tokens.read_bytes()),license='CC-BY-NC-4.0',auto_accept=0),rows=rows)
+ a.out.write_text(json.dumps(result,indent=2));print(total,result['token_summary'],flush=True)
+if __name__=='__main__':main()
