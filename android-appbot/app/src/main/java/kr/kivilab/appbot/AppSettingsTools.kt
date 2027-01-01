@@ -13,14 +13,14 @@ internal object AppSettingsTools {
     val names = setOf(GET, SET)
 
     fun schemas(): List<JSONObject> = listOf(
-        schema(GET, "Read AppBot video ad automation, status overlay, mini browser lens, browser desktop mode and pairing skills-lock switches (the pairing ownerSwitch says tools cannot turn it on).", false),
-        schema(SET, "Enable or disable AppBot video ad automation, the status overlay, the mini browser lens (on by default, opt-out), the in-app browser's desktop mode (browser_desktop: on by default, a desktop Chrome User-Agent + wide viewport; off gives the WebView's Android User-Agent), or turn off the 24-hour pairing skills-lock receipt, without opening the app. The pairing receipt can only be read or turned off through tools: turning it on is owner-only in the AppBot app settings screen (ownerSwitch.writableByTools=false). The overlays require existing Android permission; poll app_settings_get for its actual state.", true)
+        schema(GET, "Read AppBot video ad automation, status overlay, mini browser lens, browser desktop mode, browser slot notifications and pairing skills-lock switches (the pairing ownerSwitch says tools cannot turn it on).", false),
+        schema(SET, "Enable or disable AppBot video ad automation, the status overlay, the mini browser lens (on by default, opt-out), the in-app browser's desktop mode (browser_desktop: on by default, a desktop Chrome User-Agent + wide viewport; off gives the WebView's Android User-Agent), browser slot notifications (on by default, opt-out), or turn off the 24-hour pairing skills-lock receipt, without opening the app. The pairing receipt can only be read or turned off through tools: turning it on is owner-only in the AppBot app settings screen (ownerSwitch.writableByTools=false). The overlays require existing Android permission; poll app_settings_get for its actual state.", true)
     )
 
     private fun schema(name: String, description: String, write: Boolean): JSONObject {
         val props = JSONObject()
         if (write) props.put("setting", JSONObject().put("type", "string")
-            .put("enum", JSONArray(listOf("video_ad_skip", "eye_overlay", "browser_lens", "browser_desktop", "skills_lock_pairing"))))
+            .put("enum", JSONArray(listOf("video_ad_skip", "eye_overlay", "browser_lens", "browser_desktop", "browser_slots", "skills_lock_pairing"))))
             .put("enabled", JSONObject().put("type", "boolean"))
         val schema = JSONObject().put("type", "object").put("properties", props)
             .put("additionalProperties", false)
@@ -38,6 +38,7 @@ internal object AppSettingsTools {
         .put("eyeOverlayPermissionGranted", Settings.canDrawOverlays(ctx))
         .put("browserLensEnabled", BrowserLens.isEnabled(ctx))
         .put("browserDesktopMode", BrowserController.isDesktopDefault(ctx))
+        .put("browserSlotNotificationsEnabled", BrowserSlotNotifications.isEnabled(ctx))
         .put("skillsLockPairingEnabled", SkillsLockPairingSetting.isEnabled(ctx))
         .put("skillsLockPairingOwnerSwitch", SkillsLockPairingPolicy.ownerSwitchJson())
 
@@ -55,6 +56,7 @@ internal object AppSettingsTools {
                 BrowserLens.setEnabled(ctx, enabled)
             }
             "browser_desktop" -> BrowserController.setDesktopDefault(ctx, enabled)
+            "browser_slots" -> BrowserSlotNotifications.setEnabled(ctx, enabled)
             "eye_overlay" -> {
                 if (enabled && !Settings.canDrawOverlays(ctx)) return error(ctx, "android_overlay_permission_required")
                 val target = Intent(ctx, EyeOverlayService::class.java)

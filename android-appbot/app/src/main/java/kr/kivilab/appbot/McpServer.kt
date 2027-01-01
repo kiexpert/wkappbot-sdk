@@ -152,6 +152,7 @@ class McpServer : Service() {
         ClientSessions.ensureAtLeastOne(this)
         thread(name = "appbot-shell-check", isDaemon = true) { ShellTool.shell(applicationContext) } // self-check only, no shell kept running
         AiMailboxFile.open(this) // before the notice below: messages queued before the restart come back first
+        BrowserSlotNotifications.sweepOrphans(this) // slot cards an earlier process left behind
         AiLifecycleHost.started(this) // one "back online" notice to the pairings the last graceful stop saved
         startTimeMs = System.currentTimeMillis()
         instance = this

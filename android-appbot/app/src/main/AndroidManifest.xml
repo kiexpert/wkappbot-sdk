@@ -185,6 +185,8 @@
              UpdateManager; the system alone invokes it, never another app or an external intent. -->
         <receiver android:name=".UpdateInstallReceiver" android:exported="false" />
         <receiver android:name=".AiReplyReceiver" android:exported="false" />
+        <!-- "닫기" action of a browser slot notification card. -->
+        <receiver android:name=".BrowserSlotCloseReceiver" android:exported="false" />
 
     </application>
 
