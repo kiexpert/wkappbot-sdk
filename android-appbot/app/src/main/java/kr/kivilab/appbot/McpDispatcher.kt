@@ -109,11 +109,12 @@ internal class McpDispatcher(
                 // The seat key is the journal id of the session (the same key ai_recv/ai_send/ai_ack use): one MCP session, one recipient.
                 if (verifiedSession != null && localHeader == null) notify.registerSession(token, publicBase, LocalAiTools.journalId(verifiedSession))
                 localHeader?.let { localAi.register(SessionLog.ownerKey(token), it, clientInfo?.optString("name").orEmpty()) }
-                // Home activity cards: a verified session gets its seat (대기) the moment initialize is accepted, before any tool call.
-                // Same journal-id seat key as tools/call; label chain is the same too (client name, else the token's name).
+                // Home activity feed: remember the session's stable identity (client + the AI app's own session id when it
+                // sends one, else the hashed MCP session number) so its first tool call lands on that one card. An
+                // initialize-only connection with no tool call is never a card (no orphan/empty session cards).
                 verifiedSession?.let { session ->
-                    val seat = LocalAiTools.journalId(session)
-                    ActivityRecorder.noteSession(seat, notify.clientOf(seat) ?: registry.nameFor(token))
+                    val seat = cardSeatFor(session, token, publicBase, localHeader != null, null)
+                    ActivityRecorder.noteSession(seat.client, seat.sessionId, seat.label, seat.notifyId)
                 }
                 backend.refresh()
                 result(id, JSONObject()
@@ -252,12 +253,15 @@ internal class McpDispatcher(
         val notification = if (localMessage != null) localMessage
             else if (notificationArgv.firstOrNull() == "ai") notify.cli(token, publicBase, notificationArgv, sessionKey, verifiedSession)
             else notify.call(token, publicBase, name, args, sessionKey, verifiedSession)
-        // Home activity cards: an in-flight count on the session seat (journal id) and its feature family,
+        // Home activity feed: an in-flight count on the session seat (client + app session id) and its feature family,
         // raised when the call starts and lowered when it ends -- in a finally, so a throw lowers it too.
         // Only the tool name and its argv-derived feature key are used; never the call's arguments or result.
         val cardArgv = McpArgs.argvOf(rawArgs)
         val cardClient = sessionKey?.let { notify.clientOf(it) ?: registry.nameFor(token) }
-        val cardCall = ActivityRecorder.beginToolCall(sessionKey, cardClient, name, cardArgv)
+        val cardSeat = verifiedSession?.let { cardSeatFor(it, token, publicBase, localHeader != null, cardClient) }
+        val cardCall = ActivityRecorder.beginToolCall(
+            cardSeat?.client ?: cardClient?.let { Caller.sanitize(it) }, cardSeat?.sessionId ?: sessionKey,
+            cardClient, name, cardArgv, cardSeat?.notifyId)
         var cardOk = false
         try {
             var budgeted = false // a call that may detach bounds its own result, so the task's stored result is bounded too
@@ -324,6 +328,24 @@ internal class McpDispatcher(
             // matched (no verified session and no feature family) begin and end are no-ops.
             cardCall.end(ok = cardOk)
         }
+    }
+
+    private data class CardSeat(val client: String, val sessionId: String, val label: String?, val notifyId: String?)
+
+    /**
+     * The stable home-card identity of a verified MCP session: the client folder and the AI app's
+     * own session id (`claudeSessionId`) when it sent one, else the hashed MCP session number.
+     * The owner-notice address is the mailbox seat of that same session for this pairing (external
+     * sessions only); it is null when the session has no mailbox seat.
+     */
+    private fun cardSeatFor(session: String, token: String, base: String?, local: Boolean, label: String?): CardSeat {
+        val journal = LocalAiTools.journalId(session)
+        val shown = label ?: notify.clientOf(journal) ?: registry.nameFor(token)
+        val slug = sessionIds.clientOf(session)?.takeIf { it.isNotBlank() }
+            ?: shown?.let { Caller.sanitize(it) }?.takeIf { it.isNotBlank() } ?: "unknown"
+        val sid = registry.claudeSessionForSession(session) ?: journal
+        val address = if (local) null else notify.ownerRecipient(token, base, journal)
+        return CardSeat(slug, sid, shown, address)
     }
 
     /** The completion notice of a background task, to the client that started it. */

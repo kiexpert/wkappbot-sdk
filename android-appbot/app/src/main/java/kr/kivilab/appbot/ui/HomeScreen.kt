@@ -73,7 +73,8 @@ internal fun HomeScreen(
     homeTextVisible: Boolean,
     notificationDraft: AiNotificationDraft,
     onOpenDictation: () -> Unit,
-    activityCards: @Composable () -> Unit = {},
+    onOpenSlotFullscreen: (Int) -> Unit,
+    onOpenSessionFullscreen: (String) -> Unit,
     updateCard: @Composable () -> Unit,
     settingsContent: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
@@ -105,10 +106,14 @@ internal fun HomeScreen(
     ) { padding ->
         // The expanded state is owned by the Activity so that coming back from the AI-notifications screen (opened from inside the section) lands on the open section.
         val listState = rememberLazyListState()
+        // The vertical activity feed: sessions + browser tabs + features, newest first, live re-sorted.
+        val activity = rememberHomeActivityState(onOpenSlotFullscreen, onOpenSessionFullscreen)
+        val activityItems = 1 + if (activity.cards.isEmpty()) 1 else activity.cards.size
         // Opening Advanced scrolls it into view: its rows must be composed for the setup scripts and the owner alike.
         val wizardShown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !a11yEnabled
+        val activityItemsNow = androidx.compose.runtime.rememberUpdatedState(activityItems)
         LaunchedEffect(advancedOpen, wizardShown) {
-            if (advancedOpen) listState.animateScrollToItem(advancedItemIndex(wizardShown))
+            if (advancedOpen) listState.animateScrollToItem(advancedItemIndex(wizardShown, activityItemsNow.value))
         }
         // A new bubble scrolls the list to the newest line, like a chat; the first composition does not move the list.
         var seenLines by remember { mutableIntStateOf(chat.lines.size) }
@@ -130,9 +135,9 @@ internal fun HomeScreen(
                     StatusHeroCard(a11yEnabled && mcpRunning, connectedAis, unpairedCount, unpairedLatestAgeSeconds)
                 }
             }
-            // Recently used browser tabs, features and AI sessions, motion-sorted by last use.
-            item(key = "home_activity_cards") { activityCards() }
-            item { NeedsAttentionCard(pending) }
+            // Recently used AI sessions, browser tabs (slot 1..9) and features: one vertical list, newest first.
+            homeActivityCards(activity)
+            item(key = "home_needs_attention") { NeedsAttentionCard(pending) }
             // Android 13+ sideload setup guide. Android settings control the actual permission.
             if (wizardShown) {
                 item {
@@ -413,5 +418,5 @@ private fun VersionFooter(versionName: String, latestVersionName: String?, lastE
     }
 }
 
-/** Index of the update item right above the Advanced section: hero, activity cards, needs card, then the wizard when it is still shown, then the toggle. */
-private fun advancedItemIndex(wizardShown: Boolean): Int = if (wizardShown) 4 else 3
+/** Index of the update item right above the Advanced section: hero, the activity feed (title + rows/empty), needs card, then the wizard when it is still shown, then the update card. */
+private fun advancedItemIndex(wizardShown: Boolean, activityItems: Int): Int = 1 + activityItems + 1 + if (wizardShown) 1 else 0
