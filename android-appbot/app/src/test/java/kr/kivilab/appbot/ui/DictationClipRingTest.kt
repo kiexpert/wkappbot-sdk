@@ -380,8 +380,9 @@ class DictationClipRingTest {
             val store = DictationClipRingStore(dir)
             val archiver = DictationClipArchiver(store, maxPending = 1)
             archiver.offer("s1-100", 100, "첫 문장", pcm(480, first = 7), 480)
-            waitUntil { store.summary().count == 1 }
-            assertEquals(1L, archiver.saved)
+            // The worker counts a save after the clip is already visible in the store, so wait on the later of the two.
+            waitUntil { archiver.saved == 1L }
+            assertEquals(1, store.summary().count)
             assertEquals(0L, archiver.dropped)
             val meta = store.entries().single()
             assertEquals("s1-100", meta.id)
