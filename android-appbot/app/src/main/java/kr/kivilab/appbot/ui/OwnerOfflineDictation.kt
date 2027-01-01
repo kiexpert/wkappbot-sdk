@@ -130,9 +130,13 @@ internal class OwnerOfflineDictation private constructor() {
                     try {
                         if (!permitted()) return@execute
                         val root = app.noBackupFilesDir.toPath().resolve("offline-models")
-                        val availableDetector = OfflineSileroDetector.open(root, vadModel, permitted)
-                            ?: return@execute
-                        ownedDetector = availableDetector
+                        // Silero VAD is an optional metric only: a missing/corrupt model or a native open
+                        // failure never blocks dictation start or the wkhush token collection.
+                        val vadMetric = try {
+                            OfflineSileroDetector.open(root, vadModel, permitted)
+                        } catch (_: RuntimeException) { null }
+                        catch (_: LinkageError) { null }
+                        ownedDetector = vadMetric
                         // Voice print is a separate, allowed analysis beside the wkhush acoustic path.
                         SpeakerEmbeddingEngine.load(app)
                         if (!permitted()) return@execute
@@ -167,9 +171,6 @@ internal class OwnerOfflineDictation private constructor() {
                                 { route != null && timingRoute() === route }, work)
                         }
                         DictationBacklog.level = DictationBacklogMonitor.Level.KEEPING_UP
-                        val detector = MeasuredVadDetector(availableDetector) { work ->
-                            measure(DictationWorkerTiming.Stage.VAD, DictationPcmRing.FRAME_SAMPLES, work)
-                        }
                         val onProgress: (DictationLiveProgress?) -> Unit = { progress ->
                             run.presentation.progress(graph.routeForPresentation(), progress)
                         }
@@ -178,12 +179,19 @@ internal class OwnerOfflineDictation private constructor() {
                             if (utterance != null && permitted() && SpeakerEmbeddingEngine.ready) run.speakers.voice(utterance, pcm, ended)
                             else pcm.fill(0)
                         }
-                        // The one shipped recognizer: pure wkhush acoustic path. No decode, probe,
-                        // preview, live-text engine, review overlay or fusion hook exists here.
+                        // The one shipped recognizer: pure wkhush acoustic path. Boundaries come from the
+                        // frame's physical rhythm; Silero is only an optional probability metric. No decode,
+                        // probe, preview, live-text engine, review overlay or fusion hook exists here.
                         val recognizer = DictationRecognizerComposition.wkhushOnly(
-                            detector, retainLeadingAudio = true,
+                            vadMetric = vadMetric,
+                            retainLeadingAudio = true,
                             onProgress = onProgress, onVoice = onVoice,
-                            onVadProbability = DictationLiveStats.current::vadProbability)
+                            onVadProbability = DictationLiveStats.current::vadProbability,
+                            wrapDetector = { detector ->
+                                MeasuredVadDetector(detector) { work ->
+                                    measure(DictationWorkerTiming.Stage.VAD, DictationPcmRing.FRAME_SAMPLES, work)
+                                }
+                            })
                         graph = OfflineDictationPipeline(results, controller, owner, recorder, permitted,
                             recognizer,
                             asynchronousCapture = true,

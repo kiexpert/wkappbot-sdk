@@ -57,7 +57,7 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
             val previous = phase
             phase = McpServer.instance?.dictationCanaryPhase ?: DictationForegroundGate.Phase.OFF
             if (previous == DictationForegroundGate.Phase.STARTING && phase == DictationForegroundGate.Phase.OFF) {
-                status = "마이크 또는 모델 준비에 실패했어요."
+                status = "마이크 준비에 실패했어요."
             }
             backlog = DictationBacklog.level
             acousticCandidates = WhisperReviewStore.current.candidateCount()
@@ -99,8 +99,7 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
         if (!compact) {
             Text("오프라인 속삭속기", style = MaterialTheme.typography.titleMedium)
-            Text("켜면 필요한 모델(약 ${DictationCanaryModels.downloadMegabytes}MB)을 한 번 받습니다. 이후 앱봇을 열면 속삭속기가 자동 시작돼요. 음성 파일은 저장하거나 전송하지 않아요.")
-            Text("속삭토큰(음향)만으로 동작해요. 외부 ASR·문장 모델·자동교정은 쓰지 않아요.",
+            Text("속삭토큰(음향)만으로 동작해요. 외부 ASR·문장 모델·자동교정은 쓰지 않아요. Silero VAD 모델(약 ${DictationCanaryModels.downloadMegabytes}MB)은 선택적 지표로만 쓰이며, 없어도 속삭속기는 그대로 시작해요. 음성 파일은 저장하거나 전송하지 않아요.",
                 style = MaterialTheme.typography.bodySmall)
         }
         if (showGuideState) {
@@ -124,7 +123,6 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
             DictationForegroundGate.Phase.OFF -> when (setup) {
                 DictationAutoStartup.Setup.MODELS -> if (!showGuideState) Text("속삭속기 모델 준비 중")
                 DictationAutoStartup.Setup.CONNECTION -> if (!showGuideState) Text("속삭속기 연결 준비 중")
-                DictationAutoStartup.Setup.FAILED_MODEL -> Text("모델을 받지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.")
                 DictationAutoStartup.Setup.FAILED_START -> Text("속삭속기를 시작하지 못했어요. 앱봇 연결과 권한을 확인해 주세요.")
                 else -> Unit
             }

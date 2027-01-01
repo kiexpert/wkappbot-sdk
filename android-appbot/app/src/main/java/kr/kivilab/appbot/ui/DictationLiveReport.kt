@@ -265,7 +265,8 @@ internal object DictationLiveReport {
             .put("dictation_active", i.active)
             .put("asr_mode", DictationAsrPolicy.WIRE_NAME)
             // Metric only: Silero VAD probability never gates syllables, tokens or their collection.
-            .put("vad_probability", i.stats.vadProbability ?: JSONObject.NULL)
+            // Null while dictation is off (a last score never outlives the session).
+            .put("vad_probability", (if (i.active) i.stats.vadProbability else null) ?: JSONObject.NULL)
             .put("input_mode", when {
                 mode == null -> null
                 mode == DictationStereoTrial.Mode.VERIFIED_STEREO -> "stereo"

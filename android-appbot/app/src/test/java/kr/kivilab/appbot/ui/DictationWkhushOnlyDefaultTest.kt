@@ -14,14 +14,33 @@ import org.junit.Test
  * No external sentence / ASR / language model (whisper.cpp final, SenseVoice or streaming
  * Zipformer live text, #1781 fusion, any corrector) may start or intervene — the earlier
  * external-ASR opt-in is removed, and a leftover `external_asr_opt_in=true` setting must be
- * ignored fail-closed. Silero VAD probability is a metric only and never blocks token or
- * syllable collection. Synthetic frames and source text only; no microphone, model, database
- * or file is opened.
+ * ignored fail-closed.
+ *
+ * Silero VAD is an optional probability metric only: missing/corrupt/open-failing and
+ * all-negative/all-positive Silero must leave boundaries, live glyph and collection identical,
+ * and must never block dictation start or the wkhush token path.
+ * Synthetic frames and source text only; no microphone, model, database or file is opened.
  */
 class DictationWkhushOnlyDefaultTest {
-    private class FakeDetector : BoundedOfflineUtterance.Detector {
-        override fun speech(frame: ShortArray) = frame[0].toInt() != 0
-        override fun reset() {}
+    /** Optional metric double: fixed Silero answer/score, or a native-style failure. */
+    private class FakeSilero(
+        private val voiced: Boolean = false,
+        private val score: Float? = null,
+        private val fail: Boolean = false,
+    ) : BoundedOfflineUtterance.Detector {
+        var calls = 0
+        override val probabilityUpdate: Float? get() = score
+        override fun speech(frame: ShortArray): Boolean {
+            calls++
+            if (fail) error("native vad failure")
+            return voiced
+        }
+        override fun reset() {
+            if (fail) error("native vad reset failure")
+        }
+        override fun close() {
+            if (fail) error("native vad close failure")
+        }
     }
 
     @Test fun shippedPolicyNeverActivatesExternalAsrEvenWithLegacyValues() {
@@ -58,7 +77,8 @@ class DictationWkhushOnlyDefaultTest {
                 override fun activeDeviceId(): Int? = 9
                 override fun close() = Unit
             }, { true },
-            DictationRecognizerComposition.wkhushOnly(FakeDetector(), onProgress = { progress.add(it) }),
+            // No Silero metric at all: the shipped path must show the rhythm glyph without it.
+            DictationRecognizerComposition.wkhushOnly(onProgress = { progress.add(it) }),
             asynchronousCapture = false,
             asyncFinals = false,
             onSubmitted = { ok, _ -> if (ok) archived++ },
@@ -89,54 +109,103 @@ class DictationWkhushOnlyDefaultTest {
         assertEquals(0L, s.altPreserved)
     }
 
-    @Test fun sileroLowProbabilityIsMetricOnlyAndNeverBlocksCollection() {
-        // Low Silero probability with a voiced boundary: the glyph and the endpoint collection still run.
-        var probability: Float? = null
-        val recorded = mutableListOf<Float>()
+    private fun script(): List<ShortArray> = buildList {
+        repeat(5) { add(ShortArray(320) { 64.toShort() }) }          // idle acoustic activity (glyph only)
+        repeat(6) { add(ShortArray(320) { 1400.toShort() }) }        // physical voiced frames
+        repeat(4) { add(ShortArray(320) { 64.toShort() }) }          // dip inside a syllable (glyph only)
+        repeat(6) { add(ShortArray(320) { 1400.toShort() }) }
+        repeat(34) { add(ShortArray(320)) }                          // silence: endpoint boundary
+        repeat(8) { add(ShortArray(320) { 200.toShort() }) }         // another short utterance
+        repeat(34) { add(ShortArray(320)) }
+    }.map { it.copyOf() }
+
+    private class Run(val observations: List<String>, val progress: List<DictationLiveProgress?>, val probabilities: List<Float>)
+
+    private fun runShipped(metric: BoundedOfflineUtterance.Detector?): Run {
+        val observations = mutableListOf<String>()
         val progress = mutableListOf<DictationLiveProgress?>()
-        var decodes = 0
-        val recognizer = BoundedOfflineUtterance(object : BoundedOfflineUtterance.Detector {
-            override val probabilityUpdate get() = probability
-            override fun speech(frame: ShortArray) = frame[0].toInt() != 0
-            override fun reset() = Unit
-        }, { _, _ ->
-            decodes++
-            OfflineDictationPipeline.Observation.Endpoint("속삭", OfflineDictationResults.Evidence.CONFIRMED_REVIEW)
-        }, null, retainLeadingAudio = true, onProgress = { progress.add(it) },
-            onVadProbability = { recorded.add(it) })
-        fun feed(marker: Int, p: Float) {
-            probability = p
-            recognizer.acceptPcm16(ShortArray(320) { marker.toShort() }, 320)
+        val probabilities = mutableListOf<Float>()
+        val recognizer = DictationRecognizerComposition.wkhushOnly(
+            vadMetric = metric,
+            onProgress = { progress.add(it) },
+            onVadProbability = { probabilities.add(it) },
+        )
+        for (frame in script()) {
+            observations.add(recognizer.acceptPcm16(frame.copyOf(), 320).toString().substringBefore("@"))
         }
-        repeat(5) { feed(1400, 0.01f) }
-        repeat(32) { feed(0, 0.02f) }
-        assertEquals("low Silero probability must not block the endpoint", 1, decodes)
-        assertTrue(progress.any { it != null && it.stage == DictationLiveProgress.Stage.COLLECTING && it.shorthand.isNotEmpty() })
-        assertTrue(recorded.isNotEmpty() && recorded.all { it == 0.01f || it == 0.02f })
+        return Run(observations, progress.toList(), probabilities.toList())
+    }
 
-        // Even VAD-negative low-probability frames keep feeding the non-linguistic live glyph.
+    @Test fun missingCorruptOrFailingSileroAndAllNegativeOrPositiveGiveIdenticalBoundariesAndCollection() {
+        val absent = runShipped(null)
+        val allNegative = runShipped(FakeSilero(voiced = false, score = 0.01f))
+        val allPositive = runShipped(FakeSilero(voiced = true, score = 0.99f))
+        val noFreshScore = runShipped(FakeSilero(voiced = true, score = null)) // corrupt/open-failing style: detector present, no score
+        val failing = runShipped(FakeSilero(voiced = true, score = 0.5f, fail = true))
+
+        for ((name, run) in listOf("all-negative" to allNegative, "all-positive" to allPositive,
+            "no-fresh-score" to noFreshScore, "failing" to failing)) {
+            assertEquals("$name boundaries differ from absent Silero", absent.observations, run.observations)
+            assertEquals("$name live glyph/boundaries differ from absent Silero", absent.progress, run.progress)
+        }
+        // The glyph was actually produced (not an empty trivially-equal run).
+        assertTrue(absent.progress.any { it != null && it.stage == DictationLiveProgress.Stage.COLLECTING && it.shorthand.isNotEmpty() })
+        assertTrue(absent.progress.any { it != null && it.stage == DictationLiveProgress.Stage.UNCLASSIFIED && it.shorthand.isNotEmpty() })
+
+        // Metric recorded only when Silero gives a fresh score; none/absent/failing stay null (no calls).
+        assertTrue(absent.probabilities.isEmpty())
+        assertTrue(noFreshScore.probabilities.isEmpty())
+        assertTrue(failing.probabilities.isEmpty())
+        assertTrue(allNegative.probabilities.isNotEmpty() && allNegative.probabilities.all { it == 0.01f })
+        assertTrue(allPositive.probabilities.isNotEmpty() && allPositive.probabilities.all { it == 0.99f })
+    }
+
+    @Test fun rhythmBoundaryIgnoresSileroBooleanAndNeverLetsMetricFailureBlockFrames() {
+        fun decisions(metric: BoundedOfflineUtterance.Detector?): List<Boolean> {
+            val detector = RhythmAcousticDetector(metric)
+            return script().map { detector.speech(it) }
+        }
+        val baseline = decisions(null)
+        assertEquals(baseline, decisions(FakeSilero(voiced = false, score = 0.01f)))
+        assertEquals(baseline, decisions(FakeSilero(voiced = true, score = 0.99f)))
+        assertEquals(baseline, decisions(FakeSilero(voiced = true, score = 0.5f, fail = true)))
+        assertTrue(baseline.any { it } && baseline.any { !it })
+        // A failing optional metric is dropped after the first error; frames continue and probability is null.
+        val rhythm = RhythmAcousticDetector(FakeSilero(voiced = true, score = 0.5f, fail = true))
+        val voicedFrame = ShortArray(320) { 1400.toShort() }
+        rhythm.speech(voicedFrame)
+        assertNull(rhythm.probabilityUpdate)
+        assertTrue(rhythm.speech(voicedFrame)) // physical boundary still works with no metric left
+        assertNull(rhythm.probabilityUpdate)
+        rhythm.reset()
+        rhythm.close()
+    }
+
+    @Test fun lowSileroProbabilityStillShowsGlyphAndRecordsMetricOnly() {
         val unclassified = mutableListOf<DictationLiveProgress?>()
-        val idleRecorded = mutableListOf<Float>()
-        val idle = DictationRecognizerComposition.wkhushOnly(object : BoundedOfflineUtterance.Detector {
-            override val probabilityUpdate get() = 0.02f
-            override fun speech(frame: ShortArray) = false
-            override fun reset() = Unit
-        }, onProgress = { unclassified.add(it) }, onVadProbability = { idleRecorded.add(it) })
-        repeat(15) { idle.acceptPcm16(ShortArray(320) { 2000.toShort() }, 320) }
+        val recorded = mutableListOf<Float>()
+        val idle = DictationRecognizerComposition.wkhushOnly(
+            vadMetric = FakeSilero(voiced = false, score = 0.02f),
+            onProgress = { unclassified.add(it) },
+            onVadProbability = { recorded.add(it) },
+        )
+        // Frames between the glyph silence floor (32) and the rhythm activity boundary (128): idle glyph only.
+        repeat(15) { idle.acceptPcm16(ShortArray(320) { 64.toShort() }, 320) }
         assertTrue(unclassified.any { it != null && it.stage == DictationLiveProgress.Stage.UNCLASSIFIED && it.shorthand.isNotEmpty() })
-        assertEquals(15, idleRecorded.size)
+        assertEquals(15, recorded.size)
+        assertTrue(recorded.all { it == 0.02f })
 
-        // The probability is published as a metric only; invalid scores are ignored.
         val stats = DictationLiveStats().also { it.start() }
         assertNull(stats.snapshot().vadProbability)
         stats.vadProbability(0.37f)
         assertEquals(0.37f, stats.snapshot().vadProbability!!, 0f)
         stats.vadProbability(2f)
         assertEquals(0.37f, stats.snapshot().vadProbability!!, 0f)
-        val report = DictationLiveReport.json(DictationLiveReport.Inputs(
-            DictationLiveReport.Model(null, 0, 0, false), false, true, null,
+        fun report(active: Boolean) = DictationLiveReport.json(DictationLiveReport.Inputs(
+            DictationLiveReport.Model(null, 0, 0, false), false, active, null,
             DictationBacklogMonitor.Level.KEEPING_UP, false, stats.snapshot(), emptyList(), 7, 0L)) { 1L }
-        assertEquals(0.37f, report.getDouble("vad_probability").toFloat(), 0f)
+        assertEquals(0.37f, report(true).getDouble("vad_probability").toFloat(), 0f)
+        assertTrue("probability never outlives the session", report(false).isNull("vad_probability"))
     }
 
     @Test fun statusNamesTheShippedModeAndKeepsWhisperCountersZero() {
@@ -166,13 +235,34 @@ class DictationWkhushOnlyDefaultTest {
         val main = File("src/main/java/kr/kivilab/appbot/ui")
         val owner = File(main, "OwnerOfflineDictation.kt").readText()
         assertTrue(owner.contains("DictationRecognizerComposition.wkhushOnly("))
+        assertTrue(owner.contains("vadMetric = vadMetric"))
+        assertTrue(owner.contains("wrapDetector ="))
         assertTrue(owner.contains("asyncFinals = false"))
         assertTrue(owner.contains("onVadProbability = DictationLiveStats.current::vadProbability"))
+        // Silero open is optional: no `?: return@execute` that would stop token collection without it.
+        val openAt = owner.indexOf("OfflineSileroDetector.open(root, vadModel, permitted)")
+        assertTrue(openAt >= 0)
+        assertFalse(owner.substring(openAt, minOf(owner.length, openAt + 160)).contains("?: return@execute"))
+        assertTrue(owner.contains("catch (_: LinkageError) { null }"))
         for (gone in listOf("externalAsr", "opensWhisperFinal", "loadsExternalLiveText", "keepsWhisperReview",
             "OfflineWhisperSession.open", "DictationStreamEngine", "DictationWindowEngine", "WhisperReviewStore",
             "TrackFinalPool", "DeferredReviewCanary", "Rank15AdvisoryWorker", "trackProof")) {
             assertFalse("OwnerOfflineDictation must not wire $gone", owner.contains(gone))
         }
+
+        // Shipped composition builds the physical-rhythm boundary itself; Silero is only an optional metric.
+        val composition = File(main, "DictationRecognizerComposition.kt").readText()
+        assertTrue(composition.contains("RhythmAcousticDetector(vadMetric)"))
+        val rhythm = File(main, "RhythmAcousticDetector.kt").readText()
+        assertTrue(rhythm.contains("current.speech(frame)"))
+        assertTrue(rhythm.contains("ignored on purpose"))
+        assertTrue(rhythm.contains("catch (_: RuntimeException)"))
+        assertTrue(rhythm.contains("catch (_: LinkageError)"))
+
+        // The native token tracker is fed every authorized frame independently of VAD/recognizer.
+        val pump = File(main, "AsyncDictationPump.kt").readText()
+        assertTrue(pump.contains("Silero and recognizer callbacks never gate the tracker."))
+        assertTrue(pump.contains("tracker?.feed(pcm, count)"))
 
         val models = File(main, "DictationCanaryModels.kt").readText()
         assertTrue(models.contains("val defaultRequired: List<OfflineWhisperSession.Model> get() = listOf(vad)"))
@@ -194,6 +284,9 @@ class DictationWkhushOnlyDefaultTest {
 
         val auto = File(main, "DictationAutoStartup.kt").readText()
         assertTrue(auto.contains("DictationCanaryModels.prepareInstalled(owner.applicationContext)"))
+        assertTrue(auto.contains("launch {"))
+        assertFalse("a failed optional VAD model preparation must not block start", auto.contains("if (!DictationCanaryModels.prepareInstalled"))
+        assertFalse(auto.contains("FAILED_MODEL"))
         assertTrue(auto.contains("clearLegacyExternalAsr(owner)"))
         assertTrue(auto.contains("remove(LEGACY_EXTERNAL_ASR)"))
         assertFalse(auto.contains("externalAsrEnabled"))
