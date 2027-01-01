@@ -606,7 +606,8 @@ jobs:
           r="$RUNNER_TEMP/qa-result/${{ matrix.leg }}.txt"
           inst=1; [ "${{ steps.npmi.outcome }}" = success ] && [ "${{ steps.inst.outcome }}" = success ] && inst=0
           dfail=$(grep -cE '^FAIL ' "$RUNNER_TEMP/doctor.log" 2>/dev/null); [ -f "$RUNNER_TEMP/doctor.log" ] || dfail=missing
-          oc=MISSING; grep -qE '^PASS +opencode( |$)' "$RUNNER_TEMP/doctor.log" 2>/dev/null && oc=PASS
+          # OpenCode may install on its first use: the doctor run of the e2e after that first use counts too
+          oc=MISSING; grep -qsE '^PASS +opencode( |$)' "$RUNNER_TEMP/doctor.log" "$RUNNER_TEMP/doctor-after-use.log" && oc=PASS
           v="$(wkappbot-code --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
           door="$(cat "$RUNNER_TEMP/door.txt" 2>/dev/null || echo missing)"
           py="$(cat "$RUNNER_TEMP/python.txt" 2>/dev/null || echo none)"; [ "$RUNNER_OS" = Windows ] || py=none
