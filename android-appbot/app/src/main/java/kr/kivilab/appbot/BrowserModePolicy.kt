@@ -8,7 +8,7 @@ package kr.kivilab.appbot
  * /resume/list that a mobile User-Agent bounces back to the mobile host). [MOBILE] puts the WebView's own
  * Android User-Agent and default viewport back. Cookies, logins and the browser lens are untouched by the choice.
  */
-internal enum class BrowserMode(val id: String) {
+enum class BrowserMode(val id: String) {
     DESKTOP("desktop"),
     MOBILE("mobile");
 
