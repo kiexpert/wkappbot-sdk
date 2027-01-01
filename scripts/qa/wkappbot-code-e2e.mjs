@@ -123,6 +123,12 @@ const cases = [
 {
   const w = await run([bash("echo warm")], 900000);
   console.log("COLD START opencode first run: " + w.ms + " ms, rc=" + w.code + " on " + process.platform + "/" + process.arch);
+  // OpenCode installs on its first use (wkappbot-code 1.2.18), so the install-time doctor can only say "not installed yet".
+  // Ask doctor again after the first run: this row is what the release gate reads (RUNNER_TEMP/doctor-after-use.log).
+  const d = spawnSync(IS_WIN ? "wkappbot-code.cmd" : "wkappbot-code", ["doctor"], { cwd: PROJ, env, shell: IS_WIN, encoding: "utf8", timeout: 300000 });
+  const after = String(d.stdout || "") + String(d.stderr || ""), row = (after.match(/^\w+ +opencode(?: .*|)$/m) || ["no opencode row"])[0].trim();
+  if (process.env.RUNNER_TEMP) fs.writeFileSync(path.join(process.env.RUNNER_TEMP, "doctor-after-use.log"), after);
+  ok("doctor shows OpenCode installed after its first use", /^PASS +opencode( |$)/.test(row), row);
   ok("opencode cold start completes (warm-up) [" + w.ms + "ms]", w.code === 0 && !w.loadErr, "rc=" + w.code + " :: " + w.out.split("\n").filter((l) => l.trim() && !/level=/.test(l)).slice(-4).join(" | "));
 }
 for (const [name, plan, check] of cases) {
