@@ -178,7 +178,7 @@ class SessionTranscriptRealtimeTest {
         val res = reply.optJSONObject("result")
         assertNotNull("a crashing tool answers with a tool result instead of a dead connection: $reply", res)
         assertTrue(res!!.optBoolean("isError"))
-        assertTrue(res.getJSONArray("content").getJSONObject(0).getString("text").startsWith("internal error: IllegalStateException"))
+        assertTrue(res.getJSONArray("content").getJSONObject(0).getString("text").startsWith("internal error while running the tool: IllegalStateException"))
 
         val f = root.walkTopDown().filter { it.isFile && it.name.endsWith(".jsonl") }.single()
         val all = rows(f)

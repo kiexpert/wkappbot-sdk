@@ -100,8 +100,9 @@ class SessionLog(private val root: File, private val appVersion: String, private
         if (len <= 0L) return emptyList()
         var window = 64L * 1024
         while (true) {
+            val cap = minOf(window, MAX_TAIL_BYTES)
             // one byte before the window tells whether the window starts on a line boundary ('\n') or mid-line
-            val start = (len - window).coerceAtLeast(0L).let { if (it > 0L) it - 1 else 0L }
+            val start = (len - cap).coerceAtLeast(0L).let { if (it > 0L) it - 1 else 0L }
             val size = (len - start).toInt()
             val buf = ByteArray(size)
             java.io.RandomAccessFile(f, "r").use { it.seek(start); it.readFully(buf) }
@@ -110,15 +111,15 @@ class SessionLog(private val root: File, private val appVersion: String, private
                 if (buf[0] == '\n'.code.toByte()) from = 1
                 else {
                     val nl = buf.indexOf('\n'.code.toByte())
-                    if (nl < 0) { // the whole window is one cut line: widen it
+                    if (nl < 0 && cap < MAX_TAIL_BYTES) { // the whole window is one cut line: widen it
                         window *= 4
                         continue
                     }
-                    from = nl + 1
+                    from = if (nl < 0) size else nl + 1
                 }
             }
             val lines = String(buf, from, size - from, Charsets.UTF_8).split('\n').map { it.trimEnd('\r') }.filter { it.isNotBlank() }
-            if (lines.size >= n || start == 0L) return lines.takeLast(n)
+            if (lines.size >= n || start == 0L || cap == MAX_TAIL_BYTES) return lines.takeLast(n)
             window *= 4
         }
     }
@@ -131,7 +132,7 @@ class SessionLog(private val root: File, private val appVersion: String, private
     /** The highest-numbered rotation `base.<n>.jsonl` of [base] in [dir]; n is compared as a number, so 10 comes after 9. */
     private fun newestRotation(dir: File, base: String): File? =
         dir.listFiles()?.filter { it.isFile && it.name.endsWith(".jsonl") && it.name.startsWith("$base.") }
-            ?.mapNotNull { f -> f.name.removePrefix("$base.").removeSuffix(".jsonl").toIntOrNull()?.let { n -> n to f } }
+            ?.mapNotNull { f -> f.name.removePrefix("$base.").removeSuffix(".jsonl").toIntOrNull()?.takeIf { it >= 1 }?.let { n -> n to f } }
             ?.maxByOrNull { it.first }?.second
 
     @Synchronized private fun write(c: Caller, sessionId: String, type: String, role: String?, content: JSONArray?, extra: JSONObject? = null) {
@@ -226,6 +227,8 @@ class SessionLog(private val root: File, private val appVersion: String, private
 
     companion object {
         private const val HELD = 64
+        /** The largest tail window [tailLines] ever holds in memory (far above one rotated 5 MB file). */
+        private const val MAX_TAIL_BYTES = 16L * 1024 * 1024
         private val KEPT = setOf("type", "id", "tool_use_id", "toolUseId", "claudeToolUseId", "argsSha256")
 
         /** A stable UUID for a caller session when the client sends no Mcp-Session-Id. */
