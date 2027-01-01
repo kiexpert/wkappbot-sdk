@@ -17,8 +17,7 @@
 - 브라우저 탭 카드는 `card.slot`이 1..9이고 종류가 `SLOT`일 때만 `ActivityCardCore.tapSlot(card)`가
   값을 돌려주고, 그때만 `Modifier.clickable`이 붙습니다. 기능 카드·지능 세션 카드는 `onClick`이
   `null`이라 리플도, 화면 낭독기의 버튼 역할도 없습니다(눌러도 아무 일이 없는 버튼을 만들지 않음).
-- 지능 세션은 `journalId` 좌석당 카드 하나입니다(같은 좌석의 중복은 최신만 남김). `initialize`에서
-  좌석이 생기고(`대기`), `tools/call`마다 도구 수와 시각이 갱신됩니다.
+- 지능 세션은 `journalId` 좌석당 카드 하나입니다(같은 좌석의 중복은 최신만 남김). 세션이 확인된(`McpSessionIds`가 검증한) `initialize`를 `McpDispatcher`가 받아들이는 순간 `ActivityRecorder.noteSession(journalId, client)`로 좌석이 생기고(`대기`, `도구 0회`, 도구를 아직 안 써도 카드가 보임), `tools/call`마다 도구 수와 시각이 갱신됩니다. 좌석 키는 `tools/call`과 같은 `LocalAiTools.journalId(session)`, 표시 이름은 같은 사슬(`clientInfo.name` → 없으면 토큰 이름)을 씁니다. 세션이 확인되지 않은 `initialize`(세션 헤더 없음·남의 번호)는 좌석을 만들지 않습니다.
 
 ## "실행 중"은 진행 중인 호출 수로만 정한다
 
@@ -65,6 +64,10 @@
 `tapSlot`(브라우저 탭 카드만 누를 수 있음), `beginToolCall`↔`Call.end` 진행 카운트(실행 중 → 방금
 사용 → 유휴, 두 호출 동시 진행, `Call.end` 1회성, 기능 `실행 중`, 오류 표시, 카운트 0 하한), `OrderGate`
 디바운스.
+`app/src/test/java/kr/kivilab/appbot/HomeActivityCardsInitializeTest.kt` — 실제 `McpDispatcher.dispatch`의
+`initialize` 경로를 지나는 시험: 확인된 세션이 `initialize`만 하고 도구를 한 번도 부르지 않아도 `대기`·
+`도구 0회` 세션 카드가 생기고(제목 `claude-code`, 누를 수 없음, 기능 좌석은 그대로 비어 있음),
+확인되지 않은 세션 헤더나 헤더 없는 `initialize`는 좌석을 만들지 않는다.
 `app/src/test/java/kr/kivilab/appbot/ui/HomeActivityCardsSourceTest.kt` — 소스 수준 고정: 카드
 `onClick`은 `tapSlot`이 값을 줄 때만 넘기고, 폴링은 `repeatOnLifecycle(STARTED)` 안에서 돌며,
 첫 스냅샷은 `remember`로 감싼다. Compose 시맨틱(`hasClickAction`/`hasNoClickAction`)은 이 리포에

@@ -106,6 +106,12 @@ internal class McpDispatcher(
                 // The seat key is the journal id of the session (the same key ai_recv/ai_send/ai_ack use): one MCP session, one recipient.
                 if (verifiedSession != null && localHeader == null) notify.registerSession(token, publicBase, LocalAiTools.journalId(verifiedSession))
                 localHeader?.let { localAi.register(SessionLog.ownerKey(token), it, clientInfo?.optString("name").orEmpty()) }
+                // Home activity cards: a verified session gets its seat (대기) the moment initialize is accepted, before any tool call.
+                // Same journal-id seat key as tools/call; label chain is the same too (client name, else the token's name).
+                verifiedSession?.let { session ->
+                    val seat = LocalAiTools.journalId(session)
+                    ActivityRecorder.noteSession(seat, notify.clientOf(seat) ?: registry.nameFor(token))
+                }
                 backend.refresh()
                 result(id, JSONObject()
                     .put("protocolVersion", selected)
