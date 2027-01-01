@@ -65,6 +65,9 @@ internal data class DictationClipSummary(
     val latestDurationMs: Long?,
     val latestBytes: Long?,
     val latestFormat: String?,
+    /** Queue drops and encode failures since this app process started; counts only. */
+    val dropped: Long = 0,
+    val failed: Long = 0,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("count", count)
@@ -75,11 +78,19 @@ internal data class DictationClipSummary(
         .put("latest_duration_ms", latestDurationMs ?: JSONObject.NULL)
         .put("latest_bytes", latestBytes ?: JSONObject.NULL)
         .put("latest_format", latestFormat ?: JSONObject.NULL)
+        .put("dropped", dropped)
+        .put("failed", failed)
         .put("scope", "app_private_no_backup")
 
     companion object {
         fun empty(max: Int = DictationClipFormat.MAX_CLIPS) = DictationClipSummary(0, max, 0L, null, null, null, null, null)
     }
+}
+
+/** Process-wide clip worker counters (no audio, no text). Shown as `clip_ring.dropped` / `failed`. */
+internal object DictationClipTelemetry {
+    val dropped = AtomicLong(0)
+    val failed = AtomicLong(0)
 }
 
 /** One encoder candidate: writes 16-bit mono PCM [count] samples into [out] and returns the byte count, or null. */
@@ -338,7 +349,7 @@ internal class DictationClipRingStore(
  */
 internal class DictationClipArchiver(
     private val store: DictationClipRingStore,
-    private val maxPending: Int = 4,
+    private val maxPending: Int = 8,
     executor: ExecutorService? = null,
 ) : AutoCloseable {
     private val owned = executor == null
@@ -360,18 +371,27 @@ internal class DictationClipArchiver(
         if (pending.incrementAndGet() > maxPending) {
             pending.decrementAndGet()
             droppedCount.incrementAndGet()
+            DictationClipTelemetry.dropped.incrementAndGet()
             return
         }
         val copy = try { pcm.copyOf(count) } catch (_: Throwable) {
-            pending.decrementAndGet(); droppedCount.incrementAndGet(); return
+            pending.decrementAndGet(); droppedCount.incrementAndGet()
+            DictationClipTelemetry.dropped.incrementAndGet()
+            return
         }
         try {
             worker.execute {
                 try {
                     val meta = store.save(id, atMs, text, copy, copy.size)
-                    if (meta != null) savedCount.incrementAndGet() else failedCount.incrementAndGet()
+                    if (meta != null) {
+                        savedCount.incrementAndGet()
+                    } else {
+                        failedCount.incrementAndGet()
+                        DictationClipTelemetry.failed.incrementAndGet()
+                    }
                 } catch (_: Throwable) {
                     failedCount.incrementAndGet()
+                    DictationClipTelemetry.failed.incrementAndGet()
                 } finally {
                     copy.fill(0)
                     pending.decrementAndGet()
@@ -381,6 +401,7 @@ internal class DictationClipArchiver(
             copy.fill(0)
             pending.decrementAndGet()
             droppedCount.incrementAndGet()
+            DictationClipTelemetry.dropped.incrementAndGet()
         }
     }
 

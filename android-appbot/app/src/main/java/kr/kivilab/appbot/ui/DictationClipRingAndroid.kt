@@ -40,8 +40,10 @@ internal object AndroidDictationClipRing {
     fun openArchiver(context: Context): DictationClipArchiver? = open(context)?.let { DictationClipArchiver(it) }
 
     /** Read-only summary for `dictation_status` and the settings card. Never creates a directory. */
-    fun readSummary(context: Context): DictationClipSummary =
-        runCatching { open(context)?.summary() }.getOrNull() ?: DictationClipSummary.empty()
+    fun readSummary(context: Context): DictationClipSummary = runCatching {
+        val stored = open(context)?.summary() ?: DictationClipSummary.empty()
+        stored.copy(dropped = DictationClipTelemetry.dropped.get(), failed = DictationClipTelemetry.failed.get())
+    }.getOrNull() ?: DictationClipSummary.empty()
 
     /** Owner-requested full delete from the settings card. */
     fun deleteAll(context: Context): Int = runCatching { open(context)?.deleteAll() ?: 0 }.getOrDefault(0)
@@ -56,6 +58,8 @@ internal object MediaCodecM4aClipEncoder : DictationClipEncoder {
     private const val TIMEOUT_US = 10_000L
     private const val BIT_RATE = 32_000
     private const val MAX_LOOPS = 8_000
+    // A stalled vendor encoder must never hold the single clip worker: past this the clip falls back to WAV.
+    private const val ENCODE_DEADLINE_NANOS = 3_000_000_000L
 
     override fun encode(pcm: ShortArray, count: Int, sampleRateHz: Int, out: File): Long? {
         if (count <= 0 || count > pcm.size || sampleRateHz <= 0) return null
@@ -80,8 +84,9 @@ internal object MediaCodecM4aClipEncoder : DictationClipEncoder {
             var track = -1
             var started = false
             var loops = 0
+            val deadline = System.nanoTime() + ENCODE_DEADLINE_NANOS
             while (!outputDone) {
-                if (++loops > MAX_LOOPS) return null
+                if (++loops > MAX_LOOPS || System.nanoTime() > deadline) return null
                 if (!inputDone) {
                     val inIndex = c.dequeueInputBuffer(TIMEOUT_US)
                     if (inIndex >= 0) {

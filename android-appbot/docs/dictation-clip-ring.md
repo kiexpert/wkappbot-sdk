@@ -15,9 +15,10 @@ stores that audio. It must never become an upload, a backup item, or an MCP audi
 - `dictation_status` gains one `clip_ring` object with counts and the newest **file name only**
   (a relative name such as `clip-s0-1767225600000.m4a`, never an absolute path, never text):
   `count`, `max`, `total_bytes`, `latest_path`, `latest_at_ms`, `latest_duration_ms`,
-  `latest_bytes`, `latest_format`, `scope: "app_private_no_backup"`. The clip `text` stays in the
-  app-private index file; recognized words in `saved_sentences` keep their existing
-  `MCP 창 캡처 허용` gate.
+  `latest_bytes`, `latest_format`, `dropped`, `failed`, `scope: "app_private_no_backup"`.
+  `dropped`/`failed` are queue-drop and encode-failure counts since the app process started. The
+  clip `text` stays in the app-private index file; recognized words in `saved_sentences` keep
+  their existing `MCP 창 캡처 허용` gate.
 - The owner sees and deletes clips only in the app: the Settings card `속기 최근 문장 오디오
   (폰 로컬)` lists the newest 5 clips (time, duration, format, size, text snippet), shows count,
   `max` and total KB, and has one `전체 삭제` button (`settings_clip_ring_delete_all`).
@@ -50,7 +51,10 @@ LGPL notice surface) for a local ring buffer. Chosen instead:
 
 1. **Primary — M4A (AAC-LC in MP4)** through the platform `MediaCodec` encoder + `MediaMuxer`
    (`MediaCodecM4aClipEncoder`): 16 kHz mono, 32 kbps (~4 KB/s, ~1.2 MB for 100 × 3 s clips),
-   zero APK size growth, no new dependency or license.
+   zero APK size growth, no new dependency or license. Input and output buffers are drained in the
+   same loop, `BUFFER_FLAG_CODEC_CONFIG` is never written to the muxer, and a clip whose encode
+   does not finish its EOS within 3 s (or yields no bytes / no muxer track) returns null so the
+   ring falls back to WAV. Codec and muxer are released independently in `finally`.
 2. **Fallback — WAV** (`WavClipEncoder`, pure Kotlin, RIFF/WAVE PCM 16-bit): 16 kHz mono,
    32 KB/s (~9.6 MB for 100 × 3 s clips; worst case 100 × 18 s = 57.6 MB). It is written when
    the platform encoder is unavailable or throws, so a clip is still kept rather than lost.
@@ -66,8 +70,10 @@ the fallback keeps the feature honest if a device AAC encoder refuses 16 kHz mon
 - `OwnerOfflineDictation` wires `onFinalClip` to `DictationClipArchiver.offer`, which copies the
   PCM slice (at most 576,000 samples ≈ 0.12 ms copy) and returns immediately. Encoding, file I/O
   and index pruning run on one daemon thread `appbot-dictation-clip`.
-- The archiver keeps at most 4 pending clips; beyond that an offer is dropped (counted) instead of
-  blocking the dictation worker, so the zero-drop audio capture contract is untouched.
+- The archiver keeps at most 8 pending clips (worst case 8 × 576,000 WAV bytes ≈ 4.6 MB); beyond
+  that an offer is dropped (counted in `clip_ring.dropped`) instead of blocking the dictation
+  worker, so the zero-drop audio capture contract is untouched. A queued copy is zero-filled when
+  its task finishes.
 - Any encoder error, disk error or closed store drops that clip silently (counted as failed);
   dictation continues and `dictation_status` counters stay additive. Stop closes the archiver and
   waits at most 1.5 s for queued saves.

@@ -210,6 +210,7 @@ class DictationClipRingTest {
             assertEquals(30L, json.getLong("latest_duration_ms"))
             assertEquals("wav", json.getString("latest_format"))
             assertEquals("app_private_no_backup", json.getString("scope"))
+            assertTrue(json.has("dropped")); assertTrue(json.has("failed"))
             val text = json.toString()
             assertFalse(text.contains("비밀 문장"))
             for (key in listOf("audio", "pcm", "text", "samples")) assertFalse(key, json.has(key))
