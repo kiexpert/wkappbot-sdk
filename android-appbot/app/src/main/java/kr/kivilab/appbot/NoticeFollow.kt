@@ -140,6 +140,35 @@ internal class NoticeFollow(
         return core.mailbox.waiting(pairing, seat(session), session) > 0
     }
 
+    /** The mailbox seat key of [session] (journal id): the same key ai_recv/ai_send/ai_ack use. */
+    fun seatKey(session: String): String = seat(session)
+
+    /** The pairing that owns [session]'s followed seat, or null when the session is not followed. */
+    @Synchronized fun pairingOf(session: String): String? = followed[session]?.pairing
+
+    /** The registered conversation target (app and title) of [session], or null. */
+    @Synchronized fun targetOf(session: String): NoticeTarget? = followed[session]?.target
+
+    /** The registered conversation target of the mailbox seat [seatKey], or null (read-only, for the bell nudge). */
+    @Synchronized fun targetForSeat(seatKey: String): NoticeTarget? =
+        followed.entries.firstOrNull { seat(it.key) == seatKey }?.value?.target
+
+    /** The conversation title registered for the mailbox seat [seatKey] in [app], or null when none is known. */
+    @Synchronized fun titleForSeat(seatKey: String, app: String): String? =
+        followed.entries.firstOrNull { seat(it.key) == seatKey && it.value.target?.app == app }?.value?.target?.title
+
+    /** The raw MCP session id followed under mailbox seat [seatKey], or null. */
+    @Synchronized fun sessionForSeat(seatKey: String): String? =
+        followed.entries.firstOrNull { seat(it.key) == seatKey }?.key
+
+    /** Followed conversations that may be woken now (seen lately, newest of their app, not polling), for [app] or any app. */
+    @Synchronized fun wakeTargets(app: String? = null): List<Pair<String, NoticeTarget>> =
+        followed.keys.toList().mapNotNull { session ->
+            val target = wakeable(session) ?: return@mapNotNull null
+            if (app != null && target.app != app) return@mapNotNull null
+            followed[session]?.pairing?.let { it to target }
+        }
+
     private fun event(session: String, e: NotificationEventGate.Event) {
         val pairing = synchronized(this) { followed.entries.firstOrNull { it.key == session }?.value?.pairing } ?: return
         if (!core.mailbox.event(pairing, session, e.toJson().toString())) return

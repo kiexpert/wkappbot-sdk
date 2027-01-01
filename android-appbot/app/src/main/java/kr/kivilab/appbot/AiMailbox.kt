@@ -379,30 +379,16 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         return entries.values.any { it.isFor(seat.owner, seat.session) && !it.fetched && !it.delivered }
     }
 
-    /** A recipient the bell nudge may wake: its seat id, the pairing its unacknowledged notices are addressed to, and its wake target. */
-    data class Nudge(val recipientId: String, val pairing: String, val wake: WakeTarget)
-
     /**
-     * Recipients that registered a wake target for [app] (null: any app), still have an unacknowledged notice and are not
-     * polling now, so a bell in front of that app may wake them. Read-only; no message text. See [AiBellNudge].
+     * Ids of the notices nobody has acknowledged yet: the bell nudge's dedupe key. Without [seat] every undelivered entry
+     * addressed to [pairing] counts; with [seat] (the mailbox seat key, and for a session-addressed notice its raw MCP
+     * session as [alsoSession]) only what that seat can fetch counts. Read-only; no message text. See [AiBellNudge].
      */
-    @Synchronized fun nudgeTargets(app: String?): List<Nudge> {
-        val now = clock()
-        purge(now)
-        return seats.values.mapNotNull { seat ->
-            val wake = seat.wake ?: return@mapNotNull null
-            if (app != null && wake.app != app) return@mapNotNull null
-            // A live receive lease means the recipient reads its notices by itself; a bell is not needed.
-            if (seat.receiveUntil > now) return@mapNotNull null
-            if (entries.values.none { it.target == seat.owner && !it.delivered }) return@mapNotNull null
-            Nudge(seat.id, seat.owner, wake)
-        }
-    }
-
-    /** Ids of the notices addressed to [pairing] that nobody has acknowledged yet: the bell nudge's dedupe key. */
-    @Synchronized fun unackedIds(pairing: String): List<String> {
+    @Synchronized fun unackedIds(pairing: String, seat: String? = null, alsoSession: String? = null): List<String> {
         purge(clock())
-        return entries.values.filter { it.target == pairing && !it.delivered }.map { it.note.id }
+        val open = entries.values.filter { !it.delivered }
+        val mine = if (seat == null) open.filter { it.target == pairing } else open.filter { it.isForSeat(pairing, seat, alsoSession) }
+        return mine.map { it.note.id }
     }
 
     /**

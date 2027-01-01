@@ -89,8 +89,11 @@ internal object NoticeWaker {
         companion object { fun of() = AppBotA11yService.instance?.let(::Screen) }
     }
 
-    /** One notification that opens the chat app when the owner taps it; it rings once while shown. */
-    private fun tap(ctx: Context, pkg: String) {
+    /**
+     * One notification that opens the chat app when the owner taps it; it rings once while shown. Also the bell nudge's
+     * fallback ([AiBellNudge]): AppBot's own channel and fixed text, never another app's name or any notice text.
+     */
+    internal fun tap(ctx: Context, pkg: String) {
         val intent = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return
         val nm = ctx.getSystemService(NotificationManager::class.java)
         runCatching {

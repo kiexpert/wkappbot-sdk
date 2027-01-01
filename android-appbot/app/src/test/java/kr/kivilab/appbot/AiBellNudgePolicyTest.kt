@@ -2,19 +2,26 @@ package kr.kivilab.appbot
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** [AiBellNudgePolicy] on a fake clock: every boundary of the grace, the cooldown and the dedupe. */
+/** [AiBellNudgePolicy] on a fake clock: every boundary of the grace, the cooldown, the dedupe and the forced nudge. */
 class AiBellNudgePolicyTest {
     private var now = 1_000L
-    private fun policy(grace: Long = 9_000L, cooldown: Long = 60_000L, remembered: Int = 256) =
-        AiBellNudgePolicy(idleGraceMs = grace, cooldownMs = cooldown, maxRemembered = remembered, clock = { now })
+    private fun policy(grace: Long = 9_000L, cooldown: Long = 60_000L, remembered: Int = 256, forced: Int = 3) =
+        AiBellNudgePolicy(idleGraceMs = grace, cooldownMs = cooldown, maxRemembered = remembered, maxForceAttempts = forced, clock = { now })
 
     private fun ask(enabled: Boolean = true, pending: Set<String> = setOf("a"), inFront: Boolean = true,
                     polling: Boolean = false, typing: Boolean = false, busy: Boolean = false, draft: Boolean = false,
-                    input: Boolean = true, bell: Boolean = false) =
-        BellNudgeRequest(enabled, pending, inFront, polling, typing, busy, draft, input, bell)
+                    input: Boolean = true, bell: Boolean = false, titleKnown: Boolean = true, titleMatches: Boolean = true,
+                    readable: Boolean = true, installed: Boolean = true) =
+        BellNudgeRequest(
+            enabled = enabled, unackedIds = pending, targetInFront = inFront, titleKnown = titleKnown,
+            titleMatches = titleMatches, targetPolling = polling, userTypingElsewhere = typing, targetBusy = busy,
+            userDraftPresent = draft, inputPresent = input, bellTyped = bell, accessibilityAvailable = readable,
+            targetInstalled = installed,
+        )
 
     @Test fun theBellIsTheBellEmoji() {
         assertEquals("🔔", AiBellNudgePolicy.BELL)
@@ -74,25 +81,113 @@ class AiBellNudgePolicyTest {
         assertEquals(BellNudgeAction.TYPE_AND_WAIT, p.decide(ask()).action)
     }
 
-    @Test fun typingElsewhereStopsTheWaitAndTheWaitStartsOver() {
+    @Test fun typingElsewhereStopsTheWaitAndKeepsTheBellForTheAppsReturn() {
         val p = policy()
         p.decide(ask())
         now += 2_000
-        val stopped = p.decide(ask(typing = true, bell = true))
+        val stopped = p.decide(ask(inFront = false, typing = true, bell = true))
         assertEquals(BellNudgeAction.SKIP_USER_ACTIVE, stopped.action)
-        assertTrue(stopped.eraseBell)
+        // Another app is in front: the bell cannot be erased now, so it is remembered.
+        assertFalse(stopped.eraseBell)
+        assertTrue(p.hasTypedBell())
         now += 100
-        val again = p.decide(ask())
+        val again = p.decide(ask(inFront = true, bell = true))
         assertEquals(BellNudgeAction.TYPE_AND_WAIT, again.action)
         assertEquals(9_000L, again.waitMs)
     }
 
-    @Test fun aScreenThatIsNotTheTargetsIsNeverSwitchedTo() {
+    @Test fun notInFrontWaitsTheGraceThenForcesOneDirectNudge() {
         val p = policy()
-        val decision = p.decide(ask(inFront = false))
-        assertEquals(BellNudgeAction.SKIP_NOT_IN_FRONT, decision.action)
-        assertEquals(0L, decision.waitMs)
-        assertTrue(decision.targetIds.isEmpty())
+        val wait = p.decide(ask(inFront = false))
+        assertEquals(BellNudgeAction.WAIT_FORCE, wait.action)
+        assertEquals(9_000L, wait.waitMs)
+        assertTrue(wait.targetIds.isEmpty())
+        now += 8_999
+        assertEquals(1L, p.decide(ask(inFront = false)).waitMs)
+        now += 1
+        val forced = p.decide(ask(inFront = false))
+        assertEquals(BellNudgeAction.FORCE_WAKE, forced.action)
+        assertEquals(setOf("a"), forced.targetIds)
+    }
+
+    @Test fun theForcedNudgeIsBoundedByCooldownAndMaxAttempts() {
+        val p = policy()
+        p.decide(ask(inFront = false))
+        now += 9_000
+        assertEquals(BellNudgeAction.FORCE_WAKE, p.decide(ask(inFront = false)).action)
+        // The launch has not brought the app to the front yet: no second launch inside the cooldown.
+        assertEquals(BellNudgeAction.SKIP_COOLDOWN, p.decide(ask(inFront = false)).action)
+        now += 60_000
+        assertEquals(BellNudgeAction.WAIT_FORCE, p.decide(ask(inFront = false)).action)
+        now += 9_000
+        assertEquals(BellNudgeAction.FORCE_WAKE, p.decide(ask(inFront = false)).action)
+        now += 60_000
+        assertEquals(BellNudgeAction.WAIT_FORCE, p.decide(ask(inFront = false)).action)
+        now += 9_000
+        assertEquals(BellNudgeAction.FORCE_WAKE, p.decide(ask(inFront = false)).action)
+        // Three forced attempts for one unacknowledged batch: no more, however long it stays unacknowledged.
+        now += 120_000
+        assertEquals(BellNudgeAction.SKIP_FORCE_LIMIT, p.decide(ask(inFront = false)).action)
+    }
+
+    @Test fun theOwnerTypingElsewhereOrAnUnreadableScreenAreNeverForced() {
+        val p = policy()
+        assertEquals(BellNudgeAction.SKIP_USER_ACTIVE, p.decide(ask(inFront = false, typing = true)).action)
+        assertEquals(BellNudgeAction.SKIP_NO_DEVICE, p.decide(ask(inFront = false, readable = false)).action)
+        // Neither skip consumed the grace or an attempt: the next readable sighting still waits the grace and can force.
+        val wait = p.decide(ask(inFront = false))
+        assertEquals(BellNudgeAction.WAIT_FORCE, wait.action)
+        now += 9_000
+        assertEquals(BellNudgeAction.FORCE_WAKE, p.decide(ask(inFront = false)).action)
+    }
+
+    @Test fun anUninstalledAppFailsSafeAndStops() {
+        val p = policy()
+        assertEquals(BellNudgeAction.SKIP_UNREACHABLE, p.decide(ask(inFront = false, installed = false)).action)
+        now += 60_000
+        assertEquals(BellNudgeAction.SKIP_FORCE_LIMIT, p.decide(ask(inFront = false)).action)
+    }
+
+    @Test fun withoutAKnownConversationTitleTheBellNeverTypesAndForcesOnlyTheAppsOwnNotification() {
+        val p = policy()
+        val inFront = p.decide(ask(titleKnown = false))
+        assertEquals(BellNudgeAction.SKIP_NO_TITLE, inFront.action)
+        assertEquals(BellNudgeAction.WAIT_FORCE, p.decide(ask(inFront = false, titleKnown = false)).action)
+        now += 9_000
+        assertEquals(BellNudgeAction.FORCE_NOTIFY, p.decide(ask(inFront = false, titleKnown = false)).action)
+    }
+
+    @Test fun anotherConversationNeverGetsTheBell() {
+        val p = policy()
+        p.decide(ask())
+        now += 1_000
+        val other = p.decide(ask(titleMatches = false))
+        assertEquals(BellNudgeAction.SKIP_OTHER_CONVERSATION, other.action)
+        assertFalse(other.eraseBell)
+        assertTrue(p.hasTypedBell())
+        now += 1_000
+        // Back in the registered conversation: the remembered bell goes on waiting, not a second one typed.
+        val back = p.decide(ask(bell = true))
+        assertEquals(BellNudgeAction.TYPE_AND_WAIT, back.action)
+        assertEquals(9_000L, back.waitMs)
+        now += 9_000
+        assertEquals(BellNudgeAction.SEND_NOW, p.decide(ask(bell = true)).action)
+    }
+
+    @Test fun aBellLeftInAnAppThatWasSwitchedAwayIsTakenBackWhenItReturns() {
+        val p = policy()
+        p.decide(ask())
+        now += 3_000
+        // The owner switches to another app; the notice is acknowledged meanwhile: the bell cannot be erased now.
+        val gone = p.decide(ask(inFront = false, pending = emptySet(), bell = true))
+        assertEquals(BellNudgeAction.CANCEL_ACKED, gone.action)
+        assertFalse(gone.eraseBell)
+        assertTrue(p.hasTypedBell())
+        // The app comes back to the front: now the bell is taken back.
+        val back = p.decide(ask(inFront = true, pending = emptySet(), bell = true))
+        assertEquals(BellNudgeAction.CANCEL_ACKED, back.action)
+        assertTrue(back.eraseBell)
+        assertFalse(p.hasTypedBell())
     }
 
     @Test fun anAnsweringTargetAPollingTargetAndNoInputAreLeftAlone() {
@@ -100,6 +195,12 @@ class AiBellNudgePolicyTest {
         assertEquals(BellNudgeAction.SKIP_TARGET_BUSY, p.decide(ask(busy = true)).action)
         assertEquals(BellNudgeAction.SKIP_TARGET_POLLING, p.decide(ask(polling = true)).action)
         assertEquals(BellNudgeAction.SKIP_NO_INPUT, p.decide(ask(input = false)).action)
+    }
+
+    @Test fun aPollingTargetThatStopsPollingIsNudgedAgain() {
+        val p = policy()
+        assertEquals(BellNudgeAction.SKIP_TARGET_POLLING, p.decide(ask(polling = true)).action)
+        assertEquals(BellNudgeAction.TYPE_AND_WAIT, p.decide(ask()).action)
     }
 
     @Test fun zeroGraceTypesAndSendsAtOnce() {
@@ -201,41 +302,79 @@ class AiBellNudgePolicyTest {
         assertEquals(0L, p.cooldownRemaining())
         assertEquals(BellNudgeAction.TYPE_AND_WAIT, p.decide(ask()).action)
     }
-}
 
-/** The mailbox side of the nudge: which recipients of an app a bell may wake, and which notice ids are still open. */
-class AiBellNudgeMailboxTest {
-    private var now = 0L
-    private val wake = WakeTarget.parse("com.anthropic.claude", "input_box", "send_btn", "확인", "kr.kivilab.appbot.debug")!!
-
-    @Test fun onlyAnUnacknowledgedNoticeOfANonPollingSeatWithAWakeTargetQualifies() {
-        val box = AiMailbox { now }
-        box.seen("pair-1", "Duet")
-        val note = box.notice("pair-1", "local-s1", "sector_answer", "answer").id!!
-        // Queued but no wake target yet: a bell needs an app to type into.
-        assertTrue(box.nudgeTargets("com.anthropic.claude").isEmpty())
-        assertEquals(listOf(note), box.unackedIds("pair-1"))
-        box.receive("pair-1", "local-s1", "Duet", 0, wake)
-        // The seat holds a live receive lease, so it reads the notice by itself.
-        assertTrue(box.nudgeTargets("com.anthropic.claude").isEmpty())
-        now += AiMailbox.LEASE_MS + 1
-        val n = box.nudgeTargets("com.anthropic.claude").single()
-        assertEquals("pair-1", n.pairing)
-        assertEquals(wake, n.wake)
-        // Another app never matches; passing null asks about every app.
-        assertTrue(box.nudgeTargets("com.openai.chatgpt").isEmpty())
-        assertEquals(1, box.nudgeTargets(null).size)
-        // Acknowledged: nothing left to wake.
-        assertEquals("delivered", box.ack("pair-1", note, "local-s1").state)
-        assertTrue(box.unackedIds("pair-1").isEmpty())
-        assertTrue(box.nudgeTargets("com.anthropic.claude").isEmpty())
+    @Test fun twoRecipientsNeverShareAWaitOrACooldown() {
+        val policies = AiBellNudgePolicies(idleGraceMs = 9_000L, cooldownMs = 60_000L, clock = { now })
+        val a = policies.forRecipient("a")
+        val b = policies.forRecipient("b")
+        // a typed its bell and waits; b is free to type and send its own.
+        assertEquals(BellNudgeAction.TYPE_AND_WAIT, a.decide(ask()).action)
+        assertEquals(BellNudgeAction.TYPE_AND_WAIT, b.decide(ask()).action)
+        now += 9_000
+        assertEquals(BellNudgeAction.SEND_NOW, a.decide(ask(bell = true)).action)
+        // a is in its cooldown and its bell is gone; b still waits with its own bell and sends.
+        assertEquals(BellNudgeAction.SKIP_COOLDOWN, a.decide(ask(pending = setOf("new"))).action)
+        assertEquals(BellNudgeAction.SEND_NOW, b.decide(ask(bell = true)).action)
+        // A stop of b does not clear a's cooldown either.
+        b.forget()
+        now += 1_000
+        assertEquals(BellNudgeAction.SKIP_COOLDOWN, a.decide(ask(pending = setOf("new"))).action)
+        // Only a recipient with a typed bell is listed for take-back.
+        assertEquals(BellNudgeAction.TYPE_AND_WAIT, policies.forRecipient("c").decide(ask()).action)
+        assertEquals(listOf("c"), policies.typedRecipients())
     }
 
-    @Test fun aNoticeForAnotherPairingIsNotCounted() {
+    @Test fun theOwnerSwitchCanOnlyBeTurnedOnInTheAppScreen() {
+        for (actor in listOf(WkadbPolicy.SwitchActor.MCP_TOOL, WkadbPolicy.SwitchActor.INTENT)) {
+            assertEquals("owner_only", AiBellNudgeSwitchPolicy.refusal(actor, true))
+        }
+        assertNull(AiBellNudgeSwitchPolicy.refusal(WkadbPolicy.SwitchActor.OWNER, true))
+        assertEquals("ai_bell_nudge", AiBellNudgeSwitchPolicy.SETTING)
+        val o = AiBellNudgeSwitchPolicy.ownerSwitchJson()
+        assertEquals(AiBellNudgeSwitchPolicy.OPT_IN_PATH, o.getString("where"))
+        assertFalse(o.getBoolean("writableByTools"))
+    }
+
+    @Test fun aToolMayTurnTheBellNudgeOffButNeverBackOn() {
+        assertNull(AiBellNudgeSwitchPolicy.refusal(WkadbPolicy.SwitchActor.MCP_TOOL, false))
+        assertNull(AiBellNudgeSwitchPolicy.refusal(WkadbPolicy.SwitchActor.OWNER, false))
+        assertEquals("owner_only", AiBellNudgeSwitchPolicy.refusal(WkadbPolicy.SwitchActor.INTENT, false))
+    }
+}
+
+/** The mailbox side of the bell nudge: which notice ids are still unacknowledged for a seat. */
+class AiBellNudgeMailboxTest {
+    private var now = 0L
+
+    @Test fun onlyUnacknowledgedNoticesOfThatSeatCount() {
+        val box = AiMailbox { now }
+        box.seen("pair-1", "Duet")
+        // A device notice of the followed session: target = pairing, receiverSession = the raw MCP session.
+        val notice = box.notice("pair-1", "local-s1", "sector_answer", "answer").id!!
+        // A message queued for the subscription seat (journal id) of another session.
+        box.register("pair-1", "local-s2", "Duet · other")
+        val other = box.send(null, box.peers().first { it.name.contains("other") }.id, "hi", "req-1", null).id!!
+        // Pairing level: every undelivered entry of the pairing counts.
+        assertEquals(setOf(notice, other), box.unackedIds("pair-1").toSet())
+        // Seat level: the followed session (raw session local-s1, journal seat local-s1 here) counts its notice and
+        // the pairing-level entry, never the message addressed to the other seat.
+        assertEquals(listOf(notice), box.unackedIds("pair-1", "local-s1", "local-s1"))        // The other seat counts only its own message.
+        assertEquals(listOf(other), box.unackedIds("pair-1", "local-s2", null))
+        // Another pairing sees neither.
+        assertTrue(box.unackedIds("pair-2").isEmpty())
+        // Acknowledged: nothing left to nudge for that seat.
+        box.receive("pair-1", "local-s1", "Duet", 0)
+        assertEquals("delivered", box.ack("pair-1", notice, "local-s1", "local-s1").state)
+        assertTrue(box.unackedIds("pair-1", "local-s1", "local-s1").isEmpty())
+    }
+
+    @Test fun aNoticeOfAnotherPairingIsNotCounted() {
         val box = AiMailbox { now }
         val one = box.notice("pair-1", null, "sector_answer", "for one").id!!
         val other = box.notice("pair-2", null, "sector_answer", "for another").id!!
         assertEquals(listOf(one), box.unackedIds("pair-1"))
         assertEquals(listOf(other), box.unackedIds("pair-2"))
+        // A notice with no receiver session is visible to every seat of its pairing.
+        assertEquals(listOf(one), box.unackedIds("pair-1", "local-s9", "raw-s9"))
     }
 }
