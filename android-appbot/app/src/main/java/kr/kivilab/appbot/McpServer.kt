@@ -804,7 +804,19 @@ class McpServer : Service() {
                 "the agy usage could not be read (${e.javaClass.simpleName}); no percentage was read")
         }
         override fun agentUsage(model: String): JSONObject = when {
-            ChatGptDispatch.isLocal(model) -> AgyUsage.attach(chatGpt.usage(), agyUsage())
+            ChatGptDispatch.isLocal(model) -> {
+                // The agy read runs beside the codex read (it never delays the codex answer by more than the ceiling anyway).
+                val section = java.util.concurrent.atomic.AtomicReference<JSONObject?>()
+                val worker = Thread({ section.set(agyUsage()) }, "agy-usage").apply { isDaemon = true; start() }
+                val codex = chatGpt.usage()
+                try {
+                    worker.join(AgyUsage.USAGE_MS + 1_000L)
+                } catch (e: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+                AgyUsage.attach(codex, section.get() ?: AgyUsage.unverified(AgyUsage.MODEL, "usage_read_timeout",
+                    "the agy usage did not finish in time; no percentage was read"))
+            }
             AgyCommand.isLocal(model) -> agyUsage(model)
             else -> AgentUsage.unverified(model, "no_local_usage_source",
                 "this phone reads usage only for its codex ChatGPT plan and agy CLI; --model $model has no usage source here")

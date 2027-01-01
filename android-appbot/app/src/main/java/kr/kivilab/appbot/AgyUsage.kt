@@ -24,8 +24,8 @@ internal object AgyUsage {
     const val STATUS_VERIFIED = "verified"
     const val STATUS_UNVERIFIED = "unverified"
     const val STATUS_UNMEASURED = "unmeasured"
-    /** A `usage --json` invocation on the phone finishes in under a second; this is only a ceiling. */
-    const val USAGE_MS = 30_000L
+    /** A `usage --json` invocation on the phone finishes in under a second; this is only a runaway ceiling. */
+    const val USAGE_MS = 15_000L
     private const val MAX_EPOCH = 4_102_444_800L
     private const val MAX_NAME = 80
     private const val WEEK_MINUTES = 7 * 24 * 60

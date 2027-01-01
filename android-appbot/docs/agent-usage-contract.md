@@ -83,7 +83,8 @@ lock, so a renewal that was already in flight cannot overwrite the newer sign-in
 Implementation: `AgyUsage.kt`, `AgyLocal.kt`, `AgyDispatch.kt`, `AgyCommand.kt`, `McpServer.kt`.
 Tests: `android-appbot/app/src/test/java/kr/kivilab/appbot/AgyUsageTest.kt`.
 
-`agent usage` (default `codex`) keeps every codex field exactly as it was and adds an **`agy`** object beside them. `--model agy`
+`agent usage` (default `codex`) keeps every codex field exactly as it was and adds an **`agy`** object beside them (an additive
+key: a consumer that ignores unknown keys is unaffected, and the agy read runs in parallel with the codex read). `--model agy`
 (or any `agy*` alias) returns that object as the top-level answer (with `model` echoing the requested name). A codex answer never
 loses or changes a field because the agy section was added.
 
@@ -91,15 +92,18 @@ loses or changes a field because the agy section was added.
 
 Measured on the phone with agy 1.6.4: `antigravity help` lists `usage  Show account quota usage`. The app runs
 `/system/bin/linker64 <agy binary> --log-file <files>/agy/work/agy-usage-cli.log usage --json` with the same HOME, work folder and
-environment as an agy sector, a 30 s ceiling, and deletes the temporary CLI log right after. The global `--log-file` flag
+environment as an agy sector, a 15 s ceiling (the command measured under 1 s on the phone), and deletes the temporary CLI log in a `finally` right after. The log file name carries a per-call random suffix so two reads (or a killed run's leftover) cannot collide or delete each other's file. The global `--log-file` flag
 sits before the subcommand so this read does not add a file to the agy log folder.
 
 The JSON answer's `command.data.groups[].buckets[]` is the only source of percentages:
 
 - each group has a `name` (e.g. `Gemini Models`, `Claude and GPT models`) and buckets with `window` (`weekly` / `5h`),
-  `remaining_fraction` (0..1) and `reset_time` (ISO-8601 UTC, optional);
-- `remainingPct = round2(remaining_fraction * 100)`, `usedPct = round2(100 - remainingPct)`. A fraction that is not a finite
-  number in `0..1` is **dropped** (never clamped, never derived). A `reset_time` outside 1..2100-01-01 is dropped;
+  `remaining_fraction` (0..1) and `reset_time` (ISO-8601 UTC, optional); **`remaining_fraction` is the REMAINING fraction, not
+  the used one** (0.8245 means 82.45% left);
+- `remainingPct = round2(remaining_fraction * 100)`, `usedPct = round2(100 - remainingPct)` (both field names carry their unit:
+  percent remaining / percent used). A fraction that is not a finite number in `0..1` (NaN, Infinity, 1.4, -0.1) is
+  **dropped** (never clamped, never derived). A `reset_time` outside 1..2100-01-01 or unparseable drops **that reset time only**
+  (`resetsAt`/`resetAt` absent) while the bucket's percentage stays;
 - `weekly` → `windowMinutes: 10080`, `5h` → `windowMinutes: 300` (`kind: "weekly" | "fiveHour"`); any other window name is
   `kind: "window"` with no guessed length. Withholding a length is not a percentage;
 - `groups[]` keeps one entry per model family: `{name, weekly, fiveHour, windows[]}`. `windows[]` is every bucket flattened,
@@ -119,7 +123,8 @@ The JSON answer's `command.data.groups[].buckets[]` is the only source of percen
 ### Local measurements (`measured`) and honest gaps (`unmeasured`)
 
 `AgyDispatch` writes an append-only local event file `<files>/agy/usage-events.jsonl` (best-effort; a write failure never
-changes or stops a sector): `refused{code}` for every refusal (including `agy_busy` from the two-sector cap and the
+changes or stops a sector). Writes are serialized by one process-wide lock; a line that is not a valid event is skipped on
+read; the file is trimmed to its newest 500 lines when it passes 512,000 bytes, and reads give up past 1,000,000 bytes: `refused{code}` for every refusal (including `agy_busy` from the two-sector cap and the
 one-process slot, `needs_login`, `hooks_not_ready`, `install_failed`, `status_failed`, `hooks_not_logged`),
 `start{sector}` when a sector starts, and `end{sector, outcome}` (`ok | failed | timeout | stopped | needs_login`) when it
 finishes. When the agy output carries a spent-quota / rate-limit phrase (`Individual quota reached`, `RESOURCE_EXHAUSTED`,
@@ -130,11 +135,13 @@ wording), `resetAt` (Unix seconds).
 `measured` in every agy answer (verified or not) counts only those recorded facts and live state:
 
 - `today` / `total`: `starts`, `ok`, `failed`, `timeout`, `stopped`, `needsLogin`, `busyRefusals`, `rateLimitHits`
-  (today = the device's local date);
+  (`today` = the device's local time zone date, `ZoneId.systemDefault()`, at the moment of the call);
 - `last`: `startAt`, `endAt`, `busyRefusalAt`, `rateLimitAt`, `outcome`; `since`: first recorded event;
 - `backoff`: `active` and `until` when the last rate-limit hit reported a reset time (`available: true`), else
   `available: false, status: "unmeasured"` with `reset_time_not_reported_by_agy` / `reset_time_out_of_range`;
-- `now`: `runningSectors` (live agy sector count) and `processRunning` (single-process slot held);
+- `now`: `runningSectors` (live agy sector count) and `processRunning` (single-process slot held) — both are live in-memory
+  counters of AgyDispatch, never derived from ledger `start` lines, so a crash that left a `start` without an `end` cannot pin
+  them;
 - `agyCliLogs`: the agy CLI's own `cli-*.log` files under `<home>/.gemini/antigravity-cli/log` — `total`, `today`,
   `latestAt`; `available: false, status: "unmeasured", reason: "agy_log_dir_missing"` when there is no such folder.
 

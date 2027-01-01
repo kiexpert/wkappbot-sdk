@@ -131,6 +131,11 @@ class AgyDispatchTest {
         assertEquals(0, f.installs); assertTrue(f.runs.isEmpty())
     }
 
+    @Test fun usageArgsPutTheGlobalLogFileBeforeTheSubcommand() {
+        assertEquals(listOf(AgyCommand.LINKER, "/x/antigravity", "--log-file", "/w/u.log", "usage", "--json"),
+            AgyCommand.usageArgs("/x/antigravity", "/w/u.log"))
+    }
+
     @Test fun theLedgerNeverChangesASectorOutcome() {
         val f = Fakes()
         val ledger = AgyUsageLedger(File(tmp, "unwritable").apply { writeText("x") }.resolve("child.jsonl"))

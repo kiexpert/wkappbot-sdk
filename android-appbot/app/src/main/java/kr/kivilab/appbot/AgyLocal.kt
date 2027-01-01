@@ -76,16 +76,17 @@ internal class AgyLocal(
             ?: return answer(AgyUsage.unverified(model, "agy_not_installed",
                 "the agy CLI is not installed on this phone (no antigravity program); no agy usage was read"))
         val work = File(files, "agy/work").apply { mkdirs() }
-        val log = File(work, "agy-usage-cli.log")
+        // A unique file per call: two reads at once (or a killed process's leftover) can never share or delete each other's log.
+        val log = File(work, "agy-usage-cli-" + java.util.UUID.randomUUID().toString().take(8) + ".log")
         val run = try {
             AgyRuntime.run(AgyCommand.usageArgs(bin.path, log.path), work, home, AgyUsage.USAGE_MS, null,
                 env = shell() + judge())
         } catch (e: Exception) {
-            log.delete()
             return answer(AgyUsage.unverified(model, "usage_command_failed",
                 "the agy usage command could not start (${e.javaClass.simpleName}); no percentage was read"))
+        } finally {
+            log.delete()
         }
-        log.delete()
         return answer(AgyUsage.fromCliOutput(model, run.exit, run.timedOut, run.output, now))
     }
 

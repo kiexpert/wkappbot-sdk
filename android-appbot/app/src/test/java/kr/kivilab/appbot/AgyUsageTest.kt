@@ -78,7 +78,7 @@ ERROR: logging before google.Init: I0101 15:48:23.022082       1 server_zerog.go
     @Test
     fun aFractionOutsideZeroToOneIsDroppedAndNeverClampedOrTurnedIntoAPercent() {
         val bad = JSONArray().put(group("Gemini Models",
-            bucket("weekly", 1.4), bucket("5h", -0.1), bucket("weekly", "NaN")))
+            bucket("weekly", 1.4), bucket("5h", -0.1), bucket("weekly", "NaN"), bucket("5h", "Infinity")))
         val answer = AgyUsage.fromCliOutput("agy", 0, false, usageJson(bad))
         assertEquals("unverified", answer.getString("status"))
         assertEquals("no_usage_in_response", answer.getString("reason"))
@@ -209,6 +209,20 @@ ERROR: logging before google.Init: I0101 15:48:23.022082       1 server_zerog.go
         val unwritable = AgyUsageLedger(File(dir, "file-as-dir").apply { writeText("x") }.resolve("child.jsonl"))
         unwritable.record("start") { put("sector", "s") }
         assertTrue(unwritable.lines().isEmpty())
+    }
+
+    @Test
+    fun aLedgerPastItsByteCapIsTrimmedToItsNewestEntries() {
+        val dir = Files.createTempDirectory("agy-ledger-big").toFile()
+        val file = File(dir, "usage-events.jsonl")
+        val one = JSONObject().put("ts", 1L).put("e", "start").put("sector", "x".repeat(200)).toString()
+        file.writeText((1..3000).joinToString("") { one + "\n" })
+        assertTrue(file.length() > AgyUsageLedger.MAX_BYTES)
+        val ledger = AgyUsageLedger(file)
+        ledger.record("start", 2L) { put("sector", "newest") }
+        val lines = ledger.lines()
+        assertTrue(lines.size <= AgyUsageLedger.MAX_KEEP + 1)
+        assertTrue(lines.last().contains("newest"))
     }
 
     @Test
