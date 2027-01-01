@@ -380,6 +380,55 @@ class AgentUsageTest {
     }
 
     @Test
+    fun aSnapshotWithoutResetAtExpiresOneWindowLengthAfterItWasRecorded() {
+        val now = 1_790_600_000L
+        val old = JSONObject().put("source", "codex-cli-status").put("capturedAt", now - 8 * 24 * 3600L)
+            .put("weekly", JSONObject().put("remainingPct", 70.0)).toString()
+        val expired = AgentUsage.fromBalanceJson("codex", old, nowSeconds = now)
+        assertEquals("unverified", expired.getString("status"))
+        assertEquals("snapshot_expired", expired.getString("reason"))
+        val fresh = JSONObject().put("source", "codex-cli-status").put("capturedAt", now - 3600L)
+            .put("weekly", JSONObject().put("remainingPct", 70.0)).toString()
+        val ok = AgentUsage.fromBalanceJson("codex", fresh, nowSeconds = now)
+        assertEquals("verified", ok.getString("status"))
+        assertEquals(10080, ok.getJSONObject("weekly").getInt("windowMinutes"))
+        val oldFive = JSONObject().put("source", "codex-cli-status").put("capturedAt", now - 6 * 3600L)
+            .put("fiveHour", JSONObject().put("remainingPct", 70.0)).toString()
+        assertEquals("snapshot_expired", AgentUsage.fromBalanceJson("codex", oldFive, nowSeconds = now).getString("reason"))
+    }
+
+    @Test
+    fun aSignInSavedWhileARenewalIsInFlightStaysTheStoredToken() {
+        val now = 4_000_000L
+        val expiring = ChatGptToken("client-1", "old-access", "refresh-1", "", now + 1000L, setOf(ChatGptPlanAuth.REQUIRED_SCOPE))
+        val store = Store(expiring)
+        val refreshStarted = CountDownLatch(1)
+        val releaseRefresh = CountDownLatch(1)
+        val network = object : ChatGptNetwork {
+            override fun request(request: ChatGptHttpRequest): ChatGptHttpResponse {
+                refreshStarted.countDown()
+                releaseRefresh.await(5, TimeUnit.SECONDS)
+                return ChatGptHttpResponse(200, emptyMap(), refreshJson("renewed-old-account"))
+            }
+            override fun openLines(request: ChatGptHttpRequest): ChatGptLineReader = throw UnsupportedOperationException()
+        }
+        val renewed = arrayOfNulls<ChatGptToken>(1)
+        val renewThread = Thread { renewed[0] = ChatGptPlanAuth.renew(network, store, nowMillis = now) }
+        renewThread.start()
+        assertTrue(refreshStarted.await(5, TimeUnit.SECONDS))
+        val signIn = ChatGptToken("client-1", "new-sign-in-access", "new-refresh", "", now + 3_600_000L, setOf(ChatGptPlanAuth.REQUIRED_SCOPE))
+        val saver = Thread { ChatGptPlanAuth.saveSignIn(store, signIn) }
+        saver.start()
+        Thread.sleep(200) // the sign-in save waits on the renewal lock and cannot land under the in-flight renewal
+        assertEquals("old-access", store.load()!!.accessToken)
+        assertTrue("the sign-in save is still waiting on the renewal lock", saver.isAlive)
+        releaseRefresh.countDown()
+        renewThread.join(5000); saver.join(5000)
+        assertEquals("renewed-old-account", renewed[0]!!.accessToken)
+        assertEquals("new-sign-in-access", store.load()!!.accessToken)
+    }
+
+    @Test
     fun agentUsageVerbAndFlagParseToAReadOnlyUsageRequest() {
         val read = { _: String -> null }
         assertEquals("codex", (AgentDispatch.parse(listOf("agent", "usage"), read) as AgentDispatch.Parsed.Usage).model)

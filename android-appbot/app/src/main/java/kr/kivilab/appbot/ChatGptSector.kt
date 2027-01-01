@@ -56,8 +56,7 @@ internal class ChatGptSector(
                 }
                 renew()
                 val stream = request(token, history, selectedModel, stopped) {
-                    token = it
-                    tokens.save(it)
+                    token = it // already saved inside ChatGptPlanAuth.renew, under the one renewal lock
                 }
                 if (!stream.completed) {
                     return ended(turn)

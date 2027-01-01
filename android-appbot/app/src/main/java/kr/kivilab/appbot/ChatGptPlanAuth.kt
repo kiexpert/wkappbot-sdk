@@ -95,6 +95,11 @@ internal object ChatGptPlanAuth {
      *    only when it expires within [REFRESH_MARGIN_MILLIS] of [nowMillis].
      * A renewed token is saved before it is returned. Throws when nobody is signed in or the refresh is refused.
      */
+    /** Saves a completed browser sign-in under the same lock as [renew], so an in-flight renewal can never overwrite it with the old account. */
+    fun saveSignIn(tokens: ChatGptTokenStore, token: ChatGptToken) {
+        synchronized(RENEW_LOCK) { tokens.save(token) }
+    }
+
     fun renew(
         network: ChatGptNetwork,
         tokens: ChatGptTokenStore,

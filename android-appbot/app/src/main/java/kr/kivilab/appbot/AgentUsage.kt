@@ -212,7 +212,12 @@ internal object AgentUsage {
         }
         if (asOf == null) return annotate(unverified(model, "snapshot_time_unknown",
             "the codex_balance snapshot records no time (capturedAt); it cannot be shown as current", source), null, liveReason)
-        if (nowSeconds > 0 && windows.any { it.resetsAt != null && it.resetsAt <= nowSeconds }) return annotate(unverified(model, "snapshot_expired",
+        // A window ends at its resetAt; when the snapshot records none, it ends one window length after asOf (weekly 7 days, 5h 5 hours).
+        val expired = nowSeconds > 0 && windows.any { w ->
+            val end = w.resetsAt ?: w.windowMinutes?.let { asOf + it * 60L }
+            end != null && end <= nowSeconds
+        }
+        if (expired) return annotate(unverified(model, "snapshot_expired",
             "the codex_balance snapshot's reset time has already passed (asOf ${iso(asOf)}); it is not shown as current", source), asOf, liveReason)
         return annotate(verified(model, source, windows, str(root, "plan_type")), asOf, liveReason)
     }

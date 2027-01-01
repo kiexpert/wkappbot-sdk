@@ -41,9 +41,10 @@ An answer is `status: "verified"` only when at least one window carries a server
    is read first; when the body has no window, the `x-codex-<slot>-used-percent / -window-minutes / -reset-at` headers are
    used instead.
 2. **Local snapshot** (`codex_balance.json` in the app's files folder), only when the live answer is not `verified`. It is
-   trusted only with a real `remainingPct` in `0..100`, a recorded time (`capturedAt` or `asOf`), and no window whose
-   `resetAt` has already passed. Its answer carries `asOf` (recorded time, ISO-8601 UTC) and `liveReason` (why the live
-   lookup was not verified).
+   trusted only with a real `remainingPct` in `0..100`, a recorded time (`capturedAt` or `asOf`), and no window that has
+   already ended: a window ends at its `resetAt`, or — when the snapshot records none — one window length after `asOf`
+   (weekly 7 days, five-hour window 5 hours). Its answer carries `asOf` (recorded time, ISO-8601 UTC) and `liveReason`
+   (why the live lookup was not verified).
 
 ## `unverified` (fail-honest)
 
@@ -55,7 +56,8 @@ message; **no percentage is calculated or shown**. Reasons include:
 - `limit_unverified` — snapshot `source=sqlite-auto`: it carries USED tokens (`tokM`) only and no limit, so USED tokens are
   never divided by a hard-coded limit (the old "344%" artefact);
 - `no_remaining_pct`, `remaining_pct_out_of_range` (`<0` or `>100`), `snapshot_time_unknown` (no recorded time),
-  `snapshot_expired` (a window's `resetAt` has passed), `invalid_balance_snapshot` (unreadable, keeps the live answer);
+  `snapshot_expired` (a window's `resetAt` has passed, or `asOf` + the window length has passed when there is no `resetAt`),
+  `invalid_balance_snapshot` (unreadable, keeps the live answer);
 - `no_local_usage_source` — a model with no usage source on the phone (`agy`, paired AI names);
 - `not_available_in_this_build` — the Google Play build (no ChatGPT-plan sign-in).
 
@@ -72,4 +74,6 @@ holds one app-wide lock, re-reads the store, and then decides:
 - save the renewed token before returning it.
 
 The sector's `renew()`, the sector's 401 retry and `ChatGptUsage.fetch` all call this one function, so a usage read running
-beside a sector can never spend the single-use refresh token twice or overwrite a newer sign-in with an older one.
+beside a sector can never spend the single-use refresh token twice or overwrite a newer sign-in with an older one. A
+completed browser sign-in exchanges its code outside the lock and saves through `ChatGptPlanAuth.saveSignIn` under the same
+lock, so a renewal that was already in flight cannot overwrite the newer sign-in.
