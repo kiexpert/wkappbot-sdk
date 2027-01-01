@@ -34,6 +34,9 @@ import java.lang.ref.WeakReference
  * puts the small translucent card in the top-right corner while AppBot is in the background.
  *
  * On by default (opt-out): shows unless the "browser_lens" preference key "enabled" is set to false ([BrowserLensCore.DEFAULT_ENABLED]).
+ * Only while at least one browser slot is being worked on: a slot counts as active from an agent
+ * browser operation until [BrowserLensCore.SLOT_IDLE_MS] passes without another one (or its tab
+ * closes), so with no active slot the card hides itself instead of staying on screen.
  * Needs the draw-over-other-apps permission; without it every call quietly does nothing.
  * The window is FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL | FLAG_LAYOUT_IN_SCREEN so it never
  * takes keyboard focus from the owner's chat; only a tap (reopen the browser tab) or a swipe
@@ -58,7 +61,9 @@ object BrowserLens {
     private var started = 0
     private var lifecycleRegistered = false
     private var probeToken = 0
+    private val slots = LensSlotActivity()
     private val refreshRunnable = Runnable { probeLatest() }
+    private val idleRunnable = Runnable { checkSlotIdle() }
 
     /** Last failure of an overlay call, for diagnosis. Never cleared by a later success. */
     @Volatile
@@ -77,6 +82,7 @@ object BrowserLens {
         }.onFailure { lastError = it.toString() }
         if (!enabled) main.post {
             forgetPage()
+            clearSlots()
             state = BrowserLensCore.reduce(state, LensEvent.Disabled)
             render(null)
         }
@@ -86,9 +92,15 @@ object BrowserLens {
     fun shutdown() {
         main.post {
             forgetPage()
+            clearSlots()
             state = BrowserLensCore.reduce(state, LensEvent.Disabled)
             render(null)
         }
+    }
+
+    private fun clearSlots() {
+        main.removeCallbacks(idleRunnable)
+        slots.clear()
     }
 
     /** Drops the pending refresh, the answer of a probe in flight and the page it would draw. */
@@ -123,12 +135,64 @@ object BrowserLens {
     /** Called when a browser tab goes away so its lens disappears with it. */
     fun onTabClosed(tabId: Int) {
         main.post {
+            closeSlot(tabId)
             if (lastSlot == tabId) forgetPage()
             if (state.tabId == tabId) {
                 state = BrowserLensCore.reduce(state, LensEvent.TabClosed)
                 render(null)
             }
         }
+    }
+
+    /**
+     * An agent browser operation touched [slot]: that slot is active until the idle window passes
+     * with no further operation (or its tab closes). With no active slot the card hides itself.
+     */
+    fun onSlotWork(slot: Int) {
+        if (Looper.myLooper() == Looper.getMainLooper()) touchSlot(slot) else main.post { touchSlot(slot) }
+    }
+
+    private fun touchSlot(slot: Int) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        publishSlots(slots.touch(slot, now))
+        scheduleIdleCheck(now)
+    }
+
+    private fun closeSlot(slot: Int) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        publishSlots(slots.closed(slot, now))
+        scheduleIdleCheck(now)
+    }
+
+    /** Main thread only. Re-checks when the next active slot goes idle. */
+    private fun scheduleIdleCheck(now: Long) {
+        main.removeCallbacks(idleRunnable)
+        val at = slots.nextExpiryMs(now) ?: return
+        main.postDelayed(idleRunnable, (at - now).coerceAtLeast(1L))
+    }
+
+    private fun checkSlotIdle() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        publishSlots(slots.active(now))
+        scheduleIdleCheck(now)
+    }
+
+    /**
+     * Main thread only. Drops slots whose idle window passed while no timer ran (a device sleep stops
+     * postDelayed, not elapsedRealtime), then answers whether any slot is still active.
+     */
+    private fun pruneSlots(): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        publishSlots(slots.active(now))
+        scheduleIdleCheck(now)
+        return state.activeSlots.isNotEmpty()
+    }
+
+    /** Main thread only. The card window follows the core state: a hidden state removes it at once. */
+    private fun publishSlots(active: Set<Int>) {
+        if (state.activeSlots == active) return
+        state = BrowserLensCore.reduce(state, LensEvent.ActiveSlots(active))
+        if (BrowserLensCore.overlayAction(state) == BrowserLensCore.OverlayAction.REMOVE) render(null)
     }
 
     private fun armRefresh(ctx: Context, web: WebView, slot: Int) {
@@ -181,6 +245,7 @@ object BrowserLens {
 
     private fun scheduleRebuild() {
         val ctx = lastCtx ?: return
+        if (!pruneSlots()) { render(null); return }
         val web = lastWeb?.get()
         if (web == null || !state.enabled) { render(null); return }
         if (!isEnabled(ctx)) { render(null); return }
@@ -189,6 +254,7 @@ object BrowserLens {
 
     private fun probeLatest() {
         val ctx = lastCtx ?: return
+        if (!pruneSlots()) { render(null); return }
         val web = lastWeb?.get() ?: return
         if (!isEnabled(ctx)) {
             state = BrowserLensCore.reduce(state, LensEvent.Disabled)
