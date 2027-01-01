@@ -15,9 +15,12 @@ import java.io.File
  * mailbox counts (recipients, live receive leases, whether any wake target is set, queued messages), the skills-lock
  * list version, the Owner Git login state word and the display/focus summary.
  *
- * Reporting only: nothing here grants a permission, opens a prompt, starts a process, sends a message, reads message
- * text or switches the screen. Secret values (tokens, session ids, cookies, passwords, keys, message or notification
- * text, wake targets, recipient ids or names) never enter this block: mail fields are counts and one boolean.
+ * Reporting, with two mailbox side effects: nothing here grants a permission, opens a prompt, starts a process, sends
+ * a message, reads message text or switches the screen. But [read] is not read-only: it first refreshes the registered
+ * recipient list from the pairings (AiNotificationTools.syncRegistered), and the queued count purges expired mailbox
+ * entries and stale subscription seats (AiMailbox.queuedCount). Secret values (tokens, session ids, cookies, passwords,
+ * keys, message or notification text, wake targets, recipient ids or names) never enter this block: mail fields are
+ * counts and one boolean.
  */
 internal object PrecheckStatus {
     /** Fixed files looked for in the APK native library folder: JSON field -> file name. */
@@ -134,8 +137,10 @@ internal object PrecheckStatus {
             .put("display", display)
 
     /**
-     * Reads the facts for core_status. Read-only and never throws. [subscribed] says the calling session passed
-     * the subscribe step: only then are the focus/IME screen fields (the a11y_windows view) included.
+     * Reads the facts for core_status and never throws. Not read-only: it syncs the registered recipient list
+     * (AiNotificationTools.syncRegistered) and its mailbox count purges expired entries. It sends nothing and grants
+     * nothing. [subscribed] says the calling session passed the subscribe step: only then are the focus/IME screen
+     * fields (the a11y_windows view) included.
      */
     fun read(ctx: Context, backgroundTasks: Int, procPrograms: Int, subscribed: Boolean = false): JSONObject {
         val app = ctx.applicationContext ?: ctx

@@ -14,10 +14,12 @@ internal object OwnerGitWorkspace {
     private const val LEGACY_CHECKOUT_BRANCH = "legacyCheckoutBranch"
     private val tokenPattern = Regex("github_pat_[A-Za-z0-9_]{20,240}")
     private val loaded by lazy { runCatching { System.loadLibrary("wk_git_android") }.isSuccess }
-    private val lock = Any()
+    /** Held by enroll, revoke, the sign-in paths (network work included) and exec auth. core_status never takes it (see [loginState]). */
+    internal val lock = Any()
+    private const val STORE_NAME = "wk_owner_git_enrollment"
     private external fun nativeOperation(operation: Int, args: Array<ByteArray?>): String?
 
-    private fun prefs(ctx: Context) = EncryptedSharedPreferences.create(ctx, "wk_owner_git_enrollment",
+    private fun prefs(ctx: Context) = EncryptedSharedPreferences.create(ctx, STORE_NAME,
         MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
@@ -141,10 +143,21 @@ internal object OwnerGitWorkspace {
      * The non-secret login state word for core_status: enrolled, expired or none. Reads the local store only: no
      * renewal attempt, no login prompt and no GitHub request.
      */
-    fun loginState(ctx: Context): String = synchronized(lock) {
+    fun loginState(ctx: Context): String {
+        val state = if (storeExists(ctx)) runCatching { prefs(ctx) }.getOrNull() else null
+        return if (state == null) OwnerGitLoginStatus.precheckState(OwnerGitLoginStatus.Local.NONE) else loginState(state, githubSignIn)
+    }
+
+    /** Checks the store file without creating it: a missing store answers none, because prefs() would create it. */
+    private fun storeExists(ctx: Context): Boolean =
+        runCatching { java.io.File(ctx.applicationInfo.dataDir, "shared_prefs/$STORE_NAME.xml").exists() }.getOrDefault(false)
+
+    /**
+     * The login word from a given store and config. Takes no lock: it only reads, so core_status never waits behind a
+     * push, a sign-in or a renewal that holds [lock].
+     */
+    internal fun loginState(state: android.content.SharedPreferences, config: GitHubOwnerAuth.Config?): String {
         val local = runCatching {
-            val state = prefs(ctx)
-            val config = githubSignIn
             val token = state.getString("token", null).orEmpty()
             val entry = bindings(state).selected()
             val repo = entry?.repo.orEmpty()
