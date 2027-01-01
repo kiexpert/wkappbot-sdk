@@ -176,8 +176,10 @@ internal class BoundedOfflineUtterance(
             if (speech >= LiveUtteranceSpeakers.FIRST_FRAMES) offerVoice(retained, ended = true)
             if (deferFinals) return OfflineDictationPipeline.Observation.PendingFinal(utterance.copyOf(retained),
                 probe.takeIf { onProbe != null }, decode).also {
-                // Read before clearUtterance() resets the live stream: this sentence's row words came from SenseVoice.
-                it.liveWindowWords = streaming && streamShown && liveStream?.wholeClipWindow == true
+                // Read before clearUtterance() resets the live stream: this sentence's row words came from SenseVoice,
+                // and only when the last read finished (a cut prefix with late words pending is never used for fusion).
+                it.liveWindowWords = streaming && streamShown && liveStream?.wholeClipWindow == true &&
+                    liveStream?.tailComplete == true
             }
             if (probe != null && onProbe != null) {
                 // One ASR call, not baseline followed by a second confidence decode.

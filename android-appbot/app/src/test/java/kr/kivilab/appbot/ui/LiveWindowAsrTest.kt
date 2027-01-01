@@ -29,6 +29,19 @@ class LiveWindowAsrTest {
         return last
     }
 
+    @Test fun aFinishThatTimesOutBeforeTheLastReadReportsIncomplete() {
+        val queued = ArrayDeque<Runnable>()
+        // Real clock: finish() waits FINISH_MS = 250 ms for the queued read that never runs.
+        val a = LiveWindowAsr({ _, _ -> tok(0f to "가") }, Executor { queued.add(it) })
+        repeat(5) { a.feed(ShortArray(FRAME) { 10 }, 0, FRAME) }
+        repeat(30) { a.feed(ShortArray(FRAME) { 1000 }, 0, FRAME) }
+        assertEquals(1, queued.size)
+        a.finish { }
+        assertFalse(a.finishComplete)
+        a.reset()
+        assertTrue(a.finishComplete)
+    }
+
     @Test fun wordsGrowWhileTheVoiceIsStillRunning() {
         val a = asr { _, n -> tok(0f to "가", 0.5f to " 나").take(if (n < 16_000) 1 else 2) }
         assertTrue(a.speak(29).isEmpty())

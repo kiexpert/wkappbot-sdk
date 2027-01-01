@@ -24,11 +24,13 @@ internal object DictationFusion {
     const val MIN_HANGUL_SHARE = 0.25
     /** Live and Whisper letter lengths must stay within this ratio of each other. */
     const val MIN_LENGTH_RATIO = 0.4
-    const val MAX_LENGTH_RATIO = 2.5
+    const val MAX_LENGTH_RATIO = 2.0
     /** At or above this letter similarity the engines agree in substance: Whisper's word spacing stays. */
     const val MAX_SIMILARITY = 0.7
     /** Longest live text accepted as an alternative. */
     const val MAX_ALT_CHARS = 4_000
+    /** The whole-clip window recognizer holds at most 8 s per read (LiveWindowAsr.WINDOW); longer audio is stitched across cuts. */
+    const val MAX_WINDOW_AUDIO_MS = 8_000L
 
     private val HANGUL = '\uAC00'..'\uD7A3'
 
@@ -71,6 +73,7 @@ internal object DictationFusion {
 
     /** A live reading usable in place of, or beside, the Whisper final. */
     private fun soundAlternative(live: String, whisper: String, audioMs: Long): Boolean {
+        if (audioMs !in 1..MAX_WINDOW_AUDIO_MS) return false
         if (live.length > MAX_ALT_CHARS || live.any { it == '\u0000' }) return false
         if (isBracketRemarkOnly(live) || DictationFillerFilter.fillerOnlyLine(live) != null) return false
         if (hasRepeatLoop(live, audioMs)) return false

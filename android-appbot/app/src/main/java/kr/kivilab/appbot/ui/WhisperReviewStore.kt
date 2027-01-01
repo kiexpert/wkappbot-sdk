@@ -34,6 +34,7 @@ internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoT
         val rankReview: Rank15AdvisoryContract.Metadata? = null,
         /** Live SenseVoice text kept beside a doubtful Whisper final (RAM only, [DictationFusion] alt text). */
         val altText: String? = null,
+        internal val altDeadline: Long = 0,
     )
     private var armed = false
     private var active: Capture? = null
@@ -86,11 +87,13 @@ internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoT
         // The capture caller publishes only after the original archive transaction succeeds.
         // Ignore repeated/stale keys; the original is never replaced.
         if (key in rows) return false
+        // Same short RAM lifetime as a retry candidate: reviewed text is never kept for the whole capture.
+        val alt = altText?.takeIf { it.isNotBlank() && it.length <= 4_000 && it.none { c -> c.isISOControl() } }
         rows[key] = View(key, evidence?.geometricMean, evidence?.tokenCount,
             evidence != null && evidence.geometricMean < threshold,
             tokenDistribution = evidence?.distribution,
             decoderSpanMs = spanSamples?.takeIf { it in 1..288_000 }?.let { it / 16 },
-            altText = altText?.takeIf { it.isNotBlank() && it.length <= 4_000 && it.none { c -> c == '\u0000' } })
+            altText = alt, altDeadline = if (alt != null) clock() + ALT_TTL_MS else 0)
         while (rows.size > 9) rows.remove(rows.keys.first())
         return true
     }
@@ -123,8 +126,11 @@ internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoT
         val c = active ?: return emptyList()
         if (!live(c)) return emptyList()
         val now = clock()
-        for ((key, row) in rows.toMap()) if (row.retryText != null && now >= row.retryDeadline) {
-            rows[key] = row.copy(retryText = null, retryDeadline = 0)
+        for ((key, row) in rows.toMap()) {
+            var next = row
+            if (next.retryText != null && now >= next.retryDeadline) next = next.copy(retryText = null, retryDeadline = 0)
+            if (next.altText != null && now >= next.altDeadline) next = next.copy(altText = null, altDeadline = 0)
+            if (next !== row) rows[key] = next
         }
         return rows.values.toList()
     }
@@ -147,6 +153,8 @@ internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoT
     }
 
     companion object {
+        /** A kept alternative text lives this long in the RAM-only review overlay, same as a retry candidate. */
+        const val ALT_TTL_MS = 30_000L
         /** No disk preferences, original transcript copies, or PCM. Optional retry text is ephemeral review only. */
         val current = WhisperReviewStore()
         fun forUneditedRow(rows: List<View>, session: String, sequence: Long, spokenAt: Long, revision: Long): View? =

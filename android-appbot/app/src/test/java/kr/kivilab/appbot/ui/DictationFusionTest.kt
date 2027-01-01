@@ -97,6 +97,15 @@ class DictationFusionTest {
         assertEquals(DictationFusion.Outcome.WHISPER_KEPT, shorter?.outcome)
     }
 
+    @Test fun audioBeyondTheWholeClipWindowIsNeverReplaced() {
+        assertEquals(DictationFusion.Outcome.SENSE_VOICE_USED,
+            DictationFusion.decide("간호다랑어 봐서", low, "가나다라마바사", true, 8_000)?.outcome)
+        assertEquals(DictationFusion.Outcome.WHISPER_KEPT,
+            DictationFusion.decide("간호다랑어 봐서", low, "가나다라마바사", true, 8_001)?.outcome)
+        assertEquals(DictationFusion.Outcome.WHISPER_KEPT,
+            DictationFusion.decide("간호다랑어 봐서", low, "가나다라마바사", true, 0)?.outcome)
+    }
+
     @Test fun aDecisionAlwaysCarriesTheTrimmedText() {
         val d = DictationFusion.decide(" 간호다랑어 봐서 ", low, " 가나다라마바사 ", true, 1_000)
         assertNotNull(d)
