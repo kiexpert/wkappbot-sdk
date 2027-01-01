@@ -37,11 +37,23 @@ internal class McpDispatcher(
             val id = parsed?.opt("id") ?: return null
             return error(id, -32602, "invalid isolated diagnostic")
         }
+        // a number the phone did not issue is refused, never adopted, and records nothing
+        if (sessionHeader != null && verifiedSession == null && parsed?.optString("method") != "initialize")
+            return parsed?.opt("id")?.let { error(it, -32001, McpSessionIds.NOT_FOUND_MESSAGE) }
         val issuedLocal = verifiedSession?.takeIf { sessionIds.isLocal(owner, it) }
-        val journalHeader = issuedLocal?.let(LocalAiTools::journalId) ?: sessionHeader
+        val journalHeader = issuedLocal?.let(LocalAiTools::journalId) ?: verifiedSession
+        // the client is named by the session's initialize, once; a call without a number is nobody's in particular
+        if (verifiedSession != null && parsed?.optString("method") == "initialize")
+            sessionIds.bindClient(verifiedSession, Caller.sanitize(callerPackage
+                ?: parsed.optJSONObject("params")?.optJSONObject("clientInfo")?.optString("name")?.ifEmpty { null } ?: CallerScope.UNKNOWN))
+        // a number issued before clients were saved: the folder that already holds this session's record names it, once
+        else if (verifiedSession != null && sessionIds.clientOf(verifiedSession) == null)
+            recorder.earlierClient(owner, journalHeader!!)?.let { sessionIds.bindClient(verifiedSession, it) }
+        val scope = CallerScope(owner, verifiedSession?.let(sessionIds::clientOf) ?: CallerScope.UNKNOWN,
+            journalHeader ?: SessionLog.derivedSessionId(token, null), verifiedSession != null)
         val logged = parsed?.let { flows.forLog(it) }
         logged?.let { recorder.hide(it.secrets) }
-        val rec = logged?.let { recorder.begin(it.request, token, callerUid, callerPackage, journalHeader, it.record) }
+        val rec = logged?.let { recorder.begin(it.request, token, callerUid, callerPackage, journalHeader, it.record, scope.client) }
         rec?.request()
         // Google Play build: one explicit user-requested action per request, never a batch and never two at once (the Accessibility API policy)
         val tool = if (parsed?.optString("method") == "tools/call") AiNotificationCore.canonicalToolName(parsed.optJSONObject("params")?.optString("name").orEmpty()) else ""
@@ -62,7 +74,7 @@ internal class McpDispatcher(
                     .put("error", "harness_precheck_blocked")
                     .put("phase", "pre_execution"))
                 result(parsed!!.opt("id") ?: JSONObject.NULL, refused)
-            } else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession, isolation == McpIsolatedDiagnostic.Isolation.DIAGNOSTIC, ownerAsk)
+            } else CallerScope.during(scope) { dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession, isolation == McpIsolatedDiagnostic.Isolation.DIAGNOSTIC, ownerAsk) }
         } finally { if (playAction) backend.playEnd() }
         // before the recorder, so the session log never holds it either
         val safe = reply?.let { ScreenSecret.scrub(it, backend.liveSecret()) }
@@ -89,8 +101,6 @@ internal class McpDispatcher(
                 registry.recordActivity(token, clientInfo)
                 // Display label of this session's notification seat: clients sharing one token each get their own.
                 verifiedSession?.let { notify.rememberClient(LocalAiTools.journalId(it), clientInfo?.optString("name")) }
-                // The home activity cards show one seat per journal id from its first initialize.
-                verifiedSession?.let { ActivityRecorder.noteSession(LocalAiTools.journalId(it), clientInfo?.optString("name")?.takeIf { n -> n.isNotBlank() } ?: registry.nameFor(token)) }
                 // The seat key is the journal id of the session (the same key ai_recv/ai_send/ai_ack use): one MCP session, one recipient.
                 if (verifiedSession != null && localHeader == null) notify.registerSession(token, publicBase, LocalAiTools.journalId(verifiedSession))
                 localHeader?.let { localAi.register(SessionLog.ownerKey(token), it, clientInfo?.optString("name").orEmpty()) }
@@ -110,6 +120,10 @@ internal class McpDispatcher(
             else -> error(id, -32601, "method not found: $method")
         }
     }
+
+    /** A call without a session number is told how to get one. */
+    private fun noted(scope: CallerScope, answer: JSONObject) =
+        answer.also { if (!scope.numbered) it.put("note", CallerScope.NUMBERLESS_NOTE) }
 
     private fun toolsCall(id: Any, req: JSONObject, token: String, ownerGitOAuth: Boolean, publicBase: String?, localHeader: String?, verifiedSession: String?, isolatedDiagnostic: Boolean, ownerAsk: OwnerAsk?): JSONObject {
         // an isolated diagnostic only reads: its refusal is plain text, it can never put the owner's card on the phone
@@ -164,13 +178,14 @@ internal class McpDispatcher(
         val controlReturn = if (opensBrowser) browserControlReturn(token, publicBase, ownerKey, verifiedSession, localHeader) else null
         // Background calls and the task verbs (the locks already ran above, exactly as for a foreground call).
         // A one-time code belongs to the caller's PAIRED identity AND its session: another client can neither read nor steal it.
-        val taskOwners = listOfNotNull(verifiedSession?.let { "$ownerKey:$it" }, ownerKey)
+        val scope = requireNotNull(CallerScope.current())
+        val taskOwners = listOfNotNull(verifiedSession?.let { "$ownerKey:$it" }, scope.key)
         if (name == "task_status" || name == "task_cancel") {
             val tid = args.optString("task_id")
             val out = if (name == "task_status") taskOwners.firstNotNullOfOrNull { tasks.status(it, tid) }
                 else if (taskOwners.any { tasks.cancel(it, tid) }) JSONObject().put("ok", true).put("task_id", tid).put("status", "cancelled") else null
             return result(id, if (out != null) textResult(out.toString(), false)
-                else textResult(JSONObject().put("ok", false).put("error", "not_found").toString(), true))
+                else textResult(noted(scope, JSONObject().put("ok", false).put("error", "not_found")).toString(), true))
         }
         if (name == "code_wait" && !args.optBoolean("background", false))
             return result(id, codeWait(args, token, publicBase, verifiedSession))
@@ -181,16 +196,16 @@ internal class McpDispatcher(
             return result(id, textResult("dictation status commands require a foreground call", true))
         if (args.optBoolean("background", false) && name in BackgroundTasks.ELIGIBLE && !flows.isFlowCall(name, args)) {
             val plain = JSONObject(args.toString()).also { it.remove("background") }
-            val task = tasks.start(if (name == "code_wait") taskOwners.first() else ownerKey, name, {
+            val task = tasks.start(if (name == "code_wait") taskOwners.first() else scope.key, name, { CallerScope.during(scope) {
                 if (name == "code_wait") codeWait(plain, token, publicBase, verifiedSession)
                 else if (name == "wkappbot_cli" && AgentDispatch.matches(notificationArgv)) agentDispatch(notificationArgv, token, publicBase, verifiedSession)
                 else backend.callToolAsking(name, plain, ownerGitOAuth, ownerKey, null, asking)
-            }) { t -> announce(t, args.optString("service"), token, publicBase, verifiedSession) }
-            return result(id, textResult(JSONObject().put("ok", true).put("task_id", task.id).put("status", "running").toString(), false))
+            } }) { t -> announce(t, args.optString("service"), token, publicBase, verifiedSession) }
+            return result(id, textResult(noted(scope, JSONObject().put("ok", true).put("task_id", task.id).put("status", "running")).toString(), false))
         }
         if (flows.isFlowCall(name, args)) {
             if (backend.playIsAction(name)) return result(id, textResult("flows are not available in the Google Play build", true))
-            val answer = flows.command(args, ownerKey, "$ownerKey:${sessionKey.orEmpty()}", object : FlowRunner.Host {
+            val answer = flows.command(args, scope.key, "$ownerKey:${sessionKey.orEmpty()}", object : FlowRunner.Host {
                 // each step is the caller's own call, so it meets the same locks, harness, log and ownership checks
                 override fun run(words: List<String>): Pair<String, Boolean> {
                     val step = JSONObject().put("jsonrpc", "2.0").put("id", "flow-step").put("method", "tools/call")
@@ -206,7 +221,7 @@ internal class McpDispatcher(
                 override fun label(words: List<String>) = backend.flowLabel(words)
             })
             backend.refresh()
-            return result(id, textResult(answer.toString(), !answer.optBoolean("ok")))
+            return result(id, textResult(noted(scope, answer).toString(), !answer.optBoolean("ok")))
         }
         val aim = flows.aim(name, args)
         if (name == "wkappbot_cli" && AgentDispatch.matches(notificationArgv))
@@ -240,9 +255,9 @@ internal class McpDispatcher(
                 else if (name == "wkappbot_cli" && controlReturn == null && !backend.playIsAction(name) &&
                     McpArgs.argvOf(rawArgs).firstOrNull()?.lowercase() in DETACHABLE) {
                     budgeted = true
-                    val (done, task) = tasks.runOrDetach(ownerKey, name, detachAfterMs, {
+                    val (done, task) = tasks.runOrDetach(scope.key, name, detachAfterMs, { CallerScope.during(scope) {
                         backend.callToolAsking(name, args, ownerGitOAuth, ownerKey, null, asking).also { r -> if (budget != null) OutputBudget.apply(budget, r) { backend.coreBudget(it) } }
-                    }) { t -> announce(t, "", token, publicBase, verifiedSession) }
+                    } }) { t -> announce(t, "", token, publicBase, verifiedSession) }
                     done ?: textResult(JSONObject().put("ok", true).put("task_id", task.id).put("status", "running")
                         .put("note", "still running: read it with task_status {task_id}, stop it with task_cancel").toString(), false)
                 }
@@ -378,7 +393,9 @@ internal class McpDispatcher(
 
     /** The commands of one local sector: ordinary tools/call requests of a session of its own, through [dispatch], while its caller stays paired. */
     private inner class SectorRoad(private val token: String, private val base: String?) {
-        private val opened = lazy { sessionIds.open(SessionLog.ownerKey(token)).also { sectorSessions.add(it) } }
+        // a sector's session is its starter's app: it records and reads as that client
+        private val client = CallerScope.current()?.client ?: CallerScope.UNKNOWN
+        private val opened = lazy { sessionIds.open(SessionLog.ownerKey(token)).also { sessionIds.bindClient(it, client); sectorSessions.add(it) } }
 
         fun run(words: List<String>): Pair<String, Boolean> {
             if (notify.withCaller(token, base) { true } != true) return "the pairing that started this sector has ended" to true

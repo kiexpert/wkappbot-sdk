@@ -26,9 +26,11 @@ class OwnerSignInFlowTest {
         assertNull(cause(saved(repo = "a/c"), target = null))
         assertEquals(5, SignInCause.entries.map { it.code }.toSet().size)
         assertEquals(5, SignInCause.entries.map { it.message }.toSet().size)
-        // Every answer leaves the sign-in to the owner: an AI reports it and goes on over its own connection.
+        // Every answer leaves the sign-in to the owner unless asked: an AI reports it and goes on over its own connection.
         SignInCause.entries.forEach {
-            assertTrue(it.code, "do not run `wkappbot git login` yourself" in it.message && "use your own GitHub connection" in it.message)
+            assertTrue(it.code, "use your own GitHub connection" in it.message &&
+                "run `wkappbot git login` only when the owner explicitly asks you to sign in or renew" in it.message)
+            assertFalse(it.code, "do not run" in it.message)
         }
         assertEquals("a/c", SignInCause.OTHER_REPOSITORY.error("a/c").getString("enrolled_repository"))
         assertFalse(SignInCause.EXPIRED.error("a/c").has("enrolled_repository"))

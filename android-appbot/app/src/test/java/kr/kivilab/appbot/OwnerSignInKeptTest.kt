@@ -68,6 +68,7 @@ class OwnerSignInKeptTest {
         assertEquals(OwnerGitWorkspace.Renew.REFUSED, renew(store, refusing, 1_000_000L + 300_000L))
         assertEquals(2, asked)
         assertEquals(before, store.values)
+        assertFalse(store.contains("renewedAt"))
     }
 
     @Test fun anExpiryALapsedRefreshTimeAndANetworkFaultKeepTheStoredSignIn() {
@@ -85,6 +86,22 @@ class OwnerSignInKeptTest {
         assertEquals(refresh, store.values["refresh"])
     }
 
+    @Test fun aRenewalRecordsWhenItSucceededAndAStatusNamesTheRefreshState() {
+        val store = signedIn()
+        val renewed = auth { JSONObject("""{"access_token":"$token","expires_in":28800,"scope":"","token_type":"bearer",
+            "refresh_token":"$refresh","refresh_token_expires_in":15897600}""") }
+        assertEquals(OwnerGitWorkspace.Renew.RENEWED, renew(store, renewed, elapsed = 1_000_000L))
+        assertEquals(now, store.values["renewedAt"])
+        assertEquals(OwnerGitLoginStatus.Refresh.RENEWED, OwnerGitWorkspace.refreshState(true, OwnerGitWorkspace.Renew.RENEWED))
+        assertEquals(OwnerGitLoginStatus.Refresh.READY, OwnerGitWorkspace.refreshState(true, OwnerGitWorkspace.Renew.NOT_DUE))
+        assertEquals(OwnerGitLoginStatus.Refresh.PENDING, OwnerGitWorkspace.refreshState(true, OwnerGitWorkspace.Renew.PENDING))
+        assertEquals(OwnerGitLoginStatus.Refresh.REFUSED, OwnerGitWorkspace.refreshState(true, OwnerGitWorkspace.Renew.REFUSED))
+        assertEquals(OwnerGitLoginStatus.Refresh.MISSING, OwnerGitWorkspace.refreshState(false, OwnerGitWorkspace.Renew.NOT_DUE))
+        val facts = OwnerGitLoginStatus.facts(OwnerGitLoginStatus.Credential.APP_USER, true, now + 28_800_000L,
+            now + 15_897_600_000L, now, OwnerGitLoginStatus.Refresh.RENEWED).toString()
+        assertFalse(facts.contains(token) || facts.contains(refresh) || facts.contains("owner/repo"))
+    }
+
     @Test fun aFailedSaveAfterARenewalIsTriedOnceMore() {
         val next = "ghr_" + "d".repeat(60)
         val renewed = auth { JSONObject("""{"access_token":"$token","expires_in":28800,"scope":"","token_type":"bearer",
@@ -93,13 +110,15 @@ class OwnerSignInKeptTest {
         assertEquals(OwnerGitWorkspace.Renew.RENEWED, renew(once, renewed))
         assertEquals(next, once.values["refresh"])
         assertEquals(OwnerGitWorkspace.Renew.PENDING, renew(signedIn().apply { failures = 2 }, renewed))
+        assertFalse(signedIn().apply { failures = 2 }.also { renew(it, renewed) }.contains("renewedAt"))
     }
 
     @Test fun theOwnersDisconnectStillRemovesBoth() {
-        val store = signedIn()
+        val store = signedIn().apply { values["renewedAt"] = now }
         assertTrue(OwnerGitWorkspace.revoke(store))
         assertFalse(store.contains("token"))
         assertFalse(store.contains("refresh"))
+        assertFalse(store.contains("renewedAt"))
     }
 
     @Test fun onlyRevokeRemovesTheTokenInTheWorkspace() {

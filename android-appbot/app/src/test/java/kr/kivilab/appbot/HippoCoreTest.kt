@@ -14,6 +14,7 @@ import java.nio.file.Files
  */
 class HippoCoreTest {
     private val root: File = Files.createTempDirectory("hippo").toFile()
+    private val ME = CallerScope("k1", "client-a", null)
     private val a = File(root, "client-a").apply { mkdirs() }
     private val b = File(root, "client-b").apply { mkdirs() }
 
@@ -39,6 +40,7 @@ class HippoCoreTest {
         session(File(a, "s1.1.jsonl"), null, row("assistant", "older HIPPO row"), modified = 1_700_000_100_000L)
         File(a, "s1.owner").writeText("k1")
         session(File(b, "s2.jsonl"), "k1", row("assistant", "Hippo from another client 말"), modified = 1_700_000_200_000L)
+        File(b, "s2.client").writeText("client-a") // a pulled record: its folder names where it came from, not who reads it
         // no owner sidecar: hidden from every reader (the same rule as session_list)
         session(File(b, "orphan.jsonl"), null, row("assistant", "Hippo without an owner"), modified = 1_700_000_400_000L)
         // not a plain session name: never opened
@@ -47,28 +49,28 @@ class HippoCoreTest {
 
     @Test fun helpIsTheUsageAndEveryOtherVerbIsRefused() {
         fixture()
-        assertEquals(HippoCore.USAGE to false, HippoCore.run(root, listOf("help"), "k1"))
-        assertEquals(HippoCore.USAGE to false, HippoCore.run(root, listOf("--help"), "k1"))
-        assertEquals(HippoCore.USAGE to true, HippoCore.run(root, emptyList(), "k1"))
+        assertEquals(HippoCore.USAGE to false, HippoCore.run(root, listOf("help"), ME))
+        assertEquals(HippoCore.USAGE to false, HippoCore.run(root, listOf("--help"), ME))
+        assertEquals(HippoCore.USAGE to true, HippoCore.run(root, emptyList(), ME))
         // write-shaped or unknown verbs: a fixed refusal, none of them the usage and none touching the files
         for (argv in listOf(listOf("remember", "x"), listOf("add", "x"), listOf("forget", "s1"), listOf("delete", "s1"),
             listOf("trace", "s1"), listOf("recall", "topic"), listOf("studied"), listOf("exec", "bash")))
-            assertEquals(argv.toString(), HippoCore.READ_ONLY to true, HippoCore.run(root, argv, "k1"))
-        assertEquals(HippoCore.USAGE to true, HippoCore.run(root, listOf("stats", "extra"), "k1"))
-        assertEquals(HippoCore.USAGE to true, HippoCore.run(root, listOf("list", "--limit", "x"), "k1"))
-        assertEquals(HippoCore.USAGE to true, HippoCore.run(root, listOf("list", "--bogus", "1"), "k1"))
-        assertEquals(HippoCore.USAGE to true, HippoCore.run(root, listOf("search"), "k1"))
-        assertEquals(HippoCore.USAGE to true, HippoCore.run(root, listOf("search", "--limit", "5"), "k1"))
+            assertEquals(argv.toString(), HippoCore.READ_ONLY to true, HippoCore.run(root, argv, ME))
+        assertEquals(HippoCore.USAGE to true, HippoCore.run(root, listOf("stats", "extra"), ME))
+        assertEquals(HippoCore.USAGE to true, HippoCore.run(root, listOf("list", "--limit", "x"), ME))
+        assertEquals(HippoCore.USAGE to true, HippoCore.run(root, listOf("list", "--bogus", "1"), ME))
+        assertEquals(HippoCore.USAGE to true, HippoCore.run(root, listOf("search"), ME))
+        assertEquals(HippoCore.USAGE to true, HippoCore.run(root, listOf("search", "--limit", "5"), ME))
     }
 
     @Test fun onlyOwnedSessionFilesAreSeen() {
         fixture()
-        assertEquals(listOf("s1.jsonl", "s2.jsonl", "s1.1.jsonl"), HippoCore.sessions(root, "k1").map { it.name })
+        assertEquals(listOf("s1.jsonl", "s2.jsonl", "s1.1.jsonl"), HippoCore.sessions(root, ME).map { it.name })
     }
 
     @Test fun listPagesNewestFirstWithRowsAndBytes() {
         fixture()
-        val (text, failed) = HippoCore.run(root, listOf("list"), "k1")
+        val (text, failed) = HippoCore.run(root, listOf("list"), ME)
         assertFalse(failed)
         val o = JSONObject(text)
         assertTrue(o.getBoolean("ok"))
@@ -82,18 +84,18 @@ class HippoCoreTest {
         assertEquals(File(a, "s1.jsonl").length(), first.getLong("bytes"))
         assertEquals(1_700_000_300_000L, first.getLong("modifiedAt"))
 
-        val (pageText, _) = HippoCore.run(root, listOf("list", "--limit", "2", "--offset", "1"), "k1")
+        val (pageText, _) = HippoCore.run(root, listOf("list", "--limit", "2", "--offset", "1"), ME)
         val page = JSONObject(pageText)
         assertEquals(2, page.getJSONArray("sessions").length())
         assertEquals("s2.jsonl", page.getJSONArray("sessions").getJSONObject(0).getString("file"))
         assertFalse(page.has("nextOffset"))
-        val (one, _) = HippoCore.run(root, listOf("list", "--limit", "1"), "k1")
+        val (one, _) = HippoCore.run(root, listOf("list", "--limit", "1"), ME)
         assertEquals(1, JSONObject(one).getInt("nextOffset"))
     }
 
     @Test fun searchFindsMatchingLinesInVisibleSessionsOnly() {
         fixture()
-        val (text, failed) = HippoCore.run(root, listOf("search", "hippo"), "k1")
+        val (text, failed) = HippoCore.run(root, listOf("search", "hippo"), ME)
         assertFalse(failed)
         val o = JSONObject(text)
         assertTrue(o.getBoolean("ok"))
@@ -114,15 +116,15 @@ class HippoCoreTest {
 
     @Test fun searchKeepsTheLimitAndSaysWhenItStoppedEarly() {
         fixture()
-        val (text, _) = HippoCore.run(root, listOf("search", "hippo", "--limit", "1"), "k1")
+        val (text, _) = HippoCore.run(root, listOf("search", "hippo", "--limit", "1"), ME)
         val o = JSONObject(text)
         assertEquals(1, o.getJSONArray("hits").length())
         assertTrue(o.getBoolean("truncated"))
         // several words are one query
-        val (two, _) = HippoCore.run(root, listOf("search", "another", "client"), "k1")
+        val (two, _) = HippoCore.run(root, listOf("search", "another", "client"), ME)
         assertEquals(1, JSONObject(two).getInt("matches"))
         // no match is an ok answer with no hits
-        val (none, failed) = HippoCore.run(root, listOf("search", "없는단어123"), "k1")
+        val (none, failed) = HippoCore.run(root, listOf("search", "없는단어123"), ME)
         assertFalse(failed)
         assertEquals(0, JSONObject(none).getInt("matches"))
         assertEquals(0, JSONObject(none).getJSONArray("hits").length())
@@ -132,7 +134,7 @@ class HippoCoreTest {
         fixture()
         val long = "x".repeat(500) + " needle " + "y".repeat(500)
         session(File(a, "long.jsonl"), "k1", row("assistant", long), modified = 1_700_000_600_000L)
-        val (text, _) = HippoCore.run(root, listOf("search", "needle"), "k1")
+        val (text, _) = HippoCore.run(root, listOf("search", "needle"), ME)
         val hit = JSONObject(text).getJSONArray("hits").getJSONObject(0)
         val snippet = hit.getString("snippet")
         assertTrue(snippet, snippet.contains("needle"))
@@ -142,7 +144,7 @@ class HippoCoreTest {
 
     @Test fun statsCountsSessionsRowsToolUseAndToolResultPerClient() {
         fixture()
-        val (text, failed) = HippoCore.run(root, listOf("stats"), "k1")
+        val (text, failed) = HippoCore.run(root, listOf("stats"), ME)
         assertFalse(failed)
         val o = JSONObject(text)
         assertTrue(o.getBoolean("ok"))
@@ -163,10 +165,10 @@ class HippoCoreTest {
 
     @Test fun anEmptyOrMissingFolderIsAnEmptyAnswerNeverAFailure() {
         val empty = Files.createTempDirectory("hippo-empty").toFile()
-        assertEquals(0, JSONObject(HippoCore.run(empty, listOf("list"), "k1").first).getInt("total"))
-        assertEquals(0, JSONObject(HippoCore.run(empty, listOf("stats"), "k1").first).getJSONObject("total").getInt("sessions"))
-        assertEquals(0, JSONObject(HippoCore.run(empty, listOf("search", "x"), "k1").first).getInt("matches"))
+        assertEquals(0, JSONObject(HippoCore.run(empty, listOf("list"), ME).first).getInt("total"))
+        assertEquals(0, JSONObject(HippoCore.run(empty, listOf("stats"), ME).first).getJSONObject("total").getInt("sessions"))
+        assertEquals(0, JSONObject(HippoCore.run(empty, listOf("search", "x"), ME).first).getInt("matches"))
         val missing = File(empty, "gone")
-        assertEquals(0, JSONObject(HippoCore.run(missing, listOf("list"), "k1").first).getInt("total"))
+        assertEquals(0, JSONObject(HippoCore.run(missing, listOf("list"), ME).first).getInt("total"))
     }
 }

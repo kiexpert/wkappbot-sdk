@@ -12,9 +12,10 @@ import java.util.UUID
 
 /** Who called: from the MCP initialize clientInfo, and (when the OS lets this app read it) the calling package from the socket's owning uid. */
 data class Caller(val name: String? = null, val version: String? = null, val pkg: String? = null, val uid: Int? = null, val claudeSessionId: String? = null,
-                  /** One-way key of the authenticated token (never the token): the owner of every file this caller writes. */ val ownerKey: String? = null) {
-    /** One folder per caller: the package when known, else the MCP client name. */
-    val folder: String get() = sanitize(pkg ?: name ?: "unknown")
+                  /** One-way key of the authenticated token (never the token): the owner of every file this caller writes. */ val ownerKey: String? = null,
+                  /** The folder fixed for this caller's session at `initialize` ([CallerScope.client]). */ val client: String? = null) {
+    /** One folder per client: the one fixed at `initialize`, else the package when known, else the MCP client name. */
+    val folder: String get() = client ?: sanitize(pkg ?: name ?: "unknown")
     fun json(): JSONObject = JSONObject().put("name", name ?: JSONObject.NULL).put("version", version ?: JSONObject.NULL)
         .put("package", pkg ?: JSONObject.NULL).put("uid", uid ?: JSONObject.NULL).also { o -> claudeSessionId?.let { o.put("claudeSessionId", it) } }
     companion object { fun sanitize(s: String): String = s.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80).ifEmpty { "unknown" }.trimStart('.') .ifEmpty { "unknown" } }
@@ -73,6 +74,8 @@ class SessionLog(private val root: File, private val appVersion: String, private
     }
 
     private fun iso(ms: Long): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(ms))
+    fun soleClientOf(owner: String, sessionId: String): String? = SessionTools.soleClient(root, owner, sessionId)
+
     private fun dir(c: Caller) = File(root, c.folder).also { it.mkdirs() }
     /** A session id already owned by ANOTHER caller (same folder, same id) is never appended to: this caller gets its own `<id>-<key>` session. */
     private fun effId(c: Caller, sessionId: String): String {
@@ -126,7 +129,7 @@ class SessionLog(private val root: File, private val appVersion: String, private
         return n
     }
 
-    private fun records() = root.walkTopDown().filter { it.isFile && (it.name.endsWith(".jsonl") || it.name.endsWith(".owner")) }.toList()
+    private fun records() = root.walkTopDown().filter { it.isFile && (it.name.endsWith(".jsonl") || it.name.endsWith(".owner") || it.name.endsWith(".client")) }.toList()
 
     /** The last [n] rows of this caller's active session file, for the guard. */
     fun recent(c: Caller, sessionId: String, n: Int = 20): List<JSONObject> = runCatching {
@@ -264,11 +267,14 @@ object SessionTools {
         Triple("session_pull", "Pull the session files the Cloudflare Worker recorded (GET /v1/sessions, needs a pairing token with the sessions.read scope) into files/sessions/wksig-<label>/. baseUrl (https) and token are used for the requests only and never stored, unless gate=true: then the same pairing (scope gate.answer) also starts the app gate, which answers the Worker's gate requests with harness-core; the token is then kept encrypted until gate=false.",
             JSONObject().put("baseUrl", JSONObject().put("type", "string")).put("token", JSONObject().put("type", "string")).put("gate", JSONObject().put("type", "boolean"))),
     )
-    fun call(root: File, name: String, args: JSONObject, callerKey: String?): JSONObject? = when (name) {
-        "session_list" -> list(root, callerKey, args.optInt("limit", LIST_DEFAULT), args.optInt("offset", 0))
-        "session_read" -> read(root, args, callerKey)
-        "session_export" -> SessionExport.manifest(root, callerKey)
-        "session_pull" -> SessionPull.pull(root, args.optString("baseUrl"), args.optString("token"), callerKey)
+    fun call(root: File, name: String, args: JSONObject, scope: CallerScope?): JSONObject? =
+        answer(root, name, args, scope)?.also { if (scope?.numbered == false) it.put("note", CallerScope.NUMBERLESS_NOTE) }
+
+    private fun answer(root: File, name: String, args: JSONObject, scope: CallerScope?): JSONObject? = when (name) {
+        "session_list" -> list(root, scope, args.optInt("limit", LIST_DEFAULT), args.optInt("offset", 0))
+        "session_read" -> read(root, args, scope)
+        "session_export" -> SessionExport.manifest(root, scope)
+        "session_pull" -> SessionPull.pull(root, args.optString("baseUrl"), args.optString("token"), scope)
         else -> null
     }
     /** `<id>.<n>.jsonl` and `<id>.jsonl` share the owner sidecar `<id>.owner`. */
@@ -276,10 +282,24 @@ object SessionTools {
     /** True only when the file has an owner sidecar naming this caller; no caller key or no sidecar means no. */
     fun ownedBy(f: File, callerKey: String?): Boolean =
         callerKey != null && ownerFileFor(f).let { o -> o.isFile && o.readText().trim() == callerKey }
-    fun list(root: File, callerKey: String?, limit: Int = LIST_DEFAULT, offset: Int = 0): JSONObject {
+    /** The client a record belongs to: its `<id>.client` sidecar (pulled files), else the folder it was written to. */
+    fun clientOf(f: File): String = ownerFileFor(f).let { File(it.parentFile, it.name.removeSuffix(".owner") + ".client") }
+        .let { if (it.isFile) it.readText().trim() else f.parentFile.name }
+    /**
+     * THE rule of every road that reads recordings: the caller's owner key AND its own client. A caller of client
+     * [CallerScope.UNKNOWN] shares that folder with strangers, so it reads only the record of its own session.
+     */
+    fun visible(f: File, scope: CallerScope?): Boolean {
+        if (scope == null || !ownedBy(f, scope.owner) || clientOf(f) != scope.client) return false
+        if (scope.client != CallerScope.UNKNOWN) return true
+        val id = ownerFileFor(f).name.removeSuffix(".owner")
+        val mine = Caller.sanitize(scope.session ?: return false)
+        return id == mine || id == "$mine-${scope.owner}"
+    }
+    fun list(root: File, scope: CallerScope?, limit: Int = LIST_DEFAULT, offset: Int = 0): JSONObject {
         // the time is read once per file: a file being written must not move while the list is sorted
         val mine = root.listFiles()?.filter { it.isDirectory }?.flatMap { d ->
-            d.listFiles()?.filter { it.isFile && it.name.endsWith(".jsonl") && ownedBy(it, callerKey) }
+            d.listFiles()?.filter { it.isFile && it.name.endsWith(".jsonl") && visible(it, scope) }
                 ?.map { Triple(d.name, it, it.lastModified()) }.orEmpty()
         }.orEmpty().sortedWith(compareByDescending<Triple<String, File, Long>> { it.third }.thenBy { it.first }.thenBy { it.second.name })
         val from = offset.coerceIn(0, mine.size)
@@ -292,12 +312,17 @@ object SessionTools {
         if (from + page.size < mine.size) result.put("nextOffset", from + page.size)
         return result
     }
-    fun read(root: File, args: JSONObject, callerKey: String?): JSONObject {
+    /** The one client whose record of [sessionId] this owner holds; null when none or several do. */
+    fun soleClient(root: File, owner: String, sessionId: String): String? =
+        root.listFiles()?.filter { it.isDirectory }?.map { File(it, "${Caller.sanitize(sessionId)}.jsonl") }
+            ?.filter { it.isFile && ownedBy(it, owner) }?.map { clientOf(it) }?.filter { it != CallerScope.UNKNOWN }?.distinct()?.singleOrNull()
+
+    fun read(root: File, args: JSONObject, scope: CallerScope?): JSONObject {
         val client = args.optString("client"); val file = args.optString("file")
         if (!SAFE.matches(client) || !SAFE.matches(file) || client.startsWith(".") || file.startsWith(".")) return JSONObject().put("ok", false).put("error", "invalid_arguments").put("message", "client and file must be names from session_list")
         val f = File(File(root, client), file)
         // a file of another caller answers exactly like a missing one
-        if (!f.isFile || f.canonicalFile.parentFile?.parentFile?.canonicalPath != root.canonicalPath || !ownedBy(f, callerKey)) return JSONObject().put("ok", false).put("error", "not_found")
+        if (!f.isFile || f.canonicalFile.parentFile?.parentFile?.canonicalPath != root.canonicalPath || !visible(f, scope)) return JSONObject().put("ok", false).put("error", "not_found")
         val offset = args.optLong("offset", 0).coerceAtLeast(0)
         val max = args.optInt("maxBytes", 65536).coerceIn(1024, 262144)
         val bytes = f.length()

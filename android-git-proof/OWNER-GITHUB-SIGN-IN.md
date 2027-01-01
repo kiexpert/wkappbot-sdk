@@ -43,10 +43,50 @@ browser consent is still required. The short owner code is rendered in a secure 
 accessible node text, clipboard export, or a tool response. No other tool is blocked while the
 screen is open. If the existing harness refuses `git login`, there is no UI, notification, or
 retry. Only a harness-approved call can ask the owner to open the normal setup notification.
-The app stores only the expiring user access credential, never its refresh token. After expiry,
-sign in again; the same repository resumes its private checkout and branch. Disconnect immediately
-clears local credentials; to revoke issuer-side access, the owner can also open GitHub's official
-authorization management page. No automatic issuer-side revoke is attempted.
+The app stores the expiring user access token and, when GitHub sends one, its refresh token in the same
+encrypted enrollment store (never in a log, a tool reply or a checkout). A later sign-in resumes the same
+repository and private checkout and branch.
+
+## Automatic renewal (refresh token)
+
+The GitHub App issues an access token that ends after 8 hours (`expires_in` 28800) and, with expiring user
+tokens enabled (the app asks for none but GitHub sends it), a refresh token that ends after 6 months
+(`refresh_token_expires_in` 15897600). When the GitHub App has opted out of expiry, `expires_in` is absent:
+the sign-in is saved with no end and is never renewed.
+
+- **On demand, before expiry.** Every road that uses the sign-in (`github_*` read/write, `exec gh`, native
+  `git branch-create|file-write|file-edit|commit|push`, `git login`, `git status`) checks it under one lock.
+  When fewer than 10 minutes remain (`RENEW_BEFORE_MS`) or the access token has already lapsed, the app
+  spends the refresh token once (`POST /login/oauth/access_token`, `grant_type=refresh_token`, client id
+  only — no client secret) and saves the new access token, its expiry, the rotated refresh token and
+  `renewedAt` in one commit. There is no background worker: an idle phone renews on the next call, after
+  lapse as well.
+- **Refused.** GitHub answers a dead refresh token with HTTP 400 (or 401) and a JSON error body
+  (`bad_refresh_token`, `invalid_grant`, `incorrect_client_credentials`). That body is read as a refusal:
+  the saved sign-in is kept, the same refresh token is not offered again for 5 minutes, and the next
+  answer names `refreshState: refused`. Once the access token lapses the sign-in is `credential_expired`
+  and the tool answer is `github_sign_in_expired` — the owner signs in again once.
+- **Pending.** A network error, GitHub 429/5xx or a malformed reply is not a refusal: the saved sign-in is
+  kept, `cause` answers `github_sign_in_renew_later` / `credential_renew_pending` and the next call tries again.
+- **Kept until the owner disconnects.** Nothing GitHub answers removes a saved sign-in; only `git status`'
+  disconnect (owner UI) or a completed new sign-in overwrites it.
+- **Diagnostics (`git status`).** Beyond `signInLasts` (`renews_itself`, `ends_within_8_hours`,
+  `never_expires`), a saved app sign-in reports `hasRefreshToken`, `refreshState`
+  (`missing` | `ready` | `renewed` | `pending` | `refused`), `expiresAt` and `refreshExpiresAt` (epoch ms;
+  `expiresAt` omitted when the token never ends), `lastRenewedAt`, and `signInReason` when an owner sign-in
+  is needed (`refresh_missing`, `refresh_refused`, `renew_pending`, `not_signed_in`, or the local state
+  code). No token, code or account name is ever included. `ends_within_8_hours` therefore means exactly one
+  thing: the saved app sign-in has no refresh token (a grant saved before the refresh build), so one owner
+  sign-in is needed to get a renewable one.
+- **`git login` answer.** When the explicit `git login` needs the owner, the reply is
+  `{"ok":false,"state":"owner_approval_required","reason":...,"nextStep":{"tab":"second (SDK)",
+  "button":"GitHub 로그인 계속","notification":"앱봇에서 GitHub 연결","screen":"OwnerGitEnrollmentActivity"}}`
+  with the same sign-in facts. Generic `github_*` calls still never raise a prompt: their answer tells an AI
+  to report once and use its own GitHub connection, and to run `wkappbot git login` only when the owner
+  explicitly asks to sign in or renew.
+
+Disconnect immediately clears the local token and refresh token; to revoke issuer-side access, the owner can
+also open GitHub's official authorization management page. No automatic issuer-side revoke is attempted.
 
 A GitHub write checks the saved sign-in before any consent card and raises no prompt: with none it answers
 `github_sign_in_required`, with an expired one `github_sign_in_expired`, and a sign-in for another repository or for

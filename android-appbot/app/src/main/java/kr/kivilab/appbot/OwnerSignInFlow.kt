@@ -7,8 +7,8 @@ import java.io.IOException
 /** The non-UI rules of the owner's GitHub sign-in: why a saved sign-in cannot be used, how long a prompt
  *  lives, how it ended, and how the device-code poll rides out a network blip. No Android type. */
 
-/** Signing in is the owner's own step: nothing a tool call does raises it, except the explicit `git login`. */
-private const val OWNER_STEP = "Tell the owner once and use your own GitHub connection; do not run `wkappbot git login` yourself."
+/** Signing in is the owner's own step: nothing a tool call does raises it, except the explicit `git login` the owner asked for. */
+private const val OWNER_STEP = "Tell the owner once and use your own GitHub connection; run `wkappbot git login` only when the owner explicitly asks you to sign in or renew."
 
 /** Why the saved sign-in cannot serve a call. Each cause names its own next step. */
 internal enum class SignInCause(val code: String, val message: String) {

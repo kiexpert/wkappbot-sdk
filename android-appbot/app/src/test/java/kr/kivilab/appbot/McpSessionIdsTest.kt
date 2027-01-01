@@ -27,7 +27,7 @@ class McpSessionIdsTest {
 
     @Test fun theOldestIdsBeyondThe32LiveCapAreDropped() {
         val s = ids(); val first = s.open("o")
-        repeat(McpSessionIds.MAX_LIVE_PER_OWNER) { s.open("o") }
+        repeat(McpSessionIds.MAX_LIVE_PER_CLIENT) { s.open("o") }
         assertFalse(s.check("o", first))
         assertTrue(s.check("o", s.open("o")))
     }
@@ -56,7 +56,7 @@ class McpSessionIdsTest {
 
     @Test fun theCapHoldsAcrossARestart() {
         val disk = Disk(); val first = started(disk).open("o")
-        repeat(McpSessionIds.MAX_LIVE_PER_OWNER - 1) { started(disk).open("o") }
+        repeat(McpSessionIds.MAX_LIVE_PER_CLIENT - 1) { started(disk).open("o") }
         assertTrue(started(disk).check("o", first))
         started(disk).open("o")
         assertFalse(started(disk).check("o", first))
@@ -76,5 +76,13 @@ class McpSessionIdsTest {
     @Test fun theNotFoundAnswersAreFixedJsonRpcErrors() {
         assertTrue(McpSessionIds.NOT_FOUND_BODY.contains("\"code\":-32001"))
         assertTrue(McpSessionIds.UNAVAILABLE_BODY.contains("\"code\":-32002"))
+    }
+
+    @Test fun theOwnersTotalHoldsAndTheClientHoldingTheMostGivesUpTheOneUsedLeast() {
+        val s = ids(); fun open(client: String) = s.open("o").also { s.bindClient(it, client) }
+        val quiet = open("quiet"); val first = open("app0"); val second = open("app0")
+        assertTrue(s.check("o", first))
+        for (app in 0..3) repeat(if (app == 0) McpSessionIds.MAX_LIVE_PER_CLIENT - 2 else McpSessionIds.MAX_LIVE_PER_CLIENT) { open("app$app") }
+        assertTrue(s.check("o", quiet)); assertTrue(s.check("o", first)); assertFalse(s.check("o", second))
     }
 }

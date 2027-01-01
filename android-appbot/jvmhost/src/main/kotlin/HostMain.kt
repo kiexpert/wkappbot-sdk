@@ -4,6 +4,7 @@ import kr.kivilab.appbot.ClientRegistry
 import kr.kivilab.appbot.GateReceipts
 import kr.kivilab.appbot.RequiredSkills
 import kr.kivilab.appbot.HarnessVerdict
+import kr.kivilab.appbot.CallerScope
 import kr.kivilab.appbot.McpBackend
 import kr.kivilab.appbot.McpDispatcher
 import kr.kivilab.appbot.McpGateStage
@@ -54,7 +55,7 @@ private class HostBackend(private val sessionsRoot: File, private val briefs: Fi
         return notify().addTools(arr)
     }
     override fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject {
-        SessionTools.call(sessionsRoot, name, args, callerKey)?.let { return McpGateStage.textResult(it.toString(), !it.optBoolean("ok")) }
+        SessionTools.call(sessionsRoot, name, args, CallerScope.current())?.let { return McpGateStage.textResult(it.toString(), !it.optBoolean("ok")) }
         return when (name) {
             "a11y_tree", "a11y_snapshot", "a11y_find", "a11y_windows" -> McpGateStage.textResult(FIXTURE_TREE, false)
             "core_status" -> McpGateStage.textResult("{\"ok\":true,\"fixture\":true}", false)

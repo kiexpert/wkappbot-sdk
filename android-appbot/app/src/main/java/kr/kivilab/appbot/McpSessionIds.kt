@@ -10,7 +10,8 @@ import java.security.SecureRandom
  *  - an unknown, malformed, expired or another caller's id all get ONE indistinguishable answer ([NOT_FOUND_BODY], HTTP 404), and a rejected id never falls
  *    back to a fresh or derived session;
  *  - a failure while checking refuses the request ([UNAVAILABLE_BODY], HTTP 503: fail closed);
- *  - a request with NO session header keeps the legacy behaviour, explicitly: it is recorded under the id derived from its token and client name.
+ *  - a request with NO session header is nobody's in particular: it is recorded as client "unknown" and reads only that one scope ([CallerScope]).
+ *  - the live cap counts per owner AND client, so one app opening sessions does not push out another's; the least recently used goes first.
  * Ids outlive an app update or restart through [Store], as one-way hashes with their owner and expiry; a client that does not re-initialize on a 404
  * would otherwise lose the phone at every update. A direct local id is not kept: its seat lives in memory, so that client registers again.
  */
@@ -22,44 +23,54 @@ class McpSessionIds(private val clock: () -> Long = { System.currentTimeMillis()
 
     companion object {
         const val TTL_MS = 24L * 3600_000
-        const val MAX_LIVE_PER_OWNER = 32
-        const val NOT_FOUND_BODY = "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32001,\"message\":\"session not found\"}}"
+        const val MAX_LIVE_PER_CLIENT = 32
+        const val MAX_LIVE_PER_OWNER = 128
+        const val NOT_FOUND_MESSAGE = "session not found: do not make up a session number; send initialize again and use the Mcp-Session-Id it issues"
+        const val NOT_FOUND_BODY = "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32001,\"message\":\"session not found: do not make up a session number; send initialize again and use the Mcp-Session-Id it issues\"}}"
         const val UNAVAILABLE_BODY = "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32002,\"message\":\"session store unavailable\"}}"
         private val SHAPE = Regex("^[0-9a-f]{32}$")
         private val KEPT = Regex("^[0-9a-f]{64}$")
+        private val CLIENT = Regex("^[A-Za-z0-9._-]{1,80}$")
         internal fun isIssuedIdShape(id: String) = SHAPE.matches(id)
         private fun hash(id: String) = MessageDigest.getInstance("SHA-256").digest(id.toByteArray(Charsets.US_ASCII))
             .joinToString("") { "%02x".format(it) }
     }
 
-    private class Entry(val owner: String, val expiresAt: Long, val local: Boolean)
-    /** By the hash of the id, oldest first. */
+    private class Entry(val owner: String, val expiresAt: Long, val local: Boolean, var client: String? = null)
+    /** By the hash of the id, least recently used first. */
     private val live = LinkedHashMap<String, Entry>()
-    private val perOwner = HashMap<String, ArrayDeque<String>>()
 
     init {
-        // One line per id: hash, expiry, owner. An unreadable line is skipped; unreadable storage means no kept ids, as before.
+        // One line per id: hash, expiry, owner and, once its initialize named one, the client. An unreadable line is skipped; unreadable storage means no kept ids, as before.
         runCatching { store?.load() }.getOrNull()?.lineSequence()?.forEach { line ->
-            val f = line.split(' ', limit = 3); val expiresAt = f.getOrNull(1)?.toLongOrNull()
-            if (f.size == 3 && KEPT.matches(f[0]) && expiresAt != null && expiresAt > clock() && expiresAt <= clock() + TTL_MS)
-                add(f[0], Entry(f[2], expiresAt, false))
+            val f = line.split(' ', limit = 4); val expiresAt = f.getOrNull(1)?.toLongOrNull()
+            if (f.size >= 3 && KEPT.matches(f[0]) && expiresAt != null && expiresAt > clock() && expiresAt <= clock() + TTL_MS)
+                add(f[0], Entry(f[2], expiresAt, false, f.getOrNull(3)?.takeIf { CLIENT.matches(it) }))
         }
     }
 
     private fun add(key: String, entry: Entry) {
-        val q = perOwner.getOrPut(entry.owner) { ArrayDeque() }
-        q.addLast(key)
-        while (q.size > MAX_LIVE_PER_OWNER) live.remove(q.removeFirst())
         live[key] = entry
+        trim(entry.owner, entry.client)
     }
+
+    /** At most [MAX_LIVE_PER_CLIENT] for this client; beyond the owner's total, the client holding the most gives one up. */
+    private fun trim(owner: String, client: String?) {
+        fun held() = live.entries.filter { it.value.owner == owner }
+        held().filter { it.value.client == client }.map { it.key }.dropLast(MAX_LIVE_PER_CLIENT).forEach { live.remove(it) }
+        while (held().size > MAX_LIVE_PER_OWNER)
+            live.remove(held().groupBy { it.value.client }.values.maxByOrNull { it.size }!!.first().key)
+    }
+
+    private fun used(key: String, entry: Entry) { live.remove(key); live[key] = entry }
 
     private fun keep() {
         val target = store ?: return
         val rows = live.entries.filter { !it.value.local && it.value.expiresAt > clock() }
-        runCatching { target.save(rows.joinToString("\n") { "${it.key} ${it.value.expiresAt} ${it.value.owner}" }) }
+        runCatching { target.save(rows.joinToString("\n") { "${it.key} ${it.value.expiresAt} ${it.value.owner}" + (it.value.client?.let { c -> " $c" } ?: "") }) }
     }
 
-    /** Mints a fresh id for [owner] (the caller's owner key); the oldest live ids beyond the cap are dropped. */
+    /** Mints a fresh id for [owner] (the caller's owner key); the least recently used ids beyond the cap are dropped. */
     @Synchronized fun open(owner: String, local: Boolean = false): String {
         val bytes = ByteArray(16).also { rng.nextBytes(it) }
         val id = bytes.joinToString("") { "%02x".format(it) }
@@ -68,11 +79,25 @@ class McpSessionIds(private val clock: () -> Long = { System.currentTimeMillis()
         return id
     }
 
+    /** Names the client of a session, once: what its `initialize` said stays for as long as the number lives, restarts included. */
+    @Synchronized fun bindClient(id: String, client: String) {
+        val e = if (isIssuedIdShape(id)) live[hash(id)] else null
+        if (e == null || e.client != null || !CLIENT.matches(client)) return
+        e.client = client
+        used(hash(id), e)
+        trim(e.owner, client)
+        if (!e.local) keep()
+    }
+    @Synchronized fun clientOf(id: String): String? = if (isIssuedIdShape(id)) live[hash(id)]?.client else null
+
     /** True only for a live id minted for exactly this owner. */
     @Synchronized fun check(owner: String, id: String): Boolean {
         if (!isIssuedIdShape(id)) return false
-        val e = live[hash(id)] ?: return false
-        return e.owner == owner && e.expiresAt > clock()
+        val key = hash(id)
+        val e = live[key] ?: return false
+        if (e.owner != owner || e.expiresAt <= clock()) return false
+        used(key, e)
+        return true
     }
     /** Why [check] says no, as a fixed category word; null when the id is live and this owner's. */
     @Synchronized fun rejection(owner: String, id: String): String? {

@@ -29,7 +29,7 @@ object SessionPull {
     const val MAX_SESSIONS = 100
     private val ID = Regex("^[0-9a-f]{32}~[A-Za-z0-9._:-]{1,128}$")
 
-    fun pull(root: File, baseUrl: String, token: String, callerKey: String?, http: Http = URL_HTTP): JSONObject {
+    fun pull(root: File, baseUrl: String, token: String, scope: CallerScope?, http: Http = URL_HTTP): JSONObject {
         val base = baseUrl.trim().trimEnd('/')
         if (!base.startsWith("https://") || token.isBlank()) return JSONObject().put("ok", false).put("error", "invalid_arguments").put("message", "baseUrl must be https:// and token is required")
         val list = http.get("$base/v1/sessions", token)
@@ -49,8 +49,14 @@ object SessionPull {
             val dir = File(root, label).also { it.mkdirs() }
             // a session file another caller already pulled stays theirs: this caller gets its own copy
             val owner = File(dir, "$sid.owner")
-            if (callerKey != null && owner.exists() && owner.readText().trim() != callerKey) sid = "$sid-$callerKey"
-            if (callerKey != null) File(dir, "$sid.owner").also { if (!it.exists()) it.writeText(callerKey) }
+            // another caller's or another app's copy is never written over: this one gets a name of its own
+            val app = File(dir, "$sid.client")
+            if (scope != null && owner.exists() && (owner.readText().trim() != scope.owner || app.exists() && app.readText().trim() != scope.client))
+                sid = "$sid-${scope.owner}-${scope.client}"
+            if (scope != null) {
+                File(dir, "$sid.owner").also { if (!it.exists()) it.writeText(scope.owner) }
+                File(dir, "$sid.client").also { if (!it.exists()) it.writeText(scope.client) } // the app that pulled it reads it
+            }
             val tmp = File(dir, "$sid.jsonl.tmp"); tmp.writeText(r.second)
             if (!tmp.renameTo(File(dir, "$sid.jsonl"))) { File(dir, "$sid.jsonl").delete(); tmp.renameTo(File(dir, "$sid.jsonl")) }
             pulled++; bytes += r.second.length

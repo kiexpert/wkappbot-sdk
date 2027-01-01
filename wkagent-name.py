@@ -15,7 +15,7 @@ import json
 import time
 import ctypes
 import re
-from ctypes import c_void_p, c_int, c_uint, c_char_p, c_wchar_p, POINTER, Structure, pointer
+from ctypes import c_void_p, c_int, c_uint, c_size_t, c_char_p, c_wchar_p, POINTER, Structure, pointer
 from pathlib import Path
 from datetime import datetime, timedelta
 
@@ -77,8 +77,9 @@ NtQueryInformationProcess.argtypes = [c_void_p, c_int, c_void_p, c_uint, POINTER
 NtQueryInformationProcess.restype = c_int
 
 ReadProcessMemory = kernel32.ReadProcessMemory
-ReadProcessMemory.argtypes = [c_void_p, c_void_p, c_void_p, c_uint, POINTER(c_uint)]
-ReadProcessMemory.restype = ctypes.c_bool
+# Windows SIZE_T is pointer-sized; BOOL is a 32-bit integer.
+ReadProcessMemory.argtypes = [c_void_p, c_void_p, c_void_p, c_size_t, POINTER(c_size_t)]
+ReadProcessMemory.restype = ctypes.c_int32
 
 MODEL_PAT = re.compile(
     r'(?i)(?:(?:^|\s)--model(?=[\s=])|(?:^|\s)-m(?:odel)?\b)[\s=]+([A-Za-z0-9][A-Za-z0-9._\-]*)',
@@ -104,7 +105,7 @@ def get_process_cmdline(pid):
             if not peb_addr:
                 return None
             peb_data = (c_uint * 16)()
-            bytes_read = c_uint()
+            bytes_read = c_size_t()
             if not ReadProcessMemory(handle, peb_addr, pointer(peb_data), ctypes.sizeof(peb_data), pointer(bytes_read)):
                 return None
             rtl_ptr_addr = c_void_p(int(peb_addr) + 0x20)

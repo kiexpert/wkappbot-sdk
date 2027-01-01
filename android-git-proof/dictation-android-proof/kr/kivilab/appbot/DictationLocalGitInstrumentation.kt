@@ -56,13 +56,14 @@ class DictationLocalGitInstrumentation : Instrumentation() {
             check(automation.serviceInfo.flags and AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS != 0)
             proveLiveProgressRow(app)
             // Exercise the actual app records screen and confirmation controls, not a direct save call.
-            startActivitySync(Intent().setClassName(app, "kr.kivilab.appbot.MainActivity")
+            val main = startActivitySync(Intent().setClassName(app, "kr.kivilab.appbot.MainActivity")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra("debug_force_consent", true).putExtra("debug_skip_first_setup", true))
             // Even if the resource ID is missing in this emulator's accessibility tree, only
             // the actual localized consent action inside the verified target app is acceptable.
             click("consent_continue_button", timeout = 45_000)
             find("home_dictation_open", timeout = 30_000)
+            proveForcedConsentCountsOnce(main)
             DictationActualGuideProof(this).run()
             click("home_dictation_open", timeout = 30_000)
             find("기기 내 Git 저장")
@@ -119,6 +120,17 @@ class DictationLocalGitInstrumentation : Instrumentation() {
             result.putString("stream", "\nFAIL: local archive proof: ${failure.stackTraceToString()}\n")
             finish(Activity.RESULT_CANCELED, result)
         }
+    }
+
+    /** Android recreates a screen at any time (theme, font size, memory). The forced consent is one CI request: after the
+     * consent was given it must not come back with the same launch intent (main run 52968597839 met the consent screen later). */
+    private fun proveForcedConsentCountsOnce(main: Activity) {
+        val monitor = addMonitor("kr.kivilab.appbot.MainActivity", null, false)
+        runOnMainSync { main.recreate() }
+        check(monitor.waitForActivityWithTimeout(30_000) != null) { "MainActivity was not recreated" }
+        removeMonitor(monitor)
+        waitForIdleSync()
+        find("home_dictation_open", timeout = 30_000)
     }
 
     // Synthetic data spans multiple Android CursorWindows; a separate SQLite writer
