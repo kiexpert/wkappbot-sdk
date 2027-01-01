@@ -6,11 +6,17 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.runtime.key
@@ -66,43 +72,56 @@ internal fun HomeSdkTabs(
     val extra = BrowserController.extraTabs
     val extraIndex = extra.indexOfFirst { it.id == selected }
     val entries = TabStrip.entries(extra)
-    val selectedIndex = TabStrip.position(entries, selected)
+    val selectedEntry = TabStrip.selectedEntry(entries, selected)
     LaunchedEffect(Unit) { BrowserController.closeAgedTabs() }
     LaunchedEffect(selected, extraIndex) { if (selected > 0 && extraIndex < 0) selected = -1 } // closed under us
     val onGuide = selected == 0
     SideEffect { OwnPage.current.report(OwnPage.GUIDE_TAB, onGuide) }
     BackHandler(selected != 0) { selected = 0 }
+    val selectedColor = MaterialTheme.colorScheme.primary
+    val unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize()) {
-        ScrollableTabRow(selectedTabIndex = selectedIndex, edgePadding = 0.dp) {
+        // A plain scrolling Row, not Material3's scrollable tab row: a tab moving between the owner's and the AI's
+        // groups changes the row's tab count (3 <-> 4 when the AI header comes and goes), and the Material3 row
+        // indexed its previous layout's tab position list with the new selected index, crashing the process with
+        // IndexOutOfBoundsException: Index 3 out of bounds for length 3. Selection is taken per entry from
+        // TabStrip.selectedEntry (matched by tab id), so nothing is indexed by row slot at all.
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
             entries.forEach { entry ->
                 when (entry) {
-                    TabStrip.Entry.Guide -> Tab(selected = selected == 0, onClick = { selected = 0 },
-                        modifier = Modifier.testTag("appbot_guide_tab"), text = { Text("안내") })
+                    TabStrip.Entry.Guide -> Tab(selected = entry == selectedEntry, onClick = { selected = 0 },
+                        modifier = Modifier.defaultMinSize(minWidth = 90.dp).testTag("appbot_guide_tab"),
+                        selectedContentColor = selectedColor, unselectedContentColor = unselectedColor,
+                        text = { Text("안내") })
                     TabStrip.Entry.Sdk -> {
                         val status = BrowserController.sdkTabStatus?.let { " · " + statusWord(it) }.orEmpty()
-                        Tab(selected = selectedIndex == 1, onClick = {
+                        Tab(selected = entry == selectedEntry, onClick = {
                             onLeaveGuide()
                             BrowserController.markSlotUsed(1)
                             if (selected == -1 && gitRequest == null) BrowserController.humanDone()
                             selected = -1
-                        }, modifier = Modifier.testTag("appbot_sdk_tab"),
+                        }, modifier = Modifier.defaultMinSize(minWidth = 90.dp).testTag("appbot_sdk_tab"),
+                            selectedContentColor = selectedColor, unselectedContentColor = unselectedColor,
                             text = { Text(if (gitRequest == null) "1 SDK$status" else "GitHub 로그인") })
                     }
                     TabStrip.Entry.AiHeader -> Tab(selected = false, onClick = {}, enabled = false,
-                        modifier = Modifier.testTag("appbot_ai_tabs"), text = { Text(stringResource(R.string.tab_group_ai)) })
+                        modifier = Modifier.defaultMinSize(minWidth = 90.dp).testTag("appbot_ai_tabs"),
+                        text = { Text(stringResource(R.string.tab_group_ai)) })
                     is TabStrip.Entry.Page -> key(entry.tab.id) {
                         val tab = entry.tab
-                        Tab(selected = selected == tab.id, onClick = {
+                        Tab(selected = entry == selectedEntry, onClick = {
                             onLeaveGuide()
                             if (selected == tab.id) BrowserController.resumeExtraTab(tab.id)
                             BrowserController.selectExtraTab(tab.id)
                             selected = tab.id
-                        }, modifier = Modifier.testTag("appbot_web_tab_${tab.id}"),
+                        }, modifier = Modifier.defaultMinSize(minWidth = 90.dp).testTag("appbot_web_tab_${tab.id}"),
+                            selectedContentColor = selectedColor, unselectedContentColor = unselectedColor,
                             text = { Text("${tab.id} ${tab.label} · ${statusWord(tab.shown)}") })
                     }
                 }
             }
         }
+        HorizontalDivider()
         if (extraIndex >= 0) TextButton(onClick = {
             BrowserController.closeExtraTab(selected)
             selected = -1

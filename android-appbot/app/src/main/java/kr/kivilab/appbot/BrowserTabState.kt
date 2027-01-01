@@ -83,7 +83,18 @@ internal object TabStrip {
             if (ai.isEmpty()) emptyList() else listOf(Entry.AiHeader) + ai.map { Entry.Page(it) }
     }
 
+    /**
+     * The entry shown as selected: the guide (0), the page of the selected tab id, or the SDK tab (-1, and the
+     * fallback for a tab that is gone). Selection is looked up by tab id, never by row slot, so a tab that moves
+     * between the owner's and the AI's groups keeps its selection and a row that lost a slot cannot point past its end.
+     */
+    fun selectedEntry(entries: List<Entry>, selected: Int): Entry =
+        if (selected == 0) Entry.Guide
+        else entries.firstOrNull { it is Entry.Page && it.tab.id == selected } ?: Entry.Sdk
+
     /** Row position of [selected] (0 = guide, -1 = SDK, else a tab id); a tab that is gone falls back to the SDK tab. */
-    fun position(entries: List<Entry>, selected: Int): Int = if (selected == 0) 0
-        else entries.indexOfFirst { it is Entry.Page && it.tab.id == selected }.takeIf { it >= 0 } ?: 1
+    fun position(entries: List<Entry>, selected: Int): Int {
+        val entry = selectedEntry(entries, selected)
+        return entries.indexOfFirst { it == entry }.coerceAtLeast(0)
+    }
 }
