@@ -43,7 +43,10 @@ ssh_option() {
         batchmode|connecttimeout|connectionattempts|port|user|identitiesonly|identityfile|stricthostkeychecking|\
         userknownhostsfile|serveraliveinterval|serveralivecountmax|compression|loglevel|preferredauthentications|\
         pubkeyauthentication|passwordauthentication|hostkeyalgorithms|pubkeyacceptedalgorithms|kexalgorithms|ciphers|\
-        macs|addressfamily|exitonforwardfailure|requesttty|clearallforwardings) ;;
+        macs|addressfamily|exitonforwardfailure|requesttty|clearallforwardings|tcpkeepalive|numberofpasswordprompts|\
+        hostkeyalias|hostname|checkhostip|updatehostkeys|hashknownhosts|visualhostkey|fingerprinthash|rekeylimit|\
+        bindaddress|bindinterface|ipqos|certificatefile|globalknownhostsfile|kbdinteractiveauthentication|\
+        casignaturealgorithms|requiredrsasize|setenv|sendenv) ;;
         # scp passes these, only ever with these values
         permitlocalcommand|forwardagent|forwardx11|controlmaster) [ "$value" = no ] || unknown "-o $1" ;;
         remotecommand) [ "$value" = none ] || unknown "-o $1" ;;
@@ -105,12 +108,14 @@ kube() {
     for word in "$@"; do
         if [ -n "$skip" ]; then skip=; continue; fi
         case "$word" in
-            -n|--namespace|--context|--cluster|--user|-s|--server|--token|--kubeconfig|--request-timeout|-v) skip=1 ;;
-            --*=*|-n?*|--insecure-skip-tls-verify|--help|-h) ;;
+            -n|--namespace|--context|--cluster|--user|-s|--server|--token|--kubeconfig|--request-timeout|-v|--v|--as|\
+            --as-group|--as-uid|--as-user-extra|--cache-dir|--certificate-authority|--client-certificate|--client-key|\
+            --tls-server-name|--username|--password|--proxy-url|--vmodule|--log-flush-frequency) skip=1 ;;
+            --*=*|-n?*|-s?*|-v?*|--insecure-skip-tls-verify|--disable-compression|--warnings-as-errors|--help|-h) ;;
             -*) unknown "$word before the command" ;;
             get|describe|logs|apply|create|delete|patch|replace|scale|rollout|label|annotate|exec|cp|port-forward|top|explain|\
             api-resources|api-versions|version|cluster-info|config|auth|wait|expose|run|set|cordon|uncordon|drain|taint|\
-            autoscale|certificate|kustomize|events|proxy|attach|help|options) verb=$word; return 0 ;;
+            autoscale|certificate|kustomize|events|proxy|attach|debug|completion|help|options) verb=$word; return 0 ;;
             *) unknown "the command $word" ;;
         esac
     done
@@ -120,7 +125,7 @@ kube() {
 # A kubeconfig user may name a program that kubectl runs to get its credentials. kubectl itself reads the files the
 # command will use and reports such users without running anything; a config with one, or one it cannot read, is refused.
 kube_users() {
-    case "$verb" in ''|config|help|options|kustomize) return 0 ;; esac
+    case "$verb" in ''|config|help|options|kustomize|completion) return 0 ;; esac
     file=; previous=
     for word in "$@"; do
         [ "$previous" = --kubeconfig ] && file=$word
@@ -153,6 +158,11 @@ gh_command() {
         ''|accessibility|actions|api|auth|browse|cache|completion|config|discussion|environment|exit-codes|formatting|\
         gist|gpg-key|help|issue|label|licenses|mintty|org|pr|project|reference|release|repo|ruleset|run|search|secret|\
         ssh-key|status|telemetry|variable|version|workflow) ;;
+        # It reads and verifies. For a container image gh asks docker's credential programs, so only files are taken.
+        attestation)
+            for word in "$@"; do
+                case "$word" in oci://*|--bundle-from-oci*) refuse "$word, a container registry, which" ;; esac
+            done ;;
         # Only "gh event listen", and only as the first two words: gh takes the word after a flag it does not know yet as
         # that flag's value, so "event --x listen subscription" runs subscription.
         event) [ "${1-}:${2-}" = event:listen ] || unknown "the command event, other than gh event listen," ;;
@@ -162,19 +172,20 @@ gh_command() {
 
 case "$name" in
     ssh)
-        options 46CNTVnqvxasty plLRDbcmio 2 "$@"
+        options 46CNTVnqvxastyGk plLRDbcmioQB 2 "$@"
         unset SSH_ASKPASS SSH_ASKPASS_REQUIRE SSH_SK_PROVIDER
         mkdir -p "$HOME/.ssh"
         # no config file is read; OpenSSH takes its home from the password database, so the key places are named here
         exec "$program" -F none -o "UserKnownHostsFile=$HOME/.ssh/known_hosts" -o "IdentityFile=$HOME/.ssh/id_ed25519" \
             -o "IdentityFile=$HOME/.ssh/id_ecdsa" -o StrictHostKeyChecking=accept-new "$@" ;;
     scp)
-        options 46BCpqrvTO Pilco 0 "$@"
+        options 346BCpqrvTOR PilcoX 0 "$@"
         unset SSH_ASKPASS SSH_ASKPASS_REQUIRE SSH_SK_PROVIDER
         # scp connects through the ssh beside this file, so the same guard holds for it
         exec "$program" -S "${0%/*}/ssh" "$@" ;;
     ssh-keygen)
-        options qylpHBv tbfNCmEPRFan 0 "$@"
+        # -D and -w load a library, -K and -U talk to a key device or agent: not listed
+        options qylpHBveicLhkuQ tbfNCmEPRFanrIsVzYZO 0 "$@"
         unset SSH_ASKPASS SSH_ASKPASS_REQUIRE SSH_SK_PROVIDER
         exec "$program" "$@" ;;
     kubectl)
@@ -186,9 +197,14 @@ case "$name" in
     gh)
         verb= sub= browse=
         gh_command "$@"
+        # -w is --workflow, --wiki and --allow-write in these three. Read from the first words as they stand: a flag
+        # between them can select another subcommand.
+        own_w=
+        case "${1-}:${2-}:${3-}" in run:list:*|browse:*|repo:deploy-key:add) own_w=1 ;; esac
         for word in "$@"; do
             case "$word" in
-                --web|--web=*|-w|-w=*) refuse "the browser flag $word, which" ;;
+                --web|--web=*) refuse "the browser flag $word, which" ;;
+                -w|-w=*) [ -n "$own_w" ] || refuse "the browser flag $word, which" ;;
                 --editor|--editor=*) refuse "the editor flag $word, which" ;;
                 -e|-e=*) case "$verb:$sub" in
                     issue:create|issue:comment|pr:create|pr:comment) refuse "the editor flag $word, which" ;;
@@ -205,6 +221,7 @@ case "$name" in
         exec "$program" "$@" ;;
 esac
 
+previous=
 for word in "$@"; do
     case "$name:$word" in
         rg:--pre | rg:--pre=* | rg:--hostname-bin* | rg:--search-zip) refuse "$word" ;;
@@ -213,11 +230,16 @@ for word in "$@"; do
         fd:--exec* | fd:--list-details) refuse "$word" ;;
         fd:--*) ;;
         fd:-*) cluster "$word" xXl 'HIsgFauiLpq01' && refuse "$word" ;;
+        # a word that is no option is a query, a prompt or a file, unless it is what --bind takes
+        fzf:[!-]*) [ "$previous" != --bind ] || case "$word" in
+            *execute*|*reload*|*become*|*transform*) refuse "$word" ;; esac ;;
         fzf:*execute* | fzf:*reload* | fzf:*become* | fzf:*transform* | fzf:--preview* | fzf:--listen* | fzf:--with-shell*) refuse "$word" ;;
         zip:-TT* | zip:--unzip-command*) refuse "$word" ;;
         yq:--security-enable*) refuse "$word" ;;
+        openssl:-providers) ;; # only lists them
         openssl:engine | openssl:-engine* | openssl:-provider* | openssl:-config*) refuse "$word" ;;
     esac
+    previous=$word
 done
 
 case "$name" in

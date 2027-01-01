@@ -91,7 +91,7 @@ internal object ExecGhAuth {
     }
 
     // The built-in commands that may carry the sign-in. An alias, an extension, config, codespace or any unknown word may not.
-    private val TOKEN_VERBS = setOf("api", "cache", "gist", "gpg-key", "issue", "label", "org", "pr", "project", "release",
+    private val TOKEN_VERBS = setOf("api", "attestation", "cache", "discussion", "gist", "gpg-key", "issue", "label", "org", "pr", "project", "release",
         "repo", "ruleset", "run", "search", "secret", "ssh-key", "status", "variable", "workflow")
 
     /**
@@ -146,6 +146,12 @@ internal object ExecGhAuth {
     private val READ_SUBS = setOf("list", "view", "status", "diff", "checks", "watch", "download", "get", "check",
         "item-list", "field-list")
 
+    /** Reading forms whose words do not read under every command: the verb, its subcommand and, in a group, the next word. */
+    private val READ_FORMS = setOf("attestation verify", "attestation trusted-root", "release verify", "release verify-asset",
+        "repo read-file", "repo read-dir", "repo autolink list", "repo autolink view", "repo deploy-key list",
+        "repo gitignore list", "repo gitignore view", "repo license list", "repo license view", "issue artifact list",
+        "issue artifact view", "issue artifact download")
+
     /**
      * For a command that could carry the sign-in: true unless it is known to only read, so an unknown subcommand or form
      * counts as a write. Alias, config, extension and other words outside [TOKEN_VERBS] never carry it and are not writes here.
@@ -169,7 +175,8 @@ internal object ExecGhAuth {
             }
         }
         val sub = rest.getOrNull(i)?.lowercase() ?: return false // the bare command only prints its help
-        return sub !in READ_SUBS
+        if (sub in READ_SUBS || "$verb $sub" in READ_FORMS) return false
+        return "$verb $sub ${rest.getOrNull(i + 1)?.lowercase()}" !in READ_FORMS
     }
 
     private const val API_VALUE_SHORTS = "XfFHqtp"

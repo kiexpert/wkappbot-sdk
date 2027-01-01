@@ -36,6 +36,22 @@ class ExecGhHardeningTest {
         }
     }
 
+    @Test fun discussionAndAttestationCarryTheSignInAndReadingFormsAreReads() {
+        for (line in listOf("discussion list", "discussion view 1", "attestation verify f -o github", "attestation download f -R o/r",
+            "attestation trusted-root", "release verify v1", "release verify-asset v1 a.zip", "repo read-file README.md",
+            "repo read-dir src", "repo autolink list", "repo autolink view 1", "repo deploy-key list", "repo gitignore list",
+            "repo license view mit", "issue artifact list 1", "issue -R o/r artifact view 1", "issue artifact download 1")) {
+            assertTrue(line, ExecGhAuth.mayCarryToken(words(line)))
+            assertFalse(line, ExecGhAuth.writes(words(line)))
+            assertEquals(line, ExecGhAuth.Gate.WITH_SIGN_IN, ExecGhAuth.ownerGate(words(line), true))
+        }
+        // The same words elsewhere, a flag in between, or another third word stay writes that ask the owner.
+        for (line in listOf("discussion create -t x", "discussion comment 1 --delete", "repo autolink create a b", "repo autolink delete 1",
+            "repo deploy-key add k", "repo autolink", "repo autolink -x list", "issue artifact edit 1", "secret verify", "run read-file x",
+            "attestation other"))
+            assertEquals(line, ExecGhAuth.Gate.ASK_OWNER, ExecGhAuth.ownerGate(words(line), false))
+    }
+
     @Test fun deletesMutationsAndFileBodiesDoNotRunWithTheSignIn() {
         for (line in listOf("api -X DELETE repos/o/r", "api -XDELETE repos/o/r", "api -iX DELETE repos/o/r", "api -X=DELETE repos/o/r",
             "api --method=delete repos/o/r", "api --method Delete repos/o/r", "api repos/o/r -iXdelete",
