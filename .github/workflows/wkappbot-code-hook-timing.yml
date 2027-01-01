@@ -1,0 +1,25 @@
+name: wkappbot-code hook timing
+
+# One-off, on its own branch: Windows only.
+on:
+  push:
+    branches: ['claude/hook-timing-*']
+
+permissions:
+  contents: read
+
+jobs:
+  timing:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/wkappbot-kih
+          ref: eb71052515a1500305da0111bdebd1fc562fa608
+          token: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          path: kih
+      - name: time the pre hook
+        shell: bash
+        run: node scripts/qa/hook-timing.mjs
