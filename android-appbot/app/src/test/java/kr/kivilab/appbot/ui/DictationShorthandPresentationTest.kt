@@ -45,6 +45,21 @@ class DictationShorthandPresentationTest {
         assertNull(DictationShorthandPresentation.unreadToken(row(view("가나다"), progress("▁"))))
     }
 
+    @Test fun mixedRecognizedAndUnreadRowShowsRecognizedTextOnlyUntilBoundaryEvidence() {
+        // Known limit (review note): recognized text and the unread glyphs carry no common
+        // boundary evidence, so while a row has recognized text its trailing unread glyphs
+        // are not guessed as a separate token. The row shows the recognized text alone.
+        val mixed = row(view("앞 단어"), progress("▁▂"))
+        assertEquals(DictationShorthandPresentation.Line("앞 단어", token = false),
+            DictationShorthandPresentation.liveLine(mixed))
+        assertNull(DictationShorthandPresentation.unreadToken(mixed))
+        // Without recognized text the same unread glyphs are the row's token.
+        assertEquals("AQI", DictationShorthandPresentation.unreadToken(mixed.copy(view = view())))
+        // A next utterance is a new row, so its unread glyphs show as its own token again.
+        assertEquals(DictationShorthandPresentation.Line("AQI", token = true),
+            DictationShorthandPresentation.liveLine(mixed.copy(view = view())))
+    }
+
     @Test fun tentativeGuessTextIsNeverDrawn() {
         // A preview hypothesis (tentative part) is a guess: it is not screen output.
         assertNull(DictationShorthandPresentation.liveLine(row(view(tentative = "추측 문장"))))
