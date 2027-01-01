@@ -42,7 +42,9 @@ internal object AndroidDictationClipRing {
     /** Read-only summary for `dictation_status` and the settings card. Never creates a directory. */
     fun readSummary(context: Context): DictationClipSummary = runCatching {
         val stored = open(context)?.summary() ?: DictationClipSummary.empty()
-        stored.copy(dropped = DictationClipTelemetry.dropped.get(), failed = DictationClipTelemetry.failed.get())
+        stored.copy(dropped = DictationClipTelemetry.dropped.get(), failed = DictationClipTelemetry.failed.get(),
+            skippedFiller = DictationClipTelemetry.skippedFiller.get(),
+            skippedNonspeech = DictationClipTelemetry.skippedNonspeech.get())
     }.getOrNull() ?: DictationClipSummary.empty()
 
     /** Owner-requested full delete from the settings card. */
