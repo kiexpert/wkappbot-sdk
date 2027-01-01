@@ -38,6 +38,7 @@ import kr.kivilab.appbot.ui.DictationRecordsScreen
 import kr.kivilab.appbot.ui.ChecklistRowUi
 import kr.kivilab.appbot.ui.ConsentScreen
 import kr.kivilab.appbot.ui.PlayDisclosureScreen
+import kr.kivilab.appbot.ui.HomeActivityCards
 import kr.kivilab.appbot.ui.HomeScreen
 import kr.kivilab.appbot.ui.HomeSdkTabs
 import kr.kivilab.appbot.ui.SessionUi
@@ -199,6 +200,12 @@ class MainActivity : ComponentActivity() {
                             homeTextVisible = homeTextVisible,
                             notificationDraft = notificationDraft,
                             onOpenDictation = { cancelFirstSetup(); screen = Screen.DICTATION_RECORDS },
+                            activityCards = {
+                                HomeActivityCards(onOpenSlot = { slot ->
+                                    BrowserController.markSlotUsed(slot)
+                                    BrowserController.requestOpenSlot(slot)
+                                })
+                            },
                             updateCard = {
                                 UpdateCard(
                                     installedVersionCode = UpdateManager.installedVersionCode(this@MainActivity),

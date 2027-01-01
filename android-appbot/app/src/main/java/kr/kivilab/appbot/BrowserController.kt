@@ -57,6 +57,10 @@ object BrowserController {
     private val extra = linkedMapOf<Int, ExtraPage>()
     private val _extraTabs = mutableStateListOf<ExtraTab>()
     internal val extraTabs: List<ExtraTab> get() = _extraTabs
+    /** A "show this slot" request from a home activity card or the mini lens; the home tab strip reads it and selects that tab. */
+    internal val openSlotRequest = mutableStateOf<Int?>(null)
+    /** Wall-clock time (epoch ms) each browser slot was last used, for the home activity cards. Main thread only. */
+    private val slotUsedAtMs = mutableMapOf<Int, Long>()
     private var tabClock = 0L
     private var visibleExtra: Int? = null
     private val sdkStatus = mutableStateOf<TabStatus?>(null) // slot 1; null until something was asked of it
@@ -387,6 +391,7 @@ object BrowserController {
                 current.owner.bindControlReturn(controlReturn?.let { callback -> { callback(id) } })
                 current.lastUsed = ++tabClock
                 current.touch()
+                noteSlotUse(id)
                 current.seen = visibleExtra == id // a new address from the agent: unseen again, unless it is on screen
                 publish(current, tab.copy(held = current.tab.held))
                 return@onMain Opened(id, false, current.view, load)
@@ -409,6 +414,7 @@ object BrowserController {
             }
             val tabOwnership = BrowserOwnership().apply { bindControlReturn(controlReturn?.let { callback -> { callback(id) } }) }
             extra[id] = ExtraPage(tab, page, tabOwnership, ++tabClock)
+            noteSlotUse(id)
             val insertion = _extraTabs.indexOfFirst { it.id > id }
             if (insertion < 0) _extraTabs.add(tab) else _extraTabs.add(insertion, tab)
             Opened(id, true, page, load)
@@ -429,12 +435,41 @@ object BrowserController {
         }
     }
 
+    /** Ask the home tab strip to show [slot] in front (2..9 = numbered tabs, 1 = the SDK tab). */
+    internal fun requestOpenSlot(slot: Int) {
+        if (slot >= 1) openSlotRequest.value = slot
+    }
+
+    /** Marks [slot] as just used by the owner (a tab strip tap), so the home activity cards put it first. */
+    internal fun markSlotUsed(slot: Int) = onMain {
+        if (slot in ActivityCardCore.MIN_SLOT..ActivityCardCore.MAX_SLOT && (slot == 1 || extra.containsKey(slot))) noteSlotUse(slot)
+    }
+
+    /** Main thread only. */
+    private fun noteSlotUse(slot: Int) { slotUsedAtMs[slot] = System.currentTimeMillis() }
+
+    /**
+     * Home activity cards: the live browser slots (1 = the SDK tab, 2..9 = numbered tabs) with
+     * their status and the time they were last used. Only the slot number, its host label and
+     * status leave here; never a URL, query or page text.
+     */
+    internal fun activitySlots(): List<ActivityCardCore.Slot> = onMain {
+        val out = ArrayList<ActivityCardCore.Slot>()
+        sdkTabStatus?.let { status -> slotUsedAtMs[1]?.let { at -> out.add(ActivityCardCore.Slot(1, "SDK", status, at)) } }
+        for (page in extra.values) {
+            val at = slotUsedAtMs[page.tab.id] ?: continue
+            out.add(ActivityCardCore.Slot(page.tab.id, page.tab.label, page.tab.shown, at))
+        }
+        out
+    }
+
     internal fun selectExtraTab(id: Int) = onMain {
         extra[id]?.let {
             if (visibleExtra != id) it.lastUsed = ++tabClock
             it.touch()
             it.seen = true
             visibleExtra = id
+            noteSlotUse(id)
         }
     }
     internal fun extraTabView(id: Int): WebView? = onMain {
@@ -475,6 +510,7 @@ object BrowserController {
             page.view.setOnTouchListener(null)
             page.view.destroy()
             _extraTabs.removeAll { it.id == id }
+            slotUsedAtMs.remove(id)
             BrowserLens.onTabClosed(id)
             updateDebugging()
         }
@@ -487,6 +523,7 @@ object BrowserController {
             requireAgentControl()
             gone.remove(1)
             val v = view(ctx)
+            noteSlotUse(1)
             BrowserLens.onSlotWork(1)
             val load = begin(v, url)
             ownership.bindControlReturn(controlReturn?.let { callback -> { callback(1) } })
