@@ -23,6 +23,8 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
         val streamsNotBegun: Long = 0,
         // Additive reason counters beside dropped_clips / finals_from_live_words: they never change those totals.
         val droppedBracketRemark: Long = 0, val droppedArchiveRefusal: Long = 0, val droppedNoLive: Long = 0,
+        /** Filler-only single-word finals joined into the previous filler line without a new line ("음, 어"). */
+        val mergedFiller: Long = 0,
         val fromLiveDecodeNull: Long = 0, val finalLimitHits: Long = 0, val collapsedRepeatLoop: Long = 0,
         /** Repeat count of the last folded final ([FinalFold.repeats]), a diagnostic value without any text. */
         val collapsedRepeatLast: Int = 0) {
@@ -31,6 +33,7 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
             Reason.DROPPED_BRACKET_REMARK -> droppedBracketRemark
             Reason.DROPPED_ARCHIVE_REFUSAL -> droppedArchiveRefusal
             Reason.DROPPED_NO_LIVE -> droppedNoLive
+            Reason.MERGED_FILLER -> mergedFiller
             Reason.FROM_LIVE_DECODE_NULL -> fromLiveDecodeNull
             Reason.FINAL_LIMIT_HIT -> finalLimitHits
             Reason.COLLAPSED_REPEAT_LOOP -> collapsedRepeatLoop
@@ -95,6 +98,8 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
         DROPPED_BRACKET_REMARK(ThreadTag.ARCHIVE, "dropped_bracket_remark"),
         DROPPED_ARCHIVE_REFUSAL(ThreadTag.ARCHIVE, "dropped_archive_refusal"),
         DROPPED_NO_LIVE(ThreadTag.FINAL_QUEUE, "dropped_no_live"),
+        /** A filler-only final ("음", "어") joined into the previous filler line instead of starting a new line. */
+        MERGED_FILLER(ThreadTag.ARCHIVE, "merged_filler"),
         FROM_LIVE_DECODE_NULL(ThreadTag.FINAL_QUEUE, "from_live_decode_null"),
         FINAL_LIMIT_HIT(ThreadTag.FINAL_QUEUE, "final_limit_hits"),
         /** A decoded final that was one phrase repeated over and over was archived as that phrase once. */
@@ -106,6 +111,7 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
             Reason.DROPPED_BRACKET_REMARK -> state.copy(droppedBracketRemark = state.droppedBracketRemark + 1)
             Reason.DROPPED_ARCHIVE_REFUSAL -> state.copy(droppedArchiveRefusal = state.droppedArchiveRefusal + 1)
             Reason.DROPPED_NO_LIVE -> state.copy(droppedNoLive = state.droppedNoLive + 1)
+            Reason.MERGED_FILLER -> state.copy(mergedFiller = state.mergedFiller + 1)
             Reason.FROM_LIVE_DECODE_NULL -> state.copy(fromLiveDecodeNull = state.fromLiveDecodeNull + 1)
             Reason.FINAL_LIMIT_HIT -> state.copy(finalLimitHits = state.finalLimitHits + 1)
             Reason.COLLAPSED_REPEAT_LOOP -> state.copy(collapsedRepeatLoop = state.collapsedRepeatLoop + 1)
@@ -266,6 +272,7 @@ internal object DictationLiveReport {
                 .put("dropped_bracket_remark", i.stats.droppedBracketRemark)
                 .put("dropped_archive_refusal", i.stats.droppedArchiveRefusal)
                 .put("dropped_no_live", i.stats.droppedNoLive)
+                .put("merged_filler", i.stats.mergedFiller)
                 .put("from_live_decode_null", i.stats.fromLiveDecodeNull)
                 .put("final_limit_hits", i.stats.finalLimitHits)
                 .put("collapsed_repeat_loop", i.stats.collapsedRepeatLoop)
