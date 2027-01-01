@@ -82,4 +82,75 @@ class BrowserTabStateTest {
         assertEquals(4, TabStrip.position(entries, 2))
         assertEquals(1, TabStrip.position(entries, 9)) // a closed tab falls back to the SDK tab
     }
+
+    @Test fun theSelectedEntryIsLookedUpByTabIdNotByRowSlot() {
+        val ai = ExtraTab(2, "page")
+        // The AI's tab sits behind the AI header: [Guide, Sdk, AiHeader, Page(2)] = 4 slots, selected at slot 3.
+        val wide = TabStrip.entries(listOf(ai))
+        assertEquals(4, wide.size)
+        assertEquals(TabStrip.Entry.Page(ai), TabStrip.selectedEntry(wide, 2))
+        assertEquals(3, TabStrip.position(wide, 2))
+
+        // The owner touches it (held = true): the AI header goes away, 3 slots, the same tab is still selected.
+        val held = TabStrip.entries(listOf(ai.copy(held = true)))
+        assertEquals(3, held.size)
+        assertEquals(TabStrip.Entry.Page(ai.copy(held = true)), TabStrip.selectedEntry(held, 2))
+        assertEquals(2, TabStrip.position(held, 2))
+
+        // Back to the AI's group on focus loss: 4 slots again, same tab, now at slot 3 - not slot 2 or the SDK tab.
+        val back = TabStrip.entries(listOf(ai))
+        assertEquals(TabStrip.Entry.Page(ai), TabStrip.selectedEntry(back, 2))
+        assertEquals(3, TabStrip.position(back, 2))
+    }
+
+    @Test fun aThreeToFourSlotChangeNeverSelectsOutsideTheRow() {
+        // The crash frame: 3 slots on screen ([Guide, Sdk, Page(2)]), then focus returns and the AI header brings the
+        // row back to 4 slots with the selected tab at index 3. ScrollableTabRow indexed its old 3-slot position
+        // list with 3 (Index 3 out of bounds for length 3). Selection is per entry, so every frame names one entry
+        // that is in that frame's own list, and the slot is always inside its own row.
+        val ai = ExtraTab(2, "page")
+        val frames = listOf(false, true, false, true, false).map { held -> TabStrip.entries(listOf(ai.copy(held = held))) }
+        assertEquals(listOf(4, 3, 4, 3, 4), frames.map { it.size })
+        assertEquals(listOf(3, 2, 3, 2, 3), frames.map { TabStrip.position(it, 2) })
+        frames.forEach { entries ->
+            val slot = TabStrip.position(entries, 2)
+            assertTrue("slot $slot outside a row of ${entries.size}", slot in entries.indices)
+            val selected = TabStrip.selectedEntry(entries, 2)
+            assertTrue(selected in entries)
+            assertEquals(listOf(selected), entries.filter { it == selected })
+        }
+    }
+
+    @Test fun theHomeTabRowNeverIndexesAPositionList() {
+        // No Compose runtime on the JVM: pin the UI wiring to the safe strip so ScrollableTabRow cannot come back.
+        val source = java.io.File("src/main/java/kr/kivilab/appbot/ui/HomeSdkTabs.kt").readText()
+        assertFalse("ScrollableTabRow crashed on a tab-count change", source.contains("ScrollableTabRow"))
+        assertFalse(source.contains("tabPositions"))
+        assertTrue("the tab strip must be a plain horizontally scrolling Row", source.contains(".horizontalScroll("))
+        assertTrue("selection must come from TabStrip.selectedEntry by entry", source.contains("TabStrip.selectedEntry("))
+        assertTrue("every entry must be keyed by its stable tab key, not its slot", source.contains("key(TabStrip.key(entry))"))
+        assertTrue("the selected tab must keep a visible underline", source.contains(".tabUnderline("))
+    }
+
+    @Test fun everyEntryHasAStableKeyAcrossHeldChanges() {
+        val ai = ExtraTab(2, "a")
+        val owner = ExtraTab(3, "b", held = true)
+        val before = TabStrip.entries(listOf(ai, owner)).map { TabStrip.key(it) }
+        val after = TabStrip.entries(listOf(ai.copy(held = true), owner.copy(held = false))).map { TabStrip.key(it) }
+        assertEquals(listOf("guide", "sdk", "page-3", "ai", "page-2"), before)
+        assertEquals(listOf("guide", "sdk", "page-2", "ai", "page-3"), after)
+        assertEquals(before.toSet(), after.toSet())
+    }
+
+    @Test fun theSelectedEntryIsAlwaysOneOfTheRowsOwnEntries() {
+        val ai = ExtraTab(2, "a")
+        val rows = listOf(TabStrip.entries(emptyList()), TabStrip.entries(listOf(ai)),
+            TabStrip.entries(listOf(ai.copy(held = true))), TabStrip.entries(listOf(ai, ExtraTab(3, "b"))))
+        for (entries in rows) for (selected in listOf(-1, 0, 2, 3, 99)) {
+            val entry = TabStrip.selectedEntry(entries, selected)
+            assertTrue("$selected -> $entry missing from $entries", entries.contains(entry))
+            assertTrue(TabStrip.position(entries, selected) in entries.indices)
+            assertEquals(1, entries.count { it == entry })
+        }
+    }
 }
