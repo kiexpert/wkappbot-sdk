@@ -80,6 +80,11 @@ internal class McpDispatcher(
                     .put("phase", "pre_execution"))
                 result(parsed!!.opt("id") ?: JSONObject.NULL, refused)
             } else CallerScope.during(scope) { dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession, isolation == McpIsolatedDiagnostic.Isolation.DIAGNOSTIC, ownerAsk) }
+        } catch (t: Throwable) {
+            // A tool that crashes still answers: the caller gets a tool error instead of a dead connection, and the
+            // result below reaches rec?.reply, so the transcript always gets its tool_result row (no orphan tool_use).
+            result(parsed?.opt("id") ?: JSONObject.NULL,
+                textResult("internal error: " + (t.javaClass.simpleName ?: "the tool failed") + " (nothing else ran)", true))
         } finally { if (playAction) backend.playEnd() }
         // before the recorder, so the session log never holds it either
         val safe = reply?.let { ScreenSecret.scrub(it, backend.liveSecret()) }

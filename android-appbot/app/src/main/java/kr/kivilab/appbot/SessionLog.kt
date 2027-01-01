@@ -84,30 +84,68 @@ class SessionLog(private val root: File, private val appVersion: String, private
         return if (owner.exists() && owner.readText().trim() != k) base + "-" + k else base
     }
     private fun active(c: Caller, sessionId: String) = File(dir(c), effId(c, sessionId) + ".jsonl")
-    /** Claim ownership of the session (the sidecar next to its files); files with no sidecar are hidden from every reader. */
-    private fun claim(c: Caller, sessionId: String) {
+    /** Claim ownership of the session ([id] is the effective id); the sidecar next to its files: files with no sidecar are hidden from every reader. */
+    private fun claim(c: Caller, id: String) {
         val k = c.ownerKey ?: return
-        val o = File(dir(c), effId(c, sessionId) + ".owner"); if (!o.exists()) o.writeText(k)
+        val o = File(dir(c), "$id.owner"); if (!o.exists()) o.writeText(k)
+    }
+
+    /**
+     * The last [n] non-blank lines of [f], read from the END in growing windows: a 5 MB session is never loaded whole
+     * for the 20 rows the judge asks about. A window that starts mid-line drops its leading partial line.
+     */
+    private fun tailLines(f: File, n: Int): List<String> {
+        if (n <= 0 || !f.exists()) return emptyList()
+        val len = f.length()
+        if (len <= 0L) return emptyList()
+        var window = 64L * 1024
+        while (true) {
+            // one byte before the window tells whether the window starts on a line boundary ('\n') or mid-line
+            val start = (len - window).coerceAtLeast(0L).let { if (it > 0L) it - 1 else 0L }
+            val size = (len - start).toInt()
+            val buf = ByteArray(size)
+            java.io.RandomAccessFile(f, "r").use { it.seek(start); it.readFully(buf) }
+            var from = 0
+            if (start > 0L) {
+                if (buf[0] == '\n'.code.toByte()) from = 1
+                else {
+                    val nl = buf.indexOf('\n'.code.toByte())
+                    if (nl < 0) { // the whole window is one cut line: widen it
+                        window *= 4
+                        continue
+                    }
+                    from = nl + 1
+                }
+            }
+            val lines = String(buf, from, size - from, Charsets.UTF_8).split('\n').map { it.trimEnd('\r') }.filter { it.isNotBlank() }
+            if (lines.size >= n || start == 0L) return lines.takeLast(n)
+            window *= 4
+        }
     }
 
     private fun lastLineUuid(f: File): String? {
-        if (!f.exists() || f.length() == 0L) return null
-        val last = f.readLines().lastOrNull { it.isNotBlank() } ?: return null
+        val last = tailLines(f, 1).lastOrNull() ?: return null
         return runCatching { JSONObject(last).optString("uuid").ifEmpty { null } }.getOrNull()
     }
 
+    /** The highest-numbered rotation `base.<n>.jsonl` of [base] in [dir]; n is compared as a number, so 10 comes after 9. */
+    private fun newestRotation(dir: File, base: String): File? =
+        dir.listFiles()?.filter { it.isFile && it.name.endsWith(".jsonl") && it.name.startsWith("$base.") }
+            ?.mapNotNull { f -> f.name.removePrefix("$base.").removeSuffix(".jsonl").toIntOrNull()?.let { n -> n to f } }
+            ?.maxByOrNull { it.first }?.second
+
     @Synchronized private fun write(c: Caller, sessionId: String, type: String, role: String?, content: JSONArray?, extra: JSONObject? = null) {
-        val file = active(c, sessionId)
-        claim(c, sessionId)
+        // one owner-sidecar lookup per row (the effective id was resolved three times per write before)
+        val id = effId(c, sessionId) // rotated files carry the EFFECTIVE id, so they map to this caller's own owner sidecar
+        val file = File(dir(c), id + ".jsonl")
+        claim(c, id)
         val key = c.folder + "/" + file.name
-        val base = effId(c, sessionId) // rotated files carry the EFFECTIVE id, so they map to this caller's own owner sidecar
         if (file.exists() && file.length() >= maxBytes) {
             var n = 1
-            while (File(file.parentFile, base + "." + n + ".jsonl").exists()) n++
-            file.renameTo(File(file.parentFile, base + "." + n + ".jsonl"))
+            while (File(file.parentFile, id + "." + n + ".jsonl").exists()) n++
+            file.renameTo(File(file.parentFile, id + "." + n + ".jsonl"))
         }
-        val parent = lastUuid[key] ?: lastLineUuid(file) ?: file.parentFile.listFiles()?.filter { it.name.startsWith(base + ".") && it.name != file.name }
-            ?.maxByOrNull { it.name }?.let { lastLineUuid(it) }
+        val parent = lastUuid[key] ?: lastLineUuid(file) ?: newestRotation(file.parentFile, id)?.let { lastLineUuid(it) }
         val uuid = newUuid()
         val row = JSONObject().put("type", type).put("uuid", uuid).put("parentUuid", parent ?: JSONObject.NULL)
             .put("sessionId", sessionId).put("timestamp", iso(clock())).put("cwd", "appbot://" + (c.pkg ?: c.name ?: "unknown"))
@@ -136,10 +174,9 @@ class SessionLog(private val root: File, private val appVersion: String, private
 
     private fun records() = root.walkTopDown().filter { it.isFile && (it.name.endsWith(".jsonl") || it.name.endsWith(".owner") || it.name.endsWith(".client")) }.toList()
 
-    /** The last [n] rows of this caller's active session file, for the guard. */
-    fun recent(c: Caller, sessionId: String, n: Int = 20): List<JSONObject> = runCatching {
-        val f = active(c, sessionId)
-        if (!f.exists()) emptyList() else f.readLines().filter { it.isNotBlank() }.takeLast(n).mapNotNull { runCatching { JSONObject(it) }.getOrNull() }
+    /** The last [n] rows of this caller's active session file, for the guard. Read from the tail, and serialized with writes so a row still being appended is never read half-written. */
+    @Synchronized fun recent(c: Caller, sessionId: String, n: Int = 20): List<JSONObject> = runCatching {
+        tailLines(active(c, sessionId), n).mapNotNull { runCatching { JSONObject(it) }.getOrNull() }
     }.getOrDefault(emptyList())
 
     fun recordInit(c: Caller, sessionId: String, protocolVersion: String, clientInfo: JSONObject?) =

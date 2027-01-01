@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot: session transcripts keep up with the calls
+
+- The guard that judges each call reads only the tail of the session file (the last rows), not the whole file: a call is no longer slowed down by a session that grew to its 5 MB limit, and the read no longer races a row still being appended.
+- A restart (or a lost active file) finds the previous row's uuid by the same tail read, and resumes the parent chain from the highest-numbered rotation (`<sessionId>.10.jsonl` after `.9.jsonl`, compared as a number instead of by file name).
+- A tool that throws now answers with an `is_error` tool result instead of closing the connection, and its `tool_result` row is recorded, so the transcript keeps a matched `tool_use` / `tool_result` pair.
+- One owner-sidecar lookup per written row (the effective session id was resolved three times per row).
+
 ### Android AppBot: recorded flows
 
 - `flow save NAME --last N` turns what was just done into a `.flow` file; `flow run NAME` does it again on the phone with no model, stops at the first step that does not fit, asks for password blanks each time, and needs `--confirm` for a send, pay or delete step.
