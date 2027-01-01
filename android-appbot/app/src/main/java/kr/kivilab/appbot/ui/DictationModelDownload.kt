@@ -26,15 +26,27 @@ internal object DictationModelDownload {
     private val lock = Mutex()
     private val streamingLock = Mutex()
 
-    suspend fun prepare(context: Context): Boolean = withContext(Dispatchers.IO) {
+    /** Default startup: ensure only the models the wkhush-only path uses (the Silero VAD detector). */
+    suspend fun prepare(context: Context): Boolean =
+        prepareRequired(context, DictationCanaryModels.defaultRequired)
+
+    /** Explicit external-ASR opt-in only: also ensure the pinned whisper.cpp model. */
+    suspend fun prepareExternalAsr(context: Context): Boolean =
+        prepareRequired(context, DictationCanaryModels.externalAsrRequired)
+
+    private suspend fun prepareRequired(context: Context, required: List<OfflineWhisperSession.Model>): Boolean = withContext(Dispatchers.IO) {
         val check = { coroutineContext.ensureActive() }
         lock.withLock {
             val root = context.noBackupFilesDir.toPath().resolve("offline-models")
             try {
                 Files.createDirectories(root)
-                Files.isDirectory(root, NOFOLLOW_LINKS) &&
-                    ensure(root, DictationCanaryModels.asr, DictationCanaryModels.asrSource, check) &&
-                    ensure(root, DictationCanaryModels.vad, DictationCanaryModels.vadSource, check)
+                Files.isDirectory(root, NOFOLLOW_LINKS) && required.all { model ->
+                    when (model) {
+                        DictationCanaryModels.asr -> ensure(root, model, DictationCanaryModels.asrSource, check)
+                        DictationCanaryModels.vad -> ensure(root, model, DictationCanaryModels.vadSource, check)
+                        else -> false
+                    }
+                }
             } catch (_: IOException) { false }
             catch (_: SecurityException) { false }
         }
