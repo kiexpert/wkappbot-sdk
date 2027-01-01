@@ -339,7 +339,11 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         // browser_need_human on slot 2..9 asks the home tab strip for that numbered tab: never stays off Home.
-        if (intent.hasExtra(BrowserController.EXTRA_SLOT) && screen != Screen.CONSENT && screen != Screen.PLAY_DISCLOSURE) screen = Screen.HOME
+        // Consumed once (removed) so a rotation/recreate with the same intent does not jump back to Home again.
+        if (intent.hasExtra(BrowserController.EXTRA_SLOT)) {
+            if (screen != Screen.CONSENT && screen != Screen.PLAY_DISCLOSURE) screen = Screen.HOME
+            intent.removeExtra(BrowserController.EXTRA_SLOT)
+        }
         val hasDebugUpdateOverride = intent.hasExtra("debug_update_base_url")
         applyDebugIntentOverrides(intent)
         if (hasDebugUpdateOverride && DeviceChecks.isDebugBuild(this)) {

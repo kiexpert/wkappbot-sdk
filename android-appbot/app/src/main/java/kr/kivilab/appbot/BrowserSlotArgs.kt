@@ -40,7 +40,7 @@ internal object BrowserSlotArgs {
 
     /** The refusal for a numbered slot with no open tab: which slot, and how to open it. */
     fun notOpen(slot: Int): String =
-        "$NOT_OPEN: no browser tab is open in slot $slot; open it with browser_open {\"url\": ..., \"slot\": $slot}"
+        "$NOT_OPEN: no browser tab in slot $slot (open it with browser_open {\"url\": ..., \"slot\": $slot})"
 
     /** Refuses (throws) a numbered slot with no live page. Slot 1 is never refused here: it is created on demand. */
     fun requireOpen(slot: Int, isOpen: (Int) -> Boolean) {

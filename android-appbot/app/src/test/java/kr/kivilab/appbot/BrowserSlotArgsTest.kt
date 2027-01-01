@@ -37,7 +37,8 @@ class BrowserSlotArgsTest {
     }
 
     @Test fun slotMustBeAJsonIntegerFromOneToNine() {
-        val bad: List<Any> = listOf(0, -1, 10, 42, 2.0, 2.5, "2", true, JSONObject.NULL, JSONObject())
+        val bad: List<Any> = listOf(0, -1, 10, 42, 2.0, 2.5, "2", "abc", true, JSONObject.NULL, JSONObject(),
+            Long.MAX_VALUE, Long.MIN_VALUE)
         for (v in bad) {
             val msg = refusal { BrowserSlotArgs.parse(JSONObject().put("slot", v)) }
             assertEquals("slot=$v", BrowserSlotArgs.BAD, msg)
@@ -49,7 +50,7 @@ class BrowserSlotArgsTest {
         for (slot in 2..9) {
             val msg = refusal { BrowserSlotArgs.target(JSONObject().put("slot", slot)) { false } }
             assertTrue(msg, msg.startsWith("slot_not_open"))
-            assertTrue(msg, msg.contains("slot $slot"))
+            assertTrue(msg, msg.contains("no browser tab in slot $slot"))
             assertTrue(msg, msg.contains("browser_open"))
         }
         // No live-tab answer at all is a refusal too (fail closed), never an assumption that something is open.
@@ -203,16 +204,46 @@ class BrowserSlotArgsTest {
         val controller = source("BrowserController.kt")
         assertTrue(controller.contains("fun openSlot(ctx: Context, url: String, slot: Int, controlReturn: ((Int) -> Unit)? = null): JSONObject"))
         assertTrue(controller.contains("if (slot == 1) return open(ctx, url, controlReturn)"))
+        assertTrue(controller.contains("val checked = BrowserOpenRoute.checkedUrl(url) ?: error(\"url must be http(s) or data:text/html\")"))
         assertTrue(controller.contains("return openCdp(ctx, BrowserOpenRoute(checked, slot), controlReturn)"))
         assertTrue(controller.contains("fun slotOpen(slot: Int): Boolean = onMain"))
+        // A numbered slot that closed between the tool's check and the WebView lookup still answers slot_not_open.
+        assertTrue(controller.contains("check(slot !in gone) { if (slot == 1) PAGE_DIED else BrowserSlotArgs.notOpen(slot) }"))
+        assertTrue(controller.contains("else extra[slot]?.let { it.view to it.owner } ?: error(BrowserSlotArgs.notOpen(slot))"))
         val needHuman = controller.substring(controller.indexOf("fun needHuman("), controller.indexOf("const val EXTRA_SLOT"))
         assertTrue(needHuman.contains("extra[slot]?.takeIf { slot !in gone } ?: error(BrowserSlotArgs.notOpen(slot))"))
         assertTrue(needHuman.contains("openSlotRequest.value = slot"))
+        assertTrue(needHuman.contains("if (openSlotRequest.value == slot) openSlotRequest.value = null"))
         assertTrue(needHuman.contains("Intent(ctx, MainActivity::class.java)"))
         assertTrue(needHuman.contains(".putExtra(EXTRA_SLOT, slot)"))
-        // The URL rule of a numbered slot is the same as cdp open's: http(s) or data:text/html, no credentials.
-        val route = source("BrowserOpenRoute.kt")
-        assertTrue(route.contains("fun checkedUrl(url: String): String?"))
+        // The intent extra is consumed once, so a rotation/recreate does not force Home again.
+        assertTrue(source("MainActivity.kt").contains("intent.removeExtra(BrowserController.EXTRA_SLOT)"))
         println("PASS numberedSlotOpenAndNeedHumanTargetThatSlot")
+    }
+
+    /** The URL rule shared by cdp open and browser_open on slot 2..9: http(s) or data:text/html, no credentials. */
+    @Test fun theNumberedSlotUrlRuleIsTheCdpOpenRule() {
+        assertNotNull(BrowserOpenRoute.checkedUrl("https://example.com/a?b=1#c"))
+        assertNotNull(BrowserOpenRoute.checkedUrl("http://example.com/"))
+        assertNotNull(BrowserOpenRoute.checkedUrl("data:text/html,%3Ctitle%3Ex%3C/title%3E"))
+        for (bad in listOf("", "file:///x", "content://x/y", "javascript:alert(1)", "intent://x#Intent;end",
+            "https://u@a.test/", "https://u:pw@a.test/", "https://a.test/x y", "https://", "https://a.test/\n",
+            "https://a.test/" + "a".repeat(4100))) {
+            assertNull("checkedUrl(${bad.take(30)})", BrowserOpenRoute.checkedUrl(bad))
+            assertNull(BrowserOpenRoute.parse(listOf("cdp", "open", bad)))
+        }
+        println("PASS theNumberedSlotUrlRuleIsTheCdpOpenRule")
+    }
+
+    /** Snapshot refs and delta state live in each page's own window, so one slot cannot read or move another's refs. */
+    @Test fun snapshotRefsAndDeltaStateLiveInEachPagesOwnWindow() {
+        val dom = File("src/main/assets/browser/dom.js").readText(Charsets.UTF_8)
+        val snapshot = File("src/main/assets/browser/snapshot.js").readText(Charsets.UTF_8)
+        assertTrue(dom.contains("window.__wkSnap || (window.__wkSnap =") && dom.contains("window.__wkDom"))
+        assertTrue(snapshot.contains("window.__wkSnapOpts"))
+        // BrowserTools holds only the page scripts: no ref table shared between slots.
+        val tools = source("BrowserTools.kt")
+        assertTrue(tools.contains("private val scripts = ConcurrentHashMap<String, String>()"))
+        println("PASS snapshotRefsAndDeltaStateLiveInEachPagesOwnWindow")
     }
 }
