@@ -34,6 +34,8 @@ internal class OfflineDictationPipeline(
     private val liveTextNow: (Any) -> String? = { null },
     /** Additive reason counters beside [onSubmitted]: they never replace or change what those totals count. */
     private val onReason: (DictationLiveStats.Reason) -> Unit = {},
+    /** Outcome of the Whisper-vs-SenseVoice final arbitration ([DictationFusion]); counted separately from [onReason]. */
+    private val onFusion: (DictationFusion.Outcome) -> Unit = {},
     /** How many times the phrase repeated in the last folded final ([foldRepeatedFinal]); the text itself is never passed. */
     private val onRepeatCollapsed: (Int) -> Unit = {},
     candidateOutput: WkHushRank15Capture.Output? = null,
@@ -64,6 +66,8 @@ internal class OfflineDictationPipeline(
         ) : Observation {
             /** Set by the pipeline just before the hand-off: this decode's time limit, 0 = none. */
             var limitMs: Int = 0
+            /** Set by the recognizer when this sentence's live row words came from the whole-clip window engine (SenseVoice). */
+            var liveWindowWords: Boolean = false
             /** Diagnostic only, measured on the final queue thread (appbot-offline-final): the last decode gave no text after reaching [limitMs]. */
             @Volatile var limitHit: Boolean = false
                 private set
@@ -276,7 +280,8 @@ internal class OfflineDictationPipeline(
         }
         // Whisper can fill a short final with the same phrase over and over: keep the phrase once when it is faster
         // than a person can say it. The audio length is the decoded sentence's own.
-        val folded = foldRepeatedFinal(decoded.endpoint.text, final.pending.pcm.size * 1000L / SAMPLE_RATE_HZ)
+        val audioMs = final.pending.pcm.size * 1000L / SAMPLE_RATE_HZ
+        val folded = foldRepeatedFinal(decoded.endpoint.text, audioMs)
         val text = folded.text
         if (folded.repeats > 0) {
             onReason(DictationLiveStats.Reason.COLLAPSED_REPEAT_LOOP)
@@ -287,8 +292,30 @@ internal class OfflineDictationPipeline(
             archiveFromLive(final)
             return
         }
-        onFinalText(final.key, text)
         val probe = decoded.probe
+        // Very low Whisper token confidence against a sane whole-clip SenseVoice reading: arbitration, never a decode change.
+        val fusion = DictationFusion.decide(text, probe?.evidence, live, final.pending.liveWindowWords, audioMs)
+        if (fusion?.outcome == DictationFusion.Outcome.SENSE_VOICE_USED) {
+            onFusion(DictationFusion.Outcome.SENSE_VOICE_USED)
+            try {
+                // Counted as an ordinary final (finals), not as the decode-failure fallback finals_from_live_words.
+                submitToArchive(current, final.key, final.order,
+                    Observation.Endpoint(fusion.text, OfflineDictationResults.Evidence.CONFIRMED_REVIEW),
+                    fromLive = false, clipPcm = final.pending.pcm, clipCount = final.pending.pcm.size)
+            } finally { finished(final) }
+            return
+        }
+        var altForReview: String? = null
+        when (fusion?.outcome) {
+            DictationFusion.Outcome.WHISPER_WITH_ALT ->
+                if (canary?.keepsAlternatives() == true) {
+                    altForReview = fusion?.altText
+                    onFusion(DictationFusion.Outcome.WHISPER_WITH_ALT)
+                } else onFusion(DictationFusion.Outcome.WHISPER_KEPT) // no review store: no alt was kept
+            DictationFusion.Outcome.WHISPER_KEPT -> onFusion(DictationFusion.Outcome.WHISPER_KEPT)
+            else -> Unit // null (no comparison) or SENSE_VOICE_USED handled above
+        }
+        onFinalText(final.key, text)
         val identity = if (probe != null) results.retryIdentity(final.key) else null
         val result = try { submitToArchive(current, final.key, final.order, decoded.endpoint.copy(text = text),
             clipPcm = final.pending.pcm, clipCount = final.pending.pcm.size) }
@@ -297,7 +324,7 @@ internal class OfflineDictationPipeline(
         if (routeCurrent(current) && canary?.mayProbe() == true) {
             canary.admit(identity, final.pending.pcm, final.pending.pcm.size, probe,
                 allowAcousticHint = keepingUpNow(refresh = true),
-                optionalCurrent = { routeCurrent(current) && keepingUpNow() })
+                optionalCurrent = { routeCurrent(current) && keepingUpNow() }, altText = altForReview)
         }
     }
 
