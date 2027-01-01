@@ -59,7 +59,7 @@ object BrowserController {
     private val extra = linkedMapOf<Int, ExtraPage>()
     private val _extraTabs = mutableStateListOf<ExtraTab>()
     internal val extraTabs: List<ExtraTab> get() = _extraTabs
-    /** A "show this slot" request from a home activity card or the mini lens; the home tab strip reads it and selects that tab. */
+    /** A "show this slot" request from a home activity card, the mini lens or a slot notification card; the home tab strip reads it and selects that tab. */
     internal val openSlotRequest = mutableStateOf<Int?>(null)
     /** Wall-clock time (epoch ms) each browser slot was last used, for the home activity cards. Main thread only. */
     private val slotUsedAtMs = mutableMapOf<Int, Long>()
@@ -67,6 +67,8 @@ object BrowserController {
     private var visibleExtra: Int? = null
     private val sdkStatus = mutableStateOf<TabStatus?>(null) // slot 1; null until something was asked of it
     private val sdkHeld = mutableStateOf(false)
+    /** Application context for the slot notification cards; set by [view] and [openCdp] (main thread). */
+    private var appCtx: Context? = null
     internal val sdkTabStatus: TabStatus? get() = if (sdkHeld.value) TabStatus.HELD else sdkStatus.value
     private const val PASSWORD_PROBE = "!!document.querySelector('input[type=password]')"
     private val gone = mutableSetOf<Int>() // slots whose page process died and were not opened again. Main thread only.
@@ -159,6 +161,7 @@ object BrowserController {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun view(ctx: Context): WebView {
+        appCtx = ctx.applicationContext
         web?.let { return it }
         updateDebugging()
         val w = WebView(ctx.applicationContext)
@@ -199,6 +202,7 @@ object BrowserController {
         hasRequestedNavigation = false
         ownership.resumeAgent()
         sdkStatus.value = TabStatus.FAILED
+        notifySlot(v, 1, TabStatus.FAILED)
         _sdkGeneration.intValue++
         updateDebugging()
         onSdkPageGone?.invoke()
@@ -254,15 +258,29 @@ object BrowserController {
         nav(v).let { it.active = false; it.asked = 0L } // onPageStarted of this load turns it on again
         val load = PageLoad(PageLoad.isJump(v.url, url), url)
         loads[v] = load
-        setStatus(v, TabStatus.LOADING)
+        setStatus(v, TabStatus.LOADING, url)
         v.loadUrl(url)
         return load
     }
 
     /** Main thread only. */
-    private fun setStatus(v: WebView, s: TabStatus) {
-        if (v === web) sdkStatus.value = s
-        else extra.values.firstOrNull { it.view === v }?.let { publish(it, it.tab.copy(status = s)) }
+    private fun setStatus(v: WebView, s: TabStatus, urlOverride: String? = null) {
+        if (v === web) { sdkStatus.value = s; notifySlot(v, 1, s, urlOverride) }
+        else extra.values.firstOrNull { it.view === v }?.let { publish(it, it.tab.copy(status = s)); notifySlot(v, it.tab.id, s, urlOverride) }
+    }
+
+    /**
+     * Tells the slot's notification card what the page is doing. The card is built from the cleaned
+     * domain/title only; the SDK tab's own home page is not browser work and stays out of the shade.
+     */
+    private fun notifySlot(v: WebView, slot: Int, status: TabStatus, urlOverride: String? = null) {
+        val ctx = appCtx ?: return
+        val url = urlOverride ?: v.url
+        if (slot == 1 && url.orEmpty().startsWith(SDK_HOME)) {
+            BrowserSlotNotifications.closed(ctx, 1)
+            return
+        }
+        BrowserSlotNotifications.update(ctx, slot, url, if (urlOverride == null) v.title else null, extra[slot]?.tab?.label, status)
     }
 
     /** Main thread only. The only writer of the tab list after a tab was added. */
@@ -302,7 +320,7 @@ object BrowserController {
             page.view.evaluateJavascript(TabProbe.SCRIPT) {
                 if (extra[page.tab.id] !== page) return@evaluateJavascript
                 when (TabProbe.verdict(it)) {
-                    TabProbe.Verdict.LOGIN -> publish(page, page.tab.copy(status = TabStatus.LOGIN))
+                    TabProbe.Verdict.LOGIN -> { publish(page, page.tab.copy(status = TabStatus.LOGIN)); notifySlot(page.view, page.tab.id, TabStatus.LOGIN) }
                     TabProbe.Verdict.CLOSE -> if (expired(page)) closeExtraTab(page.tab.id)
                     TabProbe.Verdict.KEEP -> {}
                 }
@@ -355,11 +373,15 @@ object BrowserController {
     }
 
     private fun updateDebugging() { // called after every ownership change, so the tabs' holder is refreshed here too
+        val sdkWasHeld = sdkHeld.value
         sdkHeld.value = humanReason != null
+        if (sdkWasHeld != sdkHeld.value && sdkStatus.value != null) {
+            web?.let { notifySlot(it, 1, if (sdkHeld.value) TabStatus.HELD else sdkStatus.value ?: TabStatus.LOADING) }
+        }
         extra.values.forEach {
             val held = it.owner.ownerReason != null
             if (held) it.seen = true
-            if (held != it.tab.held) { it.touch(); publish(it, it.tab.copy(held = held)) }
+            if (held != it.tab.held) { it.touch(); publish(it, it.tab.copy(held = held)); notifySlot(it.view, it.tab.id, if (held) TabStatus.HELD else it.tab.status) }
         }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG && humanReason == null && extra.values.none { it.owner.ownerReason != null })
     }
@@ -457,6 +479,7 @@ object BrowserController {
     }
 
     internal fun openCdp(ctx: Context, route: BrowserOpenRoute, controlReturn: ((Int) -> Unit)? = null): JSONObject {
+        appCtx = ctx.applicationContext
         if (route.slot == 1) return open(ctx, route.url, controlReturn, route.mode).put("tabId", "sdk").put("slot", 1).put("created", false)
         closeAgedTabs(keep = route.slot)
         val opened = onMain {
@@ -481,6 +504,7 @@ object BrowserController {
                 noteSlotUse(id)
                 current.seen = visibleExtra == id // a new address from the agent: unseen again, unless it is on screen
                 publish(current, tab.copy(held = current.tab.held))
+                BrowserSlotNotifications.update(ctx, id, route.url, null, tab.label, TabStatus.LOADING)
                 return@onMain Opened(id, false, current.view, load, target, modeOf(ctx, id))
             }
             val page = WebView(ctx.applicationContext)
@@ -508,6 +532,7 @@ object BrowserController {
             noteSlotUse(id)
             val insertion = _extraTabs.indexOfFirst { it.id > id }
             if (insertion < 0) _extraTabs.add(tab) else _extraTabs.add(insertion, tab)
+            BrowserSlotNotifications.update(ctx, id, route.url, null, tab.label, TabStatus.LOADING)
             Opened(id, true, page, load, target, modeOf(ctx, id))
         }
         val (id, created, view, load, target, mode) = opened
@@ -530,7 +555,12 @@ object BrowserController {
 
     /** Ask the home tab strip to show [slot] in front (2..9 = numbered tabs, 1 = the SDK tab). */
     internal fun requestOpenSlot(slot: Int) {
-        if (slot >= 1) openSlotRequest.value = slot
+        if (slot >= 1) onMain { openSlotRequest.value = slot }
+    }
+
+    /** Drop a pending lens request (the tab closed, the launch failed, or the owner must stay on consent). */
+    internal fun clearOpenSlotRequest(slot: Int? = null) = onMain {
+        if (slot == null || openSlotRequest.value == slot) openSlotRequest.value = null
     }
 
     /** Marks [slot] as just used by the owner (a tab strip tap), so the home activity cards put it first. */
@@ -593,6 +623,7 @@ object BrowserController {
 
     internal fun closeExtraTab(id: Int) = onMain {
         if (visibleExtra == id) visibleExtra = null
+        if (openSlotRequest.value == id) openSlotRequest.value = null
         val page = extra.remove(id)
         if (page != null) {
             pending.release(page.view)
@@ -607,8 +638,19 @@ object BrowserController {
             _extraTabs.removeAll { it.id == id }
             slotUsedAtMs.remove(id)
             BrowserLens.onTabClosed(id)
+            appCtx?.let { BrowserSlotNotifications.closed(it, id) }
             updateDebugging()
         }
+    }
+
+    /** The notification card's close action: closes one numbered tab. The SDK tab (slot 1) is never closed. */
+    internal fun closeSlot(slot: Int) = onMain { if (slot != 1) closeExtraTab(slot) }
+
+    /** Re-posts a card for every live slot (notifications switched back on after an opt-out). */
+    internal fun resyncSlotNotifications() = onMain {
+        if (appCtx == null) return@onMain
+        web?.let { notifySlot(it, 1, if (sdkHeld.value) TabStatus.HELD else sdkStatus.value ?: return@let) }
+        extra.values.forEach { notifySlot(it.view, it.tab.id, if (it.tab.held) TabStatus.HELD else it.tab.status) }
     }
 
     /**
@@ -813,9 +855,15 @@ object BrowserController {
         else{Object.getOwnPropertyDescriptor(p,'value').set.call(e,${q(text)})}
         e.dispatchEvent(new Event('input',{bubbles:true}));return 'typed'})()""", 15_000, slot, dataOnly), "typed")
 
+    /** Where the last screenshot came from: `frame`, `onscreen` or `fallback` (see [ShotFrames.Source]). */
+    @Volatile internal var lastShotSource: String = ""
+
     /** PNG of the current page, base64, whether or not it is on screen (see [BrowserShot]). */
-    fun screenshot(ctx: Context, slot: Int = 1, dataOnly: Boolean = false): String =
-        BrowserShot.png(ctx, onMain { target(ctx, slot, dataOnly).first })
+    fun screenshot(ctx: Context, slot: Int = 1, dataOnly: Boolean = false): String {
+        val shot = BrowserShot.png(ctx, onMain { target(ctx, slot, dataOnly).first })
+        lastShotSource = shot.source
+        return shot.png
+    }
 
     /** The screenshot, refused while a sensitive field is on the page. */
     fun guardedScreenshot(ctx: Context, slot: Int = 1): String {

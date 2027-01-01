@@ -139,14 +139,12 @@ internal object DictationStatus {
              queue: DictationQueueSnapshot? = null,
              stereoMode: () -> DictationStereoTrial.Mode? = { null },
                         stereoDiagnostic: () -> StereoCaptureContract.StartupDiagnostic? = { null },
-             detail: () -> JSONObject? = { null },
-             externalAsr: Boolean = false): JSONObject =
+             detail: () -> JSONObject? = { null }): JSONObject =
         result(route, available, phase, {
             modelState(available, phase) {
                 val root = context.noBackupFilesDir.toPath().resolve("offline-models")
-                // Default (wkhush-only) needs only the Silero VAD detector; the whisper.cpp ASR model is opt-in only.
-                val required = if (externalAsr) DictationCanaryModels.externalAsrRequired else DictationCanaryModels.defaultRequired
-                Files.isDirectory(root, NOFOLLOW_LINKS) && required.all { model ->
+                // Shipped dictation needs only the Silero VAD detector; the whisper.cpp ASR model is never needed.
+                Files.isDirectory(root, NOFOLLOW_LINKS) && DictationCanaryModels.defaultRequired.all { model ->
                     val path = root.resolve(model.sha256 + ".model")
                     Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) == model.size
                 }

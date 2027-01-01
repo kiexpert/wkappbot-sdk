@@ -16,9 +16,8 @@ class DictationLiveReportTest {
     private fun inputs(saved: List<DictationLiveReport.Sentence>? = listOf(DictationLiveReport.Sentence(900, "저장문장")),
         active: Boolean = true, mode: DictationStereoTrial.Mode? = DictationStereoTrial.Mode.VERIFIED_STEREO,
         model: DictationLiveReport.Model = DictationLiveReport.Model(null, 100, 100, true),
-        backlog: DictationBacklogMonitor.Level = DictationBacklogMonitor.Level.KEEPING_UP,
-        asrMode: DictationAsrPolicy.Mode = DictationAsrPolicy.Mode.EXTERNAL_ASR_OPT_IN) =
-        DictationLiveReport.Inputs(model, true, active, mode, backlog, false, stats.snapshot(), saved, 7, clock, asrMode = asrMode)
+        backlog: DictationBacklogMonitor.Level = DictationBacklogMonitor.Level.KEEPING_UP) =
+        DictationLiveReport.Inputs(model, true, active, mode, backlog, false, stats.snapshot(), saved, 7, clock)
 
     @Test fun snapshotCountsRevisionsAgeAndSentences() {
         stats.start()
@@ -111,7 +110,7 @@ class DictationLiveReportTest {
         assertEquals("처리 상태: 일부 입력 누락", lost.getString("processing_status"))
     }
 
-    @Test fun streamingRecognizerIsCountedAndIdleHasAReason() {
+    @Test fun streamingRecognizerIsCountedAndShippedModeIsAlwaysOffByPolicy() {
         var calls = 0
         var engine: StreamingAsr? = null
         val asr = object : StreamingAsr {
@@ -126,12 +125,12 @@ class DictationLiveReportTest {
             inputs(active = active, model = DictationLiveReport.Model(null, 0, 200, ready)).copy(engineLoaded = loaded)) { null }
             .getJSONObject("live_stream")
         assertTrue(read(active = false).isNull("streams_begun"))
+        assertEquals("dictation_off", read(active = false).getString("idle_reason"))
+        // Shipped policy: an active session without an open stream is always external_asr_off.
+        assertEquals("external_asr_off", read().getString("idle_reason"))
+        assertEquals("external_asr_off", read(loaded = false, ready = false).getString("idle_reason"))
         stats.start()
         assertFalse(stream.begin()) // no engine: nothing begun
-        assertEquals("model_absent", read(loaded = false, ready = false).getString("idle_reason"))
-        assertEquals("engine_not_loaded", read(loaded = false).getString("idle_reason"))
-        assertEquals("waiting_for_speech", read().getString("idle_reason"))
-        assertEquals("dictation_off", read(active = false).getString("idle_reason"))
         engine = asr
         assertTrue(stream.begin())
         val pcm = ShortArray(320)
@@ -143,7 +142,7 @@ class DictationLiveReportTest {
         assertNull(stream.frame(pcm, 0, 320, null)) // counted once
         assertTrue(stream.failed)
         val after = read()
-        assertEquals("last_stream_failed", after.getString("idle_reason"))
+        assertEquals("external_asr_off", after.getString("idle_reason"))
         assertEquals(1L, after.getLong("streams_begun"))
         assertEquals(1L, after.getLong("word_updates"))
         assertEquals(1L, after.getLong("failures"))

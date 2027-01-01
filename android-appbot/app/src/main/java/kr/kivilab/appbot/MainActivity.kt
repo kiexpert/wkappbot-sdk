@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.Display
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -58,6 +59,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** True while MainActivity is the top resumed activity; app_focus polls it to prove AppBot really came to the front. */
         @Volatile var topResumed = false
+        /** Display of MainActivity's window while it is top resumed: 0 = phone screen, DeX/external displays are other ids. */
+        @Volatile var topResumedDisplay = Display.INVALID_DISPLAY
         private const val KEY_DISCLOSURE_SHOWN = "disclosure_shown"
         private const val KEY_PLAY_DISCLOSURE_ACCEPTED = "play_disclosure_accepted"
         private const val KEY_CODE_ASKED = "code_asked"
@@ -134,6 +137,8 @@ class MainActivity : ComponentActivity() {
         }
         // a recreated screen gets its old launch intent again: what that launch forced has already happened
         applyDebugIntentOverrides(intent, firstCreation = savedInstanceState == null)
+        requestSlotFromNotification(intent)
+        BrowserSlotNotifications.sweepOrphans(this)
         scheduleUpdateChecks()
         GateClient.resume(this) // the app gate, when the owner turned it on earlier
         // Automatic path prepares a verified cache and ordinary notice only.
@@ -281,6 +286,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         dictationForeground = true
         topResumed = true
+        topResumedDisplay = windowDisplayId()
         homeTextVisible = true
         OwnPage.current.secure = { window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0 }
         OwnPage.current.report(OwnPage.RESUMED, true)
@@ -301,6 +307,7 @@ class MainActivity : ComponentActivity() {
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
         super.onTopResumedActivityChanged(isTopResumedActivity)
         topResumed = isTopResumedActivity
+        topResumedDisplay = if (isTopResumedActivity) windowDisplayId() else Display.INVALID_DISPLAY
         if (isTopResumedActivity) scheduleFirstSetup()
         else {
             unscheduleFirstSetup()
@@ -331,6 +338,7 @@ class MainActivity : ComponentActivity() {
         dictationForeground = false
         super.onPause()
         topResumed = false
+        topResumedDisplay = Display.INVALID_DISPLAY
         homeTextVisible = false
         OwnPage.current.report(OwnPage.RESUMED, false)
         ticking = false
@@ -359,7 +367,26 @@ class MainActivity : ComponentActivity() {
             if (intent.getBooleanExtra("debug_update_metadata_only", false)) UpdateManager.checkMetadata(this)
             else UpdateManager.checkNow(this, automatic = intent.getBooleanExtra("debug_update_automatic_stage", false))
         }
+        // A slot card or lens tap asked for a tab to be shown: make sure the home tab strip is the screen that receives it.
+        // Only THIS intent carrying the card's extra moves the screen; a leftover request or any other intent does not.
+        if (requestSlotFromNotification(intent)) screen = Screen.HOME
+        // A lens tap asked for a tab to be shown: leave the consent screens alone, open the home tab strip
+        // from the other home screens, and drop the request where the strip cannot be shown.
+        if (BrowserController.openSlotRequest.value != null) {
+            when (screen) {
+                Screen.AI_NOTIFICATIONS, Screen.DICTATION_RECORDS, Screen.ACTIVITY_SLOT, Screen.ACTIVITY_SESSION -> screen = Screen.HOME
+                Screen.PLAY_DISCLOSURE, Screen.CONSENT -> BrowserController.clearOpenSlotRequest()
+                else -> {}
+            }
+        }
         refreshAll()
+    }
+
+    /** The display the window is on (0 = phone screen; a DeX monitor has its own id), or INVALID_DISPLAY when unknown. */
+    private fun windowDisplayId(): Int {
+        // Activity.getDisplay() is API 30+; the decor view's display is the fallback on older releases.
+        val id = if (Build.VERSION.SDK_INT >= 30) display?.displayId else window?.decorView?.display?.displayId
+        return id?.takeIf { it >= 0 } ?: Display.INVALID_DISPLAY
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
@@ -752,6 +779,16 @@ class MainActivity : ComponentActivity() {
         if (intent?.hasExtra("debug_skip_ad_fixture_mode") == true) {
             YoutubeSkipAd.setDebugFixtureMode(this, intent.getBooleanExtra("debug_skip_ad_fixture_mode", false))
         }
+    }
+
+    /** A browser slot card opened AppBot: HomeSdkTabs shows that slot's tab when Home mounts. */
+    private fun requestSlotFromNotification(intent: Intent?): Boolean {
+        if (screen == Screen.CONSENT || screen == Screen.PLAY_DISCLOSURE) return false // consent comes first
+        val slot = intent?.getIntExtra(BrowserSlotNotifications.EXTRA_SLOT, 0) ?: 0
+        if (!BrowserSlotNotificationCore.validSlot(slot)) return false
+        intent?.removeExtra(BrowserSlotNotifications.EXTRA_SLOT)
+        BrowserController.requestOpenSlot(slot)
+        return true
     }
 
     private fun scheduleUpdateChecks() {

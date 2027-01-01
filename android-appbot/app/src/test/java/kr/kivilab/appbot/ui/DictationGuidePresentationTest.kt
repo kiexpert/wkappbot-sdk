@@ -3,74 +3,68 @@ package kr.kivilab.appbot.ui
 import org.junit.Assert.*
 import org.junit.Test
 import kr.kivilab.appbot.ui.DictationForegroundGate.Phase
-import kr.kivilab.appbot.ui.DictationBacklogMonitor.Level
 import kr.kivilab.appbot.ui.DictationStereoTrial.Mode
 
+/** Owner direction 2027-01-02: the Guide line is the microphone phase only (plus
+ * preparation or a real failure). Route names, queue states and weak-signal counters
+ * are not drawn on the shorthand-only dictation screen. */
 class DictationGuidePresentationTest {
-    @Test fun activeMonoFallbackShowsReasonAndQuietQueueInSingleLine() {
-        val line = DictationGuidePresentation.summary(Phase.ACTIVE, Level.BEHIND, Mode.FALLBACK_ROUTED_DEVICE_NULL)
-        assertEquals("마이크 활성 · 모노(경로 없음) · 처리 중", line.text)
+    @Test fun activeLineIsOnlyTheMicrophonePhase() {
+        val line = DictationGuidePresentation.summary(Phase.ACTIVE, Mode.MONO)
+        assertEquals("마이크 활성", line.text)
+        assertEquals("마이크 활성", line.detail)
         assertFalse(line.error)
-        assertTrue(line.detail.contains("모델 준비됨"))
-        assertTrue(line.detail.contains("스테레오 연결 경로 정보 없음 · 모노 복귀"))
-        assertTrue(line.detail.contains("순차 처리 중"))
-        assertFalse(line.text.contains("\n"))
     }
-    @Test fun stereoIsCaptureEvidenceAndChannelZeroRecognitionOnly() {
-        val line = DictationGuidePresentation.summary(Phase.ACTIVE, Level.KEEPING_UP, Mode.VERIFIED_STEREO)
-        assertEquals("마이크 활성 · 스테레오·인식0번 · 정상", line.text)
-        assertTrue(line.detail.contains("스테레오 캡처 확인 · 인식은 채널 0"))
-        val pending = DictationGuidePresentation.summary(Phase.ACTIVE, Level.KEEPING_UP, Mode.CHECKING_CHANNELS)
-        assertTrue(pending.text.contains("채널 확인 중")); assertFalse(pending.text.contains("스테레오"))
-    }
-    @Test fun allFixedRouteModesRemainHonestAndHaveFullDetail() {
+
+    @Test fun routeNamesAndQueueStatesNeverReachTheScreenLine() {
         for (mode in Mode.entries) {
-            val line = DictationGuidePresentation.summary(Phase.ACTIVE, Level.KEEPING_UP, mode)
-            assertTrue(mode.name, line.detail.contains(mode.displayKorean()))
-            assertFalse(mode.name, line.text.contains("\n"))
-            if (mode.name.startsWith("FALLBACK_")) assertTrue(mode.name, line.text.contains("모노("))
-            if (mode.name.startsWith("TRYING")) assertTrue(mode.name, line.text.contains("확인 중"))
-        }
-    }
-    @Test fun lossRemainsVisibleEvenAfterStopAndNoStaleRouteOrPressure() {
-        val off = DictationGuidePresentation.summary(Phase.OFF, Level.LOST, Mode.VERIFIED_STEREO)
-        assertEquals("마이크 비활성 · 입력 누락", off.text)
-        assertTrue(off.error); assertFalse(off.detail.contains("스테레오"))
-        val quiet = DictationGuidePresentation.summary(Phase.OFF, Level.BEHIND, Mode.MONO)
-        assertEquals("마이크 비활성", quiet.text); assertFalse(quiet.error)
-    }
-    @Test fun deniedAndFailedCaptureNeverClaimActiveMicrophone() {
-        for (mode in listOf(Mode.MONO_OPEN_FAILED, Mode.INPUT_SECURITY_DENIED)) {
-            val line = DictationGuidePresentation.summary(Phase.ACTIVE, Level.KEEPING_UP, mode)
-            assertTrue(line.error); assertFalse(line.text.contains("마이크 활성")); assertFalse(line.text.contains("정상"))
-        }
-    }
-    @Test fun terminalFailureEvidenceIsVisibleWithoutClaimingActiveOrRetainingStaleRoute() {
-        for (phase in listOf(Phase.OFF, Phase.STOPPING)) {
-            for (mode in listOf(Mode.INPUT_SECURITY_DENIED, Mode.MONO_OPEN_FAILED)) {
-                val line = DictationGuidePresentation.summary(phase, Level.LOST, mode)
-                assertTrue(line.error); assertTrue(line.text.contains("직전 실패:"))
-                assertTrue(line.detail.contains(mode.displayKorean())); assertTrue(line.text.contains("입력 누락"))
-                assertFalse(line.text.contains("마이크 활성")); assertFalse(line.text.contains("정상"))
-            }
-            for (mode in listOf(null, Mode.VERIFIED_STEREO, Mode.MONO, Mode.FALLBACK_ROUTED_DEVICE_NULL)) {
-                val line = DictationGuidePresentation.summary(phase, Level.BEHIND, mode)
-                assertFalse(line.error); assertFalse(line.text.contains("스테레오")); assertFalse(line.text.contains("모노"))
-                assertFalse(line.text.contains("직전 실패")); assertFalse(line.text.contains("처리 중"))
+            val active = DictationGuidePresentation.summary(Phase.ACTIVE, mode)
+            assertFalse(mode.name, active.text.contains("모노"))
+            assertFalse(mode.name, active.text.contains("스테레오"))
+            assertFalse(mode.name, active.text.contains("정상"))
+            assertFalse(mode.name, active.text.contains("처리 중"))
+            assertFalse(mode.name, active.text.contains("인식0번"))
+            assertFalse(mode.name, active.text.contains("\n"))
+            if (mode != Mode.INPUT_SECURITY_DENIED && mode != Mode.MONO_OPEN_FAILED) {
+                assertEquals(mode.name, "마이크 활성", active.text)
+                assertFalse(mode.name, active.error)
             }
         }
     }
-    @Test fun pendingPreparationAndUnknownRouteStayTruthful() {
-        val model = DictationGuidePresentation.summary(Phase.OFF, Level.KEEPING_UP, null, "모델 준비 중")
-        assertEquals("마이크 비활성 · 모델 준비 중", model.text)
-        val route = DictationGuidePresentation.summary(Phase.ACTIVE, Level.KEEPING_UP, null)
-        assertEquals("마이크 활성 · 경로 미확정 · 정상", route.text)
-        assertFalse(route.text.contains("모노")); assertFalse(route.text.contains("스테레오"))
+
+    @Test fun offAndPreparingKeepOnlyThePhaseAndPreparationLabel() {
+        assertEquals("마이크 비활성", DictationGuidePresentation.summary(Phase.OFF, Mode.MONO).text)
+        val preparing = DictationGuidePresentation.summary(Phase.OFF, null, "모델 준비 중")
+        assertEquals("마이크 비활성 · 모델 준비 중", preparing.text)
+        assertFalse(preparing.error)
+        val connection = DictationGuidePresentation.summary(Phase.OFF, Mode.MONO, "연결 준비 중")
+        assertEquals("마이크 비활성 · 연결 준비 중", connection.text)
     }
-    @Test fun emptyArchivePlaceholderOnlyWhenNoVisibleLiveOrArchiveRows() {
-        assertTrue(DictationGuidePresentation.showEmptyArchive(false, false))
-        assertFalse(DictationGuidePresentation.showEmptyArchive(false, true))
-        assertFalse(DictationGuidePresentation.showEmptyArchive(true, false))
-        assertFalse(DictationGuidePresentation.showEmptyArchive(true, true))
+
+    @Test fun startingAndStoppingAreTheOnlyPhaseWords() {
+        assertEquals("마이크·모델 준비 중", DictationGuidePresentation.summary(Phase.STARTING, null).text)
+        assertEquals("속삭속기 중지 중", DictationGuidePresentation.summary(Phase.STOPPING, null).text)
+    }
+
+    @Test fun deniedAndFailedCaptureNeverClaimAnActiveMicrophone() {
+        for (mode in listOf(Mode.INPUT_SECURITY_DENIED, Mode.MONO_OPEN_FAILED)) {
+            val line = DictationGuidePresentation.summary(Phase.ACTIVE, mode)
+            assertEquals("마이크 중단", line.text)
+            assertTrue(line.error)
+            assertFalse(line.text.contains("마이크 활성"))
+        }
+    }
+
+    @Test fun terminalFailureStaysVisibleAsGuidance() {
+        val denied = DictationGuidePresentation.summary(Phase.OFF, Mode.INPUT_SECURITY_DENIED)
+        assertEquals("마이크 비활성 · 직전 실패: 입력 접근 거부", denied.text)
+        assertTrue(denied.error)
+        val open = DictationGuidePresentation.summary(Phase.OFF, Mode.MONO_OPEN_FAILED)
+        assertEquals("마이크 비활성 · 직전 실패: 모노 열기 실패", open.text)
+        assertTrue(open.error)
+        // A healthy route never leaves a stale failure or route name after stop.
+        val off = DictationGuidePresentation.summary(Phase.OFF, Mode.VERIFIED_STEREO)
+        assertEquals("마이크 비활성", off.text)
+        assertFalse(off.error)
     }
 }

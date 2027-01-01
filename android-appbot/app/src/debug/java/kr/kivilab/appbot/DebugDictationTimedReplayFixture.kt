@@ -47,7 +47,7 @@ internal fun DebugDictationTimedReplayFixture() {
     LaunchedEffect("track-d") { delay(18_000); dRevision = true }
 
     val active = DictationLiveRows.SourceState.ACTIVE
-    fun view(text: String) = LocalCaptionPreview.View("", text)
+    fun view(text: String) = LocalCaptionPreview.View(text, "")
     fun progress(code: String) = DictationLiveProgress.collecting(5, code)
     val a = DictationLiveRows.Row("fixture-a", view(if (aRevision)
         "The morning train arrives at the central station. Please keep a ticket ready."

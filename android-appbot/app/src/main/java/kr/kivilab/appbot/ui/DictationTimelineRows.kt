@@ -1,67 +1,28 @@
 package kr.kivilab.appbot.ui
 
-import android.database.sqlite.SQLiteException
-import android.os.SystemClock
-import android.os.CancellationSignal
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.collect
-import kr.kivilab.appbot.McpServer
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.PlatformTextStyle
-import androidx.compose.ui.text.style.LineHeightStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kr.kivilab.appbot.R
 
 @Composable
 internal fun DictationNoiseSummaryRow(summary: String, folded: Boolean, memoStyle: TextStyle,
@@ -80,6 +41,15 @@ internal fun DictationStatusEventRow(event: DictationStatusEvents.Event, count: 
         style = memoStyle, softWrap = true)
 }
 
+/**
+ * One line of pure shorthand (owner direction 2027-01-02): the recognized Hangul text
+ * of this row, or the whisper-token code of its still-unread acoustic audio. A row with
+ * recognized text never repeats a token beside it; a row with neither draws nothing
+ * (no waiting/collecting placeholder, no speaker placeholder label, no guess text).
+ *
+ * [stageLabels] and [acousticEvidence] are kept for existing debug-fixture callers; the
+ * shorthand screen does not draw them.
+ */
 @Composable
 internal fun DictationLiveSourceRow(
     row: DictationLiveRows.Row,
@@ -89,57 +59,24 @@ internal fun DictationLiveSourceRow(
     acousticEvidence: DictationAcousticEvidence.View? = null,
     unassignedTail: DictationLiveProgress? = null,
 ) {
+    val line = DictationShorthandPresentation.liveLine(row, unassignedTail) ?: return
     val color = MaterialTheme.colorScheme.onSurfaceVariant
-    val neutralShadow = if (row.streamId == null) dictationNeutralShadow(memoStyle) else null
-    val tentativeShadow = if (row.streamId == null) dictationNeutralShadow(memoStyle, color) else null
-    val progress = row.displayProgress()
-    val pending = !row.hasText
-    val line = if (pending) DictationChatPresentation.pending(progress, row.displaySpeakerLabel()) else DictationChatPresentation.live(row)
-    val attached = DictationChatPresentation.attachedAcoustic(row)
-    val unassignedCode = unassignedTail?.takeIf { it.stage == DictationLiveProgress.Stage.UNCLASSIFIED }
-        ?.let(DictationChatPresentation::displayAcoustic)
-    val rhythm = DictationChatPresentation.rhythmLabel(row.progress)
-    val running = stageLabels.takeIf { !row.hasSpeakerHint }.orEmpty()
-    val label = when (line.state) {
-        DictationChatPresentation.State.PARTIAL -> stringResource(R.string.dictation_live_unconfirmed)
-        DictationChatPresentation.State.UNCLASSIFIED -> stringResource(R.string.dictation_unclassified_live)
-        DictationChatPresentation.State.WAITING -> stringResource(R.string.dictation_waiting_live)
-        DictationChatPresentation.State.COLLECTING -> stringResource(R.string.dictation_collecting_live,
-            checkNotNull(progress).tenths / 10, progress.tenths % 10)
-        else -> stringResource(R.string.dictation_decoding_live)
-    }
-    val spatialLabel = acousticEvidence?.let { stringResource(R.string.dictation_acoustic_space_unresolved) }
-    // Visible text carries only the newest acoustic code; every status word stays in stateDescription.
-    val tail = DictationChatPresentation.liveTail(row, unassignedTail)
-    val visibleTentative = when {
-        pending -> tail?.let(DictationChatPresentation::shownCode)
-            ?: if (line.acoustic) DictationChatPresentation.shownCode(line.tentative) else line.tentative
-        else -> line.tentative + (tail?.let { " " + DictationChatPresentation.shownCode(it) } ?: "")
-    }
+    val foreground = if (line.token) color else LocalContentColor.current
+    val shadow = dictationNeutralShadow(memoStyle, foreground)
     // One actual composable and scroll state for progress/partial transitions.
     val scroll = rememberDictationTailScroll()
-    val tag = if (spatialLabel == null) Modifier else Modifier.testTag("dictation_acoustic_space_unresolved")
-    Row(modifier.fillMaxWidth().testTag(if (pending) "local_dictation_live_progress" else "local_dictation_live_preview")
-        .semantics { stateDescription = (listOfNotNull(label, "음향 속기 코드".takeIf { line.acoustic || attached != null }, spatialLabel, "미확정 음향 · 화자 미배정".takeIf { unassignedCode != null }, rhythm, "미확정 음향".takeIf { line.state == DictationChatPresentation.State.UNCLASSIFIED && !row.hasSpeakerHint }) + running).distinct().joinToString(" · ") }, verticalAlignment = Alignment.CenterVertically) {
-        // The name is never part of the horizontal scroll, even while stages run.
-        // Move the acoustic marker with its entire scrollable code, not the name.
-        val fixedPrefix = if (line.acoustic) line.prefix.removeSuffix("=") else line.prefix
-        Text(fixedPrefix, modifier = Modifier.testTag("local_dictation_live_speaker_label"),
-            color = color, style = memoStyle.copy(shadow = tentativeShadow),
+    val tag = if (line.token) "local_dictation_live_progress" else "local_dictation_live_preview"
+    Row(modifier.fillMaxWidth().testTag(tag)
+        .semantics { stateDescription = if (line.token) "속삭토큰" else "인식된 글자" },
+        verticalAlignment = Alignment.CenterVertically) {
+        DictationLeftEllipsis(scroll, memoStyle, color)
+        Text(line.text, modifier = Modifier.weight(1f).testTag("dictation_live_horizontal_body")
+            .horizontalScroll(scroll).semantics {
+                stateDescription = if (scroll.value >= scroll.maxValue) "최신 부분" else "이전 부분"
+            },
+            color = if (line.token) color else Color.Unspecified,
+            style = if (shadow != null) memoStyle.copy(shadow = shadow) else memoStyle,
             maxLines = 1, softWrap = false)
-        if (row.view.words.isNotEmpty()) {
-            DictationLiveLanes(row.view.words, memoStyle, color, neutralShadow, tentativeShadow, Modifier.weight(1f), tail)
-        } else {
-            DictationLeftEllipsis(scroll, memoStyle, color)
-            Text(buildAnnotatedString {
-                withStyle(SpanStyle(shadow = neutralShadow)) { append(line.stable) }
-                withStyle(SpanStyle(color = color, shadow = tentativeShadow)) { append(visibleTentative) }
-            }, modifier = Modifier.weight(1f).testTag("dictation_live_horizontal_body")
-                .horizontalScroll(scroll).semantics {
-                    stateDescription = if (scroll.value >= scroll.maxValue) "최신 부분" else "이전 부분"
-                }.then(tag),
-                style = memoStyle, maxLines = 1, softWrap = false)
-        }
     }
 }
 
@@ -161,7 +98,7 @@ internal fun dictationNeutralShadow(style: TextStyle, foreground: Color =
 @Composable
 internal fun DictationLiveProgressRow(
     progress: DictationLiveProgress?,
-    memoStyle: androidx.compose.ui.text.TextStyle,
+    memoStyle: TextStyle,
     acousticEvidence: DictationAcousticEvidence.View? = null,
     stageLabels: List<String> = emptyList(),
 ) {

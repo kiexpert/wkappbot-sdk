@@ -33,13 +33,16 @@ class HomeActivityCardsInitializeTest {
     private val notify = AiNotificationCore(
         resolver = object : PairingResolver { override fun <T> withCaller(token: String, base: String?, task: (AiPairing) -> T): T? = registry.withNamed(token, task) },
         ownPackage = { "test" }, sendGate = { null }, onWakeQueued = { _, _ -> })
+    private var crashOn: String? = null
     private val backend = object : McpBackend {
         override val debuggable = true
         override fun gateBypassed() = true
         override fun serverVersion() = "t"
         override fun toolList() = JSONArray()
-        override fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?) =
-            JSONObject().put("ok", true).put("tool", name)
+        override fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject {
+            if (name == crashOn) throw IllegalStateException("the tool body crashed")
+            return JSONObject().put("ok", true).put("tool", name)
+        }
         override fun observeUnpaired(token: String, publicBase: String, toolCall: Boolean) {}
         override fun codeWait(owner: String, service: String, timeoutMs: Long) = JSONObject()
         override fun coreBudget(request: String): String? = null
@@ -74,6 +77,27 @@ class HomeActivityCardsInitializeTest {
         sessions.open(SessionLog.ownerKey(tok)).also { sendInitialize(it, client, claudeSid, tok) }
 
     private fun cards() = ActivityCardCore.build(emptyList(), emptyList(), ActivityRecorder.sessions())
+
+    @Test fun aToolThatThrowsStillLeavesItsCardWithTheFailedCall() {
+        // #1800 makes a throwing tool answer an is_error tool result; #1805's finally still ends its card call,
+        // so the failed call leaves a session card (tool count 1, recent call marked failed) instead of vanishing.
+        crashOn = "core_status"
+        val session = open("claude-code")
+        val params = JSONObject().put("name", "core_status").put("arguments", JSONObject())
+        val reply = dispatcher.dispatch(JSONObject().put("jsonrpc", "2.0").put("id", 2).put("method", "tools/call").put("params", params).toString(),
+            token, sessionHeader = session)!!
+        crashOn = null
+        val result = reply.getJSONObject("result")
+        assertTrue("a throwing tool answers an is_error tool result", result.optBoolean("isError", false))
+        assertTrue(result.getJSONArray("content").getJSONObject(0).getString("text").startsWith("internal error: IllegalStateException"))
+        val card = cards().single()
+        assertEquals(ActivityCardCore.Kind.AI_SESSION, card.kind)
+        assertEquals("도구 1회 · 최근 core_status", card.detail)
+        val seat = ActivityRecorder.sessions().single()
+        assertEquals(1, seat.toolCount)
+        assertEquals(1, seat.recent.size)
+        assertTrue("the failed call is noted as an error", !seat.recent[0].ok)
+    }
 
     @Test fun anInitializedSessionWithNoToolCallIsNotACard() {
         // A verified session that only initialized is remembered but never becomes a card (no orphan/empty cards).

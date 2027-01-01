@@ -22,22 +22,23 @@ class DictationModelDownloadTest {
         assertEquals("ggml-silero-v6.2.0.bin", pinned.vadSource.path.substringAfterLast('/'))
         assertTrue(DictationModelDownload.allowed(pinned.asrSource))
         assertTrue(DictationModelDownload.allowed(pinned.vadSource))
-        // Default startup (wkhush-only) needs only the Silero VAD detector; whisper.cpp is opt-in only.
+        // Shipped dictation needs only the Silero VAD detector; whisper.cpp is never downloaded or opened.
         assertEquals(listOf(pinned.vad), pinned.defaultRequired)
-        assertEquals(listOf(pinned.asr, pinned.vad), pinned.externalAsrRequired)
         assertEquals(1L, pinned.downloadMegabytes)
-        assertEquals(191L, pinned.externalAsrDownloadMegabytes)
+        assertFalse(pinned.asr in pinned.defaultRequired)
+        assertTrue(pinned.vad in pinned.defaultRequired)
     }
 
-    @Test fun defaultRequiredExcludesWhisperAsrModel() {
+    @Test fun legacyExternalAsrOptInNeverActivatesExternalAsr() {
         val pinned = DictationCanaryModels
-        assertTrue(pinned.asr !in pinned.defaultRequired)
-        assertTrue(pinned.vad in pinned.defaultRequired)
-        assertEquals(DictationAsrPolicy.Mode.WKHUSH_ONLY, DictationAsrPolicy.mode(false))
-        assertEquals(DictationAsrPolicy.Mode.EXTERNAL_ASR_OPT_IN, DictationAsrPolicy.mode(true))
-        assertFalse(DictationAsrPolicy.needsWhisperAsrModel(DictationAsrPolicy.Mode.WKHUSH_ONLY))
-        assertTrue(DictationAsrPolicy.needsWhisperAsrModel(DictationAsrPolicy.Mode.EXTERNAL_ASR_OPT_IN))
-        assertTrue(DictationAsrPolicy.needsVadModel(DictationAsrPolicy.Mode.WKHUSH_ONLY))
+        assertFalse(DictationAsrPolicy.externalAsrActive(false))
+        assertFalse(DictationAsrPolicy.externalAsrActive(true))
+        assertFalse(DictationAsrPolicy.externalAsrActive(true, "external_asr_opt_in"))
+        assertFalse(DictationAsrPolicy.needsWhisperAsrModel())
+        assertTrue(DictationAsrPolicy.needsVadModel())
+        assertEquals(listOf(pinned.vad), pinned.defaultRequired)
+        assertEquals(1L, DictationAsrPolicy.downloadMegabytes)
+        assertEquals("wkhush_only", DictationAsrPolicy.WIRE_NAME)
     }
 
     @Test fun onlyTrustedHttpsEndpoints() {

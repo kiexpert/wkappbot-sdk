@@ -24,8 +24,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import kr.kivilab.appbot.ui.DictationBacklogMonitor
-import kr.kivilab.appbot.ui.DictationCaptureRouteLabel
 import kr.kivilab.appbot.ui.DictationCaptureStopControl
 import kr.kivilab.appbot.ui.DictationCompactFeed
 import kr.kivilab.appbot.ui.DictationCompactGuideHeader
@@ -33,7 +31,6 @@ import kr.kivilab.appbot.ui.DictationForegroundGate
 import kr.kivilab.appbot.ui.DictationGuidePresentation
 import kr.kivilab.appbot.ui.DictationLiveRows
 import kr.kivilab.appbot.ui.DictationLiveSourceRow
-import kr.kivilab.appbot.ui.DictationQueueStateLabel
 import kr.kivilab.appbot.ui.DictationStereoTrial
 import kr.kivilab.appbot.ui.HomeDictationCardFrame
 import kr.kivilab.appbot.ui.LocalCaptionPreview
@@ -41,7 +38,8 @@ import kr.kivilab.appbot.ui.dictationMemoStyle
 
 /** Before/after comparison on one actual Compose screen, same 360dp width,
  * same two CJK rows, same active control and same font scale. The legacy
- * composition is the r1499 compact layout; no microphone or model is used. */
+ * composition is the r1499 compact layout; no microphone or model is used.
+ * The compact side is the shorthand-only fixed-width (monospace + tabular figures) screen. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun DebugDictationDensityFixture() {
@@ -50,12 +48,11 @@ internal fun DebugDictationDensityFixture() {
     var failure by remember { mutableStateOf<DictationStereoTrial.Mode?>(null) }
     val density = LocalDensity.current.density
     val phase = DictationForegroundGate.Phase.ACTIVE
-    val backlog = DictationBacklogMonitor.Level.BEHIND
     val route = DictationStereoTrial.Mode.FALLBACK_ROUTED_DEVICE_NULL
     val facts = listOf(
-        DictationLiveRows.Row("density-a", LocalCaptionPreview.View("", "첫째 시험 문장"),
+        DictationLiveRows.Row("density-a", LocalCaptionPreview.View("첫째 시험 문장", ""),
             sourceState = DictationLiveRows.SourceState.ACTIVE, speakerLabel = "화자 1"),
-        DictationLiveRows.Row("density-b", LocalCaptionPreview.View("", "둘째 시험 문장"),
+        DictationLiveRows.Row("density-b", LocalCaptionPreview.View("둘째 시험 문장", ""),
             sourceState = DictationLiveRows.SourceState.ACTIVE, speakerLabel = "화자 2"),
     )
     val control: @Composable () -> Unit = { DictationCaptureStopControl(true, phase, false, true, true) {} }
@@ -69,18 +66,15 @@ internal fun DebugDictationDensityFixture() {
                 val memo = dictationMemoStyle(compact)
                 if (compact) {
                     HomeDictationCardFrame("속삭속기", null, header = {
-                        if (failure == null) DictationCompactGuideHeader("속삭속기", DictationGuidePresentation.summary(phase, backlog, route), control)
+                        if (failure == null) DictationCompactGuideHeader("속삭속기", DictationGuidePresentation.summary(phase, route), control)
                         else DictationCompactGuideHeader("속삭속기", DictationGuidePresentation.summary(
-                            DictationForegroundGate.Phase.OFF, DictationBacklogMonitor.Level.LOST, failure))
+                            DictationForegroundGate.Phase.OFF, failure))
                     }) {
                         DictationCompactFeed(facts, renderLive = { row ->
                             Box(Modifier.fillMaxWidth().testTag("fixture_density_row_${row.streamId}")) {
                                 DictationLiveSourceRow(row, memo)
                             }
-                        }) {
-                            if (DictationGuidePresentation.showEmptyArchive(false, facts.isNotEmpty()))
-                                Text(stringResource(R.string.dictation_home_empty), Modifier.testTag("fixture_density_empty"))
-                        }
+                        }) {}
                     }
                 } else {
                     // Published r1499 exact layout structure and typography.
@@ -90,8 +84,10 @@ internal fun DebugDictationDensityFixture() {
                                 Text("마이크 활성 · 모델 준비됨", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
                                 control()
                             }
-                            DictationQueueStateLabel(phase, backlog)
-                            DictationCaptureRouteLabel(route)
+                            Text("처리 상태: 정상 범위", style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.testTag("fixture_density_old_queue"))
+                            Text("모노(경로 없음)", style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.testTag("fixture_density_old_route"))
                         }
                         Column(Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.dictation_orientation_reference), style = memo)
