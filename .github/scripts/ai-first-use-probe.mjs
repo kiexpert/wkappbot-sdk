@@ -22,7 +22,10 @@ const clean = (s) => s.replace(/[^\x20-\x7e\n]/g, "").split("\n").map((l) => l.t
 let bad = 0;
 async function one(r) {
   const p = shimOf(r.name);
-  if (!p) { console.log("NOTE " + r.name + ": no shim (the machine already has this program)"); return; }
+  if (!p) {   // only a program the machine already has may lack a shim
+    const has = spawnSync(win ? "where" : "which", [r.name], { encoding: "utf8" }).status === 0; if (!has) bad++;
+    console.log((has ? "NOTE " : "FAIL ") + r.name + (has ? ": no shim, the machine already has this program" : ": no shim was laid")); return;
+  }
   const a = await call(p, ["--version"], 900000), b = a.rc === 0 ? await call(p, ["--version"], 120000) : null;
   const still = existsSync(p), ok = a.rc === 0 && b.rc === 0 && !/installing|running the installer|downloading/.test(b.err);
   if (!ok) bad++;

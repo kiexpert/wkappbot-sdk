@@ -44,5 +44,5 @@ jobs:
           PKG="$(npm root -g)/wkappbot-code"; CFG="$T/ocfg"
           node "$PKG/bin/wkappbot-code.js" --version
           node "$PKG/bin/wkappbot-code.js" install --config-dir "$CFG" --no-npm --no-bin --no-harness --no-skills --no-terminal > "$T/install.log" 2>&1; echo "install rc $?"
-          grep -E "cli-shim" "$T/install.log" | cut -c1-400
+          grep -E "cli-?shim|failed" "$T/install.log" | cut -c1-400 || echo "no shim line in the install log"
           node sdk/.github/scripts/ai-first-use-probe.mjs "$PKG" "$CFG"
