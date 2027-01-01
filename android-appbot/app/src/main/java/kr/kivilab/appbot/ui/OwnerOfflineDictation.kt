@@ -251,6 +251,7 @@ internal class OwnerOfflineDictation private constructor() {
                             },
                             onSubmitted = DictationLiveStats.current::submitted,
                             onReason = DictationLiveStats.current::reason,
+                            onFusion = DictationLiveStats.current::fusion,
                             onRepeatCollapsed = DictationLiveStats.current::repeatCollapsed,
                             onBacklog = { DictationBacklog.level = it },
                             onCaptureEnded = { run.requestStop() },

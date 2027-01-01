@@ -14,6 +14,7 @@ import android.webkit.JsResult
 import android.webkit.WebChromeClient
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.CookieManager
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,7 +49,8 @@ object BrowserController {
     private val navTracks = mutableMapOf<WebView, NavTrack>() // main-frame navigations. Main thread only.
     private fun nav(v: WebView): NavTrack = navTracks.getOrPut(v) { NavTrack() }
     private val ownership = BrowserOwnership()
-    private data class Opened(val id: Int, val created: Boolean, val view: WebView, val load: PageLoad)
+    private data class Opened(val id: Int, val created: Boolean, val view: WebView, val load: PageLoad,
+        val target: String, val mode: BrowserMode)
     private data class ExtraPage(var tab: ExtraTab, val view: WebView, val owner: BrowserOwnership, var lastUsed: Long,
         var usedAt: Long = SystemClock.elapsedRealtime(),
         var seen: Boolean = false) { // the owner has looked at it or held it: age never closes it // lastUsed orders recycling; usedAt gives the age
@@ -85,6 +87,66 @@ object BrowserController {
     private const val W = 1080
     private const val H = 1920
 
+    // ---- Desktop mode (default on) and the http -> https upgrade -------------------------------------------------
+    private const val MODE_PREFS = "browser_mode"
+    private const val KEY_DESKTOP_DEFAULT = "desktop"
+    /** Explicit per-slot mode chosen by browser_open mode or cdp open --mode; a slot absent here uses the default. Main thread only. */
+    private val slotModes = mutableMapOf<Int, BrowserMode>()
+    /** Per-WebView http -> https upgrade loop guard. Main thread only. */
+    private val httpsGuards = mutableMapOf<WebView, HttpsUpgradeGuard>()
+
+    /** The default for slots without an explicit choice: desktop Chrome User-Agent unless the owner turned it off. */
+    internal fun isDesktopDefault(ctx: Context): Boolean = runCatching {
+        ctx.applicationContext.getSharedPreferences(MODE_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DESKTOP_DEFAULT, true)
+    }.getOrDefault(true)
+
+    /** `app_settings_set {"setting":"browser_desktop","enabled":...}`: stores the default and applies it to live tabs. */
+    internal fun setDesktopDefault(ctx: Context, enabled: Boolean) {
+        runCatching {
+            ctx.applicationContext.getSharedPreferences(MODE_PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_DESKTOP_DEFAULT, enabled).apply()
+        }
+        refreshModes(ctx)
+    }
+
+    internal fun defaultMode(ctx: Context): BrowserMode = if (isDesktopDefault(ctx)) BrowserMode.DESKTOP else BrowserMode.MOBILE
+
+    /** The mode [slot] uses: its explicit choice, else the default. */
+    internal fun modeOf(ctx: Context, slot: Int): BrowserMode = slotModes[slot] ?: defaultMode(ctx)
+
+    /** Sets a slot's mode (null = back to the default) and applies it to the slot's live WebView for its next load. */
+    internal fun setMode(ctx: Context, slot: Int, mode: BrowserMode?) = onMain {
+        if (mode == null) slotModes.remove(slot) else slotModes[slot] = mode
+        val v = if (slot == 1) web else extra[slot]?.view
+        if (v != null) applyMode(ctx, v, modeOf(ctx, slot))
+    }
+
+    /**
+     * Re-applies the default to every live WebView and drops per-slot choices, so the global switch always takes
+     * effect. A per-slot mode set by browser_open / cdp open --mode holds until the switch changes or the tab closes.
+     */
+    internal fun refreshModes(ctx: Context) = onMain {
+        slotModes.clear()
+        val mode = defaultMode(ctx)
+        web?.let { applyMode(ctx, it, mode) }
+        extra.values.forEach { p -> applyMode(ctx, p.view, mode) }
+    }
+
+    /**
+     * Applies [mode] to [v]'s WebView settings: the desktop Chrome User-Agent and wide viewport, or the WebView's
+     * own Android User-Agent and default viewport. JavaScript, DOM storage, cookies, file access and the secure
+     * flags are not touched here.
+     */
+    private fun applyMode(ctx: Context, v: WebView, mode: BrowserMode) {
+        val defaultUa = runCatching { WebSettings.getDefaultUserAgent(ctx.applicationContext) }.getOrNull()
+            ?: v.settings.userAgentString
+        v.settings.userAgentString = BrowserUserAgent.forMode(mode, defaultUa)
+        v.settings.useWideViewPort = BrowserUserAgent.useWideViewport(mode)
+        v.settings.loadWithOverviewMode = BrowserUserAgent.loadWithOverviewMode(mode)
+    }
+
+    private fun httpsGuard(v: WebView): HttpsUpgradeGuard = httpsGuards.getOrPut(v) { HttpsUpgradeGuard() }
+
     private fun <T> onMain(timeoutMs: Long = 30_000, block: () -> T): T {
         if (Looper.myLooper() == Looper.getMainLooper()) return block()
         val out = AtomicReference<Any?>(); val err = AtomicReference<Throwable?>()
@@ -102,6 +164,7 @@ object BrowserController {
         val w = WebView(ctx.applicationContext)
         w.settings.javaScriptEnabled = true
         w.settings.domStorageEnabled = true // persistent logins (localStorage) + cookies
+        applyMode(ctx, w, modeOf(ctx, 1))
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
         watchErrors(w)
@@ -130,6 +193,7 @@ object BrowserController {
         navTracks.remove(v)
         if (web !== v) return true // already thrown away
         gone.add(1)
+        httpsGuards.remove(v)
         web = null
         BrowserLens.onTabClosed(1)
         hasRequestedNavigation = false
@@ -154,12 +218,22 @@ object BrowserController {
         }
         override fun onPageFinished(v: WebView, url: String) {
             nav(v).active = false
+            if (nav(v).error == null) httpsGuards[v]?.onPageLanded() // a clean page ends the upgrade chain
             CookieManager.getInstance().flush()
             loads[v]?.finishCallback()
             settle(v)
         }
         override fun shouldOverrideUrlLoading(v: WebView, req: android.webkit.WebResourceRequest): Boolean {
-            if (req.isForMainFrame) nav(v).let { it.asked = System.nanoTime(); it.error = null }
+            if (req.isForMainFrame) {
+                nav(v).let { it.asked = System.nanoTime(); it.error = null }
+                // Cleartext stays off: a plain-http main-frame GET navigation or redirect goes to https instead.
+                val https = httpsGuard(v).decide(req.url?.toString(), mainFrame = true,
+                    nowMs = SystemClock.elapsedRealtime(), method = req.method)
+                if (https != null) {
+                    v.loadUrl(https)
+                    return true
+                }
+            }
             return false
         }
         override fun onReceivedError(v: WebView, req: android.webkit.WebResourceRequest, e: android.webkit.WebResourceError) {
@@ -376,25 +450,31 @@ object BrowserController {
     }
 
     internal fun openCdp(ctx: Context, route: BrowserOpenRoute, controlReturn: ((Int) -> Unit)? = null): JSONObject {
-        if (route.slot == 1) return open(ctx, route.url, controlReturn).put("tabId", "sdk").put("slot", 1).put("created", false)
+        if (route.slot == 1) return open(ctx, route.url, controlReturn, route.mode).put("tabId", "sdk").put("slot", 1).put("created", false)
         closeAgedTabs(keep = route.slot)
-        val (id, created, view, load) = onMain {
+        val opened = onMain {
             val id = BrowserTabSlots.select(route.slot, extra.values.map {
                 BrowserTabSlots.Slot(it.tab.id, it.lastUsed, visibleExtra == it.tab.id, it.owner.ownerReason != null)
             }) ?: error(BrowserTabSlots.refusal(route.slot))
             val tab = ExtraTab(id, if (CdpAdapter.isDataPage(route.url)) "data page" else java.net.URI(route.url).host.take(45))
             gone.remove(id)
             BrowserLens.onSlotWork(id)
+            if (route.mode != null) slotModes[id] = route.mode
+            val now = SystemClock.elapsedRealtime()
             val current = extra[id]
             if (current != null) {
-                val load = begin(current.view, route.url)
+                applyMode(ctx, current.view, modeOf(ctx, id))
+                val guard = httpsGuard(current.view)
+                guard.reset() // an explicit cdp open is a fresh navigation
+                val target = guard.decide(route.url, mainFrame = true, nowMs = now) ?: route.url
+                val load = begin(current.view, target)
                 current.owner.bindControlReturn(controlReturn?.let { callback -> { callback(id) } })
                 current.lastUsed = ++tabClock
                 current.touch()
                 noteSlotUse(id)
                 current.seen = visibleExtra == id // a new address from the agent: unseen again, unless it is on screen
                 publish(current, tab.copy(held = current.tab.held))
-                return@onMain Opened(id, false, current.view, load)
+                return@onMain Opened(id, false, current.view, load, target, modeOf(ctx, id))
             }
             val page = WebView(ctx.applicationContext)
             page.settings.javaScriptEnabled = true
@@ -403,11 +483,15 @@ object BrowserController {
             page.settings.allowContentAccess = false
             watchErrors(page)
             page.webViewClient = client()
+            applyMode(ctx, page, modeOf(ctx, id))
+            val guard = httpsGuard(page)
+            guard.reset() // an explicit cdp open is a fresh navigation
+            val target = guard.decide(route.url, mainFrame = true, nowMs = now) ?: route.url
             val load = try {
                 page.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
                 page.layout(0, 0, W, H)
-                begin(page, route.url)
+                begin(page, target)
             } catch (e: Exception) {
                 page.destroy()
                 throw e
@@ -417,18 +501,20 @@ object BrowserController {
             noteSlotUse(id)
             val insertion = _extraTabs.indexOfFirst { it.id > id }
             if (insertion < 0) _extraTabs.add(tab) else _extraTabs.add(insertion, tab)
-            Opened(id, true, page, load)
+            Opened(id, true, page, load, target, modeOf(ctx, id))
         }
+        val (id, created, view, load, target, mode) = opened
         val finished = load.done.await(45, TimeUnit.SECONDS)
         return onMain {
             loads.remove(view, load)
             val r = JSONObject().put("tabId", "web-$id").put("slot", id).put("created", created)
-                .put("finished", finished && !load.dropped)
+                .put("finished", finished && !load.dropped).put("mode", mode.id)
+            if (target != route.url) r.put("upgradedTo", target)
             val failed = load.error
             if (failed != null) r.put("error", failed)
             else {
                 if (load.httpStatus > 0) r.put("status", load.httpStatus)
-                PageLoad.redirectedTo(route.url, view.url)?.let { r.put("redirectedTo", it) }
+                PageLoad.redirectedTo(target, view.url)?.let { r.put("redirectedTo", it) }
                 r.put("title", view.title.orEmpty())
             }
             r
@@ -505,6 +591,8 @@ object BrowserController {
             pending.release(page.view)
             loads.remove(page.view)?.drop("the tab was closed")
             navTracks.remove(page.view)
+            httpsGuards.remove(page.view)
+            slotModes.remove(id)
             thrown.remove(page.view)
             (page.view.parent as? android.view.ViewGroup)?.removeView(page.view)
             page.view.setOnTouchListener(null)
@@ -516,22 +604,33 @@ object BrowserController {
         }
     }
 
-    /** Load [url], wait for the main-frame load, and report status / title / chat textarea. */
-    fun open(ctx: Context, url: String, controlReturn: ((Int) -> Unit)? = null): JSONObject {
+    /**
+     * Load [url], wait for the main-frame load, and report status / title / chat textarea. [mode] sets this tab's
+     * browser mode (desktop default / mobile); null keeps the slot's current choice. A public http:// URL is
+     * upgraded to https:// (cleartext stays off) and answered with `upgradedFrom`.
+     */
+    fun open(ctx: Context, url: String, controlReturn: ((Int) -> Unit)? = null, mode: BrowserMode? = null): JSONObject {
         require(url.startsWith("https://") || url.startsWith("http://") || url.startsWith("data:text/html")) { "url must be http(s) or data:text/html" }
+        var target = url
         val (page, load) = onMain {
             requireAgentControl()
             gone.remove(1)
             val v = view(ctx)
+            if (mode != null) slotModes[1] = mode
+            applyMode(ctx, v, modeOf(ctx, 1))
             noteSlotUse(1)
             BrowserLens.onSlotWork(1)
-            val load = begin(v, url)
+            val guard = httpsGuard(v)
+            guard.reset() // an explicit open is a fresh navigation
+            val next = guard.decide(url, mainFrame = true, nowMs = SystemClock.elapsedRealtime()) ?: url
+            target = next
+            val load = begin(v, next)
             ownership.bindControlReturn(controlReturn?.let { callback -> { callback(1) } })
             hasRequestedNavigation = true
             v to load
         }
         val lender = Lender(ctx, page, load)
-        val waited = StallWait.wait(url.startsWith("data:"), lender, SystemClock::elapsedRealtime)
+        val waited = StallWait.wait(target.startsWith("data:"), lender, SystemClock::elapsedRealtime)
         if (BuildConfig.DEBUG && waited.lent) lender.record(waited)
         val finished = waited.finished
         if (BuildConfig.DEBUG && !finished) logUnfinished(ctx, page, load)
@@ -545,12 +644,14 @@ object BrowserController {
             loads.remove(page, load)
             if (load.dropped) null else page.url
         }
-        val r = JSONObject().put("url", url).put("finished", finished && !load.dropped)
+        val r = JSONObject().put("url", target).put("finished", finished && !load.dropped)
+            .put("mode", onMain { modeOf(ctx, 1).id })
+        if (target != url) r.put("upgradedFrom", url)
         if (waited.lent) r.put("lent", true)
         // The load is not stopped: the page can still arrive after this answer.
         if (waited.stuck) r.put("stuck", true).put("stillLoading", true).put("progress", waited.progress)
         load.error?.let { return r.put("error", it) }
-        PageLoad.redirectedTo(url, landed)?.let { r.put("redirectedTo", it) }
+        PageLoad.redirectedTo(target, landed)?.let { r.put("redirectedTo", it) }
         // Navigation Timing L2 carries the main document's HTTP status (Chromium 109+).
         r.put("status", evalRaw(ctx, "(performance.getEntriesByType('navigation')[0]||{}).responseStatus||0").toIntOrNull() ?: 0)
         r.put("title", JSONObject("{\"t\":${evalRaw(ctx, "document.title")}}").optString("t"))

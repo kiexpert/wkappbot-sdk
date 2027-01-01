@@ -351,7 +351,7 @@ switch and in `/health`.
 | `dictation_status` | Read dictation state (same JSON as `dictation status`): live word model, engine, streaming counters, input mode, live rows, last sentences; recognized words only while the owner's "MCP 창 캡처 허용" switch is on |
 | `a11y_scroll` | Scroll forward or backward; the answer carries the fresh compact tree (refs usable at once) and `movedPx`, how far the list moved |
 | `global_action` | `back`, `home`, `recents`, `notifications`, `quick_settings`, `power_dialog`, `lock_screen` |
-| `browser_open` | Open an http(s) URL in the in-app browser (offscreen Chromium WebView, logins persist); returns status, title, `hasTextarea` |
+| `browser_open` | Open an http(s) URL in the in-app browser (offscreen Chromium WebView, logins persist). Desktop mode is the default (desktop Chrome User-Agent carrying the WebView's Chrome version + wide viewport); optional `mode: "mobile"` uses the WebView's own Android User-Agent for that tab. A public `http://` URL is upgraded to `https://` and answers `upgradedFrom`. Returns `mode`, status, title, `hasTextarea` |
 | `browser_eval` | Run JavaScript in the in-app browser page |
 | `browser_snapshot` | Numbered refs for the page's links, buttons and fields (password, one-time code and card values hidden); waits for a page load and DOM changes to settle; `delta: true` returns only what changed (`reset: true` after a navigation) |
 | `browser_find` | Match snapshot entries by case-insensitive text or regular expression (`query`, `regex`, `role`, `limit`) and return only the matching lines with refs |
@@ -379,7 +379,7 @@ typing, Enter, or send fallback. Existing AppBot keyboard actions are unchanged.
 
 The app opens on **안내** (the existing setup and status screen). **SDK** first displays the official SDK site in the same AppBot WebView, unless the browser already has a page. Touch the page to take control; touch the active SDK tab again to return control to AppBot without navigating or clearing cookies. While the owner has control, browser tools do not run. This is one WebView, not a separate browser session for each app tab.
 
-`wkappbot_cli` also accepts `browser open|eval|screenshot|type|click|show|human ...` and `youtube skip` (presses YouTube's Skip control: node, then clickable ancestor, then clickable owner by bounds, then a gesture tap).
+`wkappbot_cli` also accepts `browser open <url> [desktop|mobile]|eval|screenshot|type|click|show|human ...` and `youtube skip` (presses YouTube's Skip control: node, then clickable ancestor, then clickable owner by bounds, then a gesture tap). `app_settings_set {"setting":"browser_desktop","enabled":false}` turns the in-app browser's default desktop mode off (see `docs/browser-desktop-mode.md`).
 
 After an in-app update the app reopens itself with no notification (direct start under the display-over-other-apps exemption, finished by the accessibility service on rebind if refused). A brand-new first install cannot self-launch; use the installer's Open button.
 

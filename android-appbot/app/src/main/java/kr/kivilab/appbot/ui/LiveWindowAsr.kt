@@ -14,6 +14,7 @@ internal class LiveWindowAsr(
     private val worker: Executor,
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : StreamingAsr {
+    override val wholeClipWindow: Boolean get() = true
     private val lock = Object()
     private var pcm = ShortArray(RATE * 4)
     private var count = 0
@@ -52,6 +53,10 @@ internal class LiveWindowAsr(
     private class Late(val utterance: Long, val cut: Int, val fixed: List<StreamingAsr.Token>, val tell: (List<StreamingAsr.Token>) -> Unit)
     private var late: Late? = null
 
+    /** True when the last [finish] had no read of the ended utterance still running. */
+    private var lastFinishComplete = true
+    override val finishComplete: Boolean get() = synchronized(lock) { lastFinishComplete }
+
     override fun finish(): List<StreamingAsr.Token> = finish {}
 
     /** One last read of the whole utterance, for at most [FINISH_MS]; the newest words are returned either way. A read of
@@ -67,6 +72,7 @@ internal class LiveWindowAsr(
             rethrow()
         }
         if (running && reading == utterance) this.late = Late(utterance, cut, fixed, late)
+        lastFinishComplete = !running
         shown
     }
 
@@ -77,6 +83,7 @@ internal class LiveWindowAsr(
         nextAt = 0 // a slow read of one speaker never silences the next one
         fixed = emptyList(); shown = emptyList()
         failure = null
+        lastFinishComplete = true
         quietest = Double.MAX_VALUE
         levels.clear()
     }

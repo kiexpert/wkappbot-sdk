@@ -2,10 +2,11 @@ package kr.kivilab.appbot
 
 import java.net.URI
 
-/** AppBot's portable command, not a raw remote CDP listener. */
-internal data class BrowserOpenRoute(val url: String, val slot: Int) {
+/** AppBot's portable command, not a raw remote CDP listener. [mode] null keeps the slot's current browser mode. */
+internal data class BrowserOpenRoute(val url: String, val slot: Int, val mode: BrowserMode? = null) {
     companion object {
-        const val USAGE = "사용법: wkappbot cdp open <http(s) or data:text/html URL> [--tab 0..9 | --new-tab [0..9]] (typed argv)"
+        const val USAGE = "사용법: wkappbot cdp open <http(s) or data:text/html URL> [--tab 0..9 | --new-tab [0..9]] [--mode desktop|mobile] (typed argv)"
+        private const val TAB_RANGE = "탭 번호는 0~9 한 자리이고, 옵션 뒤에는 그것만 올 수 있어요"
 
         /**
          * Why a `cdp open` was not accepted, then the usage line. The URL is never repeated: it may carry a password.
@@ -23,29 +24,77 @@ internal data class BrowserOpenRoute(val url: String, val slot: Int) {
                     "http, https, data:text/html 주소만 열어요"
                 !CdpAdapter.isDataPage(url) && u?.rawUserInfo != null -> "URL에 사용자 이름이나 비밀번호를 넣을 수 없어요"
                 !CdpAdapter.isDataPage(url) && u?.host == null -> "URL에 호스트 이름이 없어요"
-                args.size == 3 -> "URL을 읽을 수 없어요"
-                args[3] !in setOf("--tab", "--new-tab") -> "모르는 옵션이에요 (--tab, --new-tab만 돼요)"
-                else -> "탭 번호는 0~9 한 자리이고, 옵션 뒤에는 그것만 올 수 있어요"
+                else -> flagRefusal(args.drop(3)) ?: "URL을 읽을 수 없어요"
             }
             return "cdp open 거절: $why. $USAGE"
         }
 
-        fun parse(args: List<String>): BrowserOpenRoute? {
-            if (args.take(2) != listOf("cdp", "open") || args.size !in 3..5) return null
-            val slot = when {
-                args.size == 3 -> 1
-                args.size == 4 && args[3] == "--new-tab" -> 0
-                args.size == 5 && args[3] in setOf("--new-tab", "--tab") ->
-                    args[4].singleOrNull()?.takeIf { it in '0'..'9' }?.digitToInt() ?: return null
-                else -> return null
+        /** Why the options after the URL are not accepted, or null when they are. */
+        private fun flagRefusal(rest: List<String>): String? {
+            var i = 0
+            var sawSlot = false
+            var sawMode = false
+            while (i < rest.size) {
+                when (rest[i]) {
+                    "--tab" -> {
+                        if (sawSlot) return "탭 옵션은 하나만 쓸 수 있어요"
+                        rest.getOrNull(i + 1)?.singleOrNull()?.takeIf { it in '0'..'9' } ?: return TAB_RANGE
+                        sawSlot = true
+                        i += 2
+                    }
+                    "--new-tab" -> {
+                        if (sawSlot) return "탭 옵션은 하나만 쓸 수 있어요"
+                        sawSlot = true
+                        val next = rest.getOrNull(i + 1)
+                        i += if (next?.singleOrNull()?.takeIf { it in '0'..'9' } != null) 2 else 1
+                    }
+                    "--mode" -> {
+                        if (sawMode) return "모드 옵션은 하나만 쓸 수 있어요"
+                        if (BrowserMode.parse(rest.getOrNull(i + 1)) == null) return "모드는 desktop 또는 mobile만 돼요"
+                        sawMode = true
+                        i += 2
+                    }
+                    else -> return "모르는 옵션이에요 (--tab, --new-tab, --mode만 돼요)"
+                }
             }
+            return null
+        }
+
+        fun parse(args: List<String>): BrowserOpenRoute? {
+            if (args.take(2) != listOf("cdp", "open") || args.size < 3) return null
             val url = args[2]
             if (url.length !in 1..4096 || url.any { it.isWhitespace() || it.isISOControl() }) return null
-            // data:text/html (percent-encoded, no whitespace) opens a local test page with an opaque origin.
-            if (CdpAdapter.isDataPage(url)) return BrowserOpenRoute(url, slot)
+            val rest = args.drop(3)
+            var slot = 1
+            var slotSeen = false
+            var mode: BrowserMode? = null
+            var i = 0
+            while (i < rest.size) {
+                when (rest[i]) {
+                    "--tab" -> {
+                        if (slotSeen) return null
+                        val n = rest.getOrNull(i + 1)?.singleOrNull()?.takeIf { it in '0'..'9' }?.digitToInt() ?: return null
+                        slot = n; slotSeen = true; i += 2
+                    }
+                    "--new-tab" -> {
+                        if (slotSeen) return null
+                        val next = rest.getOrNull(i + 1)
+                        val n = next?.singleOrNull()?.takeIf { it in '0'..'9' }?.digitToInt()
+                        if (n != null) { slot = n; i += 2 } else { slot = 0; i += 1 }
+                        slotSeen = true
+                    }
+                    "--mode" -> {
+                        if (mode != null) return null
+                        mode = BrowserMode.parse(rest.getOrNull(i + 1)) ?: return null
+                        i += 2
+                    }
+                    else -> return null
+                }
+            }
+            if (CdpAdapter.isDataPage(url)) return BrowserOpenRoute(url, slot, mode)
             val u = runCatching { URI(url) }.getOrNull() ?: return null
             if (u.scheme !in setOf("http", "https") || u.host == null || u.rawUserInfo != null) return null
-            return BrowserOpenRoute(url, slot)
+            return BrowserOpenRoute(url, slot, mode)
         }
     }
 }

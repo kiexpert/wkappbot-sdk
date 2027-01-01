@@ -334,6 +334,8 @@ class DictationLocalGitInstrumentation : Instrumentation() {
     // Exercise the exact production Compose row in a debug-only synthetic fixture.
     // The fixture never runs ASR/capture and this is a UI proof, not real mic evidence.
     private fun proveLiveProgressRow(app: android.content.Context) {
+        // Android may recreate the fixture at any time; the monitor always knows the screen that is alive now.
+        val screens = addMonitor("kr.kivilab.appbot.DebugDictationProgressFixtureActivity", null, false)
         val fixture = startActivitySync(Intent().setClassName(app, "kr.kivilab.appbot.DebugDictationProgressFixtureActivity")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         // Visible text is words and code only; the status words must still be said by the row (stateDescription).
@@ -493,6 +495,13 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                             val current = uiAutomation.rootInActiveWindow
                             if (owned(current) && nodes(current).none { it.isVisibleToUser &&
                                     it.viewIdResourceName?.substringAfterLast('/')?.startsWith("fixture_source_") == true }) {
+                                // A recreated screen must stay on this page (PR run 53099682795 fell back to the first one).
+                                val old = screens.lastActivity
+                                click("fixture recreate screen")
+                                val recreateUntil = SystemClock.uptimeMillis() + 15_000
+                                while (screens.lastActivity === old && SystemClock.uptimeMillis() < recreateUntil)
+                                    SystemClock.sleep(100)
+                                check(screens.lastActivity !== old) { "The fixture screen was not recreated" }
                                 click("fixture noise rows")
                                 find("디지털 무음 1건 · 잡음 가능성 1건 (원문 유지) · 원문 펼치기")
                                 find("synthetic weak whisper original")
@@ -514,7 +523,8 @@ class DictationLocalGitInstrumentation : Instrumentation() {
             }
             error("Synthetic progress row did not clear")
         } finally {
-            runOnMainSync { fixture.finish() }
+            removeMonitor(screens)
+            runOnMainSync { (screens.lastActivity ?: fixture).finish() }
         }
     }
 
