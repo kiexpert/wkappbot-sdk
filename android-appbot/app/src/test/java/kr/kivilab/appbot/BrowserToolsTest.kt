@@ -37,6 +37,18 @@ class BrowserToolsTest {
         assertTrue("browser_click" in BrowserTools.DESTRUCTIVE)
     }
 
+    @Test fun openModeAcceptsDesktopOrMobileAndRefusesAnythingElse() {
+        assertNull(BrowserTools.openMode(JSONObject().put("url", "https://a.test/")))
+        assertEquals(BrowserMode.DESKTOP, BrowserTools.openMode(JSONObject().put("mode", "desktop")))
+        assertEquals(BrowserMode.MOBILE, BrowserTools.openMode(JSONObject().put("mode", "mobile")))
+        assertTrue(refusal { BrowserTools.openMode(JSONObject().put("mode", "tablet")) }.contains("mode must be desktop or mobile"))
+        assertTrue(refusal { BrowserTools.openMode(JSONObject().put("mode", true)) }.contains("mode must be desktop or mobile"))
+        val props = BrowserTools.TOOLS.first { it.first == "browser_open" }.third
+        val values = props.getJSONObject("mode").getJSONArray("enum")
+        assertEquals(listOf("desktop", "mobile"), (0 until values.length()).map { values.getString(it) })
+        println("PASS openModeAcceptsDesktopOrMobileAndRefusesAnythingElse")
+    }
+
     @Test fun snapshotDeltaMustBeBoolean() {
         val dom = asset("dom.js")
         val js = asset("snapshot.js")
