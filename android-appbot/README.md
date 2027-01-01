@@ -357,7 +357,7 @@ switch and in `/health`.
 | `browser_find` | Match snapshot entries by case-insensitive text or regular expression (`query`, `regex`, `role`, `limit`) and return only the matching lines with refs |
 | `browser_act` | Act on a ref from `browser_snapshot`: `op` click, type, press, scroll, or expect (wait for text, text_gone or url); click and press wait for navigation/DOM settle and report `navigated`, `url`, `title`; press Enter submits a form or clicks a button |
 | `browser_fill_form` | Fill several text fields, checkboxes, radio buttons and dropdowns by ref in one call, then return one snapshot |
-| `browser_screenshot` | Base64 PNG of the in-app browser page; refused while a password, one-time code or card field is on it |
+| `browser_screenshot` | Base64 PNG of the in-app browser page; refused while a password, one-time code or card field is on it. `source` says where the picture came from: `frame` (the frame the page's private display drew), `onscreen` (the page is in front, software draw) or `fallback` (no frame came in time: the software draw, which may paint a scrolled page blank or at the wrong scale) |
 | `browser_type` / `browser_click` | Type into / click the element matching a CSS selector |
 | `browser_need_human` | Bring the browser to the front so the owner can do a login, captcha or SMS-code step; tap Done to send it back offscreen |
 

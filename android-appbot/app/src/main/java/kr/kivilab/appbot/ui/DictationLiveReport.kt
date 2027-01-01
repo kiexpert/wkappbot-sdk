@@ -218,7 +218,9 @@ internal object DictationLiveReport {
     data class Inputs(val model: Model, val engineLoaded: Boolean, val active: Boolean, val mode: DictationStereoTrial.Mode?,
         val backlog: DictationBacklogMonitor.Level, val queueLost: Boolean, val stats: DictationLiveStats.Snapshot,
         val saved: List<Sentence>?, val versionCode: Long, val nowMs: Long,
-        val clips: DictationClipSummary? = null)
+        val clips: DictationClipSummary? = null,
+        /** Default WKHUSH_ONLY: no external sentence model (whisper.cpp/SenseVoice/Zipformer/fusion) is wired. */
+        val asrMode: DictationAsrPolicy.Mode = DictationAsrPolicy.Mode.WKHUSH_ONLY)
 
     /** [grant] is null while the owner's switch is off, else its generation: a change while building withholds the words. */
     fun json(inputs: Inputs, grant: () -> Long?): JSONObject {
@@ -245,6 +247,7 @@ internal object DictationLiveReport {
                 .put("idle_reason", when {
                     !i.active -> "dictation_off"
                     i.stats.streamOpen -> null
+                    !i.asrMode.externalSentenceModels -> "external_asr_off"
                     !i.engineLoaded -> when {
                         downloading != null -> "model_downloading"
                         !i.model.ready -> "model_absent"
@@ -261,6 +264,7 @@ internal object DictationLiveReport {
                 .put("silent_streams", if (started) i.stats.silentStreams else JSONObject.NULL)
                 .put("streams_not_begun", if (started) i.stats.streamsNotBegun else JSONObject.NULL))
             .put("dictation_active", i.active)
+            .put("asr_mode", DictationAsrPolicy.wireName(i.asrMode))
             .put("input_mode", when {
                 mode == null -> null
                 mode == DictationStereoTrial.Mode.VERIFIED_STEREO -> "stereo"

@@ -22,6 +22,7 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import android.content.pm.ServiceInfo
 import android.content.pm.PackageManager
+import kr.kivilab.appbot.ui.DictationAsrPolicy
 import kr.kivilab.appbot.ui.DictationAutoStartup
 import kr.kivilab.appbot.ui.DictationCanaryModels
 import kr.kivilab.appbot.ui.DictationBacklog
@@ -231,6 +232,8 @@ class McpServer : Service() {
 
     private val dictationGate = DictationForegroundGate { DictationStatusTimeline.events.phase(it.name) }
     @Volatile private var dictationToken: DictationForegroundGate.Token? = null
+    /** The external-ASR opt-in captured when the current capture session started (ignored while dictationToken is null). */
+    @Volatile private var dictationExternalAsr: Boolean = false
     @Volatile private var dictationWorker: OwnerOfflineDictation? = null
     @Volatile private var dictationNoticeVisible = false
     @Volatile private var dictationStopNoticeId: String? = null
@@ -292,12 +295,19 @@ class McpServer : Service() {
         val queue = if (all) dictationQueueSnapshot() else null
         return DictationStatus.read(applicationContext, scope, offlineDictationEngineAvailable(), dictationCanaryPhase, queue,
             stereoMode = { dictationStereoMode() }, stereoDiagnostic = { dictationStereoStartupDiagnostic() },
-            detail = { dictationDetail(sentences, queue?.historicalLoss == true) })
+            detail = { dictationDetail(sentences, queue?.historicalLoss == true) },
+            externalAsr = dictationExternalAsrNow())
     }
+
+    /** The external-ASR opt-in is fixed for one capture session; the reported mode never changes mid-session
+     *  when the owner flips the switch. With no session active it reports the next-start preference. */
+    private fun dictationExternalAsrNow(): Boolean =
+        if (dictationToken != null) dictationExternalAsr else DictationAutoStartup.externalAsrEnabled(applicationContext)
 
     /** Recognized words follow the owner's one content-reading switch, "MCP 창 캡처 허용" ([WindowCapture]); off by default. */
     private fun dictationDetail(sentences: Int, queueLost: Boolean): JSONObject {
         val ctx = applicationContext
+        val asrMode = DictationAsrPolicy.mode(dictationExternalAsrNow())
         val window = DictationWindowEngine.current() != null
         val models = (if (window) DictationCanaryModels.window else DictationCanaryModels.stream).map { it.first }
         val root = ctx.noBackupFilesDir.resolve("offline-models")
@@ -309,12 +319,16 @@ class McpServer : Service() {
         }.getOrNull()
         // Counts, bytes and newest file name of the app-private clip ring only; never audio or clip text.
         val clips = runCatching { AndroidDictationClipRing.readSummary(ctx) }.getOrNull()
+        // In the default wkhush-only mode no live external sentence model is part of the session: report none, not the files on disk.
+        val liveModel = if (asrMode.externalSentenceModels) DictationLiveReport.Model(DictationModelDownload.streamingBytes, present, total,
+            present == total, if (window) DictationWindowEngine.MODEL_ID else DictationLiveReport.MODEL_ID)
+        else DictationLiveReport.Model(null, 0L, 0L, false, DictationLiveReport.MODEL_ID)
         val inputs = DictationLiveReport.Inputs(
-            DictationLiveReport.Model(DictationModelDownload.streamingBytes, present, total, present == total,
-                if (window) DictationWindowEngine.MODEL_ID else DictationLiveReport.MODEL_ID),
-            window || DictationStreamEngine.current() != null, dictationCanaryPhase == DictationForegroundGate.Phase.ACTIVE, dictationStereoMode(),
+            liveModel,
+            asrMode.externalSentenceModels && (window || DictationStreamEngine.current() != null),
+            dictationCanaryPhase == DictationForegroundGate.Phase.ACTIVE, dictationStereoMode(),
             DictationBacklog.level, queueLost, DictationLiveStats.current.snapshot(), saved, BuildConfig.VERSION_CODE.toLong(),
-            System.currentTimeMillis(), clips)
+            System.currentTimeMillis(), clips, asrMode)
         return DictationLiveReport.json(inputs) { if (WindowCapture.enabled(ctx)) WindowCapture.generation(ctx) else null }
     }
 
@@ -330,12 +344,15 @@ class McpServer : Service() {
             ?: return false
         dictationDisplayEpoch++
         dictationToken = token
+        val externalAsr = DictationAutoStartup.externalAsrEnabled(this)
+        dictationExternalAsr = externalAsr
         dictationNoticeVisible = true
         val executor = Executors.newSingleThreadExecutor { Thread(it, "appbot-offline-dictation") }
         val owner = OwnerOfflineDictation.start(
             context = this, ownerRequested = true, visibleAtRequest = true,
             microphoneFgsCurrent = { instance === this && dictationNoticeVisible && dictationGate.authorized(token) },
             model = DictationCanaryModels.asr, vadModel = DictationCanaryModels.vad, worker = executor,
+            externalAsr = externalAsr,
             onListening = { notifyHandler.post { dictationGate.ready(token) } },
             afterClose = {
                 executor.shutdown()

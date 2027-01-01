@@ -116,9 +116,12 @@ internal class OwnerOfflineDictation private constructor() {
             onListening: () -> Unit,
             afterClose: () -> Unit,
             trackProof: TrackFinalPool.DeviceProof? = null,
+            /** Default false = pure wkhush acoustic path; true only by the owner's explicit external-ASR opt-in. */
+            externalAsr: Boolean = false,
         ): OwnerOfflineDictation? {
             val app = context.applicationContext
             val run = OwnerOfflineDictation()
+            val asrMode = DictationAsrPolicy.mode(externalAsr)
             val permitted = {
                 !run.stopping.get() && microphoneFgsCurrent() &&
                     app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
@@ -139,14 +142,20 @@ internal class OwnerOfflineDictation private constructor() {
                         val availableDetector = OfflineSileroDetector.open(root, vadModel, permitted)
                             ?: return@execute
                         ownedDetector = availableDetector
-                        val decoder = OfflineWhisperSession.open(
-                            root, model, permitted,
-                        ) ?: return@execute
-                        run.activeDecoder.set(decoder)
-                        val trackPool = trackProof?.let { TrackFinalPool.open(app,root,model,permitted,it) }
+                        // Default (wkhush-only): no whisper.cpp model is opened, so the final decode,
+                        // lexical probe, prefix preview and review canary never exist on that path.
+                        val decoder = if (DictationAsrPolicy.opensWhisperFinal(asrMode))
+                            OfflineWhisperSession.open(root, model, permitted) ?: return@execute
+                        else null
+                        if (decoder != null) run.activeDecoder.set(decoder)
+                        val trackPool = if (DictationAsrPolicy.opensWhisperFinal(asrMode))
+                            trackProof?.let { TrackFinalPool.open(app,root,model,permitted,it) } else null
                         run.activeFinalPool.set(trackPool)
-                        DictationStreamEngine.load(app)
-                        DictationWindowEngine.load(app)
+                        // External live sentence engines (SenseVoice whole-clip, streaming Zipformer) load only on the opt-in.
+                        if (DictationAsrPolicy.loadsExternalLiveText(asrMode)) {
+                            DictationStreamEngine.load(app)
+                            DictationWindowEngine.load(app)
+                        }
                         SpeakerEmbeddingEngine.load(app)
                         if (!permitted()) return@execute
                         val results = privateOfflineDictationResults(app)
@@ -165,8 +174,9 @@ internal class OwnerOfflineDictation private constructor() {
                             onDiagnostic = { run.startupDiagnostic.set(it) }) { run.stereoMode.set(it) } ?: return@execute
                         source = recorder
                         if (!permitted()) return@execute
-                        val review = WhisperReviewStore.current.beginAuthorizedDefault(permitted)
-                        run.activeReview.set(review)
+                        val review = if (DictationAsrPolicy.keepsWhisperReview(asrMode)) {
+                            WhisperReviewStore.current.beginAuthorizedDefault(permitted).also(run.activeReview::set)
+                        } else null
                         if (!permitted()) return@execute
                         // Explicit owner-enabled capture and current microphone FGS only.
                         // Private observation setup is asynchronous; never wait for its DB.
@@ -204,21 +214,30 @@ internal class OwnerOfflineDictation private constructor() {
                                 }, rankAdvisory = rank, rankAlignment = alignment)
                         }
                         DictationBacklog.level = DictationBacklogMonitor.Level.KEEPING_UP
-                        graph = OfflineDictationPipeline(results, controller, owner, recorder, permitted,
-                            BoundedOfflineUtterance(MeasuredVadDetector(availableDetector) { work ->
-                                measure(DictationWorkerTiming.Stage.VAD, DictationPcmRing.FRAME_SAMPLES, work)
+                        val detector = MeasuredVadDetector(availableDetector) { work ->
+                            measure(DictationWorkerTiming.Stage.VAD, DictationPcmRing.FRAME_SAMPLES, work)
+                        }
+                        val onWeakCandidate: () -> Unit = { if (graph.routeForPresentation() != null) review?.noteAcousticCandidate() }
+                        val onProgress: (DictationLiveProgress?) -> Unit = { progress ->
+                            run.presentation.progress(graph.routeForPresentation(), progress)
+                        }
+                        val onVoice: (ShortArray, Boolean) -> Unit = { pcm, ended ->
+                            val utterance = run.presentation.current()?.ordinal
+                            if (utterance != null && permitted() && SpeakerEmbeddingEngine.ready) run.speakers.voice(utterance, pcm, ended)
+                            else pcm.fill(0)
+                        }
+                        val recognizer = if (DictationAsrPolicy.opensWhisperFinal(asrMode)) {
+                            val whisper = checkNotNull(decoder)
+                            BoundedOfflineUtterance(detector, { pcm, count ->
+                                measure(DictationWorkerTiming.Stage.PLAIN_ASR, count) { whisper.decodeReviewOnly(pcm, count) }
                             }, { pcm, count ->
-                                measure(DictationWorkerTiming.Stage.PLAIN_ASR, count) { decoder.decodeReviewOnly(pcm, count) }
-                            }, { pcm, count ->
-                                measure(DictationWorkerTiming.Stage.LEXICAL_ASR, count) { decoder.probeLexicalReview(pcm, count) }
+                                measure(DictationWorkerTiming.Stage.LEXICAL_ASR, count) { whisper.probeLexicalReview(pcm, count) }
                             }, retainLeadingAudio = true,
-                                onWeakCandidate = { if (graph.routeForPresentation() != null) review?.noteAcousticCandidate() },
-                                onProgress = { progress ->
-                                    run.presentation.progress(graph.routeForPresentation(), progress)
-                                },
+                                onWeakCandidate = onWeakCandidate,
+                                onProgress = onProgress,
                                 livePreview = LiveWordPreviewCadence(
                                     decode = { pcm, count ->
-                                        measure(DictationWorkerTiming.Stage.LIVE_PREVIEW, count) { decoder.decodeLivePrefix(pcm, count) }
+                                        measure(DictationWorkerTiming.Stage.LIVE_PREVIEW, count) { whisper.decodeLivePrefix(pcm, count) }
                                     },
                                     canAttempt = { (permitted() && graph.canPreviewNow()).also(run.streamDiagnostics::fallbackCheck) },
                                 ),
@@ -233,14 +252,18 @@ internal class OwnerOfflineDictation private constructor() {
                                     graph.publishTail(tail)
                                     run.presentation.advanced(graph.waitingRouteForPresentation(), graph.currentLivePreview())
                                 },
-                                onVoice = { pcm, ended ->
-                                    val utterance = run.presentation.current()?.ordinal
-                                    if (utterance != null && permitted() && SpeakerEmbeddingEngine.ready) run.speakers.voice(utterance, pcm, ended)
-                                    else pcm.fill(0)
-                                },
-                                lateWords = run.presentation::lateWords), canary,
+                                onVoice = onVoice,
+                                lateWords = run.presentation::lateWords)
+                        } else {
+                            // Default: pure wkhush acoustic path. No decode, probe, preview or live-text engine is wired.
+                            DictationRecognizerComposition.wkhushOnly(detector, retainLeadingAudio = true,
+                                onWeakCandidate = onWeakCandidate, onProgress = onProgress, onVoice = onVoice)
+                        }
+                        graph = OfflineDictationPipeline(results, controller, owner, recorder, permitted,
+                            recognizer, canary,
                             asynchronousCapture = true,
-                            asyncFinals = true,
+                            // No deferred final decode exists on the wkhush-only path: there is no final queue to feed.
+                            asyncFinals = DictationAsrPolicy.opensWhisperFinal(asrMode),
                             onFinalWaiting = run.presentation::hold,
                             onFinalDone = run.presentation::release,
                             onFinalText = run.presentation::finalized,

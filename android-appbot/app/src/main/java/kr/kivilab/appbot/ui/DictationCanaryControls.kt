@@ -11,8 +11,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -78,6 +82,7 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
     val enabled = DictationAutoStartup.enabled(owner)
     val setup = DictationAutoStartup.setup
     val preparing = setup == DictationAutoStartup.Setup.MODELS || setup == DictationAutoStartup.Setup.CONNECTION
+    var externalAsr by remember { mutableStateOf(DictationAutoStartup.externalAsrEnabled(owner)) }
     val captureControl: @Composable () -> Unit = {
         DictationCaptureStopControl(showStop, phase, preparing, enabled, showGuideState) {
             status = ""; DictationAutoStartup.stop(owner)
@@ -99,7 +104,16 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
         if (!compact) {
             Text("오프라인 속삭속기", style = MaterialTheme.typography.titleMedium)
-            Text("켜면 필요한 모델(약 ${DictationCanaryModels.downloadMegabytes}MB)을 한 번 받습니다. 이후 앱봇을 열면 속삭속기가 자동 시작돼요. 음성 파일은 저장하거나 전송하지 않아요.")
+            Text("켜면 필요한 모델(약 ${if (externalAsr) DictationCanaryModels.externalAsrDownloadMegabytes else DictationCanaryModels.downloadMegabytes}MB)을 한 번 받습니다. 이후 앱봇을 열면 속삭속기가 자동 시작돼요. 음성 파일은 저장하거나 전송하지 않아요.")
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("외부 ASR 실험 모드 (whisper.cpp·SenseVoice, 기본 OFF)", modifier = Modifier.weight(1f))
+                Switch(checked = externalAsr, onCheckedChange = { on ->
+                    externalAsr = on
+                    DictationAutoStartup.setExternalAsrEnabled(owner, on)
+                }, modifier = Modifier.testTag("dictation_external_asr_switch"))
+            }
+            Text("기본은 속삭토큰(음향) 전용이라 외부 문장 모델이 결과에 개입하지 않아요. 켜면 예전 whisper 최종문·SenseVoice 라이브·퓨전이 별도 텍스트 모드로만 돌고(다음 시작부터), 속삭토큰 결과에는 섞이지 않아요.",
+                style = MaterialTheme.typography.bodySmall)
         }
         if (showGuideState) {
             val preparation = when (setup) {
