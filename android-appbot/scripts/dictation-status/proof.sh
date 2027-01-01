@@ -53,6 +53,8 @@ if [ -n "${WK_VOICES:-}" ]; then
     put "$WK_SPEAKER_MODEL" "no_backup/offline-models/$(sha256sum "$WK_SPEAKER_MODEL" | cut -d' ' -f1).model"
   fi
 fi
+# Two tracks: first the shipped default (pure wkhush acoustic path, no external ASR), then the explicit
+# external-ASR opt-in text path this proof was written for (whisper.cpp final + live words).
 prefs dictation_preferences '<boolean name="start_on_open" value="true" />'
 discovery="$(python3 "$E2E/find_discovery.py" emulator-5554 2> "$OUT/discovery-counts.txt")"
 proto_dir="${ANDROID_HOME:?}/emulator/lib"
@@ -61,6 +63,15 @@ mkdir -p "$RUNNER_TEMP/wk-emu-grpc"
 python3 -m grpc_tools.protoc -I "$proto_dir" -I "$protoc_include" --python_out="$RUNNER_TEMP/wk-emu-grpc" --grpc_python_out="$RUNNER_TEMP/wk-emu-grpc" "$proto_dir/emulator_controller.proto"
 export PYTHONPATH="$RUNNER_TEMP/wk-emu-grpc"
 adb forward tcp:8765 tcp:8765
+# Default mode (shipped): must start from the VAD model alone, report asr_mode=wkhush_only with no live
+# sentence model or text, and feed the native wkhush acoustic tracker every frame.
+adb shell am start -W -n "$APP/$NS.MainActivity" >/dev/null
+TOKEN="$(adb shell am broadcast -n "$APP/$NS.DebugTokenReceiver" | tr -d '\r' | sed -n 's/.*data="\([0-9a-f]*\)".*/\1/p')"
+[ -n "$TOKEN" ] || { echo "FAIL: the debug build gave no client token"; exit 1; }
+TOKEN="$TOKEN" python3 android-appbot/scripts/dictation-status/wkhush_only.py --out "$OUT"
+adb shell am force-stop $APP
+# The explicit external-ASR opt-in text path: whisper.cpp final + live SenseVoice/Zipformer words.
+prefs dictation_preferences '<boolean name="start_on_open" value="true" /><boolean name="external_asr_opt_in" value="true" />'
 run_phase() { # off|on|light|dark
   adb shell am start -W -n "$APP/$NS.MainActivity" >/dev/null
   TOKEN="$(adb shell am broadcast -n "$APP/$NS.DebugTokenReceiver" | tr -d '\r' | sed -n 's/.*data="\([0-9a-f]*\)".*/\1/p')"

@@ -40,9 +40,20 @@ internal object DictationCanaryModels {
     )
     /** Everything the live lines use: words, then speakers, then the whole-clip words. The same instances each time: Model compares by identity. */
     val live: List<Pair<OfflineWhisperSession.Model, URI>> = stream + speaker + window
-    val downloadMegabytes: Long get() = (asr.size + vad.size + 999_999) / 1_000_000
+    /**
+     * The default (wkhush-only) capture needs only the Silero VAD detector; the whisper.cpp ASR
+     * model is never opened and never downloaded on the default path.
+     */
+    val defaultRequired: List<OfflineWhisperSession.Model> get() = listOf(vad)
+    /** The explicit external-ASR opt-in additionally needs the pinned whisper.cpp model. */
+    val externalAsrRequired: List<OfflineWhisperSession.Model> get() = listOf(asr, vad)
+    /** Startup download size shown for the default path: the VAD detector only (whisper.cpp excluded). */
+    val downloadMegabytes: Long get() = DictationAsrPolicy.downloadMegabytes(false)
+    /** Whole size when the owner explicitly opts into the external sentence models (whisper.cpp + VAD). */
+    val externalAsrDownloadMegabytes: Long get() = DictationAsrPolicy.downloadMegabytes(true)
     /** Only fetched when the owner taps the button ([DictationStreamDownloadRow]). */
     fun megabytes(models: List<Pair<OfflineWhisperSession.Model, URI>>): Long = (models.sumOf { it.first.size } + 999_999) / 1_000_000
 
-    suspend fun prepareInstalled(context: Context): Boolean = DictationModelDownload.prepare(context)
+    suspend fun prepareInstalled(context: Context, externalAsr: Boolean = false): Boolean =
+        if (externalAsr) DictationModelDownload.prepareExternalAsr(context) else DictationModelDownload.prepare(context)
 }
