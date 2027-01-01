@@ -142,11 +142,11 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             val output = File(app.filesDir, "dictation-multi-source-visual").apply {
                 check(!exists()); check(mkdir())
             }
-            // revision 0: two recognized rows plus one unread token row. Recognized rows
-            // never repeat their token beside the text.
+            // revision 0: two recognized rows. The unclassified acoustic tail is attached to
+            // the last active row (fixture-d) as unassigned sound, but a recognized row never
+            // repeats a token beside its text, so only the recognized text is drawn.
             awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("첫째 준비"),
-                "fixture-d" to ExpectedRow("셋째 확인"),
-                "unassigned" to ExpectedRow("AQ", token = true)))
+                "fixture-d" to ExpectedRow("셋째 확인")))
             val guide = ownedVisible(automation.rootInActiveWindow)
             check(guide.any { tag(it) == "home_dictation_card" })
             check(guide.any { tag(it) == "home_dictation_feed" })
@@ -162,8 +162,7 @@ internal class DictationMultiSourceVisualProof(private val instrumentation: Inst
             screenshot(File(output, "01-unassigned.png"))
             clickFixture("fixture_full_records")
             awaitRowSnapshot(mapOf("fixture-a" to ExpectedRow("첫째 준비"),
-                "fixture-d" to ExpectedRow("셋째 확인"),
-                "unassigned" to ExpectedRow("AQ", token = true)))
+                "fixture-d" to ExpectedRow("셋째 확인")))
             next()
             // revision 1: the provisional row (fixture-b) replaces the earlier unread
             // track-b row; its tentative suffix " 중" is never drawn.
