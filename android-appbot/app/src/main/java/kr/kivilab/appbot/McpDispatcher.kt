@@ -80,6 +80,18 @@ internal class McpDispatcher(
                     .put("phase", "pre_execution"))
                 result(parsed!!.opt("id") ?: JSONObject.NULL, refused)
             } else CallerScope.during(scope) { dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession, isolation == McpIsolatedDiagnostic.Isolation.DIAGNOSTIC, ownerAsk) }
+        } catch (e: Exception) {
+            // A tool that throws still answers: the caller gets a tool error instead of a dead connection, and the
+            // result below reaches rec?.reply, so the transcript always gets its tool_result row (no orphan tool_use).
+            // The tool may already have acted before it threw, so the text says the outcome is unknown.
+            // Errors (out of memory and the like) are left to propagate as before; a notification gets no reply.
+            val id = parsed?.opt("id")
+            when {
+                id == null -> null
+                parsed?.optString("method") == "tools/call" -> result(id,
+                    textResult("internal error: " + e.javaClass.simpleName + " (outcome unknown; check state before retrying)", true))
+                else -> error(id, -32603, "internal error")
+            }
         } finally { if (playAction) backend.playEnd() }
         // before the recorder, so the session log never holds it either
         val safe = reply?.let { ScreenSecret.scrub(it, backend.liveSecret()) }
