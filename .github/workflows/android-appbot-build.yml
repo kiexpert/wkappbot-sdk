@@ -90,8 +90,9 @@ concurrency:
 # because through the runner's some runners answer api.github.com with a loopback address.
 env:
   EMULATOR_OPTIONS: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
-  # Private core pin (also used as the WkHush prebuilt/source ref when WK_WKHUSH_CORE_REF is unset; see
-  # android-appbot/scripts/dictation-native/README.md).
+  # Private core pins: the exec shell, and the WkHush capture tracker of the signed app
+  # (android-appbot/scripts/dictation-native/README.md). Request jobs hold no core key and do not read the second one.
+  WKHUSH_COMMIT: f6d402b2b4bd607abf5c6434e35af22e54f67750
   WKSH_COMMIT: 436deed4244d5f3f6edfd0b37e7e73b565e005d6
 
 jobs:
@@ -969,7 +970,7 @@ jobs:
         id: wkhush-native
         env:
           WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
-          WK_WKHUSH_CORE_REF: ${{ vars.WK_WKHUSH_CORE_REF }}
+          WK_WKHUSH_CORE_REF: ${{ vars.WK_WKHUSH_CORE_REF || env.WKHUSH_COMMIT }}
           WK_WKHUSH_PREBUILT_RELEASE: ${{ vars.WK_WKHUSH_PREBUILT_RELEASE }}
           WK_WKHUSH_PREBUILT_SHA256: ${{ vars.WK_WKHUSH_PREBUILT_SHA256 }}
           # No stub here: a signed app never ships without the tracker, a missing source stops the release.

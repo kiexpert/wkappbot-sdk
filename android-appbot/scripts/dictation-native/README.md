@@ -144,13 +144,17 @@ cannot hold the binaries). Pin the tarball digest in the repository variable bel
 Used by `android-appbot-build.yml` and `dictation-status-mcp-proof.yml`. Resolution order:
 
 1. `WKHUSH_PREBUILT_DIR` / `WKHUSH_SRC_DIR` already set by the job.
-2. In-repo `experiments/wk-shorthand-cpp/` (legacy; today's `main` takes this path unchanged).
+2. In-repo `experiments/wk-shorthand-cpp/` (legacy; the proof jobs of a pull request take this path). A job that
+   names `WK_WKHUSH_PREBUILT_RELEASE` or `WK_WKHUSH_CORE_REF` skips it and goes to 3 and 4; with no
+   `WKAPPBOT_CORE_PAT` or no source there the job fails, it returns neither to the in-repo copy nor to the stub.
+   The log names the source that was built: in-repo, the core commit, or the prebuilt archive digest.
 3. Prebuilt release: repository variable `WK_WKHUSH_PREBUILT_RELEASE` (tag of `kiexpert/WKAppBot`
    with asset `wkhush-prebuilt.tar.gz`) + secret `WKAPPBOT_CORE_PAT` + repository variable
    `WK_WKHUSH_PREBUILT_SHA256` (required trust anchor: the 64-hex tarball digest; a release without
    this digest is refused before extraction).
 4. Private core sparse checkout of `wkhush/shorthand-cpp/` at `WK_WKHUSH_CORE_REF`
-   (repository variable; default `WKSH_COMMIT`, else `main`) + secret `WKAPPBOT_CORE_PAT`.
+   (the signed release job uses the repository variable, else the workflow's `WKHUSH_COMMIT`; without a ref the script
+   takes `WKSH_COMMIT`, else `main`) + secret `WKAPPBOT_CORE_PAT`.
    Only the compiled library is taken from it. The token is dropped before the build starts.
 5. `WKHUSH_ALLOW_STUB=1` (proof jobs only, which get no core token; the signed release never sets it, so a
    missing source stops the release instead of shipping an app without the tracker): builds the APK without the WkHush tracker and
