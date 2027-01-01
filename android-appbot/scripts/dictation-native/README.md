@@ -95,3 +95,93 @@ the deterministic benefit is removing two vector allocator requests per VAD upda
 observed global allocation counts are compiler-dependent.
 Actual native Android compilation and Fold5 inference/thermal measurement
 remain separate.
+
+## WkHush capture tracker JNI and the WASI shim: public source, prebuilt and external source
+
+`android-appbot` must build without the public `experiments/wk-shorthand-cpp/` source tree.
+The WkHush JNI (`libwk_shorthand_jni.so`) and the WASI preview1 shim (`run_wasi_shim.js`) are
+resolved in two ways: a **prebuilt artifact** or an **external (private) source checkout**, with
+the in-repo `experiments/wk-shorthand-cpp/` tree kept as the legacy fallback until the public
+cleanup merge. No private source and no large binary is committed to this repository.
+
+### `build-wkhush.sh NDK STAGING ABI` (ABI: `arm64-v8a` | `x86_64`)
+
+Prints only the staged library's 64-hex SHA-256 digest on stdout. First match wins:
+
+| Order | Knob | Input | Notes |
+| --- | --- | --- | --- |
+| 1 | `WKHUSH_PREBUILT_DIR` | `<dir>/<ABI>/libwk_shorthand_jni.so` | Copy + SHA-256 check only. No source, no CMake, no NDK. |
+| 2 | `WKHUSH_SRC_DIR` | private `wkhush/shorthand-cpp` checkout (`CMakeLists.txt` with the `wk_shorthand_jni` target) | CMake + NDK build, same flags as before. |
+| 3 | (in-repo) | `experiments/wk-shorthand-cpp/` | Legacy fallback; present until the public cleanup merge. |
+| — | `WKHUSH_ALLOW_STUB=1` | none of the above | Safe no-op: nothing staged, no digest, stderr says `STUB`, exit 0. |
+| — | none of the above | — | Exit 1 with guidance. |
+
+Expected digest for the prebuilt path (a mismatch or no expected digest refuses staging):
+`WKHUSH_PREBUILT_SHA256_<ABI>` (`arm64-v8a` → `WKHUSH_PREBUILT_SHA256_ARM64_V8A`,
+`x86_64` → `WKHUSH_PREBUILT_SHA256_X86_64`) → `WKHUSH_PREBUILT_SHA256` →
+`<dir>/<ABI>/libwk_shorthand_jni.so.sha256` → `<dir>/<ABI>.sha256` → `<dir>/SHA256SUMS`
+(`sha256sum` format, lines `arm64-v8a/libwk_shorthand_jni.so` or `libwk_shorthand_jni.so`).
+
+With no arguments the script runs its self-test (argument guards, no staging folder on a
+refused call, and the `wk_shorthand_jni` wiring grep on whichever source tree exists; a
+prebuilt-only checkout skips the wiring grep). A build from `WKHUSH_SRC_DIR` prints only the failed step and its
+exit code, because compiler output quotes private source lines into a public log. `script-selftest.yml` runs this on Windows too.
+
+### Prebuilt artifact layout (`wkhush-prebuilt.tar.gz`)
+
+```
+arm64-v8a/libwk_shorthand_jni.so
+x86_64/libwk_shorthand_jni.so
+run_wasi_shim.js          (optional; the packaged WASI shim)
+SHA256SUMS                (sha256sum lines for the files above)
+```
+
+Suggested carrier: a release of the private core `kiexpert/WKAppBot` (the existing
+`WKAPPBOT_CORE_PAT` secret can read it; a GitHub Actions secret itself is capped at 48 KB and
+cannot hold the binaries). Pin the tarball digest in the repository variable below.
+
+### CI (`ci-wkhush.sh NDK STAGING ABI [STATE_FILE]`)
+
+Used by `android-appbot-build.yml` and `dictation-status-mcp-proof.yml`. Resolution order:
+
+1. `WKHUSH_PREBUILT_DIR` / `WKHUSH_SRC_DIR` already set by the job.
+2. In-repo `experiments/wk-shorthand-cpp/` (legacy; today's `main` takes this path unchanged).
+3. Prebuilt release: repository variable `WK_WKHUSH_PREBUILT_RELEASE` (tag of `kiexpert/WKAppBot`
+   with asset `wkhush-prebuilt.tar.gz`) + secret `WKAPPBOT_CORE_PAT` + repository variable
+   `WK_WKHUSH_PREBUILT_SHA256` (required trust anchor: the 64-hex tarball digest; a release without
+   this digest is refused before extraction).
+4. Private core sparse checkout of `wkhush/shorthand-cpp/` at `WK_WKHUSH_CORE_REF`
+   (repository variable; default `WKSH_COMMIT`, else `main`) + secret `WKAPPBOT_CORE_PAT`.
+   Its `wasm/run_wasi_shim.js` is used as the shim when present.
+5. `WKHUSH_ALLOW_STUB=1` (proof jobs only, which get no core token; the signed release never sets it, so a
+   missing source stops the release instead of shipping an app without the tracker): builds the APK without the WkHush tracker and
+   emits an `::notice::` (same idea as a fork build without the exec shell). No digest is emitted
+   and the Gradle `-PwkWkHush*` properties are omitted.
+
+State emitted: `WK_WKHUSH_SHA` (64-hex digest or empty) and `WK_WKHUSH_SHIM` (path to
+`run_wasi_shim.js` or empty) — appended to `$GITHUB_ENV`, as `sha=` / `shim=` in `$GITHUB_OUTPUT`,
+and as shell assignments in `STATE_FILE` for use later in the same step. The workflows only
+verify/pass `libwk_shorthand_jni.so` to Gradle (`-PwkWkHushDebugJniDir`/`-PwkWkHushJniDir` and
+their SHA-256) when a digest was emitted.
+
+### WASI shim in `android-appbot/app/build.gradle.kts`
+
+Staged as the asset `wasm/run_wasi_shim.js` (what `exec <name>` runs a `$HOME/bin/<name>.wasm`
+with). First existing file wins:
+
+1. `-PwkWasmShim=<path>` or environment `WKHUSH_WASM_SHIM`
+2. `$WKHUSH_PREBUILT_DIR/run_wasi_shim.js`, then `$WKHUSH_PREBUILT_DIR/wasm/run_wasi_shim.js`
+3. `experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js` (legacy in-repo source)
+4. `android-appbot/scripts/dictation-native/wasm/run_wasi_shim.js` — bundled generic public copy
+   of the preview1 shim (8 KB plain JS; no WkHush code). This keeps APK builds self-contained after
+   the public cleanup removes the experiments tree.
+
+If none exists the build fails with a message naming the knobs above.
+
+### Merge order (public cleanup dependency)
+
+1. This dependency-split PR (prebuilt / external source resolution; `experiments/` untouched).
+2. Configure one of: private `kiexpert/WKAppBot` release + `WK_WKHUSH_PREBUILT_RELEASE`
+   (+ `WK_WKHUSH_PREBUILT_SHA256`), or `WK_WKHUSH_CORE_REF` pointing at a core commit that has
+   `wkhush/shorthand-cpp/` (after private PR #384 merges; or bump `WKSH_COMMIT`).
+3. Public cleanup Draft PR (`experiments/wk-shorthand-cpp/` reduced to the frozen token spec header).

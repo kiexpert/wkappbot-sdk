@@ -1,3 +1,4 @@
+import java.io.File
 import java.security.MessageDigest
 
 plugins {
@@ -239,10 +240,40 @@ val prepareShellPrograms by tasks.registering(Copy::class) {
 android.sourceSets.getByName("main").jniLibs.srcDir(shellPrograms)
 tasks.named("preBuild") { dependsOn(prepareShellPrograms) }
 
-// The WASI preview1 JS shim of experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js (PR #1518) is what `exec <name>`
-// runs a $HOME/bin/<name>.wasm with on the phone's node (`node:wasi` is blocked under --permission). One source file:
-// staged as the asset wasm/run_wasi_shim.js, not copied into the app.
-val wasmShimSource = rootProject.projectDir.resolve("../experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js")
+// The WASI preview1 JS shim is what `exec <name>` runs a $HOME/bin/<name>.wasm with on the phone's node
+// (`node:wasi` is blocked under --permission). One source file, staged as the asset wasm/run_wasi_shim.js.
+// Resolution order (first existing file wins):
+//   1. -PwkWasmShim=<path> or env WKHUSH_WASM_SHIM
+//   2. $WKHUSH_PREBUILT_DIR/run_wasi_shim.js, then $WKHUSH_PREBUILT_DIR/wasm/run_wasi_shim.js
+//   3. experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js (legacy in-repo source)
+//   4. scripts/dictation-native/wasm/run_wasi_shim.js (generic public fallback copy shipped with the app;
+//      contains no WkHush code, so the build does not depend on the private wkhush source tree)
+fun wasmShimCandidate(path: String): File {
+    val f = File(path)
+    return if (f.isAbsolute) f else rootProject.projectDir.resolve(path)
+}
+val wasmShimSource: File = run {
+    val tried = mutableListOf<Pair<String, File>>()
+    fun add(name: String, path: String?) {
+        if (!path.isNullOrBlank()) tried += name to wasmShimCandidate(path)
+    }
+    add("-PwkWasmShim", providers.gradleProperty("wkWasmShim").orNull)
+    add("WKHUSH_WASM_SHIM", System.getenv("WKHUSH_WASM_SHIM"))
+    System.getenv("WKHUSH_PREBUILT_DIR")?.takeIf { it.isNotBlank() }?.let { dir ->
+        add("WKHUSH_PREBUILT_DIR/run_wasi_shim.js", "$dir/run_wasi_shim.js")
+        add("WKHUSH_PREBUILT_DIR/wasm/run_wasi_shim.js", "$dir/wasm/run_wasi_shim.js")
+    }
+    tried += "experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js" to
+        rootProject.projectDir.resolve("../experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js")
+    tried += "android-appbot/scripts/dictation-native/wasm/run_wasi_shim.js" to
+        rootProject.projectDir.resolve("scripts/dictation-native/wasm/run_wasi_shim.js")
+    tried.firstOrNull { it.second.isFile }?.second ?: throw GradleException(
+        "No WASI shim (run_wasi_shim.js) found for asset wasm/run_wasi_shim.js. " +
+            "Set WKHUSH_WASM_SHIM (or -PwkWasmShim=<path>), ship run_wasi_shim.js in WKHUSH_PREBUILT_DIR, " +
+            "or keep android-appbot/scripts/dictation-native/wasm/run_wasi_shim.js. Tried: " +
+            tried.joinToString(", ") { "${it.first} (${it.second})" })
+}
+logger.lifecycle("WASI shim: $wasmShimSource")
 val stagedWasmShim = layout.buildDirectory.dir("generated/wasm-shim-assets")
 val stageWasmShim by tasks.registering(Copy::class) {
     from(wasmShimSource) { into("wasm") }
