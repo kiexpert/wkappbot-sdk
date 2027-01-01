@@ -1,0 +1,60 @@
+name: wkappbot-code p1 timing
+
+# One-off, on its own branch: Windows only. Three arms time the same 32 hook calls: (a) the module outside the suite,
+# (b) the suite with only that module, (c) the suite up to and including that module.
+on:
+  push:
+    branches: ['claude/p1-timing-*']
+
+permissions:
+  contents: read
+
+jobs:
+  timing:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/wkappbot-kih
+          ref: 708310015891847ed56dcd22b75a363d74339c6e
+          token: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          path: kih
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6
+        with:
+          python-version: '3.x'
+      - name: python3 alias and git identity
+        shell: pwsh
+        run: |
+          if (-not (Get-Command python3 -ErrorAction SilentlyContinue)) {
+            $py = (Get-Command python).Source
+            Copy-Item $py (Join-Path (Split-Path $py) 'python3.exe')
+          }
+          git config --global user.email ci@example.com; git config --global user.name ci
+      - name: arm a, outside the suite
+        shell: bash
+        working-directory: kih
+        run: |
+          w="$(cygpath -m "$GITHUB_WORKSPACE")"
+          P1_ARM=a node --import "file:///$w/scripts/qa/p1-preload.mjs" "$w/scripts/qa/p1-alone.mjs" 2>&1 | grep '^P1 ' || true
+      - name: arm b, the suite with only this module
+        if: always()
+        shell: bash
+        working-directory: kih
+        run: |
+          w="$(cygpath -m "$GITHUB_WORKSPACE")"
+          awk '/await runMod\(/ && !/"selftest-paths"/ { next } { print }' wkappbot-code/selftest.sh > wkappbot-code/selftest-p1b.sh
+          echo "P1 b modules kept: $(grep -c 'await runMod(' wkappbot-code/selftest-p1b.sh)"
+          P1_ARM=b NODE_OPTIONS="--import file:///$w/scripts/qa/p1-preload.mjs" bash wkappbot-code/selftest-p1b.sh --synthetic-only 2>&1 \
+            | grep --line-buffered -E '^P1 |selftest-progress\] (START|END) selftest-paths|^RESULT ' | cut -c1-120 || true
+      - name: arm c, the suite up to this module
+        if: always()
+        shell: bash
+        working-directory: kih
+        run: |
+          w="$(cygpath -m "$GITHUB_WORKSPACE")"
+          awk 'seen && /await runMod\(/ { next } { print } /"selftest-paths"/ { seen=1 }' wkappbot-code/selftest.sh > wkappbot-code/selftest-p1c.sh
+          echo "P1 c modules kept: $(grep -c 'await runMod(' wkappbot-code/selftest-p1c.sh)"
+          P1_ARM=c NODE_OPTIONS="--import file:///$w/scripts/qa/p1-preload.mjs" bash wkappbot-code/selftest-p1c.sh --synthetic-only 2>&1 \
+            | grep --line-buffered -E '^P1 |selftest-progress\] (START|END) selftest-[a-z0-9-]+|^RESULT ' | cut -c1-120 || true
