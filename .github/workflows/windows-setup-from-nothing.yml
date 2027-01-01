@@ -82,6 +82,7 @@ jobs:
           $machine = [Environment]::GetEnvironmentVariable('Path','Machine') -split ';' | Where-Object { $d = $_; $d -and -not ($tools | Where-Object { Test-Path (Join-Path $d $_) }) }
           $env:Path = (@("$env:SystemRoot\System32") + $machine + [Environment]::GetEnvironmentVariable('Path','User')) -join ';'
           $bad = 0
+          if ($npmOnly) { if (Select-String -Path "$state\postinstall.log" -Pattern 'selftest 4/4' -Quiet) { Write-Host 'PASS the setup worker ended with selftest 4/4' } else { Write-Host 'FAIL the setup worker did not end with selftest 4/4'; $bad++ } }
           foreach ($n in 'node','npm.cmd','git','wkcode.cmd') {
             $c = Get-Command $n -ErrorAction SilentlyContinue
             if ($c) { Write-Host "PASS $n -> $($c.Source)  $(& $c.Source --version 2>&1 | Select-Object -First 1)" } else { Write-Host "FAIL $n is not found in a new window"; $bad++ }
