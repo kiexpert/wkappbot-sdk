@@ -5,6 +5,7 @@ import kr.kivilab.appbot.GateReceipts
 import kr.kivilab.appbot.RequiredSkills
 import kr.kivilab.appbot.HarnessVerdict
 import kr.kivilab.appbot.CallerScope
+import kr.kivilab.appbot.McpActionGate
 import kr.kivilab.appbot.McpBackend
 import kr.kivilab.appbot.McpDispatcher
 import kr.kivilab.appbot.McpGateStage
@@ -131,6 +132,13 @@ private class Host(mainToken: String, sessionsRoot: File, briefs: File) {
             registry.gate.setRequired(null)
             o.optString("reason").takeIf { it.isNotEmpty() }?.let { registry.gate.setNotReceived(it) }
             return respond(200, "{\"listRequired\":${registry.gate.listRequired}}")
+        }
+        if (request.startsWith("POST /admin/pairing-ttl ")) {
+            // QA-only switch for the opt-in pairing skills-lock receipt (the phone's app_settings_set "skills_lock_pairing")
+            if (!authorized) return respond(401, "")
+            val o = runCatching { JSONObject(body) }.getOrDefault(JSONObject())
+            registry.gate.setSkillsLockPairingTtl(if (o.optBoolean("on", false)) McpActionGate.PAIRING_TTL_MS else 0L)
+            return respond(200, "{\"pairingTtlMs\":${registry.gate.skillsLockPairingTtlMs}}")
         }
         if (request.startsWith("POST /admin/required ") || request.startsWith("POST /admin/receipt ")) {
             // QA-only stand-ins for what the phone's DeviceBridge does: cache the gateway's required-skill list, apply a gateway receipt frame

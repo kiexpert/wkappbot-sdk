@@ -43,6 +43,9 @@ internal interface McpBackend {
     /** Starts one local sector and returns its receipt ({ok, sectorId | error, ...}); the answer comes later through [deliver]. [newLogin] as in AgentDispatch. */
     fun localSector(model: String, brief: String, newLogin: Boolean, cli: SectorCli, deliver: (String) -> Unit): JSONObject =
         JSONObject().put("ok", false).put("error", "no_local_sectors").put("message", "this host runs no local sectors")
+    /** Read-only model usage (`agent usage [--model M]`): the host's honest snapshot (status verified | unverified); a host with no source answers unverified. */
+    fun agentUsage(model: String): JSONObject =
+        AgentUsage.unverified(model, "no_local_usage_source", "this host has no usage source for $model")
     /** Answers a `skill ...` or `reflex ...` command for a session that lives inside this host (a local sector, a loopback client) and never meets the gateway; null when this host has no skill catalogue. */
     fun skillCommand(argv: List<String>): Pair<String, Boolean>? = null
     /** UI/status hooks of the foreground service. */

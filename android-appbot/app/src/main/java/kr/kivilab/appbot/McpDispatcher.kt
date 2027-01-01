@@ -35,6 +35,8 @@ internal class McpDispatcher(
         val parsed = runCatching { JSONObject(raw) }.getOrNull()
         val owner = SessionLog.ownerKey(token)
         val verifiedSession = sessionHeader?.takeIf { sessionIds.check(owner, it) }
+        // The session belongs to this authenticated caller's pairing: a gateway receipt for the session may also count for the pairing (opt-in TTL).
+        if (verifiedSession != null) registry.pairingIdFor(token)?.let { registry.gate.noteSessionPairing(verifiedSession, it) }
         val isolation = McpIsolatedDiagnostic.classify(parsed)
         if (isolation == McpIsolatedDiagnostic.Isolation.INVALID || (isolation == McpIsolatedDiagnostic.Isolation.DIAGNOSTIC && verifiedSession == null)) {
             val id = parsed?.opt("id") ?: return null
@@ -342,9 +344,13 @@ internal class McpDispatcher(
     private fun agentDispatch(argv: List<String>, token: String, base: String?, session: String?): JSONObject {
         fun fail(code: String, message: String) = textResult(JSONObject().put("ok", false).put("error", code).put("message", message).toString(), true)
         val files = backend.filesDir()
-        val req = when (val p = AgentDispatch.parse(argv, if (files != null) AgentDispatch.fileReader(files) else { _ -> null })) {
-            is AgentDispatch.Parsed.Error -> return fail(p.code, p.message)
-            is AgentDispatch.Parsed.Ok -> p.request
+        val parsed = AgentDispatch.parse(argv, if (files != null) AgentDispatch.fileReader(files) else { _ -> null })
+        // Read-only usage: no brief, no sector, no reflection debt; the backend answers verified numbers or unverified with a reason.
+        if (parsed is AgentDispatch.Parsed.Usage) return textResult(backend.agentUsage(parsed.model).toString(), false)
+        val req = when (parsed) {
+            is AgentDispatch.Parsed.Error -> return fail(parsed.code, parsed.message)
+            is AgentDispatch.Parsed.Ok -> parsed.request
+            is AgentDispatch.Parsed.Usage -> return fail("invalid_arguments", "usage needs no brief")
         }
         val caller = SessionLog.ownerKey(token) + ":" + (session?.takeIf { it.isNotBlank() } ?: "nosession")
         reflectionLock.check(caller, req.model, req.brief)?.let { return fail("brief_guard", it) }

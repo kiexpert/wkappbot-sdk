@@ -84,8 +84,11 @@ internal class ChatGptSignIn(
         }
         val done = try {
             val callback = ChatGptPlanAuth.parseCallback(target, state, saved == null, saved).getOrThrow()
-            store.save(ChatGptPlanAuth.exchange(network, callback, pkce,
-                "http://127.0.0.1:$port/auth/callback", ChatGptPlanAuth.fetchJwks(network), nonce))
+            // the code exchange runs outside any lock; only the save takes the one renewal lock, so a renewal that was
+            // already in flight cannot overwrite this newer sign-in with an older account.
+            val token = ChatGptPlanAuth.exchange(network, callback, pkce,
+                "http://127.0.0.1:$port/auth/callback", ChatGptPlanAuth.fetchJwks(network), nonce)
+            ChatGptPlanAuth.saveSignIn(store, token)
             true
         } catch (_: Exception) {
             false // the reason may quote the callback, so it is not shown or logged

@@ -81,6 +81,42 @@ internal object ChatGptPlanAuth {
     const val REQUIRED_SCOPE = "chatgpt.tokens.use.direct"
     const val SCOPES =
         "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
+    const val REFRESH_MARGIN_MILLIS = 60_000L
+
+    /** One renewal at a time across the whole app: a refresh token is single-use, so a sector and a usage read must never both spend it. */
+    private val RENEW_LOCK = Any()
+
+    /**
+     * The single owner of every ChatGPT-plan token renewal (the sector's renew(), the sector's 401 retry and `agent usage`).
+     * Takes [RENEW_LOCK], re-reads the store, and only then decides:
+     *  - [stale] is the token the caller was using. When the store already holds a different token, another caller renewed it:
+     *    that value is returned and nothing is refreshed.
+     *  - [force] is a 401 retry (the server refused [stale] while the clock still says valid). Otherwise the token is refreshed
+     *    only when it expires within [REFRESH_MARGIN_MILLIS] of [nowMillis].
+     * A renewed token is saved before it is returned. Throws when nobody is signed in or the refresh is refused.
+     */
+    /** Saves a completed browser sign-in under the same lock as [renew], so an in-flight renewal can never overwrite it with the old account. */
+    fun saveSignIn(tokens: ChatGptTokenStore, token: ChatGptToken) {
+        synchronized(RENEW_LOCK) { tokens.save(token) }
+    }
+
+    fun renew(
+        network: ChatGptNetwork,
+        tokens: ChatGptTokenStore,
+        stale: ChatGptToken? = null,
+        force: Boolean = false,
+        nowMillis: Long = System.currentTimeMillis()
+    ): ChatGptToken {
+        synchronized(RENEW_LOCK) {
+            val current = tokens.load() ?: throw IllegalStateException("ChatGPT plan is not signed in")
+            if (stale != null && current.accessToken != stale.accessToken) return current
+            val nearExpiry = current.expiresAtMillis - nowMillis < REFRESH_MARGIN_MILLIS
+            if (!nearExpiry && !force) return current
+            val fresh = refresh(network, current)
+            tokens.save(fresh)
+            return fresh
+        }
+    }
 
     fun pkce(random: SecureRandom = SecureRandom()): ChatGptPkce {
         val bytes = ByteArray(32)

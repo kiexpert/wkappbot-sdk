@@ -131,7 +131,7 @@ class BrowserLensTest {
     }
 
     @Test fun disabledShowsNothing() {
-        val off = BrowserLensCore.reduce(BrowserLensState(), LensEvent.Page(page(), w, h, enabled = false, appInForeground = false))
+        val off = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(1)), LensEvent.Page(page(), w, h, enabled = false, appInForeground = false))
         assertFalse(off.visible)
         assertFalse(off.enabled)
         assertEquals(BrowserLensCore.REASON_DISABLED, off.reason)
@@ -139,7 +139,7 @@ class BrowserLensTest {
     }
 
     @Test fun backgroundShowsAndAppBotInFrontHidesThenShowsAgain() {
-        val shown = BrowserLensCore.reduce(BrowserLensState(), LensEvent.Page(page(), w, h, enabled = true, appInForeground = false))
+        val shown = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(1)), LensEvent.Page(page(), w, h, enabled = true, appInForeground = false))
         assertTrue(shown.visible)
         assertTrue(shown.enabled)
         assertEquals("Example Docs", shown.title)
@@ -157,12 +157,12 @@ class BrowserLensTest {
         assertFalse(back.appInForeground)
 
         // A page read while AppBot is in front never pops the lens.
-        val quiet = BrowserLensCore.reduce(BrowserLensState(), LensEvent.Page(page(), w, h, enabled = true, appInForeground = true))
+        val quiet = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(1)), LensEvent.Page(page(), w, h, enabled = true, appInForeground = true))
         assertFalse(quiet.visible)
     }
 
     @Test fun swipeDismissesUntilTapAndANewPageResetsIt() {
-        val shown = BrowserLensCore.reduce(BrowserLensState(), LensEvent.Page(page(), w, h, enabled = true))
+        val shown = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(1)), LensEvent.Page(page(), w, h, enabled = true))
         val dismissed = BrowserLensCore.reduce(shown, LensEvent.SwipeDismiss)
         assertFalse(dismissed.visible)
         assertTrue(dismissed.dismissed)
@@ -181,7 +181,7 @@ class BrowserLensTest {
     }
 
     @Test fun aMaskedPageHasNoCropAndFallsBackToDomainInTheTitle() {
-        val masked = BrowserLensCore.reduce(BrowserLensState(),
+        val masked = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(1)),
             LensEvent.Page(page(url = "https://example.com/login", title = "Sign in", password = true), w, h, enabled = true))
         assertTrue(masked.visible)
         assertTrue(masked.masked)
@@ -189,7 +189,7 @@ class BrowserLensTest {
         assertEquals(BrowserLensCore.REASON_PASSWORD, masked.reason)
         assertEquals("Sign in", masked.title)
         // even a focus box on a masked page produces no crop
-        val secure = BrowserLensCore.reduce(BrowserLensState(),
+        val secure = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(1)),
             LensEvent.Page(page(title = "", secure = true), w, h, enabled = true))
         assertTrue(secure.masked)
         assertNull(secure.cropRect)
@@ -198,7 +198,7 @@ class BrowserLensTest {
     }
 
     @Test fun disablingAndClosingTheTabClearTheLens() {
-        val shown = BrowserLensCore.reduce(BrowserLensState(), LensEvent.Page(page(), w, h, enabled = true))
+        val shown = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(1)), LensEvent.Page(page(), w, h, enabled = true))
         val off = BrowserLensCore.reduce(shown, LensEvent.Disabled)
         assertFalse(off.visible)
         assertFalse(off.enabled)
@@ -288,7 +288,7 @@ class BrowserLensTest {
 
     @Test fun aBlankCropFallsBackToATextPreviewOfFocusTitleAndDomain() {
         val labeled = page(title = "Example Domain", url = "https://example.com/", focusLabel = "  Learn\n  more  ")
-        val shown = BrowserLensCore.reduce(BrowserLensState(), LensEvent.Page(labeled, w, h, enabled = true))
+        val shown = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(1)), LensEvent.Page(labeled, w, h, enabled = true))
         assertTrue(shown.visible)
         assertEquals("Learn more", shown.focusLabel)
         assertFalse(shown.cropBlank)
@@ -316,7 +316,7 @@ class BrowserLensTest {
 
     @Test fun aMaskedPageNeverKeepsTheFocusLabel() {
         val secret = page(title = "Sign in", url = "https://example.com/login", password = true, focusLabel = "card number")
-        val masked = BrowserLensCore.reduce(BrowserLensState(), LensEvent.Page(secret, w, h, enabled = true))
+        val masked = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(1)), LensEvent.Page(secret, w, h, enabled = true))
         assertTrue(masked.masked)
         assertEquals("", masked.focusLabel)
         assertNull(masked.cropRect)
@@ -329,5 +329,162 @@ class BrowserLensTest {
         // An older answer without the field keeps an empty label.
         val old = BrowserLensCore.parseProbeAnswer(JSONObject.quote("""{"title":"x","url":"https://example.com/"}"""), 1)!!
         assertEquals("", old.focusLabel)
+    }
+
+    @Test fun noActiveSlotHidesTheLensAndOneOrMoreActiveSlotsShowIt() {
+        // Nothing is open (0 active slots): even a fresh page answer draws no card.
+        val idle = BrowserLensCore.reduce(BrowserLensState(), LensEvent.Page(page(), w, h, enabled = true))
+        assertFalse(idle.visible)
+        // One or more active slots: the page of an active slot shows the card.
+        val one = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(1)), LensEvent.Page(page(), w, h, enabled = true))
+        assertTrue(one.visible)
+        val two = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(1, 2)),
+            LensEvent.Page(page(), w, h, enabled = true))
+        assertTrue(two.visible)
+        // The last active slot goes idle (0 slots): the card clears itself at once.
+        val done = BrowserLensCore.reduce(one, LensEvent.ActiveSlots(emptySet()))
+        assertFalse(done.visible)
+        assertEquals(0, done.tabId)
+        assertTrue(done.activeSlots.isEmpty())
+        assertEquals(BrowserLensCore.REASON_NO_ACTIVE_SLOT, done.reason)
+        assertNull(done.cropRect)
+        // A late page answer while 0 slots are active stays hidden (probe finishing after idle).
+        val late = BrowserLensCore.reduce(done, LensEvent.Page(page(), w, h, enabled = true))
+        assertFalse(late.visible)
+        // A slot becomes active again: its page probe shows the card again.
+        val again = BrowserLensCore.reduce(BrowserLensCore.reduce(late, LensEvent.ActiveSlots(setOf(1))),
+            LensEvent.Page(page(), w, h, enabled = true))
+        assertTrue(again.visible)
+    }
+
+    @Test fun anIdleSlotNeverKeepsShowingItsOldPageWhileAnotherSlotWorks() {
+        // Slot 2 is showing its page while both slots are active.
+        val shown2 = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(1, 2)),
+            LensEvent.Page(page(title = "Tab two", tabId = 2), w, h, enabled = true))
+        assertTrue(shown2.visible)
+        assertEquals(2, shown2.tabId)
+        // Slot 2 goes idle while slot 1 is still active: slot 2's stale page is cleared, not kept on screen.
+        val onlyOne = BrowserLensCore.reduce(shown2, LensEvent.ActiveSlots(setOf(1)))
+        assertFalse(onlyOne.visible)
+        assertEquals(0, onlyOne.tabId)
+        assertEquals(setOf(1), onlyOne.activeSlots)
+        assertEquals(BrowserLensCore.REASON_NO_ACTIVE_SLOT, onlyOne.reason)
+        // A late probe answer from the now-idle slot 2 is ignored...
+        val late2 = BrowserLensCore.reduce(onlyOne, LensEvent.Page(page(url = "https://example.com/old", tabId = 2), w, h, enabled = true))
+        assertFalse(late2.visible)
+        assertEquals(0, late2.tabId)
+        // ...while slot 1's own page answer shows again.
+        val slot1 = BrowserLensCore.reduce(late2, LensEvent.Page(page(url = "https://example.com/one", tabId = 1), w, h, enabled = true))
+        assertTrue(slot1.visible)
+        assertEquals(1, slot1.tabId)
+    }
+
+    @Test fun anOptedOutOwnerNeverSeesTheLensEvenWithActiveSlots() {
+        val off = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(1, 2)),
+            LensEvent.Page(page(), w, h, enabled = false))
+        assertFalse(off.visible)
+        assertFalse(off.enabled)
+        val slotsAgain = BrowserLensCore.reduce(off, LensEvent.ActiveSlots(setOf(1, 2)))
+        assertFalse(slotsAgain.visible)
+        assertFalse(slotsAgain.enabled)
+        // Once disabled, a wake-up from active slots cannot bring the card back either.
+        val disabled = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(1)), LensEvent.Disabled)
+        assertTrue(disabled.activeSlots.isEmpty())
+        assertFalse(BrowserLensCore.reduce(disabled, LensEvent.ActiveSlots(setOf(1))).visible)
+    }
+
+    @Test fun maskedAndDismissedStatesStillWinWhileSlotsAreActive() {
+        val masked = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(1)),
+            LensEvent.Page(page(url = "https://example.com/login", password = true), w, h, enabled = true))
+        assertTrue(masked.masked)
+        assertTrue(masked.visible)
+        assertNull(masked.cropRect)
+        val dismissed = BrowserLensCore.reduce(masked, LensEvent.SwipeDismiss)
+        assertFalse(dismissed.visible)
+        // Renewing the active slot does not override the owner's swipe dismissal.
+        assertFalse(BrowserLensCore.reduce(dismissed, LensEvent.ActiveSlots(setOf(1))).visible)
+        // The same page probed again keeps the dismissal while the work session continues.
+        assertFalse(BrowserLensCore.reduce(dismissed, LensEvent.Page(page(url = "https://example.com/login", password = true), w, h, enabled = true)).visible)
+    }
+
+    @Test fun slotActivityKeepsTouchedSlotsActiveUntilTheIdleWindowPasses() {
+        assertTrue(BrowserLensCore.SLOT_IDLE_MS > 0)
+        val slots = LensSlotActivity(idleMs = 1_000)
+        assertTrue(slots.active(0).isEmpty())
+        assertNull(slots.nextExpiryMs(0))
+        assertEquals(setOf(2), slots.touch(2, 100))
+        assertEquals(setOf(1, 2), slots.touch(1, 200))
+        assertEquals(setOf(1, 2), slots.active(1_099))
+        assertEquals(1_100L, slots.nextExpiryMs(1_099))
+        // Slot 2 idles out at 1_100; slot 1 (touched at 200) is still active.
+        assertEquals(setOf(1), slots.active(1_100))
+        assertEquals(1_200L, slots.nextExpiryMs(1_100))
+        // Touching slot 2 again makes it active again after slot 1 has idled out.
+        assertEquals(setOf(2), slots.touch(2, 1_800))
+        assertEquals(setOf(2), slots.active(2_000))
+        assertTrue(slots.active(2_800).isEmpty())
+        // A long jump of the monotonic clock (device sleep) drops every stale slot.
+        assertEquals(setOf(3), slots.touch(3, 3_000))
+        assertTrue(slots.active(3_000 + 120_000).isEmpty())
+        // Closing a slot stops it counting at once, before its idle window ends.
+        assertTrue(slots.touch(4, 5_000) == setOf(4))
+        assertTrue(slots.closed(4, 5_001).isEmpty())
+        assertTrue(slots.active(5_002).isEmpty())
+    }
+
+    @Test fun aHiddenStateAlwaysRemovesTheCardWindow() {
+        // Slots 1 and 2 active, the card shows slot 2's page: the window is drawn.
+        val both = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(1, 2)),
+            LensEvent.Page(page(title = "Tab two", tabId = 2), w, h, enabled = true))
+        assertTrue(both.visible)
+        assertEquals(BrowserLensCore.OverlayAction.DRAW, BrowserLensCore.overlayAction(both))
+        // Tab 2 closes while slot 1 stays active: the state clears at once, so the window must be
+        // removed even though the later TabClosed step no longer sees tabId == 2.
+        val afterSlotClose = BrowserLensCore.reduce(both, LensEvent.ActiveSlots(setOf(1)))
+        assertFalse(afterSlotClose.visible)
+        assertEquals(0, afterSlotClose.tabId)
+        assertEquals(BrowserLensCore.OverlayAction.REMOVE, BrowserLensCore.overlayAction(afterSlotClose))
+        val afterTabClosed = BrowserLensCore.reduce(afterSlotClose, LensEvent.TabClosed)
+        assertEquals(BrowserLensCore.OverlayAction.REMOVE, BrowserLensCore.overlayAction(afterTabClosed))
+        // Slot 2 going idle (30 s) while slot 1 stays active is the same path: remove the window too.
+        val afterSlotIdle = BrowserLensCore.reduce(both, LensEvent.ActiveSlots(setOf(1)))
+        assertEquals(BrowserLensCore.OverlayAction.REMOVE, BrowserLensCore.overlayAction(afterSlotIdle))
+        // Every slot idle: remove.
+        assertEquals(BrowserLensCore.OverlayAction.REMOVE,
+            BrowserLensCore.overlayAction(BrowserLensCore.reduce(both, LensEvent.ActiveSlots(emptySet()))))
+        // A still-visible state keeps the window.
+        assertEquals(BrowserLensCore.OverlayAction.DRAW,
+            BrowserLensCore.overlayAction(BrowserLensCore.reduce(both, LensEvent.ActiveSlots(setOf(1, 2, 3)))))
+        // Masked, still visible while its slot is active: keep the window (the lock card is drawn).
+        val masked = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(1)),
+            LensEvent.Page(page(url = "https://example.com/login", password = true), w, h, enabled = true))
+        assertEquals(BrowserLensCore.OverlayAction.DRAW, BrowserLensCore.overlayAction(masked))
+    }
+
+    @Test fun aSwipedAwayPageStaysHiddenAfterItsSlotGoesIdleAndIsProbedAgain() {
+        val urlA = "https://example.com/docs"
+        val shown = BrowserLensCore.reduce(BrowserLensState(activeSlots = setOf(1)),
+            LensEvent.Page(page(url = urlA), w, h, enabled = true))
+        val swiped = BrowserLensCore.reduce(shown, LensEvent.SwipeDismiss)
+        assertFalse(swiped.visible)
+        assertEquals(urlA, swiped.dismissedUrl)
+        // The slot goes idle (state cleared like a closed tab), then new work probes the same page again.
+        val idle = BrowserLensCore.reduce(swiped, LensEvent.ActiveSlots(emptySet()))
+        assertFalse(idle.visible)
+        assertFalse(idle.dismissed)
+        val sameAgain = BrowserLensCore.reduce(BrowserLensCore.reduce(idle, LensEvent.ActiveSlots(setOf(1))),
+            LensEvent.Page(page(url = urlA), w, h, enabled = true))
+        assertFalse(sameAgain.visible)
+        assertTrue(sameAgain.dismissed)
+        assertEquals(urlA, sameAgain.dismissedUrl)
+        // A different page shows again and clears the remembered dismissal.
+        val other = BrowserLensCore.reduce(sameAgain,
+            LensEvent.Page(page(url = "https://example.com/other"), w, h, enabled = true))
+        assertTrue(other.visible)
+        assertFalse(other.dismissed)
+        assertEquals("", other.dismissedUrl)
+        // Back to the old page after that: it is just another new page and shows.
+        val back = BrowserLensCore.reduce(other, LensEvent.Page(page(url = urlA), w, h, enabled = true))
+        assertTrue(back.visible)
     }
 }

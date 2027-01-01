@@ -42,7 +42,11 @@ data class BrowserLensState(
     val reason: String = "",
     val tabId: Int = 0,
     val enabled: Boolean = false,
+    /** Browser slots being worked on right now; empty means none is open, so the lens hides itself. */
+    val activeSlots: Set<Int> = emptySet(),
     val dismissed: Boolean = false,
+    /** The page the owner swiped away; that same page stays hidden even after the slot went idle. */
+    val dismissedUrl: String = "",
     val appInForeground: Boolean = false,
     val pageUrl: String = "",
     val focusLabel: String = "",
@@ -66,11 +70,62 @@ sealed class LensEvent {
     data class CropBlank(val blank: Boolean) : LensEvent()
     object Disabled : LensEvent()
     object TabClosed : LensEvent()
+    /** The browser slots actively being worked on right now (empty = none, so the lens auto-hides). */
+    data class ActiveSlots(val slots: Set<Int>) : LensEvent()
+}
+
+/**
+ * Which browser slots are actively being worked on, and for how long after their last touch.
+ * A slot is active from its first touch until [idleMs] passes without another touch, or its tab
+ * closes. With no active slot there is no browser work to show, so the lens stays hidden.
+ * Time is monotonic milliseconds supplied by the caller ([android.os.SystemClock.elapsedRealtime]
+ * in the app), never a wall clock.
+ */
+class LensSlotActivity(idleMs: Long = BrowserLensCore.SLOT_IDLE_MS) {
+    private val idleMs = idleMs.coerceAtLeast(1L)
+    private val touchedAt = HashMap<Int, Long>()
+
+    /** Records browser work on [slot] at [nowMs] and answers the slots active right now. */
+    fun touch(slot: Int, nowMs: Long): Set<Int> {
+        expire(nowMs)
+        touchedAt[slot] = nowMs
+        return activeSet()
+    }
+
+    /** [slot]'s tab is gone: it stops counting at once, whatever its idle time. */
+    fun closed(slot: Int, nowMs: Long): Set<Int> {
+        expire(nowMs)
+        touchedAt.remove(slot)
+        return activeSet()
+    }
+
+    /** The slots still active at [nowMs]; idle ones are dropped. */
+    fun active(nowMs: Long): Set<Int> {
+        expire(nowMs)
+        return activeSet()
+    }
+
+    /** When the next active slot goes idle, or null when none is active. */
+    fun nextExpiryMs(nowMs: Long): Long? {
+        expire(nowMs)
+        return touchedAt.values.minOrNull()?.plus(idleMs)
+    }
+
+    /** Drops every active slot (the lens was turned off or the server stopped). */
+    fun clear() = touchedAt.clear()
+
+    private fun activeSet(): Set<Int> = touchedAt.keys.toSet()
+
+    private fun expire(nowMs: Long) {
+        touchedAt.entries.removeAll { nowMs - it.value >= idleMs }
+    }
 }
 
 object BrowserLensCore {
     /** On by default (opt-out): the lens shows unless the owner's "browser_lens" preference turns it off. */
     const val DEFAULT_ENABLED = true
+    /** A slot with no browser work for this long is no longer active, so the lens hides itself. */
+    const val SLOT_IDLE_MS = 30_000L
     /** Card opacity over the screen behind it: a light glass tint, not a heavy dark rectangle. */
     const val OVERLAY_ALPHA = 0.48f
     /** Faint fill behind the crop image (never opaque black). */
@@ -107,8 +162,19 @@ object BrowserLensCore {
     enum class Anchor { TOP_END }
     val ANCHOR = Anchor.TOP_END
 
+    /** What the overlay does with its card window after a state change. */
+    enum class OverlayAction { DRAW, REMOVE }
+
+    /**
+     * The card window follows [BrowserLensState.visible]: a hidden state always removes the window,
+     * so a state cleared by an idle slot or a closed tab can never leave an old card on screen.
+     */
+    fun overlayAction(state: BrowserLensState): OverlayAction =
+        if (state.visible) OverlayAction.DRAW else OverlayAction.REMOVE
+
     const val REASON_DISABLED = "disabled"
     const val REASON_NO_TAB = "no-tab"
+    const val REASON_NO_ACTIVE_SLOT = "no-active-slot"
     const val REASON_SECURE = "secure-window"
     const val REASON_PASSWORD = "password"
     const val REASON_SENSITIVE_FIELD = "sensitive-field"
@@ -247,26 +313,50 @@ object BrowserLensCore {
         is LensEvent.AppForeground ->
             if (event.foreground) state.copy(appInForeground = true, visible = false)
             else state.copy(appInForeground = false, visible = canShow(state.copy(appInForeground = false)))
-        LensEvent.SwipeDismiss -> state.copy(dismissed = true, visible = false)
-        LensEvent.TapOpen -> state.copy(dismissed = false, visible = canShow(state.copy(dismissed = false)))
+        LensEvent.SwipeDismiss -> state.copy(dismissed = true, visible = false, dismissedUrl = state.pageUrl)
+        LensEvent.TapOpen -> {
+            val opened = state.copy(dismissed = false, dismissedUrl = "")
+            opened.copy(visible = canShow(opened))
+        }
         is LensEvent.CropBlank -> state.copy(cropBlank = event.blank)
         LensEvent.Disabled -> state.copy(visible = false, enabled = false, title = "", domain = "", cropRect = null,
-            masked = false, reason = REASON_DISABLED, tabId = 0, dismissed = false, pageUrl = "", focusLabel = "",
-            cropBlank = false)
+            masked = false, reason = REASON_DISABLED, tabId = 0, activeSlots = emptySet(), dismissed = false,
+            dismissedUrl = "", pageUrl = "", focusLabel = "", cropBlank = false)
         LensEvent.TabClosed -> state.copy(visible = false, title = "", domain = "", cropRect = null, masked = false,
-            reason = REASON_NO_TAB, tabId = 0, dismissed = false, pageUrl = "", focusLabel = "", cropBlank = false)
+            reason = REASON_NO_TAB, tabId = 0, dismissed = false, dismissedUrl = "", pageUrl = "", focusLabel = "",
+            cropBlank = false)
+        is LensEvent.ActiveSlots -> activeSlotsState(state, event.slots)
+    }
+
+    /**
+     * The active slots changed. A page whose own slot is no longer active is cleared at once (like a
+     * closed tab), so an idle slot never keeps showing its old page while another slot works; a page
+     * of a still-active slot stays up unless otherwise hidden.
+     */
+    private fun activeSlotsState(prev: BrowserLensState, slots: Set<Int>): BrowserLensState {
+        val active = slots.filterTo(HashSet()) { it > 0 }
+        if (prev.tabId != 0 && prev.tabId !in active) return prev.copy(visible = false, title = "", domain = "",
+            cropRect = null, masked = false, reason = REASON_NO_ACTIVE_SLOT, tabId = 0, activeSlots = active,
+            dismissed = false, pageUrl = "", focusLabel = "", cropBlank = false)
+        val next = prev.copy(activeSlots = active)
+        return next.copy(visible = canShow(next))
     }
 
     private fun canShow(s: BrowserLensState): Boolean =
-        s.enabled && s.tabId != 0 && !s.appInForeground && !s.dismissed && (s.masked || (s.cropRect?.valid == true))
+        s.enabled && s.tabId in s.activeSlots && !s.appInForeground && !s.dismissed &&
+            (s.masked || (s.cropRect?.valid == true))
 
     private fun pageState(prev: BrowserLensState, e: LensEvent.Page): BrowserLensState {
         if (!e.enabled) return reduce(prev, LensEvent.Disabled)
         val p = e.page
+        // A page answer from a slot that is not active (a probe that finished after it went idle) is ignored.
+        if (p.tabId !in prev.activeSlots) return prev.copy(visible = canShow(prev))
         val why = shouldMaskLens(p)
         val masked = why != null
         val samePage = prev.tabId == p.tabId && prev.pageUrl == p.url
-        val dismissed = if (samePage) prev.dismissed else false
+        // A page the owner swiped away stays away when the same address comes back after an idle gap.
+        val dismissedBySwipe = prev.dismissedUrl.isNotEmpty() && prev.dismissedUrl == p.url
+        val dismissed = (samePage && prev.dismissed) || dismissedBySwipe
         val crop = if (masked) null else computeLensCropRect(p.focus, e.screenW, e.screenH)
         val next = prev.copy(
             enabled = true,
@@ -278,6 +368,7 @@ object BrowserLensCore {
             reason = why ?: "",
             cropRect = crop,
             dismissed = dismissed,
+            dismissedUrl = if (dismissed) p.url else "",
             appInForeground = e.appInForeground,
             focusLabel = if (masked) "" else cleanFocusLabel(p.focusLabel),
             cropBlank = false,

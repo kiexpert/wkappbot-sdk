@@ -202,7 +202,10 @@ object BrowserController {
         v.evaluateJavascript(PASSWORD_PROBE) {
             if (navTracks[v]?.let { n -> n.seq == seq && !n.active } == true) setStatus(v, TabStatus.landed(v.url.orEmpty(), error, http, it == "true"))
         }
-        BrowserLens.requestRefresh(v.context, v, slotOf(v))
+        val slot = slotOf(v)
+        // Only a page the agent opened keeps the slot active; a page the owner loads in the app does not.
+        if (loads[v] != null) BrowserLens.onSlotWork(slot)
+        BrowserLens.requestRefresh(v.context, v, slot)
     }
 
     /** The mini lens slot for this WebView: 1 = the SDK tab, else the numbered tab's id. */
@@ -301,6 +304,7 @@ object BrowserController {
         var page: WebView? = null
         onMain {
             val (v, o) = target(ctx, slot, dataOnly)
+            BrowserLens.onSlotWork(slot)
             val epoch = o.epoch
             page = v
             if (!pending.waiting(v)) thrown.remove(v) // left from before this call
@@ -376,6 +380,7 @@ object BrowserController {
             }) ?: error(BrowserTabSlots.refusal(route.slot))
             val tab = ExtraTab(id, if (CdpAdapter.isDataPage(route.url)) "data page" else java.net.URI(route.url).host.take(45))
             gone.remove(id)
+            BrowserLens.onSlotWork(id)
             val current = extra[id]
             if (current != null) {
                 val load = begin(current.view, route.url)
@@ -482,6 +487,7 @@ object BrowserController {
             requireAgentControl()
             gone.remove(1)
             val v = view(ctx)
+            BrowserLens.onSlotWork(1)
             val load = begin(v, url)
             ownership.bindControlReturn(controlReturn?.let { callback -> { callback(1) } })
             hasRequestedNavigation = true
