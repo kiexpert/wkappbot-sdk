@@ -9,7 +9,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - The guard that judges each call reads only the tail of the session file (the last rows), not the whole file: a call is no longer slowed down by a session that grew to its 5 MB limit, and the read no longer races a row still being appended.
 - A restart (or a lost active file) finds the previous row's uuid by the same tail read, and resumes the parent chain from the highest-numbered rotation (`<sessionId>.10.jsonl` after `.9.jsonl`, compared as a number instead of by file name).
-- A tool that throws now answers with an `is_error` tool result instead of closing the connection, and its `tool_result` row is recorded, so the transcript keeps a matched `tool_use` / `tool_result` pair.
+- A tool that throws now answers with an `is_error` tool result (`internal error: <Type> (outcome unknown; check state before retrying)`) instead of closing the connection, and its `tool_result` row is recorded, so the transcript keeps a matched `tool_use` / `tool_result` pair. Any other method that throws answers a JSON-RPC `-32603` error, a notification gets no reply, and `Error`s (out of memory and the like) still propagate as before.
 - One owner-sidecar lookup per written row (the effective session id was resolved three times per row).
 
 ### Android AppBot: recorded flows

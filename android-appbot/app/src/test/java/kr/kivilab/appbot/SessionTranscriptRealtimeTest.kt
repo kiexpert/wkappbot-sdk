@@ -3,7 +3,9 @@ package kr.kivilab.appbot
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -125,7 +127,9 @@ class SessionTranscriptRealtimeTest {
 
     // ---- ④ a tool that throws still records its tool_result row ----------------------------------------------------
 
-    private inner class Phone(private val crashOn: String? = null) {
+    private inner class Phone(private val crashOn: String? = null, private val crashList: Boolean = false) {
+        var calls = 0
+        var lists = 0
         val registry = ClientRegistry(object : TokenStore {
             private var json: String? = null
             override fun read() = json
@@ -143,8 +147,13 @@ class SessionTranscriptRealtimeTest {
             override val debuggable = true
             override fun gateBypassed() = true
             override fun serverVersion() = "t"
-            override fun toolList() = JSONArray()
+            override fun toolList(): JSONArray {
+                lists++
+                if (crashList) throw IllegalStateException("the tool list crashed")
+                return JSONArray()
+            }
             override fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject {
+                calls++
                 if (name == crashOn) throw IllegalStateException("the tool body crashed")
                 return McpGateStage.textResult("ran $name", false)
             }
@@ -156,7 +165,7 @@ class SessionTranscriptRealtimeTest {
             override fun flowSeal(text: String) = "seal-" + SessionLog.sha(text)
         }
         private val log = SessionLog(root, "t")
-        private val dispatcher = McpDispatcher(registry, ids, notify, LocalAiTools(ids::isLocal, { "host" }),
+        val dispatcher = McpDispatcher(registry, ids, notify, LocalAiTools(ids::isLocal, { "host" }),
             McpSessionRecorder(registry, { log }, { _, _, _, _ -> HarnessVerdict("allow") },
                 { it in SessionTools.NAMES || it == "wkappbot_cli" }), backend)
 
@@ -206,5 +215,37 @@ class SessionTranscriptRealtimeTest {
         assertEquals(1, counts.toolUse)
         assertEquals(1, counts.toolResult)
         assertEquals(0, counts.unmatched)
+    }
+
+    @Test fun theErrorAnswerNeverClaimsNothingRan() {
+        val phone = Phone(crashOn = "speak")
+        val session = phone.open("com.example.ai")
+        val text = phone.call(session, "speak", JSONObject().put("text", "hello"))
+            .getJSONObject("result").getJSONArray("content").getJSONObject(0).getString("text")
+        assertFalse("the tool may have acted before it threw: $text", text.contains("nothing else ran"))
+        assertTrue(text, text.contains("outcome unknown"))
+        assertTrue(text, text.contains("check state before retrying"))
+    }
+
+    @Test fun aCrashingListAnswersAJsonRpcErrorNotAToolResult() {
+        val phone = Phone(crashList = true)
+        val session = phone.open("com.example.ai")
+        val reply = phone.send("tools/list", JSONObject(), session)
+        assertTrue("a failing tools/list is a JSON-RPC error: $reply", reply.has("error"))
+        assertFalse(reply.has("result"))
+        assertEquals(-32603, reply.getJSONObject("error").getInt("code"))
+        assertEquals("internal error", reply.getJSONObject("error").getString("message"))
+    }
+
+    @Test fun aNotificationThatWouldThrowGetsNoReplyAndRunsNothing() {
+        val phone = Phone(crashOn = "speak", crashList = true)
+        val session = phone.open("com.example.ai")
+        // a request without an id is a notification: no reply, and nothing is run for it
+        val call = JSONObject().put("jsonrpc", "2.0").put("method", "tools/call")
+            .put("params", JSONObject().put("name", "speak").put("arguments", JSONObject().put("text", "hello"))).toString()
+        assertNull(phone.dispatcher.dispatch(call, token, sessionHeader = session))
+        assertNull(phone.dispatcher.dispatch(JSONObject().put("jsonrpc", "2.0").put("method", "tools/list").toString(), token, sessionHeader = session))
+        assertEquals("a notification runs no tool", 0, phone.calls)
+        assertEquals("a notification does not even list", 0, phone.lists)
     }
 }
