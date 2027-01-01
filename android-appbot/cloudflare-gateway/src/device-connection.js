@@ -7,7 +7,7 @@ import { settingsStore } from "./settings.js";
 import { seatGate } from "./seat.js";
 import { RECEIPT_REASONS } from "./required-skills.js";
 import { ContinuationVault } from "./explicit-continuation.js";
-import { offlineAlertGate, resetOfflineAlert } from "./offline-alert.js";
+import { offlineAlertRoute, offlineAlertUrl, resetOfflineAlert, OFFLINE_ALERT_STABLE_MS } from "./offline-alert.js";
 
 // Single-owner Durable Object: one phone socket and a bounded number of
 // in-flight HTTP requests. WebSocket hibernation avoids always-on CPU billing.
@@ -19,6 +19,7 @@ export class DeviceConnection {
     this.pendingReceipts = new Map();
     this.continuations = new ContinuationVault();
     this.socketGenerations = new WeakMap();
+    this.socketConnectedAt = new WeakMap();
   }
   onlineSocket() {
     return this.ctx.getWebSockets().find(ws => ws.readyState === 1);
@@ -127,9 +128,9 @@ export class DeviceConnection {
       });
     }
     if (path === "/offline-alert" && request.method === "POST") {
-      // Internal only: one opt-in offline alert per cooldown window (see offline-alert.js).
+      // Internal only: opt-in offline alert cooldown gate, bearer-hash memory and failed-window release (offline-alert.js).
       const ask = await request.json().catch(() => ({}));
-      return this.ctx.blockConcurrencyWhile(() => offlineAlertGate(this.ctx.storage, ask));
+      return this.ctx.blockConcurrencyWhile(() => offlineAlertRoute(this.ctx.storage, ask));
     }
     if (path === "/status")
       return Response.json({ online: !!this.onlineSocket() });
@@ -142,7 +143,7 @@ export class DeviceConnection {
       const pair = new WebSocketPair();
       const client = pair[0], server = pair[1];
       this.ctx.acceptWebSocket(server);
-      await resetOfflineAlert(this.ctx.storage); // device online again: the next offline tool call may alert at once
+      await this.scheduleOfflineAlertReset(server); // opt-in: clears the cooldown only after 2 stable minutes, never fails /connect
       return new Response(null, { status: 101, webSocket: client });
     }
     if (path !== "/forward" || request.method !== "POST")
@@ -214,6 +215,34 @@ export class DeviceConnection {
         resolve(Response.json({ error: "device_disconnected" }, { status: 503 }));
       }
     });
+  }
+  // Offline alert (opt-in): a reconnect clears the cooldown only once the new socket has stayed up OFFLINE_ALERT_STABLE_MS,
+  // so a flapping phone cannot defeat the cooldown. Storage failures never fail the phone connection; unconfigured owners
+  // never touch storage here. The durable alarm wakes the DO even after hibernation; alarm() re-checks the socket.
+  async scheduleOfflineAlertReset(socket) {
+    if (!offlineAlertUrl(this.env)) return;
+    try {
+      const now = Date.now();
+      this.socketConnectedAt.set(socket, now);
+      if (typeof socket.serializeAttachment === "function") {
+        let previous = {};
+        try { previous = socket.deserializeAttachment() || {}; } catch {}
+        socket.serializeAttachment({ ...previous, connectedAt: now });
+      }
+      await this.ctx.storage.setAlarm(now + OFFLINE_ALERT_STABLE_MS);
+    } catch { /* best effort: keep the phone connection and any cooldown as they are */ }
+  }
+  async alarm(now) {
+    if (!offlineAlertUrl(this.env)) return;
+    const at = Number.isFinite(now) ? now : Date.now(); // the runtime may pass an alarm info object, not a time
+    try {
+      const socket = this.onlineSocket();
+      if (!socket) return; // gone again: the next connect schedules its own 2-minute window
+      let since = this.socketConnectedAt.get(socket) || 0;
+      if (!since) { try { since = Number(socket.deserializeAttachment?.()?.connectedAt) || 0; } catch {} }
+      if (!since || at < since + OFFLINE_ALERT_STABLE_MS) return; // early alarm: the socket has not been stable long enough
+      await resetOfflineAlert(this.ctx.storage);
+    } catch { /* storage error: keep the cooldown and never break the socket */ }
   }
   webSocketMessage(ws, message) {
     if (ws !== this.onlineSocket() || typeof message !== "string") return;

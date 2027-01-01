@@ -103,20 +103,30 @@ Watch notices use the existing private mailbox file and require a successful ser
 ## Offline tool-call alert (opt-in, off unless set)
 
 When a real MCP `tools/call` reaches the gateway while the phone's WebSocket is down (`device_offline`, HTTP 503), the
-gateway can send one short alert. With the value unset (the default) nothing changes: same responses, no alert, and the
-Durable Object is not asked.
+gateway can send one short alert — but only for a caller the gateway can trust: a gateway-verified relay grant, or a bearer
+whose SHA-256 hash the `DeviceConnection` Durable Object already remembers because the phone answered it with a 2xx MCP
+response before. A forged or unknown bearer just gets the same 503 and no alert. With the value unset (the default)
+nothing changes: same responses, no alert, no bearer hash is stored, and the Durable Object is not asked.
 
-- Worker secret `OFFLINE_ALERT_WEBHOOK_URL`: where the alert goes. A `ntfy.*` host (for example `https://ntfy.sh/<topic>`)
-  gets a plain-text POST (`AppBot offline: tool call received (2026-…Z)`, `Title: AppBot offline`); any other http(s) URL
-  gets a small JSON POST `{"event":"appbot_offline","text":"AppBot offline: tool call received","at":"…"}`.
+- Worker secret `OFFLINE_ALERT_WEBHOOK_URL`: where the alert goes; only an `https:` URL is accepted (`http:` is ignored).
+  A `ntfy.*` host (for example `https://ntfy.sh/<topic>`) gets a plain-text POST (`AppBot offline: tool call received
+  (2026-…Z)`, `Title: AppBot offline`); any other https URL gets a small JSON POST
+  `{"event":"appbot_offline","text":"AppBot offline: tool call received","at":"…"}`. The POST uses
+  `redirect: "manual"`: a 3xx, like any non-2xx, is a failed delivery and is never followed to another host.
 - Optional Worker variable `OFFLINE_ALERT_COOLDOWN_MS` (default `300000`, 5 minutes, capped at one day): one alert per
-  window. The window is kept in the `DeviceConnection` Durable Object; the device reconnecting (`/device/connect`) clears
-  it, so the next offline tool call alerts at once.
+  window. The window is kept in the `DeviceConnection` Durable Object and opened only for a trusted caller. If delivery
+  fails (network error, non-2xx including 3xx), only the status code is logged (never the URL) and the window is reopened
+  so the next offline tool call can try again.
+- Reconnect: `/device/connect` does not clear the window at once. The new socket schedules a durable alarm for 2 minutes
+  later (`OFFLINE_ALERT_STABLE_MS`); only if that same socket is still the online socket then is the cooldown cleared. A
+  phone that flaps in and out never clears it. This reset runs only when the webhook is configured, and a storage or
+  alarm failure is caught so it can never fail the phone's `/connect` response.
 - It triggers only for `POST /mcp` with an authorization header whose JSON-RPC body is a `tools/call` (a batch holding one
   counts). `GET /health`, `tools/list`, `initialize`, OAuth routes, SSE `GET /mcp`, unauthenticated calls and the other
   503s (`device_disconnected`, timeout) never alert. `ask_qwen` is answered by the gateway and never reaches the forward.
-- The alert carries no bearer, session id, tool name or argument — only the fixed sentence and the time. Delivery runs in
-  `ctx.waitUntil`, so the 503 response is not delayed. The URL can hold an ntfy topic secret: it is never logged.
+- The alert carries no bearer, session id, tool name or argument — only the fixed sentence and the time. Only the hash of
+  an accepted bearer (SHA-256 hex, newest 16) is stored, never the token itself. Delivery runs in `ctx.waitUntil`, so the
+  503 response is not delayed. The URL can hold an ntfy topic secret: it is never logged.
 - FCM extension point: `notifyOfflineToolCall` in `src/offline-alert.js` marks with one line where a Firebase Cloud
   Messaging push (`sendFcmPush(env, alert)`, `alert` is only `{ text, at }`) goes beside the webhook.
 - Setting it: the deploy workflow does not touch this value. Set it in the Cloudflare dashboard (Worker `wkappbot-mcp`,
