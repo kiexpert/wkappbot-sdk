@@ -6,7 +6,7 @@
   "desc": "Contract for the PC page that shows and drives the owner's Android phone in a browser, prettier than Microsoft Phone Link: panes, data roads, safety rules and proof.",
   "steps": [
     "TODO: PC PHONE PAGE (owner order 2027-01-02: study the Microsoft phone app and let our core draw it prettier as a web page). CONTRACT: (1) the PC core serves one page on 127.0.0.1 only, with a random token in the URL and an Origin check, and opens it in the browser. (2) PANES: phone screen with tap, swipe and typing; notifications; apps; photos; battery and connection. Each pane says plainly when its road is missing. (3) ROADS, best first: USB or wireless ADB when the owner has turned it on, else the AppBot phone MCP tools. Nothing new is switched on in the phone by a tool. (4) Study features from public documents and the visible screens only: no Microsoft code, icons, artwork or names. (5) PRIVACY: nothing of the phone is written to disk or logs, sent elsewhere or put in a screenshot; tests and pictures use made-up data. PROOF: tests for token, Origin and each pane with a fake phone; pictures in light and dark and at two widths; then a live check by the owner.",
-    "WHEN: the owner's Android phone is on the cable and the PC needs it. HOW: install ADB with winget install --id Google.PlatformTools --exact --location D:\\SDK\\platform-tools; the owner alone turns on USB debugging and presses Allow on the phone; then adb devices -l must list it as device. CHECK: run-as kr.***.appbot answers package not debuggable, so files private to the AppBot app (such as the whisper token database) never come out by ADB: they need an export button in the app itself.",
+    "WHEN: the owner's Android phone is on the cable and the PC needs it. HOW: install ADB with winget install --id Google.PlatformTools --exact --location D:\\SDK\\platform-tools; the owner alone turns on USB debugging and presses Allow on the phone; then adb devices -l must list it as device. CHECK: run-as kr.***.appbot answers package not debuggable, so files private to the AppBot app (such as the whisper token database) never come out by ADB: they need a command of the app itself.",
     "WHEN: an AI seat needs data that the AppBot app keeps private on the phone. HOW: first try the command road with wkappbot_cli; exec refuses any line that names the app's private folder, and that gate stays. Then add a verb of the app itself (owner 2027-01-02: one command, no buttons), which checks the target and answers without the contents. Never build a screen button for work an AI seat should do by command. CHECK: wkappbot_cli with the new verb answers ok from this seat."
   ],
   "requirements": [
@@ -37,6 +37,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2027-01-01T17:39:12.6897995Z",
-  "updated": "2027-01-01T17:52:24.9641682Z",
-  "version": "1.2"
+  "updated": "2027-01-01T18:08:52.600525Z",
+  "version": "1.3"
 }
