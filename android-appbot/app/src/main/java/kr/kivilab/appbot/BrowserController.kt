@@ -366,9 +366,11 @@ object BrowserController {
 
     /** The page and input owner behind a slot: 1 = the SDK tab, 2..9 = the numbered tabs of `cdp open --tab N`. Main thread only. */
     private fun target(ctx: Context, slot: Int, dataOnly: Boolean): Pair<WebView, BrowserOwnership> {
+        // A page process that died says so on every slot (cdp eval --tab N and browser_snapshot both report it).
         check(slot !in gone) { PAGE_DIED }
+        // A numbered slot that was never opened or was closed (also between a tool's check and this call) is slot_not_open.
         val (v, o) = if (slot == 1) view(ctx) to ownership
-            else extra[slot]?.let { it.view to it.owner } ?: error("no browser tab in slot $slot")
+            else extra[slot]?.let { it.view to it.owner } ?: error(BrowserSlotArgs.notOpen(slot))
         check(o.ownerReason == null) { "사용자가 브라우저를 조작 중이에요." }
         extra[slot]?.let { it.lastUsed = ++tabClock; it.touch() } // a tab being worked in is not the one to recycle
         // The CDP seam reaches only a data:text/html page (opaque origin): it never runs script in a logged-in site.
@@ -447,6 +449,11 @@ object BrowserController {
     /** Slots with a live page, for `cdp ports`: (slot, current url or null). */
     internal fun slotPages(ctx: Context): List<Pair<Int, String?>> = onMain {
         listOf(1 to web?.url) + extra.values.map { it.tab.id to it.view.url }
+    }
+
+    /** True when [slot] has a live page: slot 1 is created on demand, 2..9 only after browser_open or cdp open. */
+    internal fun slotOpen(slot: Int): Boolean = onMain {
+        if (slot == 1) 1 !in gone else extra[slot] != null && slot !in gone
     }
 
     internal fun openCdp(ctx: Context, route: BrowserOpenRoute, controlReturn: ((Int) -> Unit)? = null): JSONObject {
@@ -602,6 +609,19 @@ object BrowserController {
             BrowserLens.onTabClosed(id)
             updateDebugging()
         }
+    }
+
+    /**
+     * browser_open on a named slot. Slot 1 is the SDK tab and takes [open] unchanged; 2..9 opens that numbered tab,
+     * reusing it when it is already there ([openCdp]), with the same URL rules as `cdp open` and the same [mode]
+     * option (null keeps the tab's current mode). A slot the owner is using is refused by [BrowserTabSlots]; this
+     * never falls back to slot 1. browser_open answers an http -> https upgrade as `upgradedFrom` on every slot.
+     */
+    fun openSlot(ctx: Context, url: String, slot: Int, controlReturn: ((Int) -> Unit)? = null, mode: BrowserMode? = null): JSONObject {
+        require(url.startsWith("https://") || url.startsWith("http://") || url.startsWith("data:text/html")) { "url must be http(s) or data:text/html" }
+        if (slot == 1) return open(ctx, url, controlReturn, mode)
+        val checked = BrowserOpenRoute.checkedUrl(url) ?: error("url must be http(s) or data:text/html")
+        return BrowserSlotArgs.upgradedFrom(checked, openCdp(ctx, BrowserOpenRoute(checked, slot, mode), controlReturn))
     }
 
     /**
@@ -798,38 +818,70 @@ object BrowserController {
         BrowserShot.png(ctx, onMain { target(ctx, slot, dataOnly).first })
 
     /** The screenshot, refused while a sensitive field is on the page. */
-    fun guardedScreenshot(ctx: Context): String {
-        SensitivePage.refusal(runCatching { evalRaw(ctx, SensitivePage.PROBE, 5_000) }.getOrNull())?.let { error(it) }
-        return screenshot(ctx)
+    fun guardedScreenshot(ctx: Context, slot: Int = 1): String {
+        SensitivePage.refusal(runCatching { evalRaw(ctx, SensitivePage.PROBE, 5_000, slot) }.getOrNull())?.let { error(it) }
+        return screenshot(ctx, slot)
     }
 
-    /** Pop the browser to the foreground for a login / captcha / SMS step the owner does himself. */
-    fun needHuman(ctx: Context, reason: String, touchToTakeover: Boolean = false): String {
+    /**
+     * Pop the browser to the foreground for a login / captcha / SMS step the owner does himself. Slot 1 shows
+     * [BrowserActivity] as before. Slot 2..9 takes over that numbered tab and brings the home tab strip to it
+     * through [EXTRA_SLOT]; a slot with no live page is refused with slot_not_open, never slot 1.
+     */
+    fun needHuman(ctx: Context, reason: String, touchToTakeover: Boolean = false, slot: Int = 1): String {
         val asked = onMain {
-            check(humanReason == null) { "이미 사용자가 브라우저를 조작 중이에요." }
-            openDefaultIfUnused(ctx)
             val label = reason.take(160).ifBlank { "직접 조작" }
-            if (!touchToTakeover) takeOver(label, explicit = true)
+            val handBack: () -> Unit
+            if (slot == 1) {
+                check(humanReason == null) { "이미 사용자가 브라우저를 조작 중이에요." }
+                openDefaultIfUnused(ctx)
+                if (!touchToTakeover) takeOver(label, explicit = true)
+                handBack = { humanDone(notify = false) }
+            } else {
+                val page = extra[slot]?.takeIf { slot !in gone } ?: error(BrowserSlotArgs.notOpen(slot))
+                check(page.owner.ownerReason == null) { "사용자가 브라우저를 조작 중이에요." }
+                if (!touchToTakeover) page.owner.takeOver(label, explicit = true)
+                page.seen = true
+                updateDebugging()
+                openSlotRequest.value = slot // the home tab strip selects this numbered tab
+                handBack = {
+                    if (openSlotRequest.value == slot) openSlotRequest.value = null
+                    page.owner.resumeAgent(notify = false)
+                    updateDebugging()
+                }
+            }
             try {
-                val intent = Intent(ctx, BrowserActivity::class.java)
+                val intent = if (slot == 1) Intent(ctx, BrowserActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     .putExtra("reason", label)
                     .putExtra("touchToTakeover", touchToTakeover)
+                else Intent(ctx, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra(EXTRA_SLOT, slot)
                 // The accessibility service may start activities from the background; the application context may not.
                 (AppBotA11yService.instance ?: ctx).startActivity(intent)
             } catch (e: Exception) {
-                humanDone(notify = false)
+                handBack()
                 throw e
             }
-            if (touchToTakeover) "브라우저 열기를 요청했어요. 페이지를 터치하면 직접 조작할 수 있어요."
-            else "직접 조작을 요청했어요. 완료를 누르면 앱봇이 이어서 조작해요."
+            if (slot == 1) {
+                if (touchToTakeover) "브라우저 열기를 요청했어요. 페이지를 터치하면 직접 조작할 수 있어요."
+                else "직접 조작을 요청했어요. 완료를 누르면 앱봇이 이어서 조작해요."
+            } else {
+                if (touchToTakeover) "${slot}번 탭을 앞으로 가져왔어요. 페이지를 터치하면 직접 조작할 수 있어요."
+                else "${slot}번 탭을 앞으로 가져왔어요. 직접 조작한 뒤 탭을 한 번 더 누르면 앱봇이 이어서 조작해요."
+            }
         }
         // Android can drop a start, or put something else in front, without a word: say what the screen really shows.
         if (Looper.myLooper() == Looper.getMainLooper()) return asked
         val until = SystemClock.elapsedRealtime() + FRONT_MS
-        while (!BrowserActivity.inFront && SystemClock.elapsedRealtime() < until) Thread.sleep(100)
-        return if (BrowserActivity.inFront) asked else "$asked $NOT_IN_FRONT"
+        val front = { if (slot == 1) BrowserActivity.inFront else MainActivity.topResumed }
+        while (!front() && SystemClock.elapsedRealtime() < until) Thread.sleep(100)
+        return if (front()) asked else "$asked $NOT_IN_FRONT"
     }
+
+    /** Intent extra that asks MainActivity to show the home tab strip on the numbered browser slot it carries. */
+    const val EXTRA_SLOT = "browser_slot"
 
     private const val FRONT_MS = 3_000L
     private const val NOT_IN_FRONT = "다만 브라우저가 아직 화면 앞에 뜨지 않았어요. 휴대폰에서 앱봇을 열어 주세요."

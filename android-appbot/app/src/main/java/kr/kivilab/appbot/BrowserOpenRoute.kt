@@ -60,10 +60,19 @@ internal data class BrowserOpenRoute(val url: String, val slot: Int, val mode: B
             return null
         }
 
+        /** A URL a browser slot may load: the same scheme, host, credential and whitespace rules as `cdp open`. */
+        fun checkedUrl(url: String): String? {
+            if (url.length !in 1..4096 || url.any { it.isWhitespace() || it.isISOControl() }) return null
+            // data:text/html (percent-encoded, no whitespace) opens a local test page with an opaque origin.
+            if (CdpAdapter.isDataPage(url)) return url
+            val u = runCatching { URI(url) }.getOrNull() ?: return null
+            if (u.scheme !in setOf("http", "https") || u.host == null || u.rawUserInfo != null) return null
+            return url
+        }
+
         fun parse(args: List<String>): BrowserOpenRoute? {
             if (args.take(2) != listOf("cdp", "open") || args.size < 3) return null
-            val url = args[2]
-            if (url.length !in 1..4096 || url.any { it.isWhitespace() || it.isISOControl() }) return null
+            val url = checkedUrl(args[2]) ?: return null
             val rest = args.drop(3)
             var slot = 1
             var slotSeen = false
@@ -91,9 +100,6 @@ internal data class BrowserOpenRoute(val url: String, val slot: Int, val mode: B
                     else -> return null
                 }
             }
-            if (CdpAdapter.isDataPage(url)) return BrowserOpenRoute(url, slot, mode)
-            val u = runCatching { URI(url) }.getOrNull() ?: return null
-            if (u.scheme !in setOf("http", "https") || u.host == null || u.rawUserInfo != null) return null
             return BrowserOpenRoute(url, slot, mode)
         }
     }
