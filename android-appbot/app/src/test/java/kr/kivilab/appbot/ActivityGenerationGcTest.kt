@@ -104,6 +104,54 @@ class ActivityGenerationGcTest {
         assertEquals(countBefore + 1, ActivityRecorder.sessions().single().toolCount)
     }
 
+    private class MemoryStore : McpSessionIds.Store {
+        var kept: String? = null
+        override fun load() = kept
+        override fun save(text: String) { kept = text }
+    }
+
+    @Test fun generationIsPersistedSoALateUsedOlderNumberNeverBeatsTheNewerOneAfterRestart() {
+        val store = MemoryStore()
+        val ids1 = McpSessionIds(clock = { now }, store = store)
+        val owner = SessionLog.ownerKey(token)
+        val a = ids1.open(owner)          // A issued first (older generation)
+        val b = ids1.open(owner)          // B reconnects (newer generation)
+        // A is used late: its LRU position becomes newest, which is all the old file format stored.
+        assertTrue(ids1.check(owner, a))
+        ids1.bindClient(a, "claude")      // triggers keep(): file order is now B then A
+        val saved = store.kept!!
+        val lines = saved.lines().filter { it.isNotBlank() }
+        assertEquals(2, lines.size)
+        assertTrue("B (gen 2) is saved first and late-used A (gen 1) last: ${lines}", lines.first().endsWith(" 2") && lines.last().endsWith(" 1"))
+        // Restart: a fresh registry-like McpSessionIds over the same stored text.
+        val ids2 = McpSessionIds(clock = { now }, store = store)
+        val genA = ids2.generationOf(a)!!
+        val genB = ids2.generationOf(b)!!
+        assertEquals(1L, genA)
+        assertEquals(2L, genB)
+        assertTrue("B stays newer than late-used A after restart", genB > genA)
+        // A new number issued after the restart is newer than every restored generation.
+        assertEquals(3L, ids2.generationOf(ids2.open(owner)))
+    }
+
+    @Test fun aLegacyFileWithoutGenerationRestoresConservativelyAtGenerationZero() {
+        val store = MemoryStore()
+        val ids1 = McpSessionIds(clock = { now }, store = store)
+        val owner = SessionLog.ownerKey(token)
+        val a = ids1.open(owner)
+        ids1.bindClient(a, "claude")
+        // Old format: hash, expiry, owner, client -- no generation column.
+        val legacy = store.kept!!.lines().filter { it.isNotBlank() }.joinToString("\n") { line ->
+            line.split(' ').take(4).joinToString(" ")
+        }
+        val legacyStore = MemoryStore().also { it.kept = legacy }
+        val restored = McpSessionIds(clock = { now }, store = legacyStore)
+        assertEquals("the legacy session number is still live", "claude", restored.clientOf(a))
+        assertEquals("no generation is promoted from a legacy line (fail-closed)", 0L, restored.generationOf(a))
+        // The next freshly issued number still gets a real generation above the legacy zero.
+        assertEquals(1L, restored.generationOf(restored.open(owner)))
+    }
+
     @Test fun generationsStayMonotonicAcrossManyIssuedNumbersWithNoCapReset() {
         // Issuing far more numbers than the old 2048-entry map ever held never resets the generation counter,
         // and the very first live number still has its lower generation.

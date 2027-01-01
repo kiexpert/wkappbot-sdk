@@ -208,8 +208,10 @@ class ActivityCardCoreTest {
         assertEquals("방금 사용", cards[0].state)
         assertEquals("도구 3회 · 최근 브라우저", cards[0].detail)
         assertEquals(ActivityCardCore.sessionKey("claude", "abcd1234-ef56"), cards[0].key)
-        // The key keeps its two parts separated even when the raw client/id carries colons.
-        assertEquals("session:a_b:c_d", ActivityCardCore.sessionKey("a:b", "c:d"))
+        // The key encodes opaque parts losslessly (percent-encoding), so different punctuation never collides.
+        assertEquals("session:a%3Ab:c%3Ad", ActivityCardCore.sessionKey("a:b", "c:d"))
+        assertTrue(ActivityCardCore.sessionKey("p", "claude", "a:b") != ActivityCardCore.sessionKey("p", "claude", "a/b"))
+        assertTrue(ActivityCardCore.sessionKey("p", "claude", "a%b") != ActivityCardCore.sessionKey("p", "claude", "a%25b"))
         assertEquals("", ActivityCardCore.clockText(0))
         assertTrue(ActivityCardCore.clockText(1_700_000_000_000).matches(Regex("\\d\\d:\\d\\d")))
     }
@@ -425,6 +427,30 @@ class ActivityCardCoreTest {
         ActivityRecorder.beginToolCall("p-scope", "claude", "sid-unknown", "claude-code", "core_status",
             notifyId = "addr-unknown", notifyOwner = "pair-1", notifySession = "journal-x", generation = 0, at = 630).end(at = 640)
         assertNull(ActivityRecorder.noticeTarget(ActivityCardCore.sessionKey("p-scope", "claude", "sid-unknown")))
+    }
+
+    @Test fun aFullHashScopeAndOpaqueSessionIdAreKeptWholeForNamingAndMatching() {
+        // A 65-character scope ("p" + full SHA-256 hex) must never be cut by the 40-character display sanitizer:
+        // otherwise the card key would drift from the recorder key and noticeTarget(key) would lose the address.
+        val fullScope = "p" + "ab12".repeat(16)
+        val opaqueId = "sess:id/with%odd.chars"
+        ActivityRecorder.noteSession(fullScope, "claude", opaqueId, "claude-code",
+            notifyId = "addr-full", notifyOwner = "pair-full", notifySession = "journal-full", generation = 5, at = 100)
+        ActivityRecorder.beginToolCall(fullScope, "claude", opaqueId, "claude-code", "core_status", at = 200).end(at = 300)
+        val seat = ActivityRecorder.sessions(400).single()
+        assertEquals(fullScope, seat.scope)
+        assertEquals(opaqueId, seat.sessionId)
+        // The display label stays the sanitized 40-char line while the title tail comes from the display-sanitized id.
+        assertEquals("claude-code", seat.label)
+        val key = ActivityCardCore.sessionKey(seat)
+        assertTrue(key.contains(fullScope))
+        assertTrue(key.contains("sess%3Aid%2Fwith%25odd.chars"))
+        assertEquals(ActivityNotice.Target("addr-full", "pair-full", "journal-full"), ActivityRecorder.noticeTarget(key))
+        // Two opaque ids that differ only in punctuation are different seats/cards, not one collapsed key.
+        ActivityRecorder.beginToolCall(fullScope, "claude", "sess/id:with%odd.chars", "claude-code", "core_status", at = 500).end(at = 510)
+        val all = ActivityRecorder.sessions(600)
+        assertEquals(2, all.size)
+        assertTrue(ActivityCardCore.sessionKey(all[0]) != ActivityCardCore.sessionKey(all[1]))
     }
 
     @Test fun concurrentFirstCallsKeepOneSeatAndTheNewestGenerationAddress() {

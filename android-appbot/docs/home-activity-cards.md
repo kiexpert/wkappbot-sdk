@@ -35,7 +35,11 @@
 - 세션은 **인증된 pairing scope + `client` + 앱 세션 id**로 뭉칩니다. pairing scope는 인증된
   pairing의 안정 ID(명명 토큰 또는 OAuth pairing, 토큰 로테이션에도 유지)를 **전체 SHA-256 hex**
   (`p`+64자리, 단축 절단 없음)로 해시한 값이고, pairing이 없으면 이 자격증명의 일방향 owner
-  key(`u`+`SessionLog.ownerKey`)를 씁니다. 세션 id는 AI 앱이
+  key(`u`+`SessionLog.ownerKey`)를 씁니다. scope·client 슬러그·세션 id 같은 **내부 식별자는
+  표시용 `sanitize`(40자 제한)를 거치지 않고 통째로 보관**하며, 카드 키의 각 부분은 충돌 없는
+  퍼센트 인코딩(`[A-Za-z0-9._-]` 외의 UTF-8 바이트 → `%XX`, `%` 자체도 인코딩, 절단 없음)으로
+  만듭니다 — 서로 다른 특수문자가 같은 `_`로 뭉개지거나 65자 scope가 40자에서 잘리지 않습니다.
+  라벨은 종전대로 표시용 `sanitize`를 거친 한 줄만 씁니다. 세션 id는 AI 앱이
   보내는 자기 세션 id(`claudeSessionId`, initialize의 `clientInfo._meta` 또는 tool call의
   `params._meta`)가 있으면 그것을, 없으면 해시된 MCP 세션 번호(`LocalAiTools.journalId`)를 씁니다.
   - **다른 pairing**이 같은 `client`·session id 문자열을 선언해도 `scope`가 달라 두 카드로 분리되고,
@@ -81,7 +85,10 @@ UI는 그 결과만 그립니다.
   거절하며 다른 좌석으로 폴백하지 않습니다.
   - **최신 연결 세대 보호**: 세대 번호는 **MCP 세션 번호 발급 수명**에 붙습니다 — `McpSessionIds.open()`이
     세션 번호를 발급할 때 단조 증가 세대를 부여하고 `generationOf(id)`로 돌려줍니다(만료·축출된
-    번호는 `null`; 크기 상한으로 세대 표를 `clear()`하지 않음). `ActivityRecorder`는 **양수인 더 새로운
+    번호는 `null`; 크기 상한으로 세대 표를 `clear()`하지 않음). 세대 번호는 저장(`keep()`)의 한 열로
+    **그대로 영속화**되므로 LRU 순서만으로 재시작 후 옛 번호가 새 세대를 받아 최신 연결을 덮는 일이
+    없습니다(A 발급 → B 재연결 → A 늦은 호출 → 저장/재시작 → B가 여전히 우선). 세대 열이 없는
+    **레거시 저장 줄은 세대 0으로 보수적 복원**합니다(번호는 살아있지만 알림 주소 승격 없음, fail-closed). `ActivityRecorder`는 **양수인 더 새로운
     세대만** 주소를 쓰고, 알 수 없는/만료된 번호(세대 0)나 이전 세대 호출은 주소를 쓰지 못합니다.
     새 세대가 검증된 메일박스 좌석이 없으면 주소를 비웁니다(fail-closed). 오래 걸린 이전 세션의
     호출이 늦게 끝나거나 시작해도 이전(`notifyId`) 주소로 최신 재연결 주소를 덮어쓰지 않습니다
@@ -116,7 +123,8 @@ UI는 그 결과만 그립니다.
   `session:<pairing scope>:<client>:<id>` 키(전체 SHA-256 scope), 같은 (scope, client, session)
   뭉침과 다른 client·다른 pairing scope 분리, 빈/고아 세션 미표시, 세대 보호(이전 호출 완료·이전
   세대 시작이 최신 주소를 못 덮음, 세대 0은 주소를 못 씀, 새 세대 주소 없음 시 비움), 동시 최초
-  호출 경합 안전성(한 좌석·최신 세대 주소 유지),
+  호출 경합 안전성(한 좌석·최신 세대 주소 유지), 전체 해시 scope·opaque 세션 id가 표시용 sanitize에
+  안 잘리고 퍼센트 인코딩으로 충돌 없음,
   상한, 정제(쿼리·fragment·userinfo·password/token=·ghp_/sk-/AIza/JWT·zero-width), `featureOf`/
   `toolLabel`, 제목 꼬리·상세(`도구 N회 · 최근 …`), `OrderGate` 디바운스/깜빡임/배지 즉시 반영,
   `ActivityRecorder` 진행 카운트(실행 중 → 방금 사용 → 유휴, 동시 진행, 1회성 end, 오류, 카운트 0 하한),
@@ -132,7 +140,8 @@ UI는 그 결과만 그립니다.
   알림 전송, 같은 `claudeSessionId`가 MCP 재연결을 건너 한 카드, tool call `_meta`에만 오는
   `claudeSessionId`도 뭉침, 다른 클라이언트는 별도 카드, **다른 pairing이 같은 client/sid를 선언하면
   별도 카드이며 알림 좌석이 섞이지 않음**, **만료(GC)된 옛 세션 번호의 호출은 거절되고 최신 주소를
-  덮지 못함**(`ActivityGenerationGcTest`).
+  덮지 못함**, **세대 영속화(A→B→늦은 A→저장/재시작→B 우선)와 레거시 세대 0 보수 복원**
+  (`ActivityGenerationGcTest`).
 - `ui/HomeActivityCardsSourceTest.kt` — 소스 수준 고정: `LazyRow` 없음(세로 `LazyListScope` 항목 +
   `animateItem`), `combinedClickable` + `CardInteraction.onSingleTap/onDoubleTap` + `fullscreenTarget`,
   `repeatOnLifecycle(STARTED)` 안의 폴링과 `remember` 첫 스냅샷, 개입 화면의 입력박스·전송 버튼·

@@ -47,12 +47,19 @@ class McpSessionIds(private val clock: () -> Long = { System.currentTimeMillis()
     private var generationCounter = 0L
 
     init {
-        // One line per id: hash, expiry, owner and, once its initialize named one, the client. An unreadable line is skipped; unreadable storage means no kept ids, as before.
-        // Rows are written least recently used first, so the loaded order keeps the newest number with the highest generation.
+        // One line per id: hash, expiry, owner, client ("-" when none) and the issued generation.
+        // An unreadable line is skipped; unreadable storage means no kept ids, as before. A legacy line
+        // without the generation field (old three/four-field format) is restored with generation 0:
+        // it is kept as a live session number, but its owner-notice address is never promoted (fail-closed)
+        // until the client reconnects with a fresh number that carries a real generation.
         runCatching { store?.load() }.getOrNull()?.lineSequence()?.forEach { line ->
-            val f = line.split(' ', limit = 4); val expiresAt = f.getOrNull(1)?.toLongOrNull()
-            if (f.size >= 3 && KEPT.matches(f[0]) && expiresAt != null && expiresAt > clock() && expiresAt <= clock() + TTL_MS)
-                add(f[0], Entry(f[2], expiresAt, false, f.getOrNull(3)?.takeIf { CLIENT.matches(it) }, generation = nextGeneration()))
+            val f = line.split(' ', limit = 5); val expiresAt = f.getOrNull(1)?.toLongOrNull()
+            if (f.size >= 3 && KEPT.matches(f[0]) && expiresAt != null && expiresAt > clock() && expiresAt <= clock() + TTL_MS) {
+                val client = f.getOrNull(3)?.takeIf { it != "-" && CLIENT.matches(it) }
+                val gen = f.getOrNull(4)?.toLongOrNull()?.takeIf { it > 0L } ?: 0L
+                add(f[0], Entry(f[2], expiresAt, false, client, generation = gen))
+                if (gen > generationCounter) generationCounter = gen
+            }
         }
     }
 
@@ -76,7 +83,9 @@ class McpSessionIds(private val clock: () -> Long = { System.currentTimeMillis()
     private fun keep() {
         val target = store ?: return
         val rows = live.entries.filter { !it.value.local && it.value.expiresAt > clock() }
-        runCatching { target.save(rows.joinToString("\n") { "${it.key} ${it.value.expiresAt} ${it.value.owner}" + (it.value.client?.let { c -> " $c" } ?: "") }) }
+        // The issued generation is persisted as its own column: LRU order alone would hand a late-used
+        // older number a newer generation after a restart (A issued, B reconnects, A called, save/load).
+        runCatching { target.save(rows.joinToString("\n") { "${it.key} ${it.value.expiresAt} ${it.value.owner} ${it.value.client ?: "-"} ${it.value.generation}" }) }
     }
 
     /** Mints a fresh id for [owner] (the caller's owner key); the least recently used ids beyond the cap are dropped. */

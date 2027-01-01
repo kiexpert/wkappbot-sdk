@@ -69,13 +69,26 @@ internal object ActivityCardCore {
     const val PIN_MS = 5_000L
     const val MAX_LABEL_CHARS = 40
     const val MAX_STATE_CHARS = 20
-    const val MAX_KEY_PART = 128
     const val UNKNOWN_LABEL = "페이지"
     const val UNKNOWN_SESSION = "세션"
 
-    private fun keyPart(raw: String): String = raw.trim().map {
-        if (it.isLetterOrDigit() || it == '-' || it == '_' || it == '.') it else '_'
-    }.joinToString("").take(MAX_KEY_PART)
+    /**
+     * Collision-free key encoding of one opaque identifier part (RFC 3986 style percent-encoding of
+     * the UTF-8 bytes): unreserved `A-Z a-z 0-9 - . _` stay as they are, every other byte including
+     * `%` itself becomes `%XX`. Two different identifiers never collapse to the same key part (no
+     * mapping of different punctuation to one `_`, no truncation), and an internal identifier is
+     * never passed through the display sanitizer.
+     */
+    private fun keyPart(raw: String): String {
+        val sb = StringBuilder(raw.length)
+        for (b in raw.toByteArray(Charsets.UTF_8)) {
+            val c = b.toInt() and 0xFF
+            val keep = (c >= 'a'.code && c <= 'z'.code) || (c >= 'A'.code && c <= 'Z'.code) ||
+                (c >= '0'.code && c <= '9'.code) || c == '-'.code || c == '.'.code || c == '_'.code
+            if (keep) sb.append(c.toChar()) else sb.append('%').append("%02X".format(c))
+        }
+        return sb.toString()
+    }
 
     /** The stable key of a browser tab card: `tab:<slot>`. */
     fun tabKey(slot: Int): String = "tab:$slot"
@@ -186,7 +199,8 @@ internal object ActivityCardCore {
     /** Card title of one session: the client label plus a 4-character session tail so two sessions of one AI stay distinct. */
     fun sessionTitle(label: String, sessionId: String): String {
         val base = sanitize(label).ifEmpty { UNKNOWN_SESSION }
-        val tail = keyPart(sessionId).takeLast(4)
+        // Display only: the tail is taken from the display-sanitized id, never from the internal key encoding.
+        val tail = sanitize(sessionId, 128).takeLast(4)
         return sanitize(if (tail.isEmpty()) base else "$base · $tail", MAX_LABEL_CHARS).ifEmpty { UNKNOWN_SESSION }
     }
 

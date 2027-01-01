@@ -88,6 +88,8 @@ class HomeActivityCardsInitializeTest {
         val journal = LocalAiTools.journalId(session)
         assertEquals(ActivityCardCore.sessionKey(seat.scope, "claude-code", journal), card.key)
         assertTrue("the key carries the pairing scope, client and session id", card.key.startsWith("session:p"))
+        assertEquals("the scope is the whole SHA-256 hex (p + 64), never cut by the display sanitizer", 65, seat.scope.length)
+        assertTrue("the card key contains the full scope", card.key.contains(seat.scope))
         assertEquals(ActivityCardCore.Kind.AI_SESSION, card.kind)
         assertEquals("claude-code · ${journal.takeLast(4)}", card.title)
         assertEquals("방금 사용", card.state)

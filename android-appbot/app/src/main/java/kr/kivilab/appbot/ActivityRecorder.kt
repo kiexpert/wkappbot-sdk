@@ -75,7 +75,10 @@ internal object ActivityRecorder {
                                   notifyId: String? = null, notifyOwner: String? = null, notifySession: String? = null,
                                   generation: Long = 1L, at: Long = System.currentTimeMillis()) {
         val id = cleanId(sessionId) ?: return
-        val sc = ActivityCardCore.sanitize(scope)
+        // Internal identifiers (scope hash, client slug, session id) stay whole and unmodified; only
+        // the display label goes through the 40-char display sanitizer. The card key encodes them
+        // losslessly (percent-encoding), so two distinct opaque ids never collide through sanitize().
+        val sc = cleanScope(scope)
         val c = cleanClient(client, label)
         val clean = ActivityCardCore.sanitize(label)
         val key = ActivityCardCore.sessionKey(sc, c, id)
@@ -98,7 +101,7 @@ internal object ActivityRecorder {
                                     notifyId: String? = null, notifyOwner: String? = null, notifySession: String? = null,
                                     generation: Long = 1L, at: Long = System.currentTimeMillis()): Call {
         val id = cleanId(sessionId)
-        val sc = ActivityCardCore.sanitize(scope)
+        val sc = cleanScope(scope)
         val c = cleanClient(client, label)
         val clean = ActivityCardCore.sanitize(label)
         val toolLabel = ActivityCardCore.toolLabel(tool, argv)
@@ -242,11 +245,22 @@ internal object ActivityRecorder {
         }
     }
 
+    /** Internal client slug for grouping: raw and whole (never the 40-char display sanitizer). */
     private fun cleanClient(raw: String?, label: String?): String =
-        ActivityCardCore.sanitize(raw).ifEmpty { ActivityCardCore.sanitize(label).ifEmpty { "unknown" } }
+        slug(raw) ?: slug(label) ?: "unknown"
 
-    private fun cleanId(raw: String?): String? {
-        val id = raw?.trim()?.takeIf { it.isNotEmpty() && it.length <= 128 && it.none(Char::isISOControl) } ?: return null
-        return ActivityCardCore.sanitize(id, 128).takeIf { it.isNotEmpty() }
+    /** A grouping slug keeps only identifier characters, so a free-form display label can never put text or a secret into a key. */
+    private fun slug(raw: String?): String? {
+        val s = opaque(raw)?.take(80) ?: return null
+        return s.takeIf { it.all { ch -> ch.isLetterOrDigit() || ch == '-' || ch == '_' || ch == '.' } }
     }
+
+    /** Internal pairing scope (full SHA-256 hex) for grouping: raw and whole. */
+    private fun cleanScope(raw: String?): String = opaque(raw) ?: ""
+
+    /** Internal session id for grouping: raw and whole, no display sanitizing or truncation. */
+    private fun cleanId(raw: String?): String? = opaque(raw)
+
+    private fun opaque(raw: String?): String? =
+        raw?.trim()?.takeIf { it.isNotEmpty() && it.length <= 256 && it.none(Char::isISOControl) }
 }
