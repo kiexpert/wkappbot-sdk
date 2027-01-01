@@ -53,8 +53,10 @@ internal object DictationFillerFilter {
     }
 
     /** The filler line [previous] after [filler] joins it with ", ", or null when a new filler line must start instead:
-     * the previous line is a normal sentence, the gap is too long, or the line is already long enough. */
-    fun mergedLine(previous: String, filler: String, gapMs: Long): String? {
+     * the previous line is from another capture session or is a normal sentence, the gap is too long, or the line is
+     * already long enough. */
+    fun mergedLine(previous: String, filler: String, gapMs: Long, sameSession: Boolean = true): String? {
+        if (!sameSession) return null
         if (gapMs !in 0..MERGE_MAX_GAP_MS) return null
         if (previous.length >= MAX_LINE_CHARS) return null
         if (!isFillerLine(previous)) return null

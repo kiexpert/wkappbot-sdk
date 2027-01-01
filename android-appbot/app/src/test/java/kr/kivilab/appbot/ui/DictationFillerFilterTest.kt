@@ -39,26 +39,30 @@ class DictationFillerFilterTest {
         override val failed = false
         override fun reset() {}
     }
-    private data class Row(val sequence: Long, val spokenAt: Long, val text: String)
-    /** In-memory archive with the same filler-join rule as the private archive: only a previous filler line is extended. */
+    private data class Row(val session: String, val sequence: Long, val spokenAt: Long, val text: String)
+    /** In-memory archive with the same filler-join rule as the private archive: only a previous filler line of the same
+     * session is extended. */
     private class Fixture(private val live: List<LiveWord>?, private val decodeAs: (Short) -> OfflineDictationPipeline.Observation) : AutoCloseable {
         val stats = DictationLiveStats().also { it.start() }
         val rows = mutableListOf<Row>()
-        val results = OfflineDictationResults(object : OfflineDictationResults.Sink {
+        val sink = object : OfflineDictationResults.Sink {
             override fun appendFinal(sessionId: String, sequence: Long, spokenAt: Long, text: String, imeEligible: Boolean): OfflineDictationResults.Write {
-                rows.add(Row(sequence, spokenAt, text)); return OfflineDictationResults.Write.INSERTED
+                rows.add(Row(sessionId, sequence, spokenAt, text)); return OfflineDictationResults.Write.INSERTED
             }
             override fun appendFiller(sessionId: String, sequence: Long, spokenAt: Long, filler: String, imeEligible: Boolean): OfflineDictationResults.FillerWrite {
                 val last = rows.lastOrNull()
-                val merged = last?.let { DictationFillerFilter.mergedLine(it.text, filler, spokenAt - it.spokenAt) }
+                val merged = last?.let {
+                    DictationFillerFilter.mergedLine(it.text, filler, spokenAt - it.spokenAt, sameSession = it.session == sessionId)
+                }
                 if (last != null && merged != null) {
                     rows[rows.lastIndex] = last.copy(text = merged)
                     return OfflineDictationResults.FillerWrite(OfflineDictationResults.Write.INSERTED, merged = true)
                 }
-                rows.add(Row(sequence, spokenAt, filler))
+                rows.add(Row(sessionId, sequence, spokenAt, filler))
                 return OfflineDictationResults.FillerWrite(OfflineDictationResults.Write.INSERTED)
             }
-        })
+        }
+        val results = OfflineDictationResults(sink)
         val lifecycle = DictationCaptureLifecycle(results)
         val owner = checkNotNull(lifecycle.start(true, true, true, true))
         val source = Source()
@@ -125,6 +129,7 @@ class DictationFillerFilterTest {
         assertNull(DictationFillerFilter.mergedLine("오늘 날씨가 좋다", "음", 1_000)) // a normal sentence is never extended
         assertNull(DictationFillerFilter.mergedLine("네", "음", 1_000))
         assertNull(DictationFillerFilter.mergedLine("네, 음", "어", 1_000)) // not a filler-only line
+        assertNull(DictationFillerFilter.mergedLine("음", "어", 1_000, sameSession = false)) // another capture session
         // 33 fillers = 97 chars; joining "어" makes 100 (allowed), the 34th filler line (100 chars) starts a new line.
         val line33 = List(33) { "음" }.joinToString(", ")
         assertTrue(line33.length == 97)
@@ -197,6 +202,20 @@ class DictationFillerFilterTest {
             assertEquals(listOf("음"), f.rows.map { it.text })
             assertEquals(1L, f.stats.snapshot().finalsFromLive)
             assertEquals(0L, f.stats.snapshot().mergedFiller)
+        }
+    }
+
+    @Test fun fillersFromAnotherSessionInsideTheGapStayOnTheirOwnRows() {
+        Fixture(null) { endpoint("음") }.use { f ->
+            // Session A ends with a filler line at t=1,000 ms; session B's first filler arrives 3 s later.
+            assertEquals(OfflineDictationResults.Write.INSERTED, f.sink.appendFinal("session-A", 0, 1_000, "음", false))
+            val second = f.sink.appendFiller("session-B", 0, 4_000, "어", false)
+            assertEquals(false, second.merged)
+            assertEquals(listOf("session-A" to "음", "session-B" to "어"), f.rows.map { it.session to it.text })
+            // A later filler of session B joins B's own line, not A's.
+            val third = f.sink.appendFiller("session-B", 1, 5_000, "흠", false)
+            assertEquals(true, third.merged)
+            assertEquals(listOf("session-A" to "음", "session-B" to "어, 흠"), f.rows.map { it.session to it.text })
         }
     }
 }

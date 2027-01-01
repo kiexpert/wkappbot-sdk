@@ -23,13 +23,15 @@ internal fun privateOfflineDictationResults(context: Context): OfflineDictationR
             return write
         }
 
-        /** A filler-only word joins the last line only when that line is itself a filler line (never a normal sentence)
-         * and is close and short enough ([DictationFillerFilter.mergedLine]); otherwise it starts its own filler line. */
+        /** A filler-only word joins the last line only when that line is from the same capture session, is itself a filler
+         * line (never a normal sentence), and is close and short enough ([DictationFillerFilter.mergedLine]); otherwise it
+         * starts its own filler line. */
         override fun appendFiller(sessionId: String, sequence: Long, spokenAt: Long, filler: String, imeEligible: Boolean): OfflineDictationResults.FillerWrite {
             val result = try {
                 PrivateDictationArchive.open(app).use { archive ->
                     val merged = archive.recent(1).firstOrNull()?.let { previous ->
-                        val line = DictationFillerFilter.mergedLine(previous.original(), filler, spokenAt - previous.spokenAt())
+                        val line = DictationFillerFilter.mergedLine(previous.original(), filler, spokenAt - previous.spokenAt(),
+                            sameSession = previous.session() == sessionId)
                         if (line == null || previous.revision() != 0L || previous.correction() != null) null
                         else if (archive.rewriteOriginal(previous.session(), previous.sequence(), previous.original(), line)) line else null
                     }
