@@ -12,25 +12,20 @@ class AiBellNudgePolicyTest {
     private fun policy(grace: Long = 9_000L, cooldown: Long = 60_000L, remembered: Int = 256, forced: Int = 3) =
         AiBellNudgePolicy(idleGraceMs = grace, cooldownMs = cooldown, maxRemembered = remembered, maxForceAttempts = forced, clock = { now })
 
-    private fun ask(enabled: Boolean = true, pending: Set<String> = setOf("a"), inFront: Boolean = true,
+    private fun ask(pending: Set<String> = setOf("a"), inFront: Boolean = true,
                     polling: Boolean = false, typing: Boolean = false, busy: Boolean = false, draft: Boolean = false,
                     input: Boolean = true, bell: Boolean = false, titleKnown: Boolean = true, titleMatches: Boolean = true,
-                    readable: Boolean = true, installed: Boolean = true, sensitive: Boolean = false) =
+                    readable: Boolean = true, installed: Boolean = true) =
         BellNudgeRequest(
-            enabled = enabled, unackedIds = pending, targetInFront = inFront, titleKnown = titleKnown,
+            unackedIds = pending, targetInFront = inFront, titleKnown = titleKnown,
             titleMatches = titleMatches, targetPolling = polling, userTypingElsewhere = typing,
-            sensitiveAppInFront = sensitive, targetBusy = busy,
+            targetBusy = busy,
             userDraftPresent = draft, inputPresent = input, bellTyped = bell, accessibilityAvailable = readable,
             targetInstalled = installed,
         )
 
     @Test fun theBellIsTheBellEmoji() {
         assertEquals("🔔", AiBellNudgePolicy.BELL)
-    }
-
-    @Test fun offUntilTheOwnerTurnsItOn() {
-        assertEquals(BellNudgeAction.DISABLED, policy().decide(ask(enabled = false)).action)
-        assertEquals(BellNudgeAction.DISABLED, policy().decide(BellNudgeRequest()).action)
     }
 
     @Test fun theBellGoesInFirstAndIsSentAfterNineSeconds() {
@@ -62,13 +57,13 @@ class AiBellNudgePolicyTest {
         assertEquals(0L, acked.waitMs)
     }
 
-    @Test fun turningTheSettingOffTakesTheBellBack() {
+    @Test fun aBellTypedBeforeAnAcknowledgementIsTakenBack() {
         val p = policy()
         p.decide(ask())
         now += 2_000
-        val off = p.decide(ask(enabled = false, bell = true))
-        assertEquals(BellNudgeAction.DISABLED, off.action)
-        assertTrue(off.eraseBell)
+        val acked = p.decide(ask(bell = true, pending = emptySet()))
+        assertEquals(BellNudgeAction.CANCEL_ACKED, acked.action)
+        assertTrue(acked.eraseBell)
     }
 
     @Test fun theOwnersDraftIsNeverTouched() {
@@ -142,28 +137,6 @@ class AiBellNudgePolicyTest {
         assertEquals(BellNudgeAction.FORCE_WAKE, p.decide(ask(inFront = false)).action)
     }
 
-    @Test fun aBankingAppInFrontIsNeverTakenOverAndNeverSpendsAnAttempt() {
-        val p = policy()
-        // A transfer confirmation (no text field, not locked): the force is skipped, like the owner typing elsewhere.
-        val skipped = p.decide(ask(inFront = false, sensitive = true))
-        assertEquals(BellNudgeAction.SKIP_SENSITIVE_APP, skipped.action)
-        assertTrue(skipped.targetIds.isEmpty())
-        // No attempt was spent: the grace starts over and the force still has its full three tries afterwards.
-        val wait = p.decide(ask(inFront = false))
-        assertEquals(BellNudgeAction.WAIT_FORCE, wait.action)
-        assertEquals(9_000L, wait.waitMs)
-        now += 9_000
-        assertEquals(BellNudgeAction.FORCE_WAKE, p.decide(ask(inFront = false)).action)
-        now += 60_000
-        p.decide(ask(inFront = false))
-        now += 9_000
-        assertEquals(BellNudgeAction.FORCE_WAKE, p.decide(ask(inFront = false)).action)
-        now += 60_000
-        p.decide(ask(inFront = false))
-        now += 9_000
-        assertEquals(BellNudgeAction.FORCE_WAKE, p.decide(ask(inFront = false)).action)
-    }
-
     @Test fun aForcedLaunchThatShowedAnotherConversationNeverTakesTheScreenAgain() {
         val p = policy()
         p.decide(ask(inFront = false))
@@ -211,16 +184,16 @@ class AiBellNudgePolicyTest {
         assertEquals(BellNudgeAction.SEND_NOW, p.decide(ask(bell = true)).action)
     }
 
-    @Test fun turningOffOrAcknowledgingInAnotherConversationKeepsTheBellForItsReturn() {
+    @Test fun acknowledgingInAnotherConversationKeepsTheBellForItsReturn() {
         val p = policy()
         p.decide(ask())
         now += 1_000
         // Same app, another conversation open: nothing can be erased here, so the typed bell must stay remembered.
-        val other = p.decide(ask(enabled = false, titleMatches = false))
-        assertEquals(BellNudgeAction.DISABLED, other.action)
+        val other = p.decide(ask(pending = emptySet(), titleMatches = false))
+        assertEquals(BellNudgeAction.CANCEL_ACKED, other.action)
         assertFalse(other.eraseBell)
         assertTrue(p.hasTypedBell())
-        val back = p.decide(ask(enabled = true, pending = emptySet(), bell = true))
+        val back = p.decide(ask(pending = emptySet(), bell = true))
         assertEquals(BellNudgeAction.CANCEL_ACKED, back.action)
         assertTrue(back.eraseBell)
         assertFalse(p.hasTypedBell())
@@ -405,26 +378,52 @@ class AiBellNudgePolicyTest {
         b.forget()
         now += 1_000
         assertEquals(BellNudgeAction.SKIP_COOLDOWN, a.decide(ask(pending = setOf("new"))).action)
-        // Only a recipient with a typed bell is listed for take-back.
+        // Only a recipient with a typed bell is listed.
         assertEquals(BellNudgeAction.TYPE_AND_WAIT, policies.forRecipient("c").decide(ask()).action)
         assertEquals(listOf("c"), policies.typedRecipients())
     }
+}
 
-    @Test fun theOwnerSwitchCanOnlyBeTurnedOnInTheAppScreen() {
-        for (actor in listOf(WkadbPolicy.SwitchActor.MCP_TOOL, WkadbPolicy.SwitchActor.INTENT)) {
-            assertEquals("owner_only", AiBellNudgeSwitchPolicy.refusal(actor, true))
-        }
-        assertNull(AiBellNudgeSwitchPolicy.refusal(WkadbPolicy.SwitchActor.OWNER, true))
-        assertEquals("ai_bell_nudge", AiBellNudgeSwitchPolicy.SETTING)
-        val o = AiBellNudgeSwitchPolicy.ownerSwitchJson()
-        assertEquals(AiBellNudgeSwitchPolicy.OPT_IN_PATH, o.getString("where"))
-        assertFalse(o.getBoolean("writableByTools"))
+/**
+ * The bell nudge has no switch and no per-app block list: it is always active, and only the app_settings / settings UI
+ * entries and the bell-nudge-only financial-app refusal are gone (the WKADB browser's own looksFinancial boundary stays).
+ */
+class AiBellNudgeNoSwitchNoAppBlockTest {
+    private fun src(path: String) = java.io.File("src/main/java/kr/kivilab/appbot/$path").readText()
+
+    @Test fun appSettingsExposeNoBellNudgeSwitch() {
+        val appSettings = src("AppSettingsTools.kt")
+        for (banned in listOf("ai_bell_nudge", "AiBellNudge", "aiBellNudge", "AiBellNudgeSwitchPolicy"))
+            assertFalse("app_settings still names $banned", banned in appSettings)
+        // The 24-hour pairing skills-lock receipt switch (owner-only) is a different boundary and stays intact.
+        assertTrue("skills_lock_pairing" in appSettings && "SkillsLockPairingPolicy.ownerSwitchJson" in appSettings)
     }
 
-    @Test fun aToolMayTurnTheBellNudgeOffButNeverBackOn() {
-        assertNull(AiBellNudgeSwitchPolicy.refusal(WkadbPolicy.SwitchActor.MCP_TOOL, false))
-        assertNull(AiBellNudgeSwitchPolicy.refusal(WkadbPolicy.SwitchActor.OWNER, false))
-        assertEquals("owner_only", AiBellNudgeSwitchPolicy.refusal(WkadbPolicy.SwitchActor.INTENT, false))
+    @Test fun theOwnerSwitchCardAndItsSettingsEntryAreGone() {
+        assertFalse("the bell nudge settings card is still there",
+            java.io.File("src/main/java/kr/kivilab/appbot/ui/AiBellNudgeCard.kt").exists())
+        assertFalse("settings screen still shows the bell nudge card", "AiBellNudgeCard" in src("ui/SettingsScreen.kt"))
+        val strings = java.io.File("src/main/res/values/strings.xml").readText()
+        assertFalse("bell nudge switch strings are still there", "settings_ai_bell_nudge" in strings)
+    }
+
+    @Test fun theBellNudgeHasNoSwitchAndNoPerAppBlockList() {
+        for (path in listOf("AiBellNudge.kt", "AiBellNudgePolicy.kt")) {
+            val code = src(path)
+            for (banned in listOf("AiBellNudgeSwitchPolicy", "owner_only", "ownerSwitch", "ai_bell_nudge", "KEY_ENABLED",
+                "isEnabled(", "setEnabled(", "BellNudgeAction.DISABLED", "SKIP_SENSITIVE_APP", "sensitiveAppInFront", "looksFinancial"))
+                assertFalse("$path still carries $banned", banned in code)
+        }
+        // The WKADB browser's own finance-app boundary is not the bell nudge's and is untouched.
+        assertTrue("fun looksFinancial(" in src("WkadbPolicy.kt"))
+    }
+
+    @Test fun thePhoneWiresTheBellNudgeAsTheOneNoticeWakeWithNoSwitch() {
+        val tools = src("AiNotificationTools.kt")
+        assertEquals("a notice and a queued ai_send both go straight to the bell nudge", 2,
+            Regex("AiBellNudge\\.onNotice\\(app\\(\\), target\\)").findAll(tools).count())
+        assertFalse("the bell nudge wake is still gated by a switch", "AiBellNudge.isEnabled" in tools)
+        assertFalse("the plain notice wake is still wired next to the bell", "NoticeWaker.offer" in tools)
     }
 }
 

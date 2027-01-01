@@ -31,7 +31,7 @@ internal class NoticeFollow(
     private val screen: () -> ChatSnap?,
     private val wake: (NoticeTarget) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
-    /** The opt-in bell nudge's own wake path for a queued ai_send message; empty when the bell nudge is not wired. */
+    /** The bell nudge's own wake path for a queued ai_send message; empty in the pure core when no phone wires it. */
     private val messageWake: (NoticeTarget) -> Unit = {},
 ) {
     private class Followed(val pairing: String, var seen: Long, var target: NoticeTarget? = null, var told: Boolean = false)
@@ -191,9 +191,9 @@ internal class NoticeFollow(
 
     /**
      * An ai_send message was queued for [seatKey] (the mailbox seat key, or null for the pairing's own seat) of
-     * [pairing]: the same followed conversations as a device notice, but only the bell nudge's own wake path (opt-in)
-     * so the default notice wake is unchanged. Without this an ai_send never reached the bell, which only a device
-     * notice or a foreground event could start.
+     * [pairing]: the same followed conversations as a device notice, but only the bell nudge's own wake path so the plain
+     * notice wake is unchanged. Without this an ai_send never reached the bell, which only a device notice or a foreground
+     * event could start.
      */
     private fun sent(pairing: String, seatKey: String?) {
         val sessions = synchronized(this) { followed.entries.filter { it.value.pairing == pairing && (seatKey == null || seat(it.key) == seatKey) }.map { it.key } }

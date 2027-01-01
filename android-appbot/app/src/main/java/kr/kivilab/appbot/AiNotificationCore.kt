@@ -29,7 +29,7 @@ internal class AiNotificationCore(
     onNoticeWake: (NoticeTarget) -> Unit = {},
     clock: () -> Long = System::currentTimeMillis,
     private val watch: ((AiPairing, String, JSONObject) -> JSONObject)? = null,
-    /** Wake path for a newly queued ai_send message: the bell nudge when the owner turned it on, nothing by default. */
+    /** Wake path for a newly queued ai_send message: the bell nudge on the phone, nothing by default in this core. */
     onMessageWake: (NoticeTarget) -> Unit = {},
 ) {
     /** Optional long-poll argument of receive (same name as a11y_wait's). */
