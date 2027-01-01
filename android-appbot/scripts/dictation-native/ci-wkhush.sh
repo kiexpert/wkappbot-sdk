@@ -6,7 +6,9 @@
 #
 # Resolution order (first available wins):
 #   1. WKHUSH_PREBUILT_DIR / WKHUSH_SRC_DIR already set by the caller
-#   2. in-repo experiments/wk-shorthand-cpp (legacy; present until the public cleanup merge)
+#   2. in-repo experiments/wk-shorthand-cpp (legacy; present until the public cleanup merge), unless the caller has
+#      WKAPPBOT_CORE_PAT and names WK_WKHUSH_PREBUILT_RELEASE or WK_WKHUSH_CORE_REF: then 3 and 4 decide, and a
+#      private source that cannot be had is an error, never a quiet return to the in-repo copy
 #   3. prebuilt artifact from the private core release: WK_WKHUSH_PREBUILT_RELEASE names a release of
 #      CORE_REPO (default kiexpert/WKAppBot) with asset wkhush-prebuilt.tar.gz; needs WKAPPBOT_CORE_PAT.
 #      WK_WKHUSH_PREBUILT_SHA256, when set, must match the tarball digest.
@@ -86,7 +88,30 @@ FAKE
   if grep -qF -e selftest-token -e "${want##* }" "$tmp/build-env"; then echo 'FAIL: the build received the core token'; exit 1; fi
   shim="$(. "$tmp/state"; printf '%s' "$WK_WKHUSH_SHIM")"
   cmp -s "$shim" "$shim_fallback" || { echo 'FAIL: the shim that is handed on is not the public one'; exit 1; }
-  echo 'PASS: syntax ok, a call without an ABI or with a wrong ABI exits 2, no staging folder created; private checkout: token only in the git header, none in the build, public shim handed on'
+  # The in-repo source is there too. Named core commit plus key: the core is built. No commit named, or no key: the in-repo
+  # source is built and git is never called. A commit that cannot be fetched is an error, not a build of the in-repo source.
+  mkdir -p "$tmp/repo/experiments/wk-shorthand-cpp"
+  : > "$tmp/repo/experiments/wk-shorthand-cpp/CMakeLists.txt"
+  pick() {  # NAME CORE_REF TOKEN -> rc; the logs of this one run are in $tmp/NAME
+    mkdir -p "$tmp/$1"
+    rc=0
+    FAKE_LOG="$tmp/$1" PATH="$tmp/bin:$PATH" GITHUB_ENV= GITHUB_OUTPUT= WKHUSH_PREBUILT_DIR= WKHUSH_SRC_DIR= WKHUSH_WASM_SHIM= \
+      WK_WKHUSH_PREBUILT_RELEASE= WKHUSH_ALLOW_STUB= WKSH_COMMIT= WK_WKHUSH_CORE_REF="$2" WKAPPBOT_CORE_PAT="$3" \
+      bash "$tmp/repo/android-appbot/scripts/dictation-native/ci-wkhush.sh" "$tmp" "$tmp/$1/out" arm64-v8a > "$tmp/$1/log" 2>&1 || rc=$?
+  }
+  pick named pinned-commit selftest-token
+  [[ $rc == 0 ]] && grep -q pinned-commit "$tmp/named/git-args" && grep -q '^WKHUSH_SRC_DIR=.*core-src' "$tmp/named/build-env" ||
+    { echo "FAIL: a named core commit did not build the core source (rc $rc)"; cat "$tmp/named/log"; exit 1; }
+  for case in "unnamed||selftest-token" "nokey|pinned-commit|"; do
+    IFS='|' read -r name ref token <<< "$case"
+    pick "$name" "$ref" "$token"
+    [[ $rc == 0 && -s "$tmp/$name/build-env" && ! -e "$tmp/$name/git-args" ]] ||
+      { echo "FAIL: the $name case did not build the in-repo source (rc $rc)"; cat "$tmp/$name/log"; exit 1; }
+  done
+  sed -i.bak 's/^\[\[ "\$1" == -C \]\]/case " $* " in *" fetch "*) exit 1;; esac\n&/' "$tmp/bin/git"
+  pick gone missing-commit selftest-token
+  [[ $rc == 1 && ! -e "$tmp/gone/build-env" ]] || { echo "FAIL: a core commit that cannot be fetched returned $rc or built another source"; exit 1; }
+  echo 'PASS: syntax ok, a call without an ABI or with a wrong ABI exits 2, no staging folder created; private checkout: token only in the git header, none in the build, public shim handed on; a named core commit wins over the in-repo source or fails'
   exit 0
 fi
 [[ $# == 3 || $# == 4 ]] || { echo 'Usage: ci-wkhush.sh NDK STAGING ABI [STATE_FILE]' >&2; exit 2; }
@@ -156,7 +181,7 @@ try_core_source() {
 
 if [[ -n "${WKHUSH_PREBUILT_DIR:-}" || -n "${WKHUSH_SRC_DIR:-}" ]]; then
   :
-elif [[ -f "$legacy/CMakeLists.txt" ]]; then
+elif [[ -f "$legacy/CMakeLists.txt" && ( -z "${WKAPPBOT_CORE_PAT:-}" || -z "${WK_WKHUSH_PREBUILT_RELEASE:-}${WK_WKHUSH_CORE_REF:-}" ) ]]; then
   :
 else
   rc=0
