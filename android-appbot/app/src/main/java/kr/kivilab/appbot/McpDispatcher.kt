@@ -24,6 +24,9 @@ internal class McpDispatcher(
 ) {
     internal val flows = FlowDispatch(backend)
 
+    /** Running background-task count for the precheck block of core_status. */
+    fun activeTaskCount(): Int = tasks.runningCount()
+
     /** JSON-RPC dispatch. Returns null for notifications (no id). `token` identifies the caller for the registry -- never logged or echoed back. */
     fun dispatch(raw: String, token: String, ownerGitOAuth: Boolean = false,
                  publicBase: String? = null, callerUid: Int? = null, callerPackage: String? = null,
@@ -151,6 +154,10 @@ internal class McpDispatcher(
         // The lock stage is the shared McpGateStage; a debuggable call carrying __gate_probe is decided without running the tool.
         // A session that reached the phone from outside it can follow phone notices; sectors, diagnostics and loopback callers do not.
         val phoneNotices = !isolatedDiagnostic && verifiedSession != null && localHeader == null && verifiedSession !in sectorSessions
+        // core_status is open before the subscribe step (OPEN_BEFORE_SUBSCRIBE), but its focus/IME screen fields are the
+        // a11y_windows view that opens after subscribing: only a subscribed external session, or a local caller that
+        // never goes through the subscribe step, gets them.
+        val screenMetaAllowed = verifiedSession != null && !isolatedDiagnostic && (!phoneNotices || registry.gate.subscribed(verifiedSession))
         val gate = McpGateStage.before(registry.gate, verifiedSession, name, args, backend.gateBypassed(), backend.debuggable, phoneNotices, SessionLog.ownerKey(token)) { refused ->
             registry.recordRefusal(token)
             backend.noteError(refused.optJSONArray("content")?.optJSONObject(0)?.optString("text"))
@@ -269,7 +276,7 @@ internal class McpDispatcher(
                     done ?: textResult(JSONObject().put("ok", true).put("task_id", task.id).put("status", "running")
                         .put("note", "still running: read it with task_status {task_id}, stop it with task_cancel").toString(), false)
                 }
-                else backend.callToolAsking(name, args, ownerGitOAuth, ownerKey, controlReturn, asking)
+                else backend.callToolAsking(name, args, ownerGitOAuth, ownerKey, controlReturn, asking, screenMetaAllowed)
             cardOk = !r.optBoolean("isError", false)
             flows.note("$ownerKey:${sessionKey.orEmpty()}", name, args, aim, r)
             // A projected argument or a budget-truncated response is not a complete

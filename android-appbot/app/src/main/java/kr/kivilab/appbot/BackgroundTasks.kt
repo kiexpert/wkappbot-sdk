@@ -76,6 +76,9 @@ class BackgroundTasks(private val pool: ExecutorService = Executors.newCachedThr
 
     private fun find(owner: String, id: String): Task? = synchronized(tasks) { tasks[id]?.takeIf { it.owner == owner } }
 
+    /** How many background tasks are still running (a count only: no ids, tools or owners). */
+    fun runningCount(): Int = synchronized(tasks) { tasks.values.count { it.status == "running" } }
+
     fun status(owner: String, id: String): JSONObject? = find(owner, id)?.let { t ->
         JSONObject().put("ok", true).put("task_id", t.id).put("status", t.status).put("tool", t.tool)
             .put("startedAt", t.startedAt).apply { t.result?.let { put("result", it) }; t.error?.let { put("error", it) } }
