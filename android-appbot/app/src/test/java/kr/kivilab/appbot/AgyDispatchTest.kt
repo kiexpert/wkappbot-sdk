@@ -95,6 +95,20 @@ class AgyDispatchTest {
         assertEquals(2, done.count { it.optString("e") == "end" && it.optString("outcome") == "ok" })
     }
 
+    @Test fun aNormalOkAnswerThatQuotesLimitWordsIsNotRecordedAsRateLimited() {
+        val f = Fakes().apply { oneShot = AgyRun(0, "review note: a rate limit or usage limit message with Resets in 2h is only quoted here", false) }
+        val ledger = AgyUsageLedger(File(tmp, "ok-ledger.jsonl"))
+        start(dispatch(f, ledger = ledger))
+        assertTrue(f.delivered.single().startsWith("[sector abc123def456] "))
+        val end = ledger.lines().map { JSONObject(it) }.single { it.optString("e") == "end" }
+        assertEquals("ok", end.getString("outcome"))
+        assertFalse("an ok answer is never recorded as rate-limited", end.optBoolean("rateLimited", false))
+        assertFalse(end.has("resetAt"))
+        val m = AgyUsage.measured(ledger.lines(), null, System.currentTimeMillis(), 0, false)
+        assertEquals(0, m.getJSONObject("total").getInt("rateLimitHits"))
+        assertFalse(m.getJSONObject("backoff").getBoolean("active"))
+    }
+
     @Test fun aRateLimitMessageInTheAgyOutputIsRecordedWithItsResetTime() {
         val f = Fakes().apply { oneShot = AgyRun(1, "Individual quota reached; Resets in 2h14m", false) }
         val ledger = AgyUsageLedger(File(tmp, "rate-ledger.jsonl"))

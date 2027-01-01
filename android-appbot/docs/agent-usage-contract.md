@@ -135,7 +135,10 @@ wording), `resetAt` (Unix seconds).
 `measured` in every agy answer (verified or not) counts only those recorded facts and live state:
 
 - `today` / `total`: `starts`, `ok`, `failed`, `timeout`, `stopped`, `needsLogin`, `busyRefusals`, `rateLimitHits`
-  (`today` = the device's local time zone date, `ZoneId.systemDefault()`, at the moment of the call);
+  (`today` = the device's local time zone date, `ZoneId.systemDefault()`, at the moment of the call; `total` counts the events
+  still in the ledger, so once the 512 KB trim has dropped the oldest lines it is not the all-time count);
+- a rate-limit phrase only counts when the sector did **not** finish `ok` — an `ok` answer that merely quotes "rate limit" or
+  "usage limit" (a review, for example) is never recorded as a hit and never turns `backoff.active` on;
 - `last`: `startAt`, `endAt`, `busyRefusalAt`, `rateLimitAt`, `outcome`; `since`: first recorded event;
 - `backoff`: `active` and `until` when the last rate-limit hit reported a reset time (`available: true`), else
   `available: false, status: "unmeasured"` with `reset_time_not_reported_by_agy` / `reset_time_out_of_range`;

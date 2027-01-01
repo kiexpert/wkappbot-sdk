@@ -110,13 +110,18 @@ internal class AgyDispatch(
                 var rateLimited = false
                 var resetAt: Long? = null
                 try {
-                    val done = work(bin, model, brief, dir, version)
-                    text = done.text
-                    outcome = done.outcome
-                    rateLimited = done.rateLimited
-                    resetAt = done.resetAt
+                    try {
+                        val done = work(bin, model, brief, dir, version)
+                        text = done.text
+                        outcome = done.outcome
+                        rateLimited = done.rateLimited
+                        resetAt = done.resetAt
+                    } catch (e: Exception) {
+                        text = AgyCommand.reply(AgyCommand.Verdict.FAILED, e.javaClass.simpleName)
+                    }
+                    deliver("[sector $sector] " + text)
                 } catch (e: Exception) {
-                    text = AgyCommand.reply(AgyCommand.Verdict.FAILED, e.javaClass.simpleName)
+                    runCatching { deliver("[sector $sector] " + AgyCommand.reply(AgyCommand.Verdict.FAILED, e.javaClass.simpleName)) }
                 } finally {
                     note("end") {
                         put("sector", sector); put("outcome", outcome)
@@ -125,7 +130,6 @@ internal class AgyDispatch(
                     PROCESS.release()
                     running.decrementAndGet()
                 }
-                deliver("[sector $sector] " + text)
             }
         } finally {
             if (holding) running.decrementAndGet()
@@ -173,8 +177,10 @@ internal class AgyDispatch(
             }
         }
         val (one, noHook) = ask(brief + "\n" + AgyCommand.SHELL_NOTE, SECTOR_MS)
-        val rl = AgyUsage.detectRateLimit(seen.toString(), System.currentTimeMillis())
-        if (noHook != null) return Done(stopped(noHook), "stopped", rl != null, rl?.resetAt)
+        if (noHook != null) {
+            val rl = AgyUsage.detectRateLimit(seen.toString(), System.currentTimeMillis())
+            return Done(stopped(noHook), "stopped", rl != null, rl?.resetAt)
+        }
         val v = if (one.timedOut) AgyCommand.Verdict.FAILED else AgyCommand.verdict(AgyCommand.Kind.ONE_SHOT, one.exit, one.output)
         val text = if (one.timedOut) "timed out after 20 minutes" else one.output
         val outcome = when {
@@ -183,6 +189,8 @@ internal class AgyDispatch(
             v == AgyCommand.Verdict.NEEDS_LOGIN -> "needs_login"
             else -> "failed"
         }
+        // An ok answer that merely quotes "rate limit" or "usage limit" (e.g. a code review) is not a rate-limit hit.
+        val rl = if (outcome == "ok") null else AgyUsage.detectRateLimit(seen.toString(), System.currentTimeMillis())
         return Done(AgyCommand.reply(v, text) + (unproven?.let { "\n(plan mode only, hook not proven: $it)" } ?: ""), outcome, rl != null, rl?.resetAt)
     }
 
