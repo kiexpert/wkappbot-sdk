@@ -27,6 +27,14 @@ jobs:
       with:
         python-version: '3.x'
 
+    - name: Verify wkagent-name ReadProcessMemory ABI (Windows x64)
+      shell: pwsh
+      run: |
+        python -c "import ctypes, sys; assert sys.platform == 'win32' and ctypes.sizeof(ctypes.c_void_p) == 8"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        python -c "import sys, unittest; suite=unittest.defaultTestLoader.discover('tests', pattern='test_wkagent_name_readprocessmemory.py'); result=unittest.TextTestRunner(verbosity=2).run(suite); sys.exit(0 if result.wasSuccessful() and result.testsRun == 3 and not result.skipped else 1)"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
     - name: Setup .NET
       uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
       with:
