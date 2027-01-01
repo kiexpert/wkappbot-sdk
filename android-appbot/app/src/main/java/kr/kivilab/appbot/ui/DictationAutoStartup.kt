@@ -18,6 +18,7 @@ import kr.kivilab.appbot.McpServer
 internal object DictationAutoStartup {
     private const val PREFS = "dictation_preferences"
     private const val ENABLED = "start_on_open"
+    private const val EXTERNAL_ASR = "external_asr_opt_in"
     internal enum class Setup { IDLE, MODELS, CONNECTION, FAILED_MODEL, FAILED_START }
     var setup by mutableStateOf(Setup.IDLE)
         private set
@@ -49,6 +50,19 @@ internal object DictationAutoStartup {
         McpServer.instance?.stopDictationCanary()
     }
 
+    /** Explicit owner opt-in for the earlier external sentence models (whisper.cpp + SenseVoice/Zipformer + fusion).
+     * Default OFF: the default capture is the pure wkhush acoustic path with no external ASR/LM intervention.
+     * Takes effect at the next capture start. */
+    fun externalAsrEnabled(context: Context): Boolean {
+        revision // Observe a new preference write in Compose.
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(EXTERNAL_ASR, false)
+    }
+
+    fun setExternalAsrEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(EXTERNAL_ASR, enabled).apply()
+        revision++
+    }
+
     @Composable
     fun Run(owner: ComponentActivity, foreground: Boolean) {
         val request = revision
@@ -63,7 +77,7 @@ internal object DictationAutoStartup {
                     return@LaunchedEffect
                 }
                 setup = Setup.MODELS
-                if (!DictationCanaryModels.prepareInstalled(owner.applicationContext)) {
+                if (!DictationCanaryModels.prepareInstalled(owner.applicationContext, externalAsrEnabled(owner))) {
                     if (revision == request && enabled(owner)) setup = Setup.FAILED_MODEL
                     return@LaunchedEffect
                 }

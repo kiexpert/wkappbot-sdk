@@ -53,7 +53,9 @@ if [ -n "${WK_VOICES:-}" ]; then
     put "$WK_SPEAKER_MODEL" "no_backup/offline-models/$(sha256sum "$WK_SPEAKER_MODEL" | cut -d' ' -f1).model"
   fi
 fi
-prefs dictation_preferences '<boolean name="start_on_open" value="true" />'
+# This proof exercises the explicit external-ASR opt-in text path (whisper.cpp final + live words);
+# the shipped default is the pure wkhush acoustic path with no sentence model at all.
+prefs dictation_preferences '<boolean name="start_on_open" value="true" /><boolean name="external_asr_opt_in" value="true" />'
 discovery="$(python3 "$E2E/find_discovery.py" emulator-5554 2> "$OUT/discovery-counts.txt")"
 proto_dir="${ANDROID_HOME:?}/emulator/lib"
 protoc_include="$(python3 -c 'import pathlib,grpc_tools;print(pathlib.Path(grpc_tools.__file__).parent/"_proto")')"

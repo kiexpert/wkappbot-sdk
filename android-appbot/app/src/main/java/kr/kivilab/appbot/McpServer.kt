@@ -291,7 +291,8 @@ class McpServer : Service() {
         val queue = if (all) dictationQueueSnapshot() else null
         return DictationStatus.read(applicationContext, scope, offlineDictationEngineAvailable(), dictationCanaryPhase, queue,
             stereoMode = { dictationStereoMode() }, stereoDiagnostic = { dictationStereoStartupDiagnostic() },
-            detail = { dictationDetail(sentences, queue?.historicalLoss == true) })
+            detail = { dictationDetail(sentences, queue?.historicalLoss == true) },
+            externalAsr = DictationAutoStartup.externalAsrEnabled(applicationContext))
     }
 
     /** Recognized words follow the owner's one content-reading switch, "MCP 창 캡처 허용" ([WindowCapture]); off by default. */
@@ -313,7 +314,8 @@ class McpServer : Service() {
                 if (window) DictationWindowEngine.MODEL_ID else DictationLiveReport.MODEL_ID),
             window || DictationStreamEngine.current() != null, dictationCanaryPhase == DictationForegroundGate.Phase.ACTIVE, dictationStereoMode(),
             DictationBacklog.level, queueLost, DictationLiveStats.current.snapshot(), saved, BuildConfig.VERSION_CODE.toLong(),
-            System.currentTimeMillis(), clips)
+            System.currentTimeMillis(), clips,
+            DictationAsrPolicy.mode(DictationAutoStartup.externalAsrEnabled(ctx)))
         return DictationLiveReport.json(inputs) { if (WindowCapture.enabled(ctx)) WindowCapture.generation(ctx) else null }
     }
 
@@ -335,6 +337,7 @@ class McpServer : Service() {
             context = this, ownerRequested = true, visibleAtRequest = true,
             microphoneFgsCurrent = { instance === this && dictationNoticeVisible && dictationGate.authorized(token) },
             model = DictationCanaryModels.asr, vadModel = DictationCanaryModels.vad, worker = executor,
+            externalAsr = DictationAutoStartup.externalAsrEnabled(this),
             onListening = { notifyHandler.post { dictationGate.ready(token) } },
             afterClose = {
                 executor.shutdown()

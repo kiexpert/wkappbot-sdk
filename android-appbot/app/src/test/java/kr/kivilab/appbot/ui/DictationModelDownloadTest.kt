@@ -22,8 +22,22 @@ class DictationModelDownloadTest {
         assertEquals("ggml-silero-v6.2.0.bin", pinned.vadSource.path.substringAfterLast('/'))
         assertTrue(DictationModelDownload.allowed(pinned.asrSource))
         assertTrue(DictationModelDownload.allowed(pinned.vadSource))
-        assertEquals(191L, pinned.downloadMegabytes)
+        // Default startup (wkhush-only) needs only the Silero VAD detector; whisper.cpp is opt-in only.
+        assertEquals(listOf(pinned.vad), pinned.defaultRequired)
+        assertEquals(listOf(pinned.asr, pinned.vad), pinned.externalAsrRequired)
+        assertEquals(1L, pinned.downloadMegabytes)
+        assertEquals(191L, pinned.externalAsrDownloadMegabytes)
     }
+
+    @Test fun defaultRequiredExcludesWhisperAsrModel() {
+        val pinned = DictationCanaryModels
+        assertTrue(pinned.asr !in pinned.defaultRequired)
+        assertTrue(pinned.vad in pinned.defaultRequired)
+        assertEquals(DictationAsrPolicy.Mode.WKHUSH_ONLY, DictationAsrPolicy.mode(false))
+        assertEquals(DictationAsrPolicy.Mode.EXTERNAL_ASR_OPT_IN, DictationAsrPolicy.mode(true))
+        assertFalse(DictationAsrPolicy.needsWhisperAsrModel(DictationAsrPolicy.Mode.WKHUSH_ONLY))
+        assertTrue(DictationAsrPolicy.needsWhisperAsrModel(DictationAsrPolicy.Mode.EXTERNAL_ASR_OPT_IN))
+        assertTrue(DictationAsrPolicy.needsVadModel(DictationAsrPolicy.Mode.WKHUSH_ONLY))
 
     @Test fun onlyTrustedHttpsEndpoints() {
         assertTrue(DictationModelDownload.allowed(URI("https://huggingface.co/a")))

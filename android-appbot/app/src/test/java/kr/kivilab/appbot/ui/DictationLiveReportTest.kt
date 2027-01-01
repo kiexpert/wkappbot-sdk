@@ -16,8 +16,9 @@ class DictationLiveReportTest {
     private fun inputs(saved: List<DictationLiveReport.Sentence>? = listOf(DictationLiveReport.Sentence(900, "저장문장")),
         active: Boolean = true, mode: DictationStereoTrial.Mode? = DictationStereoTrial.Mode.VERIFIED_STEREO,
         model: DictationLiveReport.Model = DictationLiveReport.Model(null, 100, 100, true),
-        backlog: DictationBacklogMonitor.Level = DictationBacklogMonitor.Level.KEEPING_UP) =
-        DictationLiveReport.Inputs(model, true, active, mode, backlog, false, stats.snapshot(), saved, 7, clock)
+        backlog: DictationBacklogMonitor.Level = DictationBacklogMonitor.Level.KEEPING_UP,
+        asrMode: DictationAsrPolicy.Mode = DictationAsrPolicy.Mode.EXTERNAL_ASR_OPT_IN) =
+        DictationLiveReport.Inputs(model, true, active, mode, backlog, false, stats.snapshot(), saved, 7, clock, asrMode = asrMode)
 
     @Test fun snapshotCountsRevisionsAgeAndSentences() {
         stats.start()
