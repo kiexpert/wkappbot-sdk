@@ -1,0 +1,403 @@
+package kr.kivilab.appbot.ui
+
+import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Local-only dictation clip ring: files, metadata, cap, encoders, isolation and the pipeline hook.
+ * Synthetic samples only; no microphone, model, network or archive database is opened. */
+class DictationClipRingTest {
+    private fun tempDir(): File = Files.createTempDirectory("dictation-clip-test").toFile()
+
+    private fun File.deleteTree() { walkBottomUp().forEach { runCatching { it.delete() } } }
+
+    private fun pcm(count: Int, first: Short = 100): ShortArray = ShortArray(count) { if (it == 0) first else (it % 7).toShort() }
+
+    private fun waitUntil(timeoutMs: Long = 4_000, done: () -> Boolean) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        while (!done()) {
+            check(System.nanoTime() < deadline) { "condition not reached in ${timeoutMs}ms" }
+            Thread.sleep(5)
+        }
+    }
+
+    private class FakeEncoder(private val body: ByteArray? = byteArrayOf(1, 2, 3), private val fail: Boolean = false) : DictationClipEncoder {
+        override fun encode(pcm: ShortArray, count: Int, sampleRateHz: Int, out: File): Long? {
+            if (fail) throw IllegalStateException("encoder failed")
+            val bytes = body ?: return null
+            out.writeBytes(bytes)
+            return out.length()
+        }
+    }
+
+    @Test fun wavEncoderWritesRiffHeaderAndPcmBytes() {
+        val dir = tempDir()
+        try {
+            val out = File(dir, "clip.wav")
+            val pcm = pcm(10, first = 0x1234)
+            val bytes = WavClipEncoder.encode(pcm, pcm.size, DictationClipFormat.SAMPLE_RATE_HZ, out)
+            assertEquals(44L + 20L, bytes)
+            assertEquals(44L + 20L, out.length())
+            val raw = out.readBytes()
+            assertEquals("RIFF", String(raw, 0, 4, Charsets.US_ASCII))
+            assertEquals("WAVE", String(raw, 8, 4, Charsets.US_ASCII))
+            assertEquals("fmt ", String(raw, 12, 4, Charsets.US_ASCII))
+            assertEquals("data", String(raw, 36, 4, Charsets.US_ASCII))
+            assertEquals(16_000, leInt(raw, 24))
+            assertEquals(1, leShort(raw, 22))
+            assertEquals(16, leShort(raw, 34))
+            assertEquals(20, leInt(raw, 40))
+            assertEquals(0x34, raw[44].toInt() and 0xff)
+            assertEquals(0x12, raw[45].toInt() and 0xff)
+        } finally { dir.deleteTree() }
+    }
+
+    private fun leInt(b: ByteArray, at: Int) = (b[at].toInt() and 0xff) or ((b[at + 1].toInt() and 0xff) shl 8) or
+        ((b[at + 2].toInt() and 0xff) shl 16) or ((b[at + 3].toInt() and 0xff) shl 24)
+    private fun leShort(b: ByteArray, at: Int) = (b[at].toInt() and 0xff) or ((b[at + 1].toInt() and 0xff) shl 8)
+
+    @Test fun metadataFieldsAndDurationMatchTheStoredClip() {
+        val dir = tempDir()
+        try {
+            val store = DictationClipRingStore(dir)
+            val samples = pcm(4_800)
+            val meta = store.save("s7-1767225600123", 1_767_225_600_123L, "안녕하세요", samples, samples.size)
+            assertNotNull(meta)
+            meta!!
+            assertEquals("s7-1767225600123", meta.id)
+            assertEquals(1_767_225_600_123L, meta.atMs)
+            assertEquals(300L, meta.durationMs)
+            assertEquals("안녕하세요", meta.text)
+            assertEquals(44L + 9_600L, meta.bytes)
+            assertEquals("wav", meta.format)
+            assertEquals("clip-s7-1767225600123.wav", meta.path)
+            val file = File(dir, meta.path)
+            assertTrue(file.isFile)
+            assertEquals(meta.bytes, file.length())
+            val indexed = JSONObject(File(dir, DictationClipFormat.INDEX_NAME).readText()).getJSONArray("clips").getJSONObject(0)
+            for (key in listOf("id", "at_ms", "duration_ms", "text", "bytes", "format", "path")) assertTrue(key, indexed.has(key))
+            assertEquals("안녕하세요", indexed.getString("text"))
+            val summary = store.summary()
+            assertEquals(1, summary.count)
+            assertEquals(DictationClipFormat.MAX_CLIPS, summary.max)
+            assertEquals(meta.bytes, summary.totalBytes)
+            assertEquals(meta.path, summary.latestPath)
+            assertEquals(meta.format, summary.latestFormat)
+        } finally { dir.deleteTree() }
+    }
+
+    @Test fun ringKeepsOneHundredAndDeletesTheOldestFileAndMetadata() {
+        val dir = tempDir()
+        try {
+            val store = DictationClipRingStore(dir)
+            val samples = pcm(160)
+            for (i in 0 until 105) {
+                assertNotNull(store.save("s$i-1000", 1_000L + i, "문장$i", samples, samples.size))
+            }
+            val entries = store.entries()
+            assertEquals(100, entries.size)
+            assertEquals("s5-1000", entries.first().id)
+            assertEquals("s104-1000", entries.last().id)
+            for (i in 0 until 5) assertFalse(File(dir, "clip-s$i-1000.wav").exists())
+            assertTrue(File(dir, "clip-s5-1000.wav").isFile)
+            assertTrue(File(dir, "clip-s104-1000.wav").isFile)
+            val clipFiles = dir.listFiles()!!.filter { it.name.startsWith("clip-") }
+            assertEquals(100, clipFiles.size)
+            val summary = store.summary()
+            assertEquals(100, summary.count)
+            assertEquals(100L * (44L + 320L), summary.totalBytes)
+            assertEquals("clip-s104-1000.wav", summary.latestPath)
+            assertEquals(1_104L, summary.latestAtMs)
+        } finally { dir.deleteTree() }
+    }
+
+    @Test fun preferredEncoderWinsAndFailureFallsBackToWav() {
+        val dir = tempDir()
+        try {
+            val preferred = DictationClipRingStore(dir, encoders = listOf(
+                DictationClipFormat.M4A to FakeEncoder(byteArrayOf(9, 9)), DictationClipFormat.WAV to WavClipEncoder))
+            val m4a = preferred.save("s1-10", 10, "가", pcm(100), 100)!!
+            assertEquals("m4a", m4a.format)
+            assertEquals("clip-s1-10.m4a", m4a.path)
+            assertEquals(2L, m4a.bytes)
+
+            val failing = DictationClipRingStore(dir, encoders = listOf(
+                DictationClipFormat.M4A to FakeEncoder(fail = true), DictationClipFormat.WAV to WavClipEncoder))
+            val wav = failing.save("s2-20", 20, "나", pcm(100), 100)!!
+            assertEquals("wav", wav.format)
+            assertEquals("clip-s2-20.wav", wav.path)
+            assertFalse(File(dir, "clip-s2-20.m4a").exists())
+            assertFalse(File(dir, "clip-s2-20.m4a.part").exists())
+
+            val none = DictationClipRingStore(dir, encoders = listOf(
+                DictationClipFormat.M4A to FakeEncoder(body = null), DictationClipFormat.WAV to FakeEncoder(body = null)))
+            assertNull(none.save("s3-30", 30, "다", pcm(100), 100))
+            assertFalse(none.entries().any { it.id == "s3-30" })
+        } finally { dir.deleteTree() }
+    }
+
+    @Test fun corruptIndexAndUnsafePathsAreIgnoredAndOrphansSwept() {
+        val dir = tempDir()
+        try {
+            val outside = File(dir.parentFile, "escape.wav").apply { writeBytes(ByteArray(10)) }
+            File(dir, DictationClipFormat.INDEX_NAME).writeText("not json")
+            File(dir, "clip-old.wav").writeBytes(ByteArray(50))
+            File(dir, "clip-s0-1.wav.part").writeBytes(ByteArray(5))
+            val store = DictationClipRingStore(dir)
+            assertEquals(0, store.summary().count)
+            // A valid-looking entry whose path escapes the directory is dropped and never read.
+            val escaped = JSONObject().put("version", 1).put("clips", JSONArray().put(JSONObject()
+                .put("id", "s9-9").put("at_ms", 9).put("duration_ms", 9).put("text", "x").put("bytes", 10)
+                .put("format", "wav").put("path", "../escape.wav")))
+            File(dir, DictationClipFormat.INDEX_NAME).writeText(escaped.toString())
+            assertEquals(0, store.summary().count)
+            assertTrue(outside.isFile)
+
+            assertNotNull(store.save("s1-5", 5, "새 문장", pcm(160), 160))
+            assertFalse(File(dir, "clip-old.wav").exists())
+            assertFalse(File(dir, "clip-s0-1.wav.part").exists())
+            assertEquals(listOf("s1-5"), store.entries().map { it.id })
+            assertTrue(outside.isFile)
+            assertNull(store.save("../bad", 1, "x", pcm(160), 160))
+            assertNull(store.save("bad id", 1, "x", pcm(160), 160))
+            assertNull(store.save("s2-6", -1, "x", pcm(160), 160))
+            assertNull(store.save("s2-6", 6, "x", pcm(160), 0))
+        } finally { dir.deleteTree(); outsideDelete(dir) }
+    }
+
+    private fun outsideDelete(dir: File) { runCatching { File(dir.parentFile, "escape.wav").delete() } }
+
+    @Test fun deleteAllRemovesClipsIndexAndLeftovers() {
+        val dir = tempDir()
+        try {
+            val store = DictationClipRingStore(dir)
+            store.save("s1-1", 1, "하나", pcm(160), 160)
+            store.save("s2-2", 2, "둘", pcm(160), 160)
+            File(dir, "clip-s3-3.wav.part").writeBytes(ByteArray(3))
+            assertEquals(0, DictationClipRingStore(File(dir, "missing")).deleteAll())
+            assertTrue(store.deleteAll() >= 3)
+            assertEquals(0, store.summary().count)
+            assertEquals(0L, store.summary().totalBytes)
+            assertFalse(File(dir, DictationClipFormat.INDEX_NAME).exists())
+            assertEquals(0, store.deleteAll())
+        } finally { dir.deleteTree() }
+    }
+
+    @Test fun summaryJsonHasCountsAndNewestPathButNoAudioOrText() {
+        val dir = tempDir()
+        try {
+            val store = DictationClipRingStore(dir)
+            store.save("s4-123", 123, "비밀 문장", pcm(480), 480)
+            val json = store.summary().toJson()
+            assertEquals(1, json.getInt("count"))
+            assertEquals(100, json.getInt("max"))
+            assertEquals(44L + 960L, json.getLong("total_bytes"))
+            assertEquals("clip-s4-123.wav", json.getString("latest_path"))
+            assertFalse(json.getString("latest_path").contains('/'))
+            assertEquals(123L, json.getLong("latest_at_ms"))
+            assertEquals(30L, json.getLong("latest_duration_ms"))
+            assertEquals("wav", json.getString("latest_format"))
+            assertEquals("app_private_no_backup", json.getString("scope"))
+            val text = json.toString()
+            assertFalse(text.contains("비밀 문장"))
+            for (key in listOf("audio", "pcm", "text", "samples")) assertFalse(key, json.has(key))
+            val empty = DictationClipSummary.empty().toJson()
+            assertEquals(0, empty.getInt("count"))
+            assertTrue(empty.isNull("latest_path"))
+        } finally { dir.deleteTree() }
+    }
+
+    @Test fun archiverSavesOnItsWorkerAndDropsWhenQueueIsFull() {
+        val dir = tempDir()
+        try {
+            val store = DictationClipRingStore(dir)
+            val archiver = DictationClipArchiver(store, maxPending = 1)
+            archiver.offer("s1-100", 100, "첫 문장", pcm(480, first = 7), 480)
+            waitUntil { store.summary().count == 1 }
+            assertEquals(1L, archiver.saved)
+            assertEquals(0L, archiver.dropped)
+            val meta = store.entries().single()
+            assertEquals("s1-100", meta.id)
+            assertEquals("첫 문장", meta.text)
+            assertEquals(30L, meta.durationMs)
+            archiver.close()
+            archiver.offer("s2-200", 200, "닫힌 뒤", pcm(480), 480)
+            assertEquals(1, store.summary().count)
+
+            // A full queue drops instead of blocking the capture worker.
+            val gate = CountDownLatch(1)
+            val pool = Executors.newSingleThreadExecutor { r -> Thread { gate.await(); r.run() } }
+            try {
+                val busy = DictationClipArchiver(store, maxPending = 1, executor = pool)
+                busy.offer("s3-300", 300, "대기1", pcm(160), 160)
+                busy.offer("s4-400", 400, "대기2", pcm(160), 160)
+                busy.offer("s5-500", 500, "대기3", pcm(160), 160)
+                waitUntil { busy.dropped == 2L }
+                gate.countDown()
+                waitUntil { busy.saved == 1L }
+                busy.close()
+                assertEquals(0L, busy.failed)
+            } finally { gate.countDown(); pool.shutdownNow() }
+
+            // Failures are counted, never thrown to the caller.
+            val failing = DictationClipArchiver(DictationClipRingStore(dir, encoders = listOf(
+                DictationClipFormat.WAV to FakeEncoder(body = null))))
+            failing.offer("s6-600", 600, "실패", pcm(160), 160)
+            waitUntil { failing.failed == 1L }
+            failing.close()
+        } finally { dir.deleteTree() }
+    }
+
+    /** Minimal pipeline harness copied from the reason counter test: synthetic frames, no Android. */
+    private class Source : LocalPcmCapture.Source {
+        val frames = ConcurrentLinkedQueue<Short>()
+        override val needsRestart = false
+        override fun restartAfterDiscontinuity() = false
+        override fun activeDeviceId(): Int? = 1
+        override fun read(buffer: ShortArray): Int {
+            val sample = frames.poll() ?: return 0
+            buffer.fill(sample)
+            return buffer.size
+        }
+        override fun close() {}
+    }
+
+    private class Pipe(
+        private val write: (String) -> OfflineDictationResults.Write = { OfflineDictationResults.Write.INSERTED },
+        private val decodeAs: () -> OfflineDictationPipeline.Observation = { OfflineDictationPipeline.Observation.Endpoint(
+            "확정 문장", OfflineDictationResults.Evidence.CONFIRMED_REVIEW) },
+        private val onClip: (String, Long, String, ShortArray, Int) -> Unit = { _, _, _, _, _ -> },
+    ) : AutoCloseable {
+        val rows = mutableListOf<String>()
+        var lastSequence = -1L
+        var lastSpokenAt = -1L
+        val results = OfflineDictationResults({ _, sequence, spokenAt, text, _ ->
+            lastSequence = sequence; lastSpokenAt = spokenAt; rows.add(text); write(text)
+        })
+        val lifecycle = DictationCaptureLifecycle(results)
+        val owner = checkNotNull(lifecycle.start(true, true, true, true))
+        val source = Source()
+        val finals = AtomicInteger()
+        val graph = OfflineDictationPipeline(results, lifecycle, owner, source, { true },
+            BoundedOfflineUtterance(object : BoundedOfflineUtterance.Detector {
+                override fun speech(frame: ShortArray) = frame[0].toInt() != 0
+                override fun reset() {}
+            }, { _, _ -> decodeAs() }, null, deferFinals = true),
+            asynchronousCapture = true, asyncFinals = true,
+            onFinalDone = { finals.incrementAndGet() }, onFinalClip = onClip)
+
+        fun advanceUntil(done: () -> Boolean) {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (!done()) { check(System.nanoTime() < deadline); graph.advance(); Thread.sleep(1) }
+        }
+        fun sentence(value: Int) {
+            repeat(10) { source.frames.add(value.toShort()) }
+            repeat(32) { source.frames.add(0) }
+        }
+        override fun close() { graph.close() }
+    }
+
+    @Test fun pipelineHandsTheArchivedSentencePcmToTheClipHookOnly() {
+        val clips = mutableListOf<Triple<String, Long, String>>()
+        var pcmFirst = -1
+        var pcmCount = -1
+        val pipe = Pipe(onClip = { id, atMs, text, pcm, count ->
+            clips += Triple(id, atMs, text); pcmFirst = pcm[0].toInt(); pcmCount = count
+        })
+        try {
+            pipe.sentence(100)
+            pipe.advanceUntil { pipe.finals.get() == 1 }
+            assertEquals(listOf("확정 문장"), pipe.rows)
+            assertEquals(1, clips.size)
+            val (id, atMs, text) = clips.single()
+            assertEquals("s${pipe.lastSequence}-${pipe.lastSpokenAt}", id)
+            assertEquals(pipe.lastSpokenAt, atMs)
+            assertEquals("확정 문장", text)
+            assertEquals(4_800, pcmCount)
+            assertEquals(100, pcmFirst)
+        } finally { pipe.close() }
+
+        // A refused archive write (duplicate) stores no clip.
+        val rejected = mutableListOf<String>()
+        val duplicate = Pipe(write = { OfflineDictationResults.Write.ALREADY_EXISTS }, onClip = { id, _, _, _, _ -> rejected += id })
+        try {
+            duplicate.sentence(101)
+            duplicate.advanceUntil { duplicate.finals.get() == 1 }
+            assertTrue(rejected.isEmpty())
+        } finally { duplicate.close() }
+
+        // A throwing clip hook is isolated: the sentence is still archived and the pipeline finishes.
+        val thrown = Pipe(onClip = { _, _, _, _, _ -> throw IllegalStateException("clip worker broken") })
+        try {
+            thrown.sentence(102)
+            thrown.advanceUntil { thrown.finals.get() == 1 }
+            assertEquals(listOf("확정 문장"), thrown.rows)
+        } finally { thrown.close() }
+
+        // A sentence archived from its live words (null final decode) also hands over its audio.
+        val liveClips = mutableListOf<String>()
+        val fromLive = Pipe(decodeAs = { OfflineDictationPipeline.Observation.Discard },
+            onClip = { _, _, text, _, count -> liveClips += "$text:$count" })
+        try {
+            fromLive.sentence(103)
+            fromLive.advanceUntil { fromLive.finals.get() == 1 }
+            // No live preview stream is wired here, so nothing is archived and no clip is stored.
+            assertTrue(fromLive.rows.isEmpty())
+            assertTrue(liveClips.isEmpty())
+        } finally { fromLive.close() }
+    }
+
+    @Test fun pipelineStoresClipThroughTheRealArchiverAndStatusShowsOnlySummary() {
+        val dir = tempDir()
+        val archiver = DictationClipArchiver(DictationClipRingStore(dir), maxPending = 4)
+        val pipe = Pipe(onClip = { id, atMs, text, pcm, count -> archiver.offer(id, atMs, text, pcm, count) })
+        try {
+            pipe.sentence(200)
+            pipe.advanceUntil { pipe.finals.get() == 1 }
+            waitUntil { archiver.saved == 1L }
+            val store = DictationClipRingStore(dir)
+            val meta = store.entries().single()
+            assertEquals("s${pipe.lastSequence}-${pipe.lastSpokenAt}", meta.id)
+            assertEquals(300L, meta.durationMs)
+            assertEquals("확정 문장", meta.text)
+            assertEquals("wav", meta.format)
+            assertTrue(File(dir, meta.path).isFile)
+
+            val report = DictationLiveReport.json(DictationLiveReport.Inputs(
+                DictationLiveReport.Model(null, 1, 1, true), true, true, null, DictationBacklogMonitor.Level.KEEPING_UP,
+                false, DictationLiveStats().also { it.start() }.snapshot(), emptyList(), 1, 2_000L, store.summary())) { 1L }
+            val ring = report.getJSONObject("clip_ring")
+            assertEquals(1, ring.getInt("count"))
+            assertEquals(100, ring.getInt("max"))
+            assertEquals(meta.bytes, ring.getLong("total_bytes"))
+            assertEquals(meta.path, ring.getString("latest_path"))
+            assertEquals("wav", ring.getString("latest_format"))
+            val json = report.toString()
+            assertFalse(json.contains("확정 문장"))
+            assertFalse(ring.has("text"))
+            assertEquals(1, store.summary().count)
+            assertNotNull(store.entries().single().path)
+            // The default report without a clip snapshot publishes a null clip_ring, not an empty fake.
+            val noClips = DictationLiveReport.json(DictationLiveReport.Inputs(
+                DictationLiveReport.Model(null, 1, 1, true), true, true, null, DictationBacklogMonitor.Level.KEEPING_UP,
+                false, DictationLiveStats().snapshot(), null, 1, 2_000L)) { 1L }
+            assertTrue(noClips.isNull("clip_ring"))
+        } finally {
+            pipe.close()
+            archiver.close()
+            dir.deleteTree()
+        }
+    }
+}

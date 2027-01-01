@@ -37,6 +37,8 @@ internal class OfflineDictationPipeline(
     /** How many times the phrase repeated in the last folded final ([foldRepeatedFinal]); the text itself is never passed. */
     private val onRepeatCollapsed: (Int) -> Unit = {},
     candidateOutput: WkHushRank15Capture.Output? = null,
+    /** Audio of a sentence just admitted to the archive, for the app-private clip ring. The receiver copies what it keeps before returning; [pcm] is wiped right after. */
+    private val onFinalClip: (id: String, atMs: Long, text: String, pcm: ShortArray, count: Int) -> Unit = { _, _, _, _, _ -> },
 ) : AutoCloseable {
     interface Recognizer {
         fun acceptPcm16(pcm: ShortArray, length: Int): Observation
@@ -172,7 +174,7 @@ internal class OfflineDictationPipeline(
                 check(authorized())
                 val identity=archiveEndpoint(current,
                     Observation.Endpoint(probe.reviewText,OfflineDictationResults.Evidence.CONFIRMED_REVIEW), needIdentity=true,
-                    audioMs = count * 1000L / SAMPLE_RATE_HZ)
+                    audioMs = count * 1000L / SAMPLE_RATE_HZ, pcm = borrowed, pcmCount = count)
                 if (identity != null && routeCurrent(current) && canary?.mayProbe() == true) {
                     canary.admit(identity, borrowed, count, probe,
                         allowAcousticHint = keepingUpNow(refresh = true),
@@ -190,7 +192,8 @@ internal class OfflineDictationPipeline(
             check(authorized())
             val text = probe.reviewText
             val obs = Observation.Endpoint(text, OfflineDictationResults.Evidence.CONFIRMED_REVIEW)
-            val identity = archiveEndpoint(current, obs, needIdentity = true, audioMs = count * 1000L / SAMPLE_RATE_HZ)
+            val identity = archiveEndpoint(current, obs, needIdentity = true, audioMs = count * 1000L / SAMPLE_RATE_HZ,
+                pcm = borrowed, pcmCount = count)
             if (identity != null && routeCurrent(current)) {
                 canary.admit(identity, borrowed, count, probe,
                     allowAcousticHint = keepingUpNow(refresh = true),
@@ -237,7 +240,8 @@ internal class OfflineDictationPipeline(
         try {
             val text = liveTextNow(final.key) ?: final.liveText ?: return
             if (routeCurrent(final.route)) submitToArchive(final.route, final.key, final.order,
-                Observation.Endpoint(text, OfflineDictationResults.Evidence.CONFIRMED_REVIEW), fromLive = true)
+                Observation.Endpoint(text, OfflineDictationResults.Evidence.CONFIRMED_REVIEW), fromLive = true,
+                clipPcm = final.pending.pcm, clipCount = final.pending.pcm.size)
         } finally { finished(final) }
     }
 
@@ -280,7 +284,8 @@ internal class OfflineDictationPipeline(
         onFinalText(final.key, text)
         val probe = decoded.probe
         val identity = if (probe != null) results.retryIdentity(final.key) else null
-        val result = try { submitToArchive(current, final.key, final.order, decoded.endpoint.copy(text = text)) }
+        val result = try { submitToArchive(current, final.key, final.order, decoded.endpoint.copy(text = text),
+            clipPcm = final.pending.pcm, clipCount = final.pending.pcm.size) }
         finally { finished(final) } // the live row goes in the same step as the archive entry arrives
         if (result != OfflineDictationResults.Outcome.ARCHIVED || identity == null || probe == null) return
         if (routeCurrent(current) && canary?.mayProbe() == true) {
@@ -291,7 +296,7 @@ internal class OfflineDictationPipeline(
     }
 
     private fun archiveEndpoint(current: OfflineDictationResults.Route, obs: Observation.Endpoint,
-        needIdentity: Boolean, audioMs: Long? = null): DeferredRecognitionQueue.Key? {
+        needIdentity: Boolean, audioMs: Long? = null, pcm: ShortArray? = null, pcmCount: Int = 0): DeferredRecognitionQueue.Key? {
         if (!routeCurrent(current)) return null
         if (obs.evidence == OfflineDictationResults.Evidence.UNVERIFIED) {
             endUtterance(); return null
@@ -304,14 +309,15 @@ internal class OfflineDictationPipeline(
             onReason(DictationLiveStats.Reason.COLLAPSED_REPEAT_LOOP)
             onRepeatCollapsed(folded.repeats)
         }
-        val result = submitToArchive(current, key, step++, obs.copy(text = folded.text))
+        val result = submitToArchive(current, key, step++, obs.copy(text = folded.text), clipPcm = pcm, clipCount = pcmCount)
         endUtterance()
         return if (result == OfflineDictationResults.Outcome.ARCHIVED) identity else null
     }
 
     /** Archive admission remains synchronous with the existing route guard. Null: the route was lost. */
     private fun submitToArchive(current: OfflineDictationResults.Route, key: OfflineDictationResults.Utterance,
-        order: Long, obs: Observation.Endpoint, fromLive: Boolean = false): OfflineDictationResults.Outcome? {
+        order: Long, obs: Observation.Endpoint, fromLive: Boolean = false,
+        clipPcm: ShortArray? = null, clipCount: Int = 0): OfflineDictationResults.Outcome? {
         // Frame worker, archive stage: the drop reasons below are reported under the archive thread tag.
         // A final that is only a bracketed remark is not speech: it is dropped and counted like a discarded clip.
         if (isBracketRemarkOnly(obs.text)) {
@@ -334,7 +340,16 @@ internal class OfflineDictationPipeline(
             result = tryArchive()
         }
         outcome = if (result == OfflineDictationResults.Outcome.ARCHIVED) Outcome.ARCHIVED else Outcome.FINAL_NOT_SAVED
-        if (result == OfflineDictationResults.Outcome.ARCHIVED) identity?.let { onSaved(key, it) }
+        if (result == OfflineDictationResults.Outcome.ARCHIVED) {
+            identity?.let { onSaved(key, it) }
+            if (identity != null && clipPcm != null && clipCount > 0) {
+                // Clip saving is isolated: a throw here must not change the archived sentence or the capture loop.
+                try {
+                    onFinalClip(DictationClipRingStore.idFor(identity.sequence, identity.spokenAt), identity.spokenAt,
+                        obs.text, clipPcm, clipCount)
+                } catch (_: Throwable) {}
+            }
+        }
         onSubmitted(result == OfflineDictationResults.Outcome.ARCHIVED, fromLive)
         if (result != OfflineDictationResults.Outcome.ARCHIVED) onReason(DictationLiveStats.Reason.DROPPED_ARCHIVE_REFUSAL)
         return result

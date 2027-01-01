@@ -31,6 +31,7 @@ import kr.kivilab.appbot.ui.DictationLiveStats
 import kr.kivilab.appbot.ui.DictationModelDownload
 import kr.kivilab.appbot.ui.DictationStreamEngine
 import kr.kivilab.appbot.ui.DictationWindowEngine
+import kr.kivilab.appbot.ui.AndroidDictationClipRing
 import kr.kivilab.appbot.ui.PrivateDictationArchive
 import kr.kivilab.appbot.ui.DictationStatus
 import kr.kivilab.appbot.ui.DictationStereoTrial
@@ -305,12 +306,14 @@ class McpServer : Service() {
             if (sentences == 0) emptyList() else PrivateDictationArchive.openExisting(ctx)?.use { it.recent(sentences) }.orEmpty()
                 .map { DictationLiveReport.Sentence(it.spokenAt(), it.displayedText()) }
         }.getOrNull()
+        // Counts, bytes and newest file name of the app-private clip ring only; never audio or clip text.
+        val clips = runCatching { AndroidDictationClipRing.readSummary(ctx) }.getOrNull()
         val inputs = DictationLiveReport.Inputs(
             DictationLiveReport.Model(DictationModelDownload.streamingBytes, present, total, present == total,
                 if (window) DictationWindowEngine.MODEL_ID else DictationLiveReport.MODEL_ID),
             window || DictationStreamEngine.current() != null, dictationCanaryPhase == DictationForegroundGate.Phase.ACTIVE, dictationStereoMode(),
             DictationBacklog.level, queueLost, DictationLiveStats.current.snapshot(), saved, BuildConfig.VERSION_CODE.toLong(),
-            System.currentTimeMillis())
+            System.currentTimeMillis(), clips)
         return DictationLiveReport.json(inputs) { if (WindowCapture.enabled(ctx)) WindowCapture.generation(ctx) else null }
     }
 

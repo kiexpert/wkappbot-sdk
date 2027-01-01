@@ -127,6 +127,7 @@ fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
             item { Text(stringResource(R.string.settings_devtools_title), style = MaterialTheme.typography.titleMedium) }
             item { WkadbCard() }
             item { RuntimeCard() }
+            item { DictationClipRingCard() }
             if (android.os.Build.VERSION.SDK_INT >= 34) item { WindowCaptureCard() }
 }
 
@@ -494,6 +495,64 @@ private fun WindowCaptureCard() {
                 style = MaterialTheme.typography.bodySmall)
             Text("켤 때는 휴대폰 잠금 확인이 필요해요.", style = MaterialTheme.typography.bodySmall)
             notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("settings_window_capture_notice")) }
+        }
+    }
+}
+
+/** Owner boundary for the app-private dictation clip ring: newest clips, total size and one full delete. */
+@Composable
+private fun DictationClipRingCard() {
+    val ctx = LocalContext.current.applicationContext
+    var summary by remember { mutableStateOf<DictationClipSummary?>(null) }
+    var clips by remember { mutableStateOf<List<DictationClipMeta>>(emptyList()) }
+    var busy by remember { mutableStateOf(false) }
+    var reload by remember { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(reload) {
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                val store = AndroidDictationClipRing.open(ctx)
+                store?.summary() to store?.entries()?.takeLast(5)?.reversed().orEmpty()
+            }.getOrNull()
+        }
+        summary = loaded?.first
+        clips = loaded?.second ?: emptyList()
+    }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("속기 최근 문장 오디오 (폰 로컬)", style = MaterialTheme.typography.titleMedium)
+            val s = summary
+            Text(
+                if (s == null) "목록을 읽는 중…"
+                else "문장 ${s.count}개 / 최대 ${s.max}개 · ${s.totalBytes / 1024} KB · 폰 안에만 보관하고 밖으로 보내지 않아요",
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("settings_clip_ring_summary"),
+            )
+            clips.forEach { clip ->
+                val time = remember(clip.atMs) {
+                    java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.KOREA).format(java.util.Date(clip.atMs))
+                }
+                val size = if (clip.bytes < 1024) "${clip.bytes} B" else "${clip.bytes / 1024} KB"
+                Text(
+                    "$time · ${clip.durationMs / 1000.0}초 · ${clip.format.uppercase()} · $size · ${clip.text.replace('\n', ' ').take(40)}",
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1, modifier = Modifier.testTag("settings_clip_ring_row"),
+                )
+            }
+            Text("최근 100문장의 실제 소리만 잘라 보관해요. 모두 폰 안에만 있고 AI 도구로 오디오를 내보내지 않아요.",
+                style = MaterialTheme.typography.bodySmall)
+            TextButton(
+                onClick = {
+                    if (!busy) {
+                        busy = true
+                        scope.launch {
+                            withContext(Dispatchers.IO) { AndroidDictationClipRing.deleteAll(ctx) }
+                            busy = false
+                            reload++
+                        }
+                    }
+                },
+                enabled = !busy && (s?.count ?: 0) > 0,
+                modifier = Modifier.testTag("settings_clip_ring_delete_all"),
+            ) { Text("전체 삭제") }
         }
     }
 }
