@@ -85,6 +85,20 @@ class DictationClipRingTest {
         return out
     }
 
+    /** Deterministic 20 ms speech-like syllable: harmonics (210/630 Hz) plus broadband noise at a steady level. */
+    private fun syllable(count: Int, amplitude: Double = 5_000.0, rateHz: Int = 16_000): ShortArray {
+        val out = ShortArray(count)
+        var state = 0x7F4A7C15L
+        for (i in 0 until count) {
+            state = state * 6364136223846793005L + 1442695040888963407L
+            val noise = ((state ushr 33) % 2001 - 1000) / 1000.0
+            val t = i.toDouble() / rateHz
+            val x = 0.6 * sin(2 * PI * 210.0 * t) + 0.3 * sin(2 * PI * 630.0 * t) + 0.3 * noise
+            out[i] = (amplitude * x).toInt().coerceIn(-32768, 32767).toShort()
+        }
+        return out
+    }
+
     private fun waitUntil(timeoutMs: Long = 4_000, done: () -> Boolean) {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
         while (!done()) {
@@ -722,6 +736,24 @@ class DictationClipRingTest {
         val body = whisper(6_400, amplitude = 60.0)
         body.copyInto(padded, 2_000)
         assertEquals(DictationClipSpeechGuard.Verdict.KEEP, DictationClipSpeechGuard.evaluate("조용히 말해", padded, padded.size))
+    }
+
+    @Test fun guardKeepsSpeechFramesSurroundedByLongSilences() {
+        // 50 frames (1 s) with only 5 speech frames (100 ms) and 45 frames of digital silence: a percentile
+        // over all frames would be zero here, so the reference comes from candidate frames only.
+        val leading = ShortArray(50 * 320)
+        syllable(5 * 320).copyInto(leading, 0)
+        assertEquals(DictationClipSpeechGuard.Verdict.KEEP, DictationClipSpeechGuard.evaluate("천천히 말했어", leading, leading.size))
+
+        // The 64-frame utterance model: 10 lead frames, 5 speech frames split by 10 quiet frames each, tail silence.
+        val sparse = ShortArray(64 * 320)
+        for (k in 0 until 5) syllable(320, amplitude = 5_000.0 + 250.0 * k).copyInto(sparse, (12 + 11 * k) * 320)
+        assertEquals(DictationClipSpeechGuard.Verdict.KEEP, DictationClipSpeechGuard.evaluate("중간에 멈칫한 문장", sparse, sparse.size))
+
+        // Less than 60 ms of speech is still non-speech.
+        val tooFew = ShortArray(50 * 320)
+        syllable(2 * 320).copyInto(tooFew, 0)
+        assertEquals(DictationClipSpeechGuard.Verdict.SKIP_NONSPEECH, DictationClipSpeechGuard.evaluate("확정 문장", tooFew, tooFew.size))
     }
 
     @Test fun archiverCountsSkippedFillerAndNonspeechWithoutTouchingTheQueueOrStoredClips() {

@@ -91,11 +91,14 @@ whether its text and audio belong in the ring. Every normal sentence is kept; on
 - **Non-speech (`skipped_nonspeech`).** A clip is skipped when any of these holds:
   - shorter than **100 ms** — the VAD admits an utterance only after 5 × 20 ms speech frames, and
     the retained utterance is at least 200 ms, so a real sentence clip is never this short;
-  - near digital silence — the 90th-percentile 20 ms frame level (DC removed) is below
-    **-64 dBFS**, or fewer than **60 ms** of active frames remain (active = at least 10 % of that
-    reference level and at least 16 RMS units). Using the loud-frame percentile instead of
-    whole-clip RMS or the single loudest frame keeps a quiet whisper with silence padding, and
-    keeps a whisper body under one loud pop or plosive, from being discarded;
+  - near digital silence — the 90th-percentile 20 ms frame level (DC removed) of the **candidate
+    frames** (frames at or above the 16 RMS absolute floor) is below **-64 dBFS**, or fewer than
+    **60 ms** of active frames remain (active = at least 10 % of that reference level and at least 16
+    RMS units). The reference ignores silent frames, so digital-silence padding or long internal
+    pauses cannot pull it down to zero and discard a sentence that does contain speech; using the
+    loud-frame percentile instead of whole-clip RMS or the single loudest frame keeps a quiet
+    whisper with silence padding, and keeps a whisper body under one loud pop or plosive, from
+    being discarded;
   - a **low-frequency periodic sound** (snore, hum, low flutter): at least **85 %** of the active
     frames are low-frequency tones. A 20 ms frame (DC mean removed, so a microphone DC bias cannot
     look like a tone) is a low-frequency tone when its one-pole low-band (< 450 Hz) energy share
@@ -103,8 +106,10 @@ whether its text and audio belong in the ring. Every normal sentence is kept; on
     are broadband (measured on synthetic whisper: low-band share ≈ 0.06, r1 ≈ 0) and voiced speech
     has formants above the band (share ≈ 0.36, r1 ≈ 0.4), far from the thresholds.
 
-Limits, stated plainly: there is no real snore audio benchmark yet, so the thresholds are
-conservative and tuned to keep whispered speech. A breathy broadband noise clip is not told apart
+Limits, stated plainly: there is no real snore audio benchmark yet (and no real low whisper
+recording has been measured on a device), so the thresholds are conservative and validated on
+synthetic signals only; "every normal sentence is kept" is therefore a design intent, not a
+measured preservation rate. A breathy broadband noise clip is not told apart
 from a whisper and is kept; a low-frequency tone above the band (a 200 Hz pure tone was measured
 at low-band share 0.84) is also kept. A guard that throws keeps the clip (fail-open) — a guard
 defect must never drop a real sentence, and the guard can never reach the dictation path.
@@ -146,7 +151,7 @@ PCM copy, no queue slot and do not touch `saved`/`dropped`/`failed`.
 - `OfflineDictationPipeline.kt` (`onFinalClip`, `submitToArchive`), `OwnerOfflineDictation.kt`
   (archiver wiring and close), `DictationLiveReport.kt` (`Inputs.clips`, `clip_ring`),
   `McpServer.kt` (`dictationDetail` summary read), `SettingsScreen.kt` (`DictationClipRingCard`).
-- `app/src/test/java/kr/kivilab/appbot/ui/DictationClipRingTest.kt` — 19 JVM tests: ring cap
+- `app/src/test/java/kr/kivilab/appbot/ui/DictationClipRingTest.kt` — 20 JVM tests: ring cap
   and oldest deletion, meta fields, WAV header/bytes, encoder fallback and `.part` cleanup,
   corrupt/missing index and path-escape rejection, full delete, summary answering during a slow
   encoder, delete-during-encode safety, delete during the first encoder blocking the WAV
@@ -154,5 +159,5 @@ PCM copy, no queue slot and do not touch `saved`/`dropped`/`failed`.
   (no audio/text), pipeline hook (only `ARCHIVED`, slice contents, live-words archive clip,
   throwing callback isolation), and the guard (filler-only lines vs short replies/normal
   sentences, whisper/speech kept, snore/hum/low tone/silence/click/too-short skipped, DC bias
-  removed, one pop ignored, silence padding not diluting a quiet whisper, skip counters and
-  fail-open on a throwing guard).
+  removed, one pop ignored, silence padding not diluting a quiet whisper, sparse speech frames
+  among long silences kept, skip counters and fail-open on a throwing guard).

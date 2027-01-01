@@ -20,9 +20,11 @@ import kotlin.math.sqrt
  * Conservative by design: there is no snore audio benchmark yet, so a broadband whisper must pass.
  * Per 20 ms frame the DC mean is removed first (phone microphones carry a DC bias that would
  * otherwise look like a low tone), then:
- *  - an active frame is one whose level reaches 10 % of the 90th-percentile frame level (a single
+ *  - an active frame is one whose level reaches 10 % of the 90th-percentile candidate frame level (a single
  *    pop or plosive cannot push the whisper body under the active floor) and an absolute floor;
- *  - the clip is too quiet when its 90th-percentile frame level is below [MIN_FRAME_LEVEL_DBFS]
+ *  - the reference level is the 90th percentile of the candidate frames only (frames at or above
+ *    [ACTIVE_ABS_FLOOR]), so digital-silence padding or long internal pauses do not pull it down to zero;
+ *  - the clip is too quiet when that reference is below [MIN_FRAME_LEVEL_DBFS]
  *    (silence padding does not dilute a short whisper the way whole-clip RMS would);
  *  - a frame is a low-frequency tone when its one-pole low-band (< [LOWPASS_CUTOFF_HZ]) energy share is
  *    at least [LOW_BAND_MIN_SHARE] AND its lag-1 autocorrelation is at least [PERIODIC_MIN_R1].
@@ -43,7 +45,7 @@ internal object DictationClipSpeechGuard {
     const val MIN_CLIP_MS = 100L
     /** Above-floor audio a kept clip must contain (three 20 ms frames; safe for a 100 ms single syllable). */
     const val MIN_ACTIVE_MS = 60L
-    /** A clip whose 90th-percentile frame level is below this is near digital silence (16-bit full scale = 0 dBFS). */
+    /** A clip whose reference (candidate-frame 90th percentile) level is below this is near digital silence (0 dBFS = full scale). */
     const val MIN_FRAME_LEVEL_DBFS = -64.0
     /** Absolute active-frame floor in 16-bit RMS units (about -66 dBFS). */
     const val ACTIVE_ABS_FLOOR = 16.0
@@ -93,7 +95,7 @@ internal object DictationClipSpeechGuard {
             }
             levels[f] = sqrt(squares / frame)
         }
-        val reference = percentile(levels, 0.90)
+        val reference = candidateReference(levels)
         if (reference <= 0.0) return false
         if (20.0 * log10(reference / FULL_SCALE) < MIN_FRAME_LEVEL_DBFS) return false
         val activeFloor = max(ACTIVE_ABS_FLOOR, reference * ACTIVE_REF_SHARE)
@@ -131,6 +133,22 @@ internal object DictationClipSpeechGuard {
         // lowTone / active >= LOW_TONE_MIN_SHARE (0.85), compared in integers.
         if (lowTone * 100 >= active * 85) return false
         return true
+    }
+
+    /**
+     * 90th percentile of the frames at or above [ACTIVE_ABS_FLOOR] only. Silent frames (exact zero or
+     * below the absolute floor) are not candidates: with long internal pauses or trailing silence a
+     * percentile over all frames would be zero and discard a sentence that does contain speech.
+     * Returns 0 when there is no candidate frame at all.
+     */
+    private fun candidateReference(levels: DoubleArray): Double {
+        var candidates = 0
+        for (level in levels) if (level >= ACTIVE_ABS_FLOOR) candidates++
+        if (candidates == 0) return 0.0
+        val kept = DoubleArray(candidates)
+        var at = 0
+        for (level in levels) if (level >= ACTIVE_ABS_FLOOR) kept[at++] = level
+        return percentile(kept, 0.90)
     }
 
     /** Nearest-rank percentile [q] (0..1) of [values]; sorts a copy, so the caller's array is untouched. */
