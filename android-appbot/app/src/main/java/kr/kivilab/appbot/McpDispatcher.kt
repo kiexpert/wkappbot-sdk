@@ -113,8 +113,9 @@ internal class McpDispatcher(
                 // sends one, else the hashed MCP session number) so its first tool call lands on that one card. An
                 // initialize-only connection with no tool call is never a card (no orphan/empty session cards).
                 verifiedSession?.let { session ->
-                    val seat = cardSeatFor(session, token, publicBase, localHeader != null, null)
-                    ActivityRecorder.noteSession(seat.client, seat.sessionId, seat.label, seat.notifyId)
+                    val seat = cardSeatFor(session, token, publicBase, localHeader != null, null, nextCardGeneration(session, fresh = true))
+                    ActivityRecorder.noteSession(seat.scope, seat.client, seat.sessionId, seat.label,
+                        seat.notifyId, seat.notifyOwner, seat.notifySession, seat.generation)
                 }
                 backend.refresh()
                 result(id, JSONObject()
@@ -258,10 +259,13 @@ internal class McpDispatcher(
         // Only the tool name and its argv-derived feature key are used; never the call's arguments or result.
         val cardArgv = McpArgs.argvOf(rawArgs)
         val cardClient = sessionKey?.let { notify.clientOf(it) ?: registry.nameFor(token) }
-        val cardSeat = verifiedSession?.let { cardSeatFor(it, token, publicBase, localHeader != null, cardClient) }
+        val cardSeat = verifiedSession?.let {
+            cardSeatFor(it, token, publicBase, localHeader != null, cardClient, nextCardGeneration(it, fresh = false))
+        }
         val cardCall = ActivityRecorder.beginToolCall(
-            cardSeat?.client ?: cardClient?.let { Caller.sanitize(it) }, cardSeat?.sessionId ?: sessionKey,
-            cardClient, name, cardArgv, cardSeat?.notifyId)
+            cardSeat?.scope, cardSeat?.client ?: cardClient?.let { Caller.sanitize(it) }, cardSeat?.sessionId ?: sessionKey,
+            cardClient, name, cardArgv, cardSeat?.notifyId, cardSeat?.notifyOwner, cardSeat?.notifySession,
+            cardSeat?.generation ?: 0L)
         var cardOk = false
         try {
             var budgeted = false // a call that may detach bounds its own result, so the task's stored result is bounded too
@@ -330,22 +334,46 @@ internal class McpDispatcher(
         }
     }
 
-    private data class CardSeat(val client: String, val sessionId: String, val label: String?, val notifyId: String?)
+    private data class CardSeat(val scope: String, val client: String, val sessionId: String, val label: String?,
+                                val notifyId: String?, val notifyOwner: String?, val notifySession: String?, val generation: Long)
 
     /**
-     * The stable home-card identity of a verified MCP session: the client folder and the AI app's
-     * own session id (`claudeSessionId`) when it sent one, else the hashed MCP session number.
-     * The owner-notice address is the mailbox seat of that same session for this pairing (external
-     * sessions only); it is null when the session has no mailbox seat.
+     * The authenticated connection generation of one MCP session number: a fresh number on each
+     * initialize, kept for that number's tool calls. The recorder only lets the newest generation
+     * write the owner-notice address, so a slower call of an older connection cannot take it back.
      */
-    private fun cardSeatFor(session: String, token: String, base: String?, local: Boolean, label: String?): CardSeat {
+    private val cardGenerations = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val cardGenerationSeq = java.util.concurrent.atomic.AtomicLong(0L)
+    private fun nextCardGeneration(session: String, fresh: Boolean): Long {
+        if (!fresh) cardGenerations[session]?.let { return it }
+        val gen = cardGenerationSeq.incrementAndGet()
+        if (cardGenerations.size > 2048) cardGenerations.clear()
+        cardGenerations[session] = gen
+        return gen
+    }
+
+    /**
+     * The stable home-card identity of a verified MCP session: the authenticated pairing scope,
+     * the client folder and the AI app's own session id (`claudeSessionId`) when it sent one, else
+     * the hashed MCP session number. The scope is a one-way short key of the authenticated pairing
+     * id (named token or OAuth pairing), else of this credential's one-way owner key -- two
+     * pairings declaring the same client/session strings never share a card.
+     * The owner-notice address is the mailbox seat of that exact session for that pairing
+     * (external sessions only), bound with its owner pairing and mailbox session for fail-closed
+     * sending; it is null when the session has no mailbox seat.
+     */
+    private fun cardSeatFor(session: String, token: String, base: String?, local: Boolean, label: String?, generation: Long): CardSeat {
         val journal = LocalAiTools.journalId(session)
         val shown = label ?: notify.clientOf(journal) ?: registry.nameFor(token)
         val slug = sessionIds.clientOf(session)?.takeIf { it.isNotBlank() }
             ?: shown?.let { Caller.sanitize(it) }?.takeIf { it.isNotBlank() } ?: "unknown"
         val sid = registry.claudeSessionForSession(session) ?: journal
-        val address = if (local) null else notify.ownerRecipient(token, base, journal)
-        return CardSeat(slug, sid, shown, address)
+        val owner = if (local) null else notify.ownerScope(token, base, journal)
+        val scope = owner?.pairingId?.let { "p" + SessionLog.sha("appbot-card-scope|" + it).take(10) }
+            ?: ("u" + SessionLog.ownerKey(token).take(10))
+        val address = if (local) null else owner?.recipientId
+        return CardSeat(scope, slug, sid, shown, address, if (address == null) null else owner?.pairingId,
+            if (address == null) null else journal, generation)
     }
 
     /** The completion notice of a background task, to the client that started it. */

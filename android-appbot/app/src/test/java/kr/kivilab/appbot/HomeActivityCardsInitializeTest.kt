@@ -13,11 +13,12 @@ import java.nio.file.Files
 /**
  * Home activity feed through the real McpDispatcher paths:
  *  - an initialize-only connection (no tool call yet) is never a card -- no orphan/empty cards;
- *  - the first tool call creates one session card keyed `session:<client>:<session id>`;
+ *  - the first tool call creates one session card keyed
+ *    `session:<pairing scope>:<client>:<session id>`;
  *  - the AI app's own session id (`claudeSessionId`) groups one conversation across MCP
  *    reconnects into one card, whether it arrives at initialize or only on tool calls, while the
- *    same session id of another client stays a separate card;
- *  - the card's owner-notice address is the mailbox seat of that session.
+ *    same session id of another client or another authenticated pairing stays a separate card;
+ *  - the card's owner-notice target is the mailbox seat of that session bound to its pairing.
  */
 class HomeActivityCardsInitializeTest {
     private val dir: File = Files.createTempDirectory("activity-init").toFile()
@@ -49,7 +50,7 @@ class HomeActivityCardsInitializeTest {
 
     @Before fun clearRecorder() = ActivityRecorder.reset()
 
-    private fun sendInitialize(session: String?, client: String?, claudeSid: String? = null) {
+    private fun sendInitialize(session: String?, client: String?, claudeSid: String? = null, tok: String = token) {
         val params = JSONObject()
         if (client != null) {
             val info = JSONObject().put("name", client)
@@ -57,20 +58,20 @@ class HomeActivityCardsInitializeTest {
             params.put("clientInfo", info)
         }
         dispatcher.dispatch(JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "initialize").put("params", params).toString(),
-            token, sessionHeader = session)
+            tok, sessionHeader = session)
     }
 
-    private fun sendToolCall(session: String?, name: String, claudeSid: String? = null) {
+    private fun sendToolCall(session: String?, name: String, claudeSid: String? = null, tok: String = token) {
         val params = JSONObject().put("name", name).put("arguments", JSONObject())
         if (claudeSid != null) params.put("_meta", JSONObject().put("claudeSessionId", claudeSid))
         val reply = dispatcher.dispatch(JSONObject().put("jsonrpc", "2.0").put("id", 2).put("method", "tools/call").put("params", params).toString(),
-            token, sessionHeader = session)!!
+            tok, sessionHeader = session)!!
         assertTrue("tools/call must answer a result: $reply", reply.has("result"))
         assertTrue("the test backend call succeeds", !reply.getJSONObject("result").optBoolean("isError", false))
     }
 
-    private fun open(client: String?, claudeSid: String? = null): String =
-        sessions.open(SessionLog.ownerKey(token)).also { sendInitialize(it, client, claudeSid) }
+    private fun open(client: String?, claudeSid: String? = null, tok: String = token): String =
+        sessions.open(SessionLog.ownerKey(tok)).also { sendInitialize(it, client, claudeSid, tok) }
 
     private fun cards() = ActivityCardCore.build(emptyList(), emptyList(), ActivityRecorder.sessions())
 
@@ -83,8 +84,10 @@ class HomeActivityCardsInitializeTest {
         // It is still a real session number: its first tool call creates exactly one card.
         sendToolCall(session, "core_status")
         val card = cards().single()
+        val seat = ActivityRecorder.sessions().single()
         val journal = LocalAiTools.journalId(session)
-        assertEquals(ActivityCardCore.sessionKey("claude-code", journal), card.key)
+        assertEquals(ActivityCardCore.sessionKey(seat.scope, "claude-code", journal), card.key)
+        assertTrue("the key carries the pairing scope, client and session id", card.key.startsWith("session:p"))
         assertEquals(ActivityCardCore.Kind.AI_SESSION, card.kind)
         assertEquals("claude-code · ${journal.takeLast(4)}", card.title)
         assertEquals("방금 사용", card.state)
@@ -104,9 +107,12 @@ class HomeActivityCardsInitializeTest {
         val session = open("claude-code")
         sendToolCall(session, "core_status")
         val seat = ActivityRecorder.sessions().single()
-        val address = seat.notifyId
-        assertNotNull("the registered session has a mailbox address", address)
-        val outcome = ActivityNotice.send(notify.mailbox, address, "상태 알려줘", requestId = "notice-1")
+        val key = ActivityCardCore.sessionKey(seat)
+        val target = ActivityRecorder.noticeTarget(key)
+        assertNotNull("the registered session has a verified notice target", target)
+        assertEquals(registry.pairingIdFor(token), target!!.owner)
+        assertEquals(LocalAiTools.journalId(session), target.session)
+        val outcome = ActivityNotice.send(notify.mailbox, target, "상태 알려줘", requestId = "notice-1")
         assertTrue("owner notice is queued: $outcome", outcome is ActivityNotice.Outcome.Sent)
         val pairing = registry.pairingIdFor(token)!!
         val got = notify.mailbox.collect(pairing, LocalAiTools.journalId(session))
@@ -129,11 +135,11 @@ class HomeActivityCardsInitializeTest {
         assertEquals(3, seat.toolCount)
         assertEquals("브라우저", seat.lastTool)
         val card = cards().single()
-        assertEquals("session:claude-code:sid-1234", card.key)
+        assertEquals(ActivityCardCore.sessionKey(seat.scope, "claude-code", "sid-1234"), card.key)
         assertEquals("claude-code · 1234", card.title)
         assertEquals("도구 3회 · 최근 브라우저", card.detail)
-        // The notice address follows the newest call of that one card.
-        assertEquals(notify.ownerRecipient(token, null, LocalAiTools.journalId(second)), seat.notifyId)
+        // The notice target follows the newest connection of that one card (its own mailbox seat).
+        assertEquals(LocalAiTools.journalId(second), ActivityRecorder.noticeTarget(card.key)?.session)
     }
 
     @Test fun aClaudeSessionIdSentOnlyOnToolCallsStillGroupsAndAnotherClientStaysSeparate() {
@@ -146,9 +152,48 @@ class HomeActivityCardsInitializeTest {
         val other = open("codex", claudeSid = "sid-77")
         sendToolCall(other, "core_status", claudeSid = "sid-77")
 
-        val byKey = cards().associateBy { it.key }
-        assertEquals(setOf("session:claude-code:sid-77", "session:codex:sid-77"), byKey.keys)
-        assertEquals("도구 2회 · 최근 core_status", byKey.getValue("session:claude-code:sid-77").detail)
-        assertEquals("도구 1회 · 최근 core_status", byKey.getValue("session:codex:sid-77").detail)
+        val cards = cards()
+        assertEquals(2, cards.size)
+        val byClient = cards.associateBy { card ->
+            // title ends with the session tail; the client is part of the key between the pairing scope and the session id.
+            ActivityRecorder.sessions().first { ActivityCardCore.sessionKey(it) == card.key }.client
+        }
+        assertEquals(setOf("claude-code", "codex"), byClient.keys)
+        assertEquals("도구 2회 · 최근 core_status", byClient.getValue("claude-code").detail)
+        assertEquals("도구 1회 · 최근 core_status", byClient.getValue("codex").detail)
+    }
+
+    @Test fun twoPairingsDeclaringTheSameClientAndSessionIdStaySeparateAndNeverShareANoticeSeat() {
+        val tokenOne = "pair-token-one-0123456789"
+        val tokenTwo = "pair-token-two-0123456789"
+        registry.addWithToken(tokenOne, "one")
+        registry.addWithToken(tokenTwo, "two")
+        val s1 = open("claude-code", claudeSid = "sid-same", tok = tokenOne)
+        sendToolCall(s1, "core_status", claudeSid = "sid-same", tok = tokenOne)
+        val s2 = open("claude-code", claudeSid = "sid-same", tok = tokenTwo)
+        sendToolCall(s2, "core_status", claudeSid = "sid-same", tok = tokenTwo)
+
+        val seats = ActivityRecorder.sessions()
+        assertEquals("same client/sid under two pairings must be two cards", 2, seats.size)
+        assertTrue(seats[0].scope != seats[1].scope)
+        val cards = cards()
+        assertEquals(2, cards.size)
+        assertTrue(cards[0].key != cards[1].key)
+        val pairOne = registry.pairingIdFor(tokenOne)!!
+        val pairTwo = registry.pairingIdFor(tokenTwo)!!
+        val seatOne = seats.first { it.notifyOwner == pairOne }
+        val seatTwo = seats.first { it.notifyOwner == pairTwo }
+        assertEquals(LocalAiTools.journalId(s1), seatOne.notifySession)
+        assertEquals(LocalAiTools.journalId(s2), seatTwo.notifySession)
+
+        // The owner notice on card one reaches only pairing one's session seat, never pairing two's.
+        val targetOne = ActivityRecorder.noticeTarget(ActivityCardCore.sessionKey(seatOne))!!
+        assertTrue(ActivityNotice.send(notify.mailbox, targetOne, "one 전용", requestId = "p1") is ActivityNotice.Outcome.Sent)
+        assertEquals(listOf("one 전용"), notify.mailbox.collect(pairOne, LocalAiTools.journalId(s1)).map { it.text })
+        assertTrue(notify.mailbox.collect(pairTwo, LocalAiTools.journalId(s2)).isEmpty())
+        assertTrue(notify.mailbox.collect(pairOne, LocalAiTools.journalId(s2)).isEmpty())
+        // A target of card one cannot be used with pairing two's seat binding.
+        val cross = targetOne.copy(recipientId = ActivityRecorder.noticeTarget(ActivityCardCore.sessionKey(seatTwo))!!.recipientId)
+        assertEquals(ActivityNotice.Outcome.Failed("stale_seat"), ActivityNotice.send(notify.mailbox, cross, "교차 시도"))
     }
 }

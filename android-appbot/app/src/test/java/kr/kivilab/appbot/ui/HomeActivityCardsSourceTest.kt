@@ -60,6 +60,7 @@ class HomeActivityCardsSourceTest {
         assertTrue("full-screen slot screen mounts the slot's WebView (SdkPage)", fullscreen.contains("SdkPage(activity, extraId)"))
         assertTrue("session screen has the notice input box", fullscreen.contains("testTag(\"activity_session_notice_input\")"))
         assertTrue("session screen has the send button", fullscreen.contains("testTag(\"activity_session_notice_send\")"))
+        assertTrue("the notice target is read fresh at click time from ActivityRecorder.noticeTarget", fullscreen.contains("ActivityRecorder.noticeTarget(sessionKey)"))
         assertTrue("send goes through ActivityNotice.send", fullscreen.contains("ActivityNotice.send(AiNotificationTools.mailbox"))
         assertTrue("blank text disables the send button", fullscreen.contains("enabled = text.isNotBlank()"))
         assertTrue("the outcome is shown as a status line", fullscreen.contains("ActivityNotice.statusText(it)"))

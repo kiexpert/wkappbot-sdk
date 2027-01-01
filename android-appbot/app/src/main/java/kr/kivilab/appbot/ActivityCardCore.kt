@@ -38,12 +38,15 @@ internal object ActivityCardCore {
     data class Feature(val feature: String, val label: String, val state: String, val lastUsedAt: Long)
 
     /**
-     * One AI session seat: grouped by the client (the caller folder) and its session id -- the AI
-     * app's own session id (`claudeSessionId`) when the client sends one, else the hashed MCP
-     * session number. [notifyId] is the mailbox address the owner's notice box sends to (never
-     * shown on a card).
+     * One AI session seat: grouped by the authenticated pairing scope, the client (the caller
+     * folder) and its session id -- the AI app's own session id (`claudeSessionId`) when the client
+     * sends one, else the hashed MCP session number. Two pairings declaring the same client/session
+     * strings never merge. [notifyId]/[notifyOwner]/[notifySession] are the mailbox address and its
+     * exact (owner pairing, mailbox session) binding the owner's notice box verifies before sending
+     * (never shown on a card).
      */
     data class Session(
+        val scope: String,
         val client: String,
         val sessionId: String,
         val label: String,
@@ -53,6 +56,8 @@ internal object ActivityCardCore {
         val lastTool: String = "",
         val recent: List<CallNote> = emptyList(),
         val notifyId: String? = null,
+        val notifyOwner: String? = null,
+        val notifySession: String? = null,
     )
 
     const val MIN_SLOT = 1
@@ -75,13 +80,19 @@ internal object ActivityCardCore {
     /** The stable key of a browser tab card: `tab:<slot>`. */
     fun tabKey(slot: Int): String = "tab:$slot"
     fun featureKey(feature: String): String = "feature:${keyPart(feature)}"
-    /** The stable key of an AI session card: `session:<client>:<id>`. */
-    fun sessionKey(client: String, sessionId: String): String {
+    /**
+     * The stable key of an AI session card: `session:<pairing scope>:<client>:<id>` (or
+     * `session:<client>:<id>` when no scope is given). The pairing scope keeps two authenticated
+     * pairings that declare the same client and session id on two separate cards.
+     */
+    fun sessionKey(scope: String, client: String, sessionId: String): String {
+        val s = keyPart(scope)
         val c = keyPart(client).ifEmpty { "unknown" }
         val id = keyPart(sessionId).ifEmpty { "unknown" }
-        return "session:$c:$id"
+        return if (s.isEmpty()) "session:$c:$id" else "session:$s:$c:$id"
     }
-    fun sessionKey(session: Session): String = sessionKey(session.client, session.sessionId)
+    fun sessionKey(client: String, sessionId: String): String = sessionKey("", client, sessionId)
+    fun sessionKey(session: Session): String = sessionKey(session.scope, session.client, session.sessionId)
 
     fun slotStatusText(status: TabStatus): String = when (status) {
         TabStatus.LOADING -> "로딩 중"

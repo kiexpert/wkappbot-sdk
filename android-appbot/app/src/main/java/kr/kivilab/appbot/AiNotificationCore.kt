@@ -125,9 +125,10 @@ internal class AiNotificationCore(
 
     fun observe(pairing: AiPairing) = mailbox.seen(pairing.id, pairing.name, pairing.id)
 
-    /** The mailbox address of this pairing's session seat [session], for the owner's notice box; null when that seat is not registered. */
-    fun ownerRecipient(token: String, base: String?, session: String?): String? =
-        if (session.isNullOrBlank()) null else withCaller(token, base) { p -> mailbox.addressOf(p.id, session) }
+    /** The authenticated pairing of this credential and the mailbox address of its session seat [session] (null when unpaired or no seat). */
+    data class OwnerScope(val pairingId: String, val recipientId: String?)
+    fun ownerScope(token: String, base: String?, session: String?): OwnerScope? =
+        withCaller(token, base) { p -> OwnerScope(p.id, session?.takeIf { it.isNotBlank() }?.let { mailbox.addressOf(p.id, it) }) }
 
     fun <T> withCaller(token: String, base: String?, task: (AiPairing) -> T): T? = resolver.withCaller(token, base, task)
 

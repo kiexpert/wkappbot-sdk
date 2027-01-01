@@ -15,8 +15,8 @@ class ActivityCardCoreTest {
         ActivityCardCore.Card(key, ActivityCardCore.Kind.FEATURE, "t", state, at)
 
     private fun session(client: String, id: String, lastUsedAt: Long = 100, toolCount: Int = 1,
-                        label: String = client, state: String = "idle", lastTool: String = "") =
-        ActivityCardCore.Session(client, id, label, state, toolCount, lastUsedAt, lastTool)
+                        label: String = client, state: String = "idle", lastTool: String = "", scope: String = "") =
+        ActivityCardCore.Session(scope, client, id, label, state, toolCount, lastUsedAt, lastTool)
 
     @Test fun cardsSortByLastUseNewestFirstWithKeyTieBreak() {
         val cards = ActivityCardCore.build(
@@ -148,7 +148,7 @@ class ActivityCardCoreTest {
         val cards = ActivityCardCore.build(
             slots = listOf(ActivityCardCore.Slot(2, dirty, TabStatus.DONE, 1)),
             features = listOf(ActivityCardCore.Feature("browser", dirty, dirty, 2)),
-            sessions = listOf(ActivityCardCore.Session("claude", "j-secret-token-123", dirty, "running", 1, 3)),
+            sessions = listOf(ActivityCardCore.Session("", "claude", "j-secret-token-123", dirty, "running", 1, 3)),
         )
         val text = cards.joinToString("|") { listOf(it.key, it.title, it.state, it.detail).joinToString(" ") }
         for (secret in listOf("hunter2", "tok_999", "sig=zzz", "a:b@", "?sig")) {
@@ -252,12 +252,12 @@ class ActivityCardCoreTest {
     }
 
     @Test fun recorderTracksSessionStatesAndFeatures() {
-        ActivityRecorder.noteSession("claude", "j1", "Claude", at = 1_000)
+        ActivityRecorder.noteSession("", "claude", "j1", "Claude", at = 1_000)
         // An initialize-only connection is remembered but is not a card yet (no orphan/empty cards).
         assertTrue(ActivityRecorder.sessions(1_500).isEmpty())
 
         // A call that is still running reads running the whole time it runs -- not only after it ends.
-        val dictation = ActivityRecorder.beginToolCall("claude", "j1", "Claude", "dictation_status", at = 2_000)
+        val dictation = ActivityRecorder.beginToolCall("", "claude", "j1", "Claude", "dictation_status", at = 2_000)
         var s = ActivityRecorder.sessions(2_000 + 3 * 60_000) // three minutes later, still in flight
         assertEquals(1, s.size)
         assertEquals("running", s[0].state)
@@ -277,7 +277,7 @@ class ActivityCardCoreTest {
         assertEquals("idle", ActivityRecorder.sessions(end + ActivityRecorder.RECENT_MS + 1)[0].state)
 
         // A call that ends with an error lowers the count too and marks the feature 오류.
-        val click = ActivityRecorder.beginToolCall("claude", "j1", "Claude", "a11y_click", at = 400_000)
+        val click = ActivityRecorder.beginToolCall("", "claude", "j1", "Claude", "a11y_click", at = 400_000)
         assertEquals("running", ActivityRecorder.sessions(400_000)[0].state)
         assertEquals("실행 중", ActivityRecorder.features(400_000).first { it.feature == "a11y" }.state)
         click.end(ok = false, at = 401_000)
@@ -288,10 +288,10 @@ class ActivityCardCoreTest {
         assertEquals("오류", ActivityRecorder.features(401_000).first { it.feature == "a11y" }.state)
 
         // One seat per (client, session id): another call of the same session never makes a second seat.
-        ActivityRecorder.beginToolCall("claude", "j1", "Claude", "browser_open", at = 402_000).end(at = 403_000)
+        ActivityRecorder.beginToolCall("", "claude", "j1", "Claude", "browser_open", at = 402_000).end(at = 403_000)
         assertEquals(1, ActivityRecorder.sessions(403_000).size)
         // A call without a verified session still records its feature, but creates no session seat.
-        ActivityRecorder.beginToolCall(null, null, null, "wkadb_create", at = 404_000).end(at = 405_000)
+        ActivityRecorder.beginToolCall(null, null, null, null, "wkadb_create", at = 404_000).end(at = 405_000)
         assertEquals(1, ActivityRecorder.sessions(405_000).size)
         assertTrue(ActivityRecorder.features(405_000).any { it.feature == "wkadb" })
         // A seat unused for more than a day drops off the cards.
@@ -301,14 +301,14 @@ class ActivityCardCoreTest {
 
     @Test fun sameConversationStaysOneCardAcrossReconnectsAndClientsStayApart() {
         // MCP session A of claude: first call.
-        ActivityRecorder.noteSession("claude", "sid-1", "claude-code", notifyId = "addr-A", at = 100)
-        ActivityRecorder.beginToolCall("claude", "sid-1", "claude-code", "browser_open", notifyId = "addr-A", at = 200).end(at = 300)
+        ActivityRecorder.noteSession("", "claude", "sid-1", "claude-code", notifyId = "addr-A", notifyOwner = "pay-1", notifySession = "journal-A", generation = 1, at = 100)
+        ActivityRecorder.beginToolCall("", "claude", "sid-1", "claude-code", "browser_open", notifyId = "addr-A", notifyOwner = "pay-1", notifySession = "journal-A", generation = 1, at = 200).end(at = 300)
         // Reconnect: a new MCP session number but the same app session id -> same card, count goes on.
-        ActivityRecorder.noteSession("claude", "sid-1", "claude-code", notifyId = "addr-B", at = 400)
-        val second = ActivityRecorder.beginToolCall("claude", "sid-1", "claude-code", "a11y_click", notifyId = "addr-B", at = 500)
+        ActivityRecorder.noteSession("", "claude", "sid-1", "claude-code", notifyId = "addr-B", notifyOwner = "pay-1", notifySession = "journal-B", generation = 2, at = 400)
+        val second = ActivityRecorder.beginToolCall("", "claude", "sid-1", "claude-code", "a11y_click", notifyId = "addr-B", notifyOwner = "pay-1", notifySession = "journal-B", generation = 2, at = 500)
         // Another independent session of the same AI and an identically named session of another AI stay separate cards.
-        ActivityRecorder.beginToolCall("claude", "sid-2", "claude-code", "core_status", at = 550).end(at = 560)
-        ActivityRecorder.beginToolCall("codex", "sid-1", "codex", "core_status", at = 570).end(at = 580)
+        ActivityRecorder.beginToolCall("", "claude", "sid-2", "claude-code", "core_status", at = 550).end(at = 560)
+        ActivityRecorder.beginToolCall("", "codex", "sid-1", "codex", "core_status", at = 570).end(at = 580)
         second.end(ok = true, at = 600)
 
         val seats = ActivityRecorder.sessions(700).associateBy { ActivityCardCore.sessionKey(it) }
@@ -327,19 +327,19 @@ class ActivityCardCoreTest {
     }
 
     @Test fun recentCallNotesAreBoundedAndAnInitializeOnlySeatIsForgotten() {
-        ActivityRecorder.noteSession("claude", "orphan", "claude-code", at = 1_000)
+        ActivityRecorder.noteSession("", "claude", "orphan", "claude-code", at = 1_000)
         assertTrue(ActivityRecorder.sessions(2_000).isEmpty())
         // After the orphan window it is dropped from the map, never a card.
         assertTrue(ActivityRecorder.sessions(1_000 + ActivityRecorder.ORPHAN_MS + 1).isEmpty())
         // An initialize for an existing session never resets its tool count or moves its activity time.
-        ActivityRecorder.noteSession("claude", "sid", "claude-code", at = 10_000)
-        ActivityRecorder.beginToolCall("claude", "sid", "claude-code", "core_status", at = 11_000).end(at = 12_000)
-        ActivityRecorder.noteSession("claude", "sid", "claude-code", at = 99_000)
+        ActivityRecorder.noteSession("", "claude", "sid", "claude-code", at = 10_000)
+        ActivityRecorder.beginToolCall("", "claude", "sid", "claude-code", "core_status", at = 11_000).end(at = 12_000)
+        ActivityRecorder.noteSession("", "claude", "sid", "claude-code", at = 99_000)
         var seat = ActivityRecorder.sessions(99_000).single()
         assertEquals(1, seat.toolCount)
         assertEquals(12_000L, seat.lastUsedAt)
         // Only the newest five call notes are kept.
-        for (i in 1..7) ActivityRecorder.beginToolCall("claude", "sid", "claude-code", "core_status", at = 100_000L + i).end(at = 100_000L + i)
+        for (i in 1..7) ActivityRecorder.beginToolCall("", "claude", "sid", "claude-code", "core_status", at = 100_000L + i).end(at = 100_000L + i)
         seat = ActivityRecorder.sessions(200_000).single()
         assertEquals(8, seat.toolCount)
         assertEquals(ActivityRecorder.MAX_RECENT_CALLS, seat.recent.size)
@@ -347,9 +347,9 @@ class ActivityCardCoreTest {
     }
 
     @Test fun twoCallsInFlightKeepTheCardRunningUntilBothEnd() {
-        ActivityRecorder.noteSession("agy", "j9", "agy", at = 1)
-        val first = ActivityRecorder.beginToolCall("agy", "j9", "agy", "browser_open", at = 10)
-        val second = ActivityRecorder.beginToolCall("agy", "j9", "agy", "browser_open", at = 20)
+        ActivityRecorder.noteSession("", "agy", "j9", "agy", at = 1)
+        val first = ActivityRecorder.beginToolCall("", "agy", "j9", "agy", "browser_open", at = 10)
+        val second = ActivityRecorder.beginToolCall("", "agy", "j9", "agy", "browser_open", at = 20)
         assertEquals("running", ActivityRecorder.sessions(20).single().state)
         first.end(at = 30)
         // One call is still in flight, so the card stays 실행 중.
@@ -365,8 +365,8 @@ class ActivityCardCoreTest {
     }
 
     @Test fun anEndWithoutABeginNeverDrivesTheCountBelowZero() {
-        ActivityRecorder.Call("agy", "jx", "agy", "wkadb", "wkadb", null).end(at = 100)
-        ActivityRecorder.Call("agy", "jx", "agy", "wkadb", "wkadb", null).end(at = 200)
+        ActivityRecorder.Call("", "agy", "jx", "agy", "wkadb", "wkadb").end(at = 100)
+        ActivityRecorder.Call("", "agy", "jx", "agy", "wkadb", "wkadb").end(at = 200)
         val s = ActivityRecorder.sessions(200).single()
         assertEquals("recent", s.state)
         assertEquals(2, s.toolCount)
@@ -375,9 +375,47 @@ class ActivityCardCoreTest {
         assertEquals("idle", ActivityRecorder.sessions(200 + ActivityRecorder.RECENT_MS + 1).single().state)
     }
 
+    @Test fun differentPairingScopesWithTheSameClientAndSessionStayTwoCards() {
+        val cards = ActivityCardCore.build(emptyList(), emptyList(), listOf(
+            session("claude", "sid-1", 100, 1, scope = "pAAAA"),
+            session("claude", "sid-1", 100, 2, scope = "pBBBB"),
+        ))
+        assertEquals(setOf("session:pAAAA:claude:sid-1", "session:pBBBB:claude:sid-1"), cards.map { it.key }.toSet())
+        assertEquals(2, cards.size)
+        // Within one pairing scope the same client/session still collapses to one card.
+        val one = ActivityCardCore.build(emptyList(), emptyList(), listOf(
+            session("claude", "sid-1", 100, 1, scope = "pAAAA"),
+            session("claude", "sid-1", 200, 3, scope = "pAAAA"),
+        ))
+        assertEquals(listOf("session:pAAAA:claude:sid-1"), one.map { it.key })
+    }
+
+    @Test fun olderConnectionNeverOverwritesTheNewerReconnectAddress() {
+        val key = ActivityCardCore.sessionKey("p-scope", "claude", "sid-9")
+        ActivityRecorder.noteSession("p-scope", "claude", "sid-9", "claude-code",
+            notifyId = "addr-old", notifyOwner = "pair-1", notifySession = "journal-old", generation = 1, at = 100)
+        val slow = ActivityRecorder.beginToolCall("p-scope", "claude", "sid-9", "claude-code", "browser_open",
+            notifyId = "addr-old", notifyOwner = "pair-1", notifySession = "journal-old", generation = 1, at = 110)
+        // Reconnect: generation 2 gets a new verified address.
+        ActivityRecorder.noteSession("p-scope", "claude", "sid-9", "claude-code",
+            notifyId = "addr-new", notifyOwner = "pair-1", notifySession = "journal-new", generation = 2, at = 200)
+        val newer = ActivityNotice.Target("addr-new", "pair-1", "journal-new")
+        assertEquals(newer, ActivityRecorder.noticeTarget(key))
+        // The slow call of the older connection finishes late: it must not put its old address back.
+        slow.end(at = 300)
+        assertEquals(newer, ActivityRecorder.noticeTarget(key))
+        // Even a call of the old connection that starts after the reconnect cannot write its old address back.
+        ActivityRecorder.beginToolCall("p-scope", "claude", "sid-9", "claude-code", "core_status",
+            notifyId = "addr-old", notifyOwner = "pair-1", notifySession = "journal-old", generation = 1, at = 400).end(at = 410)
+        assertEquals(newer, ActivityRecorder.noticeTarget(key))
+        // A newer connection with no verified mailbox seat clears the address (fail-closed, no old address kept).
+        ActivityRecorder.noteSession("p-scope", "claude", "sid-9", "claude-code", notifyId = null, generation = 3, at = 500)
+        assertNull(ActivityRecorder.noticeTarget(key))
+    }
+
     @Test fun recorderLabelsAreSanitized() {
-        ActivityRecorder.noteSession("claude", "j2", "client password=topsecret", at = 10)
-        ActivityRecorder.beginToolCall("claude", "j2", "client password=topsecret", "core_status", at = 20).end(at = 30)
+        ActivityRecorder.noteSession("", "claude", "j2", "client password=topsecret", at = 10)
+        ActivityRecorder.beginToolCall("", "claude", "j2", "client password=topsecret", "core_status", at = 20).end(at = 30)
         val label = ActivityRecorder.sessions(30).single().label
         assertFalse(label, label.contains("topsecret"))
     }

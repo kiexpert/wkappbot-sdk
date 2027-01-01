@@ -147,9 +147,11 @@ internal fun ActivityInterventionScreen(sessionKey: String, onBack: () -> Unit) 
             )
             Button(
                 onClick = {
-                    val recipient = sessionFor(sessionKey)?.notifyId
+                    // Read the current binding at click time, never a snapshot taken when the screen opened:
+                    // a reconnect updates the address here, and a newer connection without an address fails closed.
+                    val target = ActivityRecorder.noticeTarget(sessionKey)
                     val result = if (McpServer.instance?.running == true) {
-                        ActivityNotice.send(AiNotificationTools.mailbox, recipient, text)
+                        ActivityNotice.send(AiNotificationTools.mailbox, target, text)
                     } else ActivityNotice.Outcome.Failed("service_not_running")
                     outcome = result
                     if (result is ActivityNotice.Outcome.Sent) text = ""

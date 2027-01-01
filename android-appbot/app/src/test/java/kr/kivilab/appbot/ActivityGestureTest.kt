@@ -100,7 +100,7 @@ class ActivityGestureTest {
         val cards = ActivityCardCore.build(
             slots = listOf(ActivityCardCore.Slot(2, "naver.com", TabStatus.DONE, 500)),
             features = emptyList(),
-            sessions = listOf(ActivityCardCore.Session("claude", "a", "claude-code", "idle", 1, 100)),
+            sessions = listOf(ActivityCardCore.Session("", "claude", "a", "claude-code", "idle", 1, 100)),
         )
         val g = ActivityCardCore.CardInteraction(5_000)
         val older = cards.first { it.kind == ActivityCardCore.Kind.AI_SESSION }
