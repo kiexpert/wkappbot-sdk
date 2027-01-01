@@ -1,0 +1,71 @@
+name: Windows setup from nothing
+
+# The one-line Windows setup on a PC that has no Node.js, no Git and no winget (owner 2027-01-01). The runner's own copies are moved away
+# first, so a pass means the setup brought them itself. The package and the two scripts come from the harness ref named below.
+
+on:
+  push:
+    paths: ['.github/workflows/windows-setup-from-nothing.yml']
+  workflow_dispatch:
+    inputs:
+      harness_ref: { description: 'Harness branch, tag or commit', required: false, default: 'main' }
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      HARNESS_REF: ${{ inputs.harness_ref || 'claude/cool-hopper-bch6cs' }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '${{ env.HARNESS_REF }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih, persist-credentials: false }
+      - name: Pack the package and put the two scripts in a folder
+        shell: bash
+        run: |
+          set -u
+          W="$(cygpath -u "$RUNNER_TEMP")/serve"; mkdir -p "$W"
+          git -C kih config core.autocrlf false; git -C kih config core.eol lf; git -C kih rm -rq --cached . && git -C kih reset -q --hard
+          (cd kih/wkappbot-code && npm pack -s --pack-destination "$(cygpath -m "$W")" > "$W/pack.log" 2>&1) || { echo "FAIL pack"; tail -n 3 "$W/pack.log" | sed -E 's#[^ ]*[/\\][^ ]*#<path>#g' | cut -c1-160; exit 1; }
+          cp kih/webvm/x64-build/setup.ps1 kih/webvm/x64-build/install.ps1 "$W/"
+          mv "$W"/wkappbot-code-*.tgz "$W/pkg.tgz"; rm -f "$W/pack.log"; rm -rf kih
+          ls "$W"
+      - name: Take Node.js, Git and winget away, then run the one line in Windows PowerShell 5.1
+        shell: powershell
+        env:
+          CI: ''
+          WK_TERMINAL: '1'
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $serve = Join-Path $env:RUNNER_TEMP 'serve'
+          $py = (Get-Command python).Source
+          Start-Process -WindowStyle Hidden -FilePath $py -ArgumentList '-m','http.server','18765','--bind','127.0.0.1','--directory',$serve
+          Start-Sleep 3
+          Rename-Item 'C:\Program Files\Git' 'Git-hidden'
+          $names = 'node.exe','npm.cmd','git.exe','bash.exe','sh.exe','winget.exe','xz.exe'
+          $env:Path = (($env:Path -split ';') | Where-Object { $d = $_; $d -and ($d -notmatch 'System32$') -and -not ($names | Where-Object { Test-Path (Join-Path $d $_) }) }) -join ';'
+          $env:Path = "$env:SystemRoot\System32;$env:Path"
+          foreach ($n in 'node','npm','git','winget','xz') { $c = Get-Command $n -ErrorAction SilentlyContinue; if ($c) { Write-Host "STILL THERE: $n $($c.Source)"; exit 1 } }
+          Write-Host 'node, npm, git, winget and xz are gone'
+          Remove-Item "$env:LOCALAPPDATA\Programs\Git" -Recurse -Force -ErrorAction SilentlyContinue
+          $env:WK_HARNESS_BASE = 'http://127.0.0.1:18765'
+          $env:WK_NPM_SPEC = Join-Path $serve 'pkg.tgz'
+          powershell -NoProfile -Command "irm http://127.0.0.1:18765/setup.ps1 | iex; 'WINDOW STILL OPEN'"
+          Write-Host '--- what the setup brought, asked in a fresh user PATH ---'
+          $env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ";$env:SystemRoot\System32;$env:SystemRoot"
+          $bad = 0
+          foreach ($n in 'node','npm.cmd','git','wkcode.cmd') {
+            $c = Get-Command $n -ErrorAction SilentlyContinue
+            if ($c) { Write-Host "PASS $n -> $($c.Source)  $(& $c.Source --version 2>&1 | Select-Object -First 1)" } else { Write-Host "FAIL $n is not found in a new window"; $bad++ }
+          }
+          if (Test-Path "$env:LOCALAPPDATA\Programs\Git\bin\bash.exe") { Write-Host 'PASS Git Bash is there' } else { Write-Host 'FAIL no Git Bash'; $bad++ }
+          if (Test-Path "$env:LOCALAPPDATA\Programs\Git\usr\bin\xz.exe") { Write-Host 'PASS the portable Git carries xz' } else { Write-Host 'NOTE the portable Git has no usr\bin\xz.exe' }
+          Write-Host '--- wkcode doctor ---'
+          $d = & wkcode.cmd doctor 2>&1 | Out-String
+          Write-Host $d
+          $fails = ([regex]::Matches($d, '(?m)^\W*FAIL\b')).Count
+          Write-Host "RESULT missing $bad, doctor FAIL rows $fails"
+          if ($bad -or $fails) { exit 1 }
+          exit 0
