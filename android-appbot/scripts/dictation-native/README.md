@@ -132,7 +132,6 @@ exit code, because compiler output quotes private source lines into a public log
 ```
 arm64-v8a/libwk_shorthand_jni.so
 x86_64/libwk_shorthand_jni.so
-run_wasi_shim.js          (optional; the packaged WASI shim)
 SHA256SUMS                (sha256sum lines for the files above)
 ```
 
@@ -152,7 +151,7 @@ Used by `android-appbot-build.yml` and `dictation-status-mcp-proof.yml`. Resolut
    this digest is refused before extraction).
 4. Private core sparse checkout of `wkhush/shorthand-cpp/` at `WK_WKHUSH_CORE_REF`
    (repository variable; default `WKSH_COMMIT`, else `main`) + secret `WKAPPBOT_CORE_PAT`.
-   Its `wasm/run_wasi_shim.js` is used as the shim when present.
+   Only the compiled library is taken from it. The token is dropped before the build starts.
 5. `WKHUSH_ALLOW_STUB=1` (proof jobs only, which get no core token; the signed release never sets it, so a
    missing source stops the release instead of shipping an app without the tracker): builds the APK without the WkHush tracker and
    emits an `::notice::` (same idea as a fork build without the exec shell). No digest is emitted
@@ -170,11 +169,12 @@ Staged as the asset `wasm/run_wasi_shim.js` (what `exec <name>` runs a `$HOME/bi
 with). First existing file wins:
 
 1. `-PwkWasmShim=<path>` or environment `WKHUSH_WASM_SHIM`
-2. `$WKHUSH_PREBUILT_DIR/run_wasi_shim.js`, then `$WKHUSH_PREBUILT_DIR/wasm/run_wasi_shim.js`
-3. `experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js` (legacy in-repo source)
-4. `android-appbot/scripts/dictation-native/wasm/run_wasi_shim.js` — bundled generic public copy
+2. `experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js` (legacy in-repo source)
+3. `android-appbot/scripts/dictation-native/wasm/run_wasi_shim.js` — bundled generic public copy
    of the preview1 shim (8 KB plain JS; no WkHush code). This keeps APK builds self-contained after
    the public cleanup removes the experiments tree.
+
+The APK carries this file as readable text, so neither a prebuilt folder nor the private source supplies it.
 
 If none exists the build fails with a message naming the knobs above.
 

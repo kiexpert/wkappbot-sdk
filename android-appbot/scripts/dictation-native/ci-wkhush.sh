@@ -51,7 +51,42 @@ if [[ $# == 0 ]]; then
   bash "$0" "$tmp" "$tmp/out" mips >/dev/null 2>&1 || rc=$?
   [[ $rc == 2 ]] || { echo "FAIL: a wrong ABI returned $rc, expected 2"; exit 1; }
   [[ ! -e "$tmp/out" ]] || { echo 'FAIL: a refused call created the staging folder'; exit 1; }
-  echo 'PASS: syntax ok, a call without an ABI or with a wrong ABI exits 2, no staging folder created'
+  # A private checkout played by a fake git, built by a fake cmake: the token reaches git as a header only and the build
+  # not at all, and the shim that is handed on is the public one although the private tree has its own.
+  mkdir -p "$tmp/repo/android-appbot/scripts" "$tmp/bin"
+  cp -R "$root/android-appbot/scripts/dictation-native" "$tmp/repo/android-appbot/scripts/"
+  cat > "$tmp/bin/git" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$FAKE_LOG/git-args"
+printf '%s\n' "${GIT_CONFIG_VALUE_0:-}" >> "$FAKE_LOG/git-header"
+[[ "$1" == -C ]] && dir="$2"
+case " $* " in
+  *" init "*) mkdir -p "${@: -1}" ;;
+  *" checkout "*)
+    mkdir -p "$dir/wkhush/shorthand-cpp/wasm"
+    : > "$dir/wkhush/shorthand-cpp/CMakeLists.txt"
+    echo private-shim > "$dir/wkhush/shorthand-cpp/wasm/run_wasi_shim.js" ;;
+esac
+FAKE
+  cat > "$tmp/bin/cmake" <<'FAKE'
+#!/usr/bin/env bash
+env >> "$FAKE_LOG/build-env"
+if [[ "$1" == --build ]]; then echo library > "$2/libwk_shorthand_jni.so"; fi
+FAKE
+  chmod +x "$tmp/bin/git" "$tmp/bin/cmake"
+  rc=0
+  FAKE_LOG="$tmp" PATH="$tmp/bin:$PATH" GITHUB_ENV= GITHUB_OUTPUT= WKHUSH_PREBUILT_DIR= WKHUSH_SRC_DIR= WKHUSH_WASM_SHIM= \
+    WK_WKHUSH_PREBUILT_RELEASE= WKHUSH_ALLOW_STUB= WKAPPBOT_CORE_PAT=selftest-token \
+    bash "$tmp/repo/android-appbot/scripts/dictation-native/ci-wkhush.sh" "$tmp" "$tmp/built" arm64-v8a "$tmp/state" > "$tmp/log" 2>&1 || rc=$?
+  [[ $rc == 0 && -f "$tmp/built/arm64-v8a/libwk_shorthand_jni.so" ]] || { echo "FAIL: a build from the private checkout returned $rc"; cat "$tmp/log"; exit 1; }
+  want="Authorization: Basic $(printf 'x-access-token:selftest-token' | base64 | tr -d '\r\n')"
+  grep -qxF "$want" "$tmp/git-header" || { echo 'FAIL: git did not get the token as a request header'; exit 1; }
+  if grep -q selftest-token "$tmp/git-args" "$tmp/log"; then echo 'FAIL: the token is in a git argument or in the log'; exit 1; fi
+  [[ -s "$tmp/build-env" ]] || { echo 'FAIL: the fake build did not run'; exit 1; }
+  if grep -qF -e selftest-token -e "${want##* }" "$tmp/build-env"; then echo 'FAIL: the build received the core token'; exit 1; fi
+  shim="$(. "$tmp/state"; printf '%s' "$WK_WKHUSH_SHIM")"
+  cmp -s "$shim" "$shim_fallback" || { echo 'FAIL: the shim that is handed on is not the public one'; exit 1; }
+  echo 'PASS: syntax ok, a call without an ABI or with a wrong ABI exits 2, no staging folder created; private checkout: token only in the git header, none in the build, public shim handed on'
   exit 0
 fi
 [[ $# == 3 || $# == 4 ]] || { echo 'Usage: ci-wkhush.sh NDK STAGING ABI [STATE_FILE]' >&2; exit 2; }
@@ -116,9 +151,6 @@ try_core_source() {
     return 1
   }
   export WKHUSH_SRC_DIR="$dir/wkhush/shorthand-cpp"
-  if [[ -f "$dir/wkhush/shorthand-cpp/wasm/run_wasi_shim.js" ]]; then
-    export WKHUSH_WASM_SHIM="$dir/wkhush/shorthand-cpp/wasm/run_wasi_shim.js"
-  fi
   return 0
 }
 
@@ -143,32 +175,20 @@ else
   fi
 fi
 
-# Which run_wasi_shim.js this run should ship (empty -> build.gradle.kts falls back to its bundled copy).
+# Which run_wasi_shim.js this run ships. The APK carries this file as readable text, so it always comes from this public
+# tree (or a path the caller names): a download from the private core supplies the compiled library and nothing else.
 shim=""
 if [[ -n "${WKHUSH_WASM_SHIM:-}" && -f "$WKHUSH_WASM_SHIM" ]]; then
   shim="$WKHUSH_WASM_SHIM"
-elif [[ -n "${WKHUSH_PREBUILT_DIR:-}" ]]; then
-  for c in "$WKHUSH_PREBUILT_DIR/run_wasi_shim.js" "$WKHUSH_PREBUILT_DIR/wasm/run_wasi_shim.js"; do
-    if [[ -f "$c" ]]; then shim="$c"; break; fi
-  done
-fi
-if [[ -z "$shim" && -n "${WKHUSH_SRC_DIR:-}" && -f "$WKHUSH_SRC_DIR/wasm/run_wasi_shim.js" ]]; then
-  shim="$WKHUSH_SRC_DIR/wasm/run_wasi_shim.js"
-fi
-if [[ -z "$shim" && -f "$legacy/wasm/run_wasi_shim.js" ]]; then
+elif [[ -f "$legacy/wasm/run_wasi_shim.js" ]]; then
   shim="$legacy/wasm/run_wasi_shim.js"
-fi
-if [[ -z "$shim" && -f "$shim_fallback" ]]; then
+elif [[ -f "$shim_fallback" ]]; then
   shim="$shim_fallback"
 fi
 
+# The download is over: the build and every program it starts run without the core token.
+unset WKAPPBOT_CORE_PAT
 sha="$(bash "$build" "$1" "$2" "$3")"
 [[ "$sha" =~ ^[a-f0-9]{64}$ ]] || { echo "::error::build-wkhush.sh returned no 64-hex digest: '$sha'" >&2; exit 1; }
-# The temporary folder goes away when this script ends, so a shim that came with the download is kept beside the staging.
-if [[ "$shim" == "$tmp/"* ]]; then
-  mkdir -p "$2-shim"
-  cp "$shim" "$2-shim/run_wasi_shim.js"
-  shim="$(cd "$2-shim" && pwd)/run_wasi_shim.js"
-fi
 emit "$sha" "$shim" "$state"
 note "WkHush $3 staged: sha256 $sha${shim:+ (wasm shim: $shim)}"

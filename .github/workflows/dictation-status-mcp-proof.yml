@@ -82,7 +82,7 @@ jobs:
           if [[ -n "${WK_WKHUSH_SHA:-}" ]]; then
             extra+=("-PwkWkHushDebugJniDir=$RUNNER_TEMP/wkhush-jni" "-PwkWkHushDebugJniSha256=$WK_WKHUSH_SHA")
           else
-            echo "::notice::WkHush JNI was not staged in this run; building the proof APK without the WkHush tracker"
+            echo "::notice::WkHush JNI was not staged in this run; this proof covers the APK without the WkHush tracker, not its recognition"
           fi
           cd android-appbot
           WKHUSH_WASM_SHIM="${WK_WKHUSH_SHIM:-}" gradle :app:assembleDebug --no-daemon "-PwkDictationRealAudioProofLibDir=$RUNNER_TEMP/real-jni" "${extra[@]}"
@@ -192,7 +192,7 @@ jobs:
           if [[ -n "${WK_WKHUSH_SHA:-}" ]]; then
             extra+=("-PwkWkHushDebugJniDir=$RUNNER_TEMP/wkhush-jni" "-PwkWkHushDebugJniSha256=$WK_WKHUSH_SHA")
           else
-            echo "::notice::WkHush JNI was not staged in this run; building the proof APK without the WkHush tracker"
+            echo "::notice::WkHush JNI was not staged in this run; this proof covers the APK without the WkHush tracker, not its recognition"
           fi
           cd android-appbot
           WKHUSH_WASM_SHIM="${WK_WKHUSH_SHIM:-}" gradle :app:assembleDebug --no-daemon "-PwkDictationRealAudioProofLibDir=$RUNNER_TEMP/real-jni" "${extra[@]}"

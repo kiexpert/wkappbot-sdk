@@ -244,9 +244,8 @@ tasks.named("preBuild") { dependsOn(prepareShellPrograms) }
 // (`node:wasi` is blocked under --permission). One source file, staged as the asset wasm/run_wasi_shim.js.
 // Resolution order (first existing file wins):
 //   1. -PwkWasmShim=<path> or env WKHUSH_WASM_SHIM
-//   2. $WKHUSH_PREBUILT_DIR/run_wasi_shim.js, then $WKHUSH_PREBUILT_DIR/wasm/run_wasi_shim.js
-//   3. experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js (legacy in-repo source)
-//   4. scripts/dictation-native/wasm/run_wasi_shim.js (generic public fallback copy shipped with the app;
+//   2. experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js (legacy in-repo source)
+//   3. scripts/dictation-native/wasm/run_wasi_shim.js (generic public fallback copy shipped with the app;
 //      contains no WkHush code, so the build does not depend on the private wkhush source tree)
 fun wasmShimCandidate(path: String): File {
     val f = File(path)
@@ -259,17 +258,13 @@ val wasmShimSource: File = run {
     }
     add("-PwkWasmShim", providers.gradleProperty("wkWasmShim").orNull)
     add("WKHUSH_WASM_SHIM", System.getenv("WKHUSH_WASM_SHIM"))
-    System.getenv("WKHUSH_PREBUILT_DIR")?.takeIf { it.isNotBlank() }?.let { dir ->
-        add("WKHUSH_PREBUILT_DIR/run_wasi_shim.js", "$dir/run_wasi_shim.js")
-        add("WKHUSH_PREBUILT_DIR/wasm/run_wasi_shim.js", "$dir/wasm/run_wasi_shim.js")
-    }
     tried += "experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js" to
         rootProject.projectDir.resolve("../experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js")
     tried += "android-appbot/scripts/dictation-native/wasm/run_wasi_shim.js" to
         rootProject.projectDir.resolve("scripts/dictation-native/wasm/run_wasi_shim.js")
     tried.firstOrNull { it.second.isFile }?.second ?: throw GradleException(
         "No WASI shim (run_wasi_shim.js) found for asset wasm/run_wasi_shim.js. " +
-            "Set WKHUSH_WASM_SHIM (or -PwkWasmShim=<path>), ship run_wasi_shim.js in WKHUSH_PREBUILT_DIR, " +
+            "Set WKHUSH_WASM_SHIM (or -PwkWasmShim=<path>), " +
             "or keep android-appbot/scripts/dictation-native/wasm/run_wasi_shim.js. Tried: " +
             tried.joinToString(", ") { "${it.first} (${it.second})" })
 }

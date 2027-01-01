@@ -778,7 +778,7 @@ jobs:
           if [[ -n "${WKHUSH_DEBUG_SHA:-}" ]]; then
             extra+=("-PwkWkHushDebugJniDir=$RUNNER_TEMP/dictation-proof-wkhush" "-PwkWkHushDebugJniSha256=$WKHUSH_DEBUG_SHA")
           else
-            echo "::notice::WkHush JNI was not staged in this run; building the proof without the WkHush tracker"
+            echo "::notice::WkHush JNI was not staged in this run; this proof covers the APK without the WkHush tracker, not its recognition"
           fi
           gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -PwkDictationLocalGitProof=true \
             "-PwkDictationLocalGitProofLibDir=$RUNNER_TEMP/dictation-proof-jni" "${extra[@]}"
