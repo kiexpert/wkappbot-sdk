@@ -77,7 +77,7 @@ writeFileSync(join(proj, sid + ".jsonl"), [
 ].map((x) => JSON.stringify(x)).join("\n") + "\n");
 for (const [name, want] of [["wkhippo --help", /reflex/], ["wkhippo reflex --since 3d --local", /0101abcd/], [`wkhippo reflex ${sid} --rows --local`, /walnut|on-load/], ["wkhippo recall walnut --all", /0101ab/]]) {   // recall prints the first 6 characters of the id
   const a = await run(name, [], { shell: true, ms: 120000 });
-  say(a.rc === 0 && want.test(a.out) && !/python not found/.test(a.err), "cmd: " + name, show(a));
+  say(a.rc === 0 && want.test(a.out) && !/python not found|\[wkhippo\] no matches found/.test(a.err), "cmd: " + name, show(a));
   const b = await run(bash, ["-lc", name], { ms: 120000 });
   say(b.rc === 0 && want.test(b.out), "Git Bash: " + name, show(b));
 }
