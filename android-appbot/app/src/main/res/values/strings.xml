@@ -221,6 +221,8 @@
     <string name="settings_wkadb_title">wkadb — 가상 디스플레이 채널</string>
     <string name="settings_wkadb_summary">켜면 AI가 휴대폰 화면(디스플레이 0)을 바꾸지 않고 신뢰된 가상 디스플레이에 앱을 띄워 읽고 조작할 수 있어요. Android 13+, 커널 드라이버·루트 없음. 금융 앱·잠금 화면·FLAG_SECURE 화면은 우회하지 않아요.</string>
     <string name="settings_wkadb_status_shizuku">꺼짐 · 아직 준비 중이라 켤 수 없어요. 지금 설치하거나 설정할 것은 없어요.</string>
+    <string name="settings_skills_lock_pairing_title">스킬 잠금 페어링 24시간 유지</string>
+    <string name="settings_skills_lock_pairing_summary">켜면 같은 페어링(토큰·기기)이 필수 스킬을 한 번 읽으면 24시간 동안 새 MCP 세션에서도 그 읽기를 인정해요. 끄면 즉시 모든 페어링 읽기가 지워져요. 켜는 것은 이 앱 화면에서 주인만 할 수 있고, AI 도구는 읽거나 끌 수만 있어요.</string>
     <string name="settings_token_owner_write">이 연결은 GitHub에 쓸 수 있어요</string>
     <string name="settings_token_owner_write_revoke">GitHub 쓰기 해제</string>
 </resources>

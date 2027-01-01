@@ -44,7 +44,7 @@ object ClientSessions {
     fun bind(ctx: Context): ClientRegistry = bound(ctx)
 
     private fun bound(ctx: Context): ClientRegistry {
-        if (late.delegate == null) synchronized(late) { if (late.delegate == null) { late.delegate = PrefsStore(ctx.applicationContext ?: ctx); RequiredSkillsSync.start(ctx) } }
+        if (late.delegate == null) synchronized(late) { if (late.delegate == null) { late.delegate = PrefsStore(ctx.applicationContext ?: ctx); RequiredSkillsSync.start(ctx); SkillsLockPairingSetting.apply(ctx) } }
         return registry
     }
 

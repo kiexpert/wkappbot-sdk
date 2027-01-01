@@ -136,6 +136,7 @@ class ClientRegistry(
         save(entries.filterNot { it.id == id },old.pairingId)
         sessions.remove(id)
         fresh.remove(id)
+        gate.clearPairing(old.pairingId)
         onRevoke(old.pairingId)
     }
 
@@ -149,9 +150,13 @@ class ClientRegistry(
         save(entries.map { if (it === current) next else it })
         sessions.remove(id)
         fresh.remove(id)
+        gate.clearPairing(current.pairingId)
         onRotate(current.pairingId)
         return next
     }
+
+    /** The pairing a presented token belongs to, or null when the token is not a live entry. */
+    fun pairingIdFor(token: String): String? = entryFor(token)?.pairingId
 
     fun nameFor(token: String): String? = entryFor(token)?.name
 
