@@ -27,7 +27,9 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
         val mergedFiller: Long = 0,
         val fromLiveDecodeNull: Long = 0, val finalLimitHits: Long = 0, val collapsedRepeatLoop: Long = 0,
         /** Repeat count of the last folded final ([FinalFold.repeats]), a diagnostic value without any text. */
-        val collapsedRepeatLast: Int = 0) {
+        val collapsedRepeatLast: Int = 0,
+        /** Fusion between the Whisper final and the whole-clip SenseVoice live text ([DictationFusion]). */
+        val whisperWon: Long = 0, val senseVoiceWon: Long = 0, val altPreserved: Long = 0) {
         /** One additive reason counter, by name. */
         fun reason(kind: Reason): Long = when (kind) {
             Reason.DROPPED_BRACKET_REMARK -> droppedBracketRemark
@@ -118,6 +120,15 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
         }
     }
 
+    /** One fusion outcome ([DictationFusion]) counted beside the additive reason counters, never among them. */
+    @Synchronized fun fusion(outcome: DictationFusion.Outcome) {
+        state = when (outcome) {
+            DictationFusion.Outcome.WHISPER_KEPT -> state.copy(whisperWon = state.whisperWon + 1)
+            DictationFusion.Outcome.SENSE_VOICE_USED -> state.copy(senseVoiceWon = state.senseVoiceWon + 1)
+            DictationFusion.Outcome.WHISPER_WITH_ALT -> state.copy(altPreserved = state.altPreserved + 1)
+        }
+    }
+
     /** The repeat count of a folded final, beside its count: lets the speech-rate line be checked against real use. */
     @Synchronized fun repeatCollapsed(repeats: Int) {
         if (repeats > 0) state = state.copy(collapsedRepeatLast = repeats)
@@ -148,6 +159,8 @@ internal class DictationLiveStats(private val now: () -> Long = System::currentT
 /** Counts what the streaming recognizer did, without changing what the utterance sees. */
 internal class CountedLiveWordStream(private val inner: LiveWordStream, private val stats: DictationLiveStats) : LiveWordStream {
     override val failed: Boolean get() = inner.failed
+    override val wholeClipWindow: Boolean get() = inner.wholeClipWindow
+    override val tailComplete: Boolean get() = inner.tailComplete
     override val levels: LiftReadout? get() = inner.levels
     // Per utterance: whether its stream began and whether it showed any word.
     private var begun = false
@@ -277,6 +290,9 @@ internal object DictationLiveReport {
                 .put("final_limit_hits", i.stats.finalLimitHits)
                 .put("collapsed_repeat_loop", i.stats.collapsedRepeatLoop)
                 .put("collapsed_repeat_last", i.stats.collapsedRepeatLast)
+                .put("whisper_won", i.stats.whisperWon)
+                .put("sensevoice_won", i.stats.senseVoiceWon)
+                .put("alt_preserved", i.stats.altPreserved)
                 // The same additive counters grouped by the worker thread that observes them.
                 .put("reason_threads", JSONObject().apply {
                     for (tag in DictationLiveStats.ThreadTag.entries) put(tag.key, JSONObject().apply {
