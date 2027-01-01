@@ -34,6 +34,8 @@ internal class OwnerOfflineDictation private constructor() {
         activeGraph.get()?.routeForPresentation()?.takeUnless { stopping.get() }
     })
     private val activeReview = AtomicReference<WhisperReviewStore.Capture?>()
+    // App-private clip ring worker: saves the audio of archived sentences off the capture thread.
+    private val activeClipRing = AtomicReference<DictationClipArchiver?>()
     private val activeRankAdvisory = AtomicReference<Rank15AdvisoryWorker?>()
     private val activeLocalRank15 = AtomicReference<Rank15LocalCaptureOutput?>()
     /** Anonymous voice numbers of this capture only; forgotten when it stops. */
@@ -128,6 +130,7 @@ internal class OwnerOfflineDictation private constructor() {
                     var ownedDetector: BoundedOfflineUtterance.Detector? = null
                     var source: AndroidDictationPcmSource? = null
                     var pipeline: OfflineDictationPipeline? = null
+                    var clipArchiver: DictationClipArchiver? = null
                     var lifecycle: DictationCaptureLifecycle? = null
                     var capture: DictationCaptureLifecycle.Capture? = null
                     try {
@@ -147,6 +150,8 @@ internal class OwnerOfflineDictation private constructor() {
                         SpeakerEmbeddingEngine.load(app)
                         if (!permitted()) return@execute
                         val results = privateOfflineDictationResults(app)
+                        clipArchiver = AndroidDictationClipRing.openArchiver(app)
+                        run.activeClipRing.set(clipArchiver)
                         val controller = DictationCaptureLifecycle(results)
                         lifecycle = controller
                         val owner = controller.start(
@@ -255,7 +260,11 @@ internal class OwnerOfflineDictation private constructor() {
                             },
                             // A timed-out final falls back to the row's words as they show now, late words included.
                             liveTextNow = run.presentation::waitingText,
-                            candidateOutput = localRank15)
+                            candidateOutput = localRank15,
+                            // The archived sentence's PCM is copied and encoded on the clip worker; never blocks capture.
+                            onFinalClip = { id, atMs, text, pcm, count ->
+                                run.activeClipRing.get()?.offer(id, atMs, text, pcm, count)
+                            })
                         pipeline = graph
                         run.activeGraph.set(graph)
                         source = null
@@ -291,7 +300,14 @@ internal class OwnerOfflineDictation private constructor() {
                     } finally {
                         run.requestStop()
                         try {
-                            pipeline?.close() ?: source?.close()
+                            // Producers close first, then the clip worker drains: pipeline.close() only revokes the route
+                            // and cancels pending finals (it archives nothing new), while the archiver keeps every clip
+                            // already offered before the stop and waits at most 1.5 s for those saves.
+                            try {
+                                pipeline?.close() ?: source?.close()
+                            } finally {
+                                try { clipArchiver?.close() } finally { run.activeClipRing.set(null) }
+                            }
                             run.activeGraph.set(null)
                         } finally {
                             try {

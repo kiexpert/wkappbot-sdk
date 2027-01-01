@@ -182,7 +182,8 @@ internal object DictationLiveReport {
     const val MODEL_ID = "sherpa-onnx-streaming-zipformer-korean-2024-06-16"
     const val DESCRIPTION = "Read dictation state without opening or changing anything: live word model, engine, capture, input mode, " +
         "processing line, live rows, last saved sentences and counters. Never starts or stops the microphone and returns no audio. " +
-        "Recognized words are included only while the owner's Settings switch \"MCP 창 캡처 허용\" is on; otherwise counts, lengths and times."
+        "Recognized words are included only while the owner's Settings switch \"MCP 창 캡처 허용\" is on; otherwise counts, lengths and times. " +
+        "The local clip ring shows only counts, bytes and the newest file name, never audio or clip text."
 
     /** `limit` alone, an integer; null = bad arguments. */
     fun limit(args: JSONObject): Int? = when {
@@ -197,7 +198,8 @@ internal object DictationLiveReport {
     data class Sentence(val atMs: Long, val text: String)
     data class Inputs(val model: Model, val engineLoaded: Boolean, val active: Boolean, val mode: DictationStereoTrial.Mode?,
         val backlog: DictationBacklogMonitor.Level, val queueLost: Boolean, val stats: DictationLiveStats.Snapshot,
-        val saved: List<Sentence>?, val versionCode: Long, val nowMs: Long)
+        val saved: List<Sentence>?, val versionCode: Long, val nowMs: Long,
+        val clips: DictationClipSummary? = null)
 
     /** [grant] is null while the owner's switch is off, else its generation: a change while building withholds the words. */
     fun json(inputs: Inputs, grant: () -> Long?): JSONObject {
@@ -257,6 +259,7 @@ internal object DictationLiveReport {
             }))
             .put("saved_sentences", i.saved?.let { saved -> JSONArray(saved.map { spoken(JSONObject().put("at_ms", it.atMs), it.text) }) }
                 ?: JSONObject.NULL)
+            .put("clip_ring", i.clips?.toJson() ?: JSONObject.NULL)
             .put("counters", if (!started) JSONObject.NULL else JSONObject().put("since_ms", i.stats.startedAtMs)
                 .put("live_updates", i.stats.liveUpdates).put("finals", i.stats.finals).put("finals_from_live_words", i.stats.finalsFromLive)
                 .put("dropped_clips", i.stats.droppedClips)
