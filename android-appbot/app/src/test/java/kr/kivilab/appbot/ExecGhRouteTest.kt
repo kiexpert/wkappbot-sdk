@@ -34,11 +34,27 @@ class ExecGhRouteTest {
         assertNull(lookup(home, "exec", "gh", "pr", "list", bundled = emptySet()))
     }
 
-    @Test fun onlyGhAndWkhippoAreConnectedByDirectExecToday() {
-        assertEquals(setOf("gh", "wkhippo"), ExecTool.DIRECT_BUNDLED)
-        // a name outside the bundled set keeps the old road: no $HOME file, so the app launcher answers
-        assertNull(lookup(home(), "exec", "jq", "--version"))
-        assertNull(lookup(home(), "exec", "rg", "pattern"))
+    @Test fun everyBundledToolIsConnectedByDirectExec() {
+        for (name in listOf("gh", "wkhippo", "jq", "rg", "yq", "fd", "fzf", "kubectl", "openssl", "ssh", "scp", "ssh-keygen", "zip",
+            "less", "xz", "unxz", "xzcat", "zstd", "unzstd", "zstdcat", "sqlite3")) {
+            val b = lookup(home(), "exec", name, "--version") as ExecTool.Parsed.Bundled
+            assertEquals(name, b.name)
+            assertEquals(listOf("--version"), b.args)
+        }
+        assertEquals(21, ExecTool.DIRECT_BUNDLED.size)
+        // a name outside the bundled set, or a tool this build does not ship, keeps the old road: the app launcher answers
+        assertNull(lookup(home(), "exec", "chrome"))
+        assertNull(lookup(home(), "exec", "jq", "--version", bundled = emptySet()))
+    }
+
+    /** A search pattern, a query or a host is an argument value: the audit names the tool, and kubectl's and openssl's verb. */
+    @Test fun theAuditOfTheOtherToolsNamesNoArgument() {
+        fun said(name: String, vararg args: String) = ExecTool.bundledSummary(ExecTool.Parsed.Bundled(name, args.toList()))
+        assertEquals("rg", said("rg", "private", "words"))
+        assertEquals("sqlite3", said("sqlite3", "my.db", "select"))
+        assertEquals("ssh", said("ssh", "host", "secret"))
+        assertEquals("kubectl get", said("kubectl", "get", "secret"))
+        assertEquals("openssl dgst", said("openssl", "dgst", "file"))
     }
 
     @Test fun aBundledCallKeepsItsArgumentsAndRefusesControlCharacters() {

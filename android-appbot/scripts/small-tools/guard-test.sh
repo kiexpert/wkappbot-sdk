@@ -44,6 +44,22 @@ export FAKE_USERS=/bin/sh
 refused kubectl get pods; refused kubectl --kubeconfig f apply -f x; refused kubectl exec p -- ls
 runs kubectl config view
 FAKE_USERS=; export FAKE_VIEW_RC=1; refused kubectl get pods; unset FAKE_VIEW_RC
+# options that only print, or only tune a connection
+runs ssh -Q cipher; runs ssh -G host; runs ssh -k host; runs ssh -o TCPKeepAlive=yes -o HostKeyAlias=a -oNumberOfPasswordPrompts=0 host
+refused ssh -oIdentityAgent=x host; refused ssh -A host; refused ssh -X host; refused ssh -Q cipher -oProxyCommand=id
+runs scp -3 a:x b:y; runs scp -R a:x b:y; runs scp -X nrequests=8 a h:b; refused scp -3A a:x b:y; refused scp -X nrequests=8 -S /x a h:b
+runs ssh-keygen -e -f k; runs ssh-keygen -i -f k; runs ssh-keygen -c -C note -f k; runs ssh-keygen -L -f k-cert.pub
+runs ssh-keygen -Y verify -n file -I me -f allowed -s sig; runs ssh-keygen -s ca -I id -n user -V +1d -z 1 k.pub; runs ssh-keygen -r host -f k
+runs ssh-keygen -k -f krl -s ca k.pub; runs ssh-keygen -Q -f krl k.pub
+refused ssh-keygen -s ca -D /x -I id k.pub; refused ssh-keygen -eD /x; refused ssh-keygen -Y sign -w /x -f k; refused ssh-keygen -U -s ca k.pub
+runs kubectl completion bash; runs kubectl debug p --image=busybox
+runs kubectl -v=6 get pods; runs kubectl -v6 get pods; runs kubectl --as x --as-group g get pods; runs kubectl --certificate-authority ca --client-certificate c --client-key k get pods
+runs kubectl --tls-server-name n --proxy-url u --cache-dir d get pods; runs kubectl --disable-compression --warnings-as-errors get pods
+refused kubectl --as get foo; refused kubectl --as x edit cm y; refused kubectl -v=6 plugin list; refused kubectl kuberc view; refused kubectl --as x kustomize . --enable-helm
+runs openssl list -providers; refused openssl list -provider x; refused openssl list -providers -provider-path /x
+# a search word is not an action: only an option's own text and the word after --bind can hold one
+runs fzf -f transform; runs fzf -f x --query 'reload execute'
+refused fzf --bind=a:become:id; refused fzf --bind a:transform:id -f x; refused fzf --prompt --bind 'a:execute(id)'; refused fzf --prompt -f '--bind=a:execute(id)'
 # gh: only listed verbs, no extension/alias/copilot, no browser or editor flag, and its own editor/browser/pager
 printf '#!/bin/sh\necho RAN\n' > "$T/libwkt_gh.so"; chmod +x "$T/libwkt_gh.so"; ln -s guard.sh "$T/gh"
 runs gh --version; runs gh pr list; runs gh api repos/x/y; runs gh browse -n; runs gh browse --no-browser
@@ -52,6 +68,20 @@ refused gh extension install cli/cli; refused gh extension list; refused gh copi
 refused gh alias set --shell x id; refused gh alias list; refused gh codespace ssh; refused gh skill install x
 refused gh pr view 1 --web; refused gh pr list -w; refused gh browse; refused gh browse -R o/r
 refused gh pr create --editor; refused gh pr create -e; refused gh issue comment 1 -e; refused gh -- repo list
+# gh event: only "event listen", as the first two words; a flag before or between them can make gh read another command
+runs gh event listen --resource https://github.com/o/r/pull/1 --event com.github.pull_request.state.changed.v1 --timeout 20s
+runs gh event listen --help
+refused gh event; refused gh event --help; refused gh event other; refused gh event subscription list
+refused gh event subscription delete x; refused gh event subscription listen
+refused gh event --resource listen subscription delete x; refused gh event -x listen subscription list
+refused gh event -- listen; refused gh -x event listen; refused gh --repo o/r event listen
+# -w is --workflow, --wiki and --allow-write in these three, not the browser
+runs gh run list -w build.yml; runs gh run list -L 3 -w build.yml; runs gh browse -w --no-browser; runs gh repo deploy-key add k.pub -w
+refused gh run view 1 -w; refused gh run list --web; refused gh browse -w; refused gh repo deploy-key list -w; refused gh run -R list view -w
+# attestation reads and verifies; an OCI image or registry makes gh run docker's credential programs
+runs gh attestation verify f -o github; runs gh attestation download f -R o/r; runs gh attestation trusted-root
+refused gh attestation verify oci://h/i -o github; refused gh attestation verify f --bundle-from-oci; refused gh attestation download f --bundle-from-oci=true
+refused gh at verify f; refused gh agent-task list; refused gh preview prompter
 printf '#!/bin/sh\necho "$GH_EDITOR|$GH_BROWSER|$GH_PAGER"\n' > "$T/libwkt_gh.so"
 row "gh gets its own editor, browser and pager, not the environment's" \
     '[ "$(EDITOR=vim GH_EDITOR=vim GH_BROWSER=xdg-open GH_PAGER=less sh "$T/gh" pr list)" = "true|true|cat" ]'

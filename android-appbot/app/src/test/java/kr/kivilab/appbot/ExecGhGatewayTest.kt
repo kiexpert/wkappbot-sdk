@@ -37,6 +37,27 @@ class ExecGhGatewayTest {
         }
     }
 
+    /** `gh event listen` reads a stream that stays open: what has arrived goes to gh before the body ends. */
+    @Test fun anOpenEventStreamIsPassedOnAsItArrives() {
+        val out = ByteArrayOutputStream()
+        var seenBeforeTheNextRead = false
+        val body = object : java.io.InputStream() {
+            var reads = 0
+            override fun read(): Int = -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (reads++ > 0) { seenBeforeTheNextRead = "data: 1\n\n" in out.toString("ISO-8859-1"); return -1 }
+                val first = "data: 1\n\n".toByteArray()
+                first.copyInto(b, off)
+                return first.size
+            }
+        }
+        val raw = "GET /event-subscriptions/1/events HTTP/1.1\r\nHost: api.github.com\r\nAccept: text/event-stream\r\n\r\n"
+        ExecGhGateway.exchange(raw.byteInputStream(), out, token, false) {
+            ExecGhGateway.Response(200, "OK", listOf("Content-Type" to "text/event-stream"), body)
+        }
+        assertTrue(seenBeforeTheNextRead)
+    }
+
     @Test fun aRedirectIsSignedAtTheApiAndUnsignedAtTheSecondHost() {
         val first = exchange("GET /repos/o/r/actions/runs/1/logs HTTP/1.1\nHost: api.github.com\n\n", readOnly = true) {
             ExecGhGateway.Response(302, "Found", listOf("Location" to "https://store.example.net/log?sig=1"), null)

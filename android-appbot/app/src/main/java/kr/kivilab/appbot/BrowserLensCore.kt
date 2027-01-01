@@ -157,6 +157,8 @@ object BrowserLensCore {
     const val CARD_BORDER_DP = 1
     const val SWIPE_DISMISS_DP = 48
     const val BORDER_ALPHA = 0.42f
+    /** Short footer on the card: a tap opens the tab the lens shows. */
+    const val TAP_HINT = "\uD0ED\uD558\uC5EC \uC5F4\uAE30"
 
     /** The card sits in the top-right corner of the screen. */
     enum class Anchor { TOP_END }
@@ -171,6 +173,9 @@ object BrowserLensCore {
      */
     fun overlayAction(state: BrowserLensState): OverlayAction =
         if (state.visible) OverlayAction.DRAW else OverlayAction.REMOVE
+
+    /** Where a tap on the card takes the owner: the SDK tab's own full-screen browser, or the home tab strip. */
+    enum class LensTapTarget { BROWSER_ACTIVITY, HOME_TAB }
 
     const val REASON_DISABLED = "disabled"
     const val REASON_NO_TAB = "no-tab"
@@ -257,6 +262,16 @@ object BrowserLensCore {
         if (tokens.any { it in cardTokens }) return REASON_CARD_URL
         return null
     }
+
+    /**
+     * Slot 1 is the SDK tab, which has its own full-screen browser (BrowserActivity). Slots 2..9 are the
+     * numbered tabs the home tab strip shows, so a tap there has to select that tab in the strip instead;
+     * opening the slot 1 browser would show the wrong page.
+     */
+    fun tapTarget(slot: Int): LensTapTarget = if (slot <= 1) LensTapTarget.BROWSER_ACTIVITY else LensTapTarget.HOME_TAB
+
+    /** The slot a tap opens: the tab the lens shows, else the slot it was last refreshed for. */
+    fun tapSlot(tabId: Int, lastSlot: Int): Int = if (tabId > 0) tabId else lastSlot.coerceAtLeast(1)
 
     fun domainOf(url: String): String =
         (runCatching { java.net.URI(url).host }.getOrNull() ?: "").lowercase().removePrefix("www.")
