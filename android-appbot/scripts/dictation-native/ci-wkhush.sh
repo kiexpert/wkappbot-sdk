@@ -6,22 +6,19 @@
 #
 # Resolution order (first available wins):
 #   1. WKHUSH_PREBUILT_DIR / WKHUSH_SRC_DIR already set by the caller
-#   2. in-repo experiments/wk-shorthand-cpp (legacy; present until the public cleanup merge), unless the caller names
-#      WK_WKHUSH_PREBUILT_RELEASE or WK_WKHUSH_CORE_REF: then 3 and 4 decide, and a missing key or a private source
-#      that cannot be had is an error, never a quiet return to the in-repo copy or to the stub
-#   3. prebuilt artifact from the private core release: WK_WKHUSH_PREBUILT_RELEASE names a release of
+#   2. prebuilt artifact from the private core release: WK_WKHUSH_PREBUILT_RELEASE names a release of
 #      CORE_REPO (default kiexpert/WKAppBot) with asset wkhush-prebuilt.tar.gz; needs WKAPPBOT_CORE_PAT.
 #      WK_WKHUSH_PREBUILT_SHA256, when set, must match the tarball digest.
-#   4. sparse checkout of the private core's wkhush/shorthand-cpp at WK_WKHUSH_CORE_REF (default WKSH_COMMIT,
+#   3. sparse checkout of the private core's wkhush/shorthand-cpp at WK_WKHUSH_CORE_REF (default WKSH_COMMIT,
 #      else main); needs WKAPPBOT_CORE_PAT.
-#   5. WKHUSH_ALLOW_STUB=1: skip (no digest, no shim); the job builds without the WkHush tracker.
+#   4. WKHUSH_ALLOW_STUB=1: skip (no digest, no shim); the job builds without the WkHush tracker. Not for a caller that
+#      names WK_WKHUSH_PREBUILT_RELEASE or WK_WKHUSH_CORE_REF: there a missing key or a source that cannot be had is an error.
 #
 # State: WK_WKHUSH_SHA (64-hex digest, or empty when skipped) and WK_WKHUSH_SHIM (path to run_wasi_shim.js,
 # or empty) are appended to $GITHUB_ENV, written as sha= / shim= to $GITHUB_OUTPUT, and written as shell
 # assignments to STATE_FILE when one is given (for use in the same step).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
-legacy="$root/experiments/wk-shorthand-cpp"
 build="$root/android-appbot/scripts/dictation-native/build-wkhush.sh"
 shim_fallback="$root/android-appbot/scripts/dictation-native/wasm/run_wasi_shim.js"
 core_repo="${CORE_REPO:-kiexpert/WKAppBot}"
@@ -89,11 +86,8 @@ FAKE
   if grep -qF -e selftest-token -e "${want##* }" "$tmp/build-env"; then echo 'FAIL: the build received the core token'; exit 1; fi
   shim="$(. "$tmp/state"; printf '%s' "$WK_WKHUSH_SHIM")"
   cmp -s "$shim" "$shim_fallback" || { echo 'FAIL: the shim that is handed on is not the public one'; exit 1; }
-  # The in-repo source is there too. A named core commit is built from the core. Nothing named: the in-repo source is
-  # built and git is never called. A named commit without a key, or one that cannot be fetched, is an error: neither the
-  # in-repo source nor the stub stands in for it, even where the stub is allowed.
-  mkdir -p "$tmp/repo/experiments/wk-shorthand-cpp"
-  : > "$tmp/repo/experiments/wk-shorthand-cpp/CMakeLists.txt"
+  # The stub is allowed in all of these. A named core commit is built from the core. Nothing named and no key: nothing is
+  # built, and git is never called. A named commit without a key, or one that cannot be fetched, is an error.
   pick() {  # NAME CORE_REF TOKEN -> rc; the logs of this one run are in $tmp/NAME
     mkdir -p "$tmp/$1"
     rc=0
@@ -105,15 +99,16 @@ FAKE
   [[ $rc == 0 ]] && grep -q pinned-commit "$tmp/named/git-args" && grep -q '^WKHUSH_SRC_DIR=.*core-src' "$tmp/named/build-env" &&
     grep -q 'source: private core commit 0123abcd' "$tmp/named/log" ||
     { echo "FAIL: a named core commit did not build the core source (rc $rc)"; cat "$tmp/named/log"; exit 1; }
-  pick unnamed "" selftest-token
-  [[ $rc == 0 && -s "$tmp/unnamed/build-env" && ! -e "$tmp/unnamed/git-args" ]] && grep -q 'source: in-repo' "$tmp/unnamed/log" ||
-    { echo "FAIL: with no commit named the in-repo source was not built (rc $rc)"; cat "$tmp/unnamed/log"; exit 1; }
+  pick unnamed "" ""
+  [[ $rc == 0 && ! -e "$tmp/unnamed/build-env" && ! -e "$tmp/unnamed/git-args" && ! -e "$tmp/unnamed/out" ]] &&
+    grep -q 'building without the WkHush capture tracker' "$tmp/unnamed/log" ||
+    { echo "FAIL: with no commit named and no key the stub was not taken (rc $rc)"; cat "$tmp/unnamed/log"; exit 1; }
   pick nokey pinned-commit ""
   [[ $rc == 1 && ! -e "$tmp/nokey/build-env" ]] || { echo "FAIL: a named core commit without a key returned $rc or built another source"; exit 1; }
   sed -i.bak 's/^\[\[ "\$1" == -C \]\]/case " $* " in *" fetch "*) exit 1;; esac\n&/' "$tmp/bin/git"
   pick gone missing-commit selftest-token
   [[ $rc == 1 && ! -e "$tmp/gone/build-env" ]] || { echo "FAIL: a core commit that cannot be fetched returned $rc or built another source"; exit 1; }
-  echo 'PASS: syntax ok, a call without an ABI or with a wrong ABI exits 2, no staging folder created; private checkout: token only in the git header, none in the build, public shim handed on; a named core commit wins over the in-repo source or fails'
+  echo 'PASS: syntax ok, a call without an ABI or with a wrong ABI exits 2, no staging folder created; private checkout: token only in the git header, none in the build, public shim handed on; a named core commit is built or fails, the stub is only for a caller that names none'
   exit 0
 fi
 [[ $# == 3 || $# == 4 ]] || { echo 'Usage: ci-wkhush.sh NDK STAGING ABI [STATE_FILE]' >&2; exit 2; }
@@ -123,7 +118,7 @@ case "$3" in arm64-v8a|x86_64) ;; *) exit 2;; esac
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# 3) prebuilt artifact from a private core release. return 2 = digest mismatch (fatal), 1 = not usable.
+# 2) prebuilt artifact from a private core release. return 2 = digest mismatch (fatal), 1 = not usable.
 try_prebuilt_release() {
   [[ -n "${WK_WKHUSH_PREBUILT_RELEASE:-}" && -n "${WKAPPBOT_CORE_PAT:-}" ]] || return 1
   local dl="$tmp/prebuilt-dl" tgz got
@@ -155,7 +150,7 @@ try_prebuilt_release() {
   return 0
 }
 
-# 4) private core sparse checkout of wkhush/shorthand-cpp. Never prints the token.
+# 3) private core sparse checkout of wkhush/shorthand-cpp. Never prints the token.
 try_core_source() {
   [[ -n "${WKAPPBOT_CORE_PAT:-}" ]] || return 1
   local dir="$tmp/core-src" ref="${WK_WKHUSH_CORE_REF:-${WKSH_COMMIT:-main}}"
@@ -186,8 +181,6 @@ try_core_source() {
 named="${WK_WKHUSH_PREBUILT_RELEASE:-}${WK_WKHUSH_CORE_REF:-}"
 if [[ -n "${WKHUSH_PREBUILT_DIR:-}" || -n "${WKHUSH_SRC_DIR:-}" ]]; then
   note "source: given by the caller"
-elif [[ -z "$named" && -f "$legacy/CMakeLists.txt" ]]; then
-  note "source: in-repo experiments/wk-shorthand-cpp"
 else
   rc=0
   try_prebuilt_release || rc=$?
@@ -195,7 +188,7 @@ else
   if [[ $rc != 0 ]]; then
     if ! try_core_source; then
       if [[ -z "$named" && "${WKHUSH_ALLOW_STUB:-}" == "1" ]]; then
-        echo "::notice::WkHush: no prebuilt artifact, private core source or in-repo source; building without the WkHush capture tracker (WKHUSH_ALLOW_STUB=1)"
+        echo "::notice::WkHush: no prebuilt artifact or private core source; building without the WkHush capture tracker (WKHUSH_ALLOW_STUB=1)"
         emit "" "" "$state"
         exit 0
       fi
@@ -210,8 +203,6 @@ fi
 shim=""
 if [[ -n "${WKHUSH_WASM_SHIM:-}" && -f "$WKHUSH_WASM_SHIM" ]]; then
   shim="$WKHUSH_WASM_SHIM"
-elif [[ -f "$legacy/wasm/run_wasi_shim.js" ]]; then
-  shim="$legacy/wasm/run_wasi_shim.js"
 elif [[ -f "$shim_fallback" ]]; then
   shim="$shim_fallback"
 fi

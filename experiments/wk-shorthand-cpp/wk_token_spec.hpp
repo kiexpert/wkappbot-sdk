@@ -1,3 +1,12 @@
+// ===========================================================================
+// FROZEN REFERENCE SNAPSHOT - do not edit in this repository.
+// Active development of wkhush / WK-Hush 1024 moved to the private WKAppBot
+// core (kiexpert/WKAppBot, wkhush/shorthand-cpp/).  This header is kept here
+// only as the stable token-specification reference for external readers.
+// Updates are not real-time: the private core may already be ahead, and new
+// work is not pushed here automatically.
+// Frozen from wkappbot-sdk PR #1688 (commit 6da69f81, 2026-12-30).
+// ===========================================================================
 // wk_token_spec.hpp — single-header WK Shorthand token specification
 // (C++20, header-only, constexpr, zero heap allocation).
 //
@@ -6,7 +15,9 @@
 // PR #1678, 2026-12-30).  Existing tracker modules (lattice_runner.hpp,
 // wk_shorthand_pipe.cpp, ...) are NOT modified by this header; they can adopt
 // these definitions incrementally without changing wire format, ABI structures
-// or default behaviour.
+// or default behaviour.  The offline `wkhush --token-spec` utility
+// (tools/wkhush_cli.cpp) includes this header and uses these definitions
+// directly; the streaming CLI path and its output are unchanged.
 //
 // ---------------------------------------------------------------------------
 // 1) Rank15 frame word (uint16_t / int16_t, 16 bits)

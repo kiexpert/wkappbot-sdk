@@ -6,7 +6,7 @@ import org.json.JSONObject
  * `wkhush --speak` -> `SpeakTool` TTS bridge (opt-in, default OFF).
  *
  * wkhush writes one `WKHUSH_SPEAK syl id=<id> t=<seconds> votes=<n>` line to stderr per accepted syllable only
- * when `--speak` was given on its command line (experiments/wk-shorthand-cpp/tools/wkhush_cli.cpp, speak_hook).
+ * when `--speak` was given on its command line (its speak_hook).
  * `ExecTool.runWasm` hands a finished `exec wkhush ...` result here; when the arguments carry `--speak` the hook
  * lines are parsed and each syllable goes through the existing [SpeakTool] `speak` path (the phone's own
  * TextToSpeech engine). Any other run (`exec wkhush version`, `exec wkhush capi`, `--shorthand --jsonl` without

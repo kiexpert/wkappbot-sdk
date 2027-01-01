@@ -758,7 +758,7 @@ jobs:
       - name: Build fixture-free native libraries for the debug proof
         id: dictation-proof-native
         env:
-          # A request job gets no core token: the in-repo source builds the tracker, and without it the proof runs without one.
+          # A request job gets no core token, so this proof runs without the tracker; the signed release job builds it.
           WKHUSH_ALLOW_STUB: "1"
         run: |
           set -euo pipefail

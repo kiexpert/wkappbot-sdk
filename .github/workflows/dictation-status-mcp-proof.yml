@@ -13,7 +13,6 @@ on:
       - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/AsyncDictationPump.kt'
       - 'android-appbot/scripts/dictation-native/build-wkhush.sh'
       - 'android-appbot/scripts/dictation-native/ci-wkhush.sh'
-      - 'experiments/wk-shorthand-cpp/**'
       - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/*Speaker*'
 permissions:
   contents: read
@@ -68,7 +67,7 @@ jobs:
           python -m pip install --timeout 30 --retries 2 -r android-appbot/scripts/dictation-real-guide-e2e/requirements.txt
       - name: Build both x86_64 engines and the debug APK
         env:
-          # A request job gets no core token: the in-repo source builds the tracker, and without it the proof runs without one.
+          # A request job gets no core token, so this proof runs without the tracker; the signed release job builds it.
           WKHUSH_ALLOW_STUB: "1"
         run: |
           set -euo pipefail
@@ -178,7 +177,7 @@ jobs:
           python -m pip install --timeout 30 --retries 2 -r android-appbot/scripts/dictation-real-guide-e2e/requirements.txt
       - name: Build both x86_64 engines and the debug APK
         env:
-          # A request job gets no core token: the in-repo source builds the tracker, and without it the proof runs without one.
+          # A request job gets no core token, so this proof runs without the tracker; the signed release job builds it.
           WKHUSH_ALLOW_STUB: "1"
         run: |
           set -euo pipefail
