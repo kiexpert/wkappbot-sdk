@@ -31,6 +31,7 @@ import java.io.File
  *   phone's stand-in for the desktop PowerShell wkhippo, [HippoBroker]): `help`, `stats`, `list`, `search` over the
  *   app's own recorded session files, and nothing else. It is judged as a plain `wkhippo ...` line like gh; no token,
  *   no sign-in, no write.
+ * - `exec <tool> [args...]` for the other bundled tools (rg, jq, kubectl, ssh, ...): the same road, with no token.
  * - Any other `exec <name> [args...]`: a program the user put in `$HOME/bin` (then `$HOME/.local/bin`) runs when one
  *   is there — `<name>.wasm` with the packaged node and the WASI shim (`wasm/run_wasi_shim.js`), else `<name>.js` /
  *   `<name>.mjs` through the node script road above ([bin]). Only a single name is looked up (letters, digits, `.`,
@@ -74,11 +75,11 @@ object ExecTool {
     private val BIN_FOLDERS = listOf("bin", ".local/bin")
     private val BIN_EXTS = listOf("wasm", "js", "mjs")
     /**
-     * The bundled small tools `exec <name>` runs by name today: the GitHub CLI `gh` and the read-only session reader
-     * `wkhippo`. The other tools in `runtimes/bin` (rg, jq, yq, kubectl, ...) are still reached through a shell's PATH
-     * (`exec bash -c "..."`).
+     * The bundled small tools `exec <name>` runs by name: every link of `runtimes/bin`. Each runs through the same link,
+     * and so the same guard, as from a shell's PATH. tools-ci.py fails when a linked name is missing here.
      */
-    val DIRECT_BUNDLED: Set<String> = setOf("gh", "wkhippo")
+    val DIRECT_BUNDLED: Set<String> = setOf("gh", "wkhippo", "jq", "rg", "yq", "fd", "fzf", "kubectl", "openssl", "ssh", "scp",
+        "ssh-keygen", "zip", "less", "xz", "unxz", "xzcat", "zstd", "unzstd", "zstdcat", "sqlite3")
     /** A wasm module larger than this is refused: its digest alone would read the whole file. */
     const val MAX_WASM_BYTES = 16 * 1024 * 1024
     /** The WASI preview1 JS shim, staged from experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js (app/build.gradle.kts). */
@@ -240,10 +241,12 @@ object ExecTool {
 
     /**
      * The audit summary of a bundled call: the tool and its subcommand words only — no option, value, repo or token.
-     * `wkhippo` keeps its verb only: its words after the verb are the search query (an argument value).
+     * `wkhippo`, `kubectl` and `openssl` keep their verb only, and the other tools none: their words are argument values
+     * (a search query, a pattern, a host, an SQL text).
      */
     fun bundledSummary(b: Parsed.Bundled): String {
-        val sub = b.args.takeWhile { !it.startsWith("-") }.take(if (b.name == "wkhippo") 1 else 2)
+        val words = when (b.name) { "gh" -> 2; "wkhippo", "kubectl", "openssl" -> 1; else -> 0 }
+        val sub = b.args.takeWhile { !it.startsWith("-") }.take(words)
             .filter { it.length <= 32 && it.all { c -> c.isLetterOrDigit() || c in "-_" } }
         return (listOf(b.name) + sub).joinToString(" ")
     }

@@ -143,7 +143,8 @@ internal object DictationStatus {
         result(route, available, phase, {
             modelState(available, phase) {
                 val root = context.noBackupFilesDir.toPath().resolve("offline-models")
-                Files.isDirectory(root, NOFOLLOW_LINKS) && listOf(DictationCanaryModels.asr, DictationCanaryModels.vad).all { model ->
+                // Shipped dictation needs only the Silero VAD detector; the whisper.cpp ASR model is never needed.
+                Files.isDirectory(root, NOFOLLOW_LINKS) && DictationCanaryModels.defaultRequired.all { model ->
                     val path = root.resolve(model.sha256 + ".model")
                     Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) == model.size
                 }

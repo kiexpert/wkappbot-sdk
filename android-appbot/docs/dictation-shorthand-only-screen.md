@@ -1,0 +1,97 @@
+# 받아쓰기 화면: 순수 속기 전용 + 고정폭 폰트 + 스위치/토글 제거
+
+Owner direction (2027-01-02):
+**"스위치는 제거하고 속기외엔 화면에 나오지않게하고 고정폰트 써주삼. 줄전체가 쓸데없이 흔들림"**
+이어서 **"그리고 인식된글자는 속삭토큰 표시 안해도됨"**.
+
+Base: `#1798` head `00c739dc` (그 PR이 외부 ASR 옵트인 스위치 `dictation_external_asr_switch` 자체를 이미 삭제).
+이 PR은 그 위에서 받아쓰기 화면에 남아 있던 표시 토글·비속기 출력을 지우고, 화면에 남는
+유일한 갱신 텍스트(속기 줄과 마이크 상태 줄)를 고정폭으로 그린다.
+
+## 화면에 그리는 것 / 그리지 않는 것
+
+| 구분 | 내용 |
+|---|---|
+| **그린다 (순수 속기)** | 라이브 속기 줄 = ① 이미 한글로 **인식된 글자**(`LocalCaptionPreview.View.stable`)만, 또는 ② 아직 판독 전인 음향 글리프의 **속삭토큰 코드**(`CompactAcousticDisplayCodec`, 최신 12글리프 = 최대 10 Base64url 문자) |
+| **그린다 (필수 제어)** | 시작(`자동 속삭속기 켜기`/`속삭속기 다시 시작`)·정지(`속삭속기 중지`/`준비 취소`) 버튼, 마이크/알림 권한 안내 문구, 실제 실패 안내(`마이크 준비에 실패했어요.`, `마이크 중단`, `직전 실패: …`) |
+| **그린다 (이동)** | `속삭속기 기록 보기`(기록 화면), `뒤로`, 기록 화면의 `기기 내 Git 저장` |
+| **그리지 않는다** | 스위치/토글(외부 ASR 스위치는 `#1798`에서 삭제됨), 상태 배지와 `측정값 펼치기` 상세 토글, 메트릭 그래프, 큐/경로 라벨(`처리 상태: …`, `모노(경로 없음)` 등), 약한 음향 단서 카운터, 화자 모델 다운로드 행, 방향 기준 문구, 상태 이벤트 행, 리뷰 오버레이(잡음 요약 접기/펼치기, ⓘ 검토 표시, 검토 상세·후보 문장), 중간 추측 텍스트(미확정 `tentative`), 외부 ASR 문장, `(대기 중)…`/`(속기 중)…` 같은 상태 자리표시, 가짜 화자 라벨(`언논 1 :`), 빈 기록 안내 |
+
+### 인식된 글자는 토큰을 반복하지 않는다 (`DictationShorthandPresentation`)
+
+`ui/DictationShorthandPresentation.kt` (순수 Kotlin, `wkhush` 전용):
+
+- `recognized(row)` = `row.view.stable.trim()` — **확정된 한글 글자만**. `tentative`(추측)는 그리지 않는다.
+- `unreadToken(row, unassigned)` — 판독 전 음향 글리프의 토큰 코드. `row.finished`거나
+  `SourceState.ENDED`면 null. 인식된 글자가 있는 행에서는 절대 토큰을 내지 않는다.
+- `liveLine(row, unassigned)` — ① 인식된 글자가 있으면 **그 글자만**(토큰 중복 표시 없음),
+  ② 없고 판독 전 글리프가 있으면 **토큰 코드만**, ③ 둘 다 없으면 `null`(아무것도 그리지 않음).
+
+즉 "인식된 글자 옆에 (=토큰)"을 붙이던 이전 `liveTail` 합성 표시와 `(=code)` 괄호 장식,
+`(미확정 =code)` 접미사는 화면에서 사라졌다. 순수 로직 `DictationChatPresentation`/`DictationLiveRows`
+등은 기존 단위 테스트·Phase 2 정리를 위해 그대로 남겨 두고, 화면 렌더러만 새 규칙을 쓴다.
+
+### 리뷰/진단은 화면이 아니라 MCP·로컬 DB 주석으로 (UI/DB 주석 분리)
+
+- **UI 텍스트 = 순수 `wkhush`만.** 외부 ASR/장치 해석기 비교값은 로컬 DB 주석
+  (`annot_kind`/`annot_note`, 비공개 코어) 전용이며 화면 페이로드가 아니다.
+- `dictation_status`(MCP)의 카운터·큐·어절검토 RTF·VAD 확률·`live_model` 상태 등은 그대로
+  유지한다(화면에서만 뺐다). `DictationStatusBadge`·`DictationMetricHistory`·`DictationQueuePresentation`
+  순수 클래스와 테스트도 유지.
+- 기록 화면(`DictationRecordsScreen`)의 저장된 기록 목록·편집 대화상자는 별도 화면이며 그대로 둔다
+  (shipped wkhush-only 경로는 문장을 아카이브하지 않으므로 새 기록은 없다). 편집 대화상자에서
+  Whisper 리뷰 오버레이(검토 상세·후보 문장)만 제거했다. 라이브 스트립은 기록 화면에서도 속기 전용.
+- 홈 받아쓰기 카드(compact)는 라이브 속기 줄만 그린다 — 아카이브 문장·상태 이벤트·리뷰·배지 없음.
+- `appbot_ui_slot`(기본 OFF 개발 옵트인) 호스트 슬롯 경로는 손대지 않았다.
+
+### 고정폭 폰트 (줄 흔들림 제거)
+
+`DictationCompactGuideHeader.kt`:
+
+- `dictationMonoStyle(base)` = `base.copy(fontFamily = FontFamily.Monospace,
+  fontFeatureSettings = DictationShorthandPresentation.TABULAR_FIGURES_FEATURE /* "tnum" */, letterSpacing = 0.sp)`
+- `dictationMemoStyle(compact)`(라이브 속기 줄·기록 줄)가 `dictationMonoStyle`을 사용한다.
+- 갱신되는 마이크 상태 줄(`DictationCompactGuideHeader`의 `dictation_guide_current_state`,
+  기록/고급 화면의 상태 줄, 권한 안내 `status` 문구)도 같은 고정폭 스타일.
+- 카운터·타이머·dB·RTF·그래프는 화면에서 제거했으므로 흔들릴 숫자 텍스트 자체가 없다.
+  이후 그런 줄을 다시 추가한다면 반드시 `dictationMonoStyle`을 쓴다.
+
+## 제거한 스위치/토글·비속기 출력 목록
+
+- (base `#1798`에서 이미 삭제) `dictation_external_asr_switch` "외부 ASR 실험 모드" 스위치.
+- `DictationLiveStrip.kt`: `DictationStatusBadgeLine`(클릭 `측정값 펼치기/접기` 토글 + 상세 + `DictationMetricGraph`) 삭제,
+  `DictationLiveStrip`/`DictationCompactFeed`의 `badge`/`badgeDetails`/`metricHistory` 인자 삭제, 보이는
+  `실시간 속기` 라벨 텍스트 삭제(접근성 stateDescription만 유지). `DictationMetricGraph.kt` 파일 삭제.
+- `DictationCanaryControls.kt`: `DictationSpeakerDownloadRow`(화자 모델 확인/다운로드 행) 삭제,
+  `DictationQueueStateLabel`·`DictationCaptureRouteLabel` 컴포저블 삭제, 약한 음향 단서 카운터·경로 폴링·
+  안내 문단·`동의 후 모델을…` 문구 삭제. `DictationGuidePresentation.summary`는 마이크 단계(＋준비/실패)만
+  반환하도록 축소(경로명·큐 상태 없음).
+- `DictationTimelineRows.kt` `DictationLiveSourceRow`: 가짜 화자 라벨(`local_dictation_live_speaker_label`),
+  `(=code)` 괄호, 상태 접미사, `(대기 중)…`/`(속기 중)…` 자리표시, 스트리밍 단어 레인 렌더 분기 삭제.
+- `PrivateDictationTimeline.kt`: 배지·메트릭 그래프, `WhisperReviewStore`/`WhisperReviewPresentation`
+  (리뷰 행·잡음 요약 접기 토글·ⓘ), `DictationStatusTimeline` 상태 이벤트 행, 방향 기준 문구·`dictationOrientationBackdrop`,
+  compact 모드의 아카이브 조회·빈 안내 문구 삭제.
+- `PrivateDictationEditDialog.kt`: `WhisperReviewDetails`·후보 문장(리뷰 오버레이) 삭제.
+
+## 남겨 둔 것 (정직한 경계)
+
+- 시작/정지 버튼과 마이크·알림 권한 안내, 실패 안내(위 표).
+- `DictationLiveLanes`(스트리밍 단어 레인 렌더러)와 `DebugDictationLaneScrollFixture`는 남겨 둔다.
+  shipped `DictationRecognizerComposition.wkhushOnly`는 `livePreview = null`, `liveStream = null`이라
+  라이브 단어를 만들지 않으므로 받아쓰기 화면에는 나타나지 않는다(Phase 2 정리 대상 컴포저블).
+- `WhisperReviewStore`·`DictationStatusBadge`·`DictationFeedOrder`·`DictationChatPresentation` 등 순수 로직과
+  기존 단위 테스트는 남는다(화면에서 호출하지 않음).
+- `DictationNoiseSummaryRow`·`DictationStatusEventRow` 컴포저블은 디버그 합성 픽스처(`noiseSamples`)가 쓴다.
+
+## 검증
+
+- 신규 `DictationShorthandPresentationTest` (순수 JVM): 판독 전 글리프→토큰 코드만, 인식된 글자→글자만
+  (진행 글리프가 붙어 있어도 토큰 없음), `tentative` 추측 안 그림, `finished`/`ENDED` 토큰 없음,
+  미배정 진행 폴백, 12글리프 상한·최신 청크, 고정폭 계약(`FontFamily.Monospace` + `tnum` + `letterSpacing 0`),
+  스위치/토글 없음, 배지·그래프·리뷰·상태 문구 없음, 홈 compact 카드 속기 전용 소스 계약.
+- `DictationGuidePresentationTest` 새 계약으로 갱신(경로/큐 문구 없음, 실패 안내만 유지).
+- `DictationWkhushOnlyDefaultTest`·`LiveModelTapOnlyTest` 소스 계약 갱신(스위치·화자 다운로드 행·`prepareSpeaker` UI 호출 없음).
+- 기존 순수 회귀(퓨전·클립링·카운터·라이브행·배지 등) 로컬 kotlinc 하네스에서 통과.
+- 에뮬레이터 Compose 증명 픽스처(`DebugDictation*Fixture`, `DictationMultiSourceVisualProof`,
+  `DictationLaneScrollProof`, `DictationLocalGitInstrumentation`)를 새 화면 계약에 맞춰 갱신(CI 실행).
+- CI: PR 체크 결과는 PR 코멘트에 기록.

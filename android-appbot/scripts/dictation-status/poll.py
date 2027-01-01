@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """Poll the dictation_status MCP tool while test speech plays into the emulator microphone. No arguments: offline self-test.
+
+Shipped dictation is wkhush acoustic only: no external ASR (whisper.cpp/SenseVoice/Zipformer/fusion) engine, model or
+live text may appear, no sentence may be archived, and the native wkhush acoustic tracker still receives every frame.
 Recognized words stay in this process's memory: every file and line printed holds hashes, lengths and counts only."""
 import argparse, hashlib, json, os, pathlib, subprocess, sys, threading, time, urllib.request
 
@@ -8,6 +11,8 @@ INJECT = HERE.parent / "dictation-real-guide-e2e" / "inject_public_mic.py"
 APP = "kr.kivilab.appbot.debug"
 SERIAL = "emulator-5554"
 URL = "http://127.0.0.1:8765/mcp"
+ZERO_COUNTERS = ("live_updates", "finals", "finals_from_live_words", "dropped_clips",
+                 "whisper_won", "sensevoice_won", "alt_preserved")
 
 
 def digest(text):
@@ -18,7 +23,8 @@ def reduce(status):
     """One answer as it may be written down: no recognized words."""
     counters = status.get("counters") or {}
     return {"active": status["dictation_active"], "access": status["text_access"], "input": status.get("input_mode"),
-            "stream": status["live_stream"], "counters": {k: counters.get(k) for k in ("live_updates", "finals", "finals_from_live_words", "dropped_clips")},
+            "asr_mode": status.get("asr_mode"), "live_engine_loaded": status.get("live_engine_loaded"),
+            "stream": status["live_stream"], "counters": {k: counters.get(k) for k in ZERO_COUNTERS},
             "lines": [[line["lane"], line["revision"], line["chars"], digest(line["text"]), line["state"]] for line in status["live_lines"]],
             "saved": [[s["chars"], digest(s["text"])] for s in status.get("saved_sentences") or []],
             "acoustic_tracker": (status.get("capture_queue") or {}).get("acoustic_tracker")}
@@ -33,13 +39,25 @@ def judge(phase, samples):
     bad = []
     lines = [line for s in samples for line in s["lines"]]
     saved = [x for s in samples for x in s["saved"]]
-    last = samples[-1]
     if not all(s["active"] for s in samples):
         bad.append("dictation was not active in every answer")
-    if len({(line[0], line[1], line[2]) for line in lines}) < 3:
-        bad.append("the live row did not change at least 3 times")
-    if (last["stream"]["streams_begun"] or 0) < 1 or (last["stream"]["word_updates"] or 0) < 3 or last["stream"]["failures"]:
-        bad.append("streaming recognizer counters are wrong")
+    if any(s.get("asr_mode") != "wkhush_only" for s in samples):
+        bad.append("every answer must be the shipped wkhush_only mode")
+    if any(s.get("live_engine_loaded") for s in samples):
+        bad.append("a live external ASR engine was loaded")
+    if lines:
+        bad.append("live sentence rows appeared in wkhush-only mode")
+    if saved:
+        bad.append("saved sentences appeared in wkhush-only mode")
+    if any(s["stream"].get("idle_reason") != "external_asr_off" for s in samples):
+        bad.append("the live word stream is not off by policy")
+    if any((s["stream"].get("streams_begun") or 0) or (s["stream"].get("word_updates") or 0) or s["stream"].get("failures")
+           for s in samples):
+        bad.append("streaming recognizer counters are not zero")
+    for key in ZERO_COUNTERS:
+        if any((s["counters"].get(key) or 0) != 0 for s in samples):
+            bad.append("counter %s is not zero in wkhush-only mode" % key)
+            break
     acoustic = [s["acoustic_tracker"] for s in samples if s.get("acoustic_tracker") is not None]
     if not acoustic or not any(a.get("available") is True and (a.get("spawned") or 0) > 0 and
             (a.get("capture_peak") or 0) > 0 and (a.get("fed_frames") or 0) > 0 for a in acoustic):
@@ -48,14 +66,9 @@ def judge(phase, samples):
             not (0 <= a["active"] <= a["peak"] <= a["capture_peak"] <= 1024) or
             a["active"] + a["expired"] + a["cap_evictions"] != a["spawned"] for a in acoustic):
         bad.append("native tracker unavailable, missed authorized frames or returned inconsistent counts")
-    if phase == "off":
-        if any(line[3] for line in lines) or any(x[1] for x in saved) or any(s["access"] != "owner_switch_off" for s in samples):
-            bad.append("text appeared with the owner's switch off")
-    else:
-        if any(s["access"] != "granted" for s in samples):
-            bad.append("text access was not granted with the switch on")
-        if len({line[3] for line in lines if line[3]}) < 3:
-            bad.append("the live text did not change at least 3 times")
+    expected_access = "owner_switch_off" if phase == "off" else "granted"
+    if any(s["access"] != expected_access for s in samples):
+        bad.append("text access switch state did not match")
     return bad
 
 
@@ -115,10 +128,10 @@ def run(a):
 
     def ready():
         s = mcp.status()
-        return s["dictation_active"] and s["live_engine_loaded"] and s["live_model"]["state"] == "ready" and s
-    idle = wait("active dictation with the live word engine", 600, ready)
-    head.append("idle reason before speech: %s; model %s %d/%d bytes" % (idle["live_stream"]["idle_reason"],
-                idle["live_model"]["state"], idle["live_model"]["bytes"], idle["live_model"]["total_bytes"]))
+        return s["dictation_active"] and s.get("counters") is not None and s
+    idle = wait("active wkhush-only dictation", 600, ready)
+    head.append("idle reason before speech: %s; mode %s; engine %s" % (idle["live_stream"]["idle_reason"],
+                idle.get("asr_mode"), idle.get("live_engine_loaded")))
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     wait("AppBot to leave the front", 30, lambda: not in_front())
     failed = []
@@ -143,8 +156,7 @@ def run(a):
             front += in_front()
         if not player.is_alive():
             finished = finished or time.time()
-            # the Whisper final of a sentence is slow on this emulator
-            if time.time() - finished > 5 and (samples[-1]["counters"]["finals"] or time.time() - finished > 150):
+            if time.time() - finished > 8:
                 break
         time.sleep(0.25)
     cli, error = mcp.call("wkappbot_cli", {"args": ["dictation", "status"], "budget": 100000})
@@ -164,11 +176,9 @@ def run(a):
         bad.append("no redacted transcript entry was found")
     (a.out / f"samples-{a.phase}.jsonl").write_text("".join(json.dumps(s) + "\n" for s in samples), encoding="utf-8")
     last = samples[-1]
-    head += [f"answers: {len(samples)}", f"input mode: {last['input']}",
-             f"distinct live row states: {len({tuple(x[:3]) for s in samples for x in s['lines']})}",
-             f"distinct live text hashes: {len({x[3] for s in samples for x in s['lines'] if x[3]})}",
-             f"answers with a row awaiting its final: {sum(any(x[4] == 'correcting' for x in s['lines']) for s in samples)}",
-             f"counters: {last['counters']}", "streaming: %s" % {k: last["stream"][k] for k in ("streams_begun", "word_updates", "failures")},
+    head += [f"answers: {len(samples)}", f"input mode: {last['input']}", f"asr mode: {last['asr_mode']}",
+             f"live engine loaded: {last['live_engine_loaded']}", f"live rows: {len(last['lines'])}",
+             f"counters: {last['counters']}", "streaming: %s" % {k: last["stream"].get(k) for k in ("streams_begun", "word_updates", "failures")},
              f"saved sentences returned: {len(last['saved'])}", f"checked transcript+logcat against {len(seen)} strings, found {leaked}"]
     head += ["FAIL: " + b for b in bad] or ["PASS"]
     report = "\n".join([f"== owner text switch {a.phase}"] + head) + "\n"
@@ -178,20 +188,29 @@ def run(a):
 
 
 def self_test():
-    def answer(n, text):
-        return {"dictation_active": True, "text_access": "granted" if text else "owner_switch_off", "input_mode": "mono",
-                "live_stream": {"streams_begun": 1, "word_updates": n, "failures": 0}, "counters": {"finals": 0},
+    def answer(n, access):
+        return {"dictation_active": True, "text_access": access, "input_mode": "mono",
+                "asr_mode": "wkhush_only", "live_engine_loaded": False,
+                "live_stream": {"state": "idle", "idle_reason": "external_asr_off", "streams_begun": 0, "word_updates": 0, "failures": 0},
+                "counters": {k: 0 for k in ZERO_COUNTERS},
                 "capture_queue": {"acoustic_tracker": {"available": True, "active": n, "peak": n,
                     "capture_peak": n, "spawned": n, "expired": 0, "cap_evictions": 0, "accepted": 0,
                     "fed_frames": n * 20, "dropped_frames": 0, "route_resets": 0}},
-                "live_lines": [{"state": "live", "lane": "center", "revision": n, "chars": n, "text": text}], "saved_sentences": []}
-    off = [reduce(answer(n, None)) for n in (1, 2, 3)]
-    on = [reduce(answer(n, "word%d" % n)) for n in (1, 2, 3)]
-    checks = [("changing counts pass with the switch off", judge("off", off) == []),
-              ("changing hashes pass with the switch on", judge("on", on) == []),
-              ("text with the switch off fails", any("switch off" in b for b in judge("off", on))),
-              ("a still row fails", any("live row" in b for b in judge("off", off[:1]))),
-              ("native unavailable fails", any("unavailable" in b for b in judge("on", [{**on[0], "acoustic_tracker": {**on[0]["acoustic_tracker"], "available": False}}]))),
+                "live_lines": [], "saved_sentences": []}
+    off = [reduce(answer(n, "owner_switch_off")) for n in (1, 2, 3)]
+    on = [reduce(answer(n, "granted")) for n in (1, 2, 3)]
+    bad_optin = [reduce({**answer(1, "granted"), "asr_mode": "external_asr_opt_in"})]
+    bad_text = [reduce({**answer(1, "granted"), "live_lines": [{"state": "live", "lane": "center", "revision": 1, "chars": 3, "text": "word1"}]})]
+    bad_engine = [reduce({**answer(1, "granted"), "live_engine_loaded": True})]
+    bad_counter = [reduce({**answer(1, "granted"), "counters": {**{k: 0 for k in ZERO_COUNTERS}, "finals": 1}})]
+    bad_tracker = [reduce({**answer(1, "granted"), "capture_queue": {"acoustic_tracker": {**answer(1, "granted")["capture_queue"]["acoustic_tracker"], "available": False}}})]
+    checks = [("wkhush-only counts pass with the switch off", judge("off", off) == []),
+              ("wkhush-only counts pass with the switch on", judge("on", on) == []),
+              ("an opt-in answer fails", any("wkhush_only" in b for b in judge("on", bad_optin))),
+              ("live sentence text fails", any("live sentence" in b for b in judge("on", bad_text))),
+              ("a loaded external ASR engine fails", any("engine" in b for b in judge("on", bad_engine))),
+              ("a non-zero final counter fails", any("finals" in b for b in judge("on", bad_counter))),
+              ("native unavailable fails", any("unavailable" in b for b in judge("on", bad_tracker))),
               ("a written answer holds no words", "word1" not in json.dumps(on))]
     for name, ok in checks:
         print(("ok   " if ok else "FAIL ") + name)

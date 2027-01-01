@@ -76,7 +76,11 @@ internal object CdpAdapter {
                 BrowserController.agentClose(p.slot)
                 JSONObject().put("ok", true).put("slot", p.slot).put("closed", true)
             }
-            is Parsed.Shot -> JSONObject().put("ok", true).put("slot", p.slot).put("pngBase64", BrowserController.screenshot(ctx, p.slot, true))
+            is Parsed.Shot -> {
+                val png = BrowserController.screenshot(ctx, p.slot, true)
+                JSONObject().put("ok", true).put("slot", p.slot).put("pngBase64", png)
+                    .put("source", BrowserController.lastShotSource)
+            }
         }
     } catch (e: Exception) {
         JSONObject().put("ok", false).put("error", e.message ?: e.javaClass.simpleName)

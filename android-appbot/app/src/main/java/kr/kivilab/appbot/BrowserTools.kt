@@ -28,7 +28,7 @@ object BrowserTools {
         Triple("browser_eval", "Run JavaScript in the in-app browser page; returns the JSON-encoded result", JSONObject()
             .put("js", str("JavaScript expression or IIFE"))
             .put("slot", BrowserSlotArgs.schema())),
-        Triple("browser_screenshot", "Base64 PNG of the in-app browser page; refused while a password, one-time code or card field is on it", JSONObject()
+        Triple("browser_screenshot", "Base64 PNG of the in-app browser page; refused while a password, one-time code or card field is on it. The answer's source says where the picture came from: frame (the frame the page's private display drew), onscreen (the page is in front, software draw) or fallback (no frame came in time: the software draw, which may paint a scrolled page blank or at the wrong scale)", JSONObject()
             .put("slot", BrowserSlotArgs.schema())),
         Triple("browser_snapshot", "Snapshot of the in-app browser page: numbered refs (e1, e2, ...) for the visible links, buttons and fields; password, one-time code and card values are hidden. Waits for a page load in flight and for DOM changes to settle first. Pass delta true for only the entries added, changed or removed since the last snapshot (reset true lists the whole page after a navigation).", JSONObject()
             .put("delta", bool("Return only what changed since the previous snapshot of this page"))
@@ -276,7 +276,13 @@ object BrowserTools {
                 "browser_click" -> b.click(ctx, a.optString("selector"))
                 else -> b.needHuman(ctx, a.optString("reason", "login / captcha / SMS code"), a.optBoolean("touchToTakeover", false))
             } else slotted(ctx, name, a, slot, controlReturn)
-            JSONObject().put("ok", true).put("result", data).toString()
+            // Any browser_* call on this slot is activity for its home card: the tab moves to the top of the feed.
+            b.markSlotUsed(slot)
+            val out = JSONObject().put("ok", true).put("result", data)
+            // The picture's source: frame (the private display's own frame), onscreen, or fallback (no frame in
+            // time: the software draw, which can paint a scrolled page blank). Never hide a fallback behind ok.
+            if (name == "browser_screenshot") out.put("source", b.lastShotSource)
+            return out.toString()
         } catch (e: Exception) {
             val error = e.message ?: e.javaClass.simpleName
             JSONObject().put("ok", false).put("error", error).also {

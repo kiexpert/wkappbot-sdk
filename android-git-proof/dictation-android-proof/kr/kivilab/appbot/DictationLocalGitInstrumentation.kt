@@ -338,190 +338,166 @@ class DictationLocalGitInstrumentation : Instrumentation() {
         val screens = addMonitor("kr.kivilab.appbot.DebugDictationProgressFixtureActivity", null, false)
         val fixture = startActivitySync(Intent().setClassName(app, "kr.kivilab.appbot.DebugDictationProgressFixtureActivity")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        // Visible text is words and code only; the status words must still be said by the row (stateDescription).
-        fun assertRow(prefix: String, code: String, vararg said: String): Rect {
+        // Visible text is only the shorthand: a whisper-token code (unread audio) or recognized
+        // text. No placeholder label, status suffix, parenthesis decoration or guess text.
+        fun tokenRow(code: String): Rect {
             val until = SystemClock.uptimeMillis() + 15_000
             while (SystemClock.uptimeMillis() < until) {
                 val root = uiAutomation.rootInActiveWindow
                 if (owned(root)) {
                     val row = nodes(root).firstOrNull {
                         owned(it) && it.isVisibleToUser &&
-                            (it.viewIdResourceName?.substringAfterLast('/') == "local_dictation_live_progress" ||
-                                (it.stateDescription?.toString()?.contains("음향 속기 코드") == true ||
-                                    it.stateDescription?.toString() == "대기 중"))
+                            it.viewIdResourceName?.substringAfterLast('/') == "local_dictation_live_progress"
                     }
                     if (row != null) {
                         val subtree = nodes(row).filter { owned(it) && it.isVisibleToUser }.toList()
                         val texts = subtree.mapNotNull { it.text?.toString()?.trim() }
-                        if ((prefix in texts && code in texts) || texts.any {
-                                it == "$prefix$code" || it == "$prefix $code" || it == "$prefix, $code"
-                            }) {
-                            if (prefix.isNotEmpty()) {
-                                val label = subtree.single { it.viewIdResourceName?.substringAfterLast('/') ==
-                                    "local_dictation_live_speaker_label" }
-                                check(label.text?.toString()?.trim() == prefix)
-                                check(Rect().also(label::getBoundsInScreen).left ==
-                                    Rect().also(row::getBoundsInScreen).left)
-                            }
+                        if (code in texts) {
+                            check(subtree.any { it.viewIdResourceName?.substringAfterLast('/') == "dictation_live_horizontal_body" })
                             check(subtree.none { it.isEditable || it.isClickable ||
                                 it.actionList.any { action -> action.id == AccessibilityNodeInfo.ACTION_CLICK ||
                                     action.id == AccessibilityNodeInfo.ACTION_SET_TEXT } }) {
-                                "A progress row must not offer edit/click actions"
+                                "A shorthand row must not offer edit/click actions"
                             }
-                            val state = row.stateDescription?.toString().orEmpty()
-                            check(said.all { it in state }) { "The row no longer says its status words" }
+                            check(row.stateDescription?.toString() == "속삭토큰") { "Token row state changed" }
                             return Rect().also(row::getBoundsInScreen)
                         }
                     }
                 }
                 SystemClock.sleep(100)
             }
-            error("Expected exact synthetic acoustic prefix and feature code")
+            error("Expected exact synthetic whisper-token code $code")
+        }
+        fun awaitNoShorthand(what: String) {
+            val until = SystemClock.uptimeMillis() + 15_000
+            while (SystemClock.uptimeMillis() < until) {
+                val root = uiAutomation.rootInActiveWindow
+                if (owned(root) && nodes(root).none { it.isVisibleToUser &&
+                        it.viewIdResourceName?.substringAfterLast('/') == "local_dictation_live_progress" }) return
+                SystemClock.sleep(100)
+            }
+            error("Shorthand row was not cleared: $what")
         }
         try {
-            val initial = assertRow("언논 1 :", "(=AQ)", "미확정 음향")
+            val initial = tokenRow("AQ")
             fun sameSlot(bounds: Rect) {
                 check(bounds.top == initial.top && bounds.height() == initial.height()) {
-                    "Live slot moved or changed height"
+                    "Shorthand slot moved or changed height"
                 }
             }
             click("fixture VAD transition")
-            sameSlot(assertRow("언논 1 :", "(=Aw)"))
+            sameSlot(tokenRow("Aw"))
             click("fixture show mono evidence")
-            sameSlot(assertRow("언논 1 :", "(=AQ)", "미확정 음향", "공간 미확정"))
+            sameSlot(tokenRow("AQ"))
+            // No glyph yet (empty progress / cleared progress / stopped capture): no status
+            // placeholder is drawn at all.
             click("fixture processing empty")
-            sameSlot(assertRow("언논 1 :", "(속기 중)…"))
+            awaitNoShorthand("empty collecting progress draws nothing")
             click("fixture clear progress")
-            sameSlot(assertRow("언논 1 :", "(대기 중)…"))
+            awaitNoShorthand("no progress draws nothing")
             click("fixture stop capture")
-            val clearUntil = SystemClock.uptimeMillis() + 15_000
-            while (SystemClock.uptimeMillis() < clearUntil) {
-                val root = uiAutomation.rootInActiveWindow
-                if (owned(root)) {
-                    val visible = nodes(root).filter { owned(it) && it.isVisibleToUser }.toList()
-                    if (visible.any { it.viewIdResourceName?.substringAfterLast('/') == "fixture_clear_progress" ||
-                            it.text?.toString() == "fixture clear progress" } &&
-                        visible.none { it.viewIdResourceName?.substringAfterLast('/') == "local_dictation_live_progress" ||
-                            it.viewIdResourceName?.substringAfterLast('/') == "local_dictation_live_speaker_label" ||
-                            it.text?.toString()?.contains("언논 1 : (=") == true ||
-                            it.text?.toString()?.contains("미확정 음향 : =") == true ||
-                            it.text?.toString()?.contains("(대기 중)…") == true }) {
-                        click("fixture shadow samples")
-                        for (theme in listOf("light", "dark", "large")) {
-                            val plain = find("shadow_plain_$theme")
-                            val shaded = find("shadow_applied_$theme")
-                            check(plain.text?.toString() == "익명 : 한글 ABC!" &&
-                                shaded.text?.toString() == plain.text?.toString())
-                            val a = Rect().also(plain::getBoundsInScreen)
-                            val b = Rect().also(shaded::getBoundsInScreen)
-                            check(a.height() > 0 && a.height() == b.height() && a.width() == b.width()) {
-                                "Decorative shadow changed text layout ($theme)"
-                            }
-                        }
-                        click("fixture source rows")
-                        fun checkSource(tag: String, prefix: String, body: String, vararg said: String): Rect {
-                            val deadline = SystemClock.uptimeMillis() + 15_000
-                            while (SystemClock.uptimeMillis() < deadline) {
-                                val root = uiAutomation.rootInActiveWindow
-                                val row = nodes(root).firstOrNull {
-                                    owned(it) && it.isVisibleToUser &&
-                                        it.viewIdResourceName?.substringAfterLast('/') == "fixture_source_$tag"
-                                }
-                                if (row != null) {
-                                    val tree = nodes(row).filter { owned(it) && it.isVisibleToUser }.toList()
-                                    val texts = tree.mapNotNull { it.text?.toString()?.trim() }
-                                    if ((prefix in texts && body in texts) || texts.any {
-                                            it == "$prefix$body" || it == "$prefix $body" || it == "$prefix, $body"
-                                        }) {
-                                        if (prefix.isNotEmpty()) {
-                                            val label = tree.single { it.viewIdResourceName?.substringAfterLast('/') ==
-                                                "local_dictation_live_speaker_label" }
-                                            check(label.text?.toString()?.trim() == prefix)
-                                            check(Rect().also(label::getBoundsInScreen).left ==
-                                                Rect().also(row::getBoundsInScreen).left)
-                                        }
-                                        check(tree.none { it.isEditable || it.isClickable || it.actionList.any { action ->
-                                            action.id == AccessibilityNodeInfo.ACTION_SET_TEXT ||
-                                                action.id == AccessibilityNodeInfo.ACTION_CLICK
-                                        } })
-                                        // The status words sit on the row itself, not in its visible text.
-                                        val state = tree.joinToString(" ") { it.stateDescription?.toString().orEmpty() }
-                                        check(said.all { it in state }) { "Source row no longer says its status ($tag)" }
-                                        return Rect().also(row::getBoundsInScreen)
-                                    }
-                                }
-                                SystemClock.sleep(100)
-                            }
-                            error("Expected exact synthetic source row ($tag)")
-                        }
-                        val first = checkSource("a", "언논 1 :", "(=AQ)")
-                        // The active b producer supplies its own ▃ acoustic feature alongside text.
-                        // Keep exact text+canonical Base64 equality; it must not take a's token.
-                        val second = checkSource("b", "언논 2 :", "둘째 테스트 (=Aw)")
-                        val unknown = checkSource("unknown", "언논 1 :", "(=BA)", "음향 수집 중", "인식 중", "미확정 음향")
-                        check(first.top < second.top && second.top < unknown.top)
-                        click("fixture update first")
-                        check(checkSource("a", "언논 1 :", "(=AQI)") == first)
-                        check(checkSource("b", "언논 2 :", "둘째 테스트 (=Aw)") == second)
-                        check(checkSource("unknown", "언논 1 :", "(=BA)", "음향 수집 중", "인식 중", "미확정 음향") == unknown)
-                        click("fixture text and token swap")
-                        check(checkSource("a", "언논 1 :", "첫째 테스트 " + "아주 긴 발언 ".repeat(12).trim() + " (=AQI)") == first)
-                        check(checkSource("b", "언논 2 :", "(=Aw)") == second)
-                        check(checkSource("unknown", "언논 1 :", "(=BA)", "음향 수집 중", "인식 중", "미확정 음향") == unknown)
-                        click("fixture first token gap")
-                        check(checkSource("a", "언논 1 :", "(대기 중)…") == first)
-                        check(checkSource("b", "언논 2 :", "(=Aw)") == second)
-                        click("fixture first source ends")
-                        val endUntil = SystemClock.uptimeMillis() + 15_000
-                        var firstEnded = false
-                        while (SystemClock.uptimeMillis() < endUntil && !firstEnded) {
-                            val current = uiAutomation.rootInActiveWindow
-                            firstEnded = owned(current) && nodes(current).none {
-                                it.isVisibleToUser && it.viewIdResourceName?.substringAfterLast('/') == "fixture_source_a"
-                            }
-                            if (!firstEnded) SystemClock.sleep(100)
-                        }
-                        check(firstEnded) { "Explicitly ended source row remains visible" }
-                        val afterEnd = checkSource("b", "언논 2 :", "(=Aw)")
-                        check(afterEnd.height() == second.height() && afterEnd.top == first.top)
-                        check(checkSource("unknown", "언논 1 :", "(=BA)", "음향 수집 중", "인식 중", "미확정 음향").height() == unknown.height())
-                        val afterEndRoot = uiAutomation.rootInActiveWindow
-                        check(owned(afterEndRoot) && nodes(afterEndRoot).none {
-                            it.isVisibleToUser && it.viewIdResourceName?.substringAfterLast('/') == "fixture_source_a"
-                        })
-                        click("fixture revoke sources")
-                        val revokeUntil = SystemClock.uptimeMillis() + 15_000
-                        while (SystemClock.uptimeMillis() < revokeUntil) {
-                            val current = uiAutomation.rootInActiveWindow
-                            if (owned(current) && nodes(current).none { it.isVisibleToUser &&
-                                    it.viewIdResourceName?.substringAfterLast('/')?.startsWith("fixture_source_") == true }) {
-                                // A recreated screen must stay on this page (PR run 53099682795 fell back to the first one).
-                                val old = screens.lastActivity
-                                click("fixture recreate screen")
-                                val recreateUntil = SystemClock.uptimeMillis() + 15_000
-                                while (screens.lastActivity === old && SystemClock.uptimeMillis() < recreateUntil)
-                                    SystemClock.sleep(100)
-                                check(screens.lastActivity !== old) { "The fixture screen was not recreated" }
-                                click("fixture noise rows")
-                                find("디지털 무음 1건 · 잡음 가능성 1건 (원문 유지) · 원문 펼치기")
-                                find("synthetic weak whisper original")
-                                find("합성 안내 ×3")
-                                val noiseRoot = uiAutomation.rootInActiveWindow
-                                check(owned(noiseRoot) && nodes(noiseRoot).none { it.isVisibleToUser &&
-                                    it.text?.toString() == "synthetic digital silence original" })
-                                click("디지털 무음 1건 · 잡음 가능성 1건 (원문 유지) · 원문 펼치기")
-                                find("synthetic digital silence original")
-                                find("synthetic weak whisper original")
-                                return
-                            }
-                            SystemClock.sleep(100)
-                        }
-                        error("Revoked source rows remain visible")
+            waitForIdleSync()
+            click("fixture shadow samples")
+            for (theme in listOf("light", "dark", "large")) {
+                val plain = find("shadow_plain_$theme")
+                val shaded = find("shadow_applied_$theme")
+                check(plain.text?.toString() == "익명 : 한글 ABC!" &&
+                    shaded.text?.toString() == plain.text?.toString())
+                val a = Rect().also(plain::getBoundsInScreen)
+                val b = Rect().also(shaded::getBoundsInScreen)
+                check(a.height() > 0 && a.height() == b.height() && a.width() == b.width()) {
+                    "Decorative shadow changed text layout ($theme)"
+                }
+            }
+            click("fixture source rows")
+            fun checkRow(tag: String, text: String, token: Boolean): Rect {
+                val deadline = SystemClock.uptimeMillis() + 15_000
+                while (SystemClock.uptimeMillis() < deadline) {
+                    val root = uiAutomation.rootInActiveWindow
+                    val wrapper = nodes(root).firstOrNull {
+                        owned(it) && it.isVisibleToUser &&
+                            it.viewIdResourceName?.substringAfterLast('/') == "fixture_source_$tag"
                     }
+                    if (wrapper != null) {
+                        val tree = nodes(wrapper).filter { owned(it) && it.isVisibleToUser }.toList()
+                        val texts = tree.mapNotNull { it.text?.toString()?.trim() }
+                        if (text in texts) {
+                            val rowTag = if (token) "local_dictation_live_progress" else "local_dictation_live_preview"
+                            val row = tree.single { it.viewIdResourceName?.substringAfterLast('/') == rowTag }
+                            check(row.stateDescription?.toString() == (if (token) "속삭토큰" else "인식된 글자")) {
+                                "Row state mismatch ($tag)"
+                            }
+                            check(tree.none { it.isEditable || it.isClickable || it.actionList.any { action ->
+                                action.id == AccessibilityNodeInfo.ACTION_SET_TEXT ||
+                                    action.id == AccessibilityNodeInfo.ACTION_CLICK
+                            } })
+                            return Rect().also(row::getBoundsInScreen)
+                        }
+                    }
+                    SystemClock.sleep(100)
+                }
+                error("Expected exact synthetic shorthand row ($tag)")
+            }
+            fun awaitRowGone(tag: String, what: String) {
+                val deadline = SystemClock.uptimeMillis() + 15_000
+                while (SystemClock.uptimeMillis() < deadline) {
+                    val root = uiAutomation.rootInActiveWindow
+                    if (owned(root) && nodes(root).none { it.isVisibleToUser &&
+                            it.viewIdResourceName?.substringAfterLast('/') == "fixture_source_$tag" }) return
+                    SystemClock.sleep(100)
+                }
+                error("Synthetic shorthand row did not clear ($tag): $what")
+            }
+            val first = checkRow("a", "AQ", token = true)
+            val unknown = checkRow("unknown", "BA", token = true)
+            check(first.top < unknown.top)
+            click("fixture update first")
+            checkRow("a", "AQI", token = true)
+            checkRow("unknown", "BA", token = true)
+            // Recognized text takes the row and its token is not repeated beside it.
+            val longText = "첫째 테스트 " + "아주 긴 발언 ".repeat(12).trim()
+            click("fixture text and token swap")
+            checkRow("a", longText, token = false)
+            awaitRowGone("b", "an empty row draws nothing")
+            checkRow("unknown", "BA", token = true)
+            // Recognized text with unread glyphs beside it still shows no token.
+            click("fixture first token gap")
+            checkRow("a", longText, token = false)
+            checkRow("b", "둘째 테스트", token = false)
+            checkRow("unknown", "BA", token = true)
+            // The ended source row is removed; the others keep their order.
+            click("fixture first source ends")
+            awaitRowGone("a", "ended source row")
+            checkRow("b", "둘째 테스트", token = false)
+            checkRow("unknown", "BA", token = true)
+            click("fixture revoke sources")
+            val revokeUntil = SystemClock.uptimeMillis() + 15_000
+            while (SystemClock.uptimeMillis() < revokeUntil) {
+                val current = uiAutomation.rootInActiveWindow
+                if (owned(current) && nodes(current).none { it.isVisibleToUser &&
+                        it.viewIdResourceName?.substringAfterLast('/')?.startsWith("fixture_source_") == true }) {
+                    // A recreated screen must stay on this page (PR run 53099682795 fell back to the first one).
+                    val old = screens.lastActivity
+                    click("fixture recreate screen")
+                    val recreateUntil = SystemClock.uptimeMillis() + 15_000
+                    while (screens.lastActivity === old && SystemClock.uptimeMillis() < recreateUntil)
+                        SystemClock.sleep(100)
+                    check(screens.lastActivity !== old) { "The fixture screen was not recreated" }
+                    click("fixture noise rows")
+                    find("디지털 무음 1건 · 잡음 가능성 1건 (원문 유지) · 원문 펼치기")
+                    find("synthetic weak whisper original")
+                    find("합성 안내 ×3")
+                    val noiseRoot = uiAutomation.rootInActiveWindow
+                    check(owned(noiseRoot) && nodes(noiseRoot).none { it.isVisibleToUser &&
+                        it.text?.toString() == "synthetic digital silence original" })
+                    click("디지털 무음 1건 · 잡음 가능성 1건 (원문 유지) · 원문 펼치기")
+                    find("synthetic digital silence original")
+                    find("synthetic weak whisper original")
+                    return
                 }
                 SystemClock.sleep(100)
             }
-            error("Synthetic progress row did not clear")
+            error("Revoked source rows remain visible")
         } finally {
             removeMonitor(screens)
             runOnMainSync { (screens.lastActivity ?: fixture).finish() }

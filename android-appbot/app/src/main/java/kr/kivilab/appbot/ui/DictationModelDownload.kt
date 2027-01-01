@@ -24,70 +24,64 @@ import kotlinx.coroutines.withContext
 /** Downloads pinned data files only; no microphone, transcript, device ID or credentials. */
 internal object DictationModelDownload {
     private val lock = Mutex()
-    private val streamingLock = Mutex()
+    private val speakerLock = Mutex()
 
-    suspend fun prepare(context: Context): Boolean = withContext(Dispatchers.IO) {
+    /** Shipped dictation startup: ensure only the Silero VAD detector; never the whisper.cpp model. */
+    suspend fun prepare(context: Context): Boolean =
+        prepareRequired(context, DictationCanaryModels.defaultRequired)
+
+    private suspend fun prepareRequired(context: Context, required: List<OfflineWhisperSession.Model>): Boolean = withContext(Dispatchers.IO) {
         val check = { coroutineContext.ensureActive() }
         lock.withLock {
             val root = context.noBackupFilesDir.toPath().resolve("offline-models")
             try {
                 Files.createDirectories(root)
-                Files.isDirectory(root, NOFOLLOW_LINKS) &&
-                    ensure(root, DictationCanaryModels.asr, DictationCanaryModels.asrSource, check) &&
-                    ensure(root, DictationCanaryModels.vad, DictationCanaryModels.vadSource, check)
+                Files.isDirectory(root, NOFOLLOW_LINKS) && required.all { model ->
+                    when (model) {
+                        DictationCanaryModels.asr -> false // external ASR model: never downloaded
+                        DictationCanaryModels.vad -> ensure(root, model, DictationCanaryModels.vadSource, check)
+                        else -> false
+                    }
+                }
             } catch (_: IOException) { false }
             catch (_: SecurityException) { false }
         }
     }
 
-    /** Read exact pinned bytes off-main, per group. No downloads or native load. */
-    suspend fun liveFiles(context: Context): LiveModelFiles = withContext(Dispatchers.IO) {
-        val root = context.noBackupFilesDir.toPath().resolve("offline-models")
-        val wordState = DictationStreamEngine.verifiedFiles(context)
-        val speakerState = SpeakerEmbeddingEngine.verifiedFiles(context)
-        val permitted = { coroutineContext.ensureActive(); true }
-        LiveModelFiles(wordState, speakerState,
-            missingLiveFiles(root, DictationCanaryModels.stream, wordState, permitted) +
-                missingLiveFiles(root, listOf(DictationCanaryModels.speaker), speakerState, permitted))
+    /** Speaker print (CAM++, allowed separate analysis) file verification only; caller is off-main. */
+    suspend fun speakerFiles(context: Context): StreamModelIntegrity.FilesState = withContext(Dispatchers.IO) {
+        SpeakerEmbeddingEngine.verifiedFiles(context)
     }
 
-    /** Bytes received so far for the word model, else null (read by dictation_status). */
-    @Volatile var streamingBytes: Long? = null
-        private set
-
-    /** Existing owner tap only; unchanged words-first order and separate engine load. */
-    suspend fun prepareStreaming(context: Context, progress: (Int) -> Unit): Boolean = withContext(Dispatchers.IO) {
-        streamingLock.withLock {
+    /**
+     * Existing owner tap only: the separate CAM++ speaker print model. Never fetches a streaming
+     * ASR word model and never loads an ASR engine.
+     */
+    suspend fun prepareSpeaker(context: Context, progress: (Int) -> Unit): Boolean = withContext(Dispatchers.IO) {
+        speakerLock.withLock {
             val check = { coroutineContext.ensureActive() }
             val root = context.noBackupFilesDir.toPath().resolve("offline-models")
-            val missing = liveFiles(context).missing
+            val model = DictationCanaryModels.speaker
+            val state = SpeakerEmbeddingEngine.verifiedFiles(context)
+            val missing = if (state == StreamModelIntegrity.FilesState.INVALID_OR_MISSING)
+                missingLiveFiles(root, listOf(model), state) { coroutineContext.ensureActive(); true } else emptyList()
             val total = missing.sumOf { it.first.size }.coerceAtLeast(1)
-            val words = DictationCanaryModels.stream
-            val here = words.filterNot { it in missing }.sumOf { it.first.size }
             var done = 0L
-            val transferred = try {
+            val transferred = if (missing.isEmpty()) true else try {
+                progress(0)
                 Files.createDirectories(root)
-                missing.all { (model, source) ->
-                    val word = words.any { it.first == model }
-                    fun report(bytes: Long) {
-                        streamingBytes = if (word) here + bytes else null
-                        progress((bytes * 100 / total).toInt())
+                missing.all { (entry, source) ->
+                    val ok = lock.withLock {
+                        ensure(root, entry, source, check) { bytes -> progress((((done + bytes) * 100) / total).toInt()) }
                     }
-                    report(done)
-                    val ok = lock.withLock { ensure(root, model, source, check) { bytes -> report(done + bytes) } }
-                    if (ok) { done += model.size; report(done) }
+                    if (ok) { done += entry.size; progress(((done * 100) / total).toInt()) }
                     ok
                 }
             } catch (_: IOException) { false }
             catch (_: SecurityException) { false }
-            finally { streamingBytes = null }
-            val verified = liveFiles(context)
-            // Words work independently even if the optional speaker download fails.
-            if (verified.words == StreamModelIntegrity.FilesState.VERIFIED)
-                DictationStreamEngine.load(context.applicationContext)
-            if (verified.speaker == StreamModelIntegrity.FilesState.VERIFIED)
+            if (SpeakerEmbeddingEngine.verifiedFiles(context) == StreamModelIntegrity.FilesState.VERIFIED)
                 SpeakerEmbeddingEngine.load(context.applicationContext)
-            transferred && !verified.needsCheck
+            transferred && SpeakerEmbeddingEngine.verifiedFiles(context) != StreamModelIntegrity.FilesState.INVALID_OR_MISSING
         }
     }
 

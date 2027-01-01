@@ -74,7 +74,13 @@ internal fun HomeSdkTabs(
         val slot = openSlot ?: return@LaunchedEffect
         if (!BrowserController.consumeOpenSlot(slot)) return@LaunchedEffect
         onLeaveGuide()
-        if (slot > 1) BrowserController.selectExtraTab(slot)
+        if (slot > 1) {
+            // Closed since the tap: stay on the current tab instead of falling back to the SDK tab.
+            if (BrowserController.extraTabs.none { it.id == slot }) return@LaunchedEffect
+            // The owner tapped the card to work in this tab himself: hand the tab over at once.
+            BrowserController.takeExtraTab(slot)
+            BrowserController.selectExtraTab(slot)
+        }
         selected = if (slot == 1) -1 else slot
     }
     val extra = BrowserController.extraTabs
@@ -181,7 +187,7 @@ private fun statusWord(status: TabStatus): String = stringResource(when (status)
 })
 
 @Composable
-private fun SdkPage(activity: ComponentActivity, extraId: Int?) {
+internal fun SdkPage(activity: ComponentActivity, extraId: Int?) {
     val host = remember(activity) { FrameLayout(activity) }
     DisposableEffect(activity, host) {
         val restoreSecure = activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE == 0

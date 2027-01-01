@@ -7,6 +7,7 @@ import http.client
 import importlib.util
 import json
 import pathlib
+import re
 import sys
 import time
 import zipfile
@@ -54,7 +55,16 @@ REFUSALS += [("gh", "gh extension install cli/cli"), ("gh", "gh copilot suggest 
 # wkhippo is read-only: any verb but help, stats, list and search is refused by the tool itself
 REFUSALS += [("wkhippo", "wkhippo remember 비밀"), ("wkhippo", "wkhippo delete s1")]
 # the bundled tools reached by `exec <name>` directly (no shell): (tool, verb, text the answer carries)
-DIRECT = [("wkhippo", "stats", '"ok":true')]
+DIRECT = [("wkhippo", ["stats"], '"ok":true'), ("jq", ["-n", "40+2"], "42"), ("rg", ["--version"], "ripgrep"),
+          ("fd", ["--version"], "fd "), ("fzf", ["--version"], "0."), ("yq", ["-n", "40+2"], "42"), ("zip", ["-h"], "Zip 3.0"),
+          ("less", ["--version"], "less "), ("xz", ["--version"], "xz "), ("unxz", ["--version"], "xz "),
+          ("xzcat", ["--version"], "xz "), ("zstd", ["--version"], "Zstandard"), ("unzstd", ["--version"], "Zstandard"),
+          ("zstdcat", ["--version"], "1.6.0"), ("sqlite3", [":memory:", "select 40+2"], "42"),
+          ("openssl", ["list", "-providers"], "default"), ("ssh", ["-Q", "cipher"], "aes256"),
+          ("ssh-keygen", ["-Q", "-f", "none", "none"], "none"), ("scp", ["-3"], "usage: scp"),
+          ("kubectl", ["completion", "bash"], "kubectl"), ("gh", ["--version"], "gh version")]
+# (tool, arguments): the same guard refuses on the direct road
+DIRECT_REFUSALS = [("rg", ["--pre", "cat", "x"]), ("ssh", ["-oProxyCommand=id", "host"]), ("kubectl", ["edit", "cm", "x"])]
 # sqlite3 is built without the commands that start a program or load a library: (command, text it must not print)
 ABSENT = [("sqlite3 :memory: '.shell id'", "uid="), ("sqlite3 :memory: '.system id'", "uid="),
           ("sqlite3 :memory: '.load ./x'", "cannot open"), ("""sqlite3 :memory: '.output "|id"' 'select 1'""", "uid="),
@@ -151,19 +161,21 @@ def main():
         said = said or "task did not finish"
         passed += ok
         print(f"{'PASS' if ok else 'FAIL'} api{api} sqlite3 cannot: {command} -> {said.strip()[:200]}", flush=True)
-    for tool, verb, want in DIRECT:
-        said = follow(app.cli("exec", tool, verb), app.tool)
+    for tool, words, want in DIRECT + [(t, w, "refused") for t, w in DIRECT_REFUSALS]:
+        said = follow(app.cli("exec", tool, *words), app.tool)
         body, ok = "", False
         if said is not None:
             try:
                 answer = json.loads(said)
                 body = answer.get("stdout", "") + answer.get("stderr", "")
-                ok = bool(answer.get("ok")) and answer.get("bundled") == tool and want in body
+                # scp without files and a file that is not there end with an error: the program's own text is the proof
+                fails = want == "refused" or tool in ("scp", "ssh-keygen")
+                ok = bool(answer.get("ok")) != fails and answer.get("bundled") == tool and want in body
             except ValueError:
                 body = said
         passed += ok
-        print(f"{'PASS' if ok else 'FAIL'} api{api} exec {tool} {verb}: {(body.strip()[:200] or str(said)[:200])}", flush=True)
-    total = len(ROWS) + len(REFUSALS) + len(ABSENT) + len(DIRECT)
+        print(f"{'PASS' if ok else 'FAIL'} api{api} exec {tool} {' '.join(words)}: {(body.strip()[:200] or str(said)[:200])}", flush=True)
+    total = len(ROWS) + len(REFUSALS) + len(ABSENT) + len(DIRECT) + len(DIRECT_REFUSALS)
     print(f"RESULT api{api} {passed}/{total}")
     return 0 if passed == total else 1
 
@@ -196,6 +208,11 @@ def check_rows():
     missing = names - {row[0] for row in ROWS}
     if missing:
         raise SystemExit(f"FAIL: linked names without a row: {sorted(missing)}")
+    source = (HERE.parents[1] / "app/src/main/java/kr/kivilab/appbot/ExecTool.kt").read_text(encoding="utf-8")
+    direct = set(re.findall(r'"([^"]+)"', re.search(r"DIRECT_BUNDLED: Set<String> = setOf\((.*?)\)", source, re.S).group(1)))
+    if direct != names | {"gh"} or direct != {row[0] for row in DIRECT}:
+        raise SystemExit(f"FAIL: `exec <name>` and the linked names differ: {sorted(direct ^ (names | {'gh'}))}, "
+                         f"without a direct row: {sorted(direct ^ {row[0] for row in DIRECT})}")
     print(f"PASS: every linked name has a row ({len(names)} names, {len(ROWS)} rows)")
     return 0
 

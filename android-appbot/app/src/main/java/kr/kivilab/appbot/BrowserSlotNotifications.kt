@@ -117,7 +117,7 @@ internal object BrowserSlotNotifications {
         val nm = manager(ctx) ?: return
         val change = BrowserSlotNotificationCore.apply(state, event)
         if (!isEnabled(ctx) || !channelOpen(ctx, nm)) {
-            // Take down whatever is on screen but keep the model, so a later change posts again.
+            // Take down whatever is on screen and clear the model with its card epochs: no cards or actions left over.
             val ids = state.slots.keys.map { BrowserSlotNotificationCore.idOf(it) } + BrowserSlotNotificationCore.summaryId()
             for (id in ids) runCatching { nm.cancel(id) }
             epochs.clearAll()

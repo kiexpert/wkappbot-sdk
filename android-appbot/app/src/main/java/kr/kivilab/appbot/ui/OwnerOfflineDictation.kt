@@ -9,9 +9,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Runs the actual on-device capture/decoder/archive graph when explicitly handed
+ * Runs the actual on-device capture/acoustic/archive graph when explicitly handed
  * a current, system-authorized microphone foreground session. Does not start a
  * service, obtain a permission, publish a notice, or expose text to the keyboard.
+ *
+ * Shipped path: wkhush acoustic only. No external ASR/sentence model, whisper.cpp
+ * session, live word engine, review overlay or fusion can be opened from here —
+ * there is no opt-in flag to pass.
  */
 internal class OwnerOfflineDictation private constructor() {
     private val stopping = AtomicBoolean(false)
@@ -20,8 +24,6 @@ internal class OwnerOfflineDictation private constructor() {
     private val startupDiagnostic = AtomicReference<StereoCaptureContract.StartupDiagnostic?>()
     fun currentStereoStartupDiagnostic(): StereoCaptureContract.StartupDiagnostic? =
         startupDiagnostic.get().takeUnless { stopping.get() }
-    private val activeDecoder = AtomicReference<OfflineWhisperSession?>()
-    private val activeFinalPool = AtomicReference<TrackFinalPool?>()
     private val activeCapture = AtomicReference<DictationCaptureLifecycle.Capture?>()
     private val activeGraph = AtomicReference<OfflineDictationPipeline?>()
     // Actual VAD progress and recognized prefixes share one utterance snapshot.
@@ -33,10 +35,8 @@ internal class OwnerOfflineDictation private constructor() {
     private val streamDiagnostics = StreamRecognitionDiagnostics(currentRoute = {
         activeGraph.get()?.routeForPresentation()?.takeUnless { stopping.get() }
     })
-    private val activeReview = AtomicReference<WhisperReviewStore.Capture?>()
     // App-private clip ring worker: saves the audio of archived sentences off the capture thread.
     private val activeClipRing = AtomicReference<DictationClipArchiver?>()
-    private val activeRankAdvisory = AtomicReference<Rank15AdvisoryWorker?>()
     private val activeLocalRank15 = AtomicReference<Rank15LocalCaptureOutput?>()
     /** Anonymous voice numbers of this capture only; forgotten when it stops. */
     private val speakers = LiveUtteranceSpeakers(embed = SpeakerEmbeddingEngine::embed)
@@ -97,11 +97,7 @@ internal class OwnerOfflineDictation private constructor() {
         presentation.stop()
         SavedSentenceSpeakers.current.settle() // before the voices are forgotten
         speakers.close()
-        activeRankAdvisory.getAndSet(null)?.close()
         activeLocalRank15.getAndSet(null)?.close()
-        activeReview.getAndSet(null)?.close()
-        activeDecoder.get()?.stop()
-        activeFinalPool.get()?.cancel()
     }
 
     companion object {
@@ -110,12 +106,10 @@ internal class OwnerOfflineDictation private constructor() {
             ownerRequested: Boolean,
             visibleAtRequest: Boolean,
             microphoneFgsCurrent: () -> Boolean,
-            model: OfflineWhisperSession.Model,
             vadModel: OfflineWhisperSession.Model,
             worker: Executor,
             onListening: () -> Unit,
             afterClose: () -> Unit,
-            trackProof: TrackFinalPool.DeviceProof? = null,
         ): OwnerOfflineDictation? {
             val app = context.applicationContext
             val run = OwnerOfflineDictation()
@@ -136,17 +130,14 @@ internal class OwnerOfflineDictation private constructor() {
                     try {
                         if (!permitted()) return@execute
                         val root = app.noBackupFilesDir.toPath().resolve("offline-models")
-                        val availableDetector = OfflineSileroDetector.open(root, vadModel, permitted)
-                            ?: return@execute
-                        ownedDetector = availableDetector
-                        val decoder = OfflineWhisperSession.open(
-                            root, model, permitted,
-                        ) ?: return@execute
-                        run.activeDecoder.set(decoder)
-                        val trackPool = trackProof?.let { TrackFinalPool.open(app,root,model,permitted,it) }
-                        run.activeFinalPool.set(trackPool)
-                        DictationStreamEngine.load(app)
-                        DictationWindowEngine.load(app)
+                        // Silero VAD is an optional metric only: a missing/corrupt model or a native open
+                        // failure never blocks dictation start or the wkhush token collection.
+                        val vadMetric = try {
+                            OfflineSileroDetector.open(root, vadModel, permitted)
+                        } catch (_: RuntimeException) { null }
+                        catch (_: LinkageError) { null }
+                        ownedDetector = vadMetric
+                        // Voice print is a separate, allowed analysis beside the wkhush acoustic path.
                         SpeakerEmbeddingEngine.load(app)
                         if (!permitted()) return@execute
                         val results = privateOfflineDictationResults(app)
@@ -165,9 +156,6 @@ internal class OwnerOfflineDictation private constructor() {
                             onDiagnostic = { run.startupDiagnostic.set(it) }) { run.stereoMode.set(it) } ?: return@execute
                         source = recorder
                         if (!permitted()) return@execute
-                        val review = WhisperReviewStore.current.beginAuthorizedDefault(permitted)
-                        run.activeReview.set(review)
-                        if (!permitted()) return@execute
                         // Explicit owner-enabled capture and current microphone FGS only.
                         // Private observation setup is asynchronous; never wait for its DB.
                         val localRank15 = Rank15LocalCaptureOutput.open(app) {
@@ -175,8 +163,6 @@ internal class OwnerOfflineDictation private constructor() {
                         }
                         run.activeLocalRank15.set(localRank15)
                         if (!permitted()) { run.activeLocalRank15.getAndSet(null)?.close(); return@execute }
-                        // Default metadata within the already authorized session selects one lexical-probe decode, never a second live decode.
-                        // Continuous capture is not quiescent: do not retain retry PCM or invoke retry here.
                         lateinit var graph: OfflineDictationPipeline
                         fun timingRoute(): OfflineDictationResults.Route? = graph.routeForPresentation()
                         fun <T> measure(stage: DictationWorkerTiming.Stage, count: Int, work: () -> T): T {
@@ -184,63 +170,33 @@ internal class OwnerOfflineDictation private constructor() {
                             return run.workerTiming.measure(stage, count,
                                 { route != null && timingRoute() === route }, work)
                         }
-                        val canary = review?.let {
-                            // Current lexical probe is not syllable aligned. Qualification and
-                            // a trusted provider are both required; no production provider yet.
-                            val alignment = Rank15AdvisoryContract.productionAlignment()
-                            val rank = if (Rank15AdvisoryContract.productQualified() && alignment != null)
-                                Rank15AdvisoryWorker(Rank15AdvisoryContract.bundled, permitted) {
-                                    Rank15AdvisoryContract.BundledEngine.open(
-                                        { app.assets.open(Rank15PublicCandidateBundle.ASSET_PATH) },
-                                        { app.assets.open(Rank15ObservationArchive.ASSET_PATH) },
-                                    )
-                                } else null
-                            run.activeRankAdvisory.set(rank)
-                            if (!permitted()) run.activeRankAdvisory.getAndSet(null)?.close()
-                            DeferredReviewCanary(true, permitted, retryThreshold = .55,
-                                review = it, retainRetryPcm = false,
-                                measureAcoustic = { count, work ->
-                                    measure(DictationWorkerTiming.Stage.ACOUSTIC_HINT, count, work)
-                                }, rankAdvisory = rank, rankAlignment = alignment)
-                        }
                         DictationBacklog.level = DictationBacklogMonitor.Level.KEEPING_UP
+                        val onProgress: (DictationLiveProgress?) -> Unit = { progress ->
+                            run.presentation.progress(graph.routeForPresentation(), progress)
+                        }
+                        val onVoice: (ShortArray, Boolean) -> Unit = { pcm, ended ->
+                            val utterance = run.presentation.current()?.ordinal
+                            if (utterance != null && permitted() && SpeakerEmbeddingEngine.ready) run.speakers.voice(utterance, pcm, ended)
+                            else pcm.fill(0)
+                        }
+                        // The one shipped recognizer: pure wkhush acoustic path. Boundaries come from the
+                        // frame's physical rhythm; Silero is only an optional probability metric. No decode,
+                        // probe, preview, live-text engine, review overlay or fusion hook exists here.
+                        val recognizer = DictationRecognizerComposition.wkhushOnly(
+                            vadMetric = vadMetric,
+                            retainLeadingAudio = true,
+                            onProgress = onProgress, onVoice = onVoice,
+                            onVadProbability = DictationLiveStats.current::vadProbability,
+                            wrapDetector = { detector ->
+                                MeasuredVadDetector(detector) { work ->
+                                    measure(DictationWorkerTiming.Stage.VAD, DictationPcmRing.FRAME_SAMPLES, work)
+                                }
+                            })
                         graph = OfflineDictationPipeline(results, controller, owner, recorder, permitted,
-                            BoundedOfflineUtterance(MeasuredVadDetector(availableDetector) { work ->
-                                measure(DictationWorkerTiming.Stage.VAD, DictationPcmRing.FRAME_SAMPLES, work)
-                            }, { pcm, count ->
-                                measure(DictationWorkerTiming.Stage.PLAIN_ASR, count) { decoder.decodeReviewOnly(pcm, count) }
-                            }, { pcm, count ->
-                                measure(DictationWorkerTiming.Stage.LEXICAL_ASR, count) { decoder.probeLexicalReview(pcm, count) }
-                            }, retainLeadingAudio = true,
-                                onWeakCandidate = { if (graph.routeForPresentation() != null) review?.noteAcousticCandidate() },
-                                onProgress = { progress ->
-                                    run.presentation.progress(graph.routeForPresentation(), progress)
-                                },
-                                livePreview = LiveWordPreviewCadence(
-                                    decode = { pcm, count ->
-                                        measure(DictationWorkerTiming.Stage.LIVE_PREVIEW, count) { decoder.decodeLivePrefix(pcm, count) }
-                                    },
-                                    canAttempt = { (permitted() && graph.canPreviewNow()).also(run.streamDiagnostics::fallbackCheck) },
-                                ),
-                                // Word-by-word row while the model is present; the Whisper preview above stays the fallback.
-                                liveStream = CountedLiveWordStream(StreamingLiveWords(run.streamDiagnostics) {
-                                    // A model downloaded while listening is picked up at one of the next utterances.
-                                    if (permitted()) DictationWindowEngine.current(app) ?: DictationStreamEngine.current() else null
-                                },
-                                    DictationLiveStats.current),
-                                deferFinals = true,
-                                onLiveTail = { tail ->
-                                    graph.publishTail(tail)
-                                    run.presentation.advanced(graph.waitingRouteForPresentation(), graph.currentLivePreview())
-                                },
-                                onVoice = { pcm, ended ->
-                                    val utterance = run.presentation.current()?.ordinal
-                                    if (utterance != null && permitted() && SpeakerEmbeddingEngine.ready) run.speakers.voice(utterance, pcm, ended)
-                                    else pcm.fill(0)
-                                },
-                                lateWords = run.presentation::lateWords), canary,
+                            recognizer,
                             asynchronousCapture = true,
-                            asyncFinals = true,
+                            // No deferred final decode exists on the wkhush-only path: there is no final queue to feed.
+                            asyncFinals = false,
                             onFinalWaiting = run.presentation::hold,
                             onFinalDone = run.presentation::release,
                             onFinalText = run.presentation::finalized,
@@ -251,14 +207,10 @@ internal class OwnerOfflineDictation private constructor() {
                             },
                             onSubmitted = DictationLiveStats.current::submitted,
                             onReason = DictationLiveStats.current::reason,
-                            onFusion = DictationLiveStats.current::fusion,
                             onRepeatCollapsed = DictationLiveStats.current::repeatCollapsed,
                             onBacklog = { DictationBacklog.level = it },
                             onCaptureEnded = { run.requestStop() },
                             workerTiming = run.workerTiming,
-                            trackFinalConfig = trackPool?.config { key ->
-                                run.presentation.heldOrdinal(key)?.let(run.speakers::confirmedOf)
-                            },
                             // A timed-out final falls back to the row's words as they show now, late words included.
                             liveTextNow = run.presentation::waitingText,
                             candidateOutput = localRank15,
@@ -285,7 +237,6 @@ internal class OwnerOfflineDictation private constructor() {
                                 graph.waitingRouteForPresentation().takeIf { permitted() },
                                 graph.currentLivePreview().takeIf { permitted() },
                             )
-                            canary?.drainRankAdvisory()
                             DictationLiveStats.current.observe(run.presentation, permitted(), run.speakers::of)
                             if (!notified && controller.state == DictationCaptureLifecycle.State.LISTENING) {
                                 onListening()
@@ -316,12 +267,10 @@ internal class OwnerOfflineDictation private constructor() {
                                     capture?.let { lifecycle?.stop(it) }
                                     run.activeCapture.set(null)
                                 } finally {
-                                    try { run.activeFinalPool.getAndSet(null)?.close() } finally {
-                                        run.activeDecoder.getAndSet(null)?.close()
-                                    }
+                                    ownedDetector?.close()
                                 }
                             } finally {
-                                try { ownedDetector?.close() } finally { afterClose() }
+                                afterClose()
                             }
                         }
                     }

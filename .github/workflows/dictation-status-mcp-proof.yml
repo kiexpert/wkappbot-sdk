@@ -12,6 +12,7 @@ on:
       - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/WkHushCaptureTracker.kt'
       - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/AsyncDictationPump.kt'
       - 'android-appbot/scripts/dictation-native/build-wkhush.sh'
+      - 'android-appbot/scripts/dictation-native/ci-wkhush.sh'
       - 'experiments/wk-shorthand-cpp/**'
       - 'android-appbot/app/src/main/java/kr/kivilab/appbot/ui/*Speaker*'
 permissions:
@@ -66,18 +67,29 @@ jobs:
           sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends ninja-build
           python -m pip install --timeout 30 --retries 2 -r android-appbot/scripts/dictation-real-guide-e2e/requirements.txt
       - name: Build both x86_64 engines and the debug APK
+        env:
+          # A request job gets no core token: the in-repo source builds the tracker, and without it the proof runs without one.
+          WKHUSH_ALLOW_STUB: "1"
         run: |
           set -euo pipefail
           [[ -d "$ANDROID_HOME/ndk/27.2.12479018" ]] || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
           ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash android-appbot/scripts/dictation-stream/prepare.sh "$RUNNER_TEMP/real-jni" x86_64
           ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash android-appbot/scripts/dictation-stream/real-audio-proof/build-whisper-x86_64.sh "$RUNNER_TEMP/real-jni"
-          sha="$(bash android-appbot/scripts/dictation-native/build-wkhush.sh "$ANDROID_NDK_LATEST_HOME" "$RUNNER_TEMP/wkhush-jni" x86_64)"
-          [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
+          state="$RUNNER_TEMP/wkhush.env"
+          bash android-appbot/scripts/dictation-native/ci-wkhush.sh "$ANDROID_NDK_LATEST_HOME" "$RUNNER_TEMP/wkhush-jni" x86_64 "$state"
+          source "$state"
+          extra=()
+          if [[ -n "${WK_WKHUSH_SHA:-}" ]]; then
+            extra+=("-PwkWkHushDebugJniDir=$RUNNER_TEMP/wkhush-jni" "-PwkWkHushDebugJniSha256=$WK_WKHUSH_SHA")
+          else
+            echo "::notice::WkHush JNI was not staged in this run; this proof covers the APK without the WkHush tracker, not its recognition"
+          fi
           cd android-appbot
-          gradle :app:assembleDebug --no-daemon "-PwkDictationRealAudioProofLibDir=$RUNNER_TEMP/real-jni" \
-            "-PwkWkHushDebugJniDir=$RUNNER_TEMP/wkhush-jni" "-PwkWkHushDebugJniSha256=$sha"
-          got="$(unzip -p app/build/outputs/apk/debug/app-debug.apk lib/x86_64/libwk_shorthand_jni.so | sha256sum | cut -d' ' -f1)"
-          [[ "$got" == "$sha" ]]
+          WKHUSH_WASM_SHIM="${WK_WKHUSH_SHIM:-}" gradle :app:assembleDebug --no-daemon "-PwkDictationRealAudioProofLibDir=$RUNNER_TEMP/real-jni" "${extra[@]}"
+          if [[ -n "${WK_WKHUSH_SHA:-}" ]]; then
+            got="$(unzip -p app/build/outputs/apk/debug/app-debug.apk lib/x86_64/libwk_shorthand_jni.so | sha256sum | cut -d' ' -f1)"
+            [[ "$got" == "$WK_WKHUSH_SHA" ]]
+          fi
       - name: Enable KVM and keep the emulator gRPC port on loopback
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -165,18 +177,29 @@ jobs:
           sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends ninja-build
           python -m pip install --timeout 30 --retries 2 -r android-appbot/scripts/dictation-real-guide-e2e/requirements.txt
       - name: Build both x86_64 engines and the debug APK
+        env:
+          # A request job gets no core token: the in-repo source builds the tracker, and without it the proof runs without one.
+          WKHUSH_ALLOW_STUB: "1"
         run: |
           set -euo pipefail
           [[ -d "$ANDROID_HOME/ndk/27.2.12479018" ]] || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
           ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash android-appbot/scripts/dictation-stream/prepare.sh "$RUNNER_TEMP/real-jni" x86_64
           ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash android-appbot/scripts/dictation-stream/real-audio-proof/build-whisper-x86_64.sh "$RUNNER_TEMP/real-jni"
-          sha="$(bash android-appbot/scripts/dictation-native/build-wkhush.sh "$ANDROID_NDK_LATEST_HOME" "$RUNNER_TEMP/wkhush-jni" x86_64)"
-          [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
+          state="$RUNNER_TEMP/wkhush.env"
+          bash android-appbot/scripts/dictation-native/ci-wkhush.sh "$ANDROID_NDK_LATEST_HOME" "$RUNNER_TEMP/wkhush-jni" x86_64 "$state"
+          source "$state"
+          extra=()
+          if [[ -n "${WK_WKHUSH_SHA:-}" ]]; then
+            extra+=("-PwkWkHushDebugJniDir=$RUNNER_TEMP/wkhush-jni" "-PwkWkHushDebugJniSha256=$WK_WKHUSH_SHA")
+          else
+            echo "::notice::WkHush JNI was not staged in this run; this proof covers the APK without the WkHush tracker, not its recognition"
+          fi
           cd android-appbot
-          gradle :app:assembleDebug --no-daemon "-PwkDictationRealAudioProofLibDir=$RUNNER_TEMP/real-jni" \
-            "-PwkWkHushDebugJniDir=$RUNNER_TEMP/wkhush-jni" "-PwkWkHushDebugJniSha256=$sha"
-          got="$(unzip -p app/build/outputs/apk/debug/app-debug.apk lib/x86_64/libwk_shorthand_jni.so | sha256sum | cut -d' ' -f1)"
-          [[ "$got" == "$sha" ]]
+          WKHUSH_WASM_SHIM="${WK_WKHUSH_SHIM:-}" gradle :app:assembleDebug --no-daemon "-PwkDictationRealAudioProofLibDir=$RUNNER_TEMP/real-jni" "${extra[@]}"
+          if [[ -n "${WK_WKHUSH_SHA:-}" ]]; then
+            got="$(unzip -p app/build/outputs/apk/debug/app-debug.apk lib/x86_64/libwk_shorthand_jni.so | sha256sum | cut -d' ' -f1)"
+            [[ "$got" == "$WK_WKHUSH_SHA" ]]
+          fi
       - name: Enable KVM and keep the emulator gRPC port on loopback
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

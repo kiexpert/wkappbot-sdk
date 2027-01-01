@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kr.kivilab.appbot.BuildConfig
 import kr.kivilab.appbot.DeviceChecks
 import kr.kivilab.appbot.McpServer
@@ -18,7 +19,9 @@ import kr.kivilab.appbot.McpServer
 internal object DictationAutoStartup {
     private const val PREFS = "dictation_preferences"
     private const val ENABLED = "start_on_open"
-    internal enum class Setup { IDLE, MODELS, CONNECTION, FAILED_MODEL, FAILED_START }
+    /** Removed external-ASR opt-in key; kept only so a leftover value is deleted, never read as activation. */
+    private const val LEGACY_EXTERNAL_ASR = "external_asr_opt_in"
+    internal enum class Setup { IDLE, MODELS, CONNECTION, FAILED_START }
     var setup by mutableStateOf(Setup.IDLE)
         private set
     var revision by mutableStateOf(0)
@@ -49,11 +52,18 @@ internal object DictationAutoStartup {
         McpServer.instance?.stopDictationCanary()
     }
 
+    /** Fail-closed: a leftover `external_asr_opt_in` value from an older build is removed, never read as activation. */
+    fun clearLegacyExternalAsr(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.contains(LEGACY_EXTERNAL_ASR)) prefs.edit().remove(LEGACY_EXTERNAL_ASR).apply()
+    }
+
     @Composable
     fun Run(owner: ComponentActivity, foreground: Boolean) {
         val request = revision
         LaunchedEffect(owner, foreground, request) {
             try {
+                clearLegacyExternalAsr(owner)
                 if (!BuildConfig.OFFLINE_DICTATION || !foreground || !enabled(owner) ||
                     !McpServer.offlineDictationEngineAvailable() ||
                     owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
@@ -63,9 +73,11 @@ internal object DictationAutoStartup {
                     return@LaunchedEffect
                 }
                 setup = Setup.MODELS
-                if (!DictationCanaryModels.prepareInstalled(owner.applicationContext)) {
-                    if (revision == request && enabled(owner)) setup = Setup.FAILED_MODEL
-                    return@LaunchedEffect
+                // Silero VAD is an optional metric only: its model preparation runs in the background and a
+                // missing/corrupt model or failed download never blocks dictation start.
+                launch {
+                    try { DictationCanaryModels.prepareInstalled(owner.applicationContext) }
+                    catch (_: RuntimeException) { }
                 }
 
                 if (!DictationStartupPolicy.mayContinue(request, revision, enabled(owner))) return@LaunchedEffect

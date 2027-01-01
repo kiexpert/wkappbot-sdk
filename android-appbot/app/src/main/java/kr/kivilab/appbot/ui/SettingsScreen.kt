@@ -126,7 +126,6 @@ fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
             }
             item { Text(stringResource(R.string.settings_devtools_title), style = MaterialTheme.typography.titleMedium) }
             item { SkillsLockPairingCard() }
-            item { AiBellNudgeCard() }
             item { WkadbCard() }
             item { RuntimeCard() }
             item { DictationClipRingCard() }

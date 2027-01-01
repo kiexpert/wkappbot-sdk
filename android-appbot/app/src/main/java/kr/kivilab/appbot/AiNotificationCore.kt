@@ -29,6 +29,8 @@ internal class AiNotificationCore(
     onNoticeWake: (NoticeTarget) -> Unit = {},
     clock: () -> Long = System::currentTimeMillis,
     private val watch: ((AiPairing, String, JSONObject) -> JSONObject)? = null,
+    /** Wake path for a newly queued ai_send message: the bell nudge on the phone, nothing by default in this core. */
+    onMessageWake: (NoticeTarget) -> Unit = {},
 ) {
     /** Optional long-poll argument of receive (same name as a11y_wait's). */
     /** Optional caller name (display, and the seat of a caller without a session header). */
@@ -55,7 +57,7 @@ internal class AiNotificationCore(
     }
 
     /** Sessions that read on-load; see [NoticeFollow]. */
-    val follow: NoticeFollow by lazy { NoticeFollow(this, events, store, screen, onNoticeWake, clock) }
+    val follow: NoticeFollow by lazy { NoticeFollow(this, events, store, screen, onNoticeWake, clock, onMessageWake) }
 
     fun rememberClient(session: String, clientName: String?) {
         val name = clientName?.filter { !it.isISOControl() }?.trim()?.take(40)?.takeIf { it.isNotEmpty() } ?: return
@@ -124,6 +126,11 @@ internal class AiNotificationCore(
     }
 
     fun observe(pairing: AiPairing) = mailbox.seen(pairing.id, pairing.name, pairing.id)
+
+    /** The authenticated pairing of this credential and the mailbox address of its session seat [session] (null when unpaired or no seat). */
+    data class OwnerScope(val pairingId: String, val recipientId: String?)
+    fun ownerScope(token: String, base: String?, session: String?): OwnerScope? =
+        withCaller(token, base) { p -> OwnerScope(p.id, session?.takeIf { it.isNotBlank() }?.let { mailbox.addressOf(p.id, it) }) }
 
     fun <T> withCaller(token: String, base: String?, task: (AiPairing) -> T): T? = resolver.withCaller(token, base, task)
 

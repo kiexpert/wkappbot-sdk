@@ -28,9 +28,6 @@ import kr.kivilab.appbot.ui.DictationBacklog
 import kr.kivilab.appbot.ui.DictationForegroundGate
 import kr.kivilab.appbot.ui.DictationLiveReport
 import kr.kivilab.appbot.ui.DictationLiveStats
-import kr.kivilab.appbot.ui.DictationModelDownload
-import kr.kivilab.appbot.ui.DictationStreamEngine
-import kr.kivilab.appbot.ui.DictationWindowEngine
 import kr.kivilab.appbot.ui.AndroidDictationClipRing
 import kr.kivilab.appbot.ui.PrivateDictationArchive
 import kr.kivilab.appbot.ui.DictationStatus
@@ -298,21 +295,19 @@ class McpServer : Service() {
     /** Recognized words follow the owner's one content-reading switch, "MCP 창 캡처 허용" ([WindowCapture]); off by default. */
     private fun dictationDetail(sentences: Int, queueLost: Boolean): JSONObject {
         val ctx = applicationContext
-        val window = DictationWindowEngine.current() != null
-        val models = (if (window) DictationCanaryModels.window else DictationCanaryModels.stream).map { it.first }
-        val root = ctx.noBackupFilesDir.resolve("offline-models")
-        val present = models.sumOf { m -> root.resolve(m.sha256 + ".model").takeIf { it.isFile && it.length() == m.size }?.length() ?: 0L }
-        val total = models.sumOf { it.size }
         val saved = runCatching {
             if (sentences == 0) emptyList() else PrivateDictationArchive.openExisting(ctx)?.use { it.recent(sentences) }.orEmpty()
                 .map { DictationLiveReport.Sentence(it.spokenAt(), it.displayedText()) }
         }.getOrNull()
         // Counts, bytes and newest file name of the app-private clip ring only; never audio or clip text.
         val clips = runCatching { AndroidDictationClipRing.readSummary(ctx) }.getOrNull()
+        // Shipped wkhush-only policy: no external sentence model is part of the session; report none,
+        // not the stream/whisper files that may sit on disk or leftover legacy settings.
+        val liveModel = DictationLiveReport.Model(null, 0L, 0L, false, DictationLiveReport.MODEL_ID)
         val inputs = DictationLiveReport.Inputs(
-            DictationLiveReport.Model(DictationModelDownload.streamingBytes, present, total, present == total,
-                if (window) DictationWindowEngine.MODEL_ID else DictationLiveReport.MODEL_ID),
-            window || DictationStreamEngine.current() != null, dictationCanaryPhase == DictationForegroundGate.Phase.ACTIVE, dictationStereoMode(),
+            liveModel,
+            false,
+            dictationCanaryPhase == DictationForegroundGate.Phase.ACTIVE, dictationStereoMode(),
             DictationBacklog.level, queueLost, DictationLiveStats.current.snapshot(), saved, BuildConfig.VERSION_CODE.toLong(),
             System.currentTimeMillis(), clips)
         return DictationLiveReport.json(inputs) { if (WindowCapture.enabled(ctx)) WindowCapture.generation(ctx) else null }
@@ -335,7 +330,7 @@ class McpServer : Service() {
         val owner = OwnerOfflineDictation.start(
             context = this, ownerRequested = true, visibleAtRequest = true,
             microphoneFgsCurrent = { instance === this && dictationNoticeVisible && dictationGate.authorized(token) },
-            model = DictationCanaryModels.asr, vadModel = DictationCanaryModels.vad, worker = executor,
+            vadModel = DictationCanaryModels.vad, worker = executor,
             onListening = { notifyHandler.post { dictationGate.ready(token) } },
             afterClose = {
                 executor.shutdown()

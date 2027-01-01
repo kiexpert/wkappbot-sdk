@@ -28,6 +28,7 @@ import kr.kivilab.appbot.ui.DictationLiveStrip
 import kr.kivilab.appbot.ui.DictationCompactFeed
 import kr.kivilab.appbot.ui.DictationCompactGuideHeader
 import kr.kivilab.appbot.ui.DictationGuidePresentation
+import kr.kivilab.appbot.ui.DictationShorthandPresentation
 import kr.kivilab.appbot.ui.dictationMemoStyle
 import kr.kivilab.appbot.ui.DictationForegroundGate
 import kr.kivilab.appbot.ui.DictationBacklogMonitor
@@ -39,7 +40,9 @@ import kr.kivilab.appbot.ui.HomeDictationCardFrame
 import kr.kivilab.appbot.ui.LocalCaptionPreview
 
 /** Actual production row renderer, synthetic provider observations only.
- * This is not an ASR or diarization test; never starts microphone or accesses user data. */
+ * This is not an ASR or diarization test; never starts microphone or accesses user data.
+ * Since 2027-01-02 each row shows pure shorthand only: recognized text (stable) or the
+ * whisper-token code of unread audio. A recognized row never repeats its token beside it. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun DebugDictationMultiSourceFixture() {
@@ -50,21 +53,21 @@ internal fun DebugDictationMultiSourceFixture() {
     fun progress(vararg values: String) = DictationLiveProgress.collecting(5, values[revision])
     val a = DictationLiveRows.Row("fixture-a", when (revision) {
         0 -> view("첫째 준비")
-        1 -> view("첫째 준비", " 완료")
-        2 -> view("첫째 전송", " 시작")
+        1 -> view("첫째 준비 완료")
+        2 -> view("첫째 전송 시작")
         else -> view("")
     }, if (revision < 3) progress("▂", "▃", "▄") else null, active, trackId = "track-a")
     val d = DictationLiveRows.Row("fixture-d", when (revision) {
         0 -> view("셋째 확인")
-        1 -> view("셋째 장치", " 점검")
-        else -> view("셋째 점검", " 완료")
+        1 -> view("셋째 장치 점검")
+        else -> view("셋째 점검 완료")
     }, if (revision < 3) progress("⠁", "⠃", "⠇") else DictationLiveProgress.collecting(5, "⠇"), active, trackId = "track-d")
     val unknown = DictationLiveRows.Row(null, view(""),
         DictationLiveProgress.unclassified("▁"), active, trackId = "track-b")
     val provisional = DictationLiveRows.Row(null, view("둘째 연결", " 중"),
         progress = DictationLiveProgress.collecting(5, "▂"), sourceState = active,
         trackId = "track-b", provisionalStreamId = "fixture-b", speakerCandidate = true)
-    val confirmed = DictationLiveRows.Row("fixture-c", view("둘째 연결", " 완료"),
+    val confirmed = DictationLiveRows.Row("fixture-c", view("둘째 연결 완료"),
         progress = DictationLiveProgress.collecting(5, "⡇"), sourceState = active,
         trackId = "track-b", provisionalStreamId = "fixture-b", speakerLabel = "화자 3")
     // Include old snapshots deliberately to exercise de-duplication on attachment/reassignment.
@@ -80,9 +83,11 @@ internal fun DebugDictationMultiSourceFixture() {
     val displayRows = aliases.project(snapshot)
     val renderLive: @Composable (DictationLiveRows.Row) -> Unit = { row ->
         val suffix = row.displayStreamId ?: "unassigned"
-        Box(Modifier.fillMaxWidth().testTag("fixture_multi_row_$suffix")) {
-            DictationLiveSourceRow(row, dictationMemoStyle(compact),
-                unassignedTail = snapshot.unassignedTail()?.takeIf { it.hostKey == row.key }?.progress)
+        val tail = snapshot.unassignedTail()?.takeIf { it.hostKey == row.key }?.progress
+        if (DictationShorthandPresentation.liveLine(row, tail) != null) {
+            Box(Modifier.fillMaxWidth().testTag("fixture_multi_row_$suffix")) {
+                DictationLiveSourceRow(row, dictationMemoStyle(compact), unassignedTail = tail)
+            }
         }
     }
     Surface {
@@ -90,10 +95,8 @@ internal fun DebugDictationMultiSourceFixture() {
             if (compact) {
                 HomeDictationCardFrame("합성 가이드 화면 QA", null, header = {
                     DictationCompactGuideHeader("합성 가이드 화면 QA", DictationGuidePresentation.summary(
-                        DictationForegroundGate.Phase.ACTIVE, DictationBacklogMonitor.Level.BEHIND,
-                        DictationStereoTrial.Mode.FALLBACK_ROUTED_DEVICE_NULL))
+                        DictationForegroundGate.Phase.ACTIVE, DictationStereoTrial.Mode.MONO))
                 }) {
-                    Text("실시간 수음·화자분리 아님", style = MaterialTheme.typography.labelMedium)
                     DictationCompactFeed(displayRows, renderLive = renderLive) {
                         val status = DictationStatusEvents { 1L }
                         repeat(3) {
@@ -107,7 +110,7 @@ internal fun DebugDictationMultiSourceFixture() {
                         status.backlog(DictationBacklogMonitor.Level.KEEPING_UP)
                         status.backlog(DictationBacklogMonitor.Level.BEHIND)
                         for (event in DictationFeedOrder.compactStatus(status.snapshot())) {
-                            DictationStatusEventRow(event,1,MaterialTheme.typography.bodyMedium)
+                            DictationStatusEventRow(event, 1, MaterialTheme.typography.bodyMedium)
                         }
                         Text("합성 기록 1")
                         Text("합성 기록 2")

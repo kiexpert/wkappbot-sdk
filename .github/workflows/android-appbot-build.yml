@@ -90,6 +90,9 @@ concurrency:
 # because through the runner's some runners answer api.github.com with a loopback address.
 env:
   EMULATOR_OPTIONS: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
+  # Private core pin (also used as the WkHush prebuilt/source ref when WK_WKHUSH_CORE_REF is unset; see
+  # android-appbot/scripts/dictation-native/README.md).
+  WKSH_COMMIT: 436deed4244d5f3f6edfd0b37e7e73b565e005d6
 
 jobs:
   # A push to main whose tree a merged pull request already passed skips the emulator jobs that ran there; signed build,
@@ -130,7 +133,6 @@ jobs:
       wksh_x86_64: ${{ steps.wksh.outputs.x86_64 }}
     env:
       GH_TOKEN: ${{ github.token }}
-      WKSH_COMMIT: 436deed4244d5f3f6edfd0b37e7e73b565e005d6
       WKSH_SHA256_ARM64_V8A: 45941bb36dedcd0a8dd8fc4fa9bc6753b1b545195d9c2c4bffb2c040bcfcbfd7
       WKSH_SHA256_X86_64: d88ddd9b994bcf9d1ed009ebcdf78a988193fdccc5c9955221d3a666a18da8b2
     steps:
@@ -754,6 +756,9 @@ jobs:
           gradle-version: "8.9"
       - name: Build fixture-free native libraries for the debug proof
         id: dictation-proof-native
+        env:
+          # A request job gets no core token: the in-repo source builds the tracker, and without it the proof runs without one.
+          WKHUSH_ALLOW_STUB: "1"
         run: |
           set -euo pipefail
           ndk="$ANDROID_HOME/ndk/27.2.12479018"
@@ -761,19 +766,22 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
           fi
           bash android-git-proof/build-owner-android.sh "$ndk" "$RUNNER_TEMP/dictation-proof-jni"
-          sha="$(bash android-appbot/scripts/dictation-native/build-wkhush.sh "$ndk" "$RUNNER_TEMP/dictation-proof-wkhush" x86_64)"
-          [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
-          echo "wkhush_sha=$sha" >> "$GITHUB_OUTPUT"
+          bash android-appbot/scripts/dictation-native/ci-wkhush.sh "$ndk" "$RUNNER_TEMP/dictation-proof-wkhush" x86_64
       - name: Build disposable debug app plus instrumentation APK
         working-directory: android-appbot
         env:
-          WKHUSH_DEBUG_SHA: ${{ steps.dictation-proof-native.outputs.wkhush_sha }}
+          WKHUSH_DEBUG_SHA: ${{ steps.dictation-proof-native.outputs.sha }}
+          WKHUSH_WASM_SHIM: ${{ steps.dictation-proof-native.outputs.shim }}
         run: |
           set -euo pipefail
+          extra=()
+          if [[ -n "${WKHUSH_DEBUG_SHA:-}" ]]; then
+            extra+=("-PwkWkHushDebugJniDir=$RUNNER_TEMP/dictation-proof-wkhush" "-PwkWkHushDebugJniSha256=$WKHUSH_DEBUG_SHA")
+          else
+            echo "::notice::WkHush JNI was not staged in this run; this proof covers the APK without the WkHush tracker, not its recognition"
+          fi
           gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -PwkDictationLocalGitProof=true \
-            "-PwkDictationLocalGitProofLibDir=$RUNNER_TEMP/dictation-proof-jni" \
-            "-PwkWkHushDebugJniDir=$RUNNER_TEMP/dictation-proof-wkhush" \
-            "-PwkWkHushDebugJniSha256=$WKHUSH_DEBUG_SHA"
+            "-PwkDictationLocalGitProofLibDir=$RUNNER_TEMP/dictation-proof-jni" "${extra[@]}"
           mkdir -p "$RUNNER_TEMP/dictation-test-apks"
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
             "$RUNNER_TEMP/dictation-test-apks/archive.apk"
@@ -781,13 +789,13 @@ jobs:
           # APK using that same supported path instead of relying on extra manifest entries.
           gradle :app:assembleDebugAndroidTest --no-daemon -PwkDictationLocalGitProof=true \
             -PwkDictationMultiSourceVisualProof=true \
-            "-PwkDictationLocalGitProofLibDir=$RUNNER_TEMP/dictation-proof-jni" \
-            "-PwkWkHushDebugJniDir=$RUNNER_TEMP/dictation-proof-wkhush" \
-            "-PwkWkHushDebugJniSha256=$WKHUSH_DEBUG_SHA"
+            "-PwkDictationLocalGitProofLibDir=$RUNNER_TEMP/dictation-proof-jni" "${extra[@]}"
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
             "$RUNNER_TEMP/dictation-test-apks/visual.apk"
-          test "$(unzip -p app/build/outputs/apk/debug/app-debug.apk lib/x86_64/libwk_shorthand_jni.so | sha256sum | cut -d' ' -f1)" = "$WKHUSH_DEBUG_SHA"
-          echo "PASS: archive APK contains exact x86_64 WkHush JNI"
+          if [[ -n "${WKHUSH_DEBUG_SHA:-}" ]]; then
+            test "$(unzip -p app/build/outputs/apk/debug/app-debug.apk lib/x86_64/libwk_shorthand_jni.so | sha256sum | cut -d' ' -f1)" = "$WKHUSH_DEBUG_SHA"
+            echo "PASS: archive APK contains exact x86_64 WkHush JNI"
+          fi
           # Inspect the produced APKs, not just the source manifest.
           for kind in archive visual; do
             "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print \
@@ -959,13 +967,17 @@ jobs:
       - name: Build WkHush capture tracker JNI (arm64)
         if: (vars.WK_ANDROID_OFFLINE_DICTATION || 'true') == 'true'
         id: wkhush-native
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          WK_WKHUSH_CORE_REF: ${{ vars.WK_WKHUSH_CORE_REF }}
+          WK_WKHUSH_PREBUILT_RELEASE: ${{ vars.WK_WKHUSH_PREBUILT_RELEASE }}
+          WK_WKHUSH_PREBUILT_SHA256: ${{ vars.WK_WKHUSH_PREBUILT_SHA256 }}
+          # No stub here: a signed app never ships without the tracker, a missing source stops the release.
         run: |
           set -euo pipefail
           export PATH="$RUNNER_TEMP/dictation-build-tools/bin:$PATH"
           ndk="$ANDROID_HOME/ndk/30.0.16248370"
-          sha="$(bash scripts/dictation-native/build-wkhush.sh "$ndk" "$RUNNER_TEMP/wkhush-jni" arm64-v8a)"
-          [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          bash scripts/dictation-native/ci-wkhush.sh "$ndk" "$RUNNER_TEMP/wkhush-jni" arm64-v8a
 
       - name: Stage the pinned streaming live-word engine (arm64)
         if: (vars.WK_ANDROID_OFFLINE_DICTATION || 'true') == 'true'
@@ -993,6 +1005,7 @@ jobs:
           OFFLINE_DICTATION_SHA: ${{ steps.offline-dictation.outputs.sha }}
           OFFLINE_DICTATION_DOTPROD_SHA: ${{ steps.offline-dictation.outputs.dotprod }}
           WKHUSH_NATIVE_SHA: ${{ steps.wkhush-native.outputs.sha }}
+          WKHUSH_WASM_SHIM: ${{ steps.wkhush-native.outputs.shim }}
         run: |
           set -euo pipefail
           extra=()
