@@ -162,6 +162,125 @@ class SkillsLockPairingTtlTest {
         assertEquals("intent", lock(g.check("s2", "a11y_tap", tap)))
     }
 
+    @Test fun pendingGatewayReadCountsForTheOptedInPairingOnlyUnderTheExactFutureList() {
+        val g = gate()
+        g.setRequired(null)
+        val ids = McpSessionIds(clock = { now })
+        val owner = "a".repeat(16)
+        val s1 = ids.open(owner)
+        g.noteSessionPairing(s1, p1)
+        val frame = JSONObject().put("type", "gate_receipt").put("kind", "read").put("session", s1)
+            .put("owner", owner).put("skill", "on-load").put("hash", h1).put("list_version", "v1")
+            .put("ack", "00000000-0000-4000-8000-000000000000")
+        val refused = GateReceipts.applyFromBridge(g, frame, false, "session_other_owner")
+        assertEquals("phone_rejected", refused.ack!!.getString("status"))
+        val ack = GateReceipts.applyFromBridge(g, frame, GateReceipts.ownsSession(ids, frame))
+        assertEquals("pending_catalog", ack.ack!!.getString("status"))
+        g.setRequired(RequiredSkills("v1", mapOf("on-load" to h1)))
+        g.noteSessionPairing("s2", p1)
+        g.noteSessionPairing("other", p2)
+        assertEquals("intent", lock(g.check("s2", "a11y_tap", tap)))
+        assertEquals("skills", lock(g.check("other", "a11y_tap", tap)))
+    }
+
+    @Test fun pendingPairingProofRetainsArrivalTtlAndCannotBeRenewedBySettlement() {
+        val g = gate()
+        g.setRequired(null)
+        g.noteSessionPairing("s1", p1)
+        assertTrue(g.recordRead("s1", "on-load", h1, "v1"))
+        now += McpActionGate.PAIRING_TTL_MS
+        g.setRequired(RequiredSkills("v1", mapOf("on-load" to h1)))
+        // Settlement of the original session does not renew its pairing receipt.
+        g.check("s1", "a11y_tap", tap)
+        g.noteSessionPairing("s2", p1)
+        assertEquals("skills", lock(g.check("s2", "a11y_tap", tap)))
+    }
+
+    @Test fun pendingPairingProofDoesNotShareWhenOffRevokedIncompleteOrWrongList() {
+        for (kind in listOf("off", "revoked", "disabled", "incomplete", "no-version", "unbound", "wrong-hash", "wrong-version")) {
+            val g = gate(ttlMs = if (kind == "off") 0L else McpActionGate.PAIRING_TTL_MS)
+            g.setRequired(null)
+            if (kind != "unbound") g.noteSessionPairing("s1", p1)
+            val hash = if (kind == "incomplete") null else if (kind == "wrong-hash") h2 else h1
+            val version = if (kind == "no-version") null else if (kind == "wrong-version") "v2" else "v1"
+            assertTrue(g.recordRead("s1", "on-load", hash, version))
+            if (kind == "revoked") g.clearPairing(p1)
+            if (kind == "disabled") g.setSkillsLockPairingTtl(0)
+            g.setSkillsLockPairingTtl(McpActionGate.PAIRING_TTL_MS)
+            g.setRequired(RequiredSkills("v1", mapOf("on-load" to h1)))
+            g.check("s1", "a11y_tap", tap)
+            g.noteSessionPairing("s2", p1)
+            assertEquals(kind, "skills", lock(g.check("s2", "a11y_tap", tap)))
+        }
+    }
+
+    @Test fun pendingPairingProofIsBoundedWithoutBlockingExistingIdRefresh() {
+        val g = gate()
+        g.setRequired(null)
+        g.noteSessionPairing("s1", p1)
+        repeat(RequiredSkills.MAX_SKILLS) { i -> assertTrue(g.recordRead("s1", "skill-$i", h1, "v1")) }
+        assertTrue(g.recordRead("s1", "skill-0", h2, "v1"))
+        assertTrue(g.recordRead("s1", "on-load", h1, "v1")) // session keeps it, pairing cannot exceed cap
+        g.setRequired(RequiredSkills("v1", mapOf("on-load" to h1)))
+        g.noteSessionPairing("s2", p1)
+        assertEquals("skills", lock(g.check("s2", "a11y_tap", tap)))
+        g.setRequired(RequiredSkills("v1", mapOf("skill-0" to h2)))
+        assertEquals("on-load", lock(g.check("s2", "a11y_tap", tap)))
+    }
+
+    @Test fun disablingAndReenablingCannotResurrectAnInFlightReceipt() {
+        val inClock = java.util.concurrent.CountDownLatch(1)
+        val releaseClock = java.util.concurrent.CountDownLatch(1)
+        val switchStarted = java.util.concurrent.CountDownLatch(1)
+        val switchDone = java.util.concurrent.CountDownLatch(1)
+        val failure = java.util.concurrent.atomic.AtomicReference<Throwable?>()
+        val g = McpActionGate {
+            if (Thread.currentThread().name == "receipt-thread") {
+                inClock.countDown()
+                check(releaseClock.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            }
+            now
+        }
+        g.listRequired = true
+        g.setRequired(RequiredSkills("v1", mapOf("on-load" to h1)))
+        g.setSkillsLockPairingTtl(McpActionGate.PAIRING_TTL_MS)
+        // Fill the pairing cache so the in-flight read pauses at prune(), before
+        // map insertion (the old unsynchronized gate could repopulate after clear).
+        repeat(256) { i ->
+            g.noteSessionPairing("old-session-$i", "old-pair-$i")
+            assertTrue(g.recordRead("old-session-$i", "on-load", h1, "v1"))
+        }
+        g.noteSessionPairing("s1", p1)
+        val reader = Thread({ try { check(g.recordRead("s1", "on-load", h1, "v1")) }
+            catch (e: Throwable) { failure.set(e) } }, "receipt-thread")
+        val switcher = Thread {
+            switchStarted.countDown()
+            g.setSkillsLockPairingTtl(0)
+            g.setSkillsLockPairingTtl(McpActionGate.PAIRING_TTL_MS)
+            switchDone.countDown()
+        }
+        try {
+            reader.start()
+            assertTrue(inClock.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            switcher.start()
+            assertTrue(switchStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val deadline = System.nanoTime() + 5_000_000_000L
+            // On the fixed gate the writer owns the monitor; on the old gate
+            // the switch can finish first, before the in-flight write resurrects it.
+            while (switchDone.count != 0L && switcher.state != Thread.State.BLOCKED && System.nanoTime() < deadline)
+                Thread.yield()
+            assertTrue(switchDone.count == 0L || switcher.state == Thread.State.BLOCKED)
+        } finally {
+            releaseClock.countDown()
+            reader.join(5000)
+            switcher.join(5000)
+        }
+        assertFalse(reader.isAlive); assertFalse(switcher.isAlive)
+        assertNull(failure.get())
+        g.noteSessionPairing("s2", p1)
+        assertEquals("skills", lock(g.check("s2", "a11y_tap", tap)))
+    }
+
     private class PairingSwitchStore(override var enabled: Boolean = false) : SkillsLockPairingStore
 
     @Test fun anMcpToolCannotTurnThePairingSwitchOnOnlyTheOwnerSettingsScreenCan() {
