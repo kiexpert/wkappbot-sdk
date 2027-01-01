@@ -23,6 +23,8 @@ internal class BoundedOfflineUtterance(
     private val lateWords: (() -> (OfflineDictationPipeline.Observation.Partial) -> Unit)? = null,
     /** Experimental noise-token mask (PR #1454, synthetic-only evidence): null (the default) = off, no frame is skipped. */
     private val noiseMask: NoiseTokenMask? = null,
+    /** Metric-only observer of each fresh Silero VAD probability (0..1). Never gates utterance, glyph or token collection. */
+    private val onVadProbability: ((Float) -> Unit)? = null,
 ) : OfflineDictationPipeline.Recognizer {
     constructor(detector: Detector, decode: (ShortArray, Int) -> OfflineDictationPipeline.Observation) :
         this(detector, decode, null)
@@ -90,9 +92,11 @@ internal class BoundedOfflineUtterance(
     private fun endpoint(onProbe: ((ShortArray, Int, OfflineWhisperSession.LexicalProbe) -> Unit)?): OfflineDictationPipeline.Observation {
         val voiced = detector.speech(frame)
         if (voiced || frames != 0) idleQuietFrames = 0
-        // Advisory only: actual fresh 32ms scores may mark a candidate, not classify
-        // a speaker or admit text. Preserve the normal VAD decision.
+        // Silero VAD probability is a metric only: it is recorded (onVadProbability) and may
+        // mark a weak acoustic candidate, but it never admits, blocks or settles scene text or
+        // token collection. The VAD boundary decision is detector.speech() alone.
         detector.probabilityUpdate?.let { probability ->
+            try { onVadProbability?.invoke(probability) } catch (_: RuntimeException) {}
             if (probability >= .15f && probability < .5f) {
                 if (weakStreak < 6) {
                     weakStreak++
@@ -106,7 +110,7 @@ internal class BoundedOfflineUtterance(
                 unclassified?.offer(frame)
                 // Count only complete observed VAD-negative frames, never waiting
                 // time, missing capture, a decode gap, or unresolved acoustic evidence.
-                idleQuietFrames = if (progress == null && weakStreak == 0)
+                idleQuietFrames = if (progress == null)
                     (idleQuietFrames + 1).coerceAtMost(IDLE_SETTLE_FRAMES) else 0
                 // Retain only a short, worker-owned lead-in while every frame still reaches VAD.
                 // Never treat a VAD-negative frame as verified speech or decode it on its own.

@@ -1,7 +1,5 @@
 package kr.kivilab.appbot
 
-import org.json.JSONObject
-
 /**
  * The bell nudge: when notices for one AI recipient pile up unacknowledged and that recipient's chat app is the window in
  * front with an empty input, AppBot types [BELL] into that conversation and — only if nothing acknowledges the notices
@@ -13,24 +11,27 @@ import org.json.JSONObject
  * reads the screen and types, this class only decides. One instance belongs to one recipient ([AiBellNudgePolicies]).
 
  * Decisions, in this order:
- *  1. opt-in only — [BellNudgeRequest.enabled] is false unless the owner turned the setting on ([BellNudgeAction.DISABLED]);
- *  2. nothing unacknowledged left -> [BellNudgeAction.CANCEL_ACKED], and a bell already typed for that batch is erased;
- *  3. one notice id is nudged at most once ([BellNudgeAction.SKIP_ALREADY_NUDGED]) and one target at most once per [cooldownMs]
+ *  1. nothing unacknowledged left -> [BellNudgeAction.CANCEL_ACKED], and a bell already typed for that batch is erased;
+ *  2. one notice id is nudged at most once ([BellNudgeAction.SKIP_ALREADY_NUDGED]) and one target at most once per [cooldownMs]
  *     ([BellNudgeAction.SKIP_COOLDOWN]); a skip never consumes the cooldown;
- *  4. a recipient that polls by itself is left alone ([BellNudgeAction.SKIP_TARGET_POLLING]);
- *  5. the target's conversation is not in front: after the grace the nudge is forced ([BellNudgeAction.FORCE_WAKE] /
+ *  3. a recipient that polls by itself is left alone ([BellNudgeAction.SKIP_TARGET_POLLING]);
+ *  4. the target's conversation is not in front: after the grace the nudge is forced ([BellNudgeAction.FORCE_WAKE] /
  *     [BellNudgeAction.FORCE_NOTIFY]), at most [MAX_FORCE_ATTEMPTS] times per unacknowledged batch and at most once per
  *     cooldown; the owner typing in another app, a locked/unreadable screen and a missing app are never forced;
- *  6. the target's conversation is in front: another conversation, an answering AI, the owner's own draft and a missing
+ *  5. the target's conversation is in front: another conversation, an answering AI, the owner's own draft and a missing
  *     input are all left alone, and the grace window starts again from the moment the obstacle is gone;
- *  7. otherwise the bell goes in first ([BellNudgeAction.TYPE_AND_WAIT]) and the batch that outlived the grace is sent
+ *  6. otherwise the bell goes in first ([BellNudgeAction.TYPE_AND_WAIT]) and the batch that outlived the grace is sent
  *     ([BellNudgeAction.SEND_NOW]). [idleGraceMs] = 0 types and sends at once.
+ *
+ * There is no switch: the policy is active for every recipient, and it never blocks a nudge by app name or package — the
+ * only app it acts on is the conversation [NoticeFollow] registered for the recipient.
  *
  * The owner's words are never touched: a draft at any point ends the attempt with [BellNudgeAction.SKIP_USER_DRAFT], and
  * the bell is only ever typed into the conversation whose title matches the one registered for this recipient
- * ([BellNudgeRequest.titleKnown] / [BellNudgeRequest.titleMatches]). A bell this policy typed is remembered
- * ([hasTypedBell]) even while another app or another conversation is in front, so the caller can take it back when the
- * conversation returns.
+ * ([BellNudgeRequest.titleKnown] / [BellNudgeRequest.titleMatches]). A BELL in the input is ours only when AppBot's own
+ * write was read back there ([BellOwnership]): a lone 🔔 the owner typed is the owner's draft, never sent and never
+ * erased. A bell this policy typed is remembered ([hasTypedBell]) even while another app or another conversation is in
+ * front, so the caller can take it back when the conversation returns.
  */
 internal class AiBellNudgePolicy(
     private val idleGraceMs: Long = DEFAULT_IDLE_GRACE_MS,
@@ -60,7 +61,6 @@ internal class AiBellNudgePolicy(
 
     @Synchronized fun decide(request: BellNudgeRequest): BellNudgeDecision {
         val now = clock()
-        if (!request.enabled) return stopOrKeep(request, BellNudgeAction.DISABLED)
         if (request.unackedIds.isEmpty()) {
             forceSince = null
             forceAttempts = 0
@@ -85,7 +85,6 @@ internal class AiBellNudgePolicy(
         // The grace restarts from the moment the target conversation is in front again.
         waitingSince = null
         if (!request.accessibilityAvailable) { forceSince = null; return keep(BellNudgeAction.SKIP_NO_DEVICE) }
-        if (request.sensitiveAppInFront) { forceSince = null; return keep(BellNudgeAction.SKIP_SENSITIVE_APP) }
         if (request.userTypingElsewhere) { forceSince = null; return keep(BellNudgeAction.SKIP_USER_ACTIVE) }
         if (!request.targetInstalled) {
             // Nothing to launch or open: fail safe and do not try this batch again.
@@ -156,7 +155,7 @@ internal class AiBellNudgePolicy(
         waitingSince = null
     }
 
-    /** Forgets every mark, the cooldown and a waiting bell (the owner turned the setting off, or the target changed). */
+    /** Forgets every mark, the cooldown and a waiting bell. */
     @Synchronized fun forget() {
         nudged.clear()
         lastSentAt = null
@@ -237,7 +236,7 @@ internal class AiBellNudgePolicies(
         AiBellNudgePolicy(idleGraceMs, cooldownMs, maxRemembered, maxForceAttempts, clock)
     }
 
-    /** Recipients whose bell may still sit in an input (to take back when the owner turns the setting off). */
+    /** Recipients whose bell may still sit in an input. */
     @Synchronized fun typedRecipients(): List<String> = policies.filterValues { it.hasTypedBell() }.keys.toList()
 
     @Synchronized fun forgetAll() = policies.clear()
@@ -246,36 +245,30 @@ internal class AiBellNudgePolicies(
 }
 
 /**
- * Owner-switch policy for the opt-in AI bell nudge (`ai_bell_nudge`), the same rule as [SkillsLockPairingPolicy]:
- * turning it ON is the phone owner's choice in the AppBot app settings screen only — `app_settings_set` (an MCP tool) may
- * read it and turn it OFF, never on, because the nudge types a message into another app in the owner's name.
+ * Ownership of the [AiBellNudgePolicy.BELL] sitting in a target input, per recipient: the text alone is never proof the
+ * bell is AppBot's — the owner can type 🔔 as their own draft. Only the write AppBot made and read back in the registered
+ * conversation ([markWrote]) makes that exact text ours, so a BELL nobody wrote for us stays the owner's draft and is
+ * never sent or erased (the same rule as [ChatWakeRule.wake]'s typed memory). Thread-safe; one instance for the phone.
  */
-internal object AiBellNudgeSwitchPolicy {
-    const val SETTING = "ai_bell_nudge"
-    const val OPT_IN_PATH = "AppBot 홈 > 고급 설정 > 개발툴 > AI 벨 넛지"
-    const val OWNER_ONLY = "owner_only"
+internal class BellOwnership {
+    private val owned = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
-    /** Only the owner's app screen may turn the switch on. */
-    fun mayEnable(actor: WkadbPolicy.SwitchActor): Boolean = actor == WkadbPolicy.SwitchActor.OWNER
+    /** AppBot's own bell write was read back in the registered conversation: the BELL there is ours from now on. */
+    fun markWrote(recipientId: String) { owned.add(recipientId) }
 
-    /** The owner and a tool may turn it off. */
-    fun mayDisable(actor: WkadbPolicy.SwitchActor): Boolean = actor == WkadbPolicy.SwitchActor.OWNER ||
-        actor == WkadbPolicy.SwitchActor.MCP_TOOL || actor == WkadbPolicy.SwitchActor.NOTIFICATION
+    /** The recipient's bell is no longer ours (sent, stopped, erased, or the policy forgot it). */
+    fun clear(recipientId: String) { owned.remove(recipientId) }
 
-    /** Null when allowed for [actor], otherwise the fixed refusal code. */
-    fun refusal(actor: WkadbPolicy.SwitchActor, enabled: Boolean): String? = when {
-        enabled && !mayEnable(actor) -> OWNER_ONLY
-        !enabled && !mayDisable(actor) -> OWNER_ONLY
-        else -> null
-    }
+    /** True while AppBot's own bell write is the one that put the bell there. */
+    fun holds(recipientId: String): Boolean = recipientId in owned
 
-    /** The owner-switch descriptor of app_settings_get and of a refused enable. */
-    fun ownerSwitchJson(): JSONObject = JSONObject().put("where", OPT_IN_PATH).put("writableByTools", false)
+    /** True only for the exact BELL text when AppBot's own write put it there; any other BELL text is the owner's draft. */
+    fun isOurBell(recipientId: String, inputText: String?): Boolean =
+        inputText == AiBellNudgePolicy.BELL && recipientId in owned
 }
 
 /** What the phone sees of one attempt. Every field comes from the mailbox or from the window in front, never from a guess. */
 internal data class BellNudgeRequest(
-    val enabled: Boolean = false,
     /** Notices queued for the recipient that nobody has acknowledged yet. */
     val unackedIds: Set<String> = emptySet(),
     /** The recipient's app is the focused window. */
@@ -288,15 +281,13 @@ internal data class BellNudgeRequest(
     val targetPolling: Boolean = false,
     /** The owner is typing in some other app. */
     val userTypingElsewhere: Boolean = false,
-    /** A bank or brokerage app is in front ([WkadbPolicy.looksFinancial]): never take that screen away. */
-    val sensitiveAppInFront: Boolean = false,
     /** The AI is still answering (its stop control is showing). */
     val targetBusy: Boolean = false,
     /** The target's input holds the owner's words. */
     val userDraftPresent: Boolean = false,
     /** A visible, editable, non-password input of the target was found. */
     val inputPresent: Boolean = true,
-    /** The input holds exactly [AiBellNudgePolicy.BELL], this attempt's own mark. */
+    /** The input holds exactly [AiBellNudgePolicy.BELL], and it is the mark AppBot itself wrote there ([BellOwnership]). */
     val bellTyped: Boolean = false,
     /** The screen can be read and typed now (accessibility service bound, not behind the lock screen). */
     val accessibilityAvailable: Boolean = true,
@@ -315,8 +306,6 @@ internal data class BellNudgeDecision(
 )
 
 internal enum class BellNudgeAction {
-    /** The owner has not turned the bell nudge on (the default). */
-    DISABLED,
     /** Nothing is unacknowledged any more: a waiting bell is taken back, nothing is sent. */
     CANCEL_ACKED,
     /** Every unacknowledged notice was already nudged once. */
@@ -327,8 +316,6 @@ internal enum class BellNudgeAction {
     SKIP_TARGET_POLLING,
     /** The owner is typing somewhere else: never force a screen change under the owner's hands. */
     SKIP_USER_ACTIVE,
-    /** A bank or brokerage app is in front: never take that screen away for a bell. */
-    SKIP_SENSITIVE_APP,
     /** The recipient's app is not the window in front and cannot be forced right now. */
     SKIP_NOT_IN_FRONT,
     /** The conversation title this recipient is registered under is not known, so the bell never types blind. */

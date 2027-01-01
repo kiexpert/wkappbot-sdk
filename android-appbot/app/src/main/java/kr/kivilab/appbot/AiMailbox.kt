@@ -120,22 +120,30 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         }.sortedWith(compareBy({ it.name }, { it.id }))
     }
 
-    @Synchronized fun send(sender: String?, to: String, text: String, key: String, senderSession: String? = null, kind: String? = null): Result {
+    fun send(sender: String?, to: String, text: String, key: String, senderSession: String? = null, kind: String? = null): Result {
+        // The mailbox lock is released before the callback: a listener takes its own locks and must never wait on ours.
+        val (out, queued) = sendLocked(sender, to, text, key, senderSession, kind)
+        queued?.let { (pairing, seat) -> onSent?.invoke(pairing, seat) }
+        return out
+    }
+
+    /** [send] under the mailbox lock; returns the result and, for a newly queued message, (owner pairing, receiver seat key or null). */
+    @Synchronized private fun sendLocked(sender: String?, to: String, text: String, key: String, senderSession: String?, kind: String?): Pair<Result, Pair<String, String?>?> {
         val now = clock()
         purge(now)
-        if (text.isBlank() || !fits(text) || '\u0000' in text) return Result("invalid_message")
-        if (!key.matches(Regex(REQUEST_ID))) return Result("invalid_request_id")
-        if (sender != null && sender !in seats) return Result("unsupported_identity")
-        val target = seats.values.singleOrNull { it.id == to } ?: return Result("unknown_recipient")
+        if (text.isBlank() || !fits(text) || '\u0000' in text) return Result("invalid_message") to null
+        if (!key.matches(Regex(REQUEST_ID))) return Result("invalid_request_id") to null
+        if (sender != null && sender !in seats) return Result("unsupported_identity") to null
+        val target = seats.values.singleOrNull { it.id == to } ?: return Result("unknown_recipient") to null
         entries.values.firstOrNull { it.sender == sender && it.key == key }?.let {
-            return if (it.target == target.owner && it.receiverSession == target.session && it.note.text == text) state(it)
-                else Result("request_id_reused")
+            return (if (it.target == target.owner && it.receiverSession == target.session && it.note.text == text) state(it)
+                else Result("request_id_reused")) to null
         }
         // Email-like (owner 2026-12-12): a recipient that is not polling right now still gets the
         // message queued; it is fetched on its next receive. Readiness is shown, never a refusal.
         if (entries.size >= MAX_ENTRIES || entries.values.count { it.target == target.owner &&
                 it.receiverSession == target.session && !it.delivered } >= 16)
-            return Result("mailbox_full")
+            return Result("mailbox_full") to null
         val origin = sender?.let { seats[seatKey(it, senderSession)] ?: seats[it] }
         val note = Note(UUID.randomUUID().toString(), origin?.name ?: "기기 소유자", text, now, kind = kind, fromId = origin?.id)
         val entry = Entry(sender, target.owner, note, key, receiverSession = target.session,
@@ -143,7 +151,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         entries[note.id] = entry
         onChange?.invoke()
         wake()
-        return state(entry)
+        return state(entry) to (target.owner to target.session)
     }
 
     /** A device-generated event, queued for the exact opening session even between polls. */
@@ -214,6 +222,13 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
 
     /** Told (pairing, session or null) after a device notice was queued; called without the mailbox lock. */
     @Volatile var onNotice: ((String, String?) -> Unit)? = null
+
+    /**
+     * Told (owner pairing, receiver seat key or null for the pairing's own seat) after [send] queued a new AI message,
+     * so an ai_send to a followed conversation reaches the same notice/bell wake path as a device notice. Called
+     * without the mailbox lock. Idempotent replays and refusals tell nothing.
+     */
+    @Volatile var onSent: ((String, String?) -> Unit)? = null
 
     /** A device event for one session: at most [MAX_EVENTS] wait, the oldest goes. False when the pairing is gone. Wakes a waiting receive only. */
     fun event(token: String, session: String, text: String): Boolean {
