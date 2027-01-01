@@ -187,7 +187,7 @@ private fun statusWord(status: TabStatus): String = stringResource(when (status)
 })
 
 @Composable
-private fun SdkPage(activity: ComponentActivity, extraId: Int?) {
+internal fun SdkPage(activity: ComponentActivity, extraId: Int?) {
     val host = remember(activity) { FrameLayout(activity) }
     DisposableEffect(activity, host) {
         val restoreSecure = activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE == 0

@@ -39,7 +39,8 @@ import kr.kivilab.appbot.ui.DictationRecordsScreen
 import kr.kivilab.appbot.ui.ChecklistRowUi
 import kr.kivilab.appbot.ui.ConsentScreen
 import kr.kivilab.appbot.ui.PlayDisclosureScreen
-import kr.kivilab.appbot.ui.HomeActivityCards
+import kr.kivilab.appbot.ui.ActivityInterventionScreen
+import kr.kivilab.appbot.ui.FullscreenSlotScreen
 import kr.kivilab.appbot.ui.HomeScreen
 import kr.kivilab.appbot.ui.HomeSdkTabs
 import kr.kivilab.appbot.ui.SessionUi
@@ -53,7 +54,7 @@ class MainActivity : ComponentActivity() {
 
     /** Home's 고급 설정 section: collapsed by default, kept open across the AI-notifications round trip. */
     private var homeAdvancedOpen by mutableStateOf(false)
-    private enum class Screen { PLAY_DISCLOSURE, CONSENT, HOME, AI_NOTIFICATIONS, DICTATION_RECORDS }
+    private enum class Screen { PLAY_DISCLOSURE, CONSENT, HOME, AI_NOTIFICATIONS, DICTATION_RECORDS, ACTIVITY_SLOT, ACTIVITY_SESSION }
 
     companion object {
         /** True while MainActivity is the top resumed activity; app_focus polls it to prove AppBot really came to the front. */
@@ -90,6 +91,9 @@ class MainActivity : ComponentActivity() {
     // stays as direct and readable as the View-based version it replaces -- just writing these
     // fields is what drives recomposition, no separate ViewModel needed for an app this small.
     private var screen by mutableStateOf(Screen.HOME)
+    /** Full-screen slot browser / session intervention opened by double-tapping a home activity card. */
+    private var activitySlot by mutableStateOf(1)
+    private var activitySessionKey by mutableStateOf("")
     private var dictationForeground by mutableStateOf(false)
     private val notificationDraft = AiNotificationDraft()
     private var homeTextVisible by mutableStateOf(false)
@@ -205,11 +209,14 @@ class MainActivity : ComponentActivity() {
                             homeTextVisible = homeTextVisible,
                             notificationDraft = notificationDraft,
                             onOpenDictation = { cancelFirstSetup(); screen = Screen.DICTATION_RECORDS },
-                            activityCards = {
-                                HomeActivityCards(onOpenSlot = { slot ->
-                                    BrowserController.markSlotUsed(slot)
-                                    BrowserController.requestOpenSlot(slot)
-                                })
+                            onOpenSlotFullscreen = { slot ->
+                                activitySlot = slot
+                                BrowserController.markSlotUsed(slot)
+                                screen = Screen.ACTIVITY_SLOT
+                            },
+                            onOpenSessionFullscreen = { key ->
+                                activitySessionKey = key
+                                screen = Screen.ACTIVITY_SESSION
                             },
                             updateCard = {
                                 UpdateCard(
@@ -262,6 +269,8 @@ class MainActivity : ComponentActivity() {
                             screen = Screen.HOME
                         })
                         Screen.DICTATION_RECORDS -> DictationRecordsScreen(homeTextVisible, notificationDraft, onBack = { screen = Screen.HOME })
+                        Screen.ACTIVITY_SLOT -> FullscreenSlotScreen(this@MainActivity, activitySlot, onBack = { screen = Screen.HOME })
+                        Screen.ACTIVITY_SESSION -> ActivityInterventionScreen(activitySessionKey, onBack = { screen = Screen.HOME })
                     }
                 }
             }
@@ -365,7 +374,7 @@ class MainActivity : ComponentActivity() {
         // from the other home screens, and drop the request where the strip cannot be shown.
         if (BrowserController.openSlotRequest.value != null) {
             when (screen) {
-                Screen.AI_NOTIFICATIONS, Screen.DICTATION_RECORDS -> screen = Screen.HOME
+                Screen.AI_NOTIFICATIONS, Screen.DICTATION_RECORDS, Screen.ACTIVITY_SLOT, Screen.ACTIVITY_SESSION -> screen = Screen.HOME
                 Screen.PLAY_DISCLOSURE, Screen.CONSENT -> BrowserController.clearOpenSlotRequest()
                 else -> {}
             }

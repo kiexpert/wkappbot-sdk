@@ -47,6 +47,9 @@ class McpSessionRecorder(
             ?: clients.claudeSessionForSession(header)
         if (method == "initialize") {
             if (header != null) clients.rememberSessionClient(header, params.optJSONObject("clientInfo"), claudeSid)
+        } else if (header != null && claudeSid != null) {
+            // A Claude client may send its own session id only on tool calls: keep it for this session number too.
+            clients.rememberSessionClient(header, null, claudeSid)
         }
         val caller = Caller(ci?.optString("name")?.ifEmpty { null }, ci?.optString("version")?.ifEmpty { null }, pkg, uid, claudeSid, SessionLog.ownerKey(token), client)
         val claudeToolUseId = meta?.optString("claudeToolUseId")?.takeIf { it.isNotEmpty() } ?: meta?.optString("claudecode/toolUseId")?.takeIf { it.isNotEmpty() }

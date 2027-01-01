@@ -70,6 +70,18 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     @Synchronized fun addressOf(token: String, session: String?): String? =
         (seats[seatKey(token, session)] ?: seats[token])?.id
 
+    /**
+     * Who a recipient id belongs to right now: (owner pairing id, subscription session or null), or
+     * null when no live seat has that id (discarded/unknown, or ambiguous). Stale seats are purged
+     * first, so an address of a seat past its retention is never reported as live.
+     */
+    @Synchronized fun seatOwner(id: String): Pair<String, String?>? {
+        purge(clock())
+        val matches = seats.values.filter { it.id == id }
+        if (matches.size != 1) return null
+        return matches[0].owner to matches[0].session
+    }
+
     /** Keeps an existing subscription seat in the directory; never creates one (only receive subscribes). */
     @Synchronized fun touch(token: String, session: String?) {
         if (session != null) seats[seatKey(token, session)]?.seen = clock()
@@ -466,6 +478,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     }
 
     private fun wake() = synchronized(arrivals) { arrivals.notifyAll() }
+
 
     private fun purge(now: Long) {
         entries.values.removeAll { e -> (now - e.note.createdAt >= RETAIN_MS).also { if (it) expired[e.note.id] = e.sender } }
