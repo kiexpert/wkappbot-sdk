@@ -74,12 +74,18 @@ internal class OfflineDictationPipeline(
             val hasLexicalProbe: Boolean get() = probe != null
             private fun decodeNow(): Decoded? {
                 if (probe != null) return probe.invoke(pcm, pcm.size)?.let {
+                    if (rejectsRepeatLoop(it.reviewText)) return@let null
                     Decoded(Endpoint(it.reviewText, OfflineDictationResults.Evidence.CONFIRMED_REVIEW), it)
                 }
                 val result = plain(pcm, pcm.size) as? Endpoint ?: return null
+                if (rejectsRepeatLoop(result.text)) return null
                 return Decoded(if (result.evidence == OfflineDictationResults.Evidence.CONFIRMED_CAPTION)
                     result.copy(evidence = OfflineDictationResults.Evidence.CONFIRMED_REVIEW) else result, null)
             }
+            /** A bounded decode is one greedy pass: a text that only repeats a phrase gives no text, so the sentence keeps
+             * its live words as the engine's own re-read did. An unbounded decode keeps its re-read ladder and its text. */
+            private fun rejectsRepeatLoop(text: String): Boolean =
+                limitMs > 0 && hasRepeatLoop(text, pcm.size * 1000L / SAMPLE_RATE_HZ)
             fun wipe() { pcm.fill(0) }
         }
     }

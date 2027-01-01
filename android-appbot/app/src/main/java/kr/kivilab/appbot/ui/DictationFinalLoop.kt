@@ -50,6 +50,65 @@ internal fun foldRepeatedFinal(text: String, audioMs: Long?): FinalFold {
 /** The folded text only ([foldRepeatedFinal]). */
 internal fun collapseRepeatedFinal(text: String, audioMs: Long?): String = foldRepeatedFinal(text, audioMs).text
 
+/**
+ * True when [text] holds a run of the same phrase repeated inside it — not only as the whole sentence: a word before the
+ * loop ("오늘 안녕하세요 안녕하세요 안녕하세요") or a repeat cut at the end ("안녕하세요 안녕하세요 안녕하") too — faster
+ * than a person can say it ([HUMAN_MAX_SYLLABLES_PER_SECOND]). A bounded single-pass final decode that returns such a
+ * text gives no text instead ([OfflineDictationPipeline.Observation.PendingFinal]), so the sentence keeps its live words
+ * as the engine's own re-read used to do. A digit in the phrase, a slower repetition and a missing audio length are not
+ * a loop.
+ */
+internal fun hasRepeatLoop(text: String, audioMs: Long?): Boolean {
+    if (audioMs == null || audioMs <= 0) return false
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return false
+    val tokens = trimmed.split(WHITESPACE)
+    if (tokens.size == 1) {
+        val word = tokens[0]
+        val period = repeatedPeriod(word) ?: return false
+        return loopRate(listOf(period), word.length / period.length, emptyList(), audioMs)
+    }
+    val count = tokens.size
+    for (start in 0 until count) {
+        var block = 1
+        while (start + 2 * block <= count) {
+            val phrase = tokens.subList(start, start + block)
+            var copies = 1
+            var at = start + block
+            while (at + block <= count && (0 until block).all { core(tokens[at + it]) == core(phrase[it]) }) {
+                copies++
+                at += block
+            }
+            if (copies >= 2) {
+                val rest = tokens.subList(at, count)
+                val cut = isCutTail(rest, phrase)
+                if ((copies >= MIN_REPEATS || cut) && loopRate(phrase, copies, rest, audioMs)) return true
+                // The shortest period decides, as in foldRepeatedFinal: a one-letter period is never a loop, and a longer
+                // block starting here is only the same run read again.
+                break
+            }
+            block++
+        }
+    }
+    return false
+}
+
+/** [rest] is a proper prefix of [phrase] cut inside its last word ("안녕하" for "안녕하세요") or across fewer words. */
+private fun isCutTail(rest: List<String>, phrase: List<String>): Boolean {
+    if (rest.isEmpty() || rest.size > phrase.size) return false
+    if (rest.indices.any { core(rest[it]).isEmpty() || !core(phrase[it]).startsWith(core(rest[it])) }) return false
+    return rest.size < phrase.size || core(rest.last()) != core(phrase[rest.size - 1])
+}
+
+/** [phrase] repeated [repeats] times plus [tail] faster than a person can say it, without a digit, of two or more letters. */
+private fun loopRate(phrase: List<String>, repeats: Int, tail: List<String>, audioMs: Long): Boolean {
+    if ((phrase + tail).any { token -> token.any(Char::isDigit) }) return false
+    if (phrase.sumOf { it.count(Character::isLetterOrDigit) } < MIN_PHRASE_LETTERS) return false
+    val syllables = phrase.sumOf { token -> token.count { it in HANGUL_SYLLABLES } } * repeats +
+        tail.sumOf { token -> token.count { it in HANGUL_SYLLABLES } }
+    return syllables.toLong() * 1000L > audioMs * HUMAN_MAX_SYLLABLES_PER_SECOND
+}
+
 /** A loop that repeats a phrase of two or more letters, without a digit, faster than a person can say it. */
 private fun plausibleLoop(phrase: List<String>, repeats: Int, audioMs: Long?): Boolean {
     if (audioMs == null || audioMs <= 0) return false
