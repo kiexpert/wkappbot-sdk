@@ -55,12 +55,21 @@ jobs:
           Write-Host 'node, npm, git, winget and xz are gone'
           Remove-Item "$env:LOCALAPPDATA\Programs\Git" -Recurse -Force -ErrorAction SilentlyContinue
           Get-AppxPackage Microsoft.WindowsTerminal* | ForEach-Object { Write-Host "runner already has $($_.PackageFullName) status $($_.Status)" }
+          $apps = "$env:LOCALAPPDATA\Microsoft\WindowsApps"
+          Write-Host "app aliases: $((Get-ChildItem $apps -Name -ErrorAction SilentlyContinue) -join ' ')"
+          if ('${{ matrix.prefix }}' -eq 'bare') {
+            Get-Process WindowsTerminal, OpenConsole -ErrorAction SilentlyContinue | Stop-Process -Force
+            Get-AppxPackage Microsoft.WindowsTerminal | Remove-AppxPackage -ErrorAction Continue
+            Write-Host "Windows Terminal packages left for this user: $(@(Get-AppxPackage Microsoft.WindowsTerminal).Count)"
+          }
           $env:WK_SETUP_BASE = 'http://127.0.0.1:18765'
           if ('${{ matrix.prefix }}' -eq 'bare') { Get-ChildItem env: | Where-Object { $_.Name -ieq 'npm_config_prefix' } | ForEach-Object { Remove-Item "env:$($_.Name)" } }
           $env:WK_NPM_SPEC = Join-Path $serve 'pkg.tgz'
           powershell -NoProfile -Command "irm http://127.0.0.1:18765/setup.ps1 | iex; 'WINDOW STILL OPEN'"
-          Write-Host '--- what the setup brought, asked in a fresh user PATH ---'
-          $env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ";$env:SystemRoot\System32;$env:SystemRoot"
+          Write-Host '--- what the setup brought, asked as a new window would: the machine Path without the runner''s own tools, then the user Path ---'
+          $tools = 'node.exe','git.exe','bash.exe','sh.exe','winget.exe','xz.exe'
+          $machine = [Environment]::GetEnvironmentVariable('Path','Machine') -split ';' | Where-Object { $d = $_; $d -and -not ($tools | Where-Object { Test-Path (Join-Path $d $_) }) }
+          $env:Path = (@("$env:SystemRoot\System32") + $machine + [Environment]::GetEnvironmentVariable('Path','User')) -join ';'
           $bad = 0
           foreach ($n in 'node','npm.cmd','git','wkcode.cmd') {
             $c = Get-Command $n -ErrorAction SilentlyContinue
@@ -68,6 +77,10 @@ jobs:
           }
           if (Test-Path "$env:LOCALAPPDATA\Programs\Git\bin\bash.exe") { Write-Host 'PASS Git Bash is there' } else { Write-Host 'FAIL no Git Bash'; $bad++ }
           if (Test-Path "$env:LOCALAPPDATA\Programs\Git\usr\bin\xz.exe") { Write-Host 'PASS the portable Git carries xz' } else { Write-Host 'NOTE the portable Git has no usr\bin\xz.exe' }
+          $wt = @(Get-AppxPackage Microsoft.WindowsTerminal)
+          if ($wt.Count -and (Get-ChildItem $apps -Name) -contains 'wt.exe') { Write-Host "PASS Windows Terminal $($wt[0].Version)" } else { Write-Host 'FAIL no Windows Terminal'; $bad++ }
+          $js = "const f=require('fs'),p=process.env.LOCALAPPDATA+'/Microsoft/WindowsApps/';for(const n of ['wt.exe','winget.exe'])console.log('NOTE node existsSync '+n+' '+f.existsSync(p+n)+', listed '+f.readdirSync(p).includes(n))"
+          & node -e $js
           Write-Host '--- wkcode doctor ---'
           $d = & wkcode.cmd doctor 2>&1 | Out-String
           Write-Host $d
