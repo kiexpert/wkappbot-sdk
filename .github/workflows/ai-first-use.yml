@@ -1,0 +1,48 @@
+name: AI programs at their first use
+
+# wkappbot-code 1.2.19: every AI program name is a small starter; the first call installs the real program. This run types each name once
+# on fresh Windows, macOS and Linux machines, then uninstalls. It asks only --version: no account, no key.
+
+on:
+  push:
+    paths: ['.github/workflows/ai-first-use.yml', '.github/scripts/ai-first-use-probe.mjs']
+  workflow_dispatch:
+    inputs:
+      harness_ref: { description: 'Harness branch, tag or commit', required: false, default: 'main' }
+
+permissions:
+  contents: read
+
+jobs:
+  first-use:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      HARNESS_REF: ${{ inputs.harness_ref || 'claude/cool-hopper-bch6cs' }}
+      WKAPPBOT_CODE_NO_POSTINSTALL: '1'
+      WKAPPBOT_CODE_NO_UPDATE_CHECK: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '${{ env.HARNESS_REF }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih, persist-credentials: false }
+      - uses: actions/checkout@v5
+        with: { path: sdk, sparse-checkout: .github/scripts, persist-credentials: false }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Pack, install, then type every name once
+        shell: bash
+        run: |
+          set -u
+          T="$RUNNER_TEMP"; [ "$RUNNER_OS" = Windows ] && T="$(cygpath -m "$RUNNER_TEMP")"
+          git -C kih config core.autocrlf false; git -C kih config core.eol lf; git -C kih rm -rq --cached . && git -C kih reset -q --hard
+          (cd kih/wkappbot-code && npm pack -s --pack-destination "$T" > "$T/pack.log" 2>&1) || { echo "FAIL pack"; tail -n 3 "$T/pack.log" | sed -E 's#[^ ]*[/\\][^ ]*#<path>#g' | cut -c1-160; exit 1; }
+          rm -rf kih
+          npm i -g "$T"/wkappbot-code-*.tgz > "$T/npm.log" 2>&1 || { echo "FAIL npm i -g"; tail -n 5 "$T/npm.log"; exit 1; }
+          PKG="$(npm root -g)/wkappbot-code"; CFG="$T/ocfg"
+          node "$PKG/bin/wkappbot-code.js" --version
+          node "$PKG/bin/wkappbot-code.js" install --config-dir "$CFG" --no-npm --no-bin --no-harness --no-skills --no-terminal > "$T/install.log" 2>&1; echo "install rc $?"
+          grep -E "cli-shim" "$T/install.log" | cut -c1-400
+          node sdk/.github/scripts/ai-first-use-probe.mjs "$PKG" "$CFG"
