@@ -278,9 +278,13 @@ internal class DictationClipRingStore(
     /**
      * Encodes [count] samples of [pcm] (16 kHz mono), stores the newest clip and drops the oldest files
      * and metadata beyond [maxClips]. Returns the stored entry, or null when nothing could be written.
+     * [generation] is the process-wide delete generation captured when the sentence was offered: a full
+     * delete while the clip waits, encodes or tries its next encoder drops it instead of saving it.
      */
-    fun save(id: String, atMs: Long, text: String, pcm: ShortArray, count: Int): DictationClipMeta? {
+    fun save(id: String, atMs: Long, text: String, pcm: ShortArray, count: Int,
+        generation: Long = currentDeleteGeneration()): DictationClipMeta? {
         if (!id.matches(Regex(DictationClipFormat.SAFE_TOKEN)) || atMs < 0 || count <= 0 || count > pcm.size) return null
+        if (generation != currentDeleteGeneration()) return null
         val root = usableDir(create = true) ?: return null
         val durationMs = count * 1000L / DictationClipFormat.SAMPLE_RATE_HZ
         val body = text.take(DictationClipFormat.MAX_TEXT_CHARS)
@@ -288,6 +292,7 @@ internal class DictationClipRingStore(
         var encoded: DictationClipMeta? = null
         var tempFile: File? = null
         for ((format, encoder) in encoders) {
+            if (generation != currentDeleteGeneration()) return null
             val name = baseFor(id, format)
             fileFor(name) ?: continue
             val temp = File(root, name + ".part")
@@ -310,6 +315,11 @@ internal class DictationClipRingStore(
         val meta = encoded ?: return null
         val temp = tempFile ?: return null
         synchronized(LOCK) {
+            // A full delete happened while this clip was queued or encoding: drop it and its temporary file.
+            if (generation != currentDeleteGeneration()) {
+                runCatching { temp.delete() }
+                return null
+            }
             // The directory or the temporary file may have been removed while encoding (sweepOrphans, deleteAll):
             // that clip is simply dropped, never resurrected after a full delete.
             if (!root.isDirectory || Files.isSymbolicLink(temp.toPath()) || !temp.isFile || temp.length() != meta.bytes) {
@@ -336,8 +346,10 @@ internal class DictationClipRingStore(
 
     private fun baseFor(id: String, format: String) = "clip-$id.$format"
 
-    /** Deletes every clip, metadata and leftover temporary file this ring owns. Returns deleted file count. */
+    /** Deletes every clip, metadata and leftover temporary file this ring owns. Returns deleted file count.
+     * Every save offered before this call (queued or encoding) is invalidated by the shared delete generation. */
     fun deleteAll(): Int = synchronized(LOCK) {
+        deleteGeneration.incrementAndGet()
         val root = usableDir(create = false) ?: return 0
         var removed = 0
         val files = root.listFiles() ?: return 0
@@ -354,8 +366,10 @@ internal class DictationClipRingStore(
     }
 
     companion object {
-        /** One lock for every store instance in this app process. */
+        /** One lock and one delete generation for every store instance in this app process. */
         private val LOCK = Any()
+        private val deleteGeneration = AtomicLong(0)
+        fun currentDeleteGeneration(): Long = deleteGeneration.get()
         fun idFor(sequence: Long, spokenAt: Long): String = "s$sequence-$spokenAt"
     }
 }
@@ -397,10 +411,12 @@ internal class DictationClipArchiver(
             DictationClipTelemetry.dropped.incrementAndGet()
             return
         }
+        // Captured at enqueue time: a full delete after this point invalidates this queued clip too.
+        val generation = DictationClipRingStore.currentDeleteGeneration()
         try {
             worker.execute {
                 try {
-                    val meta = store.save(id, atMs, text, copy, copy.size)
+                    val meta = store.save(id, atMs, text, copy, copy.size, generation)
                     if (meta != null) {
                         savedCount.incrementAndGet()
                     } else {

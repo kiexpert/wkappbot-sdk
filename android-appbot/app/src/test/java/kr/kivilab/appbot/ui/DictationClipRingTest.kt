@@ -194,6 +194,76 @@ class DictationClipRingTest {
         } finally { release.countDown(); dir.deleteTree() }
     }
 
+    @Test fun deleteAllDuringFirstEncoderPreventsFallbackSave() {
+        val dir = tempDir()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        try {
+            val wavCalls = AtomicInteger()
+            val m4a = object : DictationClipEncoder {
+                override fun encode(pcm: ShortArray, count: Int, sampleRateHz: Int, out: File): Long? {
+                    FileOutputStream(out).use { stream ->
+                        stream.write(ByteArray(8))
+                        started.countDown()
+                        release.await(5, TimeUnit.SECONDS)
+                    }
+                    // Fails after the delete: without the generation guard the ring would fall back to WAV now.
+                    return null
+                }
+            }
+            val wav = object : DictationClipEncoder {
+                override fun encode(pcm: ShortArray, count: Int, sampleRateHz: Int, out: File): Long? {
+                    wavCalls.incrementAndGet()
+                    return WavClipEncoder.encode(pcm, count, sampleRateHz, out)
+                }
+            }
+            val store = DictationClipRingStore(dir, encoders = listOf(
+                DictationClipFormat.M4A to m4a, DictationClipFormat.WAV to wav))
+            val generation = DictationClipRingStore.currentDeleteGeneration()
+            var saved: DictationClipMeta? = null
+            val thread = Thread { saved = store.save("s5-5", 5, "삭제 뒤 폴백", pcm(480), 480, generation) }
+            thread.start()
+            assertTrue(started.await(3, TimeUnit.SECONDS))
+            store.deleteAll()
+            release.countDown()
+            thread.join(5_000)
+            assertFalse(thread.isAlive)
+            assertNull(saved)
+            assertEquals(0, wavCalls.get())
+            assertEquals(0, store.summary().count)
+            assertFalse(File(dir, "clip-s5-5.m4a.part").exists())
+            assertFalse(File(dir, "clip-s5-5.wav").exists())
+            assertFalse(File(dir, "clip-s5-5.wav.part").exists())
+        } finally { release.countDown(); dir.deleteTree() }
+    }
+
+    @Test fun queuedClipIsDroppedWhenDeleteAllHappensBeforeItRuns() {
+        val dir = tempDir()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        try {
+            val slow = object : DictationClipEncoder {
+                override fun encode(pcm: ShortArray, count: Int, sampleRateHz: Int, out: File): Long? {
+                    started.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                    out.writeBytes(ByteArray(44 + count * 2))
+                    return out.length()
+                }
+            }
+            val store = DictationClipRingStore(dir, encoders = listOf(DictationClipFormat.WAV to slow))
+            val archiver = DictationClipArchiver(store)
+            archiver.offer("s6-6", 6, "먼저", pcm(160), 160)
+            assertTrue(started.await(3, TimeUnit.SECONDS))
+            archiver.offer("s7-7", 7, "큐에서 대기", pcm(160), 160) // offered before the full delete
+            store.deleteAll()
+            release.countDown()
+            archiver.close()
+            assertEquals(0L, archiver.saved)
+            assertEquals(0, DictationClipRingStore(dir).summary().count)
+            assertEquals(0, dir.listFiles()!!.count { it.name.startsWith("clip-") })
+        } finally { release.countDown(); dir.deleteTree() }
+    }
+
     @Test fun preferredEncoderWinsAndFailureFallsBackToWav() {
         val dir = tempDir()
         try {

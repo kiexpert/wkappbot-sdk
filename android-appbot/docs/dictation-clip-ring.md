@@ -46,6 +46,13 @@ stores that audio. It must never become an upload, a backup item, or an MCP audi
   when the encode returns, `save` sees the file is gone (or replaced by a symlink/wrong length)
   and drops that clip, so a clip can never reappear after a full delete. A null/failed encoder
   answer deletes its `.part` file immediately.
+- **Delete generation (no resurrection):** `deleteAll()` increments a process-wide
+  `DictationClipRingStore.deleteGeneration` counter inside the lock. `DictationClipArchiver.offer`
+  captures the current generation when it enqueues a sentence for saving. `save` compares the
+  generation before every encoder attempt and again inside the lock right before the rename and
+  index write; on mismatch it deletes the temporary file and returns null. This drops both a clip
+  that was queued before the delete, and a clip whose first (M4A) attempt was running while the
+  delete happened and would otherwise have fallen back to a fresh WAV `.part`.
 - Metadata per clip (`DictationClipMeta`): `id` (`s<sequence>-<spokenAt>`), `at_ms` (the
   archive entry's `spokenAt`), `duration_ms` (samples × 1000 / 16000), `text` (the archived final
   text, capped at 4000 chars), `bytes` (actual file length), `format` (`m4a` or `wav`), `path`
@@ -98,9 +105,10 @@ the fallback keeps the feature honest if a device AAC encoder refuses 16 kHz mon
 - `OfflineDictationPipeline.kt` (`onFinalClip`, `submitToArchive`), `OwnerOfflineDictation.kt`
   (archiver wiring and close), `DictationLiveReport.kt` (`Inputs.clips`, `clip_ring`),
   `McpServer.kt` (`dictationDetail` summary read), `SettingsScreen.kt` (`DictationClipRingCard`).
-- `app/src/test/java/kr/kivilab/appbot/ui/DictationClipRingTest.kt` — 12 JVM tests: ring cap
+- `app/src/test/java/kr/kivilab/appbot/ui/DictationClipRingTest.kt` — 14 JVM tests: ring cap
   and oldest deletion, meta fields, WAV header/bytes, encoder fallback and `.part` cleanup,
   corrupt/missing index and path-escape rejection, full delete, summary answering during a slow
-  encoder, delete-during-encode safety, archiver async isolation, `clip_ring` JSON (no
-  audio/text), and pipeline hook (only `ARCHIVED`, slice contents, live-words archive clip,
+  encoder, delete-during-encode safety, delete during the first encoder blocking the WAV
+  fallback, queued clip dropped after a full delete, archiver async isolation, `clip_ring` JSON
+  (no audio/text), and pipeline hook (only `ARCHIVED`, slice contents, live-words archive clip,
   throwing callback isolation).
