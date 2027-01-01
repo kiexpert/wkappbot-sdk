@@ -1,6 +1,7 @@
 package kr.kivilab.appbot.ui
 
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
@@ -123,6 +124,76 @@ class DictationClipRingTest {
         } finally { dir.deleteTree() }
     }
 
+    @Test fun summaryDoesNotWaitForASlowEncoder() {
+        val dir = tempDir()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        try {
+            val fast = DictationClipRingStore(dir)
+            fast.save("s1-1", 1, "먼저", pcm(160), 160)
+            val slow = object : DictationClipEncoder {
+                override fun encode(pcm: ShortArray, count: Int, sampleRateHz: Int, out: File): Long? {
+                    started.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                    out.writeBytes(ByteArray(44 + count * 2))
+                    return out.length()
+                }
+            }
+            val store = DictationClipRingStore(dir, encoders = listOf(DictationClipFormat.WAV to slow))
+            var saved: DictationClipMeta? = null
+            val thread = Thread { saved = store.save("s2-2", 2, "느린 문장", pcm(480), 480) }
+            thread.start()
+            assertTrue(started.await(3, TimeUnit.SECONDS))
+            val begin = System.nanoTime()
+            val summary = fast.summary()
+            val elapsedMs = (System.nanoTime() - begin) / 1_000_000
+            assertEquals(1, summary.count) // the slow clip is not indexed yet
+            assertTrue("summary() waited ${elapsedMs}ms for the encoder", elapsedMs < 500)
+            assertEquals(listOf("s1-1"), fast.entries().map { it.id })
+            release.countDown()
+            thread.join(5_000)
+            assertFalse(thread.isAlive)
+            assertEquals(2, fast.summary().count)
+            assertNotNull(saved)
+            assertTrue(File(dir, "clip-s2-2.wav").isFile)
+        } finally { release.countDown(); dir.deleteTree() }
+    }
+
+    @Test fun deleteAllDuringASlowEncodeDropsThatClipSafely() {
+        val dir = tempDir()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        try {
+            val slow = object : DictationClipEncoder {
+                override fun encode(pcm: ShortArray, count: Int, sampleRateHz: Int, out: File): Long? {
+                    // One open stream like the real encoders: unlinking the temporary file keeps it gone.
+                    FileOutputStream(out).use { stream ->
+                        stream.write(ByteArray(8))
+                        started.countDown()
+                        release.await(5, TimeUnit.SECONDS)
+                        stream.write(ByteArray(44 + count * 2 - 8))
+                    }
+                    return 44L + count * 2L
+                }
+            }
+            val store = DictationClipRingStore(dir, encoders = listOf(DictationClipFormat.WAV to slow))
+            var saved: DictationClipMeta? = null
+            val thread = Thread { saved = store.save("s9-9", 9, "삭제 중", pcm(480), 480) }
+            thread.start()
+            assertTrue(started.await(3, TimeUnit.SECONDS))
+            val fast = DictationClipRingStore(dir)
+            assertEquals(0, fast.summary().count)
+            fast.deleteAll()
+            release.countDown()
+            thread.join(5_000)
+            assertFalse(thread.isAlive)
+            assertNull(saved)
+            assertEquals(0, fast.summary().count)
+            assertFalse(File(dir, "clip-s9-9.wav").exists())
+            assertFalse(File(dir, "clip-s9-9.wav.part").exists())
+        } finally { release.countDown(); dir.deleteTree() }
+    }
+
     @Test fun preferredEncoderWinsAndFailureFallsBackToWav() {
         val dir = tempDir()
         try {
@@ -145,6 +216,19 @@ class DictationClipRingTest {
                 DictationClipFormat.M4A to FakeEncoder(body = null), DictationClipFormat.WAV to FakeEncoder(body = null)))
             assertNull(none.save("s3-30", 30, "다", pcm(100), 100))
             assertFalse(none.entries().any { it.id == "s3-30" })
+            // A null answer leaves no temporary file behind, even if an encoder already wrote part of it.
+            assertFalse(File(dir, "clip-s3-30.m4a.part").exists())
+            assertFalse(File(dir, "clip-s3-30.wav.part").exists())
+            val writesThenThrows = object : DictationClipEncoder {
+                override fun encode(pcm: ShortArray, count: Int, sampleRateHz: Int, out: File): Long? {
+                    out.writeBytes(ByteArray(10)); throw IllegalStateException("half written")
+                }
+            }
+            val throwing = DictationClipRingStore(dir, encoders = listOf(
+                DictationClipFormat.M4A to writesThenThrows, DictationClipFormat.WAV to WavClipEncoder))
+            val afterThrow = throwing.save("s4-40", 40, "라", pcm(100), 100)!!
+            assertEquals("wav", afterThrow.format)
+            assertFalse(File(dir, "clip-s4-40.m4a.part").exists())
         } finally { dir.deleteTree() }
     }
 
@@ -275,7 +359,21 @@ class DictationClipRingTest {
         override fun close() {}
     }
 
+    /** A streaming engine that shows the value of the first frame it heard in this utterance. */
+    private class Live : LiveWordStream {
+        private var first = 0
+        override fun begin(): Boolean { first = 0; return true }
+        override fun frame(pcm: ShortArray, offset: Int, count: Int, balanceDb: Float?): OfflineDictationPipeline.Observation.Partial? {
+            if (first != 0 || pcm[offset].toInt() == 0) return null
+            first = pcm[offset].toInt()
+            return OfflineDictationPipeline.Observation.Partial("live$first")
+        }
+        override val failed = false
+        override fun reset() {}
+    }
+
     private class Pipe(
+        words: Boolean = false,
         private val write: (String) -> OfflineDictationResults.Write = { OfflineDictationResults.Write.INSERTED },
         private val decodeAs: () -> OfflineDictationPipeline.Observation = { OfflineDictationPipeline.Observation.Endpoint(
             "확정 문장", OfflineDictationResults.Evidence.CONFIRMED_REVIEW) },
@@ -295,7 +393,7 @@ class DictationClipRingTest {
             BoundedOfflineUtterance(object : BoundedOfflineUtterance.Detector {
                 override fun speech(frame: ShortArray) = frame[0].toInt() != 0
                 override fun reset() {}
-            }, { _, _ -> decodeAs() }, null, deferFinals = true),
+            }, { _, _ -> decodeAs() }, null, liveStream = if (words) Live() else null, deferFinals = true),
             asynchronousCapture = true, asyncFinals = true,
             onFinalDone = { finals.incrementAndGet() }, onFinalClip = onClip)
 
@@ -347,16 +445,17 @@ class DictationClipRingTest {
             assertEquals(listOf("확정 문장"), thrown.rows)
         } finally { thrown.close() }
 
-        // A sentence archived from its live words (null final decode) also hands over its audio.
+        // A sentence archived from its live words (null final decode) stores its clip with the live text.
         val liveClips = mutableListOf<String>()
-        val fromLive = Pipe(decodeAs = { OfflineDictationPipeline.Observation.Discard },
-            onClip = { _, _, text, _, count -> liveClips += "$text:$count" })
+        var livePcmFirst = -1
+        val fromLive = Pipe(words = true, decodeAs = { OfflineDictationPipeline.Observation.Discard },
+            onClip = { _, _, text, pcm, count -> liveClips += "$text:$count"; livePcmFirst = pcm[0].toInt() })
         try {
             fromLive.sentence(103)
             fromLive.advanceUntil { fromLive.finals.get() == 1 }
-            // No live preview stream is wired here, so nothing is archived and no clip is stored.
-            assertTrue(fromLive.rows.isEmpty())
-            assertTrue(liveClips.isEmpty())
+            assertEquals(listOf("live103"), fromLive.rows)
+            assertEquals(listOf("live103:4800"), liveClips)
+            assertEquals(103, livePcmFirst)
         } finally { fromLive.close() }
     }
 

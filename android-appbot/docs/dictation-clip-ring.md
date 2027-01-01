@@ -35,9 +35,17 @@ stores that audio. It must never become an upload, a backup item, or an MCP audi
 - On every save the oldest entry's file and metadata are deleted until at most 100 remain; files
   named `clip-*`/`index.json.*` that no entry references (crash leftovers, a corrupt index) are
   swept; a missing or unsafe file is dropped from the index.
-- `index.json` is written atomically (write `index.json.tmp`, flush/sync, rename). All mutations
-  and reads in one app process share one lock, so the capture worker, the settings card and a
-  full delete never interleave an index rewrite.
+- `index.json` is written atomically (write `index.json.tmp`, flush/sync, rename). All index
+  mutations and reads in one app process share one lock, so the capture worker, the settings
+  card and a full delete never interleave an index rewrite.
+- **Encoding runs outside that lock.** `DictationClipRingStore.save` encodes into
+  `clip-<id>.<fmt>.part` without holding the lock; only the temporary-file rename and the
+  `index.json` rewrite (plus old-file deletion and orphan sweep) take it. `summary()`,
+  `entries()` and `deleteAll()` therefore answer while a slow or stalled encoder runs.
+  `sweepOrphans`/`deleteAll` may unlink a `.part` file while an encoder is still writing it;
+  when the encode returns, `save` sees the file is gone (or replaced by a symlink/wrong length)
+  and drops that clip, so a clip can never reappear after a full delete. A null/failed encoder
+  answer deletes its `.part` file immediately.
 - Metadata per clip (`DictationClipMeta`): `id` (`s<sequence>-<spokenAt>`), `at_ms` (the
   archive entry's `spokenAt`), `duration_ms` (samples × 1000 / 16000), `text` (the archived final
   text, capped at 4000 chars), `bytes` (actual file length), `format` (`m4a` or `wav`), `path`
@@ -75,8 +83,10 @@ the fallback keeps the feature honest if a device AAC encoder refuses 16 kHz mon
   worker, so the zero-drop audio capture contract is untouched. A queued copy is zero-filled when
   its task finishes.
 - Any encoder error, disk error or closed store drops that clip silently (counted as failed);
-  dictation continues and `dictation_status` counters stay additive. Stop closes the archiver and
-  waits at most 1.5 s for queued saves.
+  dictation continues and `dictation_status` counters stay additive. On stop,
+  `pipeline.close()` runs first (it revokes the route and cancels pending finals without
+  archiving anything new), then the archiver drains clips already offered and waits at most
+  1.5 s for queued saves.
 
 ## Code map and tests
 
@@ -88,7 +98,9 @@ the fallback keeps the feature honest if a device AAC encoder refuses 16 kHz mon
 - `OfflineDictationPipeline.kt` (`onFinalClip`, `submitToArchive`), `OwnerOfflineDictation.kt`
   (archiver wiring and close), `DictationLiveReport.kt` (`Inputs.clips`, `clip_ring`),
   `McpServer.kt` (`dictationDetail` summary read), `SettingsScreen.kt` (`DictationClipRingCard`).
-- `app/src/test/java/kr/kivilab/appbot/ui/DictationClipRingTest.kt` — JVM tests: ring cap and
-  oldest deletion, meta fields, WAV header/bytes, encoder fallback, corrupt/missing index and
-  path-escape rejection, full delete, archiver async isolation, `clip_ring` JSON (no audio/text),
-  and pipeline hook (only `ARCHIVED`, slice contents, throwing callback isolation).
+- `app/src/test/java/kr/kivilab/appbot/ui/DictationClipRingTest.kt` — 12 JVM tests: ring cap
+  and oldest deletion, meta fields, WAV header/bytes, encoder fallback and `.part` cleanup,
+  corrupt/missing index and path-escape rejection, full delete, summary answering during a slow
+  encoder, delete-during-encode safety, archiver async isolation, `clip_ring` JSON (no
+  audio/text), and pipeline hook (only `ARCHIVED`, slice contents, live-words archive clip,
+  throwing callback isolation).

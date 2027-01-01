@@ -279,41 +279,59 @@ internal class DictationClipRingStore(
      * Encodes [count] samples of [pcm] (16 kHz mono), stores the newest clip and drops the oldest files
      * and metadata beyond [maxClips]. Returns the stored entry, or null when nothing could be written.
      */
-    fun save(id: String, atMs: Long, text: String, pcm: ShortArray, count: Int): DictationClipMeta? = synchronized(LOCK) {
+    fun save(id: String, atMs: Long, text: String, pcm: ShortArray, count: Int): DictationClipMeta? {
         if (!id.matches(Regex(DictationClipFormat.SAFE_TOKEN)) || atMs < 0 || count <= 0 || count > pcm.size) return null
         val root = usableDir(create = true) ?: return null
-        val current = read().filter { it.id != id && it.path != baseFor(id, it.format) }.toMutableList()
-        var stored: DictationClipMeta? = null
+        val durationMs = count * 1000L / DictationClipFormat.SAMPLE_RATE_HZ
+        val body = text.take(DictationClipFormat.MAX_TEXT_CHARS)
+        // Encoding runs outside the shared lock: status, settings and a full delete never wait for an encoder.
+        var encoded: DictationClipMeta? = null
+        var tempFile: File? = null
         for ((format, encoder) in encoders) {
             val name = baseFor(id, format)
+            fileFor(name) ?: continue
             val temp = File(root, name + ".part")
-            val target = fileFor(name) ?: continue
             try {
-                runCatching { temp.delete() }
                 if (Files.isSymbolicLink(temp.toPath())) temp.delete()
-                val bytes = encoder.encode(pcm, count, DictationClipFormat.SAMPLE_RATE_HZ, temp) ?: continue
-                if (bytes <= 0 || !temp.isFile || temp.length() != bytes) { runCatching { temp.delete() }; continue }
-                if (target.exists() && !target.delete()) { runCatching { temp.delete() }; continue }
-                if (!temp.renameTo(target)) { runCatching { temp.delete() }; continue }
-                val durationMs = count * 1000L / DictationClipFormat.SAMPLE_RATE_HZ
-                stored = DictationClipMeta(id, atMs, durationMs, text.take(DictationClipFormat.MAX_TEXT_CHARS), bytes, format, name)
+                runCatching { temp.delete() }
+                val bytes = encoder.encode(pcm, count, DictationClipFormat.SAMPLE_RATE_HZ, temp)
+                if (bytes == null || bytes <= 0 || !temp.isFile || temp.length() != bytes) {
+                    // A null answer leaves no temporary file behind, even when the encoder wrote part of it.
+                    runCatching { temp.delete() }
+                    continue
+                }
+                encoded = DictationClipMeta(id, atMs, durationMs, body, bytes, format, name)
+                tempFile = temp
                 break
             } catch (_: Throwable) {
                 runCatching { temp.delete() }
-                runCatching { target.delete() }
             }
         }
-        val meta = stored ?: return null
-        current += meta
-        val kept = current.takeLast(maxClips.coerceAtLeast(1))
-        val removed = current.dropLast(kept.size)
-        if (!writeIndex(kept)) {
-            deleteClip(meta)
-            return null
+        val meta = encoded ?: return null
+        val temp = tempFile ?: return null
+        synchronized(LOCK) {
+            // The directory or the temporary file may have been removed while encoding (sweepOrphans, deleteAll):
+            // that clip is simply dropped, never resurrected after a full delete.
+            if (!root.isDirectory || Files.isSymbolicLink(temp.toPath()) || !temp.isFile || temp.length() != meta.bytes) {
+                runCatching { temp.delete() }
+                return null
+            }
+            val target = fileFor(meta.path)
+            if (target == null) { runCatching { temp.delete() }; return null }
+            val current = read().filter { it.id != id && it.path != meta.path }.toMutableList()
+            if (target.exists() && !target.delete()) { runCatching { temp.delete() }; return null }
+            if (!temp.renameTo(target)) { runCatching { temp.delete() }; return null }
+            current += meta
+            val kept = current.takeLast(maxClips.coerceAtLeast(1))
+            val removed = current.dropLast(kept.size)
+            if (!writeIndex(kept)) {
+                deleteClip(meta)
+                return null
+            }
+            removed.forEach { deleteClip(it) }
+            sweepOrphans(kept.map { it.path }.toSet())
+            return meta
         }
-        removed.forEach { deleteClip(it) }
-        sweepOrphans(kept.map { it.path }.toSet())
-        meta
     }
 
     private fun baseFor(id: String, format: String) = "clip-$id.$format"

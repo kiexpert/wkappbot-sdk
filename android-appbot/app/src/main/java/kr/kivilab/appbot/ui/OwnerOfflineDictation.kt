@@ -300,8 +300,14 @@ internal class OwnerOfflineDictation private constructor() {
                     } finally {
                         run.requestStop()
                         try {
-                            try { clipArchiver?.close() } finally { run.activeClipRing.set(null) }
-                            pipeline?.close() ?: source?.close()
+                            // Producers close first, then the clip worker drains: pipeline.close() only revokes the route
+                            // and cancels pending finals (it archives nothing new), while the archiver keeps every clip
+                            // already offered before the stop and waits at most 1.5 s for those saves.
+                            try {
+                                pipeline?.close() ?: source?.close()
+                            } finally {
+                                try { clipArchiver?.close() } finally { run.activeClipRing.set(null) }
+                            }
                             run.activeGraph.set(null)
                         } finally {
                             try {
