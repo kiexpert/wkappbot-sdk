@@ -1,0 +1,218 @@
+package kr.kivilab.appbot
+
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+
+/**
+ * The optional `slot` argument of the browser_* tools: omitted = 1 (the original SDK tab path), 2..9 = that
+ * numbered tab only, and a numbered slot with no live page is refused with slot_not_open — never answered by slot 1.
+ */
+class BrowserSlotArgsTest {
+    private fun refusal(block: () -> Unit): String = try {
+        block()
+        fail("expected a refusal")
+        ""
+    } catch (e: RuntimeException) {
+        e.message ?: ""
+    }
+
+    private fun source(name: String) = File("src/main/java/kr/kivilab/appbot/$name").readText()
+
+    @Test fun anOmittedSlotIsOneAndNeverAsksWhetherSlotOneIsOpen() {
+        assertEquals(1, BrowserSlotArgs.parse(JSONObject()))
+        val never = { _: Int -> throw AssertionError("slot 1 must not consult the live tab list") }
+        assertEquals(1, BrowserSlotArgs.target(JSONObject(), creates = false, isOpen = never))
+        assertEquals(1, BrowserSlotArgs.target(JSONObject().put("slot", 1), creates = false, isOpen = never))
+        println("PASS anOmittedSlotIsOneAndNeverAsksWhetherSlotOneIsOpen")
+    }
+
+    @Test fun everySlotFromOneToNineIsAccepted() {
+        for (n in 1..9) {
+            assertEquals(n, BrowserSlotArgs.parse(JSONObject().put("slot", n)))
+            assertEquals(n.toLong(), BrowserSlotArgs.parse(JSONObject().put("slot", n.toLong())).toLong())
+        }
+        println("PASS everySlotFromOneToNineIsAccepted")
+    }
+
+    @Test fun slotMustBeAJsonIntegerFromOneToNine() {
+        val bad: List<Any> = listOf(0, -1, 10, 42, 2.0, 2.5, "2", true, JSONObject.NULL, JSONObject())
+        for (v in bad) {
+            val msg = refusal { BrowserSlotArgs.parse(JSONObject().put("slot", v)) }
+            assertEquals("slot=$v", BrowserSlotArgs.BAD, msg)
+        }
+        println("PASS slotMustBeAJsonIntegerFromOneToNine")
+    }
+
+    @Test fun aNumberedSlotWithNoOpenTabIsRefusedWithSlotNotOpen() {
+        for (slot in 2..9) {
+            val msg = refusal { BrowserSlotArgs.target(JSONObject().put("slot", slot)) { false } }
+            assertTrue(msg, msg.startsWith("slot_not_open"))
+            assertTrue(msg, msg.contains("slot $slot"))
+            assertTrue(msg, msg.contains("browser_open"))
+        }
+        // No live-tab answer at all is a refusal too (fail closed), never an assumption that something is open.
+        assertTrue(refusal { BrowserSlotArgs.target(JSONObject().put("slot", 2)) }.startsWith("slot_not_open"))
+        println("PASS aNumberedSlotWithNoOpenTabIsRefusedWithSlotNotOpen")
+    }
+
+    @Test fun aMissingSlotIsNeverAnsweredBySlotOne() {
+        val asked = ArrayList<Int>()
+        // Only slot 1 is alive: a call naming slot 2 is refused, and the tab list is only ever asked about slot 2.
+        val msg = refusal { BrowserSlotArgs.target(JSONObject().put("slot", 2)) { asked.add(it); it == 1 } }
+        assertTrue(msg.startsWith("slot_not_open"))
+        assertEquals(listOf(2), asked)
+        // The same for another numbered slot: slot 2 being alive does not answer slot 3.
+        val asked3 = ArrayList<Int>()
+        val msg3 = refusal { BrowserSlotArgs.target(JSONObject().put("slot", 3)) { asked3.add(it); it == 2 } }
+        assertTrue(msg3.startsWith("slot_not_open"))
+        assertEquals(listOf(3), asked3)
+        println("PASS aMissingSlotIsNeverAnsweredBySlotOne")
+    }
+
+    @Test fun anOpenNumberedSlotTargetsExactlyThatSlot() {
+        for (slot in 2..9) {
+            val asked = ArrayList<Int>()
+            assertEquals(slot, BrowserSlotArgs.target(JSONObject().put("slot", slot)) { asked.add(it); it == slot })
+            assertEquals(listOf(slot), asked)
+        }
+        println("PASS anOpenNumberedSlotTargetsExactlyThatSlot")
+    }
+
+    @Test fun browserOpenMayTargetANumberedSlotThatIsNotOpenYet() {
+        val never = { _: Int -> throw AssertionError("browser_open may create the slot") }
+        assertEquals(2, BrowserSlotArgs.target(JSONObject().put("slot", 2), creates = true, isOpen = never))
+        assertEquals(9, BrowserSlotArgs.target(JSONObject().put("slot", 9), creates = true, isOpen = never))
+        // An out-of-range slot is still refused even for browser_open.
+        assertEquals(BrowserSlotArgs.BAD, refusal { BrowserSlotArgs.target(JSONObject().put("slot", 10), creates = true) })
+        println("PASS browserOpenMayTargetANumberedSlotThatIsNotOpenYet")
+    }
+
+    @Test fun everyBrowserToolAdvertisesTheOptionalSlotAndKeepsItsOwnArguments() {
+        val expected = setOf("browser_open", "browser_snapshot", "browser_eval", "browser_screenshot", "browser_find",
+            "browser_act", "browser_fill_form", "browser_type", "browser_click", "browser_need_human")
+        assertEquals(expected, BrowserTools.NAMES)
+        for ((name, _, props) in BrowserTools.TOOLS) {
+            val slot = props.optJSONObject("slot")
+            assertNotNull("$name advertises slot", slot)
+            assertEquals("$name slot type", "integer", slot!!.getString("type"))
+            assertEquals("$name slot minimum", 1, slot.getInt("minimum"))
+            assertEquals("$name slot maximum", 9, slot.getInt("maximum"))
+            assertTrue("$name slot default", slot.getString("description").contains("default 1"))
+            assertFalse("$name keeps slot optional", props.has("required"))
+        }
+        fun props(name: String) = BrowserTools.TOOLS.first { it.first == name }.third
+        assertTrue(props("browser_open").has("url"))
+        assertTrue(props("browser_eval").has("js"))
+        assertTrue(props("browser_snapshot").has("delta"))
+        assertTrue(props("browser_find").has("query"))
+        assertTrue(props("browser_act").has("op"))
+        assertTrue(props("browser_act").has("timeoutMs"))
+        assertTrue(props("browser_fill_form").has("fields"))
+        assertTrue(props("browser_type").has("selector") && props("browser_type").has("text"))
+        assertTrue(props("browser_click").has("selector"))
+        assertTrue(props("browser_need_human").has("reason") && props("browser_need_human").has("touchToTakeover"))
+        println("PASS everyBrowserToolAdvertisesTheOptionalSlotAndKeepsItsOwnArguments")
+    }
+
+    /** Slot 1 (omitted) calls the exact original tool bodies: no slot argument is passed, behaviour is unchanged. */
+    @Test fun slotOneKeepsTheOriginalToolBodies() {
+        val tools = source("BrowserTools.kt")
+        val at = tools.indexOf("fun call(")
+        val end = tools.indexOf("fun cli(", at)
+        assertTrue(at >= 0 && end > at)
+        val call = tools.substring(at, end)
+        for (line in listOf(
+            "\"browser_open\" -> b.open(ctx, a.optString(\"url\"), controlReturn)",
+            "\"browser_eval\" -> b.eval(ctx, a.optString(\"js\"))",
+            "\"browser_screenshot\" -> b.guardedScreenshot(ctx)",
+            "\"browser_snapshot\" -> snapshot(ctx, a)",
+            "\"browser_find\" -> find(ctx, a)",
+            "\"browser_act\" -> act(ctx, a)",
+            "\"browser_fill_form\" -> fillForm(ctx, a)",
+            "\"browser_type\" -> b.type(ctx, a.optString(\"selector\"), a.optString(\"text\"))",
+            "\"browser_click\" -> b.click(ctx, a.optString(\"selector\"))",
+            "\"reason\", \"login / captcha / SMS code\"), a.optBoolean(\"touchToTakeover\", false))")) {
+            assertTrue("slot 1 branch keeps: $line", call.contains(line))
+        }
+        assertTrue("slot 1 branch is chosen only for the default slot",
+            tools.contains("val slot = BrowserSlotArgs.target(a, creates = name == \"browser_open\") { b.slotOpen(it) }"))
+        assertTrue(tools.contains("else slotted(ctx, name, a, slot, controlReturn)"))
+        println("PASS slotOneKeepsTheOriginalToolBodies")
+    }
+
+    /** A call that names slot 2..9 forwards that slot to the tool body: one branch per browser_* tool. */
+    @Test fun everySlottedToolCarriesItsSlotAndNeverFallsBack() {
+        val tools = source("BrowserTools.kt")
+        val start = tools.indexOf("private fun slotted(")
+        val end = tools.indexOf("fun call(", start)
+        assertTrue(start >= 0 && end > start)
+        val slotted = tools.substring(start, end)
+        for (line in listOf(
+            "if (name == \"browser_open\") return b.openSlot(ctx, a.optString(\"url\"), slot, controlReturn)",
+            "BrowserSlotArgs.requireOpen(slot) { b.slotOpen(it) }",
+            "\"browser_eval\" -> b.eval(ctx, a.optString(\"js\"), slot)",
+            "\"browser_screenshot\" -> b.guardedScreenshot(ctx, slot)",
+            "\"browser_snapshot\" -> snapshot(ctx, a, slot)",
+            "\"browser_find\" -> find(ctx, a, slot)",
+            "\"browser_act\" -> act(ctx, a, slot)",
+            "\"browser_fill_form\" -> fillForm(ctx, a, slot)",
+            "\"browser_type\" -> b.type(ctx, a.optString(\"selector\"), a.optString(\"text\"), slot)",
+            "\"browser_click\" -> b.click(ctx, a.optString(\"selector\"), slot)",
+            "\"reason\", \"login / captcha / SMS code\"), a.optBoolean(\"touchToTakeover\", false), slot)")) {
+            assertTrue("slotted dispatch has: $line", slotted.contains(line))
+        }
+        // Inside the slotted path nothing may call the slot-1 default body: no bare eval/click/type/screenshot call.
+        for (bare in listOf("b.eval(ctx, a.optString(\"js\"))", "b.guardedScreenshot(ctx)", "b.click(ctx, a.optString(\"selector\"))",
+            "b.type(ctx, a.optString(\"selector\"), a.optString(\"text\"))", "snapshot(ctx, a)", "find(ctx, a)", "act(ctx, a)", "fillForm(ctx, a)")) {
+            assertFalse("slotted path must pass slot to $bare", slotted.contains(bare))
+        }
+        // The slot_not_open refusal is reported with its code so a caller can tell it from a page error.
+        assertTrue(tools.contains("if (error.startsWith(BrowserSlotArgs.NOT_OPEN)) it.put(\"code\", BrowserSlotArgs.NOT_OPEN)"))
+        println("PASS everySlottedToolCarriesItsSlotAndNeverFallsBack")
+    }
+
+    /** Helpers that wait for a load and settle run on the requested slot's page, not slot 1. */
+    @Test fun theSettlingAndSnapshotHelpersThreadTheirSlot() {
+        val tools = source("BrowserTools.kt")
+        for (line in listOf(
+            "BrowserController.eval(ctx, wrapped(\"window.__wkSettle\", opts, script(ctx, \"settle.js\")), slot)",
+            "BrowserController.afterAction(ctx, slot, seqBefore = seq, graceMs = graceMs)",
+            "BrowserController.afterAction(ctx, slot, seqBefore = seq, graceMs = 0)",
+            "BrowserController.waitIdle(ctx, slot)",
+            "BrowserController.navSeq(ctx, slot)",
+            "combined(script(ctx, \"dom.js\"), script(ctx, \"snapshot.js\"))), slot)",
+            "combined(script(ctx, \"dom.js\"), script(ctx, \"find.js\"))), slot)")) {
+            assertTrue("slot is threaded: $line", tools.contains(line))
+        }
+        println("PASS theSettlingAndSnapshotHelpersThreadTheirSlot")
+    }
+
+    /** The screenshot guard (password / one-time code / card probe) and the shot itself read the named slot's page. */
+    @Test fun theScreenshotGuardAndTheShotUseTheRequestedSlot() {
+        val controller = source("BrowserController.kt")
+        assertTrue(controller.contains("fun guardedScreenshot(ctx: Context, slot: Int = 1): String"))
+        assertTrue(controller.contains("evalRaw(ctx, SensitivePage.PROBE, 5_000, slot)"))
+        assertTrue(controller.contains("return screenshot(ctx, slot)"))
+        println("PASS theScreenshotGuardAndTheShotUseTheRequestedSlot")
+    }
+
+    /** browser_open on slot 2..9 opens or reuses that numbered tab; need_human shows that tab, not slot 1. */
+    @Test fun numberedSlotOpenAndNeedHumanTargetThatSlot() {
+        val controller = source("BrowserController.kt")
+        assertTrue(controller.contains("fun openSlot(ctx: Context, url: String, slot: Int, controlReturn: ((Int) -> Unit)? = null): JSONObject"))
+        assertTrue(controller.contains("if (slot == 1) return open(ctx, url, controlReturn)"))
+        assertTrue(controller.contains("return openCdp(ctx, BrowserOpenRoute(checked, slot), controlReturn)"))
+        assertTrue(controller.contains("fun slotOpen(slot: Int): Boolean = onMain"))
+        val needHuman = controller.substring(controller.indexOf("fun needHuman("), controller.indexOf("const val EXTRA_SLOT"))
+        assertTrue(needHuman.contains("extra[slot]?.takeIf { slot !in gone } ?: error(BrowserSlotArgs.notOpen(slot))"))
+        assertTrue(needHuman.contains("openSlotRequest.value = slot"))
+        assertTrue(needHuman.contains("Intent(ctx, MainActivity::class.java)"))
+        assertTrue(needHuman.contains(".putExtra(EXTRA_SLOT, slot)"))
+        // The URL rule of a numbered slot is the same as cdp open's: http(s) or data:text/html, no credentials.
+        val route = source("BrowserOpenRoute.kt")
+        assertTrue(route.contains("fun checkedUrl(url: String): String?"))
+        println("PASS numberedSlotOpenAndNeedHumanTargetThatSlot")
+    }
+}

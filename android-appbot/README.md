@@ -361,6 +361,8 @@ switch and in `/health`.
 | `browser_type` / `browser_click` | Type into / click the element matching a CSS selector |
 | `browser_need_human` | Bring the browser to the front so the owner can do a login, captcha or SMS-code step; tap Done to send it back offscreen |
 
+All ten `browser_*` tools take an optional `slot` (integer 1–9, default 1): `1` is the SDK tab and behaves exactly as before; `2`–`9` is that numbered tab (`browser_open` opens or reuses it; every other tool answers `slot_not_open` when no tab is open there and never falls back to slot 1). Contract: `docs/browser-slot-arg.md`.
+
 ### Input session diagnostics
 
 On Android 13 or newer with the owner-enabled accessibility service, authenticated callers can
