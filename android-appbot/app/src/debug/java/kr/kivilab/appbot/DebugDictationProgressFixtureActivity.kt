@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,13 +26,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.lifecycle.ViewModel
 import kr.kivilab.appbot.ui.DictationAcousticEvidence
 import kr.kivilab.appbot.ui.dictationAcousticBackdrop
 import kr.kivilab.appbot.ui.DictationLiveProgress
@@ -48,8 +49,25 @@ import kr.kivilab.appbot.ui.WhisperReviewPresentation
 import kr.kivilab.appbot.ui.WhisperSoundCode
 import kr.kivilab.appbot.ui.DeferredRecognitionQueue
 
+/**
+ * Where the proof stands. Android may recreate the screen at any moment, most of all right after an emulator boot, and a
+ * plain remember would then drop the proof back to the first page in the middle of its steps.
+ */
+internal class DebugDictationProgressFixtureState : ViewModel() {
+    var progress by mutableStateOf<DictationLiveProgress?>(DictationLiveProgress.unclassified("▁"))
+    var active by mutableStateOf(true)
+    var showVisual by mutableStateOf(false)
+    var showShadow by mutableStateOf(false)
+    var showSources by mutableStateOf(false)
+    var showNoise by mutableStateOf(false)
+    var sourceStep by mutableStateOf(0)
+    var noiseMode by mutableStateOf(WhisperReviewPresentation.FoldMode.AUTO)
+}
+
 /** Debug-only synthetic presentation fixture: never starts capture or reads owner data. */
 class DebugDictationProgressFixtureActivity : ComponentActivity() {
+    private val state: DebugDictationProgressFixtureState by viewModels()
+
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,37 +95,33 @@ class DebugDictationProgressFixtureActivity : ComponentActivity() {
         }
         setContent {
             MaterialTheme {
-                var progress by remember { mutableStateOf<DictationLiveProgress?>(DictationLiveProgress.unclassified("▁")) }
-                var active by remember { mutableStateOf(true) }
-                var showVisual by remember { mutableStateOf(false) }
-                var showShadow by remember { mutableStateOf(false) }
-                var showSources by remember { mutableStateOf(false) }
-                var showNoise by remember { mutableStateOf(false) }
-                val visual = if (showVisual) DictationAcousticEvidence.project(progress) else null
+                val progress = state.progress
+                val visual = if (state.showVisual) DictationAcousticEvidence.project(progress) else null
                 Column(Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }) {
-                    if (showNoise) {
+                    if (state.showNoise) {
                         noiseSamples()
-                    } else if (showSources) {
+                    } else if (state.showSources) {
                         sourceSamples()
-                        TextButton(onClick = { showNoise = true }) { Text("fixture noise rows") }
-                    } else if (showShadow) {
+                        TextButton(onClick = { state.showNoise = true }) { Text("fixture noise rows") }
+                        TextButton(onClick = { recreate() }) { Text("fixture recreate screen") }
+                    } else if (state.showShadow) {
                         shadowSamples()
-                        TextButton(onClick = { showSources = true }) { Text("fixture source rows") }
+                        TextButton(onClick = { state.showSources = true }) { Text("fixture source rows") }
                     } else {
                         Box(Modifier.fillMaxWidth().dictationAcousticBackdrop(visual, MaterialTheme.colorScheme.onSurfaceVariant)) {
-                            if (DictationLiveRows.Snapshot(emptyList(), progress, active).showProgressSlot())
+                            if (DictationLiveRows.Snapshot(emptyList(), progress, state.active).showProgressSlot())
                                 DictationLiveProgressRow(progress, MaterialTheme.typography.bodyMedium, visual)
                         }
-                        TextButton(onClick = { progress = DictationLiveProgress.collecting(5, "▃") },
+                        TextButton(onClick = { state.progress = DictationLiveProgress.collecting(5, "▃") },
                             modifier = Modifier.testTag("fixture_confirm_vad")) { Text("fixture VAD transition") }
-                        TextButton(onClick = { showVisual = true; progress = DictationLiveProgress.unclassified("▁") },
+                        TextButton(onClick = { state.showVisual = true; state.progress = DictationLiveProgress.unclassified("▁") },
                             modifier = Modifier.testTag("fixture_show_mono_evidence")) { Text("fixture show mono evidence") }
-                        TextButton(onClick = { progress = DictationLiveProgress.collecting(5) }) { Text("fixture processing empty") }
-                        TextButton(onClick = { active = false; progress = null }) { Text("fixture stop capture") }
-                        TextButton(onClick = { progress = null }, modifier = Modifier.testTag("fixture_clear_progress")) {
+                        TextButton(onClick = { state.progress = DictationLiveProgress.collecting(5) }) { Text("fixture processing empty") }
+                        TextButton(onClick = { state.active = false; state.progress = null }) { Text("fixture stop capture") }
+                        TextButton(onClick = { state.progress = null }, modifier = Modifier.testTag("fixture_clear_progress")) {
                             Text("fixture clear progress")
                         }
-                        TextButton(onClick = { showShadow = true }) { Text("fixture shadow samples") }
+                        TextButton(onClick = { state.showShadow = true }) { Text("fixture shadow samples") }
                     }
                 }
             }
@@ -117,7 +131,7 @@ class DebugDictationProgressFixtureActivity : ComponentActivity() {
     @Composable
     private fun sourceSamples() {
         val empty = LocalCaptionPreview.View("", "")
-        var step by remember { mutableStateOf(0) }
+        val step = state.sourceStep
         val active = DictationLiveRows.SourceState.ACTIVE
         val a = DictationLiveRows.Row("synthetic-a",
             if (step == 2) LocalCaptionPreview.View("", "첫째 테스트 " + "아주 긴 발언 ".repeat(12).trim()) else empty,
@@ -137,11 +151,11 @@ class DebugDictationProgressFixtureActivity : ComponentActivity() {
                     modifier = Modifier.testTag("fixture_source_$tag"))
             }
         }
-        TextButton(onClick = { step = 1 }) { Text("fixture update first") }
-        TextButton(onClick = { step = 2 }) { Text("fixture text and token swap") }
-        TextButton(onClick = { step = 3 }) { Text("fixture first token gap") }
-        TextButton(onClick = { step = 4 }) { Text("fixture first source ends") }
-        TextButton(onClick = { step = 5 }) { Text("fixture revoke sources") }
+        TextButton(onClick = { state.sourceStep = 1 }) { Text("fixture update first") }
+        TextButton(onClick = { state.sourceStep = 2 }) { Text("fixture text and token swap") }
+        TextButton(onClick = { state.sourceStep = 3 }) { Text("fixture first token gap") }
+        TextButton(onClick = { state.sourceStep = 4 }) { Text("fixture first source ends") }
+        TextButton(onClick = { state.sourceStep = 5 }) { Text("fixture revoke sources") }
     }
 
     /** Synthetic facts only; no archive access or owner audio. */
@@ -155,11 +169,11 @@ class DebugDictationProgressFixtureActivity : ComponentActivity() {
             WhisperReviewStore.View(weak, .1, 1, true, noiseHint = WhisperSoundCode.Hint.DIFFUSE),
         )
         val entries = listOf(silent to "synthetic digital silence original", weak to "synthetic weak whisper original")
-        var mode by remember { mutableStateOf(WhisperReviewPresentation.FoldMode.AUTO) }
+        val mode = state.noiseMode
         val hidden = WhisperReviewPresentation.hiddenNoiseKeys(facts, mode)
         val style = MaterialTheme.typography.bodyMedium
         DictationNoiseSummaryRow(checkNotNull(WhisperReviewPresentation.noiseSummary(facts)), hidden.isNotEmpty(), style) {
-            mode = if (hidden.isNotEmpty()) WhisperReviewPresentation.FoldMode.EXPANDED
+            state.noiseMode = if (hidden.isNotEmpty()) WhisperReviewPresentation.FoldMode.EXPANDED
                 else WhisperReviewPresentation.FoldMode.OWNER_FOLDED
         }
         for (entry in WhisperReviewPresentation.afterOwnerFold(entries, hidden, true) { it.first })
