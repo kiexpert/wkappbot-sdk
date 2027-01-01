@@ -153,6 +153,9 @@ gh_command() {
         ''|accessibility|actions|api|auth|browse|cache|completion|config|discussion|environment|exit-codes|formatting|\
         gist|gpg-key|help|issue|label|licenses|mintty|org|pr|project|reference|release|repo|ruleset|run|search|secret|\
         ssh-key|status|telemetry|variable|version|workflow) ;;
+        # Only "gh event listen", and only as the first two words: gh takes the word after a flag it does not know yet as
+        # that flag's value, so "event --x listen subscription" runs subscription.
+        event) [ "${1-}:${2-}" = event:listen ] || unknown "the command event, other than gh event listen," ;;
         *) unknown "the command $verb" ;;
     esac
 }
