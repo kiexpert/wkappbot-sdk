@@ -276,6 +276,8 @@ object BrowserTools {
                 "browser_click" -> b.click(ctx, a.optString("selector"))
                 else -> b.needHuman(ctx, a.optString("reason", "login / captcha / SMS code"), a.optBoolean("touchToTakeover", false))
             } else slotted(ctx, name, a, slot, controlReturn)
+            // Any browser_* call on this slot is activity for its home card: the tab moves to the top of the feed.
+            b.markSlotUsed(slot)
             val out = JSONObject().put("ok", true).put("result", data)
             // The picture's source: frame (the private display's own frame), onscreen, or fallback (no frame in
             // time: the software draw, which can paint a scrolled page blank). Never hide a fallback behind ok.
