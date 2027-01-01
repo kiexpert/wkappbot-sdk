@@ -1,0 +1,30 @@
+# Proof only, on a claude/ branch: run the wkappbot-code QA legs of this branch on an already packed version. Publishes nothing.
+name: wkappbot-code QA proof
+on:
+  push:
+    branches: ['claude/qa-opencode-proof']
+permissions:
+  contents: read
+  actions: write   # the same as the publish workflow gives its qa job: a leg on a dead network starts itself again
+jobs:
+  qa:
+    uses: ./.github/workflows/wkappbot-code-os-qa.yml
+    with:
+      tgz_artifact: wkappbot-code-tgz
+      tgz_run_id: '53131591773'
+      version: '1.2.18'
+  gate:
+    needs: qa
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with: { pattern: qa-result-*, path: qa, merge-multiple: true }
+      - env:
+          VER: 1.2.18
+          RELEASE_CORE: 7.14.404
+          KIH_CORE: 7.14.404
+          QA_DIR: qa
+          APPROVED_FILE: .github/npm-release-approved.txt
+        run: bash scripts/npm-release-gate.sh
