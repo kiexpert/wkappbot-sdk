@@ -101,14 +101,16 @@ jbyteArray decode(JNIEnv *j, jlong h, jshortArray data, jint n, jfloatArray lexi
         p.audio_ctx=std::min(1500,std::max(64,(static_cast<int>(n)/320+(preview_ms > 0 ? 0 : 64)+63)/64*64));
         auto state=std::unique_ptr<whisper_state,decltype(&whisper_free_state)>(
             whisper_init_state(d->model.get()),whisper_free_state);
-        if (!state || DecodeBudget::abort(&budget) || whisper_full_with_state(d->model.get(),state.get(),p,samples.data(),n) || DecodeBudget::abort(&budget)) return nullptr;
+        // The time limit ends work still in progress (abort_callback inside the engine). A text the engine already finished
+        // is kept even when the clock passed the deadline; a cancelled decoder (stopped) still gives no text.
+        if (!state || DecodeBudget::abort(&budget) || whisper_full_with_state(d->model.get(),state.get(),p,samples.data(),n) || stopped(d)) return nullptr;
         std::string text;
         for(int i=0;i<whisper_full_n_segments_from_state(state.get());++i) {
             const char *s=whisper_full_get_segment_text_from_state(state.get(),i);
             if (!s || std::strlen(s)>8192-text.size()) return nullptr;
             text+=s;
         }
-        if (text.empty() || DecodeBudget::abort(&budget)) return nullptr;
+        if (text.empty() || stopped(d)) return nullptr;
         auto out=j->NewByteArray(static_cast<jsize>(text.size()));
         if (!out) return nullptr;
         j->SetByteArrayRegion(out,0,static_cast<jsize>(text.size()),reinterpret_cast<const jbyte *>(text.data()));
