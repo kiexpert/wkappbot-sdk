@@ -110,7 +110,12 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
                 style = dictationMonoStyle(MaterialTheme.typography.labelMedium))
             captureControl()
         }
-        if (status.isNotEmpty()) Text(status, style = dictationMonoStyle(MaterialTheme.typography.bodySmall))
+        // A start that failed is guidance the owner must see: one fixed line on the status side, not routine chatter.
+        val notice = status.ifEmpty {
+            if (setup == DictationAutoStartup.Setup.FAILED_START && phase == DictationForegroundGate.Phase.OFF)
+                "속삭속기를 시작하지 못했어요. 앱봇 연결과 권한을 확인해 주세요." else ""
+        }
+        if (notice.isNotEmpty()) Text(notice, style = dictationMonoStyle(MaterialTheme.typography.bodySmall))
     }
 }
 
