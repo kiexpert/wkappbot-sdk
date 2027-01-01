@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        leg: [A-as-matrix, B-as-publish]
+        leg: [B-as-publish]   # leg A of the run before is measuring; only B is repeated
     name: leg ${{ matrix.leg }}
     runs-on: windows-latest
     timeout-minutes: 40
@@ -46,7 +46,8 @@ jobs:
             ( cd kih/wkappbot-code && npm pack -s --ignore-scripts --pack-destination "$tmp/tgz" >/dev/null 2>&1 )
           else
             ( cd kih/wkappbot-code && npm pack -s --pack-destination "$tmp/x" >/dev/null 2>&1 )
-            tar -xzf "$(cd "$tmp/x" && ls *.tgz | head -1 | sed "s|^|$RUNNER_TEMP/x/|" | cygpath -u -f -)" -C "$(cygpath -u "$tmp/x")"
+            x="$(cygpath -u "$tmp/x")"
+            tar -xzf "$(ls "$x"/*.tgz | head -1)" -C "$x"
             python -I scripts/public-safety-mask.py "$tmp/x/package" >/dev/null 2>&1 || { echo "mask step failed"; exit 1; }
             ( cd "$tmp/x/package" && npm pack -s --pack-destination "$tmp/tgz" >/dev/null 2>&1 )
           fi
