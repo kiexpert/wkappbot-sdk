@@ -52,22 +52,28 @@ internal fun collapseRepeatedFinal(text: String, audioMs: Long?): String = foldR
 
 /**
  * True when [text] holds a run of the same phrase repeated inside it — not only as the whole sentence: a word before the
- * loop ("오늘 안녕하세요 안녕하세요 안녕하세요") or a repeat cut at the end ("안녕하세요 안녕하세요 안녕하") too — faster
- * than a person can say it ([HUMAN_MAX_SYLLABLES_PER_SECOND]). A bounded single-pass final decode that returns such a
- * text gives no text instead ([OfflineDictationPipeline.Observation.PendingFinal]), so the sentence keeps its live words
- * as the engine's own re-read used to do. A digit in the phrase, a slower repetition and a missing audio length are not
- * a loop.
+ * loop ("오늘 안녕하세요 안녕하세요 안녕하세요") or a repeat cut at the end ("안녕하세요 안녕하세요 안녕하") too, with or
+ * without spaces between the repeats ("안녕하세요안녕하세요안녕하", "오늘 안녕하세요안녕하세요안녕하세요"). A bounded
+ * single-pass final decode that returns such a text gives no text instead ([OfflineDictationPipeline.Observation.PendingFinal]),
+ * so the sentence keeps its live words as the engine's own re-read used to do.
+ *
+ * A loop is a phrase of two or more letters, without a digit, repeated [REPEAT_LOOP_MIN_COPIES] times or more whatever
+ * the speed, or repeated with a cut tail / three or more times when the text runs faster than a person can say it
+ * ([HUMAN_MAX_SYLLABLES_PER_SECOND], all Hangul syllables of [text] over [audioMs]). The shortest period decides, as in
+ * [foldRepeatedFinal]: a one-letter period is never a loop, and two full copies without a cut are not either.
  */
 internal fun hasRepeatLoop(text: String, audioMs: Long?): Boolean {
     if (audioMs == null || audioMs <= 0) return false
     val trimmed = text.trim()
     if (trimmed.isEmpty()) return false
-    val tokens = trimmed.split(WHITESPACE)
-    if (tokens.size == 1) {
-        val word = tokens[0]
-        val period = repeatedPeriod(word) ?: return false
-        return loopRate(listOf(period), word.length / period.length, emptyList(), audioMs)
-    }
+    val totalSyllables = trimmed.count { it in HANGUL_SYLLABLES }
+    val tokens = trimmed.split(WHITESPACE).filter { it.isNotEmpty() }
+    if (loopInTokens(tokens, audioMs, totalSyllables)) return true
+    val joined = trimmed.filterNot { it.isWhitespace() }
+    return loopInChars(joined, audioMs, totalSyllables)
+}
+
+private fun loopInTokens(tokens: List<String>, audioMs: Long, totalSyllables: Int): Boolean {
     val count = tokens.size
     for (start in 0 until count) {
         var block = 1
@@ -80,11 +86,32 @@ internal fun hasRepeatLoop(text: String, audioMs: Long?): Boolean {
                 at += block
             }
             if (copies >= 2) {
-                val rest = tokens.subList(at, count)
-                val cut = isCutTail(rest, phrase)
-                if ((copies >= MIN_REPEATS || cut) && loopRate(phrase, copies, rest, audioMs)) return true
-                // The shortest period decides, as in foldRepeatedFinal: a one-letter period is never a loop, and a longer
-                // block starting here is only the same run read again.
+                if (loopRun(phrase, copies, isCutTail(tokens.subList(at, count), phrase), audioMs, totalSyllables)) return true
+                // The shortest period decides: a one-letter period is never a loop, and a longer block is the same run read again.
+                break
+            }
+            block++
+        }
+    }
+    return false
+}
+
+private fun loopInChars(chars: String, audioMs: Long, totalSyllables: Int): Boolean {
+    val n = chars.length
+    for (start in 0 until n) {
+        var block = 1
+        while (start + 2 * block <= n) {
+            val phrase = chars.substring(start, start + block)
+            var copies = 1
+            var at = start + block
+            while (at + block <= n && chars.regionMatches(at, phrase, 0, block)) {
+                copies++
+                at += block
+            }
+            if (copies >= 2) {
+                val rest = chars.substring(at)
+                val cut = rest.isNotEmpty() && rest.length < block && phrase.startsWith(rest)
+                if (loopRun(listOf(phrase), copies, cut, audioMs, totalSyllables)) return true
                 break
             }
             block++
@@ -100,13 +127,14 @@ private fun isCutTail(rest: List<String>, phrase: List<String>): Boolean {
     return rest.size < phrase.size || core(rest.last()) != core(phrase[rest.size - 1])
 }
 
-/** [phrase] repeated [repeats] times plus [tail] faster than a person can say it, without a digit, of two or more letters. */
-private fun loopRate(phrase: List<String>, repeats: Int, tail: List<String>, audioMs: Long): Boolean {
-    if ((phrase + tail).any { token -> token.any(Char::isDigit) }) return false
+/** Whether a phrase repeated [copies] times (with a cut tail or not) is a loop: many copies whatever the speed, fewer
+ *  only when all syllables of the text run faster than a person can say them. A digit or a one-letter phrase is never a loop. */
+private fun loopRun(phrase: List<String>, copies: Int, cut: Boolean, audioMs: Long, totalSyllables: Int): Boolean {
+    if (phrase.any { token -> token.any(Char::isDigit) }) return false
     if (phrase.sumOf { it.count(Character::isLetterOrDigit) } < MIN_PHRASE_LETTERS) return false
-    val syllables = phrase.sumOf { token -> token.count { it in HANGUL_SYLLABLES } } * repeats +
-        tail.sumOf { token -> token.count { it in HANGUL_SYLLABLES } }
-    return syllables.toLong() * 1000L > audioMs * HUMAN_MAX_SYLLABLES_PER_SECOND
+    if (!cut && copies < MIN_REPEATS) return false
+    if (copies >= REPEAT_LOOP_MIN_COPIES) return true
+    return totalSyllables.toLong() * 1000L > audioMs * HUMAN_MAX_SYLLABLES_PER_SECOND
 }
 
 /** A loop that repeats a phrase of two or more letters, without a digit, faster than a person can say it. */
@@ -135,3 +163,6 @@ private val WHITESPACE = Regex("\\s+")
 private val HANGUL_SYLLABLES = '\uAC00'..'\uD7A3'
 private const val MIN_REPEATS = 3
 private const val MIN_PHRASE_LETTERS = 2
+/** Copies of a two-letter-or-longer phrase at which a repeat is a loop whatever the speed: set from the host run of
+ *  android-dictation-final-retry (clean speech never repeats a phrase this many times in a row). */
+internal const val REPEAT_LOOP_MIN_COPIES = 5

@@ -46,6 +46,97 @@ static int wrong(const std::string &x, const std::string &y) {
         for (size_t j = 1; j <= b.size(); ++j) { int old = d[j]; d[j] = std::min({d[j] + 1, d[j - 1] + 1, up + (a[i - 1] != b[j - 1])}); up = old; } }
     return d[b.size()];
 }
+// The app's repeat-loop test (DictationFinalLoop.hasRepeatLoop), numbers only: loop=1 when the text would be refused
+// and the sentence would keep its live words, run= the most copies of one phrase found.
+static std::vector<unsigned> ucs(const std::string &s) {
+    std::vector<unsigned> o;
+    for (size_t i = 0; i < s.size();) {
+        unsigned char c = s[i]; int len = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4; unsigned u = len == 1 ? c : c & (0xFF >> (len + 1));
+        for (int k = 1; k < len && i + k < s.size(); ++k) u = u << 6 | (s[i + k] & 0x3F);
+        o.push_back(u); i += len;
+    }
+    return o;
+}
+static bool loop_char(unsigned u) { return (u < 128 && isalnum(u)) || u >= 0xAC00; }
+static bool hangul_char(unsigned u) { return u >= 0xAC00 && u <= 0xD7A3; }
+static bool space_char(unsigned u) { return u == ' ' || u == '\t' || u == '\n' || u == '\r'; }
+static std::vector<unsigned> core_of(const std::vector<unsigned> &w) {
+    size_t i = 0, j = w.size();
+    while (i < j && !loop_char(w[i])) i++;
+    while (j > i && !loop_char(w[j - 1])) j--;
+    return std::vector<unsigned>(w.begin() + i, w.begin() + j);
+}
+struct LoopScan {
+    long audioMs; int syllables; int maxRun = 0;
+    bool run(const std::vector<unsigned> &phrase, int copies, bool cut) {
+        for (unsigned u : phrase) if (u < 128 && isdigit(u)) return false;
+        int lettersCount = 0; for (unsigned u : phrase) if (loop_char(u)) lettersCount++;
+        if (lettersCount < 2) return false;
+        if (!cut && copies < 3) return false;
+        if (copies > maxRun) maxRun = copies;
+        if (copies >= 5) return true; // the app's REPEAT_LOOP_MIN_COPIES
+        return syllables * 1000L > audioMs * 12; // the app's HUMAN_MAX_SYLLABLES_PER_SECOND
+    }
+};
+static bool repeat_loop(const std::string &text, double audioSeconds, int &maxRun) {
+    maxRun = 0;
+    long audioMs = (long)(audioSeconds * 1000.0 + 0.5);
+    if (audioMs <= 0) return false;
+    std::vector<unsigned> all = ucs(text);
+    size_t b = 0, e = all.size();
+    while (b < e && space_char(all[b])) b++;
+    while (e > b && space_char(all[e - 1])) e--;
+    std::vector<unsigned> t(all.begin() + b, all.begin() + e);
+    if (t.empty()) return false;
+    int syllables = 0; for (unsigned u : t) if (hangul_char(u)) syllables++;
+    LoopScan scan{audioMs, syllables};
+    std::vector<std::vector<unsigned>> tokens; std::vector<unsigned> cur;
+    for (unsigned u : t) { if (space_char(u)) { if (!cur.empty()) { tokens.push_back(cur); cur.clear(); } } else cur.push_back(u); }
+    if (!cur.empty()) tokens.push_back(cur);
+    int nt = (int)tokens.size();
+    for (int start = 0; start < nt; ++start) {
+        for (int block = 1; start + 2 * block <= nt; ++block) {
+            int copies = 1, at = start + block;
+            while (at + block <= nt) {
+                bool same = true;
+                for (int i = 0; i < block && same; ++i) if (core_of(tokens[at + i]) != core_of(tokens[start + i])) same = false;
+                if (!same) break;
+                copies++; at += block;
+            }
+            if (copies >= 2) {
+                int restCount = nt - at; bool cut = false;
+                if (restCount > 0 && restCount <= block) {
+                    bool prefixOk = true;
+                    for (int i = 0; i < restCount && prefixOk; ++i) {
+                        auto r = core_of(tokens[at + i]), p = core_of(tokens[start + i]);
+                        if (r.empty() || r.size() > p.size() || !std::equal(r.begin(), r.end(), p.begin())) prefixOk = false;
+                    }
+                    if (prefixOk) cut = restCount < block || core_of(tokens[at + block - 1]) != core_of(tokens[start + block - 1]);
+                }
+                std::vector<unsigned> phrase;
+                for (int i = 0; i < block; ++i) { auto c = core_of(tokens[start + i]); phrase.insert(phrase.end(), c.begin(), c.end()); }
+                if (scan.run(phrase, copies, cut)) { maxRun = scan.maxRun; return true; }
+                break;
+            }
+        }
+    }
+    std::vector<unsigned> joined; for (unsigned u : t) if (!space_char(u)) joined.push_back(u);
+    int n = (int)joined.size();
+    for (int start = 0; start < n; ++start) {
+        for (int block = 1; start + 2 * block <= n; ++block) {
+            int copies = 1, at = start + block;
+            while (at + block <= n && std::equal(joined.begin() + at, joined.begin() + at + block, joined.begin() + start)) { copies++; at += block; }
+            if (copies >= 2) {
+                int restLen = n - at;
+                bool cut = restLen > 0 && restLen < block && std::equal(joined.begin() + at, joined.end(), joined.begin() + start);
+                std::vector<unsigned> phrase(joined.begin() + start, joined.begin() + start + block);
+                if (scan.run(phrase, copies, cut)) { maxRun = scan.maxRun; return true; }
+                break;
+            }
+        }
+    }
+    maxRun = scan.maxRun; return false;
+}
 struct Mode { const char *name; float inc; int best; bool cap; };
 struct Clip { std::string name; V pcm; int ref; };  // ref: clean clip 0..3, 4 all of them, -1 no words
 int main(int argc, char **argv) {
@@ -82,8 +173,11 @@ int main(int argc, char **argv) {
         std::string text; for (int i = 0; i < whisper_full_n_segments_from_state(s); ++i) text += whisper_full_get_segment_text_from_state(s, i);
         if (k < 4 && m.best == 5) { said[k] = text; if (k == 3) whole = said[0] + said[2] + said[1] + said[3]; }
         const std::string ref = set[k].ref < 0 ? std::string() : set[k].ref == 4 ? whole : said[set[k].ref];
-        if (k >= 4 || !part) printf("%-13s %-10s rc=%d audio=%5.1f sec=%6.2f x=%.2f steps=%4d letters=%3zu of %3zu wrong=%3d\n", set[k].name.c_str(), m.name, rc,
-            n / 16000., sec, sec / (n / 16000.), steps, letters(text).size(), letters(ref).size(), wrong(text, ref));
+        if (k >= 4 || !part) {
+            int runCopies = 0; bool lp = repeat_loop(text, n / 16000., runCopies);
+            printf("%-13s %-10s rc=%d audio=%5.1f sec=%6.2f x=%.2f steps=%4d letters=%3zu of %3zu wrong=%3d loop=%d run=%d\n", set[k].name.c_str(), m.name, rc,
+                n / 16000., sec, sec / (n / 16000.), steps, letters(text).size(), letters(ref).size(), wrong(text, ref), lp ? 1 : 0, runCopies);
+        }
         fflush(stdout); whisper_free_state(s);
     }
 }

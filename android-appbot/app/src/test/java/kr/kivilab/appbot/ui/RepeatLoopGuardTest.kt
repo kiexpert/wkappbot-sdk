@@ -95,11 +95,37 @@ class RepeatLoopGuardTest {
         assertTrue(hasRepeatLoop("안녕하세요안녕하세요안녕하세요", 1_000)) // no spaces
     }
 
+    @Test fun fiveCopiesOfAPhraseAreALoopWhateverTheSpeed() {
+        // 17.4 s of audio, a normal sentence of more than 12 letters before the loop: only the copy count can tell it.
+        val longAudio = 17_400L
+        val words = "오늘 날씨가 정말 좋네요 그리고 저녁에는 산책을 합니다"
+        assertTrue(hasRepeatLoop("$words ${List(5) { "안녕하세요" }.joinToString(" ")}", longAudio))
+        assertTrue(hasRepeatLoop("$words ${List(5) { "감사합니다" }.joinToString(" ")}", longAudio))
+        // Four copies stay under the count and are too slow over 17.4 s: not a loop.
+        assertFalse(hasRepeatLoop("$words ${List(4) { "안녕하세요" }.joinToString(" ")}", longAudio))
+        // Five copies without spaces are the same run.
+        assertTrue(hasRepeatLoop("$words ${List(5) { "안녕하세요" }.joinToString("")}", longAudio))
+    }
+
     @Test fun aRepeatCutAtTheEndIsALoop() {
         assertTrue(hasRepeatLoop("안녕하세요 안녕하세요 안녕하", 1_000)) // two copies and a cut third
         assertTrue(hasRepeatLoop("안녕하세요 안녕하세요 안녕하세요 안녕하", 1_000))
         assertTrue(hasRepeatLoop("오늘 안녕하세요 안녕하세요 안녕하세요 안녕하", 500))
+        assertTrue(hasRepeatLoop("안녕하세요안녕하세요안녕하", 1_000)) // the same without spaces
+        assertTrue(hasRepeatLoop("오늘 안녕하세요안녕하세요안녕하", 1_000)) // cut repeat inside one token
         assertFalse(hasRepeatLoop("안녕하세요 안녕하세요 안녕하세요", 5_000)) // slower than a person can say it
+    }
+
+    @Test fun aRepeatInsideOneTokenIsALoop() {
+        assertTrue(hasRepeatLoop("오늘 안녕하세요안녕하세요안녕하세요", 1_000))
+        assertTrue(hasRepeatLoop("오늘 감사합니다감사합니다감사합니다감사합니다감사합니다", 17_400)) // five copies in one token
+        assertFalse(hasRepeatLoop("오늘 안녕하세요안녕하세요", 1_000)) // twice is not a loop
+    }
+
+    @Test fun aSentenceDeliberatelySaidThreeTimesIsNotALoop() {
+        assertFalse(hasRepeatLoop("안녕하세요 안녕하세요 안녕하세요", 5_000))
+        assertFalse(hasRepeatLoop("감사합니다 감사합니다 감사합니다", 4_000))
+        assertFalse(hasRepeatLoop("안녕하세요안녕하세요안녕하세요", 5_000))
     }
 
     @Test fun sentencesRepliesAndNumbersAreNotLoops() {
