@@ -45,10 +45,12 @@ internal object KakaoFocusRestorePolicy {
 
     data class FailureInfo(val failure: Failure, val exception: String)
 
-    fun classify(exceptionClass: String, message: String): FailureInfo {
+    fun classify(exceptionClass: String, message: String, duringLaunch: Boolean = true): FailureInfo {
         val security = exceptionClass == "SecurityException" || exceptionClass.endsWith(".SecurityException")
         val failure = when {
-            security && message.contains("launchDisplayId") -> Failure.LAUNCH_DISPLAY_DENIED
+            // Only the display-targeted startActivity itself can name launchDisplayId (SafeActivityOptions);
+            // a SecurityException from another step of the try block is not this boundary.
+            duringLaunch && security && message.contains("launchDisplayId") -> Failure.LAUNCH_DISPLAY_DENIED
             security -> Failure.LAUNCH_REFUSED
             else -> Failure.OTHER
         }
@@ -80,7 +82,9 @@ internal object KakaoFocusRestorePolicy {
     /**
      * The app to bring back, captured right before a fallback opens KakaoTalk on the main screen. Null
      * unless display 0 has one clear focused application that is launchable and is not AppBot itself,
-     * KakaoTalk, or a sensitive (financial) app.
+     * KakaoTalk, or a sensitive (financial) app. The home screen counts as launchable: the caller passes
+     * `launchable = { it == homePackage || getLaunchIntentForPackage(it) != null }` and brings home back
+     * with `GLOBAL_ACTION_HOME` instead of a launch intent.
      */
     fun snapshot(
         windows: List<Window>,
@@ -130,4 +134,12 @@ internal object KakaoFocusRestorePolicy {
             else -> Verdict.OWNER_MOVED_ON
         }
     }
+
+    /**
+     * A read gives the focus back only when the caller asked for it (`kakao_read {"restoreFocus":true}`)
+     * and a previous app is remembered. Never on its own: two reads in a row (room list, then a chat)
+     * must both reach KakaoTalk before the screen is handed back.
+     */
+    fun shouldRestoreAfterRead(restoreFocusRequested: Boolean, hasPrevious: Boolean): Boolean =
+        restoreFocusRequested && hasPrevious
 }

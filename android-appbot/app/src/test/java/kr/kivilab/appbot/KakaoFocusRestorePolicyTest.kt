@@ -47,6 +47,9 @@ class KakaoFocusRestorePolicyTest {
         val plain = KakaoFocusRestorePolicy.classify("IllegalStateException", "virtual display has no id")
         assertEquals(KakaoFocusRestorePolicy.Failure.OTHER, plain.failure)
         assertNull(KakaoFocusRestorePolicy.explanation(plain.failure))
+        val outside = KakaoFocusRestorePolicy.classify("SecurityException",
+            "Permission Denial: something else with launchDisplayId=4", duringLaunch = false)
+        assertEquals("only the display-targeted startActivity is that boundary", KakaoFocusRestorePolicy.Failure.LAUNCH_REFUSED, outside.failure)
     }
 
     // ---- what is remembered before a fallback -------------------------------------------------------------------
@@ -75,6 +78,19 @@ class KakaoFocusRestorePolicyTest {
     @Test fun theSameAppFocusedTwiceOnThePhoneIsStillOneAnswer() {
         val windows = listOf(w(0, pickle, focused = true), w(0, pickle, focused = true))
         assertEquals(pickle, snapshot(windows))
+    }
+
+    @Test fun theHomeScreenIsRememberedOnlyWhenTheCallerCanBringItBack() {
+        val launcher = "com.android.launcher3"
+        assertEquals(launcher, snapshot(listOf(w(0, launcher, focused = true)), launchable = { it == launcher }))
+        assertNull(snapshot(listOf(w(0, launcher, focused = true)), launchable = { false }))
+    }
+
+    @Test fun aReadGivesTheFocusBackOnlyWhenAskedAndSomethingIsRemembered() {
+        assertFalse(KakaoFocusRestorePolicy.shouldRestoreAfterRead(restoreFocusRequested = false, hasPrevious = true))
+        assertTrue(KakaoFocusRestorePolicy.shouldRestoreAfterRead(restoreFocusRequested = true, hasPrevious = true))
+        assertFalse(KakaoFocusRestorePolicy.shouldRestoreAfterRead(restoreFocusRequested = true, hasPrevious = false))
+        assertFalse(KakaoFocusRestorePolicy.shouldRestoreAfterRead(restoreFocusRequested = false, hasPrevious = false))
     }
 
     // ---- when the fallback gives the focus back -----------------------------------------------------------------

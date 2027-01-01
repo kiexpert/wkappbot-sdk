@@ -42,7 +42,7 @@ class KakaoOpenFallbackTest {
         assertEquals("opened on the main screen", out.getString("fallback"))
         assertEquals("com.pickle.client", out.getString("previousFocus"))
         assertTrue(out.getString("restore").contains("kakao_restore_focus"))
-        assertTrue(out.getString("restore").contains("kakao_read"))
+        assertTrue("the restore is opt-in on the read", out.getString("restore").contains("restoreFocus"))
         assertTrue(out.getString("restore").contains("180"))
         assertTrue("the awake lease cap is stated", out.getString("restore").contains("300"))
     }
