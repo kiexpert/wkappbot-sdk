@@ -32,6 +32,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Android AppBot
 
+- The home tab row no longer crashes with `IndexOutOfBoundsException: Index 3 out of bounds for length 3` (Material3 `ScrollableTabRow`) when a browser tab moves between the owner's and the AI's groups as the app loses and regains focus: the strip is a plain scrolling row and selection follows the tab id, not the row slot.
 - Accessibility tree reads (`a11y_tree`, `a11y_find`, `a11y_click` by text, `a11y_type`, `a11y_snapshot`, `a11y_inspect`, `a11y_window_tree`) no longer stop at a fixed depth (32 / 40 / 24), so a labelled control behind 36-60+ Compose / WebView wrapper panes is reached. Each walk is bounded by its existing node budget and now also skips a node it has already visited; `a11y_window_tree` `maxDepth` accepts 0-600 with default 600 (the node budget is the real bound).
 - A connection from outside the phone subscribes to phone notices once, after its on-load read (`ai_recv {"timeoutMs":0}`); until then other phone tools answer with a refusal that names this call. If the Claude or ChatGPT app is in front with the conversation when the call arrives, a later notice can wake it; a box with text in it is never touched.
 - The shipped OpenSSH is 10.7p2. Its `ssh-keygen` creates ECDSA P-384 keys by default, so the phone's `ssh` offers `id_ecdsa` as well as `id_ed25519`; host and user names typed on the command line may no longer contain `* ? [ ]`.
