@@ -5,7 +5,7 @@ name: Windows setup from nothing
 
 on:
   push:
-    paths: ['.github/workflows/windows-setup-from-nothing.yml']
+    paths: ['.github/workflows/windows-setup-from-nothing.yml', '.github/scripts/windows-portable-git-probe.mjs']
   workflow_dispatch:
     inputs:
       harness_ref: { description: 'Harness branch, tag or commit', required: false, default: 'main' }
