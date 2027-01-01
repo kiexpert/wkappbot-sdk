@@ -29,15 +29,18 @@ jobs:
         os: [windows-latest, macos-latest, ubuntu-latest]
         npm: ['11', '12']
         mode: [full, no-npm, no-ai-clis, with-ai-clis, update, update-packed]
+        pack: [published]
         include:
+          # the slow-copy case: no baked harness, so the skills arrive late, as on a slow PC
+          - { os: windows-latest, npm: '11', mode: full, pack: downloaded }
           - { os: windows-latest, npm: '12', mode: control }
           - { os: windows-latest, npm: '12', mode: auto-update }
           - { os: windows-latest, npm: '12', mode: auto-update-off }
-    name: ${{ matrix.os }} npm ${{ matrix.npm }} ${{ matrix.mode }}
+    name: ${{ matrix.os }} npm ${{ matrix.npm }} ${{ matrix.mode }}${{ matrix.pack == 'downloaded' && ' (downloaded harness)' || '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
-      CELL_OS: ${{ matrix.os }}
+      CELL_OS: ${{ matrix.os }}${{ matrix.pack == 'downloaded' && ' (downloaded harness)' || '' }}
       NPM_MAJOR: ${{ matrix.npm }}
       MODE: ${{ matrix.mode }}
     steps:
@@ -50,13 +53,29 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.KIH_PUSH_PAT || secrets.WKAPPBOT_CORE_PAT }}
+          PACK: ${{ matrix.pack || 'published' }}
         run: |
           printf '%s' "$KIH_REF" | grep -qE '^[0-9a-f]{40}$' || { echo "KIH_REF must be a full sha"; exit 1; }
           tmp="$RUNNER_TEMP"; command -v cygpath >/dev/null 2>&1 && tmp="$(cygpath -m "$RUNNER_TEMP")"
           bash .github/scripts/clone-kih.sh
           git -C kih fetch -q --depth 1 origin "$KIH_REF" && git -C kih checkout -q --detach "$KIH_REF"
-          mkdir -p "$tmp/tgz"
-          ( cd kih/wkappbot-code && npm pack -s --ignore-scripts --pack-destination "$tmp/tgz" >/dev/null )
+          mkdir -p "$tmp/tgz" "$tmp/x"
+          if [ "$PACK" = downloaded ]; then
+            ( cd kih/wkappbot-code && npm pack -s --ignore-scripts --pack-destination "$tmp/tgz" >/dev/null 2>&1 )
+          else
+            # as npm-publish-wkappbot-code.yml packs it: prepack bakes harness/, then the mask, then a repack
+            x="$tmp/x"; py=python3
+            command -v cygpath >/dev/null 2>&1 && { x="$(cygpath -u "$tmp/x")"; py=python; }
+            ( cd kih/wkappbot-code && npm pack -s --pack-destination "$tmp/x" >/dev/null 2>&1 )
+            tar -xzf "$(ls "$x"/*.tgz | head -1)" -C "$x"
+            "$py" -I scripts/public-safety-mask.py "$tmp/x/package" >/dev/null 2>&1 || { echo "mask step failed"; exit 1; }
+            ( cd "$x/package" && npm pack -s --pack-destination "$tmp/tgz" >/dev/null 2>&1 )
+          fi
+          tgz="$(ls "$tmp"/tgz/*.tgz | head -1)"
+          command -v cygpath >/dev/null 2>&1 && tgz="$(cygpath -u "$tgz")"
+          baked="$(tar -tzf "$tgz" | grep -c '^package/harness/' || true)"
+          echo "PACKED pack=$PACK harness-folder-files=$baked"
+          if [ "$PACK" = downloaded ]; then [ "$baked" = 0 ]; else [ "$baked" -gt 0 ]; fi
           rm -rf kih
           echo "PACKAGE=$(ls "$tmp"/tgz/*.tgz | head -1)" >> "$GITHUB_ENV"
       - name: Install and judge
@@ -64,7 +83,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cell-${{ matrix.os }}-${{ matrix.npm }}-${{ matrix.mode }}
+          name: cell-${{ matrix.os }}-${{ matrix.npm }}-${{ matrix.mode }}-${{ matrix.pack || 'published' }}
           path: ${{ runner.temp }}/cell.json
           if-no-files-found: ignore
 
