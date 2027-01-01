@@ -20,8 +20,13 @@ internal interface McpBackend {
     fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject
     /** A secret shown on the phone's screen that no answer may carry, while it is live. */
     fun liveSecret(): String? = null
-    /** [callTool] with the connection a refused owner write may ask the owner about; only the phone has a card to raise. */
-    fun callToolAsking(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?, ownerAsk: OwnerAsk?): JSONObject =
+    /**
+     * [callTool] with the connection a refused owner write may ask the owner about; only the phone has a card to raise.
+     * [screenMetaAllowed] is true when this call may see the focus/IME screen fields of core_status.precheck (a session
+     * that passed the subscribe step, or a local caller that never goes through it).
+     */
+    fun callToolAsking(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?, ownerAsk: OwnerAsk?,
+                       screenMetaAllowed: Boolean = false): JSONObject =
         callTool(name, args, ownerGitOAuth, callerKey, controlReturn)
     /** An OAuth caller with no pairing yet (observed only; the owner approves). */
     fun observeUnpaired(token: String, publicBase: String, toolCall: Boolean)

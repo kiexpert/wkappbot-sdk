@@ -16,8 +16,12 @@ import java.util.concurrent.Semaphore
  */
 internal object ProcBroker {
     private const val MAX_REQUEST = 64 * 1024
-    private val running = Semaphore(8) // a program may start python3, which may start a program ...
+    private const val MAX_RUNNING = 8
+    private val running = Semaphore(MAX_RUNNING) // a program may start python3, which may start a program ...
     private var name: String? = null
+
+    /** How many python3-requested programs are running right now (a count only, never what they are). */
+    fun activeProgramCount(): Int = MAX_RUNNING - running.availablePermits()
 
     /** The abstract socket name the runtimes get as WK_PROC; the first call starts listening. */
     @Synchronized

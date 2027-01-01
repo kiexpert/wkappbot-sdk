@@ -315,6 +315,15 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         return seats.values.filter { it.receiveUntil > now }.map { it.owner to it.session }.distinct()
     }
 
+    /** Counters for the precheck block only: no ids, names, targets or message text ever leave these. */
+    @Synchronized fun recipientCount(): Int = peers().size
+    @Synchronized fun activeLeaseCount(): Int = listeningSeats().size
+    @Synchronized fun anyWakeTarget(): Boolean = seats.values.any { it.wake != null }
+    @Synchronized fun queuedCount(): Int {
+        purge(clock())
+        return entries.values.count { !it.delivered }
+    }
+
     /** Notices of [kind] that were queued and not yet fetched by their recipient (the stop notice is best effort: it can wait for this to reach 0, bounded). */
     @Synchronized fun unfetched(kind: String): Int = entries.values.count { it.note.kind == kind && !it.fetched }
 
