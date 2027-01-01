@@ -56,7 +56,8 @@ jobs:
           Start-Sleep 3
           Rename-Item 'C:\Program Files\Git' 'Git-hidden'
           $npmOnly = '${{ matrix.prefix }}' -eq 'npm'
-          $names = @('git.exe','bash.exe','sh.exe','winget.exe','xz.exe') + $(if (-not $npmOnly) { 'node.exe','npm.cmd' })
+          Rename-Item "$env:SystemRoot\py.exe" 'py-hidden.exe' -ErrorAction SilentlyContinue
+          $names = @('git.exe','bash.exe','sh.exe','winget.exe','xz.exe','python.exe','python3.exe') + $(if (-not $npmOnly) { 'node.exe','npm.cmd' })
           $env:Path = (($env:Path -split ';') | Where-Object { $d = $_; $d -and ($d -notmatch 'System32$') -and -not ($names | Where-Object { Test-Path (Join-Path $d $_) }) }) -join ';'
           $env:Path = "$env:SystemRoot\System32;$env:Path"
           $gone = @('git','winget','xz') + $(if (-not $npmOnly) { 'node','npm' })
@@ -85,7 +86,7 @@ jobs:
           powershell -NoProfile -Command "irm http://127.0.0.1:18765/setup.ps1 | iex; 'WINDOW STILL OPEN'"
           }
           Write-Host '--- what the setup brought, asked as a new window would: the machine Path without the runner''s own tools, then the user Path ---'
-          $tools = @('git.exe','bash.exe','sh.exe','winget.exe','xz.exe') + $(if (-not $npmOnly) { 'node.exe' })
+          $tools = @('git.exe','bash.exe','sh.exe','winget.exe','xz.exe','python.exe','python3.exe') + $(if (-not $npmOnly) { 'node.exe' })
           $machine = [Environment]::GetEnvironmentVariable('Path','Machine') -split ';' | Where-Object { $d = $_; $d -and -not ($tools | Where-Object { Test-Path (Join-Path $d $_) }) }
           $env:Path = (@("$env:SystemRoot\System32") + $machine + [Environment]::GetEnvironmentVariable('Path','User')) -join ';'
           $bad = 0
@@ -105,8 +106,7 @@ jobs:
           Write-Host $d
           $fails = ([regex]::Matches($d, '(?m)^\W*FAIL\b')).Count
           Write-Host "RESULT missing $bad, doctor FAIL rows $fails"
-          Write-Host '--- the portable Git alone: login helper, remembered login, skill, wkhippo, links (Python hidden too) ---'
-          $env:Path = (($env:Path -split ';') | Where-Object { $d = $_; $d -and -not ('python.exe','python3.exe','py.exe' | Where-Object { Test-Path (Join-Path $d $_) }) }) -join ';'
+          Write-Host '--- the portable Git alone: login helper, remembered login, skill, wkhippo, links (the only Python is the one the setup brought) ---'
           & node "$env:RUNNER_TEMP\serve\probe.mjs"
           $probe = $LASTEXITCODE
           if ($bad -or $fails -or $probe) { exit 1 }
