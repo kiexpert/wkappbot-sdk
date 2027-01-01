@@ -89,13 +89,45 @@ token output. The wkhush capture tracker runs in both modes and is untouched by 
 ## Status and counters
 
 - `dictation_status` (top level): new `asr_mode` — `"wkhush_only"` (default) or `"external_asr_opt_in"`.
-  `live_stream.idle_reason` is `"external_asr_off"` while active in the default mode; all other reason
-  strings are unchanged.
-- Existing counters are unchanged and additive: `whisper_won`, `sensevoice_won`, `alt_preserved` stay 0 in
-  `wkhush_only`; `finals`, `finals_from_live_words`, `dropped_clips`, `reason_threads`, `clip_ring`,
-  `capture_queue.acoustic_tracker` (native tracker counts) keep their meaning.
+  The mode is fixed for one capture session (`McpServer.dictationExternalAsrNow()`): flipping the opt-in switch
+  does not change the running session's reported mode (it takes effect at the next start; the UI says so).
+- `live_stream.idle_reason` is `"external_asr_off"` while active in the default mode (policy state, not a fault;
+  `asr_mode` carries the mode); `dictation_off`, `model_absent`, `model_downloading`, `engine_not_loaded`,
+  `waiting_for_speech` and `last_stream_failed` keep their previous meaning for the opt-in path.
+- In the default mode the live external model is not part of the session: `live_engine_loaded` is false and
+  `live_model` reports `state: "absent"`, `total_bytes: 0` (not the stream model files that may sit on disk).
+- Existing counters are unchanged and additive: `whisper_won`, `sensevoice_won`, `alt_preserved`, `finals`,
+  `finals_from_live_words`, `dropped_clips`, `dropped_no_live` and `from_live_decode_null` all stay 0 in
+  `wkhush_only` (no final decode, no archive, no clip ring, `CorrectingWait` never armed); `reason_threads`,
+  `clip_ring`, `capture_queue.acoustic_tracker` (native tracker counts) keep their meaning.
 - `DictationStatus.model_status`: checks only the models the selected mode needs (VAD in default,
   whisper asr + VAD in opt-in).
+
+## Review notes and boundaries (agy sector 3237d8b619c8)
+
+- **Speaker print (allowed, unchanged)**: `SpeakerEmbeddingEngine` (CAM++, 28 MB) is a separate analysis and
+  is not opened by the default startup download (that is the 885 KB VAD detector only). Its model is fetched
+  only from the owner's explicit tap in `DictationStreamDownloadRow` (`prepareStreaming`), and its embedding
+  stays session-local RAM as before. `canary` and the speaker print are independent.
+- **wkhush capture vs VAD**: `AsyncDictationPump` feeds `WkHushCaptureTracker` every authorized PCM frame
+  independently of Silero VAD (existing #1627/#1628); a voiceless whisper that VAD misses still reaches the
+  tracker. VAD only bounds the utterance progress / non-linguistic glyph row (unchanged behavior).
+- **Clip ring (`#1777`)**: the archiver receives a clip only after `ARCHIVED`; in `wkhush_only` nothing is
+  archived, so no clip is offered or queued (the archiver thread stays idle). The clip ring behavior is
+  unchanged in the opt-in mode.
+- **No dictionary / corrector exists** in this repository; `WhisperSoundCode.hint` is only reachable from
+  the review canary (default off); Rank15 candidate search/advisory is not on the live default path.
+- **No other whisper entry point**: `OfflineWhisperSession.open` is called only from `OwnerOfflineDictation`
+  (gated by `opensWhisperFinal`) and `TrackFinalQueue.open` (only through `trackProof`, which no production
+  caller passes). `ExplicitWhisperWindow` has no caller. A leftover 191 MB model file on an upgraded phone is
+  never read on the default path (only the mode-gated opener opens it).
+- **Opt-in download and cleanup**: the opt-in session's `prepareExternalAsr` needs the pinned whisper model;
+  a failed download fails that opted-in start closed (`Setup.FAILED_MODEL`) and does not affect the default
+  mode (opt-in off). Turning the opt-in off does not delete the already downloaded model file (explicit
+  cleanup / Phase 2); the default path never opens it.
+- **Default has no text yet (honest)**: with the wkhush decoder not wired, the default mode archives no
+  sentences and Smart IME has nothing new to insert; sentences archived by an earlier opt-in session are
+  left as they are.
 
 ## Phase 2 (not this PR)
 
@@ -103,5 +135,7 @@ token output. The wkhush capture tracker runs in both modes and is untouched by 
 - Delete the whisper.cpp bridge/native library, `OfflineWhisperSession` and the model download when the
   opt-in path is no longer needed; split Silero VAD out of the `wk_dictation_whisper` native library.
 - Remove the dead advisory/review/explicit-window seams if the opt-in is retired.
-- The external ASR emulator proof (`android-appbot/scripts/dictation-status/proof.sh`) now sets
-  `external_asr_opt_in=true` because it verifies that legacy text path; a wkhush-only status proof is Phase 2.
+- The external ASR emulator proof (`android-appbot/scripts/dictation-status/proof.sh`) runs two tracks:
+  first the shipped default (`wkhush_only.py`: starts from the VAD-only model set, checks `asr_mode`,
+  `idle_reason`, no live model, zero whisper counters and a fed native acoustic tracker), then the explicit
+  `external_asr_opt_in=true` path with the live-word polling (`poll.py` also asserts the opt-in `asr_mode`).

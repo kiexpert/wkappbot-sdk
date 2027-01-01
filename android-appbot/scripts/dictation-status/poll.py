@@ -18,6 +18,7 @@ def reduce(status):
     """One answer as it may be written down: no recognized words."""
     counters = status.get("counters") or {}
     return {"active": status["dictation_active"], "access": status["text_access"], "input": status.get("input_mode"),
+            "asr_mode": status.get("asr_mode"),
             "stream": status["live_stream"], "counters": {k: counters.get(k) for k in ("live_updates", "finals", "finals_from_live_words", "dropped_clips")},
             "lines": [[line["lane"], line["revision"], line["chars"], digest(line["text"]), line["state"]] for line in status["live_lines"]],
             "saved": [[s["chars"], digest(s["text"])] for s in status.get("saved_sentences") or []],
@@ -36,6 +37,8 @@ def judge(phase, samples):
     last = samples[-1]
     if not all(s["active"] for s in samples):
         bad.append("dictation was not active in every answer")
+    if any(s.get("asr_mode") != "external_asr_opt_in" for s in samples):
+        bad.append("this proof must run the explicit external-ASR opt-in mode")
     if len({(line[0], line[1], line[2]) for line in lines}) < 3:
         bad.append("the live row did not change at least 3 times")
     if (last["stream"]["streams_begun"] or 0) < 1 or (last["stream"]["word_updates"] or 0) < 3 or last["stream"]["failures"]:
@@ -180,6 +183,7 @@ def run(a):
 def self_test():
     def answer(n, text):
         return {"dictation_active": True, "text_access": "granted" if text else "owner_switch_off", "input_mode": "mono",
+                "asr_mode": "external_asr_opt_in",
                 "live_stream": {"streams_begun": 1, "word_updates": n, "failures": 0}, "counters": {"finals": 0},
                 "capture_queue": {"acoustic_tracker": {"available": True, "active": n, "peak": n,
                     "capture_peak": n, "spawned": n, "expired": 0, "cap_evictions": 0, "accepted": 0,
@@ -189,6 +193,7 @@ def self_test():
     on = [reduce(answer(n, "word%d" % n)) for n in (1, 2, 3)]
     checks = [("changing counts pass with the switch off", judge("off", off) == []),
               ("changing hashes pass with the switch on", judge("on", on) == []),
+              ("a default-mode answer fails this opt-in proof", any("opt-in" in b for b in judge("on", [{**on[0], "asr_mode": "wkhush_only"}]))),
               ("text with the switch off fails", any("switch off" in b for b in judge("off", on))),
               ("a still row fails", any("live row" in b for b in judge("off", off[:1]))),
               ("native unavailable fails", any("unavailable" in b for b in judge("on", [{**on[0], "acoustic_tracker": {**on[0]["acoustic_tracker"], "available": False}}]))),

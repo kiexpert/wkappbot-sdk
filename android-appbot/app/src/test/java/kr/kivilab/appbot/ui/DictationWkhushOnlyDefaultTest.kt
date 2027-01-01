@@ -144,5 +144,16 @@ class DictationWkhushOnlyDefaultTest {
         val auto = File(main, "DictationAutoStartup.kt").readText()
         assertTrue(auto.contains("DictationCanaryModels.prepareInstalled(owner.applicationContext, externalAsrEnabled(owner))"))
         assertTrue(auto.contains("getBoolean(EXTERNAL_ASR, false)"))
+
+        // The status mode is fixed for a capture session (no mid-session split brain) and reports no live model by default.
+        val server = File("src/main/java/kr/kivilab/appbot/McpServer.kt").readText()
+        assertTrue(server.contains("private fun dictationExternalAsrNow()"))
+        assertTrue(server.contains("if (dictationToken != null) dictationExternalAsr else DictationAutoStartup.externalAsrEnabled"))
+        assertTrue(server.contains("asrMode.externalSentenceModels && (window || DictationStreamEngine.current() != null)"))
+        assertTrue(server.contains("else DictationLiveReport.Model(null, 0L, 0L, false, DictationLiveReport.MODEL_ID)"))
+        // The emulator proof covers both the shipped default and the explicit opt-in text path.
+        val proof = File("../scripts/dictation-status/proof.sh").readText()
+        assertTrue(proof.contains("wkhush_only.py --out"))
+        assertTrue(proof.contains("<boolean name=\"start_on_open\" value=\"true\" /><boolean name=\"external_asr_opt_in\" value=\"true\" />"))
     }
 }
