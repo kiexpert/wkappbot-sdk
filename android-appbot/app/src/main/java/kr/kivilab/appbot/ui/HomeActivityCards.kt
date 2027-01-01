@@ -25,6 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kr.kivilab.appbot.ActivityCardCore
 import kr.kivilab.appbot.ActivityRecorder
@@ -35,16 +38,23 @@ import kr.kivilab.appbot.BrowserController
  * cards in last-used order. Cards carry a stable key and animate their move with animateItem; a
  * 300 ms [ActivityCardCore.OrderGate] lets a new order in only after it has been stable, and a
  * badge/text refresh never reorders. The strip is its own LazyRow, so it never scrolls or jumps
- * the owner's list while they scroll. A browser slot card opens its tab. Every label comes from
- * [ActivityCardCore], already sanitized: no password, URL query, token or mail body reaches a card.
+ * the owner's list while they scroll. A browser slot card opens its tab; a feature or AI session
+ * card is not clickable. Every label comes from [ActivityCardCore], already sanitized: no
+ * password, URL query, token or mail body reaches a card.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HomeActivityCards(onOpenSlot: (Int) -> Unit) {
-    val latest by produceState(initialValue = activityCardsNow(), key1 = Unit) {
-        while (true) {
-            value = activityCardsNow()
-            delay(POLL_MS)
+    // Snapshot only while the screen is at least STARTED: once the app is behind or the display is
+    // off the loop suspends instead of waking every 0.5 s, and it takes one fresh snapshot on return.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val initial = remember { activityCardsNow() }
+    val latest by produceState(initialValue = initial, key1 = lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = activityCardsNow()
+                delay(POLL_MS)
+            }
         }
     }
     val gate = remember { ActivityCardCore.OrderGate() }
@@ -79,7 +89,10 @@ internal fun HomeActivityCards(onOpenSlot: (Int) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(cards, key = { it.key }) { card ->
-                ActivityCardItem(card, Modifier.width(176.dp).animateItem()) { card.slot?.let(onOpenSlot) }
+                // Only a browser slot card is a button: tapSlot is null for a feature or AI session
+                // card, so it gets no click handler (no ripple, no button role for a screen reader).
+                val tap = ActivityCardCore.tapSlot(card)
+                ActivityCardItem(card, Modifier.width(176.dp).animateItem(), onClick = tap?.let { slot -> { onOpenSlot(slot) } })
             }
         }
     }

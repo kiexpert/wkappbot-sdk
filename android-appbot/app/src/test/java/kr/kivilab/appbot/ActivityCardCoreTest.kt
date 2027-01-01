@@ -80,6 +80,24 @@ class ActivityCardCoreTest {
         assertNull(others[0].slot)
     }
 
+    @Test fun onlyBrowserSlotCardsAreButtons() {
+        val cards = ActivityCardCore.build(
+            slots = listOf(ActivityCardCore.Slot(3, "naver.com", TabStatus.DONE, 30)),
+            features = listOf(ActivityCardCore.Feature("dictation", "속삭속기", "완료", 20)),
+            sessions = listOf(ActivityCardCore.Session("j1", "agy", "recent", 1, 10)),
+        )
+        val byKind = cards.associateBy { it.kind }
+        // Only a browser tab card has a tap target; a feature card and an AI session card are not buttons.
+        assertEquals(3, ActivityCardCore.tapSlot(byKind.getValue(ActivityCardCore.Kind.SLOT)))
+        assertNull(ActivityCardCore.tapSlot(byKind.getValue(ActivityCardCore.Kind.FEATURE)))
+        assertNull(ActivityCardCore.tapSlot(byKind.getValue(ActivityCardCore.Kind.AI_SESSION)))
+        // A card that is not a slot card (or carries an impossible slot) stays untappable whatever its field says.
+        assertNull(ActivityCardCore.tapSlot(ActivityCardCore.Card("feature:x", ActivityCardCore.Kind.FEATURE, "t", "완료", 1, slot = 3)))
+        assertNull(ActivityCardCore.tapSlot(ActivityCardCore.Card("session:x", ActivityCardCore.Kind.AI_SESSION, "t", "유휴", 1, slot = 2)))
+        assertNull(ActivityCardCore.tapSlot(ActivityCardCore.Card("slot:12", ActivityCardCore.Kind.SLOT, "t", "완료", 1, slot = 12)))
+        assertNull(ActivityCardCore.tapSlot(ActivityCardCore.Card("slot:0", ActivityCardCore.Kind.SLOT, "t", "완료", 1, slot = 0)))
+    }
+
     @Test fun invalidSlotsAndBlankIdsAreDropped() {
         val cards = ActivityCardCore.build(
             slots = listOf(ActivityCardCore.Slot(0, "x", TabStatus.DONE, 9), ActivityCardCore.Slot(10, "y", TabStatus.DONE, 9),
@@ -201,29 +219,73 @@ class ActivityCardCoreTest {
         assertEquals("queued", s[0].state)
         assertEquals(0, s[0].toolCount)
 
-        ActivityRecorder.noteToolCall("j1", "Claude", "dictation_status", at = 2_000)
-        s = ActivityRecorder.sessions(2_000 + ActivityRecorder.RUNNING_MS)
+        // A call that is still running reads running the whole time it runs -- not only after it ends.
+        val dictation = ActivityRecorder.beginToolCall("j1", "Claude", "dictation_status", at = 2_000)
+        s = ActivityRecorder.sessions(2_000 + 3 * 60_000) // three minutes later, still in flight
         assertEquals("running", s[0].state)
-        assertEquals(1, s[0].toolCount)
-        assertEquals("dictation", ActivityRecorder.features(2_000).single().feature)
-        assertEquals("완료", ActivityRecorder.features(2_000).single().state)
+        assertEquals(0, s[0].toolCount)
+        assertEquals("실행 중", ActivityRecorder.features(2_000 + 3 * 60_000).single().state)
 
-        ActivityRecorder.noteToolCall("j1", "Claude", "a11y_click", ok = false, at = 3_000)
-        s = ActivityRecorder.sessions(3_000 + ActivityRecorder.RUNNING_MS + 1)
-        assertEquals("idle", s[0].state)
+        // Ending the call lowers the count: the card is "방금 사용" for 60 s and then idle, never "실행 중".
+        val end = 2_000L + 180_000L
+        dictation.end(at = end)
+        s = ActivityRecorder.sessions(end + ActivityRecorder.RECENT_MS)
+        assertEquals("recent", s[0].state)
+        assertEquals("방금 사용", ActivityCardCore.sessionStateText(s[0].state))
+        assertEquals(1, s[0].toolCount)
+        assertEquals("dictation", ActivityRecorder.features(end).single().feature)
+        assertEquals("완료", ActivityRecorder.features(end).single().state)
+        assertEquals("idle", ActivityRecorder.sessions(end + ActivityRecorder.RECENT_MS + 1)[0].state)
+
+        // A call that ends with an error lowers the count too and marks the feature 오류.
+        val click = ActivityRecorder.beginToolCall("j1", "Claude", "a11y_click", at = 400_000)
+        assertEquals("running", ActivityRecorder.sessions(400_000)[0].state)
+        assertEquals("실행 중", ActivityRecorder.features(400_000).first { it.feature == "a11y" }.state)
+        click.end(ok = false, at = 401_000)
+        s = ActivityRecorder.sessions(401_000)
+        assertEquals("recent", s[0].state)
         assertEquals(2, s[0].toolCount)
-        assertEquals("오류", ActivityRecorder.features(3_000).first { it.feature == "a11y" }.state)
+        assertEquals("오류", ActivityRecorder.features(401_000).first { it.feature == "a11y" }.state)
 
         // One seat per journal id: another call of the same session never makes a second seat.
-        ActivityRecorder.noteToolCall("j1", "Claude", "browser_open", at = 4_000)
-        assertEquals(1, ActivityRecorder.sessions(4_000).size)
+        ActivityRecorder.beginToolCall("j1", "Claude", "browser_open", at = 402_000).end(at = 403_000)
+        assertEquals(1, ActivityRecorder.sessions(403_000).size)
         // A call without a verified session still records its feature, but creates no session seat.
-        ActivityRecorder.noteToolCall(null, null, "wkadb_create", at = 5_000)
-        assertEquals(1, ActivityRecorder.sessions(5_000).size)
-        assertTrue(ActivityRecorder.features(5_000).any { it.feature == "wkadb" })
+        ActivityRecorder.beginToolCall(null, null, "wkadb_create", at = 404_000).end(at = 405_000)
+        assertEquals(1, ActivityRecorder.sessions(405_000).size)
+        assertTrue(ActivityRecorder.features(405_000).any { it.feature == "wkadb" })
         // A seat unused for more than a day drops off the cards.
-        assertTrue(ActivityRecorder.sessions(5_000 + ActivityRecorder.STALE_MS + 1).isEmpty())
-        assertTrue(ActivityRecorder.features(5_000 + ActivityRecorder.STALE_MS + 1).isEmpty())
+        assertTrue(ActivityRecorder.sessions(405_000 + ActivityRecorder.STALE_MS + 1).isEmpty())
+        assertTrue(ActivityRecorder.features(405_000 + ActivityRecorder.STALE_MS + 1).isEmpty())
+    }
+
+    @Test fun twoCallsInFlightKeepTheCardRunningUntilBothEnd() {
+        ActivityRecorder.noteSession("j9", "agy", at = 1)
+        val first = ActivityRecorder.beginToolCall("j9", "agy", "browser_open", at = 10)
+        val second = ActivityRecorder.beginToolCall("j9", "agy", "browser_open", at = 20)
+        assertEquals("running", ActivityRecorder.sessions(20).single().state)
+        first.end(at = 30)
+        // One call is still in flight, so the card stays 실행 중.
+        assertEquals("running", ActivityRecorder.sessions(30).single().state)
+        assertEquals("실행 중", ActivityRecorder.features(30).single().state)
+        // Call.end is one-shot: a second end of the same call cannot lower the other call's count.
+        first.end(at = 35)
+        assertEquals("running", ActivityRecorder.sessions(35).single().state)
+        second.end(at = 40)
+        assertEquals("recent", ActivityRecorder.sessions(40).single().state)
+        assertEquals("완료", ActivityRecorder.features(40).single().state)
+        assertEquals(2, ActivityRecorder.sessions(40).single().toolCount)
+    }
+
+    @Test fun anEndWithoutABeginNeverDrivesTheCountBelowZero() {
+        ActivityRecorder.Call("jx", "agy", "wkadb_create", emptyList()).end(at = 100)
+        ActivityRecorder.Call("jx", "agy", "wkadb_create", emptyList()).end(at = 200)
+        val s = ActivityRecorder.sessions(200).single()
+        assertEquals("recent", s.state)
+        assertEquals(2, s.toolCount)
+        assertEquals("완료", ActivityRecorder.features(200).single().state)
+        // Unmatched ends never leave a "running" state behind.
+        assertEquals("idle", ActivityRecorder.sessions(200 + ActivityRecorder.RECENT_MS + 1).single().state)
     }
 
     @Test fun recorderLabelsAreSanitized() {

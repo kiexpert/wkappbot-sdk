@@ -55,9 +55,18 @@ internal object ActivityCardCore {
     fun sessionStateText(state: String): String = when (state.trim().lowercase()) {
         "running" -> "실행 중"
         "queued" -> "대기"
+        "recent" -> "방금 사용"
         "idle" -> "유휴"
         else -> sanitize(state, MAX_STATE_CHARS)
     }
+
+    /**
+     * The slot a tap on [card] opens, or null when the card has no tap action. Only a live browser
+     * tab card is a button; a feature card or an AI session card must not be clickable (no ripple,
+     * no button role for a screen reader) because there is nothing for the tap to do.
+     */
+    fun tapSlot(card: Card): Int? =
+        card.slot?.takeIf { card.kind == Kind.SLOT && it in MIN_SLOT..MAX_SLOT }
 
     /**
      * The feature a tool call belongs to, or null for everything else: only a short fixed family
