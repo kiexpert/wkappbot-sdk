@@ -12,7 +12,8 @@
     "TRIGGER: you quote the cost of forced ko on English or mixed speech. ACTION: cite only the journal's measured numbers with their evidence label: HiKE mixed 8 real utterances, 237 normalized MER units, forced-ko greedy/beam 312/198 errors (131.65/83.54%) vs auto 94/96 (39.66/40.51%), the entire gain on one EN-dominant utterance (ordinal 545: 221/19 -> 3/19), Korean-dominant 4 identical; host-native English forced-ko caption disagreement 16/28, 28/28, 28/28 at 1.0/1.5/2.0x with host RTF 5.22/3.24/3.22 and worst single JNI 37.711 s. These are host measurements, not phone acceptance.",
     "TRIGGER: you need to know whether a dictation change is live on the owner's phone. ACTION: call dictation_status (read-only, never opens the microphone) and read engine_available, phase, model_status, whisper_review_mode, native_variant and counters (2026-12-28: active, active_verified, dotprod, latest_count 9, review_count 9). A merged PR, green CI or signed APK is not a device acceptance result.",
     "TRIGGER: evaluating a language hint or a noise gate built from SenseVoice result fields. ACTION: window.cpp drops r->lang (read only for the <|nospeech|> check) and never reads r->event; the only live gate is an RMS rule in LiveWindowAsr.kt (at least 15 of the 20 ms level frames >= max(quietest, 1.0) * 2.0, 6 dB over the quietest frame). Reading the SenseVoice event tags (BGM, Laughter, Applause) to stop useless final Whisper decodes is a hypothesis to measure on host data first, never a live default: keep the separate fixed-language passes and keep any LLM off the real-time path.",
-    "TRIGGER: you need the status of the Rank15 / whisper-token DB expansion track. ACTION: the canonical bank rank15-public-syllables-v2.bin stays byte-for-byte unchanged (SHA256 ab14ad0673471860cfe3d8a05a308ab31f76e8392677b2038e47f69fd7c0a1ff, 619 labels / 4,770 observations); the track builds a separate experimental observation database covering gaps in the 11,172 Hangul syllables and the first-grade pronunciation table. Its report is internal workspace output, not part of this public repo."
+    "TRIGGER: you need the status of the Rank15 / whisper-token DB expansion track. ACTION: the canonical bank rank15-public-syllables-v2.bin stays byte-for-byte unchanged (SHA256 ab14ad0673471860cfe3d8a05a308ab31f76e8392677b2038e47f69fd7c0a1ff, 619 labels / 4,770 observations); the track builds a separate experimental observation database covering gaps in the 11,172 Hangul syllables and the first-grade pronunciation table. Its report is internal workspace output, not part of this public repo.",
+    "See also: pc-hush-device-howto -- measured on real people: synthetic Rank15 rows alone read at chance level (0.8 percent of syllables); human training speech is the road."
   ],
   "requirements": [
     {
@@ -61,6 +62,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-12-28",
-  "updated": "2026-12-28",
-  "version": "1.0"
+  "updated": "2027-01-01T18:03:42.9249121Z",
+  "version": "1.1"
 }
