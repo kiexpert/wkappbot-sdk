@@ -91,7 +91,7 @@ export default {
       console.error("AppBot encrypted OAuth refresh failed");
     }));
   },
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.origin !== BASE) return new Response("Unknown gateway origin", { status: 421 });
     const upstream = deviceOrigin(env);
@@ -153,7 +153,7 @@ export default {
       });
     }
     if (url.pathname === "/" && request.method === "GET") return helpResponse();
-    if (bridgeConfigured) return bridgeRequest(request, env, url);
+    if (bridgeConfigured) return bridgeRequest(request, env, url, ctx);
     if (url.pathname === "/device/connect") return new Response("Device key not provisioned", { status: 503 });
     const methods = METHODS.get(url.pathname);
     if (!methods) return new Response("Not found", { status: 404 });
