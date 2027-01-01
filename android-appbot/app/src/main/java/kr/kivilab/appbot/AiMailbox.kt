@@ -380,6 +380,18 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     }
 
     /**
+     * Ids of the notices nobody has acknowledged yet: the bell nudge's dedupe key. Without [seat] every undelivered entry
+     * addressed to [pairing] counts; with [seat] (the mailbox seat key, and for a session-addressed notice its raw MCP
+     * session as [alsoSession]) only what that seat can fetch counts. Read-only; no message text. See [AiBellNudge].
+     */
+    @Synchronized fun unackedIds(pairing: String, seat: String? = null, alsoSession: String? = null): List<String> {
+        purge(clock())
+        val open = entries.values.filter { !it.delivered }
+        val mine = if (seat == null) open.filter { it.target == pairing } else open.filter { it.isForSeat(pairing, seat, alsoSession) }
+        return mine.map { it.note.id }
+    }
+
+    /**
      * The AI messages and the recipients they are addressed to, for the next start of the app. [wall] is the wall clock now: ages are
      * stored, because the mailbox clock starts again. Left out: receive leases and wake targets (a recipient registers those again
      * itself), and the device's own notices, which describe the process that is ending.

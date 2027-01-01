@@ -93,6 +93,9 @@ class AppBotA11yService : AccessibilityService() {
         if (YoutubeSkipAd.targetPackageMatches(this, packageName)) {
             onSkipAdEvent(packageName, event.windowId)
         }
+        // Bell nudge: an app came to the front, and a followed conversation in it may still have unacknowledged notices.
+        // Opt-in and debounced inside; a cheap preference read when the owner has not turned it on.
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) AiBellNudge.onForeground(this, packageName)
     }
 
     private fun onSkipAdEvent(packageName: String, windowId: Int) {

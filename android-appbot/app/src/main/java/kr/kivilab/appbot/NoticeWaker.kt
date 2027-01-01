@@ -42,6 +42,12 @@ internal object NoticeWaker {
     /** The focused application window now, or null without the accessibility service. */
     fun snapshot(): ChatSnap? = Screen.of()?.read()
 
+    /**
+     * The window in front as the notice wake reads and writes it (nothing is launched, a locked screen has no window), for another
+     * front-of-screen user: the bell nudge ([AiBellNudge]). Null without the accessibility service.
+     */
+    internal fun device(): ChatDevice? = Screen.of()
+
     private class Screen(private val svc: AppBotA11yService) : ChatDevice {
         private var nodes = emptyList<AccessibilityNodeInfo>()
 
@@ -83,8 +89,11 @@ internal object NoticeWaker {
         companion object { fun of() = AppBotA11yService.instance?.let(::Screen) }
     }
 
-    /** One notification that opens the chat app when the owner taps it; it rings once while shown. */
-    private fun tap(ctx: Context, pkg: String) {
+    /**
+     * One notification that opens the chat app when the owner taps it; it rings once while shown. Also the bell nudge's
+     * fallback ([AiBellNudge]): AppBot's own channel and fixed text, never another app's name or any notice text.
+     */
+    internal fun tap(ctx: Context, pkg: String) {
         val intent = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return
         val nm = ctx.getSystemService(NotificationManager::class.java)
         runCatching {

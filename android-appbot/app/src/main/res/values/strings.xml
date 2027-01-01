@@ -223,6 +223,8 @@
     <string name="settings_wkadb_status_shizuku">꺼짐 · 아직 준비 중이라 켤 수 없어요. 지금 설치하거나 설정할 것은 없어요.</string>
     <string name="settings_skills_lock_pairing_title">스킬 잠금 페어링 24시간 유지</string>
     <string name="settings_skills_lock_pairing_summary">켜면 같은 페어링(토큰·기기)이 필수 스킬을 한 번 읽으면 24시간 동안 새 MCP 세션에서도 그 읽기를 인정해요. 끄면 즉시 모든 페어링 읽기가 지워져요. 켜는 것은 이 앱 화면에서 주인만 할 수 있고, AI 도구는 읽거나 끌 수만 있어요.</string>
+    <string name="settings_ai_bell_nudge_title">AI 벨 넛지 (미확인 알림 강제 알림)</string>
+    <string name="settings_ai_bell_nudge_summary">켜면 확인되지 않은 알림이 9초 넘게 남아 있을 때, 앱봇이 그 AI 대화방에 🔔을 넣고 응답이 없으면 보냅니다. 그 대화가 앞에 없으면 앱을 직접 열어 시도하고, 대화를 확인할 수 없으면 앱봇 알림 한 번으로 대신합니다(알림 내용·개인정보 없음, 최대 3번·1분 간격). 켜는 것은 이 앱 화면에서 주인만 할 수 있고, AI 도구는 읽거나 끌 수만 있습니다.</string>
     <string name="settings_token_owner_write">이 연결은 GitHub에 쓸 수 있어요</string>
     <string name="settings_token_owner_write_revoke">GitHub 쓰기 해제</string>
 </resources>
