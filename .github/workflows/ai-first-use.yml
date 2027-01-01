@@ -13,6 +13,8 @@ on:
 permissions:
   contents: read
 
+concurrency: { group: 'ai-first-use-${{ github.ref }}', cancel-in-progress: true }   # a newer push makes the older run pointless
+
 jobs:
   first-use:
     strategy:
