@@ -93,7 +93,12 @@ jbyteArray decode(JNIEnv *j, jlong h, jshortArray data, jint n, jfloatArray lexi
         // A sentence the engine doubts is read up to five more times. One sample per re-read, not five: the same text on every
         // clip it can read, half the time on the ones it cannot. No re-read at all loops one phrase (scripts/dictation-stream/final-retry).
         p.greedy.best_of=1;
-        // No max_tokens: a loop cut there counts as finished and is kept, where the engine's own limit re-reads it.
+        // A decode with a time limit keeps only its one greedy pass: every re-read costs another pass, which beside the live engine
+        // runs past the limit, so doubtful sentences were cut off and saved from their live words instead (46 of 289 final decodes
+        // in one field session), and the higher re-read temperatures sample a new phrase each time. A text the one pass repeats is
+        // given no text by the caller (hasRepeatLoop) so the sentence keeps its live words, as the engine's re-read used to do.
+        if (limit_ms > 0) p.temperature_inc=0.0f;
+        // No max_tokens: a loop cut there counts as finished and is kept.
         p.abort_callback=DecodeBudget::abort; p.abort_callback_user_data=&budget;
         // Encode only the utterance, not the whole 30 s window: one encoder frame per 320 samples, a 64-frame margin,
         // rounded up to 64, at most the model's 1500. Final decode keeps the existing margin.
