@@ -72,6 +72,7 @@ internal fun HomeDictationCard(visible: Boolean, draft: AiNotificationDraft, onO
 @Composable
 internal fun DictationRecordsScreen(visible: Boolean, draft: AiNotificationDraft, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
+    val export = rememberRank15Export()
     Scaffold(topBar = {
         TopAppBar(
             title = { Text(stringResource(R.string.dictation_home_title)) },
@@ -87,6 +88,7 @@ internal fun DictationRecordsScreen(visible: Boolean, draft: AiNotificationDraft
             // recycling when new dictation rows arrive and the timeline follows its tail.
             Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 8.dp, vertical = 4.dp)) {
                 DictationLocalGitControls()
+                Rank15ExportControls(export)
                 // Keep capture-route/fallback status visible while archive rows scroll.
                 DictationCanaryControls(compact = true, timelineStatus = true)
                 PrivateDictationTimeline(draft, Modifier.weight(1f).fillMaxWidth(), followTranscript = true) {}

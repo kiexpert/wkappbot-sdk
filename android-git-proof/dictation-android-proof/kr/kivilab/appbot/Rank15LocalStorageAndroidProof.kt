@@ -11,6 +11,7 @@ import android.os.SystemClock
 import kr.kivilab.appbot.ui.Rank15LocalCandidateBootstrap
 import kr.kivilab.appbot.ui.Rank15LocalCandidateSchema
 import kr.kivilab.appbot.ui.Rank15LocalCandidateWriter
+import kr.kivilab.appbot.ui.Rank15LocalExport
 import kr.kivilab.appbot.ui.Rank15LocalMigrationPolicy
 import kr.kivilab.appbot.ui.Rank15EnginePolicy
 import kr.kivilab.appbot.ui.recognizerdata.RecognizerDataTrustRoot
@@ -148,11 +149,45 @@ internal object Rank15LocalStorageAndroidProof {
                 check(count(db,"SELECT count(*) FROM v_rank15_gallery_join")==0)
                 check(count(db,"SELECT count(*) FROM local_rank15_observation WHERE length(codes)=2 AND length(codes_hash)=32")==2)
             }
+            proveExport(dir, f) // the writer still holds its own connection
         } finally {
             board.close()
             // Worker polls in 250ms; let the disposable connection close before cleanup.
             SystemClock.sleep(500)
         }
+    }
+
+    /** The owner's export on real SQLite: one committed state, the source byte for byte as before, no private copy left. */
+    private fun proveExport(dir: File, source: File) {
+        val export = Rank15LocalExport(dir, Rank15LocalExport.Companion::sqliteCount, Rank15LocalExport.Companion::sqliteSnapshot)
+        fun clean() = check(dir.list().orEmpty().none { it.startsWith(Rank15LocalExport.STAGE) })
+        val before = source.readBytes()
+        val picked = File(dir, "picked.db")
+        check(export.rows() == 2L)
+        open(source, false).use { writer ->
+            writer.beginTransactionNonExclusive()
+            try {
+                writer.execSQL("DELETE FROM local_rank15_observation") // never committed, so the copy must not see it
+                check(export.save(picked) { it.outputStream() } == Rank15LocalExport.Result.Saved(2))
+            } finally { writer.endTransaction() }
+        }
+        clean()
+        check(before.contentEquals(source.readBytes()))
+        open(picked, true).use { db ->
+            check(Rank15LocalCandidateSchema.ready(db))
+            check(count(db,"SELECT count(*) FROM local_rank15_observation")==2)
+        }
+        check(export.save(picked) { throw java.io.IOException() } ==
+            Rank15LocalExport.Result.Failed(Rank15LocalExport.Problem.WRITE_FAILED))
+        clean()
+        // A damaged file is refused and kept: Android's default handler would delete it.
+        val broken = File(dir, "broken").also { check(it.mkdir()) }
+        val damaged = File(broken, Rank15LocalCandidateSchema.DB_NAME).also { it.writeBytes(ByteArray(8192) { 7 }) }
+        val refused = Rank15LocalExport(broken, Rank15LocalExport.Companion::sqliteCount, Rank15LocalExport.Companion::sqliteSnapshot)
+        check(refused.save(picked) { it.outputStream() } ==
+            Rank15LocalExport.Result.Failed(Rank15LocalExport.Problem.COPY_FAILED))
+        check(damaged.length() == 8192L)
+        println("PASS: owner export copies one committed state on Android SQLite, keeps the source, leaves no private copy")
     }
 
     private fun open(f: File, readOnly: Boolean) = SQLiteDatabase.openDatabase(f.path,null,

@@ -228,6 +228,21 @@ internal object OwnerGitWorkspace {
         runCatching { bindings(prefs(ctx)).selected()?.repo }.getOrNull()
     }
 
+    /** The names the owner ticked at sign-in, for the owner's own choice on the phone. */
+    fun enrolledRepositories(ctx: Context): List<String> = synchronized(lock) {
+        runCatching { bindings(prefs(ctx)).entries.map { it.repo } }.getOrDefault(emptyList())
+    }
+
+    /** Only the owner's button in ui/Rank15ExportControls.kt calls this; no verb, tool or intent does. */
+    fun sendOwnerDb(ctx: Context, repo: String, file: File): OwnerDbUpload.End {
+        var end: OwnerDbUpload.End? = null
+        val reply = withRepositoryCredential(ctx, repo) { token ->
+            end = OwnerDbUpload.send(repo, file, OwnerDbUpload.http(GitHubEndpoints.current(ctx), token))
+            JSONObject()
+        }
+        return end ?: OwnerDbUpload.refused(reply.optString("error"))
+    }
+
     /** Uses the same exact repository binding and live installation check as native Git. */
     private fun withRepositoryCredential(ctx: Context, target: String, verb: String? = null,
                                          execute: (String) -> JSONObject): JSONObject = synchronized(lock) {

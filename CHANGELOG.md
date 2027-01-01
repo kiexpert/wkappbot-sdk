@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot: the owner's whisper token database
+
+- The dictation records screen has two owner buttons. "속삭토큰 DB 내보내기" saves a consistent copy of the whisper token database where the owner picks. "문서 저장소로 보내기" sends the same copy to a private repository the owner picks, on the branch `hush-phone-db`, never on main; it is refused unless GitHub says the repository is private. Both ask for the phone's screen lock, and no tool can start them.
+
 ### Android AppBot: recorded flows
 
 - `flow save NAME --last N` turns what was just done into a `.flow` file; `flow run NAME` does it again on the phone with no model, stops at the first step that does not fit, asks for password blanks each time, and needs `--confirm` for a send, pay or delete step.
