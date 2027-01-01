@@ -46,7 +46,7 @@ internal object DictationCanaryModels {
     val defaultRequired: List<OfflineWhisperSession.Model> get() = listOf(vad)
     /** Startup download size shown for the shipped path: the VAD detector only (whisper.cpp excluded). */
     val downloadMegabytes: Long get() = DictationAsrPolicy.downloadMegabytes
-    /** Only fetched when the owner taps the separate speaker-print button ([DictationSpeakerDownloadRow]). */
+    /** Size helper for an optional separate-analysis model; the dictation screen no longer draws a download row. */
     fun megabytes(models: List<Pair<OfflineWhisperSession.Model, URI>>): Long = (models.sumOf { it.first.size } + 999_999) / 1_000_000
 
     suspend fun prepareInstalled(context: Context): Boolean = DictationModelDownload.prepare(context)

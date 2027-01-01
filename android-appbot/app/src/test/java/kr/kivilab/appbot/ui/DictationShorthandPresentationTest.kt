@@ -1,0 +1,181 @@
+package kr.kivilab.appbot.ui
+
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Test
+
+/**
+ * Owner direction 2027-01-02:
+ *  - "스위치는 제거하고 속기외엔 화면에 나오지않게하고 고정폰트 써주삼. 줄전체가 쓸데없이 흔들림"
+ *  - "그리고 인식된글자는 속삭토큰 표시 안해도됨"
+ *
+ * The dictation screen draws the pure shorthand stream only: recognized Hangul text
+ * (its token is never repeated beside it) or the whisper-token code of unread audio, in
+ * a fixed-width font (FontFamily.Monospace + fontFeatureSettings = "tnum"). No switch or
+ * display toggle, external-ASR sentence, review overlay, guess text, metric badge,
+ * counter, graph, route/queue label or other status phrase is drawn there.
+ */
+class DictationShorthandPresentationTest {
+    private val main = File("src/main/java/kr/kivilab/appbot/ui")
+    private fun view(stable: String = "", tentative: String = "") = LocalCaptionPreview.View(stable, tentative)
+    private fun progress(glyphs: String, breaks: List<Int> = emptyList()) =
+        DictationLiveProgress.collecting(5, glyphs, breaks)
+    private fun row(view: LocalCaptionPreview.View = view(), progress: DictationLiveProgress? = null,
+        state: DictationLiveRows.SourceState = DictationLiveRows.SourceState.ACTIVE, finished: Boolean = false) =
+        DictationLiveRows.Row(null, view, progress, state, finished = finished)
+
+    @Test fun unreadAudioShowsOnlyTheWhisperTokenCode() {
+        assertEquals(DictationShorthandPresentation.Line("AQ", token = true),
+            DictationShorthandPresentation.liveLine(row(progress = progress("▁"))))
+        assertEquals("Aw", DictationShorthandPresentation.liveLine(row(progress = progress("▃")))!!.text)
+        assertTrue(DictationShorthandPresentation.liveLine(row(progress = progress("▁▂")))!!.token)
+        // No glyph yet: nothing is drawn, so no waiting/collecting placeholder exists.
+        assertNull(DictationShorthandPresentation.liveLine(row(progress = progress(""))))
+        assertNull(DictationShorthandPresentation.liveLine(row()))
+    }
+
+    @Test fun recognizedTextIsShownAloneWithoutRepeatingItsToken() {
+        // "그리고 인식된글자는 속삭토큰 표시 안해도됨": once text is recognized (stable),
+        // the row shows that Hangul text alone — even if glyph progress is still attached.
+        val recognized = DictationShorthandPresentation.liveLine(row(view("가나다"), progress("▁▂▃")))
+        assertEquals(DictationShorthandPresentation.Line("가나다", token = false), recognized)
+        assertFalse(recognized!!.token)
+        assertFalse(recognized.text.any { it in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_=()" })
+        assertEquals("가나다", DictationShorthandPresentation.recognized(row(view(" 가나다 "))))
+        assertNull(DictationShorthandPresentation.unreadToken(row(view("가나다"), progress("▁"))))
+    }
+
+    @Test fun mixedRecognizedAndUnreadRowShowsRecognizedTextOnlyUntilBoundaryEvidence() {
+        // Known limit (review note): recognized text and the unread glyphs carry no common
+        // boundary evidence, so while a row has recognized text its trailing unread glyphs
+        // are not guessed as a separate token. The row shows the recognized text alone.
+        val mixed = row(view("앞 단어"), progress("▁▂"))
+        assertEquals(DictationShorthandPresentation.Line("앞 단어", token = false),
+            DictationShorthandPresentation.liveLine(mixed))
+        assertNull(DictationShorthandPresentation.unreadToken(mixed))
+        // Without recognized text the same unread glyphs are the row's token.
+        assertEquals("AQI", DictationShorthandPresentation.unreadToken(mixed.copy(view = view())))
+        // A next utterance is a new row, so its unread glyphs show as its own token again.
+        assertEquals(DictationShorthandPresentation.Line("AQI", token = true),
+            DictationShorthandPresentation.liveLine(mixed.copy(view = view())))
+    }
+
+    @Test fun tentativeGuessTextIsNeverDrawn() {
+        // A preview hypothesis (tentative part) is a guess: it is not screen output.
+        assertNull(DictationShorthandPresentation.liveLine(row(view(tentative = "추측 문장"))))
+        assertEquals(DictationShorthandPresentation.Line("AQ", token = true),
+            DictationShorthandPresentation.liveLine(row(view(tentative = "추측"), progress("▁"))))
+    }
+
+    @Test fun finishedAndEndedRowsNeverShowAToken() {
+        val finished = row(progress = progress("▁"), finished = true)
+        assertNull(DictationShorthandPresentation.unreadToken(finished))
+        assertEquals(DictationShorthandPresentation.Line("끝", token = false),
+            DictationShorthandPresentation.liveLine(row(view("끝"), progress("▁"), finished = true)))
+        assertNull(DictationShorthandPresentation.liveLine(
+            row(progress = progress("▁"), state = DictationLiveRows.SourceState.ENDED)))
+    }
+
+    @Test fun unassignedProgressIsUsedOnlyWithoutOwnProgress() {
+        val tail = progress("▂")
+        assertEquals("Ag", DictationShorthandPresentation.unreadToken(row(), tail))
+        // The row's own unread glyphs win over the unassigned tail.
+        assertEquals("Aw", DictationShorthandPresentation.unreadToken(row(progress = progress("▃")), tail))
+        // An ended source row shows no token even when unassigned audio exists.
+        assertNull(DictationShorthandPresentation.unreadToken(
+            row(state = DictationLiveRows.SourceState.ENDED), tail))
+    }
+
+    @Test fun tokenIsBoundedToTheNewestTwelveUnreadGlyphsAndNewestChunk() {
+        val glyphs = "▁▂▃▄".repeat(6) // 24 glyphs -> newest 12 only
+        val code = DictationShorthandPresentation.unreadToken(row(progress = progress(glyphs)))!!
+        assertEquals(glyphs.takeLast(DictationShorthandPresentation.MAX_TOKEN_GLYPHS),
+            DictationChatPresentation.decodeAcoustic(code))
+        assertTrue(code.length <= 10)
+        assertTrue(Regex("^[A-Za-z0-9_-]+$").matches(code))
+        // Only the newest candidate chunk is shown: ▃⠁ after break 3.
+        val chunked = DictationShorthandPresentation.unreadToken(
+            row(progress = progress("▁▁▁▃⠁", listOf(3))))!!
+        assertEquals("AxE", chunked)
+    }
+
+    @Test fun fixedWidthFontContractIsMonospaceWithTabularFigures() {
+        assertEquals("Monospace", DictationShorthandPresentation.MONOSPACE_FONT_FAMILY)
+        assertEquals("tnum", DictationShorthandPresentation.TABULAR_FIGURES_FEATURE)
+        val header = File(main, "DictationCompactGuideHeader.kt").readText()
+        val mono = header.substringAfter("fun dictationMonoStyle(").substringBefore("fun DictationCompactGuideHeader")
+        assertTrue(mono.contains("fontFamily = FontFamily.Monospace"))
+        assertTrue(mono.contains("fontFeatureSettings = DictationShorthandPresentation.TABULAR_FIGURES_FEATURE"))
+        assertTrue(mono.contains("letterSpacing = 0.sp"))
+        // The live shorthand line (dictationMemoStyle) and the updating Guide line both use it.
+        assertTrue(header.substringAfter("fun dictationMemoStyle(").contains("dictationMonoStyle("))
+        assertTrue(header.contains("style = dictationMonoStyle(MaterialTheme.typography.labelMedium)"))
+    }
+
+    @Test fun dictationScreenHasNoSwitchOrDisplayToggle() {
+        val screen = listOf("DictationCanaryControls.kt", "DictationLiveStrip.kt", "DictationTimelineRows.kt",
+            "DictationLiveRows.kt", "DictationCompactGuideHeader.kt", "PrivateDictationTimeline.kt",
+            "HomeDictationCard.kt", "DictationLocalGitControls.kt")
+        for (name in screen) {
+            val source = File(main, name).readText()
+            assertFalse(name, source.contains("Switch("))
+            assertFalse(name, source.contains("Checkbox("))
+            assertFalse(name, source.contains("toggleable"))
+        }
+        val controls = File(main, "DictationCanaryControls.kt").readText()
+        assertFalse(controls.contains("dictation_external_asr_switch"))
+        assertFalse(controls.contains("DictationSpeakerDownloadRow"))
+        assertFalse(controls.contains("prepareSpeaker"))
+        assertFalse(controls.contains("DictationQueueStateLabel"))
+        assertFalse(controls.contains("DictationCaptureRouteLabel"))
+        assertFalse(controls.contains("약한 음향 단서"))
+        assertTrue(controls.contains("DictationCaptureStopControl("))
+        assertTrue(controls.contains("Manifest.permission.RECORD_AUDIO"))
+    }
+
+    @Test fun statusBadgeDetailsToggleMetricGraphAndNoiseFoldAreNotDrawn() {
+        assertFalse("metric graph removed", File(main, "DictationMetricGraph.kt").exists())
+        val strip = File(main, "DictationLiveStrip.kt").readText()
+        assertFalse(strip.contains("clickable"))
+        assertFalse(strip.contains("측정값 펼치기"))
+        assertFalse(strip.contains("DictationStatusBadgeLine"))
+        assertFalse(strip.contains("DictationStatusBadge"))
+        assertFalse(strip.contains("DictationMetricGraph"))
+        assertFalse(strip.contains("badgeDetails"))
+        val timeline = File(main, "PrivateDictationTimeline.kt").readText()
+        for (gone in listOf("DictationStatusBadgeLine", "DictationStatusBadge", "DictationMetricGraph",
+            "DictationNoiseSummaryRow", "DictationStatusEventRow", "DictationStatusTimeline",
+            "WhisperReviewStore", "WhisperReviewPresentation", "reviewRows", "noiseSummary",
+            "dictationOrientationBackdrop", "rememberDictationOrientation", "dictation_orientation")) {
+            assertFalse("PrivateDictationTimeline: $gone", timeline.contains(gone))
+        }
+        val src = File(main, "DictationShorthandPresentation.kt").readText()
+        assertTrue(src.contains("pure wkhush only"))
+    }
+
+    @Test fun liveRowDrawsShorthandOnlyWithoutSpeakerLabelOrPlaceholder() {
+        val rows = File(main, "DictationTimelineRows.kt").readText()
+        val live = rows.substringAfter("internal fun DictationLiveSourceRow(").substringBefore("internal fun dictationNeutralShadow")
+        assertTrue(live.contains("DictationShorthandPresentation.liveLine("))
+        assertFalse(live.contains("local_dictation_live_speaker_label"))
+        assertFalse(live.contains("(대기 중)"))
+        assertFalse(live.contains("속기 중)"))
+        assertFalse(live.contains("약한 입력 신호"))
+        assertFalse(live.contains("words"))
+        assertFalse(live.contains("tentative"))
+        assertFalse(live.contains("displayAcoustic"))
+        assertFalse(live.contains("shownCode"))
+        assertFalse(live.contains("wordsState"))
+    }
+
+    @Test fun homeCompactCardShowsLiveShorthandRowsOnly() {
+        val timeline = File(main, "PrivateDictationTimeline.kt").readText()
+        val compact = timeline.substringAfter("if (compact) {").substringBefore("return")
+        assertTrue(compact.contains("DictationCompactFeed("))
+        assertTrue(compact.contains("renderLive"))
+        assertFalse(compact.contains("PrivateDictationArchive"))
+        assertFalse(compact.contains("DictationStatus"))
+        assertFalse(compact.contains("Whisper"))
+        assertFalse(compact.contains("dictation_home_empty"))
+    }
+}

@@ -39,6 +39,7 @@ import kr.kivilab.appbot.ui.DictationLiveProgress
 import kr.kivilab.appbot.ui.DictationLiveRows
 import kr.kivilab.appbot.ui.DictationLiveProgressRow
 import kr.kivilab.appbot.ui.DictationLiveSourceRow
+import kr.kivilab.appbot.ui.DictationShorthandPresentation
 import kr.kivilab.appbot.ui.LocalCaptionPreview
 import kr.kivilab.appbot.ui.DictationFeedOrder
 import kr.kivilab.appbot.ui.DictationStatusEvents
@@ -127,28 +128,39 @@ class DebugDictationProgressFixtureActivity : ComponentActivity() {
             }
         }
     }
-    /** Synthetic producer keys only; never a claim of actual diarization. */
+    /** Synthetic producer keys only; never a claim of actual diarization.
+     * Since 2027-01-02 the dictation row shows pure shorthand only: recognized text (stable)
+     * or the whisper-token code of unread audio; a recognized row never repeats its token. */
     @Composable
     private fun sourceSamples() {
         val empty = LocalCaptionPreview.View("", "")
         val step = state.sourceStep
         val active = DictationLiveRows.SourceState.ACTIVE
+        val longText = "첫째 테스트 " + "아주 긴 발언 ".repeat(12).trim()
+        // step: 0 unread token -> 1 longer token -> 2 recognized text (token hidden) ->
+        // 3 text stays without token -> 4 source ended -> 5 revoked.
         val a = DictationLiveRows.Row("synthetic-a",
-            if (step == 2) LocalCaptionPreview.View("", "첫째 테스트 " + "아주 긴 발언 ".repeat(12).trim()) else empty,
-            if (step >= 3) null else DictationLiveProgress.collecting(5, if (step >= 1) "▁▂" else "▁"),
+            if (step == 2 || step == 3) LocalCaptionPreview.View(longText, "") else empty,
+            when (step) {
+                0 -> DictationLiveProgress.collecting(5, "▁")
+                1, 2 -> DictationLiveProgress.collecting(5, "▁▂")
+                else -> null
+            },
             if (step == 4) DictationLiveRows.SourceState.ENDED else active, unknownOrdinal = 1)
         val b = DictationLiveRows.Row("synthetic-b",
-            if (step >= 2) empty else LocalCaptionPreview.View("", "둘째 테스트"),
-            DictationLiveProgress.collecting(5, "▃"), active, unknownOrdinal = 2)
+            if (step == 3 || step == 4) LocalCaptionPreview.View("둘째 테스트", "") else empty,
+            if (step == 3 || step == 4) DictationLiveProgress.collecting(5, "▃") else null,
+            active, unknownOrdinal = 2)
         val unknown = DictationLiveRows.Row(null, empty, DictationLiveProgress.unclassified("▄"), active)
         val snapshot = DictationLiveRows.Snapshot(if (step >= 5) emptyList() else listOf(a,b,unknown),
             null, captureActive = step < 5)
         for (row in snapshot.displayRows()) {
+            if (DictationShorthandPresentation.liveLine(row, snapshot.unassignedTail()?.progress) == null) continue
             androidx.compose.runtime.key(row.key) {
                 val tag = when (row.streamId) { "synthetic-a" -> "a"; "synthetic-b" -> "b"; else -> "unknown" }
-                DictationLiveSourceRow(row, MaterialTheme.typography.bodyMedium,
-                    stageLabels = if (row.streamId == null) listOf("음향 수집 중", "인식 중") else emptyList(),
-                    modifier = Modifier.testTag("fixture_source_$tag"))
+                Box(Modifier.fillMaxWidth().testTag("fixture_source_$tag")) {
+                    DictationLiveSourceRow(row, MaterialTheme.typography.bodyMedium)
+                }
             }
         }
         TextButton(onClick = { state.sourceStep = 1 }) { Text("fixture update first") }
