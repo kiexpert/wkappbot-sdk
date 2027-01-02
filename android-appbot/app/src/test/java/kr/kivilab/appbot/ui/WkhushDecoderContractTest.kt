@@ -223,4 +223,75 @@ class WkhushDecoderContractTest {
             WkhushDecoderStatus.reset()
         }
     }
+
+    @Test fun additiveBand0MissPenaltyCslsConfigMatchesTheCppLine() {
+        // C++ #440/#441 manifest keys (band0_policy, miss_penalty, csls_beta) are accepted and
+        // emitted in the same order as wk_gallery_io.hpp config_line_from_manifest().
+        val defaults = WkhushDecoderContract.parseConfig(emptyMap())
+        assertEquals("keep", defaults.band0Policy)
+        assertEquals(0, defaults.missPenalty)
+        assertEquals(0.0, defaults.cslsBeta, 0.0)
+        // Explicit defaults leave the legacy 13-key line byte for byte.
+        assertEquals(defaultLine, WkhushDecoderContract.parseConfig(linkedMapOf(
+            "band0_policy" to "keep", "miss_penalty" to 0L, "csls_beta" to 0.0,
+        )).canonicalLine())
+        assertEquals("$defaultLine;band0_policy=drop",
+            WkhushDecoderContract.parseConfig(mapOf("band0_policy" to "drop")).canonicalLine())
+        assertEquals("$defaultLine;miss_penalty=12",
+            WkhushDecoderContract.parseConfig(mapOf("miss_penalty" to 12L)).canonicalLine())
+        assertEquals("$defaultLine;csls_beta=0.5",
+            WkhushDecoderContract.parseConfig(mapOf("csls_beta" to 0.5)).canonicalLine())
+        // JSON integer for csls_beta becomes a float value (2.0), -0.0 is normalized away.
+        assertEquals("$defaultLine;csls_beta=2.0",
+            WkhushDecoderContract.parseConfig(mapOf("csls_beta" to 2L)).canonicalLine())
+        assertEquals(defaultLine,
+            WkhushDecoderContract.parseConfig(mapOf("csls_beta" to -0.0)).canonicalLine())
+        // Full 18-key line: 13 + nn pair + band0_policy + miss_penalty + csls_beta in that order.
+        val full = "codec=base15;ortho_lambda_bp=0;length_lambda_bp=12000;top_k=5;shortlist=24;" +
+            "shortlist_cap=192;tie_policy=blank;exact=1;exact_only=0;reject_distance_norm=none;" +
+            "max_span_frames=128;orphan_policy=drop;min_orphan_frames=2;nn_topm=20;" +
+            "nn_pad_units=288.0;band0_policy=drop;miss_penalty=7;csls_beta=0.5"
+        val parsed = WkhushDecoderContract.parseConfig(linkedMapOf(
+            "codec" to "base15", "ortho_lambda_bp" to 0L, "length_lambda_bp" to 12000L,
+            "nn_topm" to 20L, "nn_pad_units" to 288L, "band0_policy" to "drop",
+            "miss_penalty" to 7L, "csls_beta" to 0.5,
+        ))
+        assertEquals("drop", parsed.band0Policy)
+        assertEquals(7, parsed.missPenalty)
+        assertEquals(0.5, parsed.cslsBeta, 0.0)
+        assertEquals(full, parsed.canonicalLine())
+        assertEquals(18, full.count { it == ';' } + 1)
+        // Explicit default csls_beta adds nothing (the C++ saw_csls && != 0 rule).
+        assertEquals("$defaultLine;nn_topm=3;nn_pad_units=288.0",
+            WkhushDecoderContract.parseConfig(linkedMapOf("nn_topm" to 3L, "csls_beta" to 0.0)).canonicalLine())
+        assertEquals("$defaultLine;nn_topm=3;nn_pad_units=288.0;miss_penalty=4800;csls_beta=2.0",
+            WkhushDecoderContract.parseConfig(linkedMapOf(
+                "nn_topm" to 3L, "csls_beta" to 2.0, "miss_penalty" to 4800L)).canonicalLine())
+    }
+
+    @Test fun additiveBand0MissPenaltyCslsDomainsRefuseOutOfRange() {
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("band0_policy" to "bogus")) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("band0_policy" to 1L)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("band0_policy" to true)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("band0_policy" to null)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("miss_penalty" to -1L)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("miss_penalty" to 4801L)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("miss_penalty" to 1.5)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("miss_penalty" to "12")) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("miss_penalty" to true)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("csls_beta" to -0.1)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("csls_beta" to 10.0001)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("csls_beta" to Double.NaN)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(
+            mapOf("csls_beta" to Double.POSITIVE_INFINITY)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("csls_beta" to "0.5")) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("csls_beta" to true)) }
+        // Both ends of each additive domain are accepted.
+        assertEquals("drop", WkhushDecoderContract.parseConfig(mapOf("band0_policy" to "drop")).band0Policy)
+        assertEquals("keep", WkhushDecoderContract.parseConfig(mapOf("band0_policy" to "keep")).band0Policy)
+        assertEquals(0, WkhushDecoderContract.parseConfig(mapOf("miss_penalty" to 0L)).missPenalty)
+        assertEquals(4800, WkhushDecoderContract.parseConfig(mapOf("miss_penalty" to 4800L)).missPenalty)
+        assertEquals(0.0, WkhushDecoderContract.parseConfig(mapOf("csls_beta" to 0L)).cslsBeta, 0.0)
+        assertEquals(10.0, WkhushDecoderContract.parseConfig(mapOf("csls_beta" to 10.0)).cslsBeta, 0.0)
+    }
 }

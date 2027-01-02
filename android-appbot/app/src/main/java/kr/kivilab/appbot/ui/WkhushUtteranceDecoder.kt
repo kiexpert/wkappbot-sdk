@@ -125,9 +125,13 @@ internal class WkhushUtteranceDecoder(
                 if (attempt == 1) return emptyList()
             }
             if (onsets.isEmpty()) return emptyList()
-            val spans = ArrayList<IntArray>(onsets.size)
-            for (born in onsets) {
-                val codes = WkHushRank15Capture.extractSpan(pcm, count, born)
+            val ordered = onsets.sorted()
+            val spans = ArrayList<IntArray>(ordered.size)
+            for (i in ordered.indices) {
+                // Each span ends at the next onset (the learned syllable end); the last one
+                // runs to the 128-frame ceiling or the utterance end.
+                val next = if (i + 1 < ordered.size) ordered[i + 1] else -1L
+                val codes = WkHushRank15Capture.extractSpan(pcm, count, ordered[i], next)
                 if (codes.isNotEmpty()) spans.add(codes)
             }
             return spans

@@ -22,14 +22,24 @@ internal class WkHushRank15Capture(private val output: Output) : AutoCloseable {
     }
     data class Metrics(val retainedSpans: Long, val droppedSpans: Long, val originalCodes: Long,
         val gainCodes: Long, val noCodes: Long)
-    private data class Pending(val ordinal: Long, val start: Long, val end: Long)
+    private data class Pending(val ordinal: Long, val start: Long, var end: Long)
     private data class Work(val generation: Long, val pending: Pending, val pcm: ShortArray,
         val current: () -> Boolean)
 
     companion object {
         private const val PRE = 640  // 40 ms before hop decision
-        private const val POST = 2240 // 140 ms after; not an aligned syllable
-        private const val HISTORY = 4096
+        // The old fixed POST=2240 (140 ms) cut every span at 15 sketch frames (frame 512
+        // samples, hop 160), while most learned references are longer (median 19, p95 34, max
+        // 128 frames) and cutting there lost top-1 9.4% -> 7.4%. A span now ends at the next
+        // onset (the learned syllable end) and never later than the gallery ceiling.
+        internal const val MAX_FRAMES = 128
+        private const val SKETCH_FRAME = 512
+        private const val SKETCH_HOP = 160
+        /** Samples from `at - PRE` that give exactly MAX_FRAMES sketch codes: 512 + 127*160. */
+        internal const val MAX_SPAN_SAMPLES = SKETCH_FRAME + (MAX_FRAMES - 1) * SKETCH_HOP
+        /** Latest end after the onset when no next onset is known: MAX_SPAN_SAMPLES - PRE. */
+        internal const val POST_MAX = MAX_SPAN_SAMPLES - PRE
+        private const val HISTORY = 32768 // > MAX_SPAN_SAMPLES: one full span fits in the ring
         private const val CAP = 32
         private const val MAX_GAIN_DB = 24.0
         private val routeCounter = AtomicLong()
@@ -48,14 +58,19 @@ internal class WkHushRank15Capture(private val output: Output) : AutoCloseable {
             finally { scaled.fill(0) }
         }
         /** One syllable span around a native candidate onset ([bornMs]) from a contiguous PCM buffer.
-         * Same window and extractor as the capture producer, without a background worker. */
-        internal fun extractSpan(pcm: ShortArray, count: Int, bornMs: Long): IntArray {
+         * Same window and extractor as the capture producer, without a background worker.
+         * [nextBornMs] is the following onset (<= bornMs or -1 when unknown): the span ends
+         * there like the learned syllable span, and never later than [MAX_SPAN_SAMPLES]. */
+        internal fun extractSpan(pcm: ShortArray, count: Int, bornMs: Long, nextBornMs: Long = -1L): IntArray {
             if (count < 512 || bornMs < 0 || bornMs > Long.MAX_VALUE / 16) return IntArray(0)
             val at = bornMs * 16
             val start = maxOf(0L, at - PRE).toInt().coerceAtMost(count)
-            val end = minOf(count.toLong(), at + POST).toInt().coerceAtLeast(start)
+            var end = minOf(count.toLong(), at + POST_MAX)
+            if (nextBornMs > bornMs && nextBornMs <= Long.MAX_VALUE / 16) {
+                end = minOf(end, nextBornMs * 16)
+            }
             if (end - start < 512) return IntArray(0)
-            val span = pcm.copyOfRange(start, end)
+            val span = pcm.copyOfRange(start, end.toInt())
             return try { extract(span).first } finally { span.fill(0) }
         }
     }
@@ -96,7 +111,11 @@ internal class WkHushRank15Capture(private val output: Output) : AutoCloseable {
             val at = born * 16
             if (at > total || at < total - 320) { dropped.incrementAndGet(); continue }
             if (pending.size == CAP) { dropped.incrementAndGet(); continue }
-            pending.addLast(Pending(id, maxOf(0L, at-PRE), at+POST))
+            // A later onset closes the previous span at that onset (the learned syllable end);
+            // the newest span waits for its own next onset, capped at POST_MAX (128 frames).
+            val prev = pending.lastOrNull()
+            if (prev != null && at > prev.start && at < prev.end) prev.end = at
+            pending.addLast(Pending(id, maxOf(0L, at-PRE), at + POST_MAX))
         }
         while (pending.isNotEmpty() && pending.first().end <= total) {
             val span = pending.removeFirst()

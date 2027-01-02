@@ -12,14 +12,17 @@ This repository holds the **host**: install, verification, call and status only.
 - `WkhushDecoderContract.kt` — fixed names (`wkhush-decoder-abi/1`, `wkhush_only_text_v1`,
   `wkhush-decoder-hotswap/1`, `wkhush-decoder-release/1`, `wkhush-decoder-status/1`), the
   package size caps (10 MiB package, 8 MiB gallery, 64 KiB manifest, 512 KiB decoder file,
-  4,096 labels / 262,144 references), the closed 15-key configuration (the legacy 13 keys plus the
-  additive `nn_topm` 1..64 = default 1 and `nn_pad_units` 0..4800 = default 288.0) and its
-  stable single-line encoding handed to the core, the UI text rule (Hangul syllables
-  U+AC00..U+D7A3 only) and `WkhushDecoderStatus`. The config line is the reference
-  `canonical_config_line()` byte for byte: the original 13 keys in fixed order with their default
-  values filled in, and `nn_topm`/`nn_pad_units` appended (same order) only when either is
-  non-default — so a package that leaves a setting out still sends the full line the native
-  engine requires, and a legacy default package keeps the legacy 13-key line.
+  4,096 labels / 262,144 references), the closed 18-key configuration (the legacy 13 keys, the
+  additive `nn_topm` 1..64 = default 1 and `nn_pad_units` 0..4800 = default 288.0, and the native
+  core's additive `band0_policy` keep|drop = default keep, `miss_penalty` 0..4800 = default 0 and
+  `csls_beta` 0..10 = default 0.0) and its stable single-line encoding handed to the core, the UI
+  text rule (Hangul syllables U+AC00..U+D7A3 only) and `WkhushDecoderStatus`. The config line is
+  the reference `canonical_config_line()` byte for byte: the original 13 keys in fixed order with
+  their default values filled in, and the additive keys appended in this order only when
+  non-default: `nn_topm`/`nn_pad_units` when either differs from its default, then
+  `band0_policy=drop`, `miss_penalty`, `csls_beta` — so a package that leaves a setting out still
+  sends the full line the native engine requires, and a legacy default package keeps the legacy
+  13-key line.
 - `WkhushStrictJson.kt` — strict JSON reader (duplicate keys, NaN/Infinity, trailing content, bad
   UTF-8 refused) and canonical writer, so a non-canonical manifest is detected.
 - `WkdecPackage.kt` — strict `.wkdec` ZIP reader (exactly `manifest.json`,
@@ -36,6 +39,9 @@ This repository holds the **host**: install, verification, call and status only.
   cleanup.
 - `WkhushUtteranceDecoder.kt` — utterance PCM → the existing native WkHush tracker onsets →
   `WkHushRank15Capture.extract` span codes → one engine call per span. Hangul syllables only.
+  A span runs from 40 ms before its onset to the next onset (the learned syllable end) and is
+  capped at the 128-frame gallery ceiling (`MAX_FRAMES`), so syllables longer than the old
+  140 ms / 15-frame cut (learned references: median 19, p95 34 frames) are decoded whole.
 - `WkhushDecoderHost.kt` — boot at capture start and the `decoder_status` diagnostic.
 - `DictationRecognizerComposition.wkhushOnly(decoder = …)` — the utterance decode becomes the
   archived final (`Observation.Endpoint`, counted by `finals`) and `LiveWordPreviewCadence`
@@ -90,59 +96,6 @@ dictation itself still starts.
   package's own smoke decode and the host first-ref probe) before it can become active, and
   re-verified on every load.
 
-## Official import path (`wkhush_decoder_install`)
-
-A package can also be installed without waiting for a capture to start, through the host MCP
-tool `wkhush_decoder_install`. It copies `package.wkdec` + `release.json` from a source folder
-into `<root>/incoming/` and then runs the same boot contract as a capture start
-(`WkhushDecoderHost.boot` -> `WkhushDecoderStore.bootIncoming()`): the release pin, package
-SHA-256, ABI, manifest, decoder smoke and the atomic swap stay in the store; the importer
-only moves the two files and reports the result.
-
-Arguments (all optional):
-
-| argument | meaning |
-| --- | --- |
-| `source` | `workspace` (default): the app work folder `files/work/home`, the folder `exec` writes (its default cwd is `work`). `saf`: a folder granted through `saf_grant` (Documents, Download, ...). |
-| `path` | Slash path of the folder holding both files below the source root; empty = the root. Files written by `exec` in its default cwd are under `path: "work"`. |
-| `label` | SAF grant label when `source` is `saf` (default `documents`). |
-
-Answer JSON (same five fields as `decoder_status`, plus the full status):
-
-```json
-{"ok": true, "schema": "wkhush-decoder-install/1", "state": "active", "version": 1,
- "labels": 3, "refs": 5, "last_error": null,
- "source": {"kind": "workspace", "path": "work"},
- "decoder_status": { ...the dictation_status.decoder_status object... }}
-```
-
-- `source` names the folder that was read: `workspace` has `kind` and `path`; `saf` adds its
-  `label`. The five top-level fields are copied from the one published `decoder_status`
-  snapshot returned in the same answer.
-- `ok` is true only when the requested package is active after the call (`state == "active"`
-  and `last_error == null`). `version` is `decoder_status.package_version`.
-- A refused package stays in `incoming/` with its fixed code in `last_error` and in
-  `decoder_status.last_error`, exactly like a capture-start refusal; an already active package
-  keeps working (and its version stays in `version`/`labels`/`refs`).
-- A missing or invalid source never touches `incoming/` or the active package. Its fixed copy
-  code is published the same way a refused package is: the decoder status is read back from
-  disk (an active package stays `active` with `last_error` set even after an app restart, when
-  the in-memory status starts at `not_started`; a fresh root becomes `error`).
-- Malformed arguments answer `{"ok": false, "error": "invalid_arguments", "message": "usage: ..."}`
-  without the status fields; nothing is copied.
-- Installs and capture-start boots take one process-wide install-root lock, so concurrent calls
-  wait for each other and neither sees a half-written `incoming/` pair or a staged folder of the
-  other. The install runs the existing boot path, so the next capture start loads the active
-  package; a running capture keeps its loaded decoder until it stops.
-- Copy-step refusal codes (same names for `workspace` and `saf`): `source_missing` (source
-  folder absent), `package_invalid` / `release_invalid` (one of the two files absent),
-  `not_a_file` (a folder sits where a file must go), `file_too_large`, `path_invalid` (absolute,
-  NUL, `.`/`..`, blank or backslash segment), `symlink_refused`, `not_dir`, `io_error`; `saf`
-  adds `no_grant`. Package verification codes are the ones `WkhushDecoderStore` already returns
-  (`release_sha256_mismatch`, `sha256_mismatch`, `incoming_stale`, `decoder_unavailable`, ...).
-- No switch and no extra limit: with no package installed the shipped `wkhush_only` path is
-  unchanged.
-
 ## `dictation_status.decoder_status` (MCP JSON only)
 
 ```json
@@ -179,11 +132,8 @@ gallery is data and is never part of this repository.
 ## Tests
 
 `WkhushDecoderContractTest`, `WkdecPackageTest`, `WkhushDecoderStoreTest`,
-`WkhushDecoderWiringTest`, `WkhushDecoderImportTest` — synthetic `.wkdec` fixtures over opaque
-gallery bytes and a fake decoder engine. The import test feeds a workspace folder into
-`WkhushDecoderImport.install` and checks the answer fields, the `decoder_status` update, the
-consumed/refused `incoming/` contract, path/symlink refusals and the `decoder_unavailable`
-case. The wiring test drives `OfflineDictationPipeline` through the real recognizer
+`WkhushDecoderWiringTest` — synthetic `.wkdec` fixtures over opaque gallery bytes and a fake
+decoder engine. The wiring test drives `OfflineDictationPipeline` through the real recognizer
 composition and shows live text and a final (`finals == 1`, Hangul only), the separate preview
 counter, and the unchanged behaviour without a package. The engine's own tests (gallery reading,
 scoring, smoke, DTW) live with the private core.
