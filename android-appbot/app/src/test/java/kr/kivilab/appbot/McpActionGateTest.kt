@@ -279,4 +279,35 @@ class McpActionGateTest {
         g.setRequired(list("v2"))
         refused(g.check("s1", "a11y_screenshot", shot), "skills"); refused(g.check("s1", "a11y_windows", JSONObject()), "skills")
     }
+
+    @Test fun aiInboxIsOpenBeforeSubscribeAndNeverCountsAsTheSubscribeCall() {
+        // legacy mode (no required list): a read-only call runs before the on-load briefing, like ai_list/ai_recv
+        val legacy = gate()
+        allowed(legacy.check("s0", "ai_inbox", JSONObject()))
+
+        // skill-list mode: ai_inbox waits for the skill read and intent search like every other read-only tool,
+        // then stays open before the subscribe step, without subscribing the session
+        val g = gate().apply { listRequired = true }
+        g.setRequired(RequiredSkills("v1", mapOf("on-load" to "h")))
+        refused(g.check("s1", "ai_inbox", JSONObject()), "skills")
+        assertTrue(g.recordRead("s1", "on-load", null, null))
+        refused(g.check("s1", "ai_inbox", JSONObject(), phoneNotices = true), "intent")
+        allowed(g.check("s1", "wkappbot_cli", cli("skill", "search", "ai", "inbox", "read")))
+        assertTrue(g.recordSearch("s1", 3))
+        allowed(g.check("s1", "ai_inbox", JSONObject(), phoneNotices = true))
+        allowed(g.check("s1", "wkappbot_cli", cli("ai", "inbox", "0"), phoneNotices = true))
+        assertFalse("ai_inbox never marks the session subscribed", g.subscribed("s1"))
+        refused(g.check("s1", "a11y_tap", tap, phoneNotices = true), "subscribe")
+        // only the real subscribe call satisfies the step
+        allowed(g.check("s1", "ai_recv", JSONObject(), phoneNotices = true))
+        assertTrue(g.subscribed("s1"))
+        allowed(g.check("s1", "a11y_tap", tap, phoneNotices = true))
+        // the CLI form is open before the subscribe step of another session too, and subscribes nothing
+        assertTrue(g.recordRead("s2", "on-load", null, null))
+        allowed(g.check("s2", "wkappbot_cli", cli("skill", "search", "ai", "inbox", "gate")))
+        assertTrue(g.recordSearch("s2", 3))
+        allowed(g.check("s2", "wkappbot_cli", cli("ai", "inbox", "0"), phoneNotices = true))
+        assertFalse(g.subscribed("s2"))
+        refused(g.check("s2", "a11y_tap", tap, phoneNotices = true), "subscribe")
+    }
 }

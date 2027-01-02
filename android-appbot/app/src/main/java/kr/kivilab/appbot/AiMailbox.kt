@@ -44,6 +44,8 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     private val retired = LinkedHashSet<String>()
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
     private val arrivals = Object() as java.lang.Object
+    /** Incremented under the [arrivals] monitor on every [wake], so a waiter can tell an arrival from the gap between check and wait. */
+    private var arrivalSeq = 0L
 
     /** Told after a change that [snapshot] would show; called with the mailbox lock held, so it must only schedule the write. */
     @Volatile var onChange: (() -> Unit)? = null
@@ -105,14 +107,37 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         seat.seen = now
     }
 
-    /** Pending messages of a registered session, handed over with its next tool result (no lease change). Acknowledge with ai_ack. Notices addressed to the raw MCP session ([alsoSession]) ride along. */
-    @Synchronized fun collect(token: String, session: String, alsoSession: String? = null): List<Note> {
+    /** Pending messages of a registered seat ([session] null = the pairing's own seat), handed over with its next tool result (no lease change). Acknowledge with ai_ack. Notices addressed to the raw MCP session ([alsoSession]) ride along. */
+    @Synchronized fun collect(token: String, session: String?, alsoSession: String? = null): List<Note> =
+        collectOrNull(token, session, alsoSession) ?: emptyList()
+
+    /** [collect], or null when the seat does not exist (never registered, revoked, retired, or out of retention). */
+    @Synchronized private fun collectOrNull(token: String, session: String?, alsoSession: String?): List<Note>? {
         purge(clock())
-        if (seats[seatKey(token, session)] == null) return emptyList()
+        if (seats[seatKey(token, session)] == null) return null
         return entries.values.filter { it.isForSeat(token, session, alsoSession) && !it.delivered && it.note.kind != EVENT }.map {
             if (!it.fetched) fetchedCount++
             it.fetched = true
             it.note
+        }
+    }
+
+    /**
+     * Read-only inbox: the pending messages of this seat, without opening or renewing a receive lease (canReceive stays as
+     * it was) and without acknowledging anything. Like [collect], what is handed over is marked fetched so ai_ack can
+     * confirm it. With [waitMs] > 0 it waits until a message for this seat arrives, the seat ends, or the wait ends (long
+     * poll, capped at [MAX_WAIT_MS]); callers may keep several such calls in flight. It never sets a wake target.
+     */
+    fun inbox(token: String, session: String?, waitMs: Long = 0, alsoSession: String? = null): List<Note> {
+        val deadline = clock() + waitMs.coerceIn(0, MAX_WAIT_MS)
+        while (true) {
+            val seq = synchronized(arrivals) { arrivalSeq }
+            val notes = collectOrNull(token, session, alsoSession) ?: return emptyList()
+            if (notes.isNotEmpty()) return notes
+            val left = deadline - clock()
+            if (left <= 0) return notes
+            // A wake between the read above and the wait would be lost: only wait while nothing arrived since.
+            synchronized(arrivals) { if (arrivalSeq == seq) arrivals.wait(left.coerceAtMost(WAIT_SLICE_MS)) }
         }
     }
 
@@ -121,6 +146,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         entries.values.removeAll { it.target == token || it.sender == token }
         expired.values.removeAll { it == token }
         onChange?.invoke()
+        wake()
     }
 
     @Synchronized fun peers(): List<Peer> {
@@ -318,10 +344,12 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     fun receive(token: String, session: String? = null, label: String? = null, waitMs: Long = 0, wake: WakeTarget? = null, alsoSession: String? = null): List<Note> {
         val deadline = clock() + waitMs.coerceIn(0, MAX_WAIT_MS)
         while (true) {
+            val seq = synchronized(arrivals) { arrivalSeq }
             val notes = fetch(token, session, label, wake, alsoSession) ?: return emptyList()
             val left = deadline - clock()
             if (notes.isNotEmpty() || left <= 0) return notes
-            synchronized(arrivals) { arrivals.wait(left.coerceAtMost(WAIT_SLICE_MS)) }
+            // A wake between fetch and the wait would be lost: only wait while nothing arrived since.
+            synchronized(arrivals) { if (arrivalSeq == seq) arrivals.wait(left.coerceAtMost(WAIT_SLICE_MS)) }
         }
     }
 
@@ -488,7 +516,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         return true
     }
 
-    private fun wake() = synchronized(arrivals) { arrivals.notifyAll() }
+    private fun wake() = synchronized(arrivals) { arrivalSeq++; arrivals.notifyAll() }
 
 
     private fun purge(now: Long) {
