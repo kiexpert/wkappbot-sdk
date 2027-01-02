@@ -5,6 +5,7 @@ import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.TimeUnit
@@ -32,12 +33,20 @@ object OnDeviceOcr {
         return if (scale < 1f) Bitmap.createScaledBitmap(src, maxOf(1, (src.width * scale).toInt()), maxOf(1, (src.height * scale).toInt()), true) else src
     }
 
-    /** Recognises the text in [bitmap] with the bundled model for [lang]. Blocking (call from a worker thread like a11y_ocr). */
+    /** One recogniser client for [lang]; a batch opens one, runs every image through it and closes it once. */
+    fun newRecognizer(lang: String): TextRecognizer =
+        if (lang == "korean") TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
+        else TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+
+    /** Recognises the text in [bitmap] with [recognizer]. Blocking (call from a worker thread like a11y_ocr). */
+    fun await(recognizer: TextRecognizer, bitmap: Bitmap): Text =
+        Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)), WAIT_SECONDS, TimeUnit.SECONDS)
+
+    /** One call with a recogniser made and closed just for it (a11y_ocr, a single media_ocr image). */
     fun recognize(bitmap: Bitmap, lang: String): Text {
-        val recognizer = if (lang == "korean") TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
-            else TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        val recognizer = newRecognizer(lang)
         try {
-            return Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)), WAIT_SECONDS, TimeUnit.SECONDS)
+            return await(recognizer, bitmap)
         } finally { recognizer.close() }
     }
 

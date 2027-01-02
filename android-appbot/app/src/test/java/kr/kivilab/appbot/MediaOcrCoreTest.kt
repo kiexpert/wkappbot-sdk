@@ -70,4 +70,9 @@ class MediaOcrCoreTest {
         assertEquals("page one", r.getJSONObject(0).getString("text")); assertEquals(1, r.getJSONObject(0).getInt("id"))
         assertFalse(r.getJSONObject(1).getBoolean("ok")); assertEquals("x", r.getJSONObject(1).getString("id"))
     }
+
+    @Test fun aNonFiniteConfidenceIsOmitted() {
+        val j = MediaOcrCore.json(listOf(line("x", 0, 0, 10, 10, Float.NaN)), "latin", 10, 10, 1L, "file:/x.png")
+        assertFalse(j.getJSONArray("blocks").getJSONObject(0).has("confidence"))
+    }
 }

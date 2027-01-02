@@ -42,7 +42,7 @@ object MediaOcrCore {
         val blocks = JSONArray()
         for (l in shown) {
             val b = JSONObject().put("text", l.text).put("box", JSONArray(listOf(l.left, l.top, l.right, l.bottom)))
-            l.confidence?.let { b.put("confidence", Math.round(it * 1000.0) / 1000.0) }
+            l.confidence?.takeIf { it.isFinite() }?.let { b.put("confidence", Math.round(it * 1000.0) / 1000.0) }
             blocks.put(b)
         }
         val out = JSONObject().put("ok", true).put("via", VIA).put("lang", lang).put("source", source)
