@@ -168,35 +168,36 @@ object SafStore {
         val doc = resolve(ctx, tree, path) ?: return fail("not found: $path")
         if (isDir(doc)) return fail("is a folder: $path")
         val uri = DocumentsContract.buildDocumentUriUsingTree(tree, doc.id)
-        // Sniff the leading bytes first: a binary file answers with what it is and how to read it, not a garbled byte dump.
+        val want = length.coerceIn(4, MAX_READ_BYTES) // at least one whole UTF-8 character (4 bytes), so every page makes progress
+        val from = offset.coerceAtLeast(0)
+        // ONE stream per call: the leading bytes are sniffed first (a binary file answers with what it is and how to read it,
+        // never a garbled UTF-8 decode) and the same open stream then supplies the requested text page.
         var binary: BinarySniff.Info? = null
-        var total = doc.size
-        ctx.contentResolver.openInputStream(uri)?.use { ins ->
-            val head = ByteArray(BinarySniff.SAMPLE_BYTES)
+        val chunk = ctx.contentResolver.openInputStream(uri)?.use { ins ->
+            val headSize = if (from == 0L) maxOf(want + 4, BinarySniff.SAMPLE_BYTES) else BinarySniff.SAMPLE_BYTES
+            val head = ByteArray(headSize)
             var got = 0
             while (got < head.size) { val n = ins.read(head, got, head.size - got); if (n < 0) break; got += n }
             binary = BinarySniff.detect(head, got)
-            if (binary != null && total < 0) { // provider did not know the size: count the rest for the answer's bytes field
-                var sum = got.toLong()
-                val rest = ByteArray(64 * 1024)
-                while (true) { val n = ins.read(rest); if (n < 0) break; sum += n }
-                total = sum
-            }
-        } ?: return fail("cannot open: $path")
-        binary?.let { return BinarySniff.answer(path, it, total) }
-        val want = length.coerceIn(4, MAX_READ_BYTES) // at least one whole UTF-8 character (4 bytes), so every page makes progress
-        val from = offset.coerceAtLeast(0)
-        val chunk = ctx.contentResolver.openInputStream(uri)?.use { ins ->
-            var skipped = 0L
+            if (binary != null) return@use null
+            if (from == 0L) return@use Utf8Chunk.cut(head, got, want, startsAtOffset = 0)
+            var skipped = got.toLong()
             while (skipped < from) {
                 val n = ins.skip(from - skipped)
                 if (n > 0) skipped += n else if (ins.read() < 0) break else skipped++
             }
             val buf = ByteArray(want + 4) // up to 3 extra bytes to finish a character, one to see whether more follows
-            var got = 0
-            while (got < buf.size) { val n = ins.read(buf, got, buf.size - got); if (n < 0) break; got += n }
-            Utf8Chunk.cut(buf, got, want, startsAtOffset = from)
-        } ?: return fail("cannot open: $path")
+            var have = 0
+            if (from < got) { // the requested start is inside the head already read: reuse those bytes before reading on
+                val at = from.toInt()
+                have = minOf(got - at, buf.size)
+                System.arraycopy(head, at, buf, 0, have)
+            }
+            while (have < buf.size) { val n = ins.read(buf, have, buf.size - have); if (n < 0) break; have += n }
+            Utf8Chunk.cut(buf, have, want, startsAtOffset = from)
+        }
+        binary?.let { return BinarySniff.answer(path, it, doc.size) }
+        chunk ?: return fail("cannot open: $path")
         val start = from + chunk.skipLead
         val next = start + chunk.length
         JSONObject().put("ok", true).put("path", path).put("offset", start).put("nextOffset", next).put("truncated", chunk.more)

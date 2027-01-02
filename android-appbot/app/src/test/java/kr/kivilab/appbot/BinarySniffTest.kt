@@ -40,16 +40,34 @@ class BinarySniffTest {
             'V'.code, 'P'.code, '8'.code, 'X'.code, 0x0A, 0, 0, 0, 0, 0, 0, 0, 0x1F, 0x03, 0x00, 0x57, 0x02, 0x00)
         val w = BinarySniff.detect(webp)!!
         assertEquals("webp", w.format); assertEquals("image/webp", w.mime); assertEquals(800, w.width); assertEquals(600, w.height)
+        // Lossy VP8 without the 9D 01 2A keyframe start code reports no dimensions (still webp).
+        val badVp8 = bytes('R'.code, 'I'.code, 'F'.code, 'F'.code, 0x40, 0, 0, 0, 'W'.code, 'E'.code, 'B'.code, 'P'.code,
+            'V'.code, 'P'.code, '8'.code, ' '.code, 0x0A, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        assertEquals("webp", BinarySniff.detect(badVp8)!!.format)
+        assertEquals(-1, BinarySniff.detect(badVp8)!!.width)
         val pdf = "%PDF-1.7\n%âãÏÓ\n1 0 obj\n".toByteArray(Charsets.ISO_8859_1)
         assertEquals("pdf", BinarySniff.detect(pdf)!!.format)
     }
 
-    @Test fun anUnknownBinaryIsRecognisedByItsNulShare() {
-        val blob = ByteArray(200) { (it * 7 and 0x7F).toByte() }
-        for (i in 40..44) blob[i] = 0
+    @Test fun isoBmffBrandPicksTheSpecificMime() {
+        fun box(brand: String) = (byteArrayOf(0, 0, 0, 0x18) + "ftyp".toByteArray() + brand.toByteArray() + ByteArray(16))
+        val heic = BinarySniff.detect(box("heic"))!!
+        assertEquals("heic", heic.format); assertEquals("image/heic", heic.mime)
+        assertEquals("image/avif", BinarySniff.detect(box("avif"))!!.mime)
+        assertEquals("audio/mp4", BinarySniff.detect(box("M4A "))!!.mime)
+        val mp4 = BinarySniff.detect(box("isom"))!!
+        assertEquals("mp4", mp4.format); assertEquals("video/mp4", mp4.mime)
+    }
+
+    @Test fun anUnknownBinaryIsRecognisedByAsingleNulByteInTheHead() {
+        val blob = ByteArray(4096) { 'a'.code.toByte() }
+        blob[3000] = 0
         val b = BinarySniff.detect(blob)
         assertNotNull(b)
         assertEquals("binary", b!!.format); assertEquals("application/octet-stream", b.mime)
+        // A text file longer than 8 KiB with no NUL in the window is still text.
+        val longText = "가나다 abc 한글 😀\n".repeat(2000).toByteArray(Charsets.UTF_8)
+        assertNull(BinarySniff.detect(longText))
     }
 
     @Test fun utf8TextCodeJsonCsvLogsKoreanAndEmojiStayText() {
@@ -75,7 +93,10 @@ class BinarySniffTest {
         assertEquals(372345L, j.getLong("bytes"))
         assertEquals(1080, j.getInt("width")); assertEquals(2400, j.getInt("height"))
         assertTrue(j.getString("hint").contains("media_ocr")); assertTrue(j.getString("hint").contains("media_read"))
+        // Non-image formats do not point at OCR, and unknown bytes are omitted when the provider size is -1.
         val noDims = JSONObject(BinarySniff.answer("doc.pdf", BinarySniff.Info("pdf", "application/pdf"), -1))
         assertFalse(noDims.has("width")); assertFalse(noDims.has("bytes"))
+        assertFalse(noDims.getString("hint").contains("media_ocr"))
+        assertTrue(noDims.getString("hint").contains("not UTF-8 text"))
     }
 }

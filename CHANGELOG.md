@@ -7,7 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Android AppBot: saf_read / file read refuse binary files cleanly
 
-- `saf_read` and `wkappbot_cli file read` no longer decode a binary file as UTF-8 and return garbled bytes: a PNG, JPEG, GIF, WebP or PDF (also ZIP, GZIP, ELF and MP4, or any file whose inspected head is at least 2% NUL bytes) now answers `ok:false`, `error:"binary_file"`, with `format`, `mime`, `bytes`, the image `width`/`height` when the head carries them, and a hint to use `media_ocr {path, label}` for text in an image or `media_read {id}` for a MediaStore photo. UTF-8 text files (code, Markdown, JSON, CSV, logs, Hangul, emoji) keep the exact previous behaviour, paging included.
+- `saf_read` and `wkappbot_cli file read` no longer decode a binary file as UTF-8 and return garbled bytes: a PNG, JPEG, GIF, WebP or PDF (also ZIP, GZIP, ELF and ISO-BMFF — `ftyp` brand names HEIC/HEIF/AVIF/M4A/MP4 — or any file with a NUL byte in its first 8 KiB) now answers `ok:false`, `error:"binary_file"`, with `format`, `mime`, `bytes`, the image `width`/`height` when the head carries them, and a hint (images: `media_ocr {path, label}` for text in the image or `media_read {id}` for a MediaStore photo; other formats: binary file, not UTF-8 text). UTF-8 text files (code, Markdown, JSON, CSV, logs, Hangul, emoji) keep the exact previous behaviour, paging included, through one stream open per call.
 
 ### Android AppBot: pure-token wkhush syllable decoder host (.wkdec)
 
