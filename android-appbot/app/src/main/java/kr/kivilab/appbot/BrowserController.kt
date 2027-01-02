@@ -63,6 +63,7 @@ object BrowserController {
     internal val openSlotRequest = mutableStateOf<Int?>(null)
     /** Wall-clock time (epoch ms) each browser slot was last used, for the home activity cards. Main thread only. */
     private val slotUsedAtMs = mutableMapOf<Int, Long>()
+    private var openSlotEpoch: String? = null
     private var tabClock = 0L
     private var visibleExtra: Int? = null
     private val sdkStatus = mutableStateOf<TabStatus?>(null) // slot 1; null until something was asked of it
@@ -493,6 +494,7 @@ object BrowserController {
             val now = SystemClock.elapsedRealtime()
             val current = extra[id]
             if (current != null) {
+                BrowserSlotNotifications.closed(ctx, id) // old card actions cannot target the replacement
                 applyMode(ctx, current.view, modeOf(ctx, id))
                 val guard = httpsGuard(current.view)
                 guard.reset() // an explicit cdp open is a fresh navigation
@@ -554,13 +556,27 @@ object BrowserController {
     }
 
     /** Ask the home tab strip to show [slot] in front (2..9 = numbered tabs, 1 = the SDK tab). */
-    internal fun requestOpenSlot(slot: Int) {
-        if (slot >= 1) onMain { openSlotRequest.value = slot }
+    internal fun requestOpenSlot(slot: Int, epoch: String? = null) = onMain {
+        if (BrowserSlotNotificationCore.validSlot(slot)) {
+            openSlotEpoch = epoch
+            openSlotRequest.value = slot
+        }
     }
 
     /** Drop a pending lens request (the tab closed, the launch failed, or the owner must stay on consent). */
     internal fun clearOpenSlotRequest(slot: Int? = null) = onMain {
-        if (slot == null || openSlotRequest.value == slot) openSlotRequest.value = null
+        if (slot == null || openSlotRequest.value == slot) {
+            openSlotRequest.value = null
+            openSlotEpoch = null
+        }
+    }
+
+    internal fun consumeOpenSlot(slot: Int): Boolean = onMain {
+        if (openSlotRequest.value != slot) return@onMain false
+        val epoch = openSlotEpoch
+        openSlotRequest.value = null
+        openSlotEpoch = null
+        (epoch == null || BrowserSlotNotifications.isCurrent(slot, epoch)) && (slot == 1 || slot in extra)
     }
 
     /** Marks [slot] as just used by the owner (a tab strip tap), so the home activity cards put it first. */
@@ -623,7 +639,10 @@ object BrowserController {
 
     internal fun closeExtraTab(id: Int) = onMain {
         if (visibleExtra == id) visibleExtra = null
-        if (openSlotRequest.value == id) openSlotRequest.value = null
+        if (openSlotRequest.value == id) {
+            openSlotRequest.value = null
+            openSlotEpoch = null
+        }
         val page = extra.remove(id)
         if (page != null) {
             pending.release(page.view)
@@ -678,6 +697,7 @@ object BrowserController {
             requireAgentControl()
             gone.remove(1)
             val v = view(ctx)
+            BrowserSlotNotifications.closed(ctx, 1)
             if (mode != null) slotModes[1] = mode
             applyMode(ctx, v, modeOf(ctx, 1))
             noteSlotUse(1)
@@ -891,9 +911,11 @@ object BrowserController {
                 if (!touchToTakeover) page.owner.takeOver(label, explicit = true)
                 page.seen = true
                 updateDebugging()
+                openSlotEpoch = null // a direct request is not tied to a notification card
                 openSlotRequest.value = slot // the home tab strip selects this numbered tab
                 handBack = {
                     if (openSlotRequest.value == slot) openSlotRequest.value = null
+                    if (openSlotRequest.value == null) openSlotEpoch = null
                     page.owner.resumeAgent(notify = false)
                     updateDebugging()
                 }

@@ -72,7 +72,7 @@ internal fun HomeSdkTabs(
     val openSlot by BrowserController.openSlotRequest
     LaunchedEffect(openSlot) {
         val slot = openSlot ?: return@LaunchedEffect
-        BrowserController.clearOpenSlotRequest(slot)
+        if (!BrowserController.consumeOpenSlot(slot)) return@LaunchedEffect
         onLeaveGuide()
         if (slot > 1) {
             // Closed since the tap: stay on the current tab instead of falling back to the SDK tab.

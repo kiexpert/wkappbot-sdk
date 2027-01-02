@@ -44,7 +44,17 @@ internal object BrowserSlotNotificationCore {
     fun closeRequestCode(slot: Int): Int { require(validSlot(slot)) { "browser slot must be $MIN_SLOT..$MAX_SLOT: $slot" }; return CLOSE_REQUEST_BASE + slot }
     fun dismissRequestCode(slot: Int): Int { require(validSlot(slot)) { "browser slot must be $MIN_SLOT..$MAX_SLOT: $slot" }; return DISMISS_REQUEST_BASE + slot }
     /** A distinct data URI per action and slot, so two PendingIntents never share filterEquals(). */
-    fun intentData(kind: String, slot: Int): String = "appbot://browser-slot/$kind/$slot"
+    fun intentData(kind: String, slot: Int, epoch: String? = null): String =
+        "appbot://browser-slot/$kind/$slot" + (epoch?.let { "/$it" } ?: "")
+
+    /** Main-thread callers bind an action to the current card lifetime, not a reused slot number. */
+    class ActionEpochs(private val newToken: () -> String = { java.util.UUID.randomUUID().toString() }) {
+        private val current = mutableMapOf<Int, String>()
+        fun issue(slot: Int): String { require(validSlot(slot)); return current.getOrPut(slot, newToken) }
+        fun matches(slot: Int, token: String?): Boolean = token != null && current[slot] == token
+        fun clear(slot: Int) { current.remove(slot) }
+        fun clearAll() { current.clear() }
+    }
 
     /**
      * The domain shown on a slot card, from the page address only: user info, path, query and

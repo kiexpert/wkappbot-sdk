@@ -783,11 +783,13 @@ class MainActivity : ComponentActivity() {
 
     /** A browser slot card opened AppBot: HomeSdkTabs shows that slot's tab when Home mounts. */
     private fun requestSlotFromNotification(intent: Intent?): Boolean {
-        if (screen == Screen.CONSENT || screen == Screen.PLAY_DISCLOSURE) return false // consent comes first
         val slot = intent?.getIntExtra(BrowserSlotNotifications.EXTRA_SLOT, 0) ?: 0
-        if (!BrowserSlotNotificationCore.validSlot(slot)) return false
+        val epoch = intent?.getStringExtra(BrowserSlotNotifications.EXTRA_EPOCH)
         intent?.removeExtra(BrowserSlotNotifications.EXTRA_SLOT)
-        BrowserController.requestOpenSlot(slot)
+        intent?.removeExtra(BrowserSlotNotifications.EXTRA_EPOCH)
+        if (screen == Screen.CONSENT || screen == Screen.PLAY_DISCLOSURE) return false
+        if (!BrowserSlotNotifications.isCurrent(slot, epoch)) return false
+        BrowserController.requestOpenSlot(slot, epoch)
         return true
     }
 
