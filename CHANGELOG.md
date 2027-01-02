@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot: media_ocr (on-device OCR for photos and image files)
+
+- New read-only MCP tool `media_ocr` reuses the bundled on-device ML Kit recogniser shared with `a11y_ocr` (`OnDeviceOcr`) to read the text of one MediaStore photo (`id`, needs `media_images`) or one `.png`/`.jpg`/`.jpeg`/`.webp` file (absolute path, workspace-relative path, or `label` + `path` in a SAF-granted folder), downsampling the bitmap for memory (EXIF rotation applied, capped at 2400 px); it captures no screen, uploads and stores nothing, and answers `ok`, `text`, `blocks` (text, box, confidence when reported), `width`, `height`, `elapsedMs` and `source`.
+
 ### Android AppBot: pure-token wkhush syllable decoder host (.wkdec)
 
 - The shipped `wkhush_only` dictation path can decode its own wkhush acoustic tokens into Hangul syllables through a host that **installs, verifies, calls and reports only**: strict `.wkdec` package and release-pin verification (`wkhush-decoder-release/1`), a canonical closed manifest, an atomic install root (`state.json`, monotonic high-water mark, verified `last_good` fallback/rollback, `incoming/` pickup), and a JNI contract to the private core decoder (`libwk_shorthand_jni.so`, `wkhush-decoder-abi/1`). Decoded syllables become the live row text and the archived final (`finals` counts them). No external ASR, sentence LM, dictionary or corrector is called.

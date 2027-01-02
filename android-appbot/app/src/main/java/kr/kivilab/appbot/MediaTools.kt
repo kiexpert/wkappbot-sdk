@@ -33,14 +33,19 @@ object MediaTools {
         Triple("media_read", "Read one photo as base64, downscaled to at most maxPx on its longest side. Images only -- a video id is refused.", JSONObject()
             .put("id", str("A media id from media_list"))
             .put("maxPx", num("Longest side in pixels, default 1024, max 2048"))),
+        Triple("media_ocr", "Read the text in one image on the phone with the bundled ML Kit recogniser (the same on-device engine as a11y_ocr): a MediaStore photo by id, or an image file (.png/.jpg/.jpeg/.webp) by path. The image is downsampled for memory, never uploaded and never stored; the recognised text goes only to the caller. Returns text, blocks (text, box in the recognised bitmap's pixels, confidence when reported), width, height, elapsedMs and source.", JSONObject()
+            .put("id", str("A media_list photo id (needs the media_images permission)"))
+            .put("path", str("Image file path ending in .png, .jpg, .jpeg or .webp: absolute, relative to the workspace, or inside the granted folder when label is given"))
+            .put("label", str("SAF folder label from saf_grant; with label, path is read inside that granted folder (like saf_read)"))
+            .put("lang", str("korean (default; reads Korean and Latin) or latin"))),
     )
 
     val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
 
-    private fun needsPermission(names: List<String>) = JSONObject().put("ok", false)
+    internal fun needsPermission(names: List<String>) = JSONObject().put("ok", false)
         .put("needsPermission", JSONArray(names)).put("error", "call perm_request for: ${names.joinToString(", ")}").toString()
 
-    private fun granted(ctx: Context, name: String): Boolean {
+    internal fun granted(ctx: Context, name: String): Boolean {
         val p = DevicePerms.resolve(name) ?: return true // not required on this Android version
         return ctx.checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED
     }
@@ -49,6 +54,7 @@ object MediaTools {
         "media_list" -> list(ctx, a.optString("type").ifBlank { "all" }, a.optString("album"),
             a.optInt("offset", 0).coerceAtLeast(0), a.optInt("limit", 50).coerceIn(1, 200))
         "media_read" -> read(ctx, a.optString("id"), a.optInt("maxPx", 1024).coerceIn(64, 2048))
+        "media_ocr" -> MediaOcr.run(ctx, a)
         else -> null
     }
 

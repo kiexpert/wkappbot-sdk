@@ -4,15 +4,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The answer of a11y_ocr, free of Android and ML Kit types so it can be unit-tested on the JVM: recognised lines are mapped from the (possibly scaled and
+ * The answer of a11y_ocr (and the shared line shape of media_ocr), free of Android and ML Kit types so it can be unit-tested on the JVM: recognised lines are mapped from the (possibly scaled and
  * cropped) bitmap back to screen pixels, ordered the way a person reads (top to bottom, left to right) and reported with the recogniser that produced them.
  */
 object OcrLayout {
     /** The recogniser behind the lines. Stated in every answer: the text came from pixels by a model, not from the app's accessibility tree. */
     const val VIA = "mlkit-text-recognition (bundled model, on-device, offline; the screenshot is never sent, the text goes only to the caller)"
     const val MAX_LINES = 300
+    /** Longest edge handed to the recogniser: sharper than a11y_screenshot's 1280 (small text), bounded so a big image does not exhaust memory. */
+    const val MAX_EDGE = 2400
 
-    class Line(val text: String, val left: Int, val top: Int, val right: Int, val bottom: Int) {
+    class Line(val text: String, val left: Int, val top: Int, val right: Int, val bottom: Int, val confidence: Float? = null) {
         val centerX get() = (left + right) / 2
         val centerY get() = (top + bottom) / 2
     }
