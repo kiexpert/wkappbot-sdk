@@ -170,6 +170,32 @@ class OutputBudgetTest {
         assertTrue(OutputBudget.utf8Size(out) <= 1200 + OutputBudget.MARKER_ALLOWANCE)
     }
 
+    @Test fun ghJsonFlagsCoverJqTemplateAndEqualsForms() {
+        fun args(vararg w: String) = JSONObject().put("args", JSONArray(listOf(*w)))
+        for (flag in listOf(listOf("--jq", ".number"), listOf("-q", ".number"), listOf("--template", "{{.number}}"), listOf("--json=number,title"))) {
+            val words = listOf("exec", "gh", "pr", "list", "-R", "o/r") + flag
+            assertEquals(flag.toString(), OutputBudget.GH_JSON_DEFAULT, OutputBudget.take("wkappbot_cli", args(*words.toTypedArray()))!!.budget)
+        }
+    }
+
+    @Test fun bothStreamsOverBudgetAreCutFairlyAndMarked() {
+        val stdout = rows(40).toString()
+        val stderr = "경고 메시지 ".repeat(300)
+        val text = JSONObject().put("ok", true).put("exitCode", 1).put("timedOut", false)
+            .put("stdout", stdout).put("stdoutTruncated", false)
+            .put("stderr", stderr).put("stderrTruncated", false)
+            .put("workDir", "/w").put("bundled", "gh").toString()
+        val out = OutputBudget.apply(OutputBudget.Request(4000, emptyList(), false, "wkappbot_cli"), result(text), jsonCore())
+            .getJSONArray("content").getJSONObject(0).getString("text")
+        assertTrue("kept ${OutputBudget.utf8Size(out)}", OutputBudget.utf8Size(out) <= 4000 + OutputBudget.MARKER_ALLOWANCE)
+        val e = JSONObject(out)
+        assertTrue(e.getBoolean("stdoutTruncated")); assertTrue(e.getBoolean("stderrTruncated"))
+        val parsed = JSONArray(e.getString("stdout"))
+        assertEquals(1, parsed.getJSONObject(0).getInt("number"))
+        assertTrue("stdout starved: ${e.getString("stdout").length}", e.getString("stdout").length > 300)
+        assertTrue(e.getString("stderr").contains("[budget: kept the first"))
+    }
+
     @Test fun anEnvelopeIsOnlySplitForTheCliTool() {
         val text = envelope(rows(30).toString())
         val kept = OutputBudget.apply(OutputBudget.Request(2000, emptyList(), false, "other"), result(text)) { _ ->
