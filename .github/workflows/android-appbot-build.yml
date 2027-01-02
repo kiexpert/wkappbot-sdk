@@ -1367,11 +1367,20 @@ jobs:
 
   emulator-mcp:
     if: needs.tested-tree.outputs.tested != 'true'
-    # the name says what ran: android-appbot-tested-tree.py counts only the full suite
-    name: Emulator MCP ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'mcp-full') && 'fast smoke' || 'full suite' }} (API 34)
+    # the name says what ran: android-appbot-tested-tree.py counts only the full suite (every full-suite shard name
+    # starts with "Emulator MCP full suite"; the fast smoke name is unchanged).
+    name: Emulator MCP ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'mcp-full') && 'fast smoke' || format('full suite (shard {0}/4)', matrix.shard) }} (API 34)
     needs: [build-apk, jvm-host-gate, tested-tree]
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      # The full suite is one long sequential emulator script (run 53315420433: 34m38s on one emulator). A full run
+      # (push to main, workflow_dispatch, or a pull_request carrying the mcp-full label) runs it as four independent
+      # shard jobs (MCP_CHECK_SHARD=k/4); every section of the script still runs exactly once. The fast smoke on an
+      # ordinary pull_request is a single job (shard 1 of 1) with the same check name as before.
+      matrix:
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'mcp-full') && '[1]' || '[1,2,3,4]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -1406,8 +1415,12 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           # pull_request: fast smoke (~2 min, the script's own default for pull_request); push to main / workflow_dispatch: full suite.
-          # A PR carrying the label mcp-full runs the whole suite.
+          # A PR carrying the label mcp-full runs the whole suite, split across the four shard jobs.
           MCP_CHECK_MODE: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'mcp-full') && 'fast' || 'full' }}
+          # Full-suite sharding: shard 1 keeps the complete fresh-install bootstrap (fast smoke proofs included); shards
+          # 2..4 run a quick bootstrap (install, consent, accessibility on, MCP on, token) and only their own sections.
+          MCP_CHECK_SHARDS: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'mcp-full') && '1' || '4' }}
+          MCP_CHECK_SHARD: ${{ matrix.shard }}
         with:
           emulator-options: ${{ env.EMULATOR_OPTIONS }}
           api-level: 34
@@ -1466,7 +1479,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-appbot-notification-shade
+          # shard 1 uploads the fresh-install shade captures; a failing auto-update shard keeps its own artifact name
+          name: android-appbot-notification-shade${{ matrix.shard != 1 && format('-shard-{0}', matrix.shard) || '' }}
           path: |
             notif-shade.png
             notif-shade-connected.png
