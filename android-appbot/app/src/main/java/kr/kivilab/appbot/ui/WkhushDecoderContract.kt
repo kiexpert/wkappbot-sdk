@@ -66,6 +66,12 @@ internal object WkhushDecoderContract {
     const val NN_TOPM_MAX = 64
     const val NN_PAD_UNITS_DEFAULT = 288.0
     const val NN_PAD_UNITS_MAX = 4800.0
+    /** Additive band-0 / misses / CSLS keys of the C++ core (`wk_gallery_io.hpp` 18-key line). */
+    const val BAND0_POLICY_DEFAULT = "keep"
+    const val MISS_PENALTY_DEFAULT = 0
+    const val MISS_PENALTY_MAX = 4800
+    const val CSLS_BETA_DEFAULT = 0.0
+    const val CSLS_BETA_MAX = 10.0
 
     /** Final (archived) decode counters, published in `decoder_status.counters`. */
     const val COUNTER_DECODED_SYLLABLES = "wkhush_decoded_syllables"
@@ -113,12 +119,15 @@ internal object WkhushDecoderContract {
         "codec", "ortho_lambda_bp", "length_lambda_bp", "top_k", "shortlist", "shortlist_cap",
         "tie_policy", "exact", "exact_only", "reject_distance_norm", "max_span_frames",
         "orphan_policy", "min_orphan_frames", "nn_topm", "nn_pad_units",
+        "band0_policy", "miss_penalty", "csls_beta",
     )
 
     /**
      * Closed ABI v1 decoder configuration, parsed and validated by the host; the native core
      * receives it as [canonicalLine]. Defaults equal the ABI reference decoder (`decoder_abi.py`),
-     * and the line is the legacy 13-key line unless `nn_topm`/`nn_pad_units` are non-default.
+     * and the line is the legacy 13-key line unless an additive key is non-default:
+     * `nn_topm`/`nn_pad_units` (the 15-key pair), then `band0_policy=drop`, `miss_penalty`,
+     * `csls_beta` when set — the same order the C++ manifest line emits.
      */
     data class Config(
         val codec: String = "drop7",
@@ -136,6 +145,9 @@ internal object WkhushDecoderContract {
         val minOrphanFrames: Int = 2,
         val nnTopm: Int = NN_TOPM_DEFAULT,
         val nnPadUnits: Double = NN_PAD_UNITS_DEFAULT,
+        val band0Policy: String = BAND0_POLICY_DEFAULT,
+        val missPenalty: Int = MISS_PENALTY_DEFAULT,
+        val cslsBeta: Double = CSLS_BETA_DEFAULT,
     ) {
         /**
          * Stable single-line form handed to `WkhushDecoderNative.create` (fixed key order).
@@ -161,6 +173,11 @@ internal object WkhushDecoderContract {
                 parts.add("nn_topm=$nnTopm")
                 parts.add("nn_pad_units=${WkhushStrictJson.formatDouble(nnPadUnits)}")
             }
+            // Additive #440/#441 keys: emitted only when non-default, in the C++ order, so a
+            // manifest without them keeps the byte-identical 13-key / 15-key line.
+            if (band0Policy == "drop") parts.add("band0_policy=drop")
+            if (missPenalty > 0) parts.add("miss_penalty=$missPenalty")
+            if (cslsBeta != 0.0) parts.add("csls_beta=${WkhushStrictJson.formatDouble(cslsBeta)}")
             return parts.joinToString(";")
         }
     }
@@ -239,6 +256,22 @@ internal object WkhushDecoderContract {
             if (d.isNaN() || d.isInfinite() || d < 0.0 || d > NN_PAD_UNITS_MAX) refuse("manifest_invalid")
             // Normalize -0.0 so the canonical line never carries a sign.
             cfg = cfg.copy(nnPadUnits = if (d == 0.0) 0.0 else d)
+        }
+        if ("band0_policy" in map) {
+            val v = map["band0_policy"] as? String
+            if (v != "keep" && v != "drop") refuse("manifest_invalid")
+            cfg = cfg.copy(band0Policy = v!!)
+        }
+        intIn("miss_penalty", MISS_PENALTY_DEFAULT, MISS_PENALTY_MAX)?.let { cfg = cfg.copy(missPenalty = it) }
+        if ("csls_beta" in map) {
+            val v = map["csls_beta"]
+            val d = when (v) {
+                is Long -> v.toDouble()
+                is Double -> v
+                else -> refuse("manifest_invalid")
+            }
+            if (d.isNaN() || d.isInfinite() || d < 0.0 || d > CSLS_BETA_MAX) refuse("manifest_invalid")
+            cfg = cfg.copy(cslsBeta = if (d == 0.0) 0.0 else d)
         }
         return cfg
     }

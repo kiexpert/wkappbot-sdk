@@ -12,14 +12,17 @@ This repository holds the **host**: install, verification, call and status only.
 - `WkhushDecoderContract.kt` — fixed names (`wkhush-decoder-abi/1`, `wkhush_only_text_v1`,
   `wkhush-decoder-hotswap/1`, `wkhush-decoder-release/1`, `wkhush-decoder-status/1`), the
   package size caps (10 MiB package, 8 MiB gallery, 64 KiB manifest, 512 KiB decoder file,
-  4,096 labels / 262,144 references), the closed 15-key configuration (the legacy 13 keys plus the
-  additive `nn_topm` 1..64 = default 1 and `nn_pad_units` 0..4800 = default 288.0) and its
-  stable single-line encoding handed to the core, the UI text rule (Hangul syllables
-  U+AC00..U+D7A3 only) and `WkhushDecoderStatus`. The config line is the reference
-  `canonical_config_line()` byte for byte: the original 13 keys in fixed order with their default
-  values filled in, and `nn_topm`/`nn_pad_units` appended (same order) only when either is
-  non-default — so a package that leaves a setting out still sends the full line the native
-  engine requires, and a legacy default package keeps the legacy 13-key line.
+  4,096 labels / 262,144 references), the closed 18-key configuration (the legacy 13 keys, the
+  additive `nn_topm` 1..64 = default 1 and `nn_pad_units` 0..4800 = default 288.0, and the native
+  core's additive `band0_policy` keep|drop = default keep, `miss_penalty` 0..4800 = default 0 and
+  `csls_beta` 0..10 = default 0.0) and its stable single-line encoding handed to the core, the UI
+  text rule (Hangul syllables U+AC00..U+D7A3 only) and `WkhushDecoderStatus`. The config line is
+  the reference `canonical_config_line()` byte for byte: the original 13 keys in fixed order with
+  their default values filled in, and the additive keys appended in this order only when
+  non-default: `nn_topm`/`nn_pad_units` when either differs from its default, then
+  `band0_policy=drop`, `miss_penalty`, `csls_beta` — so a package that leaves a setting out still
+  sends the full line the native engine requires, and a legacy default package keeps the legacy
+  13-key line.
 - `WkhushStrictJson.kt` — strict JSON reader (duplicate keys, NaN/Infinity, trailing content, bad
   UTF-8 refused) and canonical writer, so a non-canonical manifest is detected.
 - `WkdecPackage.kt` — strict `.wkdec` ZIP reader (exactly `manifest.json`,
@@ -36,6 +39,9 @@ This repository holds the **host**: install, verification, call and status only.
   cleanup.
 - `WkhushUtteranceDecoder.kt` — utterance PCM → the existing native WkHush tracker onsets →
   `WkHushRank15Capture.extract` span codes → one engine call per span. Hangul syllables only.
+  A span runs from 40 ms before its onset to the next onset (the learned syllable end) and is
+  capped at the 128-frame gallery ceiling (`MAX_FRAMES`), so syllables longer than the old
+  140 ms / 15-frame cut (learned references: median 19, p95 34 frames) are decoded whole.
 - `WkhushDecoderHost.kt` — boot at capture start and the `decoder_status` diagnostic.
 - `DictationRecognizerComposition.wkhushOnly(decoder = …)` — the utterance decode becomes the
   archived final (`Observation.Endpoint`, counted by `finals`) and `LiveWordPreviewCadence`
