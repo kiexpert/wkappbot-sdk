@@ -19,11 +19,21 @@ class WkhushDecoderContractTest {
         throw AssertionError("expected refusal $code")
     }
 
+    private val defaultLine = "codec=drop7;ortho_lambda_bp=4000;length_lambda_bp=0;top_k=5;" +
+        "shortlist=24;shortlist_cap=192;tie_policy=blank;exact=1;exact_only=0;" +
+        "reject_distance_norm=none;max_span_frames=128;orphan_policy=drop;min_orphan_frames=2"
+
     @Test fun abiNamesAndLimitsAreFixed() {
         assertEquals("wkhush-decoder-abi/1", WkhushDecoderContract.ABI_SCHEMA)
         assertEquals(1, WkhushDecoderContract.ABI_VERSION)
         assertEquals("wkhush_only_text_v1", WkhushDecoderContract.UI_SCHEMA)
         assertEquals("wkhush-decoder-status/1", WkhushDecoderContract.STATUS_SCHEMA)
+        // Host caps match the native core engine limits (8 MiB gallery / 10 MiB package /
+        // 262,144 references) so the real 5.24 MiB, 127,631-ref package is accepted.
+        assertEquals(8 * 1024 * 1024, WkhushDecoderContract.MAX_GALLERY_BYTES)
+        assertEquals(10 * 1024 * 1024, WkhushDecoderContract.MAX_PACKAGE_BYTES)
+        assertEquals(262_144, WkhushDecoderContract.GALLERY_MAX_REFS)
+        assertEquals(4096, WkhushDecoderContract.GALLERY_MAX_LABELS)
     }
 
     @Test fun strictJsonRefusesDuplicateKeysNonFiniteAndTrailingContent() {
@@ -57,19 +67,108 @@ class WkhushDecoderContractTest {
         assertEquals("{\"x\":1.5e+20}", canon(1.5e20))
     }
 
-    @Test fun configIsPassedThroughAndOnlyItsShapeIsChecked() {
-        // Nothing set by the package: nothing sent, the core applies its own defaults.
-        assertEquals("", WkhushDecoderContract.parseConfig(emptyMap()).canonicalLine())
-        val line = WkhushDecoderContract.parseConfig(linkedMapOf(
-            "mode" to "fast", "limit" to 7L, "on" to true, "off" to false, "ratio" to 0.5, "unset" to null,
-        )).canonicalLine()
-        assertEquals("limit=7;mode=fast;off=0;on=1;ratio=0.5;unset=none", line)
-        for (key in listOf("", "Mode", "a=b", "a;b", "a b", "a".repeat(33)))
-            refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf(key to 1L)) }
-        for (value in listOf<Any?>("", "a;b=1", "a b", "a".repeat(33), Double.NaN, Double.POSITIVE_INFINITY,
-            listOf(1L), mapOf("x" to 1L)))
-            refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("mode" to value)) }
-        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig((0..32).associate { "k$it" to 1L }) }
+    @Test fun defaultConfigIsTheByteIdenticalLegacy13KeyLine() {
+        val defaults = WkhushDecoderContract.parseConfig(emptyMap())
+        assertEquals("drop7", defaults.codec)
+        assertEquals(4000, defaults.orthoLambdaBp)
+        assertEquals(0, defaults.lengthLambdaBp)
+        assertEquals(5, defaults.topK)
+        assertEquals(24, defaults.shortlist)
+        assertEquals(192, defaults.shortlistCap)
+        assertEquals("blank", defaults.tiePolicy)
+        assertTrue(defaults.exact)
+        assertFalse(defaults.exactOnly)
+        assertNull(defaults.rejectDistanceNorm)
+        assertEquals(128, defaults.maxSpanFrames)
+        assertEquals("drop", defaults.orphanPolicy)
+        assertEquals(2, defaults.minOrphanFrames)
+        assertEquals(1, defaults.nnTopm)
+        assertEquals(288.0, defaults.nnPadUnits, 0.0)
+        // Default top-m keys are omitted: the line stays the legacy 13-key line byte for byte.
+        assertEquals(defaultLine, defaults.canonicalLine())
+        assertEquals(13, defaultLine.count { it == ';' } + 1)
+        // Explicitly setting the defaults is the same line; only non-default values append keys.
+        assertEquals(defaultLine, WkhushDecoderContract.parseConfig(linkedMapOf(
+            "codec" to "drop7", "nn_topm" to 1L, "nn_pad_units" to 288.0,
+        )).canonicalLine())
+        assertEquals(defaultLine, WkhushDecoderContract.parseConfig(linkedMapOf(
+            "nn_topm" to 1L, "nn_pad_units" to 288L,
+        )).canonicalLine())
+    }
+
+    @Test fun additiveTopmConfigMatchesTheReferenceCanonicalLine() {
+        // The real package shape: only the settings a package names; the rest take the defaults.
+        val topm3 = WkhushDecoderContract.parseConfig(linkedMapOf(
+            "codec" to "base15", "ortho_lambda_bp" to 0L, "length_lambda_bp" to 12000L,
+            "nn_topm" to 3L, "nn_pad_units" to 288L,
+        ))
+        assertEquals(3, topm3.nnTopm)
+        assertEquals(288.0, topm3.nnPadUnits, 0.0)
+        val prefix = "codec=base15;ortho_lambda_bp=0;length_lambda_bp=12000;top_k=5;" +
+            "shortlist=24;shortlist_cap=192;tie_policy=blank;exact=1;exact_only=0;" +
+            "reject_distance_norm=none;max_span_frames=128;orphan_policy=drop;min_orphan_frames=2"
+        assertEquals("$prefix;nn_topm=3;nn_pad_units=288.0", topm3.canonicalLine())
+        // nn_topm 20 and 64 append the same two keys in the same fixed order.
+        assertEquals("$prefix;nn_topm=20;nn_pad_units=288.0",
+            topm3.copy(nnTopm = 20).canonicalLine())
+        assertEquals("$prefix;nn_topm=64;nn_pad_units=288.0",
+            topm3.copy(nnTopm = 64).canonicalLine())
+        // Either key being non-default appends both, in the fixed order nn_topm then nn_pad_units.
+        assertEquals("$defaultLine;nn_topm=1;nn_pad_units=100.5",
+            WkhushDecoderContract.parseConfig(mapOf("nn_pad_units" to 100.5)).canonicalLine())
+        assertEquals("$defaultLine;nn_topm=3;nn_pad_units=288.0",
+            WkhushDecoderContract.parseConfig(mapOf("nn_topm" to 3L)).canonicalLine())
+        assertEquals("$defaultLine;nn_topm=64;nn_pad_units=100.5",
+            WkhushDecoderContract.parseConfig(linkedMapOf("nn_topm" to 64L, "nn_pad_units" to 100.5)).canonicalLine())
+        // Python repr parity for floats; -0.0 normalizes to 0.0.
+        assertEquals("$defaultLine;nn_topm=3;nn_pad_units=0.0",
+            WkhushDecoderContract.parseConfig(linkedMapOf("nn_topm" to 3L, "nn_pad_units" to -0.0)).canonicalLine())
+        assertEquals("$defaultLine;nn_topm=3;nn_pad_units=4800.0",
+            WkhushDecoderContract.parseConfig(linkedMapOf("nn_topm" to 3L, "nn_pad_units" to 4800L)).canonicalLine())
+        assertEquals("$defaultLine;nn_topm=3;nn_pad_units=1e-05",
+            WkhushDecoderContract.parseConfig(linkedMapOf("nn_topm" to 3L, "nn_pad_units" to 0.00001)).canonicalLine())
+        assertEquals(defaultLine.replace("reject_distance_norm=none", "reject_distance_norm=1e-05"),
+            WkhushDecoderContract.parseConfig(mapOf("reject_distance_norm" to 0.00001)).canonicalLine())
+        assertEquals(defaultLine.replace("reject_distance_norm=none", "reject_distance_norm=100.0"),
+            WkhushDecoderContract.parseConfig(mapOf("reject_distance_norm" to 100L)).canonicalLine())
+    }
+
+    @Test fun closedConfigRefusesUnknownKeysAndOutOfDomainValues() {
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("unknown" to 1L)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("mode" to "fast", "limit" to 7L)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("codec" to "base15", "external_asr" to true)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("codec" to "top3")) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("ortho_lambda_bp" to 10001L)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("length_lambda_bp" to 40001L)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("top_k" to 0L)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("shortlist" to 257L)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("shortlist_cap" to 4097L)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("max_span_frames" to 129L)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("min_orphan_frames" to 65L)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("tie_policy" to "last")) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("exact" to "yes")) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("orphan_policy" to "keep")) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("reject_distance_norm" to 101.0)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("reject_distance_norm" to -0.1)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("reject_distance_norm" to Double.NaN)) }
+        // Additive top-m domains: nn_topm 1..64 (integer), nn_pad_units 0..4800 (finite number).
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("nn_topm" to 0L)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("nn_topm" to 65L)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("nn_topm" to 3.0)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("nn_topm" to "3")) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("nn_topm" to true)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("nn_pad_units" to -1L)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("nn_pad_units" to -0.1)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("nn_pad_units" to 4801L)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("nn_pad_units" to 4800.5)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("nn_pad_units" to Double.NaN)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("nn_pad_units" to Double.POSITIVE_INFINITY)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("nn_pad_units" to "288")) }
+        // Values are accepted at both ends of each additive domain.
+        assertEquals(1, WkhushDecoderContract.parseConfig(mapOf("nn_topm" to 1L)).nnTopm)
+        assertEquals(64, WkhushDecoderContract.parseConfig(mapOf("nn_topm" to 64L)).nnTopm)
+        assertEquals(0.0, WkhushDecoderContract.parseConfig(mapOf("nn_pad_units" to 0L)).nnPadUnits, 0.0)
+        assertEquals(4800.0, WkhushDecoderContract.parseConfig(mapOf("nn_pad_units" to 4800.0)).nnPadUnits, 0.0)
     }
 
     @Test fun uiChannelAcceptsOnlyHangulSyllables() {

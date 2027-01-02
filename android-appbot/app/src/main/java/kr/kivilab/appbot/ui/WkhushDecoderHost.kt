@@ -54,12 +54,17 @@ internal class WkhushDecoderHost private constructor(
                 error = "incoming_failed"
             } catch (_: LinkageError) {
                 error = "incoming_failed"
+            } catch (_: OutOfMemoryError) {
+                // A package copy that cannot fit leaves dictation on the shipped path.
+                error = "incoming_failed"
             }
             try {
                 loaded = store.loadActive()
             } catch (e: WkhushDecoderContract.Refusal) {
                 if (error == null) error = e.code
             } catch (_: RuntimeException) {
+                if (error == null) error = "load_failed"
+            } catch (_: OutOfMemoryError) {
                 if (error == null) error = "load_failed"
             }
             publish(loaded, error)

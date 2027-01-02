@@ -39,10 +39,15 @@ internal class WkhushDecoderStore(
         val lastGoodManifestSha256: String? = null,
     )
 
+    /**
+     * A loaded decoder. The verified gallery (up to 8 MiB) is handed to the native engine once
+     * and is NOT retained here: only the manifest metadata and the native handle stay live for
+     * the capture session, so a reload peaks at the Java copy + the JNI copy (2 x gallery) and
+     * releases both when the engine is created.
+     */
     class Loaded(
         val version: Int,
         val manifest: WkdecManifest,
-        val packages: WkdecPackage,
         val engine: WkhushDecoderEngine,
         val fallback: Boolean,
         val fallbackReason: String?,
@@ -229,7 +234,7 @@ internal class WkhushDecoderStore(
                 try {
                     val loaded = verifyPackageDir(packageDir(lastGood), expectedVersion = lastGood,
                         expectedManifestSha256 = state.lastGoodManifestSha256)
-                    return Loaded(loaded.version, loaded.manifest, loaded.packages, loaded.engine,
+                    return Loaded(loaded.version, loaded.manifest, loaded.engine,
                         fallback = true, fallbackReason = firstError)
                 } catch (_: WkhushDecoderContract.Refusal) {
                     c.refuse("no_usable_package")
@@ -308,9 +313,9 @@ internal class WkhushDecoderStore(
             galleryBytes.size != manifest.galleryBytes || WkdecPackageReader.sha256Hex(galleryBytes) != manifest.gallerySha256) {
             c.refuse("file_hash_mismatch")
         }
-        val pkg = WkdecPackage(manifest, decoder, galleryBytes)
         // The private core engine reads the gallery, checks its label/ref counts against the
-        // manifest and runs the package's smoke decode plus the host first-ref probe.
+        // manifest and runs the package's smoke decode plus the host first-ref probe. The
+        // gallery ByteArray is only borrowed here; it is not kept in [Loaded].
         val engine = factory.create(galleryBytes, manifest.config, manifest.labels, manifest.refs)
         try {
             if (!engine.smoke(manifest.smokeTokens, manifest.smokeOrtho, manifest.smokeExpect)) {
@@ -320,7 +325,7 @@ internal class WkhushDecoderStore(
             runCatching { engine.close() }
             throw e
         }
-        return Loaded(manifest.version, manifest, pkg, engine, fallback = false, fallbackReason = null)
+        return Loaded(manifest.version, manifest, engine, fallback = false, fallbackReason = null)
     }
 
     /** Verifies the active and `last_good` packages without switching anything. */

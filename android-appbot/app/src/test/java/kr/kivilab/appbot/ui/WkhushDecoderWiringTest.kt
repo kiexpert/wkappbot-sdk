@@ -202,7 +202,7 @@ class WkhushDecoderWiringTest {
                 assertFalse("$name must not wire $banned", src.contains(banned))
             }
             for (private in listOf("dtw24", "WK15GAL1", "Wk15Gal", "drop7Base15", "popcount", "Hamming",
-                "orthoPenUnits", "orthoPenaltyHalf", "shortlist", "lambda_bp", "LAMBDA", "DTW_POSITIONS")) {
+                "orthoPenUnits", "orthoPenaltyHalf", "DTW_POSITIONS")) {
                 assertFalse("$name must not carry scoring/gallery code ($private)", src.contains(private))
             }
         }

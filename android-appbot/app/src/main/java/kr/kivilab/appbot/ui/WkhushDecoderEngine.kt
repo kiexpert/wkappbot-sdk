@@ -75,6 +75,9 @@ internal object NativeWkhushDecoderFactory : WkhushDecoderEngine.Factory {
             c.refuse("decoder_unavailable")
         } catch (_: RuntimeException) {
             c.refuse("decoder_failed")
+        } catch (_: OutOfMemoryError) {
+            // The JNI copy of an 8 MiB gallery can fail on a starved heap: refuse, do not crash.
+            c.refuse("decoder_failed")
         }
         if (handle == 0L) {
             val code = try { WkhushDecoderNative.lastError() } catch (_: LinkageError) { "" } catch (_: RuntimeException) { "" }

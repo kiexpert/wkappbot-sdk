@@ -21,7 +21,7 @@ class WkhushDecoderStoreTest {
     private fun pkg(version: Int, gallery: ByteArray = WkhushDecoderFixtures.OPAQUE_GALLERY.toByteArray(),
                     labels: Int = 2, refs: Int = 2): ByteArray =
         WkhushDecoderFixtures.wkdec(version, gallery, smokeTokens, "가", listOf("01010"),
-            mapOf("mode" to "fast"), labels = labels, refs = refs)
+            mapOf("codec" to "base15"), labels = labels, refs = refs)
 
     private fun tempRoot(): File = Files.createTempDirectory("wkh-decoder-test").toFile().also { it.deleteOnExit() }
 
@@ -55,7 +55,7 @@ class WkhushDecoderStoreTest {
         assertEquals(1, loaded1.version)
         assertFalse(loaded1.fallback)
         assertEquals(1, (loaded1.engine as WkhushDecoderFixtures.FakeEngine).smokeCalls)
-        assertTrue(loaded1.packages.galleryBytes.contentEquals(WkhushDecoderFixtures.OPAQUE_GALLERY.toByteArray()))
+        assertTrue(factory.lastGallery!!.contentEquals(WkhushDecoderFixtures.OPAQUE_GALLERY.toByteArray()))
         assertEquals(2, factory.lastLabels)
         assertEquals(2, factory.lastRefs)
 
