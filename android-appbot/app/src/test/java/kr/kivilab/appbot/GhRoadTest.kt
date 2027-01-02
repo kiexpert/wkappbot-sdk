@@ -22,6 +22,10 @@ class GhRoadTest {
         "pr-update" to json("pr_number" to 7, "state" to "closed", "base_branch" to "dev"),
         "issue-update" to json("issue_number" to 7, "title" to "n", "assignees" to JSONArray(listOf("a", "b"))),
         "pr-label" to json("pr_number" to 7, "label" to "ready"),
+        "issue-labels" to json("issue_number" to 7, "labels" to JSONArray(listOf("bug", "help wanted"))),
+        "issue-label-remove" to json("issue_number" to 7, "label" to "help wanted"),
+        "comment-update" to json("comment_id" to 9, "comment" to "fixed [skill: on-load]"),
+        "review-reply" to json("pr_number" to 7, "comment_id" to 5, "comment" to "done [skill: on-load]"),
         "pr-review" to json("pr_number" to 7, "action" to "COMMENT", "review" to "looks right [skill: on-load]"),
         "pr-request-reviewers" to json("pr_number" to 7, "reviewers" to JSONArray(listOf("a"))),
         "pr-remove-reviewers" to json("pr_number" to 7, "reviewers" to JSONArray(listOf("a"))),
@@ -92,8 +96,12 @@ class GhRoadTest {
 
     private fun comment(text: String) = listOf(
         "github_add_comment_to_issue" to json("repo_full_name" to repo, "pr_number" to 7, "comment" to text),
+        "github_update_issue_comment" to json("repo_full_name" to repo, "comment_id" to 9, "comment" to text),
+        "github_reply_to_review_comment" to json("repo_full_name" to repo, "pr_number" to 7, "comment_id" to 5, "comment" to text),
         "github_add_review_to_pr" to json("repo_full_name" to repo, "pr_number" to 7, "action" to "APPROVE", "review" to text),
         "wkappbot_cli" to json("args" to JSONArray(argv("comment", json("pr_number" to 7, "comment" to text)))),
+        "wkappbot_cli" to json("args" to JSONArray(argv("comment-update", json("comment_id" to 9, "comment" to text)))),
+        "wkappbot_cli" to json("args" to JSONArray(argv("review-reply", json("pr_number" to 7, "comment_id" to 5, "comment" to text)))),
         "wkappbot_cli" to json("args" to JSONArray(listOf("gh", "api", "repos/$repo/issues/7/comments", "-f", "body=$text"))),
         "wkappbot_cli" to json("args" to JSONArray(listOf("gh", "api", "repos/$repo/pulls/7/reviews", "-f", "event=COMMENT", "-f", "body=$text"))),
     )
@@ -109,7 +117,7 @@ class GhRoadTest {
     @Test fun aBareApprovalAndOtherWritesNeedNoTag() {
         val gate = gateWith()
         assertNull(refused(gate, "github_add_review_to_pr", json("repo_full_name" to repo, "pr_number" to 7, "action" to "APPROVE")))
-        for ((verb, body) in writes.filter { it.first !in setOf("comment", "pr-review") }) {
+        for ((verb, body) in writes.filter { it.first !in setOf("comment", "pr-review", "comment-update", "review-reply") }) {
             assertNull(verb, refused(gate, "wkappbot_cli", json("args" to JSONArray(argv(verb, body)))))
         }
     }
