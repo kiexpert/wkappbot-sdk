@@ -65,13 +65,11 @@ class CommandPayloadTest {
         assertEquals(gql, CommandPayload.maskGhArgs(gql))
         val force = listOf("api", "-X", "PATCH", "repos/o/r/git/refs/heads/x", "-F", "force=true")
         assertEquals(force, CommandPayload.maskGhArgs(force))
-        // A gh api field whose key is payload text is data too: the key stays, the value is masked.
-        assertEquals(listOf("api", "-X", "POST", "repos/o/r/issues/7/comments", "-f", "body=" + CommandPayload.marker(body)),
-            CommandPayload.maskGhArgs(listOf("api", "-X", "POST", "repos/o/r/issues/7/comments", "-f", "body=$body")))
-        assertEquals(listOf("api", "-X", "POST", "repos/o/r/issues", "-F", "title=" + CommandPayload.marker("t"), "-f", "labels[]=bug"),
-            CommandPayload.maskGhArgs(listOf("api", "-X", "POST", "repos/o/r/issues", "-F", "title=t", "-f", "labels[]=bug")))
-        assertEquals(listOf("api", "--field=comment=" + CommandPayload.marker(body)),
-            CommandPayload.maskGhArgs(listOf("api", "--field=comment=$body")))
+        // gh api fields are what the risk floor reads: every -f/-F field, query and force=true, stays as written.
+        val apiBody = listOf("api", "-X", "POST", "repos/o/r/issues/7/comments", "-f", "body=$body")
+        assertEquals(apiBody, CommandPayload.maskGhArgs(apiBody))
+        val apiTitle = listOf("api", "-X", "POST", "repos/o/r/issues", "-F", "title=t", "-f", "labels[]=bug")
+        assertEquals(apiTitle, CommandPayload.maskGhArgs(apiTitle))
         // A flag of another command with the same letter is not a text flag here.
         assertEquals(listOf("api", "-t", "{{.name}}"), CommandPayload.maskGhArgs(listOf("api", "-t", "{{.name}}")))
         assertEquals(listOf("pr", "list", "-R", "o/r", "--json", "number,title"), CommandPayload.maskGhArgs(listOf("pr", "list", "-R", "o/r", "--json", "number,title")))

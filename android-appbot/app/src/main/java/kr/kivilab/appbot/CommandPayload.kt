@@ -70,18 +70,15 @@ internal object CommandPayload {
         }
     }
 
-    /** Text fields of a GitHub write body (and of a `gh api` field) that are payloads, not addresses or flags. */
+    /** Text fields of a GitHub write body that are payloads, not addresses or flags. */
     private val WRITE_TEXT_FIELDS = setOf("body", "comment", "title", "message", "review", "notes", "commit_title", "commit_message")
-
-    /** Keys of `gh api -f/-F key=value` whose value is free text (never `query` or `force`). */
-    private val API_TEXT_KEYS = WRITE_TEXT_FIELDS
 
     /**
      * The `gh` arguments with text values masked: `--body TEXT` / `--body=TEXT` (and the other [GH_TEXT_FLAGS], the
-     * short flags of [ghShortTextFlags], attached or not), and `gh api` field values whose key is a payload text field
-     * (`-f body=...`, `-F title=...`, `--field=comment=...`). Every other word is kept, including `-f`/`-F` fields of
-     * `gh api` that are not text (`query=...` for GraphQL, `force=true`), `-X`, the route, paths and options. Nothing
-     * after `--` is read as a flag.
+     * short flags of [ghShortTextFlags], attached or not). Every other word is kept, including every `gh api`
+     * `-f`/`-F` field — the risk floor reads those (`query=...` for GraphQL, `force=true`), so `gh api` text payloads
+     * stay judged as written (use `-F body=@file`, `--input`, or the `github_*` tool for long text). Nothing after
+     * `--` is read as a flag.
      */
     fun maskGhArgs(args: List<String>): List<String> {
         val short = ghShortTextFlags(args)
@@ -90,17 +87,6 @@ internal object CommandPayload {
         while (i < args.size) {
             val word = args[i]
             if (word == "--") { out.addAll(args.subList(i, args.size)); break }
-            if (word in API_FIELD_FLAGS && i + 1 < args.size) {
-                out.add(word)
-                out.add(maskApiField(args[i + 1]))
-                i += 2
-                continue
-            }
-            if (word.startsWith("--field=") || word.startsWith("--raw-field=")) {
-                out.add(word.substringBefore('=') + "=" + maskApiField(word.substringAfter('=')))
-                i++
-                continue
-            }
             val long = GH_TEXT_FLAGS.firstOrNull { word == it || word.startsWith("$it=") }
             if (long != null) {
                 if (word == long) {
@@ -127,17 +113,6 @@ internal object CommandPayload {
             i++
         }
         return out
-    }
-
-    private val API_FIELD_FLAGS = setOf("-f", "-F", "--raw-field", "--field")
-
-    /** `key=value` keeps the key and masks only a payload text value; any other field is left as written. */
-    private fun maskApiField(word: String): String {
-        val at = word.indexOf('=')
-        if (at < 1) return word
-        val key = word.substring(0, at)
-        if (key.removeSuffix("[]") !in API_TEXT_KEYS) return word
-        return key + "=" + marker(word.substring(at + 1))
     }
 
 

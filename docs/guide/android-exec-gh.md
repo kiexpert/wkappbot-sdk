@@ -146,9 +146,9 @@ replaces only payload text with a short marker (`appbot-text-<bytes>`) in the li
 
 - `git file-write FILE CONTENT`, `git file-edit FILE OLD NEW`, `git commit FILE MESSAGE`: the text arguments;
 - `exec gh`: the values of `--body`, `--title`, `--notes`, `--comment` (and `-b`/`-t`/`-n` where they mean body, title
-  or notes, attached or not; nothing after `--` is read as a flag), plus `gh api` field values whose key is payload text
-  (`-f body=...`, `-F title=...`) — a `query=...` GraphQL field, `force=true`, `labels[]=...` and every other field are
-  still judged;
+  or notes, attached or not; nothing after `--` is read as a flag). Every `gh api` `-f`/`-F` field stays as written,
+  because the risk floor reads them (`query=...`, `force=true`, the route): for a long `gh api` text use
+  `-F body=@file.md`, `--input`, or the matching `github_*` tool;
 - a `github_*` write body: the text fields (`body`, `comment`, `title`, `message`, `review`, `notes`, `commit_title`,
   `commit_message`) and only each inline review comment's `body` (its `path`/`line` stay).
 
