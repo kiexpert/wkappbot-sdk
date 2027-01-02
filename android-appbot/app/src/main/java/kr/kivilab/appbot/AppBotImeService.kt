@@ -41,6 +41,7 @@ class AppBotImeService : InputMethodService() {
     private var stripHeader: TextView? = null
     private var renderedHint = WhisperImeReviewHint()
     private var rendered = emptyList<PrivateDictationArchive.Entry>()
+    private val imeTextCommit = ImeTextCommit()
     private val refresh = Runnable { loadStrip() }
 
     override fun onCreate() {
@@ -103,7 +104,13 @@ class AppBotImeService : InputMethodService() {
         super.onFinishInput()
     }
 
+    override fun onUnbindInput() {
+        resetStrip()
+        super.onUnbindInput()
+    }
+
     private fun resetStrip() {
+        imeTextCommit.clear()
         editorEpoch++
         viewActive = false
         loading = false
@@ -229,7 +236,17 @@ class AppBotImeService : InputMethodService() {
                 if (current && acceptsCaptions(currentInputEditorInfo) &&
                     editor === currentInputEditorInfo && connection === currentInputConnection) {
                     // Do not retry a failed or invalid connection, and never send an editor action.
-                    try { connection.commitText(entry.displayedText(), 1) } catch (_: RuntimeException) { }
+                    // commitText replaces the editor's composing region, so finish it first: the Korean
+                    // word still being composed (and its spacing) stays, then the caption follows it.
+                    try {
+                        imeTextCommit.insertCaption(
+                            entry.displayedText(),
+                            beginBatchEdit = { connection.beginBatchEdit() },
+                            endBatchEdit = { connection.endBatchEdit() },
+                            finishComposing = { connection.finishComposingText() },
+                            commit = { value, cursor -> connection.commitText(value, cursor) },
+                        )
+                    } catch (_: RuntimeException) { }
                 }
                 loadStrip()
             }
@@ -243,9 +260,19 @@ class AppBotImeService : InputMethodService() {
      * @return JSON string {ok:true,len:N} or {ok:false,error:...}
      */
     fun typeText(text: String, compose: Boolean = false): String {
-        val ic = currentInputConnection ?: return jsonError("no input connection")
+        val ic = currentInputConnection ?: run {
+            imeTextCommit.clear()
+            return jsonError("no input connection")
+        }
         return try {
-            val accepted = if (compose) ic.setComposingText(text, 1) else ic.commitText(text, 1)
+            val accepted = if (compose) imeTextCommit.compose(text) { value, cursor -> ic.setComposingText(value, cursor) }
+                else imeTextCommit.commit(
+                    text,
+                    beginBatchEdit = { ic.beginBatchEdit() },
+                    endBatchEdit = { ic.endBatchEdit() },
+                    finishComposing = { ic.finishComposingText() },
+                    commit = { value, cursor -> ic.commitText(value, cursor) },
+                )
             if (accepted) JSONObject().put("ok", true).put("len", text.length).toString()
             else jsonError("editor rejected text")
         } catch (e: Exception) {
@@ -259,6 +286,7 @@ class AppBotImeService : InputMethodService() {
      */
     fun finishComposing(): String {
         val ic = currentInputConnection ?: return jsonError("no input connection")
+        imeTextCommit.clear()
         return try {
             ic.finishComposingText()
             JSONObject().put("ok", true).toString()
@@ -292,6 +320,7 @@ class AppBotImeService : InputMethodService() {
                 return jsonError("unknown key name: $name")
             }
         }
+        imeTextCommit.clear()
         return try {
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
@@ -308,6 +337,7 @@ class AppBotImeService : InputMethodService() {
      */
     fun deleteBefore(n: Int): String {
         val ic = currentInputConnection ?: return jsonError("no input connection")
+        imeTextCommit.clear()
         return try {
             ic.deleteSurroundingText(n, 0)
             JSONObject().put("ok", true).toString()
