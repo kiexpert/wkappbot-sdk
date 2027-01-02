@@ -2981,7 +2981,33 @@ scope={k:d[k] for k in ("packageName","displayId","windowId")}; scope["limit"]=2
 print(json.dumps(scope))')"
   KK_OFF_FOCUS_BEFORE="$(adb shell dumpsys window displays | grep 'mCurrentFocus' | head -1)"
   KK_OFF_ROOMS="$(mcp_tool kakao_rooms "$KK_OFF_SCOPE")"
-  KK_OFF_FOCUS_AFTER="$(adbxit 1; }
+  KK_OFF_FOCUS_AFTER="$(adb shell dumpsys window displays | grep 'mCurrentFocus' | head -1)"
+  [ "$KK_OFF_FOCUS_BEFORE" = "$KK_OFF_FOCUS_AFTER" ] || { echo "FAIL: exact off-screen Kakao read moved primary focus"; exit 1; }
+  printf '%s' "$KK_OFF_ROOMS" | python3 -c '
+import json,sys
+d=json.load(sys.stdin); wanted=json.loads(sys.argv[1])
+assert all(d[k]==wanted[k] for k in ("packageName","displayId","windowId")),d
+' "$KK_OFF_SCOPE"
+  echo "kakao_rooms on the off-screen display -> $KK_OFF_ROOMS" | cut -c1-300
+  printf '%s' "$KK_OFF_ROOMS" | grep -q 'Fixture room 1' || { echo "FAIL: kakao_open reported an off-screen window but kakao_rooms cannot read it"; exit 1; }
+  echo "PASS: KakaoTalk stand-in opened on an off-screen virtual display and read through the Accessibility service"
+else
+  printf '%s' "$KK_OPEN" | grep -q '"error":"offscreen_refused"' || { echo "FAIL: kakao_open must either succeed or return offscreen_refused with the refusal text"; exit 1; }
+  printf '%s' "$KK_OPEN" | grep -q '"refusal":"[^"]' || { echo "FAIL: the refusal text is empty"; exit 1; }
+  echo "PASS: off-screen launch refused by Android with its exact refusal text (recorded above); fallback not requested"
+  adb shell am force-stop com.kakao.talk || true
+  KK_MAIN_BEFORE="$(adb shell dumpsys window displays | grep 'mCurrentFocus' | head -1)"
+  KK_DEFAULT="$(mcp_tool kakao_open '{}')"
+  echo "KAKAO-OFFSCREEN kakao_open {} -> $KK_DEFAULT"
+  printf '%s' "$KK_DEFAULT" | grep -q '"fallback":"not requested"' || { echo "FAIL: kakao_open without fallback must not ask for the main screen"; exit 1; }
+  sleep 3
+  KK_MAIN_AFTER="$(adb shell dumpsys window displays | grep 'mCurrentFocus' | head -1)"
+  [ "$KK_MAIN_BEFORE" = "$KK_MAIN_AFTER" ] || { echo "FAIL: a refused off-screen launch moved the main screen: $KK_MAIN_BEFORE -> $KK_MAIN_AFTER"; exit 1; }
+  echo "PASS: a refused off-screen launch leaves the main screen alone"
+  adb shell am force-stop com.kakao.talk || true
+  KK_FB="$(mcp_tool kakao_open '{"fallback":true}')"
+  echo "KAKAO-OFFSCREEN kakao_open fallback=true -> $KK_FB"
+  printf '%s' "$KK_FB" | grep -q '"fallback":"opened on the main screen"' || { echo "FAIL: the fallback did not open KakaoTalk on the main screen"; exit 1; }
   sleep 3
   KK_FB_ROOMS="$(mcp_tool kakao_rooms '{"limit":2}')"
   printf '%s' "$KK_FB_ROOMS" | grep -q 'Fixture room 1' || { echo "FAIL: after the fallback kakao_rooms cannot read the main-screen window: $KK_FB_ROOMS"; exit 1; }
