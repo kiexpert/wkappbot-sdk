@@ -169,7 +169,8 @@ class AiMailboxTest {
         assertFalse(box.peers().single { it.id == first }.listening)
         now += AiMailbox.RETAIN_MS
         box.seen("default", "기본")
-        assertEquals("unknown_recipient", box.send(null, first, "late", "k").state)
+        // the seat existed and passed its retention: say expired, not never-existed
+        assertEquals("recipient_expired", box.send(null, first, "late", "k").state)
         box.revoke("default")
         assertTrue(box.peers().isEmpty())
     }

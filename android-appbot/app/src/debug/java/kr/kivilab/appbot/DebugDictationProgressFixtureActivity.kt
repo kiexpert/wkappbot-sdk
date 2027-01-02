@@ -130,7 +130,7 @@ class DebugDictationProgressFixtureActivity : ComponentActivity() {
     }
     /** Synthetic producer keys only; never a claim of actual diarization.
      * Since 2027-01-02 the dictation row shows pure shorthand only: recognized text (stable)
-     * or the whisper-token code of unread audio; a recognized row never repeats its token. */
+     * or the whisper-token glyph bar of unread audio; a recognized row never repeats its token. */
     @Composable
     private fun sourceSamples() {
         val empty = LocalCaptionPreview.View("", "")

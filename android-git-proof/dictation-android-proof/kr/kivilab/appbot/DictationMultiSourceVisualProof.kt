@@ -11,7 +11,7 @@ import java.io.File
 /**
  * Real emulator accessibility + UiAutomation screenshot proof of the synthetic Compose fixture.
  * Since the owner direction of 2027-01-02 the dictation row draws pure shorthand only:
- * recognized text (stable) or the whisper-token code of unread audio, in a fixed-width
+ * recognized text (stable) or the whisper-token glyph bar of unread audio, in a fixed-width
  * (monospace + tabular figures) style, with no speaker placeholder label, status suffix,
  * parenthesis decoration, status badge, metric graph or guess text.
  */

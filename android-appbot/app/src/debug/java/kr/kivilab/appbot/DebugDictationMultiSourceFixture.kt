@@ -42,7 +42,7 @@ import kr.kivilab.appbot.ui.LocalCaptionPreview
 /** Actual production row renderer, synthetic provider observations only.
  * This is not an ASR or diarization test; never starts microphone or accesses user data.
  * Since 2027-01-02 each row shows pure shorthand only: recognized text (stable) or the
- * whisper-token code of unread audio. A recognized row never repeats its token beside it. */
+ * whisper-token glyph bar of unread audio. A recognized row never repeats its token beside it. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun DebugDictationMultiSourceFixture() {
