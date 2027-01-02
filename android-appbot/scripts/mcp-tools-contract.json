@@ -138,6 +138,7 @@
   "kakao_read",
   "kakao_rooms",
   "media_list",
+  "media_ocr",
   "media_pcm_probe",
   "media_read",
   "open_portal",
@@ -158,5 +159,6 @@
   "task_status",
   "wkadb_create",
   "wkadb_status",
-  "wkappbot_cli"
+  "wkappbot_cli",
+  "wkhush_decoder_install"
 ]
