@@ -9,7 +9,7 @@ import org.junit.Test
 class WkdecPackageTest {
     private val galleryBytes = WkhushDecoderFixtures.OPAQUE_GALLERY.toByteArray()
     private val smokeTokens = intArrayOf(7, -32746, -32735)
-    private val config = mapOf<String, Any?>("codec" to "base15", "ortho_lambda_bp" to 0, "length_lambda_bp" to 12000)
+    private val config = mapOf<String, Any?>("mode" to "fast", "limit" to 7)
 
     private fun pkg(version: Int = 1): ByteArray =
         WkhushDecoderFixtures.wkdec(version, galleryBytes, smokeTokens, "가", listOf("01010"), config)
@@ -31,8 +31,7 @@ class WkdecPackageTest {
         assertEquals(1, m.minHostApi)
         assertEquals(2, m.labels)
         assertEquals(2, m.refs)
-        assertEquals("base15", m.config.codec)
-        assertEquals(12000, m.config.lengthLambdaBp)
+        assertEquals("limit=7;mode=fast", m.config.canonicalLine())
         assertEquals("가", m.smokeExpect)
         assertEquals(listOf("01010"), m.smokeOrtho)
         assertEquals(WkdecPackageReader.sha256Hex(galleryBytes), m.gallerySha256)
@@ -107,10 +106,10 @@ class WkdecPackageTest {
                 listOf("01010"), config, manifestBytesOverride = WkhushStrictJson.canonical(files)))
         }
         val badConfig = WkhushDecoderFixtures.manifestMap(1, galleryBytes, smokeTokens, "가", listOf("01010"),
-            mapOf("codec" to "base15", "external_asr" to true))
+            mapOf("mode" to "fast", "nested" to listOf(1)))
         refusal("manifest_invalid") {
             WkdecPackageReader.read(WkhushDecoderFixtures.wkdec(1, galleryBytes, smokeTokens, "가",
-                listOf("01010"), mapOf("codec" to "base15"), manifestBytesOverride = WkhushStrictJson.canonical(badConfig)))
+                listOf("01010"), mapOf("mode" to "fast"), manifestBytesOverride = WkhushStrictJson.canonical(badConfig)))
         }
     }
 

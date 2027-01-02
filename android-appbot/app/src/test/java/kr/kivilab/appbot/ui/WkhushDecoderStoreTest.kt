@@ -21,7 +21,7 @@ class WkhushDecoderStoreTest {
     private fun pkg(version: Int, gallery: ByteArray = WkhushDecoderFixtures.OPAQUE_GALLERY.toByteArray(),
                     labels: Int = 2, refs: Int = 2): ByteArray =
         WkhushDecoderFixtures.wkdec(version, gallery, smokeTokens, "가", listOf("01010"),
-            mapOf("codec" to "base15"), labels = labels, refs = refs)
+            mapOf("mode" to "fast"), labels = labels, refs = refs)
 
     private fun tempRoot(): File = Files.createTempDirectory("wkh-decoder-test").toFile().also { it.deleteOnExit() }
 

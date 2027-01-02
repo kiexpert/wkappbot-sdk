@@ -57,31 +57,19 @@ class WkhushDecoderContractTest {
         assertEquals("{\"x\":1.5e+20}", canon(1.5e20))
     }
 
-    @Test fun closedConfigParsesRefusesAndEncodesTheNativeLine() {
-        val defaults = WkhushDecoderContract.parseConfig(emptyMap())
-        assertEquals("drop7", defaults.codec)
-        assertEquals(4000, defaults.orthoLambdaBp)
-        assertEquals(0, defaults.lengthLambdaBp)
-        assertEquals("blank", defaults.tiePolicy)
-        assertTrue(defaults.exact)
-        val human = WkhushDecoderContract.parseConfig(mapOf(
-            "codec" to "base15", "ortho_lambda_bp" to 0L, "length_lambda_bp" to 12000L))
-        assertEquals("base15", human.codec)
-        assertEquals(0, human.orthoLambdaBp)
-        assertEquals(12000, human.lengthLambdaBp)
-        val line = human.canonicalLine()
-        assertTrue(line.startsWith("codec=base15;ortho_lambda_bp=0;length_lambda_bp=12000;"))
-        assertTrue(line.contains(";reject_distance_norm=none;"))
-        assertTrue(human.copy(rejectDistanceNorm = 0.5).canonicalLine().contains("reject_distance_norm=0.5"))
-        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("unknown" to 1L)) }
-        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("codec" to "top3")) }
-        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("ortho_lambda_bp" to 10001L)) }
-        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("length_lambda_bp" to 40001L)) }
-        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("top_k" to 0L)) }
-        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("exact" to "yes")) }
-        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("reject_distance_norm" to 101.0)) }
-        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("reject_distance_norm" to Double.NaN)) }
-        assertEquals(0.5, WkhushDecoderContract.parseConfig(mapOf("reject_distance_norm" to 0.5)).rejectDistanceNorm!!, 0.0)
+    @Test fun configIsPassedThroughAndOnlyItsShapeIsChecked() {
+        // Nothing set by the package: nothing sent, the core applies its own defaults.
+        assertEquals("", WkhushDecoderContract.parseConfig(emptyMap()).canonicalLine())
+        val line = WkhushDecoderContract.parseConfig(linkedMapOf(
+            "mode" to "fast", "limit" to 7L, "on" to true, "off" to false, "ratio" to 0.5, "unset" to null,
+        )).canonicalLine()
+        assertEquals("limit=7;mode=fast;off=0;on=1;ratio=0.5;unset=none", line)
+        for (key in listOf("", "Mode", "a=b", "a;b", "a b", "a".repeat(33)))
+            refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf(key to 1L)) }
+        for (value in listOf<Any?>("", "a;b=1", "a b", "a".repeat(33), Double.NaN, Double.POSITIVE_INFINITY,
+            listOf(1L), mapOf("x" to 1L)))
+            refusal("manifest_invalid") { WkhushDecoderContract.parseConfig(mapOf("mode" to value)) }
+        refusal("manifest_invalid") { WkhushDecoderContract.parseConfig((0..32).associate { "k$it" to 1L }) }
     }
 
     @Test fun uiChannelAcceptsOnlyHangulSyllables() {
@@ -117,8 +105,7 @@ class WkhushDecoderContractTest {
             WkhushDecoderStatus.recordPreview(decoded = 4)
             WkhushDecoderStatus.recordFinal(decoded = 2, blank = 1, tied = 1, exact = 1)
             WkhushDecoderStatus.publish(WkhushDecoderStatus.Snapshot(
-                state = "active", packageVersion = 3, labels = 8, refs = 40, codec = "base15",
-                orthoLambdaBp = 0, lengthLambdaBp = 12000))
+                state = "active", packageVersion = 3, labels = 8, refs = 40))
             val active = WkhushDecoderStatus.json()
             assertEquals("active", active.getString("state"))
             assertEquals(3, active.getInt("package_version"))

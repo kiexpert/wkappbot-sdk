@@ -25,7 +25,7 @@ import org.junit.Test
  * ```
  *
  * Optional exact reference span for `decodeSpan`:
- * `WKAPPBOT_WKDEC_LIVE_SPAN="<comma-separated base15 codes>=<Hangul syllable>"` (e.g. `3447,9671=가`).
+ * `WKAPPBOT_WKDEC_LIVE_SPAN="<comma-separated codes>=<Hangul syllable>"` (e.g. `1,2,3=가`).
  */
 class WkhushDecoderLiveLibraryContractTest {
     private companion object {
@@ -111,7 +111,7 @@ class WkhushDecoderLiveLibraryContractTest {
             assertTrue("decodeSpan returns a contract outcome",
                 WkhushDecoderNative.decodeSpan(handle, intArrayOf(0), neutral))
             assertSpanShape(neutral)
-            // A code above base15 (0x7FFF) and a too-short out array are refused with false.
+            // A code above 0x7FFF and a too-short out array are refused with false.
             assertFalse(WkhushDecoderNative.decodeSpan(handle, intArrayOf(0x8000), LongArray(2)))
             assertFalse(WkhushDecoderNative.decodeSpan(handle, intArrayOf(0), LongArray(1)))
             // A null handle is a refusal, never a crash.

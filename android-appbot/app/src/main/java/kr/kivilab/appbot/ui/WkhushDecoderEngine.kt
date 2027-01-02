@@ -29,7 +29,7 @@ internal interface WkhushDecoderEngine : AutoCloseable {
     /** Package-declared smoke decode AND the host-derived first-reference probe must both pass. */
     fun smoke(tokens: IntArray, ortho: List<String?>?, expectText: String): Boolean
 
-    /** Decodes one syllable span (base15 Rank15 codes). Never returns non-Hangul text. */
+    /** Decodes one syllable span (Rank15 codes). Never returns non-Hangul text. */
     fun decodeSpan(codes: IntArray): SpanOutcome
 
     override fun close()

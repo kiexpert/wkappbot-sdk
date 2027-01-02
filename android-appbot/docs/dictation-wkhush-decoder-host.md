@@ -10,9 +10,9 @@ When no decoder package is installed the path is unchanged (no text, no final, n
 This repository holds the **host**: install, verification, call and status only.
 
 - `WkhushDecoderContract.kt` — fixed names (`wkhush-decoder-abi/1`, `wkhush_only_text_v1`,
-  `wkhush-decoder-hotswap/1`, `wkhush-decoder-release/1`, `wkhush-decoder-status/1`), the closed
-  config keys with their domains and the stable single-line encoding handed to the core, the UI
-  text rule (Hangul syllables U+AC00..U+D7A3 only) and `WkhushDecoderStatus`.
+  `wkhush-decoder-hotswap/1`, `wkhush-decoder-release/1`, `wkhush-decoder-status/1`), the
+  shape check and single-line encoding of the package settings (the core owns their names, ranges
+  and defaults), the UI text rule (Hangul syllables U+AC00..U+D7A3 only) and `WkhushDecoderStatus`.
 - `WkhushStrictJson.kt` — strict JSON reader (duplicate keys, NaN/Infinity, trailing content, bad
   UTF-8 refused) and canonical writer, so a non-canonical manifest is detected.
 - `WkdecPackage.kt` — strict `.wkdec` ZIP reader (exactly `manifest.json`,
@@ -90,7 +90,7 @@ dictation itself still starts.
   "schema": "wkhush-decoder-status/1",
   "state": "not_started | no_package | active | error",
   "package_version": 1, "fallback": false, "fallback_reason": null,
-  "labels": 0, "refs": 0, "codec": "base15", "ortho_lambda_bp": 0, "length_lambda_bp": 12000,
+  "labels": 0, "refs": 0,
   "last_error": null,
   "counters": {"wkhush_decoded_syllables": 0, "wkhush_blank_spans": 0,
                "wkhush_tied_spans": 0, "wkhush_exact_spans": 0,
@@ -107,7 +107,7 @@ dictation itself still starts.
 
 ## Before a real package is placed on a phone
 
-With `reject_distance_norm` left unset (its default `null`), any span that is not an exact tie
+With no reject radius set, any span that is not an exact tie
 decodes to its nearest gallery label — so coughs, silence and other non-speech sounds can become
 a syllable and be archived. "No invented syllable" holds only for an exact tie. Measure how many
 syllables silent / non-speech input produces with the real package first, and set an explicit

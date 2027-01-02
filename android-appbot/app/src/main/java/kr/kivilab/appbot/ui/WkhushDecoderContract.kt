@@ -8,7 +8,7 @@ import java.util.concurrent.atomic.AtomicReference
  * Host-owned contract of the pure-token wkhush syllable decoder (`wkhush-decoder-abi/1`).
  *
  * This object holds only what the phone host needs to *install, verify, call and report* the
- * decoder: fixed schema names, package/config limits, the closed configuration keys, the UI text
+ * decoder: fixed schema names, package limits, the shape of a package setting, the UI text
  * rule (Hangul syllables only) and the `dictation_status` diagnostic. The gate score / DTW / gallery
  * reading itself is not here: it lives in the private core library (`wk_shorthand_jni`), reached
  * through [WkhushDecoderEngine]. No external ASR / sentence LM / corrector exists on this path,
@@ -57,10 +57,8 @@ internal object WkhushDecoderContract {
     const val GALLERY_MAX_LABELS = 4096
     const val GALLERY_MAX_REFS = 65_536
 
-    /** Fixed ABI v1 configuration domains (closed keys). */
-    const val ORTHO_LAMBDA_BP_DEFAULT = 4000
-    const val ORTHO_LAMBDA_BP_MAX = 10_000
-    const val LENGTH_LAMBDA_BP_MAX = 40_000
+    /** Package settings are passed through; the private core owns their names, ranges and defaults. */
+    const val MAX_CONFIG_ENTRIES = 32
 
     /** Final (archived) decode counters, published in `decoder_status.counters`. */
     const val COUNTER_DECODED_SYLLABLES = "wkhush_decoded_syllables"
@@ -104,113 +102,33 @@ internal object WkhushDecoderContract {
     fun isOrthoWord(value: String): Boolean =
         value.length == 5 && value.all { it == '0' || it == '1' }
 
-    private val CONFIG_KEYS = setOf(
-        "codec", "ortho_lambda_bp", "length_lambda_bp", "top_k", "shortlist", "shortlist_cap",
-        "tie_policy", "exact", "exact_only", "reject_distance_norm", "max_span_frames",
-        "orphan_policy", "min_orphan_frames",
-    )
+    private val CONFIG_KEY = Regex("^[a-z][a-z0-9_]{0,31}$")
+    private val CONFIG_WORD = Regex("^[a-z0-9_]{1,32}$")
 
     /**
-     * Closed ABI v1 decoder configuration, parsed and validated by the host; the native core
-     * receives it as [canonicalLine]. Defaults equal the ABI reference decoder.
+     * Settings of one package, checked for shape only. The private core refuses an unknown name or
+     * an out-of-range value (`config_invalid`) and fills in every setting the package leaves out.
      */
-    data class Config(
-        val codec: String = "drop7",
-        val orthoLambdaBp: Int = ORTHO_LAMBDA_BP_DEFAULT,
-        val lengthLambdaBp: Int = 0,
-        val topK: Int = 5,
-        val shortlist: Int = 24,
-        val shortlistCap: Int = 192,
-        val tiePolicy: String = "blank",
-        val exact: Boolean = true,
-        val exactOnly: Boolean = false,
-        val rejectDistanceNorm: Double? = null,
-        val maxSpanFrames: Int = 128,
-        val orphanPolicy: String = "drop",
-        val minOrphanFrames: Int = 2,
-    ) {
-        /** Stable single-line form handed to `WkhushDecoderNative.create` (fixed key order). */
-        fun canonicalLine(): String = listOf(
-            "codec=$codec",
-            "ortho_lambda_bp=$orthoLambdaBp",
-            "length_lambda_bp=$lengthLambdaBp",
-            "top_k=$topK",
-            "shortlist=$shortlist",
-            "shortlist_cap=$shortlistCap",
-            "tie_policy=$tiePolicy",
-            "exact=${if (exact) 1 else 0}",
-            "exact_only=${if (exactOnly) 1 else 0}",
-            "reject_distance_norm=${rejectDistanceNorm?.let { it.toString() } ?: "none"}",
-            "max_span_frames=$maxSpanFrames",
-            "orphan_policy=$orphanPolicy",
-            "min_orphan_frames=$minOrphanFrames",
-        ).joinToString(";")
+    data class Config(val entries: Map<String, String> = emptyMap()) {
+        /** Stable single-line form handed to `WkhushDecoderNative.create` (sorted by name). */
+        fun canonicalLine(): String =
+            entries.toSortedMap().entries.joinToString(";") { "${it.key}=${it.value}" }
     }
 
-    /** Validates the closed manifest `config` object into a [Config] (unknown key/type → refusal). */
+    /** Encodes the manifest `config` object into a [Config] (bad name or value shape → refusal). */
     fun parseConfig(map: Map<String, Any?>): Config {
-        if (map.keys.any { it !in CONFIG_KEYS }) refuse("manifest_invalid")
-        var cfg = Config()
-        if ("codec" in map) {
-            val v = map["codec"] as? String
-            if (v != "base15" && v != "drop7") refuse("manifest_invalid")
-            cfg = cfg.copy(codec = v!!)
-        }
-        if ("ortho_lambda_bp" in map) {
-            val v = map["ortho_lambda_bp"]
-            if (v !is Long || v < 0 || v > ORTHO_LAMBDA_BP_MAX.toLong()) refuse("manifest_invalid")
-            cfg = cfg.copy(orthoLambdaBp = (v as Long).toInt())
-        }
-        if ("length_lambda_bp" in map) {
-            val v = map["length_lambda_bp"]
-            if (v !is Long || v < 0 || v > LENGTH_LAMBDA_BP_MAX.toLong()) refuse("manifest_invalid")
-            cfg = cfg.copy(lengthLambdaBp = (v as Long).toInt())
-        }
-        fun intIn(key: String, lo: Int, hi: Int): Int? {
-            if (key !in map) return null
-            val v = map[key]
-            if (v !is Long || v < lo.toLong() || v > hi.toLong()) refuse("manifest_invalid")
-            return (v as Long).toInt()
-        }
-        intIn("top_k", 1, 64)?.let { cfg = cfg.copy(topK = it) }
-        intIn("shortlist", 1, 256)?.let { cfg = cfg.copy(shortlist = it) }
-        intIn("shortlist_cap", 1, 4096)?.let { cfg = cfg.copy(shortlistCap = it) }
-        intIn("max_span_frames", 1, 128)?.let { cfg = cfg.copy(maxSpanFrames = it) }
-        intIn("min_orphan_frames", 1, 64)?.let { cfg = cfg.copy(minOrphanFrames = it) }
-        if ("tie_policy" in map) {
-            val v = map["tie_policy"] as? String
-            if (v != "blank" && v != "first") refuse("manifest_invalid")
-            cfg = cfg.copy(tiePolicy = v!!)
-        }
-        if ("exact" in map) {
-            val v = map["exact"]
-            if (v !is Boolean) refuse("manifest_invalid")
-            cfg = cfg.copy(exact = v as Boolean)
-        }
-        if ("exact_only" in map) {
-            val v = map["exact_only"]
-            if (v !is Boolean) refuse("manifest_invalid")
-            cfg = cfg.copy(exactOnly = v as Boolean)
-        }
-        if ("orphan_policy" in map) {
-            val v = map["orphan_policy"] as? String
-            if (v != "drop" && v != "span") refuse("manifest_invalid")
-            cfg = cfg.copy(orphanPolicy = v!!)
-        }
-        if ("reject_distance_norm" in map) {
-            val v = map["reject_distance_norm"]
-            if (v == null) cfg = cfg.copy(rejectDistanceNorm = null)
-            else {
-                val d = when (v) {
-                    is Long -> v.toDouble()
-                    is Double -> v
-                    else -> refuse("manifest_invalid")
-                }
-                if (d.isNaN() || d.isInfinite() || d < 0.0 || d > 100.0) refuse("manifest_invalid")
-                cfg = cfg.copy(rejectDistanceNorm = d)
+        if (map.size > MAX_CONFIG_ENTRIES) refuse("manifest_invalid")
+        return Config(map.entries.associate { (key, value) ->
+            if (!CONFIG_KEY.matches(key)) refuse("manifest_invalid")
+            key to when (value) {
+                null -> "none"
+                is Boolean -> if (value) "1" else "0"
+                is Long -> value.toString()
+                is Double -> if (value.isNaN() || value.isInfinite()) refuse("manifest_invalid") else value.toString()
+                is String -> if (CONFIG_WORD.matches(value)) value else refuse("manifest_invalid")
+                else -> refuse("manifest_invalid")
             }
-        }
-        return cfg
+        })
     }
 }
 
@@ -223,9 +141,6 @@ internal object WkhushDecoderStatus {
         val fallbackReason: String? = null,
         val labels: Int = 0,
         val refs: Int = 0,
-        val codec: String? = null,
-        val orthoLambdaBp: Int? = null,
-        val lengthLambdaBp: Int? = null,
         val lastError: String? = null,
     )
 
@@ -268,9 +183,6 @@ internal object WkhushDecoderStatus {
             .put("fallback_reason", s.fallbackReason ?: JSONObject.NULL)
             .put("labels", s.labels)
             .put("refs", s.refs)
-            .put("codec", s.codec ?: JSONObject.NULL)
-            .put("ortho_lambda_bp", s.orthoLambdaBp ?: JSONObject.NULL)
-            .put("length_lambda_bp", s.lengthLambdaBp ?: JSONObject.NULL)
             .put("last_error", s.lastError ?: JSONObject.NULL)
             .put("counters", JSONObject()
                 .put(WkhushDecoderContract.COUNTER_DECODED_SYLLABLES, decodedSyllables.get())

@@ -82,9 +82,6 @@ internal class WkhushDecoderHost private constructor(
                 fallbackReason = loaded.fallbackReason,
                 labels = loaded.manifest.labels,
                 refs = loaded.manifest.refs,
-                codec = loaded.manifest.config.codec,
-                orthoLambdaBp = loaded.manifest.config.orthoLambdaBp,
-                lengthLambdaBp = loaded.manifest.config.lengthLambdaBp,
                 lastError = error,
             ))
         }

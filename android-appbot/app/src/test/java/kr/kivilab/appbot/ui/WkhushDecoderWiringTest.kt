@@ -164,13 +164,12 @@ class WkhushDecoderWiringTest {
             WkhushDecoderStatus.recordPreview(decoded = 5)
             WkhushDecoderStatus.recordFinal(decoded = 3, blank = 1, tied = 1, exact = 2)
             WkhushDecoderStatus.publish(WkhushDecoderStatus.Snapshot(
-                state = "active", packageVersion = 4, labels = 687, refs = 10870, codec = "base15",
-                orthoLambdaBp = 0, lengthLambdaBp = 12000))
+                state = "active", packageVersion = 4, labels = 12, refs = 34))
             val active = report().getJSONObject("decoder_status")
             assertEquals("active", active.getString("state"))
             assertEquals(4, active.getInt("package_version"))
-            assertEquals(687, active.getInt("labels"))
-            assertEquals(10870, active.getInt("refs"))
+            assertEquals(12, active.getInt("labels"))
+            assertEquals(34, active.getInt("refs"))
             val counters = active.getJSONObject("counters")
             assertEquals(3L, counters.getLong("wkhush_decoded_syllables"))
             assertEquals(1L, counters.getLong("wkhush_blank_spans"))
@@ -203,7 +202,7 @@ class WkhushDecoderWiringTest {
                 assertFalse("$name must not wire $banned", src.contains(banned))
             }
             for (private in listOf("dtw24", "WK15GAL1", "Wk15Gal", "drop7Base15", "popcount", "Hamming",
-                "orthoPenUnits", "orthoPenaltyHalf", "shortlistCap(", "DTW_POSITIONS")) {
+                "orthoPenUnits", "orthoPenaltyHalf", "shortlist", "lambda_bp", "LAMBDA", "DTW_POSITIONS")) {
                 assertFalse("$name must not carry scoring/gallery code ($private)", src.contains(private))
             }
         }

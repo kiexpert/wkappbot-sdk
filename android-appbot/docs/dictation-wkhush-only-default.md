@@ -59,7 +59,7 @@ It has no decode, probe, preview or live-text parameter to pass: an utterance th
 The wkhush → Hangul sentence decoder is wired through the pure-token decoder host
 (`docs/dictation-wkhush-decoder-host.md`): when a `.wkdec` package is installed in the
 app-private `wkhush-decoder` root, the decoder turns the utterance's wkhush token spans into
-Hangul syllables for the live row and the final. With `reject_distance_norm` unset, non-speech
+Hangul syllables for the live row and the final. With no reject radius set, non-speech
 sound that is not an exact tie can decode to its nearest label — see
 `docs/dictation-wkhush-decoder-host.md` for the pre-deployment measurement requirement. With no package installed (`decoder_status.state:
 "no_package"`) the shipped path still archives no sentence text and does not pretend another
