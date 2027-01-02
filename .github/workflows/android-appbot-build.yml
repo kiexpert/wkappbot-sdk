@@ -1831,6 +1831,20 @@ jobs:
             echo "::error::gh release create $tag failed three times"
             return 1
           }
+          # edit_notes TAG NOTES: three tries like the uploads; a 4xx fails at once.
+          edit_notes() {
+            local try out
+            for try in 1 2 3; do
+              out="$(gh release edit "$1" --notes "$2" 2>&1)" && return 0
+              printf '%s\n' "$out"
+              grep -qE 'HTTP 4[0-9][0-9]' <<<"$out" && break
+              [ "$try" = 3 ] && break
+              echo "::warning::gh release edit $1 failed (try $try of 3)"
+              sleep $((try * 20))
+            done
+            echo "::error::gh release edit $1 failed"
+            return 1
+          }
           APK="$(ls apk/*.apk | head -n 1)"
           cp "$APK" apk/appbot-debug.apk
           NOTES="Debug APK of the WKAppBot Android app (accessibility-driven phone control with a localhost MCP server). Sideload only; built and emulator-verified by CI run ${{ github.run_id }}."
@@ -1881,7 +1895,7 @@ jobs:
           ensure_release "$TAG" --prerelease --target "$GITHUB_SHA" \
             --title "WKAppBot Android 0.1.0 (debug build)" \
             --notes "$NOTES"
-          [ "$MADE" = 1 ] || gh release edit "$TAG" --notes "$NOTES"
+          [ "$MADE" = 1 ] || edit_notes "$TAG" "$NOTES"
           # The debug package is a supported in-place update channel, not a disposable
           # runner-signed APK. Do not publish it without its metadata and release peer.
           [ -n "$REL" ] || { echo "::error::Stable signed release artifact missing"; exit 1; }
