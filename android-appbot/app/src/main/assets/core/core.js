@@ -35,7 +35,7 @@ var TOOLS = [
   { name: "saf_revoke", description: "Revoke a persisted folder grant; the next saf call asks for a new grant", props: { label: LABEL }, op: "saf.revoke" },
   { name: "saf_list", description: "List a granted folder, or the saved grants when no label is given; needsGrant true means call saf_grant",
     props: { label: LABEL, path: str("Slash path below the granted folder; empty = its root") }, op: "saf.list" },
-  { name: "saf_read", description: "Read a text file (UTF-8, first 256 KiB) from a granted folder",
+  { name: "saf_read", description: "Read a text file (UTF-8, first 256 KiB) from a granted folder; a binary file (PNG, JPEG, GIF, WebP, PDF, ...) answers ok:false error:\"binary_file\" with format, mime, bytes, image width/height and a media_ocr / media_read hint",
     props: { label: LABEL, path: str("Slash path of the file") }, op: "saf.read" },
   { name: "saf_write", description: "Write a text file (UTF-8) into a granted folder, creating folders; replaces existing content",
     props: { label: LABEL, path: str("Slash path of the file"), text: str("File content") }, op: "saf.write" },

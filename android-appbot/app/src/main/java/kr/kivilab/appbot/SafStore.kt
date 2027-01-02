@@ -160,12 +160,30 @@ object SafStore {
      * A chunk never ends or starts inside a multi-byte character: the end is trimmed back to a character boundary and a start that lands
      * inside one skips forward, so `nextOffset` always continues exactly where the text ended and the chunks join into the whole file.
      * Answers size (when the provider knows it), offset (actual start), nextOffset, truncated (more bytes follow) and text.
+     * A binary file (PNG, JPEG, GIF, WebP, PDF, ...) is never decoded as UTF-8: the answer is BinarySniff.answer(...)
+     * (ok:false, error binary_file, format/mime/bytes, dimensions when known, media_ocr / media_read hint).
      */
     fun read(ctx: Context, label: String, path: String, offset: Long = 0, length: Int = MAX_READ_BYTES): String { return try {
         val tree = liveTree(ctx, label) ?: return noGrant(label)
         val doc = resolve(ctx, tree, path) ?: return fail("not found: $path")
         if (isDir(doc)) return fail("is a folder: $path")
         val uri = DocumentsContract.buildDocumentUriUsingTree(tree, doc.id)
+        // Sniff the leading bytes first: a binary file answers with what it is and how to read it, not a garbled byte dump.
+        var binary: BinarySniff.Info? = null
+        var total = doc.size
+        ctx.contentResolver.openInputStream(uri)?.use { ins ->
+            val head = ByteArray(BinarySniff.SAMPLE_BYTES)
+            var got = 0
+            while (got < head.size) { val n = ins.read(head, got, head.size - got); if (n < 0) break; got += n }
+            binary = BinarySniff.detect(head, got)
+            if (binary != null && total < 0) { // provider did not know the size: count the rest for the answer's bytes field
+                var sum = got.toLong()
+                val rest = ByteArray(64 * 1024)
+                while (true) { val n = ins.read(rest); if (n < 0) break; sum += n }
+                total = sum
+            }
+        } ?: return fail("cannot open: $path")
+        binary?.let { return BinarySniff.answer(path, it, total) }
         val want = length.coerceIn(4, MAX_READ_BYTES) // at least one whole UTF-8 character (4 bytes), so every page makes progress
         val from = offset.coerceAtLeast(0)
         val chunk = ctx.contentResolver.openInputStream(uri)?.use { ins ->

@@ -23,7 +23,7 @@ object StorageTools {
             JSONObject().put("label", str("Folder label of a saved grant; omit it to list the saved grants instead")).put("path", str("Slash path below the granted folder; empty = its root"))),
         Triple("saf_stat", "Read-only file metadata from a granted folder: size, last-modified (epoch ms) and the SHA-256 of the whole content, streamed",
             JSONObject().put("label", LABEL).put("path", str("Slash path of the file"))),
-        Triple("saf_read", "Read a text file (UTF-8) from a granted folder, up to 256 KiB per call. Pass offset (byte, default 0) and length (bytes, default 262144) and continue at nextOffset while truncated is true to read a whole file",
+        Triple("saf_read", "Read a text file (UTF-8) from a granted folder, up to 256 KiB per call. A binary file (PNG, JPEG, GIF, WebP, PDF, ...) is not decoded: it answers ok:false error:\"binary_file\" with format, mime, bytes and image width/height plus a media_ocr / media_read hint. Pass offset (byte, default 0) and length (bytes, default 262144) and continue at nextOffset while truncated is true to read a whole file",
             JSONObject().put("label", LABEL).put("path", str("Slash path of the file"))
                 .put("offset", JSONObject().put("type", "integer").put("description", "Byte offset to start at (default 0); use the previous answer's nextOffset"))
                 .put("length", JSONObject().put("type", "integer").put("description", "Bytes to read, 4..262144 (default 262144)"))),

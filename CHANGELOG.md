@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot: saf_read / file read refuse binary files cleanly
+
+- `saf_read` and `wkappbot_cli file read` no longer decode a binary file as UTF-8 and return garbled bytes: a PNG, JPEG, GIF, WebP or PDF (also ZIP, GZIP, ELF and MP4, or any file whose inspected head is at least 2% NUL bytes) now answers `ok:false`, `error:"binary_file"`, with `format`, `mime`, `bytes`, the image `width`/`height` when the head carries them, and a hint to use `media_ocr {path, label}` for text in an image or `media_read {id}` for a MediaStore photo. UTF-8 text files (code, Markdown, JSON, CSV, logs, Hangul, emoji) keep the exact previous behaviour, paging included.
+
 ### Android AppBot: pure-token wkhush syllable decoder host (.wkdec)
 
 - The shipped `wkhush_only` dictation path can decode its own wkhush acoustic tokens into Hangul syllables through a host that **installs, verifies, calls and reports only**: strict `.wkdec` package and release-pin verification (`wkhush-decoder-release/1`), a canonical closed manifest, an atomic install root (`state.json`, monotonic high-water mark, verified `last_good` fallback/rollback, `incoming/` pickup), and a JNI contract to the private core decoder (`libwk_shorthand_jni.so`, `wkhush-decoder-abi/1`). Decoded syllables become the live row text and the archived final (`finals` counts them). No external ASR, sentence LM, dictionary or corrector is called.

@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = fs.readFileSync(path.join(here, "../app/src/main/assets/core/core.js"), "utf8");
 
-function makeHost({ granted = true, hostVerbs = "version\napp list" } = {}) {
+function makeHost({ granted = true, hostVerbs = "version\napp list", binary = [] } = {}) {
   const files = new Map();
   const ops = [];
   const out = (o) => JSON.stringify({ text: JSON.stringify(o), isError: o.ok === false });
@@ -24,6 +24,7 @@ function makeHost({ granted = true, hostVerbs = "version\napp list" } = {}) {
     const key = (a.label || "documents") + ":" + (a.path || "");
     if (op === "saf.write") { files.set(key, a.text); return out({ ok: true, path: a.path }); }
     if (op === "saf.read") {
+      if (binary.includes(a.path)) return out({ ok: false, error: "binary_file", path: a.path, format: "png", mime: "image/png", bytes: 1234, width: 1080, height: 2400 });
       if (!files.has(key)) return out({ ok: false, error: "not found: " + a.path, needsGrant: false });
       const all = files.get(key); const off = a.offset || 0; const len = 10; // tiny pages: the core must follow nextOffset
       return out({ ok: true, path: a.path, offset: off, nextOffset: Math.min(all.length, off + len), truncated: off + len < all.length, text: all.slice(off, off + len) });
@@ -123,6 +124,15 @@ test("file errors keep the host answer (not found, needsGrant) and bad usage", (
   assert.equal(ng.err, true); assert.match(ng.t, /"needsGrant":true/);
   assert.equal(load().text("file").err, true);
   assert.equal(load().text("file", "write", "only-path").err, true);
+});
+
+test("file read of a binary file keeps the host's binary_file answer", () => {
+  const { text, ops } = load({ binary: ["1722136170644.png"] });
+  const r = text("file", "read", "1722136170644.png", "--label", "downloads");
+  assert.equal(r.err, true);
+  const j = JSON.parse(r.t);
+  assert.equal(j.ok, false); assert.equal(j.error, "binary_file"); assert.equal(j.mime, "image/png");
+  assert.ok(ops.includes("saf.read"));
 });
 
 test("suggest adds rows and lists the pending ones", () => {
