@@ -126,34 +126,38 @@ class DictationLocalGitInstrumentation : Instrumentation() {
     /**
      * Compose `FontFamily.Monospace` resolves to `android.graphics.Typeface.MONOSPACE` (the framework
      * "monospace" family). The shorthand bar expects the nine glyphs `·▁▂▃▄⠁⠃⠇⡇` to advance by the
-     * same width so an updating bar never jitters the line. The host toolchain has no Android font
-     * and no emulator, so equal advance is UNVERIFIED_ON_EMULATOR until this instrumentation, run on
-     * the API 34 emulator by the CI job "Private dictation Git Android UI + native archive
-     * (synthetic)", measures and records the actual advances with the row's 14sp monospace style.
+     * same width so an updating bar never jitters the line. The host container has no Android font
+     * and no emulator, so the host-side check is UNVERIFIED_ON_EMULATOR; this instrumentation, run
+     * on the API 34 emulator by the CI job "Private dictation Git Android UI + native archive
+     * (synthetic)", measures and records the actual advances at both 13sp (Home compact card) and
+     * 14sp (timeline), the two sizes `dictationMemoStyle(compact)` draws the live row with.
      * The measurement is reported as-is (equal true/false); it is not assumed.
      */
     private fun proveMonospaceGlyphAdvances(app: android.content.Context): String {
         val glyphs = "·▁▂▃▄⠁⠃⠇⡇"
-        val sizePx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 14f,
-            app.resources.displayMetrics)
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = android.graphics.Typeface.MONOSPACE
-            textSize = sizePx
-            fontFeatureSettings = "tnum"
-            letterSpacing = 0f
+        val lines = listOf(13, 14).map { sizeSp ->
+            val sizePx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
+                sizeSp.toFloat(), app.resources.displayMetrics)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = android.graphics.Typeface.MONOSPACE
+                textSize = sizePx
+                fontFeatureSettings = "tnum"
+                letterSpacing = 0f
+            }
+            val advances = glyphs.map { glyph -> glyph to paint.measureText(glyph.toString()) }
+            val min = advances.minOf { it.second }
+            val max = advances.maxOf { it.second }
+            val equal = max - min <= 0.01f
+            val parts = advances.joinToString(" ") { (glyph, advance) ->
+                String.format(java.util.Locale.US, "%s=%.2fpx(U+%04X)", glyph.toString(), advance, glyph.code)
+            }
+            val line = String.format(java.util.Locale.US,
+                "MEASURE mono glyph advances @%dsp: %s min=%.2fpx max=%.2fpx equal=%s",
+                sizeSp, parts, min, max, equal)
+            android.util.Log.i("DictationLocalGitProof", line)
+            line
         }
-        val advances = glyphs.map { glyph -> glyph to paint.measureText(glyph.toString()) }
-        val min = advances.minOf { it.second }
-        val max = advances.maxOf { it.second }
-        val equal = max - min <= 0.01f
-        val parts = advances.joinToString(" ") { (glyph, advance) ->
-            String.format(java.util.Locale.US, "%s=%.2fpx(U+%04X)", glyph.toString(), advance, glyph.code)
-        }
-        val line = String.format(java.util.Locale.US,
-            "MEASURE_UNVERIFIED_ON_EMULATOR mono glyph advances @14sp: %s min=%.2fpx max=%.2fpx equal=%s",
-            parts, min, max, equal)
-        android.util.Log.i("DictationLocalGitProof", line)
-        return line
+        return lines.joinToString("\n")
     }
 
     /** Android recreates a screen at any time (theme, font size, memory). The forced consent is one CI request: after the

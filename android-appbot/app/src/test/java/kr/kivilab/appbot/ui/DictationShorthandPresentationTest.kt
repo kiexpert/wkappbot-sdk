@@ -177,11 +177,13 @@ class DictationShorthandPresentationTest {
         // The live shorthand line (dictationMemoStyle) and the updating Guide line both use it.
         assertTrue(header.substringAfter("fun dictationMemoStyle(").contains("dictationMonoStyle("))
         assertTrue(header.contains("style = dictationMonoStyle(MaterialTheme.typography.labelMedium)"))
-        // UNVERIFIED_ON_EMULATOR: this host JVM has no Android FontFamily.Monospace ("monospace"
-        // family = DroidSansMono.ttf plus framework fallback) and no emulator, so equal advance of
-        // the nine glyphs cannot be measured here. DictationLocalGitInstrumentation measures the
-        // nine advances with Typeface.MONOSPACE on the API 34 emulator in the CI job
-        // "Private dictation Git Android UI + native archive (synthetic)".
+        // Host-side width check is UNVERIFIED_ON_EMULATOR: this host JVM has no Android
+        // FontFamily.Monospace ("monospace" family = DroidSansMono.ttf plus framework fallback)
+        // and no emulator, so equal advance of the nine glyphs cannot be measured here.
+        // DictationLocalGitInstrumentation measures the nine advances with Typeface.MONOSPACE on
+        // the API 34 emulator in the CI job "Private dictation Git Android UI + native archive
+        // (synthetic)"; its measured line is recorded in android-appbot/docs/dictation-shorthand-only-screen.md
+        // (· 22.00px vs the other eight glyphs 25.00px at 14sp -> equal=false).
     }
 
     @Test fun dictationScreenHasNoSwitchOrDisplayToggle() {

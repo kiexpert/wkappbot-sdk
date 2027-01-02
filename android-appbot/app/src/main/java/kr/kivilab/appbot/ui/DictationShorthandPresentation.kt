@@ -7,8 +7,12 @@ package kr.kivilab.appbot.ui
  *
  * The dictation screen shows the pure shorthand stream only: Hangul text already
  * recognized from whisper-token reading, or the whisper-token (acoustic glyph) shorthand
- * bar of audio not read yet. The bar is the actual fixed-width glyph characters
- * ("·▁▂▃▄⠁⠃⠇⡇", [GLYPH_ALPHABET]), never an encoded text form. A glyph outside those nine
+ * bar of audio not read yet. The bar is the actual glyph characters
+ * ("·▁▂▃▄⠁⠃⠇⡇", [GLYPH_ALPHABET]) drawn in the fixed-width monospace style
+ * (FontFamily.Monospace, `tnum`, letterSpacing 0), never an encoded text form. Their
+ * advance widths are measured on the emulator (`dictation-shorthand-only-screen.md`):
+ * the centre dot is narrower than the eight bar/Braille glyphs, so the nine are not all
+ * equal width. A glyph outside those nine
  * characters is rejected (null, nothing drawn), the same contract the earlier Base64url
  * acoustic codec had. A recognized part never repeats its token beside it and a
  * still-unconfirmed row shows only that glyph bar. No external-ASR
