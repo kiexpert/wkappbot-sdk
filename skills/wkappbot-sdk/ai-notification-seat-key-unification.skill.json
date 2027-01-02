@@ -1,0 +1,81 @@
+{
+  "id": "ai-notification-seat-key-unification",
+  "app": "wkappbot-sdk",
+  "title": "AI notification seat-key unification: one seat per session = journalId (local-...), never the raw Mcp-Session-Id; kills ghost recipients and self-returned messages, delivers subscribed-seat messages to the next tool-result inbox, adds queued_not_listening warning to ai_send and fetched to ai_status/ai_ack",
+  "title_ko": "AI 알림 좌석 키 통일 (journalId 하나로 · 유령 수신자·자기 반송 박멸 · queued_not_listening 경고)",
+  "desc": "Rule skill from PR #1736 (head fbb9f4d5, merged 2026-12-31 20:02 KST). Symptom: ai_send sat state queued for 16 minutes and ai_list showed two rows per session. Root cause: initialize/registerSession and the tool-result inbox (inboxFor) keyed seats by the raw 32-hex Mcp-Session-Id while ai_recv/ai_send/ai_ack key by LocalAiTools.journalId (local-...). The fix uses the journal id for every seat operation (McpDispatcher, NoticeFollow), makes isForSeat drive inbox/waiting, and makes delivery state honest: ai_send returns canReceive, hasWakeTarget and warning queued_not_listening when none listens; ai_status/ai_ack add fetched. Korean keywords: ai_send, ai_recv, ai_ack, ai_status, ai_list, 좌석 키, 좌석, seat, journalId, Mcp-Session-Id, 세션 id, 유령 수신자, 유령 좌석, 자기 반송, 반송, queued, queued_not_listening, fetched, delivered, canReceive, hasWakeTarget, NoticeFollow, inboxFor, registerSession, 알림, 수신자.",
+  "steps": [
+    "START HERE - public text hygiene: neutral wording only (the owner / the repository owner), no private-core path or parameter, no chat quote, no secret value; a refused push is reported, not routed around. Then follow this rule and read its -howto for exact files, commands and test counts.",
+    "TRIGGER: ai_send stays queued for a long time, ai_list shows two rows for one session, or a message comes back to its own sender's inbox. ACTION: look for a seat-key mismatch first: initialize/registerSession and the tool-result inbox (inboxFor) keyed seats by the raw 32-hex Mcp-Session-Id while ai_recv/ai_send/ai_ack key by LocalAiTools.journalId (local-...). Unify every seat operation on the journal id. A raw seat shows as '<pairing> (xxxx)' with canReceive=false (ghost), the journal seat as '<pairing> · <client> (yyyy)'.",
+    "TRIGGER: the four places to change. ACTION: McpDispatcher initialize -> registerSession(token, base, journalId(verifiedSession)); tool-result inbox -> inboxFor(token, base, journalId(verifiedSession), verifiedSession); agentDispatch sector_task senderSession = journal id; NoticeFollow register/polling/waiting on the journal seat (notice address stays the raw session id, alsoSession receives).",
+    "TRIGGER: self-return and inbox delivery. ACTION: AiMailbox.collect(token, session, alsoSession=null) and waiting(token, session, alsoSession=session) use isForSeat; a message sent to a subscribed journal seat appears in the recipient's next tool-result inbox and can be acked; a message from the same pairing to its own seat is not returned to the sender's inbox, and same-pairing other sessions receive it. Without a journal-id senderSession comparison, 'do not give my own message back to me' breaks.",
+    "TRIGGER: you report delivery state. ACTION: ai_send returns canReceive and hasWakeTarget; when nobody is listening and no wake target exists, add warning: \"queued_not_listening: ...\". ai_status and ai_ack return fetched to distinguish fetched-but-unacked from queued. Seat name is '<pairing> · <client>'. A silently queued message with no wake target is a design fact (the recipient gets it on its next ai_recv or any tool call, queued up to 24h), not proof of a code bug - separate that from the seat-key defect.",
+    "TRIGGER: you diagnose the symptom. ACTION: check ai_list (one line per session, isSelf on your seat, no ghost duplicate after ai_recv subscribe), ai_recv subscription response (device event app not set / No wake target), then ai_status. A session's ghost raw seat is not marked isSelf; a sending script that picks the ghost seat sends to itself.",
+    "TRIGGER: overlapping PR. ACTION: PR #1637 (fix/inter-agent-notif-smooth-20261230) fixed the same raw-vs-journal seat key on main; PR #1736 is a main-based minimal diff that also adds NoticeFollow seat keys, the ai_send warning and ai_status fetched. Merge only one of the two (this PR recommends reviewing it first on conflict).",
+    "NAVIGATION: rules -> ai-notification-seat-key-unification; files, fields and tests -> ai-notification-seat-key-unification-howto; related -> agent-cmd-parallel-sectors-and-gates, appbot-android-dictation, appbot-mcp-pairing-and-session-gates, appbot-mcp-gateway; map -> android-appbot-evening-hardening-20261231."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read ai-notification-seat-key-unification",
+      "expect": "journalId seat-key unification, queued_not_listening warning and fetched",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read ai-notification-seat-key-unification-howto",
+      "expect": "files, field names, tests and CI for PR #1736",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read agent-cmd-parallel-sectors-and-gates",
+      "expect": "AI sector messaging context",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "ai_send",
+    "ai_recv",
+    "ai_ack",
+    "ai_status",
+    "ai_list",
+    "seat",
+    "journalId",
+    "Mcp-Session-Id",
+    "ghost-recipient",
+    "self-return",
+    "queued_not_listening",
+    "fetched",
+    "delivered",
+    "canReceive",
+    "hasWakeTarget",
+    "NoticeFollow",
+    "inboxFor",
+    "registerSession",
+    "isForSeat",
+    "t1",
+    "좌석 키",
+    "좌석",
+    "좌석키",
+    "seat-key",
+    "유령 수신자",
+    "유령 좌석",
+    "자기 반송",
+    "알림",
+    "수신자",
+    "대기 경고",
+    "미수신",
+    "core"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/AiNotificationCore.kt",
+    "android-appbot/app/src/main/java/**/appbot/AiNotificationTools.kt",
+    "android-appbot/app/src/main/java/**/appbot/AiMailbox.kt",
+    "android-appbot/app/src/main/java/**/appbot/McpDispatcher.kt",
+    "android-appbot/app/src/main/java/**/appbot/NoticeFollow.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

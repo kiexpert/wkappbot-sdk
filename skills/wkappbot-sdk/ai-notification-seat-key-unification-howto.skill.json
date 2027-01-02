@@ -1,0 +1,63 @@
+{
+  "id": "ai-notification-seat-key-unification-howto",
+  "app": "wkappbot-sdk",
+  "title": "AI notification seat key howto: PR #1736 7 files (+231/-27), raw 32-hex Mcp-Session-Id vs journalId local-..., 4 change points, ai_send canReceive/hasWakeTarget/warning queued_not_listening, ai_status/ai_ack fetched, NoticeFollow seat keys, AiNotificationDeliveryTest 3 + NoticeFollowTest, CI 27 SUCCESS, merged 2026-12-31 20:02 KST",
+  "title_ko": "AI 알림 좌석 키 howto (필드·변경 지점·테스트)",
+  "desc": "T2 howto for ai-notification-seat-key-unification. PR #1736 (branch fix/ai-notification-delivery-20261231, head fbb9f4d5, merged 2026-12-31 20:02 KST): the observed symptom (8 ai_send messages queued 16 minutes), the two causes (recipient not polling; seat key raw Mcp-Session-Id vs journalId), changed files and line counts, the new response fields, the test cases, and overlap with PR #1637.",
+  "steps": [
+    "PR #1736 FACTS: https://github.com/kiexpert/wkappbot-sdk/pull/1736, branch fix/ai-notification-delivery-20261231, head fbb9f4d5, MERGED 2026-12-31 20:02 KST, 7 files +231/-27: McpDispatcher.kt (+6/-3), NoticeFollow.kt (+6/-3), AiMailbox.kt (+16/-8), AiNotificationCore.kt (+24/-11), AiNotificationTools.kt (+2/-1), app/src/test/java/**/appbot/AiNotificationDeliveryTest.kt (+158, new), NoticeFollowTest.kt (+19/-1).",
+    "OBSERVED SYMPTOM (from the PR body): 8 ai_send messages stayed state queued for 16 minutes; all 8 recipients had canReceive=false at send time and no wake target; ai_status state only becomes delivered after the recipient calls ai_ack, so a fetched-but-unacked message still looked queued. Ghost seat example: ChatGPT seats (4bc0/5775/cc86) stayed in ai_list after the session ended because the raw seat was refreshed on every session tool call.",
+    "ROOT CAUSE: initialize registerSession and tool-result inboxFor used the raw 32-hex Mcp-Session-Id as the seat key, while ai_recv/ai_send/ai_ack used LocalAiTools.journalId (local-...). Effects: one MCP session showed two rows in ai_list (raw seat '<pairing> (xxxx)' always canReceive=false; journal seat '<pairing> · <client> (yyyy)'), a ghost raw seat lingered 5 minutes after session end, a message sent from the same seat had senderSession=journal id but inboxFor compared raw id -> self-return (observed fed7f767, 96886940), messages to a subscribed journal seat missed the next tool-result inbox, and NoticeFollow follow() registered the raw session id -> new ghost seat and polling=false while polling.",
+    "CHANGES: McpDispatcher initialize -> registerSession(token, base, journalId(verifiedSession)); tool-result inbox -> inboxFor(token, base, journalId(verifiedSession), verifiedSession); agentDispatch sector_task senderSession = journal id. NoticeFollow seat register/polling/waiting = journalId(session) seat (event/notice address stays raw session id, alsoSession receives). AiMailbox collect(token, session, alsoSession=null), waiting(token, session, alsoSession=session) use isForSeat; Result.fetched added; peer(to) looks up one recipient's readiness. AiNotificationCore registerSession/inboxFor seat name '<pairing> · <client>', inboxFor(..., noticeSession), ai_send response adds canReceive and hasWakeTarget and warning \"queued_not_listening: ...\" when no listener and no wake target; ai_status/ai_ack add fetched; tool descriptions updated.",
+    "TESTS: AiNotificationDeliveryTest (new, 3 through McpDispatcher): (1) one session = one ai_list line with isSelf, no ghost duplicate after ai_recv subscribe, same-pairing note not returned to own inbox and delivered to another session's inbox; (2) ai_send to quiet recipient -> canReceive=false, hasWakeTarget=false, warning queued_not_listening..., ai_status queued/fetched=false -> after inbox fetch queued/fetched=true -> after ai_ack delivered/fetched=true; (3) ai_recv subscribed seat has canReceive=true (no warning) and a message sent to that seat arrives in the next normal tool-result inbox and is acked. NoticeFollowTest: polling session is not woken, waiting(seat, alsoSession) counts subscribed-seat messages, helper aligned to journal-seat receive.",
+    "CI at head fbb9f4d5: rollup 27 SUCCESS / 0 FAIL / 9 SKIPPED. Relation to PR #1637 (fix/inter-agent-notif-smooth-20261230): same raw-vs-journal seat key fix on main; #1736 adds NoticeFollow seat keys, ai_send warning and ai_status fetched on a main-based minimal diff; merge only one. Review-only PR body, no chat quotes, no private-core content.",
+    "NAVIGATION: rules -> ai-notification-seat-key-unification; this howto; related -> agent-cmd-parallel-sectors-and-gates, appbot-android-dictation; map -> android-appbot-evening-hardening-20261231."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read ai-notification-seat-key-unification-howto",
+      "expect": "files, fields, tests and CI for PR #1736",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read ai-notification-seat-key-unification",
+      "expect": "rule statement",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read agent-cmd-parallel-sectors-and-gates",
+      "expect": "AI sector messaging context",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "ai_send",
+    "howto",
+    "seat",
+    "journalId",
+    "Mcp-Session-Id",
+    "queued_not_listening",
+    "fetched",
+    "NoticeFollow",
+    "AiNotificationDeliveryTest",
+    "inboxFor",
+    "t2",
+    "좌석 키 howto",
+    "AI 알림 howto",
+    "유령 수신자",
+    "자기 반송"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/AiNotificationCore.kt",
+    "android-appbot/app/src/main/java/**/appbot/AiMailbox.kt",
+    "android-appbot/app/src/main/java/**/appbot/McpDispatcher.kt",
+    "android-appbot/app/src/main/java/**/appbot/NoticeFollow.kt",
+    "android-appbot/app/src/test/java/**/appbot/AiNotificationDeliveryTest.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

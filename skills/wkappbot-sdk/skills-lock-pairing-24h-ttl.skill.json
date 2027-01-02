@@ -1,0 +1,81 @@
+{
+  "id": "skills-lock-pairing-24h-ttl",
+  "app": "wkappbot-sdk",
+  "title": "Opt-in 24h skills-lock pairing TTL: owner switch skills_lock_pairing (default off) lets a required-skill read receipt count for the same pairingId for up to 24h only while the required-skill list version and content hash match; other pairing, version/hash change, revoke/rotate or switch off invalidate at once; intent-lock stays per session",
+  "title_ko": "skills-lock 페어링 24시간 TTL (기본 OFF 옵트인 · (pairingId, skillId) 키 · 버전/해시 변경·타 페어링·revoke 즉시 무효)",
+  "desc": "Rule skill from PR #1732 (head 66012336, open on 2026-12-31). A stateless MCP wrapper opens a fresh mcp-session-id on every call and gets REFUSED[skills-lock] because the on-load read receipt belongs to one session. The PR adds an off-by-default owner switch app_settings_set {\"setting\":\"skills_lock_pairing\",\"enabled\":true} (shown as skillsLockPairingEnabled). Pairing reads are keyed pairingId -> skill id -> {version, hash, atMs}; a fresh session of the same pairing passes only with ttl > 0, matching list version, matching content hash when the receipt carried one, and age < 24h. Default stays off so the existing host security proof (a fresh verified session on the same token is refused) keeps passing. Korean keywords: skills-lock, 스킬 락, 페어링, 24시간, TTL, 옵트인, 기본 꺼짐, mcp-session-id, 세션, stateless, REFUSED[skills-lock], pairingId, listVersion, content hash, 해시, revoke, rotate, intent-lock, 30분, 재무장, app_settings_set, skills_lock_pairing.",
+  "steps": [
+    "START HERE - public text hygiene: neutral wording only (the owner / the repository owner), no private-core path or parameter, no chat quote, no secret value; a refused push is reported, not routed around. Then follow this rule and read its -howto for exact files, commands and test counts.",
+    "TRIGGER: a stateless MCP wrapper opens a new mcp-session-id per call and every call is refused with REFUSED[skills-lock]. ACTION: offer an off-by-default owner switch: app_settings_set {\"setting\":\"skills_lock_pairing\",\"enabled\":true} (persisted; app_settings_get shows skillsLockPairingEnabled). Never default it on: the existing security proof requires that a fresh verified session on the same token is refused after another session read on-load and that an isolated session does not inherit the read; default-on pairing TTL breaks that guarantee.",
+    "TRIGGER: you key and expire a pairing receipt. ACTION: key pairing reads as pairingId -> skill id -> {version, hash, atMs}. A fresh session of the same pairing passes skills-lock only while skillsLockPairingTtlMs > 0, version equals the current required list version, hash equals the list content hash when the receipt carried one, and age < 24h. 23:59:59 passes; 24:00:00 and 24:00:01 expire (REFUSED[skills-lock]). A different pairingId (other token/device) is refused. A list version change or content hash change is refused immediately. Token revoke/rotate or opt-in off deletes the pairing read at once. A session with no pairing binding gets no pairing receipt.",
+    "TRIGGER: you keep intent-lock and subscribe working. ACTION: intent-lock (3-word skill search, 30-minute idle re-arm) and the subscribe step stay per session; nothing is shared between pairings.",
+    "TRIGGER: you compare with the earlier pairing/skills-lock skill. ACTION: appbot-mcp-pairing-and-session-gates describes the 5-minute one-time owner pairing code and the per-session skills-lock baseline; PR #1732 adds the off-by-default 24h pairing-level receipt on top and never weakens the per-session proof.",
+    "TRIGGER: you bind a session to a pairing. ACTION: McpDispatcher binds a verified session to the authenticated caller's pairingId (ClientRegistry.pairingIdFor(token)); phone-served reads and gateway gate_receipt frames for that session mirror to the pairing read. ClientRegistry.revoke/rotate call gate.clearPairing(pairingId). Turning the setting off also forgets every pairing read (setSkillsLockPairingTtl(0) clears).",
+    "TRIGGER: you verify the change. ACTION: pure JVM units SkillsLockPairingTtlTest + RequiredSkillsGateTest + McpActionGateTest + GateReceiptRejectionTest + SkillLockRemedyTest = 64 tests, 0 failures: 23:59:59 passes; 24:00:00 and 24:00:01 expire; version and hash change invalidate; other pairing blocked; unbound session blocked; revoke clears; opt-in off clears; intent-lock stays per session; gateway receipt mirrors to the pairing. JVM host proofs: gate 6/6 replay, sessions 8/8, dispatch 20/20, receipts 13/13, pairing 11/11 (new skills-lock-pairing-proof.py, run from host-receipts-proof.py so the existing JVM host gate proof CI job covers it; QA route POST /admin/pairing-ttl in jvmhost).",
+    "TRIGGER: you write the follow-up. ACTION: the window can later narrow to the a11y input-field path and the ongoing on-screen conversation instead of the full pairing + list version scope. Say plainly that a pairing TTL is a narrower guarantee than a per-session receipt.",
+    "NAVIGATION: rules -> skills-lock-pairing-24h-ttl; files, setting names, proof scripts and test list -> skills-lock-pairing-24h-ttl-howto; related skill lock -> harness-source-edit-requires-skill-lock, appbot-mcp-pairing-and-session-gates (5-minute one-time pairing code and per-session skills-lock baseline), appbot-mcp-gateway; map -> android-appbot-evening-hardening-20261231."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read skills-lock-pairing-24h-ttl",
+      "expect": "opt-in 24h skills-lock pairing TTL rules and invalidation",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read skills-lock-pairing-24h-ttl-howto",
+      "expect": "files, setting names, proofs and tests for PR #1732",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read harness-source-edit-requires-skill-lock",
+      "expect": "related skill lock rule",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "skills-lock",
+    "pairing",
+    "TTL",
+    "24h",
+    "opt-in",
+    "skills_lock_pairing",
+    "skillsLockPairingEnabled",
+    "REFUSED[skills-lock]",
+    "mcp-session-id",
+    "stateless",
+    "pairingId",
+    "listVersion",
+    "content-hash",
+    "revoke",
+    "rotate",
+    "intent-lock",
+    "app_settings_set",
+    "McpActionGate",
+    "t1",
+    "스킬 락",
+    "페어링",
+    "24시간",
+    "옵트인",
+    "기본 꺼짐",
+    "세션",
+    "해시",
+    "즉시 무효",
+    "스킬 잠금",
+    "core"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/McpActionGate.kt",
+    "android-appbot/app/src/main/java/**/appbot/McpDispatcher.kt",
+    "android-appbot/app/src/main/java/**/appbot/ClientRegistry.kt",
+    "android-appbot/app/src/main/java/**/appbot/AppSettingsTools.kt",
+    "android-appbot/app/src/main/java/**/appbot/ClientSessions.kt",
+    "android-appbot/scripts/skills-lock-pairing-proof.py",
+    "android-appbot/scripts/host-receipts-proof.py"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

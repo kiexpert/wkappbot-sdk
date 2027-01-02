@@ -1,0 +1,65 @@
+{
+  "id": "android-native-bundled-tool-bridge-howto",
+  "app": "wkappbot-sdk",
+  "title": "exec wkhippo howto: PR #1734 15 files (+590/-18), libwkhippo.so compile flags, HippoBroker socket wire, HippoCore verbs and refusal text, ExecTool DIRECT_BUNDLED setOf(gh,wkhippo), audit verb-only, limits (20/100, 200-char snippet, 400 files, 16 MiB), tests 8/8 + 11/11 + 16/16 + 52/52 emulator, CI 33 pass 0 fail 9 skip, merged 2026-12-31 20:03 KST",
+  "title_ko": "exec wkhippo howto (파일·명령·한계·테스트)",
+  "desc": "T2 howto for android-native-bundled-tool-bridge. PR #1734 (branch feat/bundle-wkhippo-20261231, head 7bab82b239df9379c755920f94ac3bdf159956a9, merged 2026-12-31 20:03 KST): the 15-file table, what bin/wkhippo.sh and bin/wkhippo.cmd really are, the compile and bridge steps, the verb table and refusal message, visible-file rule, limits, local and emulator test results, CI 33 pass / 0 fail / 9 skip, and the honest limits.",
+  "steps": [
+    "PR #1734 FACTS: https://github.com/kiexpert/wkappbot-sdk/pull/1734, branch feat/bundle-wkhippo-20261231, base main e9578e2f, head 7bab82b239df9379c755920f94ac3bdf159956a9, MERGED 2026-12-31 20:03 KST, 15 files +590/-18: HippoCore.kt (new 195 lines), HippoBroker.kt (new 63), ExecTool.kt (+13/-5), ShellTool.kt (+3/-3), PhoneShell.kt (+4/-2), runtimes/wkcli.c (+12/-3), runtimes/prepare.py (+5), scripts/wkcli-test.py (+25/-1), scripts/small-tools/tools-ci.py (+20/-2), app/src/test/java/**/appbot/HippoCoreTest.kt (new 172), ExecHippoRouteTest.kt (new 70), ExecGhRouteTest.kt (+2/-2), PhoneShellTest.kt (+1), android-appbot/README.md (+1 paragraph), CHANGELOG.md (+4).",
+    "SHIM INVESTIGATION: bin/wkhippo.sh on main: SELF=$(basename \"$0\" .sh); exec powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"${DIR}/wkwrap.ps1\" \"$SELF\" \"$@\". bin/wkhippo.cmd: C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe ... wkwrap.ps1 %~n0 %*. wkwrap.ps1 is not in the public tree; ExecTool.NOT_INSTALLED = {\"pwsh\",\"powershell\",\"py\",\"npm\",\"npx\"} already refuses exec pwsh; the real wkhippo reads Windows harness data (.wkharness, hippo-index.db, studied index) that does not exist on Android. Conclusion: the shim cannot be bundled and run on Android; the minimal alternative reads the app's own session files files/sessions/<client>/<sessionId>.jsonl (Claude Code transcript shape, SessionLog.kt).",
+    "BRIDGE DETAILS: runtimes/prepare.py compiles runtimes/wkcli.c with -DWKCLI_NAME=\"wkhippo\" -DWKCLI_ENV=\"WKHIPPO_SOCKET\" to libwkhippo.so, index tools[abi][\"bin/wkhippo\"]=\"libwkhippo.so\" + toolFiles -> RuntimeHost.prepare() makes files/runtimes/bin/wkhippo link and RuntimeHost.bundledTool(ctx,\"wkhippo\"). HippoBroker.kt: same abstract socket wire as CliBroker.kt (NUL-separated args, 0/1 status + UTF-8 text), peer uid check, 4 concurrent, reuses CliBroker.readArgs/writeReply; socket name passed via WKHIPPO_SOCKET in ShellTool.run/runProgram/childEnvironment. PhoneShell.linkPrograms adds shell-bin/wkhippo -> libwkhippo.so. ExecTool.DIRECT_BUNDLED = setOf(\"gh\",\"wkhippo\").",
+    "VERBS: wkhippo help (usage); wkhippo stats (per client and total: sessions, bytes, rows, toolUse, toolResult, may be truncated); wkhippo list [--limit N] [--offset N] (newest first: client, file, bytes, rows, modifiedAt; default 20, max 100, nextOffset); wkhippo search <words...> [--limit N] (case-insensitive substring; default 20, max 100 results; snippet 200 chars; 400 files / 16 MiB cap; truncated). Any other verb: 'wkhippo on this phone is read-only and refused that verb: use help | stats | list | search.' exit 1. Visible files: files/sessions/<client>/<name>.jsonl with owner sidecar (<id>.owner, rotation <id>.<n>.jsonl) only; SessionTools.ownerFileFor reused; secret values already masked by SessionLog at write time.",
+    "TOKEN PATH: wkhippo is outside the gh-only branch of runBundled (if b.name == \"gh\"), so Owner Git token resolution, injection and socket are never touched (ghToken null). Audit summary bundledSummary keeps only the verb (search query words are not logged).",
+    "TESTS: kotlinc + JUnit host: HippoCoreTest 8/8 (hidden rule, list paging, search/limit/snippet, stats, refusal, empty folder), ExecHippoRouteTest + ExecGhRouteTest 11/11, PhoneShellTest.nohupAndWkappbotPointAtTheInstalledApk PASS (5 shell kill/setsid cases fail on the host for unrelated reasons). C client: scripts/wkcli-test.py (cc) 16/16 - wkappbot 12 + wkhippo 4. Python: tools-ci.py self-check 'PASS: every linked name has a row (21 names, 22 rows)'; runtimes/prepare.py selftest PASS. Harness gate: wkharness-lite.sh pre passes wkhippo list|stats|search|help|remember (exit 0), rm -rf / refused exit 2.",
+    "CI at head 7bab82b2: 33 pass / 0 fail / 9 skip (planned skips), MERGEABLE before merge. Build debug APK includes gradle testDebugUnitTest with HippoCoreTest/ExecHippoRouteTest; android-small-tools apk (NDK libwkhippo.so + readelf 0 faults); emulator rows 52/52 on API 31/34/36: wkhippo help && wkhippo stats succeeds, wkhippo remember/delete refused exit 1, direct bundled exec wkhippo stats succeeds (\"bundled\":\"wkhippo\", 1 session, 105 rows). Security scans Gitleaks/TruffleHog/Tracked name pass. The PR body records that git push was refused by the push-owner-gate and the branch was created by Git Data API at the time (a later policy change reports a refused push instead of routing around it).",
+    "HONEST LIMITS: no desktop index/verbs (trace/recall/foresee/studied/pending/roots); reads the app session folder as the app uid and does not filter claimed files by caller key (sidecar-less hidden); not verified on a physical device - emulator CI + unit tests only.",
+    "NAVIGATION: rules -> android-native-bundled-tool-bridge; this howto; related -> appbot-focusless-and-wkadb, agent-cmd-parallel-sectors-and-gates; map -> android-appbot-evening-hardening-20261231."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read android-native-bundled-tool-bridge-howto",
+      "expect": "files, verbs, limits, tests and CI for PR #1734",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read android-native-bundled-tool-bridge",
+      "expect": "rule statement",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-focusless-and-wkadb",
+      "expect": "existing AppBot Android bundled patterns",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "wkhippo",
+    "howto",
+    "bundled-tool",
+    "HippoBroker",
+    "HippoCore",
+    "libwkhippo.so",
+    "wkcli-test.py",
+    "tools-ci.py",
+    "DIRECT_BUNDLED",
+    "t2",
+    "wkhippo howto",
+    "번들 도구 howto",
+    "읽기 전용",
+    "세션 기록"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/HippoCore.kt",
+    "android-appbot/app/src/main/java/**/appbot/HippoBroker.kt",
+    "android-appbot/app/src/main/java/**/appbot/ExecTool.kt",
+    "android-appbot/runtimes/wkcli.c",
+    "android-appbot/runtimes/prepare.py",
+    "android-appbot/scripts/wkcli-test.py"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

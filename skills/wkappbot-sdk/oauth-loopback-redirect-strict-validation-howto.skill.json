@@ -1,0 +1,64 @@
+{
+  "id": "oauth-loopback-redirect-strict-validation-howto",
+  "app": "wkappbot-sdk",
+  "title": "OAuth loopback strict validation howto: PR #1727 files (5 files, +222/-10), phone LOOPBACK regex and 1024..65535 port, label rules, gateway isLoopbackCallback raw prefix + canonical equality, 40-vector test (6 loopback + 4 https allowed, 30 refused), false accept 10 -> 0, gateway node suite command",
+  "title_ko": "OAuth 루프백 엄격 검증 howto (정규식·40벡터·파일·명령)",
+  "desc": "T2 howto for oauth-loopback-redirect-strict-validation. Paste-ready facts from PR #1727 (branch feat/oauth-codex-loopback-redirect-20261231, head 71c1e97af97d9fce6c7e376bb529c7735212a638, open on 2026-12-31): changed files and line counts, the exact phone regex LOOPBACK and port check, the gateway isLoopbackCallback() steps and redirectLocation export, the 40-vector regression list, the locally run gateway node suites, and the CI result (28 SUCCESS / 0 FAIL / 9 SKIPPED).",
+  "steps": [
+    "PR #1727 FACTS (2026-12-31): https://github.com/kiexpert/wkappbot-sdk/pull/1727, branch feat/oauth-codex-loopback-redirect-20261231, head 71c1e97af97d9fce6c7e376bb529c7735212a638 (two commits: 9040269e phone rule, 71c1e97a gateway raw + canonical), OPEN, 5 files +222/-10: android-appbot/app/src/main/java/**/appbot/OAuthClientRules.kt (+28/-6), ChatGptOAuth.kt (+2/-1), app/src/test/java/**/appbot/OAuthClientRulesTest.kt (+73), android-appbot/cloudflare-gateway/src/index.js (+31/-2), android-appbot/cloudflare-gateway/test/gateway-test.mjs (+88/-1).",
+    "PHONE RULE: private val LOOPBACK = Regex(\"^http://(127[.]0[.]0[.]1|localhost):([1-9][0-9]{3,4})(/callback(?:/[A-Za-z0-9_-]{8,64})?)$\"); loopback(uri) = LOOPBACK.matchEntire(uri) != null and group 2 toIntOrNull() in 1024..65535. redirectAllowed(uri) = the four existing callbacks OR loopback(uri). label(redirect, clientName): host claude.ai/claude.com -> Claude, chatgpt.com -> ChatGPT, loopback(redirect) -> '<clean clientName> (local)' or 'Local CLI' when empty, else the existing fallback.",
+    "GATEWAY isLoopbackCallback(value) (src/index.js): reject if /[\\s\\u0000-\\u001f\\u007f\\\\#]/ matches; cut = value.indexOf('?'); raw = cut < 0 ? value : value.slice(0, cut); match LOOPBACK_PREFIX (same regex); port 1024..65535; u = new URL(value) in try/catch; require u.protocol === 'http:', !u.username, !u.password, !u.hash, u.hostname === m[1], u.port === m[2], u.pathname === m[3], u.origin + u.pathname === raw. redirectLocation(value, upstream) calls isLoopbackCallback first, maps iss === upstream to the Worker origin, returns loopback.toString(); otherwise the old https Claude/ChatGPT logic. redirectLocation is a named export so the test calls it directly.",
+    "40-VECTOR REGRESSION (gateway-test.mjs, 'redirect location raw prefix and canonical equality: 40/40 vectors'): allowed 10 = 6 loopback (127.0.0.1 and localhost, /callback and /callback/<id>, ports 1024..65535) + 4 existing https callbacks; refused 30 = uppercase scheme/host, userinfo x2, :08080, :1023, :65536, backslash, CRLF/space/tab, 127.0.0.2, 0.0.0.0, 127.1, [::1], [::ffff:127.0.0.1], decimal IP, /callback/, /callback/abc, /callback/../evil, /callback/%2e%2e, #frag, /./callback, /callback/../callback, https loopback, no port, port 0, /evil, //callback, /callback/a/b. Output line: REDIRECT RESULT 40/40 (6 loopback + 4 https allowed, 30 refused). The old WHATWG-only logic accepted 10 of the 30 refused vectors; after the fix 0.",
+    "COMMAND: cd android-appbot/cloudflare-gateway && node --experimental-default-type=module test/gateway-test.mjs (CI job 'Gateway node suites (no deploy)' runs each test/<name>-test.mjs the same way; build-skills-index.mjs and node --input-type=module --check on src/*.js first). Local suite results with the fix: gateway 16 checks, skills 14, seat 8, relay-oauth 13, auth-vault, auth-vault-integration, devices 9/9, owner-probe 11/11, required-skills 29/29, qa 6/6, qwen 15/15, public-help 6/6, github-notice 7/7, settings 13/13; every src/*.js under the 400-line cap (index.js 269 lines).",
+    "CI at head 71c1e97a (2026-12-31): AppBot gateway tests PASS, Security Scan PASS, android-appbot-build PASS (Build debug APK etc.); rollup 28 SUCCESS / 0 FAIL / 9 SKIPPED. Status OPEN, not merged. Android unit tests (OAuthClientRulesTest) run inside the Build debug APK job (gradle testDebugUnitTest).",
+    "NAVIGATION: rules -> oauth-loopback-redirect-strict-validation; this howto; related AppBot Android skill -> appbot-android-dictation, appbot-mcp-gateway; map -> android-appbot-evening-hardening-20261231."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read oauth-loopback-redirect-strict-validation-howto",
+      "expect": "exact files, regex, 40 vectors and commands for the OAuth loopback rule",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read oauth-loopback-redirect-strict-validation",
+      "expect": "rule statement",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read android-appbot-evening-hardening-20261231",
+      "expect": "map of the eight evening PRs",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "oauth",
+    "howto",
+    "loopback",
+    "RFC-8252",
+    "OAuthClientRules",
+    "isLoopbackCallback",
+    "redirectLocation",
+    "gateway-test.mjs",
+    "40-vectors",
+    "canonical-equality",
+    "raw-prefix",
+    "t2",
+    "루프백 howto",
+    "OAuth 방법",
+    "40벡터",
+    "정규식",
+    "게이트웨이 테스트"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/OAuthClientRules.kt",
+    "android-appbot/cloudflare-gateway/src/index.js",
+    "android-appbot/cloudflare-gateway/test/gateway-test.mjs",
+    "android-appbot/app/src/test/java/**/appbot/OAuthClientRulesTest.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

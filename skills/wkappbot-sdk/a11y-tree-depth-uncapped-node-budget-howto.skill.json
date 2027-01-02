@@ -1,0 +1,59 @@
+{
+  "id": "a11y-tree-depth-uncapped-node-budget-howto",
+  "app": "wkappbot-sdk",
+  "title": "a11y tree depth howto: PR #1731 8 files (+185/-62), before/after caps per call site (32/40/24 -> node budget), A11yTreeWalkTest 8 tests (36/40/60/99/100/150-depth refs, cycle, shared child, budget edge), follow-up caps list, CI 27 SUCCESS, merged 2026-12-31 20:03 KST",
+  "title_ko": "a11y 트리 깊이 howto (전후 표·파일·테스트)",
+  "desc": "T2 howto for a11y-tree-depth-uncapped-node-budget. PR #1731 (branch fix/a11y-max-depth-99-20261231, head 5b474d54, merged 2026-12-31 20:03 KST): the exact before/after table for dumpTree, nodeToJson, matchNodes, writeNodeText, A11yLlmTools.walk, jsonNode, A11yInspect.build, WindowInventory.MAX_DEPTH and the McpServer schema; the 8 A11yTreeWalkTest cases; the a11y_click press() ladder note; the ambiguity that a11y_click(query) alone still takes clickByText.",
+  "steps": [
+    "PR #1731 FACTS: https://github.com/kiexpert/wkappbot-sdk/pull/1731, branch fix/a11y-max-depth-99-20261231, base main 596192a, head 5b474d54 (1 commit), MERGED 2026-12-31 20:03 KST, 8 files +185/-62: AppBotA11yService.kt (+24/-23), A11yLlmTools.kt (+46/-25), A11yInspect.kt (+10/-9), WindowInventory.kt (+7/-3), McpServer.kt (+1/-1), app/src/test/java/**/appbot/A11yTreeWalkTest.kt (+94, new), android-appbot/README.md (+2/-1), CHANGELOG.md (+1).",
+    "BEFORE -> AFTER TABLE: AppBotA11yService.dumpTree: default 32 + coerceIn(1, 32) -> default Int.MAX_VALUE + coerceAtLeast(1), budget 2000 kept. AppBotA11yService.nodeToJson: depth < maxDepth cut -> no cut except an explicit maxDepth argument, re-visited nodes skipped. AppBotA11yService.matchNodes: own recursive worker + default 32 -> reuses A11yLlmTools.walk, budget 2000 kept. AppBotA11yService.writeNodeText: depth > 32 cut -> no cut, budget 2000 + revisit skip. A11yLlmTools.walk: depth >= 40 cut, private -> no cut, internal, body is generic a11yTreeWalk (JVM test target), revisit skip. A11yLlmTools.jsonNode: depth < 40 && -> no cut, budget left + revisit skip. A11yInspect.build: depth < 40 -> no cut, MAX_NODES = 2500 + revisit skip. WindowInventory: MAX_DEPTH 24, default 12 -> MAX_DEPTH = MAX_NODES (600), default 600; MAX_NODES 600, MAX_EDGES 2400 kept. McpServer a11y_window_tree schema: maxDepth 0..24 -> 0..WindowInventory.MAX_DEPTH (600).",
+    "TEST COMMAND AND CASES: kotlinc + JUnit 4.13.2 on the host -> A11yTreeWalkTest 8 tests OK: full ref (0.0...) to a control under 36/40/60/99/100/150 wrapper layers; full visit of a 61-node deep tree; node budget exhausted exactly -> truncated, a 300-deep chain stops at budget 100; visit returns false -> early stop; null child slot keeps its index (ref 0.1.0); a cycle child is visited once and the walk ends; a shared child is visited once. Android files: no local SDK, gradle compile and testDebugUnitTest run in CI jobs Build debug APK / Emulator MCP checks / Security Scan.",
+    "A11Y_CLICK NOTE: a11y_click(query=\"Dot\") alone goes clickByText -> matchNodes (was cut at 32); with nth/ref/package it goes A11yLlmTools.click -> findMatches -> walk (was cut at 40), so both missed 36+ layer screens before. After the fix both reach the node. clickByText looks at the self -> parent chain for isClickable; when no ancestor is clickable and an overlay/sibling takes the touch, use a11y_click with nth/ref/package to take press() ladder (node -> clickable ancestor -> smallest clickable container containing the center -> gesture tap). press() ancestor search hops < 12 remains a follow-up.",
+    "SCOPE OUT (same kind of cap, follow-ups): AiWakeRunner.find and NoticeWaker.read depth > 40 (notice/wake feature, separate owner); YoutubeRotationRecovery depth > 30; WindowCapturePolicy.scan MAX_DEPTH = 60 (sensitive-field safety scan; an incomplete scan refuses capture - keep); A11yLlmTools.press() hops < 12.",
+    "CI at head 5b474d54: rollup 27 SUCCESS / 0 FAIL / 9 SKIPPED. Verified with gh pr view on 2026-12-31 21:30 KST.",
+    "NAVIGATION: rules -> a11y-tree-depth-uncapped-node-budget; this howto; related -> a11y-find, appbot-focusless-and-wkadb; map -> android-appbot-evening-hardening-20261231."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read a11y-tree-depth-uncapped-node-budget-howto",
+      "expect": "before/after table, test cases and files for PR #1731",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read a11y-tree-depth-uncapped-node-budget",
+      "expect": "rule statement",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read a11y-find",
+      "expect": "existing a11y find skill",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "a11y",
+    "howto",
+    "depth",
+    "maxDepth",
+    "node-budget",
+    "A11yTreeWalkTest",
+    "WindowInventory",
+    "truncated",
+    "t2",
+    "접근성 트리 howto",
+    "깊이 제한 howto",
+    "노드 예산"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/A11yLlmTools.kt",
+    "android-appbot/app/src/main/java/**/appbot/AppBotA11yService.kt",
+    "android-appbot/app/src/main/java/**/appbot/WindowInventory.kt",
+    "android-appbot/app/src/test/java/**/appbot/A11yTreeWalkTest.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

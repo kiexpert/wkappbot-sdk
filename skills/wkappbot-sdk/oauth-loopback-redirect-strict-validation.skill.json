@@ -1,0 +1,82 @@
+{
+  "id": "oauth-loopback-redirect-strict-validation",
+  "app": "wkappbot-sdk",
+  "title": "Strict RFC 8252 loopback redirect for local OAuth CLIs: one exact shape on the phone (OAuthClientRules.LOOPBACK, port 1024..65535, label '(local)') and raw-prefix + canonical-equality double validation in the Cloudflare gateway (WHATWG-only false accepts 10 -> 0, 40/40 vectors)",
+  "title_ko": "OAuth 로컬 CLI 루프백 리다이렉트 엄격 검증 (전화 규칙 + 게이트웨이 raw·canonical 이중 검사, false accept 10→0)",
+  "desc": "Rule skill from PR #1727 (head 71c1e97a). A local MCP CLI that signs in with an RFC 8252 loopback return address (http://127.0.0.1:<port>/callback or /callback/<id>) was refused with 400 invalid_redirect_uri because OAuthClientRules.redirectAllowed allowed only the four Claude/ChatGPT callbacks. The fix adds exactly one strict loopback shape beside them, keeps exact string equality at /authorize and /token, marks the display name '(local)' or 'Local CLI', and makes the Cloudflare gateway tunnel road check the raw prefix before the query plus WHATWG canonical equality (10 false accepts of 30 look-alikes before, 0 after, 40/40 vectors). Korean keywords: OAuth, 루프백, 리다이렉트, 로컬 CLI, 코드덱스, RFC 8252, 루프백 콜백, 게이트웨이, WHATWG URL, 정규화 우회, open redirect, localhost, 127.0.0.1, allowed redirect, invalid_redirect_uri, strict validation.",
+  "steps": [
+    "START HERE - public text hygiene: neutral wording only (the owner / the repository owner), no private-core path or parameter, no chat quote, no secret value; a refused push is reported, not routed around. Then follow this rule and read its -howto for exact files, commands and test counts.",
+    "TRIGGER: a local CLI registers an RFC 8252 loopback redirect (http://127.0.0.1:<port>/callback or /callback/<id>) and the phone OAuth server answers 400 invalid_redirect_uri. ACTION: add exactly one strict loopback shape to OAuthClientRules.redirectAllowed beside the four existing Claude/ChatGPT callbacks: ^http://(127\\.0\\.0\\.1|localhost):([1-9][0-9]{3,4})(/callback(?:/[A-Za-z0-9_-]{8,64})?)$ with the port in 1024..65535. Plain http only, host exactly 127.0.0.1 or localhost (lowercase), no leading-zero port, no userinfo, no query, no fragment, no trailing slash, no extra path segment. Exact string equality at /authorize and /token stays unchanged, so allowing the shape never relaxes which exact address a client may return to.",
+    "TRIGGER: a look-alike loopback address arrives. ACTION: refuse it. Refused forms: https loopback, any other host or address form (127.0.0.2, 0.0.0.0, 127.1, a decimal IP, [::1], [::ffff:127.0.0.1]), uppercase scheme or host, userinfo (user@host, host@evil), privileged/zero/leading-zero/out-of-range/missing port (:80, :443, :1023, :0, :65536, :08080, :+53682), query (?x=1), fragment (#frag), backslash, CR/LF/space/tab, /callback/, /callback/abc (shorter than 8 id chars), /callback/../evil, /callback/%2e%2e, /callback/a/b, //callback, and an id longer than 64.",
+    "TRIGGER: you choose the display name / label for a loopback client. ACTION: a loopback program never takes the bare Claude or ChatGPT name it might claim. OAuthClientRules.label() returns '<clean client name> (local)' (for example 'Codex (local)') or 'Local CLI' when the client name is empty; the four cloud callbacks keep Claude / ChatGPT as before. The consent card shows the loopback return address for ^https?://.",
+    "TRIGGER: the Cloudflare gateway tunnel road filters the redirect Location (redirectLocation in android-appbot/cloudflare-gateway/src/index.js). ACTION: never trust WHATWG URL normalization alone. isLoopbackCallback(value) must (1) reject any value containing whitespace, control characters, backslash or '#', (2) cut the raw prefix at the first '?' and match the same regex, (3) parse new URL(value) and require protocol http:, no username/password/hash, hostname/port/pathname equal to the regex groups, and origin + pathname === raw prefix (canonical equality). A WHATWG-only check accepted 10 of 30 look-alikes; raw + canonical gives 0 false accepts and 40/40 vectors (6 loopback + 4 https allowed, 30 refused). Map iss upstream -> Worker as for the other callbacks.",
+    "TRIGGER: you consider editing bridge.js or relay-oauth.js for loopback. ACTION: do not. A loopback DCR is not a Claude callback and its client id is appbot_..., so it skips relayHandle and is forwarded to the phone OAuth server; the phone's 302 Location reaches the client unchanged. relay-oauth.js only serves legacy rly_ relay grants; loopback must not be added there.",
+    "TRIGGER: you ask whether [::1] is allowed. ACTION: not in this rule - the local CLI's native loopback check accepts only 127.0.0.1 and localhost. Adding it later is a one-line regex change with its own tests.",
+    "TRIGGER: observed but not changed. ACTION: the phone caps registered OAuth clients at 20 with no expiry (a CLI doing DCR every login eventually hits 429 registration_limit); relayMetadata() does not advertise authorization_response_iss_parameter_supported or offline_access; /token for any non-Claude client is copied into the encrypted session store by the bridge. Report these as separate follow-ups.",
+    "NAVIGATION: rules -> oauth-loopback-redirect-strict-validation; exact files, regex, 40 vectors and commands -> oauth-loopback-redirect-strict-validation-howto; related -> appbot-android-dictation, appbot-mcp-gateway; map -> android-appbot-evening-hardening-20261231."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read oauth-loopback-redirect-strict-validation",
+      "expect": "strict RFC 8252 loopback rule for the phone and the gateway",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read oauth-loopback-redirect-strict-validation-howto",
+      "expect": "regex, 40 regression vectors, files and commands",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation",
+      "expect": "AppBot Android dictation context",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "oauth",
+    "loopback",
+    "redirect_uri",
+    "redirect",
+    "RFC-8252",
+    "local-cli",
+    "codex-cli",
+    "OAuthClientRules",
+    "invalid_redirect_uri",
+    "localhost",
+    "127.0.0.1",
+    "cloudflare-gateway",
+    "redirectLocation",
+    "isLoopbackCallback",
+    "WHATWG",
+    "canonical",
+    "false-accept",
+    "open-redirect",
+    "40-vectors",
+    "t1",
+    "OAuth 루프백",
+    "루프백 리다이렉트",
+    "리다이렉트",
+    "로컬 CLI",
+    "로컬 콜백",
+    "리다이렉트 URI",
+    "엄격 검증",
+    "게이트웨이",
+    "정규화",
+    "우회 거부",
+    "리다이렉트 허용목록",
+    "core"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/OAuthClientRules.kt",
+    "android-appbot/app/src/main/java/**/appbot/ChatGptOAuth.kt",
+    "android-appbot/app/src/test/java/**/appbot/OAuthClientRulesTest.kt",
+    "android-appbot/cloudflare-gateway/src/index.js",
+    "android-appbot/cloudflare-gateway/test/gateway-test.mjs"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

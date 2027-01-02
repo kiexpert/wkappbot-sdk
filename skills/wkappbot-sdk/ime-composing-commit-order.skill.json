@@ -1,0 +1,79 @@
+{
+  "id": "ime-composing-commit-order",
+  "app": "wkappbot-sdk",
+  "title": "IME composing commit order: ImeTextCommit.afterComposing runs beginBatchEdit -> finishComposingText -> commitText(text, 1) -> endBatchEdit (only when the editor accepted the batch, always closed in finally) so Korean composing text and its spacing survive caption insert and typeText(compose=false); compose=true stays setComposingText; open review finding about continuing the tool's own composition",
+  "title_ko": "IME 조합 확정 후 커밋 순서 (finishComposingText → commitText · 배치 편집 · 조합 소유권 주의)",
+  "desc": "Rule skill from PR #1737 (head fb38a076, open on 2026-12-31). InputConnection.commitText replaces the editor's composing region, so AppBotImeService.insertCaption (caption button) and typeText(compose=false) (ime_type, a11y_type fallback) overwrote a Korean word being composed and its spacing. The fix adds pure Kotlin ImeTextCommit.afterComposing: empty text is a no-op returning false; beginBatchEdit() -> finishComposingText() -> commitText(text, 1) -> endBatchEdit() only if the batch was accepted, closed in finally on any throw. compose=true stays setComposingText; deleteBefore/sendKey unchanged. Open review finding: continuing a composition the tool itself created with compose=false would double the text ('한한글'); track composition ownership. Korean keywords: IME, 한글 조합, 조합 확정, finishComposingText, commitText, setComposingText, beginBatchEdit, endBatchEdit, 배치 편집, 캡션 삽입, insertCaption, ime_type, typeText, 조합 영역, 덮어쓰기, 글자 두 번, 한한글, 조합 소유권, ImeTextCommit, Replay.",
+  "steps": [
+    "START HERE - public text hygiene: neutral wording only (the owner / the repository owner), no private-core path or parameter, no chat quote, no secret value; a refused push is reported, not routed around. Then follow this rule and read its -howto for exact files, commands and test counts.",
+    "TRIGGER: a caption insert or ime_type overwrites a Korean word being composed (and the spacing around it). ACTION: Android InputConnection.commitText replaces the current composing region. End the composing region first with one pure Kotlin helper, ImeTextCommit.afterComposing(text, beginBatchEdit, endBatchEdit, finishComposing, commit): if text is empty return false and touch nothing; batched = beginBatchEdit(); try { finishComposing(); return commit(text, 1) } finally { if (batched) endBatchEdit() }. Order is beginBatchEdit -> finishComposingText -> commitText(text, 1) -> endBatchEdit (only if the editor accepted the batch, always closed in finally on a throw).",
+    "TRIGGER: typeText(compose = true). ACTION: keep setComposingText unchanged for composition updates; never call finishComposingText there. Use afterComposing only in insertCaption and typeText(compose = false). Leave deleteBefore and sendKey alone - their composing contract is different.",
+    "TRIGGER: continuing a composition the tool itself created. ACTION: open review finding on PR #1737 at head fb38a076 (not yet fixed): ime_type may call compose=true '하', '한' then compose=false '한글'. On main commitText replaces the composing region and yields '한글'; with finishComposingText first it commits '한' then appends '한글' -> '한한글'. Track who created the composing region (set on typeText(compose=true); clear on commit, delete, key send, editor change): if it is the tool's own composition, use commitText replace (main behavior); otherwise finishComposingText first. Also main ime_type(\"\", compose=false) cleared the composing text and returned ok, while this PR does nothing and returns 'editor rejected text' - keep the cancel-composition meaning if that is intended.",
+    "TRIGGER: you test this. ACTION: call-order-only fakes miss the doubled-text case. Use a fake editor that really holds a composing region and compares the final text: (1) '한'(compose=true) then '한글'(compose=false) -> '한글'; (2) another app's '안녕' then caption insert -> '안녕' followed by the caption; (3) '한'(true) then ''(false) -> empty. Keep the existing order tests: JUnit ImeTextCommitTest 6 (order and batch, space/cursor preserved, empty no-op, editor rejects commit still finishes composing, batch rejected -> no endBatchEdit, commit throws -> finally batch end) and scripts/dictation-ime-sim/Replay.kt 20/20 (3 new cases; on main 17/20 - the 3 new cases fail). test-ime-recovery-sim.py compiles ImeTextCommit.kt too.",
+    "TRIGGER: checking the rest of the smart IME window. ACTION: Dictation*, Whisper*, VoiceHangulReview, WhisperImeReviewHint, the live strip and review UI never touch InputConnection or the archive; commitText/setComposingText are called only in AppBotImeService. insertCaption still runs asynchronously after the archiveIo check via ui.post, so a cursor move in between inserts at the current cursor (existing design); no automatic space is added (existing caption contract).",
+    "NAVIGATION: rules -> ime-composing-commit-order; files, test cases and review finding -> ime-composing-commit-order-howto; related -> appbot-android-dictation, hangul-ime-relay-architecture-and-sync-pattern; map -> android-appbot-evening-hardening-20261231."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read ime-composing-commit-order",
+      "expect": "IME composing commit order, batch edit and composition ownership caveat",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read ime-composing-commit-order-howto",
+      "expect": "files, tests, Replay cases and the open review finding for PR #1737",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation",
+      "expect": "existing AppBot Android dictation context",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "IME",
+    "finishComposingText",
+    "commitText",
+    "setComposingText",
+    "beginBatchEdit",
+    "endBatchEdit",
+    "ImeTextCommit",
+    "afterComposing",
+    "insertCaption",
+    "typeText",
+    "ime_type",
+    "composing",
+    "composing-region",
+    "commit-order",
+    "Korean",
+    "caption",
+    "Replay",
+    "double-text",
+    "smarty-ime",
+    "t1",
+    "한글 조합",
+    "조합 확정",
+    "조합 영역",
+    "캡션 삽입",
+    "배치 편집",
+    "덮어쓰기",
+    "글자 두 번",
+    "조합 소유권",
+    "스마트IME",
+    "스마트 IME",
+    "core"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/ImeTextCommit.kt",
+    "android-appbot/app/src/main/java/**/appbot/AppBotImeService.kt",
+    "android-appbot/app/src/test/java/**/appbot/ImeTextCommitTest.kt",
+    "android-appbot/scripts/dictation-ime-sim/Replay.kt",
+    "android-appbot/scripts/test-ime-recovery-sim.py"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

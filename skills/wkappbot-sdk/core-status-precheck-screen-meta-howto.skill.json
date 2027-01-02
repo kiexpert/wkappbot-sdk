@@ -1,0 +1,62 @@
+{
+  "id": "core-status-precheck-screen-meta-howto",
+  "app": "wkappbot-sdk",
+  "title": "core_status.precheck howto: PR #1735 16 files (+821/-2), the 8 precheck section keys, ScreenMetaWatch 200 ms debounce and 5 change kinds, mail 4 keys and forbidden-string tests, tests 10 + 15 + 1, CI 27 SUCCESS, head f4a15f52 open, 16-file list with line counts",
+  "title_ko": "core_status.precheck howto (8섹션 키·파일·테스트)",
+  "desc": "T2 howto for core-status-precheck-screen-meta. PR #1735 (branch feat/precheck-process-info-20261231, head f4a15f52cf7a2186d30b2c04deaaa793a5066d86, open on 2026-12-31): changed file list with line counts, precheck section keys and their source, the no-secret 0 B rules, ScreenMetaWatch event wiring, unit test counts, CI 27 SUCCESS / 0 FAIL / 9 SKIPPED, and the stated limits.",
+  "steps": [
+    "PR #1735 FACTS: https://github.com/kiexpert/wkappbot-sdk/pull/1735, branch feat/precheck-process-info-20261231, base main 3d17ba6a, head f4a15f52cf7a2186d30b2c04deaaa793a5066d86 (1 commit, force-updated after fixing 2 compile errors), OPEN on 2026-12-31, 16 files (+821/-2): PrecheckStatus.kt (new 198), ScreenMeta.kt (new 178), PrecheckStatusTest.kt (new 182), ScreenMetaCoreTest.kt (new 162), McpServer.kt (+3/-1), DeviceChecks.kt (+11), AiMailbox.kt (+9), BackgroundTasks.kt (+3), ProcBroker.kt (+5/-1), McpDispatcher.kt (+3), OwnerGitLoginStatus.kt (+7), OwnerGitWorkspace.kt (+29), AppBotA11yService.kt (+6), AndroidManifest.xml (+2), AiMailboxTest.kt (+22), CHANGELOG.md (+1).",
+    "PRECHECK SECTION KEYS: process {pid, processName, versionName, versionCode, play, abis, memory {heapMaxBytes, heapTotalBytes, heapFreeBytes, availMemBytes, totalMemBytes, lowMemory}, uptimeMs, startedAtEpochMs, startedElapsedRealtimeMs}; runtimeFiles {libwkcli, libwkhippo, libwksh, libwkpython, libwknode_run, libwkt_gh, wkhush, python3, node, gh}; children {waitingRuntimes, backgroundTasks, procPrograms, total}; permissions {accessibilityServiceEnabled, accessibilityServiceBound, canDrawOverlays, notificationPermissionGranted, shizukuInstalled, batteryOptimizationExempt}; mail {recipients, activeLeases, wakeTargetSet, queued}; skillsLock {listVersion, listRequired}; ownerGit {loginState: enrolled|expired|none}; display {displayIds, focusedPackage, focusedWindowId, displayId, imeVisible, imePackage, imeBounds, changes {count, lastKinds, lastAtElapsedMs}}. Source notes: process.versionName/Code from BuildConfig, play raw boolean; runtimeFiles from APK nativeLibraryDir and $HOME/bin or $HOME/.local/bin; children counts from BackgroundTasks/ProcBroker (semaphore limit 8); ownerGit precheckState maps RENEW_PENDING to expired; OwnerGitWorkspace.loginState reads local store only (no refresh, no prompt, no GitHub request).",
+    "SCREEN META: ScreenMeta.kt: data class ScreenMeta; object ScreenMetaCore {pick, changes, json}; ScreenMetaHistory (consecutive compare, 5 kinds: focus_changed, ime_visible, ime_hidden, ime_package_changed, ime_bounds_changed for height or position); process-global ScreenMetaWatch (200 ms debounce, snapshot off the main thread); ScreenMetaReader reads AccessibilityWindowInfo id/display/type/isFocused/isActive/bounds and candidate root packageName only. AppBotA11yService.kt (+6) calls ScreenMetaWatch.onWindowEvent(this) on TYPE_WINDOW_STATE_CHANGED and TYPE_WINDOWS_CHANGED. Display block: focused window first, active fallback; null / imeVisible=false when the a11y service is not bound; changes restart from baseline; lastAtElapsedMs uses elapsedRealtime.",
+    "ZERO-BYTE SECRET BOUNDARY: mail block keys only recipients, activeLeases, wakeTargetSet, queued (no token, session id, recipient id/name, message body, wake app/resource id/text); display block window metadata only - no node text, contentDescription, hint, editable content, keyboard suggestions, password fields; IME by OS window type TYPE_INPUT_METHOD only; ownerGit loginState three words; skillsLock listVersion public list version only; process app build info only; /health unchanged (no new info); precheck only on authenticated core_status.",
+    "TESTS: PrecheckStatusTest 10 (section keys, play flag, long name 120-char clamp, native file presence in temp dir, wkhush in bin/, python3/node/gh false when runtimes absent, children sum and negative clamp, 6 permission keys, mail 4 keys and forbidden strings wakeApp/wakeText/session/token/name/id/text absent, skillsLock/ownerGit/display 6 fields + changes + null, 8 section keys, ownerGit three-word mapping). ScreenMetaCoreTest 15 (focus+IME snapshot, no keyboard, focused beats active, active fallback, imeVisible true with unknown package, no windows, json 6 keys and forbidden text/suggestion/content/hint/password/editable/token/session absent, whitespace/long package 120 clamp, invalid bounds dropped, first snapshot baseline and same snapshot changes 0, focus change package/window/display, ime_visible/ime_hidden, ime_bounds_changed height/position, ime_package_changed, simultaneous kinds listed, history count/lastKinds/lastAtElapsedMs accumulate, new history no changes). AiMailboxTest +1 (recipientCount, activeLeaseCount, anyWakeTarget, queuedCount count only, no id/body).",
+    "CI at head f4a15f52: rollup 27 SUCCESS / 0 FAIL / 9 SKIPPED. Build debug APK (run 52938656158) PASS with gradle testDebugUnitTest --no-daemon (PrecheckStatusTest 10 + ScreenMetaCoreTest 15 + AiMailboxTest 1, JS core wkappbot_cli verbs, Build debug APK), Play + direct builds and the Play manifest proof PASS, JVM host gate proof PASS. Local host has no JDK/Gradle; unit tests run in CI.",
+    "LIMITS (as stated in the PR): libwkhippo had no bundled file in the public tree yet, so runtimeFiles.libwkhippo reports false by file check; display focus/IME fields are null / imeVisible=false when the accessibility service is not bound; changes is process-local and restarts from baseline; ownerGit.loginState is local stored state only. Review-only PR, not merged.",
+    "NAVIGATION: rules -> core-status-precheck-screen-meta; this howto; related -> appbot-focusless-and-wkadb, appbot-android-dictation; map -> android-appbot-evening-hardening-20261231."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read core-status-precheck-screen-meta-howto",
+      "expect": "precheck section keys, files, tests and CI for PR #1735",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read core-status-precheck-screen-meta",
+      "expect": "rule statement",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-focusless-and-wkadb",
+      "expect": "existing AppBot Android context",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "core_status",
+    "howto",
+    "precheck",
+    "ScreenMeta",
+    "ScreenMetaWatch",
+    "PrecheckStatusTest",
+    "ScreenMetaCoreTest",
+    "ime_bounds_changed",
+    "t2",
+    "프리체크 howto",
+    "core_status howto",
+    "8섹션",
+    "화면 메타"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/PrecheckStatus.kt",
+    "android-appbot/app/src/main/java/**/appbot/ScreenMeta.kt",
+    "android-appbot/app/src/main/java/**/appbot/McpServer.kt",
+    "android-appbot/app/src/test/java/**/appbot/PrecheckStatusTest.kt",
+    "android-appbot/app/src/test/java/**/appbot/ScreenMetaCoreTest.kt"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}
