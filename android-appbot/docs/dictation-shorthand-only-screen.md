@@ -22,17 +22,40 @@ Base: `#1798` head `00c739dc` (그 PR이 외부 ASR 옵트인 스위치 `dictati
 `ui/DictationShorthandPresentation.kt` (순수 Kotlin, `wkhush` 전용):
 
 - `recognized(row)` = `row.view.stable.trim()` — **확정된 한글 글자만**. `tentative`(추측)는 그리지 않는다.
-- `unreadToken(row, unassigned)` — 판독 전 음향 글리프의 **속삭토큰 막대**(`source.shorthand`의 실제 고정폭 글리프 문자, 최신 12글리프 = `MAX_TOKEN_GLYPHS`).
-  Base64url 등 인코딩이 아니라 화면에 그대로 그릴 글리프 문자를 돌려준다. `row.finished`거나
+- `unreadToken(row, unassigned)` — 판독 전 음향 글리프의 **속삭토큰 막대**(`source.shorthand`의 실제 글리프 문자, 최신 12글리프 = `MAX_TOKEN_GLYPHS`).
+  Base64url 등 인코딩이 아니라 화면에 그릴 글리프 문자를 그대로 돌려준다. `row.finished`거나
   `SourceState.ENDED`면 null. 인식된 글자가 있는 행에서는 절대 토큰을 내지 않는다.
+  **허용 9글자 밖의 문자가 그릴 구간(최신 12글리프)에 섞이면 null(아무것도 안 그림)** — 이전
+  `encodeAcoustic`(Base64url)이 9글자(`·▁▂▃▄⠁⠃⠇⡇`) 밖 문자에서 null을 돌려줘 아무것도 안 그리던
+  계약을 그대로 유지한다(`DictationShorthandPresentation.GLYPH_ALPHABET`).
 - `liveLine(row, unassigned)` — ① 인식된 글자가 있으면 **그 글자만**(토큰 중복 표시 없음),
   ② 없고 판독 전 글리프가 있으면 **글리프 막대만**, ③ 둘 다 없으면 `null`(아무것도 그리지 않음).
 
 > **r2303 회귀 수정**: 초기 `#1802` 구현은 `unreadToken()`이 `DictationChatPresentation.encodeAcoustic(...)`
 > Base64url 문자열(예: `8SIiIiIiIg`)을 돌려줘 라이브 화면에 속기 막대 대신 코드가 찍혔다.
-> 지금은 `glyphs.substring(start).takeLast(MAX_TOKEN_GLYPHS)`를 그대로 반환한다.
+> 지금은 `glyphs.substring(start).takeLast(MAX_TOKEN_GLYPHS)`를 그대로 반환하되, 그 절단 구간에
+> 허용 9글자 밖 문자가 있으면 null을 돌려준다(이전 `encodeAcoustic`과 같은 거부 계약).
 > `DictationChatPresentation.encodeAcoustic`/`CompactAcousticDisplayCodec`(Base64url)는 다른 순수 로직·
 > 전송/DB 경로에서 쓰는 기존 인코딩으로 남아 있으며 화면 렌더러는 호출하지 않는다.
+> 대변인 검수(`#1816` comment 8296951286) 보완 ①에 해당한다.
+
+### 9글자 고정폭 확인 상태 (`UNVERIFIED_ON_EMULATOR`)
+
+`FontFamily.Monospace`에서 `·▁▂▃▄⠁⠃⠇⡇` 9글자의 advance가 모두 같은지는 **컨테이너 호스트에서
+실측할 수 없어 `UNVERIFIED_ON_EMULATOR`** 다(Android SDK/에뮬레이터 없음, 순수 JVM 단위 테스트는
+Android 폰트 해석을 하지 못함). 대변인 검수 보완 ②에 해당한다.
+
+- 호스트에서 확인한 AOSP Android 14 폰트 사실(참고, 에뮬레이터 실측 아님):
+  `data/fonts/fonts.xml`의 `monospace` 패밀리는 `DroidSansMono.ttf` 하나뿐이고, AOSP `android14-release`의
+  `DroidSansMono.ttf`에는 `·`(U+00B7, advance 0.600em)만 있고 `▁▂▃▄`(U+2581–2584)와
+  `⠁⠃⠇⡇`(U+2801/2803/2807/2847) 8글자는 **누락**이다 → 프레임워크 폴백 폰트로 그려진다.
+  Google Fonts `NotoSansSymbols2-Regular.ttf`의 점자 4글자 advance는 0.700em로 모노(0.600em)와 다르다.
+  따라서 에뮬레이터에서 9글자 폭이 다를 가능성이 크며, 실측 전까지 "9글자 동일 폭"을 주장하지 않는다.
+- 실측 경로: `android-git-proof`의 `DictationLocalGitInstrumentation`
+  (`proveMonospaceGlyphAdvances`)가 에뮬레이터에서 `Paint(Typeface.MONOSPACE, 14sp, tnum, letterSpacing=0)`로
+  9글자 advance를 재서 `MEASURE_UNVERIFIED_ON_EMULATOR ... equal=true/false` 줄을 계측 결과 스트림과
+  logcat에 남긴다. 실행 잡: CI **"Private dictation Git Android UI + native archive (synthetic)"**.
+  이 값이 equal=false이면 고정폭 보장은 후속 수정(폰트/셀 폭 고정)이 필요하다.
 
 즉 "인식된 글자 옆에 (=토큰)"을 붙이던 이전 `liveTail` 합성 표시와 `(=code)` 괄호 장식,
 `(미확정 =code)` 접미사는 화면에서 사라졌다. 순수 로직 `DictationChatPresentation`/`DictationLiveRows`
@@ -95,8 +118,10 @@ Base: `#1798` head `00c739dc` (그 PR이 외부 ASR 옵트인 스위치 `dictati
 - 신규 `DictationShorthandPresentationTest` (순수 JVM): 판독 전 글리프→글리프 막대만(Base64url 코드
   `8SIiIiIiIg` 회귀 방지 포함), 인식된 글자→글자만
   (진행 글리프가 붙어 있어도 토큰 없음), `tentative` 추측 안 그림, `finished`/`ENDED` 토큰 없음,
-  미배정 진행 폴백, 12글리프 상한·최신 청크, 고정폭 계약(`FontFamily.Monospace` + `tnum` + `letterSpacing 0`),
+  미배정 진행 폴백, 12글리프 상한·최신 청크, **허용 9글자(`GLYPH_ALPHABET`) 밖 문자 혼입 시 null(아무것도 안 그림)·
+  이전 `encodeAcoustic`과 같은 허용 집합·절단 구간 단위 검사**, 고정폭 계약(`FontFamily.Monospace` + `tnum` + `letterSpacing 0`),
   스위치/토글 없음, 배지·그래프·리뷰·상태 문구 없음, 홈 compact 카드 속기 전용 소스 계약.
+  (9글자 폭 동일성은 위 `UNVERIFIED_ON_EMULATOR` — CI 계측 잡에서 실측 기록.)
 - `DictationGuidePresentationTest` 새 계약으로 갱신(경로/큐 문구 없음, 실패 안내만 유지).
 - `DictationWkhushOnlyDefaultTest`·`LiveModelTapOnlyTest` 소스 계약 갱신(스위치·화자 다운로드 행·`prepareSpeaker` UI 호출 없음).
 - 기존 순수 회귀(퓨전·클립링·카운터·라이브행·배지 등) 로컬 kotlinc 하네스에서 통과.

@@ -53,6 +53,55 @@ class DictationShorthandPresentationTest {
         assertFalse(src.contains("CompactAcousticDisplayCodec"))
     }
 
+    @Test fun glyphAlphabetIsExactlyTheNineShorthandGlyphsAndMatchesTheLegacyCodec() {
+        val nine = "·▁▂▃▄⠁⠃⠇⡇"
+        assertEquals(nine, GLYPH_ALPHABET)
+        assertEquals(nine, DictationShorthandPresentation.GLYPH_ALPHABET)
+        assertEquals(9, DictationShorthandPresentation.GLYPH_ALPHABET.length)
+        // The earlier Base64url acoustic codec rejected any character outside these nine (null).
+        // The glyph-bar path keeps exactly the same accepted alphabet.
+        for (glyph in nine) {
+            assertNotNull("legacy codec must accept $glyph",
+                DictationChatPresentation.encodeAcoustic(glyph.toString()))
+            assertEquals(glyph.toString(), DictationShorthandPresentation.unreadToken(
+                row(progress = progress(glyph.toString()))))
+        }
+        for (unknown in listOf("A", "a", "0", "9", "-", "_", "=", " ", "\n", "…",
+            "▅", "█", "⠿", "⠉", "가", "8SIiIiIiIg")) {
+            assertNull("legacy codec must reject $unknown",
+                DictationChatPresentation.encodeAcoustic(unknown))
+            assertNull("unreadToken must reject $unknown",
+                DictationShorthandPresentation.unreadToken(row(progress = progress(unknown))))
+            assertNull("liveLine must draw nothing for $unknown",
+                DictationShorthandPresentation.liveLine(row(progress = progress(unknown))))
+        }
+    }
+
+    @Test fun unknownGlyphCharacterMixedInIsRejectedAsNull() {
+        // Review item: encodeAcoustic returned null for any character outside the nine glyphs so
+        // nothing was drawn. The raw glyph bar must keep that check and return null as well.
+        for (mixed in listOf("▁X", "▁▂가", "▁ ▂", "▁▂▅", "▁⠿▂", "8SIiIiIiIg", "AQ",
+            "▁\n", "▁-▂", "▁=_▂", "▁▂▃▄⠁⠃⠇⡇·\u0000")) {
+            assertNull("unreadToken: $mixed",
+                DictationShorthandPresentation.unreadToken(row(progress = progress(mixed))))
+            assertNull("liveLine: $mixed",
+                DictationShorthandPresentation.liveLine(row(progress = progress(mixed))))
+        }
+        // The check covers the newest chunk that would be drawn (the same slice the Base64url
+        // path encoded): junk in an older chunk does not block the current chunk ...
+        assertEquals("▁▂", DictationShorthandPresentation.unreadToken(
+            row(progress = progress("▁X▁▂", listOf(2)))))
+        // ... while junk inside the drawn chunk rejects the whole bar.
+        assertNull(DictationShorthandPresentation.unreadToken(
+            row(progress = progress("▁▂X▁▂", listOf(2)))))
+        // The 12-glyph tail is the drawn slice: an unknown character inside it rejects the bar,
+        // and one older than the newest 12 is dropped before validation, as before.
+        assertNull(DictationShorthandPresentation.unreadToken(
+            row(progress = progress("▁".repeat(12) + "X"))))
+        assertEquals("▁".repeat(12), DictationShorthandPresentation.unreadToken(
+            row(progress = progress("X" + "▁".repeat(12)))))
+    }
+
     @Test fun recognizedTextIsShownAloneWithoutRepeatingItsToken() {
         // "그리고 인식된글자는 속삭토큰 표시 안해도됨": once text is recognized (stable),
         // the row shows that Hangul text alone — even if glyph progress is still attached.
@@ -128,6 +177,11 @@ class DictationShorthandPresentationTest {
         // The live shorthand line (dictationMemoStyle) and the updating Guide line both use it.
         assertTrue(header.substringAfter("fun dictationMemoStyle(").contains("dictationMonoStyle("))
         assertTrue(header.contains("style = dictationMonoStyle(MaterialTheme.typography.labelMedium)"))
+        // UNVERIFIED_ON_EMULATOR: this host JVM has no Android FontFamily.Monospace ("monospace"
+        // family = DroidSansMono.ttf plus framework fallback) and no emulator, so equal advance of
+        // the nine glyphs cannot be measured here. DictationLocalGitInstrumentation measures the
+        // nine advances with Typeface.MONOSPACE on the API 34 emulator in the CI job
+        // "Private dictation Git Android UI + native archive (synthetic)".
     }
 
     @Test fun dictationScreenHasNoSwitchOrDisplayToggle() {

@@ -55,6 +55,7 @@ class DictationLocalGitInstrumentation : Instrumentation() {
             automation.serviceInfo = info
             check(automation.serviceInfo.flags and AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS != 0)
             proveLiveProgressRow(app)
+            val glyphAdvanceLine = proveMonospaceGlyphAdvances(app)
             // Exercise the actual app records screen and confirmation controls, not a direct save call.
             val main = startActivitySync(Intent().setClassName(app, "kr.kivilab.appbot.MainActivity")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -114,12 +115,45 @@ class DictationLocalGitInstrumentation : Instrumentation() {
             check(blobs(repo, first) == initial)
             proveStreamingSave(app, repo, second)
             check(app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-            result.putString("stream", "\nPASS: local archive owner confirmation, cancel, real Android JNI Git object reopen, duplicate, history, review-only, privacy\nPASS: actual Android WAL snapshot writer progress and streamed >16MiB local Git commit\n")
+            result.putString("stream", "\nPASS: local archive owner confirmation, cancel, real Android JNI Git object reopen, duplicate, history, review-only, privacy\nPASS: actual Android WAL snapshot writer progress and streamed >16MiB local Git commit\n" + glyphAdvanceLine + "\n")
             finish(Activity.RESULT_OK, result)
         } catch (failure: Throwable) {
             result.putString("stream", "\nFAIL: local archive proof: ${failure.stackTraceToString()}\n")
             finish(Activity.RESULT_CANCELED, result)
         }
+    }
+
+    /**
+     * Compose `FontFamily.Monospace` resolves to `android.graphics.Typeface.MONOSPACE` (the framework
+     * "monospace" family). The shorthand bar expects the nine glyphs `·▁▂▃▄⠁⠃⠇⡇` to advance by the
+     * same width so an updating bar never jitters the line. The host toolchain has no Android font
+     * and no emulator, so equal advance is UNVERIFIED_ON_EMULATOR until this instrumentation, run on
+     * the API 34 emulator by the CI job "Private dictation Git Android UI + native archive
+     * (synthetic)", measures and records the actual advances with the row's 14sp monospace style.
+     * The measurement is reported as-is (equal true/false); it is not assumed.
+     */
+    private fun proveMonospaceGlyphAdvances(app: android.content.Context): String {
+        val glyphs = "·▁▂▃▄⠁⠃⠇⡇"
+        val sizePx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 14f,
+            app.resources.displayMetrics)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = android.graphics.Typeface.MONOSPACE
+            textSize = sizePx
+            fontFeatureSettings = "tnum"
+            letterSpacing = 0f
+        }
+        val advances = glyphs.map { glyph -> glyph to paint.measureText(glyph.toString()) }
+        val min = advances.minOf { it.second }
+        val max = advances.maxOf { it.second }
+        val equal = max - min <= 0.01f
+        val parts = advances.joinToString(" ") { (glyph, advance) ->
+            String.format(java.util.Locale.US, "%s=%.2fpx(U+%04X)", glyph.toString(), advance, glyph.code)
+        }
+        val line = String.format(java.util.Locale.US,
+            "MEASURE_UNVERIFIED_ON_EMULATOR mono glyph advances @14sp: %s min=%.2fpx max=%.2fpx equal=%s",
+            parts, min, max, equal)
+        android.util.Log.i("DictationLocalGitProof", line)
+        return line
     }
 
     /** Android recreates a screen at any time (theme, font size, memory). The forced consent is one CI request: after the
