@@ -6,6 +6,8 @@ on:
   push:
     paths:
       - 'scripts/npm-core-registry-check.sh'
+      - 'scripts/npm-web-lane.sh'
+      - 'scripts/npm-release-gate.sh'
       - '.github/npm-core-allowed-missing.txt'
       - '.github/workflows/npm-core-registry-check.yml'
 permissions:
@@ -20,6 +22,8 @@ jobs:
         with: { node-version: '20' }
       - name: Selftest (stubbed npm)
         run: bash scripts/npm-core-registry-check.sh --selftest
+      - name: Selftest of the web patch lane (made-up QA results)
+        run: bash scripts/npm-web-lane.sh selftest
       - name: Live check of the latest published wkappbot-code
         env:
           NPM_CHECK_TRIES: '2'
