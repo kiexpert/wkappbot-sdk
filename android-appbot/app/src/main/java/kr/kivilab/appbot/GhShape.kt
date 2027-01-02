@@ -100,8 +100,22 @@ internal object GhShape {
             kind == "issues" && n != null && tail == "comments" && method == "POST" && only("body") ->
                 listOf("git", "github", "comment", repo, JSONObject().put("pr_number", n).put("comment", fields.optString("body")).toString())
             kind == "issues" && n != null && tail == "labels" && method == "POST" && only("labels") &&
-                fields.optJSONArray("labels")?.length() == 1 ->
-                listOf("git", "github", "pr-label", repo, JSONObject().put("pr_number", n).put("label", fields.getJSONArray("labels").getString(0)).toString())
+                (fields.optJSONArray("labels")?.length() ?: 0) > 0 -> {
+                val labels = fields.getJSONArray("labels")
+                if (labels.length() == 1) listOf("git", "github", "pr-label", repo, JSONObject().put("pr_number", n).put("label", labels.getString(0)).toString())
+                else listOf("git", "github", "issue-labels", repo, JSONObject().put("issue_number", n).put("labels", labels).toString())
+            }
+            kind == "issues" && n != null && tail.startsWith("labels/") && method == "DELETE" && fields.length() == 0 -> {
+                // A path segment decodes `%XX` only: a literal `+` stays `+` (form decoding would turn it into a space).
+                val label = runCatching { java.net.URLDecoder.decode(tail.removePrefix("labels/").replace("+", "%2B"), "UTF-8") }.getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                label?.let { name -> made("issue-label-remove") { put("issue_number", n); put("label", name) } }
+            }
+            kind == "issues" && path.size == 3 && path[1] == "comments" && method == "PATCH" && only("body") -> id(2)?.let { comment ->
+                made("comment-update") { remove("body"); put("comment_id", comment); put("comment", fields.optString("body")) }
+            }
+            kind == "pulls" && n != null && path.size == 5 && path[2] == "comments" && path[4] == "replies" && method == "POST" && only("body") && id(3) != null ->
+                made("review-reply") { remove("body"); put("pr_number", n); put("comment_id", id(3)); put("comment", fields.optString("body")) }
             kind == "pulls" && path.size == 1 && method == "POST" -> made("pr-create")
             kind == "pulls" && n != null && tail == "" && method == "PATCH" -> made("pr-update") {
                 put("pr_number", n)

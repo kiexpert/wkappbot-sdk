@@ -31,4 +31,26 @@ class GitHubWriteToolsTest {
   assertNull(parse("rerun_workflow_job","""{"repo_full_name":"$repo","job_id":"123"}"""))
   assertNull(parse("rerun_workflow_job","""{"repo_full_name":"$repo","job_id":123,"token":"fake"}"""))
  }
+ @Test fun issueLabelsCommentEditAndReviewReplyRoutes() {
+  val add=parse("add_issue_labels","""{"repository_full_name":"$repo","issue_number":12,"labels":["bug","help wanted"]}""")!!
+  assertEquals("POST",add.method);assertEquals("/repos/a/b/issues/12/labels",add.route);assertEquals(200,add.expected)
+  assertEquals(2,add.body.getJSONArray("labels").length())
+  assertNull(parse("add_issue_labels","""{"repository_full_name":"$repo","issue_number":12,"labels":[]}"""))
+  assertNull(parse("add_issue_labels","""{"repository_full_name":"$repo","issue_number":12,"labels":[" "]}"""))
+  val remove=parse("remove_issue_label","""{"repository_full_name":"$repo","issue_number":12,"label":"c++ help/wanted"}""")!!
+  assertEquals("DELETE",remove.method);assertEquals("/repos/a/b/issues/12/labels/c%2B%2B%20help%2Fwanted",remove.route);assertEquals(200,remove.expected)
+  assertNull(parse("remove_issue_label","""{"repository_full_name":"$repo","issue_number":12,"label":" "}"""))
+  val edit=parse("update_issue_comment","""{"repo_full_name":"$repo","comment_id":55,"comment":"fixed"}""")!!
+  assertEquals("PATCH",edit.method);assertEquals("/repos/a/b/issues/comments/55",edit.route);assertEquals("fixed",edit.body.getString("body"))
+  assertNull(parse("update_issue_comment","""{"repo_full_name":"$repo","comment_id":55,"comment":" "}"""))
+  val reply=parse("reply_to_review_comment","""{"repo_full_name":"$repo","pr_number":7,"comment_id":99,"comment":"done"}""")!!
+  assertEquals("POST",reply.method);assertEquals("/repos/a/b/pulls/7/comments/99/replies",reply.route);assertEquals(201,reply.expected)
+  assertEquals("done",reply.body.getString("body"))
+  assertNull(parse("reply_to_review_comment","""{"repo_full_name":"$repo","pr_number":7,"comment_id":"99","comment":"done"}"""))
+  val replied=GitHubWriteTools.project(reply,JSONObject("""{"id":123,"html_url":"https://github.com/a/b/pull/7#discussion_r123"}"""))
+  assertEquals(123L,replied.getLong("id"));assertTrue(replied.getBoolean("success"))
+  assertEquals("https://github.com/a/b/pull/7#discussion_r123",replied.getString("url"))
+  val edited=GitHubWriteTools.project(edit,JSONObject("""{"id":55}"""))
+  assertTrue(edited.getBoolean("success"));assertEquals(55L,edited.getLong("id"))
+ }
 }

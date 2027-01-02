@@ -23,13 +23,14 @@ internal object GhCommentRule {
             return parts.filter { it.isNotBlank() }.joinToString("\n").ifEmpty { null }
         }
         if (tool == "github_add_comment_to_issue") return text(args, "comment", null)
+        if (tool == "github_update_issue_comment" || tool == "github_reply_to_review_comment") return text(args, "comment", null)
         if (tool == "github_add_review_to_pr") return text(args, null, "review")
         if (tool != "wkappbot_cli") return null
         val own = if (argv.firstOrNull() == "gh") GhShape.typed(argv) ?: return null else argv
         if (own.size != 5 || own.take(2) != listOf("git", "github")) return null
         val json = runCatching { JSONObject(own[4]) }.getOrNull() ?: return null
         return when (own[2]) {
-            "comment" -> text(json, "comment", null)
+            "comment", "comment-update", "review-reply" -> text(json, "comment", null)
             "pr-review" -> text(json, null, "review")
             else -> null
         }

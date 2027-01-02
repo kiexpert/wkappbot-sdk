@@ -105,4 +105,102 @@ class OutputBudgetTest {
         assertEquals(6000, OutputBudget.take("a11y_find", JSONObject())!!.budget)
         assertEquals(6000, OutputBudget.take("a11y_snapshot", JSONObject())!!.budget)
     }
+
+    /**
+     * Measured 2027-01-02 on 7.14.1004.2303: `exec gh pr list --json number,title,url --limit 30` was 6,453 bytes and
+     * came back with stdout cut mid-string at the 6,000 default. A gh JSON/API answer is a machine contract, like a11y_tree.
+     */
+    @Test fun ghJsonAndApiGetTheMachineDefaultAndAnExplicitBudgetStillWins() {
+        fun args(vararg w: String) = JSONObject().put("args", JSONArray(listOf(*w)))
+        assertEquals(OutputBudget.GH_JSON_DEFAULT, OutputBudget.take("wkappbot_cli", args("exec", "gh", "pr", "list", "-R", "o/r", "--json", "number,title"))!!.budget)
+        assertEquals(OutputBudget.GH_JSON_DEFAULT, OutputBudget.take("wkappbot_cli", args("exec", "gh", "issue", "view", "6", "-R", "o/r", "--json", "comments"))!!.budget)
+        assertEquals(OutputBudget.GH_JSON_DEFAULT, OutputBudget.take("wkappbot_cli", args("exec", "gh", "api", "repos/o/r/pulls"))!!.budget)
+        assertEquals(OutputBudget.GH_JSON_DEFAULT, OutputBudget.take("wkappbot_cli", args("exec", "gh", "-R", "o/r", "api", "repos/o/r/pulls"))!!.budget)
+        assertEquals(OutputBudget.GH_JSON_DEFAULT, OutputBudget.take("wkappbot_cli", JSONObject().put("args", "exec gh -R o/r pr view 1 --json comments"))!!.budget)
+        assertEquals(6000, OutputBudget.take("wkappbot_cli", args("exec", "gh", "pr", "list", "-R", "o/r"))!!.budget)
+        assertEquals(6000, OutputBudget.take("wkappbot_cli", args("exec", "gh", "pr", "view", "1", "--comments"))!!.budget)
+        assertEquals(1000, OutputBudget.take("wkappbot_cli", args("exec", "gh", "pr", "view", "1", "--json", "comments").put("budget", 1000))!!.budget)
+        assertEquals("wkappbot_cli", OutputBudget.take("wkappbot_cli", args("exec", "gh", "api", "x"))!!.tool)
+    }
+
+    private fun jsonCore(): (String) -> String = { input ->
+        val i = JSONObject(input); val text = i.getString("text"); val budget = i.getInt("budget")
+        val cut = if (text.trimStart().startsWith("[")) {
+            val all = JSONArray(text); val out = JSONArray()
+            for (k in 0 until all.length()) {
+                out.put(all.get(k))
+                if (OutputBudget.utf8Size(out.toString()) > budget - 120) break
+            }
+            out.put(JSONObject().put("cut", JSONObject().put("items", 1)).put("hint", "pass budget=<bytes> or keep=[terms] for more"))
+            out.toString()
+        } else OutputBudget.fallback(text, budget)
+        JSONObject().put("text", cut).toString()
+    }
+
+    private fun envelope(stdout: String) = JSONObject().put("ok", true).put("exitCode", 0).put("timedOut", false)
+        .put("stdout", stdout).put("stdoutTruncated", false).put("stderr", "").put("stderrTruncated", false)
+        .put("workDir", "/data/user/0/kr.kivilab.appbot/files/work/home/work").put("bundled", "gh").toString()
+
+    private fun rows(n: Int) = JSONArray().also { a -> for (k in 1..n) a.put(JSONObject().put("number", k)
+        .put("title", "긴 제목 $k " + "가".repeat(16)).put("url", "https://github.com/o/r/pull/$k")) }
+
+    /** The envelope stays one JSON object, stdout stays valid JSON, and stdoutTruncated tells the truth. */
+    @Test fun execGhJsonStdoutIsCutAsJsonNotMidString() {
+        val text = envelope(rows(30).toString())
+        assertTrue(OutputBudget.utf8Size(text) > 2000)
+        val out = OutputBudget.apply(OutputBudget.Request(2000, emptyList(), false, "wkappbot_cli"), result(text), jsonCore())
+            .getJSONArray("content").getJSONObject(0).getString("text")
+        assertTrue("kept ${OutputBudget.utf8Size(out)}", OutputBudget.utf8Size(out) <= 2000 + OutputBudget.MARKER_ALLOWANCE)
+        val env = JSONObject(out)
+        assertTrue(env.getBoolean("stdoutTruncated"))
+        assertTrue(env.getBoolean("ok"))
+        val parsed = JSONArray(env.getString("stdout"))
+        assertEquals(1, parsed.getJSONObject(0).getInt("number"))
+        val note = parsed.getJSONObject(parsed.length() - 1)
+        assertTrue(note.getString("hint").contains("budget="))
+    }
+
+    @Test fun plainTextStdoutGetsTheFooterAndKeepsTheEnvelope() {
+        val out = OutputBudget.apply(OutputBudget.Request(1200, emptyList(), false, "wkappbot_cli"),
+            result(envelope("line\n".repeat(400)))) { null }
+            .getJSONArray("content").getJSONObject(0).getString("text")
+        val env = JSONObject(out)
+        assertTrue(env.getBoolean("stdoutTruncated"))
+        assertTrue(env.getString("stdout").contains("[budget: kept the first"))
+        assertTrue(OutputBudget.utf8Size(out) <= 1200 + OutputBudget.MARKER_ALLOWANCE)
+    }
+
+    @Test fun ghJsonFlagsCoverJqTemplateAndEqualsForms() {
+        fun args(vararg w: String) = JSONObject().put("args", JSONArray(listOf(*w)))
+        for (flag in listOf(listOf("--jq", ".number"), listOf("-q", ".number"), listOf("--template", "{{.number}}"), listOf("--json=number,title"))) {
+            val words = listOf("exec", "gh", "pr", "list", "-R", "o/r") + flag
+            assertEquals(flag.toString(), OutputBudget.GH_JSON_DEFAULT, OutputBudget.take("wkappbot_cli", args(*words.toTypedArray()))!!.budget)
+        }
+    }
+
+    @Test fun bothStreamsOverBudgetAreCutFairlyAndMarked() {
+        val stdout = rows(40).toString()
+        val stderr = "경고 메시지 ".repeat(300)
+        val text = JSONObject().put("ok", true).put("exitCode", 1).put("timedOut", false)
+            .put("stdout", stdout).put("stdoutTruncated", false)
+            .put("stderr", stderr).put("stderrTruncated", false)
+            .put("workDir", "/w").put("bundled", "gh").toString()
+        val out = OutputBudget.apply(OutputBudget.Request(4000, emptyList(), false, "wkappbot_cli"), result(text), jsonCore())
+            .getJSONArray("content").getJSONObject(0).getString("text")
+        assertTrue("kept ${OutputBudget.utf8Size(out)}", OutputBudget.utf8Size(out) <= 4000 + OutputBudget.MARKER_ALLOWANCE)
+        val e = JSONObject(out)
+        assertTrue(e.getBoolean("stdoutTruncated")); assertTrue(e.getBoolean("stderrTruncated"))
+        val parsed = JSONArray(e.getString("stdout"))
+        assertEquals(1, parsed.getJSONObject(0).getInt("number"))
+        assertTrue("stdout starved: ${e.getString("stdout").length}", e.getString("stdout").length > 300)
+        assertTrue(e.getString("stderr").contains("[budget: kept the first"))
+    }
+
+    @Test fun anEnvelopeIsOnlySplitForTheCliTool() {
+        val text = envelope(rows(30).toString())
+        val kept = OutputBudget.apply(OutputBudget.Request(2000, emptyList(), false, "other"), result(text)) { _ ->
+            JSONObject().put("text", "{\"cut\":true}").toString()
+        }.getJSONArray("content").getJSONObject(0).getString("text")
+        assertTrue(JSONObject(kept).getBoolean("cut")) // another tool keeps the whole-text road
+    }
 }

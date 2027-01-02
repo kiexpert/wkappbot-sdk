@@ -1137,7 +1137,9 @@ class McpServer : Service() {
         val coreArgs = if (name == "wkappbot_cli") {
             val raw = a.opt("args")
             val argv = argvOf(raw)
-            if (argv.isEmpty()) return textResult("usage: wkappbot <command>", true)
+            if (argv.isEmpty()) return textResult(if (a.has("argv"))
+                "wkappbot_cli takes \"args\", not \"argv\": send {\"args\":[\"exec\",\"gh\",\"pr\",\"list\",\"-R\",\"owner/repo\"]} (array of strings, or one command string)"
+            else "usage: wkappbot_cli takes {\"args\":[...]} e.g. {\"args\":[\"exec\",\"gh\",\"pr\",\"list\",\"-R\",\"owner/repo\"]}", true)
             // No command form: answer with fixed text, so a path typed here is never echoed back by the core or "unsupported command".
             if (PcmProbePolicy.commandWords(argv) != null) return textResult("media_pcm_probe is an MCP tool; it has no command form", true)
             // Never pass credentials or extra inputs to the login harness.
@@ -1334,7 +1336,10 @@ class McpServer : Service() {
                     return ownerRefusal("Git changes require owner opt-in and the paired fixed Device Bridge OAuth connection", ownerAsk)
                 }
                 if (raw !is JSONArray || raw.length() !in 2..5 || (0 until raw.length()).any { raw.opt(it) !is String }) {
-                    return textResult("Git changes require typed string argv", true)
+                    val example = "{\"args\":[\"git\",\"${argv.getOrNull(1)}\"]}"
+                    return textResult(if (raw is String)
+                        "wkappbot git takes \"args\" as an array of strings, not one quoted string: send $example; nothing was run"
+                    else "usage: wkappbot git takes \"args\" as an array of strings: $example; nothing was run", true)
                 }
                 val reply = OwnerGitWorkspace.call(applicationContext, argv) { resolved ->
                     CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(resolved, null)) == null
@@ -1401,6 +1406,13 @@ class McpServer : Service() {
                     return textResult(if (how != null) "{\"ok\":true,\"pressed\":\"$how\"}" else "{\"ok\":false,\"error\":\"no skip-ad button in the active window\"}", how == null)
                 }
             }
+        }
+        if (name == "wkappbot_cli") {
+            val words = argvOf(a.opt("args"))
+            // A named MCP tool typed as a CLI verb: name the tool and its shape instead of the core's bare "unsupported command".
+            if (words == listOf("core", "status") || words == listOf("core_status"))
+                return textResult("core status is the core_status MCP tool, not a wkappbot_cli verb: call core_status with {}; " +
+                    "wkappbot_cli {\"args\":[\"version\"]} answers the app and core versions", true)
         }
         CoreHost.callTool(applicationContext, name, coreArgs.toString())?.let { s -> runCatching { JSONObject(s) }.getOrNull()?.let { return it } }
         if (name == "ime_type" || name == "ime_key") return imeCall(name, a)

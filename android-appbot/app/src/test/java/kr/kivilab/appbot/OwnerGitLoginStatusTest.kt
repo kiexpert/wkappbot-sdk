@@ -82,6 +82,9 @@ class OwnerGitLoginStatusTest {
         val endless = OwnerGitLoginStatus.facts(APP_USER, hasRefresh = false, expires = GitHubOwnerAuth.NEVER,
             refreshExpires = 0L, renewedAt = 0L, refresh = OwnerGitLoginStatus.Refresh.MISSING)
         assertEquals("never_expires", endless.getString("signInLasts"))
+        assertEquals("not_needed", endless.getString("refreshState"))
+        assertFalse(endless.getBoolean("hasRefreshToken"))
+        assertTrue(endless.getString("refreshNote").contains("never expires"))
         assertFalse(endless.has("expiresAt"))
         // A legacy PAT enrollment has no app sign-in facts to add; a damaged grant adds no zero timestamps.
         assertEquals(0, OwnerGitLoginStatus.facts(PAT, false, 0L, 0L, 0L, OwnerGitLoginStatus.Refresh.MISSING).length())

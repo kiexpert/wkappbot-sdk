@@ -635,6 +635,7 @@ github_read = {
 }
 github_write = {
     "github_add_comment_to_issue",
+    "github_add_issue_labels",
     "github_add_review_to_pr",
     "github_convert_pull_request_to_draft",
     "github_create_issue",
@@ -642,11 +643,14 @@ github_write = {
     "github_label_pr",
     "github_mark_pull_request_ready_for_review",
     "github_merge_pull_request",
+    "github_remove_issue_label",
     "github_remove_pull_request_reviewers",
+    "github_reply_to_review_comment",
     "github_request_pull_request_reviewers",
     "github_rerun_failed_workflow_run_jobs",
     "github_rerun_workflow_job",
     "github_update_issue",
+    "github_update_issue_comment",
     "github_update_pull_request",
 }
 for tool in tools:

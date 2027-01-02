@@ -51,9 +51,9 @@ internal object OwnerGitLoginStatus {
 
     fun renewDue(expires: Long, now: Long): Boolean = expires - now < RENEW_BEFORE_MS
 
-    /** The renewal state `git status` prints: [MISSING] when no refresh token is saved, [READY] when one waits for its due time. */
+    /** The renewal state `git status` prints: [MISSING] when no refresh token is saved, [READY] when one waits for its due time, [NOT_NEEDED] when the sign-in never expires. */
     enum class Refresh(val wire: String) {
-        MISSING("missing"), READY("ready"), RENEWED("renewed"), PENDING("pending"), REFUSED("refused")
+        MISSING("missing"), READY("ready"), RENEWED("renewed"), PENDING("pending"), REFUSED("refused"), NOT_NEEDED("not_needed")
     }
 
     /** Why the owner's sign-in is needed now, as a fixed code; null when no owner sign-in is needed. */
@@ -79,9 +79,13 @@ internal object OwnerGitLoginStatus {
     fun facts(credential: Credential, hasRefresh: Boolean, expires: Long, refreshExpires: Long,
               renewedAt: Long, refresh: Refresh): JSONObject = JSONObject().apply {
         if (credential != Credential.APP_USER) return@apply
+        // A sign-in without an end (GitHub named no expiry) needs no refresh token: saying "missing" beside
+        // "never_expires" read as a sign-in about to expire (measured 2027-01-02 on 7.14.1004.2303).
+        val endless = expires == GitHubOwnerAuth.NEVER
         put("signInLasts", lasting(expires, hasRefresh))
         put("hasRefreshToken", hasRefresh)
-        put("refreshState", refresh.wire)
+        put("refreshState", if (endless) Refresh.NOT_NEEDED.wire else refresh.wire)
+        if (endless) put("refreshNote", "this sign-in never expires, so no refresh token is needed")
         if (expires > 0 && expires != GitHubOwnerAuth.NEVER) put("expiresAt", expires)
         if (hasRefresh && refreshExpires > 0) put("refreshExpiresAt", refreshExpires)
         if (renewedAt > 0) put("lastRenewedAt", renewedAt)

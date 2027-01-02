@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot: exec gh / GitHub tool fixes
+
+- `exec gh` JSON stays valid JSON under the output budget: `wkappbot_cli exec gh ... --json|--jq|--template` and `gh api` get a 48,000-byte default (`OutputBudget.GH_JSON_DEFAULT`, measured: `pr list --json` with 30 rows was 6,453 B and lost its tail at 6,000); an explicit `budget`/`keep` still wins. When an exec result is still cut, each stream of the command envelope is trimmed on its own: JSON `stdout` keeps its syntax with the core's cut marker, plain text gets the budget footer, and `stdoutTruncated`/`stderrTruncated` become `true` (they used to stay `false` while `stdout` was cut mid-string).
+- `wkappbot_cli` answers common input mistakes with the exact shape: `{"argv":[...]}` names `args`; `{"args":"git status"}` names `{"args":["git","status"]}`; `{"args":["core","status"]}` points to the `core_status` MCP tool.
+- `wkappbot git status` prints `refreshState: "not_needed"` with `refreshNote` when `signInLasts` is `never_expires` (it printed `missing` beside `never_expires` and read as a sign-in about to lapse).
+- Four pending `github_*` writes are implemented: `github_add_issue_labels`, `github_remove_issue_label`, `github_update_issue_comment`, `github_reply_to_review_comment` (25 placeholders remain); the comment-skill rule covers the two comment writes.
+- `docs/guide/android-exec-gh.md` documents the budget, `--body-file` with base64-written work-folder files, the `git status` fields, the pending `github_*` list and monitoring without the container `gh`.
+
 ### Android AppBot: pure-token wkhush syllable decoder host (.wkdec)
 
 - The shipped `wkhush_only` dictation path can decode its own wkhush acoustic tokens into Hangul syllables through a host that **installs, verifies, calls and reports only**: strict `.wkdec` package and release-pin verification (`wkhush-decoder-release/1`), a canonical closed manifest, an atomic install root (`state.json`, monotonic high-water mark, verified `last_good` fallback/rollback, `incoming/` pickup), and a JNI contract to the private core decoder (`libwk_shorthand_jni.so`, `wkhush-decoder-abi/1`). Decoded syllables become the live row text and the archived final (`finals` counts them). No external ASR, sentence LM, dictionary or corrector is called.
