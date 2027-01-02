@@ -57,7 +57,8 @@ class AiRecipientKeepTest {
         assertTrue(box.peers().single { it.id == live }.listening)
         assertEquals("queued", box.send(null, sender, "답장", "s2").state)
         assertEquals("queued", box.send(null, waiting, "한 통 더", "w2").state)
-        assertEquals("기다리는 편지", box.receive(base, "local-waiting").first().text)
+        // a note to the pairing seat is readable by any session seat too, so pick the one addressed to this seat
+        assertTrue(box.receive(base, "local-waiting").any { it.text == "기다리는 편지" })
         // the idle session went first, and its old id says it expired
         assertEquals("recipient_expired", box.send(null, quiet, "늦음", "e1").state)
     }
