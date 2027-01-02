@@ -10,7 +10,7 @@ internal object GitHubTools {
     fun schemas(): List<JSONObject> = GitHubReadTools.schemas() + GitHubPrSearch.schema() + GitHubExtraReads.schemas() +
         GitHubWriteTools.schemas() + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() +
         GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas() + GitHubQueryReads.schemas() + GitHubPublicReads.schemas() +
-        GitHubAccountReads.schemas()
+        GitHubAccountReads.schemas() + GitHubReleaseReads.schemas()
 
     private val published by lazy {
         schemas().associate { it.getString("name") to it.getJSONObject("inputSchema").optJSONObject("properties") }
@@ -42,6 +42,7 @@ internal object GitHubTools {
             in GitHubQueryReads.names -> GitHubQueryReads.argv(name, a)
             in GitHubPublicReads.names -> GitHubPublicReads.argv(name, a)
             in GitHubAccountReads.names -> GitHubAccountReads.argv(name, a)
+            in GitHubReleaseReads.names -> GitHubReleaseReads.argv(name, a)
             in GitHubPendingTools.names -> GitHubPendingTools.argv(name)
             in GitHubWriteTools.names -> GitHubWriteTools.argv(name, a)
             else -> null

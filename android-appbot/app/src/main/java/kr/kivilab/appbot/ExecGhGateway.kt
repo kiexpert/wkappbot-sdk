@@ -25,17 +25,81 @@ internal object ExecGhGateway {
     private val NOT_RETURNED = setOf("connection", "content-length", "transfer-encoding", "keep-alive")
     private const val MAX_HEAD = 64 * 1024
 
-    /** Reads one request from [input], sends it with [send] and writes the answer to [output]; the connection then closes. */
+    /**
+     * Reads one request from [input], sends it with [send] and writes the answer to [output]; the connection then closes.
+     *
+     * On the phone a slow or flaky network used to end a call as `read unix @->.../gh.sock: read:` with empty stdout at
+     * gh: the gateway closed the connection, so gh saw a socket error instead of an answer (2027-01-02 concurrency
+     * notes). Now a GET/HEAD whose connection fails is tried once more, and an answer body that fails while it is read
+     * becomes a 502 JSON answer that names the host and the failure — unless it is a live event stream, which is still
+     * passed on as it arrives.
+     */
     fun exchange(input: InputStream, output: OutputStream, token: String, readOnly: Boolean, send: (Request) -> Response) {
         val request = runCatching { read(input, token) }.getOrNull() ?: return write(output, Response(400, "Bad Request", emptyList(), null), false)
         val (sent, refused) = runCatching { judged(request, readOnly) }.getOrElse { request to "the request could not be read" }
         if (refused != null) return write(output, Response(403, "Forbidden", listOf("Content-Type" to "application/json"),
             "{\"message\":\"AppBot did not send this: $refused\"}".byteInputStream()), false)
-        val response = try { send(sent) } catch (e: IOException) {
-            Response(502, "Bad Gateway", listOf("Content-Type" to "application/json"), org.json.JSONObject()
-                .put("message", "AppBot could not reach ${request.host} (${why(e)})").toString().byteInputStream())
+        val retry = sent.method == "GET" || sent.method == "HEAD"
+        val response = try {
+            readAnswer(trySend(send, sent, retry), request.host)
+        } catch (e: Exception) {
+            failure(request.host, e)
         }
         write(output, response, request.method == "HEAD")
+    }
+
+    /** GET and HEAD send nothing and may be sent again once; a write is never sent twice. */
+    private fun trySend(send: (Request) -> Response, request: Request, retry: Boolean): Response =
+        try {
+            send(request)
+        } catch (e: IOException) {
+            if (!retry) throw e
+            Thread.sleep(150)
+            send(request)
+        }
+
+    /** A JSON 502 answer for a request that could not be answered; the host and failure class only, never a URL. */
+    private fun failure(host: String, e: Throwable): Response = Response(502, "Bad Gateway",
+        listOf("Content-Type" to "application/json"),
+        org.json.JSONObject().put("message", "AppBot could not reach $host (${why(e)})").toString().byteInputStream())
+
+    /** Bodies read ahead up to this size; a larger answer (or an event stream) is passed on as it arrives. */
+    private const val ANSWER_LIMIT = 4 * 1024 * 1024
+    // The whole gh run is capped by ExecTool.TIMEOUT_SEC (30 s), so the 22 s HTTP read timeout here (and the 8 s
+    // connect timeout in ExecGhSocket) always leaves room to send the 502 answer before that hard stop; a
+    // text/event-stream answer is passed on as it arrives (its read timeout is the same 22 s, under the 30 s cap).
+
+    /**
+     * An answer whose body is read here first: a body that fails half way is still answered (502, host and reason)
+     * instead of dropping the connection on gh. A `text/event-stream` answer is never read ahead — `gh event listen`
+     * reads a stream that stays open and must see what has arrived.
+     */
+    private fun readAnswer(response: Response, host: String): Response {
+        val body = response.body ?: return response
+        if (response.headers.any { (k, v) -> k.equals("Content-Type", true) && v.lowercase().contains("text/event-stream") }) return response
+        val read = ByteArrayOutputStream()
+        val chunk = ByteArray(16 * 1024)
+        try {
+            while (read.size() <= ANSWER_LIMIT) {
+                val want = minOf(chunk.size, ANSWER_LIMIT + 1 - read.size())
+                val n = body.read(chunk, 0, want)
+                if (n < 0) break
+                read.write(chunk, 0, n)
+            }
+        } catch (e: IOException) {
+            runCatching { body.close() }
+            return failure(host, e)
+        } catch (e: RuntimeException) {
+            runCatching { body.close() }
+            return failure(host, e)
+        }
+        if (read.size() <= ANSWER_LIMIT) {
+            runCatching { body.close() }
+            return Response(response.status, response.reason, response.headers, read.toByteArray().inputStream())
+        }
+        // Larger than the read-ahead: what was read goes first, the rest is still streamed from the answer.
+        return Response(response.status, response.reason, response.headers,
+            java.io.SequenceInputStream(read.toByteArray().inputStream(), body))
     }
 
     private const val MAX_JUDGED = 1 shl 20
@@ -82,7 +146,7 @@ internal object ExecGhGateway {
     private val URLS = Regex("[a-z]+://\\S+")
 
     /** What a failed connection said (class, then host and errno); an address in it is cut, as it may carry a signed query. */
-    fun why(e: IOException): String {
+    fun why(e: Throwable): String {
         val said = generateSequence<Throwable>(e) { it.cause }.take(3).mapNotNull { it.message }.distinct().joinToString("; ")
         return (e.javaClass.simpleName + ": " + said.replace(URLS, "(address)")).take(300)
     }

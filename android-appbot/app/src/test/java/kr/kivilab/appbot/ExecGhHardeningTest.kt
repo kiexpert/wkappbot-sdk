@@ -83,6 +83,8 @@ class ExecGhHardeningTest {
         assertEquals("ends ghu_aa", kept.getString("stdout"))
         assertTrue(ExecGhAuth.mask(JSONObject().put("stderr", "exec: \"git\": executable file not found in \$PATH"), token)
             .getString("note").contains("-R owner/name"))
+        assertTrue(ExecGhAuth.mask(JSONObject().put("stderr", "unable to find git executable in PATH; please install git before retrying"), token)
+            .getString("note").contains("repos/OWNER/REPO/pulls"))
     }
 
     @Test fun aWriteIsKnownByWhatItDoesAndNeedsTheOwnersApproval() {

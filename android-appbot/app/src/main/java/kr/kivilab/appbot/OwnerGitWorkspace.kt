@@ -321,8 +321,10 @@ internal object OwnerGitWorkspace {
         val value = argv.getOrNull(3)
         val replace = argv.getOrNull(4)
         if (file != null && !OwnerGitPath.valid(file)) return bad("Use a file path relative to the selected Git checkout")
-        if (listOfNotNull(value, replace).any { '\u0000' in it || it.toByteArray(Charsets.UTF_8).size > OwnerGitPath.TEXT_BYTE_LIMIT })
-            return bad("Invalid or oversized text")
+        if (listOfNotNull(value, replace).any { '\u0000' in it }) return bad("Invalid text: a NUL character is not allowed")
+        listOfNotNull(value, replace).firstOrNull { it.toByteArray(Charsets.UTF_8).size > OwnerGitPath.TEXT_BYTE_LIMIT }?.let {
+            return bad("Oversized text: ${it.toByteArray(Charsets.UTF_8).size} bytes is over the ${OwnerGitPath.TEXT_BYTE_LIMIT}-byte limit for one git argument; split the file or write it in smaller edits")
+        }
         try {
             val state = prefs(ctx)
             val all = bindings(state)
@@ -379,6 +381,12 @@ internal object OwnerGitWorkspace {
                     3 -> file?.let { File(checkout, it) }?.takeIf { f -> f.isFile && f.canonicalFile.startsWith(checkout) }
                         ?.let { f -> runCatching { f.readBytes() }.getOrNull() }
                     else -> null
+                }
+                // file-edit: say which part failed (missing file, OLD not found, OLD matches more than once) before the native edit.
+                if (operation == 2 && file != null) {
+                    val target = File(checkout, file).takeIf { it.isFile && it.canonicalFile.startsWith(checkout) }
+                    OwnerGitEdit.refusal(file, target?.let { f -> runCatching { f.readBytes() }.getOrNull() },
+                        value ?: "")?.let { return bad(it) }
                 }
                 rules.check(verb!!, repository, branch, file, content, message = if (operation == 3) value else null)?.let { return bad(it) }
             }
@@ -456,6 +464,7 @@ internal object OwnerGitWorkspace {
                     val all = runCatching { bindings(prefs(ctx)) }.getOrNull() ?: return@apply
                     put("repository", all.selected()?.repo)
                     put("repositories", org.json.JSONArray(all.entries.map { it.repo }))
+                    all.selected()?.let { e -> OwnerGitBranch.stored(e.branch, e.exact)?.let { put("branch", it) } }
                 }
                 .putSignInFacts(ctx, renew)
                 .put("message", "The enrolled credential will be verified by GitHub when used.")

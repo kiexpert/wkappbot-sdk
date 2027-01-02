@@ -227,8 +227,13 @@ internal object ExecGhAuth {
             }
             if (result.has(name)) result.put(name, text)
         }
-        if ("executable file not found" in result.optString("stderr"))
+        val err = result.optString("stderr")
+        if ("executable file not found" in err)
             result.put("note", "this gh runs without git or other programs: name the repository with -R owner/name")
+        else if ("unable to find git executable" in err)
+            result.put("note", "this gh runs without git, so gh pr create cannot open a pull request: use " +
+                "exec gh api -X POST repos/OWNER/REPO/pulls -f title=... -f head=BRANCH -f base=main -F body=@pr-body.md " +
+                "(gh pr list|view|comment and gh api need no git)")
         return result
     }
 

@@ -116,6 +116,32 @@ internal object GhShape {
             }
             kind == "pulls" && n != null && path.size == 5 && path[2] == "comments" && path[4] == "replies" && method == "POST" && only("body") && id(3) != null ->
                 made("review-reply") { remove("body"); put("pr_number", n); put("comment_id", id(3)); put("comment", fields.optString("body")) }
+            // Review comments are addressed by comment id alone: /pulls/comments/{comment_id}[/reactions/{reaction_id}].
+            kind == "pulls" && path.size == 3 && path[1] == "comments" && id(2) != null && method == "PATCH" && only("body") ->
+                made("review-comment-update") { remove("body"); put("comment_id", id(2)); put("comment", fields.optString("body")) }
+            kind == "pulls" && path.size == 4 && path[1] == "comments" && path[3] == "reactions" && id(2) != null &&
+                method == "POST" && only("content") && fields.optString("content").isNotEmpty() ->
+                made("review-comment-reaction") { remove("content"); put("comment_id", id(2)); put("reaction", fields.optString("content")) }
+            kind == "pulls" && path.size == 5 && path[1] == "comments" && path[3] == "reactions" && id(2) != null && id(4) != null &&
+                method == "DELETE" && fields.length() == 0 ->
+                made("review-comment-reaction-remove") { put("comment_id", id(2)); put("reaction_id", id(4)) }
+            kind == "issues" && path.size == 4 && path[1] == "comments" && path[3] == "reactions" && id(2) != null &&
+                method == "POST" && only("content") && fields.optString("content").isNotEmpty() ->
+                made("issue-comment-reaction") { remove("content"); put("comment_id", id(2)); put("reaction", fields.optString("content")) }
+            kind == "issues" && path.size == 5 && path[1] == "comments" && path[3] == "reactions" && id(2) != null && id(4) != null &&
+                method == "DELETE" && fields.length() == 0 ->
+                made("issue-comment-reaction-remove") { put("comment_id", id(2)); put("reaction_id", id(4)) }
+            kind == "issues" && n != null && tail == "reactions" && method == "POST" && only("content") && fields.optString("content").isNotEmpty() ->
+                made("pr-reaction") { remove("content"); put("pr_number", n); put("reaction", fields.optString("content")) }
+            kind == "issues" && n != null && path.size == 4 && path[2] == "reactions" && id(3) != null &&
+                method == "DELETE" && fields.length() == 0 ->
+                made("pr-reaction-remove") { put("pr_number", n); put("reaction_id", id(3)) }
+            kind == "issues" && n != null && tail == "assignees" && method in listOf("POST", "DELETE") && only("assignees") -> {
+                val who = fields.optJSONArray("assignees")
+                if (who != null && who.length() > 0) made(if (method == "POST") "issue-assignees" else "issue-assignees-remove") { put("issue_number", n) } else null
+            }
+            kind == "issues" && n != null && tail == "lock" && method == "PUT" && only("lock_reason") -> made("issue-lock") { put("issue_number", n) }
+            kind == "issues" && n != null && tail == "lock" && method == "DELETE" && fields.length() == 0 -> made("issue-unlock") { put("issue_number", n) }
             kind == "pulls" && path.size == 1 && method == "POST" -> made("pr-create")
             kind == "pulls" && n != null && tail == "" && method == "PATCH" -> made("pr-update") {
                 put("pr_number", n)

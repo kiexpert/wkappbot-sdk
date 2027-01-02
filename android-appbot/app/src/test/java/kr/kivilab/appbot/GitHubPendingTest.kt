@@ -4,9 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 class GitHubPendingTest {
  @Test fun placeholdersNeverReportSuccessOrClaimNativeGit() {
-  assertEquals(25,GitHubPendingTools.names.size)
-  for (name in listOf("github_add_issue_labels", "github_remove_issue_label", "github_update_issue_comment", "github_reply_to_review_comment")) {
+  assertEquals(14,GitHubPendingTools.names.size)
+  for (name in listOf("github_add_issue_labels", "github_remove_issue_label", "github_update_issue_comment", "github_reply_to_review_comment",
+      "github_update_review_comment", "github_add_issue_assignees", "github_remove_issue_assignees",
+      "github_lock_issue_conversation", "github_unlock_issue_conversation",
+      "github_add_reaction_to_issue_comment", "github_add_reaction_to_pr", "github_add_reaction_to_pr_review_comment",
+      "github_remove_reaction_from_issue_comment", "github_remove_reaction_from_pr", "github_remove_reaction_from_pr_review_comment")) {
    assertTrue(name, name in GitHubWriteTools.names)
+   assertFalse(name, name in GitHubPendingTools.names)
+  }
+  for (name in listOf("github_list_releases", "github_get_release")) {
+   assertTrue(name, name in GitHubReleaseReads.names)
    assertFalse(name, name in GitHubPendingTools.names)
   }
   assertFalse(GitHubPrSearch.NAME in GitHubPendingTools.names)
@@ -21,6 +29,7 @@ class GitHubPendingTest {
   assertTrue(GitHubPendingTools.names.intersect(GitHubExtraReads.specs.keys).isEmpty())
   assertTrue(GitHubPendingTools.names.intersect(GitHubPublicReads.names).isEmpty())
   assertTrue(GitHubPendingTools.names.intersect(GitHubAccountReads.names).isEmpty())
+  assertTrue(GitHubPendingTools.names.intersect(GitHubReleaseReads.names).isEmpty())
   for(name in GitHubPublicReads.names) assertFalse(name in GitHubPendingTools.names)
   for(name in GitHubAccountReads.names) assertFalse(name in GitHubPendingTools.names)
  }

@@ -160,6 +160,48 @@ class ExecGhGatewayTest {
         assertFalse(failed, "signed-part" in failed || token in failed)
     }
 
+    @Test fun anAnswerBodyThatBreaksIsAnsweredWithABadGatewayNotASocketError() {
+        val out = ByteArrayOutputStream()
+        val broken = object : java.io.InputStream() {
+            var calls = 0
+            override fun read(): Int = -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (calls++ == 0) { val first = "{\"a\":".toByteArray(); first.copyInto(b, off); return first.size }
+                throw IOException("connection reset by peer")
+            }
+        }
+        val raw = "GET /repos/o/r HTTP/1.1\r\nHost: api.github.com\r\n\r\n"
+        ExecGhGateway.exchange(raw.byteInputStream(), out, token, true) {
+            ExecGhGateway.Response(200, "OK", listOf("Content-Type" to "application/json"), broken)
+        }
+        val answer = out.toString("ISO-8859-1")
+        assertTrue(answer, answer.startsWith("HTTP/1.1 502 Bad Gateway\r\n"))
+        assertTrue(answer, "AppBot could not reach api.github.com" in answer && "connection reset by peer" in answer)
+        assertFalse(answer, "HTTP/1.1 200" in answer || token in answer || "{\"a\":" in answer.substringAfter("\r\n\r\n"))
+    }
+
+    @Test fun aGetIsSentAgainOnceOnAConnectionFailureButAWriteIsNot() {
+        val seen = ArrayList<String>()
+        val out = ByteArrayOutputStream()
+        val raw = "GET /user HTTP/1.1\r\nHost: api.github.com\r\n\r\n"
+        ExecGhGateway.exchange(raw.byteInputStream(), out, token, true) {
+            seen += it.method
+            if (seen.size == 1) throw java.net.ConnectException("Failed to connect")
+            ExecGhGateway.Response(200, "OK", listOf("Content-Type" to "application/json"), "{\"login\":\"x\"}".byteInputStream())
+        }
+        assertEquals(listOf("GET", "GET"), seen)
+        assertTrue(out.toString("ISO-8859-1").startsWith("HTTP/1.1 200 OK\r\n"))
+        val posts = ArrayList<String>()
+        val out2 = ByteArrayOutputStream()
+        val write = "POST /repos/o/r/issues HTTP/1.1\r\nHost: api.github.com\r\nContent-Length: 2\r\n\r\n{}"
+        ExecGhGateway.exchange(write.byteInputStream(), out2, token, false) {
+            posts += it.method
+            throw java.net.ConnectException("Failed to connect")
+        }
+        assertEquals(listOf("POST"), posts)
+        assertTrue(out2.toString("ISO-8859-1").startsWith("HTTP/1.1 502 Bad Gateway\r\n"))
+    }
+
     @Test fun ghNeverHoldsTheSignInAndOnlyItsOwnProcessIsAnswered() {
         fun source(name: String) = java.io.File("src/main/java/kr/kivilab/appbot/$name").readText()
         val launch = source("ShellTool.kt")

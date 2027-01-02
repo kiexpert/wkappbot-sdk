@@ -234,7 +234,7 @@ object ExecTool {
      * never `wkappbot exec gh ...`, so the gh risk floor sees `gh` as the command (as a typed `gh` line does). A word
      * outside the plain set is single-quoted the same way [CoreCommandGate.cliLine] quotes it.
      */
-    fun bundledLine(b: Parsed.Bundled): String = (listOf(b.name) + b.args).joinToString(" ") { word ->
+    fun bundledLine(b: Parsed.Bundled): String = (listOf(b.name) + CommandPayload.maskBundled(b.name, b.args)).joinToString(" ") { word ->
         if (word.isNotEmpty() && word.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "_-./:" }) word
         else "'" + word.replace("'", "'\\''") + "'"
     }

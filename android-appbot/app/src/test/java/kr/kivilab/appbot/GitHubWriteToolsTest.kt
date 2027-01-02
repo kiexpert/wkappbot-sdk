@@ -53,4 +53,40 @@ class GitHubWriteToolsTest {
   val edited=GitHubWriteTools.project(edit,JSONObject("""{"id":55}"""))
   assertTrue(edited.getBoolean("success"));assertEquals(55L,edited.getLong("id"))
  }
+ @Test fun assigneesLockReactionsAndReviewCommentUpdate() {
+  val add=parse("add_issue_assignees","""{"repository_full_name":"$repo","issue_number":12,"assignees":["alice","bob"]}""")!!
+  assertEquals("POST",add.method);assertEquals("/repos/a/b/issues/12/assignees",add.route);assertEquals(201,add.expected)
+  assertEquals(2,add.body.getJSONArray("assignees").length())
+  assertNull(parse("add_issue_assignees","""{"repository_full_name":"$repo","issue_number":12,"assignees":[]}"""))
+  assertNull(parse("add_issue_assignees","""{"repository_full_name":"$repo","issue_number":12,"assignees":["bad name"]}"""))
+  val rm=parse("remove_issue_assignees","""{"repository_full_name":"$repo","issue_number":12,"assignees":["alice"]}""")!!
+  assertEquals("DELETE",rm.method);assertEquals(200,rm.expected)
+  val lock=parse("lock_issue_conversation","""{"repository_full_name":"$repo","issue_number":12,"lock_reason":"resolved"}""")!!
+  assertEquals("PUT",lock.method);assertEquals(204,lock.expected);assertEquals("resolved",lock.body.getString("lock_reason"))
+  assertNull(parse("lock_issue_conversation","""{"repository_full_name":"$repo","issue_number":12,"lock_reason":"because"}"""))
+  val unlock=parse("unlock_issue_conversation","""{"repository_full_name":"$repo","issue_number":12}""")!!
+  assertEquals("DELETE",unlock.method);assertEquals("/repos/a/b/issues/12/lock",unlock.route);assertEquals(204,unlock.expected)
+  val rc=parse("update_review_comment","""{"repo_full_name":"$repo","comment_id":77,"comment":"fixed"}""")!!
+  assertEquals("PATCH",rc.method);assertEquals("/repos/a/b/pulls/comments/77",rc.route);assertEquals(200,rc.expected)
+  assertNull(parse("update_review_comment","""{"repo_full_name":"$repo","comment_id":77,"comment":" "}"""))
+  val react=parse("add_reaction_to_issue_comment","""{"repo_full_name":"$repo","comment_id":55,"reaction":"heart"}""")!!
+  assertEquals("POST",react.method);assertEquals("/repos/a/b/issues/comments/55/reactions",react.route);assertEquals(201,react.expected)
+  assertEquals("heart",react.body.getString("content"))
+  assertNull(parse("add_reaction_to_issue_comment","""{"repo_full_name":"$repo","comment_id":55,"reaction":"love"}"""))
+  val pr=parse("add_reaction_to_pr","""{"repo_full_name":"$repo","pr_number":7,"reaction":"+1"}""")!!
+  assertEquals("/repos/a/b/issues/7/reactions",pr.route);assertEquals("+1",pr.body.getString("content"))
+  val rrc=parse("add_reaction_to_pr_review_comment","""{"repo_full_name":"$repo","comment_id":9,"reaction":"rocket"}""")!!
+  assertEquals("/repos/a/b/pulls/comments/9/reactions",rrc.route)
+  val dr=parse("remove_reaction_from_pr","""{"repo_full_name":"$repo","pr_number":7,"reaction_id":999}""")!!
+  assertEquals("DELETE",dr.method);assertEquals("/repos/a/b/issues/7/reactions/999",dr.route);assertEquals(204,dr.expected)
+  assertEquals("/repos/a/b/issues/comments/55/reactions/999",
+   parse("remove_reaction_from_issue_comment","""{"repo_full_name":"$repo","comment_id":55,"reaction_id":999}""")!!.route)
+  assertEquals("/repos/a/b/pulls/comments/9/reactions/999",
+   parse("remove_reaction_from_pr_review_comment","""{"repo_full_name":"$repo","comment_id":9,"reaction_id":999}""")!!.route)
+  val done=GitHubWriteTools.project(react,JSONObject("""{"id":321,"content":"heart"}"""))
+  assertTrue(done.getBoolean("success"));assertEquals(321L,done.getLong("reaction_id"));assertEquals("heart",done.getString("content"))
+  val upd=GitHubWriteTools.project(rc,JSONObject("""{"id":77,"html_url":"https://github.com/a/b/pull/1#discussion_r77"}"""))
+  assertTrue(upd.getBoolean("success"));assertEquals(77L,upd.getLong("id"))
+  assertEquals("https://github.com/a/b/pull/1#discussion_r77",upd.getString("url"))
+ }
 }
