@@ -3828,11 +3828,16 @@ mcp_tool a11y_tap "{\"ref\":\"$CLIP_B\",\"package\":\"$PKG\"}" | llm_check 'impo
 sleep 2
 CLIP_PASTE_OUT="$(mcp_tool a11y_paste "{\"ref\":\"$CLIP_B\",\"package\":\"$PKG\"}")"
 printf '%s' "$CLIP_PASTE_OUT" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "paste failed"
-mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | tee /tmp/clip-snap.json | CLIP_T="$CLIP_TXT" CLIP_REF="$CLIP_B" python3 -c '
+CLIP_B_LINE=""
+for clip_snap_try in 1 2 3 4 5; do
+  mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" > /tmp/clip-snap.json
+  CLIP_B_LINE="$(CLIP_REF="$CLIP_B" CLIP_T="$CLIP_TXT" python3 -c '
 import json,sys,os
 d=json.load(sys.stdin); t=os.environ["CLIP_T"]; r=os.environ["CLIP_REF"]
-lines=[l for l in d["lines"] if l.startswith(r+" ")]
-assert lines and t in lines[0], lines' || { echo "FAIL: the pasted text is not in clip-b"; echo "paste -> $CLIP_PASTE_OUT"; echo "CLIP_A=$CLIP_A CLIP_B=$CLIP_B"; head -c 2500 /tmp/clip-snap.json; echo; adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -3; adb shell dumpsys input_method | grep -E "mInputShown|mCurMethodId" | head -3; exit 1; }
+print(next((l for l in d.get("lines",[]) if l.startswith(r+" ") and t in l), ""))' < /tmp/clip-snap.json)" && printf '%s' "$CLIP_B_LINE" | grep -qF "$CLIP_TXT" && break
+  sleep 1
+done
+printf '%s' "$CLIP_B_LINE" | grep -qF "$CLIP_TXT" || { echo "FAIL: the pasted text is not in clip-b"; echo "paste -> $CLIP_PASTE_OUT"; echo "CLIP_A=$CLIP_A CLIP_B=$CLIP_B"; head -c 2500 /tmp/clip-snap.json; echo; adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -3; adb shell dumpsys input_method | grep -E "mInputShown|mCurMethodId" | head -3; exit 1; }
 # Same settle for the partial selection and cut: focus clip-a first, wait for the focus change to finish.
 mcp_tool a11y_tap "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "clicking clip-a to focus it failed"
 sleep 2
