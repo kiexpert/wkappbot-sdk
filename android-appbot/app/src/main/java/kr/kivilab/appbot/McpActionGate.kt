@@ -316,7 +316,7 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
 
         val READ_ONLY_TOOLS = setOf(
             "a11y_tree", "a11y_find", "a11y_snapshot", "a11y_windows", "a11y_window_tree", "a11y_inspect",
-            "core_status", "core_check", "task_status", "ai_list", "ai_status", "ai_recv", "app_list", "app_settings_get",
+            "core_status", "core_check", "task_status", "ai_list", "ai_status", "ai_inbox", "ai_recv", "app_list", "app_settings_get",
             "perm_status", "session_list", "session_read", "session_export", "ime_status", "saf_list", "saf_stat",
         )
 
@@ -335,7 +335,7 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         const val SUBSCRIBE_CALL = "ai_recv {\"timeoutMs\":0}"
         private const val SUBSCRIBE_TEXT = "This action did NOT run: this session has not subscribed to phone notices. " +
             "Make this one call, then retry: $SUBSCRIBE_CALL"
-        private val OPEN_BEFORE_SUBSCRIBE = setOf("ai_ack", "ai_status", "ai_list", "core_status", "core_check", "task_status",
+        private val OPEN_BEFORE_SUBSCRIBE = setOf("ai_ack", "ai_status", "ai_list", "ai_inbox", "core_status", "core_check", "task_status",
             "perm_status", "ime_status")
 
         /** The subscribe call, as the tool or as `ai recv` through wkappbot_cli. */
@@ -344,7 +344,7 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
 
         private fun opensBeforeSubscribe(tool: String, argv: List<String>): Boolean = tool in OPEN_BEFORE_SUBSCRIBE ||
             (tool == "wkappbot_cli" && (gatewayVerb(argv) || argv.firstOrNull() == "dictation" ||
-                (argv.firstOrNull() == "ai" && argv.getOrNull(1) in setOf("ack", "status", "list"))))
+                (argv.firstOrNull() == "ai" && argv.getOrNull(1) in setOf("ack", "status", "list", "inbox"))))
 
         private const val NO_SESSION_TEXT = "This action did NOT run: the call carries no verified MCP session id (send the Mcp-Session-Id " +
             "issued by initialize), so the on-load and intent locks cannot be satisfied. Re-initialize, then $REMEDY"

@@ -105,14 +105,31 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         seat.seen = now
     }
 
-    /** Pending messages of a registered session, handed over with its next tool result (no lease change). Acknowledge with ai_ack. Notices addressed to the raw MCP session ([alsoSession]) ride along. */
-    @Synchronized fun collect(token: String, session: String, alsoSession: String? = null): List<Note> {
+    /** Pending messages of a registered seat ([session] null = the pairing's own seat), handed over with its next tool result (no lease change). Acknowledge with ai_ack. Notices addressed to the raw MCP session ([alsoSession]) ride along. */
+    @Synchronized fun collect(token: String, session: String?, alsoSession: String? = null): List<Note> {
         purge(clock())
         if (seats[seatKey(token, session)] == null) return emptyList()
         return entries.values.filter { it.isForSeat(token, session, alsoSession) && !it.delivered && it.note.kind != EVENT }.map {
             if (!it.fetched) fetchedCount++
             it.fetched = true
             it.note
+        }
+    }
+
+    /**
+     * Read-only inbox: the pending messages of this seat, without opening or renewing a receive lease (canReceive stays as
+     * it was) and without acknowledging anything. Like [collect], what is handed over is marked fetched so ai_ack can
+     * confirm it. With [waitMs] > 0 it waits until a message for this seat arrives or the wait ends (long poll, capped at
+     * [MAX_WAIT_MS]); callers may keep several such calls in flight. It never sets a wake target.
+     */
+    fun inbox(token: String, session: String?, waitMs: Long = 0, alsoSession: String? = null): List<Note> {
+        val deadline = clock() + waitMs.coerceIn(0, MAX_WAIT_MS)
+        while (true) {
+            val notes = collect(token, session, alsoSession)
+            if (notes.isNotEmpty()) return notes
+            val left = deadline - clock()
+            if (left <= 0) return notes
+            synchronized(arrivals) { arrivals.wait(left.coerceAtMost(WAIT_SLICE_MS)) }
         }
     }
 

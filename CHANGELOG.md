@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot: an explicit read-only `ai_inbox` tool
+
+- `ai_inbox` (CLI `ai inbox [timeoutMs] [name]`) reads this caller's pending inbox messages without subscribing: no receive lease is opened or renewed (`canReceive` does not change), no wake target is set and nothing is acknowledged. It returns the same messages that ride on tool results and marks them fetched, so `ai_ack` confirms them. An optional `timeoutMs` (0..15000, default 0) long-polls until a message arrives, still without a lease. It is open before the subscribe step like the other read-only mailbox tools. See `docs/guide/android-ai-notifications.md`.
+
 ### Android AppBot: pure-token wkhush syllable decoder host (.wkdec)
 
 - The shipped `wkhush_only` dictation path can decode its own wkhush acoustic tokens into Hangul syllables through a host that **installs, verifies, calls and reports only**: strict `.wkdec` package and release-pin verification (`wkhush-decoder-release/1`), a canonical closed manifest, an atomic install root (`state.json`, monotonic high-water mark, verified `last_good` fallback/rollback, `incoming/` pickup), and a JNI contract to the private core decoder (`libwk_shorthand_jni.so`, `wkhush-decoder-abi/1`). Decoded syllables become the live row text and the archived final (`finals` counts them). No external ASR, sentence LM, dictionary or corrector is called.
