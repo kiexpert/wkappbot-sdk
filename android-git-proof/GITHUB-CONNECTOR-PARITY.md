@@ -12,11 +12,11 @@ The `not_implemented` names stay in `tools/list`: the shared contract (`android-
 
 ## Inventory (89 connector tools)
 
-48 locally implemented, 29 explicitly return `not_implemented`, 1 not yet advertised, 11 native Git overlaps excluded. This count does not imply Android build, permission, or device verification.
+52 locally implemented, 25 explicitly return `not_implemented`, 1 not yet advertised, 11 native Git overlaps excluded. This count does not imply Android build, permission, or device verification.
 
 - `github_add_comment_to_issue` — owner-scoped adapter; JVM only
 - `github_add_issue_assignees` — pending
-- `github_add_issue_labels` — pending
+- `github_add_issue_labels` — owner-scoped adapter; JVM only
 - `github_add_reaction_to_issue_comment` — pending
 - `github_add_reaction_to_pr` — pending
 - `github_add_reaction_to_pr_review_comment` — pending
@@ -77,12 +77,12 @@ The `not_implemented` names stay in `tools/list`: the shared contract (`android-
 - `github_mark_pull_request_ready_for_review` — adapter, JVM only
 - `github_merge_pull_request` — owner-scoped adapter; JVM only
 - `github_remove_issue_assignees` — pending
-- `github_remove_issue_label` — pending
+- `github_remove_issue_label` — owner-scoped adapter; JVM only
 - `github_remove_pull_request_reviewers` — owner-scoped adapter; JVM only
 - `github_remove_reaction_from_issue_comment` — pending
 - `github_remove_reaction_from_pr` — pending
 - `github_remove_reaction_from_pr_review_comment` — pending
-- `github_reply_to_review_comment` — pending
+- `github_reply_to_review_comment` — owner-scoped adapter; JVM only
 - `github_request_pull_request_reviewers` — owner-scoped adapter; JVM only
 - `github_rerun_failed_workflow_run_jobs` — owner-scoped adapter; JVM only
 - `github_rerun_workflow_job` — owner-scoped adapter; JVM only
@@ -99,7 +99,7 @@ The `not_implemented` names stay in `tools/list`: the shared contract (`android-
 - `github_unresolve_review_thread` — pending
 - `github_update_file` — excluded where equivalent native Git suffices
 - `github_update_issue` — owner-scoped adapter; JVM only
-- `github_update_issue_comment` — pending
+- `github_update_issue_comment` — owner-scoped adapter; JVM only
 - `github_update_pull_request` — owner-scoped adapter; JVM only
 - `github_update_ref` — excluded where equivalent native Git suffices
 - `github_update_review_comment` — pending
