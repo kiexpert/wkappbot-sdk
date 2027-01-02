@@ -106,7 +106,8 @@ internal object GhShape {
                 else listOf("git", "github", "issue-labels", repo, JSONObject().put("issue_number", n).put("labels", labels).toString())
             }
             kind == "issues" && n != null && tail.startsWith("labels/") && method == "DELETE" && fields.length() == 0 -> {
-                val label = runCatching { java.net.URLDecoder.decode(tail.removePrefix("labels/"), "UTF-8") }.getOrNull()
+                // A path segment decodes `%XX` only: a literal `+` stays `+` (form decoding would turn it into a space).
+                val label = runCatching { java.net.URLDecoder.decode(tail.removePrefix("labels/").replace("+", "%2B"), "UTF-8") }.getOrNull()
                     ?.takeIf { it.isNotBlank() }
                 label?.let { name -> made("issue-label-remove") { put("issue_number", n); put("label", name) } }
             }
