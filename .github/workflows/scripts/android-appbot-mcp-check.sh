@@ -39,6 +39,26 @@ case "$MCP_CHECK_MODE" in
   *) echo "FAIL: MCP_CHECK_MODE must be fast or full (got '$MCP_CHECK_MODE')"; exit 1 ;;
 esac
 echo "MCP_CHECK_MODE=$MCP_CHECK_MODE (event ${GITHUB_EVENT_NAME:-local})"
+# --- shard selection (MCP_CHECK_SHARD=k, MCP_CHECK_SHARDS=n) --------------------------------------------------
+# The full suite is one long sequential script on one emulator (34m38s in run 53315420433). With MCP_CHECK_SHARDS>1
+# the same script runs as independent shard jobs: shard 1 keeps the complete fresh-install bootstrap (fast smoke
+# checks included) and only its own sections; shards 2..N run a quick bootstrap and only their own sections. Every
+# section runs in exactly one shard, in the same order within its shard, so coverage is unchanged. With no shard
+# selection (MCP_CHECK_SHARDS=1: local runs, the PR fast smoke, any single job) the shard is `all` and every guarded
+# section runs in its original order -- the script behaves exactly as before.
+MCP_CHECK_SHARD="${MCP_CHECK_SHARD:-all}"
+MCP_CHECK_SHARDS="${MCP_CHECK_SHARDS:-1}"
+case "$MCP_CHECK_SHARDS" in ''|*[!0-9]*) echo "FAIL: MCP_CHECK_SHARDS must be a positive integer (got '$MCP_CHECK_SHARDS')"; exit 1 ;; esac
+[ "$MCP_CHECK_SHARDS" -ge 1 ] && [ "$MCP_CHECK_SHARDS" -le 8 ] || { echo "FAIL: MCP_CHECK_SHARDS out of range 1..8 (got $MCP_CHECK_SHARDS)"; exit 1; }
+if [ "$MCP_CHECK_SHARDS" = 1 ]; then
+  MCP_CHECK_SHARD=all
+else
+  case "$MCP_CHECK_SHARD" in ''|*[!0-9]*) echo "FAIL: MCP_CHECK_SHARD must be a positive integer with MCP_CHECK_SHARDS=$MCP_CHECK_SHARDS (got '$MCP_CHECK_SHARD')"; exit 1 ;; esac
+  [ "$MCP_CHECK_SHARD" -ge 1 ] && [ "$MCP_CHECK_SHARD" -le "$MCP_CHECK_SHARDS" ] || { echo "FAIL: MCP_CHECK_SHARD=$MCP_CHECK_SHARD is outside 1..$MCP_CHECK_SHARDS"; exit 1; }
+fi
+MCP_CHECK_QUICK=0
+if [ "$MCP_CHECK_SHARDS" -gt 1 ] && [ "$MCP_CHECK_SHARD" != 1 ]; then MCP_CHECK_QUICK=1; fi
+echo "MCP_CHECK_SHARD=$MCP_CHECK_SHARD/$MCP_CHECK_SHARDS (quick bootstrap=$MCP_CHECK_QUICK)"
 
 # Every curl is bounded: a request the phone never answers must fail this check in seconds, not hold the step.
 # An explicit -m / --max-time in the call wins (speak uses -m 100); otherwise 60 s, longer than the longest
@@ -436,11 +456,11 @@ echo "--- First-launch setup + accessibility wizard proof (service still off) --
 # Fresh-install tap count: every tap this section makes on the owner's behalf is counted; the final Android
 # accessibility toggle is the owner's own tap on the system screen (CI flips it with settings put), so it is added.
 FRESH_TAPS=0
-if [ "$MCP_CHECK_FAST" = 1 ]; then
+if [ "$MCP_CHECK_FAST" = 1 ] || [ "$MCP_CHECK_QUICK" = 1 ]; then
   # fast smoke: the three-step wizard proof is ~50 s of taps and Settings round trips (12:38:57 -> 12:39:51 in the
   # green run). Accept the first-run consent and let the adb settings put below enable the service; the shared
   # block after it confirms Home is loaded without the guide. The wizard deep links stay covered by the full suite.
-  echo "FAST: skipping the accessibility wizard proof (full suite only)"
+  echo "FAST/QUICK: skipping the accessibility wizard proof (full bootstrap shard 1 only)"
   tap_until_gone "consent_continue_button" && FRESH_TAPS=$((FRESH_TAPS+1)) || true
   sleep 1
 else
@@ -556,7 +576,11 @@ remove_secondary_display() {
 }
 mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
 BODY='{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+# stateless JSON-RPC call that keeps the raw HTTP answer (used by the in-app browser proofs and crop measurement)
+bcall() { BODY_JSON="$(python3 -c 'import json,sys; print(json.dumps({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":sys.argv[1],"arguments":json.loads(sys.argv[2])}}))' "$1" "$2")"; curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$BODY_JSON" "$URL"; }
 
+case "$MCP_CHECK_QUICK" in
+0)
 CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST --data "$BODY" "$URL")"
 echo "tools/list without token -> HTTP $CODE"
 [ "$CODE" = "401" ] || { echo "FAIL: expected 401 without a bearer token"; exit 1; }
@@ -908,7 +932,7 @@ adb shell cmd statusbar collapse >/dev/null 2>&1 || true
 
 # In-app browser selftest: offscreen WebView on a data: page, no network needed.
 echo "--- in-app browser (browser_* tools) ---"
-bcall() { BODY_JSON="$(python3 -c 'import json,sys; print(json.dumps({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":sys.argv[1],"arguments":json.loads(sys.argv[2])}}))' "$1" "$2")"; curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$BODY_JSON" "$URL"; }
+# bcall is defined once in the shared helpers above (after BODY): the crop check runs in another shard too.
 PAGE="data:text/html,<title>wk-browser-selftest</title><textarea id=t></textarea><button id=b onclick=document.title='clicked'>go</button>"
 B_OPEN="$(bcall browser_open "$(python3 -c 'import json,sys; print(json.dumps({"url":sys.argv[1]}))' "$PAGE")")"
 echo "browser_open -> $B_OPEN"
@@ -963,6 +987,19 @@ assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health respon
 print('health check ok:', h)
 "
 echo "PASS: 401 without token, $EXPECTED_COUNT tools with token, /health ok and token-free"
+;;
+1)
+  # Shards 2..N skip the fast-smoke contract/inventory/browser proofs (they run once, on shard 1). They still need the
+  # KakaoTalk fixture APK (secondary-display/Kakao fixtures and the capture-block activities live in it) and the same
+  # freeform global settings the full bootstrap puts down below.
+  echo "QUICK bootstrap (shard $MCP_CHECK_SHARD/$MCP_CHECK_SHARDS): contract/inventory/browser proofs run on shard 1"
+  PLIST_APK="$(find fixture -maxdepth 1 -name '*.apk' -type f -print -quit)"
+  [ -s "$PLIST_APK" ] || { echo "FAIL: the KakaoTalk stand-in APK is missing"; exit 1; }
+  adb install -r "$PLIST_APK" >/dev/null
+  adb shell settings put global development_settings_enabled 1
+  adb shell settings put global enable_freeform_support 1
+;;
+esac
 
 if [ "$MCP_CHECK_FAST" = 1 ]; then
   # --- fast smoke ends here (pull_request) --------------------------------------------------------------------
@@ -986,7 +1023,40 @@ if [ "$MCP_CHECK_FAST" = 1 ]; then
   echo "FAST SMOKE PASS: MCP check fast smoke in ${SECONDS}s (full suite is skipped on pull_request; MCP_CHECK_MODE=full runs it)"
   exit 0
 fi
+# --- shared helpers used by sections that may run in another shard (hoisted from their original blocks) ---
+skip_ad_health_times() {
+  curl -fsS -m 2 http://127.0.0.1:8765/health 2>/dev/null | python3 -c '
+import json, sys
+try:
+    ad = json.load(sys.stdin)["skipAd"]
+    def timestamp(key):
+        v = ad.get(key)
+        return v if type(v) is int and v > 0 else 0
+    print(timestamp("fixtureShownAtEpochMs"), timestamp("lastPressedAtEpochMs"))
+except (ValueError, KeyError, TypeError, AttributeError):
+    sys.exit(1)
+'
+}
+skip_ad_qa_warn() {
+  echo "::warning title=Skip Ad convenience QA::$1 did not pass (exit $2). Do not claim the timing proof."
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    printf '%s\n' "- Warning: Skip Ad convenience QA ($1) failed or was incomplete. Required release gates are unchanged." >> "$GITHUB_STEP_SUMMARY" || true
+  fi
+}
+llm_check() { python3 -c "$1" || { echo "FAIL: a11y LLM tools: $2"; exit 1; }; }
+crop_matches_bounds() {  # $1 = screenshot arguments; prints "ok <crop area share of the display>"
+  sleep 1
+  bcall a11y_screenshot "$1" | python3 -c '
+import json,sys
+r=json.load(sys.stdin)["result"]; assert not r["isError"], r
+t=json.loads([c for c in r["content"] if c["type"]=="text"][0]["text"])
+l,tp,rr,b=t["crop"]; w,h=t["width"],t["height"]; ca=(rr-l)/(b-tp); sa=w/h
+assert abs(ca-sa)/ca < 0.03, ("crop aspect",ca,"screenshot aspect",sa,t)
+dw,dh=t["displayPx"]; print("%.3f" % (((rr-l)*(b-tp))/(dw*dh)))'
+}
 
+# [shard 4] OAuth owner pairing — runs only in shard 4 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|4)
 # OAuth device-pairing end-to-end: generate the owner-only code via actual Compose UI,
 # exercise PKCE/DCR/token exchange/MCP and finally revoke via that same UI.
 # Never print the temporary code, OAuth access/refresh tokens or browser redirect code.
@@ -1088,7 +1158,10 @@ APPBOT_PAIRING_CODE="$PAIRING_CODE" python3 android-appbot/scripts/chatgpt-oauth
 unset PAIRING_CODE
 settings_close_required
 echo "PASS: ChatGPT OAuth owner approval and token revocation integration"
+;; esac
 
+# [shard 3] Eye overlay + Skip Ad + background skip QA — runs only in shard 3 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|3)
 # AppBot Eye floating overlay: grant SYSTEM_ALERT_WINDOW the same way other ungrantable-by-dialog
 # permissions are pre-granted in this script (appops set), since there is no runtime request
 # dialog for this one -- only the system Settings screen can grant it, which MainActivity's own
@@ -1173,25 +1246,6 @@ echo "PASS: McpServer is still running -- the tap passed through the overlay, it
 # Run unconditioned in a subshell: bash disables errexit inside an if/! test body.
 # skip_ad_health_times is defined OUTSIDE the advisory subshell: the unfocused-window proof near the
 # end of this script calls it too, and a function defined inside ( ... ) does not exist after it.
-skip_ad_health_times() {
-  curl -fsS -m 2 http://127.0.0.1:8765/health 2>/dev/null | python3 -c '
-import json, sys
-try:
-    ad = json.load(sys.stdin)["skipAd"]
-    def timestamp(key):
-        v = ad.get(key)
-        return v if type(v) is int and v > 0 else 0
-    print(timestamp("fixtureShownAtEpochMs"), timestamp("lastPressedAtEpochMs"))
-except (ValueError, KeyError, TypeError, AttributeError):
-    sys.exit(1)
-'
-}
-skip_ad_qa_warn() {
-  echo "::warning title=Skip Ad convenience QA::$1 did not pass (exit $2). Do not claim the timing proof."
-  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-    printf '%s\n' "- Warning: Skip Ad convenience QA ($1) failed or was incomplete. Required release gates are unchanged." >> "$GITHUB_STEP_SUMMARY" || true
-  fi
-}
 set +e
 (
   set -e
@@ -1461,7 +1515,10 @@ dismiss_anr_and_relaunch
 tap_until_gone "consent_continue_button" || true
 sleep 1
 [ -z "$SKIP_AD_QA_FAILED" ] || { echo "FAIL: the Skip Ad fixture suite did not pass (exit $SKIP_AD_QA_RC)"; exit 1; }
+;; esac
 
+# [shard 3] named credentials, rotation, session scope — runs only in shard 3 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|3)
 # Per-AI identity (step 7): add a second named token through the real Settings UI, prove it gets
 # its own named session in /health, then revoke it through the same UI and prove it now gets 401.
 # An earlier (advisory) proof can leave the app on another screen: one Back returns to Home.
@@ -1796,7 +1853,18 @@ echo "PASS: recordings of two apps on one token stay apart"
 PAGE="$(mcp_tool session_list '{"limit":1}')"
 printf '%s' "$PAGE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert len(d["sessions"])==1 and d["total"]>=1 and (d["total"]==1 or d["nextOffset"]==1), d' || { echo "FAIL: session_list does not honour limit: $PAGE"; exit 1; }
 echo "PASS: session_list answers a page and the total"
+;; esac
 
+# [shard 1] MCP session ids, precheck, CI scripts, revoke, settings — runs only in shard 1 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|1)
+# A shard that runs this block without the named-credentials UI block (shard 3): when the second pairing is not
+# in this shell yet, mint the same named client through the debug token receiver (debug builds only), so the
+# session-id isolation, precheck and revoke checks have the same two active pairings.
+if [ -z "${TOKEN2:-}" ]; then
+  TOKEN2="$(adb shell am broadcast -n "$PKG/$NS.DebugTokenReceiver" --es add proof-second | tr -d '\r' | sed -n 's/.*data="\([0-9a-f]*\)".*/\1/p')"
+  [ -n "$TOKEN2" ] || { echo "FAIL: could not create the second named client proof-second for this shard"; exit 1; }
+fi
+if [ -z "${INIT_BODY:-}" ]; then INIT_BODY='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"proof-client","version":"1.0"}}}'; fi
 # MCP session ids are issued by the phone's server only (Dot spec wksig#76 7652807976, same rules as the Worker gateway).
 msess() { # msess <token> <session-id-or-empty> <json body> -> "<http code> <body>"; id header omitted when empty
   local hdr=(); [ -n "$2" ] && hdr=(-H "Mcp-Session-Id: $2")
@@ -1984,7 +2052,10 @@ fi
 BRIDGE_STATE="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["deviceBridge"]["state"])')"
 [ "$BRIDGE_STATE" = "OFF" ] || { echo "FAIL: DeviceBridge must not auto-expose the device in CI without explicit owner authorization: $BRIDGE_STATE"; exit 1; }
 echo "PASS: obsolete tunnel controls absent; DeviceBridge is opt-in and OFF without owner authorization"
+;; esac
 
+# [shard 4] SSE live events — runs only in shard 4 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|4)
 # SSE live events (step 3): one stream per AI session, pushes coalesced to at most once/sec, a
 # keepalive comment line on an otherwise-idle connection -- proven over loopback (deterministic;
 # the public end-to-end path for /mcp and /health is already proven above through the live
@@ -2037,7 +2108,10 @@ assert keepalives >= 1, "expected at least one keepalive line within a ~65s idle
 assert data_events <= 2, f"expected at most the initial snapshot push while idle, got {data_events}"
 print("PASS: SSE stream pushed its initial snapshot, then only keepalive traffic while idle -- no polling")
 PY
+;; esac
 
+# [shard 4] auto-update proof — runs only in shard 4 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|4)
 # Auto-update: prove the real Android-side mechanics (version compare, download, sha256 verify,
 # installer-trigger) without depending on a real "newer" GitHub release existing. The already-
 # installed debug APK itself is reused as the "fake N+1" payload -- a real, validly-signed APK
@@ -2516,7 +2590,10 @@ CLEANUP_EYE_SHOWING="$(curl -s -m 2 http://127.0.0.1:8765/health 2>/dev/null | p
 if [ "$CLEANUP_EYE_SHOWING" = "True" ]; then
   tap_home_switch "home_eye_overlay_switch" || true
 fi
+;; esac
 
+# [shard 2] IME proof — runs only in shard 2 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|2)
 # Accessibility editor metadata works without switching away from the stock keyboard.
 STOCK_IME="$(adb shell settings get secure default_input_method | tr -d '\r')"
 [ -n "$STOCK_IME" ] && [ "$STOCK_IME" != "null" ] && [ "$STOCK_IME" != "$PKG/$NS.AppBotImeService" ] || {
@@ -2605,7 +2682,10 @@ IME_KEY_OUT="$(mcp_tool ime_key '{"key":"DEL"}')"
 printf '%s' "$IME_KEY_OUT" | grep -q '"ok":true' || { echo "FAIL: ime_key DEL did not succeed"; exit 1; }
 echo "PASS: ime_type compose and ime_key succeed"
 adb shell settings delete secure show_ime_with_hard_keyboard
+;; esac
 
+# [shard 3] SAF proof — runs only in shard 3 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|3)
 # --- SAF proof: grant a folder through the real system picker, list/read/write it over MCP, revoke, grant again ---
 adb shell mkdir -p /sdcard/Documents
 adb shell "echo saf-seed > /sdcard/Documents/saf-seed.txt"
@@ -2654,7 +2734,10 @@ saf_grant_via_picker
 SAF_AGAIN="$(mcp_tool saf_read '{"label":"documents","path":"appbot/saf-proof.txt"}')"
 printf '%s' "$SAF_AGAIN" | grep -q 'saf proof ok' || { echo "FAIL: regrant did not restore access: $SAF_AGAIN"; exit 1; }
 echo "PASS: SAF folder grant persists, lists, reads, writes, revokes and re-grants"
+;; esac
 
+# [shard 3] write precheck, CLI, big saf_read, budget, exec — runs only in shard 3 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|3)
 # Real named + typed CLI writes use the existing disposable Documents grant. The blocked
 # overwrite must keep the prior bytes; the next ordinary overwrite must still take effect.
 WK_PRECHECK_URL="$URL" WK_PRECHECK_TOKEN="$TOKEN" python3 - <<'PYWRITEGATE'
@@ -2848,7 +2931,10 @@ printf '%s' "$EXEC_NPM" | grep -q 'not installed on the phone yet' || { echo "FA
 EXEC_PY="$(mcp_tool wkappbot_cli '{"args":["exec","python3","-c","print(6*7)"]}')"
 printf '%s' "$EXEC_PY" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["stdout"] == "42\n", d' || { echo "FAIL: exec python3 did not run: $EXEC_PY"; exit 1; }
 echo "PASS: exec bash -c and python3 run on the phone, a harness-refused command never starts, bash script files and npm are refused"
+;; esac
 
+# [shard 4] CDP seam — runs only in shard 4 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|4)
 # --- CDP seam (owner-approved 2026-12-12): the core's `wkappbot cdp <verb>` resolves to the built-in WebView, data:text/html pages only ---
 CDP_URL='data:text/html,%3Ctitle%3Eseam%3C/title%3E%3Cbutton%20id=b%20onclick=%22document.title=%27clicked%27%22%3Ego%3C/button%3E%3Cinput%20id=i%3E'
 cdp() { mcp_tool wkappbot_cli "$(python3 -c 'import json,sys; print(json.dumps({"args":["cdp"]+sys.argv[1:]}))' "$@")"; }
@@ -2883,11 +2969,26 @@ print("cdp ports -> " + json.dumps(d["ports"]))'
 cdp eval 1+1 --tab 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and "data:text/html" in d["error"], d'
 cdp eval 1+1 --tab 10 | grep -q 'usage: cdp' || { echo "FAIL: --tab 10 was not a usage error"; exit 1; }
 echo "PASS: cdp seam: open/eval/click/type/screenshot on a data page, cdp:<port> mapping, non-data pages refused"
+;; esac
+# [shard 4] in-app browser advanced — runs only in shard 4 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|4)
 . .github/workflows/scripts/android-appbot-browser-check.sh
+;; esac
+# [shard 2] recorded flows — runs only in shard 2 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|2)
 . .github/workflows/scripts/android-appbot-flow-check.sh
+;; esac
+# [shard 4] media tools — runs only in shard 4 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|4)
 . .github/workflows/scripts/android-appbot-media-check.sh
+;; esac
+# [shard 2] agy shell child — runs only in shard 2 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|2)
 . .github/workflows/scripts/android-appbot-agy-shell-check.sh
+;; esac
 
+# [shard 3] saf_stat + Kakao — runs only in shard 3 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|3)
 # --- Owner order 2026-12-09: read-only KakaoTalk tools proven on a stand-in app that carries com.kakao.talk (never the real app) ---
 SAF_ST="$(mcp_tool saf_stat '{"label":"documents","path":"appbot/saf-proof.txt"}')"
 echo "saf_stat -> $SAF_ST"
@@ -3160,7 +3261,10 @@ assert x.get("error") in ("window_not_available","window_changed") and "rooms" n
 '
 [ "$KK_CURRENT" = "$(kk_front_focus || true)" ] || { echo "FAIL: covered pinned read changed Android focus"; exit 1; }
 echo "PASS: covered Kakao fixture does not return stale or other-window messages"
+;; esac
 
+# [shard 2] window capture — runs only in shard 2 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|2)
 # Single-window capture (a11y_screenshot windowOnly), proven here while the public fixture APK is installed. The owner's
 # switch is set only the way an owner sets it: a tap in the app and the phone's own lock screen. Everything it changes
 # (PIN, switch, fixture windows) is undone before the next section.
@@ -3325,7 +3429,10 @@ adb shell am force-stop com.kakao.talk
 echo "PASS: the capture switch is off again and the PIN is cleared"
 adb shell pm uninstall com.kakao.talk >/dev/null || true
 adb shell input keyevent KEYCODE_HOME || true
+;; esac
 
+# [shard 2] core hot-swap — runs only in shard 2 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|2)
 # --- Core proof: start on core A, publish B and switch with no reinstall, refuse a corrupt C, a bad signature, a failing selftest, a too-new host API ---
 CORE_PORT=8098
 CORE_SRV_DIR="$(mktemp -d)"
@@ -3402,10 +3509,12 @@ core_expect "core B is still the running core after every refusal" "$(mcp_tool c
 core_expect "the B-only tool still answers after every refusal" "$(mcp_tool core_b_marker '{}')" 'core B answers'
 kill "$CORE_SRV_PID" 2>/dev/null || true
 echo "PASS: core A to B with no reinstall, corrupt C, unknown signature, failing selftest and too-new host API all refused or skipped"
+;; esac
 
+# [shard 2] a11y LLM tools + screenshot + inspect — runs only in shard 2 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|2)
 # --- LLM-shaped a11y tools (owner order 2026-12-11): open Settings, read the compact tree, click a row by ref, wait for the
 # new screen, scroll to a row, and check the gesture tools answer (a gesture or, on an old binding, gestures_disabled). Same reads and actions a ChatGPT MCP client makes.
-llm_check() { python3 -c "$1" || { echo "FAIL: a11y LLM tools: $2"; exit 1; }; }
 SET_PKG=com.android.settings
 adb shell input keyevent KEYCODE_HOME; sleep 1
 adb shell am start -a android.settings.SETTINGS >/dev/null
@@ -3529,16 +3638,6 @@ FULLSZ="$(shot_size '{"maxEdge":1280,"displayId":0}')" || { echo "FAIL: a11y_scr
 WINSZ="$(shot_size "{\"maxEdge\":1280,\"windowId\":$SWIN}")" || { echo "FAIL: a11y_screenshot windowId"; exit 1; }
 echo "a11y_screenshot display 0 = $FULLSZ, Settings window = $WINSZ"
 # the crop follows the window's own bounds: the answer names the crop rectangle and the output aspect ratio must match it
-crop_matches_bounds() {  # $1 = screenshot arguments; prints "ok <crop area share of the display>"
-  sleep 1
-  bcall a11y_screenshot "$1" | python3 -c '
-import json,sys
-r=json.load(sys.stdin)["result"]; assert not r["isError"], r
-t=json.loads([c for c in r["content"] if c["type"]=="text"][0]["text"])
-l,tp,rr,b=t["crop"]; w,h=t["width"],t["height"]; ca=(rr-l)/(b-tp); sa=w/h
-assert abs(ca-sa)/ca < 0.03, ("crop aspect",ca,"screenshot aspect",sa,t)
-dw,dh=t["displayPx"]; print("%.3f" % (((rr-l)*(b-tp))/(dw*dh)))'
-}
 CROPSHARE="$(crop_matches_bounds "{\"maxEdge\":1280,\"windowId\":$SWIN}")" || { echo "FAIL: a window screenshot does not follow its crop rectangle"; exit 1; }
 echo "Settings window crop covers $CROPSHARE of the display"
 sleep 1
@@ -3648,7 +3747,10 @@ for n in ("a11y_tree","a11y_find","a11y_click","a11y_type","a11y_scroll","a11y_s
     assert "displayId" in t[n]["inputSchema"]["properties"], n' "a verb does not advertise displayId"
 adb shell input keyevent KEYCODE_HOME; sleep 1
 echo "PASS: a11y LLM tools: Settings compact tree, click by ref, wait, scroll_to, swipe answer, stale ref and off-screen refusals"
+;; esac
 
+# [shard 2] empty-tree OCR, clipboard, covered, app_list, intent, speak, session, gate — runs only in shard 2 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|2)
 # empty-tree reason (item 12): a window that draws its own pixels exposes no nodes; the read answers WHY instead of looking like a broken tool
 adb shell am start -W -n $PKG/$NS.DebugCanvasFixtureActivity >/dev/null
 sleep 3
@@ -3893,7 +3995,13 @@ assert rows[i+1]["type"] == "user" and rows[i+1]["message"]["content"][0]["is_er
 print("gate rows: tool_use -> harness_verdict(block) -> tool_result(is_error)")
 PYGATE
 echo "PASS: harness gate refused a blocked call before it ran and wrote the verdict row"
+;; esac
 
+# [shard 4] freeform Skip Ad + relaunch proof — runs only in shard 4 (MCP_CHECK_SHARD; `all` = unsharded full suite)
+case "$MCP_CHECK_SHARD" in all|4)
+# This block may run in a quick-bootstrap shard where the Skip Ad switch was never turned on by the Eye/Skip Ad
+# block: turn the same setting on over MCP (idempotent when it is already on).
+mcp_tool app_settings_set '{"setting":"video_ad_skip","enabled":true}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
 # Last UI proof before the reinstall legs: it leaves freeform windows behind, so no other UI step may follow it.
 adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_ad_fixture_mode true >/dev/null
 for i in $(seq 1 30); do
@@ -4006,3 +4114,6 @@ relaunch_leg "overlay-denied-a11y-on" 25
 printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="refuse_direct_start" value="true" />\n</map>\n' | adb shell "run-as $PKG sh -c 'cat > shared_prefs/appbot_debug.xml'"
 relaunch_leg "direct-start-refused-a11y-finishes" 25 refused-then-a11y
 adb shell "run-as $PKG rm -f shared_prefs/appbot_debug.xml" || true
+;; esac
+
+case "$MCP_CHECK_SHARDS" in 1) ;; *) echo "PASS: MCP check shard $MCP_CHECK_SHARD/$MCP_CHECK_SHARDS finished all its sections" ;; esac
