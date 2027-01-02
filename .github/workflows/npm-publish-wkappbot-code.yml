@@ -16,6 +16,9 @@ name: npm-publish-wkappbot-code
 #     .github/npm-release-approved.txt, the SDK releases/latest core is >= the kih bin core, and wkappbot-code-os-qa
 #     run on the PACKED tgz (workflow_call, before publish) is green on linux-x64, osx-arm64, osx-x64 and win-x64
 #     with doctor fail 0 and PASS opencode. Any refusal publishes nothing. Jobs: pack -> qa -> gate -> publish.
+#   WEB PATCH LANE (owner 2027-01-01: `wkcode install` must bring the latest fixes even when npm is not published):
+#     a version that passes every gate check except the human npm approval goes to Pages only, once. The registry
+#     still waits for its line in .github/npm-release-approved.txt. Installed clients read Pages first.
 #   QA: every completed run here also triggers wkappbot-code-os-qa.yml on the registry package (post-publish check).
 #   REGISTRY: npm i -g wkappbot-code, published with provenance only when the NPM_TOKEN secret is set and the
 #     package is named wkappbot-code; a version already on the registry is skipped; a dry-run checks every run.
@@ -28,6 +31,7 @@ on:
       - .github/workflows/wkappbot-code-os-qa.yml
       - .github/scripts/npm-find-target.sh
       - scripts/npm-release-gate.sh
+      - scripts/npm-web-lane.sh
       - scripts/npm-core-publish-tolerant.sh
       - .github/npm-release-approved.txt
       - scripts/public-safety-mask.py
@@ -60,6 +64,8 @@ jobs:
       pkg: ${{ steps.meta.outputs.pkg }}
       new: ${{ steps.meta.outputs.new }}
       pages_only: ${{ steps.meta.outputs.pages_only }}
+      pages_ver: ${{ steps.meta.outputs.pages_ver }}
+      core_on_npm: ${{ steps.meta.outputs.core_on_npm }}
       kih_core: ${{ steps.meta.outputs.kih_core }}
     env:
       TARGET_HASH: 23ade98d428c8527
@@ -159,6 +165,13 @@ jobs:
         run: |
           set -u
           new=true; pages_only=false
+          pages_ver=$(curl -fsSL "$PAGES/wkappbot-code/version.json?t=$(date +%s)" 2>/dev/null | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8")).version' 2>/dev/null || echo none)
+          echo "pages_ver=$pages_ver" >> "$GITHUB_OUTPUT"
+          # the web lane never publishes a core package, so the pinned ones must be on the registry already (or be a known
+          # gap in .github/npm-core-allowed-missing.txt)
+          core_on_npm=false
+          if NPM_CHECK_TRIES=1 NPM_CHECK_SLEEP=0 bash "$GITHUB_WORKSPACE/scripts/npm-core-registry-check.sh" "$PKGDIR/package.json" "$GITHUB_WORKSPACE/.github/npm-core-allowed-missing.txt"; then core_on_npm=true; fi
+          echo "core_on_npm=$core_on_npm" >> "$GITHUB_OUTPUT"
           if npm view "$PKG@$VER" version >/dev/null 2>&1; then
             new=false
             # A version already on the registry passed the gate when it was published. If the Pages copy is behind it
@@ -273,6 +286,8 @@ jobs:
     permissions:
       contents: read
       actions: read    # read a respawned QA leg's newest run and its result
+    outputs:
+      web: ${{ steps.web.outputs.web }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
@@ -299,6 +314,19 @@ jobs:
           APPROVED_FILE: .github/npm-release-approved.txt
           LEGS: linux-x64 osx-arm64 osx-x64 win-x64 win-x64-nopy
         run: bash scripts/npm-release-gate.sh | tee gate.txt; exit ${PIPESTATUS[0]}
+      # Same gate script, same core and QA checks; only the approved list is replaced by this one version. Runs when the
+      # npm gate refused, and ships nothing when Pages already serves this version (hourly runs must not re-ship it).
+      - name: Web patch lane (every check but the npm approval)
+        id: web
+        if: failure()
+        env:
+          VER: ${{ needs.pack.outputs.ver }}
+          KIH_CORE: ${{ needs.pack.outputs.kih_core }}
+          PAGES_VER: ${{ needs.pack.outputs.pages_ver }}
+          CORE_ON_NPM: ${{ needs.pack.outputs.core_on_npm }}
+          QA_DIR: qa
+          LEGS: linux-x64 osx-arm64 osx-x64 win-x64 win-x64-nopy
+        run: bash scripts/npm-web-lane.sh >> "$GITHUB_OUTPUT"
       - name: Gate summary
         if: always()
         run: '{ echo "### npm release gate"; echo "\`\`\`"; cat gate.txt 2>/dev/null; echo "\`\`\`"; } >> "$GITHUB_STEP_SUMMARY"'
@@ -402,7 +430,7 @@ jobs:
   #    20-minute job limit with registry wait + Pages ship + build in one job, and was cancelled after npm had 0.3.33.
   pages:
     needs: [pack, gate]
-    if: always() && (needs.gate.result == 'success' || needs.pack.outputs.pages_only == 'true')
+    if: always() && (needs.gate.result == 'success' || needs.gate.outputs.web == 'true' || needs.pack.outputs.pages_only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -421,14 +449,14 @@ jobs:
         with:
           node-version: '20'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
-        if: needs.gate.result == 'success'
+        if: needs.gate.result == 'success' || needs.gate.outputs.web == 'true'
         with:
           name: wkappbot-code-tgz
           path: ${{ runner.temp }}/tgz
       - name: The gated bytes (for a Pages catch-up, the registry's own tarball of this version)
         run: |
           set -eu
-          if [ "${{ needs.gate.result }}" != success ]; then
+          if [ "${{ needs.gate.result }}" != success ] && [ "${{ needs.gate.outputs.web }}" != true ]; then
             mkdir -p "$RUNNER_TEMP/tgz" && (cd "$RUNNER_TEMP/tgz" && npm pack -s "$PKG@$VER" >/dev/null)
             echo "Pages catch-up: $PKG@$VER from the registry"
           fi
