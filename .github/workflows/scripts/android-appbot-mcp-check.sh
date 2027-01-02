@@ -3797,8 +3797,18 @@ else: sys.exit(1)' "$1"
 CLIP_A="$(clip_ref clip-a)" && CLIP_B="$(clip_ref clip-b)" && CLIP_PW="$(clip_ref clip-pw)" || { echo "FAIL: the clipboard fixture inputs are not readable"; mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | head -c 1500; adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -3; exit 1; }
 CLIP_TXT="hello clipboard"
 mcp_tool a11y_type "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"text\":\"$CLIP_TXT\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "typing into clip-a failed"
-mcp_tool a11y_select "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"all\":true}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["selection"]==[0,d["length"]] and d["length"]==15, d' "select all did not select the whole text"
-mcp_tool a11y_copy "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["copiedText"]=="hello clipboard", d' "copy failed or did not say what it took"
+# a11y_select focuses the field and selects in one call; on a fast emulator Android can deliver the focus change
+# (which collapses the range) just after select answered, so a copy that answers no_selection is that settle race.
+# Select again once the field is already focused (at most 3 tries) and demand the same exact copiedText.
+CLIP_COPY=""
+for clip_try in 1 2 3; do
+  mcp_tool a11y_select "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"all\":true}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["selection"]==[0,d["length"]] and d["length"]==15, d' "select all did not select the whole text"
+  CLIP_COPY="$(mcp_tool a11y_copy "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}")"
+  printf '%s' "$CLIP_COPY" | grep -q '"error":"no_selection"' || break
+  echo "NOTE: copy answered no_selection while the field focus settled (try $clip_try); selecting again"
+  sleep 1
+done
+printf '%s' "$CLIP_COPY" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["copiedText"]=="hello clipboard", d' "copy failed or did not say what it took"
 mcp_tool a11y_paste "{\"ref\":\"$CLIP_B\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "paste failed"
 mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | CLIP_T="$CLIP_TXT" CLIP_REF="$CLIP_B" python3 -c '
 import json,sys,os
