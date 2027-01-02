@@ -85,7 +85,7 @@ internal object WkhushStrictJson {
     }
 
     /** Python `json.dumps` float repr parity: fixed for exponent -4..15, else `1e-05`/`1e+16`. */
-    private fun formatDouble(d: Double): String {
+    internal fun formatDouble(d: Double): String {
         if (d.isNaN() || d.isInfinite()) WkhushDecoderContract.refuse("json_invalid")
         if (d == 0.0) return if (1.0 / d < 0.0) "-0.0" else "0.0"
         val neg = d < 0.0

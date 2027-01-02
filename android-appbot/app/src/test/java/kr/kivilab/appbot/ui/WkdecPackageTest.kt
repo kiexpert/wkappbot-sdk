@@ -9,7 +9,14 @@ import org.junit.Test
 class WkdecPackageTest {
     private val galleryBytes = WkhushDecoderFixtures.OPAQUE_GALLERY.toByteArray()
     private val smokeTokens = intArrayOf(7, -32746, -32735)
-    private val config = mapOf<String, Any?>("mode" to "fast", "limit" to 7)
+    private val config = mapOf<String, Any?>(
+        "codec" to "base15", "ortho_lambda_bp" to 0, "length_lambda_bp" to 12000,
+        "nn_topm" to 3, "nn_pad_units" to 288,
+    )
+    private val configLine = "codec=base15;ortho_lambda_bp=0;length_lambda_bp=12000;top_k=5;" +
+        "shortlist=24;shortlist_cap=192;tie_policy=blank;exact=1;exact_only=0;" +
+        "reject_distance_norm=none;max_span_frames=128;orphan_policy=drop;min_orphan_frames=2;" +
+        "nn_topm=3;nn_pad_units=288.0"
 
     private fun pkg(version: Int = 1): ByteArray =
         WkhushDecoderFixtures.wkdec(version, galleryBytes, smokeTokens, "가", listOf("01010"), config)
@@ -31,7 +38,7 @@ class WkdecPackageTest {
         assertEquals(1, m.minHostApi)
         assertEquals(2, m.labels)
         assertEquals(2, m.refs)
-        assertEquals("limit=7;mode=fast", m.config.canonicalLine())
+        assertEquals(configLine, m.config.canonicalLine())
         assertEquals("가", m.smokeExpect)
         assertEquals(listOf("01010"), m.smokeOrtho)
         assertEquals(WkdecPackageReader.sha256Hex(galleryBytes), m.gallerySha256)
@@ -106,11 +113,43 @@ class WkdecPackageTest {
                 listOf("01010"), config, manifestBytesOverride = WkhushStrictJson.canonical(files)))
         }
         val badConfig = WkhushDecoderFixtures.manifestMap(1, galleryBytes, smokeTokens, "가", listOf("01010"),
-            mapOf("mode" to "fast", "nested" to listOf(1)))
+            mapOf("codec" to "base15", "external_asr" to true))
         refusal("manifest_invalid") {
             WkdecPackageReader.read(WkhushDecoderFixtures.wkdec(1, galleryBytes, smokeTokens, "가",
-                listOf("01010"), mapOf("mode" to "fast"), manifestBytesOverride = WkhushStrictJson.canonical(badConfig)))
+                listOf("01010"), mapOf("codec" to "base15"), manifestBytesOverride = WkhushStrictJson.canonical(badConfig)))
         }
+        // Additive top-m keys are inside the closed domains: bad values are refused at the manifest.
+        refusal("manifest_invalid") {
+            WkdecPackageReader.read(WkhushDecoderFixtures.wkdec(1, galleryBytes, smokeTokens, "가",
+                listOf("01010"), mapOf("codec" to "base15", "nn_topm" to 65)))
+        }
+        refusal("manifest_invalid") {
+            WkdecPackageReader.read(WkhushDecoderFixtures.wkdec(1, galleryBytes, smokeTokens, "가",
+                listOf("01010"), mapOf("codec" to "base15", "nn_pad_units" to 4801)))
+        }
+    }
+
+    @Test fun acceptsEightMibGalleryAndRaisedReferenceCap() {
+        val eightMiB = WkhushDecoderFixtures.wkdec(1, ByteArray(WkhushDecoderContract.MAX_GALLERY_BYTES) { (it % 251).toByte() },
+            smokeTokens, "가", listOf("01010"), config, labels = 1002, refs = 127_631)
+        val read = WkdecPackageReader.read(eightMiB)
+        assertEquals(8 * 1024 * 1024, read.galleryBytes.size)
+        assertEquals(8 * 1024 * 1024, read.manifest.galleryBytes)
+        assertEquals(127_631, read.manifest.refs)
+        assertEquals(configLine, read.manifest.config.canonicalLine())
+
+        // 8 MiB + 1 gallery bytes is refused at the ZIP entry cap.
+        val over = WkhushDecoderFixtures.wkdec(1, ByteArray(WkhushDecoderContract.MAX_GALLERY_BYTES + 1),
+            smokeTokens, "가", listOf("01010"), config)
+        refusal("file_too_large") { WkdecPackageReader.read(over) }
+
+        // The reference cap is 262,144: accepted at the cap, refused one above.
+        val atCap = WkhushDecoderFixtures.wkdec(1, galleryBytes, smokeTokens, "가", listOf("01010"), config,
+            refs = 262_144)
+        assertEquals(262_144, WkdecPackageReader.read(atCap).manifest.refs)
+        val aboveCap = WkhushDecoderFixtures.wkdec(1, galleryBytes, smokeTokens, "가", listOf("01010"), config,
+            refs = 262_145)
+        refusal("manifest_invalid") { WkdecPackageReader.read(aboveCap) }
     }
 
     @Test fun releasePinIsVerifiedBeforeInstall() {

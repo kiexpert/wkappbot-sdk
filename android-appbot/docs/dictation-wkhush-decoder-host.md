@@ -11,8 +11,15 @@ This repository holds the **host**: install, verification, call and status only.
 
 - `WkhushDecoderContract.kt` — fixed names (`wkhush-decoder-abi/1`, `wkhush_only_text_v1`,
   `wkhush-decoder-hotswap/1`, `wkhush-decoder-release/1`, `wkhush-decoder-status/1`), the
-  shape check and single-line encoding of the package settings (the core owns their names, ranges
-  and defaults), the UI text rule (Hangul syllables U+AC00..U+D7A3 only) and `WkhushDecoderStatus`.
+  package size caps (10 MiB package, 8 MiB gallery, 64 KiB manifest, 512 KiB decoder file,
+  4,096 labels / 262,144 references), the closed 15-key configuration (the legacy 13 keys plus the
+  additive `nn_topm` 1..64 = default 1 and `nn_pad_units` 0..4800 = default 288.0) and its
+  stable single-line encoding handed to the core, the UI text rule (Hangul syllables
+  U+AC00..U+D7A3 only) and `WkhushDecoderStatus`. The config line is the reference
+  `canonical_config_line()` byte for byte: the original 13 keys in fixed order with their default
+  values filled in, and `nn_topm`/`nn_pad_units` appended (same order) only when either is
+  non-default — so a package that leaves a setting out still sends the full line the native
+  engine requires, and a legacy default package keeps the legacy 13-key line.
 - `WkhushStrictJson.kt` — strict JSON reader (duplicate keys, NaN/Infinity, trailing content, bad
   UTF-8 refused) and canonical writer, so a non-canonical manifest is detected.
 - `WkdecPackage.kt` — strict `.wkdec` ZIP reader (exactly `manifest.json`,
@@ -124,6 +131,16 @@ decoder engine. The wiring test drives `OfflineDictationPipeline` through the re
 composition and shows live text and a final (`finals == 1`, Hangul only), the separate preview
 counter, and the unchanged behaviour without a package. The engine's own tests (gallery reading,
 scoring, smoke, DTW) live with the private core.
+
+### Memory
+
+The gallery is an opaque blob of up to 8 MiB. A load reads it once into a Java `ByteArray` and
+`WkhushDecoderNative.create` copies it once into the native engine (2 × gallery, at most 16 MiB
+plus the engine tables); the host does not keep the gallery after `create` returns — only the
+manifest metadata and the native handle stay live for the capture session. An
+`OutOfMemoryError` while installing or loading a package is turned into a fixed refusal
+(`incoming_failed` / `load_failed` / `decoder_failed`), so dictation continues on the shipped
+`wkhush_only` path instead of crashing.
 
 `WkhushDecoderLiveLibraryContractTest` is the opt-in live-library contract test. With
 `WKAPPBOT_WKDEC_LIVE_LIB` (path to the built `libwk_shorthand_jni.so`) and
