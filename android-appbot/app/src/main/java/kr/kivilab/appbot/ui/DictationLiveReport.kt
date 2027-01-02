@@ -264,6 +264,8 @@ internal object DictationLiveReport {
                 .put("streams_not_begun", if (started) i.stats.streamsNotBegun else JSONObject.NULL))
             .put("dictation_active", i.active)
             .put("asr_mode", DictationAsrPolicy.WIRE_NAME)
+            // Pure-token wkhush syllable decoder (.wkdec) diagnostics: MCP JSON only, never UI text.
+            .put("decoder_status", WkhushDecoderStatus.json())
             // Metric only: Silero VAD probability never gates syllables, tokens or their collection.
             // Null while dictation is off (a last score never outlives the session).
             .put("vad_probability", (if (i.active) i.stats.vadProbability else null) ?: JSONObject.NULL)
