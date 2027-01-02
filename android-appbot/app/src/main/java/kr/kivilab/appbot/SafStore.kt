@@ -9,8 +9,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
+import kr.kivilab.appbot.ui.WkhushDecoderContract
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.InputStream
 
 /**
  * Storage Access Framework folder grants. One persisted tree URI per label ("documents",
@@ -153,6 +155,26 @@ object SafStore {
     } catch (e: Exception) {
         fail("stat failed: ${e.message}")
     }
+    }
+
+    /**
+     * Opens one granted file as a stream for a bounded host copy (the `.wkdec` import path).
+     * Refuses with a fixed [WkhushDecoderContract.Refusal] code: `no_grant`, `source_missing`,
+     * `not_a_file`, `file_too_large` or `io_error`. Read-only: nothing in the folder is changed.
+     */
+    fun openGranted(ctx: Context, label: String, path: String, maxBytes: Long): InputStream {
+        val c = WkhushDecoderContract
+        val tree = liveTree(ctx, label) ?: c.refuse("no_grant")
+        val doc = resolve(ctx, tree, path) ?: c.refuse("source_missing")
+        if (isDir(doc)) c.refuse("not_a_file")
+        if (doc.size > maxBytes) c.refuse("file_too_large")
+        val uri = DocumentsContract.buildDocumentUriUsingTree(tree, doc.id)
+        val input = try {
+            ctx.contentResolver.openInputStream(uri)
+        } catch (_: Exception) {
+            null
+        }
+        return input ?: c.refuse("io_error")
     }
 
     /**

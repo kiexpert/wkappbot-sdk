@@ -90,6 +90,50 @@ dictation itself still starts.
   package's own smoke decode and the host first-ref probe) before it can become active, and
   re-verified on every load.
 
+## Official import path (`wkhush_decoder_install`)
+
+A package can also be installed without waiting for a capture to start, through the host MCP
+tool `wkhush_decoder_install`. It copies `package.wkdec` + `release.json` from a source folder
+into `<root>/incoming/` and then runs the same boot contract as a capture start
+(`WkhushDecoderHost.boot` -> `WkhushDecoderStore.bootIncoming()`): the release pin, package
+SHA-256, ABI, manifest, decoder smoke and the atomic swap stay in the store; the importer
+only moves the two files and reports the result.
+
+Arguments (all optional):
+
+| argument | meaning |
+| --- | --- |
+| `source` | `workspace` (default): the app work folder `files/work/home`, the folder `exec` writes (its default cwd is `work`). `saf`: a folder granted through `saf_grant` (Documents, Download, ...). |
+| `path` | Slash path of the folder holding both files below the source root; empty = the root. Files written by `exec` in its default cwd are under `path: "work"`. |
+| `label` | SAF grant label when `source` is `saf` (default `documents`). |
+
+Answer JSON (same five fields as `decoder_status`, plus the full status):
+
+```json
+{"ok": true, "schema": "wkhush-decoder-install/1", "state": "active", "version": 1,
+ "labels": 1001, "refs": 44378, "last_error": null,
+ "source": {"kind": "workspace", "path": "work"},
+ "decoder_status": { ...the dictation_status.decoder_status object... }}
+```
+
+- `ok` is true only when the requested package is active after the call (`state == "active"`
+  and `last_error == null`). `version` is `decoder_status.package_version`.
+- A refused package stays in `incoming/` with its fixed code in `last_error` and in
+  `decoder_status.last_error`, exactly like a capture-start refusal; an already active package
+  keeps working (and its version stays in `version`/`labels`/`refs`).
+- A missing or invalid source leaves `incoming/` and the active package untouched; the fixed
+  copy code is published the same way a refused package is (an active decoder stays `active`
+  with `last_error` set, otherwise `state` becomes `error`) and the next capture start or
+  install republishes from disk.
+- The install runs the existing boot path, so the next capture start loads the active package;
+  a running capture keeps its loaded decoder until it stops.
+- Copy-step refusal codes: `source_missing`, `package_invalid`, `release_invalid`,
+  `file_too_large`, `path_invalid`, `symlink_refused`, `not_dir`, `no_grant`, `not_a_file`,
+  `io_error`; package verification codes are the ones `WkhushDecoderStore` already returns
+  (`release_sha256_mismatch`, `sha256_mismatch`, `incoming_stale`, `decoder_unavailable`, ...).
+- No switch and no extra limit: with no package installed the shipped `wkhush_only` path is
+  unchanged.
+
 ## `dictation_status.decoder_status` (MCP JSON only)
 
 ```json
@@ -126,8 +170,11 @@ gallery is data and is never part of this repository.
 ## Tests
 
 `WkhushDecoderContractTest`, `WkdecPackageTest`, `WkhushDecoderStoreTest`,
-`WkhushDecoderWiringTest` — synthetic `.wkdec` fixtures over opaque gallery bytes and a fake
-decoder engine. The wiring test drives `OfflineDictationPipeline` through the real recognizer
+`WkhushDecoderWiringTest`, `WkhushDecoderImportTest` — synthetic `.wkdec` fixtures over opaque
+gallery bytes and a fake decoder engine. The import test feeds a workspace folder into
+`WkhushDecoderImport.install` and checks the answer fields, the `decoder_status` update, the
+consumed/refused `incoming/` contract, path/symlink refusals and the `decoder_unavailable`
+case. The wiring test drives `OfflineDictationPipeline` through the real recognizer
 composition and shows live text and a final (`finals == 1`, Hangul only), the separate preview
 counter, and the unchanged behaviour without a package. The engine's own tests (gallery reading,
 scoring, smoke, DTW) live with the private core.
