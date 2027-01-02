@@ -78,7 +78,9 @@ into the gh argument list; write it to a file first and pass the relative path:
    {"args":["exec","gh","pr","create","-R","kiexpert/wkappbot-sdk","--head","feat/x","--base","main","--title","...","--body-file","pr-body.md"]}
    ```
 
-   The same `--body-file` works with `gh pr comment <n>`, `gh issue comment <n>`, `gh pr edit <n>` and `gh issue create`.
+   The same `--body-file` was measured with `gh pr comment <n> -R owner/repo --body-file <file>` (comment 8303388012 on
+   #1823, 2027-01-02) and takes the same form for `gh issue comment <n>`. `gh pr create` is the exception: see the last
+   section.
 
 The `Spec:` / `- App Name` / `Ref:` PR-body check (`GhPrBodyRule`) guards the named tools (`github_create_pull_request`,
 `github_update_pull_request`, and `wkappbot_cli git github pr-create|pr-update`). A typed `exec gh pr create --body-file`
@@ -150,6 +152,12 @@ After the Pickle GitHub connection is disconnected, `git` and `gh` inside the ag
 
 ## Limits measured on 2027-01-02 (phone 7.14.1004.2303)
 
+- **`gh pr create` needs a git program the bundled gh does not have.** `exec gh pr create -R owner/repo --base main
+  --head <branch> --title ... --body-file pr-body.md` answered `unable to find git executable in PATH; please install
+  git before retrying` and opened nothing. Open the pull request with
+  `exec gh api -X POST repos/<owner>/<repo>/pulls -f title=<title> -f head=<branch> -f base=main -F body=@pr-body.md`
+  (measured: opened #1823) or with the `github_create_pull_request` MCP tool. `gh pr view|list|comment|diff|checks` and
+  `gh api` do not need git.
 - **Long inline `--body` text can be refused by the command harness.** A 4.4 KB Korean comment sent as
   `exec gh issue comment --body ...` was refused before gh ran; the same body written to a work-folder file and passed
   with `--body-file` is the route above. Keep the gh command line short and put the text in the file.
