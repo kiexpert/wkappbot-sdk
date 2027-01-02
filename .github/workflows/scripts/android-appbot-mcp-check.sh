@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# probe wf permission
 # Runs inside the emulator job: installs the debug APK, starts the MCP service,
 # and asserts tools/list (published host and core tools) with the bearer token and HTTP 401 without it.
 # Rerun note: 47965d7e failed step1 twice with two different proximate symptoms (null focus;
