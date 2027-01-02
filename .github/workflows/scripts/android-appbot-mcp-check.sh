@@ -3800,23 +3800,27 @@ else: sys.exit(1)' "$1"
 CLIP_A="$(clip_ref clip-a)" && CLIP_B="$(clip_ref clip-b)" && CLIP_PW="$(clip_ref clip-pw)" || { echo "FAIL: the clipboard fixture inputs are not readable"; mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | head -c 1500; adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -3; exit 1; }
 CLIP_TXT="hello clipboard"
 mcp_tool a11y_type "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"text\":\"$CLIP_TXT\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "typing into clip-a failed"
-# a11y_select focuses the field and selects in one call. On a fast emulator Android can still be settling that
-# focus: ACTION_SET_SELECTION can be refused (select_failed) or accepted and then collapsed by the arriving focus
-# change (copy answers no_selection). Retry those two settle answers only (bounded, 5 tries); the final assertion
-# is unchanged and still demands ok=true and copiedText == "hello clipboard".
+# a11y_type writes text without focusing the field, and a11y_select does ACTION_FOCUS and ACTION_SET_SELECTION in one
+# call. On a fast emulator that focus change was still settling: the copy saw no_selection or ACTION_SET_SELECTION was
+# refused (select_failed). Click the field first like a user does, let the focus/keyboard transition settle, and keep
+# the bounded retry (5 tries) for the two settle answers only. The final assertion is unchanged and still demands
+# ok=true and copiedText == "hello clipboard".
+mcp_tool a11y_click "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "clicking clip-a to focus it failed"
+sleep 2
 CLIP_COPY=""
 for clip_try in 1 2 3 4 5; do
   CLIP_SEL="$(mcp_tool a11y_select "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"all\":true}")"
   if printf '%s' "$CLIP_SEL" | grep -q '"error":"select_failed"'; then
-    echo "NOTE: select refused while the field focus settled (try $clip_try); trying again"
-    sleep 1
+    echo "NOTE: select refused while the field focus settled (try $clip_try); focusing again"
+    mcp_tool a11y_click "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}" >/dev/null || true
+    sleep 2
     continue
   fi
   printf '%s' "$CLIP_SEL" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["selection"]==[0,d["length"]] and d["length"]==15, d' "select all did not select the whole text"
   CLIP_COPY="$(mcp_tool a11y_copy "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}")"
   printf '%s' "$CLIP_COPY" | grep -q '"error":"no_selection"' || break
   echo "NOTE: copy answered no_selection while the field focus settled (try $clip_try); selecting again"
-  sleep 1
+  sleep 2
 done
 printf '%s' "$CLIP_COPY" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["copiedText"]=="hello clipboard", d' "copy failed or did not say what it took"
 mcp_tool a11y_paste "{\"ref\":\"$CLIP_B\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "paste failed"
