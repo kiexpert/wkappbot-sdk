@@ -37,12 +37,22 @@ internal class WkhushDecoderHost private constructor(
     }
 
     companion object {
+        /**
+         * Serializes installs and boots in this process: the import tool and a capture start both
+         * write the same install root (`incoming/`, `packages/`, `state.json`), and the import
+         * writes its two incoming files as a pair. Reentrant (Java monitor).
+         */
+        private val lock = Any()
+
+        /** Runs [block] while holding the decoder install-root lock (reentrant). */
+        internal fun <T> locked(block: () -> T): T = synchronized(lock) { block() }
+
         /** The app-private install root under `noBackupFilesDir` (`wkhush-decoder`). */
         fun root(noBackupFilesDir: File): File = File(noBackupFilesDir, WkhushDecoderContract.ROOT_DIR_NAME)
 
         fun boot(root: File): WkhushDecoderHost = boot(root, NativeWkhushDecoderFactory)
 
-        fun boot(root: File, factory: WkhushDecoderEngine.Factory): WkhushDecoderHost {
+        fun boot(root: File, factory: WkhushDecoderEngine.Factory): WkhushDecoderHost = locked {
             val store = WkhushDecoderStore(root, factory)
             var error: String? = null
             var loaded: WkhushDecoderStore.Loaded? = null
@@ -68,7 +78,28 @@ internal class WkhushDecoderHost private constructor(
                 if (error == null) error = "load_failed"
             }
             publish(loaded, error)
-            return WkhushDecoderHost(loaded)
+            WkhushDecoderHost(loaded)
+        }
+
+        /**
+         * Republishes [WkhushDecoderStatus] from the install root without touching `incoming/`:
+         * the active package on disk is loaded and verified when one exists, and [error] becomes
+         * `last_error`. Used by the import tool after a refused source copy so an on-disk active
+         * package is not hidden (also after an app restart, where the in-memory status starts at
+         * `not_started`). A fresh root reports `error` with the fixed code.
+         */
+        fun publishDiskState(root: File, factory: WkhushDecoderEngine.Factory = NativeWkhushDecoderFactory, error: String?) {
+            locked {
+                var loaded: WkhushDecoderStore.Loaded? = null
+                try {
+                    loaded = WkhushDecoderStore(root, factory).loadActive()
+                } catch (_: WkhushDecoderContract.Refusal) {
+                } catch (_: RuntimeException) {
+                } catch (_: OutOfMemoryError) {
+                }
+                publish(loaded, error)
+                loaded?.let { l -> runCatching { l.close() } }
+            }
         }
 
         private fun publish(loaded: WkhushDecoderStore.Loaded?, error: String?) {

@@ -9,8 +9,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
+import kr.kivilab.appbot.ui.WkhushDecoderContract
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.InputStream
 
 /**
  * Storage Access Framework folder grants. One persisted tree URI per label ("documents",
@@ -153,6 +155,35 @@ object SafStore {
     } catch (e: Exception) {
         fail("stat failed: ${e.message}")
     }
+    }
+
+    /**
+     * Opens one granted file as a stream for a bounded host copy (the `.wkdec` import path).
+     * The folder part of [path] must be a granted folder (`source_missing`); a missing file is
+     * `package_invalid` (`package.wkdec`) or `release_invalid` (any other name, e.g.
+     * `release.json`) so the SAF source returns the same fixed codes as the workspace source.
+     * Other refusals: `no_grant`, `not_a_file`, `file_too_large`, `io_error`. Read-only.
+     */
+    internal fun openGranted(ctx: Context, label: String, path: String, maxBytes: Long): InputStream {
+        val c = WkhushDecoderContract
+        return try {
+            val tree = liveTree(ctx, label) ?: c.refuse("no_grant")
+            val slash = path.lastIndexOf('/')
+            val folder = if (slash < 0) "" else path.substring(0, slash)
+            val name = path.substring(slash + 1)
+            val dir = resolve(ctx, tree, folder) ?: c.refuse("source_missing")
+            if (!isDir(dir)) c.refuse("source_missing")
+            val doc = children(ctx, tree, dir.id)[name]
+                ?: c.refuse(if (name == c.INCOMING_PACKAGE) "package_invalid" else "release_invalid")
+            if (isDir(doc)) c.refuse("not_a_file")
+            if (doc.size > maxBytes) c.refuse("file_too_large")
+            val uri = DocumentsContract.buildDocumentUriUsingTree(tree, doc.id)
+            ctx.contentResolver.openInputStream(uri) ?: c.refuse("io_error")
+        } catch (e: WkhushDecoderContract.Refusal) {
+            throw e
+        } catch (_: Exception) {
+            c.refuse("io_error")
+        }
     }
 
     /**
