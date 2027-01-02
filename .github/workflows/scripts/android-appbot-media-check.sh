@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# media_list and media_ocr on the emulator: one test picture (printed text "WK OCR 2027"), images permission granted, one page of one and the page after it,
-# then the on-device recogniser reads the text of that photo by its MediaStore id.
+# media_list, media_read and media_ocr on the emulator: one test picture (printed text "WK OCR 2027"), images permission granted, one page of one
+# and the page after it, the photo read back by its valid MediaStore id, then the on-device recogniser on that id and in an ids batch.
 # Sourced by android-appbot-mcp-check.sh (uses its mcp_tool and $PKG); run alone it has nothing to do.
 if [ -z "${PKG:-}" ]; then echo "PASS: nothing to run outside the emulator check"; else
   MEDIA_PNG="$(mktemp -d)/wk-media-proof.png"
@@ -28,7 +28,13 @@ if [ -z "${PKG:-}" ]; then echo "PASS: nothing to run outside the emulator check
   echo "PASS: media_list pages with limit and offset on API 34"
   # media_ocr on the same photo: the fixture carries the printed text "WK OCR 2027"
   MEDIA_ID="$(printf '%s' "$MEDIA_ONE" | python3 -c 'import json,sys; print(json.load(sys.stdin)["entries"][0]["id"])')"
+  # media_read on a valid id: the bounds-only decode must not treat decodeStream's null as "not readable"
+  MEDIA_READ="$(mcp_tool media_read "{\"id\":$MEDIA_ID,\"maxPx\":256}")"
+  printf '%s' "$MEDIA_READ" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["width"]>0 and d["height"]>0 and len(d["base64"])>100, {k:(v if k!="base64" else len(v)) for k,v in d.items()}; print("PASS: media_read returned the photo for a valid MediaStore id", d["width"], "x", d["height"])' || { echo "FAIL: media_read did not return a valid id"; exit 1; }
   MEDIA_OCR="$(mcp_tool media_ocr "{\"id\":$MEDIA_ID,\"lang\":\"latin\"}")"
   echo "media_ocr -> $MEDIA_OCR"
   printf '%s' "$MEDIA_OCR" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and "OCR" in d["text"].upper() and "2027" in d["text"] and d["source"].startswith("media_store:") and len(d["blocks"])>0 and d["width"]>0 and d["height"]>0, d; print("PASS: media_ocr read the text of a MediaStore photo on device:", repr(d["text"]))' || { echo "FAIL: media_ocr did not read the text in the photo"; exit 1; }
+  MEDIA_BATCH="$(mcp_tool media_ocr "{\"ids\":[$MEDIA_ID],\"lang\":\"latin\"}")"
+  echo "media_ocr batch -> $MEDIA_BATCH"
+  printf '%s' "$MEDIA_BATCH" | python3 -c 'import json,sys; d=json.load(sys.stdin); r=d["results"][0]; assert d["ok"] and d["batch"] and d["count"]==1 and d["succeeded"]==1 and r["ok"] and "2027" in r["text"] and r["id"]>0, d; print("PASS: media_ocr ids batch read the photo")' || { echo "FAIL: media_ocr ids batch failed"; exit 1; }
 fi

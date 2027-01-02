@@ -33,8 +33,9 @@ object MediaTools {
         Triple("media_read", "Read one photo as base64, downscaled to at most maxPx on its longest side. Images only -- a video id is refused.", JSONObject()
             .put("id", str("A media id from media_list"))
             .put("maxPx", num("Longest side in pixels, default 1024, max 2048"))),
-        Triple("media_ocr", "Read the text in one image on the phone with the bundled ML Kit recogniser (the same on-device engine as a11y_ocr): a MediaStore photo by id, or an image file (.png/.jpg/.jpeg/.webp) by path. The image is downsampled for memory, never uploaded and never stored; the recognised text goes only to the caller. Returns text, blocks (text, box in the recognised bitmap's pixels, confidence when reported), width, height, elapsedMs and source.", JSONObject()
+        Triple("media_ocr", "Read the text in one image — or a batch of MediaStore photos by ids — on the phone with the bundled ML Kit recogniser (the same on-device engine as a11y_ocr). Input: a MediaStore photo id, a batch of media_list photo ids, or an image file (.png/.jpg/.jpeg/.webp) by path; the image is downsampled for memory, never uploaded and never stored; the recognised text goes only to the caller. Returns text, blocks (text, box in the recognised bitmap's pixels, confidence when reported), width, height, elapsedMs and source; with ids, results[] holds one such answer per id.", JSONObject()
             .put("id", str("A media_list photo id (needs the media_images permission)"))
+            .put("ids", JSONObject().put("type", "array").put("items", JSONObject().put("type", "integer")).put("description", "Batch: media_list photo ids OCR'd in one local call (e.g. 10-20 worksheet pages); answers results[] with one entry per id"))
             .put("path", str("Image file path ending in .png, .jpg, .jpeg or .webp: absolute, relative to the workspace, or inside the granted folder when label is given"))
             .put("label", str("SAF folder label from saf_grant; with label, path is read inside that granted folder (like saf_read)"))
             .put("lang", str("korean (default; reads Korean and Latin) or latin"))),
@@ -123,9 +124,14 @@ object MediaTools {
             val orientation = ctx.contentResolver.openInputStream(uri)?.use { ExifInterface(it).getAttributeInt(
                 ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) } ?: ExifInterface.ORIENTATION_NORMAL
             // Decode bounds first so a large original is never fully loaded at full resolution.
+            // decodeStream returns null when inJustDecodeBounds is set (bounds only), so the open must be checked on its own:
+            // testing the decoder's null here made every valid id answer "image not found or not readable".
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            val boundsIn = ctx.contentResolver.openInputStream(uri)
                 ?: return JSONObject().put("ok", false).put("error", "image not found or not readable: $id").toString()
+            boundsIn.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0)
+                return JSONObject().put("ok", false).put("error", "image not found or not readable: $id").toString()
             var sample = 1
             while (bounds.outWidth / (sample * 2) >= maxPx && bounds.outHeight / (sample * 2) >= maxPx) sample *= 2
             val decoded = ctx.contentResolver.openInputStream(uri)?.use {

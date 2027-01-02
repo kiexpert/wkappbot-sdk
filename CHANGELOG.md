@@ -7,7 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Android AppBot: media_ocr (on-device OCR for photos and image files)
 
-- New read-only MCP tool `media_ocr` reuses the bundled on-device ML Kit recogniser shared with `a11y_ocr` (`OnDeviceOcr`) to read the text of one MediaStore photo (`id`, needs `media_images`) or one `.png`/`.jpg`/`.jpeg`/`.webp` file (absolute path, workspace-relative path, or `label` + `path` in a SAF-granted folder), downsampling the bitmap for memory (EXIF rotation applied, capped at 2400 px); it captures no screen, uploads and stores nothing, and answers `ok`, `text`, `blocks` (text, box, confidence when reported), `width`, `height`, `elapsedMs` and `source`.
+- New read-only MCP tool `media_ocr` reuses the bundled on-device ML Kit recogniser shared with `a11y_ocr` (`OnDeviceOcr`) to read the text of one MediaStore photo (`id`, needs `media_images`; or a batch of ids in `ids[]`, answering one result per id in `results[]`), or one `.png`/`.jpg`/`.jpeg`/`.webp` file (absolute path, workspace-relative path, or `label` + `path` in a SAF-granted folder), downsampling the bitmap for memory (EXIF rotation applied, capped at 2400 px); it captures no screen, uploads and stores nothing, and answers `ok`, `text`, `blocks` (text, box, confidence when reported), `width`, `height`, `elapsedMs` and `source`.
+- `media_read` reads a valid MediaStore photo id again: the bounds-only decode pass treated `BitmapFactory.decodeStream`'s null (returned when `inJustDecodeBounds` is set) as "image not found or not readable", so every id failed; the stream open and the decoded bounds are now checked separately (the same bug is avoided in `media_ocr`).
 
 ### Android AppBot: pure-token wkhush syllable decoder host (.wkdec)
 

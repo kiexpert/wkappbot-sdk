@@ -59,4 +59,15 @@ class MediaOcrCoreTest {
         assertEquals(4, MediaOcrCore.sampleSize(9600, 2400))
         assertEquals(1, MediaOcrCore.sampleSize(0, 0))
     }
+
+    @Test fun aBatchAnswerKeepsEveryIdAndCountsTheFailures() {
+        val one = MediaOcrCore.json(listOf(line("page one", 0, 0, 90, 20)), "korean", 800, 600, 120L, "media_store:1").put("id", 1)
+        val bad = org.json.JSONObject().put("ok", false).put("id", "x").put("error", "id must be a media_list photo id")
+        val j = MediaOcrCore.batchJson(listOf(one, bad), "korean", 450L)
+        assertTrue(j.getBoolean("ok")); assertTrue(j.getBoolean("batch"))
+        assertEquals(2, j.getInt("count")); assertEquals(1, j.getInt("succeeded")); assertEquals(450L, j.getLong("elapsedMs"))
+        val r = j.getJSONArray("results")
+        assertEquals("page one", r.getJSONObject(0).getString("text")); assertEquals(1, r.getJSONObject(0).getInt("id"))
+        assertFalse(r.getJSONObject(1).getBoolean("ok")); assertEquals("x", r.getJSONObject(1).getString("id"))
+    }
 }

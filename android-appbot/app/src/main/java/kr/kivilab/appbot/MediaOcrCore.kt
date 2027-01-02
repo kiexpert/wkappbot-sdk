@@ -53,4 +53,12 @@ object MediaOcrCore {
         if (shown.isEmpty()) out.put("reason", "no_text_found: the recogniser read no text in this image (a blank image, art without letters, or text too small).")
         return out
     }
+
+    /** The answer of a `ids: [...]` batch: one per-id answer each (a failed id is ok:false with its error), total time and counts. */
+    fun batchJson(results: List<JSONObject>, lang: String, elapsedMs: Long): JSONObject {
+        val succeeded = results.count { it.optBoolean("ok") }
+        return JSONObject().put("ok", true).put("batch", true).put("lang", lang)
+            .put("count", results.size).put("succeeded", succeeded).put("elapsedMs", elapsedMs)
+            .put("results", JSONArray(results))
+    }
 }
