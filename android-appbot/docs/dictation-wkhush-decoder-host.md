@@ -124,3 +124,12 @@ decoder engine. The wiring test drives `OfflineDictationPipeline` through the re
 composition and shows live text and a final (`finals == 1`, Hangul only), the separate preview
 counter, and the unchanged behaviour without a package. The engine's own tests (gallery reading,
 scoring, smoke, DTW) live with the private core.
+
+`WkhushDecoderLiveLibraryContractTest` is the opt-in live-library contract test. With
+`WKAPPBOT_WKDEC_LIVE_LIB` (path to the built `libwk_shorthand_jni.so`) and
+`WKAPPBOT_WKDEC_LIVE_PACKAGE` (path to an opaque `.wkdec` package) it loads the real native
+library for this test only and runs `abiVersion` → `create` → `smoke` → `decodeSpan` →
+`lastError` → `close` against the real JNI exports, including the `config_invalid` and
+`gallery_mismatch` refusals; `WKAPPBOT_WKDEC_LIVE_SPAN="<codes>=<syllable>"` adds an exact
+`decodeSpan` reference check. With the variables unset the test is skipped, so the default
+suite needs no native library or gallery data.
