@@ -58,6 +58,17 @@ object SafStore {
 
     private fun noGrant(label: String) = fail("no folder grant for '$label'; call saf_grant and pick the folder once", true)
 
+    /** True while the label's persisted folder grant is live (for tools that open one file themselves, like media_ocr). */
+    fun hasGrant(ctx: Context, label: String): Boolean = liveTree(ctx, label) != null
+
+    /** Document URI of the file at path below the granted folder for read-only tools; null when the file is missing or is a folder. */
+    fun fileUri(ctx: Context, label: String, path: String): Uri? {
+        val tree = liveTree(ctx, label) ?: return null
+        val doc = resolve(ctx, tree, path) ?: return null
+        if (isDir(doc)) return null
+        return DocumentsContract.buildDocumentUriUsingTree(tree, doc.id)
+    }
+
     /** Hint for the picker: open straight at Documents or Download on the primary volume. */
     fun pickerHint(label: String): Uri =
         DocumentsContract.buildDocumentUri(AUTHORITY, if (label == "downloads") "primary:Download" else "primary:Documents")

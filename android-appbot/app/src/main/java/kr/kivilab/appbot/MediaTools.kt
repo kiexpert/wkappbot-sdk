@@ -33,18 +33,24 @@ object MediaTools {
         Triple("media_read", "Read one photo as base64, downscaled to at most maxPx on its longest side. Images only -- a video id is refused.", JSONObject()
             .put("id", str("A media id from media_list"))
             .put("maxPx", num("Longest side in pixels, default 1024, max 2048"))),
+        Triple("media_ocr", "Read the text in one image — or a batch of MediaStore photos by ids — on the phone with the bundled ML Kit recogniser (the same on-device engine as a11y_ocr). Input: a MediaStore photo id, a batch of media_list photo ids, or an image file (.png/.jpg/.jpeg/.webp) by path; the image is downsampled for memory, never uploaded and never stored; the recognised text goes only to the caller. Returns text, blocks (text, box in the recognised bitmap's pixels, confidence when reported), width, height, elapsedMs and source; with ids, results[] holds one such answer per id.", JSONObject()
+            .put("id", JSONObject().put("type", JSONArray().put("string").put("integer")).put("description", "A media_list photo id, number or string (needs the media_images permission)"))
+            .put("ids", JSONObject().put("type", "array").put("items", JSONObject().put("type", JSONArray().put("integer").put("string"))).put("description", "Batch: media_list photo ids OCR'd in one local call (e.g. 10-20 worksheet pages); answers results[] with one entry per id"))
+            .put("path", str("Image file path ending in .png, .jpg, .jpeg or .webp: absolute, relative to the workspace, or inside the granted folder when label is given"))
+            .put("label", str("SAF folder label from saf_grant; with label, path is read inside that granted folder (like saf_read)"))
+            .put("lang", str("korean (default; reads Korean and Latin) or latin"))),
     )
 
     val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
 
     /** keeps needsPermission and triggers perm_request's dialog once (launched true/false). */
-    private fun needsPermission(ctx: Context, names: List<String>): String = PermAutoRequest.attach(
+    internal fun needsPermission(ctx: Context, names: List<String>): String = PermAutoRequest.attach(
         JSONObject().put("ok", false).put("needsPermission", JSONArray(names))
             .put("error", "call perm_request for: ${names.joinToString(", ")}"), names) { name ->
         JSONObject(DevicePerms.launchRequest(ctx, name)).optBoolean("launched")
     }.toString()
 
-    private fun granted(ctx: Context, name: String): Boolean {
+    internal fun granted(ctx: Context, name: String): Boolean {
         val p = DevicePerms.resolve(name) ?: return true // not required on this Android version
         return ctx.checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED
     }
@@ -53,6 +59,7 @@ object MediaTools {
         "media_list" -> list(ctx, a.optString("type").ifBlank { "all" }, a.optString("album"),
             a.optInt("offset", 0).coerceAtLeast(0), a.optInt("limit", 50).coerceIn(1, 200))
         "media_read" -> read(ctx, a.optString("id"), a.optInt("maxPx", 1024).coerceIn(64, 2048))
+        "media_ocr" -> MediaOcr.run(ctx, a)
         else -> null
     }
 
@@ -114,18 +121,25 @@ object MediaTools {
     }
 
     private fun read(ctx: Context, id: String, maxPx: Int): String {
-        val rowId = id.toLongOrNull() ?: return JSONObject().put("ok", false).put("error", "id must be a media_list id").toString()
+        val rowId = id.trim().toLongOrNull() ?: return JSONObject().put("ok", false).put("error", "id must be a media_list id").toString()
+        if (rowId <= 0L) return JSONObject().put("ok", false).put("error", "id must be a media_list id").toString()
         if (!granted(ctx, "media_images")) return needsPermission(ctx, listOf("media_images"))
         val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, rowId)
         return try {
-            val orientation = ctx.contentResolver.openInputStream(uri)?.use { ExifInterface(it).getAttributeInt(
-                ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) } ?: ExifInterface.ORIENTATION_NORMAL
+            val orientation = try {
+                ctx.contentResolver.openInputStream(uri)?.use { ExifInterface(it).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) } ?: ExifInterface.ORIENTATION_NORMAL
+            } catch (_: Exception) { ExifInterface.ORIENTATION_NORMAL }
             // Decode bounds first so a large original is never fully loaded at full resolution.
+            // decodeStream returns null when inJustDecodeBounds is set (bounds only), so the open must be checked on its own:
+            // testing the decoder's null here made every valid id answer "image not found or not readable".
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            val boundsIn = ctx.contentResolver.openInputStream(uri)
                 ?: return JSONObject().put("ok", false).put("error", "image not found or not readable: $id").toString()
-            var sample = 1
-            while (bounds.outWidth / (sample * 2) >= maxPx && bounds.outHeight / (sample * 2) >= maxPx) sample *= 2
+            boundsIn.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0)
+                return JSONObject().put("ok", false).put("error", "image not found or not readable: $id").toString()
+            val sample = MediaOcrCore.sampleSize(bounds.outWidth, bounds.outHeight, maxPx)
             val decoded = ctx.contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
             } ?: return JSONObject().put("ok", false).put("error", "decode failed: $id").toString()
@@ -153,6 +167,8 @@ object MediaTools {
             final.recycle()
             JSONObject().put("ok", true).put("id", id).put("mime", "image/jpeg")
                 .put("width", w).put("height", h).put("base64", b64).toString()
+        } catch (e: OutOfMemoryError) {
+            JSONObject().put("ok", false).put("error", "out_of_memory: the image is too large to decode on this device").toString()
         } catch (e: Exception) {
             JSONObject().put("ok", false).put("error", "media_read failed: ${e.message}").toString()
         }

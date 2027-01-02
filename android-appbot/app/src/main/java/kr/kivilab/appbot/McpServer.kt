@@ -1366,8 +1366,12 @@ class McpServer : Service() {
         SpeakTool.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         // wkhush_decoder_install: the official .wkdec import path, host-owned (incoming copy + existing boot contract).
         WkhushDecoderTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
-        // media_list / media_read are host tools too: behind the core they answered "unknown tool"
-        MediaTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        // media_list / media_read / media_ocr are host tools too: behind the core they answered "unknown tool".
+        // isError follows the answer's own top-level ok (a media_ocr ids batch is ok:true while a failed item holds ok:false).
+        MediaTools.call(applicationContext, name, a)?.let { out ->
+            val ok = runCatching { JSONObject(out).optBoolean("ok", false) }.getOrDefault(!out.contains("\"ok\":false"))
+            return textResult(out, !ok)
+        }
         // media_pcm_probe is a host tool too (PR #1480): answer it before the signed core does.
         MediaCodecPcmProbe.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         SessionTools.call(SessionLogs.root(applicationContext), name, a, CallerScope.current())?.let { j ->
