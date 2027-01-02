@@ -8,7 +8,14 @@ package kr.kivilab.appbot
  * there is sent as the device owner's own words.
  */
 internal data class WakeTarget(val app: String, val input: String, val send: String, val text: String) {
+    fun toJson(): org.json.JSONObject = org.json.JSONObject().put("app", app).put("input", input).put("send", send).put("text", text)
+
     companion object {
+        /** A stored target, held to the same format as a new one; null when absent or malformed. */
+        fun fromJson(o: org.json.JSONObject?): WakeTarget? = o?.let {
+            parse(it.opt("app") as? String, it.opt("input") as? String, it.opt("send") as? String, it.opt("text") as? String, "")
+        }
+
         private val PACKAGE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
         const val MAX_TEXT = 40
         /** A control's resource id, or its visible text, description or hint (Hangul and spaces included). */
@@ -25,7 +32,6 @@ internal data class WakeTarget(val app: String, val input: String, val send: Str
     }
 }
 
-/** The registration lives in memory only: it is lost when the app restarts, and the recipient registers again with its next ai_recv. */
 /** At most one wake per recipient per interval (clock in ms); a refused wake leaves the queue untouched. */
 internal class WakeDebounce(private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
                             private val intervalMs: Long = INTERVAL_MS) {

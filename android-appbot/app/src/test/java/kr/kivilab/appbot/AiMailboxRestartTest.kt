@@ -48,15 +48,20 @@ class AiMailboxRestartTest {
         assertTrue(box.receive("b", "s1", "Dot").isEmpty())
     }
 
-    @Test fun leasesWakeTargetsAndDeviceNoticesAreNotKept() {
+    @Test fun wakeTargetsAreKeptButLeasesAndDeviceNoticesAreNot() {
         val old = AiMailbox { 0L }
         old.seen("b", "Dot", "b")
         old.receive("b", "s1", "Dot", wake = WakeTarget("com.example.ai", "in", "send", "check"))
         old.notice("b", "s1", "lifecycle", "AppBot stopping")
         val text = old.snapshot(0L)
-        assertFalse(text.contains("com.example.ai")); assertFalse(text.contains("AppBot stopping"))
+        assertFalse(text.contains("AppBot stopping"))
         val box = AiMailbox { 0L }; box.restore(text, 0L)
         assertTrue(box.listeningSeats().isEmpty())
+        assertTrue(box.anyWakeTarget())
+        // A stored target that no longer fits the format is dropped; the rest of the file still loads.
+        val other = AiMailbox { 0L }
+        assertTrue(other.restore(text.replace("com.example.ai", "not a package"), 0L))
+        assertFalse(other.anyWakeTarget())
     }
 
     @Test fun aRevokedPairingLeavesNothingBehind() {

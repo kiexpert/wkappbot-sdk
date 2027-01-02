@@ -19,6 +19,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - A tool that throws now answers with an `is_error` tool result (`internal error: <Type> (outcome unknown; check state before retrying)`) instead of closing the connection, and its `tool_result` row is recorded, so the transcript keeps a matched `tool_use` / `tool_result` pair. Any other method that throws answers a JSON-RPC `-32603` error, a notification gets no reply, and `Error`s (out of memory and the like) still propagate as before.
 - One owner-sidecar lookup per written row (the effective session id was resolved three times per row).
 
+### Android AppBot: a sleeping AI is still woken after an update or restart
+
+- Wake targets registered with `ai_recv` and the followed chat conversations are kept over an app update or restart, so `ai_send` wakes a recipient that has not called since. Before, both were lost until the recipient called again by itself.
+- A message to a pairing's own recipient wakes the session of that pairing that registered a wake target.
+- An `ai_send` nudges a followed conversation for 24 hours after its last call, not only for 2. Device notices keep the 2 hours.
+- `hasWakeTarget`, `wake` and the `queued_not_listening` warning count followed conversations too: they said that nobody could be woken while the bell nudge was already on its way.
+
 ### Android AppBot: AI bell nudge trigger and subscribe after a file receipt
 
 - An `ai_send` message queued for a followed AI conversation now reaches the bell nudge path (`AiMailbox.onSent` -> `NoticeFollow` -> `AiBellNudge.onNotice`), so an unanswered message is nudged without waiting for the app to come to the front.
