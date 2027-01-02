@@ -37,8 +37,8 @@ class GitHubWriteToolsTest {
   assertEquals(2,add.body.getJSONArray("labels").length())
   assertNull(parse("add_issue_labels","""{"repository_full_name":"$repo","issue_number":12,"labels":[]}"""))
   assertNull(parse("add_issue_labels","""{"repository_full_name":"$repo","issue_number":12,"labels":[" "]}"""))
-  val remove=parse("remove_issue_label","""{"repository_full_name":"$repo","issue_number":12,"label":"help wanted"}""")!!
-  assertEquals("DELETE",remove.method);assertEquals("/repos/a/b/issues/12/labels/help%20wanted",remove.route);assertEquals(200,remove.expected)
+  val remove=parse("remove_issue_label","""{"repository_full_name":"$repo","issue_number":12,"label":"c++ help/wanted"}""")!!
+  assertEquals("DELETE",remove.method);assertEquals("/repos/a/b/issues/12/labels/c%2B%2B%20help%2Fwanted",remove.route);assertEquals(200,remove.expected)
   assertNull(parse("remove_issue_label","""{"repository_full_name":"$repo","issue_number":12,"label":" "}"""))
   val edit=parse("update_issue_comment","""{"repo_full_name":"$repo","comment_id":55,"comment":"fixed"}""")!!
   assertEquals("PATCH",edit.method);assertEquals("/repos/a/b/issues/comments/55",edit.route);assertEquals("fixed",edit.body.getString("body"))
