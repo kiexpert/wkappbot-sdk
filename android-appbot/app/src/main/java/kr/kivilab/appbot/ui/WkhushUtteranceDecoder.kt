@@ -75,40 +75,54 @@ internal class WkhushUtteranceDecoder(
 
         override fun extractSpans(pcm: ShortArray, count: Int): List<IntArray> {
             if (closed || count < MIN_SAMPLES) return emptyList()
-            val t = tracker ?: (WkHushCaptureTracker.open(null)?.also { tracker = it } ?: return emptyList())
-            t.reset()
-            val onsets = ArrayList<Long>()
-            var lastId = -1L
-            var lastSpawned = -1L
-            var offset = 0
-            while (offset < count) {
-                val n = minOf(FRAME, count - offset)
-                val buf: ShortArray
-                if (offset == 0 && n == count) buf = pcm
-                else {
-                    java.lang.System.arraycopy(pcm, offset, frame, 0, n)
-                    buf = frame
-                }
-                val counts = t.feed(buf, n)
-                if (counts == null) {
-                    // The native tracker closed itself on a failure; reopen on the next attempt.
-                    tracker = null
-                    t.close()
-                    break
-                }
-                if (counts.spawned != lastSpawned) {
-                    val got = t.newestCandidates(records)
-                    if (got < 0) break
-                    for (i in 0 until got) {
-                        val id = records[5 * i]
-                        val born = records[5 * i + 1]
-                        if (id <= lastId) continue
-                        lastId = id
-                        if (born >= 0 && born <= Long.MAX_VALUE / 16) onsets.add(born)
+            // One reopen retry: if the native tracker closed itself (reset/feed failure), the
+            // utterance is retried once on a fresh handle instead of being dropped blank.
+            var onsets: List<Long> = emptyList()
+            for (attempt in 0 until 2) {
+                val t = tracker ?: (WkHushCaptureTracker.open(null)?.also { tracker = it } ?: return emptyList())
+                t.reset()
+                val found = ArrayList<Long>()
+                var failed = false
+                var lastId = -1L
+                var lastSpawned = -1L
+                var offset = 0
+                while (offset < count) {
+                    val n = minOf(FRAME, count - offset)
+                    val buf: ShortArray
+                    if (offset == 0 && n == count) buf = pcm
+                    else {
+                        java.lang.System.arraycopy(pcm, offset, frame, 0, n)
+                        buf = frame
                     }
-                    lastSpawned = counts.spawned
+                    val counts = t.feed(buf, n)
+                    if (counts == null) {
+                        // The native tracker closed itself on a failure; drop the handle and retry once.
+                        tracker = null
+                        t.close()
+                        failed = true
+                        break
+                    }
+                    if (counts.spawned != lastSpawned) {
+                        val got = t.newestCandidates(records)
+                        if (got < 0) {
+                            tracker = null
+                            t.close()
+                            failed = true
+                            break
+                        }
+                        for (i in 0 until got) {
+                            val id = records[5 * i]
+                            val born = records[5 * i + 1]
+                            if (id <= lastId) continue
+                            lastId = id
+                            if (born >= 0 && born <= Long.MAX_VALUE / 16) found.add(born)
+                        }
+                        lastSpawned = counts.spawned
+                    }
+                    offset += n
                 }
-                offset += n
+                if (!failed) { onsets = found; break }
+                if (attempt == 1) return emptyList()
             }
             if (onsets.isEmpty()) return emptyList()
             val spans = ArrayList<IntArray>(onsets.size)

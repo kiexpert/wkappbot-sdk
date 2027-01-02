@@ -41,6 +41,20 @@ class WkhushDecoderContractTest {
         refusal("bad") { WkhushStrictJson.parseObject(byteArrayOf(0x7B, 0x22, 0xFF.toByte(), 0x22, 0x3A, 0x31, 0x7D), "bad") }
         // An escaped key decodes to the same key as a raw one: a duplicate after decoding is refused.
         refusal("bad") { WkhushStrictJson.parseObject("""{"a":1,"\u0061":2}""".toByteArray(), "bad") }
+        // Surrogate escapes are refused (strict Unicode scalars only).
+        refusal("bad") { WkhushStrictJson.parseObject("""{"a":"\ud800"}""".toByteArray(), "bad") }
+    }
+
+    @Test fun canonicalFloatStyleMatchesPythonJsonDumps() {
+        fun canon(v: Double) = String(WkhushStrictJson.canonical(linkedMapOf("x" to v)), Charsets.UTF_8)
+        assertEquals("{\"x\":0.5}", canon(0.5))
+        assertEquals("{\"x\":0.001}", canon(0.001))
+        assertEquals("{\"x\":0.0001}", canon(0.0001))
+        assertEquals("{\"x\":1e-05}", canon(0.00001))
+        assertEquals("{\"x\":1e-07}", canon(0.0000001))
+        assertEquals("{\"x\":100.0}", canon(100.0))
+        assertEquals("{\"x\":1e+16}", canon(1e16))
+        assertEquals("{\"x\":1.5e+20}", canon(1.5e20))
     }
 
     @Test fun closedConfigParsesRefusesAndEncodesTheNativeLine() {

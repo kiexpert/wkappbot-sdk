@@ -16,9 +16,11 @@ This repository holds the **host**: install, verification, call and status only.
 - `WkhushStrictJson.kt` — strict JSON reader (duplicate keys, NaN/Infinity, trailing content, bad
   UTF-8 refused) and canonical writer, so a non-canonical manifest is detected.
 - `WkdecPackage.kt` — strict `.wkdec` ZIP reader (exactly `manifest.json`,
-  `decoder/rank15_decoder.py`, `gallery.bin`; stored only, no comment, no trailing bytes, CRC and
-  size caps), canonical closed manifest, file hash/byte checks and the
-  `wkhush-decoder-release/1` release pin. The gallery bytes are **opaque** to the host.
+  `decoder/rank15_decoder.py`, `gallery.bin`; stored only, every ZIP flag bit / extra field /
+  entry comment / archive comment / trailing byte refused, every byte from 0 to the central
+  directory covered contiguously by the three local entries with CRC and size caps), canonical
+  closed manifest, file hash/byte checks and the `wkhush-decoder-release/1` release pin. The
+  gallery bytes are **opaque** to the host.
 - `WkhushDecoderEngine.kt` — the host-side engine interface and its JNI declaration
   (`WkhushDecoderNative`). This is the whole contract with the private core library
   (`libwk_shorthand_jni.so`, built from the pinned core commit).
@@ -70,6 +72,11 @@ dictation itself still starts.
 - A crash between publishing `packages/v<N>` and writing `state.json` leaves an unreferenced
   folder above `highest` (and possibly a `.stage-*` folder). Both are removed before the next
   install, so the same version can be installed again.
+- A corrupt active package is never promoted to `last_good` when a new version installs: the
+  outgoing active becomes `last_good` only when it still verifies. `state.json` with
+  `active == last_good` (or a mismatched digest pair) is refused as `state_corrupt`.
+- Files are read with a bounded stream (a file that grows after `length()` is cut at its cap),
+  and every file/folder the host touches is checked against symbolic links.
 - Every file failure — a full or unwritable disk, a corrupt state file, a sealed folder — is a
   fixed-code refusal: `state.json` and the active package are untouched and dictation continues.
 - The package is verified (hashes, engine gallery load with manifest label/ref counts, the

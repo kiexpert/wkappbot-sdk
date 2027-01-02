@@ -97,6 +97,7 @@ internal class WkhushDecoderStore(
         if ((active == null) != (activeSha == null)) c.refuse("state_corrupt")
         if ((lastGood == null) != (lastGoodSha == null)) c.refuse("state_corrupt")
         if (active == null && lastGood != null) c.refuse("state_corrupt")
+        if (active != null && active == lastGood) c.refuse("state_corrupt")
         if (active != null && active > highest) c.refuse("state_corrupt")
         if (lastGood != null && lastGood > highest) c.refuse("state_corrupt")
         return State(active, lastGood, highest, activeSha, lastGoodSha)
@@ -154,12 +155,15 @@ internal class WkhushDecoderStore(
                 c.refuse("publish_failed")
             }
             stageLive = false
+            // A corrupt active package must never replace a healthy last_good: only keep the
+            // outgoing active as last_good when it actually verifies.
+            val activeHealthy = state.active != null && verifies(state.active!!, state.activeManifestSha256)
             val next = State(
                 active = manifest.version,
-                lastGood = state.active,
+                lastGood = if (activeHealthy) state.active else state.lastGood,
                 highest = manifest.version,
                 activeManifestSha256 = manifest.manifestSha256,
-                lastGoodManifestSha256 = state.activeManifestSha256,
+                lastGoodManifestSha256 = if (activeHealthy) state.activeManifestSha256 else state.lastGoodManifestSha256,
             )
             try {
                 writeState(next)
@@ -208,6 +212,7 @@ internal class WkhushDecoderStore(
 
     /** Loads the active package, falling back to a verified `last_good` when the active copy is corrupt. */
     fun loadActive(): Loaded {
+        if (Files.isSymbolicLink(root.toPath())) c.refuse("symlink_refused")
         if (!Files.isDirectory(root.toPath(), NOFOLLOW_LINKS)) {
             if (Files.exists(root.toPath(), NOFOLLOW_LINKS)) c.refuse("root_not_dir")
             c.refuse("not_installed")
@@ -276,7 +281,20 @@ internal class WkhushDecoderStore(
     // ---- verification -------------------------------------------------------------
 
     /** Full re-verification of an installed package folder (hashes, native gallery load, smoke). */
+    /** True when the installed package folder at [version] still fully verifies (read-only). */
+    private fun verifies(version: Int, manifestSha256: String?): Boolean = try {
+        verifyPackageDir(packageDir(version), version, manifestSha256).close()
+        true
+    } catch (_: WkhushDecoderContract.Refusal) {
+        false
+    } catch (_: RuntimeException) {
+        false
+    }
+
     private fun verifyPackageDir(dir: File, expectedVersion: Int?, expectedManifestSha256: String?): Loaded {
+        if (Files.isSymbolicLink(packagesDir().toPath())) c.refuse("symlink_refused")
+        if (Files.isSymbolicLink(dir.toPath())) c.refuse("symlink_refused")
+        if (Files.isSymbolicLink(File(dir, "decoder").toPath())) c.refuse("symlink_refused")
         if (!Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS)) c.refuse("package_corrupt")
         val manifestRaw = readFileBounded(File(dir, c.MANIFEST_NAME), c.MAX_MANIFEST_BYTES, "package_corrupt")
         if (expectedManifestSha256 != null && WkdecPackageReader.sha256Hex(manifestRaw) != expectedManifestSha256) {
@@ -378,8 +396,20 @@ internal class WkhushDecoderStore(
         if (!Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS)) c.refuse(missingCode)
         val len = file.length()
         if (len > maxBytes.toLong()) c.refuse("file_too_large")
+        // Bounded stream read: a file that grows between length() and read is cut at maxBytes+1
+        // instead of loading unbounded bytes into memory.
         return try {
-            file.readBytes().also { if (it.size > maxBytes) c.refuse("file_too_large") }
+            val buf = java.io.ByteArrayOutputStream(minOf(len.toInt().coerceAtLeast(0), maxBytes))
+            file.inputStream().use { input ->
+                val chunk = ByteArray(8192)
+                while (true) {
+                    val n = input.read(chunk)
+                    if (n < 0) break
+                    if (buf.size() + n > maxBytes) c.refuse("file_too_large")
+                    buf.write(chunk, 0, n)
+                }
+            }
+            buf.toByteArray()
         } catch (_: IOException) {
             c.refuse(missingCode)
         } catch (_: SecurityException) {

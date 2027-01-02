@@ -244,7 +244,10 @@ internal object WkdecPackageReader {
                 c.refuse("unsafe_entry")
             }
             if (entries.any { it.name == name }) c.refuse("unsafe_entry")
-            if (flags and 0x1 != 0) c.refuse("unsafe_entry")
+            // Any flag bit (encryption, data descriptor, UTF-8 extras, …) and any extra field or
+            // per-entry comment is refused: a .wkdec has one canonical byte layout only.
+            if (flags != 0) c.refuse("unsafe_entry")
+            if (extraLen != 0 || entryCommentLen != 0) c.refuse("unsafe_entry")
             if (method != 0) c.refuse("unsafe_entry") // deterministic .wkdec is ZIP_STORED only
             if (diskStart != 0) c.refuse("package_invalid")
             val mode = ((extAttr ushr 16) and 0xF000).toInt()
@@ -276,7 +279,8 @@ internal object WkdecPackageReader {
             val uncompSize = u32(pkg, lh + 22)
             val nameLen = u16(pkg, lh + 26)
             val extraLen = u16(pkg, lh + 28)
-            if (flags and 0x1 != 0) c.refuse("unsafe_entry")
+            if (flags != 0) c.refuse("unsafe_entry")
+            if (extraLen != 0) c.refuse("unsafe_entry")
             if (method != e.method) c.refuse("package_invalid")
             if (crc != e.crc || compSize != e.size.toLong() || uncompSize != e.size.toLong()) c.refuse("package_invalid")
             val nameAt = lh + 30
@@ -285,13 +289,21 @@ internal object WkdecPackageReader {
             val dataAt = nameAt + nameLen + extraLen
             val dataEnd = dataAt + e.size
             if (dataEnd > cdOffset) c.refuse("package_invalid")
-            for (r in ranges) if (dataAt < r[1] && r[0] < dataEnd) c.refuse("package_invalid")
-            ranges.add(intArrayOf(dataAt, dataEnd))
+            ranges.add(intArrayOf(lh, dataEnd))
             val data = pkg.copyOfRange(dataAt, dataEnd)
             val crc32 = CRC32().apply { update(data) }.value
             if (crc32 != e.crc) c.refuse("package_invalid")
             out[e.name] = data
         }
+        // Every byte from 0 to the central directory must belong to one local entry, contiguously:
+        // no prefix, no hidden gap and no overlapping local header or data.
+        ranges.sortBy { it[0] }
+        var covered = 0
+        for (r in ranges) {
+            if (r[0] != covered || r[1] < r[0]) c.refuse("package_invalid")
+            covered = r[1]
+        }
+        if (covered != cdOffset.toInt()) c.refuse("package_invalid")
         return out
     }
 

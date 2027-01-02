@@ -62,6 +62,17 @@ class WkdecPackageTest {
             "gallery.bin" to ByteArray(0),
         ))
         refusal("unsafe_entry") { WkdecPackageReader.read(traversal) }
+        // Any ZIP flag bit (data descriptor bit 3, encryption bit 0) is refused.
+        refusal("unsafe_entry") { WkdecPackageReader.read(good.copyOf().also { it[6] = (it[6].toInt() or 8).toByte() }) }
+        // Non-zero central-directory extra field or entry comment length is refused.
+        val cdOffset = (good[good.size - 6].toInt() and 0xFF) or ((good[good.size - 5].toInt() and 0xFF) shl 8) or
+            ((good[good.size - 4].toInt() and 0xFF) shl 16) or ((good[good.size - 3].toInt() and 0xFF) shl 24)
+        refusal("unsafe_entry") { WkdecPackageReader.read(good.copyOf().also { it[cdOffset + 30] = 1 }) }
+        refusal("unsafe_entry") { WkdecPackageReader.read(good.copyOf().also { it[cdOffset + 32] = 1 }) }
+        // A byte hidden before the first local header (gap) is refused.
+        val gapped = ByteArray(good.size + 1)
+        good.copyInto(gapped, 1)
+        refusal("package_invalid") { WkdecPackageReader.read(gapped) }
     }
 
     @Test fun refusesNonCanonicalOrInvalidManifestAndMismatchedFiles() {

@@ -52,9 +52,10 @@ internal object WkhushDecoderContract {
     const val INCOMING_PACKAGE = "package.wkdec"
     const val INCOMING_RELEASE = "release.json"
 
-    /** Gallery container limits the manifest may declare (the native core reads the gallery). */
+    /** Gallery container limits the manifest may declare (the native core reads the gallery).
+     * Bounded so the engine's per-codec reference tables stay well inside a phone heap. */
     const val GALLERY_MAX_LABELS = 4096
-    const val GALLERY_MAX_REFS = 262_144
+    const val GALLERY_MAX_REFS = 65_536
 
     /** Fixed ABI v1 configuration domains (closed keys). */
     const val ORTHO_LAMBDA_BP_DEFAULT = 4000

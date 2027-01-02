@@ -84,10 +84,39 @@ internal object WkhushStrictJson {
         }
     }
 
+    /** Python `json.dumps` float repr parity: fixed for exponent -4..15, else `1e-05`/`1e+16`. */
     private fun formatDouble(d: Double): String {
         if (d.isNaN() || d.isInfinite()) WkhushDecoderContract.refuse("json_invalid")
-        if (d == Math.rint(d) && Math.abs(d) < 1e16) return d.toLong().toString() + ".0"
-        return BigDecimal.valueOf(d).toPlainString()
+        if (d == 0.0) return if (1.0 / d < 0.0) "-0.0" else "0.0"
+        val neg = d < 0.0
+        val abs = if (neg) -d else d
+        val bd = BigDecimal.valueOf(abs).stripTrailingZeros()
+        val digits = bd.unscaledValue().toString()
+        val e = digits.length - bd.scale()
+        val sciExp = e - 1
+        val sb = StringBuilder()
+        if (neg) sb.append('-')
+        if (sciExp in -4..15) {
+            when {
+                e <= 0 -> {
+                    sb.append("0.")
+                    repeat(-e) { sb.append('0') }
+                    sb.append(digits)
+                }
+                e >= digits.length -> {
+                    sb.append(digits)
+                    repeat(e - digits.length) { sb.append('0') }
+                    sb.append(".0")
+                }
+                else -> sb.append(digits.substring(0, e)).append('.').append(digits.substring(e))
+            }
+        } else {
+            sb.append(digits[0])
+            if (digits.length > 1) sb.append('.').append(digits.substring(1))
+            sb.append('e').append(if (sciExp < 0) '-' else '+')
+            sb.append(Math.abs(sciExp).toString().padStart(2, '0'))
+        }
+        return sb.toString()
     }
 
     private fun appendString(out: StringBuilder, s: String) {
@@ -213,13 +242,17 @@ internal object WkhushStrictJson {
                                 if (i + 4 > s.length) fail()
                                 val hex = s.substring(i, i + 4)
                                 if (!hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) fail()
-                                out.append(hex.toInt(16).toChar())
+                                val code = hex.toInt(16)
+                                // Lone/paired surrogates are refused: strings are strict Unicode scalars.
+                                if (code in 0xD800..0xDFFF) fail()
+                                out.append(code.toChar())
                                 i += 4
                             }
                             else -> { @Suppress("UNUSED_VARIABLE") val ignored = esc; fail() }
                         }
                     }
                     ch.code < 0x20 -> fail()
+                    ch.code in 0xD800..0xDFFF -> fail()
                     else -> out.append(ch)
                 }
             }

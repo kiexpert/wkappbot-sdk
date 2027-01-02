@@ -101,6 +101,33 @@ class WkhushDecoderStoreTest {
         assertEquals(3, store.loadActive().version)
     }
 
+    @Test fun corruptActiveNeverReplacesAHealthyLastGoodAndStateRejectsEqualVersions() {
+        val root = tempRoot()
+        val store = WkhushDecoderStore(root, WkhushDecoderFixtures.FakeFactory())
+        install(store, pkg(1))
+        install(store, pkg(2))
+        assertEquals(1, store.readState().lastGood)
+        // Corrupt the active v2; loadActive falls back to v1.
+        val g = File(root, "packages/v2/gallery.bin")
+        val bytes = g.readBytes(); bytes[0] = (bytes[0].toInt() xor 0x22).toByte(); g.writeBytes(bytes)
+        val fallback = store.loadActive()
+        assertEquals(1, fallback.version)
+        assertTrue(fallback.fallback)
+        // Installing v3 must NOT promote the corrupt v2 to last_good: healthy v1 stays the fallback.
+        val inst3 = install(store, pkg(3))
+        assertEquals(3, inst3.version)
+        assertEquals(1, inst3.lastGood)
+        assertEquals(1, store.readState().lastGood)
+        val rolled = store.rollback()
+        assertEquals(1, rolled.version)
+        assertEquals(1, store.loadActive().version)
+        // state.json with active == last_good is corrupt and refused.
+        val sha = WkdecPackageReader.sha256Hex(File(root, "packages/v1/manifest.json").readBytes())
+        File(root, "state.json").writeText(
+            """{"active":1,"active_manifest_sha256":"$sha","highest":3,"last_good":1,"last_good_manifest_sha256":"$sha","schema":"wkhush-decoder-hotswap/1"}""")
+        refusal("state_corrupt") { store.readState() }
+    }
+
     @Test fun corruptPackageOrSmokeRefusalNeverRuns() {
         val root = tempRoot()
         val factory = WkhushDecoderFixtures.FakeFactory()
@@ -120,10 +147,19 @@ class WkhushDecoderStoreTest {
         install(store2, pkg(1))
         File(root2, "packages/v1/manifest.json").writeText("{}")
         refusal("manifest_mismatch") { store2.loadActive() }
+        // A corrupt active is never promoted to last_good when a new version installs.
         install(store2, pkg(2))
-        File(root2, "packages/v1/manifest.json").writeText("{}")
-        refusal("rollback_verify_failed") { store2.rollback() }
+        assertNull(store2.readState().lastGood)
+        refusal("no_last_good") { store2.rollback() }
         assertEquals(2, store2.readState().active)
+        // rollback refuses a corrupt last_good and keeps the active version.
+        val root2b = tempRoot()
+        val store2b = WkhushDecoderStore(root2b, factory)
+        install(store2b, pkg(1))
+        install(store2b, pkg(2))
+        File(root2b, "packages/v1/manifest.json").writeText("{}")
+        refusal("rollback_verify_failed") { store2b.rollback() }
+        assertEquals(2, store2b.readState().active)
 
         // A package whose smoke decode fails inside the engine is refused before it can be active.
         val root3 = tempRoot()
