@@ -23,7 +23,7 @@ class GhRoadTest {
         "issue-update" to json("issue_number" to 7, "title" to "n", "assignees" to JSONArray(listOf("a", "b"))),
         "pr-label" to json("pr_number" to 7, "label" to "ready"),
         "issue-labels" to json("issue_number" to 7, "labels" to JSONArray(listOf("bug", "help wanted"))),
-        "issue-label-remove" to json("issue_number" to 7, "label" to "help wanted"),
+        "issue-label-remove" to json("issue_number" to 7, "label" to "c++ help/wanted"),
         "comment-update" to json("comment_id" to 9, "comment" to "fixed [skill: on-load]"),
         "review-reply" to json("pr_number" to 7, "comment_id" to 5, "comment" to "done [skill: on-load]"),
         "pr-review" to json("pr_number" to 7, "action" to "COMMENT", "review" to "looks right [skill: on-load]"),
@@ -104,6 +104,8 @@ class GhRoadTest {
         "wkappbot_cli" to json("args" to JSONArray(argv("review-reply", json("pr_number" to 7, "comment_id" to 5, "comment" to text)))),
         "wkappbot_cli" to json("args" to JSONArray(listOf("gh", "api", "repos/$repo/issues/7/comments", "-f", "body=$text"))),
         "wkappbot_cli" to json("args" to JSONArray(listOf("gh", "api", "repos/$repo/pulls/7/reviews", "-f", "event=COMMENT", "-f", "body=$text"))),
+        "wkappbot_cli" to json("args" to JSONArray(listOf("gh", "api", "-X", "PATCH", "repos/$repo/issues/comments/9", "-f", "body=$text"))),
+        "wkappbot_cli" to json("args" to JSONArray(listOf("gh", "api", "-X", "POST", "repos/$repo/pulls/7/comments/5/replies", "-f", "body=$text"))),
     )
 
     @Test fun aCommentWithoutAReadSkillTagIsRefusedOnEveryRoad() {
