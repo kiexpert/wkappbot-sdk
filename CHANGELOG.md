@@ -7,7 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Android AppBot: an explicit read-only `ai_inbox` tool
 
-- `ai_inbox` (CLI `ai inbox [timeoutMs] [name]`) reads this caller's pending inbox messages without subscribing: no receive lease is opened or renewed (`canReceive` does not change), no wake target is set and nothing is acknowledged. It returns the same messages that ride on tool results and marks them fetched, so `ai_ack` confirms them. An optional `timeoutMs` (0..15000, default 0) long-polls until a message arrives, still without a lease. It is open before the subscribe step like the other read-only mailbox tools. See `docs/guide/android-ai-notifications.md`.
+- `ai_inbox` (CLI `ai inbox [timeoutMs] [name]`) reads this caller's pending inbox messages without subscribing: no receive lease is opened or renewed (`canReceive` does not change), no wake target is set, no seat is created or renamed, and nothing is acknowledged. It returns the same messages that ride on tool results and marks them fetched, so `ai_ack` confirms them. An optional `timeoutMs` (0..15000, default 0) long-polls until a message arrives or the seat ends, still without a lease. It is open before the subscribe step like the other read-only mailbox tools. See `docs/guide/android-ai-notifications.md`.
 
 ### Android AppBot: pure-token wkhush syllable decoder host (.wkdec)
 

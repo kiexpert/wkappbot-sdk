@@ -181,12 +181,16 @@ class AiInboxToolTest {
 
     @Test fun aiInboxWorksForANamedCallerAndThroughTheCliVerb() {
         val rig = Rig()
-        // a caller without a session header reads its own name seat, like ai_recv
-        val greet = rig.notify.call(rig.tokenB, null, "ai_inbox", JSONObject().put("name", "Duet"), null, null)!!
-        assertTrue(greet.getBoolean("ok"))
-        assertEquals(0, rig.messages(greet).size)
+        // a caller without a session header reads its own name seat, like ai_recv; ai_inbox itself creates no seat
+        val ghost = rig.notify.call(rig.tokenB, null, "ai_inbox", JSONObject().put("name", "Ghost"), null, null)!!
+        assertTrue(ghost.getBoolean("ok"))
+        assertEquals(0, rig.messages(ghost).size)
+        assertTrue("ai_inbox must not create a seat", rig.mailbox.peers().none { it.name.startsWith("Quiet · Ghost") })
+
+        assertTrue(rig.notify.cli(rig.tokenB, null, listOf("ai", "recv", "0", "Duet"), null, null).getBoolean("ok"))
+        rig.now += AiMailbox.LEASE_MS + 1
         val duet = rig.mailbox.peers().single { it.name.startsWith("Quiet · Duet") }
-        assertFalse("a read-only peek has no lease", duet.listening)
+        assertFalse("the named seat's lease ran out", duet.listening)
 
         val sent = rig.notify.call(rig.tokenA, null, "ai_send",
             JSONObject().put("recipientId", duet.id).put("text", "for Duet").put("requestId", "k-duet"), null, null)!!
@@ -206,5 +210,47 @@ class AiInboxToolTest {
         assertTrue(out.getBoolean("ok"))
         assertEquals("to the session seat", rig.messages(out)[0].getString("text"))
         assertFalse(rig.self(rig.tokenB, sB).getBoolean("canReceive"))
+    }
+
+    @Test fun aiInboxReadsThePairingSeatOfACallerWithoutSessionOrNameAndCliRefusesDashOptions() {
+        val rig = Rig()
+        // the pairing's own seat (no session header, no name): a peer sends to the pairing address
+        val list = rig.notify.call(rig.tokenA, null, "ai_list", JSONObject(), null, null)!!
+        val rows = list.getJSONArray("recipients").let { arr -> (0 until arr.length()).map { arr.getJSONObject(it) } }
+        val quiet = rows.single { it.getString("name") == "Quiet" }.getString("recipientId")
+        val sent = rig.notify.call(rig.tokenA, null, "ai_send",
+            JSONObject().put("recipientId", quiet).put("text", "to the pairing seat").put("requestId", "k-pair"), null, null)!!
+        assertTrue(sent.getBoolean("ok"))
+        val peek = rig.notify.call(rig.tokenB, null, "ai_inbox", JSONObject(), null, null)!!
+        assertTrue(peek.getBoolean("ok"))
+        assertEquals("to the pairing seat", rig.messages(peek)[0].getString("text"))
+        assertFalse("reading the pairing seat opened no lease", rig.mailbox.peers().single { it.id == quiet }.listening)
+        val id = rig.messages(peek)[0].getString("messageId")
+        assertEquals("delivered", rig.notify.call(rig.tokenB, null, "ai_ack", JSONObject().put("messageId", id), null, null)!!.getString("state"))
+        assertEquals(0, rig.messages(rig.notify.call(rig.tokenB, null, "ai_inbox", JSONObject(), null, null)!!).size)
+
+        // the CLI inbox takes no option-shaped token as a seat name
+        for (argv in listOf(listOf("ai", "inbox", "--wake-app"), listOf("ai", "inbox", "0", "--wake-app"))) {
+            val out = rig.notify.cli(rig.tokenB, null, argv, null, null)
+            assertFalse(out.getBoolean("ok"))
+            assertEquals("invalid_arguments", out.getString("error"))
+        }
+    }
+
+    @Test fun aiInboxLongPollEndsWhenTheSeatIsRevoked() {
+        val box = AiMailbox()
+        box.seen("cred", "Name")
+        box.receive("cred", "sess", "Name · bot", 0)
+        val revoker = Thread {
+            Thread.sleep(150)
+            box.revoke("cred")
+        }
+        val started = System.nanoTime()
+        revoker.start()
+        val out = box.inbox("cred", "sess", 5000, "sess")
+        val elapsed = (System.nanoTime() - started) / 1_000_000
+        revoker.join()
+        assertTrue(out.isEmpty())
+        assertTrue("the wait ended when the seat was revoked instead of running to the timeout ($elapsed ms)", elapsed < 3000)
     }
 }

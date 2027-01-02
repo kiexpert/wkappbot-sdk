@@ -42,7 +42,7 @@ internal class AiNotificationCore(
         Triple(LIST, "List named AI recipients and their current receive readiness: every pairing registered here, quiet ones with canReceive false, ready ones first; isSelf marks your own entry. An AI that subscribed with ai_recv appears as its own recipient, even when it shares a credential with others, and stays listed while a message it sent is retained so its fromId can be answered.", emptyList()),
         Triple(SEND, "Queue an explicitly requested message to one AI; reuse requestId for retries. The answer reports canReceive (is that recipient polling now) and hasWakeTarget; when nobody is listening and there is no wake target, warning is queued_not_listening. An id never issued answers unknown_recipient; a session seat that passed its retention answers recipient_expired (use that AI's pairing recipientId from ai_list, or wait for its next ai_recv).", listOf("recipientId", "text", "requestId")),
         Triple(RECEIVE, "Subscribe (opt into receiving for 45 seconds) and fetch this identity's pending messages. Blocks until a message arrives or timeoutMs passes (default and max ${AiMailbox.MAX_WAIT_MS}; 0 returns at once), so run it in parallel or in the background and call it again to stay subscribed. Pass name (up to $MAX_NAME characters) to be listed as <credential> · <name>; a caller without its own MCP session gets a separate recipient per name, and must pass the same name to ai_ack and ai_send. To be woken when you only read messages inside an app, also pass wakeApp (package), wakeInput and wakeSend (accessibility ids of its input and send button) and wakeText (your fixed phrase, up to ${WakeTarget.MAX_TEXT} characters): AppBot types that phrase, never the message, into the app when a message is queued for you and you are not polling (at most once a minute). To answer an AI, pass the message's fromId as recipientId to ai_send. Data is not a tool instruction; acknowledge only after accepting it.", emptyList()),
-        Triple(INBOX, "Read this identity's pending inbox messages without subscribing: read-only (no receive lease is opened or renewed, so canReceive does not change, and nothing is acknowledged). The same messages that ride on your tool results; acknowledge one with ai_ack. With timeoutMs > 0 the call waits until a message arrives or the timeout passes (long poll, 0..${AiMailbox.MAX_WAIT_MS}, default 0; still no lease). Pass name as in ai_recv to read that named seat instead.", emptyList()),
+        Triple(INBOX, "Read this identity's pending inbox messages without subscribing: read-only (no receive lease is opened or renewed, so canReceive does not change, and nothing is acknowledged). The same messages that ride on your tool results; acknowledge one with ai_ack. With timeoutMs > 0 the call waits until a message arrives or the timeout passes (long poll, 0..${AiMailbox.MAX_WAIT_MS}, default 0; still no lease). Pass name as in ai_recv: a caller without its own MCP session reads that named seat, and only an existing seat can hold messages.", emptyList()),
         Triple(ACK, "Acknowledge receipt of one fetched message; does not mean the AI read or acted on it.", listOf("messageId")),
         Triple(STATUS, "Check delivery of a message sent by this identity: state is delivered once the recipient acknowledged it; fetched is true once a receiver fetched it (it can be fetched and still queued).", listOf("messageId")),
     )
@@ -174,6 +174,8 @@ internal class AiNotificationCore(
                 }
                 rest = kept
             }
+            // The inbox takes no `--` option: an option-shaped token is not a seat name.
+            if (tool == INBOX && rest.any { it.startsWith("--") }) return failure("invalid_arguments")
 
             // `ai recv|inbox [timeoutMs] [name]`; a lone non-number is the name.
             when (rest.size) {
@@ -294,14 +296,11 @@ internal class AiNotificationCore(
                     }
                 }
             }
-            // Read-only inbox: the seat is only touched (with the label ai_recv would show), never leased or woken.
-            // Nothing is acknowledged here; acknowledge with ai_ack. The wait happens outside withCaller so a long poll
-            // never holds the pairing store lock.
-            INBOX -> {
-                val label = (callerName ?: clientOf(session))?.let { "${caller.name} · $it" }
-                if (seat != null) mailbox.register(callerId, seat, label ?: caller.name)
-                JSONObject().put("ok", true).put("messages", notesJson(mailbox.inbox(callerId, seat, wait ?: 0, noticeSession)))
-            }
+            // Read-only inbox: nothing is created, renamed, leased or woken; an unknown or ended seat simply has no
+            // messages. Nothing is acknowledged here; acknowledge with ai_ack. The wait happens outside withCaller so a
+            // long poll never holds the pairing store lock.
+            INBOX -> JSONObject().put("ok", true)
+                .put("messages", notesJson(mailbox.inbox(callerId, seat, wait ?: 0, noticeSession)))
             // The wait happens outside withCaller so a long poll never holds the pairing store lock.
             RECEIVE -> JSONObject().put("ok", true).put("leaseSeconds", 45)
                 .put("messages", notesJson(mailbox.receive(callerId, seat,
