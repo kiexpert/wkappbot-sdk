@@ -41,4 +41,10 @@ class PermRequestActivity : ComponentActivity() {
         PermAutoRequest.finished()
         super.finish()
     }
+
+    /** Backup release when the activity is destroyed without going through finish(). */
+    override fun onDestroy() {
+        PermAutoRequest.finished()
+        super.onDestroy()
+    }
 }

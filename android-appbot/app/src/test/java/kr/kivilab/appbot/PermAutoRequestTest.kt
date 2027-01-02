@@ -79,6 +79,27 @@ class PermAutoRequestTest {
         assertEquals("call perm_request for: media_audio", thrown.getString("error"))
     }
 
+    @Test fun staleRequestScreenExpiresInsteadOfBlockingForever() {
+        val t0 = 1_000_000L
+        assertTrue(PermAutoRequest.begin(t0))
+        assertTrue(PermAutoRequest.inFlight(t0 + PermAutoRequest.IN_FLIGHT_TTL_MS - 1))
+        val asked = ArrayList<String>()
+        val out = PermAutoRequest.attach(refusal("media_images"), listOf("media_images"),
+            now = t0 + PermAutoRequest.IN_FLIGHT_TTL_MS) { n ->
+            asked.add(n); PermAutoRequest.begin(t0 + PermAutoRequest.IN_FLIGHT_TTL_MS)
+        }
+        assertTrue(out.optBoolean("launched"))
+        assertEquals(listOf("media_images"), asked)
+    }
+
+    @Test fun finishedReleasesTheGuard() {
+        assertTrue(PermAutoRequest.begin(1_000_000L))
+        assertTrue(PermAutoRequest.inFlight(1_000_001L))
+        PermAutoRequest.finished()
+        assertFalse(PermAutoRequest.inFlight(1_000_001L))
+        assertTrue(PermAutoRequest.begin(1_000_002L))
+    }
+
     @Test fun noNamesNeverLaunches() {
         var calls = 0
         val out = PermAutoRequest.attach(JSONObject().put("ok", false), emptyList()) { calls++; true }
