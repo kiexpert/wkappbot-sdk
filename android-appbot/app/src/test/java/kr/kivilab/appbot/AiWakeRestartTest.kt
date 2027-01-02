@@ -133,6 +133,20 @@ class AiWakeRestartTest {
         assertEquals(listOf("raw-1"), bells.map { it.session })
     }
 
+    @Test fun aiSendTellsTheTruthAboutAConversationTheBellNudges() {
+        val live = core()
+        live.follow.follow("pair-chat", null, "raw-1", "claude-ai", emptySet(), true)
+        val sent = send(live, "pair-chat")
+        assertEquals("the message did start the bell nudge", 1, bells.size)
+        assertTrue(sent.toString(), sent.getBoolean("hasWakeTarget"))
+        assertFalse(sent.toString(), sent.has("warning"))
+        assertTrue(row(live, "pair-chat").optBoolean("wake"))
+        // Nobody to wake: the field and the warning say so.
+        val none = send(live, "pair-desk", "k2", token = "pair-chat", session = "seat-1")
+        assertFalse(none.toString(), none.getBoolean("hasWakeTarget"))
+        assertTrue(none.toString(), none.getString("warning").startsWith("queued_not_listening"))
+    }
+
     @Test fun aConversationThatSleptForHoursIsNudgedByAMessage() {
         val old = core()
         old.follow.follow("pair-chat", null, "raw-1", "claude-ai", emptySet(), true)
