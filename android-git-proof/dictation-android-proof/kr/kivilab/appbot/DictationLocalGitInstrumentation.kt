@@ -55,6 +55,7 @@ class DictationLocalGitInstrumentation : Instrumentation() {
             automation.serviceInfo = info
             check(automation.serviceInfo.flags and AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS != 0)
             proveLiveProgressRow(app)
+            val glyphAdvanceLine = proveMonospaceGlyphAdvances(app)
             // Exercise the actual app records screen and confirmation controls, not a direct save call.
             val main = startActivitySync(Intent().setClassName(app, "kr.kivilab.appbot.MainActivity")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -114,12 +115,49 @@ class DictationLocalGitInstrumentation : Instrumentation() {
             check(blobs(repo, first) == initial)
             proveStreamingSave(app, repo, second)
             check(app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-            result.putString("stream", "\nPASS: local archive owner confirmation, cancel, real Android JNI Git object reopen, duplicate, history, review-only, privacy\nPASS: actual Android WAL snapshot writer progress and streamed >16MiB local Git commit\n")
+            result.putString("stream", "\nPASS: local archive owner confirmation, cancel, real Android JNI Git object reopen, duplicate, history, review-only, privacy\nPASS: actual Android WAL snapshot writer progress and streamed >16MiB local Git commit\n" + glyphAdvanceLine + "\n")
             finish(Activity.RESULT_OK, result)
         } catch (failure: Throwable) {
             result.putString("stream", "\nFAIL: local archive proof: ${failure.stackTraceToString()}\n")
             finish(Activity.RESULT_CANCELED, result)
         }
+    }
+
+    /**
+     * Compose `FontFamily.Monospace` resolves to `android.graphics.Typeface.MONOSPACE` (the framework
+     * "monospace" family). The shorthand bar expects the nine glyphs `·▁▂▃▄⠁⠃⠇⡇` to advance by the
+     * same width so an updating bar never jitters the line. The host container has no Android font
+     * and no emulator, so the host-side check is UNVERIFIED_ON_EMULATOR; this instrumentation, run
+     * on the API 34 emulator by the CI job "Private dictation Git Android UI + native archive
+     * (synthetic)", measures and records the actual advances at both 13sp (Home compact card) and
+     * 14sp (timeline), the two sizes `dictationMemoStyle(compact)` draws the live row with.
+     * The measurement is reported as-is (equal true/false); it is not assumed.
+     */
+    private fun proveMonospaceGlyphAdvances(app: android.content.Context): String {
+        val glyphs = "·▁▂▃▄⠁⠃⠇⡇"
+        val lines = listOf(13, 14).map { sizeSp ->
+            val sizePx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
+                sizeSp.toFloat(), app.resources.displayMetrics)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = android.graphics.Typeface.MONOSPACE
+                textSize = sizePx
+                fontFeatureSettings = "tnum"
+                letterSpacing = 0f
+            }
+            val advances = glyphs.map { glyph -> glyph to paint.measureText(glyph.toString()) }
+            val min = advances.minOf { it.second }
+            val max = advances.maxOf { it.second }
+            val equal = max - min <= 0.01f
+            val parts = advances.joinToString(" ") { (glyph, advance) ->
+                String.format(java.util.Locale.US, "%s=%.2fpx(U+%04X)", glyph.toString(), advance, glyph.code)
+            }
+            val line = String.format(java.util.Locale.US,
+                "MEASURE mono glyph advances @%dsp: %s min=%.2fpx max=%.2fpx equal=%s",
+                sizeSp, parts, min, max, equal)
+            android.util.Log.i("DictationLocalGitProof", line)
+            line
+        }
+        return lines.joinToString("\n")
     }
 
     /** Android recreates a screen at any time (theme, font size, memory). The forced consent is one CI request: after the
@@ -338,9 +376,10 @@ class DictationLocalGitInstrumentation : Instrumentation() {
         val screens = addMonitor("kr.kivilab.appbot.DebugDictationProgressFixtureActivity", null, false)
         val fixture = startActivitySync(Intent().setClassName(app, "kr.kivilab.appbot.DebugDictationProgressFixtureActivity")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        // Visible text is only the shorthand: a whisper-token code (unread audio) or recognized
-        // text. No placeholder label, status suffix, parenthesis decoration or guess text.
-        fun tokenRow(code: String): Rect {
+        // Visible text is only the shorthand: a whisper-token glyph bar (unread audio) or
+        // recognized text. No placeholder label, status suffix, parenthesis decoration, guess
+        // text or Base64url code.
+        fun tokenRow(glyphs: String): Rect {
             val until = SystemClock.uptimeMillis() + 15_000
             while (SystemClock.uptimeMillis() < until) {
                 val root = uiAutomation.rootInActiveWindow
@@ -352,7 +391,7 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                     if (row != null) {
                         val subtree = nodes(row).filter { owned(it) && it.isVisibleToUser }.toList()
                         val texts = subtree.mapNotNull { it.text?.toString()?.trim() }
-                        if (code in texts) {
+                        if (glyphs in texts) {
                             check(subtree.any { it.viewIdResourceName?.substringAfterLast('/') == "dictation_live_horizontal_body" })
                             check(subtree.none { it.isEditable || it.isClickable ||
                                 it.actionList.any { action -> action.id == AccessibilityNodeInfo.ACTION_CLICK ||
@@ -366,7 +405,7 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                 }
                 SystemClock.sleep(100)
             }
-            error("Expected exact synthetic whisper-token code $code")
+            error("Expected exact synthetic whisper-token glyph bar $glyphs")
         }
         fun awaitNoShorthand(what: String) {
             val until = SystemClock.uptimeMillis() + 15_000
@@ -379,16 +418,16 @@ class DictationLocalGitInstrumentation : Instrumentation() {
             error("Shorthand row was not cleared: $what")
         }
         try {
-            val initial = tokenRow("AQ")
+            val initial = tokenRow("▁")
             fun sameSlot(bounds: Rect) {
                 check(bounds.top == initial.top && bounds.height() == initial.height()) {
                     "Shorthand slot moved or changed height"
                 }
             }
             click("fixture VAD transition")
-            sameSlot(tokenRow("Aw"))
+            sameSlot(tokenRow("▃"))
             click("fixture show mono evidence")
-            sameSlot(tokenRow("AQ"))
+            sameSlot(tokenRow("▁"))
             // No glyph yet (empty progress / cleared progress / stopped capture): no status
             // placeholder is drawn at all.
             click("fixture processing empty")
@@ -448,28 +487,28 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                 }
                 error("Synthetic shorthand row did not clear ($tag): $what")
             }
-            val first = checkRow("a", "AQ", token = true)
-            val unknown = checkRow("unknown", "BA", token = true)
+            val first = checkRow("a", "▁", token = true)
+            val unknown = checkRow("unknown", "▄", token = true)
             check(first.top < unknown.top)
             click("fixture update first")
-            checkRow("a", "AQI", token = true)
-            checkRow("unknown", "BA", token = true)
+            checkRow("a", "▁▂", token = true)
+            checkRow("unknown", "▄", token = true)
             // Recognized text takes the row and its token is not repeated beside it.
             val longText = "첫째 테스트 " + "아주 긴 발언 ".repeat(12).trim()
             click("fixture text and token swap")
             checkRow("a", longText, token = false)
             awaitRowGone("b", "an empty row draws nothing")
-            checkRow("unknown", "BA", token = true)
+            checkRow("unknown", "▄", token = true)
             // Recognized text with unread glyphs beside it still shows no token.
             click("fixture first token gap")
             checkRow("a", longText, token = false)
             checkRow("b", "둘째 테스트", token = false)
-            checkRow("unknown", "BA", token = true)
+            checkRow("unknown", "▄", token = true)
             // The ended source row is removed; the others keep their order.
             click("fixture first source ends")
             awaitRowGone("a", "ended source row")
             checkRow("b", "둘째 테스트", token = false)
-            checkRow("unknown", "BA", token = true)
+            checkRow("unknown", "▄", token = true)
             click("fixture revoke sources")
             val revokeUntil = SystemClock.uptimeMillis() + 15_000
             while (SystemClock.uptimeMillis() < revokeUntil) {

@@ -43,7 +43,7 @@ internal fun DictationStatusEventRow(event: DictationStatusEvents.Event, count: 
 
 /**
  * One line of pure shorthand (owner direction 2027-01-02): the recognized Hangul text
- * of this row, or the whisper-token code of its still-unread acoustic audio. A row with
+ * of this row, or the whisper-token glyph bar of its still-unread acoustic audio. A row with
  * recognized text never repeats a token beside it; a row with neither draws nothing
  * (no waiting/collecting placeholder, no speaker placeholder label, no guess text).
  *
