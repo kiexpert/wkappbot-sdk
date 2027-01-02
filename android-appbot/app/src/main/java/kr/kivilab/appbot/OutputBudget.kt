@@ -182,23 +182,38 @@ object OutputBudget {
         if (target < MIN) return null
         val ceiling = req.budget + MARKER_ALLOWANCE // the core's dropped marker is extra, as for every budgeted tool
         var answer: String? = null
-        for (attempt in 0 until 6) {
+        for (attempt in 0 until 8) {
             val rebuilt = JSONObject(shell.toString())
-            val ordered = names.sortedByDescending { escaped(env.getString(it)) }
+            val sizes = names.associateWith { escaped(env.getString(it)) }
+            val allowance = HashMap<String, Int>()
             var left = target
+            val pending = names.sortedBy { sizes.getValue(it) }.toMutableList()
+            // Water-filling: a small stream keeps its whole text inside an equal share and gives the rest to the other;
+            // streams that both exceed the share are cut to the same share (no stream is starved to MIN by the other).
+            while (pending.isNotEmpty()) {
+                val share = maxOf(MIN, left / pending.size)
+                val smallest = pending.first()
+                val size = sizes.getValue(smallest)
+                if (size <= share) {
+                    allowance[smallest] = size
+                    left -= size
+                    pending.removeAt(0)
+                } else {
+                    for (n in pending) allowance[n] = share
+                    pending.clear()
+                }
+            }
             var cutAny = false
-            for ((idx, n) in ordered.withIndex()) {
+            for (n in names) {
                 val s = env.getString(n)
-                val rest = ordered.drop(idx + 1).sumOf { escaped(env.getString(it)) }
-                val allow = maxOf(MIN, left - rest)
-                if (escaped(s) <= allow) {
+                val allow = allowance.getValue(n)
+                if (sizes.getValue(n) <= allow) {
                     rebuilt.put(n, s)
                 } else {
                     rebuilt.put(n, cutText(s, allow, req.keep, core))
                     rebuilt.put("${n}Truncated", true)
                     cutAny = true
                 }
-                left -= escaped(rebuilt.getString(n))
             }
             if (!cutAny) return null // the envelope's fixed part is over budget; let the whole-text stage cut it
             val candidate = rebuilt.toString()
