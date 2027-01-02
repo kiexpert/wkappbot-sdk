@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot: saf_read / file read refuse binary files cleanly
+
+- `saf_read` and `wkappbot_cli file read` no longer decode a binary file as UTF-8 and return garbled bytes: a PNG, JPEG, GIF, WebP or PDF (also ZIP, GZIP, ELF and ISO-BMFF — `ftyp` brand names HEIC/HEIF/AVIF/M4A/MP4 — or any file with a NUL byte in its first 8 KiB) now answers `ok:false`, `error:"binary_file"`, with `format`, `mime`, `bytes`, the image `width`/`height` when the head carries them, and a hint (images: `media_ocr {path, label}` for text in the image or `media_read {id}` for a MediaStore photo; other formats: binary file, not UTF-8 text). UTF-8 text files (code, Markdown, JSON, CSV, logs, Hangul, emoji) keep the exact previous behaviour, paging included, through one stream open per call.
+
 ### Android AppBot: media tools ask for the missing runtime permission by themselves
 
 - `media_list`, `media_read` and `media_pcm_probe` keep their `needsPermission` refusal and now also return `launched` and open the one-tap system permission dialog through the existing `perm_request` path (`PermRequestActivity`); `PermAutoRequest` allows one request screen in progress at a time so repeated calls never stack dialogs (see `android-appbot/docs/media-permission-auto-request.md`).
