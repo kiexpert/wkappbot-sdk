@@ -42,6 +42,14 @@ internal class WkHushCaptureTracker private constructor(private var handle: Long
         catch (_: RuntimeException) { close(); null }
     }
     fun candidateMetrics() = codes?.snapshot()
+    /** Newest up to two native candidate records ([id, born_ms, last_support_ms, evidence, cross_support]), or -1. */
+    fun newestCandidates(out: LongArray): Int {
+        val owned = handle
+        if (owned == 0L || out.size < 10) return -1
+        return try { Native.candidates(owned, out) }
+        catch (_: LinkageError) { -1 }
+        catch (_: RuntimeException) { -1 }
+    }
     fun reset() {
         codes?.reset(); lastSpawned = 0
         if (handle != 0L) try { if (!Native.reset(handle)) close() }

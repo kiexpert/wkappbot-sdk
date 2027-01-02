@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot: pure-token wkhush syllable decoder host (.wkdec)
+
+- The shipped `wkhush_only` dictation path now decodes its own wkhush acoustic tokens into Hangul syllables: at capture start the host verifies and loads the installed `.wkdec` decoder package (strict ZIP, canonical closed manifest, `WK15GAL1` gallery, file hashes, package smoke + host probe, atomic switch, monotonic version high-water mark, verified `last_good` fallback/rollback) and decodes one syllable per detected Rank15 span. Decoded syllables become the live row text and the archived final (`finals` counts them). No external ASR, sentence LM, dictionary or corrector is called.
+- With no package installed (or a refused/corrupt one) the path is unchanged: no text, no final, no crash and no fallback model. `dictation_status` reports `decoder_status` (state, package version, gallery label/ref counts, config, `wkhush_decoded_syllables` / `wkhush_blank_spans` / `wkhush_tied_spans` / `wkhush_exact_spans`); the diagnostic is MCP JSON only.
+- A package is dropped in the app-private `wkhush-decoder/incoming/` folder (`package.wkdec` + `release.json`, `wkhush-decoder-release/1` pin) and is installed at the next capture start. See `android-appbot/docs/dictation-wkhush-decoder-host.md`.
 ### Android AppBot: session transcripts keep up with the calls
 
 - The guard that judges each call reads only the tail of the session file (the last rows), not the whole file: a call is no longer slowed down by a session that grew to its 5 MB limit, and the read no longer races a row still being appended.

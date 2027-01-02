@@ -38,6 +38,8 @@ internal class OwnerOfflineDictation private constructor() {
     // App-private clip ring worker: saves the audio of archived sentences off the capture thread.
     private val activeClipRing = AtomicReference<DictationClipArchiver?>()
     private val activeLocalRank15 = AtomicReference<Rank15LocalCaptureOutput?>()
+    private val activeDecoder = AtomicReference<WkhushDecoderHost?>()
+    private val activeUtteranceDecoder = AtomicReference<WkhushUtteranceDecoder?>()
     /** Anonymous voice numbers of this capture only; forgotten when it stops. */
     private val speakers = LiveUtteranceSpeakers(embed = SpeakerEmbeddingEngine::embed)
 
@@ -179,9 +181,17 @@ internal class OwnerOfflineDictation private constructor() {
                             if (utterance != null && permitted() && SpeakerEmbeddingEngine.ready) run.speakers.voice(utterance, pcm, ended)
                             else pcm.fill(0)
                         }
+                        // Pure wkhush syllable decoder (.wkdec) host: verifies and loads the installed
+                        // package, or honestly reports no package. Without one the path is unchanged
+                        // (no decode, no text, no final) and no external model is ever asked.
+                        val decoderHost = WkhushDecoderHost.boot(WkhushDecoderHost.root(app.noBackupFilesDir))
+                        run.activeDecoder.set(decoderHost)
+                        val utteranceDecoder = decoderHost.createUtteranceDecoder()
+                        run.activeUtteranceDecoder.set(utteranceDecoder)
                         // The one shipped recognizer: pure wkhush acoustic path. Boundaries come from the
-                        // frame's physical rhythm; Silero is only an optional probability metric. No decode,
-                        // probe, preview, live-text engine, review overlay or fusion hook exists here.
+                        // frame's physical rhythm; Silero is only an optional probability metric. No external
+                        // ASR, probe, review overlay or fusion hook exists here; the only text source is the
+                        // pure-token wkhush syllable decoder when a .wkdec package is loaded.
                         val recognizer = DictationRecognizerComposition.wkhushOnly(
                             vadMetric = vadMetric,
                             retainLeadingAudio = true,
@@ -191,7 +201,8 @@ internal class OwnerOfflineDictation private constructor() {
                                 MeasuredVadDetector(detector) { work ->
                                     measure(DictationWorkerTiming.Stage.VAD, DictationPcmRing.FRAME_SAMPLES, work)
                                 }
-                            })
+                            },
+                            decoder = utteranceDecoder)
                         graph = OfflineDictationPipeline(results, controller, owner, recorder, permitted,
                             recognizer,
                             asynchronousCapture = true,
@@ -261,6 +272,9 @@ internal class OwnerOfflineDictation private constructor() {
                                 try { clipArchiver?.close() } finally { run.activeClipRing.set(null) }
                             }
                             run.activeGraph.set(null)
+                            // The decoder's native tracker handle belongs to this worker: close it here.
+                            run.activeUtteranceDecoder.getAndSet(null)?.close()
+                            run.activeDecoder.set(null)
                         } finally {
                             try {
                                 try {
