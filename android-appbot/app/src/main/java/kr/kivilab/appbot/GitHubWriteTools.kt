@@ -18,7 +18,11 @@ internal object GitHubWriteTools {
         "github_update_pull_request" to Spec("pr-update","repository_full_name",mapOf("pr_number" to "integer"),mapOf("base_branch" to "string","body" to "string","maintainer_can_modify" to "boolean","state" to "string","title" to "string")),
         "github_update_issue" to Spec("issue-update","repository_full_name",mapOf("issue_number" to "integer"),mapOf("assignees" to "strings","body" to "string","labels" to "strings","milestone" to "integer","state" to "string","state_reason" to "string","title" to "string")),
         "github_label_pr" to Spec("pr-label","repository_full_name",mapOf("pr_number" to "integer","label" to "string")),
+        "github_add_issue_labels" to Spec("issue-labels","repository_full_name",mapOf("issue_number" to "integer","labels" to "strings")),
+        "github_remove_issue_label" to Spec("issue-label-remove","repository_full_name",mapOf("issue_number" to "integer","label" to "string")),
         "github_add_comment_to_issue" to Spec("comment","repo_full_name",mapOf("pr_number" to "integer","comment" to "string")),
+        "github_update_issue_comment" to Spec("comment-update","repo_full_name",mapOf("comment_id" to "integer","comment" to "string")),
+        "github_reply_to_review_comment" to Spec("review-reply","repo_full_name",mapOf("pr_number" to "integer","comment_id" to "integer","comment" to "string")),
         "github_create_issue" to Spec("issue-create","repository_full_name",mapOf("title" to "string"),mapOf("body" to "string","assignees" to "strings","labels" to "strings","milestone" to "integer")),
         "github_create_pull_request" to Spec("pr-create","repository_full_name",emptyMap(),mapOf("base" to "string","base_branch" to "string","head" to "string","head_branch" to "string","head_repo" to "string","title" to "string","body" to "string","issue" to "integer","draft" to "boolean","maintainer_can_modify" to "boolean")),
         "github_merge_pull_request" to Spec("pr-merge","repository_full_name",mapOf("pr_number" to "integer"),mapOf("expected_head_sha" to "string","commit_title" to "string","commit_message" to "string","merge_method" to "string")),
@@ -135,6 +139,30 @@ internal object GitHubWriteTools {
                 Operation(v,r,"POST","$base/issues/${b.getLong("pr_number")}/labels",
                     JSONObject().put("labels",JSONArray(listOf(label))),200)
             }
+            "issue-labels" -> {
+                val n=b.remove("issue_number")
+                val labels=b.getJSONArray("labels")
+                if(labels.length()==0 || (0 until labels.length()).any { labels.optString(it).isBlank() }) return null
+                Operation(v,r,"POST","$base/issues/$n/labels",JSONObject().put("labels",labels),200)
+            }
+            "issue-label-remove" -> {
+                val n=b.remove("issue_number")
+                val label=b.getString("label")
+                if(label.isBlank() || label.any { it.code < 32 || it.code == 127 }) return null
+                Operation(v,r,"DELETE","$base/issues/$n/labels/${java.net.URLEncoder.encode(label,"UTF-8").replace("+","%20")}",JSONObject(),200)
+            }
+            "comment-update" -> {
+                val id=b.remove("comment_id")
+                val comment=b.getString("comment")
+                if(comment.isBlank()) return null
+                Operation(v,r,"PATCH","$base/issues/comments/$id",JSONObject().put("body",comment),200)
+            }
+            "review-reply" -> {
+                val n=b.remove("pr_number"); val id=b.remove("comment_id")
+                val comment=b.getString("comment")
+                if(comment.isBlank()) return null
+                Operation(v,r,"POST","$base/pulls/$n/comments/$id/replies",JSONObject().put("body",comment),201)
+            }
             "pr-update","issue-update" -> {
                 val isPr=v=="pr-update"
                 val n=b.remove(if(isPr) "pr_number" else "issue_number")
@@ -180,7 +208,7 @@ internal object GitHubWriteTools {
                     in 300..399 -> "github_redirect_refused"
                     else -> "github_write_rejected"
                 }).put("http_status",code)
-                if(op.verb.startsWith("rerun-") || op.verb=="pr-label") return JSONObject().put("success",true)
+                if(op.verb.startsWith("rerun-") || op.verb=="pr-label" || op.verb.startsWith("issue-label")) return JSONObject().put("success",true)
                 val source=res.body?.source() ?: return error("github_write_response_unconfirmed")
                 if(source.request(1_048_577)) return error("github_write_response_unconfirmed")
                 project(op,JSONObject(source.readUtf8()))
@@ -190,6 +218,9 @@ internal object GitHubWriteTools {
     internal fun project(op:Operation,b:JSONObject):JSONObject {
         return when(op.verb) {
             "comment" -> if(b.optLong("id")>0) JSONObject().put("id",b.getLong("id")) else error("github_write_response_unconfirmed")
+            "comment-update","review-reply" -> if(b.optLong("id")>0) JSONObject().put("id",b.getLong("id")).put("success",true)
+                .also { o -> b.optString("html_url").takeIf { it.isNotBlank() }?.let { o.put("url",it) } }
+                else error("github_write_response_unconfirmed")
             "pr-merge" -> if(b.optBoolean("merged")) JSONObject().put("merged",true).put("message",b.optString("message"))
                 .put("sha",b.optString("sha")) else error("github_merge_not_confirmed").put("merged",false)
             "pr-review" -> if(b.optLong("id")>0) JSONObject().put("success",true).put("review_id",b.getLong("id"))
