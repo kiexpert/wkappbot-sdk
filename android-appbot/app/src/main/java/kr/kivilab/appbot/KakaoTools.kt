@@ -1,14 +1,19 @@
 package kr.kivilab.appbot
 
+import android.accessibilityservice.AccessibilityService
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
+import android.os.PowerManager
 import android.provider.MediaStore
+import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -34,24 +39,43 @@ object KakaoTools {
     val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
         Triple("kakao_rooms", "Read-only: the KakaoTalk chat list as the screen shows it (one entry per row with its texts); needs the chat list on screen",
             windowArgs().put("limit", int("Max rows, default 50"))),
-        Triple("kakao_read", "Read-only: the messages of the chat open in KakaoTalk, top to bottom; pages (0-5) scrolls the chat back to gather older messages",
-            windowArgs().put("pages", int("Scroll-back pages to gather in that same window, default 0"))),
+        Triple("kakao_read", "Read-only: the messages of the chat open in KakaoTalk, top to bottom; pages (0-5) scrolls the chat back to gather older messages. restoreFocus true ends a main-screen fallback session after this successful read: the remembered app comes back to display 0 and the screen-awake lease ends (default false, so two reads in a row are not interrupted; kakao_restore_focus does the same later)",
+            windowArgs().put("pages", int("Scroll-back pages to gather in that same window, default 0"))
+                .put("restoreFocus", JSONObject().put("type", "boolean").put("description", "After this successful read, bring back the app remembered before the kakao_open fallback (default false)"))),
         Triple("kakao_files", "Read-only: files KakaoTalk saved that this app can see (granted Download folder, MediaStore under Android/media/com.kakao.talk); name, size, date",
             JSONObject().put("limit", int("Max files per source, default 100"))),
-        Triple("kakao_open", "Open KakaoTalk on an off-screen virtual display so the phone screen is not touched; if Android refuses, the exact refusal is returned and nothing opens; only with fallback true is KakaoTalk then opened on the main screen, which takes the focus",
+        Triple("kakao_open", "Open KakaoTalk on an off-screen virtual display so the phone screen is not touched; if Android refuses, the exact refusal and its cause are returned and nothing opens; only with fallback true is KakaoTalk then opened on the main screen, which takes the focus, the app that had the focus is remembered so it comes back after a successful kakao_read, and a bounded screen-awake lease (at most 300 s) keeps the idle screen from locking mid-session",
             JSONObject().put("fallback", JSONObject().put("type", "boolean").put("description", "Open on the main screen, taking the focus, when the off-screen launch is refused (default false)"))),
+        Triple("kakao_restore_focus", "Bring back the app that was focused on the phone's main screen before a kakao_open fallback opened KakaoTalk there, and end its screen-awake lease: one verified attempt on display 0 (GLOBAL_ACTION_HOME when the home screen was in front), only while KakaoTalk is still the focused app, the screen is unlocked and the fallback is recent; kakao_read {restoreFocus:true} does the same after a read",
+            JSONObject()),
     )
     val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
+
+    /** Only these read; kakao_open opens (on fallback taking the focus) and kakao_restore_focus moves the focus back. */
+    val READ_ONLY: Set<String> = setOf("kakao_rooms", "kakao_read", "kakao_files")
 
     // The virtual display and its surface live as long as the app does: closing them would end the tasks on it.
     private var vdisplay: VirtualDisplay? = null
     private var reader: ImageReader? = null
 
+    /** The app the owner had in front before a fallback opened KakaoTalk on the main screen, and when. */
+    private data class PendingReturn(val packageName: String, val atMs: Long)
+    private var pendingReturn: PendingReturn? = null
+
+    /** Screen-awake lease for a main-screen session (see [KakaoSessionAwakePolicy]); null means nothing is held. */
+    private var awakeLease: KakaoSessionAwakePolicy.Lease? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    /** Id and clock start of the latest main-screen session; each fallback open starts a new one. */
+    private var awakeSession = 0L
+    private var awakeSessionStart = 0L
+
     fun call(ctx: Context, name: String, a: JSONObject): String? = when (name) {
-        "kakao_rooms" -> withWindow(a) { rooms(it, a.optInt("limit", 50).coerceIn(1, 200)) }
-        "kakao_read" -> withWindow(a) { read(it, a.optInt("pages", 0).coerceIn(0, 5)) }
+        "kakao_rooms" -> afterKakaoRead(ctx, withWindow(a) { rooms(it, a.optInt("limit", 50).coerceIn(1, 200)) }, restoreRequested = false)
+        "kakao_read" -> afterKakaoRead(ctx, withWindow(a) { read(it, a.optInt("pages", 0).coerceIn(0, 5)) },
+            restoreRequested = a.optBoolean("restoreFocus", false))
         "kakao_files" -> files(ctx, a.optInt("limit", 100).coerceIn(1, 500))
         "kakao_open" -> open(ctx, fallbackAsked(a))
+        "kakao_restore_focus" -> restoreResult(ctx).let { it.put("ok", it.optBoolean("restored")).toString() }
         else -> null
     }
 
@@ -60,7 +84,13 @@ object KakaoTools {
         val launch = ctx.packageManager.getLaunchIntentForPackage(PKG)
             ?: return refusal("not_installed", "$PKG is not installed on this phone")
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        // A new open replaces any earlier main-screen session: drop its remembered app and its screen-awake lease.
+        pendingReturn = null
+        releaseAwake()
         var refused: String
+        var failure: KakaoFocusRestorePolicy.FailureInfo? = null
+        var launching = false
+        var launchAccepted = false
         try {
             if (vdisplay == null) {
                 val ir = ImageReader.newInstance(1080, 2400, PixelFormat.RGBA_8888, 2)
@@ -71,7 +101,10 @@ object KakaoTools {
             }
             val id = vdisplay?.display?.displayId ?: throw IllegalStateException("virtual display has no id")
             val opts = ActivityOptions.makeBasic().setLaunchDisplayId(id)
+            launching = true
             ctx.startActivity(launch, opts.toBundle())
+            launchAccepted = true
+            launching = false
             var selected: KakaoWindow<AccessibilityNodeInfo>? = null
             var last = emptyList<KakaoWindow<AccessibilityNodeInfo>>()
             awaitKakaoDisplay(id, 12, { Thread.sleep(500) }) {
@@ -90,20 +123,195 @@ object KakaoTools {
                 else -> "launch accepted for display $id but $PKG is only exposed on displays $seen"
             }
         } catch (e: Exception) {
+            val info = KakaoFocusRestorePolicy.classify(e.javaClass.simpleName, e.message ?: "", duringLaunch = launching)
+            failure = info
             refused = (e.javaClass.simpleName + ": " + (e.message ?: "")).take(1500)
+            // Nothing was put on the display when the start was refused or never reached: free the display and its backing surface at once.
+            if (!launchAccepted) releaseDisplay()
         }
-        return afterRefusal(refused, fallback) { ctx.startActivity(launch) }
+        val previous = if (fallback) rememberedPrevious(ctx) else null
+        return afterRefusal(refused, fallback, failure, previous) {
+            ctx.startActivity(launch)
+            pendingReturn = previous?.let { PendingReturn(it, System.currentTimeMillis()) }
+            // The session now has KakaoTalk on the main screen: keep that screen awake, bounded (never an untimed lock).
+            beginAwake(ctx, fresh = true)
+        }
+    }
+
+    /** A refused or failed start left no task on the display. */
+    private fun releaseDisplay() {
+        runCatching { vdisplay?.release() }
+        runCatching { reader?.close() }
+        vdisplay = null
+        reader = null
+    }
+
+    /** Windows the focus rules look at: the focused application window of each display (no root read for the rest). */
+    private fun focusWindows(svc: AppBotA11yService): List<KakaoFocusRestorePolicy.Window> =
+        WindowInventory.displays(svc).flatMap { (display, windows) ->
+            windows.map { w ->
+                val application = w.type == AccessibilityWindowInfo.TYPE_APPLICATION
+                val focused = application && w.isFocused
+                KakaoFocusRestorePolicy.Window(display, if (focused) w.root?.packageName?.toString() else null, application, focused)
+            }
+        }
+
+    /** Package of the default home screen, or null when Android has none; home is brought back with GLOBAL_ACTION_HOME, not a launch intent. */
+    private fun homePackage(ctx: Context): String? = runCatching {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        ctx.packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+    }.getOrNull()
+
+    /** A package this app can bring back to display 0: an app with a launch intent, or the home screen. */
+    private fun bringBackable(ctx: Context, pkg: String): Boolean =
+        pkg == homePackage(ctx) || ctx.packageManager.getLaunchIntentForPackage(pkg) != null
+
+    private fun rememberedPrevious(ctx: Context): String? {
+        val svc = AppBotA11yService.instance ?: return null
+        return KakaoFocusRestorePolicy.snapshot(focusWindows(svc), ctx.packageName, PKG,
+            sensitive = { WkadbPolicy.looksFinancial(it) },
+            launchable = { bringBackable(ctx, it) })
+    }
+
+    private fun deviceLocked(ctx: Context): Boolean =
+        runCatching { ctx.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true }.getOrDefault(true)
+
+    /**
+     * Take ([fresh]) or extend the screen-awake lease for a main-screen session. A locked or sleeping
+     * screen is never woken, and an extension is only granted while KakaoTalk still holds the phone
+     * focus: otherwise nothing is held and the lease is dropped at once. The WakeLock carries the
+     * lease's remaining time as its timeout, so even a missed release cannot outlive it.
+     */
+    @Suppress("DEPRECATION") // SCREEN_DIM_WAKE_LOCK has no public service-side replacement; the modern flag is a window flag and AppBot has no window in front here.
+    @Synchronized
+    private fun beginAwake(ctx: Context, fresh: Boolean) {
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return releaseAwake()
+        if (!pm.isInteractive || deviceLocked(ctx)) return releaseAwake()
+        if (!fresh) {
+            val svc = AppBotA11yService.instance
+            if (svc == null || KakaoFocusRestorePolicy.phoneFocus(focusWindows(svc)) != PKG) return releaseAwake()
+        }
+        val now = System.currentTimeMillis()
+        val lease = if (fresh) {
+            awakeSession += 1
+            awakeSessionStart = now
+            KakaoSessionAwakePolicy.start(awakeSession, awakeSessionStart, now)
+        } else (awakeLease?.let { KakaoSessionAwakePolicy.renew(it, now) }
+            // A lock released by a failed read may be taken again, but never past the same session's start + cap.
+            ?: KakaoSessionAwakePolicy.start(awakeSession, awakeSessionStart, now))
+        val remaining = KakaoSessionAwakePolicy.remainingMs(lease, now)
+        if (lease == null || remaining <= 0L) return releaseAwake()
+        awakeLease = lease
+        val lock = wakeLock ?: runCatching {
+            pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "appbot:kakao-session").also { it.setReferenceCounted(false) }
+        }.getOrNull()?.also { wakeLock = it } ?: return
+        runCatching {
+            if (lock.isHeld) lock.release()
+            lock.acquire(remaining)
+        }.onFailure { releaseAwake(lease.id) }
+    }
+
+    /**
+     * Drop the lease and the WakeLock at once; safe to call when nothing is held. With [ownerSession]
+     * only that session's lease is touched: an older session can never release a newer session's lock.
+     */
+    @Synchronized
+    private fun releaseAwake(ownerSession: Long? = null) {
+        val lease = awakeLease
+        if (ownerSession != null && lease != null && !KakaoSessionAwakePolicy.ownedBy(lease, ownerSession)) return
+        awakeLease = null
+        runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
+    }
+
+    /**
+     * After a KakaoTalk read: renew the bounded awake lease while the session goes on, or end it
+     * when the caller asked for the restore ([restoreRequested], `kakao_read {restoreFocus:true}`).
+     * A failed read releases the lock at once. The read's own fields are unchanged; a restore goes
+     * under `focusRestore`.
+     */
+    @Synchronized
+    private fun afterKakaoRead(ctx: Context, result: String, restoreRequested: Boolean): String {
+        if (awakeLease == null && pendingReturn == null) return result
+        val out = runCatching { JSONObject(result) }.getOrNull() ?: return result
+        if (!out.optBoolean("ok")) {
+            releaseAwake()
+            return result
+        }
+        if (pendingReturn == null) {
+            releaseAwake() // nothing to give the focus back to: the session is over after this read
+            return result
+        }
+        if (KakaoFocusRestorePolicy.shouldRestoreAfterRead(restoreRequested, hasPrevious = true))
+            return out.put("focusRestore", restoreResult(ctx)).toString()
+        beginAwake(ctx, fresh = false) // the session keeps reading: extend the lease (never past the session cap)
+        return out.toString()
+    }
+
+    /** One attempt to put the remembered app back on display 0, under [KakaoFocusRestorePolicy.verdict]. */
+    @Synchronized
+    private fun restoreResult(ctx: Context): JSONObject {
+        val ownerSession = awakeLease?.id
+        try {
+            val pending = pendingReturn
+                ?: return JSONObject().put("restored", false).put("reason", KakaoFocusRestorePolicy.Verdict.NO_PREVIOUS_FOCUS.wire)
+            val svc = AppBotA11yService.instance
+                ?: return JSONObject().put("restored", false).put("reason", "accessibility_unavailable")
+            val verdict = KakaoFocusRestorePolicy.verdict(pending.packageName, PKG, focusWindows(svc), deviceLocked(ctx),
+                System.currentTimeMillis() - pending.atMs,
+                launchable = { bringBackable(ctx, it) })
+            pendingReturn = null // one attempt per fallback, whatever it answers
+            if (verdict != KakaoFocusRestorePolicy.Verdict.RESTORE)
+                return JSONObject().put("restored", false).put("reason", verdict.wire).put("previousPackage", pending.packageName)
+            if (pending.packageName == homePackage(ctx)) {
+                // The home screen is not an app to launch: the a11y global action brings the launcher back.
+                if (!svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
+                    return JSONObject().put("restored", false).put("reason", "launch_rejected").put("previousPackage", pending.packageName)
+            } else {
+                val back = ctx.packageManager.getLaunchIntentForPackage(pending.packageName)
+                    ?: return JSONObject().put("restored", false).put("reason", KakaoFocusRestorePolicy.Verdict.NOT_LAUNCHABLE.wire).put("previousPackage", pending.packageName)
+                // NEW_TASK only (no SINGLE_TOP / REORDER_TO_FRONT): the app's own task comes back as it was, without recreating its root.
+                back.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try {
+                    svc.startActivity(back, ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle())
+                } catch (_: Exception) {
+                    return JSONObject().put("restored", false).put("reason", "launch_rejected").put("previousPackage", pending.packageName)
+                }
+            }
+            val verified = awaitVerifiedForeground(
+                poll = { if (KakaoFocusRestorePolicy.phoneFocus(focusWindows(svc)) == pending.packageName) ForegroundWindow(Display.DEFAULT_DISPLAY, -1) else null },
+                pause = { Thread.sleep(150) })
+            return if (verified != null)
+                JSONObject().put("restored", true).put("verified", true).put("package", pending.packageName).put("displayId", Display.DEFAULT_DISPLAY)
+            else JSONObject().put("restored", false).put("reason", "not_verified").put("requested", true).put("previousPackage", pending.packageName)
+        } finally {
+            releaseAwake(ownerSession) // finished, cancelled or failed: only this session's screen-awake lease ends
+        }
     }
 
     /** The main screen is the owner's: nothing opens there unless the caller asks for it. */
     internal fun fallbackAsked(a: JSONObject): Boolean = a.optBoolean("fallback", false)
 
-    internal fun afterRefusal(refused: String, fallback: Boolean, openOnMain: () -> Unit): String {
+    internal fun afterRefusal(
+        refused: String,
+        fallback: Boolean,
+        failure: KakaoFocusRestorePolicy.FailureInfo? = null,
+        previousFocus: String? = null,
+        openOnMain: () -> Unit,
+    ): String {
         val out = JSONObject().put("ok", false).put("error", "offscreen_refused").put("refusal", refused)
+        failure?.let { f ->
+            out.put("reason", f.failure.wire).put("exception", f.exception)
+            KakaoFocusRestorePolicy.explanation(f.failure)?.let { out.put("explanation", it) }
+        }
         if (!fallback) return out.put("fallback", "not requested").toString()
         return try {
             openOnMain()
-            out.put("fallback", "opened on the main screen").toString()
+            out.put("fallback", "opened on the main screen")
+            if (previousFocus != null) out.put("previousFocus", previousFocus)
+                .put("restore", "kakao_restore_focus when done, or kakao_read {restoreFocus:true} on the last read (display 0, one attempt, within ${KakaoFocusRestorePolicy.AUTO_RESTORE_MAX_AGE_MS / 1000} s); the screen-awake lease lasts at most ${KakaoSessionAwakePolicy.MAX_SESSION_MS / 1000} s and is released on restore, on a failed read or on a new kakao_open")
+            else out.put("previousFocus", JSONObject.NULL)
+                .put("restore", "none: the phone screen had no single launchable focused app to save")
+            out.toString()
         } catch (e: Exception) {
             out.put("fallback", "main-screen launch failed: " + (e.javaClass.simpleName + ": " + (e.message ?: "")).take(200)).toString()
         }

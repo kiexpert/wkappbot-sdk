@@ -97,7 +97,7 @@ class McpActionGateTest {
         val g = gate(); g.markOnloadServed("s1")
         val actions = listOf("ai_send", "ai_ack", "a11y_tap", "a11y_click", "a11y_type", "a11y_scroll", "a11y_swipe", "a11y_long_press",
             "a11y_paste", "a11y_cut", "a11y_select", "global_action", "app_launch", "app_focus", "intent", "browser_open", "browser_click",
-            "kakao_open", "saf_write", "saf_grant", "saf_revoke", "app_settings_set", "speak", "apk_update_request")
+            "kakao_open", "kakao_restore_focus", "saf_write", "saf_grant", "saf_revoke", "app_settings_set", "speak", "apk_update_request")
         for (t in actions) refused(g.check("s1", t, JSONObject()), "intent")
         refused(g.check("s1", "wkappbot_cli", cli("a11y", "click", "OK")), "intent")
         refused(g.check("s1", "wkappbot_cli", cli("skill", "contribute", "x")), "intent")

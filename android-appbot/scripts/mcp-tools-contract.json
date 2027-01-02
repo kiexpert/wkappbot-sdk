@@ -136,6 +136,7 @@
   "kakao_files",
   "kakao_open",
   "kakao_read",
+  "kakao_restore_focus",
   "kakao_rooms",
   "media_list",
   "media_pcm_probe",
