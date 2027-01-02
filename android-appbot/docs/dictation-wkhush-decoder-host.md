@@ -1,0 +1,135 @@
+# Dictation: pure-token wkhush syllable decoder host (`.wkdec`)
+
+The shipped `wkhush_only` dictation path can decode its own acoustic tokens into Hangul syllables
+with the pure-token wkhush syllable decoder (`wkhush-decoder-abi/1`). It is the only text source
+on the path: no external ASR, sentence model, dictionary or auto-corrector is opened or called.
+When no decoder package is installed the path is unchanged (no text, no final, no crash).
+
+## What lives here — and what does not
+
+This repository holds the **host**: install, verification, call and status only.
+
+- `WkhushDecoderContract.kt` — fixed names (`wkhush-decoder-abi/1`, `wkhush_only_text_v1`,
+  `wkhush-decoder-hotswap/1`, `wkhush-decoder-release/1`, `wkhush-decoder-status/1`), the
+  shape check and single-line encoding of the package settings (the core owns their names, ranges
+  and defaults), the UI text rule (Hangul syllables U+AC00..U+D7A3 only) and `WkhushDecoderStatus`.
+- `WkhushStrictJson.kt` — strict JSON reader (duplicate keys, NaN/Infinity, trailing content, bad
+  UTF-8 refused) and canonical writer, so a non-canonical manifest is detected.
+- `WkdecPackage.kt` — strict `.wkdec` ZIP reader (exactly `manifest.json`,
+  `decoder/rank15_decoder.py`, `gallery.bin`; stored only, every ZIP flag bit / extra field /
+  entry comment / archive comment / trailing byte refused, every byte from 0 to the central
+  directory covered contiguously by the three local entries with CRC and size caps), canonical
+  closed manifest, file hash/byte checks and the `wkhush-decoder-release/1` release pin. The
+  gallery bytes are **opaque** to the host.
+- `WkhushDecoderEngine.kt` — the host-side engine interface and its JNI declaration
+  (`WkhushDecoderNative`). This is the whole contract with the private core library
+  (`libwk_shorthand_jni.so`, built from the pinned core commit).
+- `WkhushDecoderStore.kt` — host-owned install root: `state.json`, atomic install, monotonic
+  high-water mark, verified `last_good` fallback and rollback, `incoming/` pickup, crash-orphan
+  cleanup.
+- `WkhushUtteranceDecoder.kt` — utterance PCM → the existing native WkHush tracker onsets →
+  `WkHushRank15Capture.extract` span codes → one engine call per span. Hangul syllables only.
+- `WkhushDecoderHost.kt` — boot at capture start and the `decoder_status` diagnostic.
+- `DictationRecognizerComposition.wkhushOnly(decoder = …)` — the utterance decode becomes the
+  archived final (`Observation.Endpoint`, counted by `finals`) and `LiveWordPreviewCadence`
+  becomes the live row text (`Observation.Partial`). With `decoder == null` the composition
+  returns `Observation.Discard`, exactly as before.
+
+The syllable **score / DTW alignment / gallery reading** is not in this repository: it is part of
+the private core and is reached only through the JNI calls below.
+
+### JNI contract (`WkhushDecoderNative`, `wk_shorthand_jni`)
+
+```
+abiVersion()                                              -> 1 (wkhush-decoder-abi/1)
+create(gallery, configLine, expectedLabels, expectedRefs) -> handle | 0 (then lastError())
+lastError()                                               -> fixed refusal code
+smoke(handle, tokens, orthoCsv, expectText)               -> package smoke + host first-ref probe ok
+decodeSpan(handle, codes, out)                            -> out[0] = syllable code point (0 = none)
+                                                             out[1] = bit0 exact, bit1 tied, bit2 decoded
+close(handle)
+```
+
+A missing native library refuses with `decoder_unavailable`; an ABI other than 1 with
+`decoder_abi_mismatch`. Nothing falls back to another recognizer.
+
+## Where a package is picked up
+
+App-private install root `noBackupFilesDir/wkhush-decoder/`:
+
+```
+wkhush-decoder/
+  state.json
+  packages/v<N>/manifest.json, decoder/rank15_decoder.py, gallery.bin
+  incoming/package.wkdec, incoming/release.json
+```
+
+At the start of each dictation capture the host verifies and installs `incoming/` when both files
+are present (consumed on success), then loads and re-verifies the active package. A refused
+incoming package stays on disk and its fixed code is reported in `decoder_status.last_error`;
+dictation itself still starts.
+
+- A crash between publishing `packages/v<N>` and writing `state.json` leaves an unreferenced
+  folder above `highest` (and possibly a `.stage-*` folder). Both are removed before the next
+  install, so the same version can be installed again.
+- A corrupt active package is never promoted to `last_good` when a new version installs: the
+  outgoing active becomes `last_good` only when it still verifies. `state.json` with
+  `active == last_good` (or a mismatched digest pair) is refused as `state_corrupt`.
+- Files are read with a bounded stream (a file that grows after `length()` is cut at its cap),
+  and every file/folder the host touches is checked against symbolic links.
+- Every file failure — a full or unwritable disk, a corrupt state file, a sealed folder — is a
+  fixed-code refusal: `state.json` and the active package are untouched and dictation continues.
+- The package is verified (hashes, engine gallery load with manifest label/ref counts, the
+  package's own smoke decode and the host first-ref probe) before it can become active, and
+  re-verified on every load.
+
+## `dictation_status.decoder_status` (MCP JSON only)
+
+```json
+"decoder_status": {
+  "schema": "wkhush-decoder-status/1",
+  "state": "not_started | no_package | active | error",
+  "package_version": 1, "fallback": false, "fallback_reason": null,
+  "labels": 0, "refs": 0,
+  "last_error": null,
+  "counters": {"wkhush_decoded_syllables": 0, "wkhush_blank_spans": 0,
+               "wkhush_tied_spans": 0, "wkhush_exact_spans": 0,
+               "preview_decoded_syllables": 0}
+}
+```
+
+- `wkhush_decoded_syllables`, `wkhush_blank_spans`, `wkhush_tied_spans`, `wkhush_exact_spans`
+  count the **final** (archived) decode only.
+- `preview_decoded_syllables` counts live-preview decodes apart: a preview re-reads the utterance
+  from the start, so folding it into the sentence count would inflate the numbers.
+- The status is diagnostics only (never shown as recognized text). With no package installed it
+  reports `no_package` and the shipped `wkhush_only` behaviour is unchanged.
+
+## Before a real package is placed on a phone
+
+With no reject radius set, any span that is not an exact tie
+decodes to its nearest gallery label — so coughs, silence and other non-speech sounds can become
+a syllable and be archived. "No invented syllable" holds only for an exact tie. Measure how many
+syllables silent / non-speech input produces with the real package first, and set an explicit
+reject radius in the package config when that count is not zero.
+
+A package also needs the native decoder exports in the bundled core library; the real-human
+gallery is data and is never part of this repository.
+
+## Tests
+
+`WkhushDecoderContractTest`, `WkdecPackageTest`, `WkhushDecoderStoreTest`,
+`WkhushDecoderWiringTest` — synthetic `.wkdec` fixtures over opaque gallery bytes and a fake
+decoder engine. The wiring test drives `OfflineDictationPipeline` through the real recognizer
+composition and shows live text and a final (`finals == 1`, Hangul only), the separate preview
+counter, and the unchanged behaviour without a package. The engine's own tests (gallery reading,
+scoring, smoke, DTW) live with the private core.
+
+`WkhushDecoderLiveLibraryContractTest` is the opt-in live-library contract test. With
+`WKAPPBOT_WKDEC_LIVE_LIB` (path to the built `libwk_shorthand_jni.so`) and
+`WKAPPBOT_WKDEC_LIVE_PACKAGE` (path to an opaque `.wkdec` package) it loads the real native
+library for this test only and runs `abiVersion` → `create` → `smoke` → `decodeSpan` →
+`lastError` → `close` against the real JNI exports, including the `config_invalid` and
+`gallery_mismatch` refusals; `WKAPPBOT_WKDEC_LIVE_SPAN="<codes>=<syllable>"` adds an exact
+`decodeSpan` reference check. With the variables unset the test is skipped, so the default
+suite needs no native library or gallery data.

@@ -56,10 +56,16 @@ What still runs (all non-ASR):
 It has no decode, probe, preview or live-text parameter to pass: an utterance that ends returns
 `Observation.Discard` (no archive, no clip ring, no counters).
 
-The wkhush → Hangul sentence decoder is **not wired yet** (Phase 2). So the shipped path archives no
-sentence text and does not pretend another model's text is a wkhush result; Hangul composition /
-real recognition rate is not measured by this change. `dictation_status` says so:
-`asr_mode: "wkhush_only"` and, while active, `live_stream.idle_reason: "external_asr_off"`.
+The wkhush → Hangul sentence decoder is wired through the pure-token decoder host
+(`docs/dictation-wkhush-decoder-host.md`): when a `.wkdec` package is installed in the
+app-private `wkhush-decoder` root, the decoder turns the utterance's wkhush token spans into
+Hangul syllables for the live row and the final. With no reject radius set, non-speech
+sound that is not an exact tie can decode to its nearest label — see
+`docs/dictation-wkhush-decoder-host.md` for the pre-deployment measurement requirement. With no package installed (`decoder_status.state:
+"no_package"`) the shipped path still archives no sentence text and does not pretend another
+model's text is a wkhush result. `dictation_status` says so: `asr_mode: "wkhush_only"`, and while
+active `live_stream.idle_reason: "external_asr_off"`; `decoder_status` reports the decoder state,
+package version, gallery counts and span counters.
 
 ## Legacy / removed opt-in (fail-closed)
 
@@ -137,7 +143,6 @@ real recognition rate is not measured by this change. `dictation_status` says so
 
 ## Phase 2 (not this change)
 
-- wkhush → Hangul sentence decoder (so the shipped path can archive text from acoustic tokens alone).
 - Delete the now-unwired whisper.cpp bridge/native library, `OfflineWhisperSession`, streaming/SenseVoice
   engines and their pinned model URLs; split Silero VAD out of the `wk_dictation_whisper` native library.
 - Remove dead advisory/review/explicit-window seams and the unused `voices.py` live-row script.

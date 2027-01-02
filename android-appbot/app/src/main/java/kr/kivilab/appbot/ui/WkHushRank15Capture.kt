@@ -47,6 +47,17 @@ internal class WkHushRank15Capture(private val output: Output) : AutoCloseable {
             return try { RetrySoundCode.sketch(scaled, scaled.size).toIntArray() to (20 * log10(gain)).coerceAtMost(MAX_GAIN_DB) }
             finally { scaled.fill(0) }
         }
+        /** One syllable span around a native candidate onset ([bornMs]) from a contiguous PCM buffer.
+         * Same window and extractor as the capture producer, without a background worker. */
+        internal fun extractSpan(pcm: ShortArray, count: Int, bornMs: Long): IntArray {
+            if (count < 512 || bornMs < 0 || bornMs > Long.MAX_VALUE / 16) return IntArray(0)
+            val at = bornMs * 16
+            val start = maxOf(0L, at - PRE).toInt().coerceAtMost(count)
+            val end = minOf(count.toLong(), at + POST).toInt().coerceAtLeast(start)
+            if (end - start < 512) return IntArray(0)
+            val span = pcm.copyOfRange(start, end)
+            return try { extract(span).first } finally { span.fill(0) }
+        }
     }
     // Only the capture producer mutates PCM/history and pending spans.
     private val history = ShortArray(HISTORY)
