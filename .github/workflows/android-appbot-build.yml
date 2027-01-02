@@ -90,8 +90,8 @@ concurrency:
 # because through the runner's some runners answer api.github.com with a loopback address.
 env:
   EMULATOR_OPTIONS: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
-  # Private core pins: the exec shell, and the WkHush capture tracker of the signed app
-  # (android-appbot/scripts/dictation-native/README.md). Request jobs hold no core key and do not read the second one.
+  # Private core pins: the exec shell and the WkHush capture tracker (android-appbot/scripts/dictation-native/README.md).
+  # A request from a fork has no core key and reads neither.
   WKHUSH_COMMIT: f6d402b2b4bd607abf5c6434e35af22e54f67750
   WKSH_COMMIT: 436deed4244d5f3f6edfd0b37e7e73b565e005d6
 
@@ -756,10 +756,6 @@ jobs:
         with:
           gradle-version: "8.9"
       - name: Build fixture-free native libraries for the debug proof
-        id: dictation-proof-native
-        env:
-          # A request job gets no core token, so this proof runs without the tracker; the signed release job builds it.
-          WKHUSH_ALLOW_STUB: "1"
         run: |
           set -euo pipefail
           ndk="$ANDROID_HOME/ndk/27.2.12479018"
@@ -767,7 +763,14 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
           fi
           bash android-git-proof/build-owner-android.sh "$ndk" "$RUNNER_TEMP/dictation-proof-jni"
-          bash android-appbot/scripts/dictation-native/ci-wkhush.sh "$ndk" "$RUNNER_TEMP/dictation-proof-wkhush" x86_64
+      # The core key is in this step only. A fork has no key: it names no commit and its proof app has no tracker.
+      - name: Build the WkHush capture tracker for the debug proof (pinned private commit)
+        id: dictation-proof-native
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          WK_WKHUSH_CORE_REF: ${{ secrets.WKAPPBOT_CORE_PAT != '' && (vars.WK_WKHUSH_CORE_REF || env.WKHUSH_COMMIT) || '' }}
+          WKHUSH_ALLOW_STUB: "1"
+        run: bash android-appbot/scripts/dictation-native/ci-wkhush.sh "$ANDROID_HOME/ndk/27.2.12479018" "$RUNNER_TEMP/dictation-proof-wkhush" x86_64
       - name: Build disposable debug app plus instrumentation APK
         working-directory: android-appbot
         env:

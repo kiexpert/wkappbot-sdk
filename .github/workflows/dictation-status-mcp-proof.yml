@@ -1,6 +1,6 @@
 name: dictation-status-mcp-proof
 # Debug APK on an x86_64 emulator only: the dictation_status MCP tool is polled while public test speech goes into the emulator
-# microphone and AppBot is not in front. No secrets, no release artifact; uploaded files hold hashes, lengths and counts only.
+# microphone and AppBot is not in front. One secret, in the step that fetches the tracker source; no release artifact; uploaded files hold hashes, lengths and counts only.
 on:
   workflow_dispatch:
   pull_request:
@@ -65,18 +65,26 @@ jobs:
           sudo apt-get -o Acquire::Retries=2 update -qq
           sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends ninja-build
           python -m pip install --timeout 30 --retries 2 -r android-appbot/scripts/dictation-real-guide-e2e/requirements.txt
-      - name: Build both x86_64 engines and the debug APK
+      # The core key is in this step only. A fork has no key: it names no commit and its proof app has no tracker.
+      - name: Build the WkHush capture tracker (the private commit pinned in android-appbot-build.yml)
         env:
-          # A request job gets no core token, so this proof runs without the tracker; the signed release job builds it.
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
           WKHUSH_ALLOW_STUB: "1"
+        run: |
+          set -euo pipefail
+          if [[ -n "$WKAPPBOT_CORE_PAT" ]]; then
+            WK_WKHUSH_CORE_REF="$(sed -n 's/^  WKHUSH_COMMIT: *//p' .github/workflows/android-appbot-build.yml)"
+            [[ "$WK_WKHUSH_CORE_REF" =~ ^[a-f0-9]{40}$ ]]
+            export WK_WKHUSH_CORE_REF
+          fi
+          bash android-appbot/scripts/dictation-native/ci-wkhush.sh "$ANDROID_NDK_LATEST_HOME" "$RUNNER_TEMP/wkhush-jni" x86_64 "$RUNNER_TEMP/wkhush.env"
+      - name: Build both x86_64 engines and the debug APK
         run: |
           set -euo pipefail
           [[ -d "$ANDROID_HOME/ndk/27.2.12479018" ]] || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
           ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash android-appbot/scripts/dictation-stream/prepare.sh "$RUNNER_TEMP/real-jni" x86_64
           ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash android-appbot/scripts/dictation-stream/real-audio-proof/build-whisper-x86_64.sh "$RUNNER_TEMP/real-jni"
-          state="$RUNNER_TEMP/wkhush.env"
-          bash android-appbot/scripts/dictation-native/ci-wkhush.sh "$ANDROID_NDK_LATEST_HOME" "$RUNNER_TEMP/wkhush-jni" x86_64 "$state"
-          source "$state"
+          source "$RUNNER_TEMP/wkhush.env"
           extra=()
           if [[ -n "${WK_WKHUSH_SHA:-}" ]]; then
             extra+=("-PwkWkHushDebugJniDir=$RUNNER_TEMP/wkhush-jni" "-PwkWkHushDebugJniSha256=$WK_WKHUSH_SHA")
@@ -175,18 +183,26 @@ jobs:
           sudo apt-get -o Acquire::Retries=2 update -qq
           sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends ninja-build
           python -m pip install --timeout 30 --retries 2 -r android-appbot/scripts/dictation-real-guide-e2e/requirements.txt
-      - name: Build both x86_64 engines and the debug APK
+      # The core key is in this step only. A fork has no key: it names no commit and its proof app has no tracker.
+      - name: Build the WkHush capture tracker (the private commit pinned in android-appbot-build.yml)
         env:
-          # A request job gets no core token, so this proof runs without the tracker; the signed release job builds it.
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
           WKHUSH_ALLOW_STUB: "1"
+        run: |
+          set -euo pipefail
+          if [[ -n "$WKAPPBOT_CORE_PAT" ]]; then
+            WK_WKHUSH_CORE_REF="$(sed -n 's/^  WKHUSH_COMMIT: *//p' .github/workflows/android-appbot-build.yml)"
+            [[ "$WK_WKHUSH_CORE_REF" =~ ^[a-f0-9]{40}$ ]]
+            export WK_WKHUSH_CORE_REF
+          fi
+          bash android-appbot/scripts/dictation-native/ci-wkhush.sh "$ANDROID_NDK_LATEST_HOME" "$RUNNER_TEMP/wkhush-jni" x86_64 "$RUNNER_TEMP/wkhush.env"
+      - name: Build both x86_64 engines and the debug APK
         run: |
           set -euo pipefail
           [[ -d "$ANDROID_HOME/ndk/27.2.12479018" ]] || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
           ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash android-appbot/scripts/dictation-stream/prepare.sh "$RUNNER_TEMP/real-jni" x86_64
           ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash android-appbot/scripts/dictation-stream/real-audio-proof/build-whisper-x86_64.sh "$RUNNER_TEMP/real-jni"
-          state="$RUNNER_TEMP/wkhush.env"
-          bash android-appbot/scripts/dictation-native/ci-wkhush.sh "$ANDROID_NDK_LATEST_HOME" "$RUNNER_TEMP/wkhush-jni" x86_64 "$state"
-          source "$state"
+          source "$RUNNER_TEMP/wkhush.env"
           extra=()
           if [[ -n "${WK_WKHUSH_SHA:-}" ]]; then
             extra+=("-PwkWkHushDebugJniDir=$RUNNER_TEMP/wkhush-jni" "-PwkWkHushDebugJniSha256=$WK_WKHUSH_SHA")

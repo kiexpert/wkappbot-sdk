@@ -150,7 +150,7 @@ Used by `android-appbot-build.yml` and `dictation-status-mcp-proof.yml`. Resolut
    (the signed release job uses the repository variable, else the workflow's `WKHUSH_COMMIT`; without a ref the script
    takes `WKSH_COMMIT`, else `main`) + secret `WKAPPBOT_CORE_PAT`.
    Only the compiled library is taken from it. The token is dropped before the build starts.
-4. `WKHUSH_ALLOW_STUB=1` (proof jobs only, which get no core token; the signed release never sets it, so a
+4. `WKHUSH_ALLOW_STUB=1` (proof jobs only, for a request from a fork, which has no core key; the signed release never sets it, so a
    missing source stops the release instead of shipping an app without the tracker): builds the APK without the WkHush tracker and
    emits an `::notice::` (same idea as a fork build without the exec shell). No digest is emitted
    and the Gradle `-PwkWkHush*` properties are omitted.
