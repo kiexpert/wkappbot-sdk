@@ -111,25 +111,34 @@ Answer JSON (same five fields as `decoder_status`, plus the full status):
 
 ```json
 {"ok": true, "schema": "wkhush-decoder-install/1", "state": "active", "version": 1,
- "labels": 1001, "refs": 44378, "last_error": null,
+ "labels": 3, "refs": 5, "last_error": null,
  "source": {"kind": "workspace", "path": "work"},
  "decoder_status": { ...the dictation_status.decoder_status object... }}
 ```
 
+- `source` names the folder that was read: `workspace` has `kind` and `path`; `saf` adds its
+  `label`. The five top-level fields are copied from the one published `decoder_status`
+  snapshot returned in the same answer.
 - `ok` is true only when the requested package is active after the call (`state == "active"`
   and `last_error == null`). `version` is `decoder_status.package_version`.
 - A refused package stays in `incoming/` with its fixed code in `last_error` and in
   `decoder_status.last_error`, exactly like a capture-start refusal; an already active package
   keeps working (and its version stays in `version`/`labels`/`refs`).
-- A missing or invalid source leaves `incoming/` and the active package untouched; the fixed
-  copy code is published the same way a refused package is (an active decoder stays `active`
-  with `last_error` set, otherwise `state` becomes `error`) and the next capture start or
-  install republishes from disk.
-- The install runs the existing boot path, so the next capture start loads the active package;
-  a running capture keeps its loaded decoder until it stops.
-- Copy-step refusal codes: `source_missing`, `package_invalid`, `release_invalid`,
-  `file_too_large`, `path_invalid`, `symlink_refused`, `not_dir`, `no_grant`, `not_a_file`,
-  `io_error`; package verification codes are the ones `WkhushDecoderStore` already returns
+- A missing or invalid source never touches `incoming/` or the active package. Its fixed copy
+  code is published the same way a refused package is: the decoder status is read back from
+  disk (an active package stays `active` with `last_error` set even after an app restart, when
+  the in-memory status starts at `not_started`; a fresh root becomes `error`).
+- Malformed arguments answer `{"ok": false, "error": "invalid_arguments", "message": "usage: ..."}`
+  without the status fields; nothing is copied.
+- Installs and capture-start boots take one process-wide install-root lock, so concurrent calls
+  wait for each other and neither sees a half-written `incoming/` pair or a staged folder of the
+  other. The install runs the existing boot path, so the next capture start loads the active
+  package; a running capture keeps its loaded decoder until it stops.
+- Copy-step refusal codes (same names for `workspace` and `saf`): `source_missing` (source
+  folder absent), `package_invalid` / `release_invalid` (one of the two files absent),
+  `not_a_file` (a folder sits where a file must go), `file_too_large`, `path_invalid` (absolute,
+  NUL, `.`/`..`, blank or backslash segment), `symlink_refused`, `not_dir`, `io_error`; `saf`
+  adds `no_grant`. Package verification codes are the ones `WkhushDecoderStore` already returns
   (`release_sha256_mismatch`, `sha256_mismatch`, `incoming_stale`, `decoder_unavailable`, ...).
 - No switch and no extra limit: with no package installed the shipped `wkhush_only` path is
   unchanged.

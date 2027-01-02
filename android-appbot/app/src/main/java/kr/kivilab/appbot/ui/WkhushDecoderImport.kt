@@ -8,6 +8,7 @@ import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.Locale
 import java.util.UUID
 
@@ -56,6 +57,8 @@ internal object WkhushDecoderImport {
         val kind: String
         /** Slash path below the source root (empty = the root). */
         val path: String
+        /** SAF grant label when the source is a granted folder; null otherwise. */
+        val label: String? get() = null
 
         /**
          * Copies [name] (one of the two fixed file names) from the source to [dest], refusing a
@@ -63,6 +66,19 @@ internal object WkhushDecoderImport {
          * fixed code.
          */
         fun copy(name: String, dest: File, maxBytes: Int)
+    }
+
+    /**
+     * Validates a slash folder path below a SAF grant and joins [name] to it (`"work"` +
+     * `package.wkdec` -> `"work/package.wkdec"`). Same segment rule as [resolveWorkspaceDir]:
+     * absolute, NUL, `.`/`..`, blank and backslash segments are `path_invalid`.
+     */
+    fun safPath(path: String, name: String): String {
+        val c = WkhushDecoderContract
+        if (path.contains('\u0000') || path.startsWith("/")) c.refuse("path_invalid")
+        val segments = path.split('/').filter { it.isNotEmpty() }
+        if (segments.any { it.isBlank() || it == "." || it == ".." || it.contains('\\') }) c.refuse("path_invalid")
+        return (segments + name).joinToString("/")
     }
 
     /** The app work folder (`files/work/home`), the folder `exec` writes and reads. */
@@ -80,7 +96,7 @@ internal object WkhushDecoderImport {
                 c.refuse(if (name == c.INCOMING_PACKAGE) "package_invalid" else "release_invalid")
             }
             val length = try {
-                Files.size(src.toPath())
+                Files.readAttributes(src.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS).size()
             } catch (_: IOException) {
                 c.refuse("io_error")
             } catch (_: SecurityException) {
@@ -99,15 +115,15 @@ internal object WkhushDecoderImport {
     }
 
     /**
-     * Resolves a slash path below [home] to a real directory. Refuses absolute paths, NUL, `.`/`..`
-     * and backslash segments (`path_invalid`), symbolic links at any component (`symlink_refused`)
-     * and a missing folder (`source_missing`).
+     * Resolves a slash path below [home] to a real directory. Refuses absolute paths, NUL, `.`/`..`,
+     * blank and backslash segments (`path_invalid`), symbolic links at any component
+     * (`symlink_refused`) and a missing folder (`source_missing`).
      */
     fun resolveWorkspaceDir(home: File, path: String): File {
         val c = WkhushDecoderContract
         if (path.contains('\u0000') || path.startsWith("/")) c.refuse("path_invalid")
         val segments = path.split('/').filter { it.isNotEmpty() }
-        if (segments.any { it == "." || it == ".." || it.contains('\\') }) c.refuse("path_invalid")
+        if (segments.any { it.isBlank() || it == "." || it == ".." || it.contains('\\') }) c.refuse("path_invalid")
         if (Files.isSymbolicLink(home.toPath())) c.refuse("symlink_refused")
         if (!Files.isDirectory(home.toPath(), NOFOLLOW_LINKS)) c.refuse("source_missing")
         var current = home
@@ -186,67 +202,93 @@ internal object WkhushDecoderImport {
      *
      * `state`/`version`/`labels`/`refs`/`last_error` and `decoder_status` are the decoder
      * status after the attempt. A refused package is published by the boot; a refused source
-     * copy is published the same way (an active decoder stays active with `last_error` set,
+     * copy republishes the on-disk state with `last_error` (an active decoder stays active,
      * otherwise the state becomes `error`), and a missing or invalid source never touches
      * `incoming/` or the active package.
+     *
+     * The whole attempt (incoming copy + boot + status read) holds the host's install-root lock
+     * ([WkhushDecoderHost.locked]), so a concurrent install or a capture-start boot cannot see a
+     * half-written `incoming/` pair or interleave its store writes.
      */
-    fun install(root: File, source: Source, factory: WkhushDecoderEngine.Factory = NativeWkhushDecoderFactory): JSONObject {
-        val copyError: String? = try {
-            copyPair(root, source)
-            null
-        } catch (e: WkhushDecoderContract.Refusal) {
-            e.code
-        } catch (_: RuntimeException) {
-            "io_error"
+    fun install(root: File, source: Source, factory: WkhushDecoderEngine.Factory = NativeWkhushDecoderFactory): JSONObject =
+        WkhushDecoderHost.locked {
+            val copyError: String? = try {
+                copyPair(root, source)
+                null
+            } catch (e: WkhushDecoderContract.Refusal) {
+                e.code
+            } catch (_: RuntimeException) {
+                "io_error"
+            }
+            if (copyError == null) {
+                // Existing boot contract: bootIncoming() verifies the release pin and package,
+                // installs atomically (or refuses with a fixed code), then loadActive() and publish().
+                WkhushDecoderHost.boot(root, factory).close()
+            } else {
+                // Same reporting rule as a refused incoming package, read from the disk: an active
+                // package stays active with last_error set; a fresh root becomes error with the code.
+                WkhushDecoderHost.publishDiskState(root, factory, copyError)
+            }
+            val snap = WkhushDecoderStatus.json()
+            val state = snap.getString("state")
+            val lastError = if (snap.isNull("last_error")) null else snap.getString("last_error")
+            val version: Any = if (snap.isNull("package_version")) JSONObject.NULL else snap.getInt("package_version")
+            val src = JSONObject().put("kind", source.kind).put("path", source.path)
+            source.label?.let { src.put("label", it) }
+            JSONObject()
+                .put("ok", state == "active" && lastError == null)
+                .put("schema", SCHEMA)
+                .put("state", state)
+                .put("version", version)
+                .put("labels", snap.getInt("labels"))
+                .put("refs", snap.getInt("refs"))
+                .put("last_error", lastError ?: JSONObject.NULL)
+                .put("source", src)
+                .put("decoder_status", snap)
         }
-        if (copyError == null) {
-            // Existing boot contract: bootIncoming() verifies the release pin and package, installs
-            // atomically (or refuses with a fixed code), then loadActive() and publish().
-            WkhushDecoderHost.boot(root, factory).close()
-        } else {
-            // Same reporting rule as a refused incoming package: an active decoder stays active
-            // with last_error set; otherwise the status becomes error with the fixed code.
-            val cur = WkhushDecoderStatus.current()
-            WkhushDecoderStatus.publish(if (cur.state == "active") cur.copy(lastError = copyError)
-                else WkhushDecoderStatus.Snapshot(state = "error", lastError = copyError))
-        }
-        val snap = WkhushDecoderStatus.current()
-        val ok = snap.state == "active" && snap.lastError == null
-        return JSONObject()
-            .put("ok", ok)
-            .put("schema", SCHEMA)
-            .put("state", snap.state)
-            .put("version", snap.packageVersion ?: JSONObject.NULL)
-            .put("labels", snap.labels)
-            .put("refs", snap.refs)
-            .put("last_error", snap.lastError ?: JSONObject.NULL)
-            .put("source", JSONObject().put("kind", source.kind).put("path", source.path))
-            .put("decoder_status", WkhushDecoderStatus.json())
-    }
 
     private fun copyPair(root: File, source: Source) {
         val c = WkhushDecoderContract
         ensureRealDir(root)
         val incoming = File(root, c.INCOMING_DIR)
         ensureRealDir(incoming)
+        val pkgTarget = File(incoming, c.INCOMING_PACKAGE)
+        val relTarget = File(incoming, c.INCOMING_RELEASE)
+        // Refuse an unreplaceable target before anything is moved.
+        for (target in listOf(pkgTarget, relTarget)) {
+            if (Files.isSymbolicLink(target.toPath())) c.refuse("symlink_refused")
+            if (Files.exists(target.toPath(), NOFOLLOW_LINKS) && !Files.isRegularFile(target.toPath(), NOFOLLOW_LINKS)) {
+                c.refuse("not_a_file")
+            }
+        }
         val tag = UUID.randomUUID().toString().take(8)
         val pkgTmp = File(incoming, ".package.wkdec.tmp-$tag")
         val relTmp = File(incoming, ".release.json.tmp-$tag")
         try {
             source.copy(c.INCOMING_PACKAGE, pkgTmp, c.MAX_PACKAGE_BYTES)
             source.copy(c.INCOMING_RELEASE, relTmp, c.MAX_RELEASE_BYTES)
-            // Publish the contract names only after both copies completed.
+            // Publish the contract names only after both copies completed; when the second move
+            // fails, roll both names back (no half-replaced pair left in incoming/).
             try {
-                Files.move(pkgTmp.toPath(), File(incoming, c.INCOMING_PACKAGE).toPath(), StandardCopyOption.REPLACE_EXISTING)
-                Files.move(relTmp.toPath(), File(incoming, c.INCOMING_RELEASE).toPath(), StandardCopyOption.REPLACE_EXISTING)
+                Files.move(pkgTmp.toPath(), pkgTarget.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                Files.move(relTmp.toPath(), relTarget.toPath(), StandardCopyOption.REPLACE_EXISTING)
             } catch (_: IOException) {
+                rollBackPair(pkgTarget, relTarget)
                 c.refuse("io_error")
             } catch (_: SecurityException) {
+                rollBackPair(pkgTarget, relTarget)
                 c.refuse("io_error")
             }
         } finally {
             runCatching { Files.deleteIfExists(pkgTmp.toPath()) }
             runCatching { Files.deleteIfExists(relTmp.toPath()) }
+        }
+    }
+
+    /** Removes both incoming names after a failed pair move so no mismatched pair is left behind. */
+    private fun rollBackPair(pkgTarget: File, relTarget: File) {
+        for (target in listOf(pkgTarget, relTarget)) {
+            if (!Files.isSymbolicLink(target.toPath())) runCatching { Files.deleteIfExists(target.toPath()) }
         }
     }
 
@@ -262,6 +304,6 @@ internal object WkhushDecoderImport {
         } catch (_: SecurityException) {
             false
         }
-        if (!made && !dir.isDirectory) c.refuse("io_error")
+        if (!made && !Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS)) c.refuse("io_error")
     }
 }

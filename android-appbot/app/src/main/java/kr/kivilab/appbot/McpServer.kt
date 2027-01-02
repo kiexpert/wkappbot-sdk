@@ -932,12 +932,13 @@ class McpServer : Service() {
     private fun toolList(): JSONArray {
         fun tool(name: String, desc: String, props: JSONObject = JSONObject()) = JSONObject()
             .put("name", name).put("description", desc)
-            .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
+            .put("inputSchema", JSONObject().put("type", "object").put("properties", props)
+                .also { if (name == WkhushDecoderTools.NAME) it.put("additionalProperties", false) })
             .put("annotations", JSONObject()
                 .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || name == AccessibilityImeStatus.NAME || name in windowInventoryTools || MediaTools.NAMES.contains(name) || name == PcmProbePolicy.TOOL || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list" || name == "core_status" || name == DictationLiveReport.TOOL)
                 .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name) || BrowserTools.DESTRUCTIVE.contains(name) || WkhushDecoderTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
-                .put("openWorldHint", name != "a11y_tree" && name != "a11y_find" && name != AccessibilityImeStatus.NAME && name != "core_status" && name != DictationLiveReport.TOOL && name != PcmProbePolicy.TOOL))
+                .put("openWorldHint", name != "a11y_tree" && name != "a11y_find" && name != AccessibilityImeStatus.NAME && name != "core_status" && name != DictationLiveReport.TOOL && name != PcmProbePolicy.TOOL && name != WkhushDecoderTools.NAME))
         fun guardedTypeTool() = tool("a11y_type", "Set text on one editable node. Pass `ref` from a11y_snapshot, or an exact target (resource ID or content description) with packageName and windowId from a fresh inspection. If several nodes match, nothing is written: pass `ref` instead.", JSONObject()
             .put("text", JSONObject().put("type", "string"))
             .put("target", JSONObject().put("type", "string"))

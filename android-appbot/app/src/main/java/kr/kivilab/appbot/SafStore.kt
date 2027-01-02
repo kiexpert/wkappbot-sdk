@@ -159,22 +159,31 @@ object SafStore {
 
     /**
      * Opens one granted file as a stream for a bounded host copy (the `.wkdec` import path).
-     * Refuses with a fixed [WkhushDecoderContract.Refusal] code: `no_grant`, `source_missing`,
-     * `not_a_file`, `file_too_large` or `io_error`. Read-only: nothing in the folder is changed.
+     * The folder part of [path] must be a granted folder (`source_missing`); a missing file is
+     * `package_invalid` (`package.wkdec`) or `release_invalid` (any other name, e.g.
+     * `release.json`) so the SAF source returns the same fixed codes as the workspace source.
+     * Other refusals: `no_grant`, `not_a_file`, `file_too_large`, `io_error`. Read-only.
      */
-    fun openGranted(ctx: Context, label: String, path: String, maxBytes: Long): InputStream {
+    internal fun openGranted(ctx: Context, label: String, path: String, maxBytes: Long): InputStream {
         val c = WkhushDecoderContract
-        val tree = liveTree(ctx, label) ?: c.refuse("no_grant")
-        val doc = resolve(ctx, tree, path) ?: c.refuse("source_missing")
-        if (isDir(doc)) c.refuse("not_a_file")
-        if (doc.size > maxBytes) c.refuse("file_too_large")
-        val uri = DocumentsContract.buildDocumentUriUsingTree(tree, doc.id)
-        val input = try {
-            ctx.contentResolver.openInputStream(uri)
+        return try {
+            val tree = liveTree(ctx, label) ?: c.refuse("no_grant")
+            val slash = path.lastIndexOf('/')
+            val folder = if (slash < 0) "" else path.substring(0, slash)
+            val name = path.substring(slash + 1)
+            val dir = resolve(ctx, tree, folder) ?: c.refuse("source_missing")
+            if (!isDir(dir)) c.refuse("source_missing")
+            val doc = children(ctx, tree, dir.id)[name]
+                ?: c.refuse(if (name == c.INCOMING_PACKAGE) "package_invalid" else "release_invalid")
+            if (isDir(doc)) c.refuse("not_a_file")
+            if (doc.size > maxBytes) c.refuse("file_too_large")
+            val uri = DocumentsContract.buildDocumentUriUsingTree(tree, doc.id)
+            ctx.contentResolver.openInputStream(uri) ?: c.refuse("io_error")
+        } catch (e: WkhushDecoderContract.Refusal) {
+            throw e
         } catch (_: Exception) {
-            null
+            c.refuse("io_error")
         }
-        return input ?: c.refuse("io_error")
     }
 
     /**

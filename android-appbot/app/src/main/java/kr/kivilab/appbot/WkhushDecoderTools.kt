@@ -1,9 +1,9 @@
 package kr.kivilab.appbot
 
 import android.content.Context
-import kr.kivilab.appbot.ui.WkhushDecoderContract
 import kr.kivilab.appbot.ui.WkhushDecoderHost
 import kr.kivilab.appbot.ui.WkhushDecoderImport
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -35,7 +35,8 @@ object WkhushDecoderTools {
                 "source=saf reads a folder granted with saf_grant (Documents, Download, ...; label default documents). " +
                 "With no package installed the shipped wkhush_only dictation path is unchanged.",
             JSONObject()
-                .put("source", str("workspace (default): the app work folder files/work/home; saf: a folder granted with saf_grant"))
+                .put("source", str("workspace (default): the app work folder files/work/home; saf: a folder granted with saf_grant")
+                    .put("enum", JSONArray(listOf("workspace", "saf"))))
                 .put("path", str("Slash path of the folder holding package.wkdec and release.json below the source root; empty = the root. Files written by exec in its default cwd are under path \"work\""))
                 .put("label", str("SAF grant label when source=saf (default documents)"))),
     )
@@ -43,21 +44,19 @@ object WkhushDecoderTools {
     val DESTRUCTIVE: Set<String> = setOf(NAME)
 
     /** A granted SAF folder (Documents, Download, ...) as an import source. */
-    private class SafSource(private val ctx: Context, private val label: String, override val path: String) : WkhushDecoderImport.Source {
+    private class SafSource(private val ctx: Context, private val grant: String, override val path: String) : WkhushDecoderImport.Source {
         override val kind: String get() = "saf"
+        override val label: String get() = grant
 
         override fun copy(name: String, dest: File, maxBytes: Int) {
-            val c = WkhushDecoderContract
-            if (path.contains('\u0000') || path.startsWith("/")) c.refuse("path_invalid")
-            val segments = path.split('/').filter { it.isNotEmpty() }
-            if (segments.any { it == "." || it == ".." || it.contains('\\') }) c.refuse("path_invalid")
-            val full = (segments + name).joinToString("/")
-            val input = SafStore.openGranted(ctx, label, full, maxBytes.toLong())
+            // Same segment rule as the workspace source (path_invalid), then the granted file.
+            val full = WkhushDecoderImport.safPath(path, name)
+            val input = SafStore.openGranted(ctx, grant, full, maxBytes.toLong())
             input.use { WkhushDecoderImport.copyBounded(it, dest, maxBytes) }
         }
     }
 
-    private fun invalid(): JSONObject = JSONObject().put("ok", false).put("schema", WkhushDecoderImport.SCHEMA)
+    private fun invalid(): JSONObject = JSONObject().put("ok", false)
         .put("error", "invalid_arguments").put("message", USAGE)
 
     /** Runs one `wkhush_decoder_install` call; null when [name] is another tool. */
