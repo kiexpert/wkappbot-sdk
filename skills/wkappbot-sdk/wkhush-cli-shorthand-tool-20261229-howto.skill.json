@@ -15,7 +15,8 @@
     "FROM APP SHELLS (phone app, merged in #1509): in an agy or exec shell `wkappbot skill read <id>` answers read-only skill/reflex requests; python3 and node stay outside that PATH on purpose. The phone app ships no wkhush binary: build it on a host, use a wkhush prerelease, or put a wkhush.wasm in $HOME/bin (appbot-exec-wasm-dispatcher-20261229).",
     "QUOTING CHECKLIST: say host (Linux x86_64 zig c++ 0.17.1) or Windows x64 CI (mingw g++ 15.2.0); say merged (PR #1507 at 884ca7d; self-echo through #1522); never call fingerprints speaker identity or a recognition rate; the CLI's --speak hook is not audio (only the phone app speaks it, #1545); self-echo numbers are synthetic loopback only.",
     "VERIFY BEFORE REPORTING: from the repository root run `python3 .github/scripts/validate_skills.py`, `python3 .github/scripts/validate_skill_chain.py`, `bash scripts/public-safety-scan.sh skills`. Public text: no real name, account, email, absolute path or secret value — say 주인님.",
-    "NAVIGATION: rules -> wkhush-cli-shorthand-tool-20261229; dated evidence and PR states -> wkhush-cli-shorthand-tool-20261229-ref."
+    "NAVIGATION: rules -> wkhush-cli-shorthand-tool-20261229; dated evidence and PR states -> wkhush-cli-shorthand-tool-20261229-ref.",
+    "See also: pc-hush-device-howto -- the PC whisper keyboard (wkappbot whisper hush) that uses the syllable beats of this core, with its bubble, ring, databases and accuracy road."
   ],
   "requirements": [
     {
@@ -130,6 +131,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-12-29",
-  "updated": "2026-12-29",
-  "version": "1.0"
+  "updated": "2027-01-01T18:03:41.1565798Z",
+  "version": "1.1"
 }
