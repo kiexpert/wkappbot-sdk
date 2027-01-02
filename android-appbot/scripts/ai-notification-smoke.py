@@ -77,7 +77,7 @@ for token in (A, B):
                               "clientInfo": {"name": "disposable notification smoke", "version": "1"}})
 tools = {t["name"] for t in rpc(A, "tools/list")["tools"]}
 assert {"ai_list", "ai_send", "ai_recv",
-        "ai_ack", "ai_status"} <= tools
+        "ai_ack", "ai_status", "ai_inbox"} <= tools
 # Receiver and sender fixtures must have fresh, exclusively assigned pairings.
 assert not tool(B, "ai_recv", timeoutMs=0)["messages"]
 peers = [p for p in tool(A, "ai_list")["recipients"] if p["canReceive"]]
@@ -113,6 +113,11 @@ args = {"recipientId": named[0]["recipientId"], "text": "fixture named notificat
         "requestId": str(uuid.uuid4())}
 msg = tool(A, "ai_send", **args)["messageId"]
 assert not tool(B, "ai_recv", timeoutMs=0)["messages"], "Named seat leaked to the plain seat"
+# Read-only inbox: the named caller reads the pending message through ai_inbox (and its CLI verb) without acknowledging it.
+assert tool(B, "ai_inbox", name="smoke-named")["messages"][0]["text"] == args["text"]
+assert via_cli(B, "inbox", "0", "smoke-named")["messages"][0]["text"] == args["text"]
+assert tool(B, "ai_inbox", timeoutMs=15001)["error"] == "invalid_arguments"
+assert tool(B, "ai_inbox", name="smoke-named", wakeApp="com.anthropic.aibo")["error"] == "invalid_arguments"
 assert tool(B, "ai_ack", messageId=msg)["error"] == "not_found"
 assert via_cli(B, "recv", "0", "smoke-named")["messages"][0]["text"] == args["text"]
 assert via_cli(B, "ack", msg, "smoke-named")["state"] == "delivered"
