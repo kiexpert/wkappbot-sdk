@@ -40,6 +40,8 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     private val entries = linkedMapOf<String, Entry>()
     /** Ids that reached the end of the retention, with their sender, so [status] can tell "too old" from "never existed". Newest 256, not kept over a restart. */
     private val expired = linkedMapOf<String, String?>()
+    /** Session-seat ids whose seat ended (retention or the seat cap), so a send can tell "expired" from "never existed". Newest 256, not kept over a restart. */
+    private val retired = LinkedHashSet<String>()
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
     private val arrivals = Object() as java.lang.Object
 
@@ -124,12 +126,20 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     @Synchronized fun peers(): List<Peer> {
         val now = clock()
         val listening = seats.values.filter { it.receiveUntil > now }.map { it.owner }.toSet()
+        val senders = senders()
+        val waiting = waitingSeats()
         // A seat with a wake target stays listed after it stops polling: it can be reached by typing into its app.
-        return seats.values.filter { it.registered || now - it.seen < PEER_MS || (it.wake != null && now - it.seen < RETAIN_MS) }.map {
+        // So does a seat still tied to a message: the sender of a retained message (its fromId is how a receiver
+        // answers it) and a seat with an undelivered message waiting. A quiet seat with no such tie leaves the list
+        // after the usual window. Ready recipients sort first so a listening one is never buried among quiet rows.
+        return seats.values.filter {
+            it.registered || now - it.seen < PEER_MS || (it.wake != null && now - it.seen < RETAIN_MS) ||
+                (it.session != null && (it.id in senders || seatKey(it.owner, it.session) in waiting))
+        }.map {
             // A pairing seat is fetched by any receiver on that pairing, so any live lease there counts.
             val ready = if (it.session == null) it.owner in listening else it.receiveUntil > now
             Peer(it.id, it.name, ready, it.wake != null, it.wakeStatus, it.registered)
-        }.sortedWith(compareBy({ it.name }, { it.id }))
+        }.sortedWith(compareBy({ !it.listening }, { it.name }, { it.id }))
     }
 
     fun send(sender: String?, to: String, text: String, key: String, senderSession: String? = null, kind: String? = null): Result {
@@ -146,7 +156,8 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         if (text.isBlank() || !fits(text) || '\u0000' in text) return Result("invalid_message") to null
         if (!key.matches(Regex(REQUEST_ID))) return Result("invalid_request_id") to null
         if (sender != null && sender !in seats) return Result("unsupported_identity") to null
-        val target = seats.values.singleOrNull { it.id == to } ?: return Result("unknown_recipient") to null
+        val target = seats.values.singleOrNull { it.id == to }
+            ?: return Result(if (to in retired) "recipient_expired" else "unknown_recipient") to null
         entries.values.firstOrNull { it.sender == sender && it.key == key }?.let {
             return (if (it.target == target.owner && it.receiverSession == target.session && it.note.text == text) state(it)
                 else Result("request_id_reused")) to null
@@ -484,10 +495,39 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         entries.values.removeAll { e -> (now - e.note.createdAt >= RETAIN_MS).also { if (it) expired[e.note.id] = e.sender } }
         while (expired.size > 256) expired.remove(expired.keys.first())
         // Subscription seats are bounded: drop stale ones, then the least recently seen beyond the cap.
-        seats.values.removeAll { it.session != null && now - it.seen >= RETAIN_MS }
+        // A quiet seat goes before one that can still be reached or is still owed an answer: polling now, holding a
+        // wake target, with an undelivered message waiting, or the sender of a message still retained (its fromId).
+        seats.values.filter { it.session != null && now - it.seen >= RETAIN_MS }.forEach { retire(it) }
         val subs = seats.values.filter { it.session != null }
-        if (subs.size > MAX_SUBSCRIBERS) subs.sortedBy { it.seen }.take(subs.size - MAX_SUBSCRIBERS)
-            .forEach { stale -> seats.values.remove(stale) }
+        if (subs.size > MAX_SUBSCRIBERS) {
+            val senders = senders()
+            val waiting = waitingSeats()
+            fun owed(seat: Seat) = seat.receiveUntil > now || seat.wake != null || seat.id in senders ||
+                seatKey(seat.owner, seat.session) in waiting
+            subs.sortedWith(compareBy({ owed(it) }, { it.seen })).take(subs.size - MAX_SUBSCRIBERS)
+                .forEach { stale -> retire(stale) }
+        }
+        while (retired.size > 256) retired.remove(retired.first())
+    }
+
+    /** Ids of seats that sent a message still retained here: an answer to that message's fromId has to resolve. */
+    private fun senders(): Set<String> {
+        val out = HashSet<String>()
+        for (e in entries.values) e.note.fromId?.let { out.add(it) }
+        return out
+    }
+
+    /** Keys (owner and session) of seats that have an undelivered message waiting for them. */
+    private fun waitingSeats(): Set<String> {
+        val out = HashSet<String>()
+        for (e in entries.values) if (!e.delivered) e.receiverSession?.let { out.add(seatKey(e.target, it)) }
+        return out
+    }
+
+    /** Removes [seat] and remembers its id, so a later send to it answers expired instead of unknown. */
+    private fun retire(seat: Seat) {
+        seats.values.remove(seat)
+        retired.add(seat.id)
     }
     private fun state(e: Entry) = Result(if (e.delivered) "delivered" else "queued", e.note.id, e.fetched)
 
