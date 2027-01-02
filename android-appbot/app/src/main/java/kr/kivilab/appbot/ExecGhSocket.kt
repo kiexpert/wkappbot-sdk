@@ -27,8 +27,20 @@ internal class ExecGhSocket(private val token: String, folder: File,
 
     init {
         thread("appbot-gh-accept") {
+            var backoff = 10L
             while (!closed) {
-                val client = runCatching { server.accept() }.getOrNull() ?: break
+                // One failed accept must not end the run's socket: keep taking connections until close(), backing
+                // off (10 ms up to 1 s) so a lasting error such as exhausted file descriptors does not spin.
+                val client = try {
+                    server.accept()
+                } catch (e: Exception) {
+                    if (closed) break
+                    Log.w("AppBotShell", "gh accept failed: ${e.javaClass.simpleName}")
+                    Thread.sleep(backoff)
+                    backoff = minOf(backoff * 2, 1_000L)
+                    continue
+                }
+                backoff = 10L
                 if (closed) client.close() else thread("appbot-gh") { serve(client) }
             }
             runCatching { server.close() }
@@ -45,6 +57,9 @@ internal class ExecGhSocket(private val token: String, folder: File,
     private fun serve(client: LocalSocket) {
         client.use {
             try {
+                // Bounds only the read of gh's own request line/headers on this local socket (never the GitHub call,
+                // which uses the HTTP read timeout); a connection that sends nothing cannot hold its thread.
+                runCatching { client.setSoTimeout(15_000) }
                 if (!known.await(10, TimeUnit.SECONDS)) return
                 val peer = client.peerCredentials
                 if (peer.uid != android.os.Process.myUid() || peer.pid != child) return
@@ -65,8 +80,9 @@ internal class ExecGhSocket(private val token: String, folder: File,
     private fun forward(request: ExecGhGateway.Request): ExecGhGateway.Response {
         val connection = URL("https://${request.host}${request.path}").openConnection() as HttpURLConnection
         connection.instanceFollowRedirects = false // gh follows them itself, back through this socket
-        connection.connectTimeout = 30_000
-        connection.readTimeout = 60_000
+        // ExecTool.TIMEOUT_SEC is 30 s for the whole gh run: answer (502, with the reason) before that hard stop.
+        connection.connectTimeout = 8_000
+        connection.readTimeout = 22_000
         connection.requestMethod = request.method
         for ((name, value) in request.headers) connection.addRequestProperty(name, value)
         // These methods go with a body, an empty one too.

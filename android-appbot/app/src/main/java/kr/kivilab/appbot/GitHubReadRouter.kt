@@ -19,7 +19,7 @@ internal object GitHubReadRouter {
 
     fun owns(a: List<String>) = GitHubPrPatches.owns(a) || GitHubIssueDetails.owns(a) || GitHubCoreReads.owns(a) ||
         GitHubPrSearch.owns(a) || GitHubQueryReads.owns(a) || GitHubReadTools.owns(a) || GitHubExtraReads.owns(a) ||
-        GitHubPublicReads.owns(a) || GitHubAccountReads.owns(a)
+        GitHubPublicReads.owns(a) || GitHubAccountReads.owns(a) || GitHubReleaseReads.owns(a)
 
     fun isLog(a: List<String>) = GitHubCoreReads.owns(a) && GitHubCoreReads.parse(a)?.isLog == true
 
@@ -68,6 +68,9 @@ internal object GitHubReadRouter {
                 } else GitHubAccountReads.call(q, anonymous) // public /users/{owner}/repos: no credential
             } ?: invalid
             GitHubReadTools.owns(a) -> resolve(GitHubReadTools.call(a, anonymous), a.getOrNull(3)) { GitHubReadTools.call(a, signed(it)) }
+            GitHubReleaseReads.owns(a) -> GitHubReleaseReads.parse(a)?.let { q ->
+                resolve(GitHubReleaseReads.call(q, anonymous), q.repo) { GitHubReleaseReads.call(q, signed(it)) }
+            } ?: invalid
             else -> resolve(GitHubExtraReads.call(a, anonymous), a.getOrNull(3)) { GitHubExtraReads.call(a, signed(it)) }
         }
     }

@@ -12,14 +12,16 @@ The `not_implemented` names stay in `tools/list`: the shared contract (`android-
 
 ## Inventory (89 connector tools)
 
-52 locally implemented, 25 explicitly return `not_implemented`, 1 not yet advertised, 11 native Git overlaps excluded. This count does not imply Android build, permission, or device verification.
+63 locally implemented, 14 explicitly return `not_implemented`, 1 not yet advertised, 11 native Git overlaps excluded. This count does not imply Android build, permission, or device verification.
+
+Local additions beyond the connector's 89 names (in `mcp-tools-contract.json` and the read whitelist): `github_list_releases` (paged `GET /repos/{repo}/releases`) and `github_get_release` (latest published release, or the release for a typed tag). There was no release tool name at all before; releases were reached only through `exec gh`.
 
 - `github_add_comment_to_issue` — owner-scoped adapter; JVM only
-- `github_add_issue_assignees` — pending
+- `github_add_issue_assignees` — owner-scoped adapter; JVM only
 - `github_add_issue_labels` — owner-scoped adapter; JVM only
-- `github_add_reaction_to_issue_comment` — pending
-- `github_add_reaction_to_pr` — pending
-- `github_add_reaction_to_pr_review_comment` — pending
+- `github_add_reaction_to_issue_comment` — owner-scoped adapter; JVM only
+- `github_add_reaction_to_pr` — owner-scoped adapter; JVM only
+- `github_add_reaction_to_pr_review_comment` — owner-scoped adapter; JVM only
 - `github_add_review_to_pr` — owner-scoped adapter; JVM only
 - `github_compare_commits` — excluded where equivalent native Git suffices
 - `github_convert_pull_request_to_draft` — adapter, JVM only
@@ -73,15 +75,15 @@ The `not_implemented` names stay in `tools/list`: the shared contract (`android-
 - `github_list_repositories_by_installation` — pending
 - `github_list_user_org_memberships` — paired-owner account read implemented locally (GET /user/memberships/orgs)
 - `github_list_user_orgs` — paired-owner account read implemented locally (GET /user/orgs)
-- `github_lock_issue_conversation` — pending
+- `github_lock_issue_conversation` — owner-scoped adapter; JVM only
 - `github_mark_pull_request_ready_for_review` — adapter, JVM only
 - `github_merge_pull_request` — owner-scoped adapter; JVM only
-- `github_remove_issue_assignees` — pending
+- `github_remove_issue_assignees` — owner-scoped adapter; JVM only
 - `github_remove_issue_label` — owner-scoped adapter; JVM only
 - `github_remove_pull_request_reviewers` — owner-scoped adapter; JVM only
-- `github_remove_reaction_from_issue_comment` — pending
-- `github_remove_reaction_from_pr` — pending
-- `github_remove_reaction_from_pr_review_comment` — pending
+- `github_remove_reaction_from_issue_comment` — owner-scoped adapter; JVM only
+- `github_remove_reaction_from_pr` — owner-scoped adapter; JVM only
+- `github_remove_reaction_from_pr_review_comment` — owner-scoped adapter; JVM only
 - `github_reply_to_review_comment` — owner-scoped adapter; JVM only
 - `github_request_pull_request_reviewers` — owner-scoped adapter; JVM only
 - `github_rerun_failed_workflow_run_jobs` — owner-scoped adapter; JVM only
@@ -95,14 +97,14 @@ The `not_implemented` names stay in `tools/list`: the shared contract (`android-
 - `github_search_issues` — public read, adapter, JVM only
 - `github_search_prs` — public exact-repository search, JVM host proof only
 - `github_search_repositories` — public read implemented locally
-- `github_unlock_issue_conversation` — pending
+- `github_unlock_issue_conversation` — owner-scoped adapter; JVM only
 - `github_unresolve_review_thread` — pending
 - `github_update_file` — excluded where equivalent native Git suffices
 - `github_update_issue` — owner-scoped adapter; JVM only
 - `github_update_issue_comment` — owner-scoped adapter; JVM only
 - `github_update_pull_request` — owner-scoped adapter; JVM only
 - `github_update_ref` — excluded where equivalent native Git suffices
-- `github_update_review_comment` — pending
+- `github_update_review_comment` — owner-scoped adapter; JVM only
 
 ## QA
 - Compare named MCP vs CLI argument mapping and response shape.

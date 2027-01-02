@@ -111,17 +111,16 @@ and no refresh token.
 | `{"args":"git status"}` | git verbs need an array: `{"args":["git","status"]}` (one quoted string is not accepted for git) |
 | `{"args":["core","status"]}` | core status is the `core_status` MCP tool (`{}`); `wkappbot_cli {"args":["version"]}` for versions |
 
-## Implemented and pending `github_*` tools (7.14.1004.2303 + this change)
+## Implemented and pending `github_*` tools (7.14.1004.2303 + two changes)
 
-`tools/list` published 80 `github_*` tools: 51 implemented, 29 placeholders answering `not_implemented`. This change
-implements four of the smallest high-frequency writes (`github_add_issue_labels`, `github_remove_issue_label`,
-`github_update_issue_comment`, `github_reply_to_review_comment`); 25 placeholders remain:
+`tools/list` first published 80 connector `github_*` tools: 51 implemented, 29 placeholders answering
+`not_implemented`. The first change implemented four writes (`github_add_issue_labels`, `github_remove_issue_label`,
+`github_update_issue_comment`, `github_reply_to_review_comment`); the second implements eleven more
+(`github_update_review_comment`, `github_add_issue_assignees`, `github_remove_issue_assignees`,
+`github_lock_issue_conversation`, `github_unlock_issue_conversation`, and the six reaction writes on issue comments,
+PRs and PR review comments). 14 placeholders remain:
 
-- reactions: add/remove on issue comment, PR, PR review comment (6)
-- assignees/labels beyond the above: `github_add_issue_assignees`, `github_remove_issue_assignees` (2)
-- conversation: `github_lock_issue_conversation`, `github_unlock_issue_conversation` (2)
-- review threads: `github_resolve_review_thread`, `github_unresolve_review_thread`, `github_dismiss_pull_request_review`,
-  `github_update_review_comment` (4)
+- review threads: `github_resolve_review_thread`, `github_unresolve_review_thread`, `github_dismiss_pull_request_review` (3)
 - automation: `github_enable_auto_merge` (1)
 - repository/installation listing and search: `github_search`, `github_fetch`, `github_download_user_content`,
   `github_get_users_recent_prs_in_repo`, `github_list_installations`, `github_list_installed_accounts`,
@@ -130,8 +129,31 @@ implements four of the smallest high-frequency writes (`github_add_issue_labels`
 
 Already implemented and unchanged: PR create/update/merge/draft/ready/review/reviewers/label, issue create/update,
 comments, PR/issue/commit/workflow-run/workflow-job/job-log/artifact/status reads, PR diff/patch/file patch, review
-threads, repo/file/commit/search reads, profile/org/repo reads, watch registry. There is no `github_release_*` tool in
-either list; releases are reached with `exec gh release ...`.
+threads, repo/file/commit/search reads, profile/org/repo reads, watch registry.
+
+The connector names have no release tool, so the second change adds two local read tools (also in
+`android-appbot/scripts/mcp-tools-contract.json`): `github_list_releases` (paged `GET /repos/{repo}/releases`) and
+`github_get_release` (the latest published release, or `tag` for one release). `exec gh release ...` still works.
+
+## Payload text is masked for the harness (not judged as shell syntax)
+
+A typed argv (`wkappbot_cli` `args` array) is not a shell line, but the harness reads the line the app builds from it
+as one. Its pinned reader drops single quotes before its rules run, so text inside a quoted argument was read as shell
+syntax: a file with more than ten `{a, b}` groups refused `wkappbot git file-write` / `file-edit` and a long
+`exec gh ... --body` with `a brace expansion too large to read` (live 2027-01-02: a 1 KB `exec gh pr edit --body` with
+twelve `{a,b}` groups got "WKAppBot harness refused", the same body without them reached gh). `CommandPayload` now
+replaces only payload text with a short marker (`appbot-text-<bytes>`) in the line the gate judges:
+
+- `git file-write FILE CONTENT`, `git file-edit FILE OLD NEW`, `git commit FILE MESSAGE`: the text arguments;
+- `exec gh`: the values of `--body`, `--title`, `--notes`, `--comment` (and `-b`/`-t`/`-n` where they mean body, title
+  or notes, attached or not; nothing after `--` is read as a flag). Every `gh api` `-f`/`-F` field stays as written,
+  because the risk floor reads them (`query=...`, `force=true`, the route): for a long `gh api` text use
+  `-F body=@file.md`, `--input`, or the matching `github_*` tool;
+- a `github_*` write body: the text fields (`body`, `comment`, `title`, `message`, `review`, `notes`, `commit_title`,
+  `commit_message`) and only each inline review comment's `body` (its `path`/`line` stay).
+
+Every command word, flag, path, repository, number, label, `sha` and `force` stays as it was, the real arguments are
+what the app runs, and the same gh risk floor still refuses a repository/ref delete or a forced ref update.
 
 ## Monitoring and scheduled checks without the container `gh`
 
@@ -154,9 +176,9 @@ After the Pickle GitHub connection is disconnected, `git` and `gh` inside the ag
 
 - **`gh pr create` needs a git program the bundled gh does not have.** `exec gh pr create -R owner/repo --base main
   --head <branch> --title ... --body-file pr-body.md` answered `unable to find git executable in PATH; please install
-  git before retrying` and opened nothing. Open the pull request with
+  git before retrying` and opened nothing. The answer now carries a `note` with the way that needs no git:
   `exec gh api -X POST repos/<owner>/<repo>/pulls -f title=<title> -f head=<branch> -f base=main -F body=@pr-body.md`
-  (measured: opened #1823) or with the `github_create_pull_request` MCP tool. `gh pr view|list|comment|diff|checks` and
+  (measured: opened #1823) or the `github_create_pull_request` MCP tool. `gh pr view|list|comment|diff|checks` and
   `gh api` do not need git.
 - **Long inline `--body` text can be refused by the command harness.** A 4.4 KB Korean comment sent as
   `exec gh issue comment --body ...` was refused before gh ran; the same body written to a work-folder file and passed
@@ -164,11 +186,23 @@ After the Pickle GitHub connection is disconnected, `git` and `gh` inside the ag
 - **The saved sign-in never issues a DELETE.** `exec gh api -X DELETE ...` answers `gh_credential_refused`
   (`a delete call does not run with the saved sign-in`) before gh starts, so deleting a comment, label or ref with
   `exec gh` is outside this sign-in by design. No `github_delete_*` tool exists either; a delete needs the owner.
-- **One `exec gh` per call, with small answers.** Each run has its own socket folder `cache/gh-<uuid>/gh.sock` and a
-  30 s cap. When several `exec gh` calls overlapped while the phone network was slow (the same AppBot inbox also showed
-  `UnknownHostException: Unable to resolve host "api.github.com"`), the inbox collected several `task_failed` notices
-  whose answer was `read unix @->.../gh.sock: read:` with exit 1 and empty stdout. Two small read-only `exec gh` calls
-  fired together on 2027-01-02 both answered in under 2 s, so the exact trigger is not pinned down yet (candidate:
-  slow or large requests hitting the 30 s cap while the run's socket closes). Run `exec gh` calls one at a time, trim
-  the answer (`--json <fields>`, `--jq`, `--limit`, MCP `budget`), and retry after a `task_failed` notice: empty stdout
-  means nothing was returned, not that GitHub refused.
+- **`exec gh` socket answers (the `gh.sock` `read:` failures).** Each run has its own socket folder
+  `cache/gh-<uuid>/gh.sock` and a 30 s cap; there is no shared socket or lock between runs (six concurrent `exec gh`
+  calls on 2027-01-02 all answered in 2–4 s). The `read unix @->.../gh.sock: read:` notices came when the app closed
+  the connection without a complete answer — a slow or dropped phone network during a request (the same inbox showed
+  `UnknownHostException`) or the 30 s cap cutting a long answer. The gateway now tries a failed GET/HEAD once more (a
+  write is never sent twice), reads an answer body ahead (up to 4 MiB; `text/event-stream` still streams as it
+  arrives) so a body that breaks becomes a 502 JSON answer naming the host and failure instead of a socket read error,
+  keeps accepting after a transient accept error, times out a silent connection after 15 s, and uses an 8 s connect /
+  22 s read timeout so that answer reaches gh before the 30 s cap. Still: keep one `exec gh` call at a time on a slow
+  link, trim the answer (`--json <fields>`, `--jq`, `--limit`, MCP `budget`), and retry after a `task_failed` notice:
+  empty stdout means nothing was returned, not that GitHub refused.
+- **A client that calls the gateway in parallel keeps its scratch files per call.** The app makes a private folder and
+  socket per `exec gh` run, but a local helper script that writes its JSON-RPC request/response to one fixed pair of
+  files (`_req.json` / `_out.txt`) lets two overlapping calls read each other's answer. Give every call its own temp
+  directory (seen 2027-01-02 with a phone helper script; the second inspection client used `tempfile.mkdtemp`).
+- **`wkappbot git` facts.** `git status` now includes the selected `branch`; `wkappbot help` names `status` and
+  `use OWNER/REPO`. `file-edit` names the cause before the native edit (OLD empty, file missing, OLD not found, OLD
+  matches more than once) and an oversized text answer names its size against the 1 MiB limit. Multi-file changes are
+  still one `file-write` + `commit` per file (the native op is single-file); for a whole tree at once the Git Data API
+  through `exec gh api` (`git/blobs` → `git/trees` → `git/commits` → `git/refs`) stays the compact route.

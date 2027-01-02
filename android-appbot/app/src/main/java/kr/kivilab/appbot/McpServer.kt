@@ -1182,6 +1182,7 @@ class McpServer : Service() {
                 return textResult("exec ${exec.name} requires typed string argv", true)
             val execRun = exec as? ExecTool.Parsed.Run
             // The harness judges a bundled tool as its own line (`gh ...`), as `exec bash -c` does with its command text.
+            // Payload text (a file's content, a gh --body) is masked for the gate only: a typed argv is data, not a shell.
             val bundledLine = (exec as? ExecTool.Parsed.Bundled)?.let { ExecTool.bundledLine(it) }
             val judged = when (val e = exec) {
                 is ExecTool.Parsed.Code -> ExecTool.guardedArgv(e)
@@ -1195,13 +1196,13 @@ class McpServer : Service() {
             }
             // A GitHub write is judged once, as its gh command (below): its JSON argv says nothing the gh line does not.
             val githubWrite = GitHubWriteTools.owns(argv) || GitHubReviewLifecycle.owns(argv)
-            if (!githubWrite) CoreCommandGate.refusal(applicationContext, bundledLine ?: CoreCommandGate.cliLine(judged, shell ?: execRun?.command), shellText,
+            if (!githubWrite) CoreCommandGate.refusal(applicationContext, bundledLine ?: CoreCommandGate.cliLine(CommandPayload.mask(judged), shell ?: execRun?.command), shellText,
                 if (shell != null) applicationContext.filesDir else ExecTool.workDir(applicationContext),
                 allowDeniedOpen = shell != null || execRun != null)
                 ?.let { return textResult(it, true) }
             // Every local file the judged node script loads is judged on its own, with the same gate, before anything runs.
             // Every GitHub write is also judged as the gh command that means the same, whole.
-            val gh = GitHubWriteTools.parse(argv)?.let { GhShape.line(it.method, it.route, it.body) }
+            val gh = GitHubWriteTools.parse(argv)?.let { GhShape.line(it.method, it.route, CommandPayload.maskWriteBody(it.body)) }
                 ?: GitHubReviewLifecycle.parse(argv)?.let { GhShape.lifecycle(it.verb, it.repo, it.number) }
             gh?.let { line -> CoreCommandGate.ghRefusal(applicationContext, line)?.let { return textResult(it, true) } }
             // `exec gh ...` (the bundled GitHub CLI) is judged as that gh line at every length: the gh risk floor (a

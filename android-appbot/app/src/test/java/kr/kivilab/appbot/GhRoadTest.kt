@@ -31,6 +31,17 @@ class GhRoadTest {
         "pr-remove-reviewers" to json("pr_number" to 7, "reviewers" to JSONArray(listOf("a"))),
         "rerun-failed" to json("run_id" to 9),
         "rerun-job" to json("job_id" to 9),
+        "review-comment-update" to json("comment_id" to 5, "comment" to "fixed [skill: on-load]"),
+        "issue-assignees" to json("issue_number" to 7, "assignees" to JSONArray(listOf("alice", "bob"))),
+        "issue-assignees-remove" to json("issue_number" to 7, "assignees" to JSONArray(listOf("alice"))),
+        "issue-lock" to json("issue_number" to 7, "lock_reason" to "resolved"),
+        "issue-unlock" to json("issue_number" to 7),
+        "issue-comment-reaction" to json("comment_id" to 9, "reaction" to "heart"),
+        "pr-reaction" to json("pr_number" to 7, "reaction" to "+1"),
+        "review-comment-reaction" to json("comment_id" to 5, "reaction" to "rocket"),
+        "issue-comment-reaction-remove" to json("comment_id" to 9, "reaction_id" to 123),
+        "pr-reaction-remove" to json("pr_number" to 7, "reaction_id" to 123),
+        "review-comment-reaction-remove" to json("comment_id" to 5, "reaction_id" to 123),
     )
 
     private fun json(vararg pairs: Pair<String, Any>) = JSONObject().also { o -> pairs.forEach { o.put(it.first, it.second) } }
@@ -97,15 +108,18 @@ class GhRoadTest {
     private fun comment(text: String) = listOf(
         "github_add_comment_to_issue" to json("repo_full_name" to repo, "pr_number" to 7, "comment" to text),
         "github_update_issue_comment" to json("repo_full_name" to repo, "comment_id" to 9, "comment" to text),
+        "github_update_review_comment" to json("repo_full_name" to repo, "comment_id" to 5, "comment" to text),
         "github_reply_to_review_comment" to json("repo_full_name" to repo, "pr_number" to 7, "comment_id" to 5, "comment" to text),
         "github_add_review_to_pr" to json("repo_full_name" to repo, "pr_number" to 7, "action" to "APPROVE", "review" to text),
         "wkappbot_cli" to json("args" to JSONArray(argv("comment", json("pr_number" to 7, "comment" to text)))),
         "wkappbot_cli" to json("args" to JSONArray(argv("comment-update", json("comment_id" to 9, "comment" to text)))),
         "wkappbot_cli" to json("args" to JSONArray(argv("review-reply", json("pr_number" to 7, "comment_id" to 5, "comment" to text)))),
+        "wkappbot_cli" to json("args" to JSONArray(argv("review-comment-update", json("comment_id" to 5, "comment" to text)))),
         "wkappbot_cli" to json("args" to JSONArray(listOf("gh", "api", "repos/$repo/issues/7/comments", "-f", "body=$text"))),
         "wkappbot_cli" to json("args" to JSONArray(listOf("gh", "api", "repos/$repo/pulls/7/reviews", "-f", "event=COMMENT", "-f", "body=$text"))),
         "wkappbot_cli" to json("args" to JSONArray(listOf("gh", "api", "-X", "PATCH", "repos/$repo/issues/comments/9", "-f", "body=$text"))),
         "wkappbot_cli" to json("args" to JSONArray(listOf("gh", "api", "-X", "POST", "repos/$repo/pulls/7/comments/5/replies", "-f", "body=$text"))),
+        "wkappbot_cli" to json("args" to JSONArray(listOf("gh", "api", "-X", "PATCH", "repos/$repo/pulls/comments/5", "-f", "body=$text"))),
     )
 
     @Test fun aCommentWithoutAReadSkillTagIsRefusedOnEveryRoad() {
@@ -119,7 +133,7 @@ class GhRoadTest {
     @Test fun aBareApprovalAndOtherWritesNeedNoTag() {
         val gate = gateWith()
         assertNull(refused(gate, "github_add_review_to_pr", json("repo_full_name" to repo, "pr_number" to 7, "action" to "APPROVE")))
-        for ((verb, body) in writes.filter { it.first !in setOf("comment", "pr-review", "comment-update", "review-reply") }) {
+        for ((verb, body) in writes.filter { it.first !in setOf("comment", "pr-review", "comment-update", "review-comment-update", "review-reply") }) {
             assertNull(verb, refused(gate, "wkappbot_cli", json("args" to JSONArray(argv(verb, body)))))
         }
     }

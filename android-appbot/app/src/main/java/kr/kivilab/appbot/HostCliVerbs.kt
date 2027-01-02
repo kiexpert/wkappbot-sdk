@@ -17,7 +17,7 @@ internal object HostCliVerbs {
         "youtube skip",
         "apk-update status|check|request <versionCode> <sha256>",
         "dictation status|model-status|review-status|archive-status (read-only readiness, counts and live rows)",
-        "git login | branch-create [BRANCH] | file-write FILE CONTENT | file-edit FILE OLD NEW | commit FILE MESSAGE | push [BRANCH]   (owner Git)",
+        "git login | status | use OWNER/REPO | branch-create [BRANCH] | file-write FILE CONTENT | file-edit FILE OLD NEW | commit FILE MESSAGE | push [BRANCH]   (owner Git)",
         "git actions status|wait OWNER/REPO RUN_ID [--expect-sha SHA]",
         "git pr search OWNER/REPO QUERY [--state open|closed|all] [--sort SORT] [--order asc|desc] [--limit N]",
     )
