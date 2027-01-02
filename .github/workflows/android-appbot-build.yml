@@ -92,7 +92,7 @@ env:
   EMULATOR_OPTIONS: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
   # Private core pins: the exec shell and the WkHush capture tracker (android-appbot/scripts/dictation-native/README.md).
   # A request from a fork has no core key and reads neither.
-  WKHUSH_COMMIT: a2905dc5471b4df9653b24fd68bc347dd67ebeab
+  WKHUSH_COMMIT: 9c0869223a8dfeb750d7a684b4d85330c9e13aa4
   WKSH_COMMIT: 436deed4244d5f3f6edfd0b37e7e73b565e005d6
 
 jobs:
