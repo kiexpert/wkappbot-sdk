@@ -13246,7 +13246,10 @@
       "workflow",
       "wait",
       "false-success",
-      "background"
+      "background",
+      "지휘",
+      "지식화",
+      "지혜반사"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run orchestrate-sectors-parallel-while-knowledgeifying",
