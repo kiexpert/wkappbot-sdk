@@ -932,12 +932,13 @@ class McpServer : Service() {
     private fun toolList(): JSONArray {
         fun tool(name: String, desc: String, props: JSONObject = JSONObject()) = JSONObject()
             .put("name", name).put("description", desc)
-            .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
+            .put("inputSchema", JSONObject().put("type", "object").put("properties", props)
+                .also { if (name == WkhushDecoderTools.NAME) it.put("additionalProperties", false) })
             .put("annotations", JSONObject()
                 .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || name == AccessibilityImeStatus.NAME || name in windowInventoryTools || MediaTools.NAMES.contains(name) || name == PcmProbePolicy.TOOL || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list" || name == "core_status" || name == DictationLiveReport.TOOL)
-                .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name) || BrowserTools.DESTRUCTIVE.contains(name))
+                .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name) || BrowserTools.DESTRUCTIVE.contains(name) || WkhushDecoderTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
-                .put("openWorldHint", name != "a11y_tree" && name != "a11y_find" && name != AccessibilityImeStatus.NAME && name != "core_status" && name != DictationLiveReport.TOOL && name != PcmProbePolicy.TOOL))
+                .put("openWorldHint", name != "a11y_tree" && name != "a11y_find" && name != AccessibilityImeStatus.NAME && name != "core_status" && name != DictationLiveReport.TOOL && name != PcmProbePolicy.TOOL && name != WkhushDecoderTools.NAME))
         fun guardedTypeTool() = tool("a11y_type", "Set text on one editable node. Pass `ref` from a11y_snapshot, or an exact target (resource ID or content description) with packageName and windowId from a fresh inspection. If several nodes match, nothing is written: pass `ref` instead.", JSONObject()
             .put("text", JSONObject().put("type", "string"))
             .put("target", JSONObject().put("type", "string"))
@@ -978,6 +979,7 @@ class McpServer : Service() {
             // Host-owned app launch / intent tools: advertised next to the core's list so the parity table is true.
             AppLaunchTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             SpeakTool.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
+            WkhushDecoderTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             MediaCodecPcmProbe.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             SessionTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             // wkadb_status / wkadb_create are host-owned: the shared decision path (default OFF).
@@ -1021,6 +1023,7 @@ class McpServer : Service() {
             .also { arr -> MediaCodecPcmProbe.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> AppLaunchTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> SpeakTool.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
+            .also { arr -> WkhushDecoderTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> SessionTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> WkadbTools.schemas().forEach { arr.put(it) } }
             .also { arr -> BrowserTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
@@ -1361,6 +1364,8 @@ class McpServer : Service() {
         // app_list / app_launch / intent and speak are host tools the signed core does not know: they must answer before it does.
         AppLaunchTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         SpeakTool.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        // wkhush_decoder_install: the official .wkdec import path, host-owned (incoming copy + existing boot contract).
+        WkhushDecoderTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         // media_list / media_read / media_ocr are host tools too: behind the core they answered "unknown tool".
         // isError follows the answer's own top-level ok (a media_ocr ids batch is ok:true while a failed item holds ok:false).
         MediaTools.call(applicationContext, name, a)?.let { out ->
