@@ -1,0 +1,62 @@
+{
+  "id": "appbot-github-tools-owner-git-exec-gh-howto",
+  "app": "wkappbot-sdk",
+  "title": "AppBot GitHub tools howto: wkappbot_cli git status / exec gh calls, github_* reads, PR body <details> workflow patch template, refused-push stop rule, #1432 comment command",
+  "title_ko": "앱봇 GitHub 도구 howto (실제 호출·패치 템플릿·푸시 거부 보고)",
+  "desc": "T2 howto for appbot-github-tools-owner-git-exec-gh. Paste-ready calls: MCP gates (skill read on-load budget 200000, 3-word skill search, one read), wkappbot_cli git status and git pr search, exec gh auth status / pr list / api, github_fetch_* reads, the workflow-diff-in-PR-body template, the refused-push stop rule, and gh issue comment 1432.",
+  "steps": [
+    "MCP SESSION: POST initialize (protocolVersion 2025-03-26) and keep the mcp-session-id response header; then notifications/initialized. Every new mcp-session-id passes the gates: wkappbot_cli {\"args\":[\"skill\",\"read\",\"on-load\"],\"budget\":200000}, then a 3+ word wkappbot_cli {\"args\":[\"skill\",\"search\",\"appbot github exec gh\"]} and one read of the top hit. A stale lock answers invalid_arguments until the 3-word search is done again.",
+    "OWNER GIT STATE (no screen change): wkappbot_cli {\"args\":[\"git\",\"status\"]}. Public PR search needs no enrollment: wkappbot_cli {\"args\":[\"git\",\"pr\",\"search\",\"kiexpert/wkappbot-sdk\",\"skill\",\"--state\",\"all\",\"--limit\",\"5\"]}. GitHub reads: github_fetch_issue {\"issue_number\":1432,\"repository_full_name\":\"kiexpert/wkappbot-sdk\"}; github_fetch_pr {\"repo_full_name\":\"kiexpert/wkappbot-sdk\",\"pr_number\":1715}; github_fetch_file {\"repository_full_name\":\"kiexpert/wkappbot-sdk\",\"path\":\"README.md\"}; github_get_user_login {}.",
+    "EXEC GH: wkappbot_cli {\"args\":[\"exec\",\"gh\",\"auth\",\"status\"]} (allowed, prints no token), {\"args\":[\"exec\",\"gh\",\"pr\",\"list\",\"--repo\",\"kiexpert/wkappbot-sdk\",\"--limit\",\"5\"]}, {\"args\":[\"exec\",\"gh\",\"api\",\"repos/kiexpert/wkappbot-sdk/pulls/1715\"]}. Never route auth token, --show-token, auth login, auth refresh or auth setup-git through exec gh (refused by rule, no command run). If the answer is github_sign_in_expired, stop and report; do not repeat.",
+    "WORKSPACE GH (this session's own connection, separate from the phone): gh auth status; gh pr view 1715 --json number,title,state,isDraft,headRefOid,mergeable,url; gh pr diff 1712; gh pr files 1715; gh run view <run-id> --log-failed; gh issue comment 1432 --repo kiexpert/wkappbot-sdk --body-file notes/comment.md.",
+    "REFUSED PUSH: when git push answers '[push-owner-gate]', stop. Report the exact refusal message, the branch name and the local commit SHA (git rev-parse HEAD) to the requester. A refused push is reported, not routed around - do not rebuild the commit through another API, transport or side channel after the refusal.",
+    "WORKFLOW PATCH TEMPLATE (when POST git/trees answers 403 Resource not accessible by integration for .github/workflows/**): write the diff locally with git diff -- .github/workflows > workflows.patch and check it applies on the PR head (git apply --check). In the PR body add: <details><summary>.github/workflows/... patch (apply by a workflows-permission account)</summary> then a fenced diff block with the patch, then </details>, and one line naming the local patch path. Never drop the workflow hunk to make CI green.",
+    "VERIFY AFTER WRITE: gh pr view <n> --json state,isDraft,headRefOid,mergeable,files; gh api repos/$REPO/git/commits/<sha> --jq .tree.sha must equal git rev-parse 'HEAD^{tree}'; gh pr diff <n> --stat to confirm the intended files only.",
+    "PUBLIC TEXT RULES: use neutral public wording ('the owner' or 'the repository owner'); never a real name, an account email or a private path; numbers and links only. Comment links for the two 2026-12-31 PRs: #1714 -> issues/1432#issuecomment-8235937879, #1715 -> issues/1432#issuecomment-8236201933.",
+    "NAVIGATION: rules -> appbot-github-tools-owner-git-exec-gh; this howto; dated measurements -> appbot-github-tools-owner-git-exec-gh-ref; older phone tool calls -> appbot-phone-builtin-tools-howto; MCP session gates -> appbot-mcp-pairing-and-session-gates-howto. public PR and skill hygiene 4-rule checklist -> public-pr-and-skill-hygiene-checklist."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-github-tools-owner-git-exec-gh-howto",
+      "expect": "exact MCP calls and gh commands",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-github-tools-owner-git-exec-gh",
+      "expect": "decision rules for Owner Git, exec gh bridge, expiry, 403 and refused pushes",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-github-tools-owner-git-exec-gh-ref",
+      "expect": "dated r2027 measurements and exact error strings",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": "wkappbot_cli",
+  "tags": [
+    "appbot",
+    "github",
+    "howto",
+    "3tier",
+    "owner-git",
+    "exec-gh",
+    "push-owner-gate",
+    "workflows-403",
+    "gh-api",
+    "깃허브",
+    "워크플로패치",
+    "t2",
+    "안전브리지",
+    "깃허브만료"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/ExecGhAuth.kt",
+    "android-appbot/app/src/main/java/**/appbot/OwnerGitWorkspace.kt",
+    ".github/workflows/android-appbot-build.yml"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

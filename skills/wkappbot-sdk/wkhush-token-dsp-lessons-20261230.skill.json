@@ -1,0 +1,61 @@
+{
+  "id": "wkhush-token-dsp-lessons-20261230",
+  "app": "wkappbot-sdk",
+  "title": "WK-Hush shorthand token/DSP lessons (2026-12-30/31): pointer to the private core kiexpert/WKAppBot (wkhush/); public copy keeps only the frozen wk_token_spec.hpp + 90-check contract test",
+  "title_ko": "속삭속기 음토큰·DSP 교훈 — 비공개 코어 포인터",
+  "desc": "Pointer skill for the 2026-12-30/31 WK-Hush shorthand token and DSP work. The lessons themselves - implementation, tuned parameters, feature lists, gate thresholds and measurement tables - live only in the private core kiexpert/WKAppBot under wkhush/. The public kiexpert/wkappbot-sdk repo carries only the frozen reference snapshot experiments/wk-shorthand-cpp/wk_token_spec.hpp and its 90-check contract test tests/test_wk_token_spec.cpp. Korean keywords: 속삭속기, 음토큰, Rank15, 비공개 코어, 동결 헤더, 포인터.",
+  "steps": [
+    "TRIGGER: you need the WK-Hush shorthand token or DSP lesson details (parameters, features, thresholds or measurements). ACTION: read them in the private core kiexpert/WKAppBot under wkhush/ (wkhush/shorthand-cpp and the related rank15 modules). The public repo keeps no tuned parameters, feature lists, gate thresholds or measurement tables.",
+    "TRIGGER: you cite these lessons in a public doc, skill or PR. ACTION: point to the private core path instead of copying details. The public copy stays a short pointer: experiments/wk-shorthand-cpp/wk_token_spec.hpp (frozen reference snapshot) and tests/test_wk_token_spec.cpp (90 checks). Public cleanup Draft PR #1714 keeps only those two files with pointer READMEs.",
+    "TRIGGER: you need the public/private boundary for this material. ACTION: follow wkappbot-core-sdk-public-split - implementation and results go to the private core; the public SDK carries only the frozen header, its contract test, integration PRs and code-free commentary.",
+    "NAVIGATION: rules -> wkhush-token-dsp-lessons-20261230; this howto -> wkhush-token-dsp-lessons-20261230-howto; dated pointer snapshot -> wkhush-token-dsp-lessons-20261230-ref; public/private boundary -> wkappbot-core-sdk-public-split; older dictation token work -> appbot-dictation-speaker-rhythm-noise-tokens. public PR and skill hygiene 4-rule checklist -> public-pr-and-skill-hygiene-checklist."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read wkhush-token-dsp-lessons-20261230",
+      "expect": "pointer to the private core for the WK-Hush shorthand token and DSP lessons",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkhush-token-dsp-lessons-20261230-howto",
+      "expect": "where the private core material lives and how to run the public contract test",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkhush-token-dsp-lessons-20261230-ref",
+      "expect": "dated 2026-12-31 pointer snapshot",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkappbot-core-sdk-public-split",
+      "expect": "public/private boundary for this material",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "wkhush",
+    "Rank15",
+    "token",
+    "pointer",
+    "private-core",
+    "WKAppBot",
+    "속삭속기",
+    "음토큰",
+    "비공개코어",
+    "동결헤더",
+    "3tier",
+    "core",
+    "t1",
+    "토큰DSP"
+  ],
+  "source_refs": [
+    "experiments/wk-shorthand-cpp/wk_token_spec.hpp",
+    "experiments/wk-shorthand-cpp/tests/test_wk_token_spec.cpp"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

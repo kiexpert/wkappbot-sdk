@@ -1,0 +1,69 @@
+{
+  "id": "wkappbot-core-sdk-public-split-howto",
+  "app": "wkappbot-sdk",
+  "title": "Private core / public SDK split howto: PR #1714 and #1715 file lists, ci-wkhush.sh resolution order, WKAPPBOT_CORE_PAT sparse checkout, prebuilt tarball pin, frozen header test command, merge checklist",
+  "title_ko": "비공개 코어·공개 SDK 이관 howto (PR 체크리스트·환경변수·검증 명령)",
+  "desc": "T2 howto for wkappbot-core-sdk-public-split. Paste-ready facts and commands: private intake PR #384 layout (wkhush/shorthand-cpp, rank15-tier3-join, rank15-band0-index, phys-whisper-synth, pronunciation-tts), public cleanup PR #1714 kept/deleted paths and workflow patches, android-appbot prebuilt split PR #1715 env knobs (WKHUSH_PREBUILT_DIR, WK_WKHUSH_PREBUILT_SHA256, WKHUSH_SRC_DIR, WKAPPBOT_CORE_PAT, WK_WKHUSH_CORE_REF), the frozen-header compile check, and the ordered merge checklist.",
+  "steps": [
+    "PRIVATE CORE INTAKE (done 2026-12-31): kiexpert/WKAppBot PR #384, branch feat/wkhush-intake-20261230, head ea99e39dac109cfaa9408a11b39e2b39b9b1937e, base main 597616e3, 125 files +58,936/-0, MERGEABLE, not merged. Layout: wkhush/shorthand-cpp (97 files, snapshot merging #1665 -> #1651 -> #1654 -> #1688 on main 4fd89b2f), wkhush/rank15-tier3-join (6, #1687 df07a043), wkhush/rank15-band0-index (7, #1690 11c99f95), wkhush/phys-whisper-synth (11, #1672 c7a1d53d), wkhush/pronunciation-tts (2), wkhush/README.md and wkhush/MIGRATION_PLAN.md. Verification on the intake tree: C++20 contracts 258/0, self_voice 38/0, phase0 71/0, multi_track_1024 26/0, resonance 28/0, synth_korean 137/0, lowfreq_onset 28/0, ortho 70/0 (3,600 s, 4,909 tokens, allocs 0, overflow 0), token_spec 90/0, pipe 46/0; CLI tests 430/0; WASM wasm32-wasi 3 builds (bench 210,142 B, os 190,454 B, reactor 187,919 B); Python checks join 46, band0-index 31, phys-whisper-synth 11/11, hangul_weighted 11/11, v3 8/8, v4 9/9, v5 8/8.",
+    "PUBLIC CLEANUP PR #1714: https://github.com/kiexpert/wkappbot-sdk/pull/1714, branch chore/wkhush-frozen-header-pointer-20261231, head 8072dbb19df1466c722286c2719c50e5388df66f, isDraft true, 91 files +850/-19,678. Kept: experiments/wk-shorthand-cpp/wk_token_spec.hpp (frozen banner), experiments/wk-shorthand-cpp/tests/test_wk_token_spec.cpp (90 checks, same banner), pointer README.md in experiments/wk-shorthand-cpp and experiments/wkhush-phys-whisper-synth, SPEC.md concept doc. Deleted: 87 implementation files (wkhush cpp sources, CMakeLists, build scripts, results json, bridges, phys-whisper-synth Python). Workflow patches attached in the PR body <details>: wkhush-release.yml reduced to the frozen header test (c++ -std=c++20 -O2 -pthread, grep 'failed=0 -> PASS'), dictation-status-mcp-proof.yml drops the 'experiments/wk-shorthand-cpp/**' path line. Local check: cd experiments/wk-shorthand-cpp && zig c++ -std=c++20 -O2 -pthread -I. tests/test_wk_token_spec.cpp -o /tmp/wk_token_spec_test && /tmp/wk_token_spec_test -> 'wk_token_spec_test: checks=90 failed=0 -> PASS'.",
+    "ANDROID-APPBOT PREBUILT SPLIT PR #1715: https://github.com/kiexpert/wkappbot-sdk/pull/1715, branch chore/android-appbot-wkhush-prebuilt-split-20261231, head 481968f239bdf052ff252820e38fb33af2b61aab, MERGEABLE. Files (5): android-appbot/scripts/dictation-native/build-wkhush.sh, android-appbot/scripts/dictation-native/ci-wkhush.sh (new), android-appbot/scripts/dictation-native/README.md, android-appbot/app/build.gradle.kts, android-appbot/scripts/dictation-native/wasm/run_wasi_shim.js (vendored fallback). ci-wkhush.sh source order: legacy experiments/wk-shorthand-cpp -> private Release wkhush-prebuilt.tar.gz (vars WK_WKHUSH_PREBUILT_RELEASE + required pin WK_WKHUSH_PREBUILT_SHA256) -> private core sparse checkout wkhush/shorthand-cpp (secret WKAPPBOT_CORE_PAT, ref WK_WKHUSH_CORE_REF default WKSH_COMMIT -> main) -> stub; prints WK_WKHUSH_SHA and WK_WKHUSH_SHIM; a set-but-broken higher env fails closed. Local self-tests: bash android-appbot/scripts/dictation-native/build-wkhush.sh (no args) and bash android-appbot/scripts/dictation-native/ci-wkhush.sh (no args) both PASS; mock suite 17/17 PASS.",
+    "WORKFLOW PATCH ROUTE: the GitHub App connection cannot write .github/workflows/** (POST git/trees -> 403 Resource not accessible by integration; delete only). The two workflow edits of each PR live as a diff inside the PR body <details> block (local copies workflows.patch). Who has workflows write applies them: git apply --check workflows.patch && git apply workflows.patch, then push. #1714 stays Draft and blocked until then; #1715 CI passes without its patch because the branch keeps a compatible legacy path.",
+    "MERGE CHECKLIST: 1) apply the workflow patch attached to #1715 (or merge it with the patch applied) ; 2) set WKAPPBOT_CORE_PAT (contents read on kiexpert/WKAppBot) and optionally WK_WKHUSH_CORE_REF, or the prebuilt release vars WK_WKHUSH_PREBUILT_RELEASE + WK_WKHUSH_PREBUILT_SHA256; 3) merge private PR #384; 4) apply the workflow patch attached to #1714 and merge #1714. Open dot/* PRs touching the moved paths (#1651, #1652, #1654, #1660, #1661, #1662, #1665, #1672, #1680, #1681, #1688, #1613, #1687, #1690, #1693, #1682) hold content now in private #384 - close them or leave them, never merge them into public.",
+    "DO NOT: never push a private implementation file to the public repo 'as a draft' (the diff is public); never print or commit the PAT (secrets only); never upload source or build logs from the public runner job; never hand-edit docs/skills.json (after any skill change run node scripts/build-skills-registry.mjs and commit the regenerated docs/skills.json).",
+    "NAVIGATION: rules -> wkappbot-core-sdk-public-split; this howto; dated snapshot -> wkappbot-core-sdk-public-split-ref; 403 patch and refused-push howto -> appbot-github-tools-owner-git-exec-gh-howto. public PR and skill hygiene 4-rule checklist -> public-pr-and-skill-hygiene-checklist."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read wkappbot-core-sdk-public-split-howto",
+      "expect": "exact PR facts, env knobs, commands and merge checklist",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkappbot-core-sdk-public-split",
+      "expect": "rule set for private core vs public SDK source split",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkappbot-core-sdk-public-split-ref",
+      "expect": "dated 2026-12-31 snapshot of #1714 / #1715 / #384 and CI counts",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "wkappbot",
+    "sdk",
+    "howto",
+    "3tier",
+    "private-core",
+    "source-split",
+    "wk_token_spec.hpp",
+    "ci-wkhush.sh",
+    "WKAPPBOT_CORE_PAT",
+    "prebuilt",
+    "merge-order",
+    "이관",
+    "동결헤더",
+    "계약테스트",
+    "무료러너",
+    "사전빌드",
+    "t2",
+    "비공개코어"
+  ],
+  "source_refs": [
+    "experiments/wk-shorthand-cpp/wk_token_spec.hpp",
+    "experiments/wk-shorthand-cpp/tests/test_wk_token_spec.cpp",
+    "android-appbot/scripts/dictation-native/ci-wkhush.sh",
+    "android-appbot/scripts/dictation-native/build-wkhush.sh",
+    "android-appbot/scripts/dictation-native/README.md",
+    "android-appbot/app/build.gradle.kts",
+    ".github/workflows/android-appbot-build.yml",
+    ".github/workflows/dictation-status-mcp-proof.yml"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

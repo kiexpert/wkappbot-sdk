@@ -1,0 +1,53 @@
+{
+  "id": "wkhush-token-dsp-lessons-20261230-howto",
+  "app": "wkappbot-sdk",
+  "title": "WK-Hush DSP lessons howto: where the private core material lives and how to run the public frozen-header contract test",
+  "title_ko": "속삭속기 DSP 교훈 howto (비공개 코어 위치·공개 계약 테스트)",
+  "desc": "T2 howto for wkhush-token-dsp-lessons-20261230. Evaluation protocols, tuned parameters, feature lists, gate thresholds and measurement tables are in the private core kiexpert/WKAppBot under wkhush/. The public repo keeps only the frozen experiments/wk-shorthand-cpp/wk_token_spec.hpp and tests/test_wk_token_spec.cpp (90 checks). This page shows where the material lives and how to run the public contract test.",
+  "steps": [
+    "WHERE THE MATERIAL LIVES: implementation, tuned parameters, feature lists, gate thresholds and measurement protocols are in the private core kiexpert/WKAppBot under wkhush/ (wkhush/shorthand-cpp and the related rank15 modules). They are not copied into the public repo.",
+    "PUBLIC PART: experiments/wk-shorthand-cpp/wk_token_spec.hpp (frozen reference snapshot with the banner pointing to the private core) and tests/test_wk_token_spec.cpp (90 checks). Run from experiments/wk-shorthand-cpp: zig c++ -std=c++20 -O2 -pthread -I. tests/test_wk_token_spec.cpp -> checks=90 failed=0 -> PASS.",
+    "REPORTING: when you cite these lessons publicly, link the private core instead of restating parameters, features or thresholds; keep public text code-free and free of implementation details. The public cleanup Draft PR #1714 carries the same pointer approach.",
+    "NAVIGATION: rules -> wkhush-token-dsp-lessons-20261230; this howto; dated pointer snapshot -> wkhush-token-dsp-lessons-20261230-ref; public frozen header pointer -> wkappbot-core-sdk-public-split-howto."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read wkhush-token-dsp-lessons-20261230-howto",
+      "expect": "where the private core material lives and how to run the public contract test",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkhush-token-dsp-lessons-20261230",
+      "expect": "pointer to the private core for the WK-Hush shorthand token and DSP lessons",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkhush-token-dsp-lessons-20261230-ref",
+      "expect": "dated 2026-12-31 pointer snapshot",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "wkhush",
+    "Rank15",
+    "howto",
+    "pointer",
+    "private-core",
+    "속삭속기",
+    "비공개코어",
+    "동결헤더",
+    "3tier",
+    "t2",
+    "토큰DSP"
+  ],
+  "source_refs": [
+    "experiments/wk-shorthand-cpp/wk_token_spec.hpp",
+    "experiments/wk-shorthand-cpp/tests/test_wk_token_spec.cpp"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

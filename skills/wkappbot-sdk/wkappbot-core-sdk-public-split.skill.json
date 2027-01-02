@@ -1,0 +1,95 @@
+{
+  "id": "wkappbot-core-sdk-public-split",
+  "app": "wkappbot-sdk",
+  "title": "Private core (kiexpert/WKAppBot) vs public SDK (kiexpert/wkappbot-sdk) split: source and experiment runners stay private, frozen wk_token_spec.hpp + 90-check contract test public, $0 runner via ci-wkhush.sh + WKAPPBOT_CORE_PAT sparse checkout, merge order #1715 then core #384 then Draft #1714",
+  "title_ko": "비공개 코어·공개 SDK 분리 운영 (이관·동결 헤더·무료 러너·머지 순서)",
+  "desc": "Operating rule set on 2026-12-30/31 for a public MIT repo (kiexpert/wkappbot-sdk) beside a private core (kiexpert/WKAppBot): implementation source, experiment runners, M1s and speaker-fingerprint code live only in the private core (wkhush/); the public SDK keeps only the frozen header experiments/wk-shorthand-cpp/wk_token_spec.hpp with its 90-check contract test, android-appbot integration PRs and code-free numeric summary comments on issue #1432. Covers public cleanup Draft PR #1714 (91 files, +850/-19,678), the android-appbot prebuilt split PR #1715 (WKHUSH_PREBUILT_DIR -> WKHUSH_SRC_DIR -> legacy -> stub, ci-wkhush.sh), zero-budget runners (public free runner + WKAPPBOT_CORE_PAT sparse checkout, or prebuilt tarball + SHA-256 pin), the merge order, and the GitHub App workflows-write 403 patch route. Korean keywords: 비공개 코어, 공개 SDK, 소스 이관, 동결 헤더, 계약 테스트, 무료 러너, 사전빌드, 머지 순서, 닷앱.",
+  "steps": [
+    "START HERE - public PR and skill hygiene 4-rule checklist (wkappbot skill read public-pr-and-skill-hygiene-checklist): R1 a refused push is reported, not routed around; R2 neutral wording only; R3 no private-core implementation, tuned parameters, feature lists, gate thresholds or numeric tables in the public SDK; R4 no quoted instruction in a public PR body or comment. Run the checklist before writing any public text; it is the single source of the four rules.",
+    "TRIGGER: you are about to open a pull request that carries wkhush, Rank15, M1s, speaker-fingerprint or experiment-runner implementation source. ACTION: kiexpert/wkappbot-sdk is PUBLIC (MIT) and the diff of an unmerged PR is already public, so every implementation PR goes only to the private core kiexpert/WKAppBot (module root wkhush/). The public SDK accepts only three things: (a) the frozen header experiments/wk-shorthand-cpp/wk_token_spec.hpp plus its 90-check contract test tests/test_wk_token_spec.cpp, (b) android-appbot integration PRs (build script, prebuilt JNI wiring, UI), (c) code-free numeric summary comments on issue #1432. No private source line, secret, token or personal data goes public, and history already published under MIT cannot be recalled - say so honestly.",
+    "TRIGGER: you decide what remains in the public copy of a moved module. ACTION: the public cleanup Draft PR #1714 (91 files, +850/-19,678: 87 deleted, 2 added, 2 modified) keeps only wk_token_spec.hpp under a top banner 'FROZEN REFERENCE SNAPSHOT — active development moved to the private WKAppBot core (kiexpert/WKAppBot, wkhush/shorthand-cpp/); updates are not real-time' (body byte-identical to 6da69f81 / #1688) and test_wk_token_spec.cpp (same body plus banner, 90 checks); module READMEs become short pointer READMEs; the concept spec doc stays; the experiments/wk-shorthand-phys-whisper-synth Python implementation is deleted. It does not touch android-appbot/**, docs/skills.json, docs/**, skills/** or experiments/pronunciation-tts/**.",
+    "TRIGGER: you merge or review the public cleanup PR (#1714). ACTION: never merge it while android-appbot still builds from the deleted public source. Three public references break: android-appbot/scripts/dictation-native/build-wkhush.sh (cmake -S experiments/wk-shorthand-cpp --target wk_shorthand_jni), android-appbot/app/build.gradle.kts (stages experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js as an APK asset) and .github/workflows/android-appbot-build.yml (calls build-wkhush.sh twice), plus dictation-status-mcp-proof.yml. Merge order: (1) PR #1715 and its attached workflow patch, (2) private core PR #384 merged and the secret/vars/prebuilt set, (3) Draft PR #1714 and its attached workflow patch.",
+    "TRIGGER: the private core has a GitHub-hosted runner budget of $0. ACTION: never trigger a paid ubuntu-latest job on the private repo. Two free routes: (a) build on the public SDK's free runners - PR #1715's android-appbot/scripts/dictation-native/ci-wkhush.sh resolves the source in this order: WKHUSH_PREBUILT_DIR (verified against SHA256SUMS and the required pin WK_WKHUSH_PREBUILT_SHA256) -> WKHUSH_SRC_DIR -> legacy experiments/wk-shorthand-cpp -> stub, failing closed when a higher env is set but broken; with WKAPPBOT_CORE_PAT it sparse-checkouts only wkhush/shorthand-cpp from the private core at WK_WKHUSH_CORE_REF (default WKSH_COMMIT -> main). Never upload source logs or artifacts from that job: build the .so, then delete the temporary checkout. (b) build a prebuilt wkhush-prebuilt.tar.gz once (local or self-hosted runner), upload it to a private Release, and let the public runner download and verify only the SHA-256 pin.",
+    "TRIGGER: you must edit .github/workflows/** on the public repo and POST git/trees answers 403 'Resource not accessible by integration'. ACTION: the GitHub App connection can only delete workflow files. Do not loop; commit every other file to the branch and attach the workflow diff as a <details> patch block in the PR body (name the local patch path and the git apply --check result); ask the owner or the representative with workflows permission to apply it. Never drop the workflow change just to make CI green - state which jobs stay red until the patch lands (#1714 CI: 6 PASS, 7 expected FAIL, 2 SKIP; #1715 CI: 27 PASS / 0 FAIL / 4 pending because its branch is compatible without the patch).",
+    "TRIGGER: you publish a result from the private research (tokens, DSP, synthesis, speaker fingerprint) in public. ACTION: numbers, concepts, PR links and measured lessons only, as a code-free comment on #1432 or a skill; no private source, no private audio or person data; state plainly what is unverified or limited (synthetic-only, small sample) and that the public test proves only the frozen header contract.",
+    "TRIGGER: verifying the frozen header locally before you report. ACTION: compile zig c++ -std=c++20 -O2 -pthread -I. tests/test_wk_token_spec.cpp and require 'wk_token_spec_test: checks=90 failed=0 -> PASS'; the header is header-only (289 lines) and the 90 checks are the public contract (constants, 32,768-entry LUT, ortho bit positions, tier weights, hit helpers).",
+    "NAVIGATION: rules -> wkappbot-core-sdk-public-split; exact PR facts, env knobs, commands and merge checklist -> wkappbot-core-sdk-public-split-howto; dated 2026-12-31 snapshot, PR states and CI counts -> wkappbot-core-sdk-public-split-ref; GitHub 403 patch route and refused-push rule -> appbot-github-tools-owner-git-exec-gh; related private-core pointer -> wkhush-token-dsp-lessons-20261230. public PR and skill hygiene 4-rule checklist -> public-pr-and-skill-hygiene-checklist."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read wkappbot-core-sdk-public-split",
+      "expect": "rule set for private core vs public SDK source split and merge order",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkappbot-core-sdk-public-split-howto",
+      "expect": "exact PR facts, env knobs, commands and merge checklist",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkappbot-core-sdk-public-split-ref",
+      "expect": "dated 2026-12-31 snapshot of #1714 / #1715 / #384 and CI counts",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-github-tools-owner-git-exec-gh",
+      "expect": "refused-push rule and workflows 403 patch route",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read public-pr-and-skill-hygiene-checklist",
+      "expect": "4-rule checklist before writing public skills or PR text",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "wkappbot",
+    "sdk",
+    "private-core",
+    "WKAppBot",
+    "wkappbot-sdk",
+    "source-split",
+    "frozen-header",
+    "wk_token_spec.hpp",
+    "contract-test",
+    "ci-wkhush.sh",
+    "WKAPPBOT_CORE_PAT",
+    "sparse-checkout",
+    "prebuilt",
+    "SHA-256",
+    "merge-order",
+    "비공개",
+    "공개SDK",
+    "이관",
+    "동결헤더",
+    "계약테스트",
+    "무료러너",
+    "사전빌드",
+    "머지순서",
+    "닷앱",
+    "3tier",
+    "core",
+    "t1",
+    "비공개코어",
+    "공개SDK이관",
+    "hygiene-checklist",
+    "공개PR위생"
+  ],
+  "source_refs": [
+    "experiments/wk-shorthand-cpp/wk_token_spec.hpp",
+    "experiments/wk-shorthand-cpp/tests/test_wk_token_spec.cpp",
+    "experiments/wk-shorthand-cpp/README.md",
+    "android-appbot/scripts/dictation-native/ci-wkhush.sh",
+    "android-appbot/scripts/dictation-native/build-wkhush.sh",
+    "android-appbot/scripts/dictation-native/README.md",
+    "android-appbot/app/build.gradle.kts",
+    ".github/workflows/android-appbot-build.yml",
+    ".github/workflows/dictation-status-mcp-proof.yml"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

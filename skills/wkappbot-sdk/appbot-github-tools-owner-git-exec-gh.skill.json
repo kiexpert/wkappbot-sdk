@@ -1,0 +1,87 @@
+{
+  "id": "appbot-github-tools-owner-git-exec-gh",
+  "app": "wkappbot-sdk",
+  "title": "AppBot GitHub tools field guide on build r2027: Owner Git status without a sign-in prompt (#1712), exec gh safe bridge (#1683) token boundary and 17 refused forms, github_sign_in_expired handling, workflows write 403 patch route, and a push refused by [push-owner-gate] reported as-is",
+  "title_ko": "앱봇 GitHub 도구 실전 사용법 (Owner Git·exec gh·만료·403·거부된 push 보고)",
+  "desc": "How to use the AppBot phone app's GitHub tools as measured on build r2027 (7.14.826.2027, 2026-12-31): Owner Git state via wkappbot_cli git status (never git login while signed out - it puts a sign-in on the owner's screen, #1712), #1642 silent refresh-token renewal, the bundled exec gh safe bridge (#1683) that injects GH_TOKEN only into the gh child and not into bash/python3/node, the 17 refused credential-dump forms, the github_sign_in_expired / not_enrolled / renew_later answers, the GitHub App workflows-write 403 workaround (PR body <details> patch), and the rule that a push refused by [push-owner-gate] is reported as-is, not routed around. Korean keywords: 오너깃, exec gh, 만료, 403, 워크플로 패치, 푸시 거부, 앱봇 깃허브.",
+  "steps": [
+    "START HERE - public PR and skill hygiene 4-rule checklist (wkappbot skill read public-pr-and-skill-hygiene-checklist): R1 a refused push is reported, not routed around; R2 neutral wording only; R3 no private-core implementation, tuned parameters, feature lists, gate thresholds or numeric tables in the public SDK; R4 no quoted instruction in a public PR body or comment. Run the checklist before writing any public text; it is the single source of the four rules.",
+    "TRIGGER: you want the phone's own GitHub identity (Owner Git) on build r2027 (7.14.826.2027). ACTION: read the state with wkappbot_cli [\"git\",\"status\"] - it only reads the enrollment and puts nothing on the owner's screen. Never run [\"git\",\"login\"] while signed out and never call a github_* write while signed out: both put a sign-in on the owner's screen (#1712). credential_expired or owner_approval_required means use your own connection and ask nothing. Re-login is a single owner action (wkappbot git login -> sign in on the app's second tab); since #1642 the stored refresh token (ghr_ prefix) is renewed silently once, up to 10 minutes before expiry, so an expired access token alone does not mean the owner must sign in again.",
+    "TRIGGER: github_get_user_login or exec gh answers {\"ok\":false,\"error\":\"github_sign_in_expired\", ...}. ACTION: measured on r2027 2026-12-31 - Owner Git and the bundled exec gh both answered github_sign_in_expired because the phone had not re-enrolled after the install. exec gh ran nothing and used no GitHub token (answer 212 B) and the message says 'Run wkappbot git login again'. Report the state once, do not retry in a loop, and do not swap in another credential.",
+    "TRIGGER: you call exec gh on the phone. ACTION: the #1683 bridge (behaviour present in r2027) sets GH_TOKEN / GITHUB_TOKEN only in the child environment of the bundled gh process for the duration of the call, and removes them from every other child: exec bash -c, sh, python3, node, wasm, agy. No hosts.yml or any token file is written (0 B). Before resolving a token it refuses 17 credential-dump or credential-saving forms: auth token (also auth token -h ..., -R o/r auth token, -h github.com auth token, auth -h ... token), auth git-credential, auth status --show-token|-t|=true, auth setup-git, auth login, auth refresh. Allowed: auth status, auth status --show-token=false, auth logout, auth --help, normal verbs (pr list, pr view, issue view, api ...). gh --version / --help / help / version run without resolving a token. Refusals name only the rule and carry 0 token bytes.",
+    "TRIGGER: exec gh answers not_enrolled / github_sign_in_expired / github_sign_in_renew_later / github_app_config_changed. ACTION: not_enrolled = no Owner Git enrollment on this build, the owner runs wkappbot git login once; github_sign_in_expired = refresh token rejected, stored credential kept, owner signs in again; github_sign_in_renew_later = refresh failed by network, stored credential kept, retry later; github_app_config_changed = the GitHub App config changed, owner signs in again. All are ok:false with no gh run and no token injected. In a debug/emulator build the bridge is Off and gh runs without a token as before.",
+    "TRIGGER: a GitHub App token tries to write .github/workflows/** and the API answers 403 'Resource not accessible by integration' (POST git/trees). ACTION: this connection may only delete workflow files. Commit everything else, put the workflow diff in the PR body inside a <details> block (local patch path + git apply --check result), and ask the owner or the representative with workflows permission to apply it. List which checks stay red until the patch lands instead of hiding the gap.",
+    "TRIGGER: git push is refused with '[push-owner-gate]'. ACTION: a refused push is reported, not routed around. Record the exact refusal message, the branch and the local commit SHA, report them to the requester, and stop. Do not use another API, transport or side channel to land the same commit after the refusal. Never paste a token.",
+    "TRIGGER: an AppBot MCP github_* write answers github_no_matching_current_enrollment while reads work. ACTION: that repository is not enrolled for this phone; reads try the anonymous public API first. Do not loop writes: do the write through your own gh connection and verify with a read (github_fetch_issue / github_fetch_pr or gh pr view).",
+    "TRIGGER: you post a status comment for the representative. ACTION: issue #1432 on kiexpert/wkappbot-sdk is the single collection point; include PR URL, head SHA, CI counts, merge order and what stayed unverified. Use neutral public wording ('the owner' or 'the repository owner'); never a real name or account email.",
+    "NAVIGATION: rules -> appbot-github-tools-owner-git-exec-gh; calls and script shape -> appbot-github-tools-owner-git-exec-gh-howto; dated r2027 measurements and exact error strings -> appbot-github-tools-owner-git-exec-gh-ref; older phone built-in tools inventory and MCP gates -> appbot-phone-builtin-tools; workflows 403 route inside the split PRs -> wkappbot-core-sdk-public-split. public PR and skill hygiene 4-rule checklist -> public-pr-and-skill-hygiene-checklist."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-github-tools-owner-git-exec-gh",
+      "expect": "decision rules for Owner Git, exec gh bridge, expiry, 403 and refused pushes",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-github-tools-owner-git-exec-gh-howto",
+      "expect": "exact MCP calls and gh commands",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-github-tools-owner-git-exec-gh-ref",
+      "expect": "dated r2027 measurements and exact error strings",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-phone-builtin-tools",
+      "expect": "older phone GitHub tool inventory and MCP gate rules",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read public-pr-and-skill-hygiene-checklist",
+      "expect": "4-rule checklist before writing public skills or PR text",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": "wkappbot_cli",
+  "tags": [
+    "appbot",
+    "github",
+    "owner-git",
+    "exec-gh",
+    "GH_TOKEN",
+    "github_sign_in_expired",
+    "refresh-token",
+    "workflows-403",
+    "push-owner-gate",
+    "r2027",
+    "앱봇",
+    "깃허브",
+    "오너깃",
+    "만료",
+    "워크플로",
+    "3tier",
+    "core",
+    "t1",
+    "안전브리지",
+    "깃허브만료",
+    "워크플로403",
+    "푸시게이트",
+    "hygiene-checklist",
+    "공개PR위생"
+  ],
+  "source_refs": [
+    "android-appbot/app/src/main/java/**/appbot/ExecGhAuth.kt",
+    "android-appbot/app/src/main/java/**/appbot/OwnerGitWorkspace.kt",
+    "android-appbot/app/src/main/java/**/appbot/ExecTool.kt",
+    "android-appbot/app/src/main/java/**/appbot/ShellTool.kt",
+    "android-appbot/app/src/main/java/**/appbot/RuntimeHost.kt",
+    "android-appbot/app/src/main/java/**/appbot/McpDispatcher.kt",
+    ".github/workflows/android-appbot-build.yml"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}

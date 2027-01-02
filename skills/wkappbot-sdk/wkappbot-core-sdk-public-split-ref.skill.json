@@ -1,0 +1,63 @@
+{
+  "id": "wkappbot-core-sdk-public-split-ref",
+  "app": "wkappbot-sdk",
+  "title": "Private core / public SDK split ref: 2026-12-31 snapshot of PR #1714 (Draft, 91 files, 6 PASS / 7 expected FAIL), PR #1715 (27 PASS / 0 FAIL / 4 pending), core PR #384 (125 files, ea99e39d), frozen header banner text, #1432 comment links",
+  "title_ko": "비공개 코어·공개 SDK 이관 ref (2026-12-31 실측 스냅샷·근거 링크)",
+  "desc": "T3 ref for wkappbot-core-sdk-public-split. Dated 2026-12-31 snapshot: PR #1714 (Draft, head 8072dbb1, 91 files +850/-19,678, CI 6 PASS / 7 FAIL / 2 SKIP), PR #1715 (head 481968f2, MERGEABLE, CI 27 PASS / 0 FAIL / 4 pending / 8 skipped), private PR #384 (head ea99e39d, 125 files +58,936/-0), frozen header banner and 90-check test, #1432 comment links, and the dot/* overlap list.",
+  "steps": [
+    "2026-12-31 06:58-07:35 KST snapshot (public main ffa17f18; private core PR #384 base 597616e3). States were read with gh pr view: #1714 OPEN Draft head 8072dbb19df1466c722286c2719c50e5388df66f; #1715 OPEN MERGEABLE head 481968f239bdf052ff252820e38fb33af2b61aab; #384 OPEN head ea99e39dac109cfaa9408a11b39e2b39b9b1937e (125 files +58,936/-0); #1683 and #1688 and #1681 and #1690 still OPEN on the public repo.",
+    "PR #1714 CI at head 8072dbb1: PASS 6 (gate, Gitleaks secret scan, TruffleHog secret scan, Tracked name check, script_selftest, selftest_sidecar); FAIL 7, all because the workflow patch is not applied yet (build linux-x64 / windows-x64 / macos-arm64 / android-arm64 and wasm: './build.sh: No such file or directory' exit 127; 'Two voices, light and dark pictures...' and 'dictation_status while speech plays (x86_64, API 34)': CMake Error, the source directory experiments/wk-shorthand-cpp does not contain CMakeLists.txt); SKIP 2 (health, release).",
+    "PR #1715 CI at head 481968f2: 27 PASS / 0 FAIL / 4 pending / 8 skipped. PASS includes script_selftest (Windows, 40 s), Build debug APK (9m40s), Play + direct builds (12m23s), JVM host gate, Require guarded core / local-runner, Private dictation Git proof, dictation-status-mcp-proof both jobs (legacy call + APK digest match). Pending 4 are long emulator jobs unrelated to the change (Compose UI screenshots, Exec shell rows API 30/34/36). First head 4466b68 had a build.gradle.kts compile error (java.io.File shadowed by the java extension) fixed by importing java.io.File. The workflow patch itself is not in the branch and was verified by local mock tests only (17/17).",
+    "FROZEN HEADER: experiments/wk-shorthand-cpp/wk_token_spec.hpp, header-only 289 lines, body identical to 6da69f81 (#1688); top banner 'FROZEN REFERENCE SNAPSHOT — active development moved to the private WKAppBot core (kiexpert/WKAppBot, wkhush/shorthand-cpp/); updates are not real-time'. Contract test tests/test_wk_token_spec.cpp: 90 checks, no external file except the header; result line 'wk_token_spec_test: checks=90 failed=0 -> PASS'. The header holds wk_token_base / wk_token_is_resonance / wk_token_pack, a 32,768-entry constexpr LUT, the --ortho 5-bit positions (#1654), 3-tier weights (wk_tier_weight), wk_total_hits (uint64, exp_* excluded) and wk_promoted_verified_hits.",
+    "#1432 comments: #1714 -> https://github.com/kiexpert/wkappbot-sdk/issues/1432#issuecomment-8235937879 ; #1715 -> https://github.com/kiexpert/wkappbot-sdk/issues/1432#issuecomment-8236201933 . Private core PR: https://github.com/kiexpert/WKAppBot/pull/384 .",
+    "MERGE-ORDER DIALOGUE (owner, 2026-12-31): PR #1715 (+ patch) -> WKAPPBOT_CORE_PAT and WK_WKHUSH_CORE_REF (or prebuilt vars) set -> private PR #384 merged -> Draft PR #1714 (+ patch) merged. Public-runner security tip accepted: no source logs or artifacts uploaded, temp checkout removed after building the .so.",
+    "NOT MOVED YET: the GitHub Actions runner workflows of the private research (wkhush-release.yml and the experiment runner YAML) are not in #384; private hosted runners cost money, so a separate private workflow PR (Cloudflare runner failover or local zig c++ verification) was proposed.",
+    "NAVIGATION: rules -> wkappbot-core-sdk-public-split; howto -> wkappbot-core-sdk-public-split-howto; this ref; r2027 GitHub tool measurements -> appbot-github-tools-owner-git-exec-gh-ref. public PR and skill hygiene 4-rule checklist -> public-pr-and-skill-hygiene-checklist."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read wkappbot-core-sdk-public-split-ref",
+      "expect": "dated 2026-12-31 snapshot of #1714 / #1715 / #384 and CI counts",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkappbot-core-sdk-public-split",
+      "expect": "rule set for private core vs public SDK source split",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkappbot-core-sdk-public-split-howto",
+      "expect": "exact PR facts, env knobs, commands and merge checklist",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "wkappbot",
+    "sdk",
+    "ref",
+    "3tier",
+    "measurement",
+    "PR-1714",
+    "PR-1715",
+    "PR-384",
+    "wk_token_spec.hpp",
+    "90-checks",
+    "CI",
+    "이관",
+    "스냅샷",
+    "동결헤더",
+    "t3",
+    "공개SDK이관"
+  ],
+  "source_refs": [
+    "experiments/wk-shorthand-cpp/wk_token_spec.hpp",
+    "experiments/wk-shorthand-cpp/tests/test_wk_token_spec.cpp",
+    "android-appbot/scripts/dictation-native/ci-wkhush.sh"
+  ],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-31",
+  "updated": "2026-12-31",
+  "version": "1.0"
+}
