@@ -82,7 +82,7 @@ object ExecTool {
         "ssh-keygen", "zip", "less", "xz", "unxz", "xzcat", "zstd", "unzstd", "zstdcat", "sqlite3")
     /** A wasm module larger than this is refused: its digest alone would read the whole file. */
     const val MAX_WASM_BYTES = 16 * 1024 * 1024
-    /** The WASI preview1 JS shim, staged from experiments/wk-shorthand-cpp/wasm/run_wasi_shim.js (app/build.gradle.kts). */
+    /** The WASI preview1 JS shim, staged from scripts/dictation-native/wasm/run_wasi_shim.js (app/build.gradle.kts). */
     const val WASM_SHIM_ASSET = "wasm/run_wasi_shim.js"
 
     /** The shell function that stands in for a `bash` binary inside the command on /system/bin/sh. */

@@ -10,13 +10,10 @@
 #                           (arm64-v8a -> WKHUSH_PREBUILT_SHA256_ARM64_V8A), WKHUSH_PREBUILT_SHA256,
 #                           <dir>/<ABI>/libwk_shorthand_jni.so.sha256, <dir>/<ABI>.sha256 or <dir>/SHA256SUMS.
 #   2. WKHUSH_SRC_DIR       external (private) source tree whose CMakeLists.txt builds the wk_shorthand_jni target.
-#   3. experiments/wk-shorthand-cpp   legacy in-repo source (present until the public cleanup merge).
-#   4. none of the above with WKHUSH_ALLOW_STUB=1: safe no-op, nothing is staged, no digest is printed
+#   3. none of the above with WKHUSH_ALLOW_STUB=1: safe no-op, nothing is staged, no digest is printed
 #                           (stderr says STUB); exit 0. CI then builds the APK without the WkHush capture tracker.
-#   5. none of the above: exit 1 with guidance.
+#   4. none of the above: exit 1 with guidance.
 set -euo pipefail
-root="$(cd "$(dirname "$0")/../../.." && pwd)"
-legacy_src="$root/experiments/wk-shorthand-cpp"
 
 err() { echo "build-wkhush: $*" >&2; }
 
@@ -88,9 +85,8 @@ if [[ $# == 0 ]]; then
   [[ $rc == 7 ]] || { echo "FAIL: a failed private build returned $rc, expected 7"; exit 1; }
   grep -q "configure failed with exit code 7" "$tmp/private.log" || { echo "FAIL: a failed private build did not name its step"; exit 1; }
   if grep -q private-source-line "$tmp/private.log"; then echo "FAIL: a private build printed compiler output"; exit 1; fi
-  # JNI wiring is checked in whichever source tree this checkout has; a prebuilt-only checkout has none.
+  # JNI wiring is checked when the caller names a source tree; this repository has none.
   wiring=""
-  if [[ -f "$legacy_src/CMakeLists.txt" ]]; then wiring="$legacy_src/CMakeLists.txt"; fi
   if [[ -n "${WKHUSH_SRC_DIR:-}" && -f "$WKHUSH_SRC_DIR/CMakeLists.txt" ]]; then wiring="$WKHUSH_SRC_DIR/CMakeLists.txt"; fi
   if [[ -n "$wiring" ]]; then
     grep -Eq 'add_library\(wk_shorthand_jni SHARED [^)]*wk_resonance_jni\.cpp' "$wiring" ||
@@ -126,14 +122,12 @@ if [[ -n "${WKHUSH_PREBUILT_DIR:-}" ]]; then
   exit 0
 fi
 
-# 2) external source / 3) legacy source
+# 2) external source
 if [[ -n "${WKHUSH_SRC_DIR:-}" ]]; then
   src="$WKHUSH_SRC_DIR"
   [[ -f "$src/CMakeLists.txt" ]] || { err "WKHUSH_SRC_DIR=$src has no CMakeLists.txt"; exit 1; }
-elif [[ -f "$legacy_src/CMakeLists.txt" ]]; then
-  src="$legacy_src"
 else
-  # 4) explicit safe stub, 5) nothing at all
+  # 3) explicit safe stub, 4) nothing at all
   if [[ "${WKHUSH_ALLOW_STUB:-}" == "1" ]]; then
     err "STUB: no WkHush source or prebuilt artifact is configured; nothing was staged (WKHUSH_ALLOW_STUB=1)"
     exit 0
@@ -148,16 +142,12 @@ out="$(cd "$2/$3" && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 # An external tree is private and this log is public: compiler output quotes source lines, so only the step name
-# and its exit code are printed. The in-repo source is public already, so its output stays visible.
+# and its exit code are printed.
 run_step() {  # NAME COMMAND...
   local name="$1" rc=0
   shift
-  if [[ -n "${WKHUSH_SRC_DIR:-}" ]]; then
-    "$@" > "$tmp/$name.log" 2>&1 || rc=$?
-    [[ $rc == 0 ]] || err "$name failed with exit code $rc; its output is withheld because WKHUSH_SRC_DIR is private (build that tree locally to read it)"
-  else
-    "$@" >&2 || rc=$?
-  fi
+  "$@" > "$tmp/$name.log" 2>&1 || rc=$?
+  [[ $rc == 0 ]] || err "$name failed with exit code $rc; its output is withheld because WKHUSH_SRC_DIR is private (build that tree locally to read it)"
   return $rc
 }
 run_step configure cmake -S "$src" -B "$tmp" -G Ninja \

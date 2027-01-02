@@ -1,3 +1,12 @@
+// ===========================================================================
+// FROZEN REFERENCE SNAPSHOT - do not edit in this repository.
+// Active development of wkhush / WK-Hush 1024 moved to the private WKAppBot
+// core (kiexpert/WKAppBot, wkhush/shorthand-cpp/).  This test is kept here
+// only as the stable token-specification reference for external readers.
+// Updates are not real-time: the private core may already be ahead, and new
+// work is not pushed here automatically.
+// Frozen from wkappbot-sdk PR #1688 (commit 6da69f81, 2026-12-30).
+// ===========================================================================
 // tests/test_wk_token_spec.cpp — contract test for wk_token_spec.hpp, the
 // single-header WK Shorthand token specification (Rank15 + bit 15
 // non_t0_resonance, B2_drop7_rank 32,768-entry LUT, ortho 5-bit token,

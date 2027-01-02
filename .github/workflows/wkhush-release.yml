@@ -1,212 +1,37 @@
-name: wkhush builds
+name: wkhush token header
 
-# Builds the wkhush command line for Linux, Windows, macOS and Android arm64 plus the wasm files, and runs the contract tests
-# on each. A release happens when a push to main changes the marker RELEASE_VERSION (the run makes the tag
-# wkhush-v<marker>), or for a pushed tag wkhush-v*. It is a prerelease that does not take "latest"; an existing release or
-# tag is never touched; a pull request run never publishes.
+# The wkhush programs are built and tested in the private core. What stays public is one frozen header with its contract
+# test, and this run proves that both still build on their own.
 on:
   pull_request:
     paths: ['experiments/wk-shorthand-cpp/**', '.github/workflows/wkhush-release.yml']
-  # main too, so main itself is proven and not only the requests (the path filter is not applied to tags)
   push:
     branches: [main]
-    tags: ['wkhush-v*']
     paths: ['experiments/wk-shorthand-cpp/**', '.github/workflows/wkhush-release.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
-env:
-  SRC: experiments/wk-shorthand-cpp
-  ZIGLANG: '0.17.1'
-
 jobs:
-  gate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      marker: ${{ steps.marker.outputs.changed }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          filter: blob:none
-          sparse-checkout: experiments/wk-shorthand-cpp
-      - name: Did this push or request change the release marker
-        id: marker
-        env:
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          set -eu
-          changed=false
-          # a manual run, a tag and a new branch have nothing to compare with
-          if [ "$EVENT" != workflow_dispatch ] && [ "$GITHUB_REF_TYPE" = branch ] && [ -n "${BASE//0/}" ]; then
-            rc=0; git diff --quiet "$BASE" HEAD -- "$SRC/RELEASE_VERSION" || rc=$?
-            case "$rc" in 0) ;; 1) changed=true ;; *) exit "$rc" ;; esac
-          fi
-          echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
-
-  build:
-    needs: gate
+  header:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: linux-x64, os: ubuntu-latest }
-          - { name: windows-x64, os: windows-latest }
-          - { name: macos-arm64, os: macos-latest }
-          - { name: android-arm64, os: ubuntu-latest }
+        os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Compiler
-        run: |
-          case "${{ matrix.name }}" in
-            linux-x64|windows-x64)
-              python -m pip install -q "ziglang==$ZIGLANG"
-              t=x86_64-linux-musl; [ "$RUNNER_OS" != Windows ] || t=x86_64-windows-gnu
-              echo "CXX=python -m ziglang c++ -target $t" >> "$GITHUB_ENV" ;;
-            macos-arm64) echo "CXX=clang++" >> "$GITHUB_ENV" ;;
-            android-arm64)
-              sudo apt-get update -qq
-              # newer Ubuntu images name the emulator qemu-user-binfmt, older ones qemu-user-static
-              sudo apt-get install -y -qq qemu-user-binfmt || sudo apt-get install -y -qq qemu-user-static binfmt-support
-              ndk="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
-              echo "CXX=$ndk/aarch64-linux-android24-clang++ -static -Wl,-z,max-page-size=16384" >> "$GITHUB_ENV" ;;
-          esac
-      - name: Build and run the contract tests
-        run: |
-          set -eu
-          cd "$SRC"
-          ./build.sh
-          [ "$RUNNER_OS" != Windows ] || cp wkhush wkhush.exe
-          # a red run must still show its rows: without "|| rc" the step ends before anything is printed
-          rc=0; out=$(python tests/test_wkhush_cli.py) || rc=$?
-          printf '%s\n' "$out" | grep -a 'FAIL' || true
-          printf '%s\n' "$out" | tail -3
-          [ "$rc" = 0 ]
-          # a skipped test must not pass for a tested build
-          printf '%s\n' "$out" | grep -q 'failed=0 -> PASS'
-      - name: The release tag check, against the built program (makes no tag)
-        if: matrix.name == 'linux-x64'
-        run: |
-          set -eu
-          bash "$SRC/tag_check.sh"
-          v=$("$SRC/wkhush" --version | awk 'NR==1 {print $2}')
-          bash "$SRC/tag_check.sh" "wkhush-v$v" "$SRC/wkhush"
-          if bash "$SRC/tag_check.sh" wkhush-v0.0.0 "$SRC/wkhush"; then echo "FAIL: a wrong tag name passed"; exit 1; fi
-          bash "$SRC/publish.sh"
-          # a changed marker must name the version that was built, before the merge and not only after it
-          if [ "${{ needs.gate.outputs.marker }}" = true ]; then
-            bash "$SRC/tag_check.sh" "wkhush-v$(cat "$SRC/RELEASE_VERSION")" "$SRC/wkhush"
-          fi
-      - name: Package with the licences of what is linked in
-        run: |
-          set -eu
-          d="wkhush-${{ matrix.name }}"; mkdir -p "$d/licenses"
-          exe=wkhush; [ "$RUNNER_OS" != Windows ] || exe=wkhush.exe
-          cp "$SRC/$exe" "$SRC/README.md" "$d/"; cp LICENSE "$d/licenses/LICENSE-wkhush.txt"
-          case "${{ matrix.name }}" in
-            linux-x64|windows-x64)
-              z=$(python -c 'import os, ziglang; print(os.path.dirname(ziglang.__file__))')
-              cp "$z/lib/libcxx/LICENSE.TXT" "$d/licenses/LICENSE-libcxx.txt"
-              cp "$z/lib/libcxxabi/LICENSE.TXT" "$d/licenses/LICENSE-libcxxabi.txt"
-              if [ "$RUNNER_OS" = Windows ]; then cp "$z/lib/libc/mingw/COPYING" "$d/licenses/COPYING-mingw-w64.txt"
-              else cp "$z/lib/libc/musl/COPYRIGHT" "$d/licenses/COPYRIGHT-musl.txt"; fi ;;
-            android-arm64)
-              cp "$ANDROID_NDK_LATEST_HOME/NOTICE.toolchain" "$d/licenses/NOTICE-android-ndk.txt"
-              # linked static: the system library's notice too, where the NDK has it
-              [ ! -f "$ANDROID_NDK_LATEST_HOME/NOTICE" ] || cp "$ANDROID_NDK_LATEST_HOME/NOTICE" "$d/licenses/NOTICE-android-ndk-system.txt" ;;
-          esac
-          mkdir -p dist
-          if [ "$RUNNER_OS" = Windows ]; then 7z a -tzip "dist/$d.zip" "$d" > /dev/null; else tar -czf "dist/$d.tar.gz" "$d"; fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wkhush-${{ matrix.name }}
-          path: dist/*
-          if-no-files-found: error
-
-  wasm:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Build and run the self-test
-        run: |
-          set -eu
-          python3 -m venv "$RUNNER_TEMP/zig" && "$RUNNER_TEMP/zig/bin/pip" install -q "ziglang==$ZIGLANG"
-          cd "$SRC"
-          ZIG="$RUNNER_TEMP/zig/bin/python -m ziglang" ./build_wasm.sh
-          out=$(node wasm/run_node_wasi.mjs . 2>&1) || { printf '%s\n' "$out" | tail -20; exit 1; }
-          printf '%s\n' "$out" | grep -E 'PASS|FAIL'
-          printf '%s\n' "$out" | grep -q 'PASS' && ! printf '%s\n' "$out" | grep -q 'FAIL'
-      - name: Package with the licences of what is linked in
-        run: |
-          set -eu
-          d=wkhush-wasm; mkdir -p "$d/licenses" dist
-          z=$("$RUNNER_TEMP/zig/bin/python" -c 'import os, ziglang; print(os.path.dirname(ziglang.__file__))')
-          cp "$SRC"/build/*.wasm "$SRC/README.md" "$SRC/wasm/run_node_wasi.mjs" "$d/"
-          cp LICENSE "$d/licenses/LICENSE-wkhush.txt"
-          cp "$z/lib/libcxx/LICENSE.TXT" "$d/licenses/LICENSE-libcxx.txt"
-          cp "$z/lib/libcxxabi/LICENSE.TXT" "$d/licenses/LICENSE-libcxxabi.txt"
-          # every licence file of the wasm libc: a missing one fails the build
-          cp "$z/lib/libc/wasi/LICENSE" "$d/licenses/LICENSE-wasi-libc.txt"
-          cp "$z/lib/libc/wasi/LICENSE-MIT" "$d/licenses/LICENSE-wasi-libc-MIT.txt"
-          cp "$z/lib/libc/wasi/libc-bottom-half/cloudlibc/LICENSE" "$d/licenses/LICENSE-cloudlibc.txt"
-          cp "$z/lib/libc/musl/COPYRIGHT" "$d/licenses/COPYRIGHT-musl.txt"
-          tar -czf "dist/$d.tar.gz" "$d"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wkhush-wasm
-          path: dist/*
-          if-no-files-found: error
-
-  release:
-    if: >-
-      github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/wkhush-v') ||
-      (github.ref == 'refs/heads/main' && needs.gate.outputs.marker == 'true'))
-    needs: [gate, build, wasm]
-    runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: write
-    concurrency:
-      group: wkhush-release
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: |
-            experiments/wk-shorthand-cpp/tag_check.sh
-            experiments/wk-shorthand-cpp/publish.sh
-            experiments/wk-shorthand-cpp/RELEASE_VERSION
-            experiments/wk-shorthand-cpp/RELEASE_NOTES
-          sparse-checkout-cone-mode: false
-          path: src
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Prerelease with sha256 sums, never "latest"
-        env:
-          GH_TOKEN: ${{ github.token }}
+          persist-credentials: false
+      - name: Build and run the contract test of the frozen header
+        working-directory: experiments/wk-shorthand-cpp
         run: |
           set -eu
-          from=src/experiments/wk-shorthand-cpp
-          if [ "$GITHUB_REF_TYPE" = tag ]; then tag="$GITHUB_REF_NAME" mode=pushed
-          else tag="wkhush-v$(cat "$from/RELEASE_VERSION")" mode=new; fi
-          mkdir -p "$RUNNER_TEMP/linux" && tar -xzf dist/wkhush-linux-x64.tar.gz -C "$RUNNER_TEMP/linux"
-          bash "$from/tag_check.sh" "$tag" "$RUNNER_TEMP/linux/wkhush-linux-x64/wkhush"
-          bash "$from/publish.sh" "$tag" dist "$mode"
+          c++ -std=c++20 -O2 -pthread -I. tests/test_wk_token_spec.cpp -o "$RUNNER_TEMP/wk_token_spec_test"
+          rc=0; out=$("$RUNNER_TEMP/wk_token_spec_test") || rc=$?
+          printf '%s\n' "$out" | tail -n 20
+          [ "$rc" = 0 ]
+          # a skipped test must not pass for a tested header
+          printf '%s\n' "$out" | grep -q 'failed=0 -> PASS'
