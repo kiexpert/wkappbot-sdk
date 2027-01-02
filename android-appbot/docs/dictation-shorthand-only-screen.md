@@ -12,7 +12,7 @@ Base: `#1798` head `00c739dc` (그 PR이 외부 ASR 옵트인 스위치 `dictati
 
 | 구분 | 내용 |
 |---|---|
-| **그린다 (순수 속기)** | 라이브 속기 줄 = ① 이미 한글로 **인식된 글자**(`LocalCaptionPreview.View.stable`)만, 또는 ② 아직 판독 전인 음향 글리프의 **속삭토큰 코드**(`CompactAcousticDisplayCodec`, 최신 12글리프 = 최대 10 Base64url 문자) |
+| **그린다 (순수 속기)** | 라이브 속기 줄 = ① 이미 한글로 **인식된 글자**(`LocalCaptionPreview.View.stable`)만, 또는 ② 아직 판독 전인 음향 글리프의 **속삭토큰 막대**(실제 고정폭 글리프 문자 `·▁▂▃▄⠁⠃⠇⡇`, 최신 12글리프) |
 | **그린다 (필수 제어)** | 시작(`자동 속삭속기 켜기`/`속삭속기 다시 시작`)·정지(`속삭속기 중지`/`준비 취소`) 버튼, 마이크/알림 권한 안내 문구, 실제 실패 안내(`마이크 준비에 실패했어요.`, `마이크 중단`, `직전 실패: …`) |
 | **그린다 (이동)** | `속삭속기 기록 보기`(기록 화면), `뒤로`, 기록 화면의 `기기 내 Git 저장` |
 | **그리지 않는다** | 스위치/토글(외부 ASR 스위치는 `#1798`에서 삭제됨), 상태 배지와 `측정값 펼치기` 상세 토글, 메트릭 그래프, 큐/경로 라벨(`처리 상태: …`, `모노(경로 없음)` 등), 약한 음향 단서 카운터, 화자 모델 다운로드 행, 방향 기준 문구, 상태 이벤트 행, 리뷰 오버레이(잡음 요약 접기/펼치기, ⓘ 검토 표시, 검토 상세·후보 문장), 중간 추측 텍스트(미확정 `tentative`), 외부 ASR 문장, `(대기 중)…`/`(속기 중)…` 같은 상태 자리표시, 가짜 화자 라벨(`언논 1 :`), 빈 기록 안내 |
@@ -22,10 +22,17 @@ Base: `#1798` head `00c739dc` (그 PR이 외부 ASR 옵트인 스위치 `dictati
 `ui/DictationShorthandPresentation.kt` (순수 Kotlin, `wkhush` 전용):
 
 - `recognized(row)` = `row.view.stable.trim()` — **확정된 한글 글자만**. `tentative`(추측)는 그리지 않는다.
-- `unreadToken(row, unassigned)` — 판독 전 음향 글리프의 토큰 코드. `row.finished`거나
+- `unreadToken(row, unassigned)` — 판독 전 음향 글리프의 **속삭토큰 막대**(`source.shorthand`의 실제 고정폭 글리프 문자, 최신 12글리프 = `MAX_TOKEN_GLYPHS`).
+  Base64url 등 인코딩이 아니라 화면에 그대로 그릴 글리프 문자를 돌려준다. `row.finished`거나
   `SourceState.ENDED`면 null. 인식된 글자가 있는 행에서는 절대 토큰을 내지 않는다.
 - `liveLine(row, unassigned)` — ① 인식된 글자가 있으면 **그 글자만**(토큰 중복 표시 없음),
-  ② 없고 판독 전 글리프가 있으면 **토큰 코드만**, ③ 둘 다 없으면 `null`(아무것도 그리지 않음).
+  ② 없고 판독 전 글리프가 있으면 **글리프 막대만**, ③ 둘 다 없으면 `null`(아무것도 그리지 않음).
+
+> **r2303 회귀 수정**: 초기 `#1802` 구현은 `unreadToken()`이 `DictationChatPresentation.encodeAcoustic(...)`
+> Base64url 문자열(예: `8SIiIiIiIg`)을 돌려줘 라이브 화면에 속기 막대 대신 코드가 찍혔다.
+> 지금은 `glyphs.substring(start).takeLast(MAX_TOKEN_GLYPHS)`를 그대로 반환한다.
+> `DictationChatPresentation.encodeAcoustic`/`CompactAcousticDisplayCodec`(Base64url)는 다른 순수 로직·
+> 전송/DB 경로에서 쓰는 기존 인코딩으로 남아 있으며 화면 렌더러는 호출하지 않는다.
 
 즉 "인식된 글자 옆에 (=토큰)"을 붙이던 이전 `liveTail` 합성 표시와 `(=code)` 괄호 장식,
 `(미확정 =code)` 접미사는 화면에서 사라졌다. 순수 로직 `DictationChatPresentation`/`DictationLiveRows`
@@ -85,7 +92,8 @@ Base: `#1798` head `00c739dc` (그 PR이 외부 ASR 옵트인 스위치 `dictati
 
 ## 검증
 
-- 신규 `DictationShorthandPresentationTest` (순수 JVM): 판독 전 글리프→토큰 코드만, 인식된 글자→글자만
+- 신규 `DictationShorthandPresentationTest` (순수 JVM): 판독 전 글리프→글리프 막대만(Base64url 코드
+  `8SIiIiIiIg` 회귀 방지 포함), 인식된 글자→글자만
   (진행 글리프가 붙어 있어도 토큰 없음), `tentative` 추측 안 그림, `finished`/`ENDED` 토큰 없음,
   미배정 진행 폴백, 12글리프 상한·최신 청크, 고정폭 계약(`FontFamily.Monospace` + `tnum` + `letterSpacing 0`),
   스위치/토글 없음, 배지·그래프·리뷰·상태 문구 없음, 홈 compact 카드 속기 전용 소스 계약.

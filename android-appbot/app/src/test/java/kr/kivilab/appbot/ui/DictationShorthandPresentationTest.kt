@@ -10,13 +10,15 @@ import org.junit.Test
  *  - "그리고 인식된글자는 속삭토큰 표시 안해도됨"
  *
  * The dictation screen draws the pure shorthand stream only: recognized Hangul text
- * (its token is never repeated beside it) or the whisper-token code of unread audio, in
- * a fixed-width font (FontFamily.Monospace + fontFeatureSettings = "tnum"). No switch or
- * display toggle, external-ASR sentence, review overlay, guess text, metric badge,
- * counter, graph, route/queue label or other status phrase is drawn there.
+ * (its token is never repeated beside it) or the whisper-token glyph bar of unread audio
+ * (the actual shorthand glyph characters, never a Base64url encoding), in a fixed-width
+ * font (FontFamily.Monospace + fontFeatureSettings = "tnum"). No switch or display
+ * toggle, external-ASR sentence, review overlay, guess text, metric badge, counter,
+ * graph, route/queue label or other status phrase is drawn there.
  */
 class DictationShorthandPresentationTest {
     private val main = File("src/main/java/kr/kivilab/appbot/ui")
+    private val GLYPH_ALPHABET = "·▁▂▃▄⠁⠃⠇⡇"
     private fun view(stable: String = "", tentative: String = "") = LocalCaptionPreview.View(stable, tentative)
     private fun progress(glyphs: String, breaks: List<Int> = emptyList()) =
         DictationLiveProgress.collecting(5, glyphs, breaks)
@@ -24,14 +26,31 @@ class DictationShorthandPresentationTest {
         state: DictationLiveRows.SourceState = DictationLiveRows.SourceState.ACTIVE, finished: Boolean = false) =
         DictationLiveRows.Row(null, view, progress, state, finished = finished)
 
-    @Test fun unreadAudioShowsOnlyTheWhisperTokenCode() {
-        assertEquals(DictationShorthandPresentation.Line("AQ", token = true),
+    @Test fun unreadAudioShowsOnlyTheWhisperTokenGlyphBar() {
+        assertEquals(DictationShorthandPresentation.Line("▁", token = true),
             DictationShorthandPresentation.liveLine(row(progress = progress("▁"))))
-        assertEquals("Aw", DictationShorthandPresentation.liveLine(row(progress = progress("▃")))!!.text)
+        assertEquals("▃", DictationShorthandPresentation.liveLine(row(progress = progress("▃")))!!.text)
         assertTrue(DictationShorthandPresentation.liveLine(row(progress = progress("▁▂")))!!.token)
+        assertEquals("▁▂", DictationShorthandPresentation.liveLine(row(progress = progress("▁▂")))!!.text)
         // No glyph yet: nothing is drawn, so no waiting/collecting placeholder exists.
         assertNull(DictationShorthandPresentation.liveLine(row(progress = progress(""))))
         assertNull(DictationShorthandPresentation.liveLine(row()))
+    }
+
+    @Test fun unreadGlyphBarIsNeverBase64urlEncoded() {
+        // Regression for r2303: the live screen showed Base64url "8SIiIiIiIg" instead of the
+        // shorthand glyph bar. Twelve '▂' glyphs must stay as those twelve glyph characters.
+        val glyphs = "▂".repeat(12)
+        val bar = DictationShorthandPresentation.unreadToken(row(progress = progress(glyphs)))!!
+        assertEquals(glyphs, bar)
+        assertNotEquals("8SIiIiIiIg", bar)
+        assertNotEquals(DictationChatPresentation.encodeAcoustic(glyphs), bar)
+        assertTrue(bar.all { it in GLYPH_ALPHABET })
+        assertFalse(bar.any { it in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_=" })
+        // The presentation source itself never calls the Base64url acoustic codec.
+        val src = File(main, "DictationShorthandPresentation.kt").readText()
+        assertFalse(src.contains("encodeAcoustic"))
+        assertFalse(src.contains("CompactAcousticDisplayCodec"))
     }
 
     @Test fun recognizedTextIsShownAloneWithoutRepeatingItsToken() {
@@ -53,17 +72,17 @@ class DictationShorthandPresentationTest {
         assertEquals(DictationShorthandPresentation.Line("앞 단어", token = false),
             DictationShorthandPresentation.liveLine(mixed))
         assertNull(DictationShorthandPresentation.unreadToken(mixed))
-        // Without recognized text the same unread glyphs are the row's token.
-        assertEquals("AQI", DictationShorthandPresentation.unreadToken(mixed.copy(view = view())))
-        // A next utterance is a new row, so its unread glyphs show as its own token again.
-        assertEquals(DictationShorthandPresentation.Line("AQI", token = true),
+        // Without recognized text the same unread glyphs are the row's bar.
+        assertEquals("▁▂", DictationShorthandPresentation.unreadToken(mixed.copy(view = view())))
+        // A next utterance is a new row, so its unread glyphs show as its own bar again.
+        assertEquals(DictationShorthandPresentation.Line("▁▂", token = true),
             DictationShorthandPresentation.liveLine(mixed.copy(view = view())))
     }
 
     @Test fun tentativeGuessTextIsNeverDrawn() {
         // A preview hypothesis (tentative part) is a guess: it is not screen output.
         assertNull(DictationShorthandPresentation.liveLine(row(view(tentative = "추측 문장"))))
-        assertEquals(DictationShorthandPresentation.Line("AQ", token = true),
+        assertEquals(DictationShorthandPresentation.Line("▁", token = true),
             DictationShorthandPresentation.liveLine(row(view(tentative = "추측"), progress("▁"))))
     }
 
@@ -78,9 +97,9 @@ class DictationShorthandPresentationTest {
 
     @Test fun unassignedProgressIsUsedOnlyWithoutOwnProgress() {
         val tail = progress("▂")
-        assertEquals("Ag", DictationShorthandPresentation.unreadToken(row(), tail))
+        assertEquals("▂", DictationShorthandPresentation.unreadToken(row(), tail))
         // The row's own unread glyphs win over the unassigned tail.
-        assertEquals("Aw", DictationShorthandPresentation.unreadToken(row(progress = progress("▃")), tail))
+        assertEquals("▃", DictationShorthandPresentation.unreadToken(row(progress = progress("▃")), tail))
         // An ended source row shows no token even when unassigned audio exists.
         assertNull(DictationShorthandPresentation.unreadToken(
             row(state = DictationLiveRows.SourceState.ENDED), tail))
@@ -88,15 +107,14 @@ class DictationShorthandPresentationTest {
 
     @Test fun tokenIsBoundedToTheNewestTwelveUnreadGlyphsAndNewestChunk() {
         val glyphs = "▁▂▃▄".repeat(6) // 24 glyphs -> newest 12 only
-        val code = DictationShorthandPresentation.unreadToken(row(progress = progress(glyphs)))!!
-        assertEquals(glyphs.takeLast(DictationShorthandPresentation.MAX_TOKEN_GLYPHS),
-            DictationChatPresentation.decodeAcoustic(code))
-        assertTrue(code.length <= 10)
-        assertTrue(Regex("^[A-Za-z0-9_-]+$").matches(code))
+        val bar = DictationShorthandPresentation.unreadToken(row(progress = progress(glyphs)))!!
+        assertEquals(glyphs.takeLast(DictationShorthandPresentation.MAX_TOKEN_GLYPHS), bar)
+        assertEquals(12, bar.length)
+        assertTrue(bar.all { it in GLYPH_ALPHABET })
         // Only the newest candidate chunk is shown: ▃⠁ after break 3.
         val chunked = DictationShorthandPresentation.unreadToken(
             row(progress = progress("▁▁▁▃⠁", listOf(3))))!!
-        assertEquals("AxE", chunked)
+        assertEquals("▃⠁", chunked)
     }
 
     @Test fun fixedWidthFontContractIsMonospaceWithTabularFigures() {

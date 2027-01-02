@@ -338,9 +338,10 @@ class DictationLocalGitInstrumentation : Instrumentation() {
         val screens = addMonitor("kr.kivilab.appbot.DebugDictationProgressFixtureActivity", null, false)
         val fixture = startActivitySync(Intent().setClassName(app, "kr.kivilab.appbot.DebugDictationProgressFixtureActivity")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        // Visible text is only the shorthand: a whisper-token code (unread audio) or recognized
-        // text. No placeholder label, status suffix, parenthesis decoration or guess text.
-        fun tokenRow(code: String): Rect {
+        // Visible text is only the shorthand: a whisper-token glyph bar (unread audio) or
+        // recognized text. No placeholder label, status suffix, parenthesis decoration, guess
+        // text or Base64url code.
+        fun tokenRow(glyphs: String): Rect {
             val until = SystemClock.uptimeMillis() + 15_000
             while (SystemClock.uptimeMillis() < until) {
                 val root = uiAutomation.rootInActiveWindow
@@ -352,7 +353,7 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                     if (row != null) {
                         val subtree = nodes(row).filter { owned(it) && it.isVisibleToUser }.toList()
                         val texts = subtree.mapNotNull { it.text?.toString()?.trim() }
-                        if (code in texts) {
+                        if (glyphs in texts) {
                             check(subtree.any { it.viewIdResourceName?.substringAfterLast('/') == "dictation_live_horizontal_body" })
                             check(subtree.none { it.isEditable || it.isClickable ||
                                 it.actionList.any { action -> action.id == AccessibilityNodeInfo.ACTION_CLICK ||
@@ -366,7 +367,7 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                 }
                 SystemClock.sleep(100)
             }
-            error("Expected exact synthetic whisper-token code $code")
+            error("Expected exact synthetic whisper-token glyph bar $glyphs")
         }
         fun awaitNoShorthand(what: String) {
             val until = SystemClock.uptimeMillis() + 15_000
@@ -379,16 +380,16 @@ class DictationLocalGitInstrumentation : Instrumentation() {
             error("Shorthand row was not cleared: $what")
         }
         try {
-            val initial = tokenRow("AQ")
+            val initial = tokenRow("▁")
             fun sameSlot(bounds: Rect) {
                 check(bounds.top == initial.top && bounds.height() == initial.height()) {
                     "Shorthand slot moved or changed height"
                 }
             }
             click("fixture VAD transition")
-            sameSlot(tokenRow("Aw"))
+            sameSlot(tokenRow("▃"))
             click("fixture show mono evidence")
-            sameSlot(tokenRow("AQ"))
+            sameSlot(tokenRow("▁"))
             // No glyph yet (empty progress / cleared progress / stopped capture): no status
             // placeholder is drawn at all.
             click("fixture processing empty")
@@ -448,28 +449,28 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                 }
                 error("Synthetic shorthand row did not clear ($tag): $what")
             }
-            val first = checkRow("a", "AQ", token = true)
-            val unknown = checkRow("unknown", "BA", token = true)
+            val first = checkRow("a", "▁", token = true)
+            val unknown = checkRow("unknown", "▄", token = true)
             check(first.top < unknown.top)
             click("fixture update first")
-            checkRow("a", "AQI", token = true)
-            checkRow("unknown", "BA", token = true)
+            checkRow("a", "▁▂", token = true)
+            checkRow("unknown", "▄", token = true)
             // Recognized text takes the row and its token is not repeated beside it.
             val longText = "첫째 테스트 " + "아주 긴 발언 ".repeat(12).trim()
             click("fixture text and token swap")
             checkRow("a", longText, token = false)
             awaitRowGone("b", "an empty row draws nothing")
-            checkRow("unknown", "BA", token = true)
+            checkRow("unknown", "▄", token = true)
             // Recognized text with unread glyphs beside it still shows no token.
             click("fixture first token gap")
             checkRow("a", longText, token = false)
             checkRow("b", "둘째 테스트", token = false)
-            checkRow("unknown", "BA", token = true)
+            checkRow("unknown", "▄", token = true)
             // The ended source row is removed; the others keep their order.
             click("fixture first source ends")
             awaitRowGone("a", "ended source row")
             checkRow("b", "둘째 테스트", token = false)
-            checkRow("unknown", "BA", token = true)
+            checkRow("unknown", "▄", token = true)
             click("fixture revoke sources")
             val revokeUntil = SystemClock.uptimeMillis() + 15_000
             while (SystemClock.uptimeMillis() < revokeUntil) {

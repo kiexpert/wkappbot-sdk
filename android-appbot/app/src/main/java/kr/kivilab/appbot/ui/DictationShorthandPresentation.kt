@@ -6,11 +6,12 @@ package kr.kivilab.appbot.ui
  *  - "그리고 인식된글자는 속삭토큰 표시 안해도됨"
  *
  * The dictation screen shows the pure shorthand stream only: Hangul text already
- * recognized from whisper-token reading, or the whisper-token (acoustic glyph) code of
- * audio not read yet. A recognized part never repeats its token beside it and a
- * still-unconfirmed row shows only its token code. No external-ASR sentence, tentative
- * guess text, review overlay, metric badge, counter, route/queue label or other status
- * phrase is drawn on that screen.
+ * recognized from whisper-token reading, or the whisper-token (acoustic glyph) shorthand
+ * bar of audio not read yet. The bar is the actual fixed-width glyph characters
+ * ("·▁▂▃▄⠁⠃⠇⡇"), never an encoded text form. A recognized part never repeats its
+ * token beside it and a still-unconfirmed row shows only that glyph bar. No external-ASR
+ * sentence, tentative guess text, review overlay, metric badge, counter, route/queue
+ * label or other status phrase is drawn on that screen.
  *
  * UI text is pure wkhush only. External-ASR comparison values belong to the local DB
  * annotation channel (`annot_kind`/`annot_note`, private core) and are never a UI payload.
@@ -20,10 +21,10 @@ internal object DictationShorthandPresentation {
     const val MONOSPACE_FONT_FAMILY = "Monospace"
     /** Compose `fontFeatureSettings` for tabular figures so updating digits keep their width. */
     const val TABULAR_FIGURES_FEATURE = "tnum"
-    /** Newest unread glyphs shown as one token code: 12 glyphs -> at most 8 Base64url characters. */
+    /** Newest unread glyphs shown as one shorthand bar: at most 12 fixed-width glyph characters. */
     const val MAX_TOKEN_GLYPHS = 12
 
-    /** One visible shorthand line. [token] is true when [text] is an unread acoustic token code. */
+    /** One visible shorthand line. [token] is true when [text] is the unread acoustic glyph bar. */
     data class Line(val text: String, val token: Boolean)
 
     /**
@@ -33,9 +34,9 @@ internal object DictationShorthandPresentation {
     fun recognized(row: DictationLiveRows.Row): String = row.view.stable.trim()
 
     /**
-     * Whisper-token code of the newest unread acoustic glyphs (bounded, lossless Base64url
-     * of the actual glyph bins), or null when this row has no unread glyphs.
-     * A finished row or an ended source never shows a token.
+     * Shorthand glyph bar of the newest unread acoustic glyphs: the actual fixed-width
+     * glyph characters (at most [MAX_TOKEN_GLYPHS]), not a Base64url encoding, or null when
+     * this row has no unread glyphs. A finished row or an ended source never shows a bar.
      */
     fun unreadToken(row: DictationLiveRows.Row, unassigned: DictationLiveProgress? = null): String? {
         if (row.finished) return null
@@ -49,13 +50,13 @@ internal object DictationShorthandPresentation {
         if (glyphs.isEmpty()) return null
         val cuts = source.candidateBreaks.filter { it in 1 until glyphs.length }.distinct().sorted()
         val start = cuts.lastOrNull() ?: 0
-        return DictationChatPresentation.encodeAcoustic(glyphs.substring(start).takeLast(MAX_TOKEN_GLYPHS))
+        return glyphs.substring(start).takeLast(MAX_TOKEN_GLYPHS)
     }
 
     /**
      * The single visible shorthand line for one live row:
      *  - recognized Hangul text exists -> that text alone (its token is never repeated beside it);
-     *  - unread audio only -> the whisper-token code;
+     *  - unread audio only -> the whisper-token glyph bar;
      *  - neither -> null, so no waiting/collecting status placeholder is drawn.
      */
     fun liveLine(row: DictationLiveRows.Row, unassigned: DictationLiveProgress? = null): Line? {
