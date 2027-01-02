@@ -147,3 +147,20 @@ After the Pickle GitHub connection is disconnected, `git` and `gh` inside the ag
 3. **Split the watch**: a `check.sh` may poll the public REST API and exit 0 with a small JSON diff when something new
    appears; the follow-up run then uses `exec gh` through the phone for details, comments or merges. Do not put a token
    in `check.sh` or a state file.
+
+## Limits measured on 2027-01-02 (phone 7.14.1004.2303)
+
+- **Long inline `--body` text can be refused by the command harness.** A 4.4 KB Korean comment sent as
+  `exec gh issue comment --body ...` was refused before gh ran; the same body written to a work-folder file and passed
+  with `--body-file` is the route above. Keep the gh command line short and put the text in the file.
+- **The saved sign-in never issues a DELETE.** `exec gh api -X DELETE ...` answers `gh_credential_refused`
+  (`a delete call does not run with the saved sign-in`) before gh starts, so deleting a comment, label or ref with
+  `exec gh` is outside this sign-in by design. No `github_delete_*` tool exists either; a delete needs the owner.
+- **One `exec gh` per call, with small answers.** Each run has its own socket folder `cache/gh-<uuid>/gh.sock` and a
+  30 s cap. When several `exec gh` calls overlapped while the phone network was slow (the same AppBot inbox also showed
+  `UnknownHostException: Unable to resolve host "api.github.com"`), the inbox collected several `task_failed` notices
+  whose answer was `read unix @->.../gh.sock: read:` with exit 1 and empty stdout. Two small read-only `exec gh` calls
+  fired together on 2027-01-02 both answered in under 2 s, so the exact trigger is not pinned down yet (candidate:
+  slow or large requests hitting the 30 s cap while the run's socket closes). Run `exec gh` calls one at a time, trim
+  the answer (`--json <fields>`, `--jq`, `--limit`, MCP `budget`), and retry after a `task_failed` notice: empty stdout
+  means nothing was returned, not that GitHub refused.
