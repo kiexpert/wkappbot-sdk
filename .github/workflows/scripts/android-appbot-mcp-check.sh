@@ -3823,12 +3823,18 @@ for clip_try in 1 2 3 4 5; do
   sleep 2
 done
 printf '%s' "$CLIP_COPY" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["copiedText"]=="hello clipboard", d' "copy failed or did not say what it took"
+# a11y_paste also focuses and pastes in one call; focus clip-b first so the paste cannot land in the previously focused field.
+mcp_tool a11y_click "{\"ref\":\"$CLIP_B\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "clicking clip-b to focus it failed"
+sleep 2
 mcp_tool a11y_paste "{\"ref\":\"$CLIP_B\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "paste failed"
 mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | CLIP_T="$CLIP_TXT" CLIP_REF="$CLIP_B" python3 -c '
 import json,sys,os
 d=json.load(sys.stdin); t=os.environ["CLIP_T"]; r=os.environ["CLIP_REF"]
 lines=[l for l in d["lines"] if l.startswith(r+" ")]
 assert lines and t in lines[0], lines' || { echo "FAIL: the pasted text is not in clip-b"; exit 1; }
+# Same settle for the partial selection and cut: focus clip-a first, wait for the focus change to finish.
+mcp_tool a11y_click "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "clicking clip-a to focus it failed"
+sleep 2
 mcp_tool a11y_select "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"start\":6,\"end\":15}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["selection"]==[6,15], d' "partial selection failed"
 CUT_OUT="$(mcp_tool a11y_cut "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}")"
 printf '%s' "$CUT_OUT" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["lengthBefore"]==15 and d["lengthAfter"]==6 and d["copiedText"]=="clipboard", d' "cut failed or did not remove the selection"
