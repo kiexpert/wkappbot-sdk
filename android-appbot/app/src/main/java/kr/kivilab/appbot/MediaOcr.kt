@@ -40,7 +40,7 @@ object MediaOcr {
             if (idRaw != null || path.isNotEmpty() || label.isNotEmpty()) return fail("pass ids, or id/path, not both")
             val arr = idsRaw as? JSONArray ?: return fail("ids must be an array of media_list photo ids")
             if (arr.length() == 0) return fail("ids is empty: pass at least one media_list photo id")
-            if (!MediaTools.granted(ctx, "media_images")) return MediaTools.needsPermission(listOf("media_images"))
+            if (!MediaTools.granted(ctx, "media_images")) return MediaTools.needsPermission(ctx, listOf("media_images"))
             val results = ArrayList<JSONObject>(arr.length())
             val recognizer = OnDeviceOcr.newRecognizer(lang)
             try {
@@ -53,7 +53,7 @@ object MediaOcr {
         if (idRaw == null && path.isEmpty()) return fail("pass ids (media_list photo ids), id (one media_list photo id) or path (an image file: .png, .jpg, .jpeg, .webp)")
 
         if (idRaw != null) {
-            if (!MediaTools.granted(ctx, "media_images")) return MediaTools.needsPermission(listOf("media_images"))
+            if (!MediaTools.granted(ctx, "media_images")) return MediaTools.needsPermission(ctx, listOf("media_images"))
             val recognizer = OnDeviceOcr.newRecognizer(lang)
             try { return idResult(ctx, idRaw, lang, started, recognizer).toString() } finally { recognizer.close() }
         }

@@ -35,4 +35,16 @@ class PermRequestActivity : ComponentActivity() {
         val permission = DevicePerms.resolve(intent.getStringExtra("name").orEmpty())
         if (permission == null) finish() else request.launch(permission)
     }
+
+    /** The dialog closed (granted, denied or dismissed): releases the in-progress guard. */
+    override fun finish() {
+        PermAutoRequest.finished()
+        super.finish()
+    }
+
+    /** Backup release when the activity is destroyed without going through finish(). */
+    override fun onDestroy() {
+        PermAutoRequest.finished()
+        super.onDestroy()
+    }
 }

@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot: media tools ask for the missing runtime permission by themselves
+
+- `media_list`, `media_read` and `media_pcm_probe` keep their `needsPermission` refusal and now also return `launched` and open the one-tap system permission dialog through the existing `perm_request` path (`PermRequestActivity`); `PermAutoRequest` allows one request screen in progress at a time so repeated calls never stack dialogs (see `android-appbot/docs/media-permission-auto-request.md`).
+
 ### Android AppBot: media_ocr (on-device OCR for photos and image files)
 
 - New read-only MCP tool `media_ocr` reuses the bundled on-device ML Kit recogniser shared with `a11y_ocr` (`OnDeviceOcr`) to read the text of one MediaStore photo (`id`, needs `media_images`; or a batch of ids in `ids[]`, answering one result per id in `results[]`), or one `.png`/`.jpg`/`.jpeg`/`.webp` file (absolute path, workspace-relative path, or `label` + `path` in a SAF-granted folder), downsampling the bitmap for memory (EXIF rotation applied, capped at 2400 px); it captures no screen, uploads and stores nothing, and answers `ok`, `text`, `blocks` (text, box, confidence when reported), `width`, `height`, `elapsedMs` and `source`.

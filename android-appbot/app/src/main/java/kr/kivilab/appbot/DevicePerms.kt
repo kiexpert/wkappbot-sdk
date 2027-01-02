@@ -39,11 +39,18 @@ object DevicePerms {
         if (ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED) {
             return JSONObject().put("ok", true).put("name", name).put("state", "granted").toString()
         }
+        // One system dialog at a time: begin()/finished() are owned here only; while a request
+        // screen is still open (auto request or perm_request), another call answers launched:false
+        // instead of stacking a second popup.
+        if (!PermAutoRequest.begin()) {
+            return JSONObject().put("ok", true).put("name", name).put("launched", false).put("state", "denied").toString()
+        }
         val launched = try {
             ctx.startActivity(Intent(ctx, PermRequestActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("name", name))
             true
         } catch (_: Exception) {
+            PermAutoRequest.finished()
             false
         }
         return JSONObject().put("ok", true).put("name", name).put("launched", launched).put("state", "denied").toString()
