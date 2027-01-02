@@ -37,8 +37,12 @@ object MediaTools {
 
     val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
 
-    private fun needsPermission(names: List<String>) = JSONObject().put("ok", false)
-        .put("needsPermission", JSONArray(names)).put("error", "call perm_request for: ${names.joinToString(", ")}").toString()
+    /** keeps needsPermission and triggers perm_request's dialog once (launched true/false). */
+    private fun needsPermission(ctx: Context, names: List<String>): String = PermAutoRequest.attach(
+        JSONObject().put("ok", false).put("needsPermission", JSONArray(names))
+            .put("error", "call perm_request for: ${names.joinToString(", ")}"), names) { name ->
+        JSONObject(DevicePerms.launchRequest(ctx, name)).optBoolean("launched")
+    }.toString()
 
     private fun granted(ctx: Context, name: String): Boolean {
         val p = DevicePerms.resolve(name) ?: return true // not required on this Android version
@@ -58,7 +62,7 @@ object MediaTools {
         val hasImages = wantImages && granted(ctx, "media_images")
         val hasVideos = wantVideos && granted(ctx, "media_video")
         if (!hasImages && !hasVideos) {
-            return needsPermission(listOfNotNull(
+            return needsPermission(ctx, listOfNotNull(
                 "media_images".takeIf { wantImages }, "media_video".takeIf { wantVideos }))
         }
         val types = listOfNotNull(
@@ -111,7 +115,7 @@ object MediaTools {
 
     private fun read(ctx: Context, id: String, maxPx: Int): String {
         val rowId = id.toLongOrNull() ?: return JSONObject().put("ok", false).put("error", "id must be a media_list id").toString()
-        if (!granted(ctx, "media_images")) return needsPermission(listOf("media_images"))
+        if (!granted(ctx, "media_images")) return needsPermission(ctx, listOf("media_images"))
         val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, rowId)
         return try {
             val orientation = ctx.contentResolver.openInputStream(uri)?.use { ExifInterface(it).getAttributeInt(

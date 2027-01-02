@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot: media tools ask for the missing runtime permission by themselves
+
+- `media_list`, `media_read` and `media_pcm_probe` keep their `needsPermission` refusal and now also return `launched` and open the one-tap system permission dialog through the existing `perm_request` path (`PermRequestActivity`); `PermAutoRequest` allows one request screen in progress at a time so repeated calls never stack dialogs (see `android-appbot/docs/media-permission-auto-request.md`).
+
 ### Android AppBot: pure-token wkhush syllable decoder host (.wkdec)
 
 - The shipped `wkhush_only` dictation path can decode its own wkhush acoustic tokens into Hangul syllables through a host that **installs, verifies, calls and reports only**: strict `.wkdec` package and release-pin verification (`wkhush-decoder-release/1`), a canonical closed manifest, an atomic install root (`state.json`, monotonic high-water mark, verified `last_good` fallback/rollback, `incoming/` pickup), and a JNI contract to the private core decoder (`libwk_shorthand_jni.so`, `wkhush-decoder-abi/1`). Decoded syllables become the live row text and the archived final (`finals` counts them). No external ASR, sentence LM, dictionary or corrector is called.

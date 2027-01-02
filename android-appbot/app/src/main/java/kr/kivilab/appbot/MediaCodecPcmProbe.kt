@@ -99,8 +99,11 @@ internal object MediaCodecPcmProbe {
 
     private fun run(ctx: Context, a: JSONObject): JSONObject {
         if (!ownerEnabled(ctx)) return fail("owner_opt_in_off").put("message", PcmProbePolicy.ownerOff().message)
-        if (!audioPermissionGranted(ctx)) return JSONObject().put("ok", false)
-            .put("needsPermission", JSONArray(listOf("media_audio"))).put("error", "call perm_request for: media_audio")
+        if (!audioPermissionGranted(ctx)) return PermAutoRequest.attach(
+            JSONObject().put("ok", false).put("needsPermission", JSONArray(listOf("media_audio")))
+                .put("error", "call perm_request for: media_audio"), listOf("media_audio")) { name ->
+            JSONObject(DevicePerms.launchRequest(ctx, name)).optBoolean("launched")
+        }
 
         val list = when (val v = a.opt("list")) {
             null -> false
