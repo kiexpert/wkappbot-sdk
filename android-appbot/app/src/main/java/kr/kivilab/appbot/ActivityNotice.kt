@@ -61,6 +61,7 @@ internal object ActivityNotice {
             "empty_message" -> "빈 메시지는 보낼 수 없어요"
             "message_too_long" -> "메시지가 너무 길어요 (최대 ${AiMailbox.MAX_TEXT}자)"
             "unknown_recipient" -> "이 세션은 지금 알림을 받을 수 없어요"
+            "recipient_expired" -> "세션 주소가 만료돼 알림을 보낼 수 없어요 · 다시 열어 주세요"
             "stale_seat" -> "세션 연결이 바뀌어 알림을 보낼 수 없어요 · 다시 열어 주세요"
             "mailbox_full" -> "알림함이 가득 찼어요"
             "service_not_running" -> "앱봇 서비스가 꺼져 있어 알림을 보낼 수 없어요"
