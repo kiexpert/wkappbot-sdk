@@ -257,6 +257,8 @@ internal class AiNotificationCore(
             // Keep the gate's own reason: a refusal, a hook timeout and a missing shell are different repairs.
             sendGate(argv)?.let { return failure("harness_denied").put("detail", it.take(300)) }
         }
+        // The followed conversations listen for a queued message; after a restart nobody may have asked for them yet.
+        if (name == SEND) follow
         // Outside withCaller: it holds one pairing store's lock, and reading the registered pairings takes each in turn.
         if (name == LIST || name == SEND) mailbox.sync(resolver.registered())
         val caller = withCaller(token, base) { pairing ->
@@ -269,7 +271,7 @@ internal class AiNotificationCore(
             LIST -> mailbox.addressOf(callerId, seat).let { self -> JSONObject().put("ok", true).put("delivery", JSONObject().put("fetched", mailbox.fetchedCount).put("acked", mailbox.ackedCount))
                 .put("recipients", JSONArray(mailbox.peers().map {
                 JSONObject().put("recipientId", it.id).put("name", it.name).put("canReceive", it.listening)
-                    .apply { if (it.wake) put("wake", true); if (it.id == self) put("isSelf", true) }.putOpt("wakeStatus", it.wakeStatus)
+                    .apply { if (it.wake || wakes(it.id)) put("wake", true); if (it.id == self) put("isSelf", true) }.putOpt("wakeStatus", it.wakeStatus)
             })) }
             SEND -> result(mailbox.send(callerId, args.getString("recipientId"), args.getString("text"),
                 args.getString("requestId"), seat)).also { out ->
@@ -278,12 +280,14 @@ internal class AiNotificationCore(
                     val to = args.getString("recipientId")
                     val peer = mailbox.peer(to)
                     val listening = peer?.listening == true
-                    out.put("canReceive", listening).put("hasWakeTarget", peer?.wake == true)
+                    // A followed conversation is woken by the bell nudge, which the send above already started.
+                    val nudged = mailbox.seatOwner(to)?.let { (owner, toSeat) -> follow.reaches(owner, toSeat, seat.takeIf { owner == callerId }) } == true
+                    out.put("canReceive", listening).put("hasWakeTarget", peer?.wake == true || nudged)
                     if (out.optString("state") == "queued") {
                         // A queued message for a recipient that is not polling but registered a wake target: type its fixed phrase.
                         val wake = mailbox.wakeFor(to)
                         if (wake != null) onWakeQueued(to, wake)
-                        else if (!listening) out.put("warning", "queued_not_listening: this recipient is not polling now (canReceive false) and has no wake target; the message waits queued (up to 24 h) until that AI calls ai_recv or any tool again")
+                        else if (!listening && !nudged) out.put("warning", "queued_not_listening: this recipient is not polling now (canReceive false) and has no wake target; the message waits queued (up to 24 h) until that AI calls ai_recv or any tool again")
                     }
                 }
             }
@@ -301,6 +305,10 @@ internal class AiNotificationCore(
             else -> result(mailbox.status(callerId, args.getString("messageId")))
         }
     }
+
+    /** Whether recipient [id] can be woken by a message: by its registered wake target or as a followed conversation. */
+    private fun wakes(id: String): Boolean = mailbox.hasWake(id) ||
+        mailbox.seatOwner(id)?.let { (owner, seat) -> follow.reaches(owner, seat) } == true
 
     private fun result(r: AiMailbox.Result): JSONObject = if (!r.ok) failure(r.state)
         else JSONObject().put("ok", true).put("messageId", r.id).put("state", r.state).put("fetched", r.fetched)

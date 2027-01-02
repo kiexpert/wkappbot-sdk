@@ -154,6 +154,7 @@ class McpServer : Service() {
         AiMailboxFile.open(this) // before the notice below: messages queued before the restart come back first
         BrowserSlotNotifications.sweepOrphans(this) // slot cards an earlier process left behind
         AiLifecycleHost.started(this) // one "back online" notice to the pairings the last graceful stop saved
+        AiNotificationTools.bind(this).follow // after that notice, which wakes nobody; a message the owner sends from the app now finds its conversation
         startTimeMs = System.currentTimeMillis()
         instance = this
     }

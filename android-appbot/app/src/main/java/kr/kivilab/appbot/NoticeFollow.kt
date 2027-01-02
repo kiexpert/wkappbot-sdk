@@ -41,17 +41,54 @@ internal class NoticeFollow(
     }
     private val picked = HashMap<String, Set<String>>()
 
+    private var savedAt = 0L
+
     init {
+        load()
         events.listener = ::event
         core.mailbox.onNotice = ::queued
         core.mailbox.onSent = ::sent
+        core.mailbox.onRevoked = ::forget
+    }
+
+    /**
+     * The conversations with a target, for the next start of the app: without them a message after a restart finds nobody to
+     * wake until the sleeping conversation calls by itself. A session is stored under its seat key, never its own id, and
+     * stays under that key until its next call ([follow]).
+     */
+    private fun save() {
+        val rows = org.json.JSONArray()
+        followed.entries.toList().forEach { (session, state) ->
+            val target = state.target ?: return@forEach
+            rows.put(org.json.JSONObject().put("seat", seat(session)).put("pairing", state.pairing).put("app", target.app)
+                .put("title", target.title).put("seen", state.seen))
+        }
+        store.put(FOLLOWED, rows.toString())
+        savedAt = clock()
+    }
+
+    private fun load() {
+        val text = store.get(FOLLOWED) ?: return
+        val rows = runCatching { org.json.JSONArray(text) }.getOrNull() ?: return
+        for (i in 0 until rows.length()) {
+            val o = rows.optJSONObject(i) ?: continue
+            val (seat, pairing, app, title) = listOf("seat", "pairing", "app", "title").map { o.optString(it) }
+            val seen = o.optLong("seen").coerceAtMost(clock())
+            if (!SEAT.matches(seat) || pairing.isBlank() || app.isBlank() || title.isBlank() || clock() - seen > MESSAGE_SEEN_MS) continue
+            followed[seat] = Followed(pairing, seen, NoticeTarget(seat, app, title))
+        }
+    }
+
+    /** The owner revoked [pairing]: its conversations are followed no more and leave the store. */
+    @Synchronized private fun forget(pairing: String) {
+        if (followed.values.removeAll { it.pairing == pairing }) save()
     }
 
     // The screen is read on its own thread with a time limit, so the call that asked still answers fast.
     private val reader = Executors.newCachedThreadPool { r -> Thread(r, "notice-detect").apply { isDaemon = true } }
 
     /** The session's mailbox seat key (journal id), the same key ai_recv/ai_send/ai_ack use. [session] itself is the raw MCP session id events and notices are addressed to. */
-    private fun seat(session: String) = LocalAiTools.journalId(session)
+    private fun seat(session: String) = if (SEAT.matches(session)) session else LocalAiTools.journalId(session)
 
     /**
      * The subscribe call ([detect]) and every later call of that session. With [detect] a session that has no wake target
@@ -67,7 +104,12 @@ internal class NoticeFollow(
             it.id
         } ?: return null
         val state = synchronized(this) {
-            (followed[session] ?: Followed(pairing, clock())).also { it.seen = clock(); it.told = false; followed[session] = it }
+            // A conversation kept over a restart is back: it goes on under its own session id.
+            val kept = followed.remove(seat(session))?.takeIf { it.pairing == pairing }?.target?.copy(session = session)
+            (followed[session] ?: Followed(pairing, clock(), kept)).also {
+                it.seen = clock(); it.told = false; followed[session] = it
+                if (it.target != null && (kept != null || clock() - savedAt >= SAVE_MS)) save()
+            }
         }
         val wanted = apps.sorted().take(NotificationEventGate.MAX_RULES).toSet()
         synchronized(this) {
@@ -92,7 +134,7 @@ internal class NoticeFollow(
         val app = ChatWakeRule.appFor(client) ?: return "this client is not a chat app of the phone"
         val key = "wake:" + key(session)
         store.get(key)?.split('\n', limit = 2)?.takeIf { it.size == 2 && it[0] == app && it[1].isNotBlank() }?.let {
-            state.target = NoticeTarget(session, it[0], it[1])
+            synchronized(this) { state.target = NoticeTarget(session, it[0], it[1]); save() }
             return null
         }
         val snap = runCatching { reader.submit(Callable { screen() }).get(DETECT_MS, TimeUnit.MILLISECONDS) }.getOrNull()
@@ -109,18 +151,30 @@ internal class NoticeFollow(
         }
         if (taken) return "that conversation is another session's wake target"
         store.put(key, "$app\n$title")
-        state.target = NoticeTarget(session, app, title)
+        synchronized(this) { state.target = NoticeTarget(session, app, title); save() }
         return null
     }
 
-    /** Null unless this session may be woken now: seen lately, the newest one of its chat app, and not polling. */
-    @Synchronized private fun wakeable(session: String): NoticeTarget? {
+    /** Null unless this session may be woken now: seen within [within], the newest one of its chat app, and not polling. */
+    @Synchronized private fun wakeable(session: String, within: Long = SEEN_MS): NoticeTarget? {
         val state = followed.entries.firstOrNull { it.key == session }?.value ?: return null
-        val target = state.target ?: return null
-        if (clock() - state.seen > SEEN_MS) return null
-        if (followed.values.any { it.target?.app == target.app && it.seen > state.seen }) return null
-        return target.takeUnless { core.mailbox.polling(state.pairing, seat(session)) }
+        return reachable(state, within)?.takeUnless { core.mailbox.polling(state.pairing, seat(session)) }
     }
+
+    /** [wakeable] apart from the polling: the target of [state] while it is fresh enough and the newest of its chat app. */
+    private fun reachable(state: Followed, within: Long): NoticeTarget? {
+        val target = state.target ?: return null
+        if (clock() - state.seen > within) return null
+        if (followed.values.any { it.target?.app == target.app && it.seen > state.seen }) return null
+        return target
+    }
+
+    /** True when an ai_send to [seatKey] of [pairing] (null: the pairing's own recipient) has a conversation to wake, other than [sender]'s. */
+    @Synchronized fun reaches(pairing: String, seatKey: String?, sender: String? = null): Boolean =
+        followed.entries.toList().any { (session, state) ->
+            state.pairing == pairing && (seatKey == null || seat(session) == seatKey) && seat(session) != sender &&
+                reachable(state, MESSAGE_SEEN_MS) != null
+        }
 
     /** True once per unread batch: the next notification comes only after the session has called again. */
     @Synchronized fun tellOnce(session: String): Boolean {
@@ -197,7 +251,7 @@ internal class NoticeFollow(
      */
     private fun sent(pairing: String, seatKey: String?) {
         val sessions = synchronized(this) { followed.entries.filter { it.value.pairing == pairing && (seatKey == null || seat(it.key) == seatKey) }.map { it.key } }
-        for (s in sessions) wakeable(s)?.let(messageWake)
+        for (s in sessions) wakeable(s, MESSAGE_SEEN_MS)?.let(messageWake)
     }
 
     private fun key(session: String) =
@@ -206,8 +260,14 @@ internal class NoticeFollow(
     companion object {
         private const val RULE = "owner"
         private const val MAX_FOLLOWED = 128
-        /** A conversation that made no call for this long is not woken. */
+        /** A conversation that made no call for this long is not woken by a device notice or event. */
         const val SEEN_MS = 2L * 3600_000
+        /** An ai_send is meant for that one AI, so it wakes for as long as a session lives and a message is kept. */
+        private const val MESSAGE_SEEN_MS = McpSessionIds.TTL_MS
+        private const val FOLLOWED = "followed"
+        /** How often a mere "seen again" is written. */
+        private const val SAVE_MS = 60_000L
+        private val SEAT = Regex("^local-[0-9a-f]{32}$")
         /** A conversation another session called from this recently stays that session's. */
         const val HELD_MS = 10L * 60_000
         private const val DETECT_MS = 1500L
